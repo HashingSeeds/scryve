@@ -1,4 +1,5 @@
 import type { ReactNode } from "react"
+import { Modal } from "react-native"
 import { act, fireEvent, render, screen } from "@testing-library/react-native"
 
 import { createLocalGame } from "@/features/game/domain"
@@ -75,18 +76,23 @@ describe("LocalPhoneSeatDialog", () => {
     expect(onPublished).toHaveBeenCalledWith({ publicId: "published", manualCode: "AB12CD" }, 3)
   })
 
-  it("publishes as the signed-in seat once sign-in clears", () => {
+  it("steps aside for sign-in, then publishes as the signed-in seat", () => {
     const game = fourSeats(0)
     renderDialog(game)
     const request = jest.fn()
     act(() => mockSetupChange({ ...host, ready: false, access: { label: "Sign in", request } }))
     fireEvent.press(screen.getByTestId("phone-seat-access"))
-    expect(request).toHaveBeenCalled()
+    const modal = screen.UNSAFE_getByType(Modal)
+    expect(modal.props.visible).toBe(false)
+    expect(request).not.toHaveBeenCalled()
+    act(() => modal.props.onDismiss())
+    expect(request).toHaveBeenCalledTimes(1)
     expect(mockPublish).not.toHaveBeenCalled()
 
     act(() => mockSetupChange({ ...host, ready: true }))
     act(() => mockSetupChange({ ...host, ready: true, busy: true }))
     expect(mockPublish).toHaveBeenCalledTimes(1)
     expect(mockPublish).toHaveBeenCalledWith(game.players[0].id)
+    expect(screen.UNSAFE_getByType(Modal).props.visible).toBe(true)
   })
 })

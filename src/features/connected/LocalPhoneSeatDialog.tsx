@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react"
-import { ActivityIndicator } from "react-native"
+import { ActivityIndicator, Platform } from "react-native"
 import { router } from "expo-router"
 
 import { AlertNote } from "@/components/AlertNote"
@@ -16,13 +16,16 @@ import { LocalGamePublishSource, type PublishedGame } from "./LocalGamePublishSo
 
 export function useLocalPhoneSeat() {
   const auth = useAuthAccess()
-  const [phone, setPhone] = useState<{ game: LocalGame; playerId: PlayerId }>()
+  const [phone, setPhone] = useState<{ game: LocalGame; playerId: PlayerId; attempt: number }>()
   return {
+    // why: a dialog that stepped aside for sign-in stays hidden if the player walks away, so Connect again starts it fresh.
     onPhoneSeat: auth.configured
-      ? (game: LocalGame, playerId: PlayerId) => setPhone({ game, playerId })
+      ? (game: LocalGame, playerId: PlayerId) =>
+          setPhone((last) => ({ game, playerId, attempt: (last?.attempt ?? 0) + 1 }))
       : undefined,
     phoneSeatDialog: phone ? (
       <LocalPhoneSeatDialog
+        key={phone.attempt}
         game={phone.game}
         phonePlayerId={phone.playerId}
         onClose={() => setPhone(undefined)}
@@ -103,16 +106,41 @@ function HostSeatPick({
     publish(known)
   }, [known, ready, publish])
 
+  // why: iOS can't present the sign-in or username modal over this one, so it steps aside until that access changes.
+  const [handedOff, setHandedOff] = useState<{ label: string; requested: boolean }>()
+  const access = connected?.access
+  const away = !!access && access.label === handedOff?.label
+  const requestAccess = () => {
+    if (!access) return
+    const later = Platform.OS === "ios"
+    setHandedOff({ label: access.label, requested: !later })
+    if (!later) access.request()
+  }
+
   const note =
     feed.error ?? (connected && !ready ? (connected.blockedReason ?? connected.error) : undefined)
   return (
-    <DialogCard visible onClose={onClose} dialogTestID="phone-seat-dialog" accessibilityViewIsModal>
-      {connected?.access ? (
+    <DialogCard
+      visible={!away}
+      onDismissed={
+        away && !handedOff?.requested
+          ? () => {
+              setHandedOff({ label: access.label, requested: true })
+              access.request()
+            }
+          : undefined
+      }
+      onClose={onClose}
+      closeDisabled={feed.busy}
+      dialogTestID="phone-seat-dialog"
+      accessibilityViewIsModal
+    >
+      {access ? (
         <Button
           testID="phone-seat-access"
-          text={connected.access.label}
+          text={access.label}
           preset="primary"
-          onPress={connected.access.request}
+          onPress={requestAccess}
         />
       ) : known && !feed.error ? (
         <ActivityIndicator testID="phone-seat-busy" />
