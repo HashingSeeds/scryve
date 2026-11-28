@@ -410,6 +410,12 @@ export default {
     identity: "{{seat}}번 자리, {{name}}",
     unnamedPlayer: "이름 없는 플레이어",
     updatedAgo: "{{elapsed}} 전 업데이트됨",
+    options: "{{identity}}, 자리 옵션",
+    playOnPhone: "내 휴대폰으로 플레이",
+    onPhone: "{{name}}님의 휴대폰 사용 중",
+    name: "이름",
+    color: "색상",
+    deck: "덱",
     ownership: {
       owned: "내 자리",
       unowned: "보기 전용",

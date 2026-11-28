@@ -438,6 +438,12 @@ export default {
     identity: "Asiento {{seat}}, {{name}}",
     unnamedPlayer: "jugador sin nombre",
     updatedAgo: "Actualizado hace {{elapsed}}",
+    options: "{{identity}}, opciones del asiento",
+    playOnPhone: "Juega en tu teléfono",
+    onPhone: "En el teléfono de {{name}}",
+    name: "Nombre",
+    color: "Color",
+    deck: "Mazo",
     ownership: {
       owned: "Tu asiento",
       unowned: "Solo lectura",

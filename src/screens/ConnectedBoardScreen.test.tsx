@@ -1349,6 +1349,28 @@ describe("ConnectedBoardScreen", () => {
     expect(screen.getByText("Scan to join or enter code AB12CD.")).toBeTruthy()
   })
 
+  it("lets the host open a seat from its name: the invite on its own seat, the phone on a claimed one", () => {
+    render(themed(<ConnectedBoardScreen publicId="game-public" />))
+    expect(screen.queryByTestId("seat-name-seat-1")).toBeNull()
+
+    connectedHarness.runtime = {
+      ...connectedHarness.runtime,
+      projection: {
+        ...connectedHarness.runtime.projection,
+        isHost: true,
+        invitation: { token: "t".repeat(43), manualCode: "AB12CD", expiresAt: Date.now() + 60_000 },
+      },
+    }
+    screen.rerender(themed(<ConnectedBoardScreen publicId="game-public" />))
+    fireEvent.press(screen.getByTestId("seat-name-seat-1"))
+    expect(screen.getByTestId("seat-panel-phone-1")).toHaveTextContent("On Grace's phone")
+    fireEvent.press(screen.getByTestId("seat-panel-close-1"))
+
+    fireEvent.press(screen.getByTestId("seat-name-seat-2"))
+    expect(screen.getByTestId("invite-qr").props.children).toBe("scryve://join/AB12CD")
+    expect(screen.queryByTestId("seat-panel-name-2")).toBeNull()
+  })
+
   it("releases the board when the invitation disappears with the dialog open", () => {
     connectedHarness.runtime = {
       ...connectedHarness.runtime,

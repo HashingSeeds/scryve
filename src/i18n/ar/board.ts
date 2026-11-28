@@ -462,6 +462,12 @@ export default {
     identity: "المقعد {{seat}}، {{name}}",
     unnamedPlayer: "لاعب بلا اسم",
     updatedAgo: "آخر تحديث منذ {{elapsed}}",
+    options: "خيارات المقعد: {{identity}}",
+    playOnPhone: "العب على هاتفك",
+    onPhone: "على هاتف {{name}}",
+    name: "الاسم",
+    color: "اللون",
+    deck: "المجموعة",
     ownership: {
       owned: "مقعدك",
       unowned: "للعرض فقط",
