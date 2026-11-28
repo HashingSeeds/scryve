@@ -144,6 +144,7 @@ import { nextTurnSeat, sharesTurn, turnGroupOf, turnLead } from "../../convex/li
 type ConnectedBoardScreenProps = {
   publicId: string
   initialInviteOpen?: boolean
+  initialSeatPanel?: number
   onGameEnded?: (publicId: string) => void
   onRematch?: (rematchPublicId: string) => void
   onGameAbandoned?: () => void
@@ -299,6 +300,7 @@ export function ConnectedBoardScreen(props: ConnectedBoardScreenProps) {
 type ConnectedBoardReadyProps = {
   publicId: string
   initialInviteOpen?: boolean
+  initialSeatPanel?: number
   onBack?: () => void
   onHistory?: () => void
   onRules?: (system: SystemId, ruleId?: string) => void
@@ -368,6 +370,7 @@ const NO_LIVES: Readonly<Record<string, number>> = {}
 interface ConnectedBoardRuntimeProps {
   publicId: string
   initialInviteOpen?: boolean
+  initialSeatPanel?: number
   onGameEnded?: (publicId: string) => void
   onRematch?: (rematchPublicId: string) => void
   onGameAbandoned?: () => void
@@ -462,6 +465,7 @@ function usePaintTiming({ latency, projection }: ConnectedGameRuntime) {
 export function ConnectedBoardWithRuntime({
   publicId,
   initialInviteOpen,
+  initialSeatPanel,
   onGameEnded,
   onRematch,
   onGameAbandoned,
@@ -654,6 +658,7 @@ export function ConnectedBoardWithRuntime({
               <ConnectedBoardReady
                 publicId={publicId}
                 initialInviteOpen={initialInviteOpen}
+                initialSeatPanel={initialSeatPanel}
                 onBack={onBack}
                 onHistory={onHistory}
                 onRules={onRules}
@@ -716,6 +721,7 @@ const GRID_LOCKING_OVERLAYS: ReadonlySet<BoardOverlay> = new Set([
 const ConnectedBoardReady = memo(function ConnectedBoardReady({
   publicId,
   initialInviteOpen,
+  initialSeatPanel,
   onBack,
   onHistory,
   onRules,
@@ -996,6 +1002,7 @@ const ConnectedBoardReady = memo(function ConnectedBoardReady({
       },
     }
   }
+  const openingSeat = game.players.find(({ seat }) => seat === initialSeatPanel)
   const myRole = onRevealRole
     ? game.players.find((player) => player.controlledByMe && player.role)
     : undefined
@@ -1348,6 +1355,7 @@ const ConnectedBoardReady = memo(function ConnectedBoardReady({
               hint: phoneHint.phase,
               onOpen: phoneHint.dismiss,
               contentFor: seatPanelFor,
+              openWhenReady: openingSeat && asPlayerId(openingSeat.playerId),
             }}
             onChange={(playerId, delta) => controls.changeLife(asPlayerId(playerId), delta)}
           />

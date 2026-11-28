@@ -267,6 +267,7 @@ export interface PlayerGridProps {
     contentFor: (player: GamePlayer) => SeatPanelContent | undefined
     hint: PhoneHint
     onOpen: () => void
+    openWhenReady?: PlayerId
   }
   onPlayStart?: () => void
   onChange: (playerId: PlayerId, delta: LifeDelta) => void
@@ -400,6 +401,7 @@ export function PlayerGrid({
   const nameBoard = useCounterNameBoard({ area, safe })
   const [openPanel, setOpenPanel] = useState<{ playerId: PlayerId; name: SeatNameSpot }>()
   const [openTable, setOpenTable] = useState<PlayerId>()
+  const [pendingOpen, setPendingOpen] = useState(seatPanel?.openWhenReady)
   const reportOpen = useContext(CounterNameOpenContext)
   const openIndex = players.findIndex(({ id }) => id === openPanel?.playerId)
   const openContent = openIndex < 0 ? undefined : seatPanel?.contentFor(players[openIndex])
@@ -686,6 +688,7 @@ export function PlayerGrid({
         }
         dice={seatDice}
         onPressName={panel && openPanelFor(player.id)}
+        pressNameNow={!!panel && pendingOpen === player.id}
         phoneHint={
           panel && panel.phone?.kind !== "held" && seatPanel?.hint !== "gone"
             ? seatPanel?.hint
@@ -772,6 +775,7 @@ export function PlayerGrid({
   function openPanelFor(playerId: PlayerId) {
     return stable(`panel:${playerId}`, (name: SeatNameSpot) => {
       setOpenPanel({ playerId, name })
+      setPendingOpen(undefined)
       seatPanel?.onOpen()
     })
   }

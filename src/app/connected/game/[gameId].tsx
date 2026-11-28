@@ -9,9 +9,10 @@ import { translate } from "@/i18n/translate"
 import { ConnectedBoardScreen } from "@/screens/ConnectedBoardScreen"
 
 export default function ConnectedGameRoute() {
-  const { gameId, invite, savedGameId } = useLocalSearchParams<{
+  const { gameId, invite, seat, savedGameId } = useLocalSearchParams<{
     gameId: string
     invite?: string
+    seat?: string
     savedGameId?: string
   }>()
   const account = useAccountEntry()
@@ -26,6 +27,7 @@ export default function ConnectedGameRoute() {
       <ConnectedBoardScreen
         publicId={gameId}
         initialInviteOpen={invite === "1"}
+        initialSeatPanel={seat ? Number(seat) : undefined}
         onGameEnded={(publicId) =>
           router.replace({
             pathname: "/history/[gameId]",

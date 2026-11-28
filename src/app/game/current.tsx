@@ -4,6 +4,7 @@ import { router, useFocusEffect } from "expo-router"
 import { EmptyState } from "@/components/EmptyState"
 import { Screen } from "@/components/Screen"
 import { useAuthAccess } from "@/features/auth/AuthContext"
+import { useLocalPhoneSeat } from "@/features/connected/LocalPhoneSeatDialog"
 import { hasLocalGameStarted } from "@/features/game/domain"
 import { localGameRepository } from "@/features/game/localPersistence"
 import { rulesHref } from "@/features/rules/gameRules"
@@ -11,6 +12,7 @@ import { CurrentGameScreen } from "@/screens/CurrentGameScreen"
 
 export default function CurrentLocalGameRoute() {
   const auth = useAuthAccess()
+  const { onPhoneSeat, phoneSeatDialog } = useLocalPhoneSeat()
   const [game, setGame] = useState(() => localGameRepository.loadActiveGame())
   useFocusEffect(useCallback(() => setGame(localGameRepository.loadActiveGame()), []))
   if (!game) {
@@ -26,20 +28,26 @@ export default function CurrentLocalGameRoute() {
     )
   }
   return (
-    <CurrentGameScreen
-      initialGame={game}
-      fresh={!hasLocalGameStarted(game)}
-      onDecks={() => router.push("/connected/decks")}
-      onHistory={() => router.push("/history")}
-      onRules={(system, rule) => router.push(rulesHref(system, rule))}
-      onSetup={() => router.push("/game/new")}
-      onConnect={() => router.push("/game/new?mode=connected")}
-      onSettings={() => router.push("/settings")}
-      onSupport={() => router.push("/support")}
-      onAccount={() => router.push("/account")}
-      onViewSummary={(gameId) => router.push({ pathname: "/history/[gameId]", params: { gameId } })}
-      onGameAbandoned={() => router.dismissTo({ pathname: "/", params: { destination: "play" } })}
-      ownerId={auth.isSignedIn ? auth.userId : undefined}
-    />
+    <>
+      <CurrentGameScreen
+        initialGame={game}
+        fresh={!hasLocalGameStarted(game)}
+        onDecks={() => router.push("/connected/decks")}
+        onHistory={() => router.push("/history")}
+        onRules={(system, rule) => router.push(rulesHref(system, rule))}
+        onSetup={() => router.push("/game/new")}
+        onConnect={() => router.push("/game/new?mode=connected")}
+        onSettings={() => router.push("/settings")}
+        onSupport={() => router.push("/support")}
+        onAccount={() => router.push("/account")}
+        onViewSummary={(gameId) =>
+          router.push({ pathname: "/history/[gameId]", params: { gameId } })
+        }
+        onGameAbandoned={() => router.dismissTo({ pathname: "/", params: { destination: "play" } })}
+        ownerId={auth.isSignedIn ? auth.userId : undefined}
+        onPhoneSeat={onPhoneSeat}
+      />
+      {phoneSeatDialog}
+    </>
   )
 }

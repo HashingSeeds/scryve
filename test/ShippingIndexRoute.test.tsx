@@ -46,6 +46,7 @@ function refocusAfter(mutate: () => void) {
   })
 }
 
+jest.mock("@/features/connected/ConnectedSetupSource", () => ({ ConnectedSetupSource: () => null }))
 jest.mock("expo-router", () => ({
   router: { push: jest.fn(), replace: jest.fn(), back: jest.fn() },
   useLocalSearchParams: () => mockSearchParams,
