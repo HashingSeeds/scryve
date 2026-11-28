@@ -5,6 +5,9 @@ import { radius } from "@/theme/radius"
 import { useReducedMotion } from "@/utils/useReducedMotion"
 
 export type LifeCardContentRotation = -90 | 0 | 90 | 180
+
+/** why: the seat panel's Close lands here, the name row's start at its vertical middle, in the seat's turned content box. */
+export type SeatNameSpot = { x: number; y: number }
 export type LifeCardMenuCorner = "topLeft" | "topRight" | "bottomLeft" | "bottomRight"
 export type LifeCardMenuEdge = "top" | "bottom" | "left" | "right"
 

@@ -20,6 +20,7 @@ import type {
 } from "@/features/game/types"
 import type { CommanderAttack } from "@/features/game/useCommanderAttack"
 import type { useGameBoardOrientation } from "@/features/game/useGameBoardOrientation"
+import type { PhoneHint } from "@/features/game/usePhoneHint"
 import { tableItemRulesOf } from "@/features/rules/gameRules"
 import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
@@ -33,7 +34,11 @@ import { strikeTint } from "./CommanderDamageCardControls"
 import { commanderBoardSeats, commanderFacing, commanderReach } from "./commanderDamageLayout"
 import { CommanderFlights } from "./CommanderFlights"
 import { counterOutReason, seatTableState } from "./CounterChips"
-import { CounterNameHostContext, useCounterNameBoard } from "./CounterNamePanel"
+import {
+  CounterNameHostContext,
+  CounterNameOpenContext,
+  useCounterNameBoard,
+} from "./CounterNamePanel"
 import type { LifeCardDice } from "./DiceSeatOverlay"
 import { EdgeTabsShownContext } from "./EdgeTabs"
 import { LifeCard, type LifeCardOut } from "./LifeCard"
@@ -50,6 +55,7 @@ import {
   type LifeCardEdge,
   type LifeCardMenuCorner,
   type LifeCardMenuEdge,
+  type SeatNameSpot,
 } from "./playerCardTypes"
 import {
   boardInsetsFor,
@@ -59,6 +65,7 @@ import {
   seatFrames,
 } from "./playerGridLayout"
 import { PokemonSeatCard } from "./pokemon/PokemonSeatCard"
+import { offersPhone, SeatPanel, type SeatPanelContent } from "./SeatPanel"
 import { panelBoxes, teamPanelCompact, teamSeatRows } from "./teamGridGeometry"
 import type { TeamHead } from "./TeamZone"
 import { usePlayerGridLayout } from "./usePlayerGridLayout"
@@ -249,6 +256,11 @@ export interface PlayerGridProps {
   table?: TableRuntime
   dice?: DiceGridBinding
   onOpenRule?: (ruleId: string) => void
+  seatPanel?: {
+    contentFor: (player: GamePlayer) => SeatPanelContent | undefined
+    hint: PhoneHint
+    onOpen: () => void
+  }
   onPlayStart?: () => void
   onChange: (playerId: PlayerId, delta: LifeDelta) => void
   style?: StyleProp<ViewStyle>
@@ -274,6 +286,7 @@ export function PlayerGrid({
   table,
   dice,
   onOpenRule,
+  seatPanel,
   onPlayStart,
   onChange,
   style,
@@ -370,15 +383,22 @@ export function PlayerGrid({
   })
   const rows = getPlayerGridRows(cellCount, layout)
   const safeTop = Math.max(topEdgeBand, insets.top)
-  const nameBoard = useCounterNameBoard({
-    area: { x: 0, y: topEdgeBand, width: board.width, height: board.height - topEdgeBand },
-    safe: {
-      x: insets.left,
-      y: safeTop,
-      width: board.width - insets.left - insets.right,
-      height: board.height - safeTop - insets.bottom,
-    },
-  })
+  const area = { x: 0, y: topEdgeBand, width: board.width, height: board.height - topEdgeBand }
+  const safe = {
+    x: insets.left,
+    y: safeTop,
+    width: board.width - insets.left - insets.right,
+    height: board.height - safeTop - insets.bottom,
+  }
+  const nameBoard = useCounterNameBoard({ area, safe })
+  const [openPanel, setOpenPanel] = useState<{ playerId: PlayerId; name: SeatNameSpot }>()
+  const reportOpen = useContext(CounterNameOpenContext)
+  const panelOpen = !!openPanel
+  useEffect(() => {
+    if (!panelOpen) return
+    reportOpen?.(true)
+    return () => reportOpen?.(false)
+  }, [panelOpen, reportOpen])
   const rotationAt = (rowIndex: number, columnIndex: number) =>
     frames[rowIndex]?.[columnIndex]?.rotation ?? 0
   const playerIndexOf = new Map<string, number>(players.map(({ id }, index) => [id, index]))
@@ -515,6 +535,7 @@ export function PlayerGrid({
       : commanderDamage && stable(`sword:${player.id}`, () => commanderDamage.onPressSword(player))
     const staleSince =
       teammate && getStaleSince?.(teammate) === undefined ? undefined : getStaleSince?.(player)
+    const panel = zone ? undefined : seatPanel?.contentFor(player)
     if (table?.tableRules.pokemon) {
       return (
         <PokemonSeatCard
@@ -660,9 +681,43 @@ export function PlayerGrid({
             : undefined
         }
         dice={seatDice}
+        onPressName={panel && openPanelFor(player.id)}
+        phoneHint={offersPhone(panel) && seatPanel?.hint !== "gone" ? seatPanel?.hint : undefined}
+        onPhone={panel?.phone?.kind === "held"}
         onPlayStart={onPlayStart && stable("playStart", onPlayStart)}
         onChange={stable(`change:${player.id}`, (delta: LifeDelta) => onChange(actor.id, delta))}
         style={place.style}
+      />
+    )
+  }
+
+  function openPanelFor(playerId: PlayerId) {
+    return stable(`panel:${playerId}`, (name: SeatNameSpot) => {
+      setOpenPanel({ playerId, name })
+      seatPanel?.onOpen()
+    })
+  }
+
+  function renderSeatPanel() {
+    if (!openPanel || !seatPanel) return null
+    const index = players.findIndex(({ id }) => id === openPanel.playerId)
+    const content = index < 0 ? undefined : seatPanel.contentFor(players[index])
+    const row = seatedRows.findIndex((seats) => seats.includes(index))
+    const frame = frames[row]?.[seatedRows[row]?.indexOf(index) ?? -1]
+    if (!content || !frame) return null
+    const player = players[index]
+    return (
+      <SeatPanel
+        area={area}
+        safe={safe}
+        seat={frame.card}
+        rotation={frame.rotation}
+        name={openPanel.name}
+        seatNumber={index + 1}
+        playerName={player.name}
+        color={player.color}
+        content={content}
+        onClose={() => setOpenPanel(undefined)}
       />
     )
   }
@@ -859,6 +914,7 @@ export function PlayerGrid({
             </View>
           ))}
           {nameBoard.panels}
+          {renderSeatPanel()}
         </Animated.View>
       </CommanderFlights>
       {covered ? <View pointerEvents="none" style={themed($coverScrim)} /> : null}

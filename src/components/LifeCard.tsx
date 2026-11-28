@@ -1,4 +1,14 @@
-import { memo, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react"
+import {
+  memo,
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactElement,
+  type ReactNode,
+} from "react"
 import type {
   LayoutChangeEvent,
   LayoutRectangle,
@@ -20,6 +30,7 @@ import Animated, {
 
 import { counterValueLabel, playSystemRules, type PlaySystemId } from "@/features/game/playSystems"
 import type { CommanderBoardPlayer, LifeDelta, PlayerId } from "@/features/game/types"
+import type { PhoneHint } from "@/features/game/usePhoneHint"
 import { formatNumber } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
@@ -96,6 +107,7 @@ import {
   type LifeCardScreenEdges,
   type LifeCardMenuCorner,
   type LifeCardMenuEdge,
+  type SeatNameSpot,
 } from "./playerCardTypes"
 import { CONTENT_EDGES } from "./playerGridLayout"
 import { MarkArt, PlayerMark } from "./PlayerMark"
@@ -177,6 +189,9 @@ export interface LifeCardProps {
   seatTable?: SeatTable
   dice?: LifeCardDice
   team?: { heads: readonly [TeamHead, TeamHead]; shared: readonly string[] }
+  onPressName?: (at: SeatNameSpot) => void
+  phoneHint?: Exclude<PhoneHint, "gone">
+  onPhone?: boolean
   onPlayStart?: () => void
   onChange: (delta: LifeDelta) => void
   style?: StyleProp<ViewStyle>
@@ -210,6 +225,9 @@ export const LifeCard = memo(function LifeCard({
   out,
   seatTable,
   team,
+  onPressName,
+  phoneHint,
+  onPhone,
   onPlayStart,
   onChange,
   style,
@@ -702,7 +720,17 @@ export const LifeCard = memo(function LifeCard({
   const markSword = swordShown && !team && !!commanderDamage
   const { anchor, waiting, homeBound } = useCommanderFlights()
   const rowInk = floodedBy.takeover ? SHADOW_INK : foreground
-  const seatIdentity = (
+  const contentHeight = sidewaysContent ? cardSize.width : cardSize.height
+  // why: Close takes the row's start, centered on the mark, in the seat's turned content box.
+  const pressName =
+    onPressName && !team && !commanderCardMode
+      ? () =>
+          onPressName({
+            x: Number(identityCorner.position.left ?? 0),
+            y: contentHeight - Number(identityCorner.position.bottom ?? 0) - markArt.height / 2,
+          })
+      : undefined
+  const identityWith = (renderMark?: (mark: ReactElement) => ReactNode) => (
     <SeatIdentity
       seatNumber={seatNumber}
       playerName={displayName}
@@ -723,6 +751,10 @@ export const LifeCard = memo(function LifeCard({
       foil={foil && !!shape && isProMarkShape(shape)}
       staleSince={staleSince}
       markOnly={markOnly}
+      renderMark={renderMark}
+      onPressName={pressName}
+      phoneHint={pressName ? phoneHint : undefined}
+      onPhone={onPhone}
     />
   )
 
@@ -1057,31 +1089,33 @@ export const LifeCard = memo(function LifeCard({
                   onPress={commanderCardMode.onSubmit}
                   style={({ pressed }) => pressed && { opacity: 0.72 }}
                 >
-                  {seatIdentity}
+                  {identityWith()}
                 </BoardPressable>
               ) : commanderDamage ? (
-                <BoardPressable
-                  testID={`commander-mark-seat-${seatNumber}`}
-                  accessibilityRole="button"
-                  accessibilityLabel={translate(
-                    staleSince !== undefined
-                      ? "board:commander.assignFromStale"
-                      : "board:commander.assignFrom",
-                    { identity },
-                  )}
-                  accessibilityState={{ disabled: !!disabled || sittingOut }}
-                  accessible={!commanderCardMode}
-                  accessibilityElementsHidden={!!commanderCardMode}
-                  importantForAccessibility={commanderCardMode ? "no-hide-descendants" : "auto"}
-                  disabled={disabled || sittingOut || !!commanderCardMode}
-                  hitSlop={8}
-                  onPress={commanderDamage.onPressSword}
-                  style={({ pressed }) => pressed && { opacity: 0.72 }}
-                >
-                  {seatIdentity}
-                </BoardPressable>
+                identityWith((mark) => (
+                  <BoardPressable
+                    testID={`commander-mark-seat-${seatNumber}`}
+                    accessibilityRole="button"
+                    accessibilityLabel={translate(
+                      staleSince !== undefined
+                        ? "board:commander.assignFromStale"
+                        : "board:commander.assignFrom",
+                      { identity },
+                    )}
+                    accessibilityState={{ disabled: !!disabled || sittingOut }}
+                    accessible={!commanderCardMode}
+                    accessibilityElementsHidden={!!commanderCardMode}
+                    importantForAccessibility={commanderCardMode ? "no-hide-descendants" : "auto"}
+                    disabled={disabled || sittingOut || !!commanderCardMode}
+                    hitSlop={8}
+                    onPress={commanderDamage.onPressSword}
+                    style={({ pressed }) => pressed && { opacity: 0.72 }}
+                  >
+                    {mark}
+                  </BoardPressable>
+                ))
               ) : (
-                <View pointerEvents="none">{seatIdentity}</View>
+                <View pointerEvents={pressName ? "box-none" : "none"}>{identityWith()}</View>
               )}
             </View>
             {team && swordShown && commanderDamage ? (
