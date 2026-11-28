@@ -381,6 +381,12 @@ export default {
     unknownAttacker: "कमांडर",
     assignFrom: "{{identity}} से कमांडर डैमेज दें",
     assignFromStale: "{{identity}} से कमांडर डैमेज दें, पुराना",
+    none: "कोई कमांडर डैमेज नहीं",
+    openTable: "कमांडर डैमेज टेबल खुलती है",
+    toYou: "आपको डैमेज",
+    tableHint: "{{step}} जोड़ने के लिए टैप करें। {{step}} घटाने के लिए देर तक दबाएँ।",
+    tableAdd: "{{step}} जोड़ें",
+    tableSubtract: "{{step}} घटाएँ",
   },
   outReason: {
     commanderDamage: "कमांडर डैमेज",

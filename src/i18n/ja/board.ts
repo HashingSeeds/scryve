@@ -371,6 +371,12 @@ export default {
     unknownAttacker: "統率者",
     assignFrom: "{{identity}}からの統率者ダメージを記録する",
     assignFromStale: "{{identity}}からの統率者ダメージを記録する、情報が古い状態",
+    none: "統率者ダメージなし",
+    openTable: "統率者ダメージの表を開きます",
+    toYou: "自分へのダメージ",
+    tableHint: "タップで{{step}}増やします。長押しで{{step}}減らします。",
+    tableAdd: "{{step}}増やす",
+    tableSubtract: "{{step}}減らす",
   },
   outReason: {
     commanderDamage: "統率者ダメージ",

@@ -1,0 +1,174 @@
+import type { PlayerId } from "@/features/game/types"
+
+import type { CommanderBoardSeat } from "./commanderDamageLayout"
+import type { LifeCardContentRotation } from "./playerCardTypes"
+
+export interface TableRect {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+/** why: one seat's cell, or one partner's half of it (`slot` 1 is the partner). The tile in the table's top-right corner gives up its corner to Close. */
+export interface TableTile extends TableRect {
+  playerId: PlayerId
+  slot?: 0 | 1
+  notched: boolean
+}
+
+export const TABLE_PAD = 8
+export const TABLE_GAP = 6
+export const TABLE_RADIUS = 16
+export const TABLE_CLOSE = { size: 36, radius: 10 } as const
+// why: the notch's inner curve shares Close's corner center, so the gap around Close stays one width all the way round.
+export const TABLE_NOTCH_ENTRY = 6
+// why: below this a two-digit total and its name stop fitting, so a crowded board's table stretches past its seat.
+export const MIN_TILE = 64
+
+type Unit = { u0: number; u1: number; v0: number; v1: number }
+
+/** why: the board's seat spans as the seat's own player reads them, so each cell sits toward the seat it stands for. */
+function readerSpan(
+  x0: number,
+  x1: number,
+  y0: number,
+  y1: number,
+  rotation: LifeCardContentRotation,
+): Unit {
+  if (rotation === 90) return { u0: y0, u1: y1, v0: 1 - x1, v1: 1 - x0 }
+  if (rotation === -90) return { u0: 1 - y1, u1: 1 - y0, v0: x0, v1: x1 }
+  if (rotation === 180) return { u0: 1 - x1, u1: 1 - x0, v0: 1 - y1, v1: 1 - y0 }
+  return { u0: x0, u1: x1, v0: y0, v1: y1 }
+}
+
+/** why: each board row splits evenly among the seats the grid shows, like the small grid, then turns to the reader. */
+function seatSpans(seats: readonly CommanderBoardSeat[], rotation: LifeCardContentRotation) {
+  const rows = [...new Set(seats.map(({ row }) => row))].sort((a, b) => a - b)
+  return seats.map((seat) => {
+    const row = rows.indexOf(seat.row)
+    const inRow = seats
+      .filter(({ row: other }) => other === seat.row)
+      .sort((a, b) => a.column - b.column)
+    const column = inRow.indexOf(seat)
+    return {
+      playerId: seat.playerId,
+      ...readerSpan(
+        column / inRow.length,
+        (column + 1) / inRow.length,
+        row / rows.length,
+        (row + 1) / rows.length,
+        rotation,
+      ),
+    }
+  })
+}
+
+const near = (a: number, b: number) => Math.abs(a - b) < 0.5
+
+/** why: the table mirrors the board from the reader's seat. Cells meet at one gap, and the cell touching the top-right corner takes the notch. */
+export function commanderTableCells({
+  seats,
+  rotation,
+  width,
+  height,
+}: {
+  seats: readonly CommanderBoardSeat[]
+  rotation: LifeCardContentRotation
+  width: number
+  height: number
+}): TableTile[] {
+  const runX = width - 2 * TABLE_PAD + TABLE_GAP
+  const runY = height - 2 * TABLE_PAD + TABLE_GAP
+  return seatSpans(seats, rotation).map(({ playerId, u0, u1, v0, v1 }) => {
+    const x = TABLE_PAD + u0 * runX
+    const y = TABLE_PAD + v0 * runY
+    const cellWidth = (u1 - u0) * runX - TABLE_GAP
+    return {
+      playerId,
+      x,
+      y,
+      width: cellWidth,
+      height: (v1 - v0) * runY - TABLE_GAP,
+      notched: near(x + cellWidth, width - TABLE_PAD) && near(y, TABLE_PAD),
+    }
+  })
+}
+
+/** why: partners split their seat's cell along its longer side, first commander first, and the half that keeps the cell's top-right corner keeps its notch. */
+export function partnerHalves(cell: TableTile): readonly [TableTile, TableTile] {
+  const across = cell.width >= cell.height
+  const half = ((across ? cell.width : cell.height) - TABLE_GAP) / 2
+  const at = (slot: 0 | 1): TableTile => ({
+    ...cell,
+    slot,
+    ...(across
+      ? { x: cell.x + slot * (half + TABLE_GAP), width: half }
+      : { y: cell.y + slot * (half + TABLE_GAP), height: half }),
+    notched: cell.notched && slot === (across ? 1 : 0),
+  })
+  return [at(0), at(1)]
+}
+
+/** why: a seat the table can't fit in grows around itself, toward the board's middle and inside the safe area, like the counter name panel. */
+export function commanderTableRect({
+  seat,
+  safe,
+  rotation,
+  seats,
+}: {
+  seat: TableRect
+  safe: TableRect
+  rotation: LifeCardContentRotation
+  seats: readonly CommanderBoardSeat[]
+}): TableRect {
+  const spans = seatSpans(seats, rotation)
+  const smallest = (from: "u0" | "v0", to: "u1" | "v1") =>
+    Math.min(...spans.map((span) => span[to] - span[from]))
+  // why: a tile is the span's share of the run less one gap, so this run gives the narrowest tile MIN_TILE.
+  const run = (share: number) => (MIN_TILE + TABLE_GAP) / share - TABLE_GAP + 2 * TABLE_PAD
+  const sideways = Math.abs(rotation) === 90
+  const readerWidth = run(smallest("u0", "u1"))
+  const readerHeight = run(smallest("v0", "v1"))
+  const width = Math.min(safe.width, Math.max(seat.width, sideways ? readerHeight : readerWidth))
+  const height = Math.min(safe.height, Math.max(seat.height, sideways ? readerWidth : readerHeight))
+  const clamp = (start: number, length: number, min: number, room: number) =>
+    Math.max(min, Math.min(start, min + room - length))
+  return {
+    x: clamp(seat.x + (seat.width - width) / 2, width, safe.x, safe.width),
+    y: clamp(seat.y + (seat.height - height) / 2, height, safe.y, safe.height),
+    width,
+    height,
+  }
+}
+
+/**
+ * why: the top-right tile's outline, with a notch around Close. The notch's inner curve is concentric with Close's corner, its radius Close's plus the gap, and small entry curves round the points where it leaves each edge. `inset` pulls the outline in so a stroke of twice that width lands inside the tile.
+ */
+export function notchedTilePath(width: number, height: number, inset = 0) {
+  const R = TABLE_RADIUS - inset
+  const { size, radius } = TABLE_CLOSE
+  const e = TABLE_NOTCH_ENTRY - inset
+  const inner = radius + TABLE_GAP + inset
+  const left = width - size - TABLE_GAP - inset
+  const bottom = size + TABLE_GAP + inset
+  const right = width - inset
+  const foot = height - inset
+  const top = inset
+  return [
+    `M${inset + R} ${top}`,
+    `H${left - e}`,
+    `A${e} ${e} 0 0 1 ${left} ${top + e}`,
+    `V${bottom - inner}`,
+    `A${inner} ${inner} 0 0 0 ${left + inner} ${bottom}`,
+    `H${right - e}`,
+    `A${e} ${e} 0 0 1 ${right} ${bottom + e}`,
+    `V${foot - R}`,
+    `A${R} ${R} 0 0 1 ${right - R} ${foot}`,
+    `H${inset + R}`,
+    `A${R} ${R} 0 0 1 ${inset} ${foot - R}`,
+    `V${top + R}`,
+    `A${R} ${R} 0 0 1 ${inset + R} ${top}`,
+    "Z",
+  ].join("")
+}

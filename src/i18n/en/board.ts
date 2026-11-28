@@ -466,6 +466,16 @@ const board = {
     assignFrom: "Assign commander damage from {{identity}}",
     // fr: Out of date: "pas à jour", never périmé.
     assignFromStale: "Assign commander damage from {{identity}}, out of date",
+    // Screen reader text for a seat's commander damage grid before anyone has dealt it damage.
+    none: "No commander damage",
+    // Screen reader hint on a seat's commander damage grid; tapping it opens the table below.
+    openTable: "Opens the commander damage table",
+    // In the commander damage table, the label on the cell that stands for the player's own seat.
+    toYou: "Damage to you",
+    // Screen reader hint on one opponent's cell in the commander damage table.
+    tableHint: "Tap to add {{step}}. Hold to take {{step}} off.",
+    tableAdd: "Add {{step}}",
+    tableSubtract: "Take {{step}} off",
   },
   outReason: {
     commanderDamage: "commander damage",

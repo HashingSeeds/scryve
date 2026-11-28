@@ -69,7 +69,7 @@ import {
   type CommanderReach,
 } from "./commanderDamageLayout"
 import { useCommanderFlights } from "./CommanderFlights"
-import { CommanderStrip, commanderGridShown } from "./CommanderStrip"
+import { CommanderStrip } from "./CommanderStrip"
 import {
   CounterChips,
   DICE_ONLY_SEAT,
@@ -155,6 +155,8 @@ export type LifeCardCommanderDamage = {
   onHit?: () => void
   onUndo?: () => void
   armBar?: { stagedTargets: number; onSend: () => void }
+  /** why: tapping the seat's grid opens its commander damage table, which the board draws over the seat. */
+  onOpenTable?: () => void
 }
 
 export type LifeCardOut = { reason: string } & (
@@ -606,29 +608,9 @@ export const LifeCard = memo(function LifeCard({
     !diceCovers &&
     ownership !== "unowned"
   const calculatorButtonShown = calculator && lifeControlsShown && !editorOpen && !frozen
-  // why: a defender keeps its strip through an attack, with the attacker's total lit, instead of moving the damage onto the card. The attacker's own grid steps aside for its power boxes until its life is back from its corner.
+  // why: a commander seat shows its grid from the first turn. A defender keeps it through an attack, with the attacker's total lit, instead of moving the damage onto the card. The attacker's own grid steps aside for its power boxes until its life is back from its corner.
   const commanderStripShown =
-    commanderSeat &&
-    !lifeAway &&
-    (!commanderCovers || defending) &&
-    !tableSheetOpen &&
-    !diceCovers &&
-    commanderGridShown({
-      players: commanderDamage.players ?? [],
-      ownerPlayerId: commanderDamage.ownerPlayerId,
-      incoming: commanderDamage.incoming,
-      attacked: !!stripAttackerId,
-    })
-  // why: a grid shown only for an attack fades with the − and +, so only a grid that stays slides the glyph clear of it.
-  const stripStays =
-    !!commanderDamage &&
-    commanderStripShown &&
-    commanderGridShown({
-      players: commanderDamage.players ?? [],
-      ownerPlayerId: commanderDamage.ownerPlayerId,
-      incoming: commanderDamage.incoming,
-      attacked: false,
-    })
+    commanderSeat && !lifeAway && (!commanderCovers || defending) && !tableSheetOpen && !diceCovers
   // why: a seat someone else holds keeps its own bag on its own device.
   const seatBag = ownership === "unowned" || frozen ? undefined : dice?.bag
   const rowCap = team
@@ -986,7 +968,7 @@ export const LifeCard = memo(function LifeCard({
               lifeFontSize={resolvedLifeFontSize}
               lifeDigits={shownDigits}
               obstacle={
-                stripStays && stripBounds && !team
+                commanderStripShown && stripBounds && !team
                   ? { edge: CONTENT_LEFT_EDGE[contentRotation], bounds: stripBounds }
                   : undefined
               }
@@ -1028,6 +1010,7 @@ export const LifeCard = memo(function LifeCard({
           foot={team ? { from: gridCentered ? teamRow?.starts[1] : undefined } : undefined}
           attack={stripAttack}
           onBoundsChange={setStripBounds}
+          onPress={commanderCardMode ? undefined : commanderDamage.onOpenTable}
         />
       ) : null}
       {cornerMeasured && !tableSheetOpen && !dice?.view ? (

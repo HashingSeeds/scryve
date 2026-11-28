@@ -61,6 +61,7 @@ const idleCommanderDamage = {
     dispatch: jest.fn(),
   },
   onPressSword: jest.fn(),
+  commit: jest.fn(),
 }
 
 function CommanderGrid({
@@ -84,6 +85,7 @@ function CommanderGrid({
         attack,
         onPressSword:
           onPressSword ?? ((player) => attack.dispatch({ type: "press", playerId: player.id })),
+        commit: () => {},
       }}
     />
   )
@@ -222,6 +224,52 @@ describe("PlayerGrid", () => {
     expect(incoming).toEqual({ [ids[2]]: 14, [ids[4]]: 16 })
     expect(split).toEqual({})
     expect(shown.find(({ id }: { id: string }) => id === ids[2]).color).toBe("#39755C")
+  })
+
+  it("opens a seat's commander table from its grid, commits a tap like a hit, and closes from its X", () => {
+    const seats = players(4)
+    const ids = seats.map(({ id }) => id)
+    const commit = jest.fn()
+    const view = render(
+      <ThemeProvider>
+        <PlayerGrid
+          players={seats}
+          commanderDamage={{ ...idleCommanderDamage, commit }}
+          onChange={jest.fn()}
+        />
+      </ThemeProvider>,
+    )
+    fireEvent.press(view.getByTestId("commander-grid-seat-1"))
+    fireEvent.press(view.getByTestId(`commander-table-cell-1-${ids[2]}`))
+    expect(commit).toHaveBeenCalledWith(ids[2], [{ toPlayerId: ids[0], delta: 1 }])
+    fireEvent.press(view.getByTestId("commander-table-close-1"))
+    expect(view.queryByTestId("commander-table-1")).toBeNull()
+  })
+
+  it("puts a 2HG table correction on the opposing team's stronger head", () => {
+    const seats = players(4)
+    const ids = seats.map(({ id }) => id)
+    const commit = jest.fn()
+    const view = render(
+      <ThemeProvider>
+        <PlayerGrid
+          players={seats}
+          teams={[ids.slice(0, 2), ids.slice(2)]}
+          commanderDamage={{
+            ...idleCommanderDamage,
+            incomingFor: (to, commander) => (to === ids[0] && !commander ? { [ids[3]]: 5 } : {}),
+            commit,
+          }}
+          onChange={jest.fn()}
+        />
+      </ThemeProvider>,
+    )
+    fireEvent.press(view.getByTestId("commander-grid-seat-1"))
+    // why: the opposing team reads as one cell, under its lead, at its stronger head's total.
+    const team = view.getByTestId(`commander-table-cell-1-${ids[2]}`)
+    expect(team).toHaveTextContent(/^5/)
+    fireEvent(team, "longPress")
+    expect(commit).toHaveBeenCalledWith(ids[3], [{ toPlayerId: ids[0], delta: -1 }])
   })
 
   it("leaves only the opened teammate's counters reachable while their bag sheet covers the zone", () => {

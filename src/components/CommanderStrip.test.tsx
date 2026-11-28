@@ -1,4 +1,4 @@
-import { render, within } from "@testing-library/react-native"
+import { fireEvent, render, within } from "@testing-library/react-native"
 
 import { asPlayerId } from "@/features/game/domain"
 import type { GamePlayer } from "@/features/game/types"
@@ -40,9 +40,45 @@ function renderStrip(props: Partial<CommanderStripProps> = {}) {
 const damaged = { [players[2].id]: 21 }
 
 describe("CommanderStrip", () => {
-  it("stays hidden until someone deals damage", () => {
-    const view = renderStrip()
-    expect(view.queryByTestId("commander-strip-seat-1")).toBeNull()
+  it("shows from the first turn, each opponent's square holding their mark, faint, until their first hit", () => {
+    const [, bo, cy] = players.map(({ id }) => id)
+    const pip = (view: ReturnType<typeof renderStrip>, id: string) =>
+      view.getByTestId(`commander-pip-seat-1-${id}`, { includeHiddenElements: true })
+    const fresh = renderStrip()
+    expect(fresh.getByLabelText("Seat 1, Ada, No commander damage")).toBeTruthy()
+    for (const id of [bo, cy]) {
+      expect(within(pip(fresh, id)).queryByText("0", { includeHiddenElements: true })).toBeNull()
+      expect(
+        fresh.getByTestId(`commander-cell-seat-1-${id}`, { includeHiddenElements: true }),
+      ).toHaveStyle({ opacity: 0.4 })
+    }
+    expect(
+      within(pip(fresh, bo)).getByTestId("player-mark-seat-2", { includeHiddenElements: true }),
+    ).toBeTruthy()
+    fresh.unmount()
+
+    const hit = renderStrip({ incoming: { [bo]: 3 } })
+    expect(pip(hit, bo)).toHaveTextContent("3")
+    expect(
+      within(pip(hit, bo)).queryByTestId("player-mark-seat-2", { includeHiddenElements: true }),
+    ).toBeNull()
+    expect(
+      hit.getByTestId(`commander-cell-seat-1-${bo}`, { includeHiddenElements: true }),
+    ).toHaveStyle({ opacity: 1 })
+    expect(
+      within(pip(hit, cy)).getByTestId("player-mark-seat-3", { includeHiddenElements: true }),
+    ).toBeTruthy()
+  })
+
+  it("opens the table on a tap, but lets taps through during an attack", () => {
+    const onPress = jest.fn()
+    const view = renderStrip({ onPress })
+    fireEvent.press(view.getByRole("button"))
+    expect(onPress).toHaveBeenCalledTimes(1)
+    view.unmount()
+
+    const attacked = renderStrip({ onPress, attack: { attackerId: players[1].id } })
+    expect(attacked.getByTestId("commander-strip-seat-1")).toHaveProp("pointerEvents", "none")
   })
 
   it("shows the whole board, with the card's own seat holding its plain mark, and reads out the damage taken", () => {

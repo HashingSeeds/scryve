@@ -81,15 +81,20 @@ export function opposingTeamTotals<Id extends string>(
   first: Record<Id, number>,
   partner: Record<Id, number>,
   armedId?: Id,
-): { first: Record<Id, number>; partner: Record<Id, number> } {
+): { first: Record<Id, number>; partner: Record<Id, number>; source: Record<Id, Id> } {
   const stronger = (id: Id) => Math.max(first[id] ?? 0, partner[id] ?? 0)
-  const shown = { first: {} as Record<Id, number>, partner: {} as Record<Id, number> }
+  const shown = {
+    first: {} as Record<Id, number>,
+    partner: {} as Record<Id, number>,
+    source: {} as Record<Id, Id>,
+  }
   for (const team of teams) {
     if (team.includes(own) || !team[0]) continue
     const armed = team.find((id) => id === armedId)
     const source = armed ?? team.reduce((best, id) => (stronger(id) > stronger(best) ? id : best))
     const pip = armed ?? team[0]
     shown.first[pip] = first[source] ?? 0
+    shown.source[pip] = source
     if (partner[source] !== undefined) shown.partner[pip] = partner[source]
   }
   return shown

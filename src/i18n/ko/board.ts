@@ -373,6 +373,12 @@ export default {
     unknownAttacker: "커맨더",
     assignFrom: "{{identity}}의 커맨더 피해 지정",
     assignFromStale: "{{identity}}의 커맨더 피해 지정, 최신 상태 아님",
+    none: "커맨더 피해 없음",
+    openTable: "커맨더 피해 표를 엽니다",
+    toYou: "나에게 준 피해",
+    tableHint: "탭하여 {{step}}점을 추가하세요. 길게 눌러 {{step}}점을 빼세요.",
+    tableAdd: "{{step}}점 추가",
+    tableSubtract: "{{step}}점 빼기",
   },
   outReason: {
     commanderDamage: "커맨더 피해",
