@@ -554,6 +554,24 @@ describe("CurrentGameScreen", () => {
     expect(repository.passLabelShown()).toBe(false)
   })
 
+  it("moves the turn chip into the name row when the head corner is too short to hold it", () => {
+    const view = renderGame(game(), turnsOn())
+    for (const card of view.queryAllByTestId(/^life-card-seat-\d+$/))
+      fireEvent(card, "layout", {
+        nativeEvent: { layout: { x: 0, y: 0, width: 300, height: 400 } },
+      })
+    fireEvent.press(view.getByTestId("dice-chip-1-claim"))
+    expect(
+      within(view.getByTestId("turn-corner-chip-seat-1")).getByTestId("turn-chip-1"),
+    ).toBeTruthy()
+
+    fireEvent(view.getByTestId("life-card-seat-1"), "layout", {
+      nativeEvent: { layout: { x: 0, y: 0, width: 90, height: 400 } },
+    })
+    expect(view.queryByTestId("turn-corner-chip-seat-1")).toBeNull()
+    expect(within(view.getByTestId("turn-row-chip-seat-1")).getByTestId("turn-chip-1")).toBeTruthy()
+  })
+
   it("steps the turn chip down to its number, then to just the pass, while its head corner leaves too little room", () => {
     const view = renderGame(game(), turnsOn())
     layoutSeats(view)

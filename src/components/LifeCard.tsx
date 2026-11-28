@@ -632,8 +632,6 @@ export const LifeCard = memo(function LifeCard({
   // why: with the pentagon centered on the card's top edge the seam carries a mode's control instead (seamPlan's chipCrowdedBySeam), so it never shows twice or not at all.
   const modeBeside =
     menuEdgeCenter === CONTENT_EDGES[contentRotation].top ? undefined : turnChip?.beside
-  // why: a seat's turn chips take the head corner opposite its commander grid, stepping past a pentagon there; a team zone's heads hold both head corners, so its chips stay in its centered row.
-  const headChip = chipShown && !team
   const headEdges = CONTENT_EDGES[contentRotation]
   const headTop = cornerOffset(
     identityMetrics.edge,
@@ -663,15 +661,23 @@ export const LifeCard = memo(function LifeCard({
             : 0,
         )
       : Number.POSITIVE_INFINITY
-  // why: on short seats (8 to 10 players) the chip steps down (TurnChipSize) instead of running into the commander grid or the pentagon.
+  // why: a seat's turn chips take the head corner opposite its commander grid, stepping past a pentagon there. A team zone's heads hold both head corners, and at 8 to 10 seats a commander grid can fill the head, so there the chips ride the identity row, where such seats show just their mark.
+  const headChip = chipShown && !team && headRoom >= HEAD_CHIP_MIN
+  const bagReserve = seatBag ? trailingButtonSize + identityMetrics.gap : 0
+  const chipRoom = headChip
+    ? headRoom
+    : !team && typeof rowCap === "number"
+      ? rowCap - bagReserve - markArt.width - identityMetrics.gap * 2
+      : Number.POSITIVE_INFINITY
+  // why: on short seats the chip steps down (TurnChipSize) instead of running into the commander grid, the pentagon, or the bag.
   useEffect(() => {
-    if (!headChip) {
+    if (!chipShown) {
       setShownChipWidth(0)
       setChipSize("full")
       return
     }
-    if (shownChipWidth > headRoom) setChipSize((size) => (size === "full" ? "number" : "pass"))
-  }, [headChip, shownChipWidth, headRoom])
+    if (shownChipWidth > chipRoom) setChipSize((size) => (size === "full" ? "number" : "pass"))
+  }, [chipShown, shownChipWidth, chipRoom])
   const seatRun = Math.abs(contentRotation) === 90 ? cardSize.height : cardSize.width
   // why: a name cut to a few letters reads worse than none, so in commander games short seats keep just their mark from the start; judged by seat length alone so seats of one size match.
   const markOnly =
@@ -1107,7 +1113,16 @@ export const LifeCard = memo(function LifeCard({
                 }
               />
             ) : null}
-            {team ? turnChips : null}
+            {chipShown && !headChip ? (
+              <View
+                testID={`turn-row-chip-seat-${seatNumber}`}
+                pointerEvents="box-none"
+                onLayout={({ nativeEvent: { layout } }) => setShownChipWidth(layout.width)}
+                style={$chipRow}
+              >
+                {turnChips}
+              </View>
+            ) : null}
           </Animated.View>
           {headChip ? (
             <Animated.View
@@ -1294,7 +1309,10 @@ const $cornerLayer: ThemedStyle<ViewStyle> = () => ({
 
 const $cornerRow: ViewStyle = { position: "absolute", flexDirection: "row", alignItems: "center" }
 const $chipWithMode: ViewStyle = { flexDirection: "row", alignItems: "center", gap: 6 }
-const $headChip: ViewStyle = { position: "absolute", flexDirection: "row", alignItems: "center" }
+const $chipRow: ViewStyle = { flexDirection: "row", alignItems: "center" }
+const $headChip: ViewStyle = { ...$chipRow, position: "absolute" }
+// why: below this the head corner beside a commander grid can't hold even a stepped-down clock chip.
+const HEAD_CHIP_MIN = 72
 const $cornerIdentity: ViewStyle = { flexShrink: 1, minWidth: 0 }
 const $cornerButton: ViewStyle = {
   position: "absolute",
