@@ -1387,6 +1387,51 @@ describe("ConnectedBoardScreen", () => {
     expect(screen.getByTestId("invite-qr").props.children).toBe("scryve://join/AB12CD")
   })
 
+  it("opens the seat a local game sent to a phone once its QR arrives", () => {
+    connectedHarness.runtime = {
+      ...connectedHarness.runtime,
+      projection: {
+        ...connectedHarness.runtime.projection,
+        isHost: true,
+        playerCount: 4,
+        players: Array.from({ length: 4 }, (_, index) => ({
+          playerId: `player-${index + 1}`,
+          seat: index + 1,
+          displayName: `Player ${index + 1}`,
+          color: "#7C3AED",
+          currentLife: 40,
+          pendingDelta: 0,
+          controlledByMe: true,
+          editsAnySeat: index === 0 ? true : undefined,
+        })),
+      },
+    }
+    const board = () => <ConnectedBoardScreen publicId="game-public" initialSeatPanel={3} />
+    render(themed(board()))
+    const seat = screen
+      .UNSAFE_getAllByType(LifeCard)
+      .find(({ props }) => props.playerId === "player-3")
+    expect(seat).toBeDefined()
+    fireEvent(screen.getByTestId(`life-card-seat-${seat?.props.seatNumber}`), "layout", {
+      nativeEvent: { layout: { x: 0, y: 0, width: 300, height: 200 } },
+    })
+    expect(screen.queryByTestId("invite-qr")).toBeNull()
+
+    connectedHarness.runtime = {
+      ...connectedHarness.runtime,
+      projection: {
+        ...connectedHarness.runtime.projection,
+        invitation: { token: "t".repeat(43), manualCode: "AB12CD", expiresAt: Date.now() + 60_000 },
+      },
+    }
+    screen.rerender(themed(board()))
+    expect(screen.getByTestId("invite-qr").props.children).toBe("scryve://join/AB12CD?seat=3")
+
+    fireEvent.press(screen.getByTestId(`seat-panel-close-${seat?.props.seatNumber}`))
+    screen.rerender(themed(board()))
+    expect(screen.queryByTestId("invite-qr")).toBeNull()
+  })
+
   it("releases the board when the invitation disappears with the dialog open", () => {
     connectedHarness.runtime = {
       ...connectedHarness.runtime,

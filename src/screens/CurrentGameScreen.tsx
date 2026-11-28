@@ -94,6 +94,7 @@ export interface CurrentGameScreenProps {
   onRules?: (system: SystemId, ruleId?: string) => void
   onSetup?: () => void
   onConnect?: () => void
+  onPhoneSeat?: (playerId: PlayerId) => void
   onSettings?: () => void
   onSupport?: () => void
   onAccount?: () => void
@@ -113,6 +114,7 @@ export function CurrentGameScreen({
   onRules,
   onSetup,
   onConnect,
+  onPhoneSeat,
   onSettings,
   onSupport,
   onAccount,
@@ -164,7 +166,7 @@ export function CurrentGameScreen({
   const openLog = useCallback(() => setLogOpen(true), [])
   const clock = runtime.game.clock
   const isFresh = runtime.game.id !== resumedGameId && !hasLocalGameStarted(runtime.game)
-  const phoneHint = usePhoneHint(runtime.game.id, isFresh && !!onConnect)
+  const phoneHint = usePhoneHint(runtime.game.id, isFresh && !!onPhoneSeat)
   const seatPanelFor = (player: GamePlayer): SeatPanelContent => ({
     edit: {
       name: player.name,
@@ -178,7 +180,8 @@ export function CurrentGameScreen({
     ...(onSetup && runtime.game.account?.mePlayerId === player.id
       ? { deck: { name: runtime.game.account.deckName, onPress: onSetup } }
       : {}),
-    ...(isFresh && onConnect ? { phone: { kind: "connect", onConnect } } : {}),
+    // why: the server takes a local game mid-play, so any seat can move to a phone, not only on a fresh board.
+    ...(onPhoneSeat ? { phone: { kind: "connect", onConnect: () => onPhoneSeat(player.id) } } : {}),
   })
   const match = runtime.game.match
   const [endSource, setEndSource] = useState<GameEndSource | undefined>(

@@ -192,6 +192,7 @@ export interface LifeCardProps {
   dice?: LifeCardDice
   team?: { heads: readonly [TeamHead, TeamHead]; shared: readonly string[] }
   onPressName?: (at: SeatNameSpot) => void
+  pressNameNow?: boolean
   phoneHint?: Exclude<PhoneHint, "gone">
   onPhone?: boolean
   onPlayStart?: () => void
@@ -228,6 +229,7 @@ export const LifeCard = memo(function LifeCard({
   seatTable,
   team,
   onPressName,
+  pressNameNow,
   phoneHint,
   onPhone,
   onPlayStart,
@@ -712,6 +714,10 @@ export const LifeCard = memo(function LifeCard({
             y: contentHeight - Number(identityCorner.position.bottom ?? 0) - markArt.height / 2,
           })
       : undefined
+  // why: the panel's Close lands on the name, which sits wrong until the card has measured.
+  useEffect(() => {
+    if (pressNameNow && contentHeight > 0) pressName?.()
+  })
   const identityWith = (renderMark?: (mark: ReactElement) => ReactNode) => (
     <SeatIdentity
       seatNumber={seatNumber}
