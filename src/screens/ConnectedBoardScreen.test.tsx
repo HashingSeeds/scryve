@@ -1349,7 +1349,7 @@ describe("ConnectedBoardScreen", () => {
     expect(screen.getByText("Scan to join or enter code AB12CD.")).toBeTruthy()
   })
 
-  it("lets the host open a seat from its name: a QR that claims its own seat, the phone on a claimed one", () => {
+  it("lets the host open a seat from its name: a QR that claims an open seat, the phone on a claimed one", () => {
     render(themed(<ConnectedBoardScreen publicId="game-public" />))
     expect(screen.queryByTestId("seat-name-seat-1")).toBeNull()
 
@@ -1369,6 +1369,22 @@ describe("ConnectedBoardScreen", () => {
     fireEvent.press(screen.getByTestId("seat-name-seat-2"))
     expect(screen.getByTestId("invite-qr").props.children).toBe("scryve://join/AB12CD?seat=1")
     expect(screen.queryByTestId("seat-panel-name-2")).toBeNull()
+    fireEvent.press(screen.getByTestId("seat-panel-close-2"))
+
+    // why: the host's own seat is claimed, so its QR stays game-wide.
+    const projection = connectedHarness.runtime.projection
+    connectedHarness.runtime = {
+      ...connectedHarness.runtime,
+      projection: {
+        ...projection,
+        players: projection.players.map((player) =>
+          player.seat === 1 ? { ...player, editsAnySeat: true } : player,
+        ),
+      },
+    }
+    screen.rerender(themed(<ConnectedBoardScreen publicId="game-public" />))
+    fireEvent.press(screen.getByTestId("seat-name-seat-2"))
+    expect(screen.getByTestId("invite-qr").props.children).toBe("scryve://join/AB12CD")
   })
 
   it("releases the board when the invitation disappears with the dialog open", () => {

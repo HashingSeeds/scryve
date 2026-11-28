@@ -10,7 +10,7 @@ export type InvitePayload = ({ kind: "token"; token: string } | { kind: "code"; 
   seat?: number
 }
 
-const SEAT_SEARCH = /^\?seat=([1-9][0-9]*)$/
+const SEAT_SEARCH = /^\?seat=([1-9][0-9]{0,2})$/
 
 function getAppScheme(): string {
   const configuredScheme = Constants.expoConfig?.scheme

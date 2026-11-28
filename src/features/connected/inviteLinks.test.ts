@@ -57,7 +57,15 @@ describe("invite links", () => {
       token,
       seat: 2,
     })
-    for (const search of ["?seat=0", "?seat=-1", "?seat=1.5", "?seat=02", "?seat=", "?seat=x"])
+    for (const search of [
+      "?seat=0",
+      "?seat=-1",
+      "?seat=1.5",
+      "?seat=02",
+      "?seat=",
+      "?seat=x",
+      "?seat=1000",
+    ])
       expect(normalizeInvitePayload(`scryve://join/AB12CD${search}`)).toBeNull()
     for (const search of ["?seat=1&seat=2", "?seat=1&x=1", "?x=1", "?seat=1#a"])
       expect(normalizeInvitePayload(`scryve://join/AB12CD${search}`)).toBeNull()
