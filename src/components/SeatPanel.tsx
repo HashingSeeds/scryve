@@ -1,0 +1,413 @@
+import { useRef, useState, type ComponentRef } from "react"
+import type { TextStyle, ViewStyle } from "react-native"
+import { Pressable, ScrollView, View } from "react-native"
+import Animated, { FadeIn, FadeInDown, FadeOut, FadeOutDown } from "react-native-reanimated"
+import Svg, { Path } from "react-native-svg"
+
+import { InviteCard } from "@/features/connected/InviteCard"
+import { MAX_PLAYER_NAME_LENGTH } from "@/features/game/domain"
+import { translate } from "@/i18n/translate"
+import { useAppTheme } from "@/theme/context"
+import type { ThemedStyle } from "@/theme/types"
+import { accessibleForeground } from "@/utils/colorContrast"
+
+import { BoardPressable } from "./BoardPressable"
+import { Button } from "./Button"
+import { ColorChoices } from "./ColorChoices"
+import type { Rect } from "./CounterNamePanel"
+import type { LifeCardContentRotation, SeatNameSpot } from "./playerCardTypes"
+import { FULL_KEY_SIZE, KEY_GAP, PokemonKeypad } from "./pokemon/PokemonKeypad"
+import { TABLE_GLYPHS } from "./tableGlyphs"
+import { Text } from "./Text"
+import { TextField } from "./TextField"
+
+export interface SeatPanelContent {
+  edit?: {
+    name: string
+    takenColors: ReadonlySet<string>
+    onSave: (change: { name: string } | { color: string }) => string | undefined
+  }
+  deck?: { name?: string; onPress: () => void }
+  phone?:
+    | { kind: "connect"; onConnect: () => void }
+    | { kind: "invite"; qrPayload: string | null; manualCode: string; onWatch?: () => void }
+    | { kind: "held"; name: string }
+}
+
+export const SEAT_PANEL_CLOSE_SIZE = 36
+const CLOSE_RADIUS = 10
+const SHEET_GAP = 12
+const SHEET_SIDE = 16
+const SHEET_MAX_SHARE = 0.85
+
+// why: [cos, sin] of each content turn, exact so edges land on whole points.
+const TURNS: Record<LifeCardContentRotation, readonly [number, number]> = {
+  0: [1, 0],
+  90: [0, 1],
+  180: [-1, 0],
+  [-90]: [0, -1],
+}
+
+function turn(rotation: LifeCardContentRotation, x: number, y: number, back = false) {
+  const [cos, sine] = TURNS[rotation]
+  const sin = back ? -sine : sine
+  return { x: x * cos - y * sin, y: x * sin + y * cos }
+}
+
+/**
+ * why: the panel turns with its seat, a board-sized box turned so the seat's player reads it with the sheet rising from their edge, and Close lands on the seat's name so the tap that opened it closes it. `frame` is in board space; `close` and `sheet` are in the turned box.
+ */
+export function seatPanelLayout({
+  area,
+  safe,
+  seat,
+  rotation,
+  name,
+}: {
+  area: Rect
+  safe: Rect
+  seat: Rect
+  rotation: LifeCardContentRotation
+  name: SeatNameSpot
+}) {
+  const sideways = Math.abs(rotation) === 90
+  const width = sideways ? area.height : area.width
+  const height = sideways ? area.width : area.height
+  const content = sideways
+    ? { width: seat.height, height: seat.width }
+    : { width: seat.width, height: seat.height }
+  const half = SEAT_PANEL_CLOSE_SIZE / 2
+  const onBoard = turn(rotation, name.x + half - content.width / 2, name.y - content.height / 2)
+  const center = { x: area.x + area.width / 2, y: area.y + area.height / 2 }
+  const toFrame = (x: number, y: number) => {
+    const point = turn(rotation, x - center.x, y - center.y, true)
+    return { x: point.x + width / 2, y: point.y + height / 2 }
+  }
+  const middle = toFrame(seat.x + seat.width / 2 + onBoard.x, seat.y + seat.height / 2 + onBoard.y)
+  const [a, b] = [toFrame(safe.x, safe.y), toFrame(safe.x + safe.width, safe.y + safe.height)]
+  const close = { left: middle.x - half, top: middle.y - half }
+  return {
+    frame: {
+      left: area.x + (area.width - width) / 2,
+      top: area.y + (area.height - height) / 2,
+      width,
+      height,
+    },
+    close,
+    sheet: {
+      paddingBottom: height - close.top + SHEET_GAP,
+      paddingLeft: Math.max(SHEET_SIDE, Math.min(a.x, b.x)),
+      paddingRight: Math.max(SHEET_SIDE, width - Math.max(a.x, b.x)),
+      maxHeight: height * SHEET_MAX_SHARE,
+    },
+  }
+}
+
+export function SeatPanel({
+  area,
+  safe,
+  seat,
+  rotation,
+  name,
+  seatNumber,
+  playerName,
+  color,
+  content,
+  onClose,
+}: {
+  area: Rect
+  safe: Rect
+  seat: Rect
+  rotation: LifeCardContentRotation
+  name: SeatNameSpot
+  seatNumber: number
+  playerName: string
+  color: string
+  content: SeatPanelContent
+  onClose: () => void
+}) {
+  const { themed, theme } = useAppTheme()
+  const layout = seatPanelLayout({ area, safe, seat, rotation, name })
+  const [editing, setEditing] = useState(false)
+  const [draft, setDraft] = useState(playerName)
+  const [error, setError] = useState<string>()
+  const field = useRef<ComponentRef<typeof TextField>>(null)
+  const { edit, deck, phone } = content
+  const ink = theme.colors.text
+  const saveName = () => {
+    if (!edit || draft.trim() === edit.name) return true
+    const failed = edit.onSave({ name: draft })
+    setError(failed)
+    return !failed
+  }
+  const close = () => {
+    if (!editing || saveName()) onClose()
+  }
+  const innerWidth = layout.frame.width - layout.sheet.paddingLeft - layout.sheet.paddingRight
+  const keysWidth = Math.min(10 * FULL_KEY_SIZE + 9 * KEY_GAP, innerWidth)
+  const sideBySide = innerWidth >= TWO_COLUMNS_WIDTH
+  const column = [themed($column), sideBySide && $half]
+
+  return (
+    <View
+      testID={`seat-panel-${seatNumber}`}
+      pointerEvents="box-none"
+      style={[$fill, { left: area.x, top: area.y, width: area.width, height: area.height }]}
+    >
+      <Animated.View entering={FadeIn.duration(160)} exiting={FadeOut.duration(160)} style={$fill}>
+        <Pressable
+          testID={`seat-panel-backdrop-${seatNumber}`}
+          accessibilityRole="button"
+          accessibilityLabel={translate("common:close")}
+          onPress={close}
+          style={[$fill, $backdrop]}
+        />
+      </Animated.View>
+      <View
+        pointerEvents="box-none"
+        accessibilityViewIsModal
+        style={[
+          $turned,
+          {
+            left: layout.frame.left - area.x,
+            top: layout.frame.top - area.y,
+            width: layout.frame.width,
+            height: layout.frame.height,
+            transform: [{ rotate: `${rotation}deg` }],
+          },
+        ]}
+      >
+        <Animated.View
+          entering={FadeInDown.duration(220)}
+          exiting={FadeOutDown.duration(160)}
+          style={[
+            themed($sheet),
+            {
+              paddingBottom: layout.sheet.paddingBottom,
+              paddingLeft: layout.sheet.paddingLeft,
+              paddingRight: layout.sheet.paddingRight,
+              maxHeight: layout.sheet.maxHeight,
+            },
+          ]}
+        >
+          <ScrollView
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={[themed($columns), sideBySide && $sideBySide]}
+          >
+            {edit ? (
+              <View style={column}>
+                <View style={themed($nameRow)}>
+                  <View style={[$dot, { backgroundColor: color }]} />
+                  <TextField
+                    ref={field}
+                    testID={`seat-panel-name-${seatNumber}`}
+                    accessibilityLabel={translate("board:seat.name")}
+                    value={draft}
+                    maxLength={MAX_PLAYER_NAME_LENGTH}
+                    autoCorrect={false}
+                    showSoftInputOnFocus={false}
+                    selection={{ start: draft.length, end: draft.length }}
+                    onFocus={() => setEditing(true)}
+                    onChangeText={setDraft}
+                    status={error ? "error" : undefined}
+                    helper={error}
+                    containerStyle={$grow}
+                    inputWrapperStyle={[themed($nameInput), { borderColor: theme.colors.border }]}
+                  />
+                </View>
+                {editing ? (
+                  <PokemonKeypad
+                    seatNumber={seatNumber}
+                    ink={accessibleForeground(theme.colors.surface)}
+                    digitsOnly={false}
+                    capitalize={draft === "" || draft.endsWith(" ")}
+                    full={{ width: keysWidth }}
+                    onType={(text) =>
+                      setDraft((value) => (value + text).slice(0, MAX_PLAYER_NAME_LENGTH))
+                    }
+                    onDelete={() => setDraft((value) => value.slice(0, -1))}
+                    onDone={() => {
+                      if (!saveName()) return
+                      field.current?.blur()
+                      setEditing(false)
+                    }}
+                  />
+                ) : (
+                  <>
+                    <View style={themed($row)}>
+                      <Text tx="board:seat.color" size="xs" tone="dim" style={$label} />
+                      <View style={$grow}>
+                        <ColorChoices
+                          testID={`seat-panel-color-${seatNumber}`}
+                          inline
+                          value={color}
+                          taken={edit.takenColors}
+                          onChange={(next) => setError(edit.onSave({ color: next }))}
+                        />
+                      </View>
+                    </View>
+                    {deck ? (
+                      <View style={themed($row)}>
+                        <Text tx="board:seat.deck" size="xs" tone="dim" style={$label} />
+                        <BoardPressable
+                          testID={`seat-panel-deck-${seatNumber}`}
+                          accessibilityRole="button"
+                          onPress={deck.onPress}
+                          style={({ pressed }) => [
+                            themed($chip),
+                            pressed && { backgroundColor: theme.colors.border },
+                          ]}
+                        >
+                          <Text
+                            text={deck.name ?? translate("play:newGame.noDeck")}
+                            size="xs"
+                            weight="medium"
+                            numberOfLines={1}
+                          />
+                        </BoardPressable>
+                      </View>
+                    ) : null}
+                  </>
+                )}
+              </View>
+            ) : null}
+            {phone && !editing ? (
+              <View testID={`seat-panel-phone-${seatNumber}`} style={column}>
+                {phone.kind === "held" ? (
+                  <View style={themed($nameRow)}>
+                    <Glyph id="check" size={18} color={ink} />
+                    <Text
+                      text={translate("board:seat.onPhone", { name: phone.name })}
+                      preset="formLabel"
+                      numberOfLines={1}
+                    />
+                  </View>
+                ) : (
+                  <>
+                    <View style={themed($nameRow)}>
+                      <Glyph id="phone" size={18} color={ink} />
+                      <Text tx="board:seat.playOnPhone" preset="formLabel" />
+                    </View>
+                    {phone.kind === "connect" ? (
+                      <Button
+                        testID={`seat-panel-connect-${seatNumber}`}
+                        tx="board:menu.connect"
+                        onPress={phone.onConnect}
+                      />
+                    ) : (
+                      <>
+                        <InviteCard qrPayload={phone.qrPayload} manualCode={phone.manualCode} />
+                        {phone.onWatch ? (
+                          <Button tx="connected:watch.label" onPress={phone.onWatch} />
+                        ) : null}
+                      </>
+                    )}
+                  </>
+                )}
+              </View>
+            ) : null}
+          </ScrollView>
+        </Animated.View>
+        <BoardPressable
+          testID={`seat-panel-close-${seatNumber}`}
+          accessibilityRole="button"
+          accessibilityLabel={translate("common:close")}
+          hitSlop={8}
+          onPress={close}
+          style={({ pressed }) => [
+            $close,
+            { left: layout.close.left, top: layout.close.top, backgroundColor: color },
+            pressed && { opacity: 0.72 },
+          ]}
+        >
+          <Glyph id="close" size={17} color={accessibleForeground(color)} />
+        </BoardPressable>
+      </View>
+    </View>
+  )
+}
+
+function Glyph({ id, size, color }: { id: string; size: number; color: string }) {
+  return (
+    <Svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke={color}
+      strokeWidth={2.2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <Path d={TABLE_GLYPHS[id]} />
+    </Svg>
+  )
+}
+
+const $fill: ViewStyle = { position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }
+const $backdrop: ViewStyle = { backgroundColor: "rgba(0,0,0,0.6)" }
+const $turned: ViewStyle = { position: "absolute" }
+const $grow: ViewStyle = { flex: 1 }
+const $dot: ViewStyle = { width: 16, height: 16, borderRadius: 8 }
+const $label: TextStyle = { width: 48 }
+
+const $sheet: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
+  position: "absolute",
+  left: 0,
+  right: 0,
+  bottom: 0,
+  paddingTop: spacing.md,
+  backgroundColor: colors.surface,
+  borderTopLeftRadius: 26,
+  borderTopRightRadius: 26,
+})
+
+const TWO_COLUMNS_WIDTH = 600
+const $columns: ThemedStyle<ViewStyle> = ({ spacing }) => ({ gap: spacing.lg })
+const $sideBySide: ViewStyle = { flexDirection: "row" }
+
+const $column: ThemedStyle<ViewStyle> = ({ spacing }) => ({ gap: spacing.sm })
+const $half: ViewStyle = { flex: 1 }
+
+const $nameRow: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  flexDirection: "row",
+  alignItems: "center",
+  gap: spacing.xs,
+})
+
+const $row: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  flexDirection: "row",
+  alignItems: "center",
+  gap: spacing.xs,
+  minHeight: 44,
+})
+
+const $nameInput: ThemedStyle<ViewStyle> = () => ({
+  backgroundColor: "transparent",
+  borderBottomWidth: 1.5,
+  borderLeftWidth: 0,
+  borderRadius: 0,
+  borderRightWidth: 0,
+  borderTopWidth: 0,
+  minHeight: 0,
+  height: FULL_KEY_SIZE,
+})
+
+const $chip: ThemedStyle<ViewStyle> = ({ colors, spacing, radius }) => ({
+  minHeight: 36,
+  justifyContent: "center",
+  paddingHorizontal: spacing.sm,
+  borderRadius: radius.md,
+  borderWidth: 1,
+  borderColor: colors.border,
+  flexShrink: 1,
+})
+
+const $close: ViewStyle = {
+  position: "absolute",
+  width: SEAT_PANEL_CLOSE_SIZE,
+  height: SEAT_PANEL_CLOSE_SIZE,
+  borderRadius: CLOSE_RADIUS,
+  alignItems: "center",
+  justifyContent: "center",
+}

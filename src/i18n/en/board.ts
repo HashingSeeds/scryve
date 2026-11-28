@@ -520,6 +520,18 @@ const board = {
     identity: "Seat {{seat}}, {{name}}",
     unnamedPlayer: "unnamed player",
     updatedAgo: "Updated {{elapsed}} ago",
+    // Screen reader label for a seat's name, which opens that seat's panel: name, color, deck, and putting the seat on a phone.
+    options: "{{identity}}, seat options",
+    // Shown beside a seat's name when a game starts, and as the heading in the seat's panel: another phone can take this seat. Keep short.
+    playOnPhone: "Play on your phone",
+    // In a seat's panel when another phone has taken the seat. {{name}} is the player on that phone.
+    onPhone: "On {{name}}'s phone",
+    // Screen reader label for the seat's name field in its panel.
+    name: "Name",
+    // Row label in a seat's panel, beside the seat color choices.
+    color: "Color",
+    // Row label in a seat's panel, beside the deck this seat plays.
+    deck: "Deck",
     ownership: {
       owned: "Your seat",
       // Seat status: you can see this seat but not change it.

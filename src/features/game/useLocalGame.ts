@@ -144,6 +144,28 @@ export function useLocalGame(
     },
     [changeBoard],
   )
+  // why: the seat panel edits one seat on the board, through the same save setup uses, and returns its error to show beside the field.
+  const updatePlayer = useCallback(
+    (playerId: PlayerId, change: { name: string } | { color: string }) => {
+      const current = gameRef.current
+      try {
+        repository.updateActivePlayers(
+          current.id,
+          current.players.map(({ id, name, color, shape }) =>
+            id === playerId ? { name, color, shape, ...change } : { name, color, shape },
+          ),
+        )
+      } catch (cause) {
+        return cause instanceof Error ? cause.message : String(cause)
+      }
+      const next = repository.loadActiveGame()
+      if (!next) return undefined
+      gameRef.current = next
+      setGame(next)
+      return undefined
+    },
+    [repository],
+  )
   const changeSeatOrder = useCallback(
     (seatOrder: SeatOrder) => changeBoard({ seatOrder }),
     [changeBoard],
@@ -344,6 +366,7 @@ export function useLocalGame(
     changeLayout,
     changeSeatOrder,
     changeClock,
+    updatePlayer,
     undo: (turns = true) => {
       const current = gameRef.current
       const undo = current.status === "active" ? newestLogUndo(current, { turns }) : undefined

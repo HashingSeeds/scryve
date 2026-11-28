@@ -419,6 +419,12 @@ export default {
     identity: "सीट {{seat}}, {{name}}",
     unnamedPlayer: "बिना नाम का खिलाड़ी",
     updatedAgo: "{{elapsed}} पहले अपडेट हुआ",
+    options: "{{identity}}, सीट के विकल्प",
+    playOnPhone: "अपने फ़ोन पर खेलें",
+    onPhone: "{{name}} के फ़ोन पर",
+    name: "नाम",
+    color: "रंग",
+    deck: "डेक",
     ownership: {
       owned: "आपकी सीट",
       unowned: "सिर्फ़ देख सकते हैं",

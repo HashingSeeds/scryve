@@ -434,6 +434,12 @@ export default {
     identity: "Place {{seat}}, {{name}}",
     unnamedPlayer: "joueur sans nom",
     updatedAgo: "Mis à jour il y a {{elapsed}}",
+    options: "{{identity}}, options de la place",
+    playOnPhone: "Jouer sur votre téléphone",
+    onPhone: "Sur le téléphone de {{name}}",
+    name: "Nom",
+    color: "Couleur",
+    deck: "Deck",
     ownership: {
       owned: "Votre place",
       unowned: "Lecture seule",

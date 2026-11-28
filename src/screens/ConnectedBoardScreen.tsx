@@ -24,6 +24,7 @@ import { PlayerGrid, type PlayerGridProps } from "@/components/PlayerGrid"
 import { DrawMark } from "@/components/PlayerMark"
 import { Screen } from "@/components/Screen"
 import { SeatArrangement } from "@/components/SeatArrangement"
+import type { SeatPanelContent } from "@/components/SeatPanel"
 import { Sheet } from "@/components/Sheet"
 import { $sheetScroll, $sheetScrollContent } from "@/components/sheetStyles"
 import { TeamMarks } from "@/components/TeamMarks"
@@ -114,6 +115,7 @@ import { TurnDialog, useChessMinutes, useTurnsEnabled } from "@/features/game/Tu
 import { PASS_UNDO_MS } from "@/features/game/turnTab"
 import type { CommanderSlot, GamePlayer, PlayerId } from "@/features/game/types"
 import { useCommanderAttack } from "@/features/game/useCommanderAttack"
+import { usePhoneHint } from "@/features/game/usePhoneHint"
 import { NearbyPlayersDialog } from "@/features/lan/NearbyPlayersDialog"
 import { modeChipBeside } from "@/features/modes/modeChipBeside"
 import { modeLogRow } from "@/features/modes/modeLogRow"
@@ -970,6 +972,23 @@ const ConnectedBoardReady = memo(function ConnectedBoardReady({
 
   const canEnd = active && game.isHost && !view.finishing
   const canWatch = cloud && game.isHost && game.status !== "abandoned"
+  const phoneHint = usePhoneHint(publicId, !!invitation && !game.played)
+  // why: mid-game the server keeps names, colors and decks as the lobby left them, so the host's panel only hands seats to phones.
+  const seatPanelFor = (player: GamePlayer): SeatPanelContent | undefined => {
+    if (!game.isHost) return undefined
+    const seat = game.players.find(({ playerId }) => playerId === player.id)
+    if (!seat) return undefined
+    if (!seat.controlledByMe) return { phone: { kind: "held", name: seat.displayName } }
+    if (!invitation) return undefined
+    return {
+      phone: {
+        kind: "invite",
+        qrPayload: buildInviteQrPayload(invitation.token, invitation.manualCode),
+        manualCode: invitation.manualCode,
+        ...(canWatch ? { onWatch: () => setOverlay("watch") } : {}),
+      },
+    }
+  }
   const myRole = onRevealRole
     ? game.players.find((player) => player.controlledByMe && player.role)
     : undefined
@@ -1315,6 +1334,11 @@ const ConnectedBoardReady = memo(function ConnectedBoardReady({
             }
             dice={seatGrid}
             teams={teams}
+            seatPanel={{
+              hint: phoneHint.phase,
+              onOpen: phoneHint.dismiss,
+              contentFor: seatPanelFor,
+            }}
             onChange={(playerId, delta) => controls.changeLife(asPlayerId(playerId), delta)}
           />
         )}

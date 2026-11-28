@@ -408,6 +408,12 @@ export default {
     identity: "席{{seat}}、{{name}}",
     unnamedPlayer: "名前のないプレイヤー",
     updatedAgo: "{{elapsed}}前に更新",
+    options: "{{identity}}、席のオプション",
+    playOnPhone: "スマホでプレイ",
+    onPhone: "{{name}}のスマホ",
+    name: "名前",
+    color: "カラー",
+    deck: "デッキ",
     ownership: {
       owned: "自分の席",
       unowned: "閲覧のみ",

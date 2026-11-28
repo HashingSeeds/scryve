@@ -9,6 +9,7 @@ import { $dialogActions, $dialogButton, $dialogText, DialogCard } from "@/compon
 import { PlayerGrid } from "@/components/PlayerGrid"
 import { Screen } from "@/components/Screen"
 import { SeatArrangement } from "@/components/SeatArrangement"
+import type { SeatPanelContent } from "@/components/SeatPanel"
 import { Text } from "@/components/Text"
 import { useSheetPresence } from "@/components/useSheetPresence"
 import { useRevenueCat } from "@/features/billing/RevenueCatContext"
@@ -67,6 +68,7 @@ import type {
 } from "@/features/game/types"
 import { useCommanderAttack } from "@/features/game/useCommanderAttack"
 import { useLocalGame } from "@/features/game/useLocalGame"
+import { usePhoneHint } from "@/features/game/usePhoneHint"
 import { modeChipBeside } from "@/features/modes/modeChipBeside"
 import { modeLogRow } from "@/features/modes/modeLogRow"
 import { ModesDialog } from "@/features/modes/ModesDialog"
@@ -162,6 +164,22 @@ export function CurrentGameScreen({
   const openLog = useCallback(() => setLogOpen(true), [])
   const clock = runtime.game.clock
   const isFresh = runtime.game.id !== resumedGameId && !hasLocalGameStarted(runtime.game)
+  const phoneHint = usePhoneHint(runtime.game.id, isFresh && !!onConnect)
+  const seatPanelFor = (player: GamePlayer): SeatPanelContent => ({
+    edit: {
+      name: player.name,
+      takenColors: new Set(
+        runtime.game.players.flatMap(({ id, color }) =>
+          id === player.id ? [] : [color.toUpperCase()],
+        ),
+      ),
+      onSave: (change) => runtime.updatePlayer(player.id, change),
+    },
+    ...(onSetup && runtime.game.account?.mePlayerId === player.id
+      ? { deck: { name: runtime.game.account.deckName, onPress: onSetup } }
+      : {}),
+    ...(isFresh && onConnect ? { phone: { kind: "connect", onConnect } } : {}),
+  })
   const match = runtime.game.match
   const [endSource, setEndSource] = useState<GameEndSource | undefined>(
     initialEndOpen ? "stale_game_prompt" : undefined,
@@ -626,6 +644,11 @@ export function CurrentGameScreen({
               getSeatDeck={(player) => seatDeck(player.id)}
               table={runtime.tableRuntime}
               dice={seatGrid}
+              seatPanel={{
+                hint: phoneHint.phase,
+                onOpen: phoneHint.dismiss,
+                contentFor: seatPanelFor,
+              }}
               onChange={runtime.changeLife}
             />
           )}
