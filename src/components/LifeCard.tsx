@@ -297,11 +297,10 @@ export const LifeCard = memo(function LifeCard({
   const shownChipWidth = shownChip.width
   const [chipSize, setChipSize] = useState<TurnChipSize>("full")
   const chipSlot = useRef<View>(null)
-  // why: a priority chip draws the same at "number" and "pass", so onLayout may never fire for that step; measuring on each step tags the width with the size shown.
+  // why: a priority chip draws the same at "number" and "pass", so onLayout may never fire for that step; reading the width on each step tags it with the size shown. offsetWidth ignores a sideways seat's rotation, which measure() would fold in.
   useLayoutEffect(() => {
-    chipSlot.current?.measure((_x, _y, width) => {
-      if (width > 0) setShownChip({ width, size: chipSize })
-    })
+    const width = chipSlot.current?.offsetWidth ?? 0
+    if (width > 0) setShownChip({ width, size: chipSize })
   }, [chipSize])
   const [stripBounds, setStripBounds] = useState<LayoutRectangle | null>(null)
 
