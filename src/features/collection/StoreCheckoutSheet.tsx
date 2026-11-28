@@ -63,13 +63,14 @@ export function StoreCheckoutSheet({
   game: string
   items: readonly DeckOwnershipItem[]
   picks: StorePicks
-  onPicksChange: (picks: StorePicks) => void
+  // why: takes an update, so a cart launch that resolves late clears its own store's picks without undoing picks made since.
+  onPicksChange: (update: (picks: StorePicks) => StorePicks) => void
   onOpenCard: (card: DeckCard) => void
   onClose: () => void
 }) {
   const { themed } = useAppTheme()
-  const [store, setStore] = useState<Store>("tcgplayer")
-  const [picking, setPicking] = useState<CheckoutLine>()
+  const [chosenStore, setStore] = useState<Store>("tcgplayer")
+  const [picking, setPicking] = useState<{ line: CheckoutLine; store: Store }>()
   // why: iOS can't present the card's sheet while this one is still dismissing, so the card opens once this one is gone.
   const cardToOpen = useRef<DeckCard>(undefined)
   const plans = useMemo(
@@ -79,9 +80,20 @@ export function StoreCheckoutSheet({
         : [],
     [visible, game, items, picks],
   )
-  const plan = plans.find((candidate) => candidate.store === store)
+  // why: a prices sync can drop Mana Pool while it's chosen, so the sheet falls back to the first store shown.
+  const plan = plans.find((candidate) => candidate.store === chosenStore) ?? plans[0]
+  const store = plan?.store ?? chosenStore
+  const pickingLine = picking?.store === store ? picking.line : undefined
   const storePicks = picks[store] ?? NO_PICKS
-  const setStorePicks = (next: PrintingPicks) => onPicksChange({ ...picks, [store]: next })
+  const setStorePicks = (next: PrintingPicks) =>
+    onPicksChange((current) => ({ ...current, [store]: next }))
+  const pickerPrintings = pickingLine ? checkoutPrintings(game, pickingLine.item) : []
+  const pickerCents = new Map(
+    pickerPrintings.map((printing) => [
+      printing.printingId,
+      storePrintingCents(game, printing.printingId, store),
+    ]),
+  )
   const asOf = visible ? catalogPricesAsOf(game) : undefined
   // why: cards the store can't fill come first, so they show without scrolling.
   const lines = [...(plan?.lines ?? [])].sort(
@@ -109,7 +121,7 @@ export function StoreCheckoutSheet({
       }}
       testID="store-checkout-sheet"
     >
-      {picking ? (
+      {pickingLine ? (
         <View style={themed($container)}>
           <View style={themed($pickHeader)}>
             <TextAction
@@ -117,18 +129,18 @@ export function StoreCheckoutSheet({
               tx="common:back"
               onPress={() => setPicking(undefined)}
             />
-            <Text weight="medium" numberOfLines={1} style={$name} text={picking.item.name} />
+            <Text weight="medium" numberOfLines={1} style={$name} text={pickingLine.item.name} />
           </View>
           <PrintingList
             game={game}
-            printings={checkoutPrintings(game, picking.item)}
-            selectedPrintingId={picking.printing?.printingId}
+            printings={pickerPrintings}
+            selectedPrintingId={pickingLine.printing?.printingId}
             disabled={(printing) =>
-              !storeSells(store, printing, storePrintingCents(game, printing.printingId, store))
+              !storeSells(store, printing, pickerCents.get(printing.printingId))
             }
-            priceCents={(printing) => storePrintingCents(game, printing.printingId, store)}
+            priceCents={(printing) => pickerCents.get(printing.printingId)}
             onPick={(printing) => {
-              setStorePicks(new Map(storePicks).set(picking.item.cardId, printing.printingId))
+              setStorePicks(new Map(storePicks).set(pickingLine.item.cardId, printing.printingId))
               setPicking(undefined)
             }}
           />
@@ -228,7 +240,7 @@ export function StoreCheckoutSheet({
                     style={themed($line)}
                     onPress={() => {
                       if (!problem) {
-                        setPicking(line)
+                        setPicking({ line, store })
                         return
                       }
                       cardToOpen.current = item.card
