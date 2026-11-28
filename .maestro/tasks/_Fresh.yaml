@@ -1,0 +1,22 @@
+# flow: Shared _Fresh
+# intent: start a discoverability task from a first-launch board: clear state, load the
+# bundle from METRO_URL, and pick Commander, the most common table, at onboarding.
+appId: ${MAESTRO_APP_ID}
+env:
+  MAESTRO_APP_ID: com.sowinghope.count.dev
+  METRO_URL: http%3A%2F%2F127.0.0.1%3A8100
+---
+- launchApp:
+    clearState: true
+    stopApp: true
+# a cleared dev client forgets its server, so point it at Metro directly
+- openLink: "scryve-dev://expo-development-client/?url=${METRO_URL}"
+- runFlow: ../shared/_DevClient.yaml
+- extendedWaitUntil:
+    visible: "What do you play?"
+    timeout: 60000
+- tapOn:
+    id: "game-type-commander"
+- tapOn:
+    id: "what-you-play-start"
+- waitForAnimationToEnd

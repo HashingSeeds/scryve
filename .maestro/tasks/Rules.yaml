@@ -1,0 +1,11 @@
+# task: rules
+# goal: Look up what the keyword trample means.
+appId: ${MAESTRO_APP_ID}
+env:
+  MAESTRO_APP_ID: com.sowinghope.count.dev
+---
+- runFlow: _Fresh.yaml
+- tapOn: { id: "game-menu-button" }
+- tapOn: { id: "rules-button" }
+- tapOn: { id: "rules-search" }
+- inputText: "trample"

@@ -1,0 +1,12 @@
+# task: player-color
+# goal: Change Player 4's color.
+appId: ${MAESTRO_APP_ID}
+env:
+  MAESTRO_APP_ID: com.sowinghope.count.dev
+---
+- runFlow: _Fresh.yaml
+- tapOn: { id: "game-menu-button" }
+- tapOn: { id: "setup-button" }
+- scrollUntilVisible:
+    element: { id: "player-appearance-4" }
+- tapOn: { id: "player-appearance-4" }

@@ -1,0 +1,24 @@
+# task: add-deck
+# goal: Save my Atraxa, Praetors' Voice Commander deck for future games.
+appId: ${MAESTRO_APP_ID}
+env:
+  MAESTRO_APP_ID: com.sowinghope.count.dev
+---
+- runFlow: _Fresh.yaml
+- tapOn: { id: "game-menu-button" }
+- tapOn: { id: "utility-menu-button" }
+- tapOn: { id: "utility-decks-button" }
+- tapOn: { id: "decks-add-deck" }
+- tapOn: "Import"
+- tapOn: "Deck name"
+- inputText: "Atraxa"
+- tapOn: "return"
+- tapOn: "Deck list.*"
+- inputText: "1 Atraxa, Praetors' Voice"
+- tapOn: { id: "keyboard-dismiss" }
+- scrollUntilVisible:
+    element: { id: "review-import-button" }
+- tapOn: { id: "review-import-button" }
+- extendedWaitUntil: { visible: { id: "save-import-button" }, timeout: 20000 }
+- tapOn: { id: "save-import-button" }
+- extendedWaitUntil: { visible: "Atraxa", timeout: 10000 }

@@ -1,0 +1,15 @@
+# task: poison
+# goal: Give Player 2 three poison counters.
+appId: ${MAESTRO_APP_ID}
+env:
+  MAESTRO_APP_ID: com.sowinghope.count.dev
+---
+- runFlow: _Fresh.yaml
+- tapOn: { id: "seat-bag-seat-2" }
+- waitForAnimationToEnd
+# the rotated bag reports its options off screen, so tap Poison by position (iPhone 12 mini)
+- tapOn: { point: "58%,42%" }
+- repeat:
+    times: 2
+    commands:
+      - tapOn: "Seat 2, Player 2, Poison"

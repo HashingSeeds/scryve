@@ -1,0 +1,14 @@
+# task: share-recap
+# goal: Finish this game (Player 1 wins) and share a recap.
+appId: ${MAESTRO_APP_ID}
+env:
+  MAESTRO_APP_ID: com.sowinghope.count.dev
+---
+- runFlow: _Fresh.yaml
+- tapOn: { id: "life-seat-2--1" }
+- tapOn: { id: "game-menu-button" }
+- tapOn: { id: "end-game-button" }
+- tapOn: { id: "end-game-winner-0" }
+- tapOn: { id: "confirm-end-game-button" }
+- tapOn: { id: "game-saved-summary-button" }
+- tapOn: "Share"

@@ -1,0 +1,14 @@
+# task: card-lookup
+# goal: Look up what the card Sol Ring does.
+appId: ${MAESTRO_APP_ID}
+env:
+  MAESTRO_APP_ID: com.sowinghope.count.dev
+---
+- runFlow: _Fresh.yaml
+- tapOn: { id: "game-menu-button" }
+- tapOn: { id: "utility-menu-button" }
+- tapOn: { id: "utility-decks-button" }
+- tapOn: { id: "app-tab-cards" }
+- tapOn: { id: "card-search-input" }
+- inputText: "Sol Ring"
+- extendedWaitUntil: { visible: "Artifact", timeout: 15000 }

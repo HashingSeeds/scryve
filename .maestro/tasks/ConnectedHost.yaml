@@ -1,0 +1,14 @@
+# task: connected-host
+# goal: Start a game my friends can join from their own phones.
+# needs: a signed-in account (`pnpm -s dev:signin`, then open the link)
+appId: ${MAESTRO_APP_ID}
+env:
+  MAESTRO_APP_ID: com.sowinghope.count.dev
+---
+- runFlow: _Fresh.yaml
+- tapOn: { id: "game-menu-button" }
+- tapOn: { id: "connect-button" }
+- tapOn: { id: "host-connected-button" }
+- extendedWaitUntil: { visible: { id: "open-invite-button" }, timeout: 20000 }
+- tapOn: { id: "open-invite-button" }
+- extendedWaitUntil: { visible: { id: "manual-code" }, timeout: 5000 }

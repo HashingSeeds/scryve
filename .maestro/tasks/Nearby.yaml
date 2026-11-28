@@ -1,0 +1,14 @@
+# task: nearby
+# goal: Start a game a phone at the same table can join, no internet.
+appId: ${MAESTRO_APP_ID}
+env:
+  MAESTRO_APP_ID: com.sowinghope.count.dev
+---
+- runFlow: _Fresh.yaml
+- tapOn: { id: "game-menu-button" }
+- tapOn: { id: "connect-button" }
+- scrollUntilVisible:
+    element: { id: "host-on-nearby" }
+- tapOn: { id: "host-on-nearby" }
+- tapOn: { id: "host-connected-button" }
+- extendedWaitUntil: { visible: { id: "open-invite-button" }, timeout: 20000 }

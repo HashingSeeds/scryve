@@ -1,0 +1,11 @@
+# task: life-log
+# goal: See a log of every life change this game.
+appId: ${MAESTRO_APP_ID}
+env:
+  MAESTRO_APP_ID: com.sowinghope.count.dev
+---
+- runFlow: _Fresh.yaml
+- tapOn: { id: "life-seat-1--1" }
+- tapOn: { id: "game-menu-button" }
+- tapOn: { id: "history-button" }
+- assertVisible: { id: "game-log-list" }

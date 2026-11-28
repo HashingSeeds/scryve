@@ -1,0 +1,18 @@
+# task: rename
+# goal: Rename Player 1 to Alex.
+appId: ${MAESTRO_APP_ID}
+env:
+  MAESTRO_APP_ID: com.sowinghope.count.dev
+---
+- runFlow: _Fresh.yaml
+- tapOn: { id: "game-menu-button" }
+- tapOn: { id: "setup-button" }
+- scrollUntilVisible:
+    element: "Name for player 1"
+- tapOn: "Name for player 1"
+- eraseText
+- inputText: "Alex"
+# the keyboard covers Start until return dismisses it
+- tapOn: "return"
+- tapOn: { id: "start-game-button" }
+- assertVisible: "Alex"

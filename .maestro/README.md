@@ -48,3 +48,18 @@ addressable app installations. Keep those flows separate from the deterministic 
 invite sheet open on its join code. They default `MAESTRO_APP_ID` to the development build and do
 not clear state. Sign-in is not a flow: `pnpm -s dev:signin` prints a dev link that signs a test
 account in through a Clerk ticket.
+
+## Task flows
+
+`.maestro/tasks/` holds one flow per everyday player task (add a deck, host a connected game,
+roll a d20...), each the shortest path from a fresh Commander board. They measure how buried a
+feature is: rerun them after a UI change and compare step counts and recordings.
+
+```bash
+AGENT_DEVICE=agent-device-mini .maestro/tasks/record.sh artifacts/tasks [Flow ...]
+```
+
+`record.sh` resets the app with `_Fresh.yaml`, signs in through `pnpm -s dev:signin` for flows
+marked `# needs: a signed-in account` (run `pnpm convex:local` first), and records only the task's
+own steps. `_Fresh.yaml` loads Metro from `METRO_URL` (URL-encoded, default port 8100). The reset
+keeps the keychain, so a Clerk session and any lobby it hosts outlive it.

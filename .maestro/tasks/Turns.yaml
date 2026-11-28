@@ -1,0 +1,11 @@
+# task: turns
+# goal: Track whose turn it is, with a timer.
+appId: ${MAESTRO_APP_ID}
+env:
+  MAESTRO_APP_ID: com.sowinghope.count.dev
+---
+- runFlow: _Fresh.yaml
+- tapOn: { id: "game-menu-button" }
+- tapOn: { id: "setup-button" }
+- tapOn: { id: "turns-choice-chess" }
+- tapOn: { id: "start-game-button" }

@@ -1,0 +1,13 @@
+# task: new-game-2p
+# goal: Start a new 2-player game at 20 life.
+appId: ${MAESTRO_APP_ID}
+env:
+  MAESTRO_APP_ID: com.sowinghope.count.dev
+---
+- runFlow: _Fresh.yaml
+- tapOn: { id: "game-menu-button" }
+- tapOn: { id: "setup-button" }
+- tapOn: { id: "player-count-2" }
+- tapOn: { id: "starting-counter-20" }
+- tapOn: { id: "start-game-button" }
+- assertVisible: { id: "life-seat-2-1" }
