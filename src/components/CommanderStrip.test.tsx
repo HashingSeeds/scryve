@@ -6,6 +6,7 @@ import { ThemeProvider } from "@/theme/context"
 
 import { commanderBoardSeats } from "./commanderDamageLayout"
 import { CommanderStrip, commanderDamageTier, type CommanderStripProps } from "./CommanderStrip"
+import { MENU_BUTTON_SIZE, menuCornerStep } from "./menuPentagon"
 
 const players: GamePlayer[] = [
   { id: asPlayerId("ada"), name: "Ada", color: "#41476E", life: 40, seat: 0 },
@@ -94,13 +95,26 @@ describe("CommanderStrip", () => {
     expect(inner.getByTestId("commander-strip-seat-1")).toHaveStyle({ top: 59 })
   })
 
-  it("steps along its edge by half the pentagon when the menu sits on its corner", () => {
+  it("steps its cells along its edge just past the drawn pentagon when the menu sits on its corner", () => {
+    // why: the strip sits its 4pt padding outside its cells, so the cells, 16pt in from the edge, clear the pentagon.
+    const cellsClear = (
+      edge: "top" | "right",
+      side: "left" | "top",
+      corner: "topLeft" | "topRight",
+    ) => menuCornerStep({ apex: "top", size: MENU_BUTTON_SIZE }, corner, edge, side, 16) - 4
     const upright = renderStrip({ incoming: damaged, menuCorner: "topLeft" })
-    expect(upright.getByTestId("commander-strip-seat-1")).toHaveStyle({ top: 12, left: 52 })
+    expect(upright.getByTestId("commander-strip-seat-1")).toHaveStyle({
+      top: 12,
+      left: cellsClear("top", "left", "topLeft"),
+    })
+    expect(cellsClear("top", "left", "topLeft")).toBeLessThan(12 + MENU_BUTTON_SIZE / 2)
     upright.unmount()
 
     const sideways = renderStrip({ incoming: damaged, contentRotation: 90, menuCorner: "topRight" })
-    expect(sideways.getByTestId("commander-strip-seat-1")).toHaveStyle({ right: 12, top: 52 })
+    expect(sideways.getByTestId("commander-strip-seat-1")).toHaveStyle({
+      right: 12,
+      top: cellsClear("right", "top", "topRight"),
+    })
     sideways.unmount()
 
     const elsewhere = renderStrip({ incoming: damaged, menuCorner: "bottomRight" })

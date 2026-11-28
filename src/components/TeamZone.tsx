@@ -1,4 +1,4 @@
-import { useCallback } from "react"
+import { useCallback, useContext } from "react"
 import type { ViewStyle } from "react-native"
 import { View } from "react-native"
 
@@ -8,7 +8,7 @@ import { accessibleForeground } from "@/utils/colorContrast"
 import { BoardPressable } from "./BoardPressable"
 import { contentFrame, CounterChips, DICE_ONLY_SEAT, type SeatTable } from "./CounterChips"
 import type { SeatDiceBag } from "./DiceSeatOverlay"
-import { COMPACT_MENU_BUTTON_SIZE, MENU_BUTTON_SIZE, menuCornerStep } from "./GameRadialMenu"
+import { menuCornerStep, MenuPentagonContext, pentagonReach } from "./menuPentagon"
 import {
   cornerOffset,
   type LifeCardContentInsets,
@@ -70,20 +70,30 @@ export function TeamCorners({
   sheetOwner?: TeamSheetOwner
   onSheetFor: (owner: TeamSheetOwner, open: boolean) => void
 }) {
+  const pentagon = useContext(MenuPentagonContext)
   const firstSheet = useCallback((open: boolean) => onSheetFor(0, open), [onSheetFor])
   const secondSheet = useCallback((open: boolean) => onSheetFor(1, open), [onSheetFor])
   if (cardSize.width === 0 || cardSize.height === 0) return null
   const edges = CONTENT_EDGES[rotation]
   const { gap } = seatIdentityMetrics(compact)
   const run = Math.abs(rotation) === 90 ? cardSize.height : cardSize.width
-  const menuHalf = (compact ? COMPACT_MENU_BUTTON_SIZE : MENU_BUTTON_SIZE) / 2
-  const inset = (side: Side, end: "top" | "bottom") =>
-    cornerOffset(gap, edges[side], edges[end], contentInsets, screenEdges) +
-    menuCornerStep(menuCorner, edges[end], edges[side], compact)
-  const topMenu = menuEdgeCenter === edges.top ? menuHalf : 0
-  const nameAlong = SIDES.map((side) => inset(side, "top"))
   const nameTop = SIDES.map((side) =>
     cornerOffset(gap, edges.top, edges[side], contentInsets, screenEdges),
+  )
+  const inset = (side: Side, end: "top" | "bottom", depth: number) =>
+    Math.max(
+      cornerOffset(gap, edges[side], edges[end], contentInsets, screenEdges),
+      menuCornerStep(pentagon, menuCorner, edges[end], edges[side], depth),
+    )
+  const nameAlong = SIDES.map((side, index) => inset(side, "top", nameTop[index]))
+  // why: a pentagon centered on the top edge stops each name short of the middle by its drawn reach at the name's depth.
+  const nameEnd = SIDES.map((side, index) =>
+    menuEdgeCenter === edges.top
+      ? Math.max(
+          gap,
+          pentagonReach(pentagon, edges[side], { edge: edges.top, depth: nameTop[index] }),
+        )
+      : gap,
   )
   return (
     <>
@@ -102,7 +112,7 @@ export function TeamCorners({
             style={{
               top: nameTop[index],
               [SIDES[index]]: nameAlong[index],
-              maxWidth: Math.max(run / 2 - nameAlong[index] - gap - topMenu, 0),
+              maxWidth: Math.max(run / 2 - nameAlong[index] - nameEnd[index], 0),
             }}
           />
         ))}
@@ -116,8 +126,8 @@ export function TeamCorners({
                 dice={head.bag}
                 bagAt={
                   index === 0
-                    ? { left: inset("left", "bottom"), bottom: row.bottom }
-                    : { right: inset("right", "bottom"), bottom: row.bottom }
+                    ? { left: inset("left", "bottom", row.bottom), bottom: row.bottom }
+                    : { right: inset("right", "bottom", row.bottom), bottom: row.bottom }
                 }
                 nameEnd={index === 0 ? row.start : row.end}
                 hidden={shared}

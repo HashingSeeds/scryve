@@ -768,8 +768,8 @@ describe("PlayerGrid", () => {
     fireEvent(view.getByTestId("life-seat-4-1"), "longPress")
     const header = (seat: number) =>
       StyleSheet.flatten(view.getByTestId(`life-editor-header-seat-${seat}`).props.style)
-    expect(header(3).left).toBeGreaterThanOrEqual(44)
-    expect(header(4).right).toBeGreaterThanOrEqual(44)
+    expect(header(3).left).toBeGreaterThan(20)
+    expect(header(4).right).toBeGreaterThan(20)
   })
 
   it("keeps a long two-player editor name clear of the centered menu", () => {
@@ -832,8 +832,8 @@ describe("PlayerGrid", () => {
     fireEvent(view.getByTestId("life-seat-3-1"), "longPress")
     const header = (seat: number) =>
       StyleSheet.flatten(view.getByTestId(`life-editor-header-seat-${seat}`).props.style)
-    expect(header(2).left).toBeGreaterThanOrEqual(44)
-    expect(header(3).right).toBeGreaterThanOrEqual(44)
+    expect(header(2).left).toBeGreaterThan(20)
+    expect(header(3).right).toBeGreaterThan(20)
   })
 
   it.each([

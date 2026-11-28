@@ -38,6 +38,7 @@ import {
   seatIdentityPlacement,
 } from "./LifeCard"
 import { lifeControlTestId } from "./LifeControls"
+import { MENU_BUTTON_SIZE, menuCornerStep, pentagonReach } from "./menuPentagon"
 import { LIFE_TARGET_SIZE } from "./playerCardTypes"
 import { MARK_ART_BOUNDS } from "./PlayerMark"
 import { mockHardwareBack } from "../../test/support/hardwareBack"
@@ -875,9 +876,12 @@ describe("LifeCard", () => {
       view.unmount()
       return { top: style.top, left: style.left }
     }
+    // why: the grid's cells sit its 4pt padding inside it, 16pt (12pt compact) in from the edge, and they clear the drawn pentagon.
+    const cellsClear = (depth: number) =>
+      menuCornerStep({ apex: "top", size: MENU_BUTTON_SIZE }, "topLeft", "top", "left", depth) - 4
     expect(strip()).toEqual({ top: 12, left: 12 })
-    expect(strip("topLeft")).toEqual({ top: 12, left: 12 + 40 })
-    expect(strip("topLeft", true)).toEqual({ top: 8, left: 8 + 35 })
+    expect(strip("topLeft")).toEqual({ top: 12, left: cellsClear(16) })
+    expect(strip("topLeft", true)).toEqual({ top: 8, left: cellsClear(12) })
   })
 
   it("lets the name run the whole row when no commander strip holds the far corner", () => {
@@ -1294,10 +1298,10 @@ describe("LifeCard", () => {
   })
 
   it.each([
-    { rotation: 0, menuCorner: "topLeft", top: 66, left: 44, right: 40 },
+    { rotation: 0, menuCorner: "topLeft", top: 66, left: 30, right: 40 },
     { rotation: 90, menuCorner: "topRight", top: 36, left: 70, right: 50 },
     { rotation: -90, menuCorner: "topLeft", top: 26, left: 50, right: 70 },
-    { rotation: 180, menuCorner: "bottomRight", top: 46, left: 44, right: 30 },
+    { rotation: 180, menuCorner: "bottomRight", top: 46, left: 40, right: 30 },
   ] as const)("keeps the $rotation° editor header clear of the menu and safe area", (entry) => {
     const view = render(
       <ThemeProvider initialContext="dark">
@@ -1396,7 +1400,11 @@ describe("LifeCard", () => {
     })
     fireEvent(view.getByTestId("life-seat-1-1"), "longPress")
     const title = StyleSheet.flatten(view.getByTestId("life-editor-title-seat-1").props.style)
-    expect(title.maxWidth).toBe(300 / 2 - 40 - 20 - 21)
+    const reach = pentagonReach({ apex: "top", size: MENU_BUTTON_SIZE }, "bottom", {
+      edge: "left",
+      depth: 16,
+    })
+    expect(title.maxWidth).toBe(300 / 2 - reach - 20 - 21)
   })
 
   const editorColorFor = (color: string) => mixColorsInLinearLight(color, "#000000", 0.82)
