@@ -512,6 +512,10 @@ export default {
     beforeShipping: "배송비 제외",
     pricesFrom: "{{date}} 기준 가격",
     optimize: "이 합계에 맞게 {{store}} 장바구니 최적화",
+    storePicks: "{{store}}에서 재고가 있는 가장 저렴한 카드를 골라 줍니다",
+    deckPrintings: "덱 프린트",
+    cheapest: "최저가",
+    choosePrinting: "이번 주문에 사용할 프린트를 선택합니다",
     open_other: "카드 {{count}}장으로 {{store}} 열기",
   },
   deckLimit: {

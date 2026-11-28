@@ -633,6 +633,14 @@ const decks = {
     pricesFrom: "Prices from {{date}}",
     // Shown when TCGplayer is chosen: its cart matches the total only after the player optimizes it there. {{store}} is TCGplayer.
     optimize: "Optimize the {{store}} cart for this total",
+    // Shown when Card Kingdom is chosen: its cart takes card names, so the store picks each printing. {{store}} is Card Kingdom.
+    storePicks: "{{store}} picks the cheapest copy in stock",
+    // Choice above the card list: the cart starts from the printings saved in the deck.
+    deckPrintings: "Deck printings",
+    // Choice above the card list: every card at its cheapest printing.
+    cheapest: "Cheapest",
+    // Accessibility hint on a card in the list: opens its printings to pick one for this order only.
+    choosePrinting: "Choose the printing for this order",
     open_one: "Open {{store}} with {{count}} card",
     open_other: "Open {{store}} with {{count}} cards",
   },

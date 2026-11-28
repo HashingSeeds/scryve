@@ -15,7 +15,11 @@ import { TextField } from "@/components/TextField"
 import { useCatalogSync } from "@/features/collection/catalogSync"
 import { useCollectionRevision } from "@/features/collection/collectionStore"
 import { computeDeckOwnership } from "@/features/collection/deckOwnership"
-import { planStoreCheckout } from "@/features/collection/storeCheckout"
+import {
+  DECK_PRINTINGS,
+  planStoreCheckout,
+  type PrintingChoice,
+} from "@/features/collection/storeCheckout"
 import { StoreCheckoutSheet } from "@/features/collection/StoreCheckoutSheet"
 import { formatName, gameName, localizedDeckSections } from "@/features/game/playSystems"
 import { prereleaseBuild } from "@/features/updates/appUpdate"
@@ -149,6 +153,7 @@ export function DeckView({
   const [choosingCommander, setChoosingCommander] = useState(false)
   const [analysisOpen, setAnalysisOpen] = useState(false)
   const [checkoutOpen, setCheckoutOpen] = useState(false)
+  const [printingChoice, setPrintingChoice] = useState<PrintingChoice>(DECK_PRINTINGS)
   const [discarding, setDiscarding] = useState(false)
   if (discarding && changes === 0) setDiscarding(false)
   const building = mode === "build"
@@ -190,8 +195,11 @@ export function DeckView({
   }, [catalogSync.version, game, showOwnership])
   // why: the bar shows what the Buy missing sheet charges at TCGplayer, so the two totals agree.
   const missingCents = useMemo(
-    () => (ownership ? planStoreCheckout(game, ownership.items, "tcgplayer").totalCents : 0),
-    [game, ownership],
+    () =>
+      ownership
+        ? planStoreCheckout(game, ownership.items, "tcgplayer", printingChoice).totalCents
+        : 0,
+    [game, ownership, printingChoice],
   )
   const issues = useDeckIssues(game, format, shownCards)
   const side = sideboardSection({ game, format })
@@ -501,6 +509,8 @@ export function DeckView({
           visible={checkoutOpen}
           game={game}
           items={ownership.items}
+          choice={printingChoice}
+          onChoiceChange={setPrintingChoice}
           onOpenCard={onFocus}
           onClose={() => setCheckoutOpen(false)}
         />

@@ -48,6 +48,7 @@ type SyncOptions = {
 }
 
 interface CardKingdomEntry {
+  name?: string
   retailCents?: number
   foilRetailCents?: number
   buylistCents?: number
@@ -115,6 +116,7 @@ export async function fetchCardKingdomPrices(
     if (retail === undefined && buylist === undefined) continue
     const outOfStock = retail !== undefined && record?.qty_retail === 0
     const entry = byScryfallId.get(scryfallId) ?? {}
+    if (retail !== undefined && typeof record?.name === "string") entry.name = record.name
     if (isFoil) {
       if (retail !== undefined) entry.foilRetailCents = retail
       if (buylist !== undefined) entry.foilBuylistCents = buylist
@@ -145,6 +147,11 @@ function printingImagePath(raw: Record<string, unknown>): string {
   return compressScryfallImagePath(url)
 }
 
+// why: Card Kingdom's builder ignores accents and case (Nazgûl finds Nazgul), so only other spellings need its title.
+function builderTitleKey(name: string) {
+  return name.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase()
+}
+
 export async function buildMtgPrintingsAndPrices(fetcher: Fetch = fetch): Promise<{
   printingsPack: MtgPrintingsPack
   pricesPack: MtgPricesPack
@@ -167,6 +174,8 @@ export async function buildMtgPrintingsAndPrices(fetcher: Fetch = fetch): Promis
   const prices: Record<string, MtgPriceTuple> = {}
   const splitCardIds = new Set<string>()
   const ckOutOfStock: string[] = []
+  const ckTitleMatches = new Set<string>()
+  const ckTitles = new Map<string, string>()
 
   for await (const line of jsonLines(response.body)) {
     const raw = objectRecord(JSON.parse(line))
@@ -228,12 +237,26 @@ export async function buildMtgPrintingsAndPrices(fetcher: Fetch = fetch): Promis
     if (tuple) prices[scryfallId] = tuple
     if (ck?.outOfStock) ckOutOfStock.push(scryfallId)
     if (ck?.foilOutOfStock) ckOutOfStock.push(`${scryfallId}:foil`)
-    if (typeof raw.layout === "string" && SPLIT_LAYOUTS.has(raw.layout)) splitCardIds.add(oracleId)
+    const split = typeof raw.layout === "string" && SPLIT_LAYOUTS.has(raw.layout)
+    if (split) splitCardIds.add(oracleId)
+    if (ck?.name) {
+      const storeName = split ? name : name.split(" // ")[0]
+      if (builderTitleKey(ck.name) === builderTitleKey(storeName)) ckTitleMatches.add(oracleId)
+      else if (!ckTitles.has(oracleId)) ckTitles.set(oracleId, ck.name)
+    }
   }
 
   return {
     printingsPack: { version, sets, rows, splitCardIds: [...splitCardIds].sort() },
-    pricesPack: { version, asOf: Date.now(), prices, ckOutOfStock },
+    pricesPack: {
+      version,
+      asOf: Date.now(),
+      prices,
+      ckOutOfStock,
+      ckNames: Object.fromEntries(
+        [...ckTitles].filter(([oracleId]) => !ckTitleMatches.has(oracleId)).sort(),
+      ),
+    },
   }
 }
 

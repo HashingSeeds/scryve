@@ -516,6 +516,10 @@ export default {
     beforeShipping: "送料別",
     pricesFrom: "{{date}}時点の価格",
     optimize: "この合計金額になるよう{{store}}のカートを最適化する",
+    storePicks: "{{store}}が在庫のある中で最安のカードを選びます",
+    deckPrintings: "デッキの版",
+    cheapest: "最安",
+    choosePrinting: "この注文で使う版を選ぶ",
     open_other: "{{store}}を{{count}}枚で開く",
   },
   deckLimit: {

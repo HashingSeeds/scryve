@@ -36,6 +36,21 @@ describe("MTG printings and prices sync", () => {
         image_uris: { normal: "https://cards.scryfall.io/normal/front/0/e/scry-fire-ice.jpg" },
         prices: { usd: "0.50" },
       }),
+      ...[
+        ["scry-nazgul", "ora-nazgul", "Nazgûl"],
+        ["scry-wgp", "ora-wgp", "With Great Power . . ."],
+      ].map(([id, oracleId, name]) =>
+        JSON.stringify({
+          id,
+          oracle_id: oracleId,
+          name,
+          set: "spm",
+          collector_number: "1",
+          finishes: ["nonfoil"],
+          layout: "normal",
+          prices: {},
+        }),
+      ),
       JSON.stringify({
         id: "scry-digital",
         oracle_id: "ora-dig",
@@ -65,6 +80,7 @@ describe("MTG printings and prices sync", () => {
           data: [
             {
               scryfall_id: "scry-sol-1",
+              name: "Sol Ring",
               is_foil: "false",
               price_retail: "2.49",
               price_buy: "1.10",
@@ -76,6 +92,8 @@ describe("MTG printings and prices sync", () => {
               price_buy: "2.50",
               qty_retail: 0,
             },
+            { scryfall_id: "scry-nazgul", name: "Nazgul", price_retail: "0.50" },
+            { scryfall_id: "scry-wgp", name: "With Great Power...", price_retail: "0.50" },
           ],
         })
       }
@@ -95,8 +113,8 @@ describe("MTG printings and prices sync", () => {
       report: () => {},
     })
 
-    expect(result.printings).toBe(2)
-    expect(result.prices).toBe(2)
+    expect(result.printings).toBe(4)
+    expect(result.prices).toBe(4)
 
     const printingsRaw = JSON.parse(
       gunzipSync(uploads.get("https://preview.example/datasets/mtg/printings.json")!).toString(),
@@ -107,6 +125,7 @@ describe("MTG printings and prices sync", () => {
 
     expect(decodeMtgPrintingsPack(printingsRaw).splitCardIds).toEqual(["ora-fire-ice"])
     expect(decodeMtgPricesPack(pricesRaw).ckOutOfStock).toEqual(["scry-sol-1:foil"])
+    expect(decodeMtgPricesPack(pricesRaw).ckNames).toEqual({ "ora-wgp": "With Great Power..." })
     expect(decodeMtgPrintingsPack(printingsRaw).printings.slice(0, 1)).toEqual([
       {
         printingId: "scry-sol-1",

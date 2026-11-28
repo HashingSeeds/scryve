@@ -56,10 +56,16 @@ export function tcgplayerCardUrl(
   return wrapAffiliateUrl(direct, tcgplayerAffiliateUrl(), useAffiliate)
 }
 
-function listLines(cards: readonly StoreCardInput[]) {
+// why: Mass Entry reads "2-558384" as two of TCGplayer product 558384, the exact printing; Card Kingdom's builder reads names only.
+function listLines(cards: readonly StoreCardInput[], productIds: boolean) {
   return cards
     .filter((card) => (card.quantity ?? 1) > 0)
-    .map((card) => `${Math.max(1, Math.floor(card.quantity ?? 1))} ${card.name}`)
+    .map((card) => {
+      const quantity = Math.max(1, Math.floor(card.quantity ?? 1))
+      return productIds && card.tcgplayerId
+        ? `${quantity}-${card.tcgplayerId}`
+        : `${quantity} ${card.name}`
+    })
 }
 
 export function tcgplayerMassEntryUrl(
@@ -67,7 +73,7 @@ export function tcgplayerMassEntryUrl(
   options: { affiliate?: boolean } = {},
 ): string {
   const useAffiliate = options.affiliate ?? affiliateLinksEnabled()
-  const direct = `https://www.tcgplayer.com/massentry?productline=Magic&c=${encodeURIComponent(listLines(cards).join("||"))}`
+  const direct = `https://www.tcgplayer.com/massentry?productline=Magic&c=${encodeURIComponent(listLines(cards, true).join("||"))}`
   return wrapAffiliateUrl(direct, tcgplayerAffiliateUrl(), useAffiliate)
 }
 
@@ -77,7 +83,7 @@ export function cardKingdomBuilderUrl(
 ): string {
   const useAffiliate = options.affiliate ?? affiliateLinksEnabled()
   const partner = cardKingdomPartner()
-  const params = new URLSearchParams({ c: listLines(cards).join("\n") })
+  const params = new URLSearchParams({ c: listLines(cards, false).join("\n") })
   if (useAffiliate && partner) params.set("partner", partner)
   return `https://www.cardkingdom.com/builder?${params.toString()}`
 }

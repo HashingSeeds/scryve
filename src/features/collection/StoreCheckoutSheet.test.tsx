@@ -1,3 +1,4 @@
+import { useState } from "react"
 import { Linking } from "react-native"
 import { fireEvent, render, waitFor } from "@testing-library/react-native"
 
@@ -5,8 +6,36 @@ import { catalogDb } from "@/storage/catalogDb"
 import { localCardDb } from "@/storage/localDb"
 import { ThemeProvider } from "@/theme/context"
 
-import { computeDeckOwnership } from "./deckOwnership"
+import { computeDeckOwnership, type DeckOwnershipItem } from "./deckOwnership"
+import { DECK_PRINTINGS } from "./storeCheckout"
 import { StoreCheckoutSheet } from "./StoreCheckoutSheet"
+
+function Checkout({
+  visible = true,
+  items,
+  onOpenCard = jest.fn(),
+  onClose = jest.fn(),
+}: {
+  visible?: boolean
+  items: DeckOwnershipItem[]
+  onOpenCard?: () => void
+  onClose?: () => void
+}) {
+  const [choice, setChoice] = useState(DECK_PRINTINGS)
+  return (
+    <ThemeProvider>
+      <StoreCheckoutSheet
+        visible={visible}
+        game="mtg"
+        items={items}
+        choice={choice}
+        onChoiceChange={setChoice}
+        onOpenCard={onOpenCard}
+        onClose={onClose}
+      />
+    </ThemeProvider>
+  )
+}
 
 test("a card the store lacks opens in the deck once the sheet closes, and the cart opens at the chosen store", async () => {
   localCardDb.clearAll()
@@ -45,17 +74,7 @@ test("a card the store lacks opens in the deck once the sheet closes, and the ca
   const onOpenCard = jest.fn()
   const onClose = jest.fn()
 
-  const screen = render(
-    <ThemeProvider>
-      <StoreCheckoutSheet
-        visible
-        game="mtg"
-        items={items}
-        onOpenCard={onOpenCard}
-        onClose={onClose}
-      />
-    </ThemeProvider>,
-  )
+  const screen = render(<Checkout items={items} onOpenCard={onOpenCard} onClose={onClose} />)
 
   expect(screen.getByText("Not available at TCGplayer")).toBeTruthy()
   expect(
@@ -64,17 +83,9 @@ test("a card the store lacks opens in the deck once the sheet closes, and the ca
   expect(screen.getByTestId("store-checkout-open")).toBeDisabled()
 
   const sheet = (visible: boolean) => (
-    <ThemeProvider>
-      <StoreCheckoutSheet
-        visible={visible}
-        game="mtg"
-        items={items}
-        onOpenCard={onOpenCard}
-        onClose={onClose}
-      />
-    </ThemeProvider>
+    <Checkout visible={visible} items={items} onOpenCard={onOpenCard} onClose={onClose} />
   )
-  fireEvent.press(screen.getByTestId("store-checkout-problem-name:sol rnig"))
+  fireEvent.press(screen.getByTestId("store-checkout-line-name:sol rnig"))
   expect(onClose).toHaveBeenCalled()
   expect(onOpenCard).not.toHaveBeenCalled()
   screen.rerender(sheet(false))
@@ -83,9 +94,74 @@ test("a card the store lacks opens in the deck once the sheet closes, and the ca
 
   fireEvent.press(screen.getByTestId("store-checkout-cardkingdom"))
   expect(screen.queryByText("Not available at Card Kingdom")).toBeNull()
-  expect(screen.getByText("Before shipping")).toBeTruthy()
+  expect(
+    screen.getByText("Before shipping · Card Kingdom picks the cheapest copy in stock"),
+  ).toBeTruthy()
   fireEvent.press(screen.getByText("Open Card Kingdom with 1 card"))
   expect(openURL).toHaveBeenCalledWith(
     expect.stringContaining("cardkingdom.com/builder?c=1+Sol+Ring"),
   )
+})
+
+test("TCGplayer starts from the deck's printing, and a pick or Cheapest changes only this order", () => {
+  localCardDb.clearAll()
+  catalogDb.clearAll()
+  catalogDb.replacePrintings(
+    "mtg",
+    [
+      ["sol-cmm", "cmm", 101],
+      ["sol-c21", "c21", 102],
+      ["sol-sld", "sld", undefined],
+    ].map(([printingId, setCode, tcgplayerId]) => ({
+      game: "mtg",
+      printingId: String(printingId),
+      cardId: "ora-sol",
+      name: "Sol Ring",
+      nameNormalized: "sol ring",
+      setCode: String(setCode),
+      collectorNumber: "1",
+      finishes: ["nonfoil"],
+      tcgplayerId: tcgplayerId as number | undefined,
+    })),
+    "v1",
+  )
+  catalogDb.replacePrices(
+    "mtg",
+    [
+      ["sol-cmm", 300],
+      ["sol-c21", 150],
+    ].map(([printingId, retailCents]) => ({
+      game: "mtg",
+      printingId: String(printingId),
+      finish: "nonfoil",
+      source: "tcgplayer",
+      currency: "USD",
+      retailCents: Number(retailCents),
+      updatedAt: "2026-11-28T00:00:00Z",
+    })),
+  )
+  const { items } = computeDeckOwnership("mtg", [
+    { name: "Sol Ring", oracleId: "ora-sol", scryfallId: "sol-cmm", quantity: 2 },
+  ])
+  const openURL = jest.spyOn(Linking, "openURL").mockResolvedValue(true)
+  const cart = () => {
+    fireEvent.press(screen.getByTestId("store-checkout-open"))
+    return decodeURIComponent(String(openURL.mock.lastCall?.[0])).split("c=")[1]
+  }
+  const screen = render(<Checkout items={items} />)
+
+  expect(screen.getByText("CMM · #1")).toBeTruthy()
+  expect(screen.getAllByText("$6.00")).toHaveLength(2)
+  expect(cart()).toBe("2-101")
+
+  fireEvent.press(screen.getByTestId("store-checkout-line-ora-sol"))
+  expect(screen.getByTestId("printing-option-sol-sld")).toBeDisabled()
+  fireEvent.press(screen.getByTestId("printing-option-sol-c21"))
+  expect(screen.getByText("C21 · #1")).toBeTruthy()
+  expect(cart()).toBe("2-102")
+
+  fireEvent.press(screen.getByTestId("store-checkout-base-deck"))
+  expect(cart()).toBe("2-101")
+  fireEvent.press(screen.getByTestId("store-checkout-base-cheapest"))
+  expect(cart()).toBe("2-102")
 })

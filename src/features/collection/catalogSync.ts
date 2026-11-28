@@ -31,6 +31,7 @@ const META_PRICES_CHECKED_AT = "prices_checked_at"
 const META_SPLIT_CARD_IDS = "split_card_ids"
 const META_CK_OUT_OF_STOCK = "ck_out_of_stock"
 const META_PRICES_AS_OF = "prices_as_of"
+const META_CK_NAMES = "ck_names"
 
 export interface PrintingPriceSummary {
   retailCents?: number
@@ -146,6 +147,12 @@ export function catalogSplitCardIds(game: string): Set<string> {
 // why: printing ids Card Kingdom prices but has none of, with ":foil" for the foil finish.
 export function catalogCardKingdomOutOfStock(game: string): Set<string> {
   return metaList(game, META_CK_OUT_OF_STOCK)
+}
+
+// why: oracle id to Card Kingdom's title, for the few cards it lists under another spelling.
+export function catalogCardKingdomNames(game: string): Map<string, string> {
+  const raw = catalogDb.getMeta(metaKey(game, META_CK_NAMES))
+  return new Map(Object.entries(raw ? (JSON.parse(raw) as Record<string, string>) : {}))
 }
 
 export function catalogPricesAsOf(game: string): number | undefined {
@@ -314,6 +321,7 @@ async function fetchStaleCatalog(
       if (rows.length === 0) throw new Error("Catalog prices pack is empty")
       await catalogDb.replacePricesAsync(game, rows)
       catalogDb.setMeta(metaKey(game, META_CK_OUT_OF_STOCK), JSON.stringify(pack.ckOutOfStock))
+      catalogDb.setMeta(metaKey(game, META_CK_NAMES), JSON.stringify(pack.ckNames))
       catalogDb.setMeta(metaKey(game, META_PRICES_AS_OF), String(pack.asOf))
       if (response.etag) catalogDb.setMeta(metaKey(game, META_PRICES_ETAG), response.etag)
       pricesUpdated = true
