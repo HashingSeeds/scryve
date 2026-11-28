@@ -636,6 +636,7 @@ const decks = {
     // Shown when Card Kingdom is chosen: its cart takes card names, so the store picks each printing. {{store}} is Card Kingdom.
     storePicks: "{{store}} picks the cheapest copy in stock",
     // Choice above the card list: the cart starts from the printings saved in the deck.
+    // hi: प्रिंटिंग is feminine here, as elsewhere in this file: डेक की प्रिंटिंग.
     deckPrintings: "Deck printings",
     // Choice above the card list: every card at its cheapest printing.
     cheapest: "Cheapest",
