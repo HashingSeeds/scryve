@@ -94,7 +94,7 @@ export interface CurrentGameScreenProps {
   onRules?: (system: SystemId, ruleId?: string) => void
   onSetup?: () => void
   onConnect?: () => void
-  onPhoneSeat?: (playerId: PlayerId) => void
+  onPhoneSeat?: (game: LocalGame, playerId: PlayerId) => void
   onSettings?: () => void
   onSupport?: () => void
   onAccount?: () => void
@@ -181,7 +181,9 @@ export function CurrentGameScreen({
       ? { deck: { name: runtime.game.account.deckName, onPress: onSetup } }
       : {}),
     // why: the server takes a local game mid-play, so any seat can move to a phone, not only on a fresh board.
-    ...(onPhoneSeat ? { phone: { kind: "connect", onConnect: () => onPhoneSeat(player.id) } } : {}),
+    ...(onPhoneSeat
+      ? { phone: { kind: "connect", onConnect: () => onPhoneSeat(runtime.game, player.id) } }
+      : {}),
   })
   const match = runtime.game.match
   const [endSource, setEndSource] = useState<GameEndSource | undefined>(

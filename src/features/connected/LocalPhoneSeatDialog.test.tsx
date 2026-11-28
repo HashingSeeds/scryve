@@ -8,6 +8,8 @@ import { ThemeProvider } from "@/theme/context"
 import type { PublishedGame } from "./LocalGamePublishSource"
 import { LocalPhoneSeatDialog } from "./LocalPhoneSeatDialog"
 
+jest.mock("expo-router", () => ({ router: { replace: jest.fn() } }))
+jest.mock("@/features/auth/AuthContext", () => ({ useAuthAccess: () => ({ configured: true }) }))
 let mockSetupChange: (feed: ConnectedHostFeed) => void
 jest.mock("./ConnectedSetupSource", () => ({
   ConnectedSetupSource: ({ onChange }: { onChange: (feed: ConnectedHostFeed) => void }) => {

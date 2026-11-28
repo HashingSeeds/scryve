@@ -1,15 +1,45 @@
 import { useEffect, useRef, useState } from "react"
 import { ActivityIndicator } from "react-native"
+import { router } from "expo-router"
 
 import { AlertNote } from "@/components/AlertNote"
 import { Button } from "@/components/Button"
 import { DialogCard } from "@/components/DialogCard"
 import { Text } from "@/components/Text"
+import { useAuthAccess } from "@/features/auth/AuthContext"
+import { localGameRepository } from "@/features/game/localPersistence"
 import type { LocalGame, PlayerId } from "@/features/game/types"
 import type { ConnectedHostFeed, LocalConnectFeed } from "@/screens/NewGameScreen"
 
 import { ConnectedSetupSource } from "./ConnectedSetupSource"
 import { LocalGamePublishSource, type PublishedGame } from "./LocalGamePublishSource"
+
+export function useLocalPhoneSeat() {
+  const auth = useAuthAccess()
+  const [phone, setPhone] = useState<{ game: LocalGame; playerId: PlayerId }>()
+  return {
+    onPhoneSeat: auth.configured
+      ? (game: LocalGame, playerId: PlayerId) => setPhone({ game, playerId })
+      : undefined,
+    phoneSeatDialog: phone ? (
+      <LocalPhoneSeatDialog
+        game={phone.game}
+        phonePlayerId={phone.playerId}
+        onClose={() => setPhone(undefined)}
+        onPublished={openPhoneSeat}
+      />
+    ) : null,
+  }
+}
+
+// why: the server owns a published game, so the local copy goes, as it does after setup's Connect.
+function openPhoneSeat({ publicId }: PublishedGame, seat: number) {
+  localGameRepository.clearActiveGame()
+  router.replace({
+    pathname: "/connected/game/[gameId]",
+    params: { gameId: publicId, seat: String(seat) },
+  })
+}
 
 // why: the setup source only reports sign-in and reachability here; nothing hosts a lobby.
 const ignoreLobby = () => undefined

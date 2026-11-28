@@ -9,6 +9,7 @@ import Index from "../src/app/index"
 const mockRenders = new Map<number, number>()
 const mockFocusEffects: (() => void)[] = []
 
+jest.mock("@/features/connected/ConnectedSetupSource", () => ({ ConnectedSetupSource: () => null }))
 jest.mock("@/components/LifeCard", () => {
   const { memo: rememo }: typeof import("react") = jest.requireActual("react")
   const actual: typeof import("@/components/LifeCard") = jest.requireActual("@/components/LifeCard")

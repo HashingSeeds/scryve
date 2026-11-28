@@ -4,17 +4,16 @@ import { router, useFocusEffect } from "expo-router"
 import { EmptyState } from "@/components/EmptyState"
 import { Screen } from "@/components/Screen"
 import { useAuthAccess } from "@/features/auth/AuthContext"
-import { LocalPhoneSeatDialog } from "@/features/connected/LocalPhoneSeatDialog"
+import { useLocalPhoneSeat } from "@/features/connected/LocalPhoneSeatDialog"
 import { hasLocalGameStarted } from "@/features/game/domain"
 import { localGameRepository } from "@/features/game/localPersistence"
-import type { LocalGame, PlayerId } from "@/features/game/types"
 import { rulesHref } from "@/features/rules/gameRules"
 import { CurrentGameScreen } from "@/screens/CurrentGameScreen"
 
 export default function CurrentLocalGameRoute() {
   const auth = useAuthAccess()
+  const { onPhoneSeat, phoneSeatDialog } = useLocalPhoneSeat()
   const [game, setGame] = useState(() => localGameRepository.loadActiveGame())
-  const [phone, setPhone] = useState<{ game: LocalGame; playerId: PlayerId }>()
   useFocusEffect(useCallback(() => setGame(localGameRepository.loadActiveGame()), []))
   if (!game) {
     return (
@@ -46,30 +45,9 @@ export default function CurrentLocalGameRoute() {
         }
         onGameAbandoned={() => router.dismissTo({ pathname: "/", params: { destination: "play" } })}
         ownerId={auth.isSignedIn ? auth.userId : undefined}
-        onPhoneSeat={
-          auth.configured
-            ? (playerId) => {
-                // why: the board saves every change, so the stored game is the one on screen.
-                const current = localGameRepository.loadActiveGame()
-                if (current) setPhone({ game: current, playerId })
-              }
-            : undefined
-        }
+        onPhoneSeat={onPhoneSeat}
       />
-      {phone ? (
-        <LocalPhoneSeatDialog
-          game={phone.game}
-          phonePlayerId={phone.playerId}
-          onClose={() => setPhone(undefined)}
-          onPublished={({ publicId }, seat) => {
-            localGameRepository.clearActiveGame()
-            router.replace({
-              pathname: "/connected/game/[gameId]",
-              params: { gameId: publicId, seat: String(seat) },
-            })
-          }}
-        />
-      ) : null}
+      {phoneSeatDialog}
     </>
   )
 }
