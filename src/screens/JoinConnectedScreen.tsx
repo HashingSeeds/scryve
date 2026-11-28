@@ -44,6 +44,7 @@ export function JoinConnectedScreen({
   onJoined,
   onScan,
   initialCode = "",
+  initialSeat,
   onBack,
   embedded = false,
   onCodeChange,
@@ -57,6 +58,8 @@ export function JoinConnectedScreen({
   onJoined: (publicId: string) => void
   onScan?: () => void
   initialCode?: string
+  /** why: a seat panel's QR names its seat, so Join claims it without the picker. */
+  initialSeat?: number
   onBack?: () => void
 }) {
   const {
@@ -73,15 +76,18 @@ export function JoinConnectedScreen({
   const [code, setCode] = useState(initialCode)
   const [scanning, setScanning] = useState(false)
   const [scannedToken, setScannedToken] = useState<string>()
+  const [invitedSeat, setInvitedSeat] = useState(initialSeat)
   const token = scannedToken ?? inviteToken
   function changeCode(value: string) {
     setCode(value)
     setOpenSeats(undefined)
+    setInvitedSeat(undefined)
     onCodeChange?.(value)
   }
   function chooseToken(value?: string) {
     setScannedToken(value)
     setOpenSeats(undefined)
+    setInvitedSeat(undefined)
   }
   const [error, setError] = useState<string>()
   const [busy, setBusy] = useState(false)
@@ -151,6 +157,7 @@ export function JoinConnectedScreen({
       }
       if (seat !== undefined && !seats.includes(seat)) {
         setOpenSeats(seats.length > 1 ? seats : undefined)
+        setInvitedSeat(undefined)
         setError(translate("connected:join.seatTaken"))
         return
       }
@@ -205,6 +212,7 @@ export function JoinConnectedScreen({
             chooseToken(undefined)
             changeCode(invite.code)
           }
+          setInvitedSeat(invite.seat)
           setScanning(false)
         }}
       />
@@ -315,7 +323,7 @@ export function JoinConnectedScreen({
             }
             preset="primary"
             style={embedded ? undefined : themed($primaryAction)}
-            onPress={() => void join()}
+            onPress={() => void join(invitedSeat)}
           />
           {embedded ? <View style={$footerSpace} /> : null}
         </View>

@@ -973,7 +973,7 @@ const ConnectedBoardReady = memo(function ConnectedBoardReady({
   const canEnd = active && game.isHost && !view.finishing
   const canWatch = cloud && game.isHost && game.status !== "abandoned"
   const phoneHint = usePhoneHint(publicId, !!invitation && !game.played)
-  // why: mid-game the server keeps names, colors and decks as the lobby left them, so the host's panel only hands seats to phones.
+  // why: mid-game the server keeps names, colors and decks as the lobby left them, so the host's panel only hands seats to phones. An active game serves an invitation only while an imported seat is open, and claimSeat honors the seat in those, so an open seat's QR claims that seat. The host's own seat is the one it publishes with editsAnySeat, and keeps the game-wide QR.
   const seatPanelFor = (player: GamePlayer): SeatPanelContent | undefined => {
     if (!game.isHost) return undefined
     const seat = game.players.find(({ playerId }) => playerId === player.id)
@@ -983,7 +983,11 @@ const ConnectedBoardReady = memo(function ConnectedBoardReady({
     return {
       phone: {
         kind: "invite",
-        qrPayload: buildInviteQrPayload(invitation.token, invitation.manualCode),
+        qrPayload: buildInviteQrPayload(
+          invitation.token,
+          invitation.manualCode,
+          seat.editsAnySeat ? undefined : seat.seat,
+        ),
         manualCode: invitation.manualCode,
         ...(canWatch ? { onWatch: () => setOverlay("watch") } : {}),
       },
