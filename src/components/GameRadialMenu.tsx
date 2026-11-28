@@ -67,6 +67,8 @@ export interface GameMenuStatusLine {
 
 export interface GameRadialMenuProps {
   open: boolean
+  /** why: while the menu's search has the keyboard, its results need the room, so the petals and status line step aside. */
+  searching?: boolean
   anchor: { x: number; y: number }
   boardAnchor?: { x: number; y: number }
   nativeFrame?: ReturnType<typeof useGameBoardOrientation>["nativeFrame"]
@@ -178,6 +180,7 @@ export function getRadialActionStart(pose: { x: number; y: number }): { x: numbe
 
 export const GameRadialMenu = memo(function GameRadialMenu({
   open,
+  searching = false,
   anchor,
   boardAnchor,
   nativeFrame,
@@ -201,7 +204,11 @@ export const GameRadialMenu = memo(function GameRadialMenu({
   return (
     <View pointerEvents="box-none" style={StyleSheet.absoluteFill}>
       <GameMenuBackdrop open={open} onClose={onClose} />
-      <GameRadialFan open={open} anchorStyle={[anchorStyle, nativeAnchorStyle]} actions={actions} />
+      <GameRadialFan
+        open={open && !searching}
+        anchorStyle={[anchorStyle, nativeAnchorStyle]}
+        actions={actions}
+      />
       <GameMenuAnchor
         open={open}
         anchor={anchor}
@@ -211,7 +218,7 @@ export const GameRadialMenu = memo(function GameRadialMenu({
         onToggle={onToggle}
       />
 
-      {open && statusLine ? (
+      {open && !searching && statusLine ? (
         <GameMenuStatusRow
           statusLine={statusLine}
           above={anchor.y > ANCHOR_LOW_ON_SCREEN}
@@ -334,8 +341,10 @@ export const GameMenuCluster = memo(function GameMenuCluster({
   facingAngle,
   actions,
   statusLine,
+  searching = false,
   ...anchorProps
 }: Omit<GameMenuAnchorProps, "anchorStyle"> & {
+  searching?: boolean
   holderAnchor: { x: number; y: number }
   holderHeight: number
   facingAngle: number
@@ -362,13 +371,13 @@ export const GameMenuCluster = memo(function GameMenuCluster({
       style={[$cluster, percentAnchorStyle(anchorProps.anchor), facingStyle]}
     >
       <GameRadialFan
-        open={anchorProps.open}
+        open={anchorProps.open && !searching}
         anchorStyle={$clusterCenter}
         actions={actions}
         poseTurnMs={FACING_TURN_MS}
       />
       <GameMenuAnchor {...anchorProps} anchorStyle={$clusterCenter} />
-      {anchorProps.open && statusLine ? (
+      {anchorProps.open && !searching && statusLine ? (
         <GameMenuStatusRow
           statusLine={statusLine}
           above={

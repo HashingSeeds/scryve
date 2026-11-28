@@ -442,7 +442,6 @@ const connected = {
       withReason: "{{action}}: {{reason}}",
     },
     menu: {
-      players: "Players",
       history: "History",
       // fr: An action, not a label: "Terminer", never Fin.
       end: "End",

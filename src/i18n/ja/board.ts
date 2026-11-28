@@ -529,7 +529,6 @@ export default {
     game: "ゲーム",
     history: "履歴",
     log: "ログ",
-    rules: "ルール",
     connect: "通信対戦にする",
     end: "終了",
     closeDice: "ダイスを閉じる",
@@ -540,6 +539,37 @@ export default {
     collapses: "ゲームのコントロールを折りたたみます",
     expands: "ゲームのコントロールを展開します",
     actionWithDetail: "{{label}}、{{detail}}",
+  },
+  search: {
+    placeholder: {
+      all: "カード、ルール、デッキ、コードを検索",
+      cards: "カードを検索",
+      rules: "ルールを検索",
+      join: "参加コード（例：{{example}}）",
+    },
+    scope: {
+      cards: "カード",
+      rules: "ルール",
+      join: "参加",
+    },
+    scopeOn: "{{scope}} ✕",
+    tag: {
+      game: "ゲーム",
+      card: "カード",
+      rule: "ルール",
+      deck: "デッキ",
+      goTo: "移動",
+    },
+    join: "{{code}}に参加",
+    joinHint:
+      "ホストの画面に表示される6文字のコードを入力するか、カメラでQRコードを読み取ってください。",
+    nothing: "「{{query}}」は見つかりません",
+    openRules: "ルールを開く",
+  },
+  gameSheet: {
+    turns: "ターン",
+    newGame: "新しいゲームを始める",
+    close: "ゲームオプションを閉じる",
   },
   turn: {
     start: "開始",

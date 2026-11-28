@@ -11,9 +11,9 @@ onFlowStart:
 - assertVisible:
     id: "player-grid"
 - tapOn:
-    id: "game-menu-button"
+    id: "seat-name-seat-1"
 - tapOn:
-    id: "connect-button"
+    id: "seat-panel-connect-1"
 - assertVisible: ".*Connected features are unavailable in this build.*Local play remains available.*"
 - tapOn: "Back"
 - assertVisible:

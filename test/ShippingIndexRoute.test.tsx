@@ -373,8 +373,11 @@ describe("shipping index route", () => {
       </ThemeProvider>,
     )
 
-    fireEvent.press(view.getByTestId("game-menu-button"))
-    fireEvent.press(view.getByTestId("connect-button"))
+    fireEvent(view.getByTestId("life-card-seat-1"), "layout", {
+      nativeEvent: { layout: { x: 0, y: 0, width: 300, height: 400 } },
+    })
+    fireEvent.press(view.getByTestId("seat-name-seat-1"))
+    fireEvent.press(view.getByTestId("seat-panel-connect-1"))
     expect(router.push).toHaveBeenCalledWith("/game/new?mode=connected")
   })
 

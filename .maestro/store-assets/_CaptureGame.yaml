@@ -7,6 +7,8 @@ appId: ${MAESTRO_APP_ID}
     id: "game-menu-button"
 - tapOn:
     id: "setup-button"
+- tapOn:
+    id: "game-sheet-new-game"
 - assertVisible: "New game"
 - runFlow:
     when:

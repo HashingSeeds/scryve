@@ -238,26 +238,12 @@ export function CurrentGameScreen({
             ),
           }),
     },
-    petals: [
-      {
-        kind: "setup",
-        label: translate("board:menu.game"),
-        disabled: !onSetup,
-        onPress: () => onSetup?.(),
-      },
-      isFresh
-        ? {
-            kind: "connect",
-            label: translate("board:menu.connect"),
-            disabled: !onConnect,
-            onPress: () => onConnect?.(),
-          }
-        : {
-            kind: "end-game",
-            label: translate("board:menu.end"),
-            onPress: () => setEndSource("game_menu"),
-          },
-    ],
+    game: { turnsStore, onNewGame: onSetup },
+    end: {
+      kind: "end-game",
+      label: translate("board:menu.end"),
+      onPress: () => setEndSource("game_menu"),
+    },
     attack,
     onDiceTool: markFirstPlayerUsed,
     onLog: openLog,
@@ -272,6 +258,7 @@ export function CurrentGameScreen({
         }
       : undefined,
     accountEntry,
+    ownerId,
     onRules,
     onDecks,
     onHistory,

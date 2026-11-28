@@ -100,35 +100,6 @@ describe("CurrentGameScreen", () => {
     expect(awake.size).toBe(1)
   })
 
-  it.each(["commander", "standard"])("applies one navigation bottom inset in %s", (format) => {
-    const view = render(
-      <ThemeProvider initialContext="light">
-        <CurrentGameScreen
-          initialGame={createLocalGame({
-            players: [
-              { name: "Ada", color: "#41476E" },
-              { name: "Grace", color: "#39755C" },
-            ],
-            startingLife: 40,
-            system: "mtg",
-            format,
-            now: 1,
-          })}
-          repository={new LocalGameRepository(new MemoryStorage())}
-          onDecks={jest.fn()}
-          onHistory={jest.fn()}
-          onSettings={jest.fn()}
-          onSupport={jest.fn()}
-          onAccount={jest.fn()}
-          onViewSummary={jest.fn()}
-        />
-      </ThemeProvider>,
-    )
-    fireEvent.press(view.getByTestId("game-menu-button"))
-    const navigation = StyleSheet.flatten(view.getByTestId("floating-app-navigation").props.style)
-    expect((navigation.bottom ?? 0) + (navigation.marginBottom ?? 0)).toBe(34)
-  })
-
   it("keeps playing if haptics fail", () => {
     jest.mocked(Haptics.impactAsync).mockRejectedValueOnce(new Error("unavailable"))
     const repository = new LocalGameRepository(new MemoryStorage())
@@ -152,7 +123,7 @@ describe("CurrentGameScreen", () => {
     expect(Haptics.impactAsync).not.toHaveBeenCalled()
   })
 
-  it("keeps the radial geometry and reveals the new actions and corner navigation", () => {
+  it("keeps the radial geometry and reveals the petals and the search", () => {
     const view = render(
       <ThemeProvider initialContext="light">
         <CurrentGameScreen
@@ -180,7 +151,7 @@ describe("CurrentGameScreen", () => {
     expect(view.getByTestId("setup-button")).toBeTruthy()
     expect(view.getByTestId("decks-button")).toBeTruthy()
     expect(view.getByTestId("end-game-button")).toBeTruthy()
-    expect(view.getByTestId("utility-menu-button")).toBeTruthy()
+    expect(view.getByTestId("board-search-go-history")).toBeTruthy()
   })
 
   it("hides the seats from screen readers and touch while the menu is open", () => {
@@ -719,31 +690,6 @@ describe("CurrentGameScreen", () => {
     layoutSeats(view)
     expect(view.queryByTestId("dice-seat-2")).toBeNull()
   })
-  it("offers Connect instead of End on a fresh board", () => {
-    const view = render(
-      <ThemeProvider initialContext="light">
-        <CurrentGameScreen
-          fresh
-          initialGame={game()}
-          repository={new LocalGameRepository(new MemoryStorage())}
-          onViewSummary={jest.fn()}
-        />
-      </ThemeProvider>,
-    )
-
-    fireEvent.press(view.getByTestId("game-menu-button"))
-    expect(view.getByTestId("setup-button")).toHaveTextContent("Game")
-    expect(view.getByTestId("connect-button")).toBeTruthy()
-    expect(view.queryByTestId("end-game-button")).toBeNull()
-
-    fireEvent.press(view.getByTestId("game-menu-button"))
-    fireEvent.press(view.getByTestId("life-seat-1-1"))
-    fireEvent.press(view.getByTestId("game-menu-button"))
-    expect(view.getByTestId("setup-button")).toHaveTextContent("Game")
-    expect(view.getByTestId("end-game-button")).toBeTruthy()
-    expect(view.queryByTestId("connect-button")).toBeNull()
-  })
-
   it("moves the menu to a shared four-card junction", () => {
     const view = render(
       <ThemeProvider initialContext="light">
@@ -834,9 +780,6 @@ describe("CurrentGameScreen", () => {
     )
     expect(view.getByTestId("player-name-seat-1")).toHaveTextContent("Ada")
     expect(view.getByTestId("life-total-seat-1").props.children).toBe("2")
-    fireEvent.press(view.getByTestId("game-menu-button"))
-    expect(view.getByTestId("connect-button")).toBeTruthy()
-    fireEvent.press(view.getByTestId("game-menu-button"))
 
     fireEvent.press(view.getByTestId("game-saved-summary-button"))
     expect(onViewSummary).toHaveBeenCalledWith(initial.id)
@@ -1284,33 +1227,6 @@ describe("CurrentGameScreen", () => {
       fireEvent.press(view.getByTestId("commander-finish-seat-1"))
       fireEvent.press(view.getByTestId("life-seat-2--1"))
       expect(life(view, 2)).toBe("19")
-    })
-
-    it("switches a fresh board from Connect to End after a commander assignment", () => {
-      const view = render(
-        <ThemeProvider initialContext="light">
-          <CurrentGameScreen
-            fresh
-            initialGame={commanderGame()}
-            repository={new LocalGameRepository(new MemoryStorage())}
-            onViewSummary={jest.fn()}
-          />
-        </ThemeProvider>,
-      )
-      layoutSeats(view)
-
-      fireEvent.press(view.getByTestId("game-menu-button"))
-      expect(view.getByTestId("connect-button")).toBeTruthy()
-      expect(view.queryByTestId("end-game-button")).toBeNull()
-      fireEvent.press(view.getByTestId("game-menu-button"))
-
-      armCommander(view, 1)
-      fireEvent.press(view.getByTestId("commander-hit-seat-2"))
-      fireEvent.press(view.getByTestId("commander-finish-seat-1"))
-
-      fireEvent.press(view.getByTestId("game-menu-button"))
-      expect(view.getByTestId("end-game-button")).toBeTruthy()
-      expect(view.queryByTestId("connect-button")).toBeNull()
     })
   })
 })
