@@ -399,6 +399,12 @@ export default {
     unknownAttacker: "Comandante",
     assignFrom: "Asignar daño de comandante desde {{identity}}",
     assignFromStale: "Asignar daño de comandante desde {{identity}}, desactualizado",
+    none: "Sin daño de comandante",
+    openTable: "Abre la tabla de daño de comandante",
+    toYou: "Daño para ti",
+    tableHint: "Toca para sumar {{step}}. Mantén presionado para restar {{step}}.",
+    tableAdd: "Sumar {{step}}",
+    tableSubtract: "Restar {{step}}",
   },
   outReason: {
     commanderDamage: "daño de comandante",

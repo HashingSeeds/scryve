@@ -40,6 +40,7 @@ const commanderDamage = {
     dispatch: jest.fn(),
   },
   onPressSword: jest.fn(),
+  commit: jest.fn(),
 }
 
 describe("PlayerGrid renders", () => {

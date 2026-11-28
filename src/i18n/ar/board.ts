@@ -420,6 +420,12 @@ export default {
     unknownAttacker: "القائد",
     assignFrom: "تعيين ضرر القائد من {{identity}}",
     assignFromStale: "تعيين ضرر القائد من {{identity}}، قديم",
+    none: "لا يوجد ضرر قائد",
+    openTable: "يفتح جدول ضرر القائد",
+    toYou: "الضرر الموجّه إليك",
+    tableHint: "اضغط لإضافة {{step}}. اضغط مطولًا لطرح {{step}}.",
+    tableAdd: "إضافة {{step}}",
+    tableSubtract: "طرح {{step}}",
   },
   outReason: {
     commanderDamage: "ضرر القائد",

@@ -887,13 +887,16 @@ const ConnectedBoardReady = memo(function ConnectedBoardReady({
     buffered: true,
   })
   const attackDispatch = attack.dispatch
-  function toggleCommanderSword(player: GamePlayer) {
-    if (
-      !active ||
-      controls.current().connectionStatus !== "connected" ||
-      !(anySeat || controlled.has(player.id))
+  // why: the server records commander damage only from a seat this account controls, or any seat when anyone may edit, so attacks and table corrections both ask here.
+  function canWriteFor(playerId: PlayerId) {
+    return (
+      active &&
+      controls.current().connectionStatus === "connected" &&
+      (anySeat || controlled.has(playerId))
     )
-      return
+  }
+  function toggleCommanderSword(player: GamePlayer) {
+    if (!canWriteFor(player.id)) return
     attackDispatch({ type: "press", playerId: player.id })
   }
 
@@ -1333,6 +1336,9 @@ const ConnectedBoardReady = memo(function ConnectedBoardReady({
                     lethal: commanderLethal,
                     attack,
                     onPressSword: toggleCommanderSword,
+                    commit: commanderPort.commit,
+                    canAdjust: canWriteFor,
+                    singleCommander: !partners,
                   }
                 : undefined
             }

@@ -395,6 +395,12 @@ export default {
     unknownAttacker: "Commandant",
     assignFrom: "Attribuer des blessures de commandant infligées par {{identity}}",
     assignFromStale: "Attribuer des blessures de commandant infligées par {{identity}}, pas à jour",
+    none: "Aucune blessure de commandant",
+    openTable: "Ouvre le tableau des blessures de commandant",
+    toYou: "Blessures subies",
+    tableHint: "Touchez pour ajouter {{step}}. Appui long pour en retirer {{step}}.",
+    tableAdd: "Ajouter {{step}}",
+    tableSubtract: "Retirer {{step}}",
   },
   outReason: {
     commanderDamage: "blessures de commandant",

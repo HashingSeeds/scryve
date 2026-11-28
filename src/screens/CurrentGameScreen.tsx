@@ -638,6 +638,7 @@ export function CurrentGameScreen({
                       lethal: commanderLethal,
                       attack,
                       onPressSword: toggleSword,
+                      commit: commanderPort.commit,
                     }
                   : undefined
               }
