@@ -93,7 +93,7 @@ describe("commanderTableFrame corner growth", () => {
     const cells = commanderTableCells({ seats, rotation: 0, ...rect })
     const notched = partnerHalves(cells.find((cell) => cell.notched)!).find((half) => half.notched)!
     expect(rect.width).toBeLessThanOrEqual(280)
-    expect(Math.max(notched.width, notched.height)).toBeGreaterThanOrEqual(64)
+    expect(notched.height).toBeGreaterThanOrEqual(64)
   })
 })
 
