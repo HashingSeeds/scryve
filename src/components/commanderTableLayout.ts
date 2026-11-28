@@ -1,7 +1,7 @@
 import type { PlayerId } from "@/features/game/types"
 
 import type { CommanderBoardSeat } from "./commanderDamageLayout"
-import type { LifeCardContentRotation } from "./playerCardTypes"
+import type { LifeCardContentRotation, LifeCardEdge } from "./playerCardTypes"
 
 export interface TableRect {
   x: number
@@ -23,8 +23,8 @@ export const TABLE_RADIUS = 16
 export const TABLE_CLOSE = { size: 36, radius: 10 } as const
 // why: the notch's inner curve shares Close's corner center, so the gap around Close stays one width all the way round.
 export const TABLE_NOTCH_ENTRY = 6
-// why: below this a two-digit total and its name stop fitting, so a crowded board's table stretches past its seat.
-export const MIN_TILE = 64
+// why: below this a total and its name stop fitting beside Close's notch, so a crowded board's table stretches past its seat.
+export const MIN_TILE = 80
 
 type Unit = { u0: number; u1: number; v0: number; v1: number }
 
@@ -110,18 +110,33 @@ export function partnerHalves(cell: TableTile): readonly [TableTile, TableTile] 
   return [at(0), at(1)]
 }
 
-/** why: a seat the table can't fit in grows around itself, toward the board's middle and inside the safe area, like the counter name panel. */
-export function commanderTableRect({
+/** why: the notched tile centers its content in the larger of the two strips the notch leaves it, beside the notch or below it. */
+export function notchClearance(tile: TableTile): { paddingRight?: number; paddingTop?: number } {
+  if (!tile.notched) return {}
+  const bite = TABLE_CLOSE.size + TABLE_GAP
+  return (tile.width - bite) * tile.height >= tile.width * (tile.height - bite)
+    ? { paddingRight: bite }
+    : { paddingTop: bite }
+}
+
+export type TableInsets = Record<LifeCardEdge, number>
+
+const NO_INSETS: TableInsets = { top: 0, right: 0, bottom: 0, left: 0 }
+
+/** why: the table covers its seat and lays its cells out clear of the seat's screen insets. A seat too small for it grows around itself, toward the board's middle and inside the safe area, like the counter name panel; `inset` is where the cells start inside `rect`. */
+export function commanderTableFrame({
   seat,
+  insets = NO_INSETS,
   safe,
   rotation,
   seats,
 }: {
   seat: TableRect
+  insets?: TableInsets
   safe: TableRect
   rotation: LifeCardContentRotation
   seats: readonly CommanderBoardSeat[]
-}): TableRect {
+}): { rect: TableRect; inset: TableInsets } {
   const spans = seatSpans(seats, rotation)
   const smallest = (from: "u0" | "v0", to: "u1" | "v1") =>
     Math.min(...spans.map((span) => span[to] - span[from]))
@@ -130,15 +145,25 @@ export function commanderTableRect({
   const sideways = Math.abs(rotation) === 90
   const readerWidth = run(smallest("u0", "u1"))
   const readerHeight = run(smallest("v0", "v1"))
-  const width = Math.min(safe.width, Math.max(seat.width, sideways ? readerHeight : readerWidth))
-  const height = Math.min(safe.height, Math.max(seat.height, sideways ? readerWidth : readerHeight))
+  const needWidth = sideways ? readerHeight : readerWidth
+  const needHeight = sideways ? readerWidth : readerHeight
+  if (
+    seat.width - insets.left - insets.right >= needWidth &&
+    seat.height - insets.top - insets.bottom >= needHeight
+  )
+    return { rect: seat, inset: insets }
+  const width = Math.min(safe.width, Math.max(seat.width, needWidth))
+  const height = Math.min(safe.height, Math.max(seat.height, needHeight))
   const clamp = (start: number, length: number, min: number, room: number) =>
     Math.max(min, Math.min(start, min + room - length))
   return {
-    x: clamp(seat.x + (seat.width - width) / 2, width, safe.x, safe.width),
-    y: clamp(seat.y + (seat.height - height) / 2, height, safe.y, safe.height),
-    width,
-    height,
+    rect: {
+      x: clamp(seat.x + (seat.width - width) / 2, width, safe.x, safe.width),
+      y: clamp(seat.y + (seat.height - height) / 2, height, safe.y, safe.height),
+      width,
+      height,
+    },
+    inset: NO_INSETS,
   }
 }
 

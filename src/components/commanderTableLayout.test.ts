@@ -3,8 +3,9 @@ import { asPlayerId } from "@/features/game/domain"
 import { commanderBoardSeats } from "./commanderDamageLayout"
 import {
   commanderTableCells,
-  commanderTableRect,
+  commanderTableFrame,
   MIN_TILE,
+  notchClearance,
   notchedTilePath,
   partnerHalves,
   TABLE_GAP,
@@ -56,22 +57,36 @@ describe("commanderTableCells", () => {
   })
 })
 
-describe("commanderTableRect", () => {
-  const safe = { x: 0, y: 0, width: 400, height: 800 }
+describe("commanderTableFrame", () => {
+  const safe = { x: 0, y: 60, width: 400, height: 700 }
   const roomy = { x: 0, y: 0, width: 200, height: 400 }
 
-  it("keeps a roomy seat's own rect", () => {
-    expect(commanderTableRect({ seat: roomy, safe, rotation: 90, seats })).toEqual(roomy)
+  it("covers a roomy seat, its cells clear of the seat's screen insets", () => {
+    const insets = { top: 60, right: 0, bottom: 0, left: 0 }
+    expect(commanderTableFrame({ seat: roomy, insets, safe, rotation: 90, seats })).toEqual({
+      rect: roomy,
+      inset: insets,
+    })
   })
 
   it("stretches a cramped seat until its smallest tile fits, inside the safe area", () => {
     const tiny = { x: 300, y: 700, width: 100, height: 60 }
-    const rect = commanderTableRect({ seat: tiny, safe, rotation: 0, seats })
+    const { rect, inset } = commanderTableFrame({ seat: tiny, safe, rotation: 0, seats })
     const cells = commanderTableCells({ seats, rotation: 0, ...rect })
     for (const cell of cells)
       expect(Math.min(cell.width, cell.height)).toBeGreaterThanOrEqual(MIN_TILE - 0.01)
+    expect(inset).toEqual({ top: 0, right: 0, bottom: 0, left: 0 })
     expect(rect.x + rect.width).toBeLessThanOrEqual(400)
-    expect(rect.y + rect.height).toBeLessThanOrEqual(800)
+    expect(rect.y + rect.height).toBeLessThanOrEqual(760)
+  })
+})
+
+describe("notchClearance", () => {
+  const tile = { playerId: ids[1], x: 0, y: 0, notched: true }
+  it("keeps the notched tile's content in the larger strip the notch leaves", () => {
+    expect(notchClearance({ ...tile, width: 200, height: 80 })).toEqual({ paddingRight: 42 })
+    expect(notchClearance({ ...tile, width: 80, height: 200 })).toEqual({ paddingTop: 42 })
+    expect(notchClearance({ ...tile, notched: false, width: 80, height: 80 })).toEqual({})
   })
 })
 

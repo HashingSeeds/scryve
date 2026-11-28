@@ -47,6 +47,7 @@ import {
   COMPACT_LIFE_GLYPH_LINE_HEIGHT,
   COMPACT_LIFE_TARGET_SIZE,
   getLifeFontSizeThatFits,
+  clearOfCutout,
   getLifeTargetTextSpace,
   LIFE_GLYPH_LINE_HEIGHT,
   LIFE_TARGET_SIZE,
@@ -742,6 +743,7 @@ export function PlayerGrid({
     return (
       <CommanderTable
         seat={frame.card}
+        insets={clearOfCutout(frame.contentInsets)}
         safe={safe}
         rotation={frame.rotation}
         seatNumber={lead + 1}

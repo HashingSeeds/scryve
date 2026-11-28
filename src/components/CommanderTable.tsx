@@ -23,12 +23,14 @@ import type { CommanderBoardSeat } from "./commanderDamageLayout"
 import { commanderDamageTier } from "./CommanderStrip"
 import {
   commanderTableCells,
-  commanderTableRect,
+  commanderTableFrame,
+  notchClearance,
   notchedTilePath,
   partnerHalves,
   TABLE_CLOSE,
   TABLE_PAD,
   TABLE_RADIUS,
+  type TableInsets,
   type TableRect,
   type TableTile,
 } from "./commanderTableLayout"
@@ -41,6 +43,7 @@ import { Text } from "./Text"
 
 export interface CommanderTableProps {
   seat: TableRect
+  insets?: TableInsets
   safe: TableRect
   rotation: LifeCardContentRotation
   seatNumber: number
@@ -71,12 +74,16 @@ const FILLED_COUNT_CONTRAST = 4.5
 
 /** why: the seat turns into a table of who has hit it: one cell per opponent, where they sit, read from the seat's own side. A cramped seat stretches out from itself until every cell is big enough to tap. */
 export function CommanderTable(props: CommanderTableProps) {
-  const { seat, safe, rotation, seatNumber, color, compact, seats, onClose } = props
-  const rect = commanderTableRect({ seat, safe, rotation, seats })
+  const { seat, insets, safe, rotation, seatNumber, color, compact, seats, onClose } = props
+  const { rect, inset } = commanderTableFrame({ seat, insets, safe, rotation, seats })
+  const inner = {
+    width: rect.width - inset.left - inset.right,
+    height: rect.height - inset.top - inset.bottom,
+  }
   const sideways = Math.abs(rotation) === 90
   const reader = sideways
-    ? { width: rect.height, height: rect.width }
-    : { width: rect.width, height: rect.height }
+    ? { width: inner.height, height: inner.width }
+    : { width: inner.width, height: inner.height }
   const cells = commanderTableCells({ seats, rotation, ...reader })
   const foreground = accessibleForeground(color)
   const radius = seatCardRadius(compact)
@@ -117,8 +124,8 @@ export function CommanderTable(props: CommanderTableProps) {
             {
               width: reader.width,
               height: reader.height,
-              left: (rect.width - reader.width) / 2,
-              top: (rect.height - reader.height) / 2,
+              left: inset.left + (inner.width - reader.width) / 2,
+              top: inset.top + (inner.height - reader.height) / 2,
               transform: [{ rotate: `${rotation}deg` }],
             },
           ]}
@@ -172,7 +179,15 @@ function OwnCell({ cell, table }: { cell: TableTile; table: CommanderTableProps 
         color={ink}
         size={40}
       />
-      <Text tx="board:commander.toYou" size="xs" weight="medium" style={{ color: ink }} />
+      <Text
+        tx="board:commander.toYou"
+        size="xs"
+        weight="medium"
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        minimumFontScale={0.7}
+        style={[$name, { color: ink }]}
+      />
     </Tile>
   )
 }
@@ -242,6 +257,8 @@ function OpponentCell({
             size="xs"
             weight="medium"
             numberOfLines={1}
+            adjustsFontSizeToFit
+            minimumFontScale={0.7}
             style={[$name, { color: ink }]}
           />
         ) : null}
@@ -308,7 +325,7 @@ function Tile({
       delayLongPress={HOLD_MS}
       onPress={onPress}
       onLongPress={onLongPress}
-      style={({ pressed }) => [$tile, box, look, pressed && { opacity: 0.8 }]}
+      style={({ pressed }) => [$tile, box, look, notchClearance(tile), pressed && { opacity: 0.8 }]}
     >
       {shape}
       {children}
