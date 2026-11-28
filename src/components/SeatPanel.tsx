@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useRef, useState, type ComponentRef } from "react"
 import type { TextStyle, ViewStyle } from "react-native"
 import { Pressable, ScrollView, View } from "react-native"
 import Animated, { FadeIn, FadeInDown, FadeOut, FadeOutDown } from "react-native-reanimated"
@@ -134,6 +134,7 @@ export function SeatPanel({
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(playerName)
   const [error, setError] = useState<string>()
+  const field = useRef<ComponentRef<typeof TextField>>(null)
   const { edit, deck, phone } = content
   const ink = theme.colors.text
   const saveName = () => {
@@ -145,10 +146,10 @@ export function SeatPanel({
   const close = () => {
     if (!editing || saveName()) onClose()
   }
-  const keysWidth = Math.min(
-    10 * FULL_KEY_SIZE + 9 * KEY_GAP,
-    layout.frame.width - layout.sheet.paddingLeft - layout.sheet.paddingRight,
-  )
+  const innerWidth = layout.frame.width - layout.sheet.paddingLeft - layout.sheet.paddingRight
+  const keysWidth = Math.min(10 * FULL_KEY_SIZE + 9 * KEY_GAP, innerWidth)
+  const sideBySide = innerWidth >= TWO_COLUMNS_WIDTH
+  const column = [themed($column), sideBySide && $half]
 
   return (
     <View
@@ -192,12 +193,16 @@ export function SeatPanel({
             },
           ]}
         >
-          <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={themed($columns)}>
+          <ScrollView
+            keyboardShouldPersistTaps="handled"
+            contentContainerStyle={[themed($columns), sideBySide && $sideBySide]}
+          >
             {edit ? (
-              <View style={themed($column)}>
+              <View style={column}>
                 <View style={themed($nameRow)}>
                   <View style={[$dot, { backgroundColor: color }]} />
                   <TextField
+                    ref={field}
                     testID={`seat-panel-name-${seatNumber}`}
                     accessibilityLabel={translate("board:seat.name")}
                     value={draft}
@@ -224,7 +229,11 @@ export function SeatPanel({
                       setDraft((value) => (value + text).slice(0, MAX_PLAYER_NAME_LENGTH))
                     }
                     onDelete={() => setDraft((value) => value.slice(0, -1))}
-                    onDone={() => saveName() && setEditing(false)}
+                    onDone={() => {
+                      if (!saveName()) return
+                      field.current?.blur()
+                      setEditing(false)
+                    }}
                   />
                 ) : (
                   <>
@@ -266,7 +275,7 @@ export function SeatPanel({
               </View>
             ) : null}
             {phone && !editing ? (
-              <View testID={`seat-panel-phone-${seatNumber}`} style={themed($column)}>
+              <View testID={`seat-panel-phone-${seatNumber}`} style={column}>
                 {phone.kind === "held" ? (
                   <View style={themed($nameRow)}>
                     <Glyph id="check" size={18} color={ink} />
@@ -356,19 +365,12 @@ const $sheet: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
   borderTopRightRadius: 26,
 })
 
-const $columns: ThemedStyle<ViewStyle> = ({ spacing }) => ({
-  flexDirection: "row",
-  flexWrap: "wrap",
-  gap: spacing.lg,
-})
+const TWO_COLUMNS_WIDTH = 600
+const $columns: ThemedStyle<ViewStyle> = ({ spacing }) => ({ gap: spacing.lg })
+const $sideBySide: ViewStyle = { flexDirection: "row" }
 
-const $column: ThemedStyle<ViewStyle> = ({ spacing }) => ({
-  flexGrow: 1,
-  flexShrink: 1,
-  flexBasis: 300,
-  minWidth: 0,
-  gap: spacing.sm,
-})
+const $column: ThemedStyle<ViewStyle> = ({ spacing }) => ({ gap: spacing.sm })
+const $half: ViewStyle = { flex: 1 }
 
 const $nameRow: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   flexDirection: "row",
