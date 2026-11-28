@@ -4,7 +4,7 @@ import { syncMtgPrintingsAndPrices } from "./mtgPrintingsAndPrices"
 import { decodeMtgPricesPack, decodeMtgPrintingsPack } from "../../../convex/lib/cardPricing"
 
 describe("MTG printings and prices sync", () => {
-  it("joins Scryfall default-cards and Card Kingdom pricelist and uploads both packs", async () => {
+  it("joins Scryfall default-cards, Card Kingdom and Mana Pool prices and uploads both packs", async () => {
     const bulkJsonl = [
       JSON.stringify({
         id: "scry-sol-1",
@@ -99,6 +99,21 @@ describe("MTG printings and prices sync", () => {
           ],
         })
       }
+      if (url.includes("manapool.com")) {
+        return Response.json({
+          meta: { as_of: "2026-11-24T10:00:00Z" },
+          data: [
+            {
+              scryfall_id: "scry-sol-1",
+              price_cents: 120,
+              price_cents_lp_plus: 189,
+              price_cents_lp_plus_foil: null,
+            },
+            { scryfall_id: "scry-sol-1", price_cents_lp_plus: 175, price_cents_lp_plus_foil: 410 },
+            { scryfall_id: null, price_cents_lp_plus: 99 },
+          ],
+        })
+      }
       if (init?.method === "PUT") {
         uploads.set(url, new Uint8Array(init.body as Uint8Array))
         return Response.json({ ok: true })
@@ -155,6 +170,9 @@ describe("MTG printings and prices sync", () => {
         ckFoilCents: 599,
         ckBuylistCents: 110,
         ckFoilBuylistCents: 250,
+        mpCents: 175,
+        mpFoilCents: 410,
+        mpEtchedCents: undefined,
       },
     ])
   })
@@ -188,6 +206,9 @@ describe("MTG printings and prices sync", () => {
       }
       if (url.includes("api.cardkingdom.com")) {
         return Response.json({ data: [] })
+      }
+      if (url.includes("manapool.com")) {
+        return Response.json({ data: [{ scryfall_id: "scry-sol-1", price_cents_lp_plus: 175 }] })
       }
       if (init?.method === "PUT") {
         uploads.push(url)

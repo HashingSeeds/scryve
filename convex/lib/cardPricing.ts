@@ -78,6 +78,9 @@ export interface DecodedPrice {
   ckFoilCents?: number
   ckBuylistCents?: number
   ckFoilBuylistCents?: number
+  mpCents?: number
+  mpFoilCents?: number
+  mpEtchedCents?: number
 }
 
 const SCRYFALL_IMAGE_PREFIX = "https://cards.scryfall.io/"
@@ -181,6 +184,9 @@ export function decodePriceTuple(printingId: string, tuple: MtgPriceTuple): Deco
     ckFoilCents: at(6),
     ckBuylistCents: at(7),
     ckFoilBuylistCents: at(8),
+    mpCents: at(9),
+    mpFoilCents: at(10),
+    mpEtchedCents: at(11),
   }
 }
 

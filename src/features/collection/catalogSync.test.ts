@@ -62,7 +62,7 @@ describe("catalogSync", () => {
             version: "2026-11-24",
             asOf: 1_764_000_000_000,
             prices: {
-              "scry-cmm": [199, 550, null, 150, null, 249, 649, 110, 300],
+              "scry-cmm": [199, 550, null, 150, null, 249, 649, 110, 300, 180, null, 900],
               "scry-lea": [45000, null, null, null, null, 49999, null, 25000],
             },
             ckOutOfStock: ["scry-lea"],
@@ -81,6 +81,16 @@ describe("catalogSync", () => {
     expect(catalogCardKingdomOutOfStock("mtg")).toEqual(new Set(["scry-lea"]))
     expect(catalogCardKingdomNames("mtg")).toEqual(new Map([["ora-wgp", "With Great Power..."]]))
     expect(catalogPricesAsOf("mtg")).toBe(1_764_000_000_000)
+    expect(
+      catalogDb
+        .getPricesForPrinting("mtg", "scry-cmm")
+        .filter((row) => row.source === "manapool")
+        .map(({ finish, retailCents }) => [finish, retailCents])
+        .sort(),
+    ).toEqual([
+      ["etched", 900],
+      ["nonfoil", 180],
+    ])
 
     const resolvedExact = resolveScannedPrinting("mtg", "Sol Ring", {
       setCode: "cmm",

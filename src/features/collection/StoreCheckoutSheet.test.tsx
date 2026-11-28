@@ -172,3 +172,55 @@ test("TCGplayer starts from the deck's printing, and a pick or Switch all to che
   expect(await cart()).toBe("2-102")
   expect(await cart()).toBe("2-101")
 })
+
+test("Mana Pool lists its in-stock printings at its prices and sends the pick's set and number", async () => {
+  localCardDb.clearAll()
+  catalogDb.clearAll()
+  catalogDb.replacePrintings(
+    "mtg",
+    ["cmm", "c21"].map((setCode) => ({
+      game: "mtg",
+      printingId: `sol-${setCode}`,
+      cardId: "ora-sol",
+      name: "Sol Ring",
+      nameNormalized: "sol ring",
+      setCode,
+      collectorNumber: "1",
+      finishes: ["nonfoil"],
+    })),
+    "v1",
+  )
+  catalogDb.replacePrices(
+    "mtg",
+    [
+      ["sol-cmm", "manapool", 300],
+      ["sol-c21", "tcgplayer", 150],
+    ].map(([printingId, source, retailCents]) => ({
+      game: "mtg",
+      printingId: String(printingId),
+      finish: "nonfoil",
+      source: String(source),
+      currency: "USD",
+      retailCents: Number(retailCents),
+      updatedAt: "2026-11-28T00:00:00Z",
+    })),
+  )
+  const { items } = computeDeckOwnership("mtg", [
+    { name: "Sol Ring", oracleId: "ora-sol", scryfallId: "sol-c21", quantity: 2 },
+  ])
+  const openURL = jest.spyOn(Linking, "openURL").mockResolvedValue(true)
+  const screen = render(<Checkout items={items} />)
+
+  fireEvent.press(screen.getByTestId("store-checkout-manapool"))
+  expect(screen.getByText("CMM · #1")).toBeTruthy()
+  fireEvent.press(screen.getByTestId("store-checkout-line-ora-sol"))
+  expect(screen.getByTestId("printing-option-sol-c21")).toBeDisabled()
+  expect(screen.getByText("$3.00")).toBeTruthy()
+  fireEvent.press(screen.getByTestId("store-checkout-back"))
+  fireEvent.press(screen.getByText("Open Mana Pool with 2 cards"))
+  await act(async () => {})
+  const url = new URL(String(openURL.mock.lastCall?.[0]))
+  expect(Buffer.from(url.searchParams.get("deck") ?? "", "base64url").toString()).toBe(
+    "2 Sol Ring (CMM) 1",
+  )
+})

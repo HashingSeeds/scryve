@@ -36,7 +36,7 @@ const values = {
   scope: ["event"],
   peak_heat: ["nominal", "fair", "serious", "critical"],
   result: ["win", "draw", "none"],
-  store: ["tcgplayer", "cardkingdom"],
+  store: ["tcgplayer", "manapool", "cardkingdom"],
 } as const
 
 const LATENCY_KEYS = [

@@ -515,7 +515,7 @@ export default {
     openCard: "デッキ内でカードを開きます",
     beforeShipping: "送料別",
     pricesFrom: "{{date}}時点の価格",
-    optimize: "この合計金額になるよう{{store}}のカートを最適化する",
+    optimize: "この合計金額にするには{{store}}のカートを最適化してください",
     storePicks: "{{store}}が在庫のある中で最安のカードを選びます",
     allCheapest: "すべて最安に切り替える",
     resetPrintings: "リセット",

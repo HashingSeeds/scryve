@@ -317,6 +317,22 @@ async function fetchStaleCatalog(
             updatedAt,
           })
         }
+        for (const [finish, retailCents] of [
+          ["nonfoil", entry.mpCents],
+          ["foil", entry.mpFoilCents],
+          ["etched", entry.mpEtchedCents],
+        ] as const) {
+          if (retailCents === undefined) continue
+          rows.push({
+            game,
+            printingId: entry.printingId,
+            finish,
+            source: "manapool",
+            currency: "USD",
+            retailCents,
+            updatedAt,
+          })
+        }
       }
       if (rows.length === 0) throw new Error("Catalog prices pack is empty")
       await catalogDb.replacePricesAsync(game, rows)

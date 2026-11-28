@@ -4,6 +4,7 @@ import {
   affiliateLinksEnabled,
   cardKingdomBuilderUrl,
   cardKingdomCardUrl,
+  manaPoolDeckUrl,
   setAffiliateLinksEnabled,
   tcgplayerCardUrl,
   tcgplayerMassEntryUrl,
@@ -58,6 +59,21 @@ describe("store links", () => {
       "https://www.tcgplayer.com/product/42",
     )
     expect(cardKingdomCardUrl({ name: "Sol Ring" })).not.toContain("partner=")
+  })
+
+  it("builds a Mana Pool deck link that opens on exact printings, with names in UTF-8", () => {
+    const url = new URL(
+      manaPoolDeckUrl([
+        { name: "Adéwalé, Breaker of Chains", setCode: "acr", collectorNumber: "136", quantity: 1 },
+        { name: "AWOL", setCode: "unh", collectorNumber: "2★", quantity: 4 },
+      ]),
+    )
+    expect(url.origin + url.pathname).toBe("https://manapool.com/add-deck")
+    expect(url.searchParams.get("samePrintings")).toBe("1")
+    expect(url.searchParams.get("deck")).toMatch(/^[\w-]+$/)
+    expect(Buffer.from(url.searchParams.get("deck") ?? "", "base64url").toString("utf8")).toBe(
+      "1 Adéwalé, Breaker of Chains (ACR) 136\n4 AWOL (UNH) 2★",
+    )
   })
 
   it("builds a Card Kingdom builder link, with the partner tag when on", () => {

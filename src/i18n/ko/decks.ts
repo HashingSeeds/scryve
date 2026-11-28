@@ -506,7 +506,7 @@ export default {
   },
   checkout: {
     totalUnpriced: "{{total}} + 가격 없음 {{count}}개",
-    notSold: "{{store}}에서 구매 불가",
+    notSold: "{{store}}에서 구매할 수 없음",
     unknownCard: "이 이름의 카드 없음",
     openCard: "덱에서 카드를 엽니다",
     beforeShipping: "배송비 제외",

@@ -20,8 +20,10 @@ import type { DeckOwnershipItem } from "./deckOwnership"
 import { PrintingList } from "./PrintingList"
 import {
   checkoutPrintings,
+  choosesPrinting,
   planStoreCheckout,
   storePrintingCents,
+  storeSells,
   STORES,
   type CheckoutLine,
   NO_PICKS,
@@ -116,8 +118,10 @@ export function StoreCheckoutSheet({
             game={game}
             printings={checkoutPrintings(game, picking.item)}
             selectedPrintingId={picking.printing?.printingId}
-            disabled={(printing) => printing.tcgplayerId === undefined}
-            priceCents={(printing) => storePrintingCents(game, printing.printingId, "tcgplayer")}
+            disabled={(printing) =>
+              !storeSells(store, printing, storePrintingCents(game, printing.printingId, store))
+            }
+            priceCents={(printing) => storePrintingCents(game, printing.printingId, store)}
             onPick={(printing) => {
               onPicksChange(new Map(picks).set(picking.item.cardId, printing.printingId))
               setPicking(undefined)
@@ -148,12 +152,12 @@ export function StoreCheckoutSheet({
                 translate("decks:checkout.pricesFrom", {
                   date: formatDate(asOf, { month: "short", day: "numeric" }),
                 }),
-              store === "tcgplayer"
-                ? translate("decks:checkout.optimize", { store: STORES.tcgplayer })
+              choosesPrinting(store)
+                ? translate("decks:checkout.optimize", { store: STORES[store] })
                 : translate("decks:checkout.storePicks", { store: STORES[store] }),
             ])}
           />
-          {store === "tcgplayer" && (cheapestPicks.size > 0 || picks.size > 0) ? (
+          {choosesPrinting(store) && (cheapestPicks.size > 0 || picks.size > 0) ? (
             <View style={themed($printingActions)}>
               {cheapestPicks.size > 0 ? (
                 <TextAction
@@ -248,7 +252,7 @@ export function StoreCheckoutSheet({
                   card_count: plan.cardCount,
                   problem_count: problemCount,
                   estimate_cents: plan.totalCents,
-                  picked_count: store === "tcgplayer" ? picks.size : 0,
+                  picked_count: choosesPrinting(store) ? picks.size : 0,
                 })
                 // why: a launch that fails keeps the picks for the next try.
                 void Linking.openURL(plan.url).then(
