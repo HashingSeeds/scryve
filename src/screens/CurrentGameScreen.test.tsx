@@ -572,6 +572,18 @@ describe("CurrentGameScreen", () => {
     expect(within(view.getByTestId("turn-row-chip-seat-1")).getByTestId("turn-chip-1")).toBeTruthy()
   })
 
+  it("moves the turn chip into the name row when even its smallest size overflows the head corner", () => {
+    const view = renderGame(game(), turnsOn())
+    layoutSeats(view)
+    fireEvent.press(view.getByTestId("dice-chip-1-claim"))
+    for (const width of [1_000, 900])
+      fireEvent(view.getByTestId("turn-corner-chip-seat-1"), "layout", {
+        nativeEvent: { layout: { x: 0, y: 0, width, height: 36 } },
+      })
+    expect(view.queryByTestId("turn-corner-chip-seat-1")).toBeNull()
+    expect(within(view.getByTestId("turn-row-chip-seat-1")).getByTestId("turn-chip-1")).toBeTruthy()
+  })
+
   it("steps the turn chip down to its number, then to just the pass, while its head corner leaves too little room", () => {
     const view = renderGame(game(), turnsOn())
     layoutSeats(view)

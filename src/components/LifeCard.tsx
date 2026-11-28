@@ -661,8 +661,9 @@ export const LifeCard = memo(function LifeCard({
             : 0,
         )
       : Number.POSITIVE_INFINITY
-  // why: a seat's turn chips take the head corner opposite its commander grid, stepping past a pentagon there. A team zone's heads hold both head corners, and at 8 to 10 seats a commander grid can fill the head, so there the chips ride the identity row, where such seats show just their mark.
-  const headChip = chipShown && !team && headRoom >= HEAD_CHIP_MIN
+  // why: a seat's turn chips take the head corner opposite its commander grid, stepping past a pentagon there. A team zone's heads hold both head corners, and at 8 to 10 seats a commander grid can fill the head, so there, or when even the smallest chip overflows it, the chips ride the identity row, where such seats show just their mark.
+  const headOverflows = chipSize === "pass" && shownChipWidth > headRoom
+  const headChip = chipShown && !team && headRoom >= HEAD_CHIP_MIN && !headOverflows
   const bagReserve = seatBag ? trailingButtonSize + identityMetrics.gap : 0
   const chipRoom = headChip
     ? headRoom
