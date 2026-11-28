@@ -241,8 +241,12 @@ export function StoreCheckoutSheet({
                   printings: choice.base,
                   picked_count: store === "tcgplayer" ? choice.picks.size : 0,
                 })
-                void Linking.openURL(plan.url)
-                if (choice.picks.size > 0) onChoiceChange({ base: choice.base, picks: new Map() })
+                const base = choice.base
+                // why: a launch that fails keeps the picks for the next try.
+                void Linking.openURL(plan.url).then(
+                  () => onChoiceChange({ base, picks: new Map() }),
+                  () => undefined,
+                )
                 onClose()
               }}
             />

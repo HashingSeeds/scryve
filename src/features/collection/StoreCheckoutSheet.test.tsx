@@ -1,6 +1,6 @@
 import { useState } from "react"
 import { Linking } from "react-native"
-import { fireEvent, render, waitFor } from "@testing-library/react-native"
+import { act, fireEvent, render, waitFor } from "@testing-library/react-native"
 
 import { catalogDb } from "@/storage/catalogDb"
 import { localCardDb } from "@/storage/localDb"
@@ -103,7 +103,7 @@ test("a card the store lacks opens in the deck once the sheet closes, and the ca
   )
 })
 
-test("TCGplayer starts from the deck's printing; a pick lasts one order and Cheapest stays", () => {
+test("TCGplayer starts from the deck's printing; a pick lasts one opened order and Cheapest stays", async () => {
   localCardDb.clearAll()
   catalogDb.clearAll()
   catalogDb.replacePrintings(
@@ -144,26 +144,29 @@ test("TCGplayer starts from the deck's printing; a pick lasts one order and Chea
     { name: "Sol Ring", oracleId: "ora-sol", scryfallId: "sol-cmm", quantity: 2 },
   ])
   const openURL = jest.spyOn(Linking, "openURL").mockResolvedValue(true)
-  const cart = () => {
+  const cart = async () => {
     fireEvent.press(screen.getByTestId("store-checkout-open"))
+    await act(async () => {})
     return decodeURIComponent(String(openURL.mock.lastCall?.[0])).split("c=")[1]
   }
   const screen = render(<Checkout items={items} />)
 
   expect(screen.getByText("CMM · #1")).toBeTruthy()
   expect(screen.getAllByText("$6.00")).toHaveLength(2)
-  expect(cart()).toBe("2-101")
+  expect(await cart()).toBe("2-101")
 
   fireEvent.press(screen.getByTestId("store-checkout-line-ora-sol"))
   expect(screen.getByTestId("printing-option-sol-sld")).toBeDisabled()
   fireEvent.press(screen.getByTestId("printing-option-sol-c21"))
   expect(screen.getByText("C21 · #1")).toBeTruthy()
-  expect(cart()).toBe("2-102")
-  expect(cart()).toBe("2-101")
+  openURL.mockRejectedValueOnce(new Error("No app handles this link"))
+  expect(await cart()).toBe("2-102")
+  expect(await cart()).toBe("2-102")
+  expect(await cart()).toBe("2-101")
 
   fireEvent.press(screen.getByTestId("store-checkout-base-cheapest"))
-  expect(cart()).toBe("2-102")
-  expect(cart()).toBe("2-102")
+  expect(await cart()).toBe("2-102")
+  expect(await cart()).toBe("2-102")
   fireEvent.press(screen.getByTestId("store-checkout-base-deck"))
-  expect(cart()).toBe("2-101")
+  expect(await cart()).toBe("2-101")
 })
