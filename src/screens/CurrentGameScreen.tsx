@@ -93,7 +93,6 @@ export interface CurrentGameScreenProps {
   onHistory?: () => void
   onRules?: (system: SystemId, ruleId?: string) => void
   onSetup?: () => void
-  onConnect?: () => void
   onPhoneSeat?: (game: LocalGame, playerId: PlayerId) => void
   onSettings?: () => void
   onSupport?: () => void
@@ -113,7 +112,6 @@ export function CurrentGameScreen({
   onHistory,
   onRules,
   onSetup,
-  onConnect,
   onPhoneSeat,
   onSettings,
   onSupport,

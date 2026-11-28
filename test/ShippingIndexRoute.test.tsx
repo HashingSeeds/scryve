@@ -366,19 +366,17 @@ describe("shipping index route", () => {
     expect(view.queryByTestId("game-board")).toBeNull()
   })
 
-  it("opens connected setup from the fresh board", () => {
+  it("starts a new game from the Game sheet", () => {
     const view = render(
       <ThemeProvider initialContext="light">
         <Index />
       </ThemeProvider>,
     )
 
-    fireEvent(view.getByTestId("life-card-seat-1"), "layout", {
-      nativeEvent: { layout: { x: 0, y: 0, width: 300, height: 400 } },
-    })
-    fireEvent.press(view.getByTestId("seat-name-seat-1"))
-    fireEvent.press(view.getByTestId("seat-panel-connect-1"))
-    expect(router.push).toHaveBeenCalledWith("/game/new?mode=connected")
+    fireEvent.press(view.getByTestId("game-menu-button"))
+    fireEvent.press(view.getByTestId("setup-button"))
+    fireEvent.press(view.getByTestId("game-sheet-new-game"))
+    expect(router.push).toHaveBeenCalledWith("/game/new")
   })
 
   function seedStartedLocal(updatedAt: number) {

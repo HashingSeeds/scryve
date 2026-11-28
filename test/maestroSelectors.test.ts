@@ -36,12 +36,6 @@ describe("shipping Maestro selectors", () => {
     fireEvent.press(view.getByTestId("setup-button"))
     rememberMountedIds()
     fireEvent.press(view.getByTestId("game-sheet-backdrop"))
-    fireEvent(view.getByTestId("life-card-seat-1"), "layout", {
-      nativeEvent: { layout: { x: 0, y: 0, width: 300, height: 400 } },
-    })
-    fireEvent.press(view.getByTestId("seat-name-seat-1"))
-    rememberMountedIds()
-    fireEvent.press(view.getByTestId("seat-panel-close-1"))
     fireEvent(view.getByTestId("life-seat-1--1"), "longPress")
     rememberMountedIds()
     fireEvent.press(view.getByTestId("life-editor-step-1--5"))

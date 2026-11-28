@@ -216,7 +216,6 @@ export default function Index() {
         onHistory={() => router.push("/history")}
         onRules={(system, rule) => router.push(rulesHref(system, rule))}
         onSetup={() => router.push("/game/new")}
-        onConnect={() => router.push("/game/new?mode=connected")}
         onSettings={() => router.push("/settings")}
         onSupport={() => router.push("/support")}
         onAccount={account.onAccount}
