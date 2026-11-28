@@ -34,9 +34,6 @@ export interface SeatPanelContent {
     | { kind: "held"; name: string }
 }
 
-export const offersPhone = (content: SeatPanelContent | undefined) =>
-  content?.phone?.kind === "connect" || content?.phone?.kind === "invite"
-
 export const SEAT_PANEL_CLOSE_SIZE = 36
 const CLOSE_RADIUS = 10
 const SHEET_GAP = 12

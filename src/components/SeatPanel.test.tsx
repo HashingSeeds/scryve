@@ -2,8 +2,10 @@ import { StyleSheet } from "react-native"
 import { fireEvent, render } from "@testing-library/react-native"
 
 import { asPlayerId } from "@/features/game/domain"
+import type { PhoneHint } from "@/features/game/usePhoneHint"
 import { ThemeProvider } from "@/theme/context"
 
+import { CounterNameOpenContext } from "./CounterNamePanel"
 import type { LifeCardContentRotation } from "./playerCardTypes"
 import { PlayerGrid } from "./PlayerGrid"
 import { seatPanelLayout, type SeatPanelContent } from "./SeatPanel"
@@ -54,21 +56,33 @@ const seats = [0, 1].map((seat) => ({
   seat,
 }))
 
-function grid(contentFor: (seat: number) => SeatPanelContent | undefined, hint = "shown" as const) {
+function grid(
+  contentFor: (seat: number) => SeatPanelContent | undefined,
+  hint: PhoneHint = "shown",
+) {
   const onOpen = jest.fn()
-  const view = render(
+  const reportOpen = jest.fn()
+  const board = (panelFor: typeof contentFor) => (
     <ThemeProvider initialContext="dark">
-      <PlayerGrid
-        players={seats}
-        seatPanel={{ hint, onOpen, contentFor: (player) => contentFor(player.seat) }}
-        onChange={jest.fn()}
-      />
-    </ThemeProvider>,
+      <CounterNameOpenContext.Provider value={reportOpen}>
+        <PlayerGrid
+          players={seats}
+          seatPanel={{ hint, onOpen, contentFor: (player) => panelFor(player.seat) }}
+          onChange={jest.fn()}
+        />
+      </CounterNameOpenContext.Provider>
+    </ThemeProvider>
   )
+  const view = render(board(contentFor))
   fireEvent(view.getByTestId("player-grid"), "layout", {
     nativeEvent: { layout: { width: 393, height: 852, x: 0, y: 0 } },
   })
-  return { view, onOpen }
+  return {
+    view,
+    onOpen,
+    reportOpen,
+    rerender: (next: typeof contentFor) => view.rerender(board(next)),
+  }
 }
 
 describe("seat panel on the board", () => {
@@ -93,6 +107,23 @@ describe("seat panel on the board", () => {
     expect(view.getByTestId("seat-name-seat-2")).not.toHaveTextContent(/Play on your phone/)
     fireEvent.press(view.getByTestId("seat-name-seat-2"))
     expect(view.getByTestId("seat-panel-phone-2")).toHaveTextContent("On Ana's phone")
+  })
+
+  it("keeps the hint folding on a seat whose Connect went with the first life change", () => {
+    const edit = { name: "Player 1", takenColors: new Set<string>(), onSave: jest.fn() }
+    const { view } = grid(() => ({ edit }), "folding")
+    expect(view.getByTestId("seat-name-seat-1")).toHaveTextContent(/Play on your phone/)
+  })
+
+  it("closes a panel whose seat stops offering it, and gives the board its controls back", () => {
+    const { view, reportOpen, rerender } = grid(() => ({
+      phone: { kind: "connect", onConnect: jest.fn() },
+    }))
+    fireEvent.press(view.getByTestId("seat-name-seat-1"))
+    expect(reportOpen).toHaveBeenLastCalledWith(true)
+    rerender(() => undefined)
+    expect(view.queryByTestId("seat-panel-1")).toBeNull()
+    expect(reportOpen).toHaveBeenLastCalledWith(false)
   })
 
   it("leaves a seat with nothing to offer a plain name", () => {

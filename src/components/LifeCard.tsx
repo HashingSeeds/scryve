@@ -721,12 +721,12 @@ export const LifeCard = memo(function LifeCard({
   const { anchor, waiting, homeBound } = useCommanderFlights()
   const rowInk = floodedBy.takeover ? SHADOW_INK : foreground
   const contentHeight = sidewaysContent ? cardSize.width : cardSize.height
-  // why: Close takes the row's start, centered on the mark, in the seat's turned content box.
+  // why: Close takes the name's start, past the mark, so the tap that opened the panel closes it.
   const pressName =
     onPressName && !team && !commanderCardMode
       ? () =>
           onPressName({
-            x: Number(identityCorner.position.left ?? 0),
+            x: Number(identityCorner.position.left ?? 0) + markArt.width + identityMetrics.gap,
             y: contentHeight - Number(identityCorner.position.bottom ?? 0) - markArt.height / 2,
           })
       : undefined

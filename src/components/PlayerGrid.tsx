@@ -65,7 +65,7 @@ import {
   seatFrames,
 } from "./playerGridLayout"
 import { PokemonSeatCard } from "./pokemon/PokemonSeatCard"
-import { offersPhone, SeatPanel, type SeatPanelContent } from "./SeatPanel"
+import { SeatPanel, type SeatPanelContent } from "./SeatPanel"
 import { panelBoxes, teamPanelCompact, teamSeatRows } from "./teamGridGeometry"
 import type { TeamHead } from "./TeamZone"
 import { usePlayerGridLayout } from "./usePlayerGridLayout"
@@ -393,7 +393,10 @@ export function PlayerGrid({
   const nameBoard = useCounterNameBoard({ area, safe })
   const [openPanel, setOpenPanel] = useState<{ playerId: PlayerId; name: SeatNameSpot }>()
   const reportOpen = useContext(CounterNameOpenContext)
-  const panelOpen = !!openPanel
+  const openIndex = players.findIndex(({ id }) => id === openPanel?.playerId)
+  const openContent = openIndex < 0 ? undefined : seatPanel?.contentFor(players[openIndex])
+  if (openPanel && !openContent) setOpenPanel(undefined)
+  const panelOpen = !!openContent
   useEffect(() => {
     if (!panelOpen) return
     reportOpen?.(true)
@@ -682,7 +685,11 @@ export function PlayerGrid({
         }
         dice={seatDice}
         onPressName={panel && openPanelFor(player.id)}
-        phoneHint={offersPhone(panel) && seatPanel?.hint !== "gone" ? seatPanel?.hint : undefined}
+        phoneHint={
+          panel && panel.phone?.kind !== "held" && seatPanel?.hint !== "gone"
+            ? seatPanel?.hint
+            : undefined
+        }
         onPhone={panel?.phone?.kind === "held"}
         onPlayStart={onPlayStart && stable("playStart", onPlayStart)}
         onChange={stable(`change:${player.id}`, (delta: LifeDelta) => onChange(actor.id, delta))}
@@ -699,12 +706,11 @@ export function PlayerGrid({
   }
 
   function renderSeatPanel() {
-    if (!openPanel || !seatPanel) return null
-    const index = players.findIndex(({ id }) => id === openPanel.playerId)
-    const content = index < 0 ? undefined : seatPanel.contentFor(players[index])
+    const index = openIndex
+    const content = openContent
     const row = seatedRows.findIndex((seats) => seats.includes(index))
     const frame = frames[row]?.[seatedRows[row]?.indexOf(index) ?? -1]
-    if (!content || !frame) return null
+    if (!openPanel || !content || !frame) return null
     const player = players[index]
     return (
       <SeatPanel
