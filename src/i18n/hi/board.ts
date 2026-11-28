@@ -586,7 +586,6 @@ export default {
     openRules: "रूल्स खोलें",
   },
   gameSheet: {
-    turns: "टर्न",
     newGame: "नया गेम शुरू करें",
     close: "गेम के विकल्प बंद करें",
   },

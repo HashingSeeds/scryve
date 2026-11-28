@@ -16,6 +16,7 @@ import { useEventsEntry } from "@/features/events/openEvents"
 import {
   type ComprehensiveRules,
   ruleContext,
+  ruleReferences,
   searchRules,
 } from "@/features/rules/comprehensiveRules"
 import { gameRules, type GameRules, openRules, RULES_TEXT_IN_APP } from "@/features/rules/gameRules"
@@ -260,9 +261,10 @@ function ResultRow({
       <View style={$rowText}>
         <Text
           text={row.title}
-          weight="semiBold"
+          weight={target ? "semiBold" : "normal"}
           size="sm"
-          numberOfLines={1}
+          // why: a row with nowhere to go explains, so it wraps instead of cutting off.
+          numberOfLines={target ? 1 : undefined}
           style={themed($title)}
         />
         {row.detail ? (
@@ -330,9 +332,25 @@ function useRuleHits(rules: GameRules | undefined, query: string): BoardSearchHi
     }
   }, [loaded, needed, source])
   return useMemo(() => {
-    if (!loaded || !query) return []
-    return searchRules(loaded, query, 10).flatMap((result) => {
-      if (result.kind !== "rule") return []
+    if (!loaded || !source || !query) return []
+    const needle = query.trim().toLowerCase()
+    const hits = searchRules(loaded, query, 10).flatMap((result): BoardSearchHit[] => {
+      if (result.kind === "term") {
+        // why: a glossary entry opens at the rule it cites, as it does in Rules; one that cites none has nowhere to go.
+        const cited = ruleReferences(result.entry.text, source.references).find(
+          (part) => typeof part !== "string",
+        )
+        return cited
+          ? [
+              {
+                key: `term:${result.entry.term}`,
+                title: joinParts([result.entry.term, cited.id]),
+                detail: result.entry.text,
+                target: { kind: "rule", ruleId: cited.id },
+              },
+            ]
+          : []
+      }
       const context = ruleContext(loaded, result.rule.id)
       return [
         {
@@ -343,7 +361,9 @@ function useRuleHits(rules: GameRules | undefined, query: string): BoardSearchHi
         },
       ]
     })
-  }, [loaded, query])
+    const exact = hits.findIndex((hit) => hit.key.toLowerCase() === `term:${needle}`)
+    return exact > 0 ? [hits[exact], ...hits.filter((_, index) => index !== exact)] : hits
+  }, [loaded, query, source])
 }
 
 function useDeckNames(mine: MyDecks): string[] {

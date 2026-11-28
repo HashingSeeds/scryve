@@ -25,9 +25,13 @@ jest.mock("@/features/rules/rulesSource", () => ({
 jest.mock("@/features/rules/comprehensiveRules", () => ({
   searchRules: (_rules: unknown, query: string) =>
     "trample".startsWith(query.toLowerCase())
-      ? [{ kind: "rule", rule: { id: "702.19", text: "Trample", examples: [] } }]
+      ? [
+          { kind: "rule", rule: { id: "702.19c", text: "Assigning lethal damage", examples: [] } },
+          { kind: "term", entry: { term: "Trample", text: "A keyword ability. See rule 702.19." } },
+        ]
       : [],
   ruleContext: () => ({ topic: "Trample" }),
+  ruleReferences: () => ["A keyword ability. See rule ", { id: "702.19" }, "."],
 }))
 jest.mock("@/components/CardFocusDialog", () => {
   const { Text: MockText } = jest.requireActual<typeof import("react-native")>("react-native")
@@ -101,11 +105,17 @@ describe("BoardSearch", () => {
     expect(screen.getByTestId("card-focus")).toHaveTextContent("Sol Ring")
   })
 
-  it("opens a rule in Rules", () => {
+  it("opens a rule in Rules, with a named glossary term first at the rule it cites", () => {
     renderSearch()
-    type("tram")
-    fireEvent.press(screen.getByTestId("board-search-row-rule:702.19"))
+    type("trample")
+    expect(screen.getAllByTestId(/^board-search-row-/).map((row) => row.props.testID)).toEqual([
+      "board-search-row-term:Trample",
+      "board-search-row-rule:702.19c",
+    ])
+    fireEvent.press(screen.getByTestId("board-search-row-term:Trample"))
     expect(onRules).toHaveBeenCalledWith("mtg", "702.19")
+    fireEvent.press(screen.getByTestId("board-search-row-rule:702.19c"))
+    expect(onRules).toHaveBeenLastCalledWith("mtg", "702.19c")
   })
 
   it("goes to decks and screens by name", () => {

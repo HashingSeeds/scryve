@@ -569,7 +569,6 @@ export default {
     openRules: "규칙 열기",
   },
   gameSheet: {
-    turns: "턴",
     newGame: "새 게임 시작",
     close: "게임 옵션 닫기",
   },

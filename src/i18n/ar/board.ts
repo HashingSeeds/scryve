@@ -661,7 +661,6 @@ export default {
     openRules: "افتح القواعد",
   },
   gameSheet: {
-    turns: "الأدوار",
     newGame: "ابدأ مباراة جديدة",
     close: "أغلق خيارات المباراة",
   },

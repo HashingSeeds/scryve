@@ -750,7 +750,6 @@ const board = {
   },
   // The local board's Game sheet, opened from the game menu.
   gameSheet: {
-    turns: "Turns",
     // Leaves this game for setup, where players and life are chosen.
     newGame: "Start new game",
     close: "Close game options",

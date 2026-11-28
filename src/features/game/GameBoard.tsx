@@ -381,7 +381,6 @@ function GameSheet({
         contentContainerStyle={themed([$sheetScrollContent, $layoutContent])}
       >
         <Text tx="board:menu.game" preset="subheading" style={themed($dialogText)} />
-        <Text tx="board:gameSheet.turns" preset="formLabel" style={themed($dialogText)} />
         <TurnsChoice repository={turnsStore} />
       </ScrollView>
       <Button

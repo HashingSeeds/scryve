@@ -610,7 +610,6 @@ export default {
     openRules: "Ouvrir les règles",
   },
   gameSheet: {
-    turns: "Tours",
     newGame: "Nouvelle partie",
     close: "Fermer les options de la partie",
   },
