@@ -633,6 +633,17 @@ const decks = {
     pricesFrom: "Prices from {{date}}",
     // Shown when TCGplayer is chosen: its cart matches the total only after the player optimizes it there. {{store}} is TCGplayer.
     optimize: "Optimize the {{store}} cart for this total",
+    // Shown when Card Kingdom is chosen: its cart takes card names, so the store picks each printing. {{store}} is Card Kingdom.
+    storePicks: "{{store}} picks the cheapest copy in stock",
+    // Action above the card list: sets every card in this order to its cheapest TCGplayer printing.
+    allCheapest: "Switch all to cheapest",
+    // Action above the card list, shown after the player changes printings: goes back to the deck's printings.
+    resetPrintings: "Reset",
+    // Accessibility hint on Reset.
+    // ja: printing is 収録版, as in 収録版を選択.
+    resetPrintingsHint: "Goes back to the printings in the deck",
+    // Accessibility hint on a card in the list: opens its printings to pick one for this order only.
+    choosePrinting: "Choose the printing for this order",
     open_one: "Open {{store}} with {{count}} card",
     open_other: "Open {{store}} with {{count}} cards",
   },

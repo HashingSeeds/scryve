@@ -82,6 +82,7 @@ describe("cardPricing", () => {
     const price = decoded.prices[0]
     expect(printings.splitCardIds).toEqual([])
     expect(decoded.ckOutOfStock).toEqual([])
+    expect(decoded.ckNames).toEqual({})
     expect(priceCentsForFinish(price, "nonfoil", "NM", "tcgplayer")).toBe(200)
     expect(priceCentsForFinish(price, "nonfoil", "LP", "tcgplayer")).toBe(170)
     expect(priceCentsForFinish(price, "foil", "NM", "tcgplayer")).toBe(500)

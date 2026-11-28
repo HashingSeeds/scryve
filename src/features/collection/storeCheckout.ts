@@ -2,6 +2,7 @@ import { catalogDb } from "@/storage/catalogDb"
 import type { CatalogPrice, CatalogPrinting } from "@/storage/catalogDbTypes"
 
 import {
+  catalogCardKingdomNames,
   catalogCardKingdomOutOfStock,
   catalogSplitCardIds,
   normalizePrintingName,
@@ -17,7 +18,16 @@ export type CheckoutProblem = "unknown_card" | "not_sold"
 export type CheckoutLine = {
   item: DeckOwnershipItem
   problem?: CheckoutProblem
+  // why: only TCGplayer takes a printing; Card Kingdom's builder takes names and fills each with its cheapest copy in stock.
+  printing?: CatalogPrinting
+  cheapestPrintingId?: string
+  unitCents?: number
 }
+
+// why: the cart starts from the deck's printings, and the player swaps cards (one, or all to the cheapest) for this order without touching the deck. Oracle id to printing id.
+export type PrintingPicks = ReadonlyMap<string, string>
+
+export const NO_PICKS: PrintingPicks = new Map()
 
 export type StoreCheckout = {
   store: Store
@@ -28,7 +38,7 @@ export type StoreCheckout = {
   url?: string
 }
 
-// why: a name-only cart lets either store fill a card with any finish, foil included.
+// why: a cart line lets the store fill a card with any finish, foil included. TCGplayer sells etched as a separate product the pack has no id for, so its etched price can't be bought here.
 function storePrice(
   rows: readonly CatalogPrice[] | undefined,
   store: Store,
@@ -36,6 +46,7 @@ function storePrice(
 ) {
   const cents = (rows ?? []).flatMap((row) =>
     row.source === store &&
+    !(store === "tcgplayer" && row.finish === "etched") &&
     row.retailCents !== undefined &&
     !outOfStock.has(row.finish === "foil" ? `${row.printingId}:foil` : row.printingId)
       ? [row.retailCents]
@@ -49,7 +60,18 @@ function storeCardName(name: string, split: boolean) {
   return split ? name : name.split(" // ")[0]
 }
 
-function candidatePrintings(game: string, item: DeckOwnershipItem) {
+function cheapestPrinting(
+  listed: readonly CatalogPrinting[],
+  price: (printing: CatalogPrinting) => number | undefined,
+) {
+  const priced = listed.filter((printing) => price(printing) !== undefined)
+  if (priced.length === 0) return undefined
+  return priced.reduce((cheapest, printing) =>
+    (price(printing) ?? 0) < (price(cheapest) ?? 0) ? printing : cheapest,
+  )
+}
+
+export function checkoutPrintings(game: string, item: DeckOwnershipItem) {
   const byCard = catalogDb.findPrintingsByCardId(game, item.cardId)
   if (byCard.length > 0) return byCard
   const byName = catalogDb.findPrintingsByName(game, normalizePrintingName(item.name))
@@ -58,21 +80,29 @@ function candidatePrintings(game: string, item: DeckOwnershipItem) {
   return chosen ? [chosen] : []
 }
 
-// why: both stores get names only (a set code Scryfall and TCGplayer spell differently fails the whole Mass Entry list), so each store fills a card with its cheapest printing.
+export function storePrintingCents(game: string, printingId: string, store: Store) {
+  return storePrice(catalogDb.getPricesForPrinting(game, printingId), store, new Set())
+}
+
+// why: Mass Entry rejects the whole list over one name it doesn't know (new precon cards), but takes TCGplayer product ids, so TCGplayer gets the chosen printing's id. Card Kingdom's builder takes names only.
 export function planStoreCheckout(
   game: string,
   items: readonly DeckOwnershipItem[],
   store: Store,
+  picks: PrintingPicks = NO_PICKS,
 ): StoreCheckout {
   const missing = items.filter((item) => item.missing > 0)
-  const candidates = missing.map((item) => candidatePrintings(game, item))
+  const candidates = missing.map((item) => checkoutPrintings(game, item))
   const prices = catalogDb.getPricesBatch(
     game,
     candidates.flatMap((printings) => printings.map((printing) => printing.printingId)),
   )
   const outOfStock: ReadonlySet<string> =
     store === "cardkingdom" ? catalogCardKingdomOutOfStock(game) : new Set()
-  const splitCards = catalogSplitCardIds(game)
+  const splitCards: ReadonlySet<string> =
+    store === "cardkingdom" ? catalogSplitCardIds(game) : new Set()
+  const ckNames: ReadonlyMap<string, string> =
+    store === "cardkingdom" ? catalogCardKingdomNames(game) : new Map()
   const price = (printing: CatalogPrinting) =>
     storePrice(prices.get(printing.printingId), store, outOfStock)
   const sold = (printing: CatalogPrinting) =>
@@ -86,14 +116,26 @@ export function planStoreCheckout(
     if (printings.length === 0) return { item, problem: "unknown_card" }
     const listed = printings.filter(sold)
     if (listed.length === 0) return { item, problem: "not_sold" }
-    const priced = listed.flatMap((printing) => price(printing) ?? [])
-    cart.push({
-      name: storeCardName(item.name, splitCards.has(listed[0].cardId)),
-      quantity: item.missing,
-    })
-    if (priced.length === 0) unpricedCount += 1
-    else totalCents += Math.min(...priced) * item.missing
-    return { item }
+    const cardId = listed[0].cardId
+    const cheapest = store === "tcgplayer" ? cheapestPrinting(listed, price) : undefined
+    const wanted = picks.get(item.cardId) ?? item.printingId
+    const printing =
+      store === "tcgplayer"
+        ? (listed.find((entry) => entry.printingId === wanted) ?? cheapest ?? listed[0])
+        : undefined
+    const priced = (printing ? [printing] : listed).flatMap((entry) => price(entry) ?? [])
+    const unitCents = priced.length > 0 ? Math.min(...priced) : undefined
+    cart.push(
+      printing
+        ? { name: item.name, quantity: item.missing, tcgplayerId: printing.tcgplayerId }
+        : {
+            name: ckNames.get(cardId) ?? storeCardName(item.name, splitCards.has(cardId)),
+            quantity: item.missing,
+          },
+    )
+    if (unitCents === undefined) unpricedCount += 1
+    else totalCents += unitCents * item.missing
+    return { item, printing, cheapestPrintingId: cheapest?.printingId, unitCents }
   })
 
   const cardCount = cart.reduce((sum, card) => sum + (card.quantity ?? 0), 0)

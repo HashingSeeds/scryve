@@ -1,6 +1,7 @@
 import { catalogDb } from "@/storage/catalogDb"
 
 import {
+  catalogCardKingdomNames,
   catalogCardKingdomOutOfStock,
   catalogPricesAsOf,
   catalogSplitCardIds,
@@ -65,6 +66,7 @@ describe("catalogSync", () => {
               "scry-lea": [45000, null, null, null, null, 49999, null, 25000],
             },
             ckOutOfStock: ["scry-lea"],
+            ckNames: { "ora-wgp": "With Great Power..." },
           }),
           { status: 200, headers: { etag: '"pr-v1"' } },
         )
@@ -77,6 +79,7 @@ describe("catalogSync", () => {
     expect(catalogDb.hasPrintings("mtg")).toBe(true)
     expect(catalogSplitCardIds("mtg")).toEqual(new Set(["ora-fire-ice"]))
     expect(catalogCardKingdomOutOfStock("mtg")).toEqual(new Set(["scry-lea"]))
+    expect(catalogCardKingdomNames("mtg")).toEqual(new Map([["ora-wgp", "With Great Power..."]]))
     expect(catalogPricesAsOf("mtg")).toBe(1_764_000_000_000)
 
     const resolvedExact = resolveScannedPrinting("mtg", "Sol Ring", {

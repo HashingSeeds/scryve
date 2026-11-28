@@ -147,6 +147,7 @@ type Events = {
     card_count: number
     problem_count: number
     estimate_cents: number
+    picked_count: number
   }
   turns_game_ended: {
     turns_enabled: boolean
@@ -185,7 +186,7 @@ const eventKeys: Record<keyof Events, readonly string[]> = {
   keyword_viewed: ["system", "rule"],
   card_search: ["system", "result_count", "query"],
   card_picked: ["system", "rank", "pick_count", "card", "query"],
-  store_checkout_opened: ["store", "card_count", "problem_count", "estimate_cents"],
+  store_checkout_opened: ["store", "card_count", "problem_count", "estimate_cents", "picked_count"],
   turns_game_ended: ["turns_enabled", "pass_count", "player_count", "mode"],
   recap_share_tapped: [],
   recap_shared: [],

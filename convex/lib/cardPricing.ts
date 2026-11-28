@@ -49,6 +49,8 @@ export interface MtgPricesPack {
   prices: Record<string, MtgPriceTuple>
   // why: Card Kingdom prices cards it has none of; its builder skips them. Entries are a printing id, with ":foil" for the foil finish.
   ckOutOfStock?: string[]
+  // why: Card Kingdom's builder matches only its own titles, and a few cards (With Great Power . . .) are listed there under another spelling. Keyed by oracle id.
+  ckNames?: Record<string, string>
 }
 
 export interface DecodedPrinting {
@@ -186,6 +188,14 @@ function stringList(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((entry) => typeof entry === "string") : []
 }
 
+function stringRecord(value: unknown): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(objectRecord(value) ?? {}).filter(
+      (entry): entry is [string, string] => typeof entry[1] === "string",
+    ),
+  )
+}
+
 export function decodeMtgPrintingsPack(value: unknown): {
   version: string
   printings: DecodedPrinting[]
@@ -248,6 +258,7 @@ export function decodeMtgPricesPack(value: unknown): {
   asOf: number
   prices: DecodedPrice[]
   ckOutOfStock: string[]
+  ckNames: Record<string, string>
 } {
   const record = objectRecord(value)
   const priceMap = objectRecord(record?.prices)
@@ -269,6 +280,7 @@ export function decodeMtgPricesPack(value: unknown): {
     asOf: record.asOf,
     prices,
     ckOutOfStock: stringList(record.ckOutOfStock),
+    ckNames: stringRecord(record.ckNames),
   }
 }
 

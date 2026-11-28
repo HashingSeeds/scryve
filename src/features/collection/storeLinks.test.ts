@@ -78,14 +78,14 @@ describe("store links", () => {
     )
   })
 
-  it("builds TCGplayer mass entry links from names without set codes", () => {
+  it("builds TCGplayer mass entry links from product ids, and names without set codes otherwise", () => {
     const url = tcgplayerMassEntryUrl([
+      { name: "Ms. Bumbleflower", tcgplayerId: 558384, quantity: 1 },
       { name: "Swamp", setCode: "mdd", quantity: 8 },
-      { name: "Fire // Ice", quantity: 4 },
     ])
     expect(url).toBe(
       `https://www.tcgplayer.com/massentry?productline=Magic&c=${encodeURIComponent(
-        "8 Swamp||4 Fire // Ice",
+        "1-558384||8 Swamp",
       )}`,
     )
   })
