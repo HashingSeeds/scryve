@@ -95,9 +95,14 @@ export function commanderTableCells({
   })
 }
 
-/** why: partners split their seat's cell along its longer side, first commander first, and the half that keeps the cell's top-right corner keeps its notch. */
+// why: the narrowest cell a partner pair can split while the notched half keeps its notch beside its own rounded corner.
+const SPLIT_CORNER =
+  2 * (TABLE_CLOSE.size + TABLE_GAP + TABLE_NOTCH_ENTRY + TABLE_RADIUS) + TABLE_GAP
+
+/** why: partners split their seat's cell along its longer side, first commander first, and the half that keeps the cell's top-right corner keeps its notch. A notched cell splits along a side long enough to leave that half room for the notch. */
 export function partnerHalves(cell: TableTile): readonly [TableTile, TableTile] {
-  const across = cell.width >= cell.height
+  const fits = (side: number) => !cell.notched || side >= SPLIT_CORNER
+  const across = fits(cell.width) && (cell.width >= cell.height || !fits(cell.height))
   const half = ((across ? cell.width : cell.height) - TABLE_GAP) / 2
   const at = (slot: 0 | 1): TableTile => ({
     ...cell,
@@ -140,11 +145,20 @@ export function commanderTableFrame({
   const spans = seatSpans(seats, rotation)
   const smallest = (from: "u0" | "v0", to: "u1" | "v1") =>
     Math.min(...spans.map((span) => span[to] - span[from]))
-  // why: a tile is the span's share of the run less one gap, so this run gives the narrowest tile MIN_TILE.
-  const run = (share: number) => (MIN_TILE + TABLE_GAP) / share - TABLE_GAP + 2 * TABLE_PAD
+  // why: a tile is the span's share of the run less one gap, so this run gives a tile of that share `tile` points.
+  const run = (share: number, tile = MIN_TILE) =>
+    (tile + TABLE_GAP) / share - TABLE_GAP + 2 * TABLE_PAD
   const sideways = Math.abs(rotation) === 90
-  const readerWidth = run(smallest("u0", "u1"))
-  const readerHeight = run(smallest("v0", "v1"))
+  let readerWidth = run(smallest("u0", "u1"))
+  let readerHeight = run(smallest("v0", "v1"))
+  // why: the corner cell grows along whichever side costs less until a partner pair can split it.
+  const corner = spans.find(({ u1, v0 }) => u1 > 0.999 && v0 < 0.001)
+  if (corner) {
+    const wide = Math.max(readerWidth, run(corner.u1 - corner.u0, SPLIT_CORNER))
+    const tall = Math.max(readerHeight, run(corner.v1 - corner.v0, SPLIT_CORNER))
+    if (wide - readerWidth <= tall - readerHeight) readerWidth = wide
+    else readerHeight = tall
+  }
   const needWidth = sideways ? readerHeight : readerWidth
   const needHeight = sideways ? readerWidth : readerHeight
   if (

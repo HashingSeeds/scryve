@@ -528,7 +528,7 @@ export function PlayerGrid({
       first: firstIncoming,
       partner: partnerIncoming,
       seats: commanderSeats,
-    } = commanderView(owner, team, armedTeammate)
+    } = commanderView(owner, team)
     const strike = attack && armedPlayer ? attack.against(owner.id) : undefined
     const teamIds = team?.map(({ id }) => id)
     const sword = teamIds
@@ -699,12 +699,8 @@ export function PlayerGrid({
     )
   }
 
-  /** why: what a seat's grid and table show: each opponent's total from either commander, and, on a 2HG board, the head each opposing team's cell stands for. */
-  function commanderView(
-    owner: GamePlayer,
-    team: readonly GamePlayer[] | undefined,
-    armedTeammate: GamePlayer | undefined,
-  ) {
+  /** why: what a seat's grid and table show: each opponent's total from either commander, and, on a 2HG board, the seat's own team and one cell per opposing team, with the head that cell stands for. */
+  function commanderView(owner: GamePlayer, team: readonly GamePlayer[] | undefined) {
     const own = {
       first: commanderDamage?.incomingFor(owner.id) ?? NO_INCOMING,
       partner: commanderDamage?.incomingFor(owner.id, PARTNER_COMMANDER) ?? NO_INCOMING,
@@ -723,7 +719,7 @@ export function PlayerGrid({
     return {
       ...shown,
       seats: boardSeats?.seats.filter(
-        ({ playerId }) => !teamIds || playerId in shown.first || playerId === armedTeammate?.id,
+        ({ playerId }) => !teamIds || playerId in shown.first || playerId === owner.id,
       ),
     }
   }
@@ -738,7 +734,7 @@ export function PlayerGrid({
     const player = players[lead]
     if (!commanderDamage || !frame || !player) return null
     const members = team?.map((member) => players[member])
-    const view = commanderView(player, members, undefined)
+    const view = commanderView(player, members)
     if (!view.seats) return null
     return (
       <CommanderTable

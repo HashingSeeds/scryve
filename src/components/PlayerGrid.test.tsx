@@ -198,7 +198,7 @@ describe("PlayerGrid", () => {
     })
   })
 
-  it("fills each team zone with its color and shows one pip per opposing team at its stronger commander", () => {
+  it("fills each team zone with its color and shows its own mark and one pip per opposing team at its stronger commander", () => {
     const colors = ["#B85636", "#39755C", "#A33A52"]
     const seats = players(6).map((seat) => ({ ...seat, color: colors[Math.floor(seat.seat / 2)] }))
     const ids = seats.map(({ id }) => id)
@@ -220,7 +220,11 @@ describe("PlayerGrid", () => {
     const [zone] = view.UNSAFE_getAllByType(LifeCard)
     expect(zone.props.color).toBe("#B85636")
     const { seats: pips, incoming, split, players: shown } = zone.props.commanderDamage
-    expect(pips.map(({ playerId }: { playerId: string }) => playerId)).toEqual([ids[2], ids[4]])
+    expect(pips.map(({ playerId }: { playerId: string }) => playerId)).toEqual([
+      ids[0],
+      ids[2],
+      ids[4],
+    ])
     expect(incoming).toEqual({ [ids[2]]: 14, [ids[4]]: 16 })
     expect(split).toEqual({})
     expect(shown.find(({ id }: { id: string }) => id === ids[2]).color).toBe("#39755C")
@@ -268,6 +272,7 @@ describe("PlayerGrid", () => {
     // why: the opposing team reads as one cell, under its lead, at its stronger head's total.
     const team = view.getByTestId(`commander-table-cell-1-${ids[2]}`)
     expect(team).toHaveTextContent(/^5/)
+    expect(view.getByText("Damage to you")).toBeTruthy()
     fireEvent(team, "longPress")
     expect(commit).toHaveBeenCalledWith(ids[3], [{ toPlayerId: ids[0], delta: -1 }])
   })

@@ -76,6 +76,9 @@ describe("commanderTableFrame", () => {
     for (const cell of cells)
       expect(Math.min(cell.width, cell.height)).toBeGreaterThanOrEqual(MIN_TILE - 0.01)
     expect(inset).toEqual({ top: 0, right: 0, bottom: 0, left: 0 })
+    // why: a partner pair in the corner cell still leaves its notched half room for the notch.
+    const notched = partnerHalves(cells.find((cell) => cell.notched)!).find((half) => half.notched)!
+    expect(Math.max(notched.width, notched.height)).toBeGreaterThanOrEqual(64)
     expect(rect.x + rect.width).toBeLessThanOrEqual(400)
     expect(rect.y + rect.height).toBeLessThanOrEqual(760)
   })
