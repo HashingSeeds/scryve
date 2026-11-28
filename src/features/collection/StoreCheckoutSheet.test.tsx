@@ -7,7 +7,7 @@ import { localCardDb } from "@/storage/localDb"
 import { ThemeProvider } from "@/theme/context"
 
 import { computeDeckOwnership, type DeckOwnershipItem } from "./deckOwnership"
-import { DECK_PRINTINGS } from "./storeCheckout"
+import { NO_PICKS } from "./storeCheckout"
 import { StoreCheckoutSheet } from "./StoreCheckoutSheet"
 
 function Checkout({
@@ -21,15 +21,15 @@ function Checkout({
   onOpenCard?: () => void
   onClose?: () => void
 }) {
-  const [choice, setChoice] = useState(DECK_PRINTINGS)
+  const [picks, setPicks] = useState(NO_PICKS)
   return (
     <ThemeProvider>
       <StoreCheckoutSheet
         visible={visible}
         game="mtg"
         items={items}
-        choice={choice}
-        onChoiceChange={setChoice}
+        picks={picks}
+        onPicksChange={setPicks}
         onOpenCard={onOpenCard}
         onClose={onClose}
       />
@@ -103,7 +103,7 @@ test("a card the store lacks opens in the deck once the sheet closes, and the ca
   )
 })
 
-test("TCGplayer starts from the deck's printing; a pick lasts one opened order and Cheapest stays", async () => {
+test("TCGplayer starts from the deck's printing, and a pick or Switch all to cheapest lasts one opened order", async () => {
   localCardDb.clearAll()
   catalogDb.clearAll()
   catalogDb.replacePrintings(
@@ -164,9 +164,11 @@ test("TCGplayer starts from the deck's printing; a pick lasts one opened order a
   expect(await cart()).toBe("2-102")
   expect(await cart()).toBe("2-101")
 
-  fireEvent.press(screen.getByTestId("store-checkout-base-cheapest"))
+  expect(screen.queryByTestId("store-checkout-reset")).toBeNull()
+  fireEvent.press(screen.getByTestId("store-checkout-all-cheapest"))
+  expect(screen.queryByTestId("store-checkout-all-cheapest")).toBeNull()
+  fireEvent.press(screen.getByTestId("store-checkout-reset"))
+  fireEvent.press(screen.getByTestId("store-checkout-all-cheapest"))
   expect(await cart()).toBe("2-102")
-  expect(await cart()).toBe("2-102")
-  fireEvent.press(screen.getByTestId("store-checkout-base-deck"))
   expect(await cart()).toBe("2-101")
 })

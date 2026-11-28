@@ -3,7 +3,7 @@ import type { CatalogPrice, CatalogPrinting } from "@/storage/catalogDbTypes"
 import { localCardDb } from "@/storage/localDb"
 
 import { computeDeckOwnership } from "./deckOwnership"
-import { planStoreCheckout, type PrintingChoice } from "./storeCheckout"
+import { planStoreCheckout, type PrintingPicks } from "./storeCheckout"
 
 function printing(
   printingId: string,
@@ -106,7 +106,7 @@ describe("planStoreCheckout", () => {
     expect(new URL(plan.url ?? "").searchParams.get("c")).toBe("1 Sol Ring\n1 A-Digital Card")
   })
 
-  it("starts TCGplayer from the deck's printing, and Cheapest or a pick for this order swaps it", () => {
+  it("starts TCGplayer from the deck's printing, and a pick swaps it for this order", () => {
     catalogDb.replacePrices("mtg", [
       price("sol-cmm", "tcgplayer", 300),
       price("sol-c21", "tcgplayer", 150),
@@ -115,19 +115,16 @@ describe("planStoreCheckout", () => {
     const { items } = computeDeckOwnership("mtg", [
       { name: "Sol Ring", oracleId: "ora-sol", scryfallId: "sol-cmm", quantity: 2 },
     ])
-    const tcgplayer = (choice?: PrintingChoice) => {
-      const plan = planStoreCheckout("mtg", items, "tcgplayer", choice)
+    const tcgplayer = (picks?: PrintingPicks) => {
+      const plan = planStoreCheckout("mtg", items, "tcgplayer", picks)
       return [plan.totalCents, decodeURIComponent(plan.url ?? "").split("c=")[1]]
     }
 
     expect(tcgplayer()).toEqual([600, "2-1"])
-    expect(tcgplayer({ base: "cheapest", picks: new Map() })).toEqual([300, "2-2"])
-    expect(tcgplayer({ base: "deck", picks: new Map([["ora-sol", "sol-c21"]]) })).toEqual([
-      300,
-      "2-2",
-    ])
+    expect(planStoreCheckout("mtg", items, "tcgplayer").lines[0].cheapestPrintingId).toBe("sol-c21")
+    expect(tcgplayer(new Map([["ora-sol", "sol-c21"]]))).toEqual([300, "2-2"])
     expect(
-      planStoreCheckout("mtg", items, "cardkingdom", { base: "deck", picks: new Map() }).totalCents,
+      planStoreCheckout("mtg", items, "cardkingdom", new Map([["ora-sol", "sol-cmm"]])).totalCents,
     ).toBe(500)
   })
 

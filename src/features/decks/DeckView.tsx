@@ -16,9 +16,9 @@ import { useCatalogSync } from "@/features/collection/catalogSync"
 import { useCollectionRevision } from "@/features/collection/collectionStore"
 import { computeDeckOwnership } from "@/features/collection/deckOwnership"
 import {
-  DECK_PRINTINGS,
+  NO_PICKS,
   planStoreCheckout,
-  type PrintingChoice,
+  type PrintingPicks,
 } from "@/features/collection/storeCheckout"
 import { StoreCheckoutSheet } from "@/features/collection/StoreCheckoutSheet"
 import { formatName, gameName, localizedDeckSections } from "@/features/game/playSystems"
@@ -153,7 +153,7 @@ export function DeckView({
   const [choosingCommander, setChoosingCommander] = useState(false)
   const [analysisOpen, setAnalysisOpen] = useState(false)
   const [checkoutOpen, setCheckoutOpen] = useState(false)
-  const [printingChoice, setPrintingChoice] = useState<PrintingChoice>(DECK_PRINTINGS)
+  const [printingPicks, setPrintingPicks] = useState<PrintingPicks>(NO_PICKS)
   const [discarding, setDiscarding] = useState(false)
   if (discarding && changes === 0) setDiscarding(false)
   const building = mode === "build"
@@ -197,9 +197,9 @@ export function DeckView({
   const missingCents = useMemo(
     () =>
       ownership
-        ? planStoreCheckout(game, ownership.items, "tcgplayer", printingChoice).totalCents
+        ? planStoreCheckout(game, ownership.items, "tcgplayer", printingPicks).totalCents
         : 0,
-    [game, ownership, printingChoice],
+    [game, ownership, printingPicks],
   )
   const issues = useDeckIssues(game, format, shownCards)
   const side = sideboardSection({ game, format })
@@ -509,8 +509,8 @@ export function DeckView({
           visible={checkoutOpen}
           game={game}
           items={ownership.items}
-          choice={printingChoice}
-          onChoiceChange={setPrintingChoice}
+          picks={printingPicks}
+          onPicksChange={setPrintingPicks}
           onOpenCard={onFocus}
           onClose={() => setCheckoutOpen(false)}
         />

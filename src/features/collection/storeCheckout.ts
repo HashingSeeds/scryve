@@ -20,16 +20,14 @@ export type CheckoutLine = {
   problem?: CheckoutProblem
   // why: only TCGplayer takes a printing; Card Kingdom's builder takes names and fills each with its cheapest copy in stock.
   printing?: CatalogPrinting
+  cheapestPrintingId?: string
   unitCents?: number
 }
 
-// why: the cart starts from the deck's printings or the cheapest ones, and the player can swap single cards for this order without touching the deck.
-export type PrintingChoice = {
-  base: "deck" | "cheapest"
-  picks: ReadonlyMap<string, string>
-}
+// why: the cart starts from the deck's printings, and the player swaps cards (one, or all to the cheapest) for this order without touching the deck. Oracle id to printing id.
+export type PrintingPicks = ReadonlyMap<string, string>
 
-export const DECK_PRINTINGS: PrintingChoice = { base: "deck", picks: new Map() }
+export const NO_PICKS: PrintingPicks = new Map()
 
 export type StoreCheckout = {
   store: Store
@@ -62,16 +60,10 @@ function storeCardName(name: string, split: boolean) {
   return split ? name : name.split(" // ")[0]
 }
 
-function tcgplayerPrinting(
-  item: DeckOwnershipItem,
+function cheapestPrinting(
   listed: readonly CatalogPrinting[],
-  choice: PrintingChoice,
   price: (printing: CatalogPrinting) => number | undefined,
 ) {
-  const wanted =
-    choice.picks.get(item.cardId) ?? (choice.base === "deck" ? item.printingId : undefined)
-  const chosen = listed.find((printing) => printing.printingId === wanted)
-  if (chosen) return chosen
   const priced = listed.filter((printing) => price(printing) !== undefined)
   if (priced.length === 0) return listed[0]
   return priced.reduce((cheapest, printing) =>
@@ -97,7 +89,7 @@ export function planStoreCheckout(
   game: string,
   items: readonly DeckOwnershipItem[],
   store: Store,
-  choice: PrintingChoice = DECK_PRINTINGS,
+  picks: PrintingPicks = NO_PICKS,
 ): StoreCheckout {
   const missing = items.filter((item) => item.missing > 0)
   const candidates = missing.map((item) => checkoutPrintings(game, item))
@@ -125,8 +117,9 @@ export function planStoreCheckout(
     const listed = printings.filter(sold)
     if (listed.length === 0) return { item, problem: "not_sold" }
     const cardId = listed[0].cardId
-    const printing =
-      store === "tcgplayer" ? tcgplayerPrinting(item, listed, choice, price) : undefined
+    const cheapest = store === "tcgplayer" ? cheapestPrinting(listed, price) : undefined
+    const wanted = picks.get(item.cardId) ?? item.printingId
+    const printing = cheapest && (listed.find((entry) => entry.printingId === wanted) ?? cheapest)
     const priced = (printing ? [printing] : listed).flatMap((entry) => price(entry) ?? [])
     const unitCents = priced.length > 0 ? Math.min(...priced) : undefined
     cart.push(
@@ -139,7 +132,7 @@ export function planStoreCheckout(
     )
     if (unitCents === undefined) unpricedCount += 1
     else totalCents += unitCents * item.missing
-    return { item, printing, unitCents }
+    return { item, printing, cheapestPrintingId: cheapest?.printingId, unitCents }
   })
 
   const cardCount = cart.reduce((sum, card) => sum + (card.quantity ?? 0), 0)
