@@ -24,7 +24,7 @@ export interface LifeCardContentInsets extends Record<LifeCardEdge, number> {
 
 export type LifeCardScreenEdges = Record<LifeCardEdge, boolean>
 
-/** why: the turn chip, the name it displaces, and the seat fill hand off together in one beat. */
+/** why: the turn chip and the seat fill hand off together in one beat. */
 export const HANDOFF_MS = 300
 export const NAME_OUT_MS = 150
 

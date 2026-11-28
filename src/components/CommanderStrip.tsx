@@ -1,4 +1,12 @@
-import { memo, useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react"
+import {
+  memo,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  type ComponentProps,
+  type ReactNode,
+} from "react"
 import type { LayoutRectangle, TextStyle, ViewStyle } from "react-native"
 import { StyleSheet, View } from "react-native"
 import Animated, {
@@ -20,8 +28,8 @@ import { useReducedMotion } from "@/utils/useReducedMotion"
 
 import { shadowReached, TAKEOVER_LAYERS, type CommanderFlood } from "./CommanderDamageCardControls"
 import { floodGap, type CommanderBoardSeat } from "./commanderDamageLayout"
-import { menuCornerStep } from "./GameRadialMenu"
 import { overlayTint } from "./LifeControls"
+import { menuCornerStep, MenuPentagonContext } from "./menuPentagon"
 import {
   cornerOffset,
   type LifeCardEdge,
@@ -130,6 +138,7 @@ export const CommanderStrip = memo(function CommanderStrip({
     themed,
     theme: { spacing },
   } = useAppTheme()
+  const pentagon = useContext(MenuPentagonContext)
   const [stripBounds, setStripBounds] = useState<LayoutRectangle | null>(null)
   const [mapBounds, setMapBounds] = useState<LayoutRectangle | null>(null)
   useEffect(() => {
@@ -153,15 +162,26 @@ export const CommanderStrip = memo(function CommanderStrip({
     .sort((a, b) => a - b)
     .map((row) => seats.filter((seat) => seat.row === row).sort((a, b) => a.column - b.column))
   const corner = (foot ? FOOT_CORNER : HEAD_CORNER)[contentRotation]
+  const stripGap = seatIdentityMetrics(compact).edge - pad
+  // why: the cells sit `pad` inside the strip, so the cells, not the strip's padding, clear the pentagon.
+  const menuStep = foot
+    ? 0
+    : menuCornerStep(
+        pentagon,
+        menuCorner,
+        corner[0],
+        corner[1],
+        cornerOffset(stripGap, corner[0], corner[1], contentInsets, screenEdges) + pad,
+      ) - pad
   const placed = standalone
     ? undefined
     : [
         themed($strip),
-        stripEdge(corner, seatIdentityMetrics(compact).edge - pad, {
+        stripEdge(corner, stripGap, {
           insets: contentInsets,
           screenEdges,
           from: foot?.from,
-          menu: foot ? 0 : menuCornerStep(menuCorner, corner[0], corner[1], compact),
+          menu: menuStep,
         }),
       ]
   const attackerId = attack?.attackerId
@@ -451,7 +471,7 @@ function stripEdge(
       from === undefined
         ? cornerOffset(gap, edge, side, insets, screenEdges)
         : gap + (insets?.[edge] ?? 0),
-    [side]: from ?? cornerOffset(gap, side, edge, insets, screenEdges) + menu,
+    [side]: from ?? Math.max(cornerOffset(gap, side, edge, insets, screenEdges), menu),
     [end]: gap + (insets?.[end] ?? 0),
   }
 }

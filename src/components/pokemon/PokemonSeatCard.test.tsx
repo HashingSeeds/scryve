@@ -8,6 +8,7 @@ import { ThemeProvider } from "@/theme/context"
 
 import { PokemonSeatCard, type PokemonSeatCardProps } from "./PokemonSeatCard"
 import { EMPTY_TABLE, pokemonBoardOf } from "../../../convex/lib/table"
+import { MENU_BUTTON_SIZE, menuEdgeDepth } from "../menuPentagon"
 
 function pokemonTable(playerNames: string[]) {
   let current = createLocalGame({
@@ -213,7 +214,7 @@ describe("PokemonSeatCard", () => {
     })
 
     const layer = StyleSheet.flatten(screen.getByTestId("pokemon-layer-seat-1").props.style)
-    expect(layer.paddingTop).toBe(44)
+    expect(layer.paddingTop).toBe(menuEdgeDepth({ apex: "top", size: MENU_BUTTON_SIZE }, "top"))
   })
 
   it("drops its controls from touch and screen readers while dice sit on the seat", () => {

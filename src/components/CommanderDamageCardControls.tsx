@@ -1065,7 +1065,7 @@ const DIGIT_INK_WIDTH = 0.64
 /** why: a team zone's names hold both head corners and the pentagon its head's middle, so its life sits at the foot beside the check instead: `y` is the foot row's middle and `beside` how far the life's end stays left of the zone's middle. */
 export type AttackerLifeFoot = { y: number; beside: number }
 
-/** why: the attacker's life moves into its head corner, small and in regular weight, so it stays in view without reading as the attack's target. `x` and `y` place its middle from the card's center in the seat's upright space, `menu` steps it past a pentagon on that corner, and `band` is how far down from the head it reaches. */
+/** why: the attacker's life moves into its head corner, small and in regular weight, so it stays in view without reading as the attack's target. `x` and `y` place its middle from the card's center in the seat's upright space, `menu` is how far along the head a pentagon on that corner holds it from the corner, and `band` is how far down from the head it reaches. */
 export function attackerLifeSlot({
   space,
   digits,
@@ -1087,7 +1087,7 @@ export function attackerLifeSlot({
   if (foot) return { fontSize, x: -foot.beside - width / 2, y: foot.y, band: 0 }
   return {
     fontSize,
-    x: -space.width / 2 + gap + menu + width / 2,
+    x: -space.width / 2 + Math.max(gap, menu) + width / 2,
     y: -space.height / 2 + gap + height / 2,
     band: gap + getLifeLineHeight(fontSize) / 2 + height / 2,
   }

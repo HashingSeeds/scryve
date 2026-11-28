@@ -1,16 +1,7 @@
-import { useEffect, useReducer, useRef, useState, type ReactNode } from "react"
+import { useContext, useEffect, useReducer, useState, type ReactNode } from "react"
 import type { TextStyle, ViewStyle } from "react-native"
 import { View } from "react-native"
-import Animated, {
-  Easing,
-  FadeIn,
-  FadeOut,
-  useAnimatedStyle,
-  useReducedMotion,
-  useSharedValue,
-  withDelay,
-  withTiming,
-} from "react-native-reanimated"
+import Animated, { FadeIn, FadeOut } from "react-native-reanimated"
 import Svg, { Path } from "react-native-svg"
 
 import type { PriorityChipState, TurnChipState } from "@/features/game/dice"
@@ -22,6 +13,12 @@ import { accessibleForeground } from "@/utils/colorContrast"
 import { formatElapsed } from "@/utils/useElapsedSince"
 
 import { BoardPressable } from "./BoardPressable"
+import {
+  menuCornerStep,
+  MenuPentagonContext,
+  pentagonReach,
+  type MenuPentagon,
+} from "./menuPentagon"
 import {
   HANDOFF_MS,
   NAME_OUT_MS,
@@ -40,8 +37,6 @@ import { bankLeft, turnElapsed } from "../../convex/lib/turns"
 
 const TICK_MS = 1_000
 const WHOLE_MINUTES_FROM_MS = 10 * 60_000
-/** why: half the largest (80pt) menu pentagon plus an 8pt gap, measured along the edge from the pentagon's center. */
-const MENU_HALF_RUN = 48
 const EDGE_GAP = 8
 
 export function useNow(ticking: boolean) {
@@ -57,20 +52,25 @@ export function useNow(ticking: boolean) {
 export function turnChipLeft(input: {
   run: number
   width: number
+  top: number
   rotation: LifeCardContentRotation
+  pentagon: MenuPentagon
   menuCorner?: LifeCardMenuCorner
   menuEdgeCenter?: LifeCardMenuEdge
 }) {
-  const { run, width, rotation, menuCorner, menuEdgeCenter } = input
+  const { run, width, top, rotation, pentagon, menuCorner, menuEdgeCenter } = input
   const edges = CONTENT_EDGES[rotation]
   const centered = (run - width) / 2
   const clamp = (left: number) => Math.min(Math.max(left, EDGE_GAP), run - width - EDGE_GAP)
-  if (menuEdgeCenter === edges.top) return clamp(run / 2 + MENU_HALF_RUN)
-  const corner = menuCorner?.toLowerCase()
-  if (!corner?.includes(edges.top)) return centered
-  return corner.includes(edges.left)
-    ? clamp(Math.max(centered, MENU_HALF_RUN))
-    : clamp(Math.min(centered, run - MENU_HALF_RUN - width))
+  if (menuEdgeCenter === edges.top)
+    return clamp(run / 2 + pentagonReach(pentagon, edges.right, { edge: edges.top, depth: top }))
+  const step = (side: "left" | "right") =>
+    menuCornerStep(pentagon, menuCorner, edges.top, edges[side], top)
+  const fromLeft = step("left")
+  const fromRight = step("right")
+  if (fromLeft) return clamp(Math.max(centered, fromLeft))
+  if (fromRight) return clamp(Math.min(centered, run - fromRight - width))
+  return centered
 }
 
 /** why: a seat without a name row (Pokémon) carries its turn and undo chips on the card's top edge, clear of the menu pentagon. */
@@ -92,10 +92,11 @@ export function TurnChipLayer({
   menuEdgeCenter?: LifeCardMenuEdge
 }) {
   const [width, setWidth] = useState(0)
+  const pentagon = useContext(MenuPentagonContext)
   if (cardSize.width === 0 || cardSize.height === 0) return null
   const run = Math.abs(rotation) === 90 ? cardSize.height : cardSize.width
-  const insets = contentInsetsFor(rotation, contentInsets)
-  const left = turnChipLeft({ run, width, rotation, menuCorner, menuEdgeCenter })
+  const top = EDGE_GAP + contentInsetsFor(rotation, contentInsets).top
+  const left = turnChipLeft({ run, width, top, rotation, pentagon, menuCorner, menuEdgeCenter })
   return (
     <View
       testID={`turn-chip-layer-seat-${seatNumber}`}
@@ -105,7 +106,7 @@ export function TurnChipLayer({
       <View
         pointerEvents="box-none"
         onLayout={({ nativeEvent: { layout } }) => setWidth(layout.width)}
-        style={[$slot, { top: EDGE_GAP + insets.top, left }, width === 0 && $measuring]}
+        style={[$slot, { top, left }, width === 0 && $measuring]}
       >
         {children}
       </View>
@@ -445,56 +446,6 @@ export function UndoPassChip({
   )
 }
 
-/** why: a chip shown before it is measured lands past the name, then slides back once the name retracts; holding it hidden until measured lets the name leave first. */
-export function RowChipSlot({
-  testID,
-  retracting,
-  onWidth,
-  children,
-}: {
-  testID: string
-  retracting: boolean
-  onWidth: (width: number) => void
-  children: ReactNode
-}) {
-  const reducedMotion = useReducedMotion()
-  const shown = useSharedValue(0)
-  const [measured, setMeasured] = useState(false)
-  const started = useRef(false)
-  useEffect(() => {
-    if (!measured || started.current) return
-    started.current = true
-    shown.value = reducedMotion
-      ? 1
-      : withDelay(
-          retracting ? NAME_OUT_MS : 0,
-          withTiming(1, { duration: HANDOFF_MS, easing: Easing.out(Easing.cubic) }),
-        )
-  }, [measured, retracting, reducedMotion, shown])
-  const style = useAnimatedStyle(() => ({
-    opacity: shown.value,
-    transform: [{ scale: 0.6 + 0.4 * shown.value }],
-  }))
-  return (
-    <Animated.View
-      exiting={reducedMotion ? undefined : FadeOut.duration(NAME_OUT_MS)}
-      style={!measured && $measuringAside}
-    >
-      <Animated.View style={[$growFromMark, style]}>
-        <View
-          testID={testID}
-          onLayout={({ nativeEvent: { layout } }) => {
-            onWidth(layout.width)
-            setMeasured(true)
-          }}
-        >
-          {children}
-        </View>
-      </Animated.View>
-    </Animated.View>
-  )
-}
-
 export function FadeOutSlot({ children }: { children: ReactNode }) {
   return <Animated.View exiting={FadeOut.duration(NAME_OUT_MS)}>{children}</Animated.View>
 }
@@ -545,15 +496,6 @@ function ChevronGlyph({ color, compact }: { color: string; compact?: boolean }) 
   )
 }
 
-const $growFromMark: ViewStyle = { transformOrigin: "left center" }
-// why: measured in the flow, the hidden chip squeezes the name to "Playe…" for a frame before it retracts, which reads as the name jumping.
-const $measuringAside: ViewStyle = {
-  position: "absolute",
-  left: 0,
-  width: 1_000,
-  flexDirection: "row",
-  alignItems: "center",
-}
 const $layer: ViewStyle = { position: "absolute", left: 0, top: 0, right: 0, bottom: 0 }
 const $slot: ViewStyle = { position: "absolute" }
 const $measuring: ViewStyle = { opacity: 0 }

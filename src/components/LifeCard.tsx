@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
+import { memo, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react"
 import type {
   LayoutChangeEvent,
   LayoutRectangle,
@@ -68,10 +68,10 @@ import {
 } from "./CounterChips"
 import { DiceChips } from "./DiceChips"
 import { diceCoversSeat, DiceSeatOverlay, type LifeCardDice } from "./DiceSeatOverlay"
-import { menuCornerStep } from "./GameRadialMenu"
 import { CalculatorGlyph, LifeCalculator } from "./LifeCalculator"
 import { LifeControls, useRecentDelta } from "./LifeControls"
 import { LifeEditor } from "./LifeEditor"
+import { menuCornerStep, MenuPentagonContext, pentagonReach } from "./menuPentagon"
 import {
   seatCardRadius,
   COMPACT_LIFE_FONT_SIZE,
@@ -88,7 +88,10 @@ import {
   cornerStep,
   useCornerSlide,
   CUTOUT_ENDS_INSIDE_INSET,
+  HANDOFF_MS,
+  NAME_OUT_MS,
   type LifeCardContentInsets,
+  type LifeCardEdge,
   type LifeCardContentRotation,
   type LifeCardScreenEdges,
   type LifeCardMenuCorner,
@@ -107,14 +110,7 @@ import {
 import { SeatSword } from "./SeatSword"
 import { TeamCorners, type TeamHead, type TeamSheetOwner } from "./TeamZone"
 import { Text } from "./Text"
-import {
-  FadeOutSlot,
-  PriorityChip,
-  RowChipSlot,
-  TurnChip,
-  UndoPassChip,
-  type TurnChipSize,
-} from "./TurnChip"
+import { FadeOutSlot, PriorityChip, TurnChip, UndoPassChip, type TurnChipSize } from "./TurnChip"
 import { useSeatFill } from "./TurnSpotlight"
 import { isProMarkShape, shapeForSeat, type PlayerMarkShape } from "../../convex/lib/appearance"
 
@@ -219,6 +215,7 @@ export const LifeCard = memo(function LifeCard({
   style,
 }: LifeCardProps) {
   const { themed } = useAppTheme()
+  const pentagon = useContext(MenuPentagonContext)
   const fillStyle = useSeatFill(color, playerId)
   const commanderSeat = !!commanderDamage
   const diceCovers = diceCoversSeat(dice)
@@ -292,8 +289,6 @@ export const LifeCard = memo(function LifeCard({
   // why: a sideways corner layer is sized from the card, so laid out before the card measures, the row's corner slide carries the name across the seat into place.
   const cornerMeasured = !sidewaysContent || cardSize.width > 0
   const [identityRowAt, setIdentityRowAt] = useState<{ x: number; y: number; width: number }>()
-  const [fullIdentityWidth, setFullIdentityWidth] = useState(0)
-  const [rowChipWidth, setRowChipWidth] = useState(0)
   const [shownChipWidth, setShownChipWidth] = useState(0)
   const [chipSize, setChipSize] = useState<TurnChipSize>("full")
   const [stripBounds, setStripBounds] = useState<LayoutRectangle | null>(null)
@@ -386,10 +381,11 @@ export const LifeCard = memo(function LifeCard({
           compact,
           gap: identityMetrics.edge,
           menu: menuCornerStep(
+            pentagon,
             menuCorner,
             CONTENT_TOP_EDGE[contentRotation],
             CONTENT_LEFT_EDGE[contentRotation],
-            compact,
+            identityMetrics.edge,
           ),
           foot: team
             ? {
@@ -407,7 +403,7 @@ export const LifeCard = memo(function LifeCard({
     ? {
         head: Math.max(
           lifeSlot.band,
-          menuClearance(contentRotation, menuCorner, menuEdgeCenter).top,
+          menuClearance(contentRotation, menuCorner, menuEdgeCenter, pentagon).top,
         ),
         foot: Number(identityCorner.position.bottom ?? 0) + markArt.height,
       }
@@ -629,34 +625,53 @@ export const LifeCard = memo(function LifeCard({
   const bottomInset = contentInsets?.[CONTENT_BOTTOM_EDGE[contentRotation]] ?? 0
   const teamRowBottom = seatIdentityBottomGap(identityMetrics.edge, bottomInset) + bottomInset
   const teamBagBottom = teamRowBottom + (markArt.height - trailingButtonSize) / 2
-  const rowTurnChip = !!turnChip && turnChipShown
-  const rowUndo = !!undoPass && turnChipShown
-  const rowPriority = !!priorityChip && turnChipShown && !rowTurnChip && !rowUndo
-  const bagReserve = seatBag ? trailingButtonSize + identityMetrics.gap : 0
-  // why: on seats too short for the name and the chip, the name gives way so the chip never runs under the bag; the mark still says whose seat it is.
-  const rowChip = rowTurnChip || rowUndo || rowPriority
+  const chipTurn = !!turnChip && turnChipShown
+  const chipUndo = !!undoPass && turnChipShown
+  const chipPriority = !!priorityChip && turnChipShown && !chipTurn && !chipUndo
+  const chipShown = chipTurn || chipUndo || chipPriority
   // why: with the pentagon centered on the card's top edge the seam carries a mode's control instead (seamPlan's chipCrowdedBySeam), so it never shows twice or not at all.
   const modeBeside =
     menuEdgeCenter === CONTENT_EDGES[contentRotation].top ? undefined : turnChip?.beside
-  const nameRetracted =
-    rowChip &&
-    typeof rowCap === "number" &&
-    fullIdentityWidth + identityMetrics.gap + rowChipWidth > rowCap - bagReserve
-  const bareMarkRoom =
-    typeof rowCap === "number"
-      ? rowCap - bagReserve - markArt.width - identityMetrics.gap * 2
+  // why: a seat's turn chips take the head corner opposite its commander grid, stepping past a pentagon there; a team zone's heads hold both head corners, so its chips stay in its centered row.
+  const headChip = chipShown && !team
+  const headEdges = CONTENT_EDGES[contentRotation]
+  const headTop = cornerOffset(
+    identityMetrics.edge,
+    headEdges.top,
+    headEdges.right,
+    contentInsets,
+    screenEdges,
+  )
+  const headRight = Math.max(
+    cornerOffset(identityMetrics.edge, headEdges.right, headEdges.top, contentInsets, screenEdges),
+    menuCornerStep(pentagon, menuCorner, headEdges.top, headEdges.right, headTop),
+  )
+  const headRoom =
+    cardSize.width > 0
+      ? zoneRun -
+        headRight -
+        identityMetrics.gap -
+        Math.max(
+          identityMetrics.edge,
+          menuCornerStep(pentagon, menuCorner, headEdges.top, headEdges.left, headTop),
+          commanderStripShown && stripBounds
+            ? alongFromLeft(stripBounds, headEdges.left, cardSize)
+            : 0,
+          menuEdgeCenter === headEdges.top
+            ? zoneRun / 2 +
+                pentagonReach(pentagon, headEdges.right, { edge: headEdges.top, depth: headTop })
+            : 0,
+        )
       : Number.POSITIVE_INFINITY
-  // why: at 8 to 10 seats even a bare mark leaves too little room, so the chip steps down (TurnChipSize) instead of running over the mark and under the bag.
+  // why: on short seats (8 to 10 players) the chip steps down (TurnChipSize) instead of running into the commander grid or the pentagon.
   useEffect(() => {
-    if (!rowChip) {
-      setRowChipWidth(0)
+    if (!headChip) {
       setShownChipWidth(0)
       setChipSize("full")
       return
     }
-    if (nameRetracted && shownChipWidth > bareMarkRoom)
-      setChipSize((size) => (size === "full" ? "number" : "pass"))
-  }, [rowChip, nameRetracted, shownChipWidth, bareMarkRoom])
+    if (shownChipWidth > headRoom) setChipSize((size) => (size === "full" ? "number" : "pass"))
+  }, [headChip, shownChipWidth, headRoom])
   const seatRun = Math.abs(contentRotation) === 90 ? cardSize.height : cardSize.width
   // why: a name cut to a few letters reads worse than none, so in commander games short seats keep just their mark from the start; judged by seat length alone so seats of one size match.
   const markOnly =
@@ -690,9 +705,44 @@ export const LifeCard = memo(function LifeCard({
       foil={foil && !!shape && isProMarkShape(shape)}
       staleSince={staleSince}
       markOnly={markOnly}
-      nameRetracted={nameRetracted}
     />
   )
+
+  const turnChips = chipShown ? (
+    <>
+      {turnChip && chipTurn ? (
+        <FadeOutSlot>
+          <View pointerEvents="box-none" style={$chipWithMode}>
+            <TurnChip
+              state={turnChip}
+              seatNumber={seatNumber}
+              foreground={foreground}
+              compact={compact}
+              size={chipSize}
+            />
+            {modeBeside}
+          </View>
+        </FadeOutSlot>
+      ) : null}
+      {undoPass && chipUndo ? (
+        <UndoPassChip
+          seatNumber={seatNumber}
+          foreground={foreground}
+          compact={compact}
+          onUndo={undoPass}
+        />
+      ) : null}
+      {priorityChip && chipPriority ? (
+        <PriorityChip
+          state={priorityChip}
+          seatNumber={seatNumber}
+          foreground={foreground}
+          compact={compact}
+          size={chipSize}
+        />
+      ) : null}
+    </>
+  ) : null
 
   useEffect(() => {
     if (frozen) {
@@ -968,9 +1018,6 @@ export const LifeCard = memo(function LifeCard({
           >
             <View
               testID={`life-identity-seat-${seatNumber}`}
-              onLayout={({ nativeEvent: { layout } }) => {
-                if (!nameRetracted) setFullIdentityWidth(layout.width)
-              }}
               pointerEvents={attackerSide ? "box-none" : cornerTouches}
               accessibilityElementsHidden={diceCovers}
               importantForAccessibility={diceCovers ? "no-hide-descendants" : "auto"}
@@ -1060,49 +1107,21 @@ export const LifeCard = memo(function LifeCard({
                 }
               />
             ) : null}
-            {rowTurnChip || rowUndo || rowPriority ? (
-              <RowChipSlot
-                testID={`turn-row-chip-seat-${seatNumber}`}
-                retracting={nameRetracted}
-                onWidth={(width) => {
-                  setRowChipWidth((widest) => Math.max(widest, width))
-                  setShownChipWidth(width)
-                }}
-              >
-                {turnChip && rowTurnChip ? (
-                  <FadeOutSlot>
-                    <View pointerEvents="box-none" style={$chipWithMode}>
-                      <TurnChip
-                        state={turnChip}
-                        seatNumber={seatNumber}
-                        foreground={foreground}
-                        compact={compact}
-                        size={chipSize}
-                      />
-                      {modeBeside}
-                    </View>
-                  </FadeOutSlot>
-                ) : null}
-                {undoPass && rowUndo ? (
-                  <UndoPassChip
-                    seatNumber={seatNumber}
-                    foreground={foreground}
-                    compact={compact}
-                    onUndo={undoPass}
-                  />
-                ) : null}
-                {priorityChip && rowPriority ? (
-                  <PriorityChip
-                    state={priorityChip}
-                    seatNumber={seatNumber}
-                    foreground={foreground}
-                    compact={compact}
-                    size={chipSize}
-                  />
-                ) : null}
-              </RowChipSlot>
-            ) : null}
+            {team ? turnChips : null}
           </Animated.View>
+          {headChip ? (
+            <Animated.View
+              testID={`turn-corner-chip-seat-${seatNumber}`}
+              pointerEvents="box-none"
+              entering={lifeFadeDuration ? FadeIn.duration(HANDOFF_MS) : undefined}
+              exiting={lifeFadeDuration ? FadeOut.duration(NAME_OUT_MS) : undefined}
+              layout={cornerSlide}
+              onLayout={({ nativeEvent: { layout } }) => setShownChipWidth(layout.width)}
+              style={[$headChip, { top: headTop, right: headRight }]}
+            >
+              {turnChips}
+            </Animated.View>
+          ) : null}
           {calculatorButtonShown ? (
             <BoardPressable
               testID={`life-calculator-open-seat-${seatNumber}`}
@@ -1275,6 +1294,7 @@ const $cornerLayer: ThemedStyle<ViewStyle> = () => ({
 
 const $cornerRow: ViewStyle = { position: "absolute", flexDirection: "row", alignItems: "center" }
 const $chipWithMode: ViewStyle = { flexDirection: "row", alignItems: "center", gap: 6 }
+const $headChip: ViewStyle = { position: "absolute", flexDirection: "row", alignItems: "center" }
 const $cornerIdentity: ViewStyle = { flexShrink: 1, minWidth: 0 }
 const $cornerButton: ViewStyle = {
   position: "absolute",
@@ -1326,6 +1346,18 @@ const CONTENT_BOTTOM_EDGE = {
   90: "left",
   [-90]: "right",
 } as const
+
+/** why: the strip reports its bounds on the card, but the turn chip shares the head edge with it in the seat's own frame. */
+function alongFromLeft(
+  box: LayoutRectangle,
+  left: LifeCardEdge,
+  card: { width: number; height: number },
+) {
+  if (left === "left") return box.x + box.width
+  if (left === "right") return card.width - box.x
+  if (left === "top") return box.y + box.height
+  return card.height - box.y
+}
 
 /** why: an offset laid out in the seat's upright frame, turned with its content onto the card. */
 function turnedOffset({ x, y }: { x: number; y: number }, rotation: LifeCardContentRotation) {

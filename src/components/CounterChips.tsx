@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, useState, type Ref } from "react"
+import { memo, useContext, useEffect, useRef, useState, type Ref } from "react"
 import type { Insets, StyleProp, TextStyle, ViewStyle } from "react-native"
 import { AccessibilityInfo, Platform, ScrollView, StyleSheet, View } from "react-native"
 import Animated, { FadeIn, FadeOut } from "react-native-reanimated"
@@ -25,6 +25,12 @@ import type { SeatDiceBag } from "./DiceSeatOverlay"
 import { mixColorsInLinearLight } from "./GameMenuButtonShape"
 import { Icon } from "./Icon"
 import { overlayTint } from "./LifeControls"
+import {
+  menuEdgeDepth,
+  MenuPentagonContext,
+  pentagonReach,
+  type MenuPentagon,
+} from "./menuPentagon"
 import { PlanarGlyph } from "./modes/ModeSeam"
 import {
   CUTOUT_ENDS_INSIDE_INSET,
@@ -182,8 +188,6 @@ export function contentInset(
   return insets?.[CONTENT_EDGES[rotation][edge]] ?? 0
 }
 
-const MENU_CLEARANCE = 42
-const COMPACT_MENU_CLEARANCE = 37
 const CHIP_SIZE = 36
 const COMPACT_CHIP_SIZE = 32
 
@@ -264,16 +268,13 @@ export function chipRowOrigin(input: {
   contentRotation: LifeCardContentRotation
   contentInsets?: LifeCardContentInsets
   menuEdgeCenter?: LifeCardMenuEdge
+  pentagon: MenuPentagon
   spacing: { xxs: number; xs: number }
 }) {
-  const { compact, contentRotation, contentInsets, menuEdgeCenter, spacing } = input
+  const { compact, contentRotation, contentInsets, menuEdgeCenter, pentagon, spacing } = input
   const gap = compact ? spacing.xxs : spacing.xs
-  const menuClearance =
-    menuEdgeCenter === CONTENT_EDGES[contentRotation].top
-      ? compact
-        ? COMPACT_MENU_CLEARANCE
-        : MENU_CLEARANCE
-      : 0
+  const top = CONTENT_EDGES[contentRotation].top
+  const menuClearance = menuEdgeCenter === top ? menuEdgeDepth(pentagon, top) : 0
   return {
     top: gap + contentInset(contentRotation, contentInsets, "top") + menuClearance,
     left: gap + contentInset(contentRotation, contentInsets, "left"),
@@ -303,6 +304,7 @@ export const CounterChips = memo(function CounterChips({
     themed,
     theme: { spacing },
   } = useAppTheme()
+  const pentagon = useContext(MenuPentagonContext)
   const [sheet, setSheet] = useState<Sheet | null>(null)
   const longPressed = useRef(false)
   const triggers = useRef(new Map<string, View>()).current
@@ -378,6 +380,7 @@ export const CounterChips = memo(function CounterChips({
     contentRotation,
     contentInsets,
     menuEdgeCenter,
+    pentagon,
     spacing,
   })
   const bagSlop = targetSlop({ width: bagSize, height: bagSize }, bagAt)
@@ -386,15 +389,21 @@ export const CounterChips = memo(function CounterChips({
   const fromLeft = "left" in bagAt
   const bagInset = fromLeft ? bagAt.left : bagAt.right
   const rowInset = bagInset + (bagShown ? bagSize + chipGap : 0)
-  const menuOnRow = menuEdgeCenter === CONTENT_EDGES[contentRotation].bottom
+  const edges = CONTENT_EDGES[contentRotation]
+  // why: a pentagon centered on the foot edge stops the row short of the middle by its drawn reach at the row's depth.
+  const menuReach =
+    menuEdgeCenter === edges.bottom
+      ? pentagonReach(pentagon, fromLeft ? edges.left : edges.right, {
+          edge: edges.bottom,
+          depth: bagAt.bottom,
+        })
+      : undefined
   const stopAt = nameEnd ?? frameWidth / 2
   const room = Math.max(
     0,
     Math.min(
       (fromLeft ? stopAt - rowInset : frameWidth - rowInset - stopAt) - chipGap,
-      menuOnRow
-        ? frameWidth / 2 - (compact ? COMPACT_MENU_CLEARANCE : MENU_CLEARANCE) - rowInset
-        : Infinity,
+      menuReach === undefined ? Infinity : frameWidth / 2 - menuReach - rowInset,
     ),
   )
   const unmeasured = compact ? COMPACT_CHIP_WIDTH : CHIP_SIZE

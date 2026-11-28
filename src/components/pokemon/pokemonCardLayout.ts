@@ -9,6 +9,7 @@ import {
   type PokemonCard,
   type PokemonInPlay,
 } from "../../../convex/lib/table"
+import { menuCornerStep, menuEdgeDepth, pentagonReach, type MenuPentagon } from "../menuPentagon"
 import {
   getLifeFontSizeThatFits,
   type LifeCardContentInsets,
@@ -31,24 +32,29 @@ export function contentInsetsFor(
   }
 }
 
-// why: measured from the seat edge, this clears the larger 80pt menu pentagon at its widest point with an 8pt gap.
-export const MENU_CLEARANCE = 44
+export type MenuClearance = { top: number; left: number; right: number; middle: number }
 
-export type MenuClearance = { top: number; left: number; right: number }
-const NO_CLEARANCE: MenuClearance = { top: 0, left: 0, right: 0 }
-
+/** why: what a header row flush with the seat's top edge keeps clear of the pentagon. One centered on that edge pushes rows spanning the seat `top` down, or holds `middle` free across the center; one on a top corner holds `left` or `right` free from that corner. */
 export function menuClearance(
   rotation: LifeCardContentRotation,
   menuCorner: LifeCardMenuCorner | undefined,
   menuEdgeCenter: LifeCardMenuEdge | undefined,
+  pentagon: MenuPentagon,
 ): MenuClearance {
   const edges = CONTENT_EDGES[rotation]
-  if (menuEdgeCenter === edges.top) return { ...NO_CLEARANCE, top: MENU_CLEARANCE }
-  const corner = menuCorner?.toLowerCase()
-  if (!corner || !corner.includes(edges.top)) return NO_CLEARANCE
-  return corner.includes(edges.left)
-    ? { ...NO_CLEARANCE, left: MENU_CLEARANCE }
-    : { ...NO_CLEARANCE, right: MENU_CLEARANCE }
+  if (menuEdgeCenter === edges.top) {
+    const across = (side: "left" | "right") =>
+      pentagonReach(pentagon, edges[side], { edge: edges.top, depth: 0 })
+    return {
+      top: menuEdgeDepth(pentagon, edges.top),
+      left: 0,
+      right: 0,
+      middle: across("left") + across("right"),
+    }
+  }
+  const along = (side: "left" | "right") =>
+    menuCornerStep(pentagon, menuCorner, edges.top, edges[side], 0)
+  return { top: 0, left: along("left"), right: along("right"), middle: 0 }
 }
 
 export function moveFocus(target: HostInstance | null | undefined) {
