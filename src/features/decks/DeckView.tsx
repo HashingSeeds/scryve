@@ -16,9 +16,9 @@ import { useCatalogSync } from "@/features/collection/catalogSync"
 import { useCollectionRevision } from "@/features/collection/collectionStore"
 import { computeDeckOwnership } from "@/features/collection/deckOwnership"
 import {
-  NO_PICKS,
+  NO_STORE_PICKS,
   planStoreCheckout,
-  type PrintingPicks,
+  type StorePicks,
 } from "@/features/collection/storeCheckout"
 import { StoreCheckoutSheet } from "@/features/collection/StoreCheckoutSheet"
 import { formatName, gameName, localizedDeckSections } from "@/features/game/playSystems"
@@ -153,7 +153,7 @@ export function DeckView({
   const [choosingCommander, setChoosingCommander] = useState(false)
   const [analysisOpen, setAnalysisOpen] = useState(false)
   const [checkoutOpen, setCheckoutOpen] = useState(false)
-  const [printingPicks, setPrintingPicks] = useState<PrintingPicks>(NO_PICKS)
+  const [printingPicks, setPrintingPicks] = useState<StorePicks>(NO_STORE_PICKS)
   const [discarding, setDiscarding] = useState(false)
   if (discarding && changes === 0) setDiscarding(false)
   const building = mode === "build"
@@ -197,7 +197,7 @@ export function DeckView({
   const missingCents = useMemo(
     () =>
       ownership
-        ? planStoreCheckout(game, ownership.items, "tcgplayer", printingPicks).totalCents
+        ? planStoreCheckout(game, ownership.items, "tcgplayer", printingPicks.tcgplayer).totalCents
         : 0,
     [game, ownership, printingPicks],
   )

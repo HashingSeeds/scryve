@@ -5,6 +5,7 @@ import {
   compressScryfallImagePath,
   encodeFinishes,
   encodeRarity,
+  MANA_POOL_PRICE_COLUMN,
   MTG_PRICES_PATH,
   MTG_PRINTINGS_PATH,
   type MtgPricesPack,
@@ -188,14 +189,24 @@ function builderTitleKey(name: string) {
   return name.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase()
 }
 
-export async function buildMtgPrintingsAndPrices(fetcher: Fetch = fetch): Promise<{
+export async function buildMtgPrintingsAndPrices(
+  fetcher: Fetch = fetch,
+  report: (entry: Record<string, unknown>) => void = () => {},
+): Promise<{
   printingsPack: MtgPrintingsPack
   pricesPack: MtgPricesPack
 }> {
   const [{ version, downloadUrl }, ckPrices, mpPrices] = await Promise.all([
     defaultCardsBulkFile(fetcher),
     fetchCardKingdomPrices(fetcher),
-    fetchManaPoolPrices(fetcher),
+    // why: Mana Pool is one store in Buy missing, so an outage there ships the pack without its prices (the app then hides it) instead of holding back every other price.
+    fetchManaPoolPrices(fetcher).catch((error: unknown) => {
+      report({
+        event: "mana_pool_prices_failed",
+        error: error instanceof Error ? error.message : "Unknown error",
+      })
+      return new Map<string, ManaPoolEntry>()
+    }),
   ])
 
   const response = await fetcher(downloadUrl, {
@@ -329,12 +340,16 @@ export async function syncMtgPrintingsAndPrices(options: SyncOptions) {
   const minPrintings = options.minPrintings ?? MIN_PRINTINGS
   const minPrices = options.minPrices ?? MIN_PRICES
 
-  const { printingsPack, pricesPack } = await buildMtgPrintingsAndPrices(fetcher)
+  const { printingsPack, pricesPack } = await buildMtgPrintingsAndPrices(fetcher, report)
   const printingsJson = JSON.stringify(printingsPack)
   const pricesJson = JSON.stringify(pricesPack)
   const printingsGzip = gzipSync(printingsJson, { level: 9 })
   const pricesGzip = gzipSync(pricesJson, { level: 9 })
   const priceCount = Object.keys(pricesPack.prices).length
+  // why: installed clients read only the columns before Mana Pool's, so a pack padded with Mana Pool-only rows would replace their prices with fewer.
+  const legacyPriceCount = Object.values(pricesPack.prices).filter((tuple) =>
+    tuple.slice(0, MANA_POOL_PRICE_COLUMN).some((value) => value !== null),
+  ).length
 
   const result = {
     version: printingsPack.version,
@@ -352,8 +367,8 @@ export async function syncMtgPrintingsAndPrices(options: SyncOptions) {
       `Refusing to upload ${printingsPack.rows.length} printings; expected at least ${minPrintings}`,
     )
   }
-  if (priceCount < minPrices) {
-    throw new Error(`Refusing to upload ${priceCount} prices; expected at least ${minPrices}`)
+  if (legacyPriceCount < minPrices) {
+    throw new Error(`Refusing to upload ${legacyPriceCount} prices; expected at least ${minPrices}`)
   }
   if (options.dryRun) return result
 

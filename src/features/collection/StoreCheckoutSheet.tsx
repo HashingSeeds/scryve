@@ -20,6 +20,7 @@ import type { DeckOwnershipItem } from "./deckOwnership"
 import { PrintingList } from "./PrintingList"
 import {
   checkoutPrintings,
+  checkoutStores,
   choosesPrinting,
   planStoreCheckout,
   storePrintingCents,
@@ -29,10 +30,9 @@ import {
   NO_PICKS,
   type PrintingPicks,
   type Store,
+  type StorePicks,
   type StoreCheckout,
 } from "./storeCheckout"
-
-const STORE_IDS = Object.keys(STORES) as Store[]
 
 function totalText(plan: StoreCheckout) {
   const total = formatCurrency(plan.totalCents, "USD")
@@ -62,8 +62,8 @@ export function StoreCheckoutSheet({
   visible: boolean
   game: string
   items: readonly DeckOwnershipItem[]
-  picks: PrintingPicks
-  onPicksChange: (picks: PrintingPicks) => void
+  picks: StorePicks
+  onPicksChange: (picks: StorePicks) => void
   onOpenCard: (card: DeckCard) => void
   onClose: () => void
 }) {
@@ -73,10 +73,15 @@ export function StoreCheckoutSheet({
   // why: iOS can't present the card's sheet while this one is still dismissing, so the card opens once this one is gone.
   const cardToOpen = useRef<DeckCard>(undefined)
   const plans = useMemo(
-    () => (visible ? STORE_IDS.map((id) => planStoreCheckout(game, items, id, picks)) : []),
+    () =>
+      visible
+        ? checkoutStores(game).map((id) => planStoreCheckout(game, items, id, picks[id]))
+        : [],
     [visible, game, items, picks],
   )
   const plan = plans.find((candidate) => candidate.store === store)
+  const storePicks = picks[store] ?? NO_PICKS
+  const setStorePicks = (next: PrintingPicks) => onPicksChange({ ...picks, [store]: next })
   const asOf = visible ? catalogPricesAsOf(game) : undefined
   // why: cards the store can't fill come first, so they show without scrolling.
   const lines = [...(plan?.lines ?? [])].sort(
@@ -123,7 +128,7 @@ export function StoreCheckoutSheet({
             }
             priceCents={(printing) => storePrintingCents(game, printing.printingId, store)}
             onPick={(printing) => {
-              onPicksChange(new Map(picks).set(picking.item.cardId, printing.printingId))
+              setStorePicks(new Map(storePicks).set(picking.item.cardId, printing.printingId))
               setPicking(undefined)
             }}
           />
@@ -157,21 +162,21 @@ export function StoreCheckoutSheet({
                 : translate("decks:checkout.storePicks", { store: STORES[store] }),
             ])}
           />
-          {choosesPrinting(store) && (cheapestPicks.size > 0 || picks.size > 0) ? (
+          {choosesPrinting(store) && (cheapestPicks.size > 0 || storePicks.size > 0) ? (
             <View style={themed($printingActions)}>
               {cheapestPicks.size > 0 ? (
                 <TextAction
                   testID="store-checkout-all-cheapest"
                   tx="decks:checkout.allCheapest"
-                  onPress={() => onPicksChange(new Map([...picks, ...cheapestPicks]))}
+                  onPress={() => setStorePicks(new Map([...storePicks, ...cheapestPicks]))}
                 />
               ) : null}
-              {picks.size > 0 ? (
+              {storePicks.size > 0 ? (
                 <TextAction
                   testID="store-checkout-reset"
                   tx="decks:checkout.resetPrintings"
                   accessibilityHint={translate("decks:checkout.resetPrintingsHint")}
-                  onPress={() => onPicksChange(NO_PICKS)}
+                  onPress={() => setStorePicks(NO_PICKS)}
                 />
               ) : null}
             </View>
@@ -252,11 +257,11 @@ export function StoreCheckoutSheet({
                   card_count: plan.cardCount,
                   problem_count: problemCount,
                   estimate_cents: plan.totalCents,
-                  picked_count: choosesPrinting(store) ? picks.size : 0,
+                  picked_count: storePicks.size,
                 })
                 // why: a launch that fails keeps the picks for the next try.
                 void Linking.openURL(plan.url).then(
-                  () => onPicksChange(NO_PICKS),
+                  () => setStorePicks(NO_PICKS),
                   () => undefined,
                 )
                 onClose()

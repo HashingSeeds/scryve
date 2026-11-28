@@ -4,6 +4,7 @@ import type { CatalogPrice, CatalogPrinting } from "@/storage/catalogDbTypes"
 import {
   catalogCardKingdomNames,
   catalogCardKingdomOutOfStock,
+  catalogHasManaPoolPrices,
   catalogSplitCardIds,
   normalizePrintingName,
 } from "./catalogSync"
@@ -21,6 +22,13 @@ export const STORES = {
   cardkingdom: "Card Kingdom",
 } as const
 export type Store = keyof typeof STORES
+
+// why: a catalog synced before Mana Pool joined the prices pack, or while its feed was down, has no Mana Pool prices and would list every card as not available there.
+export function checkoutStores(game: string) {
+  return (Object.keys(STORES) as Store[]).filter(
+    (store) => store !== "manapool" || catalogHasManaPoolPrices(game),
+  )
+}
 
 // why: Card Kingdom's builder takes names only and fills each with its cheapest copy in stock; the other stores' carts take the printing.
 export function choosesPrinting(store: Store) {
@@ -41,6 +49,11 @@ export type CheckoutLine = {
 export type PrintingPicks = ReadonlyMap<string, string>
 
 export const NO_PICKS: PrintingPicks = new Map()
+
+// why: each store prices printings differently, so Switch all to cheapest at one store leaves the other's cart, and the deck's TCGplayer estimate, as they were.
+export type StorePicks = Readonly<Partial<Record<Store, PrintingPicks>>>
+
+export const NO_STORE_PICKS: StorePicks = {}
 
 export type StoreCheckout = {
   store: Store

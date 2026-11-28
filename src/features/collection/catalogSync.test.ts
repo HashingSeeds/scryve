@@ -3,6 +3,7 @@ import { catalogDb } from "@/storage/catalogDb"
 import {
   catalogCardKingdomNames,
   catalogCardKingdomOutOfStock,
+  catalogHasManaPoolPrices,
   catalogPricesAsOf,
   catalogSplitCardIds,
   lookupPrintingPrice,
@@ -81,6 +82,7 @@ describe("catalogSync", () => {
     expect(catalogCardKingdomOutOfStock("mtg")).toEqual(new Set(["scry-lea"]))
     expect(catalogCardKingdomNames("mtg")).toEqual(new Map([["ora-wgp", "With Great Power..."]]))
     expect(catalogPricesAsOf("mtg")).toBe(1_764_000_000_000)
+    expect(catalogHasManaPoolPrices("mtg")).toBe(true)
     expect(
       catalogDb
         .getPricesForPrinting("mtg", "scry-cmm")

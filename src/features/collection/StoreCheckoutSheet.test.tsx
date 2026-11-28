@@ -7,7 +7,7 @@ import { localCardDb } from "@/storage/localDb"
 import { ThemeProvider } from "@/theme/context"
 
 import { computeDeckOwnership, type DeckOwnershipItem } from "./deckOwnership"
-import { NO_PICKS } from "./storeCheckout"
+import { NO_STORE_PICKS } from "./storeCheckout"
 import { StoreCheckoutSheet } from "./StoreCheckoutSheet"
 
 function Checkout({
@@ -21,7 +21,7 @@ function Checkout({
   onOpenCard?: () => void
   onClose?: () => void
 }) {
-  const [picks, setPicks] = useState(NO_PICKS)
+  const [picks, setPicks] = useState(NO_STORE_PICKS)
   return (
     <ThemeProvider>
       <StoreCheckoutSheet
@@ -173,12 +173,12 @@ test("TCGplayer starts from the deck's printing, and a pick or Switch all to che
   expect(await cart()).toBe("2-101")
 })
 
-test("Mana Pool lists its in-stock printings at its prices and sends the pick's set and number", async () => {
+test("Mana Pool shows once the catalog has its prices, and a pick there leaves the TCGplayer cart alone", async () => {
   localCardDb.clearAll()
   catalogDb.clearAll()
   catalogDb.replacePrintings(
     "mtg",
-    ["cmm", "c21"].map((setCode) => ({
+    ["cmm", "c21", "sld"].map((setCode, index) => ({
       game: "mtg",
       printingId: `sol-${setCode}`,
       cardId: "ora-sol",
@@ -187,14 +187,16 @@ test("Mana Pool lists its in-stock printings at its prices and sends the pick's 
       setCode,
       collectorNumber: "1",
       finishes: ["nonfoil"],
+      tcgplayerId: index + 1,
     })),
     "v1",
   )
   catalogDb.replacePrices(
     "mtg",
     [
-      ["sol-cmm", "manapool", 300],
       ["sol-c21", "tcgplayer", 150],
+      ["sol-cmm", "manapool", 300],
+      ["sol-sld", "manapool", 500],
     ].map(([printingId, source, retailCents]) => ({
       game: "mtg",
       printingId: String(printingId),
@@ -210,17 +212,25 @@ test("Mana Pool lists its in-stock printings at its prices and sends the pick's 
   ])
   const openURL = jest.spyOn(Linking, "openURL").mockResolvedValue(true)
   const screen = render(<Checkout items={items} />)
+  expect(screen.queryByTestId("store-checkout-manapool")).toBeNull()
 
+  catalogDb.setMeta("mtg:mana_pool_priced", "1")
+  screen.rerender(<Checkout visible={false} items={items} />)
+  screen.rerender(<Checkout items={items} />)
   fireEvent.press(screen.getByTestId("store-checkout-manapool"))
   expect(screen.getByText("CMM · #1")).toBeTruthy()
   fireEvent.press(screen.getByTestId("store-checkout-line-ora-sol"))
   expect(screen.getByTestId("printing-option-sol-c21")).toBeDisabled()
-  expect(screen.getByText("$3.00")).toBeTruthy()
-  fireEvent.press(screen.getByTestId("store-checkout-back"))
+  fireEvent.press(screen.getByTestId("printing-option-sol-sld"))
+  expect(screen.getByText("SLD · #1")).toBeTruthy()
+
+  fireEvent.press(screen.getByTestId("store-checkout-tcgplayer"))
+  expect(screen.getByText("C21 · #1")).toBeTruthy()
+  fireEvent.press(screen.getByTestId("store-checkout-manapool"))
   fireEvent.press(screen.getByText("Open Mana Pool with 2 cards"))
   await act(async () => {})
   const url = new URL(String(openURL.mock.lastCall?.[0]))
   expect(Buffer.from(url.searchParams.get("deck") ?? "", "base64url").toString()).toBe(
-    "2 Sol Ring (CMM) 1",
+    "2 Sol Ring (SLD) 1",
   )
 })
