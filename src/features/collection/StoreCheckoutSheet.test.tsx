@@ -103,7 +103,7 @@ test("a card the store lacks opens in the deck once the sheet closes, and the ca
   )
 })
 
-test("TCGplayer starts from the deck's printing, and a pick or Cheapest changes only this order", () => {
+test("TCGplayer starts from the deck's printing; a pick lasts one order and Cheapest stays", () => {
   localCardDb.clearAll()
   catalogDb.clearAll()
   catalogDb.replacePrintings(
@@ -159,9 +159,11 @@ test("TCGplayer starts from the deck's printing, and a pick or Cheapest changes 
   fireEvent.press(screen.getByTestId("printing-option-sol-c21"))
   expect(screen.getByText("C21 · #1")).toBeTruthy()
   expect(cart()).toBe("2-102")
-
-  fireEvent.press(screen.getByTestId("store-checkout-base-deck"))
   expect(cart()).toBe("2-101")
+
   fireEvent.press(screen.getByTestId("store-checkout-base-cheapest"))
   expect(cart()).toBe("2-102")
+  expect(cart()).toBe("2-102")
+  fireEvent.press(screen.getByTestId("store-checkout-base-deck"))
+  expect(cart()).toBe("2-101")
 })

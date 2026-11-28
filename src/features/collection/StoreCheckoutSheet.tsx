@@ -242,6 +242,7 @@ export function StoreCheckoutSheet({
                   picked_count: store === "tcgplayer" ? choice.picks.size : 0,
                 })
                 void Linking.openURL(plan.url)
+                if (choice.picks.size > 0) onChoiceChange({ base: choice.base, picks: new Map() })
                 onClose()
               }}
             />

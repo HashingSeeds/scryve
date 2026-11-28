@@ -40,7 +40,7 @@ export type StoreCheckout = {
   url?: string
 }
 
-// why: a cart line lets the store fill a card with any finish, foil included.
+// why: a cart line lets the store fill a card with any finish, foil included. TCGplayer sells etched as a separate product the pack has no id for, so its etched price can't be bought here.
 function storePrice(
   rows: readonly CatalogPrice[] | undefined,
   store: Store,
@@ -48,6 +48,7 @@ function storePrice(
 ) {
   const cents = (rows ?? []).flatMap((row) =>
     row.source === store &&
+    !(store === "tcgplayer" && row.finish === "etched") &&
     row.retailCents !== undefined &&
     !outOfStock.has(row.finish === "foil" ? `${row.printingId}:foil` : row.printingId)
       ? [row.retailCents]

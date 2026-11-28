@@ -161,6 +161,17 @@ describe("planStoreCheckout", () => {
     expect(planStoreCheckout("mtg", items, "tcgplayer").totalCents).toBe(100)
   })
 
+  it("leaves out a TCGplayer etched price, since etched is a product the cart has no id for", () => {
+    catalogDb.replacePrices("mtg", [
+      price("sol-cmm", "tcgplayer", 500),
+      price("sol-cmm", "tcgplayer", 100, "etched"),
+    ])
+    const { items } = computeDeckOwnership("mtg", [
+      { name: "Sol Ring", oracleId: "ora-sol", scryfallId: "sol-cmm", quantity: 1 },
+    ])
+    expect(planStoreCheckout("mtg", items, "tcgplayer").totalCents).toBe(500)
+  })
+
   it("names split cards in full and other multi-face cards by front face at Card Kingdom", () => {
     catalogDb.replacePrintings(
       "mtg",
