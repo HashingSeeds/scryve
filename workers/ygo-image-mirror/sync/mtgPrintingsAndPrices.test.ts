@@ -39,6 +39,7 @@ describe("MTG printings and prices sync", () => {
       ...[
         ["scry-nazgul", "ora-nazgul", "Nazgûl"],
         ["scry-wgp", "ora-wgp", "With Great Power . . ."],
+        ["scry-hide", "ora-hide", "Hide // Seek"],
       ].map(([id, oracleId, name]) =>
         JSON.stringify({
           id,
@@ -94,6 +95,7 @@ describe("MTG printings and prices sync", () => {
             },
             { scryfall_id: "scry-nazgul", name: "Nazgul", price_retail: "0.50" },
             { scryfall_id: "scry-wgp", name: "With Great Power...", price_retail: "0.50" },
+            { scryfall_id: "scry-hide", name: "Hide", price_retail: "0.50" },
           ],
         })
       }
@@ -113,8 +115,8 @@ describe("MTG printings and prices sync", () => {
       report: () => {},
     })
 
-    expect(result.printings).toBe(4)
-    expect(result.prices).toBe(4)
+    expect(result.printings).toBe(5)
+    expect(result.prices).toBe(5)
 
     const printingsRaw = JSON.parse(
       gunzipSync(uploads.get("https://preview.example/datasets/mtg/printings.json")!).toString(),

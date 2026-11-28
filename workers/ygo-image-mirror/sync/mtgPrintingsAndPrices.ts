@@ -239,10 +239,12 @@ export async function buildMtgPrintingsAndPrices(fetcher: Fetch = fetch): Promis
     if (ck?.foilOutOfStock) ckOutOfStock.push(`${scryfallId}:foil`)
     const split = typeof raw.layout === "string" && SPLIT_LAYOUTS.has(raw.layout)
     if (split) splitCardIds.add(oracleId)
+    // why: Card Kingdom's price list names some split cards by front face (Hide) while its builder takes only the full name (Hide // Seek), so a front-face title is no different spelling.
     if (ck?.name) {
-      const storeName = split ? name : name.split(" // ")[0]
-      if (builderTitleKey(ck.name) === builderTitleKey(storeName)) ckTitleMatches.add(oracleId)
-      else if (!ckTitles.has(oracleId)) ckTitles.set(oracleId, ck.name)
+      const title = builderTitleKey(ck.name)
+      if (title === builderTitleKey(name) || title === builderTitleKey(name.split(" // ")[0])) {
+        ckTitleMatches.add(oracleId)
+      } else if (!ckTitles.has(oracleId)) ckTitles.set(oracleId, ck.name)
     }
   }
 
