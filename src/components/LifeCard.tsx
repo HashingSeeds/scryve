@@ -289,7 +289,12 @@ export const LifeCard = memo(function LifeCard({
   // why: a sideways corner layer is sized from the card, so laid out before the card measures, the row's corner slide carries the name across the seat into place.
   const cornerMeasured = !sidewaysContent || cardSize.width > 0
   const [identityRowAt, setIdentityRowAt] = useState<{ x: number; y: number; width: number }>()
-  const [shownChipWidth, setShownChipWidth] = useState(0)
+  // why: a measurement belongs to the size it was laid out at, so a step down never judges the smaller chip by the larger one's width.
+  const [shownChip, setShownChip] = useState<{ width: number; size: TurnChipSize }>({
+    width: 0,
+    size: "full",
+  })
+  const shownChipWidth = shownChip.width
   const [chipSize, setChipSize] = useState<TurnChipSize>("full")
   const [stripBounds, setStripBounds] = useState<LayoutRectangle | null>(null)
 
@@ -662,7 +667,7 @@ export const LifeCard = memo(function LifeCard({
         )
       : Number.POSITIVE_INFINITY
   // why: a seat's turn chips take the head corner opposite its commander grid, stepping past a pentagon there. A team zone's heads hold both head corners, and at 8 to 10 seats a commander grid can fill the head, so there, or when even the smallest chip overflows it, the chips ride the identity row, where such seats show just their mark.
-  const headOverflows = chipSize === "pass" && shownChipWidth > headRoom
+  const headOverflows = shownChip.size === "pass" && shownChipWidth > headRoom
   const headChip = chipShown && !team && headRoom >= HEAD_CHIP_MIN && !headOverflows
   const bagReserve = seatBag ? trailingButtonSize + identityMetrics.gap : 0
   const chipRoom = headChip
@@ -673,7 +678,7 @@ export const LifeCard = memo(function LifeCard({
   // why: on short seats the chip steps down (TurnChipSize) instead of running into the commander grid, the pentagon, or the bag.
   useEffect(() => {
     if (!chipShown) {
-      setShownChipWidth(0)
+      setShownChip({ width: 0, size: "full" })
       setChipSize("full")
       return
     }
@@ -1118,7 +1123,9 @@ export const LifeCard = memo(function LifeCard({
               <View
                 testID={`turn-row-chip-seat-${seatNumber}`}
                 pointerEvents="box-none"
-                onLayout={({ nativeEvent: { layout } }) => setShownChipWidth(layout.width)}
+                onLayout={({ nativeEvent: { layout } }) =>
+                  setShownChip({ width: layout.width, size: chipSize })
+                }
                 style={$chipRow}
               >
                 {turnChips}
@@ -1132,7 +1139,9 @@ export const LifeCard = memo(function LifeCard({
               entering={lifeFadeDuration ? FadeIn.duration(HANDOFF_MS) : undefined}
               exiting={lifeFadeDuration ? FadeOut.duration(NAME_OUT_MS) : undefined}
               layout={cornerSlide}
-              onLayout={({ nativeEvent: { layout } }) => setShownChipWidth(layout.width)}
+              onLayout={({ nativeEvent: { layout } }) =>
+                setShownChip({ width: layout.width, size: chipSize })
+              }
               style={[$headChip, { top: headTop, right: headRight }]}
             >
               {turnChips}
