@@ -296,6 +296,13 @@ export const LifeCard = memo(function LifeCard({
   })
   const shownChipWidth = shownChip.width
   const [chipSize, setChipSize] = useState<TurnChipSize>("full")
+  const chipSlot = useRef<View>(null)
+  // why: a priority chip draws the same at "number" and "pass", so onLayout may never fire for that step; measuring on each step tags the width with the size shown.
+  useLayoutEffect(() => {
+    chipSlot.current?.measure((_x, _y, width) => {
+      if (width > 0) setShownChip({ width, size: chipSize })
+    })
+  }, [chipSize])
   const [stripBounds, setStripBounds] = useState<LayoutRectangle | null>(null)
 
   const [editorOpen, setEditorOpen] = useState(false)
@@ -1121,6 +1128,7 @@ export const LifeCard = memo(function LifeCard({
             ) : null}
             {chipShown && !headChip ? (
               <View
+                ref={chipSlot}
                 testID={`turn-row-chip-seat-${seatNumber}`}
                 pointerEvents="box-none"
                 onLayout={({ nativeEvent: { layout } }) =>
@@ -1134,6 +1142,7 @@ export const LifeCard = memo(function LifeCard({
           </Animated.View>
           {headChip ? (
             <Animated.View
+              ref={chipSlot}
               testID={`turn-corner-chip-seat-${seatNumber}`}
               pointerEvents="box-none"
               entering={lifeFadeDuration ? FadeIn.duration(HANDOFF_MS) : undefined}
