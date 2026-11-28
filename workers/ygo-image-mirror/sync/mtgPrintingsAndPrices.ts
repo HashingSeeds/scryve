@@ -5,6 +5,7 @@ import {
   compressScryfallImagePath,
   encodeFinishes,
   encodeRarity,
+  MANA_POOL_PRICE_COLUMN,
   MTG_PRICES_PATH,
   MTG_PRINTINGS_PATH,
   type MtgPricesPack,
@@ -20,6 +21,7 @@ import { mirrorOrigin } from "./index"
 
 const DEFAULT_CARDS_BULK_URL = `${SCRYFALL_BASE_URL}/bulk-data/default-cards`
 const CARD_KINGDOM_PRICELIST_URL = "https://api.cardkingdom.com/api/v2/pricelist"
+const MANA_POOL_SINGLES_URL = "https://manapool.com/api/v1/prices/singles"
 const MIN_PRINTINGS = 50_000
 const MIN_PRICES = 40_000
 
@@ -56,6 +58,8 @@ interface CardKingdomEntry {
   outOfStock?: boolean
   foilOutOfStock?: boolean
 }
+
+type ManaPoolEntry = [cents?: number, foilCents?: number, etchedCents?: number]
 
 async function defaultCardsBulkFile(fetcher: Fetch) {
   const response = await fetcher(DEFAULT_CARDS_BULK_URL, {
@@ -134,6 +138,39 @@ export async function fetchCardKingdomPrices(
   return byScryfallId
 }
 
+function lowerCents(current: number | undefined, value: unknown) {
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 0) return current
+  return current === undefined ? value : Math.min(current, value)
+}
+
+// why: Mana Pool's cart starts at Lightly Played or better in any finish, and its export lists only cards in stock, so a missing finish is one it has none of.
+export async function fetchManaPoolPrices(
+  fetcher: Fetch = fetch,
+): Promise<Map<string, ManaPoolEntry>> {
+  const response = await fetcher(MANA_POOL_SINGLES_URL, {
+    headers: { "User-Agent": "Scryve/1.0 (https://scryve.app)", "Accept": "application/json" },
+    signal: AbortSignal.timeout(120_000),
+  })
+  if (!response.ok) throw new Error(`Mana Pool prices failed with status ${response.status}`)
+  const payload = objectRecord(await response.json())
+  if (!Array.isArray(payload?.data)) throw new Error("Mana Pool prices are missing data array")
+  const byScryfallId = new Map<string, ManaPoolEntry>()
+  for (const item of payload.data) {
+    const record = objectRecord(item)
+    const scryfallId = record?.scryfall_id
+    if (typeof scryfallId !== "string" || !scryfallId) continue
+    const [cents, foilCents, etchedCents] = byScryfallId.get(scryfallId) ?? []
+    const entry: ManaPoolEntry = [
+      lowerCents(cents, record?.price_cents_lp_plus),
+      lowerCents(foilCents, record?.price_cents_lp_plus_foil),
+      lowerCents(etchedCents, record?.price_cents_lp_plus_etched),
+    ]
+    if (entry.some((value) => value !== undefined)) byScryfallId.set(scryfallId, entry)
+  }
+  if (byScryfallId.size === 0) throw new Error("Mana Pool prices returned no usable entries")
+  return byScryfallId
+}
+
 function printingImagePath(raw: Record<string, unknown>): string {
   const imageUris = objectRecord(raw.image_uris)
   const face = Array.isArray(raw.card_faces) ? objectRecord(raw.card_faces[0]) : null
@@ -152,13 +189,24 @@ function builderTitleKey(name: string) {
   return name.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase()
 }
 
-export async function buildMtgPrintingsAndPrices(fetcher: Fetch = fetch): Promise<{
+export async function buildMtgPrintingsAndPrices(
+  fetcher: Fetch = fetch,
+  report: (entry: Record<string, unknown>) => void = () => {},
+): Promise<{
   printingsPack: MtgPrintingsPack
   pricesPack: MtgPricesPack
 }> {
-  const [{ version, downloadUrl }, ckPrices] = await Promise.all([
+  const [{ version, downloadUrl }, ckPrices, mpPrices] = await Promise.all([
     defaultCardsBulkFile(fetcher),
     fetchCardKingdomPrices(fetcher),
+    // why: Mana Pool is one store in Buy missing, so an outage there ships the pack without its prices (the app then hides it) instead of holding back every other price.
+    fetchManaPoolPrices(fetcher).catch((error: unknown) => {
+      report({
+        event: "mana_pool_prices_failed",
+        error: error instanceof Error ? error.message : "Unknown error",
+      })
+      return new Map<string, ManaPoolEntry>()
+    }),
   ])
 
   const response = await fetcher(downloadUrl, {
@@ -223,6 +271,7 @@ export async function buildMtgPrintingsAndPrices(fetcher: Fetch = fetch): Promis
 
     const rawPrices = objectRecord(raw.prices)
     const ck = ckPrices.get(scryfallId)
+    const [mpCents, mpFoilCents, mpEtchedCents] = mpPrices.get(scryfallId) ?? []
     const tuple = trimPriceTuple([
       parsePriceCents(rawPrices?.usd),
       parsePriceCents(rawPrices?.usd_foil),
@@ -233,6 +282,9 @@ export async function buildMtgPrintingsAndPrices(fetcher: Fetch = fetch): Promis
       ck?.foilRetailCents,
       ck?.buylistCents,
       ck?.foilBuylistCents,
+      mpCents,
+      mpFoilCents,
+      mpEtchedCents,
     ])
     if (tuple) prices[scryfallId] = tuple
     if (ck?.outOfStock) ckOutOfStock.push(scryfallId)
@@ -288,12 +340,16 @@ export async function syncMtgPrintingsAndPrices(options: SyncOptions) {
   const minPrintings = options.minPrintings ?? MIN_PRINTINGS
   const minPrices = options.minPrices ?? MIN_PRICES
 
-  const { printingsPack, pricesPack } = await buildMtgPrintingsAndPrices(fetcher)
+  const { printingsPack, pricesPack } = await buildMtgPrintingsAndPrices(fetcher, report)
   const printingsJson = JSON.stringify(printingsPack)
   const pricesJson = JSON.stringify(pricesPack)
   const printingsGzip = gzipSync(printingsJson, { level: 9 })
   const pricesGzip = gzipSync(pricesJson, { level: 9 })
   const priceCount = Object.keys(pricesPack.prices).length
+  // why: installed clients read only the columns before Mana Pool's, so a pack padded with Mana Pool-only rows would replace their prices with fewer.
+  const legacyPriceCount = Object.values(pricesPack.prices).filter((tuple) =>
+    tuple.slice(0, MANA_POOL_PRICE_COLUMN).some((value) => value !== null),
+  ).length
 
   const result = {
     version: printingsPack.version,
@@ -311,8 +367,8 @@ export async function syncMtgPrintingsAndPrices(options: SyncOptions) {
       `Refusing to upload ${printingsPack.rows.length} printings; expected at least ${minPrintings}`,
     )
   }
-  if (priceCount < minPrices) {
-    throw new Error(`Refusing to upload ${priceCount} prices; expected at least ${minPrices}`)
+  if (legacyPriceCount < minPrices) {
+    throw new Error(`Refusing to upload ${legacyPriceCount} prices; expected at least ${minPrices}`)
   }
   if (options.dryRun) return result
 

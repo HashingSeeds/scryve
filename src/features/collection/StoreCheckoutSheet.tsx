@@ -20,17 +20,19 @@ import type { DeckOwnershipItem } from "./deckOwnership"
 import { PrintingList } from "./PrintingList"
 import {
   checkoutPrintings,
+  checkoutStores,
+  choosesPrinting,
   planStoreCheckout,
   storePrintingCents,
+  storeSells,
   STORES,
   type CheckoutLine,
   NO_PICKS,
   type PrintingPicks,
   type Store,
+  type StorePicks,
   type StoreCheckout,
 } from "./storeCheckout"
-
-const STORE_IDS = Object.keys(STORES) as Store[]
 
 function totalText(plan: StoreCheckout) {
   const total = formatCurrency(plan.totalCents, "USD")
@@ -60,21 +62,38 @@ export function StoreCheckoutSheet({
   visible: boolean
   game: string
   items: readonly DeckOwnershipItem[]
-  picks: PrintingPicks
-  onPicksChange: (picks: PrintingPicks) => void
+  picks: StorePicks
+  // why: takes an update, so a cart launch that resolves late clears its own store's picks without undoing picks made since.
+  onPicksChange: (update: (picks: StorePicks) => StorePicks) => void
   onOpenCard: (card: DeckCard) => void
   onClose: () => void
 }) {
   const { themed } = useAppTheme()
-  const [store, setStore] = useState<Store>("tcgplayer")
-  const [picking, setPicking] = useState<CheckoutLine>()
+  const [chosenStore, setStore] = useState<Store>("tcgplayer")
+  const [picking, setPicking] = useState<{ line: CheckoutLine; store: Store }>()
   // why: iOS can't present the card's sheet while this one is still dismissing, so the card opens once this one is gone.
   const cardToOpen = useRef<DeckCard>(undefined)
   const plans = useMemo(
-    () => (visible ? STORE_IDS.map((id) => planStoreCheckout(game, items, id, picks)) : []),
+    () =>
+      visible
+        ? checkoutStores(game).map((id) => planStoreCheckout(game, items, id, picks[id]))
+        : [],
     [visible, game, items, picks],
   )
-  const plan = plans.find((candidate) => candidate.store === store)
+  // why: a prices sync can drop Mana Pool while it's chosen, so the sheet falls back to the first store shown.
+  const plan = plans.find((candidate) => candidate.store === chosenStore) ?? plans[0]
+  const store = plan?.store ?? chosenStore
+  const pickingLine = picking?.store === store ? picking.line : undefined
+  const storePicks = picks[store] ?? NO_PICKS
+  const setStorePicks = (next: PrintingPicks) =>
+    onPicksChange((current) => ({ ...current, [store]: next }))
+  const pickerPrintings = pickingLine ? checkoutPrintings(game, pickingLine.item) : []
+  const pickerCents = new Map(
+    pickerPrintings.map((printing) => [
+      printing.printingId,
+      storePrintingCents(game, printing.printingId, store),
+    ]),
+  )
   const asOf = visible ? catalogPricesAsOf(game) : undefined
   // why: cards the store can't fill come first, so they show without scrolling.
   const lines = [...(plan?.lines ?? [])].sort(
@@ -102,7 +121,7 @@ export function StoreCheckoutSheet({
       }}
       testID="store-checkout-sheet"
     >
-      {picking ? (
+      {pickingLine ? (
         <View style={themed($container)}>
           <View style={themed($pickHeader)}>
             <TextAction
@@ -110,16 +129,18 @@ export function StoreCheckoutSheet({
               tx="common:back"
               onPress={() => setPicking(undefined)}
             />
-            <Text weight="medium" numberOfLines={1} style={$name} text={picking.item.name} />
+            <Text weight="medium" numberOfLines={1} style={$name} text={pickingLine.item.name} />
           </View>
           <PrintingList
             game={game}
-            printings={checkoutPrintings(game, picking.item)}
-            selectedPrintingId={picking.printing?.printingId}
-            disabled={(printing) => printing.tcgplayerId === undefined}
-            priceCents={(printing) => storePrintingCents(game, printing.printingId, "tcgplayer")}
+            printings={pickerPrintings}
+            selectedPrintingId={pickingLine.printing?.printingId}
+            disabled={(printing) =>
+              !storeSells(store, printing, pickerCents.get(printing.printingId))
+            }
+            priceCents={(printing) => pickerCents.get(printing.printingId)}
             onPick={(printing) => {
-              onPicksChange(new Map(picks).set(picking.item.cardId, printing.printingId))
+              setStorePicks(new Map(storePicks).set(pickingLine.item.cardId, printing.printingId))
               setPicking(undefined)
             }}
           />
@@ -148,26 +169,26 @@ export function StoreCheckoutSheet({
                 translate("decks:checkout.pricesFrom", {
                   date: formatDate(asOf, { month: "short", day: "numeric" }),
                 }),
-              store === "tcgplayer"
-                ? translate("decks:checkout.optimize", { store: STORES.tcgplayer })
+              choosesPrinting(store)
+                ? translate("decks:checkout.optimize", { store: STORES[store] })
                 : translate("decks:checkout.storePicks", { store: STORES[store] }),
             ])}
           />
-          {store === "tcgplayer" && (cheapestPicks.size > 0 || picks.size > 0) ? (
+          {choosesPrinting(store) && (cheapestPicks.size > 0 || storePicks.size > 0) ? (
             <View style={themed($printingActions)}>
               {cheapestPicks.size > 0 ? (
                 <TextAction
                   testID="store-checkout-all-cheapest"
                   tx="decks:checkout.allCheapest"
-                  onPress={() => onPicksChange(new Map([...picks, ...cheapestPicks]))}
+                  onPress={() => setStorePicks(new Map([...storePicks, ...cheapestPicks]))}
                 />
               ) : null}
-              {picks.size > 0 ? (
+              {storePicks.size > 0 ? (
                 <TextAction
                   testID="store-checkout-reset"
                   tx="decks:checkout.resetPrintings"
                   accessibilityHint={translate("decks:checkout.resetPrintingsHint")}
-                  onPress={() => onPicksChange(NO_PICKS)}
+                  onPress={() => setStorePicks(NO_PICKS)}
                 />
               ) : null}
             </View>
@@ -219,7 +240,7 @@ export function StoreCheckoutSheet({
                     style={themed($line)}
                     onPress={() => {
                       if (!problem) {
-                        setPicking(line)
+                        setPicking({ line, store })
                         return
                       }
                       cardToOpen.current = item.card
@@ -248,11 +269,11 @@ export function StoreCheckoutSheet({
                   card_count: plan.cardCount,
                   problem_count: problemCount,
                   estimate_cents: plan.totalCents,
-                  picked_count: store === "tcgplayer" ? picks.size : 0,
+                  picked_count: storePicks.size,
                 })
                 // why: a launch that fails keeps the picks for the next try.
                 void Linking.openURL(plan.url).then(
-                  () => onPicksChange(NO_PICKS),
+                  () => setStorePicks(NO_PICKS),
                   () => undefined,
                 )
                 onClose()

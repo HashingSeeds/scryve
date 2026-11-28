@@ -235,6 +235,54 @@ describe("planStoreCheckout", () => {
     expect(plan.lines.map(({ problem }) => problem)).toEqual([undefined, "not_sold"])
   })
 
+  it("sends Mana Pool each printing's set and number, and buys a deck printing it has none of as its cheapest in stock", () => {
+    catalogDb.replacePrices("mtg", [
+      price("sol-c21", "manapool", 140),
+      price("sol-c21", "manapool", 120, "foil"),
+      price("bolt-fdn", "manapool", 90),
+      price("tower", "tcgplayer", 30),
+    ])
+    const { items } = computeDeckOwnership("mtg", [
+      { name: "Sol Ring", oracleId: "ora-sol", scryfallId: "sol-cmm", quantity: 1 },
+      { name: "Lightning Bolt", oracleId: "ora-bolt", scryfallId: "bolt-fdn", quantity: 4 },
+      { name: "Command Tower", oracleId: "ora-tower", quantity: 1 },
+    ])
+    const plan = planStoreCheckout("mtg", items, "manapool")
+    const deckList = (url?: string) =>
+      Buffer.from(new URL(url ?? "").searchParams.get("deck") ?? "", "base64url").toString()
+
+    expect(plan.lines.map(({ printing, problem }) => [printing?.printingId, problem])).toEqual([
+      ["sol-c21", undefined],
+      ["bolt-fdn", undefined],
+      [undefined, "not_sold"],
+    ])
+    expect(plan.totalCents).toBe(120 + 4 * 90)
+    expect(deckList(plan.url)).toBe("1 Sol Ring (C21) 1\n4 Lightning Bolt (FDN) 1")
+  })
+
+  it("names every card by front face at Mana Pool, since set and number pick the printing", () => {
+    catalogDb.replacePrintings(
+      "mtg",
+      [
+        printing("fire-ice", "ora-fire-ice", "Fire // Ice", "mh2"),
+        printing("crypt", "ora-crypt", "Blood Crypt // Blood Crypt", "ecl"),
+      ],
+      "v2",
+    )
+    catalogDb.replacePrices("mtg", [
+      price("fire-ice", "manapool", 50),
+      price("crypt", "manapool", 900),
+    ])
+    const { items } = computeDeckOwnership("mtg", [
+      { name: "Fire // Ice", oracleId: "ora-fire-ice", quantity: 1 },
+      { name: "Blood Crypt // Blood Crypt", oracleId: "ora-crypt", quantity: 1 },
+    ])
+    const { url } = planStoreCheckout("mtg", items, "manapool")
+    expect(
+      Buffer.from(new URL(url ?? "").searchParams.get("deck") ?? "", "base64url").toString(),
+    ).toBe("1 Fire (MH2) 1\n1 Blood Crypt (ECL) 1")
+  })
+
   it("has no cart when the store can sell none of the missing cards", () => {
     const { items } = computeDeckOwnership("mtg", [{ name: "Sol Rnig", quantity: 1 }])
     expect(planStoreCheckout("mtg", items, "tcgplayer").url).toBeUndefined()

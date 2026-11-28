@@ -621,7 +621,7 @@ const decks = {
   checkout: {
     // A store's total when some cards have no price at that store: "$42.10 + 3 unpriced".
     totalUnpriced: "{{total}} + {{count}} unpriced",
-    // Beside a card the chosen store does not list or has none of in stock. {{store}} is TCGplayer or Card Kingdom.
+    // Beside a card the chosen store does not list or has none of in stock. {{store}} is TCGplayer, Mana Pool or Card Kingdom.
     notSold: "Not available at {{store}}",
     // Beside a card whose name matches no card in the catalog, often a typo from an import.
     unknownCard: "No card by this name",
@@ -631,11 +631,11 @@ const decks = {
     beforeShipping: "Before shipping",
     // Under the store totals: the day the prices were fetched, such as "Prices from Nov 27".
     pricesFrom: "Prices from {{date}}",
-    // Shown when TCGplayer is chosen: its cart matches the total only after the player optimizes it there. {{store}} is TCGplayer.
+    // Shown when TCGplayer or Mana Pool is chosen: its cart matches the total only after the player optimizes it there. {{store}} is TCGplayer or Mana Pool.
     optimize: "Optimize the {{store}} cart for this total",
     // Shown when Card Kingdom is chosen: its cart takes card names, so the store picks each printing. {{store}} is Card Kingdom.
     storePicks: "{{store}} picks the cheapest copy in stock",
-    // Action above the card list: sets every card in this order to its cheapest TCGplayer printing.
+    // Action above the card list: sets every card in this order to its cheapest printing at the chosen store.
     allCheapest: "Switch all to cheapest",
     // Action above the card list, shown after the player changes printings: goes back to the deck's printings.
     resetPrintings: "Reset",

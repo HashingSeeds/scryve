@@ -43,6 +43,9 @@ export interface MtgPrintingsPack {
 
 export type MtgPriceTuple = (number | null)[]
 
+// why: Mana Pool's three prices come after the nine columns installed clients read, so those clients ignore them.
+export const MANA_POOL_PRICE_COLUMN = 9
+
 export interface MtgPricesPack {
   version: string
   asOf: number
@@ -78,6 +81,9 @@ export interface DecodedPrice {
   ckFoilCents?: number
   ckBuylistCents?: number
   ckFoilBuylistCents?: number
+  mpCents?: number
+  mpFoilCents?: number
+  mpEtchedCents?: number
 }
 
 const SCRYFALL_IMAGE_PREFIX = "https://cards.scryfall.io/"
@@ -181,6 +187,9 @@ export function decodePriceTuple(printingId: string, tuple: MtgPriceTuple): Deco
     ckFoilCents: at(6),
     ckBuylistCents: at(7),
     ckFoilBuylistCents: at(8),
+    mpCents: at(MANA_POOL_PRICE_COLUMN),
+    mpFoilCents: at(MANA_POOL_PRICE_COLUMN + 1),
+    mpEtchedCents: at(MANA_POOL_PRICE_COLUMN + 2),
   }
 }
 

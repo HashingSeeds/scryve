@@ -546,7 +546,7 @@ export default {
     pricesFrom: "Precios del {{date}}",
     optimize: "Optimiza el carrito de {{store}} para este total",
     storePicks: "{{store}} elige la copia más barata disponible",
-    allCheapest: "Cambiar todas a la más barata",
+    allCheapest: "Cambiar todo a la opción más barata",
     resetPrintings: "Restablecer",
     resetPrintingsHint: "Vuelve a las ediciones del mazo",
     choosePrinting: "Elige la edición para este pedido",

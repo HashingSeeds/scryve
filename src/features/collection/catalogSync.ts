@@ -32,6 +32,7 @@ const META_SPLIT_CARD_IDS = "split_card_ids"
 const META_CK_OUT_OF_STOCK = "ck_out_of_stock"
 const META_PRICES_AS_OF = "prices_as_of"
 const META_CK_NAMES = "ck_names"
+const META_MANA_POOL_PRICED = "mana_pool_priced"
 
 export interface PrintingPriceSummary {
   retailCents?: number
@@ -153,6 +154,10 @@ export function catalogCardKingdomOutOfStock(game: string): Set<string> {
 export function catalogCardKingdomNames(game: string): Map<string, string> {
   const raw = catalogDb.getMeta(metaKey(game, META_CK_NAMES))
   return new Map(Object.entries(raw ? (JSON.parse(raw) as Record<string, string>) : {}))
+}
+
+export function catalogHasManaPoolPrices(game: string) {
+  return catalogDb.getMeta(metaKey(game, META_MANA_POOL_PRICED)) === "1"
 }
 
 export function catalogPricesAsOf(game: string): number | undefined {
@@ -317,11 +322,31 @@ async function fetchStaleCatalog(
             updatedAt,
           })
         }
+        for (const [finish, retailCents] of [
+          ["nonfoil", entry.mpCents],
+          ["foil", entry.mpFoilCents],
+          ["etched", entry.mpEtchedCents],
+        ] as const) {
+          if (retailCents === undefined) continue
+          rows.push({
+            game,
+            printingId: entry.printingId,
+            finish,
+            source: "manapool",
+            currency: "USD",
+            retailCents,
+            updatedAt,
+          })
+        }
       }
       if (rows.length === 0) throw new Error("Catalog prices pack is empty")
       await catalogDb.replacePricesAsync(game, rows)
       catalogDb.setMeta(metaKey(game, META_CK_OUT_OF_STOCK), JSON.stringify(pack.ckOutOfStock))
       catalogDb.setMeta(metaKey(game, META_CK_NAMES), JSON.stringify(pack.ckNames))
+      catalogDb.setMeta(
+        metaKey(game, META_MANA_POOL_PRICED),
+        rows.some((row) => row.source === "manapool") ? "1" : "0",
+      )
       catalogDb.setMeta(metaKey(game, META_PRICES_AS_OF), String(pack.asOf))
       if (response.etag) catalogDb.setMeta(metaKey(game, META_PRICES_ETAG), response.etag)
       pricesUpdated = true

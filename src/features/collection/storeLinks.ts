@@ -77,6 +77,22 @@ export function tcgplayerMassEntryUrl(
   return wrapAffiliateUrl(direct, tcgplayerAffiliateUrl(), useAffiliate)
 }
 
+// why: Mana Pool reads "4 Lightning Bolt (2X2) 117" as that printing, and samePrintings=1 opens its Exact tab so the cart keeps it. The list rides as base64url UTF-8, as its own page writes it.
+export function manaPoolDeckUrl(cards: readonly StoreCardInput[]): string {
+  const list = cards
+    .filter((card) => (card.quantity ?? 1) > 0)
+    .map((card) => {
+      const line = `${Math.max(1, Math.floor(card.quantity ?? 1))} ${card.name}`
+      return card.setCode && card.collectorNumber
+        ? `${line} (${card.setCode.toUpperCase()}) ${card.collectorNumber}`
+        : line
+    })
+    .join("\n")
+  const binary = Array.from(new TextEncoder().encode(list), (byte) => String.fromCharCode(byte))
+  const deck = btoa(binary.join("")).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "")
+  return `https://manapool.com/add-deck?samePrintings=1&deck=${deck}`
+}
+
 export function cardKingdomBuilderUrl(
   cards: readonly StoreCardInput[],
   options: { affiliate?: boolean } = {},

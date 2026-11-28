@@ -4,21 +4,42 @@ import type { CatalogPrice, CatalogPrinting } from "@/storage/catalogDbTypes"
 import {
   catalogCardKingdomNames,
   catalogCardKingdomOutOfStock,
+  catalogHasManaPoolPrices,
   catalogSplitCardIds,
   normalizePrintingName,
 } from "./catalogSync"
 import type { DeckOwnershipItem } from "./deckOwnership"
-import { cardKingdomBuilderUrl, tcgplayerMassEntryUrl, type StoreCardInput } from "./storeLinks"
+import {
+  cardKingdomBuilderUrl,
+  manaPoolDeckUrl,
+  tcgplayerMassEntryUrl,
+  type StoreCardInput,
+} from "./storeLinks"
 
-export const STORES = { tcgplayer: "TCGplayer", cardkingdom: "Card Kingdom" } as const
+export const STORES = {
+  tcgplayer: "TCGplayer",
+  manapool: "Mana Pool",
+  cardkingdom: "Card Kingdom",
+} as const
 export type Store = keyof typeof STORES
+
+// why: a catalog synced before Mana Pool joined the prices pack, or while its feed was down, has no Mana Pool prices and would list every card as not available there.
+export function checkoutStores(game: string) {
+  return (Object.keys(STORES) as Store[]).filter(
+    (store) => store !== "manapool" || catalogHasManaPoolPrices(game),
+  )
+}
+
+// why: Card Kingdom's builder takes names only and fills each with its cheapest copy in stock; the other stores' carts take the printing.
+export function choosesPrinting(store: Store) {
+  return store !== "cardkingdom"
+}
 
 export type CheckoutProblem = "unknown_card" | "not_sold"
 
 export type CheckoutLine = {
   item: DeckOwnershipItem
   problem?: CheckoutProblem
-  // why: only TCGplayer takes a printing; Card Kingdom's builder takes names and fills each with its cheapest copy in stock.
   printing?: CatalogPrinting
   cheapestPrintingId?: string
   unitCents?: number
@@ -28,6 +49,11 @@ export type CheckoutLine = {
 export type PrintingPicks = ReadonlyMap<string, string>
 
 export const NO_PICKS: PrintingPicks = new Map()
+
+// why: each store prices printings differently, so Switch all to cheapest at one store leaves the other's cart, and the deck's TCGplayer estimate, as they were.
+export type StorePicks = Readonly<Partial<Record<Store, PrintingPicks>>>
+
+export const NO_STORE_PICKS: StorePicks = {}
 
 export type StoreCheckout = {
   store: Store
@@ -80,11 +106,16 @@ export function checkoutPrintings(game: string, item: DeckOwnershipItem) {
   return chosen ? [chosen] : []
 }
 
+// why: TCGplayer lists a printing it has a product id for, priced or not; the others list what they have in stock, which is what they price.
+export function storeSells(store: Store, printing: CatalogPrinting, cents: number | undefined) {
+  return store === "tcgplayer" ? printing.tcgplayerId !== undefined : cents !== undefined
+}
+
 export function storePrintingCents(game: string, printingId: string, store: Store) {
   return storePrice(catalogDb.getPricesForPrinting(game, printingId), store, new Set())
 }
 
-// why: Mass Entry rejects the whole list over one name it doesn't know (new precon cards), but takes TCGplayer product ids, so TCGplayer gets the chosen printing's id. Card Kingdom's builder takes names only.
+// why: Mass Entry rejects the whole list over one name it doesn't know (new precon cards), but takes TCGplayer product ids, so TCGplayer gets the chosen printing's id. Mana Pool gets its set and number.
 export function planStoreCheckout(
   game: string,
   items: readonly DeckOwnershipItem[],
@@ -105,8 +136,8 @@ export function planStoreCheckout(
     store === "cardkingdom" ? catalogCardKingdomNames(game) : new Map()
   const price = (printing: CatalogPrinting) =>
     storePrice(prices.get(printing.printingId), store, outOfStock)
-  const sold = (printing: CatalogPrinting) =>
-    store === "tcgplayer" ? printing.tcgplayerId !== undefined : price(printing) !== undefined
+  const sold = (printing: CatalogPrinting) => storeSells(store, printing, price(printing))
+  const picksPrinting = choosesPrinting(store)
 
   const cart: StoreCardInput[] = []
   let totalCents = 0
@@ -117,17 +148,23 @@ export function planStoreCheckout(
     const listed = printings.filter(sold)
     if (listed.length === 0) return { item, problem: "not_sold" }
     const cardId = listed[0].cardId
-    const cheapest = store === "tcgplayer" ? cheapestPrinting(listed, price) : undefined
+    const cheapest = picksPrinting ? cheapestPrinting(listed, price) : undefined
     const wanted = picks.get(item.cardId) ?? item.printingId
-    const printing =
-      store === "tcgplayer"
-        ? (listed.find((entry) => entry.printingId === wanted) ?? cheapest ?? listed[0])
-        : undefined
+    const printing = picksPrinting
+      ? (listed.find((entry) => entry.printingId === wanted) ?? cheapest ?? listed[0])
+      : undefined
     const priced = (printing ? [printing] : listed).flatMap((entry) => price(entry) ?? [])
     const unitCents = priced.length > 0 ? Math.min(...priced) : undefined
     cart.push(
       printing
-        ? { name: item.name, quantity: item.missing, tcgplayerId: printing.tcgplayerId }
+        ? {
+            // why: Mana Pool finds every layout by front face plus set and number, and rejects Scryfall's full name for reversible cards (Blood Crypt // Blood Crypt).
+            name: printing.name.split(" // ")[0],
+            quantity: item.missing,
+            tcgplayerId: printing.tcgplayerId,
+            setCode: printing.setCode,
+            collectorNumber: printing.collectorNumber,
+          }
         : {
             name: ckNames.get(cardId) ?? storeCardName(item.name, splitCards.has(cardId)),
             quantity: item.missing,
@@ -144,6 +181,8 @@ export function planStoreCheckout(
       ? undefined
       : store === "tcgplayer"
         ? tcgplayerMassEntryUrl(cart)
-        : cardKingdomBuilderUrl(cart)
+        : store === "manapool"
+          ? manaPoolDeckUrl(cart)
+          : cardKingdomBuilderUrl(cart)
   return { store, lines, cardCount, totalCents, unpricedCount, url }
 }

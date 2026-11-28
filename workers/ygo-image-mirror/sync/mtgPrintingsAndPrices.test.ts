@@ -4,7 +4,7 @@ import { syncMtgPrintingsAndPrices } from "./mtgPrintingsAndPrices"
 import { decodeMtgPricesPack, decodeMtgPrintingsPack } from "../../../convex/lib/cardPricing"
 
 describe("MTG printings and prices sync", () => {
-  it("joins Scryfall default-cards and Card Kingdom pricelist and uploads both packs", async () => {
+  it("joins Scryfall default-cards, Card Kingdom and Mana Pool prices and uploads both packs", async () => {
     const bulkJsonl = [
       JSON.stringify({
         id: "scry-sol-1",
@@ -99,6 +99,21 @@ describe("MTG printings and prices sync", () => {
           ],
         })
       }
+      if (url.includes("manapool.com")) {
+        return Response.json({
+          meta: { as_of: "2026-11-24T10:00:00Z" },
+          data: [
+            {
+              scryfall_id: "scry-sol-1",
+              price_cents: 120,
+              price_cents_lp_plus: 189,
+              price_cents_lp_plus_foil: null,
+            },
+            { scryfall_id: "scry-sol-1", price_cents_lp_plus: 175, price_cents_lp_plus_foil: 410 },
+            { scryfall_id: null, price_cents_lp_plus: 99 },
+          ],
+        })
+      }
       if (init?.method === "PUT") {
         uploads.set(url, new Uint8Array(init.body as Uint8Array))
         return Response.json({ ok: true })
@@ -155,6 +170,9 @@ describe("MTG printings and prices sync", () => {
         ckFoilCents: 599,
         ckBuylistCents: 110,
         ckFoilBuylistCents: 250,
+        mpCents: 175,
+        mpFoilCents: 410,
+        mpEtchedCents: undefined,
       },
     ])
   })
@@ -189,6 +207,9 @@ describe("MTG printings and prices sync", () => {
       if (url.includes("api.cardkingdom.com")) {
         return Response.json({ data: [] })
       }
+      if (url.includes("manapool.com")) {
+        return Response.json({ data: [{ scryfall_id: "scry-sol-1", price_cents_lp_plus: 175 }] })
+      }
       if (init?.method === "PUT") {
         uploads.push(url)
         return Response.json({ ok: true })
@@ -207,5 +228,82 @@ describe("MTG printings and prices sync", () => {
       }),
     ).rejects.toThrow("Card Kingdom pricelist")
     expect(uploads).toEqual([])
+  })
+
+  describe("Mana Pool", () => {
+    const bulkJsonl = ["sol", "tower"]
+      .map((card) =>
+        JSON.stringify({
+          id: `scry-${card}`,
+          oracle_id: `ora-${card}`,
+          name: card,
+          set: "cmm",
+          collector_number: "1",
+          finishes: ["nonfoil"],
+          layout: "normal",
+          prices: card === "sol" ? { usd: "1.99" } : {},
+        }),
+      )
+      .join("\n")
+
+    function storeFetch(manaPool: () => Response) {
+      const uploads: string[] = []
+      const mockFetch: typeof fetch = jest.fn(async (input, init) => {
+        const url = typeof input === "string" ? input : input.toString()
+        if (url.endsWith("/bulk-data/default-cards")) {
+          return Response.json({
+            updated_at: "2026-11-24T10:00:00Z",
+            jsonl_download_uri: "https://data.scryfall.io/default-cards.jsonl.gz",
+          })
+        }
+        if (url === "https://data.scryfall.io/default-cards.jsonl.gz") {
+          return new Response(gzipSync(bulkJsonl))
+        }
+        if (url.includes("api.cardkingdom.com")) {
+          return Response.json({ data: [{ scryfall_id: "scry-sol", price_retail: "2.49" }] })
+        }
+        if (url.includes("manapool.com")) return manaPool()
+        if (init?.method === "PUT") {
+          uploads.push(url)
+          return Response.json({ ok: true })
+        }
+        throw new Error(`Unexpected fetch: ${url}`)
+      })
+      return { mockFetch, uploads }
+    }
+
+    it("uploads the packs without Mana Pool prices when its export fails", async () => {
+      const { mockFetch, uploads } = storeFetch(() => new Response(null, { status: 503 }))
+      const report = jest.fn()
+      await syncMtgPrintingsAndPrices({
+        mirrorBaseUrl: "https://preview.example",
+        mirrorToken: "secret-token",
+        minPrintings: 1,
+        minPrices: 1,
+        fetch: mockFetch,
+        report,
+      })
+      expect(uploads).toHaveLength(2)
+      expect(report).toHaveBeenCalledWith(
+        expect.objectContaining({ event: "mana_pool_prices_failed" }),
+      )
+    })
+
+    it("counts only prices installed clients read toward the upload minimum", async () => {
+      const { mockFetch, uploads } = storeFetch(() =>
+        Response.json({ data: [{ scryfall_id: "scry-tower", price_cents_lp_plus: 30 }] }),
+      )
+      await expect(
+        syncMtgPrintingsAndPrices({
+          mirrorBaseUrl: "https://preview.example",
+          mirrorToken: "secret-token",
+          minPrintings: 1,
+          minPrices: 2,
+          fetch: mockFetch,
+          report: () => {},
+        }),
+      ).rejects.toThrow("Refusing to upload 1 prices")
+      expect(uploads).toEqual([])
+    })
   })
 })
