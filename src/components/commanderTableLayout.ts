@@ -102,7 +102,8 @@ const SPLIT_CORNER =
 /** why: partners split their seat's cell along its longer side, first commander first, and the half that keeps the cell's top-right corner keeps its notch. A notched cell splits along a side long enough to leave that half room for the notch. */
 export function partnerHalves(cell: TableTile): readonly [TableTile, TableTile] {
   const fits = (side: number) => !cell.notched || side >= SPLIT_CORNER
-  const across = fits(cell.width) && (cell.width >= cell.height || !fits(cell.height))
+  const longer = cell.width >= cell.height
+  const across = fits(cell.width) === fits(cell.height) ? longer : fits(cell.width)
   const half = ((across ? cell.width : cell.height) - TABLE_GAP) / 2
   const at = (slot: 0 | 1): TableTile => ({
     ...cell,
@@ -151,13 +152,16 @@ export function commanderTableFrame({
   const sideways = Math.abs(rotation) === 90
   let readerWidth = run(smallest("u0", "u1"))
   let readerHeight = run(smallest("v0", "v1"))
-  // why: the corner cell grows along whichever side costs less until a partner pair can split it.
+  // why: the corner cell grows along whichever side costs less and still fits the safe area, until a partner pair can split it.
   const corner = spans.find(({ u1, v0 }) => u1 > 0.999 && v0 < 0.001)
   if (corner) {
+    const room = sideways ? { width: safe.height, height: safe.width } : safe
     const wide = Math.max(readerWidth, run(corner.u1 - corner.u0, SPLIT_CORNER))
     const tall = Math.max(readerHeight, run(corner.v1 - corner.v0, SPLIT_CORNER))
-    if (wide - readerWidth <= tall - readerHeight) readerWidth = wide
-    else readerHeight = tall
+    const wideFits = wide <= room.width
+    const tallFits = tall <= room.height
+    if (wideFits && (!tallFits || wide - readerWidth <= tall - readerHeight)) readerWidth = wide
+    else if (tallFits) readerHeight = tall
   }
   const needWidth = sideways ? readerHeight : readerWidth
   const needHeight = sideways ? readerWidth : readerHeight

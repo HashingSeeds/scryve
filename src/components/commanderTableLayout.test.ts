@@ -84,6 +84,19 @@ describe("commanderTableFrame", () => {
   })
 })
 
+describe("commanderTableFrame corner growth", () => {
+  it("grows the corner cell along the side the safe area has room for", () => {
+    // why: 280 wide can't take a splittable corner column, so the table grows tall instead.
+    const narrow = { x: 0, y: 0, width: 280, height: 600 }
+    const tiny = { x: 0, y: 0, width: 100, height: 60 }
+    const { rect } = commanderTableFrame({ seat: tiny, safe: narrow, rotation: 0, seats })
+    const cells = commanderTableCells({ seats, rotation: 0, ...rect })
+    const notched = partnerHalves(cells.find((cell) => cell.notched)!).find((half) => half.notched)!
+    expect(rect.width).toBeLessThanOrEqual(280)
+    expect(Math.max(notched.width, notched.height)).toBeGreaterThanOrEqual(64)
+  })
+})
+
 describe("notchClearance", () => {
   const tile = { playerId: ids[1], x: 0, y: 0, notched: true }
   it("keeps the notched tile's content in the larger strip the notch leaves", () => {
