@@ -65,7 +65,7 @@ function cheapestPrinting(
   price: (printing: CatalogPrinting) => number | undefined,
 ) {
   const priced = listed.filter((printing) => price(printing) !== undefined)
-  if (priced.length === 0) return listed[0]
+  if (priced.length === 0) return undefined
   return priced.reduce((cheapest, printing) =>
     (price(printing) ?? 0) < (price(cheapest) ?? 0) ? printing : cheapest,
   )
@@ -119,7 +119,10 @@ export function planStoreCheckout(
     const cardId = listed[0].cardId
     const cheapest = store === "tcgplayer" ? cheapestPrinting(listed, price) : undefined
     const wanted = picks.get(item.cardId) ?? item.printingId
-    const printing = cheapest && (listed.find((entry) => entry.printingId === wanted) ?? cheapest)
+    const printing =
+      store === "tcgplayer"
+        ? (listed.find((entry) => entry.printingId === wanted) ?? cheapest ?? listed[0])
+        : undefined
     const priced = (printing ? [printing] : listed).flatMap((entry) => price(entry) ?? [])
     const unitCents = priced.length > 0 ? Math.min(...priced) : undefined
     cart.push(

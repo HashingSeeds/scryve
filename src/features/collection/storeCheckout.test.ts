@@ -128,6 +128,16 @@ describe("planStoreCheckout", () => {
     ).toBe(500)
   })
 
+  it("offers no cheapest printing for a card none of whose printings has a price", () => {
+    catalogDb.replacePrices("mtg", [])
+    const { items } = computeDeckOwnership("mtg", [
+      { name: "Sol Ring", oracleId: "ora-sol", scryfallId: "sol-c21", quantity: 1 },
+    ])
+    const [line] = planStoreCheckout("mtg", items, "tcgplayer").lines
+    expect(line.printing?.printingId).toBe("sol-c21")
+    expect(line.cheapestPrintingId).toBeUndefined()
+  })
+
   it("buys a deck printing TCGplayer doesn't list as the cheapest one it does", () => {
     const { items } = computeDeckOwnership("mtg", [
       { name: "Sol Ring", oracleId: "ora-sol", scryfallId: "sol-promo", quantity: 1 },
