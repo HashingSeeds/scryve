@@ -545,25 +545,33 @@ export default {
   },
   search: {
     placeholder: {
-      all: "카드, 규칙, 덱, 코드 검색",
+      all: "무엇이든 검색",
       cards: "카드 검색",
       rules: "규칙 검색",
+      settings: "설정 검색",
     },
-    scope: {
+    tab: {
+      all: "전체",
       cards: "카드",
       rules: "규칙",
+      settings: "설정",
     },
-    scopeOn: "{{scope}} ✕",
     tag: {
-      game: "게임",
       card: "카드",
       rule: "규칙",
       deck: "덱",
+      setting: "설정",
       goTo: "이동",
     },
-    join: "{{code}} 참가",
     nothing: "“{{query}}” 검색 결과 없음",
     openRules: "규칙 열기",
+    scanCard: "카드 스캔",
+    collection: "컬렉션",
+    fullRules: "전체 규칙",
+    on: "켜짐",
+    off: "꺼짐",
+    players: "플레이어",
+    startingCounter: "시작 {{counter}}",
   },
   gameSheet: {
     newGame: "새 게임 시작",

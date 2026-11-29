@@ -5,6 +5,7 @@ import { useAccountEntry } from "@/features/auth/useAccountEntry"
 import { ConnectedGate } from "@/features/connected/ConnectedGate"
 import { GameToast } from "@/features/game/GameToast"
 import { rulesHref } from "@/features/rules/gameRules"
+import { settingsHref } from "@/features/settings/settingsItems"
 import { translate } from "@/i18n/translate"
 import { ConnectedBoardScreen } from "@/screens/ConnectedBoardScreen"
 
@@ -46,7 +47,7 @@ export default function ConnectedGameRoute() {
         onHistory={() => router.push({ pathname: "/history", params: { source: "connected" } })}
         onRules={(system, rule) => router.push(rulesHref(system, rule))}
         onDecks={() => router.push("/connected/decks")}
-        onSettings={() => router.push("/settings")}
+        onSettings={(item) => router.push(settingsHref(item))}
         onSupport={() => router.push("/support")}
         accountEntry={account.accountEntry}
         onAccount={account.onAccount}

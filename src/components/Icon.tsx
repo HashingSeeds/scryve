@@ -154,6 +154,12 @@ const glyphRegistry = {
     </>
   ),
   plus: () => <Path d="M12 5v14M5 12h14" />,
+  search: () => (
+    <>
+      <Circle cx={11} cy={11} r={7} />
+      <Path d="m20 20-3.5-3.5" />
+    </>
+  ),
   minus: () => <Path d="M5 12h14" />,
   pencil: () => (
     <>

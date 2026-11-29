@@ -151,7 +151,7 @@ describe("CurrentGameScreen", () => {
     expect(view.getByTestId("setup-button")).toBeTruthy()
     expect(view.getByTestId("decks-button")).toBeTruthy()
     expect(view.getByTestId("end-game-button")).toBeTruthy()
-    expect(view.getByTestId("board-search-go-history")).toBeTruthy()
+    expect(view.getByTestId("board-search-tab-all")).toBeTruthy()
   })
 
   it("hides the seats from screen readers and touch while the menu is open", () => {

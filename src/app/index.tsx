@@ -15,6 +15,7 @@ import { localGameRepository, type LocalSettings } from "@/features/game/localPe
 import { settingsForWhatYouPlay } from "@/features/game/whatYouPlay"
 import { lanPlayAvailable, savedHostedGame } from "@/features/lan/lanAvailability"
 import { rulesHref } from "@/features/rules/gameRules"
+import { settingsHref } from "@/features/settings/settingsItems"
 import { restartIntoNewestUpdate } from "@/features/updates/appUpdate"
 import { updateFromStore, useStoreUpdate } from "@/features/updates/storeUpdate"
 import { translate } from "@/i18n/translate"
@@ -216,7 +217,7 @@ export default function Index() {
         onHistory={() => router.push("/history")}
         onRules={(system, rule) => router.push(rulesHref(system, rule))}
         onSetup={() => router.push("/game/new")}
-        onSettings={() => router.push("/settings")}
+        onSettings={(item) => router.push(settingsHref(item))}
         onSupport={() => router.push("/support")}
         onAccount={account.onAccount}
         accountEntry={account.accountEntry}

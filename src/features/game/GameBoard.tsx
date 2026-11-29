@@ -19,6 +19,7 @@ import { Text } from "@/components/Text"
 import { gameRules } from "@/features/rules/gameRules"
 import { prefetchLocalCards } from "@/features/rules/localCards"
 import { prefetchRules } from "@/features/rules/rulesSource"
+import type { OpenSettings } from "@/features/settings/settingsItems"
 import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
 import type { ThemedStyle } from "@/theme/types"
@@ -71,7 +72,7 @@ export interface BoardChromeOptions {
   onRules?: (system: SystemId, ruleId?: string) => void
   onDecks?: () => void
   onHistory?: () => void
-  onSettings?: () => void
+  onSettings?: OpenSettings
   onSupport?: () => void
   onAccount?: () => void
 }
