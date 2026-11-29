@@ -495,10 +495,26 @@ describe("CurrentGameScreen", () => {
     fireEvent.press(view.getByTestId("life-seat-2-1"))
     act(() => repository.saveChessMinutes(30))
     expect(repository.loadActiveGame()?.turn?.bank?.ms).toBe(30 * 60_000)
+    act(() => repository.saveChessMinutes(undefined))
+    expect(repository.loadActiveGame()?.turn?.bank).toBeUndefined()
+    act(() => repository.saveChessMinutes(30))
 
     fireEvent.press(view.getByTestId("turn-chip-pass-1"))
     act(() => repository.saveChessMinutes(10))
     expect(repository.loadActiveGame()?.turn?.bank?.ms).toBe(30 * 60_000)
+  })
+
+  it("keeps the bank a resumed turn one saved", () => {
+    const repository = turnsOn()
+    repository.saveChessMinutes(20)
+    const view = renderGame(game(), repository)
+    layoutSeats(view)
+    fireEvent.press(view.getByTestId("dice-chip-1-claim"))
+    fireEvent.press(view.getByTestId("life-seat-2-1"))
+    view.unmount()
+    repository.saveChessMinutes(30)
+    renderGame(repository.loadActiveGame()!, repository)
+    expect(repository.loadActiveGame()?.turn?.bank?.ms).toBe(20 * 60_000)
   })
 
   it("pauses from the clock side of the chess chip and lets another seat claim priority", () => {

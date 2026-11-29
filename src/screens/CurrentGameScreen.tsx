@@ -322,13 +322,16 @@ export function CurrentGameScreen({
     shape: player.shape,
   }))
   const { passTurn, setTurn, undoTurn, setBank, startTurn } = runtime
-  // why: the Game sheet can change the bank during turn one, so a bank of another size is replaced, not kept.
+  // why: a clock picked in the Game sheet during turn one replaces that turn's bank, while a bank a resumed game saved stays.
+  const chessShown = useRef(chessMinutes)
   useEffect(() => {
-    const bankMs = (chessMinutes ?? 0) * 60_000
-    if (!bankMs || !turn || turn.number !== 1 || turn.bank?.ms === bankMs) return
-    const applying = `${turn.operationId}:${bankMs}`
-    if (chessAppliedTo.current === applying) return
-    chessAppliedTo.current = applying
+    const picked = chessShown.current !== chessMinutes
+    chessShown.current = chessMinutes
+    if (!turn || turn.number !== 1) return
+    const bankMs = chessMinutes ? chessMinutes * 60_000 : undefined
+    if (picked ? turn.bank?.ms === bankMs : turn.bank || !bankMs) return
+    if (!picked && chessAppliedTo.current === turn.operationId) return
+    chessAppliedTo.current = turn.operationId
     setBank(turn.playerId, bankMs)
   }, [chessMinutes, turn, setBank])
   const { turnGroups } = runtime.game

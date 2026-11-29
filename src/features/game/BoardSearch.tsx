@@ -189,22 +189,24 @@ export function BoardSearch({
         clearable
       />
       <View style={themed($row)}>
-        {SCOPES.filter((each) => each !== "cards" || hasCards).map((each) => (
-          <ChoiceButton
-            key={each}
-            testID={`board-search-scope-${each}`}
-            text={
-              scope === each
-                ? translate("board:search.scopeOn", {
-                    scope: translate(`board:search.scope.${each}`),
-                  })
-                : translate(`board:search.scope.${each}`)
-            }
-            compact
-            selected={scope === each}
-            onPress={() => chooseScope(each)}
-          />
-        ))}
+        {SCOPES.filter((each) => (each === "cards" ? hasCards : each !== "rules" || rules)).map(
+          (each) => (
+            <ChoiceButton
+              key={each}
+              testID={`board-search-scope-${each}`}
+              text={
+                scope === each
+                  ? translate("board:search.scopeOn", {
+                      scope: translate(`board:search.scope.${each}`),
+                    })
+                  : translate(`board:search.scope.${each}`)
+              }
+              compact
+              selected={scope === each}
+              onPress={() => chooseScope(each)}
+            />
+          ),
+        )}
       </View>
       {searching ? null : (
         <View style={themed($row)}>

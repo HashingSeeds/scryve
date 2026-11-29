@@ -153,6 +153,22 @@ describe("BoardSearch", () => {
     expect(screen.getByTestId("board-search-row-join-hint")).toBeTruthy()
   })
 
+  it("offers no Cards or Rules scope on a board without a game", () => {
+    render(
+      <ThemeProvider initialContext="dark">
+        <BoardSearch
+          system={undefined}
+          go={go}
+          onLeave={onLeave}
+          onSearchingChange={onSearchingChange}
+        />
+      </ThemeProvider>,
+    )
+    expect(screen.queryByTestId("board-search-scope-cards")).toBeNull()
+    expect(screen.queryByTestId("board-search-scope-rules")).toBeNull()
+    expect(screen.getByTestId("board-search-scope-join")).toBeTruthy()
+  })
+
   it("offers no Cards scope and a rules link for a game without offline rules", () => {
     renderSearch("pokemon")
     expect(screen.queryByTestId("board-search-scope-cards")).toBeNull()
