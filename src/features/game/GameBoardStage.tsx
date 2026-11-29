@@ -229,6 +229,7 @@ function PinnedGameBoardStage({
             {overlays ? (
               <GameMenuCluster
                 open={menu.open}
+                searching={menu.searching}
                 anchor={boardAnchor}
                 holderAnchor={holderAnchor}
                 holderHeight={holderAngle % 180 === 0 ? height : width}

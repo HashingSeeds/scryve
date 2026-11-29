@@ -12,6 +12,8 @@ onFlowStart:
     id: "game-menu-button"
 - tapOn:
     id: "setup-button"
+- tapOn:
+    id: "game-sheet-new-game"
 - assertVisible: "New game"
 - tapOn:
     id: "player-count-6"

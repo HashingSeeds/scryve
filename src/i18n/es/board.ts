@@ -576,7 +576,6 @@ export default {
     game: "Juego",
     history: "Historial",
     log: "Registro",
-    rules: "Reglas",
     connect: "Conectar",
     end: "Terminar",
     closeDice: "Cerrar dados",
@@ -587,6 +586,35 @@ export default {
     collapses: "Contrae los controles de la partida",
     expands: "Expande los controles de la partida",
     actionWithDetail: "{{label}}, {{detail}}",
+  },
+  search: {
+    placeholder: {
+      all: "Buscar cartas, reglas, mazos, un código",
+      cards: "Buscar cartas",
+      rules: "Buscar reglas",
+      join: "Código de partida, como {{example}}",
+    },
+    scope: {
+      cards: "Cartas",
+      rules: "Reglas",
+      join: "Unirse",
+    },
+    scopeOn: "{{scope}} ✕",
+    tag: {
+      game: "Juego",
+      card: "Carta",
+      rule: "Regla",
+      deck: "Mazo",
+      goTo: "Ir a",
+    },
+    join: "Unirse a {{code}}",
+    joinHint: "Seis letras de la pantalla del anfitrión, o escanea su QR con la cámara.",
+    nothing: "Sin resultados para «{{query}}»",
+    openRules: "Abrir las reglas",
+  },
+  gameSheet: {
+    newGame: "Empezar partida nueva",
+    close: "Cerrar opciones de la partida",
   },
   turn: {
     start: "Iniciar",

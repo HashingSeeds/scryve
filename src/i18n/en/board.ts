@@ -701,7 +701,6 @@ const board = {
     history: "History",
     // This game's list of life changes, opened from the game menu. Not the app's History of past games.
     log: "Log",
-    rules: "Rules",
     // Turns this local game into a connected game. Not sign in.
     connect: "Connect",
     // fr: An action, not a label: "Terminer", never Fin.
@@ -714,6 +713,46 @@ const board = {
     collapses: "Collapses the game controls",
     expands: "Expands the game controls",
     actionWithDetail: "{{label}}, {{detail}}",
+  },
+  // The search field in the open game menu, with its scope buttons and result rows.
+  search: {
+    placeholder: {
+      all: "Search cards, rules, decks, a code",
+      cards: "Search cards",
+      rules: "Search rules",
+      // A game code is 6 letters or numbers shown on the host's screen. {{example}} is a sample code.
+      join: "Join code, like {{example}}",
+    },
+    // Scope buttons under the search field. Each narrows the search to one kind of result. Very short.
+    scope: {
+      cards: "Cards",
+      rules: "Rules",
+      // Join someone else's game with a code. A verb.
+      join: "Join",
+    },
+    // The active scope button, as in "Cards ✕". Tapping it returns to searching everything.
+    scopeOn: "{{scope}} ✕",
+    // Short tag at the start of each result row, naming what kind of result it is. Very short.
+    tag: {
+      game: "Game",
+      card: "Card",
+      rule: "Rule",
+      deck: "Deck",
+      // The row opens another screen of the app, as in "Go to: History".
+      goTo: "Go to",
+    },
+    // A result row that joins the game with this code, as in "Join JSA7PU".
+    join: "Join {{code}}",
+    joinHint: "Six letters from the host's screen, or scan their QR with your camera.",
+    nothing: "Nothing for “{{query}}”",
+    // A result row for games whose rules live on the publisher's website.
+    openRules: "Open the rules",
+  },
+  // The local board's Game sheet, opened from the game menu.
+  gameSheet: {
+    // Leaves this game for setup, where players and life are chosen.
+    newGame: "Start new game",
+    close: "Close game options",
   },
   turn: {
     // On the active player's turn chip, before their turn clock starts. Tapping starts it. Very short.

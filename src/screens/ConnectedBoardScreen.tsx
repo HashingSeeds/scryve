@@ -1042,27 +1042,25 @@ const ConnectedBoardReady = memo(function ConnectedBoardReady({
             ),
           }),
     },
-    petals: [
-      {
-        kind: "players",
-        label: translate("connected:board.menu.players"),
-        onPress: () => setOverlay("players"),
-      },
-      leave
-        ? {
-            kind: "end-game",
-            label: translate("connected:board.menu.leave"),
-            onPress: leave.open,
-          }
-        : {
-            kind: "end-game",
-            label: translate("connected:board.menu.end"),
-            detail: canEnd && finishBlocker ? translate(finishBlocker.petal) : undefined,
-            blocked: canEnd && Boolean(finishBlocker),
-            disabled: !canEnd,
-            onPress: finish.open,
-          },
-    ],
+    game: {
+      kind: "setup",
+      label: translate("board:menu.game"),
+      onPress: () => setOverlay("players"),
+    },
+    end: leave
+      ? {
+          kind: "end-game",
+          label: translate("connected:board.menu.leave"),
+          onPress: leave.open,
+        }
+      : {
+          kind: "end-game",
+          label: translate("connected:board.menu.end"),
+          detail: canEnd && finishBlocker ? translate(finishBlocker.petal) : undefined,
+          blocked: canEnd && Boolean(finishBlocker),
+          disabled: !canEnd,
+          onPress: finish.open,
+        },
     attack,
     signal: boardSyncMenuSignal(syncSignal),
     statusLine:
@@ -1079,6 +1077,7 @@ const ConnectedBoardReady = memo(function ConnectedBoardReady({
             }
           : undefined,
     accountEntry,
+    ownerId: cloud ? ownerId : undefined,
     onRules,
     onDecks,
     onHistory,

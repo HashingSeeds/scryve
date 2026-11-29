@@ -93,7 +93,6 @@ export interface CurrentGameScreenProps {
   onHistory?: () => void
   onRules?: (system: SystemId, ruleId?: string) => void
   onSetup?: () => void
-  onConnect?: () => void
   onPhoneSeat?: (game: LocalGame, playerId: PlayerId) => void
   onSettings?: () => void
   onSupport?: () => void
@@ -113,7 +112,6 @@ export function CurrentGameScreen({
   onHistory,
   onRules,
   onSetup,
-  onConnect,
   onPhoneSeat,
   onSettings,
   onSupport,
@@ -238,26 +236,22 @@ export function CurrentGameScreen({
             ),
           }),
     },
-    petals: [
-      {
-        kind: "setup",
-        label: translate("board:menu.game"),
-        disabled: !onSetup,
-        onPress: () => onSetup?.(),
+    game: {
+      turnsStore,
+      onNewGame: onSetup,
+      // why: a clock picked here during turn one replaces that turn's bank; later turns keep theirs until the next game.
+      onChessChange: (minutes) => {
+        const current = runtime.game.turn
+        const bankMs = minutes ? minutes * 60_000 : undefined
+        if (current?.number === 1 && current.bank?.ms !== bankMs)
+          runtime.setBank(current.playerId, bankMs)
       },
-      isFresh
-        ? {
-            kind: "connect",
-            label: translate("board:menu.connect"),
-            disabled: !onConnect,
-            onPress: () => onConnect?.(),
-          }
-        : {
-            kind: "end-game",
-            label: translate("board:menu.end"),
-            onPress: () => setEndSource("game_menu"),
-          },
-    ],
+    },
+    end: {
+      kind: "end-game",
+      label: translate("board:menu.end"),
+      onPress: () => setEndSource("game_menu"),
+    },
     attack,
     onDiceTool: markFirstPlayerUsed,
     onLog: openLog,
@@ -272,6 +266,7 @@ export function CurrentGameScreen({
         }
       : undefined,
     accountEntry,
+    ownerId,
     onRules,
     onDecks,
     onHistory,

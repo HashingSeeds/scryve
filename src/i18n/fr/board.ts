@@ -572,7 +572,6 @@ export default {
     game: "Jeu",
     history: "Historique",
     log: "Journal",
-    rules: "Règles",
     connect: "Connecter",
     end: "Terminer",
     closeDice: "Fermer les dés",
@@ -583,6 +582,36 @@ export default {
     collapses: "Réduit les commandes de la partie",
     expands: "Développe les commandes de la partie",
     actionWithDetail: "{{label}}, {{detail}}",
+  },
+  search: {
+    placeholder: {
+      all: "Rechercher cartes, règles, decks, un code",
+      cards: "Rechercher des cartes",
+      rules: "Rechercher des règles",
+      join: "Code de partie, par exemple {{example}}",
+    },
+    scope: {
+      cards: "Cartes",
+      rules: "Règles",
+      join: "Rejoindre",
+    },
+    scopeOn: "{{scope}} ✕",
+    tag: {
+      game: "Partie",
+      card: "Carte",
+      rule: "Règle",
+      deck: "Deck",
+      goTo: "Aller à",
+    },
+    join: "Rejoindre {{code}}",
+    joinHint:
+      "Six lettres affichées sur l’écran de l’hôte, ou scannez son QR code avec votre appareil photo.",
+    nothing: "Aucun résultat pour « {{query}} »",
+    openRules: "Ouvrir les règles",
+  },
+  gameSheet: {
+    newGame: "Nouvelle partie",
+    close: "Fermer les options de la partie",
   },
   turn: {
     start: "Démarrer",

@@ -99,7 +99,7 @@ function openConnectedMenu() {
 
 function openConnectedPlayers() {
   openConnectedMenu()
-  fireEvent.press(screen.getByTestId("players-button"))
+  fireEvent.press(screen.getByTestId("setup-button"))
 }
 
 function reviewSyncIssues() {
@@ -263,7 +263,7 @@ describe("ConnectedBoardScreen", () => {
     fireEvent.press(screen.getByTestId("commander-mark-seat-2"))
     fireEvent.press(screen.getByTestId("commander-hit-seat-1"))
     openConnectedMenu()
-    expect(screen.queryByTestId("players-button")).toBeNull()
+    expect(screen.queryByTestId("setup-button")).toBeNull()
     expect(mockSubmitCommanderDamage).not.toHaveBeenCalled()
     expect(screen.getByTestId("commander-hit-seat-1")).toBeTruthy()
 
@@ -417,7 +417,7 @@ describe("ConnectedBoardScreen", () => {
     openConnectedMenu()
     expect(screen.queryByTestId("connected-history-button")).toBeNull()
     expect(screen.getByTestId("end-game-button").props.accessibilityState.disabled).toBe(true)
-    expect(screen.getByTestId("players-button").props.accessibilityState.disabled).toBeFalsy()
+    expect(screen.getByTestId("setup-button").props.accessibilityState.disabled).toBeFalsy()
   })
 
   it("falls back to ruleset and singular counter copy for legacy projections", () => {
