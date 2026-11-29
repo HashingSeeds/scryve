@@ -236,6 +236,7 @@ export function CardFocusDialog({
       onClose={onClose}
       onDismissed={onDismissed}
       size="full"
+      expanded
       testID="card-focus-dialog"
     >
       <View style={themed($header)}>
@@ -436,8 +437,8 @@ const $header: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
   borderBottomColor: colors.separator,
 })
 const $cardImage: ImageStyle = {
-  width: "52%",
-  maxWidth: 180,
+  width: "100%",
+  maxWidth: 420,
   alignSelf: "center",
   aspectRatio: CARD_ASPECT_RATIO,
 }

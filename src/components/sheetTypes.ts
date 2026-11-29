@@ -5,6 +5,7 @@ export interface SheetProps {
   onClose: () => void
   onDismissed?: () => void
   size?: "fit" | "full"
+  expanded?: boolean
   dismissible?: boolean
   edgeToEdge?: boolean
   testID?: string

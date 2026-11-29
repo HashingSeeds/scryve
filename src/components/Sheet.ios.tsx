@@ -26,6 +26,7 @@ export function Sheet({
   onClose,
   onDismissed,
   size = "fit",
+  expanded = false,
   dismissible = true,
   edgeToEdge = false,
   testID,
@@ -83,7 +84,7 @@ export function Sheet({
               alignment: "topLeading",
             }),
             presentationDragIndicator("visible"),
-            presentationDetents(detents, { selection: detents[0] }),
+            presentationDetents(detents, { selection: expanded ? "large" : detents[0] }),
             presentationBackground(theme.colors.surface),
             interactiveDismissDisabled(!dismissible),
           ]}
