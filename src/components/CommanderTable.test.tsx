@@ -25,7 +25,7 @@ function renderTable(props: Partial<CommanderTableProps> = {}) {
     <ThemeProvider initialContext="dark">
       <CommanderTable
         seat={{ x: 0, y: 0, width: 300, height: 400 }}
-        safe={{ x: 0, y: 0, width: 600, height: 800 }}
+        grid={{ x: 40, y: 40 }}
         rotation={0}
         seatNumber={1}
         color="#41476E"

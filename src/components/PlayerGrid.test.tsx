@@ -134,6 +134,17 @@ function tableGrid(table: TableState) {
   return { view, submit }
 }
 
+// why: the table stays on its seat and puts Close on the grid, so it needs a measured board and grid.
+function openTable(view: ReturnType<typeof render>, seat: number) {
+  fireEvent(view.getByTestId("player-grid"), "layout", {
+    nativeEvent: { layout: { width: 400, height: 800, x: 0, y: 0 } },
+  })
+  const layout = { nativeEvent: { layout: { width: 40, height: 40, x: 16, y: 16 } } }
+  fireEvent(view.getByTestId(`commander-strip-seat-${seat}`), "layout", layout)
+  fireEvent(view.getByTestId(`commander-map-seat-${seat}`), "layout", layout)
+  fireEvent.press(view.getByTestId(`commander-grid-seat-${seat}`))
+}
+
 function layoutCards(view: ReturnType<typeof render>) {
   for (const card of view.queryAllByTestId(/^life-card-seat-\d+$/))
     fireEvent(card, "layout", { nativeEvent: { layout: { width: 300, height: 400, x: 0, y: 0 } } })
@@ -243,7 +254,7 @@ describe("PlayerGrid", () => {
         />
       </ThemeProvider>,
     )
-    fireEvent.press(view.getByTestId("commander-grid-seat-1"))
+    openTable(view, 1)
     fireEvent.press(view.getByTestId(`commander-table-cell-1-${ids[2]}`))
     expect(commit).toHaveBeenCalledWith(ids[2], [{ toPlayerId: ids[0], delta: 1 }])
     fireEvent.press(view.getByTestId("commander-table-close-1"))
@@ -268,7 +279,7 @@ describe("PlayerGrid", () => {
         />
       </ThemeProvider>,
     )
-    fireEvent.press(view.getByTestId("commander-grid-seat-1"))
+    openTable(view, 1)
     // why: the opposing team reads as one cell, under its lead, at its stronger head's total.
     const team = view.getByTestId(`commander-table-cell-1-${ids[2]}`)
     expect(team).toHaveTextContent(/^5/)

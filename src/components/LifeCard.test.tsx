@@ -1,4 +1,4 @@
-import { StyleSheet } from "react-native"
+import { StyleSheet, type ViewStyle } from "react-native"
 import * as Haptics from "expo-haptics"
 import { act, fireEvent, render, within } from "@testing-library/react-native"
 import * as Reanimated from "react-native-reanimated"
@@ -41,6 +41,7 @@ import { lifeControlTestId } from "./LifeControls"
 import { MENU_BUTTON_SIZE, menuCornerStep, pentagonReach } from "./menuPentagon"
 import { LIFE_TARGET_SIZE } from "./playerCardTypes"
 import { MARK_ART_BOUNDS } from "./PlayerMark"
+import { seatIdentityMetrics } from "./SeatIdentity"
 import { mockHardwareBack } from "../../test/support/hardwareBack"
 
 const commanderIds = [asPlayerId("player-1"), asPlayerId("player-2")]
@@ -74,6 +75,7 @@ function card(life: number, onChange = jest.fn()) {
 }
 
 const renderCard = (life: number) => render(card(life))
+const rowMiddle = (style: ViewStyle) => Number(style.bottom) + Number(style.height) / 2
 
 /** why: each lethal step of a damage ring is one arc of its path. */
 const arcsOf = (path: ReactTestInstance) => (path.props.d as string).split("M").length - 1
@@ -610,7 +612,7 @@ describe("LifeCard", () => {
   })
 
   it.each([false, true])(
-    "keeps the mark on the corner line under a taller name and status (compact %s)",
+    "centers a taller name and status on the mark, which keeps to the corner line (compact %s)",
     (compact) => {
       const view = render(
         <ThemeProvider initialContext="light">
@@ -627,9 +629,11 @@ describe("LifeCard", () => {
         </ThemeProvider>,
       )
 
-      expect(
-        StyleSheet.flatten(view.getByTestId("life-identity-row-seat-1").props.style).height,
-      ).toBe(compact ? 24 : 32)
+      const row = StyleSheet.flatten(view.getByTestId("life-identity-row-seat-1").props.style)
+      const { edge, icon } = seatIdentityMetrics(compact)
+      // why: the row stands tall enough for the name pill's text, so iOS keeps its descenders.
+      expect(row.height).toBeGreaterThan(icon)
+      expect(rowMiddle(row)).toBe(edge + icon / 2)
     },
   )
 
@@ -773,10 +777,8 @@ describe("LifeCard", () => {
 
     const row = StyleSheet.flatten(view.getByTestId("life-identity-row-seat-1").props.style)
     const bag = StyleSheet.flatten(view.getByTestId("seat-bag-seat-1").props.style)
-    expect(row.bottom).toBe(34)
-    expect((bag.bottom as number) + (bag.height as number) / 2).toBe(
-      34 + (row.height as number) / 2,
-    )
+    expect(rowMiddle(row)).toBe(34 + 16)
+    expect((bag.bottom as number) + (bag.height as number) / 2).toBe(34 + 16)
   })
 
   it("swaps the identity layer's sides before turning a sideways card", () => {
@@ -834,7 +836,8 @@ describe("LifeCard", () => {
       top: 70,
     })
     const corner = view.getByTestId("life-identity-row-seat-1")
-    expect(StyleSheet.flatten(corner.props.style)).toMatchObject({ left: 16, bottom: 16 })
+    expect(StyleSheet.flatten(corner.props.style)).toMatchObject({ left: 16 })
+    expect(rowMiddle(StyleSheet.flatten(corner.props.style))).toBe(16 + 16)
     // why: the name keeps its half-run cap.
     expect(StyleSheet.flatten(view.getByTestId("life-identity-seat-1").props.style)).toMatchObject({
       maxWidth: 340 / 2 - 16 - 16,
