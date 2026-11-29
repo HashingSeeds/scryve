@@ -1,6 +1,6 @@
 import { type ComponentRef, useDeferredValue, useEffect, useMemo, useRef, useState } from "react"
 import type { TextStyle, ViewStyle } from "react-native"
-import { Keyboard, Pressable, ScrollView, useWindowDimensions, View } from "react-native"
+import { Keyboard, Platform, Pressable, ScrollView, useWindowDimensions, View } from "react-native"
 import { useKeyboardState } from "react-native-keyboard-controller"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 
@@ -257,6 +257,10 @@ export function BoardSearch({
             accessibilityRole="button"
             style={({ pressed }) => [themed($cancel), pressed && $pressed]}
             onPress={cancel}
+            // why: a web mouse-down would blur an empty field first, which hides Cancel before its click lands.
+            {...(Platform.OS === "web"
+              ? { onMouseDown: (event: { preventDefault: () => void }) => event.preventDefault() }
+              : {})}
           >
             <Text
               tx="common:cancel"
