@@ -102,15 +102,20 @@ describe("clearOfClose", () => {
     expect(clearOfClose(apart, close)).toBe(apart)
     expect(clearOfClose(tile(8, 8, 40, 100), close)).toMatchObject({ x: 8, y: 50, height: 58 })
     // why: a neighbour only the gap reaches loses that sliver instead of a notch.
-    expect(clearOfClose(apart, { ...close, x: 12 })).toMatchObject({ x: 54, width: 36 })
+    expect(clearOfClose(tile(50, 8, 80, 100), { ...close, x: 12 })).toMatchObject({
+      x: 54,
+      width: 76,
+    })
     expect(clearOfClose(tile(10, 10, 30, 30), close)).toBeUndefined()
   })
 
-  it("cuts along the side that leaves room for a total once the tile's padding is taken", () => {
-    // why: cut across, the strip is 14 wide, 2 inside its padding; cut down, it keeps 52 by 10.
-    const cut = clearOfClose(tile(8, 8, 64, 60), { ...close, x: 16, y: 16 })!
-    expect(cut).toMatchObject({ x: 8, y: 58, width: 64, height: 10 })
+  it("cuts along the side that fits the larger total", () => {
+    // why: cut across, the strip fits an 8.5 point total; cut down, a 15 point one.
+    const cut = clearOfClose(tile(8, 8, 64, 68), { ...close, x: 43, y: 14 })!
+    expect(cut).toMatchObject({ x: 8, y: 56, width: 64, height: 20 })
     expect(tileFace({ ...cut, width: 8 }).digits).toBe(0)
+    // why: a tile no wider than Close's reach keeps the strip below Close, not an empty one beside it.
+    expect(clearOfClose(tile(8, 8, 10, 100), close)).toMatchObject({ y: 50, height: 58 })
   })
 })
 

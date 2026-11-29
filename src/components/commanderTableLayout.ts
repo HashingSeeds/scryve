@@ -168,7 +168,7 @@ export function commanderTableReader({
   }
 }
 
-/** why: a tile Close lands on gives up the corner nearest Close as a notch reaching one gap past it. Where a notch can't round its corners, the tile is cut straight along the side that keeps more room for its total; a tile Close covers entirely is dropped. */
+/** why: a tile Close lands on gives up the corner nearest Close as a notch reaching one gap past it. Where a notch can't round its corners, the tile is cut straight along the side that fits the larger total, or keeps more of the tile once both totals read at a glance; a tile Close covers entirely is dropped. */
 export function clearOfClose(tile: TableTile, close: TableRect): TableTile | undefined {
   const keep = {
     left: close.x - TABLE_GAP,
@@ -192,13 +192,18 @@ export function clearOfClose(tile: TableTile, close: TableRect): TableTile | und
   const fits = (bite: number, side: number) => bite >= NOTCH_MIN && side - bite >= NOTCH_MIN
   if (fits(x, tile.width) && fits(y, tile.height))
     return { ...tile, notch: { right, bottom, x, y } }
-  const across = tile.width - x
-  const down = tile.height - y
-  if (across <= 0 && down <= 0) return undefined
-  const room = (width: number) => Math.max(width - 2 * TILE_PAD_X, 0)
-  return room(across) * tile.height >= room(tile.width) * down
-    ? { ...tile, x: right ? tile.x : tile.x + x, width: across }
-    : { ...tile, y: bottom ? tile.y : tile.y + y, height: down }
+  const cuts = [
+    { ...tile, x: right ? tile.x : tile.x + x, width: tile.width - x },
+    { ...tile, y: bottom ? tile.y : tile.y + y, height: tile.height - y },
+  ].filter((cut) => cut.width > 0 && cut.height > 0)
+  const score = (cut: TableTile) =>
+    [Math.min(tileFace(cut).digits, MIN_NAMED_DIGITS), cut.width * cut.height] as const
+  return cuts.reduce<TableTile | undefined>((best, cut) => {
+    if (!best) return cut
+    const [digits, area] = score(cut)
+    const [bestDigits, bestArea] = score(best)
+    return digits > bestDigits || (digits === bestDigits && area > bestArea) ? cut : best
+  }, undefined)
 }
 
 /** why: the notched tile centers its content in the larger of the two strips the notch leaves it, beside the notch or past it. */
