@@ -129,7 +129,7 @@ const TURNS: Record<LifeCardContentRotation, readonly [number, number]> = {
   [-90]: [0, -1],
 }
 
-/** why: the table covers its own seat and nothing past it, its cells clear of the seat's screen insets, turned so the seat's player reads it. Close lands on the seat's commander grid (`grid`, its center on the card), so the tap that opened the table closes it. `left`/`top` place the turned reader box on the card; `close` is in the reader's frame. */
+/** why: the table covers its own seat and nothing past it, its cells clear of the seat's screen insets, turned so the seat's player reads it. Close sits in the table's corner nearest the seat's commander grid (`grid`, its center on the card), so it stays by the tap that opened the table while the tile in that corner gives up only a corner. `left`/`top` place the turned reader box on the card; `close` is in the reader's frame. */
 export function commanderTableReader({
   card,
   insets = NO_INSETS,
@@ -152,23 +152,23 @@ export function commanderTableReader({
   const dx = grid.x - insets.left - inner.width / 2
   const dy = grid.y - insets.top - inner.height / 2
   const { size } = TABLE_CLOSE
-  const place = (center: number, run: number) =>
-    Math.max(TABLE_PAD, Math.min(center - size / 2, run - TABLE_PAD - size))
+  const corner = (center: number, run: number) =>
+    center < run / 2 ? TABLE_PAD : run - TABLE_PAD - size
   return {
     left: insets.left + (inner.width - width) / 2,
     top: insets.top + (inner.height - height) / 2,
     width,
     height,
     close: {
-      x: place(dx * cos + dy * sin + width / 2, width),
-      y: place(dy * cos - dx * sin + height / 2, height),
+      x: corner(dx * cos + dy * sin + width / 2, width),
+      y: corner(dy * cos - dx * sin + height / 2, height),
       width: size,
       height: size,
     },
   }
 }
 
-/** why: a tile Close lands on gives up the corner nearest Close as a notch reaching one gap past it. Where a notch can't round its corners, the tile is cut straight along the side that fits the larger total, or keeps more of the tile once both totals read at a glance; a tile Close covers entirely is dropped. */
+/** why: the tile in Close's corner gives up that corner as a notch reaching one gap past Close. A tile too small to round a notch, as on a crowded board, is cut straight along the side that fits the larger total, or keeps more of the tile once both totals read at a glance; a tile Close covers entirely is dropped. */
 export function clearOfClose(tile: TableTile, close: TableRect): TableTile | undefined {
   const keep = {
     left: close.x - TABLE_GAP,
