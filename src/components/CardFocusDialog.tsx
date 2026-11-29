@@ -75,7 +75,7 @@ export interface CardFocusDialogProps {
   onIncrement?: () => void
   onDecrement?: () => void
   onSetCommander?: (color?: CommanderColor) => void
-  onAdd?: () => void
+  onAdd?: () => string | undefined
   onChangePrinting?: () => void
   onOpenRule?: (id: string) => void
   visible: boolean
@@ -154,6 +154,7 @@ export function CardFocusDialog({
   const { themed } = useAppTheme()
   const [commanderColor, setCommanderColor] = useState(card.commanderColor)
   const [faceIndex, setFaceIndex] = useState(0)
+  const [addError, setAddError] = useState<string>()
   const [glossary, setGlossary] = useState<{ define: (name: string) => KeywordRule | undefined }>()
   const [keyword, setKeyword] = useState<{ name: string; anchor?: KeywordAnchor }>()
   const scroll = useRef<ScrollView>(null)
@@ -393,7 +394,14 @@ export function CardFocusDialog({
         </View>
       ) : null}
       {onAdd ? (
-        <Button testID="card-focus-add" tx="decks:cardFocus.addToDeck" onPress={onAdd} />
+        <View style={themed($details)}>
+          {addError ? <AlertNote text={addError} /> : null}
+          <Button
+            testID="card-focus-add"
+            tx="decks:cardFocus.addToDeck"
+            onPress={() => setAddError(onAdd())}
+          />
+        </View>
       ) : null}
       {showQuantity ? (
         <View testID="card-focus-quantity" style={themed($quantityRow)}>

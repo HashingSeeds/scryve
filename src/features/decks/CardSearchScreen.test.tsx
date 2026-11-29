@@ -876,6 +876,18 @@ describe("with the device's Magic card file", () => {
     expect(view.getByLabelText("Add Shivan Dragon to deck")).toBeTruthy()
   })
 
+  it("keeps a card's sheet open with the deck's reason when it can't be added", async () => {
+    const { view, onAdd } = await searchFor("dragon")
+    onAdd.mockReturnValue("Shivan Dragon is already in this deck.")
+    fireEvent.press(view.getByLabelText("Show card images"))
+    fireEvent.press(view.getByLabelText("Show Shivan Dragon"))
+    fireEvent.press(await view.findByTestId("card-focus-add"))
+    expect(view.getByTestId("card-focus-dialog")).toBeTruthy()
+    expect(view.getAllByText("Shivan Dragon is already in this deck.").length).toBeGreaterThan(0)
+    fireEvent.press(view.getByTestId("card-focus-close"))
+    fireEvent.press(view.getByLabelText("Show as list"))
+  })
+
   it("asks Scryfall for a name the device's file doesn't have yet", async () => {
     mockAction.mockResolvedValue([])
     await searchFor("Ancestral")

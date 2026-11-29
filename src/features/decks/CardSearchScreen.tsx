@@ -1022,7 +1022,7 @@ export function CardSearch({
   )
   function pick(card: SearchCard, index: number, to = section) {
     searchPicked(index + 1, card.name)
-    add(card, to)
+    return add(card, to)
   }
   const eligibleCommanders = choosingCommander
     ? commanderCards?.filter((card) => {
@@ -1067,7 +1067,10 @@ export function CardSearch({
   const grid = !collection && Boolean(showsImages)
   const tilePick = tapsRows ? undefined : tilePickRef.current
   function openTile(card: SearchCard, index: number) {
-    if (tapsRows) return pick(card, index)
+    if (tapsRows) {
+      pick(card, index)
+      return
+    }
     tilePickRef.current = { card, index }
     preview(searchEntry(card))
   }
@@ -1445,7 +1448,11 @@ export function CardSearch({
                 >
                   <CardImage
                     game={game}
-                    source={card.imageUrl ?? card.smallImageUrl}
+                    source={
+                      offline
+                        ? (card.smallImageUrl ?? card.imageUrl)
+                        : (card.imageUrl ?? card.smallImageUrl)
+                    }
                     placeholder={card.smallImageUrl}
                     accessibilityLabel={card.name}
                     style={$tileImage}
@@ -1675,8 +1682,9 @@ export function CardSearch({
           onAdd={
             tilePick
               ? () => {
-                  pick(tilePick.card, tilePick.index)
-                  setCandidate(undefined)
+                  const error = pick(tilePick.card, tilePick.index)
+                  if (!error) setCandidate(undefined)
+                  return error
                 }
               : undefined
           }
