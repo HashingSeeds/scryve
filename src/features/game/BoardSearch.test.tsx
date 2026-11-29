@@ -118,6 +118,20 @@ describe("BoardSearch", () => {
     expect(onSearchingChange).toHaveBeenLastCalledWith(false)
   })
 
+  it("offers Cancel while searching, which clears the query, resets the tab and stops searching", () => {
+    renderSearch()
+    expect(screen.queryByTestId("board-search-cancel")).toBeNull()
+    fireEvent.press(screen.getByTestId("board-search-tab-settings"))
+    type("them")
+    fireEvent.press(screen.getByTestId("board-search-cancel"))
+    expect(field().props.value).toBe("")
+    expect(screen.getByTestId("board-search-tab-all").props.accessibilityState).toMatchObject({
+      selected: true,
+    })
+    expect(onSearchingChange).toHaveBeenLastCalledWith(false)
+    expect(screen.queryByTestId("board-search-cancel")).toBeNull()
+  })
+
   it("focuses the field from a tab, and names the tab in the placeholder", () => {
     const focusField = jest.spyOn(TextInput.prototype, "focus")
     renderSearch()
