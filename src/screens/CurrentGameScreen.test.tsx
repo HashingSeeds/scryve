@@ -503,6 +503,9 @@ describe("CurrentGameScreen", () => {
 
     pick("turns-chess-30")
     expect(bank()).toBe(30 * 60_000)
+    const before = repository.loadActiveGame()
+    pick("turns-chess-30")
+    expect(repository.loadActiveGame()).toEqual(before)
     pick("turns-choice-turns")
     expect(bank()).toBeUndefined()
 

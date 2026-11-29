@@ -242,8 +242,9 @@ export function CurrentGameScreen({
       // why: a clock picked here during turn one replaces that turn's bank; later turns keep theirs until the next game.
       onChessChange: (minutes) => {
         const current = runtime.game.turn
-        if (current?.number === 1)
-          runtime.setBank(current.playerId, minutes ? minutes * 60_000 : undefined)
+        const bankMs = minutes ? minutes * 60_000 : undefined
+        if (current?.number === 1 && current.bank?.ms !== bankMs)
+          runtime.setBank(current.playerId, bankMs)
       },
     },
     end: {
