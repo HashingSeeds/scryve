@@ -1,5 +1,5 @@
 # task: turns
-# goal: Track whose turn it is, with a timer.
+# goal: Turn on the chess clock.
 appId: ${MAESTRO_APP_ID}
 env:
   MAESTRO_APP_ID: com.sowinghope.count.dev

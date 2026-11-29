@@ -73,16 +73,16 @@ on an iPhone 12 mini simulator:
 | Rules | 3 | 2 | menu, Rules |
 | JoinGame | 3 | 2 | menu, Join |
 | History | 3 | 2 | menu, History |
-| SignIn | 3 | 2 | menu, Sign in |
+| SignIn | 3 | 2 | menu, Account or Sign in |
 | ConnectedHost | 4 | 3 | seat name, Connect, your seat |
 | PlayerColor | 3 | 2 | seat name, color |
 | Turns | 4 | 3 | menu, Game, Chess clock |
+| ShareRecap | 7 | 6 | menu, End (no longer needs a life change first) |
 | AddDeck | 11 | 10 | menu, Decks, then import |
 | CommanderDamage | 8 | 7 | seat's grid, opponent's cell x6 |
 | Coin, Dice | 2 | 2 | dice bag |
 | Poison | 4 | 4 | dice bag |
 | LifeLog | 3 | 3 | menu, Log |
-| ShareRecap | 7 | 7 | menu, End |
 | NewGame2p | 5 | 6 | menu, Game, Start new game (worse) |
 | Nearby | 4 | 6 | menu, Game, Start new game, Connected (worse) |
 | Rename | 5 | 15 | seat name, field, 8 deletes, 4 keys, Done (worse) |

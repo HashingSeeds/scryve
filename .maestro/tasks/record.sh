@@ -37,6 +37,6 @@ for f in "${flows[@]}"; do
   "$ad" screenshot --out "$out/$f.png" >/dev/null 2>&1
   "$ad" record stop >/dev/null 2>&1
   rm -f recording-*.json
-  taps=$(awk '/^- repeat:/{r=1;next} r&&/times:/{t=$2;next} /^- /{r=0} /tapOn/{n+=r?t:1} END{print n+0}' "$here/$f.yaml")
+  taps=$(awk '/^- repeat:/{r=1;next} r&&/times:/{t=$2;next} /^- /{r=0} /^ *- tapOn:/{n+=r?t:1} END{print n+0}' "$here/$f.yaml")
   echo "$f: rc=$rc taps=$taps $(( $(date +%s) - start ))s $(echo "$result" | grep -oE 'Replayed [0-9]+ steps|Error.{0,160}' | head -1)"
 done

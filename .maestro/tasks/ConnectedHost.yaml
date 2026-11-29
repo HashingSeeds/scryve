@@ -14,3 +14,5 @@ env:
 # asked because the test account holds no seat yet
 - tapOn: { id: "phone-seat-host-1" }
 - extendedWaitUntil: { visible: { id: "connected-game-board" }, timeout: 20000 }
+# the connected board opens Player 2's panel, with its QR, once the invite arrives
+- extendedWaitUntil: { visible: { id: "seat-panel-2" }, timeout: 10000 }

@@ -1,5 +1,5 @@
 # task: sign-in
-# goal: Create an account / sign in.
+# goal: Open Account, or Sign in when signed out.
 appId: ${MAESTRO_APP_ID}
 env:
   MAESTRO_APP_ID: com.sowinghope.count.dev

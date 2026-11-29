@@ -5,7 +5,6 @@ env:
   MAESTRO_APP_ID: com.sowinghope.count.dev
 ---
 - runFlow: _Fresh.yaml
-- tapOn: { id: "life-seat-2--1" }
 - tapOn: { id: "game-menu-button" }
 - tapOn: { id: "end-game-button" }
 - tapOn: { id: "end-game-winner-0" }

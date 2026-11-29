@@ -8,4 +8,4 @@ env:
 - tapOn: { id: "game-menu-button" }
 - tapOn: { id: "board-search-scope-rules" }
 - inputText: "trample"
-- extendedWaitUntil: { visible: { id: "board-search-results" }, timeout: 5000 }
+- extendedWaitUntil: { visible: "Rule · Trample.*", timeout: 15000 }

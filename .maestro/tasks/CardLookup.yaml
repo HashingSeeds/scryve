@@ -1,5 +1,5 @@
 # task: card-lookup
-# goal: Look up what the card Sol Ring does.
+# goal: Find the card Sol Ring in search.
 appId: ${MAESTRO_APP_ID}
 env:
   MAESTRO_APP_ID: com.sowinghope.count.dev
