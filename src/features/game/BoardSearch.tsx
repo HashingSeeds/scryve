@@ -202,12 +202,12 @@ export function BoardSearch({
         <AccountDecks ownerId={ownerId} onChange={setMine} />
       ) : null}
       {listsSettings ? <SettingsSource onChange={setSettings} /> : null}
-      <View pointerEvents="box-none" style={$row}>
-        <View style={themed($box)}>
-          <View
-            testID="board-search-header"
-            onLayout={(event) => setHeaderHeight(event.nativeEvent.layout.height)}
-          >
+      <View style={themed($box)}>
+        <View
+          testID="board-search-header"
+          onLayout={(event) => setHeaderHeight(event.nativeEvent.layout.height)}
+        >
+          <View style={$fieldRow}>
             <TextField
               ref={field}
               testID="board-search-field"
@@ -224,51 +224,50 @@ export function BoardSearch({
               clearable
               LeftAccessory={SearchGlyph}
               inputWrapperStyle={$field}
+              containerStyle={$fieldSlot}
               style={themed($input)}
             />
-            <View style={themed($tabs)}>
-              {TABS.filter((each) =>
-                each === "cards" ? hasCards : each === "rules" ? rules : true,
-              ).map((each) => (
-                <Tab
-                  key={each}
-                  tab={each}
-                  selected={tab === each}
-                  onPress={() => chooseTab(each)}
+            {searching ? (
+              <Pressable
+                testID="board-search-cancel"
+                accessibilityRole="button"
+                style={({ pressed }) => [themed($cancel), pressed && $pressed]}
+                onPress={cancel}
+                // why: a web mouse-down would blur an empty field first, which hides Cancel before its click lands.
+                {...(Platform.OS === "web"
+                  ? {
+                      onMouseDown: (event: { preventDefault: () => void }) =>
+                        event.preventDefault(),
+                    }
+                  : {})}
+              >
+                <Text
+                  tx="common:cancel"
+                  size="sm"
+                  weight="semiBold"
+                  style={{ color: colors.board.accent }}
                 />
-              ))}
-            </View>
+              </Pressable>
+            ) : null}
           </View>
-          {showsRows && rows.length ? (
-            <ScrollView
-              testID="board-search-results"
-              style={{ maxHeight: Math.max(listHeight, 0) }}
-              keyboardShouldPersistTaps="handled"
-            >
-              {rows.map((row) => (
-                <ResultRow key={row.key} row={row} onOpen={open} />
-              ))}
-            </ScrollView>
-          ) : null}
+          <View style={themed($tabs)}>
+            {TABS.filter((each) =>
+              each === "cards" ? hasCards : each === "rules" ? rules : true,
+            ).map((each) => (
+              <Tab key={each} tab={each} selected={tab === each} onPress={() => chooseTab(each)} />
+            ))}
+          </View>
         </View>
-        {searching ? (
-          <Pressable
-            testID="board-search-cancel"
-            accessibilityRole="button"
-            style={({ pressed }) => [themed($cancel), pressed && $pressed]}
-            onPress={cancel}
-            // why: a web mouse-down would blur an empty field first, which hides Cancel before its click lands.
-            {...(Platform.OS === "web"
-              ? { onMouseDown: (event: { preventDefault: () => void }) => event.preventDefault() }
-              : {})}
+        {showsRows && rows.length ? (
+          <ScrollView
+            testID="board-search-results"
+            style={{ maxHeight: Math.max(listHeight, 0) }}
+            keyboardShouldPersistTaps="handled"
           >
-            <Text
-              tx="common:cancel"
-              size="sm"
-              weight="semiBold"
-              style={{ color: colors.board.accent }}
-            />
-          </Pressable>
+            {rows.map((row) => (
+              <ResultRow key={row.key} row={row} onOpen={open} />
+            ))}
+          </ScrollView>
         ) : null}
       </View>
       {shownCard && system ? (
@@ -518,21 +517,22 @@ const $panel: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   alignSelf: "center",
   maxWidth: 520,
 })
-const $row: ViewStyle = { flexDirection: "row", alignItems: "flex-start" }
 const $box: ThemedStyle<ViewStyle> = ({ colors }) => ({
-  flex: 1,
   borderRadius: 14,
   borderWidth: 1,
   borderColor: colors.board.surfaceRaised,
   backgroundColor: colors.board.field,
   overflow: "hidden",
 })
-// why: the box's 1pt border sits above the field, so Cancel drops by it to center on the field row.
-const $cancel: ThemedStyle<ViewStyle> = ({ spacing }) => ({
-  minHeight: FIELD_HEIGHT,
-  marginTop: 1,
+const $fieldRow: ViewStyle = { flexDirection: "row", alignItems: "center" }
+const $fieldSlot: ViewStyle = { flex: 1 }
+// why: Cancel sits inside the box, so the box keeps its width when searching starts.
+const $cancel: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
+  alignSelf: "stretch",
   justifyContent: "center",
-  paddingStart: spacing.sm,
+  paddingHorizontal: spacing.sm,
+  borderStartWidth: 1,
+  borderStartColor: colors.board.divider,
 })
 const $field: ViewStyle = {
   minHeight: FIELD_HEIGHT,
