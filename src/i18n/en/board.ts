@@ -753,6 +753,7 @@ const board = {
     // A setting row: how many players a new game starts with.
     players: "Players",
     // A setting row: what each player starts a new game with, as in "Starting life" or "Starting Prize cards". {{counter}} is that game's name for it.
+    // es: {{counter}} is often plural ("vidas"), so do not make an adjective agree with it. Use "{{counter}} al inicio".
     startingCounter: "Starting {{counter}}",
   },
   // The local board's Game sheet, opened from the game menu.

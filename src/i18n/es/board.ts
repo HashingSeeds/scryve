@@ -615,7 +615,7 @@ export default {
     on: "Sí",
     off: "No",
     players: "Jugadores",
-    startingCounter: "{{counter}} inicial",
+    startingCounter: "{{counter}} al inicio",
   },
   gameSheet: {
     newGame: "Empezar partida nueva",
