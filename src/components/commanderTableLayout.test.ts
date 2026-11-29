@@ -48,19 +48,20 @@ describe("commanderTableCells", () => {
 
 describe("commanderTableReader", () => {
   const card = { width: 200, height: 300 }
-  // why: the grid sits in the card's top-left corner, which each turn puts in a different corner of the reader's frame.
+  // why: the grid sits near the card's top-left corner, which each turn puts in a different corner of the reader's frame.
   it.each([
-    [0, { width: 200, height: 300, close: { x: 22, y: 32 } }],
-    [90, { width: 300, height: 200, close: { x: 32, y: 142 } }],
-    [-90, { width: 300, height: 200, close: { x: 232, y: 22 } }],
-    [180, { width: 200, height: 300, close: { x: 142, y: 232 } }],
-  ] as const)("centers Close on the grid at %i degrees", (rotation, expected) => {
+    [0, { width: 200, height: 300, close: { x: 8, y: 8 } }],
+    [90, { width: 300, height: 200, close: { x: 8, y: 156 } }],
+    [-90, { width: 300, height: 200, close: { x: 256, y: 8 } }],
+    [180, { width: 200, height: 300, close: { x: 156, y: 256 } }],
+  ] as const)("puts Close in the corner nearest the grid at %i degrees", (rotation, expected) => {
     expect(commanderTableReader({ card, rotation, grid: { x: 40, y: 50 } })).toMatchObject(expected)
   })
 
-  it("stays on the seat, inside its insets, with Close inside the table's padding", () => {
+  it("stays on the seat, inside its insets, picking Close's corner within them", () => {
     const insets = { top: 60, right: 0, bottom: 0, left: 0 }
-    expect(commanderTableReader({ card, insets, rotation: 0, grid: { x: 2, y: 62 } })).toEqual({
+    // why: y 165 is below the card's middle but above the inset table's, so the top corner proves the inset counts.
+    expect(commanderTableReader({ card, insets, rotation: 0, grid: { x: 2, y: 165 } })).toEqual({
       left: 0,
       top: 60,
       width: 200,
@@ -87,35 +88,29 @@ describe("clearOfClose", () => {
       x: 42,
       y: 42,
     })
-    // why: Close off the tile's edges still notches from the nearest corner, so the notch reaches past Close's outer sides too.
-    const inset = { ...close, x: 64, y: 44 }
-    expect(clearOfClose(tile(8, 8, 100, 80), inset)?.notch).toEqual({
+    expect(clearOfClose(tile(8, 8, 100, 80), { ...close, x: 72, y: 52 })?.notch).toEqual({
       right: true,
       bottom: true,
-      x: 50,
-      y: 50,
+      x: 42,
+      y: 42,
     })
   })
 
-  it("leaves a tile clear of Close alone, and cuts a tile too small to notch straight", () => {
+  it("leaves other tiles alone, and cuts or drops a corner tile too small to notch", () => {
     const apart = tile(50, 8, 40, 100)
     expect(clearOfClose(apart, close)).toBe(apart)
     expect(clearOfClose(tile(8, 8, 40, 100), close)).toMatchObject({ x: 8, y: 50, height: 58 })
-    // why: a neighbour only the gap reaches loses that sliver instead of a notch.
-    expect(clearOfClose(tile(50, 8, 80, 100), { ...close, x: 12 })).toMatchObject({
-      x: 54,
-      width: 76,
-    })
-    expect(clearOfClose(tile(10, 10, 30, 30), close)).toBeUndefined()
+    expect(clearOfClose(tile(8, 8, 40, 40), close)).toBeUndefined()
   })
 
   it("cuts along the side that fits the larger total", () => {
-    // why: cut across, the strip fits an 8.5 point total; cut down, a 15 point one.
-    const cut = clearOfClose(tile(8, 8, 64, 68), { ...close, x: 43, y: 14 })!
-    expect(cut).toMatchObject({ x: 8, y: 56, width: 64, height: 20 })
-    expect(tileFace({ ...cut, width: 8 }).digits).toBe(0)
-    // why: a tile no wider than Close's reach keeps the strip below Close, not an empty one beside it.
-    expect(clearOfClose(tile(8, 8, 10, 100), close)).toMatchObject({ y: 50, height: 58 })
+    // why: cut across, the strip fits a 5 point total; cut down, a 15 point one.
+    expect(clearOfClose(tile(8, 8, 64, 62), close)).toMatchObject({
+      x: 8,
+      y: 50,
+      width: 64,
+      height: 20,
+    })
   })
 })
 
