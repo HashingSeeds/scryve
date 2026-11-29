@@ -29,6 +29,7 @@ import { CardImage } from "@/components/CardImage"
 import { DialogCard, $dialogActions, $dialogButton } from "@/components/DialogCard"
 import { FilterPill, FilterGroup } from "@/components/FilterPill"
 import { Header, HeaderBack, HeaderIcon } from "@/components/Header"
+import { PressableIcon } from "@/components/Icon"
 import { SectionHeader } from "@/components/NumberLane"
 import { RetryableError } from "@/components/RetryableError"
 import { Screen } from "@/components/Screen"
@@ -1184,12 +1185,16 @@ export function CardSearch({
             {collection ? (
               collection.sort
             ) : (
-              <HeaderIcon
+              <PressableIcon
                 testID="card-view-button"
                 icon={grid ? "list" : "grid"}
-                label={translate(
+                size={24}
+                color={theme.colors.tint}
+                accessibilityRole="button"
+                accessibilityLabel={translate(
                   grid ? "decks:cardSearch.showList" : "decks:cardSearch.showImages",
                 )}
+                containerStyle={$viewToggle}
                 onPress={() => setShowsImages(!grid)}
               />
             )}
@@ -1705,6 +1710,12 @@ const $results: ViewStyle = { flex: 1 }
 // why: the list would also put the gap after its header slot when that slot is empty; rows take theirs from $resultGap.
 const $resultsContent: ViewStyle = { gap: 0 }
 const $resultGap: ThemedStyle<{ gap: number }> = ({ spacing }) => ({ gap: spacing.sm })
+const $viewToggle: ViewStyle = {
+  minWidth: 44,
+  minHeight: 44,
+  alignItems: "center",
+  justifyContent: "center",
+}
 const $tileImage: ImageStyle = { width: "100%", aspectRatio: 488 / 680 }
 const $name: ViewStyle = { flex: 1 }
 const $image = { width: 38, height: 53 } as const
