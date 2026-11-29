@@ -202,14 +202,6 @@ export function useBoardChrome({
   const toggleMenu = useCallback(() => {
     if (!attacking) setMenuOpen((current) => !current)
   }, [attacking])
-  // why: each jump leaves the board, so the menu is closed when the player comes back.
-  const leaving = useCallback(
-    (run?: () => void) => () => {
-      setMenuOpen(false)
-      run?.()
-    },
-    [],
-  )
   const pressStatus = stable("status", () => {
     setMenuOpen(false)
     statusLine?.onPress()
@@ -248,19 +240,15 @@ export function useBoardChrome({
           system,
           ownerId,
           accountEntry,
-          onRules:
-            onRules &&
-            ((rulesSystem: SystemId, ruleId?: string) => {
-              setMenuOpen(false)
-              onRules(rulesSystem, ruleId)
-            }),
+          onRules,
           onSearchingChange: setSearching,
+          onLeave: closeMenu,
           go: {
-            history: leaving(onHistory),
-            account: leaving(onAccount),
-            settings: leaving(onSettings),
-            support: leaving(onSupport),
-            decks: leaving(onDecks),
+            history: onHistory,
+            account: onAccount,
+            settings: onSettings,
+            support: onSupport,
+            decks: onDecks,
           },
         }
       : undefined,

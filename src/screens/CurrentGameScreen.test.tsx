@@ -485,6 +485,22 @@ describe("CurrentGameScreen", () => {
     expect(view.getByTestId("turn-chip-2")).toBeTruthy()
   })
 
+  it("gives turn one the bank the Game sheet picks, and keeps it from turn two", () => {
+    const initial = game()
+    const repository = turnsOn()
+    repository.saveChessMinutes(20)
+    const view = renderGame(initial, repository)
+    layoutSeats(view)
+    fireEvent.press(view.getByTestId("dice-chip-1-claim"))
+    fireEvent.press(view.getByTestId("life-seat-2-1"))
+    act(() => repository.saveChessMinutes(30))
+    expect(repository.loadActiveGame()?.turn?.bank?.ms).toBe(30 * 60_000)
+
+    fireEvent.press(view.getByTestId("turn-chip-pass-1"))
+    act(() => repository.saveChessMinutes(10))
+    expect(repository.loadActiveGame()?.turn?.bank?.ms).toBe(30 * 60_000)
+  })
+
   it("pauses from the clock side of the chess chip and lets another seat claim priority", () => {
     const initial = game()
     const repository = turnsOn()

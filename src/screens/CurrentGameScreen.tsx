@@ -322,11 +322,14 @@ export function CurrentGameScreen({
     shape: player.shape,
   }))
   const { passTurn, setTurn, undoTurn, setBank, startTurn } = runtime
+  // why: the Game sheet can change the bank during turn one, so a bank of another size is replaced, not kept.
   useEffect(() => {
-    if (!chessMinutes || !turn || turn.number !== 1 || turn.bank) return
-    if (chessAppliedTo.current === turn.operationId) return
-    chessAppliedTo.current = turn.operationId
-    setBank(turn.playerId, chessMinutes * 60_000)
+    const bankMs = (chessMinutes ?? 0) * 60_000
+    if (!bankMs || !turn || turn.number !== 1 || turn.bank?.ms === bankMs) return
+    const applying = `${turn.operationId}:${bankMs}`
+    if (chessAppliedTo.current === applying) return
+    chessAppliedTo.current = applying
+    setBank(turn.playerId, bankMs)
   }, [chessMinutes, turn, setBank])
   const { turnGroups } = runtime.game
   const nameOf = (playerId: string) => teamName(runtime.game.players, turnGroups, playerId)

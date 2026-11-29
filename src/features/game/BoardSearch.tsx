@@ -38,7 +38,7 @@ import {
 import { isLocalCardGame, type LocalCard } from "../../../convex/lib/localCards"
 import type { SystemId } from "../../../convex/lib/systems"
 
-export type BoardSearchGo = Record<Exclude<BoardScreen, "events">, () => void>
+export type BoardSearchGo = Partial<Record<Exclude<BoardScreen, "events">, () => void>>
 
 const SCOPES = ["cards", "rules", "join"] as const satisfies readonly BoardSearchScope[]
 const SCREENS = [
@@ -59,6 +59,7 @@ export function BoardSearch({
   accountEntry = "account",
   go,
   onRules,
+  onLeave,
   onSearchingChange,
 }: {
   system: SystemId | undefined
@@ -66,6 +67,8 @@ export function BoardSearch({
   accountEntry?: AccountEntry
   go: BoardSearchGo
   onRules?: (system: SystemId, ruleId?: string) => void
+  /** why: each destination leaves the board, so the menu is shut when the player comes back. */
+  onLeave: () => void
   onSearchingChange: (searching: boolean) => void
 }) {
   const { themed } = useAppTheme()
@@ -89,6 +92,7 @@ export function BoardSearch({
   const deckNames = useDeckNames(mine)
   const events = useEventsEntry()
   const screenLabels = screenLabelsFor(accountEntry)
+  const goTo = (screen: BoardScreen) => (screen === "events" ? events : go[screen])
 
   const hasQuery = searched.trim() !== ""
   const searching = focused || hasQuery
@@ -123,28 +127,35 @@ export function BoardSearch({
           ]
         : []
       : ruleHits,
-    decks: deckNames,
-    screens: SCREENS.filter((screen) => screen !== "events" || events).map((screen) => ({
+    decks: go.decks ? deckNames : [],
+    screens: SCREENS.filter((screen) => goTo(screen)).map((screen) => ({
       screen,
       label: screenLabels[screen],
     })),
   })
 
+  const leave = (run: (() => void) | undefined) => {
+    if (!run) return
+    onLeave()
+    run()
+  }
+  const openRule = (ruleId?: string) =>
+    rules &&
+    system &&
+    leave(() => (ruleId ? onRules?.(system, ruleId) : openRules(rules, () => onRules?.(system))))
   const open = (target: BoardSearchTarget) => {
     switch (target.kind) {
       case "join":
-        return openJoin(target.code)
+        return leave(() => openJoin(target.code))
       case "card":
         Keyboard.dismiss()
         return setCard(target.card)
       case "rule":
-        if (!rules || !system) return
-        if (target.ruleId) return onRules?.(system, target.ruleId)
-        return openRules(rules, () => onRules?.(system))
+        return openRule(target.ruleId)
       case "deck":
-        return go.decks()
+        return leave(go.decks)
       case "screen":
-        return target.screen === "events" ? events?.() : go[target.screen]()
+        return leave(goTo(target.screen))
     }
   }
 
@@ -197,7 +208,7 @@ export function BoardSearch({
       </View>
       {searching ? null : (
         <View style={themed($row)}>
-          {JUMPS.filter((screen) => screen !== "events" || events).map((screen) => (
+          {JUMPS.filter((screen) => goTo(screen)).map((screen) => (
             <ChoiceButton
               key={screen}
               testID={`board-search-go-${screen}`}
@@ -234,7 +245,7 @@ export function BoardSearch({
           onDismissed={cardSheet.onDismissed}
           onOpenRule={(ruleId) => {
             setCard(undefined)
-            onRules?.(system, ruleId)
+            openRule(ruleId)
           }}
         />
       ) : null}

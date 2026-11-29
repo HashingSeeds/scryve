@@ -93,11 +93,22 @@ export function boardSearchRows({
         })),
     )
   }
+  // why: in the Rules scope it opens Rules, where a first download that failed here can retry.
   if (!rows.length)
-    rows.push({
-      key: "nothing",
-      tag: scope === "rules" ? "rule" : "card",
-      title: translate("board:search.nothing", { query: text }),
-    })
+    rows.push(
+      scope === "rules"
+        ? {
+            key: "nothing",
+            tag: "rule",
+            title: translate("board:search.nothing", { query: text }),
+            detail: translate("board:search.openRules"),
+            target: { kind: "rule" },
+          }
+        : {
+            key: "nothing",
+            tag: "card",
+            title: translate("board:search.nothing", { query: text }),
+          },
+    )
   return rows.slice(0, MAX_ROWS)
 }

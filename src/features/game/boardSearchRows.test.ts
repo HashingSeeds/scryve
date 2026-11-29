@@ -69,9 +69,11 @@ describe("boardSearchRows", () => {
     expect(search("", "rules").map((row) => row.key)).toEqual(["rule:702.19"])
   })
 
-  it("says when nothing matched", () => {
-    const [row] = boardSearchRows({ ...sources, cards: [], rules: [], query: "zzz", scope: "all" })
-    expect(row.key).toBe("nothing")
-    expect(row.target).toBeUndefined()
+  it("says when nothing matched, and offers Rules in the Rules scope", () => {
+    const nothing = (scope: "all" | "rules") =>
+      boardSearchRows({ ...sources, cards: [], rules: [], query: "zzz", scope })[0]
+    expect(nothing("all")).toMatchObject({ key: "nothing" })
+    expect(nothing("all").target).toBeUndefined()
+    expect(nothing("rules")).toMatchObject({ key: "nothing", target: { kind: "rule" } })
   })
 })

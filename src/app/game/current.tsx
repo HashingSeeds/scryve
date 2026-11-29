@@ -4,6 +4,7 @@ import { router, useFocusEffect } from "expo-router"
 import { EmptyState } from "@/components/EmptyState"
 import { Screen } from "@/components/Screen"
 import { useAuthAccess } from "@/features/auth/AuthContext"
+import { useAccountEntry } from "@/features/auth/useAccountEntry"
 import { useLocalPhoneSeat } from "@/features/connected/LocalPhoneSeatDialog"
 import { hasLocalGameStarted } from "@/features/game/domain"
 import { localGameRepository } from "@/features/game/localPersistence"
@@ -12,6 +13,7 @@ import { CurrentGameScreen } from "@/screens/CurrentGameScreen"
 
 export default function CurrentLocalGameRoute() {
   const auth = useAuthAccess()
+  const account = useAccountEntry()
   const { onPhoneSeat, phoneSeatDialog } = useLocalPhoneSeat()
   const [game, setGame] = useState(() => localGameRepository.loadActiveGame())
   useFocusEffect(useCallback(() => setGame(localGameRepository.loadActiveGame()), []))
@@ -38,7 +40,8 @@ export default function CurrentLocalGameRoute() {
         onSetup={() => router.push("/game/new")}
         onSettings={() => router.push("/settings")}
         onSupport={() => router.push("/support")}
-        onAccount={() => router.push("/account")}
+        onAccount={account.onAccount}
+        accountEntry={account.accountEntry}
         onViewSummary={(gameId) =>
           router.push({ pathname: "/history/[gameId]", params: { gameId } })
         }

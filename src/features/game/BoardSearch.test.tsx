@@ -51,14 +51,16 @@ const go = {
 }
 const onRules = jest.fn()
 const onSearchingChange = jest.fn()
+const onLeave = jest.fn()
 
-function renderSearch(system: "mtg" | "pokemon" = "mtg") {
+function renderSearch(system: "mtg" | "pokemon" = "mtg", destinations: Partial<typeof go> = go) {
   return render(
     <ThemeProvider initialContext="dark">
       <BoardSearch
         system={system}
-        go={go}
+        go={destinations}
         onRules={onRules}
+        onLeave={onLeave}
         onSearchingChange={onSearchingChange}
       />
     </ThemeProvider>,
@@ -80,6 +82,15 @@ describe("BoardSearch", () => {
     fireEvent.press(screen.getByTestId("board-search-go-events"))
     expect(go.history).toHaveBeenCalledTimes(1)
     expect(mockEvents).toHaveBeenCalledTimes(1)
+    expect(onLeave).toHaveBeenCalledTimes(2)
+  })
+
+  it("leaves out destinations the board has none for", () => {
+    renderSearch("mtg", {})
+    expect(screen.queryByTestId("board-search-go-history")).toBeNull()
+    expect(screen.getByTestId("board-search-go-events")).toBeTruthy()
+    type("prosper")
+    expect(screen.queryByTestId("board-search-row-deck:Prosper, Tome-Bound")).toBeNull()
   })
 
   it("hides the jumps and tells the board while searching", () => {
@@ -96,6 +107,7 @@ describe("BoardSearch", () => {
     type("jsa7pu")
     fireEvent.press(screen.getByTestId("board-search-row-join:JSA7PU"))
     expect(openJoin).toHaveBeenCalledWith("JSA7PU")
+    expect(onLeave).toHaveBeenCalledTimes(1)
   })
 
   it("opens a card over the menu", () => {
