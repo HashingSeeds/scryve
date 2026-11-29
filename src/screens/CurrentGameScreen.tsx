@@ -74,6 +74,7 @@ import { modeLogRow } from "@/features/modes/modeLogRow"
 import { ModesDialog } from "@/features/modes/ModesDialog"
 import { bagWithPlane, modeSeamFor, teamSeat, type SeamSeat } from "@/features/modes/modeSeamFor"
 import { useBoardModes } from "@/features/modes/useBoardModes"
+import type { OpenSettings } from "@/features/settings/settingsItems"
 import { joinParts } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
@@ -94,7 +95,7 @@ export interface CurrentGameScreenProps {
   onRules?: (system: SystemId, ruleId?: string) => void
   onSetup?: () => void
   onPhoneSeat?: (game: LocalGame, playerId: PlayerId) => void
-  onSettings?: () => void
+  onSettings?: OpenSettings
   onSupport?: () => void
   onAccount?: () => void
   accountEntry?: AccountEntry

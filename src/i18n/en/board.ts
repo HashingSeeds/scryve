@@ -714,34 +714,46 @@ const board = {
     expands: "Expands the game controls",
     actionWithDetail: "{{label}}, {{detail}}",
   },
-  // The search field in the open game menu, with its scope buttons and result rows.
+  // The search field in the open game menu, with its tabs and result rows.
   search: {
     placeholder: {
-      all: "Search cards, rules, decks, a code",
+      all: "Search anything",
       cards: "Search cards",
       rules: "Search rules",
+      settings: "Search settings",
     },
-    // Scope buttons under the search field. Each narrows the search to one kind of result. Very short.
-    scope: {
+    // Tabs under the search field. Each narrows the search to one kind of result. Very short.
+    tab: {
+      all: "All",
       cards: "Cards",
       rules: "Rules",
+      settings: "Settings",
     },
-    // The active scope button, as in "Cards ✕". Tapping it returns to searching everything.
-    scopeOn: "{{scope}} ✕",
     // Short tag at the start of each result row, naming what kind of result it is. Very short.
     tag: {
-      game: "Game",
       card: "Card",
       rule: "Rule",
       deck: "Deck",
+      setting: "Setting",
       // The row opens another screen of the app, as in "Go to: History".
       goTo: "Go to",
     },
-    // A result row that joins the game with this code, as in "Join JSA7PU".
-    join: "Join {{code}}",
     nothing: "Nothing for “{{query}}”",
     // A result row for games whose rules live on the publisher's website.
     openRules: "Open the rules",
+    // Opens the camera to scan a physical card into the collection.
+    scanCard: "Scan a card",
+    // Opens the player's card collection.
+    collection: "Collection",
+    // Opens the game's complete rules.
+    fullRules: "Full rules",
+    // A setting row's current value, for a switch that is on or off.
+    on: "On",
+    off: "Off",
+    // A setting row: how many players a new game starts with.
+    players: "Players",
+    // A setting row: what each player starts a new game with, as in "Starting life" or "Starting Prize cards". {{counter}} is that game's name for it.
+    startingCounter: "Starting {{counter}}",
   },
   // The local board's Game sheet, opened from the game menu.
   gameSheet: {

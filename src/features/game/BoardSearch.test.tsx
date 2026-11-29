@@ -1,12 +1,18 @@
+// eslint-disable-next-line no-restricted-imports
+import { Dimensions, TextInput } from "react-native"
 import { fireEvent, render, screen } from "@testing-library/react-native"
 
-import { openJoin } from "@/features/connected/openJoin"
+import { openCards } from "@/features/library/openCards"
 import { ThemeProvider } from "@/theme/context"
 
 import { BoardSearch } from "./BoardSearch"
 
 const mockEvents = jest.fn()
-jest.mock("@/features/connected/openJoin", () => ({ openJoin: jest.fn() }))
+const mockKeyboard = { isVisible: false, height: 0 }
+jest.mock("react-native-keyboard-controller", () => ({
+  useKeyboardState: <T,>(select: (state: typeof mockKeyboard) => T) => select(mockKeyboard),
+}))
+jest.mock("@/features/library/openCards", () => ({ openCards: jest.fn() }))
 jest.mock("@/features/events/openEvents", () => ({ useEventsEntry: () => mockEvents }))
 jest.mock("@/features/auth/AuthContext", () => ({ useAuthAccess: () => ({ isSignedIn: false }) }))
 jest.mock("@/features/decks/guestDeck", () => ({
@@ -68,19 +74,27 @@ function renderSearch(system: "mtg" | "pokemon" = "mtg", destinations: Partial<t
 }
 
 const field = () => screen.getByTestId("board-search-field")
+const focus = () => fireEvent(field(), "focus")
 const type = (text: string) => {
-  fireEvent(field(), "focus")
+  focus()
   fireEvent.changeText(field(), text)
 }
+const rowKeys = () =>
+  screen.getAllByTestId(/^board-search-row-/).map((row) => row.props.testID.slice(17))
 
-beforeEach(() => jest.clearAllMocks())
+beforeEach(() => {
+  jest.clearAllMocks()
+  Object.assign(mockKeyboard, { isVisible: false, height: 0 })
+})
 
 describe("BoardSearch", () => {
-  it("jumps to screens before any typing", () => {
+  it("lists nothing until the field is focused, then All's shortcuts", () => {
     renderSearch()
-    expect(screen.getByLabelText("History")).toBe(screen.getByTestId("board-search-go-history"))
-    fireEvent.press(screen.getByTestId("board-search-go-history"))
-    fireEvent.press(screen.getByTestId("board-search-go-events"))
+    expect(screen.queryByTestId("board-search-results")).toBeNull()
+    focus()
+    expect(rowKeys()).toEqual(["scan", "screen:history", "screen:events"])
+    fireEvent.press(screen.getByTestId("board-search-row-screen:history"))
+    fireEvent.press(screen.getByTestId("board-search-row-screen:events"))
     expect(go.history).toHaveBeenCalledTimes(1)
     expect(mockEvents).toHaveBeenCalledTimes(1)
     expect(onLeave).toHaveBeenCalledTimes(2)
@@ -88,27 +102,74 @@ describe("BoardSearch", () => {
 
   it("leaves out destinations the board has none for", () => {
     renderSearch("mtg", {})
-    expect(screen.queryByTestId("board-search-go-history")).toBeNull()
-    expect(screen.getByTestId("board-search-go-events")).toBeTruthy()
-    type("prosper")
+    focus()
+    expect(rowKeys()).toEqual(["scan", "screen:events"])
+    fireEvent.press(screen.getByTestId("board-search-tab-settings"))
+    expect(screen.queryByTestId(/^board-search-row-setting:/)).toBeNull()
+    fireEvent.changeText(field(), "prosper")
     expect(screen.queryByTestId("board-search-row-deck:Prosper, Tome-Bound")).toBeNull()
   })
 
-  it("hides the jumps and tells the board while searching", () => {
+  it("tells the board while searching", () => {
     const view = renderSearch()
-    fireEvent(field(), "focus")
+    focus()
     expect(onSearchingChange).toHaveBeenLastCalledWith(true)
-    expect(screen.queryByTestId("board-search-go-history")).toBeNull()
     view.unmount()
     expect(onSearchingChange).toHaveBeenLastCalledWith(false)
   })
 
-  it("joins a typed code through the join flow", () => {
+  it("focuses the field from a tab, and names the tab in the placeholder", () => {
+    const focusField = jest.spyOn(TextInput.prototype, "focus")
+    renderSearch()
+    expect(field().props.placeholder).toBe("Search anything")
+    fireEvent.press(screen.getByTestId("board-search-tab-rules"))
+    expect(focusField).toHaveBeenCalledTimes(1)
+    expect(field().props.placeholder).toBe("Search rules")
+    expect(screen.getByTestId("board-search-tab-rules").props.accessibilityState).toMatchObject({
+      selected: true,
+    })
+  })
+
+  it("keeps the list between the tabs and the keyboard", () => {
+    Object.assign(mockKeyboard, { isVisible: true, height: 300 })
+    renderSearch()
+    fireEvent(screen.getByTestId("board-search-header"), "layout", {
+      nativeEvent: { layout: { height: 86 } },
+    })
+    focus()
+    fireEvent.press(screen.getByTestId("board-search-tab-settings"))
+    const { height } = Dimensions.get("window")
+    expect(screen.getByTestId("board-search-results")).toHaveStyle({
+      maxHeight: height - 8 - 86 - 300 - 12,
+    })
+  })
+
+  it("lists Account and every setting in Settings, each opening Settings at it", () => {
+    renderSearch()
+    focus()
+    fireEvent.press(screen.getByTestId("board-search-tab-settings"))
+    expect(rowKeys().slice(0, 3)).toEqual(["screen:account", "setting:game", "setting:players"])
+    expect(screen.getByTestId("board-search-row-setting:theme")).toHaveTextContent(/Theme.*System/)
+    fireEvent.press(screen.getByTestId("board-search-row-setting:theme"))
+    expect(go.settings).toHaveBeenCalledWith("theme")
+    expect(onLeave).toHaveBeenCalledTimes(1)
+  })
+
+  it("opens the scanner from All and the collection from Cards", () => {
+    renderSearch()
+    focus()
+    fireEvent.press(screen.getByTestId("board-search-row-scan"))
+    expect(openCards).toHaveBeenLastCalledWith("mtg", "scan")
+    fireEvent.press(screen.getByTestId("board-search-tab-cards"))
+    expect(rowKeys()).toEqual(["collection"])
+    fireEvent.press(screen.getByTestId("board-search-row-collection"))
+    expect(openCards).toHaveBeenLastCalledWith("mtg")
+  })
+
+  it("reads a typed code as a search, not a game to join", () => {
     renderSearch()
     type("jsa7pu")
-    fireEvent.press(screen.getByTestId("board-search-row-join:JSA7PU"))
-    expect(openJoin).toHaveBeenCalledWith("JSA7PU")
-    expect(onLeave).toHaveBeenCalledTimes(1)
+    expect(rowKeys()).toEqual(["nothing"])
   })
 
   it("opens a card over the menu", () => {
@@ -121,36 +182,36 @@ describe("BoardSearch", () => {
   it("opens a rule in Rules, with a named glossary term first at the rule it cites", () => {
     renderSearch()
     type("trample")
-    expect(screen.getAllByTestId(/^board-search-row-/).map((row) => row.props.testID)).toEqual([
-      "board-search-row-term:Trample",
-      "board-search-row-rule:702.19c",
-    ])
+    expect(rowKeys()).toEqual(["term:Trample", "rule:702.19c"])
     fireEvent.press(screen.getByTestId("board-search-row-term:Trample"))
     expect(onRules).toHaveBeenCalledWith("mtg", "702.19")
     fireEvent.press(screen.getByTestId("board-search-row-rule:702.19c"))
     expect(onRules).toHaveBeenLastCalledWith("mtg", "702.19c")
   })
 
-  it("goes to decks and screens by name", () => {
+  it("goes to decks, settings and screens by name", () => {
     renderSearch()
     type("prosper")
     fireEvent.press(screen.getByTestId("board-search-row-deck:Prosper, Tome-Bound"))
     expect(go.decks).toHaveBeenCalledTimes(1)
+    fireEvent.changeText(field(), "them")
+    fireEvent.press(screen.getByTestId("board-search-row-setting:theme"))
+    expect(go.settings).toHaveBeenLastCalledWith("theme")
     fireEvent.changeText(field(), "sett")
     fireEvent.press(screen.getByTestId("board-search-row-screen:settings"))
-    expect(go.settings).toHaveBeenCalledTimes(1)
+    expect(go.settings).toHaveBeenCalledTimes(2)
   })
 
-  it("narrows by scope, and the active scope returns to everything", () => {
+  it("narrows by tab", () => {
     renderSearch()
-    fireEvent.press(screen.getByTestId("board-search-scope-rules"))
+    fireEvent.press(screen.getByTestId("board-search-tab-rules"))
     type("sol")
     expect(screen.queryByTestId("board-search-row-card:sol-ring")).toBeNull()
-    fireEvent.press(screen.getByTestId("board-search-scope-rules"))
+    fireEvent.press(screen.getByTestId("board-search-tab-all"))
     expect(screen.getByTestId("board-search-row-card:sol-ring")).toBeTruthy()
   })
 
-  it("offers no Cards or Rules scope on a board without a game", () => {
+  it("offers no Cards or Rules tab on a board without a game", () => {
     render(
       <ThemeProvider initialContext="dark">
         <BoardSearch
@@ -161,16 +222,16 @@ describe("BoardSearch", () => {
         />
       </ThemeProvider>,
     )
-    expect(screen.queryByTestId("board-search-scope-cards")).toBeNull()
-    expect(screen.queryByTestId("board-search-scope-rules")).toBeNull()
-    expect(screen.getByTestId("board-search-go-history")).toBeTruthy()
+    expect(screen.queryByTestId("board-search-tab-cards")).toBeNull()
+    expect(screen.queryByTestId("board-search-tab-rules")).toBeNull()
+    expect(screen.getByTestId("board-search-tab-settings")).toBeTruthy()
   })
 
-  it("offers no Cards scope and a rules link for a game without offline rules", () => {
+  it("offers no Cards tab and a rules row for a game without offline rules", () => {
     renderSearch("pokemon")
-    expect(screen.queryByTestId("board-search-scope-cards")).toBeNull()
-    fireEvent.press(screen.getByTestId("board-search-scope-rules"))
-    fireEvent(field(), "focus")
-    expect(screen.getByTestId("board-search-row-rules-link")).toBeTruthy()
+    expect(screen.queryByTestId("board-search-tab-cards")).toBeNull()
+    fireEvent.press(screen.getByTestId("board-search-tab-rules"))
+    focus()
+    expect(rowKeys()).toEqual(["rules"])
   })
 })

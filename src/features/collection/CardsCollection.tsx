@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import type { TextStyle, ViewStyle } from "react-native"
 import { TouchableOpacity, View } from "react-native"
 import * as Clipboard from "expo-clipboard"
@@ -73,12 +73,15 @@ export function CardsCollection({
   back,
   onGameChange,
   onOpenRules,
+  scan,
 }: {
   game: PlaySystemId
   format: string
   back: BackAction
   onGameChange: (game: PlaySystemId) => void
   onOpenRules?: (options?: { query?: string; rule?: string }) => void
+  /** why: the board search's Scan a card opens the collection straight into a new scan. */
+  scan?: boolean
 }) {
   const { themed, theme } = useAppTheme()
   const [deviceId] = useState(() => new LocalGameRepository().getDeviceId())
@@ -172,6 +175,14 @@ export function CardsCollection({
       }),
     )
   }
+
+  const scanOnOpen = useRef(scan)
+  useEffect(() => {
+    if (!scanOnOpen.current) return
+    scanOnOpen.current = false
+    startNewScanSession()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   function finishScanning(session: StoredBinder) {
     scanEntryIdByScanId.current.clear()

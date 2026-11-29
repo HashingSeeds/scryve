@@ -9,6 +9,7 @@ jest.mock("expo-router", () => {
   const { Text } = jest.requireActual("react-native")
   return {
     router: { back: jest.fn(), push: jest.fn(), replace: jest.fn() },
+    useLocalSearchParams: () => ({}),
     Redirect: ({ href }: { href: string }) => <Text>{`redirect:${href}`}</Text>,
   }
 })

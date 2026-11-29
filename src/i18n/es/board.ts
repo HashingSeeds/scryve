@@ -589,25 +589,33 @@ export default {
   },
   search: {
     placeholder: {
-      all: "Buscar cartas, reglas, mazos, un código",
+      all: "Busca lo que quieras",
       cards: "Buscar cartas",
       rules: "Buscar reglas",
+      settings: "Buscar ajustes",
     },
-    scope: {
+    tab: {
+      all: "Todo",
       cards: "Cartas",
       rules: "Reglas",
+      settings: "Ajustes",
     },
-    scopeOn: "{{scope}} ✕",
     tag: {
-      game: "Juego",
       card: "Carta",
       rule: "Regla",
       deck: "Mazo",
+      setting: "Ajuste",
       goTo: "Ir a",
     },
-    join: "Unirse a {{code}}",
     nothing: "Sin resultados para «{{query}}»",
     openRules: "Abrir las reglas",
+    scanCard: "Escanear una carta",
+    collection: "Colección",
+    fullRules: "Reglas completas",
+    on: "Sí",
+    off: "No",
+    players: "Jugadores",
+    startingCounter: "{{counter}} inicial",
   },
   gameSheet: {
     newGame: "Empezar partida nueva",

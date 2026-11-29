@@ -62,6 +62,10 @@ export const colors = {
     surfaceRaised: palette.neutral300,
     border: palette.neutral400,
     text: palette.neutral900,
+    field: "#161514",
+    divider: "#2A2826",
+    muted: palette.neutral500,
+    accent: palette.primary500,
   },
   /** why: one color per card filter section, shared by the search bar's terms and the filter sheet. */
   searchSections: [

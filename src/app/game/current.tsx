@@ -9,6 +9,7 @@ import { useLocalPhoneSeat } from "@/features/connected/LocalPhoneSeatDialog"
 import { hasLocalGameStarted } from "@/features/game/domain"
 import { localGameRepository } from "@/features/game/localPersistence"
 import { rulesHref } from "@/features/rules/gameRules"
+import { settingsHref } from "@/features/settings/settingsItems"
 import { CurrentGameScreen } from "@/screens/CurrentGameScreen"
 
 export default function CurrentLocalGameRoute() {
@@ -38,7 +39,7 @@ export default function CurrentLocalGameRoute() {
         onHistory={() => router.push("/history")}
         onRules={(system, rule) => router.push(rulesHref(system, rule))}
         onSetup={() => router.push("/game/new")}
-        onSettings={() => router.push("/settings")}
+        onSettings={(item) => router.push(settingsHref(item))}
         onSupport={() => router.push("/support")}
         onAccount={account.onAccount}
         accountEntry={account.accountEntry}

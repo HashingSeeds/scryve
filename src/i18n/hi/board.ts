@@ -562,25 +562,33 @@ export default {
   },
   search: {
     placeholder: {
-      all: "कार्ड, रूल्स, डेक या कोड खोजें",
+      all: "कुछ भी खोजें",
       cards: "कार्ड खोजें",
       rules: "रूल्स खोजें",
+      settings: "सेटिंग खोजें",
     },
-    scope: {
+    tab: {
+      all: "सब",
       cards: "कार्ड",
       rules: "रूल्स",
+      settings: "सेटिंग",
     },
-    scopeOn: "{{scope}} ✕",
     tag: {
-      game: "गेम",
       card: "कार्ड",
       rule: "रूल",
       deck: "डेक",
+      setting: "सेटिंग",
       goTo: "यहाँ जाएँ",
     },
-    join: "{{code}} में शामिल हों",
     nothing: "“{{query}}” के लिए कुछ नहीं मिला",
     openRules: "रूल्स खोलें",
+    scanCard: "कार्ड स्कैन करें",
+    collection: "कलेक्शन",
+    fullRules: "पूरे रूल्स",
+    on: "चालू",
+    off: "बंद",
+    players: "खिलाड़ी",
+    startingCounter: "शुरुआती {{counter}}",
   },
   gameSheet: {
     newGame: "नया गेम शुरू करें",

@@ -122,6 +122,7 @@ import { modeLogRow } from "@/features/modes/modeLogRow"
 import { ModesDialog } from "@/features/modes/ModesDialog"
 import { bagWithPlane, modeSeamFor, teamSeat } from "@/features/modes/modeSeamFor"
 import { useBoardModes } from "@/features/modes/useBoardModes"
+import type { OpenSettings } from "@/features/settings/settingsItems"
 import { WatchSheet } from "@/features/watch/WatchSheet"
 import { formatSigned, joinParts } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
@@ -154,7 +155,7 @@ type ConnectedBoardScreenProps = {
   onHistory?: () => void
   onRules?: (system: SystemId, ruleId?: string) => void
   onDecks?: () => void
-  onSettings?: () => void
+  onSettings?: OpenSettings
   onSupport?: () => void
   onAccount?: () => void
   accountEntry?: AccountEntry
@@ -305,7 +306,7 @@ type ConnectedBoardReadyProps = {
   onHistory?: () => void
   onRules?: (system: SystemId, ruleId?: string) => void
   onDecks?: () => void
-  onSettings?: () => void
+  onSettings?: OpenSettings
   onSupport?: () => void
   onAccount?: () => void
   accountEntry?: AccountEntry
@@ -380,7 +381,7 @@ interface ConnectedBoardRuntimeProps {
   onHistory?: () => void
   onRules?: (system: SystemId, ruleId?: string) => void
   onDecks?: () => void
-  onSettings?: () => void
+  onSettings?: OpenSettings
   onSupport?: () => void
   onAccount?: () => void
   accountEntry?: AccountEntry

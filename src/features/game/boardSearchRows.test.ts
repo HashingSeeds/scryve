@@ -1,4 +1,4 @@
-import { boardSearchRows, type BoardSearchHit } from "./boardSearchRows"
+import { boardSearchRows, type BoardSearchHit, type BoardSearchTab } from "./boardSearchRows"
 
 const hit = (kind: "card" | "rule", title: string): BoardSearchHit => ({
   key: `${kind}:${title}`,
@@ -12,57 +12,82 @@ const sources = {
   decks: ["Atraxa, Praetors' Voice", "Prosper, Tome-Bound"],
   screens: [
     { screen: "history", label: "History" },
+    { screen: "account", label: "Account" },
     { screen: "settings", label: "Settings" },
+    { screen: "events", label: "Events" },
   ] as const,
+  settings: [
+    { id: "haptics", title: "Haptic feedback", value: "On" },
+    { id: "theme", title: "Theme", value: "Dark" },
+    { id: "turns", title: "Turns", value: "Off" },
+    { id: "appIcon", title: "App icon" },
+  ] as const,
+  scan: true,
+  collection: true,
 }
 
-const search = (query: string, scope: Parameters<typeof boardSearchRows>[0]["scope"] = "all") =>
-  boardSearchRows({ ...sources, query, scope })
+const search = (query: string, tab: BoardSearchTab = "all") =>
+  boardSearchRows({ ...sources, query, tab })
+const keys = (query: string, tab: BoardSearchTab = "all") =>
+  search(query, tab).map((row) => row.key)
 
 describe("boardSearchRows", () => {
-  it("mixes two of each source in the open search, at most five rows", () => {
-    expect(search("s").map(({ tag, title }) => `${tag} ${title}`)).toEqual([
+  it("mixes two of each source in All", () => {
+    expect(search("e").map(({ tag, title }) => `${tag} ${title}`)).toEqual([
       "card Sol Ring",
       "card Solemn Simulacrum",
       "rule 702.19",
       "rule 903.10a",
       "deck Atraxa, Praetors' Voice",
+      "deck Prosper, Tome-Bound",
+      "setting Haptic feedback",
+      "setting Theme",
+      "goTo Events",
     ])
   })
 
-  it("narrows to one source per scope, up to five of it", () => {
+  it("narrows to one source per tab, up to five of it", () => {
     expect(search("s", "cards").map((row) => row.tag)).toEqual(["card", "card", "card"])
     expect(search("s", "rules").map((row) => row.tag)).toEqual(["rule", "rule", "rule"])
+    expect(search("t", "settings").map((row) => [row.title, row.value])).toEqual([
+      ["Haptic feedback", "On"],
+      ["Theme", "Dark"],
+      ["Turns", "Off"],
+    ])
   })
 
   it("matches decks by any part of their name and screens by how they start", () => {
     const only = (query: string) =>
-      boardSearchRows({ ...sources, cards: [], rules: [], query, scope: "all" }).map(
+      boardSearchRows({ ...sources, cards: [], rules: [], settings: [], query, tab: "all" }).map(
         (row) => row.target,
       )
     expect(only("tome")).toEqual([{ kind: "deck" }])
     expect(only("hist")).toEqual([{ kind: "screen", screen: "history" }])
   })
 
-  it("offers to join a six-letter code, unless it starts a card's name", () => {
-    expect(search("jsa7pu")[0]).toMatchObject({
-      tag: "game",
-      title: "Join JSA7PU",
-      target: { kind: "join", code: "JSA7PU" },
-    })
-    expect(search("soltar").some((row) => row.target?.kind === "join")).toBe(false)
-    expect(search("jsa7pu", "rules").some((row) => row.target?.kind === "join")).toBe(false)
+  it("lists each tab's shortcuts before typing", () => {
+    expect(keys("")).toEqual(["scan", "screen:history", "screen:events"])
+    expect(keys(" ", "cards")).toEqual(["collection"])
+    expect(keys("", "rules")).toEqual(["rules"])
+    expect(keys("", "settings")).toEqual([
+      "screen:account",
+      "setting:haptics",
+      "setting:theme",
+      "setting:turns",
+      "setting:appIcon",
+    ])
+    expect(search("", "settings")[1].target).toEqual({ kind: "setting", item: "haptics" })
   })
 
-  it("shows nothing before typing, except a rules link in the Rules scope", () => {
-    expect(search("")).toEqual([])
-    expect(search(" ", "cards")).toEqual([])
-    expect(search("", "rules").map((row) => row.key)).toEqual(["rule:702.19"])
+  it("leaves out shortcuts the build has none for", () => {
+    const none = { ...sources, scan: false, collection: false, screens: [], query: "" }
+    expect(boardSearchRows({ ...none, tab: "all" })).toEqual([])
+    expect(boardSearchRows({ ...none, tab: "cards" })).toEqual([])
   })
 
-  it("says when nothing matched, and offers Rules in the Rules scope", () => {
-    const nothing = (scope: "all" | "rules") =>
-      boardSearchRows({ ...sources, cards: [], rules: [], query: "zzz", scope })[0]
+  it("says when nothing matched, and offers Rules in the Rules tab", () => {
+    const nothing = (tab: BoardSearchTab) =>
+      boardSearchRows({ ...sources, cards: [], rules: [], query: "zzz", tab })[0]
     expect(nothing("all")).toMatchObject({ key: "nothing" })
     expect(nothing("all").target).toBeUndefined()
     expect(nothing("rules")).toMatchObject({ key: "nothing", target: { kind: "rule" } })

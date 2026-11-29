@@ -5,6 +5,7 @@ import * as Updates from "expo-updates"
 import { fireEvent, render, waitFor } from "@testing-library/react-native"
 
 import { LOCAL_KEYS, LocalGameRepository } from "@/features/game/localPersistence"
+import { settingsItems } from "@/features/settings/settingsItems"
 import { ThemeProvider } from "@/theme/context"
 import { analyticsId } from "@/utils/analytics"
 
@@ -97,6 +98,33 @@ describe("SettingsScreen", () => {
     })
     jest.mocked(Clipboard.setStringAsync).mockReset().mockResolvedValue(true)
     jest.mocked(analyticsId).mockReset().mockReturnValue(null)
+  })
+
+  it("marks every setting the board search lists, so Settings can open at it", () => {
+    const options = {
+      appIcon: true,
+      blockedPlayers: true,
+      notifications: { feedbackReplies: true, renewalReminders: false },
+    }
+    const view = render(
+      <ThemeProvider initialContext="dark">
+        <SettingsScreen
+          initialSettings={NO_SYSTEM_SETTINGS}
+          onBack={jest.fn()}
+          onSettingsChange={jest.fn()}
+          onOpenAbout={jest.fn()}
+          onOpenAppIcon={jest.fn()}
+          onOpenBlockedPlayers={jest.fn()}
+          notifications={{ ...options.notifications, onChange: jest.fn() }}
+        />
+      </ThemeProvider>,
+    )
+    const items = settingsItems(NO_SYSTEM_SETTINGS, options)
+    expect(items).toHaveLength(15)
+    for (const { id, title } of items)
+      expect(view.getByTestId(`settings-item-${id}`)).toHaveTextContent(
+        new RegExp(id === "players" ? "players" : id === "startingLife" ? "life" : title, "i"),
+      )
   })
 
   it("shows installed metadata on About", () => {

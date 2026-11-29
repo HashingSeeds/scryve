@@ -1,6 +1,7 @@
-import type { ReactNode } from "react"
+import type { ReactNode, Ref } from "react"
 import type { ViewStyle } from "react-native"
 import { View } from "react-native"
+import type { KeyboardAwareScrollViewRef } from "react-native-keyboard-controller"
 
 import { Icon } from "@/components/Icon"
 import { ListItem } from "@/components/ListItem"
@@ -16,9 +17,16 @@ export interface SettingsPageProps {
   onBack: () => void
   children: ReactNode
   scrollTestID?: string
+  scrollRef?: Ref<KeyboardAwareScrollViewRef>
 }
 
-export function SettingsPage({ titleTx, onBack, children, scrollTestID }: SettingsPageProps) {
+export function SettingsPage({
+  titleTx,
+  onBack,
+  children,
+  scrollTestID,
+  scrollRef,
+}: SettingsPageProps) {
   const { themed } = useAppTheme()
   return (
     <Screen
@@ -27,6 +35,7 @@ export function SettingsPage({ titleTx, onBack, children, scrollTestID }: Settin
       header={{ titleTx, onBack }}
       contentContainerStyle={themed($scrollContent)}
       ScrollViewProps={{ testID: scrollTestID }}
+      scrollRef={scrollRef}
     >
       <View style={themed($content)}>
         <Text tx={titleTx} preset="heading" accessibilityRole="header" />
