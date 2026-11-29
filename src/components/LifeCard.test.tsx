@@ -925,6 +925,8 @@ describe("LifeCard", () => {
             players: commanderPlayers,
             incoming: { [commanderIds[1]]: 6 },
             onPressSword: jest.fn(),
+            // why: the testing library drops layout events on a disabled grid, so the grid takes taps here.
+            onOpenTable: jest.fn(),
           })}
           onChange={jest.fn()}
         />
@@ -933,7 +935,7 @@ describe("LifeCard", () => {
     // why: a short, wide seat whose grid reaches past the middle of the −'s end.
     const layout = { x: 12, y: 80, width: 70, height: 98 }
     fireEvent(view.getByTestId("commander-strip-seat-1"), "layout", { nativeEvent: { layout } })
-    fireEvent(view.getByTestId("commander-map-seat-1"), "layout", {
+    fireEvent(view.getByTestId("commander-grid-seat-1"), "layout", {
       nativeEvent: { layout: { ...layout, x: 0, y: 0 } },
     })
     fireEvent(view.getByTestId("life-control-zones"), "layout", {

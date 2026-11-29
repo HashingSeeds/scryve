@@ -141,7 +141,7 @@ function openTable(view: ReturnType<typeof render>, seat: number) {
   })
   const layout = { nativeEvent: { layout: { width: 40, height: 40, x: 16, y: 16 } } }
   fireEvent(view.getByTestId(`commander-strip-seat-${seat}`), "layout", layout)
-  fireEvent(view.getByTestId(`commander-map-seat-${seat}`), "layout", layout)
+  fireEvent(view.getByTestId(`commander-grid-seat-${seat}`), "layout", layout)
   fireEvent.press(view.getByTestId(`commander-grid-seat-${seat}`))
 }
 
