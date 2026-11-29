@@ -1,11 +1,10 @@
 import { type ComponentRef, useDeferredValue, useEffect, useMemo, useRef, useState } from "react"
 import type { TextStyle, ViewStyle } from "react-native"
-import { Keyboard, Pressable, View } from "react-native"
+import { Keyboard, Pressable, ScrollView, View } from "react-native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 
 import type { AccountEntry } from "@/components/AppUtilityMenu"
 import { CardFocusDialog } from "@/components/CardFocusDialog"
-import { ChoiceButton } from "@/components/ChoiceButton"
 import { Text } from "@/components/Text"
 import { TextField } from "@/components/TextField"
 import { useSheetPresence } from "@/components/useSheetPresence"
@@ -26,6 +25,7 @@ import { joinParts } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
 import type { ThemedStyle } from "@/theme/types"
+import { accessibleForeground } from "@/utils/colorContrast"
 
 import {
   boardSearchRows,
@@ -51,6 +51,9 @@ const SCREENS = [
 ] as const satisfies readonly BoardScreen[]
 const JUMPS = SCREENS.slice(0, 4)
 const MIN_QUERY = 2
+const CHIP_HEIGHT = 34
+// why: the chip draws at 34pt, so the slop and the row's matching padding keep a 44pt target.
+const CHIP_SLOP = (44 - CHIP_HEIGHT) / 2
 
 /** why: the open game menu's search, so a card, a rule, a code or a screen is two taps from the board. */
 export function BoardSearch({
@@ -188,10 +191,16 @@ export function BoardSearch({
         returnKeyType="search"
         clearable
       />
-      <View style={themed($row)}>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+        style={$chipRow}
+        contentContainerStyle={themed($chips)}
+      >
         {SCOPES.filter((each) => (each === "cards" ? hasCards : each !== "rules" || rules)).map(
           (each) => (
-            <ChoiceButton
+            <Chip
               key={each}
               testID={`board-search-scope-${each}`}
               text={
@@ -201,27 +210,23 @@ export function BoardSearch({
                     })
                   : translate(`board:search.scope.${each}`)
               }
-              compact
+              scope
               selected={scope === each}
               onPress={() => chooseScope(each)}
             />
           ),
         )}
-      </View>
-      {searching ? null : (
-        <View style={themed($row)}>
-          {JUMPS.filter((screen) => goTo(screen)).map((screen) => (
-            <ChoiceButton
-              key={screen}
-              testID={`board-search-go-${screen}`}
-              text={screenLabels[screen]}
-              compact
-              selected={false}
-              onPress={() => open({ kind: "screen", screen })}
-            />
-          ))}
-        </View>
-      )}
+        {searching
+          ? null
+          : JUMPS.filter((screen) => goTo(screen)).map((screen) => (
+              <Chip
+                key={screen}
+                testID={`board-search-go-${screen}`}
+                text={screenLabels[screen]}
+                onPress={() => open({ kind: "screen", screen })}
+              />
+            ))}
+      </ScrollView>
       {showsRows && rows.length ? (
         <View testID="board-search-results" style={themed($results)}>
           {rows.map((row) => (
@@ -252,6 +257,54 @@ export function BoardSearch({
         />
       ) : null}
     </View>
+  )
+}
+
+/** why: a quiet shortcut under the field; scopes keep the accent outline so they read apart from the screens. */
+function Chip({
+  testID,
+  text,
+  scope,
+  selected,
+  onPress,
+}: {
+  testID: string
+  text: string
+  scope?: boolean
+  selected?: boolean
+  onPress: () => void
+}) {
+  const {
+    themed,
+    theme: { colors },
+  } = useAppTheme()
+  const accent = scope ? colors.tint : undefined
+  return (
+    <Pressable
+      testID={testID}
+      accessibilityRole="button"
+      accessibilityLabel={text}
+      accessibilityState={scope ? { selected } : undefined}
+      hitSlop={CHIP_SLOP}
+      style={({ pressed }) => [
+        themed($chip),
+        accent && { borderColor: accent },
+        selected && accent && { backgroundColor: accent },
+        pressed && $pressed,
+      ]}
+      onPress={onPress}
+    >
+      <Text
+        text={text}
+        size="xs"
+        weight={scope ? "semiBold" : "normal"}
+        numberOfLines={1}
+        style={[
+          themed($title),
+          accent && { color: selected ? accessibleForeground(accent) : accent },
+        ]}
+      />
+    </Pressable>
   )
 }
 
@@ -401,10 +454,20 @@ const $panel: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   maxWidth: 520,
   gap: spacing.xs,
 })
-const $row: ThemedStyle<ViewStyle> = ({ spacing }) => ({
-  flexDirection: "row",
-  flexWrap: "wrap",
+// why: the row's bounds grow by the slop so iOS hit-tests a chip's slop inside the scroll view.
+const $chipRow: ViewStyle = { flexGrow: 0, marginVertical: -CHIP_SLOP }
+const $chips: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   gap: spacing.xs,
+  paddingVertical: CHIP_SLOP,
+})
+const $chip: ThemedStyle<ViewStyle> = ({ colors, spacing, radius }) => ({
+  height: CHIP_HEIGHT,
+  justifyContent: "center",
+  paddingHorizontal: spacing.sm,
+  borderRadius: radius.lg,
+  borderWidth: 1,
+  borderColor: colors.board.border,
+  backgroundColor: colors.board.surface,
 })
 const $results: ThemedStyle<ViewStyle> = ({ colors }) => ({
   borderRadius: 14,

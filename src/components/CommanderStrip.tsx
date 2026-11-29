@@ -130,16 +130,16 @@ export const CommanderStrip = memo(function CommanderStrip({
   } = useAppTheme()
   const pentagon = useContext(MenuPentagonContext)
   const [stripBounds, setStripBounds] = useState<LayoutRectangle | null>(null)
-  const [mapBounds, setMapBounds] = useState<LayoutRectangle | null>(null)
+  const [gridBounds, setGridBounds] = useState<LayoutRectangle | null>(null)
   useEffect(() => {
-    if (stripBounds && mapBounds) {
+    if (stripBounds && gridBounds) {
       onBoundsChange?.({
-        ...mapBounds,
-        x: stripBounds.x + mapBounds.x,
-        y: stripBounds.y + mapBounds.y,
+        ...gridBounds,
+        x: stripBounds.x + gridBounds.x,
+        y: stripBounds.y + gridBounds.y,
       })
     }
-  }, [stripBounds, mapBounds, onBoundsChange])
+  }, [stripBounds, gridBounds, onBoundsChange])
   const cell = standalone?.cell ?? (compact ? COMPACT_CELL_SIZE : CELL_SIZE)
   const scale = standalone ? standalone.cell / CELL_SIZE : 1
   const pad = spacing.xxs * scale
@@ -177,10 +177,10 @@ export const CommanderStrip = memo(function CommanderStrip({
   const attackerId = attack?.attackerId
   const flood = attack?.flood
   const center =
-    stripBounds && mapBounds
+    stripBounds && gridBounds
       ? {
-          x: stripBounds.x + mapBounds.x + mapBounds.width / 2,
-          y: stripBounds.y + mapBounds.y + mapBounds.height / 2,
+          x: stripBounds.x + gridBounds.x + gridBounds.width / 2,
+          y: stripBounds.y + gridBounds.y + gridBounds.height / 2,
         }
       : undefined
   const lit: Lit = {
@@ -231,11 +231,12 @@ export const CommanderStrip = memo(function CommanderStrip({
         }
         accessibilityHint={onPress ? translate("board:commander.openTable") : undefined}
         hitSlop={GRID_SLOP}
+        // why: measured here, not on the map inside it, so the grid's place in the strip counts; a reversed strip puts the grid at its far end.
+        onLayout={(event) => setGridBounds(event.nativeEvent.layout)}
         onPress={onPress && center && (() => onPress(center))}
       >
         <View
           testID={`commander-map-seat-${seatNumber}`}
-          onLayout={(event) => setMapBounds(event.nativeEvent.layout)}
           style={[themed($map), { padding: pad }, gap]}
         >
           {boardRows.map((row, rowIndex) => (
