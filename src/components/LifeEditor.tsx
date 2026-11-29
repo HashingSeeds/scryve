@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, useState } from "react"
+import { memo, useContext, useEffect, useRef, useState } from "react"
 import type { GestureResponderEvent, ViewStyle } from "react-native"
 import { StyleSheet, View } from "react-native"
 import * as Haptics from "expo-haptics"
@@ -25,12 +25,19 @@ import { useReducedMotion } from "@/utils/useReducedMotion"
 import { BoardPressable } from "./BoardPressable"
 import { mixColorsInLinearLight } from "./GameMenuButtonShape"
 import {
+  menuCornerStep,
+  MenuPentagonContext,
+  pentagonReach,
+  type MenuPentagon,
+} from "./menuPentagon"
+import {
   getLifeLineHeight,
   type LifeCardContentInsets,
   type LifeCardContentRotation,
   type LifeCardMenuCorner,
   type LifeCardMenuEdge,
 } from "./playerCardTypes"
+import { CONTENT_EDGES } from "./playerGridLayout"
 import { mirroredSteps, StepChips, stepChipsHeight } from "./StepChips"
 import { Text } from "./Text"
 
@@ -50,28 +57,23 @@ const METRICS = {
 const EDGE_DELAY_MS = 350
 const EDGE_REPEAT_MS = 110
 const BALLOON_SPRING = { damping: 30, stiffness: 340, mass: 0.7 }
-const HEADER_EDGES = {
-  0: { top: "top", left: "left", right: "right", start: "topLeft", end: "topRight" },
-  90: { top: "right", left: "top", right: "bottom", start: "topRight", end: "bottomRight" },
-  [-90]: { top: "left", left: "bottom", right: "top", start: "bottomLeft", end: "topLeft" },
-  180: { top: "bottom", left: "right", right: "left", start: "bottomRight", end: "bottomLeft" },
-} as const
-
 function lifeEditorHeaderPosition(
   rotation: LifeCardContentRotation,
   insets: LifeCardContentInsets | undefined,
   menuCorner: LifeCardMenuCorner | undefined,
   compact: boolean,
+  pentagon: MenuPentagon,
 ) {
   const safe = insets ?? { top: 0, bottom: 0, left: 0, right: 0 }
-  const edges = HEADER_EDGES[rotation]
+  const edges = CONTENT_EDGES[rotation]
   const edgeInset = compact ? 12 : 20
-  const menuInset = compact ? 36 : 44
-  return {
-    top: (compact ? 12 : 16) + safe[edges.top],
-    left: Math.max(edgeInset + safe[edges.left], menuCorner === edges.start ? menuInset : 0),
-    right: Math.max(edgeInset + safe[edges.right], menuCorner === edges.end ? menuInset : 0),
-  }
+  const top = (compact ? 12 : 16) + safe[edges.top]
+  const along = (side: "left" | "right") =>
+    Math.max(
+      edgeInset + safe[edges[side]],
+      menuCornerStep(pentagon, menuCorner, edges.top, edges[side], top),
+    )
+  return { top, left: along("left"), right: along("right") }
 }
 
 export function lifeEditorValueLayout(input: {
@@ -139,6 +141,7 @@ export function LifeEditor({
   onClose,
 }: Props) {
   const { theme } = useAppTheme()
+  const pentagon = useContext(MenuPentagonContext)
   const reducedMotion = useReducedMotion()
   const editorColor = mixColorsInLinearLight(color, "#000000", 0.82)
   const ink = accessibleForeground(editorColor)
@@ -190,7 +193,13 @@ export function LifeEditor({
   const sideways = Math.abs(rotation) === 90 && cardWidth > 0 && cardHeight > 0
   const editorWidth = sideways ? cardHeight : cardWidth
   const editorHeight = sideways ? cardWidth : cardHeight
-  const headerPosition = lifeEditorHeaderPosition(rotation, contentInsets, menuCorner, compact)
+  const headerPosition = lifeEditorHeaderPosition(
+    rotation,
+    contentInsets,
+    menuCorner,
+    compact,
+    pentagon,
+  )
   const { fontSize: valueFontSize, titleRoom } = lifeEditorValueLayout({
     width: editorWidth,
     height: editorHeight,
@@ -219,13 +228,15 @@ export function LifeEditor({
       }
     : undefined
   const menuTitleWidth =
-    menuEdgeCenter === HEADER_EDGES[rotation].top && editorWidth > 0
+    menuEdgeCenter === CONTENT_EDGES[rotation].top && editorWidth > 0
       ? Math.max(
           0,
           editorWidth / 2 -
-            (compact ? 35 : 40) -
-            (compact ? 12 : 20) -
-            safe[HEADER_EDGES[rotation].left],
+            pentagonReach(pentagon, CONTENT_EDGES[rotation].left, {
+              edge: CONTENT_EDGES[rotation].top,
+              depth: headerPosition.top,
+            }) -
+            headerPosition.left,
         )
       : undefined
   const titleWidth =
@@ -333,8 +344,8 @@ export function LifeEditor({
         rotatedBounds,
         {
           backgroundColor: editorColor,
-          paddingLeft: (compact ? 6 : 12) + safe[HEADER_EDGES[rotation].left],
-          paddingRight: (compact ? 6 : 12) + safe[HEADER_EDGES[rotation].right],
+          paddingLeft: (compact ? 6 : 12) + safe[CONTENT_EDGES[rotation].left],
+          paddingRight: (compact ? 6 : 12) + safe[CONTENT_EDGES[rotation].right],
           transform: [{ rotate: `${rotation}deg` }],
         },
         overlayStyle,

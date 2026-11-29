@@ -297,6 +297,8 @@ const decks = {
   },
   cardFocus: {
     close: "Close card details",
+    // Opens a list of this card's printings so the player can pick the one they have or want.
+    changePrinting: "Change printing",
     // The front face of a double-faced card.
     front: "Front",
     // The back face of a double-faced card, not navigation.
@@ -558,7 +560,6 @@ const decks = {
     noPrintings: "No printings cached yet.",
     scanMore: "Scan more",
     moveToBinder: "Move to binder",
-    buyOnTcgplayer: "Buy on TCGplayer",
     retailTotal: "Retail {{total}}",
     buylistTotal: "Buylist {{total}}",
     sortRecent: "Recent",
@@ -614,6 +615,37 @@ const decks = {
     ownershipMissing: "{{missing}} missing · {{cost}}",
     ownershipComplete: "You own every card in this deck",
     buyMissing: "Buy missing",
+  },
+
+  // The Buy missing sheet: compares stores for the cards a deck needs, then opens the chosen store's cart.
+  checkout: {
+    // A store's total when some cards have no price at that store: "$42.10 + 3 unpriced".
+    totalUnpriced: "{{total}} + {{count}} unpriced",
+    // Beside a card the chosen store does not list or has none of in stock. {{store}} is TCGplayer, Mana Pool or Card Kingdom.
+    notSold: "Not available at {{store}}",
+    // Beside a card whose name matches no card in the catalog, often a typo from an import.
+    unknownCard: "No card by this name",
+    // Accessibility hint on a listed card: tapping it closes the sheet and opens the card in the deck.
+    openCard: "Opens the card in the deck",
+    // Under the store totals: the totals leave out shipping.
+    beforeShipping: "Before shipping",
+    // Under the store totals: the day the prices were fetched, such as "Prices from Nov 27".
+    pricesFrom: "Prices from {{date}}",
+    // Shown when TCGplayer or Mana Pool is chosen: its cart matches the total only after the player optimizes it there. {{store}} is TCGplayer or Mana Pool.
+    optimize: "Optimize the {{store}} cart for this total",
+    // Shown when Card Kingdom is chosen: its cart takes card names, so the store picks each printing. {{store}} is Card Kingdom.
+    storePicks: "{{store}} picks the cheapest copy in stock",
+    // Action above the card list: sets every card in this order to its cheapest printing at the chosen store.
+    allCheapest: "Switch all to cheapest",
+    // Action above the card list, shown after the player changes printings: goes back to the deck's printings.
+    resetPrintings: "Reset",
+    // Accessibility hint on Reset.
+    // ja: printing is 収録版, as in 収録版を選択.
+    resetPrintingsHint: "Goes back to the printings in the deck",
+    // Accessibility hint on a card in the list: opens its printings to pick one for this order only.
+    choosePrinting: "Choose the printing for this order",
+    open_one: "Open {{store}} with {{count}} card",
+    open_other: "Open {{store}} with {{count}} cards",
   },
 
   deckLimit: {

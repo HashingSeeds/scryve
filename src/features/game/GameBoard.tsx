@@ -6,7 +6,6 @@ import { useKeepAwake } from "expo-keep-awake"
 import type { AccountEntry } from "@/components/AppUtilityMenu"
 import { Button } from "@/components/Button"
 import { $dialogText, DialogCard, type DialogOrigin } from "@/components/DialogCard"
-import { FloatingAppNavigation } from "@/components/FloatingAppNavigation"
 import type {
   GameMenuActions,
   GameMenuSignal,
@@ -17,7 +16,7 @@ import { PlayerLayoutPicker } from "@/components/PlayerLayoutPicker"
 import { ResultLiveRegion } from "@/components/ResultAnnouncer"
 import { $sheetScroll, $sheetScrollContent } from "@/components/sheetStyles"
 import { Text } from "@/components/Text"
-import { gameRules, openRules } from "@/features/rules/gameRules"
+import { gameRules } from "@/features/rules/gameRules"
 import { prefetchLocalCards } from "@/features/rules/localCards"
 import { prefetchRules } from "@/features/rules/rulesSource"
 import { translate } from "@/i18n/translate"
@@ -26,9 +25,13 @@ import type { ThemedStyle } from "@/theme/types"
 import { useStableCallbacks } from "@/utils/useStableCallbacks"
 import { useStructurallyStable } from "@/utils/useStructurallyStable"
 
+import { BoardSearch } from "./BoardSearch"
 import type { DiceTool } from "./dice"
 import { GameBoardStage, type GameBoardStageProps } from "./GameBoardStage"
+import type { LocalGameRepository } from "./localPersistence"
 import { getPlayerGridLayoutOptions, type PlayerGridLayoutVariant } from "./playerLayouts"
+import { TurnsChoice } from "./TurnsChoice"
+import type { ChessBankMinutes } from "./turnTab"
 import type { GamePlayer } from "./types"
 import type { CommanderAttack } from "./useCommanderAttack"
 import { useDice } from "./useDice"
@@ -38,6 +41,13 @@ export type BoardPetal = Pick<
   RadialMenuAction,
   "kind" | "label" | "detail" | "disabled" | "blocked"
 > & { onPress: () => void }
+
+// why: a connected board's game options are its players dialog, so only the local board brings this sheet.
+export interface GameSheetOptions {
+  turnsStore: LocalGameRepository
+  onChessChange?: (minutes: ChessBankMinutes | undefined) => void
+  onNewGame?: () => void
+}
 
 export interface BoardChromeOptions {
   gameId: string
@@ -49,13 +59,15 @@ export interface BoardChromeOptions {
     seats?: ReactNode
   }
   teams?: readonly (readonly string[])[]
-  petals: readonly [BoardPetal, BoardPetal]
+  game: BoardPetal | GameSheetOptions
+  end: BoardPetal
   attack: Pick<CommanderAttack, "armedPlayerId">
   onDiceTool?: () => void
   onLog?: () => void
   signal?: GameMenuSignal
   statusLine?: GameMenuStatusLine
   accountEntry?: AccountEntry
+  ownerId?: string
   onRules?: (system: SystemId, ruleId?: string) => void
   onDecks?: () => void
   onHistory?: () => void
@@ -71,7 +83,8 @@ export function useBoardChrome({
   system,
   players,
   layout,
-  petals: [third, end],
+  game,
+  end,
   teams,
   attack: { armedPlayerId },
   onDiceTool,
@@ -79,6 +92,7 @@ export function useBoardChrome({
   signal,
   statusLine,
   accountEntry,
+  ownerId,
   onRules,
   onDecks,
   onHistory,
@@ -90,6 +104,8 @@ export function useBoardChrome({
   const stable = useStableCallbacks()
   const [menuOpen, setMenuOpen] = useState(false)
   const [layoutOpen, setLayoutOpen] = useState(false)
+  const [gameOpen, setGameOpen] = useState(false)
+  const [searching, setSearching] = useState(false)
   const [dialogOrigin, setDialogOrigin] = useState<DialogOrigin>()
   const seatDice = useDice(
     players,
@@ -113,12 +129,12 @@ export function useBoardChrome({
   useEffect(() => {
     if (system) prefetchLocalCards(system)
   }, [system])
-  const hasRules = Boolean(rules && (rules.kind === "link" || onRules))
   const playerCount = teams?.length ?? players.length
   const canPickLayout = getPlayerGridLayoutOptions(playerCount).length > 1 || Boolean(layout.seats)
 
   const closeMenu = useCallback(() => setMenuOpen(false), [])
   const closeLayout = useCallback(() => setLayoutOpen(false), [])
+  const closeGame = useCallback(() => setGameOpen(false), [])
   const fromMenu = useCallback(
     (run: () => void) => (event?: GestureResponderEvent) => {
       setDialogOrigin(
@@ -129,20 +145,33 @@ export function useBoardChrome({
     },
     [],
   )
-  const pressThird = stable("third", third.onPress)
-  const pressEnd = stable("end", end.onPress)
-  const thirdPetal = useStructurallyStable(petal(third))
-  const endPetal = useStructurallyStable(petal(end))
-  const showRules = stable(
-    "rules",
-    () => rules && openRules(rules, () => system && onRules?.(system)),
+  const gamePetalOwn = "kind" in game ? game : undefined
+  const gameSheet = "kind" in game ? undefined : game
+  const pressGame = stable("game", () =>
+    gamePetalOwn ? gamePetalOwn.onPress() : setGameOpen(true),
   )
+  const pressEnd = stable("end", end.onPress)
+  const gamePetal = useStructurallyStable(
+    gamePetalOwn
+      ? petal(gamePetalOwn)
+      : { kind: "setup" as const, label: translate("board:menu.game") },
+  )
+  const endPetal = useStructurallyStable(petal(end))
   const showDecks = stable("decks", () => onDecks?.())
   const showLog = stable("log", () => onLog?.())
   const decksEnabled = Boolean(onDecks)
   const logEnabled = Boolean(onLog)
   const actions: GameMenuActions = useMemo(
+    // why: fan order is upper left, top, upper right, lower left, lower right, so clockwise from the top they read Game, Log, Decks, Layout, End.
     () => [
+      { ...endPetal, onPress: fromMenu(pressEnd) },
+      { ...gamePetal, onPress: fromMenu(pressGame) },
+      {
+        kind: "history",
+        label: translate("board:menu.log"),
+        disabled: !logEnabled,
+        onPress: fromMenu(showLog),
+      },
       {
         kind: "layout",
         label: translate("board:menu.layout"),
@@ -150,39 +179,23 @@ export function useBoardChrome({
         onPress: fromMenu(() => setLayoutOpen(true)),
       },
       {
-        kind: "history",
-        label: translate("board:menu.log"),
-        disabled: !logEnabled,
-        onPress: fromMenu(showLog),
+        kind: "decks",
+        label: translate("common:appNavigation.decks"),
+        disabled: !decksEnabled,
+        onPress: fromMenu(showDecks),
       },
-      { ...thirdPetal, onPress: fromMenu(pressThird) },
-      hasRules
-        ? {
-            kind: "rules",
-            label: translate("board:menu.rules"),
-            onPress: fromMenu(showRules),
-          }
-        : {
-            kind: "decks",
-            label: translate("common:appNavigation.decks"),
-            disabled: !decksEnabled,
-            onPress: fromMenu(showDecks),
-          },
-      { ...endPetal, onPress: fromMenu(pressEnd) },
     ],
     [
       canPickLayout,
       decksEnabled,
       endPetal,
       fromMenu,
-      hasRules,
+      gamePetal,
       logEnabled,
       pressEnd,
-      pressThird,
+      pressGame,
       showDecks,
       showLog,
-      showRules,
-      thirdPetal,
     ],
   )
 
@@ -208,6 +221,7 @@ export function useBoardChrome({
   return {
     menuOpen,
     layoutOpen,
+    gameSheet: gameOpen && gameSheet ? { ...gameSheet, onClose: closeGame } : undefined,
     dialogOrigin,
     dice,
     playerCount,
@@ -216,23 +230,30 @@ export function useBoardChrome({
     closeLayout,
     menu: {
       open: menuOpen,
+      searching: menuOpen && searching,
       actions,
       signal,
       statusLine: shownStatusLine,
       onToggle: toggleMenu,
       onClose: closeMenu,
     },
-    navigation:
-      menuOpen && onHistory && onSettings && onSupport && onAccount
-        ? {
-            accountEntry,
-            onDecks: hasRules ? onDecks : undefined,
-            onHistory,
-            onSettings,
-            onSupport,
-            onAccount,
-          }
-        : undefined,
+    search: menuOpen
+      ? {
+          system,
+          ownerId,
+          accountEntry,
+          onRules,
+          onSearchingChange: setSearching,
+          onLeave: closeMenu,
+          go: {
+            history: onHistory,
+            account: onAccount,
+            settings: onSettings,
+            support: onSupport,
+            decks: onDecks,
+          },
+        }
+      : undefined,
   }
 }
 
@@ -246,7 +267,7 @@ export type GameBoardProps = Omit<
 > & { chrome: BoardChrome }
 
 export function GameBoard({ chrome, ...stage }: GameBoardProps) {
-  const { navigation, layout } = chrome
+  const { search, layout } = chrome
   return (
     <>
       <GameBoardStage
@@ -255,9 +276,10 @@ export function GameBoard({ chrome, ...stage }: GameBoardProps) {
         teamBoard={chrome.teamBoard}
         layoutVariant={layout.value}
         menu={chrome.menu}
-        windowOverlay={navigation ? <FloatingAppNavigation {...navigation} /> : null}
+        windowOverlay={search ? <BoardSearch {...search} /> : null}
       />
       <ResultLiveRegion testID="dice-announcer" message={chrome.dice.webMessage} />
+      {chrome.gameSheet ? <GameSheet {...chrome.gameSheet} origin={chrome.dialogOrigin} /> : null}
       {chrome.layoutOpen ? (
         <LayoutDialog
           playerCount={chrome.playerCount}
@@ -321,6 +343,46 @@ function LayoutDialog({
         tx={seats ? "common:done" : "common:cancel"}
         style={themed($dialogButton)}
         onPress={onClose}
+      />
+    </DialogCard>
+  )
+}
+
+function GameSheet({
+  turnsStore,
+  onChessChange,
+  onNewGame,
+  origin,
+  onClose,
+}: GameSheetOptions & { origin?: DialogOrigin; onClose: () => void }) {
+  const { themed } = useAppTheme()
+  return (
+    <DialogCard
+      visible
+      onClose={onClose}
+      origin={origin}
+      backdropTestID="game-sheet-backdrop"
+      backdropAccessibilityLabel={translate("board:gameSheet.close")}
+      dialogTestID="game-sheet"
+      accessibilityViewIsModal
+      wide
+    >
+      <ScrollView
+        style={themed($sheetScroll)}
+        contentContainerStyle={themed([$sheetScrollContent, $layoutContent])}
+      >
+        <Text tx="board:menu.game" preset="subheading" style={themed($dialogText)} />
+        <TurnsChoice repository={turnsStore} onChessChange={onChessChange} />
+      </ScrollView>
+      <Button
+        testID="game-sheet-new-game"
+        tx="board:gameSheet.newGame"
+        disabled={!onNewGame}
+        style={themed($dialogButton)}
+        onPress={() => {
+          onClose()
+          onNewGame?.()
+        }}
       />
     </DialogCard>
   )

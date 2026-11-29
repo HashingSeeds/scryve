@@ -1,13 +1,36 @@
-import { useState, type ComponentProps, type Ref } from "react"
+import {
+  useEffect,
+  useState,
+  type ComponentProps,
+  type ReactElement,
+  type ReactNode,
+  type Ref,
+} from "react"
 import type { StyleProp, TextStyle, ViewStyle } from "react-native"
 import { View } from "react-native"
-import Animated, { FadeIn, FadeOut, LayoutAnimationConfig } from "react-native-reanimated"
+import Animated, {
+  cancelAnimation,
+  Easing,
+  FadeIn,
+  FadeOut,
+  LayoutAnimationConfig,
+  useAnimatedStyle,
+  useSharedValue,
+  withRepeat,
+  withTiming,
+} from "react-native-reanimated"
+import Svg, { Path } from "react-native-svg"
 
+import { PHONE_HINT_FOLD_MS, type PhoneHint } from "@/features/game/usePhoneHint"
 import { translate } from "@/i18n/translate"
+import { radius } from "@/theme/radius"
 import { useElapsedSince } from "@/utils/useElapsedSince"
+import { useReducedMotion } from "@/utils/useReducedMotion"
 
+import { BoardPressable } from "./BoardPressable"
 import { HANDOFF_MS, NAME_OUT_MS } from "./playerCardTypes"
 import { MARK_ART_BOUNDS, MARK_VIEW_BOX, PlayerMark } from "./PlayerMark"
+import { TABLE_GLYPHS } from "./tableGlyphs"
 import { Text, type TextProps } from "./Text"
 import { shapeForSeat, type PlayerMarkShape } from "../../convex/lib/appearance"
 
@@ -67,13 +90,17 @@ export interface SeatIdentityProps {
   foil?: boolean
   staleSince?: number
   markOnly?: boolean
-  nameRetracted?: boolean
   markHidden?: boolean
   nameStyle?: ComponentProps<typeof Animated.View>["style"]
   style?: StyleProp<ViewStyle>
+  /** why: a commander seat's mark is its sword, so the card wraps the mark alone and the name stays free for the seat panel. */
+  renderMark?: (mark: ReactElement) => ReactNode
+  onPressName?: () => void
+  phoneHint?: Exclude<PhoneHint, "gone">
+  onPhone?: boolean
 }
 
-/** why: the name is hidden from screen readers because every seat already announces "Seat N, name" on its card or controls. */
+/** why: a plain name is hidden from screen readers because every seat already announces "Seat N, name" on its card or controls; a pressable name announces the seat and its panel. */
 export function SeatIdentity({
   seatNumber,
   playerName,
@@ -86,55 +113,164 @@ export function SeatIdentity({
   foil,
   staleSince,
   markOnly,
-  nameRetracted,
   markHidden,
   nameStyle,
   style,
+  renderMark,
+  onPressName,
+  phoneHint,
+  onPhone,
 }: SeatIdentityProps) {
   const metrics = seatIdentityMetrics(compact)
-  const [nameHeight, setNameHeight] = useState(0)
   const art = seatMarkArt(shape ?? shapeForSeat(seatNumber), compact)
+  const mark = (
+    <PlayerMark
+      seatNumber={seatNumber}
+      shape={shape}
+      color={color}
+      insetSwordColor={insetSwordColor}
+      insetGlyph={insetGlyph}
+      insetRef={insetRef}
+      foil={foil}
+      size={art.size}
+      style={[$mark, art.trim, markHidden && $hidden]}
+    />
+  )
+  const glyph = metrics.icon / 2
+  const name = (
+    <>
+      {onPhone ? <SeatGlyph id="check" size={glyph} color={color} /> : null}
+      <Text
+        testID={`player-name-seat-${seatNumber}`}
+        text={playerName}
+        accessible={false}
+        size={metrics.name}
+        weight="medium"
+        maxFontSizeMultiplier={1.3}
+        numberOfLines={1}
+        style={[$name, { color }]}
+      />
+      {phoneHint ? <PhoneHintTail phase={phoneHint} color={color} glyph={glyph} /> : null}
+    </>
+  )
   return (
     <View testID={`seat-identity-seat-${seatNumber}`} style={[$row, { gap: metrics.gap }, style]}>
-      <PlayerMark
-        seatNumber={seatNumber}
-        shape={shape}
-        color={color}
-        insetSwordColor={insetSwordColor}
-        insetGlyph={insetGlyph}
-        insetRef={insetRef}
-        foil={foil}
-        size={art.size}
-        style={[$mark, art.trim, markHidden && $hidden]}
-      />
-      <Animated.View
-        testID={`life-status-seat-${seatNumber}`}
-        // why: a retracted name's fading copy is pinned to this box; letting it collapse re-centers the box and drops the copy half a line.
-        style={[$text, nameStyle, nameRetracted && { minHeight: nameHeight }]}
-      >
+      {renderMark ? renderMark(mark) : mark}
+      <Animated.View testID={`life-status-seat-${seatNumber}`} style={[$text, nameStyle]}>
         <LayoutAnimationConfig skipEntering>
-          {markOnly || nameRetracted ? null : (
-            <Animated.View
-              entering={NAME_IN}
-              exiting={NAME_OUT}
-              onLayout={({ nativeEvent: { layout } }) => setNameHeight(layout.height)}
-            >
-              <Text
-                testID={`player-name-seat-${seatNumber}`}
-                text={playerName}
-                accessible={false}
-                size={metrics.name}
-                weight="medium"
-                maxFontSizeMultiplier={1.3}
-                numberOfLines={1}
-                style={{ color }}
-              />
+          {markOnly ? null : (
+            <Animated.View entering={NAME_IN} exiting={NAME_OUT}>
+              {onPressName ? (
+                <BoardPressable
+                  testID={`seat-name-seat-${seatNumber}`}
+                  accessibilityRole="button"
+                  accessibilityLabel={translate("board:seat.options", {
+                    identity: seatIdentityLabel(seatNumber, playerName),
+                  })}
+                  hitSlop={8}
+                  onPress={onPressName}
+                  style={({ pressed }) => [
+                    $nameRow,
+                    phoneHint && $pill,
+                    pressed && { opacity: 0.72 },
+                  ]}
+                >
+                  {phoneHint ? <HintRing color={color} /> : null}
+                  {name}
+                </BoardPressable>
+              ) : (
+                <View style={$nameRow}>{name}</View>
+              )}
             </Animated.View>
           )}
         </LayoutAnimationConfig>
         {staleSince !== undefined ? <UpdatedAgo since={staleSince} color={color} /> : null}
       </Animated.View>
     </View>
+  )
+}
+
+function SeatGlyph({ id, size, color }: { id: string; size: number; color: string }) {
+  return (
+    <Svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke={color}
+      strokeWidth={2.4}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <Path d={TABLE_GLYPHS[id]} />
+    </Svg>
+  )
+}
+
+const HINT_PULSE_MS = 1_600
+
+/** why: the pill's ring, pulsing outward while the hint is up, so a new table notices it without reading. */
+function HintRing({ color }: { color: string }) {
+  const motion = useReducedMotion() === false
+  const pulse = useSharedValue(0)
+  useEffect(() => {
+    if (!motion) return
+    pulse.value = withRepeat(
+      withTiming(1, { duration: HINT_PULSE_MS, easing: Easing.out(Easing.quad) }),
+      -1,
+    )
+    return () => cancelAnimation(pulse)
+  }, [motion, pulse])
+  const ringStyle = useAnimatedStyle(() => ({
+    opacity: 0.75 * (1 - pulse.value),
+    transform: [{ scaleX: 1 + 0.06 * pulse.value }, { scaleY: 1 + 0.3 * pulse.value }],
+  }))
+  return (
+    <>
+      <View pointerEvents="none" style={[$pillFill, { backgroundColor: color }]} />
+      <Animated.View pointerEvents="none" style={[$pillRing, { borderColor: color }, ringStyle]} />
+    </>
+  )
+}
+
+/** why: folding collapses the tail's measured width rather than unmounting it, so the pill shrinks back into the name instead of snapping. */
+function PhoneHintTail({
+  phase,
+  color,
+  glyph,
+}: {
+  phase: Exclude<PhoneHint, "gone">
+  color: string
+  glyph: number
+}) {
+  const motion = useReducedMotion() === false
+  const [width, setWidth] = useState<number>()
+  const open = useSharedValue(1)
+  useEffect(() => {
+    if (phase !== "folding") return
+    open.value = motion
+      ? withTiming(0, { duration: PHONE_HINT_FOLD_MS, easing: Easing.inOut(Easing.quad) })
+      : 0
+  }, [motion, open, phase])
+  const foldStyle = useAnimatedStyle(() =>
+    width === undefined ? {} : { width: width * open.value, opacity: open.value },
+  )
+  return (
+    <Animated.View testID="phone-hint" style={[$tailClip, foldStyle]}>
+      <View onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)} style={$tail}>
+        <View style={[$divider, { backgroundColor: color }]} />
+        <SeatGlyph id="phone" size={glyph} color={color} />
+        <Text
+          tx="board:seat.playOnPhone"
+          accessible={false}
+          size="xs"
+          weight="medium"
+          maxFontSizeMultiplier={1.3}
+          numberOfLines={1}
+          style={{ color }}
+        />
+      </View>
+    </Animated.View>
   )
 }
 
@@ -159,4 +295,33 @@ const $row: ViewStyle = { flexDirection: "row", alignItems: "center" }
 const $mark: ViewStyle = { opacity: PLAYER_MARK_MUTED_OPACITY }
 const $hidden: ViewStyle = { opacity: 0 }
 const $text: ViewStyle = { flexShrink: 1, alignItems: "flex-start" }
+const $nameRow: ViewStyle = { flexDirection: "row", alignItems: "center", gap: 6, flexShrink: 1 }
+const $name: TextStyle = { flexShrink: 1 }
+const $pill: ViewStyle = { paddingHorizontal: 8, paddingVertical: 4, borderRadius: radius.md }
+const $pillFill: ViewStyle = {
+  position: "absolute",
+  top: 0,
+  left: 0,
+  right: 0,
+  bottom: 0,
+  borderRadius: radius.md,
+  opacity: 0.16,
+}
+const $pillRing: ViewStyle = {
+  position: "absolute",
+  top: -2,
+  left: -2,
+  right: -2,
+  bottom: -2,
+  borderRadius: radius.md + 2,
+  borderWidth: 2,
+}
+const $tailClip: ViewStyle = { overflow: "hidden", flexShrink: 0 }
+const $tail: ViewStyle = {
+  flexDirection: "row",
+  alignItems: "center",
+  gap: 5,
+  alignSelf: "flex-start",
+}
+const $divider: ViewStyle = { width: 1, alignSelf: "stretch", marginEnd: 3, opacity: 0.4 }
 const $status: TextStyle = { opacity: 0.9 }

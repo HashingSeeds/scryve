@@ -18,8 +18,9 @@ import type {
   LifeDelta,
   PlayerId,
 } from "@/features/game/types"
-import type { CommanderAttack } from "@/features/game/useCommanderAttack"
+import type { CommanderAttack, CommanderDamagePort } from "@/features/game/useCommanderAttack"
 import type { useGameBoardOrientation } from "@/features/game/useGameBoardOrientation"
+import type { PhoneHint } from "@/features/game/usePhoneHint"
 import { tableItemRulesOf } from "@/features/rules/gameRules"
 import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
@@ -32,8 +33,13 @@ import { useBoardCornerRadii } from "./boardCorners"
 import { strikeTint } from "./CommanderDamageCardControls"
 import { commanderBoardSeats, commanderFacing, commanderReach } from "./commanderDamageLayout"
 import { CommanderFlights } from "./CommanderFlights"
+import { CommanderTable } from "./CommanderTable"
 import { counterOutReason, seatTableState } from "./CounterChips"
-import { CounterNameHostContext, useCounterNameBoard } from "./CounterNamePanel"
+import {
+  CounterNameHostContext,
+  CounterNameOpenContext,
+  useCounterNameBoard,
+} from "./CounterNamePanel"
 import type { LifeCardDice } from "./DiceSeatOverlay"
 import { EdgeTabsShownContext } from "./EdgeTabs"
 import { LifeCard, type LifeCardOut } from "./LifeCard"
@@ -41,6 +47,7 @@ import {
   COMPACT_LIFE_GLYPH_LINE_HEIGHT,
   COMPACT_LIFE_TARGET_SIZE,
   getLifeFontSizeThatFits,
+  clearOfCutout,
   getLifeTargetTextSpace,
   LIFE_GLYPH_LINE_HEIGHT,
   LIFE_TARGET_SIZE,
@@ -50,6 +57,7 @@ import {
   type LifeCardEdge,
   type LifeCardMenuCorner,
   type LifeCardMenuEdge,
+  type SeatNameSpot,
 } from "./playerCardTypes"
 import {
   boardInsetsFor,
@@ -59,6 +67,7 @@ import {
   seatFrames,
 } from "./playerGridLayout"
 import { PokemonSeatCard } from "./pokemon/PokemonSeatCard"
+import { SeatPanel, type SeatPanelContent } from "./SeatPanel"
 import { panelBoxes, teamPanelCompact, teamSeatRows } from "./teamGridGeometry"
 import type { TeamHead } from "./TeamZone"
 import { usePlayerGridLayout } from "./usePlayerGridLayout"
@@ -70,6 +79,11 @@ export interface CommanderDamageGridBinding {
   lethal: number
   attack: CommanderAttack
   onPressSword: (player: GamePlayer) => void
+  /** why: the commander damage table's corrections go through the same commit as an attack's hits, so life follows. */
+  commit: CommanderDamagePort["commit"]
+  /** why: a connected game writes commander damage only for seats this device may act for. */
+  canAdjust?: (from: PlayerId) => boolean
+  singleCommander?: boolean
 }
 
 function strongerCommander(
@@ -249,6 +263,12 @@ export interface PlayerGridProps {
   table?: TableRuntime
   dice?: DiceGridBinding
   onOpenRule?: (ruleId: string) => void
+  seatPanel?: {
+    contentFor: (player: GamePlayer) => SeatPanelContent | undefined
+    hint: PhoneHint
+    onOpen: () => void
+    openWhenReady?: PlayerId
+  }
   onPlayStart?: () => void
   onChange: (playerId: PlayerId, delta: LifeDelta) => void
   style?: StyleProp<ViewStyle>
@@ -274,6 +294,7 @@ export function PlayerGrid({
   table,
   dice,
   onOpenRule,
+  seatPanel,
   onPlayStart,
   onChange,
   style,
@@ -370,15 +391,28 @@ export function PlayerGrid({
   })
   const rows = getPlayerGridRows(cellCount, layout)
   const safeTop = Math.max(topEdgeBand, insets.top)
-  const nameBoard = useCounterNameBoard({
-    area: { x: 0, y: topEdgeBand, width: board.width, height: board.height - topEdgeBand },
-    safe: {
-      x: insets.left,
-      y: safeTop,
-      width: board.width - insets.left - insets.right,
-      height: board.height - safeTop - insets.bottom,
-    },
-  })
+  const area = { x: 0, y: topEdgeBand, width: board.width, height: board.height - topEdgeBand }
+  const safe = {
+    x: insets.left,
+    y: safeTop,
+    width: board.width - insets.left - insets.right,
+    height: board.height - safeTop - insets.bottom,
+  }
+  const nameBoard = useCounterNameBoard({ area, safe })
+  const [openPanel, setOpenPanel] = useState<{ playerId: PlayerId; name: SeatNameSpot }>()
+  const [openTable, setOpenTable] = useState<PlayerId>()
+  const [pendingOpen, setPendingOpen] = useState(seatPanel?.openWhenReady)
+  const reportOpen = useContext(CounterNameOpenContext)
+  const openIndex = players.findIndex(({ id }) => id === openPanel?.playerId)
+  const openContent = openIndex < 0 ? undefined : seatPanel?.contentFor(players[openIndex])
+  if (openPanel && !openContent) setOpenPanel(undefined)
+  // why: an open commander table covers its seat's corner by the menu, so the menu steps aside as it does for the seat panel.
+  const panelOpen = !!openContent || !!openTable
+  useEffect(() => {
+    if (!panelOpen) return
+    reportOpen?.(true)
+    return () => reportOpen?.(false)
+  }, [panelOpen, reportOpen])
   const rotationAt = (rowIndex: number, columnIndex: number) =>
     frames[rowIndex]?.[columnIndex]?.rotation ?? 0
   const playerIndexOf = new Map<string, number>(players.map(({ id }, index) => [id, index]))
@@ -420,6 +454,8 @@ export function PlayerGrid({
     : null
   const attack = commanderDamage?.attack
   const armedPlayer = players.find(({ id }) => id === attack?.armedPlayerId)
+  // why: an attack takes over the seats, so it closes a table left open.
+  if (openTable && armedPlayer) setOpenTable(undefined)
   const armedIndex = armedPlayer ? players.indexOf(armedPlayer) : -1
   // why: a team zone is one card, seated under its lead, whichever head attacks.
   const armedCard = teamIndexes.find((team) => team.includes(armedIndex))?.[0] ?? armedIndex
@@ -490,24 +526,13 @@ export function PlayerGrid({
             held: [],
           }
         : fullTable
-    const ownIncoming = {
-      first: commanderDamage?.incomingFor(owner.id) ?? NO_INCOMING,
-      partner: commanderDamage?.incomingFor(owner.id, PARTNER_COMMANDER) ?? NO_INCOMING,
-    }
-    const { first: firstIncoming, partner: partnerIncoming } = teams
-      ? opposingTeamTotals(
-          teamIndexes.map((members) => members.map((member) => players[member].id)),
-          owner.id,
-          ownIncoming.first,
-          ownIncoming.partner,
-          armedPlayer?.id,
-        )
-      : ownIncoming
+    const {
+      first: firstIncoming,
+      partner: partnerIncoming,
+      seats: commanderSeats,
+    } = commanderView(owner, team)
     const strike = attack && armedPlayer ? attack.against(owner.id) : undefined
     const teamIds = team?.map(({ id }) => id)
-    const commanderSeats = boardSeats?.seats.filter(
-      ({ playerId }) => !teamIds || playerId in firstIncoming || playerId === armedTeammate?.id,
-    )
     const sword = teamIds
       ? armedTeammate && commanderDamage
         ? stable(`sword:${armedTeammate.id}`, () => commanderDamage.onPressSword(armedTeammate))
@@ -515,6 +540,7 @@ export function PlayerGrid({
       : commanderDamage && stable(`sword:${player.id}`, () => commanderDamage.onPressSword(player))
     const staleSince =
       teammate && getStaleSince?.(teammate) === undefined ? undefined : getStaleSince?.(player)
+    const panel = zone ? undefined : seatPanel?.contentFor(player)
     if (table?.tableRules.pokemon) {
       return (
         <PokemonSeatCard
@@ -626,6 +652,7 @@ export function PlayerGrid({
                 onUndo: stable(`undo:${owner.id}`, () =>
                   attack.dispatch({ type: "undo", to: owner.id }),
                 ),
+                onOpenTable: stable(`table:${player.id}`, () => setOpenTable(player.id)),
                 ...(attack.stagedTargets !== undefined && attack.armedPlayerId === owner.id
                   ? {
                       armBar: {
@@ -660,9 +687,118 @@ export function PlayerGrid({
             : undefined
         }
         dice={seatDice}
+        onPressName={panel && openPanelFor(player.id)}
+        pressNameNow={!!panel && pendingOpen === player.id}
+        phoneHint={
+          panel && panel.phone?.kind !== "held" && seatPanel?.hint !== "gone"
+            ? seatPanel?.hint
+            : undefined
+        }
+        onPhone={panel?.phone?.kind === "held"}
         onPlayStart={onPlayStart && stable("playStart", onPlayStart)}
         onChange={stable(`change:${player.id}`, (delta: LifeDelta) => onChange(actor.id, delta))}
         style={place.style}
+      />
+    )
+  }
+
+  /** why: what a seat's grid and table show: each opponent's total from either commander, and, on a 2HG board, the seat's own team and one cell per opposing team, with the head that cell stands for. */
+  function commanderView(owner: GamePlayer, team: readonly GamePlayer[] | undefined) {
+    const own = {
+      first: commanderDamage?.incomingFor(owner.id) ?? NO_INCOMING,
+      partner: commanderDamage?.incomingFor(owner.id, PARTNER_COMMANDER) ?? NO_INCOMING,
+      source: {} as Record<PlayerId, PlayerId>,
+    }
+    const shown = teams
+      ? opposingTeamTotals(
+          teamIndexes.map((members) => members.map((member) => players[member].id)),
+          owner.id,
+          own.first,
+          own.partner,
+          armedPlayer?.id,
+        )
+      : own
+    const teamIds = team?.map(({ id }) => id)
+    return {
+      ...shown,
+      seats: boardSeats?.seats.filter(
+        ({ playerId }) => !teamIds || playerId in shown.first || playerId === owner.id,
+      ),
+    }
+  }
+
+  function renderCommanderTable() {
+    const index = players.findIndex(({ id }) => id === openTable)
+    const team = teams ? teamIndexes.find((members) => members.includes(index)) : undefined
+    const lead = team?.[0] ?? index
+    const slot = team ? teamIndexes.indexOf(team) : index
+    const row = (teams ? rows : seatedRows).findIndex((cells) => cells.includes(slot))
+    const frame = frames[row]?.[(teams ? rows : seatedRows)[row]?.indexOf(slot) ?? -1]
+    const player = players[lead]
+    if (!commanderDamage || !frame || !player) return null
+    const members = team?.map((member) => players[member])
+    const view = commanderView(player, members)
+    if (!view.seats) return null
+    return (
+      <CommanderTable
+        seat={frame.card}
+        insets={clearOfCutout(frame.contentInsets)}
+        safe={safe}
+        rotation={frame.rotation}
+        seatNumber={lead + 1}
+        color={teamColor(lead)}
+        compact={compact}
+        ownerPlayerId={player.id}
+        players={commanderPlayers}
+        seats={view.seats}
+        first={view.first}
+        partner={teams ? NO_INCOMING : view.partner}
+        lethal={commanderDamage.lethal}
+        singleCommander={commanderDamage.singleCommander || !!teams}
+        deckOf={(id) => {
+          const seated = players.find((candidate) => candidate.id === id)
+          return seated && getSeatDeck?.(seated)
+        }}
+        canAdjust={(from) =>
+          !disabled && (commanderDamage.canAdjust?.(view.source[from] ?? from) ?? true)
+        }
+        onAdjust={(from, commander, delta) =>
+          commanderDamage.commit(view.source[from] ?? from, [
+            { toPlayerId: player.id, ...(commander ? { commander } : {}), delta },
+          ])
+        }
+        onClose={() => setOpenTable(undefined)}
+      />
+    )
+  }
+
+  function openPanelFor(playerId: PlayerId) {
+    return stable(`panel:${playerId}`, (name: SeatNameSpot) => {
+      setOpenPanel({ playerId, name })
+      setPendingOpen(undefined)
+      seatPanel?.onOpen()
+    })
+  }
+
+  function renderSeatPanel() {
+    const index = openIndex
+    const content = openContent
+    const row = seatedRows.findIndex((seats) => seats.includes(index))
+    const frame = frames[row]?.[seatedRows[row]?.indexOf(index) ?? -1]
+    if (!openPanel || !content || !frame) return null
+    const player = players[index]
+    return (
+      <SeatPanel
+        area={area}
+        safe={safe}
+        seat={frame.card}
+        rotation={frame.rotation}
+        name={openPanel.name}
+        seatNumber={index + 1}
+        playerName={player.name}
+        color={player.color}
+        content={content}
+        onClose={() => setOpenPanel(undefined)}
       />
     )
   }
@@ -859,6 +995,8 @@ export function PlayerGrid({
             </View>
           ))}
           {nameBoard.panels}
+          {openTable ? renderCommanderTable() : null}
+          {renderSeatPanel()}
         </Animated.View>
       </CommanderFlights>
       {covered ? <View pointerEvents="none" style={themed($coverScrim)} /> : null}

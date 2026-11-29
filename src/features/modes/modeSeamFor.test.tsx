@@ -1,7 +1,7 @@
 import type { ComponentProps, ReactElement } from "react"
 import { act, render, renderHook, screen } from "@testing-library/react-native"
 
-import { COMPACT_MENU_BUTTON_SIZE, MENU_BUTTON_SIZE } from "@/components/GameRadialMenu"
+import { COMPACT_MENU_BUTTON_SIZE, MENU_BUTTON_SIZE } from "@/components/menuPentagon"
 import type { ModeSeam } from "@/components/modes/ModeSeam"
 import {
   getMenuSeamNeighbors,

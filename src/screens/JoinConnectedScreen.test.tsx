@@ -197,6 +197,46 @@ describe("JoinConnectedScreen", () => {
     expect(mockClaimSeat).toHaveBeenCalledWith(expect.not.objectContaining({ seat: 2 }))
   })
 
+  it("claims the seat a seat QR names without asking", async () => {
+    mockClaimableSeats.mockResolvedValue({
+      publicId: "game-public",
+      mode: "connected",
+      seats: [2, 3],
+    })
+    const onJoined = jest.fn()
+    render(themed(<JoinConnectedScreen initialCode="AB12CD" initialSeat={3} onJoined={onJoined} />))
+
+    await act(async () => {
+      fireEvent.press(screen.getByTestId("claim-seat-button"))
+    })
+
+    expect(screen.queryByTestId("claim-seat-2-button")).toBeNull()
+    expect(mockClaimSeat).toHaveBeenCalledWith(expect.objectContaining({ seat: 3 }))
+    await waitFor(() => expect(onJoined).toHaveBeenCalledWith("game-public"))
+  })
+
+  it("offers the open seats when a seat QR's seat is already taken", async () => {
+    mockClaimableSeats.mockResolvedValue({
+      publicId: "game-public",
+      mode: "connected",
+      seats: [2, 4],
+    })
+    render(
+      themed(<JoinConnectedScreen initialCode="AB12CD" initialSeat={3} onJoined={jest.fn()} />),
+    )
+
+    await act(async () => {
+      fireEvent.press(screen.getByTestId("claim-seat-button"))
+    })
+
+    expect(mockClaimSeat).not.toHaveBeenCalled()
+    expect(screen.getByTestId("join-error")).toHaveTextContent(
+      "That seat was just taken. Pick another seat.",
+    )
+    expect(screen.getByTestId("claim-seat-2-button")).toBeTruthy()
+    expect(screen.getByTestId("claim-seat-4-button")).toBeTruthy()
+  })
+
   it("shows a wrong code without claiming", async () => {
     mockClaimableSeats.mockResolvedValue({ invalid: true, seats: [] })
     const onJoined = jest.fn()

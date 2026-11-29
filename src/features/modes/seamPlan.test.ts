@@ -1,4 +1,4 @@
-import { COMPACT_MENU_BUTTON_SIZE, MENU_BUTTON_SIZE } from "@/components/GameRadialMenu"
+import { COMPACT_MENU_BUTTON_SIZE, MENU_BUTTON_SIZE } from "@/components/menuPentagon"
 import {
   getMenuSeamNeighbors,
   getPlayerGridLayout,

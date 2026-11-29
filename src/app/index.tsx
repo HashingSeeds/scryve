@@ -8,6 +8,7 @@ import { Text } from "@/components/Text"
 import { useAuthAccess } from "@/features/auth/AuthContext"
 import { useAccountEntry } from "@/features/auth/useAccountEntry"
 import type { ResumableGame } from "@/features/connected/connectedCopy"
+import { useLocalPhoneSeat } from "@/features/connected/LocalPhoneSeatDialog"
 import { useNewestResumeGame } from "@/features/connected/useResumeGames"
 import { createLocalGame, hasLocalGameStarted, PLAYER_COLORS } from "@/features/game/domain"
 import { localGameRepository, type LocalSettings } from "@/features/game/localPersistence"
@@ -79,6 +80,7 @@ export default function Index() {
     destination?: string
   }>()
   const auth = useAuthAccess()
+  const { onPhoneSeat, phoneSeatDialog } = useLocalPhoneSeat()
   const account = useAccountEntry()
   const { themed, theme } = useAppTheme()
   const [settings, setSettings] = useState(() => localGameRepository.loadSettings())
@@ -205,23 +207,28 @@ export default function Index() {
   }
 
   return (
-    <CurrentGameScreen
-      initialGame={activeGame ?? freshGame}
-      fresh={!started}
-      initialEndOpen={staleChoice === "end"}
-      onDecks={() => router.push("/connected/decks")}
-      onHistory={() => router.push("/history")}
-      onRules={(system, rule) => router.push(rulesHref(system, rule))}
-      onSetup={() => router.push("/game/new")}
-      onConnect={() => router.push("/game/new?mode=connected")}
-      onSettings={() => router.push("/settings")}
-      onSupport={() => router.push("/support")}
-      onAccount={account.onAccount}
-      accountEntry={account.accountEntry}
-      onViewSummary={(gameId) => router.push({ pathname: "/history/[gameId]", params: { gameId } })}
-      onGameAbandoned={() => router.replace({ pathname: "/", params: { destination: "play" } })}
-      ownerId={auth.isSignedIn ? auth.userId : undefined}
-    />
+    <>
+      <CurrentGameScreen
+        initialGame={activeGame ?? freshGame}
+        fresh={!started}
+        initialEndOpen={staleChoice === "end"}
+        onDecks={() => router.push("/connected/decks")}
+        onHistory={() => router.push("/history")}
+        onRules={(system, rule) => router.push(rulesHref(system, rule))}
+        onSetup={() => router.push("/game/new")}
+        onSettings={() => router.push("/settings")}
+        onSupport={() => router.push("/support")}
+        onAccount={account.onAccount}
+        accountEntry={account.accountEntry}
+        onViewSummary={(gameId) =>
+          router.push({ pathname: "/history/[gameId]", params: { gameId } })
+        }
+        onGameAbandoned={() => router.replace({ pathname: "/", params: { destination: "play" } })}
+        ownerId={auth.isSignedIn ? auth.userId : undefined}
+        onPhoneSeat={onPhoneSeat}
+      />
+      {phoneSeatDialog}
+    </>
   )
 }
 

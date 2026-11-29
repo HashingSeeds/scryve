@@ -9,7 +9,7 @@ import { INVITE_CODE_LENGTH, isInviteToken } from "@/features/connected/inviteLi
 import { JoinConnectedScreen } from "@/screens/JoinConnectedScreen"
 
 export default function InviteRoute() {
-  const { token } = useLocalSearchParams<{ token: string }>()
+  const { token, seat } = useLocalSearchParams<{ token: string; seat?: string }>()
   if (!isInviteToken(token ?? "")) {
     return (
       <Screen preset="auto" safeAreaEdges={["top", "bottom"]}>
@@ -36,7 +36,9 @@ export default function InviteRoute() {
       {(access) => (
         <JoinConnectedScreen
           access={access}
+          key={`${token}:${seat}`}
           inviteToken={token}
+          initialSeat={seat ? Number(seat) : undefined}
           onBack={() => router.dismissTo("/")}
           onJoined={(id) =>
             router.replace({ pathname: "/connected/lobby/[gameId]", params: { gameId: id } })

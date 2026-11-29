@@ -5,9 +5,14 @@ import {
   contentInsetsFor,
   heroFontSize,
   knockoutMessage,
-  MENU_CLEARANCE,
   parseHp,
 } from "./pokemonCardLayout"
+import { COMPACT_MENU_BUTTON_SIZE } from "../menuPentagon"
+import type {
+  LifeCardContentRotation,
+  LifeCardMenuCorner,
+  LifeCardMenuEdge,
+} from "../playerCardTypes"
 
 describe("pokemonCardLayout", () => {
   it("keeps a bench chip's HP number above its bar at every text size", () => {
@@ -31,27 +36,26 @@ describe("pokemonCardLayout", () => {
   })
 
   it("clears a menu centered on the top edge or in a top corner", () => {
-    const none = { top: 0, left: 0, right: 0 }
-    expect(menuClearance(0, undefined, "top")).toEqual({ ...none, top: MENU_CLEARANCE })
-    expect(menuClearance(180, undefined, "bottom")).toEqual({ ...none, top: MENU_CLEARANCE })
-    expect(menuClearance(180, undefined, "top")).toEqual(none)
-    expect(menuClearance(0, "topLeft", undefined)).toEqual({ ...none, left: MENU_CLEARANCE })
-    expect(menuClearance(0, "topRight", undefined)).toEqual({ ...none, right: MENU_CLEARANCE })
-    expect(menuClearance(0, "bottomLeft", undefined)).toEqual(none)
-    expect(menuClearance(90, "topRight", undefined)).toEqual({ ...none, left: MENU_CLEARANCE })
-    expect(menuClearance(90, "bottomRight", undefined)).toEqual({
-      ...none,
-      right: MENU_CLEARANCE,
-    })
-    expect(menuClearance(90, "topLeft", undefined)).toEqual(none)
-    expect(menuClearance(-90, "bottomLeft", undefined)).toEqual({
-      ...none,
-      left: MENU_CLEARANCE,
-    })
-    expect(menuClearance(180, "bottomRight", undefined)).toEqual({
-      ...none,
-      left: MENU_CLEARANCE,
-    })
+    const pentagon = { apex: "top", size: COMPACT_MENU_BUTTON_SIZE } as const
+    const cleared = (
+      rotation: LifeCardContentRotation,
+      corner?: LifeCardMenuCorner,
+      edge?: LifeCardMenuEdge,
+    ) =>
+      Object.entries(menuClearance(rotation, corner, edge, pentagon)).flatMap(([side, room]) =>
+        room > 0 ? [side] : [],
+      )
+    expect(cleared(0, undefined, "top")).toEqual(["top", "middle"])
+    expect(cleared(180, undefined, "bottom")).toEqual(["top", "middle"])
+    expect(cleared(180, undefined, "top")).toEqual([])
+    expect(cleared(0, "topLeft")).toEqual(["left"])
+    expect(cleared(0, "topRight")).toEqual(["right"])
+    expect(cleared(0, "bottomLeft")).toEqual([])
+    expect(cleared(90, "topRight")).toEqual(["left"])
+    expect(cleared(90, "bottomRight")).toEqual(["right"])
+    expect(cleared(90, "topLeft")).toEqual([])
+    expect(cleared(-90, "bottomLeft")).toEqual(["left"])
+    expect(cleared(180, "bottomRight")).toEqual(["left"])
   })
 
   it("keeps the hero number legible when the seat leaves it no room", () => {

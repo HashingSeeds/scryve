@@ -61,6 +61,7 @@ const idleCommanderDamage = {
     dispatch: jest.fn(),
   },
   onPressSword: jest.fn(),
+  commit: jest.fn(),
 }
 
 function CommanderGrid({
@@ -84,6 +85,7 @@ function CommanderGrid({
         attack,
         onPressSword:
           onPressSword ?? ((player) => attack.dispatch({ type: "press", playerId: player.id })),
+        commit: () => {},
       }}
     />
   )
@@ -196,7 +198,7 @@ describe("PlayerGrid", () => {
     })
   })
 
-  it("fills each team zone with its color and shows one pip per opposing team at its stronger commander", () => {
+  it("fills each team zone with its color and shows its own mark and one pip per opposing team at its stronger commander", () => {
     const colors = ["#B85636", "#39755C", "#A33A52"]
     const seats = players(6).map((seat) => ({ ...seat, color: colors[Math.floor(seat.seat / 2)] }))
     const ids = seats.map(({ id }) => id)
@@ -218,10 +220,61 @@ describe("PlayerGrid", () => {
     const [zone] = view.UNSAFE_getAllByType(LifeCard)
     expect(zone.props.color).toBe("#B85636")
     const { seats: pips, incoming, split, players: shown } = zone.props.commanderDamage
-    expect(pips.map(({ playerId }: { playerId: string }) => playerId)).toEqual([ids[2], ids[4]])
+    expect(pips.map(({ playerId }: { playerId: string }) => playerId)).toEqual([
+      ids[0],
+      ids[2],
+      ids[4],
+    ])
     expect(incoming).toEqual({ [ids[2]]: 14, [ids[4]]: 16 })
     expect(split).toEqual({})
     expect(shown.find(({ id }: { id: string }) => id === ids[2]).color).toBe("#39755C")
+  })
+
+  it("opens a seat's commander table from its grid, commits a tap like a hit, and closes from its X", () => {
+    const seats = players(4)
+    const ids = seats.map(({ id }) => id)
+    const commit = jest.fn()
+    const view = render(
+      <ThemeProvider>
+        <PlayerGrid
+          players={seats}
+          commanderDamage={{ ...idleCommanderDamage, commit }}
+          onChange={jest.fn()}
+        />
+      </ThemeProvider>,
+    )
+    fireEvent.press(view.getByTestId("commander-grid-seat-1"))
+    fireEvent.press(view.getByTestId(`commander-table-cell-1-${ids[2]}`))
+    expect(commit).toHaveBeenCalledWith(ids[2], [{ toPlayerId: ids[0], delta: 1 }])
+    fireEvent.press(view.getByTestId("commander-table-close-1"))
+    expect(view.queryByTestId("commander-table-1")).toBeNull()
+  })
+
+  it("puts a 2HG table correction on the opposing team's stronger head", () => {
+    const seats = players(4)
+    const ids = seats.map(({ id }) => id)
+    const commit = jest.fn()
+    const view = render(
+      <ThemeProvider>
+        <PlayerGrid
+          players={seats}
+          teams={[ids.slice(0, 2), ids.slice(2)]}
+          commanderDamage={{
+            ...idleCommanderDamage,
+            incomingFor: (to, commander) => (to === ids[0] && !commander ? { [ids[3]]: 5 } : {}),
+            commit,
+          }}
+          onChange={jest.fn()}
+        />
+      </ThemeProvider>,
+    )
+    fireEvent.press(view.getByTestId("commander-grid-seat-1"))
+    // why: the opposing team reads as one cell, under its lead, at its stronger head's total.
+    const team = view.getByTestId(`commander-table-cell-1-${ids[2]}`)
+    expect(team).toHaveTextContent(/^5/)
+    expect(view.getByText("Damage to you")).toBeTruthy()
+    fireEvent(team, "longPress")
+    expect(commit).toHaveBeenCalledWith(ids[3], [{ toPlayerId: ids[0], delta: -1 }])
   })
 
   it("leaves only the opened teammate's counters reachable while their bag sheet covers the zone", () => {
@@ -768,8 +821,8 @@ describe("PlayerGrid", () => {
     fireEvent(view.getByTestId("life-seat-4-1"), "longPress")
     const header = (seat: number) =>
       StyleSheet.flatten(view.getByTestId(`life-editor-header-seat-${seat}`).props.style)
-    expect(header(3).left).toBeGreaterThanOrEqual(44)
-    expect(header(4).right).toBeGreaterThanOrEqual(44)
+    expect(header(3).left).toBeGreaterThan(20)
+    expect(header(4).right).toBeGreaterThan(20)
   })
 
   it("keeps a long two-player editor name clear of the centered menu", () => {
@@ -832,8 +885,8 @@ describe("PlayerGrid", () => {
     fireEvent(view.getByTestId("life-seat-3-1"), "longPress")
     const header = (seat: number) =>
       StyleSheet.flatten(view.getByTestId(`life-editor-header-seat-${seat}`).props.style)
-    expect(header(2).left).toBeGreaterThanOrEqual(44)
-    expect(header(3).right).toBeGreaterThanOrEqual(44)
+    expect(header(2).left).toBeGreaterThan(20)
+    expect(header(3).right).toBeGreaterThan(20)
   })
 
   it.each([

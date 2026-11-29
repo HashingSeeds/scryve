@@ -8,8 +8,7 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated"
 
-import { readPublicCloudConfig } from "@/features/auth/config"
-import { openEvents } from "@/features/events/openEvents"
+import { useEventsEntry } from "@/features/events/openEvents"
 import { nearbyBetaAvailable } from "@/features/lan/lanAvailability"
 import { setNearbyOnly, useNearbyOnly } from "@/features/lan/nearbyOnly"
 import { useAppUpdate } from "@/features/updates/appUpdate"
@@ -63,15 +62,14 @@ export function AppUtilityMenu({
   const [open, setOpen] = useState(false)
   const updateReady = useAppUpdate().status === "ready"
   const storeUpdate = useStoreUpdate()
-  const nearbyOnly = useNearbyOnly()
   const testsNearby = nearbyBetaAvailable()
-  const showsEvents = nearbyOnly || readPublicCloudConfig().configured
+  const openEvents = useEventsEntry()
   const itemCount =
     4 +
     Number(Boolean(onDecks)) +
     Number(testsNearby) +
     Number(Boolean(storeUpdate)) +
-    Number(showsEvents)
+    Number(Boolean(openEvents))
   const openWidth = compact ? (testsNearby ? 208 : 180) : 220
   // why: rows grow when their labels wrap at large text, so the open menu sizes to what it measured.
   const [measuredHeight, setMeasuredHeight] = useState<number>()
@@ -220,7 +218,7 @@ export function AppUtilityItems({
   const storeUpdate = useStoreUpdate()
   const nearbyOnly = useNearbyOnly()
   const testsNearby = nearbyBetaAvailable()
-  const showsEvents = nearbyOnly || readPublicCloudConfig().configured
+  const openEvents = useEventsEntry()
   return (
     <>
       {storeUpdate ? (
@@ -248,12 +246,12 @@ export function AppUtilityItems({
         tx="common:appMenu.history"
         onPress={() => choose(onHistory)}
       />
-      {showsEvents ? (
+      {openEvents ? (
         <MenuItem
           testID="utility-events-button"
           icon="events"
           tx="events:title"
-          onPress={() => choose(() => openEvents(nearbyOnly))}
+          onPress={() => choose(openEvents)}
         />
       ) : null}
       {testsNearby ? (

@@ -341,7 +341,6 @@ export default {
       withReason: "{{action}}: {{reason}}",
     },
     menu: {
-      players: "플레이어",
       history: "기록",
       end: "종료",
       leave: "나가기",

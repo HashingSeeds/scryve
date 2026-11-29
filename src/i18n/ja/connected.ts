@@ -343,7 +343,6 @@ export default {
       withReason: "{{action}}：{{reason}}",
     },
     menu: {
-      players: "プレイヤー",
       history: "履歴",
       end: "終了",
       leave: "退出",

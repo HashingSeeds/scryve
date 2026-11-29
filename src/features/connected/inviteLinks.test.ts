@@ -47,4 +47,27 @@ describe("invite links", () => {
     expect(buildInviteQrPayload(token)).toBe(`scryve://join/${token}`)
     expect(buildInviteQrPayload("invalid")).toBeNull()
   })
+
+  it("carries a seat through the QR payload and rejects any other query", () => {
+    const payload = buildInviteQrPayload(token, "AB12CD", 3)
+    expect(payload).toBe("scryve://join/AB12CD?seat=3")
+    expect(normalizeInvitePayload(payload!)).toEqual({ kind: "code", code: "AB12CD", seat: 3 })
+    expect(normalizeInvitePayload(`scryve://join/${token}?seat=2`)).toEqual({
+      kind: "token",
+      token,
+      seat: 2,
+    })
+    for (const search of [
+      "?seat=0",
+      "?seat=-1",
+      "?seat=1.5",
+      "?seat=02",
+      "?seat=",
+      "?seat=x",
+      "?seat=1000",
+    ])
+      expect(normalizeInvitePayload(`scryve://join/AB12CD${search}`)).toBeNull()
+    for (const search of ["?seat=1&seat=2", "?seat=1&x=1", "?x=1", "?seat=1#a"])
+      expect(normalizeInvitePayload(`scryve://join/AB12CD${search}`)).toBeNull()
+  })
 })

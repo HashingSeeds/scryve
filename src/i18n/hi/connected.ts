@@ -356,7 +356,6 @@ export default {
       withReason: "{{action}}: {{reason}}",
     },
     menu: {
-      players: "खिलाड़ी",
       history: "हिस्ट्री",
       end: "खत्म करें",
       leave: "बाहर निकलें",

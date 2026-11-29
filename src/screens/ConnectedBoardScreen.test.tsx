@@ -99,7 +99,7 @@ function openConnectedMenu() {
 
 function openConnectedPlayers() {
   openConnectedMenu()
-  fireEvent.press(screen.getByTestId("players-button"))
+  fireEvent.press(screen.getByTestId("setup-button"))
 }
 
 function reviewSyncIssues() {
@@ -263,7 +263,7 @@ describe("ConnectedBoardScreen", () => {
     fireEvent.press(screen.getByTestId("commander-mark-seat-2"))
     fireEvent.press(screen.getByTestId("commander-hit-seat-1"))
     openConnectedMenu()
-    expect(screen.queryByTestId("players-button")).toBeNull()
+    expect(screen.queryByTestId("setup-button")).toBeNull()
     expect(mockSubmitCommanderDamage).not.toHaveBeenCalled()
     expect(screen.getByTestId("commander-hit-seat-1")).toBeTruthy()
 
@@ -417,7 +417,7 @@ describe("ConnectedBoardScreen", () => {
     openConnectedMenu()
     expect(screen.queryByTestId("connected-history-button")).toBeNull()
     expect(screen.getByTestId("end-game-button").props.accessibilityState.disabled).toBe(true)
-    expect(screen.getByTestId("players-button").props.accessibilityState.disabled).toBeFalsy()
+    expect(screen.getByTestId("setup-button").props.accessibilityState.disabled).toBeFalsy()
   })
 
   it("falls back to ruleset and singular counter copy for legacy projections", () => {
@@ -1347,6 +1347,89 @@ describe("ConnectedBoardScreen", () => {
     render(themed(<ConnectedBoardScreen publicId="game-public" initialInviteOpen />))
     expect(screen.getByTestId("invite-dialog")).toBeTruthy()
     expect(screen.getByText("Scan to join or enter code AB12CD.")).toBeTruthy()
+  })
+
+  it("lets the host open a seat from its name: a QR that claims an open seat, the phone on a claimed one", () => {
+    render(themed(<ConnectedBoardScreen publicId="game-public" />))
+    expect(screen.queryByTestId("seat-name-seat-1")).toBeNull()
+
+    connectedHarness.runtime = {
+      ...connectedHarness.runtime,
+      projection: {
+        ...connectedHarness.runtime.projection,
+        isHost: true,
+        invitation: { token: "t".repeat(43), manualCode: "AB12CD", expiresAt: Date.now() + 60_000 },
+      },
+    }
+    screen.rerender(themed(<ConnectedBoardScreen publicId="game-public" />))
+    fireEvent.press(screen.getByTestId("seat-name-seat-1"))
+    expect(screen.getByTestId("seat-panel-phone-1")).toHaveTextContent("On Grace's phone")
+    fireEvent.press(screen.getByTestId("seat-panel-close-1"))
+
+    fireEvent.press(screen.getByTestId("seat-name-seat-2"))
+    expect(screen.getByTestId("invite-qr").props.children).toBe("scryve://join/AB12CD?seat=1")
+    expect(screen.queryByTestId("seat-panel-name-2")).toBeNull()
+    fireEvent.press(screen.getByTestId("seat-panel-close-2"))
+
+    // why: the host's own seat is claimed, so its QR stays game-wide.
+    const projection = connectedHarness.runtime.projection
+    connectedHarness.runtime = {
+      ...connectedHarness.runtime,
+      projection: {
+        ...projection,
+        players: projection.players.map((player) =>
+          player.seat === 1 ? { ...player, editsAnySeat: true } : player,
+        ),
+      },
+    }
+    screen.rerender(themed(<ConnectedBoardScreen publicId="game-public" />))
+    fireEvent.press(screen.getByTestId("seat-name-seat-2"))
+    expect(screen.getByTestId("invite-qr").props.children).toBe("scryve://join/AB12CD")
+  })
+
+  it("opens the seat a local game sent to a phone once its QR arrives", () => {
+    connectedHarness.runtime = {
+      ...connectedHarness.runtime,
+      projection: {
+        ...connectedHarness.runtime.projection,
+        isHost: true,
+        playerCount: 4,
+        players: Array.from({ length: 4 }, (_, index) => ({
+          playerId: `player-${index + 1}`,
+          seat: index + 1,
+          displayName: `Player ${index + 1}`,
+          color: "#7C3AED",
+          currentLife: 40,
+          pendingDelta: 0,
+          controlledByMe: true,
+          editsAnySeat: index === 0 ? true : undefined,
+        })),
+      },
+    }
+    const board = () => <ConnectedBoardScreen publicId="game-public" initialSeatPanel={3} />
+    render(themed(board()))
+    const seat = screen
+      .UNSAFE_getAllByType(LifeCard)
+      .find(({ props }) => props.playerId === "player-3")
+    expect(seat).toBeDefined()
+    fireEvent(screen.getByTestId(`life-card-seat-${seat?.props.seatNumber}`), "layout", {
+      nativeEvent: { layout: { x: 0, y: 0, width: 300, height: 200 } },
+    })
+    expect(screen.queryByTestId("invite-qr")).toBeNull()
+
+    connectedHarness.runtime = {
+      ...connectedHarness.runtime,
+      projection: {
+        ...connectedHarness.runtime.projection,
+        invitation: { token: "t".repeat(43), manualCode: "AB12CD", expiresAt: Date.now() + 60_000 },
+      },
+    }
+    screen.rerender(themed(board()))
+    expect(screen.getByTestId("invite-qr").props.children).toBe("scryve://join/AB12CD?seat=3")
+
+    fireEvent.press(screen.getByTestId(`seat-panel-close-${seat?.props.seatNumber}`))
+    screen.rerender(themed(board()))
+    expect(screen.queryByTestId("invite-qr")).toBeNull()
   })
 
   it("releases the board when the invitation disappears with the dialog open", () => {

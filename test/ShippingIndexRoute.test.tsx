@@ -46,6 +46,7 @@ function refocusAfter(mutate: () => void) {
   })
 }
 
+jest.mock("@/features/connected/ConnectedSetupSource", () => ({ ConnectedSetupSource: () => null }))
 jest.mock("expo-router", () => ({
   router: { push: jest.fn(), replace: jest.fn(), back: jest.fn() },
   useLocalSearchParams: () => mockSearchParams,
@@ -365,7 +366,7 @@ describe("shipping index route", () => {
     expect(view.queryByTestId("game-board")).toBeNull()
   })
 
-  it("opens connected setup from the fresh board", () => {
+  it("starts a new game from the Game sheet", () => {
     const view = render(
       <ThemeProvider initialContext="light">
         <Index />
@@ -373,8 +374,9 @@ describe("shipping index route", () => {
     )
 
     fireEvent.press(view.getByTestId("game-menu-button"))
-    fireEvent.press(view.getByTestId("connect-button"))
-    expect(router.push).toHaveBeenCalledWith("/game/new?mode=connected")
+    fireEvent.press(view.getByTestId("setup-button"))
+    fireEvent.press(view.getByTestId("game-sheet-new-game"))
+    expect(router.push).toHaveBeenCalledWith("/game/new")
   })
 
   function seedStartedLocal(updatedAt: number) {

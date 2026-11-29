@@ -7,7 +7,6 @@ import { act, fireEvent, render, waitFor, within } from "@testing-library/react-
 import { COMMANDER_BEATS } from "@/components/commanderBeats"
 import { applyLocalTableAction, commanderDamageKey, createLocalGame } from "@/features/game/domain"
 import { LocalGameRepository } from "@/features/game/localPersistence"
-import { PASS_UNDO_MS } from "@/features/game/turnTab"
 import { ThemeProvider } from "@/theme/context"
 
 import { CurrentGameScreen } from "./CurrentGameScreen"
@@ -101,35 +100,6 @@ describe("CurrentGameScreen", () => {
     expect(awake.size).toBe(1)
   })
 
-  it.each(["commander", "standard"])("applies one navigation bottom inset in %s", (format) => {
-    const view = render(
-      <ThemeProvider initialContext="light">
-        <CurrentGameScreen
-          initialGame={createLocalGame({
-            players: [
-              { name: "Ada", color: "#41476E" },
-              { name: "Grace", color: "#39755C" },
-            ],
-            startingLife: 40,
-            system: "mtg",
-            format,
-            now: 1,
-          })}
-          repository={new LocalGameRepository(new MemoryStorage())}
-          onDecks={jest.fn()}
-          onHistory={jest.fn()}
-          onSettings={jest.fn()}
-          onSupport={jest.fn()}
-          onAccount={jest.fn()}
-          onViewSummary={jest.fn()}
-        />
-      </ThemeProvider>,
-    )
-    fireEvent.press(view.getByTestId("game-menu-button"))
-    const navigation = StyleSheet.flatten(view.getByTestId("floating-app-navigation").props.style)
-    expect((navigation.bottom ?? 0) + (navigation.marginBottom ?? 0)).toBe(34)
-  })
-
   it("keeps playing if haptics fail", () => {
     jest.mocked(Haptics.impactAsync).mockRejectedValueOnce(new Error("unavailable"))
     const repository = new LocalGameRepository(new MemoryStorage())
@@ -153,7 +123,7 @@ describe("CurrentGameScreen", () => {
     expect(Haptics.impactAsync).not.toHaveBeenCalled()
   })
 
-  it("keeps the radial geometry and reveals the new actions and corner navigation", () => {
+  it("keeps the radial geometry and reveals the petals and the search", () => {
     const view = render(
       <ThemeProvider initialContext="light">
         <CurrentGameScreen
@@ -181,7 +151,7 @@ describe("CurrentGameScreen", () => {
     expect(view.getByTestId("setup-button")).toBeTruthy()
     expect(view.getByTestId("decks-button")).toBeTruthy()
     expect(view.getByTestId("end-game-button")).toBeTruthy()
-    expect(view.getByTestId("utility-menu-button")).toBeTruthy()
+    expect(view.getByTestId("board-search-go-history")).toBeTruthy()
   })
 
   it("hides the seats from screen readers and touch while the menu is open", () => {
@@ -390,7 +360,7 @@ describe("CurrentGameScreen", () => {
     expect(view.getByTestId("planar-walk")).toBeTruthy()
   })
 
-  it("puts the planar die beside the active seat's turn chip in its name row", () => {
+  it("puts the planar die beside the active seat's turn chip", () => {
     const initial = createLocalGame({
       players: ["Ada", "Grace", "Katherine", "Dorothy"].map((name) => ({ name, color: "#41476E" })),
       startingLife: 20,
@@ -402,7 +372,7 @@ describe("CurrentGameScreen", () => {
     const view = renderGame(initial, turnsOn())
     layoutSeats(view)
     fireEvent.press(view.getByTestId("dice-chip-1-claim"))
-    const row = within(view.getByTestId("turn-row-chip-seat-1"))
+    const row = within(view.getByTestId("turn-corner-chip-seat-1"))
     expect(row.getByTestId("turn-chip-1")).toBeTruthy()
     expect(row.getByTestId(`planar-die-chip-${initial.players[0]!.id}`)).toBeTruthy()
     expect(view.queryByTestId(`planar-die-chip-${initial.players[1]!.id}`)).toBeNull()
@@ -515,6 +485,38 @@ describe("CurrentGameScreen", () => {
     expect(view.getByTestId("turn-chip-2")).toBeTruthy()
   })
 
+  it("gives turn one the bank the Game sheet picks, and nothing else moves it", () => {
+    const initial = game()
+    const repository = turnsOn()
+    repository.saveChessMinutes(20)
+    const view = renderGame(initial, repository)
+    layoutSeats(view)
+    fireEvent.press(view.getByTestId("dice-chip-1-claim"))
+    fireEvent.press(view.getByTestId("life-seat-2-1"))
+    const bank = () => repository.loadActiveGame()?.turn?.bank?.ms
+    const pick = (choice: string) => {
+      fireEvent.press(view.getByTestId("game-menu-button"))
+      fireEvent.press(view.getByTestId("setup-button"))
+      fireEvent.press(view.getByTestId(choice))
+      fireEvent.press(view.getByTestId("game-sheet-backdrop"))
+    }
+
+    pick("turns-chess-30")
+    expect(bank()).toBe(30 * 60_000)
+    const before = repository.loadActiveGame()
+    pick("turns-chess-30")
+    expect(repository.loadActiveGame()).toEqual(before)
+    pick("turns-choice-turns")
+    expect(bank()).toBeUndefined()
+
+    act(() => repository.saveChessMinutes(10))
+    expect(bank()).toBeUndefined()
+    pick("turns-chess-30")
+    fireEvent.press(view.getByTestId("turn-chip-pass-1"))
+    pick("turns-chess-10")
+    expect(bank()).toBe(30 * 60_000)
+  })
+
   it("pauses from the clock side of the chess chip and lets another seat claim priority", () => {
     const initial = game()
     const repository = turnsOn()
@@ -555,77 +557,73 @@ describe("CurrentGameScreen", () => {
     expect(repository.passLabelShown()).toBe(false)
   })
 
-  it("retracts the active player's name while the turn chip would not fit, until the undo window ends", () => {
-    jest.useFakeTimers()
+  it("moves the turn chip into the name row when the head corner is too short to hold it", () => {
     const view = renderGame(game(), turnsOn())
-    layoutSeats(view)
+    for (const card of view.queryAllByTestId(/^life-card-seat-\d+$/))
+      fireEvent(card, "layout", {
+        nativeEvent: { layout: { x: 0, y: 0, width: 300, height: 400 } },
+      })
     fireEvent.press(view.getByTestId("dice-chip-1-claim"))
-    const widths = (identity: number, chip: number) => {
-      fireEvent(view.getByTestId("life-identity-seat-1"), "layout", {
-        nativeEvent: { layout: { x: 0, y: 0, width: identity, height: 30 } },
-      })
-      fireEvent(view.getByTestId("turn-row-chip-seat-1"), "layout", {
-        nativeEvent: { layout: { x: 0, y: 0, width: chip, height: 36 } },
-      })
-    }
+    expect(
+      within(view.getByTestId("turn-corner-chip-seat-1")).getByTestId("turn-chip-1"),
+    ).toBeTruthy()
 
-    widths(80, 60)
-    expect(view.getByTestId("player-name-seat-1")).toBeTruthy()
-
-    widths(80, 1_000)
-    expect(view.queryByTestId("player-name-seat-1")).toBeNull()
-    expect(view.getByTestId("player-name-seat-2")).toBeTruthy()
-
-    fireEvent.press(view.getByTestId("turn-chip-1"))
-    expect(view.getByTestId("turn-undo-pass-1")).toBeTruthy()
-    expect(view.queryByTestId("player-name-seat-1")).toBeNull()
-
-    act(() => jest.advanceTimersByTime(PASS_UNDO_MS))
-    expect(view.queryByTestId("turn-undo-pass-1")).toBeNull()
-    expect(view.getByTestId("player-name-seat-1")).toBeTruthy()
+    fireEvent(view.getByTestId("life-card-seat-1"), "layout", {
+      nativeEvent: { layout: { x: 0, y: 0, width: 90, height: 400 } },
+    })
+    expect(view.queryByTestId("turn-corner-chip-seat-1")).toBeNull()
+    expect(within(view.getByTestId("turn-row-chip-seat-1")).getByTestId("turn-chip-1")).toBeTruthy()
   })
 
-  it("steps the turn chip down to its number, then to just the pass, while a bare mark leaves too little room", () => {
+  it("moves the turn chip into the name row when even its smallest size overflows the head corner", () => {
     const view = renderGame(game(), turnsOn())
     layoutSeats(view)
     fireEvent.press(view.getByTestId("dice-chip-1-claim"))
-    const widths = (identity: number, chip: number) => {
-      fireEvent(view.getByTestId("life-identity-seat-1"), "layout", {
-        nativeEvent: { layout: { x: 0, y: 0, width: identity, height: 30 } },
+    const chipWidth = (width: number) =>
+      fireEvent(view.getByTestId("turn-corner-chip-seat-1"), "layout", {
+        nativeEvent: { layout: { x: 0, y: 0, width, height: 36 } },
       })
-      fireEvent(view.getByTestId("turn-row-chip-seat-1"), "layout", {
-        nativeEvent: { layout: { x: 0, y: 0, width: chip, height: 36 } },
-      })
-    }
+    chipWidth(1_000)
+    chipWidth(900)
+    expect(view.getByTestId("turn-corner-chip-seat-1")).toBeTruthy()
 
-    widths(2_000, 60)
-    expect(view.queryByTestId("player-name-seat-1")).toBeNull()
+    chipWidth(800)
+    expect(view.queryByTestId("turn-corner-chip-seat-1")).toBeNull()
+    expect(within(view.getByTestId("turn-row-chip-seat-1")).getByTestId("turn-chip-1")).toBeTruthy()
+  })
+
+  it("steps the turn chip down to its number, then to just the pass, while its head corner leaves too little room", () => {
+    const view = renderGame(game(), turnsOn())
+    layoutSeats(view)
+    fireEvent.press(view.getByTestId("dice-chip-1-claim"))
+    const chipWidth = (width: number) =>
+      fireEvent(view.getByTestId("turn-corner-chip-seat-1"), "layout", {
+        nativeEvent: { layout: { x: 0, y: 0, width, height: 36 } },
+      })
+
+    chipWidth(60)
+    expect(view.getByTestId("player-name-seat-1")).toBeTruthy()
     expect(view.getByTestId("turn-chip-time")).toHaveTextContent("Turn 1")
 
-    widths(2_000, 1_000)
+    chipWidth(1_000)
     expect(view.getByTestId("turn-chip-time")).toHaveTextContent(/^1$/)
     expect(view.getByTestId("turn-chip-1").props.accessibilityLabel).toMatch(/^Turn 1/)
 
-    fireEvent(view.getByTestId("turn-row-chip-seat-1"), "layout", {
-      nativeEvent: { layout: { x: 0, y: 0, width: 900, height: 36 } },
-    })
+    chipWidth(900)
     expect(view.queryByTestId("turn-chip-time")).toBeNull()
     expect(view.getByTestId("turn-chip-1").props.accessibilityLabel).toMatch(/^Turn 1/)
   })
 
-  it("steps a chess clock chip down to whole minutes, and Start to its glyph, while a bare mark leaves too little room", () => {
+  it("steps a chess clock chip down to whole minutes, and Start to its glyph, while its head corner leaves too little room", () => {
     const repository = turnsOn()
     repository.saveChessMinutes(20)
     const view = renderGame(game(), repository)
     layoutSeats(view)
     fireEvent.press(view.getByTestId("dice-chip-1-claim"))
     const chipWidth = (width: number) =>
-      fireEvent(view.getByTestId("turn-row-chip-seat-1"), "layout", {
+      fireEvent(view.getByTestId("turn-corner-chip-seat-1"), "layout", {
         nativeEvent: { layout: { x: 0, y: 0, width, height: 36 } },
       })
-    fireEvent(view.getByTestId("life-identity-seat-1"), "layout", {
-      nativeEvent: { layout: { x: 0, y: 0, width: 2_000, height: 30 } },
-    })
     chipWidth(1_000)
     expect(view.getByTestId("turn-chip-1")).not.toHaveTextContent("Start")
 
@@ -635,12 +633,9 @@ describe("CurrentGameScreen", () => {
     expect(view.getByTestId("turn-chip-pass-1").props.accessibilityLabel).toMatch(/\d+:\d{2}/)
 
     const priorityWidth = (width: number) =>
-      fireEvent(view.getByTestId("turn-row-chip-seat-2"), "layout", {
+      fireEvent(view.getByTestId("turn-corner-chip-seat-2"), "layout", {
         nativeEvent: { layout: { x: 0, y: 0, width, height: 36 } },
       })
-    fireEvent(view.getByTestId("life-identity-seat-2"), "layout", {
-      nativeEvent: { layout: { x: 0, y: 0, width: 2_000, height: 30 } },
-    })
     priorityWidth(1_000)
     priorityWidth(900)
     expect(view.getByTestId("priority-chip-time-2")).toHaveTextContent(/^(19|20)m$/)
@@ -727,31 +722,6 @@ describe("CurrentGameScreen", () => {
     layoutSeats(view)
     expect(view.queryByTestId("dice-seat-2")).toBeNull()
   })
-  it("offers Connect instead of End on a fresh board", () => {
-    const view = render(
-      <ThemeProvider initialContext="light">
-        <CurrentGameScreen
-          fresh
-          initialGame={game()}
-          repository={new LocalGameRepository(new MemoryStorage())}
-          onViewSummary={jest.fn()}
-        />
-      </ThemeProvider>,
-    )
-
-    fireEvent.press(view.getByTestId("game-menu-button"))
-    expect(view.getByTestId("setup-button")).toHaveTextContent("Game")
-    expect(view.getByTestId("connect-button")).toBeTruthy()
-    expect(view.queryByTestId("end-game-button")).toBeNull()
-
-    fireEvent.press(view.getByTestId("game-menu-button"))
-    fireEvent.press(view.getByTestId("life-seat-1-1"))
-    fireEvent.press(view.getByTestId("game-menu-button"))
-    expect(view.getByTestId("setup-button")).toHaveTextContent("Game")
-    expect(view.getByTestId("end-game-button")).toBeTruthy()
-    expect(view.queryByTestId("connect-button")).toBeNull()
-  })
-
   it("moves the menu to a shared four-card junction", () => {
     const view = render(
       <ThemeProvider initialContext="light">
@@ -842,9 +812,6 @@ describe("CurrentGameScreen", () => {
     )
     expect(view.getByTestId("player-name-seat-1")).toHaveTextContent("Ada")
     expect(view.getByTestId("life-total-seat-1").props.children).toBe("2")
-    fireEvent.press(view.getByTestId("game-menu-button"))
-    expect(view.getByTestId("connect-button")).toBeTruthy()
-    fireEvent.press(view.getByTestId("game-menu-button"))
 
     fireEvent.press(view.getByTestId("game-saved-summary-button"))
     expect(onViewSummary).toHaveBeenCalledWith(initial.id)
@@ -1292,33 +1259,6 @@ describe("CurrentGameScreen", () => {
       fireEvent.press(view.getByTestId("commander-finish-seat-1"))
       fireEvent.press(view.getByTestId("life-seat-2--1"))
       expect(life(view, 2)).toBe("19")
-    })
-
-    it("switches a fresh board from Connect to End after a commander assignment", () => {
-      const view = render(
-        <ThemeProvider initialContext="light">
-          <CurrentGameScreen
-            fresh
-            initialGame={commanderGame()}
-            repository={new LocalGameRepository(new MemoryStorage())}
-            onViewSummary={jest.fn()}
-          />
-        </ThemeProvider>,
-      )
-      layoutSeats(view)
-
-      fireEvent.press(view.getByTestId("game-menu-button"))
-      expect(view.getByTestId("connect-button")).toBeTruthy()
-      expect(view.queryByTestId("end-game-button")).toBeNull()
-      fireEvent.press(view.getByTestId("game-menu-button"))
-
-      armCommander(view, 1)
-      fireEvent.press(view.getByTestId("commander-hit-seat-2"))
-      fireEvent.press(view.getByTestId("commander-finish-seat-1"))
-
-      fireEvent.press(view.getByTestId("game-menu-button"))
-      expect(view.getByTestId("end-game-button")).toBeTruthy()
-      expect(view.queryByTestId("connect-button")).toBeNull()
     })
   })
 })

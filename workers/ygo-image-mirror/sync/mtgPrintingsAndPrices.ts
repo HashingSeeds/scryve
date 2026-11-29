@@ -5,6 +5,7 @@ import {
   compressScryfallImagePath,
   encodeFinishes,
   encodeRarity,
+  MANA_POOL_PRICE_COLUMN,
   MTG_PRICES_PATH,
   MTG_PRINTINGS_PATH,
   type MtgPricesPack,
@@ -20,8 +21,11 @@ import { mirrorOrigin } from "./index"
 
 const DEFAULT_CARDS_BULK_URL = `${SCRYFALL_BASE_URL}/bulk-data/default-cards`
 const CARD_KINGDOM_PRICELIST_URL = "https://api.cardkingdom.com/api/v2/pricelist"
+const MANA_POOL_SINGLES_URL = "https://manapool.com/api/v1/prices/singles"
 const MIN_PRINTINGS = 50_000
 const MIN_PRICES = 40_000
+
+const SPLIT_LAYOUTS = new Set(["split", "aftermath"])
 
 const NON_DECK_LAYOUTS = new Set([
   "token",
@@ -46,11 +50,16 @@ type SyncOptions = {
 }
 
 interface CardKingdomEntry {
+  name?: string
   retailCents?: number
   foilRetailCents?: number
   buylistCents?: number
   foilBuylistCents?: number
+  outOfStock?: boolean
+  foilOutOfStock?: boolean
 }
+
+type ManaPoolEntry = [cents?: number, foilCents?: number, etchedCents?: number]
 
 async function defaultCardsBulkFile(fetcher: Fetch) {
   const response = await fetcher(DEFAULT_CARDS_BULK_URL, {
@@ -109,19 +118,56 @@ export async function fetchCardKingdomPrices(
     const retail = parsePriceCents(record?.price_retail)
     const buylist = parsePriceCents(record?.price_buy)
     if (retail === undefined && buylist === undefined) continue
+    const outOfStock = retail !== undefined && record?.qty_retail === 0
     const entry = byScryfallId.get(scryfallId) ?? {}
+    if (retail !== undefined && typeof record?.name === "string") entry.name = record.name
     if (isFoil) {
       if (retail !== undefined) entry.foilRetailCents = retail
       if (buylist !== undefined) entry.foilBuylistCents = buylist
+      if (outOfStock) entry.foilOutOfStock = true
     } else {
       if (retail !== undefined) entry.retailCents = retail
       if (buylist !== undefined) entry.buylistCents = buylist
+      if (outOfStock) entry.outOfStock = true
     }
     byScryfallId.set(scryfallId, entry)
   }
   if (byScryfallId.size === 0) {
     throw new Error("Card Kingdom pricelist returned no usable price entries")
   }
+  return byScryfallId
+}
+
+function lowerCents(current: number | undefined, value: unknown) {
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 0) return current
+  return current === undefined ? value : Math.min(current, value)
+}
+
+// why: Mana Pool's cart starts at Lightly Played or better in any finish, and its export lists only cards in stock, so a missing finish is one it has none of.
+export async function fetchManaPoolPrices(
+  fetcher: Fetch = fetch,
+): Promise<Map<string, ManaPoolEntry>> {
+  const response = await fetcher(MANA_POOL_SINGLES_URL, {
+    headers: { "User-Agent": "Scryve/1.0 (https://scryve.app)", "Accept": "application/json" },
+    signal: AbortSignal.timeout(120_000),
+  })
+  if (!response.ok) throw new Error(`Mana Pool prices failed with status ${response.status}`)
+  const payload = objectRecord(await response.json())
+  if (!Array.isArray(payload?.data)) throw new Error("Mana Pool prices are missing data array")
+  const byScryfallId = new Map<string, ManaPoolEntry>()
+  for (const item of payload.data) {
+    const record = objectRecord(item)
+    const scryfallId = record?.scryfall_id
+    if (typeof scryfallId !== "string" || !scryfallId) continue
+    const [cents, foilCents, etchedCents] = byScryfallId.get(scryfallId) ?? []
+    const entry: ManaPoolEntry = [
+      lowerCents(cents, record?.price_cents_lp_plus),
+      lowerCents(foilCents, record?.price_cents_lp_plus_foil),
+      lowerCents(etchedCents, record?.price_cents_lp_plus_etched),
+    ]
+    if (entry.some((value) => value !== undefined)) byScryfallId.set(scryfallId, entry)
+  }
+  if (byScryfallId.size === 0) throw new Error("Mana Pool prices returned no usable entries")
   return byScryfallId
 }
 
@@ -138,13 +184,29 @@ function printingImagePath(raw: Record<string, unknown>): string {
   return compressScryfallImagePath(url)
 }
 
-export async function buildMtgPrintingsAndPrices(fetcher: Fetch = fetch): Promise<{
+// why: Card Kingdom's builder ignores accents and case (Nazgûl finds Nazgul), so only other spellings need its title.
+function builderTitleKey(name: string) {
+  return name.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase()
+}
+
+export async function buildMtgPrintingsAndPrices(
+  fetcher: Fetch = fetch,
+  report: (entry: Record<string, unknown>) => void = () => {},
+): Promise<{
   printingsPack: MtgPrintingsPack
   pricesPack: MtgPricesPack
 }> {
-  const [{ version, downloadUrl }, ckPrices] = await Promise.all([
+  const [{ version, downloadUrl }, ckPrices, mpPrices] = await Promise.all([
     defaultCardsBulkFile(fetcher),
     fetchCardKingdomPrices(fetcher),
+    // why: Mana Pool is one store in Buy missing, so an outage there ships the pack without its prices (the app then hides it) instead of holding back every other price.
+    fetchManaPoolPrices(fetcher).catch((error: unknown) => {
+      report({
+        event: "mana_pool_prices_failed",
+        error: error instanceof Error ? error.message : "Unknown error",
+      })
+      return new Map<string, ManaPoolEntry>()
+    }),
   ])
 
   const response = await fetcher(downloadUrl, {
@@ -158,6 +220,10 @@ export async function buildMtgPrintingsAndPrices(fetcher: Fetch = fetch): Promis
   const sets: Record<string, string> = {}
   const rows: MtgPrintingTuple[] = []
   const prices: Record<string, MtgPriceTuple> = {}
+  const splitCardIds = new Set<string>()
+  const ckOutOfStock: string[] = []
+  const ckTitleMatches = new Set<string>()
+  const ckTitles = new Map<string, string>()
 
   for await (const line of jsonLines(response.body)) {
     const raw = objectRecord(JSON.parse(line))
@@ -205,6 +271,7 @@ export async function buildMtgPrintingsAndPrices(fetcher: Fetch = fetch): Promis
 
     const rawPrices = objectRecord(raw.prices)
     const ck = ckPrices.get(scryfallId)
+    const [mpCents, mpFoilCents, mpEtchedCents] = mpPrices.get(scryfallId) ?? []
     const tuple = trimPriceTuple([
       parsePriceCents(rawPrices?.usd),
       parsePriceCents(rawPrices?.usd_foil),
@@ -215,13 +282,35 @@ export async function buildMtgPrintingsAndPrices(fetcher: Fetch = fetch): Promis
       ck?.foilRetailCents,
       ck?.buylistCents,
       ck?.foilBuylistCents,
+      mpCents,
+      mpFoilCents,
+      mpEtchedCents,
     ])
     if (tuple) prices[scryfallId] = tuple
+    if (ck?.outOfStock) ckOutOfStock.push(scryfallId)
+    if (ck?.foilOutOfStock) ckOutOfStock.push(`${scryfallId}:foil`)
+    const split = typeof raw.layout === "string" && SPLIT_LAYOUTS.has(raw.layout)
+    if (split) splitCardIds.add(oracleId)
+    // why: Card Kingdom's price list names some split cards by front face (Hide) while its builder takes only the full name (Hide // Seek), so a front-face title is no different spelling.
+    if (ck?.name) {
+      const title = builderTitleKey(ck.name)
+      if (title === builderTitleKey(name) || title === builderTitleKey(name.split(" // ")[0])) {
+        ckTitleMatches.add(oracleId)
+      } else if (!ckTitles.has(oracleId)) ckTitles.set(oracleId, ck.name)
+    }
   }
 
   return {
-    printingsPack: { version, sets, rows },
-    pricesPack: { version, asOf: Date.now(), prices },
+    printingsPack: { version, sets, rows, splitCardIds: [...splitCardIds].sort() },
+    pricesPack: {
+      version,
+      asOf: Date.now(),
+      prices,
+      ckOutOfStock,
+      ckNames: Object.fromEntries(
+        [...ckTitles].filter(([oracleId]) => !ckTitleMatches.has(oracleId)).sort(),
+      ),
+    },
   }
 }
 
@@ -251,12 +340,16 @@ export async function syncMtgPrintingsAndPrices(options: SyncOptions) {
   const minPrintings = options.minPrintings ?? MIN_PRINTINGS
   const minPrices = options.minPrices ?? MIN_PRICES
 
-  const { printingsPack, pricesPack } = await buildMtgPrintingsAndPrices(fetcher)
+  const { printingsPack, pricesPack } = await buildMtgPrintingsAndPrices(fetcher, report)
   const printingsJson = JSON.stringify(printingsPack)
   const pricesJson = JSON.stringify(pricesPack)
   const printingsGzip = gzipSync(printingsJson, { level: 9 })
   const pricesGzip = gzipSync(pricesJson, { level: 9 })
   const priceCount = Object.keys(pricesPack.prices).length
+  // why: installed clients read only the columns before Mana Pool's, so a pack padded with Mana Pool-only rows would replace their prices with fewer.
+  const legacyPriceCount = Object.values(pricesPack.prices).filter((tuple) =>
+    tuple.slice(0, MANA_POOL_PRICE_COLUMN).some((value) => value !== null),
+  ).length
 
   const result = {
     version: printingsPack.version,
@@ -274,8 +367,8 @@ export async function syncMtgPrintingsAndPrices(options: SyncOptions) {
       `Refusing to upload ${printingsPack.rows.length} printings; expected at least ${minPrintings}`,
     )
   }
-  if (priceCount < minPrices) {
-    throw new Error(`Refusing to upload ${priceCount} prices; expected at least ${minPrices}`)
+  if (legacyPriceCount < minPrices) {
+    throw new Error(`Refusing to upload ${legacyPriceCount} prices; expected at least ${minPrices}`)
   }
   if (options.dryRun) return result
 

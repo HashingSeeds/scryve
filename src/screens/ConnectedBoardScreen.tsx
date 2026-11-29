@@ -24,6 +24,7 @@ import { PlayerGrid, type PlayerGridProps } from "@/components/PlayerGrid"
 import { DrawMark } from "@/components/PlayerMark"
 import { Screen } from "@/components/Screen"
 import { SeatArrangement } from "@/components/SeatArrangement"
+import type { SeatPanelContent } from "@/components/SeatPanel"
 import { Sheet } from "@/components/Sheet"
 import { $sheetScroll, $sheetScrollContent } from "@/components/sheetStyles"
 import { TeamMarks } from "@/components/TeamMarks"
@@ -114,6 +115,7 @@ import { TurnDialog, useChessMinutes, useTurnsEnabled } from "@/features/game/Tu
 import { PASS_UNDO_MS } from "@/features/game/turnTab"
 import type { CommanderSlot, GamePlayer, PlayerId } from "@/features/game/types"
 import { useCommanderAttack } from "@/features/game/useCommanderAttack"
+import { usePhoneHint } from "@/features/game/usePhoneHint"
 import { NearbyPlayersDialog } from "@/features/lan/NearbyPlayersDialog"
 import { modeChipBeside } from "@/features/modes/modeChipBeside"
 import { modeLogRow } from "@/features/modes/modeLogRow"
@@ -142,6 +144,7 @@ import { nextTurnSeat, sharesTurn, turnGroupOf, turnLead } from "../../convex/li
 type ConnectedBoardScreenProps = {
   publicId: string
   initialInviteOpen?: boolean
+  initialSeatPanel?: number
   onGameEnded?: (publicId: string) => void
   onRematch?: (rematchPublicId: string) => void
   onGameAbandoned?: () => void
@@ -297,6 +300,7 @@ export function ConnectedBoardScreen(props: ConnectedBoardScreenProps) {
 type ConnectedBoardReadyProps = {
   publicId: string
   initialInviteOpen?: boolean
+  initialSeatPanel?: number
   onBack?: () => void
   onHistory?: () => void
   onRules?: (system: SystemId, ruleId?: string) => void
@@ -366,6 +370,7 @@ const NO_LIVES: Readonly<Record<string, number>> = {}
 interface ConnectedBoardRuntimeProps {
   publicId: string
   initialInviteOpen?: boolean
+  initialSeatPanel?: number
   onGameEnded?: (publicId: string) => void
   onRematch?: (rematchPublicId: string) => void
   onGameAbandoned?: () => void
@@ -460,6 +465,7 @@ function usePaintTiming({ latency, projection }: ConnectedGameRuntime) {
 export function ConnectedBoardWithRuntime({
   publicId,
   initialInviteOpen,
+  initialSeatPanel,
   onGameEnded,
   onRematch,
   onGameAbandoned,
@@ -652,6 +658,7 @@ export function ConnectedBoardWithRuntime({
               <ConnectedBoardReady
                 publicId={publicId}
                 initialInviteOpen={initialInviteOpen}
+                initialSeatPanel={initialSeatPanel}
                 onBack={onBack}
                 onHistory={onHistory}
                 onRules={onRules}
@@ -714,6 +721,7 @@ const GRID_LOCKING_OVERLAYS: ReadonlySet<BoardOverlay> = new Set([
 const ConnectedBoardReady = memo(function ConnectedBoardReady({
   publicId,
   initialInviteOpen,
+  initialSeatPanel,
   onBack,
   onHistory,
   onRules,
@@ -885,13 +893,16 @@ const ConnectedBoardReady = memo(function ConnectedBoardReady({
     buffered: true,
   })
   const attackDispatch = attack.dispatch
-  function toggleCommanderSword(player: GamePlayer) {
-    if (
-      !active ||
-      controls.current().connectionStatus !== "connected" ||
-      !(anySeat || controlled.has(player.id))
+  // why: the server records commander damage only from a seat this account controls, or any seat when anyone may edit, so attacks and table corrections both ask here.
+  function canWriteFor(playerId: PlayerId) {
+    return (
+      active &&
+      controls.current().connectionStatus === "connected" &&
+      (anySeat || controlled.has(playerId))
     )
-      return
+  }
+  function toggleCommanderSword(player: GamePlayer) {
+    if (!canWriteFor(player.id)) return
     attackDispatch({ type: "press", playerId: player.id })
   }
 
@@ -970,6 +981,28 @@ const ConnectedBoardReady = memo(function ConnectedBoardReady({
 
   const canEnd = active && game.isHost && !view.finishing
   const canWatch = cloud && game.isHost && game.status !== "abandoned"
+  const phoneHint = usePhoneHint(publicId, !!invitation && !game.played)
+  // why: mid-game the server keeps names, colors and decks as the lobby left them, so the host's panel only hands seats to phones. An active game serves an invitation only while an imported seat is open, and claimSeat honors the seat in those, so an open seat's QR claims that seat. The host's own seat is the one it publishes with editsAnySeat, and keeps the game-wide QR.
+  const seatPanelFor = (player: GamePlayer): SeatPanelContent | undefined => {
+    if (!game.isHost) return undefined
+    const seat = game.players.find(({ playerId }) => playerId === player.id)
+    if (!seat) return undefined
+    if (!seat.controlledByMe) return { phone: { kind: "held", name: seat.displayName } }
+    if (!invitation) return undefined
+    return {
+      phone: {
+        kind: "invite",
+        qrPayload: buildInviteQrPayload(
+          invitation.token,
+          invitation.manualCode,
+          seat.editsAnySeat ? undefined : seat.seat,
+        ),
+        manualCode: invitation.manualCode,
+        ...(canWatch ? { onWatch: () => setOverlay("watch") } : {}),
+      },
+    }
+  }
+  const openingSeat = game.players.find(({ seat }) => seat === initialSeatPanel)
   const myRole = onRevealRole
     ? game.players.find((player) => player.controlledByMe && player.role)
     : undefined
@@ -1009,27 +1042,25 @@ const ConnectedBoardReady = memo(function ConnectedBoardReady({
             ),
           }),
     },
-    petals: [
-      {
-        kind: "players",
-        label: translate("connected:board.menu.players"),
-        onPress: () => setOverlay("players"),
-      },
-      leave
-        ? {
-            kind: "end-game",
-            label: translate("connected:board.menu.leave"),
-            onPress: leave.open,
-          }
-        : {
-            kind: "end-game",
-            label: translate("connected:board.menu.end"),
-            detail: canEnd && finishBlocker ? translate(finishBlocker.petal) : undefined,
-            blocked: canEnd && Boolean(finishBlocker),
-            disabled: !canEnd,
-            onPress: finish.open,
-          },
-    ],
+    game: {
+      kind: "setup",
+      label: translate("board:menu.game"),
+      onPress: () => setOverlay("players"),
+    },
+    end: leave
+      ? {
+          kind: "end-game",
+          label: translate("connected:board.menu.leave"),
+          onPress: leave.open,
+        }
+      : {
+          kind: "end-game",
+          label: translate("connected:board.menu.end"),
+          detail: canEnd && finishBlocker ? translate(finishBlocker.petal) : undefined,
+          blocked: canEnd && Boolean(finishBlocker),
+          disabled: !canEnd,
+          onPress: finish.open,
+        },
     attack,
     signal: boardSyncMenuSignal(syncSignal),
     statusLine:
@@ -1046,6 +1077,7 @@ const ConnectedBoardReady = memo(function ConnectedBoardReady({
             }
           : undefined,
     accountEntry,
+    ownerId: cloud ? ownerId : undefined,
     onRules,
     onDecks,
     onHistory,
@@ -1310,11 +1342,20 @@ const ConnectedBoardReady = memo(function ConnectedBoardReady({
                     lethal: commanderLethal,
                     attack,
                     onPressSword: toggleCommanderSword,
+                    commit: commanderPort.commit,
+                    canAdjust: canWriteFor,
+                    singleCommander: !partners,
                   }
                 : undefined
             }
             dice={seatGrid}
             teams={teams}
+            seatPanel={{
+              hint: phoneHint.phase,
+              onOpen: phoneHint.dismiss,
+              contentFor: seatPanelFor,
+              openWhenReady: openingSeat && asPlayerId(openingSeat.playerId),
+            }}
             onChange={(playerId, delta) => controls.changeLife(asPlayerId(playerId), delta)}
           />
         )}

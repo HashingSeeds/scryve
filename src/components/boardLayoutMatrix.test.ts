@@ -2,8 +2,8 @@ import { getPlayerGridLayoutOptions } from "@/features/game/playerLayouts"
 import { spacing } from "@/theme/spacing"
 
 import { seatBagSize } from "./CounterChips"
-import { MENU_BUTTON_SIZE } from "./GameRadialMenu"
 import { CUTOUT_HALF_WIDTH, seatIdentityPlacement } from "./LifeCard"
+import { COMPACT_MENU_BUTTON_SIZE, MENU_BUTTON_SIZE } from "./menuPentagon"
 import {
   clearOfCutout,
   cornerOffset,
@@ -252,6 +252,10 @@ function boardSeats({
   const compact = layout.compact
   const metrics = seatIdentityMetrics(compact)
   const buttonSize = seatBagSize(compact)
+  const pentagon = {
+    apex: "top",
+    size: playerCount > 2 ? COMPACT_MENU_BUTTON_SIZE : MENU_BUTTON_SIZE,
+  } as const
   return grid.rows.flat().flatMap((seat) => {
     if (!seat) return []
     const markHeight = seatMarkArt(shapeForSeat(seat.slot + 1), compact).height
@@ -264,7 +268,7 @@ function boardSeats({
       markHeight,
       buttonSize,
     })
-    return [{ seat, compact, metrics, buttonSize, markHeight, placement, obstacles }]
+    return [{ seat, compact, metrics, buttonSize, markHeight, placement, obstacles, pentagon }]
   })
 }
 
@@ -326,18 +330,18 @@ function expectRaisedMarkBelowLifeGlyphs({ seat, placement, compact, markHeight 
   expect(markBottom + markHeight).toBeLessThanOrEqual(uprightSize(seat).height / 2 - glyphLine / 2)
 }
 
-function expectBenchRoomBesideMenu({ seat }: BoardSeat) {
+function expectBenchRoomBesideMenu({ seat, pentagon }: BoardSeat) {
   if (!seat.menuCorner && !seat.menuEdgeCenter) return
-  const room = menuClearance(seat.rotation, seat.menuCorner, seat.menuEdgeCenter)
+  const room = menuClearance(seat.rotation, seat.menuCorner, seat.menuEdgeCenter, pentagon)
   expect(room.top + room.left + room.right).toBeGreaterThan(0)
 }
 
 // why: PokemonSheet pads its content 10 above and below, 6 on a seat under 260 tall, so a change to that padding needs the same change here.
-function expectKeypadStacksOnlyWhenItFits({ seat, compact }: BoardSeat) {
+function expectKeypadStacksOnlyWhenItFits({ seat, compact, pentagon }: BoardSeat) {
   const upright = uprightSize(seat)
   const cramped = compact || upright.height < 260
   const insets = contentInsetsFor(seat.rotation, clearOfCutout(seat.contentInsets))
-  const menuRoom = menuClearance(seat.rotation, seat.menuCorner, seat.menuEdgeCenter)
+  const menuRoom = menuClearance(seat.rotation, seat.menuCorner, seat.menuEdgeCenter, pentagon)
   const sheetHeight =
     upright.height - (cramped ? 12 : 20) - insets.top - insets.bottom - menuRoom.top
   if (!keypadBesideForm(upright, sheetHeight, cramped))

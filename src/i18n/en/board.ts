@@ -466,6 +466,16 @@ const board = {
     assignFrom: "Assign commander damage from {{identity}}",
     // fr: Out of date: "pas à jour", never périmé.
     assignFromStale: "Assign commander damage from {{identity}}, out of date",
+    // Screen reader text for a seat's commander damage grid before anyone has dealt it damage.
+    none: "No commander damage",
+    // Screen reader hint on a seat's commander damage grid; tapping it opens the table below.
+    openTable: "Opens the commander damage table",
+    // In the commander damage table, the label on the cell that stands for the player's own seat.
+    toYou: "Damage to you",
+    // Screen reader hint on one opponent's cell in the commander damage table.
+    tableHint: "Tap to add {{step}}. Hold to take {{step}} off.",
+    tableAdd: "Add {{step}}",
+    tableSubtract: "Take {{step}} off",
   },
   outReason: {
     commanderDamage: "commander damage",
@@ -520,6 +530,18 @@ const board = {
     identity: "Seat {{seat}}, {{name}}",
     unnamedPlayer: "unnamed player",
     updatedAgo: "Updated {{elapsed}} ago",
+    // Screen reader label for a seat's name, which opens that seat's panel: name, color, deck, and putting the seat on a phone.
+    options: "{{identity}}, seat options",
+    // Shown beside a seat's name when a game starts, and as the heading in the seat's panel: another phone can take this seat. Keep short.
+    playOnPhone: "Play on your phone",
+    // In a seat's panel when another phone has taken the seat. {{name}} is the player on that phone.
+    onPhone: "On {{name}}'s phone",
+    // Screen reader label for the seat's name field in its panel.
+    name: "Name",
+    // Row label in a seat's panel, beside the seat color choices.
+    color: "Color",
+    // Row label in a seat's panel, beside the deck this seat plays.
+    deck: "Deck",
     ownership: {
       owned: "Your seat",
       // Seat status: you can see this seat but not change it.
@@ -679,7 +701,6 @@ const board = {
     history: "History",
     // This game's list of life changes, opened from the game menu. Not the app's History of past games.
     log: "Log",
-    rules: "Rules",
     // Turns this local game into a connected game. Not sign in.
     connect: "Connect",
     // fr: An action, not a label: "Terminer", never Fin.
@@ -692,6 +713,46 @@ const board = {
     collapses: "Collapses the game controls",
     expands: "Expands the game controls",
     actionWithDetail: "{{label}}, {{detail}}",
+  },
+  // The search field in the open game menu, with its scope buttons and result rows.
+  search: {
+    placeholder: {
+      all: "Search cards, rules, decks, a code",
+      cards: "Search cards",
+      rules: "Search rules",
+      // A game code is 6 letters or numbers shown on the host's screen. {{example}} is a sample code.
+      join: "Join code, like {{example}}",
+    },
+    // Scope buttons under the search field. Each narrows the search to one kind of result. Very short.
+    scope: {
+      cards: "Cards",
+      rules: "Rules",
+      // Join someone else's game with a code. A verb.
+      join: "Join",
+    },
+    // The active scope button, as in "Cards ✕". Tapping it returns to searching everything.
+    scopeOn: "{{scope}} ✕",
+    // Short tag at the start of each result row, naming what kind of result it is. Very short.
+    tag: {
+      game: "Game",
+      card: "Card",
+      rule: "Rule",
+      deck: "Deck",
+      // The row opens another screen of the app, as in "Go to: History".
+      goTo: "Go to",
+    },
+    // A result row that joins the game with this code, as in "Join JSA7PU".
+    join: "Join {{code}}",
+    joinHint: "Six letters from the host's screen, or scan their QR with your camera.",
+    nothing: "Nothing for “{{query}}”",
+    // A result row for games whose rules live on the publisher's website.
+    openRules: "Open the rules",
+  },
+  // The local board's Game sheet, opened from the game menu.
+  gameSheet: {
+    // Leaves this game for setup, where players and life are chosen.
+    newGame: "Start new game",
+    close: "Close game options",
   },
   turn: {
     // On the active player's turn chip, before their turn clock starts. Tapping starts it. Very short.

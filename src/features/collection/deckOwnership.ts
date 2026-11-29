@@ -1,25 +1,23 @@
 import type { DeckCard } from "@/features/decks/deckCards"
 import { catalogDb } from "@/storage/catalogDb"
 
-import { lookupPrintingPrice, normalizePrintingName } from "./catalogSync"
+import { normalizePrintingName } from "./catalogSync"
 import { ownedQuantitiesByCardId } from "./collectionStore"
 
 export interface DeckOwnershipItem {
   name: string
   cardId: string
   printingId?: string
-  setCode?: string
+  card: DeckCard
   needed: number
   owned: number
   missing: number
-  unitPriceCents?: number
 }
 
 export interface DeckOwnershipSummary {
   totalCards: number
   ownedCards: number
   missingCards: number
-  estimatedMissingCents: number
   items: DeckOwnershipItem[]
 }
 
@@ -29,7 +27,7 @@ export function computeDeckOwnership(
 ): DeckOwnershipSummary {
   const byCardId = new Map<
     string,
-    { name: string; nameKey: string; needed: number; printingId?: string; setCode?: string }
+    { name: string; nameKey: string; needed: number; printingId?: string; card: DeckCard }
   >()
 
   for (const card of cards) {
@@ -48,7 +46,7 @@ export function computeDeckOwnership(
     if (existing) {
       existing.needed += card.quantity
     } else {
-      byCardId.set(cardId, { name: card.name, nameKey, needed: card.quantity, printingId })
+      byCardId.set(cardId, { name: card.name, nameKey, needed: card.quantity, printingId, card })
     }
   }
 
@@ -61,7 +59,6 @@ export function computeDeckOwnership(
   let totalCards = 0
   let ownedCards = 0
   let missingCards = 0
-  let estimatedMissingCents = 0
   const items: DeckOwnershipItem[] = []
 
   for (const [cardId, info] of byCardId) {
@@ -70,23 +67,6 @@ export function computeDeckOwnership(
       (byCardId.has(info.nameKey) ? 0 : (ownedMap.get(info.nameKey) ?? 0))
     const covered = Math.min(info.needed, owned)
     const missing = Math.max(0, info.needed - owned)
-    let unitPriceCents: number | undefined
-    let setCode: string | undefined
-
-    if (missing > 0) {
-      const printing =
-        (info.printingId ? catalogDb.getPrinting(game, info.printingId) : undefined) ??
-        catalogDb.findPrintingsByCardId(game, cardId)[0] ??
-        catalogDb.findPrintingsByName(game, normalizePrintingName(info.name))[0]
-      setCode = printing?.setCode
-      const lookupId = printing?.printingId ?? info.printingId
-      if (lookupId) {
-        unitPriceCents = lookupPrintingPrice(game, lookupId, "nonfoil", "NM").retailCents
-      }
-      if (unitPriceCents !== undefined) {
-        estimatedMissingCents += unitPriceCents * missing
-      }
-    }
 
     totalCards += info.needed
     ownedCards += covered
@@ -95,13 +75,12 @@ export function computeDeckOwnership(
       name: info.name,
       cardId,
       printingId: info.printingId,
-      setCode,
+      card: info.card,
       needed: info.needed,
       owned,
       missing,
-      unitPriceCents,
     })
   }
 
-  return { totalCards, ownedCards, missingCards, estimatedMissingCents, items }
+  return { totalCards, ownedCards, missingCards, items }
 }

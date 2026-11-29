@@ -1,0 +1,290 @@
+import { catalogDb } from "@/storage/catalogDb"
+import type { CatalogPrice, CatalogPrinting } from "@/storage/catalogDbTypes"
+import { localCardDb } from "@/storage/localDb"
+
+import { computeDeckOwnership } from "./deckOwnership"
+import { planStoreCheckout, type PrintingPicks } from "./storeCheckout"
+
+function printing(
+  printingId: string,
+  cardId: string,
+  name: string,
+  setCode: string,
+  tcgplayerId?: number,
+): CatalogPrinting {
+  return {
+    game: "mtg",
+    printingId,
+    cardId,
+    name,
+    nameNormalized: name.toLowerCase(),
+    setCode,
+    collectorNumber: "1",
+    finishes: ["nonfoil"],
+    tcgplayerId,
+  }
+}
+
+function price(
+  printingId: string,
+  source: string,
+  retailCents: number,
+  finish = "nonfoil",
+): CatalogPrice {
+  return {
+    game: "mtg",
+    printingId,
+    finish,
+    source,
+    currency: "USD",
+    retailCents,
+    updatedAt: "2026-11-28T00:00:00Z",
+  }
+}
+
+describe("planStoreCheckout", () => {
+  beforeEach(() => {
+    localCardDb.clearAll()
+    catalogDb.clearAll()
+    catalogDb.replacePrintings(
+      "mtg",
+      [
+        printing("sol-cmm", "ora-sol", "Sol Ring", "cmm", 1),
+        printing("sol-c21", "ora-sol", "Sol Ring", "c21", 2),
+        printing("bolt-fdn", "ora-bolt", "Lightning Bolt", "fdn", 3),
+        printing("alchemy", "ora-alchemy", "A-Digital Card", "ymid"),
+        printing("tower", "ora-tower", "Command Tower", "cmm", 4),
+      ],
+      "v1",
+    )
+    catalogDb.replacePrices("mtg", [
+      price("sol-cmm", "tcgplayer", 300),
+      price("sol-c21", "tcgplayer", 150),
+      price("sol-c21", "cardkingdom", 250),
+      price("bolt-fdn", "tcgplayer", 100),
+      price("alchemy", "cardkingdom", 50),
+    ])
+  })
+
+  const deck = [
+    { name: "Sol Ring", oracleId: "ora-sol", quantity: 1 },
+    { name: "Lightning Bolt", oracleId: "ora-bolt", scryfallId: "bolt-fdn", quantity: 4 },
+    { name: "A-Digital Card", oracleId: "ora-alchemy", quantity: 1 },
+    { name: "Sol Rnig", quantity: 2 },
+    { name: "Command Tower", oracleId: "ora-tower", quantity: 1 },
+  ]
+
+  it("sends TCGplayer product ids, prices a card without a deck printing at its cheapest, and leaves out what the store lacks", () => {
+    const { items } = computeDeckOwnership("mtg", deck)
+    const plan = planStoreCheckout("mtg", items, "tcgplayer")
+
+    expect(plan.lines.map(({ item, problem }) => [item.name, problem])).toEqual([
+      ["Sol Ring", undefined],
+      ["Lightning Bolt", undefined],
+      ["A-Digital Card", "not_sold"],
+      ["Sol Rnig", "unknown_card"],
+      ["Command Tower", undefined],
+    ])
+    expect(plan.cardCount).toBe(6)
+    expect(plan.totalCents).toBe(150 + 4 * 100)
+    expect(plan.unpricedCount).toBe(1)
+    expect(decodeURIComponent(plan.url ?? "")).toContain("c=1-2||4-3||1-4")
+  })
+
+  it("sends a card one store lacks to the store that lists it", () => {
+    const { items } = computeDeckOwnership("mtg", deck)
+    const plan = planStoreCheckout("mtg", items, "cardkingdom")
+
+    expect(plan.lines.map(({ problem }) => problem)).toEqual([
+      undefined,
+      "not_sold",
+      undefined,
+      "unknown_card",
+      "not_sold",
+    ])
+    expect(plan.totalCents).toBe(250 + 50)
+    expect(new URL(plan.url ?? "").searchParams.get("c")).toBe("1 Sol Ring\n1 A-Digital Card")
+  })
+
+  it("starts TCGplayer from the deck's printing, and a pick swaps it for this order", () => {
+    catalogDb.replacePrices("mtg", [
+      price("sol-cmm", "tcgplayer", 300),
+      price("sol-c21", "tcgplayer", 150),
+      price("sol-c21", "cardkingdom", 250),
+    ])
+    const { items } = computeDeckOwnership("mtg", [
+      { name: "Sol Ring", oracleId: "ora-sol", scryfallId: "sol-cmm", quantity: 2 },
+    ])
+    const tcgplayer = (picks?: PrintingPicks) => {
+      const plan = planStoreCheckout("mtg", items, "tcgplayer", picks)
+      return [plan.totalCents, decodeURIComponent(plan.url ?? "").split("c=")[1]]
+    }
+
+    expect(tcgplayer()).toEqual([600, "2-1"])
+    expect(planStoreCheckout("mtg", items, "tcgplayer").lines[0].cheapestPrintingId).toBe("sol-c21")
+    expect(tcgplayer(new Map([["ora-sol", "sol-c21"]]))).toEqual([300, "2-2"])
+    expect(
+      planStoreCheckout("mtg", items, "cardkingdom", new Map([["ora-sol", "sol-cmm"]])).totalCents,
+    ).toBe(500)
+  })
+
+  it("offers no cheapest printing for a card none of whose printings has a price", () => {
+    catalogDb.replacePrices("mtg", [])
+    const { items } = computeDeckOwnership("mtg", [
+      { name: "Sol Ring", oracleId: "ora-sol", scryfallId: "sol-c21", quantity: 1 },
+    ])
+    const [line] = planStoreCheckout("mtg", items, "tcgplayer").lines
+    expect(line.printing?.printingId).toBe("sol-c21")
+    expect(line.cheapestPrintingId).toBeUndefined()
+  })
+
+  it("buys a deck printing TCGplayer doesn't list as the cheapest one it does", () => {
+    const { items } = computeDeckOwnership("mtg", [
+      { name: "Sol Ring", oracleId: "ora-sol", scryfallId: "sol-promo", quantity: 1 },
+    ])
+    catalogDb.replacePrintings(
+      "mtg",
+      [
+        printing("sol-promo", "ora-sol", "Sol Ring", "pmei"),
+        printing("sol-cmm", "ora-sol", "Sol Ring", "cmm", 1),
+        printing("sol-c21", "ora-sol", "Sol Ring", "c21", 2),
+      ],
+      "v2",
+    )
+    const plan = planStoreCheckout("mtg", items, "tcgplayer")
+    expect(plan.lines[0].printing?.printingId).toBe("sol-c21")
+    expect(plan.totalCents).toBe(150)
+  })
+
+  it("prices a printing at its cheapest finish, since the store may fill it with a foil", () => {
+    catalogDb.replacePrices("mtg", [
+      price("sol-cmm", "tcgplayer", 500),
+      price("sol-cmm", "tcgplayer", 100, "foil"),
+      price("sol-c21", "tcgplayer", 300),
+    ])
+    const { items } = computeDeckOwnership("mtg", [
+      { name: "Sol Ring", oracleId: "ora-sol", quantity: 1 },
+    ])
+    expect(planStoreCheckout("mtg", items, "tcgplayer").totalCents).toBe(100)
+  })
+
+  it("leaves out a TCGplayer etched price, since etched is a product the cart has no id for", () => {
+    catalogDb.replacePrices("mtg", [
+      price("sol-cmm", "tcgplayer", 500),
+      price("sol-cmm", "tcgplayer", 100, "etched"),
+    ])
+    const { items } = computeDeckOwnership("mtg", [
+      { name: "Sol Ring", oracleId: "ora-sol", scryfallId: "sol-cmm", quantity: 1 },
+    ])
+    expect(planStoreCheckout("mtg", items, "tcgplayer").totalCents).toBe(500)
+  })
+
+  it("names split cards in full and other multi-face cards by front face at Card Kingdom", () => {
+    catalogDb.replacePrintings(
+      "mtg",
+      [
+        printing("fire-ice", "ora-fire-ice", "Fire // Ice", "mh2", 10),
+        printing("delver", "ora-delver", "Delver of Secrets // Insectile Aberration", "isd", 11),
+      ],
+      "v2",
+    )
+    catalogDb.replacePrices("mtg", [
+      price("fire-ice", "cardkingdom", 100),
+      price("delver", "cardkingdom", 100),
+    ])
+    catalogDb.setMeta("mtg:split_card_ids", JSON.stringify(["ora-fire-ice"]))
+    const { items } = computeDeckOwnership("mtg", [
+      { name: "Fire // Ice", oracleId: "ora-fire-ice", quantity: 1 },
+      { name: "Delver of Secrets // Insectile Aberration", oracleId: "ora-delver", quantity: 4 },
+    ])
+    expect(
+      new URL(planStoreCheckout("mtg", items, "cardkingdom").url ?? "").searchParams.get("c"),
+    ).toBe("1 Fire // Ice\n4 Delver of Secrets")
+  })
+
+  it("sends Card Kingdom its own title for a card it lists under another spelling", () => {
+    catalogDb.replacePrintings(
+      "mtg",
+      [printing("wgp", "ora-wgp", "With Great Power . . .", "spm", 12)],
+      "v2",
+    )
+    catalogDb.replacePrices("mtg", [price("wgp", "cardkingdom", 100)])
+    catalogDb.setMeta("mtg:ck_names", JSON.stringify({ "ora-wgp": "With Great Power..." }))
+    const { items } = computeDeckOwnership("mtg", [
+      { name: "With Great Power . . .", oracleId: "ora-wgp", quantity: 1 },
+    ])
+    expect(
+      new URL(planStoreCheckout("mtg", items, "cardkingdom").url ?? "").searchParams.get("c"),
+    ).toBe("1 With Great Power...")
+  })
+
+  it("leaves out a card Card Kingdom prices but has none of, and skips a sold-out finish", () => {
+    catalogDb.replacePrices("mtg", [
+      price("sol-cmm", "cardkingdom", 100),
+      price("sol-c21", "cardkingdom", 250),
+      price("sol-c21", "cardkingdom", 50, "foil"),
+      price("tower", "cardkingdom", 30),
+    ])
+    catalogDb.setMeta("mtg:ck_out_of_stock", JSON.stringify(["sol-cmm", "sol-c21:foil", "tower"]))
+    const { items } = computeDeckOwnership("mtg", [
+      { name: "Sol Ring", oracleId: "ora-sol", quantity: 1 },
+      { name: "Command Tower", oracleId: "ora-tower", quantity: 1 },
+    ])
+    const plan = planStoreCheckout("mtg", items, "cardkingdom")
+    expect(plan.totalCents).toBe(250)
+    expect(plan.lines.map(({ problem }) => problem)).toEqual([undefined, "not_sold"])
+  })
+
+  it("sends Mana Pool each printing's set and number, and buys a deck printing it has none of as its cheapest in stock", () => {
+    catalogDb.replacePrices("mtg", [
+      price("sol-c21", "manapool", 140),
+      price("sol-c21", "manapool", 120, "foil"),
+      price("bolt-fdn", "manapool", 90),
+      price("tower", "tcgplayer", 30),
+    ])
+    const { items } = computeDeckOwnership("mtg", [
+      { name: "Sol Ring", oracleId: "ora-sol", scryfallId: "sol-cmm", quantity: 1 },
+      { name: "Lightning Bolt", oracleId: "ora-bolt", scryfallId: "bolt-fdn", quantity: 4 },
+      { name: "Command Tower", oracleId: "ora-tower", quantity: 1 },
+    ])
+    const plan = planStoreCheckout("mtg", items, "manapool")
+    const deckList = (url?: string) =>
+      Buffer.from(new URL(url ?? "").searchParams.get("deck") ?? "", "base64url").toString()
+
+    expect(plan.lines.map(({ printing, problem }) => [printing?.printingId, problem])).toEqual([
+      ["sol-c21", undefined],
+      ["bolt-fdn", undefined],
+      [undefined, "not_sold"],
+    ])
+    expect(plan.totalCents).toBe(120 + 4 * 90)
+    expect(deckList(plan.url)).toBe("1 Sol Ring (C21) 1\n4 Lightning Bolt (FDN) 1")
+  })
+
+  it("names every card by front face at Mana Pool, since set and number pick the printing", () => {
+    catalogDb.replacePrintings(
+      "mtg",
+      [
+        printing("fire-ice", "ora-fire-ice", "Fire // Ice", "mh2"),
+        printing("crypt", "ora-crypt", "Blood Crypt // Blood Crypt", "ecl"),
+      ],
+      "v2",
+    )
+    catalogDb.replacePrices("mtg", [
+      price("fire-ice", "manapool", 50),
+      price("crypt", "manapool", 900),
+    ])
+    const { items } = computeDeckOwnership("mtg", [
+      { name: "Fire // Ice", oracleId: "ora-fire-ice", quantity: 1 },
+      { name: "Blood Crypt // Blood Crypt", oracleId: "ora-crypt", quantity: 1 },
+    ])
+    const { url } = planStoreCheckout("mtg", items, "manapool")
+    expect(
+      Buffer.from(new URL(url ?? "").searchParams.get("deck") ?? "", "base64url").toString(),
+    ).toBe("1 Fire (MH2) 1\n1 Blood Crypt (ECL) 1")
+  })
+
+  it("has no cart when the store can sell none of the missing cards", () => {
+    const { items } = computeDeckOwnership("mtg", [{ name: "Sol Rnig", quantity: 1 }])
+    expect(planStoreCheckout("mtg", items, "tcgplayer").url).toBeUndefined()
+  })
+})

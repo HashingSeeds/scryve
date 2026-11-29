@@ -382,7 +382,6 @@ export default {
       withReason: "{{action}} : {{reason}}",
     },
     menu: {
-      players: "Joueurs",
       history: "Historique",
       end: "Terminer",
       leave: "Quitter",

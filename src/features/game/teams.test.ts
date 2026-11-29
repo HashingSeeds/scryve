@@ -50,10 +50,12 @@ describe("teams", () => {
     expect(opposingTeamTotals(teams, "ada", first, partner)).toEqual({
       first: { kim: 14, max: 3 },
       partner: { kim: 16, max: 2 },
+      source: { kim: "lin", max: "max" },
     })
     expect(opposingTeamTotals(teams, "grace", first, partner, "kim")).toEqual({
       first: { kim: 9, max: 3 },
       partner: { max: 2 },
+      source: { kim: "kim", max: "max" },
     })
   })
 

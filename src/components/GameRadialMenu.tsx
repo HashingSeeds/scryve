@@ -39,7 +39,7 @@ import {
   PENTAGON_RADIUS_SHARE,
 } from "./GameMenuButtonShape"
 import { Icon, type IconTypes } from "./Icon"
-import type { LifeCardEdge, LifeCardMenuCorner } from "./playerCardTypes"
+import { COMPACT_MENU_BUTTON_SIZE, MENU_BUTTON_SIZE, PENTAGON_SIDES } from "./menuPentagon"
 import { Text } from "./Text"
 
 export interface RadialMenuAction {
@@ -67,6 +67,8 @@ export interface GameMenuStatusLine {
 
 export interface GameRadialMenuProps {
   open: boolean
+  /** why: while the menu's search has the keyboard, its results need the room, so the petals and status line step aside. */
+  searching?: boolean
   anchor: { x: number; y: number }
   boardAnchor?: { x: number; y: number }
   nativeFrame?: ReturnType<typeof useGameBoardOrientation>["nativeFrame"]
@@ -93,23 +95,8 @@ export interface RadialActionPose {
   delayMs: number
 }
 
-export const MENU_BUTTON_SIZE = 80
-export const COMPACT_MENU_BUTTON_SIZE = 70
-
-/** why: the pentagon sits on the corner where seats meet, so a control in the corner of `edge` and `side` steps along `edge` by half the pentagon, the way corner controls step past a camera hole. */
-export function menuCornerStep(
-  menuCorner: LifeCardMenuCorner | undefined,
-  edge: LifeCardEdge,
-  side: LifeCardEdge,
-  compact?: boolean,
-) {
-  const corner = menuCorner?.toLowerCase()
-  if (!corner?.includes(edge) || !corner.includes(side)) return 0
-  return (compact ? COMPACT_MENU_BUTTON_SIZE : MENU_BUTTON_SIZE) / 2
-}
 const MENU_FALLBACK_ANIMATION_MS = 220
 
-const PENTAGON_SIDES = 5
 export const PENTAGON_OPEN_ROTATION_DEG = 360 / PENTAGON_SIDES / 2
 
 const ACTION_WIDTH = 116
@@ -193,6 +180,7 @@ export function getRadialActionStart(pose: { x: number; y: number }): { x: numbe
 
 export const GameRadialMenu = memo(function GameRadialMenu({
   open,
+  searching = false,
   anchor,
   boardAnchor,
   nativeFrame,
@@ -216,7 +204,11 @@ export const GameRadialMenu = memo(function GameRadialMenu({
   return (
     <View pointerEvents="box-none" style={StyleSheet.absoluteFill}>
       <GameMenuBackdrop open={open} onClose={onClose} />
-      <GameRadialFan open={open} anchorStyle={[anchorStyle, nativeAnchorStyle]} actions={actions} />
+      <GameRadialFan
+        open={open && !searching}
+        anchorStyle={[anchorStyle, nativeAnchorStyle]}
+        actions={actions}
+      />
       <GameMenuAnchor
         open={open}
         anchor={anchor}
@@ -226,7 +218,7 @@ export const GameRadialMenu = memo(function GameRadialMenu({
         onToggle={onToggle}
       />
 
-      {open && statusLine ? (
+      {open && !searching && statusLine ? (
         <GameMenuStatusRow
           statusLine={statusLine}
           above={anchor.y > ANCHOR_LOW_ON_SCREEN}
@@ -349,8 +341,10 @@ export const GameMenuCluster = memo(function GameMenuCluster({
   facingAngle,
   actions,
   statusLine,
+  searching = false,
   ...anchorProps
 }: Omit<GameMenuAnchorProps, "anchorStyle"> & {
+  searching?: boolean
   holderAnchor: { x: number; y: number }
   holderHeight: number
   facingAngle: number
@@ -377,13 +371,13 @@ export const GameMenuCluster = memo(function GameMenuCluster({
       style={[$cluster, percentAnchorStyle(anchorProps.anchor), facingStyle]}
     >
       <GameRadialFan
-        open={anchorProps.open}
+        open={anchorProps.open && !searching}
         anchorStyle={$clusterCenter}
         actions={actions}
         poseTurnMs={FACING_TURN_MS}
       />
       <GameMenuAnchor {...anchorProps} anchorStyle={$clusterCenter} />
-      {anchorProps.open && statusLine ? (
+      {anchorProps.open && !searching && statusLine ? (
         <GameMenuStatusRow
           statusLine={statusLine}
           above={

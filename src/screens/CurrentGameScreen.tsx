@@ -9,6 +9,7 @@ import { $dialogActions, $dialogButton, $dialogText, DialogCard } from "@/compon
 import { PlayerGrid } from "@/components/PlayerGrid"
 import { Screen } from "@/components/Screen"
 import { SeatArrangement } from "@/components/SeatArrangement"
+import type { SeatPanelContent } from "@/components/SeatPanel"
 import { Text } from "@/components/Text"
 import { useSheetPresence } from "@/components/useSheetPresence"
 import { useRevenueCat } from "@/features/billing/RevenueCatContext"
@@ -67,6 +68,7 @@ import type {
 } from "@/features/game/types"
 import { useCommanderAttack } from "@/features/game/useCommanderAttack"
 import { useLocalGame } from "@/features/game/useLocalGame"
+import { usePhoneHint } from "@/features/game/usePhoneHint"
 import { modeChipBeside } from "@/features/modes/modeChipBeside"
 import { modeLogRow } from "@/features/modes/modeLogRow"
 import { ModesDialog } from "@/features/modes/ModesDialog"
@@ -91,7 +93,7 @@ export interface CurrentGameScreenProps {
   onHistory?: () => void
   onRules?: (system: SystemId, ruleId?: string) => void
   onSetup?: () => void
-  onConnect?: () => void
+  onPhoneSeat?: (game: LocalGame, playerId: PlayerId) => void
   onSettings?: () => void
   onSupport?: () => void
   onAccount?: () => void
@@ -110,7 +112,7 @@ export function CurrentGameScreen({
   onHistory,
   onRules,
   onSetup,
-  onConnect,
+  onPhoneSeat,
   onSettings,
   onSupport,
   onAccount,
@@ -162,6 +164,25 @@ export function CurrentGameScreen({
   const openLog = useCallback(() => setLogOpen(true), [])
   const clock = runtime.game.clock
   const isFresh = runtime.game.id !== resumedGameId && !hasLocalGameStarted(runtime.game)
+  const phoneHint = usePhoneHint(runtime.game.id, isFresh && !!onPhoneSeat)
+  const seatPanelFor = (player: GamePlayer): SeatPanelContent => ({
+    edit: {
+      name: player.name,
+      takenColors: new Set(
+        runtime.game.players.flatMap(({ id, color }) =>
+          id === player.id ? [] : [color.toUpperCase()],
+        ),
+      ),
+      onSave: (change) => runtime.updatePlayer(player.id, change),
+    },
+    ...(onSetup && runtime.game.account?.mePlayerId === player.id
+      ? { deck: { name: runtime.game.account.deckName, onPress: onSetup } }
+      : {}),
+    // why: the server takes a local game mid-play, so any seat can move to a phone, not only on a fresh board.
+    ...(onPhoneSeat
+      ? { phone: { kind: "connect", onConnect: () => onPhoneSeat(runtime.game, player.id) } }
+      : {}),
+  })
   const match = runtime.game.match
   const [endSource, setEndSource] = useState<GameEndSource | undefined>(
     initialEndOpen ? "stale_game_prompt" : undefined,
@@ -215,26 +236,22 @@ export function CurrentGameScreen({
             ),
           }),
     },
-    petals: [
-      {
-        kind: "setup",
-        label: translate("board:menu.game"),
-        disabled: !onSetup,
-        onPress: () => onSetup?.(),
+    game: {
+      turnsStore,
+      onNewGame: onSetup,
+      // why: a clock picked here during turn one replaces that turn's bank; later turns keep theirs until the next game.
+      onChessChange: (minutes) => {
+        const current = runtime.game.turn
+        const bankMs = minutes ? minutes * 60_000 : undefined
+        if (current?.number === 1 && current.bank?.ms !== bankMs)
+          runtime.setBank(current.playerId, bankMs)
       },
-      isFresh
-        ? {
-            kind: "connect",
-            label: translate("board:menu.connect"),
-            disabled: !onConnect,
-            onPress: () => onConnect?.(),
-          }
-        : {
-            kind: "end-game",
-            label: translate("board:menu.end"),
-            onPress: () => setEndSource("game_menu"),
-          },
-    ],
+    },
+    end: {
+      kind: "end-game",
+      label: translate("board:menu.end"),
+      onPress: () => setEndSource("game_menu"),
+    },
     attack,
     onDiceTool: markFirstPlayerUsed,
     onLog: openLog,
@@ -249,6 +266,7 @@ export function CurrentGameScreen({
         }
       : undefined,
     accountEntry,
+    ownerId,
     onRules,
     onDecks,
     onHistory,
@@ -620,12 +638,18 @@ export function CurrentGameScreen({
                       lethal: commanderLethal,
                       attack,
                       onPressSword: toggleSword,
+                      commit: commanderPort.commit,
                     }
                   : undefined
               }
               getSeatDeck={(player) => seatDeck(player.id)}
               table={runtime.tableRuntime}
               dice={seatGrid}
+              seatPanel={{
+                hint: phoneHint.phase,
+                onOpen: phoneHint.dismiss,
+                contentFor: seatPanelFor,
+              }}
               onChange={runtime.changeLife}
             />
           )}

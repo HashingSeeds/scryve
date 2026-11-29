@@ -406,7 +406,6 @@ export default {
       withReason: "{{action}}: {{reason}}",
     },
     menu: {
-      players: "اللاعبون",
       history: "السجل",
       end: "إنهاء",
       leave: "مغادرة",

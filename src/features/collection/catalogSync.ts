@@ -28,6 +28,11 @@ const META_PRINTINGS_ETAG = "printings_etag"
 const META_PRINTINGS_CHECKED_AT = "printings_checked_at"
 const META_PRICES_ETAG = "prices_etag"
 const META_PRICES_CHECKED_AT = "prices_checked_at"
+const META_SPLIT_CARD_IDS = "split_card_ids"
+const META_CK_OUT_OF_STOCK = "ck_out_of_stock"
+const META_PRICES_AS_OF = "prices_as_of"
+const META_CK_NAMES = "ck_names"
+const META_MANA_POOL_PRICED = "mana_pool_priced"
 
 export interface PrintingPriceSummary {
   retailCents?: number
@@ -130,6 +135,36 @@ function subscribeCatalog(listener: () => void) {
   }
 }
 
+function metaList(game: string, suffix: string): Set<string> {
+  const raw = catalogDb.getMeta(metaKey(game, suffix))
+  return new Set(raw ? (JSON.parse(raw) as string[]) : [])
+}
+
+// why: oracle ids of split and aftermath cards, which stores list by full name.
+export function catalogSplitCardIds(game: string): Set<string> {
+  return metaList(game, META_SPLIT_CARD_IDS)
+}
+
+// why: printing ids Card Kingdom prices but has none of, with ":foil" for the foil finish.
+export function catalogCardKingdomOutOfStock(game: string): Set<string> {
+  return metaList(game, META_CK_OUT_OF_STOCK)
+}
+
+// why: oracle id to Card Kingdom's title, for the few cards it lists under another spelling.
+export function catalogCardKingdomNames(game: string): Map<string, string> {
+  const raw = catalogDb.getMeta(metaKey(game, META_CK_NAMES))
+  return new Map(Object.entries(raw ? (JSON.parse(raw) as Record<string, string>) : {}))
+}
+
+export function catalogHasManaPoolPrices(game: string) {
+  return catalogDb.getMeta(metaKey(game, META_MANA_POOL_PRICED)) === "1"
+}
+
+export function catalogPricesAsOf(game: string): number | undefined {
+  const asOf = Number(catalogDb.getMeta(metaKey(game, META_PRICES_AS_OF)))
+  return Number.isFinite(asOf) && asOf > 0 ? asOf : undefined
+}
+
 export function catalogVersion(game: string): number {
   return catalogSnapshot(game).version
 }
@@ -190,6 +225,7 @@ async function fetchStaleCatalog(
       }))
       if (rows.length === 0) throw new Error("Catalog printings pack is empty")
       await catalogDb.replacePrintingsAsync(game, rows, pack.version)
+      catalogDb.setMeta(metaKey(game, META_SPLIT_CARD_IDS), JSON.stringify(pack.splitCardIds))
       if (response.etag) catalogDb.setMeta(metaKey(game, META_PRINTINGS_ETAG), response.etag)
       printingsUpdated = true
       updateCatalogSnapshot(game, { version: catalogVersion(game) + 1 })
@@ -286,9 +322,32 @@ async function fetchStaleCatalog(
             updatedAt,
           })
         }
+        for (const [finish, retailCents] of [
+          ["nonfoil", entry.mpCents],
+          ["foil", entry.mpFoilCents],
+          ["etched", entry.mpEtchedCents],
+        ] as const) {
+          if (retailCents === undefined) continue
+          rows.push({
+            game,
+            printingId: entry.printingId,
+            finish,
+            source: "manapool",
+            currency: "USD",
+            retailCents,
+            updatedAt,
+          })
+        }
       }
       if (rows.length === 0) throw new Error("Catalog prices pack is empty")
       await catalogDb.replacePricesAsync(game, rows)
+      catalogDb.setMeta(metaKey(game, META_CK_OUT_OF_STOCK), JSON.stringify(pack.ckOutOfStock))
+      catalogDb.setMeta(metaKey(game, META_CK_NAMES), JSON.stringify(pack.ckNames))
+      catalogDb.setMeta(
+        metaKey(game, META_MANA_POOL_PRICED),
+        rows.some((row) => row.source === "manapool") ? "1" : "0",
+      )
+      catalogDb.setMeta(metaKey(game, META_PRICES_AS_OF), String(pack.asOf))
       if (response.etag) catalogDb.setMeta(metaKey(game, META_PRICES_ETAG), response.etag)
       pricesUpdated = true
       updateCatalogSnapshot(game, { version: catalogVersion(game) + 1 })
