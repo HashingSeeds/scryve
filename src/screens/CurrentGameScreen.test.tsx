@@ -485,7 +485,7 @@ describe("CurrentGameScreen", () => {
     expect(view.getByTestId("turn-chip-2")).toBeTruthy()
   })
 
-  it("gives turn one the bank the Game sheet picks, and keeps it from turn two", () => {
+  it("gives turn one the bank the Game sheet picks, and nothing else moves it", () => {
     const initial = game()
     const repository = turnsOn()
     repository.saveChessMinutes(20)
@@ -493,28 +493,25 @@ describe("CurrentGameScreen", () => {
     layoutSeats(view)
     fireEvent.press(view.getByTestId("dice-chip-1-claim"))
     fireEvent.press(view.getByTestId("life-seat-2-1"))
-    act(() => repository.saveChessMinutes(30))
-    expect(repository.loadActiveGame()?.turn?.bank?.ms).toBe(30 * 60_000)
-    act(() => repository.saveChessMinutes(undefined))
-    expect(repository.loadActiveGame()?.turn?.bank).toBeUndefined()
-    act(() => repository.saveChessMinutes(30))
+    const bank = () => repository.loadActiveGame()?.turn?.bank?.ms
+    const pick = (choice: string) => {
+      fireEvent.press(view.getByTestId("game-menu-button"))
+      fireEvent.press(view.getByTestId("setup-button"))
+      fireEvent.press(view.getByTestId(choice))
+      fireEvent.press(view.getByTestId("game-sheet-backdrop"))
+    }
 
-    fireEvent.press(view.getByTestId("turn-chip-pass-1"))
+    pick("turns-chess-30")
+    expect(bank()).toBe(30 * 60_000)
+    pick("turns-choice-turns")
+    expect(bank()).toBeUndefined()
+
     act(() => repository.saveChessMinutes(10))
-    expect(repository.loadActiveGame()?.turn?.bank?.ms).toBe(30 * 60_000)
-  })
-
-  it("keeps the bank a resumed turn one saved", () => {
-    const repository = turnsOn()
-    repository.saveChessMinutes(20)
-    const view = renderGame(game(), repository)
-    layoutSeats(view)
-    fireEvent.press(view.getByTestId("dice-chip-1-claim"))
-    fireEvent.press(view.getByTestId("life-seat-2-1"))
-    view.unmount()
-    repository.saveChessMinutes(30)
-    renderGame(repository.loadActiveGame()!, repository)
-    expect(repository.loadActiveGame()?.turn?.bank?.ms).toBe(20 * 60_000)
+    expect(bank()).toBeUndefined()
+    pick("turns-chess-30")
+    fireEvent.press(view.getByTestId("turn-chip-pass-1"))
+    pick("turns-chess-10")
+    expect(bank()).toBe(30 * 60_000)
   })
 
   it("pauses from the clock side of the chess chip and lets another seat claim priority", () => {

@@ -8,7 +8,7 @@ import type { ThemedStyle } from "@/theme/types"
 
 import { localGameRepository, type LocalGameRepository } from "./localPersistence"
 import { useChessMinutes, useTurnsEnabled } from "./TurnDialog"
-import { CHESS_BANK_MINUTES } from "./turnTab"
+import { CHESS_BANK_MINUTES, type ChessBankMinutes } from "./turnTab"
 
 type TurnsMode = "life" | "turns" | "chess"
 
@@ -23,17 +23,23 @@ const DEFAULT_CHESS_MINUTES = 20
 export function TurnsChoice({
   repository = localGameRepository,
   style,
+  onChessChange,
 }: {
   repository?: LocalGameRepository
   style?: StyleProp<ViewStyle>
+  onChessChange?: (minutes: ChessBankMinutes | undefined) => void
 }) {
   const { themed } = useAppTheme()
   const [enabled, setEnabled] = useTurnsEnabled(repository)
   const [minutes, setMinutes] = useChessMinutes(repository)
   const mode: TurnsMode = !enabled ? "life" : minutes ? "chess" : "turns"
+  const pickMinutes = (next: ChessBankMinutes | undefined) => {
+    setMinutes(next)
+    onChessChange?.(next)
+  }
   const choose = (next: TurnsMode) => {
     setEnabled(next !== "life")
-    setMinutes(next === "chess" ? (minutes ?? DEFAULT_CHESS_MINUTES) : undefined)
+    pickMinutes(next === "chess" ? (minutes ?? DEFAULT_CHESS_MINUTES) : undefined)
   }
   return (
     <View style={[themed($stack), style]}>
@@ -74,7 +80,7 @@ export function TurnsChoice({
               accessibilityRole="radio"
               accessibilityState={{ checked: minutes === option }}
               style={$choice}
-              onPress={() => setMinutes(option)}
+              onPress={() => pickMinutes(option)}
             />
           ))}
         </View>

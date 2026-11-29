@@ -31,6 +31,7 @@ import { GameBoardStage, type GameBoardStageProps } from "./GameBoardStage"
 import type { LocalGameRepository } from "./localPersistence"
 import { getPlayerGridLayoutOptions, type PlayerGridLayoutVariant } from "./playerLayouts"
 import { TurnsChoice } from "./TurnsChoice"
+import type { ChessBankMinutes } from "./turnTab"
 import type { GamePlayer } from "./types"
 import type { CommanderAttack } from "./useCommanderAttack"
 import { useDice } from "./useDice"
@@ -44,6 +45,7 @@ export type BoardPetal = Pick<
 // why: a connected board's game options are its players dialog, so only the local board brings this sheet.
 export interface GameSheetOptions {
   turnsStore: LocalGameRepository
+  onChessChange?: (minutes: ChessBankMinutes | undefined) => void
   onNewGame?: () => void
 }
 
@@ -348,6 +350,7 @@ function LayoutDialog({
 
 function GameSheet({
   turnsStore,
+  onChessChange,
   onNewGame,
   origin,
   onClose,
@@ -369,7 +372,7 @@ function GameSheet({
         contentContainerStyle={themed([$sheetScrollContent, $layoutContent])}
       >
         <Text tx="board:menu.game" preset="subheading" style={themed($dialogText)} />
-        <TurnsChoice repository={turnsStore} />
+        <TurnsChoice repository={turnsStore} onChessChange={onChessChange} />
       </ScrollView>
       <Button
         testID="game-sheet-new-game"

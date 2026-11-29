@@ -236,7 +236,16 @@ export function CurrentGameScreen({
             ),
           }),
     },
-    game: { turnsStore, onNewGame: onSetup },
+    game: {
+      turnsStore,
+      onNewGame: onSetup,
+      // why: a clock picked here during turn one replaces that turn's bank; later turns keep theirs until the next game.
+      onChessChange: (minutes) => {
+        const current = runtime.game.turn
+        if (current?.number === 1)
+          runtime.setBank(current.playerId, minutes ? minutes * 60_000 : undefined)
+      },
+    },
     end: {
       kind: "end-game",
       label: translate("board:menu.end"),
@@ -322,17 +331,11 @@ export function CurrentGameScreen({
     shape: player.shape,
   }))
   const { passTurn, setTurn, undoTurn, setBank, startTurn } = runtime
-  // why: a clock picked in the Game sheet during turn one replaces that turn's bank, while a bank a resumed game saved stays.
-  const chessShown = useRef(chessMinutes)
   useEffect(() => {
-    const picked = chessShown.current !== chessMinutes
-    chessShown.current = chessMinutes
-    if (!turn || turn.number !== 1) return
-    const bankMs = chessMinutes ? chessMinutes * 60_000 : undefined
-    if (picked ? turn.bank?.ms === bankMs : turn.bank || !bankMs) return
-    if (!picked && chessAppliedTo.current === turn.operationId) return
+    if (!chessMinutes || !turn || turn.number !== 1 || turn.bank) return
+    if (chessAppliedTo.current === turn.operationId) return
     chessAppliedTo.current = turn.operationId
-    setBank(turn.playerId, bankMs)
+    setBank(turn.playerId, chessMinutes * 60_000)
   }, [chessMinutes, turn, setBank])
   const { turnGroups } = runtime.game
   const nameOf = (playerId: string) => teamName(runtime.game.players, turnGroups, playerId)
