@@ -5,14 +5,18 @@ env:
   MAESTRO_APP_ID: com.sowinghope.count.dev
 ---
 - runFlow: _Fresh.yaml
-- tapOn: { id: "game-menu-button" }
-- tapOn: { id: "setup-button" }
-- scrollUntilVisible:
-    element: "Name for player 1"
-- tapOn: "Name for player 1"
-- eraseText
-- inputText: "Alex"
-# the keyboard covers Start until return dismisses it
-- tapOn: "return"
-- tapOn: { id: "start-game-button" }
-- assertVisible: "Alex"
+# the panel's name field types on its own keypad, since a turned seat can't use the system keyboard
+- tapOn: { id: "seat-name-seat-1" }
+- waitForAnimationToEnd
+# agent-device's replay calls a turned seat panel's controls not visible, so they're tapped by position (iPhone 12 mini)
+- tapOn: { point: "38%,29%" } # seat-panel-name-1
+- repeat:
+    times: 8
+    commands:
+      - tapOn: { point: "34%,88%" } # pokemon-key-delete-seat-1
+- tapOn: { point: "47%,11%" } # a
+- tapOn: { point: "47%,91%" } # l
+- tapOn: { point: "60%,28%" } # e
+- tapOn: { point: "34%,34%" } # x
+- tapOn: { point: "22%,81%" } # pokemon-key-hide-keypad-seat-1
+- assertVisible: "Seat 1, Alex, 40 life"

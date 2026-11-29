@@ -6,7 +6,9 @@ env:
 ---
 - runFlow: _Fresh.yaml
 - tapOn: { id: "game-menu-button" }
-- tapOn: { id: "connect-button" }
+- tapOn: { id: "setup-button" }
+- tapOn: { id: "game-sheet-new-game" }
+- tapOn: { id: "mode-connected" }
 - scrollUntilVisible:
     element: { id: "host-on-nearby" }
 - tapOn: { id: "host-on-nearby" }

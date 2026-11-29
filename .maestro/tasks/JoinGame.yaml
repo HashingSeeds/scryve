@@ -6,6 +6,5 @@ env:
 ---
 - runFlow: _Fresh.yaml
 - tapOn: { id: "game-menu-button" }
-- tapOn: { id: "connect-button" }
-- tapOn: { id: "join-with-code-button" }
-- extendedWaitUntil: { visible: "Scan QR code", timeout: 10000 }
+- tapOn: { id: "board-search-scope-join" }
+- extendedWaitUntil: { visible: { id: "board-search-results" }, timeout: 5000 }

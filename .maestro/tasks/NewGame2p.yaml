@@ -7,6 +7,7 @@ env:
 - runFlow: _Fresh.yaml
 - tapOn: { id: "game-menu-button" }
 - tapOn: { id: "setup-button" }
+- tapOn: { id: "game-sheet-new-game" }
 - tapOn: { id: "player-count-2" }
 - tapOn: { id: "starting-counter-20" }
 - tapOn: { id: "start-game-button" }

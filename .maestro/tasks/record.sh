@@ -1,6 +1,6 @@
 #!/bin/bash
 # Records each task flow from a fresh install: resets, signs in when the flow needs it,
-# then screen-records only the task's own steps and prints its result and duration.
+# then screen-records only the task's own steps and prints its result, taps and duration.
 #   .maestro/tasks/record.sh <out dir> [Flow ...]   (default: every flow here)
 # Run account flows on a test account with no hosted lobby.
 # AGENT_DEVICE (default agent-device) picks the driver, e.g. agent-device-mini.
@@ -37,5 +37,6 @@ for f in "${flows[@]}"; do
   "$ad" screenshot --out "$out/$f.png" >/dev/null 2>&1
   "$ad" record stop >/dev/null 2>&1
   rm -f recording-*.json
-  echo "$f: rc=$rc $(( $(date +%s) - start ))s $(echo "$result" | grep -oE 'Replayed [0-9]+ steps|Error.{0,160}' | head -1)"
+  taps=$(awk '/^- repeat:/{r=1;next} r&&/times:/{t=$2;next} /^- /{r=0} /tapOn/{n+=r?t:1} END{print n+0}' "$here/$f.yaml")
+  echo "$f: rc=$rc taps=$taps $(( $(date +%s) - start ))s $(echo "$result" | grep -oE 'Replayed [0-9]+ steps|Error.{0,160}' | head -1)"
 done

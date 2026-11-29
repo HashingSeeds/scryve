@@ -53,7 +53,7 @@ account in through a Clerk ticket.
 
 `.maestro/tasks/` holds one flow per everyday player task (add a deck, host a connected game,
 roll a d20...), each the shortest path from a fresh Commander board. They measure how buried a
-feature is: rerun them after a UI change and compare step counts and recordings.
+feature is: rerun them after a UI change and compare tap counts and recordings.
 
 ```bash
 AGENT_DEVICE=agent-device-mini .maestro/tasks/record.sh artifacts/tasks [Flow ...]
@@ -63,3 +63,31 @@ AGENT_DEVICE=agent-device-mini .maestro/tasks/record.sh artifacts/tasks [Flow ..
 marked `# needs: a signed-in account` (run `pnpm convex:local` first), and records only the task's
 own steps. `_Fresh.yaml` loads Metro from `METRO_URL` (URL-encoded, default port 8100). The reset
 keeps the keychain, so a Clerk session and any lobby it hosts outlive it.
+
+Taps per task, counted by `record.sh`, on the board before the redesign (#1167 to #1173) and now,
+on an iPhone 12 mini simulator:
+
+| Task | Before | Now | Path now |
+| --- | --- | --- | --- |
+| CardLookup | 5 | 2 | menu, search |
+| Rules | 3 | 2 | menu, Rules |
+| JoinGame | 3 | 2 | menu, Join |
+| History | 3 | 2 | menu, History |
+| SignIn | 3 | 2 | menu, Sign in |
+| ConnectedHost | 4 | 3 | seat name, Connect, your seat |
+| PlayerColor | 3 | 2 | seat name, color |
+| Turns | 4 | 3 | menu, Game, Chess clock |
+| AddDeck | 11 | 10 | menu, Decks, then import |
+| CommanderDamage | 8 | 7 | seat's grid, opponent's cell x6 |
+| Coin, Dice | 2 | 2 | dice bag |
+| Poison | 4 | 4 | dice bag |
+| LifeLog | 3 | 3 | menu, Log |
+| ShareRecap | 7 | 7 | menu, End |
+| NewGame2p | 5 | 6 | menu, Game, Start new game (worse) |
+| Nearby | 4 | 6 | menu, Game, Start new game, Connected (worse) |
+| Rename | 5 | 15 | seat name, field, 8 deletes, 4 keys, Done (worse) |
+
+On a fresh board, before the first life change, the seat panel's name and color edits fail with
+"This game changed": the board is not saved yet, and `updatePlayer` needs a saved game. So Rename
+fails and PlayerColor leaves the color unchanged. Agent-device's replay calls a turned seat
+panel's controls not visible, so those flows tap them by position on an iPhone 12 mini.

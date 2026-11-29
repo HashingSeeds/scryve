@@ -6,5 +6,4 @@ env:
 ---
 - runFlow: _Fresh.yaml
 - tapOn: { id: "game-menu-button" }
-- tapOn: { id: "utility-menu-button" }
-- tapOn: { id: "utility-history-button" }
+- tapOn: { id: "board-search-go-history" }

@@ -5,9 +5,10 @@ env:
   MAESTRO_APP_ID: com.sowinghope.count.dev
 ---
 - runFlow: _Fresh.yaml
-- tapOn: { id: "commander-mark-seat-3" }
+# Player 1's grid opens its damage table; each tap on Player 3's cell adds 1
+- tapOn: { id: "commander-grid-seat-1" }
 - repeat:
     times: 6
     commands:
-      - tapOn: { id: "commander-hit-seat-1" }
-- tapOn: { id: "commander-finish-seat-3" }
+      - tapOn: ".*commander damage from Player 3"
+- assertVisible: "6 commander damage from Player 3"

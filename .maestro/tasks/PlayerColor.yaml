@@ -5,8 +5,7 @@ env:
   MAESTRO_APP_ID: com.sowinghope.count.dev
 ---
 - runFlow: _Fresh.yaml
-- tapOn: { id: "game-menu-button" }
-- tapOn: { id: "setup-button" }
-- scrollUntilVisible:
-    element: { id: "player-appearance-4" }
-- tapOn: { id: "player-appearance-4" }
+- tapOn: { id: "seat-name-seat-4" }
+- waitForAnimationToEnd
+# agent-device's replay calls a turned seat panel's controls not visible, so they're tapped by position (iPhone 12 mini)
+- tapOn: { point: "78%,69%" } # seat-panel-color-4-a33a52
