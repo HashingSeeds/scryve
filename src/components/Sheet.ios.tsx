@@ -99,7 +99,8 @@ export function Sheet({
                 themed(edgeToEdge ? $edgeToEdge : $padded),
                 fit
                   ? { maxHeight: height - top - Math.max(bottom, keyboard) - FIT_TOP_GAP }
-                  : $fill,
+                  : // why: SwiftUI gives the hosted view no height, so without the large detent's own height its content runs past the bottom and the last row is cut off.
+                    { height: height - top - bottom },
               ]}
             >
               {children}
@@ -123,6 +124,5 @@ function sheetDetents(
 
 const FIT_TOP_GAP = 24
 const $host: ViewStyle = { position: "absolute" }
-const $fill: ViewStyle = { flex: 1 }
 const $padded: ThemedStyle<ViewStyle> = ({ spacing }) => ({ padding: spacing.lg, gap: spacing.lg })
 const $edgeToEdge: ThemedStyle<ViewStyle> = ({ spacing }) => ({ gap: spacing.sm })
