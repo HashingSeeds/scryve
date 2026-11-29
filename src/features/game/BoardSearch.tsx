@@ -61,6 +61,7 @@ const SCREENS = [
 ] as const satisfies readonly BoardScreen[]
 const MIN_QUERY = 2
 const TAB_HEIGHT = 40
+const FIELD_HEIGHT = 46
 // why: the tabs draw at 40pt, so the slop keeps a 44pt target.
 const TAB_SLOP = { top: 2, bottom: 2, left: 8, right: 8 }
 const ROW_GLYPH = 20
@@ -180,6 +181,14 @@ export function BoardSearch({
     }
   }
 
+  const searching = focused || query.trim() !== ""
+  const cancel = () => {
+    field.current?.blur()
+    Keyboard.dismiss()
+    setTab("all")
+    update({ focused: false, query: "" })
+  }
+
   const chooseTab = (next: BoardSearchTab) => {
     setTab(next)
     field.current?.focus()
@@ -193,47 +202,69 @@ export function BoardSearch({
         <AccountDecks ownerId={ownerId} onChange={setMine} />
       ) : null}
       {listsSettings ? <SettingsSource onChange={setSettings} /> : null}
-      <View style={themed($box)}>
-        <View
-          testID="board-search-header"
-          onLayout={(event) => setHeaderHeight(event.nativeEvent.layout.height)}
-        >
-          <TextField
-            ref={field}
-            testID="board-search-field"
-            accessibilityLabel={translate(`board:search.placeholder.${tab}`)}
-            placeholder={translate(`board:search.placeholder.${tab}`)}
-            placeholderTextColor={colors.board.muted}
-            value={query}
-            onChangeText={(text) => update({ query: text })}
-            onFocus={() => update({ focused: true })}
-            onBlur={() => update({ focused: false })}
-            autoCorrect={false}
-            autoCapitalize="none"
-            returnKeyType="search"
-            clearable
-            LeftAccessory={SearchGlyph}
-            inputWrapperStyle={$field}
-            style={themed($input)}
-          />
-          <View style={themed($tabs)}>
-            {TABS.filter((each) =>
-              each === "cards" ? hasCards : each === "rules" ? rules : true,
-            ).map((each) => (
-              <Tab key={each} tab={each} selected={tab === each} onPress={() => chooseTab(each)} />
-            ))}
-          </View>
-        </View>
-        {showsRows && rows.length ? (
-          <ScrollView
-            testID="board-search-results"
-            style={{ maxHeight: Math.max(listHeight, 0) }}
-            keyboardShouldPersistTaps="handled"
+      <View pointerEvents="box-none" style={$row}>
+        <View style={themed($box)}>
+          <View
+            testID="board-search-header"
+            onLayout={(event) => setHeaderHeight(event.nativeEvent.layout.height)}
           >
-            {rows.map((row) => (
-              <ResultRow key={row.key} row={row} onOpen={open} />
-            ))}
-          </ScrollView>
+            <TextField
+              ref={field}
+              testID="board-search-field"
+              accessibilityLabel={translate(`board:search.placeholder.${tab}`)}
+              placeholder={translate(`board:search.placeholder.${tab}`)}
+              placeholderTextColor={colors.board.muted}
+              value={query}
+              onChangeText={(text) => update({ query: text })}
+              onFocus={() => update({ focused: true })}
+              onBlur={() => update({ focused: false })}
+              autoCorrect={false}
+              autoCapitalize="none"
+              returnKeyType="search"
+              clearable
+              LeftAccessory={SearchGlyph}
+              inputWrapperStyle={$field}
+              style={themed($input)}
+            />
+            <View style={themed($tabs)}>
+              {TABS.filter((each) =>
+                each === "cards" ? hasCards : each === "rules" ? rules : true,
+              ).map((each) => (
+                <Tab
+                  key={each}
+                  tab={each}
+                  selected={tab === each}
+                  onPress={() => chooseTab(each)}
+                />
+              ))}
+            </View>
+          </View>
+          {showsRows && rows.length ? (
+            <ScrollView
+              testID="board-search-results"
+              style={{ maxHeight: Math.max(listHeight, 0) }}
+              keyboardShouldPersistTaps="handled"
+            >
+              {rows.map((row) => (
+                <ResultRow key={row.key} row={row} onOpen={open} />
+              ))}
+            </ScrollView>
+          ) : null}
+        </View>
+        {searching ? (
+          <Pressable
+            testID="board-search-cancel"
+            accessibilityRole="button"
+            style={({ pressed }) => [themed($cancel), pressed && $pressed]}
+            onPress={cancel}
+          >
+            <Text
+              tx="common:cancel"
+              size="sm"
+              weight="semiBold"
+              style={{ color: colors.board.accent }}
+            />
+          </Pressable>
         ) : null}
       </View>
       {shownCard && system ? (
@@ -483,15 +514,24 @@ const $panel: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   alignSelf: "center",
   maxWidth: 520,
 })
+const $row: ViewStyle = { flexDirection: "row", alignItems: "flex-start" }
 const $box: ThemedStyle<ViewStyle> = ({ colors }) => ({
+  flex: 1,
   borderRadius: 14,
   borderWidth: 1,
   borderColor: colors.board.surfaceRaised,
   backgroundColor: colors.board.field,
   overflow: "hidden",
 })
+// why: the box's 1pt border sits above the field, so Cancel drops by it to center on the field row.
+const $cancel: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  minHeight: FIELD_HEIGHT,
+  marginTop: 1,
+  justifyContent: "center",
+  paddingStart: spacing.sm,
+})
 const $field: ViewStyle = {
-  minHeight: 46,
+  minHeight: FIELD_HEIGHT,
   borderWidth: 0,
   borderRadius: 0,
   backgroundColor: "transparent",
