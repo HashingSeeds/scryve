@@ -105,6 +105,13 @@ describe("clearOfClose", () => {
     expect(clearOfClose(apart, { ...close, x: 12 })).toMatchObject({ x: 54, width: 36 })
     expect(clearOfClose(tile(10, 10, 30, 30), close)).toBeUndefined()
   })
+
+  it("cuts along the side that leaves room for a total once the tile's padding is taken", () => {
+    // why: cut across, the strip is 14 wide, 2 inside its padding; cut down, it keeps 52 by 10.
+    const cut = clearOfClose(tile(8, 8, 64, 60), { ...close, x: 16, y: 16 })!
+    expect(cut).toMatchObject({ x: 8, y: 58, width: 64, height: 10 })
+    expect(tileFace({ ...cut, width: 8 }).digits).toBe(0)
+  })
 })
 
 describe("notchClearance", () => {

@@ -168,7 +168,7 @@ export function commanderTableReader({
   }
 }
 
-/** why: a tile Close lands on gives up the corner nearest Close as a notch reaching one gap past it. Where a notch can't round its corners, the tile is cut straight along the side that keeps more of it; a tile Close covers entirely is dropped. */
+/** why: a tile Close lands on gives up the corner nearest Close as a notch reaching one gap past it. Where a notch can't round its corners, the tile is cut straight along the side that keeps more room for its total; a tile Close covers entirely is dropped. */
 export function clearOfClose(tile: TableTile, close: TableRect): TableTile | undefined {
   const keep = {
     left: close.x - TABLE_GAP,
@@ -195,7 +195,8 @@ export function clearOfClose(tile: TableTile, close: TableRect): TableTile | und
   const across = tile.width - x
   const down = tile.height - y
   if (across <= 0 && down <= 0) return undefined
-  return across * tile.height >= tile.width * down
+  const room = (width: number) => Math.max(width - 2 * TILE_PAD_X, 0)
+  return room(across) * tile.height >= room(tile.width) * down
     ? { ...tile, x: right ? tile.x : tile.x + x, width: across }
     : { ...tile, y: bottom ? tile.y : tile.y + y, height: down }
 }
@@ -221,14 +222,17 @@ export function notchClearance(tile: TableTile): {
 /** why: a tile shows the total with its name while both read at a glance, else the total alone, bigger; at 0 it shows the opponent's mark instead of the total. */
 export function tileFace(tile: TableTile) {
   const clear = notchClearance(tile)
-  const width = tile.width - 2 * TILE_PAD_X - (clear.paddingLeft ?? 0) - (clear.paddingRight ?? 0)
-  const height = tile.height - (clear.paddingTop ?? 0) - (clear.paddingBottom ?? 0)
+  const width = Math.max(
+    tile.width - 2 * TILE_PAD_X - (clear.paddingLeft ?? 0) - (clear.paddingRight ?? 0),
+    0,
+  )
+  const height = Math.max(tile.height - (clear.paddingTop ?? 0) - (clear.paddingBottom ?? 0), 0)
   const namedDigits = Math.min(width * 0.3, height * 0.42, MAX_DIGITS)
   const named = namedDigits >= MIN_NAMED_DIGITS && height >= namedDigits * 1.15 + 2 + NAME_LINE
   return {
     named,
     digits: named ? namedDigits : Math.min(width * 0.5, height * 0.75, MAX_DIGITS),
-    mark: Math.max(0, Math.min(MARK, width, named ? height - NAME_LINE - 2 : height)),
+    mark: Math.min(MARK, width, named ? height - NAME_LINE - 2 : height),
   }
 }
 
