@@ -1,4 +1,4 @@
-import { Fragment, useState } from "react"
+import { Fragment, useContext, useState } from "react"
 import type { LayoutChangeEvent, TextStyle, ViewStyle } from "react-native"
 import { StyleSheet, useWindowDimensions, View } from "react-native"
 import Animated, { FadeIn, FadeOut } from "react-native-reanimated"
@@ -18,18 +18,14 @@ import { useReducedMotion } from "@/utils/useReducedMotion"
 import { BoardPressable } from "./BoardPressable"
 import { mixColorsInLinearLight } from "./GameMenuButtonShape"
 import { overlayTint } from "./LifeControls"
+import { MenuPentagonContext } from "./menuPentagon"
 import type {
   LifeCardContentInsets,
   LifeCardContentRotation,
   LifeCardMenuCorner,
   LifeCardMenuEdge,
 } from "./playerCardTypes"
-import {
-  menuClearance,
-  contentInsetsFor,
-  MENU_CLEARANCE,
-  rotatedLayerStyle,
-} from "./pokemon/pokemonCardLayout"
+import { menuClearance, contentInsetsFor, rotatedLayerStyle } from "./pokemon/pokemonCardLayout"
 import { DELETE_PATHS, digitKeyLabel, KeyIcon } from "./pokemon/PokemonKeypad"
 import { Text } from "./Text"
 import { flooredLifeDelta } from "../../convex/lib/systems"
@@ -113,7 +109,12 @@ export function LifeCalculator({
   const sideways = Math.abs(rotation) === 90
   const height = sideways ? cardWidth : cardHeight
   const insets = contentInsetsFor(rotation, contentInsets)
-  const clearance = menuClearance(rotation, menuCorner, menuEdgeCenter)
+  const clearance = menuClearance(
+    rotation,
+    menuCorner,
+    menuEdgeCenter,
+    useContext(MenuPentagonContext),
+  )
   const beside = height > 0 && height - insets.top - insets.bottom < COLUMN_MIN_HEIGHT
   const fade = reducedMotion === false
   const inkText = { color: ink }
@@ -296,7 +297,7 @@ export function LifeCalculator({
           numberOfLines={1}
           style={[inkText, $title]}
         />
-        {clearance.top ? <View style={{ width: MENU_CLEARANCE * 2 }} /> : null}
+        {clearance.middle ? <View style={{ width: clearance.middle }} /> : null}
         <View style={$closeSlot}>
           <BoardPressable
             testID={`life-calculator-close-seat-${seatNumber}`}

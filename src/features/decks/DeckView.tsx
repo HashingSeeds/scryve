@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactNode } from "react"
-import { Linking, Platform, View } from "react-native"
+import { Platform, View } from "react-native"
 import type { TextStyle, ViewStyle } from "react-native"
 import { router } from "expo-router"
 import { SectionList } from "@legendapp/list/section-list"
@@ -15,11 +15,17 @@ import { TextField } from "@/components/TextField"
 import { useCatalogSync } from "@/features/collection/catalogSync"
 import { useCollectionRevision } from "@/features/collection/collectionStore"
 import { computeDeckOwnership } from "@/features/collection/deckOwnership"
-import { tcgplayerMassEntryUrl } from "@/features/collection/storeLinks"
+import {
+  NO_STORE_PICKS,
+  planStoreCheckout,
+  type StorePicks,
+} from "@/features/collection/storeCheckout"
+import { StoreCheckoutSheet } from "@/features/collection/StoreCheckoutSheet"
 import { formatName, gameName, localizedDeckSections } from "@/features/game/playSystems"
 import { prereleaseBuild } from "@/features/updates/appUpdate"
 import { formatCurrency, joinParts } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
+import { catalogDb } from "@/storage/catalogDb"
 import { useAppTheme } from "@/theme/context"
 import { radius } from "@/theme/radius"
 import type { ThemedStyle } from "@/theme/types"
@@ -146,6 +152,8 @@ export function DeckView({
   const { themed, theme } = useAppTheme()
   const [choosingCommander, setChoosingCommander] = useState(false)
   const [analysisOpen, setAnalysisOpen] = useState(false)
+  const [checkoutOpen, setCheckoutOpen] = useState(false)
+  const [printingPicks, setPrintingPicks] = useState<StorePicks>(NO_STORE_PICKS)
   const [discarding, setDiscarding] = useState(false)
   if (discarding && changes === 0) setDiscarding(false)
   const building = mode === "build"
@@ -181,6 +189,18 @@ export function DeckView({
     if (!showOwnership) return undefined
     return computeDeckOwnership(game, shownCards)
   }, [catalogSync.version, collectionRevision, game, showOwnership, shownCards])
+  const catalogReady = useMemo(() => {
+    void catalogSync.version
+    return showOwnership && catalogDb.hasPrintings(game) && catalogDb.hasPrices(game)
+  }, [catalogSync.version, game, showOwnership])
+  // why: the bar shows what the Buy missing sheet charges at TCGplayer, so the two totals agree.
+  const missingCents = useMemo(
+    () =>
+      ownership
+        ? planStoreCheckout(game, ownership.items, "tcgplayer", printingPicks.tcgplayer).totalCents
+        : 0,
+    [game, ownership, printingPicks],
+  )
   const issues = useDeckIssues(game, format, shownCards)
   const side = sideboardSection({ game, format })
   const sideCount = totalQuantity(shownCards.filter((card) => cardSection(card) === side?.id))
@@ -293,28 +313,16 @@ export function DeckView({
                         ? translate("decks:collection.ownershipComplete")
                         : translate("decks:collection.ownershipMissing", {
                             missing: ownership.missingCards,
-                            cost: formatCurrency(ownership.estimatedMissingCents, "USD"),
+                            cost: formatCurrency(missingCents, "USD"),
                           })
                     }
                   />
                 </View>
-                {ownership.missingCards > 0 && catalogSync.supported ? (
+                {ownership.missingCards > 0 && catalogReady ? (
                   <Button
                     testID="deck-buy-missing"
                     tx="decks:collection.buyMissing"
-                    onPress={() =>
-                      void Linking.openURL(
-                        tcgplayerMassEntryUrl(
-                          ownership.items
-                            .filter((item) => item.missing > 0)
-                            .map((item) => ({
-                              name: item.name,
-                              setCode: item.setCode,
-                              quantity: item.missing,
-                            })),
-                        ),
-                      )
-                    }
+                    onPress={() => setCheckoutOpen(true)}
                   />
                 ) : null}
               </View>
@@ -496,6 +504,17 @@ export function DeckView({
           onDiscard()
         }}
       />
+      {ownership ? (
+        <StoreCheckoutSheet
+          visible={checkoutOpen}
+          game={game}
+          items={ownership.items}
+          picks={printingPicks}
+          onPicksChange={setPrintingPicks}
+          onOpenCard={onFocus}
+          onClose={() => setCheckoutOpen(false)}
+        />
+      ) : null}
       {analysis ? (
         <DeckAnalysisSheet
           visible={analysisOpen}

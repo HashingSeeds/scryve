@@ -8,9 +8,9 @@ onFlowStart:
 - tapOn:
     id: "game-menu-button"
 - tapOn:
-    id: "utility-menu-button"
+    id: "board-search-tab-settings"
 - tapOn:
-    id: "utility-account-button"
+    id: "board-search-row-screen:account"
 - extendedWaitUntil:
     visible:
       id: "count-pro-paywall-button"

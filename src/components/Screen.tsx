@@ -1,4 +1,4 @@
-import { ReactNode, useCallback, useEffect, useRef, useState } from "react"
+import { ReactNode, type Ref, useCallback, useEffect, useRef, useState } from "react"
 import {
   KeyboardAvoidingView,
   KeyboardAvoidingViewProps,
@@ -55,6 +55,7 @@ interface ScrollScreenProps extends BaseScreenProps {
   preset?: "scroll"
   keyboardShouldPersistTaps?: "handled" | "always" | "never"
   ScrollViewProps?: ScrollViewProps
+  scrollRef?: Ref<KeyboardAwareScrollViewRef>
 }
 
 interface AutoScreenProps extends Omit<ScrollScreenProps, "preset"> {
@@ -151,10 +152,10 @@ function ScreenWithScrolling(props: ScreenProps) {
     contentContainerStyle,
     contentInset,
     ScrollViewProps,
+    scrollRef,
     style,
   } = props as ScrollScreenProps
 
-  const ref = useRef<KeyboardAwareScrollViewRef>(null)
   const { themed } = useAppTheme()
 
   const { scrollEnabled, onContentSizeChange, onLayout } = useAutoPreset(props as AutoScreenProps)
@@ -162,7 +163,8 @@ function ScreenWithScrolling(props: ScreenProps) {
   return (
     <KeyboardAwareScrollView
       bottomOffset={keyboardBottomOffset}
-      {...{ keyboardShouldPersistTaps, scrollEnabled, ref }}
+      {...{ keyboardShouldPersistTaps, scrollEnabled }}
+      ref={scrollRef}
       {...ScrollViewProps}
       onLayout={(e) => {
         onLayout(e)

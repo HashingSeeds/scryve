@@ -5,6 +5,9 @@ import { radius } from "@/theme/radius"
 import { useReducedMotion } from "@/utils/useReducedMotion"
 
 export type LifeCardContentRotation = -90 | 0 | 90 | 180
+
+/** why: the seat panel's Close lands here, the name row's start at its vertical middle, in the seat's turned content box. */
+export type SeatNameSpot = { x: number; y: number }
 export type LifeCardMenuCorner = "topLeft" | "topRight" | "bottomLeft" | "bottomRight"
 export type LifeCardMenuEdge = "top" | "bottom" | "left" | "right"
 
@@ -24,7 +27,7 @@ export interface LifeCardContentInsets extends Record<LifeCardEdge, number> {
 
 export type LifeCardScreenEdges = Record<LifeCardEdge, boolean>
 
-/** why: the turn chip, the name it displaces, and the seat fill hand off together in one beat. */
+/** why: the turn chip and the seat fill hand off together in one beat. */
 export const HANDOFF_MS = 300
 export const NAME_OUT_MS = 150
 

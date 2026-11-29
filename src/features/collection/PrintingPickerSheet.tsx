@@ -1,20 +1,18 @@
 import { useMemo, useState } from "react"
-import { FlatList, TouchableOpacity, View } from "react-native"
-import type { ImageStyle, TextStyle, ViewStyle } from "react-native"
+import { View } from "react-native"
+import type { ViewStyle } from "react-native"
 
-import { CardImage } from "@/components/CardImage"
+import { AlertNote } from "@/components/AlertNote"
 import { ChoiceButton } from "@/components/ChoiceButton"
 import { Sheet } from "@/components/Sheet"
-import { $sheetScroll, $sheetScrollContent } from "@/components/sheetStyles"
 import { Text } from "@/components/Text"
-import { formatCurrency, joinParts } from "@/i18n/format"
 import { catalogDb } from "@/storage/catalogDb"
 import type { CatalogPrinting } from "@/storage/catalogDbTypes"
 import { useAppTheme } from "@/theme/context"
-import { radius } from "@/theme/radius"
 import type { ThemedStyle } from "@/theme/types"
 
 import { lookupPrintingPrice, normalizePrintingName, useCatalogSync } from "./catalogSync"
+import { PrintingList } from "./PrintingList"
 import type { CardCondition, CardFinish } from "../../../convex/lib/cardPricing"
 
 const FINISHES: readonly CardFinish[] = ["nonfoil", "foil", "etched"]
@@ -36,8 +34,11 @@ export function PrintingPickerSheet({
   selectedPrintingId,
   initialFinish = "nonfoil",
   initialCondition = "NM",
+  choosesCopy = true,
+  error,
   onPick,
   onClose,
+  onDismissed,
 }: {
   visible: boolean
   game: string
@@ -46,8 +47,12 @@ export function PrintingPickerSheet({
   selectedPrintingId?: string
   initialFinish?: CardFinish
   initialCondition?: CardCondition
+  // why: a deck picks only the printing; finish and condition describe a collection copy.
+  choosesCopy?: boolean
+  error?: string
   onPick: (result: PrintingPickResult) => void
   onClose: () => void
+  onDismissed?: () => void
 }) {
   const { themed, theme } = useAppTheme()
   const { version } = useCatalogSync(game, visible)
@@ -63,34 +68,44 @@ export function PrintingPickerSheet({
   }, [visible, game, cardId, cardName, version])
 
   return (
-    <Sheet visible={visible} onClose={onClose} testID="printing-picker-sheet">
+    <Sheet
+      visible={visible}
+      onClose={onClose}
+      onDismissed={onDismissed}
+      testID="printing-picker-sheet"
+    >
       <View style={themed($container)}>
         <Text preset="subheading" tx="decks:collection.pickPrinting" />
         <Text size="sm" style={{ color: theme.colors.textDim }} text={cardName} />
+        {error ? <AlertNote text={error} /> : null}
 
-        <View style={themed($pillRow)}>
-          {FINISHES.map((option) => (
-            <ChoiceButton
-              key={option}
-              compact
-              tx={`decks:cardScan.finish.${option}`}
-              selected={finish === option}
-              onPress={() => setFinish(option)}
-            />
-          ))}
-        </View>
+        {choosesCopy ? (
+          <>
+            <View style={themed($pillRow)}>
+              {FINISHES.map((option) => (
+                <ChoiceButton
+                  key={option}
+                  compact
+                  tx={`decks:cardScan.finish.${option}`}
+                  selected={finish === option}
+                  onPress={() => setFinish(option)}
+                />
+              ))}
+            </View>
 
-        <View style={themed($pillRow)}>
-          {CONDITIONS.map((option) => (
-            <ChoiceButton
-              key={option}
-              compact
-              tx={`decks:cardScan.condition.${option}`}
-              selected={condition === option}
-              onPress={() => setCondition(option)}
-            />
-          ))}
-        </View>
+            <View style={themed($pillRow)}>
+              {CONDITIONS.map((option) => (
+                <ChoiceButton
+                  key={option}
+                  compact
+                  tx={`decks:cardScan.condition.${option}`}
+                  selected={condition === option}
+                  onPress={() => setCondition(option)}
+                />
+              ))}
+            </View>
+          </>
+        ) : null}
 
         {printings.length === 0 ? (
           <Text
@@ -99,71 +114,25 @@ export function PrintingPickerSheet({
             tx="decks:collection.noPrintings"
           />
         ) : (
-          <FlatList
-            data={printings}
-            keyExtractor={(item) => item.printingId}
-            style={themed($sheetScroll)}
-            contentContainerStyle={themed($sheetScrollContent)}
-            renderItem={({ item }) => {
-              const supported = item.finishes.length === 0 || item.finishes.includes(finish)
-              const price = supported
-                ? lookupPrintingPrice(game, item.printingId, finish, condition)
-                : {}
-              const selected = item.printingId === selectedPrintingId
-              return (
-                <TouchableOpacity
-                  testID={`printing-option-${item.printingId}`}
-                  accessibilityRole="button"
-                  accessibilityState={{ disabled: !supported }}
-                  disabled={!supported}
-                  style={[
-                    themed($row),
-                    selected && themed($selectedRow),
-                    !supported && $disabledRow,
-                  ]}
-                  onPress={() => {
-                    if (!supported) return
-                    onPick({
-                      printing: item,
-                      finish,
-                      condition,
-                      retailCents: price.retailCents,
-                      buylistCents: price.buylistCents,
-                    })
-                  }}
-                >
-                  <CardImage
-                    game={game}
-                    source={item.smallImageUrl ?? item.imageUrl}
-                    compact
-                    style={$thumb}
-                    accessibilityLabel={item.name}
-                  />
-                  <View style={$meta}>
-                    <Text
-                      weight="medium"
-                      numberOfLines={1}
-                      text={item.setName ?? item.setCode.toUpperCase()}
-                    />
-                    <Text
-                      size="xs"
-                      style={{ color: theme.colors.textDim }}
-                      text={joinParts([
-                        item.setCode.toUpperCase(),
-                        `#${item.collectorNumber}`,
-                        item.rarity ?? "",
-                      ])}
-                    />
-                  </View>
-                  {price.retailCents !== undefined ? (
-                    <Text
-                      weight="medium"
-                      style={$price}
-                      text={formatCurrency(price.retailCents, "USD")}
-                    />
-                  ) : null}
-                </TouchableOpacity>
-              )
+          <PrintingList
+            game={game}
+            printings={printings}
+            selectedPrintingId={selectedPrintingId}
+            disabled={(item) =>
+              choosesCopy && item.finishes.length > 0 && !item.finishes.includes(finish)
+            }
+            priceCents={(item) =>
+              lookupPrintingPrice(game, item.printingId, finish, condition).retailCents
+            }
+            onPick={(item) => {
+              const price = lookupPrintingPrice(game, item.printingId, finish, condition)
+              onPick({
+                printing: item,
+                finish,
+                condition,
+                retailCents: price.retailCents,
+                buylistCents: price.buylistCents,
+              })
             }}
           />
         )}
@@ -178,21 +147,3 @@ const $pillRow: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   flexWrap: "wrap",
   gap: spacing.xs,
 })
-const $row: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
-  flexDirection: "row",
-  alignItems: "center",
-  gap: spacing.sm,
-  padding: spacing.xs,
-  marginBottom: spacing.xs,
-  borderRadius: radius.md,
-  backgroundColor: colors.surface,
-})
-const $selectedRow: ThemedStyle<ViewStyle> = ({ colors }) => ({
-  borderColor: colors.tint,
-  borderWidth: 1.5,
-})
-const $disabledRow: ViewStyle = { opacity: 0.45 }
-const $thumb: ImageStyle = { width: 38, height: 53 }
-// why: `flex: 1` alone sized this column to its text, pushing large prices past the row edge.
-const $meta: ViewStyle = { flexGrow: 1, flexShrink: 1, flexBasis: 0, minWidth: 0 }
-const $price: TextStyle = { flexShrink: 0 }

@@ -4,11 +4,10 @@ import { View } from "react-native"
 import { router, useFocusEffect } from "expo-router"
 
 import { AppTabBar, type AppTab } from "@/components/AppTabBar"
-import { useAuthAccess } from "@/features/auth/AuthContext"
-import { CloudScreen, type CloudAccess } from "@/features/auth/CloudScreen"
 import { useAccountEntry } from "@/features/auth/useAccountEntry"
 import { CardsCollection } from "@/features/collection/CardsCollection"
 import { CardSearch } from "@/features/decks/CardSearchScreen"
+import { DeckLibrary } from "@/features/decks/DeckLibrary"
 import { localGameRepository } from "@/features/game/localPersistence"
 import {
   isPlaySystemId,
@@ -19,8 +18,6 @@ import {
 import type { BackAction } from "@/features/game/useBackToBoard"
 import { gameRules, RULES_TEXT_IN_APP, rulesHref } from "@/features/rules/gameRules"
 import { prereleaseBuild } from "@/features/updates/appUpdate"
-import { translate } from "@/i18n/translate"
-import { DecksScreen } from "@/screens/DecksScreen"
 import { captureAnalytics } from "@/utils/analytics"
 
 export function LibraryTabs({
@@ -28,11 +25,13 @@ export function LibraryTabs({
   back,
   decksSystem,
   cardsGame,
+  scan,
 }: {
   initial: AppTab
   back: BackAction
   decksSystem?: string
   cardsGame?: string
+  scan?: boolean
 }) {
   const [tab, setTab] = useState(initial)
   const [opened, setOpened] = useState<ReadonlySet<AppTab>>(() => new Set([initial]))
@@ -40,6 +39,12 @@ export function LibraryTabs({
   const [cardsSystem, setCardsSystem] = useState(() =>
     playSystemId(cardsGame ?? localGameRepository.loadActiveGame()?.system),
   )
+  // why: the scanner opens with the first collection only; switching games remounts it, which must not scan again.
+  const [scanFirst, setScanFirst] = useState(scan)
+  const chooseCardsSystem = useCallback((system: PlaySystemId) => {
+    setScanFirst(false)
+    setCardsSystem(system)
+  }, [])
   const shelfSystem = useRef<string>(undefined)
   const rememberShelfSystem = useCallback((system: string) => {
     shelfSystem.current = system
@@ -63,7 +68,12 @@ export function LibraryTabs({
                 onSystemChange={rememberShelfSystem}
               />
             ) : (
-              <CardsTab back={back} system={cardsSystem} onSystemChange={setCardsSystem} />
+              <CardsTab
+                back={back}
+                system={cardsSystem}
+                scan={scanFirst}
+                onSystemChange={chooseCardsSystem}
+              />
             )}
           </View>
         </Activity>
@@ -72,7 +82,7 @@ export function LibraryTabs({
         tab={tab}
         onSelect={(next) => {
           if (next === "cards" && !opened.has("cards") && isPlaySystemId(shelfSystem.current))
-            setCardsSystem(shelfSystem.current)
+            chooseCardsSystem(shelfSystem.current)
           setOpened((current) => (current.has(next) ? current : new Set([...current, next])))
           setTab(next)
         }}
@@ -97,10 +107,8 @@ const DecksTab = memo(function DecksTab({
   initialSystem?: string
   onSystemChange: (system: string) => void
 }) {
-  const auth = useAuthAccess()
-  const screen = (access?: CloudAccess) => (
-    <DecksScreen
-      access={access}
+  return (
+    <DeckLibrary
       initialSystem={initialSystem}
       back={back}
       onAddDeck={() => router.push("/connected/decks/add")}
@@ -120,24 +128,19 @@ const DecksTab = memo(function DecksTab({
           },
         })
       }
-      unavailableMessage={
-        !auth.configured
-          ? auth.configurationMessage || translate("decks:shelf.syncUnavailable")
-          : undefined
-      }
     />
   )
-  if (!auth.configured) return screen()
-  return <CloudScreen onBack={() => router.back()}>{screen}</CloudScreen>
 })
 
 const CardsTab = memo(function CardsTab({
   back,
   system,
+  scan,
   onSystemChange,
 }: {
   back: BackAction
   system: PlaySystemId
+  scan?: boolean
   onSystemChange: (system: PlaySystemId) => void
 }) {
   const onOpenRules =
@@ -153,7 +156,7 @@ const CardsTab = memo(function CardsTab({
     onOpenRules,
   }
   return prereleaseBuild() ? (
-    <CardsCollection key={system} {...shared} />
+    <CardsCollection key={system} {...shared} scan={scan} />
   ) : (
     <CardSearch key={system} {...shared} presentation="screen" onClose={back.onPress} />
   )

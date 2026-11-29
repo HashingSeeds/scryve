@@ -37,14 +37,23 @@ export interface MtgPrintingsPack {
   version: string
   sets: Record<string, string>
   rows: MtgPrintingTuple[]
+  // why: stores list split and aftermath cards (Fire // Ice) by full name and every other multi-face card by front face, and the rows carry no layout.
+  splitCardIds?: string[]
 }
 
 export type MtgPriceTuple = (number | null)[]
+
+// why: Mana Pool's three prices come after the nine columns installed clients read, so those clients ignore them.
+export const MANA_POOL_PRICE_COLUMN = 9
 
 export interface MtgPricesPack {
   version: string
   asOf: number
   prices: Record<string, MtgPriceTuple>
+  // why: Card Kingdom prices cards it has none of; its builder skips them. Entries are a printing id, with ":foil" for the foil finish.
+  ckOutOfStock?: string[]
+  // why: Card Kingdom's builder matches only its own titles, and a few cards (With Great Power . . .) are listed there under another spelling. Keyed by oracle id.
+  ckNames?: Record<string, string>
 }
 
 export interface DecodedPrinting {
@@ -72,6 +81,9 @@ export interface DecodedPrice {
   ckFoilCents?: number
   ckBuylistCents?: number
   ckFoilBuylistCents?: number
+  mpCents?: number
+  mpFoilCents?: number
+  mpEtchedCents?: number
 }
 
 const SCRYFALL_IMAGE_PREFIX = "https://cards.scryfall.io/"
@@ -175,12 +187,28 @@ export function decodePriceTuple(printingId: string, tuple: MtgPriceTuple): Deco
     ckFoilCents: at(6),
     ckBuylistCents: at(7),
     ckFoilBuylistCents: at(8),
+    mpCents: at(MANA_POOL_PRICE_COLUMN),
+    mpFoilCents: at(MANA_POOL_PRICE_COLUMN + 1),
+    mpEtchedCents: at(MANA_POOL_PRICE_COLUMN + 2),
   }
+}
+
+function stringList(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((entry) => typeof entry === "string") : []
+}
+
+function stringRecord(value: unknown): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(objectRecord(value) ?? {}).filter(
+      (entry): entry is [string, string] => typeof entry[1] === "string",
+    ),
+  )
 }
 
 export function decodeMtgPrintingsPack(value: unknown): {
   version: string
   printings: DecodedPrinting[]
+  splitCardIds: string[]
 } {
   const record = objectRecord(value)
   if (!record || typeof record.version !== "string" || !Array.isArray(record.rows)) {
@@ -231,13 +259,15 @@ export function decodeMtgPrintingsPack(value: unknown): {
       ...(smallImageUrl ? { smallImageUrl } : {}),
     })
   }
-  return { version: record.version, printings }
+  return { version: record.version, printings, splitCardIds: stringList(record.splitCardIds) }
 }
 
 export function decodeMtgPricesPack(value: unknown): {
   version: string
   asOf: number
   prices: DecodedPrice[]
+  ckOutOfStock: string[]
+  ckNames: Record<string, string>
 } {
   const record = objectRecord(value)
   const priceMap = objectRecord(record?.prices)
@@ -254,7 +284,13 @@ export function decodeMtgPricesPack(value: unknown): {
     if (!Array.isArray(tuple)) continue
     prices.push(decodePriceTuple(printingId, tuple as MtgPriceTuple))
   }
-  return { version: record.version, asOf: record.asOf, prices }
+  return {
+    version: record.version,
+    asOf: record.asOf,
+    prices,
+    ckOutOfStock: stringList(record.ckOutOfStock),
+    ckNames: stringRecord(record.ckNames),
+  }
 }
 
 export function priceCentsForFinish(

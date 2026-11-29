@@ -1,6 +1,11 @@
 import { catalogDb } from "@/storage/catalogDb"
 
 import {
+  catalogCardKingdomNames,
+  catalogCardKingdomOutOfStock,
+  catalogHasManaPoolPrices,
+  catalogPricesAsOf,
+  catalogSplitCardIds,
   lookupPrintingPrice,
   resolveScannedPrinting,
   syncCatalogPrintingsAndPrices,
@@ -46,6 +51,7 @@ describe("catalogSync", () => {
                 "front/1/2/lea.jpg",
               ],
             ],
+            splitCardIds: ["ora-fire-ice"],
           }),
           { status: 200, headers: { etag: '"p-v1"' } },
         )
@@ -57,9 +63,11 @@ describe("catalogSync", () => {
             version: "2026-11-24",
             asOf: 1_764_000_000_000,
             prices: {
-              "scry-cmm": [199, 550, null, 150, null, 249, 649, 110, 300],
+              "scry-cmm": [199, 550, null, 150, null, 249, 649, 110, 300, 180, null, 900],
               "scry-lea": [45000, null, null, null, null, 49999, null, 25000],
             },
+            ckOutOfStock: ["scry-lea"],
+            ckNames: { "ora-wgp": "With Great Power..." },
           }),
           { status: 200, headers: { etag: '"pr-v1"' } },
         )
@@ -70,6 +78,21 @@ describe("catalogSync", () => {
     const first = await syncCatalogPrintingsAndPrices("mtg", { fetcher: mockFetch, now: 1000 })
     expect(first).toEqual({ printingsUpdated: true, pricesUpdated: true })
     expect(catalogDb.hasPrintings("mtg")).toBe(true)
+    expect(catalogSplitCardIds("mtg")).toEqual(new Set(["ora-fire-ice"]))
+    expect(catalogCardKingdomOutOfStock("mtg")).toEqual(new Set(["scry-lea"]))
+    expect(catalogCardKingdomNames("mtg")).toEqual(new Map([["ora-wgp", "With Great Power..."]]))
+    expect(catalogPricesAsOf("mtg")).toBe(1_764_000_000_000)
+    expect(catalogHasManaPoolPrices("mtg")).toBe(true)
+    expect(
+      catalogDb
+        .getPricesForPrinting("mtg", "scry-cmm")
+        .filter((row) => row.source === "manapool")
+        .map(({ finish, retailCents }) => [finish, retailCents])
+        .sort(),
+    ).toEqual([
+      ["etched", 900],
+      ["nonfoil", 180],
+    ])
 
     const resolvedExact = resolveScannedPrinting("mtg", "Sol Ring", {
       setCode: "cmm",

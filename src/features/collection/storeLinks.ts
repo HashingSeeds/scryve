@@ -56,21 +56,52 @@ export function tcgplayerCardUrl(
   return wrapAffiliateUrl(direct, tcgplayerAffiliateUrl(), useAffiliate)
 }
 
+// why: Mass Entry reads "2-558384" as two of TCGplayer product 558384, the exact printing; Card Kingdom's builder reads names only.
+function listLines(cards: readonly StoreCardInput[], productIds: boolean) {
+  return cards
+    .filter((card) => (card.quantity ?? 1) > 0)
+    .map((card) => {
+      const quantity = Math.max(1, Math.floor(card.quantity ?? 1))
+      return productIds && card.tcgplayerId
+        ? `${quantity}-${card.tcgplayerId}`
+        : `${quantity} ${card.name}`
+    })
+}
+
 export function tcgplayerMassEntryUrl(
   cards: readonly StoreCardInput[],
   options: { affiliate?: boolean } = {},
 ): string {
   const useAffiliate = options.affiliate ?? affiliateLinksEnabled()
-  const encoded = cards
+  const direct = `https://www.tcgplayer.com/massentry?productline=Magic&c=${encodeURIComponent(listLines(cards, true).join("||"))}`
+  return wrapAffiliateUrl(direct, tcgplayerAffiliateUrl(), useAffiliate)
+}
+
+// why: Mana Pool reads "4 Lightning Bolt (2X2) 117" as that printing, and samePrintings=1 opens its Exact tab so the cart keeps it. The list rides as base64url UTF-8, as its own page writes it.
+export function manaPoolDeckUrl(cards: readonly StoreCardInput[]): string {
+  const list = cards
     .filter((card) => (card.quantity ?? 1) > 0)
     .map((card) => {
-      const qty = Math.max(1, Math.floor(card.quantity ?? 1))
-      const setSuffix = card.setCode ? ` [${card.setCode.toUpperCase()}]` : ""
-      return `${qty} ${card.name}${setSuffix}`
+      const line = `${Math.max(1, Math.floor(card.quantity ?? 1))} ${card.name}`
+      return card.setCode && card.collectorNumber
+        ? `${line} (${card.setCode.toUpperCase()}) ${card.collectorNumber}`
+        : line
     })
-    .join("||")
-  const direct = `https://www.tcgplayer.com/massentry?productline=Magic&c=${encodeURIComponent(encoded)}`
-  return wrapAffiliateUrl(direct, tcgplayerAffiliateUrl(), useAffiliate)
+    .join("\n")
+  const binary = Array.from(new TextEncoder().encode(list), (byte) => String.fromCharCode(byte))
+  const deck = btoa(binary.join("")).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "")
+  return `https://manapool.com/add-deck?samePrintings=1&deck=${deck}`
+}
+
+export function cardKingdomBuilderUrl(
+  cards: readonly StoreCardInput[],
+  options: { affiliate?: boolean } = {},
+): string {
+  const useAffiliate = options.affiliate ?? affiliateLinksEnabled()
+  const partner = cardKingdomPartner()
+  const params = new URLSearchParams({ c: listLines(cards, false).join("\n") })
+  if (useAffiliate && partner) params.set("partner", partner)
+  return `https://www.cardkingdom.com/builder?${params.toString()}`
 }
 
 export function cardKingdomCardUrl(

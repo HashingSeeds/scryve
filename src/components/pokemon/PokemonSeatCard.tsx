@@ -1,4 +1,4 @@
-import { memo, useEffect, useLayoutEffect, useRef, useState } from "react"
+import { memo, useContext, useEffect, useLayoutEffect, useRef, useState } from "react"
 import type {
   LayoutChangeEvent,
   LayoutRectangle,
@@ -58,6 +58,7 @@ import { CounterChips, DICE_ONLY_SEAT, seatBagSize } from "../CounterChips"
 import { DiceChips } from "../DiceChips"
 import { diceCoversSeat, DiceSeatOverlay, type LifeCardDice } from "../DiceSeatOverlay"
 import { overlayTint, useRecentDelta } from "../LifeControls"
+import { MenuPentagonContext } from "../menuPentagon"
 import {
   seatCardRadius,
   clearOfCutout,
@@ -170,7 +171,12 @@ export const PokemonSeatCard = memo(function PokemonSeatCard({
   const displayName = playerName.trim() || translate("board:seat.unnamedPlayer")
   const identity = seatIdentityLabel(seatNumber, playerName)
   const insets = contentInsetsFor(contentRotation, contentInsets)
-  const clearance = menuClearance(contentRotation, menuCorner, menuEdgeCenter)
+  const clearance = menuClearance(
+    contentRotation,
+    menuCorner,
+    menuEdgeCenter,
+    useContext(MenuPentagonContext),
+  )
   const sideways = Math.abs(contentRotation) === 90
   const diceCovers = diceCoversSeat(dice)
   const diceChips = dice?.chips

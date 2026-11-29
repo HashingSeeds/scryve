@@ -1,6 +1,6 @@
-import { useMemo, useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import type { TextStyle, ViewStyle } from "react-native"
-import { Linking, TouchableOpacity, View } from "react-native"
+import { TouchableOpacity, View } from "react-native"
 import * as Clipboard from "expo-clipboard"
 
 import { Button } from "@/components/Button"
@@ -52,7 +52,6 @@ import {
   type StoredCollectionEntry,
 } from "./collectionStore"
 import { PrintingPickerSheet } from "./PrintingPickerSheet"
-import { tcgplayerMassEntryUrl } from "./storeLinks"
 import { TradeCalculatorModal } from "./TradeCalculatorModal"
 import type { CardCondition, CardFinish } from "../../../convex/lib/cardPricing"
 
@@ -74,12 +73,15 @@ export function CardsCollection({
   back,
   onGameChange,
   onOpenRules,
+  scan,
 }: {
   game: PlaySystemId
   format: string
   back: BackAction
   onGameChange: (game: PlaySystemId) => void
   onOpenRules?: (options?: { query?: string; rule?: string }) => void
+  /** why: the board search's Scan a card opens the collection straight into a new scan. */
+  scan?: boolean
 }) {
   const { themed, theme } = useAppTheme()
   const [deviceId] = useState(() => new LocalGameRepository().getDeviceId())
@@ -173,6 +175,14 @@ export function CardsCollection({
       }),
     )
   }
+
+  const scanOnOpen = useRef(scan)
+  useEffect(() => {
+    if (!scanOnOpen.current) return
+    scanOnOpen.current = false
+    startNewScanSession()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   function finishScanning(session: StoredBinder) {
     scanEntryIdByScanId.current.clear()
@@ -353,23 +363,6 @@ export function CardsCollection({
             id: "move",
             label: translate("decks:collection.moveToBinder"),
             onPress: () => closeMenu(() => openDialog("move")),
-          },
-          {
-            id: "buy",
-            label: translate("decks:collection.buyOnTcgplayer"),
-            onPress: () =>
-              closeMenu(
-                () =>
-                  void Linking.openURL(
-                    tcgplayerMassEntryUrl(
-                      entries.map(({ entry }) => ({
-                        name: entry.name,
-                        setCode: entry.setCode,
-                        quantity: entry.quantity,
-                      })),
-                    ),
-                  ),
-              ),
           },
         ]
       : []),

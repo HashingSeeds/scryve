@@ -10,13 +10,17 @@ import { CounterNameOpenContext } from "@/components/CounterNamePanel"
 import { EdgeTabsShownContext, type EdgeTab } from "@/components/EdgeTabs"
 import {
   ANCHOR_LOW_ON_SCREEN,
-  COMPACT_MENU_BUTTON_SIZE,
   GameMenuBackdrop,
   GameMenuCluster,
   GameRadialMenu,
   type GameRadialMenuProps,
-  MENU_BUTTON_SIZE,
 } from "@/components/GameRadialMenu"
+import {
+  COMPACT_MENU_BUTTON_SIZE,
+  MENU_BUTTON_SIZE,
+  MenuPentagonContext,
+  turnEdge,
+} from "@/components/menuPentagon"
 import {
   getPlayerGridFacings,
   getPlayerGridMenuAnchor,
@@ -96,6 +100,13 @@ const seamTeams = (
 export interface BoardSize {
   width: number
   height: number
+}
+
+/** why: the pentagon draws smaller once more than two seats share the board, and turns with its cluster (`facingAngle`, clockwise degrees) to face the holder, so seats clear it as drawn. */
+function useMenuPentagon(playerCount: number, facingAngle: number) {
+  const size = playerCount > 2 ? COMPACT_MENU_BUTTON_SIZE : MENU_BUTTON_SIZE
+  const apex = turnEdge("top", Math.round(facingAngle / 90))
+  return useMemo(() => ({ apex, size }), [apex, size])
 }
 
 export const GameBoardStage = SCREEN_PINNING_AVAILABLE ? PinnedGameBoardStage : LegacyGameBoardStage
@@ -178,6 +189,7 @@ function PinnedGameBoardStage({
   const [naming, setNaming] = useState(false)
   // why: a counter name panel covers the middle of the table, and these draw above the grid.
   const overlays = !naming || menu.open
+  const pentagon = useMenuPentagon(playerCount, holderAngle)
   const windowWidth = window.width
   // why: Android measures the window's corners, which turn with it, so they are read again whenever the board's frame changes.
   const cornerRadii = useMemo(
@@ -195,7 +207,9 @@ function PinnedGameBoardStage({
               <TurnSpotlightContext.Provider value={spotlight}>
                 <CounterNameOpenContext.Provider value={setNaming}>
                   <BoardCornerRadiiContext.Provider value={cornerRadii}>
-                    {renderGrid(boardOrientation)}
+                    <MenuPentagonContext.Provider value={pentagon}>
+                      {renderGrid(boardOrientation)}
+                    </MenuPentagonContext.Provider>
                   </BoardCornerRadiiContext.Provider>
                 </CounterNameOpenContext.Provider>
               </TurnSpotlightContext.Provider>
@@ -207,7 +221,7 @@ function PinnedGameBoardStage({
                   edgeTabs: tabsShown,
                   sides: getMenuSeamNeighbors(playerCount, gridLayout),
                   width,
-                  menuSize: playerCount > 2 ? COMPACT_MENU_BUTTON_SIZE : MENU_BUTTON_SIZE,
+                  menuSize: pentagon.size,
                   ...seamTeams(teamBoard, playerCount, gridLayout),
                 })
               : null}
@@ -215,12 +229,13 @@ function PinnedGameBoardStage({
             {overlays ? (
               <GameMenuCluster
                 open={menu.open}
+                searching={menu.searching}
                 anchor={boardAnchor}
                 holderAnchor={holderAnchor}
                 holderHeight={holderAngle % 180 === 0 ? height : width}
                 facingAngle={holderAngle}
                 actions={menu.actions}
-                compact={playerCount > 2}
+                compact={pentagon.size === COMPACT_MENU_BUTTON_SIZE}
                 signal={menu.signal}
                 statusLine={menu.statusLine}
                 onToggle={menu.onToggle}
@@ -288,6 +303,8 @@ function LegacyGameBoardStage({
   const [naming, setNaming] = useState(false)
   // why: a counter name panel covers the middle of the table, and these draw above the grid.
   const overlays = !naming || menu.open
+  // why: this board turns under a menu drawn upright on the window, so the pentagon's apex turns the other way on the board.
+  const pentagon = useMenuPentagon(playerCount, -rotation)
 
   return (
     <Animated.View
@@ -300,7 +317,9 @@ function LegacyGameBoardStage({
       <EdgeTabsShownContext.Provider value={tabsShown}>
         <TurnSpotlightContext.Provider value={spotlight}>
           <CounterNameOpenContext.Provider value={setNaming}>
-            {renderGrid(boardOrientation)}
+            <MenuPentagonContext.Provider value={pentagon}>
+              {renderGrid(boardOrientation)}
+            </MenuPentagonContext.Provider>
           </CounterNameOpenContext.Provider>
         </TurnSpotlightContext.Provider>
       </EdgeTabsShownContext.Provider>
@@ -311,7 +330,7 @@ function LegacyGameBoardStage({
             edgeTabs: tabsShown,
             sides: getMenuSeamNeighbors(playerCount, gridLayout),
             width,
-            menuSize: playerCount > 2 ? COMPACT_MENU_BUTTON_SIZE : MENU_BUTTON_SIZE,
+            menuSize: pentagon.size,
             ...seamTeams(teamBoard, playerCount, gridLayout),
           })
         : null}
@@ -321,7 +340,7 @@ function LegacyGameBoardStage({
           anchor={menuAnchor}
           boardAnchor={rotateGameBoardAnchor(menuAnchor, -rotation)}
           nativeFrame={boardOrientation.nativeFrame}
-          compact={playerCount > 2}
+          compact={pentagon.size === COMPACT_MENU_BUTTON_SIZE}
         />
       ) : null}
       {tabsShown && overlays ? <BoardTabs roundClock={roundClock} tabs={tabs} /> : null}

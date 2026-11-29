@@ -460,10 +460,22 @@ const board = {
     unnamedPartner: "Partner",
     totalFrom: "{{damage}} commander damage from {{name}}",
     amountFrom: "{{amount}} from {{name}}",
+    // Screen reader text for damage from the second of two partner commanders, as in "4 from Ada's partner".
+    amountFromPartner: "{{amount}} from {{name}}'s partner",
     unknownAttacker: "Commander",
     assignFrom: "Assign commander damage from {{identity}}",
     // fr: Out of date: "pas à jour", never périmé.
     assignFromStale: "Assign commander damage from {{identity}}, out of date",
+    // Screen reader text for a seat's commander damage grid before anyone has dealt it damage.
+    none: "No commander damage",
+    // Screen reader hint on a seat's commander damage grid; tapping it opens the table below.
+    openTable: "Opens the commander damage table",
+    // In the commander damage table, the label on the cell that stands for the player's own seat.
+    toYou: "Damage to you",
+    // Screen reader hint on one opponent's cell in the commander damage table.
+    tableHint: "Tap to add {{step}}. Hold to take {{step}} off.",
+    tableAdd: "Add {{step}}",
+    tableSubtract: "Take {{step}} off",
   },
   outReason: {
     commanderDamage: "commander damage",
@@ -518,6 +530,18 @@ const board = {
     identity: "Seat {{seat}}, {{name}}",
     unnamedPlayer: "unnamed player",
     updatedAgo: "Updated {{elapsed}} ago",
+    // Screen reader label for a seat's name, which opens that seat's panel: name, color, deck, and putting the seat on a phone.
+    options: "{{identity}}, seat options",
+    // Shown beside a seat's name when a game starts, and as the heading in the seat's panel: another phone can take this seat. Keep short.
+    playOnPhone: "Play on your phone",
+    // In a seat's panel when another phone has taken the seat. {{name}} is the player on that phone.
+    onPhone: "On {{name}}'s phone",
+    // Screen reader label for the seat's name field in its panel.
+    name: "Name",
+    // Row label in a seat's panel, beside the seat color choices.
+    color: "Color",
+    // Row label in a seat's panel, beside the deck this seat plays.
+    deck: "Deck",
     ownership: {
       owned: "Your seat",
       // Seat status: you can see this seat but not change it.
@@ -677,7 +701,6 @@ const board = {
     history: "History",
     // This game's list of life changes, opened from the game menu. Not the app's History of past games.
     log: "Log",
-    rules: "Rules",
     // Turns this local game into a connected game. Not sign in.
     connect: "Connect",
     // fr: An action, not a label: "Terminer", never Fin.
@@ -690,6 +713,54 @@ const board = {
     collapses: "Collapses the game controls",
     expands: "Expands the game controls",
     actionWithDetail: "{{label}}, {{detail}}",
+  },
+  // The search field in the open game menu, with its tabs and result rows.
+  search: {
+    placeholder: {
+      all: "Search anything",
+      cards: "Search cards",
+      rules: "Search rules",
+      settings: "Search settings",
+    },
+    // Tabs under the search field. Each narrows the search to one kind of result. Very short.
+    tab: {
+      all: "All",
+      cards: "Cards",
+      rules: "Rules",
+      settings: "Settings",
+    },
+    // Short tag at the start of each result row, naming what kind of result it is. Very short.
+    tag: {
+      card: "Card",
+      rule: "Rule",
+      deck: "Deck",
+      setting: "Setting",
+      // The row opens another screen of the app, as in "Go to: History".
+      goTo: "Go to",
+    },
+    nothing: "Nothing for “{{query}}”",
+    // A result row for games whose rules live on the publisher's website.
+    openRules: "Open the rules",
+    // Opens the camera to scan a physical card into the collection.
+    scanCard: "Scan a card",
+    // Opens the player's card collection.
+    collection: "Collection",
+    // Opens the game's complete rules.
+    fullRules: "Full rules",
+    // A setting row's current value, for a switch that is on or off.
+    on: "On",
+    off: "Off",
+    // A setting row: how many players a new game starts with.
+    players: "Players",
+    // A setting row: what each player starts a new game with, as in "Starting life" or "Starting Prize cards". {{counter}} is that game's name for it.
+    // es: {{counter}} is often plural ("vidas"), so do not make an adjective agree with it. Use "{{counter}} al inicio".
+    startingCounter: "Starting {{counter}}",
+  },
+  // The local board's Game sheet, opened from the game menu.
+  gameSheet: {
+    // Leaves this game for setup, where players and life are chosen.
+    newGame: "Start new game",
+    close: "Close game options",
   },
   turn: {
     // On the active player's turn chip, before their turn clock starts. Tapping starts it. Very short.

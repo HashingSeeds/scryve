@@ -2,13 +2,13 @@ import { render } from "@testing-library/react-native"
 import { ClipPath, Path } from "react-native-svg"
 
 import {
-  buildSoftCorners,
   buildSoftPolygonPath,
   GameMenuButtonShape,
   mixColorsInLinearLight,
   PENTAGON_BADGE_ANCHOR,
   softPolygonLength,
 } from "./GameMenuButtonShape"
+import { buildSoftCorners } from "./menuPentagon"
 
 const RED = "#FF0000"
 const BLUE = "#0000FF"

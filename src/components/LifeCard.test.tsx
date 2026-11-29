@@ -1,4 +1,4 @@
-import { StyleSheet } from "react-native"
+import { StyleSheet, type ViewStyle } from "react-native"
 import * as Haptics from "expo-haptics"
 import { act, fireEvent, render, within } from "@testing-library/react-native"
 import * as Reanimated from "react-native-reanimated"
@@ -38,8 +38,10 @@ import {
   seatIdentityPlacement,
 } from "./LifeCard"
 import { lifeControlTestId } from "./LifeControls"
+import { MENU_BUTTON_SIZE, menuCornerStep, pentagonReach } from "./menuPentagon"
 import { LIFE_TARGET_SIZE } from "./playerCardTypes"
 import { MARK_ART_BOUNDS } from "./PlayerMark"
+import { seatIdentityMetrics } from "./SeatIdentity"
 import { mockHardwareBack } from "../../test/support/hardwareBack"
 
 const commanderIds = [asPlayerId("player-1"), asPlayerId("player-2")]
@@ -73,6 +75,7 @@ function card(life: number, onChange = jest.fn()) {
 }
 
 const renderCard = (life: number) => render(card(life))
+const rowMiddle = (style: ViewStyle) => Number(style.bottom) + Number(style.height) / 2
 
 /** why: each lethal step of a damage ring is one arc of its path. */
 const arcsOf = (path: ReactTestInstance) => (path.props.d as string).split("M").length - 1
@@ -609,7 +612,7 @@ describe("LifeCard", () => {
   })
 
   it.each([false, true])(
-    "keeps the mark on the corner line under a taller name and status (compact %s)",
+    "centers a taller name and status on the mark, which keeps to the corner line (compact %s)",
     (compact) => {
       const view = render(
         <ThemeProvider initialContext="light">
@@ -626,9 +629,11 @@ describe("LifeCard", () => {
         </ThemeProvider>,
       )
 
-      expect(
-        StyleSheet.flatten(view.getByTestId("life-identity-row-seat-1").props.style).height,
-      ).toBe(compact ? 24 : 32)
+      const row = StyleSheet.flatten(view.getByTestId("life-identity-row-seat-1").props.style)
+      const { edge, icon } = seatIdentityMetrics(compact)
+      // why: the row stands tall enough for the name pill's text, so iOS keeps its descenders.
+      expect(row.height).toBeGreaterThan(icon)
+      expect(rowMiddle(row)).toBe(edge + icon / 2)
     },
   )
 
@@ -772,10 +777,8 @@ describe("LifeCard", () => {
 
     const row = StyleSheet.flatten(view.getByTestId("life-identity-row-seat-1").props.style)
     const bag = StyleSheet.flatten(view.getByTestId("seat-bag-seat-1").props.style)
-    expect(row.bottom).toBe(34)
-    expect((bag.bottom as number) + (bag.height as number) / 2).toBe(
-      34 + (row.height as number) / 2,
-    )
+    expect(rowMiddle(row)).toBe(34 + 16)
+    expect((bag.bottom as number) + (bag.height as number) / 2).toBe(34 + 16)
   })
 
   it("swaps the identity layer's sides before turning a sideways card", () => {
@@ -833,7 +836,8 @@ describe("LifeCard", () => {
       top: 70,
     })
     const corner = view.getByTestId("life-identity-row-seat-1")
-    expect(StyleSheet.flatten(corner.props.style)).toMatchObject({ left: 16, bottom: 16 })
+    expect(StyleSheet.flatten(corner.props.style)).toMatchObject({ left: 16 })
+    expect(rowMiddle(StyleSheet.flatten(corner.props.style))).toBe(16 + 16)
     // why: the name keeps its half-run cap.
     expect(StyleSheet.flatten(view.getByTestId("life-identity-seat-1").props.style)).toMatchObject({
       maxWidth: 340 / 2 - 16 - 16,
@@ -875,9 +879,12 @@ describe("LifeCard", () => {
       view.unmount()
       return { top: style.top, left: style.left }
     }
+    // why: the grid's cells sit its 4pt padding inside it, 16pt (12pt compact) in from the edge, and they clear the drawn pentagon.
+    const cellsClear = (depth: number) =>
+      menuCornerStep({ apex: "top", size: MENU_BUTTON_SIZE }, "topLeft", "top", "left", depth) - 4
     expect(strip()).toEqual({ top: 12, left: 12 })
-    expect(strip("topLeft")).toEqual({ top: 12, left: 12 + 40 })
-    expect(strip("topLeft", true)).toEqual({ top: 8, left: 8 + 35 })
+    expect(strip("topLeft")).toEqual({ top: 12, left: cellsClear(16) })
+    expect(strip("topLeft", true)).toEqual({ top: 8, left: cellsClear(12) })
   })
 
   it("lets the name run the whole row when no commander strip holds the far corner", () => {
@@ -918,6 +925,8 @@ describe("LifeCard", () => {
             players: commanderPlayers,
             incoming: { [commanderIds[1]]: 6 },
             onPressSword: jest.fn(),
+            // why: the testing library drops layout events on a disabled grid, so the grid takes taps here.
+            onOpenTable: jest.fn(),
           })}
           onChange={jest.fn()}
         />
@@ -926,7 +935,7 @@ describe("LifeCard", () => {
     // why: a short, wide seat whose grid reaches past the middle of the −'s end.
     const layout = { x: 12, y: 80, width: 70, height: 98 }
     fireEvent(view.getByTestId("commander-strip-seat-1"), "layout", { nativeEvent: { layout } })
-    fireEvent(view.getByTestId("commander-map-seat-1"), "layout", {
+    fireEvent(view.getByTestId("commander-grid-seat-1"), "layout", {
       nativeEvent: { layout: { ...layout, x: 0, y: 0 } },
     })
     fireEvent(view.getByTestId("life-control-zones"), "layout", {
@@ -1294,10 +1303,10 @@ describe("LifeCard", () => {
   })
 
   it.each([
-    { rotation: 0, menuCorner: "topLeft", top: 66, left: 44, right: 40 },
+    { rotation: 0, menuCorner: "topLeft", top: 66, left: 30, right: 40 },
     { rotation: 90, menuCorner: "topRight", top: 36, left: 70, right: 50 },
     { rotation: -90, menuCorner: "topLeft", top: 26, left: 50, right: 70 },
-    { rotation: 180, menuCorner: "bottomRight", top: 46, left: 44, right: 30 },
+    { rotation: 180, menuCorner: "bottomRight", top: 46, left: 40, right: 30 },
   ] as const)("keeps the $rotation° editor header clear of the menu and safe area", (entry) => {
     const view = render(
       <ThemeProvider initialContext="dark">
@@ -1396,7 +1405,11 @@ describe("LifeCard", () => {
     })
     fireEvent(view.getByTestId("life-seat-1-1"), "longPress")
     const title = StyleSheet.flatten(view.getByTestId("life-editor-title-seat-1").props.style)
-    expect(title.maxWidth).toBe(300 / 2 - 40 - 20 - 21)
+    const reach = pentagonReach({ apex: "top", size: MENU_BUTTON_SIZE }, "bottom", {
+      edge: "left",
+      depth: 16,
+    })
+    expect(title.maxWidth).toBe(300 / 2 - reach - 20 - 21)
   })
 
   const editorColorFor = (color: string) => mixColorsInLinearLight(color, "#000000", 0.82)

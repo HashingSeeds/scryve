@@ -59,6 +59,20 @@ describe("useLocalGame round clock", () => {
 })
 
 describe("useLocalGame persistence", () => {
+  it("renames a seat on a fresh board that no tap has saved yet", () => {
+    const repository = new LocalGameRepository(new MemoryStorage())
+    const initial = game()
+    const { result } = renderHook(() => useLocalGame(initial, repository))
+
+    let error: string | undefined
+    act(() => {
+      error = result.current.updatePlayer(initial.players[0].id, { name: "Lin" })
+    })
+    expect(error).toBeUndefined()
+    expect(result.current.game.players[0].name).toBe("Lin")
+    expect(repository.loadActiveGame()?.players[0].name).toBe("Lin")
+  })
+
   it("closes the first-player offer in the write that starts play, so clearing the change never reopens it", () => {
     const repository = new LocalGameRepository(new MemoryStorage())
     const initial = createLocalGame({

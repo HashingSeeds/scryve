@@ -5,6 +5,7 @@ import { ThemeProvider } from "@/theme/context"
 
 import Index from "../src/app/index"
 
+jest.mock("@/features/connected/ConnectedSetupSource", () => ({ ConnectedSetupSource: () => null }))
 jest.mock("@/features/game/localPersistence", () => {
   const actual = jest.requireActual("@/features/game/localPersistence")
   const { MemoryStorage: Storage } = jest.requireActual("./support/memoryStorage")

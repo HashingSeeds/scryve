@@ -1,4 +1,12 @@
-import { memo, useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react"
+import {
+  memo,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  type ComponentProps,
+  type ReactNode,
+} from "react"
 import type { LayoutRectangle, TextStyle, ViewStyle } from "react-native"
 import { StyleSheet, View } from "react-native"
 import Animated, {
@@ -18,10 +26,11 @@ import { accessibleForeground, contrastRatio } from "@/utils/colorContrast"
 import { structurallyEqual } from "@/utils/structurallyEqual"
 import { useReducedMotion } from "@/utils/useReducedMotion"
 
+import { BoardPressable } from "./BoardPressable"
 import { shadowReached, TAKEOVER_LAYERS, type CommanderFlood } from "./CommanderDamageCardControls"
 import { floodGap, type CommanderBoardSeat } from "./commanderDamageLayout"
-import { menuCornerStep } from "./GameRadialMenu"
 import { overlayTint } from "./LifeControls"
+import { menuCornerStep, MenuPentagonContext } from "./menuPentagon"
 import {
   cornerOffset,
   type LifeCardEdge,
@@ -58,6 +67,10 @@ export interface CommanderStripProps {
   foot?: { from?: number }
   attack?: CommanderStripAttack
   onBoundsChange?: (bounds: LayoutRectangle) => void
+  /** why: the Watch board draws the grid at its screen's scale and places it in its tile itself, outside any seat corner. */
+  standalone?: { cell: number }
+  /** why: tapping the grid opens the seat's commander damage table, except during an attack, when taps fall through to the hit target. The table puts its Close on `center`, the grid's center on the card. */
+  onPress?: (center: { x: number; y: number }) => void
 }
 
 /** why: while a commander attacks this seat, the strip stays over the shadow with that attacker's total lit and the rest faded, and taps fall through to the hit target. The look eases in as the shadow's edge reaches the strip and back out as it drains, so the card passes the attack on until its flood has drained. With no `wave` the look is fully on. */
@@ -75,20 +88,6 @@ export function commanderDamageDealers(
   return players.filter(({ id }) => id !== ownerPlayerId && (incoming[id] ?? 0) > 0)
 }
 
-export function commanderGridShown({
-  players,
-  ownerPlayerId,
-  incoming,
-  attacked,
-}: {
-  players: readonly CommanderBoardPlayer[]
-  ownerPlayerId: PlayerId
-  incoming: Record<PlayerId, number>
-  attacked: boolean
-}) {
-  return attacked || commanderDamageDealers(players, ownerPlayerId, incoming).length > 0
-}
-
 export function chipTotals(total: number, split?: readonly number[]) {
   const dealt = split?.filter((amount) => amount > 0) ?? []
   return dealt.length > 1 ? dealt : [total]
@@ -103,7 +102,7 @@ export function commanderDamageTier(total: number, lethal: number): CommanderDam
   return "calm"
 }
 
-/** why: the grid mirrors the board, one square per seat, in the corner opposite the seat's name; partners that have both dealt damage share their square, cut across. */
+/** why: the grid mirrors the board, one square per seat, in the corner opposite the seat's name, from the first turn. A seat that hasn't dealt damage here shows its mark, faint, until its first hit puts a number in its place; partners that have both dealt damage share their square, cut across. */
 export const CommanderStrip = memo(function CommanderStrip({
   seatNumber,
   identity,
@@ -122,218 +121,274 @@ export const CommanderStrip = memo(function CommanderStrip({
   foot,
   attack,
   onBoundsChange,
+  standalone,
+  onPress,
 }: CommanderStripProps) {
   const {
     themed,
     theme: { spacing },
   } = useAppTheme()
+  const pentagon = useContext(MenuPentagonContext)
   const [stripBounds, setStripBounds] = useState<LayoutRectangle | null>(null)
-  const [mapBounds, setMapBounds] = useState<LayoutRectangle | null>(null)
+  const [gridBounds, setGridBounds] = useState<LayoutRectangle | null>(null)
   useEffect(() => {
-    if (stripBounds && mapBounds) {
+    if (stripBounds && gridBounds) {
       onBoundsChange?.({
-        ...mapBounds,
-        x: stripBounds.x + mapBounds.x,
-        y: stripBounds.y + mapBounds.y,
+        ...gridBounds,
+        x: stripBounds.x + gridBounds.x,
+        y: stripBounds.y + gridBounds.y,
       })
     }
-  }, [stripBounds, mapBounds, onBoundsChange])
-  const cell = compact ? COMPACT_CELL_SIZE : CELL_SIZE
-  const pad = spacing.xxs
+  }, [stripBounds, gridBounds, onBoundsChange])
+  const cell = standalone?.cell ?? (compact ? COMPACT_CELL_SIZE : CELL_SIZE)
+  const scale = standalone ? standalone.cell / CELL_SIZE : 1
+  const pad = spacing.xxs * scale
+  const gap = standalone && { gap: spacing.xxxs * scale }
+  // why: the Watch board's last row starts at the left, so its grid's does too.
+  const rowStart = standalone && { justifyContent: "flex-start" as const }
   const turned: ViewStyle = { transform: [{ rotate: `${contentRotation}deg` }] }
   const dealt = commanderDamageDealers(players, ownerPlayerId, incoming)
   const boardRows = Array.from(new Set(seats.map(({ row }) => row)))
     .sort((a, b) => a - b)
     .map((row) => seats.filter((seat) => seat.row === row).sort((a, b) => a.column - b.column))
   const corner = (foot ? FOOT_CORNER : HEAD_CORNER)[contentRotation]
-  const offsets = stripEdge(corner, seatIdentityMetrics(compact).edge - pad, {
-    insets: contentInsets,
-    screenEdges,
-    from: foot?.from,
-    menu: foot ? 0 : menuCornerStep(menuCorner, corner[0], corner[1], compact),
-  })
+  const stripGap = seatIdentityMetrics(compact).edge - pad
+  // why: the cells sit `pad` inside the strip, so the cells, not the strip's padding, clear the pentagon.
+  const menuStep = foot
+    ? 0
+    : menuCornerStep(
+        pentagon,
+        menuCorner,
+        corner[0],
+        corner[1],
+        cornerOffset(stripGap, corner[0], corner[1], contentInsets, screenEdges) + pad,
+      ) - pad
+  const placed = standalone
+    ? undefined
+    : [
+        themed($strip),
+        stripEdge(corner, stripGap, {
+          insets: contentInsets,
+          screenEdges,
+          from: foot?.from,
+          menu: menuStep,
+        }),
+      ]
   const attackerId = attack?.attackerId
   const flood = attack?.flood
+  const center =
+    stripBounds && gridBounds
+      ? {
+          x: stripBounds.x + gridBounds.x + gridBounds.width / 2,
+          y: stripBounds.y + gridBounds.y + gridBounds.height / 2,
+        }
+      : undefined
   const lit: Lit = {
     attacked: !!attackerId,
     wave: attack?.wave,
     flood,
-    gap:
-      flood && stripBounds && mapBounds
-        ? floodGap(flood, {
-            x: stripBounds.x + mapBounds.x + mapBounds.width / 2,
-            y: stripBounds.y + mapBounds.y + mapBounds.height / 2,
-          })
-        : (flood?.discGap ?? 0),
+    gap: flood && center ? floodGap(flood, center) : (flood?.discGap ?? 0),
   }
-  // why: a grid shown only for this attack eases in with the shadow and out as it drains.
-  const attackOnly = dealt.length === 0
-  if (attackOnly && !attackerId) return null
   const attackerName = players.find(({ id }) => id === attackerId)?.name
   const chips = (playerId: PlayerId) => chipTotals(incoming[playerId] ?? 0, split?.[playerId])
-  const sources = formatList(
-    dealt.flatMap((player) =>
-      chips(player.id).map((amount) =>
-        translate("board:commander.amountFrom", { amount, name: player.name }),
-      ),
-    ),
-  )
+  const sources = dealt.length
+    ? formatList(
+        dealt.flatMap((player) =>
+          chips(player.id).map((amount, index) =>
+            translate(
+              index > 0 ? "board:commander.amountFromPartner" : "board:commander.amountFrom",
+              {
+                amount,
+                name: player.name,
+              },
+            ),
+          ),
+        ),
+      )
+    : translate("board:commander.none")
   const radius = Math.round(cell * CELL_RADIUS)
 
   return (
     <Animated.View
       testID={`commander-strip-seat-${seatNumber}`}
       onLayout={(event) => setStripBounds(event.nativeEvent.layout)}
-      pointerEvents="none"
+      pointerEvents={onPress && !attackerId ? "box-none" : "none"}
       style={[
-        themed($strip),
-        offsets,
+        placed,
         { flexDirection: stripDirection(contentRotation) },
         attackerId && $aboveShadow,
       ]}
     >
-      <Eased
-        testID={`commander-map-seat-${seatNumber}`}
-        onLayout={(event) => setMapBounds(event.nativeEvent.layout)}
+      <BoardPressable
+        testID={`commander-grid-seat-${seatNumber}`}
+        disabled={!onPress || !!attackerId}
         accessible={!attackerId}
+        accessibilityRole={onPress ? "button" : undefined}
         accessibilityLabel={
           attackerId
             ? undefined
             : translate("board:counters.seatItem", { identity, label: sources })
         }
-        lit={lit}
-        rest={attackOnly ? 0 : 1}
-        attacked={1}
-        style={[themed($map), { padding: pad }]}
+        accessibilityHint={onPress ? translate("board:commander.openTable") : undefined}
+        hitSlop={GRID_SLOP}
+        // why: measured here, not on the map inside it, so the grid's place in the strip counts; a reversed strip puts the grid at its far end.
+        onLayout={(event) => setGridBounds(event.nativeEvent.layout)}
+        onPress={onPress && center && (() => onPress(center))}
       >
-        {boardRows.map((row, rowIndex) => (
-          <View
-            key={rowIndex}
-            accessibilityElementsHidden={!attackerId}
-            importantForAccessibility={attackerId ? "auto" : "no-hide-descendants"}
-            style={themed($mapRow)}
-          >
-            {row.map(({ playerId }) => {
-              const playerIndex = players.findIndex(({ id }) => id === playerId)
-              const player = players[playerIndex]
-              if (!player) return null
-              const size = { width: cell, height: cell }
-              if (playerId === ownerPlayerId)
+        <View
+          testID={`commander-map-seat-${seatNumber}`}
+          style={[themed($map), { padding: pad }, gap]}
+        >
+          {boardRows.map((row, rowIndex) => (
+            <View
+              key={rowIndex}
+              accessibilityElementsHidden={!attackerId}
+              importantForAccessibility={attackerId ? "auto" : "no-hide-descendants"}
+              style={[themed($mapRow), gap, rowStart]}
+            >
+              {row.map(({ playerId }) => {
+                const playerIndex = players.findIndex(({ id }) => id === playerId)
+                const player = players[playerIndex]
+                if (!player) return null
+                const size = { width: cell, height: cell }
+                if (playerId === ownerPlayerId)
+                  return (
+                    <Eased
+                      key={playerId}
+                      testID={`commander-own-seat-${seatNumber}`}
+                      lit={lit}
+                      rest={OWN_OPACITY}
+                      attacked={FADED_OPACITY}
+                      style={[$cell, size]}
+                    >
+                      <PlayerMark
+                        seatNumber={playerIndex + 1}
+                        shape={player.shape}
+                        color={foreground}
+                        rotation={contentRotation}
+                        size={Math.round(cell * OWN_MARK_SCALE)}
+                      />
+                    </Eased>
+                  )
+                const attacking = playerId === attackerId
+                const totals = chips(playerId)
+                const partners = totals.length > 1
+                const half = partners ? (cell - HALF_GAP * scale) / 2 : cell
+                const halves = totals.map((total, index) => {
+                  const partner = index > 0
+                  const tier = commanderDamageTier(total, lethal)
+                  const filled = tier === "nearLethal"
+                  const rim = (tier === "calm" ? 1 : RIM_WIDTH) * scale
+                  const count = StyleSheet.flatten([
+                    themed(compact ? $compactCount : $count),
+                    partners && (compact ? $compactPartnerCount : $partnerCount),
+                    total > 99 && (compact ? $compactThreeDigits : $threeDigits),
+                  ])
+                  const ends = partners
+                    ? partner
+                      ? { borderBottomLeftRadius: radius, borderBottomRightRadius: radius }
+                      : { borderTopLeftRadius: radius, borderTopRightRadius: radius }
+                    : { borderRadius: radius }
+                  return (
+                    <View
+                      key={index}
+                      testID={`commander-pip-seat-${seatNumber}-${playerId}${partner ? "-partner" : ""}`}
+                      accessible={attacking}
+                      accessibilityLabel={
+                        attacking
+                          ? translate("board:commander.totalFrom", {
+                              damage: total,
+                              name: attackerName,
+                            })
+                          : undefined
+                      }
+                      style={[
+                        $half,
+                        ends,
+                        {
+                          height: half,
+                          borderWidth: rim,
+                          borderColor:
+                            tier === "calm" ? overlayTint(foreground, RIM_ALPHA) : foreground,
+                          backgroundColor: filled ? foreground : player.color,
+                        },
+                        partners && (partner ? $cutTop : $cutBottom),
+                      ]}
+                    >
+                      {total === 0 ? (
+                        <PlayerMark
+                          seatNumber={playerIndex + 1}
+                          shape={player.shape}
+                          color={accessibleForeground(player.color)}
+                          size={Math.round(cell * EMPTY_MARK_SCALE)}
+                        />
+                      ) : (
+                        <Text
+                          testID={
+                            attacking
+                              ? `commander-total-seat-${seatNumber}${partner ? "-partner" : ""}`
+                              : undefined
+                          }
+                          text={total}
+                          weight="bold"
+                          maxFontSizeMultiplier={1}
+                          style={[
+                            count,
+                            standalone && {
+                              fontSize: (count.fontSize ?? 0) * scale,
+                              lineHeight: (count.lineHeight ?? 0) * scale,
+                            },
+                            {
+                              color: !filled
+                                ? accessibleForeground(player.color)
+                                : contrastRatio(player.color, foreground) >= FILLED_COUNT_CONTRAST
+                                  ? player.color
+                                  : accessibleForeground(foreground),
+                            },
+                          ]}
+                        />
+                      )}
+                    </View>
+                  )
+                })
+                const square = (
+                  <View style={[size, partners && { gap: HALF_GAP * scale }, turned]}>
+                    {halves}
+                  </View>
+                )
                 return (
                   <Eased
                     key={playerId}
-                    testID={`commander-own-seat-${seatNumber}`}
+                    testID={`commander-cell-seat-${seatNumber}-${playerId}`}
                     lit={lit}
-                    rest={OWN_OPACITY}
-                    attacked={FADED_OPACITY}
-                    style={[$cell, size]}
+                    rest={totals[0] === 0 ? EMPTY_OPACITY : 1}
+                    attacked={attacking ? 1 : FADED_OPACITY}
+                    style={size}
                   >
-                    <PlayerMark
-                      seatNumber={playerIndex + 1}
-                      shape={player.shape}
-                      color={foreground}
-                      rotation={contentRotation}
-                      size={Math.round(cell * OWN_MARK_SCALE)}
-                    />
+                    {attacking ? (
+                      <>
+                        <Eased
+                          testID={`commander-lit-seat-${seatNumber}`}
+                          lit={lit}
+                          rest={0}
+                          attacked={1}
+                          style={[
+                            $litRing,
+                            { borderRadius: radius + LIT_GAP, borderColor: foreground },
+                          ]}
+                        />
+                        <Pop value={totals.reduce((sum, total) => sum + total, 0)}>{square}</Pop>
+                      </>
+                    ) : (
+                      square
+                    )}
                   </Eased>
                 )
-              const attacking = playerId === attackerId
-              const totals = chips(playerId)
-              const partners = totals.length > 1
-              const half = partners ? (cell - HALF_GAP) / 2 : cell
-              const halves = totals.map((total, index) => {
-                const partner = index > 0
-                const tier = commanderDamageTier(total, lethal)
-                const filled = tier === "nearLethal"
-                const rim = tier === "calm" ? 1 : RIM_WIDTH
-                const ends = partners
-                  ? partner
-                    ? { borderBottomLeftRadius: radius, borderBottomRightRadius: radius }
-                    : { borderTopLeftRadius: radius, borderTopRightRadius: radius }
-                  : { borderRadius: radius }
-                return (
-                  <View
-                    key={index}
-                    testID={`commander-pip-seat-${seatNumber}-${playerId}${partner ? "-partner" : ""}`}
-                    accessible={attacking}
-                    accessibilityLabel={
-                      attacking
-                        ? translate("board:commander.totalFrom", {
-                            damage: total,
-                            name: attackerName,
-                          })
-                        : undefined
-                    }
-                    style={[
-                      $half,
-                      ends,
-                      {
-                        height: half,
-                        borderWidth: rim,
-                        borderColor:
-                          tier === "calm" ? overlayTint(foreground, RIM_ALPHA) : foreground,
-                        backgroundColor: filled ? foreground : player.color,
-                      },
-                      partners && (partner ? $cutTop : $cutBottom),
-                    ]}
-                  >
-                    <Text
-                      testID={
-                        attacking
-                          ? `commander-total-seat-${seatNumber}${partner ? "-partner" : ""}`
-                          : undefined
-                      }
-                      text={total}
-                      weight="bold"
-                      maxFontSizeMultiplier={1}
-                      style={[
-                        themed(compact ? $compactCount : $count),
-                        partners && (compact ? $compactPartnerCount : $partnerCount),
-                        {
-                          color: !filled
-                            ? accessibleForeground(player.color)
-                            : contrastRatio(player.color, foreground) >= FILLED_COUNT_CONTRAST
-                              ? player.color
-                              : accessibleForeground(foreground),
-                        },
-                        total > 99 && (compact ? $compactThreeDigits : $threeDigits),
-                      ]}
-                    />
-                  </View>
-                )
-              })
-              const square = <View style={[size, partners && $partners, turned]}>{halves}</View>
-              return (
-                <Eased
-                  key={playerId}
-                  lit={lit}
-                  rest={1}
-                  attacked={attacking ? 1 : FADED_OPACITY}
-                  style={size}
-                >
-                  {attacking ? (
-                    <>
-                      <Eased
-                        testID={`commander-lit-seat-${seatNumber}`}
-                        lit={lit}
-                        rest={0}
-                        attacked={1}
-                        style={[
-                          $litRing,
-                          { borderRadius: radius + LIT_GAP, borderColor: foreground },
-                        ]}
-                      />
-                      <Pop value={totals.reduce((sum, total) => sum + total, 0)}>{square}</Pop>
-                    </>
-                  ) : (
-                    square
-                  )}
-                </Eased>
-              )
-            })}
-          </View>
-        ))}
-      </Eased>
+              })}
+            </View>
+          ))}
+        </View>
+      </BoardPressable>
     </Animated.View>
   )
 }, structurallyEqual)
@@ -428,7 +483,7 @@ function stripEdge(
       from === undefined
         ? cornerOffset(gap, edge, side, insets, screenEdges)
         : gap + (insets?.[edge] ?? 0),
-    [side]: from ?? cornerOffset(gap, side, edge, insets, screenEdges) + menu,
+    [side]: from ?? Math.max(cornerOffset(gap, side, edge, insets, screenEdges), menu),
     [end]: gap + (insets?.[end] ?? 0),
   }
 }
@@ -452,7 +507,6 @@ const $mapRow: ThemedStyle<ViewStyle> = ({ spacing }) => ({
 
 const $cell: ViewStyle = { alignItems: "center", justifyContent: "center" }
 const $half: ViewStyle = { alignItems: "center", justifyContent: "center", overflow: "hidden" }
-const $partners: ViewStyle = { gap: 1 }
 // why: a partner half has no rim along the cut, so the pair reads as one square.
 const $cutTop: ViewStyle = { borderTopWidth: 0 }
 const $cutBottom: ViewStyle = { borderBottomWidth: 0 }
@@ -495,4 +549,8 @@ const OWN_MARK_SCALE = 1.5
 const NEAR_LETHAL_MARGIN = 5
 const FILLED_COUNT_CONTRAST = 4.5
 const FADED_OPACITY = 0.3
+// why: before a seat's first hit its square holds its mark, faint, so the grid reads as the table without competing with real totals.
+const EMPTY_OPACITY = 0.4
+const EMPTY_MARK_SCALE = 1.1
+const GRID_SLOP = 8
 const $aboveShadow: ViewStyle = { zIndex: TAKEOVER_LAYERS.controls }

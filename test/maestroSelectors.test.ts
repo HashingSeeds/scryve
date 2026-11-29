@@ -9,6 +9,7 @@ import { ThemeProvider } from "@/theme/context"
 
 import Index from "../src/app/index"
 
+jest.mock("@/features/connected/ConnectedSetupSource", () => ({ ConnectedSetupSource: () => null }))
 jest.mock("expo-router", () => ({
   router: { push: jest.fn(), replace: jest.fn(), back: jest.fn() },
   useLocalSearchParams: () => ({}),
@@ -32,10 +33,9 @@ describe("shipping Maestro selectors", () => {
     rememberMountedIds()
     fireEvent.press(view.getByTestId("game-menu-button"))
     rememberMountedIds()
-    fireEvent.press(view.getByTestId("utility-menu-button"))
+    fireEvent.press(view.getByTestId("setup-button"))
     rememberMountedIds()
-    fireEvent.press(view.getByTestId("utility-menu-backdrop"))
-    fireEvent.press(view.getByTestId("game-menu-button"))
+    fireEvent.press(view.getByTestId("game-sheet-backdrop"))
     fireEvent(view.getByTestId("life-seat-1--1"), "longPress")
     rememberMountedIds()
     fireEvent.press(view.getByTestId("life-editor-step-1--5"))

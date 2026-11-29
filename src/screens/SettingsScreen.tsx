@@ -1,7 +1,7 @@
-import { useState } from "react"
-import type { TextStyle, ViewStyle } from "react-native"
+import { createContext, type ReactNode, useContext, useRef, useState } from "react"
+import type { StyleProp, TextStyle, ViewStyle } from "react-native"
 import { Platform, ScrollView, View } from "react-native"
-import * as Application from "expo-application"
+import type { KeyboardAwareScrollViewRef } from "react-native-keyboard-controller"
 
 import { ChoiceButton } from "@/components/ChoiceButton"
 import { ListItem } from "@/components/ListItem"
@@ -15,18 +15,16 @@ import { MAX_PLAYERS, MIN_PLAYERS } from "@/features/game/domain"
 import { GameTypeList } from "@/features/game/GameTypeList"
 import { gameTypeDetail, gameTypeId, newGameTypes, type GameType } from "@/features/game/gameTypes"
 import type { LocalSettings, ThemePreference } from "@/features/game/localPersistence"
-import {
-  counterLabel,
-  defaultStartingLife,
-  playFormatLabel,
-  playSystemRules,
-  playSystemShortLabel,
-} from "@/features/game/playSystems"
+import { counterLabel, defaultStartingLife, playSystemRules } from "@/features/game/playSystems"
 import { RENEWAL_REMINDER_DAYS, type PushKind } from "@/features/notifications/prefs"
-import { copyDebugInfo, readAppInfo } from "@/features/updates/appInfo"
+import {
+  defaultGameLabel,
+  type SettingsItemId,
+  versionSummary,
+} from "@/features/settings/settingsItems"
+import { copyDebugInfo } from "@/features/updates/appInfo"
 import { prereleaseBuild } from "@/features/updates/appUpdate"
 import { AppUpdateStatus } from "@/features/updates/AppUpdateStatus"
-import { joinParts } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
 import type { ThemedStyle } from "@/theme/types"
@@ -40,15 +38,32 @@ const THEMES: ThemePreference[] = ["system", "light", "dark"]
 
 type CopyStatus = "idle" | "copied" | "failed"
 
-function defaultGameLabel({ defaultSystem, defaultFormat }: LocalSettings) {
-  if (!defaultSystem) return translate("systems:noSystem")
-  const system = playSystemShortLabel(defaultSystem)
-  return defaultFormat ? joinParts([playFormatLabel(defaultSystem, defaultFormat), system]) : system
-}
+const ScrollToItem = createContext<((item: SettingsItemId, view: View) => void) | undefined>(
+  undefined,
+)
 
-function versionSummary() {
-  const { version, build } = readAppInfo()
-  return Application.nativeBuildVersion ? `${version} (${build})` : version
+/** why: marks where a setting starts, so a search result can open Settings scrolled to it. */
+function SettingsAnchor({
+  id,
+  style,
+  children,
+}: {
+  id: SettingsItemId
+  style?: StyleProp<ViewStyle>
+  children: ReactNode
+}) {
+  const scrollTo = useContext(ScrollToItem)
+  const view = useRef<View>(null)
+  return (
+    <View
+      ref={view}
+      testID={`settings-item-${id}`}
+      style={style}
+      onLayout={scrollTo ? () => view.current && scrollTo(id, view.current) : undefined}
+    >
+      {children}
+    </View>
+  )
 }
 
 export interface SettingsScreenProps {
@@ -58,6 +73,7 @@ export interface SettingsScreenProps {
   onOpenAbout: () => void
   onOpenAppIcon?: () => void
   onOpenBlockedPlayers?: () => void
+  initialItem?: SettingsItemId
   notifications?: {
     feedbackReplies: boolean
     renewalReminders?: boolean
@@ -72,9 +88,23 @@ export function SettingsScreen({
   onOpenAbout,
   onOpenAppIcon,
   onOpenBlockedPlayers,
+  initialItem,
   notifications,
 }: SettingsScreenProps) {
-  const { themed } = useAppTheme()
+  const {
+    themed,
+    theme: { spacing },
+  } = useAppTheme()
+  const scroll = useRef<KeyboardAwareScrollViewRef>(null)
+  const [scrolledTo, setScrolledTo] = useState(!initialItem)
+  const scrollTo = (item: SettingsItemId, view: View) => {
+    const content = scroll.current?.getInnerViewRef()
+    if (item !== initialItem || !content) return
+    setScrolledTo(true)
+    view.measureLayout(content, (_x, y) =>
+      scroll.current?.scrollTo({ y: Math.max(0, y - spacing.md), animated: false }),
+    )
+  }
   const [settings, setSettings] = useState(initialSettings)
   const [choosingGame, setChoosingGame] = useState(false)
   const [copyStatus, setCopyStatus] = useState<CopyStatus>("idle")
@@ -130,201 +160,240 @@ export function SettingsScreen({
     : gameTypeId(undefined)
   const counter = playSystemRules(settings.defaultSystem).counter
   return (
-    <SettingsPage titleTx="account:settings.title" onBack={onBack} scrollTestID="settings-scroll">
-      <AppUpdateStatus />
-      <Text tx="account:settings.localDefaults" preset="subheading" accessibilityRole="header" />
-      <SettingsRow
-        testID="default-game"
-        tx="account:settings.game"
-        value={defaultGameLabel(settings)}
-        topSeparator
-        onPress={() => setChoosingGame(true)}
-      />
-      <View style={themed($valueGrid)}>
-        <View style={themed($playerValue)}>
-          <ValueField
-            testID="default-player-count"
-            label={translate("account:settings.players")}
-            value={settings.defaultPlayerCount}
-            min={MIN_PLAYERS}
-            max={MAX_PLAYERS}
-            onChange={(defaultPlayerCount) =>
-              update({ defaultPlayerCount, ...followDefaultLife({ defaultPlayerCount }) })
-            }
+    <SettingsPage
+      titleTx="account:settings.title"
+      onBack={onBack}
+      scrollTestID="settings-scroll"
+      scrollRef={scroll}
+    >
+      <ScrollToItem.Provider value={scrolledTo ? undefined : scrollTo}>
+        <AppUpdateStatus />
+        <Text tx="account:settings.localDefaults" preset="subheading" accessibilityRole="header" />
+        <SettingsAnchor id="game">
+          <SettingsRow
+            testID="default-game"
+            tx="account:settings.game"
+            value={defaultGameLabel(settings)}
+            topSeparator
+            onPress={() => setChoosingGame(true)}
           />
-        </View>
-        <View style={themed($counterValue)}>
-          <ValueField
-            testID="default-starting-life"
-            label={counterLabel(settings.defaultSystem)}
-            value={settings.defaultStartingLife}
-            min={startingValueRange(settings.defaultSystem).min}
-            max={counter.maxStartingValue}
-            step={counter.tapStep}
-            longStep={counter.longPressStep ?? 10}
-            onChange={(defaultStartingLife) => update({ defaultStartingLife })}
-          />
-        </View>
-      </View>
-      <Text tx="account:settings.general" preset="subheading" accessibilityRole="header" />
-      <Text tx="account:settings.openScryveTo" style={themed($label)} />
-      <View style={themed($row)}>
-        {LAUNCH_DESTINATIONS.map((destination) => (
-          <ChoiceButton
-            key={destination}
-            compact
-            testID={`launch-destination-${destination}`}
-            tx={`account:settings.launchDestination.${destination}`}
-            selected={settings.launchDestination === destination}
-            style={themed($choice)}
-            onPress={() => update({ launchDestination: destination })}
-          />
-        ))}
-      </View>
-      {Platform.OS === "web" ? null : (
-        <Switch
-          testID="haptics-switch"
-          labelTx="account:settings.haptics.label"
-          value={settings.hapticsEnabled}
-          onValueChange={(value) => update({ hapticsEnabled: value })}
-        />
-      )}
-      <Switch
-        testID="turns-switch"
-        labelTx="account:settings.turns.label"
-        helperTx="account:settings.turns.helper"
-        value={settings.turnTab === true}
-        onValueChange={(value) => update({ turnTab: value || undefined })}
-      />
-      <Text tx="account:settings.appearance" preset="subheading" accessibilityRole="header" />
-      <Text tx="account:settings.theme.heading" style={themed($label)} />
-      <View style={themed($row)}>
-        {THEMES.map((theme) => (
-          <ChoiceButton
-            key={theme}
-            compact
-            tx={`account:settings.theme.${theme}`}
-            selected={settings.themePreference === theme}
-            style={themed($choice)}
-            onPress={() => update({ themePreference: theme })}
-          />
-        ))}
-      </View>
-      {onOpenAppIcon ? (
-        <SettingsRow
-          testID="settings-app-icon"
-          tx="account:settings.appIcon.heading"
-          topSeparator
-          onPress={onOpenAppIcon}
-        />
-      ) : null}
-      {notifications ? (
-        <>
-          <Text
-            tx="account:settings.notifications.heading"
-            preset="subheading"
-            accessibilityRole="header"
-          />
-          <Switch
-            testID="notify-feedback-switch"
-            labelTx="account:settings.notifications.feedbackReplies"
-            helperTx="account:settings.notifications.feedbackRepliesHelper"
-            value={notifications.feedbackReplies}
-            onValueChange={(on) => notifications.onChange("feedbackReplies", on)}
-          />
-          {notifications.renewalReminders !== undefined ? (
-            <Switch
-              testID="notify-renewal-switch"
-              labelTx="account:settings.notifications.renewalReminders"
-              helperTx="account:settings.notifications.renewalRemindersHelper"
-              helperTxOptions={{ count: RENEWAL_REMINDER_DAYS }}
-              value={notifications.renewalReminders}
-              onValueChange={(on) => notifications.onChange("renewalReminders", on)}
+        </SettingsAnchor>
+        <View style={themed($valueGrid)}>
+          <SettingsAnchor id="players" style={themed($playerValue)}>
+            <ValueField
+              testID="default-player-count"
+              label={translate("account:settings.players")}
+              value={settings.defaultPlayerCount}
+              min={MIN_PLAYERS}
+              max={MAX_PLAYERS}
+              onChange={(defaultPlayerCount) =>
+                update({ defaultPlayerCount, ...followDefaultLife({ defaultPlayerCount }) })
+              }
             />
-          ) : null}
-        </>
-      ) : null}
-      <Text tx="account:settings.privacy.heading" preset="subheading" accessibilityRole="header" />
-      <Switch
-        testID="analytics-switch"
-        disabled={!analyticsConfigured() && !sharing}
-        labelTx="account:shareUsage"
-        helperTx="account:settings.privacy.shareUsageHelper"
-        value={sharing}
-        onValueChange={(value) => {
-          const saved = setAnalyticsEnabled(value)
-          setSharing(analyticsEnabled())
-          setAnalyticsError(saved ? "" : translate("account:settings.privacy.saveFailed"))
-        }}
-      />
-      {!analyticsConfigured() ? <Text size="xs" tx="account:settings.privacy.unavailable" /> : null}
-      {analyticsError ? <Text accessibilityRole="alert" size="xs" text={analyticsError} /> : null}
-      {prereleaseBuild() ? (
-        <Switch
-          testID="store-links-switch"
-          labelTx="account:settings.privacy.storeLinks"
-          helperTx="account:settings.privacy.storeLinksHelper"
-          value={storeLinks}
-          onValueChange={(value) => {
-            setAffiliateLinksEnabled(value)
-            setStoreLinks(value)
-          }}
-        />
-      ) : null}
-      {onOpenBlockedPlayers ? (
-        <SettingsRow
-          testID="settings-blocked-players"
-          tx="connected:blockedPlayers.title"
-          topSeparator
-          onPress={onOpenBlockedPlayers}
-        />
-      ) : null}
-      <Text tx="account:settings.about" preset="subheading" accessibilityRole="header" />
-      <View>
-        <SettingsRow
-          testID="settings-about"
-          tx="account:settings.version"
-          value={versionSummary()}
-          topSeparator
-          onPress={onOpenAbout}
-        />
-        <ListItem
-          testID="copy-debug-info-button"
-          tx={
-            copyStatus === "copied" ? "account:settings.copied" : "account:settings.copyDebugInfo"
-          }
-          bottomSeparator
-          onPress={async () => setCopyStatus((await copyDebugInfo()) ? "copied" : "failed")}
-        />
-        {copyStatus === "failed" ? (
-          <Text tx="account:settings.copyFailed" size="sm" accessibilityLiveRegion="polite" />
-        ) : null}
-      </View>
-      <Switch
-        testID="sync-stats-switch"
-        labelTx="account:settings.syncStats.label"
-        helperTx="account:settings.syncStats.helper"
-        value={settings.syncStats ?? false}
-        onValueChange={(value) => update({ syncStats: value })}
-      />
-      <Sheet
-        visible={choosingGame}
-        onClose={() => setChoosingGame(false)}
-        testID="default-game-dialog"
-      >
-        <ScrollView
-          style={themed($sheetScroll)}
-          contentContainerStyle={themed([$sheetScrollContent, $gameChoices])}
-        >
-          <Text tx="account:settings.chooseGame" preset="subheading" accessibilityRole="header" />
-          <GameTypeList
-            types={gameTypes}
-            selectedId={selectedGameTypeId}
-            detail={(type) => gameTypeDetail(type, settings.defaultPlayerCount)}
-            onChoose={selectGameType}
+          </SettingsAnchor>
+          <SettingsAnchor id="startingLife" style={themed($counterValue)}>
+            <ValueField
+              testID="default-starting-life"
+              label={counterLabel(settings.defaultSystem)}
+              value={settings.defaultStartingLife}
+              min={startingValueRange(settings.defaultSystem).min}
+              max={counter.maxStartingValue}
+              step={counter.tapStep}
+              longStep={counter.longPressStep ?? 10}
+              onChange={(defaultStartingLife) => update({ defaultStartingLife })}
+            />
+          </SettingsAnchor>
+        </View>
+        <Text tx="account:settings.general" preset="subheading" accessibilityRole="header" />
+        <SettingsAnchor id="openTo">
+          <Text tx="account:settings.openScryveTo" style={themed($label)} />
+        </SettingsAnchor>
+        <View style={themed($row)}>
+          {LAUNCH_DESTINATIONS.map((destination) => (
+            <ChoiceButton
+              key={destination}
+              compact
+              testID={`launch-destination-${destination}`}
+              tx={`account:settings.launchDestination.${destination}`}
+              selected={settings.launchDestination === destination}
+              style={themed($choice)}
+              onPress={() => update({ launchDestination: destination })}
+            />
+          ))}
+        </View>
+        {Platform.OS === "web" ? null : (
+          <SettingsAnchor id="haptics">
+            <Switch
+              testID="haptics-switch"
+              labelTx="account:settings.haptics.label"
+              value={settings.hapticsEnabled}
+              onValueChange={(value) => update({ hapticsEnabled: value })}
+            />
+          </SettingsAnchor>
+        )}
+        <SettingsAnchor id="turns">
+          <Switch
+            testID="turns-switch"
+            labelTx="account:settings.turns.label"
+            helperTx="account:settings.turns.helper"
+            value={settings.turnTab === true}
+            onValueChange={(value) => update({ turnTab: value || undefined })}
           />
-        </ScrollView>
-      </Sheet>
+        </SettingsAnchor>
+        <Text tx="account:settings.appearance" preset="subheading" accessibilityRole="header" />
+        <SettingsAnchor id="theme">
+          <Text tx="account:settings.theme.heading" style={themed($label)} />
+        </SettingsAnchor>
+        <View style={themed($row)}>
+          {THEMES.map((theme) => (
+            <ChoiceButton
+              key={theme}
+              compact
+              tx={`account:settings.theme.${theme}`}
+              selected={settings.themePreference === theme}
+              style={themed($choice)}
+              onPress={() => update({ themePreference: theme })}
+            />
+          ))}
+        </View>
+        {onOpenAppIcon ? (
+          <SettingsAnchor id="appIcon">
+            <SettingsRow
+              testID="settings-app-icon"
+              tx="account:settings.appIcon.heading"
+              topSeparator
+              onPress={onOpenAppIcon}
+            />
+          </SettingsAnchor>
+        ) : null}
+        {notifications ? (
+          <>
+            <Text
+              tx="account:settings.notifications.heading"
+              preset="subheading"
+              accessibilityRole="header"
+            />
+            <SettingsAnchor id="feedbackReplies">
+              <Switch
+                testID="notify-feedback-switch"
+                labelTx="account:settings.notifications.feedbackReplies"
+                helperTx="account:settings.notifications.feedbackRepliesHelper"
+                value={notifications.feedbackReplies}
+                onValueChange={(on) => notifications.onChange("feedbackReplies", on)}
+              />
+            </SettingsAnchor>
+            {notifications.renewalReminders !== undefined ? (
+              <SettingsAnchor id="renewalReminders">
+                <Switch
+                  testID="notify-renewal-switch"
+                  labelTx="account:settings.notifications.renewalReminders"
+                  helperTx="account:settings.notifications.renewalRemindersHelper"
+                  helperTxOptions={{ count: RENEWAL_REMINDER_DAYS }}
+                  value={notifications.renewalReminders}
+                  onValueChange={(on) => notifications.onChange("renewalReminders", on)}
+                />
+              </SettingsAnchor>
+            ) : null}
+          </>
+        ) : null}
+        <Text
+          tx="account:settings.privacy.heading"
+          preset="subheading"
+          accessibilityRole="header"
+        />
+        <SettingsAnchor id="shareUsage">
+          <Switch
+            testID="analytics-switch"
+            disabled={!analyticsConfigured() && !sharing}
+            labelTx="account:shareUsage"
+            helperTx="account:settings.privacy.shareUsageHelper"
+            value={sharing}
+            onValueChange={(value) => {
+              const saved = setAnalyticsEnabled(value)
+              setSharing(analyticsEnabled())
+              setAnalyticsError(saved ? "" : translate("account:settings.privacy.saveFailed"))
+            }}
+          />
+        </SettingsAnchor>
+        {!analyticsConfigured() ? (
+          <Text size="xs" tx="account:settings.privacy.unavailable" />
+        ) : null}
+        {analyticsError ? <Text accessibilityRole="alert" size="xs" text={analyticsError} /> : null}
+        {prereleaseBuild() ? (
+          <SettingsAnchor id="storeLinks">
+            <Switch
+              testID="store-links-switch"
+              labelTx="account:settings.privacy.storeLinks"
+              helperTx="account:settings.privacy.storeLinksHelper"
+              value={storeLinks}
+              onValueChange={(value) => {
+                setAffiliateLinksEnabled(value)
+                setStoreLinks(value)
+              }}
+            />
+          </SettingsAnchor>
+        ) : null}
+        {onOpenBlockedPlayers ? (
+          <SettingsAnchor id="blockedPlayers">
+            <SettingsRow
+              testID="settings-blocked-players"
+              tx="connected:blockedPlayers.title"
+              topSeparator
+              onPress={onOpenBlockedPlayers}
+            />
+          </SettingsAnchor>
+        ) : null}
+        <Text tx="account:settings.about" preset="subheading" accessibilityRole="header" />
+        <View>
+          <SettingsAnchor id="version">
+            <SettingsRow
+              testID="settings-about"
+              tx="account:settings.version"
+              value={versionSummary()}
+              topSeparator
+              onPress={onOpenAbout}
+            />
+          </SettingsAnchor>
+          <ListItem
+            testID="copy-debug-info-button"
+            tx={
+              copyStatus === "copied" ? "account:settings.copied" : "account:settings.copyDebugInfo"
+            }
+            bottomSeparator
+            onPress={async () => setCopyStatus((await copyDebugInfo()) ? "copied" : "failed")}
+          />
+          {copyStatus === "failed" ? (
+            <Text tx="account:settings.copyFailed" size="sm" accessibilityLiveRegion="polite" />
+          ) : null}
+        </View>
+        <SettingsAnchor id="syncStats">
+          <Switch
+            testID="sync-stats-switch"
+            labelTx="account:settings.syncStats.label"
+            helperTx="account:settings.syncStats.helper"
+            value={settings.syncStats ?? false}
+            onValueChange={(value) => update({ syncStats: value })}
+          />
+        </SettingsAnchor>
+        <Sheet
+          visible={choosingGame}
+          onClose={() => setChoosingGame(false)}
+          testID="default-game-dialog"
+        >
+          <ScrollView
+            style={themed($sheetScroll)}
+            contentContainerStyle={themed([$sheetScrollContent, $gameChoices])}
+          >
+            <Text tx="account:settings.chooseGame" preset="subheading" accessibilityRole="header" />
+            <GameTypeList
+              types={gameTypes}
+              selectedId={selectedGameTypeId}
+              detail={(type) => gameTypeDetail(type, settings.defaultPlayerCount)}
+              onChoose={selectGameType}
+            />
+          </ScrollView>
+        </Sheet>
+      </ScrollToItem.Provider>
     </SettingsPage>
   )
 }

@@ -17,12 +17,12 @@ import type { ThemedStyle } from "@/theme/types"
 const openNearbyLobby = () => router.push("/lan")
 
 export default function JoinRoute() {
-  const { code } = useLocalSearchParams<{ code?: string }>()
+  const { code, seat } = useLocalSearchParams<{ code?: string; seat?: string }>()
   // why: a warm invite link changes the code without remounting this route, and both code fields start from it.
-  return <Join key={code} code={code} />
+  return <Join key={`${code}:${seat}`} code={code} seat={seat ? Number(seat) : undefined} />
 }
 
-function Join({ code }: { code?: string }) {
+function Join({ code, seat }: { code?: string; seat?: number }) {
   const { configured } = useAuthAccess()
   const [typed, setTyped] = useState(code)
   if (!configured && lanPlayAvailable()) return <NearbyOnlyJoin code={code} />
@@ -30,8 +30,12 @@ function Join({ code }: { code?: string }) {
     <CloudScreen multiplayer onBack={() => router.dismissTo("/")}>
       {(access) => (
         <JoinConnectedScreen
-          access={access}
+          // why: nearby games need no account, so a signed-out guest sees Join, and sign-in waits until a code no nearby game matched is joined.
+          access={
+            access.signedIn ? access : { ...access, message: undefined, actionLabel: undefined }
+          }
           initialCode={code}
+          initialSeat={seat}
           onCodeChange={setTyped}
           nearby={<NearbyGameList code={typed} onJoin={openNearbyLobby} />}
           onBack={() => router.back()}

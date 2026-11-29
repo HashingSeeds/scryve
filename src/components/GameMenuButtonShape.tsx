@@ -10,12 +10,21 @@ import Animated, {
 } from "react-native-reanimated"
 import Svg, { ClipPath, Defs, G, LinearGradient, Path, Stop } from "react-native-svg"
 
-const PENTAGON_SIDES = 5
-const PENTAGON_VIEWBOX = 100
+import {
+  buildSoftCorners,
+  PENTAGON_CORNER_RADIUS,
+  PENTAGON_CORNERS,
+  PENTAGON_RADIUS,
+  PENTAGON_SIDES,
+  PENTAGON_STROKE_WIDTH,
+  PENTAGON_VIEWBOX,
+  towards,
+  type Point,
+  type SoftCorner,
+} from "./menuPentagon"
+
 const PENTAGON_CENTER = PENTAGON_VIEWBOX / 2
-const PENTAGON_RADIUS = 46
 export const PENTAGON_RADIUS_SHARE = PENTAGON_RADIUS / PENTAGON_VIEWBOX
-const PENTAGON_STROKE_WIDTH = 7
 const HAIRLINE_STROKE_WIDTH = 1.4
 
 const KEYSTONE_II_FACE = {
@@ -27,46 +36,8 @@ const KEYSTONE_II_BEVEL = { shade: 0.48, light: 0.4 } as const
 const BEVEL_SHADE_STROKE_WIDTH = 6.5
 const BEVEL_LIGHT_STROKE_WIDTH = 5.5
 
-interface Point {
-  x: number
-  y: number
-}
-
-interface SoftCorner {
-  enter: Point
-  tip: Point
-  exit: Point
-}
-
 function formatPoint({ x, y }: Point): string {
   return `${x.toFixed(2)},${y.toFixed(2)}`
-}
-
-function towards(from: Point, to: Point, share: number): Point {
-  return { x: from.x + (to.x - from.x) * share, y: from.y + (to.y - from.y) * share }
-}
-
-export function buildSoftCorners(input: {
-  sides: number
-  center: number
-  radius: number
-  cornerRadius: number
-}): SoftCorner[] {
-  const pointingUp = -Math.PI / 2
-  const tips = Array.from({ length: input.sides }, (_, corner) => {
-    const angle = pointingUp + (Math.PI * 2 * corner) / input.sides
-    return {
-      x: input.center + input.radius * Math.cos(angle),
-      y: input.center + input.radius * Math.sin(angle),
-    }
-  })
-  const sideLength = 2 * input.radius * Math.sin(Math.PI / input.sides)
-  const share = Math.min(input.cornerRadius / sideLength, 0.45)
-  return tips.map((tip, corner) => ({
-    enter: towards(tip, tips[(corner + input.sides - 1) % input.sides], share),
-    tip,
-    exit: towards(tip, tips[(corner + 1) % input.sides], share),
-  }))
 }
 
 function pathThrough(corners: readonly SoftCorner[]): string {
@@ -104,15 +75,8 @@ export function softPolygonLength(corners: readonly SoftCorner[]): number {
   }, 0)
 }
 
-const PENTAGON_CORNER_RADIUS = 9
 const FACE_CORNER_RADIUS = PENTAGON_CORNER_RADIUS * 0.9
 
-const PENTAGON_CORNERS = buildSoftCorners({
-  sides: PENTAGON_SIDES,
-  center: PENTAGON_CENTER,
-  radius: PENTAGON_RADIUS,
-  cornerRadius: PENTAGON_CORNER_RADIUS,
-})
 const PENTAGON_PATH = buildSoftPolygonPath(PENTAGON_CORNERS)
 
 const FACE_RADIUS = PENTAGON_RADIUS - PENTAGON_STROKE_WIDTH / 2

@@ -5,13 +5,15 @@ import { useAccountEntry } from "@/features/auth/useAccountEntry"
 import { ConnectedGate } from "@/features/connected/ConnectedGate"
 import { GameToast } from "@/features/game/GameToast"
 import { rulesHref } from "@/features/rules/gameRules"
+import { settingsHref } from "@/features/settings/settingsItems"
 import { translate } from "@/i18n/translate"
 import { ConnectedBoardScreen } from "@/screens/ConnectedBoardScreen"
 
 export default function ConnectedGameRoute() {
-  const { gameId, invite, savedGameId } = useLocalSearchParams<{
+  const { gameId, invite, seat, savedGameId } = useLocalSearchParams<{
     gameId: string
     invite?: string
+    seat?: string
     savedGameId?: string
   }>()
   const account = useAccountEntry()
@@ -26,6 +28,7 @@ export default function ConnectedGameRoute() {
       <ConnectedBoardScreen
         publicId={gameId}
         initialInviteOpen={invite === "1"}
+        initialSeatPanel={seat ? Number(seat) : undefined}
         onGameEnded={(publicId) =>
           router.replace({
             pathname: "/history/[gameId]",
@@ -44,7 +47,7 @@ export default function ConnectedGameRoute() {
         onHistory={() => router.push({ pathname: "/history", params: { source: "connected" } })}
         onRules={(system, rule) => router.push(rulesHref(system, rule))}
         onDecks={() => router.push("/connected/decks")}
-        onSettings={() => router.push("/settings")}
+        onSettings={(item) => router.push(settingsHref(item))}
         onSupport={() => router.push("/support")}
         accountEntry={account.accountEntry}
         onAccount={account.onAccount}

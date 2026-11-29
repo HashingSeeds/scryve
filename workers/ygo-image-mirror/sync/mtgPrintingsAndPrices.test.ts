@@ -4,7 +4,7 @@ import { syncMtgPrintingsAndPrices } from "./mtgPrintingsAndPrices"
 import { decodeMtgPricesPack, decodeMtgPrintingsPack } from "../../../convex/lib/cardPricing"
 
 describe("MTG printings and prices sync", () => {
-  it("joins Scryfall default-cards and Card Kingdom pricelist and uploads both packs", async () => {
+  it("joins Scryfall default-cards, Card Kingdom and Mana Pool prices and uploads both packs", async () => {
     const bulkJsonl = [
       JSON.stringify({
         id: "scry-sol-1",
@@ -21,6 +21,37 @@ describe("MTG printings and prices sync", () => {
         image_uris: { normal: "https://cards.scryfall.io/normal/front/1/2/scry-sol-1.jpg" },
         prices: { usd: "1.99", usd_foil: "4.50", eur: "1.25" },
       }),
+      JSON.stringify({
+        id: "scry-fire-ice",
+        oracle_id: "ora-fire-ice",
+        name: "Fire // Ice",
+        set: "mh2",
+        set_name: "Modern Horizons 2",
+        collector_number: "290",
+        rarity: "rare",
+        finishes: ["nonfoil"],
+        tcgplayer_id: 240138,
+        digital: false,
+        layout: "split",
+        image_uris: { normal: "https://cards.scryfall.io/normal/front/0/e/scry-fire-ice.jpg" },
+        prices: { usd: "0.50" },
+      }),
+      ...[
+        ["scry-nazgul", "ora-nazgul", "Nazgûl"],
+        ["scry-wgp", "ora-wgp", "With Great Power . . ."],
+        ["scry-hide", "ora-hide", "Hide // Seek"],
+      ].map(([id, oracleId, name]) =>
+        JSON.stringify({
+          id,
+          oracle_id: oracleId,
+          name,
+          set: "spm",
+          collector_number: "1",
+          finishes: ["nonfoil"],
+          layout: "normal",
+          prices: {},
+        }),
+      ),
       JSON.stringify({
         id: "scry-digital",
         oracle_id: "ora-dig",
@@ -50,6 +81,7 @@ describe("MTG printings and prices sync", () => {
           data: [
             {
               scryfall_id: "scry-sol-1",
+              name: "Sol Ring",
               is_foil: "false",
               price_retail: "2.49",
               price_buy: "1.10",
@@ -59,7 +91,26 @@ describe("MTG printings and prices sync", () => {
               is_foil: "true",
               price_retail: "5.99",
               price_buy: "2.50",
+              qty_retail: 0,
             },
+            { scryfall_id: "scry-nazgul", name: "Nazgul", price_retail: "0.50" },
+            { scryfall_id: "scry-wgp", name: "With Great Power...", price_retail: "0.50" },
+            { scryfall_id: "scry-hide", name: "Hide", price_retail: "0.50" },
+          ],
+        })
+      }
+      if (url.includes("manapool.com")) {
+        return Response.json({
+          meta: { as_of: "2026-11-24T10:00:00Z" },
+          data: [
+            {
+              scryfall_id: "scry-sol-1",
+              price_cents: 120,
+              price_cents_lp_plus: 189,
+              price_cents_lp_plus_foil: null,
+            },
+            { scryfall_id: "scry-sol-1", price_cents_lp_plus: 175, price_cents_lp_plus_foil: 410 },
+            { scryfall_id: null, price_cents_lp_plus: 99 },
           ],
         })
       }
@@ -79,8 +130,8 @@ describe("MTG printings and prices sync", () => {
       report: () => {},
     })
 
-    expect(result.printings).toBe(1)
-    expect(result.prices).toBe(1)
+    expect(result.printings).toBe(5)
+    expect(result.prices).toBe(5)
 
     const printingsRaw = JSON.parse(
       gunzipSync(uploads.get("https://preview.example/datasets/mtg/printings.json")!).toString(),
@@ -89,7 +140,10 @@ describe("MTG printings and prices sync", () => {
       gunzipSync(uploads.get("https://preview.example/datasets/mtg/prices.json")!).toString(),
     )
 
-    expect(decodeMtgPrintingsPack(printingsRaw).printings).toEqual([
+    expect(decodeMtgPrintingsPack(printingsRaw).splitCardIds).toEqual(["ora-fire-ice"])
+    expect(decodeMtgPricesPack(pricesRaw).ckOutOfStock).toEqual(["scry-sol-1:foil"])
+    expect(decodeMtgPricesPack(pricesRaw).ckNames).toEqual({ "ora-wgp": "With Great Power..." })
+    expect(decodeMtgPrintingsPack(printingsRaw).printings.slice(0, 1)).toEqual([
       {
         printingId: "scry-sol-1",
         cardId: "ora-sol",
@@ -104,7 +158,7 @@ describe("MTG printings and prices sync", () => {
         smallImageUrl: "https://cards.scryfall.io/small/front/1/2/scry-sol-1.jpg",
       },
     ])
-    expect(decodeMtgPricesPack(pricesRaw).prices).toEqual([
+    expect(decodeMtgPricesPack(pricesRaw).prices.slice(0, 1)).toEqual([
       {
         printingId: "scry-sol-1",
         usdCents: 199,
@@ -116,6 +170,9 @@ describe("MTG printings and prices sync", () => {
         ckFoilCents: 599,
         ckBuylistCents: 110,
         ckFoilBuylistCents: 250,
+        mpCents: 175,
+        mpFoilCents: 410,
+        mpEtchedCents: undefined,
       },
     ])
   })
@@ -150,6 +207,9 @@ describe("MTG printings and prices sync", () => {
       if (url.includes("api.cardkingdom.com")) {
         return Response.json({ data: [] })
       }
+      if (url.includes("manapool.com")) {
+        return Response.json({ data: [{ scryfall_id: "scry-sol-1", price_cents_lp_plus: 175 }] })
+      }
       if (init?.method === "PUT") {
         uploads.push(url)
         return Response.json({ ok: true })
@@ -168,5 +228,82 @@ describe("MTG printings and prices sync", () => {
       }),
     ).rejects.toThrow("Card Kingdom pricelist")
     expect(uploads).toEqual([])
+  })
+
+  describe("Mana Pool", () => {
+    const bulkJsonl = ["sol", "tower"]
+      .map((card) =>
+        JSON.stringify({
+          id: `scry-${card}`,
+          oracle_id: `ora-${card}`,
+          name: card,
+          set: "cmm",
+          collector_number: "1",
+          finishes: ["nonfoil"],
+          layout: "normal",
+          prices: card === "sol" ? { usd: "1.99" } : {},
+        }),
+      )
+      .join("\n")
+
+    function storeFetch(manaPool: () => Response) {
+      const uploads: string[] = []
+      const mockFetch: typeof fetch = jest.fn(async (input, init) => {
+        const url = typeof input === "string" ? input : input.toString()
+        if (url.endsWith("/bulk-data/default-cards")) {
+          return Response.json({
+            updated_at: "2026-11-24T10:00:00Z",
+            jsonl_download_uri: "https://data.scryfall.io/default-cards.jsonl.gz",
+          })
+        }
+        if (url === "https://data.scryfall.io/default-cards.jsonl.gz") {
+          return new Response(gzipSync(bulkJsonl))
+        }
+        if (url.includes("api.cardkingdom.com")) {
+          return Response.json({ data: [{ scryfall_id: "scry-sol", price_retail: "2.49" }] })
+        }
+        if (url.includes("manapool.com")) return manaPool()
+        if (init?.method === "PUT") {
+          uploads.push(url)
+          return Response.json({ ok: true })
+        }
+        throw new Error(`Unexpected fetch: ${url}`)
+      })
+      return { mockFetch, uploads }
+    }
+
+    it("uploads the packs without Mana Pool prices when its export fails", async () => {
+      const { mockFetch, uploads } = storeFetch(() => new Response(null, { status: 503 }))
+      const report = jest.fn()
+      await syncMtgPrintingsAndPrices({
+        mirrorBaseUrl: "https://preview.example",
+        mirrorToken: "secret-token",
+        minPrintings: 1,
+        minPrices: 1,
+        fetch: mockFetch,
+        report,
+      })
+      expect(uploads).toHaveLength(2)
+      expect(report).toHaveBeenCalledWith(
+        expect.objectContaining({ event: "mana_pool_prices_failed" }),
+      )
+    })
+
+    it("counts only prices installed clients read toward the upload minimum", async () => {
+      const { mockFetch, uploads } = storeFetch(() =>
+        Response.json({ data: [{ scryfall_id: "scry-tower", price_cents_lp_plus: 30 }] }),
+      )
+      await expect(
+        syncMtgPrintingsAndPrices({
+          mirrorBaseUrl: "https://preview.example",
+          mirrorToken: "secret-token",
+          minPrintings: 1,
+          minPrices: 2,
+          fetch: mockFetch,
+          report: () => {},
+        }),
+      ).rejects.toThrow("Refusing to upload 1 prices")
+      expect(uploads).toEqual([])
+    })
   })
 })

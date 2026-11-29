@@ -1,4 +1,4 @@
-import { render, within } from "@testing-library/react-native"
+import { fireEvent, render, within } from "@testing-library/react-native"
 
 import { asPlayerId } from "@/features/game/domain"
 import type { GamePlayer } from "@/features/game/types"
@@ -6,6 +6,7 @@ import { ThemeProvider } from "@/theme/context"
 
 import { commanderBoardSeats } from "./commanderDamageLayout"
 import { CommanderStrip, commanderDamageTier, type CommanderStripProps } from "./CommanderStrip"
+import { MENU_BUTTON_SIZE, menuCornerStep } from "./menuPentagon"
 
 const players: GamePlayer[] = [
   { id: asPlayerId("ada"), name: "Ada", color: "#41476E", life: 40, seat: 0 },
@@ -39,9 +40,52 @@ function renderStrip(props: Partial<CommanderStripProps> = {}) {
 const damaged = { [players[2].id]: 21 }
 
 describe("CommanderStrip", () => {
-  it("stays hidden until someone deals damage", () => {
-    const view = renderStrip()
-    expect(view.queryByTestId("commander-strip-seat-1")).toBeNull()
+  it("shows from the first turn, each opponent's square holding their mark, faint, until their first hit", () => {
+    const [, bo, cy] = players.map(({ id }) => id)
+    const pip = (view: ReturnType<typeof renderStrip>, id: string) =>
+      view.getByTestId(`commander-pip-seat-1-${id}`, { includeHiddenElements: true })
+    const fresh = renderStrip()
+    expect(fresh.getByLabelText("Seat 1, Ada, No commander damage")).toBeTruthy()
+    for (const id of [bo, cy]) {
+      expect(within(pip(fresh, id)).queryByText("0", { includeHiddenElements: true })).toBeNull()
+      expect(
+        fresh.getByTestId(`commander-cell-seat-1-${id}`, { includeHiddenElements: true }),
+      ).toHaveStyle({ opacity: 0.4 })
+    }
+    expect(
+      within(pip(fresh, bo)).getByTestId("player-mark-seat-2", { includeHiddenElements: true }),
+    ).toBeTruthy()
+    fresh.unmount()
+
+    const hit = renderStrip({ incoming: { [bo]: 3 } })
+    expect(pip(hit, bo)).toHaveTextContent("3")
+    expect(
+      within(pip(hit, bo)).queryByTestId("player-mark-seat-2", { includeHiddenElements: true }),
+    ).toBeNull()
+    expect(
+      hit.getByTestId(`commander-cell-seat-1-${bo}`, { includeHiddenElements: true }),
+    ).toHaveStyle({ opacity: 1 })
+    expect(
+      within(pip(hit, cy)).getByTestId("player-mark-seat-3", { includeHiddenElements: true }),
+    ).toBeTruthy()
+  })
+
+  it("opens the table on a tap at the grid's center, but lets taps through during an attack", () => {
+    const onPress = jest.fn()
+    const view = renderStrip({ onPress, contentRotation: -90 })
+    const layout = (
+      testID: string,
+      rect: { x: number; y: number; width: number; height: number },
+    ) => fireEvent(view.getByTestId(testID), "layout", { nativeEvent: { layout: rect } })
+    // why: a -90 strip runs column-reverse, so the grid sits at the strip's far end.
+    layout("commander-strip-seat-1", { x: 8, y: 70, width: 54, height: 210 })
+    layout("commander-grid-seat-1", { x: 0, y: 132, width: 54, height: 78 })
+    fireEvent.press(view.getByRole("button"))
+    expect(onPress).toHaveBeenCalledWith({ x: 35, y: 241 })
+    view.unmount()
+
+    const attacked = renderStrip({ onPress, attack: { attackerId: players[1].id } })
+    expect(attacked.getByTestId("commander-strip-seat-1")).toHaveProp("pointerEvents", "none")
   })
 
   it("shows the whole board, with the card's own seat holding its plain mark, and reads out the damage taken", () => {
@@ -94,13 +138,26 @@ describe("CommanderStrip", () => {
     expect(inner.getByTestId("commander-strip-seat-1")).toHaveStyle({ top: 59 })
   })
 
-  it("steps along its edge by half the pentagon when the menu sits on its corner", () => {
+  it("steps its cells along its edge just past the drawn pentagon when the menu sits on its corner", () => {
+    // why: the strip sits its 4pt padding outside its cells, so the cells, 16pt in from the edge, clear the pentagon.
+    const cellsClear = (
+      edge: "top" | "right",
+      side: "left" | "top",
+      corner: "topLeft" | "topRight",
+    ) => menuCornerStep({ apex: "top", size: MENU_BUTTON_SIZE }, corner, edge, side, 16) - 4
     const upright = renderStrip({ incoming: damaged, menuCorner: "topLeft" })
-    expect(upright.getByTestId("commander-strip-seat-1")).toHaveStyle({ top: 12, left: 52 })
+    expect(upright.getByTestId("commander-strip-seat-1")).toHaveStyle({
+      top: 12,
+      left: cellsClear("top", "left", "topLeft"),
+    })
+    expect(cellsClear("top", "left", "topLeft")).toBeLessThan(12 + MENU_BUTTON_SIZE / 2)
     upright.unmount()
 
     const sideways = renderStrip({ incoming: damaged, contentRotation: 90, menuCorner: "topRight" })
-    expect(sideways.getByTestId("commander-strip-seat-1")).toHaveStyle({ right: 12, top: 52 })
+    expect(sideways.getByTestId("commander-strip-seat-1")).toHaveStyle({
+      right: 12,
+      top: cellsClear("right", "top", "topRight"),
+    })
     sideways.unmount()
 
     const elsewhere = renderStrip({ incoming: damaged, menuCorner: "bottomRight" })

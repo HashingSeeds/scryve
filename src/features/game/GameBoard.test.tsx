@@ -6,6 +6,8 @@ import { ThemeProvider } from "@/theme/context"
 
 import { asPlayerId } from "./domain"
 import { type BoardChromeOptions, GameBoard, useBoardChrome } from "./GameBoard"
+import { LocalGameRepository } from "./localPersistence"
+import { MemoryStorage } from "../../../test/support/memoryStorage"
 
 jest.mock("@/features/rules/rulesSource", () => ({ prefetchRules: jest.fn() }))
 
@@ -21,10 +23,8 @@ function Board(options: Partial<BoardChromeOptions> & { playerCount?: number }) 
       name,
     })),
     layout: { value: "auto", onChange: jest.fn() },
-    petals: [
-      { kind: "players", label: "Players", onPress: jest.fn() },
-      { kind: "end-game", label: "End", onPress: jest.fn() },
-    ],
+    game: { kind: "setup", label: "Game", onPress: jest.fn() },
+    end: { kind: "end-game", label: "End", onPress: jest.fn() },
     attack: { armedPlayerId: null },
     ...rest,
   })
@@ -42,58 +42,48 @@ function renderBoard(options: Parameters<typeof Board>[0] = {}) {
 const openMenu = () => fireEvent.press(screen.getByTestId("game-menu-button"))
 
 describe("GameBoard chrome", () => {
-  it("puts the system's rules in the menu and moves Decks to the app navigation", () => {
-    const onRules = jest.fn()
+  it("fans Game, Log, Decks, Layout and End, and puts the search where the app menu was", () => {
     const onDecks = jest.fn()
-    renderBoard({
-      system: "mtg",
-      onRules,
-      onDecks,
-      onHistory: jest.fn(),
-      onSettings: jest.fn(),
-      onSupport: jest.fn(),
-      onAccount: jest.fn(),
-    })
+    renderBoard({ system: "mtg", onDecks })
 
     expect(prefetchRules).toHaveBeenCalledTimes(1)
+    expect(screen.queryByTestId("board-search")).toBeNull()
     openMenu()
-    expect(screen.queryByTestId("decks-button")).toBeNull()
-    fireEvent.press(screen.getByTestId("rules-button"))
-    expect(onRules).toHaveBeenCalledWith("mtg")
-    expect(screen.queryByTestId("game-menu-backdrop")).toBeNull()
-
-    openMenu()
-    fireEvent.press(screen.getByTestId("utility-menu-button"))
-    fireEvent.press(screen.getByTestId("utility-decks-button"))
-    expect(onDecks).toHaveBeenCalledTimes(1)
-  })
-
-  it("gives Decks the rules petal when the game has no rules", () => {
-    const onDecks = jest.fn()
-    renderBoard({ onDecks })
-    openMenu()
+    for (const petal of ["setup", "history", "decks", "layout", "end-game"])
+      expect(screen.getByTestId(`${petal}-button`)).toBeTruthy()
     expect(screen.queryByTestId("rules-button")).toBeNull()
+    expect(screen.getByTestId("board-search")).toBeTruthy()
     fireEvent.press(screen.getByTestId("decks-button"))
     expect(onDecks).toHaveBeenCalledTimes(1)
+    expect(screen.queryByTestId("board-search")).toBeNull()
+  })
+
+  it("opens the Game sheet, whose Start new game leaves for setup", () => {
+    const onNewGame = jest.fn()
+    renderBoard({ game: { turnsStore: new LocalGameRepository(new MemoryStorage()), onNewGame } })
+    openMenu()
+    fireEvent.press(screen.getByTestId("setup-button"))
+    expect(screen.getByTestId("turns-choice-turns")).toBeTruthy()
+    fireEvent.press(screen.getByTestId("game-sheet-new-game"))
+    expect(onNewGame).toHaveBeenCalledTimes(1)
+    expect(screen.queryByTestId("game-sheet")).toBeNull()
   })
 
   it("leaves the menu shut while an attack is open, so only its check ends it", () => {
     renderBoard({ attack: { armedPlayerId: asPlayerId("player-1") } })
     openMenu()
-    expect(screen.queryByTestId("players-button")).toBeNull()
+    expect(screen.queryByTestId("setup-button")).toBeNull()
   })
 
   it("runs a game's own petal after closing the menu", () => {
     const onPlayers = jest.fn()
     renderBoard({
-      petals: [
-        { kind: "players", label: "Players", onPress: onPlayers },
-        { kind: "end-game", label: "End", disabled: true, onPress: jest.fn() },
-      ],
+      game: { kind: "setup", label: "Game", onPress: onPlayers },
+      end: { kind: "end-game", label: "End", disabled: true, onPress: jest.fn() },
     })
     openMenu()
     expect(screen.getByTestId("end-game-button").props.accessibilityState.disabled).toBe(true)
-    fireEvent.press(screen.getByTestId("players-button"))
+    fireEvent.press(screen.getByTestId("setup-button"))
     expect(onPlayers).toHaveBeenCalledTimes(1)
     expect(screen.queryByTestId("game-menu-backdrop")).toBeNull()
   })

@@ -13,7 +13,11 @@ onFlowStart:
 - tapOn:
     id: "game-menu-button"
 - tapOn:
-    id: "connect-button"
+    id: "setup-button"
+- tapOn:
+    id: "game-sheet-new-game"
+- tapOn:
+    id: "mode-connected"
 - assertVisible: ".*Connected features are unavailable in this build.*Local play remains available.*"
 - tapOn: "Back"
 - assertVisible:
