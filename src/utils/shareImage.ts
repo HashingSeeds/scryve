@@ -3,6 +3,7 @@ import { requireOptionalNativeModule } from "expo"
 import { File, Paths } from "expo-file-system"
 
 // why: updates reach binaries built before expo-sharing; they lack its native module, and its JS throws on import there.
+// why: iOS shares through Share and excludes expo-sharing from autolinking (package.json), so adding it kept the iOS runtime.
 const hasExpoSharing = requireOptionalNativeModule("ExpoSharing") !== null
 
 export const canShareImage = hasExpoSharing || Platform.OS === "ios"
