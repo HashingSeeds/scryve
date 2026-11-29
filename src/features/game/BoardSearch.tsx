@@ -285,6 +285,8 @@ function Chip({
       accessibilityRole="button"
       accessibilityLabel={text}
       accessibilityState={scope ? { selected } : undefined}
+      // why: RN's types omit aria-pressed, but react-native-web needs it, since it ignores accessibilityState.
+      {...(scope && { "aria-pressed": !!selected })}
       hitSlop={CHIP_SLOP}
       style={({ pressed }) => [
         themed($chip),
