@@ -706,11 +706,6 @@ it.each<[string, Partial<typeof filters>, string]>([
     { text: "elf", filters: { price: ["<=5"] }, priceOrder: "asc" as const },
     "(elf) usd<=5 order:usd direction:asc",
   ],
-  [
-    "a price order with no price filter, which stays by name",
-    { text: "elf", filters: { type: ["Creature"] }, priceOrder: "desc" as const },
-    "(elf) t:creature",
-  ],
 ])("builds the Scryfall query for %s", (_name, input, expected) => {
   expect(scryfallQuery({ ...filters, ...input })).toBe(expected)
 })

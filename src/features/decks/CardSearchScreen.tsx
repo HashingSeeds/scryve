@@ -205,8 +205,7 @@ export function scryfallQuery({
         ? `(${identity} or o:"choose a color")`
         : identity,
       ...filterTerms(SCRYFALL_SOURCE, MAGIC_CARD_FILTERS, filters),
-      // why: a price filter already sends the search to Scryfall, so it can order by price for free; other searches stay on the device, by name.
-      priceOrder && filters.price?.length ? `order:usd direction:${priceOrder}` : "",
+      priceOrder ? `order:usd direction:${priceOrder}` : "",
     ]),
   ].filter(Boolean)
   if (!terms.length) return text
@@ -288,7 +287,6 @@ export function CardSearch({
     )
   const source = cardSource(systemDefinition(game)?.integration.capabilities.cardCatalog.provider)
   const filtersCards = source !== undefined
-  const priceOrder = collection?.priceOrder
   const imageCredit = systemDefinition(game)?.integration.rights.imageCredit
   const [candidate, setCandidate] = useState<DeckCard>()
   const candidateSheet = useSheetPresence(candidate)
@@ -378,6 +376,8 @@ export function CardSearch({
     [query, source, cardFilters, magicCards],
   )
   const picked = parsed.filters
+  // why: a price filter already sends the search to Scryfall, so it can order by price for free; other searches stay on the device, by name.
+  const priceOrder = picked.price?.length ? collection?.priceOrder : undefined
   const colorFilters = parsed.colors
   const colorMatch = parsed.colorMatch ?? colorMatchPick
   const text = parsed.rest.trim()
@@ -486,8 +486,8 @@ export function CardSearch({
   /** why: cached and fetched details lack mana value, toughness and legality, so the card file answers for them when it has the card. */
   function matchesFilters(name: string, details?: FocusedCardDetails) {
     const known = magicCards?.byName.get(name)
-    // why: a card whose legality the device doesn't know stays in; Scryfall checked it, or the card file predates legality. Scryfall alone knows catalog prices.
-    const checked = { ...picked, ...(known?.legalFormats ? {} : { format: [] }), price: [] }
+    // why: a card whose legality the device doesn't know stays in; Scryfall checked it, or the card file predates legality.
+    const checked = known?.legalFormats ? picked : { ...picked, format: [] }
     if (!matchesCardFilters(SCRYFALL_SOURCE, known ?? details ?? {}, cardFilters, checked))
       return false
     return matchesPickedColors(details)
@@ -961,8 +961,8 @@ export function CardSearch({
     setCandidate(undefined)
   }
 
-  // why: name matches skip the Scryfall query, so a card whose legality the device can't confirm stays out; Scryfall lists it if it is legal.
-  const rankedResults = (nameResults ?? []).filter(
+  // why: name matches skip the Scryfall query, so a card whose legality the device can't confirm stays out; Scryfall lists it if it is legal. Only Scryfall knows a catalog price, so a price search shows its results alone, in its order.
+  const rankedResults = (picked.price?.length ? [] : (nameResults ?? [])).filter(
     (card) =>
       "scryfallId" in card &&
       (!picked.format?.length || magicCards?.byName.get(card.name)?.legalFormats !== undefined) &&
@@ -978,10 +978,6 @@ export function CardSearch({
     : undefined
   const needle = text.toLocaleLowerCase()
   const collectionEntries = collection?.entries
-  const ownedNames = useMemo(
-    () => new Set(collectionEntries?.map(({ entry }) => entry.name)),
-    [collectionEntries],
-  )
   const filtersOwned = pickedFilters > 0 || colorFilters.length > 0
   const ownedItems = useMemo(() => {
     const matches =
@@ -991,15 +987,13 @@ export function CardSearch({
             if (!filtersOwned) return true
             const known = magicCards?.byName.get(entry.name)
             return (
-              known !== undefined &&
               matchesCardFilters(
                 SCRYFALL_SOURCE,
                 // why: an owned card is priced by its own printing and finish; one without a price matches no price filter.
                 { ...known, usd: retailCents ? retailCents / 100 : undefined },
                 cardFilters,
                 picked,
-              ) &&
-              matchesColors(known.colorIdentity, colorFilters, colorMatch)
+              ) && matchesColors(known?.colorIdentity, colorFilters, colorMatch)
             )
           })
         : collectionEntries
@@ -1014,6 +1008,8 @@ export function CardSearch({
     colorFilters,
     colorMatch,
   ])
+  // why: an owned row stands in for the card's catalog row only while it matches; an owned $20 printing doesn't hide a $3 one under `usd<=5`.
+  const ownedNames = new Set(ownedItems?.map(({ owned }) => owned.entry.name))
   const shownCards = collection
     ? catalogResults?.filter((card) => !ownedNames.has(card.name))
     : catalogResults

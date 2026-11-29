@@ -8,7 +8,7 @@ import { PressableIcon } from "@/components/Icon"
 import { Text } from "@/components/Text"
 import { TextField } from "@/components/TextField"
 import { cardFilterLabel } from "@/features/game/playSystems"
-import { formatNumber, formatWholeDollars } from "@/i18n/format"
+import { formatNumber, formatDollars } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
 import type { ThemedStyle } from "@/theme/types"
@@ -94,7 +94,13 @@ function FilterGroupView({
     const numbers = filter.price ? [...PRICE_STEPS] : [...Array(NUMBERS_SHOWN).keys()]
     if (current && !numbers.includes(current.value)) numbers.push(current.value)
     const modes = filter.price ? RANGE_MODES.filter(({ id }) => id !== "=") : RANGE_MODES
-    const firstMode = filter.price ? "<=" : "="
+    // why: a typed `usd=5` has no pill in the sheet, so a tapped price step falls back to Or less.
+    const mode =
+      current && modes.some(({ id }) => id === current.mode)
+        ? current.mode
+        : filter.price
+          ? "<="
+          : "="
     return (
       <FilterGroup heading={heading} headingColor={color} label={rowLabel}>
         <ScrollView
@@ -108,14 +114,10 @@ function FilterGroupView({
             <FilterPill
               key={value}
               testID={`card-filter-${filter.id}-${value}`}
-              label={filter.price ? formatWholeDollars(value) : formatNumber(value)}
+              label={filter.price ? formatDollars(value) : formatNumber(value)}
               selected={current?.value === value}
               color={current?.value === value ? color : undefined}
-              onPress={() =>
-                onChange(
-                  current?.value === value ? [] : rangeOptions(current?.mode ?? firstMode, value),
-                )
-              }
+              onPress={() => onChange(current?.value === value ? [] : rangeOptions(mode, value))}
             />
           ))}
         </ScrollView>

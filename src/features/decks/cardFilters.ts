@@ -122,10 +122,13 @@ export function readFilterTerm(
   }
   const range = fields.find((filter) => filter.options === "range")
   if (range) {
-    if (!/^\d{1,3}$/.test(value)) return undefined
+    const price = "price" in range && range.price
+    if (!(price ? /^\d{1,4}(\.\d{1,2})?$/ : /^\d{1,2}$/).test(value)) return undefined
     const bound = String(Number(value))
-    if (operator === ">=" || operator === "<=")
-      return { filter: range, options: [operator + bound] }
+    // why: a price is in cents, so `usd<5` and `usd<=5` part only at exactly $5.00; the sheet keeps one comparison.
+    const inclusive = price && (operator === "<" || operator === ">") ? `${operator}=` : operator
+    if (inclusive === ">=" || inclusive === "<=")
+      return { filter: range, options: [inclusive + bound] }
     return operator === ":" || operator === "="
       ? { filter: range, options: [`>=${bound}`, `<=${bound}`] }
       : undefined

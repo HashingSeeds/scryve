@@ -1,4 +1,10 @@
-import { cardOptions, filterGroups, filterTerms, matchesCardFilters } from "./cardFilters"
+import {
+  cardOptions,
+  filterGroups,
+  filterTerms,
+  matchesCardFilters,
+  readFilterTerm,
+} from "./cardFilters"
 import { SCRYFALL_SOURCE } from "./cardSources"
 import { MAGIC_CARD_FILTERS } from "../../../convex/lib/systems"
 
@@ -95,4 +101,20 @@ test("an owned card's price matches a price bound, and a card without one matche
   expect(matches(4.5, ["<=5"])).toBe(true)
   expect(matches(4.5, [">=5"])).toBe(false)
   expect(matches(undefined, ["<=5"])).toBe(false)
+})
+
+test.each([
+  ["usd<=2.50", "<=", "2.50", ["<=2.5"]],
+  ["usd<5", "<", "5", ["<=5"]],
+  ["usd>20", ">", "20", [">=20"]],
+  ["mv<3", "<", "3", undefined],
+])("reads %s into the sheet", (_term, operator, value, options) => {
+  const key = _term.startsWith("usd") ? "usd" : "mv"
+  const read = readFilterTerm(
+    SCRYFALL_SOURCE,
+    MAGIC_CARD_FILTERS,
+    { key, operator, value },
+    () => [],
+  )
+  expect(read?.options).toEqual(options)
 })
