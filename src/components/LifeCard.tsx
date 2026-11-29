@@ -118,6 +118,7 @@ import {
   seatIdentityLabel,
   seatIdentityMetrics,
   seatMarkArt,
+  useSeatIdentityRowHeight,
 } from "./SeatIdentity"
 import { SeatSword } from "./SeatSword"
 import { TeamCorners, type TeamHead, type TeamSheetOwner } from "./TeamZone"
@@ -155,8 +156,8 @@ export type LifeCardCommanderDamage = {
   onHit?: () => void
   onUndo?: () => void
   armBar?: { stagedTargets: number; onSend: () => void }
-  /** why: tapping the seat's grid opens its commander damage table, which the board draws over the seat. */
-  onOpenTable?: () => void
+  /** why: tapping the seat's grid opens its commander damage table, which the board draws over the seat with Close on the grid. */
+  onOpenTable?: (grid: { x: number; y: number }) => void
 }
 
 export type LifeCardOut = { reason: string } & (
@@ -396,6 +397,7 @@ export const LifeCard = memo(function LifeCard({
   const trailingButtonSize = seatBagSize(compact)
   const identityMetrics = seatIdentityMetrics(compact)
   const markArt = seatMarkArt(shape ?? shapeForSeat(seatNumber), compact)
+  const identityRowHeight = useSeatIdentityRowHeight(compact)
   const identityCorner = seatIdentityPlacement({
     rotation: contentRotation,
     cardSize,
@@ -1046,11 +1048,13 @@ export const LifeCard = memo(function LifeCard({
             style={[
               $cornerRow,
               {
-                // why: the row is the trimmed mark's height so a taller name, status, or chip centers on the mark instead of lifting it off the spot the commander exit mark takes.
-                height: markArt.height,
+                // why: the row has a fixed height centered on the trimmed mark, so a taller name, status, or chip centers on the mark instead of lifting it off the spot the commander exit mark takes.
+                height: identityRowHeight,
                 gap: identityMetrics.gap,
                 left: teamRow ? teamRow.starts[0] : identityCorner.position.left,
-                bottom: teamRow ? teamRowBottom : identityCorner.position.bottom,
+                bottom:
+                  (teamRow ? teamRowBottom : Number(identityCorner.position.bottom ?? 0)) -
+                  (identityRowHeight - markArt.height) / 2,
                 maxWidth: rowCap,
               },
             ]}
@@ -1062,8 +1066,14 @@ export const LifeCard = memo(function LifeCard({
               importantForAccessibility={diceCovers ? "no-hide-descendants" : "auto"}
               style={[
                 $cornerIdentity,
-                // why: the half-run cap leaves the far corner to the seat's bag; without it the name runs to the row's limit.
-                commanderSeat && { maxWidth: identityCorner.position.maxWidth },
+                // why: the half-run cap, or the row less the bag, leaves the far corner to the seat's bag; without it the name runs to the row's limit.
+                {
+                  maxWidth: commanderSeat
+                    ? identityCorner.position.maxWidth
+                    : bagReserve && typeof rowCap === "number"
+                      ? Math.max(rowCap - bagReserve, 0)
+                      : undefined,
+                },
               ]}
             >
               {team ? null : commanderCardMode?.kind === "source" ? (

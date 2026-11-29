@@ -1,13 +1,7 @@
-import { useEffect, type ReactNode } from "react"
+import type { ReactNode } from "react"
 import type { TextStyle, ViewStyle } from "react-native"
-import { StyleSheet, View } from "react-native"
-import Animated, {
-  Easing,
-  FadeOut,
-  useAnimatedStyle,
-  useSharedValue,
-  withTiming,
-} from "react-native-reanimated"
+import { StyleSheet } from "react-native"
+import Animated, { FadeIn, FadeOut } from "react-native-reanimated"
 import Svg, { Path } from "react-native-svg"
 
 import { useSeatCommanders } from "@/features/decks/seatCommander"
@@ -22,15 +16,18 @@ import { BoardPressable } from "./BoardPressable"
 import type { CommanderBoardSeat } from "./commanderDamageLayout"
 import { commanderDamageTier } from "./CommanderStrip"
 import {
+  clearOfClose,
   commanderTableCells,
-  commanderTableFrame,
+  commanderTableReader,
   notchClearance,
   notchedTilePath,
   partnerHalves,
   TABLE_CLOSE,
   TABLE_PAD,
   TABLE_RADIUS,
+  tileFace,
   type TableInsets,
+  type TablePoint,
   type TableRect,
   type TableTile,
 } from "./commanderTableLayout"
@@ -44,7 +41,8 @@ import { Text } from "./Text"
 export interface CommanderTableProps {
   seat: TableRect
   insets?: TableInsets
-  safe: TableRect
+  /** why: the center of the seat's commander grid on its card, where the tap that opened the table landed. */
+  grid: TablePoint
   rotation: LifeCardContentRotation
   seatNumber: number
   color: string
@@ -64,7 +62,7 @@ export interface CommanderTableProps {
   onClose: () => void
 }
 
-const OPEN = { duration: 220, easing: Easing.out(Easing.cubic) } as const
+const OPEN_MS = 220
 // why: hold to take one off, quicker than the system's half second so a correction doesn't feel stuck.
 const HOLD_MS = 350
 const RIM = 2
@@ -72,132 +70,132 @@ const STRONG_RIM = 4
 const RIM_ALPHA = 0.75
 const FILLED_COUNT_CONTRAST = 4.5
 
-/** why: the seat turns into a table of who has hit it: one cell per opponent, where they sit, read from the seat's own side. A cramped seat stretches out from itself until every cell is big enough to tap. */
+/** why: the seat turns into a table of who has hit it: one cell per opponent, where they sit, read from the seat's own side. It stays on its seat; a cramped seat shrinks its cells instead. */
 export function CommanderTable(props: CommanderTableProps) {
-  const { seat, insets, safe, rotation, seatNumber, color, compact, seats, onClose } = props
-  const { rect, inset } = commanderTableFrame({ seat, insets, safe, rotation, seats })
-  const inner = {
-    width: rect.width - inset.left - inset.right,
-    height: rect.height - inset.top - inset.bottom,
-  }
-  const sideways = Math.abs(rotation) === 90
-  const reader = sideways
-    ? { width: inner.height, height: inner.width }
-    : { width: inner.width, height: inner.height }
+  const { seat, insets, grid, rotation, seatNumber, color, compact, seats, onClose } = props
+  const reader = commanderTableReader({ card: seat, insets, rotation, grid })
   const cells = commanderTableCells({ seats, rotation, ...reader })
   const foreground = accessibleForeground(color)
-  const radius = seatCardRadius(compact)
   const motion = useReducedMotion() === false
-  const progress = useSharedValue(motion ? 0 : 1)
-  useEffect(() => {
-    if (motion) progress.value = withTiming(1, OPEN)
-  }, [motion, progress])
-  const clipStyle = useAnimatedStyle(() => {
-    const at = (from: number, to: number) => from + (to - from) * progress.value
-    const x = at(seat.x, rect.x)
-    const y = at(seat.y, rect.y)
-    return {
-      left: x,
-      top: y,
-      width: at(seat.x + seat.width, rect.x + rect.width) - x,
-      height: at(seat.y + seat.height, rect.y + rect.height) - y,
-    }
-  })
-  // why: the cells stay put on the board while the clip grows around them, so they're revealed rather than dragged.
-  const holdStyle = useAnimatedStyle(() => ({
-    left: (rect.x - seat.x) * (1 - progress.value),
-    top: (rect.y - seat.y) * (1 - progress.value),
-    opacity: progress.value,
-  }))
 
   return (
     <Animated.View
       testID={`commander-table-${seatNumber}`}
       exiting={motion ? FadeOut.duration(140) : undefined}
-      style={[$clip, { backgroundColor: color, borderRadius: radius }, clipStyle]}
+      style={[
+        $clip,
+        {
+          left: seat.x,
+          top: seat.y,
+          width: seat.width,
+          height: seat.height,
+          backgroundColor: color,
+          borderRadius: seatCardRadius(compact),
+        },
+      ]}
     >
-      <Animated.View style={[$fill, { width: rect.width, height: rect.height }, holdStyle]}>
-        <View
-          accessibilityViewIsModal
-          style={[
-            $fill,
-            {
-              width: reader.width,
-              height: reader.height,
-              left: inset.left + (inner.width - reader.width) / 2,
-              top: inset.top + (inner.height - reader.height) / 2,
-              transform: [{ rotate: `${rotation}deg` }],
-            },
+      <Animated.View
+        accessibilityViewIsModal
+        entering={motion ? FadeIn.duration(OPEN_MS) : undefined}
+        style={[
+          $fill,
+          {
+            width: reader.width,
+            height: reader.height,
+            left: reader.left,
+            top: reader.top,
+            transform: [{ rotate: `${rotation}deg` }],
+          },
+        ]}
+      >
+        {cells.map((cell) =>
+          cell.playerId === props.ownerPlayerId ? (
+            <OwnCell key={cell.playerId} cell={cell} close={reader.close} table={props} />
+          ) : (
+            <OpponentCell
+              key={cell.playerId}
+              cell={cell}
+              close={reader.close}
+              table={props}
+              foreground={foreground}
+            />
+          ),
+        )}
+        <BoardPressable
+          testID={`commander-table-close-${seatNumber}`}
+          accessibilityRole="button"
+          accessibilityLabel={translate("common:close")}
+          hitSlop={TABLE_PAD}
+          onPress={onClose}
+          style={({ pressed }) => [
+            $close,
+            { left: reader.close.x, top: reader.close.y, backgroundColor: color },
+            pressed && { opacity: 0.72 },
           ]}
         >
-          {cells.map((cell) =>
-            cell.playerId === props.ownerPlayerId ? (
-              <OwnCell key={cell.playerId} cell={cell} table={props} />
-            ) : (
-              <OpponentCell key={cell.playerId} cell={cell} table={props} foreground={foreground} />
-            ),
-          )}
-          <BoardPressable
-            testID={`commander-table-close-${seatNumber}`}
-            accessibilityRole="button"
-            accessibilityLabel={translate("common:close")}
-            hitSlop={TABLE_PAD}
-            onPress={onClose}
-            style={({ pressed }) => [
-              $close,
-              { left: reader.width - TABLE_PAD - TABLE_CLOSE.size, backgroundColor: color },
-              pressed && { opacity: 0.72 },
-            ]}
+          <Svg
+            width={17}
+            height={17}
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke={foreground}
+            strokeWidth={2.2}
+            strokeLinecap="round"
           >
-            <Svg
-              width={17}
-              height={17}
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke={foreground}
-              strokeWidth={2.2}
-              strokeLinecap="round"
-            >
-              <Path d={TABLE_GLYPHS.close} />
-            </Svg>
-          </BoardPressable>
-        </View>
+            <Path d={TABLE_GLYPHS.close} />
+          </Svg>
+        </BoardPressable>
       </Animated.View>
     </Animated.View>
   )
 }
 
-function OwnCell({ cell, table }: { cell: TableTile; table: CommanderTableProps }) {
+function OwnCell({
+  cell,
+  close,
+  table,
+}: {
+  cell: TableTile
+  close: TableRect
+  table: CommanderTableProps
+}) {
+  const tile = clearOfClose(cell, close)
+  if (!tile) return null
   const fill = mixColorsInLinearLight(table.color, "#000000", 0.34)
   const ink = accessibleForeground(fill)
   const index = table.players.findIndex(({ id }) => id === cell.playerId)
+  const face = tileFace(tile)
   return (
-    <Tile tile={cell} fill={fill} rim="transparent" rimWidth={0}>
+    <Tile tile={tile} fill={fill} rim="transparent" rimWidth={0}>
       <PlayerMark
         seatNumber={index + 1}
         shape={table.players[index]?.shape}
         color={ink}
-        size={40}
+        size={face.mark}
       />
-      <Text
-        tx="board:commander.toYou"
-        size="xs"
-        weight="medium"
-        numberOfLines={1}
-        adjustsFontSizeToFit
-        minimumFontScale={0.7}
-        style={[$name, { color: ink }]}
-      />
+      {face.named ? (
+        <Text
+          tx="board:commander.toYou"
+          size="xs"
+          weight="medium"
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          minimumFontScale={0.7}
+          style={[$name, { color: ink }]}
+        />
+      ) : null}
     </Tile>
   )
 }
 
 function OpponentCell({
   cell,
+  close,
   table,
   foreground,
 }: {
   cell: TableTile
+  close: TableRect
   table: CommanderTableProps
   foreground: string
 }) {
@@ -208,7 +206,9 @@ function OpponentCell({
   if (!player) return null
   const partnerTotal = table.partner[from] ?? 0
   const split = !table.singleCommander && (commanders.length === 2 || partnerTotal > 0)
-  const tiles = split ? partnerHalves(cell) : [cell]
+  const tiles = (split ? partnerHalves(cell) : [cell]).flatMap(
+    (half) => clearOfClose(half, close) ?? [],
+  )
   const editable = table.canAdjust(from)
   return tiles.map((tile) => {
     const commander: CommanderSlot | undefined = tile.slot === 1 ? 1 : undefined
@@ -228,7 +228,7 @@ function OpponentCell({
       const step = clampedCommanderDelta(total, delta)
       if (step) table.onAdjust(from, commander, step)
     }
-    const digits = Math.min(tile.width * 0.3, tile.height * 0.42, 56)
+    const face = tileFace(tile)
     return (
       <Tile
         key={tile.slot ?? 0}
@@ -242,16 +242,16 @@ function OpponentCell({
         onLongPress={editable ? () => adjust(-1) : undefined}
       >
         {total === 0 ? (
-          <PlayerMark seatNumber={index + 1} shape={player.shape} color={ink} size={40} />
+          <PlayerMark seatNumber={index + 1} shape={player.shape} color={ink} size={face.mark} />
         ) : (
           <Text
             text={total}
             weight="bold"
             maxFontSizeMultiplier={1}
-            style={[$count, { fontSize: digits, lineHeight: digits * 1.15, color: ink }]}
+            style={[$count, { fontSize: face.digits, lineHeight: face.digits * 1.15, color: ink }]}
           />
         )}
-        {total > 0 || split ? (
+        {face.named && (total > 0 || split) ? (
           <Text
             text={label}
             size="xs"
@@ -267,7 +267,7 @@ function OpponentCell({
   })
 }
 
-/** why: a rounded cell, or for the corner tile the notched outline drawn as a path, with its rim inside the edge. */
+/** why: a rounded cell, or for the tile under Close the notched outline drawn as a path, with its rim inside the edge. */
 function Tile({
   tile,
   fill,
@@ -290,17 +290,17 @@ function Tile({
   children: ReactNode
 }) {
   const box = { left: tile.x, top: tile.y, width: tile.width, height: tile.height }
-  const shape = tile.notched ? (
+  const shape = tile.notch ? (
     <Svg width={tile.width} height={tile.height} style={StyleSheet.absoluteFill}>
       <Path
-        d={notchedTilePath(tile.width, tile.height, rimWidth / 2)}
+        d={notchedTilePath(tile.width, tile.height, tile.notch, rimWidth / 2)}
         fill={fill}
         stroke={rim}
         strokeWidth={rimWidth}
       />
     </Svg>
   ) : null
-  const look: ViewStyle = tile.notched
+  const look: ViewStyle = tile.notch
     ? {}
     : { backgroundColor: fill, borderColor: rim, borderWidth: rimWidth, borderRadius: TABLE_RADIUS }
   return (
@@ -346,7 +346,6 @@ const $count: TextStyle = { fontVariant: ["tabular-nums"], textAlign: "center" }
 const $name: TextStyle = { textAlign: "center", maxWidth: "100%" }
 const $close: ViewStyle = {
   position: "absolute",
-  top: TABLE_PAD,
   width: TABLE_CLOSE.size,
   height: TABLE_CLOSE.size,
   borderRadius: TABLE_CLOSE.radius,

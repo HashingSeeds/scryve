@@ -1,5 +1,5 @@
 import { StyleSheet } from "react-native"
-import { fireEvent, render } from "@testing-library/react-native"
+import { fireEvent, render, within } from "@testing-library/react-native"
 
 import { asPlayerId } from "@/features/game/domain"
 import type { PhoneHint } from "@/features/game/usePhoneHint"
@@ -107,6 +107,16 @@ describe("seat panel on the board", () => {
     expect(view.getByTestId("seat-name-seat-2")).not.toHaveTextContent(/Play on your phone/)
     fireEvent.press(view.getByTestId("seat-name-seat-2"))
     expect(view.getByTestId("seat-panel-phone-2")).toHaveTextContent("On Ana's phone")
+  })
+
+  it("drops the hint's words for the phone alone where they would wrap, keeping the name", () => {
+    const { view } = grid(() => ({ phone: { kind: "connect", onConnect: jest.fn() } }))
+    const pill = view.getByTestId("seat-name-seat-1")
+    const label = within(pill).getByText("Play on your phone")
+    fireEvent(label, "textLayout", { nativeEvent: { lines: [{}, {}] } })
+    expect(pill).not.toHaveTextContent(/Play on your phone/)
+    expect(within(pill).getByTestId("phone-hint")).toBeTruthy()
+    expect(pill).toHaveTextContent(/Player 1/)
   })
 
   it("keeps the hint folding on a seat whose Connect went with the first life change", () => {
