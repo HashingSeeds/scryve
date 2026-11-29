@@ -227,7 +227,7 @@ export function BoardSearch({
         {showsRows && rows.length ? (
           <ScrollView
             testID="board-search-results"
-            style={{ maxHeight: Math.max(listHeight, ROW_HEIGHT) }}
+            style={{ maxHeight: Math.max(listHeight, 0) }}
             keyboardShouldPersistTaps="handled"
           >
             {rows.map((row) => (
@@ -475,8 +475,6 @@ function useDeckNames(mine: MyDecks): string[] {
   )
 }
 
-const ROW_HEIGHT = 48
-
 const $panel: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   position: "absolute",
   zIndex: 50,
@@ -516,7 +514,7 @@ const $resultRow: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
   flexDirection: "row",
   alignItems: "center",
   gap: spacing.sm,
-  minHeight: ROW_HEIGHT,
+  minHeight: 48,
   paddingHorizontal: spacing.sm,
   paddingVertical: spacing.xxs,
   borderTopWidth: 1,
