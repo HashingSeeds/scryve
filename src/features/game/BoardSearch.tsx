@@ -283,7 +283,8 @@ function Chip({
       hitSlop={CHIP_SLOP}
       style={({ pressed }) => [
         themed($chip),
-        { borderColor: accent },
+        // why: on a narrow phone or in a longer language the scope names truncate so the icons keep the line.
+        { flexShrink: 1, borderColor: accent },
         selected && { backgroundColor: accent },
         pressed && $pressed,
       ]}
