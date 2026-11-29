@@ -109,14 +109,22 @@ describe("seat panel on the board", () => {
     expect(view.getByTestId("seat-panel-phone-2")).toHaveTextContent("On Ana's phone")
   })
 
-  it("drops the hint's words for the phone alone where they would wrap, keeping the name", () => {
+  it("gives way to the name where the seat squeezes the hint: words first, then the pill", () => {
     const { view } = grid(() => ({ phone: { kind: "connect", onConnect: jest.fn() } }))
-    const pill = view.getByTestId("seat-name-seat-1")
-    const label = within(pill).getByText("Play on your phone")
-    fireEvent(label, "textLayout", { nativeEvent: { lines: [{}, {}] } })
-    expect(pill).not.toHaveTextContent(/Play on your phone/)
-    expect(within(pill).getByTestId("phone-hint")).toBeTruthy()
-    expect(pill).toHaveTextContent(/Player 1/)
+    const pill = () => view.getByTestId("seat-name-seat-1")
+    const layout = (width: number) => ({
+      nativeEvent: { layout: { width, height: 20, x: 0, y: 0 } },
+    })
+    const squeeze = (natural: number) => {
+      fireEvent(within(pill()).getByTestId("phone-hint-tail"), "layout", layout(natural))
+      fireEvent(within(pill()).getByTestId("phone-hint"), "layout", layout(natural / 2))
+    }
+    squeeze(140)
+    expect(pill()).not.toHaveTextContent(/Play on your phone/)
+    expect(within(pill()).getByTestId("phone-hint")).toBeTruthy()
+    squeeze(20)
+    expect(within(pill()).queryByTestId("phone-hint")).toBeNull()
+    expect(pill()).toHaveTextContent("Player 1")
   })
 
   it("keeps the hint folding on a seat whose Connect went with the first life change", () => {

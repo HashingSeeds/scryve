@@ -6,7 +6,7 @@ import {
   type ReactNode,
   type Ref,
 } from "react"
-import type { StyleProp, TextLayoutEvent, TextStyle, ViewStyle } from "react-native"
+import type { StyleProp, TextStyle, ViewStyle } from "react-native"
 import { useWindowDimensions, View } from "react-native"
 import Animated, {
   cancelAnimation,
@@ -151,8 +151,9 @@ export function SeatIdentity({
     />
   )
   const glyph = metrics.icon / 2
-  // why: the name keeps its full width while the hint's words find out whether they fit, so it never flashes cut short.
-  const [hintLabel, setHintLabel] = useState<boolean>()
+  // why: the name keeps its full width while the hint finds out how much of it fits, so it never flashes cut short.
+  const [hintFit, setHintFit] = useState<HintFit>()
+  const pill = !!phoneHint && hintFit !== "name"
   const name = (
     <>
       {onPhone ? <SeatGlyph id="check" size={glyph} color={color} /> : null}
@@ -164,15 +165,17 @@ export function SeatIdentity({
         weight="medium"
         maxFontSizeMultiplier={NAME_MAX_SCALE}
         numberOfLines={1}
-        style={[$name, phoneHint && hintLabel === undefined && $nameHeld, { color }]}
+        style={[$name, pill && hintFit === undefined && $nameHeld, { color }]}
       />
-      {phoneHint ? (
+      {phoneHint && pill ? (
+        // why: each step measures afresh, so a width from before the words went can't skip the next step.
         <PhoneHintTail
+          key={hintFit}
           phase={phoneHint}
           color={color}
           glyph={glyph}
-          labelFits={hintLabel}
-          onLabelFits={setHintLabel}
+          fit={hintFit}
+          onFit={setHintFit}
         />
       ) : null}
     </>
@@ -193,13 +196,9 @@ export function SeatIdentity({
                   })}
                   hitSlop={8}
                   onPress={onPressName}
-                  style={({ pressed }) => [
-                    $nameRow,
-                    phoneHint && $pill,
-                    pressed && { opacity: 0.72 },
-                  ]}
+                  style={({ pressed }) => [$nameRow, pill && $pill, pressed && { opacity: 0.72 }]}
                 >
-                  {phoneHint ? <HintRing color={color} /> : null}
+                  {pill ? <HintRing color={color} /> : null}
                   {name}
                 </BoardPressable>
               ) : (
@@ -230,6 +229,9 @@ function SeatGlyph({ id, size, color }: { id: string; size: number; color: strin
     </Svg>
   )
 }
+
+/** why: how much of the phone hint the seat has room for, beside its name. */
+type HintFit = "words" | "icon" | "name"
 
 const HINT_PULSE_MS = 1_600
 
@@ -271,23 +273,29 @@ function HintRing({ color }: { color: string }) {
   )
 }
 
-/** why: folding collapses the tail's measured width rather than unmounting it, so the pill shrinks back into the name instead of snapping. Where "Play on your phone" would wrap, the pill keeps the name and drops the words for the phone alone; the label stays hidden until it has laid out once on one line. */
+/** why: folding collapses the tail's measured width rather than unmounting it, so the pill shrinks back into the name instead of snapping. Where the seat squeezes the pill, it gives way so the name keeps its room: first the words go for the phone alone, then the pill itself goes for the plain name. The words stay hidden until they are known to fit. */
 function PhoneHintTail({
   phase,
   color,
   glyph,
-  labelFits,
-  onLabelFits,
+  fit,
+  onFit,
 }: {
   phase: Exclude<PhoneHint, "gone">
   color: string
   glyph: number
-  labelFits: boolean | undefined
-  onLabelFits: (fits: boolean) => void
+  fit: HintFit | undefined
+  onFit: (fit: HintFit) => void
 }) {
   const motion = useReducedMotion() === false
   const [width, setWidth] = useState<number>()
+  const [room, setRoom] = useState<number>()
   const folding = phase === "folding"
+  useEffect(() => {
+    if (folding || width === undefined || room === undefined) return
+    if (room < width - 0.5) onFit(fit === "icon" ? "name" : "icon")
+    else if (!fit) onFit("words")
+  }, [fit, folding, onFit, room, width])
   const open = useSharedValue(1)
   useEffect(() => {
     if (!folding) return
@@ -299,8 +307,15 @@ function PhoneHintTail({
     width === undefined ? {} : { width: width * open.value, opacity: open.value },
   )
   return (
-    <Animated.View testID="phone-hint" style={[$tailClip, foldStyle]}>
+    <Animated.View
+      testID="phone-hint"
+      onLayout={({ nativeEvent }) => {
+        if (!folding) setRoom(nativeEvent.layout.width)
+      }}
+      style={[$tailClip, foldStyle]}
+    >
       <View
+        testID="phone-hint-tail"
         onLayout={({ nativeEvent }) => {
           if (!folding) setWidth(nativeEvent.layout.width)
         }}
@@ -308,17 +323,15 @@ function PhoneHintTail({
       >
         <View style={[$divider, { backgroundColor: color }]} />
         <SeatGlyph id="phone" size={glyph} color={color} />
-        {labelFits === false ? null : (
+        {fit === "icon" ? null : (
           <Text
             tx="board:seat.playOnPhone"
             accessible={false}
             size="xs"
             weight="medium"
             maxFontSizeMultiplier={NAME_MAX_SCALE}
-            onTextLayout={({ nativeEvent }: TextLayoutEvent) => {
-              if (!folding) onLabelFits(nativeEvent.lines.length <= 1)
-            }}
-            style={[$label, { color }, !labelFits && $hidden]}
+            numberOfLines={1}
+            style={[{ color }, !fit && $hidden]}
           />
         )}
       </View>
@@ -381,6 +394,5 @@ const $tail: ViewStyle = {
   gap: 5,
   alignSelf: "flex-start",
 }
-const $label: TextStyle = { flexShrink: 1 }
 const $divider: ViewStyle = { width: 1, alignSelf: "stretch", marginEnd: 3, opacity: 0.4 }
 const $status: TextStyle = { opacity: 0.9 }
