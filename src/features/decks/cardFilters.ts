@@ -122,7 +122,7 @@ export function readFilterTerm(
   }
   const range = fields.find((filter) => filter.options === "range")
   if (range) {
-    if (!/^\d{1,2}$/.test(value)) return undefined
+    if (!/^\d{1,3}$/.test(value)) return undefined
     const bound = String(Number(value))
     if (operator === ">=" || operator === "<=")
       return { filter: range, options: [operator + bound] }

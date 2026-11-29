@@ -128,7 +128,7 @@ function matchesSearch(card: MagicDatasetCard, search: MagicSearch) {
   )
 }
 
-/** why: card files built before legality shipped have no legal formats, so a format search on them goes to Scryfall. */
+/** why: card files built before legality shipped have no legal formats, and none hold prices, so those searches go to Scryfall. */
 export function readsOnDevice(
   magicCards: MagicCards | undefined,
   search: Pick<MagicSearch, "text" | "filters">,
@@ -136,6 +136,7 @@ export function readsOnDevice(
   return Boolean(
     magicCards &&
     (!search.filters.format?.length || magicCards.knowsLegality) &&
+    !search.filters.price?.length &&
     !SCRYFALL_SYNTAX.test(search.text) &&
     // why: iPhone keyboards type a curly apostrophe, and "dovin’s veto" should not leave the device.
     !/[^\p{ASCII}’]/u.test(search.text),

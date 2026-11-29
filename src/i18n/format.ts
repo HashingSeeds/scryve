@@ -108,6 +108,13 @@ export function formatCurrency(cents: number, currency: "USD" | "EUR" = "USD") {
   )
 }
 
+/** why: a price step such as $5 reads cleaner without cents. */
+export function formatWholeDollars(dollars: number) {
+  return pseudoDigits(
+    numberFormat({ style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(dollars),
+  )
+}
+
 export function formatRecord(...counts: readonly number[]) {
   return leftToRight(counts.map((count) => formatNumber(count)).join("-"))
 }

@@ -143,7 +143,10 @@ export type CardSearchCollection = {
   renderEntry: (owned: OwnedCard) => ReactElement
   catalogDetail: (card: SearchCard) => string | undefined
   catalogAction: (card: SearchCard) => ReactNode
+  /** why: the collection's value sort, which catalog results follow when Scryfall can order them. */
+  priceOrder?: PriceOrder
 }
+type PriceOrder = "asc" | "desc"
 type ResultItem = SearchCard | { kind: "owned"; owned: OwnedCard } | { kind: "catalog" }
 
 const SCRYFALL = "Scryfall"
@@ -184,12 +187,14 @@ export function scryfallQuery({
   colors,
   colorMatch,
   filters,
+  priceOrder,
 }: {
   text: string
   commander: boolean
   colors: readonly string[]
   colorMatch: ColorMatch
   filters: CardFilterState
+  priceOrder?: PriceOrder
 }) {
   const identity = identityTerm(colors, colorMatch)
   const terms = [
@@ -200,6 +205,8 @@ export function scryfallQuery({
         ? `(${identity} or o:"choose a color")`
         : identity,
       ...filterTerms(SCRYFALL_SOURCE, MAGIC_CARD_FILTERS, filters),
+      // why: a price filter already sends the search to Scryfall, so it can order by price for free; other searches stay on the device, by name.
+      priceOrder && filters.price?.length ? `order:usd direction:${priceOrder}` : "",
     ]),
   ].filter(Boolean)
   if (!terms.length) return text
@@ -281,6 +288,7 @@ export function CardSearch({
     )
   const source = cardSource(systemDefinition(game)?.integration.capabilities.cardCatalog.provider)
   const filtersCards = source !== undefined
+  const priceOrder = collection?.priceOrder
   const imageCredit = systemDefinition(game)?.integration.rights.imageCredit
   const [candidate, setCandidate] = useState<DeckCard>()
   const candidateSheet = useSheetPresence(candidate)
@@ -478,8 +486,8 @@ export function CardSearch({
   /** why: cached and fetched details lack mana value, toughness and legality, so the card file answers for them when it has the card. */
   function matchesFilters(name: string, details?: FocusedCardDetails) {
     const known = magicCards?.byName.get(name)
-    // why: a card whose legality the device doesn't know stays in; Scryfall checked it, or the card file predates legality.
-    const checked = known?.legalFormats ? picked : { ...picked, format: [] }
+    // why: a card whose legality the device doesn't know stays in; Scryfall checked it, or the card file predates legality. Scryfall alone knows catalog prices.
+    const checked = { ...picked, ...(known?.legalFormats ? {} : { format: [] }), price: [] }
     if (!matchesCardFilters(SCRYFALL_SOURCE, known ?? details ?? {}, cardFilters, checked))
       return false
     return matchesPickedColors(details)
@@ -596,6 +604,7 @@ export function CardSearch({
       colors: colorFilters,
       colorMatch,
       filters: picked,
+      priceOrder,
     })
     const answered =
       local &&
@@ -707,6 +716,7 @@ export function CardSearch({
     searchAttempt,
     searchError?.retryAfterMs,
     deviceId,
+    priceOrder,
     nameIndex,
     magicCards,
     lookup,
@@ -976,13 +986,19 @@ export function CardSearch({
   const ownedItems = useMemo(() => {
     const matches =
       needle || filtersOwned
-        ? collectionEntries?.filter(({ entry }) => {
+        ? collectionEntries?.filter(({ entry, retailCents }) => {
             if (!entry.name.toLocaleLowerCase().includes(needle)) return false
             if (!filtersOwned) return true
             const known = magicCards?.byName.get(entry.name)
             return (
               known !== undefined &&
-              matchesCardFilters(SCRYFALL_SOURCE, known, cardFilters, picked) &&
+              matchesCardFilters(
+                SCRYFALL_SOURCE,
+                // why: an owned card is priced by its own printing and finish; one without a price matches no price filter.
+                { ...known, usd: retailCents ? retailCents / 100 : undefined },
+                cardFilters,
+                picked,
+              ) &&
               matchesColors(known.colorIdentity, colorFilters, colorMatch)
             )
           })

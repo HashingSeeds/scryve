@@ -172,6 +172,7 @@ export default {
     manaValue: "Valeur de mana",
     manaCost: "Contient",
     keyword: "Mots-clés",
+    price: "Prix",
     power: "Force",
     toughness: "Endurance",
   },

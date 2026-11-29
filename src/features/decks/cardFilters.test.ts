@@ -61,6 +61,7 @@ test("filters sharing a group show under the group's heading", () => {
     ["Power", ["power"]],
     ["Toughness", ["toughness"]],
     ["Keywords", ["keyword"]],
+    ["Price", ["price"]],
   ])
 })
 
@@ -86,4 +87,12 @@ test("a mana cost matches cards with at least that many of each plain symbol", (
   expect(matches("{B}{R/G}{R}{R}")).toBe(false)
   expect(matches("{1}{R}{R} // {B}{R}")).toBe(false)
   expect(matches("{1}{U} // {B}{R}{R}{R}")).toBe(true)
+})
+
+test("an owned card's price matches a price bound, and a card without one matches none", () => {
+  const matches = (usd: number | undefined, price: string[]) =>
+    matchesCardFilters(SCRYFALL_SOURCE, { usd }, MAGIC_CARD_FILTERS, { price })
+  expect(matches(4.5, ["<=5"])).toBe(true)
+  expect(matches(4.5, [">=5"])).toBe(false)
+  expect(matches(undefined, ["<=5"])).toBe(false)
 })

@@ -55,9 +55,10 @@ import { PrintingPickerSheet } from "./PrintingPickerSheet"
 import { TradeCalculatorModal } from "./TradeCalculatorModal"
 import type { CardCondition, CardFinish } from "../../../convex/lib/cardPricing"
 
-type SortMode = "value" | "name" | "recent"
+type SortMode = "value" | "valueLow" | "name" | "recent"
 const SORTS = [
   { id: "value", tx: "decks:collection.sortValue" },
+  { id: "valueLow", tx: "decks:collection.sortValueLow" },
   { id: "name", tx: "decks:collection.sortName" },
   { id: "recent", tx: "decks:collection.sortRecent" },
 ] as const satisfies readonly { id: SortMode; tx: string }[]
@@ -129,6 +130,14 @@ export function CardsCollection({
       : [...allValued]
     if (sort === "name") return items.sort((a, b) => a.entry.name.localeCompare(b.entry.name))
     if (sort === "recent") return items.sort((a, b) => b.entry.updatedAt - a.entry.updatedAt)
+    // why: a card without a price isn't the cheapest, so it goes last.
+    if (sort === "valueLow")
+      return items.sort(
+        (a, b) =>
+          Number(!a.retailCents) - Number(!b.retailCents) ||
+          a.retailCents * a.entry.quantity - b.retailCents * b.entry.quantity ||
+          a.entry.name.localeCompare(b.entry.name),
+      )
     return items.sort(
       (a, b) =>
         b.retailCents * b.entry.quantity - a.retailCents * a.entry.quantity ||
@@ -383,6 +392,7 @@ export function CardsCollection({
   ]
 
   const layer: CardSearchCollection = {
+    priceOrder: sort === "value" ? "desc" : sort === "valueLow" ? "asc" : undefined,
     actions: (openFilters) => (
       <>
         <HeaderIcon

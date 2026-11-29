@@ -563,9 +563,12 @@ const decks = {
     retailTotal: "Retail {{total}}",
     buylistTotal: "Buylist {{total}}",
     sortRecent: "Recent",
-    sortValue: "Value",
+    // Sort option: most valuable cards first.
+    sortValue: "Highest value",
+    // Sort option: least valuable cards first.
+    sortValueLow: "Lowest value",
     sortName: "Name",
-    // Accessibility label for the button that opens the sort menu. {{sort}} is the current order, such as Value.
+    // Accessibility label for the button that opens the sort menu. {{sort}} is the current order, such as Highest value.
     sortBy: "Sort by {{sort}}",
     // Accessibility label for the ⋯ button on the Cards screen: import, export, new binder, trade.
     actions: "Collection actions",
