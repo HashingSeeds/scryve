@@ -1,10 +1,11 @@
 import { type ComponentRef, useDeferredValue, useEffect, useMemo, useRef, useState } from "react"
 import type { TextStyle, ViewStyle } from "react-native"
-import { Keyboard, Pressable, ScrollView, View } from "react-native"
+import { Keyboard, Pressable, View } from "react-native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 
 import type { AccountEntry } from "@/components/AppUtilityMenu"
 import { CardFocusDialog } from "@/components/CardFocusDialog"
+import { Icon } from "@/components/Icon"
 import { Text } from "@/components/Text"
 import { TextField } from "@/components/TextField"
 import { useSheetPresence } from "@/components/useSheetPresence"
@@ -40,7 +41,7 @@ import type { SystemId } from "../../../convex/lib/systems"
 
 export type BoardSearchGo = Partial<Record<Exclude<BoardScreen, "events">, () => void>>
 
-const SCOPES = ["cards", "rules", "join"] as const satisfies readonly BoardSearchScope[]
+const SCOPES = ["cards", "rules"] as const satisfies readonly BoardSearchScope[]
 const SCREENS = [
   "history",
   "account",
@@ -52,8 +53,9 @@ const SCREENS = [
 const JUMPS = SCREENS.slice(0, 4)
 const MIN_QUERY = 2
 const CHIP_HEIGHT = 34
-// why: the chip draws at 34pt, so the slop and the row's matching padding keep a 44pt target.
+// why: the chip draws at 34pt, so the slop keeps a 44pt target.
 const CHIP_SLOP = (44 - CHIP_HEIGHT) / 2
+const JUMP_GLYPH = 18
 
 /** why: the open game menu's search, so a card, a rule, a code or a screen is two taps from the board. */
 export function BoardSearch({
@@ -166,7 +168,7 @@ export function BoardSearch({
     setScope(scope === next ? "all" : next)
     field.current?.focus()
   }
-  const showsRows = hasQuery || (focused && (scope === "join" || scope === "rules"))
+  const showsRows = hasQuery || (focused && scope === "rules")
 
   return (
     <View
@@ -180,53 +182,46 @@ export function BoardSearch({
       <TextField
         ref={field}
         testID="board-search-field"
-        accessibilityLabel={translate(`board:search.placeholder.${scope}`, { example: "JSA7PU" })}
-        placeholder={translate(`board:search.placeholder.${scope}`, { example: "JSA7PU" })}
+        accessibilityLabel={translate(`board:search.placeholder.${scope}`)}
+        placeholder={translate(`board:search.placeholder.${scope}`)}
         value={query}
         onChangeText={(text) => update({ query: text })}
         onFocus={() => update({ focused: true })}
         onBlur={() => update({ focused: false })}
         autoCorrect={false}
-        autoCapitalize={scope === "join" ? "characters" : "none"}
+        autoCapitalize="none"
         returnKeyType="search"
         clearable
       />
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        keyboardShouldPersistTaps="handled"
-        style={$chipRow}
-        contentContainerStyle={themed($chips)}
-      >
-        {SCOPES.filter((each) => (each === "cards" ? hasCards : each !== "rules" || rules)).map(
-          (each) => (
-            <Chip
-              key={each}
-              testID={`board-search-scope-${each}`}
-              text={
-                scope === each
-                  ? translate("board:search.scopeOn", {
-                      scope: translate(`board:search.scope.${each}`),
-                    })
-                  : translate(`board:search.scope.${each}`)
-              }
-              scope
-              selected={scope === each}
-              onPress={() => chooseScope(each)}
-            />
-          ),
-        )}
-        {searching
-          ? null
-          : JUMPS.filter((screen) => goTo(screen)).map((screen) => (
-              <Chip
+      <View style={themed($chips)}>
+        {SCOPES.filter((each) => (each === "cards" ? hasCards : rules)).map((each) => (
+          <Chip
+            key={each}
+            testID={`board-search-scope-${each}`}
+            text={
+              scope === each
+                ? translate("board:search.scopeOn", {
+                    scope: translate(`board:search.scope.${each}`),
+                  })
+                : translate(`board:search.scope.${each}`)
+            }
+            selected={scope === each}
+            onPress={() => chooseScope(each)}
+          />
+        ))}
+        {searching ? null : (
+          <View style={themed($jumps)}>
+            {JUMPS.filter((screen) => goTo(screen)).map((screen) => (
+              <Jump
                 key={screen}
-                testID={`board-search-go-${screen}`}
-                text={screenLabels[screen]}
+                screen={screen}
+                label={screenLabels[screen]}
                 onPress={() => open({ kind: "screen", screen })}
               />
             ))}
-      </ScrollView>
+          </View>
+        )}
+      </View>
       {showsRows && rows.length ? (
         <View testID="board-search-results" style={themed($results)}>
           {rows.map((row) => (
@@ -260,38 +255,37 @@ export function BoardSearch({
   )
 }
 
-/** why: a quiet shortcut under the field; scopes keep the accent outline so they read apart from the screens. */
+/** why: a scope under the field, in the accent outline so it reads apart from the quiet screen icons. */
 function Chip({
   testID,
   text,
-  scope,
   selected,
   onPress,
 }: {
   testID: string
   text: string
-  scope?: boolean
-  selected?: boolean
+  selected: boolean
   onPress: () => void
 }) {
   const {
     themed,
     theme: { colors },
   } = useAppTheme()
-  const accent = scope ? colors.tint : undefined
+  const accent = colors.tint
   return (
     <Pressable
       testID={testID}
       accessibilityRole="button"
       accessibilityLabel={text}
-      accessibilityState={scope ? { selected } : undefined}
+      accessibilityState={{ selected }}
       // why: RN's types omit aria-pressed, but react-native-web needs it, since it ignores accessibilityState.
-      {...(scope && { "aria-pressed": !!selected })}
+      {...{ "aria-pressed": selected }}
       hitSlop={CHIP_SLOP}
       style={({ pressed }) => [
         themed($chip),
-        accent && { borderColor: accent },
-        selected && accent && { backgroundColor: accent },
+        // why: on a narrow phone or in a longer language the scope names truncate so the icons keep the line.
+        { flexShrink: 1, borderColor: accent },
+        selected && { backgroundColor: accent },
         pressed && $pressed,
       ]}
       onPress={onPress}
@@ -299,13 +293,37 @@ function Chip({
       <Text
         text={text}
         size="xs"
-        weight={scope ? "semiBold" : "normal"}
+        weight="semiBold"
         numberOfLines={1}
-        style={[
-          themed($title),
-          accent && { color: selected ? accessibleForeground(accent) : accent },
-        ]}
+        style={{ color: selected ? accessibleForeground(accent) : accent }}
       />
+    </Pressable>
+  )
+}
+
+function Jump({
+  screen,
+  label,
+  onPress,
+}: {
+  screen: BoardScreen
+  label: string
+  onPress: () => void
+}) {
+  const {
+    themed,
+    theme: { colors },
+  } = useAppTheme()
+  return (
+    <Pressable
+      testID={`board-search-go-${screen}`}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      hitSlop={CHIP_SLOP}
+      style={({ pressed }) => [themed($chip), $jump, pressed && $pressed]}
+      onPress={onPress}
+    >
+      <Icon icon={screen} size={JUMP_GLYPH} color={colors.board.text} />
     </Pressable>
   )
 }
@@ -456,11 +474,15 @@ const $panel: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   maxWidth: 520,
   gap: spacing.xs,
 })
-// why: the row's bounds grow by the slop so iOS hit-tests a chip's slop inside the scroll view.
-const $chipRow: ViewStyle = { flexGrow: 0, marginVertical: -CHIP_SLOP }
 const $chips: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  flexDirection: "row",
+  alignItems: "center",
   gap: spacing.xs,
-  paddingVertical: CHIP_SLOP,
+})
+const $jumps: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  flexDirection: "row",
+  gap: spacing.xs,
+  marginStart: "auto",
 })
 const $chip: ThemedStyle<ViewStyle> = ({ colors, spacing, radius }) => ({
   height: CHIP_HEIGHT,
@@ -497,4 +519,5 @@ const $tag: ThemedStyle<TextStyle> = ({ colors }) => ({
 const $rowText: ViewStyle = { flex: 1, minWidth: 0 }
 const $title: ThemedStyle<TextStyle> = ({ colors }) => ({ color: colors.board.text })
 const $detail: ThemedStyle<TextStyle> = ({ colors }) => ({ color: colors.board.text, opacity: 0.7 })
+const $jump: ViewStyle = { width: CHIP_HEIGHT, paddingHorizontal: 0, alignItems: "center" }
 const $pressed: ViewStyle = { opacity: 0.72 }

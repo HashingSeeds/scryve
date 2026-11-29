@@ -3,7 +3,7 @@ import { translate } from "@/i18n/translate"
 
 import type { LocalCard } from "../../../convex/lib/localCards"
 
-export type BoardSearchScope = "all" | "cards" | "rules" | "join"
+export type BoardSearchScope = "all" | "cards" | "rules"
 export type BoardScreen = "history" | "account" | "settings" | "events" | "support" | "decks"
 
 export type BoardSearchTarget =
@@ -20,7 +20,7 @@ export interface BoardSearchRow {
   tag: BoardSearchTag
   title: string
   detail?: string
-  /** why: the join hint and "nothing found" rows explain, so they have nowhere to go. */
+  /** why: a "nothing found" row only explains, so it can have nowhere to go. */
   target?: BoardSearchTarget
 }
 
@@ -55,18 +55,13 @@ export function boardSearchRows({
 
   const code = normalizeManualCode(text)
   const cardNamed = cards.some((card) => card.title.toLowerCase().startsWith(needle))
-  if (want("join") && code && (scope === "join" || !cardNamed))
+  if (scope === "all" && code && !cardNamed)
     rows.push({
       key: `join:${code}`,
       tag: "game",
       title: translate("board:search.join", { code }),
       target: { kind: "join", code },
     })
-  if (scope === "join") {
-    return rows.length
-      ? rows
-      : [{ key: "join-hint", tag: "game", title: translate("board:search.joinHint") }]
-  }
   // why: a game whose rules live on the publisher's site has one row, the link, and it shows before any typing.
   if (!text)
     return scope === "rules" ? rules.slice(0, 1).map((hit) => ({ ...hit, tag: "rule" })) : []

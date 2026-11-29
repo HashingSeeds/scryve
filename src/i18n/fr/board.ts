@@ -588,12 +588,10 @@ export default {
       all: "Rechercher cartes, règles, decks, un code",
       cards: "Rechercher des cartes",
       rules: "Rechercher des règles",
-      join: "Code de partie, par exemple {{example}}",
     },
     scope: {
       cards: "Cartes",
       rules: "Règles",
-      join: "Rejoindre",
     },
     scopeOn: "{{scope}} ✕",
     tag: {
@@ -604,8 +602,6 @@ export default {
       goTo: "Aller à",
     },
     join: "Rejoindre {{code}}",
-    joinHint:
-      "Six lettres affichées sur l’écran de l’hôte, ou scannez son QR code avec votre appareil photo.",
     nothing: "Aucun résultat pour « {{query}} »",
     openRules: "Ouvrir les règles",
   },

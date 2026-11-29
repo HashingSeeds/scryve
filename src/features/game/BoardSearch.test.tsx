@@ -78,6 +78,7 @@ beforeEach(() => jest.clearAllMocks())
 describe("BoardSearch", () => {
   it("jumps to screens before any typing", () => {
     renderSearch()
+    expect(screen.getByLabelText("History")).toBe(screen.getByTestId("board-search-go-history"))
     fireEvent.press(screen.getByTestId("board-search-go-history"))
     fireEvent.press(screen.getByTestId("board-search-go-events"))
     expect(go.history).toHaveBeenCalledTimes(1)
@@ -147,10 +148,6 @@ describe("BoardSearch", () => {
     expect(screen.queryByTestId("board-search-row-card:sol-ring")).toBeNull()
     fireEvent.press(screen.getByTestId("board-search-scope-rules"))
     expect(screen.getByTestId("board-search-row-card:sol-ring")).toBeTruthy()
-
-    fireEvent.press(screen.getByTestId("board-search-scope-join"))
-    fireEvent.changeText(field(), "")
-    expect(screen.getByTestId("board-search-row-join-hint")).toBeTruthy()
   })
 
   it("offers no Cards or Rules scope on a board without a game", () => {
@@ -166,7 +163,7 @@ describe("BoardSearch", () => {
     )
     expect(screen.queryByTestId("board-search-scope-cards")).toBeNull()
     expect(screen.queryByTestId("board-search-scope-rules")).toBeNull()
-    expect(screen.getByTestId("board-search-scope-join")).toBeTruthy()
+    expect(screen.getByTestId("board-search-go-history")).toBeTruthy()
   })
 
   it("offers no Cards scope and a rules link for a game without offline rules", () => {
