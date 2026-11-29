@@ -75,6 +75,7 @@ export interface CardFocusDialogProps {
   onIncrement?: () => void
   onDecrement?: () => void
   onSetCommander?: (color?: CommanderColor) => void
+  onAdd?: () => void
   onChangePrinting?: () => void
   onOpenRule?: (id: string) => void
   visible: boolean
@@ -143,6 +144,7 @@ export function CardFocusDialog({
   onIncrement,
   onDecrement,
   onSetCommander,
+  onAdd,
   onChangePrinting,
   onOpenRule,
   visible,
@@ -389,6 +391,9 @@ export function CardFocusDialog({
             onPress={() => onSetCommander(needsColor ? commanderColor : undefined)}
           />
         </View>
+      ) : null}
+      {onAdd ? (
+        <Button testID="card-focus-add" tx="decks:cardFocus.addToDeck" onPress={onAdd} />
       ) : null}
       {showQuantity ? (
         <View testID="card-focus-quantity" style={themed($quantityRow)}>

@@ -865,6 +865,17 @@ describe("with the device's Magic card file", () => {
     await waitFor(() => expect(loadCardDetails().shivan?.oracleText).toBe("Flying"))
   })
 
+  it("shows results as card images, and a card's sheet adds it", async () => {
+    const { view, onAdd } = await searchFor("dragon")
+    fireEvent.press(view.getByLabelText("Show card images"))
+    fireEvent.press(view.getByLabelText("Show Shivan Dragon"))
+    expect(onAdd).not.toHaveBeenCalled()
+    fireEvent.press(await view.findByTestId("card-focus-add"))
+    expect(onAdd).toHaveBeenCalledWith(expect.objectContaining({ scryfallId: "shivan" }))
+    fireEvent.press(view.getByLabelText("Show as list"))
+    expect(view.getByLabelText("Add Shivan Dragon to deck")).toBeTruthy()
+  })
+
   it("asks Scryfall for a name the device's file doesn't have yet", async () => {
     mockAction.mockResolvedValue([])
     await searchFor("Ancestral")

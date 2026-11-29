@@ -319,6 +319,7 @@ const decks = {
     rulingsFailed: "Couldn't load rulings.",
     commanderColor: "Commander color",
     setCommander: "Set as commander",
+    addToDeck: "Add to deck",
     quantityIn: "{{quantity}}× in {{section}}",
     eligibilityUnverified: "Commander eligibility not yet verified.",
     ineligible: "This card cannot be a commander on its own.",
@@ -453,6 +454,10 @@ const decks = {
     searchFailed: "Could not search cards. Check your connection and try again.",
     // Button beside the card search field that opens the camera to read a card's name.
     scanLabel: "Scan a card with the camera",
+    // Button that shows search results as large card pictures in a grid.
+    showImages: "Show card images",
+    // Button that shows search results as a list of names again.
+    showList: "Show as list",
   },
   cardScan: {
     title: "Scan cards",

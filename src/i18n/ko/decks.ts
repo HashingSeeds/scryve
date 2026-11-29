@@ -281,6 +281,7 @@ export default {
     rulingsFailed: "룰링을 불러오지 못했습니다.",
     commanderColor: "커맨더 색",
     setCommander: "커맨더로 지정",
+    addToDeck: "덱에 추가",
     quantityIn: "{{section}} {{quantity}}장",
     eligibilityUnverified: "커맨더 자격을 아직 확인하지 않았습니다.",
     ineligible: "이 카드는 단독으로 커맨더가 될 수 없습니다.",
@@ -373,6 +374,8 @@ export default {
     checkFailed: "이 덱의 카드를 모두 확인하지 못했습니다.",
     searchFailed: "카드를 검색하지 못했습니다. 연결 상태를 확인하고 다시 시도하세요.",
     scanLabel: "카메라로 카드 스캔",
+    showImages: "카드 이미지 보기",
+    showList: "목록으로 보기",
   },
   cardScan: {
     title: "카드 스캔",
