@@ -58,9 +58,10 @@ describe("commanderTableReader", () => {
     expect(commanderTableReader({ card, rotation, grid: { x: 40, y: 50 } })).toMatchObject(expected)
   })
 
-  it("stays on the seat, inside its insets, with Close inside the table's padding", () => {
+  it("stays on the seat, inside its insets, picking Close's corner within them", () => {
     const insets = { top: 60, right: 0, bottom: 0, left: 0 }
-    expect(commanderTableReader({ card, insets, rotation: 0, grid: { x: 2, y: 62 } })).toEqual({
+    // why: y 165 is below the card's middle but above the inset table's, so the top corner proves the inset counts.
+    expect(commanderTableReader({ card, insets, rotation: 0, grid: { x: 2, y: 165 } })).toEqual({
       left: 0,
       top: 60,
       width: 200,
