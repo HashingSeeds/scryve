@@ -545,12 +545,10 @@ export default {
       all: "カード、ルール、デッキ、コードを検索",
       cards: "カードを検索",
       rules: "ルールを検索",
-      join: "参加コード（例：{{example}}）",
     },
     scope: {
       cards: "カード",
       rules: "ルール",
-      join: "参加",
     },
     scopeOn: "{{scope}} ✕",
     tag: {
@@ -561,8 +559,6 @@ export default {
       goTo: "移動",
     },
     join: "{{code}}に参加",
-    joinHint:
-      "ホストの画面に表示される6文字のコードを入力するか、カメラでQRコードを読み取ってください。",
     nothing: "「{{query}}」は見つかりません",
     openRules: "ルールを開く",
   },

@@ -720,15 +720,11 @@ const board = {
       all: "Search cards, rules, decks, a code",
       cards: "Search cards",
       rules: "Search rules",
-      // A game code is 6 letters or numbers shown on the host's screen. {{example}} is a sample code.
-      join: "Join code, like {{example}}",
     },
     // Scope buttons under the search field. Each narrows the search to one kind of result. Very short.
     scope: {
       cards: "Cards",
       rules: "Rules",
-      // Join someone else's game with a code. A verb.
-      join: "Join",
     },
     // The active scope button, as in "Cards ✕". Tapping it returns to searching everything.
     scopeOn: "{{scope}} ✕",
@@ -743,7 +739,6 @@ const board = {
     },
     // A result row that joins the game with this code, as in "Join JSA7PU".
     join: "Join {{code}}",
-    joinHint: "Six letters from the host's screen, or scan their QR with your camera.",
     nothing: "Nothing for “{{query}}”",
     // A result row for games whose rules live on the publisher's website.
     openRules: "Open the rules",

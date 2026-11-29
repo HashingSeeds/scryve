@@ -592,12 +592,10 @@ export default {
       all: "Buscar cartas, reglas, mazos, un código",
       cards: "Buscar cartas",
       rules: "Buscar reglas",
-      join: "Código de partida, como {{example}}",
     },
     scope: {
       cards: "Cartas",
       rules: "Reglas",
-      join: "Unirse",
     },
     scopeOn: "{{scope}} ✕",
     tag: {
@@ -608,7 +606,6 @@ export default {
       goTo: "Ir a",
     },
     join: "Unirse a {{code}}",
-    joinHint: "Seis letras de la pantalla del anfitrión, o escanea su QR con la cámara.",
     nothing: "Sin resultados para «{{query}}»",
     openRules: "Abrir las reglas",
   },

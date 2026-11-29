@@ -548,12 +548,10 @@ export default {
       all: "카드, 규칙, 덱, 코드 검색",
       cards: "카드 검색",
       rules: "규칙 검색",
-      join: "참가 코드 입력 (예: {{example}})",
     },
     scope: {
       cards: "카드",
       rules: "규칙",
-      join: "참가",
     },
     scopeOn: "{{scope}} ✕",
     tag: {
@@ -564,7 +562,6 @@ export default {
       goTo: "이동",
     },
     join: "{{code}} 참가",
-    joinHint: "호스트 화면의 6자리 코드를 입력하거나 카메라로 QR을 스캔하세요.",
     nothing: "“{{query}}” 검색 결과 없음",
     openRules: "규칙 열기",
   },

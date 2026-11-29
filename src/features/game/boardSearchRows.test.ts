@@ -51,16 +51,7 @@ describe("boardSearchRows", () => {
       target: { kind: "join", code: "JSA7PU" },
     })
     expect(search("soltar").some((row) => row.target?.kind === "join")).toBe(false)
-    expect(search("soltar", "join")[0].target).toEqual({ kind: "join", code: "SOLTAR" })
-  })
-
-  it("hints at a code in an empty or non-code Join scope", () => {
-    for (const query of ["", "sol"]) {
-      const [row, ...rest] = search(query, "join")
-      expect(rest).toEqual([])
-      expect(row.target).toBeUndefined()
-      expect(row.title).toContain("Six letters")
-    }
+    expect(search("jsa7pu", "rules").some((row) => row.target?.kind === "join")).toBe(false)
   })
 
   it("shows nothing before typing, except a rules link in the Rules scope", () => {
