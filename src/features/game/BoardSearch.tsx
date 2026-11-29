@@ -540,7 +540,8 @@ const $field: ViewStyle = {
   borderRadius: 0,
   backgroundColor: "transparent",
 }
-const $input: ThemedStyle<TextStyle> = ({ colors }) => ({ color: colors.board.text })
+// why: a web input keeps an intrinsic minimum width, which would push the clear X past the box beside Cancel.
+const $input: ThemedStyle<TextStyle> = ({ colors }) => ({ minWidth: 0, color: colors.board.text })
 const $tabs: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
   flexDirection: "row",
   gap: spacing.md,
