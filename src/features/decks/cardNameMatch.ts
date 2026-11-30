@@ -297,11 +297,16 @@ function titleRows(rowsFromCardTop: string[][], count: number) {
  */
 export function nameFromCardTop(index: CardNameIndex, rowsFromCardTop: string[][]) {
   let lowest: CardNameMatch | undefined
-  for (const [whole, ...pieces] of titleRows(rowsFromCardTop, NAME_BAND_LINES)) {
-    const wholeName = firstUnambiguousCardName(index, [whole])
-    // why: OCR can join rules text to the type line ("Vigilance Creature Human Doctor").
-    if (!wholeName && looksLikeTypeLine(whole)) break
-    const name = wholeName ?? firstUnambiguousCardName(index, pieces)
+  for (const [whole, firstPiece] of titleRows(rowsFromCardTop, NAME_BAND_LINES)) {
+    // why: OCR can join rules text to the type line ("Vigilance Creature Human Doctor") or a mana cost to a title with a type word in it ("Battle Hymn 1R"), so the text after the first piece tells them apart.
+    const afterFirstPiece =
+      firstPiece && whole.startsWith(firstPiece) ? whole.slice(firstPiece.length) : whole
+    const name =
+      firstUnambiguousCardName(index, [whole]) ??
+      (firstPiece && !looksLikeTypeLine(afterFirstPiece)
+        ? firstUnambiguousCardName(index, [firstPiece])
+        : undefined)
+    if (!name && looksLikeTypeLine(whole)) break
     // why: a card printed under another name shows its real name below it, and the printed name is the one to show.
     if (name) lowest = name.name === lowest?.name && !name.printedName ? lowest : name
   }
@@ -314,7 +319,7 @@ export function closestNamesFromCardTop(
   count: number,
 ): string[] {
   const best = new Map<number, number>()
-  for (const reading of titleRows(rowsFromCardTop, NAME_LINES_FROM_CARD_TOP).flat())
+  for (const [reading] of titleRows(rowsFromCardTop, NAME_LINES_FROM_CARD_TOP))
     for (const { nameIndex, similarity: score } of rankedNames(index, reading))
       if (score > (best.get(nameIndex) ?? -1)) best.set(nameIndex, score)
   return [...best]

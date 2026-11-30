@@ -23,6 +23,7 @@ const index = cardNameIndex(
     "Vigilance",
     "Forest",
     "Forest Dryad",
+    "Battle Hymn",
   ],
   [["Marauding Mutagen", "Acidic Slime"]],
 )
@@ -83,6 +84,20 @@ describe("nameFromCardTop", () => {
     expect(nameFromCardTop(index, [["Sol Ring"], ["Vigilance Artifact", "Vigilance"]])?.name).toBe(
       "Sol Ring",
     )
+  })
+
+  it("reads a title with a type word in it when OCR joined its mana cost", () => {
+    expect(
+      nameFromCardTop(index, [["Counterspell"], ["Battle Hymn 1R", "Battle Hymn"], ["Instant"]])
+        ?.name,
+    ).toBe("Battle Hymn")
+  })
+
+  it("stops at a type line read in pieces", () => {
+    expect(
+      nameFromCardTop(index, [["Sol Ring"], ["Artifact Equipment", "Artifact"], ["Vigilance"]])
+        ?.name,
+    ).toBe("Sol Ring")
   })
 
   it("reads a front card whose name starts the peeking card's name", () => {
