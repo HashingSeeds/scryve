@@ -1046,21 +1046,6 @@ describe("NewGameScreen", () => {
     expect(onStartLocal).not.toHaveBeenCalled()
   })
 
-  it("lets setup end a match game with one winner only", () => {
-    const onEndLocal = jest.fn()
-    const localGame = {
-      ...runningLocalGame(),
-      match: { id: "m1", bestOf: 3 as const, gameNumber: 1, wins: [0, 0], draws: 0 },
-    }
-    const view = setup({ localGame, initialGame: localGame, onEndLocal, onStartLocal: jest.fn() })
-    fireEvent.press(view.getByTestId("game-type-mtg-standard"))
-    const [ada, grace] = localGame.players
-    fireEvent.press(view.getByTestId(`end-game-winner-${ada.seat}`))
-    fireEvent.press(view.getByTestId(`end-game-winner-${grace.seat}`))
-    fireEvent.press(view.getByTestId("confirm-end-game-button"))
-    expect(onEndLocal).toHaveBeenCalledWith({ kind: "win", winnerPlayerIds: [grace.id] })
-  })
-
   it("changes a running game's type only through the end prompt, keeping the pick if it closes", () => {
     const onStartLocal = jest.fn()
     const onAbandonLocal = jest.fn()

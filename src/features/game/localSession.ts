@@ -195,7 +195,10 @@ export function endMatch(
   { rematch }: { rematch: boolean },
   repository: LocalGameRepository = localGameRepository,
 ) {
-  const ended = repository.finishMatch(matchId, outcomes)
+  // why: setup retrying after the board failed to clear finds the result saved, and clears the board as before; the board's own End match never ends one match twice.
+  const saved = rematch ? undefined : repository.latestMatchGame(matchId)
+  const ended =
+    repository.finishMatch(matchId, outcomes) ?? (saved?.match?.result ? saved : undefined)
   if (!ended) throw new Error(translate("board:matchEnd.noFinishedGame"))
   if (current?.match?.id !== matchId) return { ended }
   if (!rematch) {

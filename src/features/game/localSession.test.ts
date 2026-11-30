@@ -204,6 +204,18 @@ describe("transitions", () => {
     expect(() =>
       endMatch(retried.next, retried.matchId, outcomes, { rematch: true }, retried.repository),
     ).toThrow()
+
+    const unclear = atGameTwo()
+    unclear.repository.saveActiveGame(unclear.next)
+    const failClear = jest.spyOn(MemoryStorage.prototype, "remove").mockImplementationOnce(() => {
+      throw new Error("disk full")
+    })
+    expect(() =>
+      endMatch(unclear.next, unclear.matchId, outcomes, { rematch: false }, unclear.repository),
+    ).toThrow("disk full")
+    failClear.mockRestore()
+    endMatch(unclear.next, unclear.matchId, outcomes, { rematch: false }, unclear.repository)
+    expect(unclear.repository.loadActiveGame()).toBeNull()
   })
 
   it("hands the slot's game off and clears it", () => {

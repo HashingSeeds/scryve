@@ -1221,7 +1221,6 @@ function NewGameForm({
       {ending && !ending.afterSheet && localGame && onEndLocal && !matchBlocks ? (
         <LocalGameEndDialog
           game={localGame}
-          singleWinner={Boolean(localGame.match)}
           onClose={() => setEnding(undefined)}
           onEnd={(result) => endThenStart(() => onEndLocal(result))}
           onAbandon={onAbandonLocal ? () => endThenStart(onAbandonLocal) : undefined}
