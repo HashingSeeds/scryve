@@ -117,6 +117,8 @@ describe("transitions", () => {
     const ended = finishGame(game, adaWins(game), {}, repository)
     expect(finishGame(ended, adaWins(game), {}, repository)).toBe(ended)
     expect(archive).toHaveBeenCalledTimes(1)
+    expect(ended.firstPlayerOffered).toBe(true)
+    expect(repository.loadHistoryDetail(ended.id)?.game.firstPlayerOffered).toBe(true)
   })
 
   it("holds a started game for Undo and drops an unplayed one", () => {
@@ -175,6 +177,11 @@ describe("transitions", () => {
     )
     expect(fromSetup).toMatchObject({ previous: { how: "dropped" } })
     expect(onSetup.repository.loadActiveGame()).toBeNull()
+
+    const retried = atGameTwo()
+    retried.repository.finishMatch(retried.matchId, outcomes)
+    endMatch(retried.next, retried.matchId, outcomes, { rematch: false }, retried.repository)
+    expect(retried.repository.loadActiveGame()).toBeNull()
   })
 
   it("hands the slot's game off and clears it", () => {

@@ -132,8 +132,13 @@ export function finishGame(
     defaultCommandContext(repository.getDeviceId()),
   )
   // why: a retry after a failed later step gets the finished game back unchanged, and archiving it again would requeue its publish.
-  if (ended !== game && ended.status !== "active") repository.archiveGame(ended, endSource, ownerId)
-  return ended
+  if (ended === game || ended.status === "active") return ended
+  // why: ending closes the first-player offer like any board action, so the finished board never shows the picker.
+  const settled: LocalGame = ended.firstPlayerOffered
+    ? ended
+    : { ...ended, firstPlayerOffered: true }
+  repository.archiveGame(settled, endSource, ownerId)
+  return settled
 }
 
 /** why: End on the board starts the next board at once: the next match game, or a rematch. At a match's game cap there is none, and the board waits for the match result. */
@@ -190,7 +195,9 @@ export function endMatch(
   { rematch }: { rematch: boolean },
   repository: LocalGameRepository = localGameRepository,
 ) {
-  const ended = repository.finishMatch(matchId, outcomes)
+  // why: a retry after a later write failed finds the result already saved, and finishes the rest instead of refusing.
+  const saved = repository.finishMatch(matchId, outcomes) ?? repository.latestMatchGame(matchId)
+  const ended = saved?.match?.result ? saved : undefined
   if (!ended) throw new Error(translate("board:matchEnd.noFinishedGame"))
   if (current?.match?.id !== matchId) return { ended }
   if (!rematch) {
