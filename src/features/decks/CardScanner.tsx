@@ -887,8 +887,6 @@ export function CardScanner({
       const result = await lookups.current.get(wrong.id)
       if (result && !("error" in result)) removeCard?.(wrong.name, wrong.id)
     }
-    // why: the corrected card is still in view, so a good read of it is the same copy.
-    if (name && nameInFrame.current === wrong.name) recentSeenAtByName.current.set(name, Date.now())
     if (name) {
       accept({
         name,

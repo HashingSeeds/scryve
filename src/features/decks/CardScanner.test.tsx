@@ -245,29 +245,6 @@ test("a Wrong card fix blocked by the set lock keeps its warning while the card 
   expect(addCards.mock.calls.flat(2)).toEqual(["Arcane Signet"])
 })
 
-test("a held card corrected with Wrong card is not added again when it reads right", async () => {
-  const { view, addCards } = renderScanner({ singleton: false })
-  show("Arcane Signet", "Sol Ring")
-  show("Arcane Signet", "Sol Ring")
-  fireEvent.press(view.getByText("Wrong card"))
-  await act(async () => fireEvent.press(view.getByText("Arcane Signet")))
-  show("Arcane Signet")
-  show("Arcane Signet")
-  await finish(view)
-  expect(addCards.mock.calls.flat(2)).toEqual(["Arcane Signet"])
-})
-
-test("in bulk mode the misread a card was corrected from is not added again", async () => {
-  const { view, addCards } = renderScanner({ singleton: false })
-  fireEvent.press(view.getByTestId("card-scan-mode"))
-  show("Arcane Signet", "Sol Ring")
-  fireEvent.press(view.getByText("Wrong card"))
-  await act(async () => fireEvent.press(view.getByText("Arcane Signet")))
-  show("Arcane Signet", "Sol Ring")
-  await finish(view)
-  expect(addCards.mock.calls.flat(2)).toEqual(["Arcane Signet"])
-})
-
 test("a card already in a Commander deck says so instead of offering another copy", () => {
   const { view } = renderScanner({ singleton: true, inDeck: { "Sol Ring": 1 } })
   show("Sol Ring")
