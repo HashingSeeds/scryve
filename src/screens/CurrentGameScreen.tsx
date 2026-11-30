@@ -173,7 +173,9 @@ export function CurrentGameScreen({
       : turnsStore.loadMeSeat()
   const deckSeatId =
     runtime.game.account?.mePlayerId ??
-    (rememberedSeat === "none" ? undefined : runtime.game.players[rememberedSeat ?? 0]?.id)
+    (rememberedSeat === "none"
+      ? undefined
+      : (runtime.game.players[rememberedSeat ?? 0] ?? runtime.game.players[0])?.id)
   const seatPanelFor = (player: GamePlayer): SeatPanelContent => ({
     edit: {
       name: player.name,

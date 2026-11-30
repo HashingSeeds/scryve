@@ -1427,6 +1427,7 @@ describe("CurrentGameScreen seat panel", () => {
     }
     expect(deckRows("owner")).toEqual({ rows: [true, false], setups: 1 })
     expect(deckRows("owner", 1)).toEqual({ rows: [false, true], setups: 1 })
+    expect(deckRows("owner", 3)).toEqual({ rows: [true, false], setups: 1 })
     expect(deckRows()).toEqual({ rows: [false, false], setups: 0 })
   })
 })
