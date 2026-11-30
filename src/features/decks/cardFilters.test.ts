@@ -105,8 +105,8 @@ test("an owned card's price matches a price bound, and a card without one matche
 
 test.each([
   ["usd<=2.50", "<=", "2.50", ["<=2.5"]],
-  ["usd<5", "<", "5", ["<=5"]],
-  ["usd>20", ">", "20", [">=20"]],
+  ["usd<5", "<", "5", ["<=4.99"]],
+  ["usd>20", ">", "20", [">=20.01"]],
   ["mv<3", "<", "3", undefined],
 ])("reads %s into the sheet", (_term, operator, value, options) => {
   const key = _term.startsWith("usd") ? "usd" : "mv"

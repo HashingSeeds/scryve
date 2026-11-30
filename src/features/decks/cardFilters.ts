@@ -124,9 +124,14 @@ export function readFilterTerm(
   if (range) {
     const price = "price" in range && range.price
     if (!(price ? /^\d{1,4}(\.\d{1,2})?$/ : /^\d{1,2}$/).test(value)) return undefined
-    const bound = String(Number(value))
-    // why: a price is in cents, so `usd<5` and `usd<=5` part only at exactly $5.00; the sheet keeps one comparison.
-    const inclusive = price && (operator === "<" || operator === ">") ? `${operator}=` : operator
+    // why: a price is in cents, so `usd<5` is `usd<=4.99`; the sheet keeps one inclusive comparison.
+    const strict = price && (operator === "<" || operator === ">")
+    const bound = String(
+      strict
+        ? (Math.round(Number(value) * 100) + (operator === "<" ? -1 : 1)) / 100
+        : Number(value),
+    )
+    const inclusive = strict ? `${operator}=` : operator
     if (inclusive === ">=" || inclusive === "<=")
       return { filter: range, options: [inclusive + bound] }
     return operator === ":" || operator === "="

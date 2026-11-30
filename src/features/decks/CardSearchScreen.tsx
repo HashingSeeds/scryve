@@ -660,8 +660,9 @@ export function CardSearch({
     const timer = setTimeout(async () => {
       try {
         if (!convex) throw new Error("Card search unavailable")
+        // why: a price search shows only Scryfall's results, so a name lookup would be thrown away.
         const names =
-          nameIndex && !SCRYFALL_SYNTAX.test(text)
+          nameIndex && !SCRYFALL_SYNTAX.test(text) && !picked.price?.length
             ? searchCardNames(
                 nameIndex,
                 choosingCommander ? text.slice(0, 80).replace(/[()"]/g, " ") : text,
