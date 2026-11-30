@@ -84,7 +84,7 @@ import type { GameEndSource } from "@/utils/analytics"
 
 import { maxMulligans, mulliganHandSize } from "../../convex/lib/mulligans"
 import { outReason, standingWinners } from "../../convex/lib/outReason"
-import type { SystemId } from "../../convex/lib/systems"
+import { attachesDecks, type SystemId } from "../../convex/lib/systems"
 import { nextTurnSeat, sharesTurn, turnLead } from "../../convex/lib/turns"
 
 export interface CurrentGameScreenProps {
@@ -166,6 +166,14 @@ export function CurrentGameScreen({
   const clock = runtime.game.clock
   const isFresh = runtime.game.id !== resumedGameId && !hasLocalGameStarted(runtime.game)
   const phoneHint = usePhoneHint(runtime.game.id, isFresh && !!onPhoneSeat)
+  // why: a game's deck rides on the account's own seat, so a fresh board setup never touched offers it on the seat setup will make yours.
+  const rememberedSeat =
+    runtime.game.account || !isFresh || !ownerId || !attachesDecks(system)
+      ? "none"
+      : turnsStore.loadMeSeat()
+  const deckSeatId =
+    runtime.game.account?.mePlayerId ??
+    (rememberedSeat === "none" ? undefined : runtime.game.players[rememberedSeat ?? 0]?.id)
   const seatPanelFor = (player: GamePlayer): SeatPanelContent => ({
     edit: {
       name: player.name,
@@ -176,8 +184,8 @@ export function CurrentGameScreen({
       ),
       onSave: (change) => runtime.updatePlayer(player.id, change),
     },
-    ...(onSetup && runtime.game.account?.mePlayerId === player.id
-      ? { deck: { name: runtime.game.account.deckName, onPress: onSetup } }
+    ...(onSetup && deckSeatId === player.id
+      ? { deck: { name: runtime.game.account?.deckName, onPress: onSetup } }
       : {}),
     // why: the server takes a local game mid-play, so any seat can move to a phone, not only on a fresh board.
     ...(onPhoneSeat

@@ -1393,4 +1393,38 @@ describe("CurrentGameScreen mulligans", () => {
     fireEvent.press(view.getByTestId("dice-seat-2"))
     expect(view.getByTestId("dice-seat-1")).toHaveTextContent(/^Keep 7\?/)
   })
+
+  it("offers a deck on the seat setup will make yours, before setup has run", () => {
+    const deckRows = (ownerId?: string, meSeat?: number) => {
+      const repository = new LocalGameRepository(new MemoryStorage())
+      if (meSeat !== undefined) repository.saveMeSeat(meSeat)
+      const onSetup = jest.fn()
+      const view = render(
+        <ThemeProvider initialContext="dark">
+          <CurrentGameScreen
+            initialGame={game()}
+            fresh
+            repository={repository}
+            ownerId={ownerId}
+            onSetup={onSetup}
+            onViewSummary={jest.fn()}
+          />
+        </ThemeProvider>,
+      )
+      fireEvent(view.getByTestId("player-grid"), "layout", {
+        nativeEvent: { layout: { width: 393, height: 852, x: 0, y: 0 } },
+      })
+      const rows = [1, 2].map((seat) => {
+        fireEvent.press(view.getByTestId(`seat-name-seat-${seat}`))
+        const row = view.queryByTestId(`seat-panel-deck-${seat}`)
+        if (row) fireEvent.press(row)
+        fireEvent.press(view.getByTestId(`seat-panel-close-${seat}`))
+        return !!row
+      })
+      return { rows, setups: onSetup.mock.calls.length }
+    }
+    expect(deckRows("owner")).toEqual({ rows: [true, false], setups: 1 })
+    expect(deckRows("owner", 1)).toEqual({ rows: [false, true], setups: 1 })
+    expect(deckRows()).toEqual({ rows: [false, false], setups: 0 })
+  })
 })
