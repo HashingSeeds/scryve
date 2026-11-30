@@ -387,6 +387,8 @@ export default {
     loading: "カード名を読み込み中…",
     steady: "そのまま動かさないでください",
     unsure: "どのカードか判別できませんでした。平らに持って、もう一度お試しください。",
+    same: "同じカードです。タップでもう1枚追加します。",
+    addAnother: "もう1枚追加",
     failed: "カードを読み取れませんでした。もう一度お試しください。",
     empty: "スキャンしたカードはデッキに追加され、ここに表示されます。",
     addedCount_other: "{{count}}枚追加",
@@ -404,8 +406,6 @@ export default {
     removeIt: "外す",
     addFailed: "スキャンしたカードを追加できませんでした。接続を確認してください。",
     alreadyInDeck: "{{card}}はすでにデッキに入っています",
-    howMany: "デッキに何枚入れますか？",
-    addLands: "追加",
     notFound: "{{card}}が見つかりませんでした。",
     permission: "Scryveはカメラでカード名を読み取ります。写真はこのデバイスから出ません。",
     permissionDenied:
@@ -421,7 +421,6 @@ export default {
     setLockPlaceholder: "セットコード（例：FDN、CMM）",
     setLockClear: "セットの固定を解除",
     notInLockedSet: "{{card}}は{{set}}に含まれていません。",
-    nextCopy: "次の1枚",
     changePrinting: "収録版",
     finish: {
       nonfoil: "非Foil",

@@ -3,6 +3,7 @@ import {
   FlatList,
   Linking,
   Modal,
+  Pressable,
   ScrollView,
   StyleSheet,
   TouchableOpacity,
@@ -101,8 +102,13 @@ type ScannedCard = CardNameMatch & {
   state: "adding" | "retrying" | "added" | "failed"
 }
 type ScanStatus =
-  "looking" | "loading" | "steady" | "unsure" | { error: string } | { alreadyInDeck: string }
-type LandCount = { card: Omit<ScannedCard, "id" | "state">; inDeck: number; count: number }
+  | "looking"
+  | "loading"
+  | "steady"
+  | "unsure"
+  | "same"
+  | { error: string }
+  | { alreadyInDeck: string }
 
 const ALTERNATE_COUNT = 5
 const ADD_BATCH_SIZE = 10
@@ -111,6 +117,8 @@ const HIT_THRESHOLD_CENTS = 500
 const BIG_HIT_THRESHOLD_CENTS = 2000
 const HANDHELD_REACCEPT_COOLDOWN_MS = 4_500
 const IN_FRAME_UPGRADE_WINDOW_MS = 2_500
+// why: a tap meant for the readout or a button just after a card is added should not add it again.
+const ADD_ANOTHER_DEBOUNCE_MS = 350
 
 const PRINTING_EVIDENCE_RANK = { none: 0, setOrNumber: 1, setAndNumber: 2 } as const
 type PrintingEvidence = keyof typeof PRINTING_EVIDENCE_RANK
@@ -243,7 +251,6 @@ export function CardScanner({
   const [fixing, setFixing] = useState<ScannedCard>()
   const [pickingPrinting, setPickingPrinting] = useState<ScannedCard>()
   const [reviewing, setReviewing] = useState(false)
-  const [landCount, setLandCount] = useState<LandCount>()
   const [torch, setTorch] = useState(false)
   const [scanMode, setScanMode] = useState<CardScanMode>("handheld")
   const [finish, setFinish] = useState<CardFinish>("nonfoil")
@@ -253,8 +260,6 @@ export function CardScanner({
   const [setLockOpen, setSetLockOpen] = useState(false)
   const [setLockDraft, setSetLockDraft] = useState(initialSetLock?.toUpperCase() ?? "")
   const [acceptedToken, setAcceptedToken] = useState(0)
-  const landCountOpen = useRef(false)
-  const countedLands = useRef(new Set<string>())
   const candidateName = useRef<string>(undefined)
   const candidateBottomLines = useRef<string[]>([])
   const candidateFoilStar = useRef(false)
@@ -336,7 +341,6 @@ export function CardScanner({
     settleLookup.current.get(card.id)?.(result)
     settleLookup.current.delete(card.id)
     if (!("error" in result)) return updateCard(card.id, { ...result, state: "added" })
-    countedLands.current.delete(card.name)
     recentSeenAtByName.current.delete(card.name)
     updateCard(card.id, { state: "failed" })
   }
@@ -656,14 +660,15 @@ export function CardScanner({
         candidateFoilStar.current = false
         recentVotes.current = []
       }
-      setStatus("looking")
+      if (!nameInFrame.current) setStatus("looking")
       return
     }
     emptyFrames.current = 0
     blankFrames.current = 0
     if (!nameIndex || !match) {
       recentVotes.current = [...recentVotes.current.slice(-2), undefined]
-      setStatus(nameIndex ? "unsure" : "loading")
+      // why: glare can hide the name of a card that was already read, and that card is still the one in view.
+      if (!nameInFrame.current) setStatus(nameIndex ? "unsure" : "loading")
       return
     }
     const frameBottomLines = frameBottomLineObjects.map((line) => line.text)
@@ -715,6 +720,7 @@ export function CardScanner({
       candidateBottomLines.current = []
       candidateFoilStar.current = false
       recentVotes.current = []
+      setStatus(sameCardStatus(match.name))
       return
     }
     if (scanMode === "handheld") {
@@ -727,10 +733,15 @@ export function CardScanner({
         candidateBottomLines.current = []
         candidateFoilStar.current = false
         recentVotes.current = []
+        setStatus(sameCardStatus(match.name))
         return
       }
     }
-    const fastExact = match.similarity === 1 && (scanMode === "bulk" || Boolean(photo.cardCorners))
+    // why: one face of a split card is often a common word ("Start"), so only a whole name skips the vote.
+    const fastExact =
+      match.similarity === 1 &&
+      !match.matchedOneFace &&
+      (scanMode === "bulk" || Boolean(photo.cardCorners))
     if (!fastExact) {
       recentVotes.current = [...recentVotes.current.slice(-2), match.name]
       const votes = recentVotes.current.filter((entry) => entry === match.name).length
@@ -784,6 +795,24 @@ export function CardScanner({
     )
   }
 
+  function sameCardStatus(name: string): ScanStatus {
+    return singleton && !BASIC_LANDS.has(name) ? { alreadyInDeck: name } : "same"
+  }
+
+  // why: holding the card that was just added reads as the same card, so another copy needs a tap.
+  function addAnother() {
+    const name = nameInFrame.current
+    if (!name || Date.now() - lastAcceptedAt.current < ADD_ANOTHER_DEBOUNCE_MS) return
+    recentSeenAtByName.current.delete(name)
+    nameInFrame.current = undefined
+    printingInFrame.current = undefined
+    candidateName.current = undefined
+    candidateBottomLines.current = []
+    candidateFoilStar.current = false
+    recentVotes.current = []
+    setStatus("looking")
+  }
+
   function skip(name: string) {
     session.current.skipped += 1
     scanHaptic("skipped")
@@ -794,21 +823,9 @@ export function CardScanner({
     card: Omit<ScannedCard, "id" | "state">,
     evidence: PrintingEvidence = "setAndNumber",
   ) {
-    if (BASIC_LANDS.has(card.name)) {
-      if (countedLands.current.has(card.name)) return skip(card.name)
-      const stillAdding = addedRef.current.filter(
-        (scanned) =>
-          scanned.name === card.name &&
-          (scanned.state === "adding" || scanned.state === "retrying"),
-      ).length
-      const inDeck = copiesInDeck(card.name) + stillAdding
-      landCountOpen.current = true
-      setReviewing(false)
-      setLandCount({ card, inDeck, count: Math.max(inDeck, 1) })
-      return
-    }
     if (
       singleton &&
+      !BASIC_LANDS.has(card.name) &&
       (copiesInDeck(card.name) > 0 ||
         addedRef.current.some(
           (scanned) => scanned.name === card.name && scanned.state !== "failed",
@@ -816,14 +833,6 @@ export function CardScanner({
     )
       return skip(card.name)
     add(card, evidence)
-  }
-
-  function addLands({ card, inDeck, count }: LandCount) {
-    landCountOpen.current = false
-    setLandCount(undefined)
-    if (count <= inDeck) return
-    countedLands.current.add(card.name)
-    for (let copy = inDeck; copy < count; copy++) add(card)
   }
 
   function correct(wrong: ScannedCard, name?: string) {
@@ -892,11 +901,6 @@ export function CardScanner({
     closingRef.current = true
     setClosing(true)
     await Promise.all(corrections.current)
-    if (landCountOpen.current) {
-      closingRef.current = false
-      setClosing(false)
-      return
-    }
     await addWaitingCards()
     const results = await Promise.all(lookups.current.values())
     const failed = results.filter((result) => "error" in result).length
@@ -927,7 +931,6 @@ export function CardScanner({
     !fixing &&
     !pickingPrinting &&
     !setLockOpen &&
-    !landCount &&
     !closing &&
     !reviewing
 
@@ -982,6 +985,13 @@ export function CardScanner({
                 }, 0)
               }}
             />
+            <Pressable
+              testID="card-scan-add-another"
+              style={StyleSheet.absoluteFill}
+              accessibilityRole="button"
+              accessibilityLabel={translate("decks:cardScan.addAnother")}
+              onPress={addAnother}
+            />
             <View
               style={$overlay}
               pointerEvents="box-none"
@@ -989,19 +999,7 @@ export function CardScanner({
               importantForAccessibility={reviewing ? "no-hide-descendants" : "auto"}
             >
               <View style={$spacer} />
-              {landCount ? (
-                <View style={$readout}>
-                  <View style={$readoutText}>
-                    <Text
-                      weight="medium"
-                      numberOfLines={1}
-                      style={$onCamera}
-                      text={cardLabel(landCount.card)}
-                    />
-                    <Text size="xs" style={$onCameraDim} tx="decks:cardScan.howMany" />
-                  </View>
-                </View>
-              ) : last ? (
+              {last ? (
                 <TouchableOpacity
                   testID="card-scan-review"
                   accessibilityRole="button"
@@ -1055,41 +1053,7 @@ export function CardScanner({
                 ) : null}
               </View>
               <View style={[$actions, frame && { maxWidth: frame.width }]}>
-                {landCount ? (
-                  <>
-                    <Button
-                      text="−"
-                      accessibilityLabel={translate("decks:cardRow.decrease", {
-                        card: landCount.card.name,
-                      })}
-                      disabled={landCount.count <= landCount.inDeck}
-                      onPress={() => setLandCount({ ...landCount, count: landCount.count - 1 })}
-                    />
-                    <Text
-                      weight="medium"
-                      testID="card-scan-land-count"
-                      style={$landCount}
-                      text={landCount.count}
-                    />
-                    <Button
-                      text="+"
-                      accessibilityLabel={translate("decks:cardRow.increase", {
-                        card: landCount.card.name,
-                      })}
-                      onPress={() => setLandCount({ ...landCount, count: landCount.count + 1 })}
-                    />
-                    <Button
-                      testID="card-scan-add-lands"
-                      style={$action}
-                      tx={
-                        landCount.count > landCount.inDeck
-                          ? "decks:cardScan.addLands"
-                          : "common:close"
-                      }
-                      onPress={() => addLands(landCount)}
-                    />
-                  </>
-                ) : last ? (
+                {last ? (
                   <>
                     {showPrereleaseHud && (onUpdatePrinting || last.state !== "added") ? (
                       <Button
@@ -1146,28 +1110,6 @@ export function CardScanner({
                       tx={scanMode === "bulk" ? "decks:cardScan.bulk" : "decks:cardScan.handheld"}
                     />
                   </TouchableOpacity>
-                  {scanMode === "bulk" ? (
-                    <TouchableOpacity
-                      testID="card-scan-next-copy"
-                      hitSlop={HUD_HIT_SLOP}
-                      accessibilityRole="button"
-                      style={$hudPill}
-                      onPress={() => {
-                        candidateName.current = undefined
-                        nameInFrame.current = undefined
-                        printingInFrame.current = undefined
-                        recentVotes.current = []
-                        setStatus("looking")
-                      }}
-                    >
-                      <Text
-                        size="xs"
-                        weight="medium"
-                        style={$onCamera}
-                        tx="decks:cardScan.nextCopy"
-                      />
-                    </TouchableOpacity>
-                  ) : null}
                   <TouchableOpacity
                     testID="card-scan-finish"
                     hitSlop={HUD_HIT_SLOP}
@@ -1494,15 +1436,6 @@ const $actions: ViewStyle = {
   minHeight: 56,
 }
 const $action: ViewStyle = { flexShrink: 1, paddingHorizontal: 24 }
-const $landCount: TextStyle = {
-  ...$onCamera,
-  minWidth: 40,
-  paddingVertical: 8,
-  borderRadius: radius.lg,
-  overflow: "hidden",
-  textAlign: "center",
-  backgroundColor: CAMERA_BACKING,
-}
 const $permission: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   flex: 1,
   paddingVertical: spacing.lg,

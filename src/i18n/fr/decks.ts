@@ -414,6 +414,8 @@ export default {
     loading: "Chargement des noms de cartes…",
     steady: "Ne bougez pas",
     unsure: "Impossible d’identifier cette carte. Tenez-la à plat et réessayez.",
+    same: "Même carte. Touchez pour en ajouter une autre.",
+    addAnother: "Ajouter un autre exemplaire",
     failed: "Impossible de lire la carte. Réessayez.",
     empty: "Les cartes scannées sont ajoutées au deck et s’affichent ici.",
     addedCount_one: "{{count}} carte ajoutée",
@@ -435,8 +437,6 @@ export default {
     removeIt: "Retirer",
     addFailed: "Impossible d’ajouter les cartes scannées. Vérifiez votre connexion.",
     alreadyInDeck: "Carte déjà dans le deck : {{card}}",
-    howMany: "Combien dans le deck ?",
-    addLands: "Ajouter",
     notFound: "Carte introuvable : {{card}}.",
     permission:
       "Scryve utilise l’appareil photo pour lire les noms des cartes. Les photos restent sur cet appareil.",
@@ -453,7 +453,6 @@ export default {
     setLockPlaceholder: "Code d’extension (p. ex. FDN, CMM)",
     setLockClear: "Retirer la limite d’extension",
     notInLockedSet: "{{card}} n’est pas dans {{set}}.",
-    nextCopy: "Exemplaire suivant",
     changePrinting: "Impression",
     finish: {
       nonfoil: "Non foil",

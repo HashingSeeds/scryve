@@ -24,7 +24,12 @@ export type CardNameIndex = {
   exactByKey?: Map<string, number>
 }
 
-export type CardNameMatch = { name: string; similarity: number; printedName?: string }
+export type CardNameMatch = {
+  name: string
+  similarity: number
+  printedName?: string
+  matchedOneFace?: true
+}
 
 const NON_ASCII = /[^\x00-\x7f]/
 
@@ -245,6 +250,7 @@ export function firstUnambiguousCardName(
       name: index.names[best.nameIndex],
       similarity: best.similarity,
       ...(best.printedName ? { printedName: best.printedName } : {}),
+      ...(best.wholeName ? {} : { matchedOneFace: true as const }),
     }
   }
   return undefined

@@ -383,6 +383,8 @@ export default {
     loading: "카드 이름 불러오는 중…",
     steady: "움직이지 마세요",
     unsure: "어떤 카드인지 알 수 없습니다. 카드를 평평하게 들고 다시 시도하세요.",
+    same: "같은 카드입니다. 탭하여 한 장 더 추가하세요.",
+    addAnother: "한 장 더 추가",
     failed: "카드를 읽지 못했습니다. 다시 시도하세요.",
     empty: "스캔한 카드는 덱에 추가되어 여기에 표시됩니다.",
     addedCount_other: "{{count}}장 추가됨",
@@ -400,8 +402,6 @@ export default {
     removeIt: "제거",
     addFailed: "스캔한 카드를 추가하지 못했습니다. 연결 상태를 확인하세요.",
     alreadyInDeck: "{{card}}은(는) 이미 덱에 있습니다",
-    howMany: "덱에 몇 장인가요?",
-    addLands: "추가",
     notFound: "{{card}}을(를) 찾지 못했습니다.",
     permission:
       "Scryve는 카드 이름을 읽기 위해 카메라를 사용합니다. 사진은 이 기기에만 저장됩니다.",
@@ -417,7 +417,6 @@ export default {
     setLockPlaceholder: "세트 코드 (예: FDN, CMM)",
     setLockClear: "세트 고정 해제",
     notInLockedSet: "{{card}}은(는) {{set}}에 없습니다.",
-    nextCopy: "다음 카드",
     changePrinting: "인쇄본",
     finish: {
       nonfoil: "논포일",

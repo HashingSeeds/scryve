@@ -40,7 +40,7 @@ jest.mock("expo-camera", () => ({
   useCameraPermissions: () => [{ granted: true, canAskAgain: true }, jest.fn()],
 }))
 
-const nameIndex = cardNameIndex(["Sol Ring", "Arcane Signet", "Forest"])
+const nameIndex = cardNameIndex(["Sol Ring", "Arcane Signet", "Forest", "Start // Finish"])
 
 function renderScanner(props: {
   singleton: boolean
@@ -144,18 +144,57 @@ test("adds repeat copies in formats that allow them", async () => {
   expect(addCards.mock.calls.flat(2)).toEqual(["Sol Ring", "Sol Ring"])
 })
 
-test("asks once how many of a basic land the deck holds and tops it up", async () => {
-  const { view, addCards } = renderScanner({ singleton: true, inDeck: { Forest: 2 } })
-  scan("Forest")
-  expect(view.getByText("How many in the deck?")).toBeTruthy()
-  expect(view.getByTestId("card-scan-land-count")).toHaveTextContent("2")
-  fireEvent.press(view.getByLabelText("Increase Forest"))
-  fireEvent.press(view.getByLabelText("Increase Forest"))
-  fireEvent.press(view.getByTestId("card-scan-add-lands"))
-  scan("Forest")
-  expect(view.queryByText("How many in the deck?")).toBeNull()
-  await finish(view)
-  expect(addCards.mock.calls.flat(2)).toEqual(["Forest", "Forest"])
+test("a basic land in a Commander deck adds like any card, and a tap adds another copy", async () => {
+  jest.useFakeTimers()
+  try {
+    const { view, addCards } = renderScanner({ singleton: true, inDeck: { Forest: 2 } })
+    show("Forest")
+    show("Forest")
+    show("Forest")
+    expect(view.getByText("Same card. Tap to add another.")).toBeTruthy()
+    act(() => jest.advanceTimersByTime(400))
+    fireEvent.press(view.getByTestId("card-scan-add-another"))
+    show("Forest")
+    show("Forest")
+    await finish(view)
+    expect(addCards.mock.calls.flat(2)).toEqual(["Forest", "Forest"])
+  } finally {
+    jest.useRealTimers()
+  }
+})
+
+test("a tap right after a card is added does not add it again", async () => {
+  jest.useFakeTimers()
+  try {
+    const { view, addCards } = renderScanner({ singleton: false })
+    show("Sol Ring")
+    show("Sol Ring")
+    fireEvent.press(view.getByTestId("card-scan-add-another"))
+    show("Sol Ring")
+    show("Sol Ring")
+    expect(view.getByText("Same card. Tap to add another.")).toBeTruthy()
+    await finish(view)
+    expect(addCards.mock.calls.flat(2)).toEqual(["Sol Ring"])
+  } finally {
+    jest.useRealTimers()
+  }
+})
+
+test("a card already in a Commander deck says so instead of offering another copy", () => {
+  const { view } = renderScanner({ singleton: true, inDeck: { "Sol Ring": 1 } })
+  show("Sol Ring")
+  show("Sol Ring")
+  show("Sol Ring")
+  expect(view.getByText("Sol Ring is already in the deck")).toBeTruthy()
+})
+
+test("glare on a card that was just read keeps its prompt", () => {
+  const { view } = renderScanner({ singleton: false })
+  show("Sol Ring")
+  show("Sol Ring")
+  show("Sol Ring")
+  show("Sl Rx")
+  expect(view.getByText("Same card. Tap to add another.")).toBeTruthy()
 })
 
 test("waits for adds still in flight before closing and ignores reads after Done", async () => {
@@ -212,27 +251,6 @@ test("an earlier scanned card can be checked and removed from the review list", 
   }
 })
 
-test("an alternate picked after a misread follows the basic land count prompt", async () => {
-  const { view, addCards } = renderScanner({ singleton: true })
-  scan("Forest", "Sol Ring")
-  fireEvent.press(view.getByText("Wrong card"))
-  await act(async () => fireEvent.press(view.getByText("Forest")))
-  expect(view.getByText("How many in the deck?")).toBeTruthy()
-  fireEvent.press(view.getByTestId("card-scan-add-lands"))
-  await finish(view)
-  expect(addCards.mock.calls.flat(2)).toEqual(["Forest"])
-})
-
-test("a land picked from the review list closes the list so its count prompt shows at the frame", async () => {
-  const { view } = renderScanner({ singleton: true })
-  scan("Forest", "Sol Ring")
-  fireEvent.press(view.getByTestId("card-scan-review"))
-  fireEvent.press(within(view.getByTestId("card-scan-review-list")).getByText("Wrong card"))
-  await act(async () => fireEvent.press(view.getByText("Forest")))
-  expect(view.queryByTestId("card-scan-review-list")).toBeNull()
-  expect(view.getByTestId("card-scan-add-lands")).toBeTruthy()
-})
-
 test("Done keeps an alternate chosen while the wrong card was still being added", async () => {
   jest.useFakeTimers()
   try {
@@ -253,29 +271,6 @@ test("Done keeps an alternate chosen while the wrong card was still being added"
     await act(async () => land())
     expect(removeCard).toHaveBeenCalledWith("Sol Ring", 0)
     expect(addCards.mock.calls.flat(2)).toEqual(["Sol Ring", "Arcane Signet"])
-    expect(onClose).toHaveBeenCalledTimes(1)
-  } finally {
-    jest.useRealTimers()
-  }
-})
-
-test("Done waits for the land count when an alternate turns out to be a basic land", async () => {
-  jest.useFakeTimers()
-  try {
-    const slow = slowAdds()
-    const { view, addCards, onClose } = renderScanner({ singleton: false, addCards: slow.addCards })
-    scan("Forest", "Sol Ring")
-    act(() => jest.advanceTimersByTime(1500))
-    fireEvent.press(view.getByText("Wrong card"))
-    fireEvent.press(view.getByText("Forest"))
-    fireEvent.press(view.getByText("Done"))
-    await slow.land()
-    expect(onClose).not.toHaveBeenCalled()
-    expect(view.getByText("How many in the deck?")).toBeTruthy()
-    fireEvent.press(view.getByTestId("card-scan-add-lands"))
-    await act(async () => fireEvent.press(view.getByText("Done")))
-    await slow.land()
-    expect(addCards.mock.calls.flat(2)).toEqual(["Sol Ring", "Forest"])
     expect(onClose).toHaveBeenCalledTimes(1)
   } finally {
     jest.useRealTimers()
@@ -357,41 +352,6 @@ test("Done waits out retries and counts cards that were never added", async () =
   } finally {
     jest.useRealTimers()
   }
-})
-
-test("a misread basic land can be closed without adding it", async () => {
-  const { view, addCards } = renderScanner({ singleton: true })
-  scan("Forest")
-  fireEvent.press(view.getByLabelText("Decrease Forest"))
-  expect(view.getByTestId("card-scan-land-count")).toHaveTextContent("0")
-  fireEvent.press(view.getByTestId("card-scan-add-lands"))
-  scan("Sol Ring")
-  scan("Forest")
-  expect(view.getByText("How many in the deck?")).toBeTruthy()
-  fireEvent.press(view.getByTestId("card-scan-add-lands"))
-  await finish(view)
-  expect(addCards.mock.calls.flat(2)).toEqual(["Sol Ring", "Forest"])
-})
-
-test("a land retry counts copies still being added", async () => {
-  let landSecondBatch: () => void = () => undefined
-  const addCards = jest
-    .fn<Promise<ScannedCardAdd[]>, [string[]]>()
-    .mockImplementationOnce(async (names) => names.map(() => ({ error: "Offline" })))
-    .mockImplementationOnce(
-      (names) =>
-        new Promise((resolve) => {
-          landSecondBatch = () => resolve(names.map(() => ({})))
-        }),
-    )
-    .mockImplementation(async (names) => names.map(() => ({})))
-  const { view } = renderScanner({ singleton: true, addCards })
-  scan("Forest")
-  for (let tap = 1; tap < 20; tap++) fireEvent.press(view.getByLabelText("Increase Forest"))
-  await act(async () => fireEvent.press(view.getByTestId("card-scan-add-lands")))
-  scan("Forest")
-  expect(view.getByTestId("card-scan-land-count")).toHaveTextContent("10")
-  await act(async () => landSecondBatch())
 })
 
 test("Done reports how the scan went without naming any card", async () => {
@@ -584,6 +544,7 @@ test("blocks adding a card outside the locked set and allows re-arming identical
     "v1",
   )
 
+  jest.useFakeTimers()
   const { view, addCards } = renderScanner({ singleton: false })
   fireEvent.press(view.getByTestId("card-scan-mode"))
   fireEvent.press(view.getByTestId("card-scan-set-lock"))
@@ -604,7 +565,8 @@ test("blocks adding a card outside the locked set and allows re-arming identical
 
   fireEvent.press(view.getByTestId("card-scan-set-lock"))
   fireEvent.press(view.getByText("Clear set lock"))
-  fireEvent.press(view.getByTestId("card-scan-next-copy"))
+  act(() => jest.advanceTimersByTime(400))
+  fireEvent.press(view.getByTestId("card-scan-add-another"))
 
   const frame = {
     nativeEvent: {
@@ -614,10 +576,12 @@ test("blocks adding a card outside the locked set and allows re-arming identical
     },
   }
   act(() => mockOnText?.(frame))
-  fireEvent.press(view.getByTestId("card-scan-next-copy"))
+  act(() => jest.advanceTimersByTime(400))
+  fireEvent.press(view.getByTestId("card-scan-add-another"))
   act(() => mockOnText?.(frame))
 
   await finish(view)
+  jest.useRealTimers()
   expect(addCards).toHaveBeenCalledWith(
     ["Sol Ring", "Sol Ring"],
     [
@@ -1146,6 +1110,30 @@ test("a foil star with no collector number keeps the accepted printing", async (
     expect.objectContaining({ printingId: "tmc-sol", finish: "foil" }),
   )
   catalogDb.clearAll()
+})
+
+test("one outlined frame of a single split-card face is not enough to add it", () => {
+  const { view } = renderScanner({ singleton: false })
+  const outlined = (text: string) =>
+    act(() =>
+      mockOnText?.({
+        nativeEvent: {
+          width: 960,
+          height: 1280,
+          lines: [{ text, x: 0, y: 0, width: 100, height: 20, angle: 0, confidence: 1 }],
+          cardCorners: [
+            { x: 0, y: 0 },
+            { x: 1, y: 0 },
+            { x: 1, y: 1 },
+            { x: 0, y: 1 },
+          ],
+        },
+      }),
+    )
+  outlined("Start")
+  expect(view.queryByText("Start // Finish")).toBeNull()
+  outlined("Sol Ring")
+  expect(view.getByText("Sol Ring")).toBeTruthy()
 })
 
 test("blank text frames while the card is still outlined do not unlock a handheld re-add", () => {
