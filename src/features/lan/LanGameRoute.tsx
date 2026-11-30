@@ -6,6 +6,7 @@ import { lanSession, useLanSession } from "@/features/lan/lanSession"
 import { NearbyLogFeed } from "@/features/lan/NearbyLogFeed"
 import { useLanGame } from "@/features/lan/useLanGame"
 import { rulesHref } from "@/features/rules/gameRules"
+import { settingsHref } from "@/features/settings/settingsItems"
 import { ConnectedBoardWithRuntime } from "@/screens/ConnectedBoardScreen"
 
 const backToLobby = () => (router.canGoBack() ? router.back() : router.replace("/lan"))
@@ -59,7 +60,7 @@ export default function LanGameRoute() {
       onLeave={leaveGame}
       onBack={backToLobby}
       onRules={(system, rule) => router.push(rulesHref(system, rule))}
-      onSettings={() => router.push("/settings")}
+      onSettings={(item) => router.push(settingsHref(item))}
       onSupport={() => router.push("/support")}
     />
   )

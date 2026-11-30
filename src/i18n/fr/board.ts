@@ -585,29 +585,33 @@ export default {
   },
   search: {
     placeholder: {
-      all: "Rechercher cartes, règles, decks, un code",
+      all: "Tout rechercher",
       cards: "Rechercher des cartes",
       rules: "Rechercher des règles",
-      join: "Code de partie, par exemple {{example}}",
+      settings: "Rechercher des réglages",
     },
-    scope: {
+    tab: {
+      all: "Tout",
       cards: "Cartes",
       rules: "Règles",
-      join: "Rejoindre",
+      settings: "Réglages",
     },
-    scopeOn: "{{scope}} ✕",
     tag: {
-      game: "Partie",
       card: "Carte",
       rule: "Règle",
       deck: "Deck",
+      setting: "Réglage",
       goTo: "Aller à",
     },
-    join: "Rejoindre {{code}}",
-    joinHint:
-      "Six lettres affichées sur l’écran de l’hôte, ou scannez son QR code avec votre appareil photo.",
     nothing: "Aucun résultat pour « {{query}} »",
     openRules: "Ouvrir les règles",
+    scanCard: "Scanner une carte",
+    collection: "Collection",
+    fullRules: "Règles complètes",
+    on: "Activé",
+    off: "Désactivé",
+    players: "Joueurs",
+    startingCounter: "{{counter}} de départ",
   },
   gameSheet: {
     newGame: "Nouvelle partie",

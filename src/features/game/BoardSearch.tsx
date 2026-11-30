@@ -1,18 +1,20 @@
 import { type ComponentRef, useDeferredValue, useEffect, useMemo, useRef, useState } from "react"
 import type { TextStyle, ViewStyle } from "react-native"
-import { Keyboard, Pressable, View } from "react-native"
+import { Keyboard, Platform, Pressable, ScrollView, useWindowDimensions, View } from "react-native"
+import { useKeyboardState } from "react-native-keyboard-controller"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 
 import type { AccountEntry } from "@/components/AppUtilityMenu"
 import { CardFocusDialog } from "@/components/CardFocusDialog"
-import { ChoiceButton } from "@/components/ChoiceButton"
+import { Icon } from "@/components/Icon"
 import { Text } from "@/components/Text"
-import { TextField } from "@/components/TextField"
+import { TextField, type TextFieldAccessoryProps } from "@/components/TextField"
 import { useSheetPresence } from "@/components/useSheetPresence"
-import { openJoin } from "@/features/connected/openJoin"
 import { useGuestDecks } from "@/features/decks/guestDeck"
 import type { MyDecks } from "@/features/decks/LocalDeckChoicesSource"
 import { useEventsEntry } from "@/features/events/openEvents"
+import { localGameRepository } from "@/features/game/localPersistence"
+import { openCards } from "@/features/library/openCards"
 import {
   type ComprehensiveRules,
   ruleContext,
@@ -22,6 +24,12 @@ import {
 import { gameRules, type GameRules, openRules, RULES_TEXT_IN_APP } from "@/features/rules/gameRules"
 import { useLocalCardSearch } from "@/features/rules/localCards"
 import { downloadRules, loadStoredRules } from "@/features/rules/rulesSource"
+import {
+  type OpenSettings,
+  type SettingsItem,
+  settingsItems,
+} from "@/features/settings/settingsItems"
+import { prereleaseBuild } from "@/features/updates/appUpdate"
 import { joinParts } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
@@ -32,15 +40,17 @@ import {
   type BoardScreen,
   type BoardSearchHit,
   type BoardSearchRow,
-  type BoardSearchScope,
+  type BoardSearchTab,
   type BoardSearchTarget,
 } from "./boardSearchRows"
 import { isLocalCardGame, type LocalCard } from "../../../convex/lib/localCards"
 import type { SystemId } from "../../../convex/lib/systems"
 
-export type BoardSearchGo = Partial<Record<Exclude<BoardScreen, "events">, () => void>>
+export type BoardSearchGo = Partial<
+  Record<Exclude<BoardScreen, "events" | "settings">, () => void> & { settings: OpenSettings }
+>
 
-const SCOPES = ["cards", "rules", "join"] as const satisfies readonly BoardSearchScope[]
+const TABS = ["all", "cards", "rules", "settings"] as const satisfies readonly BoardSearchTab[]
 const SCREENS = [
   "history",
   "account",
@@ -49,10 +59,14 @@ const SCREENS = [
   "support",
   "decks",
 ] as const satisfies readonly BoardScreen[]
-const JUMPS = SCREENS.slice(0, 4)
 const MIN_QUERY = 2
+const TAB_HEIGHT = 40
+const FIELD_HEIGHT = 46
+// why: the tabs draw at 40pt, so the slop keeps a 44pt target.
+const TAB_SLOP = { top: 2, bottom: 2, left: 8, right: 8 }
+const ROW_GLYPH = 20
 
-/** why: the open game menu's search, so a card, a rule, a code or a screen is two taps from the board. */
+/** why: the open game menu's search, so a card, a rule, a setting or a screen is two taps from the board. */
 export function BoardSearch({
   system,
   ownerId,
@@ -71,11 +85,17 @@ export function BoardSearch({
   onLeave: () => void
   onSearchingChange: (searching: boolean) => void
 }) {
-  const { themed } = useAppTheme()
+  const {
+    themed,
+    theme: { colors, spacing },
+  } = useAppTheme()
   const insets = useSafeAreaInsets()
+  const { height } = useWindowDimensions()
+  const keyboard = useKeyboardState((state) => (state.isVisible ? state.height : 0))
+  const [headerHeight, setHeaderHeight] = useState(0)
   const field = useRef<ComponentRef<typeof TextField>>(null)
   const [query, setQuery] = useState("")
-  const [scope, setScope] = useState<BoardSearchScope>("all")
+  const [tab, setTab] = useState<BoardSearchTab>("all")
   const [focused, setFocused] = useState(false)
   const [card, setCard] = useState<LocalCard>()
   const cardSheet = useSheetPresence(card)
@@ -85,17 +105,18 @@ export function BoardSearch({
   // why: not useGameRules, which needs Convex; a rule row opens Rules, and that route still links out a game whose in-app rules are not released.
   const rules = gameRules(system)
   const hasCards = Boolean(system && RULES_TEXT_IN_APP && isLocalCardGame(system))
-  const wants = (source: BoardSearchScope) => scope === "all" || scope === source
+  const wants = (source: BoardSearchTab) => tab === "all" || tab === source
   const cards = useLocalCardSearch(hasCards && system ? system : "", wants("cards") ? searched : "")
   const ruleHits = useRuleHits(rules, wants("rules") && typed ? searched : "")
   const [mine, setMine] = useState<MyDecks>()
   const deckNames = useDeckNames(mine)
   const events = useEventsEntry()
+  const [settings, setSettings] = useState<SettingsItem[]>([])
   const screenLabels = screenLabelsFor(accountEntry)
   const goTo = (screen: BoardScreen) => (screen === "events" ? events : go[screen])
+  const prerelease = prereleaseBuild()
 
   const hasQuery = searched.trim() !== ""
-  const searching = focused || hasQuery
   // why: told from the handlers rather than an effect, since a report on mount cost the menu's opening a second commit.
   const update = (next: { focused?: boolean; query?: string }) => {
     const nextFocused = next.focused ?? focused
@@ -106,32 +127,27 @@ export function BoardSearch({
   }
   useEffect(() => () => onSearchingChange(false), [onSearchingChange])
 
-  const linkRules = rules && (rules.kind === "link" || !RULES_TEXT_IN_APP) ? rules : undefined
+  const showsRows = hasQuery || focused
+  const listsSettings = Boolean(go.settings) && showsRows && wants("settings")
+  const linkRules = rules && (rules.kind === "link" || !RULES_TEXT_IN_APP)
   const rows = boardSearchRows({
     query: searched,
-    scope,
+    tab,
     cards: cards.map((found) => ({
       key: `card:${found.cardId}`,
       title: found.name,
       detail: found.typeLine,
       target: { kind: "card", card: found },
     })),
-    rules: linkRules
-      ? scope === "rules"
-        ? [
-            {
-              key: "rules-link",
-              title: translate("board:search.openRules"),
-              target: { kind: "rule" },
-            },
-          ]
-        : []
-      : ruleHits,
+    rules: linkRules ? [] : ruleHits,
     decks: go.decks ? deckNames : [],
     screens: SCREENS.filter((screen) => goTo(screen)).map((screen) => ({
       screen,
       label: screenLabels[screen],
     })),
+    settings: listsSettings ? settings : [],
+    scan: prerelease,
+    collection: prerelease,
   })
 
   const leave = (run: (() => void) | undefined) => {
@@ -145,8 +161,6 @@ export function BoardSearch({
     leave(() => (ruleId ? onRules?.(system, ruleId) : openRules(rules, () => onRules?.(system))))
   const open = (target: BoardSearchTarget) => {
     switch (target.kind) {
-      case "join":
-        return leave(() => openJoin(target.code))
       case "card":
         Keyboard.dismiss()
         return setCard(target.card)
@@ -156,79 +170,106 @@ export function BoardSearch({
         return leave(go.decks)
       case "screen":
         return leave(goTo(target.screen))
+      case "setting": {
+        const { settings } = go
+        return leave(settings && (() => settings(target.item)))
+      }
+      case "scan":
+        return leave(() => openCards(system, "scan"))
+      case "collection":
+        return leave(() => openCards(system))
     }
   }
 
-  const chooseScope = (next: BoardSearchScope) => {
-    setScope(scope === next ? "all" : next)
+  const searching = focused || query.trim() !== ""
+  const cancel = () => {
+    field.current?.blur()
+    Keyboard.dismiss()
+    setTab("all")
+    update({ focused: false, query: "" })
+  }
+
+  const chooseTab = (next: BoardSearchTab) => {
+    setTab(next)
     field.current?.focus()
   }
-  const showsRows = hasQuery || (focused && (scope === "join" || scope === "rules"))
+  const top = insets.top + 8
+  const listHeight = height - top - headerHeight - Math.max(keyboard, insets.bottom) - spacing.sm
 
   return (
-    <View
-      testID="board-search"
-      pointerEvents="box-none"
-      style={[themed($panel), { top: insets.top + 8 }]}
-    >
-      {ownerId && typed && scope === "all" ? (
+    <View testID="board-search" pointerEvents="box-none" style={[themed($panel), { top }]}>
+      {ownerId && typed && tab === "all" ? (
         <AccountDecks ownerId={ownerId} onChange={setMine} />
       ) : null}
-      <TextField
-        ref={field}
-        testID="board-search-field"
-        accessibilityLabel={translate(`board:search.placeholder.${scope}`, { example: "JSA7PU" })}
-        placeholder={translate(`board:search.placeholder.${scope}`, { example: "JSA7PU" })}
-        value={query}
-        onChangeText={(text) => update({ query: text })}
-        onFocus={() => update({ focused: true })}
-        onBlur={() => update({ focused: false })}
-        autoCorrect={false}
-        autoCapitalize={scope === "join" ? "characters" : "none"}
-        returnKeyType="search"
-        clearable
-      />
-      <View style={themed($row)}>
-        {SCOPES.filter((each) => (each === "cards" ? hasCards : each !== "rules" || rules)).map(
-          (each) => (
-            <ChoiceButton
-              key={each}
-              testID={`board-search-scope-${each}`}
-              text={
-                scope === each
-                  ? translate("board:search.scopeOn", {
-                      scope: translate(`board:search.scope.${each}`),
-                    })
-                  : translate(`board:search.scope.${each}`)
-              }
-              compact
-              selected={scope === each}
-              onPress={() => chooseScope(each)}
+      {listsSettings ? <SettingsSource onChange={setSettings} /> : null}
+      <View style={themed($box)}>
+        <View
+          testID="board-search-header"
+          onLayout={(event) => setHeaderHeight(event.nativeEvent.layout.height)}
+        >
+          <View style={$fieldRow}>
+            <TextField
+              ref={field}
+              testID="board-search-field"
+              accessibilityLabel={translate(`board:search.placeholder.${tab}`)}
+              placeholder={translate(`board:search.placeholder.${tab}`)}
+              placeholderTextColor={colors.board.muted}
+              value={query}
+              onChangeText={(text) => update({ query: text })}
+              onFocus={() => update({ focused: true })}
+              onBlur={() => update({ focused: false })}
+              autoCorrect={false}
+              autoCapitalize="none"
+              returnKeyType="search"
+              clearable
+              LeftAccessory={SearchGlyph}
+              inputWrapperStyle={$field}
+              containerStyle={$fieldSlot}
+              style={themed($input)}
             />
-          ),
-        )}
+            {searching ? (
+              <Pressable
+                testID="board-search-cancel"
+                accessibilityRole="button"
+                style={({ pressed }) => [themed($cancel), pressed && $pressed]}
+                onPress={cancel}
+                // why: a web mouse-down would blur an empty field first, which hides Cancel before its click lands.
+                {...(Platform.OS === "web"
+                  ? {
+                      onMouseDown: (event: { preventDefault: () => void }) =>
+                        event.preventDefault(),
+                    }
+                  : {})}
+              >
+                <Text
+                  tx="common:cancel"
+                  size="sm"
+                  weight="semiBold"
+                  style={{ color: colors.board.accent }}
+                />
+              </Pressable>
+            ) : null}
+          </View>
+          <View style={themed($tabs)}>
+            {TABS.filter((each) =>
+              each === "cards" ? hasCards : each === "rules" ? rules : true,
+            ).map((each) => (
+              <Tab key={each} tab={each} selected={tab === each} onPress={() => chooseTab(each)} />
+            ))}
+          </View>
+        </View>
+        {showsRows && rows.length ? (
+          <ScrollView
+            testID="board-search-results"
+            style={{ maxHeight: Math.max(listHeight, 0) }}
+            keyboardShouldPersistTaps="handled"
+          >
+            {rows.map((row) => (
+              <ResultRow key={row.key} row={row} onOpen={open} />
+            ))}
+          </ScrollView>
+        ) : null}
       </View>
-      {searching ? null : (
-        <View style={themed($row)}>
-          {JUMPS.filter((screen) => goTo(screen)).map((screen) => (
-            <ChoiceButton
-              key={screen}
-              testID={`board-search-go-${screen}`}
-              text={screenLabels[screen]}
-              compact
-              selected={false}
-              onPress={() => open({ kind: "screen", screen })}
-            />
-          ))}
-        </View>
-      )}
-      {showsRows && rows.length ? (
-        <View testID="board-search-results" style={themed($results)}>
-          {rows.map((row) => (
-            <ResultRow key={row.key} row={row} onOpen={open} />
-          ))}
-        </View>
-      ) : null}
       {shownCard && system ? (
         <CardFocusDialog
           card={{
@@ -255,6 +296,51 @@ export function BoardSearch({
   )
 }
 
+function SearchGlyph({ style }: TextFieldAccessoryProps) {
+  const {
+    theme: { colors },
+  } = useAppTheme()
+  return <Icon icon="search" size={18} color={colors.board.muted} containerStyle={style} />
+}
+
+function Tab({
+  tab,
+  selected,
+  onPress,
+}: {
+  tab: BoardSearchTab
+  selected: boolean
+  onPress: () => void
+}) {
+  const {
+    theme: { colors },
+  } = useAppTheme()
+  const label = translate(`board:search.tab.${tab}`)
+  return (
+    <Pressable
+      testID={`board-search-tab-${tab}`}
+      accessibilityRole="tab"
+      accessibilityLabel={label}
+      accessibilityState={{ selected }}
+      hitSlop={TAB_SLOP}
+      style={({ pressed }) => [
+        $tab,
+        { borderBottomColor: selected ? colors.board.accent : colors.transparent },
+        pressed && $pressed,
+      ]}
+      onPress={onPress}
+    >
+      <Text
+        text={label}
+        size="xs"
+        weight="semiBold"
+        numberOfLines={1}
+        style={{ color: selected ? colors.board.text : colors.board.muted }}
+      />
+    </Pressable>
+  )
+}
+
 function ResultRow({
   row: { target, ...row },
   onOpen,
@@ -262,15 +348,29 @@ function ResultRow({
   row: BoardSearchRow
   onOpen: (target: BoardSearchTarget) => void
 }) {
-  const { themed } = useAppTheme()
+  const {
+    themed,
+    theme: { colors },
+  } = useAppTheme()
+  const accent = target?.kind === "scan"
+  const leads = Boolean(row.icon) || target?.kind === "setting"
   const body = (
     <>
-      <Text
-        text={translate(`board:search.tag.${row.tag}`)}
-        size="xxs"
-        weight="bold"
-        style={themed($tag)}
-      />
+      {row.tag ? (
+        <Text
+          text={translate(`board:search.tag.${row.tag}`)}
+          size="xxs"
+          numberOfLines={1}
+          style={themed($tag)}
+        />
+      ) : null}
+      {row.icon ? (
+        <Icon
+          icon={row.icon}
+          size={ROW_GLYPH}
+          color={accent ? colors.board.accent : colors.board.text}
+        />
+      ) : null}
       <View style={$rowText}>
         <Text
           text={row.title}
@@ -278,12 +378,16 @@ function ResultRow({
           size="sm"
           // why: a row with nowhere to go explains, so it wraps instead of cutting off.
           numberOfLines={target ? 1 : undefined}
-          style={themed($title)}
+          style={{ color: accent ? colors.board.accent : colors.board.text }}
         />
         {row.detail ? (
-          <Text text={row.detail} size="xs" numberOfLines={1} style={themed($detail)} />
+          <Text text={row.detail} size="meta" numberOfLines={1} style={themed($muted)} />
         ) : null}
       </View>
+      {row.value ? (
+        <Text text={row.value} size="xs" numberOfLines={1} style={themed($value)} />
+      ) : null}
+      {leads ? <Icon icon="caretRight" size={16} color={colors.board.muted} /> : null}
     </>
   )
   if (!target)
@@ -297,9 +401,10 @@ function ResultRow({
       testID={`board-search-row-${row.key}`}
       accessibilityRole="button"
       accessibilityLabel={joinParts([
-        translate(`board:search.tag.${row.tag}`),
+        row.tag && translate(`board:search.tag.${row.tag}`),
         row.title,
         row.detail,
+        row.value,
       ])}
       style={({ pressed }) => [themed($resultRow), pressed && $pressed]}
       onPress={() => onOpen(target)}
@@ -314,6 +419,18 @@ function AccountDecks(props: { ownerId: string; onChange: (decks: MyDecks) => vo
   const { MyDecksSource } =
     require("@/features/decks/LocalDeckChoicesSource") as typeof import("@/features/decks/LocalDeckChoicesSource")
   return <MyDecksSource {...props} />
+}
+
+/** why: lazy, because which settings show depends on the account, which reaches Clerk too, and only a settings list needs it. */
+function SettingsSource({ onChange }: { onChange: (items: SettingsItem[]) => void }) {
+  const { useSettingsOptions } =
+    require("@/features/settings/useSettingsOptions") as typeof import("@/features/settings/useSettingsOptions")
+  const options = useSettingsOptions()
+  useEffect(
+    () => onChange(settingsItems(localGameRepository.loadSettings(), options)),
+    [onChange, options],
+  )
+  return null
 }
 
 function screenLabelsFor(accountEntry: AccountEntry): Record<BoardScreen, string> {
@@ -399,37 +516,61 @@ const $panel: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   end: spacing.md,
   alignSelf: "center",
   maxWidth: 520,
-  gap: spacing.xs,
 })
-const $row: ThemedStyle<ViewStyle> = ({ spacing }) => ({
-  flexDirection: "row",
-  flexWrap: "wrap",
-  gap: spacing.xs,
-})
-const $results: ThemedStyle<ViewStyle> = ({ colors }) => ({
+const $box: ThemedStyle<ViewStyle> = ({ colors }) => ({
   borderRadius: 14,
   borderWidth: 1,
-  borderColor: colors.board.border,
-  backgroundColor: colors.board.surface,
+  borderColor: colors.board.surfaceRaised,
+  backgroundColor: colors.board.field,
   overflow: "hidden",
 })
+const $fieldRow: ViewStyle = { flexDirection: "row", alignItems: "center" }
+const $fieldSlot: ViewStyle = { flex: 1 }
+// why: Cancel sits inside the box, so the box keeps its width when searching starts.
+const $cancel: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
+  alignSelf: "stretch",
+  justifyContent: "center",
+  paddingHorizontal: spacing.sm,
+  borderStartWidth: 1,
+  borderStartColor: colors.board.divider,
+})
+const $field: ViewStyle = {
+  minHeight: FIELD_HEIGHT,
+  borderWidth: 0,
+  borderRadius: 0,
+  backgroundColor: "transparent",
+}
+// why: a web input keeps an intrinsic minimum width, which would push the clear X past the box beside Cancel.
+const $input: ThemedStyle<TextStyle> = ({ colors }) => ({ minWidth: 0, color: colors.board.text })
+const $tabs: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
+  flexDirection: "row",
+  gap: spacing.md,
+  paddingHorizontal: spacing.sm,
+  borderTopWidth: 1,
+  borderTopColor: colors.board.divider,
+})
+const $tab: ViewStyle = {
+  height: TAB_HEIGHT,
+  flexShrink: 1,
+  justifyContent: "center",
+  borderBottomWidth: 2,
+}
 const $resultRow: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
   flexDirection: "row",
   alignItems: "center",
   gap: spacing.sm,
-  minHeight: 52,
+  minHeight: 48,
   paddingHorizontal: spacing.sm,
-  paddingVertical: spacing.xs,
-  borderBottomWidth: 1,
-  borderBottomColor: colors.board.border,
+  paddingVertical: spacing.xxs,
+  borderTopWidth: 1,
+  borderTopColor: colors.board.divider,
 })
-const $tag: ThemedStyle<TextStyle> = ({ colors }) => ({
-  minWidth: 48,
-  color: colors.board.text,
-  opacity: 0.7,
-  textAlign: "center",
-})
+const $tag: ThemedStyle<TextStyle> = ({ colors }) => ({ width: 50, color: colors.board.muted })
 const $rowText: ViewStyle = { flex: 1, minWidth: 0 }
-const $title: ThemedStyle<TextStyle> = ({ colors }) => ({ color: colors.board.text })
-const $detail: ThemedStyle<TextStyle> = ({ colors }) => ({ color: colors.board.text, opacity: 0.7 })
+const $muted: ThemedStyle<TextStyle> = ({ colors }) => ({ color: colors.board.muted })
+const $value: ThemedStyle<TextStyle> = ({ colors }) => ({
+  flexShrink: 1,
+  maxWidth: "45%",
+  color: colors.board.muted,
+})
 const $pressed: ViewStyle = { opacity: 0.72 }

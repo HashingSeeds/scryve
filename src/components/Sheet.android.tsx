@@ -24,6 +24,7 @@ export function Sheet({
   onClose,
   onDismissed,
   size = "fit",
+  expanded = false,
   dismissible = true,
   edgeToEdge = false,
   testID,
@@ -70,6 +71,7 @@ export function Sheet({
       <ModalBottomSheet
         ref={sheet}
         onDismissRequest={onClose}
+        initialFullyExpanded={expanded}
         sheetGesturesEnabled={dismissible}
         properties={{
           shouldDismissOnBackPress: dismissible,

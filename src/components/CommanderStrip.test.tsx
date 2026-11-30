@@ -70,11 +70,18 @@ describe("CommanderStrip", () => {
     ).toBeTruthy()
   })
 
-  it("opens the table on a tap, but lets taps through during an attack", () => {
+  it("opens the table on a tap at the grid's center, but lets taps through during an attack", () => {
     const onPress = jest.fn()
-    const view = renderStrip({ onPress })
+    const view = renderStrip({ onPress, contentRotation: -90 })
+    const layout = (
+      testID: string,
+      rect: { x: number; y: number; width: number; height: number },
+    ) => fireEvent(view.getByTestId(testID), "layout", { nativeEvent: { layout: rect } })
+    // why: a -90 strip runs column-reverse, so the grid sits at the strip's far end.
+    layout("commander-strip-seat-1", { x: 8, y: 70, width: 54, height: 210 })
+    layout("commander-grid-seat-1", { x: 0, y: 132, width: 54, height: 78 })
     fireEvent.press(view.getByRole("button"))
-    expect(onPress).toHaveBeenCalledTimes(1)
+    expect(onPress).toHaveBeenCalledWith({ x: 35, y: 241 })
     view.unmount()
 
     const attacked = renderStrip({ onPress, attack: { attackerId: players[1].id } })

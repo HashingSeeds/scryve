@@ -481,6 +481,27 @@ it("trusts Scryfall's commander results for a filter the device can't check", as
   expect(view.getByLabelText("Preview Baral as commander")).toBeTruthy()
 })
 
+it("a price step asks Scryfall for cards at or under it, with no exact price", async () => {
+  jest.useFakeTimers()
+  mockAction.mockResolvedValue([searchCard])
+  const view = render(
+    <ThemeProvider initialContext="dark">
+      <CardSearchScreen game="mtg" format="constructed" onAdd={jest.fn()} onClose={jest.fn()} />
+    </ThemeProvider>,
+  )
+  fireEvent.press(view.getByTestId("card-filters-button"))
+  await act(async () => {})
+  fireEvent.press(view.getByTestId("card-filter-price-5"))
+  expect(view.getByTestId("card-filter-price-<=").props.accessibilityState.selected).toBe(true)
+  expect(view.queryByTestId("card-filter-price-=")).toBeNull()
+  fireEvent.press(view.getByText("Done"))
+  await act(async () => jest.advanceTimersByTime(400))
+  expect(mockAction).toHaveBeenCalledWith(
+    expect.anything(),
+    expect.objectContaining({ game: "mtg", query: "usd<=5" }),
+  )
+})
+
 it.each(["commander", "main"])(
   "counts down a paused %s search and retries the latest query without requests during cooldown",
   async (section) => {
@@ -680,6 +701,11 @@ it.each<[string, Partial<typeof filters>, string]>([
     `(Talrand   ${"x".repeat(69)}) is:commander f:commander`,
   ],
   ["a one-letter commander name", { text: "a", commander: true }, "is:commander f:commander"],
+  [
+    "a price bound, cheapest first",
+    { text: "elf", filters: { price: ["<=5"] }, priceOrder: "asc" as const },
+    "(elf) usd<=5 order:usd direction:asc",
+  ],
 ])("builds the Scryfall query for %s", (_name, input, expected) => {
   expect(scryfallQuery({ ...filters, ...input })).toBe(expected)
 })
@@ -863,6 +889,29 @@ describe("with the device's Magic card file", () => {
       deviceId: expect.any(String),
     })
     await waitFor(() => expect(loadCardDetails().shivan?.oracleText).toBe("Flying"))
+  })
+
+  it("shows results as card images, and a card's sheet adds it", async () => {
+    const { view, onAdd } = await searchFor("dragon")
+    fireEvent.press(view.getByLabelText("Show card images"))
+    fireEvent.press(view.getByLabelText("Show Shivan Dragon"))
+    expect(onAdd).not.toHaveBeenCalled()
+    fireEvent.press(await view.findByTestId("card-focus-add"))
+    expect(onAdd).toHaveBeenCalledWith(expect.objectContaining({ scryfallId: "shivan" }))
+    fireEvent.press(view.getByLabelText("Show as list"))
+    expect(view.getByLabelText("Add Shivan Dragon to deck")).toBeTruthy()
+  })
+
+  it("keeps a card's sheet open with the deck's reason when it can't be added", async () => {
+    const { view, onAdd } = await searchFor("dragon")
+    onAdd.mockReturnValue("Shivan Dragon is already in this deck.")
+    fireEvent.press(view.getByLabelText("Show card images"))
+    fireEvent.press(view.getByLabelText("Show Shivan Dragon"))
+    fireEvent.press(await view.findByTestId("card-focus-add"))
+    expect(view.getByTestId("card-focus-dialog")).toBeTruthy()
+    expect(view.getAllByText("Shivan Dragon is already in this deck.").length).toBeGreaterThan(0)
+    fireEvent.press(view.getByTestId("card-focus-close"))
+    fireEvent.press(view.getByLabelText("Show as list"))
   })
 
   it("asks Scryfall for a name the device's file doesn't have yet", async () => {

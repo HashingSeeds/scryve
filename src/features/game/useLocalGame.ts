@@ -148,6 +148,8 @@ export function useLocalGame(
   const updatePlayer = useCallback(
     (playerId: PlayerId, change: { name: string } | { color: string }) => {
       const current = gameRef.current
+      const unsavedFreshBoard = repository.loadActiveGame()?.id !== current.id
+      if (unsavedFreshBoard) save(current)
       try {
         repository.updateActivePlayers(
           current.id,
@@ -164,7 +166,7 @@ export function useLocalGame(
       setGame(next)
       return undefined
     },
-    [repository],
+    [repository, save],
   )
   const changeSeatOrder = useCallback(
     (seatOrder: SeatOrder) => changeBoard({ seatOrder }),

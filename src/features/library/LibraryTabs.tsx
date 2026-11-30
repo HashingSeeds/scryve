@@ -25,11 +25,13 @@ export function LibraryTabs({
   back,
   decksSystem,
   cardsGame,
+  scan,
 }: {
   initial: AppTab
   back: BackAction
   decksSystem?: string
   cardsGame?: string
+  scan?: boolean
 }) {
   const [tab, setTab] = useState(initial)
   const [opened, setOpened] = useState<ReadonlySet<AppTab>>(() => new Set([initial]))
@@ -37,6 +39,12 @@ export function LibraryTabs({
   const [cardsSystem, setCardsSystem] = useState(() =>
     playSystemId(cardsGame ?? localGameRepository.loadActiveGame()?.system),
   )
+  // why: the scanner opens with the first collection only; switching games remounts it, which must not scan again.
+  const [scanFirst, setScanFirst] = useState(scan)
+  const chooseCardsSystem = useCallback((system: PlaySystemId) => {
+    setScanFirst(false)
+    setCardsSystem(system)
+  }, [])
   const shelfSystem = useRef<string>(undefined)
   const rememberShelfSystem = useCallback((system: string) => {
     shelfSystem.current = system
@@ -60,7 +68,12 @@ export function LibraryTabs({
                 onSystemChange={rememberShelfSystem}
               />
             ) : (
-              <CardsTab back={back} system={cardsSystem} onSystemChange={setCardsSystem} />
+              <CardsTab
+                back={back}
+                system={cardsSystem}
+                scan={scanFirst}
+                onSystemChange={chooseCardsSystem}
+              />
             )}
           </View>
         </Activity>
@@ -69,7 +82,7 @@ export function LibraryTabs({
         tab={tab}
         onSelect={(next) => {
           if (next === "cards" && !opened.has("cards") && isPlaySystemId(shelfSystem.current))
-            setCardsSystem(shelfSystem.current)
+            chooseCardsSystem(shelfSystem.current)
           setOpened((current) => (current.has(next) ? current : new Set([...current, next])))
           setTab(next)
         }}
@@ -122,10 +135,12 @@ const DecksTab = memo(function DecksTab({
 const CardsTab = memo(function CardsTab({
   back,
   system,
+  scan,
   onSystemChange,
 }: {
   back: BackAction
   system: PlaySystemId
+  scan?: boolean
   onSystemChange: (system: PlaySystemId) => void
 }) {
   const onOpenRules =
@@ -141,7 +156,7 @@ const CardsTab = memo(function CardsTab({
     onOpenRules,
   }
   return prereleaseBuild() ? (
-    <CardsCollection key={system} {...shared} />
+    <CardsCollection key={system} {...shared} scan={scan} />
   ) : (
     <CardSearch key={system} {...shared} presentation="screen" onClose={back.onPress} />
   )

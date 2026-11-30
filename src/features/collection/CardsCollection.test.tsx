@@ -50,7 +50,7 @@ const solRing = {
   collectorNumber: "410",
 }
 
-function renderCards(game: "mtg" | "pokemon" = "mtg") {
+function renderCards(game: "mtg" | "pokemon" = "mtg", scan?: boolean) {
   return render(
     <ThemeProvider initialContext="dark">
       <CardsCollection
@@ -58,6 +58,7 @@ function renderCards(game: "mtg" | "pokemon" = "mtg") {
         format="commander"
         back={{ label: "Play", onPress: jest.fn() }}
         onGameChange={jest.fn()}
+        scan={scan}
       />
     </ThemeProvider>,
   )
@@ -205,6 +206,12 @@ it("narrows owned cards to the picked filters", async () => {
 
   expect(view.getByText("Lightning Bolt")).toBeTruthy()
   expect(view.queryByText("Sol Ring")).toBeNull()
+})
+
+it("opens straight into one new scan when asked to scan", () => {
+  const view = renderCards("mtg", true)
+  expect(view.getByTestId("card-scanner-close")).toBeTruthy()
+  expect(listBinders("scan_session")).toHaveLength(1)
 })
 
 it("drops a scan session closed with no cards and opens one that kept cards", () => {

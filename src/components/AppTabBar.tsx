@@ -1,7 +1,6 @@
 import { useRef, useState } from "react"
 import type { ViewStyle } from "react-native"
 import { Pressable, ScrollView, StyleSheet, View } from "react-native"
-import { useKeyboardState } from "react-native-keyboard-controller"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 
 import { useAppUpdate } from "@/features/updates/appUpdate"
@@ -34,7 +33,6 @@ export function AppTabBar({
 }) {
   const { themed, theme } = useAppTheme()
   const { bottom } = useSafeAreaInsets()
-  const keyboardOpen = useKeyboardState((state) => state.isVisible)
   const [moreOpen, setMoreOpen] = useState(false)
   const pending = useRef<() => void>(undefined)
   const updateReady = useAppUpdate().status === "ready"
@@ -42,38 +40,37 @@ export function AppTabBar({
 
   return (
     <>
-      {keyboardOpen ? null : (
-        <View
-          testID="app-tab-bar"
-          accessibilityRole="tablist"
-          style={[themed($bar), { paddingBottom: Math.max(bottom, theme.spacing.xs) }]}
-        >
-          {TABS.map(({ id, icon }) => (
-            <TabItem
-              key={id}
-              testID={`app-tab-${id}`}
-              icon={icon}
-              label={translate(`common:appNavigation.${id}`)}
-              selected={tab === id}
-              onPress={() => onSelect(id)}
-            />
-          ))}
+      {/* why: the keyboard covers the bar, so the bar never leaves a gap that list rows show through as the keyboard slides. */}
+      <View
+        testID="app-tab-bar"
+        accessibilityRole="tablist"
+        style={[themed($bar), { paddingBottom: Math.max(bottom, theme.spacing.xs) }]}
+      >
+        {TABS.map(({ id, icon }) => (
           <TabItem
-            testID="app-tab-more"
-            icon="more"
-            label={translate("common:appMenu.more")}
-            accessibilityLabel={translate(
-              storeUpdate
-                ? "common:appMenu.moreStoreUpdate"
-                : updateReady
-                  ? "common:appMenu.moreUpdateReady"
-                  : "common:appMenu.more",
-            )}
-            dot={Boolean(storeUpdate) || updateReady}
-            onPress={() => setMoreOpen(true)}
+            key={id}
+            testID={`app-tab-${id}`}
+            icon={icon}
+            label={translate(`common:appNavigation.${id}`)}
+            selected={tab === id}
+            onPress={() => onSelect(id)}
           />
-        </View>
-      )}
+        ))}
+        <TabItem
+          testID="app-tab-more"
+          icon="more"
+          label={translate("common:appMenu.more")}
+          accessibilityLabel={translate(
+            storeUpdate
+              ? "common:appMenu.moreStoreUpdate"
+              : updateReady
+                ? "common:appMenu.moreUpdateReady"
+                : "common:appMenu.more",
+          )}
+          dot={Boolean(storeUpdate) || updateReady}
+          onPress={() => setMoreOpen(true)}
+        />
+      </View>
       <Sheet
         visible={moreOpen}
         testID="app-tab-more-sheet"

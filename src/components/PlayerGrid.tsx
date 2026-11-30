@@ -34,6 +34,7 @@ import { strikeTint } from "./CommanderDamageCardControls"
 import { commanderBoardSeats, commanderFacing, commanderReach } from "./commanderDamageLayout"
 import { CommanderFlights } from "./CommanderFlights"
 import { CommanderTable } from "./CommanderTable"
+import type { TablePoint } from "./commanderTableLayout"
 import { counterOutReason, seatTableState } from "./CounterChips"
 import {
   CounterNameHostContext,
@@ -400,7 +401,7 @@ export function PlayerGrid({
   }
   const nameBoard = useCounterNameBoard({ area, safe })
   const [openPanel, setOpenPanel] = useState<{ playerId: PlayerId; name: SeatNameSpot }>()
-  const [openTable, setOpenTable] = useState<PlayerId>()
+  const [openTable, setOpenTable] = useState<{ playerId: PlayerId; grid: TablePoint }>()
   const [pendingOpen, setPendingOpen] = useState(seatPanel?.openWhenReady)
   const reportOpen = useContext(CounterNameOpenContext)
   const openIndex = players.findIndex(({ id }) => id === openPanel?.playerId)
@@ -652,7 +653,9 @@ export function PlayerGrid({
                 onUndo: stable(`undo:${owner.id}`, () =>
                   attack.dispatch({ type: "undo", to: owner.id }),
                 ),
-                onOpenTable: stable(`table:${player.id}`, () => setOpenTable(player.id)),
+                onOpenTable: stable(`table:${player.id}`, (grid: TablePoint) =>
+                  setOpenTable({ playerId: player.id, grid }),
+                ),
                 ...(attack.stagedTargets !== undefined && attack.armedPlayerId === owner.id
                   ? {
                       armBar: {
@@ -728,7 +731,8 @@ export function PlayerGrid({
   }
 
   function renderCommanderTable() {
-    const index = players.findIndex(({ id }) => id === openTable)
+    if (!openTable) return null
+    const index = players.findIndex(({ id }) => id === openTable.playerId)
     const team = teams ? teamIndexes.find((members) => members.includes(index)) : undefined
     const lead = team?.[0] ?? index
     const slot = team ? teamIndexes.indexOf(team) : index
@@ -743,7 +747,7 @@ export function PlayerGrid({
       <CommanderTable
         seat={frame.card}
         insets={clearOfCutout(frame.contentInsets)}
-        safe={safe}
+        grid={openTable.grid}
         rotation={frame.rotation}
         seatNumber={lead + 1}
         color={teamColor(lead)}
@@ -995,7 +999,7 @@ export function PlayerGrid({
             </View>
           ))}
           {nameBoard.panels}
-          {openTable ? renderCommanderTable() : null}
+          {renderCommanderTable()}
           {renderSeatPanel()}
         </Animated.View>
       </CommanderFlights>

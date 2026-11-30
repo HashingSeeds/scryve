@@ -202,6 +202,8 @@ const systems = {
     // Under "Cost", beside steppers for how many of each colored mana symbol a card's cost has at least.
     manaCost: "Includes",
     keyword: "Keywords",
+    // Heading over price steps ($1, $5, $20) with "Or less" and "Or more", for a card's market price in US dollars.
+    price: "Price",
     power: "Power",
     toughness: "Toughness",
   },

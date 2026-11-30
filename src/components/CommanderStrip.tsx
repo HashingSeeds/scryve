@@ -69,8 +69,8 @@ export interface CommanderStripProps {
   onBoundsChange?: (bounds: LayoutRectangle) => void
   /** why: the Watch board draws the grid at its screen's scale and places it in its tile itself, outside any seat corner. */
   standalone?: { cell: number }
-  /** why: tapping the grid opens the seat's commander damage table, except during an attack, when taps fall through to the hit target. */
-  onPress?: () => void
+  /** why: tapping the grid opens the seat's commander damage table, except during an attack, when taps fall through to the hit target. The table puts its Close on `center`, the grid's center on the card. */
+  onPress?: (center: { x: number; y: number }) => void
 }
 
 /** why: while a commander attacks this seat, the strip stays over the shadow with that attacker's total lit and the rest faded, and taps fall through to the hit target. The look eases in as the shadow's edge reaches the strip and back out as it drains, so the card passes the attack on until its flood has drained. With no `wave` the look is fully on. */
@@ -130,16 +130,16 @@ export const CommanderStrip = memo(function CommanderStrip({
   } = useAppTheme()
   const pentagon = useContext(MenuPentagonContext)
   const [stripBounds, setStripBounds] = useState<LayoutRectangle | null>(null)
-  const [mapBounds, setMapBounds] = useState<LayoutRectangle | null>(null)
+  const [gridBounds, setGridBounds] = useState<LayoutRectangle | null>(null)
   useEffect(() => {
-    if (stripBounds && mapBounds) {
+    if (stripBounds && gridBounds) {
       onBoundsChange?.({
-        ...mapBounds,
-        x: stripBounds.x + mapBounds.x,
-        y: stripBounds.y + mapBounds.y,
+        ...gridBounds,
+        x: stripBounds.x + gridBounds.x,
+        y: stripBounds.y + gridBounds.y,
       })
     }
-  }, [stripBounds, mapBounds, onBoundsChange])
+  }, [stripBounds, gridBounds, onBoundsChange])
   const cell = standalone?.cell ?? (compact ? COMPACT_CELL_SIZE : CELL_SIZE)
   const scale = standalone ? standalone.cell / CELL_SIZE : 1
   const pad = spacing.xxs * scale
@@ -176,17 +176,18 @@ export const CommanderStrip = memo(function CommanderStrip({
       ]
   const attackerId = attack?.attackerId
   const flood = attack?.flood
+  const center =
+    stripBounds && gridBounds
+      ? {
+          x: stripBounds.x + gridBounds.x + gridBounds.width / 2,
+          y: stripBounds.y + gridBounds.y + gridBounds.height / 2,
+        }
+      : undefined
   const lit: Lit = {
     attacked: !!attackerId,
     wave: attack?.wave,
     flood,
-    gap:
-      flood && stripBounds && mapBounds
-        ? floodGap(flood, {
-            x: stripBounds.x + mapBounds.x + mapBounds.width / 2,
-            y: stripBounds.y + mapBounds.y + mapBounds.height / 2,
-          })
-        : (flood?.discGap ?? 0),
+    gap: flood && center ? floodGap(flood, center) : (flood?.discGap ?? 0),
   }
   const attackerName = players.find(({ id }) => id === attackerId)?.name
   const chips = (playerId: PlayerId) => chipTotals(incoming[playerId] ?? 0, split?.[playerId])
@@ -230,11 +231,12 @@ export const CommanderStrip = memo(function CommanderStrip({
         }
         accessibilityHint={onPress ? translate("board:commander.openTable") : undefined}
         hitSlop={GRID_SLOP}
-        onPress={onPress}
+        // why: measured here, not on the map inside it, so the grid's place in the strip counts; a reversed strip puts the grid at its far end.
+        onLayout={(event) => setGridBounds(event.nativeEvent.layout)}
+        onPress={onPress && center && (() => onPress(center))}
       >
         <View
           testID={`commander-map-seat-${seatNumber}`}
-          onLayout={(event) => setMapBounds(event.nativeEvent.layout)}
           style={[themed($map), { padding: pad }, gap]}
         >
           {boardRows.map((row, rowIndex) => (

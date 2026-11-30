@@ -86,6 +86,13 @@
         "react-native-svg",
         "react-native-worklets"
       ]
+    },
+    "autolinking": {
+      "ios": {
+        "exclude": [
+          "expo-sharing"
+        ]
+      }
     }
   },
   "dependencies": {

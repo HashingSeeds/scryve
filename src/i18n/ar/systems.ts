@@ -170,6 +170,7 @@ export default {
     manaValue: "قيمة المانا",
     manaCost: "تتضمن",
     keyword: "الكلمات المفتاحية",
+    price: "السعر",
     power: "القوة",
     toughness: "الصلابة",
   },
