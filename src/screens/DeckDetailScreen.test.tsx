@@ -1582,6 +1582,32 @@ describe("DeckDetailScreen", () => {
         params: { deckId: "deck-1" },
       })
     })
+
+    it("asks about a game in play first, then opens setup with this deck", () => {
+      const fresh = createLocalGame({
+        players: [
+          { name: "Ada", color: "#41476E" },
+          { name: "Grace", color: "#39755C" },
+        ],
+        startingLife: 40,
+      })
+      const repository = new LocalGameRepository()
+      repository.saveActiveGame({
+        ...fresh,
+        players: fresh.players.map((player, seat) => (seat ? player : { ...player, life: 39 })),
+      })
+      const view = renderDetail()
+      fireEvent.press(view.getByText("Start a game"))
+      expect(view.getByText("Finish current game?")).toBeTruthy()
+      expect(mockStatsPush).not.toHaveBeenCalled()
+
+      fireEvent.press(view.getByTestId("discard-game-button"))
+      expect(mockStatsPush).toHaveBeenCalledWith({
+        pathname: "/game/new",
+        params: { deckId: "deck-1", afterDiscard: "1" },
+      })
+      expect(repository.loadActiveGame()).toBeNull()
+    })
   })
 
   it("shows the selected deck context while its detail loads", () => {

@@ -7,13 +7,14 @@ import {
   boardAfterEnd,
   discardActiveGame,
   discardMatchGame,
-  endGameFromSetup,
   endMatch,
   finishGame,
   handOffActiveGame,
   isMatchInProgress,
   localGamePhase,
+  settleGame,
   startGame,
+  unsettledGame,
 } from "./localSession"
 import type { LocalGame, MatchSeatOutcome } from "./types"
 import { MemoryStorage } from "../../../test/support/memoryStorage"
@@ -184,14 +185,59 @@ describe("transitions", () => {
     expect(repository.latestMatchGame(first.match!.id)?.id).toBe(first.id)
   })
 
-  it("ends the game setup showed, and refuses one that changed underneath it", () => {
+  it("settles the game the question showed, and refuses one that changed underneath it", () => {
     const repository = setup()
     const game = played(board())
     repository.saveActiveGame(game)
-    expect(() => endGameFromSetup("other", adaWins(game), undefined, repository)).toThrow()
-    expect(endGameFromSetup(game.id, adaWins(game), undefined, repository)?.how).toBe("finished")
+    expect(() => settleGame("other", adaWins(game), {}, repository)).toThrow()
+    expect(settleGame(game.id, adaWins(game), {}, repository)?.how).toBe("finished")
     expect(repository.loadActiveGame()).toBeNull()
     expect(repository.loadHistory()[0]).toMatchObject({ id: game.id, status: "finished" })
+  })
+
+  it("asks about a game in play or a match without its result, never an unplayed board", () => {
+    const repository = setup()
+    expect(unsettledGame(repository)).toBeUndefined()
+    repository.saveActiveGame(board())
+    expect(unsettledGame(repository)).toBeUndefined()
+    const game = played(board({ bestOf: 3 }))
+    repository.saveActiveGame(game)
+    expect(unsettledGame(repository)).toMatchObject({ kind: "game", game: { id: game.id } })
+
+    settleGame(game.id, adaWins(game), {}, repository)
+    expect(repository.loadActiveGame()?.match?.gameNumber).toBe(2)
+    expect(unsettledGame(repository)).toMatchObject({ kind: "match", game: { id: game.id } })
+    endMatch(
+      repository.loadActiveGame()!,
+      game.match!.id,
+      ["win", "loss"],
+      { rematch: false },
+      repository,
+    )
+    expect(unsettledGame(repository)).toBeUndefined()
+  })
+
+  it("leaves a match finished at its game cap waiting for End match, even with the board gone", () => {
+    const repository = setup()
+    const last = atGame(played(board({ bestOf: 3 })), 10)
+    repository.saveActiveGame(last)
+    settleGame(last.id, adaWins(last), {}, repository)
+    expect(repository.loadActiveGame()).toBeNull()
+    expect(unsettledGame(repository)).toMatchObject({ kind: "match", game: { id: last.id } })
+
+    repository.saveActiveGame(board())
+    expect(unsettledGame(repository)?.kind).toBe("match")
+  })
+
+  it("replays a match game discarded from the question, keeping it for Undo", () => {
+    const repository = setup()
+    const first = finishGame(played(board({ bestOf: 3 })), adaWins(board()), {}, repository)
+    const second = played(boardAfterEnd(first)!)
+    repository.saveActiveGame(second)
+    expect(settleGame(second.id, undefined, {}, repository)?.how).toBe("discarded")
+    expect(repository.loadActiveGame()?.match?.gameNumber).toBe(2)
+    expect(repository.recentlyDiscarded()?.id).toBe(second.id)
+    expect(unsettledGame(repository)).toMatchObject({ kind: "match", game: { id: first.id } })
   })
 
   it("ends a match with a new one from the board, and clears the board from setup", () => {

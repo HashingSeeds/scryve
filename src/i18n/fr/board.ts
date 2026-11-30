@@ -195,6 +195,7 @@ export default {
     noFinishedGame: "Ce match n’a aucune partie terminée.",
     cancel: "Annuler la fin du match",
     title: "Résultat du match",
+    beforeNewTitle: "Terminer le match en cours ?",
     playerResult: "Résultat du match : {{name}}",
     drawRemaining: "Match nul pour les autres",
     drawRemainingHint:
@@ -280,12 +281,14 @@ export default {
     failed: "Impossible de terminer cette partie.",
     cancel: "Annuler",
     title: "Qui a gagné ?",
+    beforeNewTitle: "Terminer la partie en cours ?",
     subtitle: "Choisissez qui a gagné ou enregistrez une égalité.",
     player: "{{name}}, {{value}}",
     playerWinner: "{{name}}, {{value}}, victoire",
     draw: "Égalité",
     discard: "Abandonner",
     finish: "Terminer la partie",
+    keepPlaying: "Continuer à jouer",
   },
   pokemon: {
     unnamed: "Pokémon",

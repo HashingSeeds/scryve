@@ -44,6 +44,7 @@ jest.mock("../../convex/_generated/api", () =>
 const mockCaptureAnalytics = jest.fn()
 jest.mock("@/utils/analytics", () => ({
   captureAnalytics: (...args: unknown[]) => mockCaptureAnalytics(...args),
+  captureGame: jest.fn(),
 }))
 
 describe("JoinConnectedScreen", () => {
@@ -355,7 +356,7 @@ describe("JoinConnectedScreen", () => {
     expect(view.queryByTestId("claim-seat-3-button")).toBeNull()
   })
 
-  it("refuses to join while a started local game is active", async () => {
+  it("asks about a started local game, joins only once it is finished", async () => {
     const fresh = createLocalGame({
       players: [
         { name: "Player 1", color: "#FF0000" },
@@ -378,15 +379,19 @@ describe("JoinConnectedScreen", () => {
       const onJoined = jest.fn()
       render(themed(<JoinConnectedScreen initialCode="AB12CD" onJoined={onJoined} />))
       fireEvent.press(screen.getByTestId("claim-seat-button"))
-      await waitFor(() =>
-        expect(
-          screen.getByText(
-            "Finish or abandon your active local game before joining a connected game.",
-          ),
-        ).toBeTruthy(),
-      )
+      expect(screen.getByText("Finish current game?")).toBeTruthy()
+      fireEvent.press(screen.getByText("Keep playing"))
+      expect(localGameRepository.loadActiveGame()?.id).toBe(started.id)
       expect(mockClaimSeat).not.toHaveBeenCalled()
-      expect(onJoined).not.toHaveBeenCalled()
+
+      fireEvent.press(screen.getByTestId("claim-seat-button"))
+      fireEvent.press(screen.getByTestId("end-game-winner-0"))
+      fireEvent.press(screen.getByTestId("confirm-end-game-button"))
+      await waitFor(() => expect(onJoined).toHaveBeenCalledWith("game-public"))
+      expect(localGameRepository.loadHistory()[0]).toMatchObject({
+        id: started.id,
+        status: "finished",
+      })
     } finally {
       localGameRepository.clearActiveGame()
     }

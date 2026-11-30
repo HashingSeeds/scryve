@@ -223,6 +223,8 @@ const board = {
     noFinishedGame: "This match has no finished game to end.",
     cancel: "Cancel ending the match",
     title: "Match result",
+    // Asked before a new game, lobby, or event match replaces a match that has no result yet.
+    beforeNewTitle: "End current match?",
     playerResult: "{{name}} match result",
     // es: Use "Empate entre los que siguen".
     drawRemaining: "Draw for remaining",
@@ -337,6 +339,8 @@ const board = {
     failed: "Could not end this game.",
     cancel: "Cancel ending the game",
     title: "Who won?",
+    // Asked before a new game, lobby, or event match replaces the local game being played.
+    beforeNewTitle: "Finish current game?",
     subtitle: "Choose a winner or record a draw.",
     player: "{{name}}, {{value}}",
     playerWinner: "{{name}}, {{value}}, winner",
@@ -345,6 +349,8 @@ const board = {
     discard: "Discard",
     // Records the chosen winner or draw and ends this local game.
     finish: "Finish game",
+    // Closes the question and leaves the current game or match exactly as it was.
+    keepPlaying: "Keep playing",
   },
   pokemon: {
     unnamed: "Pokémon",

@@ -1011,17 +1011,10 @@ describe("NewGameScreen", () => {
     expect(host).toHaveBeenCalledWith(expect.objectContaining({ playerCount: 3 }))
   })
 
-  it("blocks hosting while a local game is active and ends it explicitly", () => {
+  it("asks about a running local game before hosting, then hosts", () => {
     const host = jest.fn()
-    const onEndLocal = jest.fn()
+    const asked: (() => void)[] = []
     const onStartLocal = jest.fn()
-    const localGame = createLocalGame({
-      players: [
-        { name: "Ada", color: "#FF0000" },
-        { name: "Grace", color: "#0000FF" },
-      ],
-      startingLife: 20,
-    })
     const view = render(
       themed(
         <NewGameScreen
@@ -1030,63 +1023,58 @@ describe("NewGameScreen", () => {
           onModeChange={jest.fn()}
           onBack={jest.fn()}
           onStartLocal={onStartLocal}
-          localGame={localGame}
-          onEndLocal={onEndLocal}
+          localGame={runningLocalGame()}
+          finishCurrentThen={(next) => asked.push(next)}
           connected={{ ...readyHost, host }}
         />,
       ),
     )
-    expect(view.getByText("Finish current game…")).toBeTruthy()
-    fireEvent.press(view.getByTestId("host-connected-button"))
+    fireEvent.press(view.getByText("Host lobby"))
     expect(host).not.toHaveBeenCalled()
-    expect(view.getByTestId("end-game-dialog")).toBeTruthy()
-    fireEvent.press(view.getByTestId("end-game-result-draw"))
-    fireEvent.press(view.getByTestId("confirm-end-game-button"))
-    expect(onEndLocal).toHaveBeenCalledWith({ kind: "draw" })
+    expect(asked).toHaveLength(1)
+    act(() => asked[0]())
+    expect(host).toHaveBeenCalledTimes(1)
     expect(onStartLocal).not.toHaveBeenCalled()
   })
 
-  it("changes a running game's type only through the end prompt, keeping the pick if it closes", () => {
+  it("changes a running game's type only through the question, keeping the pick if it closes", () => {
     const onStartLocal = jest.fn()
-    const onDiscardLocal = jest.fn()
+    const asked: (() => void)[] = []
     const view = setup({
       localGame: runningLocalGame(),
       initialGame: runningLocalGame(),
-      onEndLocal: jest.fn(),
-      onDiscardLocal,
+      finishCurrentThen: (next) => asked.push(next),
       onStartLocal,
     })
     fireEvent.press(view.getByTestId("game-type-mtg-standard"))
-    fireEvent.press(view.getByTestId("end-game-backdrop"))
+    expect(asked).toHaveLength(1)
     expect(view.getByTestId("game-type-mtg-standard").props.accessibilityState.selected).toBe(true)
     expect(onStartLocal).not.toHaveBeenCalled()
 
     fireEvent.press(view.getByTestId("start-game-button"))
-    fireEvent.press(view.getByTestId("discard-game-button"))
-    expect(onDiscardLocal).toHaveBeenCalledTimes(1)
-    expect(onStartLocal).toHaveBeenCalledWith(
-      expect.any(Array),
-      20,
-      expect.objectContaining({ system: "mtg", format: "standard" }),
+    expect(asked).toHaveLength(2)
+    act(() => asked[1]())
+    return waitFor(() =>
+      expect(onStartLocal).toHaveBeenCalledWith(
+        expect.any(Array),
+        20,
+        expect.objectContaining({ system: "mtg", format: "standard" }),
+      ),
     )
   })
 
-  it("keeps the running game when the new setup can't start", () => {
-    const onDiscardLocal = jest.fn()
-    const onStartLocal = jest.fn()
+  it("keeps the running game, without asking, when the new setup can't start", () => {
+    const finishCurrentThen = jest.fn()
     const view = setup({
       localGame: runningLocalGame(),
       initialGame: runningLocalGame(),
-      onEndLocal: jest.fn(),
-      onDiscardLocal,
-      onStartLocal,
+      finishCurrentThen,
     })
     fireEvent.changeText(view.getByTestId("player-name-2"), "Ada")
     fireEvent.press(view.getByTestId("game-type-mtg-standard"))
-    fireEvent.press(view.getByTestId("discard-game-button"))
-    expect(onDiscardLocal).not.toHaveBeenCalled()
-    expect(onStartLocal).not.toHaveBeenCalled()
-    expect(view.getByTestId("end-game-dialog")).toBeTruthy()
+    expect(view.getByTestId("start-game-button")).toBeDisabled()
+    fireEvent.press(view.getByTestId("start-game-button"))
+    expect(finishCurrentThen).not.toHaveBeenCalled()
   })
 
   it("starts a touched draft on Back instead of dropping it", () => {

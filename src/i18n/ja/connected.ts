@@ -462,7 +462,6 @@ export default {
     invitedBody: "この招待で友達のゲームに参加します。",
     codeBody: "ホストの{{length}}文字のコードを入力してください。",
     invalidInvite: "招待が無効、期限切れ、または取り消されています",
-    localGameActive: "通信対戦に参加する前に、進行中のローカルゲームを終了するか中止してください。",
     invalidCode: "有効な招待コードを入力してください。",
     invalidManualCode: "有効な{{length}}文字の招待コードを入力してください。",
     seatTaken: "その席はたった今埋まりました。別の席を選んでください。",

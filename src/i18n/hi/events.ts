@@ -123,11 +123,6 @@ export default {
   waitingForConfirm_one: "आपके ऑपोनेंट की पुष्टि का इंतज़ार है",
   waitingForConfirm_other: "किसी दूसरे खिलाड़ी की पुष्टि का इंतज़ार है",
   startMatch: "मैच शुरू करें",
-  replaceGame: {
-    title: "आपका मौजूदा गेम खत्म करें?",
-    message: "वह बिना नतीजे के खत्म हो जाएगा, फिर यह मैच शुरू होगा।",
-    confirm: "मैच शुरू करें",
-  },
   result: {
     title: "टेबल {{table}} का नतीजा",
     drawnGames: "ड्रॉ गेम",

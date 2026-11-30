@@ -18,8 +18,8 @@ import { INVITE_CODE_LENGTH, normalizeManualCode } from "@/features/connected/in
 import { connectedProfileName } from "@/features/connected/useConnectedProfile"
 import { useConvexOnline } from "@/features/connected/useConvexOnline"
 import { MAX_PLAYERS } from "@/features/game/domain"
+import { useFinishCurrentGame } from "@/features/game/FinishCurrentGame"
 import { LocalGameRepository } from "@/features/game/localPersistence"
-import { localGamePhase } from "@/features/game/localSession"
 import { PLAY_SYSTEM_IDS } from "@/features/game/playSystems"
 import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
@@ -74,6 +74,7 @@ export function JoinConnectedScreen({
   const claimSeat = useMutation(api.games.claimSeat)
   const claimableSeats = useMutation(api.games.claimableSeats)
   const deviceId = useState(() => new LocalGameRepository().getDeviceId())[0]
+  const { finishCurrentThen, sheet } = useFinishCurrentGame({ ownerId: access?.ownerId })
   const [code, setCode] = useState(initialCode)
   const [scanning, setScanning] = useState(false)
   const [scannedToken, setScannedToken] = useState<string>()
@@ -98,23 +99,11 @@ export function JoinConnectedScreen({
   const picking = (openSeats?.length ?? 0) > 1
   const title = translate(token ? "connected:join.invitedTitle" : "connected:join.codeTitle")
 
-  async function join(seat?: number) {
+  function join(seat?: number) {
     captureAnalytics("connection_attempt", { action: "join", stage: "started" })
     if (access && !access.ready) {
       captureAnalytics("connection_attempt", { action: "join", stage: "failed", reason: "access" })
       access.request()
-      return
-    }
-    const startedAt = Date.now()
-    let failureReason: "profile" | "request" | "local-active" = "profile"
-    const activeLocal = new LocalGameRepository().loadActiveGame()
-    if (activeLocal && localGamePhase(activeLocal) === "playing") {
-      captureAnalytics("connection_attempt", {
-        action: "join",
-        stage: "failed",
-        reason: "local-active",
-      })
-      setError(translate("connected:join.localGameActive"))
       return
     }
     if (!isWebSocketConnected) {
@@ -122,6 +111,12 @@ export function JoinConnectedScreen({
       setError(onlineOnlyNotice("join"))
       return
     }
+    finishCurrentThen(() => void joinNow(seat))
+  }
+
+  async function joinNow(seat?: number) {
+    const startedAt = Date.now()
+    let failureReason: "profile" | "request" = "profile"
     let requestSucceeded = false
     try {
       setBusy(true)
@@ -295,7 +290,7 @@ export function JoinConnectedScreen({
                 tx="connected:seatNumber"
                 txOptions={{ seat }}
                 disabled={busy}
-                onPress={() => void join(seat)}
+                onPress={() => join(seat)}
               />
             ))}
           </View>
@@ -324,11 +319,12 @@ export function JoinConnectedScreen({
             }
             preset="primary"
             style={embedded ? undefined : themed($primaryAction)}
-            onPress={() => void join(invitedSeat)}
+            onPress={() => join(invitedSeat)}
           />
           {embedded ? <View style={$footerSpace} /> : null}
         </View>
       </BottomActionBar>
+      {sheet}
     </Screen>
   )
 }

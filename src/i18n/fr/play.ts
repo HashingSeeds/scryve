@@ -141,7 +141,6 @@ export default {
     continueMatchHint: "Revient au match en cours",
     endCurrentGame: "Terminer la partie en cours…",
     endCurrentGameHint: "Ouvre la confirmation de fin de partie avant d’en lancer une autre",
-    finishCurrentGame: "Terminer la partie en cours…",
     finishCurrentGameHint:
       "Vous demande qui a gagné, ou vous permet de l’abandonner, avant de commencer une autre partie",
     working: "Chargement…",

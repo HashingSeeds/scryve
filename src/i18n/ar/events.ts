@@ -135,11 +135,6 @@ export default {
   waitingForConfirm_many: "بانتظار تأكيد أحد الخصوم",
   waitingForConfirm_other: "بانتظار تأكيد من لاعب آخر",
   startMatch: "ابدأ المواجهة",
-  replaceGame: {
-    title: "إنهاء مباراتك الحالية؟",
-    message: "تنتهي دون نتيجة، ثم تبدأ هذه المواجهة.",
-    confirm: "ابدأ المواجهة",
-  },
   result: {
     title: "نتيجة الطاولة {{table}}",
     drawnGames: "المباريات المتعادلة",

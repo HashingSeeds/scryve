@@ -121,11 +121,6 @@ export default {
   confirm: "결과 확정",
   waitingForConfirm_other: "다른 플레이어의 확정을 기다리는 중입니다",
   startMatch: "매치 시작",
-  replaceGame: {
-    title: "현재 게임을 종료할까요?",
-    message: "결과 없이 종료된 후 이 매치가 시작됩니다.",
-    confirm: "매치 시작",
-  },
   result: {
     title: "{{table}}번 테이블 결과",
     drawnGames: "무승부 게임",

@@ -21,7 +21,7 @@ const values = {
   mode: ["local", "connected"],
   action: ["create", "join"],
   stage: ["started", "succeeded", "failed"],
-  reason: ["offline", "access", "profile", "input", "request", "local-active", "unknown"],
+  reason: ["offline", "access", "profile", "input", "request", "unknown"],
   feature: ["library", "saved", "assigned"],
   surface: ["history", "deck", "deck_stats", "compare"],
   deck_sync_action: ["sync", "move_to_device", "add_as_new"],

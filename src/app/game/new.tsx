@@ -9,16 +9,16 @@ import {
   type PublishedGame,
 } from "@/features/connected/LocalGamePublishSource"
 import { LocalDeckChoicesSource, type DeckChoices } from "@/features/decks/LocalDeckChoicesSource"
+import { useFinishCurrentGame } from "@/features/game/FinishCurrentGame"
 import { startLocalGame } from "@/features/game/gameSetup"
 import { localGameRepository } from "@/features/game/localPersistence"
 import {
   blocksNewGame,
-  endGameFromSetup,
   endMatch,
   handOffActiveGame,
   localGamePhase,
 } from "@/features/game/localSession"
-import type { LocalGame, LocalGameResult, MatchSeatOutcome } from "@/features/game/types"
+import type { LocalGame, MatchSeatOutcome } from "@/features/game/types"
 import { lanPlayAvailable } from "@/features/lan/lanAvailability"
 import {
   NewGameScreen,
@@ -60,7 +60,12 @@ export function ReportLocalConnect({
 }
 
 export default function NewLocalGameRoute() {
-  const params = useLocalSearchParams<{ mode?: string; setup?: string; deckId?: string }>()
+  const params = useLocalSearchParams<{
+    mode?: string
+    setup?: string
+    deckId?: string
+    afterDiscard?: string
+  }>()
   const auth = useAuthAccess()
   const ownerId = auth.configured && auth.isSignedIn ? auth.userId : undefined
   const [mode, setMode] = useState<NewGameMode>(params.mode === "connected" ? "connected" : "local")
@@ -75,8 +80,9 @@ export default function NewLocalGameRoute() {
     return remembered === "none" ? undefined : (remembered ?? 0)
   })
   const [initialGame] = useState(activeGame ?? undefined)
-  // why: setup's Discard starts the next game itself, and that board keeps the Undo offer.
-  const discardedHere = useRef(false)
+  // why: the board that follows a Discard, here or on a deck page's Play, keeps the Undo offer.
+  const discardedHere = useRef(params.afterDiscard === "1")
+  const { finishCurrentThen, sheet } = useFinishCurrentGame({ ownerId })
   useFocusEffect(
     useCallback(() => {
       setActiveGame(localGameRepository.loadActiveGame())
@@ -93,16 +99,6 @@ export default function NewLocalGameRoute() {
   function endSetupMatch(outcomes: MatchSeatOutcome[]) {
     if (!activeGame?.match) return
     endMatch(activeGame, activeGame.match.id, outcomes, { rematch: false })
-    setActiveGame(null)
-  }
-
-  function endLocal(result?: LocalGameResult) {
-    try {
-      endGameFromSetup(activeGame?.id, result, ownerId)
-    } catch (cause) {
-      setActiveGame(localGameRepository.loadActiveGame())
-      throw cause
-    }
     setActiveGame(null)
   }
 
@@ -128,11 +124,13 @@ export default function NewLocalGameRoute() {
         localMatchEnd={matchEndGame ? { game: matchEndGame, onEnd: endSetupMatch } : undefined}
         account={ownerId ? { ownerId, defaultMeSeat, decks } : undefined}
         onResumeLocal={() => goBack("/game/current")}
-        onEndLocal={endLocal}
-        onDiscardLocal={() => {
-          endLocal()
-          discardedHere.current = true
-        }}
+        finishCurrentThen={(next) =>
+          finishCurrentThen((previous) => {
+            setActiveGame(localGameRepository.loadActiveGame())
+            if (previous) discardedHere.current = previous.how === "discarded"
+            next()
+          })
+        }
         // why: Play opens plain /game/new before its stored-game state catches up, so a running game's edits must persist on every entry.
         onSavePlayers={
           blocking
@@ -174,6 +172,7 @@ export default function NewLocalGameRoute() {
           })
         }
       />
+      {sheet}
     </>
   )
 }

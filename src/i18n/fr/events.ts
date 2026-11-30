@@ -130,11 +130,6 @@ export default {
   waitingForConfirm_many: "En attente de la confirmation d’un autre joueur",
   waitingForConfirm_other: "En attente de la confirmation d’un autre joueur",
   startMatch: "Lancer le match",
-  replaceGame: {
-    title: "Mettre fin à votre partie en cours ?",
-    message: "Elle se termine sans résultat, puis ce match commence.",
-    confirm: "Lancer le match",
-  },
   result: {
     title: "Résultat de la table {{table}}",
     drawnGames: "Parties nulles",

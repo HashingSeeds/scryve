@@ -121,11 +121,6 @@ export default {
   confirm: "結果を承認",
   waitingForConfirm_other: "他のプレイヤーの承認を待っています",
   startMatch: "マッチを開始",
-  replaceGame: {
-    title: "現在のゲームを終了しますか？",
-    message: "結果なしで終了し、このマッチを開始します。",
-    confirm: "マッチを開始",
-  },
   result: {
     title: "卓{{table}}の結果",
     drawnGames: "引き分けのゲーム",

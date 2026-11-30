@@ -19,6 +19,8 @@ import type { CloudAccess } from "@/features/auth/CloudScreen"
 import { readPublicCloudConfig } from "@/features/auth/config"
 import { InviteCard } from "@/features/connected/InviteCard"
 import { eventDisplayUrl } from "@/features/eventDisplay/display"
+import { useFinishCurrentGame } from "@/features/game/FinishCurrentGame"
+import type { PreviousGame } from "@/features/game/localSession"
 import { formatList, formatRatio, formatRecord, joinParts } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
@@ -44,6 +46,7 @@ import {
 } from "./eventLogic"
 import type { EventPlayer, EventSource, EventTableView, EventView } from "./eventSource"
 import { ResultDialog } from "./ResultDialog"
+import { resumeEventMatch } from "./startEventMatch"
 import {
   MAX_ROUND_MINUTES,
   MIN_ROUND_MINUTES,
@@ -56,7 +59,7 @@ import { suggestedSwissRounds } from "../../../convex/lib/events/pairing"
 
 const TABS = ["round", "players", "standings"] as const
 type Tab = (typeof TABS)[number]
-type Confirming = "finish" | "remove" | "drop" | "replaceGame"
+type Confirming = "finish" | "remove" | "drop"
 type EventRow =
   | { readonly kind: "table"; readonly table: EventTableView }
   | { readonly kind: "player"; readonly player: EventPlayer }
@@ -129,7 +132,8 @@ export function EventScreen({
   source: EventSource
   onBack: () => void
   onRemoved: () => void
-  onStartMatch?: (view: EventView, table: EventTableView, replace: boolean) => boolean
+  /** why: called once any local game in play has been settled. */
+  onStartMatch?: (view: EventView, table: EventTableView, previous?: PreviousGame) => void
   notice?: string
   showStoreScreen?: boolean
 }) {
@@ -141,7 +145,10 @@ export function EventScreen({
   const [dialog, setDialog] = useState<"actions" | Confirming>()
   const dialogs = useSheetPresence(dialog, (shown) => shown === "actions")
   const confirming = dialogs.shown === "actions" ? undefined : dialogs.shown
-  const [matchTable, setMatchTable] = useState<EventTableView>()
+  const { finishCurrentThen, sheet: finishCurrentSheet } = useFinishCurrentGame({
+    ownerId: access?.ownerId,
+    endSource: "event_match",
+  })
   // why: during registration the organizer's work (the join code, guests) is on Players.
   const tab =
     chosenTab ?? (view?.isOrganizer && view.status === "registration" ? "players" : "round")
@@ -241,11 +248,6 @@ export function EventScreen({
 
   async function confirmAction() {
     if (!view || !confirming) return
-    if (confirming === "replaceGame") {
-      setDialog(undefined)
-      if (matchTable) onStartMatch?.(view, matchTable, true)
-      return
-    }
     const done = await command.run(async () => {
       if (confirming === "finish") await source.finish()
       else if (confirming === "remove") await source.remove()
@@ -319,9 +321,8 @@ export function EventScreen({
               onStartMatch={
                 onStartMatch &&
                 ((table) => {
-                  if (onStartMatch(view, table, false)) return
-                  setMatchTable(table)
-                  setDialog("replaceGame")
+                  if (resumeEventMatch(view, table)) return
+                  finishCurrentThen((previous) => onStartMatch(view, table, previous))
                 })
               }
             />
@@ -363,13 +364,14 @@ export function EventScreen({
             title={translate(`events:${confirming ?? "finish"}.title`)}
             message={translate(`events:${confirming ?? "finish"}.message`)}
             confirmText={translate(`events:${confirming ?? "finish"}.confirm`)}
-            destructive={confirming !== "finish" && confirming !== "replaceGame"}
+            destructive={confirming !== "finish"}
             busy={command.busy}
             confirmTestID="event-confirm-button"
             backdropAccessibilityLabel={translate("common:cancel")}
             onConfirm={() => void confirmAction()}
             onClose={() => setDialog(undefined)}
           />
+          {finishCurrentSheet}
         </>
       ) : null}
     </EventFrame>

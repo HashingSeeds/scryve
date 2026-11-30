@@ -155,11 +155,6 @@ const events = {
   // ja: Agreeing to the report is 承認: 他のプレイヤーの承認を待っています.
   waitingForConfirm_other: "Waiting for another player to confirm",
   startMatch: "Start match",
-  replaceGame: {
-    title: "End your current game?",
-    message: "It ends without a result, then this match starts.",
-    confirm: "Start match",
-  },
   result: {
     title: "Table {{table}} result",
     // Games in this match that ended in a draw.

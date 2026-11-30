@@ -25,7 +25,7 @@ export default function NearbyEventRoute() {
       source={source}
       onBack={leave}
       onRemoved={leave}
-      onStartMatch={(view, table, replace) => startEventMatch(view, table, replace, undefined)}
+      onStartMatch={(view, table, previous) => startEventMatch(view, table, undefined, previous)}
       showStoreScreen={false}
       notice={status === "lost" ? translate("events:nearby.reconnecting") : undefined}
     />

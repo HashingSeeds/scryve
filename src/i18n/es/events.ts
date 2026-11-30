@@ -126,11 +126,6 @@ export default {
   waitingForConfirm_many: "Esperando a que otra persona confirme",
   waitingForConfirm_other: "Esperando a que otra persona confirme",
   startMatch: "Iniciar encuentro",
-  replaceGame: {
-    title: "¿Terminar tu partida actual?",
-    message: "Terminará sin resultado y después comenzará este encuentro.",
-    confirm: "Iniciar encuentro",
-  },
   result: {
     title: "Resultado de la mesa {{table}}",
     drawnGames: "Partidas empatadas",

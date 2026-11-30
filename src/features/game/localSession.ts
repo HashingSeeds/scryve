@@ -172,17 +172,52 @@ export function discardMatchGame(
   return restartMatchGame(game)
 }
 
-/** why: setup ends the game it showed, so a board that changed underneath it is refused rather than ended blind. */
-export function endGameFromSetup(
+/**
+ * why: what a new game, lobby, or event match has to settle before it takes over.
+ * `game`: a board in play, settled by Finish or Discard.
+ * `match`: a match between games or waiting for its result, settled by End match. `game` is its latest finished game.
+ */
+export type UnsettledGame = { kind: "game" | "match"; game: LocalGame }
+
+export function unsettledGame(
+  repository: LocalGameRepository = localGameRepository,
+): UnsettledGame | undefined {
+  const active = repository.loadActiveGame()
+  const phase = active ? localGamePhase(active) : undefined
+  if (active && phase === "playing") return { kind: "game", game: active }
+  const matchId =
+    phase === "betweenMatchGames" ? active?.match?.id : repository.loadPendingMatchEnd()
+  const latest = matchId ? repository.latestMatchGame(matchId) : undefined
+  const ended = latest && repository.loadHistoryDetail(latest.id)?.game
+  return ended ? { kind: "match", game: ended } : undefined
+}
+
+/**
+ * why: settles the game the question showed, so a board that changed underneath it is refused rather than ended blind.
+ * Finish records `result`; no result discards. A match game leaves its match on the board as End does: the next game,
+ * or at the game cap a wait for the match result, so the question moves on to End match.
+ */
+export function settleGame(
   gameId: string | undefined,
   result: LocalGameResult | undefined,
-  ownerId: string | undefined,
+  { endSource = "new_game_prompt", ownerId }: { endSource?: GameEndSource; ownerId?: string },
   repository: LocalGameRepository = localGameRepository,
 ): PreviousGame | undefined {
   const current = repository.loadActiveGame()
   if (!current || current.id !== gameId) throw new Error(translate("play:newGame.gameChanged"))
-  if (!result) return discardActiveGame("new_game_prompt", repository)
-  finishGame(current, result, { endSource: "new_game_prompt", ownerId }, repository)
+  if (!result && !current.match) return discardActiveGame(endSource, repository)
+  if (!result) {
+    repository.saveActiveGame(discardMatchGame(current, endSource, repository))
+    const how = repository.recentlyDiscarded()?.id === current.id ? "discarded" : "dropped"
+    return { game: current, how }
+  }
+  const ended = finishGame(current, result, { endSource, ownerId }, repository)
+  if (ended.status === "active") throw new Error(translate("board:endGame.failed"))
+  if (ended.match) {
+    const next = boardAfterEnd(ended)
+    if (next) repository.saveActiveGame(next)
+    else repository.savePendingMatchEnd(ended.match.id)
+  }
   return { game: current, how: "finished" }
 }
 

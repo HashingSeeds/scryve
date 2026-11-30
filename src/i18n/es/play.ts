@@ -138,7 +138,6 @@ export default {
     continueMatchHint: "Volverá al encuentro en curso",
     endCurrentGame: "Terminar partida actual…",
     endCurrentGameHint: "Abrirá el aviso para terminar la partida antes de poder empezar otra",
-    finishCurrentGame: "Terminar la partida actual…",
     finishCurrentGameHint:
       "Te preguntará quién ganó, o te dejará descartarla, antes de empezar otra partida",
     working: "Procesando…",

@@ -114,26 +114,38 @@ export function defaultMatchOutcomes(game: LocalGame): MatchSeatOutcome[] {
 
 export function LocalMatchEndDialog({
   game,
+  beforeNewGame,
   onClose,
   onEnd,
 }: {
   game: LocalGame
+  beforeNewGame?: boolean
   onClose: () => void
   onEnd: (outcomes: MatchSeatOutcome[]) => void
 }) {
-  return <MatchEndDialog score={localMatchScore(game)} onClose={onClose} onEnd={onEnd} />
+  return (
+    <MatchEndDialog
+      score={localMatchScore(game)}
+      beforeNewGame={beforeNewGame}
+      onClose={onClose}
+      onEnd={onEnd}
+    />
+  )
 }
 
 export function MatchEndDialog({
   score,
   failure,
   busy,
+  beforeNewGame = false,
   onClose,
   onEnd,
 }: {
   score: MatchEndScore
   failure?: string
   busy?: boolean
+  /** why: asked before something new replaces this match, so closing keeps it going. */
+  beforeNewGame?: boolean
   onClose: () => void
   onEnd: (outcomes: MatchSeatOutcome[]) => void
 }) {
@@ -179,7 +191,10 @@ export function MatchEndDialog({
       dialogAccessibilityRole="alert"
       wide
     >
-      <Text tx="board:matchEnd.title" preset="subheading" />
+      <Text
+        tx={beforeNewGame ? "board:matchEnd.beforeNewTitle" : "board:matchEnd.title"}
+        preset="subheading"
+      />
       <ScrollView
         style={themed($sheetScroll)}
         contentContainerStyle={themed([$sheetScrollContent, $seats])}
@@ -219,7 +234,12 @@ export function MatchEndDialog({
       />
       {shownError ? <AlertNote text={shownError} /> : null}
       <View style={themed($dialogActions)}>
-        <Button tx="common:cancel" style={themed($dialogAction)} onPress={onClose} />
+        <Button
+          testID="cancel-end-match-button"
+          tx={beforeNewGame ? "board:endGame.keepPlaying" : "common:cancel"}
+          style={themed($dialogAction)}
+          onPress={onClose}
+        />
         <Button
           testID="confirm-end-match-button"
           tx="board:matchEnd.end"
