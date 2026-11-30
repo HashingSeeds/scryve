@@ -3,7 +3,6 @@ import { useRef, useState, type ComponentProps } from "react"
 import type { SeatPanelContent } from "@/components/SeatPanel"
 import { guestDeckRouteId, useGuestDecks } from "@/features/decks/guestDeck"
 import type { DeckChoices } from "@/features/decks/LocalDeckChoicesSource"
-import { loadSharedDecks } from "@/features/decks/sharedDecks"
 import type { LobbyDeckPicker } from "@/features/lobby/LobbyDeckPicker"
 import {
   allDeckChoices,
@@ -52,16 +51,16 @@ export function useSeatDecks({
 }) {
   const [accountDecks, setAccountDecks] = useState<DeckChoices>()
   const guestDecks = useGuestDecks()
-  const [sharedDecks] = useState(loadSharedDecks)
   const [viewingAll, setViewingAll] = useState(false)
   const picking = useRef<symbol>(undefined)
   if (seat === undefined || !ownerId) return { deck: undefined, view: null }
 
   const { system, format, account } = game
+  // why: View all opens the deck library, which has no shared decks, so a shared deck past the first two could never be picked here.
   const choices = allDeckChoices(
     accountDecks === "unavailable" ? undefined : accountDecks,
     guestDecks,
-    sharedDecks,
+    [],
   )
     .filter((choice) => choice.system === system && choice.format === format)
     .sort((left, right) => (right.lastPlayedAt ?? 0) - (left.lastPlayedAt ?? 0))
@@ -85,6 +84,8 @@ export function useSeatDecks({
         ]
 
   async function pick(id?: string) {
+    // why: re-pinning the same deck would drop the hand already kept for it.
+    if (id === chosenId) return
     const choice = choices.find((candidate) => deckChoiceId(candidate) === id)
     if (!ownerId || seat === undefined || (id !== undefined && !choice)) return
     const request = Symbol()

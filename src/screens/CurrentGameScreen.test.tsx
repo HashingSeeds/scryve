@@ -1493,6 +1493,13 @@ describe("CurrentGameScreen seat panel", () => {
     })
     expect(onSetup).not.toHaveBeenCalled()
 
+    fireEvent.press(view.getByTestId("seat-panel-close-1"))
+    fireEvent.press(view.getByTestId("mulligan-keep"))
+    fireEvent.press(view.getByTestId("seat-name-seat-1"))
+    fireEvent.press(view.getByTestId("seat-panel-deck-1-v-Bolas"))
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)))
+    expect(repository.loadActiveGame()?.account).toMatchObject({ mulligans: 0 })
+
     fireEvent.press(view.getByTestId("seat-panel-no-deck-1"))
     await waitFor(() =>
       expect(repository.loadActiveGame()?.account).toEqual({

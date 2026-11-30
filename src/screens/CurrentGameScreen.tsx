@@ -180,7 +180,14 @@ export function CurrentGameScreen({
   const deckSeat = runtime.game.players.findIndex(({ id }) => id === deckSeatId)
   const seatDecks = useSeatDecks({
     game: runtime.game,
-    seat: isFresh && system && attachesDecks(system) && deckSeat >= 0 ? deckSeat : undefined,
+    seat:
+      isFresh &&
+      !isMatchInProgress(runtime.game) &&
+      system &&
+      attachesDecks(system) &&
+      deckSeat >= 0
+        ? deckSeat
+        : undefined,
     ownerId,
     repository: turnsStore,
     attachDeck: runtime.attachDeck,
