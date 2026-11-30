@@ -32,6 +32,7 @@ const values = {
     "stale_game_prompt",
     "standing_toast",
     "logged",
+    "event_match",
     "unknown",
   ],
   timing: ["join.completed", "join.failed", "mutation.ack"],

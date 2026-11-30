@@ -342,5 +342,6 @@ export function recapHeadline(model: GameSummaryModel) {
     })
   if (model.players.some(({ outcome }) => outcome === "draw"))
     return translate("play:summary.outcome.draw")
-  return translate(model.status === "finished" ? "play:summary.finished" : "play:summary.abandoned")
+  if (model.status === "finished") return translate("play:summary.finished")
+  return translate(model.source === "local" ? "play:history.unfinished" : "play:summary.abandoned")
 }

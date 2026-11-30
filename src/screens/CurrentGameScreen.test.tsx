@@ -6,13 +6,14 @@ import { act, fireEvent, render, waitFor, within } from "@testing-library/react-
 
 import { COMMANDER_BEATS } from "@/components/commanderBeats"
 import { applyLocalTableAction, commanderDamageKey, createLocalGame } from "@/features/game/domain"
-import { LocalGameRepository } from "@/features/game/localPersistence"
+import { LOCAL_KEYS, LocalGameRepository } from "@/features/game/localPersistence"
 import type { LocalGame } from "@/features/game/types"
 import type { DeckChoice } from "@/features/stats/deckChoices"
 import { ThemeProvider } from "@/theme/context"
+import * as crashReporting from "@/utils/crashReporting"
 
 import { CurrentGameScreen } from "./CurrentGameScreen"
-import { MemoryStorage } from "../../test/support/memoryStorage"
+import { MemoryStorage, refuseWrites } from "../../test/support/memoryStorage"
 
 jest.mock("@/features/rules/rulesSource", () => ({ prefetchRules: jest.fn() }))
 
@@ -866,18 +867,49 @@ describe("CurrentGameScreen", () => {
     alert.mockRestore()
   })
 
-  it("discards an abandoned game without adding it to history", async () => {
-    const repository = new LocalGameRepository(new MemoryStorage())
+  it("still leaves the board and reports the crash when Discard cannot write history", async () => {
+    const crash = jest.spyOn(crashReporting, "reportCrash").mockImplementation(() => undefined)
+    const storage = new MemoryStorage()
+    const repository = new LocalGameRepository(storage)
     const initial = game()
     repository.saveActiveGame(initial)
-    const onGameAbandoned = jest.fn()
+    const onGameDiscarded = jest.fn()
     const view = render(
       <ThemeProvider initialContext="light">
         <CurrentGameScreen
           initialGame={initial}
           repository={repository}
           onViewSummary={jest.fn()}
-          onGameAbandoned={onGameAbandoned}
+          onGameDiscarded={onGameDiscarded}
+        />
+      </ThemeProvider>,
+    )
+    fireEvent.press(view.getByTestId("life-seat-1-1"))
+    const refuse = refuseWrites(storage, LOCAL_KEYS.historyIndex)
+    fireEvent.press(view.getByTestId("game-menu-button"))
+    fireEvent.press(view.getByTestId("end-game-button"))
+    fireEvent.press(view.getByTestId("discard-game-button"))
+
+    await waitFor(() => expect(onGameDiscarded).toHaveBeenCalledTimes(1))
+    expect(view.queryByTestId("end-game-dialog")).toBeNull()
+    expect(repository.loadActiveGame()).toBeNull()
+    expect(crash).toHaveBeenCalledTimes(1)
+    refuse.mockRestore()
+    crash.mockRestore()
+  })
+
+  it("discards an untouched game without adding it to history", async () => {
+    const repository = new LocalGameRepository(new MemoryStorage())
+    const initial = game()
+    repository.saveActiveGame(initial)
+    const onGameDiscarded = jest.fn()
+    const view = render(
+      <ThemeProvider initialContext="light">
+        <CurrentGameScreen
+          initialGame={initial}
+          repository={repository}
+          onViewSummary={jest.fn()}
+          onGameDiscarded={onGameDiscarded}
         />
       </ThemeProvider>,
     )
@@ -887,9 +919,9 @@ describe("CurrentGameScreen", () => {
     expect(view.getByTestId("game-board")).toBeTruthy()
     expect(view.queryByTestId("layout-picker-dialog")).toBeNull()
     expect(view.getByTestId("end-game-dialog")).toBeTruthy()
-    fireEvent.press(view.getByTestId("abandon-game-button"))
+    fireEvent.press(view.getByTestId("discard-game-button"))
     await waitFor(() => {
-      expect(onGameAbandoned).toHaveBeenCalledTimes(1)
+      expect(onGameDiscarded).toHaveBeenCalledTimes(1)
       expect(repository.loadActiveGame()).toBeNull()
       expect(repository.loadHistory()).toEqual([])
     })
@@ -910,7 +942,7 @@ describe("CurrentGameScreen", () => {
     expect(repository.loadHistory()).toEqual([])
   })
 
-  it("offers the abandoned game back on the next board, and Undo restores it exactly", async () => {
+  it("files a discarded game in history, offers it back on the next board, and Undo restores it exactly", async () => {
     const repository = new LocalGameRepository(new MemoryStorage())
     const board = (initialGame: ReturnType<typeof game>) => (
       <ThemeProvider initialContext="light">
@@ -918,7 +950,7 @@ describe("CurrentGameScreen", () => {
           initialGame={initialGame}
           repository={repository}
           onViewSummary={jest.fn()}
-          onGameAbandoned={jest.fn()}
+          onGameDiscarded={jest.fn()}
         />
       </ThemeProvider>
     )
@@ -928,19 +960,21 @@ describe("CurrentGameScreen", () => {
 
     fireEvent.press(view.getByTestId("game-menu-button"))
     fireEvent.press(view.getByTestId("end-game-button"))
-    fireEvent.press(view.getByTestId("abandon-game-button"))
+    fireEvent.press(view.getByTestId("discard-game-button"))
     expect(repository.loadActiveGame()).toBeNull()
+    expect(repository.loadHistory()).toMatchObject([{ id: played?.id, status: "abandoned" }])
 
     view.rerender(board(game()))
-    await waitFor(() => expect(view.getByTestId("game-abandoned-toast")).toBeTruthy())
-    fireEvent.press(view.getByTestId("game-abandoned-undo-button"))
+    await waitFor(() => expect(view.getByTestId("game-discarded-toast")).toBeTruthy())
+    fireEvent.press(view.getByTestId("game-discarded-undo-button"))
 
-    expect(view.queryByTestId("game-abandoned-toast")).toBeNull()
+    expect(view.queryByTestId("game-discarded-toast")).toBeNull()
     expect(repository.loadActiveGame()).toEqual(played)
-    expect(repository.recentlyAbandoned()).toBeUndefined()
+    expect(repository.recentlyDiscarded()).toBeUndefined()
+    expect(repository.loadHistory()).toEqual([])
   })
 
-  it("keeps Abandon separate and enables End only after choosing a result", () => {
+  it("keeps Discard separate and enables Finish only after choosing a result", () => {
     const repository = new LocalGameRepository(new MemoryStorage())
     const initial = game()
     repository.saveActiveGame(initial)
@@ -957,7 +991,7 @@ describe("CurrentGameScreen", () => {
     fireEvent.press(view.getByTestId("game-menu-button"))
     fireEvent.press(view.getByTestId("end-game-button"))
 
-    expect(view.getByTestId("abandon-game-button")).toBeTruthy()
+    expect(view.getByTestId("discard-game-button")).toBeTruthy()
     expect(view.getByTestId("confirm-end-game-button").props.accessibilityState.disabled).toBe(true)
 
     fireEvent.press(view.getByTestId("end-game-winner-1"))

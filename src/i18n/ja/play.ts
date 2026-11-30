@@ -6,6 +6,7 @@ export default {
   startGame: "ゲームを開始",
   finish: "終了",
   abandon: "中止",
+  discard: "破棄",
   ending: "終了中…",
   gameSummary: "ゲームの概要",
   noGames: "ゲームはまだありません",
@@ -36,7 +37,7 @@ export default {
     staleMessage_other:
       "このゲームは{{count}}時間以上待機していました。破棄されたものはありません。",
     continue: "続ける",
-    endGame: "ゲームを終了",
+    finishGame: "ゲームを終了",
   },
   turnsChoice: {
     label: "ターン",
@@ -132,6 +133,8 @@ export default {
     continueMatchHint: "進行中のマッチに戻ります",
     endCurrentGame: "現在のゲームを終了…",
     endCurrentGameHint: "次のゲームを始める前に、ゲーム終了の確認画面を開きます",
+    finishCurrentGame: "現在のゲームを終了…",
+    finishCurrentGameHint: "次のゲームを始める前に、勝者を記録するか、このゲームを破棄できます",
     working: "処理中…",
     hostLobby: "ロビーを作成",
     hostLobbyHint: "他のプレイヤーが参加できるロビーを作成します",
@@ -313,6 +316,7 @@ export default {
     today: "今日",
     yesterday: "昨日",
     badgeAbandoned: "⊘",
+    unfinished: "未完了",
     inProgress: "進行中",
     versus: "対 {{opponents}}",
     bestOfShort: "{{bestOf}}本勝負",

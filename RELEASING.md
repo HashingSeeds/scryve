@@ -222,7 +222,8 @@ accepted gameplay action, not rendering the fresh board. Completed local games i
 prompt does not label a later manual finish. Connected completion observations
 use `unknown` because the observing client does not know the finishing player's
 entry point. This describes the UI path, not the player's motivation. Local
-`game_completed` and `game_abandoned` (a started game discarded instead of finished)
+`game_completed` and `game_abandoned` (a started game discarded instead of finished,
+sent once Undo is no longer offered; `event_match` when an event match replaced it)
 also say how the game went: `duration_ms` from the first life change to the end,
 `idle_ms` since the last one, `change_count` and `undo_count`, `result` (`win`,
 `draw`, `none`), `lowest_life_pct` and `seat_out` for the seat nearest defeat, and

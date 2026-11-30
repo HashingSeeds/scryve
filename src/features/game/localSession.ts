@@ -88,26 +88,25 @@ export function hasPlayBegun(game: LocalGame): boolean {
  * has to guess whether it reached history or can still come back.
  * `dropped`: an unplayed board, replaced with nothing recorded.
  * `finished`: written to history.
- * `abandoned`: thrown away and reported.
- * `undoable`: thrown away, but held in memory so the next board can offer Undo.
+ * `discarded`: written to history as unfinished, and offered back until the next board's first action.
  * `handedOff`: moved to a connected game, which owns it now.
  */
 export type PreviousGame = {
   game: LocalGame
-  how: "dropped" | "finished" | "abandoned" | "undoable" | "handedOff"
+  how: "dropped" | "finished" | "discarded" | "handedOff"
 }
 
 export type StartResult = { started: LocalGame; previous?: PreviousGame } | { blockedBy: LocalGame }
 
-/** why: an abandoned game is offered back only on the board that replaced it, so any other start ends the offer. `replacesAbandoned` marks setup's own Abandon, whose start is that board. */
+/** why: a discarded game is offered back only on the board that replaced it, so any other start ends the offer. `replacesDiscarded` marks a start that is that board: setup's own Discard, or an event match replacing the game. */
 export function startGame(
   setup: LocalSetup & { account?: LocalGameAccountInput },
-  { replacesAbandoned = false }: { replacesAbandoned?: boolean } = {},
+  { replacesDiscarded = false }: { replacesDiscarded?: boolean } = {},
   repository: LocalGameRepository = localGameRepository,
 ): StartResult {
   const current = repository.loadActiveGame()
   if (blocksNewGame(current)) return { blockedBy: current }
-  if (!replacesAbandoned) repository.forgetAbandoned()
+  if (!replacesDiscarded) repository.forgetDiscarded()
   const started = createLocalGame(setup)
   if (current) repository.clearActiveGame()
   const { account, ...game } = setup
@@ -137,6 +136,8 @@ export function finishGame(
   const settled: LocalGame = ended.firstPlayerOffered
     ? ended
     : { ...ended, firstPlayerOffered: true }
+  // why: the board that follows a finish is a new game, which never offers back one discarded before. It goes first, while a game cut short in its restore is still on the board.
+  repository.forgetDiscarded()
   repository.archiveGame(settled, endSource, ownerId)
   return settled
 }
@@ -147,26 +148,27 @@ export function boardAfterEnd(ended: LocalGame): LocalGame | undefined {
   return canContinueMatch(ended) ? createNextMatchGame(ended) : undefined
 }
 
-export function abandonActiveGame(
+export function discardActiveGame(
   endSource: GameEndSource,
-  { undoable = false }: { undoable?: boolean } = {},
   repository: LocalGameRepository = localGameRepository,
 ): PreviousGame | undefined {
   const game = repository.loadActiveGame()
-  repository.discardActiveGame(endSource, { undoable })
+  repository.discardActiveGame(endSource)
   if (!game) return undefined
-  // why: only a started game is held for Undo; an unplayed one is just gone.
-  const held = undoable && repository.recentlyAbandoned()?.id === game.id
-  return { game, how: held ? "undoable" : "abandoned" }
+  return { game, how: repository.recentlyDiscarded()?.id === game.id ? "discarded" : "dropped" }
 }
 
-/** why: Abandon in a match replays the same game number, and keeps the thrown-away game for Undo. */
-export function abandonMatchGame(
+/**
+ * why: Discard in a match replays the same game number. The discarded game leaves the slot
+ * before its replacement saves, so a refused save never leaves it there looking restored.
+ */
+export function discardMatchGame(
   game: LocalGame,
   endSource: GameEndSource,
   repository: LocalGameRepository = localGameRepository,
 ) {
-  repository.rememberAbandoned(game, endSource)
+  repository.discardGame(game, endSource)
+  if (repository.loadActiveGame()?.id === game.id) repository.clearActiveGame()
   return restartMatchGame(game)
 }
 
@@ -179,7 +181,7 @@ export function endGameFromSetup(
 ): PreviousGame | undefined {
   const current = repository.loadActiveGame()
   if (!current || current.id !== gameId) throw new Error(translate("play:newGame.gameChanged"))
-  if (!result) return abandonActiveGame("new_game_prompt", { undoable: true }, repository)
+  if (!result) return discardActiveGame("new_game_prompt", repository)
   finishGame(current, result, { endSource: "new_game_prompt", ownerId }, repository)
   return { game: current, how: "finished" }
 }
@@ -200,6 +202,8 @@ export function endMatch(
   const ended =
     repository.finishMatch(matchId, outcomes) ?? (saved?.match?.result ? saved : undefined)
   if (!ended) throw new Error(translate("board:matchEnd.noFinishedGame"))
+  // why: a game discarded mid-match must not come back into a match whose result is recorded.
+  repository.forgetDiscarded()
   if (current?.match?.id !== matchId) return { ended }
   if (!rematch) {
     repository.clearActiveGame()

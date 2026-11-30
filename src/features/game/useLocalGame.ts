@@ -23,9 +23,9 @@ import {
   type LocalGameRepository,
 } from "./localPersistence"
 import {
-  abandonActiveGame,
-  abandonMatchGame,
   boardAfterEnd,
+  discardActiveGame,
+  discardMatchGame,
   endMatch,
   finishGame,
   hasPlayBegun,
@@ -188,10 +188,10 @@ export function useLocalGame(
     if (timedBoardId) save(gameRef.current)
   }, [save, timedBoardId])
 
-  const [abandoned, setAbandoned] = useState<LocalGame>()
-  const endAbandonOffer = useCallback(() => {
-    setAbandoned(undefined)
-    repository.forgetAbandoned()
+  const [discarded, setDiscarded] = useState<LocalGame>()
+  const endDiscardOffer = useCallback(() => {
+    setDiscarded(undefined)
+    repository.forgetDiscarded()
   }, [repository])
 
   // why: clock changes are rare taps, so saving each one stays off the per-tick path.
@@ -205,9 +205,9 @@ export function useLocalGame(
       save(next)
       gameRef.current = next
       setGame(next)
-      endAbandonOffer()
+      endDiscardOffer()
     },
-    [endAbandonOffer, save],
+    [endDiscardOffer, save],
   )
 
   const changeLife = useCallback(
@@ -332,24 +332,44 @@ export function useLocalGame(
 
   const restartMatchGame = useCallback(
     (endSource: GameEndSource = "game_menu") =>
-      replaceBoard(abandonMatchGame(gameRef.current, endSource, repository)),
+      replaceBoard(discardMatchGame(gameRef.current, endSource, repository)),
     [replaceBoard, repository],
   )
 
   // why: setup starts the next game under this board without remounting, so re-read the offer when the game changes.
   useEffect(() => {
-    const held = repository.recentlyAbandoned()
-    setAbandoned(held && held.id !== game.id ? held : undefined)
+    const held = repository.recentlyDiscarded()
+    setDiscarded(held && held.id !== game.id ? held : undefined)
   }, [game.id, repository])
-  const boardTouched = game.firstPlayerOffered === true || !isUnplayed(game)
+  // why: some boards start with the first-player offer closed (Archenemy), so only closing it here counts as an action.
+  const [boardStart, setBoardStart] = useState({
+    id: game.id,
+    offered: game.firstPlayerOffered === true,
+  })
+  if (boardStart.id !== game.id)
+    setBoardStart({ id: game.id, offered: game.firstPlayerOffered === true })
+  const offeredAtStart = boardStart.id === game.id ? boardStart.offered : game.firstPlayerOffered
+  const boardTouched = (game.firstPlayerOffered === true && !offeredAtStart) || !isUnplayed(game)
   useEffect(() => {
-    if (abandoned && boardTouched) endAbandonOffer()
-  }, [abandoned, boardTouched, endAbandonOffer])
-  const undoAbandon = useCallback(() => {
-    const held = repository.takeBackAbandoned()
-    setAbandoned(undefined)
-    if (held) replaceBoard(held.game)
-  }, [replaceBoard, repository])
+    if (discarded && boardTouched) endDiscardOffer()
+  }, [discarded, boardTouched, endDiscardOffer])
+  // why: a refused write keeps the offer for another try, and once the game is back in the slot the board shows it even if a later write failed.
+  const undoDiscard = useCallback(() => {
+    const offered = discarded
+    let held: LocalGame | undefined
+    try {
+      held = repository.restoreDiscarded()
+    } catch {
+      showSaveFailure()
+      const active = repository.loadActiveGame()
+      if (!offered || active?.id !== offered.id) return
+      held = active
+    }
+    setDiscarded(undefined)
+    if (!held) return
+    gameRef.current = held
+    setGame(held)
+  }, [discarded, repository])
 
   const endBoardMatch = useCallback(
     (matchId: string, outcomes: MatchSeatOutcome[]) => {
@@ -408,7 +428,6 @@ export function useLocalGame(
     },
     finish,
     end,
-    abandon: () => dispatch({ type: "game.abandon" }),
     leaveMatch: () => replaceBoard(leaveMatch(gameRef.current)),
     restartMatchGame,
     endMatch: endBoardMatch,
@@ -428,12 +447,12 @@ export function useLocalGame(
       return matchId ? latestMatchGame(matchId) : undefined
     },
     discard: (endSource: GameEndSource = "game_menu") => {
-      abandonActiveGame(endSource, { undoable: true }, repository)
+      discardActiveGame(endSource, repository)
       discardedId.current = gameRef.current.id
       return gameRef.current
     },
-    abandoned: boardTouched ? undefined : abandoned,
-    undoAbandon,
+    discarded: boardTouched ? undefined : discarded,
+    undoDiscard,
   }
 }
 

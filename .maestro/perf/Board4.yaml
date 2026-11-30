@@ -16,10 +16,10 @@ appId: ${MAESTRO_APP_ID}
 - runFlow:
     when:
       visible:
-        id: "abandon-game-button"
+        id: "discard-game-button"
     commands:
       - tapOn:
-          id: "abandon-game-button"
+          id: "discard-game-button"
 - assertVisible:
     id: "life-seat-4-1"
 - waitForAnimationToEnd

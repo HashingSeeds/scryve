@@ -265,8 +265,8 @@ export default {
     gameSaved: "Partida guardada",
     summary: "Resumen",
   },
-  abandonedToast: {
-    message: "Partida anulada",
+  discardedToast: {
+    message: "Partida descartada",
   },
   standingToast: {
     wins: "Victoria de {{name}}",
@@ -285,8 +285,8 @@ export default {
     player: "{{name}}, {{value}}",
     playerWinner: "{{name}}, {{value}}, ganó",
     draw: "Empate",
-    abandon: "Anular",
-    end: "Terminar partida",
+    discard: "Descartar",
+    finish: "Terminar partida",
   },
   pokemon: {
     unnamed: "Pokémon",
@@ -580,7 +580,7 @@ export default {
     history: "Historial",
     log: "Registro",
     connect: "Conectar",
-    end: "Terminar",
+    finish: "Terminar",
     closeDice: "Cerrar dados",
     closeLayoutChooser: "Cerrar selector de diseño",
     showsConnectionDetails: "Muestra los detalles de la conexión",

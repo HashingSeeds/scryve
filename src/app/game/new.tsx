@@ -75,8 +75,8 @@ export default function NewLocalGameRoute() {
     return remembered === "none" ? undefined : (remembered ?? 0)
   })
   const [initialGame] = useState(activeGame ?? undefined)
-  // why: setup's Abandon starts the next game itself, and that board keeps the Undo offer.
-  const abandonedHere = useRef(false)
+  // why: setup's Discard starts the next game itself, and that board keeps the Undo offer.
+  const discardedHere = useRef(false)
   useFocusEffect(
     useCallback(() => {
       setActiveGame(localGameRepository.loadActiveGame())
@@ -129,9 +129,9 @@ export default function NewLocalGameRoute() {
         account={ownerId ? { ownerId, defaultMeSeat, decks } : undefined}
         onResumeLocal={() => goBack("/game/current")}
         onEndLocal={endLocal}
-        onAbandonLocal={() => {
+        onDiscardLocal={() => {
           endLocal()
-          abandonedHere.current = true
+          discardedHere.current = true
         }}
         // why: Play opens plain /game/new before its stored-game state catches up, so a running game's edits must persist on every entry.
         onSavePlayers={
@@ -145,9 +145,9 @@ export default function NewLocalGameRoute() {
         onModeChange={setMode}
         onBack={() => goBack({ pathname: "/", params: { destination: "play" } })}
         onStartLocal={(players, startingLife, setup) => {
-          const replacesAbandoned = abandonedHere.current
-          abandonedHere.current = false
-          const result = startLocalGame({ players, startingLife, ...setup }, { replacesAbandoned })
+          const replacesDiscarded = discardedHere.current
+          discardedHere.current = false
+          const result = startLocalGame({ players, startingLife, ...setup }, { replacesDiscarded })
           if (!("started" in result)) setActiveGame(localGameRepository.loadActiveGame())
         }}
         connected={connected}

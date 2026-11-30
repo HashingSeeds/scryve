@@ -3,11 +3,12 @@ import { act, fireEvent, render, waitFor } from "@testing-library/react-native"
 
 import { loadMatchSwaps } from "@/features/decks/matchSideboard"
 import { createLocalGame, matchContextLabel } from "@/features/game/domain"
-import { LocalGameRepository } from "@/features/game/localPersistence"
+import { LOCAL_KEYS, LocalGameRepository } from "@/features/game/localPersistence"
 import { ThemeProvider } from "@/theme/context"
+import * as crashReporting from "@/utils/crashReporting"
 
 import { CurrentGameScreen } from "./CurrentGameScreen"
-import { MemoryStorage } from "../../test/support/memoryStorage"
+import { MemoryStorage, refuseWrites } from "../../test/support/memoryStorage"
 
 jest.mock("@/features/rules/rulesSource", () => ({ prefetchRules: jest.fn() }))
 
@@ -38,7 +39,7 @@ function matchGame(bestOf: 1 | 3 | 5, playerCount = 2) {
   })
 }
 
-function mount(repository: LocalGameRepository, onGameAbandoned?: () => void) {
+function mount(repository: LocalGameRepository, onGameDiscarded?: () => void) {
   const initial = repository.loadActiveGame()!
   const onViewSummary = jest.fn()
   const view = render(
@@ -47,7 +48,7 @@ function mount(repository: LocalGameRepository, onGameAbandoned?: () => void) {
         initialGame={initial}
         repository={repository}
         onViewSummary={onViewSummary}
-        onGameAbandoned={onGameAbandoned}
+        onGameDiscarded={onGameDiscarded}
         ownerId="owner"
       />
     </ThemeProvider>,
@@ -116,7 +117,7 @@ describe("CurrentGameScreen match mode", () => {
     fireEvent.press(view.getByTestId("life-seat-1-1"))
     fireEvent.press(view.getByTestId("game-menu-button"))
     fireEvent.press(view.getByTestId("end-game-button"))
-    fireEvent.press(view.getByTestId("abandon-game-button"))
+    fireEvent.press(view.getByTestId("discard-game-button"))
 
     expect(matchContextLabel(repository.loadActiveGame()!)).toMatch(/^Game 2/)
     expect(view.getByTestId("dice-seat-2")).toHaveTextContent(/^Lost the last game/)
@@ -235,11 +236,33 @@ describe("CurrentGameScreen match mode", () => {
     expect(repository.loadActiveGame()?.match?.id).not.toBe(initial.match?.id)
   })
 
-  it("restarts the same game of the match on Abandon instead of dropping the match", () => {
+  it("still restarts the match game and reports the crash when Discard cannot write history", () => {
+    const crash = jest.spyOn(crashReporting, "reportCrash").mockImplementation(() => undefined)
+    const storage = new MemoryStorage()
+    const repository = new LocalGameRepository(storage)
+    repository.saveActiveGame(matchGame(3))
+    const { view, initial } = mount(repository, jest.fn())
+    fireEvent.press(view.getByTestId("life-seat-1-1"))
+    const refuse = refuseWrites(storage, LOCAL_KEYS.historyIndex)
+    fireEvent.press(view.getByTestId("game-menu-button"))
+    fireEvent.press(view.getByTestId("end-game-button"))
+    fireEvent.press(view.getByTestId("discard-game-button"))
+    refuse.mockRestore()
+
+    expect(view.queryByTestId("end-game-dialog")).toBeNull()
+    const restarted = repository.loadActiveGame()!
+    expect(restarted.id).not.toBe(initial.id)
+    expect(restarted.match?.gameNumber).toBe(1)
+    expect(repository.loadHistory()).toEqual([])
+    expect(crash).toHaveBeenCalledTimes(1)
+    crash.mockRestore()
+  })
+
+  it("restarts the same game of the match on Discard instead of dropping the match", () => {
     const repository = new LocalGameRepository(new MemoryStorage())
     repository.saveActiveGame(matchGame(3))
-    const onGameAbandoned = jest.fn()
-    const { view, initial } = mount(repository, onGameAbandoned)
+    const onGameDiscarded = jest.fn()
+    const { view, initial } = mount(repository, onGameDiscarded)
     endGame(view, 0)
     fireEvent.press(view.getByTestId("next-game-button"))
     const second = repository.loadActiveGame()!
@@ -247,15 +270,18 @@ describe("CurrentGameScreen match mode", () => {
     fireEvent.press(view.getByTestId("life-seat-2--1"))
     fireEvent.press(view.getByTestId("game-menu-button"))
     fireEvent.press(view.getByTestId("end-game-button"))
-    fireEvent.press(view.getByTestId("abandon-game-button"))
+    fireEvent.press(view.getByTestId("discard-game-button"))
 
-    expect(onGameAbandoned).not.toHaveBeenCalled()
+    expect(onGameDiscarded).not.toHaveBeenCalled()
     expect(matchContextLabel(repository.loadActiveGame()!)).toBe("Game 2 · 1-0")
     expect(view.getByTestId("life-total-seat-2").props.children).toBe("2")
     const restarted = repository.loadActiveGame()!
     expect(restarted.id).not.toBe(second.id)
     expect(restarted.match).toEqual({ ...initial.match, gameNumber: 2, wins: [1, 0] })
-    expect(repository.loadHistory().map((game) => game.id)).toEqual([initial.id])
+    expect(repository.loadHistory().map(({ id, status }) => [id, status])).toEqual([
+      [second.id, "abandoned"],
+      [initial.id, "finished"],
+    ])
   })
 
   it("leaves the match from an unstarted first game and keeps the board as a single game", () => {

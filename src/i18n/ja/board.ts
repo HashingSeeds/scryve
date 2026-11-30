@@ -254,8 +254,8 @@ export default {
     gameSaved: "ゲームを保存しました",
     summary: "サマリー",
   },
-  abandonedToast: {
-    message: "ゲームを中止しました",
+  discardedToast: {
+    message: "ゲームを破棄しました",
   },
   standingToast: {
     wins: "{{name}}の勝ちです",
@@ -274,8 +274,8 @@ export default {
     player: "{{name}}、{{value}}",
     playerWinner: "{{name}}、{{value}}、勝者",
     draw: "引き分け",
-    abandon: "中止",
-    end: "ゲームを終了",
+    discard: "破棄",
+    finish: "ゲームを終了",
   },
   pokemon: {
     unnamed: "ポケモン",
@@ -533,7 +533,7 @@ export default {
     history: "履歴",
     log: "ログ",
     connect: "通信対戦にする",
-    end: "終了",
+    finish: "終了",
     closeDice: "ダイスを閉じる",
     closeLayoutChooser: "レイアウト選択を閉じる",
     showsConnectionDetails: "接続の詳細を表示します",

@@ -258,8 +258,8 @@ export default {
     gameSaved: "गेम सेव हो गया",
     summary: "सारांश",
   },
-  abandonedToast: {
-    message: "गेम रद्द हुआ",
+  discardedToast: {
+    message: "गेम छोड़ दिया गया",
   },
   standingToast: {
     wins: "{{name}} जीते",
@@ -277,8 +277,8 @@ export default {
     player: "{{name}}, {{value}}",
     playerWinner: "{{name}}, {{value}}, विजेता",
     draw: "ड्रॉ",
-    abandon: "बिना नतीजे खत्म करें",
-    end: "गेम खत्म करें",
+    discard: "छोड़ें",
+    finish: "गेम खत्म करें",
   },
   pokemon: {
     unnamed: "पोकेमॉन",
@@ -553,7 +553,7 @@ export default {
     history: "हिस्ट्री",
     log: "लॉग",
     connect: "कनेक्ट करें",
-    end: "खत्म करें",
+    finish: "खत्म करें",
     closeDice: "डाइस बंद करें",
     closeLayoutChooser: "लेआउट चुनना बंद करें",
     showsConnectionDetails: "कनेक्शन का विवरण दिखाता है",

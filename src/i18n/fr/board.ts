@@ -264,8 +264,8 @@ export default {
     gameSaved: "Partie enregistrée",
     summary: "Résumé",
   },
-  abandonedToast: {
-    message: "Partie terminée sans résultat",
+  discardedToast: {
+    message: "Partie abandonnée",
   },
   standingToast: {
     wins: "Victoire : {{name}}",
@@ -284,8 +284,8 @@ export default {
     player: "{{name}}, {{value}}",
     playerWinner: "{{name}}, {{value}}, victoire",
     draw: "Égalité",
-    abandon: "Terminer sans résultat",
-    end: "Terminer la partie",
+    discard: "Abandonner",
+    finish: "Terminer la partie",
   },
   pokemon: {
     unnamed: "Pokémon",
@@ -576,7 +576,7 @@ export default {
     history: "Historique",
     log: "Journal",
     connect: "Connecter",
-    end: "Terminer",
+    finish: "Terminer",
     closeDice: "Fermer les dés",
     closeLayoutChooser: "Fermer le choix de disposition",
     showsConnectionDetails: "Affiche les détails de connexion",

@@ -47,7 +47,7 @@ export default function CurrentLocalGameRoute() {
         onViewSummary={(gameId) =>
           router.push({ pathname: "/history/[gameId]", params: { gameId } })
         }
-        onGameAbandoned={() => router.dismissTo({ pathname: "/", params: { destination: "play" } })}
+        onGameDiscarded={() => router.dismissTo({ pathname: "/", params: { destination: "play" } })}
         ownerId={auth.isSignedIn ? auth.userId : undefined}
         onPhoneSeat={onPhoneSeat}
       />

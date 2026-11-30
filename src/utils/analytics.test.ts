@@ -254,6 +254,7 @@ it("allowlists completion entry points without adding them to game starts", () =
     "new_game_prompt",
     "stale_game_prompt",
     "standing_toast",
+    "event_match",
     "unknown",
   ])
     expect(analyticsProperties("game_completed", { end_source })).toEqual(

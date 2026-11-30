@@ -1036,7 +1036,7 @@ describe("NewGameScreen", () => {
         />,
       ),
     )
-    expect(view.getByText("End current game…")).toBeTruthy()
+    expect(view.getByText("Finish current game…")).toBeTruthy()
     fireEvent.press(view.getByTestId("host-connected-button"))
     expect(host).not.toHaveBeenCalled()
     expect(view.getByTestId("end-game-dialog")).toBeTruthy()
@@ -1048,12 +1048,12 @@ describe("NewGameScreen", () => {
 
   it("changes a running game's type only through the end prompt, keeping the pick if it closes", () => {
     const onStartLocal = jest.fn()
-    const onAbandonLocal = jest.fn()
+    const onDiscardLocal = jest.fn()
     const view = setup({
       localGame: runningLocalGame(),
       initialGame: runningLocalGame(),
       onEndLocal: jest.fn(),
-      onAbandonLocal,
+      onDiscardLocal,
       onStartLocal,
     })
     fireEvent.press(view.getByTestId("game-type-mtg-standard"))
@@ -1062,8 +1062,8 @@ describe("NewGameScreen", () => {
     expect(onStartLocal).not.toHaveBeenCalled()
 
     fireEvent.press(view.getByTestId("start-game-button"))
-    fireEvent.press(view.getByTestId("abandon-game-button"))
-    expect(onAbandonLocal).toHaveBeenCalledTimes(1)
+    fireEvent.press(view.getByTestId("discard-game-button"))
+    expect(onDiscardLocal).toHaveBeenCalledTimes(1)
     expect(onStartLocal).toHaveBeenCalledWith(
       expect.any(Array),
       20,
@@ -1072,19 +1072,19 @@ describe("NewGameScreen", () => {
   })
 
   it("keeps the running game when the new setup can't start", () => {
-    const onAbandonLocal = jest.fn()
+    const onDiscardLocal = jest.fn()
     const onStartLocal = jest.fn()
     const view = setup({
       localGame: runningLocalGame(),
       initialGame: runningLocalGame(),
       onEndLocal: jest.fn(),
-      onAbandonLocal,
+      onDiscardLocal,
       onStartLocal,
     })
     fireEvent.changeText(view.getByTestId("player-name-2"), "Ada")
     fireEvent.press(view.getByTestId("game-type-mtg-standard"))
-    fireEvent.press(view.getByTestId("abandon-game-button"))
-    expect(onAbandonLocal).not.toHaveBeenCalled()
+    fireEvent.press(view.getByTestId("discard-game-button"))
+    expect(onDiscardLocal).not.toHaveBeenCalled()
     expect(onStartLocal).not.toHaveBeenCalled()
     expect(view.getByTestId("end-game-dialog")).toBeTruthy()
   })

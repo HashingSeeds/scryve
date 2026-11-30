@@ -254,8 +254,8 @@ export default {
     gameSaved: "게임 저장됨",
     summary: "요약",
   },
-  abandonedToast: {
-    message: "게임 중단됨",
+  discardedToast: {
+    message: "게임 폐기됨",
   },
   standingToast: {
     wins: "{{name}}님이 승리했습니다",
@@ -274,8 +274,8 @@ export default {
     player: "{{name}}님, {{value}}",
     playerWinner: "{{name}}님, {{value}}, 승자",
     draw: "무승부",
-    abandon: "중단",
-    end: "게임 종료",
+    discard: "폐기",
+    finish: "게임 종료",
   },
   pokemon: {
     unnamed: "포켓몬",
@@ -536,7 +536,7 @@ export default {
     history: "기록",
     log: "변경 내역",
     connect: "연결",
-    end: "종료",
+    finish: "종료",
     closeDice: "주사위 닫기",
     closeLayoutChooser: "레이아웃 선택 닫기",
     showsConnectionDetails: "연결 상세 정보를 표시합니다",

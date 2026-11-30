@@ -420,10 +420,13 @@ describe("unified history screen", () => {
     expect(screen.getByText(/Won by Grace/)).toBeTruthy()
   })
 
-  it("labels an abandoned local game instead of implying a result", () => {
+  it("tags a discarded local game Unfinished instead of implying a result", () => {
     renderHistory({ games: [localGame({ status: "abandoned" })] })
 
-    expect(screen.getByLabelText(/Abandoned · Ada · Grace/)).toBeTruthy()
+    expect(
+      screen.getByLabelText(/Result not recorded · Ada · Grace · .* · Unfinished/),
+    ).toBeTruthy()
+    expect(screen.getByText(/Unfinished/)).toBeTruthy()
   })
 
   it("uses stable rows instead of settled zero counts while connected history loads", () => {
@@ -524,6 +527,23 @@ describe("HistoryScreen Scryve matches", () => {
       result: { kind: "win", winnerPlayerIds: ["p1"] },
     } as never),
   ]
+  it("lists a discarded match game without counting it as a game", () => {
+    renderHistory({
+      games: [
+        localGame({
+          id: "m-g2",
+          status: "abandoned",
+          finishedAt: NOW - HOUR,
+          match: { ...match, gameNumber: 2, wins: [1, 0] },
+        } as never),
+        deviceGames[0],
+      ],
+    })
+
+    expect(screen.getByText(/^1 game · /)).toBeTruthy()
+    expect(screen.getByText(/Bo3.* · 1 game/)).toBeTruthy()
+  })
+
   const claimed = (game: LocalGameSummary) => ({
     ...game,
     account: { ownerId: "owner", mePlayerId: "p1" as never },

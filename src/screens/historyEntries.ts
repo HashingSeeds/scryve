@@ -67,6 +67,11 @@ export interface HistoryEntry {
   scryveMatch?: HistoryMatchRef
 }
 
+/** why: a local game is only ever abandoned by Discard, which keeps it on this device as unfinished. It shows as a row but counts as no game. */
+export function isUnfinished(entry: Pick<HistoryEntry, "source" | "status">) {
+  return entry.source === "local" && entry.status === "abandoned"
+}
+
 export function matchGroupKey(publicId: string) {
   return `scryve-match:${publicId}`
 }
@@ -353,6 +358,8 @@ function matchGroupEntry(publicId: string, games: HistoryEntry[]): HistoryEntry 
       scryveMatch: { ...game.scryveMatch!, gameNumber: game.scryveMatch?.gameNumber ?? index + 1 },
     }))
   const latest = ordered[ordered.length - 1]
+  // why: a discarded game is no result, so it must not move the match into a newer date filter.
+  const finishedAt = (ordered.filter((game) => !isUnfinished(game)).at(-1) ?? latest).finishedAt
   const ref = latest.scryveMatch
   const standing =
     ordered.map((game) => game.scryveMatch.standing).find((known) => known.finished) ?? ref.standing
@@ -362,7 +369,7 @@ function matchGroupEntry(publicId: string, games: HistoryEntry[]): HistoryEntry 
     source: latest.source,
     ...(latest.nearby ? { nearby: latest.nearby } : {}),
     routeId: publicId,
-    finishedAt: latest.finishedAt,
+    finishedAt,
     status: "finished",
     outcome: standing.finished ? standing.outcome : "unrecorded",
     players: latest.players,

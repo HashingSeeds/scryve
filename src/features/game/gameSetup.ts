@@ -6,7 +6,7 @@ import type { LocalSetup } from "./recentSetups"
 
 export function startLocalGame(
   setup: LocalSetup & { account?: LocalGameAccountInput },
-  options?: { replacesAbandoned?: boolean },
+  options?: { replacesDiscarded?: boolean },
 ) {
   const result = startGame(setup, options)
   // why: setup sits above the board it came from, so replacing it would stack a second board that never unmounts.

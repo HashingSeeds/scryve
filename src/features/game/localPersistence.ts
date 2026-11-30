@@ -1,17 +1,20 @@
 import { translate } from "@/i18n/translate"
 import { captureGame, type GameEndSource } from "@/utils/analytics"
+import { ErrorType, reportCrash } from "@/utils/crashReporting"
 import { storage as mmkvStorage } from "@/utils/storage"
 import { recordReviewCompletion } from "@/utils/storeReview"
 
 import type { FirstPlayerMode } from "./dice"
 import {
   accountForSystem,
+  applyGameCommand,
   asActorId,
   asDeviceId,
   asGameId,
   asOperationId,
   asPlayerId,
   createClientId,
+  defaultCommandContext,
   hasLocalGameStarted,
   isCommanderSlot,
   isLifeDelta,
@@ -76,6 +79,7 @@ import { isValidTurn, isValidTurnGroups } from "../../../convex/lib/turns"
 import { isValidTeams, TWO_HEADED_GIANT } from "../../../convex/lib/twoHeadedGiant"
 
 export const MAX_HISTORY_GAMES = 30
+export const MAX_UNFINISHED_GAMES = 10
 export const MAX_ACTIVE_EVENTS = 500
 export const MAX_HISTORY_EVENTS = 250
 const EVENT_CHUNK_SIZE = 100
@@ -96,6 +100,7 @@ export const LOCAL_KEYS = {
   noSystemHistoryRepaired: "count.local.history.noSystemRepaired.v1",
   meSeat: "count.local.meSeat.v1",
   pendingMatchEnd: "count.local.matchEnd.v1",
+  discarded: "count.local.discarded.v1",
   recentSetups: "count.local.recentSetups.v1",
   deferredClaims: "count.local.claims.deferred.v1",
   turnPasses: "count.local.turnPasses.v1",
@@ -795,6 +800,17 @@ function parseSummary(value: unknown): LocalGameSummary | null {
     : null
 }
 
+function parseStoredGame(value: unknown): LocalGame | null {
+  if (!isRecord(value) || !Array.isArray(value.events)) return null
+  const events: GameEvent[] = []
+  for (const raw of value.events) {
+    const event = parseEvent(raw)
+    if (!event) return null
+    events.push(event)
+  }
+  return parseGame(value, events)
+}
+
 function parseSeatPassHashes(value: unknown, players: GamePlayer[]): SeatPassHashes | undefined {
   if (!isRecord(value)) return undefined
   const hashes: SeatPassHashes = {}
@@ -808,10 +824,15 @@ function parseSeatPassHashes(value: unknown, players: GamePlayer[]): SeatPassHas
 const isWide = (game: { players: readonly unknown[] }) =>
   game.players.length > SEATS_BEFORE_CLIENT_LIMIT
 
+/** why: discarded games have a cap of their own, so they never push a finished game out of history, which End match and stats read. */
 function withinHistoryCap(games: readonly LocalGameSummary[]): LocalGameSummary[] {
+  const seen = { finished: 0, abandoned: 0 }
   return games.filter(
-    (game, index) =>
-      index < MAX_HISTORY_GAMES || game.publish === "pending" || game.matchPublish === "pending",
+    (game) =>
+      seen[game.status]++ <
+        (game.status === "finished" ? MAX_HISTORY_GAMES : MAX_UNFINISHED_GAMES) ||
+      game.publish === "pending" ||
+      game.matchPublish === "pending",
   )
 }
 
@@ -823,7 +844,6 @@ export class LocalGameRepository {
   private readonly finishListeners = new Set<() => void>()
   private readonly historyListeners = new Set<() => void>()
   private readonly claimListeners = new Set<() => void>()
-  private abandoned?: { game: LocalGame; endSource: GameEndSource }
 
   constructor(private readonly storage: StringStorage = mmkvStorage) {}
 
@@ -1140,53 +1160,111 @@ export class LocalGameRepository {
     })
   }
 
-  /** why: clearActiveGame also runs when a game moves elsewhere, so only a discard says how far the game got. */
-  discardActiveGame(
-    endSource: GameEndSource,
-    { undoable = false }: { undoable?: boolean } = {},
-  ): void {
+  discardActiveGame(endSource: GameEndSource): void {
     const game = this.loadActiveGame()
-    if (game) {
-      if (undoable) this.rememberAbandoned(game, endSource)
-      else this.reportAbandoned(game, endSource)
-    }
+    if (game) this.discardGame(game, endSource)
     this.clearActiveGame()
   }
 
-  /** why: Abandon asks nothing first, so the next board offers a started game back until its first action. Memory only, as that board may sit on another route. The report waits for the offer to end, so a game taken back never counts as abandoned. */
-  rememberAbandoned(game: LocalGame, endSource: GameEndSource): void {
-    this.forgetAbandoned()
-    if (hasLocalGameStarted(game)) this.abandoned = { game, endSource }
-  }
-
-  recentlyAbandoned(): LocalGame | undefined {
-    return this.abandoned?.game
-  }
-
-  forgetAbandoned(): void {
-    const abandoned = this.takeBackAbandoned()
-    if (abandoned) this.reportAbandoned(abandoned.game, abandoned.endSource)
-  }
-
-  takeBackAbandoned() {
-    const abandoned = this.abandoned
-    this.abandoned = undefined
-    return abandoned
-  }
-
-  /** why: a match game restarted mid-way is thrown away too, but its board is replaced rather than cleared. */
-  reportAbandoned(game: LocalGame, endSource: GameEndSource): void {
-    if (game.status === "active" && hasLocalGameStarted(game))
-      captureGame(
-        "game_abandoned",
-        {
-          ...game,
-          playerCount: game.players.length,
-          shape: gameShape({ ...game, finishedAt: Date.now() }),
-        },
-        "local",
-        endSource,
+  /**
+   * why: Discard asks nothing first, so a started game goes to history as unfinished and the
+   * next board offers it back until its first action. The full game is kept apart from history,
+   * which keeps only its last events, and in storage so the offer survives a relaunch. The
+   * report waits for the offer to end, so a game taken back never counts as abandoned.
+   * Discard never throws: when storage refuses it (a full web quota, SCRYVE-23), the game is
+   * dropped with no Undo, as Abandon always did, so a player can always leave a game.
+   */
+  discardGame(game: LocalGame, endSource: GameEndSource): void {
+    const discardedAt = Date.now()
+    try {
+      this.forgetDiscarded()
+      if (!hasLocalGameStarted(game)) return
+      const abandoned = applyGameCommand(
+        game,
+        { type: "game.abandon" },
+        defaultCommandContext(this.getDeviceId()),
       )
+      // why: history, then the offer, then the caller clears the board, so the offer never names a game history lacks.
+      this.fileInHistory(abandoned)
+      this.notifyHistoryChanged()
+      this.storage.set(LOCAL_KEYS.discarded, JSON.stringify({ endSource, discardedAt, game }))
+    } catch (cause) {
+      reportCrash(cause instanceof Error ? cause : new Error(String(cause)), ErrorType.HANDLED, {
+        fingerprint: ["local-game-discard-failed"],
+      })
+      try {
+        this.removeFromHistory(game.id)
+      } catch {}
+      if (hasLocalGameStarted(game)) this.reportAbandoned(game, endSource, discardedAt)
+    }
+  }
+
+  recentlyDiscarded(): LocalGame | undefined {
+    return this.loadDiscarded()?.game
+  }
+
+  forgetDiscarded(): void {
+    const discarded = this.loadDiscarded()
+    if (discarded && this.loadActiveGame()?.id === discarded.game.id) {
+      this.settleRestore(discarded.game.id)
+      return
+    }
+    this.storage.remove(LOCAL_KEYS.discarded)
+    if (discarded) this.reportAbandoned(discarded.game, discarded.endSource, discarded.discardedAt)
+  }
+
+  private reportAbandoned(game: LocalGame, endSource: GameEndSource, endedAt: number): void {
+    captureGame(
+      "game_abandoned",
+      {
+        ...game,
+        playerCount: game.players.length,
+        shape: gameShape({ ...game, finishedAt: endedAt }),
+      },
+      "local",
+      endSource,
+    )
+  }
+
+  /**
+   * why: the game goes back to the active slot first and the offer goes last, so a refused write
+   * loses nothing. A game already back in the slot is a restore cut short, which finishes here or
+   * on the next forget, and keeps any play since.
+   */
+  restoreDiscarded(): LocalGame | undefined {
+    const game = this.loadDiscarded()?.game
+    if (!game) return undefined
+    const active = this.loadActiveGame()
+    const restored = active?.id === game.id ? active : game
+    if (restored === game) this.saveActiveGame(game)
+    this.settleRestore(game.id)
+    return restored
+  }
+
+  private settleRestore(gameId: string): void {
+    this.removeFromHistory(gameId)
+    this.storage.remove(LOCAL_KEYS.discarded)
+  }
+
+  private removeFromHistory(gameId: string): void {
+    this.storage.remove(LOCAL_KEYS.historyDetail(gameId))
+    const history = this.loadHistory()
+    this.saveHistory(
+      history.filter(({ id }) => id !== gameId),
+      history,
+    )
+    this.notifyHistoryChanged()
+  }
+
+  private loadDiscarded():
+    { game: LocalGame; endSource: GameEndSource; discardedAt: number } | undefined {
+    const raw = parseJson(this.storage.getString(LOCAL_KEYS.discarded))
+    if (!isRecord(raw) || typeof raw.endSource !== "string" || typeof raw.discardedAt !== "number")
+      return undefined
+    const game = parseStoredGame(raw.game)
+    return game?.status === "active"
+      ? { game, endSource: raw.endSource as GameEndSource, discardedAt: raw.discardedAt }
+      : undefined
   }
 
   clearActiveGame(): void {
@@ -1199,12 +1277,31 @@ export class LocalGameRepository {
     }
   }
 
-  // why: a game claimed at setup keeps its owner even if another account is signed in at the end, so one account's seat and deck never move to another.
   archiveGame(
     game: LocalGame,
     endSource: GameEndSource = "game_menu",
     ownerId?: string,
   ): LocalGameSummary | null {
+    const summary = this.fileInHistory(game, ownerId)
+    if (!summary) return null
+    const active = this.loadActiveGame()
+    if (active?.id === game.id) this.clearActiveGame()
+    if (game.status === "finished") {
+      if (!game.logged) recordReviewCompletion(`local:${game.id}`)
+      captureGame(
+        "game_completed",
+        { ...game, playerCount: game.players.length, shape: gameShape(game) },
+        "local",
+        endSource,
+      )
+      this.finishListeners.forEach((listener) => listener())
+    }
+    this.notifyHistoryChanged()
+    return summary
+  }
+
+  // why: a game claimed at setup keeps its owner even if another account is signed in at the end, so one account's seat and deck never move to another.
+  private fileInHistory(game: LocalGame, ownerId?: string): LocalGameSummary | null {
     if (game.status === "active" || game.finishedAt === undefined) return null
     const claimed = game.account ?? (ownerId ? { ownerId } : undefined)
     const account = claimed && accountForSystem(game.system, claimed)
@@ -1247,16 +1344,6 @@ export class LocalGameRepository {
     }
     this.storage.set(LOCAL_KEYS.historyDetail(game.id), JSON.stringify(detail))
     this.saveHistory([summary, ...current], current)
-    const active = this.loadActiveGame()
-    if (active?.id === game.id) this.clearActiveGame()
-    const analyticsGame = { ...game, playerCount: game.players.length, shape: gameShape(game) }
-    if (game.status === "finished") {
-      if (!game.logged) recordReviewCompletion(`local:${game.id}`)
-      captureGame("game_completed", analyticsGame, "local", endSource)
-      this.finishListeners.forEach((listener) => listener())
-    } else if (hasLocalGameStarted(game))
-      captureGame("game_abandoned", analyticsGame, "local", endSource)
-    this.notifyHistoryChanged()
     return summary
   }
 
@@ -1394,8 +1481,11 @@ export class LocalGameRepository {
     )
   }
 
+  /** why: a discarded match game sits in history too, but only a finished one carries the match. */
   latestMatchGame(matchId: string): LocalGameSummary | undefined {
-    return this.loadHistory().find((game) => game.match?.id === matchId)
+    return this.loadHistory().find(
+      (game) => game.status === "finished" && game.match?.id === matchId,
+    )
   }
 
   loadPendingMatchEnd(): string | undefined {
@@ -1511,11 +1601,7 @@ export class LocalGameRepository {
     ) {
       return null
     }
-    const rawEvents = raw.game.events
-    if (!Array.isArray(rawEvents)) return null
-    const events = rawEvents.map(parseEvent)
-    if (events.some((event) => event === null)) return null
-    const game = parseGame(raw.game, events as GameEvent[])
+    const game = parseStoredGame(raw.game)
     if (!game) return null
     const finalLives = [...game.players]
       .sort((left, right) => left.seat - right.seat)
