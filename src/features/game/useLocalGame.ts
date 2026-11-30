@@ -72,6 +72,7 @@ export function useLocalGame(
   const context = useMemo(() => defaultCommandContext(deviceId), [deviceId])
   const gameRef = useRef(game)
   gameRef.current = game
+  const discardedId = useRef<string>(undefined)
   const saveFailureShown = useRef(false)
 
   // why: a full web storage quota (SCRYVE-23) throws on every save, which dropped each tap. Ending a game still throws so the end dialog reports the history write.
@@ -396,10 +397,16 @@ export function useLocalGame(
     restartMatchGame: restartMatchGameBoard,
     endMatch,
     markFirstPlayerUsed,
-    // why: a deck pins asynchronously, so it lands only on the same board while play hasn't begun.
+    // why: a deck pins asynchronously, so it lands only on the same board while play hasn't begun and it wasn't discarded.
     attachDeck: (gameId: string, account: LocalGameAccountInput, life?: number) => {
       const current = gameRef.current
-      if (current.id !== gameId || hasLocalGameStarted(current)) return
+      if (
+        current.id !== gameId ||
+        current.id === discardedId.current ||
+        current.status !== "active" ||
+        hasLocalGameStarted(current)
+      )
+        return
       replaceBoard(withAccountDeck(current, account, life))
     },
     keepHand,
@@ -412,6 +419,7 @@ export function useLocalGame(
     holdMatchEnd: (matchId: string) => repository.savePendingMatchEnd(matchId),
     discard: (endSource: GameEndSource = "game_menu") => {
       repository.discardActiveGame(endSource, { undoable: true })
+      discardedId.current = gameRef.current.id
       return gameRef.current
     },
     abandoned: boardTouched ? undefined : abandoned,

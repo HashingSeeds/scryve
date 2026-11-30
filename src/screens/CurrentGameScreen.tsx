@@ -158,6 +158,7 @@ export function CurrentGameScreen({
   const [turnOpen, setTurnOpen] = useState(false)
   const [mulliganDraft, setMulliganDraft] = useState<{
     gameId: string
+    deck?: string
     taken: number
     help: boolean
     skipped: boolean
@@ -464,10 +465,11 @@ export function CurrentGameScreen({
 
   const handSize = mulliganHandSize(system)
   const { account } = runtime.game
+  const mulliganDeck = account?.deckVersionId ?? account?.deckKey
   const mulligan =
-    mulliganDraft?.gameId === runtime.game.id
+    mulliganDraft?.gameId === runtime.game.id && mulliganDraft.deck === mulliganDeck
       ? mulliganDraft
-      : { gameId: runtime.game.id, taken: 0, help: false, skipped: false }
+      : { gameId: runtime.game.id, deck: mulliganDeck, taken: 0, help: false, skipped: false }
   const mulliganSeat =
     handSize !== undefined &&
     account?.freeMulligans &&

@@ -1596,6 +1596,24 @@ describe("CurrentGameScreen seat panel", () => {
     )
   })
 
+  it("asks about mulligans again when the seat switches decks", async () => {
+    mockAccountDecks.current = [deck("Atraxa", 1), deck("Bolas", 2)]
+    const { view, repository } = freshBoard("owner")
+    const pick = async (name: string) => {
+      fireEvent.press(view.getByTestId("seat-name-seat-1"))
+      fireEvent.press(view.getByTestId(`seat-panel-deck-1-v-${name}`))
+      await waitFor(() =>
+        expect(repository.loadActiveGame()?.account?.deckVersionId).toBe(`v-${name}`),
+      )
+      fireEvent.press(view.getByTestId("seat-panel-close-1"))
+    }
+    await pick("Atraxa")
+    fireEvent.press(view.getByTestId("mulligan-skip"))
+    expect(view.queryByTestId("mulligan-keep")).toBeNull()
+    await pick("Bolas")
+    expect(view.getByTestId("mulligan-keep")).toBeTruthy()
+  })
+
   it("offers Add deck only when no deck fits the game type", () => {
     mockAccountDecks.current = [deck("Pikachu", 9, "pokemon")]
     const { view, onAddDeck } = freshBoard("owner")
