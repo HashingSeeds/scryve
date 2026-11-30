@@ -1412,12 +1412,11 @@ export class LocalGameRepository {
 
   finishMatch(matchId: string, outcomes: MatchSeatOutcome[]): LocalGameSummary | null {
     const latest = this.latestMatchGame(matchId)
-    if (!latest?.match || outcomes.length !== latest.players.length) return null
-    // why: the summary saves first, so a retry after the detail write failed saves again with the outcomes submitted last; a match ended in full is refused.
-    const resumed = latest.match.result !== undefined
-    const detailMatch = this.loadHistoryDetail(latest.id)?.game.match
-    if (resumed && (!detailMatch || detailMatch.result)) return null
+    if (!latest?.match || latest.match.result || outcomes.length !== latest.players.length)
+      return null
     const match = { ...latest.match, result: { outcomes } }
+    // why: the detail saves before the summary, which marks the match ended and queues its upload, so a failed write leaves nothing half done and a retry starts over.
+    this.patchHistoryDetail(latest.id, { match })
     const summary: LocalGameSummary = {
       ...latest,
       match,
@@ -1428,7 +1427,6 @@ export class LocalGameRepository {
     this.patchSummary(latest.id, () => summary)
     if (this.storage.getString(LOCAL_KEYS.pendingMatchEnd) === matchId)
       this.savePendingMatchEnd(undefined)
-    this.patchHistoryDetail(latest.id, { match })
     if (summary.matchPublish) this.finishListeners.forEach((listener) => listener())
     return summary
   }
