@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import type { TextStyle } from "react-native"
 import { TouchableOpacity, View } from "react-native"
 
@@ -153,6 +153,11 @@ export function EventScreen({
     keepPlaying,
     sheet: finishCurrentSheet,
   } = useFinishCurrentGame({ ownerId, endSource: "event_match" })
+  // why: the player may answer the question minutes later, so the match starts from the event as it is then (its clock, its table).
+  const liveView = useRef(view)
+  useEffect(() => {
+    liveView.current = view
+  })
   // why: a result reported while the question is open means that match is over, so the question closes before it settles the local game for it.
   const [startingTableId, setStartingTableId] = useState<string>()
   const startingTable = view?.tables.find(({ id }) => id === startingTableId)
@@ -339,7 +344,9 @@ export function EventScreen({
                   finishCurrentThen((previous) => {
                     setStartingTableId(undefined)
                     command.setError(undefined)
-                    if (!onStartMatch(view, table, previous))
+                    const live = liveView.current
+                    const liveTable = live?.tables.find(({ id }) => id === table.id)
+                    if (live && liveTable && !onStartMatch(live, liveTable, previous))
                       command.setError(translate("events:errors.localGameInPlay"))
                   })
                 })

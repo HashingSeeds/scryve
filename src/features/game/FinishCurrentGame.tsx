@@ -18,12 +18,19 @@ export type FinishCurrentThen = (next: (previous?: PreviousGame) => void) => voi
  * why: every way to start something new asks the same question before it replaces a local game in play
  * or a match without its result, and then carries on with what the player asked for.
  * `onSettled` runs after every answer, Keep playing included, since a match game settled before it changed storage.
+ * `onKeepPlaying` runs when the player keeps the game, for a screen that only exists to start something new.
  */
 export function useFinishCurrentGame({
   ownerId,
   endSource,
   onSettled,
-}: { ownerId?: string; endSource?: GameEndSource; onSettled?: () => void } = {}) {
+  onKeepPlaying,
+}: {
+  ownerId?: string
+  endSource?: GameEndSource
+  onSettled?: () => void
+  onKeepPlaying?: () => void
+} = {}) {
   const [asking, setAsking] = useState<{
     current: UnsettledGame
     next: (previous?: PreviousGame) => void
@@ -53,11 +60,14 @@ export function useFinishCurrentGame({
   const keepPlaying = useCallback(() => {
     setAsking(undefined)
     onSettled?.()
-  }, [onSettled])
+    onKeepPlaying?.()
+  }, [onSettled, onKeepPlaying])
   function question({ kind, game }: UnsettledGame) {
     if (kind === "match" && game.match) {
       return (
+        // why: two matches can wait for results, and each End match starts from its own score.
         <LocalMatchEndDialog
+          key={game.id}
           game={game}
           beforeNewGame
           onClose={keepPlaying}

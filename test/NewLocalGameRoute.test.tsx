@@ -9,6 +9,7 @@ import {
   defaultCommandContext,
 } from "@/features/game/domain"
 import { LOCAL_KEYS, localGameRepository } from "@/features/game/localPersistence"
+import { boardAfterEnd, discardMatchGame, finishGame } from "@/features/game/localSession"
 import { ThemeProvider } from "@/theme/context"
 import * as analytics from "@/utils/analytics"
 import { storage } from "@/utils/storage"
@@ -364,6 +365,33 @@ describe("new local game route", () => {
     expect(view.getByText("Continue match")).toBeTruthy()
     // why: the finished game 1 must not stay connectable, or publishing it would clear game 2.
     expect(view.queryByTestId("connect-local-button")).toBeNull()
+  })
+
+  it("keeps a discarded match game's Undo on the board Start opens after setup's End match", () => {
+    const first = createLocalGame({
+      startingLife: 20,
+      players: [
+        { name: "One", color: "#000" },
+        { name: "Two", color: "#111" },
+      ],
+      match: { bestOf: 3 },
+    })
+    first.players[0].life = 19
+    const done = finishGame(first, { kind: "win", winnerPlayerIds: [first.players[0].id] }, {})
+    const second = boardAfterEnd(done)!
+    second.players[0].life = 19
+    localGameRepository.saveActiveGame(second)
+    localGameRepository.saveActiveGame(discardMatchGame(second, "game_menu"))
+    const view = render(
+      <ThemeProvider initialContext="dark">
+        <NewLocalGameRoute />
+      </ThemeProvider>,
+    )
+    fireEvent.press(view.getByTestId("end-match-setup-button"))
+    fireEvent.press(view.getByTestId("confirm-end-match-button"))
+    fireEvent.press(view.getByTestId("start-game-button"))
+    expect(router.dismissTo).toHaveBeenCalledTimes(1)
+    expect(localGameRepository.recentlyDiscarded()?.id).toBe(second.id)
   })
 
   it("keeps the Undo offer on the board started after a deck page's Discard", () => {

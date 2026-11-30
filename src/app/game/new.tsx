@@ -103,6 +103,8 @@ export default function NewLocalGameRoute() {
   function endSetupMatch(outcomes: MatchSeatOutcome[]) {
     if (!activeGame?.match) return
     endMatch(activeGame, activeGame.match.id, outcomes, { rematch: false })
+    // why: End match keeps a discarded match game's Undo, so the board Start opens next keeps it too.
+    if (localGameRepository.recentlyDiscarded()) discardedHere.current = true
     setActiveGame(null)
   }
 

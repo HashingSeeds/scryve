@@ -387,5 +387,31 @@ describe("EventScreen", () => {
       )
       expect(localGameRepository.recentlyDiscarded()?.id).toBe(second.id)
     })
+
+    it("starts the match from the event as it is when the player answers", () => {
+      saveGame(true)
+      const onStartMatch = jest.fn(() => true)
+      const events = source(view())
+      const rendered = renderEvent(events, { onStartMatch })
+
+      fireEvent.press(screen.getByTestId("start-match-button"))
+      const later = view({ clock: { startedAt: 1_000, durationMs: 37 * 60_000 } })
+      rendered.rerender(
+        <ThemeProvider initialContext="dark">
+          <EventScreen
+            source={{ ...events, view: later }}
+            onBack={jest.fn()}
+            onRemoved={jest.fn()}
+            onStartMatch={onStartMatch}
+          />
+        </ThemeProvider>,
+      )
+      fireEvent.press(screen.getByTestId("discard-game-button"))
+      expect(onStartMatch).toHaveBeenCalledWith(
+        expect.objectContaining({ clock: { startedAt: 1_000, durationMs: 37 * 60_000 } }),
+        openTable,
+        expect.objectContaining({ how: "discarded" }),
+      )
+    })
   })
 })

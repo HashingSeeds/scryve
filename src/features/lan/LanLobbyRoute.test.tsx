@@ -12,9 +12,10 @@ import { ThemeProvider } from "@/theme/context"
 import LanLobbyRoute from "./LanLobbyRoute"
 
 const mockHost = jest.fn()
+const mockDismissTo = jest.fn()
 jest.mock("expo-router", () => ({
   Redirect: () => null,
-  router: { push: jest.fn(), dismissTo: jest.fn() },
+  router: { push: jest.fn(), dismissTo: (...args: unknown[]) => mockDismissTo(...args) },
   useLocalSearchParams: () => ({ players: "2", life: "20" }),
 }))
 jest.mock("@/features/auth/AuthContext", () => ({
@@ -32,11 +33,13 @@ jest.mock("@/features/lan/NearbyLobbyScreen", () => ({ NearbyLobbyScreen: () => 
 jest.mock("@/features/decks/LocalDeckChoicesSource", () => ({ MyDecksSource: () => null }))
 
 afterEach(() => {
+  mockHost.mockReset()
+  mockDismissTo.mockReset()
   localGameRepository.restoreDiscarded()
   localGameRepository.clearActiveGame()
 })
 
-it("asks about a local game in play before a host link opens the lobby", () => {
+function savePlayedGame() {
   const fresh = createLocalGame({
     startingLife: 20,
     players: [
@@ -51,11 +54,19 @@ it("asks about a local game in play before a host link opens the lobby", () => {
       defaultCommandContext(asDeviceId("device")),
     ),
   )
-  render(
+}
+
+function renderRoute() {
+  return render(
     <ThemeProvider initialContext="dark">
       <LanLobbyRoute />
     </ThemeProvider>,
   )
+}
+
+it("asks about a local game in play before a host link opens the lobby", () => {
+  savePlayedGame()
+  renderRoute()
 
   expect(screen.getByText("Finish current game?")).toBeTruthy()
   expect(mockHost).not.toHaveBeenCalled()
@@ -63,4 +74,13 @@ it("asks about a local game in play before a host link opens the lobby", () => {
   expect(mockHost).toHaveBeenCalledWith(
     expect.objectContaining({ playerCount: 2, startingLife: 20 }),
   )
+})
+
+it("leaves the lobby route when the player keeps their local game", () => {
+  savePlayedGame()
+  renderRoute()
+
+  fireEvent.press(screen.getByText("Keep playing"))
+  expect(mockHost).not.toHaveBeenCalled()
+  expect(mockDismissTo).toHaveBeenCalledWith({ pathname: "/", params: { destination: "play" } })
 })

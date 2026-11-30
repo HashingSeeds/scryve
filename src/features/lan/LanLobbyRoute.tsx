@@ -61,7 +61,11 @@ function LanLobby() {
   // why: lets an agent drive devices it can deep link into but cannot tap.
   const { access, games } = useNearbyGames(Boolean(params.join) && !role)
 
-  const { finishCurrentThen, sheet } = useFinishCurrentGame({ ownerId })
+  // why: this screen only exists to host or join, so keeping the local game leaves it rather than waiting on a lobby that never starts.
+  const { finishCurrentThen, sheet } = useFinishCurrentGame({
+    ownerId,
+    onKeepPlaying: backToPlay,
+  })
   // why: hosting starts once per visit; a remount after leaving must not reopen the lobby. A finished table gives way to the new one, which starts empty. Setup has already asked about the local game, so only a deep link asks here.
   const hosted = useRef(false)
   useEffect(() => {
