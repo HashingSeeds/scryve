@@ -260,6 +260,9 @@ test("glare on a card that was just read keeps its prompt", () => {
   show("Sol Ring")
   show("Sl Rx")
   expect(view.getByText("Same card. Tap to add another.")).toBeTruthy()
+  show("Arcane Signet")
+  show("Sl Rx")
+  expect(view.getByText("Same card. Tap to add another.")).toBeTruthy()
 })
 
 test("waits for adds still in flight before closing and ignores reads after Done", async () => {

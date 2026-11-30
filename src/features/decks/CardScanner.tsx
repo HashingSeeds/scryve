@@ -344,7 +344,7 @@ export function CardScanner({
     if (!("error" in result)) return updateCard(card.id, { ...result, state: "added" })
     recentSeenAtByName.current.delete(card.name)
     updateCard(card.id, { state: "failed" })
-    if (nameInFrame.current === card.name) setStatus("same")
+    if (nameInFrame.current === card.name) keepErrorOr("same")
   }
 
   async function addWaitingCards() {
@@ -757,7 +757,8 @@ export function CardScanner({
         candidateBottomLines.current = combinedBottomLines.slice(-12)
         candidateFoilStar.current = detectedFoilStar
         prepareScanHaptics()
-        setStatus("steady")
+        // why: glare can let one frame read a card behind the held one, and the held card's prompt still applies.
+        if (!nameInFrame.current) setStatus("steady")
         return
       }
     }
@@ -812,9 +813,12 @@ export function CardScanner({
   }
 
   // why: a warning like a set-lock rejection is about the card still in view, so its repeat frames keep it.
+  function keepErrorOr(next: ScanStatus) {
+    setStatus((current) => (typeof current === "object" && "error" in current ? current : next))
+  }
+
   function showSameCard(name: string) {
-    const same: ScanStatus = inDeckAlready(name) ? { alreadyInDeck: name } : "same"
-    setStatus((current) => (typeof current === "object" && "error" in current ? current : same))
+    keepErrorOr(inDeckAlready(name) ? { alreadyInDeck: name } : "same")
   }
 
   // why: holding the card that was just added reads as the same card, so another copy needs a tap.
