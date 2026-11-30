@@ -20,6 +20,7 @@ import { keepSharedDeck, loadSharedDecks, lobbySharedDeck } from "@/features/dec
 import { LocalGameRepository } from "@/features/game/localPersistence"
 import { LobbyDeviceDeckSource } from "@/features/lobby/LobbyDeviceDeckSource"
 import { LobbyClosedScreen, LobbyStatusScreen, LobbyView } from "@/features/lobby/LobbyView"
+import { WatchSheet } from "@/features/watch/WatchSheet"
 import { translate } from "@/i18n/translate"
 import { captureAnalytics, captureGame } from "@/utils/analytics"
 import { convexErrorMessage, isGameUnavailableError } from "@/utils/convexError"
@@ -363,6 +364,10 @@ function ConnectedLobbyContent({
         qrPayload: inviteQrPayload,
         manualCode,
         onShare: inviteUrl || manualCode ? shareInvite : undefined,
+        // why: same rule as the board's canWatch; this screen is always cloud and has already ruled out abandoned games.
+        ...(lobby.isHost
+          ? { watch: (sheet) => <WatchSheet publicId={publicId} {...sheet} /> }
+          : {}),
       }}
       decks={{
         source: (render) => (

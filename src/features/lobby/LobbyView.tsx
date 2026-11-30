@@ -91,7 +91,12 @@ export interface LobbyViewProps {
   onChangePlayerCount?: (playerCount: number) => void
   onChangeDeckRequired?: (deckRequired: boolean) => void
   onSwapSeats?: (first: number, second: number) => void
-  invite?: { qrPayload: string | null; manualCode?: string; onShare?: () => void }
+  invite?: {
+    qrPayload: string | null
+    manualCode?: string
+    onShare?: () => void
+    watch?: (sheet: { visible: boolean; onClose: () => void; onDismissed: () => void }) => ReactNode
+  }
   decks?: {
     source: (render: (state: LobbyDeckState, device?: LobbyDeviceDecks) => ReactNode) => ReactNode
     selectingSeats: ReadonlySet<number>
@@ -149,8 +154,19 @@ export function LobbyView({
     theme: { colors },
   } = useAppTheme()
   const { titleVisible, onScroll } = useCollapsingTitle()
-  const [inviteOpen, setInviteOpen] = useState(false)
-  const inviteSheet = useSheetPresence((inviteOpen && Boolean(invite)) || undefined)
+  const [sheet, setSheet] = useState<"invite" | "watch">()
+  const lobbySheet = useSheetPresence(invite ? sheet : undefined)
+  // why: iOS reports a leaving sheet's onClose after the next one was requested, which must not cancel it.
+  const closeSheet = (shown: "invite" | "watch") =>
+    setSheet((current) => (current === shown ? undefined : current))
+  const watchSheet =
+    lobbySheet.shown === "watch"
+      ? invite?.watch?.({
+          visible: lobbySheet.visible,
+          onClose: () => closeSheet("watch"),
+          onDismissed: lobbySheet.onDismissed,
+        })
+      : null
   const [leaveAction, setLeaveAction] = useState<LobbyExitAction>()
   const [exitOrigin, setExitOrigin] = useState<DialogOrigin>()
   const [appearanceSeat, setAppearanceSeat] = useState<number>()
@@ -292,7 +308,7 @@ export function LobbyView({
                 testID="open-invite-button"
                 tx="connected:invite.label"
                 style={themed($inviteButton)}
-                onPress={() => setInviteOpen(true)}
+                onPress={() => setSheet("invite")}
               />
             ) : null}
           </View>
@@ -457,11 +473,11 @@ export function LobbyView({
           }}
         />
       </BottomActionBar>
-      {inviteSheet.shown && invite ? (
+      {lobbySheet.shown === "invite" && invite ? (
         <Sheet
-          visible={inviteSheet.visible}
-          onClose={() => setInviteOpen(false)}
-          onDismissed={inviteSheet.onDismissed}
+          visible={lobbySheet.visible}
+          onClose={() => closeSheet("invite")}
+          onDismissed={lobbySheet.onDismissed}
           testID="invite-dialog"
         >
           <Text preset="subheading" tx="connected:invite.title" />
@@ -470,9 +486,17 @@ export function LobbyView({
             manualCode={invite.manualCode}
             onShare={invite.onShare}
           />
-          <Button tx="common:close" onPress={() => setInviteOpen(false)} />
+          {invite.watch ? (
+            <Button
+              testID="open-watch-button"
+              tx="connected:watch.label"
+              onPress={() => setSheet("watch")}
+            />
+          ) : null}
+          <Button tx="common:close" onPress={() => closeSheet("invite")} />
         </Sheet>
       ) : null}
+      {watchSheet}
       {deckPick ? (
         <LobbyDeckPicker
           request={deckPick}
