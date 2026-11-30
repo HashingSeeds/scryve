@@ -345,11 +345,20 @@ export function useLocalGame(
   useEffect(() => {
     if (discarded && boardTouched) endDiscardOffer()
   }, [discarded, boardTouched, endDiscardOffer])
+  // why: a refused write keeps the offer, so the player can try Undo again.
   const undoDiscard = useCallback(() => {
+    let held: LocalGame | undefined
+    try {
+      held = repository.restoreDiscarded()
+    } catch {
+      showSaveFailure()
+      return
+    }
     setDiscarded(undefined)
-    const held = repository.takeBackDiscarded()
-    if (held) replaceBoard(held)
-  }, [replaceBoard, repository])
+    if (!held) return
+    gameRef.current = held
+    setGame(held)
+  }, [repository])
 
   const endBoardMatch = useCallback(
     (matchId: string, outcomes: MatchSeatOutcome[]) => {

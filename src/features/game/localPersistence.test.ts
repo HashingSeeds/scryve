@@ -67,7 +67,8 @@ describe("LocalGameRepository", () => {
 
     const relaunched = new LocalGameRepository(storage)
     expect(relaunched.recentlyDiscarded()?.id).toBe(started.id)
-    expect(relaunched.takeBackDiscarded()).toEqual(started)
+    expect(relaunched.restoreDiscarded()).toEqual(started)
+    expect(relaunched.loadActiveGame()).toEqual(started)
     expect(relaunched.loadHistory()).toEqual([])
     expect(relaunched.loadHistoryDetail(started.id)).toBeNull()
     expect(relaunched.recentlyDiscarded()).toBeUndefined()
@@ -85,6 +86,44 @@ describe("LocalGameRepository", () => {
       "local",
       "stale_game_prompt",
     )
+    capture.mockRestore()
+  })
+
+  it("keeps the offer and its history entry when Undo cannot write the board", () => {
+    const storage = new MemoryStorage()
+    const repository = new LocalGameRepository(storage)
+    const started = tap(makeGame())
+    repository.saveActiveGame(started)
+    repository.discardActiveGame("game_menu")
+    const set = storage.set.bind(storage)
+    jest.spyOn(storage, "set").mockImplementation((key, value) => {
+      if (key === LOCAL_KEYS.active) throw new Error("quota")
+      set(key, value)
+    })
+
+    expect(() => repository.restoreDiscarded()).toThrow("quota")
+    expect(repository.recentlyDiscarded()?.id).toBe(started.id)
+    expect(repository.loadHistory()).toMatchObject([{ id: started.id }])
+  })
+
+  it("reports a discarded game as ending when it was discarded, not when the offer ran out", () => {
+    const capture = jest.spyOn(analytics, "captureGame").mockImplementation(() => undefined)
+    const now = jest.spyOn(Date, "now")
+    const repository = new LocalGameRepository(new MemoryStorage())
+    const started = tap(makeGame())
+    repository.saveActiveGame(started)
+    now.mockReturnValue(started.updatedAt + 1_000)
+    repository.discardActiveGame("game_menu")
+    now.mockReturnValue(started.updatedAt + 86_400_000)
+    repository.forgetDiscarded()
+
+    expect(capture).toHaveBeenCalledWith(
+      "game_abandoned",
+      expect.objectContaining({ shape: expect.objectContaining({ idle_ms: 1_000 }) }),
+      "local",
+      "game_menu",
+    )
+    now.mockRestore()
     capture.mockRestore()
   })
 

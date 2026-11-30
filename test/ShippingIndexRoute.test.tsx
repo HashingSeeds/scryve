@@ -90,8 +90,8 @@ function clearResume() {
 
 describe("shipping index route", () => {
   beforeEach(() => {
+    localGameRepository.restoreDiscarded()
     localGameRepository.clearActiveGame()
-    localGameRepository.takeBackDiscarded()
     localGameRepository.saveSettings(DEFAULT_LOCAL_SETTINGS)
     mockFocusEffects.length = 0
     mockSearchParams = {}

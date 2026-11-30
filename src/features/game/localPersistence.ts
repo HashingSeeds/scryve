@@ -1168,7 +1168,10 @@ export class LocalGameRepository {
   discardGame(game: LocalGame, endSource: GameEndSource): void {
     this.forgetDiscarded()
     if (!hasLocalGameStarted(game)) return
-    this.storage.set(LOCAL_KEYS.discarded, JSON.stringify({ endSource, game }))
+    this.storage.set(
+      LOCAL_KEYS.discarded,
+      JSON.stringify({ endSource, discardedAt: Date.now(), game }),
+    )
     const abandoned = applyGameCommand(
       game,
       { type: "game.abandon" },
@@ -1190,18 +1193,19 @@ export class LocalGameRepository {
         {
           ...discarded.game,
           playerCount: discarded.game.players.length,
-          shape: gameShape({ ...discarded.game, finishedAt: Date.now() }),
+          shape: gameShape({ ...discarded.game, finishedAt: discarded.discardedAt }),
         },
         "local",
         discarded.endSource,
       )
   }
 
-  /** why: the caller puts the game back on the board, so it leaves history here. */
-  takeBackDiscarded(): LocalGame | undefined {
+  /** why: the game goes back to the active slot before its saved copies go, so a refused write loses nothing. */
+  restoreDiscarded(): LocalGame | undefined {
     const game = this.loadDiscarded()?.game
-    this.storage.remove(LOCAL_KEYS.discarded)
     if (!game) return undefined
+    this.saveActiveGame(game)
+    this.storage.remove(LOCAL_KEYS.discarded)
     const history = this.loadHistory()
     this.saveHistory(
       history.filter(({ id }) => id !== game.id),
@@ -1211,12 +1215,14 @@ export class LocalGameRepository {
     return game
   }
 
-  private loadDiscarded(): { game: LocalGame; endSource: GameEndSource } | undefined {
+  private loadDiscarded():
+    { game: LocalGame; endSource: GameEndSource; discardedAt: number } | undefined {
     const raw = parseJson(this.storage.getString(LOCAL_KEYS.discarded))
-    if (!isRecord(raw) || typeof raw.endSource !== "string") return undefined
+    if (!isRecord(raw) || typeof raw.endSource !== "string" || typeof raw.discardedAt !== "number")
+      return undefined
     const game = parseStoredGame(raw.game)
     return game?.status === "active"
-      ? { game, endSource: raw.endSource as GameEndSource }
+      ? { game, endSource: raw.endSource as GameEndSource, discardedAt: raw.discardedAt }
       : undefined
   }
 

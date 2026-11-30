@@ -136,6 +136,24 @@ describe("transitions", () => {
     expect(repository.loadHistory()).toMatchObject([{ id: started.id, status: "abandoned" }])
   })
 
+  it("ends the Undo offer when a later board finishes or its match ends", () => {
+    const repository = setup()
+    const discardPlayed = () => {
+      repository.saveActiveGame(played(board()))
+      discardActiveGame("game_menu", repository)
+      expect(repository.recentlyDiscarded()).toBeDefined()
+    }
+    discardPlayed()
+    finishGame(board(), adaWins(board()), {}, repository)
+    expect(repository.recentlyDiscarded()).toBeUndefined()
+
+    const first = finishGame(played(board({ bestOf: 3 })), adaWins(board()), {}, repository)
+    const next = boardAfterEnd(first)!
+    discardPlayed()
+    endMatch(next, first.match!.id, ["win", "loss"], { rematch: true }, repository)
+    expect(repository.recentlyDiscarded()).toBeUndefined()
+  })
+
   it("replays a discarded match game and keeps it out of the match result", () => {
     const repository = setup()
     const first = finishGame(played(board({ bestOf: 3 })), adaWins(board()), {}, repository)

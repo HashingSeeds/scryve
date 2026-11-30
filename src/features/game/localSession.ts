@@ -137,6 +137,8 @@ export function finishGame(
     ? ended
     : { ...ended, firstPlayerOffered: true }
   repository.archiveGame(settled, endSource, ownerId)
+  // why: the board that follows a finish is a new game, which never offers back one discarded before.
+  repository.forgetDiscarded()
   return settled
 }
 
@@ -196,6 +198,8 @@ export function endMatch(
   const ended =
     repository.finishMatch(matchId, outcomes) ?? (saved?.match?.result ? saved : undefined)
   if (!ended) throw new Error(translate("board:matchEnd.noFinishedGame"))
+  // why: a game discarded mid-match must not come back into a match whose result is recorded.
+  repository.forgetDiscarded()
   if (current?.match?.id !== matchId) return { ended }
   if (!rematch) {
     repository.clearActiveGame()

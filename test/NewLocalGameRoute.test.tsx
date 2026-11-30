@@ -103,8 +103,8 @@ describe("new local game route", () => {
     storage.remove(LOCAL_KEYS.recentSetups)
   })
   afterEach(() => {
+    localGameRepository.restoreDiscarded()
     localGameRepository.clearActiveGame()
-    localGameRepository.takeBackDiscarded()
   })
 
   it("opens on the newest setup for the tab and swaps in the other tab's, so Start replays it", () => {

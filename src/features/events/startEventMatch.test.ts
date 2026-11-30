@@ -44,8 +44,8 @@ const view: EventView = {
 }
 
 afterEach(() => {
+  localGameRepository.restoreDiscarded()
   localGameRepository.clearActiveGame()
-  localGameRepository.takeBackDiscarded()
 })
 
 it("files the game an event match replaces as unfinished and keeps it for Undo on the match board", () => {
