@@ -23,9 +23,9 @@ import {
   type LocalGameRepository,
 } from "./localPersistence"
 import {
-  abandonActiveGame,
-  abandonMatchGame,
   boardAfterEnd,
+  discardActiveGame,
+  discardMatchGame,
   endMatch,
   finishGame,
   hasPlayBegun,
@@ -188,10 +188,10 @@ export function useLocalGame(
     if (timedBoardId) save(gameRef.current)
   }, [save, timedBoardId])
 
-  const [abandoned, setAbandoned] = useState<LocalGame>()
-  const endAbandonOffer = useCallback(() => {
-    setAbandoned(undefined)
-    repository.forgetAbandoned()
+  const [discarded, setDiscarded] = useState<LocalGame>()
+  const endDiscardOffer = useCallback(() => {
+    setDiscarded(undefined)
+    repository.forgetDiscarded()
   }, [repository])
 
   // why: clock changes are rare taps, so saving each one stays off the per-tick path.
@@ -205,9 +205,9 @@ export function useLocalGame(
       save(next)
       gameRef.current = next
       setGame(next)
-      endAbandonOffer()
+      endDiscardOffer()
     },
-    [endAbandonOffer, save],
+    [endDiscardOffer, save],
   )
 
   const changeLife = useCallback(
@@ -332,23 +332,23 @@ export function useLocalGame(
 
   const restartMatchGame = useCallback(
     (endSource: GameEndSource = "game_menu") =>
-      replaceBoard(abandonMatchGame(gameRef.current, endSource, repository)),
+      replaceBoard(discardMatchGame(gameRef.current, endSource, repository)),
     [replaceBoard, repository],
   )
 
   // why: setup starts the next game under this board without remounting, so re-read the offer when the game changes.
   useEffect(() => {
-    const held = repository.recentlyAbandoned()
-    setAbandoned(held && held.id !== game.id ? held : undefined)
+    const held = repository.recentlyDiscarded()
+    setDiscarded(held && held.id !== game.id ? held : undefined)
   }, [game.id, repository])
   const boardTouched = game.firstPlayerOffered === true || !isUnplayed(game)
   useEffect(() => {
-    if (abandoned && boardTouched) endAbandonOffer()
-  }, [abandoned, boardTouched, endAbandonOffer])
-  const undoAbandon = useCallback(() => {
-    const held = repository.takeBackAbandoned()
-    setAbandoned(undefined)
-    if (held) replaceBoard(held.game)
+    if (discarded && boardTouched) endDiscardOffer()
+  }, [discarded, boardTouched, endDiscardOffer])
+  const undoDiscard = useCallback(() => {
+    setDiscarded(undefined)
+    const held = repository.takeBackDiscarded()
+    if (held) replaceBoard(held)
   }, [replaceBoard, repository])
 
   const endBoardMatch = useCallback(
@@ -408,7 +408,6 @@ export function useLocalGame(
     },
     finish,
     end,
-    abandon: () => dispatch({ type: "game.abandon" }),
     leaveMatch: () => replaceBoard(leaveMatch(gameRef.current)),
     restartMatchGame,
     endMatch: endBoardMatch,
@@ -428,12 +427,12 @@ export function useLocalGame(
       return matchId ? latestMatchGame(matchId) : undefined
     },
     discard: (endSource: GameEndSource = "game_menu") => {
-      abandonActiveGame(endSource, { undoable: true }, repository)
+      discardActiveGame(endSource, repository)
       discardedId.current = gameRef.current.id
       return gameRef.current
     },
-    abandoned: boardTouched ? undefined : abandoned,
-    undoAbandon,
+    discarded: boardTouched ? undefined : discarded,
+    undoDiscard,
   }
 }
 

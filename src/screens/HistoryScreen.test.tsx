@@ -420,10 +420,13 @@ describe("unified history screen", () => {
     expect(screen.getByText(/Won by Grace/)).toBeTruthy()
   })
 
-  it("labels an abandoned local game instead of implying a result", () => {
+  it("tags a discarded local game Unfinished instead of implying a result", () => {
     renderHistory({ games: [localGame({ status: "abandoned" })] })
 
-    expect(screen.getByLabelText(/Abandoned · Ada · Grace/)).toBeTruthy()
+    expect(
+      screen.getByLabelText(/Result not recorded · Ada · Grace · .* · Unfinished/),
+    ).toBeTruthy()
+    expect(screen.getByText(/Unfinished/)).toBeTruthy()
   })
 
   it("uses stable rows instead of settled zero counts while connected history loads", () => {

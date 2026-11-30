@@ -10,6 +10,7 @@ import {
 } from "@/features/game/domain"
 import { LOCAL_KEYS, localGameRepository } from "@/features/game/localPersistence"
 import { ThemeProvider } from "@/theme/context"
+import * as analytics from "@/utils/analytics"
 import { storage } from "@/utils/storage"
 
 import NewLocalGameRoute from "../src/app/game/new"
@@ -103,7 +104,7 @@ describe("new local game route", () => {
   })
   afterEach(() => {
     localGameRepository.clearActiveGame()
-    localGameRepository.takeBackAbandoned()
+    localGameRepository.takeBackDiscarded()
   })
 
   it("opens on the newest setup for the tab and swaps in the other tab's, so Start replays it", () => {
@@ -351,8 +352,8 @@ describe("new local game route", () => {
       </ThemeProvider>,
     )
     fireEvent.press(view.getByTestId("start-game-button"))
-    fireEvent.press(view.getByTestId("abandon-game-button"))
-    expect(localGameRepository.loadHistoryDetail(game.id)).toBeNull()
+    fireEvent.press(view.getByTestId("discard-game-button"))
+    expect(localGameRepository.loadHistoryDetail(game.id)?.game.status).toBe("abandoned")
     const started = localGameRepository.loadActiveGame()
     expect(started?.id).not.toBe(game.id)
     expect(started).toMatchObject({ startingLife: 40, format: "commander" })
@@ -360,7 +361,7 @@ describe("new local game route", () => {
     expect(started?.players[0].life).toBe(40)
   })
 
-  it("keeps the Undo offer for the board Abandon starts, and ends it when setup starts another game", () => {
+  it("keeps the Undo offer for the board Discard starts, and ends it when setup starts another game", () => {
     const game = createLocalGame({
       startingLife: 20,
       players: [
@@ -370,17 +371,23 @@ describe("new local game route", () => {
     })
     game.players[0].life = 19
     localGameRepository.saveActiveGame(game)
-    const report = jest.spyOn(localGameRepository, "reportAbandoned")
-    const abandonView = render(
+    const report = jest.spyOn(analytics, "captureGame").mockImplementation(() => undefined)
+    const discardView = render(
       <ThemeProvider initialContext="dark">
         <NewLocalGameRoute />
       </ThemeProvider>,
     )
-    fireEvent.press(abandonView.getByTestId("start-game-button"))
-    fireEvent.press(abandonView.getByTestId("abandon-game-button"))
-    expect(localGameRepository.recentlyAbandoned()?.id).toBe(game.id)
-    expect(report).not.toHaveBeenCalled()
-    abandonView.unmount()
+    fireEvent.press(discardView.getByTestId("start-game-button"))
+    fireEvent.press(discardView.getByTestId("discard-game-button"))
+    expect(localGameRepository.recentlyDiscarded()?.id).toBe(game.id)
+    expect(localGameRepository.loadHistory()[0]).toMatchObject({ id: game.id, status: "abandoned" })
+    expect(report).not.toHaveBeenCalledWith(
+      "game_abandoned",
+      expect.anything(),
+      "local",
+      expect.anything(),
+    )
+    discardView.unmount()
 
     const nextView = render(
       <ThemeProvider initialContext="dark">
@@ -388,8 +395,13 @@ describe("new local game route", () => {
       </ThemeProvider>,
     )
     fireEvent.press(nextView.getByTestId("start-game-button"))
-    expect(localGameRepository.recentlyAbandoned()).toBeUndefined()
-    expect(report).toHaveBeenCalledWith(expect.objectContaining({ id: game.id }), "new_game_prompt")
+    expect(localGameRepository.recentlyDiscarded()).toBeUndefined()
+    expect(report).toHaveBeenCalledWith(
+      "game_abandoned",
+      expect.objectContaining({ id: game.id }),
+      "local",
+      "new_game_prompt",
+    )
     report.mockRestore()
   })
 
@@ -418,9 +430,9 @@ describe("new local game route", () => {
     expect(localGameRepository.loadActiveGame()?.id).toBe(game.id)
     expect(view.getByTestId("end-game-dialog")).toBeTruthy()
     archive.mockRestore()
-    fireEvent.press(view.getByTestId("abandon-game-button"))
+    fireEvent.press(view.getByTestId("discard-game-button"))
     expect(localGameRepository.loadActiveGame()?.id).not.toBe(game.id)
-    expect(localGameRepository.loadHistoryDetail(game.id)).toBeNull()
+    expect(localGameRepository.loadHistoryDetail(game.id)?.game.status).toBe("abandoned")
   })
 
   it("saves player identity without resetting the active game", () => {

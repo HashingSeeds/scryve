@@ -12,7 +12,7 @@ import { useLocalPhoneSeat } from "@/features/connected/LocalPhoneSeatDialog"
 import { useNewestResumeGame } from "@/features/connected/useResumeGames"
 import { createLocalGame, PLAYER_COLORS } from "@/features/game/domain"
 import { localGameRepository, type LocalSettings } from "@/features/game/localPersistence"
-import { abandonActiveGame, localGamePhase } from "@/features/game/localSession"
+import { discardActiveGame, localGamePhase } from "@/features/game/localSession"
 import { settingsForWhatYouPlay } from "@/features/game/whatYouPlay"
 import { lanPlayAvailable, savedHostedGame } from "@/features/lan/lanAvailability"
 import { rulesHref } from "@/features/rules/gameRules"
@@ -86,13 +86,12 @@ export default function Index() {
   const account = useAccountEntry()
   const { themed, theme } = useAppTheme()
   const [settings, setSettings] = useState(() => localGameRepository.loadSettings())
-  const [dismissedGameId, setDismissedGameId] = useState<string>()
   // why: the board stays mounted across games, so a choice about one stale game must not answer for the next.
   const [oldGameChoice, setOldGameChoice] = useState<{
     gameId: string
     choice: "continue" | "end"
   }>()
-  const [loadedGame, setLoadedGame] = useState(() => localGameRepository.loadActiveGame())
+  const [activeGame, setActiveGame] = useState(() => localGameRepository.loadActiveGame())
   const [newerGame, setNewerGame] = useState(() => localGameRepository.hasNewerActiveGame())
   const [freshGame, setFreshGame] = useState(() => createFreshGame(prepared, settings))
   const [resumingNearbyGame] = useState(() => lanPlayAvailable() && Boolean(savedHostedGame()))
@@ -106,7 +105,7 @@ export default function Index() {
     if (readRevision.current === revision()) return
     const nextSettings = localGameRepository.loadSettings()
     setSettings(nextSettings)
-    setLoadedGame(localGameRepository.loadActiveGame())
+    setActiveGame(localGameRepository.loadActiveGame())
     setNewerGame(localGameRepository.hasNewerActiveGame())
     setFreshGame(createFreshGame(prepared, nextSettings))
     // why: loadSettings can rewrite the saved settings, so the revision is taken after it.
@@ -120,7 +119,6 @@ export default function Index() {
     })
     return () => subscription.remove()
   }, [reload])
-  const activeGame = loadedGame?.id === dismissedGameId ? null : loadedGame
   const newestResumeGame = useNewestResumeGame()
   const storeUpdate = useStoreUpdate()
   const resumeRedirect = resumeRedirectFor(
@@ -191,16 +189,18 @@ export default function Index() {
             onPress={() => setOldGameChoice({ gameId: activeGame.id, choice: "continue" })}
           />
           <Button
-            tx="play:launch.endGame"
+            tx="play:launch.finishGame"
             style={themed($secondaryAction)}
             onPress={() => setOldGameChoice({ gameId: activeGame.id, choice: "end" })}
           />
           <Button
-            tx="play:abandon"
+            tx="play:discard"
             style={themed($secondaryAction)}
             onPress={() => {
-              abandonActiveGame("stale_game_prompt")
-              setDismissedGameId(activeGame.id)
+              discardActiveGame("stale_game_prompt")
+              // why: Undo on the next board brings this game back, and it should not ask again.
+              setOldGameChoice({ gameId: activeGame.id, choice: "continue" })
+              setActiveGame(null)
             }}
           />
         </View>
@@ -226,7 +226,7 @@ export default function Index() {
         onViewSummary={(gameId) =>
           router.push({ pathname: "/history/[gameId]", params: { gameId } })
         }
-        onGameAbandoned={() => router.replace({ pathname: "/", params: { destination: "play" } })}
+        onGameDiscarded={() => router.replace({ pathname: "/", params: { destination: "play" } })}
         ownerId={auth.isSignedIn ? auth.userId : undefined}
         onPhoneSeat={onPhoneSeat}
       />

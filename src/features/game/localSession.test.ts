@@ -1,9 +1,10 @@
 import { applyGameCommand, asDeviceId, createLocalGame, defaultCommandContext } from "./domain"
 import { LocalGameRepository } from "./localPersistence"
 import {
-  abandonActiveGame,
   blocksNewGame,
   boardAfterEnd,
+  discardActiveGame,
+  discardMatchGame,
   endGameFromSetup,
   endMatch,
   finishGame,
@@ -121,17 +122,28 @@ describe("transitions", () => {
     expect(repository.loadHistoryDetail(ended.id)?.game.firstPlayerOffered).toBe(true)
   })
 
-  it("holds a started game for Undo and drops an unplayed one", () => {
+  it("files a started game as discarded and drops an unplayed one", () => {
     const repository = setup()
     const started = played(board())
     repository.saveActiveGame(started)
-    expect(abandonActiveGame("game_menu", { undoable: true }, repository)?.how).toBe("undoable")
-    expect(repository.recentlyAbandoned()?.id).toBe(started.id)
+    expect(discardActiveGame("game_menu", repository)?.how).toBe("discarded")
+    expect(repository.recentlyDiscarded()?.id).toBe(started.id)
     expect(repository.loadActiveGame()).toBeNull()
 
     repository.saveActiveGame(board())
-    expect(abandonActiveGame("game_menu", { undoable: true }, repository)?.how).toBe("abandoned")
-    expect(abandonActiveGame("game_menu", {}, repository)).toBeUndefined()
+    expect(discardActiveGame("game_menu", repository)?.how).toBe("dropped")
+    expect(discardActiveGame("game_menu", repository)).toBeUndefined()
+    expect(repository.loadHistory()).toMatchObject([{ id: started.id, status: "abandoned" }])
+  })
+
+  it("replays a discarded match game and keeps it out of the match result", () => {
+    const repository = setup()
+    const first = finishGame(played(board({ bestOf: 3 })), adaWins(board()), {}, repository)
+    const second = played(boardAfterEnd(first)!)
+    repository.saveActiveGame(second)
+    expect(discardMatchGame(second, "game_menu", repository).match?.gameNumber).toBe(2)
+    expect(repository.loadHistory().map(({ status }) => status)).toEqual(["abandoned", "finished"])
+    expect(repository.latestMatchGame(first.match!.id)?.id).toBe(first.id)
   })
 
   it("ends the game setup showed, and refuses one that changed underneath it", () => {

@@ -106,7 +106,7 @@ export interface CurrentGameScreenProps {
   onAccount?: () => void
   accountEntry?: AccountEntry
   onViewSummary: (gameId: string) => void
-  onGameAbandoned?: () => void
+  onGameDiscarded?: () => void
   repository?: LocalGameRepository
   ownerId?: string
 }
@@ -126,7 +126,7 @@ export function CurrentGameScreen({
   onAccount,
   accountEntry = "account",
   onViewSummary,
-  onGameAbandoned,
+  onGameDiscarded,
   repository,
   ownerId,
 }: CurrentGameScreenProps) {
@@ -306,7 +306,7 @@ export function CurrentGameScreen({
     },
     end: {
       kind: "end-game",
-      label: translate("board:menu.end"),
+      label: translate("board:menu.finish"),
       onPress: () => setEndSource("game_menu"),
     },
     attack,
@@ -612,15 +612,15 @@ export function CurrentGameScreen({
     if (latest) setMatchEnding(latest)
   }
 
-  function abandonGame() {
+  function discardGame() {
     setEndSource(undefined)
     if (match) {
       runtime.restartMatchGame(endSource)
       return
     }
-    if (!onGameAbandoned) return
+    if (!onGameDiscarded) return
     runtime.discard(endSource)
-    setTimeout(onGameAbandoned, 0)
+    setTimeout(onGameDiscarded, 0)
   }
 
   return (
@@ -645,23 +645,23 @@ export function CurrentGameScreen({
             slotOf,
           })}
           toast={
-            runtime.abandoned ? (
+            runtime.discarded ? (
               <GameToast
-                key={runtime.abandoned.id}
+                key={runtime.discarded.id}
                 inline
-                message={translate("board:abandonedToast.message")}
+                message={translate("board:discardedToast.message")}
                 actionTx="common:undo"
-                testID="game-abandoned-toast"
-                actionTestID="game-abandoned-undo-button"
+                testID="game-discarded-toast"
+                actionTestID="game-discarded-undo-button"
                 persistent
-                onAction={runtime.undoAbandon}
+                onAction={runtime.undoDiscard}
               />
             ) : lastStanding && lastStanding.key !== dismissedStanding ? (
               <GameToast
                 key={lastStanding.key}
                 inline
                 message={lastStanding.message}
-                actionTx="board:menu.end"
+                actionTx="board:menu.finish"
                 testID="game-standing-toast"
                 actionTestID="game-standing-end-button"
                 persistent
@@ -815,7 +815,7 @@ export function CurrentGameScreen({
           singleWinner={Boolean(match)}
           onClose={() => setEndSource(undefined)}
           onEnd={confirmEnd}
-          onAbandon={onGameAbandoned ? abandonGame : undefined}
+          onDiscard={onGameDiscarded ? discardGame : undefined}
         />
       ) : null}
 

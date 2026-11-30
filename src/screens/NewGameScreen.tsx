@@ -148,7 +148,7 @@ export interface NewGameScreenProps {
   account?: LocalAccountSetup
   onResumeLocal?: () => void
   onEndLocal?: (result: LocalGameResult) => void
-  onAbandonLocal?: () => void
+  onDiscardLocal?: () => void
   onSavePlayers?: (players: NewPlayerInput[], account?: LocalGameAccountInput) => void
   onJoin?: () => void
   onResumeConnected?: (game: ResumableGame) => void
@@ -222,7 +222,7 @@ function NewGameForm({
   account,
   onResumeLocal,
   onEndLocal,
-  onAbandonLocal,
+  onDiscardLocal,
   onSavePlayers,
   onJoin,
   onResumeConnected,
@@ -954,7 +954,9 @@ function NewGameForm({
                       ? translate("play:newGame.continueMatch")
                       : changeEndsGame
                         ? translate("play:newGame.newTitle")
-                        : translate("play:newGame.endCurrentGame")
+                        : localGameBlocksStart
+                          ? translate("play:newGame.finishCurrentGame")
+                          : translate("play:newGame.endCurrentGame")
                     : nearbyMode
                       ? translate("play:newGame.hostLobby")
                       : connectedMode
@@ -985,7 +987,9 @@ function NewGameForm({
                   gameBlocksStart
                     ? matchBlocks
                       ? translate("play:newGame.continueMatchHint")
-                      : translate("play:newGame.endCurrentGameHint")
+                      : localGameBlocksStart
+                        ? translate("play:newGame.finishCurrentGameHint")
+                        : translate("play:newGame.endCurrentGameHint")
                     : nearbyMode
                       ? translate("play:newGame.nearbyHint")
                       : connectedMode
@@ -1223,7 +1227,7 @@ function NewGameForm({
           game={localGame}
           onClose={() => setEnding(undefined)}
           onEnd={(result) => endThenStart(() => onEndLocal(result))}
-          onAbandon={onAbandonLocal ? () => endThenStart(onAbandonLocal) : undefined}
+          onDiscard={onDiscardLocal ? () => endThenStart(onDiscardLocal) : undefined}
         />
       ) : null}
     </View>

@@ -317,9 +317,9 @@ const board = {
     gameSaved: "Game saved",
     summary: "Summary",
   },
-  abandonedToast: {
-    // Shown after a game is thrown away without a result, next to an Undo button, until the next game is played.
-    message: "Game abandoned",
+  discardedToast: {
+    // Shown after a game is set aside without a result, next to an Undo button, until the next game is played. The game stays in History as unfinished. Never "dropped", which means leaving an event.
+    message: "Game discarded",
   },
   standingToast: {
     // Shown on the board when every other seat is out. name is one player.
@@ -341,9 +341,10 @@ const board = {
     player: "{{name}}, {{value}}",
     playerWinner: "{{name}}, {{value}}, winner",
     draw: "Draw",
-    // Ends this local game with no winner recorded. Not a concession.
-    abandon: "Abandon",
-    end: "End game",
+    // Sets this local game aside with no winner recorded. It shows in History as unfinished and can be undone. Not a concession, and never "drop", which means leaving an event.
+    discard: "Discard",
+    // Records the chosen winner or draw and ends this local game.
+    finish: "Finish game",
   },
   pokemon: {
     unnamed: "Pokémon",
@@ -708,8 +709,9 @@ const board = {
     log: "Log",
     // Turns this local game into a connected game. Not sign in.
     connect: "Connect",
+    // Opens the prompt that records who won this local game.
     // fr: An action, not a label: "Terminer", never Fin.
-    end: "End",
+    finish: "Finish",
     closeDice: "Close dice",
     closeLayoutChooser: "Close layout chooser",
     showsConnectionDetails: "Shows connection details",

@@ -275,8 +275,8 @@ export default {
     gameSaved: "تم حفظ المباراة",
     summary: "الملخص",
   },
-  abandonedToast: {
-    message: "تم إبطال المباراة",
+  discardedToast: {
+    message: "تم تجاهل المباراة",
   },
   standingToast: {
     wins: "الفوز: {{name}}",
@@ -294,8 +294,8 @@ export default {
     player: "اللاعب {{name}}، {{value}}",
     playerWinner: "اللاعب {{name}}، {{value}}، الفوز",
     draw: "تعادل",
-    abandon: "إبطال المباراة",
-    end: "إنهاء المباراة",
+    discard: "تجاهل",
+    finish: "إنهاء المباراة",
   },
   pokemon: {
     unnamed: "بوكيمون",
@@ -628,7 +628,7 @@ export default {
     history: "السجل",
     log: "التغييرات",
     connect: "اللعب عبر الأجهزة",
-    end: "إنهاء",
+    finish: "إنهاء المباراة",
     closeDice: "إغلاق النرد",
     closeLayoutChooser: "إغلاق اختيار التخطيط",
     showsConnectionDetails: "يعرض تفاصيل الاتصال",

@@ -88,6 +88,11 @@ const OUTCOME_BADGES = {
     accessibilityTx: "play:summary.outcome.unrecorded",
   },
   abandoned: { labelTx: "play:history.badgeAbandoned", accessibilityTx: "play:summary.abandoned" },
+  // why: the subtitle already says Unfinished, so the badge reads as the missing result.
+  unfinished: {
+    labelTx: "play:history.badgeAbandoned",
+    accessibilityTx: "play:summary.outcome.unrecorded",
+  },
   inProgress: {
     labelTx: "play:summary.badge.unrecorded",
     accessibilityTx: "play:history.inProgress",
@@ -97,7 +102,13 @@ const OUTCOME_BADGES = {
 function badgeFor(entry: HistoryEntry) {
   if (entry.outcome !== "unrecorded") return OUTCOME_BADGES[entry.outcome]
   if (entry.match?.inProgress) return OUTCOME_BADGES.inProgress
-  return entry.status === "abandoned" ? OUTCOME_BADGES.abandoned : OUTCOME_BADGES.unrecorded
+  if (entry.status !== "abandoned") return OUTCOME_BADGES.unrecorded
+  return isUnfinished(entry) ? OUTCOME_BADGES.unfinished : OUTCOME_BADGES.abandoned
+}
+
+/** why: a local game is only ever abandoned by Discard, which keeps it on this device as unfinished. */
+function isUnfinished(entry: HistoryEntry) {
+  return entry.source === "local" && entry.status === "abandoned"
 }
 
 function titleFor(entry: HistoryEntry) {
@@ -139,6 +150,7 @@ function subtitleFor(entry: HistoryEntry) {
       ? sourceLabel(entry)
       : translate("play:history.gameNumber", { number: gameNumber }),
     entry.logged ? translate("play:history.logged") : formatTime(entry.finishedAt),
+    isUnfinished(entry) ? translate("play:history.unfinished") : undefined,
     entry.winnerNames?.length
       ? translate("play:history.wonBy", { names: formatConjunction(entry.winnerNames) })
       : undefined,

@@ -1,6 +1,6 @@
 import { AppState, Pressable, StyleSheet } from "react-native"
 import { router } from "expo-router"
-import { act, fireEvent, render } from "@testing-library/react-native"
+import { act, fireEvent, render, waitFor } from "@testing-library/react-native"
 
 import { AUTH_LOAD_TIMEOUT_MS } from "@/features/auth/authLoadTimeout"
 import type { ResumableGame } from "@/features/connected/connectedCopy"
@@ -91,6 +91,7 @@ function clearResume() {
 describe("shipping index route", () => {
   beforeEach(() => {
     localGameRepository.clearActiveGame()
+    localGameRepository.takeBackDiscarded()
     localGameRepository.saveSettings(DEFAULT_LOCAL_SETTINGS)
     mockFocusEffects.length = 0
     mockSearchParams = {}
@@ -151,7 +152,7 @@ describe("shipping index route", () => {
     })
   })
 
-  it.each(["Continue", "End game", "Abandon"])(
+  it.each(["Continue", "Finish game", "Discard"])(
     "handles %s from the themed stale game page",
     (choice) => {
       const game = createLocalGame({
@@ -179,15 +180,44 @@ describe("shipping index route", () => {
       fireEvent.press(view.getByRole("button", { name: choice }))
       expect(view.queryByText("Continue game?")).toBeNull()
       expect(view.getByTestId("game-board")).toBeTruthy()
-      if (choice === "Abandon") {
+      if (choice === "Discard") {
         expect(localGameRepository.loadActiveGame()).toBeNull()
       } else {
         expect(localGameRepository.loadActiveGame()?.id).toBe(game.id)
         expect(view.getByText("19")).toBeTruthy()
-        if (choice === "End game") expect(view.getByTestId("end-game-dialog")).toBeTruthy()
+        if (choice === "Finish game") expect(view.getByTestId("end-game-dialog")).toBeTruthy()
       }
     },
   )
+
+  it("files a stale game Discard sets aside, and Undo brings it back without asking again", async () => {
+    const game = createLocalGame({
+      players: [
+        { name: "Player 1", color: PLAYER_COLORS[0] },
+        { name: "Player 2", color: PLAYER_COLORS[1] },
+      ],
+      startingLife: 20,
+    })
+    game.players[0].life = 19
+    game.updatedAt = Date.now() - 25 * 60 * 60 * 1000
+    localGameRepository.saveActiveGame(game)
+    const view = render(
+      <ThemeProvider initialContext="dark">
+        <Index />
+      </ThemeProvider>,
+    )
+
+    fireEvent.press(view.getByRole("button", { name: "Discard" }))
+    expect(localGameRepository.loadHistory()[0]).toMatchObject({ id: game.id, status: "abandoned" })
+    await waitFor(() => expect(view.getByTestId("game-discarded-toast")).toBeTruthy())
+    fireEvent.press(view.getByTestId("game-discarded-undo-button"))
+
+    expect(localGameRepository.loadActiveGame()).toEqual(game)
+    expect(localGameRepository.loadHistory()).toEqual([])
+    refocusAfter(() => undefined)
+    expect(view.queryByText("Continue game?")).toBeNull()
+    expect(view.getByText("19")).toBeTruthy()
+  })
 
   it("asks about the game in play, not the one loaded at launch, when reopened a day later", () => {
     const game = createLocalGame({
@@ -665,8 +695,8 @@ describe("shipping index route", () => {
     )
     for (const [label, borderWidth] of [
       ["Continue", undefined],
-      ["End game", 2],
-      ["Abandon", 2],
+      ["Finish game", 2],
+      ["Discard", 2],
     ] as const) {
       let node = view.getByText(label)
       while (node && node.type !== Pressable) node = node.parent as typeof node

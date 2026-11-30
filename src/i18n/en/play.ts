@@ -4,6 +4,8 @@ const play = {
   finish: "Finish",
   // Ends the game for everyone and records it as abandoned, with no result.
   abandon: "Abandon",
+  // Sets this local game aside with no result. It shows in History as unfinished and the next board offers Undo. Never "drop", which means leaving an event.
+  discard: "Discard",
   ending: "Ending…",
   gameSummary: "Game summary",
   noGames: "No games yet",
@@ -37,7 +39,8 @@ const play = {
     staleMessage_other:
       "This game has been waiting for more than {{count}} hours. Nothing was discarded.",
     continue: "Continue",
-    endGame: "End game",
+    // Opens the prompt that records who won this game.
+    finishGame: "Finish game",
   },
   // The three-choice row in game setup and on the first page: life totals alone, with turns, or with a chess clock.
   turnsChoice: {
@@ -169,6 +172,8 @@ const play = {
     continueMatchHint: "Returns to the match in progress",
     endCurrentGame: "End current game…",
     endCurrentGameHint: "Opens the end-game prompt before you can start another game",
+    finishCurrentGame: "Finish current game…",
+    finishCurrentGameHint: "Asks who won, or lets you discard it, before you start another game",
     working: "Working…",
     // Button: create a lobby that you host.
     hostLobby: "Host lobby",
@@ -397,6 +402,8 @@ const play = {
     yesterday: "Yesterday",
     // Badge for an abandoned game. A symbol; keep it exactly.
     badgeAbandoned: "⊘",
+    // Tag on a local game that was discarded before anyone won. It never counts toward stats.
+    unfinished: "Unfinished",
     // ar: Write "جارية". قيد التقدم is a calque.
     inProgress: "In progress",
     // ja: Same as decks:play.versus: vs {{opponents}}.

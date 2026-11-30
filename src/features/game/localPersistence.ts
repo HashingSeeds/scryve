@@ -6,12 +6,14 @@ import { recordReviewCompletion } from "@/utils/storeReview"
 import type { FirstPlayerMode } from "./dice"
 import {
   accountForSystem,
+  applyGameCommand,
   asActorId,
   asDeviceId,
   asGameId,
   asOperationId,
   asPlayerId,
   createClientId,
+  defaultCommandContext,
   hasLocalGameStarted,
   isCommanderSlot,
   isLifeDelta,
@@ -96,6 +98,7 @@ export const LOCAL_KEYS = {
   noSystemHistoryRepaired: "count.local.history.noSystemRepaired.v1",
   meSeat: "count.local.meSeat.v1",
   pendingMatchEnd: "count.local.matchEnd.v1",
+  discarded: "count.local.discarded.v1",
   recentSetups: "count.local.recentSetups.v1",
   deferredClaims: "count.local.claims.deferred.v1",
   turnPasses: "count.local.turnPasses.v1",
@@ -795,6 +798,17 @@ function parseSummary(value: unknown): LocalGameSummary | null {
     : null
 }
 
+function parseStoredGame(value: unknown): LocalGame | null {
+  if (!isRecord(value) || !Array.isArray(value.events)) return null
+  const events: GameEvent[] = []
+  for (const raw of value.events) {
+    const event = parseEvent(raw)
+    if (!event) return null
+    events.push(event)
+  }
+  return parseGame(value, events)
+}
+
 function parseSeatPassHashes(value: unknown, players: GamePlayer[]): SeatPassHashes | undefined {
   if (!isRecord(value)) return undefined
   const hashes: SeatPassHashes = {}
@@ -823,7 +837,6 @@ export class LocalGameRepository {
   private readonly finishListeners = new Set<() => void>()
   private readonly historyListeners = new Set<() => void>()
   private readonly claimListeners = new Set<() => void>()
-  private abandoned?: { game: LocalGame; endSource: GameEndSource }
 
   constructor(private readonly storage: StringStorage = mmkvStorage) {}
 
@@ -1140,53 +1153,71 @@ export class LocalGameRepository {
     })
   }
 
-  /** why: clearActiveGame also runs when a game moves elsewhere, so only a discard says how far the game got. */
-  discardActiveGame(
-    endSource: GameEndSource,
-    { undoable = false }: { undoable?: boolean } = {},
-  ): void {
+  discardActiveGame(endSource: GameEndSource): void {
     const game = this.loadActiveGame()
-    if (game) {
-      if (undoable) this.rememberAbandoned(game, endSource)
-      else this.reportAbandoned(game, endSource)
-    }
+    if (game) this.discardGame(game, endSource)
     this.clearActiveGame()
   }
 
-  /** why: Abandon asks nothing first, so the next board offers a started game back until its first action. Memory only, as that board may sit on another route. The report waits for the offer to end, so a game taken back never counts as abandoned. */
-  rememberAbandoned(game: LocalGame, endSource: GameEndSource): void {
-    this.forgetAbandoned()
-    if (hasLocalGameStarted(game)) this.abandoned = { game, endSource }
+  /**
+   * why: Discard asks nothing first, so a started game goes to history as unfinished and the
+   * next board offers it back until its first action. The full game is kept apart from history,
+   * which keeps only its last events, and in storage so the offer survives a relaunch. The
+   * report waits for the offer to end, so a game taken back never counts as abandoned.
+   */
+  discardGame(game: LocalGame, endSource: GameEndSource): void {
+    this.forgetDiscarded()
+    if (!hasLocalGameStarted(game)) return
+    this.storage.set(LOCAL_KEYS.discarded, JSON.stringify({ endSource, game }))
+    const abandoned = applyGameCommand(
+      game,
+      { type: "game.abandon" },
+      defaultCommandContext(this.getDeviceId()),
+    )
+    this.archiveGame(abandoned, endSource)
   }
 
-  recentlyAbandoned(): LocalGame | undefined {
-    return this.abandoned?.game
+  recentlyDiscarded(): LocalGame | undefined {
+    return this.loadDiscarded()?.game
   }
 
-  forgetAbandoned(): void {
-    const abandoned = this.takeBackAbandoned()
-    if (abandoned) this.reportAbandoned(abandoned.game, abandoned.endSource)
-  }
-
-  takeBackAbandoned() {
-    const abandoned = this.abandoned
-    this.abandoned = undefined
-    return abandoned
-  }
-
-  /** why: a match game restarted mid-way is thrown away too, but its board is replaced rather than cleared. */
-  reportAbandoned(game: LocalGame, endSource: GameEndSource): void {
-    if (game.status === "active" && hasLocalGameStarted(game))
+  forgetDiscarded(): void {
+    const discarded = this.loadDiscarded()
+    this.storage.remove(LOCAL_KEYS.discarded)
+    if (discarded)
       captureGame(
         "game_abandoned",
         {
-          ...game,
-          playerCount: game.players.length,
-          shape: gameShape({ ...game, finishedAt: Date.now() }),
+          ...discarded.game,
+          playerCount: discarded.game.players.length,
+          shape: gameShape({ ...discarded.game, finishedAt: Date.now() }),
         },
         "local",
-        endSource,
+        discarded.endSource,
       )
+  }
+
+  /** why: the caller puts the game back on the board, so it leaves history here. */
+  takeBackDiscarded(): LocalGame | undefined {
+    const game = this.loadDiscarded()?.game
+    this.storage.remove(LOCAL_KEYS.discarded)
+    if (!game) return undefined
+    const history = this.loadHistory()
+    this.saveHistory(
+      history.filter(({ id }) => id !== game.id),
+      history,
+    )
+    this.notifyHistoryChanged()
+    return game
+  }
+
+  private loadDiscarded(): { game: LocalGame; endSource: GameEndSource } | undefined {
+    const raw = parseJson(this.storage.getString(LOCAL_KEYS.discarded))
+    if (!isRecord(raw) || typeof raw.endSource !== "string") return undefined
+    const game = parseStoredGame(raw.game)
+    return game?.status === "active"
+      ? { game, endSource: raw.endSource as GameEndSource }
+      : undefined
   }
 
   clearActiveGame(): void {
@@ -1249,13 +1280,16 @@ export class LocalGameRepository {
     this.saveHistory([summary, ...current], current)
     const active = this.loadActiveGame()
     if (active?.id === game.id) this.clearActiveGame()
-    const analyticsGame = { ...game, playerCount: game.players.length, shape: gameShape(game) }
     if (game.status === "finished") {
       if (!game.logged) recordReviewCompletion(`local:${game.id}`)
-      captureGame("game_completed", analyticsGame, "local", endSource)
+      captureGame(
+        "game_completed",
+        { ...game, playerCount: game.players.length, shape: gameShape(game) },
+        "local",
+        endSource,
+      )
       this.finishListeners.forEach((listener) => listener())
-    } else if (hasLocalGameStarted(game))
-      captureGame("game_abandoned", analyticsGame, "local", endSource)
+    }
     this.notifyHistoryChanged()
     return summary
   }
@@ -1394,8 +1428,11 @@ export class LocalGameRepository {
     )
   }
 
+  /** why: a discarded match game sits in history too, but only a finished one carries the match. */
   latestMatchGame(matchId: string): LocalGameSummary | undefined {
-    return this.loadHistory().find((game) => game.match?.id === matchId)
+    return this.loadHistory().find(
+      (game) => game.status === "finished" && game.match?.id === matchId,
+    )
   }
 
   loadPendingMatchEnd(): string | undefined {
@@ -1511,11 +1548,7 @@ export class LocalGameRepository {
     ) {
       return null
     }
-    const rawEvents = raw.game.events
-    if (!Array.isArray(rawEvents)) return null
-    const events = rawEvents.map(parseEvent)
-    if (events.some((event) => event === null)) return null
-    const game = parseGame(raw.game, events as GameEvent[])
+    const game = parseStoredGame(raw.game)
     if (!game) return null
     const finalLives = [...game.players]
       .sort((left, right) => left.seat - right.seat)

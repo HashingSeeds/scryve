@@ -6,6 +6,7 @@ export default {
   startGame: "Lancer la partie",
   finish: "Terminer",
   abandon: "Terminer sans résultat",
+  discard: "Abandonner",
   ending: "Fin en cours…",
   gameSummary: "Résumé de la partie",
   noGames: "Aucune partie pour l’instant",
@@ -40,7 +41,7 @@ export default {
     staleMessage_other:
       "Cette partie est en attente depuis plus de {{count}} heures. Rien n’a été abandonné.",
     continue: "Continuer",
-    endGame: "Terminer la partie",
+    finishGame: "Terminer la partie",
   },
   turnsChoice: {
     label: "Tours",
@@ -140,6 +141,9 @@ export default {
     continueMatchHint: "Revient au match en cours",
     endCurrentGame: "Terminer la partie en cours…",
     endCurrentGameHint: "Ouvre la confirmation de fin de partie avant d’en lancer une autre",
+    finishCurrentGame: "Terminer la partie en cours…",
+    finishCurrentGameHint:
+      "Vous demande qui a gagné, ou vous permet de l’abandonner, avant de commencer une autre partie",
     working: "Chargement…",
     hostLobby: "Héberger un salon",
     hostLobbyHint: "Crée un salon que d’autres peuvent rejoindre",
@@ -336,6 +340,7 @@ export default {
     today: "Aujourd’hui",
     yesterday: "Hier",
     badgeAbandoned: "⊘",
+    unfinished: "Non terminée",
     inProgress: "En cours",
     versus: "contre {{opponents}}",
     bestOfShort: "Bo{{bestOf}}",

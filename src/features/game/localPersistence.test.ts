@@ -46,45 +46,58 @@ function tap(game: LocalGame) {
 }
 
 describe("LocalGameRepository", () => {
-  it("holds an undoable abandon until it is forgotten, reports it then, and never if taken back", () => {
+  it("files a discarded game as unfinished and offers it back after a relaunch, until Undo or the offer ends", () => {
     const capture = jest.spyOn(analytics, "captureGame").mockImplementation(() => undefined)
-    const repository = new LocalGameRepository(new MemoryStorage())
-    repository.saveActiveGame(tap(makeGame()))
-    repository.discardActiveGame("game_menu", { undoable: true })
+    const storage = new MemoryStorage()
+    const repository = new LocalGameRepository(storage)
+    const started = tap(
+      createLocalGame({
+        now: 1,
+        startingLife: 20,
+        players: makeGame().players,
+        account: { ownerId: "owner-a", meSeat: 0 },
+      }),
+    )
+    repository.saveActiveGame(started)
+    repository.discardActiveGame("game_menu")
     expect(repository.loadActiveGame()).toBeNull()
-    expect(repository.recentlyAbandoned()).toBeDefined()
-    repository.takeBackAbandoned()
+    expect(repository.loadHistory()).toMatchObject([{ id: started.id, status: "abandoned" }])
+    expect(repository.loadHistory()[0].publish).toBeUndefined()
+    expect(repository.pendingPublishes("owner-a")).toEqual([])
+
+    const relaunched = new LocalGameRepository(storage)
+    expect(relaunched.recentlyDiscarded()?.id).toBe(started.id)
+    expect(relaunched.takeBackDiscarded()).toEqual(started)
+    expect(relaunched.loadHistory()).toEqual([])
+    expect(relaunched.loadHistoryDetail(started.id)).toBeNull()
+    expect(relaunched.recentlyDiscarded()).toBeUndefined()
     expect(capture).not.toHaveBeenCalled()
 
-    repository.saveActiveGame(tap(makeGame()))
-    repository.discardActiveGame("game_menu", { undoable: true })
-    expect(capture).not.toHaveBeenCalled()
-    repository.forgetAbandoned()
-    expect(repository.recentlyAbandoned()).toBeUndefined()
+    relaunched.saveActiveGame(started)
+    relaunched.discardActiveGame("stale_game_prompt")
+    relaunched.forgetDiscarded()
+    expect(relaunched.recentlyDiscarded()).toBeUndefined()
+    expect(relaunched.loadHistory()).toMatchObject([{ id: started.id, status: "abandoned" }])
     expect(capture).toHaveBeenCalledTimes(1)
-    expect(capture).toHaveBeenCalledWith("game_abandoned", expect.anything(), "local", "game_menu")
-
-    repository.saveActiveGame(makeGame())
-    repository.discardActiveGame("game_menu", { undoable: true })
-    expect(repository.recentlyAbandoned()).toBeUndefined()
-    capture.mockRestore()
-  })
-
-  it("reports a started game the player throws away, but not an untouched board", () => {
-    const capture = jest.spyOn(analytics, "captureGame").mockImplementation(() => undefined)
-    const repository = new LocalGameRepository(new MemoryStorage())
-    repository.saveActiveGame(makeGame())
-    repository.discardActiveGame("new_game_prompt")
-    expect(capture).not.toHaveBeenCalled()
-    repository.saveActiveGame(tap(makeGame()))
-    repository.discardActiveGame("stale_game_prompt")
-    expect(repository.loadActiveGame()).toBeNull()
     expect(capture).toHaveBeenCalledWith(
       "game_abandoned",
       expect.objectContaining({ shape: expect.objectContaining({ change_count: 1 }) }),
       "local",
       "stale_game_prompt",
     )
+    capture.mockRestore()
+  })
+
+  it("drops an untouched board without history, an offer, or a report", () => {
+    const capture = jest.spyOn(analytics, "captureGame").mockImplementation(() => undefined)
+    const repository = new LocalGameRepository(new MemoryStorage())
+    repository.saveActiveGame(makeGame())
+    repository.discardActiveGame("new_game_prompt")
+    repository.forgetDiscarded()
+    expect(repository.loadActiveGame()).toBeNull()
+    expect(repository.loadHistory()).toEqual([])
+    expect(repository.recentlyDiscarded()).toBeUndefined()
+    expect(capture).not.toHaveBeenCalled()
     capture.mockRestore()
   })
 

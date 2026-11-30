@@ -24,14 +24,14 @@ export function LocalGameEndDialog({
   singleWinner = false,
   onClose,
   onEnd,
-  onAbandon,
+  onDiscard,
 }: {
   game: LocalGame
   origin?: DialogOrigin
   singleWinner?: boolean
   onClose: () => void
   onEnd: (result: LocalGameResult) => void
-  onAbandon?: () => void
+  onDiscard?: () => void
 }) {
   const {
     themed,
@@ -131,11 +131,11 @@ export function LocalGameEndDialog({
       </ScrollView>
       {error ? <AlertNote text={error} /> : null}
       <Button
-        testID="abandon-game-button"
-        tx="board:endGame.abandon"
-        disabled={!onAbandon}
+        testID="discard-game-button"
+        tx="board:endGame.discard"
+        disabled={!onDiscard}
         style={themed($wideAction)}
-        onPress={() => onAbandon && finish(onAbandon)}
+        onPress={() => onDiscard && finish(onDiscard)}
       />
       <View style={themed($dialogActions)}>
         <Button
@@ -146,7 +146,7 @@ export function LocalGameEndDialog({
         />
         <Button
           testID="confirm-end-game-button"
-          tx="board:endGame.end"
+          tx="board:endGame.finish"
           disabled={!endResultSelected}
           preset="primary"
           style={themed($dialogAction)}
