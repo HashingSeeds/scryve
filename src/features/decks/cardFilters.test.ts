@@ -1,4 +1,10 @@
-import { cardOptions, filterGroups, filterTerms, matchesCardFilters } from "./cardFilters"
+import {
+  cardOptions,
+  filterGroups,
+  filterTerms,
+  matchesCardFilters,
+  readFilterTerm,
+} from "./cardFilters"
 import { SCRYFALL_SOURCE } from "./cardSources"
 import { MAGIC_CARD_FILTERS } from "../../../convex/lib/systems"
 
@@ -61,6 +67,7 @@ test("filters sharing a group show under the group's heading", () => {
     ["Power", ["power"]],
     ["Toughness", ["toughness"]],
     ["Keywords", ["keyword"]],
+    ["Price", ["price"]],
   ])
 })
 
@@ -86,4 +93,32 @@ test("a mana cost matches cards with at least that many of each plain symbol", (
   expect(matches("{B}{R/G}{R}{R}")).toBe(false)
   expect(matches("{1}{R}{R} // {B}{R}")).toBe(false)
   expect(matches("{1}{U} // {B}{R}{R}{R}")).toBe(true)
+})
+
+test("an owned card's price matches a price bound, and a card without one matches none", () => {
+  const matches = (usd: number | undefined, price: string[]) =>
+    matchesCardFilters(SCRYFALL_SOURCE, { usd }, MAGIC_CARD_FILTERS, { price })
+  expect(matches(4.5, ["<=5"])).toBe(true)
+  expect(matches(4.5, [">=5"])).toBe(false)
+  expect(matches(undefined, ["<=5"])).toBe(false)
+})
+
+test.each([
+  ["usd<=2.50", "<=", "2.50", ["<=2.5"]],
+  ["usd<5", "<", "5", ["<=4.99"]],
+  ["usd>20", ">", "20", [">=20.01"]],
+  ["usd>99999.99", ">", "99999.99", [">=100000"]],
+  ["usd>999999.99", ">", "999999.99", undefined],
+  ["usd<=1000000", "<=", "1000000", undefined],
+  ["usd<0", "<", "0", undefined],
+  ["mv<3", "<", "3", undefined],
+])("reads %s into the sheet", (_term, operator, value, options) => {
+  const key = _term.startsWith("usd") ? "usd" : "mv"
+  const read = (term: { operator: string; value: string }) =>
+    readFilterTerm(SCRYFALL_SOURCE, MAGIC_CARD_FILTERS, { key, ...term }, () => [])
+  expect(read({ operator, value })?.options).toEqual(options)
+  if (!options) return
+  const [written] = filterTerms(SCRYFALL_SOURCE, MAGIC_CARD_FILTERS, { price: options })
+  const [, again, bound] = /^usd(<=|>=)(.+)$/.exec(written ?? "") ?? []
+  expect(read({ operator: again ?? "", value: bound ?? "" })?.options).toEqual(options)
 })

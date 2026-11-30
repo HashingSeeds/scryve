@@ -170,6 +170,7 @@ export default {
     manaValue: "मैना वैल्यू",
     manaCost: "शामिल",
     keyword: "कीवर्ड",
+    price: "कीमत",
     power: "पावर",
     toughness: "टफ़नेस",
   },

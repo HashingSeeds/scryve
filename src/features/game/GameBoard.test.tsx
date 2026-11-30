@@ -69,6 +69,28 @@ describe("GameBoard chrome", () => {
     expect(screen.queryByTestId("game-sheet")).toBeNull()
   })
 
+  it("joins or hosts a connected game from the Game sheet or the search", () => {
+    const onJoin = jest.fn()
+    const onHost = jest.fn()
+    renderBoard({
+      game: { turnsStore: new LocalGameRepository(new MemoryStorage()), onJoin, onHost },
+    })
+    openMenu()
+    fireEvent.press(screen.getByTestId("setup-button"))
+    fireEvent.press(screen.getByTestId("game-sheet-join"))
+    expect(onJoin).toHaveBeenCalledTimes(1)
+    expect(screen.queryByTestId("game-sheet")).toBeNull()
+    openMenu()
+    fireEvent.press(screen.getByTestId("setup-button"))
+    fireEvent.press(screen.getByTestId("game-sheet-host"))
+    expect(onHost).toHaveBeenCalledTimes(1)
+
+    openMenu()
+    fireEvent.changeText(screen.getByTestId("board-search-field"), "code")
+    fireEvent.press(screen.getByTestId("board-search-row-screen:join"))
+    expect(onJoin).toHaveBeenCalledTimes(2)
+  })
+
   it("leaves the menu shut while an attack is open, so only its check ends it", () => {
     renderBoard({ attack: { armedPlayerId: asPlayerId("player-1") } })
     openMenu()

@@ -445,9 +445,10 @@ function NewGameForm({
     connectedMode || !onResumeConnected ? undefined : connectedGames.find((game) => game.isHost)
   /** Only a running local game can be handed to the server; a connected one is already there. */
   const canConnectLocal = Boolean(localConnect) && !connectedMode && localGameBlocksStart
-  const footerRow =
-    (canConnectLocal || Boolean(localMatchEnd)) && fontScale <= FOOTER_ROW_MAX_FONT_SCALE
   const joinInFooter = connectedMode && Boolean(onJoin)
+  const footerRow =
+    (canConnectLocal || Boolean(localMatchEnd) || joinInFooter) &&
+    fontScale <= FOOTER_ROW_MAX_FONT_SCALE
   // why: a running game sits behind setup, so back names it and returns to it. Setup opens over the local board, so plain back reaches a local game.
   const resumeConnected =
     localGame || !onResumeConnected
@@ -824,6 +825,22 @@ function NewGameForm({
           backgroundColor={colors.surface}
           contentContainerStyle={themed($form)}
         >
+          {/* why: where the game runs is the first connected choice, so it shows without scrolling on a small phone. */}
+          {connectedMode && onNearby ? (
+            <View style={themed($section)}>
+              <Text tx="play:newGame.hostOn" preset="subheading" accessibilityRole="header" />
+              <SegmentedControl
+                testID="host-on"
+                accessibilityLabel={translate("play:newGame.hostOn")}
+                segments={[
+                  { id: "cloud", label: translate("play:newGame.cloud") },
+                  { id: "nearby", label: translate("play:newGame.nearby") },
+                ]}
+                selectedId={draft.hostOn}
+                onSelect={(value) => set({ hostOn: value === "nearby" ? "nearby" : "cloud" })}
+              />
+            </View>
+          ) : null}
           <GameSetupFields
             draft={draft}
             setup={setup}
@@ -851,21 +868,6 @@ function NewGameForm({
             onOpenOptions={openOptions}
           />
 
-          {connectedMode && onNearby ? (
-            <View style={themed($section)}>
-              <Text tx="play:newGame.hostOn" preset="subheading" accessibilityRole="header" />
-              <SegmentedControl
-                testID="host-on"
-                accessibilityLabel={translate("play:newGame.hostOn")}
-                segments={[
-                  { id: "cloud", label: translate("play:newGame.cloud") },
-                  { id: "nearby", label: translate("play:newGame.nearby") },
-                ]}
-                selectedId={draft.hostOn}
-                onSelect={(value) => set({ hostOn: value === "nearby" ? "nearby" : "cloud" })}
-              />
-            </View>
-          ) : null}
           {hostedResumable ? (
             <View style={themed($section)}>
               <Button
@@ -954,7 +956,7 @@ function NewGameForm({
             </PlayerNames>
           ) : null}
         </Screen>
-        <BottomActionBar endsWithLink={Boolean(statusText || joinInFooter)} style={themed($footer)}>
+        <BottomActionBar endsWithLink={Boolean(statusText)} style={themed($footer)}>
           <View style={themed($footerContent)}>
             <View style={themed(footerRow ? $footerActions : $footerStack)}>
               <Button
@@ -1027,6 +1029,15 @@ function NewGameForm({
                   onPress={() => setEndingMatch(true)}
                 />
               ) : null}
+              {joinInFooter ? (
+                <Button
+                  testID="join-with-code-button"
+                  tx="play:newGame.joinWithCode"
+                  TextProps={$footerButtonText}
+                  style={footerRow ? themed($footerAction) : undefined}
+                  onPress={onJoin}
+                />
+              ) : null}
               {canConnectLocal ? (
                 <Button
                   testID="connect-local-button"
@@ -1041,59 +1052,41 @@ function NewGameForm({
                 />
               ) : null}
             </View>
-            {joinInFooter || statusText ? (
+            {statusText ? (
               <View style={themed($secondaryRow)}>
-                {joinInFooter ? (
-                  <TouchableOpacity
-                    testID="join-with-code-button"
-                    accessibilityRole="button"
-                    style={[themed($statusRow), themed($resumeAction)]}
-                    onPress={onJoin}
-                  >
-                    <Text
-                      tx="play:newGame.joinWithCode"
-                      size="xs"
-                      numberOfLines={1}
-                      maxFontSizeMultiplier={FOOTER_MAX_FONT_SCALE}
-                      style={themed($resumeText)}
-                    />
-                  </TouchableOpacity>
-                ) : null}
-                {statusText ? (
-                  <TouchableOpacity
-                    testID="setup-status"
-                    accessibilityRole={hasStatusDetails ? "button" : "text"}
-                    accessibilityLabel={statusText}
-                    accessibilityHint={
-                      statusResumesMatch
-                        ? translate("play:newGame.continueMatchHint")
-                        : hasStatusDetails
-                          ? translate("play:newGame.statusDetailsHint")
-                          : undefined
-                    }
-                    disabled={!hasStatusDetails}
-                    style={[
-                      themed($statusRow),
+                <TouchableOpacity
+                  testID="setup-status"
+                  accessibilityRole={hasStatusDetails ? "button" : "text"}
+                  accessibilityLabel={statusText}
+                  accessibilityHint={
+                    statusResumesMatch
+                      ? translate("play:newGame.continueMatchHint")
+                      : hasStatusDetails
+                        ? translate("play:newGame.statusDetailsHint")
+                        : undefined
+                  }
+                  disabled={!hasStatusDetails}
+                  style={[
+                    themed($statusRow),
+                    statusResumesMatch || (connectedMode && hasStatusDetails)
+                      ? themed($resumeAction)
+                      : $styles.flex1,
+                  ]}
+                  onPress={statusResumesMatch ? onResumeLocal : () => setShowStatus(true)}
+                >
+                  <Text
+                    accessibilityLiveRegion="polite"
+                    size="xs"
+                    numberOfLines={1}
+                    maxFontSizeMultiplier={FOOTER_MAX_FONT_SCALE}
+                    text={statusText}
+                    style={themed(
                       statusResumesMatch || (connectedMode && hasStatusDetails)
-                        ? themed($resumeAction)
-                        : $styles.flex1,
-                    ]}
-                    onPress={statusResumesMatch ? onResumeLocal : () => setShowStatus(true)}
-                  >
-                    <Text
-                      accessibilityLiveRegion="polite"
-                      size="xs"
-                      numberOfLines={1}
-                      maxFontSizeMultiplier={FOOTER_MAX_FONT_SCALE}
-                      text={statusText}
-                      style={themed(
-                        statusResumesMatch || (connectedMode && hasStatusDetails)
-                          ? $resumeText
-                          : $statusText,
-                      )}
-                    />
-                  </TouchableOpacity>
-                ) : null}
+                        ? $resumeText
+                        : $statusText,
+                    )}
+                  />
+                </TouchableOpacity>
               </View>
             ) : null}
           </View>

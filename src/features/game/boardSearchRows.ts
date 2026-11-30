@@ -5,7 +5,8 @@ import { translate } from "@/i18n/translate"
 import type { LocalCard } from "../../../convex/lib/localCards"
 
 export type BoardSearchTab = "all" | "cards" | "rules" | "settings"
-export type BoardScreen = "history" | "account" | "settings" | "events" | "support" | "decks"
+export type BoardScreen =
+  "history" | "account" | "settings" | "events" | "support" | "decks" | "join" | "host"
 
 export type BoardSearchTarget =
   | { kind: "card"; card: LocalCard }
@@ -44,7 +45,14 @@ const SCREEN_ICONS = {
   events: "events",
   support: "support",
   decks: "decks",
+  join: "nearby",
+  host: "plus",
 } as const satisfies Record<BoardScreen, IconTypes>
+
+const findsScreen = (screen: BoardScreen, label: string, needle: string) =>
+  label.toLowerCase().startsWith(needle) ||
+  ((screen === "join" || screen === "host") &&
+    ` ${translate(`board:search.words.${screen}`).toLowerCase()}`.includes(` ${needle}`))
 
 /** why: the search's sources run as hooks, so they arrive already searched; this decides which show, in what order, and how many. */
 export function boardSearchRows({
@@ -155,7 +163,7 @@ export function boardSearchRows({
   if (tab === "all")
     rows.push(
       ...screens
-        .filter(({ label }) => label.toLowerCase().startsWith(needle))
+        .filter(({ screen, label }) => findsScreen(screen, label, needle))
         .map(({ screen, label }): BoardSearchRow => ({
           key: `screen:${screen}`,
           tag: "goTo",

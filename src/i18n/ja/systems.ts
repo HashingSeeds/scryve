@@ -170,6 +170,7 @@ export default {
     manaValue: "マナ総量",
     manaCost: "含む",
     keyword: "キーワード",
+    price: "価格",
     power: "パワー",
     toughness: "タフネス",
   },

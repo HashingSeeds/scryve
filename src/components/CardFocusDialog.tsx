@@ -75,6 +75,7 @@ export interface CardFocusDialogProps {
   onIncrement?: () => void
   onDecrement?: () => void
   onSetCommander?: (color?: CommanderColor) => void
+  onAdd?: () => string | undefined
   onChangePrinting?: () => void
   onOpenRule?: (id: string) => void
   visible: boolean
@@ -143,6 +144,7 @@ export function CardFocusDialog({
   onIncrement,
   onDecrement,
   onSetCommander,
+  onAdd,
   onChangePrinting,
   onOpenRule,
   visible,
@@ -152,6 +154,7 @@ export function CardFocusDialog({
   const { themed } = useAppTheme()
   const [commanderColor, setCommanderColor] = useState(card.commanderColor)
   const [faceIndex, setFaceIndex] = useState(0)
+  const [addError, setAddError] = useState<string>()
   const [glossary, setGlossary] = useState<{ define: (name: string) => KeywordRule | undefined }>()
   const [keyword, setKeyword] = useState<{ name: string; anchor?: KeywordAnchor }>()
   const scroll = useRef<ScrollView>(null)
@@ -236,6 +239,7 @@ export function CardFocusDialog({
       onClose={onClose}
       onDismissed={onDismissed}
       size="full"
+      expanded
       testID="card-focus-dialog"
     >
       <View style={themed($header)}>
@@ -389,6 +393,16 @@ export function CardFocusDialog({
           />
         </View>
       ) : null}
+      {onAdd ? (
+        <View style={themed($details)}>
+          {addError ? <AlertNote text={addError} /> : null}
+          <Button
+            testID="card-focus-add"
+            tx="decks:cardFocus.addToDeck"
+            onPress={() => setAddError(onAdd())}
+          />
+        </View>
+      ) : null}
       {showQuantity ? (
         <View testID="card-focus-quantity" style={themed($quantityRow)}>
           <Text
@@ -436,8 +450,8 @@ const $header: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
   borderBottomColor: colors.separator,
 })
 const $cardImage: ImageStyle = {
-  width: "52%",
-  maxWidth: 180,
+  width: "100%",
+  maxWidth: 420,
   alignSelf: "center",
   aspectRatio: CARD_ASPECT_RATIO,
 }

@@ -1,6 +1,6 @@
 import { type ComponentRef, useDeferredValue, useEffect, useMemo, useRef, useState } from "react"
 import type { TextStyle, ViewStyle } from "react-native"
-import { Keyboard, Pressable, ScrollView, useWindowDimensions, View } from "react-native"
+import { Keyboard, Platform, Pressable, ScrollView, useWindowDimensions, View } from "react-native"
 import { useKeyboardState } from "react-native-keyboard-controller"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 
@@ -58,9 +58,12 @@ const SCREENS = [
   "events",
   "support",
   "decks",
+  "join",
+  "host",
 ] as const satisfies readonly BoardScreen[]
 const MIN_QUERY = 2
 const TAB_HEIGHT = 40
+const FIELD_HEIGHT = 46
 // why: the tabs draw at 40pt, so the slop keeps a 44pt target.
 const TAB_SLOP = { top: 2, bottom: 2, left: 8, right: 8 }
 const ROW_GLYPH = 20
@@ -180,6 +183,14 @@ export function BoardSearch({
     }
   }
 
+  const searching = focused || query.trim() !== ""
+  const cancel = () => {
+    field.current?.blur()
+    Keyboard.dismiss()
+    setTab("all")
+    update({ focused: false, query: "" })
+  }
+
   const chooseTab = (next: BoardSearchTab) => {
     setTab(next)
     field.current?.focus()
@@ -198,24 +209,49 @@ export function BoardSearch({
           testID="board-search-header"
           onLayout={(event) => setHeaderHeight(event.nativeEvent.layout.height)}
         >
-          <TextField
-            ref={field}
-            testID="board-search-field"
-            accessibilityLabel={translate(`board:search.placeholder.${tab}`)}
-            placeholder={translate(`board:search.placeholder.${tab}`)}
-            placeholderTextColor={colors.board.muted}
-            value={query}
-            onChangeText={(text) => update({ query: text })}
-            onFocus={() => update({ focused: true })}
-            onBlur={() => update({ focused: false })}
-            autoCorrect={false}
-            autoCapitalize="none"
-            returnKeyType="search"
-            clearable
-            LeftAccessory={SearchGlyph}
-            inputWrapperStyle={$field}
-            style={themed($input)}
-          />
+          <View style={$fieldRow}>
+            <TextField
+              ref={field}
+              testID="board-search-field"
+              accessibilityLabel={translate(`board:search.placeholder.${tab}`)}
+              placeholder={translate(`board:search.placeholder.${tab}`)}
+              placeholderTextColor={colors.board.muted}
+              value={query}
+              onChangeText={(text) => update({ query: text })}
+              onFocus={() => update({ focused: true })}
+              onBlur={() => update({ focused: false })}
+              autoCorrect={false}
+              autoCapitalize="none"
+              returnKeyType="search"
+              clearable
+              LeftAccessory={SearchGlyph}
+              inputWrapperStyle={$field}
+              containerStyle={$fieldSlot}
+              style={themed($input)}
+            />
+            {searching ? (
+              <Pressable
+                testID="board-search-cancel"
+                accessibilityRole="button"
+                style={({ pressed }) => [themed($cancel), pressed && $pressed]}
+                onPress={cancel}
+                // why: a web mouse-down would blur an empty field first, which hides Cancel before its click lands.
+                {...(Platform.OS === "web"
+                  ? {
+                      onMouseDown: (event: { preventDefault: () => void }) =>
+                        event.preventDefault(),
+                    }
+                  : {})}
+              >
+                <Text
+                  tx="common:cancel"
+                  size="sm"
+                  weight="semiBold"
+                  style={{ color: colors.board.accent }}
+                />
+              </Pressable>
+            ) : null}
+          </View>
           <View style={themed($tabs)}>
             {TABS.filter((each) =>
               each === "cards" ? hasCards : each === "rules" ? rules : true,
@@ -407,6 +443,8 @@ function screenLabelsFor(accountEntry: AccountEntry): Record<BoardScreen, string
     events: translate("events:title"),
     support: translate("common:appMenu.support"),
     decks: translate("common:appNavigation.decks"),
+    join: translate("board:gameSheet.join"),
+    host: translate("board:gameSheet.host"),
   }
 }
 
@@ -490,13 +528,24 @@ const $box: ThemedStyle<ViewStyle> = ({ colors }) => ({
   backgroundColor: colors.board.field,
   overflow: "hidden",
 })
+const $fieldRow: ViewStyle = { flexDirection: "row", alignItems: "center" }
+const $fieldSlot: ViewStyle = { flex: 1 }
+// why: Cancel sits inside the box, so the box keeps its width when searching starts.
+const $cancel: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
+  alignSelf: "stretch",
+  justifyContent: "center",
+  paddingHorizontal: spacing.sm,
+  borderStartWidth: 1,
+  borderStartColor: colors.board.divider,
+})
 const $field: ViewStyle = {
-  minHeight: 46,
+  minHeight: FIELD_HEIGHT,
   borderWidth: 0,
   borderRadius: 0,
   backgroundColor: "transparent",
 }
-const $input: ThemedStyle<TextStyle> = ({ colors }) => ({ color: colors.board.text })
+// why: a web input keeps an intrinsic minimum width, which would push the clear X past the box beside Cancel.
+const $input: ThemedStyle<TextStyle> = ({ colors }) => ({ minWidth: 0, color: colors.board.text })
 const $tabs: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
   flexDirection: "row",
   gap: spacing.md,

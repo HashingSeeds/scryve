@@ -784,7 +784,7 @@ describe("CurrentGameScreen", () => {
     await waitFor(() => expect(repository.loadActiveGame()?.layout).toBe("tabletop"))
   })
 
-  it("starts a rematch for the same table when a game ends", () => {
+  it("opens the summary and leaves a rematch for the same table when a game ends", () => {
     const repository = new LocalGameRepository(new MemoryStorage())
     const initial = game()
     repository.saveActiveGame(initial)
@@ -813,43 +813,7 @@ describe("CurrentGameScreen", () => {
     expect(view.getByTestId("player-name-seat-1")).toHaveTextContent("Ada")
     expect(view.getByTestId("life-total-seat-1").props.children).toBe("2")
 
-    fireEvent.press(view.getByTestId("game-saved-summary-button"))
     expect(onViewSummary).toHaveBeenCalledWith(initial.id)
-    expect(view.queryByTestId("game-saved-toast")).toBeNull()
-  })
-
-  it("gives each saved game its own Summary toast timer", () => {
-    jest.useFakeTimers()
-    const repository = new LocalGameRepository(new MemoryStorage())
-    const initial = game()
-    repository.saveActiveGame(initial)
-    const onViewSummary = jest.fn()
-    const view = render(
-      <ThemeProvider initialContext="light">
-        <CurrentGameScreen
-          initialGame={initial}
-          repository={repository}
-          onViewSummary={onViewSummary}
-        />
-      </ThemeProvider>,
-    )
-    const endGame = () => {
-      fireEvent.press(view.getByTestId("life-seat-1-1"))
-      fireEvent.press(view.getByTestId("game-menu-button"))
-      fireEvent.press(view.getByTestId("end-game-button"))
-      fireEvent.press(view.getByTestId("end-game-winner-0"))
-      fireEvent.press(view.getByTestId("confirm-end-game-button"))
-    }
-
-    endGame()
-    act(() => jest.advanceTimersByTime(4_000))
-    const second = repository.loadActiveGame()
-    endGame()
-    act(() => jest.advanceTimersByTime(4_000))
-
-    fireEvent.press(view.getByTestId("game-saved-summary-button"))
-    expect(onViewSummary).toHaveBeenCalledWith(second?.id)
-    jest.useRealTimers()
   })
 
   it("starts the rematch in memory and says once that it can't be saved", () => {
@@ -1056,6 +1020,57 @@ describe("CurrentGameScreen", () => {
         winnerPlayerIds: [initial.players[1].id],
       })
     })
+  })
+
+  it("says who wins once every other seat is out, until one comes back or it is closed while the standing stays put", async () => {
+    const repository = new LocalGameRepository(new MemoryStorage())
+    const initial = game(3)
+    repository.saveActiveGame(initial)
+    const onViewSummary = jest.fn()
+    const view = render(
+      <ThemeProvider initialContext="light">
+        <CurrentGameScreen
+          initialGame={initial}
+          repository={repository}
+          onViewSummary={onViewSummary}
+        />
+      </ThemeProvider>,
+    )
+    const knockOut = (seat: number) => {
+      fireEvent.press(view.getByTestId(`life-seat-${seat}--1`))
+      fireEvent.press(view.getByTestId(`life-seat-${seat}--1`))
+    }
+
+    knockOut(1)
+    expect(view.queryByTestId("game-standing-toast")).toBeNull()
+    knockOut(2)
+    expect(within(view.getByTestId("game-standing-toast")).getByText("Katherine wins")).toBeTruthy()
+
+    fireEvent.press(view.getByTestId("life-seat-2-1"))
+    expect(view.queryByTestId("game-standing-toast")).toBeNull()
+    fireEvent.press(view.getByTestId("life-seat-2--1"))
+    fireEvent.press(view.getByTestId("game-standing-toast-close"))
+    expect(view.queryByTestId("game-standing-toast")).toBeNull()
+    fireEvent.press(view.getByTestId("life-seat-3--1"))
+    expect(view.queryByTestId("game-standing-toast")).toBeNull()
+
+    fireEvent.press(view.getByTestId("life-seat-2-1"))
+    fireEvent.press(view.getByTestId("life-seat-2--1"))
+    expect(within(view.getByTestId("game-standing-toast")).getByText("Katherine wins")).toBeTruthy()
+    fireEvent.press(view.getByTestId("life-seat-1-1"))
+    fireEvent.press(view.getByTestId("life-seat-3--1"))
+    expect(within(view.getByTestId("game-standing-toast")).getByText("Ada wins")).toBeTruthy()
+    fireEvent.press(view.getByTestId("game-standing-end-button"))
+    expect(view.getByTestId("end-game-winner-0").props.accessibilityState.selected).toBe(true)
+    fireEvent.press(view.getByTestId("confirm-end-game-button"))
+
+    await waitFor(() => {
+      expect(repository.loadHistory()[0].result).toEqual({
+        kind: "win",
+        winnerPlayerIds: [initial.players[0].id],
+      })
+    })
+    expect(onViewSummary).toHaveBeenCalledWith(initial.id)
   })
 
   it("records a draw and drops any picked winner", async () => {

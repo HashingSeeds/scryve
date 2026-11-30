@@ -273,11 +273,14 @@ export default {
   },
   savedToast: {
     gameSaved: "تم حفظ المباراة",
-    matchSaved: "تم حفظ المواجهة",
     summary: "الملخص",
   },
   abandonedToast: {
     message: "تم إبطال المباراة",
+  },
+  standingToast: {
+    wins: "الفوز: {{name}}",
+    teamWins: "الفوز: {{name}}",
   },
   saveFailed: {
     title: "تعذّر حفظ هذه المباراة",
@@ -664,9 +667,15 @@ export default {
     off: "متوقف",
     players: "اللاعبون",
     startingCounter: "القيمة الابتدائية: {{counter}}",
+    words: {
+      join: "انضمام رمز متصل شبكة محلية دخول",
+      host: "استضافة متصل شبكة محلية إنشاء",
+    },
   },
   gameSheet: {
     newGame: "ابدأ مباراة جديدة",
+    join: "الانضمام إلى مباراة",
+    host: "استضافة مباراة متصلة",
     close: "أغلق خيارات المباراة",
   },
   turn: {

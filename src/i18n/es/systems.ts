@@ -170,6 +170,7 @@ export default {
     manaValue: "Valor de maná",
     manaCost: "Incluye",
     keyword: "Palabras clave",
+    price: "Precio",
     power: "Fuerza",
     toughness: "Resistencia",
   },

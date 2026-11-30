@@ -263,11 +263,14 @@ export default {
   },
   savedToast: {
     gameSaved: "Partida guardada",
-    matchSaved: "Encuentro guardado",
     summary: "Resumen",
   },
   abandonedToast: {
     message: "Partida anulada",
+  },
+  standingToast: {
+    wins: "Victoria de {{name}}",
+    teamWins: "Victoria de {{name}}",
   },
   saveFailed: {
     title: "No se puede guardar esta partida",
@@ -616,9 +619,15 @@ export default {
     off: "No",
     players: "Jugadores",
     startingCounter: "{{counter}} al inicio",
+    words: {
+      join: "unirse unirme código online en línea cercana cercanas",
+      host: "crear anfitrión online en línea cercana cercanas",
+    },
   },
   gameSheet: {
     newGame: "Empezar partida nueva",
+    join: "Unirse a una partida",
+    host: "Crear partida conectada",
     close: "Cerrar opciones de la partida",
   },
   turn: {
