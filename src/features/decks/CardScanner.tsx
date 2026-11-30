@@ -282,7 +282,7 @@ export function CardScanner({
     evidence: PrintingEvidence
     acceptedAt: number
   }>(undefined)
-  const rejectedBySetLock = useRef(false)
+  const rejectedBySetLock = useRef<string>(undefined)
   const waiting = useRef<ScannedCard[]>([])
   const batchTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const lookups = useRef(new Map<number, Promise<ScannedCardAdd>>())
@@ -772,12 +772,13 @@ export function CardScanner({
     printingInFrame.current = resolved.printing?.printingId
     recentSeenAtByName.current.set(match.name, Date.now())
     setAcceptedToken((token) => token + 1)
+    // why: the card counts as in the deck from here, before add() puts it in addedRef.
     setStatus(singleton && !BASIC_LANDS.has(match.name) ? { alreadyInDeck: match.name } : "same")
     const alternates = closestNamesFromCardTop(nameIndex, rowsFromCardTop, ALTERNATE_COUNT + 1)
       .filter((name) => name !== match.name)
       .slice(0, ALTERNATE_COUNT)
     if (lockedSet && !resolved.printing) {
-      rejectedBySetLock.current = true
+      rejectedBySetLock.current = match.name
       session.current.skipped += 1
       scanHaptic("skipped")
       setStatus({
@@ -785,7 +786,7 @@ export function CardScanner({
       })
       return
     }
-    rejectedBySetLock.current = false
+    rejectedBySetLock.current = undefined
     accept(
       {
         ...match,
@@ -820,6 +821,13 @@ export function CardScanner({
   }
 
   function heldCardStatus(name: string): ScanStatus {
+    if (rejectedBySetLock.current === name)
+      return {
+        error: translate("decks:cardScan.notInLockedSet", {
+          card: name,
+          set: setLock.trim().toUpperCase(),
+        }),
+      }
     return inDeckAlready(name) ? { alreadyInDeck: name } : "same"
   }
 
@@ -1379,7 +1387,7 @@ export function CardScanner({
                   printingInFrame.current = undefined
                   candidateName.current = undefined
                   recentVotes.current = []
-                  rejectedBySetLock.current = false
+                  rejectedBySetLock.current = undefined
                 }
                 setSetLockOpen(false)
               }}
@@ -1396,7 +1404,7 @@ export function CardScanner({
                     printingInFrame.current = undefined
                     candidateName.current = undefined
                     recentVotes.current = []
-                    rejectedBySetLock.current = false
+                    rejectedBySetLock.current = undefined
                   }
                   setSetLockOpen(false)
                 }}

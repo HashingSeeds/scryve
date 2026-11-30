@@ -266,6 +266,9 @@ test("a card back in view after a set-lock warning gets its own prompt", () => {
   show("Sol Ring")
   show("Sol Ring")
   expect(view.getByText("Same card. Tap to add another.")).toBeTruthy()
+  show("Arcane Signet")
+  show("Arcane Signet")
+  expect(view.getByText("Arcane Signet isn't in FDN.")).toBeTruthy()
 })
 
 test("a card already in a Commander deck says so instead of offering another copy", () => {
