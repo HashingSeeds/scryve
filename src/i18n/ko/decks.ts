@@ -384,7 +384,6 @@ export default {
     steady: "움직이지 마세요",
     unsure: "어떤 카드인지 알 수 없습니다. 카드를 평평하게 들고 다시 시도하세요.",
     same: "같은 카드입니다. 탭하여 한 장 더 추가하세요.",
-    addAnother: "한 장 더 추가",
     failed: "카드를 읽지 못했습니다. 다시 시도하세요.",
     empty: "스캔한 카드는 덱에 추가되어 여기에 표시됩니다.",
     addedCount_other: "{{count}}장 추가됨",

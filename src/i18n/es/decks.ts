@@ -410,7 +410,6 @@ export default {
     steady: "No la muevas",
     unsure: "No se pudo saber qué carta es. Colócala plana e inténtalo de nuevo.",
     same: "Misma carta. Toca para agregar otra.",
-    addAnother: "Agregar otra copia",
     failed: "No se pudo leer la carta. Inténtalo de nuevo.",
     empty: "Las cartas escaneadas se agregan al mazo y aparecen aquí.",
     addedCount_one: "Agregadas: {{count}}",

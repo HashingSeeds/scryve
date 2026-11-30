@@ -415,7 +415,6 @@ export default {
     steady: "Ne bougez pas",
     unsure: "Impossible d’identifier cette carte. Tenez-la à plat et réessayez.",
     same: "Même carte. Touchez pour en ajouter une autre.",
-    addAnother: "Ajouter un autre exemplaire",
     failed: "Impossible de lire la carte. Réessayez.",
     empty: "Les cartes scannées sont ajoutées au deck et s’affichent ici.",
     addedCount_one: "{{count}} carte ajoutée",

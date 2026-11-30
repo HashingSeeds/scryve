@@ -468,8 +468,6 @@ const decks = {
     unsure: "Couldn't tell which card this is. Hold it flat and try again.",
     // Camera prompt while the card that was just added is still in view.
     same: "Same card. Tap to add another.",
-    // Screen reader label for the camera area. Tapping it adds another copy of the card in view.
-    addAnother: "Add another copy",
     failed: "Could not read the card. Try again.",
     // Shown at the bottom of the scanner before any card has been added.
     empty: "Scanned cards are added to the deck and show here.",

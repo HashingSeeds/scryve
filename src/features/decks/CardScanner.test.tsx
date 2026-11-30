@@ -180,6 +180,31 @@ test("a tap right after a card is added does not add it again", async () => {
   }
 })
 
+test("the copy prompt shows as soon as a card is added, so glare right after keeps it", () => {
+  const { view } = renderScanner({ singleton: false })
+  show("Sol Ring")
+  show("Sol Ring")
+  show("Sl Rx")
+  expect(view.getByText("Same card. Tap to add another.")).toBeTruthy()
+})
+
+test("tapping the copy prompt adds another copy", async () => {
+  jest.useFakeTimers()
+  try {
+    const { view, addCards } = renderScanner({ singleton: false })
+    show("Sol Ring")
+    show("Sol Ring")
+    act(() => jest.advanceTimersByTime(400))
+    fireEvent.press(view.getByText("Same card. Tap to add another."))
+    show("Sol Ring")
+    show("Sol Ring")
+    await finish(view)
+    expect(addCards.mock.calls.flat(2)).toEqual(["Sol Ring", "Sol Ring"])
+  } finally {
+    jest.useRealTimers()
+  }
+})
+
 test("a card already in a Commander deck says so instead of offering another copy", () => {
   const { view } = renderScanner({ singleton: true, inDeck: { "Sol Ring": 1 } })
   show("Sol Ring")
@@ -285,8 +310,13 @@ test("a card whose add failed can be scanned again in a Commander deck", async (
       .mockResolvedValueOnce([{ error: "Couldn't add the scanned cards." }])
       .mockImplementation(async (names) => names.map(() => ({})))
     const { view } = renderScanner({ singleton: true, addCards })
-    scan("Sol Ring")
+    show("Sol Ring")
+    show("Sol Ring")
     await act(async () => jest.advanceTimersByTime(1500))
+    show("Sol Ring")
+    expect(view.getByText("Same card. Tap to add another.")).toBeTruthy()
+    show()
+    show()
     scan("Sol Ring")
     expect(view.queryByText("Sol Ring is already in the deck")).toBeNull()
     await act(async () => jest.advanceTimersByTime(1500))
@@ -551,6 +581,16 @@ test("blocks adding a card outside the locked set and allows re-arming identical
   fireEvent.changeText(view.getByTestId("card-scan-set-lock-input"), "FDN")
   fireEvent.press(view.getAllByText("Done").at(-1)!)
 
+  act(() =>
+    mockOnText?.({
+      nativeEvent: {
+        width: 960,
+        height: 1280,
+        lines: [{ text: "Sol Ring", x: 0, y: 0, width: 100, height: 20, angle: 0, confidence: 1 }],
+      },
+    }),
+  )
+  expect(view.getByText("Sol Ring isn't in FDN.")).toBeTruthy()
   act(() =>
     mockOnText?.({
       nativeEvent: {

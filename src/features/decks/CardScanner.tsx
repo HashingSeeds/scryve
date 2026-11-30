@@ -720,7 +720,7 @@ export function CardScanner({
       candidateBottomLines.current = []
       candidateFoilStar.current = false
       recentVotes.current = []
-      setStatus(sameCardStatus(match.name))
+      showSameCard(match.name)
       return
     }
     if (scanMode === "handheld") {
@@ -733,7 +733,7 @@ export function CardScanner({
         candidateBottomLines.current = []
         candidateFoilStar.current = false
         recentVotes.current = []
-        setStatus(sameCardStatus(match.name))
+        showSameCard(match.name)
         return
       }
     }
@@ -762,7 +762,7 @@ export function CardScanner({
     printingInFrame.current = resolved.printing?.printingId
     recentSeenAtByName.current.set(match.name, Date.now())
     setAcceptedToken((token) => token + 1)
-    setStatus("looking")
+    setStatus(singleton && !BASIC_LANDS.has(match.name) ? "looking" : "same")
     const alternates = closestNamesFromCardTop(nameIndex, rowsFromCardTop, ALTERNATE_COUNT + 1)
       .filter((name) => name !== match.name)
       .slice(0, ALTERNATE_COUNT)
@@ -795,8 +795,18 @@ export function CardScanner({
     )
   }
 
-  function sameCardStatus(name: string): ScanStatus {
-    return singleton && !BASIC_LANDS.has(name) ? { alreadyInDeck: name } : "same"
+  function inDeckAlready(name: string) {
+    return (
+      singleton &&
+      !BASIC_LANDS.has(name) &&
+      (copiesInDeck(name) > 0 ||
+        addedRef.current.some((scanned) => scanned.name === name && scanned.state !== "failed"))
+    )
+  }
+
+  function showSameCard(name: string) {
+    if (rejectedBySetLock.current) return
+    setStatus(inDeckAlready(name) ? { alreadyInDeck: name } : "same")
   }
 
   // why: holding the card that was just added reads as the same card, so another copy needs a tap.
@@ -823,15 +833,7 @@ export function CardScanner({
     card: Omit<ScannedCard, "id" | "state">,
     evidence: PrintingEvidence = "setAndNumber",
   ) {
-    if (
-      singleton &&
-      !BASIC_LANDS.has(card.name) &&
-      (copiesInDeck(card.name) > 0 ||
-        addedRef.current.some(
-          (scanned) => scanned.name === card.name && scanned.state !== "failed",
-        ))
-    )
-      return skip(card.name)
+    if (inDeckAlready(card.name)) return skip(card.name)
     add(card, evidence)
   }
 
@@ -987,14 +989,9 @@ export function CardScanner({
             />
             <Pressable
               testID="card-scan-add-another"
-              style={StyleSheet.absoluteFill}
-              accessibilityRole="button"
-              accessibilityLabel={translate("decks:cardScan.addAnother")}
-              onPress={addAnother}
-            />
-            <View
               style={$overlay}
-              pointerEvents="box-none"
+              accessible={false}
+              onPress={addAnother}
               accessibilityElementsHidden={reviewing}
               importantForAccessibility={reviewing ? "no-hide-descendants" : "auto"}
             >
@@ -1040,6 +1037,8 @@ export function CardScanner({
                 size="sm"
                 numberOfLines={2}
                 style={[$hint, { minHeight: 2 * $sizeStyles.sm.lineHeight * fontScale }]}
+                accessibilityRole={status === "same" ? "button" : undefined}
+                onPress={status === "same" ? addAnother : undefined}
                 text={statusText(status)}
               />
               <View
@@ -1187,7 +1186,7 @@ export function CardScanner({
                   ) : null}
                 </ScrollView>
               ) : null}
-            </View>
+            </Pressable>
             {showStats && lastPhoto ? <CardScanStats photo={lastPhoto} /> : null}
             {reviewing ? (
               <View style={[StyleSheet.absoluteFill, themed($review)]}>
