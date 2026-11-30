@@ -123,7 +123,7 @@ export function readFilterTerm(
   const range = fields.find((filter) => filter.options === "range")
   if (range) {
     const price = "price" in range && range.price
-    if (!(price ? /^\d{1,5}(\.\d{1,2})?$/ : /^\d{1,2}$/).test(value)) return undefined
+    if (!(price ? /^\d+(\.\d{1,2})?$/ : /^\d{1,2}$/).test(value)) return undefined
     // why: a price is in cents, so `usd<5` is `usd<=4.99`; the sheet keeps one inclusive comparison. No card costs under $0, so `usd<0` stays raw.
     const strict = price && (operator === "<" || operator === ">")
     const cents = Math.round(Number(value) * 100) + (operator === "<" ? -1 : 1)
