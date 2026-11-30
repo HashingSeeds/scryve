@@ -1,12 +1,5 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native"
+import { act, render, screen, waitFor } from "@testing-library/react-native"
 
-import {
-  applyGameCommand,
-  asDeviceId,
-  createLocalGame,
-  defaultCommandContext,
-} from "@/features/game/domain"
-import { localGameRepository } from "@/features/game/localPersistence"
 import { ThemeProvider } from "@/theme/context"
 
 import { NearbyGameList } from "./NearbyGameList"
@@ -52,41 +45,6 @@ describe("NearbyGameList", () => {
     await act(async () => {})
     expect(mockJoin).toHaveBeenCalledWith(host)
     expect(onJoin).toHaveBeenCalledTimes(1)
-  })
-
-  it("asks about a local game in play before joining, and joins once it is discarded", async () => {
-    mockAccess.mockResolvedValue("granted")
-    const host = { name: "Ana 1a2b", txt: { status: "lobby" } }
-    mockServices = [host]
-    const fresh = createLocalGame({
-      startingLife: 20,
-      players: [
-        { name: "Sam", color: "#000" },
-        { name: "Lee", color: "#111" },
-      ],
-    })
-    localGameRepository.saveActiveGame(
-      applyGameCommand(
-        fresh,
-        { type: "life.change", playerId: fresh.players[0].id, delta: -1 },
-        defaultCommandContext(asDeviceId("device")),
-      ),
-    )
-    const onJoin = jest.fn()
-    try {
-      renderList({ onJoin })
-      await act(async () => {})
-      fireEvent.press(screen.getByText("Join Ana 1a2b"))
-      expect(screen.getByText("Finish current game?")).toBeTruthy()
-      expect(mockJoin).not.toHaveBeenCalled()
-
-      fireEvent.press(screen.getByTestId("discard-game-button"))
-      expect(mockJoin).toHaveBeenCalledWith(host)
-      expect(onJoin).toHaveBeenCalledTimes(1)
-    } finally {
-      localGameRepository.restoreDiscarded()
-      localGameRepository.clearActiveGame()
-    }
   })
 
   it("lists open tables but not finished ones, which only wait for their own players", async () => {

@@ -1,14 +1,12 @@
-import { useCallback, useEffect, useState } from "react"
+import { useEffect, useState } from "react"
 import type { ViewStyle } from "react-native"
 import { View } from "react-native"
-import type { Service } from "react-native-zeroconf"
 
 import { AlertNote } from "@/components/AlertNote"
 import { Button } from "@/components/Button"
 import { Text } from "@/components/Text"
 import { TextField } from "@/components/TextField"
 import { normalizeManualCode } from "@/features/connected/inviteLinks"
-import { useFinishCurrentGame } from "@/features/game/FinishCurrentGame"
 import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
 import type { ThemedStyle } from "@/theme/types"
@@ -24,11 +22,10 @@ const selectTable = ({ role, lobby }: LanSessionState) =>
 
 type NearbyGameListProps = {
   code?: string
-  ownerId?: string
   onJoin: () => void
 }
 
-export function NearbyGameList({ code, ownerId, onJoin }: NearbyGameListProps) {
+export function NearbyGameList({ code, onJoin }: NearbyGameListProps) {
   const table = useLanSessionSlice(selectTable)
   if (!lanPlayAvailable()) return null
   const backToGame = (
@@ -39,31 +36,24 @@ export function NearbyGameList({ code, ownerId, onJoin }: NearbyGameListProps) {
   return (
     <>
       {table === "finished" ? backToGame : null}
-      <NearbyGames code={code} ownerId={ownerId} onJoin={onJoin} />
+      <NearbyGames code={code} onJoin={onJoin} />
     </>
   )
 }
 
-function NearbyGames({ code, ownerId, onJoin }: NearbyGameListProps) {
+function NearbyGames({ code, onJoin }: NearbyGameListProps) {
   const { themed } = useAppTheme()
   const { denied, games, scannedLong } = useNearbyGames(true)
   const [name, setName] = useState(loadLanName)
-  const { finishCurrentThen, sheet } = useFinishCurrentGame({ ownerId })
   const wanted = code ? normalizeManualCode(code) : null
   const match = wanted
     ? games.find((service) => nearbyGameCode(service.name) === wanted)
     : undefined
-  const join = useCallback(
-    (service: Service) =>
-      finishCurrentThen(() => {
-        void lanSession.join(service)
-        onJoin()
-      }),
-    [finishCurrentThen, onJoin],
-  )
   useEffect(() => {
-    if (match) join(match)
-  }, [match, join])
+    if (!match) return
+    void lanSession.join(match)
+    onJoin()
+  }, [match, onJoin])
   return (
     <View testID="nearby-games" style={themed($section)}>
       <Text preset="subheading" accessibilityRole="header" tx="connected:nearby.title" />
@@ -96,10 +86,12 @@ function NearbyGames({ code, ownerId, onJoin }: NearbyGameListProps) {
           testID={`join-nearby-${service.name}`}
           tx="connected:nearby.join"
           txOptions={{ name: service.name }}
-          onPress={() => join(service)}
+          onPress={() => {
+            void lanSession.join(service)
+            onJoin()
+          }}
         />
       ))}
-      {sheet}
     </View>
   )
 }

@@ -36,6 +36,12 @@ const selectLobby = ({ role, lobby }: LanSessionState) => ({ role, lobby })
 
 const backToPlay = () => router.dismissTo({ pathname: "/", params: { destination: "play" } })
 
+// why: a guest already holds a seat when the question comes, so keeping the local game gives it back.
+function keepLocalGame() {
+  if (lanSession.getState().role === "guest") lanSession.leave()
+  backToPlay()
+}
+
 export default function LanLobbyRoute() {
   if (!lanPlayAvailable()) return <Redirect href="/" />
   return <LanLobby />
@@ -64,7 +70,7 @@ function LanLobby() {
   // why: this screen only exists to host or join, so keeping the local game leaves it rather than waiting on a lobby that never starts.
   const { finishCurrentThen, sheet } = useFinishCurrentGame({
     ownerId,
-    onKeepPlaying: backToPlay,
+    onKeepPlaying: keepLocalGame,
   })
   // why: hosting starts once per visit; a remount after leaving must not reopen the lobby. A finished table gives way to the new one, which starts empty. Setup has already asked about the local game, so only a deep link asks here.
   const hosted = useRef(false)
@@ -80,8 +86,15 @@ function LanLobby() {
     const target = params.join && findNearbyGame(games, params.join)
     if (!target || joining.current) return
     joining.current = true
-    finishCurrentThen(() => void lanSession.join(target))
-  }, [games, params.join, finishCurrentThen])
+    void lanSession.join(target)
+  }, [games, params.join])
+  // why: a nearby guest takes its seat as it connects, so the question waits for the lobby, and an unreachable host never ends the local game.
+  const askedAsGuest = useRef(false)
+  useEffect(() => {
+    if (role !== "guest" || lobby?.status !== "lobby" || askedAsGuest.current) return
+    askedAsGuest.current = true
+    finishCurrentThen(() => undefined)
+  }, [role, lobby, finishCurrentThen])
   useEffect(() => {
     if (
       params.start === "1" &&

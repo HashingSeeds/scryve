@@ -39,6 +39,13 @@ const PLAYABLE_SYSTEMS = [...PLAY_SYSTEM_IDS]
 
 const MANUAL_CODE_EXAMPLE = "ABC123"
 
+function joinErrorText(cause: unknown) {
+  return convexErrorMessage(
+    cause,
+    cause instanceof Error ? cause.message : translate("connected:join.failed"),
+  )
+}
+
 export function JoinConnectedScreen({
   inviteToken,
   access,
@@ -111,36 +118,41 @@ export function JoinConnectedScreen({
       setError(onlineOnlyNotice("join"))
       return
     }
-    finishCurrentThen(() => void joinNow(seat))
+    void joinNow(seat)
   }
 
+  // why: the invite and seat are settled before the Finish current game question, so a player never ends their local game for a lobby they can't join.
   async function joinNow(seat?: number) {
     const startedAt = Date.now()
+    const found = await lookUpSeat(seat, startedAt)
+    if (found) finishCurrentThen(() => void claim(found.manualCode, seat, startedAt))
+  }
+
+  async function lookUpSeat(seat: number | undefined, startedAt: number) {
     let failureReason: "profile" | "request" = "profile"
-    let requestSucceeded = false
     try {
       setBusy(true)
       setError(undefined)
       if (!validInput) {
         captureAnalytics("connection_attempt", { action: "join", stage: "failed", reason: "input" })
         setError(translate("connected:join.invalidCode"))
-        return
+        return undefined
       }
       await syncUser({
         displayName: profileName,
         avatarUrl: user?.imageUrl,
         username: user?.username ?? "",
       })
-      const manualCode = token ? undefined : normalizeManualCode(code)
+      const manualCode = token ? undefined : (normalizeManualCode(code) ?? undefined)
       if (!token && !manualCode) {
         captureAnalytics("connection_attempt", { action: "join", stage: "failed", reason: "input" })
         setError(translate("connected:join.invalidManualCode", { length: INVITE_CODE_LENGTH }))
-        return
+        return undefined
       }
       failureReason = "request"
       const lookup = await claimableSeats({
         token,
-        manualCode: manualCode ?? undefined,
+        manualCode,
         systems: PLAYABLE_SYSTEMS,
         variants: [...CLIENT_VARIANTS],
         maxSeats: MAX_PLAYERS,
@@ -149,17 +161,35 @@ export function JoinConnectedScreen({
       const seats = lookup.seats
       if (seats.length > 1 && seat === undefined) {
         setOpenSeats(seats)
-        return
+        return undefined
       }
       if (seat !== undefined && !seats.includes(seat)) {
         setOpenSeats(seats.length > 1 ? seats : undefined)
         setInvitedSeat(undefined)
         setError(translate("connected:join.seatTaken"))
-        return
+        return undefined
       }
+      return { manualCode }
+    } catch (cause) {
+      joinFailed(cause, failureReason, startedAt)
+      return undefined
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function claim(
+    manualCode: string | undefined,
+    seat: number | undefined,
+    startedAt: number,
+  ) {
+    let requestSucceeded = false
+    try {
+      setBusy(true)
+      setError(undefined)
       const result = await claimSeat({
         token,
-        manualCode: manualCode ?? undefined,
+        manualCode,
         ...(seat === undefined ? {} : { seat }),
         displayName: profileName,
         color: PLAYER_COLOR_CHOICES[0],
@@ -175,23 +205,17 @@ export function JoinConnectedScreen({
       captureAnalytics("connection_attempt", { action: "join", stage: "succeeded" })
       onJoined(result.publicId)
     } catch (cause) {
-      if (!requestSucceeded) {
-        captureAnalytics("connection_attempt", {
-          action: "join",
-          stage: "failed",
-          reason: failureReason,
-        })
-        emitTelemetry("join.failed", { durationMs: Date.now() - startedAt, outcome: "rejected" })
-      }
-      setError(
-        convexErrorMessage(
-          cause,
-          cause instanceof Error ? cause.message : translate("connected:join.failed"),
-        ),
-      )
+      if (requestSucceeded) setError(joinErrorText(cause))
+      else joinFailed(cause, "request", startedAt)
     } finally {
       setBusy(false)
     }
+  }
+
+  function joinFailed(cause: unknown, reason: "profile" | "request", startedAt: number) {
+    captureAnalytics("connection_attempt", { action: "join", stage: "failed", reason })
+    emitTelemetry("join.failed", { durationMs: Date.now() - startedAt, outcome: "rejected" })
+    setError(joinErrorText(cause))
   }
 
   const joinOfflineNotice = onlineOnlyNotice("join")
