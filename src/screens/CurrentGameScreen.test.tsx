@@ -7,6 +7,7 @@ import { act, fireEvent, render, waitFor, within } from "@testing-library/react-
 import { COMMANDER_BEATS } from "@/components/commanderBeats"
 import { applyLocalTableAction, commanderDamageKey, createLocalGame } from "@/features/game/domain"
 import { LocalGameRepository } from "@/features/game/localPersistence"
+import type { LocalGame } from "@/features/game/types"
 import type { DeckChoice } from "@/features/stats/deckChoices"
 import { ThemeProvider } from "@/theme/context"
 
@@ -17,9 +18,17 @@ jest.mock("@/features/rules/rulesSource", () => ({ prefetchRules: jest.fn() }))
 
 const mockAccountDecks: { current: DeckChoice[] } = { current: [] }
 jest.mock("@/features/decks/LocalDeckChoicesSource", () => ({
-  LocalDeckChoicesSource: ({ onChange }: { onChange: (decks: DeckChoice[]) => void }) => {
+  LocalDeckChoicesSource: ({
+    ownerId,
+    onChange,
+  }: {
+    ownerId: string
+    onChange: (decks: DeckChoice[]) => void
+  }) => {
     const { useEffect: useMockEffect } = jest.requireActual<typeof import("react")>("react")
-    useMockEffect(() => onChange(mockAccountDecks.current), [onChange])
+    useMockEffect(() => {
+      if (ownerId !== "still-loading") onChange(mockAccountDecks.current)
+    }, [onChange, ownerId])
     return null
   },
 }))
@@ -1415,29 +1424,31 @@ describe("CurrentGameScreen seat panel", () => {
     format: "commander",
     lastPlayedAt,
   })
-  const freshBoard = (ownerId?: string, meSeat?: number) => {
+  const freshBoard = (ownerId?: string, meSeat?: number, board?: Partial<LocalGame>) => {
     const repository = new LocalGameRepository(new MemoryStorage())
     if (meSeat !== undefined) repository.saveMeSeat(meSeat)
-    const initialGame = { ...game(), system: "mtg" as const, format: "commander" }
+    const initialGame = { ...game(), system: "mtg" as const, format: "commander", ...board }
     const onSetup = jest.fn()
     const onAddDeck = jest.fn()
-    const view = render(
+    const screen = (owner?: string) => (
       <ThemeProvider initialContext="dark">
         <CurrentGameScreen
           initialGame={initialGame}
           fresh
           repository={repository}
-          ownerId={ownerId}
+          ownerId={owner}
           onSetup={onSetup}
           onAddDeck={onAddDeck}
           onViewSummary={jest.fn()}
         />
-      </ThemeProvider>,
+      </ThemeProvider>
     )
+    const view = render(screen(ownerId))
     fireEvent(view.getByTestId("player-grid"), "layout", {
       nativeEvent: { layout: { width: 393, height: 852, x: 0, y: 0 } },
     })
-    return { view, repository, initialGame, onSetup, onAddDeck }
+    const switchOwner = (owner: string) => view.rerender(screen(owner))
+    return { view, repository, initialGame, onSetup, onAddDeck, switchOwner }
   }
 
   it("offers a deck on the seat setup will make yours, before setup has run", () => {
@@ -1455,6 +1466,24 @@ describe("CurrentGameScreen seat panel", () => {
     expect(deckRows("owner", 1)).toEqual([false, true])
     expect(deckRows("owner", 3)).toEqual([false, false])
     expect(deckRows()).toEqual([false, false])
+  })
+
+  it("offers no deck row on a later game of a match, where setup has decks locked", () => {
+    mockAccountDecks.current = [deck("Atraxa", 1)]
+    const { view } = freshBoard("owner", undefined, {
+      match: { id: "m1", bestOf: 3, gameNumber: 2, wins: [1, 0], draws: 0 },
+    })
+    fireEvent.press(view.getByTestId("seat-name-seat-1"))
+    expect(view.queryByTestId("seat-panel-deck-1")).toBeNull()
+  })
+
+  it("never lists one account's decks for another after a sign-in change", () => {
+    mockAccountDecks.current = [deck("Atraxa", 1)]
+    const { view, switchOwner } = freshBoard("owner")
+    fireEvent.press(view.getByTestId("seat-name-seat-1"))
+    expect(view.getByTestId("seat-panel-deck-1-v-Atraxa")).toBeTruthy()
+    switchOwner("still-loading")
+    expect(view.queryByTestId("seat-panel-deck-1-v-Atraxa")).toBeNull()
   })
 
   it("lists recent decks in the panel, and picking one makes the seat yours on the board", async () => {
