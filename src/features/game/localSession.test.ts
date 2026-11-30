@@ -192,10 +192,14 @@ describe("transitions", () => {
       endMatch(retried.next, retried.matchId, outcomes, { rematch: false }, retried.repository),
     ).toThrow("disk full")
     failDetail.mockRestore()
-    endMatch(retried.next, retried.matchId, outcomes, { rematch: false }, retried.repository)
+    const changed: MatchSeatOutcome[] = ["loss", "win"]
+    endMatch(retried.next, retried.matchId, changed, { rematch: false }, retried.repository)
     expect(retried.repository.loadActiveGame()).toBeNull()
     const last = retried.repository.latestMatchGame(retried.matchId)
-    expect(retried.repository.loadHistoryDetail(last!.id)?.game.match?.result).toEqual({ outcomes })
+    expect(last?.match?.result).toEqual({ outcomes: changed })
+    expect(retried.repository.loadHistoryDetail(last!.id)?.game.match?.result).toEqual({
+      outcomes: changed,
+    })
     expect(() =>
       endMatch(retried.next, retried.matchId, outcomes, { rematch: true }, retried.repository),
     ).toThrow()
