@@ -245,6 +245,29 @@ test("a Wrong card fix blocked by the set lock keeps its warning while the card 
   expect(addCards.mock.calls.flat(2)).toEqual(["Arcane Signet"])
 })
 
+test("a card just added to a Commander deck says so through glare", () => {
+  const { view } = renderScanner({ singleton: true })
+  show("Sol Ring")
+  show("Sol Ring")
+  show("Sl Rx")
+  expect(view.getByText("Sol Ring is already in the deck")).toBeTruthy()
+})
+
+test("a card back in view after a set-lock warning gets its own prompt", () => {
+  const { view } = renderScanner({ singleton: false })
+  show("Sol Ring")
+  show("Sol Ring")
+  fireEvent.press(view.getByTestId("card-scan-set-lock"))
+  fireEvent.changeText(view.getByTestId("card-scan-set-lock-input"), "FDN")
+  fireEvent.press(view.getAllByText("Done").at(-1)!)
+  show("Arcane Signet")
+  show("Arcane Signet")
+  expect(view.getByText("Arcane Signet isn't in FDN.")).toBeTruthy()
+  show("Sol Ring")
+  show("Sol Ring")
+  expect(view.getByText("Same card. Tap to add another.")).toBeTruthy()
+})
+
 test("a card already in a Commander deck says so instead of offering another copy", () => {
   const { view } = renderScanner({ singleton: true, inDeck: { "Sol Ring": 1 } })
   show("Sol Ring")

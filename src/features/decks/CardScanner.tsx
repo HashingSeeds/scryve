@@ -738,8 +738,10 @@ export function CardScanner({
         recentVotes.current = []
         // why: one frame of a card peeking behind the front one must not move the tap target to it.
         if (readLastFrame === match.name) {
+          const cardChanged = nameInFrame.current !== match.name
           nameInFrame.current = match.name
-          showSameCard(match.name)
+          if (cardChanged) setStatus(heldCardStatus(match.name))
+          else showSameCard(match.name)
         }
         return
       }
@@ -770,7 +772,7 @@ export function CardScanner({
     printingInFrame.current = resolved.printing?.printingId
     recentSeenAtByName.current.set(match.name, Date.now())
     setAcceptedToken((token) => token + 1)
-    setStatus(singleton && !BASIC_LANDS.has(match.name) ? "looking" : "same")
+    setStatus(singleton && !BASIC_LANDS.has(match.name) ? { alreadyInDeck: match.name } : "same")
     const alternates = closestNamesFromCardTop(nameIndex, rowsFromCardTop, ALTERNATE_COUNT + 1)
       .filter((name) => name !== match.name)
       .slice(0, ALTERNATE_COUNT)
@@ -817,8 +819,12 @@ export function CardScanner({
     setStatus((current) => (typeof current === "object" && "error" in current ? current : next))
   }
 
+  function heldCardStatus(name: string): ScanStatus {
+    return inDeckAlready(name) ? { alreadyInDeck: name } : "same"
+  }
+
   function showSameCard(name: string) {
-    keepErrorOr(inDeckAlready(name) ? { alreadyInDeck: name } : "same")
+    keepErrorOr(heldCardStatus(name))
   }
 
   // why: holding the card that was just added reads as the same card, so another copy needs a tap.
