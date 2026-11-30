@@ -811,9 +811,10 @@ export function CardScanner({
     )
   }
 
+  // why: a warning like a set-lock rejection is about the card still in view, so its repeat frames keep it.
   function showSameCard(name: string) {
-    if (rejectedBySetLock.current) return
-    setStatus(inDeckAlready(name) ? { alreadyInDeck: name } : "same")
+    const same: ScanStatus = inDeckAlready(name) ? { alreadyInDeck: name } : "same"
+    setStatus((current) => (typeof current === "object" && "error" in current ? current : same))
   }
 
   // why: holding the card that was just added reads as the same card, so another copy needs a tap.
@@ -866,7 +867,6 @@ export function CardScanner({
         )
       : undefined
     if (name && lockedSet && !replacement?.printing) {
-      rejectedBySetLock.current = true
       session.current.skipped += 1
       scanHaptic("skipped")
       setStatus({
@@ -886,6 +886,11 @@ export function CardScanner({
     } else {
       const result = await lookups.current.get(wrong.id)
       if (result && !("error" in result)) removeCard?.(wrong.name, wrong.id)
+    }
+    if (name && nameInFrame.current === wrong.name) {
+      nameInFrame.current = name
+      printingInFrame.current = replacement?.printing?.printingId
+      recentSeenAtByName.current.set(name, Date.now())
     }
     if (name) {
       accept({
