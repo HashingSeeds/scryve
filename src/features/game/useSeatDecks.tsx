@@ -84,12 +84,12 @@ export function useSeatDecks({
         ]
 
   async function pick(id?: string) {
+    const request = Symbol()
+    picking.current = request
     // why: re-pinning the same deck would drop the hand already kept for it.
     if (id === chosenId) return
     const choice = choices.find((candidate) => deckChoiceId(candidate) === id)
     if (!ownerId || seat === undefined || (id !== undefined && !choice)) return
-    const request = Symbol()
-    picking.current = request
     const pinned = choice ? await pinDeckChoice(choice, ownerId) : {}
     if (picking.current !== request) return
     const tracksMulligans = !localTeams(game) && mulliganHandSize(system) !== undefined
