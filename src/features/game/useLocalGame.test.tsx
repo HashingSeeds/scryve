@@ -469,6 +469,37 @@ describe("useLocalGame discarded offer", () => {
     )
   })
 
+  it("keeps the offer on a board that starts with the first-player offer closed, until a real action", () => {
+    const repository = new LocalGameRepository(new MemoryStorage())
+    const discarded = discardPlayedGame(repository)
+    const archenemy: LocalGame = { ...game(), firstPlayerOffered: true }
+    const { result } = renderHook(() => useLocalGame(archenemy, repository))
+    expect(result.current.discarded).toEqual(discarded)
+
+    act(() => result.current.changeLife(archenemy.players[0].id, -1))
+    expect(result.current.discarded).toBeUndefined()
+  })
+
+  it("shows the restored game when Undo put it back but a later write failed", () => {
+    const storage = new MemoryStorage()
+    const repository = new LocalGameRepository(storage)
+    const discarded = discardPlayedGame(repository)
+    const next = game()
+    const { result } = renderHook(() => useLocalGame(next, repository))
+    const set = storage.set.bind(storage)
+    jest.spyOn(storage, "set").mockImplementation((key, value) => {
+      if (key.startsWith("count.local.history.index")) throw new Error("quota")
+      set(key, value)
+    })
+    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => undefined)
+
+    act(() => result.current.undoDiscard())
+    expect(alert).toHaveBeenCalledTimes(1)
+    expect(result.current.game).toEqual(discarded)
+    expect(result.current.discarded).toBeUndefined()
+    alert.mockRestore()
+  })
+
   it("ends the offer on the next board's first clock tap", () => {
     const repository = new LocalGameRepository(new MemoryStorage())
     discardPlayedGame(repository)

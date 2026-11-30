@@ -136,9 +136,9 @@ export function finishGame(
   const settled: LocalGame = ended.firstPlayerOffered
     ? ended
     : { ...ended, firstPlayerOffered: true }
-  repository.archiveGame(settled, endSource, ownerId)
-  // why: the board that follows a finish is a new game, which never offers back one discarded before.
+  // why: the board that follows a finish is a new game, which never offers back one discarded before. It goes first, while a game cut short in its restore is still on the board.
   repository.forgetDiscarded()
+  repository.archiveGame(settled, endSource, ownerId)
   return settled
 }
 

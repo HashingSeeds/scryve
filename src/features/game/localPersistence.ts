@@ -78,6 +78,7 @@ import { isValidTurn, isValidTurnGroups } from "../../../convex/lib/turns"
 import { isValidTeams, TWO_HEADED_GIANT } from "../../../convex/lib/twoHeadedGiant"
 
 export const MAX_HISTORY_GAMES = 30
+export const MAX_UNFINISHED_GAMES = 10
 export const MAX_ACTIVE_EVENTS = 500
 export const MAX_HISTORY_EVENTS = 250
 const EVENT_CHUNK_SIZE = 100
@@ -822,10 +823,15 @@ function parseSeatPassHashes(value: unknown, players: GamePlayer[]): SeatPassHas
 const isWide = (game: { players: readonly unknown[] }) =>
   game.players.length > SEATS_BEFORE_CLIENT_LIMIT
 
+/** why: discarded games have a cap of their own, so they never push a finished game out of history, which End match and stats read. */
 function withinHistoryCap(games: readonly LocalGameSummary[]): LocalGameSummary[] {
+  const seen = { finished: 0, abandoned: 0 }
   return games.filter(
-    (game, index) =>
-      index < MAX_HISTORY_GAMES || game.publish === "pending" || game.matchPublish === "pending",
+    (game) =>
+      seen[game.status]++ <
+        (game.status === "finished" ? MAX_HISTORY_GAMES : MAX_UNFINISHED_GAMES) ||
+      game.publish === "pending" ||
+      game.matchPublish === "pending",
   )
 }
 
@@ -1168,16 +1174,15 @@ export class LocalGameRepository {
   discardGame(game: LocalGame, endSource: GameEndSource): void {
     this.forgetDiscarded()
     if (!hasLocalGameStarted(game)) return
-    this.storage.set(
-      LOCAL_KEYS.discarded,
-      JSON.stringify({ endSource, discardedAt: Date.now(), game }),
-    )
+    const discardedAt = Date.now()
     const abandoned = applyGameCommand(
       game,
       { type: "game.abandon" },
       defaultCommandContext(this.getDeviceId()),
     )
+    // why: the offer saves only once the game is in history, so a failed discard leaves no offer to report a game that stays on the board.
     this.archiveGame(abandoned, endSource)
+    this.storage.set(LOCAL_KEYS.discarded, JSON.stringify({ endSource, discardedAt, game }))
   }
 
   recentlyDiscarded(): LocalGame | undefined {
@@ -1186,6 +1191,10 @@ export class LocalGameRepository {
 
   forgetDiscarded(): void {
     const discarded = this.loadDiscarded()
+    if (discarded && this.loadActiveGame()?.id === discarded.game.id) {
+      this.settleRestore(discarded.game.id)
+      return
+    }
     this.storage.remove(LOCAL_KEYS.discarded)
     if (discarded)
       captureGame(
@@ -1200,19 +1209,29 @@ export class LocalGameRepository {
       )
   }
 
-  /** why: the game goes back to the active slot before its saved copies go, so a refused write loses nothing. */
+  /**
+   * why: the game goes back to the active slot first and the offer goes last, so a refused write
+   * loses nothing. A game already back in the slot is a restore cut short, which finishes here or
+   * on the next forget, and keeps any play since.
+   */
   restoreDiscarded(): LocalGame | undefined {
     const game = this.loadDiscarded()?.game
     if (!game) return undefined
-    this.saveActiveGame(game)
-    this.storage.remove(LOCAL_KEYS.discarded)
+    const active = this.loadActiveGame()
+    const restored = active?.id === game.id ? active : game
+    if (restored === game) this.saveActiveGame(game)
+    this.settleRestore(game.id)
+    return restored
+  }
+
+  private settleRestore(gameId: string): void {
     const history = this.loadHistory()
     this.saveHistory(
-      history.filter(({ id }) => id !== game.id),
+      history.filter(({ id }) => id !== gameId),
       history,
     )
     this.notifyHistoryChanged()
-    return game
+    this.storage.remove(LOCAL_KEYS.discarded)
   }
 
   private loadDiscarded():

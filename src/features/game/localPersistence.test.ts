@@ -3,6 +3,7 @@ import * as analytics from "@/utils/analytics"
 import {
   applyGameCommand,
   asDeviceId,
+  asGameId,
   asPlayerId,
   commanderDamageKey,
   createLocalGame,
@@ -17,6 +18,7 @@ import {
   MAX_ACTIVE_EVENTS,
   MAX_HISTORY_EVENTS,
   MAX_HISTORY_GAMES,
+  MAX_UNFINISHED_GAMES,
 } from "./localPersistence"
 import type { LocalGame } from "./types"
 import { TWO_HEADED_GIANT } from "../../../convex/lib/twoHeadedGiant"
@@ -124,6 +126,65 @@ describe("LocalGameRepository", () => {
       "game_menu",
     )
     now.mockRestore()
+    capture.mockRestore()
+  })
+
+  it("finishes a restore cut short by a failed history write on the next Undo, keeping play since", () => {
+    const capture = jest.spyOn(analytics, "captureGame").mockImplementation(() => undefined)
+    const storage = new MemoryStorage()
+    const repository = new LocalGameRepository(storage)
+    const started = tap(makeGame())
+    repository.saveActiveGame(started)
+    repository.discardActiveGame("game_menu")
+    const set = storage.set.bind(storage)
+    const refuse = jest.spyOn(storage, "set").mockImplementation((key, value) => {
+      if (key === LOCAL_KEYS.historyIndex) throw new Error("quota")
+      set(key, value)
+    })
+
+    expect(() => repository.restoreDiscarded()).toThrow("quota")
+    expect(repository.loadActiveGame()).toEqual(started)
+    expect(repository.recentlyDiscarded()?.id).toBe(started.id)
+
+    refuse.mockRestore()
+    const later = tap(started)
+    repository.saveActiveGame(later)
+    expect(repository.restoreDiscarded()).toEqual(later)
+    expect(repository.loadActiveGame()).toEqual(later)
+    expect(repository.loadHistory()).toEqual([])
+    expect(repository.recentlyDiscarded()).toBeUndefined()
+    expect(capture).not.toHaveBeenCalledWith(
+      "game_abandoned",
+      expect.anything(),
+      "local",
+      "game_menu",
+    )
+    capture.mockRestore()
+  })
+
+  it("leaves no offer when the discard itself fails, so finishing the game later is not reported abandoned", () => {
+    const capture = jest.spyOn(analytics, "captureGame").mockImplementation(() => undefined)
+    const storage = new MemoryStorage()
+    const repository = new LocalGameRepository(storage)
+    const started = tap(makeGame())
+    repository.saveActiveGame(started)
+    const set = storage.set.bind(storage)
+    const refuse = jest.spyOn(storage, "set").mockImplementation((key, value) => {
+      if (key === LOCAL_KEYS.historyIndex) throw new Error("quota")
+      set(key, value)
+    })
+
+    expect(() => repository.discardActiveGame("game_menu")).toThrow("quota")
+    refuse.mockRestore()
+    expect(repository.loadActiveGame()).toEqual(started)
+    expect(repository.recentlyDiscarded()).toBeUndefined()
+    repository.forgetDiscarded()
+    expect(capture).not.toHaveBeenCalledWith(
+      "game_abandoned",
+      expect.anything(),
+      "local",
+      "game_menu",
+    )
     capture.mockRestore()
   })
 
@@ -909,13 +970,38 @@ describe("LocalGameRepository", () => {
     const context = defaultCommandContext(asDeviceId("device"))
     const games = Array.from({ length: MAX_HISTORY_GAMES + 3 }, (_, index) => {
       const game = makeGame(index + 1)
-      const ended = applyGameCommand(game, { type: "game.abandon" }, context)
+      const ended = applyGameCommand(
+        game,
+        { type: "game.finish", result: { kind: "draw" } },
+        context,
+      )
       repository.archiveGame(ended)
       return ended
     })
     expect(repository.loadHistory()).toHaveLength(MAX_HISTORY_GAMES)
     expect(repository.loadHistoryDetail(games[0].id)).toBeNull()
     expect(repository.loadHistoryDetail(games.at(-1)!.id)).not.toBeNull()
+  })
+
+  it("caps discarded games apart, so they never push out a match's finished game", () => {
+    const repository = new LocalGameRepository(new MemoryStorage())
+    const match = createLocalGame({
+      now: 1,
+      startingLife: 20,
+      players: makeGame().players,
+      match: { bestOf: 3 },
+    })
+    const first = applyGameCommand(
+      tap(match),
+      { type: "game.finish", result: { kind: "win", winnerPlayerIds: [match.players[0].id] } },
+      tapContext,
+    )
+    repository.archiveGame(first)
+    for (let attempt = 0; attempt < MAX_HISTORY_GAMES + 1; attempt += 1)
+      repository.discardGame(tap({ ...match, id: asGameId(`attempt_${attempt}`) }), "game_menu")
+
+    expect(repository.latestMatchGame(first.match!.id)?.id).toBe(first.id)
+    expect(repository.loadHistory()).toHaveLength(MAX_UNFINISHED_GAMES + 1)
   })
 
   it("keeps games past the cap until they publish, then evicts them", () => {
@@ -928,7 +1014,13 @@ describe("LocalGameRepository", () => {
     )
     repository.archiveGame(unpublished, "game_menu", "owner-a")
     for (let index = 1; index <= MAX_HISTORY_GAMES; index += 1)
-      repository.archiveGame(applyGameCommand(makeGame(index), { type: "game.abandon" }, context))
+      repository.archiveGame(
+        applyGameCommand(
+          makeGame(index),
+          { type: "game.finish", result: { kind: "draw" } },
+          context,
+        ),
+      )
 
     expect(repository.loadHistory()).toHaveLength(MAX_HISTORY_GAMES + 1)
     expect(repository.pendingPublishes("owner-a").map(({ id }) => id)).toEqual([unpublished.id])

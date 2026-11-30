@@ -341,24 +341,35 @@ export function useLocalGame(
     const held = repository.recentlyDiscarded()
     setDiscarded(held && held.id !== game.id ? held : undefined)
   }, [game.id, repository])
-  const boardTouched = game.firstPlayerOffered === true || !isUnplayed(game)
+  // why: some boards start with the first-player offer closed (Archenemy), so only closing it here counts as an action.
+  const [boardStart, setBoardStart] = useState({
+    id: game.id,
+    offered: game.firstPlayerOffered === true,
+  })
+  if (boardStart.id !== game.id)
+    setBoardStart({ id: game.id, offered: game.firstPlayerOffered === true })
+  const offeredAtStart = boardStart.id === game.id ? boardStart.offered : game.firstPlayerOffered
+  const boardTouched = (game.firstPlayerOffered === true && !offeredAtStart) || !isUnplayed(game)
   useEffect(() => {
     if (discarded && boardTouched) endDiscardOffer()
   }, [discarded, boardTouched, endDiscardOffer])
-  // why: a refused write keeps the offer, so the player can try Undo again.
+  // why: a refused write keeps the offer for another try, and once the game is back in the slot the board shows it even if a later write failed.
   const undoDiscard = useCallback(() => {
+    const offered = discarded
     let held: LocalGame | undefined
     try {
       held = repository.restoreDiscarded()
     } catch {
       showSaveFailure()
-      return
+      const active = repository.loadActiveGame()
+      if (!offered || active?.id !== offered.id) return
+      held = active
     }
     setDiscarded(undefined)
     if (!held) return
     gameRef.current = held
     setGame(held)
-  }, [repository])
+  }, [discarded, repository])
 
   const endBoardMatch = useCallback(
     (matchId: string, outcomes: MatchSeatOutcome[]) => {
