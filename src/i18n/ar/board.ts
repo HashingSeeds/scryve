@@ -273,7 +273,6 @@ export default {
   },
   savedToast: {
     gameSaved: "تم حفظ المباراة",
-    matchSaved: "تم حفظ المواجهة",
     summary: "الملخص",
   },
   abandonedToast: {

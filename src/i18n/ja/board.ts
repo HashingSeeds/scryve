@@ -252,7 +252,6 @@ export default {
   },
   savedToast: {
     gameSaved: "ゲームを保存しました",
-    matchSaved: "マッチを保存しました",
     summary: "サマリー",
   },
   abandonedToast: {

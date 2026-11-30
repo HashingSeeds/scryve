@@ -130,7 +130,6 @@ export function CurrentGameScreen({
   const system = runtime.game.system
   const [boardSize, setBoardSize] = useState<BoardSize>()
   const [resumedGameId] = useState(fresh ? undefined : initialGame.id)
-  const [saved, setSaved] = useState<{ gameId: string; message: string }>()
   const [matchPrompt, setMatchPrompt] = useState<LocalGame | undefined>(() =>
     runtime.pendingMatchEnd(),
   )
@@ -534,19 +533,14 @@ export function CurrentGameScreen({
     setPassUndo(undefined)
     runtime.rematch()
     setEndSource(undefined)
-    setSaved({
-      gameId: ended.id,
-      message: ended.match
-        ? translate("board:savedToast.matchSaved")
-        : translate("board:savedToast.gameSaved"),
-    })
+    onViewSummary(ended.id)
   }
 
   function confirmEndMatch(outcomes: MatchSeatOutcome[]) {
     if (!matchEnding?.match) return
     const ended = runtime.endMatch(matchEnding.match.id, outcomes)
     setMatchEnding(undefined)
-    setSaved({ gameId: ended.id, message: translate("board:savedToast.matchSaved") })
+    onViewSummary(ended.id)
   }
 
   function cancelEndMatch() {
@@ -561,8 +555,6 @@ export function CurrentGameScreen({
     setMatchOpen(false)
     if (latest) setMatchEnding(latest)
   }
-
-  const dismissSavedToast = useCallback(() => setSaved(undefined), [])
 
   function abandonGame() {
     setEndSource(undefined)
@@ -597,18 +589,7 @@ export function CurrentGameScreen({
             slotOf,
           })}
           toast={
-            saved ? (
-              <GameToast
-                key={saved.gameId}
-                inline
-                message={saved.message}
-                actionTx="board:savedToast.summary"
-                testID="game-saved-toast"
-                actionTestID="game-saved-summary-button"
-                onAction={() => onViewSummary(saved.gameId)}
-                onDismiss={dismissSavedToast}
-              />
-            ) : runtime.abandoned ? (
+            runtime.abandoned ? (
               <GameToast
                 key={runtime.abandoned.id}
                 inline
