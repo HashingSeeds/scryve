@@ -49,12 +49,10 @@ const SCREEN_ICONS = {
   host: "plus",
 } as const satisfies Record<BoardScreen, IconTypes>
 
-const searchWords = (screen: BoardScreen, label: string) => [
-  label.toLowerCase(),
-  ...(screen === "join" || screen === "host"
-    ? translate(`board:search.words.${screen}`).toLowerCase().split(" ")
-    : []),
-]
+const findsScreen = (screen: BoardScreen, label: string, needle: string) =>
+  label.toLowerCase().startsWith(needle) ||
+  ((screen === "join" || screen === "host") &&
+    ` ${translate(`board:search.words.${screen}`).toLowerCase()}`.includes(` ${needle}`))
 
 /** why: the search's sources run as hooks, so they arrive already searched; this decides which show, in what order, and how many. */
 export function boardSearchRows({
@@ -165,9 +163,7 @@ export function boardSearchRows({
   if (tab === "all")
     rows.push(
       ...screens
-        .filter(({ screen, label }) =>
-          searchWords(screen, label).some((word) => word.startsWith(needle)),
-        )
+        .filter(({ screen, label }) => findsScreen(screen, label, needle))
         .map(({ screen, label }): BoardSearchRow => ({
           key: `screen:${screen}`,
           tag: "goTo",

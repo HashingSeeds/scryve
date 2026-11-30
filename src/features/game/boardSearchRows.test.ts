@@ -85,6 +85,7 @@ describe("boardSearchRows", () => {
     expect(connected("host")).toEqual(["screen:host"])
     expect(connected("online")).toEqual(["screen:join", "screen:host"])
     expect(connected("nearby")).toEqual(["screen:join", "screen:host"])
+    expect(connected("code onl")).toEqual(["screen:join"])
   })
 
   it("lists each tab's shortcuts before typing", () => {
