@@ -1477,6 +1477,48 @@ describe("CurrentGameScreen seat panel", () => {
     expect(view.queryByTestId("seat-panel-deck-1")).toBeNull()
   })
 
+  it("leaves a board another account saved, and a later match game, without a deck row", () => {
+    mockAccountDecks.current = [deck("Atraxa", 1)]
+    const seatRow = (ownerId: string, board: Partial<LocalGame>) => {
+      const players = game().players
+      const { view } = freshBoard(ownerId, undefined, {
+        ...board,
+        players,
+        account: { ownerId: "alice", mePlayerId: players[0].id },
+      })
+      fireEvent.press(view.getByTestId("seat-name-seat-1"))
+      return {
+        list: !!view.queryByTestId("seat-panel-no-deck-1"),
+        row: !!view.queryByTestId("seat-panel-deck-1"),
+      }
+    }
+    expect(seatRow("alice", {})).toEqual({ list: true, row: true })
+    expect(seatRow("bob", {}).list).toBe(false)
+    expect(
+      seatRow("alice", { match: { id: "m1", bestOf: 3, gameNumber: 2, wins: [1, 0], draws: 0 } }),
+    ).toEqual({ list: false, row: false })
+  })
+
+  it("swaps in another version of the attached deck", async () => {
+    mockAccountDecks.current = [{ ...deck("Atraxa", 1), versionId: "v-Atraxa-2" }]
+    const players = game().players
+    const { view, repository } = freshBoard("owner", undefined, {
+      players,
+      account: {
+        ownerId: "owner",
+        mePlayerId: players[0].id,
+        deckVersionId: "v-Atraxa",
+        deckKey: "k-Atraxa",
+        deckName: "Atraxa",
+      },
+    })
+    fireEvent.press(view.getByTestId("seat-name-seat-1"))
+    fireEvent.press(view.getByTestId("seat-panel-deck-1-v-Atraxa-2"))
+    await waitFor(() =>
+      expect(repository.loadActiveGame()?.account?.deckVersionId).toBe("v-Atraxa-2"),
+    )
+  })
+
   it("never lists one account's decks for another after a sign-in change", () => {
     mockAccountDecks.current = [deck("Atraxa", 1)]
     const { view, switchOwner } = freshBoard("owner")

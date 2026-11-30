@@ -190,6 +190,8 @@ export function CurrentGameScreen({
       !isMatchInProgress(runtime.game) &&
       system &&
       attachesDecks(system) &&
+      // why: a board saved under another account stays theirs, so it never moves to this one from here.
+      (!runtime.game.account || runtime.game.account.ownerId === ownerId) &&
       deckSeat >= 0
         ? deckSeat
         : undefined,
@@ -212,7 +214,7 @@ export function CurrentGameScreen({
       ? {}
       : seatDecks.deck
         ? { deck: seatDecks.deck }
-        : onSetup
+        : onSetup && !isMatchInProgress(runtime.game)
           ? { deck: { kind: "setup", name: runtime.game.account?.deckName, onPress: onSetup } }
           : {}),
     // why: the server takes a local game mid-play, so any seat can move to a phone, not only on a fresh board.

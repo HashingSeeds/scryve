@@ -80,11 +80,14 @@ export function useSeatDecks({
   )
     .filter((choice) => choice.system === system && choice.format === format)
     .sort((left, right) => (right.lastPlayedAt ?? 0) - (left.lastPlayedAt ?? 0))
-  const chosen = choices.find(
-    (choice) =>
-      deckChoiceId(choice) === (account?.deckVersionId ?? account?.deckKey) ||
-      (account?.deckKey !== undefined && choice.deckKey === account.deckKey),
-  )
+  // why: a deck is one row whatever version it brings, but only the attached version counts as already picked.
+  const attached = (choice: (typeof choices)[number]) =>
+    account?.deckVersionId !== undefined
+      ? choice.versionId === account.deckVersionId
+      : account?.deckKey !== undefined && choice.deckKey === account.deckKey
+  const chosen =
+    choices.find(attached) ??
+    choices.find((choice) => account?.deckKey !== undefined && choice.deckKey === account.deckKey)
   const chosenId = chosen ? deckChoiceId(chosen) : (account?.deckVersionId ?? account?.deckKey)
   const ranked = [
     ...(chosen ? [chosen] : []),
@@ -102,9 +105,9 @@ export function useSeatDecks({
   async function pick(id?: string) {
     const request = Symbol()
     picking.current = request
-    // why: re-pinning the same deck would drop the hand already kept for it.
-    if (id === chosenId) return
     const choice = choices.find((candidate) => deckChoiceId(candidate) === id)
+    // why: re-pinning the same deck would drop the hand already kept for it.
+    if (choice ? attached(choice) : id === undefined && chosenId === undefined) return
     if (!ownerId || seat === undefined || (id !== undefined && !choice)) return
     const pinned = choice ? await pinDeckChoice(choice, ownerId) : {}
     if (picking.current !== request) return
