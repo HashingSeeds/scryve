@@ -18,11 +18,13 @@ export type FinishCurrentThen = (next: (previous?: PreviousGame) => void) => voi
 /**
  * why: every way to start something new asks the same question before it replaces a local game in play
  * or a match without its result, and then carries on with what the player asked for.
+ * `onSettled` runs after every answer, Keep playing included, since a match game settled before it changed storage.
  */
 export function useFinishCurrentGame({
   ownerId,
   endSource,
-}: { ownerId?: string; endSource?: GameEndSource } = {}) {
+  onSettled,
+}: { ownerId?: string; endSource?: GameEndSource; onSettled?: () => void } = {}) {
   const [asking, setAsking] = useState<{
     current: UnsettledGame
     next: (previous?: PreviousGame) => void
@@ -36,6 +38,7 @@ export function useFinishCurrentGame({
 
   function settled(previous: PreviousGame | undefined) {
     if (!asking) return
+    onSettled?.()
     const current = unsettledGame()
     // why: a match game finished or discarded here leaves its match waiting, so the question moves on to End match.
     if (current) setAsking({ ...asking, current })
@@ -45,7 +48,10 @@ export function useFinishCurrentGame({
     }
   }
 
-  const keepPlaying = () => setAsking(undefined)
+  function keepPlaying() {
+    setAsking(undefined)
+    onSettled?.()
+  }
   function question({ kind, game }: UnsettledGame) {
     if (kind === "match" && game.match) {
       const matchId = game.match.id

@@ -121,6 +121,7 @@ function blockerText(blocker: RoundBlocker) {
 
 export function EventScreen({
   access,
+  ownerId = access?.ownerId,
   source,
   onBack,
   onRemoved,
@@ -129,11 +130,13 @@ export function EventScreen({
   showStoreScreen = true,
 }: {
   access?: CloudAccess
+  /** why: nearby events run without cloud access, yet a game finished before their match still belongs to whoever is signed in. */
+  ownerId?: string
   source: EventSource
   onBack: () => void
   onRemoved: () => void
   /** why: called once any local game in play has been settled. */
-  onStartMatch?: (view: EventView, table: EventTableView, previous?: PreviousGame) => void
+  onStartMatch?: (view: EventView, table: EventTableView, previous?: PreviousGame) => boolean
   notice?: string
   showStoreScreen?: boolean
 }) {
@@ -146,7 +149,7 @@ export function EventScreen({
   const dialogs = useSheetPresence(dialog, (shown) => shown === "actions")
   const confirming = dialogs.shown === "actions" ? undefined : dialogs.shown
   const { finishCurrentThen, sheet: finishCurrentSheet } = useFinishCurrentGame({
-    ownerId: access?.ownerId,
+    ownerId,
     endSource: "event_match",
   })
   // why: during registration the organizer's work (the join code, guests) is on Players.
@@ -322,7 +325,11 @@ export function EventScreen({
                 onStartMatch &&
                 ((table) => {
                   if (resumeEventMatch(view, table)) return
-                  finishCurrentThen((previous) => onStartMatch(view, table, previous))
+                  finishCurrentThen((previous) => {
+                    command.setError(undefined)
+                    if (!onStartMatch(view, table, previous))
+                      command.setError(translate("events:errors.localGameInPlay"))
+                  })
                 })
               }
             />

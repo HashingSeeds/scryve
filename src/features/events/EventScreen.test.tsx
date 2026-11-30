@@ -238,7 +238,7 @@ describe("EventScreen", () => {
 
     it("asks about a game in play, keeps it on Keep playing, and starts the match after Discard", () => {
       const game = saveGame(true)
-      const onStartMatch = jest.fn()
+      const onStartMatch = jest.fn(() => true)
       renderEvent(source(view()), { onStartMatch })
 
       fireEvent.press(screen.getByTestId("start-match-button"))
@@ -263,7 +263,7 @@ describe("EventScreen", () => {
 
     it("starts the match straight over an unplayed board", () => {
       saveGame(false)
-      const onStartMatch = jest.fn()
+      const onStartMatch = jest.fn(() => true)
       renderEvent(source(view()), { onStartMatch })
 
       fireEvent.press(screen.getByTestId("start-match-button"))
@@ -273,6 +273,43 @@ describe("EventScreen", () => {
         openTable,
         undefined,
       )
+    })
+
+    it("tells the player when a game still holds the board after all", () => {
+      saveGame(false)
+      renderEvent(source(view()), { onStartMatch: () => false })
+
+      fireEvent.press(screen.getByTestId("start-match-button"))
+      expect(
+        screen.getByText(
+          "A game is still in play on this device. Finish it, then start the match.",
+        ),
+      ).toBeTruthy()
+    })
+
+    it("files a game nobody claimed under the signed-in owner when Finish settles it", () => {
+      const fresh = createLocalGame({
+        startingLife: 40,
+        system: "mtg",
+        format: "commander",
+        players: [
+          { name: "Sam", color: "#000" },
+          { name: "Lee", color: "#111" },
+        ],
+      })
+      localGameRepository.saveActiveGame({
+        ...fresh,
+        players: fresh.players.map((player, seat) => (seat ? player : { ...player, life: 31 })),
+      })
+      renderEvent(source(view()), { ownerId: "owner-1", onStartMatch: () => true })
+
+      fireEvent.press(screen.getByTestId("start-match-button"))
+      fireEvent.press(screen.getByTestId("end-game-winner-1"))
+      fireEvent.press(screen.getByTestId("confirm-end-game-button"))
+      expect(localGameRepository.loadHistory()[0]).toMatchObject({
+        id: fresh.id,
+        account: { ownerId: "owner-1" },
+      })
     })
   })
 })

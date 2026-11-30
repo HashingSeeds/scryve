@@ -3,6 +3,7 @@ import { Redirect, router, useLocalSearchParams } from "expo-router"
 
 import { useAuthAccess } from "@/features/auth/AuthContext"
 import { MyDecksSource, type MyDecks } from "@/features/decks/LocalDeckChoicesSource"
+import { useFinishCurrentGame } from "@/features/game/FinishCurrentGame"
 import { NO_PLAY_SYSTEM } from "@/features/game/playSystems"
 import { lanPlayAvailable } from "@/features/lan/lanAvailability"
 import { lanSeatsReady, parseLanSetup, type LanSetup } from "@/features/lan/lanGame"
@@ -70,12 +71,13 @@ function LanLobby() {
     void lanSession.host(setup)
   }, [setup, access])
   const joining = useRef(false)
+  const { finishCurrentThen, sheet } = useFinishCurrentGame({ ownerId })
   useEffect(() => {
     const target = params.join && findNearbyGame(games, params.join)
     if (!target || joining.current) return
     joining.current = true
-    void lanSession.join(target)
-  }, [games, params.join])
+    finishCurrentThen(() => void lanSession.join(target))
+  }, [games, params.join, finishCurrentThen])
   useEffect(() => {
     if (
       params.start === "1" &&
@@ -102,6 +104,7 @@ function LanLobby() {
         onManageDecks={() => router.push("/connected/decks")}
         onAddDeck={() => router.push("/connected/decks/add")}
       />
+      {sheet}
     </>
   )
 }

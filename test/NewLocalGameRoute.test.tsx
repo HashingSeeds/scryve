@@ -337,6 +337,35 @@ describe("new local game route", () => {
     expect(router.dismissTo).toHaveBeenCalledTimes(1)
   })
 
+  it("re-reads the board when Keep playing closes the End match step after a match game finished", () => {
+    const game = createLocalGame({
+      startingLife: 20,
+      players: [
+        { name: "One", color: "#000" },
+        { name: "Two", color: "#111" },
+      ],
+      match: { bestOf: 3 },
+    })
+    game.players[0].life = 19
+    localGameRepository.saveActiveGame(game)
+    mockSearchParams = { mode: "connected" }
+    const view = render(
+      <ThemeProvider initialContext="dark">
+        <NewLocalGameRoute />
+      </ThemeProvider>,
+    )
+    fireEvent.press(view.getByTestId("host-connected-button"))
+    fireEvent.press(view.getByTestId("end-game-winner-0"))
+    fireEvent.press(view.getByTestId("confirm-end-game-button"))
+    fireEvent.press(view.getByTestId("cancel-end-match-button"))
+    expect(localGameRepository.loadActiveGame()?.match?.gameNumber).toBe(2)
+
+    fireEvent.press(view.getByTestId("mode-local"))
+    expect(view.getByText("Continue match")).toBeTruthy()
+    // why: the finished game 1 must not stay connectable, or publishing it would clear game 2.
+    expect(view.queryByTestId("connect-local-button")).toBeNull()
+  })
+
   it("keeps the Undo offer on the board started after a deck page's Discard", () => {
     const game = createLocalGame({
       startingLife: 20,

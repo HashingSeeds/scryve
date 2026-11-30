@@ -17,7 +17,7 @@ export function resumeEventMatch(view: EventView, table: EventTableView) {
   return true
 }
 
-/** why: runs once the current game is settled; a game discarded for this match keeps its Undo on the match board. */
+/** why: runs once the current game is settled; a game discarded for this match keeps its Undo on the match board. False when a game in play still holds the board. */
 export function startEventMatch(
   view: EventView,
   table: EventTableView,
@@ -26,8 +26,9 @@ export function startEventMatch(
 ) {
   const setup = matchSetupFor(view, table, Date.now())
   const meSeat = view.myPlayerId ? table.playerIds.indexOf(view.myPlayerId) : -1
-  startLocalGame(
+  const result = startLocalGame(
     { ...setup, ...(ownerId && meSeat >= 0 ? { account: { ownerId, meSeat } } : {}) },
     { replacesDiscarded: previous?.how === "discarded" },
   )
+  return "started" in result
 }

@@ -24,6 +24,8 @@ export default {
     resultConfirmed: "Ce résultat a déjà été confirmé. Demandez à l’organisateur de le modifier.",
     nothingToConfirm: "Ce résultat a changé. Vérifiez-le à nouveau.",
     rateLimited: "Trop de tentatives. Attendez une minute et réessayez.",
+    localGameInPlay:
+      "Une partie est toujours en cours sur cet appareil. Terminez-la, puis lancez le match.",
   },
   signIn: "Connectez-vous pour organiser ou rejoindre des événements",
   notFound: "Cet événement n’existe plus",

@@ -85,3 +85,21 @@ it("resumes the event match already on the board instead of asking about it", ()
   expect(resumeEventMatch(view, table)).toBe(true)
   expect(router.push).toHaveBeenCalledWith("/game/current")
 })
+
+it("reports a start a game in play still blocks", () => {
+  const fresh = createLocalGame({
+    startingLife: 20,
+    players: [
+      { name: "Sam", color: "#000" },
+      { name: "Lee", color: "#111" },
+    ],
+  })
+  const running = applyGameCommand(
+    fresh,
+    { type: "life.change", playerId: fresh.players[0].id, delta: -1 },
+    defaultCommandContext(asDeviceId("device")),
+  )
+  localGameRepository.saveActiveGame(running)
+  expect(startEventMatch(view, table, undefined)).toBe(false)
+  expect(localGameRepository.loadActiveGame()?.id).toBe(running.id)
+})

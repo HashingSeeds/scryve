@@ -82,7 +82,11 @@ export default function NewLocalGameRoute() {
   const [initialGame] = useState(activeGame ?? undefined)
   // why: the board that follows a Discard, here or on a deck page's Play, keeps the Undo offer.
   const discardedHere = useRef(params.afterDiscard === "1")
-  const { finishCurrentThen, sheet } = useFinishCurrentGame({ ownerId })
+  // why: a match game settled before Keep playing has already changed storage, so setup re-reads on every answer.
+  const { finishCurrentThen, sheet } = useFinishCurrentGame({
+    ownerId,
+    onSettled: () => setActiveGame(localGameRepository.loadActiveGame()),
+  })
   useFocusEffect(
     useCallback(() => {
       setActiveGame(localGameRepository.loadActiveGame())
@@ -126,7 +130,6 @@ export default function NewLocalGameRoute() {
         onResumeLocal={() => goBack("/game/current")}
         finishCurrentThen={(next) =>
           finishCurrentThen((previous) => {
-            setActiveGame(localGameRepository.loadActiveGame())
             if (previous) discardedHere.current = previous.how === "discarded"
             next()
           })

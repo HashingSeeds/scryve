@@ -37,7 +37,7 @@ function Join({ code, seat }: { code?: string; seat?: number }) {
           initialCode={code}
           initialSeat={seat}
           onCodeChange={setTyped}
-          nearby={<NearbyGameList code={typed} onJoin={openNearbyLobby} />}
+          nearby={<NearbyGameList code={typed} ownerId={access.ownerId} onJoin={openNearbyLobby} />}
           onBack={() => router.back()}
           onScan={() => router.push("/connected/scan")}
           onJoined={(id) =>

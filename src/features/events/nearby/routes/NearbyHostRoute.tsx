@@ -1,6 +1,7 @@
 import { useEffect } from "react"
 import { router } from "expo-router"
 
+import { useAuthAccess } from "@/features/auth/AuthContext"
 import { EventScreen } from "@/features/events/EventScreen"
 import { nearbyEventHost, useNearbyEventHost } from "@/features/events/nearby/nearbyEventHost"
 import { useHostEventSource } from "@/features/events/nearby/useNearbyEventSource"
@@ -12,6 +13,7 @@ const RETRY_MS = 3_000
 const leave = () => (router.canGoBack() ? router.back() : router.replace("/events/nearby"))
 
 export default function NearbyHostRoute() {
+  const auth = useAuthAccess()
   const source = useHostEventSource()
   const { status } = useNearbyEventHost()
   useNearbyImport()
@@ -23,6 +25,7 @@ export default function NearbyHostRoute() {
   }, [status])
   return (
     <EventScreen
+      ownerId={auth.configured && auth.isSignedIn ? auth.userId : undefined}
       source={source}
       onBack={leave}
       onRemoved={() => router.replace("/events/nearby")}
