@@ -4,14 +4,16 @@ import { AccessibilityInfo, Platform, View } from "react-native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 
 import { Button } from "@/components/Button"
+import { PressableIcon } from "@/components/Icon"
 import { Text } from "@/components/Text"
 import type { TxKeyPath } from "@/i18n"
+import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
 import type { ThemedStyle } from "@/theme/types"
 
 const VISIBLE_MS = 6_000
 
-/** why: `inline` drops the toast's own top-of-screen placement, for a parent that places it, as the game board does. A `persistent` toast stays until its owner removes it. */
+/** why: `inline` drops the toast's own top-of-screen placement, for a parent that places it, as the game board does. A `persistent` toast stays until its owner removes it, and `onClose` gives it a close button. */
 export function GameToast({
   message,
   actionTx,
@@ -21,6 +23,7 @@ export function GameToast({
   visibleMs = VISIBLE_MS,
   onAction,
   onDismiss,
+  onClose,
 }: {
   message: string
   actionTx: TxKeyPath
@@ -29,7 +32,10 @@ export function GameToast({
   inline?: boolean
   visibleMs?: number
   onAction: () => void
-} & ({ persistent?: false; onDismiss: () => void } | { persistent: true; onDismiss?: never })) {
+} & (
+  | { persistent?: false; onDismiss: () => void; onClose?: never }
+  | { persistent: true; onDismiss?: never; onClose?: () => void }
+)) {
   const { themed, theme } = useAppTheme()
   const insets = useSafeAreaInsets()
   useEffect(() => {
@@ -65,6 +71,19 @@ export function GameToast({
           onAction()
         }}
       />
+      {onClose ? (
+        <PressableIcon
+          testID={`${testID}-close`}
+          icon="x"
+          size={12}
+          color={theme.colors.textDim}
+          accessibilityRole="button"
+          accessibilityLabel={translate("common:close")}
+          hitSlop={10}
+          containerStyle={themed($close)}
+          onPress={onClose}
+        />
+      ) : null}
     </View>
   )
   if (inline) return toast
@@ -103,4 +122,5 @@ const $action: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   paddingVertical: spacing.xxs,
   paddingHorizontal: spacing.xs,
 })
+const $close: ThemedStyle<ViewStyle> = ({ spacing }) => ({ padding: spacing.xs })
 const $actionText: ThemedStyle<TextStyle> = () => ({ fontSize: 13, lineHeight: 16 })

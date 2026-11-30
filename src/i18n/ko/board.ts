@@ -257,6 +257,9 @@ export default {
   abandonedToast: {
     message: "게임 중단됨",
   },
+  standingToast: {
+    wins: "{{name}}님이 승리했습니다",
+  },
   saveFailed: {
     title: "이 게임을 저장할 수 없습니다",
     message:
