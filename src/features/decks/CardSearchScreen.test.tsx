@@ -481,6 +481,27 @@ it("trusts Scryfall's commander results for a filter the device can't check", as
   expect(view.getByLabelText("Preview Baral as commander")).toBeTruthy()
 })
 
+it("a price step asks Scryfall for cards at or under it, with no exact price", async () => {
+  jest.useFakeTimers()
+  mockAction.mockResolvedValue([searchCard])
+  const view = render(
+    <ThemeProvider initialContext="dark">
+      <CardSearchScreen game="mtg" format="constructed" onAdd={jest.fn()} onClose={jest.fn()} />
+    </ThemeProvider>,
+  )
+  fireEvent.press(view.getByTestId("card-filters-button"))
+  await act(async () => {})
+  fireEvent.press(view.getByTestId("card-filter-price-5"))
+  expect(view.getByTestId("card-filter-price-<=").props.accessibilityState.selected).toBe(true)
+  expect(view.queryByTestId("card-filter-price-=")).toBeNull()
+  fireEvent.press(view.getByText("Done"))
+  await act(async () => jest.advanceTimersByTime(400))
+  expect(mockAction).toHaveBeenCalledWith(
+    expect.anything(),
+    expect.objectContaining({ game: "mtg", query: "usd<=5" }),
+  )
+})
+
 it.each(["commander", "main"])(
   "counts down a paused %s search and retries the latest query without requests during cooldown",
   async (section) => {
@@ -680,6 +701,11 @@ it.each<[string, Partial<typeof filters>, string]>([
     `(Talrand   ${"x".repeat(69)}) is:commander f:commander`,
   ],
   ["a one-letter commander name", { text: "a", commander: true }, "is:commander f:commander"],
+  [
+    "a price bound, cheapest first",
+    { text: "elf", filters: { price: ["<=5"] }, priceOrder: "asc" as const },
+    "(elf) usd<=5 order:usd direction:asc",
+  ],
 ])("builds the Scryfall query for %s", (_name, input, expected) => {
   expect(scryfallQuery({ ...filters, ...input })).toBe(expected)
 })

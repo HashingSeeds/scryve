@@ -160,7 +160,12 @@ export type CardFilterDefinition = {
       /** why: the options a `cards` filter offers before the card file loads, or when it can't. */
       readonly fallback?: readonly string[]
     }
-  | { readonly match?: never; readonly options: "range" }
+  | {
+      readonly match?: never
+      readonly options: "range"
+      /** why: a price bound is in dollars, picked from steps, and never exact. */
+      readonly price?: true
+    }
   | { readonly match: "count"; readonly options: readonly string[] }
 )
 
@@ -208,6 +213,7 @@ export const MAGIC_CARD_FILTERS = [
   { id: "power", label: "Power", options: "range" },
   { id: "toughness", label: "Toughness", options: "range" },
   { id: "keyword", label: "Keywords", match: "all", options: "cards" },
+  { id: "price", label: "Price", options: "range", price: true },
 ] as const satisfies readonly CardFilterDefinition[]
 
 export type MagicCardFilterId = (typeof MAGIC_CARD_FILTERS)[number]["id"]

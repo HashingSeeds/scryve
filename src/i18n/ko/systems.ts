@@ -170,6 +170,7 @@ export default {
     manaValue: "마나 값",
     manaCost: "포함",
     keyword: "키워드",
+    price: "가격",
     power: "공격력",
     toughness: "방어력",
   },

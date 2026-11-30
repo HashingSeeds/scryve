@@ -146,7 +146,10 @@ export type CardSearchCollection = {
   renderEntry: (owned: OwnedCard) => ReactElement
   catalogDetail: (card: SearchCard) => string | undefined
   catalogAction: (card: SearchCard) => ReactNode
+  /** why: the collection's value sort, which catalog results follow when Scryfall can order them. */
+  priceOrder?: PriceOrder
 }
+type PriceOrder = "asc" | "desc"
 type ResultItem = SearchCard | { kind: "owned"; owned: OwnedCard } | { kind: "catalog" }
 
 const SCRYFALL = "Scryfall"
@@ -189,12 +192,14 @@ export function scryfallQuery({
   colors,
   colorMatch,
   filters,
+  priceOrder,
 }: {
   text: string
   commander: boolean
   colors: readonly string[]
   colorMatch: ColorMatch
   filters: CardFilterState
+  priceOrder?: PriceOrder
 }) {
   const identity = identityTerm(colors, colorMatch)
   const terms = [
@@ -205,6 +210,7 @@ export function scryfallQuery({
         ? `(${identity} or o:"choose a color")`
         : identity,
       ...filterTerms(SCRYFALL_SOURCE, MAGIC_CARD_FILTERS, filters),
+      priceOrder ? `order:usd direction:${priceOrder}` : "",
     ]),
   ].filter(Boolean)
   if (!terms.length) return text
@@ -377,6 +383,8 @@ export function CardSearch({
     [query, source, cardFilters, magicCards],
   )
   const picked = parsed.filters
+  // why: a price filter already sends the search to Scryfall, so it can order by price for free; other searches stay on the device, by name.
+  const priceOrder = picked.price?.length ? collection?.priceOrder : undefined
   const colorFilters = parsed.colors
   const colorMatch = parsed.colorMatch ?? colorMatchPick
   const text = parsed.rest.trim()
@@ -603,6 +611,7 @@ export function CardSearch({
       colors: colorFilters,
       colorMatch,
       filters: picked,
+      priceOrder,
     })
     const answered =
       local &&
@@ -658,8 +667,9 @@ export function CardSearch({
     const timer = setTimeout(async () => {
       try {
         if (!convex) throw new Error("Card search unavailable")
+        // why: a price search shows only Scryfall's results, so a name lookup would be thrown away.
         const names =
-          nameIndex && !SCRYFALL_SYNTAX.test(text)
+          nameIndex && !SCRYFALL_SYNTAX.test(text) && !picked.price?.length
             ? searchCardNames(
                 nameIndex,
                 choosingCommander ? text.slice(0, 80).replace(/[()"]/g, " ") : text,
@@ -714,6 +724,7 @@ export function CardSearch({
     searchAttempt,
     searchError?.retryAfterMs,
     deviceId,
+    priceOrder,
     nameIndex,
     magicCards,
     lookup,
@@ -958,8 +969,8 @@ export function CardSearch({
     setCandidate(undefined)
   }
 
-  // why: name matches skip the Scryfall query, so a card whose legality the device can't confirm stays out; Scryfall lists it if it is legal.
-  const rankedResults = (nameResults ?? []).filter(
+  // why: name matches skip the Scryfall query, so a card whose legality the device can't confirm stays out; Scryfall lists it if it is legal. Only Scryfall knows a catalog price, so a price search shows its results alone, in its order.
+  const rankedResults = (picked.price?.length ? [] : (nameResults ?? [])).filter(
     (card) =>
       "scryfallId" in card &&
       (!picked.format?.length || magicCards?.byName.get(card.name)?.legalFormats !== undefined) &&
@@ -975,22 +986,22 @@ export function CardSearch({
     : undefined
   const needle = text.toLocaleLowerCase()
   const collectionEntries = collection?.entries
-  const ownedNames = useMemo(
-    () => new Set(collectionEntries?.map(({ entry }) => entry.name)),
-    [collectionEntries],
-  )
   const filtersOwned = pickedFilters > 0 || colorFilters.length > 0
   const ownedItems = useMemo(() => {
     const matches =
       needle || filtersOwned
-        ? collectionEntries?.filter(({ entry }) => {
+        ? collectionEntries?.filter(({ entry, retailCents }) => {
             if (!entry.name.toLocaleLowerCase().includes(needle)) return false
             if (!filtersOwned) return true
             const known = magicCards?.byName.get(entry.name)
             return (
-              known !== undefined &&
-              matchesCardFilters(SCRYFALL_SOURCE, known, cardFilters, picked) &&
-              matchesColors(known.colorIdentity, colorFilters, colorMatch)
+              matchesCardFilters(
+                SCRYFALL_SOURCE,
+                // why: an owned card is priced by its own printing and finish; one without a price matches no price filter.
+                { ...known, usd: retailCents ? retailCents / 100 : undefined },
+                cardFilters,
+                picked,
+              ) && matchesColors(known?.colorIdentity, colorFilters, colorMatch)
             )
           })
         : collectionEntries
@@ -1005,6 +1016,8 @@ export function CardSearch({
     colorFilters,
     colorMatch,
   ])
+  // why: an owned row stands in for the card's catalog row only while it matches; an owned $20 printing doesn't hide a $3 one under `usd<=5`.
+  const ownedNames = new Set(ownedItems?.map(({ owned }) => owned.entry.name))
   const shownCards = collection
     ? catalogResults?.filter((card) => !ownedNames.has(card.name))
     : catalogResults
