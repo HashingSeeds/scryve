@@ -205,6 +205,40 @@ test("tapping the copy prompt adds another copy", async () => {
   }
 })
 
+test("one frame of an earlier card peeking behind does not take over the tap", async () => {
+  jest.useFakeTimers()
+  try {
+    const { view, addCards } = renderScanner({ singleton: false })
+    show("Sol Ring")
+    show("Sol Ring")
+    show("Arcane Signet")
+    show("Arcane Signet")
+    show("Sol Ring")
+    act(() => jest.advanceTimersByTime(400))
+    fireEvent.press(view.getByTestId("card-scan-add-another"))
+    show("Arcane Signet")
+    show("Arcane Signet")
+    await finish(view)
+    expect(addCards.mock.calls.flat(2)).toEqual(["Sol Ring", "Arcane Signet", "Arcane Signet"])
+  } finally {
+    jest.useRealTimers()
+  }
+})
+
+test("a Wrong card fix blocked by the set lock keeps its warning while the card stays in view", async () => {
+  const { view } = renderScanner({ singleton: false })
+  show("Sol Ring", "Arcane Signet")
+  show("Sol Ring", "Arcane Signet")
+  fireEvent.press(view.getByTestId("card-scan-set-lock"))
+  fireEvent.changeText(view.getByTestId("card-scan-set-lock-input"), "FDN")
+  fireEvent.press(view.getAllByText("Done").at(-1)!)
+  fireEvent.press(view.getByText("Wrong card"))
+  await act(async () => fireEvent.press(view.getByText("Sol Ring")))
+  expect(view.getByText("Sol Ring isn't in FDN.")).toBeTruthy()
+  show("Sol Ring", "Arcane Signet")
+  expect(view.getByText("Sol Ring isn't in FDN.")).toBeTruthy()
+})
+
 test("a card already in a Commander deck says so instead of offering another copy", () => {
   const { view } = renderScanner({ singleton: true, inDeck: { "Sol Ring": 1 } })
   show("Sol Ring")
@@ -312,8 +346,8 @@ test("a card whose add failed can be scanned again in a Commander deck", async (
     const { view } = renderScanner({ singleton: true, addCards })
     show("Sol Ring")
     show("Sol Ring")
+    show("Sl Rx")
     await act(async () => jest.advanceTimersByTime(1500))
-    show("Sol Ring")
     expect(view.getByText("Same card. Tap to add another.")).toBeTruthy()
     show()
     show()

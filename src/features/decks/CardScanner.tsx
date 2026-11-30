@@ -268,6 +268,7 @@ export function CardScanner({
   const blankFrames = useRef(0)
   const starSeen = useRef<{ setCode: string; collectorNumber: string; at: number }>(undefined)
   const nameInFrame = useRef<string>(undefined)
+  const lastFrameName = useRef<string>(undefined)
   const printingInFrame = useRef<string>(undefined)
   const recentSeenAtByName = useRef(new Map<string, number>())
   const lastAcceptedCard = useRef<{
@@ -343,6 +344,7 @@ export function CardScanner({
     if (!("error" in result)) return updateCard(card.id, { ...result, state: "added" })
     recentSeenAtByName.current.delete(card.name)
     updateCard(card.id, { state: "failed" })
+    if (nameInFrame.current === card.name) setStatus("same")
   }
 
   async function addWaitingCards() {
@@ -633,6 +635,8 @@ export function CardScanner({
     const framing = { view: view.current, frame }
     const rowsFromCardTop = framedRowsFromCardTop(photo, framing)
     const match = nameIndex ? nameFromCardTop(nameIndex, rowsFromCardTop) : undefined
+    const readLastFrame = lastFrameName.current
+    lastFrameName.current = match?.name
     const frameBottomLineObjects =
       photo.bottomLines && photo.bottomLines.length > 0
         ? photo.bottomLines
@@ -727,13 +731,16 @@ export function CardScanner({
       const lastSeenAt = recentSeenAtByName.current.get(match.name)
       if (lastSeenAt !== undefined && Date.now() - lastSeenAt < HANDHELD_REACCEPT_COOLDOWN_MS) {
         recentSeenAtByName.current.set(match.name, Date.now())
-        nameInFrame.current = match.name
         maybeUpgradeLastAccepted(match.name, bottomHint, frameHasFoilStar, lockedSet)
         candidateName.current = undefined
         candidateBottomLines.current = []
         candidateFoilStar.current = false
         recentVotes.current = []
-        showSameCard(match.name)
+        // why: one frame of a card peeking behind the front one must not move the tap target to it.
+        if (readLastFrame === match.name) {
+          nameInFrame.current = match.name
+          showSameCard(match.name)
+        }
         return
       }
     }
@@ -859,6 +866,7 @@ export function CardScanner({
         )
       : undefined
     if (name && lockedSet && !replacement?.printing) {
+      rejectedBySetLock.current = true
       session.current.skipped += 1
       scanHaptic("skipped")
       setStatus({
