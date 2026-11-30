@@ -285,6 +285,7 @@ export default {
     rulingsFailed: "ルーリングを読み込めませんでした。",
     commanderColor: "統率者の色",
     setCommander: "統率者にする",
+    addToDeck: "デッキに追加",
     quantityIn: "{{section}}に{{quantity}}枚",
     eligibilityUnverified: "統率者にできるかどうかはまだ確認されていません。",
     ineligible: "このカードは単独では統率者にできません。",
@@ -377,6 +378,8 @@ export default {
     checkFailed: "このデッキのカードをすべて確認できませんでした。",
     searchFailed: "カードを検索できませんでした。接続を確認して、もう一度お試しください。",
     scanLabel: "カメラでカードをスキャン",
+    showImages: "カード画像を表示",
+    showList: "リストで表示",
   },
   cardScan: {
     title: "カードをスキャン",

@@ -314,6 +314,7 @@ export default {
     rulingsFailed: "تعذّر تحميل الأحكام.",
     commanderColor: "لون القائد",
     setCommander: "تعيين البطاقة قائدًا",
+    addToDeck: "إضافة إلى المجموعة",
     quantityIn: "النسخ في {{section}}: {{quantity}}",
     eligibilityUnverified: "لم يتم التحقق بعد من أهلية القائد.",
     ineligible: "لا يمكن أن تكون هذه البطاقة قائدًا بمفردها.",
@@ -405,6 +406,8 @@ export default {
     checkFailed: "تعذر فحص كل البطاقات في هذه المجموعة.",
     searchFailed: "تعذر البحث عن البطاقات. تحقق من اتصالك وحاول مرة أخرى.",
     scanLabel: "مسح بطاقة بالكاميرا",
+    showImages: "عرض صور البطاقات",
+    showList: "عرض على شكل قائمة",
   },
   cardScan: {
     title: "مسح البطاقات",

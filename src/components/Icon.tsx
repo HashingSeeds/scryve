@@ -250,6 +250,14 @@ const glyphRegistry = {
       <Circle cx={4.5} cy={18} r={1.3} fill={color} />
     </>
   ),
+  grid: () => (
+    <>
+      <Rect x={4} y={4} width={6.5} height={6.5} rx={1.5} />
+      <Rect x={13.5} y={4} width={6.5} height={6.5} rx={1.5} />
+      <Rect x={4} y={13.5} width={6.5} height={6.5} rx={1.5} />
+      <Rect x={13.5} y={13.5} width={6.5} height={6.5} rx={1.5} />
+    </>
+  ),
 } satisfies Record<string, (color: string) => ReactNode>
 
 const $imageStyleBase: ImageStyle = {
