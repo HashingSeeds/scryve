@@ -108,6 +108,8 @@ test.each([
   ["usd<5", "<", "5", ["<=4.99"]],
   ["usd>20", ">", "20", [">=20.01"]],
   ["usd>99999.99", ">", "99999.99", [">=100000"]],
+  ["usd>999999.99", ">", "999999.99", undefined],
+  ["usd<=1000000", "<=", "1000000", undefined],
   ["usd<0", "<", "0", undefined],
   ["mv<3", "<", "3", undefined],
 ])("reads %s into the sheet", (_term, operator, value, options) => {
