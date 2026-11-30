@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import type { TextStyle } from "react-native"
 import { TouchableOpacity, View } from "react-native"
 
@@ -148,10 +148,20 @@ export function EventScreen({
   const [dialog, setDialog] = useState<"actions" | Confirming>()
   const dialogs = useSheetPresence(dialog, (shown) => shown === "actions")
   const confirming = dialogs.shown === "actions" ? undefined : dialogs.shown
-  const { finishCurrentThen, sheet: finishCurrentSheet } = useFinishCurrentGame({
-    ownerId,
-    endSource: "event_match",
-  })
+  const {
+    finishCurrentThen,
+    keepPlaying,
+    sheet: finishCurrentSheet,
+  } = useFinishCurrentGame({ ownerId, endSource: "event_match" })
+  // why: a result reported while the question is open means that match is over, so the question closes before it settles the local game for it.
+  const [startingTableId, setStartingTableId] = useState<string>()
+  const startingTable = view?.tables.find(({ id }) => id === startingTableId)
+  const tableStillOpen = view?.status === "active" && startingTable?.result === null
+  useEffect(() => {
+    if (!startingTableId || tableStillOpen) return
+    setStartingTableId(undefined)
+    keepPlaying()
+  }, [startingTableId, tableStillOpen, keepPlaying])
   // why: during registration the organizer's work (the join code, guests) is on Players.
   const tab =
     chosenTab ?? (view?.isOrganizer && view.status === "registration" ? "players" : "round")
@@ -325,7 +335,9 @@ export function EventScreen({
                 onStartMatch &&
                 ((table) => {
                   if (resumeEventMatch(view, table)) return
+                  setStartingTableId(table.id)
                   finishCurrentThen((previous) => {
+                    setStartingTableId(undefined)
                     command.setError(undefined)
                     if (!onStartMatch(view, table, previous))
                       command.setError(translate("events:errors.localGameInPlay"))

@@ -7,6 +7,7 @@ import {
   defaultCommandContext,
 } from "@/features/game/domain"
 import { localGameRepository } from "@/features/game/localPersistence"
+import { boardAfterEnd, finishGame } from "@/features/game/localSession"
 import { ThemeProvider } from "@/theme/context"
 
 import { EventScreen } from "./EventScreen"
@@ -310,6 +311,81 @@ describe("EventScreen", () => {
         id: fresh.id,
         account: { ownerId: "owner-1" },
       })
+    })
+
+    it("closes the question without settling the game when the table's result comes in", () => {
+      const game = saveGame(true)
+      const onStartMatch = jest.fn(() => true)
+      const events = source(view())
+      const rendered = renderEvent(events, { onStartMatch })
+
+      fireEvent.press(screen.getByTestId("start-match-button"))
+      expect(screen.getByTestId("end-game-dialog")).toBeTruthy()
+      const reported = view({
+        tables: [
+          {
+            ...openTable,
+            status: "confirmed",
+            result: { kind: "match", gamesWon: [2, 0], gamesDrawn: 0 },
+          },
+        ],
+      })
+      rendered.rerender(
+        <ThemeProvider initialContext="dark">
+          <EventScreen
+            source={{ ...events, view: reported }}
+            onBack={jest.fn()}
+            onRemoved={jest.fn()}
+            onStartMatch={onStartMatch}
+          />
+        </ThemeProvider>,
+      )
+      expect(screen.queryByTestId("end-game-dialog")).toBeNull()
+      expect(localGameRepository.loadActiveGame()?.id).toBe(game.id)
+      expect(onStartMatch).not.toHaveBeenCalled()
+    })
+
+    it("hands a match game discarded before End match to the event match for Undo", () => {
+      const first = createLocalGame({
+        startingLife: 20,
+        players: [
+          { name: "Sam", color: "#000" },
+          { name: "Lee", color: "#111" },
+        ],
+        match: { bestOf: 3 },
+      })
+      const done = finishGame(
+        applyGameCommand(
+          first,
+          { type: "life.change", playerId: first.players[0].id, delta: -1 },
+          defaultCommandContext(asDeviceId("device")),
+        ),
+        { kind: "win", winnerPlayerIds: [first.players[0].id] },
+        {},
+      )
+      const second = boardAfterEnd(done)!
+      localGameRepository.saveActiveGame(
+        applyGameCommand(
+          second,
+          { type: "life.change", playerId: second.players[0].id, delta: -1 },
+          defaultCommandContext(asDeviceId("device")),
+        ),
+      )
+      const onStartMatch = jest.fn(() => true)
+      renderEvent(source(view()), { onStartMatch })
+
+      fireEvent.press(screen.getByTestId("start-match-button"))
+      fireEvent.press(screen.getByTestId("discard-game-button"))
+      fireEvent.press(screen.getByTestId("confirm-end-match-button"))
+      expect(onStartMatch).toHaveBeenCalledWith(
+        expect.objectContaining({ id: "e1" }),
+        openTable,
+        expect.objectContaining({
+          how: "discarded",
+          game: expect.objectContaining({ id: second.id }),
+        }),
+      )
+      expect(localGameRepository.recentlyDiscarded()?.id).toBe(second.id)
     })
   })
 })

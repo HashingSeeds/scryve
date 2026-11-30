@@ -1,6 +1,13 @@
 import { fireEvent, render } from "@testing-library/react-native"
 
 import { loadSharedDeck } from "@/features/decks/sharedDecks"
+import {
+  applyGameCommand,
+  asDeviceId,
+  createLocalGame,
+  defaultCommandContext,
+} from "@/features/game/domain"
+import { localGameRepository } from "@/features/game/localPersistence"
 import { ThemeProvider } from "@/theme/context"
 import { clear } from "@/utils/storage"
 
@@ -39,8 +46,46 @@ it("plays a shared deck without saving it as one of yours", () => {
   const view = renderScreen(onPlay)
   expect(view.getByTestId("shared-deck-name").props.children).toBe("Borrowed")
   fireEvent.press(view.getByTestId("shared-deck-play"))
-  expect(onPlay).toHaveBeenCalledWith(`shared-${"b".repeat(32)}`)
+  expect(onPlay).toHaveBeenCalledWith(`shared-${"b".repeat(32)}`, undefined)
   expect(loadSharedDeck(token)?.deck).toMatchObject({ name: "Borrowed", format: "commander" })
+})
+
+it("caches the shared deck only after the player settles a game in play", () => {
+  mockShared = {
+    deckKey: `shared-${"b".repeat(32)}`,
+    name: "Borrowed",
+    game: "mtg",
+    format: "commander",
+    cards: [{ name: "Sol Ring", quantity: 1, section: "main" }],
+  }
+  const fresh = createLocalGame({
+    startingLife: 20,
+    players: [
+      { name: "Sam", color: "#000" },
+      { name: "Lee", color: "#111" },
+    ],
+  })
+  localGameRepository.saveActiveGame(
+    applyGameCommand(
+      fresh,
+      { type: "life.change", playerId: fresh.players[0].id, delta: -1 },
+      defaultCommandContext(asDeviceId("device")),
+    ),
+  )
+  const onPlay = jest.fn()
+  const view = renderScreen(onPlay)
+  fireEvent.press(view.getByTestId("shared-deck-play"))
+  fireEvent.press(view.getByText("Keep playing"))
+  expect(loadSharedDeck(token)).toBeUndefined()
+  expect(onPlay).not.toHaveBeenCalled()
+
+  fireEvent.press(view.getByTestId("shared-deck-play"))
+  fireEvent.press(view.getByTestId("discard-game-button"))
+  expect(loadSharedDeck(token)?.deck).toMatchObject({ name: "Borrowed" })
+  expect(onPlay).toHaveBeenCalledWith(
+    `shared-${"b".repeat(32)}`,
+    expect.objectContaining({ how: "discarded" }),
+  )
 })
 
 it("says when a link no longer shares a deck", () => {

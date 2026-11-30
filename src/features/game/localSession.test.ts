@@ -13,6 +13,7 @@ import {
   isMatchInProgress,
   localGamePhase,
   settleGame,
+  settleMatch,
   startGame,
   unsettledGame,
 } from "./localSession"
@@ -227,6 +228,33 @@ describe("transitions", () => {
 
     repository.saveActiveGame(board())
     expect(unsettledGame(repository)?.kind).toBe("match")
+  })
+
+  it("refuses to end a match when another game took the board while the question was open", () => {
+    const repository = setup()
+    const first = finishGame(played(board({ bestOf: 3 })), adaWins(board()), {}, repository)
+    repository.saveActiveGame(boardAfterEnd(first)!)
+    const shown = unsettledGame(repository)!.game
+    const elsewhere = played(board())
+    repository.saveActiveGame(elsewhere)
+
+    expect(() => settleMatch(shown, ["win", "loss"], repository)).toThrow()
+    expect(repository.loadActiveGame()?.id).toBe(elsewhere.id)
+    expect(repository.latestMatchGame(first.match!.id)?.match?.result).toBeUndefined()
+  })
+
+  it("keeps a match game's Undo through End match, as a game on its own", () => {
+    const repository = setup()
+    const first = finishGame(played(board({ bestOf: 3 })), adaWins(board()), {}, repository)
+    const second = played(boardAfterEnd(first)!)
+    repository.saveActiveGame(second)
+    settleGame(second.id, undefined, {}, repository)
+    settleMatch(unsettledGame(repository)!.game, ["win", "loss"], repository)
+
+    expect(repository.recentlyDiscarded()).toMatchObject({ id: second.id })
+    expect(repository.recentlyDiscarded()?.match).toBeUndefined()
+    startGame({ players, startingLife: 20 }, { replacesDiscarded: true }, repository)
+    expect(repository.restoreDiscarded()?.match).toBeUndefined()
   })
 
   it("replays a match game discarded from the question, keeping it for Undo", () => {

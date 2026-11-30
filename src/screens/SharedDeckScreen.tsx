@@ -31,6 +31,8 @@ import {
   sharedDeckPayload,
   type SharedDeckView,
 } from "@/features/decks/sharedDecks"
+import { useFinishCurrentGame } from "@/features/game/FinishCurrentGame"
+import type { PreviousGame } from "@/features/game/localSession"
 import { formatName, gameName, localizedDeckSections } from "@/features/game/playSystems"
 import { joinParts } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
@@ -44,7 +46,8 @@ type SharedDeckScreenProps = {
   token: string
   access?: CloudAccess
   onBack: () => void
-  onPlay: (deckKey: string) => void
+  /** why: called once any local game in play has been settled. */
+  onPlay: (deckKey: string, previous?: PreviousGame) => void
   onSaved: (deckId: string) => void
 }
 
@@ -136,10 +139,15 @@ function SharedDeckList({
   const sections = buildSections(cards, localizedDeckSections(game, format))
   const signIn = access && !access.ready && !access.loading ? access : undefined
   const busy = saving || Boolean(access?.loading)
+  const finishCurrent = useFinishCurrentGame({ ownerId: access?.ownerId })
 
+  // why: the deck is cached only once the player settles, so Keep playing never evicts an older cached deck.
   function play() {
-    if (!keepSharedDeck(shared, token)) return setError(translate("decks:guestStorage.saveFailed"))
-    onPlay(shared.deckKey)
+    finishCurrent.finishCurrentThen((previous) => {
+      if (!keepSharedDeck(shared, token))
+        return setError(translate("decks:guestStorage.saveFailed"))
+      onPlay(shared.deckKey, previous)
+    })
   }
 
   async function save() {
@@ -243,6 +251,7 @@ function SharedDeckList({
           details={loadCardDetails()[cardDetailsKey(focus.shown, game)]}
         />
       ) : null}
+      {finishCurrent.sheet}
     </Screen>
   )
 }

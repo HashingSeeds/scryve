@@ -4,10 +4,9 @@ import type { GameEndSource } from "@/utils/analytics"
 
 import { LocalGameEndDialog } from "./LocalGameEndDialog"
 import { LocalMatchEndDialog } from "./LocalMatchEndDialog"
-import { localGameRepository } from "./localPersistence"
 import {
-  endMatch,
   settleGame,
+  settleMatch,
   unsettledGame,
   type PreviousGame,
   type UnsettledGame,
@@ -28,6 +27,7 @@ export function useFinishCurrentGame({
   const [asking, setAsking] = useState<{
     current: UnsettledGame
     next: (previous?: PreviousGame) => void
+    discarded?: PreviousGame
   }>()
 
   const finishCurrentThen = useCallback<FinishCurrentThen>((next) => {
@@ -40,30 +40,28 @@ export function useFinishCurrentGame({
     if (!asking) return
     onSettled?.()
     const current = unsettledGame()
+    // why: a match game discarded before End match still hands its Undo offer to the next board.
+    const discarded = previous?.how === "discarded" ? previous : asking.discarded
     // why: a match game finished or discarded here leaves its match waiting, so the question moves on to End match.
-    if (current) setAsking({ ...asking, current })
+    if (current) setAsking({ ...asking, current, discarded })
     else {
       setAsking(undefined)
-      asking.next(previous)
+      asking.next(discarded ?? previous)
     }
   }
 
-  function keepPlaying() {
+  const keepPlaying = useCallback(() => {
     setAsking(undefined)
     onSettled?.()
-  }
+  }, [onSettled])
   function question({ kind, game }: UnsettledGame) {
     if (kind === "match" && game.match) {
-      const matchId = game.match.id
       return (
         <LocalMatchEndDialog
           game={game}
           beforeNewGame
           onClose={keepPlaying}
-          onEnd={(outcomes) => {
-            const active = localGameRepository.loadActiveGame() ?? undefined
-            settled(endMatch(active, matchId, outcomes, { rematch: false }).previous)
-          }}
+          onEnd={(outcomes) => settled(settleMatch(game, outcomes))}
         />
       )
     }
@@ -79,5 +77,5 @@ export function useFinishCurrentGame({
     )
   }
 
-  return { finishCurrentThen, sheet: asking ? question(asking.current) : null }
+  return { finishCurrentThen, keepPlaying, sheet: asking ? question(asking.current) : null }
 }

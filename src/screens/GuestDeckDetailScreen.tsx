@@ -518,12 +518,15 @@ export function GuestDeckDetailScreen({
           />
         }
         onStartGame={
-          stored
-            ? () =>
-                finishCurrent.finishCurrentThen((previous) =>
-                  openSetupWithDeck(guestDeckRouteId(stored.localId), previous),
-                )
-            : undefined
+          !stored
+            ? undefined
+            : // why: a game keeps its deck on its owner's seat, so a signed-out player signs in first rather than starting a game that drops the deck.
+              access && !access.ownerId
+              ? access.request
+              : () =>
+                  finishCurrent.finishCurrentThen((previous) =>
+                    openSetupWithDeck(guestDeckRouteId(stored.localId), previous),
+                  )
         }
         onAddMatch={
           onAddMatch && access?.ready && stored ? () => onAddMatch(savedDeck.name) : undefined

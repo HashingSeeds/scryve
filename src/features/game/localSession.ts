@@ -204,7 +204,8 @@ export function settleGame(
   repository: LocalGameRepository = localGameRepository,
 ): PreviousGame | undefined {
   const current = repository.loadActiveGame()
-  if (!current || current.id !== gameId) throw new Error(translate("play:newGame.gameChanged"))
+  if (!current || current.id !== gameId || localGamePhase(current) !== "playing")
+    throw new Error(translate("play:newGame.gameChanged"))
   if (!result && !current.match) return discardActiveGame(endSource, repository)
   if (!result) {
     repository.saveActiveGame(discardMatchGame(current, endSource, repository))
@@ -219,6 +220,19 @@ export function settleGame(
     else repository.savePendingMatchEnd(ended.match.id)
   }
   return { game: current, how: "finished" }
+}
+
+/** why: the question ends the match it showed, so a board that changed underneath it (a game started in another tab) is refused rather than cleared. */
+export function settleMatch(
+  shown: LocalGame,
+  outcomes: MatchSeatOutcome[],
+  repository: LocalGameRepository = localGameRepository,
+): PreviousGame | undefined {
+  const current = unsettledGame(repository)
+  if (current?.kind !== "match" || current.game.id !== shown.id || !shown.match)
+    throw new Error(translate("play:newGame.gameChanged"))
+  const active = repository.loadActiveGame() ?? undefined
+  return endMatch(active, shown.match.id, outcomes, { rematch: false }, repository).previous
 }
 
 /**
@@ -237,8 +251,9 @@ export function endMatch(
   const ended =
     repository.finishMatch(matchId, outcomes) ?? (saved?.match?.result ? saved : undefined)
   if (!ended) throw new Error(translate("board:matchEnd.noFinishedGame"))
-  // why: a game discarded mid-match must not come back into a match whose result is recorded.
-  repository.forgetDiscarded()
+  // why: a game discarded mid-match must not come back into a match whose result is recorded. The board's End match ends the offer like any board action; from setup the next board keeps it, as the game alone.
+  if (rematch) repository.forgetDiscarded()
+  else repository.detachDiscarded(matchId)
   if (current?.match?.id !== matchId) return { ended }
   if (!rematch) {
     repository.clearActiveGame()
