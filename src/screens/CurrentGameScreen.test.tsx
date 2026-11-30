@@ -1500,7 +1500,9 @@ describe("CurrentGameScreen seat panel", () => {
   })
 
   it("swaps in another version of the attached deck", async () => {
-    mockAccountDecks.current = [{ ...deck("Atraxa", 1), versionId: "v-Atraxa-2" }]
+    mockAccountDecks.current = [
+      { ...deck("Atraxa", 1), versionId: "v-Atraxa-2", versionLabel: "v2" },
+    ]
     const players = game().players
     const { view, repository } = freshBoard("owner", undefined, {
       players,
@@ -1513,6 +1515,15 @@ describe("CurrentGameScreen seat panel", () => {
       },
     })
     fireEvent.press(view.getByTestId("seat-name-seat-1"))
+    expect(view.getByTestId("seat-panel-deck-1-v-Atraxa")).toHaveProp("accessibilityState", {
+      selected: true,
+      disabled: false,
+    })
+    expect(view.getByTestId("seat-panel-deck-1-v-Atraxa-2")).toHaveProp("accessibilityState", {
+      selected: false,
+      disabled: false,
+    })
+    expect(view.getByText("Atraxa · v2")).toBeTruthy()
     fireEvent.press(view.getByTestId("seat-panel-deck-1-v-Atraxa-2"))
     await waitFor(() =>
       expect(repository.loadActiveGame()?.account?.deckVersionId).toBe("v-Atraxa-2"),

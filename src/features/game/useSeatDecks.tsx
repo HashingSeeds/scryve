@@ -10,6 +10,7 @@ import {
   deckChoiceId,
   pinDeckChoice,
 } from "@/features/stats/deckChoices"
+import { joinParts } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
 import { ErrorType, reportCrash } from "@/utils/crashReporting"
 
@@ -80,19 +81,23 @@ export function useSeatDecks({
   )
     .filter((choice) => choice.system === system && choice.format === format)
     .sort((left, right) => (right.lastPlayedAt ?? 0) - (left.lastPlayedAt ?? 0))
-  // why: a deck is one row whatever version it brings, but only the attached version counts as already picked.
+  // why: only the attached version is picked; another version of the same deck stays a choice, named by its version.
   const attached = (choice: (typeof choices)[number]) =>
     account?.deckVersionId !== undefined
       ? choice.versionId === account.deckVersionId
       : account?.deckKey !== undefined && choice.deckKey === account.deckKey
-  const chosen =
-    choices.find(attached) ??
-    choices.find((choice) => account?.deckKey !== undefined && choice.deckKey === account.deckKey)
+  const chosen = choices.find(attached)
   const chosenId = chosen ? deckChoiceId(chosen) : (account?.deckVersionId ?? account?.deckKey)
   const ranked = [
     ...(chosen ? [chosen] : []),
     ...choices.filter((choice) => choice !== chosen),
-  ].map((choice) => ({ id: deckChoiceId(choice)!, name: choice.name }))
+  ].map((choice) => ({
+    id: deckChoiceId(choice)!,
+    name:
+      !chosen && account?.deckKey !== undefined && choice.deckKey === account.deckKey
+        ? joinParts([choice.name, choice.versionLabel])
+        : choice.name,
+  }))
   // why: a deck setup attached that no list holds now (offline, or deleted) still shows as chosen, so it can be cleared.
   const listed =
     chosenId === undefined || chosen
