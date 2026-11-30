@@ -286,6 +286,7 @@ export default {
     rulingsFailed: "रूलिंग लोड नहीं हो सकीं।",
     commanderColor: "कमांडर कलर",
     setCommander: "कमांडर बनाएँ",
+    addToDeck: "डेक में जोड़ें",
     quantityIn: "{{section}} में {{quantity}}×",
     eligibilityUnverified: "कमांडर बनने की योग्यता की जाँच अभी नहीं हुई है।",
     ineligible: "यह कार्ड अकेले कमांडर नहीं बन सकता।",
@@ -377,6 +378,8 @@ export default {
     checkFailed: "इस डेक के सभी कार्ड जाँचे नहीं जा सके।",
     searchFailed: "कार्ड खोजे नहीं जा सके। अपना कनेक्शन जाँचें और दोबारा कोशिश करें।",
     scanLabel: "कैमरे से कार्ड स्कैन करें",
+    showImages: "कार्ड की इमेज दिखाएँ",
+    showList: "लिस्ट में दिखाएँ",
   },
   cardScan: {
     title: "कार्ड स्कैन करें",

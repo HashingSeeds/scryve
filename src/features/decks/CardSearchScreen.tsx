@@ -15,11 +15,12 @@ import {
   TouchableOpacity,
   View,
 } from "react-native"
-import type { TextStyle, ViewStyle } from "react-native"
+import type { ImageStyle, TextStyle, ViewStyle } from "react-native"
 import { LegendList } from "@legendapp/list/react-native"
 import { useConvex, useConvexConnectionState } from "convex/react"
 import type { FunctionReturnType } from "convex/server"
 import { KeyboardAwareScrollView } from "react-native-keyboard-controller"
+import { useMMKVBoolean } from "react-native-mmkv"
 
 import { Button } from "@/components/Button"
 import type { FocusedCardDetails } from "@/components/CardFocusDialog"
@@ -28,6 +29,7 @@ import { CardImage } from "@/components/CardImage"
 import { DialogCard, $dialogActions, $dialogButton } from "@/components/DialogCard"
 import { FilterPill, FilterGroup } from "@/components/FilterPill"
 import { Header, HeaderBack, HeaderIcon } from "@/components/Header"
+import { PressableIcon } from "@/components/Icon"
 import { SectionHeader } from "@/components/NumberLane"
 import { RetryableError } from "@/components/RetryableError"
 import { Screen } from "@/components/Screen"
@@ -55,6 +57,7 @@ import type { StoredCollectionEntry } from "@/storage/localDbTypes"
 import { useAppTheme } from "@/theme/context"
 import type { ThemedStyle } from "@/theme/types"
 import { convexErrorMessage, convexRetryAfterMs } from "@/utils/convexError"
+import { storage } from "@/utils/storage"
 import { useStableCallbacks } from "@/utils/useStableCallbacks"
 
 import {
@@ -154,6 +157,8 @@ const COLORS_BEFORE = "cost"
 const QUERY_LINE_HEIGHT = 19
 /** why: a result row's usual height, which the list uses to place rows before it measures them. */
 const RESULT_HEIGHT = 77
+/** why: a grid tile's height on a phone, which the list uses the same way. */
+const TILE_HEIGHT = 240
 /** why: a filter's search field has its row of matches under it, which the keyboard must leave in view. */
 const SUGGESTIONS_BELOW_FIELD = 56
 const NO_RESULTS = [] as const
@@ -285,6 +290,8 @@ export function CardSearch({
   const [candidate, setCandidate] = useState<DeckCard>()
   const candidateSheet = useSheetPresence(candidate)
   const pendingRuleRef = useRef<string | undefined>(undefined)
+  const tilePickRef = useRef<{ card: SearchCard; index: number }>(undefined)
+  const [showsImages, setShowsImages] = useMMKVBoolean("cardSearch.grid", storage)
   const shownCandidate = candidateSheet.shown
   const [candidateError, setCandidateError] = useState<string>()
   const candidateDetails = useCardDetails(
@@ -1016,7 +1023,7 @@ export function CardSearch({
   )
   function pick(card: SearchCard, index: number, to = section) {
     searchPicked(index + 1, card.name)
-    add(card, to)
+    return add(card, to)
   }
   const eligibleCommanders = choosingCommander
     ? commanderCards?.filter((card) => {
@@ -1058,6 +1065,16 @@ export function CardSearch({
 
   const tapsRows = choosingCommander || lookup
   const ResultRow = tapsRows ? TouchableOpacity : View
+  const grid = !collection && Boolean(showsImages)
+  const tilePick = tapsRows ? undefined : tilePickRef.current
+  function openTile(card: SearchCard, index: number) {
+    if (tapsRows) {
+      pick(card, index)
+      return
+    }
+    tilePickRef.current = { card, index }
+    preview(searchEntry(card))
+  }
   const rowLabel = (card: { name: string }) =>
     choosingCommander
       ? translate("decks:cardSearch.preview", { card: card.name })
@@ -1163,14 +1180,25 @@ export function CardSearch({
           backgroundColor={theme.colors.surface}
         />
         <View style={[themed($search), choosingCommander ? $searchHeader : undefined]}>
-          {collection ? (
-            <View style={themed($queryRow)}>
-              <View style={$name}>{queryField}</View>
-              {collection.sort}
-            </View>
-          ) : (
-            queryField
-          )}
+          <View style={themed($queryRow)}>
+            <View style={$name}>{queryField}</View>
+            {collection ? (
+              collection.sort
+            ) : (
+              <PressableIcon
+                testID="card-view-button"
+                icon={grid ? "list" : "grid"}
+                size={24}
+                color={theme.colors.tint}
+                accessibilityRole="button"
+                accessibilityLabel={translate(
+                  grid ? "decks:cardSearch.showList" : "decks:cardSearch.showImages",
+                )}
+                containerStyle={$viewToggle}
+                onPress={() => setShowsImages(!grid)}
+              />
+            )}
+          </View>
           {suggestions.length ? (
             <ScrollView
               horizontal
@@ -1217,6 +1245,8 @@ export function CardSearch({
         </View>
         <LegendList
           {...NATIVE_RESULTS_PROPS}
+          key={grid ? "grid" : "list"}
+          numColumns={grid ? 2 : 1}
           style={$results}
           contentContainerStyle={[
             themed($search),
@@ -1236,7 +1266,7 @@ export function CardSearch({
               : `${index}:${item.name}`
           }
           getItemType={(item) => ("kind" in item ? item.kind : "card")}
-          estimatedItemSize={RESULT_HEIGHT}
+          estimatedItemSize={grid ? TILE_HEIGHT : RESULT_HEIGHT}
           ListHeaderComponent={
             <ResultSlot edge="above">
               {collection && !needle ? collection.summary : null}
@@ -1412,6 +1442,28 @@ export function CardSearch({
             }
             const card = item
             const index = position - cardsStart
+            if (grid)
+              return (
+                <TouchableOpacity
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    rowLabel(card) ?? translate("decks:cardSearch.showCard", { card: card.name })
+                  }
+                  onPress={() => openTile(card, index)}
+                >
+                  <CardImage
+                    game={game}
+                    source={
+                      offline
+                        ? (card.smallImageUrl ?? card.imageUrl)
+                        : (card.imageUrl ?? card.smallImageUrl)
+                    }
+                    placeholder={card.smallImageUrl}
+                    accessibilityLabel={card.name}
+                    style={$tileImage}
+                  />
+                </TouchableOpacity>
+              )
             const detail = collection?.catalogDetail(card)
             return (
               <ResultRow
@@ -1632,6 +1684,15 @@ export function CardSearch({
           }
           showQuantity={false}
           onSetCommander={choosingCommander ? setCommander : undefined}
+          onAdd={
+            tilePick
+              ? () => {
+                  const error = pick(tilePick.card, tilePick.index)
+                  if (!error) setCandidate(undefined)
+                  return error
+                }
+              : undefined
+          }
         />
       ) : null}
     </>
@@ -1648,7 +1709,14 @@ const $screen: ViewStyle = { flex: 1 }
 const $results: ViewStyle = { flex: 1 }
 // why: the list would also put the gap after its header slot when that slot is empty; rows take theirs from $resultGap.
 const $resultsContent: ViewStyle = { gap: 0 }
-const $resultGap: ThemedStyle<{ rowGap: number }> = ({ spacing }) => ({ rowGap: spacing.sm })
+const $resultGap: ThemedStyle<{ gap: number }> = ({ spacing }) => ({ gap: spacing.sm })
+const $viewToggle: ViewStyle = {
+  minWidth: 44,
+  minHeight: 44,
+  alignItems: "center",
+  justifyContent: "center",
+}
+const $tileImage: ImageStyle = { width: "100%", aspectRatio: 488 / 680 }
 const $name: ViewStyle = { flex: 1 }
 const $image = { width: 38, height: 53 } as const
 const $add: ViewStyle = {

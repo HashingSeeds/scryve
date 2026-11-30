@@ -311,6 +311,7 @@ export default {
     rulingsFailed: "Impossible de charger les clarifications.",
     commanderColor: "Couleur du commandant",
     setCommander: "Définir comme commandant",
+    addToDeck: "Ajouter au deck",
     quantityIn: "{{quantity}}× dans {{section}}",
     eligibilityUnverified: "Éligibilité comme commandant non vérifiée.",
     ineligible: "Cette carte ne peut pas être commandant à elle seule.",
@@ -404,6 +405,8 @@ export default {
     checkFailed: "Impossible de vérifier toutes les cartes de ce deck.",
     searchFailed: "Impossible de rechercher des cartes. Vérifiez votre connexion et réessayez.",
     scanLabel: "Scanner une carte avec l’appareil photo",
+    showImages: "Afficher les images des cartes",
+    showList: "Afficher en liste",
   },
   cardScan: {
     title: "Scanner des cartes",
