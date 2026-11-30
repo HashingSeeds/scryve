@@ -195,9 +195,7 @@ export function endMatch(
   { rematch }: { rematch: boolean },
   repository: LocalGameRepository = localGameRepository,
 ) {
-  // why: a retry after a later write failed finds the result already saved, and finishes the rest instead of refusing.
-  const saved = repository.finishMatch(matchId, outcomes) ?? repository.latestMatchGame(matchId)
-  const ended = saved?.match?.result ? saved : undefined
+  const ended = repository.finishMatch(matchId, outcomes)
   if (!ended) throw new Error(translate("board:matchEnd.noFinishedGame"))
   if (current?.match?.id !== matchId) return { ended }
   if (!rematch) {

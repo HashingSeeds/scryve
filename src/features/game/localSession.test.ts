@@ -179,9 +179,26 @@ describe("transitions", () => {
     expect(onSetup.repository.loadActiveGame()).toBeNull()
 
     const retried = atGameTwo()
-    retried.repository.finishMatch(retried.matchId, outcomes)
+    const set = MemoryStorage.prototype.set
+    const failDetail = jest.spyOn(MemoryStorage.prototype, "set").mockImplementation(function (
+      this: MemoryStorage,
+      key,
+      value,
+    ) {
+      if (key.startsWith("count.local.history.detail.")) throw new Error("disk full")
+      set.call(this, key, value)
+    })
+    expect(() =>
+      endMatch(retried.next, retried.matchId, outcomes, { rematch: false }, retried.repository),
+    ).toThrow("disk full")
+    failDetail.mockRestore()
     endMatch(retried.next, retried.matchId, outcomes, { rematch: false }, retried.repository)
     expect(retried.repository.loadActiveGame()).toBeNull()
+    const last = retried.repository.latestMatchGame(retried.matchId)
+    expect(retried.repository.loadHistoryDetail(last!.id)?.game.match?.result).toEqual({ outcomes })
+    expect(() =>
+      endMatch(retried.next, retried.matchId, outcomes, { rematch: true }, retried.repository),
+    ).toThrow()
   })
 
   it("hands the slot's game off and clears it", () => {

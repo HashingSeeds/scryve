@@ -1412,17 +1412,22 @@ export class LocalGameRepository {
 
   finishMatch(matchId: string, outcomes: MatchSeatOutcome[]): LocalGameSummary | null {
     const latest = this.latestMatchGame(matchId)
-    if (!latest?.match || latest.match.result || outcomes.length !== latest.players.length)
-      return null
-    const match = { ...latest.match, result: { outcomes } }
-    const summary: LocalGameSummary = {
-      ...latest,
-      match,
-      ...(latest.account && latest.status === "finished"
-        ? { matchPublish: "pending" as const }
-        : {}),
-    }
-    this.patchSummary(latest.id, () => summary)
+    if (!latest?.match || outcomes.length !== latest.players.length) return null
+    // why: the summary saves first, so a retry after the detail write failed resumes the rest; a match ended in full is refused.
+    const resumed = latest.match.result !== undefined
+    const detailMatch = this.loadHistoryDetail(latest.id)?.game.match
+    if (resumed && (!detailMatch || detailMatch.result)) return null
+    const match = resumed ? latest.match : { ...latest.match, result: { outcomes } }
+    const summary: LocalGameSummary = resumed
+      ? latest
+      : {
+          ...latest,
+          match,
+          ...(latest.account && latest.status === "finished"
+            ? { matchPublish: "pending" as const }
+            : {}),
+        }
+    if (!resumed) this.patchSummary(latest.id, () => summary)
     if (this.storage.getString(LOCAL_KEYS.pendingMatchEnd) === matchId)
       this.savePendingMatchEnd(undefined)
     this.patchHistoryDetail(latest.id, { match })
