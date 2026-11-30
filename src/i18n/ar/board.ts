@@ -280,6 +280,7 @@ export default {
   },
   standingToast: {
     wins: "الفوز: {{name}}",
+    teamWins: "الفوز: {{name}}",
   },
   saveFailed: {
     title: "تعذّر حفظ هذه المباراة",

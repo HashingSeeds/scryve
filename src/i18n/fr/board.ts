@@ -269,6 +269,7 @@ export default {
   },
   standingToast: {
     wins: "Victoire : {{name}}",
+    teamWins: "Victoire : {{name}}",
   },
   saveFailed: {
     title: "Impossible d’enregistrer cette partie",

@@ -263,6 +263,7 @@ export default {
   },
   standingToast: {
     wins: "{{name}} जीते",
+    teamWins: "{{name}} जीते",
   },
   saveFailed: {
     title: "यह गेम सेव नहीं हो सकता",

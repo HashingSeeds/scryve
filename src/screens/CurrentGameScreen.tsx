@@ -197,10 +197,17 @@ export function CurrentGameScreen({
     standing && standing.length < runtime.game.players.length
       ? {
           key: `${runtime.game.id}:${standing.join()}`,
-          name: teamName(runtime.game.players, runtime.game.turnGroups, standing[0]),
+          message: translate(
+            standing.length > 1 ? "board:standingToast.teamWins" : "board:standingToast.wins",
+            {
+              name: teamName(runtime.game.players, runtime.game.turnGroups, standing[0]),
+            },
+          ),
         }
       : undefined
   const [dismissedStanding, setDismissedStanding] = useState<string>()
+  // why: once the standing set moves, a later last seat is a new moment worth offering again.
+  if (dismissedStanding && dismissedStanding !== lastStanding?.key) setDismissedStanding(undefined)
   const sideboard = useMatchSideboard(runtime.game, { game: system, format: runtime.game.format })
   const sideboardFirst = sideboard?.canSwap ? sideboard : undefined
   const seatDeck = (playerId: PlayerId) => {
@@ -611,7 +618,7 @@ export function CurrentGameScreen({
               <GameToast
                 key={lastStanding.key}
                 inline
-                message={translate("board:standingToast.wins", { name: lastStanding.name })}
+                message={lastStanding.message}
                 actionTx="board:menu.end"
                 testID="game-standing-toast"
                 actionTestID="game-standing-end-button"

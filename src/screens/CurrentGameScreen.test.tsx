@@ -1022,7 +1022,7 @@ describe("CurrentGameScreen", () => {
     })
   })
 
-  it("says who wins once every other seat is out, until one comes back or it is closed", async () => {
+  it("says who wins once every other seat is out, until one comes back or it is closed while the standing stays put", async () => {
     const repository = new LocalGameRepository(new MemoryStorage())
     const initial = game(3)
     repository.saveActiveGame(initial)
@@ -1054,6 +1054,9 @@ describe("CurrentGameScreen", () => {
     fireEvent.press(view.getByTestId("life-seat-3--1"))
     expect(view.queryByTestId("game-standing-toast")).toBeNull()
 
+    fireEvent.press(view.getByTestId("life-seat-2-1"))
+    fireEvent.press(view.getByTestId("life-seat-2--1"))
+    expect(within(view.getByTestId("game-standing-toast")).getByText("Katherine wins")).toBeTruthy()
     fireEvent.press(view.getByTestId("life-seat-1-1"))
     fireEvent.press(view.getByTestId("life-seat-3--1"))
     expect(within(view.getByTestId("game-standing-toast")).getByText("Ada wins")).toBeTruthy()

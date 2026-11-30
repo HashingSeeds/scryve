@@ -322,8 +322,10 @@ const board = {
     message: "Game abandoned",
   },
   standingToast: {
-    // Shown on the board when every other seat is out. name is a player, or a team like "Ada and Grace".
+    // Shown on the board when every other seat is out. name is one player.
     wins: "{{name}} wins",
+    // name is a team, like "Ada & Grace".
+    teamWins: "{{name}} win",
   },
   saveFailed: {
     // Shown once when the device refuses to store the game, usually because storage is full.

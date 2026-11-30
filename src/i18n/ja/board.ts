@@ -259,6 +259,7 @@ export default {
   },
   standingToast: {
     wins: "{{name}}の勝ちです",
+    teamWins: "{{name}}の勝ちです",
   },
   saveFailed: {
     title: "このゲームを保存できません",
