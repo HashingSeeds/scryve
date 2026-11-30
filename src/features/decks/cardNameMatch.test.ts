@@ -21,6 +21,8 @@ const index = cardNameIndex(
     "Acidic Slime",
     "Rogue Artificial Intelligence",
     "Vigilance",
+    "Forest",
+    "Forest Dryad",
   ],
   [["Marauding Mutagen", "Acidic Slime"]],
 )
@@ -67,6 +69,19 @@ describe("nameFromCardTop", () => {
 
   it("stops at the type line so rules text is not read as a name", () => {
     expect(nameFromCardTop(index, ["Sol Ring", "Artifact", "Vigilance"])?.name).toBe("Sol Ring")
+  })
+
+  it("reads a title split into pieces as the whole title, not its first piece", () => {
+    expect(nameFromCardTop(index, ["Counterspell", "Forest Dryad", "Forest"])?.name).toBe(
+      "Forest Dryad",
+    )
+  })
+
+  it("keeps the printed name of a card whose real name is printed below it", () => {
+    expect(nameFromCardTop(index, ["Marauding Mutagen", "Acidic Slime"])).toMatchObject({
+      name: "Acidic Slime",
+      printedName: "Marauding Mutagen",
+    })
   })
 
   it("does not take a name with a type word in it for the type line", () => {

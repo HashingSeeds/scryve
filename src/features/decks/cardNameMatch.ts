@@ -281,9 +281,15 @@ function looksLikeTypeLine(line: string) {
  */
 export function nameFromCardTop(index: CardNameIndex, linesFromCardTop: string[]) {
   let lowest: CardNameMatch | undefined
+  let previous: { line: string; named: boolean } | undefined
   for (const line of cardTextLinesTopFirst(linesFromCardTop, NAME_BAND_LINES)) {
-    const name = firstUnambiguousCardName(index, [line])
-    if (name) lowest = name
+    // why: a title read in pieces comes as the joined row then its first piece ("Forest"), which only counts when the joined row named no card.
+    const pieceOfNamedRow = previous?.named && previous.line.startsWith(line)
+    const name = pieceOfNamedRow ? undefined : firstUnambiguousCardName(index, [line])
+    previous = { line, named: Boolean(name) }
+    if (pieceOfNamedRow) continue
+    // why: a card printed under another name shows its real name below it, and the printed name is the one to show.
+    if (name) lowest = name.name === lowest?.name ? lowest : name
     else if (looksLikeTypeLine(line)) break
   }
   return lowest

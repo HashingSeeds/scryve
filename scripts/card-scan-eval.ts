@@ -94,11 +94,12 @@ async function main() {
     for (const scan of scans) {
       const top = labeledCardIsAtFrameTop(index, scan)
       const match = scannedName(index, scan)
-      if (top) atTop++
+      const framedAtTop = top && "photo" in scan
+      if (framedAtTop) atTop++
       if (!match) unsure++
       else if (match.name === scan.card) {
         right++
-        if (top) rightAtTop++
+        if (framedAtTop) rightAtTop++
       } else {
         const entry = `${match.name} (was ${scan.card})`
         wrong.set(entry, (wrong.get(entry) ?? 0) + 1)
@@ -107,7 +108,7 @@ async function main() {
     const wrongCount = scans.length - right - unsure
     console.log(
       `${file}: ${scans.length} photos, ${right} right, ${wrongCount} wrong, ${unsure} unsure` +
-        ` (labeled card at the top of the frame: ${rightAtTop} of ${atTop} right)`,
+        (atTop ? ` (labeled card at the top of the frame: ${rightAtTop} of ${atTop} right)` : ""),
     )
     for (const [entry, count] of wrong) console.log(`  wrong ×${count}: ${entry}`)
   }
