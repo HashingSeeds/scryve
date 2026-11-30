@@ -1,3 +1,5 @@
+import * as analytics from "@/utils/analytics"
+
 import { applyGameCommand, asDeviceId, createLocalGame, defaultCommandContext } from "./domain"
 import { LocalGameRepository } from "./localPersistence"
 import {
@@ -152,6 +154,24 @@ describe("transitions", () => {
     discardPlayed()
     endMatch(next, first.match!.id, ["win", "loss"], { rematch: true }, repository)
     expect(repository.recentlyDiscarded()).toBeUndefined()
+  })
+
+  it("clears a discarded match game from the slot, so a refused replacement save still reports it", () => {
+    const capture = jest.spyOn(analytics, "captureGame").mockImplementation(() => undefined)
+    const repository = setup()
+    const game = played(board({ bestOf: 3 }))
+    repository.saveActiveGame(game)
+    discardMatchGame(game, "game_menu", repository)
+
+    expect(repository.loadActiveGame()).toBeNull()
+    repository.forgetDiscarded()
+    expect(capture).toHaveBeenCalledWith(
+      "game_abandoned",
+      expect.objectContaining({ id: game.id }),
+      "local",
+      "game_menu",
+    )
+    capture.mockRestore()
   })
 
   it("replays a discarded match game and keeps it out of the match result", () => {

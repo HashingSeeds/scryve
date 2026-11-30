@@ -158,13 +158,17 @@ export function discardActiveGame(
   return { game, how: repository.recentlyDiscarded()?.id === game.id ? "discarded" : "dropped" }
 }
 
-/** why: Discard in a match replays the same game number. */
+/**
+ * why: Discard in a match replays the same game number. The discarded game leaves the slot
+ * before its replacement saves, so a refused save never leaves it there looking restored.
+ */
 export function discardMatchGame(
   game: LocalGame,
   endSource: GameEndSource,
   repository: LocalGameRepository = localGameRepository,
 ) {
   repository.discardGame(game, endSource)
+  if (repository.loadActiveGame()?.id === game.id) repository.clearActiveGame()
   return restartMatchGame(game)
 }
 
