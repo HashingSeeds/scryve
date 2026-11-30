@@ -6,4 +6,6 @@ env:
 ---
 - runFlow: _Fresh.yaml
 - tapOn: { id: "game-menu-button" }
-- tapOn: { id: "board-search-go-history" }
+# History sits under the field once it is tapped
+- tapOn: { id: "board-search-field" }
+- tapOn: { id: "board-search-row-screen:history" }

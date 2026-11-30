@@ -6,6 +6,6 @@ env:
 ---
 - runFlow: _Fresh.yaml
 - tapOn: { id: "game-menu-button" }
-- tapOn: { id: "board-search-scope-rules" }
+- tapOn: { id: "board-search-tab-rules" }
 - inputText: "trample"
 - extendedWaitUntil: { visible: "Rule · Trample.*", timeout: 15000 }

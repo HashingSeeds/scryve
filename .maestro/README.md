@@ -64,30 +64,28 @@ marked `# needs: a signed-in account` (run `pnpm convex:local` first), and recor
 own steps. `_Fresh.yaml` loads Metro from `METRO_URL` (URL-encoded, default port 8100). The reset
 keeps the keychain, so a Clerk session and any lobby it hosts outlive it.
 
-Taps per task, counted by `record.sh`, on the board before the redesign (#1167 to #1173) and now,
-on an iPhone 12 mini simulator:
+Taps per task, counted by `record.sh` on an iPhone 12 mini simulator: before the board redesign,
+after it (#1167 to #1173), and now, after the one-box search menu (#1180 to #1184):
 
-| Task | Before | Now | Path now |
-| --- | --- | --- | --- |
-| CardLookup | 5 | 2 | menu, search |
-| Rules | 3 | 2 | menu, Rules |
-| JoinGame | 3 | 2 | menu, Join |
-| History | 3 | 2 | menu, History |
-| SignIn | 3 | 2 | menu, Account or Sign in |
-| ConnectedHost | 4 | 3 | seat name, Connect, your seat |
-| PlayerColor | 3 | 2 | seat name, color |
-| Turns | 4 | 3 | menu, Game, Chess clock |
-| ShareRecap | 7 | 6 | menu, End (no longer needs a life change first) |
-| AddDeck | 11 | 10 | menu, Decks, then import |
-| CommanderDamage | 8 | 7 | seat's grid, opponent's cell x6 |
-| Coin, Dice | 2 | 2 | dice bag |
-| Poison | 4 | 4 | dice bag |
-| LifeLog | 3 | 3 | menu, Log |
-| NewGame2p | 5 | 6 | menu, Game, Start new game (worse) |
-| Nearby | 4 | 6 | menu, Game, Start new game, Connected (worse) |
-| Rename | 5 | 15 | seat name, field, 8 deletes, 4 keys, Done (worse) |
+| Task | Before | Redesign | Now | Path now |
+| --- | --- | --- | --- | --- |
+| CardLookup | 5 | 2 | 2 | menu, search |
+| Rules | 3 | 2 | 2 | menu, Rules tab |
+| History | 3 | 2 | 3 | menu, search field, History |
+| SignIn | 3 | 2 | 3 | menu, Settings tab, Account |
+| JoinGame | 3 | 2 | 5 | menu, Game, Start new game, Connected, Join with code (worse) |
+| ConnectedHost | 4 | 3 | 3 | seat name, Connect, your seat |
+| PlayerColor | 3 | 2 | 2 | seat name, color |
+| Turns | 4 | 3 | 3 | menu, Game, Chess clock |
+| ShareRecap | 7 | 6 | 6 | menu, End |
+| AddDeck | 11 | 10 | 9 | menu, Decks, then import (the flow no longer taps return) |
+| CommanderDamage | 8 | 7 | 7 | seat's grid, opponent's cell x6 |
+| Coin, Dice | 2 | 2 | 2 | dice bag |
+| Poison | 4 | 4 | 4 | dice bag |
+| LifeLog | 3 | 3 | 3 | menu, Log |
+| NewGame2p | 5 | 6 | 6 | menu, Game, Start new game |
+| Nearby | 4 | 6 | 6 | menu, Game, Start new game, Connected |
+| Rename | 5 | 15 | 15 | seat name, field, 8 deletes, 4 keys, Done |
 
-On a fresh board, before the first life change, the seat panel's name and color edits fail with
-"This game changed": the board is not saved yet, and `updatePlayer` needs a saved game. So Rename
-fails and PlayerColor leaves the color unchanged. Agent-device's replay calls a turned seat
-panel's controls not visible, so those flows tap them by position on an iPhone 12 mini.
+Agent-device's replay calls a turned seat panel's controls not visible, so those flows tap them by
+position on an iPhone 12 mini.
