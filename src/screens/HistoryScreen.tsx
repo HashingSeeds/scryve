@@ -41,6 +41,7 @@ import {
   formatChoices,
   formatKeyLabel,
   groupMatchGames,
+  isUnfinished,
   localHistoryEntry,
   NO_FILTERS,
   outcomeLabel,
@@ -106,11 +107,6 @@ function badgeFor(entry: HistoryEntry) {
   return isUnfinished(entry) ? OUTCOME_BADGES.unfinished : OUTCOME_BADGES.abandoned
 }
 
-/** why: a local game is only ever abandoned by Discard, which keeps it on this device as unfinished. */
-function isUnfinished(entry: HistoryEntry) {
-  return entry.source === "local" && entry.status === "abandoned"
-}
-
 function titleFor(entry: HistoryEntry) {
   if (entry.match?.opponents)
     return translate("play:history.versus", { opponents: joinParts(entry.match.opponents) })
@@ -120,7 +116,7 @@ function titleFor(entry: HistoryEntry) {
 }
 
 function matchSubtitleFor(entry: HistoryEntry, match: HistoryMatchDetails) {
-  const games = match.games?.length
+  const games = match.games?.filter((game) => !isUnfinished(game)).length
   const decks = [...new Set(entryDeckNames(entry))]
   return joinParts([
     sourceLabel(entry),
@@ -362,6 +358,7 @@ export function HistoryScreen({
   const onlyAdd = addChoices.length === 1 ? addChoices[0].run : undefined
   const formats = formatChoices(options.formats, filters.systems)
   const visibleGames = visible.flatMap((entry) => entry.match?.games ?? [entry])
+  const countedGames = visibleGames.filter((entry) => !isUnfinished(entry))
   const record = tallyOutcomes(visibleGames)
   const filterCount = activeFilterCount(filters)
   const anyFilters = filtersActive(filters)
@@ -383,7 +380,7 @@ export function HistoryScreen({
     connectedRelevant &&
     connectedPage?.status === "ready" &&
     connectedPage.nextPage.status === "loading"
-  const localVisibleCount = visibleGames.filter((entry) => entry.source === "local").length
+  const localVisibleCount = countedGames.filter((entry) => entry.source === "local").length
   const countLabel = loadingFirstPage
     ? localVisibleCount > 0
       ? translate("play:history.count.localLoading", { count: localVisibleCount })
@@ -393,9 +390,9 @@ export function HistoryScreen({
         ? translate("play:history.count.localUnavailable", { count: localVisibleCount })
         : translate("play:history.connectedUnavailable")
       : loadingMore
-        ? translate("play:history.count.loadingMore", { count: visibleGames.length })
+        ? translate("play:history.count.loadingMore", { count: countedGames.length })
         : translate("play:history.count.record", {
-            count: visibleGames.length,
+            count: countedGames.length,
             wins: record.wins,
             losses: record.losses,
             draws: record.draws,
@@ -710,7 +707,7 @@ export function HistoryScreen({
             text={
               loadingFirstPage || loadingMore
                 ? translate("play:history.showLoaded")
-                : translate("play:history.showCount", { total: visibleGames.length })
+                : translate("play:history.showCount", { total: countedGames.length })
             }
             onPress={() => setFiltersOpen(false)}
           />

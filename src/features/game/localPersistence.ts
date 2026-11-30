@@ -1180,8 +1180,9 @@ export class LocalGameRepository {
       { type: "game.abandon" },
       defaultCommandContext(this.getDeviceId()),
     )
-    // why: the offer saves only once the game is in history, so a failed discard leaves no offer to report a game that stays on the board.
-    this.archiveGame(abandoned, endSource)
+    // why: history, then the offer, then the caller clears the board, so any one failed write leaves the game on the board or a complete offer, and never an offer for a game history lacks.
+    this.fileInHistory(abandoned)
+    this.notifyHistoryChanged()
     this.storage.set(LOCAL_KEYS.discarded, JSON.stringify({ endSource, discardedAt, game }))
   }
 
@@ -1255,12 +1256,31 @@ export class LocalGameRepository {
     }
   }
 
-  // why: a game claimed at setup keeps its owner even if another account is signed in at the end, so one account's seat and deck never move to another.
   archiveGame(
     game: LocalGame,
     endSource: GameEndSource = "game_menu",
     ownerId?: string,
   ): LocalGameSummary | null {
+    const summary = this.fileInHistory(game, ownerId)
+    if (!summary) return null
+    const active = this.loadActiveGame()
+    if (active?.id === game.id) this.clearActiveGame()
+    if (game.status === "finished") {
+      if (!game.logged) recordReviewCompletion(`local:${game.id}`)
+      captureGame(
+        "game_completed",
+        { ...game, playerCount: game.players.length, shape: gameShape(game) },
+        "local",
+        endSource,
+      )
+      this.finishListeners.forEach((listener) => listener())
+    }
+    this.notifyHistoryChanged()
+    return summary
+  }
+
+  // why: a game claimed at setup keeps its owner even if another account is signed in at the end, so one account's seat and deck never move to another.
+  private fileInHistory(game: LocalGame, ownerId?: string): LocalGameSummary | null {
     if (game.status === "active" || game.finishedAt === undefined) return null
     const claimed = game.account ?? (ownerId ? { ownerId } : undefined)
     const account = claimed && accountForSystem(game.system, claimed)
@@ -1303,19 +1323,6 @@ export class LocalGameRepository {
     }
     this.storage.set(LOCAL_KEYS.historyDetail(game.id), JSON.stringify(detail))
     this.saveHistory([summary, ...current], current)
-    const active = this.loadActiveGame()
-    if (active?.id === game.id) this.clearActiveGame()
-    if (game.status === "finished") {
-      if (!game.logged) recordReviewCompletion(`local:${game.id}`)
-      captureGame(
-        "game_completed",
-        { ...game, playerCount: game.players.length, shape: gameShape(game) },
-        "local",
-        endSource,
-      )
-      this.finishListeners.forEach((listener) => listener())
-    }
-    this.notifyHistoryChanged()
     return summary
   }
 

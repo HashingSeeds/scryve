@@ -527,6 +527,23 @@ describe("HistoryScreen Scryve matches", () => {
       result: { kind: "win", winnerPlayerIds: ["p1"] },
     } as never),
   ]
+  it("lists a discarded match game without counting it as a game", () => {
+    renderHistory({
+      games: [
+        localGame({
+          id: "m-g2",
+          status: "abandoned",
+          finishedAt: NOW - HOUR,
+          match: { ...match, gameNumber: 2, wins: [1, 0] },
+        } as never),
+        deviceGames[0],
+      ],
+    })
+
+    expect(screen.getByText(/^1 game · /)).toBeTruthy()
+    expect(screen.getByText(/Bo3.* · 1 game/)).toBeTruthy()
+  })
+
   const claimed = (game: LocalGameSummary) => ({
     ...game,
     account: { ownerId: "owner", mePlayerId: "p1" as never },

@@ -188,6 +188,23 @@ describe("LocalGameRepository", () => {
     capture.mockRestore()
   })
 
+  it("keeps the game on the board when Discard cannot save its Undo offer", () => {
+    const storage = new MemoryStorage()
+    const repository = new LocalGameRepository(storage)
+    const started = tap(makeGame())
+    repository.saveActiveGame(started)
+    const set = storage.set.bind(storage)
+    const refuse = jest.spyOn(storage, "set").mockImplementation((key, value) => {
+      if (key === LOCAL_KEYS.discarded) throw new Error("quota")
+      set(key, value)
+    })
+
+    expect(() => repository.discardActiveGame("game_menu")).toThrow("quota")
+    refuse.mockRestore()
+    expect(repository.loadActiveGame()).toEqual(started)
+    expect(repository.recentlyDiscarded()).toBeUndefined()
+  })
+
   it("drops an untouched board without history, an offer, or a report", () => {
     const capture = jest.spyOn(analytics, "captureGame").mockImplementation(() => undefined)
     const repository = new LocalGameRepository(new MemoryStorage())

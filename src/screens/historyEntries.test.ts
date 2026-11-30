@@ -237,6 +237,19 @@ describe("groupMatchGames", () => {
     expect(match.match?.games).toHaveLength(2)
   })
 
+  it("keeps dating a connected match by its latest game, abandoned or not", () => {
+    const [match] = groupMatchGames([
+      connectedHistoryEntry({ ...serverMatchGame("g1", 10, "win", 1), source: "connected" }),
+      connectedHistoryEntry({
+        ...serverMatchGame("g2", 50, "loss", 2),
+        source: "connected",
+        terminalStatus: "abandoned",
+      }),
+    ])
+
+    expect(match.finishedAt).toBe(50)
+  })
+
   it("scores a signed-in match from the account's seat", () => {
     const [match] = groupMatchGames(
       deviceMatch({ ownerId: "owner", mePlayerId: grace }).map(localHistoryEntry),
