@@ -8,6 +8,8 @@ const MIN_TYPED_SIMILARITY = 0.6
 const WORD_START_WEIGHT = 0.95
 const PART_WORD_WEIGHT = 0.97
 const GOOD_IN_ORDER = 0.9
+const NAME_BAND_LINES = 3
+const MIN_SHARED_TRIGRAMS = 0.3
 
 export type CardNameIndex = {
   names: string[]
@@ -162,7 +164,10 @@ function rankedNames(index: CardNameIndex, line: string, typed = false) {
     for (const faceIndex of index.facesByTrigram.get(gram) ?? [])
       if (shared[faceIndex]++ === 0) touched.push(faceIndex)
   const shortlistSize = typed ? TYPED_SHORTLIST_SIZE : SHORTLIST_SIZE
-  let candidates = touched
+  // why: sorting every face that shares one trigram cost most of a scan frame; a scanned name shares far more.
+  let candidates = typed
+    ? touched
+    : touched.filter((faceIndex) => shared[faceIndex] >= lineTrigrams.size * MIN_SHARED_TRIGRAMS)
   if (typed) {
     const facesSharing = new Uint32Array(lineTrigrams.size + 1)
     for (const faceIndex of touched) facesSharing[shared[faceIndex]]++
@@ -245,20 +250,77 @@ export function firstUnambiguousCardName(
   return undefined
 }
 
-export function nameFromCardTop(index: CardNameIndex, linesFromCardTop: string[]) {
-  const lines = cardTextLinesTopFirst(linesFromCardTop).slice(0, NAME_LINES_FROM_CARD_TOP)
-  return firstUnambiguousCardName(index, lines)
+const TYPE_LINE_WORDS = [
+  "artifact",
+  "battle",
+  "creature",
+  "enchantment",
+  "instant",
+  "kindred",
+  "legendary",
+  "planeswalker",
+  "sorcery",
+  "tribal",
+]
+
+function looksLikeTypeLine(line: string) {
+  return matchKey(line)
+    .split(" ")
+    .some(
+      (word) =>
+        word === "land" ||
+        (word.length >= 5 &&
+          TYPE_LINE_WORDS.some((type) => similarity(word.slice(0, type.length), type) >= 0.75)),
+    )
+}
+
+/**
+ * why: a card peeking out from behind the front one shows its name above the front card's,
+ * so the lowest name in the title band wins. The front card's type line ends the band, which
+ * keeps rules text like "Vigilance" out.
+ */
+// why: the first rows hold the title, and cleanup drops rows that are no text, so it runs per row.
+function titleRows(rowsFromCardTop: string[][], count: number) {
+  const rows: string[][] = []
+  for (const row of rowsFromCardTop) {
+    if (rows.length >= count) break
+    const readings = cardTextLinesTopFirst(row)
+    if (readings.length) rows.push(readings)
+  }
+  return rows
+}
+
+/**
+ * why: a card peeking out from behind the front one shows its name above the front card's,
+ * so the lowest name in the title band wins. The front card's type line ends the band, which
+ * keeps rules text like "Vigilance" out.
+ */
+export function nameFromCardTop(index: CardNameIndex, rowsFromCardTop: string[][]) {
+  let lowest: CardNameMatch | undefined
+  for (const [whole, firstPiece] of titleRows(rowsFromCardTop, NAME_BAND_LINES)) {
+    // why: OCR can join rules text to the type line ("Vigilance Creature Human Doctor") or a mana cost to a title with a type word in it ("Battle Hymn 1R"), so the text after the first piece tells them apart.
+    const afterFirstPiece =
+      firstPiece && whole.startsWith(firstPiece) ? whole.slice(firstPiece.length) : whole
+    const name =
+      firstUnambiguousCardName(index, [whole]) ??
+      (firstPiece && !looksLikeTypeLine(afterFirstPiece)
+        ? firstUnambiguousCardName(index, [firstPiece])
+        : undefined)
+    if (!name && looksLikeTypeLine(whole)) break
+    // why: a card printed under another name shows its real name below it, and the printed name is the one to show.
+    if (name) lowest = name.name === lowest?.name && !name.printedName ? lowest : name
+  }
+  return lowest
 }
 
 export function closestNamesFromCardTop(
   index: CardNameIndex,
-  linesFromCardTop: string[],
+  rowsFromCardTop: string[][],
   count: number,
 ): string[] {
-  const lines = cardTextLinesTopFirst(linesFromCardTop).slice(0, NAME_LINES_FROM_CARD_TOP)
   const best = new Map<number, number>()
-  for (const line of lines)
-    for (const { nameIndex, similarity: score } of rankedNames(index, line))
+  for (const [reading] of titleRows(rowsFromCardTop, NAME_LINES_FROM_CARD_TOP))
+    for (const { nameIndex, similarity: score } of rankedNames(index, reading))
       if (score > (best.get(nameIndex) ?? -1)) best.set(nameIndex, score)
   return [...best]
     .sort((a, b) => b[1] - a[1])

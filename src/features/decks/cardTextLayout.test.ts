@@ -1,4 +1,4 @@
-import { framedLinesFromCardTop } from "./cardTextLayout"
+import { framedRowsFromCardTop } from "./cardTextLayout"
 
 const framing = {
   view: { width: 400, height: 600 },
@@ -9,14 +9,14 @@ function line(text: string, centerX: number, centerY: number, angle = 0) {
   return { text, x: centerX - 50, y: centerY - 10, width: 100, height: 20, angle, confidence: 1 }
 }
 
-describe("framedLinesFromCardTop", () => {
+describe("framedRowsFromCardTop", () => {
   it("drops text from neighboring cards outside the frame", () => {
     const photo = {
       width: 800,
       height: 1200,
       lines: [line("Mortify", 40, 300), line("Martial Coup", 400, 250), line("Sorcery", 400, 700)],
     }
-    expect(framedLinesFromCardTop(photo, framing)).toEqual(["Martial Coup", "Sorcery"])
+    expect(framedRowsFromCardTop(photo, framing)).toEqual([["Martial Coup"], ["Sorcery"]])
   })
 
   it("reads an upside-down card from its own top", () => {
@@ -29,10 +29,10 @@ describe("framedLinesFromCardTop", () => {
         line("The Golden Throne", 400, 900, 180),
       ],
     }
-    expect(framedLinesFromCardTop(photo, framing)).toEqual([
-      "The Golden Throne",
-      "Legendary Artifact",
-      "157/168 R",
+    expect(framedRowsFromCardTop(photo, framing)).toEqual([
+      ["The Golden Throne"],
+      ["Legendary Artifact"],
+      ["157/168 R"],
     ])
   })
 
@@ -46,7 +46,7 @@ describe("framedLinesFromCardTop", () => {
         line("Mortify", 600, 30, 90),
       ],
     }
-    expect(framedLinesFromCardTop(photo, framing)).toEqual(["Martial Coup", "Sorcery"])
+    expect(framedRowsFromCardTop(photo, framing)).toEqual([["Martial Coup"], ["Sorcery"]])
   })
 
   it("never reads the end of a split name on its own", () => {
@@ -59,10 +59,9 @@ describe("framedLinesFromCardTop", () => {
         line("Legendary Creature", 400, 700),
       ],
     }
-    expect(framedLinesFromCardTop(photo, framing)).toEqual([
-      "Leonardo, the Balance",
-      "Leonardo, the",
-      "Legendary Creature",
+    expect(framedRowsFromCardTop(photo, framing)).toEqual([
+      ["Leonardo, the Balance", "Leonardo, the"],
+      ["Legendary Creature"],
     ])
   })
 
@@ -78,6 +77,6 @@ describe("framedLinesFromCardTop", () => {
         { x: 200, y: 880 },
       ],
     }
-    expect(framedLinesFromCardTop(photo, framing)).toEqual(["Escape Tunnel"])
+    expect(framedRowsFromCardTop(photo, framing)).toEqual([["Escape Tunnel"]])
   })
 })

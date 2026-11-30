@@ -30,7 +30,7 @@ jest.mock("../../../modules/card-text-reader", () => ({
   prepareScanHaptics: jest.fn(),
 }))
 jest.mock("./cardTextLayout", () => ({
-  framedLinesFromCardTop: (photo: CardPhotoText) => photo.lines.map((line) => line.text),
+  framedRowsFromCardTop: (photo: CardPhotoText) => photo.lines.map((line) => [line.text]),
   framedLineObjectsFromCardBottom: (photo: CardPhotoText) => photo.lines.slice(1),
   framedLinesFromCardBottom: (photo: CardPhotoText) =>
     photo.lines.slice(1).map((line) => line.text),
@@ -214,7 +214,7 @@ test("an earlier scanned card can be checked and removed from the review list", 
 
 test("an alternate picked after a misread follows the basic land count prompt", async () => {
   const { view, addCards } = renderScanner({ singleton: true })
-  scan("Sol Ring", "Forest")
+  scan("Forest", "Sol Ring")
   fireEvent.press(view.getByText("Wrong card"))
   await act(async () => fireEvent.press(view.getByText("Forest")))
   expect(view.getByText("How many in the deck?")).toBeTruthy()
@@ -225,7 +225,7 @@ test("an alternate picked after a misread follows the basic land count prompt", 
 
 test("a land picked from the review list closes the list so its count prompt shows at the frame", async () => {
   const { view } = renderScanner({ singleton: true })
-  scan("Sol Ring", "Forest")
+  scan("Forest", "Sol Ring")
   fireEvent.press(view.getByTestId("card-scan-review"))
   fireEvent.press(within(view.getByTestId("card-scan-review-list")).getByText("Wrong card"))
   await act(async () => fireEvent.press(view.getByText("Forest")))
@@ -244,7 +244,7 @@ test("Done keeps an alternate chosen while the wrong card was still being added"
         }),
     )
     const { view, removeCard, onClose } = renderScanner({ singleton: false, addCards })
-    scan("Sol Ring", "Arcane Signet")
+    scan("Arcane Signet", "Sol Ring")
     act(() => jest.advanceTimersByTime(1500))
     fireEvent.press(view.getByText("Wrong card"))
     fireEvent.press(view.getByText("Arcane Signet"))
@@ -264,7 +264,7 @@ test("Done waits for the land count when an alternate turns out to be a basic la
   try {
     const slow = slowAdds()
     const { view, addCards, onClose } = renderScanner({ singleton: false, addCards: slow.addCards })
-    scan("Sol Ring", "Forest")
+    scan("Forest", "Sol Ring")
     act(() => jest.advanceTimersByTime(1500))
     fireEvent.press(view.getByText("Wrong card"))
     fireEvent.press(view.getByText("Forest"))
