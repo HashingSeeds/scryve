@@ -70,6 +70,7 @@ import type {
 import { useCommanderAttack } from "@/features/game/useCommanderAttack"
 import { useLocalGame } from "@/features/game/useLocalGame"
 import { usePhoneHint } from "@/features/game/usePhoneHint"
+import { useSeatDecks } from "@/features/game/useSeatDecks"
 import { modeChipBeside } from "@/features/modes/modeChipBeside"
 import { modeLogRow } from "@/features/modes/modeLogRow"
 import { ModesDialog } from "@/features/modes/ModesDialog"
@@ -84,7 +85,7 @@ import type { GameEndSource } from "@/utils/analytics"
 
 import { maxMulligans, mulliganHandSize } from "../../convex/lib/mulligans"
 import { outReason, standingWinners } from "../../convex/lib/outReason"
-import type { SystemId } from "../../convex/lib/systems"
+import { attachesDecks, type SystemId } from "../../convex/lib/systems"
 import { nextTurnSeat, sharesTurn, turnLead } from "../../convex/lib/turns"
 
 export interface CurrentGameScreenProps {
@@ -95,6 +96,7 @@ export interface CurrentGameScreenProps {
   onHistory?: () => void
   onRules?: (system: SystemId, ruleId?: string) => void
   onSetup?: () => void
+  onAddDeck?: () => void
   onPhoneSeat?: (game: LocalGame, playerId: PlayerId) => void
   onSettings?: OpenSettings
   onSupport?: () => void
@@ -114,6 +116,7 @@ export function CurrentGameScreen({
   onHistory,
   onRules,
   onSetup,
+  onAddDeck,
   onPhoneSeat,
   onSettings,
   onSupport,
@@ -154,11 +157,11 @@ export function CurrentGameScreen({
   const chessAppliedTo = useRef<string>(undefined)
   const [turnOpen, setTurnOpen] = useState(false)
   const [mulliganDraft, setMulliganDraft] = useState<{
-    gameId: string
     taken: number
     help: boolean
     skipped: boolean
   }>()
+  const [mulliganHand, setMulliganHand] = useState<string>()
   const [passUndo, setPassUndo] = useState<{ operationId: string; passerId: string }>()
   const [logOpen, setLogOpen] = useState(false)
   const [goingBack, setGoingBack] = useState<{ place: number; changes: number }>()
@@ -166,6 +169,37 @@ export function CurrentGameScreen({
   const clock = runtime.game.clock
   const isFresh = runtime.game.id !== resumedGameId && !hasLocalGameStarted(runtime.game)
   const phoneHint = usePhoneHint(runtime.game.id, isFresh && !!onPhoneSeat)
+  // why: a game's deck rides on the account's own seat, so a fresh board setup never touched offers it on the seat setup will make yours.
+  const rememberedSeat =
+    runtime.game.account ||
+    !isFresh ||
+    isMatchInProgress(runtime.game) ||
+    !ownerId ||
+    !system ||
+    !attachesDecks(system)
+      ? "none"
+      : turnsStore.loadMeSeat()
+  const deckSeatId =
+    runtime.game.account?.mePlayerId ??
+    (rememberedSeat === "none" ? undefined : runtime.game.players[rememberedSeat ?? 0]?.id)
+  const deckSeat = runtime.game.players.findIndex(({ id }) => id === deckSeatId)
+  const seatDecks = useSeatDecks({
+    game: runtime.game,
+    seat:
+      isFresh &&
+      !isMatchInProgress(runtime.game) &&
+      system &&
+      attachesDecks(system) &&
+      // why: a board saved under another account stays theirs, so it never moves to this one from here.
+      (!runtime.game.account || runtime.game.account.ownerId === ownerId) &&
+      deckSeat >= 0
+        ? deckSeat
+        : undefined,
+    ownerId,
+    repository: turnsStore,
+    attachDeck: runtime.attachDeck,
+    onAddDeck,
+  })
   const seatPanelFor = (player: GamePlayer): SeatPanelContent => ({
     edit: {
       name: player.name,
@@ -176,9 +210,13 @@ export function CurrentGameScreen({
       ),
       onSave: (change) => runtime.updatePlayer(player.id, change),
     },
-    ...(onSetup && runtime.game.account?.mePlayerId === player.id
-      ? { deck: { name: runtime.game.account.deckName, onPress: onSetup } }
-      : {}),
+    ...(deckSeatId !== player.id
+      ? {}
+      : seatDecks.deck
+        ? { deck: seatDecks.deck }
+        : onSetup && !isMatchInProgress(runtime.game)
+          ? { deck: { kind: "setup", name: runtime.game.account?.deckName, onPress: onSetup } }
+          : {}),
     // why: the server takes a local game mid-play, so any seat can move to a phone, not only on a fresh board.
     ...(onPhoneSeat
       ? { phone: { kind: "connect", onConnect: () => onPhoneSeat(runtime.game, player.id) } }
@@ -426,10 +464,20 @@ export function CurrentGameScreen({
 
   const handSize = mulliganHandSize(system)
   const { account } = runtime.game
+  // why: another game, seat or deck is a new hand, so a skipped or half-counted mulligan never carries over, even when the deck swaps back.
+  const hand = [
+    runtime.game.id,
+    account?.mePlayerId,
+    account?.deckVersionId ?? account?.deckKey,
+  ].join(" ")
+  if (hand !== mulliganHand) {
+    setMulliganHand(hand)
+    setMulliganDraft(undefined)
+  }
   const mulligan =
-    mulliganDraft?.gameId === runtime.game.id
+    hand === mulliganHand && mulliganDraft
       ? mulliganDraft
-      : { gameId: runtime.game.id, taken: 0, help: false, skipped: false }
+      : { taken: 0, help: false, skipped: false }
   const mulliganSeat =
     handSize !== undefined &&
     account?.freeMulligans &&
@@ -670,6 +718,7 @@ export function CurrentGameScreen({
         />
       </LifeLogContext.Provider>
       <ModesDialog modes={boardModes} />
+      {seatDecks.view}
       {clockOpen && clock ? (
         <RoundClockDialog
           clock={clock}

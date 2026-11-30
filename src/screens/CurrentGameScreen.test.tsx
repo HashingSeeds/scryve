@@ -7,12 +7,31 @@ import { act, fireEvent, render, waitFor, within } from "@testing-library/react-
 import { COMMANDER_BEATS } from "@/components/commanderBeats"
 import { applyLocalTableAction, commanderDamageKey, createLocalGame } from "@/features/game/domain"
 import { LocalGameRepository } from "@/features/game/localPersistence"
+import type { LocalGame } from "@/features/game/types"
+import type { DeckChoice } from "@/features/stats/deckChoices"
 import { ThemeProvider } from "@/theme/context"
 
 import { CurrentGameScreen } from "./CurrentGameScreen"
 import { MemoryStorage } from "../../test/support/memoryStorage"
 
 jest.mock("@/features/rules/rulesSource", () => ({ prefetchRules: jest.fn() }))
+
+const mockAccountDecks: { current: DeckChoice[] } = { current: [] }
+jest.mock("@/features/decks/LocalDeckChoicesSource", () => ({
+  LocalDeckChoicesSource: ({
+    ownerId,
+    onChange,
+  }: {
+    ownerId: string
+    onChange: (decks: DeckChoice[]) => void
+  }) => {
+    const { useEffect: useMockEffect } = jest.requireActual<typeof import("react")>("react")
+    useMockEffect(() => {
+      if (ownerId !== "still-loading") onChange(mockAccountDecks.current)
+    }, [onChange, ownerId])
+    return null
+  },
+}))
 
 jest.mock("react-native-safe-area-context", () => ({
   ...jest.requireActual("react-native-safe-area-context"),
@@ -1383,6 +1402,49 @@ describe("CurrentGameScreen mulligans", () => {
     expect(played.loadActiveGame()?.account?.mulligans).toBeUndefined()
   })
 
+  it("asks again when setup swaps the deck, swaps it back, or moves the seat", () => {
+    const repository = turnsOff()
+    const initial = deckGame()
+    const view = renderGame(initial, repository)
+    layoutSeats(view)
+    fireEvent.press(view.getByTestId("mulligan-skip"))
+    expect(view.queryByTestId("dice-seat-1")).toBeNull()
+    const swapped = { ...initial, account: { ...initial.account!, deckKey: "ramp" }, updatedAt: 2 }
+    view.rerender(
+      <ThemeProvider initialContext="light">
+        <CurrentGameScreen
+          initialGame={swapped}
+          repository={repository}
+          onViewSummary={jest.fn()}
+        />
+      </ThemeProvider>,
+    )
+    expect(view.getByTestId("dice-seat-1")).toHaveTextContent(/^Keep 7\?/)
+    view.rerender(
+      <ThemeProvider initialContext="light">
+        <CurrentGameScreen
+          initialGame={{ ...initial, updatedAt: 3 }}
+          repository={repository}
+          onViewSummary={jest.fn()}
+        />
+      </ThemeProvider>,
+    )
+    expect(view.getByTestId("dice-seat-1")).toHaveTextContent(/^Keep 7\?/)
+
+    fireEvent.press(view.getByTestId("mulligan-skip"))
+    const moved = { ...initial.account!, mePlayerId: initial.players[1].id }
+    view.rerender(
+      <ThemeProvider initialContext="light">
+        <CurrentGameScreen
+          initialGame={{ ...initial, account: moved, updatedAt: 4 }}
+          repository={repository}
+          onViewSummary={jest.fn()}
+        />
+      </ThemeProvider>,
+    )
+    expect(view.getByTestId("dice-seat-2")).toHaveTextContent(/^Keep 7\?/)
+  })
+
   it("waits for the first player roll before asking", () => {
     const rolls = [0.9, 0.1]
     jest.spyOn(Math, "random").mockImplementation(() => rolls.shift() ?? 0)
@@ -1392,5 +1454,225 @@ describe("CurrentGameScreen mulligans", () => {
     expect(view.getByTestId("dice-seat-1").props.accessibilityLabel).toBe("Roll for who goes first")
     fireEvent.press(view.getByTestId("dice-seat-2"))
     expect(view.getByTestId("dice-seat-1")).toHaveTextContent(/^Keep 7\?/)
+  })
+})
+
+describe("CurrentGameScreen seat panel", () => {
+  const deck = (name: string, lastPlayedAt: number, system = "mtg"): DeckChoice => ({
+    versionId: `v-${name}`,
+    deckId: `d-${name}`,
+    deckKey: `k-${name}`,
+    name,
+    system,
+    format: "commander",
+    lastPlayedAt,
+  })
+  const freshBoard = (ownerId?: string, meSeat?: number, board?: Partial<LocalGame>) => {
+    const repository = new LocalGameRepository(new MemoryStorage())
+    if (meSeat !== undefined) repository.saveMeSeat(meSeat)
+    const initialGame = { ...game(), system: "mtg" as const, format: "commander", ...board }
+    const onSetup = jest.fn()
+    const onAddDeck = jest.fn()
+    const screen = (owner?: string) => (
+      <ThemeProvider initialContext="dark">
+        <CurrentGameScreen
+          initialGame={initialGame}
+          fresh
+          repository={repository}
+          ownerId={owner}
+          onSetup={onSetup}
+          onAddDeck={onAddDeck}
+          onViewSummary={jest.fn()}
+        />
+      </ThemeProvider>
+    )
+    const view = render(screen(ownerId))
+    fireEvent(view.getByTestId("player-grid"), "layout", {
+      nativeEvent: { layout: { width: 393, height: 852, x: 0, y: 0 } },
+    })
+    const switchOwner = (owner: string) => view.rerender(screen(owner))
+    return { view, repository, initialGame, onSetup, onAddDeck, switchOwner }
+  }
+
+  it("offers a deck on the seat setup will make yours, before setup has run", () => {
+    mockAccountDecks.current = []
+    const deckRows = (ownerId?: string, meSeat?: number) => {
+      const { view } = freshBoard(ownerId, meSeat)
+      return [1, 2].map((seat) => {
+        fireEvent.press(view.getByTestId(`seat-name-seat-${seat}`))
+        const row = view.queryByTestId(`seat-panel-deck-${seat}`)
+        fireEvent.press(view.getByTestId(`seat-panel-close-${seat}`))
+        return !!row
+      })
+    }
+    expect(deckRows("owner")).toEqual([true, false])
+    expect(deckRows("owner", 1)).toEqual([false, true])
+    expect(deckRows("owner", 3)).toEqual([false, false])
+    expect(deckRows()).toEqual([false, false])
+  })
+
+  it("offers no deck row on a later game of a match, where setup has decks locked", () => {
+    mockAccountDecks.current = [deck("Atraxa", 1)]
+    const { view } = freshBoard("owner", undefined, {
+      match: { id: "m1", bestOf: 3, gameNumber: 2, wins: [1, 0], draws: 0 },
+    })
+    fireEvent.press(view.getByTestId("seat-name-seat-1"))
+    expect(view.queryByTestId("seat-panel-deck-1")).toBeNull()
+  })
+
+  it("leaves a board another account saved, and a later match game, without a deck row", () => {
+    mockAccountDecks.current = [deck("Atraxa", 1)]
+    const seatRow = (ownerId: string, board: Partial<LocalGame>) => {
+      const players = game().players
+      const { view } = freshBoard(ownerId, undefined, {
+        ...board,
+        players,
+        account: { ownerId: "alice", mePlayerId: players[0].id },
+      })
+      fireEvent.press(view.getByTestId("seat-name-seat-1"))
+      return {
+        list: !!view.queryByTestId("seat-panel-no-deck-1"),
+        row: !!view.queryByTestId("seat-panel-deck-1"),
+      }
+    }
+    expect(seatRow("alice", {})).toEqual({ list: true, row: true })
+    expect(seatRow("bob", {}).list).toBe(false)
+    expect(
+      seatRow("alice", { match: { id: "m1", bestOf: 3, gameNumber: 2, wins: [1, 0], draws: 0 } }),
+    ).toEqual({ list: false, row: false })
+  })
+
+  it("swaps in another version of the attached deck", async () => {
+    mockAccountDecks.current = [
+      { ...deck("Atraxa", 1), versionId: "v-Atraxa-2", versionLabel: "v2" },
+    ]
+    const players = game().players
+    const { view, repository } = freshBoard("owner", undefined, {
+      players,
+      account: {
+        ownerId: "owner",
+        mePlayerId: players[0].id,
+        deckVersionId: "v-Atraxa",
+        deckKey: "k-Atraxa",
+        deckName: "Atraxa",
+      },
+    })
+    fireEvent.press(view.getByTestId("seat-name-seat-1"))
+    expect(view.getByTestId("seat-panel-deck-1-v-Atraxa")).toHaveProp("accessibilityState", {
+      selected: true,
+      disabled: false,
+    })
+    expect(view.getByTestId("seat-panel-deck-1-v-Atraxa-2")).toHaveProp("accessibilityState", {
+      selected: false,
+      disabled: false,
+    })
+    expect(view.getByText("Atraxa · v2")).toBeTruthy()
+    fireEvent.press(view.getByTestId("seat-panel-deck-1-v-Atraxa-2"))
+    await waitFor(() =>
+      expect(repository.loadActiveGame()?.account?.deckVersionId).toBe("v-Atraxa-2"),
+    )
+  })
+
+  it("never lists one account's decks for another after a sign-in change", () => {
+    mockAccountDecks.current = [deck("Atraxa", 1)]
+    const { view, switchOwner } = freshBoard("owner")
+    fireEvent.press(view.getByTestId("seat-name-seat-1"))
+    expect(view.getByTestId("seat-panel-deck-1-v-Atraxa")).toBeTruthy()
+    switchOwner("still-loading")
+    expect(view.queryByTestId("seat-panel-deck-1-v-Atraxa")).toBeNull()
+  })
+
+  it("lists recent decks in the panel, and picking one makes the seat yours on the board", async () => {
+    mockAccountDecks.current = [
+      deck("Atraxa", 1),
+      deck("Bolas", 3),
+      deck("Chulane", 2),
+      deck("Pikachu", 9, "pokemon"),
+    ]
+    const { view, repository, initialGame, onSetup } = freshBoard("owner")
+    fireEvent.press(view.getByTestId("seat-name-seat-1"))
+    const shown = view
+      .getAllByTestId(/^seat-panel-(no-deck-1|deck-1-.+)$/)
+      .map((row) => row.props.testID)
+    expect(shown).toEqual([
+      "seat-panel-no-deck-1",
+      "seat-panel-deck-1-v-Bolas",
+      "seat-panel-deck-1-v-Chulane",
+    ])
+    expect(view.getByTestId("seat-panel-view-all-decks-1")).toBeTruthy()
+    expect(view.queryByTestId("seat-panel-add-deck-1")).toBeNull()
+
+    fireEvent.press(view.getByTestId("seat-panel-deck-1-v-Chulane"))
+    fireEvent.press(view.getByTestId("seat-panel-no-deck-1"))
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)))
+    expect(repository.loadActiveGame()?.account).toBeUndefined()
+
+    fireEvent.press(view.getByTestId("seat-panel-deck-1-v-Bolas"))
+    await waitFor(() =>
+      expect(repository.loadActiveGame()?.account).toMatchObject({
+        ownerId: "owner",
+        mePlayerId: initialGame.players[0].id,
+        deckVersionId: "v-Bolas",
+        deckKey: "k-Bolas",
+        deckName: "Bolas",
+      }),
+    )
+    expect(view.getByTestId("seat-panel-deck-1-v-Bolas")).toHaveProp("accessibilityState", {
+      selected: true,
+      disabled: false,
+    })
+    expect(onSetup).not.toHaveBeenCalled()
+
+    fireEvent.press(view.getByTestId("seat-panel-close-1"))
+    fireEvent.press(view.getByTestId("mulligan-keep"))
+    fireEvent.press(view.getByTestId("seat-name-seat-1"))
+    fireEvent.press(view.getByTestId("seat-panel-deck-1-v-Bolas"))
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)))
+    expect(repository.loadActiveGame()?.account).toMatchObject({ mulligans: 0 })
+
+    fireEvent.press(view.getByTestId("seat-panel-no-deck-1"))
+    await waitFor(() =>
+      expect(repository.loadActiveGame()?.account).toEqual({
+        ownerId: "owner",
+        mePlayerId: initialGame.players[0].id,
+      }),
+    )
+  })
+
+  it("asks about mulligans again when the seat switches decks", async () => {
+    mockAccountDecks.current = [deck("Atraxa", 1), deck("Bolas", 2)]
+    const { view, repository } = freshBoard("owner")
+    const pick = async (name: string) => {
+      fireEvent.press(view.getByTestId("seat-name-seat-1"))
+      fireEvent.press(view.getByTestId(`seat-panel-deck-1-v-${name}`))
+      await waitFor(() =>
+        expect(repository.loadActiveGame()?.account?.deckVersionId).toBe(`v-${name}`),
+      )
+      fireEvent.press(view.getByTestId("seat-panel-close-1"))
+    }
+    await pick("Atraxa")
+    fireEvent.press(view.getByTestId("mulligan-skip"))
+    expect(view.queryByTestId("mulligan-keep")).toBeNull()
+    await pick("Bolas")
+    fireEvent.press(view.getByTestId("mulligan-keep"))
+    await pick("Atraxa")
+    expect(view.getByTestId("mulligan-keep")).toBeTruthy()
+
+    fireEvent.press(view.getByTestId("mulligan-skip"))
+    fireEvent.press(view.getByTestId("seat-name-seat-1"))
+    fireEvent.press(view.getByTestId("seat-panel-no-deck-1"))
+    await waitFor(() => expect(repository.loadActiveGame()?.account?.deckVersionId).toBeUndefined())
+    fireEvent.press(view.getByTestId("seat-panel-close-1"))
+    await pick("Atraxa")
+    expect(view.getByTestId("mulligan-keep")).toBeTruthy()
+  })
+
+  it("offers Add deck only when no deck fits the game type", () => {
+    mockAccountDecks.current = [deck("Pikachu", 9, "pokemon")]
+    const { view, onAddDeck } = freshBoard("owner")
+    fireEvent.press(view.getByTestId("seat-name-seat-1"))
+    expect(view.queryByTestId("seat-panel-no-deck-1")).toBeNull()
+    fireEvent.press(view.getByTestId("seat-panel-add-deck-1"))
+    expect(onAddDeck).toHaveBeenCalledTimes(1)
   })
 })

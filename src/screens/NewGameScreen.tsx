@@ -25,7 +25,7 @@ import { ProSignInNote, useProSignIn } from "@/features/billing/ProSignIn"
 import { useRevenueCat } from "@/features/billing/RevenueCatContext"
 import { AppearancePicker } from "@/features/connected/AppearancePicker"
 import type { ResumableGame } from "@/features/connected/connectedCopy"
-import { guestDeckRouteId, useGuestDecks } from "@/features/decks/guestDeck"
+import { useGuestDecks } from "@/features/decks/guestDeck"
 import { loadSharedDecks } from "@/features/decks/sharedDecks"
 import {
   hasLocalGameStarted,
@@ -63,10 +63,10 @@ import type {
 } from "@/features/game/types"
 import type { LanSetup } from "@/features/lan/lanGame"
 import {
+  allDeckChoices,
+  deckChoiceForRoute,
   deckChoiceId,
-  localDeckChoices,
   pinDeckChoice,
-  sharedDeckChoices,
   type DeckChoice,
 } from "@/features/stats/deckChoices"
 import { joinParts } from "@/i18n/format"
@@ -380,11 +380,9 @@ function NewGameForm({
     initialGame?.match && (initialGame.match.gameNumber > 1 || hasLocalGameStarted(initialGame)),
   )
   const deckList = account?.decks === "unavailable" ? undefined : account?.decks
-  const deckChoices = [
-    ...(deckList ?? []),
-    ...localDeckChoices(guestDecks),
-    ...sharedDeckChoices(sharedDecks),
-  ].filter((choice) => choice.system === system && choice.format === format)
+  const deckChoices = allDeckChoices(deckList, guestDecks, sharedDecks).filter(
+    (choice) => choice.system === system && choice.format === format,
+  )
   const deckSetsLife = Boolean(deck && identitySection(system, format)?.startingValueFacet)
   const deckLife = deckSetsLife
     ? (deck?.startingValue ??
@@ -680,16 +678,7 @@ function NewGameForm({
   useEffect(() => {
     const wanted = wantedDeckId.current
     if (!wanted || localGame || pinning) return
-    const choice = [
-      ...(deckList ?? []),
-      ...localDeckChoices(guestDecks),
-      ...sharedDeckChoices(sharedDecks),
-    ].find(
-      (candidate) =>
-        candidate.deckId === wanted ||
-        (candidate.sharedToken !== undefined && candidate.deckKey === wanted) ||
-        (candidate.localId !== undefined && guestDeckRouteId(candidate.localId) === wanted),
-    )
+    const choice = deckChoiceForRoute(allDeckChoices(deckList, guestDecks, sharedDecks), wanted)
     if (!choice || !isSystemId(choice.system)) {
       if (account?.decks !== undefined) wantedDeckId.current = undefined
       return

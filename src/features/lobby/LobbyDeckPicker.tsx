@@ -6,17 +6,19 @@ import { translate } from "@/i18n/translate"
 
 export function LobbyDeckPicker({
   request,
+  backLabel = translate("common:appNavigation.lobby"),
   onClose,
   onAddDeck,
 }: {
   request: SeatDeckPick
+  backLabel?: string
   onClose: () => void
   onAddDeck?: () => void
 }) {
   return (
     <Modal visible animationType="slide" onRequestClose={onClose}>
       <DeckLibrary
-        back={{ label: translate("common:appNavigation.lobby"), onPress: onClose }}
+        back={{ label: backLabel, onPress: onClose }}
         initialSystem={request.system}
         pickableIds={request.deckIds}
         onSelect={(deck) => {

@@ -416,6 +416,19 @@ it("reports a started match game that is restarted instead of finished", () => {
   )
 })
 
+describe("useLocalGame attachDeck", () => {
+  it("drops a deck pick that resolves after the board was discarded", () => {
+    const repository = new LocalGameRepository(new MemoryStorage())
+    const fresh = game()
+    const { result } = renderHook(() => useLocalGame(fresh, repository))
+    act(() => {
+      result.current.discard()
+    })
+    act(() => result.current.attachDeck(fresh.id, { ownerId: "owner", meSeat: 0, deckKey: "burn" }))
+    expect(repository.loadActiveGame()).toBeNull()
+  })
+})
+
 describe("useLocalGame abandoned offer", () => {
   function abandonPlayedGame(repository: LocalGameRepository) {
     const first = game()
