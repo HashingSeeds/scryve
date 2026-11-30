@@ -616,9 +616,15 @@ export default {
     off: "No",
     players: "Jugadores",
     startingCounter: "{{counter}} al inicio",
+    words: {
+      join: "unirse unirme código online en línea cercana cercanas",
+      host: "crear anfitrión online en línea cercana cercanas",
+    },
   },
   gameSheet: {
     newGame: "Empezar partida nueva",
+    join: "Unirse a una partida",
+    host: "Crear partida conectada",
     close: "Cerrar opciones de la partida",
   },
   turn: {

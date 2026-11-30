@@ -48,6 +48,8 @@ export interface GameSheetOptions {
   turnsStore: LocalGameRepository
   onChessChange?: (minutes: ChessBankMinutes | undefined) => void
   onNewGame?: () => void
+  onJoin?: () => void
+  onHost?: () => void
 }
 
 export interface BoardChromeOptions {
@@ -252,6 +254,8 @@ export function useBoardChrome({
             settings: onSettings,
             support: onSupport,
             decks: onDecks,
+            join: gameSheet?.onJoin,
+            host: gameSheet?.onHost,
           },
         }
       : undefined,
@@ -353,10 +357,16 @@ function GameSheet({
   turnsStore,
   onChessChange,
   onNewGame,
+  onJoin,
+  onHost,
   origin,
   onClose,
 }: GameSheetOptions & { origin?: DialogOrigin; onClose: () => void }) {
   const { themed } = useAppTheme()
+  const leaveFor = (run: (() => void) | undefined) => () => {
+    onClose()
+    run?.()
+  }
   return (
     <DialogCard
       visible
@@ -380,11 +390,24 @@ function GameSheet({
         tx="board:gameSheet.newGame"
         disabled={!onNewGame}
         style={themed($dialogButton)}
-        onPress={() => {
-          onClose()
-          onNewGame?.()
-        }}
+        onPress={leaveFor(onNewGame)}
       />
+      {onJoin ? (
+        <Button
+          testID="game-sheet-join"
+          tx="board:gameSheet.join"
+          style={themed($dialogButton)}
+          onPress={leaveFor(onJoin)}
+        />
+      ) : null}
+      {onHost ? (
+        <Button
+          testID="game-sheet-host"
+          tx="board:gameSheet.host"
+          style={themed($dialogButton)}
+          onPress={leaveFor(onHost)}
+        />
+      ) : null}
     </DialogCard>
   )
 }
