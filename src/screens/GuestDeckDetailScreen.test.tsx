@@ -488,7 +488,7 @@ test("Play brings the only version and starts a game with this deck", () => {
   })
 })
 
-test("Play asks a signed-out player to sign in instead of starting a game without the deck", () => {
+test("Play opens setup for a signed-out player without asking them to sign in", () => {
   mockStatsPush.mockClear()
   const request = jest.fn()
   const view = render(
@@ -501,8 +501,11 @@ test("Play asks a signed-out player to sign in instead of starting a game withou
     </ThemeProvider>,
   )
   fireEvent.press(view.getByText("Start a game"))
-  expect(request).toHaveBeenCalledTimes(1)
-  expect(mockStatsPush).not.toHaveBeenCalled()
+  expect(request).not.toHaveBeenCalled()
+  expect(mockStatsPush).toHaveBeenCalledWith({
+    pathname: "/game/new",
+    params: { deckId: `guest-${mockStored.localId}` },
+  })
 })
 
 test("renders signed-in local deck stats by key as one record", () => {
