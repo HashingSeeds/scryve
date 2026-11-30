@@ -107,14 +107,16 @@ test.each([
   ["usd<=2.50", "<=", "2.50", ["<=2.5"]],
   ["usd<5", "<", "5", ["<=4.99"]],
   ["usd>20", ">", "20", [">=20.01"]],
+  ["usd>9999.99", ">", "9999.99", [">=10000"]],
+  ["usd<0", "<", "0", undefined],
   ["mv<3", "<", "3", undefined],
 ])("reads %s into the sheet", (_term, operator, value, options) => {
   const key = _term.startsWith("usd") ? "usd" : "mv"
-  const read = readFilterTerm(
-    SCRYFALL_SOURCE,
-    MAGIC_CARD_FILTERS,
-    { key, operator, value },
-    () => [],
-  )
-  expect(read?.options).toEqual(options)
+  const read = (term: { operator: string; value: string }) =>
+    readFilterTerm(SCRYFALL_SOURCE, MAGIC_CARD_FILTERS, { key, ...term }, () => [])
+  expect(read({ operator, value })?.options).toEqual(options)
+  if (!options) return
+  const [written] = filterTerms(SCRYFALL_SOURCE, MAGIC_CARD_FILTERS, { price: options })
+  const [, again, bound] = /^usd(<=|>=)(.+)$/.exec(written ?? "") ?? []
+  expect(read({ operator: again ?? "", value: bound ?? "" })?.options).toEqual(options)
 })
