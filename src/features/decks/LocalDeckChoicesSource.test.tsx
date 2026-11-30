@@ -46,10 +46,10 @@ describe("MyDecksSource", () => {
 })
 
 describe("LocalDeckChoicesSource", () => {
-  it("offers each deck at the version it brings, named when it has several", () => {
+  it("offers each deck at the version it brings, with that version's hero life, named when it has several", () => {
     const deck = { game: "fab", format: "cc", latestVersionId: "v-2", versionNumber: 2 }
     const versions = [
-      { _id: "v-1", versionNumber: 1 },
+      { _id: "v-1", versionNumber: 1, startingValue: 20 },
       { _id: "v-2", versionNumber: 2, name: "Budget" },
     ]
     mockLive = {
@@ -70,7 +70,7 @@ describe("LocalDeckChoicesSource", () => {
         versionLabel: "Version 1",
         deckId: "deck-a",
         deckKey: "key-a",
-        startingValue: undefined,
+        startingValue: 20,
       }),
       expect.objectContaining({
         versionId: "v-2",

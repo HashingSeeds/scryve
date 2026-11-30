@@ -93,11 +93,10 @@ const deckChoicesOf = (decks: MyDecks): DeckChoices =>
                 name: deck.name,
                 system: deck.game,
                 format: deck.format,
-                // why: listMine reads startingValue from the latest version, so an older version's hero would start at the wrong life.
+                // why: a list cached before listMine sent each version's hero life has only the latest version's.
                 startingValue:
-                  deck.bringingVersionId && deck.bringingVersionId !== deck.latestVersionId
-                    ? undefined
-                    : deck.startingValue,
+                  version?.startingValue ??
+                  (versionId === deck.latestVersionId ? deck.startingValue : undefined),
                 lastPlayedAt: deck.lastPlayedAt,
               },
             ]

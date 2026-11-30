@@ -1611,6 +1611,16 @@ describe("CurrentGameScreen seat panel", () => {
     fireEvent.press(view.getByTestId("mulligan-skip"))
     expect(view.queryByTestId("mulligan-keep")).toBeNull()
     await pick("Bolas")
+    fireEvent.press(view.getByTestId("mulligan-keep"))
+    await pick("Atraxa")
+    expect(view.getByTestId("mulligan-keep")).toBeTruthy()
+
+    fireEvent.press(view.getByTestId("mulligan-skip"))
+    fireEvent.press(view.getByTestId("seat-name-seat-1"))
+    fireEvent.press(view.getByTestId("seat-panel-no-deck-1"))
+    await waitFor(() => expect(repository.loadActiveGame()?.account?.deckVersionId).toBeUndefined())
+    fireEvent.press(view.getByTestId("seat-panel-close-1"))
+    await pick("Atraxa")
     expect(view.getByTestId("mulligan-keep")).toBeTruthy()
   })
 
