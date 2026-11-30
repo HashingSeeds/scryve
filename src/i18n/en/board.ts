@@ -755,11 +755,20 @@ const board = {
     // A setting row: what each player starts a new game with, as in "Starting life" or "Starting Prize cards". {{counter}} is that game's name for it.
     // es: {{counter}} is often plural ("vidas"), so do not make an adjective agree with it. Use "{{counter}} al inicio".
     startingCounter: "Starting {{counter}}",
+    // Words a player might type to find Join game or Host connected game. Lowercase, separated by spaces. Not shown.
+    words: {
+      join: "join code online nearby",
+      host: "host online nearby",
+    },
   },
   // The local board's Game sheet, opened from the game menu.
   gameSheet: {
     // Leaves this game for setup, where players and life are chosen.
     newGame: "Start new game",
+    // Opens the screen for joining another player's game with its code, or one on this Wi-Fi.
+    join: "Join game",
+    // Opens setup for a game other phones join, online or on this Wi-Fi.
+    host: "Host connected game",
     close: "Close game options",
   },
   turn: {

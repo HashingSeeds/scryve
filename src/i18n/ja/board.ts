@@ -569,9 +569,15 @@ export default {
     off: "オフ",
     players: "プレイヤー数",
     startingCounter: "初期{{counter}}",
+    words: {
+      join: "参加 ゲーム コード 通信対戦 オンライン 近く",
+      host: "ホスト 作成 通信対戦 オンライン 近く",
+    },
   },
   gameSheet: {
     newGame: "新しいゲームを始める",
+    join: "ゲームに参加",
+    host: "通信対戦をホスト",
     close: "ゲームオプションを閉じる",
   },
   turn: {

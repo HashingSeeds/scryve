@@ -589,9 +589,15 @@ export default {
     off: "बंद",
     players: "खिलाड़ी",
     startingCounter: "शुरुआती {{counter}}",
+    words: {
+      join: "जॉइन कोड ऑनलाइन आस-पास शामिल",
+      host: "होस्ट ऑनलाइन आस-पास",
+    },
   },
   gameSheet: {
     newGame: "नया गेम शुरू करें",
+    join: "गेम में शामिल हों",
+    host: "कनेक्टेड गेम होस्ट करें",
     close: "गेम के विकल्प बंद करें",
   },
   turn: {

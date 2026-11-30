@@ -58,6 +58,8 @@ const SCREENS = [
   "events",
   "support",
   "decks",
+  "join",
+  "host",
 ] as const satisfies readonly BoardScreen[]
 const MIN_QUERY = 2
 const TAB_HEIGHT = 40
@@ -441,6 +443,8 @@ function screenLabelsFor(accountEntry: AccountEntry): Record<BoardScreen, string
     events: translate("events:title"),
     support: translate("common:appMenu.support"),
     decks: translate("common:appNavigation.decks"),
+    join: translate("board:gameSheet.join"),
+    host: translate("board:gameSheet.host"),
   }
 }
 

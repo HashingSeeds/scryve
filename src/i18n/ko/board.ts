@@ -572,9 +572,15 @@ export default {
     off: "꺼짐",
     players: "플레이어",
     startingCounter: "시작 {{counter}}",
+    words: {
+      join: "참가 코드 온라인 근처 입장 참여 가입",
+      host: "호스트 온라인 근처 만들기 연결 게임",
+    },
   },
   gameSheet: {
     newGame: "새 게임 시작",
+    join: "게임 참가",
+    host: "연결 게임 만들기",
     close: "게임 옵션 닫기",
   },
   turn: {

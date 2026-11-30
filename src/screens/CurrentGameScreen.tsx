@@ -13,6 +13,7 @@ import type { SeatPanelContent } from "@/components/SeatPanel"
 import { Text } from "@/components/Text"
 import { useSheetPresence } from "@/components/useSheetPresence"
 import { useRevenueCat } from "@/features/billing/RevenueCatContext"
+import { openHost, openJoin } from "@/features/connected/openConnectedPlay"
 import { swapCount, useMatchSideboard } from "@/features/decks/matchSideboard"
 import { SideboardSwapSheet } from "@/features/decks/SideboardSwapSheet"
 import type { AttackChange } from "@/features/game/commanderAttack"
@@ -240,6 +241,8 @@ export function CurrentGameScreen({
     game: {
       turnsStore,
       onNewGame: onSetup,
+      onJoin: openJoin,
+      onHost: openHost,
       // why: a clock picked here during turn one replaces that turn's bank; later turns keep theirs until the next game.
       onChessChange: (minutes) => {
         const current = runtime.game.turn

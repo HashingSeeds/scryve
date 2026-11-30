@@ -612,9 +612,15 @@ export default {
     off: "Désactivé",
     players: "Joueurs",
     startingCounter: "{{counter}} de départ",
+    words: {
+      join: "rejoindre code en ligne à proximité",
+      host: "héberger en ligne à proximité",
+    },
   },
   gameSheet: {
     newGame: "Nouvelle partie",
+    join: "Rejoindre une partie",
+    host: "Héberger une partie connectée",
     close: "Fermer les options de la partie",
   },
   turn: {
