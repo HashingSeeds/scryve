@@ -12,34 +12,32 @@ import {
   type UnsettledGame,
 } from "./localSession"
 
-export type FinishCurrentThen = (next: (previous?: PreviousGame) => void) => void
+/** why: `keptPlaying` undoes what a caller did before asking (a seat it already holds) when the player keeps the game. */
+export type FinishCurrentThen = (
+  next: (previous?: PreviousGame) => void,
+  keptPlaying?: () => void,
+) => void
 
 /**
  * why: every way to start something new asks the same question before it replaces a local game in play
  * or a match without its result, and then carries on with what the player asked for.
  * `onSettled` runs after every answer, Keep playing included, since a match game settled before it changed storage.
- * `onKeepPlaying` runs when the player keeps the game, for a screen that only exists to start something new.
  */
 export function useFinishCurrentGame({
   ownerId,
   endSource,
   onSettled,
-  onKeepPlaying,
-}: {
-  ownerId?: string
-  endSource?: GameEndSource
-  onSettled?: () => void
-  onKeepPlaying?: () => void
-} = {}) {
+}: { ownerId?: string; endSource?: GameEndSource; onSettled?: () => void } = {}) {
   const [asking, setAsking] = useState<{
     current: UnsettledGame
     next: (previous?: PreviousGame) => void
+    keptPlaying?: () => void
     discarded?: PreviousGame
   }>()
 
-  const finishCurrentThen = useCallback<FinishCurrentThen>((next) => {
+  const finishCurrentThen = useCallback<FinishCurrentThen>((next, keptPlaying) => {
     const current = unsettledGame()
-    if (current) setAsking({ current, next })
+    if (current) setAsking({ current, next, keptPlaying })
     else next()
   }, [])
 
@@ -60,8 +58,8 @@ export function useFinishCurrentGame({
   const keepPlaying = useCallback(() => {
     setAsking(undefined)
     onSettled?.()
-    onKeepPlaying?.()
-  }, [onSettled, onKeepPlaying])
+    asking?.keptPlaying?.()
+  }, [asking, onSettled])
   function question({ kind, game }: UnsettledGame) {
     if (kind === "match" && game.match) {
       return (

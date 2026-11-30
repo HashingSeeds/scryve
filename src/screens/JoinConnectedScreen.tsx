@@ -79,6 +79,7 @@ export function JoinConnectedScreen({
   const isWebSocketConnected = useConvexOnline()
   const syncUser = useMutation(api.users.syncCurrent)
   const claimSeat = useMutation(api.games.claimSeat)
+  const leaveGame = useMutation(api.games.leaveMyGame)
   const claimableSeats = useMutation(api.games.claimableSeats)
   const deviceId = useState(() => new LocalGameRepository().getDeviceId())[0]
   const { finishCurrentThen, sheet } = useFinishCurrentGame({ ownerId: access?.ownerId })
@@ -121,11 +122,11 @@ export function JoinConnectedScreen({
     void joinNow(seat)
   }
 
-  // why: the invite and seat are settled before the Finish current game question, so a player never ends their local game for a lobby they can't join.
+  // why: the seat is claimed before the Finish current game question, so a full lobby or an expired invite fails while the local game is still untouched.
   async function joinNow(seat?: number) {
     const startedAt = Date.now()
     const found = await lookUpSeat(seat, startedAt)
-    if (found) finishCurrentThen(() => void claim(found.manualCode, seat, startedAt))
+    if (found) await claim(found.manualCode, seat, startedAt)
   }
 
   async function lookUpSeat(seat: number | undefined, startedAt: number) {
@@ -203,12 +204,24 @@ export function JoinConnectedScreen({
       requestSucceeded = true
       emitTelemetry("join.completed", { durationMs: Date.now() - startedAt, outcome: "success" })
       captureAnalytics("connection_attempt", { action: "join", stage: "succeeded" })
-      onJoined(result.publicId)
+      const { publicId } = result
+      finishCurrentThen(
+        () => onJoined(publicId),
+        () => void giveSeatBack(publicId),
+      )
     } catch (cause) {
       if (requestSucceeded) setError(joinErrorText(cause))
       else joinFailed(cause, "request", startedAt)
     } finally {
       setBusy(false)
+    }
+  }
+
+  async function giveSeatBack(publicId: string) {
+    try {
+      await leaveGame({ publicId, deviceId })
+    } catch (cause) {
+      setError(joinErrorText(cause))
     }
   }
 

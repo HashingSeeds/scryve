@@ -15,6 +15,7 @@ const mockHost = jest.fn()
 const mockLeave = jest.fn()
 const mockDismissTo = jest.fn()
 let mockParams: Record<string, string> = {}
+let mockAccess = "granted"
 let mockState: { role?: "host" | "guest"; lobby?: { status: string } } = {}
 jest.mock("expo-router", () => ({
   Redirect: () => null,
@@ -34,13 +35,14 @@ jest.mock("@/features/lan/lanSession", () => ({
   useLanSessionSlice: (select: (state: object) => unknown) => select(mockState),
 }))
 jest.mock("@/features/lan/useNearbyGames", () => ({
-  useNearbyGames: () => ({ access: "granted", games: [] }),
+  useNearbyGames: () => ({ access: mockAccess, games: [] }),
 }))
 jest.mock("@/features/lan/NearbyLobbyScreen", () => ({ NearbyLobbyScreen: () => null }))
 jest.mock("@/features/decks/LocalDeckChoicesSource", () => ({ MyDecksSource: () => null }))
 
 beforeEach(() => {
   mockParams = { players: "2", life: "20" }
+  mockAccess = "granted"
   mockState = {}
 })
 
@@ -114,4 +116,12 @@ it("asks a nearby guest once the lobby connects, and gives the seat back on Keep
   fireEvent.press(screen.getByText("Keep playing"))
   expect(mockLeave).toHaveBeenCalledTimes(1)
   expect(mockDismissTo).toHaveBeenCalledWith({ pathname: "/", params: { destination: "play" } })
+})
+
+it("never asks while local network access is denied, so the local game is kept", () => {
+  savePlayedGame()
+  mockAccess = "denied"
+  renderRoute()
+  expect(screen.queryByText("Finish current game?")).toBeNull()
+  expect(mockHost).not.toHaveBeenCalled()
 })

@@ -67,19 +67,16 @@ function LanLobby() {
   // why: lets an agent drive devices it can deep link into but cannot tap.
   const { access, games } = useNearbyGames(Boolean(params.join) && !role)
 
-  // why: this screen only exists to host or join, so keeping the local game leaves it rather than waiting on a lobby that never starts.
-  const { finishCurrentThen, sheet } = useFinishCurrentGame({
-    ownerId,
-    onKeepPlaying: keepLocalGame,
-  })
-  // why: hosting starts once per visit; a remount after leaving must not reopen the lobby. A finished table gives way to the new one, which starts empty. Setup has already asked about the local game, so only a deep link asks here.
+  const { finishCurrentThen, sheet } = useFinishCurrentGame({ ownerId })
+  // why: hosting starts once per visit; a remount after leaving must not reopen the lobby. A finished table gives way to the new one, which starts empty. The Finish current game question waits for local network access, so a denied permission never costs the local game.
   const hosted = useRef(false)
   useEffect(() => {
     const current = lanSession.getState()
     const playing = current.role && current.lobby?.status !== "finished"
     if (hosted.current || !setup || !access || access === "denied" || playing) return
     hosted.current = true
-    finishCurrentThen(() => void lanSession.host(setup))
+    // why: this screen only exists to host or join, so keeping the local game leaves it rather than waiting on a lobby that never starts.
+    finishCurrentThen(() => void lanSession.host(setup), keepLocalGame)
   }, [setup, access, finishCurrentThen])
   const joining = useRef(false)
   useEffect(() => {
@@ -93,7 +90,7 @@ function LanLobby() {
   useEffect(() => {
     if (role !== "guest" || lobby?.status !== "lobby" || askedAsGuest.current) return
     askedAsGuest.current = true
-    finishCurrentThen(() => undefined)
+    finishCurrentThen(() => undefined, keepLocalGame)
   }, [role, lobby, finishCurrentThen])
   useEffect(() => {
     if (

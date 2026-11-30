@@ -819,6 +819,22 @@ describe("NewGameScreen", () => {
     expect(view.getByTestId("start-game-button").props.accessibilityState.disabled).toBe(true)
   })
 
+  it("leaves the nearby question to the lobby screen, which knows local network access", () => {
+    const onNearby = jest.fn()
+    const finishCurrentThen = jest.fn()
+    const view = setup({
+      mode: "connected",
+      localGame: runningLocalGame(),
+      connected: readyHost,
+      finishCurrentThen,
+      onNearby,
+    })
+    fireEvent.press(view.getByTestId("host-on-nearby"))
+    fireEvent.press(view.getByTestId("host-connected-button"))
+    expect(finishCurrentThen).not.toHaveBeenCalled()
+    expect(onNearby).toHaveBeenCalledTimes(1)
+  })
+
   it("hosts nearby from the same setup without waiting on the cloud", () => {
     const onNearby = jest.fn()
     const connected = setup({

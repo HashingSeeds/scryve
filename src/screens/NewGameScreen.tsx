@@ -474,7 +474,9 @@ function NewGameForm({
       connected.access.request()
       return
     }
-    finishCurrentThen(startNew)
+    // why: nearby hosting asks on the lobby screen once local network access is known, so a player who denied it never loses their game for a lobby that can't open.
+    if (nearbyMode) startNew()
+    else finishCurrentThen(startNew)
   }
 
   function startNew() {

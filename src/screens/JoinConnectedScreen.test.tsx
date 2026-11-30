@@ -15,6 +15,7 @@ import { JoinConnectedScreen } from "./JoinConnectedScreen"
 import {
   mockClaimableSeats,
   mockClaimSeat,
+  mockLeave,
   resetConnectedHarness,
   themed,
 } from "../../test/support/connectedHarness"
@@ -381,17 +382,21 @@ describe("JoinConnectedScreen", () => {
   describe("over a started local game", () => {
     afterEach(() => localGameRepository.clearActiveGame())
 
-    it("asks once the invite checks out, and joins only once the game is finished", async () => {
+    it("asks once the seat is held, gives it back on Keep playing, and joins once the game is finished", async () => {
       const started = saveStartedGame()
       const onJoined = jest.fn()
       render(themed(<JoinConnectedScreen initialCode="AB12CD" onJoined={onJoined} />))
       await act(async () => {
         fireEvent.press(screen.getByTestId("claim-seat-button"))
       })
+      expect(mockClaimSeat).toHaveBeenCalledTimes(1)
       expect(screen.getByText("Finish current game?")).toBeTruthy()
-      fireEvent.press(screen.getByText("Keep playing"))
+      await act(async () => {
+        fireEvent.press(screen.getByText("Keep playing"))
+      })
+      expect(mockLeave).toHaveBeenCalledWith(expect.objectContaining({ publicId: "game-public" }))
       expect(localGameRepository.loadActiveGame()?.id).toBe(started.id)
-      expect(mockClaimSeat).not.toHaveBeenCalled()
+      expect(onJoined).not.toHaveBeenCalled()
 
       await act(async () => {
         fireEvent.press(screen.getByTestId("claim-seat-button"))
@@ -415,6 +420,18 @@ describe("JoinConnectedScreen", () => {
       expect(screen.getByTestId("join-error")).toHaveTextContent(
         "Invite is invalid, expired, or revoked",
       )
+      expect(screen.queryByText("Finish current game?")).toBeNull()
+      expect(localGameRepository.loadActiveGame()?.id).toBe(started.id)
+    })
+
+    it("never asks when the lobby turns out to be full", async () => {
+      const started = saveStartedGame()
+      mockClaimSeat.mockRejectedValueOnce(new Error("Lobby is full"))
+      render(themed(<JoinConnectedScreen initialCode="AB12CD" onJoined={jest.fn()} />))
+      await act(async () => {
+        fireEvent.press(screen.getByTestId("claim-seat-button"))
+      })
+      expect(screen.getByTestId("join-error")).toHaveTextContent("Lobby is full")
       expect(screen.queryByText("Finish current game?")).toBeNull()
       expect(localGameRepository.loadActiveGame()?.id).toBe(started.id)
     })
