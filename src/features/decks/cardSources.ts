@@ -2,11 +2,12 @@ import { FACE_BREAK, type CardSource, type FilterField } from "./cardFilters"
 import type { MagicDatasetCard } from "../../../convex/lib/magicDataset"
 import type { CatalogProvider, MagicCardFilterId } from "../../../convex/lib/systems"
 
+/** why: the card file has no prices, so `usd` is set only for an owned card, from its printing's retail price. */
 export type MagicFilterCard = Partial<
   Pick<
     MagicDatasetCard,
     "typeLine" | "keywords" | "power" | "toughness" | "manaValue" | "manaCost" | "legalFormats"
-  >
+  > & { usd: number }
 >
 
 function typeLineWords(typeLine: string | undefined) {
@@ -38,6 +39,7 @@ const SCRYFALL_FIELDS = {
   },
   power: { keys: ["pow", "power"], read: (card) => stat(card.power) },
   toughness: { keys: ["tou", "toughness"], read: (card) => stat(card.toughness) },
+  price: { keys: ["usd"], read: (card) => card.usd },
 } satisfies Record<MagicCardFilterId, FilterField<MagicFilterCard>>
 
 export const SCRYFALL_SOURCE: CardSource<MagicFilterCard> = new Map(Object.entries(SCRYFALL_FIELDS))

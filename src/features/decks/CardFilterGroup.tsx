@@ -8,7 +8,7 @@ import { PressableIcon } from "@/components/Icon"
 import { Text } from "@/components/Text"
 import { TextField } from "@/components/TextField"
 import { cardFilterLabel } from "@/features/game/playSystems"
-import { formatNumber } from "@/i18n/format"
+import { formatNumber, formatDollars } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
 import type { ThemedStyle } from "@/theme/types"
@@ -19,6 +19,7 @@ import type { CardFilterDefinition } from "../../../convex/lib/systems"
 const TOP_OPTIONS = 12
 const MATCHES_SHOWN = 20
 const NUMBERS_SHOWN = 11
+const PRICE_STEPS = [1, 2, 5, 10, 20, 50, 100]
 const RANGE_MODES = [
   { id: "<=", tx: "decks:cardSearch.orLess" },
   { id: "=", tx: "decks:cardSearch.exactly" },
@@ -90,8 +91,16 @@ function FilterGroupView({
     )
   if (filter.options === "range") {
     const current = rangeValue(picked)
-    const numbers = [...Array(NUMBERS_SHOWN).keys()]
+    const numbers = filter.price ? [...PRICE_STEPS] : [...Array(NUMBERS_SHOWN).keys()]
     if (current && !numbers.includes(current.value)) numbers.push(current.value)
+    const modes = filter.price ? RANGE_MODES.filter(({ id }) => id !== "=") : RANGE_MODES
+    // why: a typed `usd=5` has no pill in the sheet, so a tapped price step falls back to Or less.
+    const mode =
+      current && modes.some(({ id }) => id === current.mode)
+        ? current.mode
+        : filter.price
+          ? "<="
+          : "="
     return (
       <FilterGroup heading={heading} headingColor={color} label={rowLabel}>
         <ScrollView
@@ -105,18 +114,16 @@ function FilterGroupView({
             <FilterPill
               key={value}
               testID={`card-filter-${filter.id}-${value}`}
-              label={formatNumber(value)}
+              label={filter.price ? formatDollars(value) : formatNumber(value)}
               selected={current?.value === value}
               color={current?.value === value ? color : undefined}
-              onPress={() =>
-                onChange(current?.value === value ? [] : rangeOptions(current?.mode ?? "=", value))
-              }
+              onPress={() => onChange(current?.value === value ? [] : rangeOptions(mode, value))}
             />
           ))}
         </ScrollView>
         {/* why: the comparison only means something once a number is picked. */}
         {current
-          ? RANGE_MODES.map(({ id, tx }) => (
+          ? modes.map(({ id, tx }) => (
               <FilterPill
                 key={id}
                 testID={`card-filter-${filter.id}-${id}`}

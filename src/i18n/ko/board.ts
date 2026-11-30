@@ -252,11 +252,14 @@ export default {
   },
   savedToast: {
     gameSaved: "게임 저장됨",
-    matchSaved: "매치 저장됨",
     summary: "요약",
   },
   abandonedToast: {
     message: "게임 중단됨",
+  },
+  standingToast: {
+    wins: "{{name}}님이 승리했습니다",
+    teamWins: "{{name}}님이 승리했습니다",
   },
   saveFailed: {
     title: "이 게임을 저장할 수 없습니다",
@@ -572,9 +575,15 @@ export default {
     off: "꺼짐",
     players: "플레이어",
     startingCounter: "시작 {{counter}}",
+    words: {
+      join: "참가 코드 온라인 근처 입장 참여 가입",
+      host: "호스트 온라인 근처 만들기 연결 게임",
+    },
   },
   gameSheet: {
     newGame: "새 게임 시작",
+    join: "게임 참가",
+    host: "연결 게임 만들기",
     close: "게임 옵션 닫기",
   },
   turn: {

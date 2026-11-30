@@ -252,11 +252,14 @@ export default {
   },
   savedToast: {
     gameSaved: "ゲームを保存しました",
-    matchSaved: "マッチを保存しました",
     summary: "サマリー",
   },
   abandonedToast: {
     message: "ゲームを中止しました",
+  },
+  standingToast: {
+    wins: "{{name}}の勝ちです",
+    teamWins: "{{name}}の勝ちです",
   },
   saveFailed: {
     title: "このゲームを保存できません",
@@ -569,9 +572,15 @@ export default {
     off: "オフ",
     players: "プレイヤー数",
     startingCounter: "初期{{counter}}",
+    words: {
+      join: "参加 ゲーム コード 通信対戦 オンライン 近く",
+      host: "ホスト 作成 通信対戦 オンライン 近く",
+    },
   },
   gameSheet: {
     newGame: "新しいゲームを始める",
+    join: "ゲームに参加",
+    host: "通信対戦をホスト",
     close: "ゲームオプションを閉じる",
   },
   turn: {

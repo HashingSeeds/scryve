@@ -13,6 +13,7 @@ import type { SeatPanelContent } from "@/components/SeatPanel"
 import { Text } from "@/components/Text"
 import { useSheetPresence } from "@/components/useSheetPresence"
 import { useRevenueCat } from "@/features/billing/RevenueCatContext"
+import { openHost, openJoin } from "@/features/connected/openConnectedPlay"
 import { swapCount, useMatchSideboard } from "@/features/decks/matchSideboard"
 import { SideboardSwapSheet } from "@/features/decks/SideboardSwapSheet"
 import type { AttackChange } from "@/features/game/commanderAttack"
@@ -82,7 +83,7 @@ import type { ThemedStyle } from "@/theme/types"
 import type { GameEndSource } from "@/utils/analytics"
 
 import { maxMulligans, mulliganHandSize } from "../../convex/lib/mulligans"
-import { outReason } from "../../convex/lib/outReason"
+import { outReason, standingWinners } from "../../convex/lib/outReason"
 import type { SystemId } from "../../convex/lib/systems"
 import { nextTurnSeat, sharesTurn, turnLead } from "../../convex/lib/turns"
 
@@ -129,7 +130,6 @@ export function CurrentGameScreen({
   const system = runtime.game.system
   const [boardSize, setBoardSize] = useState<BoardSize>()
   const [resumedGameId] = useState(fresh ? undefined : initialGame.id)
-  const [saved, setSaved] = useState<{ gameId: string; message: string }>()
   const [matchPrompt, setMatchPrompt] = useState<LocalGame | undefined>(() =>
     runtime.pendingMatchEnd(),
   )
@@ -192,6 +192,23 @@ export function CurrentGameScreen({
   const commanderLethal = playCommanderLethal(system, runtime.game.format)
   const commanderDamageEnabled = commanderLethal !== undefined
   const outState = useMemo(() => localOutState(runtime.game), [runtime.game])
+  const standing = runtime.game.status === "active" ? standingWinners(outState) : undefined
+  // why: a solo game, or one where nobody is out yet, has nobody to have beaten.
+  const lastStanding =
+    standing && standing.length < runtime.game.players.length
+      ? {
+          key: `${runtime.game.id}:${standing.join()}`,
+          message: translate(
+            standing.length > 1 ? "board:standingToast.teamWins" : "board:standingToast.wins",
+            {
+              name: teamName(runtime.game.players, runtime.game.turnGroups, standing[0]),
+            },
+          ),
+        }
+      : undefined
+  const [dismissedStanding, setDismissedStanding] = useState<string>()
+  // why: once the standing set moves, a later last seat is a new moment worth offering again.
+  if (dismissedStanding && dismissedStanding !== lastStanding?.key) setDismissedStanding(undefined)
   const sideboard = useMatchSideboard(runtime.game, { game: system, format: runtime.game.format })
   const sideboardFirst = sideboard?.canSwap ? sideboard : undefined
   const seatDeck = (playerId: PlayerId) => {
@@ -240,6 +257,8 @@ export function CurrentGameScreen({
     game: {
       turnsStore,
       onNewGame: onSetup,
+      onJoin: openJoin,
+      onHost: openHost,
       // why: a clock picked here during turn one replaces that turn's bank; later turns keep theirs until the next game.
       onChessChange: (minutes) => {
         const current = runtime.game.turn
@@ -531,19 +550,14 @@ export function CurrentGameScreen({
     setPassUndo(undefined)
     runtime.rematch()
     setEndSource(undefined)
-    setSaved({
-      gameId: ended.id,
-      message: ended.match
-        ? translate("board:savedToast.matchSaved")
-        : translate("board:savedToast.gameSaved"),
-    })
+    onViewSummary(ended.id)
   }
 
   function confirmEndMatch(outcomes: MatchSeatOutcome[]) {
     if (!matchEnding?.match) return
     const ended = runtime.endMatch(matchEnding.match.id, outcomes)
     setMatchEnding(undefined)
-    setSaved({ gameId: ended.id, message: translate("board:savedToast.matchSaved") })
+    onViewSummary(ended.id)
   }
 
   function cancelEndMatch() {
@@ -558,8 +572,6 @@ export function CurrentGameScreen({
     setMatchOpen(false)
     if (latest) setMatchEnding(latest)
   }
-
-  const dismissSavedToast = useCallback(() => setSaved(undefined), [])
 
   function abandonGame() {
     setEndSource(undefined)
@@ -594,18 +606,7 @@ export function CurrentGameScreen({
             slotOf,
           })}
           toast={
-            saved ? (
-              <GameToast
-                key={saved.gameId}
-                inline
-                message={saved.message}
-                actionTx="board:savedToast.summary"
-                testID="game-saved-toast"
-                actionTestID="game-saved-summary-button"
-                onAction={() => onViewSummary(saved.gameId)}
-                onDismiss={dismissSavedToast}
-              />
-            ) : runtime.abandoned ? (
+            runtime.abandoned ? (
               <GameToast
                 key={runtime.abandoned.id}
                 inline
@@ -615,6 +616,18 @@ export function CurrentGameScreen({
                 actionTestID="game-abandoned-undo-button"
                 persistent
                 onAction={runtime.undoAbandon}
+              />
+            ) : lastStanding && lastStanding.key !== dismissedStanding ? (
+              <GameToast
+                key={lastStanding.key}
+                inline
+                message={lastStanding.message}
+                actionTx="board:menu.end"
+                testID="game-standing-toast"
+                actionTestID="game-standing-end-button"
+                persistent
+                onAction={() => setEndSource("standing_toast")}
+                onClose={() => setDismissedStanding(lastStanding.key)}
               />
             ) : null
           }

@@ -262,11 +262,14 @@ export default {
   },
   savedToast: {
     gameSaved: "Partie enregistrée",
-    matchSaved: "Match enregistré",
     summary: "Résumé",
   },
   abandonedToast: {
     message: "Partie terminée sans résultat",
+  },
+  standingToast: {
+    wins: "Victoire : {{name}}",
+    teamWins: "Victoire : {{name}}",
   },
   saveFailed: {
     title: "Impossible d’enregistrer cette partie",
@@ -612,9 +615,15 @@ export default {
     off: "Désactivé",
     players: "Joueurs",
     startingCounter: "{{counter}} de départ",
+    words: {
+      join: "rejoindre code en ligne à proximité",
+      host: "héberger en ligne à proximité",
+    },
   },
   gameSheet: {
     newGame: "Nouvelle partie",
+    join: "Rejoindre une partie",
+    host: "Héberger une partie connectée",
     close: "Fermer les options de la partie",
   },
   turn: {

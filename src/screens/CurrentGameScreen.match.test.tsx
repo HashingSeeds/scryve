@@ -139,7 +139,7 @@ describe("CurrentGameScreen match mode", () => {
   it("plays a best of three to its end and then starts a fresh match", async () => {
     const repository = new LocalGameRepository(new MemoryStorage())
     repository.saveActiveGame(matchGame(3))
-    const { view, initial } = mount(repository)
+    const { view, initial, onViewSummary } = mount(repository)
     expect(matchContextLabel(repository.loadActiveGame()!)).toBe("Game 1 · 0-0")
 
     endGame(view, 0)
@@ -156,9 +156,11 @@ describe("CurrentGameScreen match mode", () => {
     fireEvent.press(view.getByTestId("next-game-button"))
     expect(matchContextLabel(repository.loadActiveGame()!)).toBe("Game 3 · 1-0 · 1 draw")
 
+    expect(onViewSummary).not.toHaveBeenCalled()
+    const third = repository.loadActiveGame()
     endGame(view, 0)
     expect(view.queryByTestId("match-prompt-dialog")).toBeNull()
-    expect(view.getByText("Match saved")).toBeTruthy()
+    expect(onViewSummary).toHaveBeenCalledWith(third?.id)
     await waitFor(() =>
       expect(repository.loadHistory()[0]).toMatchObject({
         matchPublish: "pending",
@@ -185,7 +187,7 @@ describe("CurrentGameScreen match mode", () => {
   it("ends a called pod round with a draw for the seats still playing", async () => {
     const repository = new LocalGameRepository(new MemoryStorage())
     repository.saveActiveGame(matchGame(1, 4))
-    const { view, initial } = mount(repository)
+    const { view, initial, onViewSummary } = mount(repository)
     fireEvent.press(view.getByTestId("life-seat-4--1"))
     fireEvent.press(view.getByTestId("life-seat-4--1"))
     endGame(view, "draw")
@@ -198,7 +200,7 @@ describe("CurrentGameScreen match mode", () => {
     fireEvent.press(view.getByTestId("confirm-end-match-button"))
 
     expect(view.queryByTestId("end-match-dialog")).toBeNull()
-    expect(view.getByText("Match saved")).toBeTruthy()
+    expect(onViewSummary).toHaveBeenCalledWith(initial.id)
     await waitFor(() =>
       expect(repository.loadHistory()[0]).toMatchObject({
         id: initial.id,
