@@ -2,6 +2,7 @@ import {
   cardNameIndex,
   closestNamesFromCardTop,
   firstUnambiguousCardName,
+  nameFromCardTop,
   searchCardNames,
 } from "./cardNameMatch"
 
@@ -18,6 +19,8 @@ const index = cardNameIndex(
     "Ajani's Presence",
     "Æther Vial",
     "Acidic Slime",
+    "Rogue Artificial Intelligence",
+    "Vigilance",
   ],
   [["Marauding Mutagen", "Acidic Slime"]],
 )
@@ -54,6 +57,22 @@ describe("firstUnambiguousCardName", () => {
 
   it("refuses to choose between two names a misread fits equally", () => {
     expect(firstUnambiguousCardName(index, ["Ajani's Pre ate"])).toBeUndefined()
+  })
+})
+
+describe("nameFromCardTop", () => {
+  it("reads the front card when another card's name peeks out above it", () => {
+    expect(nameFromCardTop(index, ["Counterspell", "Sol Rlng"])?.name).toBe("Sol Ring")
+  })
+
+  it("stops at the type line so rules text is not read as a name", () => {
+    expect(nameFromCardTop(index, ["Sol Ring", "Artifact", "Vigilance"])?.name).toBe("Sol Ring")
+  })
+
+  it("does not take a name with a type word in it for the type line", () => {
+    expect(nameFromCardTop(index, ["Counterspell", "Rogue Artificial Intelligence"])?.name).toBe(
+      "Rogue Artificial Intelligence",
+    )
   })
 })
 

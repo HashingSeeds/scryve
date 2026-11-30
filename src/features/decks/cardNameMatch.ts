@@ -8,6 +8,7 @@ const MIN_TYPED_SIMILARITY = 0.6
 const WORD_START_WEIGHT = 0.95
 const PART_WORD_WEIGHT = 0.97
 const GOOD_IN_ORDER = 0.9
+const NAME_BAND_LINES = 3
 
 export type CardNameIndex = {
   names: string[]
@@ -245,9 +246,43 @@ export function firstUnambiguousCardName(
   return undefined
 }
 
+const TYPE_LINE_WORDS = [
+  "artifact",
+  "battle",
+  "creature",
+  "enchantment",
+  "instant",
+  "kindred",
+  "legendary",
+  "planeswalker",
+  "sorcery",
+  "tribal",
+]
+
+function looksLikeTypeLine(line: string) {
+  return matchKey(line)
+    .split(" ")
+    .some(
+      (word) =>
+        word === "land" ||
+        (word.length >= 5 &&
+          TYPE_LINE_WORDS.some((type) => similarity(word.slice(0, type.length), type) >= 0.75)),
+    )
+}
+
+/**
+ * why: a card peeking out from behind the front one shows its name above the front card's,
+ * so the lowest name in the title band wins. The front card's type line ends the band, which
+ * keeps rules text like "Vigilance" out.
+ */
 export function nameFromCardTop(index: CardNameIndex, linesFromCardTop: string[]) {
-  const lines = cardTextLinesTopFirst(linesFromCardTop).slice(0, NAME_LINES_FROM_CARD_TOP)
-  return firstUnambiguousCardName(index, lines)
+  let lowest: CardNameMatch | undefined
+  for (const line of cardTextLinesTopFirst(linesFromCardTop).slice(0, NAME_BAND_LINES)) {
+    const name = firstUnambiguousCardName(index, [line])
+    if (name) lowest = name
+    else if (looksLikeTypeLine(line)) break
+  }
+  return lowest
 }
 
 export function closestNamesFromCardTop(
