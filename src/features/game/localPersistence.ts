@@ -1,5 +1,6 @@
 import { translate } from "@/i18n/translate"
 import { captureGame, type GameEndSource } from "@/utils/analytics"
+import { ErrorType, reportCrash } from "@/utils/crashReporting"
 import { storage as mmkvStorage } from "@/utils/storage"
 import { recordReviewCompletion } from "@/utils/storeReview"
 
@@ -1170,20 +1171,32 @@ export class LocalGameRepository {
    * next board offers it back until its first action. The full game is kept apart from history,
    * which keeps only its last events, and in storage so the offer survives a relaunch. The
    * report waits for the offer to end, so a game taken back never counts as abandoned.
+   * Discard never throws: when storage refuses it (a full web quota, SCRYVE-23), the game is
+   * dropped with no Undo, as Abandon always did, so a player can always leave a game.
    */
   discardGame(game: LocalGame, endSource: GameEndSource): void {
-    this.forgetDiscarded()
-    if (!hasLocalGameStarted(game)) return
     const discardedAt = Date.now()
-    const abandoned = applyGameCommand(
-      game,
-      { type: "game.abandon" },
-      defaultCommandContext(this.getDeviceId()),
-    )
-    // why: history, then the offer, then the caller clears the board, so any one failed write leaves the game on the board or a complete offer, and never an offer for a game history lacks.
-    this.fileInHistory(abandoned)
-    this.notifyHistoryChanged()
-    this.storage.set(LOCAL_KEYS.discarded, JSON.stringify({ endSource, discardedAt, game }))
+    try {
+      this.forgetDiscarded()
+      if (!hasLocalGameStarted(game)) return
+      const abandoned = applyGameCommand(
+        game,
+        { type: "game.abandon" },
+        defaultCommandContext(this.getDeviceId()),
+      )
+      // why: history, then the offer, then the caller clears the board, so the offer never names a game history lacks.
+      this.fileInHistory(abandoned)
+      this.notifyHistoryChanged()
+      this.storage.set(LOCAL_KEYS.discarded, JSON.stringify({ endSource, discardedAt, game }))
+    } catch (cause) {
+      reportCrash(cause instanceof Error ? cause : new Error(String(cause)), ErrorType.HANDLED, {
+        fingerprint: ["local-game-discard-failed"],
+      })
+      try {
+        this.removeFromHistory(game.id)
+      } catch {}
+      if (hasLocalGameStarted(game)) this.reportAbandoned(game, endSource, discardedAt)
+    }
   }
 
   recentlyDiscarded(): LocalGame | undefined {
@@ -1197,17 +1210,20 @@ export class LocalGameRepository {
       return
     }
     this.storage.remove(LOCAL_KEYS.discarded)
-    if (discarded)
-      captureGame(
-        "game_abandoned",
-        {
-          ...discarded.game,
-          playerCount: discarded.game.players.length,
-          shape: gameShape({ ...discarded.game, finishedAt: discarded.discardedAt }),
-        },
-        "local",
-        discarded.endSource,
-      )
+    if (discarded) this.reportAbandoned(discarded.game, discarded.endSource, discarded.discardedAt)
+  }
+
+  private reportAbandoned(game: LocalGame, endSource: GameEndSource, endedAt: number): void {
+    captureGame(
+      "game_abandoned",
+      {
+        ...game,
+        playerCount: game.players.length,
+        shape: gameShape({ ...game, finishedAt: endedAt }),
+      },
+      "local",
+      endSource,
+    )
   }
 
   /**
@@ -1226,13 +1242,18 @@ export class LocalGameRepository {
   }
 
   private settleRestore(gameId: string): void {
+    this.removeFromHistory(gameId)
+    this.storage.remove(LOCAL_KEYS.discarded)
+  }
+
+  private removeFromHistory(gameId: string): void {
+    this.storage.remove(LOCAL_KEYS.historyDetail(gameId))
     const history = this.loadHistory()
     this.saveHistory(
       history.filter(({ id }) => id !== gameId),
       history,
     )
     this.notifyHistoryChanged()
-    this.storage.remove(LOCAL_KEYS.discarded)
   }
 
   private loadDiscarded():

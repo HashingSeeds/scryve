@@ -6,13 +6,14 @@ import { act, fireEvent, render, waitFor, within } from "@testing-library/react-
 
 import { COMMANDER_BEATS } from "@/components/commanderBeats"
 import { applyLocalTableAction, commanderDamageKey, createLocalGame } from "@/features/game/domain"
-import { LocalGameRepository } from "@/features/game/localPersistence"
+import { LOCAL_KEYS, LocalGameRepository } from "@/features/game/localPersistence"
 import type { LocalGame } from "@/features/game/types"
 import type { DeckChoice } from "@/features/stats/deckChoices"
 import { ThemeProvider } from "@/theme/context"
+import * as crashReporting from "@/utils/crashReporting"
 
 import { CurrentGameScreen } from "./CurrentGameScreen"
-import { MemoryStorage } from "../../test/support/memoryStorage"
+import { MemoryStorage, refuseWrites } from "../../test/support/memoryStorage"
 
 jest.mock("@/features/rules/rulesSource", () => ({ prefetchRules: jest.fn() }))
 
@@ -864,6 +865,37 @@ describe("CurrentGameScreen", () => {
     expect(repository.loadHistory()).toHaveLength(1)
     expect(alert).toHaveBeenCalledTimes(1)
     alert.mockRestore()
+  })
+
+  it("still leaves the board and reports the crash when Discard cannot write history", async () => {
+    const crash = jest.spyOn(crashReporting, "reportCrash").mockImplementation(() => undefined)
+    const storage = new MemoryStorage()
+    const repository = new LocalGameRepository(storage)
+    const initial = game()
+    repository.saveActiveGame(initial)
+    const onGameDiscarded = jest.fn()
+    const view = render(
+      <ThemeProvider initialContext="light">
+        <CurrentGameScreen
+          initialGame={initial}
+          repository={repository}
+          onViewSummary={jest.fn()}
+          onGameDiscarded={onGameDiscarded}
+        />
+      </ThemeProvider>,
+    )
+    fireEvent.press(view.getByTestId("life-seat-1-1"))
+    const refuse = refuseWrites(storage, LOCAL_KEYS.historyIndex)
+    fireEvent.press(view.getByTestId("game-menu-button"))
+    fireEvent.press(view.getByTestId("end-game-button"))
+    fireEvent.press(view.getByTestId("discard-game-button"))
+
+    await waitFor(() => expect(onGameDiscarded).toHaveBeenCalledTimes(1))
+    expect(view.queryByTestId("end-game-dialog")).toBeNull()
+    expect(repository.loadActiveGame()).toBeNull()
+    expect(crash).toHaveBeenCalledTimes(1)
+    refuse.mockRestore()
+    crash.mockRestore()
   })
 
   it("discards an untouched game without adding it to history", async () => {

@@ -21,8 +21,10 @@ import {
 import { i18n } from "@/i18n"
 import { ThemeProvider } from "@/theme/context"
 import { darkTheme } from "@/theme/theme"
+import * as crashReporting from "@/utils/crashReporting"
 import { storage } from "@/utils/storage"
 
+import { refuseWrites } from "./support/memoryStorage"
 import Index from "../src/app/index"
 
 const mockOpenAuth = jest.fn()
@@ -189,6 +191,35 @@ describe("shipping index route", () => {
       }
     },
   )
+
+  it("still leaves a stale game and reports the crash when Discard cannot write history", () => {
+    const crash = jest.spyOn(crashReporting, "reportCrash").mockImplementation(() => undefined)
+    const game = createLocalGame({
+      players: [
+        { name: "Player 1", color: PLAYER_COLORS[0] },
+        { name: "Player 2", color: PLAYER_COLORS[1] },
+      ],
+      startingLife: 20,
+    })
+    game.players[0].life = 19
+    game.updatedAt = Date.now() - 25 * 60 * 60 * 1000
+    localGameRepository.saveActiveGame(game)
+    const view = render(
+      <ThemeProvider initialContext="dark">
+        <Index />
+      </ThemeProvider>,
+    )
+    const refuse = refuseWrites(storage, LOCAL_KEYS.historyIndex)
+    fireEvent.press(view.getByRole("button", { name: "Discard" }))
+    refuse.mockRestore()
+
+    expect(view.queryByText("Continue game?")).toBeNull()
+    expect(view.getByTestId("game-board")).toBeTruthy()
+    expect(view.queryByTestId("game-discarded-toast")).toBeNull()
+    expect(localGameRepository.loadActiveGame()).toBeNull()
+    expect(crash).toHaveBeenCalledTimes(1)
+    crash.mockRestore()
+  })
 
   it("files a stale game Discard sets aside, and Undo brings it back without asking again", async () => {
     const game = createLocalGame({

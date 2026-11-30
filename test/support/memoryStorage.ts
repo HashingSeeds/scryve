@@ -19,3 +19,11 @@ export class MemoryStorage implements DurableStringStorage {
     this.values.delete(key)
   }
 }
+
+export function refuseWrites(storage: Pick<MemoryStorage, "set">, prefix: string) {
+  const set = storage.set.bind(storage)
+  return jest.spyOn(storage, "set").mockImplementation((key: string, value: string) => {
+    if (key.startsWith(prefix)) throw new Error("quota")
+    set(key, value)
+  })
+}

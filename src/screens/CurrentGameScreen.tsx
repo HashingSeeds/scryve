@@ -612,14 +612,16 @@ export function CurrentGameScreen({
     if (latest) setMatchEnding(latest)
   }
 
+  // why: the dialog closes only after the discard, so anything it throws shows in the dialog instead of vanishing.
   function discardGame() {
-    setEndSource(undefined)
     if (match) {
       runtime.restartMatchGame(endSource)
+      setEndSource(undefined)
       return
     }
     if (!onGameDiscarded) return
     runtime.discard(endSource)
+    setEndSource(undefined)
     setTimeout(onGameDiscarded, 0)
   }
 

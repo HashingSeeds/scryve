@@ -3,11 +3,12 @@ import { act, fireEvent, render, waitFor } from "@testing-library/react-native"
 
 import { loadMatchSwaps } from "@/features/decks/matchSideboard"
 import { createLocalGame, matchContextLabel } from "@/features/game/domain"
-import { LocalGameRepository } from "@/features/game/localPersistence"
+import { LOCAL_KEYS, LocalGameRepository } from "@/features/game/localPersistence"
 import { ThemeProvider } from "@/theme/context"
+import * as crashReporting from "@/utils/crashReporting"
 
 import { CurrentGameScreen } from "./CurrentGameScreen"
-import { MemoryStorage } from "../../test/support/memoryStorage"
+import { MemoryStorage, refuseWrites } from "../../test/support/memoryStorage"
 
 jest.mock("@/features/rules/rulesSource", () => ({ prefetchRules: jest.fn() }))
 
@@ -233,6 +234,28 @@ describe("CurrentGameScreen match mode", () => {
       }),
     )
     expect(repository.loadActiveGame()?.match?.id).not.toBe(initial.match?.id)
+  })
+
+  it("still restarts the match game and reports the crash when Discard cannot write history", () => {
+    const crash = jest.spyOn(crashReporting, "reportCrash").mockImplementation(() => undefined)
+    const storage = new MemoryStorage()
+    const repository = new LocalGameRepository(storage)
+    repository.saveActiveGame(matchGame(3))
+    const { view, initial } = mount(repository, jest.fn())
+    fireEvent.press(view.getByTestId("life-seat-1-1"))
+    const refuse = refuseWrites(storage, LOCAL_KEYS.historyIndex)
+    fireEvent.press(view.getByTestId("game-menu-button"))
+    fireEvent.press(view.getByTestId("end-game-button"))
+    fireEvent.press(view.getByTestId("discard-game-button"))
+    refuse.mockRestore()
+
+    expect(view.queryByTestId("end-game-dialog")).toBeNull()
+    const restarted = repository.loadActiveGame()!
+    expect(restarted.id).not.toBe(initial.id)
+    expect(restarted.match?.gameNumber).toBe(1)
+    expect(repository.loadHistory()).toEqual([])
+    expect(crash).toHaveBeenCalledTimes(1)
+    crash.mockRestore()
   })
 
   it("restarts the same game of the match on Discard instead of dropping the match", () => {

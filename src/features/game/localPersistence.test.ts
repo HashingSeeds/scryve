@@ -1,4 +1,5 @@
 import * as analytics from "@/utils/analytics"
+import * as crashReporting from "@/utils/crashReporting"
 
 import {
   applyGameCommand,
@@ -162,48 +163,41 @@ describe("LocalGameRepository", () => {
     capture.mockRestore()
   })
 
-  it("leaves no offer when the discard itself fails, so finishing the game later is not reported abandoned", () => {
-    const capture = jest.spyOn(analytics, "captureGame").mockImplementation(() => undefined)
-    const storage = new MemoryStorage()
-    const repository = new LocalGameRepository(storage)
-    const started = tap(makeGame())
-    repository.saveActiveGame(started)
-    const set = storage.set.bind(storage)
-    const refuse = jest.spyOn(storage, "set").mockImplementation((key, value) => {
-      if (key === LOCAL_KEYS.historyIndex) throw new Error("quota")
-      set(key, value)
-    })
+  it.each([
+    ["history", LOCAL_KEYS.historyIndex],
+    ["Undo offer", LOCAL_KEYS.discarded],
+  ])(
+    "still clears the board, with no offer or history row, when Discard cannot save its %s",
+    (_, refusedKey) => {
+      const capture = jest.spyOn(analytics, "captureGame").mockImplementation(() => undefined)
+      const crash = jest.spyOn(crashReporting, "reportCrash").mockImplementation(() => undefined)
+      const storage = new MemoryStorage()
+      const repository = new LocalGameRepository(storage)
+      const started = tap(makeGame())
+      repository.saveActiveGame(started)
+      const set = storage.set.bind(storage)
+      const refuse = jest.spyOn(storage, "set").mockImplementation((key, value) => {
+        if (key === refusedKey) throw new Error("quota")
+        set(key, value)
+      })
 
-    expect(() => repository.discardActiveGame("game_menu")).toThrow("quota")
-    refuse.mockRestore()
-    expect(repository.loadActiveGame()).toEqual(started)
-    expect(repository.recentlyDiscarded()).toBeUndefined()
-    repository.forgetDiscarded()
-    expect(capture).not.toHaveBeenCalledWith(
-      "game_abandoned",
-      expect.anything(),
-      "local",
-      "game_menu",
-    )
-    capture.mockRestore()
-  })
-
-  it("keeps the game on the board when Discard cannot save its Undo offer", () => {
-    const storage = new MemoryStorage()
-    const repository = new LocalGameRepository(storage)
-    const started = tap(makeGame())
-    repository.saveActiveGame(started)
-    const set = storage.set.bind(storage)
-    const refuse = jest.spyOn(storage, "set").mockImplementation((key, value) => {
-      if (key === LOCAL_KEYS.discarded) throw new Error("quota")
-      set(key, value)
-    })
-
-    expect(() => repository.discardActiveGame("game_menu")).toThrow("quota")
-    refuse.mockRestore()
-    expect(repository.loadActiveGame()).toEqual(started)
-    expect(repository.recentlyDiscarded()).toBeUndefined()
-  })
+      repository.discardActiveGame("game_menu")
+      refuse.mockRestore()
+      expect(repository.loadActiveGame()).toBeNull()
+      expect(repository.recentlyDiscarded()).toBeUndefined()
+      expect(repository.loadHistory()).toEqual([])
+      expect(repository.loadHistoryDetail(started.id)).toBeNull()
+      expect(crash).toHaveBeenCalledTimes(1)
+      expect(capture).toHaveBeenCalledWith(
+        "game_abandoned",
+        expect.objectContaining({ id: started.id }),
+        "local",
+        "game_menu",
+      )
+      crash.mockRestore()
+      capture.mockRestore()
+    },
+  )
 
   it("drops an untouched board without history, an offer, or a report", () => {
     const capture = jest.spyOn(analytics, "captureGame").mockImplementation(() => undefined)
