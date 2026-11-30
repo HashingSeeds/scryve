@@ -28,7 +28,6 @@ import type { ResumableGame } from "@/features/connected/connectedCopy"
 import { useGuestDecks } from "@/features/decks/guestDeck"
 import { loadSharedDecks } from "@/features/decks/sharedDecks"
 import {
-  hasLocalGameStarted,
   matchContextLabel,
   PLAYER_COLORS,
   validatePlayerNames,
@@ -43,6 +42,7 @@ import {
   type LocalGameAccountInput,
   type LocalSettings,
 } from "@/features/game/localPersistence"
+import { isMatchInProgress } from "@/features/game/localSession"
 import {
   deriveGameSetup,
   gameDraftReducer,
@@ -376,9 +376,6 @@ function NewGameForm({
     counterValueLabel(system, startingLife),
     ...optionParts,
   ])
-  const matchLocked = Boolean(
-    initialGame?.match && (initialGame.match.gameNumber > 1 || hasLocalGameStarted(initialGame)),
-  )
   const deckList = account?.decks === "unavailable" ? undefined : account?.decks
   const deckChoices = allDeckChoices(deckList, guestDecks, sharedDecks).filter(
     (choice) => choice.system === system && choice.format === format,
@@ -427,7 +424,8 @@ function NewGameForm({
   const busy = pinning || (cloudMode && Boolean(connected?.busy))
   const connectedGames = connected?.activeGames ?? []
   const localGameBlocksStart = Boolean(localGame)
-  const matchBlocks = Boolean(localGame?.match)
+  // why: a running match keeps its seats and decks until End match, read from the live game rather than the one setup opened on.
+  const matchBlocks = Boolean(localGame && isMatchInProgress(localGame))
   const changeEndsGame =
     !connectedMode && localGameBlocksStart && !matchBlocks && Boolean(onEndLocal)
   const matchLocksSetup = !connectedMode && matchBlocks
@@ -904,7 +902,7 @@ function NewGameForm({
                 <AccountSeat
                   seatNames={nameValidation.names}
                   meSeat={effectiveMeSeat}
-                  disabled={pinning || matchLocked}
+                  disabled={pinning || matchBlocks}
                   onSeat={(value) => {
                     setEdited(true)
                     chooseMeSeat(value)
@@ -917,7 +915,7 @@ function NewGameForm({
                           decks: account.decks,
                           disabled:
                             pinning ||
-                            matchLocked ||
+                            matchBlocks ||
                             (deckList === undefined && deckChoices.length === 0 && !deck),
                           onChoose: (id) => {
                             setEdited(true)

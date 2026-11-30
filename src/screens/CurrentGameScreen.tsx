@@ -29,10 +29,7 @@ import {
 import {
   canContinueMatch,
   drawsLabel,
-  hasLocalGameStarted,
-  hasPlayBegun,
   incomingCommanderDamage,
-  isMatchInProgress,
   localLogPositions,
   localOutState,
   localTeams,
@@ -48,6 +45,12 @@ import { LifeLogContext, type LifeLogSource } from "@/features/game/LifeLog"
 import { LocalGameEndDialog } from "@/features/game/LocalGameEndDialog"
 import { LocalMatchEndDialog } from "@/features/game/LocalMatchEndDialog"
 import { localGameRepository, type LocalGameRepository } from "@/features/game/localPersistence"
+import {
+  hasPlayBegun,
+  isMatchInProgress,
+  isUnplayed,
+  localGamePhase,
+} from "@/features/game/localSession"
 import { MatchScoreDialog } from "@/features/game/MatchScoreDialog"
 import { playCommanderLethal } from "@/features/game/playSystems"
 import { RoundClockDialog } from "@/features/game/RoundClockDialog"
@@ -167,16 +170,13 @@ export function CurrentGameScreen({
   const [goingBack, setGoingBack] = useState<{ place: number; changes: number }>()
   const openLog = useCallback(() => setLogOpen(true), [])
   const clock = runtime.game.clock
-  const isFresh = runtime.game.id !== resumedGameId && !hasLocalGameStarted(runtime.game)
+  const phase = localGamePhase(runtime.game)
+  const isFresh = runtime.game.id !== resumedGameId && isUnplayed(runtime.game)
   const phoneHint = usePhoneHint(runtime.game.id, isFresh && !!onPhoneSeat)
   // why: a game's deck rides on the account's own seat, so a fresh board setup never touched offers it on the seat setup will make yours.
+  const freshSetup = isFresh && phase === "setup"
   const rememberedSeat =
-    runtime.game.account ||
-    !isFresh ||
-    isMatchInProgress(runtime.game) ||
-    !ownerId ||
-    !system ||
-    !attachesDecks(system)
+    runtime.game.account || !freshSetup || !ownerId || !system || !attachesDecks(system)
       ? "none"
       : turnsStore.loadMeSeat()
   const deckSeatId =
@@ -186,8 +186,7 @@ export function CurrentGameScreen({
   const seatDecks = useSeatDecks({
     game: runtime.game,
     seat:
-      isFresh &&
-      !isMatchInProgress(runtime.game) &&
+      freshSetup &&
       system &&
       attachesDecks(system) &&
       // why: a board saved under another account stays theirs, so it never moves to this one from here.
@@ -576,16 +575,10 @@ export function CurrentGameScreen({
   }
 
   function confirmEnd(result: LocalGameResult) {
-    const ended = runtime.finish(result, endSource)
-    if (ended.status === "active") {
-      setEndSource(undefined)
-      return
-    }
+    const ended = runtime.end(result, endSource)
+    setEndSource(undefined)
+    if (ended.status === "active") return
     if (ended.match && !ended.match.result) {
-      // why: at the game cap the board waits for the match result, so Cancel or a restart cannot orphan the match.
-      if (canContinueMatch(ended)) runtime.nextMatchGame()
-      else runtime.holdMatchEnd(ended.match.id)
-      setEndSource(undefined)
       setMatchPrompt(ended)
       return
     }
@@ -596,8 +589,6 @@ export function CurrentGameScreen({
       mode: "local",
     })
     setPassUndo(undefined)
-    runtime.rematch()
-    setEndSource(undefined)
     onViewSummary(ended.id)
   }
 
@@ -844,7 +835,7 @@ export function CurrentGameScreen({
             <Button
               testID="end-match-button"
               tx="board:matchEnd.end"
-              disabled={match.gameNumber === 1 || hasLocalGameStarted(runtime.game)}
+              disabled={phase !== "betweenMatchGames"}
               accessibilityHint={translate("board:match.endHint")}
               style={themed($menuItem)}
               onPress={openEndMatch}

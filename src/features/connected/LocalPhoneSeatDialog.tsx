@@ -7,7 +7,7 @@ import { Button } from "@/components/Button"
 import { DialogCard } from "@/components/DialogCard"
 import { Text } from "@/components/Text"
 import { useAuthAccess } from "@/features/auth/AuthContext"
-import { localGameRepository } from "@/features/game/localPersistence"
+import { handOffActiveGame } from "@/features/game/localSession"
 import type { LocalGame, PlayerId } from "@/features/game/types"
 import type { ConnectedHostFeed, LocalConnectFeed } from "@/screens/NewGameScreen"
 
@@ -37,7 +37,7 @@ export function useLocalPhoneSeat() {
 
 // why: the server owns a published game, so the local copy goes, as it does after setup's Connect.
 function openPhoneSeat({ publicId }: PublishedGame, seat: number) {
-  localGameRepository.clearActiveGame()
+  handOffActiveGame()
   router.replace({
     pathname: "/connected/game/[gameId]",
     params: { gameId: publicId, seat: String(seat) },

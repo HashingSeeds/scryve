@@ -33,10 +33,9 @@ jest.mock("@/features/connected/LocalGamePublishSource", () => ({
   LocalGamePublishSource: ({ children }: { children: (feed: LocalConnectFeed) => ReactNode }) =>
     children({ publish: mockFeedPublish }),
 }))
-jest.mock("@/features/game/domain", () => ({
-  applyGameCommand: jest.fn(),
-  defaultCommandContext: jest.fn(),
-  hasLocalGameStarted: () => true,
+jest.mock("@/features/game/localSession", () => ({
+  blocksNewGame: () => true,
+  localGamePhase: () => "playing",
 }))
 jest.mock("@/features/game/localPersistence", () => ({
   localGameRepository: {

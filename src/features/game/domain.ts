@@ -379,16 +379,6 @@ export function createNextMatchGame(game: LocalGame, now?: number): LocalGame {
   }
 }
 
-export function isMatchInProgress(game: LocalGame) {
-  return game.match !== undefined && (game.match.gameNumber > 1 || hasLocalGameStarted(game))
-}
-
-export function leaveMatch(game: LocalGame): LocalGame {
-  if (isMatchInProgress(game)) throw new Error("A match in progress ends with End match.")
-  const { match: _match, ...board } = game
-  return board
-}
-
 export function restartMatchGame(game: LocalGame, now?: number): LocalGame {
   if (!game.match) throw new Error("This game is not part of a match.")
   return withFirstChooser(
@@ -1096,24 +1086,6 @@ export function applyGameCommand(
   if (!event) return game
   const next = reduceGameEvent(game, event)
   return next === game ? game : withLogged(next, event.operationId)
-}
-
-export function hasPlayBegun(game: LocalGame): boolean {
-  if (turnsPassed(game.turn) > 0) return true
-  if (
-    game.events.some(({ type }) => type === "life.changed" || type === "commanderDamage.assigned")
-  )
-    return true
-  if (game.players.some((player) => player.life !== (player.startingLife ?? game.startingLife)))
-    return true
-  const table = game.table
-  if (!table) return false
-  if (Object.keys(table.designations).length > 0) return true
-  return Object.values(table.players).some(
-    ({ counters, pokemon }) =>
-      Object.values(counters ?? {}).some((value) => value !== 0) ||
-      [pokemon?.active, ...(pokemon?.bench ?? [])].some((card) => (card?.damage ?? 0) > 0),
-  )
 }
 
 export function hasLocalGameStarted(game: LocalGame): boolean {

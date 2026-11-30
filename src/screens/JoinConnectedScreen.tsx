@@ -17,8 +17,9 @@ import { onlineOnlyNotice } from "@/features/connected/connectedCopy"
 import { INVITE_CODE_LENGTH, normalizeManualCode } from "@/features/connected/inviteLinks"
 import { connectedProfileName } from "@/features/connected/useConnectedProfile"
 import { useConvexOnline } from "@/features/connected/useConvexOnline"
-import { hasLocalGameStarted, MAX_PLAYERS } from "@/features/game/domain"
+import { MAX_PLAYERS } from "@/features/game/domain"
 import { LocalGameRepository } from "@/features/game/localPersistence"
+import { localGamePhase } from "@/features/game/localSession"
 import { PLAY_SYSTEM_IDS } from "@/features/game/playSystems"
 import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
@@ -107,7 +108,7 @@ export function JoinConnectedScreen({
     const startedAt = Date.now()
     let failureReason: "profile" | "request" | "local-active" = "profile"
     const activeLocal = new LocalGameRepository().loadActiveGame()
-    if (activeLocal && hasLocalGameStarted(activeLocal)) {
+    if (activeLocal && localGamePhase(activeLocal) === "playing") {
       captureAnalytics("connection_attempt", {
         action: "join",
         stage: "failed",

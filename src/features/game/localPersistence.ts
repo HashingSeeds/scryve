@@ -1415,6 +1415,8 @@ export class LocalGameRepository {
     if (!latest?.match || latest.match.result || outcomes.length !== latest.players.length)
       return null
     const match = { ...latest.match, result: { outcomes } }
+    // why: the detail saves before the summary, which marks the match ended and queues its upload, so a failed write leaves nothing half done and a retry starts over.
+    this.patchHistoryDetail(latest.id, { match })
     const summary: LocalGameSummary = {
       ...latest,
       match,
@@ -1425,7 +1427,6 @@ export class LocalGameRepository {
     this.patchSummary(latest.id, () => summary)
     if (this.storage.getString(LOCAL_KEYS.pendingMatchEnd) === matchId)
       this.savePendingMatchEnd(undefined)
-    this.patchHistoryDetail(latest.id, { match })
     if (summary.matchPublish) this.finishListeners.forEach((listener) => listener())
     return summary
   }

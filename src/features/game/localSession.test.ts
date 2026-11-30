@@ -1,0 +1,230 @@
+import { applyGameCommand, asDeviceId, createLocalGame, defaultCommandContext } from "./domain"
+import { LocalGameRepository } from "./localPersistence"
+import {
+  abandonActiveGame,
+  blocksNewGame,
+  boardAfterEnd,
+  endGameFromSetup,
+  endMatch,
+  finishGame,
+  handOffActiveGame,
+  isMatchInProgress,
+  localGamePhase,
+  startGame,
+} from "./localSession"
+import type { LocalGame, MatchSeatOutcome } from "./types"
+import { MemoryStorage } from "../../../test/support/memoryStorage"
+
+const players = [
+  { name: "Ada", color: "#000" },
+  { name: "Grace", color: "#111" },
+]
+const board = (match?: { bestOf: 3 }) =>
+  createLocalGame({ players, startingLife: 20, ...(match ? { match } : {}) })
+const played = (game: LocalGame) =>
+  applyGameCommand(
+    game,
+    { type: "life.change", playerId: game.players[0].id, delta: -1 },
+    defaultCommandContext(asDeviceId("device")),
+  )
+const atGame = (game: LocalGame, gameNumber: number): LocalGame =>
+  game.match ? { ...game, match: { ...game.match, gameNumber } } : game
+const adaWins = (game: LocalGame) => ({
+  kind: "win" as const,
+  winnerPlayerIds: [game.players[0].id],
+})
+
+function setup() {
+  return new LocalGameRepository(new MemoryStorage())
+}
+
+describe("localGamePhase", () => {
+  const repository = setup()
+  const ended = (game: LocalGame) => finishGame(game, adaWins(game), {}, repository)
+  it.each([
+    ["an untouched board", board(), "setup", false, false],
+    ["the first game of a match before play", board({ bestOf: 3 }), "setup", false, false],
+    ["a board with a life change", played(board()), "playing", true, false],
+    ["a match game in play", played(board({ bestOf: 3 })), "playing", true, true],
+    [
+      "the next match game before play",
+      atGame(board({ bestOf: 3 }), 2),
+      "betweenMatchGames",
+      true,
+      true,
+    ],
+    ["a finished game", ended(played(board())), "ended", false, false],
+    [
+      "a finished match game with games left",
+      ended(played(board({ bestOf: 3 }))),
+      "ended",
+      false,
+      true,
+    ],
+    [
+      "an abandoned match game",
+      applyGameCommand(
+        played(board({ bestOf: 3 })),
+        { type: "game.abandon" },
+        defaultCommandContext(asDeviceId("device")),
+      ),
+      "ended",
+      false,
+      true,
+    ],
+    [
+      "a finished match game at the cap",
+      ended(atGame(played(board({ bestOf: 3 })), 10)),
+      "awaitingMatchResult",
+      false,
+      true,
+    ],
+  ] as const)("%s is %s", (_, game, phase, blocks, inMatch) => {
+    expect(localGamePhase(game)).toBe(phase)
+    expect(blocksNewGame(game)).toBe(blocks)
+    expect(isMatchInProgress(game)).toBe(inMatch)
+  })
+})
+
+describe("transitions", () => {
+  it("starts over an unplayed board and refuses one in play", () => {
+    const repository = setup()
+    const fresh = board()
+    repository.saveActiveGame(fresh)
+    const first = startGame({ players, startingLife: 40 }, {}, repository)
+    expect(first).toMatchObject({ previous: { game: { id: fresh.id }, how: "dropped" } })
+    if (!("started" in first)) throw new Error("expected a start")
+    expect(repository.loadActiveGame()?.id).toBe(first.started.id)
+
+    repository.saveActiveGame(played(first.started))
+    const second = startGame({ players, startingLife: 40 }, {}, repository)
+    expect(second).toMatchObject({ blockedBy: { id: first.started.id } })
+  })
+
+  it("follows End with a rematch, the next match game, or a wait for the match result", () => {
+    const repository = setup()
+    const finished = (game: LocalGame) => finishGame(game, adaWins(game), {}, repository)
+    expect(boardAfterEnd(finished(played(board())))?.match).toBeUndefined()
+    expect(boardAfterEnd(finished(played(board({ bestOf: 3 }))))?.match?.gameNumber).toBe(2)
+    expect(boardAfterEnd(finished(atGame(played(board({ bestOf: 3 })), 10)))).toBeUndefined()
+    expect(repository.loadHistory()).toHaveLength(3)
+  })
+
+  it("archives a finished game once, even when End is retried", () => {
+    const repository = setup()
+    const game = played(board({ bestOf: 3 }))
+    const archive = jest.spyOn(repository, "archiveGame")
+    const ended = finishGame(game, adaWins(game), {}, repository)
+    expect(finishGame(ended, adaWins(game), {}, repository)).toBe(ended)
+    expect(archive).toHaveBeenCalledTimes(1)
+    expect(ended.firstPlayerOffered).toBe(true)
+    expect(repository.loadHistoryDetail(ended.id)?.game.firstPlayerOffered).toBe(true)
+  })
+
+  it("holds a started game for Undo and drops an unplayed one", () => {
+    const repository = setup()
+    const started = played(board())
+    repository.saveActiveGame(started)
+    expect(abandonActiveGame("game_menu", { undoable: true }, repository)?.how).toBe("undoable")
+    expect(repository.recentlyAbandoned()?.id).toBe(started.id)
+    expect(repository.loadActiveGame()).toBeNull()
+
+    repository.saveActiveGame(board())
+    expect(abandonActiveGame("game_menu", { undoable: true }, repository)?.how).toBe("abandoned")
+    expect(abandonActiveGame("game_menu", {}, repository)).toBeUndefined()
+  })
+
+  it("ends the game setup showed, and refuses one that changed underneath it", () => {
+    const repository = setup()
+    const game = played(board())
+    repository.saveActiveGame(game)
+    expect(() => endGameFromSetup("other", adaWins(game), undefined, repository)).toThrow()
+    expect(endGameFromSetup(game.id, adaWins(game), undefined, repository)?.how).toBe("finished")
+    expect(repository.loadActiveGame()).toBeNull()
+    expect(repository.loadHistory()[0]).toMatchObject({ id: game.id, status: "finished" })
+  })
+
+  it("ends a match with a new one from the board, and clears the board from setup", () => {
+    const outcomes: MatchSeatOutcome[] = ["win", "loss"]
+    function atGameTwo() {
+      const repository = setup()
+      const first = played(board({ bestOf: 3 }))
+      const next = boardAfterEnd(finishGame(first, adaWins(first), {}, repository))
+      if (!next?.match) throw new Error("expected game two")
+      repository.saveActiveGame(next)
+      return { repository, next, matchId: next.match.id }
+    }
+
+    const onBoard = atGameTwo()
+    const fromBoard = endMatch(
+      onBoard.next,
+      onBoard.matchId,
+      outcomes,
+      { rematch: true },
+      onBoard.repository,
+    )
+    expect(fromBoard.ended.match?.result).toEqual({ outcomes })
+    expect(fromBoard.next?.match).toMatchObject({ gameNumber: 1 })
+    expect(fromBoard.next?.match?.id).not.toBe(onBoard.matchId)
+
+    const onSetup = atGameTwo()
+    const fromSetup = endMatch(
+      onSetup.next,
+      onSetup.matchId,
+      outcomes,
+      { rematch: false },
+      onSetup.repository,
+    )
+    expect(fromSetup).toMatchObject({ previous: { how: "dropped" } })
+    expect(onSetup.repository.loadActiveGame()).toBeNull()
+
+    const retried = atGameTwo()
+    const set = MemoryStorage.prototype.set
+    const failDetail = jest.spyOn(MemoryStorage.prototype, "set").mockImplementation(function (
+      this: MemoryStorage,
+      key,
+      value,
+    ) {
+      if (key.startsWith("count.local.history.detail.")) throw new Error("disk full")
+      set.call(this, key, value)
+    })
+    expect(() =>
+      endMatch(retried.next, retried.matchId, outcomes, { rematch: false }, retried.repository),
+    ).toThrow("disk full")
+    failDetail.mockRestore()
+    expect(retried.repository.latestMatchGame(retried.matchId)?.match?.result).toBeUndefined()
+    const changed: MatchSeatOutcome[] = ["loss", "win"]
+    endMatch(retried.next, retried.matchId, changed, { rematch: false }, retried.repository)
+    expect(retried.repository.loadActiveGame()).toBeNull()
+    const last = retried.repository.latestMatchGame(retried.matchId)
+    expect(last?.match?.result).toEqual({ outcomes: changed })
+    expect(retried.repository.loadHistoryDetail(last!.id)?.game.match?.result).toEqual({
+      outcomes: changed,
+    })
+    expect(() =>
+      endMatch(retried.next, retried.matchId, outcomes, { rematch: true }, retried.repository),
+    ).toThrow()
+
+    const unclear = atGameTwo()
+    unclear.repository.saveActiveGame(unclear.next)
+    const failClear = jest
+      .spyOn(unclear.repository, "clearActiveGame")
+      .mockImplementationOnce(() => {
+        throw new Error("disk full")
+      })
+    expect(() =>
+      endMatch(unclear.next, unclear.matchId, outcomes, { rematch: false }, unclear.repository),
+    ).toThrow("disk full")
+    failClear.mockRestore()
+    endMatch(unclear.next, unclear.matchId, outcomes, { rematch: false }, unclear.repository)
+    expect(unclear.repository.loadActiveGame()).toBeNull()
+  })
+
+  it("hands the slot's game off and clears it", () => {
+    const repository = setup()
+    const game = played(board())
+    repository.saveActiveGame(game)
+    expect(handOffActiveGame(repository)).toMatchObject({ game: { id: game.id }, how: "handedOff" })
+    expect(repository.loadActiveGame()).toBeNull()
+  })
+})
