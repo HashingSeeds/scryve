@@ -105,23 +105,24 @@ export function collectorHintFromCardBottom(blocks: readonly string[]): Collecto
   }
 }
 
-export function cardTextLinesTopFirst(blocks: string[]): string[] {
+/** why: scan frames only need the top few lines, and cleaning every line cost a third of a frame. */
+export function cardTextLinesTopFirst(blocks: string[], limit = Infinity): string[] {
   const seen = new Set<string>()
-  return blocks
-    .flatMap((block) => block.split("\n"))
-    .map((line) =>
-      line
+  const kept: string[] = []
+  for (const block of blocks)
+    for (const raw of block.split("\n")) {
+      if (kept.length >= limit) return kept
+      const line = raw
         .replace(MANA_COSTS_AND_NUMBERS, " ")
         .replace(NAME_CHARACTERS, " ")
         .replace(/\s+/g, " ")
-        .trim(),
-    )
-    .filter((line) => {
+        .trim()
       const letters = line.match(/\p{L}/gu)?.length ?? 0
       const key = line.toLowerCase()
-      if (letters < 3 || letters / line.length < 0.6 || line.length > 60) return false
-      if (SET_CODE_LINE.test(line) || seen.has(key)) return false
+      if (letters < 3 || letters / line.length < 0.6 || line.length > 60) continue
+      if (SET_CODE_LINE.test(line) || seen.has(key)) continue
       seen.add(key)
-      return true
-    })
+      kept.push(line)
+    }
+  return kept
 }

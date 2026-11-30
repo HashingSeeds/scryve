@@ -9,6 +9,7 @@ const WORD_START_WEIGHT = 0.95
 const PART_WORD_WEIGHT = 0.97
 const GOOD_IN_ORDER = 0.9
 const NAME_BAND_LINES = 3
+const MIN_SHARED_TRIGRAMS = 0.3
 
 export type CardNameIndex = {
   names: string[]
@@ -163,7 +164,10 @@ function rankedNames(index: CardNameIndex, line: string, typed = false) {
     for (const faceIndex of index.facesByTrigram.get(gram) ?? [])
       if (shared[faceIndex]++ === 0) touched.push(faceIndex)
   const shortlistSize = typed ? TYPED_SHORTLIST_SIZE : SHORTLIST_SIZE
-  let candidates = touched
+  // why: sorting every face that shares one trigram cost most of a scan frame; a scanned name shares far more.
+  let candidates = typed
+    ? touched
+    : touched.filter((faceIndex) => shared[faceIndex] >= lineTrigrams.size * MIN_SHARED_TRIGRAMS)
   if (typed) {
     const facesSharing = new Uint32Array(lineTrigrams.size + 1)
     for (const faceIndex of touched) facesSharing[shared[faceIndex]]++
@@ -277,7 +281,7 @@ function looksLikeTypeLine(line: string) {
  */
 export function nameFromCardTop(index: CardNameIndex, linesFromCardTop: string[]) {
   let lowest: CardNameMatch | undefined
-  for (const line of cardTextLinesTopFirst(linesFromCardTop).slice(0, NAME_BAND_LINES)) {
+  for (const line of cardTextLinesTopFirst(linesFromCardTop, NAME_BAND_LINES)) {
     const name = firstUnambiguousCardName(index, [line])
     if (name) lowest = name
     else if (looksLikeTypeLine(line)) break
@@ -290,7 +294,7 @@ export function closestNamesFromCardTop(
   linesFromCardTop: string[],
   count: number,
 ): string[] {
-  const lines = cardTextLinesTopFirst(linesFromCardTop).slice(0, NAME_LINES_FROM_CARD_TOP)
+  const lines = cardTextLinesTopFirst(linesFromCardTop, NAME_LINES_FROM_CARD_TOP)
   const best = new Map<number, number>()
   for (const line of lines)
     for (const { nameIndex, similarity: score } of rankedNames(index, line))
