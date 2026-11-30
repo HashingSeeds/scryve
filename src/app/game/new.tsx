@@ -9,17 +9,17 @@ import {
   type PublishedGame,
 } from "@/features/connected/LocalGamePublishSource"
 import { LocalDeckChoicesSource, type DeckChoices } from "@/features/decks/LocalDeckChoicesSource"
-import {
-  applyGameCommand,
-  defaultCommandContext,
-  hasLocalGameStarted,
-  isMatchInProgress,
-} from "@/features/game/domain"
 import { startLocalGame } from "@/features/game/gameSetup"
 import { localGameRepository } from "@/features/game/localPersistence"
+import {
+  blocksNewGame,
+  endGameFromSetup,
+  endMatch,
+  handOffActiveGame,
+  localGamePhase,
+} from "@/features/game/localSession"
 import type { LocalGame, LocalGameResult, MatchSeatOutcome } from "@/features/game/types"
 import { lanPlayAvailable } from "@/features/lan/lanAvailability"
-import { translate } from "@/i18n/translate"
 import {
   NewGameScreen,
   type ConnectedHostFeed,
@@ -40,7 +40,7 @@ function openLobby(lobby: Pick<CreatedLobby, "publicId">) {
  * a memo whose consumer reports it upward from an effect.
  */
 function openPublishedGame({ publicId }: PublishedGame) {
-  localGameRepository.clearActiveGame()
+  handOffActiveGame()
   router.replace({
     pathname: "/connected/game/[gameId]",
     params: { gameId: publicId, invite: "1" },
@@ -82,40 +82,31 @@ export default function NewLocalGameRoute() {
       setActiveGame(localGameRepository.loadActiveGame())
     }, []),
   )
-  const started = activeGame !== null && hasLocalGameStarted(activeGame)
-  // why: a match between games has no life changes yet, but Start must continue it rather than replace it.
-  const blocking = activeGame !== null && (started || isMatchInProgress(activeGame))
+  const phase = activeGame && localGamePhase(activeGame)
+  const blocking = blocksNewGame(activeGame)
   const matchEndGame = useMemo((): LocalGame | undefined => {
-    if (!activeGame?.match || started || activeGame.match.gameNumber < 2) return undefined
+    if (phase !== "betweenMatchGames" || !activeGame?.match) return undefined
     const latest = localGameRepository.latestMatchGame(activeGame.match.id)
     return latest ? localGameRepository.loadHistoryDetail(latest.id)?.game : undefined
-  }, [activeGame, started])
+  }, [activeGame, phase])
 
-  function endMatch(outcomes: MatchSeatOutcome[]) {
+  function endSetupMatch(outcomes: MatchSeatOutcome[]) {
     if (!activeGame?.match) return
-    localGameRepository.finishMatch(activeGame.match.id, outcomes)
-    localGameRepository.clearActiveGame()
+    endMatch(activeGame, activeGame.match.id, outcomes, { rematch: false })
     setActiveGame(null)
   }
 
   function endLocal(result?: LocalGameResult) {
-    const current = localGameRepository.loadActiveGame()
-    if (!current || current.id !== activeGame?.id) {
-      setActiveGame(current)
-      throw new Error(translate("play:newGame.gameChanged"))
+    try {
+      endGameFromSetup(activeGame?.id, result, ownerId)
+    } catch (cause) {
+      setActiveGame(localGameRepository.loadActiveGame())
+      throw cause
     }
-    if (result) {
-      const ended = applyGameCommand(
-        current,
-        { type: "game.finish", result },
-        defaultCommandContext(localGameRepository.getDeviceId()),
-      )
-      localGameRepository.archiveGame(ended, "new_game_prompt", ownerId)
-    } else localGameRepository.discardActiveGame("new_game_prompt", { undoable: true })
     setActiveGame(null)
   }
 
-  const connectableGame = started && mode === "local" ? activeGame : null
+  const connectableGame = phase === "playing" && mode === "local" ? activeGame : null
   const connectAllowed = Boolean(connected?.access ?? connected?.ready)
 
   return (
@@ -134,7 +125,7 @@ export default function NewLocalGameRoute() {
         initialGame={initialGame}
         recentSetups={recentSetups}
         localGame={blocking ? activeGame : undefined}
-        localMatchEnd={matchEndGame ? { game: matchEndGame, onEnd: endMatch } : undefined}
+        localMatchEnd={matchEndGame ? { game: matchEndGame, onEnd: endSetupMatch } : undefined}
         account={ownerId ? { ownerId, defaultMeSeat, decks } : undefined}
         onResumeLocal={() => goBack("/game/current")}
         onEndLocal={endLocal}
@@ -156,8 +147,8 @@ export default function NewLocalGameRoute() {
         onStartLocal={(players, startingLife, setup) => {
           const replacesAbandoned = abandonedHere.current
           abandonedHere.current = false
-          if (!startLocalGame({ players, startingLife, ...setup }, { replacesAbandoned }))
-            setActiveGame(localGameRepository.loadActiveGame())
+          const result = startLocalGame({ players, startingLife, ...setup }, { replacesAbandoned })
+          if (!("started" in result)) setActiveGame(localGameRepository.loadActiveGame())
         }}
         connected={connected}
         localConnect={

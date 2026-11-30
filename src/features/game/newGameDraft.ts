@@ -1,6 +1,5 @@
 import {
   createLocalGame,
-  hasLocalGameStarted,
   MAX_PLAYERS,
   meSeatOf,
   PLAYER_COLORS,
@@ -8,6 +7,7 @@ import {
 } from "@/features/game/domain"
 import { gameTypeId, type GameType } from "@/features/game/gameTypes"
 import type { LocalSettings } from "@/features/game/localPersistence"
+import { localGamePhase } from "@/features/game/localSession"
 import {
   defaultConnectedLayout,
   playerGridLayoutForCount,
@@ -169,7 +169,7 @@ export function initialGameDraft({
         ? teamSeats(seedGame).map(([lead]) => seedGame.players[lead]?.color)
         : [],
     meSeat:
-      claimedGame && (claimedAccount || hasLocalGameStarted(claimedGame))
+      claimedGame && (claimedAccount || localGamePhase(claimedGame) === "playing")
         ? claimedSeat
         : defaultMeSeat,
     deck:

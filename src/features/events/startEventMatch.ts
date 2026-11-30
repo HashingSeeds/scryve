@@ -2,6 +2,7 @@ import { router } from "expo-router"
 
 import { startLocalGame } from "@/features/game/gameSetup"
 import { localGameRepository } from "@/features/game/localPersistence"
+import { abandonActiveGame } from "@/features/game/localSession"
 
 import { matchSetupFor } from "./eventLogic"
 import type { EventTableView, EventView } from "./eventSource"
@@ -23,10 +24,11 @@ export function startEventMatch(
     router.push("/game/current")
     return true
   }
-  if (replace) localGameRepository.discardActiveGame("unknown")
+  if (replace) abandonActiveGame("unknown")
   const meSeat = view.myPlayerId ? table.playerIds.indexOf(view.myPlayerId) : -1
-  return startLocalGame({
+  const result = startLocalGame({
     ...setup,
     ...(ownerId && meSeat >= 0 ? { account: { ownerId, meSeat } } : {}),
   })
+  return "started" in result
 }

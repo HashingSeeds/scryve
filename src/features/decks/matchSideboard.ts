@@ -1,6 +1,6 @@
 import { useMemo, useSyncExternalStore } from "react"
 
-import { hasLocalGameStarted } from "@/features/game/domain"
+import { localGamePhase } from "@/features/game/localSession"
 import type { LocalGame } from "@/features/game/types"
 import { pinnedListCards } from "@/features/stats/listSnapshots"
 import { storage } from "@/utils/storage"
@@ -82,9 +82,7 @@ export function useMatchSwaps(matchId: string | undefined) {
 }
 
 export function betweenGames(game: LocalGame | null | undefined) {
-  const match = game?.match
-  if (!game || !match || match.result || game.status !== "active") return undefined
-  return match.gameNumber > 1 && !hasLocalGameStarted(game) ? match : undefined
+  return game && localGamePhase(game) === "betweenMatchGames" ? game.match : undefined
 }
 
 export function matchSeatDeck(account: LocalGame["account"]): SeatDeck | undefined {

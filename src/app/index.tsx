@@ -10,8 +10,9 @@ import { useAccountEntry } from "@/features/auth/useAccountEntry"
 import type { ResumableGame } from "@/features/connected/connectedCopy"
 import { useLocalPhoneSeat } from "@/features/connected/LocalPhoneSeatDialog"
 import { useNewestResumeGame } from "@/features/connected/useResumeGames"
-import { createLocalGame, hasLocalGameStarted, PLAYER_COLORS } from "@/features/game/domain"
+import { createLocalGame, PLAYER_COLORS } from "@/features/game/domain"
 import { localGameRepository, type LocalSettings } from "@/features/game/localPersistence"
+import { abandonActiveGame, localGamePhase } from "@/features/game/localSession"
 import { settingsForWhatYouPlay } from "@/features/game/whatYouPlay"
 import { lanPlayAvailable, savedHostedGame } from "@/features/lan/lanAvailability"
 import { rulesHref } from "@/features/rules/gameRules"
@@ -130,7 +131,7 @@ export default function Index() {
   )
   const restoringAccount = newestResumeGame === undefined && destination !== "play" && !prepared
 
-  const started = activeGame !== null && hasLocalGameStarted(activeGame)
+  const started = activeGame !== null && localGamePhase(activeGame) === "playing"
   const stale = activeGame && started ? checkedAt - activeGame.updatedAt >= STALE_GAME_MS : false
   const staleChoice = oldGameChoice?.gameId === activeGame?.id ? oldGameChoice?.choice : undefined
 
@@ -198,7 +199,7 @@ export default function Index() {
             tx="play:abandon"
             style={themed($secondaryAction)}
             onPress={() => {
-              localGameRepository.discardActiveGame("stale_game_prompt")
+              abandonActiveGame("stale_game_prompt")
               setDismissedGameId(activeGame.id)
             }}
           />

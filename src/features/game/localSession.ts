@@ -1,0 +1,217 @@
+import { translate } from "@/i18n/translate"
+import type { GameEndSource } from "@/utils/analytics"
+
+import {
+  applyGameCommand,
+  canContinueMatch,
+  createLocalGame,
+  createNextMatchGame,
+  createRematch,
+  defaultCommandContext,
+  hasLocalGameStarted,
+  restartMatchGame,
+  soleLoserSeat,
+  withFirstChooser,
+} from "./domain"
+import {
+  localGameRepository,
+  type LocalGameAccountInput,
+  type LocalGameRepository,
+} from "./localPersistence"
+import type { LocalSetup } from "./recentSetups"
+import { turnsPassed } from "./turnTab"
+import type { LocalGame, LocalGameResult, MatchSeatOutcome } from "./types"
+
+/**
+ * why: where a local game stands, decided here once so screens stop re-deriving it.
+ * `setup`: nothing played yet, so a new setup may replace it.
+ * `playing`: something was recorded (`hasLocalGameStarted`).
+ * `betweenMatchGames`: the next game of a match, saved before anything is played on it.
+ * `awaitingMatchResult`: a finished match game at the game cap, waiting for End match.
+ * `ended`: finished or abandoned, with nothing left to decide.
+ */
+export type LocalGamePhase =
+  "setup" | "playing" | "betweenMatchGames" | "awaitingMatchResult" | "ended"
+
+export function localGamePhase(game: LocalGame): LocalGamePhase {
+  const match = game.match?.result ? undefined : game.match
+  if (game.status !== "active")
+    return match && !canContinueMatch(game) ? "awaitingMatchResult" : "ended"
+  if (hasLocalGameStarted(game)) return "playing"
+  return match && match.gameNumber > 1 ? "betweenMatchGames" : "setup"
+}
+
+/** why: a board nobody has played on yet; it may still change seats and decks. */
+export function isUnplayed(game: LocalGame) {
+  const phase = localGamePhase(game)
+  return phase === "setup" || phase === "betweenMatchGames"
+}
+
+/** why: a match between games has nothing played yet, but a new setup must continue it rather than replace it. */
+export function blocksNewGame(game: LocalGame | null | undefined): game is LocalGame {
+  if (!game) return false
+  const phase = localGamePhase(game)
+  return phase === "playing" || phase === "betweenMatchGames"
+}
+
+export function isMatchInProgress(game: LocalGame) {
+  return game.match !== undefined && localGamePhase(game) !== "setup"
+}
+
+export function startsPlay(previous: LocalGame, next: LocalGame) {
+  return localGamePhase(previous) !== "playing" && localGamePhase(next) === "playing"
+}
+
+/** why: narrower than `playing`: dice, names and seat choices don't count, only a turn or a change to life or the table. It locks the first player and the kept hand. */
+export function hasPlayBegun(game: LocalGame): boolean {
+  if (turnsPassed(game.turn) > 0) return true
+  if (
+    game.events.some(({ type }) => type === "life.changed" || type === "commanderDamage.assigned")
+  )
+    return true
+  if (game.players.some((player) => player.life !== (player.startingLife ?? game.startingLife)))
+    return true
+  const table = game.table
+  if (!table) return false
+  if (Object.keys(table.designations).length > 0) return true
+  return Object.values(table.players).some(
+    ({ counters, pokemon }) =>
+      Object.values(counters ?? {}).some((value) => value !== 0) ||
+      [pokemon?.active, ...(pokemon?.bench ?? [])].some((card) => (card?.damage ?? 0) > 0),
+  )
+}
+
+/**
+ * why: every transition says what became of the game that held the slot, so a caller never
+ * has to guess whether it reached history or can still come back.
+ * `dropped`: an unplayed board, replaced with nothing recorded.
+ * `finished`: written to history.
+ * `abandoned`: thrown away and reported.
+ * `undoable`: thrown away, but held in memory so the next board can offer Undo.
+ * `handedOff`: moved to a connected game, which owns it now.
+ */
+export type PreviousGame = {
+  game: LocalGame
+  how: "dropped" | "finished" | "abandoned" | "undoable" | "handedOff"
+}
+
+export type StartResult = { started: LocalGame; previous?: PreviousGame } | { blockedBy: LocalGame }
+
+/** why: an abandoned game is offered back only on the board that replaced it, so any other start ends the offer. `replacesAbandoned` marks setup's own Abandon, whose start is that board. */
+export function startGame(
+  setup: LocalSetup & { account?: LocalGameAccountInput },
+  { replacesAbandoned = false }: { replacesAbandoned?: boolean } = {},
+  repository: LocalGameRepository = localGameRepository,
+): StartResult {
+  const current = repository.loadActiveGame()
+  if (blocksNewGame(current)) return { blockedBy: current }
+  if (!replacesAbandoned) repository.forgetAbandoned()
+  const started = createLocalGame(setup)
+  if (current) repository.clearActiveGame()
+  const { account, ...game } = setup
+  if (account) repository.saveMeSeat(account.meSeat)
+  repository.rememberSetup({ mode: "local", game })
+  repository.saveActiveGame(started)
+  // why: a team's shared life and seat count would become every later game's defaults.
+  if (!started.variant) repository.saveDefaultsFrom(started)
+  return { started, ...(current ? { previous: { game: current, how: "dropped" } } : {}) }
+}
+
+/** why: returns the game unchanged when the finish is refused, so callers can tell nothing ended. */
+export function finishGame(
+  game: LocalGame,
+  result: LocalGameResult | undefined,
+  { endSource, ownerId }: { endSource?: GameEndSource; ownerId?: string },
+  repository: LocalGameRepository = localGameRepository,
+): LocalGame {
+  const ended = applyGameCommand(
+    game,
+    { type: "game.finish", result },
+    defaultCommandContext(repository.getDeviceId()),
+  )
+  if (ended.status !== "active") repository.archiveGame(ended, endSource, ownerId)
+  return ended
+}
+
+/** why: End on the board starts the next board at once: the next match game, or a rematch. At a match's game cap there is none, and the board waits for the match result. */
+export function boardAfterEnd(ended: LocalGame): LocalGame | undefined {
+  if (!ended.match || ended.match.result) return createRematch(ended)
+  return canContinueMatch(ended) ? createNextMatchGame(ended) : undefined
+}
+
+export function abandonActiveGame(
+  endSource: GameEndSource,
+  { undoable = false }: { undoable?: boolean } = {},
+  repository: LocalGameRepository = localGameRepository,
+): PreviousGame | undefined {
+  const game = repository.loadActiveGame()
+  repository.discardActiveGame(endSource, { undoable })
+  if (!game) return undefined
+  // why: only a started game is held for Undo; an unplayed one is just gone.
+  const held = undoable && repository.recentlyAbandoned()?.id === game.id
+  return { game, how: held ? "undoable" : "abandoned" }
+}
+
+/** why: Abandon in a match replays the same game number, and keeps the thrown-away game for Undo. */
+export function abandonMatchGame(
+  game: LocalGame,
+  endSource: GameEndSource,
+  repository: LocalGameRepository = localGameRepository,
+) {
+  repository.rememberAbandoned(game, endSource)
+  return restartMatchGame(game)
+}
+
+/** why: setup ends the game it showed, so a board that changed underneath it is refused rather than ended blind. */
+export function endGameFromSetup(
+  gameId: string | undefined,
+  result: LocalGameResult | undefined,
+  ownerId: string | undefined,
+  repository: LocalGameRepository = localGameRepository,
+): PreviousGame | undefined {
+  const current = repository.loadActiveGame()
+  if (!current || current.id !== gameId) throw new Error(translate("play:newGame.gameChanged"))
+  if (!result) return abandonActiveGame("new_game_prompt", { undoable: true }, repository)
+  finishGame(current, result, { endSource: "new_game_prompt", ownerId }, repository)
+  return { game: current, how: "finished" }
+}
+
+/**
+ * why: ending a match from the board starts a new match of the same shape right away, with
+ * the last game's loser choosing first. From setup the between-games board is dropped.
+ */
+export function endMatch(
+  current: LocalGame | undefined,
+  matchId: string,
+  outcomes: MatchSeatOutcome[],
+  { rematch }: { rematch: boolean },
+  repository: LocalGameRepository = localGameRepository,
+) {
+  const ended = repository.finishMatch(matchId, outcomes)
+  if (!ended) throw new Error(translate("board:matchEnd.noFinishedGame"))
+  if (current?.match?.id !== matchId) return { ended }
+  if (!rematch) {
+    repository.clearActiveGame()
+    return { ended, previous: { game: current, how: "dropped" } satisfies PreviousGame }
+  }
+  const last = repository.loadHistoryDetail(ended.id)?.game
+  return {
+    ended,
+    next: withFirstChooser(createRematch(current), last ? soleLoserSeat(last) : undefined),
+  }
+}
+
+export function leaveMatch(game: LocalGame): LocalGame {
+  if (isMatchInProgress(game)) throw new Error("A match in progress ends with End match.")
+  const { match: _match, ...board } = game
+  return board
+}
+
+/** why: a published game is owned by the server, so the local copy goes. */
+export function handOffActiveGame(
+  repository: LocalGameRepository = localGameRepository,
+): PreviousGame | undefined {
+  const game = repository.loadActiveGame()
+  repository.clearActiveGame()
+  return game ? { game, how: "handedOff" } : undefined
+}

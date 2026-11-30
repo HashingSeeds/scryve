@@ -1799,12 +1799,35 @@ describe("NewGameScreen", () => {
       match: { bestOf: 3 },
     })
     const second = { ...first, match: { ...first.match!, gameNumber: 2, wins: [1, 0] } }
-    setup({ initialGame: second, onSavePlayers: jest.fn(), account: { ownerId: "owner-a" } })
+    setup({
+      initialGame: second,
+      localGame: second,
+      onSavePlayers: jest.fn(),
+      account: { ownerId: "owner-a" },
+    })
     expect(screen.getByLabelText("This is me, Ada")).toBeTruthy()
     fireEvent.press(screen.getByTestId("me-seat"))
     expect(screen.queryByTestId("me-seat-option-1")).toBeNull()
     fireEvent.press(screen.getByTestId("me-deck"))
     expect(screen.queryByTestId("me-deck-option-none")).toBeNull()
+  })
+
+  it("frees the seat once setup ended the match it opened on", () => {
+    const first = createLocalGame({
+      players: [
+        { name: "Ada", color: "#FF0000" },
+        { name: "Grace", color: "#0000FF" },
+      ],
+      startingLife: 20,
+      system: "mtg",
+      format: "modern",
+      account: { ownerId: "owner-a", meSeat: 0, deckVersionId: "v1", deckName: "Burn" },
+      match: { bestOf: 3 },
+    })
+    const second = { ...first, match: { ...first.match!, gameNumber: 2, wins: [1, 0] } }
+    setup({ initialGame: second, account: { ownerId: "owner-a" } })
+    fireEvent.press(screen.getByTestId("me-seat"))
+    expect(screen.getByTestId("me-seat-option-1")).toBeTruthy()
   })
 
   it("keeps Treachery and Join with code on the Connected tab", () => {

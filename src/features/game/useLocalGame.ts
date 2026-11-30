@@ -11,17 +11,9 @@ import {
   applyGameCommand,
   applyLocalTableAction,
   createClientId,
-  createNextMatchGame,
-  leaveMatch,
-  createRematch,
   defaultCommandContext,
-  hasLocalGameStarted,
-  hasPlayBegun,
   localTableRules,
-  restartMatchGame,
-  soleLoserSeat,
   startTurnOnChange,
-  withFirstChooser,
   withAccountDeck,
   withFirstTurn,
 } from "./domain"
@@ -30,6 +22,17 @@ import {
   type LocalGameAccountInput,
   type LocalGameRepository,
 } from "./localPersistence"
+import {
+  abandonActiveGame,
+  abandonMatchGame,
+  boardAfterEnd,
+  endMatch,
+  finishGame,
+  hasPlayBegun,
+  isUnplayed,
+  leaveMatch,
+  startsPlay,
+} from "./localSession"
 import { newestLogUndo, rollBack, rollbackFloor, undoLogStep } from "./logUndo"
 import type { PlayerGridLayoutVariant, SeatOrder } from "./playerLayouts"
 import { withRoundClockAfter, type RoundClock } from "./roundClock"
@@ -106,7 +109,7 @@ export function useLocalGame(
       const next = withFirstPlayerSettled(applied)
       if (next.status === "active") {
         save(next)
-        if (!hasLocalGameStarted(gameRef.current) && hasLocalGameStarted(next))
+        if (startsPlay(gameRef.current, next))
           captureGame("game_started", { ...next, playerCount: next.players.length }, "local")
       } else repository.archiveGame(next, endSource, ownerId)
       gameRef.current = next
@@ -242,7 +245,7 @@ export function useLocalGame(
           if (applied === previous) return false
           const next = withFirstPlayerSettled(withRoundClockAfter(applied, action, operationId))
           save(next)
-          if (!hasLocalGameStarted(previous) && hasLocalGameStarted(next))
+          if (startsPlay(previous, next))
             captureGame("game_started", { ...next, playerCount: next.players.length }, "local")
           gameRef.current = next
           setGame(next)
@@ -303,18 +306,33 @@ export function useLocalGame(
     [replaceBoard],
   )
 
-  const rematch = useCallback(() => replaceBoard(createRematch(gameRef.current)), [replaceBoard])
-
-  const nextMatchGame = useCallback(
-    () => replaceBoard(createNextMatchGame(gameRef.current)),
-    [replaceBoard],
+  const finish = useCallback(
+    (result?: LocalGameResult, endSource?: GameEndSource) => {
+      const ended = finishGame(gameRef.current, result, { endSource, ownerId }, repository)
+      if (ended === gameRef.current) return ended
+      gameRef.current = ended
+      setGame(ended)
+      return ended
+    },
+    [ownerId, repository],
   )
 
-  const restartMatchGameBoard = useCallback(
-    (endSource: GameEndSource = "game_menu") => {
-      repository.rememberAbandoned(gameRef.current, endSource)
-      return replaceBoard(restartMatchGame(gameRef.current))
+  // why: End starts the next board at once; at a match's game cap the finished game stays up and the match end waits in storage, so a relaunch asks again.
+  const end = useCallback(
+    (result: LocalGameResult, endSource?: GameEndSource) => {
+      const ended = finish(result, endSource)
+      if (ended.status === "active") return ended
+      const next = boardAfterEnd(ended)
+      if (next) replaceBoard(next)
+      else if (ended.match) repository.savePendingMatchEnd(ended.match.id)
+      return ended
     },
+    [finish, replaceBoard, repository],
+  )
+
+  const restartMatchGame = useCallback(
+    (endSource: GameEndSource = "game_menu") =>
+      replaceBoard(abandonMatchGame(gameRef.current, endSource, repository)),
     [replaceBoard, repository],
   )
 
@@ -323,7 +341,7 @@ export function useLocalGame(
     const held = repository.recentlyAbandoned()
     setAbandoned(held && held.id !== game.id ? held : undefined)
   }, [game.id, repository])
-  const boardTouched = game.firstPlayerOffered === true || hasLocalGameStarted(game)
+  const boardTouched = game.firstPlayerOffered === true || !isUnplayed(game)
   useEffect(() => {
     if (abandoned && boardTouched) endAbandonOffer()
   }, [abandoned, boardTouched, endAbandonOffer])
@@ -333,16 +351,16 @@ export function useLocalGame(
     if (held) replaceBoard(held.game)
   }, [replaceBoard, repository])
 
-  const endMatch = useCallback(
+  const endBoardMatch = useCallback(
     (matchId: string, outcomes: MatchSeatOutcome[]) => {
-      const ended = repository.finishMatch(matchId, outcomes)
-      if (!ended) throw new Error(translate("board:matchEnd.noFinishedGame"))
-      if (gameRef.current.match?.id === matchId) {
-        const last = repository.loadHistoryDetail(ended.id)?.game
-        replaceBoard(
-          withFirstChooser(createRematch(gameRef.current), last ? soleLoserSeat(last) : undefined),
-        )
-      }
+      const { ended, next } = endMatch(
+        gameRef.current,
+        matchId,
+        outcomes,
+        { rematch: true },
+        repository,
+      )
+      if (next) replaceBoard(next)
       return ended
     },
     [replaceBoard, repository],
@@ -388,24 +406,17 @@ export function useLocalGame(
       const next = rollBack(current, place, { turns }, context).game
       if (next !== current) replaceBoard(next)
     },
-    finish: (result?: LocalGameResult, endSource?: GameEndSource) =>
-      dispatch({ type: "game.finish", result }, endSource),
+    finish,
+    end,
     abandon: () => dispatch({ type: "game.abandon" }),
-    rematch,
-    nextMatchGame,
     leaveMatch: () => replaceBoard(leaveMatch(gameRef.current)),
-    restartMatchGame: restartMatchGameBoard,
-    endMatch,
+    restartMatchGame,
+    endMatch: endBoardMatch,
     markFirstPlayerUsed,
     // why: a deck pins asynchronously, so it lands only on the same board while play hasn't begun and it wasn't discarded.
     attachDeck: (gameId: string, account: LocalGameAccountInput, life?: number) => {
       const current = gameRef.current
-      if (
-        current.id !== gameId ||
-        current.id === discardedId.current ||
-        current.status !== "active" ||
-        hasLocalGameStarted(current)
-      )
+      if (current.id !== gameId || current.id === discardedId.current || !isUnplayed(current))
         return
       replaceBoard(withAccountDeck(current, account, life))
     },
@@ -416,9 +427,8 @@ export function useLocalGame(
       const matchId = repository.loadPendingMatchEnd()
       return matchId ? latestMatchGame(matchId) : undefined
     },
-    holdMatchEnd: (matchId: string) => repository.savePendingMatchEnd(matchId),
     discard: (endSource: GameEndSource = "game_menu") => {
-      repository.discardActiveGame(endSource, { undoable: true })
+      abandonActiveGame(endSource, { undoable: true }, repository)
       discardedId.current = gameRef.current.id
       return gameRef.current
     },
