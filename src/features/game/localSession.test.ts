@@ -207,9 +207,11 @@ describe("transitions", () => {
 
     const unclear = atGameTwo()
     unclear.repository.saveActiveGame(unclear.next)
-    const failClear = jest.spyOn(MemoryStorage.prototype, "remove").mockImplementationOnce(() => {
-      throw new Error("disk full")
-    })
+    const failClear = jest
+      .spyOn(unclear.repository, "clearActiveGame")
+      .mockImplementationOnce(() => {
+        throw new Error("disk full")
+      })
     expect(() =>
       endMatch(unclear.next, unclear.matchId, outcomes, { rematch: false }, unclear.repository),
     ).toThrow("disk full")
