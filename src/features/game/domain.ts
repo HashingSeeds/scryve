@@ -419,6 +419,27 @@ export function localGameAccount(
   }
 }
 
+export function withAccountDeck(
+  game: LocalGame,
+  account: Parameters<typeof localGameAccount>[1],
+  life?: number,
+): LocalGame {
+  const players =
+    life === undefined
+      ? game.players
+      : game.players.map((player, seat) => {
+          if (seat !== account.meSeat) return player
+          const { startingLife: _previous, ...rest } = player
+          return { ...rest, life, ...(life === game.startingLife ? {} : { startingLife: life }) }
+        })
+  return {
+    ...game,
+    players,
+    account: accountForSystem(game.system, localGameAccount(players, account)),
+    updatedAt: Date.now(),
+  }
+}
+
 export function accountForSystem(system: unknown, account: LocalGameAccount): LocalGameAccount {
   if (attachesDecks(system)) return account
   const { ownerId, mePlayerId } = account

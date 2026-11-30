@@ -70,6 +70,7 @@ import type {
 import { useCommanderAttack } from "@/features/game/useCommanderAttack"
 import { useLocalGame } from "@/features/game/useLocalGame"
 import { usePhoneHint } from "@/features/game/usePhoneHint"
+import { useSeatDecks } from "@/features/game/useSeatDecks"
 import { modeChipBeside } from "@/features/modes/modeChipBeside"
 import { modeLogRow } from "@/features/modes/modeLogRow"
 import { ModesDialog } from "@/features/modes/ModesDialog"
@@ -95,6 +96,7 @@ export interface CurrentGameScreenProps {
   onHistory?: () => void
   onRules?: (system: SystemId, ruleId?: string) => void
   onSetup?: () => void
+  onAddDeck?: () => void
   onPhoneSeat?: (game: LocalGame, playerId: PlayerId) => void
   onSettings?: OpenSettings
   onSupport?: () => void
@@ -114,6 +116,7 @@ export function CurrentGameScreen({
   onHistory,
   onRules,
   onSetup,
+  onAddDeck,
   onPhoneSeat,
   onSettings,
   onSupport,
@@ -174,6 +177,15 @@ export function CurrentGameScreen({
   const deckSeatId =
     runtime.game.account?.mePlayerId ??
     (rememberedSeat === "none" ? undefined : runtime.game.players[rememberedSeat ?? 0]?.id)
+  const deckSeat = runtime.game.players.findIndex(({ id }) => id === deckSeatId)
+  const seatDecks = useSeatDecks({
+    game: runtime.game,
+    seat: isFresh && system && attachesDecks(system) && deckSeat >= 0 ? deckSeat : undefined,
+    ownerId,
+    repository: turnsStore,
+    attachDeck: runtime.attachDeck,
+    onAddDeck,
+  })
   const seatPanelFor = (player: GamePlayer): SeatPanelContent => ({
     edit: {
       name: player.name,
@@ -184,9 +196,13 @@ export function CurrentGameScreen({
       ),
       onSave: (change) => runtime.updatePlayer(player.id, change),
     },
-    ...(onSetup && deckSeatId === player.id
-      ? { deck: { name: runtime.game.account?.deckName, onPress: onSetup } }
-      : {}),
+    ...(deckSeatId !== player.id
+      ? {}
+      : seatDecks.deck
+        ? { deck: seatDecks.deck }
+        : onSetup
+          ? { deck: { kind: "setup", name: runtime.game.account?.deckName, onPress: onSetup } }
+          : {}),
     // why: the server takes a local game mid-play, so any seat can move to a phone, not only on a fresh board.
     ...(onPhoneSeat
       ? { phone: { kind: "connect", onConnect: () => onPhoneSeat(runtime.game, player.id) } }
@@ -678,6 +694,7 @@ export function CurrentGameScreen({
         />
       </LifeLogContext.Provider>
       <ModesDialog modes={boardModes} />
+      {seatDecks.view}
       {clockOpen && clock ? (
         <RoundClockDialog
           clock={clock}

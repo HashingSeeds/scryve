@@ -95,7 +95,7 @@ const cardsLabel = (quantity?: number) =>
       ? cardCountLabel(quantity)
       : translate("decks:shelf.emptyList")
 
-function DeckOption({
+export function DeckOption({
   testID,
   name,
   detail,

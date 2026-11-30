@@ -98,6 +98,7 @@ const deckChoicesOf = (decks: MyDecks): DeckChoices =>
                   deck.bringingVersionId && deck.bringingVersionId !== deck.latestVersionId
                     ? undefined
                     : deck.startingValue,
+                lastPlayedAt: deck.lastPlayedAt,
               },
             ]
           : []

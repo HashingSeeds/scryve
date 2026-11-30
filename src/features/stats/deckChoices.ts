@@ -1,7 +1,12 @@
 import { DeckSyncRepository } from "@/features/decks/decksSync"
 import { newestPendingCardWrite, versionWriteOutbox } from "@/features/decks/decksVersionWrites"
 import { DeckVersionCacheRepository } from "@/features/decks/deckVersionsCache"
-import { guestDeckPlayCards, loadGuestDeck, type GuestDeck } from "@/features/decks/guestDeck"
+import {
+  guestDeckPlayCards,
+  guestDeckRouteId,
+  loadGuestDeck,
+  type GuestDeck,
+} from "@/features/decks/guestDeck"
 import { loadSharedDeck, type SharedDeck } from "@/features/decks/sharedDecks"
 import { translate } from "@/i18n/translate"
 
@@ -19,6 +24,7 @@ export type DeckChoice = {
   system: string
   format: string
   startingValue?: number
+  lastPlayedAt?: number
 }
 
 export type SelectedDeck = Pick<
@@ -57,6 +63,27 @@ export function sharedDeckChoices(decks: readonly SharedDeck[]): DeckChoice[] {
     format: deck.format,
     startingValue,
   }))
+}
+
+export function allDeckChoices(
+  accountDecks: readonly DeckChoice[] | undefined,
+  guestDecks: readonly GuestDeck[],
+  sharedDecks: readonly SharedDeck[],
+): DeckChoice[] {
+  return [
+    ...(accountDecks ?? []),
+    ...localDeckChoices(guestDecks),
+    ...sharedDeckChoices(sharedDecks),
+  ]
+}
+
+export function deckChoiceForRoute(choices: readonly DeckChoice[], routeId: string) {
+  return choices.find(
+    (choice) =>
+      choice.deckId === routeId ||
+      (choice.sharedToken !== undefined && choice.deckKey === routeId) ||
+      (choice.localId !== undefined && guestDeckRouteId(choice.localId) === routeId),
+  )
 }
 
 export function chosenDeckCards(

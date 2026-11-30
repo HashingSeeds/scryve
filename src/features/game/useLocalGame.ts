@@ -22,9 +22,14 @@ import {
   soleLoserSeat,
   startTurnOnChange,
   withFirstChooser,
+  withAccountDeck,
   withFirstTurn,
 } from "./domain"
-import { localGameRepository, type LocalGameRepository } from "./localPersistence"
+import {
+  localGameRepository,
+  type LocalGameAccountInput,
+  type LocalGameRepository,
+} from "./localPersistence"
 import { newestLogUndo, rollBack, rollbackFloor, undoLogStep } from "./logUndo"
 import type { PlayerGridLayoutVariant, SeatOrder } from "./playerLayouts"
 import { withRoundClockAfter, type RoundClock } from "./roundClock"
@@ -391,6 +396,12 @@ export function useLocalGame(
     restartMatchGame: restartMatchGameBoard,
     endMatch,
     markFirstPlayerUsed,
+    // why: a deck pins asynchronously, so it lands only on the same board while play hasn't begun.
+    attachDeck: (gameId: string, account: LocalGameAccountInput, life?: number) => {
+      const current = gameRef.current
+      if (current.id !== gameId || hasLocalGameStarted(current)) return
+      replaceBoard(withAccountDeck(current, account, life))
+    },
     keepHand,
     setFirstPlayer,
     latestMatchGame,
