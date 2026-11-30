@@ -1402,6 +1402,26 @@ describe("CurrentGameScreen mulligans", () => {
     expect(played.loadActiveGame()?.account?.mulligans).toBeUndefined()
   })
 
+  it("asks again when setup swaps the deck on the same game", () => {
+    const repository = turnsOff()
+    const initial = deckGame()
+    const view = renderGame(initial, repository)
+    layoutSeats(view)
+    fireEvent.press(view.getByTestId("mulligan-skip"))
+    expect(view.queryByTestId("dice-seat-1")).toBeNull()
+    const swapped = { ...initial, account: { ...initial.account!, deckKey: "ramp" }, updatedAt: 2 }
+    view.rerender(
+      <ThemeProvider initialContext="light">
+        <CurrentGameScreen
+          initialGame={swapped}
+          repository={repository}
+          onViewSummary={jest.fn()}
+        />
+      </ThemeProvider>,
+    )
+    expect(view.getByTestId("dice-seat-1")).toHaveTextContent(/^Keep 7\?/)
+  })
+
   it("waits for the first player roll before asking", () => {
     const rolls = [0.9, 0.1]
     jest.spyOn(Math, "random").mockImplementation(() => rolls.shift() ?? 0)
