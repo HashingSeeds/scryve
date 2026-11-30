@@ -168,7 +168,7 @@ export function CurrentGameScreen({
   const phoneHint = usePhoneHint(runtime.game.id, isFresh && !!onPhoneSeat)
   // why: a game's deck rides on the account's own seat, so a fresh board setup never touched offers it on the seat setup will make yours.
   const rememberedSeat =
-    runtime.game.account || !isFresh || !ownerId || !attachesDecks(system)
+    runtime.game.account || !isFresh || !ownerId || !system || !attachesDecks(system)
       ? "none"
       : turnsStore.loadMeSeat()
   const deckSeatId =

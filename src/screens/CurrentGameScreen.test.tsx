@@ -1393,7 +1393,9 @@ describe("CurrentGameScreen mulligans", () => {
     fireEvent.press(view.getByTestId("dice-seat-2"))
     expect(view.getByTestId("dice-seat-1")).toHaveTextContent(/^Keep 7\?/)
   })
+})
 
+describe("CurrentGameScreen seat panel", () => {
   it("offers a deck on the seat setup will make yours, before setup has run", () => {
     const deckRows = (ownerId?: string, meSeat?: number) => {
       const repository = new LocalGameRepository(new MemoryStorage())
@@ -1402,7 +1404,7 @@ describe("CurrentGameScreen mulligans", () => {
       const view = render(
         <ThemeProvider initialContext="dark">
           <CurrentGameScreen
-            initialGame={game()}
+            initialGame={{ ...game(), system: "mtg" }}
             fresh
             repository={repository}
             ownerId={ownerId}
