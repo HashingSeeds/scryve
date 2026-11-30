@@ -22,12 +22,19 @@ export type FinishCurrentThen = (
  * why: every way to start something new asks the same question before it replaces a local game in play
  * or a match without its result, and then carries on with what the player asked for.
  * `onSettled` runs after every answer, Keep playing included, since a match game settled before it changed storage.
+ * `gamesOnly` skips a match waiting between games or for its result, for a path that leads to setup, which offers Continue match and End match itself.
  */
 export function useFinishCurrentGame({
   ownerId,
   endSource,
   onSettled,
-}: { ownerId?: string; endSource?: GameEndSource; onSettled?: () => void } = {}) {
+  gamesOnly = false,
+}: {
+  ownerId?: string
+  endSource?: GameEndSource
+  onSettled?: () => void
+  gamesOnly?: boolean
+} = {}) {
   const [asking, setAsking] = useState<{
     current: UnsettledGame
     next: (previous?: PreviousGame) => void
@@ -35,16 +42,24 @@ export function useFinishCurrentGame({
     discarded?: PreviousGame
   }>()
 
-  const finishCurrentThen = useCallback<FinishCurrentThen>((next, keptPlaying) => {
+  const unsettled = useCallback(() => {
     const current = unsettledGame()
-    if (current) setAsking({ current, next, keptPlaying })
-    else next()
-  }, [])
+    return gamesOnly && current?.kind === "match" ? undefined : current
+  }, [gamesOnly])
+
+  const finishCurrentThen = useCallback<FinishCurrentThen>(
+    (next, keptPlaying) => {
+      const current = unsettled()
+      if (current) setAsking({ current, next, keptPlaying })
+      else next()
+    },
+    [unsettled],
+  )
 
   function settled(previous: PreviousGame | undefined) {
     if (!asking) return
     onSettled?.()
-    const current = unsettledGame()
+    const current = unsettled()
     // why: a match game discarded before End match still hands its Undo offer to the next board.
     const discarded = previous?.how === "discarded" ? previous : asking.discarded
     // why: a match game finished or discarded here leaves its match waiting, so the question moves on to End match.

@@ -707,7 +707,8 @@ function NewGameForm({
   })
   const backStarts = !connectedMode && !gameBlocksStart && edited && localReady && !busy
   function back() {
-    if (backStarts) finishCurrentThen(() => void startLocal())
+    // why: Keep playing on Back still leaves setup, or a match waiting for End match would ask on every Back.
+    if (backStarts) finishCurrentThen(() => void startLocal(), resume ?? onBack)
     else (resume ?? onBack)()
   }
   useCloseOnBack(backStarts, back)

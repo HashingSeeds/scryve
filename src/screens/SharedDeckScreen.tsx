@@ -139,7 +139,7 @@ function SharedDeckList({
   const sections = buildSections(cards, localizedDeckSections(game, format))
   const signIn = access && !access.ready && !access.loading ? access : undefined
   const busy = saving || Boolean(access?.loading)
-  const finishCurrent = useFinishCurrentGame({ ownerId: access?.ownerId })
+  const finishCurrent = useFinishCurrentGame({ ownerId: access?.ownerId, gamesOnly: true })
 
   // why: the deck is cached only once the player settles, so Keep playing never evicts an older cached deck.
   function play() {

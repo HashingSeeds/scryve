@@ -365,7 +365,7 @@ function DeckDetailContent({
   const { matchVersionId } = view
   const [activeGame, setActiveGame] = useState<LocalGame | null>(null)
   useFocusEffect(useCallback(() => setActiveGame(new LocalGameRepository().loadActiveGame()), []))
-  const finishCurrent = useFinishCurrentGame({ ownerId: access?.ownerId })
+  const finishCurrent = useFinishCurrentGame({ ownerId: access?.ownerId, gamesOnly: true })
   const brought = activeGame?.account
   const bringsThisDeck =
     brought !== undefined &&

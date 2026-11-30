@@ -82,6 +82,10 @@ export default function NewLocalGameRoute() {
   const [initialGame] = useState(activeGame ?? undefined)
   // why: the board that follows a Discard, here or on a deck page's Play, keeps the Undo offer.
   const discardedHere = useRef(params.afterDiscard === "1")
+  // why: the flag is for the next board only, so a later reload of this URL (on web) must not carry it again.
+  useEffect(() => {
+    if (params.afterDiscard) router.setParams({ afterDiscard: undefined })
+  }, [params.afterDiscard])
   // why: a match game settled before Keep playing has already changed storage, so setup re-reads on every answer.
   const { finishCurrentThen, sheet } = useFinishCurrentGame({
     ownerId,
@@ -130,11 +134,11 @@ export default function NewLocalGameRoute() {
         localMatchEnd={matchEndGame ? { game: matchEndGame, onEnd: endSetupMatch } : undefined}
         account={ownerId ? { ownerId, defaultMeSeat, decks } : undefined}
         onResumeLocal={() => goBack("/game/current")}
-        finishCurrentThen={(next) =>
+        finishCurrentThen={(next, keptPlaying) =>
           finishCurrentThen((previous) => {
             if (previous) discardedHere.current = previous.how === "discarded"
             next()
-          })
+          }, keptPlaying)
         }
         // why: Play opens plain /game/new before its stored-game state catches up, so a running game's edits must persist on every entry.
         onSavePlayers={

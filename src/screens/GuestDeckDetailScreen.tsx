@@ -172,7 +172,7 @@ export function GuestDeckDetailScreen({
   const versionLimit = pro ? MAX_DECK_VERSIONS : FREE_DECK_VERSIONS
   const [activeGame, setActiveGame] = useState<LocalGame | null>(null)
   useFocusEffect(useCallback(() => setActiveGame(new LocalGameRepository().loadActiveGame()), []))
-  const finishCurrent = useFinishCurrentGame({ ownerId: access?.ownerId })
+  const finishCurrent = useFinishCurrentGame({ ownerId: access?.ownerId, gamesOnly: true })
   const deckKey = stored && (stored.deckKey ?? stored.localId)
   const sideboard = useMatchSideboard(
     deckKey !== undefined && activeGame?.account?.deckKey === deckKey ? activeGame : undefined,

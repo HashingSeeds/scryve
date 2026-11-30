@@ -49,6 +49,7 @@ jest.mock("expo-router", () => ({
     dismissTo: jest.fn(),
     push: jest.fn(),
     replace: jest.fn(),
+    setParams: jest.fn(),
   },
   useLocalSearchParams: () => mockSearchParams,
   useFocusEffect: (effect: () => void) => {
@@ -107,6 +108,7 @@ describe("new local game route", () => {
   afterEach(() => {
     localGameRepository.restoreDiscarded()
     localGameRepository.clearActiveGame()
+    localGameRepository.savePendingMatchEnd(undefined)
   })
 
   it("opens on the newest setup for the tab and swaps in the other tab's, so Start replays it", () => {
@@ -394,6 +396,37 @@ describe("new local game route", () => {
     expect(localGameRepository.recentlyDiscarded()?.id).toBe(second.id)
   })
 
+  it("leaves setup when Keep playing answers Back over a match waiting for End match", () => {
+    const fresh = createLocalGame({
+      startingLife: 20,
+      players: [
+        { name: "One", color: "#000" },
+        { name: "Two", color: "#111" },
+      ],
+      match: { bestOf: 3 },
+    })
+    const last = { ...fresh, match: { ...fresh.match!, gameNumber: MAX_GAMES_PER_MATCH } }
+    localGameRepository.archiveGame(
+      applyGameCommand(
+        last,
+        { type: "game.finish", result: { kind: "win", winnerPlayerIds: [last.players[0].id] } },
+        defaultCommandContext(asDeviceId("device_test")),
+      ),
+    )
+    localGameRepository.savePendingMatchEnd(last.match.id)
+    const view = render(
+      <ThemeProvider initialContext="dark">
+        <NewLocalGameRoute />
+      </ThemeProvider>,
+    )
+    fireEvent.press(view.getByTestId("player-count-3"))
+    fireEvent.press(view.getByTestId("setup-back"))
+    expect(view.getByText("End current match?")).toBeTruthy()
+    fireEvent.press(view.getByText("Keep playing"))
+    expect(router.back).toHaveBeenCalledTimes(1)
+    expect(router.dismissTo).not.toHaveBeenCalled()
+  })
+
   it("keeps the Undo offer on the board started after a deck page's Discard", () => {
     const game = createLocalGame({
       startingLife: 20,
@@ -411,6 +444,8 @@ describe("new local game route", () => {
         <NewLocalGameRoute />
       </ThemeProvider>,
     )
+    // why: a later reload of the same URL on web must not carry the flag to another board.
+    expect(router.setParams).toHaveBeenCalledWith({ afterDiscard: undefined })
     fireEvent.press(view.getByTestId("start-game-button"))
     expect(localGameRepository.loadActiveGame()?.id).not.toBe(game.id)
     expect(localGameRepository.recentlyDiscarded()?.id).toBe(game.id)
