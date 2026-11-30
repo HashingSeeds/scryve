@@ -1,10 +1,11 @@
-import { View } from "react-native"
+import { AccessibilityInfo, View } from "react-native"
 import { act, fireEvent, render, within } from "@testing-library/react-native"
 
 import { DEFAULT_LOCAL_SETTINGS, localGameRepository } from "@/features/game/localPersistence"
 import { catalogDb } from "@/storage/catalogDb"
 import { ThemeProvider } from "@/theme/context"
 import { captureAnalytics } from "@/utils/analytics"
+import { resetReducedMotionCacheForTests } from "@/utils/useReducedMotion"
 
 import { cardNameIndex } from "./cardNameMatch"
 import { CardScanner, type ScannedCardAdd } from "./CardScanner"
@@ -1225,6 +1226,22 @@ test("a foil star with no collector number keeps the accepted printing", async (
     expect.objectContaining({ printingId: "tmc-sol", finish: "foil" }),
   )
   catalogDb.clearAll()
+})
+
+test("an added card flies from the frame into the readout", async () => {
+  jest.useFakeTimers()
+  jest.mocked(AccessibilityInfo.isReduceMotionEnabled).mockResolvedValueOnce(false)
+  try {
+    const { view } = renderScanner({ singleton: false })
+    await act(async () => undefined)
+    scan("Sol Ring")
+    expect(view.getByTestId("card-scan-flight", { includeHiddenElements: true })).toBeTruthy()
+    act(() => jest.advanceTimersByTime(300))
+    expect(view.queryByTestId("card-scan-flight", { includeHiddenElements: true })).toBeNull()
+  } finally {
+    jest.useRealTimers()
+    resetReducedMotionCacheForTests()
+  }
 })
 
 test("one outlined frame of a single split-card face is not enough to add it", () => {
