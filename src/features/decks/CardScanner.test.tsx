@@ -30,7 +30,7 @@ jest.mock("../../../modules/card-text-reader", () => ({
   prepareScanHaptics: jest.fn(),
 }))
 jest.mock("./cardTextLayout", () => ({
-  framedLinesFromCardTop: (photo: CardPhotoText) => photo.lines.map((line) => line.text),
+  framedRowsFromCardTop: (photo: CardPhotoText) => photo.lines.map((line) => [line.text]),
   framedLineObjectsFromCardBottom: (photo: CardPhotoText) => photo.lines.slice(1),
   framedLinesFromCardBottom: (photo: CardPhotoText) =>
     photo.lines.slice(1).map((line) => line.text),

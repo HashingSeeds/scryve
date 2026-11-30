@@ -279,31 +279,43 @@ function looksLikeTypeLine(line: string) {
  * so the lowest name in the title band wins. The front card's type line ends the band, which
  * keeps rules text like "Vigilance" out.
  */
-export function nameFromCardTop(index: CardNameIndex, linesFromCardTop: string[]) {
+// why: the first rows hold the title, and cleanup drops rows that are no text, so it runs per row.
+function titleRows(rowsFromCardTop: string[][], count: number) {
+  const rows: string[][] = []
+  for (const row of rowsFromCardTop) {
+    if (rows.length >= count) break
+    const readings = cardTextLinesTopFirst(row)
+    if (readings.length) rows.push(readings)
+  }
+  return rows
+}
+
+/**
+ * why: a card peeking out from behind the front one shows its name above the front card's,
+ * so the lowest name in the title band wins. The front card's type line ends the band, which
+ * keeps rules text like "Vigilance" out.
+ */
+export function nameFromCardTop(index: CardNameIndex, rowsFromCardTop: string[][]) {
   let lowest: CardNameMatch | undefined
-  let previous: { line: string; named: boolean } | undefined
-  for (const line of cardTextLinesTopFirst(linesFromCardTop, NAME_BAND_LINES)) {
-    // why: a title read in pieces comes as the joined row then its first piece ("Forest"), which only counts when the joined row named no card.
-    const pieceOfNamedRow = previous?.named && previous.line.startsWith(line)
-    const name = pieceOfNamedRow ? undefined : firstUnambiguousCardName(index, [line])
-    previous = { line, named: Boolean(name) }
-    if (pieceOfNamedRow) continue
+  for (const [whole, ...pieces] of titleRows(rowsFromCardTop, NAME_BAND_LINES)) {
+    const wholeName = firstUnambiguousCardName(index, [whole])
+    // why: OCR can join rules text to the type line ("Vigilance Creature Human Doctor").
+    if (!wholeName && looksLikeTypeLine(whole)) break
+    const name = wholeName ?? firstUnambiguousCardName(index, pieces)
     // why: a card printed under another name shows its real name below it, and the printed name is the one to show.
-    if (name) lowest = name.name === lowest?.name ? lowest : name
-    else if (looksLikeTypeLine(line)) break
+    if (name) lowest = name.name === lowest?.name && !name.printedName ? lowest : name
   }
   return lowest
 }
 
 export function closestNamesFromCardTop(
   index: CardNameIndex,
-  linesFromCardTop: string[],
+  rowsFromCardTop: string[][],
   count: number,
 ): string[] {
-  const lines = cardTextLinesTopFirst(linesFromCardTop, NAME_LINES_FROM_CARD_TOP)
   const best = new Map<number, number>()
-  for (const line of lines)
-    for (const { nameIndex, similarity: score } of rankedNames(index, line))
+  for (const reading of titleRows(rowsFromCardTop, NAME_LINES_FROM_CARD_TOP).flat())
+    for (const { nameIndex, similarity: score } of rankedNames(index, reading))
       if (score > (best.get(nameIndex) ?? -1)) best.set(nameIndex, score)
   return [...best]
     .sort((a, b) => b[1] - a[1])

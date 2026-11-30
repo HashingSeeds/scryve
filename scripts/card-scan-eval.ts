@@ -10,7 +10,7 @@ import {
   type CardNameIndex,
 } from "../src/features/decks/cardNameMatch"
 import { cardTextLinesTopFirst } from "../src/features/decks/cardScan"
-import { framedLinesFromCardTop, type ScanFraming } from "../src/features/decks/cardTextLayout"
+import { framedRowsFromCardTop, type ScanFraming } from "../src/features/decks/cardTextLayout"
 
 const TEXT_ONLY_NAME_LINES = 6
 const LABEL_LINES_FROM_TOP = 3
@@ -71,12 +71,12 @@ function scannedName(index: CardNameIndex, scan: RecordedScan) {
     const lines = cardTextLinesTopFirst(scan.textBlocks).slice(0, TEXT_ONLY_NAME_LINES)
     return firstUnambiguousCardName(index, lines)
   }
-  return nameFromCardTop(index, framedLinesFromCardTop(scan.photo, scan.framing))
+  return nameFromCardTop(index, framedRowsFromCardTop(scan.photo, scan.framing))
 }
 
 function labeledCardIsAtFrameTop(index: CardNameIndex, scan: RecordedScan) {
   if ("textBlocks" in scan) return true
-  const top = cardTextLinesTopFirst(framedLinesFromCardTop(scan.photo, scan.framing))
+  const top = cardTextLinesTopFirst(framedRowsFromCardTop(scan.photo, scan.framing).flat())
   return top
     .slice(0, LABEL_LINES_FROM_TOP)
     .some((line) => firstUnambiguousCardName(index, [line])?.name === scan.card)

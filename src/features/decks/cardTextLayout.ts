@@ -61,10 +61,11 @@ function framedPieces(photo: CardPhotoText, framing: ScanFraming) {
 }
 
 /**
- * why: a phone lying flat can save the photo turned 90° or 180° from the locked portrait
+ * why: OCR can split a title into pieces, so a row reads as its joined pieces, then its
+ * first piece alone. A phone lying flat can save the photo turned 90° or 180° from the locked portrait
  * preview, so the frame is matched symmetrically around the photo's center.
  */
-export function framedLinesFromCardTop(photo: CardPhotoText, framing: ScanFraming): string[] {
+export function framedRowsFromCardTop(photo: CardPhotoText, framing: ScanFraming): string[][] {
   const { framed, downTheCard, acrossTheCard } = framedPieces(photo, framing)
   // why: a split name's last piece can be another card's name ("Leonardo, the" + "Balance").
   const rows: (typeof framed)[] = []
@@ -80,7 +81,7 @@ export function framedLinesFromCardTop(photo: CardPhotoText, framing: ScanFramin
       row.push(piece)
     else rows.push([piece])
   }
-  return rows.flatMap((row) => {
+  return rows.map((row) => {
     const texts = row
       .sort((a, b) => acrossTheCard(a) - acrossTheCard(b))
       .map(({ line }) => line.text)

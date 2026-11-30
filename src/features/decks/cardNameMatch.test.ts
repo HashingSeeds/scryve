@@ -64,36 +64,55 @@ describe("firstUnambiguousCardName", () => {
 
 describe("nameFromCardTop", () => {
   it("reads the front card when another card's name peeks out above it", () => {
-    expect(nameFromCardTop(index, ["Counterspell", "Sol Rlng"])?.name).toBe("Sol Ring")
+    expect(nameFromCardTop(index, [["Counterspell"], ["Sol Rlng"]])?.name).toBe("Sol Ring")
   })
 
   it("stops at the type line so rules text is not read as a name", () => {
-    expect(nameFromCardTop(index, ["Sol Ring", "Artifact", "Vigilance"])?.name).toBe("Sol Ring")
+    expect(nameFromCardTop(index, [["Sol Ring"], ["Artifact"], ["Vigilance"]])?.name).toBe(
+      "Sol Ring",
+    )
   })
 
   it("reads a title split into pieces as the whole title, not its first piece", () => {
-    expect(nameFromCardTop(index, ["Counterspell", "Forest Dryad", "Forest"])?.name).toBe(
+    expect(nameFromCardTop(index, [["Counterspell"], ["Forest Dryad", "Forest"]])?.name).toBe(
       "Forest Dryad",
     )
   })
 
+  it("stops at a type line that OCR joined to rules text", () => {
+    expect(nameFromCardTop(index, [["Sol Ring"], ["Vigilance Artifact", "Vigilance"]])?.name).toBe(
+      "Sol Ring",
+    )
+  })
+
+  it("reads a front card whose name starts the peeking card's name", () => {
+    expect(nameFromCardTop(index, [["Forest Dryad"], ["Forest"]])?.name).toBe("Forest")
+  })
+
+  it("keeps the printed name of a front card when its real name peeks out above it", () => {
+    expect(nameFromCardTop(index, [["Acidic Slime"], ["Marauding Mutagen"]])).toMatchObject({
+      name: "Acidic Slime",
+      printedName: "Marauding Mutagen",
+    })
+  })
+
   it("keeps the printed name of a card whose real name is printed below it", () => {
-    expect(nameFromCardTop(index, ["Marauding Mutagen", "Acidic Slime"])).toMatchObject({
+    expect(nameFromCardTop(index, [["Marauding Mutagen"], ["Acidic Slime"]])).toMatchObject({
       name: "Acidic Slime",
       printedName: "Marauding Mutagen",
     })
   })
 
   it("does not take a name with a type word in it for the type line", () => {
-    expect(nameFromCardTop(index, ["Counterspell", "Rogue Artificial Intelligence"])?.name).toBe(
-      "Rogue Artificial Intelligence",
-    )
+    expect(
+      nameFromCardTop(index, [["Counterspell"], ["Rogue Artificial Intelligence"]])?.name,
+    ).toBe("Rogue Artificial Intelligence")
   })
 })
 
 describe("closestNamesFromCardTop", () => {
   it("offers the nearest real names for the card's top lines, best first", () => {
-    expect(closestNamesFromCardTop(index, ["Sol Rlng", "Artifact"], 2)).toEqual([
+    expect(closestNamesFromCardTop(index, [["Sol Rlng"], ["Artifact"]], 2)).toEqual([
       "Sol Ring",
       "Sol Ring // Sol Ring",
     ])

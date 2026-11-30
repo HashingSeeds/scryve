@@ -44,7 +44,7 @@ import { collectorHintFromCardBottom, type CollectorHint } from "./cardScan"
 import { CardScanStats } from "./CardScanStats"
 import {
   framedLineObjectsFromCardBottom,
-  framedLinesFromCardTop,
+  framedRowsFromCardTop,
   type ScanFraming,
 } from "./cardTextLayout"
 import type { CardCondition, CardFinish } from "../../../convex/lib/cardPricing"
@@ -57,7 +57,7 @@ import {
   type CardTextLine,
 } from "../../../modules/card-text-reader"
 
-export type CardScan = { linesFromCardTop: string[]; photo: CardPhotoText; framing: ScanFraming }
+export type CardScan = { rowsFromCardTop: string[][]; photo: CardPhotoText; framing: ScanFraming }
 export type ScannedCardAdd =
   { imageUrl?: string } | { error: string; retryable?: boolean; retryAfterMs?: number }
 
@@ -627,8 +627,8 @@ export function CardScanner({
       blankFrames.current = 0
     }
     const framing = { view: view.current, frame }
-    const linesFromCardTop = framedLinesFromCardTop(photo, framing)
-    const match = nameIndex ? nameFromCardTop(nameIndex, linesFromCardTop) : undefined
+    const rowsFromCardTop = framedRowsFromCardTop(photo, framing)
+    const match = nameIndex ? nameFromCardTop(nameIndex, rowsFromCardTop) : undefined
     const frameBottomLineObjects =
       photo.bottomLines && photo.bottomLines.length > 0
         ? photo.bottomLines
@@ -636,8 +636,8 @@ export function CardScanner({
     const frameHasFoilStar = primaryFoilStar(frameBottomLineObjects)
     const lockedSet = setLock.trim().toUpperCase()
     if (frameHasFoilStar) noteFoilStar(frameBottomLineObjects, lockedSet)
-    if (linesFromCardTop.length) onRead?.({ linesFromCardTop, photo, framing }, match?.name)
-    if (!linesFromCardTop.length) {
+    if (rowsFromCardTop.length) onRead?.({ rowsFromCardTop, photo, framing }, match?.name)
+    if (!rowsFromCardTop.length) {
       emptyFrames.current += 1
       const fullyEmpty = photo.lines.length === 0 && (photo.bottomLines?.length ?? 0) === 0
       // why: glare can blank the text while the card is still in view, so only frames with no text and no outlined card unlock immediate repeat scans.
@@ -752,7 +752,7 @@ export function CardScanner({
     recentSeenAtByName.current.set(match.name, Date.now())
     setAcceptedToken((token) => token + 1)
     setStatus("looking")
-    const alternates = closestNamesFromCardTop(nameIndex, linesFromCardTop, ALTERNATE_COUNT + 1)
+    const alternates = closestNamesFromCardTop(nameIndex, rowsFromCardTop, ALTERNATE_COUNT + 1)
       .filter((name) => name !== match.name)
       .slice(0, ALTERNATE_COUNT)
     if (lockedSet && !resolved.printing) {
