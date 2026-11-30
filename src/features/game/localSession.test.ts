@@ -62,6 +62,17 @@ describe("localGamePhase", () => {
       true,
     ],
     [
+      "an abandoned match game",
+      applyGameCommand(
+        played(board({ bestOf: 3 })),
+        { type: "game.abandon" },
+        defaultCommandContext(asDeviceId("device")),
+      ),
+      "ended",
+      false,
+      true,
+    ],
+    [
       "a finished match game at the cap",
       ended(atGame(played(board({ bestOf: 3 })), 10)),
       "awaitingMatchResult",
@@ -97,6 +108,15 @@ describe("transitions", () => {
     expect(boardAfterEnd(finished(played(board({ bestOf: 3 }))))?.match?.gameNumber).toBe(2)
     expect(boardAfterEnd(finished(atGame(played(board({ bestOf: 3 })), 10)))).toBeUndefined()
     expect(repository.loadHistory()).toHaveLength(3)
+  })
+
+  it("archives a finished game once, even when End is retried", () => {
+    const repository = setup()
+    const game = played(board({ bestOf: 3 }))
+    const archive = jest.spyOn(repository, "archiveGame")
+    const ended = finishGame(game, adaWins(game), {}, repository)
+    expect(finishGame(ended, adaWins(game), {}, repository)).toBe(ended)
+    expect(archive).toHaveBeenCalledTimes(1)
   })
 
   it("holds a started game for Undo and drops an unplayed one", () => {

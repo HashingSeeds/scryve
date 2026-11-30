@@ -36,7 +36,9 @@ export type LocalGamePhase =
 export function localGamePhase(game: LocalGame): LocalGamePhase {
   const match = game.match?.result ? undefined : game.match
   if (game.status !== "active")
-    return match && !canContinueMatch(game) ? "awaitingMatchResult" : "ended"
+    return match && game.status === "finished" && !canContinueMatch(game)
+      ? "awaitingMatchResult"
+      : "ended"
   if (hasLocalGameStarted(game)) return "playing"
   return match && match.gameNumber > 1 ? "betweenMatchGames" : "setup"
 }
@@ -129,7 +131,8 @@ export function finishGame(
     { type: "game.finish", result },
     defaultCommandContext(repository.getDeviceId()),
   )
-  if (ended.status !== "active") repository.archiveGame(ended, endSource, ownerId)
+  // why: a retry after a failed later step gets the finished game back unchanged, and archiving it again would requeue its publish.
+  if (ended !== game && ended.status !== "active") repository.archiveGame(ended, endSource, ownerId)
   return ended
 }
 
