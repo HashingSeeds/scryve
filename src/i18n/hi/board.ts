@@ -261,6 +261,10 @@ export default {
   abandonedToast: {
     message: "गेम रद्द हुआ",
   },
+  standingToast: {
+    wins: "{{name}} जीते",
+    teamWins: "{{name}} जीते",
+  },
   saveFailed: {
     title: "यह गेम सेव नहीं हो सकता",
     message: "आप खेलना जारी रख सकते हैं, लेकिन बोर्ड छोड़ने या Scryve बंद करने पर गेम खो सकता है।",

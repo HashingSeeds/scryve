@@ -268,6 +268,10 @@ export default {
   abandonedToast: {
     message: "Partida anulada",
   },
+  standingToast: {
+    wins: "Victoria de {{name}}",
+    teamWins: "Victoria de {{name}}",
+  },
   saveFailed: {
     title: "No se puede guardar esta partida",
     message:

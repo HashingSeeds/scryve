@@ -278,6 +278,10 @@ export default {
   abandonedToast: {
     message: "تم إبطال المباراة",
   },
+  standingToast: {
+    wins: "الفوز: {{name}}",
+    teamWins: "الفوز: {{name}}",
+  },
   saveFailed: {
     title: "تعذّر حفظ هذه المباراة",
     message: "يمكنك متابعة اللعب، لكن قد تضيع المباراة عند مغادرة اللوحة أو إغلاق تطبيق Scryve.",

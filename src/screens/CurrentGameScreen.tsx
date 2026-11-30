@@ -83,7 +83,7 @@ import type { ThemedStyle } from "@/theme/types"
 import type { GameEndSource } from "@/utils/analytics"
 
 import { maxMulligans, mulliganHandSize } from "../../convex/lib/mulligans"
-import { outReason } from "../../convex/lib/outReason"
+import { outReason, standingWinners } from "../../convex/lib/outReason"
 import type { SystemId } from "../../convex/lib/systems"
 import { nextTurnSeat, sharesTurn, turnLead } from "../../convex/lib/turns"
 
@@ -192,6 +192,23 @@ export function CurrentGameScreen({
   const commanderLethal = playCommanderLethal(system, runtime.game.format)
   const commanderDamageEnabled = commanderLethal !== undefined
   const outState = useMemo(() => localOutState(runtime.game), [runtime.game])
+  const standing = runtime.game.status === "active" ? standingWinners(outState) : undefined
+  // why: a solo game, or one where nobody is out yet, has nobody to have beaten.
+  const lastStanding =
+    standing && standing.length < runtime.game.players.length
+      ? {
+          key: `${runtime.game.id}:${standing.join()}`,
+          message: translate(
+            standing.length > 1 ? "board:standingToast.teamWins" : "board:standingToast.wins",
+            {
+              name: teamName(runtime.game.players, runtime.game.turnGroups, standing[0]),
+            },
+          ),
+        }
+      : undefined
+  const [dismissedStanding, setDismissedStanding] = useState<string>()
+  // why: once the standing set moves, a later last seat is a new moment worth offering again.
+  if (dismissedStanding && dismissedStanding !== lastStanding?.key) setDismissedStanding(undefined)
   const sideboard = useMatchSideboard(runtime.game, { game: system, format: runtime.game.format })
   const sideboardFirst = sideboard?.canSwap ? sideboard : undefined
   const seatDeck = (playerId: PlayerId) => {
@@ -599,6 +616,18 @@ export function CurrentGameScreen({
                 actionTestID="game-abandoned-undo-button"
                 persistent
                 onAction={runtime.undoAbandon}
+              />
+            ) : lastStanding && lastStanding.key !== dismissedStanding ? (
+              <GameToast
+                key={lastStanding.key}
+                inline
+                message={lastStanding.message}
+                actionTx="board:menu.end"
+                testID="game-standing-toast"
+                actionTestID="game-standing-end-button"
+                persistent
+                onAction={() => setEndSource("standing_toast")}
+                onClose={() => setDismissedStanding(lastStanding.key)}
               />
             ) : null
           }

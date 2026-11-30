@@ -257,6 +257,10 @@ export default {
   abandonedToast: {
     message: "ゲームを中止しました",
   },
+  standingToast: {
+    wins: "{{name}}の勝ちです",
+    teamWins: "{{name}}の勝ちです",
+  },
   saveFailed: {
     title: "このゲームを保存できません",
     message:

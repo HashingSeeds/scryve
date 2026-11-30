@@ -321,6 +321,12 @@ const board = {
     // Shown after a game is thrown away without a result, next to an Undo button, until the next game is played.
     message: "Game abandoned",
   },
+  standingToast: {
+    // Shown on the board when every other seat is out. name is one player.
+    wins: "{{name}} wins",
+    // name is a team, like "Ada & Grace".
+    teamWins: "{{name}} win",
+  },
   saveFailed: {
     // Shown once when the device refuses to store the game, usually because storage is full.
     title: "Can't save this game",

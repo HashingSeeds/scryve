@@ -267,6 +267,10 @@ export default {
   abandonedToast: {
     message: "Partie terminée sans résultat",
   },
+  standingToast: {
+    wins: "Victoire : {{name}}",
+    teamWins: "Victoire : {{name}}",
+  },
   saveFailed: {
     title: "Impossible d’enregistrer cette partie",
     message:

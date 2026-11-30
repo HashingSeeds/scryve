@@ -195,6 +195,8 @@
   "savedToast.gameSaved": "3ac9634f75f4.db949da1e99b",
   "savedToast.summary": "8b12e5933bfa.345adf7ad4a2",
   "abandonedToast.message": "f37c183f485d.5635796778d8",
+  "standingToast.wins": "f05b82593088.960ec5f845e3",
+  "standingToast.teamWins": "ba2820b056c9.960ec5f845e3",
   "saveFailed.title": "d199333469b3.884399c956e1",
   "saveFailed.message": "35a4d197ba4e.e54fe13f5cba",
   "endGame.failed": "a0738350774b.7c34666040b8",
