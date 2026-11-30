@@ -1402,7 +1402,7 @@ describe("CurrentGameScreen mulligans", () => {
     expect(played.loadActiveGame()?.account?.mulligans).toBeUndefined()
   })
 
-  it("asks again when setup swaps the deck on the same game", () => {
+  it("asks again when setup swaps the deck, swaps it back, or moves the seat", () => {
     const repository = turnsOff()
     const initial = deckGame()
     const view = renderGame(initial, repository)
@@ -1420,6 +1420,29 @@ describe("CurrentGameScreen mulligans", () => {
       </ThemeProvider>,
     )
     expect(view.getByTestId("dice-seat-1")).toHaveTextContent(/^Keep 7\?/)
+    view.rerender(
+      <ThemeProvider initialContext="light">
+        <CurrentGameScreen
+          initialGame={{ ...initial, updatedAt: 3 }}
+          repository={repository}
+          onViewSummary={jest.fn()}
+        />
+      </ThemeProvider>,
+    )
+    expect(view.getByTestId("dice-seat-1")).toHaveTextContent(/^Keep 7\?/)
+
+    fireEvent.press(view.getByTestId("mulligan-skip"))
+    const moved = { ...initial.account!, mePlayerId: initial.players[1].id }
+    view.rerender(
+      <ThemeProvider initialContext="light">
+        <CurrentGameScreen
+          initialGame={{ ...initial, account: moved, updatedAt: 4 }}
+          repository={repository}
+          onViewSummary={jest.fn()}
+        />
+      </ThemeProvider>,
+    )
+    expect(view.getByTestId("dice-seat-2")).toHaveTextContent(/^Keep 7\?/)
   })
 
   it("waits for the first player roll before asking", () => {

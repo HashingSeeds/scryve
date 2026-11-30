@@ -157,12 +157,11 @@ export function CurrentGameScreen({
   const chessAppliedTo = useRef<string>(undefined)
   const [turnOpen, setTurnOpen] = useState(false)
   const [mulliganDraft, setMulliganDraft] = useState<{
-    gameId: string
-    deck?: string
     taken: number
     help: boolean
     skipped: boolean
   }>()
+  const [mulliganHand, setMulliganHand] = useState<string>()
   const [passUndo, setPassUndo] = useState<{ operationId: string; passerId: string }>()
   const [logOpen, setLogOpen] = useState(false)
   const [goingBack, setGoingBack] = useState<{ place: number; changes: number }>()
@@ -198,11 +197,7 @@ export function CurrentGameScreen({
         : undefined,
     ownerId,
     repository: turnsStore,
-    // why: a deck picked or cleared here starts a new hand, so a skipped or half-counted mulligan never carries over.
-    attachDeck: (...deck) => {
-      setMulliganDraft(undefined)
-      runtime.attachDeck(...deck)
-    },
+    attachDeck: runtime.attachDeck,
     onAddDeck,
   })
   const seatPanelFor = (player: GamePlayer): SeatPanelContent => ({
@@ -469,11 +464,20 @@ export function CurrentGameScreen({
 
   const handSize = mulliganHandSize(system)
   const { account } = runtime.game
-  const mulliganDeck = account?.deckVersionId ?? account?.deckKey
+  // why: another game, seat or deck is a new hand, so a skipped or half-counted mulligan never carries over, even when the deck swaps back.
+  const hand = [
+    runtime.game.id,
+    account?.mePlayerId,
+    account?.deckVersionId ?? account?.deckKey,
+  ].join(" ")
+  if (hand !== mulliganHand) {
+    setMulliganHand(hand)
+    setMulliganDraft(undefined)
+  }
   const mulligan =
-    mulliganDraft?.gameId === runtime.game.id && mulliganDraft.deck === mulliganDeck
+    hand === mulliganHand && mulliganDraft
       ? mulliganDraft
-      : { gameId: runtime.game.id, deck: mulliganDeck, taken: 0, help: false, skipped: false }
+      : { taken: 0, help: false, skipped: false }
   const mulliganSeat =
     handSize !== undefined &&
     account?.freeMulligans &&
