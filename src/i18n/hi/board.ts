@@ -256,7 +256,6 @@ export default {
   },
   savedToast: {
     gameSaved: "गेम सेव हो गया",
-    matchSaved: "मैच सेव हो गया",
     summary: "सारांश",
   },
   abandonedToast: {

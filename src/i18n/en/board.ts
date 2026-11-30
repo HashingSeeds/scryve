@@ -315,7 +315,6 @@ const board = {
   },
   savedToast: {
     gameSaved: "Game saved",
-    matchSaved: "Match saved",
     summary: "Summary",
   },
   abandonedToast: {

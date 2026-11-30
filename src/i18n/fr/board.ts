@@ -262,7 +262,6 @@ export default {
   },
   savedToast: {
     gameSaved: "Partie enregistrée",
-    matchSaved: "Match enregistré",
     summary: "Résumé",
   },
   abandonedToast: {
