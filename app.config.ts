@@ -121,9 +121,10 @@ function withLiquidGlassAlternateIcons(config: ExpoConfig, projectRoot: string):
 }
 
 /**
- * why: Auto Backup saves only the collection database (expo-sqlite's files/SQLite). Other app state stays
- * on the device: SDK sessions and secure-store's Keystore-bound values do not survive a restore, and
- * expo-updates' bundles in files/.expo-internal would pass the 25 MB quota, so Android would skip the backup.
+ * why: Auto Backup saves only the local card database (expo-sqlite's files/SQLite): the collection, guest
+ * decks and cached card details. Other app state stays on the device: SDK sessions and secure-store's
+ * Keystore-bound values do not survive a restore, and expo-updates' bundles in files/.expo-internal would
+ * pass the 25 MB quota, so Android would skip the backup.
  */
 function withAndroidBackupRules(config: ExpoConfig): ExpoConfig {
   const include = `<include domain="file" path="SQLite"/>`
