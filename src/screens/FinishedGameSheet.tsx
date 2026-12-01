@@ -91,14 +91,13 @@ export function FinishedGameSheet({
         onLayout={(event) => setHeaderHeight(event.nativeEvent.layout.height)}
         onPress={() => onExpandedChange(!expanded)}
       >
-        <View style={$grow}>
-          <Text preset="subheading" text={heading} />
-          {meta ? <Text size="xs" tone="dim" text={meta} /> : null}
-        </View>
+        <Text preset="subheading" text={heading} />
+        {meta ? <Text size="xs" tone="dim" text={meta} /> : null}
         <Icon
           icon="chevronDown"
           size={20}
           color={theme.colors.textDim}
+          containerStyle={$chevron}
           style={expanded ? undefined : $flipped}
         />
       </Pressable>
@@ -200,7 +199,9 @@ function SeatLine({ model, player }: { model: GameSummaryModel; player: SummaryP
         size={MARK_SIZE}
       />
       <Text size="sm" weight="medium" numberOfLines={1} style={$grow} text={player.name} />
-      {detail ? <Text size="xs" tone="dim" numberOfLines={1} text={detail} /> : null}
+      {detail ? (
+        <Text size="xs" tone="dim" numberOfLines={1} style={$shrink} text={detail} />
+      ) : null}
       {model.logged ? null : (
         <Text
           size="md"
@@ -250,13 +251,15 @@ function summaryLines(game: LocalGame, model: GameSummaryModel) {
 }
 
 const $grow: ViewStyle = { flex: 1, minWidth: 0 }
+const $shrink: TextStyle = { flexShrink: 1 }
 const $flipped = { transform: [{ rotate: "180deg" }] }
+// why: in a row beside the chevron, a hosted iOS sheet lays the result out on one line at large text sizes and it runs off the edge.
 const $header: ThemedStyle<ViewStyle> = ({ spacing }) => ({
-  flexDirection: "row",
-  alignItems: "center",
-  gap: spacing.sm,
+  justifyContent: "center",
   minHeight: 44,
+  paddingEnd: 20 + spacing.sm,
 })
+const $chevron: ViewStyle = { position: "absolute", end: 0, top: 12 }
 const $card: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   alignItems: "center",
   gap: spacing.sm,
