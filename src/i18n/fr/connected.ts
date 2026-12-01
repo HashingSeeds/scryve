@@ -506,8 +506,6 @@ export default {
     invitedBody: "Rejoignez vos amis grâce à cette invitation.",
     codeBody: "Saisissez le code de {{length}} caractères de l’hôte.",
     invalidInvite: "L’invitation est invalide, expirée ou révoquée",
-    localGameActive:
-      "Terminez ou abandonnez votre partie locale en cours avant de rejoindre une partie connectée.",
     invalidCode: "Saisissez un code d’invitation valide.",
     invalidManualCode: "Saisissez un code d’invitation valide de {{length}} caractères.",
     seatTaken: "Cette place vient d’être prise. Choisissez-en une autre.",

@@ -9,16 +9,16 @@ import {
   type PublishedGame,
 } from "@/features/connected/LocalGamePublishSource"
 import { LocalDeckChoicesSource, type DeckChoices } from "@/features/decks/LocalDeckChoicesSource"
+import { useFinishCurrentGame } from "@/features/game/FinishCurrentGame"
 import { startLocalGame } from "@/features/game/gameSetup"
 import { localGameRepository } from "@/features/game/localPersistence"
 import {
   blocksNewGame,
-  endGameFromSetup,
   endMatch,
   handOffActiveGame,
   localGamePhase,
 } from "@/features/game/localSession"
-import type { LocalGame, LocalGameResult, MatchSeatOutcome } from "@/features/game/types"
+import type { LocalGame, MatchSeatOutcome } from "@/features/game/types"
 import { lanPlayAvailable } from "@/features/lan/lanAvailability"
 import {
   NewGameScreen,
@@ -60,7 +60,12 @@ export function ReportLocalConnect({
 }
 
 export default function NewLocalGameRoute() {
-  const params = useLocalSearchParams<{ mode?: string; setup?: string; deckId?: string }>()
+  const params = useLocalSearchParams<{
+    mode?: string
+    setup?: string
+    deckId?: string
+    afterDiscard?: string
+  }>()
   const auth = useAuthAccess()
   const ownerId = auth.configured && auth.isSignedIn ? auth.userId : undefined
   const [mode, setMode] = useState<NewGameMode>(params.mode === "connected" ? "connected" : "local")
@@ -75,8 +80,17 @@ export default function NewLocalGameRoute() {
     return remembered === "none" ? undefined : (remembered ?? 0)
   })
   const [initialGame] = useState(activeGame ?? undefined)
-  // why: setup's Discard starts the next game itself, and that board keeps the Undo offer.
-  const discardedHere = useRef(false)
+  // why: the board that follows a Discard, here or on a deck page's Play, keeps the Undo offer.
+  const discardedHere = useRef(params.afterDiscard === "1")
+  // why: the flag is for the next board only, so a later reload of this URL (on web) must not carry it again.
+  useEffect(() => {
+    if (params.afterDiscard) router.setParams({ afterDiscard: undefined })
+  }, [params.afterDiscard])
+  // why: a match game settled before Keep playing has already changed storage, so setup re-reads on every answer.
+  const { finishCurrentThen, sheet } = useFinishCurrentGame({
+    ownerId,
+    onSettled: () => setActiveGame(localGameRepository.loadActiveGame()),
+  })
   useFocusEffect(
     useCallback(() => {
       setActiveGame(localGameRepository.loadActiveGame())
@@ -93,16 +107,8 @@ export default function NewLocalGameRoute() {
   function endSetupMatch(outcomes: MatchSeatOutcome[]) {
     if (!activeGame?.match) return
     endMatch(activeGame, activeGame.match.id, outcomes, { rematch: false })
-    setActiveGame(null)
-  }
-
-  function endLocal(result?: LocalGameResult) {
-    try {
-      endGameFromSetup(activeGame?.id, result, ownerId)
-    } catch (cause) {
-      setActiveGame(localGameRepository.loadActiveGame())
-      throw cause
-    }
+    // why: End match keeps a discarded match game's Undo, so the board Start opens next keeps it too.
+    if (localGameRepository.recentlyDiscarded()) discardedHere.current = true
     setActiveGame(null)
   }
 
@@ -128,11 +134,14 @@ export default function NewLocalGameRoute() {
         localMatchEnd={matchEndGame ? { game: matchEndGame, onEnd: endSetupMatch } : undefined}
         account={ownerId ? { ownerId, defaultMeSeat, decks } : undefined}
         onResumeLocal={() => goBack("/game/current")}
-        onEndLocal={endLocal}
-        onDiscardLocal={() => {
-          endLocal()
-          discardedHere.current = true
-        }}
+        finishCurrentThen={(next, keptPlaying) =>
+          finishCurrentThen((previous) => {
+            // why: End match settles with the match board "dropped" while a discard it kept is still held, so the flag follows the held discard, as setup's End match does.
+            if (previous)
+              discardedHere.current = localGameRepository.recentlyDiscarded() !== undefined
+            next()
+          }, keptPlaying)
+        }
         // why: Play opens plain /game/new before its stored-game state catches up, so a running game's edits must persist on every entry.
         onSavePlayers={
           blocking
@@ -174,6 +183,7 @@ export default function NewLocalGameRoute() {
           })
         }
       />
+      {sheet}
     </>
   )
 }

@@ -22,6 +22,7 @@ export function LocalGameEndDialog({
   game,
   origin,
   singleWinner = false,
+  beforeNewGame = false,
   onClose,
   onEnd,
   onDiscard,
@@ -29,6 +30,8 @@ export function LocalGameEndDialog({
   game: LocalGame
   origin?: DialogOrigin
   singleWinner?: boolean
+  /** why: asked before something new replaces this game, so closing keeps it in play. */
+  beforeNewGame?: boolean
   onClose: () => void
   onEnd: (result: LocalGameResult) => void
   onDiscard?: () => void
@@ -79,7 +82,10 @@ export function LocalGameEndDialog({
       dialogAccessibilityRole="alert"
     >
       <View style={themed($dialogHeader)}>
-        <Text tx="board:endGame.title" preset="subheading" />
+        <Text
+          tx={beforeNewGame ? "board:endGame.beforeNewTitle" : "board:endGame.title"}
+          preset="subheading"
+        />
         <Text tx="board:endGame.subtitle" size="xs" tone="dim" />
       </View>
       <ScrollView
@@ -140,7 +146,7 @@ export function LocalGameEndDialog({
       <View style={themed($dialogActions)}>
         <Button
           testID="cancel-end-game-button"
-          tx="common:cancel"
+          tx={beforeNewGame ? "board:endGame.keepPlaying" : "common:cancel"}
           style={themed($dialogAction)}
           onPress={onClose}
         />

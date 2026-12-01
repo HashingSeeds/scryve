@@ -1,5 +1,13 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react-native"
 
+import {
+  applyGameCommand,
+  asDeviceId,
+  createLocalGame,
+  defaultCommandContext,
+} from "@/features/game/domain"
+import { localGameRepository } from "@/features/game/localPersistence"
+import { boardAfterEnd, finishGame } from "@/features/game/localSession"
 import { ThemeProvider } from "@/theme/context"
 
 import { EventScreen } from "./EventScreen"
@@ -58,11 +66,13 @@ function source(eventView: EventView): EventSource {
   }
 }
 
+jest.mock("expo-router", () => ({ router: { push: jest.fn(), dismissTo: jest.fn() } }))
+
 // why: the row list draws nothing until it knows its size, which only a device's layout pass reports.
-function renderEvent(events: EventSource) {
+function renderEvent(events: EventSource, props: Partial<Parameters<typeof EventScreen>[0]> = {}) {
   const rendered = render(
     <ThemeProvider initialContext="dark">
-      <EventScreen source={events} onBack={jest.fn()} onRemoved={jest.fn()} />
+      <EventScreen source={events} onBack={jest.fn()} onRemoved={jest.fn()} {...props} />
     </ThemeProvider>,
   )
   const rows = screen.queryByTestId("event-rows")
@@ -200,5 +210,208 @@ describe("EventScreen", () => {
 
     expect(screen.queryByTestId("start-round-button")).toBeNull()
     expect(screen.getByTestId("finish-event-footer-button")).toBeEnabled()
+  })
+
+  describe("Start match over a local game", () => {
+    afterEach(() => {
+      localGameRepository.restoreDiscarded()
+      localGameRepository.clearActiveGame()
+    })
+
+    function saveGame(played: boolean) {
+      const fresh = createLocalGame({
+        startingLife: 20,
+        players: [
+          { name: "Sam", color: "#000" },
+          { name: "Lee", color: "#111" },
+        ],
+      })
+      const game = played
+        ? applyGameCommand(
+            fresh,
+            { type: "life.change", playerId: fresh.players[0].id, delta: -1 },
+            defaultCommandContext(asDeviceId("device")),
+          )
+        : fresh
+      localGameRepository.saveActiveGame(game)
+      return game
+    }
+
+    it("asks about a game in play, keeps it on Keep playing, and starts the match after Discard", () => {
+      const game = saveGame(true)
+      const onStartMatch = jest.fn(() => true)
+      renderEvent(source(view()), { onStartMatch })
+
+      fireEvent.press(screen.getByTestId("start-match-button"))
+      expect(screen.getByText("Finish current game?")).toBeTruthy()
+      fireEvent.press(screen.getByText("Keep playing"))
+      expect(screen.queryByTestId("end-game-dialog")).toBeNull()
+      expect(localGameRepository.loadActiveGame()?.id).toBe(game.id)
+      expect(onStartMatch).not.toHaveBeenCalled()
+
+      fireEvent.press(screen.getByTestId("start-match-button"))
+      fireEvent.press(screen.getByTestId("discard-game-button"))
+      expect(onStartMatch).toHaveBeenCalledWith(
+        expect.objectContaining({ id: "e1" }),
+        openTable,
+        expect.objectContaining({ how: "discarded" }),
+      )
+      expect(localGameRepository.loadHistory()[0]).toMatchObject({
+        id: game.id,
+        status: "abandoned",
+      })
+    })
+
+    it("starts the match straight over an unplayed board", () => {
+      saveGame(false)
+      const onStartMatch = jest.fn(() => true)
+      renderEvent(source(view()), { onStartMatch })
+
+      fireEvent.press(screen.getByTestId("start-match-button"))
+      expect(screen.queryByTestId("end-game-dialog")).toBeNull()
+      expect(onStartMatch).toHaveBeenCalledWith(
+        expect.objectContaining({ id: "e1" }),
+        openTable,
+        undefined,
+      )
+    })
+
+    it("tells the player when a game still holds the board after all", () => {
+      saveGame(false)
+      renderEvent(source(view()), { onStartMatch: () => false })
+
+      fireEvent.press(screen.getByTestId("start-match-button"))
+      expect(
+        screen.getByText(
+          "A game is still in play on this device. Finish it, then start the match.",
+        ),
+      ).toBeTruthy()
+    })
+
+    it("files a game nobody claimed under the signed-in owner when Finish settles it", () => {
+      const fresh = createLocalGame({
+        startingLife: 40,
+        system: "mtg",
+        format: "commander",
+        players: [
+          { name: "Sam", color: "#000" },
+          { name: "Lee", color: "#111" },
+        ],
+      })
+      localGameRepository.saveActiveGame({
+        ...fresh,
+        players: fresh.players.map((player, seat) => (seat ? player : { ...player, life: 31 })),
+      })
+      renderEvent(source(view()), { ownerId: "owner-1", onStartMatch: () => true })
+
+      fireEvent.press(screen.getByTestId("start-match-button"))
+      fireEvent.press(screen.getByTestId("end-game-winner-1"))
+      fireEvent.press(screen.getByTestId("confirm-end-game-button"))
+      expect(localGameRepository.loadHistory()[0]).toMatchObject({
+        id: fresh.id,
+        account: { ownerId: "owner-1" },
+      })
+    })
+
+    it("closes the question without settling the game when the table's result comes in", () => {
+      const game = saveGame(true)
+      const onStartMatch = jest.fn(() => true)
+      const events = source(view())
+      const rendered = renderEvent(events, { onStartMatch })
+
+      fireEvent.press(screen.getByTestId("start-match-button"))
+      expect(screen.getByTestId("end-game-dialog")).toBeTruthy()
+      const reported = view({
+        tables: [
+          {
+            ...openTable,
+            status: "confirmed",
+            result: { kind: "match", gamesWon: [2, 0], gamesDrawn: 0 },
+          },
+        ],
+      })
+      rendered.rerender(
+        <ThemeProvider initialContext="dark">
+          <EventScreen
+            source={{ ...events, view: reported }}
+            onBack={jest.fn()}
+            onRemoved={jest.fn()}
+            onStartMatch={onStartMatch}
+          />
+        </ThemeProvider>,
+      )
+      expect(screen.queryByTestId("end-game-dialog")).toBeNull()
+      expect(localGameRepository.loadActiveGame()?.id).toBe(game.id)
+      expect(onStartMatch).not.toHaveBeenCalled()
+    })
+
+    it("hands a match game discarded before End match to the event match for Undo", () => {
+      const first = createLocalGame({
+        startingLife: 20,
+        players: [
+          { name: "Sam", color: "#000" },
+          { name: "Lee", color: "#111" },
+        ],
+        match: { bestOf: 3 },
+      })
+      const done = finishGame(
+        applyGameCommand(
+          first,
+          { type: "life.change", playerId: first.players[0].id, delta: -1 },
+          defaultCommandContext(asDeviceId("device")),
+        ),
+        { kind: "win", winnerPlayerIds: [first.players[0].id] },
+        {},
+      )
+      const second = boardAfterEnd(done)!
+      localGameRepository.saveActiveGame(
+        applyGameCommand(
+          second,
+          { type: "life.change", playerId: second.players[0].id, delta: -1 },
+          defaultCommandContext(asDeviceId("device")),
+        ),
+      )
+      const onStartMatch = jest.fn(() => true)
+      renderEvent(source(view()), { onStartMatch })
+
+      fireEvent.press(screen.getByTestId("start-match-button"))
+      fireEvent.press(screen.getByTestId("discard-game-button"))
+      fireEvent.press(screen.getByTestId("confirm-end-match-button"))
+      expect(onStartMatch).toHaveBeenCalledWith(
+        expect.objectContaining({ id: "e1" }),
+        openTable,
+        expect.objectContaining({
+          how: "discarded",
+          game: expect.objectContaining({ id: second.id }),
+        }),
+      )
+      expect(localGameRepository.recentlyDiscarded()?.id).toBe(second.id)
+    })
+
+    it("starts the match from the event as it is when the player answers", () => {
+      saveGame(true)
+      const onStartMatch = jest.fn(() => true)
+      const events = source(view())
+      const rendered = renderEvent(events, { onStartMatch })
+
+      fireEvent.press(screen.getByTestId("start-match-button"))
+      const later = view({ clock: { startedAt: 1_000, durationMs: 37 * 60_000 } })
+      rendered.rerender(
+        <ThemeProvider initialContext="dark">
+          <EventScreen
+            source={{ ...events, view: later }}
+            onBack={jest.fn()}
+            onRemoved={jest.fn()}
+            onStartMatch={onStartMatch}
+          />
+        </ThemeProvider>,
+      )
+      fireEvent.press(screen.getByTestId("discard-game-button"))
+      expect(onStartMatch).toHaveBeenCalledWith(
+        expect.objectContaining({ clock: { startedAt: 1_000, durationMs: 37 * 60_000 } }),
+        openTable,
+        expect.objectContaining({ how: "discarded" }),
+      )
+    })
   })
 })

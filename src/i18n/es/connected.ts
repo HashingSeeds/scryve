@@ -498,8 +498,6 @@ export default {
     invitedBody: "Únete a tus amigos con esta invitación.",
     codeBody: "Escribe el código de {{length}} caracteres del anfitrión.",
     invalidInvite: "La invitación no es válida, caducó o fue revocada",
-    localGameActive:
-      "Termina o anula tu partida local activa antes de unirte a una partida conectada.",
     invalidCode: "Escribe un código de invitación válido.",
     invalidManualCode: "Escribe un código de invitación válido de {{length}} caracteres.",
     seatTaken: "Ese asiento acaba de ocuparse. Elige otro asiento.",

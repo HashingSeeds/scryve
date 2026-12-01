@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useReducer, useRef, useState } from "react"
+import { useEffect, useEffectEvent, useMemo, useReducer, useRef, useState } from "react"
 import type { GestureResponderEvent, TextStyle, ViewStyle } from "react-native"
 import { Platform, TouchableOpacity, useWindowDimensions, View } from "react-native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
@@ -33,9 +33,9 @@ import {
   validatePlayerNames,
   validateStartingLife,
 } from "@/features/game/domain"
+import type { FinishCurrentThen } from "@/features/game/FinishCurrentGame"
 import { useFirstPlayerMode, useFreeMulligans } from "@/features/game/FirstPlayerChoice"
 import { gameTypeId, newGameTabs, type GameTab, type GameType } from "@/features/game/gameTypes"
-import { LocalGameEndDialog } from "@/features/game/LocalGameEndDialog"
 import { LocalMatchEndDialog } from "@/features/game/LocalMatchEndDialog"
 import {
   localGameRepository,
@@ -54,13 +54,7 @@ import { counterValueLabel, NO_PLAY_SYSTEM, type PlaySystemId } from "@/features
 import type { ConnectedSetup, RecentSetup } from "@/features/game/recentSetups"
 import { type RoundClockSetup } from "@/features/game/roundClock"
 import { teamColors } from "@/features/game/teams"
-import type {
-  LocalGame,
-  LocalGameResult,
-  MatchSeatOutcome,
-  NewPlayerInput,
-  PlayerId,
-} from "@/features/game/types"
+import type { LocalGame, MatchSeatOutcome, NewPlayerInput, PlayerId } from "@/features/game/types"
 import type { LanSetup } from "@/features/lan/lanGame"
 import {
   allDeckChoices,
@@ -147,8 +141,8 @@ export interface NewGameScreenProps {
   localGame?: LocalGame
   account?: LocalAccountSetup
   onResumeLocal?: () => void
-  onEndLocal?: (result: LocalGameResult) => void
-  onDiscardLocal?: () => void
+  /** why: asks to finish a local game in play, or end a match, before starting or hosting anything new. */
+  finishCurrentThen?: FinishCurrentThen
   onSavePlayers?: (players: NewPlayerInput[], account?: LocalGameAccountInput) => void
   onJoin?: () => void
   onResumeConnected?: (game: ResumableGame) => void
@@ -221,8 +215,7 @@ function NewGameForm({
   localGame,
   account,
   onResumeLocal,
-  onEndLocal,
-  onDiscardLocal,
+  finishCurrentThen = (next) => next(),
   onSavePlayers,
   onJoin,
   onResumeConnected,
@@ -317,8 +310,8 @@ function NewGameForm({
   const draftChanged = (from: typeof optionsDraft) =>
     NEW_GAME_FIELDS.some((field) => from[field] !== optionsDraft[field])
   const optionsOpenedWith = useRef(optionsDraft)
-  // why: iOS drops a modal presented while another dismisses, so the end prompt waits for the options sheet to close. Closing the prompt keeps the staged setup for the next New game.
-  const [ending, setEnding] = useState<{ afterSheet?: boolean }>()
+  // why: a type or option change asks once the form shows it, and on iOS once the options sheet has closed, since iOS drops a modal presented while another dismisses. Keep playing keeps the staged setup for the next New game.
+  const [startingOver, setStartingOver] = useState<{ afterSheet?: boolean }>()
   const preparing = cloudMode && Boolean(connected?.status) && !connected?.ready
   const [showPreparation, setShowPreparation] = useState(false)
   useEffect(() => {
@@ -423,12 +416,12 @@ function NewGameForm({
       : localReady && !localGame
   const busy = pinning || (cloudMode && Boolean(connected?.busy))
   const connectedGames = connected?.activeGames ?? []
-  const localGameBlocksStart = Boolean(localGame)
+  // why: hosting or joining asks about the local game on press, so only local setup is held by it.
+  const blockingLocal = connectedMode ? undefined : localGame
+  const localGameBlocksStart = Boolean(blockingLocal)
   // why: a running match keeps its seats and decks until End match, read from the live game rather than the one setup opened on.
-  const matchBlocks = Boolean(localGame && isMatchInProgress(localGame))
-  const changeEndsGame =
-    !connectedMode && localGameBlocksStart && !matchBlocks && Boolean(onEndLocal)
-  const matchLocksSetup = !connectedMode && matchBlocks
+  const matchBlocks = Boolean(blockingLocal && isMatchInProgress(blockingLocal))
+  const changeEndsGame = localGameBlocksStart && !matchBlocks
   const [endingMatch, setEndingMatch] = useState(false)
   const connectedBlocksLocal =
     !connectedMode && Boolean(connected?.ready) && connectedGames.length > 0
@@ -475,12 +468,18 @@ function NewGameForm({
           ? translate("play:newGame.gamesInProgress")
           : ""
 
-  async function submit() {
+  function submit() {
     if (!valid || busy || pinningRef.current) return
     if (cloudMode && connected?.access) {
       connected.access.request()
       return
     }
+    // why: nearby hosting asks on the lobby screen once local network access is known, so a player who denied it never loses their game for a lobby that can't open.
+    if (nearbyMode) startNew()
+    else finishCurrentThen(startNew)
+  }
+
+  function startNew() {
     const pregameSetup = {
       ...(firstPlayerMode === "off" ? {} : { firstPlayerMode }),
       ...(connectedMulligans ? { freeMulligans } : {}),
@@ -503,7 +502,7 @@ function NewGameForm({
         ...(matchBestOf ? { matchBestOf } : {}),
         ...pregameSetup,
       })
-    else await startLocal()
+    else void startLocal()
   }
 
   async function startLocal() {
@@ -545,15 +544,19 @@ function NewGameForm({
     }
   }
 
-  function endThenStart(end: () => void) {
-    if (!connectedMode && !localReady)
-      throw new Error(nameValidation.errors.find(Boolean) ?? translate("board:endGame.failed"))
-    end()
-    setEnding(undefined)
-    if (connectedMode) return
-    setEdited(true)
-    void startLocal()
+  function startOver() {
+    if (!localReady) return
+    finishCurrentThen(() => {
+      setEdited(true)
+      void startLocal()
+    })
   }
+  const askToStartOver = useEffectEvent(startOver)
+  useEffect(() => {
+    if (!startingOver || startingOver.afterSheet) return
+    setStartingOver(undefined)
+    askToStartOver()
+  }, [startingOver])
 
   function openOptions() {
     optionsOpenedWith.current = optionsDraft
@@ -564,14 +567,14 @@ function NewGameForm({
     setOptionsOpen(false)
     const before = optionsOpenedWith.current
     if (!draftChanged(before)) return
-    if (changeEndsGame) setEnding({ afterSheet: Platform.OS === "ios" })
+    if (changeEndsGame) setStartingOver({ afterSheet: Platform.OS === "ios" })
     else setEdited(true)
   }
 
   function pickGameType(type: GameType) {
     if (type.id === selectedTypeId) return
     chooseGameType(type)
-    if (changeEndsGame) setEnding({})
+    if (changeEndsGame) setStartingOver({})
     else setEdited(true)
   }
 
@@ -704,7 +707,8 @@ function NewGameForm({
   })
   const backStarts = !connectedMode && !gameBlocksStart && edited && localReady && !busy
   function back() {
-    if (backStarts) void startLocal()
+    // why: Keep playing on Back still leaves setup, or a match waiting for End match would ask on every Back.
+    if (backStarts) finishCurrentThen(() => void startLocal(), resume ?? onBack)
     else (resume ?? onBack)()
   }
   useCloseOnBack(backStarts, back)
@@ -831,9 +835,9 @@ function NewGameForm({
           <GameSetupFields
             draft={draft}
             setup={setup}
-            tabs={matchLocksSetup ? tabsLockedTo(gameTabs, selectedTypeId) : gameTabs}
+            tabs={matchBlocks ? tabsLockedTo(gameTabs, selectedTypeId) : gameTabs}
             connected={connectedMode}
-            lockedSummary={matchLocksSetup ? setupSummary : undefined}
+            lockedSummary={matchBlocks ? setupSummary : undefined}
             optionsSummary={optionsSummary}
             seatNames={seatNames}
             mulligans={
@@ -954,9 +958,7 @@ function NewGameForm({
                       ? translate("play:newGame.continueMatch")
                       : changeEndsGame
                         ? translate("play:newGame.newTitle")
-                        : localGameBlocksStart
-                          ? translate("play:newGame.finishCurrentGame")
-                          : translate("play:newGame.endCurrentGame")
+                        : translate("play:newGame.endCurrentGame")
                     : nearbyMode
                       ? translate("play:newGame.hostLobby")
                       : connectedMode
@@ -976,7 +978,7 @@ function NewGameForm({
                   localGameBlocksStart
                     ? matchBlocks
                       ? !onResumeLocal
-                      : !onEndLocal || Boolean(localConnect?.busy)
+                      : !localReady || Boolean(localConnect?.busy)
                     : hostedGame
                       ? !connected?.ready || busy
                       : connectedBlocksLocal
@@ -1000,7 +1002,7 @@ function NewGameForm({
                   localGameBlocksStart
                     ? matchBlocks
                       ? onResumeLocal
-                      : () => setEnding({})
+                      : startOver
                     : hostedGame
                       ? () => setGameToExit(hostedGame)
                       : singleBlockingConnected
@@ -1087,7 +1089,7 @@ function NewGameForm({
         visible={optionsOpen}
         onClose={closeOptions}
         onDismissed={() =>
-          setEnding((current) =>
+          setStartingOver((current) =>
             current?.afterSheet ? { ...current, afterSheet: false } : current,
           )
         }
@@ -1220,14 +1222,6 @@ function NewGameForm({
             localMatchEnd.onEnd(outcomes)
             setEndingMatch(false)
           }}
-        />
-      ) : null}
-      {ending && !ending.afterSheet && localGame && onEndLocal && !matchBlocks ? (
-        <LocalGameEndDialog
-          game={localGame}
-          onClose={() => setEnding(undefined)}
-          onEnd={(result) => endThenStart(() => onEndLocal(result))}
-          onDiscard={onDiscardLocal ? () => endThenStart(onDiscardLocal) : undefined}
         />
       ) : null}
     </View>

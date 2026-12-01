@@ -6,6 +6,9 @@ import NearbyEventRoute from "./NearbyEventRoute"
 
 jest.mock("expo-router", () => ({ Redirect: () => null, router: {} }))
 jest.mock("@/features/events/EventScreen", () => ({ EventScreen: () => null }))
+jest.mock("@/features/auth/AuthContext", () => ({
+  useAuthAccess: () => ({ configured: false, isSignedIn: false }),
+}))
 jest.mock("@/features/events/nearby/useNearbyEventSource", () => ({
   useClientEventSource: () => ({}),
 }))

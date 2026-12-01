@@ -947,6 +947,28 @@ export const claimNearbySeat = mutationHandler({
  * to choose; a lobby creates seats on claim and answers with an empty list, which the
  * join screen reads as "nothing to choose" and claims straight away.
  */
+/**
+ * why: matches claimSeat's game_full, which exempts a seat the caller already holds: in a
+ * started (imported) game any seat of theirs, in a lobby the one on this device. A lookup
+ * without a device (installed clients) exempts any seat of theirs, so it never refuses a
+ * claim that would succeed.
+ */
+function isFullFor(
+  game: Doc<"games">,
+  players: readonly Doc<"gamePlayers">[],
+  userId: Id<"users">,
+  deviceId: string | undefined,
+) {
+  const mine = players.filter((player) => player.userId === userId)
+  if (game.status === "active")
+    return mine.length === 0 && players.every((player) => player.userId !== undefined)
+  if (mine.some((player) => deviceId === undefined || player.deviceId === deviceId)) return false
+  const occupied = new Set(players.map((player) => player.seat))
+  return Array.from({ length: game.playerCount }, (_, index) => index + 1).every((seat) =>
+    occupied.has(seat),
+  )
+}
+
 export const claimableSeats = mutationHandler({
   args: {
     token: v.optional(v.string()),
@@ -954,10 +976,12 @@ export const claimableSeats = mutationHandler({
     systems: v.optional(v.array(v.string())),
     variants: v.optional(v.array(v.string())),
     maxSeats: v.optional(v.number()),
+    deviceId: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     const user = await requireUser(ctx)
     const clerkUserId = String(user.clerkUserId)
+    if (args.deviceId) assertDeviceId(args.deviceId)
     /* why: lookups reveal whether a code is live, so they stop once wrong codes or claims spent the join budget. */
     const joins = await joinAttemptsFor(ctx, clerkUserId)
     if (
@@ -985,6 +1009,9 @@ export const claimableSeats = mutationHandler({
           message: "You cannot join a game with a player you blocked or who blocked you",
         })
     }
+    /* why: a full game says so before the client asks to finish its local game, with the error claimSeat throws, which installed clients already show. */
+    if (isFullFor(game, players, user._id, args.deviceId))
+      throw new ConvexError({ code: "game_full", message: "Lobby is full" })
     return {
       publicId: game.publicId,
       mode: game.mode,

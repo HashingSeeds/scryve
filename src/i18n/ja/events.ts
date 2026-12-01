@@ -20,6 +20,8 @@ export default {
     resultConfirmed: "この結果はすでに承認されています。変更は主催者に依頼してください。",
     nothingToConfirm: "結果が変更されました。もう一度確認してください。",
     rateLimited: "試行回数が多すぎます。1分ほど待ってからもう一度お試しください。",
+    localGameInPlay:
+      "このデバイスでゲームが進行中です。ゲームを終了してから、マッチを開始してください。",
   },
   signIn: "イベントを開催・参加するにはサインインしてください",
   notFound: "このイベントは存在しません",
@@ -121,11 +123,6 @@ export default {
   confirm: "結果を承認",
   waitingForConfirm_other: "他のプレイヤーの承認を待っています",
   startMatch: "マッチを開始",
-  replaceGame: {
-    title: "現在のゲームを終了しますか？",
-    message: "結果なしで終了し、このマッチを開始します。",
-    confirm: "マッチを開始",
-  },
   result: {
     title: "卓{{table}}の結果",
     drawnGames: "引き分けのゲーム",

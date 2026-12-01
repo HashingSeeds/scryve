@@ -1,3 +1,5 @@
+import { router } from "expo-router"
+
 import {
   applyGameCommand,
   asDeviceId,
@@ -5,9 +7,10 @@ import {
   defaultCommandContext,
 } from "@/features/game/domain"
 import { localGameRepository } from "@/features/game/localPersistence"
+import { settleGame } from "@/features/game/localSession"
 
 import type { EventTableView, EventView } from "./eventSource"
-import { startEventMatch } from "./startEventMatch"
+import { resumeEventMatch, startEventMatch } from "./startEventMatch"
 
 jest.mock("expo-router", () => ({ router: { push: jest.fn(), dismissTo: jest.fn() } }))
 
@@ -48,7 +51,7 @@ afterEach(() => {
   localGameRepository.clearActiveGame()
 })
 
-it("files the game an event match replaces as unfinished and keeps it for Undo on the match board", () => {
+it("keeps a game discarded for an event match for Undo on the match board", () => {
   const fresh = createLocalGame({
     startingLife: 20,
     players: [
@@ -62,8 +65,9 @@ it("files the game an event match replaces as unfinished and keeps it for Undo o
     defaultCommandContext(asDeviceId("device")),
   )
   localGameRepository.saveActiveGame(running)
+  const previous = settleGame(running.id, undefined, { endSource: "event_match" })
 
-  expect(startEventMatch(view, table, true, undefined)).toBe(true)
+  startEventMatch(view, table, undefined, previous)
   expect(localGameRepository.loadActiveGame()?.players.map(({ name }) => name)).toEqual([
     "Ada",
     "Grace",
@@ -73,4 +77,29 @@ it("files the game an event match replaces as unfinished and keeps it for Undo o
     status: "abandoned",
   })
   expect(localGameRepository.recentlyDiscarded()?.id).toBe(running.id)
+})
+
+it("resumes the event match already on the board instead of asking about it", () => {
+  expect(resumeEventMatch(view, table)).toBe(false)
+  startEventMatch(view, table, undefined)
+  expect(resumeEventMatch(view, table)).toBe(true)
+  expect(router.push).toHaveBeenCalledWith("/game/current")
+})
+
+it("reports a start a game in play still blocks", () => {
+  const fresh = createLocalGame({
+    startingLife: 20,
+    players: [
+      { name: "Sam", color: "#000" },
+      { name: "Lee", color: "#111" },
+    ],
+  })
+  const running = applyGameCommand(
+    fresh,
+    { type: "life.change", playerId: fresh.players[0].id, delta: -1 },
+    defaultCommandContext(asDeviceId("device")),
+  )
+  localGameRepository.saveActiveGame(running)
+  expect(startEventMatch(view, table, undefined)).toBe(false)
+  expect(localGameRepository.loadActiveGame()?.id).toBe(running.id)
 })

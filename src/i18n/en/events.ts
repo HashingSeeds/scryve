@@ -22,6 +22,8 @@ const events = {
     resultConfirmed: "That result was already confirmed. Ask the organizer to change it.",
     nothingToConfirm: "That result changed. Check it again.",
     rateLimited: "Too many tries. Wait a minute and try again.",
+    // Shown when Start match can't replace the local game on this device's board.
+    localGameInPlay: "A game is still in play on this device. Finish it, then start the match.",
   },
   signIn: "Sign in to run or join events",
   notFound: "This event no longer exists",
@@ -155,11 +157,6 @@ const events = {
   // ja: Agreeing to the report is 承認: 他のプレイヤーの承認を待っています.
   waitingForConfirm_other: "Waiting for another player to confirm",
   startMatch: "Start match",
-  replaceGame: {
-    title: "End your current game?",
-    message: "It ends without a result, then this match starts.",
-    confirm: "Start match",
-  },
   result: {
     title: "Table {{table}} result",
     // Games in this match that ended in a draw.

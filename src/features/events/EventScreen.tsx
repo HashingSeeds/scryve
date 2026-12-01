@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import type { TextStyle } from "react-native"
 import { TouchableOpacity, View } from "react-native"
 
@@ -19,6 +19,8 @@ import type { CloudAccess } from "@/features/auth/CloudScreen"
 import { readPublicCloudConfig } from "@/features/auth/config"
 import { InviteCard } from "@/features/connected/InviteCard"
 import { eventDisplayUrl } from "@/features/eventDisplay/display"
+import { useFinishCurrentGame } from "@/features/game/FinishCurrentGame"
+import type { PreviousGame } from "@/features/game/localSession"
 import { formatList, formatRatio, formatRecord, joinParts } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
@@ -44,6 +46,7 @@ import {
 } from "./eventLogic"
 import type { EventPlayer, EventSource, EventTableView, EventView } from "./eventSource"
 import { ResultDialog } from "./ResultDialog"
+import { resumeEventMatch } from "./startEventMatch"
 import {
   MAX_ROUND_MINUTES,
   MIN_ROUND_MINUTES,
@@ -56,7 +59,7 @@ import { suggestedSwissRounds } from "../../../convex/lib/events/pairing"
 
 const TABS = ["round", "players", "standings"] as const
 type Tab = (typeof TABS)[number]
-type Confirming = "finish" | "remove" | "drop" | "replaceGame"
+type Confirming = "finish" | "remove" | "drop"
 type EventRow =
   | { readonly kind: "table"; readonly table: EventTableView }
   | { readonly kind: "player"; readonly player: EventPlayer }
@@ -118,6 +121,7 @@ function blockerText(blocker: RoundBlocker) {
 
 export function EventScreen({
   access,
+  ownerId = access?.ownerId,
   source,
   onBack,
   onRemoved,
@@ -126,10 +130,13 @@ export function EventScreen({
   showStoreScreen = true,
 }: {
   access?: CloudAccess
+  /** why: nearby events run without cloud access, yet a game finished before their match still belongs to whoever is signed in. */
+  ownerId?: string
   source: EventSource
   onBack: () => void
   onRemoved: () => void
-  onStartMatch?: (view: EventView, table: EventTableView, replace: boolean) => boolean
+  /** why: called once any local game in play has been settled. */
+  onStartMatch?: (view: EventView, table: EventTableView, previous?: PreviousGame) => boolean
   notice?: string
   showStoreScreen?: boolean
 }) {
@@ -141,7 +148,25 @@ export function EventScreen({
   const [dialog, setDialog] = useState<"actions" | Confirming>()
   const dialogs = useSheetPresence(dialog, (shown) => shown === "actions")
   const confirming = dialogs.shown === "actions" ? undefined : dialogs.shown
-  const [matchTable, setMatchTable] = useState<EventTableView>()
+  const {
+    finishCurrentThen,
+    keepPlaying,
+    sheet: finishCurrentSheet,
+  } = useFinishCurrentGame({ ownerId, endSource: "event_match" })
+  // why: the player may answer the question minutes later, so the match starts from the event as it is then (its clock, its table).
+  const liveView = useRef(view)
+  useEffect(() => {
+    liveView.current = view
+  })
+  // why: a result reported while the question is open means that match is over, so the question closes before it settles the local game for it.
+  const [startingTableId, setStartingTableId] = useState<string>()
+  const startingTable = view?.tables.find(({ id }) => id === startingTableId)
+  const tableStillOpen = view?.status === "active" && startingTable?.result === null
+  useEffect(() => {
+    if (!startingTableId || tableStillOpen) return
+    setStartingTableId(undefined)
+    keepPlaying()
+  }, [startingTableId, tableStillOpen, keepPlaying])
   // why: during registration the organizer's work (the join code, guests) is on Players.
   const tab =
     chosenTab ?? (view?.isOrganizer && view.status === "registration" ? "players" : "round")
@@ -241,11 +266,6 @@ export function EventScreen({
 
   async function confirmAction() {
     if (!view || !confirming) return
-    if (confirming === "replaceGame") {
-      setDialog(undefined)
-      if (matchTable) onStartMatch?.(view, matchTable, true)
-      return
-    }
     const done = await command.run(async () => {
       if (confirming === "finish") await source.finish()
       else if (confirming === "remove") await source.remove()
@@ -319,9 +339,16 @@ export function EventScreen({
               onStartMatch={
                 onStartMatch &&
                 ((table) => {
-                  if (onStartMatch(view, table, false)) return
-                  setMatchTable(table)
-                  setDialog("replaceGame")
+                  if (resumeEventMatch(view, table)) return
+                  setStartingTableId(table.id)
+                  finishCurrentThen((previous) => {
+                    setStartingTableId(undefined)
+                    command.setError(undefined)
+                    const live = liveView.current
+                    const liveTable = live?.tables.find(({ id }) => id === table.id)
+                    if (live && liveTable && !onStartMatch(live, liveTable, previous))
+                      command.setError(translate("events:errors.localGameInPlay"))
+                  })
                 })
               }
             />
@@ -363,13 +390,14 @@ export function EventScreen({
             title={translate(`events:${confirming ?? "finish"}.title`)}
             message={translate(`events:${confirming ?? "finish"}.message`)}
             confirmText={translate(`events:${confirming ?? "finish"}.confirm`)}
-            destructive={confirming !== "finish" && confirming !== "replaceGame"}
+            destructive={confirming !== "finish"}
             busy={command.busy}
             confirmTestID="event-confirm-button"
             backdropAccessibilityLabel={translate("common:cancel")}
             onConfirm={() => void confirmAction()}
             onClose={() => setDialog(undefined)}
           />
+          {finishCurrentSheet}
         </>
       ) : null}
     </EventFrame>

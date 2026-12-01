@@ -570,7 +570,6 @@ const connected = {
     codeBody: "Enter the host's {{length}}-character code.",
     // es: Same text as errors:invalidInvite; use caducar: "La invitación no es válida, caducó o fue revocada".
     invalidInvite: "Invite is invalid, expired, or revoked",
-    localGameActive: "Finish or abandon your active local game before joining a connected game.",
     invalidCode: "Enter a valid invitation code.",
     invalidManualCode: "Enter a valid {{length}}-character invitation code.",
     seatTaken: "That seat was just taken. Pick another seat.",

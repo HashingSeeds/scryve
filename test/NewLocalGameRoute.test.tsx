@@ -9,13 +9,15 @@ import {
   defaultCommandContext,
 } from "@/features/game/domain"
 import { LOCAL_KEYS, localGameRepository } from "@/features/game/localPersistence"
+import { boardAfterEnd, discardMatchGame, finishGame } from "@/features/game/localSession"
 import { ThemeProvider } from "@/theme/context"
 import * as analytics from "@/utils/analytics"
 import { storage } from "@/utils/storage"
 
+import { MAX_GAMES_PER_MATCH } from "../convex/lib/matchResults"
 import NewLocalGameRoute from "../src/app/game/new"
 
-let mockSearchParams: { mode?: string; setup?: string } = {}
+let mockSearchParams: { mode?: string; setup?: string; afterDiscard?: string } = {}
 let mockConnectedFeed: Record<string, unknown> = {}
 let mockLocalConnectFeed: Record<string, unknown> = {}
 const mockPublish = jest.fn()
@@ -47,6 +49,7 @@ jest.mock("expo-router", () => ({
     dismissTo: jest.fn(),
     push: jest.fn(),
     replace: jest.fn(),
+    setParams: jest.fn(),
   },
   useLocalSearchParams: () => mockSearchParams,
   useFocusEffect: (effect: () => void) => {
@@ -105,6 +108,7 @@ describe("new local game route", () => {
   afterEach(() => {
     localGameRepository.restoreDiscarded()
     localGameRepository.clearActiveGame()
+    localGameRepository.savePendingMatchEnd(undefined)
   })
 
   it("opens on the newest setup for the tab and swaps in the other tab's, so Start replays it", () => {
@@ -295,6 +299,186 @@ describe("new local game route", () => {
       match: { result: { outcomes: ["win", "loss"] } },
     })
     expect(view.getByTestId("start-game-button")).toBeEnabled()
+  })
+
+  it("holds Start over a match waiting for its result until End match", () => {
+    const fresh = createLocalGame({
+      startingLife: 20,
+      players: [
+        { name: "One", color: "#000" },
+        { name: "Two", color: "#111" },
+      ],
+      match: { bestOf: 3 },
+    })
+    // why: the last game a match allows leaves its result to End match.
+    const last = { ...fresh, match: { ...fresh.match!, gameNumber: MAX_GAMES_PER_MATCH } }
+    const done = applyGameCommand(
+      last,
+      { type: "game.finish", result: { kind: "win", winnerPlayerIds: [last.players[0].id] } },
+      defaultCommandContext(asDeviceId("device_test")),
+    )
+    localGameRepository.archiveGame(done)
+    localGameRepository.savePendingMatchEnd(last.match!.id)
+    const view = render(
+      <ThemeProvider initialContext="dark">
+        <NewLocalGameRoute />
+      </ThemeProvider>,
+    )
+    fireEvent.press(view.getByTestId("start-game-button"))
+    expect(view.getByText("End current match?")).toBeTruthy()
+    fireEvent.press(view.getByText("Keep playing"))
+    expect(view.queryByTestId("end-match-dialog")).toBeNull()
+    expect(localGameRepository.loadActiveGame()).toBeNull()
+
+    fireEvent.press(view.getByTestId("start-game-button"))
+    fireEvent.press(view.getByTestId("confirm-end-match-button"))
+    expect(localGameRepository.loadHistory()[0]).toMatchObject({
+      id: done.id,
+      match: { result: { outcomes: ["win", "loss"] } },
+    })
+    expect(localGameRepository.loadActiveGame()).not.toBeNull()
+    expect(router.dismissTo).toHaveBeenCalledTimes(1)
+  })
+
+  it("re-reads the board when Keep playing closes the End match step after a match game finished", () => {
+    const game = createLocalGame({
+      startingLife: 20,
+      players: [
+        { name: "One", color: "#000" },
+        { name: "Two", color: "#111" },
+      ],
+      match: { bestOf: 3 },
+    })
+    game.players[0].life = 19
+    localGameRepository.saveActiveGame(game)
+    mockSearchParams = { mode: "connected" }
+    const view = render(
+      <ThemeProvider initialContext="dark">
+        <NewLocalGameRoute />
+      </ThemeProvider>,
+    )
+    fireEvent.press(view.getByTestId("host-connected-button"))
+    fireEvent.press(view.getByTestId("end-game-winner-0"))
+    fireEvent.press(view.getByTestId("confirm-end-game-button"))
+    fireEvent.press(view.getByTestId("cancel-end-match-button"))
+    expect(localGameRepository.loadActiveGame()?.match?.gameNumber).toBe(2)
+
+    fireEvent.press(view.getByTestId("mode-local"))
+    expect(view.getByText("Continue match")).toBeTruthy()
+    // why: the finished game 1 must not stay connectable, or publishing it would clear game 2.
+    expect(view.queryByTestId("connect-local-button")).toBeNull()
+  })
+
+  it("keeps a discarded match game's Undo on the board Start opens after setup's End match", () => {
+    const first = createLocalGame({
+      startingLife: 20,
+      players: [
+        { name: "One", color: "#000" },
+        { name: "Two", color: "#111" },
+      ],
+      match: { bestOf: 3 },
+    })
+    first.players[0].life = 19
+    const done = finishGame(first, { kind: "win", winnerPlayerIds: [first.players[0].id] }, {})
+    const second = boardAfterEnd(done)!
+    second.players[0].life = 19
+    localGameRepository.saveActiveGame(second)
+    localGameRepository.saveActiveGame(discardMatchGame(second, "game_menu"))
+    const view = render(
+      <ThemeProvider initialContext="dark">
+        <NewLocalGameRoute />
+      </ThemeProvider>,
+    )
+    fireEvent.press(view.getByTestId("end-match-setup-button"))
+    fireEvent.press(view.getByTestId("confirm-end-match-button"))
+    fireEvent.press(view.getByTestId("start-game-button"))
+    expect(router.dismissTo).toHaveBeenCalledTimes(1)
+    expect(localGameRepository.recentlyDiscarded()?.id).toBe(second.id)
+  })
+
+  it("leaves setup when Keep playing answers Back over a match waiting for End match", () => {
+    const fresh = createLocalGame({
+      startingLife: 20,
+      players: [
+        { name: "One", color: "#000" },
+        { name: "Two", color: "#111" },
+      ],
+      match: { bestOf: 3 },
+    })
+    const last = { ...fresh, match: { ...fresh.match!, gameNumber: MAX_GAMES_PER_MATCH } }
+    localGameRepository.archiveGame(
+      applyGameCommand(
+        last,
+        { type: "game.finish", result: { kind: "win", winnerPlayerIds: [last.players[0].id] } },
+        defaultCommandContext(asDeviceId("device_test")),
+      ),
+    )
+    localGameRepository.savePendingMatchEnd(last.match.id)
+    const view = render(
+      <ThemeProvider initialContext="dark">
+        <NewLocalGameRoute />
+      </ThemeProvider>,
+    )
+    fireEvent.press(view.getByTestId("player-count-3"))
+    fireEvent.press(view.getByTestId("setup-back"))
+    expect(view.getByText("End current match?")).toBeTruthy()
+    fireEvent.press(view.getByText("Keep playing"))
+    expect(router.back).toHaveBeenCalledTimes(1)
+    expect(router.dismissTo).not.toHaveBeenCalled()
+  })
+
+  it("keeps a deck page's discarded match game for Undo when hosting ends its match first", () => {
+    const first = createLocalGame({
+      startingLife: 20,
+      players: [
+        { name: "One", color: "#000" },
+        { name: "Two", color: "#111" },
+      ],
+      match: { bestOf: 3 },
+    })
+    first.players[0].life = 19
+    const done = finishGame(first, { kind: "win", winnerPlayerIds: [first.players[0].id] }, {})
+    const second = boardAfterEnd(done)!
+    second.players[0].life = 19
+    localGameRepository.saveActiveGame(second)
+    localGameRepository.saveActiveGame(discardMatchGame(second, "new_game_prompt"))
+    mockSearchParams = { mode: "connected", afterDiscard: "1" }
+    const view = render(
+      <ThemeProvider initialContext="dark">
+        <NewLocalGameRoute />
+      </ThemeProvider>,
+    )
+    fireEvent.press(view.getByTestId("host-connected-button"))
+    expect(view.getByText("End current match?")).toBeTruthy()
+    fireEvent.press(view.getByTestId("confirm-end-match-button"))
+    fireEvent.press(view.getByTestId("mode-local"))
+    fireEvent.press(view.getByTestId("start-game-button"))
+    expect(router.dismissTo).toHaveBeenCalledTimes(1)
+    expect(localGameRepository.recentlyDiscarded()?.id).toBe(second.id)
+  })
+
+  it("keeps the Undo offer on the board started after a deck page's Discard", () => {
+    const game = createLocalGame({
+      startingLife: 20,
+      players: [
+        { name: "One", color: "#000" },
+        { name: "Two", color: "#111" },
+      ],
+    })
+    game.players[0].life = 19
+    localGameRepository.saveActiveGame(game)
+    localGameRepository.discardActiveGame("new_game_prompt")
+    mockSearchParams = { afterDiscard: "1" }
+    const view = render(
+      <ThemeProvider initialContext="dark">
+        <NewLocalGameRoute />
+      </ThemeProvider>,
+    )
+    // why: a later reload of the same URL on web must not carry the flag to another board.
+    expect(router.setParams).toHaveBeenCalledWith({ afterDiscard: undefined })
+    fireEvent.press(view.getByTestId("start-game-button"))
+    expect(localGameRepository.loadActiveGame()?.id).not.toBe(game.id)
+    expect(localGameRepository.recentlyDiscarded()?.id).toBe(game.id)
   })
 
   it("stages a setup change over a running game until New game, and keeps it through a closed end prompt", () => {

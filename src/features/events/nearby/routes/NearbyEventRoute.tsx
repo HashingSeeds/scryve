@@ -1,6 +1,7 @@
 import { useEffect } from "react"
 import { Redirect, router } from "expo-router"
 
+import { useAuthAccess } from "@/features/auth/AuthContext"
 import { EventScreen } from "@/features/events/EventScreen"
 import { nearbyEventClient, useNearbyEventClient } from "@/features/events/nearby/nearbyEventClient"
 import { useClientEventSource } from "@/features/events/nearby/useNearbyEventSource"
@@ -14,6 +15,7 @@ const leave = () => {
 }
 
 export default function NearbyEventRoute() {
+  const auth = useAuthAccess()
   const source = useClientEventSource()
   const { status } = useNearbyEventClient()
   // why: swipe and hardware back skip the header's leave, which left the client reconnecting forever.
@@ -22,10 +24,11 @@ export default function NearbyEventRoute() {
   if (status === "idle") return <Redirect href="/events/nearby" />
   return (
     <EventScreen
+      ownerId={auth.configured && auth.isSignedIn ? auth.userId : undefined}
       source={source}
       onBack={leave}
       onRemoved={leave}
-      onStartMatch={(view, table, replace) => startEventMatch(view, table, replace, undefined)}
+      onStartMatch={(view, table, previous) => startEventMatch(view, table, undefined, previous)}
       showStoreScreen={false}
       notice={status === "lost" ? translate("events:nearby.reconnecting") : undefined}
     />

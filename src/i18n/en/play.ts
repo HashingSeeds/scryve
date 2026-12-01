@@ -172,7 +172,6 @@ const play = {
     continueMatchHint: "Returns to the match in progress",
     endCurrentGame: "End current game…",
     endCurrentGameHint: "Opens the end-game prompt before you can start another game",
-    finishCurrentGame: "Finish current game…",
     finishCurrentGameHint: "Asks who won, or lets you discard it, before you start another game",
     working: "Working…",
     // Button: create a lobby that you host.

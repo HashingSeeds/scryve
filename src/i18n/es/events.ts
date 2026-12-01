@@ -21,6 +21,8 @@ export default {
     resultConfirmed: "Ese resultado ya se confirmó. Pide al organizador que lo cambie.",
     nothingToConfirm: "Ese resultado cambió. Revísalo de nuevo.",
     rateLimited: "Demasiados intentos. Espera un minuto e inténtalo de nuevo.",
+    localGameInPlay:
+      "Aún hay una partida local en curso en este dispositivo. Termínala y luego inicia el encuentro.",
   },
   signIn: "Inicia sesión para organizar o unirte a eventos",
   notFound: "Este evento ya no existe",
@@ -126,11 +128,6 @@ export default {
   waitingForConfirm_many: "Esperando a que otra persona confirme",
   waitingForConfirm_other: "Esperando a que otra persona confirme",
   startMatch: "Iniciar encuentro",
-  replaceGame: {
-    title: "¿Terminar tu partida actual?",
-    message: "Terminará sin resultado y después comenzará este encuentro.",
-    confirm: "Iniciar encuentro",
-  },
   result: {
     title: "Resultado de la mesa {{table}}",
     drawnGames: "Partidas empatadas",

@@ -130,7 +130,6 @@ export default {
     continueMatchHint: "진행 중인 매치로 돌아갑니다",
     endCurrentGame: "현재 게임 종료…",
     endCurrentGameHint: "다른 게임을 시작하기 전에 게임 종료 창을 엽니다",
-    finishCurrentGame: "현재 게임 종료…",
     finishCurrentGameHint:
       "다른 게임을 시작하기 전에 누가 이겼는지 묻거나 게임을 폐기할 수 있습니다",
     working: "처리 중…",

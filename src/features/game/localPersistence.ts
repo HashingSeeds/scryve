@@ -1199,6 +1199,14 @@ export class LocalGameRepository {
     }
   }
 
+  /** why: a match that ends keeps a discarded game's Undo, but the game comes back on its own, never into the ended match. */
+  detachDiscarded(matchId: string): void {
+    const held = this.loadDiscarded()
+    if (held?.game.match?.id !== matchId) return
+    const { match: _match, ...game } = held.game
+    this.storage.set(LOCAL_KEYS.discarded, JSON.stringify({ ...held, game }))
+  }
+
   recentlyDiscarded(): LocalGame | undefined {
     return this.loadDiscarded()?.game
   }

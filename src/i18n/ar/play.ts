@@ -144,7 +144,6 @@ export default {
     continueMatchHint: "يعيدك إلى المواجهة الجارية",
     endCurrentGame: "إنهاء المباراة الحالية…",
     endCurrentGameHint: "يفتح نافذة إنهاء المباراة قبل أن تتمكن من بدء مباراة أخرى",
-    finishCurrentGame: "إنهاء المباراة الحالية…",
     finishCurrentGameHint: "يسأل عن الفائز في المباراة، أو يتيح لك تجاهلها قبل بدء مباراة أخرى",
     working: "جارٍ التنفيذ…",
     hostLobby: "استضافة غرفة",

@@ -133,7 +133,6 @@ export default {
     continueMatchHint: "進行中のマッチに戻ります",
     endCurrentGame: "現在のゲームを終了…",
     endCurrentGameHint: "次のゲームを始める前に、ゲーム終了の確認画面を開きます",
-    finishCurrentGame: "現在のゲームを終了…",
     finishCurrentGameHint: "次のゲームを始める前に、勝者を記録するか、このゲームを破棄できます",
     working: "処理中…",
     hostLobby: "ロビーを作成",

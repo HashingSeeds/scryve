@@ -134,7 +134,6 @@ export default {
     continueMatchHint: "चालू मैच पर वापस ले जाता है",
     endCurrentGame: "मौजूदा गेम खत्म करें…",
     endCurrentGameHint: "दूसरा गेम शुरू करने से पहले गेम खत्म करने का प्रॉम्प्ट खोलता है",
-    finishCurrentGame: "मौजूदा गेम खत्म करें…",
     finishCurrentGameHint:
       "दूसरा गेम शुरू करने से पहले पूछता है कि कौन जीता, या इसे छोड़ने देता है",
     working: "काम हो रहा है…",
