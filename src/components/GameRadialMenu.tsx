@@ -1,5 +1,5 @@
 import { type ComponentProps, memo, useEffect } from "react"
-import type { GestureResponderEvent, StyleProp, TextStyle, ViewStyle } from "react-native"
+import type { StyleProp, TextStyle, ViewStyle } from "react-native"
 import { Platform, StyleSheet, View } from "react-native"
 import Animated, {
   Easing,
@@ -42,13 +42,16 @@ import { Icon, type IconTypes } from "./Icon"
 import { COMPACT_MENU_BUTTON_SIZE, MENU_BUTTON_SIZE, PENTAGON_SIDES } from "./menuPentagon"
 import { Text } from "./Text"
 
+export type PressPoint = { nativeEvent: { pageX: number; pageY: number } }
+
 export interface RadialMenuAction {
   kind: GameMenuActionKind
   label: string
   detail?: string
   disabled?: boolean
   blocked?: boolean
-  onPress: (event?: GestureResponderEvent) => void
+  /** why: board presses arrive from RNGH on native and React Native Web on web; both carry the press point. */
+  onPress: (event?: PressPoint) => void
 }
 
 export type GameMenuSignalTone = "slow" | "offline" | "catchingUp" | "caughtUp" | "attention"
