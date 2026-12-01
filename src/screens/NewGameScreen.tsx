@@ -27,11 +27,7 @@ import { AppearancePicker } from "@/features/connected/AppearancePicker"
 import type { ResumableGame } from "@/features/connected/connectedCopy"
 import { useGuestDecks } from "@/features/decks/guestDeck"
 import { loadSharedDecks } from "@/features/decks/sharedDecks"
-import {
-  matchContextLabel,
-  validatePlayerNames,
-  validateStartingLife,
-} from "@/features/game/domain"
+import { matchContextLabel, validateStartingLife } from "@/features/game/domain"
 import type { FinishCurrentThen } from "@/features/game/FinishCurrentGame"
 import { useFirstPlayerMode, useFreeMulligans } from "@/features/game/FirstPlayerChoice"
 import { gameTypeId, newGameTabs, type GameTab, type GameType } from "@/features/game/gameTypes"
@@ -73,7 +69,6 @@ import { useCloseOnBack } from "@/utils/useCloseOnBack"
 
 import {
   AccountSeat,
-  defaultName,
   GameSetupFields,
   PlayerNames,
   SetupOptionsSheet,
@@ -306,10 +301,6 @@ function NewGameForm({
     return () => clearTimeout(timer)
   }, [preparing])
   const validLife = validateStartingLife(startingLife, system)
-  const seatNames = useMemo(
-    () => names.slice(0, playerCount).map((name, index) => name.trim() || defaultName(index)),
-    [names, playerCount],
-  )
   const { players, ...nameValidation } = useMemo(
     () => draftPlayers({ names, playerCount }, seatAppearances),
     [names, playerCount, seatAppearances],
@@ -574,16 +565,11 @@ function NewGameForm({
   // why: only the seat and deck pickers may claim a game; a rename must not move it to whoever is signed in now.
   function savePlayers(nextAppearances = seatAppearances, nextAccount?: LocalGameAccountInput) {
     if (!onSavePlayers || !initialGame) return
-    const savedNames = validatePlayerNames(
-      initialGame.players.map((_, index) => names[index].trim() || defaultName(index)),
-    )
-    if (!savedNames.valid) return
+    const saved = draftPlayers({ names, playerCount: initialGame.players.length }, nextAppearances)
+    if (!saved.valid) return
     setPlayerSaveError(undefined)
     try {
-      onSavePlayers(
-        savedNames.names.map((name, index) => ({ name, ...nextAppearances[index] })),
-        nextAccount,
-      )
+      onSavePlayers(saved.players, nextAccount)
     } catch (cause) {
       setPlayerSaveError(
         cause instanceof Error ? cause.message : translate("play:newGame.savePlayersFailed"),
@@ -818,7 +804,7 @@ function NewGameForm({
             connected={connectedMode}
             lockedSummary={matchBlocks ? setupSummary : undefined}
             optionsSummary={optionsSummary}
-            seatNames={seatNames}
+            seatNames={nameValidation.names}
             mulligans={
               connectedMulligans ? { rule: freeMulligans, onChange: setFreeMulligans } : undefined
             }

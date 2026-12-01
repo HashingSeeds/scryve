@@ -20,6 +20,7 @@ import {
   type LocalGameRepository,
 } from "./localPersistence"
 import type { LocalSetup } from "./recentSetups"
+import type { RoundClockSetup } from "./roundClock"
 import { turnsPassed } from "./turnTab"
 import type { LocalGame, LocalGameResult, MatchSeatOutcome } from "./types"
 
@@ -77,7 +78,7 @@ export function keepsDiscardOffer(
   return previous !== undefined && repository.recentlyDiscarded() !== undefined
 }
 
-/** why: a board replaced before play keeps who chooses first and the kept hand, where its seats and deck still hold them. */
+/** why: a board replaced before play keeps who chooses first, the kept hand, and a round clock already running or paused, where its seats, deck and clock setup still hold them. */
 export function withPregameOf(next: LocalGame, from: LocalGame): LocalGame {
   const chooser = from.firstChooserSeat
   const kept = from.account?.mulligans
@@ -91,9 +92,19 @@ export function withPregameOf(next: LocalGame, from: LocalGame): LocalGame {
     next,
     chooser !== undefined && chooser < next.players.length ? chooser : undefined,
   )
+  const clock =
+    from.clock && next.clock && sameClockSetup(from.clock.setup, next.clock.setup)
+      ? { clock: from.clock }
+      : {}
   return sameHand && board.account
-    ? { ...board, account: { ...board.account, mulligans: kept } }
-    : board
+    ? { ...board, ...clock, account: { ...board.account, mulligans: kept } }
+    : { ...board, ...clock }
+}
+
+function sameClockSetup(one: RoundClockSetup, other: RoundClockSetup) {
+  return one.mode === "countdown" && other.mode === "countdown"
+    ? one.minutes === other.minutes
+    : one.mode === other.mode
 }
 
 export function isMatchInProgress(game: LocalGame) {

@@ -75,6 +75,8 @@ export function useLocalGame(
   const [unsavedGameId, setUnsavedGameId] = useState<string>()
   const [waiting, setWaiting] = useState<LocalGame>()
   const [heldSince, setHeldSince] = useState(returns)
+  const waitingNow = useRef(waiting)
+  waitingNow.current = waiting
   const returnsNow = useRef(returns)
   returnsNow.current = returns
   if (storedGame !== readGame) {
@@ -308,11 +310,13 @@ export function useLocalGame(
     [adopt, repository],
   )
 
-  // why: the Finish current game question reads storage, so a board holding taps storage refused saves them first, and asks only once they land.
+  // why: the Finish current game question reads storage, so before anything carries on, the board it shows, or the one waiting to follow a finished game, retries a save storage refused, and nothing carries on until it lands.
   const persist = useCallback(() => {
-    const current = gameRef.current
-    if (unsaved.current === current.id) save(current)
-    return unsaved.current !== current.id
+    const held = [gameRef.current, waitingNow.current].find(
+      (board) => board?.status === "active" && board.id === unsaved.current,
+    )
+    if (held) save(held)
+    return !held || unsaved.current !== held.id
   }, [save])
 
   const markFirstPlayerUsed = useCallback(() => {
@@ -394,7 +398,8 @@ export function useLocalGame(
         return undefined
       }
       const finished = repository.loadHistoryDetail(previous.game.id)?.game
-      if (finished) showFinished(finished, stored)
+      // why: settling files no rematch, so the finished board gets the one its own Finish would wait with.
+      if (finished) showFinished(finished, stored ?? boardAfterEnd(finished))
       return finished
     },
     [adopt, repository, showFinished],

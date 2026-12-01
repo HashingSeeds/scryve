@@ -473,9 +473,11 @@ export function boardSetupFrom(
   if (!valid) return undefined
   const meSeat = setup.effectiveMeSeat
   const deck = meSeat === undefined ? undefined : draft.deck
-  const deckLife = identitySection(draft.system, draft.format)?.startingValueFacet
-    ? deck?.startingValue
-    : undefined
+  // why: a seat keeps its own starting value only where it differs from the table's, so a hero at the table's health reads it from the board.
+  const deckLife =
+    deck && meSeat !== undefined && identitySection(draft.system, draft.format)?.startingValueFacet
+      ? (deck.startingValue ?? board.players[meSeat]?.startingLife ?? board.startingLife)
+      : undefined
   const account = board.account && {
     ownerId: board.account.ownerId,
     meSeat,

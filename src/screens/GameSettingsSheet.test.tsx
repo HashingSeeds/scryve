@@ -381,4 +381,177 @@ describe("Game settings sheet", () => {
       expect(view.queryByTestId("first-player-choice-roll")).toBeNull()
     })
   })
+
+  describe("review round 2", () => {
+    function failSaves(repository: LocalGameRepository, keep: (game: LocalGame) => boolean) {
+      jest.spyOn(Alert, "alert").mockImplementation(() => undefined)
+      const save = repository.saveActiveGame.bind(repository)
+      return jest.spyOn(repository, "saveActiveGame").mockImplementation((next) => {
+        if (!keep(next)) throw new Error("quota")
+        save(next)
+      })
+    }
+
+    it("refuses to settle a game another tab put in storage", () => {
+      const repository = new LocalGameRepository(new MemoryStorage())
+      const { view, played } = playing(repository)
+      openSheet(view)
+      const other = game({ seats: 3 })
+      const elsewhere = { ...other, players: other.players.map((p) => ({ ...p, life: 15 })) }
+      repository.saveActiveGame(elsewhere)
+
+      fireEvent.press(view.getByTestId("player-count-3"))
+      fireEvent.press(view.getByTestId("discard-game-button"))
+      expect(view.getByTestId("end-game-dialog")).toBeTruthy()
+      expect(repository.loadActiveGame()?.id).toBe(elsewhere.id)
+      expect(repository.loadHistoryDetail(elsewhere.id)).toBeNull()
+      expect(repository.loadHistoryDetail(played.id)).toBeNull()
+    })
+
+    it("counts a planar roll as play, so a change asks first", () => {
+      const repository = new LocalGameRepository(new MemoryStorage())
+      const created = createLocalGame({
+        players: [
+          { name: "Ada", color: "#41476E" },
+          { name: "Grace", color: "#39755C" },
+        ],
+        startingLife: 20,
+        system: "mtg",
+        format: "standard",
+        modeSetup: { planechase: {} },
+        now: 1,
+      })
+      const rolled: LocalGame = {
+        ...created,
+        table: {
+          ...created.table!,
+          modes: {
+            ...created.table!.modes,
+            log: [{ kind: "rolled", playerId: created.players[0].id, at: 2, face: "chaos" }],
+          },
+        },
+      }
+      repository.saveActiveGame(rolled)
+      const view = renderBoard(rolled, repository)
+      openSheet(view)
+
+      fireEvent.press(view.getByTestId("player-count-3"))
+      expect(view.getByTestId("end-game-dialog")).toBeTruthy()
+      expect(repository.loadActiveGame()?.id).toBe(rolled.id)
+    })
+
+    it("keeps the question until the next board saves, then answering again starts it", () => {
+      const repository = new LocalGameRepository(new MemoryStorage())
+      const { view, played } = playing(repository)
+      openSheet(view)
+      const saves = failSaves(repository, (next) => next.id === played.id)
+
+      fireEvent.press(view.getByTestId("player-count-3"))
+      fireEvent.press(view.getByTestId("end-game-winner-0"))
+      fireEvent.press(view.getByTestId("confirm-end-game-button"))
+      expect(view.getByTestId("end-game-dialog")).toBeTruthy()
+      saves.mockRestore()
+      fireEvent.press(view.getByTestId("confirm-end-game-button"))
+      expect(view.queryByTestId("end-game-dialog")).toBeNull()
+      expect(repository.loadActiveGame()?.players).toHaveLength(3)
+      expect(repository.loadHistoryDetail(played.id)?.game.status).toBe("finished")
+    })
+
+    it("leaves a working Rematch when the next board can't save and the player keeps playing", () => {
+      const repository = new LocalGameRepository(new MemoryStorage())
+      const { view, played } = playing(repository)
+      openSheet(view)
+      const saves = failSaves(repository, (next) => next.id === played.id)
+
+      fireEvent.press(view.getByTestId("player-count-3"))
+      fireEvent.press(view.getByTestId("end-game-winner-0"))
+      fireEvent.press(view.getByTestId("confirm-end-game-button"))
+      fireEvent.press(view.getByTestId("cancel-end-game-button"))
+      fadeOut(view)
+      saves.mockRestore()
+      fireEvent.press(view.getByTestId("rematch-button"))
+      const rematch = repository.loadActiveGame()!
+      expect(rematch.id).not.toBe(played.id)
+      expect(rematch.players).toHaveLength(2)
+    })
+
+    it("saves a waiting match game storage refused before asking, and asks End match", () => {
+      const repository = new LocalGameRepository(new MemoryStorage())
+      const first = game({ match: { bestOf: 3 } })
+      repository.saveActiveGame(first)
+      const view = renderBoard(first, repository)
+      fireEvent.press(view.getByTestId("life-seat-1--1"))
+      const saves = failSaves(repository, (next) => next.id === first.id)
+      fireEvent.press(view.getByTestId("game-menu-button"))
+      fireEvent.press(view.getByTestId("end-game-button"))
+      fireEvent.press(view.getByTestId("end-game-winner-0"))
+      fireEvent.press(view.getByTestId("confirm-end-game-button"))
+      fadeOut(view)
+      fireEvent.press(view.getByTestId("sheet-swipe-down"))
+
+      openSheet(view)
+      fireEvent.press(view.getByTestId("player-count-3"))
+      expect(view.queryByTestId("end-match-dialog")).toBeNull()
+      expect(repository.loadActiveGame()).toBeNull()
+
+      saves.mockRestore()
+      openSheet(view)
+      fireEvent.press(view.getByTestId("player-count-3"))
+      expect(view.getByTestId("end-match-dialog")).toBeTruthy()
+      expect(repository.loadActiveGame()?.match?.gameNumber).toBe(2)
+    })
+
+    it("keeps a Flesh and Blood hero's health when the table's changes", () => {
+      const repository = new LocalGameRepository(new MemoryStorage())
+      const hero = createLocalGame({
+        players: [
+          { name: "Ada", color: "#41476E", startingLife: 40 },
+          { name: "Grace", color: "#39755C" },
+        ],
+        startingLife: 40,
+        system: "fab",
+        format: "cc",
+        account: {
+          ownerId: "owner",
+          meSeat: 0,
+          deckKey: "deck",
+          deckFingerprint: "print",
+          deckName: "Hero deck",
+        },
+        now: 1,
+      })
+      repository.saveActiveGame(hero)
+      const view = renderBoard(hero, repository)
+      openSheet(view)
+
+      fireEvent.press(view.getByTestId("starting-counter-20"))
+      const board = repository.loadActiveGame()!
+      expect(board.startingLife).toBe(20)
+      expect(board.players.map(({ life }) => life)).toEqual([40, 20])
+    })
+
+    it("keeps a paused round clock when a fresh board changes", () => {
+      const repository = new LocalGameRepository(new MemoryStorage())
+      const created = createLocalGame({
+        players: [
+          { name: "Ada", color: "#41476E" },
+          { name: "Grace", color: "#39755C" },
+        ],
+        startingLife: 20,
+        system: "mtg",
+        format: "standard",
+        clock: { mode: "countdown", minutes: 50 },
+        now: 1,
+      })
+      const paused = { ...created, clock: { ...created.clock!, pausedAt: 600_001 } }
+      repository.saveActiveGame(paused)
+      const view = renderBoard(paused, repository)
+      openSheet(view)
+
+      fireEvent.press(view.getByTestId("starting-counter-30"))
+      const board = repository.loadActiveGame()!
+      expect(board.startingLife).toBe(30)
+      expect(board.clock).toEqual(paused.clock)
+    })
+  })
 })

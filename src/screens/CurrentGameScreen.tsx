@@ -817,10 +817,13 @@ export function CurrentGameScreen({
         onStart={(setup) => runtime.startBoard(setup, { pregameFrom: settingsBoard })}
         onAsk={(setup) => {
           if (!runtime.persist()) return
-          question.finishCurrentThen((previous) =>
-            runtime.startBoard(setup, {
-              replacesDiscarded: keepsDiscardOffer(previous, turnsStore),
-            }),
+          question.finishCurrentThen(
+            (previous) =>
+              runtime.startBoard(setup, {
+                replacesDiscarded: keepsDiscardOffer(previous, turnsStore),
+              }),
+            undefined,
+            runtime.game,
           )
         }}
         // why: a clock picked here during turn one replaces that turn's bank; later turns keep theirs until the next game.
