@@ -449,6 +449,12 @@ export default {
     setLockClear: "Quitar la colección fijada",
     notInLockedSet: "{{card}} no está en {{set}}.",
     changePrinting: "Edición",
+    where: "Dónde",
+    boxOnly: "Solo caja",
+    addToSection: "+ {{section}}",
+    slot: "{{section}}: {{nth}} de {{of}}",
+    extra: "Extra",
+    extras: "Extras",
     finish: {
       nonfoil: "Normal",
       foil: "Foil",

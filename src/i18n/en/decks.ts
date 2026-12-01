@@ -518,6 +518,18 @@ const decks = {
     setLockClear: "Clear set lock",
     notInLockedSet: "{{card}} isn't in {{set}}.",
     changePrinting: "Printing",
+    // Accessibility label before where the copy just scanned went in the deck, such as "Main deck" or "Box only".
+    where: "Where",
+    // The copy just scanned is past what the deck list calls for, so it stays with the deck but off the list.
+    boxOnly: "Box only",
+    // Bar button that adds the copy just scanned to a deck section, such as "+ Sideboard".
+    addToSection: "+ {{section}}",
+    // The copy just scanned filled a slot the deck list calls for: "Main deck 3 of 4".
+    slot: "{{section}} {{nth}} of {{of}}",
+    // The copy just scanned is past what the deck list calls for.
+    extra: "Extra",
+    // Label before the choices for where copies past the deck list go: the box only, or a deck section.
+    extras: "Extras",
     finish: {
       nonfoil: "Nonfoil",
       foil: "Foil",

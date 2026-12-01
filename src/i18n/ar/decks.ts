@@ -459,6 +459,12 @@ export default {
     setLockClear: "إزالة تقييد التوسعة",
     notInLockedSet: "البطاقة {{card}} غير موجودة في التوسعة {{set}}.",
     changePrinting: "الإصدار",
+    where: "الموضع",
+    boxOnly: "في الصندوق فقط",
+    addToSection: "إضافة إلى {{section}}",
+    slot: "{{section}}: {{nth}} من {{of}}",
+    extra: "زائدة",
+    extras: "النسخ الزائدة",
     finish: {
       nonfoil: "عادية",
       foil: "لامعة",

@@ -42,7 +42,7 @@ import {
 import { PrintingPickerSheet } from "@/features/collection/PrintingPickerSheet"
 import { LOCAL_KEYS, syncStatsEnabled } from "@/features/game/localPersistence"
 import { prereleaseBuild } from "@/features/updates/appUpdate"
-import { formatCurrency, joinParts } from "@/i18n/format"
+import { formatCurrency, joinParts, separator } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
 import { catalogDb } from "@/storage/catalogDb"
 import type { CatalogPrinting } from "@/storage/catalogDbTypes"
@@ -67,8 +67,10 @@ import {
   outlinedCardInView,
   type ScanFraming,
 } from "./cardTextLayout"
+import type { DeckScanSlot } from "./deckScanSlot"
 import {
   CAMERA_BACKING,
+  CAMERA_WARN,
   $scanSheet,
   LastCardBar,
   type ScanBarItem,
@@ -88,15 +90,42 @@ import {
 
 export type CardScan = { rowsFromCardTop: string[][]; photo: CardPhotoText; framing: ScanFraming }
 export type ScannedCardAdd =
-  { imageUrl?: string } | { error: string; retryable?: boolean; retryAfterMs?: number }
+  | { imageUrl?: string; slot?: DeckScanSlot }
+  | { error: string; retryable?: boolean; retryAfterMs?: number }
 
 export type ScannedPrintingOverride = {
   scanId?: number
+  cardId?: string
   printingId?: string
   setCode?: string
   collectorNumber?: string
+  finish: CardFinish
+  condition: CardCondition
+  language: string
   imageUrl?: string
   smallImageUrl?: string
+}
+
+export type ScannedPrintingUpdate = {
+  name: string
+  printingId: string
+  setCode: string
+  collectorNumber: string
+  finish: CardFinish
+  condition: CardCondition
+  language?: string
+  imageUrl?: string
+  smallImageUrl?: string
+  retailCents?: number
+  buylistCents?: number
+}
+
+export type ScanDeck = {
+  sections: readonly { id: string; label: string }[]
+  extras: readonly string[]
+  extra: string | undefined
+  onExtra: (section: string | undefined) => void
+  moveExtra: (scanId: number, section: string | undefined) => DeckScanSlot | undefined
 }
 
 export type ScannedPrintingPayload = {
@@ -127,6 +156,7 @@ type ScannedCard = CardNameMatch & {
   language: string
   retailCents?: number
   buylistCents?: number
+  slot?: DeckScanSlot
   state: "adding" | "retrying" | "added" | "failed"
 }
 type ScanStatus =
@@ -202,7 +232,7 @@ function statusText(status: ScanStatus) {
 const FRAME_WIDTH = 0.72
 const FRAME_FLASH_MS = 400
 const READOUT_PADDING = 8
-const READOUT_IMAGE = { width: 46, height: 64 }
+const READOUT_IMAGE = { width: 32, height: 44 }
 
 // why: the slot is a direct child of the full-size overlay, so the frame's rect is already in camera-view coordinates.
 function frameIn(slot: LayoutRectangle): LayoutRectangle {
@@ -235,6 +265,7 @@ export function CardScanner({
   sessionTotalCents,
   initialSetLock,
   into,
+  deck,
   onClose,
 }: {
   game: string
@@ -248,27 +279,13 @@ export function CardScanner({
   removeCard?: (name: string, scanId?: number) => void
   onRead?: (scan: CardScan, match: string | undefined) => void
   onScanPrinting?: (scan: ScannedPrintingPayload) => void
-  onUpdatePrinting?: (
-    id: number,
-    update: {
-      name: string
-      printingId: string
-      setCode: string
-      collectorNumber: string
-      finish: CardFinish
-      condition: CardCondition
-      language?: string
-      imageUrl?: string
-      smallImageUrl?: string
-      retailCents?: number
-      buylistCents?: number
-    },
-  ) => boolean | void
+  onUpdatePrinting?: (id: number, update: ScannedPrintingUpdate) => boolean | void
   editsLanguage?: boolean
   instantLocalLookup?: boolean
   sessionTotalCents?: number
   initialSetLock?: string
   into?: { title: string; options: readonly DeckAction[] }
+  deck?: ScanDeck
   onClose: () => void
 }) {
   const [permission, requestPermission] = useCameraPermissions()
@@ -413,6 +430,10 @@ export function CardScanner({
           batch.map((card) => card.name),
           batch.map((card) => ({
             scanId: card.id,
+            cardId: card.cardId,
+            finish: card.finish,
+            condition: card.condition,
+            language: card.language,
             ...(card.printingId
               ? {
                   printingId: card.printingId,
@@ -1152,8 +1173,38 @@ export function CardScanner({
     [showPrereleaseHud, game, last?.printingId],
   )
 
+  function sectionLabel(id: string) {
+    return deck?.sections.find((section) => section.id === id)?.label ?? id
+  }
+
+  function whereItem(card: ScannedCard, deck: ScanDeck): ScanBarItem {
+    const slot = card.slot
+    const where = !slot
+      ? "…"
+      : slot.kind === "slot"
+        ? sectionLabel(slot.section)
+        : slot.section
+          ? translate("decks:cardScan.addToSection", { section: sectionLabel(slot.section) })
+          : translate("decks:cardScan.boxOnly")
+    const choices = [undefined, ...deck.extras]
+    return {
+      key: "where",
+      label: where,
+      accessibilityLabel: `${translate("decks:cardScan.where")} ${where}`,
+      tone: slot?.kind === "extra" ? (slot.section ? "tint" : "warn") : slot ? undefined : "dim",
+      onPress:
+        slot?.kind === "extra"
+          ? () => {
+              const next = choices[(choices.indexOf(slot.section) + 1) % choices.length]
+              const moved = deck.moveExtra(card.id, next)
+              if (moved) updateCard(card.id, { slot: moved })
+            }
+          : undefined,
+    }
+  }
+
   function barItems(card: ScannedCard): ScanBarItem[] {
-    const editsCopy = Boolean(onScanPrinting && onUpdatePrinting && lastPrinting)
+    const editsCopy = Boolean((onScanPrinting || deck) && onUpdatePrinting && lastPrinting)
     const finishes = FINISH_CYCLE.filter((option) => lastPrinting?.finishes.includes(option))
     const items: ScanBarItem[] = []
     if (editsCopy)
@@ -1186,6 +1237,7 @@ export function CardScanner({
         tone: card.language === "en" ? "dim" : "tint",
         onPress: () => setPickingLanguage(card),
       })
+    if (deck) items.push(whereItem(card, deck))
     if (!inDeckAlready(card.name))
       items.push({
         key: "add",
@@ -1203,13 +1255,22 @@ export function CardScanner({
     return items
   }
 
+  const lastSlot = last?.slot
   const lastDetails = last
     ? joinParts([
         last.setCode ? last.setCode.toUpperCase() : "",
         last.collectorNumber ? `#${last.collectorNumber}` : "",
-        last.retailCents !== undefined ? formatCurrency(last.retailCents, "USD") : "",
+        last.retailCents !== undefined && !lastSlot ? formatCurrency(last.retailCents, "USD") : "",
       ])
     : ""
+  const slotStatus =
+    lastSlot?.kind === "slot"
+      ? translate("decks:cardScan.slot", {
+          section: sectionLabel(lastSlot.section),
+          nth: lastSlot.nth,
+          of: lastSlot.of,
+        })
+      : undefined
 
   return (
     <Modal visible animationType="slide" onRequestClose={() => void close()}>
@@ -1287,16 +1348,24 @@ export function CardScanner({
                       accessibilityLabel={last.name}
                     />
                     <View style={$readoutText}>
-                      <Text
-                        weight="medium"
-                        numberOfLines={1}
-                        style={$onCamera}
-                        text={cardLabel(last)}
-                      />
-                      {lastDetails ? (
-                        <Text size="xs" style={{ color: theme.colors.tint }} text={lastDetails} />
-                      ) : null}
-                      <Text size="xs" style={$onCameraDim} text={addedSummary} />
+                      <View style={$readoutLine}>
+                        <Text
+                          weight="medium"
+                          numberOfLines={1}
+                          style={[$onCamera, $readoutText]}
+                          text={cardLabel(last)}
+                        />
+                        <Text size="xs" style={$onCameraDim} text={addedSummary} />
+                      </View>
+                      <Text size="xs" numberOfLines={1} style={{ color: theme.colors.tint }}>
+                        {joinParts([lastDetails, slotStatus])}
+                        {lastSlot?.kind === "extra" ? (
+                          <>
+                            {lastDetails ? separator("common:separator") : null}
+                            <Text size="xs" style={$onCameraWarn} tx="decks:cardScan.extra" />
+                          </>
+                        ) : null}
+                      </Text>
                     </View>
                   </TouchableOpacity>
                 ) : (
@@ -1485,7 +1554,8 @@ export function CardScanner({
             </>
           ) : (
             <NewScanDefaults
-              choosesCopy={Boolean(onScanPrinting)}
+              choosesCopy={Boolean(onScanPrinting || deck)}
+              deck={deck}
               finish={finish}
               condition={condition}
               setLock={setLock}
@@ -1521,6 +1591,7 @@ export function CardScanner({
 const $screen: ViewStyle = { flex: 1 }
 const $onCamera: TextStyle = { color: "#FFFFFF" }
 const $onCameraDim: TextStyle = { color: "rgba(255,255,255,0.72)" }
+const $onCameraWarn: TextStyle = { color: CAMERA_WARN }
 const $overlay: ViewStyle = { ...StyleSheet.absoluteFill, gap: 8 }
 const $spacer: ViewStyle = { flex: 1 }
 const $readout: ViewStyle = {
@@ -1533,9 +1604,11 @@ const $readoutRow: ViewStyle = {
   flexDirection: "row",
   alignItems: "center",
   gap: 8,
-  minHeight: 80,
-  padding: READOUT_PADDING,
+  minHeight: 56,
+  paddingVertical: 6,
+  paddingHorizontal: READOUT_PADDING,
 }
+const $readoutLine: ViewStyle = { flexDirection: "row", alignItems: "baseline", gap: 8 }
 const $readoutImage: ImageStyle = READOUT_IMAGE
 const $readoutText: ViewStyle = { flex: 1 }
 const $hint: TextStyle = { color: "#FFFFFF", textAlign: "center", paddingHorizontal: 24 }

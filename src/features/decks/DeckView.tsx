@@ -71,7 +71,7 @@ export function DeckModeTabs({
   )
 }
 
-type CardSearch = Omit<DeckSearchHost, "game" | "format"> & { deckId: string }
+type CardSearch = Omit<DeckSearchHost, "game" | "format" | "deckKey"> & { deckId: string }
 
 export function DeckView({
   mode,
@@ -166,7 +166,7 @@ export function DeckView({
   const chooseCommander = canChooseCommander ? () => setChoosingCommander(true) : undefined
   const { deckId, ...search } = cardSearch
   const addsCards = building && !cardsUnavailable && !editingDisabled && !addUnavailable
-  useHostDeckSearch(deckId, addsCards ? { ...search, game, format } : undefined)
+  useHostDeckSearch(deckId, addsCards ? { ...search, game, format, deckKey } : undefined)
   const sections = building
     ? buildSections(
         cards,

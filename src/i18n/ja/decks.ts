@@ -422,6 +422,12 @@ export default {
     setLockClear: "セットの固定を解除",
     notInLockedSet: "{{card}}は{{set}}に含まれていません。",
     changePrinting: "収録版",
+    where: "追加先",
+    boxOnly: "ボックスのみ",
+    addToSection: "+ {{section}}",
+    slot: "{{section}} {{of}}枚中{{nth}}枚目",
+    extra: "余り",
+    extras: "余りの置き場所",
     finish: {
       nonfoil: "非Foil",
       foil: "Foil",
