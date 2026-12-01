@@ -21,7 +21,7 @@
       "backgroundImage": "./assets/images/app-icon-android-adaptive-background.png",
       "monochromeImage": "./assets/images/app-icon-android-adaptive-monochrome.png"
     },
-    "allowBackup": false,
+    "allowBackup": true,
     "intentFilters": [],
     "permissions": ["android.permission.CAMERA"]
   },
