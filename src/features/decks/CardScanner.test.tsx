@@ -269,6 +269,12 @@ test("a card back in view after a set-lock warning gets its own prompt", () => {
   show("Arcane Signet")
   show("Arcane Signet")
   expect(view.getByText("Arcane Signet isn't in FDN.")).toBeTruthy()
+  show("Forest")
+  show("Forest")
+  expect(view.getByText("Forest isn't in FDN.")).toBeTruthy()
+  show("Arcane Signet")
+  show("Arcane Signet")
+  expect(view.getByText("Arcane Signet isn't in FDN.")).toBeTruthy()
 })
 
 test("a card already in a Commander deck says so instead of offering another copy", () => {
