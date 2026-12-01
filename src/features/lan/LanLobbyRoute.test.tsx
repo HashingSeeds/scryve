@@ -12,11 +12,11 @@ import { ThemeProvider } from "@/theme/context"
 import LanLobbyRoute from "./LanLobbyRoute"
 
 const mockHost = jest.fn()
-const mockLeave = jest.fn()
+const mockJoin = jest.fn()
 const mockDismissTo = jest.fn()
 let mockParams: Record<string, string> = {}
 let mockAccess = "granted"
-let mockState: { role?: "host" | "guest"; lobby?: { status: string } } = {}
+let mockGames: { name: string; txt: Record<string, string> }[] = []
 jest.mock("expo-router", () => ({
   Redirect: () => null,
   router: { push: jest.fn(), dismissTo: (...args: unknown[]) => mockDismissTo(...args) },
@@ -28,14 +28,14 @@ jest.mock("@/features/auth/AuthContext", () => ({
 jest.mock("@/features/lan/lanAvailability", () => ({ lanPlayAvailable: () => true }))
 jest.mock("@/features/lan/lanSession", () => ({
   lanSession: {
-    getState: () => mockState,
+    getState: () => ({}),
     host: (setup: unknown) => mockHost(setup),
-    leave: () => mockLeave(),
+    join: (service: unknown) => mockJoin(service),
   },
-  useLanSessionSlice: (select: (state: object) => unknown) => select(mockState),
+  useLanSessionSlice: (select: (state: object) => unknown) => select({}),
 }))
 jest.mock("@/features/lan/useNearbyGames", () => ({
-  useNearbyGames: () => ({ access: mockAccess, games: [] }),
+  useNearbyGames: () => ({ access: mockAccess, games: mockGames }),
 }))
 jest.mock("@/features/lan/NearbyLobbyScreen", () => ({ NearbyLobbyScreen: () => null }))
 jest.mock("@/features/decks/LocalDeckChoicesSource", () => ({ MyDecksSource: () => null }))
@@ -43,11 +43,11 @@ jest.mock("@/features/decks/LocalDeckChoicesSource", () => ({ MyDecksSource: () 
 beforeEach(() => {
   mockParams = { players: "2", life: "20" }
   mockAccess = "granted"
-  mockState = {}
+  mockGames = []
 })
 
 afterEach(() => {
-  mockLeave.mockReset()
+  mockJoin.mockReset()
   mockHost.mockReset()
   mockDismissTo.mockReset()
   localGameRepository.restoreDiscarded()
@@ -100,21 +100,17 @@ it("leaves the lobby route when the player keeps their local game", () => {
   expect(mockDismissTo).toHaveBeenCalledWith({ pathname: "/", params: { destination: "play" } })
 })
 
-it("asks a nearby guest once the lobby connects, and gives the seat back on Keep playing", () => {
+it("asks before a join link takes a nearby seat, and leaves without joining on Keep playing", () => {
   savePlayedGame()
-  mockParams = {}
-  mockState = { role: "guest" }
-  const view = renderRoute()
-  expect(screen.queryByText("Finish current game?")).toBeNull()
+  const host = { name: "Sam AB23CD", txt: { status: "lobby" } }
+  mockParams = { join: "AB23CD" }
+  mockGames = [host]
+  renderRoute()
 
-  mockState = { role: "guest", lobby: { status: "lobby" } }
-  view.rerender(
-    <ThemeProvider initialContext="dark">
-      <LanLobbyRoute />
-    </ThemeProvider>,
-  )
+  expect(screen.getByText("Finish current game?")).toBeTruthy()
+  expect(mockJoin).not.toHaveBeenCalled()
   fireEvent.press(screen.getByText("Keep playing"))
-  expect(mockLeave).toHaveBeenCalledTimes(1)
+  expect(mockJoin).not.toHaveBeenCalled()
   expect(mockDismissTo).toHaveBeenCalledWith({ pathname: "/", params: { destination: "play" } })
 })
 

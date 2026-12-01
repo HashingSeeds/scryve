@@ -136,7 +136,9 @@ export default function NewLocalGameRoute() {
         onResumeLocal={() => goBack("/game/current")}
         finishCurrentThen={(next, keptPlaying) =>
           finishCurrentThen((previous) => {
-            if (previous) discardedHere.current = previous.how === "discarded"
+            // why: End match settles with the match board "dropped" while a discard it kept is still held, so the flag follows the held discard, as setup's End match does.
+            if (previous)
+              discardedHere.current = localGameRepository.recentlyDiscarded() !== undefined
             next()
           }, keptPlaying)
         }

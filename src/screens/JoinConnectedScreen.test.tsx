@@ -419,6 +419,25 @@ describe("JoinConnectedScreen", () => {
       expect(localGameRepository.loadActiveGame()?.id).toBe(started.id)
     })
 
+    it("never asks when the lookup finds the lobby full", async () => {
+      const started = saveStartedGame()
+      mockClaimableSeats.mockRejectedValueOnce(
+        new ConvexError({ code: "game_full", message: "Lobby is full" }),
+      )
+      render(themed(<JoinConnectedScreen initialCode="AB12CD" onJoined={jest.fn()} />))
+      await act(async () => {
+        fireEvent.press(screen.getByTestId("claim-seat-button"))
+      })
+      // why: the server exempts a seat this device already holds, so the lookup names the device.
+      expect(mockClaimableSeats).toHaveBeenCalledWith(
+        expect.objectContaining({ deviceId: expect.any(String) }),
+      )
+      expect(screen.getByTestId("join-error")).toHaveTextContent("Lobby is full")
+      expect(screen.queryByText("Finish current game?")).toBeNull()
+      expect(mockClaimSeat).not.toHaveBeenCalled()
+      expect(localGameRepository.loadActiveGame()?.id).toBe(started.id)
+    })
+
     it("asks only after the player picks one of several open seats", async () => {
       saveStartedGame()
       mockClaimableSeats.mockResolvedValue({

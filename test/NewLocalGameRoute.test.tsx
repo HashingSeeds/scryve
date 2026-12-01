@@ -427,6 +427,36 @@ describe("new local game route", () => {
     expect(router.dismissTo).not.toHaveBeenCalled()
   })
 
+  it("keeps a deck page's discarded match game for Undo when hosting ends its match first", () => {
+    const first = createLocalGame({
+      startingLife: 20,
+      players: [
+        { name: "One", color: "#000" },
+        { name: "Two", color: "#111" },
+      ],
+      match: { bestOf: 3 },
+    })
+    first.players[0].life = 19
+    const done = finishGame(first, { kind: "win", winnerPlayerIds: [first.players[0].id] }, {})
+    const second = boardAfterEnd(done)!
+    second.players[0].life = 19
+    localGameRepository.saveActiveGame(second)
+    localGameRepository.saveActiveGame(discardMatchGame(second, "new_game_prompt"))
+    mockSearchParams = { mode: "connected", afterDiscard: "1" }
+    const view = render(
+      <ThemeProvider initialContext="dark">
+        <NewLocalGameRoute />
+      </ThemeProvider>,
+    )
+    fireEvent.press(view.getByTestId("host-connected-button"))
+    expect(view.getByText("End current match?")).toBeTruthy()
+    fireEvent.press(view.getByTestId("confirm-end-match-button"))
+    fireEvent.press(view.getByTestId("mode-local"))
+    fireEvent.press(view.getByTestId("start-game-button"))
+    expect(router.dismissTo).toHaveBeenCalledTimes(1)
+    expect(localGameRepository.recentlyDiscarded()?.id).toBe(second.id)
+  })
+
   it("keeps the Undo offer on the board started after a deck page's Discard", () => {
     const game = createLocalGame({
       startingLife: 20,

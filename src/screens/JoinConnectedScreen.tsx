@@ -156,6 +156,7 @@ export function JoinConnectedScreen({
         systems: PLAYABLE_SYSTEMS,
         variants: [...CLIENT_VARIANTS],
         maxSeats: MAX_PLAYERS,
+        deviceId,
       })
       if ("invalid" in lookup) throw new Error(translate("connected:join.invalidInvite"))
       const seats = lookup.seats

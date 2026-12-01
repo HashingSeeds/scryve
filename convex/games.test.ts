@@ -90,6 +90,36 @@ describe("Convex connected-game authorization", () => {
     ).rejects.toThrow("Lobby is full")
   })
 
+  it("says a lobby is full at lookup, except to a player already seated there", async () => {
+    const t = makeConvexTest()
+    await lobby(t)
+    const joiner = await signedIn(t, "joiner", "Joiner")
+    const device = "device_joiner_000000000000"
+    await expect(joiner.mutation(api.games.claimableSeats, { token })).resolves.toMatchObject({
+      seats: [],
+    })
+    await joiner.mutation(api.games.claimSeat, {
+      token,
+      displayName: "Joiner",
+      color: "#2563EB",
+      deviceId: device,
+    })
+    const late = await signedIn(t, "late", "Late")
+    await expect(late.mutation(api.games.claimableSeats, { token })).rejects.toMatchObject({
+      data: { code: "game_full" },
+    })
+    await expect(
+      joiner.mutation(api.games.claimableSeats, { token, deviceId: device }),
+    ).resolves.toMatchObject({ seats: [] })
+    // why: installed clients look up without a device, so any seat of theirs still lets them through.
+    await expect(joiner.mutation(api.games.claimableSeats, { token })).resolves.toMatchObject({
+      seats: [],
+    })
+    await expect(
+      joiner.mutation(api.games.claimableSeats, { token, deviceId: "device_other_0000000000000" }),
+    ).rejects.toMatchObject({ data: { code: "game_full" } })
+  })
+
   it("keeps clients out of games in a system they cannot play", async () => {
     const t = makeConvexTest()
     const { created } = await lobby(t)
