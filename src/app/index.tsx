@@ -118,7 +118,13 @@ export default function Index() {
     },
     [prepared],
   )
-  useFocusEffect(useCallback(() => reload({ returning: true }), [reload]))
+  const [boardReturns, setBoardReturns] = useState(0)
+  useFocusEffect(
+    useCallback(() => {
+      setBoardReturns((count) => count + 1)
+      reload({ returning: true })
+    }, [reload]),
+  )
   // why: the board saves without telling this route, so a reopened app rereads the saved game; otherwise the old-game prompt judges, continues, or ends the game this route loaded at launch.
   useEffect(() => {
     const subscription = AppState.addEventListener("change", (state) => {
@@ -218,6 +224,7 @@ export default function Index() {
   return (
     <>
       <CurrentGameScreen
+        boardReturns={boardReturns}
         initialGame={activeGame ?? freshGame}
         fresh={!started}
         initialEndOpen={staleChoice === "end"}

@@ -450,7 +450,7 @@ it("moves on to the waiting board on a reread once the summary is put away, and 
   repository.saveActiveGame(initial)
   const { result, rerender } = renderHook(
     ({ storedGame, hold }: { storedGame: LocalGame; hold: boolean }) =>
-      useLocalGame(storedGame, repository, undefined, hold),
+      useLocalGame(storedGame, repository, undefined, { summaryOpen: hold }),
     { initialProps: { storedGame: initial, hold: true } },
   )
   await act(async () => undefined)

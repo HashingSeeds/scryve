@@ -58,7 +58,6 @@ function finishFirstMatchGame() {
 
 it("keeps the finished board through a foreground once the summary is put away, and moves on when the board is returned to", () => {
   const { view, foreground, lifeShown } = finishFirstMatchGame()
-  act(() => mockFocus.current?.())
   fireEvent.press(view.getByTestId("sheet-swipe-down"))
 
   foreground()

@@ -109,6 +109,8 @@ export interface CurrentGameScreenProps {
   onGameDiscarded?: () => void
   repository?: LocalGameRepository
   ownerId?: string
+  /** why: a read from the app coming back to the foreground isn't the player moving on, so the board counts returns to its route. */
+  boardReturns?: number
 }
 
 export function CurrentGameScreen({
@@ -128,10 +130,14 @@ export function CurrentGameScreen({
   onGameDiscarded,
   repository,
   ownerId,
+  boardReturns,
 }: CurrentGameScreenProps) {
   const { themed } = useAppTheme()
   const [summaryHidden, setSummaryHidden] = useState(false)
-  const runtime = useLocalGame(initialGame, repository, ownerId, !summaryHidden)
+  const runtime = useLocalGame(initialGame, repository, ownerId, {
+    summaryOpen: !summaryHidden,
+    returns: boardReturns,
+  })
   const { isFoil } = useRevenueCat()
   const system = runtime.game.system
   const [boardSize, setBoardSize] = useState<BoardSize>()
