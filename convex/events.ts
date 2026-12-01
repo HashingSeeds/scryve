@@ -473,6 +473,7 @@ export const remove = mutation({
     const event = await loadEvent(ctx, args.eventId)
     await requireOrganizer(ctx, event)
     if (event.round !== 0) throw new Error("Finish the event instead; it already has results")
+    if (event.status === "finished") throw eventError("event_finished", "This event has finished")
     for (const player of await loadPlayers(ctx, event._id)) await ctx.db.delete(player._id)
     await ctx.db.delete(event._id)
     return null

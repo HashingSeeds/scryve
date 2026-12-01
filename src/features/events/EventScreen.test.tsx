@@ -152,6 +152,10 @@ describe("EventScreen", () => {
     renderEvent(events)
 
     fireEvent.press(screen.getByTestId("report-button"))
+    fireEvent.press(screen.getByLabelText("Increase Ada by 1"))
+    fireEvent.press(screen.getByTestId("double-loss"))
+    fireEvent.press(screen.getByTestId("double-loss"))
+    expect(screen.getByLabelText("Ada, 1")).toBeTruthy()
     fireEvent.press(screen.getByTestId("double-loss"))
     fireEvent.press(screen.getByTestId("save-result-button"))
 

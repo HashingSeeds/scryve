@@ -230,7 +230,7 @@ export function EventScreen({
   const actions: DeckAction[] = (
     [
       ["finish", view?.isOrganizer && view.status === "active" && !finalRound],
-      ["remove", view?.isOrganizer && view.round === 0],
+      ["remove", view?.isOrganizer && view.round === 0 && view.status !== "finished"],
       ["drop", me && !me.dropped && view?.status !== "finished"],
     ] as const
   )

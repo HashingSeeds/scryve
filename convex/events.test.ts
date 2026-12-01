@@ -219,6 +219,9 @@ describe("events", () => {
       "Open play has no rounds",
     )
     await organizer.mutation(api.events.finish, { eventId })
+    await expect(organizer.mutation(api.events.remove, { eventId })).rejects.toThrow(
+      "This event has finished",
+    )
     expect(await t.query(api.events.board, { eventId })).toMatchObject({
       structure: "open",
       plannedRounds: 0,

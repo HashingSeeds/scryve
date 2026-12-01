@@ -20,7 +20,9 @@ import { winsNeeded } from "../../../convex/lib/matchResults"
 
 type MatchDraft = { kind: "match"; gamesWon: number[]; gamesDrawn: number }
 type Draft =
-  MatchDraft | { kind: "doubleLoss" } | { kind: "pod"; winnerSeat: number | null | undefined }
+  | MatchDraft
+  | { kind: "doubleLoss"; games: MatchDraft }
+  | { kind: "pod"; winnerSeat: number | null | undefined }
 
 const noGames = (table: EventTableView): MatchDraft => ({
   kind: "match",
@@ -32,7 +34,7 @@ function initialDraft(view: EventView, table: EventTableView): Draft {
   const { result } = table
   if (view.structure === "pods")
     return { kind: "pod", winnerSeat: result?.kind === "pod" ? result.winnerSeat : undefined }
-  if (result?.kind === "doubleLoss") return result
+  if (result?.kind === "doubleLoss") return { kind: "doubleLoss", games: noGames(table) }
   return result?.kind === "match"
     ? { kind: "match", gamesWon: [...result.gamesWon], gamesDrawn: result.gamesDrawn }
     : noGames(table)
@@ -43,7 +45,9 @@ const draftResult = (draft: Draft): TableResult | undefined =>
     ? draft.winnerSeat === undefined
       ? undefined
       : { kind: "pod", winnerSeat: draft.winnerSeat }
-    : draft
+    : draft.kind === "doubleLoss"
+      ? { kind: "doubleLoss" }
+      : draft
 
 export function ResultDialog({
   view,
@@ -67,7 +71,8 @@ export function ResultDialog({
   const result = draftResult(draft)
   const valid = result !== undefined && resultIsValid(view, table, result)
   const { draws, doubleLoss } = eventRules(view.system)
-  const games = draft.kind === "match" ? draft : noGames(table)
+  const games =
+    draft.kind === "doubleLoss" ? draft.games : draft.kind === "match" ? draft : noGames(table)
   const canClear = view.isOrganizer && table.result !== null
   return (
     <Sheet
@@ -121,7 +126,7 @@ export function ResultDialog({
                 selected={draft.kind === "doubleLoss"}
                 tx="events:result.doubleLoss"
                 onPress={() =>
-                  setDraft(draft.kind === "doubleLoss" ? games : { kind: "doubleLoss" })
+                  setDraft(draft.kind === "doubleLoss" ? games : { kind: "doubleLoss", games })
                 }
               />
             ) : null}
