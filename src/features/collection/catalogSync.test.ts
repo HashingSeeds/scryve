@@ -281,6 +281,24 @@ describe("catalogSync", () => {
       ).toBe("p08-1")
     })
 
+    it("take a foil listed with a starred number when the card prints it plain", () => {
+      catalogDb.replacePrintings(
+        "mtg",
+        [
+          swamp("10e", "64", "Dan Frazier"),
+          { ...swamp("10e", "64★", "Dan Frazier"), finishes: ["foil"] },
+        ],
+        "v1",
+      )
+      const resolved = resolveScannedPrinting(
+        "mtg",
+        "Swamp",
+        { collectorNumber: "64" },
+        { setLock: "10e", finish: "foil" },
+      )
+      expect(resolved.printing?.collectorNumber).toBe("64★")
+    })
+
     it("read a whole credit over the shared credit it starts", () => {
       const printings = ["Ron Spears", "Ron Spears & Post Malone"].map((artist) =>
         swamp("plst", "1", artist),

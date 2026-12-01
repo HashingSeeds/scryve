@@ -1059,6 +1059,26 @@ test("with a set lock, a later artist read refines the printing", async () => {
   catalogDb.clearAll()
 })
 
+test("a misread number between frames keeps the artist an earlier frame read", async () => {
+  solRingPrintings(
+    { id: "cmm-sol", set: "cmm", number: "410", artist: "Mike Bierek" },
+    { id: "hop-sol", set: "hop", number: "151", artist: "Mike Bierek" },
+    { id: "m10-sol", set: "m10", number: "150", artist: "Mark Tedin" },
+    { id: "m11-sol", set: "m11", number: "151", artist: "Mark Tedin" },
+  )
+  const { onUpdatePrinting } = renderPrintingScanner()
+  collectorFrame("Mark Tedin")
+  collectorFrame("Mark Tedin")
+  collectorFrame("999/999")
+  collectorFrame("151/155")
+  await act(async () => {})
+  expect(onUpdatePrinting).toHaveBeenLastCalledWith(
+    expect.any(Number),
+    expect.objectContaining({ printingId: "m11-sol" }),
+  )
+  catalogDb.clearAll()
+})
+
 test("with a set lock, a collector number no printing has still lets a later artist read refine", async () => {
   solRingPrintings(
     { id: "tmc-sol", set: "tmc", number: "100", artist: "Mike Bierek" },

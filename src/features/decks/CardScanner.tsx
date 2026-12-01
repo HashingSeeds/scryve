@@ -150,7 +150,7 @@ const PRINTING_EVIDENCE_RANK = { none: 0, artist: 1, setOrNumber: 2, setAndNumbe
 type PrintingEvidence = keyof typeof PRINTING_EVIDENCE_RANK
 
 const collectorKey = (collectorNumber: string) =>
-  collectorNumber.toLowerCase().replace(/^0+/, "") || "0"
+  collectorNumber.toLowerCase().replace("★", "").replace(/^0+/, "") || "0"
 
 // why: a misread can fall back to another printing, so a read only counts once the resolved printing carries it; until then later frames can still refine.
 function printingEvidence(
@@ -595,7 +595,7 @@ export function CardScanner({
     )
     const nextEvidence =
       wantsPrintingRefine && nextPrinting
-        ? printingEvidence(bottomHint, lockedSet, nextPrinting)
+        ? printingEvidence(hint, lockedSet, nextPrinting)
         : last.evidence
     if (!finishChanged && !printingChanged) {
       lastAcceptedCard.current = { ...last, evidence: nextEvidence }
