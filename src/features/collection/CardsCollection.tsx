@@ -157,7 +157,13 @@ export function CardsCollection({
     [view, placeOf],
   )
   const openBinder = places.find((binder) => binder.id === openPlace?.binderId)
-  const into = places.find((binder) => binder.id === savedInto)
+  // why: the list freezes while scanning, but another device can delete the place being scanned into; scans then go to Unsorted.
+  const into = useMemo(() => {
+    void liveRevision
+    return listBinders().find(
+      (binder) => binder.id === savedInto && (!binder.game || binder.game === game),
+    )
+  }, [liveRevision, savedInto, game])
 
   const allValued = useMemo(() => {
     void revision

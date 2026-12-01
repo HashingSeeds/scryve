@@ -337,6 +337,22 @@ it("scans into the open place, switches places from the scanner, and remembers t
   expect(view.getByTestId("card-scanner-title").props.children).toBe("Scan into Unsorted")
 })
 
+it("scans into Unsorted once another device deletes the place being scanned into", () => {
+  const binder = createBinder({ kind: "binder", name: "Trade binder", game: "mtg" })
+  const view = renderCards()
+  fireEvent.press(view.getByTestId(`collection-place-${binder.id}`))
+  fireEvent.press(view.getByTestId("collection-scan-button"))
+
+  act(() => {
+    applySyncedRecords([
+      { type: "binder", ...binder, revision: 2, deletedAt: Date.now(), updatedAt: Date.now() },
+    ])
+  })
+  expect(view.getByTestId("card-scanner-title").props.children).toBe("Scan into Unsorted")
+  fireEvent.press(view.getByTestId("card-scanner-scan"))
+  expect(listCollectionEntries({ binderId: null })).toHaveLength(1)
+})
+
 it("shows only the open game's places", () => {
   createBinder({ kind: "binder", name: "MTG Box", game: "mtg" })
   createBinder({ kind: "binder", name: "Pokemon Box", game: "pokemon" })
