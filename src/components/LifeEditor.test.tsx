@@ -135,4 +135,14 @@ describe("LifeEditor", () => {
     fireEvent(slider, "responderRelease")
     expect(onChange).toHaveBeenCalledWith(3)
   })
+
+  it("keeps a drag that another seat's button cuts short", () => {
+    const { view, onChange } = editor()
+    const slider = view.getByTestId("life-editor-slider-seat-1")
+    fireEvent(slider, "layout", { nativeEvent: { layout: { width: 160 } } })
+    fireEvent(slider, "responderGrant", { nativeEvent: { pageX: 100, pageY: 100 } })
+    fireEvent(slider, "responderMove", { nativeEvent: { pageX: 124, pageY: 100 } })
+    fireEvent(slider, "responderTerminate")
+    expect(onChange).toHaveBeenCalledWith(3)
+  })
 })
