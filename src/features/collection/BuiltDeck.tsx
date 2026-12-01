@@ -25,7 +25,7 @@ import {
   renameBinder,
   useCollectionRevision,
 } from "./collectionStore"
-import { planDeckPull } from "./deckOwnership"
+import { planDeckPull, type DeckPullCopies } from "./deckOwnership"
 
 interface Deck {
   deckKey: string
@@ -156,6 +156,7 @@ function DeckPullSheet({
   const { themed } = useAppTheme()
   const revision = useCollectionRevision()
   const [skipped, setSkipped] = useState<ReadonlySet<string>>(new Set())
+  if (!visible && skipped.size > 0) setSkipped(new Set())
   const plan = useMemo(() => {
     void revision
     return visible ? planDeckPull(deck.game, cards) : undefined
@@ -207,7 +208,7 @@ function DeckPullSheet({
                     ) : undefined
                   }
                 />
-                <Text size="sm" tone={skip ? "dim" : undefined} text={formatList(group.names)} />
+                <Text size="sm" tone={skip ? "dim" : undefined} text={copiesList(group.copies)} />
                 {inDeck ? <Text size="meta" tone="dim" tx="decks:built.inUse" /> : null}
               </View>
             )
@@ -236,6 +237,14 @@ function DeckPullSheet({
         />
       </View>
     </Sheet>
+  )
+}
+
+function copiesList(copies: readonly DeckPullCopies[]) {
+  return formatList(
+    copies.map(({ name, quantity }) =>
+      quantity > 1 ? translate("decks:cardQuantity", { quantity, card: name }) : name,
+    ),
   )
 }
 

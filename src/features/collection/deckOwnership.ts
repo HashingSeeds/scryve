@@ -104,14 +104,19 @@ export function computeDeckOwnership(
 export interface DeckPullGroup {
   place: StoredBinder | undefined
   cards: number
-  names: string[]
+  copies: DeckPullCopies[]
   moves: CopyMove[]
+}
+
+export interface DeckPullCopies {
+  name: string
+  quantity: number
 }
 
 export interface DeckPullList {
   total: number
   groups: DeckPullGroup[]
-  missing: { name: string; quantity: number }[]
+  missing: DeckPullCopies[]
 }
 
 export function planDeckPull(game: string, cards: readonly DeckCard[]): DeckPullList {
@@ -143,11 +148,13 @@ export function planDeckPull(game: string, cards: readonly DeckCard[]): DeckPull
       const group = groups.get(copy.binderId) ?? {
         place: copy.binderId === undefined ? undefined : places.get(copy.binderId),
         cards: 0,
-        names: [],
+        copies: [],
         moves: [],
       }
       group.cards += quantity
-      if (!group.names.includes(need.name)) group.names.push(need.name)
+      const copies = group.copies.find((card) => card.name === need.name)
+      if (copies) copies.quantity += quantity
+      else group.copies.push({ name: need.name, quantity })
       group.moves.push({ id: copy.id, quantity })
       groups.set(copy.binderId, group)
     }

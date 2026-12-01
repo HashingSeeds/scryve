@@ -164,11 +164,18 @@ describe("deckOwnership", () => {
 
     expect(plan.total).toBe(5)
     expect(
-      plan.groups.map((group) => [group.place?.name ?? "Unsorted", group.cards, group.names]),
+      plan.groups.map((group) => [group.place?.name ?? "Unsorted", group.cards, group.copies]),
     ).toEqual([
-      ["Trade binder", 2, ["Sol Ring", "Cyclonic Rift"]],
-      ["Unsorted", 1, ["Sol Ring"]],
-      ["Partner Proof", 1, ["Arcane Signet"]],
+      [
+        "Trade binder",
+        2,
+        [
+          { name: "Sol Ring", quantity: 1 },
+          { name: "Cyclonic Rift", quantity: 1 },
+        ],
+      ],
+      ["Unsorted", 1, [{ name: "Sol Ring", quantity: 1 }]],
+      ["Partner Proof", 1, [{ name: "Arcane Signet", quantity: 1 }]],
     ])
     expect(plan.groups[2]?.moves).toEqual([{ id: signet.id, quantity: 1 }])
     expect(plan.missing).toEqual([{ name: "Doubling Season", quantity: 1 }])
