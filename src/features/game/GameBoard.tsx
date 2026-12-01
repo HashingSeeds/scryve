@@ -60,6 +60,7 @@ export interface BoardChromeOptions {
     value: PlayerGridLayoutVariant
     onChange: (layout: PlayerGridLayoutVariant) => void
     seats?: ReactNode
+    locked?: boolean
   }
   teams?: readonly (readonly string[])[]
   game: BoardPetal | GameSheetOptions
@@ -133,7 +134,8 @@ export function useBoardChrome({
     if (system) prefetchLocalCards(system)
   }, [system])
   const playerCount = teams?.length ?? players.length
-  const canPickLayout = getPlayerGridLayoutOptions(playerCount).length > 1 || Boolean(layout.seats)
+  const canPickLayout =
+    !layout.locked && (getPlayerGridLayoutOptions(playerCount).length > 1 || Boolean(layout.seats))
 
   const closeMenu = useCallback(() => setMenuOpen(false), [])
   const closeLayout = useCallback(() => setLayoutOpen(false), [])

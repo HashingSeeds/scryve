@@ -258,7 +258,9 @@ describe("CurrentGameScreen match mode", () => {
     fadeOut(view)
 
     expect(view.getByText("Grace won the match")).toBeTruthy()
-    expect(view.getByTestId("life-total-seat-1").props.children).toBe("3")
+    expect(
+      view.getByTestId("life-total-seat-1", { includeHiddenElements: true }).props.children,
+    ).toBe("3")
     await waitFor(() =>
       expect(repository.loadHistory()[0]).toMatchObject({
         id: initial.id,

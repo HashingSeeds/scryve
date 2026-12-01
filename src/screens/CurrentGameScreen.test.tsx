@@ -817,7 +817,9 @@ describe("CurrentGameScreen", () => {
     expect(
       within(view.getByTestId("finished-game-sheet")).getByText("Ada won at 3 life"),
     ).toBeTruthy()
-    expect(view.getByTestId("life-total-seat-1").props.children).toBe("3")
+    expect(
+      view.getByTestId("life-total-seat-1", { includeHiddenElements: true }).props.children,
+    ).toBe("3")
     expect(repository.loadHistory().map(({ id }) => id)).toEqual([initial.id])
     const rematch = repository.loadActiveGame()
     expect(rematch?.id).not.toBe(initial.id)
@@ -827,7 +829,9 @@ describe("CurrentGameScreen", () => {
 
     fireEvent.press(view.getByTestId("finished-game-expand"))
     expect(view.getByTestId("finished-game-share")).toBeTruthy()
-    expect(view.queryByTestId("life-total-seat-1")?.props.children).toBe("3")
+    expect(
+      view.queryByTestId("life-total-seat-1", { includeHiddenElements: true })?.props.children,
+    ).toBe("3")
 
     fireEvent.press(view.getByTestId("rematch-button"))
     expect(view.queryByTestId("finished-game-sheet")).toBeNull()
@@ -860,7 +864,7 @@ describe("CurrentGameScreen", () => {
     expect(view.queryByTestId("finished-game-sheet")).toBeNull()
   })
 
-  it("leaves a finished board behind a dismissed summary with no seat panel and no Undo", () => {
+  it("leaves a finished board behind a dismissed summary inert, with no Undo or Layout", () => {
     const view = renderGame()
     layoutSeats(view)
     expect(view.getByTestId("seat-name-seat-1")).toBeTruthy()
@@ -874,7 +878,9 @@ describe("CurrentGameScreen", () => {
     layoutSeats(view)
 
     expect(view.queryByTestId("seat-name-seat-1")).toBeNull()
+    expect(view.queryByTestId("life-seat-1-1")).toBeNull()
     fireEvent.press(view.getByTestId("game-menu-button"))
+    expect(view.getByTestId("layout-button").props.accessibilityState.disabled).toBe(true)
     fireEvent.press(view.getByTestId("history-button"))
     expect(view.getByTestId("game-log-undo").props.accessibilityState.disabled).toBe(true)
   })

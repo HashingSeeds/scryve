@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react"
-import type { TextStyle, ViewStyle } from "react-native"
+import type { LayoutChangeEvent, TextStyle, ViewStyle } from "react-native"
 import { Pressable, ScrollView, useWindowDimensions, View } from "react-native"
+import { useSafeAreaInsets } from "react-native-safe-area-context"
 
 import { Button } from "@/components/Button"
 import { Icon } from "@/components/Icon"
@@ -30,6 +31,9 @@ export type FinishedGameAction = { tx: TxKeyPath; testID: string; onPress: () =>
 
 const CARD_MAX_WIDTH = 360
 const MARK_SIZE = 14
+const SEAT_ROW_HEIGHT = 40
+// why: Material 3 draws a 48dp drag handle above the sheet's content, and iOS a smaller one, so the budget leaves room for the larger.
+const DRAG_HANDLE = 48
 
 export function FinishedGameSheet({
   visible,
@@ -59,10 +63,25 @@ export function FinishedGameSheet({
   const { theme, themed } = useAppTheme()
   const [cardWidth, setCardWidth] = useState(0)
   const { height } = useWindowDimensions()
-  const [headerHeight, setHeaderHeight] = useState(0)
-  const [actionsHeight, setActionsHeight] = useState(0)
-  // why: past half the screen a fitted sheet opens at its medium height, which cuts off the actions below the seats; the seats scroll instead.
-  const collapsedMaxHeight = height / 2 - headerHeight - actionsHeight - 4 * theme.spacing.lg - 1
+  const { bottom } = useSafeAreaInsets()
+  const [fixed, setFixed] = useState({ header: 0, extras: 0, actions: 0 })
+  const measure = (part: keyof typeof fixed) => (event: LayoutChangeEvent) => {
+    const partHeight = event.nativeEvent.layout.height
+    setFixed((current) =>
+      current[part] === partHeight ? current : { ...current, [part]: partHeight },
+    )
+  }
+  // why: past half the screen a fitted sheet opens partway up (iOS medium, Android half expanded), which cuts off the actions, so the seats scroll instead; one row always shows, where landscape leaves no room.
+  const seatsMaxHeight = Math.max(
+    SEAT_ROW_HEIGHT,
+    height / 2 -
+      fixed.header -
+      fixed.extras -
+      fixed.actions -
+      bottom -
+      DRAG_HANDLE -
+      5 * theme.spacing.lg,
+  )
   const [sharing, setSharing] = useState(false)
   const [shareFailed, setShareFailed] = useState(false)
   const reviewable = visible && model.status === "finished" && !model.logged
@@ -88,7 +107,7 @@ export function FinishedGameSheet({
         )}
         accessibilityState={{ expanded }}
         style={themed($header)}
-        onLayout={(event) => setHeaderHeight(event.nativeEvent.layout.height)}
+        onLayout={measure("header")}
         onPress={() => onExpandedChange(!expanded)}
       >
         <Text preset="subheading" text={heading} />
@@ -103,10 +122,8 @@ export function FinishedGameSheet({
       </Pressable>
       {/* why: a tall card or a big table would push the actions past a short screen's sheet, and at a match's game cap End match is the only way on. */}
       <ScrollView
-        style={[
-          themed($sheetScroll),
-          expanded ? undefined : { maxHeight: Math.max(0, collapsedMaxHeight) },
-        ]}
+        testID="finished-game-scroll"
+        style={[themed($sheetScroll), expanded ? undefined : { maxHeight: seatsMaxHeight }]}
         contentContainerStyle={themed([$sheetScrollContent, $content])}
       >
         {expanded ? (
@@ -146,12 +163,9 @@ export function FinishedGameSheet({
             ))}
           </View>
         )}
-        {children}
       </ScrollView>
-      <View
-        style={themed($actions)}
-        onLayout={(event) => setActionsHeight(event.nativeEvent.layout.height)}
-      >
+      {children ? <View onLayout={measure("extras")}>{children}</View> : null}
+      <View testID="finished-game-actions" style={themed($actions)} onLayout={measure("actions")}>
         {secondary ? (
           <Button
             testID={secondary.testID}

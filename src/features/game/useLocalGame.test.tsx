@@ -443,6 +443,30 @@ it("starts the waiting board as setup or a sign-in left it in storage, and offer
   expect(result.current.next?.account?.ownerId).toBe("owner")
 })
 
+it("moves on to the waiting board on a reread once the summary is put away, and keeps a finished board quiet", async () => {
+  jest.mocked(AccessibilityInfo.isReduceMotionEnabled).mockResolvedValueOnce(false)
+  const repository = new LocalGameRepository(new MemoryStorage())
+  const initial = game()
+  repository.saveActiveGame(initial)
+  const { result, rerender } = renderHook(
+    ({ storedGame, hold }: { storedGame: LocalGame; hold: boolean }) =>
+      useLocalGame(storedGame, repository, undefined, hold),
+    { initialProps: { storedGame: initial, hold: true } },
+  )
+  await act(async () => undefined)
+  act(() => result.current.changeLife(initial.players[0].id, -1))
+  act(() => result.current.end({ kind: "draw" }))
+  jest.mocked(Haptics.impactAsync).mockClear()
+  act(() => result.current.changeLife(initial.players[0].id, -1))
+  expect(Haptics.impactAsync).not.toHaveBeenCalled()
+
+  const next = repository.loadActiveGame()!
+  rerender({ storedGame: next, hold: false })
+  expect(result.current.game.id).toBe(next.id)
+  expect(result.current.next).toBeUndefined()
+  resetReducedMotionCacheForTests()
+})
+
 it("reports a started match game that is restarted instead of finished", () => {
   jest.mocked(captureGame).mockClear()
   const repository = new LocalGameRepository(new MemoryStorage())

@@ -130,7 +130,8 @@ export function CurrentGameScreen({
   ownerId,
 }: CurrentGameScreenProps) {
   const { themed } = useAppTheme()
-  const runtime = useLocalGame(initialGame, repository, ownerId)
+  const [summaryHidden, setSummaryHidden] = useState(false)
+  const runtime = useLocalGame(initialGame, repository, ownerId, !summaryHidden)
   const { isFoil } = useRevenueCat()
   const system = runtime.game.system
   const [boardSize, setBoardSize] = useState<BoardSize>()
@@ -144,7 +145,6 @@ export function CurrentGameScreen({
     const pending = runtime.pendingMatchEnd()
     return pending && summaryOf(pending, false)
   })
-  const [summaryHidden, setSummaryHidden] = useState(false)
   const [summaryAside, setSummaryAside] = useState<"endMatch" | "sideboard" | "setup">()
   const [endFading, setEndFading] = useState(false)
   const [matchEnding, setMatchEnding] = useState<{ game: LocalGame; open: boolean }>()
@@ -283,6 +283,7 @@ export function CurrentGameScreen({
     players: runtime.game.players,
     teams,
     layout: {
+      locked: finished,
       value: layoutVariant,
       onChange: runtime.changeLayout,
       ...(teams
@@ -750,7 +751,7 @@ export function CurrentGameScreen({
               layoutVariant={layoutVariant}
               seatOrder={runtime.game.seatOrder}
               teams={teams}
-              covered={menuOpen}
+              covered={menuOpen || finished}
               isPlayerFoil={isFoil ? () => true : undefined}
               outState={outState}
               commanderDamage={
@@ -949,8 +950,9 @@ export function CurrentGameScreen({
             afterSummaryLeft()
           }}
         >
-          {atGameCap ? <Text size="xs" tone="dim" tx="board:match.limitReached" /> : null}
-          {sideboardFirst && summaryMidMatch ? (
+          {atGameCap ? (
+            <Text size="xs" tone="dim" tx="board:match.limitReached" />
+          ) : sideboardFirst && summaryMidMatch ? (
             <TouchableOpacity
               testID="sideboard-first"
               accessibilityRole="button"

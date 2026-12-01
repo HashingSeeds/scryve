@@ -53,15 +53,17 @@ import { EMPTY_TABLE } from "../../../convex/lib/table"
  * focus, so a board left open under setup adopts renames and ended games instead of saving
  * its older copy over them. A new read wins because the board saves before it updates. The
  * exception is a board storage refused: a read of the same game no newer than the board is
- * its own last good save, so the board keeps its unsaved state. A finished game also stays
- * through a read of the board saved to follow it, until the player picks that board. Each read
- * is a new object, so callers must keep it stable between reads. `ownerId` is the signed-in account, so a finished game is filed under it
- * for upload.
+ * its own last good save, so the board keeps its unsaved state. While `holdFinished`, a finished
+ * game also stays through a read of the board saved to follow it, until the player picks that
+ * board; once its summary is put away, that read is the player moving on, as setup's Continue
+ * match does. Each read is a new object, so callers must keep it stable between reads.
+ * `ownerId` is the signed-in account, so a finished game is filed under it for upload.
  */
 export function useLocalGame(
   storedGame: LocalGame,
   repository: LocalGameRepository = localGameRepository,
   ownerId?: string,
+  holdFinished = true,
 ) {
   const [game, setGame] = useState(storedGame)
   const [readGame, setReadGame] = useState(storedGame)
@@ -70,7 +72,7 @@ export function useLocalGame(
   if (storedGame !== readGame) {
     setReadGame(storedGame)
     const staleRead = storedGame.id === unsavedGameId && storedGame.updatedAt <= game.updatedAt
-    if (storedGame.id === waiting?.id) setWaiting(storedGame)
+    if (holdFinished && storedGame.id === waiting?.id) setWaiting(storedGame)
     else if (!staleRead) {
       setGame(storedGame)
       setWaiting(undefined)
@@ -221,6 +223,7 @@ export function useLocalGame(
 
   const changeLife = useCallback(
     (playerId: PlayerId, delta: LifeDelta) => {
+      if (gameRef.current.status !== "active") return
       dispatch({ type: "life.change", playerId, delta })
       if (reduceMotion === false && repository.hapticsEnabled()) {
         void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => undefined)
