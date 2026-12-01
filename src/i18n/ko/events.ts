@@ -32,6 +32,7 @@ export default {
   structure: {
     swiss: "스위스 라운드",
     pods: "조 편성",
+    open: "자유 플레이",
   },
   bestOf: "{{bestOf}}판 승부",
   playerCount_other: "플레이어 {{count}}명",
@@ -45,6 +46,10 @@ export default {
     title: "새 이벤트",
     name: "이름",
     namePlaceholder: "금요일 모던",
+    game: "게임",
+    otherGame: "기타 게임",
+    gameName: "게임 이름",
+    gameNamePlaceholder: "원피스",
     format: "포맷",
     structure: "대진 방식",
     bestOf: "최대 게임 수",

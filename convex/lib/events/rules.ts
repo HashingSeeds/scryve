@@ -1,4 +1,4 @@
-import type { SystemId } from "../systems"
+import { isSystemId, type SystemId } from "../systems"
 import type { EventPoints } from "./model"
 
 export type Tiebreaker =
@@ -51,6 +51,6 @@ const RULES: Record<SystemId, EventRules> = {
   },
 }
 
-export function eventRules(system: SystemId): EventRules {
-  return RULES[system]
+export function eventRules(system: string): EventRules {
+  return isSystemId(system) ? RULES[system] : MAGIC
 }

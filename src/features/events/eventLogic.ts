@@ -1,5 +1,10 @@
 import { PLAYER_COLORS, wellFormedPlayerName } from "@/features/game/domain"
-import { defaultStartingLife, isPlaySystemId, playFormatLabel } from "@/features/game/playSystems"
+import {
+  defaultStartingLife,
+  gameName,
+  isPlaySystemId,
+  playFormatLabel,
+} from "@/features/game/playSystems"
 import type { LocalSetup } from "@/features/game/recentSetups"
 import { ROUND_CLOCK_MINUTES, type RoundClockSetup } from "@/features/game/roundClock"
 import { formatList, formatNumber, formatRecord, joinParts } from "@/i18n/format"
@@ -19,13 +24,21 @@ import {
 import type { TableResult } from "../../../convex/lib/events/model"
 import { eventRules, type Tiebreaker } from "../../../convex/lib/events/rules"
 
-type EventSummary = Pick<EventView, "system" | "format" | "structure" | "status" | "round"> & {
+type EventSummary = Pick<
+  EventView,
+  "system" | "gameName" | "format" | "structure" | "status" | "round"
+> & {
   bestOf?: EventView["bestOf"]
 }
 
+export const eventGame = (event: Pick<EventView, "system" | "gameName" | "format">) =>
+  isPlaySystemId(event.system)
+    ? joinParts([gameName(event.system), playFormatLabel(event.system, event.format)])
+    : (event.gameName ?? "")
+
 export function eventMeta(event: EventSummary) {
   return joinParts([
-    playFormatLabel(event.system, event.format),
+    eventGame(event),
     translate(`events:structure.${event.structure}`),
     event.structure === "swiss" &&
       event.bestOf &&
@@ -71,7 +84,6 @@ export const canConfirm = (view: EventView, table: EventTableView) =>
   canChange(confirmRefusal, view, table)
 
 export function resultIsValid(view: EventView, table: EventTableView, result: TableResult) {
-  if (!isPlaySystemId(view.system)) return false
   try {
     assertResult(table, result, view, eventRules(view.system))
     return true
@@ -166,7 +178,7 @@ export function matchSetupFor(view: EventView, table: EventTableView, now: numbe
 }
 
 export const firstTiebreaker = (system: string): Tiebreaker | undefined =>
-  isPlaySystemId(system) ? eventRules(system).tiebreakers[0] : undefined
+  eventRules(system).tiebreakers[0]
 
 export const percent = (value: number) =>
   formatNumber(value, { style: "percent", minimumFractionDigits: 1, maximumFractionDigits: 1 })

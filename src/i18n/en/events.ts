@@ -33,10 +33,11 @@ const events = {
     active: "Round {{round}}",
     finished: "Finished",
   },
-  // Swiss pairs players 1v1 each round. Pods seat 3 to 5 players at a table, like a Commander night.
+  // Swiss pairs players 1v1 each round. Pods seat 3 to 5 players at a table, like a Commander night. Open play has no pairings or rounds: players sign up and play casually.
   structure: {
     swiss: "Swiss",
     pods: "Pods",
+    open: "Open play",
   },
   bestOf: "Best of {{bestOf}}",
   playerCount_one: "{{count}} player",
@@ -52,6 +53,13 @@ const events = {
     title: "New event",
     name: "Name",
     namePlaceholder: "Friday Modern",
+    // The game the event is for, such as Magic or Pokémon.
+    game: "Game",
+    // The last choice in the Game list, for a game Scryve doesn't list. The organizer then types its name.
+    otherGame: "Other game",
+    // Label for typing the name of a game Scryve doesn't list.
+    gameName: "Game name",
+    gameNamePlaceholder: "One Piece",
     format: "Format",
     // ja: Setup label for how players are paired: 対戦方式.
     structure: "Pairings",

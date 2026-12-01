@@ -34,6 +34,7 @@ export default {
   structure: {
     swiss: "Suizo",
     pods: "Mesas multijugador",
+    open: "Juego libre",
   },
   bestOf: "Al mejor de {{bestOf}}",
   playerCount_one: "{{count}} jugador",
@@ -49,6 +50,10 @@ export default {
     title: "Nuevo evento",
     name: "Nombre",
     namePlaceholder: "Modern del viernes",
+    game: "Juego",
+    otherGame: "Otro juego",
+    gameName: "Nombre del juego",
+    gameNamePlaceholder: "One Piece",
     format: "Formato",
     structure: "Emparejamientos",
     bestOf: "Al mejor de",

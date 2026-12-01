@@ -36,6 +36,7 @@ export default {
   structure: {
     swiss: "سويسري",
     pods: "طاولات جماعية",
+    open: "لعب مفتوح",
   },
   bestOf: "الأفضل من {{bestOf}}",
   playerCount_zero: "عدد اللاعبين: {{count}}",
@@ -54,6 +55,10 @@ export default {
     title: "فعالية جديدة",
     name: "الاسم",
     namePlaceholder: "الجمعة مودرن",
+    game: "اللعبة",
+    otherGame: "لعبة أخرى",
+    gameName: "اسم اللعبة",
+    gameNamePlaceholder: "ون بيس",
     format: "النمط",
     structure: "نظام التوزيع",
     bestOf: "الأفضل من",

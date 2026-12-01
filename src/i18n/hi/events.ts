@@ -32,6 +32,7 @@ export default {
   structure: {
     swiss: "स्विस",
     pods: "पॉड",
+    open: "ओपन प्ले",
   },
   bestOf: "बेस्ट ऑफ़ {{bestOf}}",
   playerCount_one: "{{count}} खिलाड़ी",
@@ -46,6 +47,10 @@ export default {
     title: "नया इवेंट",
     name: "नाम",
     namePlaceholder: "शुक्रवार मॉडर्न",
+    game: "गेम",
+    otherGame: "दूसरा गेम",
+    gameName: "गेम का नाम",
+    gameNamePlaceholder: "वन पीस",
     format: "फ़ॉर्मैट",
     structure: "पेयरिंग",
     bestOf: "बेस्ट ऑफ़",

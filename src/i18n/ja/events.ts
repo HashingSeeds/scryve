@@ -33,6 +33,7 @@ export default {
   structure: {
     swiss: "スイスドロー",
     pods: "多人数卓",
+    open: "オープンプレイ",
   },
   bestOf: "{{bestOf}}本勝負",
   playerCount_other: "{{count}}人",
@@ -46,6 +47,10 @@ export default {
     title: "イベントを作成",
     name: "名前",
     namePlaceholder: "金曜モダン",
+    game: "ゲーム",
+    otherGame: "その他のゲーム",
+    gameName: "ゲーム名",
+    gameNamePlaceholder: "ワンピース",
     format: "フォーマット",
     structure: "対戦方式",
     bestOf: "マッチ形式",

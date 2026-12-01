@@ -179,6 +179,54 @@ describe("events", () => {
     })
   })
 
+  it("runs an event for a game Scryve doesn't know under the name the organizer typed", async () => {
+    const t = makeConvexTest()
+    const organizer = await signedIn(t, "organizer")
+    const other = { ...swiss, system: "none", format: "", codeCandidates: ["OTHER1"] }
+    await expect(organizer.mutation(api.events.create, other)).rejects.toThrow("Name the game")
+    const { eventId, code } = await organizer.mutation(api.events.create, {
+      ...other,
+      gameName: " One Piece ",
+    })
+    for (const name of ["ana", "ben"])
+      await (await signedIn(t, name)).mutation(api.events.join, { code })
+    await organizer.mutation(api.events.startNextRound, { eventId })
+    const [table] = await tablesOf(t, eventId)
+    await organizer.mutation(api.events.report, {
+      tableId: table.id,
+      result: { kind: "match", gamesWon: [2, 1], gamesDrawn: 0 },
+    })
+    expect(await t.query(api.events.board, { eventId })).toMatchObject({
+      system: "none",
+      gameName: "One Piece",
+    })
+    const standings = await t.query(api.events.standings, { eventId, throughRound: 1 })
+    expect(standings!.map((standing) => standing.points)).toEqual([3, 0])
+  })
+
+  it("runs open play as a sign-up list with no rounds", async () => {
+    const t = makeConvexTest()
+    const organizer = await signedIn(t, "organizer")
+    const { eventId, code } = await organizer.mutation(api.events.create, {
+      ...swiss,
+      structure: "open",
+      bestOf: 1,
+      codeCandidates: ["OPEN01"],
+    })
+    for (const name of ["ana", "ben"])
+      await (await signedIn(t, name)).mutation(api.events.join, { code })
+    await expect(organizer.mutation(api.events.startNextRound, { eventId })).rejects.toThrow(
+      "Open play has no rounds",
+    )
+    await organizer.mutation(api.events.finish, { eventId })
+    expect(await t.query(api.events.board, { eventId })).toMatchObject({
+      structure: "open",
+      plannedRounds: 0,
+      status: "finished",
+      players: [{ name: expect.any(String) }, { name: expect.any(String) }],
+    })
+  })
+
   it("caps how many unfinished events one organizer runs", async () => {
     const t = makeConvexTest()
     const organizer = await signedIn(t, "organizer")

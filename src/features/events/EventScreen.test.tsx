@@ -180,6 +180,34 @@ describe("EventScreen", () => {
     await waitFor(() => expect(events.dropPlayer).toHaveBeenCalledWith("ada"))
   })
 
+  it("gives open play only its sign-ups and a way to finish", async () => {
+    const events = source(
+      view({
+        isOrganizer: true,
+        myPlayerId: null,
+        system: "none",
+        gameName: "One Piece",
+        format: "",
+        structure: "open",
+        bestOf: 1,
+        plannedRounds: 0,
+        status: "registration",
+        round: 0,
+        clock: null,
+        tables: [],
+      }),
+    )
+    renderEvent(events)
+
+    expect(screen.getByText(/One Piece · Open play/)).toBeTruthy()
+    expect(screen.queryByTestId("event-tabs")).toBeNull()
+    expect(screen.queryByTestId("planned-rounds")).toBeNull()
+    expect(screen.queryByTestId("start-round-button")).toBeNull()
+    fireEvent.press(screen.getByTestId("finish-event-footer-button"))
+    fireEvent.press(screen.getByTestId("event-confirm-button"))
+    await waitFor(() => expect(events.finish).toHaveBeenCalled())
+  })
+
   it("holds the organizer's next round until every table has a result", () => {
     const events = source(view({ isOrganizer: true, myPlayerId: null }))
     renderEvent(events)

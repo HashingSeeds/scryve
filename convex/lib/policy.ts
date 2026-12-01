@@ -22,6 +22,7 @@ export const STALE_GAME_INACTIVITY_MS = 30 * 24 * 60 * 60 * 1000
 export const STALE_GAME_CLEANUP_BATCH_SIZE = 25
 export const UNTOUCHED_REMATCH_LIFETIME_MS = 12 * 60 * 60 * 1000
 export const MAX_EVENT_NAME_LENGTH = 80
+export const MAX_GAME_NAME_LENGTH = 40
 export const MAX_ROUND_NUMBER = 99
 // why: a date picked in a time zone ahead of the server may already read as tomorrow.
 export const MATCH_FINISHED_AT_GRACE_MS = 24 * 60 * 60 * 1000
@@ -128,6 +129,13 @@ export function assertEventName(name: string) {
   const value = name.trim()
   if (value.length > MAX_EVENT_NAME_LENGTH)
     throw new Error(`Event name must be at most ${MAX_EVENT_NAME_LENGTH} characters`)
+  return value
+}
+
+export function assertGameName(name: string) {
+  const value = name.trim()
+  if (value.length > MAX_GAME_NAME_LENGTH)
+    throw new Error(`Game name must be at most ${MAX_GAME_NAME_LENGTH} characters`)
   return value
 }
 

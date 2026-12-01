@@ -8,7 +8,6 @@ import { Sheet } from "@/components/Sheet"
 import { $sheetScroll, $sheetScrollContent } from "@/components/sheetStyles"
 import { Text } from "@/components/Text"
 import { ValueField } from "@/components/ValueField"
-import { isPlaySystemId } from "@/features/game/playSystems"
 import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
 
@@ -60,7 +59,7 @@ export function ResultDialog({
   const [draft, setDraft] = useState(() => initialDraft(view, table))
   const result = draftResult(draft)
   const valid = result !== undefined && resultIsValid(view, table, result)
-  const draws = isPlaySystemId(view.system) && eventRules(view.system).draws
+  const draws = eventRules(view.system).draws
   const canClear = view.isOrganizer && table.result !== null
   return (
     <Sheet

@@ -37,6 +37,7 @@ export default {
   structure: {
     swiss: "Suisse",
     pods: "Tables",
+    open: "Jeu libre",
   },
   bestOf: "Au meilleur des {{bestOf}}",
   playerCount_one: "{{count}} joueur",
@@ -53,6 +54,10 @@ export default {
     title: "Nouvel événement",
     name: "Nom",
     namePlaceholder: "Modern du vendredi",
+    game: "Jeu",
+    otherGame: "Autre jeu",
+    gameName: "Nom du jeu",
+    gameNamePlaceholder: "One Piece",
     format: "Format",
     structure: "Appariements",
     bestOf: "Format du match",
