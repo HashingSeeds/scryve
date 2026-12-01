@@ -112,15 +112,34 @@ describe("NearbyGameList", () => {
       fireEvent.press(screen.getByText("Keep playing"))
       expect(screen.queryByText("Finish current game?")).toBeNull()
 
+      const rerender = async () => {
+        view.rerender(
+          <ThemeProvider initialContext="dark">
+            <NearbyGameList code="ab2-3cd" onJoin={jest.fn()} />
+          </ThemeProvider>,
+        )
+        await act(async () => {})
+      }
       mockServices = [{ name: "Sam AB23CD", txt: { status: "lobby" } }]
+      await rerender()
+      expect(screen.queryByText("Finish current game?")).toBeNull()
+
+      // why: discovery can drop a service and report it again while the code stays the same.
+      mockServices = []
+      await rerender()
+      mockServices = [{ name: "Sam AB23CD", txt: { status: "lobby" } }]
+      await rerender()
+      expect(screen.queryByText("Finish current game?")).toBeNull()
+      expect(mockJoin).not.toHaveBeenCalled()
+
       view.rerender(
         <ThemeProvider initialContext="dark">
-          <NearbyGameList code="ab2-3cd" onJoin={jest.fn()} />
+          <NearbyGameList code="" onJoin={jest.fn()} />
         </ThemeProvider>,
       )
       await act(async () => {})
-      expect(screen.queryByText("Finish current game?")).toBeNull()
-      expect(mockJoin).not.toHaveBeenCalled()
+      await rerender()
+      expect(screen.getByText("Finish current game?")).toBeTruthy()
     } finally {
       localGameRepository.clearActiveGame()
     }

@@ -61,17 +61,14 @@ function NearbyGames({ code, ownerId, onJoin }: NearbyGameListProps) {
       }),
     [finishCurrentThen, onJoin],
   )
-  // why: Zeroconf hands back a new service object on every resolve, so a code asks once per game it names; clearing or changing the code asks again.
-  const prompted = useRef<string>(undefined)
+  // why: Zeroconf hands back a new service object on every resolve, and can drop a service and report it again, so a code asks once per game it names; only clearing or changing the code asks again.
+  const prompted = useRef<{ code: string | null; name?: string }>(undefined)
   useEffect(() => {
-    if (!match) {
-      prompted.current = undefined
-      return
-    }
-    if (prompted.current === match.name) return
-    prompted.current = match.name
+    if (prompted.current?.code !== wanted) prompted.current = { code: wanted }
+    if (!match || prompted.current.name === match.name) return
+    prompted.current = { code: wanted, name: match.name }
     join(match)
-  }, [match, join])
+  }, [wanted, match, join])
   return (
     <View testID="nearby-games" style={themed($section)}>
       <Text preset="subheading" accessibilityRole="header" tx="connected:nearby.title" />
