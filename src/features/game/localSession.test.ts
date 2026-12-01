@@ -113,9 +113,8 @@ describe("transitions", () => {
       {},
       repository,
     )
-    expect("started" in result && repository.loadActiveGame()?.id).toBe(
-      "started" in result && result.started.id,
-    )
+    expect("started" in result).toBe(true)
+    expect(repository.loadActiveGame()?.id).toBe("started" in result && result.started.id)
   })
 
   it("starts over an unplayed board and refuses one in play", () => {
