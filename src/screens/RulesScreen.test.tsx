@@ -1,3 +1,4 @@
+import { FlatList, StyleSheet } from "react-native"
 import { act, fireEvent, render } from "@testing-library/react-native"
 
 import type { ComprehensiveRules } from "@/features/rules/comprehensiveRules"
@@ -155,6 +156,25 @@ it("peeks from the referenced subrule, not the start of its group", () => {
   expect(
     view.queryByText("509.1 First, the defending player declares blockers (see rule 733)."),
   ).toBeNull()
+})
+
+it("pins the opened rule to the top even when its section is shorter than the screen", () => {
+  const scrollToIndex = jest.spyOn(FlatList.prototype, "scrollToIndex").mockImplementation()
+  const view = renderRules({ ruleId: "702.19a" })
+  const list = view.getByTestId("rules-list")
+  const layout = (height: number) => ({
+    nativeEvent: { layout: { x: 0, y: 0, width: 300, height } },
+  })
+  fireEvent(list, "layout", layout(600))
+  fireEvent(view.getByTestId("rule-702.19"), "layout", layout(40))
+  fireEvent(list, "contentSizeChange", 300, 200)
+  expect(scrollToIndex).not.toHaveBeenCalled()
+  expect(StyleSheet.flatten(list.props.contentContainerStyle)).toMatchObject({ minHeight: 640 })
+
+  fireEvent(list, "contentSizeChange", 300, 639.7)
+  expect(scrollToIndex).toHaveBeenCalledTimes(1)
+  expect(scrollToIndex).toHaveBeenCalledWith({ index: 1, animated: false })
+  scrollToIndex.mockRestore()
 })
 
 it("opens the rule a glossary entry cites from anywhere on its row", () => {
