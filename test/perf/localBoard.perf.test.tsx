@@ -46,7 +46,6 @@ function renderFourPlayerBoard() {
         <CurrentGameScreen
           initialGame={game}
           repository={new LocalGameRepository(new MemoryStorage())}
-          onViewSummary={jest.fn()}
         />
       </ThemeProvider>
     </Profiler>,

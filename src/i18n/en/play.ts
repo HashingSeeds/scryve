@@ -302,6 +302,22 @@ const play = {
       // Same as the caption, plus the turn the game ended on.
       captionOnTurn: "{{claim}}. {{players}}, {{format}}, turn {{turn}}.",
     },
+    // The short summary that slides up over the board when a game is finished.
+    sheet: {
+      // Starts a new game with the same players and settings. After a match, a new match of the same length.
+      rematch: "Rematch",
+      // Opens game setup to pick different players or settings.
+      newGame: "New game",
+      // How many turns the finished game lasted.
+      turns_one: "{{count}} turn",
+      turns_other: "{{count}} turns",
+      // Screen reader label: expands the summary to the image a player can share.
+      showCard: "Show share card",
+      hideCard: "Hide share card",
+      // {{names}} is one or more player names already joined, as in "Ana and Ben". The whole best-of-N match, not one game.
+      matchWon: "{{names}} won the match",
+      matchDrawn: "Match drawn",
+    },
     helpPrompt: "Having trouble?",
     openHelp: "Open Support",
     dismiss: "Dismiss",

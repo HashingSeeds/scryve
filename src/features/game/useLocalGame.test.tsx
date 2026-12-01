@@ -298,6 +298,7 @@ it("replaces the first player before play and keeps it after play and undo", () 
   expect(result.current.game.firstPlayerId).toBe(grace.id)
   act(() => result.current.end({ kind: "draw" }))
   expect(repository.loadHistory()[0].firstPlayerId).toBe(grace.id)
+  act(() => result.current.playNext())
   expect(result.current.game.firstPlayerId).toBeUndefined()
 })
 
@@ -381,6 +382,34 @@ it("keeps unsaved taps when the route rereads the last good save", () => {
   rerender({ storedGame: renamed })
   expect(result.current.game.players[0].name).toBe("Lovelace")
   jest.mocked(Alert.alert).mockRestore()
+})
+
+it("keeps a finished game on the board through a reread of the board saved to follow it", () => {
+  const repository = new LocalGameRepository(new MemoryStorage())
+  const initial = game()
+  repository.saveActiveGame(initial)
+  const { result, rerender } = renderHook(
+    ({ storedGame }: { storedGame: LocalGame }) => useLocalGame(storedGame, repository),
+    { initialProps: { storedGame: initial } },
+  )
+  act(() => result.current.changeLife(initial.players[0].id, -1))
+  act(() => result.current.end({ kind: "draw" }))
+
+  const next = repository.loadActiveGame()!
+  expect(next.id).not.toBe(initial.id)
+  expect(result.current.next?.id).toBe(next.id)
+  rerender({ storedGame: next })
+  expect(result.current.game).toMatchObject({ id: initial.id, status: "finished" })
+
+  act(() => result.current.changeLayout("tabletop"))
+  expect(repository.loadActiveGame()?.id).toBe(next.id)
+  act(() => result.current.playNext())
+  expect(result.current.game.id).toBe(next.id)
+  expect(result.current.next).toBeUndefined()
+
+  const started = game()
+  rerender({ storedGame: started })
+  expect(result.current.game.id).toBe(started.id)
 })
 
 it("reports a started match game that is restarted instead of finished", () => {

@@ -99,10 +99,12 @@ function ReceiptImage({
   model,
   receipt,
   svgRef,
+  size = EXPORT.layout,
 }: {
   model: GameSummaryModel
   receipt: Receipt
-  svgRef: React.Ref<Svg>
+  svgRef?: React.Ref<Svg>
+  size?: { width: number; height: number }
 }) {
   const lives = model.recap?.lives
   const scale = lives ? lifeScale(lives) : undefined
@@ -128,8 +130,8 @@ function ReceiptImage({
   return (
     <Svg
       ref={svgRef}
-      width={EXPORT.layout.width}
-      height={EXPORT.layout.height}
+      width={size.width}
+      height={size.height}
       viewBox={`0 0 ${IMAGE_WIDTH} ${IMAGE_HEIGHT}`}
     >
       <Defs>
@@ -261,6 +263,19 @@ function ReceiptImage({
         {BRAND}
       </SvgText>
     </Svg>
+  )
+}
+
+export function RecapCard({ model, width }: { model: GameSummaryModel; width: number }) {
+  const receipt = recapReceipt(model)
+  return (
+    <View accessible accessibilityRole="image" accessibilityLabel={receipt.caption}>
+      <ReceiptImage
+        model={model}
+        receipt={receipt}
+        size={{ width, height: (width * IMAGE_HEIGHT) / IMAGE_WIDTH }}
+      />
+    </View>
   )
 }
 

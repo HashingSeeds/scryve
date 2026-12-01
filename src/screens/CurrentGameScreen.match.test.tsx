@@ -41,19 +41,30 @@ function matchGame(bestOf: 1 | 3 | 5, playerCount = 2) {
 
 function mount(repository: LocalGameRepository, onGameDiscarded?: () => void) {
   const initial = repository.loadActiveGame()!
-  const onViewSummary = jest.fn()
   const view = render(
     <ThemeProvider initialContext="light">
       <CurrentGameScreen
         initialGame={initial}
         repository={repository}
-        onViewSummary={onViewSummary}
         onGameDiscarded={onGameDiscarded}
         ownerId="owner"
       />
     </ThemeProvider>,
   )
-  return { view, initial, onViewSummary }
+  return { view, initial }
+}
+
+// why: the test renderer never fades a Modal out, and the summary sheet waits for a dialog's fade on iOS.
+function fadeOut(view: ReturnType<typeof render>) {
+  for (const modal of view.UNSAFE_queryAllByType(Modal))
+    if (modal.props.visible === false) act(() => modal.props.onDismiss?.())
+}
+
+function endMatch(view: ReturnType<typeof render>, outcomes: () => void = () => undefined) {
+  fireEvent.press(view.getByTestId("finished-end-match-button"))
+  outcomes()
+  fireEvent.press(view.getByTestId("confirm-end-match-button"))
+  fadeOut(view)
 }
 
 function endGame(view: ReturnType<typeof render>, winner: number | "draw") {
@@ -64,6 +75,7 @@ function endGame(view: ReturnType<typeof render>, winner: number | "draw") {
     view.getByTestId(winner === "draw" ? "end-game-result-draw" : `end-game-winner-${winner}`),
   )
   fireEvent.press(view.getByTestId("confirm-end-game-button"))
+  fadeOut(view)
 }
 
 describe("CurrentGameScreen match mode", () => {
@@ -86,9 +98,7 @@ describe("CurrentGameScreen match mode", () => {
 
     expect(view.getByText("Boros Burn · 2 in sideboard")).toBeTruthy()
     fireEvent.press(view.getByTestId("sideboard-first"))
-    expect(view.queryByTestId("sideboard-sheet")).toBeNull()
-    const fadingPrompt = view.UNSAFE_getAllByType(Modal).find((modal) => modal.props.onDismiss)
-    act(() => fadingPrompt?.props.onDismiss())
+    expect(view.queryByTestId("finished-game-sheet")).toBeNull()
     fireEvent.press(view.getByLabelText("Swap one more Searing Blaze"))
     expect(view.getByTestId("sideboard-short")).toHaveTextContent(
       "Main would have 1. Take fewer out or bring more in.",
@@ -96,7 +106,7 @@ describe("CurrentGameScreen match mode", () => {
     fireEvent.press(view.getByLabelText("Swap one more Rest in Peace"))
     fireEvent.press(view.getByTestId("sideboard-apply"))
 
-    expect(view.getByTestId("match-prompt-dialog")).toBeTruthy()
+    expect(view.getByTestId("finished-game-sheet")).toBeTruthy()
     expect(loadMatchSwaps(game.match?.id)).toEqual({
       in: [{ key: "sideboard:Rest in Peace", name: "Rest in Peace", quantity: 1 }],
       out: [{ key: "main:Searing Blaze", name: "Searing Blaze", quantity: 1 }],
@@ -129,23 +139,23 @@ describe("CurrentGameScreen match mode", () => {
     const { view } = mount(repository)
     endGame(view, 0)
     act(() => repository.saveFirstPlayerMode(undefined, "pick"))
-    fireEvent.press(view.getByTestId("match-prompt-end-button"))
-    fireEvent.press(view.getByTestId("match-outcome-0-win"))
-    fireEvent.press(view.getByTestId("confirm-end-match-button"))
+    endMatch(view, () => fireEvent.press(view.getByTestId("match-outcome-0-win")))
 
     expect(view.queryByTestId("end-match-dialog")).toBeNull()
+    expect(view.getByText("Ada won the match")).toBeTruthy()
+    fireEvent.press(view.getByTestId("rematch-button"))
     expect(view.getByTestId("dice-seat-2")).toHaveTextContent(/^Lost the last game/)
   })
 
   it("plays a best of three to its end and then starts a fresh match", async () => {
     const repository = new LocalGameRepository(new MemoryStorage())
     repository.saveActiveGame(matchGame(3))
-    const { view, initial, onViewSummary } = mount(repository)
+    const { view, initial } = mount(repository)
     expect(matchContextLabel(repository.loadActiveGame()!)).toBe("Game 1 · 0-0")
 
     endGame(view, 0)
-    expect(view.getByText("Game 1 saved")).toBeTruthy()
-    expect(view.getByText("Ada 1 · Grace 0")).toBeTruthy()
+    expect(view.getByText(/^Game 1 · Ada 1 · Grace 0/)).toBeTruthy()
+    expect(view.queryByTestId("rematch-button")).toBeNull()
     fireEvent.press(view.getByTestId("next-game-button"))
     expect(matchContextLabel(repository.loadActiveGame()!)).toBe("Game 2 · 1-0")
     expect(repository.loadActiveGame()).toMatchObject({
@@ -157,11 +167,10 @@ describe("CurrentGameScreen match mode", () => {
     fireEvent.press(view.getByTestId("next-game-button"))
     expect(matchContextLabel(repository.loadActiveGame()!)).toBe("Game 3 · 1-0 · 1 draw")
 
-    expect(onViewSummary).not.toHaveBeenCalled()
-    const third = repository.loadActiveGame()
     endGame(view, 0)
-    expect(view.queryByTestId("match-prompt-dialog")).toBeNull()
-    expect(onViewSummary).toHaveBeenCalledWith(third?.id)
+    expect(view.getByText("Ada won the match")).toBeTruthy()
+    expect(view.getByText("Ada 2 · Grace 0 · 1 draw")).toBeTruthy()
+    expect(view.getByTestId("finished-game-share")).toBeTruthy()
     await waitFor(() =>
       expect(repository.loadHistory()[0]).toMatchObject({
         matchPublish: "pending",
@@ -188,20 +197,21 @@ describe("CurrentGameScreen match mode", () => {
   it("ends a called pod round with a draw for the seats still playing", async () => {
     const repository = new LocalGameRepository(new MemoryStorage())
     repository.saveActiveGame(matchGame(1, 4))
-    const { view, initial, onViewSummary } = mount(repository)
+    const { view, initial } = mount(repository)
     fireEvent.press(view.getByTestId("life-seat-4--1"))
     fireEvent.press(view.getByTestId("life-seat-4--1"))
     endGame(view, "draw")
-    fireEvent.press(view.getByTestId("match-prompt-end-button"))
+    fireEvent.press(view.getByTestId("finished-end-match-button"))
     expect(view.getByTestId("end-match-dialog")).toBeTruthy()
     fireEvent.press(view.getByTestId("match-outcome-0-win"))
     fireEvent.press(view.getByTestId("confirm-end-match-button"))
     expect(view.getByText("The winner must have the most game wins")).toBeTruthy()
     fireEvent.press(view.getByTestId("match-draw-remaining"))
     fireEvent.press(view.getByTestId("confirm-end-match-button"))
+    fadeOut(view)
 
     expect(view.queryByTestId("end-match-dialog")).toBeNull()
-    expect(onViewSummary).toHaveBeenCalledWith(initial.id)
+    expect(view.getByText("Match drawn")).toBeTruthy()
     await waitFor(() =>
       expect(repository.loadHistory()[0]).toMatchObject({
         id: initial.id,
@@ -226,7 +236,10 @@ describe("CurrentGameScreen match mode", () => {
     fireEvent.press(view.getByTestId("end-match-button"))
     expect(view.getByTestId("match-outcome-1-win").props.accessibilityState.selected).toBe(true)
     fireEvent.press(view.getByTestId("confirm-end-match-button"))
+    fadeOut(view)
 
+    expect(view.getByText("Grace won the match")).toBeTruthy()
+    expect(view.getByTestId("life-total-seat-1").props.children).toBe("3")
     await waitFor(() =>
       expect(repository.loadHistory()[0]).toMatchObject({
         id: initial.id,
@@ -309,9 +322,10 @@ describe("CurrentGameScreen match mode", () => {
     endGame(view, "draw")
     expect(view.queryByTestId("next-game-button")).toBeNull()
     expect(view.getByText("A match holds at most ten games, so this one ends here.")).toBeTruthy()
-    fireEvent.press(view.getByTestId("match-prompt-end-button"))
+    fireEvent.press(view.getByTestId("finished-end-match-button"))
     fireEvent.press(view.getByTestId("end-match-backdrop"))
-    expect(view.getByTestId("match-prompt-dialog")).toBeTruthy()
+    fadeOut(view)
+    expect(view.getByTestId("finished-game-sheet")).toBeTruthy()
     expect(repository.loadActiveGame()).toBeNull()
 
     view.unmount()
@@ -328,21 +342,20 @@ describe("CurrentGameScreen match mode", () => {
           })}
           fresh
           repository={repository}
-          onViewSummary={jest.fn()}
           ownerId="owner"
         />
       </ThemeProvider>,
     )
-    expect(reopened.getByText("Game 10 saved")).toBeTruthy()
-    fireEvent.press(reopened.getByTestId("match-prompt-end-button"))
-    fireEvent.press(reopened.getByTestId("confirm-end-match-button"))
+    expect(reopened.getByText(/^Game 10 · Ada 0 · Grace 0 · 10 draws/)).toBeTruthy()
+    endMatch(reopened)
     expect(repository.loadPendingMatchEnd()).toBeUndefined()
+    expect(reopened.getByText("Match drawn")).toBeTruthy()
 
     await waitFor(() =>
       expect(repository.loadHistory()[0]).toMatchObject({
         match: { id: initial.match?.id, gameNumber: 10, result: { outcomes: ["draw", "draw"] } },
       }),
     )
-    expect(reopened.queryByTestId("match-prompt-dialog")).toBeNull()
+    expect(reopened.queryByTestId("finished-end-match-button")).toBeNull()
   })
 })

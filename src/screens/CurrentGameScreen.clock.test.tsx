@@ -22,7 +22,7 @@ function mountTimedGame() {
   })
   const view = render(
     <ThemeProvider initialContext="light">
-      <CurrentGameScreen initialGame={game} repository={repository} onViewSummary={jest.fn()} />
+      <CurrentGameScreen initialGame={game} repository={repository} />
     </ThemeProvider>,
   )
   return { view, repository, game }

@@ -53,8 +53,9 @@ import { EMPTY_TABLE } from "../../../convex/lib/table"
  * focus, so a board left open under setup adopts renames and ended games instead of saving
  * its older copy over them. A new read wins because the board saves before it updates. The
  * exception is a board storage refused: a read of the same game no newer than the board is
- * its own last good save, so the board keeps its unsaved state. Each read is a new object, so
- * callers must keep it stable between reads. `ownerId` is the signed-in account, so a finished game is filed under it
+ * its own last good save, so the board keeps its unsaved state. A finished game also stays
+ * through a read of the board saved to follow it, until the player picks that board. Each read
+ * is a new object, so callers must keep it stable between reads. `ownerId` is the signed-in account, so a finished game is filed under it
  * for upload.
  */
 export function useLocalGame(
@@ -65,10 +66,16 @@ export function useLocalGame(
   const [game, setGame] = useState(storedGame)
   const [readGame, setReadGame] = useState(storedGame)
   const [unsavedGameId, setUnsavedGameId] = useState<string>()
+  const [waiting, setWaiting] = useState<LocalGame>()
   if (storedGame !== readGame) {
     setReadGame(storedGame)
-    const staleRead = storedGame.id === unsavedGameId && storedGame.updatedAt <= game.updatedAt
-    if (!staleRead) setGame(storedGame)
+    const staleRead =
+      (storedGame.id === unsavedGameId && storedGame.updatedAt <= game.updatedAt) ||
+      storedGame.id === waiting?.id
+    if (!staleRead) {
+      setGame(storedGame)
+      setWaiting(undefined)
+    }
   }
   const reduceMotion = useReducedMotion()
   const deviceId = useMemo(() => repository.getDeviceId(), [repository])
@@ -137,9 +144,11 @@ export function useLocalGame(
     [dispatch, reduceMotion, repository],
   )
 
+  // why: a finished game shown on the board is in history, and saving it would put it back in the slot over the board waiting to follow it.
   const changeBoard = useCallback(
     (board: { layout?: PlayerGridLayoutVariant; seatOrder?: SeatOrder }) => {
       const current = gameRef.current
+      if (current.status !== "active") return
       const next = { ...current, ...board, updatedAt: Date.now() }
       save(next)
       gameRef.current = next
@@ -157,6 +166,7 @@ export function useLocalGame(
   const updatePlayer = useCallback(
     (playerId: PlayerId, change: { name: string } | { color: string }) => {
       const current = gameRef.current
+      if (current.status !== "active") return undefined
       const unsavedFreshBoard = repository.loadActiveGame()?.id !== current.id
       if (unsavedFreshBoard) save(current)
       try {
@@ -317,17 +327,28 @@ export function useLocalGame(
     [ownerId, repository],
   )
 
-  // why: End starts the next board at once; at a match's game cap the finished game stays up and the match end waits in storage, so a relaunch asks again.
+  // why: the finished game stays on the board until the player picks the next one, which waits in storage so a relaunch finds it.
+  const showFinished = useCallback(
+    (finished: LocalGame, following: LocalGame | undefined) => {
+      if (following) save(following)
+      setWaiting(following)
+      gameRef.current = finished
+      setGame(finished)
+    },
+    [save],
+  )
+
+  // why: at a match's game cap there is no next board, and the match end waits in storage, so a relaunch asks again.
   const end = useCallback(
     (result: LocalGameResult, endSource?: GameEndSource) => {
       const ended = finish(result, endSource)
       if (ended.status === "active") return ended
-      const next = boardAfterEnd(ended)
-      if (next) replaceBoard(next)
-      else if (ended.match) repository.savePendingMatchEnd(ended.match.id)
+      const following = boardAfterEnd(ended)
+      if (!following && ended.match) repository.savePendingMatchEnd(ended.match.id)
+      showFinished(ended, following)
       return ended
     },
-    [finish, replaceBoard, repository],
+    [finish, repository, showFinished],
   )
 
   const restartMatchGame = useCallback(
@@ -373,17 +394,15 @@ export function useLocalGame(
 
   const endBoardMatch = useCallback(
     (matchId: string, outcomes: MatchSeatOutcome[]) => {
-      const { ended, next } = endMatch(
-        gameRef.current,
-        matchId,
-        outcomes,
-        { rematch: true },
-        repository,
-      )
-      if (next) replaceBoard(next)
-      return ended
+      const ended = endMatch(gameRef.current, matchId, outcomes, { rematch: true }, repository)
+      if (!ended.last) {
+        if (ended.next) replaceBoard(ended.next)
+        return undefined
+      }
+      showFinished(ended.last, ended.next)
+      return ended.last
     },
-    [replaceBoard, repository],
+    [replaceBoard, repository, showFinished],
   )
 
   const latestMatchGame = useCallback(
@@ -423,11 +442,18 @@ export function useLocalGame(
     rollbackFloor: (turns: boolean) => rollbackFloor(game, { turns }),
     rollBack: (place: number, turns: boolean) => {
       const current = gameRef.current
+      if (current.status !== "active") return
       const next = rollBack(current, place, { turns }, context).game
       if (next !== current) replaceBoard(next)
     },
     finish,
     end,
+    next: waiting,
+    playNext: () => {
+      if (!waiting) return
+      setWaiting(undefined)
+      replaceBoard(waiting)
+    },
     leaveMatch: () => replaceBoard(leaveMatch(gameRef.current)),
     restartMatchGame,
     endMatch: endBoardMatch,

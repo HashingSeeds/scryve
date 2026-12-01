@@ -6,6 +6,8 @@ export interface SheetProps {
   onDismissed?: () => void
   size?: "fit" | "full"
   expanded?: boolean
+  /** why: iOS reports a drag between the sheet's heights here; elsewhere `expanded` changes only by tap. */
+  onExpandedChange?: (expanded: boolean) => void
   dismissible?: boolean
   edgeToEdge?: boolean
   testID?: string
