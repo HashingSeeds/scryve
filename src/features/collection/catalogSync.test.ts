@@ -23,7 +23,7 @@ describe("catalogSync", () => {
     const mockFetch = jest.fn(async (input: string | URL | Request, init?: RequestInit) => {
       const url = typeof input === "string" ? input : input.toString()
       const ifNoneMatch = (init?.headers as Record<string, string> | undefined)?.["If-None-Match"]
-      if (url.endsWith("/datasets/mtg/printings.json")) {
+      if (url.includes("/datasets/mtg/printings.json?")) {
         if (ifNoneMatch === '"p-v1"') return new Response(null, { status: 304 })
         return new Response(
           JSON.stringify({
@@ -146,7 +146,7 @@ describe("catalogSync", () => {
       if (url.startsWith("https://ygo-images.scryve.sow.care/")) {
         return new Response("Not found", { status: 404 })
       }
-      if (url.endsWith("/datasets/mtg/printings.json")) {
+      if (url.includes("/datasets/mtg/printings.json?")) {
         return new Response(
           JSON.stringify({
             version: "2026-11-24",
