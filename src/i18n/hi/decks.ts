@@ -521,7 +521,7 @@ export default {
   built: {
     label: "बिल्ट",
     on: "इसके कार्ड इसके बॉक्स में एक साथ हैं",
-    off: "खोला हुआ",
+    off: "सिर्फ़ लिस्ट",
     apartTitle: "{{deck}} को खोलें",
     apartBody_one: "लिस्ट रहेगी। इसका {{count}} कार्ड कहाँ गया?",
     apartBody_other: "लिस्ट रहेगी। इसके {{count}} कार्ड कहाँ गए?",

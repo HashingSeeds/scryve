@@ -553,7 +553,7 @@ export default {
   built: {
     label: "Monté",
     on: "Ses cartes sont réunies dans sa boîte",
-    off: "Démonté",
+    off: "Liste seulement",
     apartTitle: "Démonter {{deck}}",
     apartBody_one: "La liste est conservée. Où est passée sa {{count}} carte ?",
     apartBody_many: "La liste est conservée. Où sont passées ses {{count}} cartes ?",

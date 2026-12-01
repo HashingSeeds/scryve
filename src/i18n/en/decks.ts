@@ -645,7 +645,8 @@ const decks = {
     label: "Built",
     // Under the switch when on: the deck's owned cards are together in its deck box.
     on: "Its cards are together in its box",
-    off: "Taken apart",
+    // Under the switch when off: the deck is only a list, and its cards sit in other places or aren't owned.
+    off: "List only",
     // Sheet title when turning Built off. {{deck}} is the deck name.
     apartTitle: "Take {{deck}} apart",
     // Above the binders and boxes the cards can go to. The deck list itself is kept.

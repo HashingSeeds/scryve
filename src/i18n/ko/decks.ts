@@ -514,7 +514,7 @@ export default {
   built: {
     label: "조립됨",
     on: "카드가 덱 박스에 함께 있습니다",
-    off: "분해됨",
+    off: "리스트 전용",
     apartTitle: "{{deck}}을(를) 분해",
     apartBody_other: "리스트는 유지됩니다. 카드 {{count}}장은 어디로 갔나요?",
     pullTitle: "{{deck}}을(를) 조립",

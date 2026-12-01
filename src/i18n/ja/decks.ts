@@ -518,7 +518,7 @@ export default {
   built: {
     label: "組み上げ済み",
     on: "カードはデッキケースにまとまっています",
-    off: "解体済み",
+    off: "リストのみ",
     apartTitle: "{{deck}}を解体",
     apartBody_other: "リストは残ります。{{count}}枚のカードはどこに移しましたか？",
     pullTitle: "{{deck}}を組み上げる",

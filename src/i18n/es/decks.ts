@@ -547,7 +547,7 @@ export default {
   built: {
     label: "Armado",
     on: "Sus cartas están juntas en su caja",
-    off: "Desarmado",
+    off: "Solo lista",
     apartTitle: "Desarmar {{deck}}",
     apartBody_one: "La lista se queda. ¿Adónde fue su {{count}} carta?",
     apartBody_many: "La lista se queda. ¿Adónde fueron sus {{count}} cartas?",
