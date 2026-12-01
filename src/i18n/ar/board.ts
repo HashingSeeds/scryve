@@ -289,6 +289,7 @@ export default {
   },
   endGame: {
     failed: "تعذر إنهاء هذه المباراة.",
+    nextFailed: "تعذّر بدء المباراة التالية",
     cancel: "إلغاء إنهاء المباراة",
     title: "من الفائز؟",
     beforeNewTitle: "هل تريد إنهاء المباراة الحالية؟",

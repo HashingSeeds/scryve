@@ -2,6 +2,7 @@ import { createContext, useContext, useMemo, useRef, useState } from "react"
 import type { TextStyle, ViewStyle } from "react-native"
 import { ScrollView, View } from "react-native"
 
+import { AlertNote } from "@/components/AlertNote"
 import { Button } from "@/components/Button"
 import { Sheet } from "@/components/Sheet"
 import { $sheetScroll, $sheetScrollContent } from "@/components/sheetStyles"
@@ -145,6 +146,7 @@ function GameSettingsSheet({
   const seats = withTeamColors(draft.appearances, setup.teams, draft.teamColorDraft)
   const { players } = draftPlayers(draft, seats)
   const boardState = useMemo(() => ({ asks, finished }), [asks, finished])
+  const [startError, setStartError] = useState<string>()
 
   function change(setting: GameSetting, action: GameDraftAction) {
     const next = gameDraftReducer(draft, action)
@@ -152,8 +154,14 @@ function GameSettingsSheet({
       return onLayout(deriveGameSetup(next, { connected: false }).layout)
     const nextSetup = boardSetupFrom(next, board)
     if (!nextSetup) return
-    if (asks) onAsk(nextSetup)
-    else onStart(nextSetup)
+    if (asks) return onAsk(nextSetup)
+    // why: storage can refuse the new board (a full web quota); the board stays as it was and says so here.
+    try {
+      onStart(nextSetup)
+      setStartError(undefined)
+    } catch (cause) {
+      setStartError(cause instanceof Error ? cause.message : String(cause))
+    }
   }
 
   const leaveFor = (run: (() => void) | undefined) => () => {
@@ -172,6 +180,7 @@ function GameSettingsSheet({
             <Text tx="board:menu.game" preset="subheading" accessibilityRole="header" />
             {asks ? <NextGameTag /> : null}
           </View>
+          {startError ? <AlertNote text={startError} /> : null}
           <GameSetupFields
             draft={draft}
             setup={setup}

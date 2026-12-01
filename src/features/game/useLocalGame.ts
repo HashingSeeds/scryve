@@ -33,7 +33,7 @@ import {
   leaveMatch,
   startGame,
   startsPlay,
-  type PreviousGame,
+  type Landing,
 } from "./localSession"
 import { newestLogUndo, rollBack, rollbackFloor, undoLogStep } from "./logUndo"
 import type { PlayerGridLayoutVariant, SeatOrder } from "./playerLayouts"
@@ -388,21 +388,13 @@ export function useLocalGame(
     [save],
   )
 
-  // why: the Finish current game question settles the board's game in storage, so the board then shows what its own Finish or Discard would: the finished game with its next board waiting, or a match game's replay.
-  const followSettled = useCallback(
-    (previous: PreviousGame) => {
-      if (previous.game.id !== gameRef.current.id) return undefined
-      const stored = repository.loadActiveGame() ?? undefined
-      if (previous.how !== "finished") {
-        if (stored) adopt(stored)
-        return undefined
-      }
-      const finished = repository.loadHistoryDetail(previous.game.id)?.game
-      // why: settling files no rematch, so the finished board gets the one its own Finish would wait with.
-      if (finished) showFinished(finished, stored ?? boardAfterEnd(finished))
-      return finished
+  // why: the Finish current game question settles in storage, and the board shows where that leaves it (`landingAfter`).
+  const land = useCallback(
+    ({ game: landed, waiting: following }: Landing) => {
+      if (landed.status === "active") adopt(landed)
+      else showFinished(landed, following)
     },
-    [adopt, repository, showFinished],
+    [adopt, showFinished],
   )
 
   // why: at a match's game cap there is no next board, and the match end waits in storage, so a relaunch asks again.
@@ -527,7 +519,7 @@ export function useLocalGame(
     leaveMatch: () => replaceBoard(leaveMatch(gameRef.current)),
     startBoard,
     persist,
-    followSettled,
+    land,
     restartMatchGame,
     endMatch: endBoardMatch,
     markFirstPlayerUsed,

@@ -160,9 +160,10 @@ export function CurrentGameScreen({
   const question = useFinishCurrentGame({
     ownerId,
     repository: turnsStore,
-    onSettled: (previous) => {
-      const finished = previous && runtime.followSettled(previous)
-      if (finished) showSummary(finished, false)
+    onSettled: (landing) => {
+      if (!landing) return
+      runtime.land(landing)
+      if (landing.summary) showSummary(landing.game, landing.summary.expanded)
     },
   })
   const [summaryAside, setSummaryAside] = useState<"endMatch" | "sideboard" | "setup">()

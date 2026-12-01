@@ -160,14 +160,14 @@ export function startGame(
 ): StartResult {
   const current = repository.loadActiveGame()
   if (blocksNewGame(current)) return { blockedBy: current }
-  if (!replacesDiscarded) repository.forgetDiscarded()
   const created = createLocalGame(setup)
   const started = pregameFrom ? withPregameOf(created, pregameFrom) : created
-  if (current) repository.clearActiveGame()
+  // why: saving replaces the slot, so a refused save leaves the board it would have replaced in place, and nothing else changes.
+  repository.saveActiveGame(started)
+  if (!replacesDiscarded) repository.forgetDiscarded()
   const { account, ...game } = setup
   if (account) repository.saveMeSeat(account.meSeat)
   repository.rememberSetup({ mode: "local", game })
-  repository.saveActiveGame(started)
   // why: a team's shared life and seat count would become every later game's defaults.
   if (!started.variant) repository.saveDefaultsFrom(started)
   return { started, ...(current ? { previous: { game: current, how: "dropped" } } : {}) }
@@ -233,6 +233,48 @@ export function discardMatchGame(
  * `match`: a match between games or waiting for its result, settled by End match. `game` is its latest finished game.
  */
 export type UnsettledGame = { kind: "game" | "match"; game: LocalGame }
+
+/** why: a board's question settles only the game it shows, or that game's match; anything else in storage is another tab's. */
+export function belongsTo(current: UnsettledGame, board: LocalGame) {
+  return current.kind === "game"
+    ? current.game.id === board.id
+    : current.game.match !== undefined && board.match?.id === current.game.match.id
+}
+
+/** why: what the question settled: a game (finished or set aside) or a match ended with its result. */
+export type Settled = { kind: "game"; previous: PreviousGame } | { kind: "match"; matchId: string }
+
+/**
+ * why: once the question has settled a game it can't go back, so the board lands where that settle leaves it,
+ * whatever follows: a Finish's finished game and summary with its next board waiting, the board a Discard
+ * leaves (its Undo held), or an ended match's result. `waiting` is the board saved to follow a finished one.
+ */
+export type Landing = { game: LocalGame; waiting?: LocalGame; summary?: { expanded: boolean } }
+
+export function landingAfter(
+  settled: Settled,
+  repository: LocalGameRepository = localGameRepository,
+): Landing | undefined {
+  const stored = repository.loadActiveGame() ?? undefined
+  if (settled.kind === "match") {
+    const latest = repository.latestMatchGame(settled.matchId)
+    const last = latest && repository.loadHistoryDetail(latest.id)?.game
+    return last && { game: last, waiting: boardAfterEnd(last), summary: { expanded: true } }
+  }
+  const { game, how } = settled.previous
+  if (how !== "finished") {
+    const after = stored ?? boardAfterEnd(game)
+    return after && { game: after }
+  }
+  const finished = repository.loadHistoryDetail(game.id)?.game
+  return (
+    finished && {
+      game: finished,
+      waiting: stored ?? boardAfterEnd(finished),
+      summary: { expanded: false },
+    }
+  )
+}
 
 export function unsettledGame(
   repository: LocalGameRepository = localGameRepository,

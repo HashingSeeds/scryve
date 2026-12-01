@@ -8,12 +8,17 @@ import { LocalGameEndDialog } from "./LocalGameEndDialog"
 import { LocalMatchEndDialog } from "./LocalMatchEndDialog"
 import { localGameRepository, type LocalGameRepository } from "./localPersistence"
 import {
+  belongsTo,
+  landingAfter,
   settleGame,
   settleMatch,
   unsettledGame,
+  type Landing,
   type PreviousGame,
+  type Settled,
   type UnsettledGame,
 } from "./localSession"
+import type { QuestionNoticeContent } from "./QuestionNotice"
 import type { LocalGame, LocalGameResult } from "./types"
 
 /**
@@ -27,11 +32,8 @@ export type FinishCurrentThen = (
 ) => void
 
 /**
- * why: every way to start something new asks the same question before it replaces a local game in play
- * or a match without its result, and then carries on with what the player asked for.
- * `onSettled` runs after every answer, Keep playing included, since a match game settled before it changed storage;
- * it gets what the answer settled, and nothing for Keep playing. `open` stays true until the question has faded out.
- * `gamesOnly` skips a match waiting between games or for its result, for a path that leads to setup, which offers Continue match and End match itself.
+ * why: `notice` replaces the question once it can't be answered: another tab's game is in storage, or the
+ * game is settled and what follows failed, which `retry` tries again without settling anything twice.
  */
 type Asking = {
   current: UnsettledGame
@@ -39,9 +41,17 @@ type Asking = {
   keptPlaying?: () => void
   board?: LocalGame
   discarded?: PreviousGame
-  retry?: () => void
+  notice?: QuestionNoticeContent
 }
 
+/**
+ * why: every way to start something new asks the same question before it replaces a local game in play
+ * or a match without its result, and then carries on with what the player asked for.
+ * `onSettled` runs after every answer, Keep playing included, since a match game settled before it changed storage.
+ * For a board's own question it gets where the board lands (`landingAfter`), and nothing for Keep playing.
+ * `open` stays true until the question has faded out.
+ * `gamesOnly` skips a match waiting between games or for its result, for a path that leads to setup, which offers Continue match and End match itself.
+ */
 export function useFinishCurrentGame({
   ownerId,
   endSource,
@@ -51,7 +61,7 @@ export function useFinishCurrentGame({
 }: {
   ownerId?: string
   endSource?: GameEndSource
-  onSettled?: (previous?: PreviousGame) => void
+  onSettled?: (landing?: Landing) => void
   gamesOnly?: boolean
   repository?: LocalGameRepository
 } = {}) {
@@ -71,15 +81,22 @@ export function useFinishCurrentGame({
   const finishCurrentThen = useCallback<FinishCurrentThen>(
     (next, keptPlaying, board) => {
       const current = unsettled()
-      if (current) setAsking({ current, next, keptPlaying, board })
-      else next()
+      if (!current) return next()
+      const changed = board && !belongsTo(current, board)
+      setAsking({
+        current,
+        next,
+        keptPlaying,
+        board,
+        ...(changed ? { notice: { message: translate("play:newGame.gameChanged") } } : {}),
+      })
     },
     [unsettled],
   )
 
-  function settled(previous: PreviousGame | undefined) {
+  function settled(previous: PreviousGame | undefined, answer: Settled | undefined) {
     if (!asking) return
-    onSettled?.(previous)
+    onSettled?.(asking.board && answer ? landingAfter(answer, repository) : undefined)
     const current = unsettled()
     // why: a match game discarded before End match still hands its Undo offer to the next board.
     const discarded = previous?.how === "discarded" ? previous : asking.discarded
@@ -88,20 +105,27 @@ export function useFinishCurrentGame({
     else carryOn({ ...asking, discarded }, discarded ?? previous)
   }
 
-  // why: what follows the answer can fail to save (a full web quota), so the question stays with the error until it lands, and answering again retries only that step.
+  // why: what follows can fail to save (a full web quota) after the game is settled, so the question turns into a notice that retries only that step.
   function carryOn(state: Asking, previous: PreviousGame | undefined) {
-    setAsking({ ...state, retry: () => carryOn(state, previous) })
-    state.next(previous)
-    close()
+    try {
+      state.next(previous)
+      close()
+    } catch (cause) {
+      setAsking({
+        ...state,
+        notice: {
+          message: cause instanceof Error ? cause.message : String(cause),
+          onRetry: () => carryOn(state, previous),
+        },
+      })
+    }
   }
 
-  // why: another tab can put its own game in storage while this board asks, and only the board's own game or match is settled.
-  function shownGame(game: LocalGame) {
-    const board = asking?.board
-    const ofBoard =
-      !board || (game.match ? board.match?.id === game.match.id : board.id === game.id)
-    if (!ofBoard) throw new Error(translate("play:newGame.gameChanged"))
-    return game
+  // why: storage can change while the question is open, so the answer settles only what belongs to the board.
+  function ofBoard(current: UnsettledGame) {
+    if (asking?.board && !belongsTo(current, asking.board))
+      throw new Error(translate("play:newGame.gameChanged"))
+    return current.game
   }
 
   const keepPlaying = useCallback(() => {
@@ -111,13 +135,14 @@ export function useFinishCurrentGame({
     asking?.keptPlaying?.()
   }, [asking, onSettled])
 
-  function settle(game: LocalGame, result: LocalGameResult | undefined) {
-    settled(settleGame(shownGame(game).id, result, { endSource, ownerId }, repository))
-  }
-
-  function question({ kind, game }: UnsettledGame, open = true) {
+  function question(current: UnsettledGame, open = true) {
+    const { kind, game } = current
     const shown = open ? {} : { visible: false, onDismissed: () => setFading(undefined) }
+    const notice = open ? asking?.notice : undefined
+    // why: once the game is settled there is no playing on; closing leaves the board where it landed.
+    const onClose = notice?.onRetry ? close : keepPlaying
     if (kind === "match" && game.match) {
+      const matchId = game.match.id
       return (
         // why: two matches can wait for results, and each End match starts from its own score.
         <LocalMatchEndDialog
@@ -125,24 +150,29 @@ export function useFinishCurrentGame({
           {...shown}
           game={game}
           beforeNewGame
-          onClose={keepPlaying}
-          onEnd={(outcomes) =>
-            asking?.retry
-              ? asking.retry()
-              : settled(settleMatch(shownGame(game), outcomes, repository))
-          }
+          notice={notice}
+          onClose={onClose}
+          onEnd={(outcomes) => {
+            const previous = settleMatch(ofBoard(current), outcomes, repository)
+            settled(previous, { kind: "match", matchId })
+          }}
         />
       )
+    }
+    const settle = (result: LocalGameResult | undefined) => {
+      const previous = settleGame(ofBoard(current).id, result, { endSource, ownerId }, repository)
+      settled(previous, previous && { kind: "game", previous })
     }
     return (
       <LocalGameEndDialog
         {...shown}
         game={game}
         beforeNewGame
+        notice={notice}
         singleWinner={Boolean(game.match)}
-        onClose={keepPlaying}
-        onEnd={(result) => (asking?.retry ? asking.retry() : settle(game, result))}
-        onDiscard={() => (asking?.retry ? asking.retry() : settle(game, undefined))}
+        onClose={onClose}
+        onEnd={settle}
+        onDiscard={() => settle(undefined)}
       />
     )
   }

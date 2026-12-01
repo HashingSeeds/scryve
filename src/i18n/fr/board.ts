@@ -279,6 +279,7 @@ export default {
   },
   endGame: {
     failed: "Impossible de terminer cette partie.",
+    nextFailed: "La partie suivante n’a pas démarré",
     cancel: "Annuler",
     title: "Qui a gagné ?",
     beforeNewTitle: "Terminer la partie en cours ?",

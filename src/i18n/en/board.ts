@@ -337,6 +337,8 @@ const board = {
   },
   endGame: {
     failed: "Could not end this game.",
+    // Shown when a game was finished or set aside, but the next game it was ending for could not be saved. Try again retries only starting it.
+    nextFailed: "The next game didn't start",
     cancel: "Cancel ending the game",
     title: "Who won?",
     // Asked before a new game, lobby, or event match replaces the local game being played.

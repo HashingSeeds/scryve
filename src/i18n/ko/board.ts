@@ -269,6 +269,7 @@ export default {
   },
   endGame: {
     failed: "게임을 종료하지 못했습니다.",
+    nextFailed: "다음 게임을 시작하지 못했습니다",
     cancel: "게임 종료 취소",
     title: "누가 이겼나요?",
     beforeNewTitle: "현재 게임을 종료할까요?",

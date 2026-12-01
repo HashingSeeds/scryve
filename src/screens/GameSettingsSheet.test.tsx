@@ -401,8 +401,8 @@ describe("Game settings sheet", () => {
       repository.saveActiveGame(elsewhere)
 
       fireEvent.press(view.getByTestId("player-count-3"))
-      fireEvent.press(view.getByTestId("discard-game-button"))
-      expect(view.getByTestId("end-game-dialog")).toBeTruthy()
+      expect(view.queryByTestId("discard-game-button")).toBeNull()
+      expect(view.getByTestId("question-notice-close")).toBeTruthy()
       expect(repository.loadActiveGame()?.id).toBe(elsewhere.id)
       expect(repository.loadHistoryDetail(elsewhere.id)).toBeNull()
       expect(repository.loadHistoryDetail(played.id)).toBeNull()
@@ -449,9 +449,10 @@ describe("Game settings sheet", () => {
       fireEvent.press(view.getByTestId("player-count-3"))
       fireEvent.press(view.getByTestId("end-game-winner-0"))
       fireEvent.press(view.getByTestId("confirm-end-game-button"))
-      expect(view.getByTestId("end-game-dialog")).toBeTruthy()
+      expect(view.getByTestId("question-notice-retry")).toBeTruthy()
+      expect(view.queryByTestId("discard-game-button")).toBeNull()
       saves.mockRestore()
-      fireEvent.press(view.getByTestId("confirm-end-game-button"))
+      fireEvent.press(view.getByTestId("question-notice-retry"))
       expect(view.queryByTestId("end-game-dialog")).toBeNull()
       expect(repository.loadActiveGame()?.players).toHaveLength(3)
       expect(repository.loadHistoryDetail(played.id)?.game.status).toBe("finished")
@@ -466,7 +467,7 @@ describe("Game settings sheet", () => {
       fireEvent.press(view.getByTestId("player-count-3"))
       fireEvent.press(view.getByTestId("end-game-winner-0"))
       fireEvent.press(view.getByTestId("confirm-end-game-button"))
-      fireEvent.press(view.getByTestId("cancel-end-game-button"))
+      fireEvent.press(view.getByTestId("question-notice-close"))
       fadeOut(view)
       saves.mockRestore()
       fireEvent.press(view.getByTestId("rematch-button"))
@@ -552,6 +553,117 @@ describe("Game settings sheet", () => {
       const board = repository.loadActiveGame()!
       expect(board.startingLife).toBe(30)
       expect(board.clock).toEqual(paused.clock)
+    })
+  })
+
+  describe("review round 3", () => {
+    function failSaves(repository: LocalGameRepository, keep: (game: LocalGame) => boolean) {
+      jest.spyOn(Alert, "alert").mockImplementation(() => undefined)
+      const save = repository.saveActiveGame.bind(repository)
+      return jest.spyOn(repository, "saveActiveGame").mockImplementation((next) => {
+        if (!keep(next)) throw new Error("quota")
+        save(next)
+      })
+    }
+
+    it("after a Discard whose next board can't save, Close leaves the discarded game gone, its Undo held", () => {
+      const repository = new LocalGameRepository(new MemoryStorage())
+      const { view, played } = playing(repository)
+      openSheet(view)
+      const saves = failSaves(repository, (next) => next.id === played.id)
+
+      fireEvent.press(view.getByTestId("player-count-3"))
+      fireEvent.press(view.getByTestId("discard-game-button"))
+      fireEvent.press(view.getByTestId("question-notice-close"))
+      saves.mockRestore()
+      expect(repository.recentlyDiscarded()?.id).toBe(played.id)
+      expect(repository.loadHistoryDetail(played.id)?.game.status).toBe("abandoned")
+      fireEvent.press(view.getByTestId("life-seat-1--1"))
+      expect(repository.loadActiveGame()?.id).not.toBe(played.id)
+    })
+
+    it("after End match whose next board can't save, Close shows the match result, not the next game", () => {
+      const repository = new LocalGameRepository(new MemoryStorage())
+      const first = game({ match: { bestOf: 3 } })
+      const won = finishGame(
+        { ...first, players: first.players.map((player) => ({ ...player, life: 19 })) },
+        { kind: "win", winnerPlayerIds: [first.players[0].id] },
+        {},
+        repository,
+      )
+      const between = boardAfterEnd(won)!
+      repository.saveActiveGame(between)
+      const view = renderBoard(between, repository)
+      openSheet(view)
+      const saves = failSaves(repository, () => false)
+
+      fireEvent.press(view.getByTestId("player-count-3"))
+      fireEvent.press(view.getByTestId("confirm-end-match-button"))
+      fireEvent.press(view.getByTestId("question-notice-close"))
+      fadeOut(view)
+      saves.mockRestore()
+      expect(repository.latestMatchGame(won.match!.id)?.match?.result).toBeDefined()
+      expect(view.queryByTestId("life-seat-1--1")).toBeNull()
+      expect(view.getByTestId("rematch-button")).toBeTruthy()
+      expect(view.queryByTestId("next-game-button")).toBeNull()
+    })
+
+    it("after Finish then End match whose next board can't save, Close never offers the ended match's next game", () => {
+      const repository = new LocalGameRepository(new MemoryStorage())
+      const first = game({ match: { bestOf: 3 } })
+      repository.saveActiveGame(first)
+      const view = renderBoard(first, repository)
+      fireEvent.press(view.getByTestId("life-seat-1--1"))
+      openSheet(view)
+      const saves = failSaves(repository, (next) => next.match?.id === first.match!.id)
+
+      fireEvent.press(view.getByTestId("player-count-3"))
+      fireEvent.press(view.getByTestId("end-game-winner-0"))
+      fireEvent.press(view.getByTestId("confirm-end-game-button"))
+      fireEvent.press(view.getByTestId("confirm-end-match-button"))
+      fireEvent.press(view.getByTestId("question-notice-close"))
+      fadeOut(view)
+      saves.mockRestore()
+      expect(view.queryByTestId("next-game-button")).toBeNull()
+      expect(view.getByTestId("rematch-button")).toBeTruthy()
+      expect(repository.loadActiveGame()?.match?.id).not.toBe(first.match!.id)
+    })
+
+    it("refuses another tab's later game in the same match", () => {
+      const repository = new LocalGameRepository(new MemoryStorage())
+      const first = game({ match: { bestOf: 3 } })
+      repository.saveActiveGame(first)
+      const view = renderBoard(first, repository)
+      fireEvent.press(view.getByTestId("life-seat-1--1"))
+      fireEvent.press(view.getByTestId("game-menu-button"))
+      fireEvent.press(view.getByTestId("end-game-button"))
+      fireEvent.press(view.getByTestId("end-game-winner-0"))
+      fireEvent.press(view.getByTestId("confirm-end-game-button"))
+      fadeOut(view)
+      fireEvent.press(view.getByTestId("sheet-swipe-down"))
+      const second = repository.loadActiveGame()!
+      const elsewhere = { ...second, players: second.players.map((p) => ({ ...p, life: 12 })) }
+      repository.saveActiveGame(elsewhere)
+      openSheet(view)
+
+      fireEvent.press(view.getByTestId("player-count-3"))
+      expect(view.getByTestId("question-notice-close")).toBeTruthy()
+      expect(view.queryByTestId("discard-game-button")).toBeNull()
+      expect(repository.loadActiveGame()).toEqual(elsewhere)
+    })
+
+    it("keeps a fresh board in place, and says so, when its replacement can't save", () => {
+      const repository = new LocalGameRepository(new MemoryStorage())
+      const fresh = game()
+      repository.saveActiveGame(fresh)
+      const view = renderBoard(fresh, repository)
+      openSheet(view)
+      failSaves(repository, (next) => next.id === fresh.id)
+
+      fireEvent.press(view.getByTestId("player-count-3"))
+      expect(repository.loadActiveGame()?.id).toBe(fresh.id)
+      expect(view.getByText("quota")).toBeTruthy()
+      expect(view.getAllByTestId(/^life-card-seat-\d+$/)).toHaveLength(2)
     })
   })
 })
