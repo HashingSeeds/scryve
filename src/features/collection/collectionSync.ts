@@ -5,6 +5,8 @@ import type { FunctionReturnType } from "convex/server"
 import { convexErrorCode, convexRetryAfterMs } from "@/utils/convexError"
 
 import {
+  activateSyncScope,
+  activeSyncScope,
   enqueueSyncRecords,
   localSyncRecords,
   onSyncRecordsQueued,
@@ -58,6 +60,7 @@ const retryDelay = (attempt: number) => Math.min(1_000 * 2 ** attempt, 60_000)
 
 // why: only the head is watched and pulls are one-shot; a watched page re-runs on every write, which made deck sync's cost grow with the collection.
 export function startCollectionSync(client: SyncClient, ownerId: string, scope: string) {
+  activateSyncScope(scope)
   const expectedOwnerId = ownerId
   let stopped = false
   let head: number | undefined
@@ -74,11 +77,12 @@ export function startCollectionSync(client: SyncClient, ownerId: string, scope: 
   }
 
   function currentState(): SyncState {
-    const state = readSyncState()
-    if (state?.scope === scope) return state
-    const fresh = { scope, cursor: 0, uploaded: false }
-    writeSyncState(fresh)
-    return fresh
+    const state = readSyncState(scope)
+    if (!state || activeSyncScope() !== scope) {
+      stopped = true
+      throw STOPPED
+    }
+    return state
   }
 
   async function pull(state: SyncState) {
@@ -99,7 +103,7 @@ export function startCollectionSync(client: SyncClient, ownerId: string, scope: 
         seen.add(syncKey(record))
         top = Math.max(top, record.revision)
       }
-      for (const key of applySyncedRecords(page.page)) matched.add(key)
+      for (const key of applySyncedRecords(scope, page.page)) matched.add(key)
       if (page.isDone) break
       cursor = page.continueCursor
     }
@@ -113,11 +117,11 @@ export function startCollectionSync(client: SyncClient, ownerId: string, scope: 
       limited = true
       return false
     }
-    applySyncedRecords(result.rejected)
+    applySyncedRecords(scope, result.rejected)
     // why: a push that applies anything stamps one revision past the server's head, so landing right after this device's cursor means no other device wrote in between. A push that applies nothing returns the head as is, which may be another device's write.
     if (result.rejected.length < records.length && result.revision === state.cursor + 1) {
       state.cursor = result.revision
-      writeSyncState(state)
+      writeSyncState(scope, state)
     }
     return true
   }
@@ -141,12 +145,12 @@ export function startCollectionSync(client: SyncClient, ownerId: string, scope: 
     const state = currentState()
     if (!state.uploaded) await upload(state)
     else if (head !== undefined && head > state.cursor) await pull(state)
-    writeSyncState(state)
+    writeSyncState(scope, state)
     while (!limited) {
-      const batch = pendingSyncRecords(BATCH)
+      const batch = pendingSyncRecords(scope, BATCH)
       if (batch.length === 0) return
       if (!(await push(state, batch))) return
-      settleSyncRecords(batch)
+      settleSyncRecords(scope, batch)
     }
   }
 
@@ -198,8 +202,8 @@ export function startCollectionSync(client: SyncClient, ownerId: string, scope: 
     if (next === undefined) return
     const first = head === undefined
     head = next
-    const state = readSyncState()
-    if (first || state?.scope !== scope || !state.uploaded || next > state.cursor) void run()
+    const state = readSyncState(scope)
+    if (first || !state?.uploaded || next > state.cursor) void run()
   }
   const unwatch = watch.onUpdate(onHead)
   onHead()

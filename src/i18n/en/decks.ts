@@ -598,6 +598,16 @@ const decks = {
     collectionSyncFailed: "Collection sync failed, retrying",
     // The account holds too many cards to sync more.
     collectionSyncFull: "Collection too large to sync",
+    // Asked once per account on this device, before a Pro account's collection first syncs.
+    claim: {
+      title: "Add cards to this account?",
+      // Kept cards never sync to any account; cards added later still sync.
+      body: "These cards are already on this device. Added cards sync with this account. Kept cards stay on this device only.",
+      add_one: "Add {{count}} card",
+      add_other: "Add {{count}} cards",
+      keep: "Keep on device",
+      later: "Decide later",
+    },
     // Row that opens every card the player owns, across every binder and box.
     allCards: "All cards",
     // Heading over the places cards physically sit: each binder and box, and Unsorted.

@@ -116,6 +116,7 @@ import type * as lib_scryfall from "../lib/scryfall.js";
 import type * as lib_scryfallCards from "../lib/scryfallCards.js";
 import type * as lib_seatPass from "../lib/seatPass.js";
 import type * as lib_sync from "../lib/sync.js";
+import type * as lib_syncLimits from "../lib/syncLimits.js";
 import type * as lib_systems_definitions from "../lib/systems/definitions.js";
 import type * as lib_systems_index from "../lib/systems/index.js";
 import type * as lib_table from "../lib/table.js";
@@ -252,6 +253,7 @@ declare const fullApi: ApiFromModules<{
   "lib/scryfallCards": typeof lib_scryfallCards;
   "lib/seatPass": typeof lib_seatPass;
   "lib/sync": typeof lib_sync;
+  "lib/syncLimits": typeof lib_syncLimits;
   "lib/systems/definitions": typeof lib_systems_definitions;
   "lib/systems/index": typeof lib_systems_index;
   "lib/table": typeof lib_table;

@@ -1,3 +1,4 @@
+import { Platform } from "react-native"
 import { render, waitFor } from "@testing-library/react-native"
 
 import { resetConnectedProfileBootstrapForTests } from "@/features/connected/useConnectedProfile"
@@ -32,8 +33,20 @@ describe("CollectionSyncSession", () => {
     mockSyncCurrent.mockResolvedValue("user-id")
   })
 
+  afterEach(() => {
+    jest.restoreAllMocks()
+  })
+
   it("makes no calls for a free account", async () => {
     mockPro = false
+    render(<CollectionSyncSession ownerId="owner-a" />)
+    await waitFor(() => expect(mockSyncCurrent).not.toHaveBeenCalled())
+    expect(mockStart).not.toHaveBeenCalled()
+  })
+
+  it("leaves a Pro account's collection unsynced on web", async () => {
+    mockPro = true
+    jest.replaceProperty(Platform, "OS", "web")
     render(<CollectionSyncSession ownerId="owner-a" />)
     await waitFor(() => expect(mockSyncCurrent).not.toHaveBeenCalled())
     expect(mockStart).not.toHaveBeenCalled()

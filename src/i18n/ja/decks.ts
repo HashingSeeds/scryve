@@ -478,6 +478,13 @@ export default {
     syncingCollection: "コレクションを同期中…",
     collectionSyncFailed: "コレクションの同期に失敗しました。再試行しています",
     collectionSyncFull: "コレクションが大きすぎて同期できません",
+    claim: {
+      title: "このアカウントにカードを追加しますか？",
+      body: "これらのカードはすでにこのデバイスにあります。追加したカードはこのアカウントと同期されます。残したカードはこのデバイスにのみ保存されます。",
+      add_other: "{{count}}枚のカードを追加",
+      keep: "デバイスに残す",
+      later: "あとで決める",
+    },
     allCards: "すべてのカード",
     places: "保管場所",
     unsorted: "未整理",
