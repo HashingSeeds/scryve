@@ -1044,12 +1044,13 @@ export function CardScanner({
       })
       return
     }
+    const correction = held && name ? { misread: wrong.name, name } : undefined
     // why: set before the removal awaits, so a right read of the held card meanwhile counts as the replacement.
-    if (held && name) {
-      correctedInFrame.current = { misread: wrong.name, name }
+    if (correction) {
+      correctedInFrame.current = correction
       nameInFrame.current = name
-      recentSeenAtByName.current.set(name, Date.now())
-      setStatus(heldCardStatus(name))
+      recentSeenAtByName.current.set(correction.name, Date.now())
+      setStatus(heldCardStatus(correction.name))
     }
     setAdded((current) => current.filter((card) => card.id !== wrong.id))
     const stillWaiting = waiting.current.findIndex((card) => card.id === wrong.id)
@@ -1080,8 +1081,11 @@ export function CardScanner({
         retailCents: replacement?.price.retailCents,
         buylistCents: replacement?.price.buylistCents,
       })
-      if (id !== undefined) cameraScanIdByName.current.set(name, id)
-      if (held && nameInFrame.current === name) heldScanId.current = id
+      // why: blank frames or another card in view end the fix, and whatever is in frame then keeps its own scan.
+      if (correction && id !== undefined && correctedInFrame.current === correction) {
+        heldScanId.current = id
+        cameraScanIdByName.current.set(name, id)
+      }
     }
   }
 
