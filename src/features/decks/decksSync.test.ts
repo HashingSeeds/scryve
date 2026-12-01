@@ -346,4 +346,28 @@ describe("deck sync reads", () => {
     repository.mergeMetadata([{ ...syncedDeck(2), updatedAt: 10 }])
     expect(repository.loadMetadata()).toMatchObject([{ revision: 2, updatedAt: 50 }])
   })
+
+  it("never stores another tab's newer cursor without that tab's decks", () => {
+    const storage = new MemoryStorage()
+    const repository = new DeckSyncRepository("owner-a", storage)
+    repository.mergeMetadata([syncedDeck(1)], 1)
+    const otherTab = new MemoryStorage()
+    new DeckSyncRepository("owner-a", otherTab).mergeMetadata(
+      [syncedDeck(1), { ...syncedDeck(1), id: "deck-2", deckId: "deck-2" as Id<"decks"> }],
+      2,
+    )
+    const read = storage.getString.bind(storage)
+    // why: the other tab's write lands right after this tab's first read of the shared key.
+    jest.spyOn(storage, "getString").mockImplementation((key) => {
+      const value = read(key)
+      for (const [otherKey, otherValue] of otherTab.values) storage.values.set(otherKey, otherValue)
+      return value
+    })
+
+    repository.mergeMetadata([], 1)
+    jest.restoreAllMocks()
+    const stored = new DeckSyncRepository("owner-a", storage)
+    expect(stored.loadCursor()).toBe(1)
+    expect(stored.loadMetadata()).toHaveLength(1)
+  })
 })

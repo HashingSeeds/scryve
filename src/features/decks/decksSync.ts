@@ -119,14 +119,15 @@ export class DeckSyncRepository {
     return storedDecks(this.loadStored(), isSyncedDeck)
   }
 
-  loadCursor(): number {
-    const stored = this.loadStored()
+  loadCursor(stored = this.loadStored()): number {
     const cursor = isRecord(stored) ? stored.cursor : undefined
     return typeof cursor === "number" && Number.isSafeInteger(cursor) ? cursor : 0
   }
 
+  // why: decks and cursor come from one read, so another tab's write can't pair a newer cursor with older decks.
   mergeMetadata(incoming: readonly SyncedDeck[], cursor?: number): SyncedDeck[] {
-    const byId = new Map(this.loadMetadata().map((deck) => [deck.deckId, deck]))
+    const stored = this.loadStored()
+    const byId = new Map(storedDecks(stored, isSyncedDeck).map((deck) => [deck.deckId, deck]))
     for (const deck of incoming) {
       const current = byId.get(deck.deckId)
       // why: a replayed write receipt carries an older updatedAt at the same revision, and a delta pull won't resend it.
@@ -143,7 +144,7 @@ export class DeckSyncRepository {
       JSON.stringify({
         schemaVersion: 1,
         decks,
-        cursor: Math.max(cursor ?? 0, this.loadCursor()),
+        cursor: Math.max(cursor ?? 0, this.loadCursor(stored)),
       } satisfies StoredMetadata),
     )
     return decks
