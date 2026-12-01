@@ -1,7 +1,8 @@
 import { v, type Infer } from "convex/values"
 
 import { DEFAULT_DECK_GAME } from "./deckGames"
-import type { Doc } from "../_generated/dataModel"
+import type { Doc, Id } from "../_generated/dataModel"
+import type { MutationCtx, QueryCtx } from "../_generated/server"
 
 export const syncedDeckValidator = v.object({
   id: v.string(),
@@ -31,6 +32,47 @@ export function syncedDeck(deck: Doc<"decks">): Infer<typeof syncedDeckValidator
     createdAt: deck.createdAt,
     updatedAt: deck.updatedAt,
   }
+}
+
+async function syncHead(ctx: QueryCtx, ownerUserId: Id<"users">) {
+  return await ctx.db
+    .query("syncHeads")
+    .withIndex("by_owner", (q) => q.eq("ownerUserId", ownerUserId))
+    .unique()
+}
+
+export async function deckHead(ctx: QueryCtx, ownerUserId: Id<"users">) {
+  return (await syncHead(ctx, ownerUserId))?.deckRevision ?? 0
+}
+
+// why: devices watch only the deck head and pull decks stamped past their cursor, so every write to a field `syncedDeck` returns goes through here or insertDeck.
+export async function patchDeck(
+  ctx: MutationCtx,
+  deck: Pick<Doc<"decks">, "_id" | "ownerUserId">,
+  fields: Partial<Doc<"decks">>,
+) {
+  await ctx.db.patch(deck._id, {
+    ...fields,
+    headRevision: await nextDeckRevision(ctx, deck.ownerUserId),
+  })
+}
+
+export async function insertDeck(
+  ctx: MutationCtx,
+  fields: Omit<Doc<"decks">, "_id" | "_creationTime" | "headRevision">,
+) {
+  return await ctx.db.insert("decks", {
+    ...fields,
+    headRevision: await nextDeckRevision(ctx, fields.ownerUserId),
+  })
+}
+
+async function nextDeckRevision(ctx: MutationCtx, ownerUserId: Id<"users">) {
+  const head = await syncHead(ctx, ownerUserId)
+  const deckRevision = (head?.deckRevision ?? 0) + 1
+  if (head) await ctx.db.patch(head._id, { deckRevision })
+  else await ctx.db.insert("syncHeads", { ownerUserId, revision: 0, liveRecords: 0, deckRevision })
+  return deckRevision
 }
 
 export const syncedVersionValidator = v.object({

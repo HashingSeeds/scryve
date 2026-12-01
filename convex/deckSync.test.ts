@@ -654,7 +654,7 @@ describe("deck version sync", () => {
         api.decks.syncVersionWrite,
         versionArgs(
           deckId,
-          "00000000000000010003deckVersions",
+          "00000000000000990003deckVersions",
           "bcbcacab-bcbc-4cbc-8cbc-bcbcbcbcbcbb",
           2,
         ),
@@ -664,8 +664,8 @@ describe("deck version sync", () => {
       actor.mutation(
         api.decks.syncVersionWrite,
         versionArgs(
-          "00000000000000010004decks",
-          "00000000000000010003deckVersions",
+          "00000000000000990004decks",
+          "00000000000000990003deckVersions",
           "bcbcacac-bcbc-4cbc-8cbc-bcbcbcbcbcbc",
           2,
         ),

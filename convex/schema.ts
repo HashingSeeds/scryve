@@ -436,6 +436,8 @@ export default defineSchema({
     // why: archivedAt means deleted. The name predates unsynced decks and stays for installed clients.
     archivedAt: v.optional(v.number()),
     unsyncedAt: v.optional(v.number()),
+    // why: the owner's deck head when this deck last changed, so a device pulls only decks past its cursor. Decks unchanged since this field shipped have none.
+    headRevision: v.optional(v.number()),
     createdAt: v.number(),
     updatedAt: v.number(),
   })
@@ -857,6 +859,8 @@ export default defineSchema({
     ownerUserId: v.id("users"),
     revision: v.number(),
     liveRecords: v.number(),
+    // why: decks count apart from `revision`, so a deck edit doesn't wake collection pulls and free accounts get a head too.
+    deckRevision: v.optional(v.number()),
   }).index("by_owner", ["ownerUserId"]),
 
   syncRecords: defineTable(storedSyncRecordValidator)

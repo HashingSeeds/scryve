@@ -1,4 +1,4 @@
-import { paginationOptsValidator } from "convex/server"
+import { paginationOptsValidator, paginationResultValidator } from "convex/server"
 import { ConvexError, type Infer, v } from "convex/values"
 
 import { api } from "./_generated/api"
@@ -26,6 +26,8 @@ import {
 import { sharedDeckKey, sharedDeckVersion, sharedSeatDeck } from "./lib/deckShares"
 import { deckStartingValue } from "./lib/deckStartingValue"
 import {
+  deckHead,
+  patchDeck,
   syncedDeck,
   syncedDeckValidator,
   syncedVersion,
@@ -56,6 +58,7 @@ import {
   MAX_PREMIUM_DECKS,
 } from "./lib/policy"
 import { resultDeckKey } from "./lib/results"
+import { requireSyncOwner } from "./lib/sync"
 import { attachesDecks } from "./lib/systems"
 
 const boardValidator = v.union(v.literal("main"), v.literal("sideboard"), v.literal("commander"))
@@ -882,7 +885,7 @@ export const update = mutation({
         ? undefined
         : assertDeckGameFormat(currentGame, assertDeckFormat(args.format))
     const note = args.note === undefined ? undefined : assertDeckNote(args.note)
-    await ctx.db.patch(deck._id, {
+    await patchDeck(ctx, deck, {
       ...(args.name === undefined ? {} : { name: assertDeckName(args.name) }),
       ...(format === undefined ? {} : { format }),
       ...(game === undefined ? {} : { game }),
@@ -1013,7 +1016,7 @@ export const saveVersion = mutation({
         args.cards,
         now,
       )
-      await ctx.db.patch(deck._id, { updatedAt: now })
+      await patchDeck(ctx, deck, { updatedAt: now })
       await refreshDeckIdentity(ctx, deck._id)
       return versionId
     }
@@ -1033,7 +1036,7 @@ export const saveVersion = mutation({
       syncRevision: (target.syncRevision ?? 0) + 1,
       updatedAt: now,
     })
-    await ctx.db.patch(deck._id, { updatedAt: now })
+    await patchDeck(ctx, deck, { updatedAt: now })
     await refreshDeckIdentity(ctx, deck._id)
     return target._id
   },
@@ -1078,7 +1081,7 @@ export const createVersion = mutation({
       cards,
       now,
     )
-    await ctx.db.patch(deck._id, { updatedAt: now })
+    await patchDeck(ctx, deck, { updatedAt: now })
     await refreshDeckIdentity(ctx, deck._id)
     return versionId
   },
@@ -1121,7 +1124,7 @@ export const deleteVersion = mutation({
       syncRevision: (version.syncRevision ?? 0) + 1,
       updatedAt: now,
     })
-    await ctx.db.patch(deck._id, { updatedAt: now })
+    await patchDeck(ctx, deck, { updatedAt: now })
     await refreshDeckIdentity(ctx, deck._id)
     return null
   },
@@ -1134,7 +1137,7 @@ export const archive = mutation({
     if (deck.archivedAt !== undefined)
       throw new ConvexError({ code: "deck_already_archived", message: "Deck already deleted" })
     const now = Date.now()
-    await ctx.db.patch(deck._id, {
+    await patchDeck(ctx, deck, {
       archivedAt: now,
       updatedAt: now,
       syncRevision: (deck.syncRevision ?? 0) + 1,
@@ -1156,6 +1159,49 @@ export const syncPage = query({
       .withIndex("by_owner_and_sync_id", (q) => q.eq("ownerUserId", user._id))
       .paginate(args.paginationOpts)
     return { ...result, ownerId: user.clerkUserId, page: result.page.map(syncedDeck) }
+  },
+})
+
+// why: devices watch this one number instead of every deck page. Every signed-in account syncs its decks, so there's no Pro check.
+export const syncHead = query({
+  args: { expectedOwnerId: v.string() },
+  returns: v.number(),
+  handler: async (ctx, args) =>
+    await deckHead(ctx, (await requireSyncOwner(ctx, args.expectedOwnerId))._id),
+})
+
+const DECK_PAGE = 100
+
+// why: a one-shot pull. `head` is read with the first page, so no write can land at or below it unseen and it is a safe next cursor. Each page reads up to 100 of the owner's decks, as `syncPage` does, but sends only decks stamped past `since`; at deck counts that beats a staged index rollout.
+export const changesSince = query({
+  args: {
+    expectedOwnerId: v.string(),
+    since: v.number(),
+    paginationOpts: paginationOptsValidator,
+  },
+  returns: paginationResultValidator(syncedDeckValidator).extend({ head: v.number() }),
+  handler: async (ctx, args) => {
+    const user = await requireSyncOwner(ctx, args.expectedOwnerId)
+    const { numItems, endCursor } = args.paginationOpts
+    if (
+      !Number.isSafeInteger(numItems) ||
+      numItems < 1 ||
+      numItems > DECK_PAGE ||
+      endCursor != null
+    )
+      throw new ConvexError({
+        code: "invalid_page_size",
+        message: `Request 1–${DECK_PAGE} decks per page`,
+      })
+    const head = await deckHead(ctx, user._id)
+    const result = await ctx.db
+      .query("decks")
+      .withIndex("by_owner_and_sync_id", (q) => q.eq("ownerUserId", user._id))
+      .paginate(args.paginationOpts)
+    // why: decks not written since stamping shipped have no stamp, so only a full pull (since 0) sends them.
+    const changed = (deck: Doc<"decks">) =>
+      args.since === 0 || (deck.headRevision ?? 0) > args.since
+    return { ...result, head, page: result.page.filter(changed).map(syncedDeck) }
   },
 })
 
@@ -1257,7 +1303,7 @@ export const syncWrite = mutation({
       throw new ConvexError({ code: "deck_key_conflict", message: "Deck key cannot change" })
     if (deck?.archivedAt !== undefined && !args.deleted && args.deckKey !== undefined) {
       await requireDeckCapacity(ctx, user)
-      await ctx.db.patch(deck._id, { archivedAt: undefined, movedToDeviceAt: undefined })
+      await patchDeck(ctx, deck, { archivedAt: undefined, movedToDeviceAt: undefined })
     }
     const metadata = { name: args.name, format: args.format, game: args.game, note: args.note }
     let deckId: Id<"decks">
@@ -1265,7 +1311,7 @@ export const syncWrite = mutation({
       const previous = await deckForKey(ctx, user._id, args.deckKey ?? id)
       if (previous) {
         await requireDeckCapacity(ctx, user)
-        await ctx.db.patch(previous._id, {
+        await patchDeck(ctx, previous, {
           archivedAt: undefined,
           movedToDeviceAt: undefined,
           unsyncedAt: undefined,
@@ -1277,7 +1323,11 @@ export const syncWrite = mutation({
           ...metadata,
           deckKey: args.deckKey ?? id,
         })
-        await ctx.db.patch(deckId, { syncId: id, syncRevision: 1 })
+        await patchDeck(
+          ctx,
+          { _id: deckId, ownerUserId: user._id },
+          { syncId: id, syncRevision: 1 },
+        )
       }
     } else {
       deckId = deck._id
@@ -1388,7 +1438,7 @@ export const syncVersionWrite = mutation({
     await replaceVersionCards(ctx, version._id, game, args.cards)
     const now = Date.now()
     await ctx.db.patch(version._id, { ...totals, syncRevision: revision, updatedAt: now })
-    await ctx.db.patch(deck._id, { updatedAt: now })
+    await patchDeck(ctx, deck, { updatedAt: now })
     await refreshDeckIdentity(ctx, deck._id)
     const result = syncedVersion({ ...version, ...totals, syncRevision: revision, updatedAt: now })
     await ctx.db.insert("deckVersionSyncReceipts", {
@@ -1486,7 +1536,7 @@ export const syncCreateVersion = mutation({
       args.cards,
       now,
     )
-    await ctx.db.patch(deck._id, { updatedAt: now })
+    await patchDeck(ctx, deck, { updatedAt: now })
     await refreshDeckIdentity(ctx, deck._id)
     const version = await ctx.db.get(versionId)
     if (!version) throw new Error("Deck version disappeared during sync")
@@ -1553,7 +1603,7 @@ export const syncUpdateVersion = mutation({
       syncRevision,
       updatedAt: now,
     })
-    await ctx.db.patch(deck._id, { updatedAt: now })
+    await patchDeck(ctx, deck, { updatedAt: now })
     const updated = await ctx.db.get(version._id)
     if (!updated) throw new Error("Deck version disappeared during sync")
     const result = syncedVersion(updated)
@@ -1607,7 +1657,7 @@ export const syncDeleteVersion = mutation({
     const now = Date.now()
     const syncRevision = (version.syncRevision ?? 0) + 1
     await ctx.db.patch(version._id, { archivedAt: now, syncRevision, updatedAt: now })
-    await ctx.db.patch(deck._id, { updatedAt: now })
+    await patchDeck(ctx, deck, { updatedAt: now })
     await refreshDeckIdentity(ctx, deck._id)
     const result = syncedVersion({
       ...version,
@@ -1829,7 +1879,7 @@ export const moveToDevice = mutation({
         message: "Deck cards changed on another device",
       })
     const now = Date.now()
-    await ctx.db.patch(deck._id, {
+    await patchDeck(ctx, deck, {
       archivedAt: now,
       movedToDeviceAt: now,
       updatedAt: now,

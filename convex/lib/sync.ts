@@ -87,10 +87,16 @@ export async function limitSyncWrite(ctx: MutationCtx, user: Doc<"users">, count
 }
 
 // why: a client replays queued calls after an account switch, so each names the account it was made for.
-export async function requireSyncUser(ctx: QueryCtx | MutationCtx, expectedOwnerId: string) {
+export async function requireSyncOwner(ctx: QueryCtx | MutationCtx, expectedOwnerId: string) {
   const user = await requireUser(ctx)
   if (user.clerkUserId !== expectedOwnerId)
     throw new ConvexError({ code: "sync_owner_changed", message: "The signed-in account changed" })
+  return user
+}
+
+// why: collection sync is Pro; deck sync uses requireSyncOwner alone, since every signed-in account syncs its decks.
+export async function requireSyncUser(ctx: QueryCtx | MutationCtx, expectedOwnerId: string) {
+  const user = await requireSyncOwner(ctx, expectedOwnerId)
   if (!(await hasFeature(ctx, user, PREMIUM_FEATURES.proDecksLimit)))
     throw new ConvexError({ code: "pro_required", message: "Pro is required to sync" })
   return user

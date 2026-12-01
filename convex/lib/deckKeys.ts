@@ -1,6 +1,7 @@
 import { ConvexError } from "convex/values"
 
 import { deckFingerprint } from "./deckFingerprint"
+import { insertDeck, patchDeck } from "./deckSync"
 import { MAX_DECK_CARDS } from "./policy"
 import type { Doc, Id } from "../_generated/dataModel"
 import type { MutationCtx, QueryCtx } from "../_generated/server"
@@ -69,7 +70,7 @@ export async function createOrReviveDeck(
   if (key !== undefined) assertDeckKey(key)
   const existing = key !== undefined ? await deckForKey(ctx, fields.ownerUserId, key) : null
   if (existing) {
-    await ctx.db.patch(existing._id, {
+    await patchDeck(ctx, existing, {
       ...fields,
       archivedAt: undefined,
       movedToDeviceAt: undefined,
@@ -80,5 +81,5 @@ export async function createOrReviveDeck(
     })
     return existing._id
   }
-  return await ctx.db.insert("decks", { ...fields, deckKey: key ?? crypto.randomUUID() })
+  return await insertDeck(ctx, { ...fields, deckKey: key ?? crypto.randomUUID() })
 }
