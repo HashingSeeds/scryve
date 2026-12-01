@@ -301,6 +301,8 @@ export function CardScanner({
   const correctedInFrame = useRef<{ misread: string; name: string }>(undefined)
   // why: a +1 copy adds a row without changing the card in view, so the held card is tracked by scan ID.
   const heldScanId = useRef<number>(undefined)
+  // why: a card back in frame is its camera scan, not a newer +1 copy of it.
+  const cameraScanIdByName = useRef(new Map<string, number>())
   const lastFrameName = useRef<string>(undefined)
   const recentSeenAtByName = useRef(new Map<string, number>())
   const lastAcceptedCard = useRef<{
@@ -785,8 +787,7 @@ export function CardScanner({
         const cardChanged = nameInFrame.current !== match.name
         if (cardChanged && correctedInFrame.current?.name !== match.name)
           correctedInFrame.current = undefined
-        if (cardChanged)
-          heldScanId.current = addedRef.current.find((card) => card.name === match.name)?.id
+        if (cardChanged) heldScanId.current = cameraScanIdByName.current.get(match.name)
         nameInFrame.current = match.name
         if (cardChanged) setStatus(heldCardStatus(match.name))
         else showSameCard(match.name)
@@ -830,7 +831,7 @@ export function CardScanner({
       return
     }
     rejectedBySetLock.current.delete(match.name)
-    heldScanId.current = accept(
+    const scanId = accept(
       {
         ...match,
         alternates,
@@ -847,6 +848,8 @@ export function CardScanner({
       },
       printingEvidence(bottomHint, lockedSet, resolved.printing),
     )
+    heldScanId.current = scanId
+    if (scanId !== undefined) cameraScanIdByName.current.set(match.name, scanId)
   }
 
   function inDeckAlready(name: string) {
@@ -1077,6 +1080,7 @@ export function CardScanner({
         retailCents: replacement?.price.retailCents,
         buylistCents: replacement?.price.buylistCents,
       })
+      if (id !== undefined) cameraScanIdByName.current.set(name, id)
       if (held && nameInFrame.current === name) heldScanId.current = id
     }
   }
