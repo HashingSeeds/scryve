@@ -8,6 +8,7 @@ import {
   catalogSplitCardIds,
   lookupPrintingPrice,
   resolveScannedPrinting,
+  scanHintForCard,
   syncCatalogPrintingsAndPrices,
 } from "./catalogSync"
 import { encodeFinishes, encodeRarity } from "../../../convex/lib/cardPricing"
@@ -215,6 +216,63 @@ describe("catalogSync", () => {
       collectorNumber: "2",
     })
     expect(resolved.printing?.printingId).toBe("fdn-0002")
+  })
+
+  describe("old frames, which print no set code", () => {
+    const swamp = (setCode: string, collectorNumber: string, artist: string) => ({
+      game: "mtg",
+      printingId: `${setCode}-${collectorNumber}`,
+      cardId: "ora-swamp",
+      name: "Swamp",
+      nameNormalized: "swamp",
+      setCode,
+      collectorNumber,
+      finishes: ["nonfoil"],
+      artist,
+    })
+    beforeEach(() => {
+      catalogDb.replacePrintings(
+        "mtg",
+        [
+          swamp("10e", "372", "Dan Frazier"),
+          swamp("mbs", "150", "Lars Grant-West"),
+          swamp("som", "238", "Lars Grant-West"),
+          swamp("zen", "238", "Jung Park"),
+          swamp("zen", "239", "Jung Park"),
+          swamp("ust", "214", "John Avon"),
+          swamp("unh", "138", "John Avon"),
+        ],
+        "v1",
+      )
+    })
+
+    it("pick the printing whose artist the scan read, even clipped or split", () => {
+      // why: these are reads the iPhone 12 mini made of a 2011 Swamp, whose "150/155" never read.
+      for (const lines of [
+        ["Lars | Grant-Wes"],
+        ["-Lars Grant-Wes", "2011 Wuards of the Coast LLC"],
+      ]) {
+        const hint = scanHintForCard("mtg", "Swamp", lines)
+        expect(hint.artist).toBe("Lars Grant-West")
+        expect(resolveScannedPrinting("mtg", "Swamp", hint).printing?.artist).toBe(
+          "Lars Grant-West",
+        )
+      }
+    })
+
+    it("read no artist from a few letters", () => {
+      expect(scanHintForCard("mtg", "Swamp", ["Lars G"]).artist).toBeUndefined()
+      expect(scanHintForCard("mtg", "Swamp", ["John"]).artist).toBeUndefined()
+      expect(resolveScannedPrinting("mtg", "Swamp", {}).printing?.setCode).toBe("10e")
+    })
+
+    it("leave the artist out once a set code reads", () => {
+      expect(scanHintForCard("mtg", "Swamp", ["238/249 L", "ZEN • EN Lars Grant-West"])).toEqual({
+        setCode: "zen",
+        collectorNumber: "238",
+        language: "en",
+      })
+    })
   })
 
   it("prefers a printing supporting the requested finish and normalizes unsupported finishes", () => {

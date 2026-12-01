@@ -44,6 +44,8 @@ export type CollectorHint = {
   collectorNumber?: string
   language?: string
   isFoilStar?: boolean
+  // why: set by scanHintForCard from the card's own printings, since only those say which artist names are real.
+  artist?: string
 }
 
 export function collectorHintFromCardBottom(blocks: readonly string[]): CollectorHint {

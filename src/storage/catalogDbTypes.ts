@@ -14,6 +14,7 @@ export interface CatalogPrinting {
   tcgplayerId?: number
   imageUrl?: string
   smallImageUrl?: string
+  artist?: string
 }
 
 export interface CatalogPrice {

@@ -1,4 +1,7 @@
-import { catalogDb } from "./catalogDb"
+import { openDatabaseSync } from "expo-sqlite"
+
+import { catalogDb, resetCatalogDbConnection } from "./catalogDb"
+import { __resetMockDatabases } from "../../test/support/mockExpoSqlite"
 
 describe("local catalog SQLite database", () => {
   beforeEach(() => {
@@ -49,6 +52,39 @@ describe("local catalog SQLite database", () => {
       "cmm",
       "fdn",
     ])
+  })
+
+  it("adds the artist column to a catalog saved before it", async () => {
+    __resetMockDatabases()
+    resetCatalogDbConnection()
+    openDatabaseSync("scryve-catalog.db", undefined, "/mock/cache/").execSync(`
+      CREATE TABLE printings (
+        game TEXT NOT NULL, printing_id TEXT NOT NULL, card_id TEXT NOT NULL, name TEXT NOT NULL,
+        name_normalized TEXT NOT NULL, set_code TEXT NOT NULL, set_name TEXT,
+        collector_number TEXT NOT NULL, rarity TEXT, finishes TEXT NOT NULL, tcgplayer_id INTEGER,
+        image_url TEXT, small_image_url TEXT, PRIMARY KEY (game, printing_id)
+      );
+      PRAGMA user_version = 5;
+    `)
+
+    await catalogDb.replacePrintingsAsync(
+      "mtg",
+      [
+        {
+          game: "mtg",
+          printingId: "mbs-150",
+          cardId: "ora-swamp",
+          name: "Swamp",
+          nameNormalized: "swamp",
+          setCode: "mbs",
+          collectorNumber: "150",
+          finishes: ["nonfoil"],
+          artist: "Lars Grant-West",
+        },
+      ],
+      "v1",
+    )
+    expect(catalogDb.findPrintingsByName("mtg", "swamp")[0].artist).toBe("Lars Grant-West")
   })
 
   it("stores multi-market retail and buylist prices and generalizes across games", () => {

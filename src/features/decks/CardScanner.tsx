@@ -34,6 +34,7 @@ import { TextField } from "@/components/TextField"
 import {
   lookupPrintingPrice,
   resolveScannedPrinting,
+  scanHintForCard,
   useCatalogSync,
 } from "@/features/collection/catalogSync"
 import { PrintingPickerSheet } from "@/features/collection/PrintingPickerSheet"
@@ -145,7 +146,7 @@ const IN_FRAME_UPGRADE_WINDOW_MS = 2_500
 // why: a tap meant for the readout or a button just after a card is added should not add it again.
 const ADD_ANOTHER_DEBOUNCE_MS = 350
 
-const PRINTING_EVIDENCE_RANK = { none: 0, setOrNumber: 1, setAndNumber: 2 } as const
+const PRINTING_EVIDENCE_RANK = { none: 0, artist: 1, setOrNumber: 2, setAndNumber: 3 } as const
 type PrintingEvidence = keyof typeof PRINTING_EVIDENCE_RANK
 
 const collectorKey = (collectorNumber: string) =>
@@ -167,7 +168,8 @@ function printingEvidence(
       )
     : Boolean(setCode && number)
   if (pinned) return "setAndNumber"
-  return setCode || number ? "setOrNumber" : "none"
+  if (setCode || number) return "setOrNumber"
+  return hint.artist ? "artist" : "none"
 }
 const FINISH_CYCLE: readonly CardFinish[] = ["nonfoil", "foil", "etched"]
 // why: Scryfall pauses lookups for 30 seconds after a 429, so the last waits outlast a pause.
@@ -745,7 +747,7 @@ export function CardScanner({
       candidateName.current === match.name
         ? [...candidateBottomLines.current, ...frameBottomLines]
         : frameBottomLines
-    const bottomHint = collectorHintFromCardBottom(combinedBottomLines)
+    const bottomHint = scanHintForCard(game, match.name, combinedBottomLines)
     const detectedFoilStar =
       frameHasFoilStar || (candidateName.current === match.name && candidateFoilStar.current)
     const effectiveFinish: CardFinish = finishLocked ? finish : detectedFoilStar ? "foil" : finish

@@ -15,7 +15,7 @@ import {
   type PriceSource,
 } from "../../../convex/lib/cardPricing"
 import { systemDefinition } from "../../../convex/lib/systems"
-import type { CollectorHint } from "../decks/cardScan"
+import { collectorHintFromCardBottom, type CollectorHint } from "../decks/cardScan"
 
 const PROD_DATASET_ORIGIN = "https://ygo-images.scryve.sow.care"
 const PREVIEW_DATASET_ORIGIN =
@@ -24,8 +24,9 @@ const PREVIEW_DATASET_ORIGIN =
 const PRINTINGS_MAX_AGE_MS = 7 * 86_400_000
 const PRICES_MAX_AGE_MS = 12 * 3_600_000
 
-const META_PRINTINGS_ETAG = "printings_etag"
-const META_PRINTINGS_CHECKED_AT = "printings_checked_at"
+// why: new keys make every installed catalog download the pack again once, for the artist column added in schema 6.
+const META_PRINTINGS_ETAG = "printings_artist_etag"
+const META_PRINTINGS_CHECKED_AT = "printings_artist_checked_at"
 const META_PRICES_ETAG = "prices_etag"
 const META_PRICES_CHECKED_AT = "prices_checked_at"
 const META_SPLIT_CARD_IDS = "split_card_ids"
@@ -222,6 +223,7 @@ async function fetchStaleCatalog(
         tcgplayerId: item.tcgplayerId,
         imageUrl: item.imageUrl,
         smallImageUrl: item.smallImageUrl,
+        artist: item.artist,
       }))
       if (rows.length === 0) throw new Error("Catalog printings pack is empty")
       await catalogDb.replacePrintingsAsync(game, rows, pack.version)
@@ -522,6 +524,60 @@ function uniqueFuzzySetMatch(
   return matched
 }
 
+// why: OCR clips and splits the artist line ("Lars | Grant-Wes"), so a run of 6 letters from the name counts as a read.
+const ARTIST_READ_LETTERS = 6
+
+const lettersOnly = (text: string) =>
+  text
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/[^a-z]/g, "")
+
+function longestSharedRun(a: string, b: string) {
+  let longest = 0
+  let previous = new Array<number>(b.length + 1).fill(0)
+  for (let i = 1; i <= a.length; i += 1) {
+    const current = new Array<number>(b.length + 1).fill(0)
+    for (let j = 1; j <= b.length; j += 1) {
+      if (a[i - 1] !== b[j - 1]) continue
+      current[j] = previous[j - 1] + 1
+      longest = Math.max(longest, current[j])
+    }
+    previous = current
+  }
+  return longest
+}
+
+export function artistOnCardBottom(
+  printings: readonly CatalogPrinting[],
+  lines: readonly string[],
+): string | undefined {
+  const read = lettersOnly(lines.join(""))
+  let best: string | undefined
+  let bestRun = 0
+  let tied = false
+  for (const artist of new Set(printings.flatMap((printing) => printing.artist ?? []))) {
+    const letters = lettersOnly(artist)
+    const run = longestSharedRun(letters, read)
+    if (!letters || run < Math.min(ARTIST_READ_LETTERS, letters.length) || run < bestRun) continue
+    tied = run === bestRun
+    best = artist
+    bestRun = run
+  }
+  return tied ? undefined : best
+}
+
+export function scanHintForCard(game: string, name: string, lines: readonly string[]) {
+  const hint = collectorHintFromCardBottom(lines)
+  if (hint.setCode) return hint
+  const artist = artistOnCardBottom(
+    catalogDb.findPrintingsByName(game, normalizePrintingName(name)),
+    lines,
+  )
+  return artist ? { ...hint, artist } : hint
+}
+
 export function resolveScannedPrinting(
   game: string,
   name: string,
@@ -531,9 +587,13 @@ export function resolveScannedPrinting(
   const normalized = normalizePrintingName(name)
   const allCandidates = catalogDb.findPrintingsByName(game, normalized)
   const lockedSet = options.setLock?.trim().toLowerCase()
-  const candidates = lockedSet
+  const inLockedSet = lockedSet
     ? allCandidates.filter((candidate) => candidate.setCode === lockedSet)
     : allCandidates
+  const byArtist = hint.artist
+    ? inLockedSet.filter((candidate) => candidate.artist === hint.artist)
+    : []
+  const candidates = byArtist.length > 0 ? byArtist : inLockedSet
   const requestedFinish = normalizeFinish(options.finish ?? (hint.isFoilStar ? "foil" : "nonfoil"))
   const matchedCandidateSet =
     !lockedSet && !hint.setCode && hint.candidateSetCodes?.length

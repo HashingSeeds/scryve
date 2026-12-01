@@ -31,6 +31,8 @@ export type MtgPrintingTuple = [
   finishMask: number,
   tcgplayerId: number,
   imagePath: string,
+  // why: the artist line is what reads on pre-2015 frames, which print no set code and a collector number too small to read.
+  artist: string,
 ]
 
 export interface MtgPrintingsPack {
@@ -68,6 +70,7 @@ export interface DecodedPrinting {
   tcgplayerId?: number
   imageUrl?: string
   smallImageUrl?: string
+  artist?: string
 }
 
 export interface DecodedPrice {
@@ -228,6 +231,7 @@ export function decodeMtgPrintingsPack(value: unknown): {
       finishMask,
       tcgplayerId,
       imagePath,
+      artist,
     ] = row
     if (
       typeof printingId !== "string" ||
@@ -257,6 +261,7 @@ export function decodeMtgPrintingsPack(value: unknown): {
       ...(tcgplayerId > 0 ? { tcgplayerId } : {}),
       ...(imageUrl ? { imageUrl } : {}),
       ...(smallImageUrl ? { smallImageUrl } : {}),
+      ...(typeof artist === "string" && artist ? { artist } : {}),
     })
   }
   return { version: record.version, printings, splitCardIds: stringList(record.splitCardIds) }
