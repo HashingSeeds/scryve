@@ -20,7 +20,7 @@ import {
 import { MAX_EVENT_PLAYERS, MAX_EVENT_ROUNDS, type EventSettings } from "./lib/events/model"
 import { eventRules } from "./lib/events/rules"
 import { computeStandings } from "./lib/events/standings"
-import { eventPoints, eventTableResult } from "./lib/events/validators"
+import { eventPoints, eventStructure, eventTableResult } from "./lib/events/validators"
 import {
   assertCodeGuessesOpen,
   countCodeMiss,
@@ -33,6 +33,7 @@ import { nameFailsGate } from "./lib/nameFilter"
 import {
   assertDisplayName,
   assertEventName,
+  assertGameName,
   assertManualCodeCandidates,
   normalizeManualCode,
 } from "./lib/policy"
@@ -141,6 +142,17 @@ async function addPlayer(
 
 const accountName = (user: Doc<"users">) => publicUsernameFor(user) ?? user.displayName
 
+function assertEventGame(args: { system: string; gameName?: string; format: string }) {
+  if (args.system === "none") {
+    const gameName = args.gameName === undefined ? "" : assertName(args.gameName, assertGameName)
+    if (!gameName) throw new Error("Name the game")
+    return { system: "none", gameName, format: "" }
+  }
+  const system = assertGameSystem(args.system)
+  if (!formatDefinition(system, args.format)) throw new Error("Choose a format for this game")
+  return { system, format: args.format }
+}
+
 async function claimCode(ctx: MutationCtx, candidates: string[]) {
   assertManualCodeCandidates(candidates)
   for (const candidate of candidates) {
@@ -158,8 +170,9 @@ export const create = mutation({
   args: {
     name: v.string(),
     system: v.string(),
+    gameName: v.optional(v.string()),
     format: v.string(),
-    structure: v.union(v.literal("swiss"), v.literal("pods")),
+    structure: eventStructure,
     bestOf: bestOfValidator,
     points: v.optional(eventPoints),
     plannedRounds: v.number(),
@@ -172,12 +185,11 @@ export const create = mutation({
     await limitGameRate(ctx, "eventCreate", user._id)
     const name = assertName(args.name, assertEventName)
     if (!name) throw new Error("Name the event")
-    const system = assertGameSystem(args.system)
-    if (!formatDefinition(system, args.format)) throw new Error("Choose a format for this game")
+    const game = assertEventGame(args)
     const settings = assertSettings({
       structure: args.structure,
       bestOf: args.bestOf,
-      points: args.points ?? eventRules(system).defaultPoints,
+      points: args.points ?? eventRules(game.system).defaultPoints,
     })
     let open = 0
     for (const status of ["registration", "active"] as const)
@@ -200,10 +212,9 @@ export const create = mutation({
       ownerUserId: user._id,
       code,
       name,
-      system,
-      format: args.format,
+      ...game,
       ...settings,
-      plannedRounds: assertPlannedRounds(args.plannedRounds),
+      plannedRounds: settings.structure === "open" ? 0 : assertPlannedRounds(args.plannedRounds),
       roundMinutes: assertRoundMinutes(args.roundMinutes),
       status: "registration",
       round: 0,
@@ -235,7 +246,7 @@ export const update = mutation({
     if (name === "") throw new Error("Name the event")
     await ctx.db.patch(event._id, {
       ...(name === undefined ? {} : { name }),
-      ...(args.plannedRounds === undefined
+      ...(args.plannedRounds === undefined || event.structure === "open"
         ? {}
         : { plannedRounds: assertPlannedRounds(args.plannedRounds) }),
       ...(args.roundMinutes === undefined
@@ -389,13 +400,7 @@ export const report = mutation({
     const { table, event } = await loadTable(ctx, args.tableId)
     const actor = await requireActor(ctx, event)
     const result =
-      args.result &&
-      assertResult(
-        table,
-        args.result,
-        settingsOf(event),
-        eventRules(assertGameSystem(event.system)),
-      )
+      args.result && assertResult(table, args.result, settingsOf(event), eventRules(event.system))
     await patchTable(
       ctx,
       table,
@@ -468,6 +473,8 @@ export const remove = mutation({
     const event = await loadEvent(ctx, args.eventId)
     await requireOrganizer(ctx, event)
     if (event.round !== 0) throw new Error("Finish the event instead; it already has results")
+    if (event.structure === "open" && event.status === "finished")
+      throw eventError("event_finished", "This event has finished")
     for (const player of await loadPlayers(ctx, event._id)) await ctx.db.delete(player._id)
     await ctx.db.delete(event._id)
     return null
@@ -624,6 +631,7 @@ async function eventBoard(ctx: Pick<QueryCtx, "db">, event: Doc<"events">) {
     code: event.code,
     name: event.name,
     system: event.system,
+    gameName: event.gameName,
     format: event.format,
     structure: event.structure,
     bestOf: event.bestOf,
@@ -714,7 +722,7 @@ export const standings = query({
       })),
       tables: tables.map(tableOf),
       settings: settingsOf(event),
-      rules: eventRules(assertGameSystem(event.system)),
+      rules: eventRules(event.system),
     })
   },
 })
@@ -777,6 +785,7 @@ export const mine = query({
         id: event._id,
         name: event.name,
         system: event.system,
+        gameName: event.gameName,
         format: event.format,
         structure: event.structure,
         status: event.status,

@@ -33,6 +33,7 @@ export interface EventView {
   readonly code: string
   readonly name: string
   readonly system: string
+  readonly gameName?: string
   readonly format: string
   readonly structure: EventStructure
   readonly bestOf: MatchBestOf

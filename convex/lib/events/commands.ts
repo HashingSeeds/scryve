@@ -74,8 +74,8 @@ export function assertSettings(settings: EventSettings) {
     if (!Number.isInteger(value) || value < 0 || value > 99)
       throw new Error("Points must be whole numbers from 0 to 99")
   if (win <= loss) throw new Error("A win must be worth more than a loss")
-  if (settings.structure === "pods" && settings.bestOf !== 1)
-    throw new Error("Pod events play one game per round")
+  if (settings.structure !== "swiss" && settings.bestOf !== 1)
+    throw new Error("Only Swiss events play more than one game per round")
   return settings
 }
 
@@ -98,6 +98,7 @@ export function standingsThroughRound(event: {
 }
 
 export type RoundBlocker =
+  | { readonly kind: "open" }
   | { readonly kind: "finished" }
   | { readonly kind: "results" }
   | { readonly kind: "players"; readonly count: number }
@@ -110,6 +111,7 @@ export function startRoundBlocker(state: {
   players: readonly EventPlayerState[]
   tables: readonly { readonly result?: TableResult | null }[]
 }): RoundBlocker | undefined {
+  if (state.structure === "open") return { kind: "open" }
   if (state.status === "finished") return { kind: "finished" }
   if (!roundComplete(state.tables)) return { kind: "results" }
   const minimum = state.structure === "pods" ? MIN_POD_SIZE : 2
@@ -121,6 +123,8 @@ export function startRoundBlocker(state: {
 
 function roundBlockerError(blocker: RoundBlocker) {
   switch (blocker.kind) {
+    case "open":
+      return new Error("Open play has no rounds")
     case "finished":
       return eventError("event_finished", "This event has finished")
     case "results":
