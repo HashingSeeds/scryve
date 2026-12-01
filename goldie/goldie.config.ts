@@ -66,8 +66,8 @@ const config: GoldieConfig = {
     background: "radial-gradient(120% 80% at 50% 0%, #3C2A24 0%, #191015 45%, #000000 100%)",
     headlineColor: "#F4F2F1",
     subheadColor: "#B6ACA6",
-    // why: goldie's canvas falls back only to fonts it is named, and Rubik and its bundled CJK and Arabic faces have no Devanagari.
-    fontFamily: 'Rubik, "Kohinoor Devanagari"',
+    // why: goldie's canvas falls back only to fonts it is named, and Rubik and its bundled Chinese and Arabic faces have no Devanagari or Hangul.
+    fontFamily: 'Rubik, "Kohinoor Devanagari", "Apple SD Gothic Neo"',
     fontFiles: [
       {
         family: "Rubik",
