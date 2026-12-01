@@ -683,6 +683,7 @@ export function CardsCollection({
           onUpdatePrinting={(scanId, update) =>
             updateScannedPrinting(scanningSession, scanId, update)
           }
+          editsLanguage
           sessionTotalCents={scanningTotalCents}
           initialSetLock={scanningSession.defaultSetCode}
           onClose={() => finishScanning(scanningSession)}

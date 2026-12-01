@@ -229,6 +229,7 @@ export function CardScanner({
   onRead,
   onScanPrinting,
   onUpdatePrinting,
+  editsLanguage = false,
   instantLocalLookup = false,
   sessionTotalCents,
   initialSetLock,
@@ -261,6 +262,7 @@ export function CardScanner({
       buylistCents?: number
     },
   ) => boolean | void
+  editsLanguage?: boolean
   instantLocalLookup?: boolean
   sessionTotalCents?: number
   initialSetLock?: string
@@ -996,6 +998,8 @@ export function CardScanner({
     if (Date.now() - lastAcceptedAt.current < ADD_ANOTHER_DEBOUNCE_MS) return
     const { id: _id, state: _state, ...copy } = card
     accept(copy)
+    // why: the copy repeats a card already confirmed, so later frames must not refine its finish or printing.
+    lastAcceptedCard.current = undefined
   }
 
   function applySetLock(next: string) {
@@ -1009,6 +1013,8 @@ export function CardScanner({
       recentVotes.current = []
     }
     rejectedBySetLock.current.clear()
+    // why: refining under the new lock could move the card just added to another printing.
+    lastAcceptedCard.current = undefined
     setSettingsSheet(undefined)
   }
 
@@ -1165,7 +1171,7 @@ export function CardScanner({
         accessibilityLabel: translate("decks:cardScan.changePrinting"),
         onPress: () => setPickingPrinting(card),
       })
-    if (editsCopy)
+    if (editsCopy && editsLanguage)
       items.push({
         key: "language",
         label: card.language.toUpperCase(),
@@ -1173,12 +1179,13 @@ export function CardScanner({
         tone: card.language === "en" ? "dim" : "tint",
         onPress: () => setPickingLanguage(card),
       })
-    items.push({
-      key: "add",
-      label: "+1",
-      accessibilityLabel: translate("decks:cardScan.addCopy"),
-      onPress: () => addCopy(card),
-    })
+    if (!inDeckAlready(card.name))
+      items.push({
+        key: "add",
+        label: "+1",
+        accessibilityLabel: translate("decks:cardScan.addCopy"),
+        onPress: () => addCopy(card),
+      })
     if (removeCard)
       items.push({
         key: "wrong",
@@ -1249,7 +1256,12 @@ export function CardScanner({
               importantForAccessibility={reviewing ? "no-hide-descendants" : "auto"}
             >
               <View style={$spacer} />
-              <View style={$readout} onLayout={(event) => setReadoutRect(event.nativeEvent.layout)}>
+              {/* why: a tap on a disabled bar segment must not fall through and add another copy. */}
+              <View
+                style={$readout}
+                onStartShouldSetResponder={() => true}
+                onLayout={(event) => setReadoutRect(event.nativeEvent.layout)}
+              >
                 {last ? (
                   <TouchableOpacity
                     testID="card-scan-review"

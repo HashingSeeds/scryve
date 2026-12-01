@@ -1101,6 +1101,7 @@ function renderPrintingScanner(initialSetLock?: string) {
         addCards={async (names) => names.map(() => ({}))}
         onScanPrinting={onScanPrinting}
         onUpdatePrinting={onUpdatePrinting}
+        editsLanguage
         initialSetLock={initialSetLock}
         onClose={jest.fn()}
       />
@@ -1533,19 +1534,12 @@ test("+1 on the bar adds the card just scanned again with no card in view", asyn
   expect(addCards.mock.calls.flat(2)).toEqual(["Sol Ring", "Sol Ring"])
 })
 
-test("+1 in a Commander deck says the card is already there instead of adding it", async () => {
-  const { view, addCards } = renderScanner({ singleton: true })
-  jest.useFakeTimers()
-  try {
-    scan("Sol Ring")
-    act(() => jest.advanceTimersByTime(400))
-    fireEvent.press(view.getByTestId("card-scan-bar-add"))
-  } finally {
-    jest.useRealTimers()
-  }
-  expect(view.getByText("Sol Ring is already in the deck")).toBeTruthy()
-  await finish(view)
-  expect(addCards.mock.calls.flat(2)).toEqual(["Sol Ring"])
+test("a Commander deck offers no +1 for a card it already holds", async () => {
+  const { view } = renderScanner({ singleton: true })
+  scan("Sol Ring")
+  await act(async () => {})
+  expect(view.getByTestId("card-scan-bar-wrong")).toBeTruthy()
+  expect(view.queryByTestId("card-scan-bar-add")).toBeNull()
 })
 
 test("the bar's finish and language change only the card just scanned", async () => {
