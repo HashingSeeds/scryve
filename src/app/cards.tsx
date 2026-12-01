@@ -30,6 +30,7 @@ function DeckCardsRoute({ host }: { host: DeckSearchHost }) {
       offlineCandidates={host.offlineCandidates}
       commanderCards={cards}
       deckCards={cards}
+      deckKey={host.deckKey}
       onAdd={host.onAdd}
       onRemove={host.onRemove}
       onReplace={host.onReplace}
