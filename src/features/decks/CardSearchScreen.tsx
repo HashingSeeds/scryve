@@ -40,7 +40,16 @@ import { Text } from "@/components/Text"
 import { TextAction } from "@/components/TextAction"
 import { TextField } from "@/components/TextField"
 import { useSheetPresence } from "@/components/useSheetPresence"
-import type { ValuedCollectionEntry } from "@/features/collection/catalogSync"
+import {
+  normalizePrintingName,
+  type ValuedCollectionEntry,
+} from "@/features/collection/catalogSync"
+import { deckPlace, listCollectionEntries } from "@/features/collection/collectionStore"
+import {
+  addScannedCopy,
+  changeScannedCopy,
+  removeScannedCopy,
+} from "@/features/collection/scannedCopies"
 import { LocalGameRepository } from "@/features/game/localPersistence"
 import {
   cardFilterLabel,
@@ -91,6 +100,7 @@ import {
   type CardScan,
   type ScannedCardAdd,
   type ScannedPrintingOverride,
+  type ScannedPrintingUpdate,
 } from "./CardScanner"
 import { cardSource, SCRYFALL_SOURCE } from "./cardSources"
 import {
@@ -109,6 +119,7 @@ import {
   type DeckCard,
 } from "./deckCards"
 import { isCommanderPick, sideboardSection } from "./deckDraft"
+import { deckScanSlot, type DeckScanSlot } from "./deckScanSlot"
 import type { KnownCardEntry } from "./deckVersionsCache"
 import type { GuestDeckPayload } from "./guestDeck"
 import {
@@ -136,13 +147,18 @@ import { canReadCardText } from "../../../modules/card-text-reader"
 
 export type SearchCard = FunctionReturnType<typeof api.cards.search>[number]
 type OwnedCard = ValuedCollectionEntry<StoredCollectionEntry>
+type ListEntry = GuestDeckPayload["cards"][number]
+/** why: Wrong card must undo both the owned copy and any list add, which no longer match one to one. */
+type DeckScan = { copyId: string; slot: DeckScanSlot; card: SearchCard; entry?: ListEntry }
 
 export type CardSearchCollection = {
   actions: (openFilters: (() => void) | undefined) => ReactNode
   sort: ReactNode
-  scopes: ReactNode
   summary: ReactNode
   entries: readonly OwnedCard[]
+  entriesOnSearch?: boolean
+  /** why: the list keeps drawn rows until its data or this changes, so select mode left the steppers up. */
+  rowState?: unknown
   renderEntry: (owned: OwnedCard) => ReactElement
   catalogDetail: (card: SearchCard) => string | undefined
   catalogAction: (card: SearchCard) => ReactNode
@@ -244,6 +260,7 @@ type CardSearchProps = {
   onOpenRules?: (options?: { query?: string; rule?: string }) => void
   back?: BackAction
   collection?: CardSearchCollection
+  deckKey?: string
 }
 
 const GAME_OPTIONS = VISIBLE_SYSTEM_IDS.map((id) => ({ id, label: playSystemShortLabel(id) }))
@@ -270,6 +287,7 @@ export function CardSearch({
   onOpenRules,
   back,
   collection,
+  deckKey,
 }: CardSearchProps) {
   const convex = useConvex()
   const [deviceId] = useState(() => new LocalGameRepository().getDeviceId())
@@ -313,8 +331,11 @@ export function CardSearch({
     choosingCommander,
   )
   const [scanning, setScanning] = useState(false)
-  const scannedEntries = useRef(new Map<string, GuestDeckPayload["cards"][number]>())
-  const scannedEntriesById = useRef(new Map<number, GuestDeckPayload["cards"][number]>())
+  const scannedEntries = useRef(new Map<string, ListEntry>())
+  const scannedEntriesById = useRef(new Map<number, ListEntry>())
+  // why: the deck is a place only once it is built; the extras choice lasts for one scan session.
+  const [scanDeck, setScanDeck] = useState<{ place: string; extra: string | undefined }>()
+  const deckScans = useRef(new Map<number, DeckScan>())
   const magicCards = useMagicCards(game)
   const [results, setResults] = useState<SearchCard[]>()
   const [nameResults, setNameResults] = useState<SearchCard[]>()
@@ -791,7 +812,10 @@ export function CardSearch({
     return error
   }
 
-  function applyPrintingOverride(card: SearchCard, override?: ScannedPrintingOverride): SearchCard {
+  function applyPrintingOverride(
+    card: SearchCard,
+    override?: Pick<ScannedPrintingOverride, "printingId" | "imageUrl" | "smallImageUrl">,
+  ): SearchCard {
     if (!override?.printingId || !("scryfallId" in card)) return card
     const printing = catalogDb.getPrinting(game, override.printingId)
     return {
@@ -804,6 +828,63 @@ export function CardSearch({
         override.imageUrl ??
         card.smallImageUrl,
     }
+  }
+
+  function copiesInPlace(place: string, name: string) {
+    const key = normalizePrintingName(name)
+    return listCollectionEntries({ game, binderId: place })
+      .filter((entry) => normalizePrintingName(entry.name) === key)
+      .reduce((total, entry) => total + entry.quantity, 0)
+  }
+
+  /** why: a scan into a built deck fills an open slot without touching the list; only an extra sent to a section adds to it. */
+  function addScanned(
+    name: string,
+    card: SearchCard,
+    override: ScannedPrintingOverride | undefined,
+  ): ScannedCardAdd {
+    const chosen = applyPrintingOverride(card, override)
+    const imageUrl = chosen.smallImageUrl ?? chosen.imageUrl
+    const scanId = override?.scanId
+    const slot =
+      scanDeck && scanId !== undefined
+        ? deckScanSlot({
+            cards: deckCards ?? [],
+            sections: sections.map((item) => item.id),
+            name,
+            inPlace: copiesInPlace(scanDeck.place, name),
+            extra: scanDeck.extra,
+          })
+        : undefined
+    const to = slot ? (slot.kind === "extra" ? slot.section : undefined) : section
+    if (to !== undefined) {
+      const error = add(chosen, to)
+      // why: a deck refuses uncached cards while offline; a retry adds them once it reconnects.
+      if (error) return { error, retryable: offline }
+    }
+    const entry = to === undefined ? undefined : searchEntry(chosen, to)
+    if (scanDeck && slot && scanId !== undefined && override) {
+      const copyId = addScannedCopy(game, { ...override, name, imageUrl }, scanDeck.place)
+      deckScans.current.set(scanId, { copyId, slot, card: chosen, entry })
+      return { imageUrl, slot }
+    }
+    if (entry) {
+      scannedEntries.current.set(name, entry)
+      if (scanId !== undefined) scannedEntriesById.current.set(scanId, entry)
+    }
+    return { imageUrl }
+  }
+
+  function moveExtra(scanId: number, next: string | undefined) {
+    const scan = deckScans.current.get(scanId)
+    if (!scan || scan.slot.kind !== "extra" || !onAdd) return undefined
+    const entry = next === undefined ? undefined : searchEntry(scan.card, next)
+    const error = entry ? onAdd(entry) : undefined
+    if (error) return { error }
+    if (scan.entry) onRemove?.(scan.entry)
+    const slot: DeckScanSlot = { kind: "extra", section: next }
+    deckScans.current.set(scanId, { ...scan, slot, entry })
+    return slot
   }
 
   async function addScannedCards(
@@ -822,19 +903,8 @@ export function CardSearch({
         return
       }
       try {
-        const chosen = applyPrintingOverride(localCard, overrides?.[index])
-        const error = add(chosen)
-        if (error) {
-          resolved[index] = { error, retryable: offline }
-          return
-        }
-        const entry = searchEntry(chosen)
-        scannedEntries.current.set(name, entry)
-        if (overrides?.[index]?.scanId !== undefined) {
-          scannedEntriesById.current.set(overrides[index]!.scanId!, entry)
-        }
-        if (__DEV__) console.log(`SCANADD ${JSON.stringify({ added: chosen.name, local: true })}`)
-        resolved[index] = { imageUrl: chosen.smallImageUrl ?? chosen.imageUrl }
+        resolved[index] = addScanned(name, localCard, overrides?.[index])
+        if (__DEV__) console.log(`SCANADD ${JSON.stringify({ added: name, local: true })}`)
       } catch (cause) {
         resolved[index] = {
           error: convexErrorMessage(cause, translate("decks:cardScan.addFailed")),
@@ -864,20 +934,8 @@ export function CardSearch({
           return
         }
         try {
-          const chosen = applyPrintingOverride(card, overrides?.[slot])
-          const error = add(chosen)
-          // why: a deck refuses uncached cards while offline; a retry adds them once it reconnects.
-          if (error) {
-            resolved[slot] = { error, retryable: offline }
-            return
-          }
-          const entry = searchEntry(chosen)
-          scannedEntries.current.set(name, entry)
-          if (overrides?.[slot]?.scanId !== undefined) {
-            scannedEntriesById.current.set(overrides[slot]!.scanId!, entry)
-          }
-          if (__DEV__) console.log(`SCANADD ${JSON.stringify({ added: chosen.name })}`)
-          resolved[slot] = { imageUrl: chosen.smallImageUrl ?? chosen.imageUrl }
+          resolved[slot] = addScanned(name, card, overrides?.[slot])
+          if (__DEV__) console.log(`SCANADD ${JSON.stringify({ added: name })}`)
         } catch (cause) {
           resolved[slot] = {
             error: convexErrorMessage(cause, translate("decks:cardScan.addFailed")),
@@ -898,33 +956,48 @@ export function CardSearch({
     }
   }
 
-  function updateScannedPrinting(
-    id: number,
-    update: {
-      name: string
-      printingId: string
-      imageUrl?: string
-      smallImageUrl?: string
-    },
-  ): boolean {
-    const previous = scannedEntriesById.current.get(id)
-    if (!previous || !onAdd) return false
-    if (previous.scryfallId === update.printingId) return true
-    const updated: GuestDeckPayload["cards"][number] = {
+  function reprintListed(previous: ListEntry, update: ScannedPrintingUpdate) {
+    if (previous.scryfallId === update.printingId) return previous
+    const updated: ListEntry = {
       ...previous,
       scryfallId: update.printingId,
       imageUrl: update.imageUrl ?? previous.imageUrl,
       smallImageUrl: update.smallImageUrl ?? update.imageUrl ?? previous.smallImageUrl,
     }
-    const error = onReplace ? onReplace(previous, updated) : onAdd(updated)
-    if (error) return false
+    const error = onReplace ? onReplace(previous, updated) : onAdd?.(updated)
+    if (error) return undefined
     if (!onReplace) onRemove?.(previous)
+    return updated
+  }
+
+  function updateScannedPrinting(id: number, update: ScannedPrintingUpdate): boolean {
+    if (!onAdd) return false
+    const scan = deckScans.current.get(id)
+    if (scan) {
+      const entry = scan.entry && reprintListed(scan.entry, update)
+      if (scan.entry && !entry) return false
+      const copyId = changeScannedCopy(game, scan.copyId, update)
+      if (!copyId) return false
+      const card = applyPrintingOverride(scan.card, update)
+      deckScans.current.set(id, { ...scan, copyId, card, entry })
+      return true
+    }
+    const previous = scannedEntriesById.current.get(id)
+    const updated = previous && reprintListed(previous, update)
+    if (!updated) return false
     scannedEntries.current.set(update.name, updated)
     scannedEntriesById.current.set(id, updated)
     return true
   }
 
   function removeScannedCard(name: string, scanId?: number) {
+    const scan = scanId === undefined ? undefined : deckScans.current.get(scanId)
+    if (scan && scanId !== undefined) {
+      removeScannedCopy(scan.copyId)
+      if (scan.entry) onRemove?.(scan.entry)
+      deckScans.current.delete(scanId)
+      return
+    }
     const entry =
       (scanId !== undefined ? scannedEntriesById.current.get(scanId) : undefined) ??
       scannedEntries.current.get(name)
@@ -933,6 +1006,16 @@ export function CardSearch({
     if (scanId !== undefined) scannedEntriesById.current.delete(scanId)
     if (scannedEntries.current.get(name) === entry) scannedEntries.current.delete(name)
     if (__DEV__) console.log(`SCANREMOVE ${JSON.stringify({ removed: name })}`)
+  }
+
+  function startScanning() {
+    const place = deckKey ? deckPlace(deckKey)?.id : undefined
+    // why: scanning into a deck with no cards yet builds its list, so extras go to the main deck.
+    const extra = deckCards?.length
+      ? undefined
+      : (sections.find((item) => item.id === "main")?.id ?? sections[0]?.id)
+    setScanDeck(place ? { place, extra } : undefined)
+    setScanning(true)
   }
 
   function recordScanRead(scan: CardScan, match: string | undefined) {
@@ -1004,10 +1087,13 @@ export function CardSearch({
               ) && matchesColors(known?.colorIdentity, colorFilters, colorMatch)
             )
           })
-        : collectionEntries
+        : collection?.entriesOnSearch
+          ? undefined
+          : collectionEntries
     return matches?.map((owned) => ({ kind: "owned" as const, owned }))
   }, [
     collectionEntries,
+    collection?.entriesOnSearch,
     needle,
     filtersOwned,
     magicCards,
@@ -1177,7 +1263,7 @@ export function CardSearch({
                   testID="card-scan-button"
                   icon="camera"
                   label={translate("decks:cardSearch.scanLabel")}
-                  onPress={() => setScanning(true)}
+                  onPress={startScanning}
                 />
               ) : null}
               {filtersCards && !collection ? (
@@ -1254,7 +1340,6 @@ export function CardSearch({
               }}
             />
           ) : null}
-          {collection?.scopes}
         </View>
         <LegendList
           {...NATIVE_RESULTS_PROPS}
@@ -1440,6 +1525,7 @@ export function CardSearch({
               ) : null}
             </ResultSlot>
           }
+          extraData={collection?.rowState}
           renderItem={({ item, index: position }) => {
             if ("kind" in item) {
               return item.kind === "owned" ? (
@@ -1640,19 +1726,37 @@ export function CardSearch({
           nameIndex={nameIndex}
           singleton={picksCommander(game, format)}
           copiesInDeck={(name) =>
-            (commanderCards ?? []).reduce(
-              (total, card) => total + (card.name === name ? card.quantity : 0),
-              0,
-            )
+            // why: in a built deck a list card is only a duplicate once a copy of it is in the deck.
+            scanDeck
+              ? copiesInPlace(scanDeck.place, name)
+              : (commanderCards ?? []).reduce(
+                  (total, card) => total + (card.name === name ? card.quantity : 0),
+                  0,
+                )
           }
           addCards={addScannedCards}
           instantLocalLookup={Boolean(magicCards)}
           removeCard={onRemove ? removeScannedCard : undefined}
           onUpdatePrinting={onRemove ? updateScannedPrinting : undefined}
           onRead={__DEV__ ? recordScanRead : undefined}
+          editsLanguage={Boolean(scanDeck)}
+          deck={
+            scanDeck
+              ? {
+                  sections,
+                  extras: sections
+                    .filter((item) => !(item.id === "commander" && picksCommander(game, format)))
+                    .map((item) => item.id),
+                  extra: scanDeck.extra,
+                  onExtra: (extra) => setScanDeck({ ...scanDeck, extra }),
+                  moveExtra,
+                }
+              : undefined
+          }
           onClose={() => {
             scannedEntries.current.clear()
             scannedEntriesById.current.clear()
+            deckScans.current.clear()
             setScanning(false)
           }}
         />

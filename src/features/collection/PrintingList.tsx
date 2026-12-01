@@ -1,3 +1,4 @@
+import type { ReactElement } from "react"
 import { FlatList, TouchableOpacity, View } from "react-native"
 import type { ImageStyle, TextStyle, ViewStyle } from "react-native"
 
@@ -17,6 +18,8 @@ export function PrintingList({
   priceCents,
   disabled,
   onPick,
+  header,
+  empty,
 }: {
   game: string
   printings: readonly CatalogPrinting[]
@@ -24,6 +27,8 @@ export function PrintingList({
   priceCents: (printing: CatalogPrinting) => number | undefined
   disabled?: (printing: CatalogPrinting) => boolean
   onPick: (printing: CatalogPrinting) => void
+  header?: ReactElement
+  empty?: ReactElement
 }) {
   const { themed, theme } = useAppTheme()
   return (
@@ -32,6 +37,8 @@ export function PrintingList({
       keyExtractor={(item) => item.printingId}
       style={themed($sheetScroll)}
       contentContainerStyle={themed($sheetScrollContent)}
+      ListHeaderComponent={header}
+      ListEmptyComponent={empty}
       renderItem={({ item }) => {
         const off = disabled?.(item) ?? false
         const cents = off ? undefined : priceCents(item)

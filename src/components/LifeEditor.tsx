@@ -317,6 +317,17 @@ export function LifeEditor({
     moveDraft(start.current.life + clampedSteps * scrubStep + edgeExtra.current)
   }
 
+  function endDrag() {
+    stopEdge()
+    setDragging(false)
+    const delta = draft.current - start.current.life
+    draft.current = life
+    setPreview(life)
+    if (delta && Math.abs(delta) <= MAX_LIFE_DELTA) {
+      onChange(delta)
+    }
+  }
+
   useCloseOnBack(true, closeEditor)
 
   function closeEditor() {
@@ -494,22 +505,9 @@ export function LifeEditor({
             setDragging(true)
           }}
           onResponderMove={drag}
-          onResponderRelease={() => {
-            stopEdge()
-            setDragging(false)
-            const delta = draft.current - start.current.life
-            draft.current = life
-            setPreview(life)
-            if (delta && Math.abs(delta) <= MAX_LIFE_DELTA) {
-              onChange(delta)
-            }
-          }}
-          onResponderTerminate={() => {
-            stopEdge()
-            setDragging(false)
-            draft.current = start.current.life
-            setPreview(draft.current)
-          }}
+          onResponderRelease={endDrag}
+          // why: another seat's board button takes the screen's JS touches when it activates, so a drag cut short that way keeps what the player dragged to.
+          onResponderTerminate={endDrag}
           style={[styles.trackTouch, { height: metrics.track }]}
         >
           <View

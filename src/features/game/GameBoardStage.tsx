@@ -4,7 +4,6 @@ import Animated from "react-native-reanimated"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 
 import { BoardCornerRadiiContext, boardCornerRadii } from "@/components/boardCorners"
-import { TurnedBoardContext } from "@/components/BoardPressable"
 import { seatBagSize } from "@/components/CounterChips"
 import { CounterNameOpenContext } from "@/components/CounterNamePanel"
 import { EdgeTabsShownContext, type EdgeTab } from "@/components/EdgeTabs"
@@ -201,49 +200,47 @@ function PinnedGameBoardStage({
   return (
     <View testID={testID} dir="ltr" style={$stage}>
       <ScreenPinnedView style={StyleSheet.absoluteFill} onOrientationChange={setMetrics}>
-        <TurnedBoardContext.Provider value={holderAngle !== 0}>
-          <View collapsable={false} style={pinned ? [$pinnedBoard, { width, height }] : $fill}>
-            <EdgeTabsShownContext.Provider value={tabsShown}>
-              <TurnSpotlightContext.Provider value={spotlight}>
-                <CounterNameOpenContext.Provider value={setNaming}>
-                  <BoardCornerRadiiContext.Provider value={cornerRadii}>
-                    <MenuPentagonContext.Provider value={pentagon}>
-                      {renderGrid(boardOrientation)}
-                    </MenuPentagonContext.Provider>
-                  </BoardCornerRadiiContext.Provider>
-                </CounterNameOpenContext.Provider>
-              </TurnSpotlightContext.Provider>
-            </EdgeTabsShownContext.Provider>
-            {seam && !menu.open && overlays
-              ? seam({
-                  anchor: boardAnchor,
-                  facings,
-                  edgeTabs: tabsShown,
-                  sides: getMenuSeamNeighbors(playerCount, gridLayout),
-                  width,
-                  menuSize: pentagon.size,
-                  ...seamTeams(teamBoard, playerCount, gridLayout),
-                })
-              : null}
-            <GameMenuBackdrop open={menu.open} onClose={menu.onClose} />
-            {overlays ? (
-              <GameMenuCluster
-                open={menu.open}
-                searching={menu.searching}
-                anchor={boardAnchor}
-                holderAnchor={holderAnchor}
-                holderHeight={holderAngle % 180 === 0 ? height : width}
-                facingAngle={holderAngle}
-                actions={menu.actions}
-                compact={pentagon.size === COMPACT_MENU_BUTTON_SIZE}
-                signal={menu.signal}
-                statusLine={menu.statusLine}
-                onToggle={menu.onToggle}
-              />
-            ) : null}
-            {tabsShown && overlays ? <BoardTabs roundClock={roundClock} tabs={tabs} /> : null}
-          </View>
-        </TurnedBoardContext.Provider>
+        <View collapsable={false} style={pinned ? [$pinnedBoard, { width, height }] : $fill}>
+          <EdgeTabsShownContext.Provider value={tabsShown}>
+            <TurnSpotlightContext.Provider value={spotlight}>
+              <CounterNameOpenContext.Provider value={setNaming}>
+                <BoardCornerRadiiContext.Provider value={cornerRadii}>
+                  <MenuPentagonContext.Provider value={pentagon}>
+                    {renderGrid(boardOrientation)}
+                  </MenuPentagonContext.Provider>
+                </BoardCornerRadiiContext.Provider>
+              </CounterNameOpenContext.Provider>
+            </TurnSpotlightContext.Provider>
+          </EdgeTabsShownContext.Provider>
+          {seam && !menu.open && overlays
+            ? seam({
+                anchor: boardAnchor,
+                facings,
+                edgeTabs: tabsShown,
+                sides: getMenuSeamNeighbors(playerCount, gridLayout),
+                width,
+                menuSize: pentagon.size,
+                ...seamTeams(teamBoard, playerCount, gridLayout),
+              })
+            : null}
+          <GameMenuBackdrop open={menu.open} onClose={menu.onClose} />
+          {overlays ? (
+            <GameMenuCluster
+              open={menu.open}
+              searching={menu.searching}
+              anchor={boardAnchor}
+              holderAnchor={holderAnchor}
+              holderHeight={holderAngle % 180 === 0 ? height : width}
+              facingAngle={holderAngle}
+              actions={menu.actions}
+              compact={pentagon.size === COMPACT_MENU_BUTTON_SIZE}
+              signal={menu.signal}
+              statusLine={menu.statusLine}
+              onToggle={menu.onToggle}
+            />
+          ) : null}
+          {tabsShown && overlays ? <BoardTabs roundClock={roundClock} tabs={tabs} /> : null}
+        </View>
       </ScreenPinnedView>
       {toast ? (
         <BoardToastSlot anchor={holderAnchor} hidden={menu.open || !overlays}>

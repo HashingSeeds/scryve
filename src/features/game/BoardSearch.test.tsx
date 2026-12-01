@@ -132,6 +132,16 @@ describe("BoardSearch", () => {
     expect(screen.queryByTestId("board-search-cancel")).toBeNull()
   })
 
+  it("dims the board while searching, and a tap on the dim cancels like Cancel", () => {
+    renderSearch()
+    expect(screen.queryByTestId("board-search-dim")).toBeNull()
+    type("them")
+    fireEvent.press(screen.getByTestId("board-search-dim"))
+    expect(field().props.value).toBe("")
+    expect(onSearchingChange).toHaveBeenLastCalledWith(false)
+    expect(screen.queryByTestId("board-search-dim")).toBeNull()
+  })
+
   it("focuses the field from a tab, and names the tab in the placeholder", () => {
     const focusField = jest.spyOn(TextInput.prototype, "focus")
     renderSearch()

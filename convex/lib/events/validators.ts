@@ -14,3 +14,5 @@ export const eventClock = v.object({
   durationMs: v.number(),
   pausedAt: v.optional(v.number()),
 })
+
+export const eventStructure = v.union(v.literal("swiss"), v.literal("pods"), v.literal("open"))

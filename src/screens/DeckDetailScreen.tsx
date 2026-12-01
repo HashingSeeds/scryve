@@ -23,6 +23,7 @@ import { useSheetPresence } from "@/components/useSheetPresence"
 import { ConvexQueryBoundary } from "@/features/async/ConvexQueryBoundary"
 import type { CloudAccess } from "@/features/auth/CloudScreen"
 import { readPublicCloudConfig } from "@/features/auth/config"
+import { deleteBinderKeepingCards } from "@/features/collection/collectionStore"
 import { loadCardDetails, prefetchCardDetails } from "@/features/decks/cardDetailsCache"
 import { countCardChanges } from "@/features/decks/deckBuild"
 import { cardDetailsKey, cardSection, printingKey, type DeckCard } from "@/features/decks/deckCards"
@@ -984,6 +985,7 @@ function DeckDetailContent({
       try {
         setError(undefined)
         metadataWrites.remove(deckId)
+        if (statsDeckKey) deleteBinderKeepingCards(statsDeckKey)
         setDialog("none")
         onBack()
       } catch (cause) {
@@ -993,6 +995,7 @@ function DeckDetailContent({
     }
     await run(async () => {
       await archiveDeck({ deckId: deckId as Id<"decks"> })
+      if (statsDeckKey) deleteBinderKeepingCards(statsDeckKey)
       setDialog("none")
       onBack()
     }, translate("decks:detail.deleteFailed"))
@@ -1039,6 +1042,7 @@ function DeckDetailContent({
         mode={mode}
         onModeChange={changeMode}
         name={deck.name}
+        deckKey={statsDeckKey}
         game={deck.game}
         format={deck.format}
         cards={cards}

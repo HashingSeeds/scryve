@@ -180,6 +180,20 @@ export function buildSeededGame(params: SeedParams, repository: LocalGameReposit
     game = next
   }
 
+  for (const entry of list(params.designations)) {
+    const match = /^(\d+):(\w+)$/.exec(entry)
+    if (!match) throw new SeedError(`designations entries look like 3:monarch, got "${entry}".`)
+    const [, seatNumber, designationId] = match
+    const next = applyLocalTableAction(
+      game,
+      { kind: "designation.taken", playerId: seat(seatNumber).id, designationId },
+      { operationId: createClientId("operation"), now: Date.now() },
+    )
+    if (next === game)
+      throw new SeedError(`designations "${entry}" was rejected by the game rules.`)
+    game = next
+  }
+
   if (params.turn !== undefined)
     game = withFirstTurn(game, seat(params.turn).id, {
       operationId: createClientId("operation"),

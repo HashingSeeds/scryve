@@ -176,7 +176,12 @@ export const localCardDb: LocalCardDb = {
       const raw = storage.getString(key)
       if (!raw) continue
       try {
-        const binder = JSON.parse(raw) as StoredBinder
+        let binder = JSON.parse(raw) as StoredBinder
+        // why: scan sessions became places; the native database renames them in its schema upgrade.
+        if ((binder.kind as string) === "scan_session") {
+          binder = { ...binder, kind: "binder" }
+          writeKey(key, JSON.stringify(binder))
+        }
         if (binder.archivedAt !== undefined) continue
         if (kind && binder.kind !== kind) continue
         binders.push(binder)
@@ -253,11 +258,9 @@ export const localCardDb: LocalCardDb = {
 
   ownedQuantitiesByCardId(game, cardIds) {
     const wanted = new Set(cardIds)
-    const scanSessionIds = new Set(this.listBinders("scan_session").map((binder) => binder.id))
     const counts = new Map<string, number>()
     for (const entry of this.listCollectionEntries({ game })) {
       if (!wanted.has(entry.cardId)) continue
-      if (entry.binderId && scanSessionIds.has(entry.binderId)) continue
       counts.set(entry.cardId, (counts.get(entry.cardId) ?? 0) + entry.quantity)
     }
     return counts

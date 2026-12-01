@@ -42,6 +42,7 @@ export interface HeaderProps {
   titleTx?: TextProps["tx"]
   titleTxOptions?: TextProps["txOptions"]
   titleAccessory?: ReactNode
+  onTitlePress?: () => void
   leftIcon?: IconTypes
   leftIconColor?: string
   /**
@@ -129,6 +130,7 @@ export function Header(props: HeaderProps) {
     titleTx,
     titleTxOptions,
     titleAccessory,
+    onTitlePress,
     titleContainerStyle: $titleContainerStyleOverride,
     style: $styleOverride,
     titleStyle: $titleStyleOverride,
@@ -160,6 +162,19 @@ export function Header(props: HeaderProps) {
     const width = Math.ceil(event.nativeEvent.layout.width)
     setTitleFit((fit) => (fit[part] === width ? fit : { ...fit, [part]: width }))
   }
+  const titleText = (
+    <Text
+      weight="medium"
+      size="md"
+      text={titleContent}
+      onLayout={measuresTitle ? measureTitle("title") : undefined}
+      numberOfLines={1}
+      adjustsFontSizeToFit={centered}
+      minimumFontScale={TITLE_MIN_FONT_SCALE}
+      maxFontSizeMultiplier={HEADER_MAX_FONT_SCALE}
+      style={[$title, $titleStyleOverride]}
+    />
+  )
 
   return (
     <View style={[$container, $containerInsets, { backgroundColor }, $containerStyleOverride]}>
@@ -180,7 +195,9 @@ export function Header(props: HeaderProps) {
           <View
             onLayout={measuresTitle ? measureTitle("row") : undefined}
             style={[
-              titleAccessory ? $titleWrapperAccessoryPointerEvents : $titleWrapperPointerEvents,
+              titleAccessory || onTitlePress
+                ? $titleWrapperAccessoryPointerEvents
+                : $titleWrapperPointerEvents,
               !!titleAccessory && themed($titleWrapperRow),
               centered
                 ? [
@@ -193,18 +210,21 @@ export function Header(props: HeaderProps) {
               $titleContainerStyleOverride,
             ]}
           >
-            <Text
-              weight="medium"
-              size="md"
-              text={titleContent}
-              onLayout={measuresTitle ? measureTitle("title") : undefined}
-              numberOfLines={1}
-              adjustsFontSizeToFit={centered}
-              minimumFontScale={TITLE_MIN_FONT_SCALE}
-              maxFontSizeMultiplier={HEADER_MAX_FONT_SCALE}
-              style={[$title, $titleStyleOverride]}
-            />
-            {titleAccessory}
+            {onTitlePress ? (
+              <TouchableOpacity
+                accessibilityRole="button"
+                style={themed($titleButton)}
+                onPress={onTitlePress}
+              >
+                {titleText}
+                {titleAccessory}
+              </TouchableOpacity>
+            ) : (
+              <>
+                {titleText}
+                {titleAccessory}
+              </>
+            )}
           </View>
         )}
 
@@ -444,6 +464,14 @@ const $titleWrapperAccessoryPointerEvents: ViewStyle = {
 const $titleWrapperRow: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   flexDirection: "row",
   gap: spacing.xs,
+})
+
+const $titleButton: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  flexShrink: 1,
+  flexDirection: "row",
+  alignItems: "center",
+  gap: spacing.xxs,
+  minHeight: 44,
 })
 
 const $titleWrapperCenter: ViewStyle = {

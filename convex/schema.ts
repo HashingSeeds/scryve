@@ -2,7 +2,7 @@ import { defineSchema, defineTable } from "convex/server"
 import { v } from "convex/values"
 
 import { syncedDeckValidator, syncedVersionValidator } from "./lib/deckSync"
-import { eventClock, eventPoints, eventTableResult } from "./lib/events/validators"
+import { eventClock, eventPoints, eventStructure, eventTableResult } from "./lib/events/validators"
 import { feedbackFix, feedbackKind } from "./lib/feedback"
 import { gameRecapValidator } from "./lib/gameRecap"
 import { lifeEditingValidator } from "./lib/gameRules"
@@ -995,8 +995,9 @@ export default defineSchema({
     code: v.string(),
     name: v.string(),
     system: v.string(),
+    gameName: v.optional(v.string()),
     format: v.string(),
-    structure: v.union(v.literal("swiss"), v.literal("pods")),
+    structure: eventStructure,
     bestOf: v.union(v.literal(1), v.literal(3), v.literal(5)),
     points: eventPoints,
     plannedRounds: v.number(),
@@ -1009,8 +1010,16 @@ export default defineSchema({
     updatedAt: v.number(),
     finishedAt: v.optional(v.number()),
     nearbyId: v.optional(v.string()),
+    slug: v.optional(v.string()),
+    startsAt: v.optional(v.number()),
+    timeZone: v.optional(v.string()),
+    venue: v.optional(v.string()),
+    about: v.optional(v.string()),
+    coverId: v.optional(v.id("_storage")),
   })
     .index("by_code", ["code"])
+    .index("by_slug", ["slug"])
+    .index("by_cover_id", ["coverId"])
     .index("by_owner_user_and_status", ["ownerUserId", "status"])
     .index("by_owner_user_and_nearby_id", ["ownerUserId", "nearbyId"]),
 

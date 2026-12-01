@@ -206,8 +206,13 @@ export function TradeCalculatorModal({
   }
 
   function commitTrade() {
-    const scanSessionIds = new Set(listBinders("scan_session").map((session) => session.id))
-    const gameEntries = listCollectionEntries({ game })
+    const builtDecks = new Set(listBinders("deck").map((binder) => binder.id))
+    const inDeck = (binderId: string | undefined) =>
+      binderId !== undefined && builtDecks.has(binderId)
+    // why: a copy in a built deck is in use, so a trade gives loose copies first.
+    const gameEntries = listCollectionEntries({ game }).sort(
+      (a, b) => Number(inDeck(a.binderId)) - Number(inDeck(b.binderId)),
+    )
     const remainingByEntryId = new Map<string, number>()
 
     for (const item of giveItems) {
@@ -216,8 +221,7 @@ export function TradeCalculatorModal({
         (entry) =>
           entry.printingId === item.printingId &&
           entry.finish === item.finish &&
-          entry.condition === item.condition &&
-          (!entry.binderId || !scanSessionIds.has(entry.binderId)),
+          entry.condition === item.condition,
       )
       for (const entry of matches) {
         if (needed <= 0) break
