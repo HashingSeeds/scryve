@@ -21,12 +21,7 @@ import { radius } from "@/theme/radius"
 import type { ThemedStyle } from "@/theme/types"
 
 import { lookupPrintingPrice, normalizePrintingName } from "./catalogSync"
-import {
-  addCollectionCard,
-  listBinders,
-  listCollectionEntries,
-  updateCollectionEntry,
-} from "./collectionStore"
+import { addCollectionCard, listCollectionEntries, updateCollectionEntry } from "./collectionStore"
 import { PrintingPickerSheet } from "./PrintingPickerSheet"
 import type { CardCondition, CardFinish } from "../../../convex/lib/cardPricing"
 import { DEFAULT_DECK_GAME } from "../../../convex/lib/deckGames"
@@ -206,7 +201,6 @@ export function TradeCalculatorModal({
   }
 
   function commitTrade() {
-    const scanSessionIds = new Set(listBinders("scan_session").map((session) => session.id))
     const gameEntries = listCollectionEntries({ game })
     const remainingByEntryId = new Map<string, number>()
 
@@ -216,8 +210,7 @@ export function TradeCalculatorModal({
         (entry) =>
           entry.printingId === item.printingId &&
           entry.finish === item.finish &&
-          entry.condition === item.condition &&
-          (!entry.binderId || !scanSessionIds.has(entry.binderId)),
+          entry.condition === item.condition,
       )
       for (const entry of matches) {
         if (needed <= 0) break

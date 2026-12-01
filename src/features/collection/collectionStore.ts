@@ -135,22 +135,12 @@ function putCollectionCard(input: AddCollectionCardInput): StoredCollectionEntry
   const condition = input.condition ?? "NM"
   const language = input.language ?? "en"
   const qty = Math.max(1, Math.floor(input.quantity ?? 1))
-  const existing = localCardDb
-    .listCollectionEntries({
-      game: input.game,
-      binderId: input.binderId === undefined ? null : input.binderId,
-      cardId: input.cardId,
-    })
-    .find(
-      (entry) =>
-        entry.printingId === input.printingId &&
-        entry.finish === finish &&
-        entry.condition === condition &&
-        entry.language === language &&
-        (entry.edition ?? "") === (input.edition ?? "") &&
-        (entry.acquiredCents ?? null) === (input.acquiredCents ?? null) &&
-        (entry.notes ?? "") === (input.notes ?? ""),
-    )
+  const existing = findSameCopy(input.game, input.binderId, input.cardId, {
+    ...input,
+    finish,
+    condition,
+    language,
+  })
 
   const entry: StoredCollectionEntry = existing
     ? {
@@ -242,29 +232,54 @@ export function removeCollectionEntry(id: string, now = Date.now()): void {
   notify()
 }
 
-export function moveBinderEntries(
-  sourceBinderId: string,
-  targetBinderId: string | undefined,
+type CopyKey = Pick<
+  StoredCollectionEntry,
+  "printingId" | "finish" | "condition" | "language" | "edition" | "acquiredCents" | "notes"
+>
+
+function findSameCopy(
+  game: string,
+  binderId: string | undefined,
+  cardId: string,
+  copy: CopyKey,
+): StoredCollectionEntry | undefined {
+  return localCardDb
+    .listCollectionEntries({ game, binderId: binderId ?? null, cardId })
+    .find(
+      (entry) =>
+        entry.printingId === copy.printingId &&
+        entry.finish === copy.finish &&
+        entry.condition === copy.condition &&
+        entry.language === copy.language &&
+        (entry.edition ?? "") === (copy.edition ?? "") &&
+        (entry.acquiredCents ?? null) === (copy.acquiredCents ?? null) &&
+        (entry.notes ?? "") === (copy.notes ?? ""),
+    )
+}
+
+export function moveCollectionEntries(
+  ids: readonly string[],
+  binderId: string | undefined,
   now = Date.now(),
-): number {
-  const entries = localCardDb.listCollectionEntries({ binderId: sourceBinderId })
-  if (entries.length === 0) return 0
+): void {
   localCardDb.transaction(() => {
-    for (const entry of entries) {
-      const moved: StoredCollectionEntry = {
-        ...entry,
-        ...(targetBinderId ? { binderId: targetBinderId } : { binderId: undefined }),
-        updatedAt: now,
+    for (const id of ids) {
+      const entry = localCardDb.getCollectionEntry(id)
+      if (!entry || entry.binderId === binderId) continue
+      const stack = findSameCopy(entry.game, binderId, entry.cardId, entry)
+      if (stack) {
+        localCardDb.upsertCollectionEntry({
+          ...stack,
+          quantity: stack.quantity + entry.quantity,
+          updatedAt: now,
+        })
+        localCardDb.deleteCollectionEntry(entry.id, now)
+      } else {
+        localCardDb.upsertCollectionEntry({ ...entry, binderId, updatedAt: now })
       }
-      localCardDb.upsertCollectionEntry(moved)
-    }
-    if (targetBinderId) {
-      const target = localCardDb.listBinders().find((binder) => binder.id === targetBinderId)
-      if (target) localCardDb.upsertBinder({ ...target, updatedAt: now })
     }
   })
   notify()
-  return entries.length
 }
 
 export function getCollectionEntry(id: string): StoredCollectionEntry | undefined {

@@ -25,8 +25,10 @@ import Animated, {
 import { BottomActionBar } from "@/components/BottomActionBar"
 import { Button } from "@/components/Button"
 import { CardImage } from "@/components/CardImage"
+import { DeckActionsSheet, type DeckAction } from "@/components/DeckActionsSheet"
 import { DialogCard } from "@/components/DialogCard"
 import { Header } from "@/components/Header"
+import { Icon } from "@/components/Icon"
 import { Screen } from "@/components/Screen"
 import { Sheet } from "@/components/Sheet"
 import { $sizeStyles, Text } from "@/components/Text"
@@ -232,6 +234,7 @@ export function CardScanner({
   instantLocalLookup = false,
   sessionTotalCents,
   initialSetLock,
+  into,
   onClose,
 }: {
   game: string
@@ -265,6 +268,7 @@ export function CardScanner({
   instantLocalLookup?: boolean
   sessionTotalCents?: number
   initialSetLock?: string
+  into?: { title: string; options: readonly DeckAction[] }
   onClose: () => void
 }) {
   const [permission, requestPermission] = useCameraPermissions()
@@ -288,6 +292,7 @@ export function CardScanner({
   const [setLock, setSetLock] = useState(initialSetLock?.toUpperCase() ?? "")
   const [settingsSheet, setSettingsSheet] = useState<"defaults" | "setLock">()
   const [pickingLanguage, setPickingLanguage] = useState<ScannedCard>()
+  const [choosingInto, setChoosingInto] = useState(false)
   const [setLockDraft, setSetLockDraft] = useState(initialSetLock?.toUpperCase() ?? "")
   const candidateName = useRef<string>(undefined)
   const candidateBottomLines = useRef<string[]>([])
@@ -1135,6 +1140,7 @@ export function CardScanner({
     !pickingPrinting &&
     !pickingLanguage &&
     !settingsSheet &&
+    !choosingInto &&
     !closing &&
     !reviewing
 
@@ -1214,7 +1220,12 @@ export function CardScanner({
         contentContainerStyle={$screen}
       >
         <Header
-          titleTx="decks:cardScan.title"
+          title={into?.title}
+          titleTx={into ? undefined : "decks:cardScan.title"}
+          titleAccessory={
+            into ? <Icon icon="chevronDown" size={16} color={theme.colors.textDim} /> : undefined
+          }
+          onTitlePress={into ? () => setChoosingInto(true) : undefined}
           leftTx="common:back"
           onLeftPress={() => void close()}
           rightTx="common:done"
@@ -1428,6 +1439,20 @@ export function CardScanner({
             editCard(target, { ...pick, language: target.language })
           }}
           onClose={() => setPickingPrinting(undefined)}
+        />
+      ) : null}
+      {into ? (
+        <DeckActionsSheet
+          testID="card-scan-into-sheet"
+          visible={choosingInto}
+          actions={into.options.map((option) => ({
+            ...option,
+            onPress: () => {
+              setChoosingInto(false)
+              option.onPress()
+            },
+          }))}
+          onClose={() => setChoosingInto(false)}
         />
       ) : null}
       <Sheet

@@ -27,6 +27,16 @@ describe("web local card database", () => {
     expect(localCardDb.getCardDetail("sol-ring")).toBe('{"typeLine":"Artifact"}')
   })
 
+  it("reads a stored scan session as a binder and saves it that way", () => {
+    const session = { id: "s1", kind: "scan_session", name: "Scan", createdAt: 1, updatedAt: 1 }
+    storage.set("scryve.cardDb.binder.v1.s1", JSON.stringify(session))
+
+    expect(localCardDb.listBinders("binder")).toEqual([{ ...session, kind: "binder" }])
+    expect(JSON.parse(storage.getString("scryve.cardDb.binder.v1.s1") ?? "")).toMatchObject({
+      kind: "binder",
+    })
+  })
+
   it("reflects concurrent per-deck saves and deletes without a shared index race", () => {
     localCardDb.upsertGuestDeck("d1", "dk1", 100, '{"createdAt":1,"name":"First"}')
     localCardDb.upsertGuestDeck("d2", "dk2", 200, '{"createdAt":2,"name":"Second"}')

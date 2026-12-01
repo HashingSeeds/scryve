@@ -30,7 +30,7 @@ export function DeckActionsSheet({
   visible: boolean
   actions: readonly DeckAction[]
   onClose: () => void
-  onDismissed: () => void
+  onDismissed?: () => void
   testID?: string
 }) {
   const { themed, theme } = useAppTheme()

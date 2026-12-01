@@ -6,65 +6,65 @@ import {
   deleteBinder,
   listBinders,
   listCollectionEntries,
-  moveBinderEntries,
+  moveCollectionEntries,
   ownedQuantitiesByCardId,
   updateCollectionEntry,
 } from "./collectionStore"
+
+const solRing = {
+  game: "mtg",
+  cardId: "oracle-sol",
+  printingId: "fdn-259",
+  name: "Sol Ring",
+  setCode: "FDN",
+  collectorNumber: "259",
+  finish: "foil",
+}
 
 describe("collectionStore", () => {
   beforeEach(() => {
     localCardDb.clearAll()
   })
 
-  it("creates scan sessions and binders, merges duplicate copies, and moves entries", () => {
-    const session = createBinder({
-      kind: "scan_session",
-      name: "Foundations Prerelease",
-      game: "mtg",
-      defaultSetCode: "FDN",
-      now: 100,
-    })
-    const binder = createBinder({ kind: "binder", name: "Trade Binder", game: "mtg", now: 101 })
-
-    const first = addCollectionCard({
-      game: "mtg",
-      cardId: "oracle-sol",
-      printingId: "fdn-259",
-      name: "Sol Ring",
-      setCode: "FDN",
-      collectorNumber: "259",
-      finish: "foil",
-      binderId: session.id,
-      now: 200,
-    })
-    const merged = addCollectionCard({
-      game: "mtg",
-      cardId: "oracle-sol",
-      printingId: "fdn-259",
-      name: "Sol Ring",
-      setCode: "FDN",
-      collectorNumber: "259",
-      finish: "foil",
-      binderId: session.id,
-      now: 201,
-    })
+  it("stacks duplicate copies in a place and counts every place as owned", () => {
+    const box = createBinder({ kind: "binder", name: "Bulk box", game: "mtg", now: 100 })
+    const first = addCollectionCard({ ...solRing, binderId: box.id, now: 200 })
+    const merged = addCollectionCard({ ...solRing, binderId: box.id, now: 201 })
+    addCollectionCard({ ...solRing, now: 202 })
     expect(merged.id).toBe(first.id)
     expect(merged.quantity).toBe(2)
 
-    const movedCount = moveBinderEntries(session.id, binder.id, 300)
-    expect(movedCount).toBe(1)
-    expect(listCollectionEntries({ binderId: session.id })).toEqual([])
-    expect(listCollectionEntries({ binderId: binder.id })[0].quantity).toBe(2)
-
-    const owned = ownedQuantitiesByCardId("mtg", ["oracle-sol", "missing"])
-    expect(owned.get("oracle-sol")).toBe(2)
-    expect(owned.get("missing")).toBeUndefined()
+    expect(ownedQuantitiesByCardId("mtg", ["oracle-sol", "missing"])).toEqual(
+      new Map([["oracle-sol", 3]]),
+    )
 
     updateCollectionEntry(first.id, { quantity: 0 }, 400)
-    expect(listCollectionEntries({ binderId: binder.id })).toEqual([])
+    expect(listCollectionEntries({ binderId: box.id })).toEqual([])
 
-    deleteBinder(session.id)
-    expect(listBinders("scan_session")).toEqual([])
-    expect(listBinders("binder")).toHaveLength(1)
+    deleteBinder(box.id)
+    expect(listBinders("binder")).toEqual([])
+  })
+
+  it("moves entries between places, stacking onto the same copy already there", () => {
+    const binder = createBinder({ kind: "binder", name: "Trade binder", game: "mtg" })
+    const unsorted = addCollectionCard({ ...solRing, quantity: 2 })
+    const lp = addCollectionCard({ ...solRing, condition: "LP" })
+    const there = addCollectionCard({ ...solRing, binderId: binder.id })
+
+    moveCollectionEntries([unsorted.id, lp.id], binder.id, 300)
+
+    expect(listCollectionEntries({ binderId: null })).toEqual([])
+    expect(listCollectionEntries({ binderId: binder.id })).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: there.id, quantity: 3 }),
+        expect.objectContaining({ id: lp.id, condition: "LP", quantity: 1 }),
+      ]),
+    )
+    expect(listCollectionEntries({ binderId: binder.id })).toHaveLength(2)
+
+    moveCollectionEntries([lp.id], undefined)
+    expect(listCollectionEntries({ binderId: null })).toEqual([
+      expect.objectContaining({ id: lp.id }),
+    ])
   })
 })

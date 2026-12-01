@@ -564,8 +564,6 @@ const decks = {
     finishLabel: "Finish",
     conditionLabel: "Condition",
     noPrintings: "No printings cached yet.",
-    scanMore: "Scan more",
-    moveToBinder: "Move to binder",
     retailTotal: "Retail {{total}}",
     buylistTotal: "Buylist {{total}}",
     sortRecent: "Recent",
@@ -576,24 +574,38 @@ const decks = {
     sortName: "Name",
     // Accessibility label for the button that opens the sort menu. {{sort}} is the current order, such as Highest value.
     sortBy: "Sort by {{sort}}",
-    // Accessibility label for the ⋯ button on the Cards screen: import, export, new binder, trade.
+    // Accessibility label for the ⋯ button on the Cards screen: import, export, trade, rename, delete.
     actions: "Collection actions",
-    // Heading over search results the player doesn't own yet in the open binder.
+    // Heading over search results the player doesn't own yet in the open binder or box.
     catalog: "Catalog",
-    movedToBinder_one: "Moved {{count}} entry.",
-    movedToBinder_other: "Moved {{count}} entries.",
-    mainLibrary: "Main library",
     pricesUpdated: "Prices synced",
     syncingPrices: "Syncing prices…",
-    // Tab that shows every card the player owns, beside one tab per binder.
-    allCards: "All",
-    binders: "Binders",
-    newBinder: "New binder",
-    binderNamePlaceholder: "Binder name",
+    // Row that opens every card the player owns, across every binder and box.
+    allCards: "All cards",
+    // Heading over the places cards physically sit: each binder and box, and Unsorted.
+    places: "Places",
+    // The place for owned cards that aren't in any binder or box.
+    unsorted: "Unsorted",
+    // Short button beside the Places heading that makes a new binder or box.
+    addPlace: "New",
+    newPlace: "New binder or box",
+    placeNamePlaceholder: "Name",
     createBinder: "Create",
-    deleteBinder: "Delete binder",
-    newScanSession: "New scan",
-    scanSessionName: "Scan {{date}}",
+    renamePlace: "Rename",
+    // Deletes a binder or box. Its cards stay owned and move to Unsorted.
+    deletePlace: "Delete",
+    deletePlaceDetail: "Cards move to Unsorted",
+    // Starts picking cards to move together.
+    select: "Select",
+    // Button under the picked cards. {{count}} is how many rows are picked.
+    moveSelected_one: "Move {{count}} to…",
+    moveSelected_other: "Move {{count}} to…",
+    // Button beside the copies of a card in one binder or box; picks another place for them.
+    move: "Move",
+    // Heading over the binders and boxes that hold copies of a card.
+    where: "Where",
+    // Scanner title. {{place}} is a binder or box name, or Unsorted. Tapping it picks another place.
+    scanInto: "Scan into {{place}}",
     trade: "Trade",
     importExport: "Import / Export",
     importTitle: "Import or export CSV",
@@ -602,7 +614,7 @@ const decks = {
     exportCopy: "Copy CSV",
     exportCopied: "CSV copied",
     importedSummary: "Imported {{imported}} rows ({{skipped}} skipped).",
-    // Accessibility label for the + that adds a search result to the open binder.
+    // Accessibility label for the + that adds a search result to the open binder or box.
     addCard: "Add {{card}}",
     searchCards: "Search cards",
     searchCatalogPlaceholder: "Card name to add…",

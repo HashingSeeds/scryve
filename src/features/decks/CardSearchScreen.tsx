@@ -140,9 +140,9 @@ type OwnedCard = ValuedCollectionEntry<StoredCollectionEntry>
 export type CardSearchCollection = {
   actions: (openFilters: (() => void) | undefined) => ReactNode
   sort: ReactNode
-  scopes: ReactNode
   summary: ReactNode
   entries: readonly OwnedCard[]
+  entriesOnSearch?: boolean
   renderEntry: (owned: OwnedCard) => ReactElement
   catalogDetail: (card: SearchCard) => string | undefined
   catalogAction: (card: SearchCard) => ReactNode
@@ -1004,10 +1004,13 @@ export function CardSearch({
               ) && matchesColors(known?.colorIdentity, colorFilters, colorMatch)
             )
           })
-        : collectionEntries
+        : collection?.entriesOnSearch
+          ? undefined
+          : collectionEntries
     return matches?.map((owned) => ({ kind: "owned" as const, owned }))
   }, [
     collectionEntries,
+    collection?.entriesOnSearch,
     needle,
     filtersOwned,
     magicCards,
@@ -1254,7 +1257,6 @@ export function CardSearch({
               }}
             />
           ) : null}
-          {collection?.scopes}
         </View>
         <LegendList
           {...NATIVE_RESULTS_PROPS}

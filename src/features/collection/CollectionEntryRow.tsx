@@ -2,19 +2,22 @@ import { TouchableOpacity, View } from "react-native"
 import type { ImageStyle, TextStyle, ViewStyle } from "react-native"
 
 import { CardImage } from "@/components/CardImage"
+import { Icon } from "@/components/Icon"
 import { Text } from "@/components/Text"
 import { formatCurrency, joinParts } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
 import type { StoredCollectionEntry } from "@/storage/localDbTypes"
 import { useAppTheme } from "@/theme/context"
 import type { ThemedStyle } from "@/theme/types"
+import { accessibleForeground } from "@/utils/colorContrast"
 
 import { updateCollectionEntry } from "./collectionStore"
 import { CONDITION_MULTIPLIERS, type CardCondition } from "../../../convex/lib/cardPricing"
 
-function entryDetail(
+export function entryDetail(
   entry: Pick<StoredCollectionEntry, "setCode" | "collectorNumber" | "finish" | "condition">,
   retailCents: number,
+  place?: string,
 ) {
   const { finish, condition } = entry
   return joinParts([
@@ -25,22 +28,33 @@ function entryDetail(
       ? translate(`decks:cardScan.condition.${condition as CardCondition}`)
       : "",
     retailCents > 0 ? formatCurrency(retailCents, "USD") : "",
+    place ?? "",
   ])
 }
 
 export function CollectionEntryRow({
   entry,
   retailCents,
-  onEdit,
+  place,
+  selected,
+  onPress,
 }: {
   entry: StoredCollectionEntry
   retailCents: number
-  onEdit: () => void
+  place?: string
+  selected?: boolean
+  onPress: () => void
 }) {
-  const { themed } = useAppTheme()
+  const { themed, theme } = useAppTheme()
+  const selecting = selected !== undefined
   return (
     <View style={themed($row)}>
-      <TouchableOpacity accessibilityRole="button" style={themed($lead)} onPress={onEdit}>
+      <TouchableOpacity
+        accessibilityRole={selecting ? "checkbox" : "button"}
+        accessibilityState={selecting ? { checked: selected } : undefined}
+        style={themed($lead)}
+        onPress={onPress}
+      >
         <CardImage
           game={entry.game}
           source={entry.smallImageUrl ?? entry.imageUrl}
@@ -50,32 +64,51 @@ export function CollectionEntryRow({
         />
         <View style={$flex1}>
           <Text size="sm" weight="medium" numberOfLines={1} text={entry.name} />
-          <Text size="meta" tone="dim" numberOfLines={1} text={entryDetail(entry, retailCents)} />
+          <Text
+            size="meta"
+            tone="dim"
+            numberOfLines={1}
+            text={entryDetail(entry, retailCents, place)}
+          />
         </View>
+        {selecting ? (
+          <>
+            <Text size="sm" text={entry.quantity} style={$quantity} />
+            <View style={[themed($box), selected && themed($checkedBox)]}>
+              {selected ? (
+                <Icon icon="check" size={16} color={accessibleForeground(theme.colors.tint)} />
+              ) : null}
+            </View>
+          </>
+        ) : null}
       </TouchableOpacity>
-      <TouchableOpacity
-        accessibilityRole="button"
-        accessibilityLabel={
-          entry.quantity === 1
-            ? translate("decks:cardRow.remove", { card: entry.name })
-            : translate("decks:cardRow.decrease", { card: entry.name })
-        }
-        hitSlop={STEP_HIT_SLOP}
-        style={$step}
-        onPress={() => updateCollectionEntry(entry.id, { quantity: entry.quantity - 1 })}
-      >
-        <Text text="−" style={themed($stepGlyph)} />
-      </TouchableOpacity>
-      <Text size="sm" text={entry.quantity} style={$quantity} />
-      <TouchableOpacity
-        accessibilityRole="button"
-        accessibilityLabel={translate("decks:cardRow.increase", { card: entry.name })}
-        hitSlop={STEP_HIT_SLOP}
-        style={$step}
-        onPress={() => updateCollectionEntry(entry.id, { quantity: entry.quantity + 1 })}
-      >
-        <Text text="+" style={themed($stepGlyph)} />
-      </TouchableOpacity>
+      {selecting ? null : (
+        <>
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel={
+              entry.quantity === 1
+                ? translate("decks:cardRow.remove", { card: entry.name })
+                : translate("decks:cardRow.decrease", { card: entry.name })
+            }
+            hitSlop={STEP_HIT_SLOP}
+            style={$step}
+            onPress={() => updateCollectionEntry(entry.id, { quantity: entry.quantity - 1 })}
+          >
+            <Text text="−" style={themed($stepGlyph)} />
+          </TouchableOpacity>
+          <Text size="sm" text={entry.quantity} style={$quantity} />
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel={translate("decks:cardRow.increase", { card: entry.name })}
+            hitSlop={STEP_HIT_SLOP}
+            style={$step}
+            onPress={() => updateCollectionEntry(entry.id, { quantity: entry.quantity + 1 })}
+          >
+            <Text text="+" style={themed($stepGlyph)} />
+          </TouchableOpacity>
+        </>
+      )}
     </View>
   )
 }
@@ -106,5 +139,18 @@ const $step: ViewStyle = {
   justifyContent: "center",
 }
 const $stepGlyph: ThemedStyle<TextStyle> = ({ colors }) => ({ color: colors.brandText })
+const $box: ThemedStyle<ViewStyle> = ({ colors, radius }) => ({
+  width: 22,
+  height: 22,
+  borderRadius: radius.sm,
+  borderWidth: 1.5,
+  borderColor: colors.border,
+  alignItems: "center",
+  justifyContent: "center",
+})
+const $checkedBox: ThemedStyle<ViewStyle> = ({ colors }) => ({
+  borderColor: colors.tint,
+  backgroundColor: colors.tint,
+})
 // why: a minimum width keeps the − button still while a count stays under three digits.
 const $quantity: TextStyle = { minWidth: 28, textAlign: "center", fontVariant: ["tabular-nums"] }
