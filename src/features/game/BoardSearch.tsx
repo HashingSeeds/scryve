@@ -221,21 +221,23 @@ export function BoardSearch({
   return (
     <>
       {searching ? (
-        // why: the menu stays in place while searching, dimmed under the search; tapping the dim is Cancel.
-        <Animated.View
-          entering={animateFully ? DIM_ENTERING : undefined}
-          exiting={animateFully ? DIM_EXITING : undefined}
-          style={themed($dim)}
-        >
+        // why: the menu stays in place while searching, dimmed under the search; tapping the dim is Cancel. Only the shade fades out, so the tap target leaves at once and a quick tap on a petal lands.
+        <>
+          <Animated.View
+            pointerEvents="none"
+            entering={animateFully ? DIM_ENTERING : undefined}
+            exiting={animateFully ? DIM_EXITING : undefined}
+            style={themed($dim)}
+          />
           <Pressable
             testID="board-search-dim"
             accessibilityRole="button"
             accessibilityLabel={translate("common:cancel")}
-            style={StyleSheet.absoluteFill}
+            style={$dimTarget}
             onPress={cancel}
             {...KEEP_FOCUS}
           />
-        </Animated.View>
+        </>
       ) : null}
       <View testID="board-search" pointerEvents="box-none" style={[themed($panel), { top }]}>
         {ownerId && typed && tab === "all" ? (
@@ -552,9 +554,9 @@ function useDeckNames(mine: MyDecks): string[] {
 }
 
 // why: under the panel (zIndex 50) and over the game menu's petals (zIndex 30).
+const $dimTarget: ViewStyle = { ...StyleSheet.absoluteFill, zIndex: 40 }
 const $dim: ThemedStyle<ViewStyle> = ({ colors }) => ({
-  ...StyleSheet.absoluteFill,
-  zIndex: 40,
+  ...$dimTarget,
   backgroundColor: colors.gameMenu.backdrop,
 })
 const $panel: ThemedStyle<ViewStyle> = ({ spacing }) => ({
