@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import type { ViewStyle } from "react-native"
 import { View } from "react-native"
 import type { Service } from "react-native-zeroconf"
@@ -61,8 +61,16 @@ function NearbyGames({ code, ownerId, onJoin }: NearbyGameListProps) {
       }),
     [finishCurrentThen, onJoin],
   )
+  // why: Zeroconf hands back a new service object on every resolve, so a code asks once per game it names; clearing or changing the code asks again.
+  const prompted = useRef<string>(undefined)
   useEffect(() => {
-    if (match) join(match)
+    if (!match) {
+      prompted.current = undefined
+      return
+    }
+    if (prompted.current === match.name) return
+    prompted.current = match.name
+    join(match)
   }, [match, join])
   return (
     <View testID="nearby-games" style={themed($section)}>

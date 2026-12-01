@@ -89,6 +89,43 @@ describe("NearbyGameList", () => {
     }
   })
 
+  it("asks once for a code's game, even when Zeroconf resolves it again after Keep playing", async () => {
+    mockAccess.mockResolvedValue("granted")
+    mockServices = [{ name: "Sam AB23CD", txt: { status: "lobby" } }]
+    const fresh = createLocalGame({
+      startingLife: 20,
+      players: [
+        { name: "Sam", color: "#000" },
+        { name: "Lee", color: "#111" },
+      ],
+    })
+    localGameRepository.saveActiveGame(
+      applyGameCommand(
+        fresh,
+        { type: "life.change", playerId: fresh.players[0].id, delta: -1 },
+        defaultCommandContext(asDeviceId("device")),
+      ),
+    )
+    try {
+      const view = renderList({ code: "ab2-3cd" })
+      await act(async () => {})
+      fireEvent.press(screen.getByText("Keep playing"))
+      expect(screen.queryByText("Finish current game?")).toBeNull()
+
+      mockServices = [{ name: "Sam AB23CD", txt: { status: "lobby" } }]
+      view.rerender(
+        <ThemeProvider initialContext="dark">
+          <NearbyGameList code="ab2-3cd" onJoin={jest.fn()} />
+        </ThemeProvider>,
+      )
+      await act(async () => {})
+      expect(screen.queryByText("Finish current game?")).toBeNull()
+      expect(mockJoin).not.toHaveBeenCalled()
+    } finally {
+      localGameRepository.clearActiveGame()
+    }
+  })
+
   it("lists open tables but not finished ones, which only wait for their own players", async () => {
     mockAccess.mockResolvedValue("granted")
     mockServices = [
