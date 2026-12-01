@@ -52,25 +52,34 @@ export function listBinders(kind?: BinderKind): StoredBinder[] {
   return localCardDb.listBinders(kind)
 }
 
+// why: each write and its queued record commit together, or an interrupted write stays on the device and never syncs.
 function putBinder(binder: StoredBinder) {
-  localCardDb.upsertBinder(binder)
-  enqueueSyncRecords([binderRecord(binder)])
+  localCardDb.transaction(() => {
+    localCardDb.upsertBinder(binder)
+    enqueueSyncRecords([binderRecord(binder)])
+  })
 }
 
 function dropBinder(id: string, now: number) {
-  const binder = localCardDb.listBinders().find((candidate) => candidate.id === id)
-  localCardDb.deleteBinder(id)
-  if (binder) enqueueSyncRecords([{ ...binderRecord(binder), deletedAt: now, updatedAt: now }])
+  localCardDb.transaction(() => {
+    const binder = localCardDb.listBinders().find((candidate) => candidate.id === id)
+    localCardDb.deleteBinder(id)
+    if (binder) enqueueSyncRecords([{ ...binderRecord(binder), deletedAt: now, updatedAt: now }])
+  })
 }
 
 function putEntry(entry: StoredCollectionEntry) {
-  localCardDb.upsertCollectionEntry(entry)
-  enqueueSyncRecords([entryRecord(entry)])
+  localCardDb.transaction(() => {
+    localCardDb.upsertCollectionEntry(entry)
+    enqueueSyncRecords([entryRecord(entry)])
+  })
 }
 
 function dropEntry(entry: StoredCollectionEntry, now: number) {
-  localCardDb.deleteCollectionEntry(entry.id, now)
-  enqueueSyncRecords([{ ...entryRecord(entry), deletedAt: now, updatedAt: now }])
+  localCardDb.transaction(() => {
+    localCardDb.deleteCollectionEntry(entry.id, now)
+    enqueueSyncRecords([{ ...entryRecord(entry), deletedAt: now, updatedAt: now }])
+  })
 }
 
 export function createBinder(input: {

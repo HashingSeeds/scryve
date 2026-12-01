@@ -5,7 +5,6 @@ import type { FunctionReturnType } from "convex/server"
 import { convexErrorCode, convexRetryAfterMs } from "@/utils/convexError"
 
 import {
-  dropPendingSyncRecord,
   enqueueSyncRecords,
   localSyncRecords,
   onSyncRecordsQueued,
@@ -60,8 +59,9 @@ const retryDelay = (attempt: number) => Math.min(1_000 * 2 ** attempt, 60_000)
 // why: only the head is watched and pulls are one-shot; a watched page re-runs on every write, which made deck sync's cost grow with the collection.
 export function startCollectionSync(client: SyncClient, ownerId: string, scope: string) {
   // why: the collection is the device's, not the account's, so syncing it with a second account would copy one account's cards into the other.
-  const syncedScope = readSyncState()?.scope
-  if (syncedScope !== undefined && syncedScope !== scope) return () => {}
+  const claimed = readSyncState()
+  if (claimed && claimed.scope !== scope) return () => {}
+  if (!claimed) writeSyncState({ scope, cursor: 0, uploaded: false })
   const expectedOwnerId = ownerId
   let stopped = false
   let head: number | undefined
@@ -79,7 +79,11 @@ export function startCollectionSync(client: SyncClient, ownerId: string, scope: 
 
   function currentState(): SyncState {
     const state = readSyncState()
-    if (state?.scope === scope) return state
+    if (state && state.scope !== scope) {
+      stopped = true
+      throw STOPPED
+    }
+    if (state) return state
     const fresh = { scope, cursor: 0, uploaded: false }
     writeSyncState(fresh)
     return fresh
@@ -147,7 +151,7 @@ export function startCollectionSync(client: SyncClient, ownerId: string, scope: 
     } catch (error) {
       if (convexErrorCode(error) !== "invalid_sync_batch") throw error
       if (records.length === 1) {
-        dropPendingSyncRecord(syncKey(records[0]))
+        settleSyncRecords(records)
         return true
       }
       for (const record of records) if (!(await pushIsolatingInvalid(state, [record]))) return false

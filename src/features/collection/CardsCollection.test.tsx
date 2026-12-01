@@ -10,6 +10,7 @@ import { CardsCollection } from "./CardsCollection"
 import { syncCatalogPrintingsAndPrices } from "./catalogSync"
 import {
   addCollectionCard,
+  applySyncedRecords,
   createBinder,
   listBinders,
   listCollectionEntries,
@@ -181,6 +182,22 @@ it("counts a card whose place another device deleted as Unsorted", () => {
   expect(within(view.getByTestId("collection-place-unsorted")).getByText("2")).toBeTruthy()
   fireEvent.press(view.getByTestId("collection-place-unsorted"))
   expect(view.getByTestId("collection-summary").props.children).toMatch(/^2 cards/)
+})
+
+it("shows an open place another device deleted as Unsorted, with its cards", () => {
+  const binder = createBinder({ kind: "binder", name: "Trade binder", game: "mtg" })
+  addCollectionCard({ ...solRing, binderId: binder.id })
+  const view = renderCards()
+  fireEvent.press(view.getByTestId(`collection-place-${binder.id}`))
+
+  act(() => {
+    applySyncedRecords([
+      { type: "binder", ...binder, revision: 2, deletedAt: Date.now(), updatedAt: Date.now() },
+    ])
+  })
+
+  expect(view.getByText("Unsorted")).toBeTruthy()
+  expect(view.getByTestId("collection-summary").props.children).toMatch(/^1 card/)
 })
 
 it("moves selected cards to a new place", () => {

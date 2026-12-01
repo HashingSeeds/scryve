@@ -148,11 +148,14 @@ export function CardsCollection({
     places.some((binder) => binder.id === binderId && binder.kind === "deck")
   // why: another device can delete a place while this one still has cards in it; those cards show as Unsorted.
   const placeOf = useCallback(
-    (entry: StoredCollectionEntry) =>
+    (entry: Pick<StoredCollectionEntry, "binderId">) =>
       places.some((binder) => binder.id === entry.binderId) ? entry.binderId : undefined,
     [places],
   )
-  const openPlace = view?.kind === "place" ? view : undefined
+  const openPlace = useMemo(
+    () => (view?.kind === "place" ? { kind: view.kind, binderId: placeOf(view) } : undefined),
+    [view, placeOf],
+  )
   const openBinder = places.find((binder) => binder.id === openPlace?.binderId)
   const into = places.find((binder) => binder.id === savedInto)
 

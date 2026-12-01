@@ -325,6 +325,42 @@ describe("collection sync", () => {
     expect(phone.outbox.pendingSyncRecords(10)).toEqual([])
   })
 
+  it("lets only the first of two overlapping accounts claim the device", async () => {
+    const server = await backend()
+    const first = await server.account("owner-a")
+    const second = await server.account("owner-b")
+    const phone = newDevice()
+    phone.store.addCollectionCard(solRing)
+    const firstLink = server.connect(first.actor, phone)
+    const secondLink = server.connect(second.actor, phone)
+
+    phone.sync.startCollectionSync(firstLink.client, first.subject, "scope-a")
+    phone.sync.startCollectionSync(secondLink.client, second.subject, "scope-b")
+    await settle()
+
+    expect(await first.records()).toHaveLength(1)
+    expect(await second.records()).toEqual([])
+    expect(secondLink.mutations).toBe(0)
+  })
+
+  it("keeps a newer edit queued while an oversized version of it is refused", async () => {
+    const server = await backend()
+    const owner = await server.account("owner-a")
+    const phone = newDevice()
+    const link = server.connect(owner.actor, phone)
+    phone.sync.startCollectionSync(link.client, owner.subject, "scope-a")
+    await settle()
+
+    const box = phone.store.createBinder({ kind: "binder", name: "x".repeat(5_000), game: "mtg" })
+    link.beforeMutation = () => {
+      link.beforeMutation = () => {}
+      phone.store.renameBinder(box.id, "Box")
+    }
+    await settle()
+
+    expect(await owner.records()).toMatchObject([{ id: box.id, name: "Box" }])
+  })
+
   it("keeps another device's rename when a card is scanned into the place offline", async () => {
     const server = await backend()
     const owner = await server.account("owner-a")
