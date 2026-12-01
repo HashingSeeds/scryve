@@ -130,11 +130,28 @@ describe("sync", () => {
     ])
   })
 
-  it("refuses a batch that repeats a record or has no valid time", async () => {
+  it("refuses a batch that repeats a record or holds a non-finite number", async () => {
     const t = makeConvexTest()
     const owner = await syncClient(t, "invalid")
     await expect(owner.push([entry("a", 20), entry("a", 30)])).rejects.toMatchObject(invalidBatch)
-    await expect(owner.push([entry("a", Number.NaN)])).rejects.toMatchObject(invalidBatch)
+    for (const bad of [
+      entry("a", Number.NaN),
+      entry("a", 10, { createdAt: Number.POSITIVE_INFINITY }),
+      entry("a", 10, { deletedAt: Number.NaN }),
+      {
+        type: "binder",
+        id: "b",
+        kind: "binder",
+        name: "Box",
+        createdAt: 1,
+        updatedAt: 10,
+        archivedAt: Number.POSITIVE_INFINITY,
+      } satisfies SyncRecord,
+    ])
+      await expect(owner.push([bad])).rejects.toMatchObject(invalidBatch)
+    await expect(owner.push([entry("a", 10, { deletedAt: 10 })])).resolves.toMatchObject({
+      status: "applied",
+    })
   })
 
   it("syncs a deletion as a tombstone and frees its place under the cap", async () => {

@@ -102,7 +102,7 @@ function invalidBatch(message: string) {
   return new ConvexError({ code: "invalid_sync_batch", message })
 }
 
-// why: unique ids let push decide every record before writing any, and a NaN or Infinity `updatedAt` would win or lose every later write.
+// why: unique ids let push decide every record before writing any, and a NaN or Infinity time would win or lose every later write.
 export function assertSyncBatch(records: readonly SyncRecord[]) {
   if (records.length < 1 || records.length > MAX_SYNC_BATCH)
     throw invalidBatch(`Send 1–${MAX_SYNC_BATCH} records per batch`)
@@ -115,6 +115,7 @@ export function assertSyncBatch(records: readonly SyncRecord[]) {
     )
     if (record.id.length < 1 || record.id.length > MAX_SYNC_ID_LENGTH || text > MAX_RECORD_TEXT)
       throw invalidBatch("A synced record is too large")
-    if (!Number.isFinite(record.updatedAt)) throw invalidBatch("A synced record has no valid time")
+    if (Object.values(record).some((value) => typeof value === "number" && !Number.isFinite(value)))
+      throw invalidBatch("A synced record has an invalid number")
   }
 }
