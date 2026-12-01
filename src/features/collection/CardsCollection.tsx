@@ -236,6 +236,7 @@ export function CardsCollection({
       collectorNumber: string
       finish: CardFinish
       condition: CardCondition
+      language?: string
       imageUrl?: string
       smallImageUrl?: string
     },
@@ -260,7 +261,7 @@ export function CardsCollection({
           collectorNumber: update.collectorNumber,
           finish: update.finish,
           condition: update.condition,
-          language: current.language,
+          language: update.language ?? current.language,
           quantity: 1,
           binderId: session.id,
           imageUrl: update.imageUrl ?? printing?.imageUrl ?? current.imageUrl,
@@ -275,6 +276,7 @@ export function CardsCollection({
           collectorNumber: update.collectorNumber,
           finish: update.finish,
           condition: update.condition,
+          ...(update.language ? { language: update.language } : {}),
           imageUrl: update.imageUrl ?? printing?.imageUrl ?? current.imageUrl,
           smallImageUrl: update.smallImageUrl ?? printing?.smallImageUrl ?? current.smallImageUrl,
         })
@@ -681,6 +683,7 @@ export function CardsCollection({
           onUpdatePrinting={(scanId, update) =>
             updateScannedPrinting(scanningSession, scanId, update)
           }
+          editsLanguage
           sessionTotalCents={scanningTotalCents}
           initialSetLock={scanningSession.defaultSetCode}
           onClose={() => finishScanning(scanningSession)}

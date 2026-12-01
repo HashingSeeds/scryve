@@ -1,10 +1,9 @@
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import {
   FlatList,
   Linking,
   Modal,
   Pressable,
-  ScrollView,
   StyleSheet,
   TouchableOpacity,
   useWindowDimensions,
@@ -16,6 +15,7 @@ import * as ScreenOrientation from "expo-screen-orientation"
 import { useMMKVString } from "react-native-mmkv"
 import Animated, {
   interpolateColor,
+  ReduceMotion,
   useAnimatedStyle,
   useSharedValue,
   withSequence,
@@ -28,14 +28,21 @@ import { CardImage } from "@/components/CardImage"
 import { DialogCard } from "@/components/DialogCard"
 import { Header } from "@/components/Header"
 import { Screen } from "@/components/Screen"
+import { Sheet } from "@/components/Sheet"
 import { $sizeStyles, Text } from "@/components/Text"
 import { TextField } from "@/components/TextField"
-import { resolveScannedPrinting, useCatalogSync } from "@/features/collection/catalogSync"
+import {
+  lookupPrintingPrice,
+  resolveScannedPrinting,
+  useCatalogSync,
+} from "@/features/collection/catalogSync"
 import { PrintingPickerSheet } from "@/features/collection/PrintingPickerSheet"
 import { LOCAL_KEYS, syncStatsEnabled } from "@/features/game/localPersistence"
 import { prereleaseBuild } from "@/features/updates/appUpdate"
 import { formatCurrency, joinParts } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
+import { catalogDb } from "@/storage/catalogDb"
+import type { CatalogPrinting } from "@/storage/catalogDbTypes"
 import { useAppTheme } from "@/theme/context"
 import { radius } from "@/theme/radius"
 import type { ThemedStyle } from "@/theme/types"
@@ -57,6 +64,15 @@ import {
   outlinedCardInView,
   type ScanFraming,
 } from "./cardTextLayout"
+import {
+  CAMERA_BACKING,
+  $scanSheet,
+  LastCardBar,
+  type ScanBarItem,
+  NewScanDefaults,
+  ScanLanguageSheet,
+  ScanRail,
+} from "./ScanControls"
 import { SCAN_FLIGHT_MS, ScanFlight } from "./ScanFlight"
 import type { CardCondition, CardFinish } from "../../../convex/lib/cardPricing"
 import {
@@ -155,7 +171,6 @@ function printingEvidence(
   return setCode || number ? "setOrNumber" : "none"
 }
 const FINISH_CYCLE: readonly CardFinish[] = ["nonfoil", "foil", "etched"]
-const CONDITION_CYCLE: readonly CardCondition[] = ["NM", "LP", "MP", "HP", "DMG"]
 // why: Scryfall pauses lookups for 30 seconds after a 429, so the last waits outlast a pause.
 const RETRY_DELAYS_MS = [2_000, 5_000, 15_000, 30_000]
 const BASIC_LANDS = new Set([
@@ -214,6 +229,7 @@ export function CardScanner({
   onRead,
   onScanPrinting,
   onUpdatePrinting,
+  editsLanguage = false,
   instantLocalLookup = false,
   sessionTotalCents,
   initialSetLock,
@@ -239,12 +255,14 @@ export function CardScanner({
       collectorNumber: string
       finish: CardFinish
       condition: CardCondition
+      language?: string
       imageUrl?: string
       smallImageUrl?: string
       retailCents?: number
       buylistCents?: number
     },
   ) => boolean | void
+  editsLanguage?: boolean
   instantLocalLookup?: boolean
   sessionTotalCents?: number
   initialSetLock?: string
@@ -270,7 +288,8 @@ export function CardScanner({
   const [finishLocked, setFinishLocked] = useState(false)
   const [condition, setCondition] = useState<CardCondition>("NM")
   const [setLock, setSetLock] = useState(initialSetLock?.toUpperCase() ?? "")
-  const [setLockOpen, setSetLockOpen] = useState(false)
+  const [settingsSheet, setSettingsSheet] = useState<"defaults" | "setLock">()
+  const [pickingLanguage, setPickingLanguage] = useState<ScannedCard>()
   const [setLockDraft, setSetLockDraft] = useState(initialSetLock?.toUpperCase() ?? "")
   const [acceptedToken, setAcceptedToken] = useState(0)
   const candidateName = useRef<string>(undefined)
@@ -303,6 +322,7 @@ export function CardScanner({
   const retries = useRef(new Map<number, number>())
   const retryTimers = useRef(new Map<number, ReturnType<typeof setTimeout>>())
   const printingEditRevision = useRef(new Map<number, number>())
+  const pendingEdits = useRef(new Map<number, Partial<ScannedCard>>())
   const corrections = useRef(new Set<Promise<void>>())
   const [closing, setClosing] = useState(false)
   const closingRef = useRef(false)
@@ -325,6 +345,7 @@ export function CardScanner({
   const { width: screenWidth, fontScale } = useWindowDimensions()
   const reducedMotion = useReducedMotion()
   const [readoutRect, setReadoutRect] = useState<LayoutRectangle>()
+  const [readoutRowHeight, setReadoutRowHeight] = useState(0)
   const [flight, setFlight] = useState<{
     id: number
     name: string
@@ -488,8 +509,13 @@ export function CardScanner({
 
   // why: the haptic alone is easy to miss, so the frame flashes and the card flies into the readout.
   function confirm(card: ScannedCard) {
+    // why: Reduce Motion skips timings, which would drop the flash; a color change is not motion.
     flash.set(
-      withSequence(withTiming(1, { duration: 0 }), withTiming(0, { duration: FRAME_FLASH_MS })),
+      withSequence(
+        ReduceMotion.Never,
+        withTiming(1, { duration: 0, reduceMotion: ReduceMotion.Never }),
+        withTiming(0, { duration: FRAME_FLASH_MS, reduceMotion: ReduceMotion.Never }),
+      ),
     )
     if (reducedMotion !== false) return
     setFlight({
@@ -895,6 +921,110 @@ export function CardScanner({
     setStatus("looking")
   }
 
+  // why: the readout bar and the printing picker both fix a card already scanned, so both go through one update by scan ID.
+  function editCard(
+    target: ScannedCard,
+    edit: {
+      printing: CatalogPrinting
+      finish: CardFinish
+      condition: CardCondition
+      language: string
+      retailCents?: number
+      buylistCents?: number
+    },
+  ) {
+    const { printing } = edit
+    if (lastAcceptedCard.current?.id === target.id) lastAcceptedCard.current = undefined
+    const revision = (printingEditRevision.current.get(target.id) ?? 0) + 1
+    printingEditRevision.current.set(target.id, revision)
+    const change = {
+      printingId: printing.printingId,
+      setCode: printing.setCode,
+      collectorNumber: printing.collectorNumber,
+      finish: edit.finish,
+      condition: edit.condition,
+      language: edit.language,
+      imageUrl: printing.smallImageUrl ?? printing.imageUrl,
+      retailCents: edit.retailCents,
+      buylistCents: edit.buylistCents,
+    }
+    const queued = waiting.current.find((item) => item.id === target.id)
+    if (queued) {
+      pendingEdits.current.delete(target.id)
+      Object.assign(queued, change)
+      updateCard(target.id, change)
+      return
+    }
+    pendingEdits.current.set(target.id, change)
+    const apply = async () => {
+      await lookups.current.get(target.id)
+      if (printingEditRevision.current.get(target.id) !== revision) return
+      if (!onUpdatePrinting) return
+      const accepted = onUpdatePrinting(target.id, {
+        name: target.name,
+        printingId: printing.printingId,
+        setCode: printing.setCode,
+        collectorNumber: printing.collectorNumber,
+        finish: edit.finish,
+        condition: edit.condition,
+        language: edit.language,
+        imageUrl: printing.imageUrl,
+        smallImageUrl: printing.smallImageUrl,
+        retailCents: edit.retailCents,
+        buylistCents: edit.buylistCents,
+      })
+      if (accepted === false) return
+      if (printingEditRevision.current.get(target.id) !== revision) return
+      updateCard(target.id, change)
+    }
+    const task = apply().finally(() => {
+      corrections.current.delete(task)
+      if (printingEditRevision.current.get(target.id) === revision)
+        pendingEdits.current.delete(target.id)
+    })
+    corrections.current.add(task)
+  }
+
+  function editCopy(target: ScannedCard, copy: { finish?: CardFinish; language?: string }) {
+    const printing = target.printingId ? catalogDb.getPrinting(game, target.printingId) : undefined
+    if (!printing) return
+    const finish = copy.finish ?? target.finish
+    const price = lookupPrintingPrice(game, printing.printingId, finish, target.condition)
+    editCard(target, {
+      printing,
+      finish,
+      condition: target.condition,
+      language: copy.language ?? target.language,
+      retailCents: price.retailCents,
+      buylistCents: price.buylistCents,
+    })
+  }
+
+  // why: +1 on the bar adds the card just scanned again without holding it back in the frame.
+  function addCopy(card: ScannedCard) {
+    const { id, state: _state, ...copy } = card
+    // why: an edit still waiting on the first add is the printing the player chose, so the copy takes it.
+    accept({ ...copy, ...pendingEdits.current.get(id) })
+    // why: the copy repeats a card already confirmed, so later frames must not refine its finish or printing.
+    lastAcceptedCard.current = undefined
+  }
+
+  function applySetLock(next: string) {
+    setSetLock(next)
+    setSetLockDraft(next)
+    if (rejectedBySetLock.current.has(nameInFrame.current ?? "")) {
+      if (nameInFrame.current) recentSeenAtByName.current.delete(nameInFrame.current)
+      nameInFrame.current = undefined
+      printingInFrame.current = undefined
+      candidateName.current = undefined
+      recentVotes.current = []
+    }
+    rejectedBySetLock.current.clear()
+    // why: refining under the new lock could move the card just added to another printing.
+    lastAcceptedCard.current = undefined
+    setSettingsSheet(undefined)
+  }
+
   function skip(name: string) {
     session.current.skipped += 1
     scanHaptic("skipped")
@@ -999,14 +1129,79 @@ export function CardScanner({
     translate("decks:cardScan.addedCount", { count: added.length - failedCount - retryingCount }),
     retryingCount ? translate("decks:cardScan.retryingCount", { count: retryingCount }) : "",
     failedCount ? translate("decks:cardScan.failedCount", { count: failedCount }) : "",
+    sessionTotalCents !== undefined
+      ? translate("decks:cardScan.sessionTotal", {
+          total: formatCurrency(sessionTotalCents, "USD"),
+        })
+      : "",
   ])
   const scanning =
     Boolean(permission?.granted) &&
     !fixing &&
     !pickingPrinting &&
-    !setLockOpen &&
+    !pickingLanguage &&
+    !settingsSheet &&
     !closing &&
     !reviewing
+
+  const lastPrinting = useMemo(
+    () =>
+      showPrereleaseHud && last?.printingId
+        ? catalogDb.getPrinting(game, last.printingId)
+        : undefined,
+    [showPrereleaseHud, game, last?.printingId],
+  )
+
+  function barItems(card: ScannedCard): ScanBarItem[] {
+    const editsCopy = Boolean(onScanPrinting && onUpdatePrinting && lastPrinting)
+    const finishes = FINISH_CYCLE.filter((option) => lastPrinting?.finishes.includes(option))
+    const items: ScanBarItem[] = []
+    if (editsCopy)
+      items.push({
+        key: "finish",
+        label: translate(`decks:cardScan.finish.${card.finish}`),
+        tone: card.finish === "nonfoil" ? "dim" : "tint",
+        onPress:
+          finishes.length > 1
+            ? () =>
+                editCopy(card, {
+                  finish: finishes[(finishes.indexOf(card.finish) + 1) % finishes.length],
+                })
+            : undefined,
+      })
+    if (showPrereleaseHud && (onUpdatePrinting || card.state !== "added"))
+      items.push({
+        key: "printing",
+        label: card.collectorNumber
+          ? `#${card.collectorNumber}`
+          : translate("decks:cardScan.changePrinting"),
+        accessibilityLabel: translate("decks:cardScan.changePrinting"),
+        onPress: () => setPickingPrinting(card),
+      })
+    if (editsCopy && editsLanguage)
+      items.push({
+        key: "language",
+        label: card.language.toUpperCase(),
+        accessibilityLabel: `${translate("decks:cardScan.language")} ${card.language.toUpperCase()}`,
+        tone: card.language === "en" ? "dim" : "tint",
+        onPress: () => setPickingLanguage(card),
+      })
+    if (!inDeckAlready(card.name))
+      items.push({
+        key: "add",
+        label: "+1",
+        accessibilityLabel: translate("decks:cardScan.addCopy"),
+        onPress: () => addCopy(card),
+      })
+    if (removeCard)
+      items.push({
+        key: "wrong",
+        label: translate("decks:cardScan.wrongCard"),
+        tone: "dim",
+        onPress: () => setFixing(card),
+      })
+    return items
+  }
 
   const lastDetails = last
     ? joinParts([
@@ -1068,47 +1263,55 @@ export function CardScanner({
               importantForAccessibility={reviewing ? "no-hide-descendants" : "auto"}
             >
               <View style={$spacer} />
-              {last ? (
-                <TouchableOpacity
-                  testID="card-scan-review"
-                  accessibilityRole="button"
-                  accessibilityLabel={translate("decks:cardScan.review")}
-                  style={$readout}
-                  onLayout={(event) => setReadoutRect(event.nativeEvent.layout)}
-                  onPress={() => setReviewing(true)}
-                >
-                  <CardImage
-                    game={game}
-                    source={last.imageUrl}
-                    compact
-                    style={$readoutImage}
-                    accessibilityLabel={last.name}
-                  />
-                  <View style={$readoutText}>
-                    <Text
-                      weight="medium"
-                      numberOfLines={1}
-                      style={$onCamera}
-                      text={cardLabel(last)}
+              {/* why: a tap on a disabled bar segment must not fall through and add another copy. */}
+              <View
+                style={$readout}
+                onStartShouldSetResponder={() => true}
+                onLayout={(event) => setReadoutRect(event.nativeEvent.layout)}
+              >
+                {last ? (
+                  <TouchableOpacity
+                    testID="card-scan-review"
+                    accessibilityRole="button"
+                    accessibilityLabel={translate("decks:cardScan.review")}
+                    style={$readoutRow}
+                    onLayout={(event) => setReadoutRowHeight(event.nativeEvent.layout.height)}
+                    onPress={() => setReviewing(true)}
+                  >
+                    <CardImage
+                      game={game}
+                      source={last.imageUrl}
+                      compact
+                      style={$readoutImage}
+                      accessibilityLabel={last.name}
                     />
-                    {lastDetails ? (
-                      <Text size="xs" style={{ color: theme.colors.tint }} text={lastDetails} />
-                    ) : null}
-                    <Text size="xs" style={$onCameraDim} text={addedSummary} />
+                    <View style={$readoutText}>
+                      <Text
+                        weight="medium"
+                        numberOfLines={1}
+                        style={$onCamera}
+                        text={cardLabel(last)}
+                      />
+                      {lastDetails ? (
+                        <Text size="xs" style={{ color: theme.colors.tint }} text={lastDetails} />
+                      ) : null}
+                      <Text size="xs" style={$onCameraDim} text={addedSummary} />
+                    </View>
+                  </TouchableOpacity>
+                ) : (
+                  <View
+                    style={$readoutRow}
+                    onLayout={(event) => setReadoutRowHeight(event.nativeEvent.layout.height)}
+                  >
+                    <Text
+                      size="sm"
+                      style={[$onCameraDim, $readoutText]}
+                      tx={onScanPrinting ? "decks:collection.emptySession" : "decks:cardScan.empty"}
+                    />
                   </View>
-                </TouchableOpacity>
-              ) : (
-                <View
-                  style={$readout}
-                  onLayout={(event) => setReadoutRect(event.nativeEvent.layout)}
-                >
-                  <Text
-                    size="sm"
-                    style={[$onCameraDim, $readoutText]}
-                    tx={onScanPrinting ? "decks:collection.emptySession" : "decks:cardScan.empty"}
-                  />
-                </View>
-              )}
+                )}
+                {last ? <LastCardBar items={barItems(last)} /> : null}
+              </View>
               <Text
                 size="sm"
                 numberOfLines={2}
@@ -1129,142 +1332,16 @@ export function CardScanner({
                   />
                 ) : null}
               </View>
-              <View style={[$actions, frame && { maxWidth: frame.width }]}>
-                {last ? (
-                  <>
-                    {showPrereleaseHud && (onUpdatePrinting || last.state !== "added") ? (
-                      <Button
-                        testID="card-scan-printing"
-                        style={$action}
-                        tx="decks:cardScan.changePrinting"
-                        onPress={() => setPickingPrinting(last)}
-                      />
-                    ) : null}
-                    {removeCard ? (
-                      <Button
-                        testID="card-scan-wrong"
-                        style={$action}
-                        tx="decks:cardScan.wrongCard"
-                        onPress={() => setFixing(last)}
-                      />
-                    ) : null}
-                  </>
-                ) : null}
-              </View>
               <View style={$spacer} />
-              {showPrereleaseHud ? (
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  style={$hudScroll}
-                  contentContainerStyle={$hudRow}
-                >
-                  <TouchableOpacity
-                    testID="card-scan-torch"
-                    hitSlop={HUD_HIT_SLOP}
-                    accessibilityRole="button"
-                    style={[$hudPill, torch && { backgroundColor: theme.colors.tint }]}
-                    onPress={() => setTorch((on) => !on)}
-                  >
-                    <Text size="xs" weight="medium" style={$onCamera} tx="decks:cardScan.torch" />
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    testID="card-scan-mode"
-                    hitSlop={HUD_HIT_SLOP}
-                    accessibilityRole="button"
-                    style={[
-                      $hudPill,
-                      scanMode === "bulk" && { backgroundColor: theme.colors.tint },
-                    ]}
-                    onPress={() =>
-                      setScanMode((mode) => (mode === "handheld" ? "bulk" : "handheld"))
-                    }
-                  >
-                    <Text
-                      size="xs"
-                      weight="medium"
-                      style={$onCamera}
-                      tx={scanMode === "bulk" ? "decks:cardScan.bulk" : "decks:cardScan.handheld"}
-                    />
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    testID="card-scan-finish"
-                    hitSlop={HUD_HIT_SLOP}
-                    accessibilityRole="button"
-                    style={[
-                      $hudPill,
-                      finish !== "nonfoil" && { backgroundColor: theme.colors.tint },
-                    ]}
-                    onPress={() => {
-                      const next =
-                        FINISH_CYCLE[(FINISH_CYCLE.indexOf(finish) + 1) % FINISH_CYCLE.length]
-                      setFinish(next)
-                      setFinishLocked(next !== "nonfoil")
-                    }}
-                  >
-                    <Text
-                      size="xs"
-                      weight="medium"
-                      style={$onCamera}
-                      tx={`decks:cardScan.finish.${finish}`}
-                    />
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    testID="card-scan-condition"
-                    hitSlop={HUD_HIT_SLOP}
-                    accessibilityRole="button"
-                    style={[$hudPill, condition !== "NM" && { backgroundColor: theme.colors.tint }]}
-                    onPress={() =>
-                      setCondition(
-                        CONDITION_CYCLE[
-                          (CONDITION_CYCLE.indexOf(condition) + 1) % CONDITION_CYCLE.length
-                        ],
-                      )
-                    }
-                  >
-                    <Text
-                      size="xs"
-                      weight="medium"
-                      style={$onCamera}
-                      tx={`decks:cardScan.condition.${condition}`}
-                    />
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    testID="card-scan-set-lock"
-                    hitSlop={HUD_HIT_SLOP}
-                    accessibilityRole="button"
-                    style={[$hudPill, Boolean(setLock) && { backgroundColor: theme.colors.tint }]}
-                    onPress={() => {
-                      setSetLockDraft(setLock)
-                      setSetLockOpen(true)
-                    }}
-                  >
-                    <Text
-                      size="xs"
-                      weight="medium"
-                      style={$onCamera}
-                      text={
-                        setLock
-                          ? `${translate("decks:cardScan.setLock")}: ${setLock}`
-                          : translate("decks:cardScan.setLockAny")
-                      }
-                    />
-                  </TouchableOpacity>
-                  {sessionTotalCents !== undefined ? (
-                    <View style={$hudPill}>
-                      <Text
-                        size="xs"
-                        weight="medium"
-                        style={$onCamera}
-                        text={translate("decks:cardScan.sessionTotal", {
-                          total: formatCurrency(sessionTotalCents, "USD"),
-                        })}
-                      />
-                    </View>
-                  ) : null}
-                </ScrollView>
-              ) : null}
             </Pressable>
+            {showPrereleaseHud && frame && !reviewing ? (
+              <ScanRail
+                frame={frame}
+                torch={torch}
+                onTorch={() => setTorch((on) => !on)}
+                onSettings={() => setSettingsSheet("defaults")}
+              />
+            ) : null}
             {flight && frame && readoutRect ? (
               <ScanFlight
                 key={flight.id}
@@ -1274,7 +1351,7 @@ export function CardScanner({
                 from={flight.from ?? frame}
                 to={{
                   x: readoutRect.x + READOUT_PADDING,
-                  y: readoutRect.y + (readoutRect.height - READOUT_IMAGE.height) / 2,
+                  y: readoutRect.y + (readoutRowHeight - READOUT_IMAGE.height) / 2,
                   ...READOUT_IMAGE,
                 }}
               />
@@ -1355,178 +1432,102 @@ export function CardScanner({
           selectedPrintingId={pickingPrinting.printingId}
           initialFinish={pickingPrinting.finish}
           initialCondition={pickingPrinting.condition}
-          onPick={({
-            printing,
-            finish: nextFinish,
-            condition: nextCondition,
-            retailCents,
-            buylistCents,
-          }) => {
+          onPick={(pick) => {
             const target = pickingPrinting
             setPickingPrinting(undefined)
-            if (lastAcceptedCard.current?.id === target.id) {
-              lastAcceptedCard.current = undefined
-            }
-            const revision = (printingEditRevision.current.get(target.id) ?? 0) + 1
-            printingEditRevision.current.set(target.id, revision)
-            const queued = waiting.current.find((item) => item.id === target.id)
-            if (queued) {
-              queued.printingId = printing.printingId
-              queued.setCode = printing.setCode
-              queued.collectorNumber = printing.collectorNumber
-              queued.finish = nextFinish
-              queued.condition = nextCondition
-              queued.imageUrl = printing.smallImageUrl ?? printing.imageUrl
-              queued.retailCents = retailCents
-              queued.buylistCents = buylistCents
-              updateCard(target.id, {
-                printingId: printing.printingId,
-                setCode: printing.setCode,
-                collectorNumber: printing.collectorNumber,
-                finish: nextFinish,
-                condition: nextCondition,
-                imageUrl: printing.smallImageUrl ?? printing.imageUrl,
-                retailCents,
-                buylistCents,
-              })
-              return
-            }
-            const apply = async () => {
-              await lookups.current.get(target.id)
-              if (printingEditRevision.current.get(target.id) !== revision) return
-              if (!onUpdatePrinting) return
-              const accepted = onUpdatePrinting(target.id, {
-                name: target.name,
-                printingId: printing.printingId,
-                setCode: printing.setCode,
-                collectorNumber: printing.collectorNumber,
-                finish: nextFinish,
-                condition: nextCondition,
-                imageUrl: printing.imageUrl,
-                smallImageUrl: printing.smallImageUrl,
-                retailCents,
-                buylistCents,
-              })
-              if (accepted === false) return
-              if (printingEditRevision.current.get(target.id) !== revision) return
-              updateCard(target.id, {
-                printingId: printing.printingId,
-                setCode: printing.setCode,
-                collectorNumber: printing.collectorNumber,
-                finish: nextFinish,
-                condition: nextCondition,
-                imageUrl: printing.smallImageUrl ?? printing.imageUrl,
-                retailCents,
-                buylistCents,
-              })
-            }
-            const task = apply().finally(() => corrections.current.delete(task))
-            corrections.current.add(task)
+            editCard(target, { ...pick, language: target.language })
           }}
           onClose={() => setPickingPrinting(undefined)}
         />
       ) : null}
-      {setLockOpen ? (
-        <DialogCard
-          visible
-          onClose={() => setSetLockOpen(false)}
-          backdropAccessibilityLabel={translate("common:close")}
-        >
-          <Text preset="subheading" tx="decks:cardScan.setLockTitle" />
-          <TextField
-            testID="card-scan-set-lock-input"
-            value={setLockDraft}
-            onChangeText={(value) => setSetLockDraft(value.toUpperCase().slice(0, 6))}
-            placeholder={translate("decks:cardScan.setLockPlaceholder")}
-            autoCapitalize="characters"
-            autoCorrect={false}
-          />
-          <View style={$alternates}>
-            <Button
-              preset="primary"
-              tx="common:done"
-              onPress={() => {
-                setSetLock(setLockDraft.trim().toUpperCase())
-                if (rejectedBySetLock.current.has(nameInFrame.current ?? "")) {
-                  if (nameInFrame.current) recentSeenAtByName.current.delete(nameInFrame.current)
-                  nameInFrame.current = undefined
-                  printingInFrame.current = undefined
-                  candidateName.current = undefined
-                  recentVotes.current = []
-                }
-                rejectedBySetLock.current.clear()
-                setSetLockOpen(false)
-              }}
-            />
-            {setLock ? (
-              <Button
-                tx="decks:cardScan.setLockClear"
-                onPress={() => {
-                  setSetLock("")
-                  setSetLockDraft("")
-                  if (rejectedBySetLock.current.has(nameInFrame.current ?? "")) {
-                    if (nameInFrame.current) recentSeenAtByName.current.delete(nameInFrame.current)
-                    nameInFrame.current = undefined
-                    printingInFrame.current = undefined
-                    candidateName.current = undefined
-                    recentVotes.current = []
-                  }
-                  rejectedBySetLock.current.clear()
-                  setSetLockOpen(false)
-                }}
+      <Sheet
+        visible={Boolean(settingsSheet)}
+        onClose={() => setSettingsSheet(undefined)}
+        testID="card-scan-settings-sheet"
+      >
+        <View style={themed($scanSheet)}>
+          {settingsSheet === "setLock" ? (
+            <>
+              <Text preset="subheading" tx="decks:cardScan.setLockTitle" />
+              <TextField
+                testID="card-scan-set-lock-input"
+                value={setLockDraft}
+                onChangeText={(value) => setSetLockDraft(value.toUpperCase().slice(0, 6))}
+                placeholder={translate("decks:cardScan.setLockPlaceholder")}
+                autoCapitalize="characters"
+                autoCorrect={false}
               />
-            ) : null}
-          </View>
-        </DialogCard>
+              <View style={$alternates}>
+                <Button
+                  preset="primary"
+                  tx="common:done"
+                  onPress={() => applySetLock(setLockDraft.trim().toUpperCase())}
+                />
+                {setLock ? (
+                  <Button tx="decks:cardScan.setLockClear" onPress={() => applySetLock("")} />
+                ) : null}
+              </View>
+            </>
+          ) : (
+            <NewScanDefaults
+              choosesCopy={Boolean(onScanPrinting)}
+              finish={finish}
+              condition={condition}
+              setLock={setLock}
+              scanMode={scanMode}
+              onFinish={(next) => {
+                setFinish(next)
+                setFinishLocked(next !== "nonfoil")
+              }}
+              onCondition={setCondition}
+              onSetLock={() => {
+                setSetLockDraft(setLock)
+                setSettingsSheet("setLock")
+              }}
+              onScanMode={setScanMode}
+            />
+          )}
+        </View>
+      </Sheet>
+      {pickingLanguage ? (
+        <ScanLanguageSheet
+          visible
+          language={pickingLanguage.language}
+          onPick={(language) => {
+            const target = pickingLanguage
+            setPickingLanguage(undefined)
+            editCopy(target, { language })
+          }}
+          onClose={() => setPickingLanguage(undefined)}
+        />
       ) : null}
     </Modal>
   )
 }
 
 const $screen: ViewStyle = { flex: 1 }
-// why: the pills draw 33 pt tall, so the slop and the row's matching padding make each target 45 pt.
-const HUD_HIT_SLOP = { top: 6, bottom: 6, left: 4, right: 4 }
-const $hudScroll: ViewStyle = { flexGrow: 0, flexShrink: 0 }
-const $hudRow: ViewStyle = {
-  flexDirection: "row",
-  gap: 8,
-  paddingHorizontal: 12,
-  paddingVertical: 6,
-}
-const CAMERA_BACKING = "rgba(0,0,0,0.62)"
-const $hudPill: ViewStyle = {
-  backgroundColor: CAMERA_BACKING,
-  paddingHorizontal: 10,
-  paddingVertical: 6,
-  borderRadius: radius.full,
-}
 const $onCamera: TextStyle = { color: "#FFFFFF" }
 const $onCameraDim: TextStyle = { color: "rgba(255,255,255,0.72)" }
 const $overlay: ViewStyle = { ...StyleSheet.absoluteFill, gap: 8 }
 const $spacer: ViewStyle = { flex: 1 }
 const $readout: ViewStyle = {
+  marginHorizontal: 12,
+  borderRadius: radius.lg,
+  overflow: "hidden",
+  backgroundColor: CAMERA_BACKING,
+}
+const $readoutRow: ViewStyle = {
   flexDirection: "row",
   alignItems: "center",
   gap: 8,
   minHeight: 80,
-  marginHorizontal: 12,
   padding: READOUT_PADDING,
-  borderRadius: radius.lg,
-  backgroundColor: CAMERA_BACKING,
 }
 const $readoutImage: ImageStyle = READOUT_IMAGE
 const $readoutText: ViewStyle = { flex: 1 }
 const $hint: TextStyle = { color: "#FFFFFF", textAlign: "center", paddingHorizontal: 24 }
 const $frameSlot: ViewStyle = { flexShrink: 1, alignItems: "center", justifyContent: "center" }
 const $frame: ViewStyle = { borderWidth: 2, borderColor: "#FFFFFF", borderRadius: radius.xl }
-const $actions: ViewStyle = {
-  flexDirection: "row",
-  alignItems: "center",
-  alignSelf: "center",
-  gap: 8,
-  minHeight: 56,
-}
-const $action: ViewStyle = { flexShrink: 1, paddingHorizontal: 24 }
 const $permission: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   flex: 1,
   paddingVertical: spacing.lg,
