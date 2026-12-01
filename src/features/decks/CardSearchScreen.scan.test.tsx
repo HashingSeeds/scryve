@@ -89,7 +89,7 @@ describe("scanning into a built deck", () => {
     buildDeck({ deckKey: "deck-1", name: "Atraxa", game: "mtg" }, [])
     mockConnection.isWebSocketConnected = true
     mockAction.mockResolvedValue({ cards: [solRing], lookupFailed: false })
-    const onAdd = jest.fn((_card: unknown) => undefined)
+    const onAdd = jest.fn((_card: unknown): string | undefined => undefined)
     const onRemove = jest.fn()
     const view = render(
       <ThemeProvider initialContext="dark">
@@ -121,6 +121,8 @@ describe("scanning into a built deck", () => {
     expect(onAdd).not.toHaveBeenCalled()
     expect(inDeck()).toBe(2)
 
+    onAdd.mockReturnValueOnce("You're offline.")
+    expect(mockScanner!.deck!.moveExtra(1, "main")).toEqual({ error: "You're offline." })
     act(() => {
       expect(mockScanner!.deck!.moveExtra(1, "sideboard")).toEqual({
         kind: "extra",

@@ -125,7 +125,10 @@ export type ScanDeck = {
   extras: readonly string[]
   extra: string | undefined
   onExtra: (section: string | undefined) => void
-  moveExtra: (scanId: number, section: string | undefined) => DeckScanSlot | undefined
+  moveExtra: (
+    scanId: number,
+    section: string | undefined,
+  ) => DeckScanSlot | { error: string } | undefined
 }
 
 export type ScannedPrintingPayload = {
@@ -1197,7 +1200,8 @@ export function CardScanner({
           ? () => {
               const next = choices[(choices.indexOf(slot.section) + 1) % choices.length]
               const moved = deck.moveExtra(card.id, next)
-              if (moved) updateCard(card.id, { slot: moved })
+              if (moved && "error" in moved) setStatus(moved)
+              else if (moved) updateCard(card.id, { slot: moved })
             }
           : undefined,
     }

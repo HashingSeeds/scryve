@@ -875,15 +875,12 @@ export function CardSearch({
     return { imageUrl }
   }
 
-  function moveExtra(scanId: number, next: string | undefined): DeckScanSlot | undefined {
+  function moveExtra(scanId: number, next: string | undefined) {
     const scan = deckScans.current.get(scanId)
     if (!scan || scan.slot.kind !== "extra" || !onAdd) return undefined
     const entry = next === undefined ? undefined : searchEntry(scan.card, next)
     const error = entry ? onAdd(entry) : undefined
-    if (error) {
-      setMessage(error)
-      return undefined
-    }
+    if (error) return { error }
     if (scan.entry) onRemove?.(scan.entry)
     const slot: DeckScanSlot = { kind: "extra", section: next }
     deckScans.current.set(scanId, { ...scan, slot, entry })
