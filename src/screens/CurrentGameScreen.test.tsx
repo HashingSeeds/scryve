@@ -860,6 +860,25 @@ describe("CurrentGameScreen", () => {
     expect(view.queryByTestId("finished-game-sheet")).toBeNull()
   })
 
+  it("leaves a finished board behind a dismissed summary with no seat panel and no Undo", () => {
+    const view = renderGame()
+    layoutSeats(view)
+    expect(view.getByTestId("seat-name-seat-1")).toBeTruthy()
+    fireEvent.press(view.getByTestId("life-seat-1-1"))
+    fireEvent.press(view.getByTestId("game-menu-button"))
+    fireEvent.press(view.getByTestId("end-game-button"))
+    fireEvent.press(view.getByTestId("end-game-winner-0"))
+    fireEvent.press(view.getByTestId("confirm-end-game-button"))
+    fadeOut(view)
+    fireEvent.press(view.getByTestId("sheet-swipe-down"))
+    layoutSeats(view)
+
+    expect(view.queryByTestId("seat-name-seat-1")).toBeNull()
+    fireEvent.press(view.getByTestId("game-menu-button"))
+    fireEvent.press(view.getByTestId("history-button"))
+    expect(view.getByTestId("game-log-undo").props.accessibilityState.disabled).toBe(true)
+  })
+
   it("says once that the rematch can't be saved, and Rematch still starts it", () => {
     const repository = new LocalGameRepository(new MemoryStorage())
     const alert = jest.spyOn(Alert, "alert").mockImplementation(() => undefined)
@@ -1388,6 +1407,21 @@ describe("CurrentGameScreen mulligans", () => {
       freeMulligans: "first",
       mulligans: 2,
     })
+  })
+
+  it("stops asking about the hand once the game is finished before play", () => {
+    const view = renderGame(deckGame(), turnsOff())
+    layoutSeats(view)
+    expect(view.getByTestId("mulligan-keep")).toBeTruthy()
+    fireEvent.press(view.getByTestId("game-menu-button"))
+    fireEvent.press(view.getByTestId("end-game-button"))
+    fireEvent.press(view.getByTestId("end-game-result-draw"))
+    fireEvent.press(view.getByTestId("confirm-end-game-button"))
+    fadeOut(view)
+    fireEvent.press(view.getByTestId("sheet-swipe-down"))
+    layoutSeats(view)
+
+    expect(view.queryByTestId("mulligan-keep")).toBeNull()
   })
 
   it("explains the group's rule on the card and opens the full rule", () => {

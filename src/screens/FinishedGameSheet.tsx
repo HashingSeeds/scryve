@@ -1,12 +1,12 @@
 import { useEffect, useState, type ReactNode } from "react"
 import type { TextStyle, ViewStyle } from "react-native"
-import { Pressable, View } from "react-native"
+import { Pressable, ScrollView, useWindowDimensions, View } from "react-native"
 
 import { Button } from "@/components/Button"
-import { $dialogActions, $dialogButton } from "@/components/DialogCard"
 import { Icon } from "@/components/Icon"
 import { MarkArt } from "@/components/PlayerMark"
 import { Sheet } from "@/components/Sheet"
+import { $sheetScroll, $sheetScrollContent } from "@/components/sheetStyles"
 import { Text } from "@/components/Text"
 import { drawsLabel, matchScoreAfter } from "@/features/game/domain"
 import type { LocalGame } from "@/features/game/types"
@@ -14,6 +14,7 @@ import type { TxKeyPath } from "@/i18n"
 import { formatConjunction, formatNumber, joinParts } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
+import { textEnd } from "@/theme/direction"
 import type { ThemedStyle } from "@/theme/types"
 import { captureAnalytics } from "@/utils/analytics"
 import { scheduleStoreReview } from "@/utils/scheduleStoreReview"
@@ -57,6 +58,11 @@ export function FinishedGameSheet({
 }) {
   const { theme, themed } = useAppTheme()
   const [cardWidth, setCardWidth] = useState(0)
+  const { height } = useWindowDimensions()
+  const [headerHeight, setHeaderHeight] = useState(0)
+  const [actionsHeight, setActionsHeight] = useState(0)
+  // why: past half the screen a fitted sheet opens at its medium height, which cuts off the actions below the seats; the seats scroll instead.
+  const collapsedMaxHeight = height / 2 - headerHeight - actionsHeight - 4 * theme.spacing.lg - 1
   const [sharing, setSharing] = useState(false)
   const [shareFailed, setShareFailed] = useState(false)
   const reviewable = visible && model.status === "finished" && !model.logged
@@ -82,6 +88,7 @@ export function FinishedGameSheet({
         )}
         accessibilityState={{ expanded }}
         style={themed($header)}
+        onLayout={(event) => setHeaderHeight(event.nativeEvent.layout.height)}
         onPress={() => onExpandedChange(!expanded)}
       >
         <View style={$grow}>
@@ -95,50 +102,62 @@ export function FinishedGameSheet({
           style={expanded ? undefined : $flipped}
         />
       </Pressable>
-      {expanded ? (
-        <View
-          style={themed($card)}
-          onLayout={(event) =>
-            setCardWidth(Math.min(CARD_MAX_WIDTH, event.nativeEvent.layout.width))
-          }
-        >
-          {cardWidth > 0 ? <RecapCard model={model} width={cardWidth} /> : null}
-          {canShareImage ? (
-            <Button
-              testID="finished-game-share"
-              tx="play:summary.recap.share"
-              disabled={sharing}
-              style={themed($share)}
-              onPress={() => {
-                captureAnalytics("recap_share_tapped", {})
-                setShareFailed(false)
-                setSharing(true)
-              }}
-            />
-          ) : null}
-          {shareFailed ? (
-            <Text
-              size="xxs"
-              tone="dim"
-              accessibilityRole="alert"
-              tx="play:summary.recap.shareFailed"
-            />
-          ) : null}
-        </View>
-      ) : (
-        <View role="list">
-          {standings(model).map((player) => (
-            <SeatLine key={player.id} model={model} player={player} />
-          ))}
-        </View>
-      )}
-      {children}
-      <View style={themed($dialogActions)}>
+      {/* why: a tall card or a big table would push the actions past a short screen's sheet, and at a match's game cap End match is the only way on. */}
+      <ScrollView
+        style={[
+          themed($sheetScroll),
+          expanded ? undefined : { maxHeight: Math.max(0, collapsedMaxHeight) },
+        ]}
+        contentContainerStyle={themed([$sheetScrollContent, $content])}
+      >
+        {expanded ? (
+          <View
+            style={themed($card)}
+            onLayout={(event) =>
+              setCardWidth(Math.min(CARD_MAX_WIDTH, event.nativeEvent.layout.width))
+            }
+          >
+            {cardWidth > 0 ? <RecapCard model={model} width={cardWidth} /> : null}
+            {canShareImage ? (
+              <Button
+                testID="finished-game-share"
+                tx="play:summary.recap.share"
+                disabled={sharing}
+                style={themed($share)}
+                onPress={() => {
+                  captureAnalytics("recap_share_tapped", {})
+                  setShareFailed(false)
+                  setSharing(true)
+                }}
+              />
+            ) : null}
+            {shareFailed ? (
+              <Text
+                size="xxs"
+                tone="dim"
+                accessibilityRole="alert"
+                tx="play:summary.recap.shareFailed"
+              />
+            ) : null}
+          </View>
+        ) : (
+          <View role="list">
+            {standings(model).map((player) => (
+              <SeatLine key={player.id} model={model} player={player} />
+            ))}
+          </View>
+        )}
+        {children}
+      </ScrollView>
+      <View
+        style={themed($actions)}
+        onLayout={(event) => setActionsHeight(event.nativeEvent.layout.height)}
+      >
         {secondary ? (
           <Button
             testID={secondary.testID}
             tx={secondary.tx}
-            style={themed($dialogButton)}
+            style={$action}
             onPress={secondary.onPress}
           />
         ) : null}
@@ -146,7 +165,7 @@ export function FinishedGameSheet({
           testID={primary.testID}
           tx={primary.tx}
           preset="primary"
-          style={themed($dialogButton)}
+          style={$action}
           onPress={primary.onPress}
         />
       </View>
@@ -242,6 +261,14 @@ const $card: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   alignItems: "center",
   gap: spacing.sm,
 })
+// why: with large text two actions no longer fit side by side, and one pushed past the edge can't be pressed.
+const $actions: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  flexDirection: "row",
+  flexWrap: "wrap",
+  gap: spacing.xs,
+})
+const $action: ViewStyle = { flexGrow: 1, flexBasis: "auto", minHeight: 48 }
+const $content: ThemedStyle<ViewStyle> = ({ spacing }) => ({ gap: spacing.lg })
 const $share: ThemedStyle<ViewStyle> = () => ({ alignSelf: "stretch", minHeight: 44 })
 const $seat: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
   flexDirection: "row",
@@ -253,6 +280,6 @@ const $seat: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
 })
 const $life: ThemedStyle<TextStyle> = () => ({
   minWidth: 36,
-  textAlign: "right",
+  textAlign: textEnd,
   fontVariant: ["tabular-nums"],
 })

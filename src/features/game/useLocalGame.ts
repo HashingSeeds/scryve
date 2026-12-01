@@ -69,10 +69,9 @@ export function useLocalGame(
   const [waiting, setWaiting] = useState<LocalGame>()
   if (storedGame !== readGame) {
     setReadGame(storedGame)
-    const staleRead =
-      (storedGame.id === unsavedGameId && storedGame.updatedAt <= game.updatedAt) ||
-      storedGame.id === waiting?.id
-    if (!staleRead) {
+    const staleRead = storedGame.id === unsavedGameId && storedGame.updatedAt <= game.updatedAt
+    if (storedGame.id === waiting?.id) setWaiting(storedGame)
+    else if (!staleRead) {
       setGame(storedGame)
       setWaiting(undefined)
     }
@@ -284,7 +283,12 @@ export function useLocalGame(
     (mulligans: number) => {
       const current = gameRef.current
       const account = current.account
-      if (!account?.freeMulligans || account.mulligans !== undefined || hasPlayBegun(current))
+      if (
+        current.status !== "active" ||
+        !account?.freeMulligans ||
+        account.mulligans !== undefined ||
+        hasPlayBegun(current)
+      )
         return
       replaceBoard({ ...current, account: { ...account, mulligans } })
     },
@@ -425,7 +429,8 @@ export function useLocalGame(
     game,
     ...tableRuntime,
     tableRuntime,
-    canUndo: (turns: boolean) => newestLogUndo(game, { turns }) !== undefined,
+    canUndo: (turns: boolean) =>
+      game.status === "active" && newestLogUndo(game, { turns }) !== undefined,
     changeLife,
     assignCommanderDamage,
     changeLayout,
@@ -449,10 +454,12 @@ export function useLocalGame(
     finish,
     end,
     next: waiting,
+    // why: setup or a sign-in may have changed the waiting board in storage since it was saved.
     playNext: () => {
       if (!waiting) return
+      const stored = repository.loadActiveGame()
       setWaiting(undefined)
-      replaceBoard(waiting)
+      replaceBoard(stored?.id === waiting.id ? stored : waiting)
     },
     leaveMatch: () => replaceBoard(leaveMatch(gameRef.current)),
     restartMatchGame,

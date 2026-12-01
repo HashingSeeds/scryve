@@ -181,6 +181,25 @@ describe("CurrentGameScreen match mode", () => {
     expect(repository.loadActiveGame()?.match?.id).not.toBe(initial.match?.id)
   })
 
+  it("scores the finished game on the dismissed board, and drops the match line once it is decided", () => {
+    const repository = new LocalGameRepository(new MemoryStorage())
+    repository.saveActiveGame(matchGame(3))
+    const { view } = mount(repository)
+    endGame(view, 0)
+    fireEvent.press(view.getByTestId("sheet-swipe-down"))
+    fireEvent.press(view.getByTestId("game-menu-button"))
+    fireEvent.press(view.getByLabelText("Game 1 · 1-0 · Best of 3"))
+    expect(view.getByTestId("end-match-button").props.accessibilityState.disabled).toBe(false)
+
+    const decided = new LocalGameRepository(new MemoryStorage())
+    decided.saveActiveGame(matchGame(1))
+    const bestOfOne = mount(decided).view
+    endGame(bestOfOne, 0)
+    fireEvent.press(bestOfOne.getByTestId("sheet-swipe-down"))
+    fireEvent.press(bestOfOne.getByTestId("game-menu-button"))
+    expect(bestOfOne.queryByLabelText(/Best of 1/)).toBeNull()
+  })
+
   it("lets a game inside a match have only one winner", () => {
     const repository = new LocalGameRepository(new MemoryStorage())
     repository.saveActiveGame(matchGame(1, 3))

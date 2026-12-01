@@ -32,6 +32,7 @@ import {
   localOutState,
   localTeams,
   matchContextLabel,
+  matchScoreAfter,
 } from "@/features/game/domain"
 import { firstPlayerFlips, useFirstPlayerMode } from "@/features/game/FirstPlayerChoice"
 import { GameBoard, useBoardChrome } from "@/features/game/GameBoard"
@@ -169,6 +170,8 @@ export function CurrentGameScreen({
   const openLog = useCallback(() => setLogOpen(true), [])
   const clock = runtime.game.clock
   const phase = localGamePhase(runtime.game)
+  // why: a finished game stays on the board under its summary, and nothing on it may act as if it were still in play.
+  const finished = phase === "ended" || phase === "awaitingMatchResult"
   const isFresh = runtime.game.id !== resumedGameId && isUnplayed(runtime.game)
   const phoneHint = usePhoneHint(runtime.game.id, isFresh && !!onPhoneSeat)
   // why: a game's deck rides on the account's own seat, so a fresh board setup never touched offers it on the seat setup will make yours.
@@ -220,6 +223,11 @@ export function CurrentGameScreen({
       : {}),
   })
   const match = runtime.game.match
+  // why: a finished game's own result is not yet in its match's stored score, and a decided match is no longer in progress.
+  const shownMatch =
+    match && !match.result
+      ? { ...match, ...(finished ? matchScoreAfter(runtime.game) : {}) }
+      : undefined
   const [endSource, setEndSource] = useState<GameEndSource | undefined>(
     initialEndOpen ? "stale_game_prompt" : undefined,
   )
@@ -304,26 +312,25 @@ export function CurrentGameScreen({
           runtime.setBank(current.playerId, bankMs)
       },
     },
-    end:
-      runtime.game.status === "active"
-        ? {
-            kind: "end-game",
-            label: translate("board:menu.finish"),
-            onPress: () => setEndSource("game_menu"),
-          }
-        : {
-            kind: "end-game",
-            label: translate("play:gameSummary"),
-            onPress: () => setSummaryHidden(false),
-          },
+    end: !finished
+      ? {
+          kind: "end-game",
+          label: translate("board:menu.finish"),
+          onPress: () => setEndSource("game_menu"),
+        }
+      : {
+          kind: "end-game",
+          label: translate("play:gameSummary"),
+          onPress: () => setSummaryHidden(false),
+        },
     attack,
     onDiceTool: markFirstPlayerUsed,
     onLog: openLog,
-    statusLine: match
+    statusLine: shownMatch
       ? {
           text: translate("board:match.statusLine", {
-            context: matchContextLabel(runtime.game),
-            bestOf: match.bestOf,
+            context: matchContextLabel({ match: shownMatch }),
+            bestOf: shownMatch.bestOf,
           }),
           tone: "caughtUp",
           onPress: () => setMatchOpen(true),
@@ -485,6 +492,7 @@ export function CurrentGameScreen({
       ? mulliganDraft
       : { taken: 0, help: false, skipped: false }
   const mulliganSeat =
+    !finished &&
     handSize !== undefined &&
     account?.freeMulligans &&
     account.mulligans === undefined &&
@@ -759,11 +767,15 @@ export function CurrentGameScreen({
               getSeatDeck={(player) => seatDeck(player.id)}
               table={runtime.tableRuntime}
               dice={seatGrid}
-              seatPanel={{
-                hint: phoneHint.phase,
-                onOpen: phoneHint.dismiss,
-                contentFor: seatPanelFor,
-              }}
+              seatPanel={
+                finished
+                  ? undefined
+                  : {
+                      hint: phoneHint.phase,
+                      onOpen: phoneHint.dismiss,
+                      contentFor: seatPanelFor,
+                    }
+              }
               onChange={runtime.changeLife}
             />
           )}
@@ -882,23 +894,23 @@ export function CurrentGameScreen({
         />
       ) : null}
 
-      {matchOpen && match ? (
+      {matchOpen && shownMatch ? (
         <MatchScoreDialog
-          bestOf={match.bestOf}
-          gameNumber={match.gameNumber}
+          bestOf={shownMatch.bestOf}
+          gameNumber={shownMatch.gameNumber}
           seats={runtime.game.players.map((player, seat) => ({
             id: player.id,
             name: player.name,
-            wins: match.wins[seat],
+            wins: shownMatch.wins[seat],
           }))}
-          draws={match.draws}
+          draws={shownMatch.draws}
           onClose={() => setMatchOpen(false)}
         >
           {isMatchInProgress(runtime.game) ? (
             <Button
               testID="end-match-button"
               tx="board:matchEnd.end"
-              disabled={phase !== "betweenMatchGames"}
+              disabled={phase === "playing"}
               accessibilityHint={translate("board:match.endHint")}
               style={themed($menuItem)}
               onPress={openEndMatch}

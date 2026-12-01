@@ -412,6 +412,37 @@ it("keeps a finished game on the board through a reread of the board saved to fo
   expect(result.current.game.id).toBe(started.id)
 })
 
+it("starts the waiting board as setup or a sign-in left it in storage, and offers no Undo on the finished one", () => {
+  const repository = new LocalGameRepository(new MemoryStorage())
+  const initial = game()
+  repository.saveActiveGame(initial)
+  const { result, rerender } = renderHook(
+    ({ storedGame }: { storedGame: LocalGame }) => useLocalGame(storedGame, repository),
+    { initialProps: { storedGame: initial } },
+  )
+  act(() => result.current.changeLife(initial.players[0].id, -1))
+  act(() => result.current.end({ kind: "draw" }))
+  expect(result.current.canUndo(true)).toBe(false)
+
+  const next = repository.loadActiveGame()!
+  repository.updateActivePlayers(next.id, [
+    { name: "Lin", color: "#000" },
+    { name: "Grace", color: "#111" },
+  ])
+  act(() => result.current.playNext())
+  expect(result.current.game.players[0].name).toBe("Lin")
+  expect(repository.loadActiveGame()?.players[0].name).toBe("Lin")
+
+  act(() => result.current.changeLife(next.players[0].id, -1))
+  act(() => result.current.end({ kind: "draw" }))
+  const following = repository.loadActiveGame()!
+  const claimed = { ...following, account: { ownerId: "owner" } }
+  repository.saveActiveGame(claimed)
+  rerender({ storedGame: repository.loadActiveGame()! })
+  expect(result.current.game.status).toBe("finished")
+  expect(result.current.next?.account?.ownerId).toBe("owner")
+})
+
 it("reports a started match game that is restarted instead of finished", () => {
   jest.mocked(captureGame).mockClear()
   const repository = new LocalGameRepository(new MemoryStorage())
