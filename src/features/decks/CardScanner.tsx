@@ -297,6 +297,12 @@ export function CardScanner({
   const blankFrames = useRef(0)
   const starSeen = useRef<{ setCode: string; collectorNumber: string; at: number }>(undefined)
   const nameInFrame = useRef<string>(undefined)
+  // why: a held card fixed with Wrong card can still be misread the old way, and both reads mean the card already added.
+  const correctedInFrame = useRef<{ misread: string; name: string }>(undefined)
+  // why: a +1 copy adds a row without changing the card in view, so the held card is tracked by scan ID.
+  const heldScanId = useRef<number>(undefined)
+  // why: a card back in frame is its camera scan, not a newer +1 copy of it.
+  const cameraScanIdByName = useRef(new Map<string, number>())
   const lastFrameName = useRef<string>(undefined)
   const recentSeenAtByName = useRef(new Map<string, number>())
   const lastAcceptedCard = useRef<{
@@ -494,13 +500,14 @@ export function CardScanner({
         buylistCents: card.buylistCents,
       })
       lookups.current.set(id, Promise.resolve({ imageUrl: card.imageUrl }))
-      return
+      return id
     }
     lookups.current.set(
       scanned.id,
       new Promise((resolve) => settleLookup.current.set(scanned.id, resolve)),
     )
     queue(scanned)
+    return id
   }
 
   // why: the haptic alone is easy to miss, so the frame flashes and the card flies into the readout.
@@ -685,7 +692,12 @@ export function CardScanner({
     const framing = { view: view.current, frame }
     outlinedCard.current = outlinedCardInView(photo, view.current)
     const rowsFromCardTop = framedRowsFromCardTop(photo, framing)
-    const match = nameIndex ? nameFromCardTop(nameIndex, rowsFromCardTop) : undefined
+    const read = nameIndex ? nameFromCardTop(nameIndex, rowsFromCardTop) : undefined
+    const corrected = correctedInFrame.current
+    const match =
+      read && corrected?.misread === read.name
+        ? { ...read, name: corrected.name, printedName: undefined }
+        : read
     const readLastFrame = lastFrameName.current
     lastFrameName.current = match?.name
     const frameBottomLineObjects =
@@ -703,6 +715,9 @@ export function CardScanner({
       blankFrames.current = fullyEmpty && !photo.cardCorners ? blankFrames.current + 1 : 0
       if (blankFrames.current >= 2) {
         if (nameInFrame.current) recentSeenAtByName.current.delete(nameInFrame.current)
+        if (correctedInFrame.current)
+          recentSeenAtByName.current.delete(correctedInFrame.current.misread)
+        correctedInFrame.current = undefined
         candidateName.current = undefined
         candidateBottomLines.current = []
         candidateFoilStar.current = false
@@ -770,6 +785,9 @@ export function CardScanner({
       // why: one frame of a card peeking behind the front one must not move the tap target to it.
       if (readLastFrame === match.name) {
         const cardChanged = nameInFrame.current !== match.name
+        if (cardChanged && correctedInFrame.current?.name !== match.name)
+          correctedInFrame.current = undefined
+        if (cardChanged) heldScanId.current = cameraScanIdByName.current.get(match.name)
         nameInFrame.current = match.name
         if (cardChanged) setStatus(heldCardStatus(match.name))
         else showSameCard(match.name)
@@ -795,6 +813,7 @@ export function CardScanner({
     candidateBottomLines.current = []
     candidateFoilStar.current = false
     recentVotes.current = []
+    if (correctedInFrame.current?.name !== match.name) correctedInFrame.current = undefined
     nameInFrame.current = match.name
     recentSeenAtByName.current.set(match.name, Date.now())
     // why: the card counts as in the deck from here, before add() puts it in addedRef.
@@ -812,7 +831,7 @@ export function CardScanner({
       return
     }
     rejectedBySetLock.current.delete(match.name)
-    accept(
+    const scanId = accept(
       {
         ...match,
         alternates,
@@ -829,6 +848,8 @@ export function CardScanner({
       },
       printingEvidence(bottomHint, lockedSet, resolved.printing),
     )
+    heldScanId.current = scanId
+    if (scanId !== undefined) cameraScanIdByName.current.set(match.name, scanId)
   }
 
   function inDeckAlready(name: string) {
@@ -986,8 +1007,11 @@ export function CardScanner({
     card: Omit<ScannedCard, "id" | "state">,
     evidence: PrintingEvidence = "setAndNumber",
   ) {
-    if (inDeckAlready(card.name)) return skip(card.name)
-    add(card, evidence)
+    if (inDeckAlready(card.name)) {
+      skip(card.name)
+      return undefined
+    }
+    return add(card, evidence)
   }
 
   function correct(wrong: ScannedCard, name?: string) {
@@ -998,6 +1022,7 @@ export function CardScanner({
 
   async function replace(wrong: ScannedCard, name?: string) {
     setFixing(undefined)
+    const held = wrong.name === nameInFrame.current && wrong.id === heldScanId.current
     const lockedSet = setLock.trim().toUpperCase()
     const replacement = name
       ? resolveScannedPrinting(
@@ -1019,6 +1044,14 @@ export function CardScanner({
       })
       return
     }
+    const correction = held && name ? { misread: wrong.name, name } : undefined
+    // why: set before the removal awaits, so a right read of the held card meanwhile counts as the replacement.
+    if (correction) {
+      correctedInFrame.current = correction
+      nameInFrame.current = name
+      recentSeenAtByName.current.set(correction.name, Date.now())
+      setStatus(heldCardStatus(correction.name))
+    }
     setAdded((current) => current.filter((card) => card.id !== wrong.id))
     const stillWaiting = waiting.current.findIndex((card) => card.id === wrong.id)
     const retryTimer = retryTimers.current.get(wrong.id)
@@ -1033,7 +1066,7 @@ export function CardScanner({
       if (result && !("error" in result)) removeCard?.(wrong.name, wrong.id)
     }
     if (name) {
-      accept({
+      const id = accept({
         name,
         similarity: 1,
         alternates: [],
@@ -1048,6 +1081,11 @@ export function CardScanner({
         retailCents: replacement?.price.retailCents,
         buylistCents: replacement?.price.buylistCents,
       })
+      // why: blank frames or another card in view end the fix, and whatever is in frame then keeps its own scan.
+      if (correction && id !== undefined && correctedInFrame.current === correction) {
+        heldScanId.current = id
+        cameraScanIdByName.current.set(name, id)
+      }
     }
   }
 
