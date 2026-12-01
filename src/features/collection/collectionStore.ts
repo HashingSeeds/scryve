@@ -362,7 +362,7 @@ function moveEntries(moves: readonly CopyMove[], binderId: string | undefined, n
 }
 
 /** why: the newest `updatedAt` wins and a tie goes to the server, as in `sync.push`, so every device keeps the same copy. Returns the keys that now match the server. */
-export function applySyncedRecords(records: readonly PulledRecord[]): Set<string> {
+export function applySyncedRecords(scope: string, records: readonly PulledRecord[]): Set<string> {
   const matched = new Set<string>()
   if (records.length === 0) return matched
   localCardDb.transaction(() => {
@@ -370,13 +370,13 @@ export function applySyncedRecords(records: readonly PulledRecord[]): Set<string
     for (const record of records) {
       const key = syncKey(record)
       const local =
-        pendingSyncRecord(key) ??
+        pendingSyncRecord(scope, key) ??
         (record.type === "binder"
           ? binders.get(record.id)
           : localCardDb.getCollectionEntry(record.id, { includeDeleted: true }))
       if (local && local.updatedAt > record.updatedAt) continue
       matched.add(key)
-      dropPendingSyncRecord(key)
+      dropPendingSyncRecord(scope, key)
       if (record.type === "collectionEntry") {
         const { type: _type, revision: _revision, ...entry } = record
         localCardDb.upsertCollectionEntry(entry)

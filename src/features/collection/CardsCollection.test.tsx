@@ -191,7 +191,7 @@ it("shows an open place another device deleted as Unsorted, with its cards", () 
   fireEvent.press(view.getByTestId(`collection-place-${binder.id}`))
 
   act(() => {
-    applySyncedRecords([
+    applySyncedRecords("scope-a", [
       { type: "binder", ...binder, revision: 2, deletedAt: Date.now(), updatedAt: Date.now() },
     ])
   })
@@ -344,7 +344,7 @@ it("scans into Unsorted once another device deletes the place being scanned into
   fireEvent.press(view.getByTestId("collection-scan-button"))
 
   act(() => {
-    applySyncedRecords([
+    applySyncedRecords("scope-a", [
       { type: "binder", ...binder, revision: 2, deletedAt: Date.now(), updatedAt: Date.now() },
     ])
   })

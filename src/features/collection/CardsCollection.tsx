@@ -42,6 +42,7 @@ import {
   useCatalogSync,
   valueCollectionEntries,
 } from "./catalogSync"
+import { CollectionClaimPrompt } from "./CollectionClaimPrompt"
 import { CollectionEntryRow, entryDetail } from "./CollectionEntryRow"
 import { exportCollectionCsv, importCollectionText } from "./collectionImportExport"
 import {
@@ -567,6 +568,7 @@ export function CardsCollection({
 
   return (
     <View style={$flex1}>
+      {scanning ? null : <CollectionClaimPrompt />}
       <CardSearch
         key={view ? (openPlace ? `place-${openPlace.binderId ?? ""}` : "all") : "places"}
         game={game}
