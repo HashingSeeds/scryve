@@ -195,6 +195,8 @@ export function seatBagSize(compact?: boolean) {
   return seatIdentityMetrics(compact).icon + 8
 }
 const COMPACT_CHIP_WIDTH = 28
+/** why: tappable chips sit too close together for side hit slop, so they draw at least this long along the row. */
+const TAPPABLE_CHIP_LENGTH = 44
 /** why: below this column width "0 Commander tax" no longer fits on one line, so items with a short label use it. */
 const SHORT_LABEL_COLUMN = 180
 const RULE_LINK_WIDTH = 28
@@ -414,8 +416,11 @@ export const CounterChips = memo(function CounterChips({
     widths[OVERFLOW_KEY] ?? unmeasured,
   )
   const chipBox = themed(compact ? $compactChip : $chip)
+  // why: the overflow chip opens the sheet only when the bag is shown; otherwise it is a plain label.
+  const overflowBox = [chipBox, bagShown && $tappableChip]
   const chipStyleOf = (item: ChipItem) => [
     chipBox,
+    item.kind === "counter" && $tappableChip,
     item.kind === "counter" && item.lethal && { borderColor: foreground },
   ]
   const chipFace = (item: ChipItem) => {
@@ -487,7 +492,7 @@ export const CounterChips = memo(function CounterChips({
             ))}
             <View
               onLayout={({ nativeEvent }) => measure(OVERFLOW_KEY, nativeEvent.layout.width)}
-              style={chipBox}
+              style={overflowBox}
             >
               {overflowFace(items.length)}
             </View>
@@ -598,7 +603,7 @@ export const CounterChips = memo(function CounterChips({
                   hitSlop={{ top: 6, bottom: 6 }}
                   onPress={() => openSheet({ kind: "add" }, ADD_TRIGGER)}
                   style={({ pressed }) => [
-                    chipBox,
+                    overflowBox,
                     pressed && { backgroundColor: overlayTint(foreground, 0.14) },
                   ]}
                 >
@@ -1571,6 +1576,8 @@ const $compactChip: ThemedStyle<ViewStyle> = ({ spacing, radius }) => ({
   borderWidth: 1.5,
   borderColor: "transparent",
 })
+
+const $tappableChip: ViewStyle = { minWidth: TAPPABLE_CHIP_LENGTH }
 
 // why: the lowest opacity that keeps the plus at 3:1 on every seat color.
 const $addChip: ThemedStyle<ViewStyle> = () => ({ opacity: 0.7 })
