@@ -1453,6 +1453,36 @@ test("in bulk mode a new card on the stand does not inherit the last card's foil
   catalogDb.clearAll()
 })
 
+test("in bulk mode only a number that matches a printing swaps the pinned card", () => {
+  solRingPrintings(
+    { id: "ncc-104", set: "ncc", number: "104" },
+    { id: "ncc-189", set: "ncc", number: "189" },
+  )
+  const { view, onScanPrinting } = renderPrintingScanner()
+  fireEvent.press(view.getByTestId("card-scan-mode"))
+  collectorFrame("0189 U NCC • EN")
+  expect(onScanPrinting).toHaveBeenLastCalledWith(
+    expect.objectContaining({ printingId: "ncc-189" }),
+  )
+  const strip = (text: string, y: number) => ({
+    text,
+    x: 0,
+    y,
+    width: 100,
+    height: 20,
+    angle: 0,
+    confidence: 1,
+  })
+  collectorFrame("", { bottomLines: [strip("373", 1080), strip("NCC • EN", 1100)] })
+  expect(onScanPrinting).toHaveBeenCalledTimes(1)
+  collectorFrame("0104 U NCC • EN")
+  expect(onScanPrinting).toHaveBeenCalledTimes(2)
+  expect(onScanPrinting).toHaveBeenLastCalledWith(
+    expect.objectContaining({ printingId: "ncc-104" }),
+  )
+  catalogDb.clearAll()
+})
+
 test("in bulk mode a collector number read after a title-only match refines that card instead of adding another", async () => {
   solRingPrintings(
     { id: "10e-sol", set: "10e", number: "335" },
