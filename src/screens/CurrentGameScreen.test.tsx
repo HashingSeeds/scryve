@@ -885,6 +885,32 @@ describe("CurrentGameScreen", () => {
     expect(view.getByTestId("game-log-undo").props.accessibilityState.disabled).toBe(true)
   })
 
+  it("drops an armed commander attack at Finish, so the dismissed board's menu still opens", () => {
+    const commander = createLocalGame({
+      players: ["Ada", "Grace", "Katherine"].map((name, index) => ({
+        name,
+        color: ["#41476E", "#39755C", "#7B5A91"][index],
+      })),
+      startingLife: 1,
+      system: "mtg",
+      format: "commander",
+      now: 1,
+    })
+    const view = renderGame(commander)
+    layoutSeats(view)
+    fireEvent.press(view.getByTestId("life-seat-2--1"))
+    fireEvent.press(view.getByTestId("life-seat-3--1"))
+    fireEvent.press(view.getByLabelText(/^Assign commander damage from Seat 1/))
+    fireEvent.press(view.getByTestId("game-standing-end-button"))
+    fireEvent.press(view.getByTestId("confirm-end-game-button"))
+    fadeOut(view)
+    fireEvent.press(view.getByTestId("sheet-swipe-down"))
+
+    fireEvent.press(view.getByTestId("game-menu-button"))
+    fireEvent.press(view.getByLabelText("Game summary"))
+    expect(view.getByTestId("finished-game-sheet")).toBeTruthy()
+  })
+
   it("says once that the rematch can't be saved, and Rematch still starts it", () => {
     const repository = new LocalGameRepository(new MemoryStorage())
     const alert = jest.spyOn(Alert, "alert").mockImplementation(() => undefined)

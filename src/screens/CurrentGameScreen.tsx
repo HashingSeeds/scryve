@@ -276,6 +276,10 @@ export function CurrentGameScreen({
   }
   const attack = useCommanderAttack(commanderPort, { seatDeck })
   const attackDispatch = attack.dispatch
+  // why: an armed attack keeps the menu shut, and the finished board's cover leaves no seat to tap to end it.
+  useEffect(() => {
+    if (finished) attackDispatch({ type: "send" })
+  }, [attackDispatch, finished])
   const layoutVariant = runtime.game.layout ?? "auto"
   const chrome = useBoardChrome({
     gameId: runtime.game.id,
