@@ -4,6 +4,7 @@ import { act, fireEvent, render, waitFor } from "@testing-library/react-native"
 import { loadMatchSwaps } from "@/features/decks/matchSideboard"
 import { createLocalGame, matchContextLabel } from "@/features/game/domain"
 import { LOCAL_KEYS, LocalGameRepository } from "@/features/game/localPersistence"
+import { settleMatch, startGame, unsettledGame } from "@/features/game/localSession"
 import { ThemeProvider } from "@/theme/context"
 import * as crashReporting from "@/utils/crashReporting"
 
@@ -198,6 +199,32 @@ describe("CurrentGameScreen match mode", () => {
     fireEvent.press(bestOfOne.getByTestId("sheet-swipe-down"))
     fireEvent.press(bestOfOne.getByTestId("game-menu-button"))
     expect(bestOfOne.queryByLabelText(/Best of 1/)).toBeNull()
+  })
+
+  it("drops the game-cap summary once the match is settled elsewhere and a new game takes the board", () => {
+    const repository = new LocalGameRepository(new MemoryStorage())
+    const first = matchGame(1)
+    repository.saveActiveGame({ ...first, match: { ...first.match!, gameNumber: 10, draws: 9 } })
+    const { view } = mount(repository)
+    endGame(view, "draw")
+    expect(view.getByTestId("finished-game-sheet")).toBeTruthy()
+
+    const shown = unsettledGame(repository)!.game
+    act(() => {
+      settleMatch(shown, ["draw", "draw"], repository)
+      startGame({ players: shown.players, startingLife: 2 }, {}, repository)
+    })
+    view.rerender(
+      <ThemeProvider initialContext="light">
+        <CurrentGameScreen
+          initialGame={repository.loadActiveGame()!}
+          repository={repository}
+          ownerId="owner"
+        />
+      </ThemeProvider>,
+    )
+
+    expect(view.queryByTestId("finished-game-sheet")).toBeNull()
   })
 
   it("lets a game inside a match have only one winner", () => {

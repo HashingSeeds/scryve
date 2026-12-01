@@ -911,6 +911,29 @@ describe("CurrentGameScreen", () => {
     expect(view.getByTestId("finished-game-sheet")).toBeTruthy()
   })
 
+  it("takes the plane off a finished board, so the planar die and modes stay closed", () => {
+    const planar = createLocalGame({
+      players: ["Ada", "Grace"].map((name) => ({ name, color: "#41476E" })),
+      startingLife: 2,
+      system: "mtg",
+      format: "constructed",
+      modeSetup: { planechase: {} },
+      now: 1,
+    })
+    const view = renderGame(planar)
+    layoutSeats(view)
+    expect(view.getByTestId("plane-plate")).toBeTruthy()
+    fireEvent.press(view.getByTestId("life-seat-1-1"))
+    fireEvent.press(view.getByTestId("game-menu-button"))
+    fireEvent.press(view.getByTestId("end-game-button"))
+    fireEvent.press(view.getByTestId("end-game-winner-0"))
+    fireEvent.press(view.getByTestId("confirm-end-game-button"))
+    fadeOut(view)
+    fireEvent.press(view.getByTestId("sheet-swipe-down"))
+
+    expect(view.queryByTestId("plane-plate", { includeHiddenElements: true })).toBeNull()
+  })
+
   it("says once that the rematch can't be saved, and Rematch still starts it", () => {
     const repository = new LocalGameRepository(new MemoryStorage())
     const alert = jest.spyOn(Alert, "alert").mockImplementation(() => undefined)

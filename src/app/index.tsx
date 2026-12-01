@@ -102,7 +102,11 @@ export default function Index() {
     setCheckedAt(Date.now())
     const revision = () => `${prepared}:${localGameRepository.boardRevision()}`
     // why: a reread hands the board new objects, and a fresh game gets new seat ids, so returning to an unchanged board would remount every seat.
-    if (readRevision.current === revision()) return
+    if (readRevision.current === revision()) {
+      // why: a finished board passes over a read of the game saved to follow it while its summary is up, so each return hands it that game again.
+      setActiveGame((current) => current && localGameRepository.loadActiveGame())
+      return
+    }
     const nextSettings = localGameRepository.loadSettings()
     setSettings(nextSettings)
     setActiveGame(localGameRepository.loadActiveGame())

@@ -447,7 +447,7 @@ export function CurrentGameScreen({
     turn,
     groups: turnGroups,
     players: runtime.game.players,
-    controls: () => true,
+    controls: () => !finished,
     act: runtime.tableRuntime.modeAction,
     turnsOn,
   })
@@ -660,6 +660,9 @@ export function CurrentGameScreen({
   }
 
   const atGameCap = summary ? localGamePhase(summary.game) === "awaitingMatchResult" : false
+  // why: a match settled from another route leaves its summary behind here, and only storage says its result is still owed.
+  if (atGameCap && turnsStore.loadPendingMatchEnd() !== summary?.game.match?.id)
+    setSummary(undefined)
   const summaryMidMatch = summary ? canContinueMatch(summary.game) : false
   // why: at a match's game cap the result is still owed, so the sheet stays even over a board the route read in.
   const summaryOnBoard = summary !== undefined && (summary.game.id === runtime.game.id || atGameCap)
@@ -713,11 +716,15 @@ export function CurrentGameScreen({
           turns={
             turnChip ? { active: turnChip.turn.playerId, groups: turnGroups, nextOf } : undefined
           }
-          seam={modeSeamFor(boardModes, {
-            dieOnChip,
-            turnChips: turnsOn && !!turn,
-            slotOf,
-          })}
+          seam={
+            finished
+              ? undefined
+              : modeSeamFor(boardModes, {
+                  dieOnChip,
+                  turnChips: turnsOn && !!turn,
+                  slotOf,
+                })
+          }
           toast={
             runtime.discarded ? (
               <GameToast

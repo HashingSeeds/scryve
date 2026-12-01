@@ -7,6 +7,7 @@ import { Sheet } from "./Sheet.android"
 import { Text } from "./Text"
 
 const mockPresented = jest.fn()
+const mockExpand = jest.fn(() => Promise.resolve())
 
 jest.mock("@expo/ui/jetpack-compose", () => {
   const { forwardRef, useEffect, useImperativeHandle } =
@@ -22,7 +23,7 @@ jest.mock("@expo/ui/jetpack-compose", () => {
       { children }: { children?: React.ReactNode },
       ref,
     ) {
-      useImperativeHandle(ref, () => ({ hide: () => Promise.resolve() }))
+      useImperativeHandle(ref, () => ({ hide: () => Promise.resolve(), expand: mockExpand }))
       useEffect(() => mockPresented(), [])
       return <View>{children}</View>
     }),
@@ -62,4 +63,18 @@ it("presents a new native sheet when onDismissed reopens it", async () => {
 
   expect(view.getByText("Systems")).toBeTruthy()
   expect(mockPresented).toHaveBeenCalledTimes(2)
+})
+
+it("expands an open sheet when asked after it opened", () => {
+  const sheet = (expanded: boolean) => (
+    <ThemeProvider initialContext="dark">
+      <Sheet visible expanded={expanded} onClose={jest.fn()}>
+        <Text text="Summary" />
+      </Sheet>
+    </ThemeProvider>
+  )
+  const view = render(sheet(false))
+  expect(mockExpand).not.toHaveBeenCalled()
+  view.rerender(sheet(true))
+  expect(mockExpand).toHaveBeenCalledTimes(1)
 })
