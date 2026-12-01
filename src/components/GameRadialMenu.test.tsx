@@ -225,9 +225,10 @@ describe("GameRadialMenu", () => {
     expect(view.queryByTestId("game-menu-search-dim")).toBeNull()
 
     view.rerender(menu(true, onClose, { searching: true }))
-    expect(view.getByTestId("dice-button")).toBeTruthy()
+    fireEvent.press(view.getByTestId("dice-button", { includeHiddenElements: true }))
     fireEvent.press(view.getByTestId("game-menu-search-dim"))
 
+    expect(callbacks[1]).not.toHaveBeenCalled()
     expect(onClose).toHaveBeenCalledTimes(1)
   })
 

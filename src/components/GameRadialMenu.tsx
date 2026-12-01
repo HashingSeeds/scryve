@@ -209,7 +209,12 @@ export const GameRadialMenu = memo(function GameRadialMenu({
   return (
     <View pointerEvents="box-none" style={StyleSheet.absoluteFill}>
       <GameMenuBackdrop open={open} searching={searching} onClose={onClose} />
-      <GameRadialFan open={open} anchorStyle={[anchorStyle, nativeAnchorStyle]} actions={actions} />
+      <GameRadialFan
+        open={open}
+        inert={searching}
+        anchorStyle={[anchorStyle, nativeAnchorStyle]}
+        actions={actions}
+      />
       <GameMenuAnchor
         open={open}
         anchor={anchor}
@@ -222,6 +227,7 @@ export const GameRadialMenu = memo(function GameRadialMenu({
       {open && statusLine ? (
         <GameMenuStatusRow
           statusLine={statusLine}
+          inert={searching}
           above={anchor.y > ANCHOR_LOW_ON_SCREEN}
           atAnchorStyle={[themed($statusLineInset), { top: `${anchor.y * 100}%` }]}
         />
@@ -232,10 +238,12 @@ export const GameRadialMenu = memo(function GameRadialMenu({
 
 function GameMenuStatusRow({
   statusLine,
+  inert,
   above,
   atAnchorStyle,
 }: {
   statusLine: GameMenuStatusLine
+  inert: boolean
   above: boolean
   atAnchorStyle: StyleProp<ViewStyle>
 }) {
@@ -245,7 +253,8 @@ function GameMenuStatusRow({
   } = useAppTheme()
   return (
     <View
-      pointerEvents="box-none"
+      pointerEvents={inert ? "none" : "box-none"}
+      {...hiddenWhile(inert)}
       style={[
         themed($statusLineRow),
         atAnchorStyle,
@@ -259,6 +268,8 @@ function GameMenuStatusRow({
         accessibilityRole="button"
         accessibilityLabel={statusLine.text}
         accessibilityHint={translate("board:menu.showsConnectionDetails")}
+        disabled={inert}
+        tabIndex={inert ? -1 : undefined}
         style={({ pressed }) => [themed($statusLine), pressed && themed($pressedAction)]}
         onPress={statusLine.onPress}
       >
@@ -273,6 +284,15 @@ function GameMenuStatusRow({
 }
 
 type AnchorStyle = ComponentProps<typeof Animated.View>["style"]
+
+/** why: hides a mounted view from screen readers on every platform, for petals and the status line while they are closed or dimmed. */
+function hiddenWhile(hidden: boolean) {
+  return {
+    "aria-hidden": hidden,
+    "accessibilityElementsHidden": hidden,
+    "importantForAccessibility": hidden ? "no-hide-descendants" : "auto",
+  } as const
+}
 
 function percentAnchorStyle(anchor: { x: number; y: number }): ViewStyle {
   return { left: `${anchor.x * 100}%`, top: `${anchor.y * 100}%` }
@@ -310,6 +330,10 @@ export function GameMenuBackdrop({
             testID="game-menu-search-dim"
             style={StyleSheet.absoluteFill}
             {...close}
+            // why: a web mouse-down would blur an empty field first, which ends the search and removes the dim before its click lands.
+            {...(Platform.OS === "web"
+              ? { onMouseDown: (event: { preventDefault: () => void }) => event.preventDefault() }
+              : {})}
           />
         </Animated.View>
       ) : null}
@@ -319,11 +343,13 @@ export function GameMenuBackdrop({
 
 function GameRadialFan({
   open,
+  inert,
   anchorStyle,
   actions,
   poseTurnMs = 0,
 }: {
   open: boolean
+  inert: boolean
   anchorStyle: AnchorStyle
   actions: GameMenuActions
   poseTurnMs?: number
@@ -339,6 +365,7 @@ function GameRadialFan({
           pose={ACTION_POSES[index]}
           reducedMotion={reducedMotion}
           open={open}
+          inert={inert}
           poseTurnMs={poseTurnMs}
         />
       ))}
@@ -366,8 +393,10 @@ export const GameMenuCluster = memo(function GameMenuCluster({
   facingAngle,
   actions,
   statusLine,
+  searching = false,
   ...anchorProps
 }: Omit<GameMenuAnchorProps, "anchorStyle"> & {
+  searching?: boolean
   holderAnchor: { x: number; y: number }
   holderHeight: number
   facingAngle: number
@@ -395,6 +424,7 @@ export const GameMenuCluster = memo(function GameMenuCluster({
     >
       <GameRadialFan
         open={anchorProps.open}
+        inert={searching}
         anchorStyle={$clusterCenter}
         actions={actions}
         poseTurnMs={FACING_TURN_MS}
@@ -403,6 +433,7 @@ export const GameMenuCluster = memo(function GameMenuCluster({
       {anchorProps.open && statusLine ? (
         <GameMenuStatusRow
           statusLine={statusLine}
+          inert={searching}
           above={
             holderAnchor.y > ANCHOR_LOW_ON_SCREEN ||
             (1 - holderAnchor.y) * holderHeight < STATUS_LINE_REACH + APP_NAVIGATION_CLEARANCE
@@ -651,6 +682,7 @@ function RadialAction({
   pose,
   reducedMotion,
   open,
+  inert,
   poseTurnMs,
 }: {
   action: RadialMenuAction
@@ -658,6 +690,7 @@ function RadialAction({
   pose: RadialActionPose
   reducedMotion: ReducedMotionPreference
   open: boolean
+  inert: boolean
   poseTurnMs: number
 }) {
   const {
@@ -709,20 +742,19 @@ function RadialAction({
     }
   })
   const fadeStyle = useAnimatedStyle(() => ({ opacity: FADE_LEAVES ? arrive.value : 1 }))
+  const live = open && !inert
 
   return (
     <Animated.View
       style={[themed($actionAnchor), anchorStyle, animatedStyle]}
-      pointerEvents={open ? "auto" : "none"}
-      aria-hidden={!open}
-      accessibilityElementsHidden={!open}
-      importantForAccessibility={open ? "auto" : "no-hide-descendants"}
+      pointerEvents={live ? "auto" : "none"}
+      {...hiddenWhile(!live)}
     >
       <BoardPressable
         testID={open ? `${action.kind}-button` : undefined}
-        // why: a hidden action stays mounted, so it must leave the tab order or a keyboard could fire it unseen on web.
-        disabled={action.disabled || !open}
-        tabIndex={open ? undefined : -1}
+        // why: a hidden or dimmed action stays mounted, so it must leave the tab order or a keyboard could fire it unseen on web.
+        disabled={action.disabled || !live}
+        tabIndex={live ? undefined : -1}
         accessibilityRole="button"
         accessibilityLabel={
           action.detail
