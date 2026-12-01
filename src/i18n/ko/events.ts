@@ -91,6 +91,7 @@ export default {
     action: "이벤트 종료",
     title: "이 이벤트를 종료할까요?",
     message: "순위가 확정되며 플레이어는 더 이상 결과를 보고할 수 없습니다.",
+    openMessage: "참가 신청이 마감됩니다.",
     confirm: "종료",
   },
   remove: {
@@ -103,6 +104,7 @@ export default {
     action: "기권",
     title: "이 이벤트에서 기권할까요?",
     message: "이후 라운드에서 대진에 포함되지 않습니다.",
+    openMessage: "참가자 목록에서 나갑니다.",
     confirm: "기권",
   },
   undrop: "복귀",

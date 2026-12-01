@@ -147,6 +147,17 @@ describe("EventScreen", () => {
     await waitFor(() => expect(screen.queryByTestId("result-dialog")).toBeNull())
   })
 
+  it("offers a double loss where the game allows one", async () => {
+    const events = source(view({ system: "ygo", format: "advanced" }))
+    renderEvent(events)
+
+    fireEvent.press(screen.getByTestId("report-button"))
+    fireEvent.press(screen.getByTestId("double-loss"))
+    fireEvent.press(screen.getByTestId("save-result-button"))
+
+    await waitFor(() => expect(events.report).toHaveBeenCalledWith("t1", { kind: "doubleLoss" }))
+  })
+
   it("shows the loser their loss before they confirm", async () => {
     const events = source(
       view({

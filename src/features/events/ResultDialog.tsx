@@ -18,17 +18,24 @@ import type { TableResult } from "../../../convex/lib/events/model"
 import { eventRules } from "../../../convex/lib/events/rules"
 import { winsNeeded } from "../../../convex/lib/matchResults"
 
+type MatchDraft = { kind: "match"; gamesWon: number[]; gamesDrawn: number }
 type Draft =
-  | { kind: "match"; gamesWon: number[]; gamesDrawn: number }
-  | { kind: "pod"; winnerSeat: number | null | undefined }
+  MatchDraft | { kind: "doubleLoss" } | { kind: "pod"; winnerSeat: number | null | undefined }
+
+const noGames = (table: EventTableView): MatchDraft => ({
+  kind: "match",
+  gamesWon: table.playerIds.map(() => 0),
+  gamesDrawn: 0,
+})
 
 function initialDraft(view: EventView, table: EventTableView): Draft {
   const { result } = table
   if (view.structure === "pods")
     return { kind: "pod", winnerSeat: result?.kind === "pod" ? result.winnerSeat : undefined }
+  if (result?.kind === "doubleLoss") return result
   return result?.kind === "match"
     ? { kind: "match", gamesWon: [...result.gamesWon], gamesDrawn: result.gamesDrawn }
-    : { kind: "match", gamesWon: table.playerIds.map(() => 0), gamesDrawn: 0 }
+    : noGames(table)
 }
 
 const draftResult = (draft: Draft): TableResult | undefined =>
@@ -59,7 +66,8 @@ export function ResultDialog({
   const [draft, setDraft] = useState(() => initialDraft(view, table))
   const result = draftResult(draft)
   const valid = result !== undefined && resultIsValid(view, table, result)
-  const draws = eventRules(view.system).draws
+  const { draws, doubleLoss } = eventRules(view.system)
+  const games = draft.kind === "match" ? draft : noGames(table)
   const canClear = view.isOrganizer && table.result !== null
   return (
     <Sheet
@@ -79,20 +87,20 @@ export function ResultDialog({
           tx="events:result.title"
           txOptions={{ table: table.table }}
         />
-        {draft.kind === "match" ? (
+        {draft.kind !== "pod" ? (
           <>
             {table.playerIds.map((id, seat) => (
               <ValueField
                 key={id}
                 testID={`games-won-${seat}`}
                 label={playerName(view, id)}
-                value={draft.gamesWon[seat] ?? 0}
+                value={games.gamesWon[seat] ?? 0}
                 min={0}
                 max={winsNeeded(view.bestOf)}
                 onChange={(won) =>
                   setDraft({
-                    ...draft,
-                    gamesWon: draft.gamesWon.map((value, index) => (index === seat ? won : value)),
+                    ...games,
+                    gamesWon: games.gamesWon.map((value, index) => (index === seat ? won : value)),
                   })
                 }
               />
@@ -101,10 +109,20 @@ export function ResultDialog({
               <ValueField
                 testID="games-drawn"
                 label={translate("events:result.drawnGames")}
-                value={draft.gamesDrawn}
+                value={games.gamesDrawn}
                 min={0}
                 max={view.bestOf}
-                onChange={(gamesDrawn) => setDraft({ ...draft, gamesDrawn })}
+                onChange={(gamesDrawn) => setDraft({ ...games, gamesDrawn })}
+              />
+            ) : null}
+            {doubleLoss ? (
+              <ChoiceButton
+                testID="double-loss"
+                selected={draft.kind === "doubleLoss"}
+                tx="events:result.doubleLoss"
+                onPress={() =>
+                  setDraft(draft.kind === "doubleLoss" ? games : { kind: "doubleLoss" })
+                }
               />
             ) : null}
             {valid ? null : <Text size="xs" tone="dim" tx="events:result.twoWinners" />}

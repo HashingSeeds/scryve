@@ -99,6 +99,7 @@ export default {
     action: "Terminer l’événement",
     title: "Terminer cet événement ?",
     message: "Le classement est verrouillé et les joueurs ne peuvent plus déclarer de résultat.",
+    openMessage: "Les inscriptions sont closes.",
     confirm: "Terminer",
   },
   remove: {
@@ -111,6 +112,7 @@ export default {
     action: "Abandonner",
     title: "Abandonner cet événement ?",
     message: "Vous n’aurez plus d’adversaire dans les rondes suivantes.",
+    openMessage: "Vous quittez la liste des joueurs.",
     confirm: "Abandonner",
   },
   undrop: "Revenir",

@@ -95,6 +95,7 @@ export default {
     action: "Terminar evento",
     title: "¿Terminar este evento?",
     message: "La clasificación se bloqueará y los jugadores ya no podrán reportar.",
+    openMessage: "Se cierran las inscripciones.",
     confirm: "Terminar",
   },
   remove: {
@@ -107,6 +108,7 @@ export default {
     action: "Retirarse",
     title: "¿Retirarte de este evento?",
     message: "No se te emparejará en las siguientes rondas.",
+    openMessage: "Sales de la lista de jugadores.",
     confirm: "Retirarse",
   },
   undrop: "Reincorporar",

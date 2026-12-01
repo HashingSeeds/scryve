@@ -111,6 +111,8 @@ const events = {
     action: "Finish event",
     title: "Finish this event?",
     message: "Standings lock and players can no longer report.",
+    // Finishing an open play event, which has no rounds or standings.
+    openMessage: "Sign-ups close.",
     confirm: "Finish",
   },
   remove: {
@@ -125,6 +127,8 @@ const events = {
     title: "Drop from this event?",
     // ja: Being paired is 対戦が組まれる: 以降のラウンドでは対戦が組まれません。
     message: "You won't be paired in later rounds.",
+    // Leaving an open play event, which has no rounds or pairings.
+    openMessage: "You leave the player list.",
     confirm: "Drop",
   },
   // Puts a dropped player back into the next round's pairings.

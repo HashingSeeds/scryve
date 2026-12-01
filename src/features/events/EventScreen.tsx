@@ -106,6 +106,12 @@ function useCommand() {
   return { busy, error, setError, run }
 }
 
+function confirmMessage(confirming: Confirming | undefined, open: boolean) {
+  if (open && confirming === "drop") return translate("events:drop.openMessage")
+  if (open && confirming !== "remove") return translate("events:finish.openMessage")
+  return translate(`events:${confirming ?? "finish"}.message`)
+}
+
 function blockerText(blocker: RoundBlocker) {
   switch (blocker.kind) {
     case "players":
@@ -396,7 +402,7 @@ export function EventScreen({
           <ConfirmDialog
             visible={confirming !== undefined}
             title={translate(`events:${confirming ?? "finish"}.title`)}
-            message={translate(`events:${confirming ?? "finish"}.message`)}
+            message={confirmMessage(confirming, open)}
             confirmText={translate(`events:${confirming ?? "finish"}.confirm`)}
             destructive={confirming !== "finish"}
             busy={command.busy}

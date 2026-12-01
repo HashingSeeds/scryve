@@ -92,6 +92,7 @@ export default {
     action: "イベントを終了",
     title: "このイベントを終了しますか？",
     message: "順位が確定し、プレイヤーは結果を報告できなくなります。",
+    openMessage: "受付を締め切ります。",
     confirm: "終了",
   },
   remove: {
@@ -104,6 +105,7 @@ export default {
     action: "ドロップ",
     title: "このイベントからドロップしますか？",
     message: "以降のラウンドでは対戦が組まれません。",
+    openMessage: "参加者リストから外れます。",
     confirm: "ドロップ",
   },
   undrop: "復帰",
