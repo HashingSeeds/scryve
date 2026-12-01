@@ -11,6 +11,8 @@ const SET_AND_NUMBER =
   /\b([A-Z][A-Z0-9]{2,4})\b(?:\s*[•·★*.-]?\s*(?:EN|JA|JP|FR|DE|IT|ES|PT|KO|RU|ZHS|ZHT|[CURMSLTBP]))?\s*[•·★*.#/-]?\s*0*([1-9]\d{0,3}[a-zA-Z]?)\b/
 const COPYRIGHT_TAIL = /[©®].*$/
 const STANDALONE_COLLECTOR = /\b(0\d{2,3}[a-z]?)\b/i
+// why: 2020-2022 cards print an unpadded number ("505") on its own line above the set code.
+const BARE_COLLECTOR_LINE = /^([1-9]\d{0,3}[a-z]?)(?:\s+[CURMSLTBP])?$/i
 const FOIL_STAR = /[★☆]/
 const IGNORED_SET_TOKENS = new Set([
   "TM",
@@ -90,6 +92,10 @@ export function collectorHintFromCardBottom(blocks: readonly string[]): Collecto
       if (!collectorNumber) {
         const padded = STANDALONE_COLLECTOR.exec(cleaned)
         if (padded) collectorNumber = padded[1].replace(/^0+/, "").toLowerCase()
+      }
+      if (!collectorNumber && setCode) {
+        const bare = BARE_COLLECTOR_LINE.exec(cleaned)
+        if (bare) collectorNumber = bare[1].toLowerCase()
       }
     }
   }
