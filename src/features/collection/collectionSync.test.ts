@@ -277,7 +277,7 @@ describe("collection sync", () => {
     expect(phone.store.getCollectionEntry(added.id)).toBeDefined()
   })
 
-  it("keeps an edit for the account it was made under when another account signs in", async () => {
+  it("queues an edit only for the account it was made under, and another account's Keep drops it", async () => {
     const server = await backend()
     const first = await server.account("owner-a")
     const second = await server.account("owner-b")
@@ -305,13 +305,13 @@ describe("collection sync", () => {
     await settle()
     expect(link.mutations).toBe(2)
     expect(await second.records()).toEqual([])
+    expect(phone.outbox.pendingSyncRecords("scope-a", 10)).toEqual([])
 
     stopSecond()
     link.actor = first.actor
     startSync(phone, link.client, first.subject, "scope-a")
     await settle()
-    expect(await first.records()).toMatchObject([{ id: ring.id, quantity: 4 }])
-    expect(phone.outbox.pendingSyncRecords("scope-a", 10)).toEqual([])
+    expect(await first.records()).toMatchObject([{ id: ring.id, quantity: 1 }])
   })
 
   it("keeps a record too large to sync on the device without holding up the rest", async () => {

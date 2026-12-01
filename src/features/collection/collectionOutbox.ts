@@ -88,7 +88,17 @@ export function keepRecords(records: readonly SyncRecord[]): void {
   })
 }
 
-export const keepLocalRecords = () => keepRecords(localSyncRecords())
+// why: another account may still hold queued copies of these records, which would upload when it returns.
+export function keepLocalRecords(): void {
+  const records = localSyncRecords()
+  const kept = new Set(records.map(syncKey))
+  localCardDb.transaction(() => {
+    keepRecords(records)
+    for (const key of localCardDb.getAllKvKeys())
+      if (key.startsWith(OUTBOX_PREFIX) && kept.has(key.slice(key.indexOf("/") + 1)))
+        localCardDb.deleteKv(key)
+  })
+}
 
 export function unkeptCardCount(): number {
   return localCardDb
