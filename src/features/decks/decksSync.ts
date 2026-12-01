@@ -191,6 +191,7 @@ export class DeckSyncController {
   private generation = 0
   private refreshing = false
   private refreshAgain = false
+  private headFailed = false
 
   constructor(
     private readonly client: Pick<ConvexReactClient, "query" | "watchQuery">,
@@ -236,6 +237,7 @@ export class DeckSyncController {
     this.unwatch?.()
     this.unwatch = undefined
     this.head = undefined
+    this.headFailed = false
   }
 
   saveShelf(decks: readonly MineDeck[]): void {
@@ -300,10 +302,12 @@ export class DeckSyncController {
       try {
         head = watch.localQueryResult()
       } catch {
-        if (!this.refreshing) this.publish(this.snapshot.loading, true)
+        this.headFailed = true
+        this.publish(this.snapshot.loading, true)
         return
       }
       if (head === undefined) return
+      this.headFailed = false
       this.head = head
       if (this.behind()) void this.refresh()
     })
@@ -340,7 +344,7 @@ export class DeckSyncController {
   }
 
   private publish(loading: boolean, unavailable = false): void {
-    this.store.set({ ...this.buildSnapshot(loading), unavailable })
+    this.store.set({ ...this.buildSnapshot(loading), unavailable: unavailable || this.headFailed })
   }
 }
 

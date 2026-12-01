@@ -264,6 +264,36 @@ describe("deck sync reads", () => {
     stop()
   })
 
+  it("stays unavailable when the head watch fails during a pull that then succeeds", async () => {
+    const head = headWatch()
+    let finish: (value: unknown) => void = () => {}
+    const client = {
+      query: jest
+        .fn()
+        .mockReturnValueOnce(
+          new Promise((resolve) => {
+            finish = resolve
+          }),
+        )
+        .mockResolvedValueOnce(changes([], 4)),
+      watchQuery: () => head.watch,
+    } as unknown as ConvexReactClient
+    const controller = new DeckSyncController(
+      client,
+      new DeckSyncRepository("owner-a", new MemoryStorage()),
+    )
+    const stop = controller.start()
+    head.fail()
+    finish(changes([syncedDeck(1)], 3))
+    await new Promise(setImmediate)
+    expect(controller.getSnapshot()).toMatchObject({ unavailable: true, loading: false })
+
+    head.update(4)
+    await new Promise(setImmediate)
+    expect(controller.getSnapshot().unavailable).toBe(false)
+    stop()
+  })
+
   it("pulls past its cursor only when the head moves, and drops reads that finish after it stops", async () => {
     const storage = new MemoryStorage()
     const head = headWatch()
