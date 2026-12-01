@@ -21,6 +21,7 @@ import { eventErrorText } from "../eventLogic"
 export const eventPageUrl = (origin: string, slug: string) => `${origin}/events/${slug}`
 
 export interface EventPageSettings {
+  readonly name: string
   readonly slug: string | null
   readonly startsAt: number | null
   readonly venue: string
@@ -30,13 +31,14 @@ export interface EventPageSettings {
 
 export interface EventPageDetails {
   startsAt: number
+  // why: sent only with a new start time, so editing the venue from another zone doesn't move the event.
+  timeZone?: string
   venue: string
   about: string
 }
 
 export function EventPageScreen({
   access,
-  name,
   settings,
   linkFor,
   onBack,
@@ -45,7 +47,6 @@ export function EventPageScreen({
   onRemoveCover,
 }: {
   access: CloudAccess
-  name: string | undefined
   settings: EventPageSettings | undefined
   linkFor: (slug: string) => string | null
   onBack: () => void
@@ -63,6 +64,9 @@ export function EventPageScreen({
   const [copied, setCopied] = useState(false)
   const details = settings && {
     startsAt: startsAt ?? settings.startsAt ?? suggestedStart,
+    ...(startsAt !== undefined || settings.startsAt === null
+      ? { timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }
+      : {}),
     venue: venue ?? settings.venue,
     about: about ?? settings.about,
   }
@@ -88,7 +92,9 @@ export function EventPageScreen({
       return
     }
     try {
-      await Share.share({ message: translate("events:page.shareMessage", { name, url }) })
+      await Share.share({
+        message: translate("events:page.shareMessage", { name: settings?.name, url }),
+      })
     } catch (cause) {
       // why: closing the browser's share sheet rejects with AbortError, which is not a failure.
       if (!(cause instanceof Error && cause.name === "AbortError"))

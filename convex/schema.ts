@@ -1019,6 +1019,7 @@ export default defineSchema({
   })
     .index("by_code", ["code"])
     .index("by_slug", ["slug"])
+    .index("by_cover_id", ["coverId"])
     .index("by_owner_user_and_status", ["ownerUserId", "status"])
     .index("by_owner_user_and_nearby_id", ["ownerUserId", "nearbyId"]),
 

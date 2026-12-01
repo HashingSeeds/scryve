@@ -21,6 +21,8 @@ const events = {
     notEnoughPlayers: "Not enough players to start a round",
     resultConfirmed: "That result was already confirmed. Ask the organizer to change it.",
     nothingToConfirm: "That result changed. Check it again.",
+    // The cover photo for an event page was the wrong kind of file or too big.
+    coverRejected: "Choose a JPEG or PNG photo under {{megabytes}} MB",
     rateLimited: "Too many tries. Wait a minute and try again.",
     // Shown when Start match can't replace the local game on this device's board.
     localGameInPlay: "A game is still in play on this device. Finish it, then start the match.",

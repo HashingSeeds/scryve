@@ -67,57 +67,60 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env, params })
         }),
       ]
     : []
-  const response = await ImageResponse.async(
-    box(
+  const render = (cover: VNode[]) =>
+    ImageResponse.async(
+      box(
+        {
+          width: WIDTH,
+          height: HEIGHT,
+          position: "relative",
+          flexDirection: "column",
+          justifyContent: "flex-end",
+          padding: 64,
+          color: "#FFFFFF",
+          fontFamily: "Rubik",
+          backgroundImage: "linear-gradient(135deg, #3A2621 0%, #0B0B0B 70%)",
+        },
+        [
+          ...cover,
+          box(
+            { fontSize: 28, color: ACCENT, letterSpacing: 2, textTransform: "uppercase" },
+            gameLine(page),
+          ),
+          box(
+            {
+              fontSize: page.name.length > 32 ? 72 : 92,
+              fontWeight: 700,
+              lineHeight: 1.05,
+              marginTop: 12,
+            },
+            page.name,
+          ),
+          ...(details ? [box({ fontSize: 36, marginTop: 20 }, details)] : []),
+          box(
+            {
+              position: "absolute",
+              top: 56,
+              right: 64,
+              fontSize: 30,
+              fontWeight: 700,
+              color: ACCENT,
+            },
+            "Scryve",
+          ),
+        ],
+      ),
       {
         width: WIDTH,
         height: HEIGHT,
-        position: "relative",
-        flexDirection: "column",
-        justifyContent: "flex-end",
-        padding: 64,
-        color: "#FFFFFF",
-        fontFamily: "Rubik",
-        backgroundImage: "linear-gradient(135deg, #3A2621 0%, #0B0B0B 70%)",
+        fonts: [
+          { name: "Rubik", data: regular, weight: 400 },
+          { name: "Rubik", data: bold, weight: 700 },
+        ],
       },
-      [
-        ...cover,
-        box(
-          { fontSize: 28, color: ACCENT, letterSpacing: 2, textTransform: "uppercase" },
-          gameLine(page),
-        ),
-        box(
-          {
-            fontSize: page.name.length > 32 ? 72 : 92,
-            fontWeight: 700,
-            lineHeight: 1.05,
-            marginTop: 12,
-          },
-          page.name,
-        ),
-        ...(details ? [box({ fontSize: 36, marginTop: 20 }, details)] : []),
-        box(
-          {
-            position: "absolute",
-            top: 56,
-            right: 64,
-            fontSize: 30,
-            fontWeight: 700,
-            color: ACCENT,
-          },
-          "Scryve",
-        ),
-      ],
-    ),
-    {
-      width: WIDTH,
-      height: HEIGHT,
-      fonts: [
-        { name: "Rubik", data: regular, weight: 400 },
-        { name: "Rubik", data: bold, weight: 700 },
-      ],
-    },
-  )
+    )
+  // why: a photo resvg can't decode would fail the whole card, so it falls back to the plain one.
+  const response = await render(cover).catch(() => render([]))
   response.headers.set("cache-control", "public, max-age=86400")
   return response
 }

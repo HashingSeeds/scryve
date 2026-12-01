@@ -496,7 +496,7 @@ export const remove = mutation({
 const SLUG_ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789"
 const SLUG_LENGTH = 10
 const MAX_COVER_BYTES = 5 * 1024 * 1024
-const COVER_TYPES = ["image/jpeg", "image/png", "image/webp"]
+const COVER_TYPES = ["image/jpeg", "image/png"]
 
 async function ensureSlug(ctx: MutationCtx, event: Doc<"events">) {
   if (event.slug) return event.slug
@@ -517,7 +517,7 @@ export const updatePage = mutation({
   args: {
     eventId: v.id("events"),
     startsAt: v.number(),
-    timeZone: v.string(),
+    timeZone: v.optional(v.string()),
     venue: v.string(),
     about: v.string(),
   },
@@ -525,10 +525,11 @@ export const updatePage = mutation({
     const event = await loadEvent(ctx, args.eventId)
     await requireOrganizer(ctx, event)
     if (!Number.isFinite(args.startsAt)) throw new Error("Choose a start time")
-    if (!isTimeZone(args.timeZone)) throw new Error("Unknown time zone")
+    const timeZone = args.timeZone ?? event.timeZone
+    if (!timeZone || !isTimeZone(timeZone)) throw new Error("Unknown time zone")
     await ctx.db.patch(event._id, {
       startsAt: args.startsAt,
-      timeZone: args.timeZone,
+      timeZone,
       venue: assertPageText(args.venue, MAX_VENUE_LENGTH),
       about: assertPageText(args.about, MAX_EVENT_ABOUT_LENGTH),
       updatedAt: Date.now(),
@@ -553,7 +554,15 @@ export const setCover = mutation({
     if (args.coverId) {
       const file = await ctx.db.system.get("_storage", args.coverId)
       if (!file || !COVER_TYPES.includes(file.contentType ?? "") || file.size > MAX_COVER_BYTES)
-        throw new Error("Choose a JPEG, PNG or WebP photo under 5 MB")
+        throw eventError("cover_rejected", "Choose a JPEG or PNG photo under 5 MB")
+    }
+    const coverId = args.coverId
+    if (coverId) {
+      const holder = await ctx.db
+        .query("events")
+        .withIndex("by_cover_id", (q) => q.eq("coverId", coverId))
+        .first()
+      if (holder && holder._id !== event._id) throw new Error("That photo belongs to another event")
     }
     if (event.coverId && event.coverId !== args.coverId) await ctx.storage.delete(event.coverId)
     await ctx.db.patch(event._id, { coverId: args.coverId ?? undefined, updatedAt: Date.now() })
@@ -567,6 +576,7 @@ export const pageSettings = query({
     const event = await ctx.db.get(args.eventId)
     if (!event || !(await viewerOf(ctx, event)).isOrganizer) return null
     return {
+      name: event.name,
       slug: event.slug ?? null,
       startsAt: event.startsAt ?? null,
       venue: event.venue ?? "",

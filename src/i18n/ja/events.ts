@@ -19,6 +19,7 @@ export default {
     notEnoughPlayers: "ラウンドを開始するにはプレイヤーが足りません",
     resultConfirmed: "この結果はすでに承認されています。変更は主催者に依頼してください。",
     nothingToConfirm: "結果が変更されました。もう一度確認してください。",
+    coverRejected: "{{megabytes}}MB未満のJPEGまたはPNGの写真を選んでください",
     rateLimited: "試行回数が多すぎます。1分ほど待ってからもう一度お試しください。",
     localGameInPlay:
       "このデバイスでゲームが進行中です。ゲームを終了してから、マッチを開始してください。",

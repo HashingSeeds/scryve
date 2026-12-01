@@ -1,6 +1,6 @@
 import { useState } from "react"
 import { View } from "react-native"
-import { DatePickerDialog, Host, TimePickerDialog } from "@expo/ui/jetpack-compose"
+import { DateTimePicker } from "@expo/ui/community/datetime-picker"
 
 import { Button } from "@/components/Button"
 import { Text } from "@/components/Text"
@@ -15,13 +15,6 @@ const DAY: Intl.DateTimeFormatOptions = { dateStyle: "medium" }
 export function StartsAtField({ label, value, onChange }: StartsAtFieldProps) {
   const { themed } = useAppTheme()
   const [picking, setPicking] = useState<"date" | "time">()
-  function choose(part: "date" | "time", picked: Date) {
-    const next = new Date(value)
-    if (part === "date") next.setFullYear(picked.getFullYear(), picked.getMonth(), picked.getDate())
-    else next.setHours(picked.getHours(), picked.getMinutes(), 0, 0)
-    setPicking(undefined)
-    onChange(next)
-  }
   return (
     <View style={themed($section)}>
       <Text preset="formLabel" size="xs" text={label} />
@@ -30,21 +23,15 @@ export function StartsAtField({ label, value, onChange }: StartsAtFieldProps) {
         <Button style={$action} text={formatTime(value)} onPress={() => setPicking("time")} />
       </View>
       {picking ? (
-        <Host matchContents>
-          {picking === "date" ? (
-            <DatePickerDialog
-              initialDate={value.toISOString()}
-              onDateSelected={(date) => choose("date", date)}
-              onDismissRequest={() => setPicking(undefined)}
-            />
-          ) : (
-            <TimePickerDialog
-              initialDate={value.toISOString()}
-              onDateSelected={(date) => choose("time", date)}
-              onDismissRequest={() => setPicking(undefined)}
-            />
-          )}
-        </Host>
+        <DateTimePicker
+          value={value}
+          mode={picking}
+          onValueChange={(_, date) => {
+            setPicking(undefined)
+            onChange(date)
+          }}
+          onDismiss={() => setPicking(undefined)}
+        />
       ) : null}
     </View>
   )

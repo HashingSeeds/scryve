@@ -10,7 +10,6 @@ import { api } from "../../../../convex/_generated/api"
 import type { Id } from "../../../../convex/_generated/dataModel"
 
 function EventPage({ access, eventId }: { access: CloudAccess; eventId: Id<"events"> }) {
-  const board = useQuery(api.events.board, { eventId })
   const settings = useQuery(api.events.pageSettings, { eventId })
   const updatePage = useMutation(api.events.updatePage)
   const coverUploadUrl = useMutation(api.events.coverUploadUrl)
@@ -19,16 +18,11 @@ function EventPage({ access, eventId }: { access: CloudAccess; eventId: Id<"even
   return (
     <EventPageScreen
       access={access}
-      name={board?.name}
       settings={settings ?? undefined}
       linkFor={(slug) => (cloud.configured ? eventPageUrl(cloud.value.inviteOrigin, slug) : null)}
       onBack={() => router.back()}
       onSave={async (details) => {
-        await updatePage({
-          eventId,
-          ...details,
-          timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-        })
+        await updatePage({ eventId, ...details })
       }}
       onChooseCover={async () => {
         const photo = await pickCoverPhoto()

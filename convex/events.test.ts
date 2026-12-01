@@ -242,8 +242,14 @@ describe("events", () => {
     await expect(actors.get("ana")!.mutation(api.events.updatePage, details)).rejects.toThrow(
       "Only the organizer can do that",
     )
+    const { timeZone: _, ...withoutZone } = details
+    await expect(organizer.mutation(api.events.updatePage, withoutZone)).rejects.toThrow(
+      "Unknown time zone",
+    )
     const slug = await organizer.mutation(api.events.updatePage, details)
-    expect(await organizer.mutation(api.events.updatePage, { ...details, about: "" })).toBe(slug)
+    expect(await organizer.mutation(api.events.updatePage, { ...withoutZone, about: "" })).toBe(
+      slug,
+    )
     expect(await t.query(api.events.page, { slug })).toEqual({
       name: "Friday Modern",
       system: "mtg",
@@ -269,7 +275,7 @@ describe("events", () => {
     )
     await expect(
       organizer.mutation(api.events.setCover, { eventId, coverId: page }),
-    ).rejects.toThrow("Choose a JPEG, PNG or WebP photo")
+    ).rejects.toThrow("Choose a JPEG or PNG photo")
   })
 
   it("caps how many unfinished events one organizer runs", async () => {
@@ -362,8 +368,16 @@ describe("events", () => {
     jest.useFakeTimers()
     const { t, organizer, eventId } = await setup(["ana", "ben"])
     await organizer.mutation(api.events.startNextRound, { eventId })
+    const slug = await organizer.mutation(api.events.updatePage, {
+      eventId,
+      startsAt: 0,
+      timeZone: "UTC",
+      venue: "Dragon's Lair",
+      about: "",
+    })
     await deleteAccount(t, "organizer")
     await deleteAccount(t, "ana")
+    expect(await t.query(api.events.page, { slug })).toBeNull()
 
     const rows = await t.run(async (ctx) => ({
       event: await ctx.db.get(eventId),

@@ -618,14 +618,20 @@ export const processUserLinkedData = internalMutation({
         .take(USER_DATA_BATCH_SIZE)
       if (ownedEvents.length) {
         const now = Date.now()
-        for (const event of ownedEvents)
+        for (const event of ownedEvents) {
+          if (event.coverId) await ctx.storage.delete(event.coverId)
           await ctx.db.patch(event._id, {
             ownerUserId: undefined,
             status: "finished",
             clock: undefined,
             finishedAt: event.finishedAt ?? now,
             updatedAt: now,
+            slug: undefined,
+            venue: undefined,
+            about: undefined,
+            coverId: undefined,
           })
+        }
         await ctx.scheduler.runAfter(0, internal.accountDeletion.processUserLinkedData, args)
         return null
       }

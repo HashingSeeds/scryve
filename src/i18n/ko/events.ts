@@ -19,6 +19,7 @@ export default {
     notEnoughPlayers: "라운드를 시작하기에 플레이어가 부족합니다",
     resultConfirmed: "이미 확정된 결과입니다. 주최자에게 변경을 요청하세요.",
     nothingToConfirm: "결과가 변경되었습니다. 다시 확인하세요.",
+    coverRejected: "{{megabytes}}메가바이트 미만의 JPEG 또는 PNG 사진을 선택하세요",
     rateLimited: "시도 횟수가 너무 많습니다. 1분 후에 다시 시도하세요.",
     localGameInPlay: "이 기기에서 아직 게임이 진행 중입니다. 게임을 끝낸 후 매치를 시작하세요.",
   },

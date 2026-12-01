@@ -185,6 +185,7 @@ export const percent = (value: number) =>
 
 // why: matches MAX_OPEN_EVENTS in convex/events.ts, which the server error reports only as text.
 const MAX_OPEN_EVENTS = 5
+const MAX_COVER_MEGABYTES = 5
 
 const ERROR_TEXT: Record<EventErrorCode | "rate_limited", () => string> = {
   name_rejected: () => translate("events:errors.nameRejected"),
@@ -195,6 +196,8 @@ const ERROR_TEXT: Record<EventErrorCode | "rate_limited", () => string> = {
   not_enough_players: () => translate("events:errors.notEnoughPlayers"),
   result_confirmed: () => translate("events:errors.resultConfirmed"),
   nothing_to_confirm: () => translate("events:errors.nothingToConfirm"),
+  cover_rejected: () =>
+    translate("events:errors.coverRejected", { megabytes: MAX_COVER_MEGABYTES }),
   rate_limited: () => translate("events:errors.rateLimited"),
 }
 

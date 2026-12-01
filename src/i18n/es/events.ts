@@ -20,6 +20,7 @@ export default {
     notEnoughPlayers: "No hay suficientes jugadores para iniciar una ronda",
     resultConfirmed: "Ese resultado ya se confirmó. Pide al organizador que lo cambie.",
     nothingToConfirm: "Ese resultado cambió. Revísalo de nuevo.",
+    coverRejected: "Elige una foto JPEG o PNG de menos de {{megabytes}} MB",
     rateLimited: "Demasiados intentos. Espera un minuto e inténtalo de nuevo.",
     localGameInPlay:
       "Aún hay una partida local en curso en este dispositivo. Termínala y luego inicia el encuentro.",

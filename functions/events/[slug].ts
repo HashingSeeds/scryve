@@ -80,7 +80,7 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env, params })
   const page = await loadEventPage(request, env, slugOf(params))
   if (!page) return env.ASSETS.fetch(new URL("/404", request.url))
   const url = new URL(request.url)
-  const card = new URL(`${url.pathname}/card.png?v=${page.version}`, url).href
+  const card = new URL(`/events/${slugOf(params)}/card.png?v=${page.version}`, url).href
   return new Response(html(page, url, card), {
     headers: {
       "content-type": "text/html; charset=utf-8",
