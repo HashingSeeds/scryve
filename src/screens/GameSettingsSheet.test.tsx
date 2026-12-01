@@ -834,4 +834,48 @@ describe("Game settings sheet", () => {
       saves.mockRestore()
     })
   })
+
+  describe("review round 6", () => {
+    it("retries a refused save even when the stored copy has the same timestamp", () => {
+      const repository = new LocalGameRepository(new MemoryStorage())
+      jest.spyOn(Alert, "alert").mockImplementation(() => undefined)
+      const now = jest.spyOn(Date, "now").mockReturnValue(5_000)
+      const view = renderBoard(game(), repository)
+      fireEvent.press(view.getByTestId("life-seat-1--1"))
+      const save = repository.saveActiveGame.bind(repository)
+      const refuse = jest.spyOn(repository, "saveActiveGame").mockImplementation(() => {
+        throw new Error("quota")
+      })
+      fireEvent.press(view.getByTestId("life-seat-1--1"))
+      expect(repository.loadActiveGame()?.players[0].life).toBe(19)
+      refuse.mockImplementation(save)
+      openSheet(view)
+
+      fireEvent.press(view.getByTestId("player-count-3"))
+      expect(repository.loadActiveGame()?.players[0].life).toBe(18)
+      expect(view.getByTestId("end-game-dialog")).toBeTruthy()
+      now.mockRestore()
+    })
+
+    it("keeps the rematch in storage when a single game's replacement can't save", () => {
+      const repository = new LocalGameRepository(new MemoryStorage())
+      jest.spyOn(Alert, "alert").mockImplementation(() => undefined)
+      const { view, played } = playing(repository)
+      openSheet(view)
+      const save = repository.saveActiveGame.bind(repository)
+      const refuse = jest.spyOn(repository, "saveActiveGame").mockImplementation((next) => {
+        if (next.players.length === 3) throw new Error("quota")
+        save(next)
+      })
+
+      fireEvent.press(view.getByTestId("player-count-3"))
+      fireEvent.press(view.getByTestId("end-game-winner-0"))
+      fireEvent.press(view.getByTestId("confirm-end-game-button"))
+      expect(view.getByTestId("question-notice-retry")).toBeTruthy()
+      const rematch = repository.loadActiveGame()
+      expect(rematch?.id).not.toBe(played.id)
+      expect(rematch?.players).toHaveLength(2)
+      refuse.mockRestore()
+    })
+  })
 })

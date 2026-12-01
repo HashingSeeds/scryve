@@ -99,6 +99,7 @@ export function useLocalGame(
 
   // why: a full web storage quota (SCRYVE-23) throws on every save, which dropped each tap. Ending a game still throws so the end dialog reports the history write.
   const unsaved = useRef<string>(undefined)
+  const landedHeld = useRef<LocalGame>(undefined)
   const save = useCallback(
     (next: LocalGame) => {
       try {
@@ -318,7 +319,7 @@ export function useLocalGame(
     if (!held) return true
     // why: another tab may have put its own game in the slot since the refusal, and a retry must never write over it.
     const stored = repository.loadActiveGame()
-    if (stored?.id === held.id && stored.updatedAt === held.updatedAt) {
+    if (held === landedHeld.current && stored?.id === held.id) {
       unsaved.current = undefined
       return true
     }
@@ -409,14 +410,22 @@ export function useLocalGame(
 
   // why: the Finish current game question settles in storage and saves what follows itself, so the board only shows where that leaves it (`landingAfter`).
   const land = useCallback(
-    ({ game: landed, waiting: following }: Landing) => {
-      // why: the board isn't the one saving it, so until it is in storage `persist` treats it as held.
+    ({ game: landed, waiting: following, savedByQuestion }: Landing) => {
+      if (!savedByQuestion) {
+        if (landed.status === "active") adopt(landed)
+        else showFinished(landed, following)
+        return
+      }
+      // why: the question saves this board, so until storage holds it `persist` treats it as held, and knows it by this exact board.
       const held = landed.status === "active" ? landed : following
-      if (held) unsaved.current = held.id
+      if (held) {
+        unsaved.current = held.id
+        landedHeld.current = held
+      }
       if (landed.status === "active") adopt(landed)
       else holdFinished(landed, following)
     },
-    [adopt, holdFinished],
+    [adopt, holdFinished, showFinished],
   )
 
   // why: at a match's game cap there is no next board, and the match end waits in storage, so a relaunch asks again.

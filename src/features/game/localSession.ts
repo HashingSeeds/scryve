@@ -285,7 +285,13 @@ export type Settled = ({ kind: "game" } & Settlement) | { kind: "match"; matchId
  * whatever follows: a Finish's finished game and summary with its next board waiting, the board a Discard
  * leaves (its Undo held), or an ended match's result. `waiting` is the board saved to follow a finished one.
  */
-export type Landing = { game: LocalGame; waiting?: LocalGame; summary?: { expanded: boolean } }
+export type Landing = {
+  game: LocalGame
+  waiting?: LocalGame
+  summary?: { expanded: boolean }
+  /** why: the question writes the settlement's successor itself, so the board saves only a waiting board it doesn't. */
+  savedByQuestion?: true
+}
 
 export function landingAfter(
   settled: Settled,
@@ -297,9 +303,10 @@ export function landingAfter(
     return last && { game: last, waiting: boardAfterEnd(last), summary: { expanded: true } }
   }
   const { previous, successor } = settled
+  const byQuestion = successor ? { savedByQuestion: true as const } : {}
   if (previous.how !== "finished") {
     const after = successor ?? boardAfterEnd(previous.game)
-    return after && { game: after }
+    return after && { game: after, ...byQuestion }
   }
   const finished = repository.loadHistoryDetail(previous.game.id)?.game
   return (
@@ -308,6 +315,7 @@ export function landingAfter(
       // why: a single game's settle files no rematch, so the finished board waits with the one its own Finish would; at a match's game cap there is none.
       waiting: successor ?? (finished.match ? undefined : boardAfterEnd(finished)),
       summary: { expanded: false },
+      ...byQuestion,
     }
   )
 }
