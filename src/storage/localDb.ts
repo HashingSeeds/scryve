@@ -334,13 +334,7 @@ export const localCardDb: LocalCardDb = {
   },
 
   deleteBinder(id) {
-    const db = openNativeDb()
-    const run = () => {
-      db.runSync("DELETE FROM collection_entries WHERE binder_id = ?", [id])
-      db.runSync("DELETE FROM binders WHERE id = ?", [id])
-    }
-    if (db.isInTransactionSync()) run()
-    else db.withTransactionSync(run)
+    openNativeDb().runSync("DELETE FROM binders WHERE id = ?", [id])
   },
 
   listCollectionEntries(filter = {}) {
@@ -370,9 +364,11 @@ export const localCardDb: LocalCardDb = {
       .map(hydrateCollectionEntry)
   },
 
-  getCollectionEntry(id) {
+  getCollectionEntry(id, options = {}) {
     const row = openNativeDb().getFirstSync<RawCollectionEntryRow>(
-      "SELECT * FROM collection_entries WHERE id = ? AND deleted_at IS NULL",
+      options.includeDeleted
+        ? "SELECT * FROM collection_entries WHERE id = ?"
+        : "SELECT * FROM collection_entries WHERE id = ? AND deleted_at IS NULL",
       [id],
     )
     return row ? hydrateCollectionEntry(row) : undefined

@@ -592,6 +592,12 @@ const decks = {
     catalog: "Catalog",
     pricesUpdated: "Prices synced",
     syncingPrices: "Syncing prices…",
+    // A Pro player's cards and places are uploading to or downloading from their account.
+    syncingCollection: "Syncing collection…",
+    // The collection couldn't sync with the player's account; it retries on its own.
+    collectionSyncFailed: "Collection sync failed, retrying",
+    // The account holds too many cards to sync more.
+    collectionSyncFull: "Collection too large to sync",
     // Row that opens every card the player owns, across every binder and box.
     allCards: "All cards",
     // Heading over the places cards physically sit: each binder and box, and Unsorted.

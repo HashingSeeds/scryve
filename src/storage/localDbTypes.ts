@@ -82,7 +82,10 @@ export interface LocalCardDb {
     cardId?: string
     includeDeleted?: boolean
   }): StoredCollectionEntry[]
-  getCollectionEntry(id: string): StoredCollectionEntry | undefined
+  getCollectionEntry(
+    id: string,
+    options?: { includeDeleted?: boolean },
+  ): StoredCollectionEntry | undefined
   upsertCollectionEntry(entry: StoredCollectionEntry): void
   upsertCollectionEntries(entries: readonly StoredCollectionEntry[]): void
   deleteCollectionEntry(id: string, deletedAt: number): void

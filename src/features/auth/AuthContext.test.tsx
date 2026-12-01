@@ -70,6 +70,9 @@ jest.mock("convex/react", () => ({
 jest.mock("@/features/billing/RevenueCatContext", () => ({
   RevenueCatProvider: ({ children }: { children: ReactNode }) => children,
 }))
+jest.mock("@/features/collection/CollectionSyncSession", () => ({
+  CollectionSyncSession: () => null,
+}))
 jest.mock("@/features/billing/RevenueCatSyncSession", () => ({
   RevenueCatSyncSession: () => null,
 }))

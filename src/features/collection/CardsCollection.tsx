@@ -28,6 +28,7 @@ import { LocalGameRepository } from "@/features/game/localPersistence"
 import { playSystemShortLabel, type PlaySystemId } from "@/features/game/playSystems"
 import { VISIBLE_SYSTEM_IDS } from "@/features/game/systemVisibility"
 import type { BackAction } from "@/features/game/useBackToBoard"
+import type { TxKeyPath } from "@/i18n"
 import { formatCurrency, joinParts } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
 import { catalogDb } from "@/storage/catalogDb"
@@ -58,6 +59,7 @@ import {
   type StoredBinder,
   type StoredCollectionEntry,
 } from "./collectionStore"
+import { type CollectionSyncStatus, useCollectionSyncStatus } from "./collectionSync"
 import { PrintingPickerSheet } from "./PrintingPickerSheet"
 import { addScannedCopy, changeScannedCopy } from "./scannedCopies"
 import { TradeCalculatorModal } from "./TradeCalculatorModal"
@@ -72,6 +74,12 @@ const SORTS = [
 ] as const satisfies readonly { id: SortMode; tx: string }[]
 
 const SCAN_INTO_KEY = "scryve.collection.scanInto.v1"
+
+const COLLECTION_SYNC_TEXT = {
+  syncing: "decks:collection.syncingCollection",
+  failed: "decks:collection.collectionSyncFailed",
+  limit: "decks:collection.collectionSyncFull",
+} as const satisfies Record<NonNullable<CollectionSyncStatus>, TxKeyPath>
 
 type Opened = { kind: "all" } | { kind: "place"; binderId: string | undefined }
 type Menu =
@@ -102,6 +110,7 @@ export function CardsCollection({
   const [deviceId] = useState(() => new LocalGameRepository().getDeviceId())
   const liveRevision = useCollectionRevision()
   const sync = useCatalogSync(game, true)
+  const collectionSync = useCollectionSyncStatus()
 
   const [view, setView] = useState<Opened>()
   const [selection, setSelection] = useState<ReadonlySet<string>>()
@@ -421,7 +430,7 @@ export function CardsCollection({
         testID="collection-place-all"
         name={translate("decks:collection.allCards")}
         detail={
-          totals.buylistCents > 0 || sync.syncing
+          totals.buylistCents > 0 || sync.syncing || collectionSync
             ? joinParts([
                 totals.buylistCents > 0
                   ? translate("decks:collection.buylistTotal", {
@@ -429,6 +438,7 @@ export function CardsCollection({
                     })
                   : "",
                 sync.syncing ? translate("decks:collection.syncingPrices") : "",
+                collectionSync ? translate(COLLECTION_SYNC_TEXT[collectionSync]) : "",
               ])
             : undefined
         }

@@ -5,7 +5,6 @@ import {
   buildDeck,
   createBinder,
   deckPlace,
-  deleteBinder,
   deleteBinderKeepingCards,
   listBinders,
   listCollectionEntries,
@@ -44,7 +43,7 @@ describe("collectionStore", () => {
     updateCollectionEntry(first.id, { quantity: 0 }, 400)
     expect(listCollectionEntries({ binderId: box.id })).toEqual([])
 
-    deleteBinder(box.id)
+    deleteBinderKeepingCards(box.id)
     expect(listBinders("binder")).toEqual([])
   })
 

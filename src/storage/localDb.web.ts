@@ -196,9 +196,6 @@ export const localCardDb: LocalCardDb = {
 
   deleteBinder(id) {
     deleteKey(`${BINDER_PREFIX}${id}`)
-    for (const entry of this.listCollectionEntries({ binderId: id, includeDeleted: true })) {
-      deleteKey(`${COLLECTION_PREFIX}${entry.id}`)
-    }
   },
 
   listCollectionEntries(filter = {}): StoredCollectionEntry[] {
@@ -225,12 +222,12 @@ export const localCardDb: LocalCardDb = {
     return entries.sort((left, right) => right.updatedAt - left.updatedAt)
   },
 
-  getCollectionEntry(id) {
+  getCollectionEntry(id, options = {}) {
     const raw = storage.getString(`${COLLECTION_PREFIX}${id}`)
     if (!raw) return undefined
     try {
       const entry = JSON.parse(raw) as StoredCollectionEntry
-      return entry.deletedAt === undefined ? entry : undefined
+      return options.includeDeleted || entry.deletedAt === undefined ? entry : undefined
     } catch {
       return undefined
     }
