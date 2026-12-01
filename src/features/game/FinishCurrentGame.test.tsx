@@ -102,7 +102,7 @@ describe("a successor write that fails after the settle", () => {
     expect(next).not.toHaveBeenCalled()
   })
 
-  it("retries only the wait for the match result after Finish at the game cap", () => {
+  it("at the game cap, keeps the game in play when the wait for the match result can't be written", () => {
     const game = matchBoard(MAX_GAMES_PER_MATCH)
     localGameRepository.saveActiveGame(game)
     ask()
@@ -110,10 +110,13 @@ describe("a successor write that fails after the settle", () => {
 
     fireEvent.press(screen.getByTestId("end-game-winner-0"))
     fireEvent.press(screen.getByTestId("confirm-end-game-button"))
-    expect(screen.getByTestId("question-notice-retry")).toBeTruthy()
+    expect(screen.getByText("quota")).toBeTruthy()
+    expect(localGameRepository.loadActiveGame()?.id).toBe(game.id)
+    expect(localGameRepository.loadHistoryDetail(game.id)).toBeNull()
     refused.mockRestore()
-    fireEvent.press(screen.getByTestId("question-notice-retry"))
+    fireEvent.press(screen.getByTestId("confirm-end-game-button"))
     expect(localGameRepository.loadPendingMatchEnd()).toBe(game.match!.id)
+    expect(localGameRepository.loadHistoryDetail(game.id)?.game.status).toBe("finished")
     expect(screen.getByTestId("end-match-dialog")).toBeTruthy()
   })
 

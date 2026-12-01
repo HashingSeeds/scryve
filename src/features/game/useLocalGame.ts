@@ -318,6 +318,10 @@ export function useLocalGame(
     if (!held) return true
     // why: another tab may have put its own game in the slot since the refusal, and a retry must never write over it.
     const stored = repository.loadActiveGame()
+    if (stored?.id === held.id && stored.updatedAt === held.updatedAt) {
+      unsaved.current = undefined
+      return true
+    }
     if (stored && stored.id !== held.id) {
       alertPlayer(translate("play:newGame.gameChanged"))
       return false
@@ -388,24 +392,31 @@ export function useLocalGame(
   )
 
   // why: the finished game stays on the board until the player picks the next one, which waits in storage so a relaunch finds it.
+  const holdFinished = useCallback((finished: LocalGame, following: LocalGame | undefined) => {
+    setWaiting(following)
+    setHeldSince(returnsNow.current)
+    gameRef.current = finished
+    setGame(finished)
+  }, [])
+
   const showFinished = useCallback(
     (finished: LocalGame, following: LocalGame | undefined) => {
       if (following) save(following)
-      setWaiting(following)
-      setHeldSince(returnsNow.current)
-      gameRef.current = finished
-      setGame(finished)
+      holdFinished(finished, following)
     },
-    [save],
+    [holdFinished, save],
   )
 
-  // why: the Finish current game question settles in storage, and the board shows where that leaves it (`landingAfter`).
+  // why: the Finish current game question settles in storage and saves what follows itself, so the board only shows where that leaves it (`landingAfter`).
   const land = useCallback(
     ({ game: landed, waiting: following }: Landing) => {
+      // why: the board isn't the one saving it, so until it is in storage `persist` treats it as held.
+      const held = landed.status === "active" ? landed : following
+      if (held) unsaved.current = held.id
       if (landed.status === "active") adopt(landed)
-      else showFinished(landed, following)
+      else holdFinished(landed, following)
     },
-    [adopt, showFinished],
+    [adopt, holdFinished],
   )
 
   // why: at a match's game cap there is no next board, and the match end waits in storage, so a relaunch asks again.

@@ -16,7 +16,6 @@ import {
   settleMatch,
   startGame,
   unsettledGame,
-  writeSuccessor,
 } from "./localSession"
 import type { LocalGame, LocalGameResult, MatchSeatOutcome } from "./types"
 import { MemoryStorage } from "../../../test/support/memoryStorage"
@@ -28,7 +27,7 @@ function settleAndFollow(
   repository: LocalGameRepository,
 ) {
   const settlement = settleGame(gameId, result, {}, repository)
-  if (settlement.successor) writeSuccessor(settlement.successor, repository)
+  if (settlement.successor) repository.saveActiveGame(settlement.successor)
   return settlement.previous
 }
 

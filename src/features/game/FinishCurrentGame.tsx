@@ -13,7 +13,6 @@ import {
   settleGame,
   settleMatch,
   unsettledGame,
-  writeSuccessor,
   type Landing,
   type PreviousGame,
   type Settled,
@@ -104,7 +103,7 @@ export function useFinishCurrentGame({
     const successor = answer.kind === "game" ? answer.successor : undefined
     attempt(
       after,
-      () => successor && writeSuccessor(successor, repository),
+      () => successor && repository.saveActiveGame(successor),
       () => {
         const current = unsettled()
         // why: a match game finished or discarded here leaves its match waiting, so the question moves on to End match.

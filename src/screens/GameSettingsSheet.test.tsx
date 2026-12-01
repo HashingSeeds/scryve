@@ -814,4 +814,24 @@ describe("Game settings sheet", () => {
       random.mockRestore()
     })
   })
+
+  describe("review round 5", () => {
+    it("writes a finished match game's next board once", () => {
+      const repository = new LocalGameRepository(new MemoryStorage())
+      const first = game({ match: { bestOf: 3 } })
+      repository.saveActiveGame(first)
+      const view = renderBoard(first, repository)
+      fireEvent.press(view.getByTestId("life-seat-1--1"))
+      openSheet(view)
+      const saves = jest.spyOn(repository, "saveActiveGame")
+
+      fireEvent.press(view.getByTestId("player-count-3"))
+      fireEvent.press(view.getByTestId("end-game-winner-0"))
+      fireEvent.press(view.getByTestId("confirm-end-game-button"))
+      const nextGame = saves.mock.calls.filter(([saved]) => saved.match?.gameNumber === 2)
+      expect(nextGame).toHaveLength(1)
+      expect(view.getByTestId("end-match-dialog")).toBeTruthy()
+      saves.mockRestore()
+    })
+  })
 })
