@@ -88,18 +88,33 @@ export async function limitSyncWrite(ctx: MutationCtx, user: Doc<"users">, count
     })
 }
 
-export async function requireSyncUser(ctx: QueryCtx | MutationCtx) {
+// why: a client replays queued calls after an account switch, so each names the account it was made for.
+export async function requireSyncUser(ctx: QueryCtx | MutationCtx, expectedOwnerId: string) {
   const user = await requireUser(ctx)
+  if (user.clerkUserId !== expectedOwnerId)
+    throw new ConvexError({ code: "sync_owner_changed", message: "The signed-in account changed" })
   if (!(await hasFeature(ctx, user, PREMIUM_FEATURES.proDecksLimit)))
     throw new ConvexError({ code: "pro_required", message: "Pro is required to sync" })
   return user
 }
 
-export function assertSyncRecord(record: SyncRecord) {
-  const text = Object.values(record).reduce<number>(
-    (sum, value) => sum + (typeof value === "string" ? value.length : 0),
-    0,
-  )
-  if (record.id.length < 1 || record.id.length > MAX_SYNC_ID_LENGTH || text > MAX_RECORD_TEXT)
-    throw new ConvexError({ code: "record_too_large", message: "A synced record is too large" })
+function invalidBatch(message: string) {
+  return new ConvexError({ code: "invalid_sync_batch", message })
+}
+
+// why: unique ids let push decide every record before writing any, and a NaN or Infinity `updatedAt` would win or lose every later write.
+export function assertSyncBatch(records: readonly SyncRecord[]) {
+  if (records.length < 1 || records.length > MAX_SYNC_BATCH)
+    throw invalidBatch(`Send 1–${MAX_SYNC_BATCH} records per batch`)
+  const keys = new Set(records.map((record) => `${record.type}:${record.id}`))
+  if (keys.size !== records.length) throw invalidBatch("A batch may hold each record once")
+  for (const record of records) {
+    const text = Object.values(record).reduce<number>(
+      (sum, value) => sum + (typeof value === "string" ? value.length : 0),
+      0,
+    )
+    if (record.id.length < 1 || record.id.length > MAX_SYNC_ID_LENGTH || text > MAX_RECORD_TEXT)
+      throw invalidBatch("A synced record is too large")
+    if (!Number.isFinite(record.updatedAt)) throw invalidBatch("A synced record has no valid time")
+  }
 }
