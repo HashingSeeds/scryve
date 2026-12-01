@@ -454,6 +454,12 @@ export default {
     setLockClear: "Retirer la limite d’extension",
     notInLockedSet: "{{card}} n’est pas dans {{set}}.",
     changePrinting: "Impression",
+    where: "Emplacement",
+    boxOnly: "Boîte uniquement",
+    addToSection: "+ {{section}}",
+    slot: "{{section}} {{nth}} sur {{of}}",
+    extra: "En plus",
+    extras: "Exemplaires en plus",
     finish: {
       nonfoil: "Non foil",
       foil: "Foil",

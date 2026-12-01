@@ -13,7 +13,11 @@ import { SectionHeader, TrailingNumber } from "@/components/NumberLane"
 import { Text } from "@/components/Text"
 import { TextAction } from "@/components/TextAction"
 import { TextField } from "@/components/TextField"
-import { CardScanner, type ScannedPrintingPayload } from "@/features/decks/CardScanner"
+import {
+  CardScanner,
+  type ScannedPrintingPayload,
+  type ScannedPrintingUpdate,
+} from "@/features/decks/CardScanner"
 import {
   CardSearch,
   type CardSearchCollection,
@@ -27,7 +31,6 @@ import type { BackAction } from "@/features/game/useBackToBoard"
 import { formatCurrency, joinParts } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
 import { catalogDb } from "@/storage/catalogDb"
-import { localCardDb } from "@/storage/localDb"
 import { useAppTheme } from "@/theme/context"
 import type { ThemedStyle } from "@/theme/types"
 import { storage } from "@/utils/storage"
@@ -56,8 +59,9 @@ import {
   type StoredCollectionEntry,
 } from "./collectionStore"
 import { PrintingPickerSheet } from "./PrintingPickerSheet"
+import { addScannedCopy, changeScannedCopy } from "./scannedCopies"
 import { TradeCalculatorModal } from "./TradeCalculatorModal"
-import type { CardCondition, CardFinish } from "../../../convex/lib/cardPricing"
+import type { CardCondition } from "../../../convex/lib/cardPricing"
 
 type SortMode = "value" | "valueLow" | "name" | "recent"
 const SORTS = [
@@ -226,81 +230,12 @@ export function CardsCollection({
   }
 
   function scanIntoPlace(scan: ScannedPrintingPayload) {
-    const printing = scan.printingId
-      ? catalogDb.getPrinting(game, scan.printingId)
-      : catalogDb.findPrintingsByName(game, normalizePrintingName(scan.name))[0]
-    const saved = addCollectionCard({
-      game,
-      cardId: printing?.cardId ?? scan.cardId ?? `name:${normalizePrintingName(scan.name)}`,
-      printingId:
-        printing?.printingId ?? scan.printingId ?? `scan:${normalizePrintingName(scan.name)}`,
-      name: printing?.name ?? scan.name,
-      setCode: printing?.setCode ?? scan.setCode ?? "",
-      collectorNumber: printing?.collectorNumber ?? scan.collectorNumber ?? "",
-      finish: scan.finish,
-      condition: scan.condition,
-      language: scan.language,
-      binderId: into?.id,
-      imageUrl: printing?.imageUrl ?? scan.imageUrl,
-      smallImageUrl: printing?.smallImageUrl ?? scan.imageUrl,
-    })
-    scanEntryIdByScanId.current.set(scan.id, saved.id)
+    scanEntryIdByScanId.current.set(scan.id, addScannedCopy(game, scan, into?.id))
   }
 
-  function updateScannedPrinting(
-    scanId: number,
-    update: {
-      name: string
-      printingId: string
-      setCode: string
-      collectorNumber: string
-      finish: CardFinish
-      condition: CardCondition
-      language?: string
-      imageUrl?: string
-      smallImageUrl?: string
-    },
-  ) {
+  function updateScannedPrinting(scanId: number, update: ScannedPrintingUpdate) {
     const entryId = scanEntryIdByScanId.current.get(scanId)
-    const current = entryId ? getCollectionEntry(entryId) : undefined
-    if (!current) return false
-    const printing = catalogDb.getPrinting(game, update.printingId)
-    const nextCardId = printing?.cardId ?? current.cardId
-    let nextId: string | undefined
-    localCardDb.transaction(() => {
-      if (current.quantity > 1) {
-        updateCollectionEntry(current.id, { quantity: current.quantity - 1 })
-        const split = addCollectionCard({
-          game,
-          cardId: nextCardId,
-          printingId: update.printingId,
-          name: printing?.name ?? update.name,
-          setCode: update.setCode,
-          collectorNumber: update.collectorNumber,
-          finish: update.finish,
-          condition: update.condition,
-          language: update.language ?? current.language,
-          quantity: 1,
-          binderId: current.binderId,
-          imageUrl: update.imageUrl ?? printing?.imageUrl ?? current.imageUrl,
-          smallImageUrl: update.smallImageUrl ?? printing?.smallImageUrl ?? current.smallImageUrl,
-        })
-        nextId = split.id
-      } else {
-        const updated = updateCollectionEntry(current.id, {
-          cardId: nextCardId,
-          printingId: update.printingId,
-          setCode: update.setCode,
-          collectorNumber: update.collectorNumber,
-          finish: update.finish,
-          condition: update.condition,
-          ...(update.language ? { language: update.language } : {}),
-          imageUrl: update.imageUrl ?? printing?.imageUrl ?? current.imageUrl,
-          smallImageUrl: update.smallImageUrl ?? printing?.smallImageUrl ?? current.smallImageUrl,
-        })
-        nextId = updated?.id
-      }
-    })
+    const nextId = entryId ? changeScannedCopy(game, entryId, update) : undefined
     if (nextId) scanEntryIdByScanId.current.set(scanId, nextId)
     return Boolean(nextId)
   }

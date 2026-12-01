@@ -1,5 +1,5 @@
 import { StyleSheet, TouchableOpacity, View } from "react-native"
-import type { ViewStyle } from "react-native"
+import type { TextStyle, ViewStyle } from "react-native"
 
 import { ChoiceButton } from "@/components/ChoiceButton"
 import { Icon } from "@/components/Icon"
@@ -10,9 +10,11 @@ import { useAppTheme } from "@/theme/context"
 import { radius } from "@/theme/radius"
 import type { ThemedStyle } from "@/theme/types"
 
+import type { DeckScanSlot } from "./deckScanSlot"
 import type { CardCondition, CardFinish } from "../../../convex/lib/cardPricing"
 
 export const CAMERA_BACKING = "rgba(0,0,0,0.62)"
+export const CAMERA_WARN = "#DDA28E"
 const ON_CAMERA = "#FFFFFF"
 const ON_CAMERA_DIM = "rgba(255,255,255,0.72)"
 const CAMERA_HAIRLINE = "rgba(255,255,255,0.16)"
@@ -32,11 +34,22 @@ export const SCAN_LANGUAGES = [
   "zht",
 ] as const
 
+export type ScanDeck = {
+  sections: readonly { id: string; label: string }[]
+  extras: readonly string[]
+  extra: string | undefined
+  onExtra: (section: string | undefined) => void
+  moveExtra: (
+    scanId: number,
+    section: string | undefined,
+  ) => DeckScanSlot | { error: string } | undefined
+}
+
 export type ScanBarItem = {
   key: string
   label: string
   accessibilityLabel?: string
-  tone?: "dim" | "tint"
+  tone?: "dim" | "tint" | "warn"
   onPress?: () => void
 }
 
@@ -62,9 +75,11 @@ export function LastCardBar({ items }: { items: readonly ScanBarItem[] }) {
               color:
                 item.tone === "tint"
                   ? theme.colors.tint
-                  : item.tone === "dim"
-                    ? ON_CAMERA_DIM
-                    : ON_CAMERA,
+                  : item.tone === "warn"
+                    ? CAMERA_WARN
+                    : item.tone === "dim"
+                      ? ON_CAMERA_DIM
+                      : ON_CAMERA,
             }}
             text={item.label}
           />
@@ -113,6 +128,7 @@ export function ScanRail({
 
 export function NewScanDefaults({
   choosesCopy,
+  deck,
   finish,
   condition,
   setLock,
@@ -121,6 +137,7 @@ export function NewScanDefaults({
   onSetLock,
 }: {
   choosesCopy: boolean
+  deck?: Pick<ScanDeck, "sections" | "extras" | "extra" | "onExtra">
   finish: CardFinish
   condition: CardCondition
   setLock: string
@@ -159,6 +176,25 @@ export function NewScanDefaults({
             ))}
           </View>
         </>
+      ) : null}
+      {deck ? (
+        <View style={themed($choices)}>
+          <Text size="sm" tone="dim" style={$choiceLabel} tx="decks:cardScan.extras" />
+          {[undefined, ...deck.extras].map((id) => (
+            <ChoiceButton
+              key={id ?? "box"}
+              testID={`card-scan-extra-${id ?? "box"}`}
+              compact
+              text={
+                id
+                  ? deck.sections.find((section) => section.id === id)?.label
+                  : translate("decks:cardScan.boxOnly")
+              }
+              selected={deck.extra === id}
+              onPress={() => deck.onExtra(id)}
+            />
+          ))}
+        </View>
       ) : null}
       <View style={themed($choices)}>
         <ChoiceButton
@@ -238,5 +274,7 @@ export const $scanSheet: ThemedStyle<ViewStyle> = ({ spacing }) => ({ gap: spaci
 const $choices: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   flexDirection: "row",
   flexWrap: "wrap",
+  alignItems: "center",
   gap: spacing.xs,
 })
+const $choiceLabel: TextStyle = { marginEnd: 4 }

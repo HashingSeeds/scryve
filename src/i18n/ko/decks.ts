@@ -418,6 +418,12 @@ export default {
     setLockClear: "세트 고정 해제",
     notInLockedSet: "{{card}}은(는) {{set}}에 없습니다.",
     changePrinting: "인쇄본",
+    where: "위치",
+    boxOnly: "박스에만",
+    addToSection: "+ {{section}}",
+    slot: "{{section}} {{of}}장 중 {{nth}}번째",
+    extra: "추가분",
+    extras: "추가분",
     finish: {
       nonfoil: "논포일",
       foil: "포일",

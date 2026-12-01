@@ -424,6 +424,12 @@ export default {
     setLockClear: "सेट लॉक हटाएँ",
     notInLockedSet: "{{card}} {{set}} में नहीं है।",
     changePrinting: "प्रिंटिंग",
+    where: "कहाँ",
+    boxOnly: "सिर्फ़ बॉक्स",
+    addToSection: "+ {{section}}",
+    slot: "{{section}} {{of}} में से {{nth}}",
+    extra: "एक्स्ट्रा",
+    extras: "एक्स्ट्रा कॉपी",
     finish: {
       nonfoil: "नॉनफ़ॉइल",
       foil: "Foil",

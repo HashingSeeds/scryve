@@ -9,6 +9,7 @@ type SearchCard = GuestDeckPayload["cards"][number]
 export type DeckSearchHost = {
   game: string
   format: string
+  deckKey?: string
   onAdd: (card: SearchCard) => string | undefined
   onRemove: (card: SearchCard) => void
   onReplace?: (previous: SearchCard, next: SearchCard) => string | undefined
