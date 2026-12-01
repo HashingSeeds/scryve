@@ -6,6 +6,7 @@ import { Image } from "expo-image"
 
 import { AlertNote } from "@/components/AlertNote"
 import { Button } from "@/components/Button"
+import { EmptyState } from "@/components/EmptyState"
 import { Text } from "@/components/Text"
 import { TextField } from "@/components/TextField"
 import type { CloudAccess } from "@/features/auth/CloudScreen"
@@ -47,7 +48,7 @@ export function EventPageScreen({
   onRemoveCover,
 }: {
   access: CloudAccess
-  settings: EventPageSettings | undefined
+  settings: EventPageSettings | null | undefined
   linkFor: (slug: string) => string | null
   onBack: () => void
   onSave: (details: EventPageDetails) => Promise<void>
@@ -101,6 +102,18 @@ export function EventPageScreen({
         setError(translate("events:failed"))
     }
   }
+
+  if (settings === null)
+    return (
+      <EventFrame title={translate("events:page.title")} access={access} onBack={onBack}>
+        <EmptyState
+          imageSource={null}
+          heading={translate("events:notFound")}
+          buttonTx="common:back"
+          buttonOnPress={onBack}
+        />
+      </EventFrame>
+    )
 
   return (
     <EventFrame
@@ -168,7 +181,9 @@ export function EventPageScreen({
           <StartsAtField
             label={translate("events:page.startsAt")}
             value={new Date(details.startsAt)}
-            onChange={(date) => setStartsAt(date.getTime())}
+            onChange={(date) =>
+              setStartsAt(date.getTime() === settings.startsAt ? undefined : date.getTime())
+            }
           />
           <TextField
             testID="event-venue-input"

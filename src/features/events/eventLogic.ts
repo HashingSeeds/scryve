@@ -23,6 +23,7 @@ import {
 } from "../../../convex/lib/events/commands"
 import type { TableResult } from "../../../convex/lib/events/model"
 import { eventRules, type Tiebreaker } from "../../../convex/lib/events/rules"
+import { MAX_COVER_MEGABYTES } from "../../../convex/lib/policy"
 
 type EventSummary = Pick<
   EventView,
@@ -185,7 +186,6 @@ export const percent = (value: number) =>
 
 // why: matches MAX_OPEN_EVENTS in convex/events.ts, which the server error reports only as text.
 const MAX_OPEN_EVENTS = 5
-const MAX_COVER_MEGABYTES = 5
 
 const ERROR_TEXT: Record<EventErrorCode | "rate_limited", () => string> = {
   name_rejected: () => translate("events:errors.nameRejected"),

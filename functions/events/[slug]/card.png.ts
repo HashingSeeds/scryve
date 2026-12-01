@@ -127,6 +127,11 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env, params, w
     )
   // why: a photo resvg can't decode would fail the whole card, so it falls back to the plain one.
   const response = await render(cover).catch(() => render([]))
+  // why: a cover fetch that failed may work on the next request, so that card isn't cached.
+  if (page.coverUrl && !photo) {
+    response.headers.set("cache-control", "no-store")
+    return response
+  }
   response.headers.set("cache-control", "public, max-age=86400")
   waitUntil(caches.default.put(key, response.clone()))
   return response

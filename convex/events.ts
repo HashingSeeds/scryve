@@ -35,6 +35,8 @@ import {
   assertEventName,
   assertGameName,
   assertManualCodeCandidates,
+  isCoverPhoto,
+  MAX_COVER_MEGABYTES,
   MAX_EVENT_ABOUT_LENGTH,
   MAX_VENUE_LENGTH,
   normalizeManualCode,
@@ -495,8 +497,6 @@ export const remove = mutation({
 
 const SLUG_ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789"
 const SLUG_LENGTH = 10
-const MAX_COVER_BYTES = 5 * 1024 * 1024
-const COVER_TYPES = ["image/jpeg", "image/png"]
 
 async function ensureSlug(ctx: MutationCtx, event: Doc<"events">) {
   if (event.slug) return event.slug
@@ -524,7 +524,7 @@ export const updatePage = mutation({
   handler: async (ctx, args) => {
     const event = await loadEvent(ctx, args.eventId)
     await requireOrganizer(ctx, event)
-    if (!Number.isFinite(args.startsAt)) throw new Error("Choose a start time")
+    if (Number.isNaN(new Date(args.startsAt).getTime())) throw new Error("Choose a start time")
     const timeZone = args.timeZone ?? event.timeZone
     if (!timeZone || !isTimeZone(timeZone)) throw new Error("Unknown time zone")
     await ctx.db.patch(event._id, {
@@ -553,8 +553,11 @@ export const setCover = mutation({
     await requireOrganizer(ctx, event)
     if (args.coverId) {
       const file = await ctx.db.system.get("_storage", args.coverId)
-      if (!file || !COVER_TYPES.includes(file.contentType ?? "") || file.size > MAX_COVER_BYTES)
-        throw eventError("cover_rejected", "Choose a JPEG or PNG photo under 5 MB")
+      if (!file || !isCoverPhoto({ type: file.contentType, size: file.size }))
+        throw eventError(
+          "cover_rejected",
+          `Choose a JPEG or PNG photo under ${MAX_COVER_MEGABYTES} MB`,
+        )
     }
     const coverId = args.coverId
     if (coverId) {

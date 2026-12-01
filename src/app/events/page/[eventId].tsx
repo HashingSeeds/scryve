@@ -1,5 +1,5 @@
 import { Redirect, router, useLocalSearchParams } from "expo-router"
-import { useMutation, useQuery } from "convex/react"
+import { useConvexAuth, useMutation, useQuery } from "convex/react"
 
 import { CloudScreen, type CloudAccess } from "@/features/auth/CloudScreen"
 import { readPublicCloudConfig } from "@/features/auth/config"
@@ -8,9 +8,13 @@ import { EventPageScreen, eventPageUrl } from "@/features/events/page/EventPageS
 
 import { api } from "../../../../convex/_generated/api"
 import type { Id } from "../../../../convex/_generated/dataModel"
+import { eventError } from "../../../../convex/lib/events/commands"
+import { isCoverPhoto } from "../../../../convex/lib/policy"
 
 function EventPage({ access, eventId }: { access: CloudAccess; eventId: Id<"events"> }) {
-  const settings = useQuery(api.events.pageSettings, { eventId })
+  // why: pageSettings is null for anyone but the organizer, so it waits for sign-in; null after that means the event is gone.
+  const { isAuthenticated } = useConvexAuth()
+  const settings = useQuery(api.events.pageSettings, isAuthenticated ? { eventId } : "skip")
   const updatePage = useMutation(api.events.updatePage)
   const coverUploadUrl = useMutation(api.events.coverUploadUrl)
   const setCover = useMutation(api.events.setCover)
@@ -18,7 +22,7 @@ function EventPage({ access, eventId }: { access: CloudAccess; eventId: Id<"even
   return (
     <EventPageScreen
       access={access}
-      settings={settings ?? undefined}
+      settings={settings}
       linkFor={(slug) => (cloud.configured ? eventPageUrl(cloud.value.inviteOrigin, slug) : null)}
       onBack={() => router.back()}
       onSave={async (details) => {
@@ -27,6 +31,8 @@ function EventPage({ access, eventId }: { access: CloudAccess; eventId: Id<"even
       onChooseCover={async () => {
         const photo = await pickCoverPhoto()
         if (!photo) return
+        if (!isCoverPhoto({ type: photo.type, size: photo.body.size }))
+          throw eventError("cover_rejected", "Cover rejected before upload")
         const uploaded = await fetch(await coverUploadUrl({ eventId }), {
           method: "POST",
           headers: { "Content-Type": photo.type },

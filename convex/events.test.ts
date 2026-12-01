@@ -246,6 +246,9 @@ describe("events", () => {
     await expect(organizer.mutation(api.events.updatePage, withoutZone)).rejects.toThrow(
       "Unknown time zone",
     )
+    await expect(
+      organizer.mutation(api.events.updatePage, { ...details, startsAt: 1e16 }),
+    ).rejects.toThrow("Choose a start time")
     const slug = await organizer.mutation(api.events.updatePage, details)
     expect(await organizer.mutation(api.events.updatePage, { ...withoutZone, about: "" })).toBe(
       slug,
