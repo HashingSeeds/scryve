@@ -1,4 +1,4 @@
-import { framedRowsFromCardTop } from "./cardTextLayout"
+import { framedRowsFromCardTop, outlinedCardInView } from "./cardTextLayout"
 
 const framing = {
   view: { width: 400, height: 600 },
@@ -78,5 +78,43 @@ describe("framedRowsFromCardTop", () => {
       ],
     }
     expect(framedRowsFromCardTop(photo, framing)).toEqual([["Escape Tunnel"]])
+  })
+})
+
+describe("outlinedCardInView", () => {
+  it("places an upright outline in view coordinates", () => {
+    const photo = {
+      width: 1000,
+      height: 2000,
+      lines: [],
+      cardCorners: [
+        { x: 300, y: 600 },
+        { x: 700, y: 600 },
+        { x: 700, y: 1160 },
+        { x: 300, y: 1160 },
+      ],
+    }
+    expect(outlinedCardInView(photo, { width: 500, height: 1000 })).toMatchObject({
+      x: 150,
+      y: 300,
+      width: 200,
+      height: 280,
+    })
+    expect(outlinedCardInView(photo, { width: 500, height: 1000 })?.rotation).toBeCloseTo(0)
+  })
+
+  it("reads a card turned clockwise as a positive tilt", () => {
+    const turn = (10 * Math.PI) / 180
+    const corner = (x: number, y: number) => ({
+      x: 500 + x * Math.cos(turn) - y * Math.sin(turn),
+      y: 1000 + x * Math.sin(turn) + y * Math.cos(turn),
+    })
+    const photo = {
+      width: 1000,
+      height: 2000,
+      lines: [],
+      cardCorners: [corner(-200, -280), corner(200, -280), corner(200, 280), corner(-200, 280)],
+    }
+    expect(outlinedCardInView(photo, { width: 1000, height: 2000 })?.rotation).toBeCloseTo(10)
   })
 })

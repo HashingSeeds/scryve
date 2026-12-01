@@ -108,3 +108,36 @@ export function framedLineObjectsFromCardBottom(
 export function framedLinesFromCardBottom(photo: CardPhotoText, framing: ScanFraming): string[] {
   return framedLineObjectsFromCardBottom(photo, framing).map((line) => line.text)
 }
+
+export function outlinedCardInView(photo: CardPhotoText, view: Size) {
+  const corners = photo.cardCorners
+  if (corners?.length !== 4 || photo.width > photo.height !== view.width > view.height)
+    return undefined
+  const scale = Math.max(view.width / photo.width, view.height / photo.height)
+  const points = corners.map(({ x, y }) => ({
+    x: view.width / 2 + (x - photo.width / 2) * scale,
+    y: view.height / 2 + (y - photo.height / 2) * scale,
+  }))
+  const edges = points.map((point, index) => {
+    const next = points[(index + 1) % 4] ?? point
+    return { dx: next.x - point.x, dy: next.y - point.y }
+  })
+  const lengths = edges.map(({ dx, dy }) => Math.hypot(dx, dy))
+  const [a = 0, b = 0, c = 0, d = 0] = lengths
+  const longFirst = a + c >= b + d
+  const long = edges[longFirst ? 0 : 1] ?? { dx: 0, dy: 1 }
+  const tilt = (Math.atan2(-long.dx, long.dy) * 180) / Math.PI
+  const height = longFirst ? (a + c) / 2 : (b + d) / 2
+  const width = longFirst ? (b + d) / 2 : (a + c) / 2
+  const center = {
+    x: points.reduce((sum, point) => sum + point.x, 0) / 4,
+    y: points.reduce((sum, point) => sum + point.y, 0) / 4,
+  }
+  return {
+    x: center.x - width / 2,
+    y: center.y - height / 2,
+    width,
+    height,
+    rotation: tilt > 90 ? tilt - 180 : tilt <= -90 ? tilt + 180 : tilt,
+  }
+}

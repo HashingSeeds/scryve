@@ -54,6 +54,7 @@ import { CardScanStats } from "./CardScanStats"
 import {
   framedLineObjectsFromCardBottom,
   framedRowsFromCardTop,
+  outlinedCardInView,
   type ScanFraming,
 } from "./cardTextLayout"
 import { SCAN_FLIGHT_MS, ScanFlight } from "./ScanFlight"
@@ -324,7 +325,13 @@ export function CardScanner({
   const { width: screenWidth, fontScale } = useWindowDimensions()
   const reducedMotion = useReducedMotion()
   const [readoutRect, setReadoutRect] = useState<LayoutRectangle>()
-  const [flight, setFlight] = useState<{ id: number; name: string; imageUrl?: string }>()
+  const [flight, setFlight] = useState<{
+    id: number
+    name: string
+    imageUrl?: string
+    from?: ReturnType<typeof outlinedCardInView>
+  }>()
+  const outlinedCard = useRef<ReturnType<typeof outlinedCardInView>>(undefined)
   const flash = useSharedValue(0)
   const tint = theme.colors.tint
   const flashingFrame = useAnimatedStyle(() => ({
@@ -485,7 +492,12 @@ export function CardScanner({
       withSequence(withTiming(1, { duration: 0 }), withTiming(0, { duration: FRAME_FLASH_MS })),
     )
     if (reducedMotion !== false) return
-    setFlight({ id: card.id, name: card.name, imageUrl: card.imageUrl })
+    setFlight({
+      id: card.id,
+      name: card.name,
+      imageUrl: card.imageUrl,
+      from: outlinedCard.current,
+    })
     setTimeout(
       () => setFlight((current) => (current?.id === card.id ? undefined : current)),
       SCAN_FLIGHT_MS,
@@ -667,6 +679,7 @@ export function CardScanner({
       blankFrames.current = 0
     }
     const framing = { view: view.current, frame }
+    outlinedCard.current = outlinedCardInView(photo, view.current)
     const rowsFromCardTop = framedRowsFromCardTop(photo, framing)
     const match = nameIndex ? nameFromCardTop(nameIndex, rowsFromCardTop) : undefined
     const readLastFrame = lastFrameName.current
@@ -1259,7 +1272,7 @@ export function CardScanner({
                 game={game}
                 name={flight.name}
                 imageUrl={flight.imageUrl}
-                from={frame}
+                from={flight.from ?? frame}
                 to={{
                   x: readoutRect.x + READOUT_PADDING,
                   y: readoutRect.y + (readoutRect.height - READOUT_IMAGE.height) / 2,

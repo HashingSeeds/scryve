@@ -33,6 +33,7 @@ jest.mock("../../../modules/card-text-reader", () => ({
 }))
 jest.mock("./cardTextLayout", () => ({
   framedRowsFromCardTop: (photo: CardPhotoText) => photo.lines.map((line) => [line.text]),
+  outlinedCardInView: () => undefined,
   framedLineObjectsFromCardBottom: (photo: CardPhotoText) => photo.lines.slice(1),
   framedLinesFromCardBottom: (photo: CardPhotoText) =>
     photo.lines.slice(1).map((line) => line.text),
