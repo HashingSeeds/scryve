@@ -65,19 +65,19 @@ export function LastCardBar({ items }: { items: readonly ScanBarItem[] }) {
 }
 
 export function ScanRail({
-  top,
+  frame,
   torch,
   onTorch,
   onSettings,
 }: {
-  top: number
+  frame: { x: number; y: number }
   torch: boolean
   onTorch: () => void
   onSettings: () => void
 }) {
   const { theme } = useAppTheme()
   return (
-    <View style={[$rail, { top }]}>
+    <View style={[$rail, { top: frame.y, end: Math.max(0, (frame.x - RAIL_WIDTH) / 2) }]}>
       <TouchableOpacity
         testID="card-scan-torch"
         accessibilityRole="button"
@@ -232,10 +232,10 @@ const $segmentDivider: ViewStyle = {
   borderStartWidth: StyleSheet.hairlineWidth,
   borderStartColor: CAMERA_HAIRLINE,
 }
+const RAIL_WIDTH = 40
 const $rail: ViewStyle = {
   position: "absolute",
-  end: 6,
-  width: 44,
+  width: RAIL_WIDTH,
   borderRadius: radius.lg,
   backgroundColor: CAMERA_BACKING,
 }

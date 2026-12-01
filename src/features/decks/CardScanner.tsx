@@ -15,6 +15,7 @@ import * as ScreenOrientation from "expo-screen-orientation"
 import { useMMKVString } from "react-native-mmkv"
 import Animated, {
   interpolateColor,
+  ReduceMotion,
   useAnimatedStyle,
   useSharedValue,
   withSequence,
@@ -505,8 +506,13 @@ export function CardScanner({
 
   // why: the haptic alone is easy to miss, so the frame flashes and the card flies into the readout.
   function confirm(card: ScannedCard) {
+    // why: Reduce Motion skips timings, which would drop the flash; a color change is not motion.
     flash.set(
-      withSequence(withTiming(1, { duration: 0 }), withTiming(0, { duration: FRAME_FLASH_MS })),
+      withSequence(
+        ReduceMotion.Never,
+        withTiming(1, { duration: 0, reduceMotion: ReduceMotion.Never }),
+        withTiming(0, { duration: FRAME_FLASH_MS, reduceMotion: ReduceMotion.Never }),
+      ),
     )
     if (reducedMotion !== false) return
     setFlight({
@@ -1311,7 +1317,7 @@ export function CardScanner({
             </Pressable>
             {showPrereleaseHud && frame ? (
               <ScanRail
-                top={frame.y}
+                frame={frame}
                 torch={torch}
                 onTorch={() => setTorch((on) => !on)}
                 onSettings={() => setSettingsSheet("defaults")}
