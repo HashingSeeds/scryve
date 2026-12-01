@@ -14,7 +14,7 @@ export interface CardDetailUpsert {
   accessedAt: number
 }
 
-export type BinderKind = "binder" | "scan_session" | "trade_list" | "want_list"
+export type BinderKind = "binder" | "trade_list" | "want_list"
 
 export interface StoredBinder {
   id: string
