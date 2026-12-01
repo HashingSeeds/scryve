@@ -18,6 +18,7 @@ describe("MTG printings and prices sync", () => {
         tcgplayer_id: 504123,
         digital: false,
         layout: "normal",
+        artist: "Mike Bierek",
         image_uris: { normal: "https://cards.scryfall.io/normal/front/1/2/scry-sol-1.jpg" },
         prices: { usd: "1.99", usd_foil: "4.50", eur: "1.25" },
       }),
@@ -156,6 +157,7 @@ describe("MTG printings and prices sync", () => {
         tcgplayerId: 504123,
         imageUrl: "https://cards.scryfall.io/normal/front/1/2/scry-sol-1.jpg",
         smallImageUrl: "https://cards.scryfall.io/small/front/1/2/scry-sol-1.jpg",
+        artist: "Mike Bierek",
       },
     ])
     expect(decodeMtgPricesPack(pricesRaw).prices.slice(0, 1)).toEqual([

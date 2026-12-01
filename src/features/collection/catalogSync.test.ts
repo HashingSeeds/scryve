@@ -7,7 +7,9 @@ import {
   catalogPricesAsOf,
   catalogSplitCardIds,
   lookupPrintingPrice,
+  artistOnCardBottom,
   resolveScannedPrinting,
+  scanHintForCard,
   syncCatalogPrintingsAndPrices,
 } from "./catalogSync"
 import { encodeFinishes, encodeRarity } from "../../../convex/lib/cardPricing"
@@ -215,6 +217,115 @@ describe("catalogSync", () => {
       collectorNumber: "2",
     })
     expect(resolved.printing?.printingId).toBe("fdn-0002")
+  })
+
+  describe("old frames, which print no set code", () => {
+    const swamp = (setCode: string, collectorNumber: string, artist: string) => ({
+      game: "mtg",
+      printingId: `${setCode}-${collectorNumber}`,
+      cardId: "ora-swamp",
+      name: "Swamp",
+      nameNormalized: "swamp",
+      setCode,
+      collectorNumber,
+      finishes: ["nonfoil"],
+      artist,
+    })
+    beforeEach(() => {
+      catalogDb.replacePrintings(
+        "mtg",
+        [
+          swamp("10e", "372", "Dan Frazier"),
+          swamp("mbs", "150", "Lars Grant-West"),
+          swamp("som", "238", "Lars Grant-West"),
+          swamp("zen", "238", "Jung Park"),
+          swamp("zen", "239", "Jung Park"),
+          swamp("ust", "214", "John Avon"),
+          swamp("unh", "138", "John Avon"),
+        ],
+        "v1",
+      )
+    })
+
+    it("pick the printing whose artist the scan read, even clipped or split", () => {
+      // why: these are reads the iPhone 12 mini made of a 2011 Swamp, whose "150/155" never read.
+      for (const lines of [
+        ["Lars | Grant-Wes"],
+        ["-Lars Grant-Wes", "2011 Wuards of the Coast LLC"],
+      ]) {
+        const hint = scanHintForCard("mtg", "Swamp", lines)
+        expect(hint.artist).toBe("Lars Grant-West")
+        expect(resolveScannedPrinting("mtg", "Swamp", hint).printing?.artist).toBe(
+          "Lars Grant-West",
+        )
+      }
+    })
+
+    it("let a collector number read with the artist win over the artist alone", () => {
+      const hint = { collectorNumber: "239", artist: "Lars Grant-West" }
+      expect(resolveScannedPrinting("mtg", "Swamp", hint).printing?.printingId).toBe("zen-239")
+    })
+
+    it("let the artist read win over the finish setting", () => {
+      catalogDb.replacePrintings(
+        "mtg",
+        [
+          swamp("10e", "372", "Dan Frazier"),
+          { ...swamp("p08", "1", "Brian Despain"), finishes: ["foil"] },
+        ],
+        "v1",
+      )
+      const hint = { artist: "Brian Despain" }
+      expect(
+        resolveScannedPrinting("mtg", "Swamp", hint, { finish: "nonfoil" }).printing?.printingId,
+      ).toBe("p08-1")
+    })
+
+    it("take a foil listed with a starred number when the card prints it plain", () => {
+      catalogDb.replacePrintings(
+        "mtg",
+        [
+          swamp("10e", "64", "Dan Frazier"),
+          { ...swamp("10e", "64★", "Dan Frazier"), finishes: ["foil"] },
+        ],
+        "v1",
+      )
+      const resolved = resolveScannedPrinting(
+        "mtg",
+        "Swamp",
+        { collectorNumber: "64" },
+        { setLock: "10e", finish: "foil" },
+      )
+      expect(resolved.printing?.collectorNumber).toBe("64★")
+      const read = resolveScannedPrinting(
+        "mtg",
+        "Swamp",
+        { setCode: "10e", collectorNumber: "64" },
+        { finish: "foil" },
+      )
+      expect(read.printing?.collectorNumber).toBe("64★")
+    })
+
+    it("read a whole credit over the shared credit it starts", () => {
+      const printings = ["Ron Spears", "Ron Spears & Post Malone"].map((artist) =>
+        swamp("plst", "1", artist),
+      )
+      expect(artistOnCardBottom(printings, ["Illus. Ron Spears"])).toBe("Ron Spears")
+    })
+
+    it("read no artist from a few letters", () => {
+      expect(scanHintForCard("mtg", "Swamp", ["Lars G"]).artist).toBeUndefined()
+      expect(scanHintForCard("mtg", "Swamp", ["John"]).artist).toBeUndefined()
+      expect(resolveScannedPrinting("mtg", "Swamp", {}).printing?.setCode).toBe("10e")
+    })
+
+    it("leave the artist out once a set code reads", () => {
+      expect(scanHintForCard("mtg", "Swamp", ["238/249 L", "ZEN • EN Lars Grant-West"])).toEqual({
+        setCode: "zen",
+        collectorNumber: "238",
+        language: "en",
+      })
+    })
   })
 
   it("prefers a printing supporting the requested finish and normalizes unsupported finishes", () => {

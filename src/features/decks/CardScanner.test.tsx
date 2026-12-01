@@ -925,12 +925,18 @@ test("frames that arrive while a read is pending are skipped, so only the newest
 })
 
 function solRingPrintings(
-  ...printings: { id: string; set: string; number: string; finishes?: string[] }[]
+  ...printings: {
+    id: string
+    set: string
+    number: string
+    finishes?: string[]
+    artist?: string
+  }[]
 ) {
   catalogDb.clearAll()
   catalogDb.replacePrintings(
     "mtg",
-    printings.map(({ id, set, number, finishes = ["nonfoil", "foil"] }) => ({
+    printings.map(({ id, set, number, finishes = ["nonfoil", "foil"], artist }) => ({
       game: "mtg",
       printingId: id,
       cardId: "ora-sol",
@@ -941,6 +947,7 @@ function solRingPrintings(
       collectorNumber: number,
       rarity: "uncommon",
       finishes,
+      artist,
     })),
     "v1",
   )
@@ -1006,6 +1013,112 @@ test("a set-only read keeps refining until a collector number pins the printing"
   expect(onUpdatePrinting).toHaveBeenLastCalledWith(
     expect.any(Number),
     expect.objectContaining({ printingId: "tmc-sol-ext" }),
+  )
+  catalogDb.clearAll()
+})
+
+test("an old frame's artist line, read after the card was added, refines the printing", async () => {
+  solRingPrintings(
+    { id: "cmm-sol", set: "cmm", number: "410", artist: "Mike Bierek" },
+    { id: "m10-sol", set: "m10", number: "216", artist: "Mark Tedin" },
+  )
+  const { onScanPrinting, onUpdatePrinting } = renderPrintingScanner()
+  collectorFrame("TM & © 1993-2009")
+  collectorFrame("TM & © 1993-2009")
+  expect(onScanPrinting).toHaveBeenLastCalledWith(
+    expect.objectContaining({ printingId: "cmm-sol" }),
+  )
+
+  collectorFrame("Mark Tedi")
+  await act(async () => {})
+  expect(onUpdatePrinting).toHaveBeenLastCalledWith(
+    expect.any(Number),
+    expect.objectContaining({ printingId: "m10-sol" }),
+  )
+  catalogDb.clearAll()
+})
+
+test("with a set lock, a later artist read refines the printing", async () => {
+  solRingPrintings(
+    { id: "tmc-sol", set: "tmc", number: "100", artist: "Mike Bierek" },
+    { id: "tmc-sol-ext", set: "tmc", number: "200", artist: "Mark Tedin" },
+  )
+  const { onScanPrinting, onUpdatePrinting } = renderPrintingScanner("TMC")
+  collectorFrame("EN")
+  collectorFrame("EN")
+  expect(onScanPrinting).toHaveBeenLastCalledWith(
+    expect.objectContaining({ printingId: "tmc-sol" }),
+  )
+
+  collectorFrame("Mark Tedi")
+  await act(async () => {})
+  expect(onUpdatePrinting).toHaveBeenLastCalledWith(
+    expect.any(Number),
+    expect.objectContaining({ printingId: "tmc-sol-ext" }),
+  )
+  catalogDb.clearAll()
+})
+
+test("a misread number between frames keeps the artist an earlier frame read", async () => {
+  solRingPrintings(
+    { id: "cmm-sol", set: "cmm", number: "410", artist: "Mike Bierek" },
+    { id: "hop-sol", set: "hop", number: "151", artist: "Mike Bierek" },
+    { id: "m10-sol", set: "m10", number: "150", artist: "Mark Tedin" },
+    { id: "m11-sol", set: "m11", number: "151", artist: "Mark Tedin" },
+  )
+  const { onUpdatePrinting } = renderPrintingScanner()
+  collectorFrame("Mark Tedin")
+  collectorFrame("Mark Tedin")
+  collectorFrame("999/999")
+  collectorFrame("151/155")
+  await act(async () => {})
+  expect(onUpdatePrinting).toHaveBeenLastCalledWith(
+    expect.any(Number),
+    expect.objectContaining({ printingId: "m11-sol" }),
+  )
+  catalogDb.clearAll()
+})
+
+test("with a set lock, a collector number no printing has still lets a later artist read refine", async () => {
+  solRingPrintings(
+    { id: "tmc-sol", set: "tmc", number: "100", artist: "Mike Bierek" },
+    { id: "tmc-sol-ext", set: "tmc", number: "200", artist: "Mark Tedin" },
+  )
+  const { onScanPrinting, onUpdatePrinting } = renderPrintingScanner("TMC")
+  collectorFrame("999/350")
+  collectorFrame("999/350")
+  expect(onScanPrinting).toHaveBeenLastCalledWith(
+    expect.objectContaining({ printingId: "tmc-sol" }),
+  )
+
+  collectorFrame("Mark Tedi")
+  await act(async () => {})
+  expect(onUpdatePrinting).toHaveBeenLastCalledWith(
+    expect.any(Number),
+    expect.objectContaining({ printingId: "tmc-sol-ext" }),
+  )
+  catalogDb.clearAll()
+})
+
+test("a number read after the artist picks that artist's printing with the number", async () => {
+  solRingPrintings(
+    { id: "cmm-sol", set: "cmm", number: "410", artist: "Mike Bierek" },
+    { id: "hop-sol", set: "hop", number: "151", artist: "Mike Bierek" },
+    { id: "m10-sol", set: "m10", number: "150", artist: "Mark Tedin" },
+    { id: "m11-sol", set: "m11", number: "151", artist: "Mark Tedin" },
+  )
+  const { onScanPrinting, onUpdatePrinting } = renderPrintingScanner()
+  collectorFrame("Mark Tedin")
+  collectorFrame("Mark Tedin")
+  expect(onScanPrinting).toHaveBeenLastCalledWith(
+    expect.objectContaining({ printingId: "m10-sol" }),
+  )
+
+  collectorFrame("151/155")
+  await act(async () => {})
+  expect(onUpdatePrinting).toHaveBeenLastCalledWith(
+    expect.any(Number),
+    expect.objectContaining({ printingId: "m11-sol" }),
   )
   catalogDb.clearAll()
 })

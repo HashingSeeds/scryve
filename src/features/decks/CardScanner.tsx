@@ -34,6 +34,7 @@ import { TextField } from "@/components/TextField"
 import {
   lookupPrintingPrice,
   resolveScannedPrinting,
+  scanHintForCard,
   useCatalogSync,
 } from "@/features/collection/catalogSync"
 import { PrintingPickerSheet } from "@/features/collection/PrintingPickerSheet"
@@ -145,29 +146,28 @@ const IN_FRAME_UPGRADE_WINDOW_MS = 2_500
 // why: a tap meant for the readout or a button just after a card is added should not add it again.
 const ADD_ANOTHER_DEBOUNCE_MS = 350
 
-const PRINTING_EVIDENCE_RANK = { none: 0, setOrNumber: 1, setAndNumber: 2 } as const
+const PRINTING_EVIDENCE_RANK = { none: 0, artist: 1, setOrNumber: 2, setAndNumber: 3 } as const
 type PrintingEvidence = keyof typeof PRINTING_EVIDENCE_RANK
 
 const collectorKey = (collectorNumber: string) =>
-  collectorNumber.toLowerCase().replace(/^0+/, "") || "0"
+  collectorNumber.toLowerCase().replace("★", "").replace(/^0+/, "") || "0"
 
-// why: a misread number can fall back to another printing in the set, so set plus number only counts once the resolved printing carries both; until then later frames can still refine.
+// why: a misread can fall back to another printing, so a read only counts once the resolved printing carries it; until then later frames can still refine.
 function printingEvidence(
   hint: CollectorHint,
   lockedSet: string,
-  printing?: { setCode: string; collectorNumber: string },
+  printing?: Pick<CatalogPrinting, "setCode" | "collectorNumber" | "artist">,
 ): PrintingEvidence {
   const setCode = (hint.setCode || lockedSet).toLowerCase()
   const number = hint.collectorNumber
-  const pinned = printing
-    ? Boolean(
-        number &&
-        printing.setCode === setCode &&
-        collectorKey(printing.collectorNumber) === collectorKey(number),
-      )
-    : Boolean(setCode && number)
-  if (pinned) return "setAndNumber"
-  return setCode || number ? "setOrNumber" : "none"
+  const setRead = Boolean(hint.setCode) && (!printing || printing.setCode === setCode)
+  const numberRead = Boolean(
+    number && (!printing || collectorKey(printing.collectorNumber) === collectorKey(number)),
+  )
+  // why: a set lock alone reads nothing off the card, so a later artist read can still refine it.
+  if (numberRead && setCode && (!printing || printing.setCode === setCode)) return "setAndNumber"
+  if (setRead || numberRead) return "setOrNumber"
+  return hint.artist && (!printing || printing.artist === hint.artist) ? "artist" : "none"
 }
 const FINISH_CYCLE: readonly CardFinish[] = ["nonfoil", "foil", "etched"]
 // why: Scryfall pauses lookups for 30 seconds after a 429, so the last waits outlast a pause.
@@ -572,8 +572,13 @@ export function CardScanner({
     if (!wantsFoilUpgrade && !wantsPrintingRefine) return
     const targetFinish: CardFinish = wantsFoilUpgrade ? "foil" : last.finish
     // why: a foil star alone says nothing about the printing, so keep the accepted one and only reprice it.
+    // why: a later frame that reads only the number still holds the card whose artist an earlier frame read.
+    const earlierArtist =
+      last.evidence === "artist" && last.printingId
+        ? catalogDb.getPrinting(game, last.printingId)?.artist
+        : undefined
     const hint = wantsPrintingRefine
-      ? bottomHint
+      ? { artist: earlierArtist, ...bottomHint }
       : { setCode: last.setCode, collectorNumber: last.collectorNumber }
     const refined = resolveScannedPrinting(game, matchName, hint, {
       setLock: lockedSet || undefined,
@@ -590,7 +595,7 @@ export function CardScanner({
     )
     const nextEvidence =
       wantsPrintingRefine && nextPrinting
-        ? printingEvidence(bottomHint, lockedSet, nextPrinting)
+        ? printingEvidence(hint, lockedSet, nextPrinting)
         : last.evidence
     if (!finishChanged && !printingChanged) {
       lastAcceptedCard.current = { ...last, evidence: nextEvidence }
@@ -745,7 +750,7 @@ export function CardScanner({
       candidateName.current === match.name
         ? [...candidateBottomLines.current, ...frameBottomLines]
         : frameBottomLines
-    const bottomHint = collectorHintFromCardBottom(combinedBottomLines)
+    const bottomHint = scanHintForCard(game, match.name, combinedBottomLines)
     const detectedFoilStar =
       frameHasFoilStar || (candidateName.current === match.name && candidateFoilStar.current)
     const effectiveFinish: CardFinish = finishLocked ? finish : detectedFoilStar ? "foil" : finish
