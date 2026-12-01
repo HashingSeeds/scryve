@@ -11,6 +11,8 @@ import {
   dropPendingSyncRecord,
   enqueueSyncRecords,
   entryRecord,
+  isKept,
+  keepRecords,
   pendingSyncRecord,
   syncKey,
   type PulledRecord,
@@ -191,12 +193,13 @@ function putCollectionCard(input: AddCollectionCardInput): StoredCollectionEntry
   const condition = input.condition ?? "NM"
   const language = input.language ?? "en"
   const qty = Math.max(1, Math.floor(input.quantity ?? 1))
-  const existing = findSameCopy(input.game, input.binderId, input.cardId, {
-    ...input,
-    finish,
-    condition,
-    language,
-  })
+  const existing = findSameCopy(
+    input.game,
+    input.binderId,
+    input.cardId,
+    { ...input, finish, condition, language },
+    false,
+  )
 
   const entry: StoredCollectionEntry = existing
     ? {
@@ -294,19 +297,20 @@ function findSameCopy(
   binderId: string | undefined,
   cardId: string,
   copy: CopyKey,
+  kept: boolean,
 ): StoredCollectionEntry | undefined {
-  return localCardDb
-    .listCollectionEntries({ game, binderId: binderId ?? null, cardId })
-    .find(
-      (entry) =>
-        entry.printingId === copy.printingId &&
-        entry.finish === copy.finish &&
-        entry.condition === copy.condition &&
-        entry.language === copy.language &&
-        (entry.edition ?? "") === (copy.edition ?? "") &&
-        (entry.acquiredCents ?? null) === (copy.acquiredCents ?? null) &&
-        (entry.notes ?? "") === (copy.notes ?? ""),
-    )
+  return localCardDb.listCollectionEntries({ game, binderId: binderId ?? null, cardId }).find(
+    (entry) =>
+      entry.printingId === copy.printingId &&
+      entry.finish === copy.finish &&
+      entry.condition === copy.condition &&
+      entry.language === copy.language &&
+      (entry.edition ?? "") === (copy.edition ?? "") &&
+      (entry.acquiredCents ?? null) === (copy.acquiredCents ?? null) &&
+      (entry.notes ?? "") === (copy.notes ?? "") &&
+      // why: a kept stack never syncs, so a new copy merged into it would never sync either, and a kept copy merged into a synced stack would.
+      isKept(entryRecord(entry)) === kept,
+  )
 }
 
 export function moveCollectionEntries(
@@ -334,7 +338,8 @@ function moveEntries(moves: readonly CopyMove[], binderId: string | undefined, n
       if (!entry || entry.binderId === binderId) continue
       const quantity = Math.min(move.quantity ?? entry.quantity, entry.quantity)
       if (quantity <= 0) continue
-      const stack = findSameCopy(entry.game, binderId, entry.cardId, entry)
+      const kept = isKept(entryRecord(entry))
+      const stack = findSameCopy(entry.game, binderId, entry.cardId, entry, kept)
       const rest = entry.quantity - quantity
       if (stack) {
         putEntry({
@@ -343,14 +348,16 @@ function moveEntries(moves: readonly CopyMove[], binderId: string | undefined, n
           updatedAt: now,
         })
       } else if (rest > 0) {
-        putEntry({
+        const split: StoredCollectionEntry = {
           ...entry,
           id: randomUUID(),
           quantity,
           binderId,
           createdAt: now,
           updatedAt: now,
-        })
+        }
+        if (kept) keepRecords([entryRecord(split)])
+        putEntry(split)
       } else {
         putEntry({ ...entry, binderId, updatedAt: now })
         continue

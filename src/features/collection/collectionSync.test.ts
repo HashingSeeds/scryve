@@ -386,7 +386,7 @@ describe("collection sync", () => {
 })
 
 describe("collection claim", () => {
-  it("uploads nothing on Decide later, asks again next session, and uploads on Add", async () => {
+  it("uploads nothing on Decide later and does not ask again this session", async () => {
     const server = await backend()
     const owner = await server.account("owner-a")
     const phone = newDevice()
@@ -395,12 +395,12 @@ describe("collection claim", () => {
 
     startSync(phone, link.client, owner.subject, "scope-a", "later")
     await settle()
-    expect(link.mutations).toBe(0)
-    expect(phone.claim.currentCollectionClaim()).toBeUndefined()
+    const decided = jest.fn()
+    phone.claim.offerCollectionClaim("scope-a", decided)
 
-    startSync(phone, link.client, owner.subject, "scope-a", "add")
-    await settle()
-    expect(await owner.records()).toMatchObject([{ name: "Sol Ring", quantity: 3 }])
+    expect(phone.claim.currentCollectionClaim()).toBeUndefined()
+    expect(decided).not.toHaveBeenCalled()
+    expect(link.mutations).toBe(0)
   })
 
   it("keeps the device's cards off the account on Keep and still syncs the account and later cards", async () => {
@@ -422,10 +422,15 @@ describe("collection claim", () => {
     ).toEqual(["Lightning Bolt", "Sol Ring"])
 
     phone.store.updateCollectionEntry(ring.id, { quantity: 2 })
-    const later = phone.store.addCollectionCard({ ...solRing, printingId: "cmm-400" })
+    phone.store.buildDeck({ deckKey: "deck-1", name: "Deck", game: "mtg" }, [
+      { id: ring.id, quantity: 1 },
+    ])
+    const added = phone.store.addCollectionCard(solRing)
     await settle()
+
+    expect(added.id).not.toBe(ring.id)
     expect((await owner.records()).map((record) => record.id).sort()).toEqual(
-      [theirs.id, later.id].sort(),
+      [theirs.id, "deck-1", added.id].sort(),
     )
   })
 

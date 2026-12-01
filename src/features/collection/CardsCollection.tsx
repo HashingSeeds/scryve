@@ -98,6 +98,7 @@ export function CardsCollection({
   onGameChange,
   onOpenRules,
   scan,
+  active,
 }: {
   game: PlaySystemId
   format: string
@@ -106,6 +107,8 @@ export function CardsCollection({
   onOpenRules?: (options?: { query?: string; rule?: string }) => void
   /** why: the board search's Scan a card opens the collection straight into the scanner. */
   scan?: boolean
+  /** why: the Cards tab stays mounted behind Decks and other screens, and the collection prompt is a native modal that would show over them. */
+  active: boolean
 }) {
   const { themed, theme } = useAppTheme()
   const [deviceId] = useState(() => new LocalGameRepository().getDeviceId())
@@ -568,7 +571,7 @@ export function CardsCollection({
 
   return (
     <View style={$flex1}>
-      {scanning ? null : <CollectionClaimPrompt />}
+      {active && !scanning ? <CollectionClaimPrompt /> : null}
       <CardSearch
         key={view ? (openPlace ? `place-${openPlace.binderId ?? ""}` : "all") : "places"}
         game={game}

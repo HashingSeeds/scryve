@@ -16,6 +16,8 @@ export interface CollectionClaim {
 export type ClaimDecision = "add" | "keep" | "later"
 
 let pending: CollectionClaim | undefined
+// why: kept in memory, so Decide later holds through a reconnect and asks again only on the next launch.
+const deferred = new Set<string>()
 const listeners = new Set<() => void>()
 
 function setPending(next: CollectionClaim | undefined) {
@@ -40,6 +42,7 @@ export function useCollectionClaim(): CollectionClaim | undefined {
 
 export function offerCollectionClaim(scope: string, onDecided: () => void): () => void {
   if (!readSyncState(scope)) {
+    if (deferred.has(scope)) return () => {}
     const cards = unkeptCardCount()
     if (cards > 0) {
       const claim = { scope, cards, onDecided }
@@ -57,7 +60,10 @@ export function offerCollectionClaim(scope: string, onDecided: () => void): () =
 export function decideCollectionClaim(claim: CollectionClaim, decision: ClaimDecision): void {
   if (pending !== claim) return
   setPending(undefined)
-  if (decision === "later") return
+  if (decision === "later") {
+    deferred.add(claim.scope)
+    return
+  }
   if (decision === "keep") keepLocalRecords()
   writeSyncState(claim.scope, { cursor: 0, uploaded: false })
   claim.onDecided()

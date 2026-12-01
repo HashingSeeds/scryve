@@ -59,7 +59,7 @@ export function localSyncRecords(): SyncRecord[] {
 }
 
 const outboxKey = (scope: string, key: string) => `${OUTBOX_PREFIX}${scope}/${key}`
-const isKept = (record: SyncRecord) =>
+export const isKept = (record: SyncRecord) =>
   localCardDb.getKv(`${KEPT_PREFIX}${syncKey(record)}`) !== undefined
 
 /** why: queues only while an account syncs here, so a free user's edits write nothing extra. One row per record keeps only its newest change. Kept and oversized records stay on this device. */
@@ -82,12 +82,13 @@ export function enqueueSyncRecords(records: readonly SyncRecord[]): void {
   if (queued) for (const listener of listeners) listener()
 }
 
-export function keepLocalRecords(): void {
+export function keepRecords(records: readonly SyncRecord[]): void {
   localCardDb.transaction(() => {
-    for (const record of localSyncRecords())
-      localCardDb.setKv(`${KEPT_PREFIX}${syncKey(record)}`, "1")
+    for (const record of records) localCardDb.setKv(`${KEPT_PREFIX}${syncKey(record)}`, "1")
   })
 }
+
+export const keepLocalRecords = () => keepRecords(localSyncRecords())
 
 export function unkeptCardCount(): number {
   return localCardDb

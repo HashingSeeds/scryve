@@ -83,6 +83,7 @@ function renderCards(game: "mtg" | "pokemon" = "mtg", scan?: boolean) {
   return render(
     <ThemeProvider initialContext="dark">
       <CardsCollection
+        active
         game={game}
         format="commander"
         back={{ label: "Play", onPress: jest.fn() }}

@@ -34,6 +34,13 @@ export function LibraryTabs({
   scan?: boolean
 }) {
   const [tab, setTab] = useState(initial)
+  const [focused, setFocused] = useState(true)
+  useFocusEffect(
+    useCallback(() => {
+      setFocused(true)
+      return () => setFocused(false)
+    }, []),
+  )
   const [opened, setOpened] = useState<ReadonlySet<AppTab>>(() => new Set([initial]))
   const account = useAccountEntry()
   const [cardsSystem, setCardsSystem] = useState(() =>
@@ -69,6 +76,7 @@ export function LibraryTabs({
               />
             ) : (
               <CardsTab
+                active={focused && tab === "cards"}
                 back={back}
                 system={cardsSystem}
                 scan={scanFirst}
@@ -133,11 +141,13 @@ const DecksTab = memo(function DecksTab({
 })
 
 const CardsTab = memo(function CardsTab({
+  active,
   back,
   system,
   scan,
   onSystemChange,
 }: {
+  active: boolean
   back: BackAction
   system: PlaySystemId
   scan?: boolean
@@ -156,7 +166,7 @@ const CardsTab = memo(function CardsTab({
     onOpenRules,
   }
   return prereleaseBuild() ? (
-    <CardsCollection key={system} {...shared} scan={scan} />
+    <CardsCollection key={system} {...shared} scan={scan} active={active} />
   ) : (
     <CardSearch key={system} {...shared} presentation="screen" onClose={back.onPress} />
   )
