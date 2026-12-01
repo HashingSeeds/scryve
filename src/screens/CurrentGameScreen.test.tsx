@@ -1,5 +1,5 @@
 import { useEffect, useId } from "react"
-import { Alert, StyleSheet } from "react-native"
+import { Alert, Modal, StyleSheet } from "react-native"
 import * as Haptics from "expo-haptics"
 import { useKeepAwake } from "expo-keep-awake"
 import { act, fireEvent, render, waitFor, within } from "@testing-library/react-native"
@@ -51,17 +51,25 @@ function game(playerCount = 2, system?: "pokemon") {
   })
 }
 
+// why: the test renderer never fades a Modal out, and the summary sheet waits for the end dialog's fade on iOS.
+function fadeOut(view: ReturnType<typeof render>) {
+  for (const modal of view.UNSAFE_queryAllByType(Modal))
+    if (modal.props.visible === false) act(() => modal.props.onDismiss?.())
+}
+
+function finishAndRematch(view: ReturnType<typeof render>) {
+  fireEvent.press(view.getByTestId("confirm-end-game-button"))
+  fadeOut(view)
+  fireEvent.press(view.getByTestId("rematch-button"))
+}
+
 function renderGame(
   initialGame = game(),
   repository = new LocalGameRepository(new MemoryStorage()),
 ) {
   return render(
     <ThemeProvider initialContext="light">
-      <CurrentGameScreen
-        initialGame={initialGame}
-        repository={repository}
-        onViewSummary={jest.fn()}
-      />
+      <CurrentGameScreen initialGame={initialGame} repository={repository} />
     </ThemeProvider>,
   )
 }
@@ -91,7 +99,7 @@ describe("CurrentGameScreen", () => {
     const repository = new LocalGameRepository(new MemoryStorage())
     const view = render(
       <ThemeProvider initialContext="light">
-        <CurrentGameScreen initialGame={game()} repository={repository} onViewSummary={jest.fn()} />
+        <CurrentGameScreen initialGame={game()} repository={repository} />
       </ThemeProvider>,
     )
     fireEvent(view.getByTestId("life-seat-1--1"), "longPress")
@@ -125,7 +133,7 @@ describe("CurrentGameScreen", () => {
     const repository = new LocalGameRepository(new MemoryStorage())
     const view = render(
       <ThemeProvider initialContext="light">
-        <CurrentGameScreen initialGame={game()} repository={repository} onViewSummary={jest.fn()} />
+        <CurrentGameScreen initialGame={game()} repository={repository} />
       </ThemeProvider>,
     )
     fireEvent.press(view.getByTestId("life-seat-1-1"))
@@ -136,7 +144,7 @@ describe("CurrentGameScreen", () => {
     const repository = new LocalGameRepository(new MemoryStorage())
     const view = render(
       <ThemeProvider initialContext="light">
-        <CurrentGameScreen initialGame={game()} repository={repository} onViewSummary={jest.fn()} />
+        <CurrentGameScreen initialGame={game()} repository={repository} />
       </ThemeProvider>,
     )
     fireEvent.press(view.getByTestId("life-seat-1-1"))
@@ -154,7 +162,6 @@ describe("CurrentGameScreen", () => {
           onSettings={jest.fn()}
           onSupport={jest.fn()}
           onAccount={jest.fn()}
-          onViewSummary={jest.fn()}
         />
       </ThemeProvider>,
     )
@@ -338,11 +345,7 @@ describe("CurrentGameScreen", () => {
     const open = () =>
       render(
         <ThemeProvider initialContext="light">
-          <CurrentGameScreen
-            initialGame={repository.loadActiveGame()!}
-            repository={repository}
-            onViewSummary={jest.fn()}
-          />
+          <CurrentGameScreen initialGame={repository.loadActiveGame()!} repository={repository} />
         </ThemeProvider>,
       )
     const first = open()
@@ -706,7 +709,7 @@ describe("CurrentGameScreen", () => {
     fireEvent.press(view.getByTestId("game-menu-button"))
     fireEvent.press(view.getByTestId("end-game-button"))
     fireEvent.press(view.getByTestId("end-game-winner-0"))
-    fireEvent.press(view.getByTestId("confirm-end-game-button"))
+    finishAndRematch(view)
     layoutSeats(view)
 
     expect(view.getByTestId("dice-seat-2")).toHaveTextContent(/^Lost the last game/)
@@ -723,7 +726,7 @@ describe("CurrentGameScreen", () => {
     fireEvent.press(view.getByTestId("game-menu-button"))
     fireEvent.press(view.getByTestId("end-game-button"))
     fireEvent.press(view.getByTestId("end-game-winner-0"))
-    fireEvent.press(view.getByTestId("confirm-end-game-button"))
+    finishAndRematch(view)
     layoutSeats(view)
     expect(view.getByTestId("dice-seat-2")).toHaveTextContent(/^Lost the last game/)
 
@@ -738,7 +741,7 @@ describe("CurrentGameScreen", () => {
     fireEvent.press(view.getByTestId("game-menu-button"))
     fireEvent.press(view.getByTestId("end-game-button"))
     fireEvent.press(view.getByTestId("end-game-winner-0"))
-    fireEvent.press(view.getByTestId("confirm-end-game-button"))
+    finishAndRematch(view)
     layoutSeats(view)
     expect(view.queryByTestId("dice-seat-2")).toBeNull()
   })
@@ -748,7 +751,6 @@ describe("CurrentGameScreen", () => {
         <CurrentGameScreen
           initialGame={game(6)}
           repository={new LocalGameRepository(new MemoryStorage())}
-          onViewSummary={jest.fn()}
         />
       </ThemeProvider>,
     )
@@ -770,7 +772,6 @@ describe("CurrentGameScreen", () => {
         <CurrentGameScreen
           initialGame={game(5)}
           repository={new LocalGameRepository(new MemoryStorage())}
-          onViewSummary={jest.fn()}
         />
       </ThemeProvider>,
     )
@@ -787,11 +788,7 @@ describe("CurrentGameScreen", () => {
     const repository = new LocalGameRepository(new MemoryStorage())
     const view = render(
       <ThemeProvider initialContext="light">
-        <CurrentGameScreen
-          initialGame={game(4)}
-          repository={repository}
-          onViewSummary={jest.fn()}
-        />
+        <CurrentGameScreen initialGame={game(4)} repository={repository} />
       </ThemeProvider>,
     )
 
@@ -804,39 +801,140 @@ describe("CurrentGameScreen", () => {
     await waitFor(() => expect(repository.loadActiveGame()?.layout).toBe("tabletop"))
   })
 
-  it("opens the summary and leaves a rematch for the same table when a game ends", () => {
+  it("keeps the finished game under its summary until Rematch starts the same table", () => {
     const repository = new LocalGameRepository(new MemoryStorage())
     const initial = game()
     repository.saveActiveGame(initial)
-    const onViewSummary = jest.fn()
-    const view = render(
-      <ThemeProvider initialContext="light">
-        <CurrentGameScreen
-          initialGame={initial}
-          repository={repository}
-          onViewSummary={onViewSummary}
-        />
-      </ThemeProvider>,
-    )
+    const view = renderGame(initial, repository)
     fireEvent.press(view.getByTestId("life-seat-1-1"))
     fireEvent.press(view.getByTestId("game-menu-button"))
     fireEvent.press(view.getByTestId("end-game-button"))
     fireEvent.press(view.getByTestId("end-game-winner-0"))
     fireEvent.press(view.getByTestId("confirm-end-game-button"))
+    expect(view.queryByTestId("finished-game-sheet")).toBeNull()
+    fadeOut(view)
 
+    expect(
+      within(view.getByTestId("finished-game-sheet")).getByText("Ada won at 3 life"),
+    ).toBeTruthy()
+    expect(
+      view.getByTestId("life-total-seat-1", { includeHiddenElements: true }).props.children,
+    ).toBe("3")
     expect(repository.loadHistory().map(({ id }) => id)).toEqual([initial.id])
     const rematch = repository.loadActiveGame()
     expect(rematch?.id).not.toBe(initial.id)
     expect(rematch?.players.map(({ name, color }) => [name, color])).toEqual(
       initial.players.map(({ name, color }) => [name, color]),
     )
-    expect(view.getByTestId("player-name-seat-1")).toHaveTextContent("Ada")
-    expect(view.getByTestId("life-total-seat-1").props.children).toBe("2")
 
-    expect(onViewSummary).toHaveBeenCalledWith(initial.id)
+    fireEvent.press(view.getByTestId("finished-game-expand"))
+    expect(view.getByTestId("finished-game-share")).toBeTruthy()
+    expect(
+      view.queryByTestId("life-total-seat-1", { includeHiddenElements: true })?.props.children,
+    ).toBe("3")
+
+    fireEvent.press(view.getByTestId("rematch-button"))
+    expect(view.queryByTestId("finished-game-sheet")).toBeNull()
+    expect(view.getByTestId("life-total-seat-1").props.children).toBe("2")
+    expect(repository.loadActiveGame()?.id).toBe(rematch?.id)
   })
 
-  it("starts the rematch in memory and says once that it can't be saved", () => {
+  it("opens setup from the summary's New game once the sheet has left, and reopens it from the menu", () => {
+    const repository = new LocalGameRepository(new MemoryStorage())
+    const onSetup = jest.fn()
+    const view = render(
+      <ThemeProvider initialContext="light">
+        <CurrentGameScreen initialGame={game()} repository={repository} onSetup={onSetup} />
+      </ThemeProvider>,
+    )
+    fireEvent.press(view.getByTestId("life-seat-1-1"))
+    fireEvent.press(view.getByTestId("game-menu-button"))
+    fireEvent.press(view.getByTestId("end-game-button"))
+    fireEvent.press(view.getByTestId("end-game-result-draw"))
+    fireEvent.press(view.getByTestId("confirm-end-game-button"))
+    fadeOut(view)
+    fireEvent.press(view.getByTestId("sheet-swipe-down"))
+    expect(view.queryByTestId("finished-game-sheet")).toBeNull()
+
+    fireEvent.press(view.getByTestId("game-menu-button"))
+    fireEvent.press(view.getByLabelText("Game summary"))
+    fireEvent.press(view.getByTestId("new-game-button"))
+
+    expect(onSetup).toHaveBeenCalledTimes(1)
+    expect(view.queryByTestId("finished-game-sheet")).toBeNull()
+  })
+
+  it("leaves a finished board behind a dismissed summary inert, with no Undo or Layout", () => {
+    const view = renderGame()
+    layoutSeats(view)
+    expect(view.getByTestId("seat-name-seat-1")).toBeTruthy()
+    fireEvent.press(view.getByTestId("life-seat-1-1"))
+    fireEvent.press(view.getByTestId("game-menu-button"))
+    fireEvent.press(view.getByTestId("end-game-button"))
+    fireEvent.press(view.getByTestId("end-game-winner-0"))
+    fireEvent.press(view.getByTestId("confirm-end-game-button"))
+    fadeOut(view)
+    fireEvent.press(view.getByTestId("sheet-swipe-down"))
+    layoutSeats(view)
+
+    expect(view.queryByTestId("seat-name-seat-1")).toBeNull()
+    expect(view.queryByTestId("life-seat-1-1")).toBeNull()
+    fireEvent.press(view.getByTestId("game-menu-button"))
+    expect(view.getByTestId("layout-button").props.accessibilityState.disabled).toBe(true)
+    fireEvent.press(view.getByTestId("history-button"))
+    expect(view.getByTestId("game-log-undo").props.accessibilityState.disabled).toBe(true)
+  })
+
+  it("drops an armed commander attack at Finish, so the dismissed board's menu still opens", () => {
+    const commander = createLocalGame({
+      players: ["Ada", "Grace", "Katherine"].map((name, index) => ({
+        name,
+        color: ["#41476E", "#39755C", "#7B5A91"][index],
+      })),
+      startingLife: 1,
+      system: "mtg",
+      format: "commander",
+      now: 1,
+    })
+    const view = renderGame(commander)
+    layoutSeats(view)
+    fireEvent.press(view.getByTestId("life-seat-2--1"))
+    fireEvent.press(view.getByTestId("life-seat-3--1"))
+    fireEvent.press(view.getByLabelText(/^Assign commander damage from Seat 1/))
+    fireEvent.press(view.getByTestId("game-standing-end-button"))
+    fireEvent.press(view.getByTestId("confirm-end-game-button"))
+    fadeOut(view)
+    fireEvent.press(view.getByTestId("sheet-swipe-down"))
+
+    fireEvent.press(view.getByTestId("game-menu-button"))
+    fireEvent.press(view.getByLabelText("Game summary"))
+    expect(view.getByTestId("finished-game-sheet")).toBeTruthy()
+  })
+
+  it("takes the plane off a finished board, so the planar die and modes stay closed", () => {
+    const planar = createLocalGame({
+      players: ["Ada", "Grace"].map((name) => ({ name, color: "#41476E" })),
+      startingLife: 2,
+      system: "mtg",
+      format: "constructed",
+      modeSetup: { planechase: {} },
+      now: 1,
+    })
+    const view = renderGame(planar)
+    layoutSeats(view)
+    expect(view.getByTestId("plane-plate")).toBeTruthy()
+    fireEvent.press(view.getByTestId("life-seat-1-1"))
+    fireEvent.press(view.getByTestId("game-menu-button"))
+    fireEvent.press(view.getByTestId("end-game-button"))
+    fireEvent.press(view.getByTestId("end-game-winner-0"))
+    fireEvent.press(view.getByTestId("confirm-end-game-button"))
+    fadeOut(view)
+    fireEvent.press(view.getByTestId("sheet-swipe-down"))
+
+    expect(view.queryByTestId("plane-plate", { includeHiddenElements: true })).toBeNull()
+  })
+
+  it("says once that the rematch can't be saved, and Rematch still starts it", () => {
     const repository = new LocalGameRepository(new MemoryStorage())
     const alert = jest.spyOn(Alert, "alert").mockImplementation(() => undefined)
     const initial = game()
@@ -848,22 +946,19 @@ describe("CurrentGameScreen", () => {
     })
     const view = render(
       <ThemeProvider initialContext="light">
-        <CurrentGameScreen
-          initialGame={initial}
-          repository={repository}
-          onViewSummary={jest.fn()}
-        />
+        <CurrentGameScreen initialGame={initial} repository={repository} />
       </ThemeProvider>,
     )
     fireEvent.press(view.getByTestId("life-seat-1-1"))
     fireEvent.press(view.getByTestId("game-menu-button"))
     fireEvent.press(view.getByTestId("end-game-button"))
     fireEvent.press(view.getByTestId("end-game-winner-0"))
-    fireEvent.press(view.getByTestId("confirm-end-game-button"))
+    finishAndRematch(view)
 
     expect(view.queryByTestId("end-game-dialog")).toBeNull()
     expect(repository.loadHistory()).toHaveLength(1)
     expect(alert).toHaveBeenCalledTimes(1)
+    expect(view.getByTestId("life-total-seat-1").props.children).toBe("2")
     alert.mockRestore()
   })
 
@@ -879,7 +974,6 @@ describe("CurrentGameScreen", () => {
         <CurrentGameScreen
           initialGame={initial}
           repository={repository}
-          onViewSummary={jest.fn()}
           onGameDiscarded={onGameDiscarded}
         />
       </ThemeProvider>,
@@ -908,7 +1002,6 @@ describe("CurrentGameScreen", () => {
         <CurrentGameScreen
           initialGame={initial}
           repository={repository}
-          onViewSummary={jest.fn()}
           onGameDiscarded={onGameDiscarded}
         />
       </ThemeProvider>,
@@ -949,7 +1042,6 @@ describe("CurrentGameScreen", () => {
         <CurrentGameScreen
           initialGame={initialGame}
           repository={repository}
-          onViewSummary={jest.fn()}
           onGameDiscarded={jest.fn()}
         />
       </ThemeProvider>
@@ -980,11 +1072,7 @@ describe("CurrentGameScreen", () => {
     repository.saveActiveGame(initial)
     const view = render(
       <ThemeProvider initialContext="light">
-        <CurrentGameScreen
-          initialGame={initial}
-          repository={repository}
-          onViewSummary={jest.fn()}
-        />
+        <CurrentGameScreen initialGame={initial} repository={repository} />
       </ThemeProvider>,
     )
 
@@ -1050,11 +1138,7 @@ describe("CurrentGameScreen", () => {
     repository.saveActiveGame(initial)
     const view = render(
       <ThemeProvider initialContext="light">
-        <CurrentGameScreen
-          initialGame={initial}
-          repository={repository}
-          onViewSummary={jest.fn()}
-        />
+        <CurrentGameScreen initialGame={initial} repository={repository} />
       </ThemeProvider>,
     )
 
@@ -1079,16 +1163,7 @@ describe("CurrentGameScreen", () => {
     const repository = new LocalGameRepository(new MemoryStorage())
     const initial = game(3)
     repository.saveActiveGame(initial)
-    const onViewSummary = jest.fn()
-    const view = render(
-      <ThemeProvider initialContext="light">
-        <CurrentGameScreen
-          initialGame={initial}
-          repository={repository}
-          onViewSummary={onViewSummary}
-        />
-      </ThemeProvider>,
-    )
+    const view = renderGame(initial, repository)
     const knockOut = (seat: number) => {
       fireEvent.press(view.getByTestId(`life-seat-${seat}--1`))
       fireEvent.press(view.getByTestId(`life-seat-${seat}--1`))
@@ -1123,7 +1198,8 @@ describe("CurrentGameScreen", () => {
         winnerPlayerIds: [initial.players[0].id],
       })
     })
-    expect(onViewSummary).toHaveBeenCalledWith(initial.id)
+    fadeOut(view)
+    expect(view.getByTestId("finished-game-sheet")).toBeTruthy()
   })
 
   it("records a draw and drops any picked winner", async () => {
@@ -1132,11 +1208,7 @@ describe("CurrentGameScreen", () => {
     repository.saveActiveGame(initial)
     const view = render(
       <ThemeProvider initialContext="light">
-        <CurrentGameScreen
-          initialGame={initial}
-          repository={repository}
-          onViewSummary={jest.fn()}
-        />
+        <CurrentGameScreen initialGame={initial} repository={repository} />
       </ThemeProvider>,
     )
 
@@ -1171,7 +1243,6 @@ describe("CurrentGameScreen", () => {
           <CurrentGameScreen
             initialGame={initialGame}
             repository={new LocalGameRepository(new MemoryStorage())}
-            onViewSummary={jest.fn()}
           />
         </ThemeProvider>,
       )
@@ -1338,12 +1409,7 @@ it.each([false, true])(
     const archive = jest.spyOn(repository, "archiveGame")
     const view = render(
       <ThemeProvider initialContext="light">
-        <CurrentGameScreen
-          initialGame={game()}
-          initialEndOpen
-          repository={repository}
-          onViewSummary={jest.fn()}
-        />
+        <CurrentGameScreen initialGame={game()} initialEndOpen repository={repository} />
       </ThemeProvider>,
     )
     expect(archive).not.toHaveBeenCalled()
@@ -1398,6 +1464,21 @@ describe("CurrentGameScreen mulligans", () => {
     })
   })
 
+  it("stops asking about the hand once the game is finished before play", () => {
+    const view = renderGame(deckGame(), turnsOff())
+    layoutSeats(view)
+    expect(view.getByTestId("mulligan-keep")).toBeTruthy()
+    fireEvent.press(view.getByTestId("game-menu-button"))
+    fireEvent.press(view.getByTestId("end-game-button"))
+    fireEvent.press(view.getByTestId("end-game-result-draw"))
+    fireEvent.press(view.getByTestId("confirm-end-game-button"))
+    fadeOut(view)
+    fireEvent.press(view.getByTestId("sheet-swipe-down"))
+    layoutSeats(view)
+
+    expect(view.queryByTestId("mulligan-keep")).toBeNull()
+  })
+
   it("explains the group's rule on the card and opens the full rule", () => {
     const onRules = jest.fn()
     const view = render(
@@ -1406,7 +1487,6 @@ describe("CurrentGameScreen mulligans", () => {
           initialGame={deckGame("all")}
           repository={turnsOff()}
           onRules={onRules}
-          onViewSummary={jest.fn()}
         />
       </ThemeProvider>,
     )
@@ -1446,21 +1526,13 @@ describe("CurrentGameScreen mulligans", () => {
     const swapped = { ...initial, account: { ...initial.account!, deckKey: "ramp" }, updatedAt: 2 }
     view.rerender(
       <ThemeProvider initialContext="light">
-        <CurrentGameScreen
-          initialGame={swapped}
-          repository={repository}
-          onViewSummary={jest.fn()}
-        />
+        <CurrentGameScreen initialGame={swapped} repository={repository} />
       </ThemeProvider>,
     )
     expect(view.getByTestId("dice-seat-1")).toHaveTextContent(/^Keep 7\?/)
     view.rerender(
       <ThemeProvider initialContext="light">
-        <CurrentGameScreen
-          initialGame={{ ...initial, updatedAt: 3 }}
-          repository={repository}
-          onViewSummary={jest.fn()}
-        />
+        <CurrentGameScreen initialGame={{ ...initial, updatedAt: 3 }} repository={repository} />
       </ThemeProvider>,
     )
     expect(view.getByTestId("dice-seat-1")).toHaveTextContent(/^Keep 7\?/)
@@ -1472,7 +1544,6 @@ describe("CurrentGameScreen mulligans", () => {
         <CurrentGameScreen
           initialGame={{ ...initial, account: moved, updatedAt: 4 }}
           repository={repository}
-          onViewSummary={jest.fn()}
         />
       </ThemeProvider>,
     )
@@ -1516,7 +1587,6 @@ describe("CurrentGameScreen seat panel", () => {
           ownerId={owner}
           onSetup={onSetup}
           onAddDeck={onAddDeck}
-          onViewSummary={jest.fn()}
         />
       </ThemeProvider>
     )

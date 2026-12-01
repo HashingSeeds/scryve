@@ -49,6 +49,14 @@ export function Sheet({
     [],
   )
 
+  // why: Compose reads initialFullyExpanded only when the sheet opens, so a later expand has to be asked for.
+  const shownExpanded = useRef(expanded)
+  useEffect(() => {
+    if (!mounted || shownExpanded.current === expanded) return
+    shownExpanded.current = expanded
+    if (expanded) void sheet.current?.expand()
+  }, [expanded, mounted])
+
   useEffect(() => {
     if (visible || !mounted) return
     let cancelled = false
@@ -72,6 +80,8 @@ export function Sheet({
         ref={sheet}
         onDismissRequest={onClose}
         initialFullyExpanded={expanded}
+        // why: a sheet that can't be dragged must open at full height, or what sits past the partial height is out of reach.
+        skipPartiallyExpanded={!dismissible}
         sheetGesturesEnabled={dismissible}
         properties={{
           shouldDismissOnBackPress: dismissible,

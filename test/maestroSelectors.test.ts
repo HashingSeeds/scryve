@@ -1,5 +1,6 @@
 import { createElement } from "react"
-import { fireEvent, render } from "@testing-library/react-native"
+import { Modal } from "react-native"
+import { act, fireEvent, render } from "@testing-library/react-native"
 import { readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
 
@@ -55,6 +56,9 @@ describe("shipping Maestro selectors", () => {
     rememberMountedIds()
     fireEvent.press(view.getByTestId("end-game-winner-0"))
     fireEvent.press(view.getByTestId("confirm-end-game-button"))
+    // why: the summary sheet waits for the end dialog's iOS fade, which the test renderer never reports.
+    for (const modal of view.UNSAFE_queryAllByType(Modal))
+      if (modal.props.visible === false) act(() => modal.props.onDismiss?.())
     rememberMountedIds()
     view.unmount()
 

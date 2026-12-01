@@ -114,23 +114,16 @@ export function defaultMatchOutcomes(game: LocalGame): MatchSeatOutcome[] {
 
 export function LocalMatchEndDialog({
   game,
-  beforeNewGame,
-  onClose,
-  onEnd,
+  ...dialog
 }: {
   game: LocalGame
   beforeNewGame?: boolean
+  visible?: boolean
+  onDismissed?: () => void
   onClose: () => void
   onEnd: (outcomes: MatchSeatOutcome[]) => void
 }) {
-  return (
-    <MatchEndDialog
-      score={localMatchScore(game)}
-      beforeNewGame={beforeNewGame}
-      onClose={onClose}
-      onEnd={onEnd}
-    />
-  )
+  return <MatchEndDialog score={localMatchScore(game)} {...dialog} />
 }
 
 export function MatchEndDialog({
@@ -138,6 +131,8 @@ export function MatchEndDialog({
   failure,
   busy,
   beforeNewGame = false,
+  visible = true,
+  onDismissed,
   onClose,
   onEnd,
 }: {
@@ -146,6 +141,8 @@ export function MatchEndDialog({
   busy?: boolean
   /** why: asked before something new replaces this match, so closing keeps it going. */
   beforeNewGame?: boolean
+  visible?: boolean
+  onDismissed?: () => void
   onClose: () => void
   onEnd: (outcomes: MatchSeatOutcome[]) => void
 }) {
@@ -183,7 +180,8 @@ export function MatchEndDialog({
 
   return (
     <DialogCard
-      visible
+      visible={visible}
+      onDismissed={onDismissed}
       onClose={onClose}
       backdropTestID="end-match-backdrop"
       backdropAccessibilityLabel={translate("board:matchEnd.cancel")}

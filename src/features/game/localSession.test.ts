@@ -288,6 +288,7 @@ describe("transitions", () => {
       onBoard.repository,
     )
     expect(fromBoard.ended.match?.result).toEqual({ outcomes })
+    expect(fromBoard.last).toMatchObject({ status: "finished", match: { result: { outcomes } } })
     expect(fromBoard.next?.match).toMatchObject({ gameNumber: 1 })
     expect(fromBoard.next?.match?.id).not.toBe(onBoard.matchId)
 

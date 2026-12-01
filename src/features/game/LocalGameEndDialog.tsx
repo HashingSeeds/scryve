@@ -23,6 +23,8 @@ export function LocalGameEndDialog({
   origin,
   singleWinner = false,
   beforeNewGame = false,
+  visible = true,
+  onDismissed,
   onClose,
   onEnd,
   onDiscard,
@@ -32,6 +34,8 @@ export function LocalGameEndDialog({
   singleWinner?: boolean
   /** why: asked before something new replaces this game, so closing keeps it in play. */
   beforeNewGame?: boolean
+  visible?: boolean
+  onDismissed?: () => void
   onClose: () => void
   onEnd: (result: LocalGameResult) => void
   onDiscard?: () => void
@@ -73,7 +77,8 @@ export function LocalGameEndDialog({
   }
   return (
     <DialogCard
-      visible
+      visible={visible}
+      onDismissed={onDismissed}
       onClose={onClose}
       origin={origin}
       backdropTestID="end-game-backdrop"

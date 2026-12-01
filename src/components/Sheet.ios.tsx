@@ -27,6 +27,7 @@ export function Sheet({
   onDismissed,
   size = "fit",
   expanded = false,
+  onExpandedChange,
   dismissible = true,
   edgeToEdge = false,
   testID,
@@ -38,7 +39,9 @@ export function Sheet({
   const keyboard = useKeyboardState((state) => (state.isVisible ? state.height : 0))
   const fit = size === "fit"
   const [contentHeight, setContentHeight] = useState(0)
-  const detents = sheetDetents(fit ? contentHeight : undefined, height)
+  const fitted = sheetDetents(fit ? contentHeight : undefined, height)
+  const detents: PresentationDetent[] =
+    onExpandedChange && !fitted.includes("large") ? [...fitted, "large"] : fitted
   const onScreen = useRef(false)
   const visibleNow = useRef(visible)
   visibleNow.current = visible
@@ -84,7 +87,12 @@ export function Sheet({
               alignment: "topLeading",
             }),
             presentationDragIndicator("visible"),
-            presentationDetents(detents, { selection: expanded ? "large" : detents[0] }),
+            presentationDetents(detents, {
+              selection: expanded ? "large" : detents[0],
+              onSelectionChange: onExpandedChange
+                ? (detent) => onExpandedChange(detent === "large")
+                : undefined,
+            }),
             presentationBackground(theme.colors.surface),
             interactiveDismissDisabled(!dismissible),
           ]}

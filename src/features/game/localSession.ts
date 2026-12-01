@@ -142,7 +142,7 @@ export function finishGame(
   return settled
 }
 
-/** why: End on the board starts the next board at once: the next match game, or a rematch. At a match's game cap there is none, and the board waits for the match result. */
+/** why: the board that follows a finished game: the next match game, or a rematch. At a match's game cap there is none, and the board waits for the match result. */
 export function boardAfterEnd(ended: LocalGame): LocalGame | undefined {
   if (!ended.match || ended.match.result) return createRematch(ended)
   return canContinueMatch(ended) ? createNextMatchGame(ended) : undefined
@@ -236,8 +236,9 @@ export function settleMatch(
 }
 
 /**
- * why: ending a match from the board starts a new match of the same shape right away, with
- * the last game's loser choosing first. From setup the between-games board is dropped.
+ * why: ending a match from the board offers a new match of the same shape, with the last
+ * game's loser choosing first, and `last` is the finished game the board shows meanwhile.
+ * From setup the between-games board is dropped.
  */
 export function endMatch(
   current: LocalGame | undefined,
@@ -254,15 +255,18 @@ export function endMatch(
   // why: a game discarded mid-match must not come back into a match whose result is recorded. The board's End match ends the offer like any board action; from setup the next board keeps it, as the game alone.
   if (rematch) repository.forgetDiscarded()
   else repository.detachDiscarded(matchId)
-  if (current?.match?.id !== matchId) return { ended }
+  const onBoard = current?.match?.id === matchId ? current : undefined
   if (!rematch) {
+    if (!onBoard) return { ended }
     repository.clearActiveGame()
-    return { ended, previous: { game: current, how: "dropped" } satisfies PreviousGame }
+    return { ended, previous: { game: onBoard, how: "dropped" } satisfies PreviousGame }
   }
   const last = repository.loadHistoryDetail(ended.id)?.game
+  const from = onBoard ?? last
   return {
     ended,
-    next: withFirstChooser(createRematch(current), last ? soleLoserSeat(last) : undefined),
+    last,
+    next: from && withFirstChooser(createRematch(from), last ? soleLoserSeat(last) : undefined),
   }
 }
 

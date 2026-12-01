@@ -5,7 +5,6 @@ import { Platform, TouchableOpacity, View } from "react-native"
 import type { AccountEntry } from "@/components/AppUtilityMenu"
 import { Button } from "@/components/Button"
 import { ConfirmDialog } from "@/components/ConfirmDialog"
-import { $dialogActions, $dialogButton, $dialogText, DialogCard } from "@/components/DialogCard"
 import { PlayerGrid } from "@/components/PlayerGrid"
 import { Screen } from "@/components/Screen"
 import { SeatArrangement } from "@/components/SeatArrangement"
@@ -28,7 +27,6 @@ import {
 } from "@/features/game/dice"
 import {
   canContinueMatch,
-  drawsLabel,
   incomingCommanderDamage,
   localLogPositions,
   localOutState,
@@ -80,16 +78,19 @@ import { ModesDialog } from "@/features/modes/ModesDialog"
 import { bagWithPlane, modeSeamFor, teamSeat, type SeamSeat } from "@/features/modes/modeSeamFor"
 import { useBoardModes } from "@/features/modes/useBoardModes"
 import type { OpenSettings } from "@/features/settings/settingsItems"
-import { joinParts } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
 import type { ThemedStyle } from "@/theme/types"
 import type { GameEndSource } from "@/utils/analytics"
 
+import { FinishedGameSheet, type FinishedGameAction } from "./FinishedGameSheet"
+import { localSummaryModel, type GameSummaryModel } from "./gameSummary"
 import { maxMulligans, mulliganHandSize } from "../../convex/lib/mulligans"
 import { outReason, standingWinners } from "../../convex/lib/outReason"
 import { attachesDecks, type SystemId } from "../../convex/lib/systems"
 import { nextTurnSeat, sharesTurn, turnLead } from "../../convex/lib/turns"
+
+type FinishedSummary = { game: LocalGame; model: GameSummaryModel; expanded: boolean }
 
 export interface CurrentGameScreenProps {
   initialGame: LocalGame
@@ -105,10 +106,11 @@ export interface CurrentGameScreenProps {
   onSupport?: () => void
   onAccount?: () => void
   accountEntry?: AccountEntry
-  onViewSummary: (gameId: string) => void
   onGameDiscarded?: () => void
   repository?: LocalGameRepository
   ownerId?: string
+  /** why: a read from the app coming back to the foreground isn't the player moving on, so the board counts returns to its route. */
+  boardReturns?: number
 }
 
 export function CurrentGameScreen({
@@ -125,36 +127,39 @@ export function CurrentGameScreen({
   onSupport,
   onAccount,
   accountEntry = "account",
-  onViewSummary,
   onGameDiscarded,
   repository,
   ownerId,
+  boardReturns,
 }: CurrentGameScreenProps) {
   const { themed } = useAppTheme()
-  const runtime = useLocalGame(initialGame, repository, ownerId)
+  const [summaryHidden, setSummaryHidden] = useState(false)
+  const runtime = useLocalGame(initialGame, repository, ownerId, {
+    summaryOpen: !summaryHidden,
+    returns: boardReturns,
+  })
   const { isFoil } = useRevenueCat()
   const system = runtime.game.system
   const [boardSize, setBoardSize] = useState<BoardSize>()
   const [resumedGameId] = useState(fresh ? undefined : initialGame.id)
-  const [matchPrompt, setMatchPrompt] = useState<LocalGame | undefined>(() =>
-    runtime.pendingMatchEnd(),
-  )
-  const [matchEnding, setMatchEnding] = useState<LocalGame>()
+  const turnsStore = repository ?? localGameRepository
+  const summaryOf = (game: LocalGame, expanded: boolean): FinishedSummary => {
+    const detail = turnsStore.loadHistoryDetail(game.id)
+    return { game, model: localSummaryModel(detail?.game ?? game, detail?.recap), expanded }
+  }
+  const [summary, setSummary] = useState(() => {
+    const pending = runtime.pendingMatchEnd()
+    return pending && summaryOf(pending, false)
+  })
+  const [summaryAside, setSummaryAside] = useState<"endMatch" | "sideboard" | "setup">()
+  const [endFading, setEndFading] = useState(false)
+  const [matchEnding, setMatchEnding] = useState<{ game: LocalGame; open: boolean }>()
   const [matchOpen, setMatchOpen] = useState(false)
   const [sideboardOpen, setSideboardOpen] = useState(false)
-  // why: iOS can't present the sideboard sheet until the match prompt's Modal has faded out.
-  const [promptGone, setPromptGone] = useState(false)
-  const sideboardSheet = useSheetPresence(
-    sideboardOpen && (promptGone || Platform.OS !== "ios") ? true : undefined,
-  )
-  const closeSideboard = () => {
-    setSideboardOpen(false)
-    setPromptGone(false)
-  }
+  const sideboardSheet = useSheetPresence(sideboardOpen ? true : undefined)
   const [clockOpen, setClockOpen] = useState(false)
   const openClock = useCallback(() => setClockOpen(true), [])
   const closeClock = useCallback(() => setClockOpen(false), [])
-  const turnsStore = repository ?? localGameRepository
   const [turnsEnabled] = useTurnsEnabled(turnsStore)
   const [chessMinutes] = useChessMinutes(turnsStore)
   const chessAppliedTo = useRef<string>(undefined)
@@ -171,6 +176,8 @@ export function CurrentGameScreen({
   const openLog = useCallback(() => setLogOpen(true), [])
   const clock = runtime.game.clock
   const phase = localGamePhase(runtime.game)
+  // why: a finished game stays on the board under its summary, and nothing on it may act as if it were still in play.
+  const finished = phase === "ended" || phase === "awaitingMatchResult"
   const isFresh = runtime.game.id !== resumedGameId && isUnplayed(runtime.game)
   const phoneHint = usePhoneHint(runtime.game.id, isFresh && !!onPhoneSeat)
   // why: a game's deck rides on the account's own seat, so a fresh board setup never touched offers it on the seat setup will make yours.
@@ -222,6 +229,11 @@ export function CurrentGameScreen({
       : {}),
   })
   const match = runtime.game.match
+  // why: a finished game's own result is not yet in its match's stored score, and a decided match is no longer in progress.
+  const shownMatch =
+    match && !match.result
+      ? { ...match, ...(finished ? matchScoreAfter(runtime.game) : {}) }
+      : undefined
   const [endSource, setEndSource] = useState<GameEndSource | undefined>(
     initialEndOpen ? "stale_game_prompt" : undefined,
   )
@@ -246,7 +258,9 @@ export function CurrentGameScreen({
   const [dismissedStanding, setDismissedStanding] = useState<string>()
   // why: once the standing set moves, a later last seat is a new moment worth offering again.
   if (dismissedStanding && dismissedStanding !== lastStanding?.key) setDismissedStanding(undefined)
-  const sideboard = useMatchSideboard(runtime.game, { game: system, format: runtime.game.format })
+  // why: between match games the board still shows the finished game, and the sideboard applies to the game saved to follow it.
+  const sideboardBoard = runtime.next ?? runtime.game
+  const sideboard = useMatchSideboard(sideboardBoard, { game: system, format: runtime.game.format })
   const sideboardFirst = sideboard?.canSwap ? sideboard : undefined
   const seatDeck = (playerId: PlayerId) => {
     const account = runtime.game.account
@@ -268,6 +282,10 @@ export function CurrentGameScreen({
   }
   const attack = useCommanderAttack(commanderPort, { seatDeck })
   const attackDispatch = attack.dispatch
+  // why: an armed attack keeps the menu shut, and the finished board's cover leaves no seat to tap to end it.
+  useEffect(() => {
+    if (finished) attackDispatch({ type: "send" })
+  }, [attackDispatch, finished])
   const layoutVariant = runtime.game.layout ?? "auto"
   const chrome = useBoardChrome({
     gameId: runtime.game.id,
@@ -275,6 +293,7 @@ export function CurrentGameScreen({
     players: runtime.game.players,
     teams,
     layout: {
+      locked: finished,
       value: layoutVariant,
       onChange: runtime.changeLayout,
       ...(teams
@@ -304,19 +323,25 @@ export function CurrentGameScreen({
           runtime.setBank(current.playerId, bankMs)
       },
     },
-    end: {
-      kind: "end-game",
-      label: translate("board:menu.finish"),
-      onPress: () => setEndSource("game_menu"),
-    },
+    end: !finished
+      ? {
+          kind: "end-game",
+          label: translate("board:menu.finish"),
+          onPress: () => setEndSource("game_menu"),
+        }
+      : {
+          kind: "end-game",
+          label: translate("play:gameSummary"),
+          onPress: () => setSummaryHidden(false),
+        },
     attack,
     onDiceTool: markFirstPlayerUsed,
     onLog: openLog,
-    statusLine: match
+    statusLine: shownMatch
       ? {
           text: translate("board:match.statusLine", {
-            context: matchContextLabel(runtime.game),
-            bestOf: match.bestOf,
+            context: matchContextLabel({ match: shownMatch }),
+            bestOf: shownMatch.bestOf,
           }),
           tone: "caughtUp",
           onPress: () => setMatchOpen(true),
@@ -428,7 +453,7 @@ export function CurrentGameScreen({
     turn,
     groups: turnGroups,
     players: runtime.game.players,
-    controls: () => true,
+    controls: () => !finished,
     act: runtime.tableRuntime.modeAction,
     turnsOn,
   })
@@ -478,6 +503,7 @@ export function CurrentGameScreen({
       ? mulliganDraft
       : { taken: 0, help: false, skipped: false }
   const mulliganSeat =
+    !finished &&
     handSize !== undefined &&
     account?.freeMulligans &&
     account.mulligans === undefined &&
@@ -574,42 +600,56 @@ export function CurrentGameScreen({
     attackDispatch({ type: "press", playerId: player.id })
   }
 
+  function showSummary(game: LocalGame, expanded: boolean) {
+    setSummary(summaryOf(game, expanded))
+    setSummaryHidden(false)
+  }
+
   function confirmEnd(result: LocalGameResult) {
     const ended = runtime.end(result, endSource)
     setEndSource(undefined)
     if (ended.status === "active") return
-    if (ended.match && !ended.match.result) {
-      setMatchPrompt(ended)
-      return
-    }
+    setEndFading(FADE_REPORTED)
+    setPassUndo(undefined)
+    showSummary(ended, Boolean(ended.match?.result))
+    if (ended.match && !ended.match.result) return
     reportTurnsGame({
       turnsEnabled,
       turn: ended.turn,
       playerCount: ended.players.length,
       mode: "local",
     })
-    setPassUndo(undefined)
-    onViewSummary(ended.id)
+  }
+
+  function closeEndMatch() {
+    setMatchEnding((ending) => (ending && FADE_REPORTED ? { ...ending, open: false } : undefined))
   }
 
   function confirmEndMatch(outcomes: MatchSeatOutcome[]) {
-    if (!matchEnding?.match) return
-    const ended = runtime.endMatch(matchEnding.match.id, outcomes)
-    setMatchEnding(undefined)
-    onViewSummary(ended.id)
-  }
-
-  function cancelEndMatch() {
-    const ending = matchEnding
-    setMatchEnding(undefined)
-    if (ending && ending.status !== "active" && !canContinueMatch(ending)) setMatchPrompt(ending)
+    const matchId = matchEnding?.game.match?.id
+    if (!matchId) return
+    const last = runtime.endMatch(matchId, outcomes)
+    closeEndMatch()
+    if (last) showSummary(last, true)
   }
 
   function openEndMatch() {
     if (!match) return
     const latest = runtime.latestMatchGame(match.id)
     setMatchOpen(false)
-    if (latest) setMatchEnding(latest)
+    if (latest) setMatchEnding({ game: latest, open: true })
+  }
+
+  // why: iOS can't present a Modal while a sheet is leaving, so the summary steps aside and its next step waits for it to go.
+  function afterSummaryLeft() {
+    const step = summaryAside
+    setSummaryAside(undefined)
+    if (step === "endMatch" && summary) setMatchEnding({ game: summary.game, open: true })
+    if (step === "sideboard") setSideboardOpen(true)
+    if (step === "setup") {
+      setSummaryHidden(true)
+      onSetup?.()
+    }
   }
 
   // why: the dialog closes only after the discard, so anything it throws shows in the dialog instead of vanishing.
@@ -624,6 +664,47 @@ export function CurrentGameScreen({
     setEndSource(undefined)
     setTimeout(onGameDiscarded, 0)
   }
+
+  const atGameCap = summary ? localGamePhase(summary.game) === "awaitingMatchResult" : false
+  // why: a match settled from another route leaves its summary behind here, and only storage says its result is still owed.
+  if (atGameCap && turnsStore.loadPendingMatchEnd() !== summary?.game.match?.id)
+    setSummary(undefined)
+  const summaryMidMatch = summary ? canContinueMatch(summary.game) : false
+  // why: at a match's game cap the result is still owed, so the sheet stays even over a board the route read in.
+  const summaryOnBoard = summary !== undefined && (summary.game.id === runtime.game.id || atGameCap)
+  const summarySheet = useSheetPresence(
+    summaryOnBoard &&
+      !summaryHidden &&
+      !summaryAside &&
+      !endSource &&
+      !endFading &&
+      !matchEnding &&
+      !sideboardOpen &&
+      !sideboardSheet.shown
+      ? true
+      : undefined,
+  )
+  const endMatchAction: FinishedGameAction = {
+    tx: "board:matchEnd.end",
+    testID: "finished-end-match-button",
+    onPress: () => setSummaryAside("endMatch"),
+  }
+  const summaryPrimary: FinishedGameAction = atGameCap
+    ? endMatchAction
+    : {
+        tx: summaryMidMatch ? "board:match.nextGame" : "play:summary.sheet.rematch",
+        testID: summaryMidMatch ? "next-game-button" : "rematch-button",
+        onPress: runtime.playNext,
+      }
+  const summarySecondary: FinishedGameAction | undefined = summaryMidMatch
+    ? endMatchAction
+    : !atGameCap && onSetup
+      ? {
+          tx: "play:summary.sheet.newGame",
+          testID: "new-game-button",
+          onPress: () => setSummaryAside("setup"),
+        }
+      : undefined
 
   return (
     <Screen
@@ -641,11 +722,15 @@ export function CurrentGameScreen({
           turns={
             turnChip ? { active: turnChip.turn.playerId, groups: turnGroups, nextOf } : undefined
           }
-          seam={modeSeamFor(boardModes, {
-            dieOnChip,
-            turnChips: turnsOn && !!turn,
-            slotOf,
-          })}
+          seam={
+            finished
+              ? undefined
+              : modeSeamFor(boardModes, {
+                  dieOnChip,
+                  turnChips: turnsOn && !!turn,
+                  slotOf,
+                })
+          }
           toast={
             runtime.discarded ? (
               <GameToast
@@ -683,7 +768,7 @@ export function CurrentGameScreen({
               layoutVariant={layoutVariant}
               seatOrder={runtime.game.seatOrder}
               teams={teams}
-              covered={menuOpen}
+              covered={menuOpen || finished}
               isPlayerFoil={isFoil ? () => true : undefined}
               outState={outState}
               commanderDamage={
@@ -700,11 +785,15 @@ export function CurrentGameScreen({
               getSeatDeck={(player) => seatDeck(player.id)}
               table={runtime.tableRuntime}
               dice={seatGrid}
-              seatPanel={{
-                hint: phoneHint.phase,
-                onOpen: phoneHint.dismiss,
-                contentFor: seatPanelFor,
-              }}
+              seatPanel={
+                finished
+                  ? undefined
+                  : {
+                      hint: phoneHint.phase,
+                      onOpen: phoneHint.dismiss,
+                      contentFor: seatPanelFor,
+                    }
+              }
               onChange={runtime.changeLife}
             />
           )}
@@ -810,9 +899,11 @@ export function CurrentGameScreen({
         />
       ) : null}
 
-      {endSource ? (
+      {endSource || endFading ? (
         <LocalGameEndDialog
           game={runtime.game}
+          visible={endSource !== undefined}
+          onDismissed={() => setEndFading(false)}
           origin={chrome.dialogOrigin}
           singleWinner={Boolean(match)}
           onClose={() => setEndSource(undefined)}
@@ -821,23 +912,23 @@ export function CurrentGameScreen({
         />
       ) : null}
 
-      {matchOpen && match ? (
+      {matchOpen && shownMatch ? (
         <MatchScoreDialog
-          bestOf={match.bestOf}
-          gameNumber={match.gameNumber}
+          bestOf={shownMatch.bestOf}
+          gameNumber={shownMatch.gameNumber}
           seats={runtime.game.players.map((player, seat) => ({
             id: player.id,
             name: player.name,
-            wins: match.wins[seat],
+            wins: shownMatch.wins[seat],
           }))}
-          draws={match.draws}
+          draws={shownMatch.draws}
           onClose={() => setMatchOpen(false)}
         >
           {isMatchInProgress(runtime.game) ? (
             <Button
               testID="end-match-button"
               tx="board:matchEnd.end"
-              disabled={phase !== "betweenMatchGames"}
+              disabled={phase === "playing"}
               accessibilityHint={translate("board:match.endHint")}
               style={themed($menuItem)}
               onPress={openEndMatch}
@@ -858,49 +949,32 @@ export function CurrentGameScreen({
         </MatchScoreDialog>
       ) : null}
 
-      {matchPrompt?.match && !sideboardSheet.shown ? (
-        <DialogCard
-          visible={!sideboardOpen}
-          onDismissed={sideboardOpen ? () => setPromptGone(true) : undefined}
-          onClose={() => setMatchPrompt(undefined)}
-          closeDisabled={!canContinueMatch(matchPrompt)}
-          backdropTestID="match-prompt-backdrop"
-          backdropAccessibilityLabel={translate("board:match.continue")}
-          dialogTestID="match-prompt-dialog"
-          dialogAccessibilityRole="alert"
+      {summarySheet.shown && summary ? (
+        <FinishedGameSheet
+          visible={summarySheet.visible}
+          game={summary.game}
+          model={summary.model}
+          expanded={summary.expanded}
+          dismissible={!atGameCap}
+          primary={summaryPrimary}
+          secondary={summarySecondary}
+          onExpandedChange={(expanded) =>
+            setSummary((current) => current && { ...current, expanded })
+          }
+          onClose={() => setSummaryHidden(true)}
+          onDismissed={() => {
+            summarySheet.onDismissed()
+            afterSummaryLeft()
+          }}
         >
-          <Text
-            tx="board:match.gameSaved"
-            txOptions={{ number: matchPrompt.match.gameNumber }}
-            preset="subheading"
-          />
-          {canContinueMatch(matchPrompt) ? null : (
-            <Text size="xs" tx="board:match.limitReached" style={themed($dialogText)} />
-          )}
-          <Text
-            text={joinParts(
-              matchPrompt.players.map((player, seat) =>
-                translate("board:match.playerScore", {
-                  name: player.name,
-                  wins: matchScoreAfter(matchPrompt).wins[seat],
-                }),
-              ),
-            )}
-            style={themed($dialogText)}
-          />
-          {matchScoreAfter(matchPrompt).draws ? (
-            <Text
-              size="xs"
-              text={drawsLabel(matchScoreAfter(matchPrompt).draws)}
-              style={themed($dialogText)}
-            />
-          ) : null}
-          {sideboardFirst ? (
+          {atGameCap ? (
+            <Text size="xs" tone="dim" tx="board:match.limitReached" />
+          ) : sideboardFirst && summaryMidMatch ? (
             <TouchableOpacity
               testID="sideboard-first"
               accessibilityRole="button"
               style={themed($sideboardFirst)}
-              onPress={() => setSideboardOpen(true)}
+              onPress={() => setSummaryAside("sideboard")}
             >
               <View style={$flex}>
                 <Text weight="medium" tx="decks:sideboard.first" />
@@ -910,7 +984,8 @@ export function CurrentGameScreen({
                   numberOfLines={1}
                   text={translate("decks:sideboard.firstDetail", {
                     deck:
-                      runtime.game.account?.deckName ?? translate("play:newGame.deckFallbackName"),
+                      sideboardBoard.account?.deckName ??
+                      translate("play:newGame.deckFallbackName"),
                     side: swapCount(sideboardFirst.pool.side),
                   })}
                 />
@@ -923,27 +998,7 @@ export function CurrentGameScreen({
               />
             </TouchableOpacity>
           ) : null}
-          <View style={themed($dialogActions)}>
-            <Button
-              testID="match-prompt-end-button"
-              tx="board:matchEnd.end"
-              style={themed($dialogButton)}
-              onPress={() => {
-                setMatchEnding(matchPrompt)
-                setMatchPrompt(undefined)
-              }}
-            />
-            {canContinueMatch(matchPrompt) ? (
-              <Button
-                testID="next-game-button"
-                tx="board:match.nextGame"
-                preset="primary"
-                style={themed($dialogButton)}
-                onPress={() => setMatchPrompt(undefined)}
-              />
-            ) : null}
-          </View>
-        </DialogCard>
+        </FinishedGameSheet>
       ) : null}
 
       {sideboardSheet.shown && sideboardFirst ? (
@@ -954,18 +1009,27 @@ export function CurrentGameScreen({
           swaps={sideboardFirst.swaps}
           onApply={(swaps) => {
             sideboardFirst.apply(swaps)
-            closeSideboard()
+            setSideboardOpen(false)
           }}
-          onClose={closeSideboard}
+          onClose={() => setSideboardOpen(false)}
         />
       ) : null}
 
       {matchEnding ? (
-        <LocalMatchEndDialog game={matchEnding} onClose={cancelEndMatch} onEnd={confirmEndMatch} />
+        <LocalMatchEndDialog
+          game={matchEnding.game}
+          visible={matchEnding.open}
+          onDismissed={() => setMatchEnding(undefined)}
+          onClose={closeEndMatch}
+          onEnd={confirmEndMatch}
+        />
       ) : null}
     </Screen>
   )
 }
+
+// why: only iOS reports a Modal's fade-out, and only iOS needs it gone before a sheet can present.
+const FADE_REPORTED = Platform.OS === "ios"
 
 const $screen: ThemedStyle<ViewStyle> = () => ({
   flex: 1,

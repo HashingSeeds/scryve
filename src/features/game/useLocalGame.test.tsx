@@ -298,6 +298,7 @@ it("replaces the first player before play and keeps it after play and undo", () 
   expect(result.current.game.firstPlayerId).toBe(grace.id)
   act(() => result.current.end({ kind: "draw" }))
   expect(repository.loadHistory()[0].firstPlayerId).toBe(grace.id)
+  act(() => result.current.playNext())
   expect(result.current.game.firstPlayerId).toBeUndefined()
 })
 
@@ -381,6 +382,89 @@ it("keeps unsaved taps when the route rereads the last good save", () => {
   rerender({ storedGame: renamed })
   expect(result.current.game.players[0].name).toBe("Lovelace")
   jest.mocked(Alert.alert).mockRestore()
+})
+
+it("keeps a finished game on the board through a reread of the board saved to follow it", () => {
+  const repository = new LocalGameRepository(new MemoryStorage())
+  const initial = game()
+  repository.saveActiveGame(initial)
+  const { result, rerender } = renderHook(
+    ({ storedGame }: { storedGame: LocalGame }) => useLocalGame(storedGame, repository),
+    { initialProps: { storedGame: initial } },
+  )
+  act(() => result.current.changeLife(initial.players[0].id, -1))
+  act(() => result.current.end({ kind: "draw" }))
+
+  const next = repository.loadActiveGame()!
+  expect(next.id).not.toBe(initial.id)
+  expect(result.current.next?.id).toBe(next.id)
+  rerender({ storedGame: next })
+  expect(result.current.game).toMatchObject({ id: initial.id, status: "finished" })
+
+  act(() => result.current.changeLayout("tabletop"))
+  expect(repository.loadActiveGame()?.id).toBe(next.id)
+  act(() => result.current.playNext())
+  expect(result.current.game.id).toBe(next.id)
+  expect(result.current.next).toBeUndefined()
+
+  const started = game()
+  rerender({ storedGame: started })
+  expect(result.current.game.id).toBe(started.id)
+})
+
+it("starts the waiting board as setup or a sign-in left it in storage, and offers no Undo on the finished one", () => {
+  const repository = new LocalGameRepository(new MemoryStorage())
+  const initial = game()
+  repository.saveActiveGame(initial)
+  const { result, rerender } = renderHook(
+    ({ storedGame }: { storedGame: LocalGame }) => useLocalGame(storedGame, repository),
+    { initialProps: { storedGame: initial } },
+  )
+  act(() => result.current.changeLife(initial.players[0].id, -1))
+  act(() => result.current.end({ kind: "draw" }))
+  expect(result.current.canUndo(true)).toBe(false)
+
+  const next = repository.loadActiveGame()!
+  repository.updateActivePlayers(next.id, [
+    { name: "Lin", color: "#000" },
+    { name: "Grace", color: "#111" },
+  ])
+  act(() => result.current.playNext())
+  expect(result.current.game.players[0].name).toBe("Lin")
+  expect(repository.loadActiveGame()?.players[0].name).toBe("Lin")
+
+  act(() => result.current.changeLife(next.players[0].id, -1))
+  act(() => result.current.end({ kind: "draw" }))
+  const following = repository.loadActiveGame()!
+  const claimed = { ...following, account: { ownerId: "owner" } }
+  repository.saveActiveGame(claimed)
+  rerender({ storedGame: repository.loadActiveGame()! })
+  expect(result.current.game.status).toBe("finished")
+  expect(result.current.next?.account?.ownerId).toBe("owner")
+})
+
+it("moves on to the waiting board on a reread once the summary is put away, and keeps a finished board quiet", async () => {
+  jest.mocked(AccessibilityInfo.isReduceMotionEnabled).mockResolvedValueOnce(false)
+  const repository = new LocalGameRepository(new MemoryStorage())
+  const initial = game()
+  repository.saveActiveGame(initial)
+  const { result, rerender } = renderHook(
+    ({ storedGame, hold }: { storedGame: LocalGame; hold: boolean }) =>
+      useLocalGame(storedGame, repository, undefined, { summaryOpen: hold }),
+    { initialProps: { storedGame: initial, hold: true } },
+  )
+  await act(async () => undefined)
+  act(() => result.current.changeLife(initial.players[0].id, -1))
+  act(() => result.current.end({ kind: "draw" }))
+  jest.mocked(Haptics.impactAsync).mockClear()
+  act(() => result.current.changeLife(initial.players[0].id, -1))
+  expect(Haptics.impactAsync).not.toHaveBeenCalled()
+
+  const next = repository.loadActiveGame()!
+  rerender({ storedGame: next, hold: false })
+  expect(result.current.game.id).toBe(next.id)
+  expect(result.current.next).toBeUndefined()
+  resetReducedMotionCacheForTests()
 })
 
 it("reports a started match game that is restarted instead of finished", () => {

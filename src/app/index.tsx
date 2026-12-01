@@ -97,25 +97,38 @@ export default function Index() {
   const [resumingNearbyGame] = useState(() => lanPlayAvailable() && Boolean(savedHostedGame()))
   const [checkedAt, setCheckedAt] = useState(Date.now)
   const readRevision = useRef<string>(undefined)
-  const reload = useCallback(() => {
-    // why: a game goes stale with time, not storage, so a day in the background must still raise the old-game prompt.
-    setCheckedAt(Date.now())
-    const revision = () => `${prepared}:${localGameRepository.boardRevision()}`
-    // why: a reread hands the board new objects, and a fresh game gets new seat ids, so returning to an unchanged board would remount every seat.
-    if (readRevision.current === revision()) return
-    const nextSettings = localGameRepository.loadSettings()
-    setSettings(nextSettings)
-    setActiveGame(localGameRepository.loadActiveGame())
-    setNewerGame(localGameRepository.hasNewerActiveGame())
-    setFreshGame(createFreshGame(prepared, nextSettings))
-    // why: loadSettings can rewrite the saved settings, so the revision is taken after it.
-    readRevision.current = revision()
-  }, [prepared])
-  useFocusEffect(reload)
+  const reload = useCallback(
+    ({ returning }: { returning: boolean }) => {
+      // why: a game goes stale with time, not storage, so a day in the background must still raise the old-game prompt.
+      setCheckedAt(Date.now())
+      const revision = () => `${prepared}:${localGameRepository.boardRevision()}`
+      // why: a reread hands the board new objects, and a fresh game gets new seat ids, so returning to an unchanged board would remount every seat.
+      if (readRevision.current === revision()) {
+        // why: a finished board passes over a read of the game saved to follow it while its summary is up, so returning to the board hands it that game again. A foreground alone is not the player moving on.
+        if (returning) setActiveGame((current) => current && localGameRepository.loadActiveGame())
+        return
+      }
+      const nextSettings = localGameRepository.loadSettings()
+      setSettings(nextSettings)
+      setActiveGame(localGameRepository.loadActiveGame())
+      setNewerGame(localGameRepository.hasNewerActiveGame())
+      setFreshGame(createFreshGame(prepared, nextSettings))
+      // why: loadSettings can rewrite the saved settings, so the revision is taken after it.
+      readRevision.current = revision()
+    },
+    [prepared],
+  )
+  const [boardReturns, setBoardReturns] = useState(0)
+  useFocusEffect(
+    useCallback(() => {
+      setBoardReturns((count) => count + 1)
+      reload({ returning: true })
+    }, [reload]),
+  )
   // why: the board saves without telling this route, so a reopened app rereads the saved game; otherwise the old-game prompt judges, continues, or ends the game this route loaded at launch.
   useEffect(() => {
     const subscription = AppState.addEventListener("change", (state) => {
-      if (state === "active") reload()
+      if (state === "active") reload({ returning: false })
     })
     return () => subscription.remove()
   }, [reload])
@@ -211,6 +224,7 @@ export default function Index() {
   return (
     <>
       <CurrentGameScreen
+        boardReturns={boardReturns}
         initialGame={activeGame ?? freshGame}
         fresh={!started}
         initialEndOpen={staleChoice === "end"}
@@ -223,9 +237,6 @@ export default function Index() {
         onSupport={() => router.push("/support")}
         onAccount={account.onAccount}
         accountEntry={account.accountEntry}
-        onViewSummary={(gameId) =>
-          router.push({ pathname: "/history/[gameId]", params: { gameId } })
-        }
         onGameDiscarded={() => router.replace({ pathname: "/", params: { destination: "play" } })}
         ownerId={auth.isSignedIn ? auth.userId : undefined}
         onPhoneSeat={onPhoneSeat}
