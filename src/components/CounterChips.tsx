@@ -374,7 +374,7 @@ export const CounterChips = memo(function CounterChips({
   const frameWidth = Math.abs(contentRotation) === 90 ? cardSize.height : cardSize.width
   const frameHeight = Math.abs(contentRotation) === 90 ? cardSize.width : cardSize.height
   const bagSize = seatBagSize(compact)
-  const glyphSize = compact ? 13 : 15
+  const glyphSize = compact ? 18 : 22
   const { top } = chipRowOrigin({
     compact,
     contentRotation,
@@ -1579,14 +1579,14 @@ const $addChip: ThemedStyle<ViewStyle> = () => ({ opacity: 0.7 })
 const $bagChip: ViewStyle = { paddingHorizontal: 0 }
 
 const $value: ThemedStyle<TextStyle> = () => ({
-  fontSize: 15,
-  lineHeight: 18,
+  fontSize: 18,
+  lineHeight: 22,
   fontVariant: ["tabular-nums"],
 })
 
 const $compactValue: ThemedStyle<TextStyle> = () => ({
-  fontSize: 13,
-  lineHeight: 16,
+  fontSize: 15,
+  lineHeight: 18,
   fontVariant: ["tabular-nums"],
 })
 
