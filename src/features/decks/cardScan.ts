@@ -93,12 +93,17 @@ export function collectorHintFromCardBottom(blocks: readonly string[]): Collecto
         const padded = STANDALONE_COLLECTOR.exec(cleaned)
         if (padded) collectorNumber = padded[1].replace(/^0+/, "").toLowerCase()
       }
-      if (!collectorNumber && setCode) {
-        const bare = BARE_COLLECTOR_LINE.exec(cleaned)
-        if (bare) collectorNumber = bare[1].toLowerCase()
-      }
     }
   }
+
+  if (!collectorNumber && setCode)
+    for (const line of raw) {
+      const bare = BARE_COLLECTOR_LINE.exec(line.replace(COPYRIGHT_TAIL, "").trim())
+      if (bare) {
+        collectorNumber = bare[1].toLowerCase()
+        break
+      }
+    }
 
   return {
     ...(setCode ? { setCode } : {}),

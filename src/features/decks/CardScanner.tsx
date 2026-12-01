@@ -757,8 +757,7 @@ export function CardScanner({
     const reprintSwapped = Boolean(
       scanMode === "bulk" &&
       !stillRefining &&
-      bottomHint.setCode &&
-      bottomHint.collectorNumber &&
+      printingEvidence(bottomHint, lockedSet, resolved.printing) === "setAndNumber" &&
       resolved.printing?.printingId &&
       printingInFrame.current &&
       resolved.printing.printingId !== printingInFrame.current,

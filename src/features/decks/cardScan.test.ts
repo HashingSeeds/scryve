@@ -55,6 +55,9 @@ describe("collectorHintFromCardBottom", () => {
       collectorNumber: "505",
     })
     expect(collectorHintFromCardBottom(["2", "until end of turn"])).toEqual({})
+    expect(collectorHintFromCardBottom(["189", "C 0051", "NCC • EN"])).toMatchObject({
+      collectorNumber: "51",
+    })
   })
 
   it("handles non-English codes and ignores copyright tokens", () => {
