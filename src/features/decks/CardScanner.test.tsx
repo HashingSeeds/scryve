@@ -1358,6 +1358,7 @@ test("the bar's finish and language change only the card just scanned", async ()
     expect.objectContaining({ finish: "foil", language: "ja" }),
   )
   expect(view.getByText("JA")).toBeTruthy()
+  catalogDb.clearAll()
 })
 
 test("a held card fixed with Wrong card is not added again when it reads right", async () => {
@@ -1388,6 +1389,57 @@ test("after Wrong card, the old misread still means the held card, and a tap add
     show("Sol Ring")
     await finish(view)
     expect(addCards.mock.calls.flat(2)).toEqual(["Arcane Signet", "Arcane Signet"])
+  } finally {
+    jest.useRealTimers()
+  }
+})
+
+test("fixing an older card from the review list leaves the held card alone", async () => {
+  jest.useFakeTimers()
+  try {
+    const { view, addCards } = renderScanner({ singleton: false })
+    show("Arcane Signet", "Sol Ring")
+    show("Arcane Signet", "Sol Ring")
+    show()
+    show()
+    show("Sol Ring")
+    show("Sol Ring")
+    fireEvent.press(view.getByTestId("card-scan-review"))
+    fireEvent.press(view.getAllByText("Wrong card")[1])
+    await act(async () => fireEvent.press(view.getByText("Arcane Signet")))
+    fireEvent.press(view.getByTestId("card-scan-keep-scanning"))
+    act(() => jest.advanceTimersByTime(400))
+    fireEvent.press(view.getByTestId("card-scan-add-another"))
+    show("Sol Ring")
+    show("Sol Ring")
+    await finish(view)
+    expect([...addCards.mock.calls.flat(2)].sort()).toEqual([
+      "Arcane Signet",
+      "Sol Ring",
+      "Sol Ring",
+    ])
+  } finally {
+    jest.useRealTimers()
+  }
+})
+
+test("a different card taking the frame ends a Wrong card fix", async () => {
+  jest.useFakeTimers()
+  try {
+    const { view, addCards } = renderScanner({ singleton: false })
+    show("Forest")
+    show("Forest")
+    show("Arcane Signet", "Sol Ring")
+    show("Arcane Signet", "Sol Ring")
+    fireEvent.press(view.getByText("Wrong card"))
+    await act(async () => fireEvent.press(view.getByText("Arcane Signet")))
+    show("Forest")
+    show("Forest")
+    act(() => jest.advanceTimersByTime(5_000))
+    show("Sol Ring")
+    show("Sol Ring")
+    await finish(view)
+    expect(addCards.mock.calls.flat(2)).toEqual(["Forest", "Arcane Signet", "Sol Ring"])
   } finally {
     jest.useRealTimers()
   }

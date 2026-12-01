@@ -778,6 +778,8 @@ export function CardScanner({
       // why: one frame of a card peeking behind the front one must not move the tap target to it.
       if (readLastFrame === match.name) {
         const cardChanged = nameInFrame.current !== match.name
+        if (cardChanged && correctedInFrame.current?.name !== match.name)
+          correctedInFrame.current = undefined
         nameInFrame.current = match.name
         if (cardChanged) setStatus(heldCardStatus(match.name))
         else showSameCard(match.name)
@@ -1007,7 +1009,7 @@ export function CardScanner({
 
   async function replace(wrong: ScannedCard, name?: string) {
     setFixing(undefined)
-    const held = wrong.name === nameInFrame.current
+    const held = wrong.name === nameInFrame.current && addedRef.current[0]?.id === wrong.id
     const lockedSet = setLock.trim().toUpperCase()
     const replacement = name
       ? resolveScannedPrinting(
@@ -1034,6 +1036,7 @@ export function CardScanner({
       correctedInFrame.current = { misread: wrong.name, name }
       nameInFrame.current = name
       recentSeenAtByName.current.set(name, Date.now())
+      setStatus(heldCardStatus(name))
     }
     setAdded((current) => current.filter((card) => card.id !== wrong.id))
     const stillWaiting = waiting.current.findIndex((card) => card.id === wrong.id)
