@@ -15,7 +15,6 @@ import path from "node:path"
 import { APP_ICON_VARIANTS, appIconAssets } from "./src/features/appIcon/appIconVariants.ts"
 import permissions from "./src/i18n/en/permissions.ts"
 import { resources } from "./src/i18n/resources.ts"
-import { ANDROID_BACKED_UP_MMKV_ID } from "./src/utils/storage/backupStore.ts"
 
 const IS_DEV = process.env.APP_VARIANT === "development"
 const IS_PREVIEW = process.env.APP_VARIANT === "preview"
@@ -123,16 +122,13 @@ function withLiquidGlassAlternateIcons(config: ExpoConfig, projectRoot: string):
 
 /**
  * why: Auto Backup saves only the local card database (expo-sqlite's files/SQLite: the collection, guest
- * decks and cached card details) and the backup MMKV store. Other app state stays on the device: SDK
- * sessions and secure-store's Keystore-bound values do not survive a restore, and expo-updates' bundles in
- * files/.expo-internal would pass the 25 MB quota, so Android would skip the backup.
+ * decks and cached card details) and the MMKV store "scryve-backup". Other app state stays on the device:
+ * SDK sessions and secure-store's Keystore-bound values do not survive a restore, the default MMKV store
+ * holds device ids, push registration and outboxes, and expo-updates' bundles in files/.expo-internal would
+ * pass the 25 MB quota, so Android would skip the backup.
  */
 function withAndroidBackupRules(config: ExpoConfig): ExpoConfig {
-  const include = [
-    "SQLite",
-    `mmkv/${ANDROID_BACKED_UP_MMKV_ID}`,
-    `mmkv/${ANDROID_BACKED_UP_MMKV_ID}.crc`,
-  ]
+  const include = ["SQLite", "mmkv/scryve-backup", "mmkv/scryve-backup.crc"]
     .map((file) => `<include domain="file" path="${file}"/>`)
     .join("")
   const files = {
