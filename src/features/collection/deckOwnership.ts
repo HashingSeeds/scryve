@@ -2,7 +2,14 @@ import type { DeckCard } from "@/features/decks/deckCards"
 import { catalogDb } from "@/storage/catalogDb"
 
 import { normalizePrintingName } from "./catalogSync"
-import { ownedQuantitiesByCardId } from "./collectionStore"
+import {
+  listBinders,
+  listCollectionEntries,
+  ownedQuantitiesByCardId,
+  type CopyMove,
+  type StoredBinder,
+  type StoredCollectionEntry,
+} from "./collectionStore"
 
 export interface DeckOwnershipItem {
   name: string
@@ -21,15 +28,16 @@ export interface DeckOwnershipSummary {
   items: DeckOwnershipItem[]
 }
 
-export function computeDeckOwnership(
-  game: string,
-  cards: readonly DeckCard[],
-): DeckOwnershipSummary {
-  const byCardId = new Map<
-    string,
-    { name: string; nameKey: string; needed: number; printingId?: string; card: DeckCard }
-  >()
+interface DeckNeed {
+  name: string
+  nameKey: string
+  needed: number
+  printingId?: string
+  card: DeckCard
+}
 
+function deckNeeds(game: string, cards: readonly DeckCard[]) {
+  const byCardId = new Map<string, DeckNeed>()
   for (const card of cards) {
     if (card.quantity <= 0) continue
     const printingId = card.scryfallId ?? card.printingId
@@ -49,6 +57,14 @@ export function computeDeckOwnership(
       byCardId.set(cardId, { name: card.name, nameKey, needed: card.quantity, printingId, card })
     }
   }
+  return byCardId
+}
+
+export function computeDeckOwnership(
+  game: string,
+  cards: readonly DeckCard[],
+): DeckOwnershipSummary {
+  const byCardId = deckNeeds(game, cards)
 
   // why: a copy scanned before the catalog knew the card is stored under its name key; a group keyed by that name already counts it.
   const ownedMap = ownedQuantitiesByCardId(game, [
@@ -83,4 +99,67 @@ export function computeDeckOwnership(
   }
 
   return { totalCards, ownedCards, missingCards, items }
+}
+
+export interface DeckPullGroup {
+  place: StoredBinder | undefined
+  cards: number
+  names: string[]
+  moves: CopyMove[]
+}
+
+export interface DeckPullList {
+  total: number
+  groups: DeckPullGroup[]
+  missing: { name: string; quantity: number }[]
+}
+
+export function planDeckPull(game: string, cards: readonly DeckCard[]): DeckPullList {
+  const needs = deckNeeds(game, cards)
+  const places = new Map(listBinders().map((binder) => [binder.id, binder]))
+  const inUse = (binderId: string | undefined) =>
+    binderId !== undefined && places.get(binderId)?.kind === "deck"
+  const entriesByCardId = new Map<string, StoredCollectionEntry[]>()
+  for (const entry of listCollectionEntries({ game })) {
+    const list = entriesByCardId.get(entry.cardId) ?? []
+    list.push(entry)
+    entriesByCardId.set(entry.cardId, list)
+  }
+
+  const groups = new Map<string | undefined, DeckPullGroup>()
+  const missing: DeckPullList["missing"] = []
+  let total = 0
+  for (const [cardId, need] of needs) {
+    total += need.needed
+    const copies = [
+      ...(entriesByCardId.get(cardId) ?? []),
+      ...(needs.has(need.nameKey) ? [] : (entriesByCardId.get(need.nameKey) ?? [])),
+    ].sort((a, b) => Number(inUse(a.binderId)) - Number(inUse(b.binderId)))
+    let left = need.needed
+    for (const copy of copies) {
+      if (left <= 0) break
+      const quantity = Math.min(left, copy.quantity)
+      left -= quantity
+      const group = groups.get(copy.binderId) ?? {
+        place: copy.binderId === undefined ? undefined : places.get(copy.binderId),
+        cards: 0,
+        names: [],
+        moves: [],
+      }
+      group.cards += quantity
+      if (!group.names.includes(need.name)) group.names.push(need.name)
+      group.moves.push({ id: copy.id, quantity })
+      groups.set(copy.binderId, group)
+    }
+    if (left > 0) missing.push({ name: need.name, quantity: left })
+  }
+
+  return {
+    total,
+    groups: [...groups.values()].sort(
+      (a, b) =>
+        Number(a.place?.kind === "deck") - Number(b.place?.kind === "deck") || b.cards - a.cards,
+    ),
+    missing,
+  }
 }

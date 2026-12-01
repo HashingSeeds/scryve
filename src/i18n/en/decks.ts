@@ -636,6 +636,38 @@ const decks = {
     ownershipMissing: "{{missing}} missing · {{cost}}",
     ownershipComplete: "You own every card in this deck",
     buyMissing: "Buy missing",
+    // Heading over decks the player keeps assembled. Each one is a place that holds its own cards, like a deck box.
+    builtDecks: "Built decks",
+  },
+
+  // A deck's Built switch. On, the deck is assembled and is a place in the collection holding its cards. Off, the deck is only a list and its cards sit elsewhere.
+  built: {
+    label: "Built",
+    // Under the switch when on: the deck's owned cards are together in its deck box.
+    on: "Its cards are together in its box",
+    off: "Taken apart",
+    // Sheet title when turning Built off. {{deck}} is the deck name.
+    apartTitle: "Take {{deck}} apart",
+    // Above the binders and boxes the cards can go to. The deck list itself is kept.
+    apartBody_one: "The list stays. Where did its {{count}} card go?",
+    apartBody_other: "The list stays. Where did its {{count}} cards go?",
+    // Sheet title when turning Built on: gathering the deck's cards from the collection. {{deck}} is the deck name.
+    pullTitle: "Build {{deck}}",
+    // {{pulled}} is how many cards will move into the deck; {{total}} is the deck's card count.
+    pullSummary: "Pull {{pulled}} of {{total}}. Owned copies come to the deck.",
+    // Heading over cards that sit in another built deck. {{deck}} is that deck's name.
+    inDeck: "In {{deck}}",
+    // Under cards that sit in another built deck.
+    inUse: "Built. Pulling takes them out of it.",
+    // Leaves the cards in the other built deck.
+    skip: "Skip",
+    // Undoes Skip: takes the cards from the other built deck after all.
+    pull: "Pull",
+    // Heading over the deck's cards the player doesn't own.
+    missing: "Missing",
+    // Button that finishes building: marks the deck built and moves the owned cards into it.
+    build_one: "Built · move {{count}} card to the deck",
+    build_other: "Built · move {{count}} cards to the deck",
   },
 
   // The Buy missing sheet: compares stores for the cards a deck needs, then opens the chosen store's cart.

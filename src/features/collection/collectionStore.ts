@@ -79,11 +79,39 @@ export function deleteBinder(id: string): void {
   notify()
 }
 
-export function deleteBinderKeepingCards(id: string, now = Date.now()): void {
+export function deleteBinderKeepingCards(
+  id: string,
+  to: string | undefined = undefined,
+  now = Date.now(),
+): void {
   localCardDb.transaction(() => {
-    const ids = localCardDb.listCollectionEntries({ binderId: id }).map((entry) => entry.id)
-    moveEntries(ids, undefined, now)
+    const moves = localCardDb.listCollectionEntries({ binderId: id }).map(({ id }) => ({ id }))
+    moveEntries(moves, to, now)
     localCardDb.deleteBinder(id)
+  })
+  notify()
+}
+
+/** why: keyed by deckKey, since moving a deck between this device and the account changes its id and would strand its cards. */
+export function deckPlace(deckKey: string): StoredBinder | undefined {
+  return localCardDb.listBinders("deck").find((binder) => binder.id === deckKey)
+}
+
+export function buildDeck(
+  deck: { deckKey: string; name: string; game: string },
+  moves: readonly CopyMove[],
+  now = Date.now(),
+): void {
+  localCardDb.transaction(() => {
+    localCardDb.upsertBinder({
+      id: deck.deckKey,
+      kind: "deck",
+      name: deck.name.trim(),
+      game: deck.game,
+      createdAt: now,
+      updatedAt: now,
+    })
+    moveEntries(moves, deck.deckKey, now)
   })
   notify()
 }
@@ -256,26 +284,49 @@ export function moveCollectionEntries(
   binderId: string | undefined,
   now = Date.now(),
 ): void {
-  moveEntries(ids, binderId, now)
+  moveEntries(
+    ids.map((id) => ({ id })),
+    binderId,
+    now,
+  )
   notify()
 }
 
-function moveEntries(ids: readonly string[], binderId: string | undefined, now: number) {
+export interface CopyMove {
+  id: string
+  quantity?: number
+}
+
+function moveEntries(moves: readonly CopyMove[], binderId: string | undefined, now: number) {
   localCardDb.transaction(() => {
-    for (const id of ids) {
-      const entry = localCardDb.getCollectionEntry(id)
+    for (const move of moves) {
+      const entry = localCardDb.getCollectionEntry(move.id)
       if (!entry || entry.binderId === binderId) continue
+      const quantity = Math.min(move.quantity ?? entry.quantity, entry.quantity)
+      if (quantity <= 0) continue
       const stack = findSameCopy(entry.game, binderId, entry.cardId, entry)
+      const rest = entry.quantity - quantity
       if (stack) {
         localCardDb.upsertCollectionEntry({
           ...stack,
-          quantity: stack.quantity + entry.quantity,
+          quantity: stack.quantity + quantity,
           updatedAt: now,
         })
-        localCardDb.deleteCollectionEntry(entry.id, now)
+      } else if (rest > 0) {
+        localCardDb.upsertCollectionEntry({
+          ...entry,
+          id: randomUUID(),
+          quantity,
+          binderId,
+          createdAt: now,
+          updatedAt: now,
+        })
       } else {
         localCardDb.upsertCollectionEntry({ ...entry, binderId, updatedAt: now })
+        continue
       }
+      if (rest > 0) localCardDb.upsertCollectionEntry({ ...entry, quantity: rest, updatedAt: now })
+      else localCardDb.deleteCollectionEntry(entry.id, now)
     }
   })
 }

@@ -123,12 +123,16 @@ export function CardsCollection({
 
   const places = useMemo(() => {
     void revision
-    return listBinders("binder")
-      .filter((binder) => !binder.game || binder.game === game)
-      .sort((a, b) => a.createdAt - b.createdAt)
+    const here = (kind: "binder" | "deck") =>
+      listBinders(kind)
+        .filter((binder) => !binder.game || binder.game === game)
+        .sort((a, b) => a.createdAt - b.createdAt)
+    return [...here("binder"), ...here("deck")]
   }, [revision, game])
   const nameOf = (binderId: string | undefined) =>
     places.find((binder) => binder.id === binderId)?.name ?? translate("decks:collection.unsorted")
+  const isDeck = (binderId: string | undefined) =>
+    places.some((binder) => binder.id === binderId && binder.kind === "deck")
   const openPlace = view?.kind === "place" ? view : undefined
   const openBinder = places.find((binder) => binder.id === openPlace?.binderId)
   const into = places.find((binder) => binder.id === savedInto)
@@ -338,6 +342,7 @@ export function CardsCollection({
       id: `${id}-${binderId ?? "unsorted"}`,
       label: nameOf(binderId),
       detail: translate("decks:cardCount", { count: placeTotals.get(binderId)?.cards ?? 0 }),
+      section: isDeck(binderId) ? translate("decks:collection.builtDecks") : undefined,
       onPress: () => pick(binderId),
     }))
   }
@@ -390,11 +395,15 @@ export function CardsCollection({
     },
     ...(openBinder
       ? [
-          {
-            id: "rename-place",
-            label: translate("decks:collection.renamePlace"),
-            onPress: () => closeMenu(() => openDialog({ kind: "name", binder: openBinder })),
-          },
+          ...(openBinder.kind === "deck"
+            ? []
+            : [
+                {
+                  id: "rename-place",
+                  label: translate("decks:collection.renamePlace"),
+                  onPress: () => closeMenu(() => openDialog({ kind: "name", binder: openBinder })),
+                },
+              ]),
           {
             id: "delete-place",
             label: translate("decks:collection.deletePlace"),
@@ -505,7 +514,14 @@ export function CardsCollection({
         }
       />
       {placeRow(undefined)}
-      {places.map((binder) => placeRow(binder.id))}
+      {places.filter((binder) => binder.kind === "binder").map((binder) => placeRow(binder.id))}
+      {places.some((binder) => binder.kind === "deck") ? (
+        <SectionHeader
+          label={translate("decks:collection.builtDecks")}
+          style={themed($placesHeader)}
+        />
+      ) : null}
+      {places.filter((binder) => binder.kind === "deck").map((binder) => placeRow(binder.id))}
     </>
   )
 

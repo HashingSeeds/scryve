@@ -12,6 +12,7 @@ import { Tabs } from "@/components/Tabs"
 import { Text } from "@/components/Text"
 import { TextAction } from "@/components/TextAction"
 import { TextField } from "@/components/TextField"
+import { BuiltDeckSwitch } from "@/features/collection/BuiltDeck"
 import { useCatalogSync } from "@/features/collection/catalogSync"
 import { useCollectionRevision } from "@/features/collection/collectionStore"
 import { computeDeckOwnership } from "@/features/collection/deckOwnership"
@@ -76,6 +77,7 @@ export function DeckView({
   mode,
   onModeChange,
   name,
+  deckKey,
   game,
   format,
   cards,
@@ -114,6 +116,7 @@ export function DeckView({
   mode: DeckMode
   onModeChange: (mode: DeckMode) => void
   name: string
+  deckKey?: string
   game: string
   format: string
   cards: DeckCard[]
@@ -282,6 +285,13 @@ export function DeckView({
                 </View>
               ) : null}
             </View>
+            {deckKey && prereleaseBuild() ? (
+              <BuiltDeckSwitch
+                deck={{ deckKey, name, game }}
+                cards={savedCards}
+                disabled={busy || cardsUnavailable}
+              />
+            ) : null}
             <DeckModeTabs mode={mode} onModeChange={onModeChange} />
             {building ? (
               <DeckBuildTools

@@ -1,8 +1,8 @@
 import { catalogDb } from "@/storage/catalogDb"
 import { localCardDb } from "@/storage/localDb"
 
-import { addCollectionCard } from "./collectionStore"
-import { computeDeckOwnership } from "./deckOwnership"
+import { addCollectionCard, buildDeck, createBinder } from "./collectionStore"
+import { computeDeckOwnership, planDeckPull } from "./deckOwnership"
 
 describe("deckOwnership", () => {
   beforeEach(() => {
@@ -137,5 +137,40 @@ describe("deckOwnership", () => {
 
     expect(summary.ownedCards).toBe(3)
     expect(summary.missingCards).toBe(1)
+  })
+
+  it("pulls from loose places largest first, then other built decks, then lists what's missing", () => {
+    const card = (cardId: string, name: string) => ({
+      game: "mtg",
+      cardId,
+      printingId: `${cardId}-p`,
+      name,
+      setCode: "cmm",
+      collectorNumber: "1",
+    })
+    const binder = createBinder({ kind: "binder", name: "Trade binder", game: "mtg" })
+    addCollectionCard({ ...card("ora-sol", "Sol Ring"), quantity: 1 })
+    addCollectionCard({ ...card("ora-sol", "Sol Ring"), condition: "LP", binderId: binder.id })
+    addCollectionCard({ ...card("ora-rift", "Cyclonic Rift"), binderId: binder.id })
+    const signet = addCollectionCard({ ...card("ora-signet", "Arcane Signet"), quantity: 2 })
+    buildDeck({ deckKey: "partner", name: "Partner Proof", game: "mtg" }, [{ id: signet.id }])
+
+    const plan = planDeckPull("mtg", [
+      { name: "Sol Ring", quantity: 2, oracleId: "ora-sol" },
+      { name: "Cyclonic Rift", quantity: 1, oracleId: "ora-rift" },
+      { name: "Arcane Signet", quantity: 1, oracleId: "ora-signet" },
+      { name: "Doubling Season", quantity: 1, oracleId: "ora-doubling" },
+    ])
+
+    expect(plan.total).toBe(5)
+    expect(
+      plan.groups.map((group) => [group.place?.name ?? "Unsorted", group.cards, group.names]),
+    ).toEqual([
+      ["Trade binder", 2, ["Sol Ring", "Cyclonic Rift"]],
+      ["Unsorted", 1, ["Sol Ring"]],
+      ["Partner Proof", 1, ["Arcane Signet"]],
+    ])
+    expect(plan.groups[2]?.moves).toEqual([{ id: signet.id, quantity: 1 }])
+    expect(plan.missing).toEqual([{ name: "Doubling Season", quantity: 1 }])
   })
 })
