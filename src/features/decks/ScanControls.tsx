@@ -20,7 +20,19 @@ const CAMERA_HAIRLINE = "rgba(255,255,255,0.16)"
 const SCAN_FINISHES: readonly CardFinish[] = ["nonfoil", "foil", "etched"]
 const SCAN_CONDITIONS: readonly CardCondition[] = ["NM", "LP", "MP", "HP", "DMG"]
 const SCAN_MODES: readonly CardScanMode[] = ["handheld", "bulk"]
-export const SCAN_LANGUAGES = ["en", "ja", "fr", "de", "es", "it", "pt", "ko", "zhs"] as const
+export const SCAN_LANGUAGES = [
+  "en",
+  "ja",
+  "fr",
+  "de",
+  "es",
+  "it",
+  "pt",
+  "ko",
+  "ru",
+  "zhs",
+  "zht",
+] as const
 
 export type ScanBarItem = {
   key: string

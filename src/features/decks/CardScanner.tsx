@@ -322,6 +322,7 @@ export function CardScanner({
   const retries = useRef(new Map<number, number>())
   const retryTimers = useRef(new Map<number, ReturnType<typeof setTimeout>>())
   const printingEditRevision = useRef(new Map<number, number>())
+  const pendingEdits = useRef(new Map<number, Partial<ScannedCard>>())
   const corrections = useRef(new Set<Promise<void>>())
   const [closing, setClosing] = useState(false)
   const closingRef = useRef(false)
@@ -953,6 +954,7 @@ export function CardScanner({
       updateCard(target.id, change)
       return
     }
+    pendingEdits.current.set(target.id, change)
     const apply = async () => {
       await lookups.current.get(target.id)
       if (printingEditRevision.current.get(target.id) !== revision) return
@@ -974,7 +976,11 @@ export function CardScanner({
       if (printingEditRevision.current.get(target.id) !== revision) return
       updateCard(target.id, change)
     }
-    const task = apply().finally(() => corrections.current.delete(task))
+    const task = apply().finally(() => {
+      corrections.current.delete(task)
+      if (printingEditRevision.current.get(target.id) === revision)
+        pendingEdits.current.delete(target.id)
+    })
     corrections.current.add(task)
   }
 
@@ -995,9 +1001,9 @@ export function CardScanner({
 
   // why: +1 on the bar adds the card just scanned again without holding it back in the frame.
   function addCopy(card: ScannedCard) {
-    if (Date.now() - lastAcceptedAt.current < ADD_ANOTHER_DEBOUNCE_MS) return
-    const { id: _id, state: _state, ...copy } = card
-    accept(copy)
+    const { id, state: _state, ...copy } = card
+    // why: an edit still waiting on the first add is the printing the player chose, so the copy takes it.
+    accept({ ...copy, ...pendingEdits.current.get(id) })
     // why: the copy repeats a card already confirmed, so later frames must not refine its finish or printing.
     lastAcceptedCard.current = undefined
   }
@@ -1327,7 +1333,7 @@ export function CardScanner({
               </View>
               <View style={$spacer} />
             </Pressable>
-            {showPrereleaseHud && frame ? (
+            {showPrereleaseHud && frame && !reviewing ? (
               <ScanRail
                 frame={frame}
                 torch={torch}
