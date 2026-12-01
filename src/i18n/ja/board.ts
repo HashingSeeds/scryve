@@ -584,7 +584,7 @@ export default {
     newGame: "新しいゲームを始める",
     join: "ゲームに参加",
     host: "通信対戦をホスト",
-    close: "ゲームオプションを閉じる",
+    nextGame: "次のゲームから適用",
   },
   turn: {
     start: "開始",

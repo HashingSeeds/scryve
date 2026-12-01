@@ -31,10 +31,12 @@ import {
   hasPlayBegun,
   isUnplayed,
   leaveMatch,
+  startGame,
   startsPlay,
 } from "./localSession"
 import { newestLogUndo, rollBack, rollbackFloor, undoLogStep } from "./logUndo"
 import type { PlayerGridLayoutVariant, SeatOrder } from "./playerLayouts"
+import type { LocalSetup } from "./recentSetups"
 import { withRoundClockAfter, type RoundClock } from "./roundClock"
 import { createTableActions, type TableRuntime } from "./tableRuntime"
 import type {
@@ -283,6 +285,31 @@ export function useLocalGame(
     [save],
   )
 
+  // why: a board started or settled from the board itself replaces what it shows, as the next game does, without going through setup.
+  const adopt = useCallback((next: LocalGame) => {
+    setWaiting(undefined)
+    gameRef.current = next
+    setGame(next)
+  }, [])
+
+  const startBoard = useCallback(
+    (
+      setup: LocalSetup & { account?: LocalGameAccountInput },
+      options?: { replacesDiscarded?: boolean },
+    ) => {
+      const result = startGame(setup, options, repository)
+      if ("started" in result) adopt(result.started)
+      return result
+    },
+    [adopt, repository],
+  )
+
+  // why: a game settled from the board's Finish current game question has left storage, and Keep playing then shows what took its place.
+  const followStored = useCallback(() => {
+    const stored = repository.loadActiveGame()
+    if (stored && stored.id !== gameRef.current.id) adopt(stored)
+  }, [adopt, repository])
+
   const markFirstPlayerUsed = useCallback(() => {
     const current = gameRef.current
     if (!current.firstPlayerOffered) replaceBoard({ ...current, firstPlayerOffered: true })
@@ -472,6 +499,8 @@ export function useLocalGame(
       replaceBoard(stored?.id === waiting.id ? stored : waiting)
     },
     leaveMatch: () => replaceBoard(leaveMatch(gameRef.current)),
+    startBoard,
+    followStored,
     restartMatchGame,
     endMatch: endBoardMatch,
     markFirstPlayerUsed,

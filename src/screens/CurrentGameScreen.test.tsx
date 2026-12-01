@@ -521,7 +521,7 @@ describe("CurrentGameScreen", () => {
       fireEvent.press(view.getByTestId("game-menu-button"))
       fireEvent.press(view.getByTestId("setup-button"))
       fireEvent.press(view.getByTestId(choice))
-      fireEvent.press(view.getByTestId("game-sheet-backdrop"))
+      fireEvent.press(view.getByTestId("sheet-swipe-down"))
     }
 
     pick("turns-chess-30")

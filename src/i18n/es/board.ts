@@ -631,7 +631,7 @@ export default {
     newGame: "Empezar partida nueva",
     join: "Unirse a una partida",
     host: "Crear partida conectada",
-    close: "Cerrar opciones de la partida",
+    nextGame: "Se aplica en la próxima partida",
   },
   turn: {
     start: "Iniciar",

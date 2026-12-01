@@ -782,7 +782,8 @@ const board = {
     join: "Join game",
     // Opens setup for a game other phones join, online or on this Wi-Fi.
     host: "Host connected game",
-    close: "Close game options",
+    // Beside a dimmed setting in the board's Game sheet while a game is in play. Changing it ends this game first. Very short.
+    nextGame: "Applies next game",
   },
   turn: {
     // On the active player's turn chip, before their turn clock starts. Tapping starts it. Very short.

@@ -587,7 +587,7 @@ export default {
     newGame: "새 게임 시작",
     join: "게임 참가",
     host: "연결 게임 만들기",
-    close: "게임 옵션 닫기",
+    nextGame: "다음 게임부터 적용됨",
   },
   turn: {
     start: "시작",

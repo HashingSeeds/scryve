@@ -84,6 +84,7 @@ import type { ThemedStyle } from "@/theme/types"
 import type { GameEndSource } from "@/utils/analytics"
 
 import { FinishedGameSheet, type FinishedGameAction } from "./FinishedGameSheet"
+import { GameSettings } from "./GameSettingsSheet"
 import { localSummaryModel, type GameSummaryModel } from "./gameSummary"
 import { maxMulligans, mulliganHandSize } from "../../convex/lib/mulligans"
 import { outReason, standingWinners } from "../../convex/lib/outReason"
@@ -310,19 +311,7 @@ export function CurrentGameScreen({
             ),
           }),
     },
-    game: {
-      turnsStore,
-      onNewGame: onSetup,
-      onJoin: openJoin,
-      onHost: openHost,
-      // why: a clock picked here during turn one replaces that turn's bank; later turns keep theirs until the next game.
-      onChessChange: (minutes) => {
-        const current = runtime.game.turn
-        const bankMs = minutes ? minutes * 60_000 : undefined
-        if (current?.number === 1 && current.bank?.ms !== bankMs)
-          runtime.setBank(current.playerId, bankMs)
-      },
-    },
+    game: { onJoin: openJoin, onHost: openHost },
     end: !finished
       ? {
           kind: "end-game",
@@ -799,6 +788,26 @@ export function CurrentGameScreen({
           )}
         />
       </LifeLogContext.Provider>
+      <GameSettings
+        open={chrome.gameSheet.open}
+        game={runtime.game}
+        repository={turnsStore}
+        ownerId={ownerId}
+        onClose={chrome.gameSheet.onClose}
+        onLayout={runtime.changeLayout}
+        onStart={runtime.startBoard}
+        onSettled={runtime.followStored}
+        // why: a clock picked here during turn one replaces that turn's bank; later turns keep theirs until the next game.
+        onChessChange={(minutes) => {
+          const current = runtime.game.turn
+          const bankMs = minutes ? minutes * 60_000 : undefined
+          if (current?.number === 1 && current.bank?.ms !== bankMs)
+            runtime.setBank(current.playerId, bankMs)
+        }}
+        onNewGame={onSetup}
+        onJoin={openJoin}
+        onHost={openHost}
+      />
       <ModesDialog modes={boardModes} />
       {seatDecks.view}
       {clockOpen && clock ? (

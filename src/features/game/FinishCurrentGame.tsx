@@ -4,6 +4,7 @@ import type { GameEndSource } from "@/utils/analytics"
 
 import { LocalGameEndDialog } from "./LocalGameEndDialog"
 import { LocalMatchEndDialog } from "./LocalMatchEndDialog"
+import { localGameRepository, type LocalGameRepository } from "./localPersistence"
 import {
   settleGame,
   settleMatch,
@@ -29,11 +30,13 @@ export function useFinishCurrentGame({
   endSource,
   onSettled,
   gamesOnly = false,
+  repository = localGameRepository,
 }: {
   ownerId?: string
   endSource?: GameEndSource
   onSettled?: () => void
   gamesOnly?: boolean
+  repository?: LocalGameRepository
 } = {}) {
   const [asking, setAsking] = useState<{
     current: UnsettledGame
@@ -43,9 +46,9 @@ export function useFinishCurrentGame({
   }>()
 
   const unsettled = useCallback(() => {
-    const current = unsettledGame()
+    const current = unsettledGame(repository)
     return gamesOnly && current?.kind === "match" ? undefined : current
-  }, [gamesOnly])
+  }, [gamesOnly, repository])
 
   const finishCurrentThen = useCallback<FinishCurrentThen>(
     (next, keptPlaying) => {
@@ -84,7 +87,7 @@ export function useFinishCurrentGame({
           game={game}
           beforeNewGame
           onClose={keepPlaying}
-          onEnd={(outcomes) => settled(settleMatch(game, outcomes))}
+          onEnd={(outcomes) => settled(settleMatch(game, outcomes, repository))}
         />
       )
     }
@@ -94,8 +97,10 @@ export function useFinishCurrentGame({
         beforeNewGame
         singleWinner={Boolean(game.match)}
         onClose={keepPlaying}
-        onEnd={(result) => settled(settleGame(game.id, result, { endSource, ownerId }))}
-        onDiscard={() => settled(settleGame(game.id, undefined, { endSource, ownerId }))}
+        onEnd={(result) => settled(settleGame(game.id, result, { endSource, ownerId }, repository))}
+        onDiscard={() =>
+          settled(settleGame(game.id, undefined, { endSource, ownerId }, repository))
+        }
       />
     )
   }
