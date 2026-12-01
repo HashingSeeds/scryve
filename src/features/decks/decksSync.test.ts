@@ -270,4 +270,80 @@ describe("deck sync reads", () => {
     expect(client.query).toHaveBeenCalledTimes(3)
     restart()
   })
+
+  it("pulls in a second tab after another tab sharing its storage advanced the cursor", async () => {
+    const storage = new MemoryStorage()
+    const heads = [headWatch(), headWatch()]
+    const tab = (index: number) => {
+      const client = {
+        query: jest.fn().mockResolvedValue(changes([syncedDeck(1)], 1)),
+        watchQuery: () => heads[index].watch,
+      }
+      const controller = new DeckSyncController(
+        client as unknown as ConvexReactClient,
+        new DeckSyncRepository("owner-a", storage),
+      )
+      return { client, controller, stop: controller.start() }
+    }
+    const first = tab(0)
+    const second = tab(1)
+    await new Promise(setImmediate)
+
+    const added = { ...syncedDeck(1), id: "deck-2", deckId: "deck-2" as Id<"decks">, name: "New" }
+    first.client.query.mockResolvedValue(changes([added], 2))
+    second.client.query.mockResolvedValue(changes([added], 2))
+    heads[0].update(2)
+    await new Promise(setImmediate)
+    heads[1].update(2)
+    await new Promise(setImmediate)
+
+    expect(second.client.query).toHaveBeenLastCalledWith(
+      api.decks.changesSince,
+      expect.objectContaining({ since: 1 }),
+    )
+    expect(
+      second.controller
+        .getSnapshot()
+        .decks.map((deck) => deck.name)
+        .sort(),
+    ).toEqual(["Deck 1", "New"])
+    first.stop()
+    second.stop()
+  })
+
+  it("finishes loading when it restarts while its first pull is still running", async () => {
+    const head = headWatch()
+    let finish: (value: unknown) => void = () => {}
+    const client = {
+      query: jest
+        .fn()
+        .mockReturnValueOnce(
+          new Promise((resolve) => {
+            finish = resolve
+          }),
+        )
+        .mockResolvedValue(changes([syncedDeck(1)], 0)),
+      watchQuery: () => head.watch,
+    }
+    const controller = new DeckSyncController(
+      client as unknown as ConvexReactClient,
+      new DeckSyncRepository("owner-a", new MemoryStorage()),
+    )
+    controller.start()()
+    const stop = controller.start()
+    head.update(0)
+    finish(changes([syncedDeck(1)], 0))
+    await new Promise(setImmediate)
+    await new Promise(setImmediate)
+
+    expect(controller.getSnapshot()).toMatchObject({ loading: false, decks: [{ _id: "deck-1" }] })
+    stop()
+  })
+
+  it("keeps the newer updatedAt when a replayed write returns the same revision", () => {
+    const repository = new DeckSyncRepository("owner-a", new MemoryStorage())
+    repository.mergeMetadata([{ ...syncedDeck(2), updatedAt: 50 }])
+    repository.mergeMetadata([{ ...syncedDeck(2), updatedAt: 10 }])
+    expect(repository.loadMetadata()).toMatchObject([{ revision: 2, updatedAt: 50 }])
+  })
 })

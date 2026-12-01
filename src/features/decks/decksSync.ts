@@ -129,7 +129,13 @@ export class DeckSyncRepository {
     const byId = new Map(this.loadMetadata().map((deck) => [deck.deckId, deck]))
     for (const deck of incoming) {
       const current = byId.get(deck.deckId)
-      if (!current || deck.revision >= current.revision) byId.set(deck.deckId, deck)
+      // why: a replayed write receipt carries an older updatedAt at the same revision, and a delta pull won't resend it.
+      if (
+        !current ||
+        deck.revision > current.revision ||
+        (deck.revision === current.revision && deck.updatedAt >= current.updatedAt)
+      )
+        byId.set(deck.deckId, deck)
     }
     const decks = [...byId.values()]
     this.local.set(
@@ -162,6 +168,8 @@ export class DeckSyncRepository {
 export class DeckSyncController {
   private unwatch?: () => void
   private head?: number
+  // why: web tabs share the stored cursor, so each tab pulls from what it has itself merged.
+  private cursor: number
   private metadata: SyncedDeck[]
   private shelf: MineDeck[]
   private readonly store: SnapshotStore<DeckSyncSnapshot>
@@ -175,6 +183,7 @@ export class DeckSyncController {
     private readonly repository: DeckSyncRepository,
   ) {
     this.metadata = repository.loadMetadata()
+    this.cursor = repository.loadCursor()
     this.shelf = repository.loadShelf()
     this.store = createSnapshotStore(this.buildSnapshot(true))
   }
@@ -233,7 +242,7 @@ export class DeckSyncController {
     const generation = this.generation
     this.refreshing = true
     try {
-      const since = this.repository.loadCursor()
+      const since = this.cursor
       const decks: SyncedDeck[] = []
       let head: number | undefined
       let cursor: string | null = null
@@ -250,6 +259,7 @@ export class DeckSyncController {
         cursor = result.continueCursor
       }
       this.metadata = this.repository.mergeMetadata(decks, head)
+      this.cursor = Math.max(this.cursor, head ?? 0)
       this.publish(false)
     } catch {
       if (generation === this.generation && this.users > 0) this.publish(false, true)
@@ -286,7 +296,8 @@ export class DeckSyncController {
   private behind(): boolean {
     return (
       this.head === undefined ||
-      this.head > this.repository.loadCursor() ||
+      this.head > this.cursor ||
+      this.snapshot.loading ||
       this.snapshot.unavailable === true
     )
   }
