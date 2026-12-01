@@ -11,7 +11,6 @@ import { radius } from "@/theme/radius"
 import type { ThemedStyle } from "@/theme/types"
 
 import type { CardCondition, CardFinish } from "../../../convex/lib/cardPricing"
-import type { CardScanMode } from "../../../modules/card-text-reader"
 
 export const CAMERA_BACKING = "rgba(0,0,0,0.62)"
 const ON_CAMERA = "#FFFFFF"
@@ -19,7 +18,6 @@ const ON_CAMERA_DIM = "rgba(255,255,255,0.72)"
 const CAMERA_HAIRLINE = "rgba(255,255,255,0.16)"
 const SCAN_FINISHES: readonly CardFinish[] = ["nonfoil", "foil", "etched"]
 const SCAN_CONDITIONS: readonly CardCondition[] = ["NM", "LP", "MP", "HP", "DMG"]
-const SCAN_MODES: readonly CardScanMode[] = ["handheld", "bulk"]
 export const SCAN_LANGUAGES = [
   "en",
   "ja",
@@ -118,21 +116,17 @@ export function NewScanDefaults({
   finish,
   condition,
   setLock,
-  scanMode,
   onFinish,
   onCondition,
   onSetLock,
-  onScanMode,
 }: {
   choosesCopy: boolean
   finish: CardFinish
   condition: CardCondition
   setLock: string
-  scanMode: CardScanMode
   onFinish: (finish: CardFinish) => void
   onCondition: (condition: CardCondition) => void
   onSetLock: () => void
-  onScanMode: (mode: CardScanMode) => void
 }) {
   const { themed } = useAppTheme()
   return (
@@ -178,18 +172,6 @@ export function NewScanDefaults({
           }
           onPress={onSetLock}
         />
-      </View>
-      <View style={themed($choices)}>
-        {SCAN_MODES.map((mode) => (
-          <ChoiceButton
-            key={mode}
-            testID={`card-scan-mode-${mode}`}
-            compact
-            tx={`decks:cardScan.${mode}`}
-            selected={scanMode === mode}
-            onPress={() => onScanMode(mode)}
-          />
-        ))}
       </View>
     </>
   )

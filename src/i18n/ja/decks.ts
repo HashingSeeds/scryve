@@ -415,8 +415,6 @@ export default {
     newScans: "新規スキャン",
     language: "言語",
     addCopy: "もう1枚追加",
-    handheld: "手持ち",
-    bulk: "まとめて",
     setLock: "セット",
     setLockAny: "すべてのセット",
     setLockTitle: "スキャナーをセットに固定",

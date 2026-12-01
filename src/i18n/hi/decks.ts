@@ -417,8 +417,6 @@ export default {
     newScans: "नए स्कैन",
     language: "भाषा",
     addCopy: "एक और कॉपी जोड़ें",
-    handheld: "हैंडहेल्ड",
-    bulk: "बल्क",
     setLock: "सेट",
     setLockAny: "कोई भी सेट",
     setLockTitle: "स्कैनर को सेट पर लॉक करें",

@@ -511,8 +511,6 @@ const decks = {
     language: "Language",
     // Accessibility label for the +1 button that adds another copy of the card just scanned.
     addCopy: "Add another copy",
-    handheld: "Handheld",
-    bulk: "Bulk",
     setLock: "Set",
     setLockAny: "Any set",
     setLockTitle: "Lock scanner to a set",

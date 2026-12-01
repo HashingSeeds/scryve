@@ -447,8 +447,6 @@ export default {
     newScans: "Nouveaux scans",
     language: "Langue",
     addCopy: "Ajouter un autre exemplaire",
-    handheld: "Mobile",
-    bulk: "En masse",
     setLock: "Extension",
     setLockAny: "Toutes extensions",
     setLockTitle: "Limiter le scanner à une extension",
