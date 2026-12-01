@@ -950,6 +950,7 @@ export function CardScanner({
     }
     const queued = waiting.current.find((item) => item.id === target.id)
     if (queued) {
+      pendingEdits.current.delete(target.id)
       Object.assign(queued, change)
       updateCard(target.id, change)
       return
