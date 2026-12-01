@@ -10,7 +10,7 @@ import { useAppTheme } from "@/theme/context"
 import { radius } from "@/theme/radius"
 import type { ThemedStyle } from "@/theme/types"
 
-import type { ScanDeck } from "./CardScanner"
+import type { DeckScanSlot } from "./deckScanSlot"
 import type { CardCondition, CardFinish } from "../../../convex/lib/cardPricing"
 
 export const CAMERA_BACKING = "rgba(0,0,0,0.62)"
@@ -33,6 +33,17 @@ export const SCAN_LANGUAGES = [
   "zhs",
   "zht",
 ] as const
+
+export type ScanDeck = {
+  sections: readonly { id: string; label: string }[]
+  extras: readonly string[]
+  extra: string | undefined
+  onExtra: (section: string | undefined) => void
+  moveExtra: (
+    scanId: number,
+    section: string | undefined,
+  ) => DeckScanSlot | { error: string } | undefined
+}
 
 export type ScanBarItem = {
   key: string

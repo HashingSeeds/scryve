@@ -77,6 +77,7 @@ import {
   NewScanDefaults,
   ScanLanguageSheet,
   ScanRail,
+  type ScanDeck,
 } from "./ScanControls"
 import { SCAN_FLIGHT_MS, ScanFlight } from "./ScanFlight"
 import type { CardCondition, CardFinish } from "../../../convex/lib/cardPricing"
@@ -118,17 +119,6 @@ export type ScannedPrintingUpdate = {
   smallImageUrl?: string
   retailCents?: number
   buylistCents?: number
-}
-
-export type ScanDeck = {
-  sections: readonly { id: string; label: string }[]
-  extras: readonly string[]
-  extra: string | undefined
-  onExtra: (section: string | undefined) => void
-  moveExtra: (
-    scanId: number,
-    section: string | undefined,
-  ) => DeckScanSlot | { error: string } | undefined
 }
 
 export type ScannedPrintingPayload = {
