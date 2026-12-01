@@ -1,4 +1,5 @@
 import { useEffect } from "react"
+import { Platform } from "react-native"
 import { useConvex } from "convex/react"
 
 import { useRevenueCat } from "@/features/billing/RevenueCatContext"
@@ -24,7 +25,9 @@ function ActiveCollectionSync({ ownerId }: { ownerId: string }) {
 
 export function CollectionSyncSession({ ownerId }: { ownerId?: string }) {
   const { isCountPro } = useRevenueCat()
-  return ownerId && isCountPro ? (
+  // why: web keeps the collection in localStorage, which tabs share without transactions, so two tabs could interleave a claim or a write and send one account's cards to another.
+  const syncs = Platform.OS !== "web"
+  return ownerId && isCountPro && syncs ? (
     <ConnectedProfileProvider>
       <ActiveCollectionSync ownerId={ownerId} />
     </ConnectedProfileProvider>
