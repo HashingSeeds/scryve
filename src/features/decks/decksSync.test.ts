@@ -1,4 +1,5 @@
 import type { ConvexReactClient } from "convex/react"
+import { ConvexError } from "convex/values"
 
 import {
   DeckSyncController,
@@ -7,6 +8,7 @@ import {
   isDeckSyncEnabled,
   setDeckSyncEnabled,
 } from "./decksSync"
+import { api } from "../../../convex/_generated/api"
 import type { Id } from "../../../convex/_generated/dataModel"
 import { MemoryStorage } from "../../../test/support/memoryStorage"
 import { storage } from "../../utils/storage"
@@ -25,6 +27,33 @@ const syncedDeck = (revision: number, deleted = false) => ({
   createdAt: 1,
   updatedAt: revision,
 })
+
+const changes = (page: ReturnType<typeof syncedDeck>[], head: number, isDone = true) => ({
+  page,
+  head,
+  isDone,
+  continueCursor: isDone ? "done" : "next",
+})
+
+function headWatch() {
+  let value: number | undefined
+  let listener = () => {}
+  const unwatch = jest.fn()
+  return {
+    unwatch,
+    update(head: number) {
+      value = head
+      listener()
+    },
+    watch: {
+      onUpdate: (callback: () => void) => {
+        listener = callback
+        return unwatch
+      },
+      localQueryResult: () => value,
+    },
+  }
+}
 
 describe("deck sync reads", () => {
   it("enables metadata hydration on a fresh device while respecting an explicit opt-out", () => {
@@ -80,13 +109,11 @@ describe("deck sync reads", () => {
     ).toEqual([])
   })
 
-  it("rejects a page from a previous account without claiming an empty shelf loaded", async () => {
+  it("refuses a pull for a previous account without claiming an empty shelf loaded", async () => {
     const repository = new DeckSyncRepository("owner-b", new MemoryStorage())
     const client = {
-      query: jest
-        .fn()
-        .mockResolvedValue({ ownerId: "owner-a", page: [syncedDeck(1)], isDone: true }),
-      watchQuery: () => ({ onUpdate: () => jest.fn() }),
+      query: jest.fn().mockRejectedValue(new ConvexError({ code: "sync_owner_changed" })),
+      watchQuery: () => headWatch().watch,
     } as unknown as ConvexReactClient
     const controller = new DeckSyncController(client, repository)
     const stop = controller.start()
@@ -104,7 +131,7 @@ describe("deck sync reads", () => {
     ])
     const client = {
       query: jest.fn().mockRejectedValue(new Error("Offline")),
-      watchQuery: () => ({ onUpdate: () => jest.fn() }),
+      watchQuery: () => headWatch().watch,
     } as unknown as ConvexReactClient
     const controller = new DeckSyncController(client, repository)
     const stop = controller.start()
@@ -177,73 +204,65 @@ describe("deck sync reads", () => {
     expect(controller.getSnapshot().decks).toEqual([])
   })
 
-  it("subscribes to every fetched page and stops all subscriptions", async () => {
-    const unsubscribes = [jest.fn(), jest.fn()]
-    const watched: Array<string | null> = []
+  it("watches only the deck head and keeps the first page's head as its cursor", async () => {
+    const head = headWatch()
     const client = {
       query: jest
         .fn()
-        .mockResolvedValueOnce({
-          ownerId: "owner-a",
-          page: [syncedDeck(1)],
-          isDone: false,
-          continueCursor: "page-2",
-        })
-        .mockResolvedValueOnce({
-          ownerId: "owner-a",
-          page: [],
-          isDone: true,
-          continueCursor: "done",
-        }),
-      watchQuery: jest.fn((_reference, args: { paginationOpts: { cursor: string | null } }) => {
-        const index = watched.push(args.paginationOpts.cursor) - 1
-        return { onUpdate: () => unsubscribes[index] }
-      }),
+        .mockResolvedValueOnce(changes([syncedDeck(1)], 5, false))
+        .mockResolvedValueOnce(changes([], 7)),
+      watchQuery: jest.fn(() => head.watch),
     } as unknown as ConvexReactClient
-    const controller = new DeckSyncController(
-      client,
-      new DeckSyncRepository("owner-a", new MemoryStorage()),
-    )
+    const repository = new DeckSyncRepository("owner-a", new MemoryStorage())
+    const controller = new DeckSyncController(client, repository)
 
     const stop = controller.start()
     await new Promise(setImmediate)
-    expect(watched).toEqual([null, "page-2"])
+    expect(client.watchQuery).toHaveBeenCalledTimes(1)
+    expect(client.watchQuery).toHaveBeenCalledWith(api.decks.syncHead, {
+      expectedOwnerId: "owner-a",
+    })
+    // why: a write landing between pages carries a head past 5, so only the first page's head is safe.
+    expect(repository.loadCursor()).toBe(5)
 
     stop()
-    expect(unsubscribes[0]).toHaveBeenCalledTimes(1)
-    expect(unsubscribes[1]).toHaveBeenCalledTimes(1)
+    expect(head.unwatch).toHaveBeenCalledTimes(1)
   })
 
-  it("handles the first watch update and ignores reads that finish after an owner stops", async () => {
+  it("pulls past its cursor only when the head moves, and drops reads that finish after it stops", async () => {
     const storage = new MemoryStorage()
-    let changed = () => {}
+    const head = headWatch()
     let finish: (value: unknown) => void = () => {}
     const client = {
-      query: jest
-        .fn()
-        .mockResolvedValue({ ownerId: "owner-a", page: [syncedDeck(1)], isDone: true }),
-      watchQuery: () => ({
-        onUpdate: (callback: () => void) => {
-          changed = callback
-          return jest.fn()
-        },
-      }),
+      query: jest.fn().mockResolvedValue(changes([syncedDeck(1)], 3)),
+      watchQuery: () => head.watch,
     }
     const repository = new DeckSyncRepository("owner-a", storage)
     const controller = new DeckSyncController(client as unknown as ConvexReactClient, repository)
     const stop = controller.start()
     await new Promise(setImmediate)
+    expect(client.query).toHaveBeenCalledTimes(1)
+
+    head.update(3)
+    expect(client.query).toHaveBeenCalledTimes(1)
+
     client.query.mockReturnValueOnce(
       new Promise((resolve) => {
         finish = resolve
       }),
     )
-    changed()
+    head.update(4)
     expect(client.query).toHaveBeenCalledTimes(2)
+    expect(client.query).toHaveBeenLastCalledWith(api.decks.changesSince, {
+      expectedOwnerId: "owner-a",
+      since: 3,
+      paginationOpts: { cursor: null, numItems: 100 },
+    })
     stop()
-    finish({ ownerId: "owner-a", page: [syncedDeck(2, true)], isDone: true })
+    finish(changes([syncedDeck(2, true)], 4))
     await new Promise(setImmediate)
     expect(repository.loadMetadata()).toMatchObject([{ revision: 1, deleted: false }])
+    expect(repository.loadCursor()).toBe(3)
     expect(new DeckSyncRepository("owner-b", storage).loadMetadata()).toEqual([])
 
     const restart = controller.start()

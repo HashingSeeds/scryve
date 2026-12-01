@@ -9,8 +9,8 @@ import { storage } from "@/utils/storage"
 
 import { api } from "../../../convex/_generated/api"
 
-type SyncPage = FunctionReturnType<typeof api.decks.syncPage>
-export type SyncedDeck = SyncPage["page"][number]
+type ChangesPage = FunctionReturnType<typeof api.decks.changesSince>
+export type SyncedDeck = ChangesPage["page"][number]
 export type MineDeck = FunctionReturnType<typeof api.decks.listMine>["decks"][number]
 export type DeckShelfItem = Pick<MineDeck, "_id" | "name" | "format"> & Partial<MineDeck>
 
@@ -22,6 +22,8 @@ export interface DeckSyncStorage {
 interface StoredMetadata {
   schemaVersion: 1
   decks: SyncedDeck[]
+  // why: the deck head this device has pulled through. Stored with the decks so neither is saved without the other.
+  cursor?: number
 }
 
 interface StoredShelf {
@@ -109,14 +111,21 @@ export class DeckSyncRepository {
     private readonly deploymentUrl?: string,
   ) {}
 
-  loadMetadata(): SyncedDeck[] {
-    return storedDecks(
-      parseJson(this.local.getString(metadataKey(this.ownerId, this.deploymentUrl))),
-      isSyncedDeck,
-    )
+  private loadStored() {
+    return parseJson(this.local.getString(metadataKey(this.ownerId, this.deploymentUrl)))
   }
 
-  mergeMetadata(incoming: readonly SyncedDeck[]): SyncedDeck[] {
+  loadMetadata(): SyncedDeck[] {
+    return storedDecks(this.loadStored(), isSyncedDeck)
+  }
+
+  loadCursor(): number {
+    const stored = this.loadStored()
+    const cursor = isRecord(stored) ? stored.cursor : undefined
+    return typeof cursor === "number" && Number.isSafeInteger(cursor) ? cursor : 0
+  }
+
+  mergeMetadata(incoming: readonly SyncedDeck[], cursor?: number): SyncedDeck[] {
     const byId = new Map(this.loadMetadata().map((deck) => [deck.deckId, deck]))
     for (const deck of incoming) {
       const current = byId.get(deck.deckId)
@@ -125,7 +134,11 @@ export class DeckSyncRepository {
     const decks = [...byId.values()]
     this.local.set(
       metadataKey(this.ownerId, this.deploymentUrl),
-      JSON.stringify({ schemaVersion: 1, decks } satisfies StoredMetadata),
+      JSON.stringify({
+        schemaVersion: 1,
+        decks,
+        cursor: Math.max(cursor ?? 0, this.loadCursor()),
+      } satisfies StoredMetadata),
     )
     return decks
   }
@@ -145,8 +158,10 @@ export class DeckSyncRepository {
   }
 }
 
+// why: only the deck head is watched and pulls are one-shot. Watching every page re-sent whole pages to every device on each deck write.
 export class DeckSyncController {
-  private subscriptions = new Map<string, () => void>()
+  private unwatch?: () => void
+  private head?: number
   private metadata: SyncedDeck[]
   private shelf: MineDeck[]
   private readonly store: SnapshotStore<DeckSyncSnapshot>
@@ -184,6 +199,7 @@ export class DeckSyncController {
     this.users += 1
     if (this.users === 1) {
       this.generation += 1
+      this.watchHead()
       void this.refresh()
     }
     return () => this.stop()
@@ -193,8 +209,9 @@ export class DeckSyncController {
     this.users = Math.max(0, this.users - 1)
     if (this.users > 0) return
     this.generation += 1
-    for (const unsubscribe of this.subscriptions.values()) unsubscribe()
-    this.subscriptions.clear()
+    this.unwatch?.()
+    this.unwatch = undefined
+    this.head = undefined
   }
 
   saveShelf(decks: readonly MineDeck[]): void {
@@ -216,23 +233,23 @@ export class DeckSyncController {
     const generation = this.generation
     this.refreshing = true
     try {
+      const since = this.repository.loadCursor()
       const decks: SyncedDeck[] = []
-      const cursors: Array<string | null> = []
+      let head: number | undefined
       let cursor: string | null = null
-      do {
-        cursors.push(cursor)
-        this.watchPage(cursor, generation)
-        const result: SyncPage = await this.client.query(api.decks.syncPage, {
+      for (;;) {
+        const result: ChangesPage = await this.client.query(api.decks.changesSince, {
+          expectedOwnerId: this.repository.ownerId,
+          since,
           paginationOpts: { cursor, numItems: PAGE_SIZE },
         })
         if (generation !== this.generation || this.users === 0) return
-        if (result.ownerId !== this.repository.ownerId) throw new Error("Account changed")
+        head ??= result.head
         decks.push(...result.page)
-        cursor = result.isDone ? null : result.continueCursor
         if (result.isDone) break
-      } while (cursor !== null)
-      this.metadata = this.repository.mergeMetadata(decks)
-      this.pruneSubscriptions(cursors)
+        cursor = result.continueCursor
+      }
+      this.metadata = this.repository.mergeMetadata(decks, head)
       this.publish(false)
     } catch {
       if (generation === this.generation && this.users > 0) this.publish(false, true)
@@ -240,29 +257,38 @@ export class DeckSyncController {
       this.refreshing = false
       if (this.refreshAgain && this.users > 0) {
         this.refreshAgain = false
-        void this.refresh()
+        // why: the head usually lands while the first pull runs, and that pull already reached it.
+        if (this.behind()) void this.refresh()
       }
     }
   }
 
-  private pruneSubscriptions(cursors: readonly (string | null)[]): void {
-    const wanted = new Set(cursors.map((cursor) => cursor ?? ""))
-    for (const [key, unsubscribe] of this.subscriptions) {
-      if (wanted.has(key)) continue
-      unsubscribe()
-      this.subscriptions.delete(key)
-    }
+  private watchHead(): void {
+    const generation = this.generation
+    const watch = this.client.watchQuery(api.decks.syncHead, {
+      expectedOwnerId: this.repository.ownerId,
+    })
+    this.unwatch = watch.onUpdate(() => {
+      if (generation !== this.generation || this.users === 0) return
+      let head: number | undefined
+      try {
+        head = watch.localQueryResult()
+      } catch {
+        // why: the pull reports the same failure; a head that comes back updates again.
+        return
+      }
+      if (head === undefined) return
+      this.head = head
+      if (this.behind()) void this.refresh()
+    })
   }
 
-  private watchPage(cursor: string | null, generation: number): void {
-    const key = cursor ?? ""
-    if (this.subscriptions.has(key)) return
-    const unsubscribe = this.client
-      .watchQuery(api.decks.syncPage, { paginationOpts: { cursor, numItems: PAGE_SIZE } })
-      .onUpdate(() => {
-        if (generation === this.generation && this.users > 0) void this.refresh()
-      })
-    this.subscriptions.set(key, unsubscribe)
+  private behind(): boolean {
+    return (
+      this.head === undefined ||
+      this.head > this.repository.loadCursor() ||
+      this.snapshot.unavailable === true
+    )
   }
 
   private buildSnapshot(loading: boolean): DeckSyncSnapshot {
