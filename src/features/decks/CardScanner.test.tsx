@@ -1453,7 +1453,7 @@ test("in bulk mode a new card on the stand does not inherit the last card's foil
   catalogDb.clearAll()
 })
 
-test("in bulk mode a misread number that matches no printing does not add the pinned card again", () => {
+test("in bulk mode only a number that matches a printing swaps the pinned card", () => {
   solRingPrintings(
     { id: "ncc-104", set: "ncc", number: "104" },
     { id: "ncc-189", set: "ncc", number: "189" },
@@ -1475,6 +1475,11 @@ test("in bulk mode a misread number that matches no printing does not add the pi
   })
   collectorFrame("", { bottomLines: [strip("373", 1080), strip("NCC • EN", 1100)] })
   expect(onScanPrinting).toHaveBeenCalledTimes(1)
+  collectorFrame("0104 U NCC • EN")
+  expect(onScanPrinting).toHaveBeenCalledTimes(2)
+  expect(onScanPrinting).toHaveBeenLastCalledWith(
+    expect.objectContaining({ printingId: "ncc-104" }),
+  )
   catalogDb.clearAll()
 })
 
