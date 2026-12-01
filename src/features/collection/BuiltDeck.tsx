@@ -42,6 +42,7 @@ export function BuiltDeckSwitch({
   cards: readonly DeckCard[]
   disabled?: boolean
 }) {
+  const { themed } = useAppTheme()
   const revision = useCollectionRevision()
   const [sheet, setSheet] = useState<"apart" | "pull">()
   const place = useMemo(() => {
@@ -56,15 +57,19 @@ export function BuiltDeckSwitch({
 
   return (
     <>
-      <Switch
-        testID="deck-built-switch"
-        labelPosition="left"
-        labelTx="decks:built.label"
-        helperTx={place ? "decks:built.on" : "decks:built.off"}
-        value={Boolean(place)}
-        editable={!disabled}
-        onValueChange={() => setSheet(place ? "apart" : "pull")}
-      />
+      <View style={themed($row)}>
+        <View style={$flex}>
+          <Text weight="medium" tx="decks:built.label" />
+          <Text size="sm" tone="dim" tx={place ? "decks:built.on" : "decks:built.off"} />
+        </View>
+        <Switch
+          testID="deck-built-switch"
+          accessibilityLabel={translate("decks:built.label")}
+          value={Boolean(place)}
+          editable={!disabled}
+          onValueChange={() => setSheet(place ? "apart" : "pull")}
+        />
+      </View>
       <TakeApartSheet deck={deck} visible={sheet === "apart"} onClose={() => setSheet(undefined)} />
       <DeckPullSheet
         deck={deck}
@@ -159,7 +164,7 @@ function DeckPullSheet({
   const count = pulled.reduce((sum, group) => sum + group.cards, 0)
 
   return (
-    <Sheet visible={visible} onClose={onClose} testID="deck-pull-sheet">
+    <Sheet visible={visible} onClose={onClose} expanded testID="deck-pull-sheet">
       <View style={themed($container)}>
         <View style={themed($header)}>
           <Text
@@ -234,6 +239,14 @@ function DeckPullSheet({
   )
 }
 
+const $flex: ViewStyle = { flex: 1 }
+const $row: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  flexDirection: "row",
+  alignItems: "center",
+  gap: spacing.sm,
+  minHeight: 52,
+  paddingBottom: spacing.sm,
+})
 const $container: ThemedStyle<ViewStyle> = ({ spacing }) => ({ flexShrink: 1, gap: spacing.sm })
 const $header: ThemedStyle<ViewStyle> = ({ spacing }) => ({ gap: spacing.xxs })
 const $group: ThemedStyle<ViewStyle> = ({ spacing }) => ({ paddingBottom: spacing.sm })
