@@ -409,6 +409,7 @@ export default {
     loading: "Cargando nombres de cartas…",
     steady: "No la muevas",
     unsure: "No se pudo saber qué carta es. Colócala plana e inténtalo de nuevo.",
+    same: "Misma carta. Toca para agregar otra.",
     failed: "No se pudo leer la carta. Inténtalo de nuevo.",
     empty: "Las cartas escaneadas se agregan al mazo y aparecen aquí.",
     addedCount_one: "Agregadas: {{count}}",
@@ -430,8 +431,6 @@ export default {
     removeIt: "Quitarla",
     addFailed: "No se pudieron agregar las cartas escaneadas. Revisa tu conexión.",
     alreadyInDeck: "{{card}} ya está en el mazo",
-    howMany: "¿Cuántas hay en el mazo?",
-    addLands: "Agregar",
     notFound: "No se encontró {{card}}.",
     permission:
       "Scryve usa la cámara para leer los nombres de las cartas. Las fotos se quedan en este dispositivo.",
@@ -448,7 +447,6 @@ export default {
     setLockPlaceholder: "Código de colección (p. ej., FDN, CMM)",
     setLockClear: "Quitar la colección fijada",
     notInLockedSet: "{{card}} no está en {{set}}.",
-    nextCopy: "Siguiente copia",
     changePrinting: "Edición",
     finish: {
       nonfoil: "Normal",

@@ -3,6 +3,7 @@ import {
   FlatList,
   Linking,
   Modal,
+  Pressable,
   ScrollView,
   StyleSheet,
   TouchableOpacity,
@@ -13,6 +14,13 @@ import type { ImageStyle, LayoutRectangle, TextStyle, ViewStyle } from "react-na
 import { useCameraPermissions } from "expo-camera"
 import * as ScreenOrientation from "expo-screen-orientation"
 import { useMMKVString } from "react-native-mmkv"
+import Animated, {
+  interpolateColor,
+  useAnimatedStyle,
+  useSharedValue,
+  withSequence,
+  withTiming,
+} from "react-native-reanimated"
 
 import { BottomActionBar } from "@/components/BottomActionBar"
 import { Button } from "@/components/Button"
@@ -33,6 +41,7 @@ import { radius } from "@/theme/radius"
 import type { ThemedStyle } from "@/theme/types"
 import { captureAnalytics } from "@/utils/analytics"
 import { storage } from "@/utils/storage"
+import { useReducedMotion } from "@/utils/useReducedMotion"
 
 import {
   closestNamesFromCardTop,
@@ -44,9 +53,11 @@ import { collectorHintFromCardBottom, type CollectorHint } from "./cardScan"
 import { CardScanStats } from "./CardScanStats"
 import {
   framedLineObjectsFromCardBottom,
-  framedLinesFromCardTop,
+  framedRowsFromCardTop,
+  outlinedCardInView,
   type ScanFraming,
 } from "./cardTextLayout"
+import { SCAN_FLIGHT_MS, ScanFlight } from "./ScanFlight"
 import type { CardCondition, CardFinish } from "../../../convex/lib/cardPricing"
 import {
   CardTextCamera,
@@ -57,7 +68,7 @@ import {
   type CardTextLine,
 } from "../../../modules/card-text-reader"
 
-export type CardScan = { linesFromCardTop: string[]; photo: CardPhotoText; framing: ScanFraming }
+export type CardScan = { rowsFromCardTop: string[][]; photo: CardPhotoText; framing: ScanFraming }
 export type ScannedCardAdd =
   { imageUrl?: string } | { error: string; retryable?: boolean; retryAfterMs?: number }
 
@@ -101,8 +112,13 @@ type ScannedCard = CardNameMatch & {
   state: "adding" | "retrying" | "added" | "failed"
 }
 type ScanStatus =
-  "looking" | "loading" | "steady" | "unsure" | { error: string } | { alreadyInDeck: string }
-type LandCount = { card: Omit<ScannedCard, "id" | "state">; inDeck: number; count: number }
+  | "looking"
+  | "loading"
+  | "steady"
+  | "unsure"
+  | "same"
+  | { error: string }
+  | { alreadyInDeck: string }
 
 const ALTERNATE_COUNT = 5
 const ADD_BATCH_SIZE = 10
@@ -111,6 +127,8 @@ const HIT_THRESHOLD_CENTS = 500
 const BIG_HIT_THRESHOLD_CENTS = 2000
 const HANDHELD_REACCEPT_COOLDOWN_MS = 4_500
 const IN_FRAME_UPGRADE_WINDOW_MS = 2_500
+// why: a tap meant for the readout or a button just after a card is added should not add it again.
+const ADD_ANOTHER_DEBOUNCE_MS = 350
 
 const PRINTING_EVIDENCE_RANK = { none: 0, setOrNumber: 1, setAndNumber: 2 } as const
 type PrintingEvidence = keyof typeof PRINTING_EVIDENCE_RANK
@@ -166,6 +184,9 @@ function statusText(status: ScanStatus) {
 }
 
 const FRAME_WIDTH = 0.72
+const FRAME_FLASH_MS = 400
+const READOUT_PADDING = 8
+const READOUT_IMAGE = { width: 46, height: 64 }
 
 // why: the slot is a direct child of the full-size overlay, so the frame's rect is already in camera-view coordinates.
 function frameIn(slot: LayoutRectangle): LayoutRectangle {
@@ -243,7 +264,6 @@ export function CardScanner({
   const [fixing, setFixing] = useState<ScannedCard>()
   const [pickingPrinting, setPickingPrinting] = useState<ScannedCard>()
   const [reviewing, setReviewing] = useState(false)
-  const [landCount, setLandCount] = useState<LandCount>()
   const [torch, setTorch] = useState(false)
   const [scanMode, setScanMode] = useState<CardScanMode>("handheld")
   const [finish, setFinish] = useState<CardFinish>("nonfoil")
@@ -253,8 +273,6 @@ export function CardScanner({
   const [setLockOpen, setSetLockOpen] = useState(false)
   const [setLockDraft, setSetLockDraft] = useState(initialSetLock?.toUpperCase() ?? "")
   const [acceptedToken, setAcceptedToken] = useState(0)
-  const landCountOpen = useRef(false)
-  const countedLands = useRef(new Set<string>())
   const candidateName = useRef<string>(undefined)
   const candidateBottomLines = useRef<string[]>([])
   const candidateFoilStar = useRef(false)
@@ -263,6 +281,7 @@ export function CardScanner({
   const blankFrames = useRef(0)
   const starSeen = useRef<{ setCode: string; collectorNumber: string; at: number }>(undefined)
   const nameInFrame = useRef<string>(undefined)
+  const lastFrameName = useRef<string>(undefined)
   const printingInFrame = useRef<string>(undefined)
   const recentSeenAtByName = useRef(new Map<string, number>())
   const lastAcceptedCard = useRef<{
@@ -276,7 +295,7 @@ export function CardScanner({
     evidence: PrintingEvidence
     acceptedAt: number
   }>(undefined)
-  const rejectedBySetLock = useRef(false)
+  const rejectedBySetLock = useRef(new Set<string>())
   const waiting = useRef<ScannedCard[]>([])
   const batchTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const lookups = useRef(new Map<number, Promise<ScannedCardAdd>>())
@@ -304,6 +323,20 @@ export function CardScanner({
   }>({ startedAt: Date.now(), reads: 0, outlinedReads: 0, skipped: 0, fixed: 0 })
   const { themed, theme } = useAppTheme()
   const { width: screenWidth, fontScale } = useWindowDimensions()
+  const reducedMotion = useReducedMotion()
+  const [readoutRect, setReadoutRect] = useState<LayoutRectangle>()
+  const [flight, setFlight] = useState<{
+    id: number
+    name: string
+    imageUrl?: string
+    from?: ReturnType<typeof outlinedCardInView>
+  }>()
+  const outlinedCard = useRef<ReturnType<typeof outlinedCardInView>>(undefined)
+  const flash = useSharedValue(0)
+  const tint = theme.colors.tint
+  const flashingFrame = useAnimatedStyle(() => ({
+    borderColor: interpolateColor(flash.value, [0, 1], ["#FFFFFF", tint]),
+  }))
 
   useEffect(() => {
     addedRef.current = added
@@ -336,9 +369,9 @@ export function CardScanner({
     settleLookup.current.get(card.id)?.(result)
     settleLookup.current.delete(card.id)
     if (!("error" in result)) return updateCard(card.id, { ...result, state: "added" })
-    countedLands.current.delete(card.name)
     recentSeenAtByName.current.delete(card.name)
     updateCard(card.id, { state: "failed" })
+    if (nameInFrame.current === card.name) keepErrorOr("same")
   }
 
   async function addWaitingCards() {
@@ -427,6 +460,7 @@ export function CardScanner({
       acceptedAt,
     }
     setAdded((current) => [scanned, ...current])
+    confirm(scanned)
     if (onScanPrinting) {
       onScanPrinting({
         id,
@@ -450,6 +484,24 @@ export function CardScanner({
       new Promise((resolve) => settleLookup.current.set(scanned.id, resolve)),
     )
     queue(scanned)
+  }
+
+  // why: the haptic alone is easy to miss, so the frame flashes and the card flies into the readout.
+  function confirm(card: ScannedCard) {
+    flash.set(
+      withSequence(withTiming(1, { duration: 0 }), withTiming(0, { duration: FRAME_FLASH_MS })),
+    )
+    if (reducedMotion !== false) return
+    setFlight({
+      id: card.id,
+      name: card.name,
+      imageUrl: card.imageUrl,
+      from: outlinedCard.current,
+    })
+    setTimeout(
+      () => setFlight((current) => (current?.id === card.id ? undefined : current)),
+      SCAN_FLIGHT_MS,
+    )
   }
 
   function count({ cardCorners, detection }: CardPhotoText) {
@@ -627,8 +679,11 @@ export function CardScanner({
       blankFrames.current = 0
     }
     const framing = { view: view.current, frame }
-    const linesFromCardTop = framedLinesFromCardTop(photo, framing)
-    const match = nameIndex ? nameFromCardTop(nameIndex, linesFromCardTop) : undefined
+    outlinedCard.current = outlinedCardInView(photo, view.current)
+    const rowsFromCardTop = framedRowsFromCardTop(photo, framing)
+    const match = nameIndex ? nameFromCardTop(nameIndex, rowsFromCardTop) : undefined
+    const readLastFrame = lastFrameName.current
+    lastFrameName.current = match?.name
     const frameBottomLineObjects =
       photo.bottomLines && photo.bottomLines.length > 0
         ? photo.bottomLines
@@ -636,8 +691,8 @@ export function CardScanner({
     const frameHasFoilStar = primaryFoilStar(frameBottomLineObjects)
     const lockedSet = setLock.trim().toUpperCase()
     if (frameHasFoilStar) noteFoilStar(frameBottomLineObjects, lockedSet)
-    if (linesFromCardTop.length) onRead?.({ linesFromCardTop, photo, framing }, match?.name)
-    if (!linesFromCardTop.length) {
+    if (rowsFromCardTop.length) onRead?.({ rowsFromCardTop, photo, framing }, match?.name)
+    if (!rowsFromCardTop.length) {
       emptyFrames.current += 1
       const fullyEmpty = photo.lines.length === 0 && (photo.bottomLines?.length ?? 0) === 0
       // why: glare can blank the text while the card is still in view, so only frames with no text and no outlined card unlock immediate repeat scans.
@@ -656,14 +711,15 @@ export function CardScanner({
         candidateFoilStar.current = false
         recentVotes.current = []
       }
-      setStatus("looking")
+      if (!nameInFrame.current) setStatus("looking")
       return
     }
     emptyFrames.current = 0
     blankFrames.current = 0
     if (!nameIndex || !match) {
       recentVotes.current = [...recentVotes.current.slice(-2), undefined]
-      setStatus(nameIndex ? "unsure" : "loading")
+      // why: glare can hide the name of a card that was already read, and that card is still the one in view.
+      if (!nameInFrame.current) setStatus(nameIndex ? "unsure" : "loading")
       return
     }
     const frameBottomLines = frameBottomLineObjects.map((line) => line.text)
@@ -701,8 +757,7 @@ export function CardScanner({
     const reprintSwapped = Boolean(
       scanMode === "bulk" &&
       !stillRefining &&
-      bottomHint.setCode &&
-      bottomHint.collectorNumber &&
+      printingEvidence(bottomHint, lockedSet, resolved.printing) === "setAndNumber" &&
       resolved.printing?.printingId &&
       printingInFrame.current &&
       resolved.printing.printingId !== printingInFrame.current,
@@ -715,22 +770,33 @@ export function CardScanner({
       candidateBottomLines.current = []
       candidateFoilStar.current = false
       recentVotes.current = []
+      showSameCard(match.name)
       return
     }
     if (scanMode === "handheld") {
       const lastSeenAt = recentSeenAtByName.current.get(match.name)
       if (lastSeenAt !== undefined && Date.now() - lastSeenAt < HANDHELD_REACCEPT_COOLDOWN_MS) {
         recentSeenAtByName.current.set(match.name, Date.now())
-        nameInFrame.current = match.name
         maybeUpgradeLastAccepted(match.name, bottomHint, frameHasFoilStar, lockedSet)
         candidateName.current = undefined
         candidateBottomLines.current = []
         candidateFoilStar.current = false
         recentVotes.current = []
+        // why: one frame of a card peeking behind the front one must not move the tap target to it.
+        if (readLastFrame === match.name) {
+          const cardChanged = nameInFrame.current !== match.name
+          nameInFrame.current = match.name
+          if (cardChanged) setStatus(heldCardStatus(match.name))
+          else showSameCard(match.name)
+        }
         return
       }
     }
-    const fastExact = match.similarity === 1 && (scanMode === "bulk" || Boolean(photo.cardCorners))
+    // why: one face of a split card is often a common word ("Start"), so only a whole name skips the vote.
+    const fastExact =
+      match.similarity === 1 &&
+      !match.matchedOneFace &&
+      (scanMode === "bulk" || Boolean(photo.cardCorners))
     if (!fastExact) {
       recentVotes.current = [...recentVotes.current.slice(-2), match.name]
       const votes = recentVotes.current.filter((entry) => entry === match.name).length
@@ -739,7 +805,8 @@ export function CardScanner({
         candidateBottomLines.current = combinedBottomLines.slice(-12)
         candidateFoilStar.current = detectedFoilStar
         prepareScanHaptics()
-        setStatus("steady")
+        // why: glare can let one frame read a card behind the held one, and the held card's prompt still applies.
+        if (!nameInFrame.current) setStatus("steady")
         return
       }
     }
@@ -751,12 +818,13 @@ export function CardScanner({
     printingInFrame.current = resolved.printing?.printingId
     recentSeenAtByName.current.set(match.name, Date.now())
     setAcceptedToken((token) => token + 1)
-    setStatus("looking")
-    const alternates = closestNamesFromCardTop(nameIndex, linesFromCardTop, ALTERNATE_COUNT + 1)
+    // why: the card counts as in the deck from here, before add() puts it in addedRef.
+    setStatus(singleton && !BASIC_LANDS.has(match.name) ? { alreadyInDeck: match.name } : "same")
+    const alternates = closestNamesFromCardTop(nameIndex, rowsFromCardTop, ALTERNATE_COUNT + 1)
       .filter((name) => name !== match.name)
       .slice(0, ALTERNATE_COUNT)
     if (lockedSet && !resolved.printing) {
-      rejectedBySetLock.current = true
+      rejectedBySetLock.current.add(match.name)
       session.current.skipped += 1
       scanHaptic("skipped")
       setStatus({
@@ -764,7 +832,7 @@ export function CardScanner({
       })
       return
     }
-    rejectedBySetLock.current = false
+    rejectedBySetLock.current.delete(match.name)
     accept(
       {
         ...match,
@@ -784,6 +852,49 @@ export function CardScanner({
     )
   }
 
+  function inDeckAlready(name: string) {
+    return (
+      singleton &&
+      !BASIC_LANDS.has(name) &&
+      (copiesInDeck(name) > 0 ||
+        addedRef.current.some((scanned) => scanned.name === name && scanned.state !== "failed"))
+    )
+  }
+
+  // why: a warning like a set-lock rejection is about the card still in view, so its repeat frames keep it.
+  function keepErrorOr(next: ScanStatus) {
+    setStatus((current) => (typeof current === "object" && "error" in current ? current : next))
+  }
+
+  function heldCardStatus(name: string): ScanStatus {
+    if (rejectedBySetLock.current.has(name))
+      return {
+        error: translate("decks:cardScan.notInLockedSet", {
+          card: name,
+          set: setLock.trim().toUpperCase(),
+        }),
+      }
+    return inDeckAlready(name) ? { alreadyInDeck: name } : "same"
+  }
+
+  function showSameCard(name: string) {
+    keepErrorOr(heldCardStatus(name))
+  }
+
+  // why: holding the card that was just added reads as the same card, so another copy needs a tap.
+  function addAnother() {
+    const name = nameInFrame.current
+    if (!name || Date.now() - lastAcceptedAt.current < ADD_ANOTHER_DEBOUNCE_MS) return
+    recentSeenAtByName.current.delete(name)
+    nameInFrame.current = undefined
+    printingInFrame.current = undefined
+    candidateName.current = undefined
+    candidateBottomLines.current = []
+    candidateFoilStar.current = false
+    recentVotes.current = []
+    setStatus("looking")
+  }
+
   function skip(name: string) {
     session.current.skipped += 1
     scanHaptic("skipped")
@@ -794,36 +905,8 @@ export function CardScanner({
     card: Omit<ScannedCard, "id" | "state">,
     evidence: PrintingEvidence = "setAndNumber",
   ) {
-    if (BASIC_LANDS.has(card.name)) {
-      if (countedLands.current.has(card.name)) return skip(card.name)
-      const stillAdding = addedRef.current.filter(
-        (scanned) =>
-          scanned.name === card.name &&
-          (scanned.state === "adding" || scanned.state === "retrying"),
-      ).length
-      const inDeck = copiesInDeck(card.name) + stillAdding
-      landCountOpen.current = true
-      setReviewing(false)
-      setLandCount({ card, inDeck, count: Math.max(inDeck, 1) })
-      return
-    }
-    if (
-      singleton &&
-      (copiesInDeck(card.name) > 0 ||
-        addedRef.current.some(
-          (scanned) => scanned.name === card.name && scanned.state !== "failed",
-        ))
-    )
-      return skip(card.name)
+    if (inDeckAlready(card.name)) return skip(card.name)
     add(card, evidence)
-  }
-
-  function addLands({ card, inDeck, count }: LandCount) {
-    landCountOpen.current = false
-    setLandCount(undefined)
-    if (count <= inDeck) return
-    countedLands.current.add(card.name)
-    for (let copy = inDeck; copy < count; copy++) add(card)
   }
 
   function correct(wrong: ScannedCard, name?: string) {
@@ -892,11 +975,6 @@ export function CardScanner({
     closingRef.current = true
     setClosing(true)
     await Promise.all(corrections.current)
-    if (landCountOpen.current) {
-      closingRef.current = false
-      setClosing(false)
-      return
-    }
     await addWaitingCards()
     const results = await Promise.all(lookups.current.values())
     const failed = results.filter((result) => "error" in result).length
@@ -927,7 +1005,6 @@ export function CardScanner({
     !fixing &&
     !pickingPrinting &&
     !setLockOpen &&
-    !landCount &&
     !closing &&
     !reviewing
 
@@ -982,31 +1059,22 @@ export function CardScanner({
                 }, 0)
               }}
             />
-            <View
+            <Pressable
+              testID="card-scan-add-another"
               style={$overlay}
-              pointerEvents="box-none"
+              accessible={false}
+              onPress={addAnother}
               accessibilityElementsHidden={reviewing}
               importantForAccessibility={reviewing ? "no-hide-descendants" : "auto"}
             >
               <View style={$spacer} />
-              {landCount ? (
-                <View style={$readout}>
-                  <View style={$readoutText}>
-                    <Text
-                      weight="medium"
-                      numberOfLines={1}
-                      style={$onCamera}
-                      text={cardLabel(landCount.card)}
-                    />
-                    <Text size="xs" style={$onCameraDim} tx="decks:cardScan.howMany" />
-                  </View>
-                </View>
-              ) : last ? (
+              {last ? (
                 <TouchableOpacity
                   testID="card-scan-review"
                   accessibilityRole="button"
                   accessibilityLabel={translate("decks:cardScan.review")}
                   style={$readout}
+                  onLayout={(event) => setReadoutRect(event.nativeEvent.layout)}
                   onPress={() => setReviewing(true)}
                 >
                   <CardImage
@@ -1030,7 +1098,10 @@ export function CardScanner({
                   </View>
                 </TouchableOpacity>
               ) : (
-                <View style={$readout}>
+                <View
+                  style={$readout}
+                  onLayout={(event) => setReadoutRect(event.nativeEvent.layout)}
+                >
                   <Text
                     size="sm"
                     style={[$onCameraDim, $readoutText]}
@@ -1042,6 +1113,8 @@ export function CardScanner({
                 size="sm"
                 numberOfLines={2}
                 style={[$hint, { minHeight: 2 * $sizeStyles.sm.lineHeight * fontScale }]}
+                accessibilityRole={status === "same" ? "button" : undefined}
+                onPress={status === "same" ? addAnother : undefined}
                 text={statusText(status)}
               />
               <View
@@ -1051,45 +1124,13 @@ export function CardScanner({
                 onLayout={(event) => setFrame(frameIn(event.nativeEvent.layout))}
               >
                 {frame ? (
-                  <View style={[$frame, { width: frame.width, height: frame.height }]} />
+                  <Animated.View
+                    style={[$frame, { width: frame.width, height: frame.height }, flashingFrame]}
+                  />
                 ) : null}
               </View>
               <View style={[$actions, frame && { maxWidth: frame.width }]}>
-                {landCount ? (
-                  <>
-                    <Button
-                      text="−"
-                      accessibilityLabel={translate("decks:cardRow.decrease", {
-                        card: landCount.card.name,
-                      })}
-                      disabled={landCount.count <= landCount.inDeck}
-                      onPress={() => setLandCount({ ...landCount, count: landCount.count - 1 })}
-                    />
-                    <Text
-                      weight="medium"
-                      testID="card-scan-land-count"
-                      style={$landCount}
-                      text={landCount.count}
-                    />
-                    <Button
-                      text="+"
-                      accessibilityLabel={translate("decks:cardRow.increase", {
-                        card: landCount.card.name,
-                      })}
-                      onPress={() => setLandCount({ ...landCount, count: landCount.count + 1 })}
-                    />
-                    <Button
-                      testID="card-scan-add-lands"
-                      style={$action}
-                      tx={
-                        landCount.count > landCount.inDeck
-                          ? "decks:cardScan.addLands"
-                          : "common:close"
-                      }
-                      onPress={() => addLands(landCount)}
-                    />
-                  </>
-                ) : last ? (
+                {last ? (
                   <>
                     {showPrereleaseHud && (onUpdatePrinting || last.state !== "added") ? (
                       <Button
@@ -1146,28 +1187,6 @@ export function CardScanner({
                       tx={scanMode === "bulk" ? "decks:cardScan.bulk" : "decks:cardScan.handheld"}
                     />
                   </TouchableOpacity>
-                  {scanMode === "bulk" ? (
-                    <TouchableOpacity
-                      testID="card-scan-next-copy"
-                      hitSlop={HUD_HIT_SLOP}
-                      accessibilityRole="button"
-                      style={$hudPill}
-                      onPress={() => {
-                        candidateName.current = undefined
-                        nameInFrame.current = undefined
-                        printingInFrame.current = undefined
-                        recentVotes.current = []
-                        setStatus("looking")
-                      }}
-                    >
-                      <Text
-                        size="xs"
-                        weight="medium"
-                        style={$onCamera}
-                        tx="decks:cardScan.nextCopy"
-                      />
-                    </TouchableOpacity>
-                  ) : null}
                   <TouchableOpacity
                     testID="card-scan-finish"
                     hitSlop={HUD_HIT_SLOP}
@@ -1245,7 +1264,21 @@ export function CardScanner({
                   ) : null}
                 </ScrollView>
               ) : null}
-            </View>
+            </Pressable>
+            {flight && frame && readoutRect ? (
+              <ScanFlight
+                key={flight.id}
+                game={game}
+                name={flight.name}
+                imageUrl={flight.imageUrl}
+                from={flight.from ?? frame}
+                to={{
+                  x: readoutRect.x + READOUT_PADDING,
+                  y: readoutRect.y + (readoutRect.height - READOUT_IMAGE.height) / 2,
+                  ...READOUT_IMAGE,
+                }}
+              />
+            ) : null}
             {showStats && lastPhoto ? <CardScanStats photo={lastPhoto} /> : null}
             {reviewing ? (
               <View style={[StyleSheet.absoluteFill, themed($review)]}>
@@ -1414,14 +1447,14 @@ export function CardScanner({
               tx="common:done"
               onPress={() => {
                 setSetLock(setLockDraft.trim().toUpperCase())
-                if (rejectedBySetLock.current) {
+                if (rejectedBySetLock.current.has(nameInFrame.current ?? "")) {
                   if (nameInFrame.current) recentSeenAtByName.current.delete(nameInFrame.current)
                   nameInFrame.current = undefined
                   printingInFrame.current = undefined
                   candidateName.current = undefined
                   recentVotes.current = []
-                  rejectedBySetLock.current = false
                 }
+                rejectedBySetLock.current.clear()
                 setSetLockOpen(false)
               }}
             />
@@ -1431,14 +1464,14 @@ export function CardScanner({
                 onPress={() => {
                   setSetLock("")
                   setSetLockDraft("")
-                  if (rejectedBySetLock.current) {
+                  if (rejectedBySetLock.current.has(nameInFrame.current ?? "")) {
                     if (nameInFrame.current) recentSeenAtByName.current.delete(nameInFrame.current)
                     nameInFrame.current = undefined
                     printingInFrame.current = undefined
                     candidateName.current = undefined
                     recentVotes.current = []
-                    rejectedBySetLock.current = false
                   }
+                  rejectedBySetLock.current.clear()
                   setSetLockOpen(false)
                 }}
               />
@@ -1477,11 +1510,11 @@ const $readout: ViewStyle = {
   gap: 8,
   minHeight: 80,
   marginHorizontal: 12,
-  padding: 8,
+  padding: READOUT_PADDING,
   borderRadius: radius.lg,
   backgroundColor: CAMERA_BACKING,
 }
-const $readoutImage: ImageStyle = { width: 46, height: 64 }
+const $readoutImage: ImageStyle = READOUT_IMAGE
 const $readoutText: ViewStyle = { flex: 1 }
 const $hint: TextStyle = { color: "#FFFFFF", textAlign: "center", paddingHorizontal: 24 }
 const $frameSlot: ViewStyle = { flexShrink: 1, alignItems: "center", justifyContent: "center" }
@@ -1494,15 +1527,6 @@ const $actions: ViewStyle = {
   minHeight: 56,
 }
 const $action: ViewStyle = { flexShrink: 1, paddingHorizontal: 24 }
-const $landCount: TextStyle = {
-  ...$onCamera,
-  minWidth: 40,
-  paddingVertical: 8,
-  borderRadius: radius.lg,
-  overflow: "hidden",
-  textAlign: "center",
-  backgroundColor: CAMERA_BACKING,
-}
 const $permission: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   flex: 1,
   paddingVertical: spacing.lg,
