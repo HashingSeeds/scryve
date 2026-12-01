@@ -210,6 +210,15 @@ export function RulesScreen({
     [rules, ruleId, tab, query, open, recent, cards],
   )
   const targetIndex = rows.findIndex((row) => row.kind === "rule" && row.target)
+  const [viewportHeight, setViewportHeight] = useState(0)
+  const [contentHeight, setContentHeight] = useState(0)
+  const [rowHeights, setRowHeights] = useState<Readonly<Record<string, number>>>({})
+  const above = rows.slice(0, Math.max(0, targetIndex))
+  // why: the list stays at least one screen taller than the rules above the target, so the target can reach the top of a short section and stay there.
+  const pinnedHeight =
+    targetIndex > 0 && viewportHeight > 0 && above.every((row) => row.key in rowHeights)
+      ? above.reduce((sum, row) => sum + rowHeights[row.key], viewportHeight)
+      : undefined
   const list = useRef<FlatList<Row>>(null)
   const searchField = useRef<ComponentRef<typeof TextField>>(null)
   const loaded = Boolean(rules)
@@ -236,6 +245,13 @@ export function RulesScreen({
   useEffect(() => {
     if (section && ruleId) rememberRule(source.cacheKey, ruleId)
   }, [section, ruleId, source.cacheKey])
+  useEffect(() => {
+    // why: layout heights are pixel-rounded floats, so the content can measure a hair under the sum it was sized to.
+    if (pinnedHeight === undefined || contentHeight + 1 < pinnedHeight) return
+    if (scrolledForRule.current === ruleId) return
+    scrolledForRule.current = ruleId
+    list.current?.scrollToIndex({ index: targetIndex, animated: false })
+  }, [pinnedHeight, contentHeight, ruleId, targetIndex])
   const title = section ? `${section.id}. ${section.title}` : translate("play:rules.title")
   const home = !ruleId
   const searching = home && Boolean(query.trim())
@@ -444,7 +460,20 @@ export function RulesScreen({
       case "rule": {
         const peeking = peek?.rule === item.rule.id ? peek.reference : undefined
         return (
-          <View style={themed($rule)} testID={`rule-${item.rule.id}`}>
+          <View
+            style={themed($rule)}
+            testID={`rule-${item.rule.id}`}
+            onLayout={
+              index < targetIndex
+                ? (event) => {
+                    const height = event.nativeEvent.layout.height
+                    setRowHeights((current) =>
+                      current[item.key] === height ? current : { ...current, [item.key]: height },
+                    )
+                  }
+                : undefined
+            }
+          >
             <Text
               size="xs"
               weight={/\d$/.test(item.rule.id) ? "medium" : undefined}
@@ -603,11 +632,8 @@ export function RulesScreen({
       initialNumToRender={Math.max(10, targetIndex + 1)}
       // why: the default window spans all 50 results, so every keystroke re-rendered every one.
       windowSize={searching ? 3 : undefined}
-      onContentSizeChange={() => {
-        if (!ruleId || targetIndex <= 0 || scrolledForRule.current === ruleId) return
-        scrolledForRule.current = ruleId
-        list.current?.scrollToIndex({ index: targetIndex, animated: false })
-      }}
+      onLayout={(event) => setViewportHeight(event.nativeEvent.layout.height)}
+      onContentSizeChange={(_, height) => setContentHeight(height)}
       onScrollToIndexFailed={({ index }) =>
         setTimeout(() => list.current?.scrollToIndex({ index, animated: false }), 50)
       }
@@ -625,6 +651,7 @@ export function RulesScreen({
       contentContainerStyle={[
         themed($list),
         sheet && { paddingBottom: Math.max(insets.bottom, keyboard) + theme.spacing.xl },
+        pinnedHeight !== undefined && { minHeight: pinnedHeight },
       ]}
       ListEmptyComponent={
         <Text
