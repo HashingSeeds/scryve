@@ -5,6 +5,7 @@ import type { FunctionReturnType } from "convex/server"
 import { convexErrorCode, convexRetryAfterMs } from "@/utils/convexError"
 
 import {
+  enqueueSyncRecords,
   localSyncRecords,
   onSyncRecordsQueued,
   pendingSyncRecords,
@@ -113,32 +114,33 @@ export function startCollectionSync(client: SyncClient, ownerId: string, scope: 
       return false
     }
     applySyncedRecords(result.rejected)
-    // why: a push stamps one revision past the server's head, so landing right after this device's cursor means no other device wrote in between and the pull can skip it.
-    if (result.revision === state.cursor + 1) {
+    // why: a push that applies anything stamps one revision past the server's head, so landing right after this device's cursor means no other device wrote in between. A push that applies nothing returns the head as is, which may be another device's write.
+    if (result.rejected.length < records.length && result.revision === state.cursor + 1) {
       state.cursor = result.revision
-      if (state.uploaded) writeSyncState(state)
+      writeSyncState(state)
     }
     return true
   }
 
+  // why: the upload goes through the outbox, so a rate limit or a dropped connection resumes it instead of pulling the whole account again.
   async function upload(state: SyncState) {
     setStatus("syncing")
     state.cursor = 0
     const { seen, matched } = await pull(state)
-    const records = localSyncRecords().filter((record) => {
-      const key = syncKey(record)
-      return !matched.has(key) && (record.deletedAt === undefined || seen.has(key))
-    })
-    for (let start = 0; start < records.length; start += BATCH)
-      if (!(await push(state, records.slice(start, start + BATCH)))) return
+    enqueueSyncRecords(
+      localSyncRecords().filter((record) => {
+        const key = syncKey(record)
+        return !matched.has(key) && (record.deletedAt === undefined || seen.has(key))
+      }),
+    )
     state.uploaded = true
   }
 
   async function cycle() {
+    limited = false
     const state = currentState()
     if (!state.uploaded) await upload(state)
     else if (head !== undefined && head > state.cursor) await pull(state)
-    if (!state.uploaded) return
     writeSyncState(state)
     while (!limited) {
       const batch = pendingSyncRecords(BATCH)
@@ -167,7 +169,7 @@ export function startCollectionSync(client: SyncClient, ownerId: string, scope: 
         setStatus(undefined)
         return
       }
-      setStatus("failed")
+      if (code !== "rate_limited") setStatus("failed")
       clearTimeout(timer)
       timer = setTimeout(
         () => void run(),

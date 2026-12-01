@@ -80,6 +80,7 @@ async function backend() {
     const connection = {
       actor: signedInAs,
       mutations: 0,
+      watching: true,
       beforeMutation: () => {},
       client: {
         query: (reference: Query, args: Record<string, unknown>) =>
@@ -97,6 +98,7 @@ async function backend() {
           let result: { value?: unknown; error?: unknown } = {}
           const listeners = new Set<() => void>()
           const watcher = async () => {
+            if (!connection.watching) return
             try {
               result = { value: await connection.actor.query(reference, args) }
             } catch (error) {
@@ -219,6 +221,33 @@ describe("collection sync", () => {
       binders: [],
       entries: [{ id: ring.id, name: "Sol Ring", quantity: 5, binderId: undefined }],
     })
+  })
+
+  it("still pulls another device's write after its own push is wholly rejected", async () => {
+    const server = await backend()
+    const owner = await server.account("owner-a")
+    const phone = newDevice()
+    const tablet = newDevice()
+    const ring = phone.store.addCollectionCard(solRing)
+    const phoneLink = server.connect(owner.actor)
+    phone.sync.startCollectionSync(phoneLink.client, owner.subject, "scope-a")
+    await settle()
+    tablet.sync.startCollectionSync(server.connect(owner.actor).client, owner.subject, "scope-a")
+    await settle()
+
+    phoneLink.watching = false
+    const now = Date.now()
+    tablet.store.updateCollectionEntry(ring.id, { quantity: 5 }, now)
+    const added = tablet.store.addCollectionCard({ ...bolt, now })
+    await settle()
+    phone.store.updateCollectionEntry(ring.id, { quantity: 2 }, now - 1_000)
+    await settle()
+    phoneLink.watching = true
+    await server.refresh()
+    await settle()
+
+    expect(shelf(phone)).toEqual(shelf(tablet))
+    expect(phone.store.getCollectionEntry(added.id)).toBeDefined()
   })
 
   it("drops a call refused after an account switch and syncs the next account from scratch", async () => {

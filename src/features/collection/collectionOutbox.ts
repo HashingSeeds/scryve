@@ -48,8 +48,10 @@ export function localSyncRecords(): SyncRecord[] {
 /** why: queues only once this device has started syncing, so a free user's edits write nothing extra. One row per record keeps only its newest change. */
 export function enqueueSyncRecords(records: readonly SyncRecord[]): void {
   if (records.length === 0 || localCardDb.getKv(STATE_KEY) === undefined) return
-  for (const record of records)
-    localCardDb.setKv(`${OUTBOX_PREFIX}${syncKey(record)}`, JSON.stringify(record))
+  localCardDb.transaction(() => {
+    for (const record of records)
+      localCardDb.setKv(`${OUTBOX_PREFIX}${syncKey(record)}`, JSON.stringify(record))
+  })
   for (const listener of listeners) listener()
 }
 
