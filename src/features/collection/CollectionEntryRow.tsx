@@ -15,7 +15,10 @@ import { updateCollectionEntry } from "./collectionStore"
 import { CONDITION_MULTIPLIERS, type CardCondition } from "../../../convex/lib/cardPricing"
 
 export function entryDetail(
-  entry: Pick<StoredCollectionEntry, "setCode" | "collectorNumber" | "finish" | "condition">,
+  entry: Pick<
+    StoredCollectionEntry,
+    "setCode" | "collectorNumber" | "finish" | "condition" | "language"
+  >,
   retailCents: number,
   place?: string,
 ) {
@@ -27,6 +30,7 @@ export function entryDetail(
     condition !== "NM" && condition in CONDITION_MULTIPLIERS
       ? translate(`decks:cardScan.condition.${condition as CardCondition}`)
       : "",
+    entry.language !== "en" ? entry.language.toUpperCase() : "",
     retailCents > 0 ? formatCurrency(retailCents, "USD") : "",
     place ?? "",
   ])

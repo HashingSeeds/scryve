@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from "react"
+import { useMemo, useState, type ReactElement } from "react"
 import { View } from "react-native"
 import type { ViewStyle } from "react-native"
 
@@ -54,7 +54,7 @@ export function PrintingPickerSheet({
   onPick: (result: PrintingPickResult) => void
   onClose: () => void
   onDismissed?: () => void
-  children?: ReactNode
+  children?: ReactElement
 }) {
   const { themed, theme } = useAppTheme()
   const { version } = useCatalogSync(game, visible)
@@ -80,7 +80,6 @@ export function PrintingPickerSheet({
         <Text preset="subheading" tx="decks:collection.pickPrinting" />
         <Text size="sm" style={{ color: theme.colors.textDim }} text={cardName} />
         {error ? <AlertNote text={error} /> : null}
-        {children}
 
         {choosesCopy ? (
           <>
@@ -110,35 +109,35 @@ export function PrintingPickerSheet({
           </>
         ) : null}
 
-        {printings.length === 0 ? (
-          <Text
-            size="sm"
-            style={{ color: theme.colors.textDim }}
-            tx="decks:collection.noPrintings"
-          />
-        ) : (
-          <PrintingList
-            game={game}
-            printings={printings}
-            selectedPrintingId={selectedPrintingId}
-            disabled={(item) =>
-              choosesCopy && item.finishes.length > 0 && !item.finishes.includes(finish)
-            }
-            priceCents={(item) =>
-              lookupPrintingPrice(game, item.printingId, finish, condition).retailCents
-            }
-            onPick={(item) => {
-              const price = lookupPrintingPrice(game, item.printingId, finish, condition)
-              onPick({
-                printing: item,
-                finish,
-                condition,
-                retailCents: price.retailCents,
-                buylistCents: price.buylistCents,
-              })
-            }}
-          />
-        )}
+        <PrintingList
+          game={game}
+          printings={printings}
+          selectedPrintingId={selectedPrintingId}
+          header={children}
+          empty={
+            <Text
+              size="sm"
+              style={{ color: theme.colors.textDim }}
+              tx="decks:collection.noPrintings"
+            />
+          }
+          disabled={(item) =>
+            choosesCopy && item.finishes.length > 0 && !item.finishes.includes(finish)
+          }
+          priceCents={(item) =>
+            lookupPrintingPrice(game, item.printingId, finish, condition).retailCents
+          }
+          onPick={(item) => {
+            const price = lookupPrintingPrice(game, item.printingId, finish, condition)
+            onPick({
+              printing: item,
+              finish,
+              condition,
+              retailCents: price.retailCents,
+              buylistCents: price.buylistCents,
+            })
+          }}
+        />
       </View>
     </Sheet>
   )

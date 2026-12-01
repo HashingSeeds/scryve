@@ -4,6 +4,7 @@ import {
   addCollectionCard,
   createBinder,
   deleteBinder,
+  deleteBinderKeepingCards,
   listBinders,
   listCollectionEntries,
   moveCollectionEntries,
@@ -65,6 +66,18 @@ describe("collectionStore", () => {
     moveCollectionEntries([lp.id], undefined)
     expect(listCollectionEntries({ binderId: null })).toEqual([
       expect.objectContaining({ id: lp.id }),
+    ])
+  })
+
+  it("stacks a deleted place's cards onto the same copies in Unsorted", () => {
+    const box = createBinder({ kind: "binder", name: "Bulk box", game: "mtg" })
+    const unsorted = addCollectionCard(solRing)
+    addCollectionCard({ ...solRing, quantity: 2, binderId: box.id })
+
+    deleteBinderKeepingCards(box.id)
+
+    expect(listCollectionEntries({ game: "mtg" })).toEqual([
+      expect.objectContaining({ id: unsorted.id, quantity: 3 }),
     ])
   })
 })

@@ -756,27 +756,29 @@ export function CardsCollection({
             then?.()
           }}
         >
-          <SectionHeader
-            label={translate("decks:collection.where")}
-            count={editingCopies.reduce((sum, copy) => sum + copy.quantity, 0)}
-          />
-          {editingCopies.map((copy) => (
-            <View key={copy.id} style={themed($whereRow)}>
-              <View style={$flex1}>
-                <Text size="sm" numberOfLines={1} text={nameOf(copy.binderId)} />
-                <Text size="meta" tone="dim" numberOfLines={1} text={entryDetail(copy, 0)} />
+          <View>
+            <SectionHeader
+              label={translate("decks:collection.where")}
+              count={editingCopies.reduce((sum, copy) => sum + copy.quantity, 0)}
+            />
+            {editingCopies.map((copy) => (
+              <View key={copy.id} style={themed($whereRow)}>
+                <View style={$flex1}>
+                  <Text size="sm" numberOfLines={1} text={nameOf(copy.binderId)} />
+                  <Text size="meta" tone="dim" numberOfLines={1} text={entryDetail(copy, 0)} />
+                </View>
+                <TrailingNumber size="sm" value={copy.quantity} />
+                <TextAction
+                  testID={`collection-where-move-${copy.id}`}
+                  tx="decks:collection.move"
+                  onPress={() => {
+                    afterSheet.current = () => setMenu({ kind: "move", ids: [copy.id] })
+                    setEditingEntry(undefined)
+                  }}
+                />
               </View>
-              <TrailingNumber size="sm" value={copy.quantity} />
-              <TextAction
-                testID={`collection-where-move-${copy.id}`}
-                tx="decks:collection.move"
-                onPress={() => {
-                  afterSheet.current = () => setMenu({ kind: "move", ids: [copy.id] })
-                  setEditingEntry(undefined)
-                }}
-              />
-            </View>
-          ))}
+            ))}
+          </View>
         </PrintingPickerSheet>
       ) : null}
 

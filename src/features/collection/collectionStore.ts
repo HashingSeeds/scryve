@@ -81,14 +81,8 @@ export function deleteBinder(id: string): void {
 
 export function deleteBinderKeepingCards(id: string, now = Date.now()): void {
   localCardDb.transaction(() => {
-    const entries = localCardDb.listCollectionEntries({ binderId: id })
-    for (const entry of entries) {
-      localCardDb.upsertCollectionEntry({
-        ...entry,
-        binderId: undefined,
-        updatedAt: now,
-      })
-    }
+    const ids = localCardDb.listCollectionEntries({ binderId: id }).map((entry) => entry.id)
+    moveEntries(ids, undefined, now)
     localCardDb.deleteBinder(id)
   })
   notify()
@@ -262,6 +256,11 @@ export function moveCollectionEntries(
   binderId: string | undefined,
   now = Date.now(),
 ): void {
+  moveEntries(ids, binderId, now)
+  notify()
+}
+
+function moveEntries(ids: readonly string[], binderId: string | undefined, now: number) {
   localCardDb.transaction(() => {
     for (const id of ids) {
       const entry = localCardDb.getCollectionEntry(id)
@@ -279,7 +278,6 @@ export function moveCollectionEntries(
       }
     }
   })
-  notify()
 }
 
 export function getCollectionEntry(id: string): StoredCollectionEntry | undefined {
