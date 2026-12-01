@@ -45,6 +45,7 @@ export const EVENT_ERROR_CODES = [
   "not_enough_players",
   "result_confirmed",
   "nothing_to_confirm",
+  "cover_rejected",
 ] as const
 export type EventErrorCode = (typeof EVENT_ERROR_CODES)[number]
 

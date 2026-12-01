@@ -230,6 +230,56 @@ describe("events", () => {
     })
   })
 
+  it("shares an event page with the details the organizer chose, and only the organizer edits it", async () => {
+    const { t, organizer, eventId, actors } = await setup(["ana"])
+    const details = {
+      eventId,
+      startsAt: Date.UTC(2026, 11, 5, 0, 30),
+      timeZone: "America/Chicago",
+      venue: " Dragon's Lair ",
+      about: "Bring a Modern deck.",
+    }
+    await expect(actors.get("ana")!.mutation(api.events.updatePage, details)).rejects.toThrow(
+      "Only the organizer can do that",
+    )
+    const { timeZone: _, ...withoutZone } = details
+    await expect(organizer.mutation(api.events.updatePage, withoutZone)).rejects.toThrow(
+      "Unknown time zone",
+    )
+    await expect(
+      organizer.mutation(api.events.updatePage, { ...details, startsAt: 1e16 }),
+    ).rejects.toThrow("Choose a start time")
+    const slug = await organizer.mutation(api.events.updatePage, details)
+    expect(await organizer.mutation(api.events.updatePage, { ...withoutZone, about: "" })).toBe(
+      slug,
+    )
+    expect(await t.query(api.events.page, { slug })).toEqual({
+      name: "Friday Modern",
+      game: ["Magic", "Modern"],
+      structure: "Swiss",
+      bestOf: 3,
+      status: "registration",
+      playerCount: 1,
+      startsAt: details.startsAt,
+      timeZone: "America/Chicago",
+      venue: "Dragon's Lair",
+      about: null,
+      coverUrl: null,
+      version: expect.any(Number),
+    })
+    expect(await t.query(api.events.page, { slug: "nope" })).toBeNull()
+  })
+
+  it("refuses a cover that isn't a photo", async () => {
+    const { t, organizer, eventId } = await setup([])
+    const page = await t.run((ctx) =>
+      ctx.storage.store(new Blob(["<html>"], { type: "text/html" })),
+    )
+    await expect(
+      organizer.mutation(api.events.setCover, { eventId, coverId: page }),
+    ).rejects.toThrow("Choose a JPEG or PNG photo")
+  })
+
   it("caps how many unfinished events one organizer runs", async () => {
     const t = makeConvexTest()
     const organizer = await signedIn(t, "organizer")
@@ -320,8 +370,16 @@ describe("events", () => {
     jest.useFakeTimers()
     const { t, organizer, eventId } = await setup(["ana", "ben"])
     await organizer.mutation(api.events.startNextRound, { eventId })
+    const slug = await organizer.mutation(api.events.updatePage, {
+      eventId,
+      startsAt: 0,
+      timeZone: "UTC",
+      venue: "Dragon's Lair",
+      about: "",
+    })
     await deleteAccount(t, "organizer")
     await deleteAccount(t, "ana")
+    expect(await t.query(api.events.page, { slug })).toBeNull()
 
     const rows = await t.run(async (ctx) => ({
       event: await ctx.db.get(eventId),

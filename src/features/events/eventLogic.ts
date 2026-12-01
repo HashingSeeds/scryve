@@ -23,6 +23,7 @@ import {
 } from "../../../convex/lib/events/commands"
 import type { TableResult } from "../../../convex/lib/events/model"
 import { eventRules, type Tiebreaker } from "../../../convex/lib/events/rules"
+import { MAX_COVER_MEGABYTES } from "../../../convex/lib/policy"
 
 type EventSummary = Pick<
   EventView,
@@ -195,6 +196,8 @@ const ERROR_TEXT: Record<EventErrorCode | "rate_limited", () => string> = {
   not_enough_players: () => translate("events:errors.notEnoughPlayers"),
   result_confirmed: () => translate("events:errors.resultConfirmed"),
   nothing_to_confirm: () => translate("events:errors.nothingToConfirm"),
+  cover_rejected: () =>
+    translate("events:errors.coverRejected", { megabytes: MAX_COVER_MEGABYTES }),
   rate_limited: () => translate("events:errors.rateLimited"),
 }
 

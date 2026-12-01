@@ -21,6 +21,8 @@ const events = {
     notEnoughPlayers: "Not enough players to start a round",
     resultConfirmed: "That result was already confirmed. Ask the organizer to change it.",
     nothingToConfirm: "That result changed. Check it again.",
+    // The cover photo for an event page was the wrong kind of file or too big.
+    coverRejected: "Choose a JPEG or PNG photo under {{megabytes}} MB",
     rateLimited: "Too many tries. Wait a minute and try again.",
     // Shown when Start match can't replace the local game on this device's board.
     localGameInPlay: "A game is still in play on this device. Finish it, then start the match.",
@@ -73,6 +75,30 @@ const events = {
     playing: "I'm playing too",
     create: "Create event",
     creating: "Creating…",
+  },
+  // A public web page for an event that the organizer shares on social media, with a preview image.
+  page: {
+    open: "Event page",
+    title: "Event page",
+    intro:
+      "Add the details players need, then share the link. It shows a preview card wherever you post it.",
+    link: "Link",
+    share: "Share link",
+    // Shown on the share button after the link was copied because the browser can't open a share sheet.
+    copied: "Link copied",
+    // The text shared with the link, e.g. in a message or post. {{name}} is the event's name.
+    shareMessage: "{{name}}: {{url}}",
+    create: "Create share link",
+    save: "Save",
+    cover: "Cover photo",
+    chooseCover: "Choose photo",
+    removeCover: "Remove photo",
+    startsAt: "Starts",
+    venue: "Venue",
+    venuePlaceholder: "Dragon's Lair, Main St",
+    // What players should know: what to bring, prizes, entry fee.
+    about: "About",
+    aboutPlaceholder: "What to bring, prizes, entry fee",
   },
   join: {
     title: "Join event",

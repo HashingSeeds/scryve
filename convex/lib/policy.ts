@@ -23,6 +23,10 @@ export const STALE_GAME_CLEANUP_BATCH_SIZE = 25
 export const UNTOUCHED_REMATCH_LIFETIME_MS = 12 * 60 * 60 * 1000
 export const MAX_EVENT_NAME_LENGTH = 80
 export const MAX_GAME_NAME_LENGTH = 40
+export const MAX_VENUE_LENGTH = 80
+export const MAX_EVENT_ABOUT_LENGTH = 500
+export const MAX_COVER_MEGABYTES = 5
+const COVER_TYPES = ["image/jpeg", "image/png"]
 export const MAX_ROUND_NUMBER = 99
 // why: a date picked in a time zone ahead of the server may already read as tomorrow.
 export const MATCH_FINISHED_AT_GRACE_MS = 24 * 60 * 60 * 1000
@@ -174,3 +178,7 @@ export function assertAvatarUrl(avatarUrl: string | undefined) {
 export function inviteIsUsable(invite: { expiresAt: number; revokedAt?: number }, now: number) {
   return invite.revokedAt === undefined && invite.expiresAt > now
 }
+
+/** why: the app checks before uploading so a refused photo never lands in storage; the backend checks the stored file again. */
+export const isCoverPhoto = ({ type, size }: { type?: string; size: number }) =>
+  COVER_TYPES.includes(type ?? "") && size <= MAX_COVER_MEGABYTES * 1024 * 1024
