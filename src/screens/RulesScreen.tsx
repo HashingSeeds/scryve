@@ -633,7 +633,7 @@ export function RulesScreen({
       // why: the default window spans all 50 results, so every keystroke re-rendered every one.
       windowSize={searching ? 3 : undefined}
       onLayout={(event) => setViewportHeight(event.nativeEvent.layout.height)}
-      onContentSizeChange={(_, height) => setContentHeight(height)}
+      onContentSizeChange={targetIndex > 0 ? (_, height) => setContentHeight(height) : undefined}
       onScrollToIndexFailed={({ index }) =>
         setTimeout(() => list.current?.scrollToIndex({ index, animated: false }), 50)
       }
