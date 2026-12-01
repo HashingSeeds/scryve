@@ -370,4 +370,42 @@ describe("deck sync reads", () => {
     expect(stored.loadCursor()).toBe(1)
     expect(stored.loadMetadata()).toHaveLength(1)
   })
+
+  it("keeps its own decks when another tab's stale write rolls storage back", async () => {
+    const storage = new MemoryStorage()
+    const head = headWatch()
+    const added = { ...syncedDeck(1), id: "deck-2", deckId: "deck-2" as Id<"decks"> }
+    const client = {
+      query: jest.fn().mockResolvedValueOnce(changes([syncedDeck(1)], 1)),
+      watchQuery: () => head.watch,
+    }
+    const repository = new DeckSyncRepository("owner-a", storage)
+    const controller = new DeckSyncController(client as unknown as ConvexReactClient, repository)
+    const stop = controller.start()
+    await new Promise(setImmediate)
+    const rolledBack = [...storage.values]
+    client.query.mockResolvedValueOnce(changes([added], 2))
+    head.update(2)
+    await new Promise(setImmediate)
+    stop()
+
+    storage.values = new Map(rolledBack)
+    client.query.mockResolvedValueOnce(changes([], 2))
+    const restart = controller.start()
+    await new Promise(setImmediate)
+    restart()
+
+    expect(client.query).toHaveBeenLastCalledWith(
+      api.decks.changesSince,
+      expect.objectContaining({ since: 2 }),
+    )
+    const stored = new DeckSyncRepository("owner-a", storage)
+    expect(stored.loadCursor()).toBe(2)
+    expect(
+      stored
+        .loadMetadata()
+        .map((deck) => deck.deckId)
+        .sort(),
+    ).toEqual(["deck-1", "deck-2"])
+  })
 })

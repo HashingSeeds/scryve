@@ -116,19 +116,32 @@ export class DeckSyncRepository {
   }
 
   loadMetadata(): SyncedDeck[] {
-    return storedDecks(this.loadStored(), isSyncedDeck)
+    return this.load().decks
   }
 
-  loadCursor(stored = this.loadStored()): number {
-    const cursor = isRecord(stored) ? stored.cursor : undefined
-    return typeof cursor === "number" && Number.isSafeInteger(cursor) ? cursor : 0
+  loadCursor(): number {
+    return this.load().cursor
   }
 
   // why: decks and cursor come from one read, so another tab's write can't pair a newer cursor with older decks.
-  mergeMetadata(incoming: readonly SyncedDeck[], cursor?: number): SyncedDeck[] {
+  load(): { decks: SyncedDeck[]; cursor: number } {
     const stored = this.loadStored()
-    const byId = new Map(storedDecks(stored, isSyncedDeck).map((deck) => [deck.deckId, deck]))
-    for (const deck of incoming) {
+    const cursor = isRecord(stored) ? stored.cursor : undefined
+    return {
+      decks: storedDecks(stored, isSyncedDeck),
+      cursor: typeof cursor === "number" && Number.isSafeInteger(cursor) ? cursor : 0,
+    }
+  }
+
+  /** why: `known` is the caller's own decks, which match the `cursor` it passes. Another tab's stale write can roll storage back, so storage alone can't vouch for that cursor. */
+  mergeMetadata(
+    incoming: readonly SyncedDeck[],
+    cursor = 0,
+    known: readonly SyncedDeck[] = [],
+  ): SyncedDeck[] {
+    const stored = this.load()
+    const byId = new Map(stored.decks.map((deck) => [deck.deckId, deck]))
+    for (const deck of [...known, ...incoming]) {
       const current = byId.get(deck.deckId)
       // why: a replayed write receipt carries an older updatedAt at the same revision, and a delta pull won't resend it.
       if (
@@ -144,7 +157,7 @@ export class DeckSyncRepository {
       JSON.stringify({
         schemaVersion: 1,
         decks,
-        cursor: Math.max(cursor ?? 0, this.loadCursor(stored)),
+        cursor: Math.max(cursor, stored.cursor),
       } satisfies StoredMetadata),
     )
     return decks
@@ -183,8 +196,9 @@ export class DeckSyncController {
     private readonly client: Pick<ConvexReactClient, "query" | "watchQuery">,
     private readonly repository: DeckSyncRepository,
   ) {
-    this.metadata = repository.loadMetadata()
-    this.cursor = repository.loadCursor()
+    const { decks, cursor } = repository.load()
+    this.metadata = decks
+    this.cursor = cursor
     this.shelf = repository.loadShelf()
     this.store = createSnapshotStore(this.buildSnapshot(true))
   }
@@ -231,7 +245,7 @@ export class DeckSyncController {
   }
 
   acceptMetadata(decks: readonly SyncedDeck[]): void {
-    this.metadata = this.repository.mergeMetadata(decks)
+    this.metadata = this.repository.mergeMetadata(decks, this.cursor, this.metadata)
     this.publish(this.snapshot.loading, this.snapshot.unavailable)
   }
 
@@ -259,8 +273,9 @@ export class DeckSyncController {
         if (result.isDone) break
         cursor = result.continueCursor
       }
-      this.metadata = this.repository.mergeMetadata(decks, head)
-      this.cursor = Math.max(this.cursor, head ?? 0)
+      const next = Math.max(this.cursor, head ?? 0)
+      this.metadata = this.repository.mergeMetadata(decks, next, this.metadata)
+      this.cursor = next
       this.publish(false)
     } catch {
       if (generation === this.generation && this.users > 0) this.publish(false, true)
