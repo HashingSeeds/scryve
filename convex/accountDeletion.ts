@@ -12,6 +12,7 @@ import { removeDeckResult, removeUserDeckStats } from "./lib/deckResults"
 import { moderationRetentionExpiresAt } from "./lib/moderationRetention"
 import { forgetAccountDevices } from "./lib/notifications"
 import { refreshGameOpponents, refreshMatchOpponents } from "./lib/results"
+import { MAX_SYNC_BATCH } from "./lib/sync"
 
 const DELETED_PLAYER_NAME = "Deleted player"
 const MEMBERSHIP_BATCH_SIZE = 5
@@ -639,6 +640,20 @@ export const processUserLinkedData = internalMutation({
         await ctx.scheduler.runAfter(0, internal.accountDeletion.processUserLinkedData, args)
         return null
       }
+      const syncRecords = await ctx.db
+        .query("syncRecords")
+        .withIndex("by_owner_and_revision", (q) => q.eq("ownerUserId", request.userId!))
+        .take(MAX_SYNC_BATCH)
+      if (syncRecords.length) {
+        for (const record of syncRecords) await ctx.db.delete(record._id)
+        await ctx.scheduler.runAfter(0, internal.accountDeletion.processUserLinkedData, args)
+        return null
+      }
+      const syncHead = await ctx.db
+        .query("syncHeads")
+        .withIndex("by_owner", (q) => q.eq("ownerUserId", request.userId!))
+        .unique()
+      if (syncHead) await ctx.db.delete(syncHead._id)
       const entitlements = await ctx.db
         .query("userEntitlements")
         .withIndex("by_user", (q) => q.eq("userId", request.userId!))
