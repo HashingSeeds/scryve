@@ -443,6 +443,42 @@ describe("account deletion", () => {
     )
   })
 
+  it("deletes only the owner's synced collection and its head", async () => {
+    const t = makeConvexTest()
+    const owner = t.withIdentity({ subject: "collection-deletion-owner" })
+    const other = t.withIdentity({ subject: "collection-deletion-other" })
+    const ownerId = await owner.mutation(api.users.syncCurrent, { displayName: "Owner" })
+    const otherId = await other.mutation(api.users.syncCurrent, { displayName: "Other" })
+    await t.run(async (ctx) => {
+      for (const ownerUserId of [ownerId, otherId]) {
+        await ctx.db.insert("syncHeads", { ownerUserId, revision: 1, liveRecords: 1 })
+        await ctx.db.insert("syncRecords", {
+          type: "binder",
+          id: "binder-1",
+          kind: "binder",
+          name: "Binder",
+          createdAt: 1,
+          updatedAt: 1,
+          ownerUserId,
+          revision: 1,
+        })
+      }
+    })
+    const request = await owner.mutation(api.accountDeletion.requestCurrentAccountDeletion, {
+      confirmation: "DELETE",
+    })
+    const owners = (table: "syncHeads" | "syncRecords") =>
+      t.run(async (ctx) => (await ctx.db.query(table).collect()).map((row) => row.ownerUserId))
+    await t.mutation(internal.accountDeletion.processUserLinkedData, {
+      requestId: request.requestId,
+    })
+    expect(await owners("syncRecords")).toEqual([otherId])
+    await t.mutation(internal.accountDeletion.processUserLinkedData, {
+      requestId: request.requestId,
+    })
+    expect(await owners("syncHeads")).toEqual([otherId])
+  })
+
   it("deletes version sync receipts before the metadata receipts they mirror", async () => {
     const t = makeConvexTest()
     const owner = t.withIdentity({ subject: "version-receipt-deletion-owner" })

@@ -13,6 +13,7 @@ import {
   freeMulligansValidator,
 } from "./lib/mulligans"
 import { deckLabelValidator, resultOpponentValidator } from "./lib/opponentDecks"
+import { storedSyncRecordValidator } from "./lib/sync"
 import { customCounterValidator, pokemonBoardValidator } from "./lib/table"
 import { modeSetupValidator, tableModesValidator } from "./lib/tableModes"
 import { gameVariantValidator, treacheryRoleValidator } from "./lib/treachery"
@@ -850,6 +851,17 @@ export default defineSchema({
   })
     .index("by_user_and_feature", ["userId", "feature"])
     .index("by_user", ["userId"]),
+
+  // why: one per user. Bumped once per sync write, so devices watch one small doc instead of their records.
+  syncHeads: defineTable({
+    ownerUserId: v.id("users"),
+    revision: v.number(),
+    liveRecords: v.number(),
+  }).index("by_owner", ["ownerUserId"]),
+
+  syncRecords: defineTable(storedSyncRecordValidator)
+    .index("by_owner_and_revision", ["ownerUserId", "revision"])
+    .index("by_owner_and_type_and_id", ["ownerUserId", "type", "id"]),
 
   revenueCatCustomerStates: defineTable({
     appUserId: v.string(),
