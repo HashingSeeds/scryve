@@ -31,9 +31,15 @@ async function coverDataUrl(url: string) {
   return `data:${response.headers.get("content-type") ?? "image/jpeg"};base64,${btoa(binary)}`
 }
 
-export const onRequestGet: PagesFunction<Env> = async ({ request, env, params }) => {
+export const onRequestGet: PagesFunction<Env> = async ({ request, env, params, waitUntil }) => {
   const page = await loadEventPage(request, env, slugOf(params))
   if (!page) return new Response("Not found", { status: 404 })
+  // why: rendering costs far more CPU than a cache read, and Pages doesn't cache Function responses, so each version renders once per location.
+  const key = new Request(
+    new URL(`/events/${slugOf(params)}/card.png?v=${page.version}`, request.url),
+  )
+  const cached = await caches.default.match(key)
+  if (cached) return cached
   const font = async (name: string) =>
     (await env.ASSETS.fetch(new URL(`/fonts/${name}.ttf`, request.url))).arrayBuffer()
   const [regular, bold] = await Promise.all([font("Rubik-Regular"), font("Rubik-Bold")])
@@ -122,5 +128,6 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env, params })
   // why: a photo resvg can't decode would fail the whole card, so it falls back to the plain one.
   const response = await render(cover).catch(() => render([]))
   response.headers.set("cache-control", "public, max-age=86400")
+  waitUntil(caches.default.put(key, response.clone()))
   return response
 }

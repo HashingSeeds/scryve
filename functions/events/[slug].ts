@@ -78,7 +78,11 @@ ${page.about ? `<p class="about">${escape(page.about)}</p>` : ""}
 
 export const onRequestGet: PagesFunction<Env> = async ({ request, env, params }) => {
   const page = await loadEventPage(request, env, slugOf(params))
-  if (!page) return env.ASSETS.fetch(new URL("/404", request.url))
+  if (!page)
+    return new Response((await env.ASSETS.fetch(new URL("/404", request.url))).body, {
+      status: 404,
+      headers: { "content-type": "text/html; charset=utf-8" },
+    })
   const url = new URL(request.url)
   const card = new URL(`/events/${slugOf(params)}/card.png?v=${page.version}`, url).href
   return new Response(html(page, url, card), {

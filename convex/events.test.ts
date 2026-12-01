@@ -252,7 +252,6 @@ describe("events", () => {
     )
     expect(await t.query(api.events.page, { slug })).toEqual({
       name: "Friday Modern",
-      system: "mtg",
       game: ["Magic", "Modern"],
       structure: "Swiss",
       bestOf: 3,

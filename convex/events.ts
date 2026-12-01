@@ -599,7 +599,6 @@ export const page = query({
     const system = isSystemId(event.system) ? SYSTEMS[event.system] : undefined
     return {
       name: event.name,
-      system: event.system,
       game: system
         ? [system.shortLabel, formatDefinition(event.system, event.format)?.label ?? event.format]
         : [event.gameName ?? ""],
