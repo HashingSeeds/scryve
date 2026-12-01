@@ -5,6 +5,7 @@ import type { FunctionReturnType } from "convex/server"
 import { convexErrorCode, convexRetryAfterMs } from "@/utils/convexError"
 
 import {
+  dropPendingSyncRecord,
   enqueueSyncRecords,
   localSyncRecords,
   onSyncRecordsQueued,
@@ -58,6 +59,9 @@ const retryDelay = (attempt: number) => Math.min(1_000 * 2 ** attempt, 60_000)
 
 // why: only the head is watched and pulls are one-shot; a watched page re-runs on every write, which made deck sync's cost grow with the collection.
 export function startCollectionSync(client: SyncClient, ownerId: string, scope: string) {
+  // why: the collection is the device's, not the account's, so syncing it with a second account would copy one account's cards into the other.
+  const syncedScope = readSyncState()?.scope
+  if (syncedScope !== undefined && syncedScope !== scope) return () => {}
   const expectedOwnerId = ownerId
   let stopped = false
   let head: number | undefined
@@ -136,6 +140,21 @@ export function startCollectionSync(client: SyncClient, ownerId: string, scope: 
     state.uploaded = true
   }
 
+  // why: the backend refuses a whole batch for one oversized record; this finds it and keeps it on the device so the rest of the queue still syncs.
+  async function pushIsolatingInvalid(state: SyncState, records: SyncRecord[]): Promise<boolean> {
+    try {
+      return await push(state, records)
+    } catch (error) {
+      if (convexErrorCode(error) !== "invalid_sync_batch") throw error
+      if (records.length === 1) {
+        dropPendingSyncRecord(syncKey(records[0]))
+        return true
+      }
+      for (const record of records) if (!(await pushIsolatingInvalid(state, [record]))) return false
+      return true
+    }
+  }
+
   async function cycle() {
     limited = false
     const state = currentState()
@@ -145,7 +164,7 @@ export function startCollectionSync(client: SyncClient, ownerId: string, scope: 
     while (!limited) {
       const batch = pendingSyncRecords(BATCH)
       if (batch.length === 0) return
-      if (!(await push(state, batch))) return
+      if (!(await pushIsolatingInvalid(state, batch))) return
       settleSyncRecords(batch)
     }
   }

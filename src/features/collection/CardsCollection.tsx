@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react"
+import { useCallback, useMemo, useRef, useState } from "react"
 import type { TextStyle, ViewStyle } from "react-native"
 import { TouchableOpacity, View } from "react-native"
 import * as Clipboard from "expo-clipboard"
@@ -146,6 +146,12 @@ export function CardsCollection({
     places.find((binder) => binder.id === binderId)?.name ?? translate("decks:collection.unsorted")
   const isDeck = (binderId: string | undefined) =>
     places.some((binder) => binder.id === binderId && binder.kind === "deck")
+  // why: another device can delete a place while this one still has cards in it; those cards show as Unsorted.
+  const placeOf = useCallback(
+    (entry: StoredCollectionEntry) =>
+      places.some((binder) => binder.id === entry.binderId) ? entry.binderId : undefined,
+    [places],
+  )
   const openPlace = view?.kind === "place" ? view : undefined
   const openBinder = places.find((binder) => binder.id === openPlace?.binderId)
   const into = places.find((binder) => binder.id === savedInto)
@@ -159,17 +165,18 @@ export function CardsCollection({
   const placeTotals = useMemo(() => {
     const totals = new Map<string | undefined, { cards: number; retailCents: number }>()
     for (const { entry, retailCents } of allValued) {
-      const total = totals.get(entry.binderId) ?? { cards: 0, retailCents: 0 }
+      const place = placeOf(entry)
+      const total = totals.get(place) ?? { cards: 0, retailCents: 0 }
       total.cards += entry.quantity
       total.retailCents += retailCents * entry.quantity
-      totals.set(entry.binderId, total)
+      totals.set(place, total)
     }
     return totals
-  }, [allValued])
+  }, [allValued, placeOf])
 
   const entries = useMemo(() => {
     const items = openPlace
-      ? allValued.filter(({ entry }) => entry.binderId === openPlace.binderId)
+      ? allValued.filter(({ entry }) => placeOf(entry) === openPlace.binderId)
       : [...allValued]
     if (sort === "name") return items.sort((a, b) => a.entry.name.localeCompare(b.entry.name))
     if (sort === "recent") return items.sort((a, b) => b.entry.updatedAt - a.entry.updatedAt)
@@ -186,7 +193,7 @@ export function CardsCollection({
         b.retailCents * b.entry.quantity - a.retailCents * a.entry.quantity ||
         a.entry.name.localeCompare(b.entry.name),
     )
-  }, [allValued, openPlace, sort])
+  }, [allValued, openPlace, placeOf, sort])
 
   const totals = useMemo(() => {
     let cards = 0

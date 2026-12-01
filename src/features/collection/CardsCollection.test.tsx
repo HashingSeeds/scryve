@@ -174,6 +174,15 @@ it("lists each place with its count, and All cards names where each card is", ()
   expect(view.getByText("CMM · #410 · $2.50 · Unsorted")).toBeTruthy()
 })
 
+it("counts a card whose place another device deleted as Unsorted", () => {
+  addCollectionCard({ ...solRing, quantity: 2, binderId: "deleted-elsewhere" })
+  const view = renderCards()
+
+  expect(within(view.getByTestId("collection-place-unsorted")).getByText("2")).toBeTruthy()
+  fireEvent.press(view.getByTestId("collection-place-unsorted"))
+  expect(view.getByTestId("collection-summary").props.children).toMatch(/^2 cards/)
+})
+
 it("moves selected cards to a new place", () => {
   addCollectionCard(solRing)
   const view = renderCards()

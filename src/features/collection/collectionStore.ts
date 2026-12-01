@@ -221,13 +221,7 @@ function putCollectionCard(input: AddCollectionCardInput): StoredCollectionEntry
         updatedAt: now,
       }
 
-  localCardDb.transaction(() => {
-    putEntry(entry)
-    if (input.binderId) {
-      const binder = localCardDb.listBinders().find((candidate) => candidate.id === input.binderId)
-      if (binder) putBinder({ ...binder, updatedAt: now })
-    }
-  })
+  putEntry(entry)
   return entry
 }
 
