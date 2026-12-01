@@ -73,6 +73,9 @@ export function ResultDialog({
   const { draws, doubleLoss } = eventRules(view.system)
   const games =
     draft.kind === "doubleLoss" ? draft.games : draft.kind === "match" ? draft : noGames(table)
+  // why: scores stay editable under Double loss so turning it off restores them; editing them keeps Double loss chosen.
+  const setGames = (next: MatchDraft) =>
+    setDraft(draft.kind === "doubleLoss" ? { kind: "doubleLoss", games: next } : next)
   const canClear = view.isOrganizer && table.result !== null
   return (
     <Sheet
@@ -103,7 +106,7 @@ export function ResultDialog({
                 min={0}
                 max={winsNeeded(view.bestOf)}
                 onChange={(won) =>
-                  setDraft({
+                  setGames({
                     ...games,
                     gamesWon: games.gamesWon.map((value, index) => (index === seat ? won : value)),
                   })
@@ -117,7 +120,7 @@ export function ResultDialog({
                 value={games.gamesDrawn}
                 min={0}
                 max={view.bestOf}
-                onChange={(gamesDrawn) => setDraft({ ...games, gamesDrawn })}
+                onChange={(gamesDrawn) => setGames({ ...games, gamesDrawn })}
               />
             ) : null}
             {doubleLoss ? (

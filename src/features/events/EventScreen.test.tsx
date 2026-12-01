@@ -157,6 +157,7 @@ describe("EventScreen", () => {
     fireEvent.press(screen.getByTestId("double-loss"))
     expect(screen.getByLabelText("Ada, 1")).toBeTruthy()
     fireEvent.press(screen.getByTestId("double-loss"))
+    fireEvent.press(screen.getByLabelText("Increase Grace by 1"))
     fireEvent.press(screen.getByTestId("save-result-button"))
 
     await waitFor(() => expect(events.report).toHaveBeenCalledWith("t1", { kind: "doubleLoss" }))
