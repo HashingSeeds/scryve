@@ -300,7 +300,8 @@ export class DeckSyncController {
       try {
         head = watch.localQueryResult()
       } catch {
-        // why: the pull reports the same failure; a head that comes back updates again.
+        // why: a running pull reports its own outcome; otherwise the failed head is the only signal.
+        if (!this.refreshing) this.publish(this.snapshot.loading, true)
         return
       }
       if (head === undefined) return

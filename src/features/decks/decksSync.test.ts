@@ -37,12 +37,18 @@ const changes = (page: ReturnType<typeof syncedDeck>[], head: number, isDone = t
 
 function headWatch() {
   let value: number | undefined
+  let failed = false
   let listener = () => {}
   const unwatch = jest.fn()
   return {
     unwatch,
     update(head: number) {
       value = head
+      failed = false
+      listener()
+    },
+    fail() {
+      failed = true
       listener()
     },
     watch: {
@@ -50,7 +56,10 @@ function headWatch() {
         listener = callback
         return unwatch
       },
-      localQueryResult: () => value,
+      localQueryResult: () => {
+        if (failed) throw new Error("head failed")
+        return value
+      },
     },
   }
 }
@@ -227,6 +236,32 @@ describe("deck sync reads", () => {
 
     stop()
     expect(head.unwatch).toHaveBeenCalledTimes(1)
+  })
+
+  it("reports sync unavailable when the head watch fails, and recovers when it returns", async () => {
+    const head = headWatch()
+    const client = {
+      query: jest
+        .fn()
+        .mockResolvedValueOnce(changes([syncedDeck(1)], 3))
+        .mockResolvedValueOnce(changes([], 4)),
+      watchQuery: () => head.watch,
+    } as unknown as ConvexReactClient
+    const controller = new DeckSyncController(
+      client,
+      new DeckSyncRepository("owner-a", new MemoryStorage()),
+    )
+    const stop = controller.start()
+    await new Promise(setImmediate)
+    expect(controller.getSnapshot().unavailable).toBe(false)
+
+    head.fail()
+    expect(controller.getSnapshot()).toMatchObject({ unavailable: true, loading: false })
+
+    head.update(4)
+    await new Promise(setImmediate)
+    expect(controller.getSnapshot().unavailable).toBe(false)
+    stop()
   })
 
   it("pulls past its cursor only when the head moves, and drops reads that finish after it stops", async () => {
