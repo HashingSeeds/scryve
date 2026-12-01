@@ -14,6 +14,13 @@ import type { ImageStyle, LayoutRectangle, TextStyle, ViewStyle } from "react-na
 import { useCameraPermissions } from "expo-camera"
 import * as ScreenOrientation from "expo-screen-orientation"
 import { useMMKVString } from "react-native-mmkv"
+import Animated, {
+  interpolateColor,
+  useAnimatedStyle,
+  useSharedValue,
+  withSequence,
+  withTiming,
+} from "react-native-reanimated"
 
 import { BottomActionBar } from "@/components/BottomActionBar"
 import { Button } from "@/components/Button"
@@ -34,6 +41,7 @@ import { radius } from "@/theme/radius"
 import type { ThemedStyle } from "@/theme/types"
 import { captureAnalytics } from "@/utils/analytics"
 import { storage } from "@/utils/storage"
+import { useReducedMotion } from "@/utils/useReducedMotion"
 
 import {
   closestNamesFromCardTop,
@@ -46,8 +54,10 @@ import { CardScanStats } from "./CardScanStats"
 import {
   framedLineObjectsFromCardBottom,
   framedRowsFromCardTop,
+  outlinedCardInView,
   type ScanFraming,
 } from "./cardTextLayout"
+import { SCAN_FLIGHT_MS, ScanFlight } from "./ScanFlight"
 import type { CardCondition, CardFinish } from "../../../convex/lib/cardPricing"
 import {
   CardTextCamera,
@@ -174,6 +184,9 @@ function statusText(status: ScanStatus) {
 }
 
 const FRAME_WIDTH = 0.72
+const FRAME_FLASH_MS = 400
+const READOUT_PADDING = 8
+const READOUT_IMAGE = { width: 46, height: 64 }
 
 // why: the slot is a direct child of the full-size overlay, so the frame's rect is already in camera-view coordinates.
 function frameIn(slot: LayoutRectangle): LayoutRectangle {
@@ -310,6 +323,20 @@ export function CardScanner({
   }>({ startedAt: Date.now(), reads: 0, outlinedReads: 0, skipped: 0, fixed: 0 })
   const { themed, theme } = useAppTheme()
   const { width: screenWidth, fontScale } = useWindowDimensions()
+  const reducedMotion = useReducedMotion()
+  const [readoutRect, setReadoutRect] = useState<LayoutRectangle>()
+  const [flight, setFlight] = useState<{
+    id: number
+    name: string
+    imageUrl?: string
+    from?: ReturnType<typeof outlinedCardInView>
+  }>()
+  const outlinedCard = useRef<ReturnType<typeof outlinedCardInView>>(undefined)
+  const flash = useSharedValue(0)
+  const tint = theme.colors.tint
+  const flashingFrame = useAnimatedStyle(() => ({
+    borderColor: interpolateColor(flash.value, [0, 1], ["#FFFFFF", tint]),
+  }))
 
   useEffect(() => {
     addedRef.current = added
@@ -433,6 +460,7 @@ export function CardScanner({
       acceptedAt,
     }
     setAdded((current) => [scanned, ...current])
+    confirm(scanned)
     if (onScanPrinting) {
       onScanPrinting({
         id,
@@ -456,6 +484,24 @@ export function CardScanner({
       new Promise((resolve) => settleLookup.current.set(scanned.id, resolve)),
     )
     queue(scanned)
+  }
+
+  // why: the haptic alone is easy to miss, so the frame flashes and the card flies into the readout.
+  function confirm(card: ScannedCard) {
+    flash.set(
+      withSequence(withTiming(1, { duration: 0 }), withTiming(0, { duration: FRAME_FLASH_MS })),
+    )
+    if (reducedMotion !== false) return
+    setFlight({
+      id: card.id,
+      name: card.name,
+      imageUrl: card.imageUrl,
+      from: outlinedCard.current,
+    })
+    setTimeout(
+      () => setFlight((current) => (current?.id === card.id ? undefined : current)),
+      SCAN_FLIGHT_MS,
+    )
   }
 
   function count({ cardCorners, detection }: CardPhotoText) {
@@ -633,6 +679,7 @@ export function CardScanner({
       blankFrames.current = 0
     }
     const framing = { view: view.current, frame }
+    outlinedCard.current = outlinedCardInView(photo, view.current)
     const rowsFromCardTop = framedRowsFromCardTop(photo, framing)
     const match = nameIndex ? nameFromCardTop(nameIndex, rowsFromCardTop) : undefined
     const readLastFrame = lastFrameName.current
@@ -1028,6 +1075,7 @@ export function CardScanner({
                   accessibilityRole="button"
                   accessibilityLabel={translate("decks:cardScan.review")}
                   style={$readout}
+                  onLayout={(event) => setReadoutRect(event.nativeEvent.layout)}
                   onPress={() => setReviewing(true)}
                 >
                   <CardImage
@@ -1051,7 +1099,10 @@ export function CardScanner({
                   </View>
                 </TouchableOpacity>
               ) : (
-                <View style={$readout}>
+                <View
+                  style={$readout}
+                  onLayout={(event) => setReadoutRect(event.nativeEvent.layout)}
+                >
                   <Text
                     size="sm"
                     style={[$onCameraDim, $readoutText]}
@@ -1074,7 +1125,9 @@ export function CardScanner({
                 onLayout={(event) => setFrame(frameIn(event.nativeEvent.layout))}
               >
                 {frame ? (
-                  <View style={[$frame, { width: frame.width, height: frame.height }]} />
+                  <Animated.View
+                    style={[$frame, { width: frame.width, height: frame.height }, flashingFrame]}
+                  />
                 ) : null}
               </View>
               <View style={[$actions, frame && { maxWidth: frame.width }]}>
@@ -1213,6 +1266,20 @@ export function CardScanner({
                 </ScrollView>
               ) : null}
             </Pressable>
+            {flight && frame && readoutRect ? (
+              <ScanFlight
+                key={flight.id}
+                game={game}
+                name={flight.name}
+                imageUrl={flight.imageUrl}
+                from={flight.from ?? frame}
+                to={{
+                  x: readoutRect.x + READOUT_PADDING,
+                  y: readoutRect.y + (readoutRect.height - READOUT_IMAGE.height) / 2,
+                  ...READOUT_IMAGE,
+                }}
+              />
+            ) : null}
             {showStats && lastPhoto ? <CardScanStats photo={lastPhoto} /> : null}
             {reviewing ? (
               <View style={[StyleSheet.absoluteFill, themed($review)]}>
@@ -1444,11 +1511,11 @@ const $readout: ViewStyle = {
   gap: 8,
   minHeight: 80,
   marginHorizontal: 12,
-  padding: 8,
+  padding: READOUT_PADDING,
   borderRadius: radius.lg,
   backgroundColor: CAMERA_BACKING,
 }
-const $readoutImage: ImageStyle = { width: 46, height: 64 }
+const $readoutImage: ImageStyle = READOUT_IMAGE
 const $readoutText: ViewStyle = { flex: 1 }
 const $hint: TextStyle = { color: "#FFFFFF", textAlign: "center", paddingHorizontal: 24 }
 const $frameSlot: ViewStyle = { flexShrink: 1, alignItems: "center", justifyContent: "center" }
