@@ -219,7 +219,7 @@ function DeckPullSheet({
                 label={translate("decks:built.missing")}
                 count={plan.missing.reduce((sum, card) => sum + card.quantity, 0)}
               />
-              <Text size="sm" tone="dim" text={formatList(plan.missing.map((card) => card.name))} />
+              <Text size="sm" tone="dim" text={copiesList(plan.missing)} />
             </View>
           ) : null}
         </ScrollView>
