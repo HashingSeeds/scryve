@@ -1359,3 +1359,36 @@ test("the bar's finish and language change only the card just scanned", async ()
   )
   expect(view.getByText("JA")).toBeTruthy()
 })
+
+test("a held card fixed with Wrong card is not added again when it reads right", async () => {
+  const { view, addCards } = renderScanner({ singleton: false })
+  show("Arcane Signet", "Sol Ring")
+  show("Arcane Signet", "Sol Ring")
+  fireEvent.press(view.getByText("Wrong card"))
+  await act(async () => fireEvent.press(view.getByText("Arcane Signet")))
+  show("Arcane Signet")
+  show("Arcane Signet")
+  await finish(view)
+  expect(addCards.mock.calls.flat(2)).toEqual(["Arcane Signet"])
+})
+
+test("after Wrong card, the old misread still means the held card, and a tap adds another of it", async () => {
+  jest.useFakeTimers()
+  try {
+    const { view, addCards } = renderScanner({ singleton: false })
+    show("Arcane Signet", "Sol Ring")
+    show("Arcane Signet", "Sol Ring")
+    fireEvent.press(view.getByText("Wrong card"))
+    await act(async () => fireEvent.press(view.getByText("Arcane Signet")))
+    show("Sol Ring")
+    show("Sol Ring")
+    act(() => jest.advanceTimersByTime(400))
+    fireEvent.press(view.getByTestId("card-scan-add-another"))
+    show("Sol Ring")
+    show("Sol Ring")
+    await finish(view)
+    expect(addCards.mock.calls.flat(2)).toEqual(["Arcane Signet", "Arcane Signet"])
+  } finally {
+    jest.useRealTimers()
+  }
+})

@@ -297,6 +297,8 @@ export function CardScanner({
   const blankFrames = useRef(0)
   const starSeen = useRef<{ setCode: string; collectorNumber: string; at: number }>(undefined)
   const nameInFrame = useRef<string>(undefined)
+  // why: a held card fixed with Wrong card can still be misread the old way, and both reads mean the card already added.
+  const correctedInFrame = useRef<{ misread: string; name: string }>(undefined)
   const lastFrameName = useRef<string>(undefined)
   const recentSeenAtByName = useRef(new Map<string, number>())
   const lastAcceptedCard = useRef<{
@@ -685,7 +687,10 @@ export function CardScanner({
     const framing = { view: view.current, frame }
     outlinedCard.current = outlinedCardInView(photo, view.current)
     const rowsFromCardTop = framedRowsFromCardTop(photo, framing)
-    const match = nameIndex ? nameFromCardTop(nameIndex, rowsFromCardTop) : undefined
+    const read = nameIndex ? nameFromCardTop(nameIndex, rowsFromCardTop) : undefined
+    const corrected = correctedInFrame.current
+    const match =
+      read && corrected?.misread === read.name ? { ...read, name: corrected.name } : read
     const readLastFrame = lastFrameName.current
     lastFrameName.current = match?.name
     const frameBottomLineObjects =
@@ -703,6 +708,9 @@ export function CardScanner({
       blankFrames.current = fullyEmpty && !photo.cardCorners ? blankFrames.current + 1 : 0
       if (blankFrames.current >= 2) {
         if (nameInFrame.current) recentSeenAtByName.current.delete(nameInFrame.current)
+        if (correctedInFrame.current)
+          recentSeenAtByName.current.delete(correctedInFrame.current.misread)
+        correctedInFrame.current = undefined
         candidateName.current = undefined
         candidateBottomLines.current = []
         candidateFoilStar.current = false
@@ -795,6 +803,7 @@ export function CardScanner({
     candidateBottomLines.current = []
     candidateFoilStar.current = false
     recentVotes.current = []
+    if (correctedInFrame.current?.name !== match.name) correctedInFrame.current = undefined
     nameInFrame.current = match.name
     recentSeenAtByName.current.set(match.name, Date.now())
     // why: the card counts as in the deck from here, before add() puts it in addedRef.
@@ -998,6 +1007,7 @@ export function CardScanner({
 
   async function replace(wrong: ScannedCard, name?: string) {
     setFixing(undefined)
+    const held = wrong.name === nameInFrame.current
     const lockedSet = setLock.trim().toUpperCase()
     const replacement = name
       ? resolveScannedPrinting(
@@ -1018,6 +1028,12 @@ export function CardScanner({
         error: translate("decks:cardScan.notInLockedSet", { card: name, set: lockedSet }),
       })
       return
+    }
+    // why: set before the removal awaits, so a right read of the held card meanwhile counts as the replacement.
+    if (held && name) {
+      correctedInFrame.current = { misread: wrong.name, name }
+      nameInFrame.current = name
+      recentSeenAtByName.current.set(name, Date.now())
     }
     setAdded((current) => current.filter((card) => card.id !== wrong.id))
     const stillWaiting = waiting.current.findIndex((card) => card.id === wrong.id)
