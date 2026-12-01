@@ -420,7 +420,7 @@ export const CounterChips = memo(function CounterChips({
   const overflowBox = [chipBox, bagShown && $tappableChip]
   const chipStyleOf = (item: ChipItem) => [
     chipBox,
-    item.kind === "counter" && $tappableChip,
+    editable && item.kind === "counter" && $tappableChip,
     item.kind === "counter" && item.lethal && { borderColor: foreground },
   ]
   const chipFace = (item: ChipItem) => {
