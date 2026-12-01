@@ -1200,8 +1200,10 @@ export function CardScanner({
           ? () => {
               const next = choices[(choices.indexOf(slot.section) + 1) % choices.length]
               const moved = deck.moveExtra(card.id, next)
-              if (moved && "error" in moved) setStatus(moved)
-              else if (moved) updateCard(card.id, { slot: moved })
+              if (!moved) return
+              if ("error" in moved) return setStatus(moved)
+              updateCard(card.id, { slot: moved })
+              setStatus(nameInFrame.current ? heldCardStatus(nameInFrame.current) : "looking")
             }
           : undefined,
     }
