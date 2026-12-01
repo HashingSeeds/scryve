@@ -87,5 +87,6 @@ const $labelRow: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   justifyContent: "space-between",
   gap: spacing.sm,
 })
-const $label: TextStyle = { flexShrink: 1 }
+// why: Android measured some labels a hair narrow, so "Trade binder" wrapped and showed only "Trade".
+const $label: TextStyle = { flex: 1 }
 const $destructive: ThemedStyle<TextStyle> = ({ colors }) => ({ color: colors.error })

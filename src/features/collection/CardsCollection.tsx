@@ -542,6 +542,7 @@ export function CardsCollection({
     summary,
     entries,
     entriesOnSearch: !view,
+    rowState: selection,
     renderEntry: ({ entry, retailCents }) => (
       <CollectionEntryRow
         entry={entry}

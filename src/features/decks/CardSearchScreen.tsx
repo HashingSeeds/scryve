@@ -143,6 +143,8 @@ export type CardSearchCollection = {
   summary: ReactNode
   entries: readonly OwnedCard[]
   entriesOnSearch?: boolean
+  /** why: the list keeps drawn rows until its data or this changes, so select mode left the steppers up. */
+  rowState?: unknown
   renderEntry: (owned: OwnedCard) => ReactElement
   catalogDetail: (card: SearchCard) => string | undefined
   catalogAction: (card: SearchCard) => ReactNode
@@ -1442,6 +1444,7 @@ export function CardSearch({
               ) : null}
             </ResultSlot>
           }
+          extraData={collection?.rowState}
           renderItem={({ item, index: position }) => {
             if ("kind" in item) {
               return item.kind === "owned" ? (
