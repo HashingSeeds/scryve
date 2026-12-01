@@ -115,12 +115,6 @@ function openSetLock(view: ReturnType<typeof render>) {
   fireEvent.press(view.getByTestId("card-scan-set-lock"))
 }
 
-function useBulkMode(view: ReturnType<typeof render>) {
-  fireEvent.press(view.getByTestId("card-scan-settings"))
-  fireEvent.press(view.getByTestId("card-scan-mode-bulk"))
-  fireEvent.press(view.getByTestId("sheet-swipe-down"))
-}
-
 async function finish(view: ReturnType<typeof render>) {
   await act(async () => fireEvent.press(view.getByText("Done")))
 }
@@ -538,7 +532,7 @@ test("the scanner hides detection details with Stats for nerds off", () => {
   expect(view.queryByTestId("card-scan-stats")).toBeNull()
 })
 
-test("locks on 1 frame in bulk mode, scans duplicates on sceneChanged, and fires hit haptics for high-value printings", async () => {
+test("a high-value printing fires the big hit haptic", async () => {
   catalogDb.clearAll()
   catalogDb.replacePrintings(
     "mtg",
@@ -555,18 +549,6 @@ test("locks on 1 frame in bulk mode, scans duplicates on sceneChanged, and fires
         rarity: "uncommon",
         finishes: ["nonfoil"],
       },
-      {
-        game: "mtg",
-        printingId: "cmm-sol",
-        cardId: "ora-sol",
-        name: "Sol Ring",
-        nameNormalized: "sol ring",
-        setCode: "cmm",
-        setName: "Commander Masters",
-        collectorNumber: "410",
-        rarity: "uncommon",
-        finishes: ["nonfoil", "foil"],
-      },
     ],
     "v1",
   )
@@ -580,21 +562,11 @@ test("locks on 1 frame in bulk mode, scans duplicates on sceneChanged, and fires
       retailCents: 45000,
       updatedAt: "2026-11-24T00:00:00Z",
     },
-    {
-      game: "mtg",
-      printingId: "cmm-sol",
-      finish: "foil",
-      source: "tcgplayer",
-      currency: "USD",
-      retailCents: 850,
-      updatedAt: "2026-11-24T00:00:00Z",
-    },
   ])
 
   const { view, addCards } = renderScanner({ singleton: false })
-  useBulkMode(view)
 
-  act(() =>
+  const lea = () =>
     mockOnText?.({
       nativeEvent: {
         width: 960,
@@ -612,111 +584,15 @@ test("locks on 1 frame in bulk mode, scans duplicates on sceneChanged, and fires
           },
         ],
       },
-    }),
-  )
+    })
+  act(lea)
+  act(lea)
   expect(scanHaptic).toHaveBeenLastCalledWith("bigHit")
 
-  act(() =>
-    mockOnText?.({
-      nativeEvent: {
-        width: 960,
-        height: 1280,
-        sceneChanged: true,
-        lines: [{ text: "Sol Ring", x: 0, y: 0, width: 100, height: 20, angle: 0, confidence: 1 }],
-        bottomLines: [
-          { text: "CMM ★ EN 0410", x: 0, y: 1200, width: 100, height: 20, angle: 0, confidence: 1 },
-        ],
-      },
-    }),
-  )
-  expect(scanHaptic).toHaveBeenLastCalledWith("hit")
-
   await finish(view)
   expect(addCards).toHaveBeenCalledWith(
-    ["Sol Ring", "Sol Ring"],
-    [
-      expect.objectContaining({ printingId: "lea-sol", setCode: "lea", collectorNumber: "269" }),
-      expect.objectContaining({ printingId: "cmm-sol", setCode: "cmm", collectorNumber: "410" }),
-    ],
-  )
-  catalogDb.clearAll()
-})
-
-test("blocks adding a card outside the locked set and allows re-arming identical copies in bulk mode", async () => {
-  catalogDb.clearAll()
-  catalogDb.replacePrintings(
-    "mtg",
-    [
-      {
-        game: "mtg",
-        printingId: "cmm-sol",
-        cardId: "ora-sol",
-        name: "Sol Ring",
-        nameNormalized: "sol ring",
-        setCode: "cmm",
-        setName: "Commander Masters",
-        collectorNumber: "410",
-        rarity: "uncommon",
-        finishes: ["nonfoil"],
-      },
-    ],
-    "v1",
-  )
-
-  jest.useFakeTimers()
-  const { view, addCards } = renderScanner({ singleton: false })
-  useBulkMode(view)
-  openSetLock(view)
-  fireEvent.changeText(view.getByTestId("card-scan-set-lock-input"), "FDN")
-  fireEvent.press(view.getAllByText("Done").at(-1)!)
-
-  act(() =>
-    mockOnText?.({
-      nativeEvent: {
-        width: 960,
-        height: 1280,
-        lines: [{ text: "Sol Ring", x: 0, y: 0, width: 100, height: 20, angle: 0, confidence: 1 }],
-      },
-    }),
-  )
-  expect(view.getByText("Sol Ring isn't in FDN.")).toBeTruthy()
-  act(() =>
-    mockOnText?.({
-      nativeEvent: {
-        width: 960,
-        height: 1280,
-        lines: [{ text: "Sol Ring", x: 0, y: 0, width: 100, height: 20, angle: 0, confidence: 1 }],
-      },
-    }),
-  )
-  expect(view.getByText("Sol Ring isn't in FDN.")).toBeTruthy()
-  expect(addCards).not.toHaveBeenCalled()
-
-  openSetLock(view)
-  fireEvent.press(view.getByText("Clear set lock"))
-  act(() => jest.advanceTimersByTime(400))
-  fireEvent.press(view.getByTestId("card-scan-add-another"))
-
-  const frame = {
-    nativeEvent: {
-      width: 960,
-      height: 1280,
-      lines: [{ text: "Sol Ring", x: 0, y: 0, width: 100, height: 20, angle: 0, confidence: 1 }],
-    },
-  }
-  act(() => mockOnText?.(frame))
-  act(() => jest.advanceTimersByTime(400))
-  fireEvent.press(view.getByTestId("card-scan-add-another"))
-  act(() => mockOnText?.(frame))
-
-  await finish(view)
-  jest.useRealTimers()
-  expect(addCards).toHaveBeenCalledWith(
-    ["Sol Ring", "Sol Ring"],
-    [
-      expect.objectContaining({ printingId: "cmm-sol" }),
-      expect.objectContaining({ printingId: "cmm-sol" }),
-    ],
+    ["Sol Ring"],
+    [expect.objectContaining({ printingId: "lea-sol", setCode: "lea", collectorNumber: "269" })],
   )
   catalogDb.clearAll()
 })
@@ -978,7 +854,7 @@ test("keeps card locked across title-glare frames that still show bottom text an
   catalogDb.clearAll()
 })
 
-test("handheld cooldown counts from the last sighting, so a card peeking behind the next one is not re-added", () => {
+test("the re-add cooldown counts from the last sighting, so a card peeking behind the next one is not re-added", () => {
   jest.useFakeTimers()
   try {
     const onScanPrinting = jest.fn()
@@ -1282,7 +1158,7 @@ test("one outlined frame of a single split-card face is not enough to add it", (
   expect(view.getByText("Sol Ring")).toBeTruthy()
 })
 
-test("blank text frames while the card is still outlined do not unlock a handheld re-add", () => {
+test("blank text frames while the card is still outlined do not unlock a re-add", () => {
   jest.useFakeTimers()
   try {
     const { addCards } = renderScanner({ singleton: false })
@@ -1359,7 +1235,7 @@ test.each([
   },
 )
 
-test("clearing the set lock lets a handheld card it rejected be added while still in frame", () => {
+test("clearing the set lock lets a card it rejected be added while still in frame", () => {
   solRingPrintings({ id: "tmc-sol", set: "tmc", number: "100" })
   const { view, addCards } = renderScanner({ singleton: false })
   openSetLock(view)
@@ -1435,88 +1311,6 @@ test("a foil star seen just before the name is read makes the add foil", () => {
   expect(onScanPrinting).toHaveBeenLastCalledWith(
     expect.objectContaining({ printingId: "tmc-sol", finish: "foil" }),
   )
-  catalogDb.clearAll()
-})
-
-test("in bulk mode a new card on the stand does not inherit the last card's foil star", () => {
-  solRingPrintings({ id: "tmc-sol", set: "tmc", number: "100" })
-  const { view, onScanPrinting } = renderPrintingScanner()
-  useBulkMode(view)
-  collectorFrame("", {
-    bottomLines: [
-      { text: "100/350 U", x: 0, y: 1080, width: 100, height: 20, angle: 0, confidence: 1 },
-      {
-        text: "TMC * EN",
-        x: 0,
-        y: 1100,
-        width: 100,
-        height: 20,
-        angle: 0,
-        confidence: 1,
-        foilStar: true,
-      },
-    ],
-  })
-  expect(onScanPrinting).toHaveBeenLastCalledWith(expect.objectContaining({ finish: "foil" }))
-
-  collectorFrame("100/350 U TMC • EN", { sceneChanged: true })
-  expect(onScanPrinting).toHaveBeenCalledTimes(2)
-  expect(onScanPrinting).toHaveBeenLastCalledWith(expect.objectContaining({ finish: "nonfoil" }))
-  catalogDb.clearAll()
-})
-
-test("in bulk mode only a number that matches a printing swaps the pinned card", () => {
-  solRingPrintings(
-    { id: "ncc-104", set: "ncc", number: "104" },
-    { id: "ncc-189", set: "ncc", number: "189" },
-  )
-  const { view, onScanPrinting } = renderPrintingScanner()
-  useBulkMode(view)
-  collectorFrame("0189 U NCC • EN")
-  expect(onScanPrinting).toHaveBeenLastCalledWith(
-    expect.objectContaining({ printingId: "ncc-189" }),
-  )
-  const strip = (text: string, y: number) => ({
-    text,
-    x: 0,
-    y,
-    width: 100,
-    height: 20,
-    angle: 0,
-    confidence: 1,
-  })
-  collectorFrame("", { bottomLines: [strip("373", 1080), strip("NCC • EN", 1100)] })
-  expect(onScanPrinting).toHaveBeenCalledTimes(1)
-  collectorFrame("0104 U NCC • EN")
-  expect(onScanPrinting).toHaveBeenCalledTimes(2)
-  expect(onScanPrinting).toHaveBeenLastCalledWith(
-    expect.objectContaining({ printingId: "ncc-104" }),
-  )
-  catalogDb.clearAll()
-})
-
-test("in bulk mode a collector number read after a title-only match refines that card instead of adding another", async () => {
-  solRingPrintings(
-    { id: "10e-sol", set: "10e", number: "335" },
-    { id: "40k-sol", set: "40k", number: "240" },
-  )
-  const { view, onScanPrinting, onUpdatePrinting } = renderPrintingScanner()
-  useBulkMode(view)
-  show("Sol Ring")
-  expect(onScanPrinting).toHaveBeenLastCalledWith(
-    expect.objectContaining({ printingId: "10e-sol" }),
-  )
-
-  collectorFrame("240/250 U 40K • EN")
-  await act(async () => {})
-  expect(onScanPrinting).toHaveBeenCalledTimes(1)
-  expect(onUpdatePrinting).toHaveBeenLastCalledWith(
-    expect.any(Number),
-    expect.objectContaining({ printingId: "40k-sol" }),
-  )
-
-  collectorFrame("335/383 U 10E • EN")
-  expect(onScanPrinting).toHaveBeenCalledTimes(2)
   catalogDb.clearAll()
 })
 

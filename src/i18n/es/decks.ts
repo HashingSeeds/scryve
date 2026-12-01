@@ -442,8 +442,6 @@ export default {
     newScans: "Nuevos escaneos",
     language: "Idioma",
     addCopy: "Añadir otra copia",
-    handheld: "En mano",
-    bulk: "En lote",
     setLock: "Colección",
     setLockAny: "Cualquier colección",
     setLockTitle: "Fijar el escáner a una colección",

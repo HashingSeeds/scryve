@@ -80,7 +80,6 @@ import {
   prepareScanHaptics,
   scanHaptic,
   type CardPhotoText,
-  type CardScanMode,
   type CardTextLine,
 } from "../../../modules/card-text-reader"
 
@@ -141,7 +140,7 @@ const ADD_BATCH_SIZE = 10
 const ADD_BATCH_WAIT_MS = 1500
 const HIT_THRESHOLD_CENTS = 500
 const BIG_HIT_THRESHOLD_CENTS = 2000
-const HANDHELD_REACCEPT_COOLDOWN_MS = 4_500
+const REACCEPT_COOLDOWN_MS = 4_500
 const IN_FRAME_UPGRADE_WINDOW_MS = 2_500
 // why: a tap meant for the readout or a button just after a card is added should not add it again.
 const ADD_ANOTHER_DEBOUNCE_MS = 350
@@ -283,7 +282,6 @@ export function CardScanner({
   const [pickingPrinting, setPickingPrinting] = useState<ScannedCard>()
   const [reviewing, setReviewing] = useState(false)
   const [torch, setTorch] = useState(false)
-  const [scanMode, setScanMode] = useState<CardScanMode>("handheld")
   const [finish, setFinish] = useState<CardFinish>("nonfoil")
   const [finishLocked, setFinishLocked] = useState(false)
   const [condition, setCondition] = useState<CardCondition>("NM")
@@ -291,7 +289,6 @@ export function CardScanner({
   const [settingsSheet, setSettingsSheet] = useState<"defaults" | "setLock">()
   const [pickingLanguage, setPickingLanguage] = useState<ScannedCard>()
   const [setLockDraft, setSetLockDraft] = useState(initialSetLock?.toUpperCase() ?? "")
-  const [acceptedToken, setAcceptedToken] = useState(0)
   const candidateName = useRef<string>(undefined)
   const candidateBottomLines = useRef<string[]>([])
   const candidateFoilStar = useRef(false)
@@ -301,7 +298,6 @@ export function CardScanner({
   const starSeen = useRef<{ setCode: string; collectorNumber: string; at: number }>(undefined)
   const nameInFrame = useRef<string>(undefined)
   const lastFrameName = useRef<string>(undefined)
-  const printingInFrame = useRef<string>(undefined)
   const recentSeenAtByName = useRef(new Map<string, number>())
   const lastAcceptedCard = useRef<{
     id: number
@@ -601,9 +597,6 @@ export function CardScanner({
       collectorNumber: nextPrinting?.collectorNumber ?? last.collectorNumber,
       evidence: nextEvidence,
     }
-    if (printingChanged && nextPrinting?.printingId) {
-      printingInFrame.current = nextPrinting.printingId
-    }
     const scannerUpdate = {
       finish: nextFinish,
       ...(nextPrinting
@@ -655,7 +648,6 @@ export function CardScanner({
         finish: shown?.finish ?? last.finish,
         evidence: "none",
       }
-      printingInFrame.current = shown?.printingId
     }
     const task = apply().finally(() => corrections.current.delete(task))
     corrections.current.add(task)
@@ -690,20 +682,6 @@ export function CardScanner({
 
   function readText(photo: CardPhotoText) {
     if (closingRef.current || !view.current || !frame) return
-    if (photo.sceneChanged) {
-      candidateName.current = undefined
-      candidateBottomLines.current = []
-      candidateFoilStar.current = false
-      nameInFrame.current = undefined
-      printingInFrame.current = undefined
-      if (scanMode === "bulk") {
-        recentSeenAtByName.current.clear()
-        starSeen.current = undefined
-      }
-      recentVotes.current = []
-      emptyFrames.current = 0
-      blankFrames.current = 0
-    }
     const framing = { view: view.current, frame }
     outlinedCard.current = outlinedCardInView(photo, view.current)
     const rowsFromCardTop = framedRowsFromCardTop(photo, framing)
@@ -729,7 +707,6 @@ export function CardScanner({
         candidateBottomLines.current = []
         candidateFoilStar.current = false
         nameInFrame.current = undefined
-        printingInFrame.current = undefined
         recentVotes.current = []
       } else if (emptyFrames.current >= 3) {
         candidateName.current = undefined
@@ -771,26 +748,9 @@ export function CardScanner({
           condition,
         })
       : firstResolved
-    const last = lastAcceptedCard.current
-    // why: a card accepted before its printing was pinned is still being refined, so a pinned read of another printing corrects it rather than counting a new copy.
-    const stillRefining = Boolean(
-      last &&
-      last.name === match.name &&
-      last.evidence !== "setAndNumber" &&
-      Date.now() - last.acceptedAt <= IN_FRAME_UPGRADE_WINDOW_MS,
-    )
-    // why: handheld OCR occasionally drops a leading digit on extended-art printings (#169 -> #69), so reprint auto-swap stays bulk-only.
-    const reprintSwapped = Boolean(
-      scanMode === "bulk" &&
-      !stillRefining &&
-      printingEvidence(bottomHint, lockedSet, resolved.printing) === "setAndNumber" &&
-      resolved.printing?.printingId &&
-      printingInFrame.current &&
-      resolved.printing.printingId !== printingInFrame.current,
-    )
-    if (match.name === nameInFrame.current && !reprintSwapped) {
+    if (match.name === nameInFrame.current) {
       // why: the cooldown counts from the last sighting, so a card that stays peeking behind the next one never re-adds.
-      if (scanMode === "handheld") recentSeenAtByName.current.set(match.name, Date.now())
+      recentSeenAtByName.current.set(match.name, Date.now())
       maybeUpgradeLastAccepted(match.name, bottomHint, frameHasFoilStar, lockedSet)
       candidateName.current = undefined
       candidateBottomLines.current = []
@@ -799,30 +759,25 @@ export function CardScanner({
       showSameCard(match.name)
       return
     }
-    if (scanMode === "handheld") {
-      const lastSeenAt = recentSeenAtByName.current.get(match.name)
-      if (lastSeenAt !== undefined && Date.now() - lastSeenAt < HANDHELD_REACCEPT_COOLDOWN_MS) {
-        recentSeenAtByName.current.set(match.name, Date.now())
-        maybeUpgradeLastAccepted(match.name, bottomHint, frameHasFoilStar, lockedSet)
-        candidateName.current = undefined
-        candidateBottomLines.current = []
-        candidateFoilStar.current = false
-        recentVotes.current = []
-        // why: one frame of a card peeking behind the front one must not move the tap target to it.
-        if (readLastFrame === match.name) {
-          const cardChanged = nameInFrame.current !== match.name
-          nameInFrame.current = match.name
-          if (cardChanged) setStatus(heldCardStatus(match.name))
-          else showSameCard(match.name)
-        }
-        return
+    const lastSeenAt = recentSeenAtByName.current.get(match.name)
+    if (lastSeenAt !== undefined && Date.now() - lastSeenAt < REACCEPT_COOLDOWN_MS) {
+      recentSeenAtByName.current.set(match.name, Date.now())
+      maybeUpgradeLastAccepted(match.name, bottomHint, frameHasFoilStar, lockedSet)
+      candidateName.current = undefined
+      candidateBottomLines.current = []
+      candidateFoilStar.current = false
+      recentVotes.current = []
+      // why: one frame of a card peeking behind the front one must not move the tap target to it.
+      if (readLastFrame === match.name) {
+        const cardChanged = nameInFrame.current !== match.name
+        nameInFrame.current = match.name
+        if (cardChanged) setStatus(heldCardStatus(match.name))
+        else showSameCard(match.name)
       }
+      return
     }
     // why: one face of a split card is often a common word ("Start"), so only a whole name skips the vote.
-    const fastExact =
-      match.similarity === 1 &&
-      !match.matchedOneFace &&
-      (scanMode === "bulk" || Boolean(photo.cardCorners))
+    const fastExact = match.similarity === 1 && !match.matchedOneFace && Boolean(photo.cardCorners)
     if (!fastExact) {
       recentVotes.current = [...recentVotes.current.slice(-2), match.name]
       const votes = recentVotes.current.filter((entry) => entry === match.name).length
@@ -841,9 +796,7 @@ export function CardScanner({
     candidateFoilStar.current = false
     recentVotes.current = []
     nameInFrame.current = match.name
-    printingInFrame.current = resolved.printing?.printingId
     recentSeenAtByName.current.set(match.name, Date.now())
-    setAcceptedToken((token) => token + 1)
     // why: the card counts as in the deck from here, before add() puts it in addedRef.
     setStatus(singleton && !BASIC_LANDS.has(match.name) ? { alreadyInDeck: match.name } : "same")
     const alternates = closestNamesFromCardTop(nameIndex, rowsFromCardTop, ALTERNATE_COUNT + 1)
@@ -913,7 +866,6 @@ export function CardScanner({
     if (!name || Date.now() - lastAcceptedAt.current < ADD_ANOTHER_DEBOUNCE_MS) return
     recentSeenAtByName.current.delete(name)
     nameInFrame.current = undefined
-    printingInFrame.current = undefined
     candidateName.current = undefined
     candidateBottomLines.current = []
     candidateFoilStar.current = false
@@ -1015,7 +967,6 @@ export function CardScanner({
     if (rejectedBySetLock.current.has(nameInFrame.current ?? "")) {
       if (nameInFrame.current) recentSeenAtByName.current.delete(nameInFrame.current)
       nameInFrame.current = undefined
-      printingInFrame.current = undefined
       candidateName.current = undefined
       recentVotes.current = []
     }
@@ -1234,15 +1185,11 @@ export function CardScanner({
               active={scanning}
               guide={frame}
               torch={torch}
-              scanMode={scanMode}
-              acceptedToken={acceptedToken}
               onText={(event) => {
                 const photo = event.nativeEvent
                 count(photo)
                 const queued = pendingPhoto.current
-                pendingPhoto.current = queued?.sceneChanged
-                  ? { ...photo, sceneChanged: true }
-                  : photo
+                pendingPhoto.current = photo
                 if (queued) return
                 // why: the timer runs after frames already queued behind this one, so a slow read skips stale frames instead of replaying them.
                 setTimeout(() => {
@@ -1474,7 +1421,6 @@ export function CardScanner({
               finish={finish}
               condition={condition}
               setLock={setLock}
-              scanMode={scanMode}
               onFinish={(next) => {
                 setFinish(next)
                 setFinishLocked(next !== "nonfoil")
@@ -1484,7 +1430,6 @@ export function CardScanner({
                 setSetLockDraft(setLock)
                 setSettingsSheet("setLock")
               }}
-              onScanMode={setScanMode}
             />
           )}
         </View>

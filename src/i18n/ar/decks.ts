@@ -452,8 +452,6 @@ export default {
     newScans: "عمليات المسح الجديدة",
     language: "اللغة",
     addCopy: "أضف نسخة أخرى",
-    handheld: "باليد",
-    bulk: "بالجملة",
     setLock: "التوسعة",
     setLockAny: "أي توسعة",
     setLockTitle: "تقييد الماسح بتوسعة",
