@@ -266,6 +266,21 @@ describe("catalogSync", () => {
       expect(resolveScannedPrinting("mtg", "Swamp", hint).printing?.printingId).toBe("zen-239")
     })
 
+    it("let the artist read win over the finish setting", () => {
+      catalogDb.replacePrintings(
+        "mtg",
+        [
+          swamp("10e", "372", "Dan Frazier"),
+          { ...swamp("p08", "1", "Brian Despain"), finishes: ["foil"] },
+        ],
+        "v1",
+      )
+      const hint = { artist: "Brian Despain" }
+      expect(
+        resolveScannedPrinting("mtg", "Swamp", hint, { finish: "nonfoil" }).printing?.printingId,
+      ).toBe("p08-1")
+    })
+
     it("read a whole credit over the shared credit it starts", () => {
       const printings = ["Ron Spears", "Ron Spears & Post Malone"].map((artist) =>
         swamp("plst", "1", artist),

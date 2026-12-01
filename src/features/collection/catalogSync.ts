@@ -608,14 +608,11 @@ export function resolveScannedPrinting(
       : uniqueFuzzySetMatch(rawSet, candidates))
   const collector = hint.collectorNumber?.toLowerCase()
 
-  const pickFrom = (printings: readonly CatalogPrinting[]) => {
-    // why: an artist read only breaks ties, so a set or number read in the same frame still wins.
-    const pool = hint.artist
-      ? [
-          ...printings.filter((candidate) => candidate.artist === hint.artist),
-          ...printings.filter((candidate) => candidate.artist !== hint.artist),
-        ]
-      : printings
+  // why: what the card reads (set, number, then artist) outranks the finish setting, which only breaks ties.
+  const tieOrder = (candidate: CatalogPrinting) =>
+    (hint.artist && candidate.artist === hint.artist ? 0 : 2) +
+    (supportsFinish(candidate, requestedFinish) ? 0 : 1)
+  const pickFrom = (pool: readonly CatalogPrinting[]) => {
     let found: CatalogPrinting | undefined
     if (preferredSet && collector) {
       found = pool.find(
@@ -640,12 +637,7 @@ export function resolveScannedPrinting(
     const exact = catalogDb.findPrintingBySetNumber(game, hint.setCode, collector)
     if (exact && exact.nameNormalized === normalized) printing = exact
   }
-  if (!printing) {
-    const matchingFinish = candidates.filter((candidate) =>
-      supportsFinish(candidate, requestedFinish),
-    )
-    printing = pickFrom(matchingFinish) ?? pickFrom(candidates)
-  }
+  printing ??= pickFrom([...candidates].sort((a, b) => tieOrder(a) - tieOrder(b)))
 
   const finish = resolvePrintingFinish(printing, requestedFinish)
   const price = printing

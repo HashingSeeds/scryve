@@ -152,25 +152,22 @@ type PrintingEvidence = keyof typeof PRINTING_EVIDENCE_RANK
 const collectorKey = (collectorNumber: string) =>
   collectorNumber.toLowerCase().replace(/^0+/, "") || "0"
 
-// why: a misread number can fall back to another printing in the set, so set plus number only counts once the resolved printing carries both; until then later frames can still refine.
+// why: a misread can fall back to another printing, so a read only counts once the resolved printing carries it; until then later frames can still refine.
 function printingEvidence(
   hint: CollectorHint,
   lockedSet: string,
-  printing?: { setCode: string; collectorNumber: string },
+  printing?: Pick<CatalogPrinting, "setCode" | "collectorNumber" | "artist">,
 ): PrintingEvidence {
   const setCode = (hint.setCode || lockedSet).toLowerCase()
   const number = hint.collectorNumber
-  const pinned = printing
-    ? Boolean(
-        number &&
-        printing.setCode === setCode &&
-        collectorKey(printing.collectorNumber) === collectorKey(number),
-      )
-    : Boolean(setCode && number)
-  if (pinned) return "setAndNumber"
+  const setRead = Boolean(hint.setCode) && (!printing || printing.setCode === setCode)
+  const numberRead = Boolean(
+    number && (!printing || collectorKey(printing.collectorNumber) === collectorKey(number)),
+  )
   // why: a set lock alone reads nothing off the card, so a later artist read can still refine it.
-  if (hint.setCode || number) return "setOrNumber"
-  return hint.artist ? "artist" : "none"
+  if (numberRead && setCode && (!printing || printing.setCode === setCode)) return "setAndNumber"
+  if (setRead || numberRead) return "setOrNumber"
+  return hint.artist && (!printing || printing.artist === hint.artist) ? "artist" : "none"
 }
 const FINISH_CYCLE: readonly CardFinish[] = ["nonfoil", "foil", "etched"]
 // why: Scryfall pauses lookups for 30 seconds after a 429, so the last waits outlast a pause.
