@@ -44,7 +44,7 @@ export const onRequestGet: PagesFunction<Env> = async ({ request, env, params, w
     (await env.ASSETS.fetch(new URL(`/fonts/${name}.ttf`, request.url))).arrayBuffer()
   const [regular, bold] = await Promise.all([font("Rubik-Regular"), font("Rubik-Bold")])
   const details = [whenText(page), page.venue].filter(Boolean).join(" · ")
-  const photo = page.coverUrl ? await coverDataUrl(page.coverUrl) : null
+  const photo = page.coverUrl ? await coverDataUrl(page.coverUrl).catch(() => null) : null
   const cover: VNode[] = photo
     ? [
         {
