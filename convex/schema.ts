@@ -1010,8 +1010,15 @@ export default defineSchema({
     updatedAt: v.number(),
     finishedAt: v.optional(v.number()),
     nearbyId: v.optional(v.string()),
+    slug: v.optional(v.string()),
+    startsAt: v.optional(v.number()),
+    timeZone: v.optional(v.string()),
+    venue: v.optional(v.string()),
+    about: v.optional(v.string()),
+    coverId: v.optional(v.id("_storage")),
   })
     .index("by_code", ["code"])
+    .index("by_slug", ["slug"])
     .index("by_owner_user_and_status", ["ownerUserId", "status"])
     .index("by_owner_user_and_nearby_id", ["ownerUserId", "nearbyId"]),
 

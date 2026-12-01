@@ -224,6 +224,19 @@ describe("EventScreen", () => {
     await waitFor(() => expect(events.finish).toHaveBeenCalled())
   })
 
+  it("opens the event page from the organizer's sign-up tools", () => {
+    const onOpenPage = jest.fn()
+    renderEvent(
+      source(
+        view({ isOrganizer: true, myPlayerId: null, status: "registration", round: 0, tables: [] }),
+      ),
+      { onOpenPage },
+    )
+
+    fireEvent.press(screen.getByTestId("event-page-button"))
+    expect(onOpenPage).toHaveBeenCalled()
+  })
+
   it("holds the organizer's next round until every table has a result", () => {
     const events = source(view({ isOrganizer: true, myPlayerId: null }))
     renderEvent(events)

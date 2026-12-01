@@ -136,6 +136,7 @@ export function EventScreen({
   onStartMatch,
   notice,
   showStoreScreen = true,
+  onOpenPage,
 }: {
   access?: CloudAccess
   /** why: nearby events run without cloud access, yet a game finished before their match still belongs to whoever is signed in. */
@@ -147,6 +148,7 @@ export function EventScreen({
   onStartMatch?: (view: EventView, table: EventTableView, previous?: PreviousGame) => boolean
   notice?: string
   showStoreScreen?: boolean
+  onOpenPage?: () => void
 }) {
   const { view } = source
   const command = useCommand()
@@ -373,6 +375,7 @@ export function EventScreen({
               busy={command.busy}
               run={command.run}
               showStoreScreen={showStoreScreen}
+              onOpenPage={onOpenPage}
             />
           ) : (
             <StandingsHeader view={view} empty={!rows?.data.length} />
@@ -597,12 +600,14 @@ function PlayersHeader({
   busy,
   run,
   showStoreScreen,
+  onOpenPage,
 }: {
   view: EventView
   source: EventSource
   busy: boolean
   run: (command: () => Promise<void>) => Promise<boolean>
   showStoreScreen: boolean
+  onOpenPage?: () => void
 }) {
   const { themed } = useAppTheme()
   const [guest, setGuest] = useState("")
@@ -626,6 +631,9 @@ function PlayersHeader({
       {managing ? (
         <>
           <InviteCard qrPayload={view.code} manualCode={view.code} />
+          {onOpenPage ? (
+            <Button testID="event-page-button" tx="events:page.open" onPress={onOpenPage} />
+          ) : null}
           {displayUrl ? (
             <View style={themed($section)}>
               <Text preset="formLabel" tx="events:storeScreen" />

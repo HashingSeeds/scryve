@@ -35,9 +35,20 @@ import {
   assertEventName,
   assertGameName,
   assertManualCodeCandidates,
+  MAX_EVENT_ABOUT_LENGTH,
+  MAX_VENUE_LENGTH,
   normalizeManualCode,
 } from "./lib/policy"
-import { formatDefinition } from "./lib/systems"
+import { formatDefinition, isSystemId, SYSTEMS } from "./lib/systems"
+
+const isTimeZone = (zone: string) => {
+  try {
+    new Intl.DateTimeFormat("en", { timeZone: zone })
+    return true
+  } catch {
+    return false
+  }
+}
 
 const MAX_OPEN_EVENTS = 5
 const MAX_LISTED_EVENTS = 30
@@ -476,8 +487,123 @@ export const remove = mutation({
     if (event.structure === "open" && event.status === "finished")
       throw eventError("event_finished", "This event has finished")
     for (const player of await loadPlayers(ctx, event._id)) await ctx.db.delete(player._id)
+    if (event.coverId) await ctx.storage.delete(event.coverId)
     await ctx.db.delete(event._id)
     return null
+  },
+})
+
+const SLUG_ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789"
+const SLUG_LENGTH = 10
+const MAX_COVER_BYTES = 5 * 1024 * 1024
+const COVER_TYPES = ["image/jpeg", "image/png", "image/webp"]
+
+async function ensureSlug(ctx: MutationCtx, event: Doc<"events">) {
+  if (event.slug) return event.slug
+  const bytes = crypto.getRandomValues(new Uint8Array(SLUG_LENGTH))
+  const slug = Array.from(bytes, (byte) => SLUG_ALPHABET[byte % SLUG_ALPHABET.length]).join("")
+  await ctx.db.patch(event._id, { slug })
+  return slug
+}
+
+function assertPageText(raw: string, max: number) {
+  const text = raw.trim()
+  if (text.length > max) throw new Error(`Keep it to ${max} characters`)
+  if (nameFailsGate(text)) throw eventError("name_rejected", "Choose different words")
+  return text || undefined
+}
+
+export const updatePage = mutation({
+  args: {
+    eventId: v.id("events"),
+    startsAt: v.number(),
+    timeZone: v.string(),
+    venue: v.string(),
+    about: v.string(),
+  },
+  handler: async (ctx, args) => {
+    const event = await loadEvent(ctx, args.eventId)
+    await requireOrganizer(ctx, event)
+    if (!Number.isFinite(args.startsAt)) throw new Error("Choose a start time")
+    if (!isTimeZone(args.timeZone)) throw new Error("Unknown time zone")
+    await ctx.db.patch(event._id, {
+      startsAt: args.startsAt,
+      timeZone: args.timeZone,
+      venue: assertPageText(args.venue, MAX_VENUE_LENGTH),
+      about: assertPageText(args.about, MAX_EVENT_ABOUT_LENGTH),
+      updatedAt: Date.now(),
+    })
+    return await ensureSlug(ctx, event)
+  },
+})
+
+export const coverUploadUrl = mutation({
+  args: { eventId: v.id("events") },
+  handler: async (ctx, args) => {
+    await requireOrganizer(ctx, await loadEvent(ctx, args.eventId))
+    return await ctx.storage.generateUploadUrl()
+  },
+})
+
+export const setCover = mutation({
+  args: { eventId: v.id("events"), coverId: v.union(v.id("_storage"), v.null()) },
+  handler: async (ctx, args) => {
+    const event = await loadEvent(ctx, args.eventId)
+    await requireOrganizer(ctx, event)
+    if (args.coverId) {
+      const file = await ctx.db.system.get("_storage", args.coverId)
+      if (!file || !COVER_TYPES.includes(file.contentType ?? "") || file.size > MAX_COVER_BYTES)
+        throw new Error("Choose a JPEG, PNG or WebP photo under 5 MB")
+    }
+    if (event.coverId && event.coverId !== args.coverId) await ctx.storage.delete(event.coverId)
+    await ctx.db.patch(event._id, { coverId: args.coverId ?? undefined, updatedAt: Date.now() })
+    return null
+  },
+})
+
+export const pageSettings = query({
+  args: { eventId: v.id("events") },
+  handler: async (ctx, args) => {
+    const event = await ctx.db.get(args.eventId)
+    if (!event || !(await viewerOf(ctx, event)).isOrganizer) return null
+    return {
+      slug: event.slug ?? null,
+      startsAt: event.startsAt ?? null,
+      venue: event.venue ?? "",
+      about: event.about ?? "",
+      coverUrl: event.coverId ? await ctx.storage.getUrl(event.coverId) : null,
+    }
+  },
+})
+
+const STRUCTURE_LABELS = { swiss: "Swiss", pods: "Pods", open: "Open play" } as const
+
+export const page = query({
+  args: { slug: v.string() },
+  handler: async (ctx, args) => {
+    const event = await ctx.db
+      .query("events")
+      .withIndex("by_slug", (q) => q.eq("slug", args.slug))
+      .unique()
+    if (!event) return null
+    const system = isSystemId(event.system) ? SYSTEMS[event.system] : undefined
+    return {
+      name: event.name,
+      system: event.system,
+      game: system
+        ? [system.shortLabel, formatDefinition(event.system, event.format)?.label ?? event.format]
+        : [event.gameName ?? ""],
+      structure: STRUCTURE_LABELS[event.structure],
+      bestOf: event.structure === "swiss" && event.bestOf > 1 ? event.bestOf : null,
+      status: event.status,
+      playerCount: event.playerCount,
+      startsAt: event.startsAt ?? null,
+      timeZone: event.timeZone ?? null,
+      venue: event.venue ?? null,
+      about: event.about ?? null,
+      coverUrl: event.coverId ? await ctx.storage.getUrl(event.coverId) : null,
+      version: event.updatedAt,
+    }
   },
 })
 
