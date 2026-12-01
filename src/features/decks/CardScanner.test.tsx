@@ -1462,3 +1462,24 @@ test("a misread card brought back while still cooling down can be fixed as the h
   await finish(view)
   expect([...addCards.mock.calls.flat(2)].sort()).toEqual(["Arcane Signet", "Forest"])
 })
+
+test("a +1 copy does not stop a Wrong card fix of the card still in view", async () => {
+  jest.useFakeTimers()
+  try {
+    const { view, addCards } = renderScanner({ singleton: false })
+    show("Arcane Signet", "Sol Ring")
+    show("Arcane Signet", "Sol Ring")
+    act(() => jest.advanceTimersByTime(400))
+    fireEvent.press(view.getByTestId("card-scan-bar-add"))
+    fireEvent.press(view.getByTestId("card-scan-review"))
+    fireEvent.press(view.getAllByText("Wrong card")[1])
+    await act(async () => fireEvent.press(view.getByText("Arcane Signet")))
+    fireEvent.press(view.getByTestId("card-scan-keep-scanning"))
+    show("Arcane Signet")
+    show("Arcane Signet")
+    await finish(view)
+    expect([...addCards.mock.calls.flat(2)].sort()).toEqual(["Arcane Signet", "Sol Ring"])
+  } finally {
+    jest.useRealTimers()
+  }
+})

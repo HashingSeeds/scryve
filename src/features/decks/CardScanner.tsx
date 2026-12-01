@@ -299,6 +299,8 @@ export function CardScanner({
   const nameInFrame = useRef<string>(undefined)
   // why: a held card fixed with Wrong card can still be misread the old way, and both reads mean the card already added.
   const correctedInFrame = useRef<{ misread: string; name: string }>(undefined)
+  // why: a +1 copy adds a row without changing the card in view, so the held card is tracked by scan ID.
+  const heldScanId = useRef<number>(undefined)
   const lastFrameName = useRef<string>(undefined)
   const recentSeenAtByName = useRef(new Map<string, number>())
   const lastAcceptedCard = useRef<{
@@ -496,13 +498,14 @@ export function CardScanner({
         buylistCents: card.buylistCents,
       })
       lookups.current.set(id, Promise.resolve({ imageUrl: card.imageUrl }))
-      return
+      return id
     }
     lookups.current.set(
       scanned.id,
       new Promise((resolve) => settleLookup.current.set(scanned.id, resolve)),
     )
     queue(scanned)
+    return id
   }
 
   // why: the haptic alone is easy to miss, so the frame flashes and the card flies into the readout.
@@ -690,7 +693,9 @@ export function CardScanner({
     const read = nameIndex ? nameFromCardTop(nameIndex, rowsFromCardTop) : undefined
     const corrected = correctedInFrame.current
     const match =
-      read && corrected?.misread === read.name ? { ...read, name: corrected.name } : read
+      read && corrected?.misread === read.name
+        ? { ...read, name: corrected.name, printedName: undefined }
+        : read
     const readLastFrame = lastFrameName.current
     lastFrameName.current = match?.name
     const frameBottomLineObjects =
@@ -780,6 +785,8 @@ export function CardScanner({
         const cardChanged = nameInFrame.current !== match.name
         if (cardChanged && correctedInFrame.current?.name !== match.name)
           correctedInFrame.current = undefined
+        if (cardChanged)
+          heldScanId.current = addedRef.current.find((card) => card.name === match.name)?.id
         nameInFrame.current = match.name
         if (cardChanged) setStatus(heldCardStatus(match.name))
         else showSameCard(match.name)
@@ -823,7 +830,7 @@ export function CardScanner({
       return
     }
     rejectedBySetLock.current.delete(match.name)
-    accept(
+    heldScanId.current = accept(
       {
         ...match,
         alternates,
@@ -997,8 +1004,11 @@ export function CardScanner({
     card: Omit<ScannedCard, "id" | "state">,
     evidence: PrintingEvidence = "setAndNumber",
   ) {
-    if (inDeckAlready(card.name)) return skip(card.name)
-    add(card, evidence)
+    if (inDeckAlready(card.name)) {
+      skip(card.name)
+      return undefined
+    }
+    return add(card, evidence)
   }
 
   function correct(wrong: ScannedCard, name?: string) {
@@ -1009,9 +1019,7 @@ export function CardScanner({
 
   async function replace(wrong: ScannedCard, name?: string) {
     setFixing(undefined)
-    const held =
-      wrong.name === nameInFrame.current &&
-      addedRef.current.find((card) => card.name === wrong.name)?.id === wrong.id
+    const held = wrong.name === nameInFrame.current && wrong.id === heldScanId.current
     const lockedSet = setLock.trim().toUpperCase()
     const replacement = name
       ? resolveScannedPrinting(
@@ -1054,7 +1062,7 @@ export function CardScanner({
       if (result && !("error" in result)) removeCard?.(wrong.name, wrong.id)
     }
     if (name) {
-      accept({
+      const id = accept({
         name,
         similarity: 1,
         alternates: [],
@@ -1069,6 +1077,7 @@ export function CardScanner({
         retailCents: replacement?.price.retailCents,
         buylistCents: replacement?.price.buylistCents,
       })
+      if (held && nameInFrame.current === name) heldScanId.current = id
     }
   }
 
