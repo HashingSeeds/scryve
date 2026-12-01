@@ -3,8 +3,6 @@ import type { GestureResponderEvent, StyleProp, TextStyle, ViewStyle } from "rea
 import { Platform, StyleSheet, View } from "react-native"
 import Animated, {
   Easing,
-  FadeIn,
-  FadeOut,
   ReduceMotion,
   useAnimatedStyle,
   useSharedValue,
@@ -69,7 +67,7 @@ export interface GameMenuStatusLine {
 
 export interface GameRadialMenuProps {
   open: boolean
-  /** why: while the menu's search has the keyboard, a second dim covers the petals and status line, so the search reads on top without the menu leaving. */
+  /** why: while the menu's search has the keyboard, the search dims the petals and status line over the menu, so they stay in place but can't be reached. */
   searching?: boolean
   anchor: { x: number; y: number }
   boardAnchor?: { x: number; y: number }
@@ -146,9 +144,6 @@ const FADE_LEAVES = Platform.OS === "ios"
 const GATED_MOTION = ReduceMotion.Never
 const BADGE_ENTERING = ZoomIn.duration(SIGNAL_BADGE_SCALE_MS).reduceMotion(GATED_MOTION)
 const BADGE_EXITING = ZoomOut.duration(SIGNAL_BADGE_SCALE_MS).reduceMotion(GATED_MOTION)
-const SEARCH_DIM_MS = 180
-const SEARCH_DIM_ENTERING = FadeIn.duration(SEARCH_DIM_MS).reduceMotion(GATED_MOTION)
-const SEARCH_DIM_EXITING = FadeOut.duration(SEARCH_DIM_MS).reduceMotion(GATED_MOTION)
 const PENTAGON_SPIN_SPRING = {
   damping: 18,
   stiffness: 220,
@@ -208,7 +203,7 @@ export const GameRadialMenu = memo(function GameRadialMenu({
 
   return (
     <View pointerEvents="box-none" style={StyleSheet.absoluteFill}>
-      <GameMenuBackdrop open={open} searching={searching} onClose={onClose} />
+      <GameMenuBackdrop open={open} onClose={onClose} />
       <GameRadialFan
         open={open}
         inert={searching}
@@ -298,46 +293,18 @@ function percentAnchorStyle(anchor: { x: number; y: number }): ViewStyle {
   return { left: `${anchor.x * 100}%`, top: `${anchor.y * 100}%` }
 }
 
-/** why: the board dims under the menu; while searching, a second dim fades in over the menu itself, under the search. */
-export function GameMenuBackdrop({
-  open,
-  searching = false,
-  onClose,
-}: {
-  open: boolean
-  searching?: boolean
-  onClose: () => void
-}) {
+export function GameMenuBackdrop({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { themed } = useAppTheme()
-  const animateFully = useReducedMotion() === false
   useCloseOnBack(open, onClose)
   if (!open) return null
-  const close = {
-    accessibilityRole: "button",
-    accessibilityLabel: translate("board:menu.close"),
-    onPress: onClose,
-  } as const
   return (
-    <>
-      <BoardPressable testID="game-menu-backdrop" style={themed($backdrop)} {...close} />
-      {searching ? (
-        <Animated.View
-          entering={animateFully ? SEARCH_DIM_ENTERING : undefined}
-          exiting={animateFully ? SEARCH_DIM_EXITING : undefined}
-          style={themed($searchDim)}
-        >
-          <BoardPressable
-            testID="game-menu-search-dim"
-            style={StyleSheet.absoluteFill}
-            {...close}
-            // why: a web mouse-down would blur an empty field first, which ends the search and removes the dim before its click lands.
-            {...(Platform.OS === "web"
-              ? { onMouseDown: (event: { preventDefault: () => void }) => event.preventDefault() }
-              : {})}
-          />
-        </Animated.View>
-      ) : null}
-    </>
+    <BoardPressable
+      testID="game-menu-backdrop"
+      accessibilityRole="button"
+      accessibilityLabel={translate("board:menu.close")}
+      style={themed($backdrop)}
+      onPress={onClose}
+    />
   )
 }
 
@@ -828,12 +795,6 @@ const $clusterStatusRow: ViewStyle = { left: 0, right: 0, top: CLUSTER_SIZE / 2 
 const $backdrop: ThemedStyle<ViewStyle> = ({ colors }) => ({
   ...StyleSheet.absoluteFill,
   zIndex: 10,
-  backgroundColor: colors.gameMenu.backdrop,
-})
-// why: above the pentagon and its petals (zIndex 30), and below the search, which the board draws after the menu.
-const $searchDim: ThemedStyle<ViewStyle> = ({ colors }) => ({
-  ...StyleSheet.absoluteFill,
-  zIndex: 40,
   backgroundColor: colors.gameMenu.backdrop,
 })
 const $anchor: ThemedStyle<ViewStyle> = () => ({

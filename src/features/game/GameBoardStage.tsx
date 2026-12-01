@@ -225,7 +225,7 @@ function PinnedGameBoardStage({
                   ...seamTeams(teamBoard, playerCount, gridLayout),
                 })
               : null}
-            <GameMenuBackdrop open={menu.open} searching={menu.searching} onClose={menu.onClose} />
+            <GameMenuBackdrop open={menu.open} onClose={menu.onClose} />
             {overlays ? (
               <GameMenuCluster
                 open={menu.open}
