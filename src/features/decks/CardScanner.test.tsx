@@ -9,6 +9,7 @@ import { resetReducedMotionCacheForTests } from "@/utils/useReducedMotion"
 
 import { cardNameIndex } from "./cardNameMatch"
 import { CardScanner, type ScannedCardAdd } from "./CardScanner"
+import { SCAN_FLIGHT_MS } from "./ScanFlight"
 import { scanHaptic, type CardPhotoText } from "../../../modules/card-text-reader"
 
 let mockOnText: ((event: { nativeEvent: CardPhotoText }) => void) | undefined
@@ -1236,7 +1237,7 @@ test("an added card flies from the frame into the readout", async () => {
     await act(async () => undefined)
     scan("Sol Ring")
     expect(view.getByTestId("card-scan-flight", { includeHiddenElements: true })).toBeTruthy()
-    act(() => jest.advanceTimersByTime(300))
+    act(() => jest.advanceTimersByTime(SCAN_FLIGHT_MS))
     expect(view.queryByTestId("card-scan-flight", { includeHiddenElements: true })).toBeNull()
   } finally {
     jest.useRealTimers()
