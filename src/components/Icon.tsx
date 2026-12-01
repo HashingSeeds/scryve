@@ -187,6 +187,7 @@ const glyphRegistry = {
     </>
   ),
   history: () => <Path d="M3.5 12a8.5 8.5 0 1 0 2.5-6M3.5 4v4h4M12 7.5V12l3 2" />,
+  flash: () => <Path d="M13 2 4 14h7l-1 8 9-12h-7l1-8Z" />,
   events: () => (
     <>
       <Rect x={3.5} y={5} width={17} height={15.5} rx={2} />

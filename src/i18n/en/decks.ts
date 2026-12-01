@@ -505,6 +505,12 @@ const decks = {
     allow: "Allow camera",
     openSettings: "Open settings",
     torch: "Light",
+    // Title of the scanner sheet that sets finish, condition, set, and mode for cards scanned from now on.
+    newScans: "New scans",
+    // Title of the sheet that picks the printed language of the card just scanned.
+    language: "Language",
+    // Accessibility label for the +1 button that adds another copy of the card just scanned.
+    addCopy: "Add another copy",
     handheld: "Handheld",
     bulk: "Bulk",
     setLock: "Set",
