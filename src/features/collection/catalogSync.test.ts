@@ -7,6 +7,7 @@ import {
   catalogPricesAsOf,
   catalogSplitCardIds,
   lookupPrintingPrice,
+  artistOnCardBottom,
   resolveScannedPrinting,
   scanHintForCard,
   syncCatalogPrintingsAndPrices,
@@ -258,6 +259,18 @@ describe("catalogSync", () => {
           "Lars Grant-West",
         )
       }
+    })
+
+    it("let a collector number read with the artist win over the artist alone", () => {
+      const hint = { collectorNumber: "239", artist: "Lars Grant-West" }
+      expect(resolveScannedPrinting("mtg", "Swamp", hint).printing?.printingId).toBe("zen-239")
+    })
+
+    it("read a whole credit over the shared credit it starts", () => {
+      const printings = ["Ron Spears", "Ron Spears & Post Malone"].map((artist) =>
+        swamp("plst", "1", artist),
+      )
+      expect(artistOnCardBottom(printings, ["Illus. Ron Spears"])).toBe("Ron Spears")
     })
 
     it("read no artist from a few letters", () => {

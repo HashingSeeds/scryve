@@ -168,7 +168,8 @@ function printingEvidence(
       )
     : Boolean(setCode && number)
   if (pinned) return "setAndNumber"
-  if (setCode || number) return "setOrNumber"
+  // why: a set lock alone reads nothing off the card, so a later artist read can still refine it.
+  if (hint.setCode || number) return "setOrNumber"
   return hint.artist ? "artist" : "none"
 }
 const FINISH_CYCLE: readonly CardFinish[] = ["nonfoil", "foil", "etched"]
@@ -574,8 +575,13 @@ export function CardScanner({
     if (!wantsFoilUpgrade && !wantsPrintingRefine) return
     const targetFinish: CardFinish = wantsFoilUpgrade ? "foil" : last.finish
     // why: a foil star alone says nothing about the printing, so keep the accepted one and only reprice it.
+    // why: a later frame that reads only the number still holds the card whose artist an earlier frame read.
+    const earlierArtist =
+      last.evidence === "artist" && last.printingId
+        ? catalogDb.getPrinting(game, last.printingId)?.artist
+        : undefined
     const hint = wantsPrintingRefine
-      ? bottomHint
+      ? { artist: earlierArtist, ...bottomHint }
       : { setCode: last.setCode, collectorNumber: last.collectorNumber }
     const refined = resolveScannedPrinting(game, matchName, hint, {
       setLock: lockedSet || undefined,

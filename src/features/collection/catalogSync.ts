@@ -555,15 +555,18 @@ export function artistOnCardBottom(
 ): string | undefined {
   const read = lettersOnly(lines.join(""))
   let best: string | undefined
-  let bestRun = 0
+  let bestScore = 0
   let tied = false
   for (const artist of new Set(printings.flatMap((printing) => printing.artist ?? []))) {
     const letters = lettersOnly(artist)
     const run = longestSharedRun(letters, read)
-    if (!letters || run < Math.min(ARTIST_READ_LETTERS, letters.length) || run < bestRun) continue
-    tied = run === bestRun
+    if (!letters || run < Math.min(ARTIST_READ_LETTERS, letters.length)) continue
+    // why: a whole credit read ("Ron Spears") must beat the shared credit it starts ("Ron Spears & Post Malone").
+    const score = run * 2 + (run === letters.length ? 1 : 0)
+    if (score < bestScore) continue
+    tied = score === bestScore
     best = artist
-    bestRun = run
+    bestScore = score
   }
   return tied ? undefined : best
 }
@@ -587,13 +590,9 @@ export function resolveScannedPrinting(
   const normalized = normalizePrintingName(name)
   const allCandidates = catalogDb.findPrintingsByName(game, normalized)
   const lockedSet = options.setLock?.trim().toLowerCase()
-  const inLockedSet = lockedSet
+  const candidates = lockedSet
     ? allCandidates.filter((candidate) => candidate.setCode === lockedSet)
     : allCandidates
-  const byArtist = hint.artist
-    ? inLockedSet.filter((candidate) => candidate.artist === hint.artist)
-    : []
-  const candidates = byArtist.length > 0 ? byArtist : inLockedSet
   const requestedFinish = normalizeFinish(options.finish ?? (hint.isFoilStar ? "foil" : "nonfoil"))
   const matchedCandidateSet =
     !lockedSet && !hint.setCode && hint.candidateSetCodes?.length
@@ -609,7 +608,14 @@ export function resolveScannedPrinting(
       : uniqueFuzzySetMatch(rawSet, candidates))
   const collector = hint.collectorNumber?.toLowerCase()
 
-  const pickFrom = (pool: readonly CatalogPrinting[]) => {
+  const pickFrom = (printings: readonly CatalogPrinting[]) => {
+    // why: an artist read only breaks ties, so a set or number read in the same frame still wins.
+    const pool = hint.artist
+      ? [
+          ...printings.filter((candidate) => candidate.artist === hint.artist),
+          ...printings.filter((candidate) => candidate.artist !== hint.artist),
+        ]
+      : printings
     let found: CatalogPrinting | undefined
     if (preferredSet && collector) {
       found = pool.find(
