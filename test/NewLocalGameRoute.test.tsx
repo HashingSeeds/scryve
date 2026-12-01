@@ -481,6 +481,38 @@ describe("new local game route", () => {
     expect(localGameRepository.recentlyDiscarded()?.id).toBe(game.id)
   })
 
+  it("keeps the Undo offer when the first Start after a Discard can't save and is tried again", () => {
+    const game = createLocalGame({
+      startingLife: 20,
+      players: [
+        { name: "One", color: "#000" },
+        { name: "Two", color: "#111" },
+      ],
+    })
+    game.players[0].life = 19
+    localGameRepository.saveActiveGame(game)
+    localGameRepository.discardActiveGame("new_game_prompt")
+    mockSearchParams = { afterDiscard: "1" }
+    const save = localGameRepository.saveActiveGame.bind(localGameRepository)
+    const refuse = jest
+      .spyOn(localGameRepository, "saveActiveGame")
+      .mockImplementationOnce(() => {
+        throw new Error("quota")
+      })
+      .mockImplementation(save)
+    const view = render(
+      <ThemeProvider initialContext="dark">
+        <NewLocalGameRoute />
+      </ThemeProvider>,
+    )
+    fireEvent.press(view.getByTestId("start-game-button"))
+    expect(view.getByText("quota")).toBeTruthy()
+    fireEvent.press(view.getByTestId("start-game-button"))
+    refuse.mockRestore()
+    expect(localGameRepository.loadActiveGame()?.id).not.toBe(game.id)
+    expect(localGameRepository.recentlyDiscarded()?.id).toBe(game.id)
+  })
+
   it("stages a setup change over a running game until New game, and keeps it through a closed end prompt", () => {
     const game = createLocalGame({
       startingLife: 20,

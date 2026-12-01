@@ -786,6 +786,8 @@ const board = {
     host: "Host connected game",
     // Beside a dimmed setting in the board's Game sheet while a game is in play. Changing it ends this game first. Very short.
     nextGame: "Applies next game",
+    // Alert body when a next-game change from the Game sheet can't go ahead because the device refuses to save the game. The board stays as it was; the player can try the change again from the Game sheet.
+    notApplied: "The change didn't apply. Try it again from Game.",
   },
   turn: {
     // On the active player's turn chip, before their turn clock starts. Tapping starts it. Very short.

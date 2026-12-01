@@ -154,10 +154,13 @@ export default function NewLocalGameRoute() {
         onModeChange={setMode}
         onBack={() => goBack({ pathname: "/", params: { destination: "play" } })}
         onStartLocal={(players, startingLife, setup) => {
-          const replacesDiscarded = discardedHere.current
-          discardedHere.current = false
-          const result = startLocalGame({ players, startingLife, ...setup }, { replacesDiscarded })
-          if (!("started" in result)) setActiveGame(localGameRepository.loadActiveGame())
+          const result = startLocalGame(
+            { players, startingLife, ...setup },
+            { replacesDiscarded: discardedHere.current },
+          )
+          // why: a Start storage refuses throws before this, so a retry still replaces the discarded game.
+          if ("started" in result) discardedHere.current = false
+          else setActiveGame(localGameRepository.loadActiveGame())
         }}
         connected={connected}
         localConnect={

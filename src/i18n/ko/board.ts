@@ -589,6 +589,7 @@ export default {
     join: "게임 참가",
     host: "연결 게임 만들기",
     nextGame: "다음 게임부터 적용됨",
+    notApplied: "변경 사항이 적용되지 않았습니다. 게임에서 다시 시도하세요.",
   },
   turn: {
     start: "시작",

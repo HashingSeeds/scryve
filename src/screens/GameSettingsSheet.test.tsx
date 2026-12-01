@@ -666,4 +666,152 @@ describe("Game settings sheet", () => {
       expect(view.getAllByTestId(/^life-card-seat-\d+$/)).toHaveLength(2)
     })
   })
+
+  describe("review round 4", () => {
+    function failSaves(repository: LocalGameRepository, keep: (game: LocalGame) => boolean) {
+      jest.spyOn(Alert, "alert").mockImplementation(() => undefined)
+      const save = repository.saveActiveGame.bind(repository)
+      return jest.spyOn(repository, "saveActiveGame").mockImplementation((next) => {
+        if (!keep(next)) throw new Error("quota")
+        save(next)
+      })
+    }
+
+    it("after settling its own game, refuses another tab's match waiting for its result", () => {
+      const repository = new LocalGameRepository(new MemoryStorage())
+      const created = game({ match: { bestOf: 3 } })
+      const capped = finishGame(
+        {
+          ...created,
+          match: { ...created.match!, gameNumber: MAX_GAMES_PER_MATCH },
+          players: created.players.map((player) => ({ ...player, life: 19 })),
+        },
+        { kind: "win", winnerPlayerIds: [created.players[0].id] },
+        {},
+        repository,
+      )
+      const { view } = playing(repository)
+      repository.savePendingMatchEnd(capped.match!.id)
+      openSheet(view)
+
+      fireEvent.press(view.getByTestId("player-count-3"))
+      fireEvent.press(view.getByTestId("discard-game-button"))
+      expect(view.getByTestId("question-notice-close")).toBeTruthy()
+      expect(view.queryByTestId("confirm-end-match-button")).toBeNull()
+      expect(repository.latestMatchGame(capped.match!.id)?.match?.result).toBeUndefined()
+    })
+
+    it("keeps a discarded match game's Undo while End match's next board retries", () => {
+      const repository = new LocalGameRepository(new MemoryStorage())
+      const first = game({ match: { bestOf: 3 } })
+      const won = finishGame(
+        { ...first, players: first.players.map((player) => ({ ...player, life: 19 })) },
+        { kind: "win", winnerPlayerIds: [first.players[0].id] },
+        {},
+        repository,
+      )
+      const between = boardAfterEnd(won)!
+      repository.saveActiveGame(between)
+      const view = renderBoard(between, repository)
+      fireEvent.press(view.getByTestId("life-seat-1--1"))
+      fireEvent.press(view.getByTestId("game-menu-button"))
+      fireEvent.press(view.getByTestId("end-game-button"))
+      fireEvent.press(view.getByTestId("discard-game-button"))
+      const discarded = repository.recentlyDiscarded()
+      expect(discarded?.id).toBe(between.id)
+      openSheet(view)
+      const saves = failSaves(repository, () => false)
+
+      fireEvent.press(view.getByTestId("player-count-3"))
+      fireEvent.press(view.getByTestId("confirm-end-match-button"))
+      expect(view.getByTestId("question-notice-retry")).toBeTruthy()
+      saves.mockRestore()
+      fireEvent.press(view.getByTestId("question-notice-retry"))
+      expect(repository.loadActiveGame()?.players).toHaveLength(3)
+      expect(repository.recentlyDiscarded()?.id).toBe(discarded?.id)
+    })
+  })
+
+  describe("review round 4, CodeRabbit", () => {
+    it("says a change didn't apply when the board still can't save, and leaves it to try again", () => {
+      const repository = new LocalGameRepository(new MemoryStorage())
+      const alert = jest.spyOn(Alert, "alert").mockImplementation(() => undefined)
+      const save = repository.saveActiveGame.bind(repository)
+      const refuse = jest.spyOn(repository, "saveActiveGame").mockImplementation(() => {
+        throw new Error("quota")
+      })
+      const view = renderBoard(game(), repository)
+      fireEvent.press(view.getByTestId("life-seat-1--1"))
+      openSheet(view)
+
+      fireEvent.press(view.getByTestId("player-count-3"))
+      expect(alert).toHaveBeenLastCalledWith(
+        "Can't save this game",
+        "The change didn't apply. Try it again from Game.",
+      )
+      expect(view.queryByTestId("end-game-dialog")).toBeNull()
+      refuse.mockImplementation(save)
+      openSheet(view)
+      fireEvent.press(view.getByTestId("player-count-3"))
+      expect(view.getByTestId("end-game-dialog")).toBeTruthy()
+    })
+  })
+
+  describe("review round 3, Sol (late)", () => {
+    it("never retries a refused save over another tab's game", () => {
+      const repository = new LocalGameRepository(new MemoryStorage())
+      const alert = jest.spyOn(Alert, "alert").mockImplementation(() => undefined)
+      const save = repository.saveActiveGame.bind(repository)
+      const refuse = jest.spyOn(repository, "saveActiveGame").mockImplementation(() => {
+        throw new Error("quota")
+      })
+      const view = renderBoard(game(), repository)
+      fireEvent.press(view.getByTestId("life-seat-1--1"))
+      const other = game({ seats: 3 })
+      const elsewhere = { ...other, players: other.players.map((p) => ({ ...p, life: 15 })) }
+      save(elsewhere)
+      refuse.mockImplementation(save)
+      openSheet(view)
+
+      fireEvent.press(view.getByTestId("player-count-3"))
+      expect(alert).toHaveBeenLastCalledWith(
+        "The current game changed. Check it before ending it.",
+        undefined,
+      )
+      expect(repository.loadActiveGame()).toEqual(elsewhere)
+      expect(view.queryByTestId("end-game-dialog")).toBeNull()
+    })
+
+    it("keeps the rolled Archenemy when an unrelated setting changes", () => {
+      const repository = new LocalGameRepository(new MemoryStorage())
+      const random = jest.spyOn(Math, "random").mockReturnValue(0)
+      const rolled = createLocalGame({
+        players: ["Ada", "Grace", "Katherine", "Dorothy"].map((name, seat) => ({
+          name,
+          color: ["#41476E", "#39755C", "#7B5A91", "#A06A2B"][seat],
+        })),
+        startingLife: 20,
+        system: "mtg",
+        format: "standard",
+        modeSetup: { archenemy: {} },
+        now: 1,
+      })
+      const archenemySeat = (board: LocalGame) =>
+        board.players.findIndex(({ id }) => id === board.table?.modes?.archenemy?.playerId)
+      expect(archenemySeat(rolled)).toBe(0)
+      repository.saveActiveGame(rolled)
+      const view = renderBoard(rolled, repository)
+      openSheet(view)
+      random.mockReturnValue(0.99)
+
+      fireEvent.press(view.getByTestId("clock-mode-stopwatch"))
+      const board = repository.loadActiveGame()!
+      expect(board.id).not.toBe(rolled.id)
+      expect(board.clock).toBeDefined()
+      expect(archenemySeat(board)).toBe(0)
+      expect(board.players[0].life).toBe(rolled.players[0].life)
+      expect(board.modeSetup?.archenemy?.seat).toBeUndefined()
+      random.mockRestore()
+    })
+  })
 })

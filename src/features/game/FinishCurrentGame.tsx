@@ -13,6 +13,7 @@ import {
   settleGame,
   settleMatch,
   unsettledGame,
+  writeSuccessor,
   type Landing,
   type PreviousGame,
   type Settled,
@@ -52,6 +53,13 @@ type Asking = {
  * `open` stays true until the question has faded out.
  * `gamesOnly` skips a match waiting between games or for its result, for a path that leads to setup, which offers Continue match and End match itself.
  */
+/** why: every question a board opens, first or after a settle, shows only its own game or match; anything else is another tab's. */
+function asked(state: Asking): Asking {
+  return state.board && !belongsTo(state.current, state.board)
+    ? { ...state, notice: { message: translate("play:newGame.gameChanged") } }
+    : state
+}
+
 export function useFinishCurrentGame({
   ownerId,
   endSource,
@@ -81,44 +89,46 @@ export function useFinishCurrentGame({
   const finishCurrentThen = useCallback<FinishCurrentThen>(
     (next, keptPlaying, board) => {
       const current = unsettled()
-      if (!current) return next()
-      const changed = board && !belongsTo(current, board)
-      setAsking({
-        current,
-        next,
-        keptPlaying,
-        board,
-        ...(changed ? { notice: { message: translate("play:newGame.gameChanged") } } : {}),
-      })
+      if (current) setAsking(asked({ current, next, keptPlaying, board }))
+      else next()
     },
     [unsettled],
   )
 
-  function settled(previous: PreviousGame | undefined, answer: Settled | undefined) {
-    if (!asking) return
-    onSettled?.(asking.board && answer ? landingAfter(answer, repository) : undefined)
-    const current = unsettled()
+  // why: the board lands as soon as the game is settled; a successor write that fails then retries alone, and nothing settles twice.
+  function settled(state: Asking, answer: Settled, previous: PreviousGame | undefined) {
+    onSettled?.(state.board ? landingAfter(answer, repository) : undefined)
     // why: a match game discarded before End match still hands its Undo offer to the next board.
-    const discarded = previous?.how === "discarded" ? previous : asking.discarded
-    // why: a match game finished or discarded here leaves its match waiting, so the question moves on to End match.
-    if (current) setAsking({ ...asking, current, discarded })
-    else carryOn({ ...asking, discarded }, discarded ?? previous)
+    const discarded = previous?.how === "discarded" ? previous : state.discarded
+    const after: Asking = { ...state, discarded, notice: undefined }
+    const successor = answer.kind === "game" ? answer.successor : undefined
+    attempt(
+      after,
+      () => successor && writeSuccessor(successor, repository),
+      () => {
+        const current = unsettled()
+        // why: a match game finished or discarded here leaves its match waiting, so the question moves on to End match.
+        if (current) setAsking(asked({ ...after, current }))
+        else attempt(after, () => after.next(discarded ?? previous), close)
+      },
+    )
   }
 
-  // why: what follows can fail to save (a full web quota) after the game is settled, so the question turns into a notice that retries only that step.
-  function carryOn(state: Asking, previous: PreviousGame | undefined) {
+  // why: after the game is settled, a write can fail (a full web quota), so the question turns into a notice that retries only that write.
+  function attempt(state: Asking, step: () => void, then: () => void) {
     try {
-      state.next(previous)
-      close()
+      step()
     } catch (cause) {
       setAsking({
         ...state,
         notice: {
           message: cause instanceof Error ? cause.message : String(cause),
-          onRetry: () => carryOn(state, previous),
+          onRetry: () => attempt(state, step, then),
         },
       })
+      return
     }
+    then()
   }
 
   // why: storage can change while the question is open, so the answer settles only what belongs to the board.
@@ -153,15 +163,17 @@ export function useFinishCurrentGame({
           notice={notice}
           onClose={onClose}
           onEnd={(outcomes) => {
+            if (!asking) return
             const previous = settleMatch(ofBoard(current), outcomes, repository)
-            settled(previous, { kind: "match", matchId })
+            settled(asking, { kind: "match", matchId }, previous)
           }}
         />
       )
     }
     const settle = (result: LocalGameResult | undefined) => {
-      const previous = settleGame(ofBoard(current).id, result, { endSource, ownerId }, repository)
-      settled(previous, previous && { kind: "game", previous })
+      if (!asking) return
+      const settlement = settleGame(ofBoard(current).id, result, { endSource, ownerId }, repository)
+      settled(asking, { kind: "game", ...settlement }, settlement.previous)
     }
     return (
       <LocalGameEndDialog

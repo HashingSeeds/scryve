@@ -315,9 +315,20 @@ export function useLocalGame(
     const held = [gameRef.current, waitingNow.current].find(
       (board) => board?.status === "active" && board.id === unsaved.current,
     )
-    if (held) save(held)
-    return !held || unsaved.current !== held.id
-  }, [save])
+    if (!held) return true
+    // why: another tab may have put its own game in the slot since the refusal, and a retry must never write over it.
+    const stored = repository.loadActiveGame()
+    if (stored && stored.id !== held.id) {
+      alertPlayer(translate("play:newGame.gameChanged"))
+      return false
+    }
+    // why: save speaks up only once per streak of refusals; this change was the player's own ask, so it always says the change didn't apply, in place of the general warning.
+    saveFailureShown.current = true
+    save(held)
+    if (unsaved.current !== held.id) return true
+    showSaveFailure("board:gameSheet.notApplied")
+    return false
+  }, [repository, save])
 
   const markFirstPlayerUsed = useCallback(() => {
     const current = gameRef.current
@@ -429,7 +440,10 @@ export function useLocalGame(
   if (boardStart.id !== game.id)
     setBoardStart({ id: game.id, offered: game.firstPlayerOffered === true })
   const offeredAtStart = boardStart.id === game.id ? boardStart.offered : game.firstPlayerOffered
-  const boardTouched = (game.firstPlayerOffered === true && !offeredAtStart) || !isUnplayed(game)
+  // why: a finished game shown on the board is where a settle landed, not an action on it, so only a board in play ends the offer.
+  const boardTouched =
+    game.status === "active" &&
+    ((game.firstPlayerOffered === true && !offeredAtStart) || !isUnplayed(game))
   useEffect(() => {
     if (discarded && boardTouched) endDiscardOffer()
   }, [discarded, boardTouched, endDiscardOffer])
@@ -547,11 +561,15 @@ export function useLocalGame(
   }
 }
 
-function showSaveFailure() {
-  const title = translate("board:saveFailed.title")
-  const message = translate("board:saveFailed.message")
+function showSaveFailure(
+  messageTx: "board:saveFailed.message" | "board:gameSheet.notApplied" = "board:saveFailed.message",
+) {
+  alertPlayer(translate("board:saveFailed.title"), translate(messageTx))
+}
+
+function alertPlayer(title: string, message?: string) {
   // why: react-native-web's Alert.alert is a no-op.
-  if (Platform.OS === "web") globalThis.alert(`${title}\n\n${message}`)
+  if (Platform.OS === "web") globalThis.alert(message ? `${title}\n\n${message}` : title)
   else Alert.alert(title, message)
 }
 

@@ -65,7 +65,7 @@ it("keeps a game discarded for an event match for Undo on the match board", () =
     defaultCommandContext(asDeviceId("device")),
   )
   localGameRepository.saveActiveGame(running)
-  const previous = settleGame(running.id, undefined, { endSource: "event_match" })
+  const { previous } = settleGame(running.id, undefined, { endSource: "event_match" })
 
   startEventMatch(view, table, undefined, previous)
   expect(localGameRepository.loadActiveGame()?.players.map(({ name }) => name)).toEqual([

@@ -1,5 +1,6 @@
 import { translate } from "@/i18n/translate"
 import type { GameEndSource } from "@/utils/analytics"
+import { ErrorType, reportCrash } from "@/utils/crashReporting"
 
 import {
   applyGameCommand,
@@ -101,6 +102,23 @@ export function withPregameOf(next: LocalGame, from: LocalGame): LocalGame {
     : { ...board, ...clock }
 }
 
+/** why: a board replaced before play keeps the Archenemy it rolled while the setup still rolls one, so an unrelated change never rerolls who it is. The new board still records the roll, not the seat. */
+function withRolledArchenemy<Setup extends Pick<LocalSetup, "modeSetup" | "players">>(
+  setup: Setup,
+  from: LocalGame,
+): Setup {
+  const chosen = setup.modeSetup?.archenemy
+  const rolled = from.players.findIndex(({ id }) => id === from.table?.modes?.archenemy?.playerId)
+  const stillRolls =
+    chosen !== undefined &&
+    chosen.seat === undefined &&
+    from.modeSetup?.archenemy !== undefined &&
+    from.modeSetup.archenemy.seat === undefined
+  return stillRolls && rolled >= 0 && rolled < setup.players.length
+    ? { ...setup, modeSetup: { ...setup.modeSetup, archenemy: { ...chosen, seat: rolled + 1 } } }
+    : setup
+}
+
 function sameClockSetup(one: RoundClockSetup, other: RoundClockSetup) {
   return one.mode === "countdown" && other.mode === "countdown"
     ? one.minutes === other.minutes
@@ -160,16 +178,28 @@ export function startGame(
 ): StartResult {
   const current = repository.loadActiveGame()
   if (blocksNewGame(current)) return { blockedBy: current }
-  const created = createLocalGame(setup)
-  const started = pregameFrom ? withPregameOf(created, pregameFrom) : created
+  const created = createLocalGame(pregameFrom ? withRolledArchenemy(setup, pregameFrom) : setup)
+  const started = pregameFrom
+    ? withPregameOf(
+        setup.modeSetup ? { ...created, modeSetup: setup.modeSetup } : created,
+        pregameFrom,
+      )
+    : created
   // why: saving replaces the slot, so a refused save leaves the board it would have replaced in place, and nothing else changes.
   repository.saveActiveGame(started)
-  if (!replacesDiscarded) repository.forgetDiscarded()
-  const { account, ...game } = setup
-  if (account) repository.saveMeSeat(account.meSeat)
-  repository.rememberSetup({ mode: "local", game })
-  // why: a team's shared life and seat count would become every later game's defaults.
-  if (!started.variant) repository.saveDefaultsFrom(started)
+  // why: once the board is saved it has started, so a refused write of what it remembers only reports.
+  try {
+    if (!replacesDiscarded) repository.forgetDiscarded()
+    const { account, ...game } = setup
+    if (account) repository.saveMeSeat(account.meSeat)
+    repository.rememberSetup({ mode: "local", game })
+    // why: a team's shared life and seat count would become every later game's defaults.
+    if (!started.variant) repository.saveDefaultsFrom(started)
+  } catch (cause) {
+    reportCrash(cause instanceof Error ? cause : new Error(String(cause)), ErrorType.HANDLED, {
+      fingerprint: ["local-game-start-bookkeeping-failed"],
+    })
+  }
   return { started, ...(current ? { previous: { game: current, how: "dropped" } } : {}) }
 }
 
@@ -241,8 +271,24 @@ export function belongsTo(current: UnsettledGame, board: LocalGame) {
     : current.game.match !== undefined && board.match?.id === current.game.match.id
 }
 
+/**
+ * why: what follows a settled match game (its next game, or at the game cap the wait for the match result) is
+ * written as its own step, since that write can fail after the game is filed, and a retry writes only it.
+ */
+export type Successor = { kind: "board"; game: LocalGame } | { kind: "matchEnd"; matchId: string }
+
+export type Settlement = { previous: PreviousGame; successor?: Successor }
+
+export function writeSuccessor(
+  successor: Successor,
+  repository: LocalGameRepository = localGameRepository,
+) {
+  if (successor.kind === "board") repository.saveActiveGame(successor.game)
+  else repository.savePendingMatchEnd(successor.matchId)
+}
+
 /** why: what the question settled: a game (finished or set aside) or a match ended with its result. */
-export type Settled = { kind: "game"; previous: PreviousGame } | { kind: "match"; matchId: string }
+export type Settled = ({ kind: "game" } & Settlement) | { kind: "match"; matchId: string }
 
 /**
  * why: once the question has settled a game it can't go back, so the board lands where that settle leaves it,
@@ -255,22 +301,23 @@ export function landingAfter(
   settled: Settled,
   repository: LocalGameRepository = localGameRepository,
 ): Landing | undefined {
-  const stored = repository.loadActiveGame() ?? undefined
   if (settled.kind === "match") {
     const latest = repository.latestMatchGame(settled.matchId)
     const last = latest && repository.loadHistoryDetail(latest.id)?.game
     return last && { game: last, waiting: boardAfterEnd(last), summary: { expanded: true } }
   }
-  const { game, how } = settled.previous
-  if (how !== "finished") {
-    const after = stored ?? boardAfterEnd(game)
+  const { previous, successor } = settled
+  const next = successor?.kind === "board" ? successor.game : undefined
+  if (previous.how !== "finished") {
+    const after = next ?? boardAfterEnd(previous.game)
     return after && { game: after }
   }
-  const finished = repository.loadHistoryDetail(game.id)?.game
+  const finished = repository.loadHistoryDetail(previous.game.id)?.game
   return (
     finished && {
       game: finished,
-      waiting: stored ?? boardAfterEnd(finished),
+      // why: a single game's settle files no rematch, so the finished board waits with the one its own Finish would.
+      waiting: successor ? next : boardAfterEnd(finished),
       summary: { expanded: false },
     }
   )
@@ -291,32 +338,36 @@ export function unsettledGame(
 
 /**
  * why: settles the game the question showed, so a board that changed underneath it is refused rather than ended blind.
- * Finish records `result`; no result discards. A match game leaves its match on the board as End does: the next game,
- * or at the game cap a wait for the match result, so the question moves on to End match.
+ * Finish records `result`; no result discards. A match game leaves its match as End does: the next game, or at the
+ * game cap a wait for the match result, returned as the `successor` for the caller to write (`writeSuccessor`).
  */
 export function settleGame(
   gameId: string | undefined,
   result: LocalGameResult | undefined,
   { endSource = "new_game_prompt", ownerId }: { endSource?: GameEndSource; ownerId?: string },
   repository: LocalGameRepository = localGameRepository,
-): PreviousGame | undefined {
+): Settlement {
   const current = repository.loadActiveGame()
   if (!current || current.id !== gameId || localGamePhase(current) !== "playing")
     throw new Error(translate("play:newGame.gameChanged"))
-  if (!result && !current.match) return discardActiveGame(endSource, repository)
+  if (!result && !current.match) {
+    const previous = discardActiveGame(endSource, repository)
+    return { previous: previous ?? { game: current, how: "dropped" } }
+  }
   if (!result) {
-    repository.saveActiveGame(discardMatchGame(current, endSource, repository))
+    const replay = discardMatchGame(current, endSource, repository)
     const how = repository.recentlyDiscarded()?.id === current.id ? "discarded" : "dropped"
-    return { game: current, how }
+    return { previous: { game: current, how }, successor: { kind: "board", game: replay } }
   }
   const ended = finishGame(current, result, { endSource, ownerId }, repository)
   if (ended.status === "active") throw new Error(translate("board:endGame.failed"))
-  if (ended.match) {
-    const next = boardAfterEnd(ended)
-    if (next) repository.saveActiveGame(next)
-    else repository.savePendingMatchEnd(ended.match.id)
+  const previous: PreviousGame = { game: current, how: "finished" }
+  if (!ended.match) return { previous }
+  const next = boardAfterEnd(ended)
+  return {
+    previous,
+    successor: next ? { kind: "board", game: next } : { kind: "matchEnd", matchId: ended.match.id },
   }
-  return { game: current, how: "finished" }
 }
 
 /** why: the question ends the match it showed, so a board that changed underneath it (a game started in another tab) is refused rather than cleared. */

@@ -633,6 +633,7 @@ export default {
     join: "Unirse a una partida",
     host: "Crear partida conectada",
     nextGame: "Se aplica en la próxima partida",
+    notApplied: "El cambio no se aplicó. Inténtalo de nuevo desde Partida.",
   },
   turn: {
     start: "Iniciar",

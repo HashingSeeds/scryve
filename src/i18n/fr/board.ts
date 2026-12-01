@@ -629,6 +629,7 @@ export default {
     join: "Rejoindre une partie",
     host: "Héberger une partie connectée",
     nextGame: "Prend effet à la prochaine partie",
+    notApplied: "La modification n’a pas été appliquée. Réessayez depuis Partie.",
   },
   turn: {
     start: "Démarrer",

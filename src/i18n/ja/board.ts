@@ -586,6 +586,7 @@ export default {
     join: "ゲームに参加",
     host: "通信対戦をホスト",
     nextGame: "次のゲームから適用",
+    notApplied: "変更を適用できませんでした。「ゲーム」からもう一度お試しください。",
   },
   turn: {
     start: "開始",
