@@ -297,6 +297,13 @@ describe("catalogSync", () => {
         { setLock: "10e", finish: "foil" },
       )
       expect(resolved.printing?.collectorNumber).toBe("64★")
+      const read = resolveScannedPrinting(
+        "mtg",
+        "Swamp",
+        { setCode: "10e", collectorNumber: "64" },
+        { finish: "foil" },
+      )
+      expect(read.printing?.collectorNumber).toBe("64★")
     })
 
     it("read a whole credit over the shared credit it starts", () => {

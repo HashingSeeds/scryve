@@ -606,10 +606,12 @@ export function resolveScannedPrinting(
     (rawSet && candidates.some((candidate) => candidate.setCode === rawSet)
       ? rawSet
       : uniqueFuzzySetMatch(rawSet, candidates))
-  const collector = hint.collectorNumber?.toLowerCase()
+  const numberKey = (number: string) =>
+    number.toLowerCase().replace("★", "").replace(/^0+/, "") || "0"
+  const collector = hint.collectorNumber && numberKey(hint.collectorNumber)
   // why: Scryfall lists some foils as "64★" while the card prints 64, so the finish picks between them.
   const sameNumber = (candidate: CatalogPrinting) =>
-    candidate.collectorNumber.replace("★", "") === collector
+    numberKey(candidate.collectorNumber) === collector
 
   // why: what the card reads (set, number, then artist) outranks the finish setting, which only breaks ties.
   const tieOrder = (candidate: CatalogPrinting) =>
@@ -632,12 +634,7 @@ export function resolveScannedPrinting(
     return found
   }
 
-  let printing: CatalogPrinting | undefined
-  if (hint.setCode && collector && (!lockedSet || hint.setCode.toLowerCase() === lockedSet)) {
-    const exact = catalogDb.findPrintingBySetNumber(game, hint.setCode, collector)
-    if (exact && exact.nameNormalized === normalized) printing = exact
-  }
-  printing ??= pickFrom([...candidates].sort((a, b) => tieOrder(a) - tieOrder(b)))
+  const printing = pickFrom([...candidates].sort((a, b) => tieOrder(a) - tieOrder(b)))
 
   const finish = resolvePrintingFinish(printing, requestedFinish)
   const price = printing
