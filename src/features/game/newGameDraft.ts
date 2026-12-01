@@ -62,8 +62,11 @@ type ClockMode = (typeof CLOCK_MODES)[number]["id"]
 export const VARIANT_MIN_SEATS = 4
 
 /**
- * why: what a change does to a game in play, decided here once. `now` changes the board as it
- * stands; `nextGame` needs a new board, so once play begins it waits for the current game to settle.
+ * why: what a change does to the board, decided here once.
+ * `nextGame` needs a new board, so once play begins it waits for the current game to settle.
+ * `board` changes the board as it stands, so a finished board, which no longer changes, has none.
+ * `preference` is a saved choice that applies at once.
+ * `beforePlay` is a saved choice only a board before play reads, so once a game is in play it has none.
  */
 export const SETTING_KINDS = {
   gameType: "nextGame",
@@ -74,10 +77,10 @@ export const SETTING_KINDS = {
   match: "nextGame",
   clock: "nextGame",
   lifeStep: "nextGame",
-  turns: "now",
-  firstPlayer: "now",
-  layout: "now",
-} as const satisfies Record<string, "now" | "nextGame">
+  layout: "board",
+  turns: "preference",
+  firstPlayer: "beforePlay",
+} as const satisfies Record<string, "nextGame" | "board" | "preference" | "beforePlay">
 
 export type GameSetting = keyof typeof SETTING_KINDS
 
@@ -347,8 +350,10 @@ export function deriveGameSetup(draft: GameDraft, { connected }: { connected: bo
   const definition = systemDefinition(system)
   const teamPlay = teamPlayOf(draft)
   const teams = teamsOf(draft, teamPlay)
+  // why: a local team board lays out one panel per team.
+  const layoutCount = teams && !connected ? teams.length : playerCount
   const layout = playerGridLayoutForCount(
-    playerCount,
+    layoutCount,
     draft.chosenLayout,
     connected ? defaultConnectedLayout(playerCount) : "auto",
   )
@@ -380,6 +385,7 @@ export function deriveGameSetup(draft: GameDraft, { connected }: { connected: bo
     twoHeadedGiant,
     teams,
     layout,
+    layoutCount,
     treachery,
     archenemy,
     planechaseAvailable,
@@ -422,18 +428,24 @@ export function withTeamColors(
   })
 }
 
+const defaultSeatName = (number: number) => translate("board:playerNames.default", { number })
+
 /** why: setup's Start and the board's Game sheet seat a draft's players the same way. */
 export function draftPlayers(
   { names, playerCount }: Pick<GameDraft, "names" | "playerCount">,
   seats: readonly PlayerAppearance[],
 ) {
+  const typed = names.slice(0, playerCount).map((name) => name.trim())
+  const taken = new Set(typed.filter(Boolean).map((name) => name.toLocaleLowerCase()))
+  // why: a seat left blank takes the first default name no other seat has, so a seat renamed "Player 3" never blocks a third seat.
   const validation = validatePlayerNames(
-    names
-      .slice(0, playerCount)
-      .map(
-        (name, index) =>
-          name.trim() || translate("board:playerNames.default", { number: index + 1 }),
-      ),
+    typed.map((name, index) => {
+      if (name) return name
+      let number = index + 1
+      while (taken.has(defaultSeatName(number).toLocaleLowerCase())) number += 1
+      taken.add(defaultSeatName(number).toLocaleLowerCase())
+      return defaultSeatName(number)
+    }),
   )
   return {
     ...validation,

@@ -9,6 +9,7 @@ import {
   createRematch,
   defaultCommandContext,
   hasLocalGameStarted,
+  meSeatOf,
   restartMatchGame,
   soleLoserSeat,
   withFirstChooser,
@@ -56,6 +57,45 @@ export function blocksNewGame(game: LocalGame | null | undefined): game is Local
   return phase === "playing" || phase === "betweenMatchGames"
 }
 
+/**
+ * why: a change to the board's setup that needs a new board asks to settle first unless nothing has been played
+ * on the board it replaces. A finished board shows its game while `waiting`, the board saved to follow it, is the
+ * one replaced, so a finished match game still asks for End match; at the game cap there is none and it asks too.
+ */
+export function settlesFirst(shown: LocalGame, waiting?: LocalGame): boolean {
+  const phase = localGamePhase(shown)
+  if (phase === "ended")
+    return waiting !== undefined && localGamePhase(waiting) === "betweenMatchGames"
+  return phase !== "setup"
+}
+
+/** why: the board that follows the Finish current game question keeps the Undo offer while a game it settled, or one End match kept, is still held. */
+export function keepsDiscardOffer(
+  previous: PreviousGame | undefined,
+  repository: LocalGameRepository = localGameRepository,
+) {
+  return previous !== undefined && repository.recentlyDiscarded() !== undefined
+}
+
+/** why: a board replaced before play keeps who chooses first and the kept hand, where its seats and deck still hold them. */
+export function withPregameOf(next: LocalGame, from: LocalGame): LocalGame {
+  const chooser = from.firstChooserSeat
+  const kept = from.account?.mulligans
+  const sameHand =
+    kept !== undefined &&
+    next.account !== undefined &&
+    meSeatOf(next) === meSeatOf(from) &&
+    next.account.deckVersionId === from.account?.deckVersionId &&
+    next.account.deckKey === from.account?.deckKey
+  const board = withFirstChooser(
+    next,
+    chooser !== undefined && chooser < next.players.length ? chooser : undefined,
+  )
+  return sameHand && board.account
+    ? { ...board, account: { ...board.account, mulligans: kept } }
+    : board
+}
+
 export function isMatchInProgress(game: LocalGame) {
   return game.match !== undefined && localGamePhase(game) !== "setup"
 }
@@ -101,13 +141,17 @@ export type StartResult = { started: LocalGame; previous?: PreviousGame } | { bl
 /** why: a discarded game is offered back only on the board that replaced it, so any other start ends the offer. `replacesDiscarded` marks a start that is that board: setup's own Discard, or an event match replacing the game. */
 export function startGame(
   setup: LocalSetup & { account?: LocalGameAccountInput },
-  { replacesDiscarded = false }: { replacesDiscarded?: boolean } = {},
+  {
+    replacesDiscarded = false,
+    pregameFrom,
+  }: { replacesDiscarded?: boolean; pregameFrom?: LocalGame } = {},
   repository: LocalGameRepository = localGameRepository,
 ): StartResult {
   const current = repository.loadActiveGame()
   if (blocksNewGame(current)) return { blockedBy: current }
   if (!replacesDiscarded) repository.forgetDiscarded()
-  const started = createLocalGame(setup)
+  const created = createLocalGame(setup)
+  const started = pregameFrom ? withPregameOf(created, pregameFrom) : created
   if (current) repository.clearActiveGame()
   const { account, ...game } = setup
   if (account) repository.saveMeSeat(account.meSeat)

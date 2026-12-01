@@ -33,6 +33,7 @@ import {
   leaveMatch,
   startGame,
   startsPlay,
+  type PreviousGame,
 } from "./localSession"
 import { newestLogUndo, rollBack, rollbackFloor, undoLogStep } from "./logUndo"
 import type { PlayerGridLayoutVariant, SeatOrder } from "./playerLayouts"
@@ -95,13 +96,16 @@ export function useLocalGame(
   const saveFailureShown = useRef(false)
 
   // why: a full web storage quota (SCRYVE-23) throws on every save, which dropped each tap. Ending a game still throws so the end dialog reports the history write.
+  const unsaved = useRef<string>(undefined)
   const save = useCallback(
     (next: LocalGame) => {
       try {
         repository.saveActiveGame(next)
         saveFailureShown.current = false
+        unsaved.current = undefined
         setUnsavedGameId(undefined)
       } catch (cause) {
+        unsaved.current = next.id
         setUnsavedGameId(next.id)
         if (saveFailureShown.current) return
         saveFailureShown.current = true
@@ -295,7 +299,7 @@ export function useLocalGame(
   const startBoard = useCallback(
     (
       setup: LocalSetup & { account?: LocalGameAccountInput },
-      options?: { replacesDiscarded?: boolean },
+      options?: { replacesDiscarded?: boolean; pregameFrom?: LocalGame },
     ) => {
       const result = startGame(setup, options, repository)
       if ("started" in result) adopt(result.started)
@@ -304,11 +308,12 @@ export function useLocalGame(
     [adopt, repository],
   )
 
-  // why: a game settled from the board's Finish current game question has left storage, and Keep playing then shows what took its place.
-  const followStored = useCallback(() => {
-    const stored = repository.loadActiveGame()
-    if (stored && stored.id !== gameRef.current.id) adopt(stored)
-  }, [adopt, repository])
+  // why: the Finish current game question reads storage, so a board holding taps storage refused saves them first, and asks only once they land.
+  const persist = useCallback(() => {
+    const current = gameRef.current
+    if (unsaved.current === current.id) save(current)
+    return unsaved.current !== current.id
+  }, [save])
 
   const markFirstPlayerUsed = useCallback(() => {
     const current = gameRef.current
@@ -377,6 +382,22 @@ export function useLocalGame(
       setGame(finished)
     },
     [save],
+  )
+
+  // why: the Finish current game question settles the board's game in storage, so the board then shows what its own Finish or Discard would: the finished game with its next board waiting, or a match game's replay.
+  const followSettled = useCallback(
+    (previous: PreviousGame) => {
+      if (previous.game.id !== gameRef.current.id) return undefined
+      const stored = repository.loadActiveGame() ?? undefined
+      if (previous.how !== "finished") {
+        if (stored) adopt(stored)
+        return undefined
+      }
+      const finished = repository.loadHistoryDetail(previous.game.id)?.game
+      if (finished) showFinished(finished, stored)
+      return finished
+    },
+    [adopt, repository, showFinished],
   )
 
   // why: at a match's game cap there is no next board, and the match end waits in storage, so a relaunch asks again.
@@ -500,7 +521,8 @@ export function useLocalGame(
     },
     leaveMatch: () => replaceBoard(leaveMatch(gameRef.current)),
     startBoard,
-    followStored,
+    persist,
+    followSettled,
     restartMatchGame,
     endMatch: endBoardMatch,
     markFirstPlayerUsed,

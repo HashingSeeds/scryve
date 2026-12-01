@@ -83,6 +83,7 @@ export function GameSetupFields({
   repository,
   onChessChange,
   Row = PlainRow,
+  pickTypedOnDone,
   onChooseType,
   onPlayerCount,
   onStartingLife,
@@ -100,6 +101,7 @@ export function GameSetupFields({
   repository?: LocalGameRepository
   onChessChange?: ComponentProps<typeof TurnsChoice>["onChessChange"]
   Row?: SettingRow
+  pickTypedOnDone?: boolean
   onChooseType: (type: GameType) => void
   onPlayerCount: (count: number) => void
   onStartingLife: (life: number) => void
@@ -156,6 +158,7 @@ export function GameSetupFields({
                 options={lifeOptions}
                 value={startingLife}
                 custom={startingValueRange(system)}
+                pickTypedOnDone={pickTypedOnDone}
                 onSelect={onStartingLife}
               />
             </Row>
@@ -497,7 +500,7 @@ export function SetupOptionsFields({
         <View style={themed($section)}>
           <Text tx="play:newGame.layout" preset="subheading" accessibilityRole="header" />
           <PlayerLayoutPicker
-            playerCount={draft.playerCount}
+            playerCount={setup.layoutCount}
             value={setup.layout}
             onChange={(chosenLayout) => set({ chosenLayout }, "layout")}
           />

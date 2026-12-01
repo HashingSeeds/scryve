@@ -1,13 +1,14 @@
-import { Modal } from "react-native"
+import { Alert, Modal } from "react-native"
 import { act, fireEvent, render } from "@testing-library/react-native"
 
-import { createLocalGame } from "@/features/game/domain"
+import { createLocalGame, teamSeats, withFirstChooser } from "@/features/game/domain"
 import { LocalGameRepository } from "@/features/game/localPersistence"
 import { boardAfterEnd, finishGame } from "@/features/game/localSession"
 import type { LocalGame } from "@/features/game/types"
 import { ThemeProvider } from "@/theme/context"
 
 import { CurrentGameScreen } from "./CurrentGameScreen"
+import { MAX_GAMES_PER_MATCH } from "../../convex/lib/matchResults"
 import { MemoryStorage } from "../../test/support/memoryStorage"
 
 jest.mock("@/features/rules/rulesSource", () => ({ prefetchRules: jest.fn() }))
@@ -30,7 +31,11 @@ function game({ seats = 2, match }: { seats?: number; match?: { bestOf: 3 } } = 
 function renderBoard(initialGame: LocalGame, repository: LocalGameRepository) {
   const view = render(
     <ThemeProvider initialContext="dark">
-      <CurrentGameScreen initialGame={initialGame} repository={repository} />
+      <CurrentGameScreen
+        initialGame={initialGame}
+        repository={repository}
+        onGameDiscarded={() => undefined}
+      />
     </ThemeProvider>,
   )
   for (const card of view.queryAllByTestId(/^life-card-seat-\d+$/))
@@ -153,5 +158,227 @@ describe("Game settings sheet", () => {
     expect(repository.loadActiveGame()?.players).toHaveLength(3)
     expect(repository.loadHistoryDetail(played.id)?.game.status).toBe("finished")
     expect(view.getAllByTestId(/^life-card-seat-\d+$/)).toHaveLength(3)
+  })
+
+  describe("review round 1", () => {
+    function matchBetween(repository: LocalGameRepository) {
+      const first = game({ match: { bestOf: 3 } })
+      const won = finishGame(
+        { ...first, players: first.players.map((player) => ({ ...player, life: 19 })) },
+        { kind: "win", winnerPlayerIds: [first.players[0].id] },
+        {},
+        repository,
+      )
+      const between = boardAfterEnd(won)!
+      repository.saveActiveGame(between)
+      return between
+    }
+
+    function finishFromMenu(view: ReturnType<typeof render>) {
+      fireEvent.press(view.getByTestId("game-menu-button"))
+      fireEvent.press(view.getByTestId("end-game-button"))
+      fireEvent.press(view.getByTestId("end-game-winner-0"))
+      fireEvent.press(view.getByTestId("confirm-end-game-button"))
+      fadeOut(view)
+    }
+
+    it("at the game cap, Keep playing on End match leaves the board waiting for the match result", () => {
+      const repository = new LocalGameRepository(new MemoryStorage())
+      const created = game({ match: { bestOf: 3 } })
+      const capped = { ...created, match: { ...created.match!, gameNumber: MAX_GAMES_PER_MATCH } }
+      repository.saveActiveGame(capped)
+      const view = renderBoard(capped, repository)
+      fireEvent.press(view.getByTestId("life-seat-1--1"))
+      openSheet(view)
+
+      fireEvent.press(view.getByTestId("player-count-3"))
+      fireEvent.press(view.getByTestId("end-game-winner-0"))
+      fireEvent.press(view.getByTestId("confirm-end-game-button"))
+      fireEvent.press(view.getByTestId("cancel-end-match-button"))
+      fadeOut(view)
+      expect(repository.loadActiveGame()).toBeNull()
+      expect(repository.loadPendingMatchEnd()).toBe(capped.match!.id)
+      expect(view.getByTestId("finished-end-match-button")).toBeTruthy()
+      expect(view.queryByTestId("life-seat-1--1")).toBeNull()
+    })
+
+    it("asks about a played board storage refused, once the save lands", () => {
+      const repository = new LocalGameRepository(new MemoryStorage())
+      jest.spyOn(Alert, "alert").mockImplementation(() => undefined)
+      const save = repository.saveActiveGame.bind(repository)
+      const refuse = jest.spyOn(repository, "saveActiveGame").mockImplementation(() => {
+        throw new Error("quota")
+      })
+      const view = renderBoard(game(), repository)
+      fireEvent.press(view.getByTestId("life-seat-1--1"))
+      refuse.mockImplementation(save)
+      openSheet(view)
+
+      fireEvent.press(view.getByTestId("player-count-3"))
+      expect(view.getByTestId("end-game-dialog")).toBeTruthy()
+      expect(repository.loadActiveGame()?.players).toHaveLength(2)
+      expect(repository.loadActiveGame()?.players[0].life).toBe(19)
+    })
+
+    it("takes a typed starting life once the field is done, not at each digit", () => {
+      const repository = new LocalGameRepository(new MemoryStorage())
+      const { view } = playing(repository)
+      openSheet(view)
+
+      fireEvent.press(view.getByTestId("starting-counter-custom"))
+      fireEvent.changeText(view.getByTestId("starting-counter-custom-input"), "3")
+      fireEvent.changeText(view.getByTestId("starting-counter-custom-input"), "35")
+      expect(view.queryByTestId("end-game-dialog")).toBeNull()
+      fireEvent(view.getByTestId("starting-counter-custom-input"), "submitEditing")
+      fireEvent.press(view.getByTestId("discard-game-button"))
+      expect(repository.loadActiveGame()?.startingLife).toBe(35)
+    })
+
+    it("offers no layout on a finished board, so the waiting rematch stays as it is", () => {
+      const repository = new LocalGameRepository(new MemoryStorage())
+      const { view } = playing(repository, 3)
+      finishFromMenu(view)
+      fireEvent.press(view.getByTestId("sheet-swipe-down"))
+      const waiting = repository.loadActiveGame()
+      openSheet(view)
+
+      expect(view.queryByTestId("player-layout-auto")).toBeNull()
+      expect(repository.loadActiveGame()).toEqual(waiting)
+    })
+
+    it("keeps a discarded match game's Undo on the board End match starts", () => {
+      const repository = new LocalGameRepository(new MemoryStorage())
+      const between = matchBetween(repository)
+      const view = renderBoard(between, repository)
+      fireEvent.press(view.getByTestId("life-seat-1--1"))
+      fireEvent.press(view.getByTestId("game-menu-button"))
+      fireEvent.press(view.getByTestId("end-game-button"))
+      fireEvent.press(view.getByTestId("discard-game-button"))
+      const discarded = repository.recentlyDiscarded()
+      expect(discarded).toBeDefined()
+      openSheet(view)
+
+      fireEvent.press(view.getByTestId("player-count-3"))
+      fireEvent.press(view.getByTestId("confirm-end-match-button"))
+      expect(repository.loadActiveGame()?.players).toHaveLength(3)
+      expect(repository.recentlyDiscarded()?.id).toBe(discarded?.id)
+    })
+
+    it("leaves a finished match game on the board when Keep playing answers End match", () => {
+      const repository = new LocalGameRepository(new MemoryStorage())
+      const first = game({ match: { bestOf: 3 } })
+      repository.saveActiveGame(first)
+      const view = renderBoard(first, repository)
+      fireEvent.press(view.getByTestId("life-seat-1--1"))
+      finishFromMenu(view)
+      fireEvent.press(view.getByTestId("sheet-swipe-down"))
+      openSheet(view)
+
+      fireEvent.press(view.getByTestId("player-count-3"))
+      fireEvent.press(view.getByTestId("cancel-end-match-button"))
+      fadeOut(view)
+      fireEvent.press(view.getByTestId("game-menu-button"))
+      fireEvent.press(view.getByTestId("end-game-button"))
+      expect(view.getByTestId("next-game-button")).toBeTruthy()
+    })
+
+    it("keeps who chooses first and the kept hand when a fresh board changes", () => {
+      const repository = new LocalGameRepository(new MemoryStorage())
+      const created = createLocalGame({
+        players: [
+          { name: "Ada", color: "#41476E" },
+          { name: "Grace", color: "#39755C" },
+        ],
+        startingLife: 20,
+        system: "mtg",
+        format: "standard",
+        account: {
+          ownerId: "owner",
+          meSeat: 0,
+          deckKey: "deck",
+          deckFingerprint: "print",
+          deckName: "Deck",
+          freeMulligans: "first",
+        },
+        now: 1,
+      })
+      const fresh = withFirstChooser(
+        { ...created, account: { ...created.account!, mulligans: 1 } },
+        1,
+      )
+      repository.saveActiveGame(fresh)
+      const view = renderBoard(fresh, repository)
+      openSheet(view)
+
+      fireEvent.press(view.getByTestId("clock-mode-stopwatch"))
+      const board = repository.loadActiveGame()!
+      expect(board.id).not.toBe(fresh.id)
+      expect(board.clock).toBeDefined()
+      expect(board.firstChooserSeat).toBe(1)
+      expect(board.account?.mulligans).toBe(1)
+    })
+
+    it("swaps Two-Headed Giant teammates, and offers only the layouts two teams can use", () => {
+      const repository = new LocalGameRepository(new MemoryStorage())
+      const giant = createLocalGame({
+        players: ["Ada", "Grace", "Katherine", "Dorothy"].map((name, seat) => ({
+          name,
+          color: ["#41476E", "#39755C", "#7B5A91", "#A06A2B"][seat],
+        })),
+        startingLife: 30,
+        system: "mtg",
+        format: "standard",
+        teams: [
+          [0, 1],
+          [2, 3],
+        ],
+        teamVariant: "twoHeadedGiant",
+        now: 1,
+      })
+      repository.saveActiveGame(giant)
+      const view = renderBoard(giant, repository)
+      openSheet(view)
+
+      expect(view.queryByTestId("player-layout-tabletop")).toBeNull()
+      fireEvent.press(view.getByTestId("team-player-2"))
+      fireEvent.press(view.getByTestId("team-player-3"))
+      expect(teamSeats(repository.loadActiveGame()!)).toEqual([
+        [0, 2],
+        [1, 3],
+      ])
+    })
+
+    it("names an added seat so it never collides with a renamed one", () => {
+      const repository = new LocalGameRepository(new MemoryStorage())
+      const named = createLocalGame({
+        players: [
+          { name: "Player 3", color: "#41476E" },
+          { name: "Grace", color: "#39755C" },
+        ],
+        startingLife: 20,
+        now: 1,
+      })
+      const view = renderBoard(named, repository)
+      openSheet(view)
+
+      fireEvent.press(view.getByTestId("player-count-3"))
+      expect(repository.loadActiveGame()?.players.map(({ name }) => name)).toEqual([
+        "Player 3",
+        "Grace",
+        "Player 4",
+      ])
+    })
+
+    it("hides the first-player choice once a game is in play", () => {
+      const repository = new LocalGameRepository(new MemoryStorage())
+      const fresh = renderBoard(game(), repository)
+      openSheet(fresh)
+      expect(fresh.getByTestId("first-player-choice-roll")).toBeTruthy()
+      fresh.unmount()
+
+      const { view } = playing(new LocalGameRepository(new MemoryStorage()))
+      openSheet(view)
+      expect(view.queryByTestId("first-player-choice-roll")).toBeNull()
+    })
   })
 })

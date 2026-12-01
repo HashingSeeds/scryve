@@ -16,6 +16,7 @@ import {
   blocksNewGame,
   endMatch,
   handOffActiveGame,
+  keepsDiscardOffer,
   localGamePhase,
 } from "@/features/game/localSession"
 import type { LocalGame, MatchSeatOutcome } from "@/features/game/types"
@@ -137,8 +138,7 @@ export default function NewLocalGameRoute() {
         finishCurrentThen={(next, keptPlaying) =>
           finishCurrentThen((previous) => {
             // why: End match settles with the match board "dropped" while a discard it kept is still held, so the flag follows the held discard, as setup's End match does.
-            if (previous)
-              discardedHere.current = localGameRepository.recentlyDiscarded() !== undefined
+            if (previous) discardedHere.current = keepsDiscardOffer(previous)
             next()
           }, keptPlaying)
         }
