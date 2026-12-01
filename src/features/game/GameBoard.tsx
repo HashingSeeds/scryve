@@ -1,5 +1,5 @@
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react"
-import type { GestureResponderEvent, ViewStyle } from "react-native"
+import type { ViewStyle } from "react-native"
 import { ScrollView } from "react-native"
 import { useKeepAwake } from "expo-keep-awake"
 
@@ -11,6 +11,7 @@ import type {
   GameMenuSignal,
   GameMenuStatusLine,
   RadialMenuAction,
+  PressPoint,
 } from "@/components/GameRadialMenu"
 import { PlayerLayoutPicker } from "@/components/PlayerLayoutPicker"
 import { ResultLiveRegion } from "@/components/ResultAnnouncer"
@@ -141,7 +142,7 @@ export function useBoardChrome({
   const closeLayout = useCallback(() => setLayoutOpen(false), [])
   const closeGame = useCallback(() => setGameOpen(false), [])
   const fromMenu = useCallback(
-    (run: () => void) => (event?: GestureResponderEvent) => {
+    (run: () => void) => (event?: PressPoint) => {
       setDialogOrigin(
         event?.nativeEvent ? { x: event.nativeEvent.pageX, y: event.nativeEvent.pageY } : undefined,
       )
