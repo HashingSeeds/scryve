@@ -1,5 +1,5 @@
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react"
-import type { GestureResponderEvent, ViewStyle } from "react-native"
+import type { ViewStyle } from "react-native"
 import { ScrollView } from "react-native"
 import { useKeepAwake } from "expo-keep-awake"
 
@@ -11,6 +11,7 @@ import type {
   GameMenuSignal,
   GameMenuStatusLine,
   RadialMenuAction,
+  PressPoint,
 } from "@/components/GameRadialMenu"
 import { PlayerLayoutPicker } from "@/components/PlayerLayoutPicker"
 import { ResultLiveRegion } from "@/components/ResultAnnouncer"
@@ -29,10 +30,7 @@ import { useStructurallyStable } from "@/utils/useStructurallyStable"
 import { BoardSearch } from "./BoardSearch"
 import type { DiceTool } from "./dice"
 import { GameBoardStage, type GameBoardStageProps } from "./GameBoardStage"
-import type { LocalGameRepository } from "./localPersistence"
 import { getPlayerGridLayoutOptions, type PlayerGridLayoutVariant } from "./playerLayouts"
-import { TurnsChoice } from "./TurnsChoice"
-import type { ChessBankMinutes } from "./turnTab"
 import type { GamePlayer } from "./types"
 import type { CommanderAttack } from "./useCommanderAttack"
 import { useDice } from "./useDice"
@@ -43,11 +41,8 @@ export type BoardPetal = Pick<
   "kind" | "label" | "detail" | "disabled" | "blocked"
 > & { onPress: () => void }
 
-// why: a connected board's game options are its players dialog, so only the local board brings this sheet.
+// why: a connected board's game options are its players dialog, so only the local board brings a Game sheet, which its screen draws.
 export interface GameSheetOptions {
-  turnsStore: LocalGameRepository
-  onChessChange?: (minutes: ChessBankMinutes | undefined) => void
-  onNewGame?: () => void
   onJoin?: () => void
   onHost?: () => void
 }
@@ -141,7 +136,7 @@ export function useBoardChrome({
   const closeLayout = useCallback(() => setLayoutOpen(false), [])
   const closeGame = useCallback(() => setGameOpen(false), [])
   const fromMenu = useCallback(
-    (run: () => void) => (event?: GestureResponderEvent) => {
+    (run: () => void) => (event?: PressPoint) => {
       setDialogOrigin(
         event?.nativeEvent ? { x: event.nativeEvent.pageX, y: event.nativeEvent.pageY } : undefined,
       )
@@ -226,7 +221,7 @@ export function useBoardChrome({
   return {
     menuOpen,
     layoutOpen,
-    gameSheet: gameOpen && gameSheet ? { ...gameSheet, onClose: closeGame } : undefined,
+    gameSheet: { open: gameOpen && gameSheet !== undefined, onClose: closeGame },
     dialogOrigin,
     dice,
     playerCount,
@@ -286,7 +281,6 @@ export function GameBoard({ chrome, ...stage }: GameBoardProps) {
         windowOverlay={search ? <BoardSearch {...search} /> : null}
       />
       <ResultLiveRegion testID="dice-announcer" message={chrome.dice.webMessage} />
-      {chrome.gameSheet ? <GameSheet {...chrome.gameSheet} origin={chrome.dialogOrigin} /> : null}
       {chrome.layoutOpen ? (
         <LayoutDialog
           playerCount={chrome.playerCount}
@@ -351,65 +345,6 @@ function LayoutDialog({
         style={themed($dialogButton)}
         onPress={onClose}
       />
-    </DialogCard>
-  )
-}
-
-function GameSheet({
-  turnsStore,
-  onChessChange,
-  onNewGame,
-  onJoin,
-  onHost,
-  origin,
-  onClose,
-}: GameSheetOptions & { origin?: DialogOrigin; onClose: () => void }) {
-  const { themed } = useAppTheme()
-  const leaveFor = (run: (() => void) | undefined) => () => {
-    onClose()
-    run?.()
-  }
-  return (
-    <DialogCard
-      visible
-      onClose={onClose}
-      origin={origin}
-      backdropTestID="game-sheet-backdrop"
-      backdropAccessibilityLabel={translate("board:gameSheet.close")}
-      dialogTestID="game-sheet"
-      accessibilityViewIsModal
-      wide
-    >
-      <ScrollView
-        style={themed($sheetScroll)}
-        contentContainerStyle={themed([$sheetScrollContent, $layoutContent])}
-      >
-        <Text tx="board:menu.game" preset="subheading" style={themed($dialogText)} />
-        <TurnsChoice repository={turnsStore} onChessChange={onChessChange} />
-      </ScrollView>
-      <Button
-        testID="game-sheet-new-game"
-        tx="board:gameSheet.newGame"
-        disabled={!onNewGame}
-        style={themed($dialogButton)}
-        onPress={leaveFor(onNewGame)}
-      />
-      {onJoin ? (
-        <Button
-          testID="game-sheet-join"
-          tx="board:gameSheet.join"
-          style={themed($dialogButton)}
-          onPress={leaveFor(onJoin)}
-        />
-      ) : null}
-      {onHost ? (
-        <Button
-          testID="game-sheet-host"
-          tx="board:gameSheet.host"
-          style={themed($dialogButton)}
-          onPress={leaveFor(onHost)}
-        />
-      ) : null}
     </DialogCard>
   )
 }

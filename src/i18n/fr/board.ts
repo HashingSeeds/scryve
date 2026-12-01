@@ -279,6 +279,7 @@ export default {
   },
   endGame: {
     failed: "Impossible de terminer cette partie.",
+    nextFailed: "La partie suivante n’a pas démarré",
     cancel: "Annuler",
     title: "Qui a gagné ?",
     beforeNewTitle: "Terminer la partie en cours ?",
@@ -627,7 +628,8 @@ export default {
     newGame: "Nouvelle partie",
     join: "Rejoindre une partie",
     host: "Héberger une partie connectée",
-    close: "Fermer les options de la partie",
+    nextGame: "Prend effet à la prochaine partie",
+    notApplied: "La modification n’a pas été appliquée. Réessayez depuis Partie.",
   },
   turn: {
     start: "Démarrer",

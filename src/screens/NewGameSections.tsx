@@ -1,4 +1,4 @@
-import type { ComponentProps, ReactNode } from "react"
+import type { ComponentProps, ComponentType, ReactNode } from "react"
 import type { GestureResponderEvent, TextStyle, ViewStyle } from "react-native"
 import { ScrollView, TouchableOpacity, View } from "react-native"
 
@@ -22,11 +22,13 @@ import { MAX_PLAYER_NAME_LENGTH } from "@/features/game/domain"
 import { FirstPlayerChoice, FreeMulligansChoice } from "@/features/game/FirstPlayerChoice"
 import { GameTabs } from "@/features/game/GameTabs"
 import { gameTypeDetail, type GameTab, type GameType } from "@/features/game/gameTypes"
+import type { LocalGameRepository } from "@/features/game/localPersistence"
 import {
   CLOCK_MODES,
   VARIANT_MIN_SEATS,
   type GameDraft,
   type GameDraftPatch,
+  type GameSetting,
   type GameSetupView,
 } from "@/features/game/newGameDraft"
 import { counterHeading } from "@/features/game/playSystems"
@@ -52,6 +54,11 @@ const LIFE_STEP_OPTIONS = [1, 5, 10, 50, 100, 500, 1000] as const
 
 type MulligansChoice = ComponentProps<typeof FreeMulligansChoice>
 
+/** why: the board's Game sheet wraps each setting to show whether it applies now or next game; setup shows them plain. */
+export type SettingRow = ComponentType<{ setting: GameSetting; children: ReactNode }>
+
+const PlainRow: SettingRow = ({ children }) => children
+
 export function defaultName(index: number) {
   return translate("board:playerNames.default", { number: index + 1 })
 }
@@ -73,6 +80,10 @@ export function GameSetupFields({
   optionsSummary,
   seatNames,
   mulligans,
+  repository,
+  onChessChange,
+  Row = PlainRow,
+  pickTypedOnDone,
   onChooseType,
   onPlayerCount,
   onStartingLife,
@@ -84,85 +95,106 @@ export function GameSetupFields({
   tabs: readonly GameTab[]
   connected: boolean
   lockedSummary?: string
-  optionsSummary: string
+  optionsSummary?: string
   seatNames: readonly string[]
   mulligans?: MulligansChoice
+  repository?: LocalGameRepository
+  onChessChange?: ComponentProps<typeof TurnsChoice>["onChessChange"]
+  Row?: SettingRow
+  pickTypedOnDone?: boolean
   onChooseType: (type: GameType) => void
   onPlayerCount: (count: number) => void
   onStartingLife: (life: number) => void
   onModeChoices: (choices: ModeChoices) => void
-  onOpenOptions: () => void
+  onOpenOptions?: () => void
 }) {
   const { themed } = useAppTheme()
   return (
     <>
-      <GameTabs
-        tabs={tabs}
-        selectedId={typeId}
-        detail={(type) =>
-          gameTypeDetail(
-            type,
-            type.variant ? Math.max(playerCount, VARIANT_MIN_SEATS) : playerCount,
-          )
-        }
-        onChoose={onChooseType}
-      />
+      <Row setting="gameType">
+        <GameTabs
+          tabs={tabs}
+          selectedId={typeId}
+          detail={(type) =>
+            gameTypeDetail(
+              type,
+              type.variant ? Math.max(playerCount, VARIANT_MIN_SEATS) : playerCount,
+            )
+          }
+          onChoose={onChooseType}
+        />
+      </Row>
 
       {lockedSummary !== undefined ? (
         <Text size="xs" text={lockedSummary} style={themed($summaryText)} />
       ) : (
         <>
-          <OptionGrid
-            testID="player-count"
-            label={connected ? translate("play:newGame.seats") : translate("play:newGame.players")}
-            options={PLAYER_COUNTS}
-            more={treachery ? undefined : MORE_PLAYER_COUNTS}
-            value={playerCount}
-            isDisabled={
-              treachery
-                ? (count) => !isTreacheryPlayerCount(count)
-                : archenemy
-                  ? (count) => count < ARCHENEMY_MIN_SEATS
-                  : teamPlay
-                    ? (count) => !isTeamPlayerCount(teamPlay, count)
-                    : undefined
-            }
-            onSelect={onPlayerCount}
-          />
-          {lifeOptions.length > 0 ? (
+          <Row setting="players">
             <OptionGrid
-              testID="starting-counter"
-              label={twoHeadedGiant ? translate("play:newGame.teamLife") : counterHeading(system)}
-              options={lifeOptions}
-              value={startingLife}
-              custom={startingValueRange(system)}
-              onSelect={onStartingLife}
+              testID="player-count"
+              label={
+                connected ? translate("play:newGame.seats") : translate("play:newGame.players")
+              }
+              options={PLAYER_COUNTS}
+              more={treachery ? undefined : MORE_PLAYER_COUNTS}
+              value={playerCount}
+              isDisabled={
+                treachery
+                  ? (count) => !isTreacheryPlayerCount(count)
+                  : archenemy
+                    ? (count) => count < ARCHENEMY_MIN_SEATS
+                    : teamPlay
+                      ? (count) => !isTeamPlayerCount(teamPlay, count)
+                      : undefined
+              }
+              onSelect={onPlayerCount}
             />
+          </Row>
+          {lifeOptions.length > 0 ? (
+            <Row setting="startingLife">
+              <OptionGrid
+                testID="starting-counter"
+                label={twoHeadedGiant ? translate("play:newGame.teamLife") : counterHeading(system)}
+                options={lifeOptions}
+                value={startingLife}
+                custom={startingValueRange(system)}
+                pickTypedOnDone={pickTypedOnDone}
+                onSelect={onStartingLife}
+              />
+            </Row>
           ) : null}
-          <TurnsChoice />
-          <FirstPlayerChoice system={system} playerCount={playerCount} />
+          <Row setting="turns">
+            <TurnsChoice repository={repository} onChessChange={onChessChange} />
+          </Row>
+          <Row setting="firstPlayer">
+            <FirstPlayerChoice system={system} playerCount={playerCount} repository={repository} />
+          </Row>
           {mulligans ? <FreeMulligansChoice {...mulligans} /> : null}
           {planechaseAvailable ? (
-            <ModeSetupFields
-              choices={modeChoices}
-              archenemy={archenemy}
-              seatNames={seatNames}
-              onChange={onModeChoices}
-            />
+            <Row setting="modes">
+              <ModeSetupFields
+                choices={modeChoices}
+                archenemy={archenemy}
+                seatNames={seatNames}
+                onChange={onModeChoices}
+              />
+            </Row>
           ) : null}
-          <View style={themed($summaryRow)}>
-            <Text size="xs" text={optionsSummary} style={themed($summaryText)} />
-            <Button
-              testID="setup-change-button"
-              tx="play:newGame.moreOptions"
-              accessibilityLabel={formatList([
-                translate("play:newGame.moreOptions"),
-                optionsSummary,
-              ])}
-              style={themed($changeButton)}
-              onPress={onOpenOptions}
-            />
-          </View>
+          {onOpenOptions && optionsSummary !== undefined ? (
+            <View style={themed($summaryRow)}>
+              <Text size="xs" text={optionsSummary} style={themed($summaryText)} />
+              <Button
+                testID="setup-change-button"
+                tx="play:newGame.moreOptions"
+                accessibilityLabel={formatList([
+                  translate("play:newGame.moreOptions"),
+                  optionsSummary,
+                ])}
+                style={themed($changeButton)}
+                onPress={onOpenOptions}
+              />
+            </View>
+          ) : null}
         </>
       )}
     </>
@@ -333,29 +365,23 @@ function DeckPicker({
   )
 }
 
+type SetupOptionsProps = {
+  draft: GameDraft
+  setup: GameSetupView
+  onChange: (patch: GameDraftPatch, setting: GameSetting) => void
+  onToggleMatch: (on: boolean) => void
+  matchOffered: boolean
+  clockOffered: boolean
+  Row?: SettingRow
+}
+
 export function SetupOptionsSheet({
   visible,
   onClose,
   onDismissed,
-  draft,
-  setup,
-  onChange: set,
-  onToggleMatch,
-  matchOffered,
-  clockOffered,
-}: {
-  visible: boolean
-  onClose: () => void
-  onDismissed: () => void
-  draft: GameDraft
-  setup: GameSetupView
-  onChange: (patch: GameDraftPatch) => void
-  onToggleMatch: (on: boolean) => void
-  matchOffered: boolean
-  clockOffered: boolean
-}) {
+  ...options
+}: SetupOptionsProps & { visible: boolean; onClose: () => void; onDismissed: () => void }) {
   const { themed } = useAppTheme()
-  const { matchBestOf } = setup
   return (
     <Sheet
       visible={visible}
@@ -367,7 +393,28 @@ export function SetupOptionsSheet({
         style={themed($sheetScroll)}
         contentContainerStyle={themed([$sheetScrollContent, $sheetSections])}
       >
-        {matchOffered ? (
+        <SetupOptionsFields {...options} />
+      </ScrollView>
+      <Button testID="setup-options-done" tx="common:done" preset="primary" onPress={onClose} />
+    </Sheet>
+  )
+}
+
+export function SetupOptionsFields({
+  draft,
+  setup,
+  onChange: set,
+  onToggleMatch,
+  matchOffered,
+  clockOffered,
+  Row = PlainRow,
+}: SetupOptionsProps) {
+  const { themed } = useAppTheme()
+  const { matchBestOf } = setup
+  return (
+    <>
+      {matchOffered ? (
+        <Row setting="match">
           <View style={themed($section)}>
             <Text tx="play:newGame.match" preset="subheading" accessibilityRole="header" />
             <SegmentedControl
@@ -390,14 +437,19 @@ export function SetupOptionsSheet({
                 }))}
                 selectedId={String(matchBestOf)}
                 onSelect={(value) =>
-                  set({ chosenBestOf: MATCH_BEST_OF.find((bestOf) => String(bestOf) === value) })
+                  set(
+                    { chosenBestOf: MATCH_BEST_OF.find((bestOf) => String(bestOf) === value) },
+                    "match",
+                  )
                 }
               />
             ) : null}
           </View>
-        ) : null}
+        </Row>
+      ) : null}
 
-        {clockOffered ? (
+      {clockOffered ? (
+        <Row setting="clock">
           <View style={themed($section)}>
             <Text tx="play:newGame.clock" preset="subheading" accessibilityRole="header" />
             <SegmentedControl
@@ -407,7 +459,7 @@ export function SetupOptionsSheet({
               selectedId={draft.clockMode}
               onSelect={(value) => {
                 const mode = CLOCK_MODES.find(({ id }) => id === value)?.id
-                if (mode) set({ clockMode: mode })
+                if (mode) set({ clockMode: mode }, "clock")
               }}
             />
             {draft.clockMode === "countdown" ? (
@@ -418,12 +470,14 @@ export function SetupOptionsSheet({
                 min={ROUND_CLOCK_MINUTES.min}
                 max={ROUND_CLOCK_MINUTES.max}
                 longStep={ROUND_CLOCK_MINUTES.step}
-                onChange={(chosenClockMinutes) => set({ chosenClockMinutes })}
+                onChange={(chosenClockMinutes) => set({ chosenClockMinutes }, "clock")}
               />
             ) : null}
           </View>
-        ) : null}
+        </Row>
+      ) : null}
 
+      <Row setting="lifeStep">
         <View style={themed($section)}>
           <SelectField
             testID="life-step"
@@ -436,22 +490,23 @@ export function SetupOptionsSheet({
             }))}
             onSelect={(value) => {
               const next = LIFE_STEP_OPTIONS.find((step) => String(step) === value)
-              if (next) set({ lifeStep: next })
+              if (next) set({ lifeStep: next }, "lifeStep")
             }}
           />
         </View>
+      </Row>
 
+      <Row setting="layout">
         <View style={themed($section)}>
           <Text tx="play:newGame.layout" preset="subheading" accessibilityRole="header" />
           <PlayerLayoutPicker
-            playerCount={draft.playerCount}
+            playerCount={setup.layoutCount}
             value={setup.layout}
-            onChange={(chosenLayout) => set({ chosenLayout })}
+            onChange={(chosenLayout) => set({ chosenLayout }, "layout")}
           />
         </View>
-      </ScrollView>
-      <Button testID="setup-options-done" tx="common:done" preset="primary" onPress={onClose} />
-    </Sheet>
+      </Row>
+    </>
   )
 }
 

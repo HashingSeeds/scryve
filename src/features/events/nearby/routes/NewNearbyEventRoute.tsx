@@ -15,6 +15,7 @@ export default function NewNearbyEventRoute() {
   return (
     <NewEventScreen
       access={NEARBY_ACCESS}
+      nearby
       onBack={() => router.back()}
       onCreate={async (input) => {
         const { manualCodeCandidates } = await createLobbyIdentifiers()

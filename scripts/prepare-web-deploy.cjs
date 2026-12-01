@@ -112,3 +112,15 @@ for (const entry of fs.readdirSync(distDirectory)) {
 fs.cpSync(siteDirectory, distDirectory, { recursive: true })
 fs.cpSync(path.join(process.cwd(), "web"), distDirectory, { recursive: true })
 console.log("Merged the marketing site and web/ Pages files into dist/.")
+
+// Event share pages (functions/events/) read Convex from this file and draw their preview cards in Rubik.
+fs.writeFileSync(
+  path.join(distDirectory, "app-config.json"),
+  JSON.stringify({ convexUrl: productionEnv.EXPO_PUBLIC_CONVEX_URL }),
+)
+fs.mkdirSync(path.join(distDirectory, "fonts"), { recursive: true })
+for (const font of ["Rubik-Regular.ttf", "Rubik-Bold.ttf"])
+  fs.copyFileSync(
+    path.join(process.cwd(), "assets", "fonts", font),
+    path.join(distDirectory, "fonts", font),
+  )

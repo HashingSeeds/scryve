@@ -20,6 +20,8 @@ export interface OptionGridProps {
   testID: string
   isDisabled?: (option: number) => boolean
   custom?: { min: number; max: number }
+  /** why: where each pick replaces the game, a typed value counts only once the field is done, not at every digit. */
+  pickTypedOnDone?: boolean
   more?: readonly number[]
 }
 
@@ -31,6 +33,7 @@ export function OptionGrid({
   testID,
   isDisabled,
   custom,
+  pickTypedOnDone = false,
   more,
 }: OptionGridProps) {
   const {
@@ -53,7 +56,7 @@ export function OptionGrid({
     const digits = text.replace(/\D/g, "").slice(0, String(custom.max).length)
     setDraft(digits)
     const typed = Number(digits)
-    if (digits && typed >= custom.min && typed <= custom.max) pick(typed)
+    if (!pickTypedOnDone && digits && typed >= custom.min && typed <= custom.max) pick(typed)
   }
 
   function finish() {

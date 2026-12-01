@@ -179,6 +179,107 @@ describe("events", () => {
     })
   })
 
+  it("runs an event for a game Scryve doesn't know under the name the organizer typed", async () => {
+    const t = makeConvexTest()
+    const organizer = await signedIn(t, "organizer")
+    const other = { ...swiss, system: "none", format: "", codeCandidates: ["OTHER1"] }
+    await expect(organizer.mutation(api.events.create, other)).rejects.toThrow("Name the game")
+    const { eventId, code } = await organizer.mutation(api.events.create, {
+      ...other,
+      gameName: " One Piece ",
+    })
+    for (const name of ["ana", "ben"])
+      await (await signedIn(t, name)).mutation(api.events.join, { code })
+    await organizer.mutation(api.events.startNextRound, { eventId })
+    const [table] = await tablesOf(t, eventId)
+    await organizer.mutation(api.events.report, {
+      tableId: table.id,
+      result: { kind: "match", gamesWon: [2, 1], gamesDrawn: 0 },
+    })
+    expect(await t.query(api.events.board, { eventId })).toMatchObject({
+      system: "none",
+      gameName: "One Piece",
+    })
+    const standings = await t.query(api.events.standings, { eventId, throughRound: 1 })
+    expect(standings!.map((standing) => standing.points)).toEqual([3, 0])
+  })
+
+  it("runs open play as a sign-up list with no rounds", async () => {
+    const t = makeConvexTest()
+    const organizer = await signedIn(t, "organizer")
+    const { eventId, code } = await organizer.mutation(api.events.create, {
+      ...swiss,
+      structure: "open",
+      bestOf: 1,
+      codeCandidates: ["OPEN01"],
+    })
+    for (const name of ["ana", "ben"])
+      await (await signedIn(t, name)).mutation(api.events.join, { code })
+    await expect(organizer.mutation(api.events.startNextRound, { eventId })).rejects.toThrow(
+      "Open play has no rounds",
+    )
+    await organizer.mutation(api.events.finish, { eventId })
+    await expect(organizer.mutation(api.events.remove, { eventId })).rejects.toThrow(
+      "This event has finished",
+    )
+    expect(await t.query(api.events.board, { eventId })).toMatchObject({
+      structure: "open",
+      plannedRounds: 0,
+      status: "finished",
+      players: [{ name: expect.any(String) }, { name: expect.any(String) }],
+    })
+  })
+
+  it("shares an event page with the details the organizer chose, and only the organizer edits it", async () => {
+    const { t, organizer, eventId, actors } = await setup(["ana"])
+    const details = {
+      eventId,
+      startsAt: Date.UTC(2026, 11, 5, 0, 30),
+      timeZone: "America/Chicago",
+      venue: " Dragon's Lair ",
+      about: "Bring a Modern deck.",
+    }
+    await expect(actors.get("ana")!.mutation(api.events.updatePage, details)).rejects.toThrow(
+      "Only the organizer can do that",
+    )
+    const { timeZone: _, ...withoutZone } = details
+    await expect(organizer.mutation(api.events.updatePage, withoutZone)).rejects.toThrow(
+      "Unknown time zone",
+    )
+    await expect(
+      organizer.mutation(api.events.updatePage, { ...details, startsAt: 1e16 }),
+    ).rejects.toThrow("Choose a start time")
+    const slug = await organizer.mutation(api.events.updatePage, details)
+    expect(await organizer.mutation(api.events.updatePage, { ...withoutZone, about: "" })).toBe(
+      slug,
+    )
+    expect(await t.query(api.events.page, { slug })).toEqual({
+      name: "Friday Modern",
+      game: ["Magic", "Modern"],
+      structure: "Swiss",
+      bestOf: 3,
+      status: "registration",
+      playerCount: 1,
+      startsAt: details.startsAt,
+      timeZone: "America/Chicago",
+      venue: "Dragon's Lair",
+      about: null,
+      coverUrl: null,
+      version: expect.any(Number),
+    })
+    expect(await t.query(api.events.page, { slug: "nope" })).toBeNull()
+  })
+
+  it("refuses a cover that isn't a photo", async () => {
+    const { t, organizer, eventId } = await setup([])
+    const page = await t.run((ctx) =>
+      ctx.storage.store(new Blob(["<html>"], { type: "text/html" })),
+    )
+    await expect(
+      organizer.mutation(api.events.setCover, { eventId, coverId: page }),
+    ).rejects.toThrow("Choose a JPEG or PNG photo")
+  })
+
   it("caps how many unfinished events one organizer runs", async () => {
     const t = makeConvexTest()
     const organizer = await signedIn(t, "organizer")
@@ -269,8 +370,16 @@ describe("events", () => {
     jest.useFakeTimers()
     const { t, organizer, eventId } = await setup(["ana", "ben"])
     await organizer.mutation(api.events.startNextRound, { eventId })
+    const slug = await organizer.mutation(api.events.updatePage, {
+      eventId,
+      startsAt: 0,
+      timeZone: "UTC",
+      venue: "Dragon's Lair",
+      about: "",
+    })
     await deleteAccount(t, "organizer")
     await deleteAccount(t, "ana")
+    expect(await t.query(api.events.page, { slug })).toBeNull()
 
     const rows = await t.run(async (ctx) => ({
       event: await ctx.db.get(eventId),

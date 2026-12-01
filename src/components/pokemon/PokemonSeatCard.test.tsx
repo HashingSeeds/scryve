@@ -496,9 +496,7 @@ describe("PokemonSeatCard", () => {
     expect(screen.getByTestId("pokemon-hp-seat-1")).toHaveTextContent("330")
     expect(screen.queryByTestId("pokemon-damage-seat-1-10")).toBeNull()
     expect(screen.queryByTestId("pokemon-bench-add-seat-1")).toBeNull()
-    fireEvent.press(screen.getByTestId("pokemon-prizes-seat-1"))
-    fireEvent(screen.getByTestId("pokemon-prizes-seat-1"), "keyDown", { key: "ArrowUp" })
-    expect(onChangePrizes).not.toHaveBeenCalled()
+    expect(screen.getByTestId("pokemon-prizes-seat-1")).toBeDisabled()
   })
 
   it("takes a prize on tap and puts one back on a long press", () => {

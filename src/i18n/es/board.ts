@@ -280,6 +280,7 @@ export default {
   },
   endGame: {
     failed: "No se pudo terminar esta partida.",
+    nextFailed: "No se pudo iniciar la siguiente partida",
     cancel: "Seguir con la partida",
     title: "¿Quién ganó?",
     beforeNewTitle: "¿Terminar la partida actual?",
@@ -631,7 +632,8 @@ export default {
     newGame: "Empezar partida nueva",
     join: "Unirse a una partida",
     host: "Crear partida conectada",
-    close: "Cerrar opciones de la partida",
+    nextGame: "Se aplica en la próxima partida",
+    notApplied: "El cambio no se aplicó. Inténtalo de nuevo desde Partida.",
   },
   turn: {
     start: "Iniciar",
