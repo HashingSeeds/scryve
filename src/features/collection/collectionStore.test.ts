@@ -2,7 +2,9 @@ import { localCardDb } from "@/storage/localDb"
 
 import {
   addCollectionCard,
+  buildDeck,
   createBinder,
+  deckPlace,
   deleteBinder,
   deleteBinderKeepingCards,
   listBinders,
@@ -78,6 +80,30 @@ describe("collectionStore", () => {
 
     expect(listCollectionEntries({ game: "mtg" })).toEqual([
       expect.objectContaining({ id: unsorted.id, quantity: 3 }),
+    ])
+  })
+
+  it("builds a deck from some copies of a stack, then takes it apart into a binder", () => {
+    const binder = createBinder({ kind: "binder", name: "Trade binder", game: "mtg" })
+    const stack = addCollectionCard({ ...solRing, quantity: 3, binderId: binder.id })
+    const deck = { deckKey: "deck-1", name: "Atraxa", game: "mtg" }
+
+    buildDeck(deck, [{ id: stack.id, quantity: 1 }], 300)
+
+    expect(deckPlace("deck-1")).toMatchObject({ kind: "deck", name: "Atraxa", game: "mtg" })
+    expect(listCollectionEntries({ binderId: binder.id })).toEqual([
+      expect.objectContaining({ id: stack.id, quantity: 2 }),
+    ])
+    expect(listCollectionEntries({ binderId: "deck-1" })).toEqual([
+      expect.objectContaining({ printingId: "fdn-259", quantity: 1 }),
+    ])
+    expect(ownedQuantitiesByCardId("mtg", ["oracle-sol"])).toEqual(new Map([["oracle-sol", 3]]))
+
+    deleteBinderKeepingCards("deck-1", binder.id)
+
+    expect(deckPlace("deck-1")).toBeUndefined()
+    expect(listCollectionEntries({ game: "mtg" })).toEqual([
+      expect.objectContaining({ id: stack.id, quantity: 3 }),
     ])
   })
 })

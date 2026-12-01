@@ -21,7 +21,12 @@ import { radius } from "@/theme/radius"
 import type { ThemedStyle } from "@/theme/types"
 
 import { lookupPrintingPrice, normalizePrintingName } from "./catalogSync"
-import { addCollectionCard, listCollectionEntries, updateCollectionEntry } from "./collectionStore"
+import {
+  addCollectionCard,
+  listBinders,
+  listCollectionEntries,
+  updateCollectionEntry,
+} from "./collectionStore"
 import { PrintingPickerSheet } from "./PrintingPickerSheet"
 import type { CardCondition, CardFinish } from "../../../convex/lib/cardPricing"
 import { DEFAULT_DECK_GAME } from "../../../convex/lib/deckGames"
@@ -201,7 +206,13 @@ export function TradeCalculatorModal({
   }
 
   function commitTrade() {
-    const gameEntries = listCollectionEntries({ game })
+    const builtDecks = new Set(listBinders("deck").map((binder) => binder.id))
+    const inDeck = (binderId: string | undefined) =>
+      binderId !== undefined && builtDecks.has(binderId)
+    // why: a copy in a built deck is in use, so a trade gives loose copies first.
+    const gameEntries = listCollectionEntries({ game }).sort(
+      (a, b) => Number(inDeck(a.binderId)) - Number(inDeck(b.binderId)),
+    )
     const remainingByEntryId = new Map<string, number>()
 
     for (const item of giveItems) {
