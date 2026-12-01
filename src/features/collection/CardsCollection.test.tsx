@@ -10,6 +10,7 @@ import { CardsCollection } from "./CardsCollection"
 import { syncCatalogPrintingsAndPrices } from "./catalogSync"
 import {
   addCollectionCard,
+  applySyncedRecords,
   createBinder,
   listBinders,
   listCollectionEntries,
@@ -82,6 +83,7 @@ function renderCards(game: "mtg" | "pokemon" = "mtg", scan?: boolean) {
   return render(
     <ThemeProvider initialContext="dark">
       <CardsCollection
+        active
         game={game}
         format="commander"
         back={{ label: "Play", onPress: jest.fn() }}
@@ -172,6 +174,31 @@ it("lists each place with its count, and All cards names where each card is", ()
   fireEvent.press(view.getByTestId("collection-place-all"))
   expect(view.getByText("CMM · #410 · $7.50 · Trade binder")).toBeTruthy()
   expect(view.getByText("CMM · #410 · $2.50 · Unsorted")).toBeTruthy()
+})
+
+it("counts a card whose place another device deleted as Unsorted", () => {
+  addCollectionCard({ ...solRing, quantity: 2, binderId: "deleted-elsewhere" })
+  const view = renderCards()
+
+  expect(within(view.getByTestId("collection-place-unsorted")).getByText("2")).toBeTruthy()
+  fireEvent.press(view.getByTestId("collection-place-unsorted"))
+  expect(view.getByTestId("collection-summary").props.children).toMatch(/^2 cards/)
+})
+
+it("shows an open place another device deleted as Unsorted, with its cards", () => {
+  const binder = createBinder({ kind: "binder", name: "Trade binder", game: "mtg" })
+  addCollectionCard({ ...solRing, binderId: binder.id })
+  const view = renderCards()
+  fireEvent.press(view.getByTestId(`collection-place-${binder.id}`))
+
+  act(() => {
+    applySyncedRecords("scope-a", [
+      { type: "binder", ...binder, revision: 2, deletedAt: Date.now(), updatedAt: Date.now() },
+    ])
+  })
+
+  expect(view.getByText("Unsorted")).toBeTruthy()
+  expect(view.getByTestId("collection-summary").props.children).toMatch(/^1 card/)
 })
 
 it("moves selected cards to a new place", () => {
@@ -309,6 +336,22 @@ it("scans into the open place, switches places from the scanner, and remembers t
   fireEvent.press(view.getByTestId("card-search-back"))
   fireEvent.press(view.getByTestId("collection-scan-button"))
   expect(view.getByTestId("card-scanner-title").props.children).toBe("Scan into Unsorted")
+})
+
+it("scans into Unsorted once another device deletes the place being scanned into", () => {
+  const binder = createBinder({ kind: "binder", name: "Trade binder", game: "mtg" })
+  const view = renderCards()
+  fireEvent.press(view.getByTestId(`collection-place-${binder.id}`))
+  fireEvent.press(view.getByTestId("collection-scan-button"))
+
+  act(() => {
+    applySyncedRecords("scope-a", [
+      { type: "binder", ...binder, revision: 2, deletedAt: Date.now(), updatedAt: Date.now() },
+    ])
+  })
+  expect(view.getByTestId("card-scanner-title").props.children).toBe("Scan into Unsorted")
+  fireEvent.press(view.getByTestId("card-scanner-scan"))
+  expect(listCollectionEntries({ binderId: null })).toHaveLength(1)
 })
 
 it("shows only the open game's places", () => {

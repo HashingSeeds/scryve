@@ -3,6 +3,7 @@ import { ConvexError, v, type Infer } from "convex/values"
 
 import { requireUser } from "./auth"
 import { hasFeature, PREMIUM_FEATURES } from "./entitlements"
+import { syncRecordFits } from "./syncLimits"
 import { components } from "../_generated/api"
 import type { Doc } from "../_generated/dataModel"
 import type { MutationCtx, QueryCtx } from "../_generated/server"
@@ -11,9 +12,6 @@ import type { MutationCtx, QueryCtx } from "../_generated/server"
 export const MAX_SYNC_BATCH = 500
 // why: an abuse guard against unbounded storage, not a product cap. Counts records that are not deleted.
 export const MAX_SYNC_RECORDS = 100_000
-const MAX_SYNC_ID_LENGTH = 128
-// why: a real entry's text is a few hundred characters; this bounds bytes, which the row rate limit cannot.
-const MAX_RECORD_TEXT = 4096
 
 const recordFields = {
   id: v.string(),
@@ -102,20 +100,11 @@ function invalidBatch(message: string) {
   return new ConvexError({ code: "invalid_sync_batch", message })
 }
 
-// why: unique ids let push decide every record before writing any, and a NaN or Infinity time would win or lose every later write.
+// why: unique ids let push decide every record before writing any.
 export function assertSyncBatch(records: readonly SyncRecord[]) {
   if (records.length < 1 || records.length > MAX_SYNC_BATCH)
     throw invalidBatch(`Send 1–${MAX_SYNC_BATCH} records per batch`)
   const keys = new Set(records.map((record) => `${record.type}:${record.id}`))
   if (keys.size !== records.length) throw invalidBatch("A batch may hold each record once")
-  for (const record of records) {
-    const text = Object.values(record).reduce<number>(
-      (sum, value) => sum + (typeof value === "string" ? value.length : 0),
-      0,
-    )
-    if (record.id.length < 1 || record.id.length > MAX_SYNC_ID_LENGTH || text > MAX_RECORD_TEXT)
-      throw invalidBatch("A synced record is too large")
-    if (Object.values(record).some((value) => typeof value === "number" && !Number.isFinite(value)))
-      throw invalidBatch("A synced record has an invalid number")
-  }
+  if (!records.every(syncRecordFits)) throw invalidBatch("A synced record is too large or invalid")
 }

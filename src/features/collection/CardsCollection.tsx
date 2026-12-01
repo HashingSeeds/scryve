@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react"
+import { useCallback, useMemo, useRef, useState } from "react"
 import type { TextStyle, ViewStyle } from "react-native"
 import { TouchableOpacity, View } from "react-native"
 import * as Clipboard from "expo-clipboard"
@@ -28,6 +28,7 @@ import { LocalGameRepository } from "@/features/game/localPersistence"
 import { playSystemShortLabel, type PlaySystemId } from "@/features/game/playSystems"
 import { VISIBLE_SYSTEM_IDS } from "@/features/game/systemVisibility"
 import type { BackAction } from "@/features/game/useBackToBoard"
+import type { TxKeyPath } from "@/i18n"
 import { formatCurrency, joinParts } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
 import { catalogDb } from "@/storage/catalogDb"
@@ -41,6 +42,7 @@ import {
   useCatalogSync,
   valueCollectionEntries,
 } from "./catalogSync"
+import { CollectionClaimPrompt } from "./CollectionClaimPrompt"
 import { CollectionEntryRow, entryDetail } from "./CollectionEntryRow"
 import { exportCollectionCsv, importCollectionText } from "./collectionImportExport"
 import {
@@ -58,6 +60,7 @@ import {
   type StoredBinder,
   type StoredCollectionEntry,
 } from "./collectionStore"
+import { type CollectionSyncStatus, useCollectionSyncStatus } from "./collectionSync"
 import { PrintingPickerSheet } from "./PrintingPickerSheet"
 import { addScannedCopy, changeScannedCopy } from "./scannedCopies"
 import { TradeCalculatorModal } from "./TradeCalculatorModal"
@@ -72,6 +75,12 @@ const SORTS = [
 ] as const satisfies readonly { id: SortMode; tx: string }[]
 
 const SCAN_INTO_KEY = "scryve.collection.scanInto.v1"
+
+const COLLECTION_SYNC_TEXT = {
+  syncing: "decks:collection.syncingCollection",
+  failed: "decks:collection.collectionSyncFailed",
+  limit: "decks:collection.collectionSyncFull",
+} as const satisfies Record<NonNullable<CollectionSyncStatus>, TxKeyPath>
 
 type Opened = { kind: "all" } | { kind: "place"; binderId: string | undefined }
 type Menu =
@@ -89,6 +98,7 @@ export function CardsCollection({
   onGameChange,
   onOpenRules,
   scan,
+  active,
 }: {
   game: PlaySystemId
   format: string
@@ -97,11 +107,14 @@ export function CardsCollection({
   onOpenRules?: (options?: { query?: string; rule?: string }) => void
   /** why: the board search's Scan a card opens the collection straight into the scanner. */
   scan?: boolean
+  /** why: the Cards tab stays mounted behind Decks and other screens, and the collection prompt is a native modal that would show over them. */
+  active: boolean
 }) {
   const { themed, theme } = useAppTheme()
   const [deviceId] = useState(() => new LocalGameRepository().getDeviceId())
   const liveRevision = useCollectionRevision()
   const sync = useCatalogSync(game, true)
+  const collectionSync = useCollectionSyncStatus()
 
   const [view, setView] = useState<Opened>()
   const [selection, setSelection] = useState<ReadonlySet<string>>()
@@ -137,9 +150,24 @@ export function CardsCollection({
     places.find((binder) => binder.id === binderId)?.name ?? translate("decks:collection.unsorted")
   const isDeck = (binderId: string | undefined) =>
     places.some((binder) => binder.id === binderId && binder.kind === "deck")
-  const openPlace = view?.kind === "place" ? view : undefined
+  // why: another device can delete a place while this one still has cards in it; those cards show as Unsorted.
+  const placeOf = useCallback(
+    (entry: Pick<StoredCollectionEntry, "binderId">) =>
+      places.some((binder) => binder.id === entry.binderId) ? entry.binderId : undefined,
+    [places],
+  )
+  const openPlace = useMemo(
+    () => (view?.kind === "place" ? { kind: view.kind, binderId: placeOf(view) } : undefined),
+    [view, placeOf],
+  )
   const openBinder = places.find((binder) => binder.id === openPlace?.binderId)
-  const into = places.find((binder) => binder.id === savedInto)
+  // why: the list freezes while scanning, but another device can delete the place being scanned into; scans then go to Unsorted.
+  const into = useMemo(() => {
+    void liveRevision
+    return listBinders().find(
+      (binder) => binder.id === savedInto && (!binder.game || binder.game === game),
+    )
+  }, [liveRevision, savedInto, game])
 
   const allValued = useMemo(() => {
     void revision
@@ -150,17 +178,18 @@ export function CardsCollection({
   const placeTotals = useMemo(() => {
     const totals = new Map<string | undefined, { cards: number; retailCents: number }>()
     for (const { entry, retailCents } of allValued) {
-      const total = totals.get(entry.binderId) ?? { cards: 0, retailCents: 0 }
+      const place = placeOf(entry)
+      const total = totals.get(place) ?? { cards: 0, retailCents: 0 }
       total.cards += entry.quantity
       total.retailCents += retailCents * entry.quantity
-      totals.set(entry.binderId, total)
+      totals.set(place, total)
     }
     return totals
-  }, [allValued])
+  }, [allValued, placeOf])
 
   const entries = useMemo(() => {
     const items = openPlace
-      ? allValued.filter(({ entry }) => entry.binderId === openPlace.binderId)
+      ? allValued.filter(({ entry }) => placeOf(entry) === openPlace.binderId)
       : [...allValued]
     if (sort === "name") return items.sort((a, b) => a.entry.name.localeCompare(b.entry.name))
     if (sort === "recent") return items.sort((a, b) => b.entry.updatedAt - a.entry.updatedAt)
@@ -177,7 +206,7 @@ export function CardsCollection({
         b.retailCents * b.entry.quantity - a.retailCents * a.entry.quantity ||
         a.entry.name.localeCompare(b.entry.name),
     )
-  }, [allValued, openPlace, sort])
+  }, [allValued, openPlace, placeOf, sort])
 
   const totals = useMemo(() => {
     let cards = 0
@@ -421,7 +450,7 @@ export function CardsCollection({
         testID="collection-place-all"
         name={translate("decks:collection.allCards")}
         detail={
-          totals.buylistCents > 0 || sync.syncing
+          totals.buylistCents > 0 || sync.syncing || collectionSync
             ? joinParts([
                 totals.buylistCents > 0
                   ? translate("decks:collection.buylistTotal", {
@@ -429,6 +458,7 @@ export function CardsCollection({
                     })
                   : "",
                 sync.syncing ? translate("decks:collection.syncingPrices") : "",
+                collectionSync ? translate(COLLECTION_SYNC_TEXT[collectionSync]) : "",
               ])
             : undefined
         }
@@ -541,6 +571,7 @@ export function CardsCollection({
 
   return (
     <View style={$flex1}>
+      {active && !scanning ? <CollectionClaimPrompt /> : null}
       <CardSearch
         key={view ? (openPlace ? `place-${openPlace.binderId ?? ""}` : "all") : "places"}
         game={game}
