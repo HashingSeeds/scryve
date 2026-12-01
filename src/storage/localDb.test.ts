@@ -1,7 +1,25 @@
+import { openDatabaseSync } from "expo-sqlite"
+
 import { storage } from "@/utils/storage"
 
 import { cardKvStorage } from "./cardStorage"
 import { localCardDb, resetLocalCardDbConnection } from "./localDb"
+
+const solRing = {
+  id: "entry-1",
+  game: "mtg",
+  cardId: "ora-sol",
+  printingId: "cmm-410",
+  name: "Sol Ring",
+  setCode: "cmm",
+  collectorNumber: "410",
+  finish: "nonfoil",
+  condition: "NM",
+  language: "en",
+  quantity: 2,
+  createdAt: 1,
+  updatedAt: 1,
+}
 
 describe("local SQLite card database", () => {
   beforeEach(() => {
@@ -76,24 +94,25 @@ describe("local SQLite card database", () => {
     expect(localCardDb.getKv("persisted")).toBe("value")
   })
 
+  it("turns scan sessions into binders on upgrade, keeping their cards", () => {
+    localCardDb.upsertCollectionEntry({ ...solRing, binderId: "session-1" })
+    const raw = openDatabaseSync("scryve-cards.db")
+    raw.runSync(
+      "INSERT INTO binders (id, kind, name, created_at, updated_at) VALUES (?, 'scan_session', ?, 1, 1)",
+      ["session-1", "Scan Nov 30"],
+    )
+    raw.execSync("PRAGMA user_version = 2")
+    resetLocalCardDbConnection()
+
+    expect(localCardDb.listBinders("binder")).toEqual([
+      expect.objectContaining({ id: "session-1", name: "Scan Nov 30" }),
+    ])
+    expect(localCardDb.listCollectionEntries({ binderId: "session-1" })).toHaveLength(1)
+  })
+
   it("reads one collection entry by id and hides it once deleted", () => {
-    const entry = {
-      id: "entry-1",
-      game: "mtg",
-      cardId: "ora-sol",
-      printingId: "cmm-410",
-      name: "Sol Ring",
-      setCode: "cmm",
-      collectorNumber: "410",
-      finish: "nonfoil",
-      condition: "NM",
-      language: "en",
-      quantity: 2,
-      createdAt: 1,
-      updatedAt: 1,
-    }
-    localCardDb.upsertCollectionEntry(entry)
-    expect(localCardDb.getCollectionEntry("entry-1")).toEqual(entry)
+    localCardDb.upsertCollectionEntry(solRing)
+    expect(localCardDb.getCollectionEntry("entry-1")).toEqual(solRing)
     localCardDb.deleteCollectionEntry("entry-1", 2)
     expect(localCardDb.getCollectionEntry("entry-1")).toBeUndefined()
   })

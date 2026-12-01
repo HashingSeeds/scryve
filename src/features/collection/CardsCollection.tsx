@@ -1,15 +1,17 @@
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useMemo, useRef, useState } from "react"
 import type { TextStyle, ViewStyle } from "react-native"
 import { TouchableOpacity, View } from "react-native"
 import * as Clipboard from "expo-clipboard"
+import { useMMKVString } from "react-native-mmkv"
 
 import { Button } from "@/components/Button"
 import { DeckActionsSheet, type DeckAction } from "@/components/DeckActionsSheet"
 import { DialogCard } from "@/components/DialogCard"
 import { HeaderIcon } from "@/components/Header"
 import { Icon } from "@/components/Icon"
-import { Tabs } from "@/components/Tabs"
+import { SectionHeader, TrailingNumber } from "@/components/NumberLane"
 import { Text } from "@/components/Text"
+import { TextAction } from "@/components/TextAction"
 import { TextField } from "@/components/TextField"
 import { CardScanner, type ScannedPrintingPayload } from "@/features/decks/CardScanner"
 import {
@@ -23,11 +25,12 @@ import { playSystemShortLabel, type PlaySystemId } from "@/features/game/playSys
 import { VISIBLE_SYSTEM_IDS } from "@/features/game/systemVisibility"
 import type { BackAction } from "@/features/game/useBackToBoard"
 import { formatCurrency, joinParts } from "@/i18n/format"
-import { translate, translateForStorage } from "@/i18n/translate"
+import { translate } from "@/i18n/translate"
 import { catalogDb } from "@/storage/catalogDb"
 import { localCardDb } from "@/storage/localDb"
 import { useAppTheme } from "@/theme/context"
 import type { ThemedStyle } from "@/theme/types"
+import { storage } from "@/utils/storage"
 
 import {
   lookupPrintingPrice,
@@ -35,7 +38,7 @@ import {
   useCatalogSync,
   valueCollectionEntries,
 } from "./catalogSync"
-import { CollectionEntryRow } from "./CollectionEntryRow"
+import { CollectionEntryRow, entryDetail } from "./CollectionEntryRow"
 import { exportCollectionCsv, importCollectionText } from "./collectionImportExport"
 import {
   addCollectionCard,
@@ -44,7 +47,8 @@ import {
   getCollectionEntry,
   listBinders,
   listCollectionEntries,
-  moveBinderEntries,
+  moveCollectionEntries,
+  renameBinder,
   updateCollectionEntry,
   useCollectionRevision,
   valuedCollection,
@@ -63,10 +67,16 @@ const SORTS = [
   { id: "recent", tx: "decks:collection.sortRecent" },
 ] as const satisfies readonly { id: SortMode; tx: string }[]
 
-const ALL = "all"
+const SCAN_INTO_KEY = "scryve.collection.scanInto.v1"
 
-type Menu = { kind: "sort" } | { kind: "game" } | { kind: "actions"; openFilters?: () => void }
-type Dialog = "newBinder" | "importExport" | "move"
+type Opened = { kind: "all" } | { kind: "place"; binderId: string | undefined }
+type Menu =
+  | { kind: "sort" }
+  | { kind: "game" }
+  | { kind: "actions"; openFilters?: () => void }
+  | { kind: "move"; ids: readonly string[] }
+type Dialog =
+  { kind: "name"; binder?: StoredBinder; moveIds?: readonly string[] } | { kind: "importExport" }
 
 export function CardsCollection({
   game,
@@ -81,7 +91,7 @@ export function CardsCollection({
   back: BackAction
   onGameChange: (game: PlaySystemId) => void
   onOpenRules?: (options?: { query?: string; rule?: string }) => void
-  /** why: the board search's Scan a card opens the collection straight into a new scan. */
+  /** why: the board search's Scan a card opens the collection straight into the scanner. */
   scan?: boolean
 }) {
   const { themed, theme } = useAppTheme()
@@ -89,34 +99,43 @@ export function CardsCollection({
   const liveRevision = useCollectionRevision()
   const sync = useCatalogSync(game, true)
 
-  const [selectedScope, setSelectedScope] = useState<string>(ALL)
+  const [view, setView] = useState<Opened>()
+  const [selection, setSelection] = useState<ReadonlySet<string>>()
   const [sort, setSort] = useState<SortMode>("value")
   const [menu, setMenu] = useState<Menu>()
-  const afterMenu = useRef<() => void>(undefined)
+  const afterSheet = useRef<() => void>(undefined)
   const [dialog, setDialog] = useState<Dialog>()
-  const [newBinderName, setNewBinderName] = useState("")
+  const [placeName, setPlaceName] = useState("")
   const [importText, setImportText] = useState("")
   const [importMessage, setImportMessage] = useState<string>()
   const [tradeOpen, setTradeOpen] = useState(false)
-  const [scanningSession, setScanningSession] = useState<StoredBinder>()
+  const [scanning, setScanning] = useState(Boolean(scan))
+  const [savedInto, setSavedInto] = useMMKVString(SCAN_INTO_KEY, storage)
   const scanEntryIdByScanId = useRef(new Map<number, string>())
   const [editingEntry, setEditingEntry] = useState<StoredCollectionEntry>()
 
   // why: the list stays mounted under the scanner; following each scan's revision re-listed and re-valued the whole collection behind it.
   const [listRevision, setListRevision] = useState(liveRevision)
-  if (!scanningSession && listRevision !== liveRevision) setListRevision(liveRevision)
-  const revision = scanningSession ? listRevision : liveRevision
+  if (!scanning && listRevision !== liveRevision) setListRevision(liveRevision)
+  const revision = scanning ? listRevision : liveRevision
 
-  const scanGame = scanningSession?.game ?? game
-  const nameIndex = useCardNameIndex(scanGame, deviceId, Boolean(scanningSession))
+  const nameIndex = useCardNameIndex(game, deviceId, scanning)
 
-  const scopes = useMemo(() => {
+  const places = useMemo(() => {
     void revision
-    const inGame = (binder: StoredBinder) => !binder.game || binder.game === game
-    return [...listBinders("binder").filter(inGame), ...listBinders("scan_session").filter(inGame)]
+    const here = (kind: "binder" | "deck") =>
+      listBinders(kind)
+        .filter((binder) => !binder.game || binder.game === game)
+        .sort((a, b) => a.createdAt - b.createdAt)
+    return [...here("binder"), ...here("deck")]
   }, [revision, game])
-  const scope = scopes.find((binder) => binder.id === selectedScope)
-  const scopeId = scope?.id ?? ALL
+  const nameOf = (binderId: string | undefined) =>
+    places.find((binder) => binder.id === binderId)?.name ?? translate("decks:collection.unsorted")
+  const isDeck = (binderId: string | undefined) =>
+    places.some((binder) => binder.id === binderId && binder.kind === "deck")
+  const openPlace = view?.kind === "place" ? view : undefined
+  const openBinder = places.find((binder) => binder.id === openPlace?.binderId)
+  const into = places.find((binder) => binder.id === savedInto)
 
   const allValued = useMemo(() => {
     void revision
@@ -124,9 +143,20 @@ export function CardsCollection({
     return valuedCollection(game)
   }, [revision, sync.version, game])
 
+  const placeTotals = useMemo(() => {
+    const totals = new Map<string | undefined, { cards: number; retailCents: number }>()
+    for (const { entry, retailCents } of allValued) {
+      const total = totals.get(entry.binderId) ?? { cards: 0, retailCents: 0 }
+      total.cards += entry.quantity
+      total.retailCents += retailCents * entry.quantity
+      totals.set(entry.binderId, total)
+    }
+    return totals
+  }, [allValued])
+
   const entries = useMemo(() => {
-    const items = scope
-      ? allValued.filter(({ entry }) => entry.binderId === scope.id)
+    const items = openPlace
+      ? allValued.filter(({ entry }) => entry.binderId === openPlace.binderId)
       : [...allValued]
     if (sort === "name") return items.sort((a, b) => a.entry.name.localeCompare(b.entry.name))
     if (sort === "recent") return items.sort((a, b) => b.entry.updatedAt - a.entry.updatedAt)
@@ -143,7 +173,7 @@ export function CardsCollection({
         b.retailCents * b.entry.quantity - a.retailCents * a.entry.quantity ||
         a.entry.name.localeCompare(b.entry.name),
     )
-  }, [allValued, scope, sort])
+  }, [allValued, openPlace, sort])
 
   const totals = useMemo(() => {
     let cards = 0
@@ -157,59 +187,50 @@ export function CardsCollection({
     return { cards, retailCents, buylistCents }
   }, [entries])
 
-  const scanningTotalCents = useMemo(() => {
-    if (!scanningSession) return undefined
+  const scannedTotalCents = useMemo(() => {
+    if (!scanning) return undefined
     void liveRevision
     void sync.version
-    const sessionEntries = listCollectionEntries({ binderId: scanningSession.id })
-    return valueCollectionEntries(scanGame, sessionEntries).totals.retailCents
-  }, [scanningSession, liveRevision, sync.version, scanGame])
+    // why: each scan is one copy, though its entry may hold copies owned before this scan.
+    const scanned = [...scanEntryIdByScanId.current.values()].flatMap((id) => {
+      const entry = getCollectionEntry(id)
+      return entry ? [{ ...entry, quantity: 1 }] : []
+    })
+    return valueCollectionEntries(game, scanned).totals.retailCents
+  }, [scanning, liveRevision, sync.version, game])
+
+  function openView(next: Opened | undefined) {
+    setSelection(undefined)
+    setView(next)
+  }
 
   function closeMenu(then?: () => void) {
-    afterMenu.current = then
+    afterSheet.current = then
     setMenu(undefined)
   }
 
   function openDialog(next: Dialog) {
     setImportMessage(undefined)
+    setPlaceName(next.kind === "name" ? (next.binder?.name ?? "") : "")
     setDialog(next)
   }
 
-  function startNewScanSession() {
-    setScanningSession(
-      createBinder({
-        kind: "scan_session",
-        name: translateForStorage("decks:collection.scanSessionName", { date: new Date() }),
-        game,
-      }),
-    )
+  function startScanning() {
+    if (openPlace) setSavedInto(openPlace.binderId)
+    setScanning(true)
   }
 
-  const scanOnOpen = useRef(scan)
-  useEffect(() => {
-    if (!scanOnOpen.current) return
-    scanOnOpen.current = false
-    startNewScanSession()
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
-
-  function finishScanning(session: StoredBinder) {
+  function finishScanning() {
     scanEntryIdByScanId.current.clear()
-    setScanningSession(undefined)
-    if (listCollectionEntries({ binderId: session.id }).length === 0) {
-      deleteBinderKeepingCards(session.id)
-    } else {
-      setSelectedScope(session.id)
-    }
+    setScanning(false)
   }
 
-  function scanIntoSession(session: StoredBinder, scan: ScannedPrintingPayload) {
-    const sessionGame = session.game ?? game
+  function scanIntoPlace(scan: ScannedPrintingPayload) {
     const printing = scan.printingId
-      ? catalogDb.getPrinting(sessionGame, scan.printingId)
-      : catalogDb.findPrintingsByName(sessionGame, normalizePrintingName(scan.name))[0]
+      ? catalogDb.getPrinting(game, scan.printingId)
+      : catalogDb.findPrintingsByName(game, normalizePrintingName(scan.name))[0]
     const saved = addCollectionCard({
-      game: sessionGame,
+      game,
       cardId: printing?.cardId ?? scan.cardId ?? `name:${normalizePrintingName(scan.name)}`,
       printingId:
         printing?.printingId ?? scan.printingId ?? `scan:${normalizePrintingName(scan.name)}`,
@@ -219,7 +240,7 @@ export function CardsCollection({
       finish: scan.finish,
       condition: scan.condition,
       language: scan.language,
-      binderId: session.id,
+      binderId: into?.id,
       imageUrl: printing?.imageUrl ?? scan.imageUrl,
       smallImageUrl: printing?.smallImageUrl ?? scan.imageUrl,
     })
@@ -227,7 +248,6 @@ export function CardsCollection({
   }
 
   function updateScannedPrinting(
-    session: StoredBinder,
     scanId: number,
     update: {
       name: string
@@ -242,18 +262,16 @@ export function CardsCollection({
     },
   ) {
     const entryId = scanEntryIdByScanId.current.get(scanId)
-    if (!entryId) return false
-    const sessionGame = session.game ?? game
-    const current = getCollectionEntry(entryId)
-    if (!current || current.binderId !== session.id) return false
-    const printing = catalogDb.getPrinting(sessionGame, update.printingId)
+    const current = entryId ? getCollectionEntry(entryId) : undefined
+    if (!current) return false
+    const printing = catalogDb.getPrinting(game, update.printingId)
     const nextCardId = printing?.cardId ?? current.cardId
     let nextId: string | undefined
     localCardDb.transaction(() => {
       if (current.quantity > 1) {
         updateCollectionEntry(current.id, { quantity: current.quantity - 1 })
         const split = addCollectionCard({
-          game: sessionGame,
+          game,
           cardId: nextCardId,
           printingId: update.printingId,
           name: printing?.name ?? update.name,
@@ -263,7 +281,7 @@ export function CardsCollection({
           condition: update.condition,
           language: update.language ?? current.language,
           quantity: 1,
-          binderId: session.id,
+          binderId: current.binderId,
           imageUrl: update.imageUrl ?? printing?.imageUrl ?? current.imageUrl,
           smallImageUrl: update.smallImageUrl ?? printing?.smallImageUrl ?? current.smallImageUrl,
         })
@@ -308,17 +326,25 @@ export function CardsCollection({
       name: printing?.name ?? card.name,
       setCode: printing?.setCode ?? card.setCode ?? "",
       collectorNumber: printing?.collectorNumber ?? card.collectorNumber ?? "",
-      binderId: scope?.id,
+      binderId: openPlace?.binderId,
       imageUrl: printing?.imageUrl ?? card.imageUrl,
       smallImageUrl: printing?.smallImageUrl ?? card.smallImageUrl,
     })
   }
 
-  function moveSession(session: StoredBinder, target: StoredBinder | undefined) {
-    moveBinderEntries(session.id, target?.id)
-    deleteBinderKeepingCards(session.id)
-    setSelectedScope(target?.id ?? ALL)
-    setDialog(undefined)
+  function moveTo(ids: readonly string[], binderId: string | undefined) {
+    moveCollectionEntries(ids, binderId)
+    setSelection(undefined)
+  }
+
+  function placeActions(id: string, pick: (binderId: string | undefined) => void): DeckAction[] {
+    return [undefined, ...places.map((binder) => binder.id)].map((binderId) => ({
+      id: `${id}-${binderId ?? "unsorted"}`,
+      label: nameOf(binderId),
+      detail: translate("decks:cardCount", { count: placeTotals.get(binderId)?.cards ?? 0 }),
+      section: isDeck(binderId) ? translate("decks:collection.builtDecks") : undefined,
+      onPress: () => pick(binderId),
+    }))
   }
 
   const sortLabel = translate(SORTS.find((option) => option.id === sort)?.tx ?? SORTS[0].tx)
@@ -337,13 +363,17 @@ export function CardsCollection({
     selected: id === game,
     onPress: () => closeMenu(() => onGameChange(id)),
   }))
-  const scopeActions = (openFilters?: () => void): DeckAction[] => [
-    {
-      id: "game",
-      label: translate("decks:shelf.system"),
-      detail: playSystemShortLabel(game),
-      onPress: () => closeMenu(() => setMenu({ kind: "game" })),
-    },
+  const collectionActions = (openFilters?: () => void): DeckAction[] => [
+    ...(view
+      ? []
+      : [
+          {
+            id: "game",
+            label: translate("decks:shelf.system"),
+            detail: playSystemShortLabel(game),
+            onPress: () => closeMenu(() => setMenu({ kind: "game" })),
+          },
+        ]),
     ...(openFilters
       ? [
           {
@@ -356,42 +386,144 @@ export function CardsCollection({
     {
       id: "import-export",
       label: translate("decks:collection.importExport"),
-      onPress: () => closeMenu(() => openDialog("importExport")),
-    },
-    {
-      id: "new-binder",
-      label: translate("decks:collection.newBinder"),
-      onPress: () => closeMenu(() => openDialog("newBinder")),
+      onPress: () => closeMenu(() => openDialog({ kind: "importExport" })),
     },
     {
       id: "trade",
       label: translate("decks:collection.trade"),
       onPress: () => closeMenu(() => setTradeOpen(true)),
     },
-    ...(scope?.kind === "scan_session" && entries.length > 0
+    ...(openBinder
       ? [
+          ...(openBinder.kind === "deck"
+            ? []
+            : [
+                {
+                  id: "rename-place",
+                  label: translate("decks:collection.renamePlace"),
+                  onPress: () => closeMenu(() => openDialog({ kind: "name", binder: openBinder })),
+                },
+              ]),
           {
-            id: "move",
-            label: translate("decks:collection.moveToBinder"),
-            onPress: () => closeMenu(() => openDialog("move")),
-          },
-        ]
-      : []),
-    ...(scope
-      ? [
-          {
-            id: "delete-binder",
-            label: translate("decks:collection.deleteBinder"),
+            id: "delete-place",
+            label: translate("decks:collection.deletePlace"),
+            detail: translate("decks:collection.deletePlaceDetail"),
             destructive: true,
             onPress: () =>
               closeMenu(() => {
-                deleteBinderKeepingCards(scope.id)
-                setSelectedScope(ALL)
+                deleteBinderKeepingCards(openBinder.id)
+                openView(undefined)
               }),
           },
         ]
       : []),
   ]
+  const moveActions = (ids: readonly string[]): DeckAction[] => [
+    ...placeActions("move", (binderId) => closeMenu(() => moveTo(ids, binderId))),
+    {
+      id: "move-new",
+      label: translate("decks:collection.newPlace"),
+      onPress: () => closeMenu(() => openDialog({ kind: "name", moveIds: ids })),
+    },
+  ]
+
+  const placeRow = (binderId: string | undefined) => {
+    const total = placeTotals.get(binderId)
+    return (
+      <PlaceRow
+        key={binderId ?? "unsorted"}
+        testID={`collection-place-${binderId ?? "unsorted"}`}
+        name={nameOf(binderId)}
+        cards={total?.cards ?? 0}
+        retailCents={total?.retailCents ?? 0}
+        onPress={() => openView({ kind: "place", binderId })}
+      />
+    )
+  }
+
+  const selected = selection ?? new Set<string>()
+  const summary = view ? (
+    <>
+      <View style={themed($summary)}>
+        <View style={$flex1}>
+          <Text
+            preset="subheading"
+            numberOfLines={1}
+            text={openPlace ? nameOf(openPlace.binderId) : translate("decks:collection.allCards")}
+          />
+          <Text
+            testID="collection-summary"
+            size="sm"
+            tone="dim"
+            numberOfLines={1}
+            text={joinParts([
+              translate("decks:cardCount", { count: totals.cards }),
+              formatCurrency(totals.retailCents, "USD"),
+              totals.buylistCents > 0
+                ? translate("decks:collection.buylistTotal", {
+                    total: formatCurrency(totals.buylistCents, "USD"),
+                  })
+                : "",
+              sync.syncing ? translate("decks:collection.syncingPrices") : "",
+            ])}
+          />
+        </View>
+        {entries.length > 0 ? (
+          <TextAction
+            testID="collection-select"
+            tx={selection ? "common:cancel" : "decks:collection.select"}
+            onPress={() => setSelection(selection ? undefined : new Set())}
+          />
+        ) : null}
+      </View>
+      {entries.length === 0 ? (
+        <Text size="sm" tone="dim" tx="decks:collection.emptyCollection" />
+      ) : null}
+    </>
+  ) : (
+    <>
+      <PlaceRow
+        testID="collection-place-all"
+        name={translate("decks:collection.allCards")}
+        detail={
+          totals.buylistCents > 0 || sync.syncing
+            ? joinParts([
+                totals.buylistCents > 0
+                  ? translate("decks:collection.buylistTotal", {
+                      total: formatCurrency(totals.buylistCents, "USD"),
+                    })
+                  : "",
+                sync.syncing ? translate("decks:collection.syncingPrices") : "",
+              ])
+            : undefined
+        }
+        cards={totals.cards}
+        retailCents={totals.retailCents}
+        onPress={() => openView({ kind: "all" })}
+      />
+      <SectionHeader
+        label={translate("decks:collection.places")}
+        style={themed($placesHeader)}
+        action={
+          <TextAction
+            testID="collection-new-place"
+            tx="decks:collection.addPlace"
+            accessibilityLabel={translate("decks:collection.newPlace")}
+            onPress={() => openDialog({ kind: "name" })}
+          />
+        }
+      />
+      {placeRow(undefined)}
+      {places.filter((binder) => binder.kind === "binder").map((binder) => placeRow(binder.id))}
+      {places.some((binder) => binder.kind === "deck") ? (
+        <SectionHeader
+          label={translate("decks:collection.builtDecks")}
+          style={themed($placesHeader)}
+        />
+      ) : null}
+      {places.filter((binder) => binder.kind === "deck").map((binder) => placeRow(binder.id))}
+    </>
+  )
 
   const layer: CardSearchCollection = {
     priceOrder: sort === "value" ? "desc" : sort === "valueLow" ? "asc" : undefined,
@@ -400,8 +532,8 @@ export function CardsCollection({
         <HeaderIcon
           testID="collection-scan-button"
           icon="camera"
-          label={translate("decks:collection.newScanSession")}
-          onPress={startNewScanSession}
+          label={translate("decks:cardSearch.scanLabel")}
+          onPress={startScanning}
         />
         <HeaderIcon
           testID="collection-actions-button"
@@ -423,69 +555,22 @@ export function CardsCollection({
         <Icon icon="chevronDown" size={14} color={theme.colors.textDim} />
       </TouchableOpacity>
     ),
-    scopes: (
-      <Tabs
-        testID="collection-scopes"
-        accessibilityLabel={translate("decks:collection.binders")}
-        tabs={[
-          { id: ALL, label: translate("decks:collection.allCards") },
-          ...scopes.map((binder) => ({ id: binder.id, label: binder.name })),
-        ]}
-        selectedId={scopeId}
-        onSelect={setSelectedScope}
-        scrolls
-      />
-    ),
-    summary: (
-      <>
-        <View style={themed($summary)}>
-          <View style={$summaryCopy}>
-            <Text
-              testID="collection-summary"
-              weight="bold"
-              numberOfLines={1}
-              text={joinParts([
-                translate("decks:cardCount", { count: totals.cards }),
-                formatCurrency(totals.retailCents, "USD"),
-              ])}
-            />
-            {totals.buylistCents > 0 || sync.syncing ? (
-              <Text
-                size="meta"
-                tone="dim"
-                numberOfLines={1}
-                text={joinParts([
-                  totals.buylistCents > 0
-                    ? translate("decks:collection.buylistTotal", {
-                        total: formatCurrency(totals.buylistCents, "USD"),
-                      })
-                    : "",
-                  sync.syncing ? translate("decks:collection.syncingPrices") : "",
-                ])}
-              />
-            ) : null}
-          </View>
-          {scope?.kind === "scan_session" ? (
-            <Button
-              testID="collection-scan-more"
-              preset="primary"
-              tx="decks:collection.scanMore"
-              style={$scanMore}
-              onPress={() => setScanningSession(scope)}
-            />
-          ) : null}
-        </View>
-        {entries.length === 0 ? (
-          <Text size="sm" tone="dim" tx="decks:collection.emptyCollection" />
-        ) : null}
-      </>
-    ),
+    summary,
     entries,
+    entriesOnSearch: !view,
+    rowState: selection,
     renderEntry: ({ entry, retailCents }) => (
       <CollectionEntryRow
         entry={entry}
         retailCents={retailCents * entry.quantity}
-        onEdit={() => setEditingEntry(entry)}
+        place={openPlace ? undefined : nameOf(entry.binderId)}
+        selected={selection ? selection.has(entry.id) : undefined}
+        onPress={() => {
+          if (!selection) return setEditingEntry(entry)
+          const next = new Set(selection)
+          if (!next.delete(entry.id)) next.add(entry.id)
+          setSelection(next)
+        }}
       />
     ),
     catalogDetail: (card) => {
@@ -515,18 +600,42 @@ export function CardsCollection({
     ),
   }
 
+  const editingCopies = editingEntry
+    ? listCollectionEntries({ game: editingEntry.game, cardId: editingEntry.cardId })
+    : []
+
   return (
-    <>
+    <View style={$flex1}>
       <CardSearch
+        key={view ? (openPlace ? `place-${openPlace.binderId ?? ""}` : "all") : "places"}
         game={game}
         format={format}
         presentation="screen"
-        back={back}
+        back={
+          view
+            ? {
+                label: translate("decks:cardSearch.lookupTitle"),
+                onPress: () => openView(undefined),
+              }
+            : back
+        }
         collection={layer}
         onGameChange={onGameChange}
         onOpenRules={onOpenRules}
         onClose={back.onPress}
       />
+
+      {selection ? (
+        <View style={themed($selectionBar)}>
+          <Button
+            testID="collection-move-selected"
+            preset="primary"
+            text={translate("decks:collection.moveSelected", { count: selected.size })}
+            disabled={selected.size === 0}
+            onPress={() => setMenu({ kind: "move", ids: [...selected] })}
+          />
+        </View>
+      ) : null}
 
       <DeckActionsSheet
         testID="collection-menu"
@@ -536,45 +645,54 @@ export function CardsCollection({
             ? sortActions
             : menu?.kind === "game"
               ? gameActions
-              : scopeActions(menu?.openFilters)
+              : menu?.kind === "move"
+                ? moveActions(menu.ids)
+                : collectionActions(menu?.openFilters)
         }
         onClose={() => closeMenu()}
         onDismissed={() => {
-          const then = afterMenu.current
-          afterMenu.current = undefined
+          const then = afterSheet.current
+          afterSheet.current = undefined
           then?.()
         }}
       />
 
-      {dialog === "newBinder" ? (
+      {dialog?.kind === "name" ? (
         <DialogCard
           visible
           onClose={() => setDialog(undefined)}
           backdropAccessibilityLabel={translate("common:close")}
         >
-          <Text preset="subheading" tx="decks:collection.newBinder" />
+          <Text
+            preset="subheading"
+            tx={dialog.binder ? "decks:collection.renamePlace" : "decks:collection.newPlace"}
+          />
           <TextField
-            testID="new-binder-name-input"
-            value={newBinderName}
-            onChangeText={setNewBinderName}
-            placeholderTx="decks:collection.binderNamePlaceholder"
+            testID="place-name-input"
+            value={placeName}
+            onChangeText={setPlaceName}
+            placeholderTx="decks:collection.placeNamePlaceholder"
           />
           <Button
-            testID="create-binder-submit"
+            testID="place-name-submit"
             preset="primary"
-            tx="decks:collection.createBinder"
-            disabled={!newBinderName.trim()}
+            tx={dialog.binder ? "common:save" : "decks:collection.createBinder"}
+            disabled={!placeName.trim()}
             onPress={() => {
-              const created = createBinder({ kind: "binder", name: newBinderName.trim(), game })
-              setNewBinderName("")
               setDialog(undefined)
-              setSelectedScope(created.id)
+              if (dialog.binder) {
+                renameBinder(dialog.binder.id, placeName)
+                return
+              }
+              const created = createBinder({ kind: "binder", name: placeName, game })
+              if (dialog.moveIds) moveTo(dialog.moveIds, created.id)
+              else openView({ kind: "place", binderId: created.id })
             }}
           />
         </DialogCard>
       ) : null}
 
-      {dialog === "importExport" ? (
+      {dialog?.kind === "importExport" ? (
         <DialogCard
           visible
           onClose={() => setDialog(undefined)}
@@ -597,7 +715,11 @@ export function CardsCollection({
               tx="decks:collection.importAction"
               disabled={!importText.trim()}
               onPress={() => {
-                const { imported, skipped } = importCollectionText(importText, game, scope?.id)
+                const { imported, skipped } = importCollectionText(
+                  importText,
+                  game,
+                  openPlace?.binderId,
+                )
                 setImportText("")
                 setImportMessage(
                   translate("decks:collection.importedSummary", { imported, skipped }),
@@ -613,31 +735,6 @@ export function CardsCollection({
                 ).then(() => setImportMessage(translate("decks:collection.exportCopied")))
               }}
             />
-          </View>
-        </DialogCard>
-      ) : null}
-
-      {dialog === "move" && scope ? (
-        <DialogCard
-          visible
-          onClose={() => setDialog(undefined)}
-          backdropAccessibilityLabel={translate("common:close")}
-        >
-          <Text preset="subheading" tx="decks:collection.moveToBinder" />
-          <View style={themed($dialogButtons)}>
-            <Button
-              tx="decks:collection.mainLibrary"
-              onPress={() => moveSession(scope, undefined)}
-            />
-            {scopes
-              .filter((binder) => binder.kind === "binder")
-              .map((binder) => (
-                <Button
-                  key={binder.id}
-                  text={binder.name}
-                  onPress={() => moveSession(scope, binder)}
-                />
-              ))}
           </View>
         </DialogCard>
       ) : null}
@@ -669,32 +766,101 @@ export function CardsCollection({
             setEditingEntry(undefined)
           }}
           onClose={() => setEditingEntry(undefined)}
-        />
+          onDismissed={() => {
+            const then = afterSheet.current
+            afterSheet.current = undefined
+            then?.()
+          }}
+        >
+          <View>
+            <SectionHeader
+              label={translate("decks:collection.where")}
+              count={editingCopies.reduce((sum, copy) => sum + copy.quantity, 0)}
+            />
+            {editingCopies.map((copy) => (
+              <View key={copy.id} style={themed($whereRow)}>
+                <View style={$flex1}>
+                  <Text size="sm" numberOfLines={1} text={nameOf(copy.binderId)} />
+                  <Text size="meta" tone="dim" numberOfLines={1} text={entryDetail(copy, 0)} />
+                </View>
+                <TrailingNumber size="sm" value={copy.quantity} />
+                <TextAction
+                  testID={`collection-where-move-${copy.id}`}
+                  tx="decks:collection.move"
+                  onPress={() => {
+                    afterSheet.current = () => setMenu({ kind: "move", ids: [copy.id] })
+                    setEditingEntry(undefined)
+                  }}
+                />
+              </View>
+            ))}
+          </View>
+        </PrintingPickerSheet>
       ) : null}
 
-      {scanningSession ? (
+      {scanning ? (
         <CardScanner
-          game={scanGame}
+          game={game}
           nameIndex={nameIndex}
           singleton={false}
           copiesInDeck={() => 0}
           addCards={async (names) => names.map(() => ({}))}
-          onScanPrinting={(scan) => scanIntoSession(scanningSession, scan)}
-          onUpdatePrinting={(scanId, update) =>
-            updateScannedPrinting(scanningSession, scanId, update)
-          }
+          onScanPrinting={scanIntoPlace}
+          onUpdatePrinting={updateScannedPrinting}
           editsLanguage
-          sessionTotalCents={scanningTotalCents}
-          initialSetLock={scanningSession.defaultSetCode}
-          onClose={() => finishScanning(scanningSession)}
+          sessionTotalCents={scannedTotalCents}
+          initialSetLock={into?.defaultSetCode}
+          into={{
+            title: translate("decks:collection.scanInto", { place: nameOf(into?.id) }),
+            options: placeActions("into", setSavedInto).map((option) => ({
+              ...option,
+              selected: option.id === `into-${into?.id ?? "unsorted"}`,
+            })),
+          }}
+          onClose={finishScanning}
         />
       ) : null}
 
       <TradeCalculatorModal visible={tradeOpen} game={game} onClose={() => setTradeOpen(false)} />
-    </>
+    </View>
   )
 }
 
+function PlaceRow({
+  name,
+  detail,
+  cards,
+  retailCents,
+  onPress,
+  testID,
+}: {
+  name: string
+  detail?: string
+  cards: number
+  retailCents: number
+  onPress: () => void
+  testID: string
+}) {
+  const { themed, theme } = useAppTheme()
+  return (
+    <TouchableOpacity
+      testID={testID}
+      accessibilityRole="button"
+      style={themed($placeRow)}
+      onPress={onPress}
+    >
+      <View style={$flex1}>
+        <Text weight="medium" numberOfLines={1} text={name} />
+        {detail ? <Text size="meta" tone="dim" numberOfLines={1} text={detail} /> : null}
+      </View>
+      <TrailingNumber size="sm" value={cards} />
+      <TrailingNumber size="sm" value={formatCurrency(retailCents, "USD")} style={$placeValue} />
+      <Icon icon="caretRight" size={14} color={theme.colors.textDim} />
+    </TouchableOpacity>
+  )
+}
+
+const $flex1: ViewStyle = { flex: 1 }
 const $sortButton: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   minHeight: 44,
   flexDirection: "row",
@@ -708,8 +874,28 @@ const $summary: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   gap: spacing.xs,
   minHeight: 44,
 })
-const $summaryCopy: ViewStyle = { flex: 1 }
-const $scanMore: ViewStyle = { minHeight: 40 }
+const $placesHeader: ThemedStyle<ViewStyle> = ({ spacing }) => ({ marginTop: spacing.md })
+const $placeRow: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
+  minHeight: 52,
+  flexDirection: "row",
+  alignItems: "center",
+  gap: spacing.xs,
+  borderBottomWidth: 1,
+  borderBottomColor: colors.separator,
+})
+const $placeValue: TextStyle = { width: 80 }
+const $whereRow: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  minHeight: 44,
+  flexDirection: "row",
+  alignItems: "center",
+  gap: spacing.xs,
+})
+const $selectionBar: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
+  padding: spacing.sm,
+  borderTopWidth: 1,
+  borderTopColor: colors.separator,
+  backgroundColor: colors.background,
+})
 const $addButton: ThemedStyle<ViewStyle> = ({ colors, radius }) => ({
   width: 40,
   height: 40,

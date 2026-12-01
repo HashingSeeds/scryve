@@ -15,6 +15,7 @@ import { Screen } from "@/components/Screen"
 import { Text } from "@/components/Text"
 import { useSheetPresence } from "@/components/useSheetPresence"
 import type { CloudAccess } from "@/features/auth/CloudScreen"
+import { deleteBinderKeepingCards } from "@/features/collection/collectionStore"
 import { loadCardDetails } from "@/features/decks/cardDetailsCache"
 import { getCommanderWarnings } from "@/features/decks/commanderSelection"
 import { countCardChanges } from "@/features/decks/deckBuild"
@@ -448,6 +449,7 @@ export function GuestDeckDetailScreen({
         onModeChange={setMode}
         guest
         name={shown.name}
+        deckKey={deckKey}
         game={game}
         format={shown.format}
         cards={current.cards}
@@ -731,6 +733,7 @@ export function GuestDeckDetailScreen({
               return
             }
             deleteGuestDeck(localId)
+            deleteBinderKeepingCards(latest.deckKey ?? latest.localId)
             forgetLocalDraft(localId)
             setLeaving(true)
           } catch (cause) {

@@ -13,7 +13,7 @@ import type {
 } from "./localDbTypes"
 
 const DATABASE_NAME = "scryve-cards.db"
-const SCHEMA_VERSION = 2
+const SCHEMA_VERSION = 3
 
 let cachedDb: SQLiteDatabase | undefined
 let detailsRevision = 0
@@ -89,6 +89,8 @@ function openNativeDb(): SQLiteDatabase {
           ON collection_entries (binder_id, updated_at DESC);
         CREATE INDEX IF NOT EXISTS idx_collection_printing
           ON collection_entries (game, printing_id, finish, condition, language, binder_id);
+        -- why: scan sessions became places; their cards stay where they were scanned.
+        UPDATE binders SET kind = 'binder' WHERE kind = 'scan_session';
       `)
       db.execSync(`PRAGMA user_version = ${SCHEMA_VERSION}`)
     })
@@ -440,7 +442,6 @@ export const localCardDb: LocalCardDb = {
          WHERE game = ?
            AND deleted_at IS NULL
            AND card_id IN (${placeholders})
-           AND (binder_id IS NULL OR binder_id NOT IN (SELECT id FROM binders WHERE kind = 'scan_session'))
          GROUP BY card_id`,
         [game, ...slice],
       )
