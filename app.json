@@ -44,7 +44,7 @@
     "@clerk/expo",
     ["expo-router", { "asyncRoutes": { "web": false } }],
     "./modules/lazy-view-managers/app.plugin.js",
-    "expo-secure-store",
+    ["expo-secure-store", { "configureAndroidBackup": false }],
     "expo-localization",
     [
       "expo-notifications",

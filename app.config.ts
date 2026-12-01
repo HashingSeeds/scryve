@@ -9,7 +9,7 @@ import {
   withMainActivity,
   withXcodeProject,
 } from "expo/config-plugins"
-import { cpSync, existsSync } from "node:fs"
+import { cpSync, existsSync, mkdirSync, writeFileSync } from "node:fs"
 import path from "node:path"
 
 import { APP_ICON_VARIANTS, appIconAssets } from "./src/features/appIcon/appIconVariants.ts"
@@ -116,6 +116,40 @@ function withLiquidGlassAlternateIcons(config: ExpoConfig, projectRoot: string):
         isBuildFile: true,
       })
     }
+    return config
+  })
+}
+
+/**
+ * why: Auto Backup saves only the collection database (expo-sqlite's files/SQLite). Other app state stays
+ * on the device: SDK sessions and secure-store's Keystore-bound values do not survive a restore, and
+ * expo-updates' bundles in files/.expo-internal would pass the 25 MB quota, so Android would skip the backup.
+ */
+function withAndroidBackupRules(config: ExpoConfig): ExpoConfig {
+  const include = `<include domain="file" path="SQLite"/>`
+  const files = {
+    backup_rules: `<full-backup-content>${include}</full-backup-content>`,
+    data_extraction_rules: `<data-extraction-rules><cloud-backup>${include}</cloud-backup><device-transfer>${include}</device-transfer></data-extraction-rules>`,
+  }
+
+  const withRuleFiles = withDangerousMod(config, [
+    "android",
+    (config) => {
+      const dir = path.join(config.modRequest.platformProjectRoot, "app/src/main/res/xml")
+      mkdirSync(dir, { recursive: true })
+      for (const [name, xml] of Object.entries(files)) {
+        writeFileSync(
+          path.join(dir, `${name}.xml`),
+          `<?xml version="1.0" encoding="utf-8"?>\n${xml}`,
+        )
+      }
+      return config
+    },
+  ])
+  return withAndroidManifest(withRuleFiles, (config) => {
+    const application = AndroidConfig.Manifest.getMainApplicationOrThrow(config.modResults)
+    application.$["android:fullBackupContent"] = "@xml/backup_rules"
+    application.$["android:dataExtractionRules"] = "@xml/data_extraction_rules"
     return config
   })
 }
@@ -262,7 +296,10 @@ export default ({ config, projectRoot }: ConfigContext): Partial<ExpoConfig> => 
     },
   }
 
-  const withGlassIcons = withLiquidGlassAlternateIcons(expoConfig, projectRoot)
+  const withGlassIcons = withLiquidGlassAlternateIcons(
+    withAndroidBackupRules(expoConfig),
+    projectRoot,
+  )
   const withRotation = withMainActivity(withGlassIcons, (config) => {
     const { modResults } = config
     modResults.contents = CodeGenerator.mergeContents({
