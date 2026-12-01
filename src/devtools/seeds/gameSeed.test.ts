@@ -24,6 +24,17 @@ describe("game seed", () => {
     expect(canUndo(game, asActorId(`actor_${repo.getDeviceId()}`))).toBe(true)
   })
 
+  it("hands a seat a designation", () => {
+    const game = buildSeededGame(
+      { format: "commander", players: "4", designations: "3:monarch" },
+      repository(),
+    )
+    expect(game.table?.designations).toEqual({ monarch: game.players[2].id })
+    expect(() => buildSeededGame({ players: "2", designations: "1:crown" }, repository())).toThrow(
+      '"1:crown" was rejected',
+    )
+  })
+
   it("gives seats the marks it lists, Pro marks included", () => {
     const game = buildSeededGame({ players: "3", marks: "crown,eye" }, repository())
     expect(game.players.map(({ shape }) => shape)).toEqual(["crown", "eye", "banner"])
