@@ -1009,7 +1009,9 @@ export function CardScanner({
 
   async function replace(wrong: ScannedCard, name?: string) {
     setFixing(undefined)
-    const held = wrong.name === nameInFrame.current && addedRef.current[0]?.id === wrong.id
+    const held =
+      wrong.name === nameInFrame.current &&
+      addedRef.current.find((card) => card.name === wrong.name)?.id === wrong.id
     const lockedSet = setLock.trim().toUpperCase()
     const replacement = name
       ? resolveScannedPrinting(

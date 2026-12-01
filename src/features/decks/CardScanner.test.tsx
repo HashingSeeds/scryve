@@ -1444,3 +1444,21 @@ test("a different card taking the frame ends a Wrong card fix", async () => {
     jest.useRealTimers()
   }
 })
+
+test("a misread card brought back while still cooling down can be fixed as the held card", async () => {
+  const { view, addCards } = renderScanner({ singleton: false })
+  show("Arcane Signet", "Sol Ring")
+  show("Arcane Signet", "Sol Ring")
+  show("Forest")
+  show("Forest")
+  show("Arcane Signet", "Sol Ring")
+  show("Arcane Signet", "Sol Ring")
+  fireEvent.press(view.getByTestId("card-scan-review"))
+  fireEvent.press(view.getAllByText("Wrong card")[1])
+  await act(async () => fireEvent.press(view.getByText("Arcane Signet")))
+  fireEvent.press(view.getByTestId("card-scan-keep-scanning"))
+  show("Arcane Signet")
+  show("Arcane Signet")
+  await finish(view)
+  expect([...addCards.mock.calls.flat(2)].sort()).toEqual(["Arcane Signet", "Forest"])
+})
