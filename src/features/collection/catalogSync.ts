@@ -24,9 +24,11 @@ const PREVIEW_DATASET_ORIGIN =
 const PRINTINGS_MAX_AGE_MS = 7 * 86_400_000
 const PRICES_MAX_AGE_MS = 12 * 3_600_000
 
-// why: new keys make every installed catalog download the pack again once, for the artist column added in schema 6.
-const META_PRINTINGS_ETAG = "printings_artist_etag"
-const META_PRINTINGS_CHECKED_AT = "printings_artist_checked_at"
+// why: bumping this downloads the pack again once on every install, past the CDN's day-long copy, for the artist column added in schema 6.
+const PRINTINGS_PACK_REVISION = "artist2"
+const PRINTINGS_PACK_PATH = `${MTG_PRINTINGS_PATH}?v=${PRINTINGS_PACK_REVISION}`
+const META_PRINTINGS_ETAG = `printings_${PRINTINGS_PACK_REVISION}_etag`
+const META_PRINTINGS_CHECKED_AT = `printings_${PRINTINGS_PACK_REVISION}_checked_at`
 const META_PRICES_ETAG = "prices_etag"
 const META_PRICES_CHECKED_AT = "prices_checked_at"
 const META_SPLIT_CARD_IDS = "split_card_ids"
@@ -206,7 +208,7 @@ async function fetchStaleCatalog(
     const prevEtag = catalogDb.hasPrintings(game)
       ? catalogDb.getMeta(metaKey(game, META_PRINTINGS_ETAG))
       : undefined
-    const response = await fetchJsonFromOrigins(origins, MTG_PRINTINGS_PATH, prevEtag, fetcher)
+    const response = await fetchJsonFromOrigins(origins, PRINTINGS_PACK_PATH, prevEtag, fetcher)
     if (response.status === "ok") {
       const pack = decodeMtgPrintingsPack(response.data)
       const rows: CatalogPrinting[] = pack.printings.map((item) => ({
