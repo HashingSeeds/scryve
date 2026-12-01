@@ -80,7 +80,8 @@ const events = {
   page: {
     open: "Event page",
     title: "Event page",
-    intro: "Add the details players need, then share the link. It shows a preview card wherever you post it.",
+    intro:
+      "Add the details players need, then share the link. It shows a preview card wherever you post it.",
     link: "Link",
     share: "Share link",
     // Shown on the share button after the link was copied because the browser can't open a share sheet.
