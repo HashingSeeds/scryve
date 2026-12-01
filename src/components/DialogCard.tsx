@@ -41,6 +41,9 @@ export interface DialogCardProps {
   children: ReactNode
 }
 
+// why: only iOS reports a Modal's fade-out, and only iOS needs it gone before a sheet can present.
+export const DIALOG_FADE_REPORTED = Platform.OS === "ios"
+
 const ENTRANCE_START_SCALE = 0.5
 const ENTRANCE_SPRING = { damping: 16, stiffness: 200, mass: 0.7 } as const
 

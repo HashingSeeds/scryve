@@ -337,6 +337,8 @@ const board = {
   },
   endGame: {
     failed: "Could not end this game.",
+    // Shown when a game was finished or set aside, but the next game it was ending for could not be saved. Try again retries only starting it.
+    nextFailed: "The next game didn't start",
     cancel: "Cancel ending the game",
     title: "Who won?",
     // Asked before a new game, lobby, or event match replaces the local game being played.
@@ -782,7 +784,10 @@ const board = {
     join: "Join game",
     // Opens setup for a game other phones join, online or on this Wi-Fi.
     host: "Host connected game",
-    close: "Close game options",
+    // Beside a dimmed setting in the board's Game sheet while a game is in play. Changing it ends this game first. Very short.
+    nextGame: "Applies next game",
+    // Alert body when a next-game change from the Game sheet can't go ahead because the device refuses to save the game. The board stays as it was; the player can try the change again from the Game sheet.
+    notApplied: "The change didn't apply. Try it again from Game.",
   },
   turn: {
     // On the active player's turn chip, before their turn clock starts. Tapping starts it. Very short.

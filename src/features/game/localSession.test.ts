@@ -17,8 +17,19 @@ import {
   startGame,
   unsettledGame,
 } from "./localSession"
-import type { LocalGame, MatchSeatOutcome } from "./types"
+import type { LocalGame, LocalGameResult, MatchSeatOutcome } from "./types"
 import { MemoryStorage } from "../../../test/support/memoryStorage"
+
+/** why: the Finish current game question settles, then writes what follows as its own step. */
+function settleAndFollow(
+  gameId: string,
+  result: LocalGameResult | undefined,
+  repository: LocalGameRepository,
+) {
+  const settlement = settleGame(gameId, result, {}, repository)
+  if (settlement.successor) repository.saveActiveGame(settlement.successor)
+  return settlement.previous
+}
 
 const players = [
   { name: "Ada", color: "#000" },
@@ -92,6 +103,20 @@ describe("localGamePhase", () => {
 })
 
 describe("transitions", () => {
+  it("keeps a started board when a write after it is refused", () => {
+    const repository = setup()
+    jest.spyOn(repository, "saveMeSeat").mockImplementation(() => {
+      throw new Error("quota")
+    })
+    const result = startGame(
+      { players, startingLife: 20, account: { ownerId: "owner", meSeat: 0 } },
+      {},
+      repository,
+    )
+    expect("started" in result).toBe(true)
+    expect(repository.loadActiveGame()?.id).toBe("started" in result && result.started.id)
+  })
+
   it("starts over an unplayed board and refuses one in play", () => {
     const repository = setup()
     const fresh = board()
@@ -191,7 +216,7 @@ describe("transitions", () => {
     const game = played(board())
     repository.saveActiveGame(game)
     expect(() => settleGame("other", adaWins(game), {}, repository)).toThrow()
-    expect(settleGame(game.id, adaWins(game), {}, repository)?.how).toBe("finished")
+    expect(settleGame(game.id, adaWins(game), {}, repository).previous.how).toBe("finished")
     expect(repository.loadActiveGame()).toBeNull()
     expect(repository.loadHistory()[0]).toMatchObject({ id: game.id, status: "finished" })
   })
@@ -205,7 +230,7 @@ describe("transitions", () => {
     repository.saveActiveGame(game)
     expect(unsettledGame(repository)).toMatchObject({ kind: "game", game: { id: game.id } })
 
-    settleGame(game.id, adaWins(game), {}, repository)
+    settleAndFollow(game.id, adaWins(game), repository)
     expect(repository.loadActiveGame()?.match?.gameNumber).toBe(2)
     expect(unsettledGame(repository)).toMatchObject({ kind: "match", game: { id: game.id } })
     endMatch(
@@ -222,7 +247,7 @@ describe("transitions", () => {
     const repository = setup()
     const last = atGame(played(board({ bestOf: 3 })), 10)
     repository.saveActiveGame(last)
-    settleGame(last.id, adaWins(last), {}, repository)
+    settleAndFollow(last.id, adaWins(last), repository)
     expect(repository.loadActiveGame()).toBeNull()
     expect(unsettledGame(repository)).toMatchObject({ kind: "match", game: { id: last.id } })
 
@@ -248,7 +273,7 @@ describe("transitions", () => {
     const first = finishGame(played(board({ bestOf: 3 })), adaWins(board()), {}, repository)
     const second = played(boardAfterEnd(first)!)
     repository.saveActiveGame(second)
-    settleGame(second.id, undefined, {}, repository)
+    settleAndFollow(second.id, undefined, repository)
     settleMatch(unsettledGame(repository)!.game, ["win", "loss"], repository)
 
     expect(repository.recentlyDiscarded()).toMatchObject({ id: second.id })
@@ -262,7 +287,7 @@ describe("transitions", () => {
     const first = finishGame(played(board({ bestOf: 3 })), adaWins(board()), {}, repository)
     const second = played(boardAfterEnd(first)!)
     repository.saveActiveGame(second)
-    expect(settleGame(second.id, undefined, {}, repository)?.how).toBe("discarded")
+    expect(settleAndFollow(second.id, undefined, repository).how).toBe("discarded")
     expect(repository.loadActiveGame()?.match?.gameNumber).toBe(2)
     expect(repository.recentlyDiscarded()?.id).toBe(second.id)
     expect(unsettledGame(repository)).toMatchObject({ kind: "match", game: { id: first.id } })

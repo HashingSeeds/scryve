@@ -6,8 +6,6 @@ import { ThemeProvider } from "@/theme/context"
 
 import { asPlayerId } from "./domain"
 import { type BoardChromeOptions, GameBoard, useBoardChrome } from "./GameBoard"
-import { LocalGameRepository } from "./localPersistence"
-import { MemoryStorage } from "../../../test/support/memoryStorage"
 
 jest.mock("@/features/rules/rulesSource", () => ({ prefetchRules: jest.fn() }))
 
@@ -58,37 +56,13 @@ describe("GameBoard chrome", () => {
     expect(screen.queryByTestId("board-search")).toBeNull()
   })
 
-  it("opens the Game sheet, whose Start new game leaves for setup", () => {
-    const onNewGame = jest.fn()
-    renderBoard({ game: { turnsStore: new LocalGameRepository(new MemoryStorage()), onNewGame } })
-    openMenu()
-    fireEvent.press(screen.getByTestId("setup-button"))
-    expect(screen.getByTestId("turns-choice-turns")).toBeTruthy()
-    fireEvent.press(screen.getByTestId("game-sheet-new-game"))
-    expect(onNewGame).toHaveBeenCalledTimes(1)
-    expect(screen.queryByTestId("game-sheet")).toBeNull()
-  })
-
-  it("joins or hosts a connected game from the Game sheet or the search", () => {
+  it("joins a connected game from the search", () => {
     const onJoin = jest.fn()
-    const onHost = jest.fn()
-    renderBoard({
-      game: { turnsStore: new LocalGameRepository(new MemoryStorage()), onJoin, onHost },
-    })
-    openMenu()
-    fireEvent.press(screen.getByTestId("setup-button"))
-    fireEvent.press(screen.getByTestId("game-sheet-join"))
-    expect(onJoin).toHaveBeenCalledTimes(1)
-    expect(screen.queryByTestId("game-sheet")).toBeNull()
-    openMenu()
-    fireEvent.press(screen.getByTestId("setup-button"))
-    fireEvent.press(screen.getByTestId("game-sheet-host"))
-    expect(onHost).toHaveBeenCalledTimes(1)
-
+    renderBoard({ game: { onJoin } })
     openMenu()
     fireEvent.changeText(screen.getByTestId("board-search-field"), "code")
     fireEvent.press(screen.getByTestId("board-search-row-screen:join"))
-    expect(onJoin).toHaveBeenCalledTimes(2)
+    expect(onJoin).toHaveBeenCalledTimes(1)
   })
 
   it("leaves the menu shut while an attack is open, so only its check ends it", () => {

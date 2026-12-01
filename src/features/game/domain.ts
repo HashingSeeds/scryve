@@ -1088,9 +1088,11 @@ export function applyGameCommand(
   return next === game ? game : withLogged(next, event.operationId)
 }
 
+/** why: a mode's own moves (a planar roll, a scheme) are play too, though they leave no life or turn behind. */
 export function hasLocalGameStarted(game: LocalGame): boolean {
   return (
     game.events.length > 0 ||
+    (game.table?.modes?.log?.length ?? 0) > 0 ||
     turnsPassed(game.turn) > 0 ||
     game.players.some((player) => player.life !== (player.startingLife ?? game.startingLife)) ||
     Object.values(game.commanderDamage ?? {}).some((damage) => damage !== 0) ||

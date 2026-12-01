@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import type { TextStyle, ViewStyle } from "react-native"
-import { Platform, TouchableOpacity, View } from "react-native"
+import { TouchableOpacity, View } from "react-native"
 
 import type { AccountEntry } from "@/components/AppUtilityMenu"
 import { Button } from "@/components/Button"
 import { ConfirmDialog } from "@/components/ConfirmDialog"
+import { DIALOG_FADE_REPORTED } from "@/components/DialogCard"
 import { PlayerGrid } from "@/components/PlayerGrid"
 import { Screen } from "@/components/Screen"
 import { SeatArrangement } from "@/components/SeatArrangement"
@@ -34,6 +35,7 @@ import {
   matchContextLabel,
   matchScoreAfter,
 } from "@/features/game/domain"
+import { useFinishCurrentGame } from "@/features/game/FinishCurrentGame"
 import { firstPlayerFlips, useFirstPlayerMode } from "@/features/game/FirstPlayerChoice"
 import { GameBoard, useBoardChrome } from "@/features/game/GameBoard"
 import type { BoardSize } from "@/features/game/GameBoardStage"
@@ -47,7 +49,9 @@ import {
   hasPlayBegun,
   isMatchInProgress,
   isUnplayed,
+  keepsDiscardOffer,
   localGamePhase,
+  settlesFirst,
 } from "@/features/game/localSession"
 import { MatchScoreDialog } from "@/features/game/MatchScoreDialog"
 import { playCommanderLethal } from "@/features/game/playSystems"
@@ -84,6 +88,7 @@ import type { ThemedStyle } from "@/theme/types"
 import type { GameEndSource } from "@/utils/analytics"
 
 import { FinishedGameSheet, type FinishedGameAction } from "./FinishedGameSheet"
+import { GameSettings } from "./GameSettingsSheet"
 import { localSummaryModel, type GameSummaryModel } from "./gameSummary"
 import { maxMulligans, mulliganHandSize } from "../../convex/lib/mulligans"
 import { outReason, standingWinners } from "../../convex/lib/outReason"
@@ -150,6 +155,16 @@ export function CurrentGameScreen({
   const [summary, setSummary] = useState(() => {
     const pending = runtime.pendingMatchEnd()
     return pending && summaryOf(pending, false)
+  })
+  // why: the Game sheet's question settles in storage, and the board then shows what its own Finish or Discard would have, summary included.
+  const question = useFinishCurrentGame({
+    ownerId,
+    repository: turnsStore,
+    onSettled: (landing) => {
+      if (!landing) return
+      runtime.land(landing)
+      if (landing.summary) showSummary(landing.game, landing.summary.expanded)
+    },
   })
   const [summaryAside, setSummaryAside] = useState<"endMatch" | "sideboard" | "setup">()
   const [endFading, setEndFading] = useState(false)
@@ -310,19 +325,7 @@ export function CurrentGameScreen({
             ),
           }),
     },
-    game: {
-      turnsStore,
-      onNewGame: onSetup,
-      onJoin: openJoin,
-      onHost: openHost,
-      // why: a clock picked here during turn one replaces that turn's bank; later turns keep theirs until the next game.
-      onChessChange: (minutes) => {
-        const current = runtime.game.turn
-        const bankMs = minutes ? minutes * 60_000 : undefined
-        if (current?.number === 1 && current.bank?.ms !== bankMs)
-          runtime.setBank(current.playerId, bankMs)
-      },
-    },
+    game: { onJoin: openJoin, onHost: openHost },
     end: !finished
       ? {
           kind: "end-game",
@@ -609,7 +612,7 @@ export function CurrentGameScreen({
     const ended = runtime.end(result, endSource)
     setEndSource(undefined)
     if (ended.status === "active") return
-    setEndFading(FADE_REPORTED)
+    setEndFading(DIALOG_FADE_REPORTED)
     setPassUndo(undefined)
     showSummary(ended, Boolean(ended.match?.result))
     if (ended.match && !ended.match.result) return
@@ -622,7 +625,9 @@ export function CurrentGameScreen({
   }
 
   function closeEndMatch() {
-    setMatchEnding((ending) => (ending && FADE_REPORTED ? { ...ending, open: false } : undefined))
+    setMatchEnding((ending) =>
+      ending && DIALOG_FADE_REPORTED ? { ...ending, open: false } : undefined,
+    )
   }
 
   function confirmEndMatch(outcomes: MatchSeatOutcome[]) {
@@ -665,6 +670,8 @@ export function CurrentGameScreen({
     setTimeout(onGameDiscarded, 0)
   }
 
+  // why: a finished board's next game is the board waiting to follow it.
+  const settingsBoard = runtime.next ?? runtime.game
   const atGameCap = summary ? localGamePhase(summary.game) === "awaitingMatchResult" : false
   // why: a match settled from another route leaves its summary behind here, and only storage says its result is still owed.
   if (atGameCap && turnsStore.loadPendingMatchEnd() !== summary?.game.match?.id)
@@ -679,6 +686,7 @@ export function CurrentGameScreen({
       !endSource &&
       !endFading &&
       !matchEnding &&
+      !question.open &&
       !sideboardOpen &&
       !sideboardSheet.shown
       ? true
@@ -799,6 +807,38 @@ export function CurrentGameScreen({
           )}
         />
       </LifeLogContext.Provider>
+      <GameSettings
+        open={chrome.gameSheet.open}
+        board={settingsBoard}
+        asks={settlesFirst(runtime.game, runtime.next)}
+        finished={finished}
+        repository={turnsStore}
+        onClose={chrome.gameSheet.onClose}
+        onLayout={runtime.changeLayout}
+        onStart={(setup) => runtime.startBoard(setup, { pregameFrom: settingsBoard })}
+        onAsk={(setup) => {
+          if (!runtime.persist()) return
+          question.finishCurrentThen(
+            (previous) =>
+              runtime.startBoard(setup, {
+                replacesDiscarded: keepsDiscardOffer(previous, turnsStore),
+              }),
+            undefined,
+            runtime.game,
+          )
+        }}
+        // why: a clock picked here during turn one replaces that turn's bank; later turns keep theirs until the next game.
+        onChessChange={(minutes) => {
+          const current = runtime.game.turn
+          const bankMs = minutes ? minutes * 60_000 : undefined
+          if (current?.number === 1 && current.bank?.ms !== bankMs)
+            runtime.setBank(current.playerId, bankMs)
+        }}
+        onNewGame={onSetup}
+        onJoin={openJoin}
+        onHost={openHost}
+      />
+      {question.sheet}
       <ModesDialog modes={boardModes} />
       {seatDecks.view}
       {clockOpen && clock ? (
@@ -1027,9 +1067,6 @@ export function CurrentGameScreen({
     </Screen>
   )
 }
-
-// why: only iOS reports a Modal's fade-out, and only iOS needs it gone before a sheet can present.
-const FADE_REPORTED = Platform.OS === "ios"
 
 const $screen: ThemedStyle<ViewStyle> = () => ({
   flex: 1,

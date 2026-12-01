@@ -477,7 +477,43 @@ describe("new local game route", () => {
     // why: a later reload of the same URL on web must not carry the flag to another board.
     expect(router.setParams).toHaveBeenCalledWith({ afterDiscard: undefined })
     fireEvent.press(view.getByTestId("start-game-button"))
-    expect(localGameRepository.loadActiveGame()?.id).not.toBe(game.id)
+    const started = localGameRepository.loadActiveGame()?.id
+    expect(started).toEqual(expect.any(String))
+    expect(started).not.toBe(game.id)
+    expect(localGameRepository.recentlyDiscarded()?.id).toBe(game.id)
+  })
+
+  it("keeps the Undo offer when the first Start after a Discard can't save and is tried again", () => {
+    const game = createLocalGame({
+      startingLife: 20,
+      players: [
+        { name: "One", color: "#000" },
+        { name: "Two", color: "#111" },
+      ],
+    })
+    game.players[0].life = 19
+    localGameRepository.saveActiveGame(game)
+    localGameRepository.discardActiveGame("new_game_prompt")
+    mockSearchParams = { afterDiscard: "1" }
+    const save = localGameRepository.saveActiveGame.bind(localGameRepository)
+    const refuse = jest
+      .spyOn(localGameRepository, "saveActiveGame")
+      .mockImplementationOnce(() => {
+        throw new Error("quota")
+      })
+      .mockImplementation(save)
+    const view = render(
+      <ThemeProvider initialContext="dark">
+        <NewLocalGameRoute />
+      </ThemeProvider>,
+    )
+    fireEvent.press(view.getByTestId("start-game-button"))
+    expect(view.getByText("quota")).toBeTruthy()
+    fireEvent.press(view.getByTestId("start-game-button"))
+    refuse.mockRestore()
+    const started = localGameRepository.loadActiveGame()?.id
+    expect(started).toEqual(expect.any(String))
+    expect(started).not.toBe(game.id)
     expect(localGameRepository.recentlyDiscarded()?.id).toBe(game.id)
   })
 
@@ -615,7 +651,9 @@ describe("new local game route", () => {
     expect(view.getByTestId("end-game-dialog")).toBeTruthy()
     archive.mockRestore()
     fireEvent.press(view.getByTestId("discard-game-button"))
-    expect(localGameRepository.loadActiveGame()?.id).not.toBe(game.id)
+    const started = localGameRepository.loadActiveGame()?.id
+    expect(started).toEqual(expect.any(String))
+    expect(started).not.toBe(game.id)
     expect(localGameRepository.loadHistoryDetail(game.id)?.game.status).toBe("abandoned")
   })
 

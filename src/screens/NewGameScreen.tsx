@@ -20,19 +20,14 @@ import { TeamPicker } from "@/components/TeamPicker"
 import { Text } from "@/components/Text"
 import type { NextPageState } from "@/features/async/remoteState"
 import { useAuthAccess } from "@/features/auth/AuthContext"
-import { SIGNED_OUT_PURCHASES } from "@/features/billing/config"
 import { ProSignInNote, useProSignIn } from "@/features/billing/ProSignIn"
 import { useRevenueCat } from "@/features/billing/RevenueCatContext"
+import { useConfirmedFree } from "@/features/billing/useConfirmedFree"
 import { AppearancePicker } from "@/features/connected/AppearancePicker"
 import type { ResumableGame } from "@/features/connected/connectedCopy"
 import { useGuestDecks } from "@/features/decks/guestDeck"
 import { loadSharedDecks } from "@/features/decks/sharedDecks"
-import {
-  matchContextLabel,
-  PLAYER_COLORS,
-  validatePlayerNames,
-  validateStartingLife,
-} from "@/features/game/domain"
+import { matchContextLabel, validateStartingLife } from "@/features/game/domain"
 import type { FinishCurrentThen } from "@/features/game/FinishCurrentGame"
 import { useFirstPlayerMode, useFreeMulligans } from "@/features/game/FirstPlayerChoice"
 import { gameTypeId, newGameTabs, type GameTab, type GameType } from "@/features/game/gameTypes"
@@ -45,15 +40,16 @@ import {
 import { isMatchInProgress } from "@/features/game/localSession"
 import {
   deriveGameSetup,
+  draftPlayers,
   gameDraftReducer,
   initialGameDraft,
+  withTeamColors,
   type GameDraftPatch,
 } from "@/features/game/newGameDraft"
 import type { PlayerGridLayoutVariant } from "@/features/game/playerLayouts"
 import { counterValueLabel, NO_PLAY_SYSTEM, type PlaySystemId } from "@/features/game/playSystems"
 import type { ConnectedSetup, RecentSetup } from "@/features/game/recentSetups"
 import { type RoundClockSetup } from "@/features/game/roundClock"
-import { teamColors } from "@/features/game/teams"
 import type { LocalGame, MatchSeatOutcome, NewPlayerInput, PlayerId } from "@/features/game/types"
 import type { LanSetup } from "@/features/lan/lanGame"
 import {
@@ -73,16 +69,13 @@ import { useCloseOnBack } from "@/utils/useCloseOnBack"
 
 import {
   AccountSeat,
-  defaultName,
   GameSetupFields,
   PlayerNames,
   SetupOptionsSheet,
   SetupStatusDialog,
 } from "./NewGameSections"
 import {
-  PLAYER_MARK_SHAPES,
   PRO_MARK_SHAPES,
-  shapeForSeat,
   withoutProMarks,
   type PlayerAppearance,
 } from "../../convex/lib/appearance"
@@ -236,13 +229,9 @@ function NewGameForm({
   // why: the iPhone Duo's outer display reports its status bar only as a side inset, so the toggle steps in where it would run under it.
   const toggleOverhang = (inset: number) =>
     Math.max(inset - (width - Math.min(width, CONTENT_MAX_WIDTH)) / 2 - spacing.md, 0)
-  const auth = useAuthAccess()
   const billing = useRevenueCat()
-  // why: until RevenueCat answers, a Pro player's saved marks look unpaid; trading them then would save the downgrade. A signed-out phone can own Pro too.
-  const confirmedFree =
-    billing.customerInfo !== null
-      ? !billing.isCountPro
-      : auth.isLoaded && !auth.isSignedIn && !SIGNED_OUT_PURCHASES
+  const auth = useAuthAccess()
+  const confirmedFree = useConfirmedFree({ signedOut: auth.isLoaded && !auth.isSignedIn })
   const [draft, dispatch] = useReducer(
     gameDraftReducer,
     { defaults, replaying, initialGame, defaultMeSeat: account?.defaultMeSeat },
@@ -272,18 +261,9 @@ function NewGameForm({
   const [appearanceDraft, setAppearanceDraft] = useState<PlayerAppearance>()
   const [appearanceOrigin, setAppearanceOrigin] = useState<DialogOrigin>()
   const [openTeam, setOpenTeam] = useState<number>()
-  const withTeamColors = (seats: readonly PlayerAppearance[], chosen = draft.teamColorDraft) => {
-    if (!teams) return seats
-    const colors = teamColors(
-      teams.map(([lead]) => seats[lead].color),
-      chosen,
-    )
-    return seats.map((appearance, seat) => {
-      const team = teams.findIndex((members) => members.includes(seat))
-      return team < 0 ? appearance : { ...appearance, color: colors[team] }
-    })
-  }
-  const seatAppearances = withTeamColors(ownAppearances)
+  const teamColored = (seats: readonly PlayerAppearance[], chosen = draft.teamColorDraft) =>
+    withTeamColors(seats, teams, chosen)
+  const seatAppearances = teamColored(ownAppearances)
   const guestDecks = useGuestDecks()
   const [sharedDecks] = useState(loadSharedDecks)
   const [pinning, setPinning] = useState(false)
@@ -321,19 +301,9 @@ function NewGameForm({
     return () => clearTimeout(timer)
   }, [preparing])
   const validLife = validateStartingLife(startingLife, system)
-  const seatNames = useMemo(
-    () => names.slice(0, playerCount).map((name, index) => name.trim() || defaultName(index)),
-    [names, playerCount],
-  )
-  const nameValidation = validatePlayerNames(seatNames)
-  const players = useMemo(
-    () =>
-      nameValidation.names.map((name, index) => ({
-        name,
-        color: seatAppearances[index]?.color ?? PLAYER_COLORS[index],
-        shape: seatAppearances[index]?.shape ?? shapeForSeat(index + 1, PLAYER_MARK_SHAPES),
-      })),
-    [seatAppearances, nameValidation.names],
+  const { players, ...nameValidation } = useMemo(
+    () => draftPlayers({ names, playerCount }, seatAppearances),
+    [names, playerCount, seatAppearances],
   )
   const matchOffered = connectedMode || !localGame
   const gameTabs = useMemo(
@@ -595,16 +565,11 @@ function NewGameForm({
   // why: only the seat and deck pickers may claim a game; a rename must not move it to whoever is signed in now.
   function savePlayers(nextAppearances = seatAppearances, nextAccount?: LocalGameAccountInput) {
     if (!onSavePlayers || !initialGame) return
-    const savedNames = validatePlayerNames(
-      initialGame.players.map((_, index) => names[index].trim() || defaultName(index)),
-    )
-    if (!savedNames.valid) return
+    const saved = draftPlayers({ names, playerCount: initialGame.players.length }, nextAppearances)
+    if (!saved.valid) return
     setPlayerSaveError(undefined)
     try {
-      onSavePlayers(
-        savedNames.names.map((name, index) => ({ name, ...nextAppearances[index] })),
-        nextAccount,
-      )
+      onSavePlayers(saved.players, nextAccount)
     } catch (cause) {
       setPlayerSaveError(
         cause instanceof Error ? cause.message : translate("play:newGame.savePlayersFailed"),
@@ -764,7 +729,7 @@ function NewGameForm({
     const next = confirmedFree ? withoutProMarks(drafted) : drafted
     set({ appearances: next })
     setEdited(true)
-    savePlayers(withTeamColors(next))
+    savePlayers(teamColored(next))
     closeAppearancePicker()
   }
 
@@ -774,7 +739,7 @@ function NewGameForm({
     )
     set({ teamColorDraft: chosen })
     setEdited(true)
-    savePlayers(withTeamColors(ownAppearances, chosen))
+    savePlayers(teamColored(ownAppearances, chosen))
   }
 
   return (
@@ -839,7 +804,7 @@ function NewGameForm({
             connected={connectedMode}
             lockedSummary={matchBlocks ? setupSummary : undefined}
             optionsSummary={optionsSummary}
-            seatNames={seatNames}
+            seatNames={nameValidation.names}
             mulligans={
               connectedMulligans ? { rule: freeMulligans, onChange: setFreeMulligans } : undefined
             }
