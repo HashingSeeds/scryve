@@ -466,6 +466,8 @@ const decks = {
     // es: Camera prompt while scanning a card. Use "No la muevas".
     steady: "Hold steady",
     unsure: "Couldn't tell which card this is. Hold it flat and try again.",
+    // Camera prompt while the card that was just added is still in view.
+    same: "Same card. Tap to add another.",
     failed: "Could not read the card. Try again.",
     // Shown at the bottom of the scanner before any card has been added.
     empty: "Scanned cards are added to the deck and show here.",
@@ -497,10 +499,6 @@ const decks = {
     // The scanner skipped a card this deck already holds, such as a second copy in Commander.
     // ar: Start in Arabic: "البطاقة {{card}} موجودة بالفعل في المجموعة".
     alreadyInDeck: "{{card}} is already in the deck",
-    // Asked the first time a basic land is scanned. The answer is that land's total in the deck.
-    howMany: "How many in the deck?",
-    // Adds the chosen number of the scanned basic land.
-    addLands: "Add",
     notFound: "Couldn't find {{card}}.",
     permission: "Scryve uses the camera to read card names. Photos stay on this device.",
     permissionDenied: "Camera access is denied. Enable it in system settings to scan cards.",
@@ -515,7 +513,6 @@ const decks = {
     setLockPlaceholder: "Set code (e.g. FDN, CMM)",
     setLockClear: "Clear set lock",
     notInLockedSet: "{{card}} isn't in {{set}}.",
-    nextCopy: "Next copy",
     changePrinting: "Printing",
     finish: {
       nonfoil: "Nonfoil",

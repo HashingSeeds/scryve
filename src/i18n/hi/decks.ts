@@ -387,6 +387,7 @@ export default {
     loading: "कार्ड के नाम लोड हो रहे हैं…",
     steady: "हिलाएँ नहीं",
     unsure: "पता नहीं चला कि यह कौन सा कार्ड है। इसे सीधा रखें और दोबारा कोशिश करें।",
+    same: "वही कार्ड। एक और जोड़ने के लिए टैप करें।",
     failed: "कार्ड पढ़ा नहीं जा सका। दोबारा कोशिश करें।",
     empty: "स्कैन किए कार्ड डेक में जुड़ जाते हैं और यहाँ दिखते हैं।",
     addedCount_one: "{{count}} जुड़ा",
@@ -406,8 +407,6 @@ export default {
     removeIt: "हटाएँ",
     addFailed: "स्कैन किए कार्ड जोड़े नहीं जा सके। अपना कनेक्शन जाँचें।",
     alreadyInDeck: "{{card}} पहले से डेक में है",
-    howMany: "डेक में कितने?",
-    addLands: "जोड़ें",
     notFound: "{{card}} नहीं मिला।",
     permission:
       "Scryve कार्ड के नाम पढ़ने के लिए कैमरा इस्तेमाल करता है। फ़ोटो इसी डिवाइस पर रहती हैं।",
@@ -423,7 +422,6 @@ export default {
     setLockPlaceholder: "सेट कोड (जैसे FDN, CMM)",
     setLockClear: "सेट लॉक हटाएँ",
     notInLockedSet: "{{card}} {{set}} में नहीं है।",
-    nextCopy: "अगली कॉपी",
     changePrinting: "प्रिंटिंग",
     finish: {
       nonfoil: "नॉनफ़ॉइल",
