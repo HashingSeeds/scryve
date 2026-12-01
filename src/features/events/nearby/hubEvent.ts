@@ -50,7 +50,8 @@ export interface HubEvent {
   readonly name: string
   readonly system: "mtg"
   readonly format: string
-  readonly structure: EventStructure
+  // why: importNearby accepts only Swiss and pods, so an open nearby event could never reach Convex.
+  readonly structure: Exclude<EventStructure, "open">
   readonly bestOf: MatchBestOf
   readonly points: EventPoints
   readonly plannedRounds: number
@@ -101,14 +102,17 @@ function checkedName(raw: string, assert: (name: string) => string) {
 }
 
 export function createHubEvent(
-  input: Pick<
-    HubEvent,
-    "name" | "format" | "structure" | "bestOf" | "plannedRounds" | "roundMinutes"
-  > & { id: string; code: string },
+  input: Pick<HubEvent, "name" | "format" | "bestOf" | "plannedRounds" | "roundMinutes"> & {
+    structure: EventStructure
+    id: string
+    code: string
+  },
   now: number,
 ): HubEvent {
+  const { structure } = input
+  if (structure === "open") throw new Error("Nearby events pair players")
   const settings = assertSettings({
-    structure: input.structure,
+    structure,
     bestOf: input.bestOf,
     points: eventRules("mtg").defaultPoints,
   })
@@ -121,6 +125,7 @@ export function createHubEvent(
     system: "mtg",
     format: input.format,
     ...settings,
+    structure,
     plannedRounds: assertPlannedRounds(input.plannedRounds),
     roundMinutes: assertRoundMinutes(input.roundMinutes),
     status: "registration",

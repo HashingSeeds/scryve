@@ -438,6 +438,25 @@ describe("NewGameScreen", () => {
     )
   })
 
+  it("saves a cleared seat under the default name no other seat holds", () => {
+    const onSavePlayers = jest.fn()
+    const initialGame = createLocalGame({
+      players: [
+        { name: "Player 3", color: "#FF0000" },
+        { name: "Grace", color: "#0000FF" },
+        { name: "Kim", color: "#00FF00" },
+      ],
+      startingLife: 20,
+    })
+    const view = setup({ initialGame, onSavePlayers })
+    fireEvent.changeText(view.getByTestId("player-name-3"), "")
+    fireEvent(view.getByTestId("player-name-3"), "blur")
+    expect(onSavePlayers).toHaveBeenLastCalledWith(
+      ["Player 3", "Grace", "Player 4"].map((name) => expect.objectContaining({ name })),
+      undefined,
+    )
+  })
+
   it("autosaves valid names on blur and confirmed appearances for existing players", () => {
     const onSavePlayers = jest.fn()
     const initialGame = createLocalGame({

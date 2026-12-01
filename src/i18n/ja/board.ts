@@ -269,6 +269,7 @@ export default {
   },
   endGame: {
     failed: "ゲームを終了できませんでした。",
+    nextFailed: "次のゲームを開始できませんでした",
     cancel: "ゲームの終了をキャンセル",
     title: "勝者は誰ですか？",
     beforeNewTitle: "現在のゲームを終了しますか？",
@@ -584,7 +585,8 @@ export default {
     newGame: "新しいゲームを始める",
     join: "ゲームに参加",
     host: "通信対戦をホスト",
-    close: "ゲームオプションを閉じる",
+    nextGame: "次のゲームから適用",
+    notApplied: "変更を適用できませんでした。「ゲーム」からもう一度お試しください。",
   },
   turn: {
     start: "開始",

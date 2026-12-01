@@ -16,6 +16,7 @@ import {
   blocksNewGame,
   endMatch,
   handOffActiveGame,
+  keepsDiscardOffer,
   localGamePhase,
 } from "@/features/game/localSession"
 import type { LocalGame, MatchSeatOutcome } from "@/features/game/types"
@@ -137,8 +138,7 @@ export default function NewLocalGameRoute() {
         finishCurrentThen={(next, keptPlaying) =>
           finishCurrentThen((previous) => {
             // why: End match settles with the match board "dropped" while a discard it kept is still held, so the flag follows the held discard, as setup's End match does.
-            if (previous)
-              discardedHere.current = localGameRepository.recentlyDiscarded() !== undefined
+            if (previous) discardedHere.current = keepsDiscardOffer(previous)
             next()
           }, keptPlaying)
         }
@@ -154,10 +154,13 @@ export default function NewLocalGameRoute() {
         onModeChange={setMode}
         onBack={() => goBack({ pathname: "/", params: { destination: "play" } })}
         onStartLocal={(players, startingLife, setup) => {
-          const replacesDiscarded = discardedHere.current
-          discardedHere.current = false
-          const result = startLocalGame({ players, startingLife, ...setup }, { replacesDiscarded })
-          if (!("started" in result)) setActiveGame(localGameRepository.loadActiveGame())
+          const result = startLocalGame(
+            { players, startingLife, ...setup },
+            { replacesDiscarded: discardedHere.current },
+          )
+          // why: a Start storage refuses throws before this, so a retry still replaces the discarded game.
+          if ("started" in result) discardedHere.current = false
+          else setActiveGame(localGameRepository.loadActiveGame())
         }}
         connected={connected}
         localConnect={

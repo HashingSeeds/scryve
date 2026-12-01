@@ -8,7 +8,6 @@ import { Sheet } from "@/components/Sheet"
 import { $sheetScroll, $sheetScrollContent } from "@/components/sheetStyles"
 import { Text } from "@/components/Text"
 import { ValueField } from "@/components/ValueField"
-import { isPlaySystemId } from "@/features/game/playSystems"
 import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
 
@@ -19,17 +18,26 @@ import type { TableResult } from "../../../convex/lib/events/model"
 import { eventRules } from "../../../convex/lib/events/rules"
 import { winsNeeded } from "../../../convex/lib/matchResults"
 
+type MatchDraft = { kind: "match"; gamesWon: number[]; gamesDrawn: number }
 type Draft =
-  | { kind: "match"; gamesWon: number[]; gamesDrawn: number }
+  | MatchDraft
+  | { kind: "doubleLoss"; games: MatchDraft }
   | { kind: "pod"; winnerSeat: number | null | undefined }
+
+const noGames = (table: EventTableView): MatchDraft => ({
+  kind: "match",
+  gamesWon: table.playerIds.map(() => 0),
+  gamesDrawn: 0,
+})
 
 function initialDraft(view: EventView, table: EventTableView): Draft {
   const { result } = table
   if (view.structure === "pods")
     return { kind: "pod", winnerSeat: result?.kind === "pod" ? result.winnerSeat : undefined }
+  if (result?.kind === "doubleLoss") return { kind: "doubleLoss", games: noGames(table) }
   return result?.kind === "match"
     ? { kind: "match", gamesWon: [...result.gamesWon], gamesDrawn: result.gamesDrawn }
-    : { kind: "match", gamesWon: table.playerIds.map(() => 0), gamesDrawn: 0 }
+    : noGames(table)
 }
 
 const draftResult = (draft: Draft): TableResult | undefined =>
@@ -37,7 +45,9 @@ const draftResult = (draft: Draft): TableResult | undefined =>
     ? draft.winnerSeat === undefined
       ? undefined
       : { kind: "pod", winnerSeat: draft.winnerSeat }
-    : draft
+    : draft.kind === "doubleLoss"
+      ? { kind: "doubleLoss" }
+      : draft
 
 export function ResultDialog({
   view,
@@ -60,7 +70,11 @@ export function ResultDialog({
   const [draft, setDraft] = useState(() => initialDraft(view, table))
   const result = draftResult(draft)
   const valid = result !== undefined && resultIsValid(view, table, result)
-  const draws = isPlaySystemId(view.system) && eventRules(view.system).draws
+  const { draws, doubleLoss } = eventRules(view.system)
+  const games =
+    draft.kind === "doubleLoss" ? draft.games : draft.kind === "match" ? draft : noGames(table)
+  const setGames = (next: MatchDraft) =>
+    setDraft(draft.kind === "doubleLoss" ? { kind: "doubleLoss", games: next } : next)
   const canClear = view.isOrganizer && table.result !== null
   return (
     <Sheet
@@ -80,20 +94,20 @@ export function ResultDialog({
           tx="events:result.title"
           txOptions={{ table: table.table }}
         />
-        {draft.kind === "match" ? (
+        {draft.kind !== "pod" ? (
           <>
             {table.playerIds.map((id, seat) => (
               <ValueField
                 key={id}
                 testID={`games-won-${seat}`}
                 label={playerName(view, id)}
-                value={draft.gamesWon[seat] ?? 0}
+                value={games.gamesWon[seat] ?? 0}
                 min={0}
                 max={winsNeeded(view.bestOf)}
                 onChange={(won) =>
-                  setDraft({
-                    ...draft,
-                    gamesWon: draft.gamesWon.map((value, index) => (index === seat ? won : value)),
+                  setGames({
+                    ...games,
+                    gamesWon: games.gamesWon.map((value, index) => (index === seat ? won : value)),
                   })
                 }
               />
@@ -102,10 +116,20 @@ export function ResultDialog({
               <ValueField
                 testID="games-drawn"
                 label={translate("events:result.drawnGames")}
-                value={draft.gamesDrawn}
+                value={games.gamesDrawn}
                 min={0}
                 max={view.bestOf}
-                onChange={(gamesDrawn) => setDraft({ ...draft, gamesDrawn })}
+                onChange={(gamesDrawn) => setGames({ ...games, gamesDrawn })}
+              />
+            ) : null}
+            {doubleLoss ? (
+              <ChoiceButton
+                testID="double-loss"
+                selected={draft.kind === "doubleLoss"}
+                tx="events:result.doubleLoss"
+                onPress={() =>
+                  setDraft(draft.kind === "doubleLoss" ? games : { kind: "doubleLoss", games })
+                }
               />
             ) : null}
             {valid ? null : <Text size="xs" tone="dim" tx="events:result.twoWinners" />}

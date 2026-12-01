@@ -36,7 +36,7 @@ describe("shipping Maestro selectors", () => {
     rememberMountedIds()
     fireEvent.press(view.getByTestId("setup-button"))
     rememberMountedIds()
-    fireEvent.press(view.getByTestId("game-sheet-backdrop"))
+    fireEvent.press(view.getByTestId("sheet-swipe-down"))
     fireEvent(view.getByTestId("life-seat-1--1"), "longPress")
     rememberMountedIds()
     fireEvent.press(view.getByTestId("life-editor-step-1--5"))

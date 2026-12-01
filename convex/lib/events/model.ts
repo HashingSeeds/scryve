@@ -3,7 +3,7 @@ import type { Infer } from "convex/values"
 import type { MatchBestOf } from "../matchResults"
 import type { eventTableResult } from "./validators"
 
-export const EVENT_STRUCTURES = ["swiss", "pods"] as const
+export const EVENT_STRUCTURES = ["swiss", "pods", "open"] as const
 export type EventStructure = (typeof EVENT_STRUCTURES)[number]
 
 export const MAX_EVENT_PLAYERS = 128

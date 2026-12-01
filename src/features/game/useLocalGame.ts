@@ -31,10 +31,13 @@ import {
   hasPlayBegun,
   isUnplayed,
   leaveMatch,
+  startGame,
   startsPlay,
+  type Landing,
 } from "./localSession"
 import { newestLogUndo, rollBack, rollbackFloor, undoLogStep } from "./logUndo"
 import type { PlayerGridLayoutVariant, SeatOrder } from "./playerLayouts"
+import type { LocalSetup } from "./recentSetups"
 import { withRoundClockAfter, type RoundClock } from "./roundClock"
 import { createTableActions, type TableRuntime } from "./tableRuntime"
 import type {
@@ -72,6 +75,8 @@ export function useLocalGame(
   const [unsavedGameId, setUnsavedGameId] = useState<string>()
   const [waiting, setWaiting] = useState<LocalGame>()
   const [heldSince, setHeldSince] = useState(returns)
+  const waitingNow = useRef(waiting)
+  waitingNow.current = waiting
   const returnsNow = useRef(returns)
   returnsNow.current = returns
   if (storedGame !== readGame) {
@@ -93,13 +98,17 @@ export function useLocalGame(
   const saveFailureShown = useRef(false)
 
   // why: a full web storage quota (SCRYVE-23) throws on every save, which dropped each tap. Ending a game still throws so the end dialog reports the history write.
+  const unsaved = useRef<string>(undefined)
+  const landedHeld = useRef<LocalGame>(undefined)
   const save = useCallback(
     (next: LocalGame) => {
       try {
         repository.saveActiveGame(next)
         saveFailureShown.current = false
+        unsaved.current = undefined
         setUnsavedGameId(undefined)
       } catch (cause) {
+        unsaved.current = next.id
         setUnsavedGameId(next.id)
         if (saveFailureShown.current) return
         saveFailureShown.current = true
@@ -283,6 +292,49 @@ export function useLocalGame(
     [save],
   )
 
+  // why: a board started or settled from the board itself replaces what it shows, as the next game does, without going through setup.
+  const adopt = useCallback((next: LocalGame) => {
+    setWaiting(undefined)
+    gameRef.current = next
+    setGame(next)
+  }, [])
+
+  const startBoard = useCallback(
+    (
+      setup: LocalSetup & { account?: LocalGameAccountInput },
+      options?: { replacesDiscarded?: boolean; pregameFrom?: LocalGame },
+    ) => {
+      const result = startGame(setup, options, repository)
+      if ("started" in result) adopt(result.started)
+      return result
+    },
+    [adopt, repository],
+  )
+
+  // why: the Finish current game question reads storage, so before anything carries on, the board it shows, or the one waiting to follow a finished game, retries a save storage refused, and nothing carries on until it lands.
+  const persist = useCallback(() => {
+    const held = [gameRef.current, waitingNow.current].find(
+      (board) => board?.status === "active" && board.id === unsaved.current,
+    )
+    if (!held) return true
+    // why: another tab may have put its own game in the slot since the refusal, and a retry must never write over it.
+    const stored = repository.loadActiveGame()
+    if (held === landedHeld.current && stored?.id === held.id) {
+      unsaved.current = undefined
+      return true
+    }
+    if (stored && stored.id !== held.id) {
+      alertPlayer(translate("play:newGame.gameChanged"))
+      return false
+    }
+    // why: save speaks up only once per streak of refusals; this change was the player's own ask, so it always says the change didn't apply, in place of the general warning.
+    saveFailureShown.current = true
+    save(held)
+    if (unsaved.current !== held.id) return true
+    showSaveFailure("board:gameSheet.notApplied")
+    return false
+  }, [repository, save])
+
   const markFirstPlayerUsed = useCallback(() => {
     const current = gameRef.current
     if (!current.firstPlayerOffered) replaceBoard({ ...current, firstPlayerOffered: true })
@@ -341,15 +393,39 @@ export function useLocalGame(
   )
 
   // why: the finished game stays on the board until the player picks the next one, which waits in storage so a relaunch finds it.
+  const holdFinished = useCallback((finished: LocalGame, following: LocalGame | undefined) => {
+    setWaiting(following)
+    setHeldSince(returnsNow.current)
+    gameRef.current = finished
+    setGame(finished)
+  }, [])
+
   const showFinished = useCallback(
     (finished: LocalGame, following: LocalGame | undefined) => {
       if (following) save(following)
-      setWaiting(following)
-      setHeldSince(returnsNow.current)
-      gameRef.current = finished
-      setGame(finished)
+      holdFinished(finished, following)
     },
-    [save],
+    [holdFinished, save],
+  )
+
+  // why: the Finish current game question settles in storage and saves what follows itself, so the board only shows where that leaves it (`landingAfter`).
+  const land = useCallback(
+    ({ game: landed, waiting: following, savedByQuestion }: Landing) => {
+      if (!savedByQuestion) {
+        if (landed.status === "active") adopt(landed)
+        else showFinished(landed, following)
+        return
+      }
+      // why: the question saves this board, so until storage holds it `persist` treats it as held, and knows it by this exact board.
+      const held = landed.status === "active" ? landed : following
+      if (held) {
+        unsaved.current = held.id
+        landedHeld.current = held
+      }
+      if (landed.status === "active") adopt(landed)
+      else holdFinished(landed, following)
+    },
+    [adopt, holdFinished, showFinished],
   )
 
   // why: at a match's game cap there is no next board, and the match end waits in storage, so a relaunch asks again.
@@ -384,7 +460,10 @@ export function useLocalGame(
   if (boardStart.id !== game.id)
     setBoardStart({ id: game.id, offered: game.firstPlayerOffered === true })
   const offeredAtStart = boardStart.id === game.id ? boardStart.offered : game.firstPlayerOffered
-  const boardTouched = (game.firstPlayerOffered === true && !offeredAtStart) || !isUnplayed(game)
+  // why: a finished game shown on the board is where a settle landed, not an action on it, so only a board in play ends the offer.
+  const boardTouched =
+    game.status === "active" &&
+    ((game.firstPlayerOffered === true && !offeredAtStart) || !isUnplayed(game))
   useEffect(() => {
     if (discarded && boardTouched) endDiscardOffer()
   }, [discarded, boardTouched, endDiscardOffer])
@@ -472,6 +551,9 @@ export function useLocalGame(
       replaceBoard(stored?.id === waiting.id ? stored : waiting)
     },
     leaveMatch: () => replaceBoard(leaveMatch(gameRef.current)),
+    startBoard,
+    persist,
+    land,
     restartMatchGame,
     endMatch: endBoardMatch,
     markFirstPlayerUsed,
@@ -499,11 +581,15 @@ export function useLocalGame(
   }
 }
 
-function showSaveFailure() {
-  const title = translate("board:saveFailed.title")
-  const message = translate("board:saveFailed.message")
+function showSaveFailure(
+  messageTx: "board:saveFailed.message" | "board:gameSheet.notApplied" = "board:saveFailed.message",
+) {
+  alertPlayer(translate("board:saveFailed.title"), translate(messageTx))
+}
+
+function alertPlayer(title: string, message?: string) {
   // why: react-native-web's Alert.alert is a no-op.
-  if (Platform.OS === "web") globalThis.alert(`${title}\n\n${message}`)
+  if (Platform.OS === "web") globalThis.alert(message ? `${title}\n\n${message}` : title)
   else Alert.alert(title, message)
 }
 

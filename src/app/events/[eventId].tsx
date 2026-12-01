@@ -18,6 +18,7 @@ function ConvexEvent({ access, eventId }: { access: CloudAccess; eventId: string
       onStartMatch={(view, table, previous) =>
         startEventMatch(view, table, access.ownerId, previous)
       }
+      onOpenPage={() => router.push({ pathname: "/events/page/[eventId]", params: { eventId } })}
     />
   )
 }

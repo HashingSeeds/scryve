@@ -32,7 +32,7 @@ A player's place in a game; in a connected game, owned by one device.
 _Avoid_: Slot, player position
 
 **Event**:
-A tournament with rounds, pairings, and standings, run by an organizer at a store or a kitchen table.
+A tournament with rounds, pairings, and standings, or open play, run by an organizer at a store, a venue, or a kitchen table.
 _Avoid_: Tournament (in code), league
 
 **Organizer**:
@@ -52,6 +52,9 @@ _Avoid_: Pairing (as a noun for the stored row), match (a match is the games pla
 
 **Pod**:
 A table of three to five players in a multiplayer event such as a Commander night.
+
+**Open play**:
+An event with no rounds or pairings: players sign up and play casually, as at a launch party or a learn-to-play night.
 
 **Standings**:
 Players ranked by points and the system's tiebreakers.

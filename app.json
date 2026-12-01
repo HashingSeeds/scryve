@@ -21,7 +21,7 @@
       "backgroundImage": "./assets/images/app-icon-android-adaptive-background.png",
       "monochromeImage": "./assets/images/app-icon-android-adaptive-monochrome.png"
     },
-    "allowBackup": false,
+    "allowBackup": true,
     "intentFilters": [],
     "permissions": ["android.permission.CAMERA"]
   },
@@ -44,7 +44,7 @@
     "@clerk/expo",
     ["expo-router", { "asyncRoutes": { "web": false } }],
     "./modules/lazy-view-managers/app.plugin.js",
-    "expo-secure-store",
+    ["expo-secure-store", { "configureAndroidBackup": false }],
     "expo-localization",
     [
       "expo-notifications",

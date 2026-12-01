@@ -1,22 +1,28 @@
-import { createContext, useContext, type ComponentProps } from "react"
-import { Pressable, type Insets } from "react-native"
+import type { ComponentProps } from "react"
+import { Pressable } from "react-native-gesture-handler"
 
-/** why: Fabric measures views on a hardware-pinned board as if the board were upright, but touches arrive in window space. While the window is turned, Pressability's press rect lands elsewhere and the first finger move cancels the press, so the turned board lets presses keep their rect for the whole screen. */
-export const TurnedBoardContext = createContext(false)
+const NO_GESTURES: never[] = []
 
-const WHOLE_SCREEN: Insets = { top: 10000, left: 10000, bottom: 10000, right: 10000 }
-
+/** why: players share one screen, so a press target here runs on its own native recognizer instead of React Native's single JS responder, and two seats can tap at the same moment. */
 export function BoardPressable(
   props: ComponentProps<typeof Pressable> & {
-    /** why: React Native's types omit it, but React Native Web forwards it; without it keyboard players can't reach long-press actions. */
+    /** why: only the web board reads it (see BoardPressable.web.tsx); typed here so shared seats can pass it. */
     onKeyDown?: (event: { key: string; repeat?: boolean }) => void
   },
 ) {
-  const turned = useContext(TurnedBoardContext)
   return (
     <Pressable
       {...props}
-      pressRetentionOffset={turned ? WHOLE_SCREEN : props.pressRetentionOffset}
+      // why: React Native's Pressable writes `disabled` over accessibilityState and RNGH's doesn't, so screen readers would announce a dead button as live.
+      accessibilityState={
+        props.disabled != null
+          ? { ...props.accessibilityState, disabled: props.disabled }
+          : props.accessibilityState
+      }
+      // why: any relation prop moves RNGH onto its gesture-composed engine. The default engine's iOS button resets recognizers on every touch in the event when one goes down, cancelling the other player's press.
+      simultaneousWith={NO_GESTURES}
+      // @ts-expect-error why: RNGH's Pressable types omit `exclusive`, but it forwards it to the native button, which otherwise holds every other button off while one is pressed.
+      exclusive={false}
     />
   )
 }
