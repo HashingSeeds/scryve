@@ -309,17 +309,23 @@ export const LifeCard = memo(function LifeCard({
     identityCorner.trailing.right + 2 * (trailingButtonSize + identityMetrics.gap),
   )
   const textScale = Math.min(useWindowDimensions().fontScale, LIFE_MAX_FONT_SCALE)
-  const inkAt = (fontSize: number): ReadoutInk =>
+  // why: the readout's ink at a font size, as drawn at `scale`: the total and OUT grow with the system text size up to LIFE_MAX_FONT_SCALE, while a lethal amount and its mark keep their size.
+  const inkAt = (fontSize: number, scale = textScale): ReadoutInk =>
     !out
-      ? lifeInk(fontSize, shownDigits)
+      ? lifeInk(fontSize * scale, shownDigits)
       : out.cause === "life"
         ? outInk({
-            fontSize,
+            fontSize: fontSize * scale,
             digits: shownDigits,
-            below: { ...OUT_LABEL, chars: translate("board:lifeCard.outLabel").length },
+            below: {
+              fontSize: OUT_LABEL.fontSize * scale,
+              lineHeight: OUT_LABEL.lineHeight * scale,
+              marginTop: OUT_LABEL.marginTop * scale,
+              chars: translate("board:lifeCard.outLabel").length,
+            },
           })
         : outInk({
-            fontSize,
+            fontSize: fontSize * scale,
             digits: shownDigits,
             below: {
               ...OUT_CAUSE,
@@ -327,14 +333,8 @@ export const LifeCard = memo(function LifeCard({
               lead: causeGlyphShown ? OUT_CAUSE_GLYPH + OUT_CAUSE_GAP : 0,
             },
           })
-  // why: the life text renders up to LIFE_MAX_FONT_SCALE larger with the system text size, so the stack fits the ink as drawn.
-  const drawn = (ink: ReadoutInk): ReadoutInk => ({
-    width: ink.width * textScale,
-    height: ink.height * textScale,
-    y: ink.y * textScale,
-  })
   const uncappedLife = fontSizeFor(shownDigits)
-  const overGrid = drawn(inkAt(uncappedLife)).width / 2 + stackGap > zoneRun / 2 - cornerReach
+  const overGrid = inkAt(uncappedLife).width / 2 + stackGap > zoneRun / 2 - cornerReach
   const underLife = overGrid ? footRow : (identityRowHeight + markArt.height) / 2
   // why: the mark and the total center in the room above what sits under the total, and the total gets whatever the mark and the gaps leave.
   const lifeRoom =
@@ -342,8 +342,8 @@ export const LifeCard = memo(function LifeCard({
       ? contentHigh - headMarkTop - footMin - underLife - markArt.height - stackGap * 2
       : undefined
   // why: the drawn ink grows linearly with the font, plus a fixed line under an out seat's total, so the largest font that fits solves that line.
-  const inkPerPoint = (drawn(inkAt(200)).height - drawn(inkAt(100)).height) / 100
-  const inkFixed = drawn(inkAt(100)).height - 100 * inkPerPoint
+  const inkPerPoint = (inkAt(200).height - inkAt(100).height) / 100
+  const inkFixed = inkAt(100).height - 100 * inkPerPoint
   const resolvedLifeFontSize = Math.min(
     uncappedLife,
     lifeRoom === undefined
@@ -386,8 +386,9 @@ export const LifeCard = memo(function LifeCard({
   }, [identity, life, playerId, system])
 
   const ownershipLabel = ownership ? translate(`board:seat.ownership.${ownership}`) : undefined
-  const readoutInk = inkAt(resolvedLifeFontSize)
-  const drawnInk = drawn(readoutInk)
+  // why: LifeControls scales the total's target by the text size itself, so it takes the unscaled ink.
+  const readoutInk = inkAt(resolvedLifeFontSize, 1)
+  const drawnInk = inkAt(resolvedLifeFontSize)
   const stacked = headMark && cardSize.width > 0
   const pairBottom = contentHigh - footMin - underLife - stackGap
   const markTop = stacked
