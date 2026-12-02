@@ -1,0 +1,14 @@
+# task: commander-damage
+# goal: Player 3's commander hit Player 1 for 6.
+appId: ${MAESTRO_APP_ID}
+env:
+  MAESTRO_APP_ID: com.sowinghope.count.dev
+---
+- runFlow: _Fresh.yaml
+# Player 1's grid opens its damage table; each tap on Player 3's cell adds 1
+- tapOn: { id: "commander-grid-seat-1" }
+- repeat:
+    times: 6
+    commands:
+      - tapOn: ".*commander damage from Player 3"
+- assertVisible: "6 commander damage from Player 3"

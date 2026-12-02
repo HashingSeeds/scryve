@@ -1,0 +1,11 @@
+# task: history
+# goal: Look at my past games and my win stats.
+appId: ${MAESTRO_APP_ID}
+env:
+  MAESTRO_APP_ID: com.sowinghope.count.dev
+---
+- runFlow: _Fresh.yaml
+- tapOn: { id: "game-menu-button" }
+# History sits under the field once it is tapped
+- tapOn: { id: "board-search-field" }
+- tapOn: { id: "board-search-row-screen:history" }

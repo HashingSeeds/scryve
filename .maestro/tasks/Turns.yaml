@@ -1,0 +1,11 @@
+# task: turns
+# goal: Turn on the chess clock.
+appId: ${MAESTRO_APP_ID}
+env:
+  MAESTRO_APP_ID: com.sowinghope.count.dev
+---
+- runFlow: _Fresh.yaml
+# the Game sheet switches turns on the running game
+- tapOn: { id: "game-menu-button" }
+- tapOn: { id: "setup-button" }
+- tapOn: { id: "turns-choice-chess" }

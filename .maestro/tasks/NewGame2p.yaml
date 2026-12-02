@@ -1,0 +1,15 @@
+# task: new-game-2p
+# goal: Start a new 2-player game at 20 life.
+appId: ${MAESTRO_APP_ID}
+env:
+  MAESTRO_APP_ID: com.sowinghope.count.dev
+---
+- runFlow: _Fresh.yaml
+- tapOn: { id: "game-menu-button" }
+# on a fresh board, each Game sheet change starts the next board at once
+- tapOn: { id: "setup-button" }
+- tapOn: { id: "player-count-2" }
+- tapOn: { id: "starting-counter-20" }
+# the sheet stays open over the new board, and its rows show that board's setup
+- assertVisible: { id: "player-count-2", selected: true }
+- assertVisible: { id: "starting-counter-20", selected: true }

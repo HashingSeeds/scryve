@@ -1,0 +1,11 @@
+# task: sign-in
+# goal: Open Account, or Sign in when signed out.
+appId: ${MAESTRO_APP_ID}
+env:
+  MAESTRO_APP_ID: com.sowinghope.count.dev
+---
+- runFlow: _Fresh.yaml
+- tapOn: { id: "game-menu-button" }
+# Account leads the Settings tab
+- tapOn: { id: "board-search-tab-settings" }
+- tapOn: { id: "board-search-row-screen:account" }

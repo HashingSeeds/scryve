@@ -1,0 +1,9 @@
+# task: coin
+# goal: Flip a coin.
+appId: ${MAESTRO_APP_ID}
+env:
+  MAESTRO_APP_ID: com.sowinghope.count.dev
+---
+- runFlow: _Fresh.yaml
+- tapOn: { id: "seat-bag-seat-1" }
+- tapOn: { id: "bag-tool-coin-seat-1" }
