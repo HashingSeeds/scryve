@@ -451,23 +451,6 @@ const board = {
   },
   // Magic Commander damage: damage a commander card dealt to a player. {{seat}} is a seat number.
   commander: {
-    assignFromSeat: "Assign commander damage from seat {{seat}}",
-    assigningFromSeat: "Assigning commander damage from seat {{seat}}",
-    submitAssigningFromSeat: {
-      done: "Done assigning commander damage from seat {{seat}}",
-      send: "Send commander damage from seat {{seat}}",
-    },
-    // {{name}} is the player who takes the damage.
-    dealTo: "Deal {{damage}} commander damage to {{name}}",
-    // ar: Undoing a commander damage hit: "التراجع عن ضرر القائد {{damage}}". Never سحب, which means drawing cards.
-    undoHit: "Take back {{damage}} commander damage",
-    // The attacking commander's power: how much one hit deals.
-    power: "Commander power {{power}}",
-    raisePower: "Raise commander power",
-    lowerPower: "Lower commander power",
-    // {{name}} is one of two partner commanders that attack together.
-    raisePowerOf: "Raise {{name}}'s power",
-    lowerPowerOf: "Lower {{name}}'s power",
     // Shown dimmed in place of the commander's name when the seat has no deck.
     unnamed: "Commander",
     // Shown in place of the second commander's name when the seat has no deck: the partner that can join the attack.
@@ -476,10 +459,7 @@ const board = {
     amountFrom: "{{amount}} from {{name}}",
     // Screen reader text for damage from the second of two partner commanders, as in "4 from Ada's partner".
     amountFromPartner: "{{amount}} from {{name}}'s partner",
-    unknownAttacker: "Commander",
     assignFrom: "Assign commander damage from {{identity}}",
-    // fr: Out of date: "pas à jour", never périmé.
-    assignFromStale: "Assign commander damage from {{identity}}, out of date",
     // Screen reader text for a seat's commander damage grid before anyone has dealt it damage.
     none: "No commander damage",
     // Screen reader hint on a seat's commander damage grid; tapping it opens the table below.

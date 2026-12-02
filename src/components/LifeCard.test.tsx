@@ -1,15 +1,15 @@
 import { StyleSheet, type ViewStyle } from "react-native"
 import * as Haptics from "expo-haptics"
 import { act, fireEvent, render, within } from "@testing-library/react-native"
-import * as Reanimated from "react-native-reanimated"
-import type { ReactTestInstance } from "react-test-renderer"
 
+import * as seatCommander from "@/features/decks/seatCommander"
 import {
   asActorId,
   asDeviceId,
   asGameId,
   asOperationId,
   asPlayerId,
+  PARTNER_COMMANDER,
   PLAYER_COLORS,
 } from "@/features/game/domain"
 import { LifeLogContext } from "@/features/game/LifeLog"
@@ -20,25 +20,17 @@ import { darkTheme } from "@/theme/theme"
 import { accessibleForeground, contrastRatio, relativeLuminance } from "@/utils/colorContrast"
 import * as reducedMotion from "@/utils/useReducedMotion"
 
-import { COMMANDER_BEATS } from "./commanderBeats"
-import {
-  ATTACK_SHADE,
-  attackerLifeSlot,
-  DAMAGE_INK,
-  strikeTint,
-} from "./CommanderDamageCardControls"
 import { commanderBoardSeats } from "./commanderDamageLayout"
 import { mixColorsInLinearLight } from "./GameMenuButtonShape"
 import {
   centeredRow,
   LifeCard,
   type LifeCardCommanderDamage,
-  type LifeCardOut,
   proWatermarkPlacement,
   seatIdentityPlacement,
 } from "./LifeCard"
 import { lifeControlTestId } from "./LifeControls"
-import { MENU_BUTTON_SIZE, menuCornerStep, pentagonReach } from "./menuPentagon"
+import { MENU_BUTTON_SIZE, pentagonReach } from "./menuPentagon"
 import { LIFE_TARGET_SIZE } from "./playerCardTypes"
 import { MARK_ART_BOUNDS } from "./PlayerMark"
 import { seatIdentityMetrics } from "./SeatIdentity"
@@ -76,21 +68,6 @@ function card(life: number, onChange = jest.fn()) {
 
 const renderCard = (life: number) => render(card(life))
 const rowMiddle = (style: ViewStyle) => Number(style.bottom) + Number(style.height) / 2
-
-/** why: each lethal step of a damage ring is one arc of its path. */
-const arcsOf = (path: ReactTestInstance) => (path.props.d as string).split("M").length - 1
-
-/** why: a ring draws its faint track and its solid fill as two paths; the fill wears the ring's color. */
-function ringArcs(ring: ReactTestInstance) {
-  const paths = ring.findAll((node) => typeof node.props.d === "string" && !node.props.testID)
-  const track = paths.find((path) => path.props.strokeOpacity !== undefined)
-  const filled = paths.find((path) => path.props.strokeOpacity === undefined)
-  return {
-    track: track && arcsOf(track),
-    filled: filled && arcsOf(filled),
-    color: filled?.props.stroke,
-  }
-}
 
 describe("centeredRow", () => {
   it("centers a team zone's bottom row and skips its empty parts", () => {
@@ -263,49 +240,34 @@ describe("LifeCard", () => {
   })
 
   it.each([false, true])(
-    "preserves seat colors and theme rounding in commander attacks, compact=%s",
+    "keeps seat colors and theme rounding on a commander seat, compact=%s",
     (compact) => {
       const color = darkTheme.colors.palette.primary200
-      const props = {
-        playerName: "Ada",
-        seatNumber: 1,
-        life: 40,
-        color,
-        compact,
-        onChange: jest.fn(),
-        commanderDamage: commanderDamage(),
-      }
       const view = render(
         <ThemeProvider initialContext="dark">
-          <LifeCard {...props} />
+          <LifeCard
+            playerName="Ada"
+            seatNumber={1}
+            life={40}
+            color={color}
+            compact={compact}
+            onChange={jest.fn()}
+            commanderDamage={commanderDamage()}
+          />
         </ThemeProvider>,
       )
-      const radius = compact ? darkTheme.spacing.md : darkTheme.spacing.lg
       expect(StyleSheet.flatten(view.getByTestId("life-card-seat-1").props.style)).toMatchObject({
         backgroundColor: color,
         borderWidth: 0,
-        borderRadius: radius,
+        borderRadius: compact ? darkTheme.spacing.md : darkTheme.spacing.lg,
       })
       expect(StyleSheet.flatten(view.getByTestId("life-total-seat-1").props.style).color).toBe(
         accessibleForeground(color),
       )
-      for (const armedPlayerId of commanderIds) {
-        view.rerender(
-          <ThemeProvider initialContext="dark">
-            <LifeCard {...props} commanderDamage={{ ...props.commanderDamage, armedPlayerId }} />
-          </ThemeProvider>,
-        )
-        expect(StyleSheet.flatten(view.getByTestId("life-card-seat-1").props.style)).toMatchObject({
-          backgroundColor: color,
-        })
-        expect(
-          StyleSheet.flatten(view.getByTestId("commander-card-mode-seat-1").props.style),
-        ).toMatchObject({ borderRadius: radius })
-      }
     },
   )
 
-  it("keeps just the mark on a commander seat too short for a name beside the strip", () => {
+  it("hides the name on a commander seat whose grid and bag leave it too little of the foot row", () => {
     const view = render(
       <ThemeProvider initialContext="dark">
         <LifeCard
@@ -330,247 +292,16 @@ describe("LifeCard", () => {
     layout(400)
     expect(view.getByTestId("player-name-seat-1")).toBeVisible()
 
+    // why: a 10-seat grid runs most of a compact seat's foot.
+    fireEvent(view.getByTestId("commander-strip-seat-1"), "layout", {
+      nativeEvent: { layout: { x: 0, y: 0, width: 54, height: 126 } },
+    })
+    fireEvent(view.getByTestId("commander-grid-seat-1"), "layout", {
+      nativeEvent: { layout: { x: 0, y: 0, width: 54, height: 126 } },
+    })
     layout(183)
     expect(view.queryByTestId("player-name-seat-1")).toBeNull()
     expect(view.getByTestId("commander-mark-seat-1")).toBeVisible()
-  })
-
-  const defendingCard = (
-    strike: Partial<LifeCardCommanderDamage> = {},
-    armed = true,
-    attackerColor = "#B85636",
-    out?: LifeCardOut,
-  ) => (
-    <ThemeProvider initialContext="dark">
-      <LifeCard
-        playerName="Grace"
-        seatNumber={2}
-        life={30}
-        color="#397B61"
-        contentRotation={-90}
-        out={out}
-        onChange={jest.fn()}
-        commanderDamage={commanderDamage({
-          ownerPlayerId: commanderIds[1],
-          players: commanderPlayers,
-          incoming: { [commanderIds[0]]: 6 },
-          armedPlayerId: armed ? commanderIds[0] : null,
-          attackerName: "Ada",
-          attacker: armed ? { color: attackerColor, seatNumber: 1, rotation: 90 } : undefined,
-          facing: { x: "left" },
-          reach: {
-            x: -197,
-            y: 0,
-            card: { width: 193, height: 420 },
-            distance: 900,
-          },
-          dealt: 1,
-          takeBack: 1,
-          ...strike,
-        })}
-      />
-    </ThemeProvider>
-  )
-
-  it("grows the attacker's card across a defender in the attack shade, around a disc of its own", () => {
-    const view = render(defendingCard())
-    fireEvent(view.getByTestId("life-card-seat-2"), "layout", {
-      nativeEvent: { layout: { width: 193, height: 420 } },
-    })
-    const flood = view.getByTestId("commander-flood-seat-2")
-    // why: the attacker's card sits just left of this one and has grown 900 on every side.
-    expect(StyleSheet.flatten(flood.props.style)).toMatchObject({
-      backgroundColor: ATTACK_SHADE,
-      left: -1097,
-      top: -900,
-      width: 1993,
-    })
-    expect(StyleSheet.flatten(view.getByTestId("commander-disc-seat-2").props.style)).toMatchObject(
-      { backgroundColor: "#397B61" },
-    )
-    expect(view.getByTestId("life-total-seat-2")).toHaveTextContent("30")
-  })
-
-  it("keeps a defender's strip over the shadow with the attacker's total lit and the rest faded", () => {
-    const view = render(defendingCard())
-    fireEvent(view.getByTestId("life-card-seat-2"), "layout", {
-      nativeEvent: { layout: { width: 193, height: 420 } },
-    })
-    expect(view.getByTestId("commander-strip-seat-2")).toHaveProp("pointerEvents", "none")
-    expect(view.getByLabelText("6 commander damage from Player 1")).toBeTruthy()
-    expect(view.getByTestId("commander-total-seat-2")).toHaveTextContent("6")
-    view.rerender(
-      defendingCard({
-        commanders: [
-          { power: 2, total: 8 },
-          { power: 4, total: 11 },
-        ],
-      }),
-    )
-    expect(view.getByTestId("commander-total-seat-2")).toHaveTextContent("8")
-    expect(view.getByTestId("commander-total-seat-2-partner")).toHaveTextContent("11")
-    expect(view.getByTestId("commander-own-seat-2")).toHaveStyle({ opacity: 0.3 })
-  })
-
-  it("keeps a defender's own controls under the flood until it covers them, and drains it and the strip's attack look off them after", () => {
-    const motion = jest.spyOn(reducedMotion, "useReducedMotion").mockReturnValue(false)
-    const timing = jest
-      .spyOn(Reanimated, "withTiming")
-      .mockImplementation((value, config, done) => {
-        setTimeout(() => done?.(true), config?.duration ?? 0)
-        return value
-      })
-    try {
-      const view = render(defendingCard())
-      fireEvent(view.getByTestId("life-card-seat-2"), "layout", {
-        nativeEvent: { layout: { width: 193, height: 420 } },
-      })
-      expect(view.getByTestId("commander-flood-seat-2")).toBeTruthy()
-      act(() => jest.advanceTimersByTime(COMMANDER_BEATS.flood))
-      // why: the defender keeps its name over the shadow, but no sword to start an attack of its own.
-      expect(view.getByTestId("player-name-seat-2", { includeHiddenElements: true })).toHaveStyle({
-        color: "#FFFFFF",
-      })
-      expect(view.queryByTestId("player-mark-sword", { includeHiddenElements: true })).toBeNull()
-      expect(
-        view.getByTestId("commander-mark-seat-2", { includeHiddenElements: true }),
-      ).toBeDisabled()
-
-      view.rerender(defendingCard({}, false))
-      expect(view.getByTestId("commander-flood-seat-2")).toBeTruthy()
-      expect(
-        view.getByTestId("commander-card-mode-seat-2", { includeHiddenElements: true }),
-      ).toHaveProp("pointerEvents", "none")
-      act(() => jest.advanceTimersByTime(COMMANDER_BEATS.flood))
-      expect(view.queryByTestId("commander-takeover-seat-2")).toBeNull()
-      expect(
-        view.queryByTestId("commander-card-mode-seat-2", { includeHiddenElements: true }),
-      ).toBeNull()
-      expect(view.getByTestId("commander-mark-seat-2")).toBeEnabled()
-      expect(view.getByTestId("player-mark-sword", { includeHiddenElements: true })).toBeTruthy()
-    } finally {
-      timing.mockRestore()
-      motion.mockRestore()
-    }
-  })
-
-  it("leaves a seat already out when the attack starts out of it", () => {
-    const knockedOut: LifeCardOut = { cause: "commanderDamage", amount: 21, reason: "21 from Ada" }
-    const view = render(defendingCard({}, false, undefined, knockedOut))
-    view.rerender(defendingCard({}, true, undefined, knockedOut))
-    fireEvent(view.getByTestId("life-card-seat-2"), "layout", {
-      nativeEvent: { layout: { width: 193, height: 420 } },
-    })
-    expect(view.queryByTestId("commander-hit-seat-2")).toBeNull()
-    expect(view.queryByTestId("commander-takeover-seat-2")).toBeNull()
-  })
-
-  it("keeps a seat knocked out mid-attack a target so the lethal hit can be undone", () => {
-    const knockedOut: LifeCardOut = { cause: "commanderDamage", amount: 21, reason: "21 from Ada" }
-    const view = render(defendingCard())
-    view.rerender(defendingCard({}, true, undefined, knockedOut))
-    fireEvent(view.getByTestId("life-card-seat-2"), "layout", {
-      nativeEvent: { layout: { width: 193, height: 420 } },
-    })
-    expect(view.getByTestId("commander-hit-seat-2")).toBeTruthy()
-    expect(view.getByTestId("commander-takeover-seat-2")).toBeTruthy()
-  })
-
-  it("lands a hit on the tap", () => {
-    const motion = jest.spyOn(reducedMotion, "useReducedMotion").mockReturnValue(false)
-    try {
-      const onHit = jest.fn()
-      const view = render(defendingCard({ onHit }))
-      fireEvent(view.getByTestId("life-card-seat-2"), "layout", {
-        nativeEvent: { layout: { width: 193, height: 420 } },
-      })
-      fireEvent.press(view.getByTestId("commander-hit-seat-2"))
-      expect(onHit).toHaveBeenCalled()
-    } finally {
-      motion.mockRestore()
-    }
-  })
-
-  const laidOut = (view: ReturnType<typeof render>) =>
-    fireEvent(view.getByTestId("life-card-seat-2"), "layout", {
-      nativeEvent: { layout: { width: 193, height: 420 } },
-    })
-
-  it("segments the ring to lethal, solid for damage taken and breathing for what the next hit adds", () => {
-    const view = render(
-      defendingCard({ commanders: [{ power: 3, total: 9, landed: 3 }], steps: [3] }),
-    )
-    laidOut(view)
-    expect(ringArcs(view.getByTestId("commander-ring-seat-2"))).toEqual({
-      track: 21 - 9 - 3,
-      filled: 9,
-      color: mixColorsInLinearLight("#B85636", "#FFFFFF", 0.42),
-    })
-    expect(arcsOf(view.UNSAFE_getByProps({ testID: "commander-ring-seat-2-preview" }))).toBe(3)
-    expect(view.queryByTestId("commander-ring-seat-2-partner")).toBeNull()
-
-    view.rerender(
-      defendingCard({
-        commanders: [
-          { power: 2, total: 4 },
-          { power: 3, total: 5 },
-        ],
-        steps: [2, 0],
-      }),
-    )
-    expect(view.getByTestId("commander-ring-seat-2-partner")).toBeTruthy()
-  })
-
-  it("points the strike at the disc in the attacker's tint, red once the next hit would reach lethal", () => {
-    const view = render(
-      defendingCard({ commanders: [{ power: 3, total: 17 }], steps: [3], dealt: 3 }),
-    )
-    laidOut(view)
-    const amount = () => view.getByTestId("commander-strike-amount-seat-2")
-    expect(amount()).toHaveTextContent("−3")
-    expect(amount()).toHaveStyle({ color: strikeTint("#B85636") })
-    expect(ringArcs(view.getByTestId("commander-ring-seat-2")).color).not.toBe(DAMAGE_INK)
-
-    view.rerender(defendingCard({ commanders: [{ power: 3, total: 18 }], steps: [3], dealt: 3 }))
-    expect(amount()).toHaveStyle({ color: DAMAGE_INK })
-    expect(ringArcs(view.getByTestId("commander-ring-seat-2")).color).toBe(DAMAGE_INK)
-
-    view.rerender(defendingCard({ commanders: [{ power: 3, total: 0 }], steps: [3], dealt: 30 }))
-    expect(amount()).toHaveStyle({ color: DAMAGE_INK })
-  })
-
-  it("lays a hit circle per hit beside the disc, with undo only once one has landed", () => {
-    const view = render(defendingCard({ hits: [], takeBack: 0 }))
-    laidOut(view)
-    expect(view.queryAllByTestId("commander-hit-coin-seat-2")).toHaveLength(0)
-    expect(view.queryByTestId("commander-undo-seat-2")).toBeNull()
-
-    view.rerender(defendingCard({ hits: [2, 3], takeBack: 3 }))
-    const coins = view.getAllByTestId("commander-hit-coin-seat-2")
-    expect(coins.map((coin) => within(coin).getByText(/\d+/).props.children)).toEqual(["2", "3"])
-    expect(view.getByLabelText("Take back 3 commander damage")).toBeTruthy()
-  })
-
-  it("counts a connected attack's held hits down on the defender's life as they land", () => {
-    const view = render(defendingCard({ commanders: [{ power: 1, total: 6 }] }))
-    expect(view.getByTestId("life-total-seat-2")).toHaveTextContent("30")
-
-    view.rerender(defendingCard({ commanders: [{ power: 2, total: 10, landed: 4 }], applied: 4 }))
-    expect(view.getByTestId("life-total-seat-2")).toHaveTextContent("30")
-
-    // why: a connected attack holds its hits until Send, so the card's life prop has not moved yet.
-    view.rerender(defendingCard({ commanders: [{ power: 2, total: 10, landed: 4 }], applied: 0 }))
-    expect(view.getByTestId("life-total-seat-2")).toHaveTextContent("26")
-    expect(view.queryByTestId("life-incoming-seat-2")).toBeNull()
-  })
-
-  it("inks a defender's undo white over its shade, even when the attacker's color is light", () => {
-    const view = render(defendingCard({ hits: [1] }, true, "#F2E6A0"))
-    laidOut(view)
-    const glyph = view
-      .getByTestId("commander-undo-seat-2")
-      .findAll((node) => typeof node.props.d === "string")[0]
-    expect(glyph.props.stroke).toBe("#FFFFFF")
   })
 
   it("sizes the life total in JavaScript rather than relying on native auto-shrink", () => {
@@ -803,8 +534,7 @@ describe("LifeCard", () => {
     ).toMatchObject({ width: 187, height: 158, left: -14.5, top: 14.5 })
   })
 
-  it("keeps a damaged seat's name and mark beside a head-corner grid, and opens an attack from the sword in its mark", () => {
-    const onPressSword = jest.fn()
+  it("stacks a commander seat's sword mark above its life, and lines up grid, name and bag on one foot row", () => {
     const view = render(
       <ThemeProvider initialContext="dark">
         <LifeCard
@@ -813,11 +543,9 @@ describe("LifeCard", () => {
           life={40}
           color="#41476E"
           contentRotation={-90}
-          contentInsets={{ top: 47, bottom: 0, left: 0, right: 0 }}
           commanderDamage={commanderDamage({
             players: commanderPlayers,
             incoming: { [commanderIds[1]]: 3 },
-            onPressSword,
           })}
           onChange={jest.fn()}
         />
@@ -827,64 +555,69 @@ describe("LifeCard", () => {
       nativeEvent: { layout: { width: 200, height: 340 } },
     })
 
+    // why: turned -90, the content's foot is the card's right edge, its start the bottom edge.
+    const strip = StyleSheet.flatten(view.getByTestId("commander-strip-seat-1").props.style)
+    expect(strip).toMatchObject({ bottom: 16 })
+    const row = StyleSheet.flatten(view.getByTestId("life-identity-row-seat-1").props.style)
+    expect(row).toMatchObject({ justifyContent: "center" })
+    // why: the grid's cells sit its 4pt padding inside the strip, so cells, name and bag share a 16pt bottom.
+    expect(strip.right).toBe(12)
+    expect(Number(row.bottom) + (Number(row.height) - seatIdentityMetrics().icon) / 2).toBe(16)
     expect(
-      StyleSheet.flatten(view.getByTestId("life-corner-layer-seat-1").props.style),
-    ).toMatchObject({
-      width: 340,
-      height: 200,
-      left: -70,
-      top: 70,
-    })
-    const corner = view.getByTestId("life-identity-row-seat-1")
-    expect(StyleSheet.flatten(corner.props.style)).toMatchObject({ left: 16 })
-    expect(rowMiddle(StyleSheet.flatten(corner.props.style))).toBe(16 + 16)
-    // why: the name keeps its half-run cap.
-    expect(StyleSheet.flatten(view.getByTestId("life-identity-seat-1").props.style)).toMatchObject({
-      maxWidth: 340 / 2 - 16 - 16,
-    })
-    expect(view.getByTestId("player-name-seat-1")).toBeVisible()
-    expect(view.getByTestId("commander-mark-seat-1")).toBeEnabled()
-    // why: turned -90, the content's head is the card's left edge, and its start the card's foot.
-    expect(view.getByTestId("commander-strip-seat-1")).toHaveStyle({
-      left: 12,
-      bottom: 12,
-      top: 59,
-    })
-    expect(view.getByTestId("commander-map-seat-1")).not.toHaveProp("onPress")
+      StyleSheet.flatten(view.getByTestId("commander-marks-seat-1").props.style),
+    ).toMatchObject({ left: 0, right: 0 })
     expect(view.getByTestId("player-mark-sword", { includeHiddenElements: true })).toBeTruthy()
-    fireEvent.press(view.getByTestId("commander-mark-seat-1"))
-    expect(onPressSword).toHaveBeenCalledTimes(1)
+    expect(view.getByTestId("commander-mark-seat-1")).toBeDisabled()
+    expect(
+      within(view.getByTestId("life-identity-row-seat-1")).queryByTestId("player-mark-seat-1", {
+        includeHiddenElements: true,
+      }),
+    ).toBeNull()
+    expect(view.getByTestId("player-name-seat-1")).toBeVisible()
   })
 
-  it("steps a grid along its head edge past a pentagon on its corner", () => {
-    const strip = (menuCorner?: "topLeft", compact?: boolean) => {
-      const view = render(
-        <ThemeProvider initialContext="dark">
-          <LifeCard
-            playerName="Ada"
-            seatNumber={1}
-            life={40}
-            color="#41476E"
-            compact={compact}
-            menuCorner={menuCorner}
-            commanderDamage={commanderDamage({
-              players: commanderPlayers,
-              incoming: { [commanderIds[1]]: 3 },
-            })}
-            onChange={jest.fn()}
-          />
-        </ThemeProvider>,
+  it("wakes the mark while another seat's − waits, splits known partners with their names, and says who on a tap", () => {
+    const onPress = jest.fn()
+    const seat = (who?: LifeCardCommanderDamage["who"]) => (
+      <ThemeProvider initialContext="dark">
+        <LifeCard
+          playerName="Ada"
+          seatNumber={1}
+          life={40}
+          color="#41476E"
+          commanderDamage={commanderDamage({ players: commanderPlayers, who })}
+          onChange={jest.fn()}
+        />
+      </ThemeProvider>
+    )
+    const commanders = jest
+      .spyOn(seatCommander, "useSeatCommanders")
+      .mockReturnValue([{ name: "Tymna" }, { name: "Kraum" }])
+    try {
+      const view = render(seat({ elsewhere: false, singleCommander: false, onPress }))
+      expect(view.getByTestId("commander-mark-seat-1-name")).toHaveTextContent("Tymna")
+      fireEvent.press(view.getByTestId("commander-mark-seat-1-partner"))
+      expect(onPress).toHaveBeenCalledWith(PARTNER_COMMANDER, false)
+
+      commanders.mockReturnValue([])
+      view.rerender(
+        seat({
+          chosen: { commander: PARTNER_COMMANDER },
+          elsewhere: false,
+          singleCommander: false,
+          onPress,
+        }),
       )
-      const style = StyleSheet.flatten(view.getByTestId("commander-strip-seat-1").props.style)
-      view.unmount()
-      return { top: style.top, left: style.left }
+      expect(view.queryByTestId("commander-mark-seat-1-partner")).toBeNull()
+      expect(view.getByTestId("commander-mark-seat-1-name")).toHaveTextContent("Partner")
+      fireEvent.press(view.getByTestId("commander-mark-seat-1"))
+      expect(onPress).toHaveBeenLastCalledWith(undefined, true)
+
+      view.rerender(seat())
+      expect(view.getByTestId("commander-mark-seat-1")).toBeDisabled()
+    } finally {
+      commanders.mockRestore()
     }
-    // why: the grid's cells sit its 4pt padding inside it, 16pt (12pt compact) in from the edge, and they clear the drawn pentagon.
-    const cellsClear = (depth: number) =>
-      menuCornerStep({ apex: "top", size: MENU_BUTTON_SIZE }, "topLeft", "top", "left", depth) - 4
-    expect(strip()).toEqual({ top: 12, left: 12 })
-    expect(strip("topLeft")).toEqual({ top: 12, left: cellsClear(16) })
-    expect(strip("topLeft", true)).toEqual({ top: 8, left: cellsClear(12) })
   })
 
   it("lets the name run the whole row when no commander strip holds the far corner", () => {
@@ -911,284 +644,6 @@ describe("LifeCard", () => {
     expect(
       StyleSheet.flatten(view.getByTestId("life-identity-seat-3").props.style).maxWidth,
     ).toBeUndefined()
-  })
-
-  it("keeps a damaged seat's − at its own edge, sliding along it clear of a grid that reaches it", () => {
-    const view = render(
-      <ThemeProvider initialContext="dark">
-        <LifeCard
-          playerName="Ada"
-          seatNumber={1}
-          life={34}
-          color="#41476E"
-          commanderDamage={commanderDamage({
-            players: commanderPlayers,
-            incoming: { [commanderIds[1]]: 6 },
-            onPressSword: jest.fn(),
-            // why: the testing library drops layout events on a disabled grid, so the grid takes taps here.
-            onOpenTable: jest.fn(),
-          })}
-          onChange={jest.fn()}
-        />
-      </ThemeProvider>,
-    )
-    // why: a short, wide seat whose grid reaches past the middle of the −'s end.
-    const layout = { x: 12, y: 80, width: 70, height: 98 }
-    fireEvent(view.getByTestId("commander-strip-seat-1"), "layout", { nativeEvent: { layout } })
-    fireEvent(view.getByTestId("commander-grid-seat-1"), "layout", {
-      nativeEvent: { layout: { ...layout, x: 0, y: 0 } },
-    })
-    fireEvent(view.getByTestId("life-control-zones"), "layout", {
-      nativeEvent: { layout: { width: 402, height: 190 } },
-    })
-
-    const minus = StyleSheet.flatten(view.getByTestId(lifeControlTestId(1, -1)).props.style)
-    expect(minus.paddingLeft).toBeUndefined()
-    expect(minus.paddingBottom).toBeGreaterThan(0)
-  })
-
-  it("deals a hit with each tap anywhere on a defending card, and takes back the last one", () => {
-    const onHit = jest.fn()
-    const onUndo = jest.fn()
-    const view = render(
-      <ThemeProvider initialContext="light">
-        <LifeCard
-          playerName="Grace"
-          seatNumber={2}
-          life={20}
-          color="#397B61"
-          commanderDamage={commanderDamage({
-            ownerPlayerId: commanderIds[1],
-            incoming: { [commanderIds[0]]: 7 },
-            armedPlayerId: commanderIds[0],
-            attackerName: "Ada",
-            commanders: [{ power: 3, total: 11, landed: 3 }],
-            dealt: 3,
-            hits: [3],
-            takeBack: 3,
-            facing: { y: "top" },
-            onHit,
-            onUndo,
-          })}
-          onChange={jest.fn()}
-        />
-      </ThemeProvider>,
-    )
-    fireEvent(view.getByTestId("life-card-seat-2"), "layout", {
-      nativeEvent: { layout: { width: 300, height: 200 } },
-    })
-
-    expect(view.queryByTestId(lifeControlTestId(2, 1))).toBeNull()
-    expect(view.getByTestId("commander-hit-seat-2")).toHaveProp(
-      "accessibilityLabel",
-      "Deal 3 commander damage to Grace",
-    )
-
-    fireEvent.press(view.getByTestId("commander-hit-seat-2"))
-    fireEvent.press(view.getByTestId("commander-undo-seat-2"))
-    expect(onHit).toHaveBeenCalledTimes(1)
-    expect(onUndo).toHaveBeenCalledTimes(1)
-  })
-
-  it("names the attacker's commander above its power", () => {
-    const view = render(
-      <ThemeProvider initialContext="light">
-        <LifeCard
-          playerName="Ada"
-          seatNumber={1}
-          life={20}
-          color="#41476E"
-          commanderDamage={commanderDamage({
-            armedPlayerId: commanderIds[0],
-            commanders: [{ name: "Krenko", power: 1, total: 0 }],
-            onPressSword: jest.fn(),
-          })}
-          onChange={jest.fn()}
-        />
-      </ThemeProvider>,
-    )
-    expect(view.getByTestId("commander-name-seat-1")).toHaveTextContent("Krenko")
-  })
-
-  it("names each partner on a compact attacking card", () => {
-    const view = render(
-      <ThemeProvider initialContext="light">
-        <LifeCard
-          playerName="Ada"
-          seatNumber={1}
-          life={20}
-          color="#41476E"
-          compact
-          commanderDamage={commanderDamage({
-            armedPlayerId: commanderIds[0],
-            commanders: [
-              { name: "Tymna", power: 2, total: 0 },
-              { name: "Kraum", power: 4, total: 0 },
-            ],
-            onPressSword: jest.fn(),
-          })}
-          onChange={jest.fn()}
-        />
-      </ThemeProvider>,
-    )
-    expect(view.getByTestId("commander-name-seat-1")).toHaveTextContent("Tymna")
-    expect(view.getByTestId("commander-name-seat-1-partner")).toHaveTextContent("Kraum")
-  })
-
-  it("turns the attacking card into its commander power, with its life in the head corner and the check where its sword was", () => {
-    const onPressSword = jest.fn()
-    const onPower = jest.fn()
-    const damage = commanderDamage({
-      players: commanderPlayers,
-      armedPlayerId: commanderIds[0],
-      commanders: [{ power: 3, total: 0 }],
-      onPower,
-      onPressSword,
-    })
-    const view = render(
-      <ThemeProvider initialContext="light">
-        <LifeCard
-          playerName="Ada"
-          seatNumber={1}
-          life={20}
-          color="#41476E"
-          commanderDamage={damage}
-          onChange={jest.fn()}
-        />
-      </ThemeProvider>,
-    )
-
-    expect(view.getByTestId("commander-power-seat-1")).toHaveTextContent("3")
-    // why: reduced motion (the test default) lands the card's own total in the head corner at once, the one 20 on the card.
-    fireEvent(view.getByTestId("life-card-seat-1"), "layout", {
-      nativeEvent: { layout: { width: 200, height: 300 } },
-    })
-    expect(view.getAllByText("20")).toHaveLength(1)
-    const slot = attackerLifeSlot({
-      space: { width: 200, height: 300 },
-      digits: 2,
-      gap: 16,
-      menu: 0,
-    })
-    const [slotAcross, slotDown, { scale }] = StyleSheet.flatten(
-      view.getByTestId("life-readout-seat-1").props.style,
-    ).transform
-    expect(slotAcross).toEqual({ translateX: slot.x })
-    expect(slotDown).toEqual({ translateY: slot.y })
-    const total = StyleSheet.flatten(view.getByTestId("life-total-seat-1").props.style)
-    expect(total.fontFamily).toBe("Rubik-Regular")
-    expect(total.fontSize * scale).toBeCloseTo(slot.fontSize)
-    expect(view.queryByTestId("commander-strip-seat-1")).toBeNull()
-    expect(view.getByTestId("commander-finish-seat-1")).toBeEnabled()
-    expect(view.getByTestId("player-mark-check", { includeHiddenElements: true })).toBeTruthy()
-    fireEvent.press(view.getByTestId("commander-power-up-seat-1"))
-    fireEvent.press(view.getByTestId("commander-power-down-seat-1"))
-    fireEvent(view.getByTestId("commander-attacker-seat-1"), "layout", {
-      nativeEvent: { layout: { width: 200, height: 300 } },
-    })
-    fireEvent.press(view.getByTestId("commander-power-seat-1"))
-    expect(view.getByTestId("commander-power-input-seat-1")).toHaveTextContent("3")
-    expect(StyleSheet.flatten(view.getByTestId("life-readout-seat-1").props.style).opacity).toBe(0)
-    fireEvent.press(view.getByTestId("pokemon-key-1-seat-1"))
-    fireEvent.press(view.getByTestId("pokemon-key-2-seat-1"))
-    // why: the box shows the power the attack holds, here the unchanged prop, not the typed digits.
-    expect(view.getByTestId("commander-power-input-seat-1")).toHaveTextContent("3")
-    fireEvent.press(view.getByTestId("pokemon-key-3-seat-1"))
-    // why: a − or + while typing replaces the typed number, so the box shows the power the next hit deals.
-    fireEvent.press(view.getByTestId("commander-power-up-seat-1"))
-    expect(view.getByTestId("commander-power-input-seat-1")).toHaveTextContent("3")
-    fireEvent.press(view.getByTestId("pokemon-key-hide-keypad-seat-1"))
-    expect(view.queryByTestId("commander-power-input-seat-1")).toBeNull()
-    expect(
-      StyleSheet.flatten(view.getByTestId("life-readout-seat-1").props.style).opacity,
-    ).toBeUndefined()
-    expect(onPower.mock.calls).toEqual([
-      [4, 0],
-      [2, 0],
-      [1, 0],
-      [12, 0],
-      [123, 0],
-      [4, 0],
-    ])
-    fireEvent.press(
-      view.getByRole("button", { name: "Done assigning commander damage from seat 1" }),
-    )
-    expect(onPressSword).toHaveBeenCalledTimes(1)
-
-    view.rerender(
-      <ThemeProvider initialContext="light">
-        <LifeCard
-          playerName="Ada"
-          seatNumber={1}
-          life={20}
-          color="#41476E"
-          commanderDamage={{ ...damage, commanders: [{ power: 1, total: 0 }] }}
-          onChange={jest.fn()}
-        />
-      </ThemeProvider>,
-    )
-    expect(view.getByTestId("commander-power-down-seat-1")).toBeDisabled()
-
-    const onSend = jest.fn()
-    view.rerender(
-      <ThemeProvider initialContext="light">
-        <LifeCard
-          playerName="Ada"
-          seatNumber={1}
-          life={20}
-          color="#41476E"
-          commanderDamage={{ ...damage, armBar: { stagedTargets: 1, onSend } }}
-          onChange={jest.fn()}
-        />
-      </ThemeProvider>,
-    )
-    // why: a connected game holds hits until the check sends them.
-    fireEvent.press(view.getByRole("button", { name: "Send commander damage from seat 1" }))
-    expect(onSend).toHaveBeenCalledTimes(1)
-  })
-
-  it("takes a partner out of the attack at − from 1, keeps the last one in, and brings a partner back from its box", () => {
-    const onSit = jest.fn()
-    const onPower = jest.fn()
-    const attacking = (commanders: LifeCardCommanderDamage["commanders"]) => (
-      <ThemeProvider initialContext="light">
-        <LifeCard
-          playerName="Ada"
-          seatNumber={1}
-          life={20}
-          color="#41476E"
-          commanderDamage={commanderDamage({
-            armedPlayerId: commanderIds[0],
-            commanders,
-            onSit,
-            onPower,
-          })}
-          onChange={jest.fn()}
-        />
-      </ThemeProvider>
-    )
-    const view = render(
-      attacking([
-        { name: "Tymna", power: 1, total: 0 },
-        { name: "Kraum", power: 4, total: 0 },
-      ]),
-    )
-    fireEvent.press(view.getByTestId("commander-power-down-seat-1"))
-    expect(onSit).toHaveBeenLastCalledWith(0)
-    expect(onPower).not.toHaveBeenCalled()
-
-    view.rerender(
-      attacking([
-        { name: "Tymna", power: 1, total: 0 },
-        { name: "Kraum", power: 4, total: 0, sitting: true },
-      ]),
-    )
-    expect(view.getByTestId("commander-power-down-seat-1")).toBeDisabled()
-    const out = view.getByRole("switch", { name: "Kraum" })
-    expect(out).toHaveProp("accessibilityState", { checked: false })
-    expect(out).toHaveTextContent("4Kraum")
-    fireEvent.press(out)
-    expect(onSit).toHaveBeenLastCalledWith(1)
   })
 
   it("closes the life editor on Android Back", () => {

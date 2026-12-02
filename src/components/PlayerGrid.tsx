@@ -5,6 +5,7 @@ import Animated, { useAnimatedStyle } from "react-native-reanimated"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 
 import type { SeatDeck } from "@/features/decks/useSeatDeckCards"
+import type { CommanderDamagePort } from "@/features/game/commanderWho"
 import type { DiceSeatChip, DiceTool, MulliganAction } from "@/features/game/dice"
 import { PARTNER_COMMANDER } from "@/features/game/domain"
 import { type PlayerGridLayoutVariant, type SeatOrder } from "@/features/game/playerLayouts"
@@ -18,7 +19,7 @@ import type {
   LifeDelta,
   PlayerId,
 } from "@/features/game/types"
-import type { CommanderAttack, CommanderDamagePort } from "@/features/game/useCommanderAttack"
+import { useCommanderWho } from "@/features/game/useCommanderWho"
 import type { useGameBoardOrientation } from "@/features/game/useGameBoardOrientation"
 import type { PhoneHint } from "@/features/game/usePhoneHint"
 import { tableItemRulesOf } from "@/features/rules/gameRules"
@@ -30,9 +31,9 @@ import { useStableCallbacks } from "@/utils/useStableCallbacks"
 import { useTopEdgeBand } from "@/utils/useTopEdgeBand"
 
 import { useBoardCornerRadii } from "./boardCorners"
-import { strikeTint } from "./CommanderDamageCardControls"
-import { commanderBoardSeats, commanderFacing, commanderReach } from "./commanderDamageLayout"
-import { CommanderFlights } from "./CommanderFlights"
+import { commanderBoardSeats } from "./commanderDamageLayout"
+import { CommanderFling } from "./CommanderFling"
+import type { LifeCardWho } from "./CommanderMarks"
 import { CommanderTable } from "./CommanderTable"
 import type { TablePoint } from "./commanderTableLayout"
 import { counterOutReason, seatTableState } from "./CounterChips"
@@ -78,12 +79,12 @@ import type { CornerRadii } from "../../modules/display-corners"
 export interface CommanderDamageGridBinding {
   incomingFor: (playerId: PlayerId, commander?: CommanderSlot) => Record<PlayerId, number>
   lethal: number
-  attack: CommanderAttack
-  onPressSword: (player: GamePlayer) => void
-  /** why: the commander damage table's corrections go through the same commit as an attack's hits, so life follows. */
+  /** why: the table's corrections and a labeled − both go through this commit, which moves life with the damage. */
   commit: CommanderDamagePort["commit"]
-  /** why: a connected game writes commander damage only for seats this device may act for. */
+  /** why: a connected game corrects commander damage only for seats this device may act for, while connected. */
   canAdjust?: (from: PlayerId) => boolean
+  /** why: a labeled − is written for the attacker or the defender, and queues while offline like the − itself. */
+  canLabel?: (playerId: PlayerId) => boolean
   singleCommander?: boolean
 }
 
@@ -149,7 +150,6 @@ function lifeCardOut(
         cause: "commanderDamage",
         amount: reason.total,
         attacker: attacker && {
-          color: attacker.color,
           shape: attacker.shape,
           seatNumber: players.indexOf(attacker) + 1,
         },
@@ -432,7 +432,6 @@ export function PlayerGrid({
         flexes: rowFlexes,
       }
   const seatedRows = seated.rows
-  const seatedRowFlexes = seated.flexes
   const panelBoxMap = teams ? panelBoxes(rows, rowFlexes) : undefined
   const zoneLifeFontSizeFor = (slot: number) =>
     stable(`zone-font:${slot}`, (digits: number) => {
@@ -453,27 +452,28 @@ export function PlayerGrid({
         players.map(({ id }) => id),
       )
     : null
-  const attack = commanderDamage?.attack
-  const armedPlayer = players.find(({ id }) => id === attack?.armedPlayerId)
-  // why: an attack takes over the seats, so it closes a table left open.
-  if (openTable && armedPlayer) setOpenTable(undefined)
-  const armedIndex = armedPlayer ? players.indexOf(armedPlayer) : -1
-  // why: a team zone is one card, seated under its lead, whichever head attacks.
-  const armedCard = teamIndexes.find((team) => team.includes(armedIndex))?.[0] ?? armedIndex
-  const reachGrid = teams
-    ? { gridRows: rows, rowFlexes }
-    : { gridRows: seatedRows, rowFlexes: seatedRowFlexes }
-  const cardOf = (index: number) =>
-    teams ? teamIndexes.findIndex((team) => team.includes(index)) : index
-  const seatRotations = new Map<number, LifeCardContentRotation>()
-  rows.forEach((row, rowIndex) =>
-    row.forEach((slot, columnIndex) => {
-      if (slot === null) return
-      const seated = teams ? teamIndexes[slot] : [seatedRows[rowIndex][columnIndex]]
-      for (const index of seated ?? [])
-        if (index !== null) seatRotations.set(index, rotationAt(rowIndex, columnIndex))
-    }),
-  )
+  const commanderWho = useCommanderWho(onChange, commanderDamage?.commit)
+  const asking = commanderDamage ? commanderWho.who : undefined
+  const teamOf = (id: PlayerId) =>
+    teamIndexes.find((members) => members.some((member) => players[member]?.id === id))
+  /** why: while a − waits, every opponent who could have dealt it wakes. A connected game writes the hit for the attacker or the defender, either head on a 2HG team, so a seat wakes only when this device holds one of them. */
+  function whoFor(attacker: GamePlayer): LifeCardWho | undefined {
+    if (!asking || !commanderDamage) return undefined
+    if (attacker.id === asking.to || attacker.id === asking.life) return undefined
+    if (teams && teamOf(attacker.id) === teamOf(asking.to)) return undefined
+    if (outState && outReason(outState, attacker.id)) return undefined
+    const { canLabel } = commanderDamage
+    if (canLabel && ![attacker.id, asking.to, asking.life].some(canLabel)) return undefined
+    const label = asking.label
+    return {
+      ...(label?.from === attacker.id ? { chosen: { commander: label.commander } } : {}),
+      elsewhere: !!label && label.from !== attacker.id,
+      singleCommander: !!commanderDamage.singleCommander || !!teams,
+      onPress: stable(`who:${attacker.id}`, (commander: CommanderSlot, cycles: boolean) =>
+        commanderWho.dispatch({ type: "mark", from: attacker.id, commander, cycles }),
+      ),
+    }
+  }
   const teamColor = (index: number) =>
     players[teamIndexes.find((team) => team.includes(index))?.[0] ?? index].color
   const commanderPlayers = players.map(({ id, name, shape }, index): CommanderBoardPlayer => ({
@@ -507,9 +507,7 @@ export function PlayerGrid({
     const ownership = ownershipOf(actor)
     const out = outState && outReason(outState, player.id)
     const teammate = team?.find(({ id }) => id !== player.id)
-    const armedTeammate = team?.find(({ id }) => id === armedPlayer?.id)
-    const owner = armedTeammate ?? player
-    const ownerIndex = players.indexOf(owner)
+    const owner = player
     const seatDice = teammate
       ? teamDiceFor(dice, player, teammate, stable)
       : seatDiceFor(dice, player, stable)
@@ -532,13 +530,6 @@ export function PlayerGrid({
       partner: partnerIncoming,
       seats: commanderSeats,
     } = commanderView(owner, team)
-    const strike = attack && armedPlayer ? attack.against(owner.id) : undefined
-    const teamIds = team?.map(({ id }) => id)
-    const sword = teamIds
-      ? armedTeammate && commanderDamage
-        ? stable(`sword:${armedTeammate.id}`, () => commanderDamage.onPressSword(armedTeammate))
-        : undefined
-      : commanderDamage && stable(`sword:${player.id}`, () => commanderDamage.onPressSword(player))
     const staleSince =
       teammate && getStaleSince?.(teammate) === undefined ? undefined : getStaleSince?.(player)
     const panel = zone ? undefined : seatPanel?.contentFor(player)
@@ -604,7 +595,7 @@ export function PlayerGrid({
         staleSince={staleSince}
         out={out && lifeCardOut(out, players, system, table)}
         commanderDamage={
-          commanderDamage && attack && commanderSeats
+          commanderDamage && commanderSeats
             ? {
                 ownerPlayerId: owner.id,
                 players: commanderPlayers,
@@ -612,58 +603,12 @@ export function PlayerGrid({
                 incoming: strongerCommander(firstIncoming, partnerIncoming),
                 split: teams ? {} : partnerTotals(firstIncoming, partnerIncoming),
                 lethal: commanderDamage.lethal,
-                armedPlayerId: attack.armedPlayerId,
-                attackerName: armedPlayer?.name,
-                attacker: armedPlayer && {
-                  color: armedPlayer.color,
-                  shape: armedPlayer.shape,
-                  seatNumber: armedIndex + 1,
-                  rotation: seatRotations.get(armedIndex),
-                },
-                commanders: strike?.commanders,
-                steps: strike?.steps,
-                dealt: strike?.dealt,
-                hits: strike?.hits,
-                takeBack: strike?.takeBack,
-                applied: strike?.applied,
-                onPower: stable(`power:${owner.id}`, (power: number, slot: number) =>
-                  attack.dispatch({ type: "power", slot, power }),
-                ),
-                onSit: stable(`sit:${owner.id}`, (slot: number) =>
-                  attack.dispatch({ type: "sit", slot }),
-                ),
-                facing:
-                  armedIndex >= 0 ? commanderFacing(seatedRows, armedIndex, ownerIndex) : undefined,
-                reach:
-                  armedIndex >= 0 && armedIndex !== ownerIndex
-                    ? commanderReach({
-                        ...reachGrid,
-                        board: {
-                          width: board.width,
-                          height: board.height - topEdgeBand,
-                        },
-                        attackerIndex: cardOf(armedIndex),
-                        defenderIndex: cardOf(ownerIndex),
-                      })
-                    : undefined,
-                onPressSword: sword,
-                onHit: stable(`hit:${owner.id}`, () =>
-                  attack.dispatch({ type: "hit", to: owner.id }),
-                ),
-                onUndo: stable(`undo:${owner.id}`, () =>
-                  attack.dispatch({ type: "undo", to: owner.id }),
-                ),
+                who: teams ? undefined : whoFor(player),
+                asking: asking?.to === player.id,
+                deck: getSeatDeck?.(player),
                 onOpenTable: stable(`table:${player.id}`, (grid: TablePoint) =>
                   setOpenTable({ playerId: player.id, grid }),
                 ),
-                ...(attack.stagedTargets !== undefined && attack.armedPlayerId === owner.id
-                  ? {
-                      armBar: {
-                        stagedTargets: attack.stagedTargets,
-                        onSend: stable("armSend", () => attack.dispatch({ type: "send" })),
-                      },
-                    }
-                  : {}),
               }
             : undefined
         }
@@ -699,7 +644,11 @@ export function PlayerGrid({
         }
         onPhone={panel?.phone?.kind === "held"}
         onPlayStart={onPlayStart && stable("playStart", onPlayStart)}
-        onChange={stable(`change:${player.id}`, (delta: LifeDelta) => onChange(actor.id, delta))}
+        onChange={stable(`change:${player.id}`, (delta: LifeDelta) =>
+          commanderDamage
+            ? commanderWho.dispatch({ type: "life", to: player.id, life: actor.id, delta })
+            : onChange(actor.id, delta),
+        )}
         style={place.style}
       />
     )
@@ -718,7 +667,6 @@ export function PlayerGrid({
           owner.id,
           own.first,
           own.partner,
-          armedPlayer?.id,
         )
       : own
     const teamIds = team?.map(({ id }) => id)
@@ -820,6 +768,7 @@ export function PlayerGrid({
       const ownership = seatOwnership(player, { isPlayerOwned, isPlayerDisabled, disabled })
       const bag = ownership === "unowned" || playerDisabled ? undefined : dice?.bag
       return {
+        playerId: player.id,
         seatNumber: index + 1,
         name: player.name,
         color: teamColor(lead),
@@ -853,14 +802,7 @@ export function PlayerGrid({
             ? { openPlane: stable(`open-plane:${player.id}`, () => bag.openPlane?.(player)) }
             : {}),
         },
-        sword: commanderDamage && {
-          onPress: stable(`sword:${player.id}`, () => commanderDamage.onPressSword(player)),
-          disabled:
-            playerDisabled ||
-            // why: an open attack ends only at its check, so no head's mark can end it or arm another.
-            !!armedPlayer ||
-            (!!outState && outReason(outState, player.id) !== undefined),
-        },
+        ...(commanderDamage ? { commander: { who: whoFor(player) } } : {}),
       }
     }
     return (
@@ -911,11 +853,18 @@ export function PlayerGrid({
       importantForAccessibility={covered ? "no-hide-descendants" : "auto"}
       style={$frame}
     >
-      <CommanderFlights
-        attacker={armedCard >= 0 ? armedCard + 1 : null}
-        rotationOf={(seat) => boardRotation + (seatRotations.get(seat - 1) ?? 0)}
-        color={armedPlayer ? strikeTint(armedPlayer.color) : "#FFFFFF"}
-        homeColor={teams ? undefined : armedPlayer?.color}
+      <CommanderFling
+        flight={
+          asking?.label && {
+            attacker: asking.label.from,
+            partner: !!asking.label.commander,
+            defender: asking.to,
+            // why: a 2HG grid shows one cell per opposing team, under whichever head it stands for.
+            cells: teamOf(asking.label.from)?.map((member) => players[member].id) ?? [
+              asking.label.from,
+            ],
+          }
+        }
       >
         <Animated.View
           testID="player-grid"
@@ -1002,7 +951,7 @@ export function PlayerGrid({
           {renderCommanderTable()}
           {renderSeatPanel()}
         </Animated.View>
-      </CommanderFlights>
+      </CommanderFling>
       {covered ? <View pointerEvents="none" style={themed($coverScrim)} /> : null}
     </View>
   )

@@ -1,14 +1,4 @@
-import {
-  memo,
-  useCallback,
-  useContext,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type ReactElement,
-  type ReactNode,
-} from "react"
+import { memo, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react"
 import type {
   LayoutChangeEvent,
   LayoutRectangle,
@@ -16,18 +6,11 @@ import type {
   TextStyle,
   ViewStyle,
 } from "react-native"
-import { AccessibilityInfo, Platform, StyleSheet, View } from "react-native"
-import Animated, {
-  Easing,
-  FadeIn,
-  FadeOut,
-  LayoutAnimationConfig,
-  useAnimatedStyle,
-  useSharedValue,
-  withSequence,
-  withTiming,
-} from "react-native-reanimated"
+import { AccessibilityInfo, Platform, StyleSheet, useWindowDimensions, View } from "react-native"
+import Animated, { FadeIn, FadeOut, LayoutAnimationConfig } from "react-native-reanimated"
 
+import { useSeatCommanders } from "@/features/decks/seatCommander"
+import type { SeatDeck } from "@/features/decks/useSeatDeckCards"
 import { counterValueLabel, playSystemRules, type PlaySystemId } from "@/features/game/playSystems"
 import type { CommanderBoardPlayer, LifeDelta, PlayerId } from "@/features/game/types"
 import type { PhoneHint } from "@/features/game/usePhoneHint"
@@ -41,23 +24,7 @@ import { startTapTiming } from "@/utils/tapTiming"
 import { motionDuration, useReducedMotion } from "@/utils/useReducedMotion"
 
 import { BoardPressable } from "./BoardPressable"
-import { COMMANDER_BEATS } from "./commanderBeats"
 import {
-  ATTACK_SHADE,
-  sideRoom,
-  CommanderDamageCardControls,
-  shadowReached,
-  CommanderTakeoverBackdrop,
-  SHADOW_INK,
-  TAKEOVER_LAYERS,
-  useCommanderTakeover,
-  type ArmedCommander,
-  type CommanderAttacker,
-  type CommanderDamageCardMode,
-  attackerLifeSlot,
-} from "./CommanderDamageCardControls"
-import {
-  commanderTakeover,
   lifeInk,
   OUT_CAUSE,
   OUT_CAUSE_GAP,
@@ -65,10 +32,9 @@ import {
   OUT_LABEL,
   outInk,
   type CommanderBoardSeat,
-  type CommanderFacing,
-  type CommanderReach,
+  type ReadoutInk,
 } from "./commanderDamageLayout"
-import { useCommanderFlights } from "./CommanderFlights"
+import { CommanderMarks, type LifeCardWho } from "./CommanderMarks"
 import { CommanderStrip } from "./CommanderStrip"
 import {
   CounterChips,
@@ -102,7 +68,6 @@ import {
   HANDOFF_MS,
   NAME_OUT_MS,
   type LifeCardContentInsets,
-  type LifeCardEdge,
   type LifeCardContentRotation,
   type LifeCardScreenEdges,
   type LifeCardMenuCorner,
@@ -120,7 +85,6 @@ import {
   seatMarkArt,
   useSeatIdentityRowHeight,
 } from "./SeatIdentity"
-import { SeatSword } from "./SeatSword"
 import { TeamCorners, type TeamHead, type TeamSheetOwner } from "./TeamZone"
 import { Text } from "./Text"
 import { FadeOutSlot, PriorityChip, TurnChip, UndoPassChip, type TurnChipSize } from "./TurnChip"
@@ -136,33 +100,23 @@ export type LifeCardCommanderDamage = {
   incoming: Record<PlayerId, number>
   split?: Record<PlayerId, readonly number[]>
   lethal: number
-  armedPlayerId?: PlayerId | null
-  onPressSword?: () => void
-  attackerName?: string
-  attacker?: CommanderAttacker
-  commanders?: readonly ArmedCommander[]
-  onPower?: (power: number, index: number) => void
-  facing?: CommanderFacing
-  reach?: CommanderReach
-  /** why: what the next hit deals per commander, and in all. */
-  steps?: readonly number[]
-  dealt?: number
-  /** why: each of this attack's hits on this seat, oldest first. */
-  hits?: readonly number[]
-  takeBack?: number
-  /** why: how much of this attack's damage the defender's life already shows, so its readout can name the life it started from. */
-  applied?: number
-  onSit?: (slot: number) => void
-  onHit?: () => void
-  onUndo?: () => void
-  armBar?: { stagedTargets: number; onSend: () => void }
+  /** why: set while another seat's − waits to be told whose commander dealt it. */
+  who?: LifeCardWho
+  /** why: this seat's own − is the one waiting. */
+  asking?: boolean
+  /** why: names a seat's partners from its deck when this device can read it. */
+  deck?: SeatDeck
   /** why: tapping the seat's grid opens its commander damage table, which the board draws over the seat with Close on the grid. */
   onOpenTable?: (grid: { x: number; y: number }) => void
 }
 
 export type LifeCardOut = { reason: string } & (
   | { cause: "life" }
-  | { cause: "commanderDamage"; amount: number; attacker?: CommanderAttacker }
+  | {
+      cause: "commanderDamage"
+      amount: number
+      attacker?: { shape?: PlayerMarkShape; seatNumber: number }
+    }
   | { cause: "counter"; amount: number; counterId: string }
 )
 
@@ -251,11 +205,10 @@ export const LifeCard = memo(function LifeCard({
   const foreground = accessibleForeground(color)
   const reducedMotion = useReducedMotion()
   const cornerSlide = useCornerSlide()
-  const beats = COMMANDER_BEATS
-  const lifeFadeDuration = motionDuration(reducedMotion, beats.tuck)
-  // why: after an attack the life waits in its corner while the blades fly home and fold into the mark, then grows back last.
-  const lifeReturnsAfter = lifeFadeDuration ? beats.flood + beats.fan : 0
-  const locked = !!out && out.cause !== "life"
+  const lifeFadeDuration = motionDuration(reducedMotion, CONTROLS_FADE_MS)
+  // why: a seat whose labeled hit is still waiting keeps + and −, so a hit that reached lethal can still be corrected.
+  const locked =
+    !!out && out.cause !== "life" && !(out.cause === "commanderDamage" && commanderDamage?.asking)
   const frozen = disabled || locked
   const contentRotationStyle: TextStyle | undefined = contentRotation
     ? { transform: [{ rotate: `${contentRotation}deg` }] }
@@ -273,27 +226,9 @@ export const LifeCard = memo(function LifeCard({
     stopTapTiming.current?.()
     stopTapTiming.current = undefined
   }, [preview])
-  const armedCommanderId = commanderDamage?.armedPlayerId
-  const attacked =
-    !!commanderDamage && !!armedCommanderId && armedCommanderId !== commanderDamage.ownerPlayerId
-  // why: a seat already out sits an attack out; one knocked out during it stays a target so the lethal hit can be undone.
-  const [outWhenArmed, setOutWhenArmed] = useState(() => (out ? armedCommanderId : undefined))
-  const [armedSeen, setArmedSeen] = useState(armedCommanderId)
-  if (armedSeen !== armedCommanderId) {
-    setArmedSeen(armedCommanderId)
-    setOutWhenArmed(out ? armedCommanderId : undefined)
-  }
-  const sittingOut = attacked && outWhenArmed === armedCommanderId
-  const defending = attacked && !sittingOut
-  const armedCommanders = commanderDamage?.commanders ?? [
-    { power: 1, total: (armedCommanderId && commanderDamage?.incoming[armedCommanderId]) || 0 },
-  ]
   const causeGlyphShown =
     out?.cause === "counter" || !!(out?.cause === "commanderDamage" && out.attacker)
-  const incoming = armedCommanders.reduce((sum, { landed = 0 }) => sum + landed, 0)
-  // why: a connected attack holds its hits until it is sent, so the defender's total already counts them down as they land.
-  const held = defending && commanderDamage ? incoming - (commanderDamage.applied ?? 0) : 0
-  const shownLife = life + preview - held
+  const shownLife = life + preview
   const shownDigits = formatNumber(shownLife).length
   const fontSizeFor = (digits: number) =>
     lifeFontSizeFor?.(digits) ??
@@ -306,12 +241,13 @@ export const LifeCard = memo(function LifeCard({
         fontScale: 1,
       }),
     )
-  const resolvedLifeFontSize = fontSizeFor(shownDigits)
   const [cardSize, setCardSize] = useState({ width: 0, height: 0 })
   const sidewaysContent = Math.abs(contentRotation) === 90
   // why: a sideways corner layer is sized from the card, so laid out before the card measures, the row's corner slide carries the name across the seat into place.
   const cornerMeasured = !sidewaysContent || cardSize.width > 0
   const [identityRowAt, setIdentityRowAt] = useState<{ x: number; y: number; width: number }>()
+  // why: a centered name row is wider than its name, so counter chips fit against what the row holds.
+  const [nameSpan, setNameSpan] = useState<{ x: number; width: number }>()
   // why: a measurement belongs to the size it was laid out at, so a step down never judges the smaller chip by the larger one's width.
   const [shownChip, setShownChip] = useState<{ width: number; size: TurnChipSize }>({
     width: 0,
@@ -326,6 +262,94 @@ export const LifeCard = memo(function LifeCard({
     if (width > 0) setShownChip({ width, size: chipSize })
   }, [chipSize])
   const [stripBounds, setStripBounds] = useState<LayoutRectangle | null>(null)
+  const identityMetrics = seatIdentityMetrics(compact)
+  const markArt = seatMarkArt(shape ?? shapeForSeat(seatNumber), compact)
+  // why: a commander seat stacks its sword mark above its life and its grid below, centered, so the corners by − and + stay clear. A team zone keeps its heads' marks in its corners.
+  const headMark = commanderSeat && !team
+  const headEdges = CONTENT_EDGES[contentRotation]
+  const headTop = cornerOffset(
+    identityMetrics.edge,
+    headEdges.top,
+    headEdges.right,
+    contentInsets,
+    screenEdges,
+  )
+  // why: the head mark sits on the head edge, below a pentagon centered there.
+  const headMarkTop =
+    menuEdgeCenter === headEdges.top
+      ? Math.max(
+          headTop,
+          menuClearance(contentRotation, menuCorner, menuEdgeCenter, pentagon).top +
+            identityMetrics.gap,
+        )
+      : headTop
+  const contentHigh = sidewaysContent ? cardSize.width : cardSize.height
+  const identityRowHeight = useSeatIdentityRowHeight(compact)
+  const trailingButtonSize = seatBagSize(compact)
+  const stackGap = identityMetrics.gap + 2
+  const footMin =
+    identityMetrics.edge + (contentInsets?.[CONTENT_BOTTOM_EDGE[contentRotation]] ?? 0)
+  // why: a commander seat's foot is one row sharing a bottom, the grid in the corner by −, the name centered, the bag by +, as deep as the deepest of them.
+  const gridDepth = stripBounds ? (sidewaysContent ? stripBounds.width : stripBounds.height) : 0
+  const footRow = Math.max(gridDepth, identityRowHeight, trailingButtonSize)
+  const identityCorner = seatIdentityPlacement({
+    rotation: contentRotation,
+    cardSize,
+    gap: identityMetrics.edge,
+    insets: contentInsets,
+    screenEdges,
+    markHeight: markArt.height,
+    buttonSize: trailingButtonSize,
+  })
+  const zoneRun = sidewaysContent ? cardSize.height : cardSize.width
+  const gridAlong = stripBounds ? (sidewaysContent ? stripBounds.height : stripBounds.width) : 0
+  // why: the total sits over the name, between the grid in one corner and the bag in the other, so it clears only the name unless it is wide enough to reach over the grid, as on a compact seat.
+  const cornerReach = Math.max(
+    Number(identityCorner.position.left ?? 0) + gridAlong,
+    identityCorner.trailing.right + 2 * (trailingButtonSize + identityMetrics.gap),
+  )
+  const textScale = Math.min(useWindowDimensions().fontScale, LIFE_MAX_FONT_SCALE)
+  // why: the readout's ink at a font size, as drawn at `scale`: the total and OUT grow with the system text size up to LIFE_MAX_FONT_SCALE, while a lethal amount and its mark keep their size.
+  const inkAt = (fontSize: number, scale = textScale): ReadoutInk =>
+    !out
+      ? lifeInk(fontSize * scale, shownDigits)
+      : out.cause === "life"
+        ? outInk({
+            fontSize: fontSize * scale,
+            digits: shownDigits,
+            below: {
+              fontSize: OUT_LABEL.fontSize * scale,
+              lineHeight: OUT_LABEL.lineHeight * scale,
+              marginTop: OUT_LABEL.marginTop * scale,
+              chars: translate("board:lifeCard.outLabel").length,
+            },
+          })
+        : outInk({
+            fontSize: fontSize * scale,
+            digits: shownDigits,
+            below: {
+              ...OUT_CAUSE,
+              chars: formatNumber(out.amount).length,
+              lead: causeGlyphShown ? OUT_CAUSE_GLYPH + OUT_CAUSE_GAP : 0,
+            },
+          })
+  const uncappedLife = fontSizeFor(shownDigits)
+  const overGrid = inkAt(uncappedLife).width / 2 + stackGap > zoneRun / 2 - cornerReach
+  const underLife = overGrid ? footRow : (identityRowHeight + markArt.height) / 2
+  // why: the mark and the total center in the room above what sits under the total, and the total gets whatever the mark and the gaps leave.
+  const lifeRoom =
+    headMark && cardSize.width > 0
+      ? contentHigh - headMarkTop - footMin - underLife - markArt.height - stackGap * 2
+      : undefined
+  // why: the drawn ink grows linearly with the font, plus a fixed line under an out seat's total, so the largest font that fits solves that line.
+  const inkPerPoint = (inkAt(200).height - inkAt(100).height) / 100
+  const inkFixed = inkAt(100).height - 100 * inkPerPoint
+  const resolvedLifeFontSize = Math.min(
+    uncappedLife,
+    lifeRoom === undefined
+      ? Number.POSITIVE_INFINITY
+      : Math.max((lifeRoom - inkFixed) / inkPerPoint, 0),
+  )
 
   const [editorOpen, setEditorOpen] = useState(false)
   const calculator = !!playSystemRules(system).counter.calculator
@@ -362,274 +386,55 @@ export const LifeCard = memo(function LifeCard({
   }, [identity, life, playerId, system])
 
   const ownershipLabel = ownership ? translate(`board:seat.ownership.${ownership}`) : undefined
-  const readoutInk = !out
-    ? lifeInk(resolvedLifeFontSize, shownDigits)
-    : out.cause === "life"
-      ? outInk({
-          fontSize: resolvedLifeFontSize,
-          digits: shownDigits,
-          below: { ...OUT_LABEL, chars: translate("board:lifeCard.outLabel").length },
-        })
-      : outInk({
-          fontSize: resolvedLifeFontSize,
-          digits: shownDigits,
-          below: {
-            ...OUT_CAUSE,
-            chars: formatNumber(out.amount).length,
-            lead: causeGlyphShown ? OUT_CAUSE_GLYPH + OUT_CAUSE_GAP : 0,
-          },
-        })
-  const takeover =
-    defending && cardSize.width > 0
-      ? commanderTakeover({
-          card: cardSize,
-          rotation: contentRotation,
-          lifeFontSize: resolvedLifeFontSize,
-          ink: readoutInk,
-          reach: commanderDamage?.reach,
-          side: sideRoom(compact),
-        })
-      : undefined
-  const floodedBy = useCommanderTakeover(takeover, {
-    id: armedCommanderId,
-    color: commanderDamage?.attacker?.color,
-  })
-  const trailingButtonSize = seatBagSize(compact)
-  const identityMetrics = seatIdentityMetrics(compact)
-  const markArt = seatMarkArt(shape ?? shapeForSeat(seatNumber), compact)
-  const identityRowHeight = useSeatIdentityRowHeight(compact)
-  const identityCorner = seatIdentityPlacement({
-    rotation: contentRotation,
-    cardSize,
-    gap: identityMetrics.edge,
-    insets: contentInsets,
-    screenEdges,
-    markHeight: markArt.height,
-    buttonSize: trailingButtonSize,
-  })
-  // why: an attacker's total shrinks into the head corner, clear of its power boxes, and grows back after, one number throughout, turning regular weight once it lands.
-  const lifeSlot =
-    commanderSeat && cardSize.width > 0
-      ? attackerLifeSlot({
-          space: sidewaysContent ? { width: cardSize.height, height: cardSize.width } : cardSize,
-          digits: shownDigits,
-          compact,
-          gap: identityMetrics.edge,
-          menu: menuCornerStep(
-            pentagon,
-            menuCorner,
-            CONTENT_TOP_EDGE[contentRotation],
-            CONTENT_LEFT_EDGE[contentRotation],
-            identityMetrics.edge,
-          ),
-          foot: team
-            ? {
-                y:
-                  (sidewaysContent ? cardSize.width : cardSize.height) / 2 -
-                  Number(identityCorner.position.bottom ?? 0) -
-                  markArt.height / 2,
-                beside: identityMetrics.icon / 2 + identityMetrics.gap,
-              }
-            : undefined,
-        })
-      : undefined
-  // why: the attacker's power boxes sit between its life in the head corner, or a pentagon on its head edge, and its name row at the foot.
-  const attackerBands = lifeSlot
-    ? {
-        head: Math.max(
-          lifeSlot.band,
-          menuClearance(contentRotation, menuCorner, menuEdgeCenter, pentagon).top,
-        ),
-        foot: Number(identityCorner.position.bottom ?? 0) + markArt.height,
-      }
-    : undefined
-  // why: an attacker typing a power hides its own life total, which sits where the in-card keypad opens. A new attack starts with it shown.
-  const [powerEditing, setPowerEditing] = useState(false)
-  if (powerEditing && armedCommanderId !== commanderDamage?.ownerPlayerId) setPowerEditing(false)
-  const commanderCardMode: CommanderDamageCardMode | undefined =
-    commanderDamage && armedCommanderId === commanderDamage.ownerPlayerId
-      ? {
-          kind: "source",
-          playerName: displayName,
-          submit: commanderDamage.armBar?.stagedTargets ? "send" : "done",
-          mark: { color, shape, seatNumber },
-          commanders: armedCommanders,
-          onSit: commanderDamage.onSit ?? (() => {}),
-          onPower: commanderDamage.onPower ?? (() => {}),
-          onEditing: setPowerEditing,
-          bands: attackerBands,
-          onSubmit: commanderDamage.armBar?.onSend ?? commanderDamage.onPressSword ?? (() => {}),
-        }
-      : commanderDamage && defending
-        ? {
-            kind: "target",
-            attackerName:
-              commanderDamage.attackerName ?? translate("board:commander.unknownAttacker"),
-            attacker: commanderDamage.attacker,
-            commanders: armedCommanders,
-            lethal: commanderDamage.lethal,
-            life: life - held,
-            facing: commanderDamage.facing ?? {},
-            takeover,
-            wave: floodedBy.wave,
-            steps: commanderDamage.steps ?? [],
-            dealt: commanderDamage.dealt ?? 0,
-            hits: commanderDamage.hits ?? [],
-            takeBack: commanderDamage.takeBack ?? 0,
-            onHit: commanderDamage.onHit ?? (() => {}),
-            onUndo: commanderDamage.onUndo ?? (() => {}),
-          }
-        : undefined
-  // why: a defender's ring and badges stay while the shadow drains, so they fade out as its edge passes the disc, mirroring how they came in.
-  const lastTarget = useRef<CommanderDamageCardMode>(undefined)
-  useEffect(() => {
-    if (commanderCardMode)
-      lastTarget.current = commanderCardMode.kind === "target" ? commanderCardMode : undefined
-  })
-  const shownCardMode = commanderCardMode ?? (floodedBy.takeover ? lastTarget.current : undefined)
-  const attackerSide = commanderCardMode?.kind === "source"
-  const commanderCovers = !!commanderCardMode && (!takeover || floodedBy.covered)
-  const turnChipShown =
-    !dice?.view &&
-    !editorOpen &&
-    !tableSheetOpen &&
-    !commanderCovers &&
-    !diceCovers &&
-    !attackerSide
-  const shownFlood = floodedBy.takeover?.flood
-  // why: the strip keeps the attack's look until the flood has drained off it.
-  const stripAttackerId = defending ? armedCommanderId : floodedBy.attacker?.id
-  const stripAttack = stripAttackerId
-    ? {
-        attackerId: stripAttackerId,
-        wave: floodedBy.takeover ? floodedBy.wave : undefined,
-        flood: shownFlood,
-      }
-    : undefined
-  // why: a connected game holds hits until the attacker sends them, so the lit totals read the attack's own running totals, one per partner, to move with each tap.
-  const stripIncoming =
-    defending && armedCommanderId && commanderDamage
-      ? {
-          ...commanderDamage.incoming,
-          [armedCommanderId]: Math.max(...armedCommanders.map(({ total }) => total)),
-        }
-      : undefined
-  const stripSplit = team
-    ? undefined
-    : defending && armedCommanderId && commanderDamage
-      ? { ...commanderDamage.split, [armedCommanderId]: armedCommanders.map(({ total }) => total) }
-      : commanderDamage?.split
-  const readoutFit = floodedBy.takeover?.fit ?? 1
-  const fitFlood = readoutFit < 1 ? shownFlood : undefined
-  const fitWave = floodedBy.wave
-  const readoutFitStyle = useAnimatedStyle(() => {
-    if (readoutFit >= 1) return { transform: [{ scale: 1 }] }
-    const reached = fitFlood
-      ? shadowReached(fitFlood, fitWave.value, fitFlood.discGap)
-      : fitWave.value
-    return { transform: [{ scale: 1 + (readoutFit - 1) * reached }] }
-  })
-  const toSlot = attackerSide && !!lifeSlot
-  // why: after an attack the life stays tucked, then returns, and the grid and life buttons come back only once it has landed.
-  const [lifeAway, setLifeAway] = useState<"tucked" | "returning" | null>(null)
-  if (toSlot && lifeAway !== "tucked") setLifeAway("tucked")
-  useEffect(() => {
-    if (toSlot || !lifeAway) return
-    const next = setTimeout(
-      () => setLifeAway(lifeAway === "tucked" ? "returning" : null),
-      lifeAway === "tucked" ? lifeReturnsAfter : lifeFadeDuration,
-    )
-    return () => clearTimeout(next)
-  }, [toSlot, lifeAway, lifeReturnsAfter, lifeFadeDuration])
-  const inSlot = toSlot || lifeAway === "tucked"
-  const [lifeInSlot, setLifeInSlot] = useState(false)
-  if (lifeInSlot && !inSlot) setLifeInSlot(false)
-  useEffect(() => {
-    if (!toSlot) return
-    const landed = setTimeout(() => setLifeInSlot(true), lifeFadeDuration)
-    return () => clearTimeout(landed)
-  }, [toSlot, lifeFadeDuration])
-  const lifeLanded = inSlot && (lifeInSlot || !lifeFadeDuration)
-  const slotPose =
-    inSlot && lifeSlot
-      ? {
-          ...turnedOffset(lifeSlot, contentRotation),
-          scale: lifeSlot.fontSize / resolvedLifeFontSize,
-        }
-      : { x: 0, y: 0, scale: 1 }
-  const slotStyle = useAnimatedStyle(() => {
-    if (!lifeSlot) return {}
-    const timing = { duration: lifeFadeDuration, easing: Easing.out(Easing.cubic) }
-    return {
-      transform: [
-        { translateX: withTiming(slotPose.x, timing) },
-        { translateY: withTiming(slotPose.y, timing) },
-        { scale: withTiming(slotPose.scale, timing) },
-      ],
-    }
-  })
-  // why: Reanimated applies a style a frame after the commit that mounts the power boxes, so with reduced motion the total takes its slot in that same commit.
-  const slotAt = {
-    transform: [{ translateX: slotPose.x }, { translateY: slotPose.y }, { scale: slotPose.scale }],
-  }
-  // why: while a seat attacks or defends, its mark and name show who it is and take no touches; the row stays open for the attacker's check.
-  const cornerTouches = commanderCardMode ? "none" : "box-none"
-  const knock = useSharedValue(0)
-  const defenderTotal =
-    commanderCardMode?.kind === "target"
-      ? commanderCardMode.commanders.reduce((sum, { total }) => sum + total, 0)
-      : undefined
-  const knockFacing = commanderCardMode?.kind === "target" ? commanderCardMode.facing : undefined
-  const lastDefenderTotal = useRef(defenderTotal)
-  useEffect(() => {
-    const previous = lastDefenderTotal.current
-    lastDefenderTotal.current = defenderTotal
-    if (defenderTotal === undefined || previous === undefined || defenderTotal <= previous) return
-    if (reducedMotion !== false) return
-    knock.value = withSequence(
-      withTiming(1, { duration: 95 }),
-      withTiming(-0.25, { duration: 130 }),
-      withTiming(0, { duration: 155 }),
-    )
-  }, [defenderTotal, knock, reducedMotion])
-  const facingX = knockFacing?.x === "left" ? 1 : knockFacing?.x === "right" ? -1 : 0
-  const facingY = knockFacing?.y === "top" ? 1 : knockFacing?.y === "bottom" ? -1 : 0
-  const knockDirection = takeover?.knock ?? {
-    x: facingX && facingY ? facingX / Math.SQRT2 : facingX,
-    y: facingX && facingY ? facingY / Math.SQRT2 : facingY,
-  }
-  const knockStyle = useAnimatedStyle(() => ({
-    transform: [
-      { translateX: knock.value * knockDirection.x * KNOCKBACK },
-      { translateY: knock.value * knockDirection.y * KNOCKBACK },
-    ],
-  }))
-  const lifeControlsShown =
-    !commanderCovers &&
-    !lifeAway &&
-    !sittingOut &&
-    !tableSheetOpen &&
-    !diceCovers &&
-    ownership !== "unowned"
+  // why: LifeControls scales the total's target by the text size itself, so it takes the unscaled ink.
+  const readoutInk = inkAt(resolvedLifeFontSize, 1)
+  const drawnInk = inkAt(resolvedLifeFontSize)
+  const stacked = headMark && cardSize.width > 0
+  const pairBottom = contentHigh - footMin - underLife - stackGap
+  const markTop = stacked
+    ? Math.max(
+        headMarkTop,
+        (headMarkTop + pairBottom - (markArt.height + stackGap + drawnInk.height)) / 2,
+      )
+    : headMarkTop
+  const inkTop = markTop + markArt.height + stackGap
+  const lifeShift = stacked ? inkTop - (contentHigh / 2 + drawnInk.y - drawnInk.height / 2) : 0
+  // why: the name row is taller than its text, centered on a mark-high box, so that box is what rests on the shared bottom.
+  const nameBottom = footMin - (identityRowHeight - markArt.height) / 2
+  const trailingBottom = headMark ? footMin : identityCorner.trailing.bottom
+  const turnChipShown = !dice?.view && !editorOpen && !tableSheetOpen && !diceCovers
+  const lifeControlsShown = !tableSheetOpen && !diceCovers && ownership !== "unowned"
   const calculatorButtonShown = calculator && lifeControlsShown && !editorOpen && !frozen
-  // why: a commander seat shows its grid from the first turn. A defender keeps it through an attack, with the attacker's total lit, instead of moving the damage onto the card. The attacker's own grid steps aside for its power boxes until its life is back from its corner.
-  const commanderStripShown =
-    commanderSeat && !lifeAway && (!commanderCovers || defending) && !tableSheetOpen && !diceCovers
+  // why: a commander seat shows its grid from the first turn.
+  const commanderStripShown = commanderSeat && !tableSheetOpen && !diceCovers
+  // why: read before the mark wakes, so a partner deck's marks don't change shape mid-tap.
+  const deckCommanders = useSeatCommanders(commanderDamage?.deck)
   // why: a seat someone else holds keeps its own bag on its own device.
   const seatBag = ownership === "unowned" || frozen ? undefined : dice?.bag
+  const trailingReach =
+    identityCorner.trailing.right +
+    (seatBag ? trailingButtonSize + identityMetrics.gap : 0) +
+    (calculatorButtonShown ? trailingButtonSize + identityMetrics.gap : 0)
+  // why: the name centers under the total, clear of the grid in one foot corner and the bag and calculator in the other.
+  const nameRun = Math.max(
+    zoneRun -
+      2 *
+        (Math.max(Number(identityCorner.position.left ?? 0) + gridAlong, trailingReach) +
+          identityMetrics.gap),
+    0,
+  )
   const rowCap = team
     ? undefined
-    : calculatorButtonShown && typeof identityCorner.rowMaxWidth === "number"
-      ? Math.max(identityCorner.rowMaxWidth - trailingButtonSize - identityMetrics.gap, 0)
-      : identityCorner.rowMaxWidth
+    : headMark
+      ? nameRun
+      : calculatorButtonShown && typeof identityCorner.rowMaxWidth === "number"
+        ? Math.max(identityCorner.rowMaxWidth - trailingButtonSize - identityMetrics.gap, 0)
+        : identityCorner.rowMaxWidth
   const [sharedRowWidth, setSharedRowWidth] = useState(0)
-  const zoneRun = sidewaysContent ? cardSize.height : cardSize.width
-  // why: during an attack the attacker's controls and the defender's disc lay out around a corner grid, so a team's grid leaves the centered row for its corner until the attack has drained.
-  const gridCentered = !!team && !shownCardMode
   const teamRow = team
     ? centeredRow(zoneRun, identityMetrics.gap, [
         diceChips?.length ? (identityRowAt?.width ?? 0) : 0,
-        gridCentered && commanderStripShown && stripBounds
+        commanderStripShown && stripBounds
           ? sidewaysContent
             ? stripBounds.height
             : stripBounds.width
@@ -647,14 +452,6 @@ export const LifeCard = memo(function LifeCard({
   // why: with the pentagon centered on the card's top edge the seam carries a mode's control instead (seamPlan's chipCrowdedBySeam), so it never shows twice or not at all.
   const modeBeside =
     menuEdgeCenter === CONTENT_EDGES[contentRotation].top ? undefined : turnChip?.beside
-  const headEdges = CONTENT_EDGES[contentRotation]
-  const headTop = cornerOffset(
-    identityMetrics.edge,
-    headEdges.top,
-    headEdges.right,
-    contentInsets,
-    screenEdges,
-  )
   const headRight = Math.max(
     cornerOffset(identityMetrics.edge, headEdges.right, headEdges.top, contentInsets, screenEdges),
     menuCornerStep(pentagon, menuCorner, headEdges.top, headEdges.right, headTop),
@@ -667,23 +464,23 @@ export const LifeCard = memo(function LifeCard({
         Math.max(
           identityMetrics.edge,
           menuCornerStep(pentagon, menuCorner, headEdges.top, headEdges.left, headTop),
-          commanderStripShown && stripBounds
-            ? alongFromLeft(stripBounds, headEdges.left, cardSize)
-            : 0,
+          headMark ? zoneRun / 2 + markArt.width / 2 : 0,
           menuEdgeCenter === headEdges.top
             ? zoneRun / 2 +
                 pentagonReach(pentagon, headEdges.right, { edge: headEdges.top, depth: headTop })
             : 0,
         )
       : Number.POSITIVE_INFINITY
-  // why: a seat's turn chips take the head corner opposite its commander grid, stepping past a pentagon there. A team zone's heads hold both head corners, and at 8 to 10 seats a commander grid can fill the head, so there, or when even the smallest chip overflows it, the chips ride the identity row, where such seats show just their mark.
+  // why: a seat's turn chips take the head corner past its commander mark, stepping past a pentagon there. A team zone's heads hold both head corners, so there, or when even the smallest chip overflows it, the chips ride the identity row.
   const headOverflows = shownChip.size === "pass" && shownChipWidth > headRoom
   const headChip = chipShown && !team && headRoom >= HEAD_CHIP_MIN && !headOverflows
   const bagReserve = seatBag ? trailingButtonSize + identityMetrics.gap : 0
   const chipRoom = headChip
     ? headRoom
     : !team && typeof rowCap === "number"
-      ? rowCap - bagReserve - markArt.width - identityMetrics.gap * 2
+      ? headMark
+        ? rowCap - identityMetrics.gap
+        : rowCap - bagReserve - markArt.width - identityMetrics.gap * 2
       : Number.POSITIVE_INFINITY
   // why: on short seats the chip steps down (TurnChipSize) instead of running into the commander grid, the pentagon, or the bag.
   useEffect(() => {
@@ -695,58 +492,31 @@ export const LifeCard = memo(function LifeCard({
     if (shownChipWidth > chipRoom) setChipSize((size) => (size === "full" ? "number" : "pass"))
   }, [chipShown, shownChipWidth, chipRoom])
   const seatRun = Math.abs(contentRotation) === 90 ? cardSize.height : cardSize.width
-  // why: a name cut to a few letters reads worse than none, so in commander games short seats keep just their mark from the start; judged by seat length alone so seats of one size match.
-  const markOnly =
-    commanderSeat &&
-    seatRun > 0 &&
-    seatRun / 2 - identityMetrics.edge * 2 - identityMetrics.icon - identityMetrics.gap <
-      MIN_NAME_ROOM
-  // why: a commander seat's mark carries the sword that starts an attack, and holds the check that ends it, so the attacker's thumb finds Done where it started; a defender's mark only says whose seat it is. A team zone starts attacks from its heads' marks, so its row holds only the check.
-  const swordShown = commanderSeat && (team ? attackerSide : !commanderCardMode || attackerSide)
-  const markSword = swordShown && !team && !!commanderDamage
-  const { anchor, waiting, homeBound } = useCommanderFlights()
-  const rowInk = floodedBy.takeover ? SHADOW_INK : foreground
+  // why: a name cut to a few letters reads worse than none, so a commander seat whose grid and bag leave it too little room shows no name.
+  const markOnly = headMark && seatRun > 0 && nameRun < MIN_NAME_ROOM
   const contentHeight = sidewaysContent ? cardSize.width : cardSize.height
-  // why: Close takes the name's start, past the mark, so the tap that opened the panel closes it.
+  // why: Close takes the name's start, past any mark, or a centered name's middle, so the tap that opened the panel closes it.
   const pressName =
-    onPressName && !team && !commanderCardMode
+    onPressName && !team
       ? () =>
-          onPressName({
-            x: Number(identityCorner.position.left ?? 0) + markArt.width + identityMetrics.gap,
-            y: contentHeight - Number(identityCorner.position.bottom ?? 0) - markArt.height / 2,
-          })
+          onPressName(
+            headMark
+              ? { x: zoneRun / 2, y: contentHeight - nameBottom - identityRowHeight / 2 }
+              : {
+                  x:
+                    Number(identityCorner.position.left ?? 0) + markArt.width + identityMetrics.gap,
+                  y:
+                    contentHeight -
+                    Number(identityCorner.position.bottom ?? 0) -
+                    markArt.height / 2,
+                },
+          )
       : undefined
   // why: the panel's Close lands on the name, which sits wrong until the card has measured.
   useEffect(() => {
     if (pressNameNow && contentHeight > 0) pressName?.()
   })
-  const identityWith = (renderMark?: (mark: ReactElement) => ReactNode) => (
-    <SeatIdentity
-      seatNumber={seatNumber}
-      playerName={displayName}
-      shape={shape}
-      color={rowInk}
-      insetSwordColor={markSword ? color : undefined}
-      insetGlyph={
-        attackerSide
-          ? waiting === seatNumber
-            ? "sword"
-            : "check"
-          : homeBound === seatNumber
-            ? "none"
-            : "sword"
-      }
-      insetRef={markSword ? anchor("home", seatNumber) : undefined}
-      compact={compact}
-      foil={foil && !!shape && isProMarkShape(shape)}
-      staleSince={staleSince}
-      markOnly={markOnly}
-      renderMark={renderMark}
-      onPressName={pressName}
-      phoneHint={pressName ? phoneHint : undefined}
-      onPhone={onPhone}
-    />
-  )
+  const markFoil = foil && !!shape && isProMarkShape(shape)
 
   const turnChips = chipShown ? (
     <>
@@ -799,11 +569,11 @@ export const LifeCard = memo(function LifeCard({
     <Text
       testID={`life-total-seat-${seatNumber}`}
       text={shownLife}
-      weight={lifeLanded ? "normal" : "bold"}
+      weight="bold"
       accessible
       accessibilityLabel={translate("board:counters.seatItem", {
         identity,
-        label: counterValueLabel(system, life - held),
+        label: counterValueLabel(system, life),
       })}
       accessibilityLiveRegion="polite"
       maxFontSizeMultiplier={LIFE_MAX_FONT_SCALE}
@@ -836,7 +606,6 @@ export const LifeCard = memo(function LifeCard({
         staleSince !== undefined && themed($staleCard),
         fillStyle,
         style,
-        knockStyle,
       ]}
     >
       {!team && shape && isProMarkShape(shape) && cardSize.height > 0 ? (
@@ -854,35 +623,16 @@ export const LifeCard = memo(function LifeCard({
           />
         </View>
       ) : null}
-      {floodedBy.takeover ? (
-        <CommanderTakeoverBackdrop
-          seatNumber={seatNumber}
-          takeover={floodedBy.takeover}
-          wave={floodedBy.wave}
-          cardSize={cardSize}
-          floodColor={ATTACK_SHADE}
-          defenderColor={color}
-        />
-      ) : null}
-      <Animated.View
-        pointerEvents={commanderCardMode || diceCovers ? "none" : "box-none"}
+      <View
+        pointerEvents={diceCovers ? "none" : "box-none"}
         accessibilityElementsHidden={tableSheetOpen || diceCovers}
         importantForAccessibility={tableSheetOpen || diceCovers ? "no-hide-descendants" : "auto"}
-        style={[
-          themed($content),
-          readoutFitStyle,
-          floodedBy.takeover && $aboveFlood,
-          (inSlot || !!lifeAway) && $aboveAttackerControls,
-        ]}
+        style={themed($content)}
       >
-        <Animated.View
+        <View
           testID={`life-readout-seat-${seatNumber}`}
           pointerEvents="none"
-          style={[
-            themed($readout),
-            lifeFadeDuration ? slotStyle : slotAt,
-            powerEditing && $powerEditingHidden,
-          ]}
+          style={[themed($readout), lifeShift ? turned(lifeShift, contentRotation) : undefined]}
         >
           {out?.cause === "life" ? (
             <View style={[$outReadout, contentRotationStyle]}>
@@ -930,8 +680,8 @@ export const LifeCard = memo(function LifeCard({
               {lifeTotal(lifeFontStyle)}
             </View>
           )}
-        </Animated.View>
-      </Animated.View>
+        </View>
+      </View>
       {out ? (
         <View
           testID={`life-eliminated-seat-${seatNumber}`}
@@ -939,20 +689,8 @@ export const LifeCard = memo(function LifeCard({
           style={[themed($eliminated), locked && $lockedOverlay]}
         />
       ) : null}
-      {/* why: the − and + fade out as commander mode or a sheet takes the card and back in after, but not when the board first draws. */}
+      {/* why: the − and + fade out as a sheet takes the card and back in after, but not when the board first draws. */}
       <LayoutAnimationConfig skipEntering>
-        {shownCardMode ? (
-          <CommanderDamageCardControls
-            seatNumber={seatNumber}
-            playerName={displayName}
-            foreground={foreground}
-            contentRotation={contentRotation}
-            contentInsets={contentInsets}
-            compact={compact}
-            mode={shownCardMode}
-            draining={!commanderCardMode}
-          />
-        ) : null}
         {lifeControlsShown ? (
           <Animated.View
             entering={lifeFadeDuration ? FadeIn.duration(lifeFadeDuration) : undefined}
@@ -975,12 +713,9 @@ export const LifeCard = memo(function LifeCard({
               pendingDelta={preview}
               lifeFontSize={resolvedLifeFontSize}
               lifeDigits={shownDigits}
-              obstacle={
-                commanderStripShown && stripBounds && !team
-                  ? { edge: CONTENT_LEFT_EDGE[contentRotation], bounds: stripBounds }
-                  : undefined
+              totalInk={
+                lifeShift ? { ...readoutInk, y: readoutInk.y + lifeShift / textScale } : readoutInk
               }
-              totalInk={readoutInk}
               onChange={onChange}
               onPreview={showPreview}
               onOpenEditor={() => setEditorOpen(true)}
@@ -1006,19 +741,17 @@ export const LifeCard = memo(function LifeCard({
           ownerPlayerId={commanderDamage.ownerPlayerId}
           players={commanderDamage.players ?? []}
           seats={commanderDamage.seats}
-          incoming={stripIncoming ?? commanderDamage.incoming}
-          split={stripSplit}
+          incoming={commanderDamage.incoming}
+          split={team ? undefined : commanderDamage.split}
           lethal={commanderDamage.lethal}
-          foreground={stripAttack ? SHADOW_INK : foreground}
+          foreground={foreground}
           contentRotation={contentRotation}
           contentInsets={contentInsets}
-          screenEdges={screenEdges}
-          menuCorner={menuCorner}
           compact={compact}
-          foot={team ? { from: gridCentered ? teamRow?.starts[1] : undefined } : undefined}
-          attack={stripAttack}
+          from={team ? teamRow?.starts[1] : Number(identityCorner.position.left ?? 0)}
+          lift={headMark ? footMin : undefined}
           onBoundsChange={setStripBounds}
-          onPress={commanderCardMode ? undefined : commanderDamage.onOpenTable}
+          onPress={commanderDamage.onOpenTable}
         />
       ) : null}
       {cornerMeasured && !tableSheetOpen && !dice?.view ? (
@@ -1031,9 +764,23 @@ export const LifeCard = memo(function LifeCard({
             themed($cornerLayer),
             identityCorner.layer,
             { transform: [{ rotate: `${contentRotation}deg` }] },
-            floodedBy.takeover && $aboveFlood,
           ]}
         >
+          {headMark ? (
+            <CommanderMarks
+              playerId={commanderDamage?.ownerPlayerId}
+              seatNumber={seatNumber}
+              playerName={displayName}
+              shape={shape}
+              ink={foreground}
+              swordColor={color}
+              compact={compact}
+              foil={markFoil}
+              names={deckCommanders.map(({ name }) => name)}
+              who={commanderDamage?.who}
+              style={[$headMark, { top: markTop }]}
+            />
+          ) : null}
           <Animated.View
             testID={`life-identity-row-seat-${seatNumber}`}
             pointerEvents="box-none"
@@ -1057,86 +804,58 @@ export const LifeCard = memo(function LifeCard({
                   (identityRowHeight - markArt.height) / 2,
                 maxWidth: rowCap,
               },
+              headMark && $centeredRow,
+              headMark && {
+                left: (zoneRun - nameRun) / 2,
+                right: (zoneRun - nameRun) / 2,
+                bottom: nameBottom,
+              },
             ]}
           >
             <View
               testID={`life-identity-seat-${seatNumber}`}
-              pointerEvents={attackerSide ? "box-none" : cornerTouches}
+              pointerEvents="box-none"
+              onLayout={({ nativeEvent: { layout } }) =>
+                setNameSpan((current) =>
+                  current?.x === layout.x && current.width === layout.width
+                    ? current
+                    : { x: layout.x, width: layout.width },
+                )
+              }
               accessibilityElementsHidden={diceCovers}
               importantForAccessibility={diceCovers ? "no-hide-descendants" : "auto"}
               style={[
                 $cornerIdentity,
                 // why: the half-run cap, or the row less the bag, leaves the far corner to the seat's bag; without it the name runs to the row's limit.
                 {
-                  maxWidth: commanderSeat
-                    ? identityCorner.position.maxWidth
+                  maxWidth: headMark
+                    ? nameRun
                     : bagReserve && typeof rowCap === "number"
                       ? Math.max(rowCap - bagReserve, 0)
                       : undefined,
                 },
               ]}
             >
-              {team ? null : commanderCardMode?.kind === "source" ? (
-                <BoardPressable
-                  testID={`commander-finish-seat-${seatNumber}`}
-                  accessibilityRole="button"
-                  accessibilityLabel={translate(
-                    `board:commander.submitAssigningFromSeat.${commanderCardMode.submit}`,
-                    { seat: seatNumber },
-                  )}
-                  hitSlop={8}
-                  onPress={commanderCardMode.onSubmit}
-                  style={({ pressed }) => pressed && { opacity: 0.72 }}
-                >
-                  {identityWith()}
-                </BoardPressable>
-              ) : commanderDamage ? (
-                identityWith((mark) => (
-                  <BoardPressable
-                    testID={`commander-mark-seat-${seatNumber}`}
-                    accessibilityRole="button"
-                    accessibilityLabel={translate(
-                      staleSince !== undefined
-                        ? "board:commander.assignFromStale"
-                        : "board:commander.assignFrom",
-                      { identity },
-                    )}
-                    accessibilityState={{ disabled: !!disabled || sittingOut }}
-                    accessible={!commanderCardMode}
-                    accessibilityElementsHidden={!!commanderCardMode}
-                    importantForAccessibility={commanderCardMode ? "no-hide-descendants" : "auto"}
-                    disabled={disabled || sittingOut || !!commanderCardMode}
-                    hitSlop={8}
-                    onPress={commanderDamage.onPressSword}
-                    style={({ pressed }) => pressed && { opacity: 0.72 }}
-                  >
-                    {mark}
-                  </BoardPressable>
-                ))
-              ) : (
-                <View pointerEvents={pressName ? "box-none" : "none"}>{identityWith()}</View>
+              {team ? null : (
+                <View pointerEvents={pressName ? "box-none" : "none"}>
+                  <SeatIdentity
+                    seatNumber={seatNumber}
+                    playerName={displayName}
+                    shape={shape}
+                    color={foreground}
+                    compact={compact}
+                    foil={markFoil}
+                    staleSince={staleSince}
+                    markOnly={markOnly}
+                    renderMark={headMark ? () => null : undefined}
+                    onPressName={pressName}
+                    phoneHint={pressName ? phoneHint : undefined}
+                    onPhone={onPhone}
+                  />
+                </View>
               )}
             </View>
-            {team && swordShown && commanderDamage ? (
-              <SeatSword
-                seatNumber={seatNumber}
-                identity={identity}
-                color={rowInk}
-                size={identityMetrics.icon}
-                finish={
-                  commanderCardMode?.kind === "source"
-                    ? { submit: commanderCardMode.submit, onPress: commanderCardMode.onSubmit }
-                    : undefined
-                }
-                disabled={!!disabled || sittingOut}
-                onPress={commanderDamage.onPressSword}
-              />
-            ) : null}
-            {diceChips?.length &&
-            dice?.onPressChip &&
-            !dice.view &&
-            !editorOpen &&
-            !shownCardMode ? (
+            {diceChips?.length && dice?.onPressChip && !dice.view && !editorOpen ? (
               <DiceChips
                 seatNumber={seatNumber}
                 playerName={displayName}
@@ -1199,7 +918,7 @@ export const LifeCard = memo(function LifeCard({
                 $cornerButton,
                 {
                   right: identityCorner.trailing.right,
-                  bottom: identityCorner.trailing.bottom,
+                  bottom: trailingBottom,
                   width: trailingButtonSize,
                   height: trailingButtonSize,
                 },
@@ -1214,8 +933,6 @@ export const LifeCard = memo(function LifeCard({
       {(seatTable || seatBag) &&
       (!team || sheetOwner === undefined || sheetOwner === "zone") &&
       !diceCovers &&
-      !commanderCovers &&
-      !sittingOut &&
       !editorOpen ? (
         <CounterChips
           key={playerId}
@@ -1231,7 +948,7 @@ export const LifeCard = memo(function LifeCard({
                   right:
                     identityCorner.trailing.right +
                     (calculatorButtonShown ? trailingButtonSize + identityMetrics.gap : 0),
-                  bottom: identityCorner.trailing.bottom,
+                  bottom: trailingBottom,
                 }
           }
           seatNumber={seatNumber}
@@ -1243,7 +960,14 @@ export const LifeCard = memo(function LifeCard({
           contentInsets={contentInsets}
           menuEdgeCenter={menuEdgeCenter}
           cardSize={cardSize}
-          nameEnd={teamRow ? 0 : identityRowAt && identityRowAt.x + identityRowAt.width}
+          nameEnd={
+            teamRow
+              ? 0
+              : identityRowAt &&
+                (headMark && nameSpan
+                  ? identityRowAt.x + nameSpan.x + nameSpan.width
+                  : identityRowAt.x + identityRowAt.width)
+          }
           bagless={!!team}
           onRowWidth={team ? setSharedRowWidth : undefined}
           onSheetOpenChange={team ? zoneSheet : setTableSheetOpen}
@@ -1261,8 +985,8 @@ export const LifeCard = memo(function LifeCard({
           menuEdgeCenter={menuEdgeCenter}
           compact={compact}
           row={{ start: teamRow.start, end: teamRow.end, bottom: teamBagBottom }}
-          namesHidden={tableSheetOpen || diceCovers || (commanderCovers && !attackerSide)}
-          countersShown={!diceCovers && !commanderCovers && !sittingOut && !editorOpen}
+          namesHidden={tableSheetOpen || diceCovers}
+          countersShown={!diceCovers && !editorOpen}
           sheetOwner={sheetOwner}
           onSheetFor={sheetFor}
         />
@@ -1320,7 +1044,7 @@ export function centeredRow(run: number, gap: number, widths: readonly number[])
   return { start, end: start + total, starts }
 }
 
-const KNOCKBACK = 12
+const CONTROLS_FADE_MS = 300
 
 const $card: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   flex: 1,
@@ -1359,6 +1083,7 @@ const $cornerLayer: ThemedStyle<ViewStyle> = () => ({
 })
 
 const $cornerRow: ViewStyle = { position: "absolute", flexDirection: "row", alignItems: "center" }
+const $centeredRow: ViewStyle = { justifyContent: "center" }
 const $chipWithMode: ViewStyle = { flexDirection: "row", alignItems: "center", gap: 6 }
 const $chipRow: ViewStyle = { flexDirection: "row", alignItems: "center" }
 const $headChip: ViewStyle = { ...$chipRow, position: "absolute" }
@@ -1388,6 +1113,17 @@ const CONTENT_RIGHT_EDGE = {
 
 const CONTENT_TOP_EDGE = { 0: "top", 180: "bottom", 90: "right", [-90]: "left" } as const
 
+/** why: a shift down the seat's upright frame, turned with its content onto the card. */
+function turned(y: number, rotation: LifeCardContentRotation): ViewStyle {
+  const turn = (rotation * Math.PI) / 180
+  return {
+    transform: [
+      { translateX: -y * Math.round(Math.sin(turn)) },
+      { translateY: y * Math.round(Math.cos(turn)) },
+    ],
+  }
+}
+
 export function proWatermarkPlacement(
   rotation: LifeCardContentRotation,
   cardSize: { width: number; height: number },
@@ -1415,26 +1151,6 @@ const CONTENT_BOTTOM_EDGE = {
   90: "left",
   [-90]: "right",
 } as const
-
-/** why: the strip reports its bounds on the card, but the turn chip shares the head edge with it in the seat's own frame. */
-function alongFromLeft(
-  box: LayoutRectangle,
-  left: LifeCardEdge,
-  card: { width: number; height: number },
-) {
-  if (left === "left") return box.x + box.width
-  if (left === "right") return card.width - box.x
-  if (left === "top") return box.y + box.height
-  return card.height - box.y
-}
-
-/** why: an offset laid out in the seat's upright frame, turned with its content onto the card. */
-function turnedOffset({ x, y }: { x: number; y: number }, rotation: LifeCardContentRotation) {
-  const turn = (rotation * Math.PI) / 180
-  const cos = Math.round(Math.cos(turn))
-  const sin = Math.round(Math.sin(turn))
-  return { x: x * cos - y * sin, y: x * sin + y * cos }
-}
 
 /** why: the layer swaps its sides before turning sideways; turned as is, the identity pokes past the card. */
 export function seatIdentityPlacement({
@@ -1522,7 +1238,6 @@ const $lockedOverlay: ViewStyle = { zIndex: 9 }
 const $aboveOutOverlay: ViewStyle = { zIndex: 3 }
 
 const $outReadout: ViewStyle = { width: "100%", alignItems: "center" }
-const $powerEditingHidden: ViewStyle = { opacity: 0 }
 
 const $outCause: ViewStyle = {
   flexDirection: "row",
@@ -1547,7 +1262,4 @@ const $outLabel: ThemedStyle<TextStyle> = () => ({
 const $disabledCard: ThemedStyle<ViewStyle> = () => ({ opacity: 0.72 })
 const $staleCard: ThemedStyle<ViewStyle> = () => ({ opacity: 0.5 })
 
-const $aboveFlood: ViewStyle = { zIndex: TAKEOVER_LAYERS.life }
-
-// why: the attacker's total crosses its power boxes (z 8) on the way to its slot, so it rides over them and under the corner layer's X (z 10).
-const $aboveAttackerControls: ViewStyle = { zIndex: 9 }
+const $headMark: ViewStyle = { position: "absolute", left: 0, right: 0 }

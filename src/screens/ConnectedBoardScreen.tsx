@@ -114,7 +114,6 @@ import {
 import { TurnDialog, useChessMinutes, useTurnsEnabled } from "@/features/game/TurnDialog"
 import { PASS_UNDO_MS } from "@/features/game/turnTab"
 import type { CommanderSlot, GamePlayer, PlayerId } from "@/features/game/types"
-import { useCommanderAttack } from "@/features/game/useCommanderAttack"
 import { usePhoneHint } from "@/features/game/usePhoneHint"
 import { NearbyPlayersDialog } from "@/features/lan/NearbyPlayersDialog"
 import { modeChipBeside } from "@/features/modes/modeChipBeside"
@@ -888,25 +887,13 @@ const ConnectedBoardReady = memo(function ConnectedBoardReady({
     ),
     commit: controls.submitCommanderDamage,
   }
-  const attack = useCommanderAttack(commanderPort, {
-    seatDeck,
-    singleCommander: !partners,
-    buffered: true,
-  })
-  const attackDispatch = attack.dispatch
-  // why: the server records commander damage only from a seat this account controls, or any seat when anyone may edit, so attacks and table corrections both ask here.
+  // why: the server records commander damage from a seat this account controls, or any seat when anyone may edit. A labeled − queues like the − before it, so it asks only about the seat; table corrections also wait for a live connection.
+  function mayWriteFor(playerId: PlayerId) {
+    return active && (anySeat || controlled.has(playerId))
+  }
   function canWriteFor(playerId: PlayerId) {
-    return (
-      active &&
-      controls.current().connectionStatus === "connected" &&
-      (anySeat || controlled.has(playerId))
-    )
+    return controls.current().connectionStatus === "connected" && mayWriteFor(playerId)
   }
-  function toggleCommanderSword(player: GamePlayer) {
-    if (!canWriteFor(player.id)) return
-    attackDispatch({ type: "press", playerId: player.id })
-  }
-
   const syncStatusText = boardSyncStatusText(syncSignal)
 
   /**
@@ -1062,7 +1049,6 @@ const ConnectedBoardReady = memo(function ConnectedBoardReady({
           disabled: !canEnd,
           onPress: finish.open,
         },
-    attack,
     signal: boardSyncMenuSignal(syncSignal),
     statusLine:
       syncStatusText && syncSignal.kind !== "live"
@@ -1341,10 +1327,9 @@ const ConnectedBoardReady = memo(function ConnectedBoardReady({
                 ? {
                     incomingFor: commanderPort.incoming,
                     lethal: commanderLethal,
-                    attack,
-                    onPressSword: toggleCommanderSword,
                     commit: commanderPort.commit,
                     canAdjust: canWriteFor,
+                    canLabel: mayWriteFor,
                     singleCommander: !partners,
                   }
                 : undefined

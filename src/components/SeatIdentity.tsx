@@ -1,11 +1,4 @@
-import {
-  useEffect,
-  useState,
-  type ComponentProps,
-  type ReactElement,
-  type ReactNode,
-  type Ref,
-} from "react"
+import { useEffect, useState, type ComponentProps, type ReactElement, type ReactNode } from "react"
 import type { StyleProp, TextStyle, ViewStyle } from "react-native"
 import { useWindowDimensions, View } from "react-native"
 import Animated, {
@@ -99,8 +92,6 @@ export interface SeatIdentityProps {
   color: string
   compact?: boolean
   insetSwordColor?: string
-  insetGlyph?: "sword" | "check" | "none"
-  insetRef?: Ref<View>
   foil?: boolean
   staleSince?: number
   markOnly?: boolean
@@ -122,8 +113,6 @@ export function SeatIdentity({
   color,
   compact,
   insetSwordColor,
-  insetGlyph,
-  insetRef,
   foil,
   staleSince,
   markOnly,
@@ -143,8 +132,6 @@ export function SeatIdentity({
       shape={shape}
       color={color}
       insetSwordColor={insetSwordColor}
-      insetGlyph={insetGlyph}
-      insetRef={insetRef}
       foil={foil}
       size={art.size}
       style={[$mark, art.trim, markHidden && $hidden]}

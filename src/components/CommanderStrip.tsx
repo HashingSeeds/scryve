@@ -1,20 +1,11 @@
-import {
-  memo,
-  useContext,
-  useEffect,
-  useRef,
-  useState,
-  type ComponentProps,
-  type ReactNode,
-} from "react"
-import type { LayoutRectangle, TextStyle, ViewStyle } from "react-native"
+import { memo, useEffect, useRef, useState, type ReactNode } from "react"
+import type { LayoutRectangle, StyleProp, TextStyle, ViewStyle } from "react-native"
 import { StyleSheet, View } from "react-native"
 import Animated, {
   useAnimatedStyle,
   useSharedValue,
   withSequence,
   withTiming,
-  type SharedValue,
 } from "react-native-reanimated"
 
 import type { CommanderBoardPlayer, PlayerId } from "@/features/game/types"
@@ -27,15 +18,11 @@ import { structurallyEqual } from "@/utils/structurallyEqual"
 import { useReducedMotion } from "@/utils/useReducedMotion"
 
 import { BoardPressable } from "./BoardPressable"
-import { shadowReached, TAKEOVER_LAYERS, type CommanderFlood } from "./CommanderDamageCardControls"
-import { floodGap, type CommanderBoardSeat } from "./commanderDamageLayout"
+import type { CommanderBoardSeat } from "./commanderDamageLayout"
+import { flingKey, useFlingAnchors } from "./CommanderFling"
 import { overlayTint } from "./LifeControls"
-import { menuCornerStep, MenuPentagonContext } from "./menuPentagon"
 import {
-  cornerOffset,
   type LifeCardEdge,
-  type LifeCardMenuCorner,
-  type LifeCardScreenEdges,
   type LifeCardContentInsets,
   type LifeCardContentRotation,
 } from "./playerCardTypes"
@@ -60,24 +47,16 @@ export interface CommanderStripProps {
   foreground: string
   contentRotation: LifeCardContentRotation
   contentInsets?: LifeCardContentInsets
-  screenEdges?: LifeCardScreenEdges
-  menuCorner?: LifeCardMenuCorner
   compact?: boolean
-  /** why: a team zone's names hold its top corners, so its grid keeps to the foot, `from` along it when centered in the team's row. */
-  foot?: { from?: number }
-  attack?: CommanderStripAttack
+  /** why: the grid sits on the seat's foot edge, below its life, centered unless a team zone's shared row places it `from` along that edge. */
+  from?: number
+  /** why: how far the grid's cells sit in from the foot edge, so a seat can rest them on its foot row's bottom. */
+  lift?: number
   onBoundsChange?: (bounds: LayoutRectangle) => void
   /** why: the Watch board draws the grid at its screen's scale and places it in its tile itself, outside any seat corner. */
   standalone?: { cell: number }
-  /** why: tapping the grid opens the seat's commander damage table, except during an attack, when taps fall through to the hit target. The table puts its Close on `center`, the grid's center on the card. */
+  /** why: tapping the grid opens the seat's commander damage table. The table puts its Close on `center`, the grid's center on the card. */
   onPress?: (center: { x: number; y: number }) => void
-}
-
-/** why: while a commander attacks this seat, the strip stays over the shadow with that attacker's total lit and the rest faded, and taps fall through to the hit target. The look eases in as the shadow's edge reaches the strip and back out as it drains, so the card passes the attack on until its flood has drained. With no `wave` the look is fully on. */
-export type CommanderStripAttack = {
-  attackerId: PlayerId
-  wave?: SharedValue<number>
-  flood?: CommanderFlood
 }
 
 export function commanderDamageDealers(
@@ -102,7 +81,7 @@ export function commanderDamageTier(total: number, lethal: number): CommanderDam
   return "calm"
 }
 
-/** why: the grid mirrors the board, one square per seat, in the corner opposite the seat's name, from the first turn. A seat that hasn't dealt damage here shows its mark, faint, until its first hit puts a number in its place; partners that have both dealt damage share their square, cut across. */
+/** why: the grid mirrors the board, one square per seat, from the first turn. A seat that hasn't dealt damage here shows its mark, faint, until its first hit puts a number in its place; partners that have both dealt damage share their square, cut across. */
 export const CommanderStrip = memo(function CommanderStrip({
   seatNumber,
   identity,
@@ -115,11 +94,9 @@ export const CommanderStrip = memo(function CommanderStrip({
   foreground,
   contentRotation,
   contentInsets,
-  screenEdges,
-  menuCorner,
   compact,
-  foot,
-  attack,
+  from,
+  lift,
   onBoundsChange,
   standalone,
   onPress,
@@ -128,7 +105,6 @@ export const CommanderStrip = memo(function CommanderStrip({
     themed,
     theme: { spacing },
   } = useAppTheme()
-  const pentagon = useContext(MenuPentagonContext)
   const [stripBounds, setStripBounds] = useState<LayoutRectangle | null>(null)
   const [gridBounds, setGridBounds] = useState<LayoutRectangle | null>(null)
   useEffect(() => {
@@ -140,6 +116,7 @@ export const CommanderStrip = memo(function CommanderStrip({
       })
     }
   }, [stripBounds, gridBounds, onBoundsChange])
+  const anchors = useFlingAnchors()
   const cell = standalone?.cell ?? (compact ? COMPACT_CELL_SIZE : CELL_SIZE)
   const scale = standalone ? standalone.cell / CELL_SIZE : 1
   const pad = spacing.xxs * scale
@@ -151,31 +128,19 @@ export const CommanderStrip = memo(function CommanderStrip({
   const boardRows = Array.from(new Set(seats.map(({ row }) => row)))
     .sort((a, b) => a - b)
     .map((row) => seats.filter((seat) => seat.row === row).sort((a, b) => a.column - b.column))
-  const corner = (foot ? FOOT_CORNER : HEAD_CORNER)[contentRotation]
-  const stripGap = seatIdentityMetrics(compact).edge - pad
-  // why: the cells sit `pad` inside the strip, so the cells, not the strip's padding, clear the pentagon.
-  const menuStep = foot
-    ? 0
-    : menuCornerStep(
-        pentagon,
-        menuCorner,
-        corner[0],
-        corner[1],
-        cornerOffset(stripGap, corner[0], corner[1], contentInsets, screenEdges) + pad,
-      ) - pad
   const placed = standalone
     ? undefined
     : [
         themed($strip),
-        stripEdge(corner, stripGap, {
-          insets: contentInsets,
-          screenEdges,
-          from: foot?.from,
-          menu: menuStep,
-        }),
+        footEdge(
+          FOOT[contentRotation],
+          seatIdentityMetrics(compact).edge - pad,
+          contentInsets,
+          from,
+          lift === undefined ? undefined : lift - pad,
+        ),
+        from === undefined && $centered,
       ]
-  const attackerId = attack?.attackerId
-  const flood = attack?.flood
   const center =
     stripBounds && gridBounds
       ? {
@@ -183,13 +148,6 @@ export const CommanderStrip = memo(function CommanderStrip({
           y: stripBounds.y + gridBounds.y + gridBounds.height / 2,
         }
       : undefined
-  const lit: Lit = {
-    attacked: !!attackerId,
-    wave: attack?.wave,
-    flood,
-    gap: flood && center ? floodGap(flood, center) : (flood?.discGap ?? 0),
-  }
-  const attackerName = players.find(({ id }) => id === attackerId)?.name
   const chips = (playerId: PlayerId) => chipTotals(incoming[playerId] ?? 0, split?.[playerId])
   const sources = dealt.length
     ? formatList(
@@ -212,23 +170,14 @@ export const CommanderStrip = memo(function CommanderStrip({
     <Animated.View
       testID={`commander-strip-seat-${seatNumber}`}
       onLayout={(event) => setStripBounds(event.nativeEvent.layout)}
-      pointerEvents={onPress && !attackerId ? "box-none" : "none"}
-      style={[
-        placed,
-        { flexDirection: stripDirection(contentRotation) },
-        attackerId && $aboveShadow,
-      ]}
+      pointerEvents={onPress ? "box-none" : "none"}
+      style={[placed, { flexDirection: stripDirection(contentRotation) }]}
     >
       <BoardPressable
         testID={`commander-grid-seat-${seatNumber}`}
-        disabled={!onPress || !!attackerId}
-        accessible={!attackerId}
+        disabled={!onPress}
         accessibilityRole={onPress ? "button" : undefined}
-        accessibilityLabel={
-          attackerId
-            ? undefined
-            : translate("board:counters.seatItem", { identity, label: sources })
-        }
+        accessibilityLabel={translate("board:counters.seatItem", { identity, label: sources })}
         accessibilityHint={onPress ? translate("board:commander.openTable") : undefined}
         hitSlop={GRID_SLOP}
         // why: measured here, not on the map inside it, so the grid's place in the strip counts; a reversed strip puts the grid at its far end.
@@ -242,8 +191,8 @@ export const CommanderStrip = memo(function CommanderStrip({
           {boardRows.map((row, rowIndex) => (
             <View
               key={rowIndex}
-              accessibilityElementsHidden={!attackerId}
-              importantForAccessibility={attackerId ? "auto" : "no-hide-descendants"}
+              accessibilityElementsHidden
+              importantForAccessibility="no-hide-descendants"
               style={[themed($mapRow), gap, rowStart]}
             >
               {row.map(({ playerId }) => {
@@ -253,13 +202,10 @@ export const CommanderStrip = memo(function CommanderStrip({
                 const size = { width: cell, height: cell }
                 if (playerId === ownerPlayerId)
                   return (
-                    <Eased
+                    <View
                       key={playerId}
                       testID={`commander-own-seat-${seatNumber}`}
-                      lit={lit}
-                      rest={OWN_OPACITY}
-                      attacked={FADED_OPACITY}
-                      style={[$cell, size]}
+                      style={[$cell, size, { opacity: OWN_OPACITY }]}
                     >
                       <PlayerMark
                         seatNumber={playerIndex + 1}
@@ -268,9 +214,8 @@ export const CommanderStrip = memo(function CommanderStrip({
                         rotation={contentRotation}
                         size={Math.round(cell * OWN_MARK_SCALE)}
                       />
-                    </Eased>
+                    </View>
                   )
-                const attacking = playerId === attackerId
                 const totals = chips(playerId)
                 const partners = totals.length > 1
                 const half = partners ? (cell - HALF_GAP * scale) / 2 : cell
@@ -293,15 +238,6 @@ export const CommanderStrip = memo(function CommanderStrip({
                     <View
                       key={index}
                       testID={`commander-pip-seat-${seatNumber}-${playerId}${partner ? "-partner" : ""}`}
-                      accessible={attacking}
-                      accessibilityLabel={
-                        attacking
-                          ? translate("board:commander.totalFrom", {
-                              damage: total,
-                              name: attackerName,
-                            })
-                          : undefined
-                      }
                       style={[
                         $half,
                         ends,
@@ -324,11 +260,6 @@ export const CommanderStrip = memo(function CommanderStrip({
                         />
                       ) : (
                         <Text
-                          testID={
-                            attacking
-                              ? `commander-total-seat-${seatNumber}${partner ? "-partner" : ""}`
-                              : undefined
-                          }
                           text={total}
                           weight="bold"
                           maxFontSizeMultiplier={1}
@@ -357,32 +288,15 @@ export const CommanderStrip = memo(function CommanderStrip({
                   </View>
                 )
                 return (
-                  <Eased
+                  <Pop
                     key={playerId}
                     testID={`commander-cell-seat-${seatNumber}-${playerId}`}
-                    lit={lit}
-                    rest={totals[0] === 0 ? EMPTY_OPACITY : 1}
-                    attacked={attacking ? 1 : FADED_OPACITY}
-                    style={size}
+                    value={totals.reduce((sum, total) => sum + total, 0)}
+                    anchor={anchors?.(flingKey.cell(ownerPlayerId, playerId))}
+                    style={[size, totals[0] === 0 ? $empty : $dealt]}
                   >
-                    {attacking ? (
-                      <>
-                        <Eased
-                          testID={`commander-lit-seat-${seatNumber}`}
-                          lit={lit}
-                          rest={0}
-                          attacked={1}
-                          style={[
-                            $litRing,
-                            { borderRadius: radius + LIT_GAP, borderColor: foreground },
-                          ]}
-                        />
-                        <Pop value={totals.reduce((sum, total) => sum + total, 0)}>{square}</Pop>
-                      </>
-                    ) : (
-                      square
-                    )}
-                  </Eased>
+                    {square}
+                  </Pop>
                 )
               })}
             </View>
@@ -393,33 +307,20 @@ export const CommanderStrip = memo(function CommanderStrip({
   )
 }, structurallyEqual)
 
-// why: the small grid eases over more of the shadow's travel than its edge takes to cross the grid; a quick edge would flip it in one frame.
-const LIT_SPAN = 192
-
-type Lit = { attacked: boolean; wave?: SharedValue<number>; flood?: CommanderFlood; gap: number }
-
-function litAt({ attacked, wave, flood, gap }: Lit) {
-  "worklet"
-  if (!wave) return attacked ? 1 : 0
-  return flood ? shadowReached(flood, wave.value, gap, LIT_SPAN) : wave.value
-}
-
-function Eased({
-  lit,
-  rest,
-  attacked,
+// why: a total that rises pops, so a hit just labeled lands where the eye is.
+function Pop({
+  value,
+  children,
+  testID,
   style,
-  ...props
-}: ComponentProps<typeof Animated.View> & {
-  lit: Lit
-  rest: number
-  attacked: number
+  anchor,
+}: {
+  value: number
+  children: ReactNode
+  testID?: string
+  style?: StyleProp<ViewStyle>
+  anchor?: (node: View | null) => void
 }) {
-  const fade = useAnimatedStyle(() => ({ opacity: rest + (attacked - rest) * litAt(lit) }))
-  return <Animated.View {...props} style={[style, fade]} />
-}
-
-function Pop({ value, children }: { value: number; children: ReactNode }) {
   const reducedMotion = useReducedMotion()
   const scale = useSharedValue(1)
   const previous = useRef(value)
@@ -429,8 +330,12 @@ function Pop({ value, children }: { value: number; children: ReactNode }) {
     if (value <= before || reducedMotion !== false) return
     scale.value = withSequence(withTiming(1.35, { duration: 90 }), withTiming(1, { duration: 200 }))
   }, [reducedMotion, scale, value])
-  const style = useAnimatedStyle(() => ({ transform: [{ scale: scale.value }] }))
-  return <Animated.View style={style}>{children}</Animated.View>
+  const popStyle = useAnimatedStyle(() => ({ transform: [{ scale: scale.value }] }))
+  return (
+    <Animated.View ref={anchor} testID={testID} style={[style, popStyle]}>
+      {children}
+    </Animated.View>
+  )
 }
 
 function stripDirection(rotation: LifeCardContentRotation): ViewStyle["flexDirection"] {
@@ -440,50 +345,27 @@ function stripDirection(rotation: LifeCardContentRotation): ViewStyle["flexDirec
   return "row"
 }
 
-type StripCorner = readonly [LifeCardEdge, LifeCardEdge, LifeCardEdge]
-
-/** why: the grid takes the corner it reads from: the edge, the side it starts from, and the side that bounds its run, in the card's own edges for each turn of its content. Seats keep it at the head, opposite the name; team zones keep it at the foot. */
-const HEAD_CORNER = {
-  0: ["top", "left", "right"],
-  180: ["bottom", "right", "left"],
-  90: ["right", "top", "bottom"],
-  [-90]: ["left", "bottom", "top"],
-} as const satisfies Record<LifeCardContentRotation, StripCorner>
-
-const FOOT_CORNER = {
+/** why: the foot edge the grid sits on, the side its run starts from, and the side that ends it, in the card's own edges for each turn of its content. */
+const FOOT = {
   0: ["bottom", "left", "right"],
   180: ["top", "right", "left"],
   90: ["left", "top", "bottom"],
   [-90]: ["right", "bottom", "top"],
-} as const satisfies Record<LifeCardContentRotation, StripCorner>
+} as const satisfies Record<
+  LifeCardContentRotation,
+  readonly [LifeCardEdge, LifeCardEdge, LifeCardEdge]
+>
 
-export function commanderStripCorner(rotation: LifeCardContentRotation) {
-  const [edge, side] = HEAD_CORNER[rotation]
-  const [x, y] = edge === "left" || edge === "right" ? [edge, side] : [side, edge]
-  return { x, y } as { x: "left" | "right"; y: "top" | "bottom" }
-}
-
-function stripEdge(
-  [edge, side, end]: StripCorner,
+function footEdge(
+  [edge, side, end]: readonly [LifeCardEdge, LifeCardEdge, LifeCardEdge],
   gap: number,
-  {
-    insets,
-    screenEdges,
-    from,
-    menu,
-  }: {
-    insets?: LifeCardContentInsets
-    screenEdges?: LifeCardScreenEdges
-    from?: number
-    menu: number
-  },
+  insets: LifeCardContentInsets | undefined,
+  from: number | undefined,
+  lift: number | undefined,
 ): Partial<Record<LifeCardEdge, number>> {
   return {
-    [edge]:
-      from === undefined
-        ? cornerOffset(gap, edge, side, insets, screenEdges)
-        : gap + (insets?.[edge] ?? 0),
-    [side]: from ?? Math.max(cornerOffset(gap, side, edge, insets, screenEdges), menu),
+    [edge]: lift ?? gap + (insets?.[edge] ?? 0),
+    [side]: from ?? gap + (insets?.[side] ?? 0),
     [end]: gap + (insets?.[end] ?? 0),
   }
 }
@@ -528,14 +410,6 @@ const $compactPartnerCount: TextStyle = { fontSize: 9, lineHeight: 10 }
 const $threeDigits: TextStyle = { fontSize: 11 }
 const $compactThreeDigits: TextStyle = { fontSize: 9 }
 
-// why: the attacker's square gets a ring a step outside it, so it reads lit without changing the total's own rim.
-const LIT_GAP = 3
-const $litRing: ViewStyle = {
-  ...StyleSheet.absoluteFill,
-  margin: -LIT_GAP,
-  borderWidth: 2,
-}
-
 // why: rounded squares, not discs, so a partner pair can share one cut across.
 const CELL_RADIUS = 0.27
 const HALF_GAP = 1
@@ -548,9 +422,10 @@ const OWN_OPACITY = 0.72
 const OWN_MARK_SCALE = 1.5
 const NEAR_LETHAL_MARGIN = 5
 const FILLED_COUNT_CONTRAST = 4.5
-const FADED_OPACITY = 0.3
 // why: before a seat's first hit its square holds its mark, faint, so the grid reads as the table without competing with real totals.
 const EMPTY_OPACITY = 0.4
 const EMPTY_MARK_SCALE = 1.1
 const GRID_SLOP = 8
-const $aboveShadow: ViewStyle = { zIndex: TAKEOVER_LAYERS.controls }
+const $centered: ViewStyle = { justifyContent: "center" }
+const $empty: ViewStyle = { opacity: EMPTY_OPACITY }
+const $dealt: ViewStyle = { opacity: 1 }

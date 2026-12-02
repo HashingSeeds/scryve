@@ -23,7 +23,6 @@ function Board(options: Partial<BoardChromeOptions> & { playerCount?: number }) 
     layout: { value: "auto", onChange: jest.fn() },
     game: { kind: "setup", label: "Game", onPress: jest.fn() },
     end: { kind: "end-game", label: "End", onPress: jest.fn() },
-    attack: { armedPlayerId: null },
     ...rest,
   })
   return <GameBoard chrome={chrome} renderGrid={() => <View testID="grid" />} />
@@ -63,12 +62,6 @@ describe("GameBoard chrome", () => {
     fireEvent.changeText(screen.getByTestId("board-search-field"), "code")
     fireEvent.press(screen.getByTestId("board-search-row-screen:join"))
     expect(onJoin).toHaveBeenCalledTimes(1)
-  })
-
-  it("leaves the menu shut while an attack is open, so only its check ends it", () => {
-    renderBoard({ attack: { armedPlayerId: asPlayerId("player-1") } })
-    openMenu()
-    expect(screen.queryByTestId("setup-button")).toBeNull()
   })
 
   it("runs a game's own petal after closing the menu", () => {

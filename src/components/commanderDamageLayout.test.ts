@@ -1,15 +1,7 @@
 import { asPlayerId } from "@/features/game/domain"
 import type { PlayerId } from "@/features/game/types"
 
-import {
-  commanderBoardSeats,
-  commanderFacing,
-  commanderReach,
-  commanderTakeover,
-  lifeInk,
-  DISC_FILL,
-  outInk,
-} from "./commanderDamageLayout"
+import { commanderBoardSeats } from "./commanderDamageLayout"
 
 const playerIds = (count: number): PlayerId[] =>
   Array.from({ length: count }, (_, index) => asPlayerId(`player-${index}`))
@@ -40,100 +32,5 @@ describe("commander damage board layout", () => {
     })
     for (const seat of seats)
       expect(GRIDS[count][seat.row][seat.column]).toBe(ids.indexOf(seat.playerId))
-  })
-
-  it("faces a neighbour's shared edge and only the corner of the seat across", () => {
-    expect(commanderFacing(GRIDS[4], 0, 1)).toEqual({ x: "left" })
-    expect(commanderFacing(GRIDS[4], 0, 2)).toEqual({ y: "top" })
-    expect(commanderFacing(GRIDS[4], 0, 3)).toEqual({ x: "left", y: "top" })
-    expect(commanderFacing(GRIDS[4], 3, 0)).toEqual({ x: "right", y: "bottom" })
-  })
-
-  it("treats a full-width seat as sharing a column with every seat below it", () => {
-    expect(commanderFacing(GRIDS[3], 0, 1)).toEqual({ y: "top" })
-    expect(commanderFacing(GRIDS[3], 2, 0)).toEqual({ y: "bottom" })
-    expect(commanderFacing(GRIDS[6], 0, 5)).toEqual({ x: "left", y: "top" })
-  })
-
-  it("grows the attacker's card until it covers the farthest seat", () => {
-    const reach = (defenderIndex: number) =>
-      commanderReach({
-        gridRows: GRIDS[5],
-        rowFlexes: [1, 1, 0.8],
-        board: { width: 400, height: 840 },
-        attackerIndex: 0,
-        defenderIndex,
-      })
-    // why: the attacker's card spans 0 to 200 across and 0 to 300 down; the bottom seat spans the board's width from 600 to 840, so the card must grow 540 to reach its bottom edge.
-    const bottom = reach(4)
-    expect(bottom?.x).toBeCloseTo(-100)
-    expect(bottom?.y).toBeCloseTo(-570)
-    expect(bottom?.card.width).toBeCloseTo(200)
-    expect(bottom?.card.height).toBeCloseTo(300)
-    expect(bottom?.distance).toBeCloseTo(540)
-    expect(reach(1)?.distance).toBeCloseTo(540)
-  })
-
-  it("knocks the card away from the attacker", () => {
-    const takeover = commanderTakeover({
-      card: { width: 390, height: 420 },
-      rotation: 0,
-      lifeFontSize: 148,
-      ink: lifeInk(148, 2),
-      reach: { x: 0, y: -424, card: { width: 390, height: 420 }, distance: 900 },
-    })
-    expect(takeover.knock.x).toBeCloseTo(0)
-    expect(takeover.knock.y).toBeCloseTo(1)
-    expect(takeover.flood).toEqual({
-      x: 195,
-      y: -214,
-      card: { width: 390, height: 420 },
-      distance: 900,
-      discGap: expect.any(Number),
-    })
-  })
-
-  it("knocks a sideways seat away from the attacker in the card's own space", () => {
-    const takeover = commanderTakeover({
-      card: { width: 193, height: 420 },
-      rotation: 90,
-      lifeFontSize: 104,
-      ink: lifeInk(104, 2),
-      reach: { x: 0, y: -424, card: { width: 390, height: 420 }, distance: 900 },
-    })
-    expect(takeover.knock.x).toBeCloseTo(0)
-    expect(takeover.knock.y).toBeCloseTo(1)
-  })
-
-  it("shrinks a readout too big for its card into the disc", () => {
-    const ink = outInk({
-      fontSize: 100,
-      digits: 3,
-      below: { fontSize: 26, lineHeight: 30, chars: 2, lead: 36 },
-    })
-    const { disc, fit } = commanderTakeover({
-      card: { width: 390, height: 230 },
-      rotation: 0,
-      lifeFontSize: 100,
-      ink,
-    })
-    expect(fit).toBeLessThan(1)
-    expect(Math.hypot(ink.width * fit, ink.height * fit) / 2).toBeLessThan(disc)
-    expect(disc).toBeLessThanOrEqual(115)
-  })
-
-  it("rings two digits with room past their ink inside the damage rings, centred where the digits sit", () => {
-    const fontSize = 100
-    const { disc, discOffset, cardDiscOffset } = commanderTakeover({
-      card: { width: 420, height: 390 },
-      rotation: 90,
-      lifeFontSize: fontSize,
-      ink: lifeInk(fontSize, 2),
-    })
-    const ink = Math.hypot(2 * 0.64 * fontSize, 0.72 * fontSize) / 2
-    expect(disc * DISC_FILL - ink).toBeCloseTo(0.08 * fontSize)
-    expect(discOffset.y).toBeLessThan(0)
-    expect(cardDiscOffset.x).toBeCloseTo(-discOffset.y)
-    expect(cardDiscOffset.y).toBeCloseTo(0)
   })
 })
