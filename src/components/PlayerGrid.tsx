@@ -469,11 +469,12 @@ export function PlayerGrid({
     const { canLabel } = commanderDamage
     return !canLabel || [from, to, life].some(canLabel)
   }
-  /** why: while a − waits, every opponent who could have dealt it wakes. With nothing waiting, or while a seat is armed, every mark can be tapped to take or drop the arm. */
+  /** why: while a − waits, every opponent who could have dealt it wakes. With nothing waiting, every mark can be tapped to arm its seat; the armed mark stays tappable to drop the arm, and while its hit is plain, any mark can take it. */
   function whoFor(attacker: GamePlayer): LifeCardWho | undefined {
     if (!commanderDamage) return undefined
     if (outState && outReason(outState, attacker.id)) return undefined
-    if (asking && !armed && !canHit(attacker.id, asking.to, asking.life)) return undefined
+    const relabels = !!asking && (!armed || !!asking.label) && attacker.id !== armed?.from
+    if (relabels && !canHit(attacker.id, asking.to, asking.life)) return undefined
     const label = asking?.label ?? armed
     return {
       ...(label?.from === attacker.id
