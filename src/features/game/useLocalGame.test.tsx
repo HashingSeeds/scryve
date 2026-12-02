@@ -12,6 +12,7 @@ import { LocalGameRepository } from "./localPersistence"
 import { callRoundTime, pauseRoundClock, startRoundClock } from "./roundClock"
 import type { LocalGame } from "./types"
 import { useLocalGame } from "./useLocalGame"
+import { MAX_GAMES_PER_MATCH } from "../../../convex/lib/matchResults"
 import { MemoryStorage } from "../../../test/support/memoryStorage"
 
 jest.mock("@/utils/analytics", () => ({ captureGame: jest.fn() }))
@@ -465,6 +466,32 @@ it("moves on to the waiting board on a reread once the summary is put away, and 
   expect(result.current.game.id).toBe(next.id)
   expect(result.current.next).toBeUndefined()
   resetReducedMotionCacheForTests()
+})
+
+it("keeps a match game at its game cap in play when Finish can't write the wait for the match result", () => {
+  const repository = new LocalGameRepository(new MemoryStorage())
+  const base = createLocalGame({
+    now: 1,
+    startingLife: 20,
+    players: [
+      { name: "Ada", color: "#000" },
+      { name: "Grace", color: "#111" },
+    ],
+    match: { bestOf: 3 },
+  })
+  const initial: LocalGame = { ...base, match: { ...base.match!, gameNumber: MAX_GAMES_PER_MATCH } }
+  const { result } = renderHook(() => useLocalGame(initial, repository))
+  const refused = jest.spyOn(repository, "savePendingMatchEnd").mockImplementation(() => {
+    throw new Error("quota")
+  })
+
+  expect(() => act(() => result.current.end({ kind: "draw" }))).toThrow("quota")
+  expect(repository.loadHistoryDetail(initial.id)).toBeNull()
+
+  refused.mockRestore()
+  act(() => result.current.end({ kind: "draw" }))
+  expect(repository.loadPendingMatchEnd()).toBe(initial.match!.id)
+  expect(repository.loadHistoryDetail(initial.id)?.game.status).toBe("finished")
 })
 
 it("reports a started match game that is restarted instead of finished", () => {

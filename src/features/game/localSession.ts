@@ -215,8 +215,11 @@ export function finishGame(
     { type: "game.finish", result },
     defaultCommandContext(repository.getDeviceId()),
   )
+  if (ended.status === "active") return ended
+  // why: at a match's game cap no board follows, so the wait for the match result is written before the game is filed. A refused write leaves the game in play, never filed with nothing waiting for its match, and a retry writes it again.
+  if (ended.match && !boardAfterEnd(ended)) repository.savePendingMatchEnd(ended.match.id)
   // why: a retry after a failed later step gets the finished game back unchanged, and archiving it again would requeue its publish.
-  if (ended === game || ended.status === "active") return ended
+  if (ended === game) return ended
   // why: ending closes the first-player offer like any board action, so the finished board never shows the picker.
   const settled: LocalGame = ended.firstPlayerOffered
     ? ended
@@ -336,9 +339,7 @@ export function unsettledGame(
 /**
  * why: settles the game the question showed, so a board that changed underneath it is refused rather than ended blind.
  * Finish records `result`; no result discards. A match game leaves its match as End does: its next board (the next
- * game, or a Discard's replay) is returned as the `successor` for the caller to save. At the game cap the wait for the
- * match result is written before the game is filed, so a refused write leaves the game in play, never filed with
- * nothing waiting for its match.
+ * game, or a Discard's replay) is returned as the `successor` for the caller to save.
  */
 export function settleGame(
   gameId: string | undefined,
@@ -358,21 +359,8 @@ export function settleGame(
     const how = repository.recentlyDiscarded()?.id === current.id ? "discarded" : "dropped"
     return { previous: { game: current, how }, successor: replay }
   }
-  const capped =
-    current.match !== undefined &&
-    !boardAfterEnd(
-      applyGameCommand(
-        current,
-        { type: "game.finish", result },
-        defaultCommandContext(repository.getDeviceId()),
-      ),
-    )
-  if (capped) repository.savePendingMatchEnd(current.match?.id)
   const ended = finishGame(current, result, { endSource, ownerId }, repository)
-  if (ended.status === "active") {
-    if (capped) repository.savePendingMatchEnd(undefined)
-    throw new Error(translate("board:endGame.failed"))
-  }
+  if (ended.status === "active") throw new Error(translate("board:endGame.failed"))
   const previous: PreviousGame = { game: current, how: "finished" }
   const next = ended.match ? boardAfterEnd(ended) : undefined
   return next ? { previous, successor: next } : { previous }
