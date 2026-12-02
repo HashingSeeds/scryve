@@ -5,7 +5,7 @@
   "main": "expo-router/entry",
   "packageManager": "pnpm@10.34.5",
   "config": {
-    "easCli": "24.12.1"
+    "easCli": "27.11.0"
   },
   "scripts": {
     "start": "node scripts/dev.cjs",
