@@ -228,6 +228,7 @@ export function CurrentGameScreen({
           id === player.id ? [] : [color.toUpperCase()],
         ),
       ),
+      ...(commanderDamageEnabled && !teams ? { partners: !!player.partners } : {}),
       onSave: (change) => runtime.updatePlayer(player.id, change),
     },
     ...(deckSeatId !== player.id

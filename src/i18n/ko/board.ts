@@ -414,6 +414,7 @@ export default {
     name: "이름",
     color: "색상",
     deck: "덱",
+    partners: "파트너",
     ownership: {
       owned: "내 자리",
       unowned: "보기 전용",

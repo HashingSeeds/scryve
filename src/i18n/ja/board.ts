@@ -412,6 +412,7 @@ export default {
     name: "名前",
     color: "カラー",
     deck: "デッキ",
+    partners: "パートナー",
     ownership: {
       owned: "自分の席",
       unowned: "閲覧のみ",

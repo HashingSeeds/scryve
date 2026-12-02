@@ -481,12 +481,15 @@ export function PlayerGrid({
   const thrower = asking?.label ? players.findIndex(({ id }) => id === asking.label?.from) : -1
   const teamColor = (index: number) =>
     players[teamIndexes.find((team) => team.includes(index))?.[0] ?? index].color
-  const commanderPlayers = players.map(({ id, name, shape }, index): CommanderBoardPlayer => ({
-    id,
-    name,
-    color: teamColor(index),
-    shape,
-  }))
+  const commanderPlayers = players.map(
+    ({ id, name, shape, partners }, index): CommanderBoardPlayer => ({
+      id,
+      name,
+      color: teamColor(index),
+      shape,
+      partners,
+    }),
+  )
 
   function seatCard(
     index: number,
@@ -611,6 +614,7 @@ export function PlayerGrid({
                 who: teams ? undefined : whoFor(player),
                 asking: asking?.to === player.id,
                 deck: getSeatDeck?.(player),
+                partners: player.partners,
                 onOpenTable: stable(`table:${player.id}`, (grid: TablePoint) =>
                   setOpenTable({ playerId: player.id, grid }),
                 ),

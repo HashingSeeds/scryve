@@ -5,12 +5,10 @@ import Animated, {
   cancelAnimation,
   Easing,
   useAnimatedStyle,
-  FadeOut,
   useSharedValue,
   withDelay,
   withRepeat,
   withTiming,
-  ZoomIn,
 } from "react-native-reanimated"
 
 import { PARTNER_COMMANDER } from "@/features/game/domain"
@@ -45,13 +43,8 @@ const WAKE_MS = 180
 const PULSE_MS = 1100
 const LABEL_GAP = 6
 const LABEL_MAX = 110
-const OFFER_SCALE = 0.6
-const OFFER_OPACITY = 0.55
-const OFFER_GAP = 4
-/** why: the partner's slop stops short of the grown mark beside it. */
-const OFFER_SLOP = { top: 10, bottom: 10, right: 10, left: OFFER_GAP }
 
-/** why: a commander seat's mark sits above its life. After another seat's −, it wakes so a tap says this seat's commander dealt it. Partners from the seat's deck split into two named marks; a seat whose partners are unknown shows a small muted partner behind its mark, which takes the hit as the partner's. */
+/** why: a commander seat's mark sits above its life. After another seat's −, it wakes so a tap says this seat's commander dealt it. A seat with partners, from its deck or turned on in its seat sheet, splits into two marks, named from the deck when it has them. */
 export function CommanderMarks({
   playerId,
   seatNumber,
@@ -62,6 +55,7 @@ export function CommanderMarks({
   compact,
   foil,
   names,
+  partners,
   who,
   style,
 }: {
@@ -74,30 +68,17 @@ export function CommanderMarks({
   compact?: boolean
   foil?: boolean
   names: readonly (string | undefined)[]
+  partners?: boolean
   who?: LifeCardWho
   style?: StyleProp<ViewStyle>
 }) {
   const art = seatMarkArt(shape ?? shapeForSeat(seatNumber), compact)
   const asking = isAsking(who)
-  const split = !!who && !who.singleCommander && names.length === 2
-  const offer = asking && !who?.singleCommander && names.length === 0
+  const split = !!who && !who.singleCommander && (partners || names.length === 2)
   const slots: readonly CommanderSlot[] = split ? [undefined, PARTNER_COMMANDER] : [undefined]
-  // why: the partner sits a small gap past the grown mark's end, centered on it, so it stays clear of the life total.
-  const offerLeft = art.width * (WAKE_SCALE / 2 + OFFER_SCALE / 2) + OFFER_GAP
   const pairGap = { gap: split ? art.height * (WAKE_SCALE - 1) + LABEL_GAP : 0 }
   const fallback = (commander: CommanderSlot) =>
     translate(commander ? "board:commander.unnamedPartner" : "board:commander.unnamed")
-  const mark = () => (
-    <PlayerMark
-      seatNumber={seatNumber}
-      shape={shape}
-      color={ink}
-      insetSwordColor={swordColor}
-      foil={foil}
-      size={art.size}
-      style={art.trim}
-    />
-  )
   return (
     <View
       testID={`commander-marks-seat-${seatNumber}`}
@@ -107,61 +88,33 @@ export function CommanderMarks({
       {slots.map((commander, index) => {
         const name = split ? (names[index] ?? fallback(commander)) : undefined
         return (
-          // why: the partner is the mark's sibling, not its child, since the mark's native button drops touches outside its own bounds. It comes after, so a tap in the mark's slop that lands on the partner goes to the partner. Android only delivers touches inside a native frame, so this one stays in the tree and reaches over the partner without moving the mark.
-          <View
+          <WakingMark
             key={index}
-            pointerEvents="box-none"
-            collapsable={false}
-            style={offer && { paddingRight: offerLeft, marginRight: -offerLeft }}
+            testID={`commander-mark-seat-${seatNumber}${commander ? "-partner" : ""}`}
+            tappable={!!who}
+            asking={asking}
+            selected={!!who?.chosen && who.chosen.commander === commander}
+            label={name}
+            labelSide={index === 0 && split ? "start" : "end"}
+            accessibilityLabel={translate("board:commander.assignFrom", {
+              identity: name ?? playerName,
+            })}
+            ink={ink}
+            anchorKey={
+              playerId && (split ? flingKey.mark(playerId, !!commander) : flingKey.seat(playerId))
+            }
+            onPress={() => who?.onPress(commander)}
           >
-            <WakingMark
-              testID={`commander-mark-seat-${seatNumber}${commander ? "-partner" : ""}`}
-              tappable={!!who}
-              asking={asking}
-              selected={!!who?.chosen && who.chosen.commander === commander}
-              label={name}
-              labelSide={index === 0 && split ? "start" : "end"}
-              accessibilityLabel={translate("board:commander.assignFrom", {
-                identity: name ?? playerName,
-              })}
-              ink={ink}
-              anchorKey={
-                playerId && (split ? flingKey.mark(playerId, !!commander) : flingKey.seat(playerId))
-              }
-              onPress={() => who?.onPress(commander)}
-            >
-              {mark()}
-            </WakingMark>
-            {offer ? (
-              <Animated.View
-                pointerEvents="box-none"
-                entering={ZoomIn.duration(WAKE_MS)}
-                exiting={FadeOut.duration(WAKE_MS)}
-                // why: its size and fade make it the lesser choice.
-                style={[
-                  $offer,
-                  {
-                    left: offerLeft,
-                    width: art.width,
-                    height: art.height,
-                  },
-                ]}
-              >
-                <BoardPressable
-                  testID={`commander-mark-seat-${seatNumber}-partner`}
-                  accessibilityRole="button"
-                  accessibilityLabel={translate("board:commander.assignFrom", {
-                    identity: fallback(PARTNER_COMMANDER),
-                  })}
-                  hitSlop={OFFER_SLOP}
-                  style={$offerMark}
-                  onPress={() => who?.onPress(PARTNER_COMMANDER)}
-                >
-                  {mark()}
-                </BoardPressable>
-              </Animated.View>
-            ) : null}
-          </View>
+            <PlayerMark
+              seatNumber={seatNumber}
+              shape={shape}
+              color={ink}
+              insetSwordColor={swordColor}
+              foil={foil}
+              size={art.size}
+              style={art.trim}
+            />
+          </WakingMark>
         )
       })}
     </View>
@@ -289,8 +242,6 @@ const $row: ViewStyle = { flexDirection: "row", justifyContent: "center", alignI
 const $mark: ViewStyle = { alignItems: "center", justifyContent: "center" }
 const $ring: ViewStyle = { ...StyleSheet.absoluteFill, margin: -4, borderRadius: 999 }
 const $pulseRing: ViewStyle = { borderWidth: 1.5 }
-const $offer: ViewStyle = { position: "absolute", top: 0, opacity: OFFER_OPACITY }
-const $offerMark: ViewStyle = { transform: [{ scale: OFFER_SCALE }] }
 const $label: TextStyle = { position: "absolute" }
 const $labelStart: TextStyle = { right: "100%", marginRight: LABEL_GAP * 2, textAlign: "right" }
 const $labelEnd: TextStyle = { left: "100%", marginLeft: LABEL_GAP * 2, textAlign: "left" }

@@ -107,6 +107,8 @@ export type LifeCardCommanderDamage = {
   asking?: boolean
   /** why: names a seat's partners from its deck when this device can read it. */
   deck?: SeatDeck
+  /** why: the seat sheet turned partners on, for a deck this device can't read. */
+  partners?: boolean
   /** why: tapping the seat's grid opens its commander damage table, which the board draws over the seat with Close on the grid. */
   onOpenTable?: (grid: { x: number; y: number }) => void
 }
@@ -782,6 +784,7 @@ export const LifeCard = memo(function LifeCard({
               compact={compact}
               foil={markFoil}
               names={deckCommanders.map(({ name }) => name)}
+              partners={commanderDamage?.partners}
               who={commanderDamage?.who}
               style={[$headMark, { top: markTop }]}
             />
