@@ -13,6 +13,7 @@ import { JoinConnectedScreen } from "@/screens/JoinConnectedScreen"
 import { useAppTheme } from "@/theme/context"
 import { $styles } from "@/theme/styles"
 import type { ThemedStyle } from "@/theme/types"
+import { goBack } from "@/utils/navigation"
 
 const openNearbyLobby = () => router.push("/lan")
 
@@ -34,10 +35,11 @@ export default function JoinRoute() {
 }
 
 function Join({ code, seat, nearby }: { code?: string; seat?: number; nearby: boolean }) {
-  const { configured } = useAuthAccess()
+  const { configured, isSignedIn, userId } = useAuthAccess()
   const [typed, setTyped] = useState(code)
   // why: a nearby QR's game is only on the host's Wi-Fi, so the guest skips the server lookup and its sign-in.
-  if ((nearby || !configured) && lanPlayAvailable()) return <NearbyOnlyJoin code={code} />
+  if ((nearby || !configured) && lanPlayAvailable())
+    return <NearbyOnlyJoin code={code} ownerId={isSignedIn ? userId : undefined} />
   return (
     <CloudScreen multiplayer onBack={() => router.dismissTo("/")}>
       {(access) => (
@@ -61,13 +63,13 @@ function Join({ code, seat, nearby }: { code?: string; seat?: number; nearby: bo
   )
 }
 
-function NearbyOnlyJoin({ code }: { code?: string }) {
+function NearbyOnlyJoin({ code, ownerId }: { code?: string; ownerId?: string }) {
   const { themed } = useAppTheme()
   return (
     <Screen preset="fixed" safeAreaEdges={["bottom"]} contentContainerStyle={$styles.flex1}>
-      <Header onBack={() => router.back()} />
+      <Header onBack={() => goBack()} />
       <ScrollView style={$styles.flex1} contentContainerStyle={themed($content)}>
-        <NearbyGameList code={code} findsCode onJoin={openNearbyLobby} />
+        <NearbyGameList code={code} findsCode ownerId={ownerId} onJoin={openNearbyLobby} />
       </ScrollView>
     </Screen>
   )
