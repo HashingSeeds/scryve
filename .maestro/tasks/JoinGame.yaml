@@ -5,10 +5,9 @@ env:
   MAESTRO_APP_ID: com.sowinghope.count.dev
 ---
 - runFlow: _Fresh.yaml
+# the Game sheet's Join game sits below its half-open detent on an iPhone 12 mini, so search finds it
 - tapOn: { id: "game-menu-button" }
-# joining by code lives on New game's Connected tab
-- tapOn: { id: "setup-button" }
-- tapOn: { id: "game-sheet-new-game" }
-- tapOn: { id: "mode-connected" }
-- tapOn: { id: "join-with-code-button" }
+- tapOn: { id: "board-search-field" }
+- inputText: "join"
+- tapOn: { id: "board-search-row-screen:join" }
 - extendedWaitUntil: { visible: "Scan QR code", timeout: 10000 }

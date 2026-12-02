@@ -65,7 +65,8 @@ own steps. `_Fresh.yaml` loads Metro from `METRO_URL` (URL-encoded, default port
 keeps the keychain, so a Clerk session and any lobby it hosts outlive it.
 
 Taps per task, counted by `record.sh` on an iPhone 12 mini simulator: before the board redesign,
-after it (#1167 to #1173), and now, after the one-box search menu (#1180 to #1184):
+after it (#1167 to #1173), and now, after the one-box search menu (#1180 to #1184) and the
+Game sheet's Join, Host and setup controls (#1191, #1207):
 
 | Task | Before | Redesign | Now | Path now |
 | --- | --- | --- | --- | --- |
@@ -73,18 +74,18 @@ after it (#1167 to #1173), and now, after the one-box search menu (#1180 to #118
 | Rules | 3 | 2 | 2 | menu, Rules tab |
 | History | 3 | 2 | 3 | menu, search field, History |
 | SignIn | 3 | 2 | 3 | menu, Settings tab, Account |
-| JoinGame | 3 | 2 | 5 | menu, Game, Start new game, Connected, Join with code (worse) |
+| JoinGame | 3 | 2 | 3 | menu, search field, "join" (the Game sheet's Join sits below its fold) |
 | ConnectedHost | 4 | 3 | 3 | seat name, Connect, your seat |
 | PlayerColor | 3 | 2 | 2 | seat name, color |
 | Turns | 4 | 3 | 3 | menu, Game, Chess clock |
-| ShareRecap | 7 | 6 | 6 | menu, End |
+| ShareRecap | 7 | 6 | 6 | menu, End, then the summary sheet's card |
 | AddDeck | 11 | 10 | 9 | menu, Decks, then import (the flow no longer taps return) |
 | CommanderDamage | 8 | 7 | 7 | seat's grid, opponent's cell x6 |
 | Coin, Dice | 2 | 2 | 2 | dice bag |
 | Poison | 4 | 4 | 4 | dice bag |
 | LifeLog | 3 | 3 | 3 | menu, Log |
-| NewGame2p | 5 | 6 | 6 | menu, Game, Start new game |
-| Nearby | 4 | 6 | 6 | menu, Game, Start new game, Connected |
+| NewGame2p | 5 | 6 | 4 | menu, Game, then 2 players and 20 life start it |
+| Nearby | 4 | 6 | 5 | menu, search field, "nearby", Host, Nearby |
 | Rename | 5 | 15 | 15 | seat name, field, 8 deletes, 4 keys, Done |
 
 Agent-device's replay calls a turned seat panel's controls not visible, so those flows tap them by

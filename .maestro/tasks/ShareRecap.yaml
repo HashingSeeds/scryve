@@ -9,5 +9,6 @@ env:
 - tapOn: { id: "end-game-button" }
 - tapOn: { id: "end-game-winner-0" }
 - tapOn: { id: "confirm-end-game-button" }
-- tapOn: { id: "game-saved-summary-button" }
-- tapOn: "Share"
+# End opens the summary sheet; its header unfolds the recap card and Share
+- tapOn: { id: "finished-game-expand" }
+- tapOn: { id: "finished-game-share" }

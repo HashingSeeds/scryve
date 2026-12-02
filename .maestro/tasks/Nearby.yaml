@@ -5,12 +5,11 @@ env:
   MAESTRO_APP_ID: com.sowinghope.count.dev
 ---
 - runFlow: _Fresh.yaml
+# Host connected game opens New game's Connected tab, which asks where the game runs first
 - tapOn: { id: "game-menu-button" }
-- tapOn: { id: "setup-button" }
-- tapOn: { id: "game-sheet-new-game" }
-- tapOn: { id: "mode-connected" }
-- scrollUntilVisible:
-    element: { id: "host-on-nearby" }
+- tapOn: { id: "board-search-field" }
+- inputText: "nearby"
+- tapOn: { id: "board-search-row-screen:host" }
 - tapOn: { id: "host-on-nearby" }
 - tapOn: { id: "host-connected-button" }
 - extendedWaitUntil: { visible: { id: "open-invite-button" }, timeout: 20000 }

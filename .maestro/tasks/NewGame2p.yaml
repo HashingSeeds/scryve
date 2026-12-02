@@ -6,9 +6,10 @@ env:
 ---
 - runFlow: _Fresh.yaml
 - tapOn: { id: "game-menu-button" }
+# on a fresh board, each Game sheet change starts the next board at once
 - tapOn: { id: "setup-button" }
-- tapOn: { id: "game-sheet-new-game" }
 - tapOn: { id: "player-count-2" }
 - tapOn: { id: "starting-counter-20" }
-- tapOn: { id: "start-game-button" }
-- assertVisible: { id: "life-seat-2-1" }
+# the sheet stays open over the new board, and its rows show that board's setup
+- assertVisible: { id: "player-count-2", selected: true }
+- assertVisible: { id: "starting-counter-20", selected: true }

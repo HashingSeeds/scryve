@@ -15,6 +15,13 @@ env:
 - extendedWaitUntil:
     visible: "What do you play?"
     timeout: 60000
+# a cleared dev client opens its developer menu's intro over the first screen
+- runFlow:
+    when:
+      visible: "This is the developer menu.*"
+    commands:
+      - tapOn: "Close"
+      - waitForAnimationToEnd
 - tapOn:
     id: "game-type-commander"
 - tapOn:

@@ -9,7 +9,7 @@ env:
 - tapOn: { id: "seat-name-seat-1" }
 - waitForAnimationToEnd
 # agent-device's replay calls a turned seat panel's controls not visible, so they're tapped by position (iPhone 12 mini)
-- tapOn: { point: "38%,29%" } # seat-panel-name-1
+- tapOn: { point: "75%,29%" } # seat-panel-name-1
 - repeat:
     times: 8
     commands:
