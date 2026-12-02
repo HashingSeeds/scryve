@@ -187,11 +187,9 @@ export function SeatPanel({
     ),
   )
   const deckName =
-    deck?.kind === "setup"
-      ? deck.name
-      : deck?.kind === "pick" && deck.decks !== "loading"
-        ? deck.decks.find(({ id }) => id === deck.chosenId)?.name
-        : undefined
+    deck?.kind === "pick" && deck.decks !== "loading"
+      ? deck.decks.find(({ id }) => id === deck.chosenId)?.name
+      : undefined
   const stepTitle = step === "deck" ? "board:seat.deck" : "board:seat.playOnPhone"
   // why: a guest can claim the seat while its QR is open, so the phone step shows the claim too.
   const onPhone = phone?.kind === "held" && (
@@ -259,7 +257,7 @@ export function SeatPanel({
                       style={[$shrink, { color: theme.colors.tint }]}
                     />
                   </BoardPressable>
-                  <Text tx={stepTitle} preset="formLabel" numberOfLines={1} style={$title} />
+                  <Text tx={stepTitle} preset="formLabel" numberOfLines={2} style={$title} />
                 </View>
                 {step === "deck" && deck?.kind === "pick" ? (
                   <View>
@@ -382,13 +380,34 @@ export function SeatPanel({
                         </View>
                       </View>
                     ) : null}
-                    {deck ? (
+                    {deck?.kind === "pick" ? (
                       <NavRow
                         testID={`seat-panel-deck-${seatNumber}`}
                         label={translate("board:seat.deck")}
                         value={deckName ?? translate("play:newGame.noDeck")}
-                        onPress={deck.kind === "setup" ? deck.onPress : () => setStep("deck")}
+                        onPress={() => setStep("deck")}
                       />
+                    ) : deck ? (
+                      // why: setup picks the deck on its own screen, so this opens it rather than a step.
+                      <View style={themed($row)}>
+                        <Text tx="board:seat.deck" size="xs" tone="dim" style={$label} />
+                        <BoardPressable
+                          testID={`seat-panel-deck-${seatNumber}`}
+                          accessibilityRole="button"
+                          onPress={deck.onPress}
+                          style={({ pressed }) => [
+                            themed($chip),
+                            pressed && { backgroundColor: theme.colors.border },
+                          ]}
+                        >
+                          <Text
+                            text={deck.name ?? translate("play:newGame.noDeck")}
+                            size="xs"
+                            weight="medium"
+                            numberOfLines={1}
+                          />
+                        </BoardPressable>
+                      </View>
                     ) : null}
                     {phone?.kind === "held" ? (
                       onPhone
@@ -540,6 +559,16 @@ const $nameInput: ThemedStyle<ViewStyle> = () => ({
   borderTopWidth: 0,
   minHeight: 0,
   height: FULL_KEY_SIZE,
+})
+
+const $chip: ThemedStyle<ViewStyle> = ({ colors, spacing, radius }) => ({
+  minHeight: 36,
+  justifyContent: "center",
+  paddingHorizontal: spacing.sm,
+  borderRadius: radius.md,
+  borderWidth: 1,
+  borderColor: colors.border,
+  flexShrink: 1,
 })
 
 const $close: ViewStyle = {
