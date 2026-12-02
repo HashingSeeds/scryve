@@ -36,7 +36,13 @@ function table() {
 }
 
 const minus = (to: PlayerId, amount = 1, hits = (_from: PlayerId) => true): WhoAction[] =>
-  Array.from({ length: amount }, () => ({ type: "life", to, life: to, delta: -1, hits }))
+  Array.from({ length: amount }, () => ({
+    type: "life",
+    to,
+    life: to,
+    delta: -1,
+    hits: (from) => from !== to && hits(from),
+  }))
 const mark = (from: PlayerId, commander?: CommanderSlot, hits = () => true): WhoAction => ({
   type: "mark",
   from,
@@ -116,10 +122,21 @@ describe("reduceWho", () => {
       ...minus(grace, 1, (from) => from !== ada),
       ...minus(katherine),
     )
+    expect(board.total(ada, ada)).toBe(0)
     expect(board.life(ada)).toBe(39)
     expect(board.total(ada, grace)).toBe(0)
     expect(board.life(grace)).toBe(39)
     expect(board.total(ada, katherine)).toBe(1)
+  })
+
+  it("keeps further − taps plain after the labeled attacker is out, while + still takes back only recorded damage", () => {
+    const board = table()
+    board.run(mark(ada), ...minus(grace, 2), ...minus(grace, 1, (from) => from !== ada))
+    expect(board.total(ada, grace)).toBe(2)
+    expect(board.life(grace)).toBe(37)
+    board.run({ type: "life", to: grace, life: grace, delta: 3, hits: () => false })
+    expect(board.total(ada, grace)).toBe(0)
+    expect(board.life(grace)).toBe(40)
   })
 
   it("disarms on a second tap, taking the label off only the waiting hit", () => {

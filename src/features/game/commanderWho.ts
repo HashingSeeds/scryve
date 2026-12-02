@@ -25,7 +25,7 @@ export type WhoWrite =
   | { kind: "commander"; from: PlayerId; changes: readonly CommanderChange[] }
 
 export type WhoAction =
-  /** why: `hits` says whether an attacker may label this seat's change, for when one is armed. */
+  /** why: `hits` says whether an attacker may label this seat's change, while armed or continuing a labeled hit. */
   | { type: "life"; to: PlayerId; life: PlayerId; delta: number; hits: (from: PlayerId) => boolean }
   /** why: `hits` says whether this attacker may label a change to `to`, whose total is `life`; checked here, since a − and a mark tap can both land before the board redraws its marks. */
   | {
@@ -83,6 +83,8 @@ function reduceHit(who: Who | undefined, action: WhoAction): { who?: Who; writes
         who: amount > 0 ? { ...who, amount } : undefined,
         writes: [{ kind: "life", playerId: life, delta }],
       }
+    if (delta < 0 && !action.hits(who.label.from))
+      return { who, writes: [{ kind: "life", playerId: life, delta }] }
     // why: a + takes back at most this hit's commander damage; the rest is plain life, so damage from before it stays.
     const viaCommander = delta > 0 ? Math.min(delta, who.amount) : delta
     const rest = delta - viaCommander
