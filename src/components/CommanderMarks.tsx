@@ -127,6 +127,7 @@ export function CommanderMarks({
             </WakingMark>
             {offer ? (
               <Animated.View
+                pointerEvents="box-none"
                 entering={ZoomIn.duration(WAKE_MS)}
                 exiting={FadeOut.duration(WAKE_MS)}
                 // why: it sits a small gap past the grown mark's end, centered on it, so it stays clear of the life total; its size and fade make it the lesser choice.
