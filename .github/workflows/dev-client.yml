@@ -139,10 +139,12 @@ jobs:
         if: matrix.platform == 'ios'
         run: xcodebuild -version
 
+      # why: a Developer robot kept in dev-builds, not the production token. eas-cli 27 fails a build
+      # whose token cannot read the profile's EAS env vars, which the Viewer robot cannot.
       - name: Build iOS
         if: matrix.platform == 'ios'
         env:
-          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN_PR }}
+          EXPO_TOKEN: ${{ secrets.EXPO_DEV_BUILD_TOKEN }}
         run: node scripts/native.cjs ios:development:sim --build-path "$ARTIFACT"
 
       - name: Set up Java

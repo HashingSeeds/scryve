@@ -52,8 +52,8 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Install EAS CLI
-        run: npm install -g eas-cli@22.2.0
+      - name: Set up EAS CLI
+        uses: ./.github/actions/setup-eas-cli
 
       - name: Delete channels whose PR is closed
         env:
