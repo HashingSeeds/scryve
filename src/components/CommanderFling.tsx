@@ -182,11 +182,11 @@ export function CommanderFling({
     },
     [clock, thrown, struck, land],
   )
-  // why: a hit relabeled or taken back mid-flight stops its throw, so the old target never recoils for it.
+  // why: a hit relabeled or taken back mid-flight stops its throw, so the old target never recoils for it; so does reduced motion turning on, which lands the hit at once.
   useEffect(() => {
     cancelAnimation(clock)
     clock.set(END_MS)
-  }, [key, clock])
+  }, [key, reducedMotion, clock])
   useEffect(() => {
     // why: a run that has landed, even by skipping its throw, never throws later.
     if (!from || !seat || !to || run.landed) return
