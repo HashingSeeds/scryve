@@ -82,6 +82,8 @@ export function CommanderMarks({
   const split = !!who && !who.singleCommander && names.length === 2
   const offer = asking && !who?.singleCommander && names.length === 0
   const slots: readonly CommanderSlot[] = split ? [undefined, PARTNER_COMMANDER] : [undefined]
+  // why: the partner sits a small gap past the grown mark's end, centered on it, so it stays clear of the life total.
+  const offerLeft = art.width * (WAKE_SCALE / 2 + OFFER_SCALE / 2) + OFFER_GAP
   const pairGap = { gap: split ? art.height * (WAKE_SCALE - 1) + LABEL_GAP : 0 }
   const fallback = (commander: CommanderSlot) =>
     translate(commander ? "board:commander.unnamedPartner" : "board:commander.unnamed")
@@ -105,8 +107,13 @@ export function CommanderMarks({
       {slots.map((commander, index) => {
         const name = split ? (names[index] ?? fallback(commander)) : undefined
         return (
-          // why: the partner is the mark's sibling, not its child, since the mark's native button drops touches outside its own bounds. It comes after, so a tap in the mark's slop that lands on the partner goes to the partner.
-          <View key={index} pointerEvents="box-none">
+          // why: the partner is the mark's sibling, not its child, since the mark's native button drops touches outside its own bounds. It comes after, so a tap in the mark's slop that lands on the partner goes to the partner. Android only delivers touches inside a native frame, so this one stays in the tree and reaches over the partner without moving the mark.
+          <View
+            key={index}
+            pointerEvents="box-none"
+            collapsable={false}
+            style={offer && { paddingRight: offerLeft, marginRight: -offerLeft }}
+          >
             <WakingMark
               testID={`commander-mark-seat-${seatNumber}${commander ? "-partner" : ""}`}
               tappable={!!who}
@@ -130,11 +137,11 @@ export function CommanderMarks({
                 pointerEvents="box-none"
                 entering={ZoomIn.duration(WAKE_MS)}
                 exiting={FadeOut.duration(WAKE_MS)}
-                // why: it sits a small gap past the grown mark's end, centered on it, so it stays clear of the life total; its size and fade make it the lesser choice.
+                // why: its size and fade make it the lesser choice.
                 style={[
                   $offer,
                   {
-                    left: art.width * (WAKE_SCALE / 2 + OFFER_SCALE / 2) + OFFER_GAP,
+                    left: offerLeft,
                     width: art.width,
                     height: art.height,
                   },

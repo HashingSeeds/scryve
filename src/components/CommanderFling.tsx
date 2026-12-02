@@ -188,7 +188,8 @@ export function CommanderFling({
     clock.set(END_MS)
   }, [key, clock])
   useEffect(() => {
-    if (!from || !seat || !to) return
+    // why: a run that has landed, even by skipping its throw, never throws later.
+    if (!from || !seat || !to || run.landed) return
     const mark = nodes.current.has(from) ? from : seat
     const parts = [
       overlay.current,
@@ -206,8 +207,10 @@ export function CommanderFling({
       return
     }
     const card = nodes.current.get(flingKey.card(defender))
+    let live = true
     void Promise.all([...parts, ...(card ? [card] : [])].map(measure)).then(
       ([frame, sword, tip, pivot, end, beside]) => {
+        if (!live) return
         const at = (box: Box): Point => ({
           x: box.x + box.width / 2 - frame.x,
           y: box.y + box.height / 2 - frame.y,
@@ -225,7 +228,10 @@ export function CommanderFling({
         })
       },
     )
-  }, [from, seat, to, defender, run.id, reducedMotion, land])
+    return () => {
+      live = false
+    }
+  }, [from, seat, to, defender, run.id, run.landed, reducedMotion, land])
   return (
     <FlingContext.Provider value={fling}>
       <WaitingContext.Provider value={run.landed ? undefined : defender}>
@@ -525,7 +531,7 @@ function plan({
         into = degrees({ x: to.x - control.x, y: to.y - control.y })
         const last = heads(into)
         const room = { x: half.x - SLOT_MARGIN, y: half.y - SLOT_MARGIN }
-        wide = Math.min(wide, room.x, room.y)
+        wide = Math.max(0, Math.min(wide, room.x, room.y))
         const inside = Math.max(
           0,
           Math.min(

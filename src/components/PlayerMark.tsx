@@ -104,7 +104,7 @@ export const PlayerMark = memo(function PlayerMark({
           <InsetSvg testID="player-mark-sword">
             <SwordShapes color={insetSwordColor} />
           </InsetSvg>
-          {thrown ? <View ref={thrown.tip} style={$tip} /> : null}
+          {thrown ? <View ref={thrown.tip} collapsable={false} style={$tip} /> : null}
         </Animated.View>
       ) : null}
     </View>
