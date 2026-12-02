@@ -28,32 +28,36 @@ export function InviteCard({
   manualCode,
   onShare,
   copy,
+  qrSize,
 }: {
   qrPayload?: string | null
   manualCode?: string
   onShare?: () => void
   copy?: { code: TxKeyPath; share: TxKeyPath }
+  /** why: a caller that sizes the QR to its own box (the seat panel) gets the code first and the QR under it, so a short box cuts the QR before the code. */
+  qrSize?: number
 }) {
   const { themed } = useAppTheme()
   const { height } = useWindowDimensions()
-  const qrSize = inviteQrSize(height)
-  const sideBySide = inviteCardIsSideBySide(height)
+  const fitted = qrSize !== undefined
+  const sideBySide = !fitted && inviteCardIsSideBySide(height)
   if (!qrPayload && !manualCode) return null
+  const qr = qrPayload ? (
+    <View style={themed($qrTile)}>
+      <QRCode
+        testID="invite-qr"
+        value={qrPayload}
+        size={qrSize ?? inviteQrSize(height)}
+        quietZone={QR_QUIET_ZONE}
+        color="#000000"
+        backgroundColor="#FFFFFF"
+        ecl="H"
+      />
+    </View>
+  ) : null
   return (
     <View style={[themed($content), sideBySide && themed($sideBySideContent)]}>
-      {qrPayload ? (
-        <View style={themed($qrTile)}>
-          <QRCode
-            testID="invite-qr"
-            value={qrPayload}
-            size={qrSize}
-            quietZone={QR_QUIET_ZONE}
-            color="#000000"
-            backgroundColor="#FFFFFF"
-            ecl="H"
-          />
-        </View>
-      ) : null}
+      {fitted ? null : qr}
       <View style={[themed($details), sideBySide && themed($sideBySideDetails)]}>
         {manualCode ? (
           <View style={[themed($codeBlock), sideBySide && themed($sideBySideCodeBlock)]}>
@@ -67,7 +71,7 @@ export function InviteCard({
               selectable
               text={manualCode}
             />
-            {sideBySide || copy ? null : (
+            {sideBySide || copy || fitted ? null : (
               <Text
                 size="xs"
                 style={themed($hint)}
@@ -86,6 +90,7 @@ export function InviteCard({
           />
         ) : null}
       </View>
+      {fitted ? qr : null}
     </View>
   )
 }

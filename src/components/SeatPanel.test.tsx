@@ -34,7 +34,26 @@ describe("seatPanelLayout", () => {
     },
   )
 
-  it("keeps the sheet's content clear of a notch on the turned seat's side", () => {
+  it("stands the sheet on its seat's edge at the seat's width, and never narrower than 300", () => {
+    const wide = seatPanelLayout({
+      area,
+      safe: area,
+      seat: { x: 4, y: 426, width: 385, height: 422 },
+      rotation: 0,
+      name: { x: 16, y: 422 - 25 },
+    })
+    expect(wide.sheet).toMatchObject({ left: 4, width: 385, bottom: 4 })
+    const narrow = seatPanelLayout({
+      area,
+      safe: area,
+      seat: { x: 198, y: 426, width: 195, height: 426 },
+      rotation: 0,
+      name: name(0),
+    })
+    expect(narrow.sheet).toMatchObject({ left: 93, width: 300, bottom: 0 })
+  })
+
+  it("keeps the sheet clear of a notch on the turned seat's side", () => {
     const safe = { x: 0, y: 59, width: 393, height: 759 }
     const layout = seatPanelLayout({
       area,
@@ -43,8 +62,8 @@ describe("seatPanelLayout", () => {
       rotation: 90,
       name: name(90),
     })
-    expect(layout.sheet.paddingLeft).toBeCloseTo(59)
-    expect(layout.sheet.paddingRight).toBeCloseTo(34)
+    expect(layout.sheet.left).toBeCloseTo(59)
+    expect(layout.sheet.width).toBeCloseTo(426 - 59)
   })
 })
 
@@ -142,6 +161,35 @@ describe("seat panel on the board", () => {
     rerender(() => undefined)
     expect(view.queryByTestId("seat-panel-1")).toBeNull()
     expect(reportOpen).toHaveBeenLastCalledWith(false)
+  })
+
+  it("drills into Play on your phone with the code above the QR, and Back names the player it returns to", () => {
+    const { view } = grid(() => ({
+      phone: { kind: "invite", qrPayload: "scryve://join/K7QXM2PD", manualCode: "K7QXM2PD" },
+    }))
+    fireEvent.press(view.getByTestId("seat-name-seat-1"))
+    expect(view.queryByTestId("invite-qr")).toBeNull()
+    fireEvent.press(view.getByTestId("seat-panel-phone-1"))
+    const invite = within(view.getByTestId("seat-panel-invite-1"))
+    const order = invite
+      .getAllByTestId(/^(manual-code|invite-qr)$/)
+      .map((node) => node.props.testID)
+    expect(order).toEqual(["manual-code", "invite-qr"])
+    const back = view.getByTestId("seat-panel-back-1")
+    expect(back).toHaveTextContent("Player 1")
+    fireEvent.press(back)
+    expect(view.queryByTestId("invite-qr")).toBeNull()
+    expect(view.getByTestId("seat-panel-phone-1")).toHaveTextContent("Play on your phone")
+  })
+
+  it("gives Watch this game its own row beside Play on your phone", () => {
+    const onWatch = jest.fn()
+    const { view } = grid(() => ({
+      phone: { kind: "invite", qrPayload: null, manualCode: "K7QXM2PD", onWatch },
+    }))
+    fireEvent.press(view.getByTestId("seat-name-seat-1"))
+    fireEvent.press(view.getByTestId("seat-panel-watch-1"))
+    expect(onWatch).toHaveBeenCalled()
   })
 
   it("leaves a seat with nothing to offer a plain name", () => {

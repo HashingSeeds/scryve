@@ -1341,6 +1341,7 @@ describe("ConnectedBoardScreen", () => {
     fireEvent.press(screen.getByTestId("seat-panel-close-1"))
 
     fireEvent.press(screen.getByTestId("seat-name-seat-2"))
+    fireEvent.press(screen.getByTestId("seat-panel-phone-2"))
     expect(screen.getByTestId("invite-qr").props.children).toBe("scryve://join/AB12CD?seat=1")
     expect(screen.queryByTestId("seat-panel-name-2")).toBeNull()
     fireEvent.press(screen.getByTestId("seat-panel-close-2"))
@@ -1358,6 +1359,7 @@ describe("ConnectedBoardScreen", () => {
     }
     screen.rerender(themed(<ConnectedBoardScreen publicId="game-public" />))
     fireEvent.press(screen.getByTestId("seat-name-seat-2"))
+    fireEvent.press(screen.getByTestId("seat-panel-phone-2"))
     expect(screen.getByTestId("invite-qr").props.children).toBe("scryve://join/AB12CD")
   })
 

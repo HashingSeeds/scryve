@@ -400,7 +400,11 @@ export function PlayerGrid({
     height: board.height - safeTop - insets.bottom,
   }
   const nameBoard = useCounterNameBoard({ area, safe })
-  const [openPanel, setOpenPanel] = useState<{ playerId: PlayerId; name: SeatNameSpot }>()
+  const [openPanel, setOpenPanel] = useState<{
+    playerId: PlayerId
+    name: SeatNameSpot
+    toPhone?: boolean
+  }>()
   const [openTable, setOpenTable] = useState<{ playerId: PlayerId; grid: TablePoint }>()
   const [pendingOpen, setPendingOpen] = useState(seatPanel?.openWhenReady)
   const reportOpen = useContext(CounterNameOpenContext)
@@ -726,7 +730,8 @@ export function PlayerGrid({
 
   function openPanelFor(playerId: PlayerId) {
     return stable(`panel:${playerId}`, (name: SeatNameSpot) => {
-      setOpenPanel({ playerId, name })
+      // why: a seat opened for it, as when a local game sends a seat to a phone, lands on its QR.
+      setOpenPanel({ playerId, name, toPhone: pendingOpen === playerId })
       setPendingOpen(undefined)
       seatPanel?.onOpen()
     })
@@ -746,6 +751,7 @@ export function PlayerGrid({
         seat={frame.card}
         rotation={frame.rotation}
         name={openPanel.name}
+        toPhone={openPanel.toPhone}
         seatNumber={index + 1}
         playerName={player.name}
         color={player.color}
