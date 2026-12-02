@@ -29,7 +29,7 @@ export type WhoAction =
   | { type: "life"; to: PlayerId; life: PlayerId; delta: number; hits: (from: PlayerId) => boolean }
   | { type: "mark"; from: PlayerId; commander: CommanderSlot }
 
-/** why: a mark tapped with nothing waiting arms its attacker; tapped again it disarms, and another mark takes the arm and the hit it labeled. While armed, a − on a new seat it can hit lands straight away as its damage. */
+/** why: a mark tapped with nothing waiting arms its attacker; tapped again it disarms and takes the label off the waiting hit, as a second tap does after a −. Another mark takes the arm and the hit it labeled. While armed, a − on a new seat it can hit lands straight away as its damage. */
 export function reduceWho(
   { who, armed }: WhoState,
   action: WhoAction,
@@ -48,7 +48,10 @@ export function reduceWho(
   }
   const { from, commander } = action
   if (armed) {
-    if (armed.from === from && armed.commander === commander) return { state: {}, writes: [] }
+    if (armed.from === from && armed.commander === commander) {
+      const step = who?.label ? reduceHit(who, action) : { who, writes: [] }
+      return { state: { who: step.who }, writes: step.writes }
+    }
     const step = who?.label && who.to !== from ? reduceHit(who, action) : { writes: [] }
     return { state: { armed: { from, commander }, who: step.who }, writes: step.writes }
   }

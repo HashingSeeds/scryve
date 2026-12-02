@@ -598,6 +598,11 @@ describe("PlayerGrid", () => {
       act(() => view.UNSAFE_getAllByType(LifeCard)[2].props.onChange(-2))
       expect(onChange).not.toHaveBeenCalled()
       expect(commit).toHaveBeenLastCalledWith(ids[0], [{ toPlayerId: ids[2], delta: 2 }])
+
+      // why: a − on the armed seat itself stays plain, and its mark can still drop the arm.
+      act(() => view.UNSAFE_getAllByType(LifeCard)[0].props.onChange(-1))
+      expect(onChange).toHaveBeenLastCalledWith(ids[0], -1)
+      expect(who(0).chosen).toEqual({ commander: undefined, armed: true })
     } finally {
       jest.useRealTimers()
     }

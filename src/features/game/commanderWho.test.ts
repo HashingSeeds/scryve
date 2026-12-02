@@ -121,13 +121,14 @@ describe("reduceWho", () => {
     expect(board.total(ada, katherine)).toBe(1)
   })
 
-  it("disarms on a second tap, keeping the damage already dealt", () => {
+  it("disarms on a second tap, taking the label off only the waiting hit", () => {
     const board = table()
-    board.run(mark(ada), ...minus(grace, 2), mark(ada), ...minus(grace))
-    expect(board.total(ada, grace)).toBe(2)
+    board.run(mark(ada), ...minus(katherine), ...minus(grace, 2), mark(ada), ...minus(grace))
+    expect(board.total(ada, katherine)).toBe(1)
+    expect(board.total(ada, grace)).toBe(0)
     expect(board.life(grace)).toBe(37)
     expect(board.armed()).toBeUndefined()
-    expect(board.who()).toEqual({ to: grace, life: grace, amount: 1 })
+    expect(board.who()).toEqual({ to: grace, life: grace, amount: 3 })
   })
 
   it("moves the arm and its waiting hit to another mark", () => {
