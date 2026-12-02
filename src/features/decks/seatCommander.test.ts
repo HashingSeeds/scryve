@@ -52,7 +52,7 @@ it("attacks with both partners but never with a Background", () => {
   ).toMatchObject([{ name: "Krenko", power: 3 }])
 })
 
-it("defaults to the commander's printed power and keeps its full details cached", async () => {
+it("defaults to the commander's printed power, keeps its full details cached, and tells every seat reading it", async () => {
   mockAction.mockResolvedValue({
     scryfallId: "krenko-id",
     oracleId: "krenko-oracle",
@@ -61,8 +61,10 @@ it("defaults to the commander's printed power and keeps its full details cached"
     power: "3",
   })
   const { result } = renderHook(() => useSeatCommanders({ ownerId: "owner", versionId: "v1" }))
+  const other = renderHook(() => useSeatCommanders({ ownerId: "owner", versionId: "v1" }))
 
   await waitFor(() => expect(result.current).toEqual([{ name: "Krenko", power: 3 }]))
+  expect(other.result.current).toEqual([{ name: "Krenko", power: 3 }])
   expect(mockAction).toHaveBeenCalledTimes(1)
   expect(readCardDetail("krenko-id")).toMatchObject({
     imageUrl: "https://cards.example/krenko.jpg",

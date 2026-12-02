@@ -36,12 +36,18 @@ export function seatCommanders(
 
 const readDetail = () => (card: DeckCard) => readCardDetail(cardDetailsKey(card, "mtg"))
 const refreshedThisSession = new Set<string>()
+// why: every seat reading a deck rereads when one of them refreshes a card, so the board, its table and the seat sheet agree.
+const rereaders = new Set<() => void>()
 
 /** why: a game is often played offline, so the commanders read from the device's deck and card caches, and an online read refreshes a card so a printed power stored after the cache was filled still arrives. */
 export function useSeatCommanders(deck: SeatDeck | undefined): SeatCommander[] {
   const convex = useConvex()
   const cards = useSeatDeckCards(deck)
   const [detailFor, rereadDetails] = useReducer(readDetail, undefined, readDetail)
+  useEffect(() => {
+    rereaders.add(rereadDetails)
+    return () => void rereaders.delete(rereadDetails)
+  }, [])
   const cached = useMemo(() => seatCommanders(cards, detailFor), [cards, detailFor])
   const unpowered = cached
     .flatMap(({ card, power }) => (power === undefined && card.scryfallId ? [card.scryfallId] : []))
@@ -59,7 +65,7 @@ export function useSeatCommanders(deck: SeatDeck | undefined): SeatCommander[] {
         })
         .then((reference) => {
           saveCardDetails({ [scryfallId]: { ...readCardDetail(scryfallId), ...reference } })
-          rereadDetails()
+          for (const reread of rereaders) reread()
         })
         .catch(() => refreshedThisSession.delete(scryfallId))
     }

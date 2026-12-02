@@ -289,9 +289,12 @@ export function CurrentGameScreen({
       ? { deckKey: account.deckKey, fingerprint: account.deckFingerprint }
       : undefined
   }
-  const accountSeat = runtime.game.account?.mePlayerId
-  const deckPartners = useSeatCommanders(accountSeat && seatDeck(accountSeat)).length === 2
   const teams = localTeams(runtime.game)
+  const accountSeat = runtime.game.account?.mePlayerId
+  const deckPartners =
+    useSeatCommanders(
+      commanderDamageEnabled && !teams && accountSeat ? seatDeck(accountSeat) : undefined,
+    ).length === 2
   const commanderPort = {
     incoming: teamIncoming(teams, (to: PlayerId, commander?: CommanderSlot) =>
       incomingCommanderDamage(runtime.game, to, commander),
