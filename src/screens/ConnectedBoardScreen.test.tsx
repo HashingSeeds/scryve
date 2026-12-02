@@ -250,9 +250,10 @@ describe("ConnectedBoardScreen", () => {
     expect(firstRowCard().playerId).toBe("player-1")
   })
 
-  it("turns a − on your seat into commander damage once you tap the attacker's mark", () => {
+  it("turns a − on your seat into commander damage once you tap the attacker's mark, even while that − syncs", () => {
     connectedHarness.runtime = {
       ...connectedHarness.runtime,
+      connectionStatus: "syncing",
       projection: {
         ...connectedHarness.runtime.projection,
         commanderDamage: { totals: [], pendingClaims: [], eliminatedPlayerIds: [] },

@@ -571,7 +571,7 @@ describe("PlayerGrid", () => {
       <ThemeProvider>
         <PlayerGrid
           players={seats}
-          commanderDamage={{ ...idleCommanderDamage, commit, canAdjust: (id) => id !== ids[2] }}
+          commanderDamage={{ ...idleCommanderDamage, commit, canLabel: (id) => id !== ids[2] }}
           onChange={onChange}
         />
       </ThemeProvider>,

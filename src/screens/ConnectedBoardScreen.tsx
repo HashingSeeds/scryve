@@ -887,13 +887,12 @@ const ConnectedBoardReady = memo(function ConnectedBoardReady({
     ),
     commit: controls.submitCommanderDamage,
   }
-  // why: the server records commander damage from a seat this account controls, or any seat when anyone may edit; a labeled − and table corrections both ask here.
+  // why: the server records commander damage from a seat this account controls, or any seat when anyone may edit. A labeled − queues like the − before it, so it asks only about the seat; table corrections also wait for a live connection.
+  function mayWriteFor(playerId: PlayerId) {
+    return active && (anySeat || controlled.has(playerId))
+  }
   function canWriteFor(playerId: PlayerId) {
-    return (
-      active &&
-      controls.current().connectionStatus === "connected" &&
-      (anySeat || controlled.has(playerId))
-    )
+    return controls.current().connectionStatus === "connected" && mayWriteFor(playerId)
   }
   const syncStatusText = boardSyncStatusText(syncSignal)
 
@@ -1330,6 +1329,7 @@ const ConnectedBoardReady = memo(function ConnectedBoardReady({
                     lethal: commanderLethal,
                     commit: commanderPort.commit,
                     canAdjust: canWriteFor,
+                    canLabel: mayWriteFor,
                     singleCommander: !partners,
                   }
                 : undefined

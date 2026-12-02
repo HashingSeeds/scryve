@@ -45,7 +45,7 @@ export function CommanderFling({
   flight,
   children,
 }: {
-  flight?: { attacker: string; partner: boolean; defender: string }
+  flight?: { attacker: string; partner: boolean; defender: string; cells: readonly string[] }
   children: ReactNode
 }) {
   const nodes = useRef(new Map<string, View>())
@@ -66,10 +66,14 @@ export function CommanderFling({
   const launched = useRef(0)
   const from = flight && flingKey.mark(flight.attacker, flight.partner)
   const seat = flight && flingKey.seat(flight.attacker)
-  const to = flight && flingKey.cell(flight.defender, flight.attacker)
+  // why: the landing cells join into one key, so the flight reruns only when they change.
+  const to = flight?.cells.map((cell) => flingKey.cell(flight.defender, cell)).join(" ")
   useEffect(() => {
     const start = from && seat && (nodes.current.get(from) ?? nodes.current.get(seat))
-    const end = to && nodes.current.get(to)
+    const end = to
+      ?.split(" ")
+      .map((key) => nodes.current.get(key))
+      .find(Boolean)
     const frame = overlay.current
     if (!start || !end || !frame || reducedMotion !== false) return
     const id = ++launched.current

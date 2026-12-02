@@ -81,8 +81,10 @@ export interface CommanderDamageGridBinding {
   lethal: number
   /** why: the table's corrections and a labeled − both go through this commit, which moves life with the damage. */
   commit: CommanderDamagePort["commit"]
-  /** why: a connected game writes commander damage only for seats this device may act for. */
+  /** why: a connected game corrects commander damage only for seats this device may act for, while connected. */
   canAdjust?: (from: PlayerId) => boolean
+  /** why: a labeled − is written for the attacker or the defender, and queues while offline like the − itself. */
+  canLabel?: (playerId: PlayerId) => boolean
   singleCommander?: boolean
 }
 
@@ -454,14 +456,14 @@ export function PlayerGrid({
   const asking = commanderDamage ? commanderWho.who : undefined
   const teamOf = (id: PlayerId) =>
     teamIndexes.find((members) => members.some((member) => players[member]?.id === id))
-  /** why: while a − waits, every opponent who could have dealt it wakes. A connected game writes the hit for the attacker or the defender, so a seat wakes only when this device holds one of them. */
+  /** why: while a − waits, every opponent who could have dealt it wakes. A connected game writes the hit for the attacker or the defender, either head on a 2HG team, so a seat wakes only when this device holds one of them. */
   function whoFor(attacker: GamePlayer): LifeCardWho | undefined {
     if (!asking || !commanderDamage) return undefined
     if (attacker.id === asking.to || attacker.id === asking.life) return undefined
     if (teams && teamOf(attacker.id) === teamOf(asking.to)) return undefined
     if (outState && outReason(outState, attacker.id)) return undefined
-    const { canAdjust } = commanderDamage
-    if (canAdjust && !canAdjust(attacker.id) && !canAdjust(asking.to)) return undefined
+    const { canLabel } = commanderDamage
+    if (canLabel && ![attacker.id, asking.to, asking.life].some(canLabel)) return undefined
     const label = asking.label
     return {
       ...(label?.from === attacker.id ? { chosen: { commander: label.commander } } : {}),
@@ -856,6 +858,10 @@ export function PlayerGrid({
             attacker: asking.label.from,
             partner: !!asking.label.commander,
             defender: asking.to,
+            // why: a 2HG grid shows one cell per opposing team, under whichever head it stands for.
+            cells: teamOf(asking.label.from)?.map((member) => players[member].id) ?? [
+              asking.label.from,
+            ],
           }
         }
       >
