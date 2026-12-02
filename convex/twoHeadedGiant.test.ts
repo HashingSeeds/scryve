@@ -197,6 +197,26 @@ describe("Two-Headed Giant", () => {
     expect(await seatColors(host)).toEqual(["#B85636", "#B85636", "#16A34A", "#16A34A"])
   })
 
+  it("lets either head of the defending team record a commander hit against the team", async () => {
+    const t = makeConvexTest()
+    const { clients, ids } = await teamGame(t, undefined, "commander")
+    const [teamA1, , teamB1] = ids
+    const claim = (client: Client, operationId: string, deviceId: string) =>
+      client.mutation(api.games.submitCommanderDamage, {
+        ...write(operationId, deviceId),
+        fromPlayerId: teamB1 as Id<"gamePlayers">,
+        toPlayerId: teamA1 as Id<"gamePlayers">,
+        delta: 3,
+      })
+    await expect(claim(clients[1], "commander-team-a-2", "device-player-0")).resolves.toMatchObject(
+      { status: "confirmed" },
+    )
+    await expect(claim(clients[3], "commander-team-b-2", "device-player-2")).rejects.toThrow(
+      "Seat-owner permission required for the attacking seat",
+    )
+    expect((await lives(clients[0])).lives).toEqual([57, 57, 60, 60])
+  })
+
   it("passes to a team hit by 11 from one commander and 10 from its partner, which puts no one out", async () => {
     const t = makeConvexTest()
     const { clients, ids } = await teamGame(t, undefined, "commander")
