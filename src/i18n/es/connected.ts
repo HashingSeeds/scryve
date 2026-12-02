@@ -498,6 +498,8 @@ export default {
     invitedBody: "Únete a tus amigos con esta invitación.",
     codeBody: "Escribe el código de {{length}} caracteres del anfitrión.",
     invalidInvite: "La invitación no es válida, caducó o fue revocada",
+    noGameOnWifi:
+      "Ninguna partida tiene ese código. Para una partida cercana, conéctate a la misma red Wi-Fi que el anfitrión.",
     invalidCode: "Escribe un código de invitación válido.",
     invalidManualCode: "Escribe un código de invitación válido de {{length}} caracteres.",
     seatTaken: "Ese asiento acaba de ocuparse. Elige otro asiento.",
@@ -548,6 +550,7 @@ export default {
     nameLabel: "Tu nombre",
     namePlaceholder: "Se mostrará a la mesa",
     empty: "Aún no hay partidas en esta red.",
+    inviteNote: "Las personas invitadas deben estar en la misma red Wi-Fi que el anfitrión.",
     notFound:
       "No se encontraron partidas. Comprueba que estés en la misma red Wi-Fi que el anfitrión. Las redes Wi-Fi de invitados y las públicas suelen bloquearlo.",
     join: "Unirse a {{name}}",

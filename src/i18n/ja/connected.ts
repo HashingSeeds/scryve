@@ -462,6 +462,8 @@ export default {
     invitedBody: "この招待で友達のゲームに参加します。",
     codeBody: "ホストの{{length}}文字のコードを入力してください。",
     invalidInvite: "招待が無効、期限切れ、または取り消されています",
+    noGameOnWifi:
+      "このコードのゲームは見つかりません。近くのゲームに参加するには、ホストと同じWi-Fiに接続してください。",
     invalidCode: "有効な招待コードを入力してください。",
     invalidManualCode: "有効な{{length}}文字の招待コードを入力してください。",
     seatTaken: "その席はたった今埋まりました。別の席を選んでください。",
@@ -512,6 +514,7 @@ export default {
     nameLabel: "自分の名前",
     namePlaceholder: "全員に表示されます",
     empty: "このネットワークにはまだゲームがありません。",
+    inviteNote: "ゲストはホストと同じWi-Fiに接続している必要があります。",
     notFound:
       "ゲームが見つかりません。ホストと同じWi-Fiに接続しているか確認してください。ゲスト用や公共のWi-Fiでは接続が遮断されることがよくあります。",
     join: "{{name}}に参加",

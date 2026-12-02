@@ -506,6 +506,8 @@ export default {
     invitedBody: "Rejoignez vos amis grâce à cette invitation.",
     codeBody: "Saisissez le code de {{length}} caractères de l’hôte.",
     invalidInvite: "L’invitation est invalide, expirée ou révoquée",
+    noGameOnWifi:
+      "Aucune partie ne correspond à ce code. Pour une partie à proximité, connectez-vous au même Wi-Fi que l’hôte.",
     invalidCode: "Saisissez un code d’invitation valide.",
     invalidManualCode: "Saisissez un code d’invitation valide de {{length}} caractères.",
     seatTaken: "Cette place vient d’être prise. Choisissez-en une autre.",
@@ -556,6 +558,7 @@ export default {
     nameLabel: "Votre nom",
     namePlaceholder: "Affiché à la table",
     empty: "Aucune partie sur ce réseau pour le moment.",
+    inviteNote: "Les invités doivent être sur le même Wi-Fi que l’hôte.",
     notFound:
       "Aucune partie trouvée. Vérifiez que vous êtes sur le même Wi-Fi que l’hôte. Les Wi-Fi invités et publics bloquent souvent cette fonction.",
     join: "Rejoindre {{name}}",
