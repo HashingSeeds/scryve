@@ -5,6 +5,7 @@ const play = {
   // Ends the game for everyone and records it as abandoned, with no result.
   abandon: "Abandon",
   // Sets this local game aside with no result. It shows in History as unfinished and the next board offers Undo. Never "drop", which means leaving an event.
+  // fr: Use "Écarter". "Abandonner" means conceding, "Annuler" is Undo, "Défausser" is discarding a card.
   discard: "Discard",
   ending: "Ending…",
   gameSummary: "Game summary",
@@ -34,6 +35,7 @@ const play = {
     openAppStore: "Open App Store",
     openGooglePlay: "Open Google Play",
     staleTitle: "Continue game?",
+    // fr: Use "écarter", as on the Discard button.
     staleMessage_one:
       "This game has been waiting for more than {{count}} hour. Nothing was discarded.",
     staleMessage_other:
@@ -172,6 +174,7 @@ const play = {
     continueMatchHint: "Returns to the match in progress",
     endCurrentGame: "End current game…",
     endCurrentGameHint: "Opens the end-game prompt before you can start another game",
+    // fr: Use "écarter", as on the Discard button.
     finishCurrentGameHint: "Asks who won, or lets you discard it, before you start another game",
     working: "Working…",
     // Button: create a lobby that you host.

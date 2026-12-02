@@ -6,7 +6,7 @@ export default {
   startGame: "Lancer la partie",
   finish: "Terminer",
   abandon: "Terminer sans résultat",
-  discard: "Abandonner",
+  discard: "Écarter",
   ending: "Fin en cours…",
   gameSummary: "Résumé de la partie",
   noGames: "Aucune partie pour l’instant",
@@ -35,11 +35,11 @@ export default {
     openGooglePlay: "Ouvrir Google Play",
     staleTitle: "Reprendre la partie ?",
     staleMessage_one:
-      "Cette partie est en attente depuis plus de {{count}} heure. Rien n’a été abandonné.",
+      "Cette partie est en attente depuis plus de {{count}} heure. Rien n’a été écarté.",
     staleMessage_many:
-      "Cette partie est en attente depuis plus de {{count}} heures. Rien n’a été abandonné.",
+      "Cette partie est en attente depuis plus de {{count}} d’heures. Rien n’a été écarté.",
     staleMessage_other:
-      "Cette partie est en attente depuis plus de {{count}} heures. Rien n’a été abandonné.",
+      "Cette partie est en attente depuis plus de {{count}} heures. Rien n’a été écarté.",
     continue: "Continuer",
     finishGame: "Terminer la partie",
   },
@@ -142,7 +142,7 @@ export default {
     endCurrentGame: "Terminer la partie en cours…",
     endCurrentGameHint: "Ouvre la confirmation de fin de partie avant d’en lancer une autre",
     finishCurrentGameHint:
-      "Vous demande qui a gagné, ou vous permet de l’abandonner, avant de commencer une autre partie",
+      "Vous demande qui a gagné, ou vous permet de l’écarter, avant de commencer une autre partie",
     working: "Chargement…",
     hostLobby: "Héberger un salon",
     hostLobbyHint: "Crée un salon que d’autres peuvent rejoindre",
