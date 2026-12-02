@@ -8,9 +8,9 @@ patchedDependencies:
   convex-test@0.0.54:
     hash: 603159f4f117038e3e1e842a4d83225680152d2729d59f809777d4f77693e0c2
     path: js-patches/convex-test@0.0.54.patch
-  convex@1.42.3:
+  convex@1.51.0:
     hash: fd2caf358817c80296dfc7bd155a390d926d7ef0d1fdc11be4e9aea148c83d01
-    path: js-patches/convex@1.42.3.patch
+    path: js-patches/convex@1.51.0.patch
   expo-alternate-app-icons@11.0.0:
     hash: 9246442cdffd0f9a937aa4fd712e6177275116040387f6bb2cea54c487c480a1
     path: patches/expo-alternate-app-icons@11.0.0.patch
@@ -39,7 +39,7 @@ importers:
         version: 0.4.9(expo@58.1.0)(react-native@0.88.1(patch_hash=203c6acecf3a6c264fb24de3ef4546f214cb8be96ca4d8fc937b6c6be045911d)(@babel/core@7.29.7)(@react-native/metro-config@0.88.1(@babel/core@7.29.7)(bufferutil@4.1.0))(@types/react@19.3.0)(bufferutil@4.1.0)(react@19.3.0))(react@19.3.0)
       '@convex-dev/rate-limiter':
         specifier: ^0.3.2
-        version: 0.3.2(convex@1.42.3(patch_hash=fd2caf358817c80296dfc7bd155a390d926d7ef0d1fdc11be4e9aea148c83d01)(@clerk/react@6.19.7(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(bufferutil@4.1.0)(react@19.3.0))(react@19.3.0)
+        version: 0.3.2(convex@1.51.0(patch_hash=fd2caf358817c80296dfc7bd155a390d926d7ef0d1fdc11be4e9aea148c83d01)(@clerk/react@6.19.7(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(bufferutil@4.1.0)(react@19.3.0))(react@19.3.0)
       '@expo/dom-webview':
         specifier: ~58.0.2
         version: 58.0.2(expo@58.1.0)(react-native@0.88.1(patch_hash=203c6acecf3a6c264fb24de3ef4546f214cb8be96ca4d8fc937b6c6be045911d)(@babel/core@7.29.7)(@react-native/metro-config@0.88.1(@babel/core@7.29.7)(bufferutil@4.1.0))(@types/react@19.3.0)(bufferutil@4.1.0)(react@19.3.0))(react@19.3.0)
@@ -62,8 +62,8 @@ importers:
         specifier: 5.7.1
         version: 5.7.1
       convex:
-        specifier: 1.42.3
-        version: 1.42.3(patch_hash=fd2caf358817c80296dfc7bd155a390d926d7ef0d1fdc11be4e9aea148c83d01)(@clerk/react@6.19.7(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(bufferutil@4.1.0)(react@19.3.0)
+        specifier: 1.51.0
+        version: 1.51.0(patch_hash=fd2caf358817c80296dfc7bd155a390d926d7ef0d1fdc11be4e9aea148c83d01)(@clerk/react@6.19.7(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(bufferutil@4.1.0)(react@19.3.0)
       expo:
         specifier: 58.1.0
         version: 58.1.0(@babel/core@7.29.7)(@expo/dom-webview@58.0.2)(@expo/metro-runtime@58.0.17)(@typescript/typescript6@6.0.2)(bufferutil@4.1.0)(expo-router@58.0.33)(react-dom@19.3.0(react@19.3.0))(react-native-web@0.21.4(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react-native-worklets@0.14.0(@babel/core@7.29.7)(@react-native/metro-config@0.88.1(@babel/core@7.29.7)(bufferutil@4.1.0))(react-native@0.88.1(patch_hash=203c6acecf3a6c264fb24de3ef4546f214cb8be96ca4d8fc937b6c6be045911d)(@babel/core@7.29.7)(@react-native/metro-config@0.88.1(@babel/core@7.29.7)(bufferutil@4.1.0))(@types/react@19.3.0)(bufferutil@4.1.0)(react@19.3.0))(react@19.3.0))(react-native@0.88.1(patch_hash=203c6acecf3a6c264fb24de3ef4546f214cb8be96ca4d8fc937b6c6be045911d)(@babel/core@7.29.7)(@react-native/metro-config@0.88.1(@babel/core@7.29.7)(bufferutil@4.1.0))(@types/react@19.3.0)(bufferutil@4.1.0)(react@19.3.0))(react@19.3.0)
@@ -295,7 +295,7 @@ importers:
         version: 30.5.2(@babel/core@7.29.7)
       convex-test:
         specifier: 0.0.54
-        version: 0.0.54(patch_hash=603159f4f117038e3e1e842a4d83225680152d2729d59f809777d4f77693e0c2)(convex@1.42.3(patch_hash=fd2caf358817c80296dfc7bd155a390d926d7ef0d1fdc11be4e9aea148c83d01)(@clerk/react@6.19.7(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(bufferutil@4.1.0)(react@19.3.0))
+        version: 0.0.54(patch_hash=603159f4f117038e3e1e842a4d83225680152d2729d59f809777d4f77693e0c2)(convex@1.51.0(patch_hash=fd2caf358817c80296dfc7bd155a390d926d7ef0d1fdc11be4e9aea148c83d01)(@clerk/react@6.19.7(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(bufferutil@4.1.0)(react@19.3.0))
       dependency-cruiser:
         specifier: ^17.0.2
         version: 17.4.3
@@ -4354,9 +4354,9 @@ packages:
     peerDependencies:
       convex: ^1.32.0
 
-  convex@1.42.3:
-    resolution: {integrity: sha512-7Tz/lH6UlZdiqzLPF/zrlH6Rlo/DOp836dL+GZkUMEQ2jaGGNnBIiIDcOOiEqtfSehuQ65r/rdNMnb4LupowaA==}
-    engines: {node: '>=18.0.0', npm: '>=7.0.0'}
+  convex@1.51.0:
+    resolution: {integrity: sha512-Y5gS+JmT2JBq76S3CrQDrdL/Ijs4ZRKsvz3cu5EmHf/QxW18QrHunb5j9WC6lAbWbWc/gvmqpa5lvXzLXFQVJA==}
+    engines: {node: '>=22.0.0', npm: '>=7.0.0'}
     hasBin: true
     peerDependencies:
       '@auth0/auth0-react': ^2.0.1
@@ -9459,8 +9459,7 @@ snapshots:
   '@cloudflare/workerd-windows-64@1.20260828.1':
     optional: true
 
-  '@cloudflare/workers-types@5.20260830.1':
-    optional: true
+  '@cloudflare/workers-types@5.20260830.1': {}
 
   '@coinbase/wallet-sdk@4.3.7(@typescript/typescript6@6.0.2)(bufferutil@4.1.0)(zod@4.6.5)':
     dependencies:
@@ -9476,9 +9475,9 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@convex-dev/rate-limiter@0.3.2(convex@1.42.3(patch_hash=fd2caf358817c80296dfc7bd155a390d926d7ef0d1fdc11be4e9aea148c83d01)(@clerk/react@6.19.7(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(bufferutil@4.1.0)(react@19.3.0))(react@19.3.0)':
+  '@convex-dev/rate-limiter@0.3.2(convex@1.51.0(patch_hash=fd2caf358817c80296dfc7bd155a390d926d7ef0d1fdc11be4e9aea148c83d01)(@clerk/react@6.19.7(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(bufferutil@4.1.0)(react@19.3.0))(react@19.3.0)':
     dependencies:
-      convex: 1.42.3(patch_hash=fd2caf358817c80296dfc7bd155a390d926d7ef0d1fdc11be4e9aea148c83d01)(@clerk/react@6.19.7(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(bufferutil@4.1.0)(react@19.3.0)
+      convex: 1.51.0(patch_hash=fd2caf358817c80296dfc7bd155a390d926d7ef0d1fdc11be4e9aea148c83d01)(@clerk/react@6.19.7(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(bufferutil@4.1.0)(react@19.3.0)
     optionalDependencies:
       react: 19.3.0
 
@@ -12674,11 +12673,11 @@ snapshots:
 
   convert-source-map@2.0.0: {}
 
-  convex-test@0.0.54(patch_hash=603159f4f117038e3e1e842a4d83225680152d2729d59f809777d4f77693e0c2)(convex@1.42.3(patch_hash=fd2caf358817c80296dfc7bd155a390d926d7ef0d1fdc11be4e9aea148c83d01)(@clerk/react@6.19.7(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(bufferutil@4.1.0)(react@19.3.0)):
+  convex-test@0.0.54(patch_hash=603159f4f117038e3e1e842a4d83225680152d2729d59f809777d4f77693e0c2)(convex@1.51.0(patch_hash=fd2caf358817c80296dfc7bd155a390d926d7ef0d1fdc11be4e9aea148c83d01)(@clerk/react@6.19.7(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(bufferutil@4.1.0)(react@19.3.0)):
     dependencies:
-      convex: 1.42.3(patch_hash=fd2caf358817c80296dfc7bd155a390d926d7ef0d1fdc11be4e9aea148c83d01)(@clerk/react@6.19.7(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(bufferutil@4.1.0)(react@19.3.0)
+      convex: 1.51.0(patch_hash=fd2caf358817c80296dfc7bd155a390d926d7ef0d1fdc11be4e9aea148c83d01)(@clerk/react@6.19.7(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(bufferutil@4.1.0)(react@19.3.0)
 
-  convex@1.42.3(patch_hash=fd2caf358817c80296dfc7bd155a390d926d7ef0d1fdc11be4e9aea148c83d01)(@clerk/react@6.19.7(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(bufferutil@4.1.0)(react@19.3.0):
+  convex@1.51.0(patch_hash=fd2caf358817c80296dfc7bd155a390d926d7ef0d1fdc11be4e9aea148c83d01)(@clerk/react@6.19.7(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(bufferutil@4.1.0)(react@19.3.0):
     dependencies:
       esbuild: 0.27.0
       prettier: 3.9.4

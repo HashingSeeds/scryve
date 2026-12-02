@@ -23,7 +23,7 @@ afterEach(() => {
   jest.restoreAllMocks()
 })
 
-// why: React Native counts performance.now() from device boot. js-patches/convex@1.42.3.patch keeps that uptime out of the clock Convex reports, or a reused sign-in token is refreshed after it expires.
+// why: React Native counts performance.now() from device boot. js-patches/convex@1.51.0.patch keeps that uptime out of the clock Convex reports, or a reused sign-in token is refreshed after it expires.
 it("reports the wall clock to Convex when performance.now() counts from device boot", () => {
   const fiveDaysOfUptime = 5 * 24 * 60 * 60 * 1000
   const wallClock = Date.UTC(2026, 9, 29)

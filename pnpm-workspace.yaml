@@ -19,11 +19,11 @@ onlyBuiltDependencies:
 # crashes a search on rows missing the search field (fixed upstream by 0.0.75).
 patchedDependencies:
   convex-test@0.0.54: js-patches/convex-test@0.0.54.patch
-  # convex 1.42.3 adds performance.now() to Date.now() for its clock, but React Native counts
+  # convex 1.51.0 adds performance.now() to Date.now() for its clock, but React Native counts
   # performance.now() from device boot, so the server's clock skew is off by the device's uptime.
   # A reused sign-in token is then refreshed far too late, expires, and the next mutation drops the
-  # socket to re-authenticate. Still unfixed in 1.48.0.
-  convex@1.42.3: js-patches/convex@1.42.3.patch
+  # socket to re-authenticate.
+  convex@1.51.0: js-patches/convex@1.51.0.patch
   # expo-alternate-app-icons 11.0.0 moves the Android launcher off MainActivity, which drops the home
   # screen icon of every install on the default icon. The patch keeps 8.0.0's launcher layout, reads the
   # current icon from component state, and switches it once the app is in the background, since
