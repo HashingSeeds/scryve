@@ -257,7 +257,7 @@ export function SeatPanel({
                       style={[$shrink, { color: theme.colors.tint }]}
                     />
                   </BoardPressable>
-                  <Text tx={stepTitle} preset="formLabel" numberOfLines={2} style={$title} />
+                  <Text tx={stepTitle} preset="formLabel" style={$title} />
                 </View>
                 {step === "deck" && deck?.kind === "pick" ? (
                   <View>
