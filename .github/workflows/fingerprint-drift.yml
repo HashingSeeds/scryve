@@ -6,9 +6,10 @@ name: fingerprint drift
 # source inventory and open a PR when it differs from the committed snapshot so
 # someone updates the hand-maintained gate.
 #
-# token-parity: PR fingerprint checks use a Viewer robot that cannot read EAS env
-# vars. Fail when that changes any fingerprint, e.g. a native setting such as
-# EXPO_PUBLIC_INVITE_ORIGIN set only on EAS instead of in eas.json.
+# token-parity: PR fingerprint checks compute hashes offline without EAS env vars,
+# since their Viewer robot cannot read them. Fail when that changes any fingerprint,
+# e.g. a native setting such as EXPO_PUBLIC_INVITE_ORIGIN set only on EAS instead of
+# in eas.json.
 
 on:
   schedule:
@@ -147,43 +148,48 @@ jobs:
       - name: Set up EAS CLI
         uses: ./.github/actions/setup-eas-cli
 
-      - name: Compare PR-token and release-token fingerprints
+      - name: Compare PR CI and release-token fingerprints
         env:
-          EXPO_TOKEN_PR: ${{ secrets.EXPO_TOKEN_PR }}
-          EXPO_TOKEN_RELEASE: ${{ secrets.EXPO_TOKEN }}
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
         shell: bash
         run: |
           set -euo pipefail
-          : "${EXPO_TOKEN_PR:?EXPO_TOKEN_PR is not set}"
-          : "${EXPO_TOKEN_RELEASE:?EXPO_TOKEN is not set in the release environment}"
+          : "${EXPO_TOKEN:?EXPO_TOKEN is not set in the release environment}"
 
-          # Prints the fingerprint hash. eas-cli can log lines before the JSON on stdout.
+          # Prints the fingerprint hash. eas-cli can log lines before the JSON on stdout, and it
+          # fails when the token cannot read the profile's EAS env vars.
           fingerprint() {
-            local token="$1" profile="$2" platform="$3" log="$4"
-            EXPO_TOKEN="$token" eas fingerprint:generate \
+            local profile="$1" platform="$2"
+            eas fingerprint:generate \
               --build-profile "$profile" --platform "$platform" --json --non-interactive \
-              2> "$log" \
               | awk 'found{print} !found && /^[{[]/{found=1; print}' \
               | jq -er .hash
+          }
+
+          # Prints the hash PR CI computes in fingerprints.yml: expo-updates offline, with the
+          # profile's eas.json env and no EAS env vars.
+          offline() {
+            local profile="$1" platform="$2"
+            (
+              while IFS= read -r var; do export "$var"; done < <(
+                jq -er --arg p "$profile" '
+                  def env($n): .build[$n] as $b
+                    | (if $b.extends then env($b.extends) else {} end) + ($b.env // {});
+                  env($p) | to_entries[] | "\(.key)=\(.value)"' eas.json
+              )
+              node_modules/.bin/expo-updates fingerprint:generate --platform "$platform"
+            ) | jq -er .hash
           }
 
           mismatch=false
           for profile in development:device preview:device production; do
             for platform in ios android; do
-              log="$RUNNER_TEMP/release.log"
-              release=$(fingerprint "$EXPO_TOKEN_RELEASE" "$profile" "$platform" "$log")
-              # why: if the release token cannot read EAS env vars either, both sides match
-              # trivially and this check proves nothing.
-              if grep -q "Failed to pull env variables" "$log"; then
-                cat "$log" >&2
-                echo "::error::EXPO_TOKEN could not read EAS env vars for $profile/$platform"
-                exit 1
-              fi
-              pr=$(fingerprint "$EXPO_TOKEN_PR" "$profile" "$platform" "$RUNNER_TEMP/pr.log")
+              release=$(fingerprint "$profile" "$platform")
+              pr=$(offline "$profile" "$platform")
               if [ "$pr" = "$release" ]; then
                 echo "$profile/$platform: $pr"
               else
-                echo "::error::$profile/$platform: PR token gives $pr, release token gives $release. An EAS env var changes native config; move it into eas.json."
+                echo "::error::$profile/$platform: PR CI gives $pr, release token gives $release. An EAS env var changes native config; move it into eas.json."
                 mismatch=true
               fi
             done
