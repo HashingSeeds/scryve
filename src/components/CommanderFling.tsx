@@ -10,6 +10,7 @@ import {
 } from "react"
 import { StyleSheet, useWindowDimensions, View, type ViewStyle } from "react-native"
 import Animated, {
+  cancelAnimation,
   Easing,
   makeMutable,
   runOnJS,
@@ -181,6 +182,11 @@ export function CommanderFling({
     },
     [clock, thrown, struck, land],
   )
+  // why: a hit relabeled or taken back mid-flight stops its throw, so the old target never recoils for it.
+  useEffect(() => {
+    cancelAnimation(clock)
+    clock.set(END_MS)
+  }, [key, clock])
   useEffect(() => {
     if (!from || !seat || !to) return
     const mark = nodes.current.has(from) ? from : seat
