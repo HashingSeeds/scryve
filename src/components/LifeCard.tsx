@@ -26,6 +26,7 @@ import { motionDuration, useReducedMotion } from "@/utils/useReducedMotion"
 import { BoardPressable } from "./BoardPressable"
 import {
   DIGIT_INK_HEIGHT,
+  DIGIT_INK_WIDTH,
   lifeInk,
   OUT_CAUSE,
   OUT_CAUSE_GAP,
@@ -290,13 +291,34 @@ export const LifeCard = memo(function LifeCard({
   // why: a commander seat's foot is one row sharing a bottom, the grid in the corner by −, the name centered, the bag by +, as deep as the deepest of them.
   const gridDepth = stripBounds ? (sidewaysContent ? stripBounds.width : stripBounds.height) : 0
   const footRow = Math.max(gridDepth, identityRowHeight, trailingButtonSize)
-  // why: the mark and the total center in the room above the foot row, and the total gets whatever the mark and the gaps leave.
+  const identityCorner = seatIdentityPlacement({
+    rotation: contentRotation,
+    cardSize,
+    gap: identityMetrics.edge,
+    insets: contentInsets,
+    screenEdges,
+    markHeight: markArt.height,
+    buttonSize: trailingButtonSize,
+  })
+  const zoneRun = sidewaysContent ? cardSize.height : cardSize.width
+  const gridAlong = stripBounds ? (sidewaysContent ? stripBounds.height : stripBounds.width) : 0
+  // why: the total sits over the name, between the grid in one corner and the bag in the other, so it clears only the name unless it is wide enough to reach over the grid, as on a compact seat.
+  const cornerReach = Math.max(
+    Number(identityCorner.position.left ?? 0) + gridAlong,
+    identityCorner.trailing.right + 2 * (trailingButtonSize + identityMetrics.gap),
+  )
+  const uncappedLife = fontSizeFor(shownDigits)
+  const overGrid =
+    (Math.max(shownDigits, 2) * DIGIT_INK_WIDTH * uncappedLife) / 2 + stackGap >
+    zoneRun / 2 - cornerReach
+  const underLife = overGrid ? footRow : (identityRowHeight + markArt.height) / 2
+  // why: the mark and the total center in the room above what sits under the total, and the total gets whatever the mark and the gaps leave.
   const lifeRoom =
     headMark && cardSize.width > 0
-      ? contentHigh - headMarkTop - footMin - footRow - markArt.height - stackGap * 2
+      ? contentHigh - headMarkTop - footMin - underLife - markArt.height - stackGap * 2
       : undefined
   const resolvedLifeFontSize = Math.min(
-    fontSizeFor(shownDigits),
+    uncappedLife,
     lifeRoom === undefined ? Number.POSITIVE_INFINITY : Math.max(lifeRoom, 0) / DIGIT_INK_HEIGHT,
   )
 
@@ -352,17 +374,8 @@ export const LifeCard = memo(function LifeCard({
             lead: causeGlyphShown ? OUT_CAUSE_GLYPH + OUT_CAUSE_GAP : 0,
           },
         })
-  const identityCorner = seatIdentityPlacement({
-    rotation: contentRotation,
-    cardSize,
-    gap: identityMetrics.edge,
-    insets: contentInsets,
-    screenEdges,
-    markHeight: markArt.height,
-    buttonSize: trailingButtonSize,
-  })
   const stacked = headMark && cardSize.width > 0
-  const pairBottom = contentHigh - footMin - footRow - stackGap
+  const pairBottom = contentHigh - footMin - underLife - stackGap
   const markTop = stacked
     ? Math.max(
         headMarkTop,
@@ -383,13 +396,6 @@ export const LifeCard = memo(function LifeCard({
   const deckCommanders = useSeatCommanders(commanderDamage?.deck)
   // why: a seat someone else holds keeps its own bag on its own device.
   const seatBag = ownership === "unowned" || frozen ? undefined : dice?.bag
-  const zoneRun = sidewaysContent ? cardSize.height : cardSize.width
-  const gridAlong =
-    commanderStripShown && stripBounds
-      ? sidewaysContent
-        ? stripBounds.height
-        : stripBounds.width
-      : 0
   const trailingReach =
     identityCorner.trailing.right +
     (seatBag ? trailingButtonSize + identityMetrics.gap : 0) +

@@ -36,7 +36,7 @@ export interface ReadoutInk {
 }
 
 // why: Rubik Bold digits ink about 0.64em wide and 0.72em tall.
-const DIGIT_INK_WIDTH = 0.64
+export const DIGIT_INK_WIDTH = 0.64
 export const DIGIT_INK_HEIGHT = 0.72
 // why: a total's line box is centred on the card but its digits sit high (measured on iOS, derived from Rubik's metrics elsewhere), so its ink rises to meet them.
 const DIGIT_RISE = Platform.select({ ios: 0.043, android: 0.037, default: 0.0125 })
