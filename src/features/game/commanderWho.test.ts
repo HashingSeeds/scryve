@@ -146,10 +146,7 @@ describe("reduceWho", () => {
       mark(ada),
       ...minus(grace, 2),
       mark(katherine, undefined, () => false),
-    )
-    board.run(
-      ...minus(grace, 1, () => false),
-      mark(ada, undefined, () => false),
+      ...minus(grace),
     )
     expect(board.total(ada, grace)).toBe(3)
     expect(board.total(katherine, grace)).toBe(0)
