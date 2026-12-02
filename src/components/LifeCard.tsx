@@ -6,7 +6,7 @@ import type {
   TextStyle,
   ViewStyle,
 } from "react-native"
-import { AccessibilityInfo, Platform, StyleSheet, View } from "react-native"
+import { AccessibilityInfo, Platform, StyleSheet, useWindowDimensions, View } from "react-native"
 import Animated, { FadeIn, FadeOut, LayoutAnimationConfig } from "react-native-reanimated"
 
 import { useSeatCommanders } from "@/features/decks/seatCommander"
@@ -25,8 +25,6 @@ import { motionDuration, useReducedMotion } from "@/utils/useReducedMotion"
 
 import { BoardPressable } from "./BoardPressable"
 import {
-  DIGIT_INK_HEIGHT,
-  DIGIT_INK_WIDTH,
   lifeInk,
   OUT_CAUSE,
   OUT_CAUSE_GAP,
@@ -34,6 +32,7 @@ import {
   OUT_LABEL,
   outInk,
   type CommanderBoardSeat,
+  type ReadoutInk,
 } from "./commanderDamageLayout"
 import { CommanderMarks, type LifeCardWho } from "./CommanderMarks"
 import { CommanderStrip } from "./CommanderStrip"
@@ -247,6 +246,8 @@ export const LifeCard = memo(function LifeCard({
   // why: a sideways corner layer is sized from the card, so laid out before the card measures, the row's corner slide carries the name across the seat into place.
   const cornerMeasured = !sidewaysContent || cardSize.width > 0
   const [identityRowAt, setIdentityRowAt] = useState<{ x: number; y: number; width: number }>()
+  // why: a centered name row is wider than its name, so counter chips fit against what the row holds.
+  const [nameSpan, setNameSpan] = useState<{ x: number; width: number }>()
   // why: a measurement belongs to the size it was laid out at, so a step down never judges the smaller chip by the larger one's width.
   const [shownChip, setShownChip] = useState<{ width: number; size: TurnChipSize }>({
     width: 0,
@@ -307,19 +308,47 @@ export const LifeCard = memo(function LifeCard({
     Number(identityCorner.position.left ?? 0) + gridAlong,
     identityCorner.trailing.right + 2 * (trailingButtonSize + identityMetrics.gap),
   )
+  const textScale = Math.min(useWindowDimensions().fontScale, LIFE_MAX_FONT_SCALE)
+  const inkAt = (fontSize: number): ReadoutInk =>
+    !out
+      ? lifeInk(fontSize, shownDigits)
+      : out.cause === "life"
+        ? outInk({
+            fontSize,
+            digits: shownDigits,
+            below: { ...OUT_LABEL, chars: translate("board:lifeCard.outLabel").length },
+          })
+        : outInk({
+            fontSize,
+            digits: shownDigits,
+            below: {
+              ...OUT_CAUSE,
+              chars: formatNumber(out.amount).length,
+              lead: causeGlyphShown ? OUT_CAUSE_GLYPH + OUT_CAUSE_GAP : 0,
+            },
+          })
+  // why: the life text renders up to LIFE_MAX_FONT_SCALE larger with the system text size, so the stack fits the ink as drawn.
+  const drawn = (ink: ReadoutInk): ReadoutInk => ({
+    width: ink.width * textScale,
+    height: ink.height * textScale,
+    y: ink.y * textScale,
+  })
   const uncappedLife = fontSizeFor(shownDigits)
-  const overGrid =
-    (Math.max(shownDigits, 2) * DIGIT_INK_WIDTH * uncappedLife) / 2 + stackGap >
-    zoneRun / 2 - cornerReach
+  const overGrid = drawn(inkAt(uncappedLife)).width / 2 + stackGap > zoneRun / 2 - cornerReach
   const underLife = overGrid ? footRow : (identityRowHeight + markArt.height) / 2
   // why: the mark and the total center in the room above what sits under the total, and the total gets whatever the mark and the gaps leave.
   const lifeRoom =
     headMark && cardSize.width > 0
       ? contentHigh - headMarkTop - footMin - underLife - markArt.height - stackGap * 2
       : undefined
+  // why: the drawn ink grows linearly with the font, plus a fixed line under an out seat's total, so the largest font that fits solves that line.
+  const inkPerPoint = (drawn(inkAt(200)).height - drawn(inkAt(100)).height) / 100
+  const inkFixed = drawn(inkAt(100)).height - 100 * inkPerPoint
   const resolvedLifeFontSize = Math.min(
     uncappedLife,
-    lifeRoom === undefined ? Number.POSITIVE_INFINITY : Math.max(lifeRoom, 0) / DIGIT_INK_HEIGHT,
+    lifeRoom === undefined
+      ? Number.POSITIVE_INFINITY
+      : Math.max((lifeRoom - inkFixed) / inkPerPoint, 0),
   )
 
   const [editorOpen, setEditorOpen] = useState(false)
@@ -357,33 +386,18 @@ export const LifeCard = memo(function LifeCard({
   }, [identity, life, playerId, system])
 
   const ownershipLabel = ownership ? translate(`board:seat.ownership.${ownership}`) : undefined
-  const readoutInk = !out
-    ? lifeInk(resolvedLifeFontSize, shownDigits)
-    : out.cause === "life"
-      ? outInk({
-          fontSize: resolvedLifeFontSize,
-          digits: shownDigits,
-          below: { ...OUT_LABEL, chars: translate("board:lifeCard.outLabel").length },
-        })
-      : outInk({
-          fontSize: resolvedLifeFontSize,
-          digits: shownDigits,
-          below: {
-            ...OUT_CAUSE,
-            chars: formatNumber(out.amount).length,
-            lead: causeGlyphShown ? OUT_CAUSE_GLYPH + OUT_CAUSE_GAP : 0,
-          },
-        })
+  const readoutInk = inkAt(resolvedLifeFontSize)
+  const drawnInk = drawn(readoutInk)
   const stacked = headMark && cardSize.width > 0
   const pairBottom = contentHigh - footMin - underLife - stackGap
   const markTop = stacked
     ? Math.max(
         headMarkTop,
-        (headMarkTop + pairBottom - (markArt.height + stackGap + readoutInk.height)) / 2,
+        (headMarkTop + pairBottom - (markArt.height + stackGap + drawnInk.height)) / 2,
       )
     : headMarkTop
   const inkTop = markTop + markArt.height + stackGap
-  const lifeShift = stacked ? inkTop - (contentHigh / 2 + readoutInk.y - readoutInk.height / 2) : 0
+  const lifeShift = stacked ? inkTop - (contentHigh / 2 + drawnInk.y - drawnInk.height / 2) : 0
   // why: the name row is taller than its text, centered on a mark-high box, so that box is what rests on the shared bottom.
   const nameBottom = footMin - (identityRowHeight - markArt.height) / 2
   const trailingBottom = headMark ? footMin : identityCorner.trailing.bottom
@@ -698,7 +712,9 @@ export const LifeCard = memo(function LifeCard({
               pendingDelta={preview}
               lifeFontSize={resolvedLifeFontSize}
               lifeDigits={shownDigits}
-              totalInk={lifeShift ? { ...readoutInk, y: readoutInk.y + lifeShift } : readoutInk}
+              totalInk={
+                lifeShift ? { ...readoutInk, y: readoutInk.y + lifeShift / textScale } : readoutInk
+              }
               onChange={onChange}
               onPreview={showPreview}
               onOpenEditor={() => setEditorOpen(true)}
@@ -798,6 +814,13 @@ export const LifeCard = memo(function LifeCard({
             <View
               testID={`life-identity-seat-${seatNumber}`}
               pointerEvents="box-none"
+              onLayout={({ nativeEvent: { layout } }) =>
+                setNameSpan((current) =>
+                  current?.x === layout.x && current.width === layout.width
+                    ? current
+                    : { x: layout.x, width: layout.width },
+                )
+              }
               accessibilityElementsHidden={diceCovers}
               importantForAccessibility={diceCovers ? "no-hide-descendants" : "auto"}
               style={[
@@ -936,7 +959,14 @@ export const LifeCard = memo(function LifeCard({
           contentInsets={contentInsets}
           menuEdgeCenter={menuEdgeCenter}
           cardSize={cardSize}
-          nameEnd={teamRow ? 0 : identityRowAt && identityRowAt.x + identityRowAt.width}
+          nameEnd={
+            teamRow
+              ? 0
+              : identityRowAt &&
+                (headMark && nameSpan
+                  ? identityRowAt.x + nameSpan.x + nameSpan.width
+                  : identityRowAt.x + identityRowAt.width)
+          }
           bagless={!!team}
           onRowWidth={team ? setSharedRowWidth : undefined}
           onSheetOpenChange={team ? zoneSheet : setTableSheetOpen}
