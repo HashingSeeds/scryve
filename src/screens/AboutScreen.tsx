@@ -15,7 +15,7 @@ import {
   isStoreBuild,
   setBetaUpdates,
 } from "@/features/updates/appUpdate"
-import { openStoreReviewPage, STORE_PAGE } from "@/features/updates/storeUpdate"
+import { openStoreReviewPage, STORE_PAGE } from "@/features/updates/storePage"
 import { translate } from "@/i18n/translate"
 import { analyticsId } from "@/utils/analytics"
 

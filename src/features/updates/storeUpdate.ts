@@ -3,28 +3,13 @@ import * as Application from "expo-application"
 import * as Updates from "expo-updates"
 import { useQuery_experimental } from "convex/react"
 
-import type { TxKeyPath } from "@/i18n"
-
 import { isStoreBuild } from "./appUpdate"
+import { STORE_PAGE } from "./storePage"
 import { api } from "../../../convex/_generated/api"
 import { startFlexibleUpdate, useDownloadedPlayVersion } from "../../../modules/play-app-update"
 
-export const STORE_PAGE = Platform.select<{ labelTx: TxKeyPath; url: string }>({
-  ios: { labelTx: "play:launch.openAppStore", url: "https://apps.apple.com/app/id6798955244" },
-  android: {
-    labelTx: "play:launch.openGooglePlay",
-    url: "https://play.google.com/store/apps/details?id=com.sowinghope.count",
-  },
-})
-
 export function openStorePage() {
   if (STORE_PAGE) Linking.openURL(STORE_PAGE.url).catch(() => undefined)
-}
-
-export function openStoreReviewPage() {
-  if (!STORE_PAGE) return
-  const url = Platform.OS === "ios" ? `${STORE_PAGE.url}?action=write-review` : STORE_PAGE.url
-  Linking.openURL(url).catch(() => undefined)
 }
 
 export function updateFromStore() {

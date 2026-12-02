@@ -4,7 +4,7 @@ import * as StoreReview from "expo-store-review"
 import { act, fireEvent, render } from "@testing-library/react-native"
 
 import { TESTIMONIALS, type Testimonial } from "@/content/testimonials"
-import { openStoreReviewPage } from "@/features/updates/storeUpdate"
+import { openStoreReviewPage } from "@/features/updates/storePage"
 import { ThemeProvider } from "@/theme/context"
 import { storage } from "@/utils/storage"
 import { canAskForRating, recordReviewCompletion } from "@/utils/storeReview"
@@ -15,7 +15,7 @@ jest.mock("expo-store-review", () => ({
   isAvailableAsync: jest.fn(async () => true),
   requestReview: jest.fn(async () => undefined),
 }))
-jest.mock("@/features/updates/storeUpdate", () => ({ openStoreReviewPage: jest.fn() }))
+jest.mock("@/features/updates/storePage", () => ({ openStoreReviewPage: jest.fn() }))
 jest.mock("@/content/testimonials", () => ({ TESTIMONIALS: [] }))
 
 const quotes = TESTIMONIALS as Testimonial[]

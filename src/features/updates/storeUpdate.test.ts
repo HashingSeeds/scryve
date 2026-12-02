@@ -1,6 +1,7 @@
 import { renderHook } from "@testing-library/react-native"
 
-import { needsStoreUpdate, STORE_PAGE, useStoreUpdate } from "./storeUpdate"
+import { STORE_PAGE } from "./storePage"
+import { needsStoreUpdate, useStoreUpdate } from "./storeUpdate"
 
 let mockLive: unknown
 jest.mock("./appUpdate", () => ({ isStoreBuild: () => true }))
