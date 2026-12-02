@@ -94,6 +94,7 @@ export interface LobbyViewProps {
   invite?: {
     qrPayload: string | null
     manualCode?: string
+    note?: string
     onShare?: () => void
     watch?: (sheet: { visible: boolean; onClose: () => void; onDismissed: () => void }) => ReactNode
   }
@@ -486,6 +487,9 @@ export function LobbyView({
             manualCode={invite.manualCode}
             onShare={invite.onShare}
           />
+          {invite.note ? (
+            <Text size="sm" style={themed([$dimmed, $centered])} text={invite.note} />
+          ) : null}
           {invite.watch ? (
             <Button
               testID="open-watch-button"
@@ -728,6 +732,7 @@ const $progressFill: ThemedStyle<ViewStyle> = ({ colors }) => ({
   backgroundColor: colors.tint,
 })
 const $dimmed: ThemedStyle<TextStyle> = ({ colors }) => ({ color: colors.textDim })
+const $centered: TextStyle = { textAlign: "center" }
 const $primaryAction: ThemedStyle<ViewStyle> = () => ({ minHeight: 52 })
 const $secondaryAction: ThemedStyle<ViewStyle> = ({ colors }) => ({
   minHeight: BOTTOM_LINK_HEIGHT,

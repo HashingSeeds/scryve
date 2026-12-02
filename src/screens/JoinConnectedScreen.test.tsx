@@ -238,7 +238,7 @@ describe("JoinConnectedScreen", () => {
     expect(screen.getByTestId("claim-seat-4-button")).toBeTruthy()
   })
 
-  it("shows a wrong code without claiming", async () => {
+  it("points a code no online game has at the host's Wi-Fi without claiming", async () => {
     mockClaimableSeats.mockResolvedValue({ invalid: true, seats: [] })
     const onJoined = jest.fn()
     render(themed(<JoinConnectedScreen onJoined={onJoined} />))
@@ -249,7 +249,7 @@ describe("JoinConnectedScreen", () => {
     })
 
     expect(screen.getByTestId("join-error")).toHaveTextContent(
-      "Invite is invalid, expired, or revoked",
+      "No game has that code. For a nearby game, join the host's Wi-Fi.",
     )
     expect(mockClaimSeat).not.toHaveBeenCalled()
     expect(onJoined).not.toHaveBeenCalled()
@@ -413,7 +413,7 @@ describe("JoinConnectedScreen", () => {
         fireEvent.press(screen.getByTestId("claim-seat-button"))
       })
       expect(screen.getByTestId("join-error")).toHaveTextContent(
-        "Invite is invalid, expired, or revoked",
+        "No game has that code. For a nearby game, join the host's Wi-Fi.",
       )
       expect(screen.queryByText("Finish current game?")).toBeNull()
       expect(localGameRepository.loadActiveGame()?.id).toBe(started.id)

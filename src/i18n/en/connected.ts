@@ -570,6 +570,8 @@ const connected = {
     codeBody: "Enter the host's {{length}}-character code.",
     // es: Same text as errors:invalidInvite; use caducar: "La invitación no es válida, caducó o fue revocada".
     invalidInvite: "Invite is invalid, expired, or revoked",
+    // A typed code matched no online game. Nearby games are only found on the same Wi-Fi as the host.
+    noGameOnWifi: "No game has that code. For a nearby game, join the host's Wi-Fi.",
     invalidCode: "Enter a valid invitation code.",
     invalidManualCode: "Enter a valid {{length}}-character invitation code.",
     seatTaken: "That seat was just taken. Pick another seat.",
@@ -637,8 +639,14 @@ const connected = {
     nameLabel: "Your name",
     namePlaceholder: "Shown to the table",
     empty: "No games on this network yet.",
+    // Under a nearby lobby's invite QR and code, shown to the host and to guests who pass the invite on.
+    inviteNote: "Guests must be on the same Wi-Fi as the host.",
     notFound:
       "No games found. Check that you're on the same Wi-Fi as the host. Guest and public Wi-Fi often block this.",
+    // A guest opened a nearby game's invite; {{code}} is that game's 6-character code.
+    findingCode: "Looking for game {{code}} on this Wi-Fi…",
+    codeNotFound:
+      "Game {{code}} isn't on this Wi-Fi. Join the host's Wi-Fi. Guest and public Wi-Fi often block this.",
     join: "Join {{name}}",
     you: "{{name}} (you)",
     // A seated player whose phone lost its connection to the nearby game. Not about distance.

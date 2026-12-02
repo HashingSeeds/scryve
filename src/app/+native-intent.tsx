@@ -37,7 +37,7 @@ export function redirectSystemPath({ path, initial }: { path: string; initial: b
   if (invite?.kind === "token")
     return `/join/${encodeURIComponent(invite.token)}${seat && `?${seat}`}`
   if (invite?.kind === "code")
-    return `/connected/join?code=${encodeURIComponent(invite.code)}${seat && `&${seat}`}`
+    return `/connected/join?code=${encodeURIComponent(invite.code)}${seat && `&${seat}`}${invite.nearby ? "&nearby=1" : ""}`
   const preview = PR_PREVIEW_LINK.exec(path)?.[1]
   if (preview) return `/preview/${preview}`
   const dev = __DEV__ ? devPath(path) : null

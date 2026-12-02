@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react"
 
-import { buildInviteQrPayload } from "@/features/connected/inviteLinks"
+import { buildNearbyQrPayload } from "@/features/connected/inviteLinks"
 import type { MyDecks } from "@/features/decks/LocalDeckChoicesSource"
 import { loadSharedDecks, lobbySharedDeck } from "@/features/decks/sharedDecks"
 import { LobbyClosedScreen, LobbyView } from "@/features/lobby/LobbyView"
@@ -140,7 +140,15 @@ export function NearbyLobbyScreen({
       }
       online={isHost || status === "connected"}
       outdatedNames={outdatedNames}
-      invite={code ? { qrPayload: buildInviteQrPayload("", code), manualCode: code } : undefined}
+      invite={
+        code
+          ? {
+              qrPayload: buildNearbyQrPayload(code),
+              manualCode: code,
+              note: translate("connected:nearby.inviteNote"),
+            }
+          : undefined
+      }
       offlineNotice={translate("connected:nearby.reconnecting")}
       error={error}
       starting={false}

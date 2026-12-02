@@ -24,11 +24,12 @@ const selectTable = ({ role, lobby }: LanSessionState) =>
 
 type NearbyGameListProps = {
   code?: string
+  findsCode?: boolean
   ownerId?: string
   onJoin: () => void
 }
 
-export function NearbyGameList({ code, ownerId, onJoin }: NearbyGameListProps) {
+export function NearbyGameList({ code, findsCode, ownerId, onJoin }: NearbyGameListProps) {
   const table = useLanSessionSlice(selectTable)
   if (!lanPlayAvailable()) return null
   const backToGame = (
@@ -39,12 +40,12 @@ export function NearbyGameList({ code, ownerId, onJoin }: NearbyGameListProps) {
   return (
     <>
       {table === "finished" ? backToGame : null}
-      <NearbyGames code={code} ownerId={ownerId} onJoin={onJoin} />
+      <NearbyGames code={code} findsCode={findsCode} ownerId={ownerId} onJoin={onJoin} />
     </>
   )
 }
 
-function NearbyGames({ code, ownerId, onJoin }: NearbyGameListProps) {
+function NearbyGames({ code, findsCode, ownerId, onJoin }: NearbyGameListProps) {
   const { themed } = useAppTheme()
   const { denied, games, scannedLong } = useNearbyGames(true)
   const [name, setName] = useState(loadLanName)
@@ -89,7 +90,13 @@ function NearbyGames({ code, ownerId, onJoin }: NearbyGameListProps) {
           saveLanName(next)
         }}
       />
-      {games.length === 0 ? (
+      {findsCode && wanted && !match ? (
+        <Text
+          tone="dim"
+          tx={scannedLong ? "connected:nearby.codeNotFound" : "connected:nearby.findingCode"}
+          txOptions={{ code: wanted }}
+        />
+      ) : games.length === 0 ? (
         <Text
           tone="dim"
           tx={scannedLong ? "connected:nearby.notFound" : "connected:nearby.empty"}

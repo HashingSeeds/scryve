@@ -1,5 +1,6 @@
 import {
   buildInviteQrPayload,
+  buildNearbyQrPayload,
   buildInviteUrl,
   normalizeInvitePayload,
   normalizeManualCode,
@@ -69,5 +70,18 @@ describe("invite links", () => {
       expect(normalizeInvitePayload(`scryve://join/AB12CD${search}`)).toBeNull()
     for (const search of ["?seat=1&seat=2", "?seat=1&x=1", "?x=1", "?seat=1#a"])
       expect(normalizeInvitePayload(`scryve://join/AB12CD${search}`)).toBeNull()
+  })
+
+  it("marks a nearby QR as nearby, only for a code with nothing else", () => {
+    const payload = buildNearbyQrPayload("AB12CD")
+    expect(payload).toBe("scryve://join/AB12CD?nearby")
+    expect(normalizeInvitePayload(payload)).toEqual({ kind: "code", code: "AB12CD", nearby: true })
+    for (const link of [
+      `scryve://join/${token}?nearby`,
+      "scryve://join/AB12CD?nearby=1",
+      "scryve://join/AB12CD?nearby&seat=2",
+      "https://play.example/join/AB12CD?nearby",
+    ])
+      expect(normalizeInvitePayload(link, "https://play.example")).toBeNull()
   })
 })
