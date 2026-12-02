@@ -17,15 +17,27 @@ import type { ThemedStyle } from "@/theme/types"
 const openNearbyLobby = () => router.push("/lan")
 
 export default function JoinRoute() {
-  const { code, seat } = useLocalSearchParams<{ code?: string; seat?: string }>()
+  const { code, seat, nearby } = useLocalSearchParams<{
+    code?: string
+    seat?: string
+    nearby?: string
+  }>()
   // why: a warm invite link changes the code without remounting this route, and both code fields start from it.
-  return <Join key={`${code}:${seat}`} code={code} seat={seat ? Number(seat) : undefined} />
+  return (
+    <Join
+      key={`${code}:${seat}:${nearby}`}
+      code={code}
+      seat={seat ? Number(seat) : undefined}
+      nearby={nearby === "1"}
+    />
+  )
 }
 
-function Join({ code, seat }: { code?: string; seat?: number }) {
+function Join({ code, seat, nearby }: { code?: string; seat?: number; nearby: boolean }) {
   const { configured } = useAuthAccess()
   const [typed, setTyped] = useState(code)
-  if (!configured && lanPlayAvailable()) return <NearbyOnlyJoin code={code} />
+  // why: a nearby QR's game is only on the host's Wi-Fi, so the guest skips the server lookup and its sign-in.
+  if ((nearby || !configured) && lanPlayAvailable()) return <NearbyOnlyJoin code={code} />
   return (
     <CloudScreen multiplayer onBack={() => router.dismissTo("/")}>
       {(access) => (
@@ -55,7 +67,7 @@ function NearbyOnlyJoin({ code }: { code?: string }) {
     <Screen preset="fixed" safeAreaEdges={["bottom"]} contentContainerStyle={$styles.flex1}>
       <Header onBack={() => router.back()} />
       <ScrollView style={$styles.flex1} contentContainerStyle={themed($content)}>
-        <NearbyGameList code={code} onJoin={openNearbyLobby} />
+        <NearbyGameList code={code} findsCode onJoin={openNearbyLobby} />
       </ScrollView>
     </Screen>
   )

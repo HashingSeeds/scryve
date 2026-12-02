@@ -517,6 +517,9 @@ export default {
     inviteNote: "ゲストはホストと同じWi-Fiに接続している必要があります。",
     notFound:
       "ゲームが見つかりません。ホストと同じWi-Fiに接続しているか確認してください。ゲスト用や公共のWi-Fiでは接続が遮断されることがよくあります。",
+    findingCode: "このWi-Fiでゲーム{{code}}を探しています…",
+    codeNotFound:
+      "ゲーム{{code}}はこのWi-Fiにありません。ホストのWi-Fiに接続してください。ゲスト用や公共のWi-Fiでは接続できないことがよくあります。",
     join: "{{name}}に参加",
     you: "{{name}}（自分）",
     away: "離席中",

@@ -643,6 +643,10 @@ const connected = {
     inviteNote: "Guests must be on the same Wi-Fi as the host.",
     notFound:
       "No games found. Check that you're on the same Wi-Fi as the host. Guest and public Wi-Fi often block this.",
+    // A guest opened a nearby game's invite; {{code}} is that game's 6-character code.
+    findingCode: "Looking for game {{code}} on this Wi-Fi…",
+    codeNotFound:
+      "Game {{code}} isn't on this Wi-Fi. Join the host's Wi-Fi. Guest and public Wi-Fi often block this.",
     join: "Join {{name}}",
     you: "{{name}} (you)",
     // A seated player whose phone lost its connection to the nearby game. Not about distance.

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react"
 
-import { buildInviteQrPayload } from "@/features/connected/inviteLinks"
+import { buildNearbyQrPayload } from "@/features/connected/inviteLinks"
 import type { MyDecks } from "@/features/decks/LocalDeckChoicesSource"
 import { loadSharedDecks, lobbySharedDeck } from "@/features/decks/sharedDecks"
 import { LobbyClosedScreen, LobbyView } from "@/features/lobby/LobbyView"
@@ -143,7 +143,7 @@ export function NearbyLobbyScreen({
       invite={
         code
           ? {
-              qrPayload: buildInviteQrPayload("", code),
+              qrPayload: buildNearbyQrPayload(code),
               manualCode: code,
               note: translate("connected:nearby.inviteNote"),
             }

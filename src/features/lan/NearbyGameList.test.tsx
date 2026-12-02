@@ -26,7 +26,7 @@ jest.mock("./lanTransport", () => ({
 jest.mock("react-native-tcp-socket", () => ({}))
 jest.mock("react-native-zeroconf", () => ({ useZeroconf: () => ({ services: mockServices }) }))
 
-const renderList = (props: { code?: string; onJoin?: () => void } = {}) =>
+const renderList = (props: { code?: string; findsCode?: boolean; onJoin?: () => void } = {}) =>
   render(
     <ThemeProvider initialContext="dark">
       <NearbyGameList onJoin={jest.fn()} {...props} />
@@ -52,6 +52,17 @@ describe("NearbyGameList", () => {
     await act(async () => {})
     expect(mockJoin).toHaveBeenCalledWith(host)
     expect(onJoin).toHaveBeenCalledTimes(1)
+  })
+
+  it("says a nearby invite's game isn't on this Wi-Fi once the scan runs long", async () => {
+    mockAccess.mockResolvedValue("granted")
+    mockServices = [{ name: "Ana XY45ZW", txt: { status: "lobby" } }]
+    renderList({ code: "AB23CD", findsCode: true })
+    await act(async () => {})
+    expect(screen.getByText("Looking for game AB23CD on this Wi-Fi…")).toBeTruthy()
+    act(() => jest.advanceTimersByTime(10_000))
+    expect(screen.getByText(/Game AB23CD isn't on this Wi-Fi/)).toBeTruthy()
+    expect(mockJoin).not.toHaveBeenCalled()
   })
 
   it("asks about a local game in play before joining, and joins once it is discarded", async () => {

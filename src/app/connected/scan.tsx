@@ -11,7 +11,11 @@ export default function ScanInviteRoute() {
         if (invite.kind === "token") {
           router.replace({ pathname: "/join/[token]", params: { token: invite.token, ...seat } })
         } else {
-          router.replace({ pathname: "/connected/join", params: { code: invite.code, ...seat } })
+          const nearby = invite.nearby ? { nearby: "1" } : {}
+          router.replace({
+            pathname: "/connected/join",
+            params: { code: invite.code, ...seat, ...nearby },
+          })
         }
       }}
     />

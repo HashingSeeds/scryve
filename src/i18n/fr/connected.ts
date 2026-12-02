@@ -561,6 +561,9 @@ export default {
     inviteNote: "Les invités doivent être sur le même Wi-Fi que l’hôte.",
     notFound:
       "Aucune partie trouvée. Vérifiez que vous êtes sur le même Wi-Fi que l’hôte. Les Wi-Fi invités et publics bloquent souvent cette fonction.",
+    findingCode: "Recherche de la partie {{code}} sur ce Wi-Fi…",
+    codeNotFound:
+      "La partie {{code}} n’est pas sur ce Wi-Fi. Connectez-vous au Wi-Fi de l’hôte. Les Wi-Fi invité et public bloquent souvent cette connexion.",
     join: "Rejoindre {{name}}",
     you: "{{name}} (vous)",
     away: "Absent",

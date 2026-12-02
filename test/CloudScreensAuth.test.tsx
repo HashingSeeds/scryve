@@ -23,6 +23,7 @@ const mockAuthContext = createContext({
   userId: undefined as string | undefined,
 })
 let mockUsername: string | null = "alex"
+let mockSearchParams: Record<string, string> = {}
 const mockConvexClient = {
   url: "https://example.convex.cloud",
   query: jest.fn(async () => ({
@@ -41,7 +42,7 @@ jest.mock("@/features/auth/AuthContext", () => ({
 jest.mock("@/features/lan/NearbyGameList", () => ({ NearbyGameList: () => null }))
 jest.mock("expo-router", () => ({
   router: { back: jest.fn(), dismissTo: jest.fn(), push: jest.fn(), replace: jest.fn() },
-  useLocalSearchParams: () => ({}),
+  useLocalSearchParams: () => mockSearchParams,
   useRoute: () => ({ key: "decks" }),
   useFocusEffect: (effect: () => void) => {
     jest.requireActual<typeof import("react")>("react").useEffect(effect, [effect])
@@ -92,6 +93,7 @@ beforeEach(() => {
   resetConnectedProfileBootstrapForTests()
   localGameRepository.clearActiveGame()
   mockUsername = null
+  mockSearchParams = {}
 })
 
 it("opens Join without asking for sign-in until a code is joined, and a username only then", async () => {
@@ -114,6 +116,15 @@ it("opens Join without asking for sign-in until a code is joined, and a username
   expect(view.getByText("Choose your player username")).toBeTruthy()
   fireEvent.press(view.getByText("Back to local play"))
   expect(view.getByTestId("manual-code-input").props.value).toBe("AB12CD")
+})
+
+it("sends a nearby QR straight to nearby games, with no code form or sign-in", () => {
+  mockConnectedHarness.userId = undefined
+  mockSearchParams = { code: "AB12CD", nearby: "1" }
+  const view = render(app(<JoinRoute />, false))
+  expect(view.queryByTestId("manual-code-input")).toBeNull()
+  expect(view.queryByTestId("claim-seat-button")).toBeNull()
+  expect(mockOpenAuth).not.toHaveBeenCalled()
 })
 
 it("loads the deck shelf without requiring a multiplayer username", async () => {
