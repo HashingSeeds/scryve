@@ -184,9 +184,7 @@ export function FinishedGameSheet({
         />
       </View>
       {onRate && model.status === "finished" && !model.logged ? (
-        <View onLayout={measure("ask")}>
-          <RatingAskRow onOpen={onRate} />
-        </View>
+        <RatingAskRow onOpen={onRate} onLayout={measure("ask")} />
       ) : null}
       {sharing ? (
         <RecapShare

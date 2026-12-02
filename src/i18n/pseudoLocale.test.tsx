@@ -14,7 +14,6 @@ import { localeProblems, visibleTexts } from "../../test/pseudoLocale"
 
 import { i18n } from "."
 
-
 const NOW = new Date("2026-08-11T20:00:00Z").getTime()
 const PLAYER_NAMES = ["Ada", "Ben", "Cy", "Dee"]
 const players = PLAYER_NAMES.map((name, seat) => ({

@@ -466,7 +466,11 @@ export function GameSummaryScreen({
           />
         </View>
       ) : null}
-      {!showHelp && model.status === "finished" && !model.logged ? (
+      {!showHelp &&
+      !ratingOpen &&
+      !ratingSheet.shown &&
+      model.status === "finished" &&
+      !model.logged ? (
         <View style={themed($askBar)}>
           <RatingAskRow onOpen={() => setRatingOpen(true)} />
         </View>

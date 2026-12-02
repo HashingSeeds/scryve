@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import type { TextStyle, ViewStyle } from "react-native"
+import type { TextStyle, ViewProps, ViewStyle } from "react-native"
 import { Linking, Pressable, ScrollView, View } from "react-native"
 import * as StoreReview from "expo-store-review"
 
@@ -33,7 +33,13 @@ async function rateScryve() {
   }
 }
 
-export function RatingAskRow({ onOpen }: { onOpen: () => void }) {
+export function RatingAskRow({
+  onOpen,
+  onLayout,
+}: {
+  onOpen: () => void
+  onLayout?: ViewProps["onLayout"]
+}) {
   const { theme, themed } = useAppTheme()
   const [due, setDue] = useState(() => canAskForRating())
   useEffect(() => {
@@ -41,7 +47,7 @@ export function RatingAskRow({ onOpen }: { onOpen: () => void }) {
   }, [due])
   if (!due) return null
   return (
-    <View style={themed($row)}>
+    <View style={themed($row)} onLayout={onLayout}>
       <Pressable
         testID="rating-ask-row"
         accessibilityRole="button"
