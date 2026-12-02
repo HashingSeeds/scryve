@@ -428,17 +428,15 @@ export function useLocalGame(
     [adopt, holdFinished, showFinished],
   )
 
-  // why: at a match's game cap there is no next board, and the match end waits in storage, so a relaunch asks again.
+  // why: at a match's game cap there is no next board, and `finishGame` leaves the match end waiting in storage, so a relaunch asks again.
   const end = useCallback(
     (result: LocalGameResult, endSource?: GameEndSource) => {
       const ended = finish(result, endSource)
       if (ended.status === "active") return ended
-      const following = boardAfterEnd(ended)
-      if (!following && ended.match) repository.savePendingMatchEnd(ended.match.id)
-      showFinished(ended, following)
+      showFinished(ended, boardAfterEnd(ended))
       return ended
     },
-    [finish, repository, showFinished],
+    [finish, showFinished],
   )
 
   const restartMatchGame = useCallback(
