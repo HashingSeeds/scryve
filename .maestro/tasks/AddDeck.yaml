@@ -19,4 +19,5 @@ env:
 - tapOn: { id: "review-import-button" }
 - extendedWaitUntil: { visible: { id: "save-import-button" }, timeout: 20000 }
 - tapOn: { id: "save-import-button" }
+- extendedWaitUntil: { notVisible: { id: "save-import-button" }, timeout: 10000 }
 - extendedWaitUntil: { visible: "Atraxa", timeout: 10000 }
