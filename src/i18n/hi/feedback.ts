@@ -2,6 +2,16 @@
 import type { LocaleNamespace } from "../localeNamespace"
 
 export default {
+  rating: {
+    row: "Scryve को एक ही इंसान ने बनाया है।",
+    rowAction: "रेटिंग दें",
+    title: "एक इंसान की बनाई",
+    body: "मैं मैट हूँ, और Scryve मैं अकेले बनाता हूँ। एक रेटिंग से दूसरे खिलाड़ियों को इसे ढूँढने में मदद मिलती है।",
+    quotes: "खिलाड़ी क्या कह रहे हैं",
+    rate: "Scryve को रेटिंग दें",
+    feedback: "फ़ीडबैक भेजें",
+    later: "अभी नहीं",
+  },
   support: {
     search: "मदद खोजें",
     yourFeedback: "आपका फ़ीडबैक",

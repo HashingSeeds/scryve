@@ -2,6 +2,16 @@
 import type { LocaleNamespace } from "../localeNamespace"
 
 export default {
+  rating: {
+    row: "Scryveは1人で作っています。",
+    rowAction: "評価する",
+    title: "1人で作っています",
+    body: "マットです。Scryveは私が1人で開発しています。評価をいただけると、ほかのプレイヤーに見つけてもらいやすくなります。",
+    quotes: "プレイヤーの声",
+    rate: "Scryveを評価",
+    feedback: "フィードバックを送信",
+    later: "今はしない",
+  },
   support: {
     search: "ヘルプを検索",
     yourFeedback: "送信したフィードバック",

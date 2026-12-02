@@ -21,6 +21,12 @@ export function openStorePage() {
   if (STORE_PAGE) Linking.openURL(STORE_PAGE.url).catch(() => undefined)
 }
 
+export function openStoreReviewPage() {
+  if (!STORE_PAGE) return
+  const url = Platform.OS === "ios" ? `${STORE_PAGE.url}?action=write-review` : STORE_PAGE.url
+  Linking.openURL(url).catch(() => undefined)
+}
+
 export function updateFromStore() {
   startFlexibleUpdate()
     .catch(() => "unavailable" as const)

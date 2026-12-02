@@ -1,23 +1,24 @@
-import * as StoreReview from "expo-store-review"
+import { Platform } from "react-native"
 
 import { storage } from "@/utils/storage"
 
-import { claimSecondGameHelp, recordReviewCompletion, requestStoreReview } from "./storeReview"
+import {
+  answerRatingAsk,
+  canAskForRating,
+  claimSecondGameHelp,
+  recordReviewCompletion,
+} from "./storeReview"
 
-jest.mock("expo-store-review", () => ({
-  isAvailableAsync: jest.fn(async () => true),
-  requestReview: jest.fn(async () => undefined),
-}))
+const DAY = 24 * 60 * 60 * 1000
+const originalPlatform = Platform.OS
 
-beforeEach(() => {
-  storage.clearAll()
-  jest.clearAllMocks()
-  jest.mocked(StoreReview.isAvailableAsync).mockResolvedValue(true)
-  jest.mocked(StoreReview.requestReview).mockResolvedValue(undefined)
+beforeEach(() => storage.clearAll())
+afterEach(() => {
+  Platform.OS = originalPlatform
 })
 
-function completeFiveGames() {
-  for (let index = 0; index < 5; index++) recordReviewCompletion(`local:${index}`)
+function completeGames(count: number) {
+  for (let index = 0; index < count; index++) recordReviewCompletion(`local:${index}`)
 }
 
 it("shows help only for the second distinct completed game, once", () => {
@@ -29,48 +30,38 @@ it("shows help only for the second distinct completed game, once", () => {
   expect(claimSecondGameHelp("local:second")).toBe(false)
 })
 
-it("requires five distinct completions and persists one attempt across further games", async () => {
+it("asks after three distinct completed games", () => {
   recordReviewCompletion("local:0")
   recordReviewCompletion("local:0")
-  await requestStoreReview(() => true)
-  expect(StoreReview.isAvailableAsync).not.toHaveBeenCalled()
-  completeFiveGames()
-  await Promise.all([requestStoreReview(() => true), requestStoreReview(() => true)])
+  completeGames(2)
+  expect(canAskForRating()).toBe(false)
   recordReviewCompletion("connected:0")
-  await requestStoreReview(() => true)
-  expect(StoreReview.requestReview).toHaveBeenCalledTimes(1)
-  expect(JSON.parse(storage.getString("scryve.review.completedGames.v1")!)).toHaveLength(5)
+  expect(canAskForRating()).toBe(true)
 })
 
-it("defers unavailable native reviews and cancels when the summary is no longer visible", async () => {
-  completeFiveGames()
-  jest.mocked(StoreReview.isAvailableAsync).mockResolvedValueOnce(false)
-  await requestStoreReview(() => true)
-  await requestStoreReview(() => false)
-  expect(StoreReview.requestReview).not.toHaveBeenCalled()
-  await requestStoreReview(() => true)
-  expect(StoreReview.requestReview).toHaveBeenCalledTimes(1)
+it.each(["rate", "feedback"] as const)("stops asking once the player chooses %s", (answer) => {
+  completeGames(3)
+  answerRatingAsk(answer)
+  expect(canAskForRating()).toBe(false)
 })
 
-it("does not repeatedly ask after a failed native request", async () => {
-  completeFiveGames()
-  jest.mocked(StoreReview.requestReview).mockRejectedValueOnce(new Error("unavailable"))
-  await requestStoreReview(() => true)
-  await requestStoreReview(() => true)
-  expect(StoreReview.requestReview).toHaveBeenCalledTimes(1)
+it("asks once more 30 days after the first not now, and never after the second", () => {
+  completeGames(3)
+  answerRatingAsk("later", 0)
+  expect(canAskForRating(29 * DAY)).toBe(false)
+  expect(canAskForRating(30 * DAY)).toBe(true)
+  answerRatingAsk("later", 30 * DAY)
+  expect(canAskForRating(365 * DAY)).toBe(false)
 })
 
-it("fails closed when review state cannot be read or persisted", async () => {
+it("never asks on web, where there is no store to rate in", () => {
+  completeGames(3)
+  Platform.OS = "web"
+  expect(canAskForRating()).toBe(false)
+})
+
+it("fails closed when review state cannot be read", () => {
   storage.set("scryve.review.completedGames.v1", "invalid json")
   expect(() => recordReviewCompletion("local:0")).not.toThrow()
-  await requestStoreReview(() => true)
-  expect(StoreReview.requestReview).not.toHaveBeenCalled()
-  storage.clearAll()
-  completeFiveGames()
-  const write = jest.spyOn(storage, "set").mockImplementation(() => {
-    throw new Error("storage unavailable")
-  })
-  await requestStoreReview(() => true)
-  expect(StoreReview.requestReview).not.toHaveBeenCalled()
-  write.mockRestore()
+  expect(canAskForRating()).toBe(false)
 })

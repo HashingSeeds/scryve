@@ -131,7 +131,6 @@ import type { ThemedStyle } from "@/theme/types"
 import { isGameUnavailableError } from "@/utils/convexError"
 import { useElapsedSince } from "@/utils/useElapsedSince"
 import { usePageBackgroundColor } from "@/utils/usePageBackgroundColor"
-import { useStoreReview } from "@/utils/useStoreReview"
 import { useStructurallyStable } from "@/utils/useStructurallyStable"
 
 import { api } from "../../convex/_generated/api"
@@ -1236,15 +1235,6 @@ const ConnectedBoardReady = memo(function ConnectedBoardReady({
       dice.grid.onPressChip(player, chip)
     },
   }
-  useStoreReview(
-    game.status === "finished" &&
-      !menuOpen &&
-      !chrome.layoutOpen &&
-      overlay !== "status" &&
-      overlay !== "finish" &&
-      overlay !== "players",
-  )
-
   const inviteDialogOpen = invitation !== undefined && overlay === "invite"
   const boardSheet = useSheetPresence(
     inviteDialogOpen ? "invite" : overlay === "watch" ? "watch" : undefined,

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import type { TextStyle, ViewStyle } from "react-native"
 import { ScrollView, TouchableOpacity, View } from "react-native"
 
@@ -9,10 +9,12 @@ import { Header } from "@/components/Header"
 import { MarkArt } from "@/components/PlayerMark"
 import { Screen } from "@/components/Screen"
 import { Text } from "@/components/Text"
+import { useSheetPresence } from "@/components/useSheetPresence"
 import {
   PlayerActionsDialog,
   type ReportablePlayer,
 } from "@/features/connected/PlayerActionsDialog"
+import { RatingAskRow, RatingAskSheet } from "@/features/feedback/RatingAsk"
 import {
   counterChangeLabel,
   counterValueLabel,
@@ -27,7 +29,6 @@ import type { ThemedStyle } from "@/theme/types"
 import { captureAnalytics } from "@/utils/analytics"
 import { canShareImage } from "@/utils/shareImage"
 import { claimSecondGameHelp } from "@/utils/storeReview"
-import { useStoreReview } from "@/utils/useStoreReview"
 
 import { RecapShare, RecapStrip } from "./GameRecap"
 import type {
@@ -52,6 +53,7 @@ export interface GameSummaryScreenProps {
   onBack: () => void
   gameId?: string
   onOpenSupport?: () => void
+  onFeedback?: () => void
   moderation?: { publicId: string; viewerPlayerIds: string[] }
 }
 
@@ -197,6 +199,7 @@ export function GameSummaryScreen({
   onBack,
   gameId,
   onOpenSupport,
+  onFeedback,
   moderation,
 }: GameSummaryScreenProps) {
   const { theme, themed } = useAppTheme()
@@ -215,13 +218,9 @@ export function GameSummaryScreen({
     if (helpGameId) setShowHelp(claimSecondGameHelp(helpGameId))
   }, [helpGameId])
 
-  useStoreReview(
-    summary.status === "ready" &&
-      summary.value?.status === "finished" &&
-      !summary.value.logged &&
-      !timelineOpen &&
-      !playerActionsOpen,
-  )
+  const [ratingOpen, setRatingOpen] = useState(false)
+  const ratingSheet = useSheetPresence(ratingOpen ? true : undefined)
+  const afterRating = useRef<() => void>(undefined)
 
   if (summary.status === "loading") return <SummaryLoadingShell onBack={onBack} />
 
@@ -467,6 +466,30 @@ export function GameSummaryScreen({
           />
         </View>
       ) : null}
+      {!showHelp && model.status === "finished" && !model.logged ? (
+        <View style={themed($askBar)}>
+          <RatingAskRow onOpen={() => setRatingOpen(true)} />
+        </View>
+      ) : null}
+      {ratingSheet.shown ? (
+        <RatingAskSheet
+          visible={ratingSheet.visible}
+          onClose={() => setRatingOpen(false)}
+          onDismissed={() => {
+            ratingSheet.onDismissed()
+            afterRating.current?.()
+            afterRating.current = undefined
+          }}
+          onFeedback={
+            onFeedback
+              ? () => {
+                  afterRating.current = onFeedback
+                  setRatingOpen(false)
+                }
+              : undefined
+          }
+        />
+      ) : null}
       {sharing ? (
         <RecapShare
           model={model}
@@ -572,6 +595,13 @@ const $helpBar: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
   paddingVertical: spacing.xs,
   borderTopWidth: 1,
   borderTopColor: colors.separator,
+  backgroundColor: colors.background,
+})
+const $askBar: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
+  width: "100%",
+  maxWidth: 680,
+  alignSelf: "center",
+  paddingHorizontal: spacing.md,
   backgroundColor: colors.background,
 })
 const $helpBarButton: ThemedStyle<ViewStyle> = () => ({ minHeight: 44, paddingVertical: 0 })
