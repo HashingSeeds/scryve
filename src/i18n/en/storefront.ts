@@ -95,7 +95,7 @@ const storefront = {
     },
     // The App Store's release notes for this version. Keep the • bullets and the line breaks. "Your language" means whichever language the player's phone uses, so don't name a language.
     whatsNew:
-      "• Finish a game to see its summary, then pick Rematch or New game.\n• Go back to any point in a local game's log.\n• Log games played outside the app and share recaps.\n• Search cards, rules and codes from the game menu.\n• Hosting a cloud game? Share a Watch link to show it live in a browser.\n\nPlus many fixes.",
+      "• Finish a local game to see its summary and choose what to play next.\n• Go back to an earlier entry in a local game's log.\n• Log games played outside the app and share recaps.\n• Search for cards right from the game menu.\n• Hosting a cloud game? Share a Watch link to show it live in a browser.\n\nPlus many fixes.",
   },
 }
 
