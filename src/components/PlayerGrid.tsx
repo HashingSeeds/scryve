@@ -473,11 +473,12 @@ export function PlayerGrid({
       ...(label?.from === attacker.id ? { chosen: { commander: label.commander } } : {}),
       elsewhere: !!label && label.from !== attacker.id,
       singleCommander: !!commanderDamage.singleCommander || !!teams,
-      onPress: stable(`who:${attacker.id}`, (commander: CommanderSlot, cycles: boolean) =>
-        commanderWho.dispatch({ type: "mark", from: attacker.id, commander, cycles }),
+      onPress: stable(`who:${attacker.id}`, (commander: CommanderSlot) =>
+        commanderWho.dispatch({ type: "mark", from: attacker.id, commander }),
       ),
     }
   }
+  const thrower = asking?.label ? players.findIndex(({ id }) => id === asking.label?.from) : -1
   const teamColor = (index: number) =>
     players[teamIndexes.find((team) => team.includes(index))?.[0] ?? index].color
   const commanderPlayers = players.map(({ id, name, shape }, index): CommanderBoardPlayer => ({
@@ -860,15 +861,19 @@ export function PlayerGrid({
     >
       <CommanderFling
         flight={
-          asking?.label && {
-            attacker: asking.label.from,
-            partner: !!asking.label.commander,
-            defender: asking.to,
-            // why: a 2HG grid shows one cell per opposing team, under whichever head it stands for.
-            cells: teamOf(asking.label.from)?.map((member) => players[member].id) ?? [
-              asking.label.from,
-            ],
-          }
+          // why: the attacker can leave the board while its hit still waits, when a synced board replaces the seats.
+          asking?.label && thrower >= 0
+            ? {
+                attacker: asking.label.from,
+                partner: !!asking.label.commander,
+                color: teamColor(thrower),
+                defender: asking.to,
+                // why: a 2HG grid shows one cell per opposing team, under whichever head it stands for.
+                cells: teamOf(asking.label.from)?.map((member) => players[member].id) ?? [
+                  asking.label.from,
+                ],
+              }
+            : undefined
         }
       >
         <Animated.View

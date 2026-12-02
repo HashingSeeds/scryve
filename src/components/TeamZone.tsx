@@ -5,8 +5,8 @@ import { View } from "react-native"
 import { translate } from "@/i18n/translate"
 import { accessibleForeground } from "@/utils/colorContrast"
 
-import { flingKey, useFlingAnchors } from "./CommanderFling"
-import { WakingMark, type LifeCardWho } from "./CommanderMarks"
+import { flingKey } from "./CommanderFling"
+import { isAsking, WakingMark, type LifeCardWho } from "./CommanderMarks"
 import { contentFrame, CounterChips, DICE_ONLY_SEAT, type SeatTable } from "./CounterChips"
 import type { SeatDiceBag } from "./DiceSeatOverlay"
 import { menuCornerStep, MenuPentagonContext, pentagonReach } from "./menuPentagon"
@@ -165,7 +165,6 @@ function TeamName({
 }) {
   const identity = seatIdentityLabel(head.seatNumber, head.name)
   const who = head.commander?.who
-  const anchors = useFlingAnchors()
   const seatIdentity = (
     <SeatIdentity
       seatNumber={head.seatNumber}
@@ -182,13 +181,13 @@ function TeamName({
           ? (mark) => (
               <WakingMark
                 testID={`commander-mark-seat-${head.seatNumber}`}
-                awake={!!who}
-                held={!!who?.chosen}
-                dim={!!who?.elsewhere}
+                tappable={!!who}
+                asking={isAsking(who)}
+                selected={!!who?.chosen}
                 accessibilityLabel={translate("board:commander.assignFrom", { identity })}
                 ink={accessibleForeground(head.color)}
-                anchor={anchors?.(flingKey.seat(head.playerId))}
-                onPress={() => who?.onPress(undefined, false)}
+                anchorKey={flingKey.seat(head.playerId)}
+                onPress={() => who?.onPress(undefined)}
               >
                 {mark}
               </WakingMark>

@@ -576,7 +576,7 @@ describe("LifeCard", () => {
     expect(view.getByTestId("player-name-seat-1")).toBeVisible()
   })
 
-  it("wakes the mark while another seat's − waits, splits known partners with their names, and says who on a tap", () => {
+  it("wakes the mark while another seat's − waits, splits known partners with their names, offers an unknown partner behind it, and says who on a tap", () => {
     const onPress = jest.fn()
     const seat = (who?: LifeCardCommanderDamage["who"]) => (
       <ThemeProvider initialContext="dark">
@@ -597,9 +597,14 @@ describe("LifeCard", () => {
       const view = render(seat({ elsewhere: false, singleCommander: false, onPress }))
       expect(view.getByTestId("commander-mark-seat-1-name")).toHaveTextContent("Tymna")
       fireEvent.press(view.getByTestId("commander-mark-seat-1-partner"))
-      expect(onPress).toHaveBeenCalledWith(PARTNER_COMMANDER, false)
+      expect(onPress).toHaveBeenCalledWith(PARTNER_COMMANDER)
 
       commanders.mockReturnValue([])
+      view.rerender(seat({ elsewhere: false, singleCommander: false, onPress }))
+      expect(view.queryByTestId("commander-mark-seat-1-name")).toBeNull()
+      fireEvent.press(view.getByTestId("commander-mark-seat-1-partner"))
+      expect(onPress).toHaveBeenLastCalledWith(PARTNER_COMMANDER)
+
       view.rerender(
         seat({
           chosen: { commander: PARTNER_COMMANDER },
@@ -609,9 +614,8 @@ describe("LifeCard", () => {
         }),
       )
       expect(view.queryByTestId("commander-mark-seat-1-partner")).toBeNull()
-      expect(view.getByTestId("commander-mark-seat-1-name")).toHaveTextContent("Partner")
       fireEvent.press(view.getByTestId("commander-mark-seat-1"))
-      expect(onPress).toHaveBeenLastCalledWith(undefined, true)
+      expect(onPress).toHaveBeenLastCalledWith(undefined)
 
       view.rerender(seat())
       expect(view.getByTestId("commander-mark-seat-1")).toBeDisabled()

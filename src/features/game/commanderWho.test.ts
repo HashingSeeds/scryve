@@ -36,11 +36,10 @@ function table() {
 
 const minus = (to: PlayerId, amount = 1): WhoAction[] =>
   Array.from({ length: amount }, () => ({ type: "life", to, life: to, delta: -1 }))
-const mark = (from: PlayerId, commander?: CommanderSlot, cycles = false): WhoAction => ({
+const mark = (from: PlayerId, commander?: CommanderSlot): WhoAction => ({
   type: "mark",
   from,
   commander,
-  cycles,
 })
 
 describe("reduceWho", () => {
@@ -73,17 +72,6 @@ describe("reduceWho", () => {
     expect(board.life(grace)).toBe(37)
     expect(board.total(ada, grace)).toBe(0)
     expect(board.total(katherine, grace)).toBe(3)
-  })
-
-  it("cycles an unknown seat's mark from commander to partner to plain damage", () => {
-    const board = table()
-    board.run(...minus(grace, 3), mark(ada, undefined, true), mark(ada, undefined, true))
-    expect(board.total(ada, grace)).toBe(0)
-    expect(board.total(ada, grace, PARTNER_COMMANDER)).toBe(3)
-    board.run(mark(ada, undefined, true))
-    expect(board.total(ada, grace, PARTNER_COMMANDER)).toBe(0)
-    expect(board.life(grace)).toBe(37)
-    expect(board.who()).toEqual({ to: grace, life: grace, amount: 3 })
   })
 
   it("takes the label off when the same commander is tapped again", () => {

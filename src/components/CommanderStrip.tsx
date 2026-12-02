@@ -19,7 +19,7 @@ import { useReducedMotion } from "@/utils/useReducedMotion"
 
 import { BoardPressable } from "./BoardPressable"
 import type { CommanderBoardSeat } from "./commanderDamageLayout"
-import { flingKey, useFlingAnchors } from "./CommanderFling"
+import { flingKey, useFlingAnchors, useLandedValue } from "./CommanderFling"
 import { overlayTint } from "./LifeControls"
 import {
   type LifeCardEdge,
@@ -88,8 +88,8 @@ export const CommanderStrip = memo(function CommanderStrip({
   ownerPlayerId,
   players,
   seats,
-  incoming,
-  split,
+  incoming: liveIncoming,
+  split: liveSplit,
   lethal,
   foreground,
   contentRotation,
@@ -117,6 +117,8 @@ export const CommanderStrip = memo(function CommanderStrip({
     }
   }, [stripBounds, gridBounds, onBoundsChange])
   const anchors = useFlingAnchors()
+  const incoming = useLandedValue(ownerPlayerId, liveIncoming)
+  const split = useLandedValue(ownerPlayerId, liveSplit)
   const cell = standalone?.cell ?? (compact ? COMPACT_CELL_SIZE : CELL_SIZE)
   const scale = standalone ? standalone.cell / CELL_SIZE : 1
   const pad = spacing.xxs * scale
