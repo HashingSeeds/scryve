@@ -191,7 +191,6 @@ export function SeatPanel({
       ? deck.decks.find(({ id }) => id === deck.chosenId)?.name
       : undefined
   const stepTitle = step === "deck" ? "board:seat.deck" : "board:seat.playOnPhone"
-  // why: a guest can claim the seat while its QR is open, so the phone step shows the claim too.
   const onPhone = phone?.kind === "held" && (
     <View testID={`seat-panel-phone-${seatNumber}`} style={themed($row)}>
       <Glyph id="check" size={18} color={ink} />
@@ -388,7 +387,6 @@ export function SeatPanel({
                         onPress={() => setStep("deck")}
                       />
                     ) : deck ? (
-                      // why: setup picks the deck on its own screen, so this opens it rather than a step.
                       <View style={themed($row)}>
                         <Text tx="board:seat.deck" size="xs" tone="dim" style={$label} />
                         <BoardPressable
@@ -452,7 +450,6 @@ export function SeatPanel({
   )
 }
 
-/** why: one row of the panel that opens a step or another sheet; the chevron says it goes somewhere. */
 function NavRow({
   testID,
   label,

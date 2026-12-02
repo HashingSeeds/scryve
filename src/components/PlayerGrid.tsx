@@ -730,7 +730,6 @@ export function PlayerGrid({
 
   function openPanelFor(playerId: PlayerId) {
     return stable(`panel:${playerId}`, (name: SeatNameSpot) => {
-      // why: a seat opened for it, as when a local game sends a seat to a phone, lands on its QR.
       setOpenPanel({ playerId, name, toPhone: pendingOpen === playerId })
       setPendingOpen(undefined)
       seatPanel?.onOpen()
