@@ -95,7 +95,7 @@ const storefront = {
     },
     // The App Store's release notes for this version. Keep the • bullets and the line breaks. "Your language" means whichever language the player's phone uses, so don't name a language.
     whatsNew:
-      "• Buy Pro on your phone without signing in first.\n• Pro stays unlocked when your connection drops.\n• The board's corners follow your phone's rounded screen.\n• Permission prompts appear in your language.\n• Faster rules search.\n\nPlus many fixes.",
+      "• The scanner finds the exact printing. Tap to add another copy.\n• Sort your collection into binders and boxes.\n• Build decks from your collection with a pull list.\n• Log games played outside the app and share recaps.\n• Put a live game on a TV with a Watch link.\n\nPlus many fixes.",
   },
 }
 
