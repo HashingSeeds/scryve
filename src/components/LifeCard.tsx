@@ -206,7 +206,8 @@ export const LifeCard = memo(function LifeCard({
   const cornerSlide = useCornerSlide()
   const lifeFadeDuration = motionDuration(reducedMotion, CONTROLS_FADE_MS)
   // why: a seat whose labeled hit is still waiting keeps + and −, so a hit that reached lethal can still be corrected.
-  const locked = !!out && out.cause !== "life" && !commanderDamage?.asking
+  const locked =
+    !!out && out.cause !== "life" && !(out.cause === "commanderDamage" && commanderDamage?.asking)
   const frozen = disabled || locked
   const contentRotationStyle: TextStyle | undefined = contentRotation
     ? { transform: [{ rotate: `${contentRotation}deg` }] }
