@@ -560,8 +560,9 @@ describe("LifeCard", () => {
     expect(strip).toMatchObject({ bottom: 16 })
     const row = StyleSheet.flatten(view.getByTestId("life-identity-row-seat-1").props.style)
     expect(row).toMatchObject({ justifyContent: "center" })
-    // why: before the grid measures, its strip sits on the foot row's center line, as the name does.
-    expect(rowMiddle(row)).toBe(strip.right)
+    // why: the grid's cells sit its 4pt padding inside the strip, so cells, name and bag share a 16pt bottom.
+    expect(strip.right).toBe(12)
+    expect(Number(row.bottom) + (Number(row.height) - seatIdentityMetrics().icon) / 2).toBe(16)
     expect(
       StyleSheet.flatten(view.getByTestId("commander-marks-seat-1").props.style),
     ).toMatchObject({ left: 0, right: 0 })

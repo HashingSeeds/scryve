@@ -287,10 +287,9 @@ export const LifeCard = memo(function LifeCard({
   const stackGap = identityMetrics.gap + 2
   const footMin =
     identityMetrics.edge + (contentInsets?.[CONTENT_BOTTOM_EDGE[contentRotation]] ?? 0)
-  // why: a commander seat's foot is one row, the grid in the corner by −, the name centered, the bag by +, all centered on one line as deep as the deepest of them.
+  // why: a commander seat's foot is one row sharing a bottom, the grid in the corner by −, the name centered, the bag by +, as deep as the deepest of them.
   const gridDepth = stripBounds ? (sidewaysContent ? stripBounds.width : stripBounds.height) : 0
   const footRow = Math.max(gridDepth, identityRowHeight, trailingButtonSize)
-  const footLine = footMin + footRow / 2
   // why: the mark and the total center in the room above the foot row, and the total gets whatever the mark and the gaps leave.
   const lifeRoom =
     headMark && cardSize.width > 0
@@ -372,10 +371,9 @@ export const LifeCard = memo(function LifeCard({
     : headMarkTop
   const inkTop = markTop + markArt.height + stackGap
   const lifeShift = stacked ? inkTop - (contentHigh / 2 + readoutInk.y - readoutInk.height / 2) : 0
-  const nameBottom = footLine - identityRowHeight / 2
-  const trailingBottom = headMark
-    ? footLine - trailingButtonSize / 2
-    : identityCorner.trailing.bottom
+  // why: the name row is taller than its text, centered on a mark-high box, so that box is what rests on the shared bottom.
+  const nameBottom = footMin - (identityRowHeight - markArt.height) / 2
+  const trailingBottom = headMark ? footMin : identityCorner.trailing.bottom
   const turnChipShown = !dice?.view && !editorOpen && !tableSheetOpen && !diceCovers
   const lifeControlsShown = !tableSheetOpen && !diceCovers && ownership !== "unowned"
   const calculatorButtonShown = calculator && lifeControlsShown && !editorOpen && !frozen
@@ -728,7 +726,7 @@ export const LifeCard = memo(function LifeCard({
           contentInsets={contentInsets}
           compact={compact}
           from={team ? teamRow?.starts[1] : Number(identityCorner.position.left ?? 0)}
-          lift={headMark ? footLine - gridDepth / 2 : undefined}
+          lift={headMark ? footMin : undefined}
           onBoundsChange={setStripBounds}
           onPress={commanderDamage.onOpenTable}
         />

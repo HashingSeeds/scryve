@@ -50,7 +50,7 @@ export interface CommanderStripProps {
   compact?: boolean
   /** why: the grid sits on the seat's foot edge, below its life, centered unless a team zone's shared row places it `from` along that edge. */
   from?: number
-  /** why: how far the strip sits in from the foot edge, so a seat can center it on its foot row. */
+  /** why: how far the grid's cells sit in from the foot edge, so a seat can rest them on its foot row's bottom. */
   lift?: number
   onBoundsChange?: (bounds: LayoutRectangle) => void
   /** why: the Watch board draws the grid at its screen's scale and places it in its tile itself, outside any seat corner. */
@@ -137,7 +137,7 @@ export const CommanderStrip = memo(function CommanderStrip({
           seatIdentityMetrics(compact).edge - pad,
           contentInsets,
           from,
-          lift,
+          lift === undefined ? undefined : lift - pad,
         ),
         from === undefined && $centered,
       ]
