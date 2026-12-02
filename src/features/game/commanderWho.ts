@@ -27,7 +27,13 @@ export type WhoWrite =
 export type WhoAction =
   /** why: `hits` says whether an attacker may label this seat's change, for when one is armed. */
   | { type: "life"; to: PlayerId; life: PlayerId; delta: number; hits: (from: PlayerId) => boolean }
-  | { type: "mark"; from: PlayerId; commander: CommanderSlot }
+  /** why: `hits` says whether this attacker may label a change to `to`, whose total is `life`; checked here, since a − and a mark tap can both land before the board redraws its marks. */
+  | {
+      type: "mark"
+      from: PlayerId
+      commander: CommanderSlot
+      hits: (to: PlayerId, life: PlayerId) => boolean
+    }
 
 /** why: a mark tapped with nothing waiting arms its attacker; tapped again it disarms and takes the label off the waiting hit, as a second tap does after a −. Another mark takes the arm and the hit it labeled. While armed, a − on a new seat it can hit lands straight away as its damage. */
 export function reduceWho(
@@ -47,12 +53,14 @@ export function reduceWho(
     return { state: { armed, who: step.who }, writes: step.writes }
   }
   const { from, commander } = action
+  if (armed?.from === from && armed.commander === commander) {
+    const step = who?.label ? reduceHit(who, action) : { who, writes: [] }
+    return { state: { who: step.who }, writes: step.writes }
+  }
+  const relabels = who && (!armed || who.label)
+  if (relabels && !action.hits(who.to, who.life)) return { state: { who, armed }, writes: [] }
   if (armed) {
-    if (armed.from === from && armed.commander === commander) {
-      const step = who?.label ? reduceHit(who, action) : { who, writes: [] }
-      return { state: { who: step.who }, writes: step.writes }
-    }
-    const step = who?.label && who.to !== from ? reduceHit(who, action) : { writes: [] }
+    const step = who?.label ? reduceHit(who, action) : { writes: [] }
     return { state: { armed: { from, commander }, who: step.who }, writes: step.writes }
   }
   if (!who) return { state: { armed: { from, commander } }, writes: [] }

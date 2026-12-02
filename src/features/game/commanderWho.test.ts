@@ -37,10 +37,11 @@ function table() {
 
 const minus = (to: PlayerId, amount = 1, hits = (_from: PlayerId) => true): WhoAction[] =>
   Array.from({ length: amount }, () => ({ type: "life", to, life: to, delta: -1, hits }))
-const mark = (from: PlayerId, commander?: CommanderSlot): WhoAction => ({
+const mark = (from: PlayerId, commander?: CommanderSlot, hits = () => true): WhoAction => ({
   type: "mark",
   from,
   commander,
+  hits: (to) => to !== from && hits(),
 })
 
 describe("reduceWho", () => {
@@ -137,6 +138,22 @@ describe("reduceWho", () => {
     expect(board.total(ada, grace)).toBe(0)
     expect(board.total(katherine, grace)).toBe(3)
     expect(board.life(grace)).toBe(37)
+  })
+
+  it("leaves a waiting hit with its attacker when a mark that couldn't have dealt it is tapped", () => {
+    const board = table()
+    board.run(
+      mark(ada),
+      ...minus(grace, 2),
+      mark(katherine, undefined, () => false),
+    )
+    board.run(
+      ...minus(grace, 1, () => false),
+      mark(ada, undefined, () => false),
+    )
+    expect(board.total(ada, grace)).toBe(3)
+    expect(board.total(katherine, grace)).toBe(0)
+    expect(board.armed()).toEqual({ from: ada, commander: undefined })
   })
 
   it("ignores the defender's own mark", () => {

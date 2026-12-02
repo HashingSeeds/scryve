@@ -484,7 +484,12 @@ export function PlayerGrid({
       idle: !asking && !armed,
       singleCommander: !!commanderDamage.singleCommander || !!teams,
       onPress: stable(`who:${attacker.id}`, (commander: CommanderSlot) =>
-        commanderWho.dispatch({ type: "mark", from: attacker.id, commander }),
+        commanderWho.dispatch({
+          type: "mark",
+          from: attacker.id,
+          commander,
+          hits: (to, life) => canHit(attacker.id, to, life),
+        }),
       ),
     }
   }
