@@ -59,6 +59,7 @@ export default function GameSummaryRoute() {
                 onOpenSupport={() =>
                   router.push({ pathname: "/feedback/new", params: { kind: "bug" } })
                 }
+                onFeedback={() => router.push("/support")}
                 moderation={{ publicId: connectedId, viewerPlayerIds }}
               />
             )}
@@ -87,6 +88,7 @@ export default function GameSummaryRoute() {
       onBack={onBack}
       gameId={typeof gameId === "string" ? gameId : undefined}
       onOpenSupport={() => router.push({ pathname: "/feedback/new", params: { kind: "bug" } })}
+      onFeedback={() => router.push("/support")}
     />
   )
 }

@@ -45,6 +45,7 @@ const values = {
   peak_heat: ["nominal", "fair", "serious", "critical"],
   result: ["win", "draw", "none"],
   store: ["tcgplayer", "manapool", "cardkingdom"],
+  step: ["shown", "opened", "rate", "feedback", "later"],
 } as const
 
 const LATENCY_KEYS = [
@@ -165,6 +166,7 @@ type Events = {
   }
   recap_share_tapped: Record<string, never>
   recap_shared: Record<string, never>
+  rating_ask: { step: (typeof values.step)[number] }
 }
 
 const eventKeys: Record<keyof Events, readonly string[]> = {
@@ -198,6 +200,7 @@ const eventKeys: Record<keyof Events, readonly string[]> = {
   turns_game_ended: ["turns_enabled", "pass_count", "player_count", "mode"],
   recap_share_tapped: [],
   recap_shared: [],
+  rating_ask: ["step"],
 }
 
 const RULE_ID = /^\d{1,3}(\.\d{1,3}){0,2}[a-z]{0,2}$/

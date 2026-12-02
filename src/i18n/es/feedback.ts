@@ -2,6 +2,16 @@
 import type { LocaleNamespace } from "../localeNamespace"
 
 export default {
+  rating: {
+    row: "Scryve lo hace una sola persona.",
+    rowAction: "Valorar",
+    title: "Hecho por una sola persona",
+    body: "Soy Matt y desarrollo Scryve yo solo. Una valoración ayuda a que otros jugadores la encuentren.",
+    quotes: "Lo que dicen los jugadores",
+    rate: "Valorar Scryve",
+    feedback: "Enviar comentarios",
+    later: "Ahora no",
+  },
   support: {
     search: "Buscar en la ayuda",
     yourFeedback: "Tus comentarios",

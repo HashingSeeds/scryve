@@ -1,5 +1,5 @@
 import type { ReactNode } from "react"
-import { fireEvent, render, screen } from "@testing-library/react-native"
+import { fireEvent, render, screen, waitFor } from "@testing-library/react-native"
 
 import { asPlayerId } from "@/features/game/domain"
 import { localGameRecap } from "@/features/game/localRecap"
@@ -19,8 +19,6 @@ import {
   standings,
 } from "./gameSummary"
 import { GameSummaryScreen } from "./GameSummaryScreen"
-
-jest.mock("@/utils/useStoreReview", () => ({ useStoreReview: jest.fn() }))
 
 const CREATED_AT = new Date("2026-08-10T22:50:00Z").getTime()
 const FINISHED_AT = CREATED_AT + 34 * 60 * 1000
@@ -143,6 +141,26 @@ describe("game summary", () => {
 
     renderLocal()
     expect(screen.queryByText("Having trouble?")).toBeNull()
+    storage.clearAll()
+  })
+
+  it("rereads the rating ask after its sheet closes, so not now keeps the row away", async () => {
+    storage.clearAll()
+    for (const id of ["local:a", "local:b", "local:c"]) recordReviewCompletion(id)
+    const view = render(
+      themed(
+        <GameSummaryScreen
+          summary={{ status: "ready", value: localSummaryModel(localGame()) }}
+          timeline={{ status: "unavailable" }}
+          onBack={jest.fn()}
+        />,
+      ),
+    )
+
+    fireEvent.press(view.getByTestId("rating-ask-row"))
+    fireEvent.press(await view.findByTestId("rating-ask-later"))
+    await waitFor(() => expect(view.queryByTestId("rating-ask-sheet")).toBeNull())
+    expect(view.queryByTestId("rating-ask-row")).toBeNull()
     storage.clearAll()
   })
 

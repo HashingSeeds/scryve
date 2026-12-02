@@ -2,6 +2,16 @@
 import type { LocaleNamespace } from "../localeNamespace"
 
 export default {
+  rating: {
+    row: "Scryve est conçue par une seule personne.",
+    rowAction: "Noter l’appli",
+    title: "Conçue par une seule personne",
+    body: "Moi, c’est Matt, et je développe Scryve tout seul. Une note aide d’autres joueurs à la trouver.",
+    quotes: "Ce que disent les joueurs",
+    rate: "Noter Scryve",
+    feedback: "Envoyer un retour",
+    later: "Pas maintenant",
+  },
   support: {
     search: "Rechercher dans l’aide",
     yourFeedback: "Vos retours",

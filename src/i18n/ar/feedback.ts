@@ -2,6 +2,16 @@
 import type { LocaleNamespace } from "../localeNamespace"
 
 export default {
+  rating: {
+    row: "تطبيق Scryve من صنع شخص واحد.",
+    rowAction: "قيّمه",
+    title: "من صنع شخص واحد",
+    body: "أنا مات، وأبني تطبيق Scryve بمفردي. يساعد التقييم لاعبين آخرين على العثور عليه.",
+    quotes: "آراء اللاعبين",
+    rate: "تقييم تطبيق Scryve",
+    feedback: "إرسال ملاحظات",
+    later: "ليس الآن",
+  },
   support: {
     search: "بحث في المساعدة",
     yourFeedback: "ملاحظاتك",
