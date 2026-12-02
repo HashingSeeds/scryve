@@ -182,6 +182,16 @@ describe("seat panel on the board", () => {
     expect(view.getByTestId("seat-panel-phone-1")).toHaveTextContent("Play on your phone")
   })
 
+  it("shows the claim in the open phone step when a guest takes the seat", () => {
+    const { view, rerender } = grid(() => ({
+      phone: { kind: "invite", qrPayload: "scryve://join/K7QXM2PD", manualCode: "K7QXM2PD" },
+    }))
+    fireEvent.press(view.getByTestId("seat-name-seat-1"))
+    fireEvent.press(view.getByTestId("seat-panel-phone-1"))
+    rerender(() => ({ phone: { kind: "held", name: "Ana" } }))
+    expect(view.getByTestId("seat-panel-phone-1")).toHaveTextContent("On Ana's phone")
+  })
+
   it("gives Watch this game its own row beside Play on your phone", () => {
     const onWatch = jest.fn()
     const { view } = grid(() => ({

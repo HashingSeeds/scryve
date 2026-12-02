@@ -193,6 +193,17 @@ export function SeatPanel({
         ? deck.decks.find(({ id }) => id === deck.chosenId)?.name
         : undefined
   const stepTitle = step === "deck" ? "board:seat.deck" : "board:seat.playOnPhone"
+  // why: a guest can claim the seat while its QR is open, so the phone step shows the claim too.
+  const onPhone = phone?.kind === "held" && (
+    <View testID={`seat-panel-phone-${seatNumber}`} style={themed($row)}>
+      <Glyph id="check" size={18} color={ink} />
+      <Text
+        text={translate("board:seat.onPhone", { name: phone.name })}
+        preset="formLabel"
+        numberOfLines={1}
+      />
+    </View>
+  )
 
   return (
     <View
@@ -224,7 +235,6 @@ export function SeatPanel({
         ]}
       >
         <Animated.View
-          testID={`seat-panel-sheet-${seatNumber}`}
           entering={FadeInDown.duration(220)}
           exiting={FadeOutDown.duration(160)}
           style={[themed($sheet), layout.sheet]}
@@ -246,14 +256,13 @@ export function SeatPanel({
                       text={playerName}
                       weight="medium"
                       numberOfLines={1}
-                      style={{ color: theme.colors.tint }}
+                      style={[$shrink, { color: theme.colors.tint }]}
                     />
                   </BoardPressable>
                   <Text tx={stepTitle} preset="formLabel" numberOfLines={1} style={$title} />
-                  <View style={$back} />
                 </View>
                 {step === "deck" && deck?.kind === "pick" ? (
-                  <View testID={`seat-panel-decks-${seatNumber}`}>
+                  <View>
                     {deck.decks === "loading" ? (
                       <Text tx="play:newGame.loadingDecks" size="xs" tone="dim" />
                     ) : deck.decks.length === 0 ? (
@@ -294,6 +303,7 @@ export function SeatPanel({
                     )}
                   </View>
                 ) : null}
+                {step === "phone" && phone?.kind === "held" ? onPhone : null}
                 {step === "phone" && phone?.kind === "connect" ? (
                   <Button
                     testID={`seat-panel-connect-${seatNumber}`}
@@ -381,14 +391,7 @@ export function SeatPanel({
                       />
                     ) : null}
                     {phone?.kind === "held" ? (
-                      <View testID={`seat-panel-phone-${seatNumber}`} style={themed($row)}>
-                        <Glyph id="check" size={18} color={ink} />
-                        <Text
-                          text={translate("board:seat.onPhone", { name: phone.name })}
-                          preset="formLabel"
-                          numberOfLines={1}
-                        />
-                      </View>
+                      onPhone
                     ) : phone ? (
                       <NavRow
                         testID={`seat-panel-phone-${seatNumber}`}
@@ -485,8 +488,14 @@ const $grow: ViewStyle = { flex: 1 }
 const $dot: ViewStyle = { width: 16, height: 16, borderRadius: 8 }
 const $label: TextStyle = { width: 48 }
 const $start: ViewStyle = { alignSelf: "flex-start" }
-const $back: ViewStyle = { flex: 1, flexDirection: "row", alignItems: "center", minHeight: 36 }
-const $title: TextStyle = { flexShrink: 1, textAlign: "center" }
+const $back: ViewStyle = {
+  flexDirection: "row",
+  alignItems: "center",
+  minHeight: 36,
+  maxWidth: "60%",
+}
+const $shrink: TextStyle = { flexShrink: 1 }
+const $title: TextStyle = { flex: 1, textAlign: "right" }
 
 const $sheet: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
   position: "absolute",

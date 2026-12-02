@@ -10,7 +10,8 @@ env:
 - tapOn: { id: "seat-name-seat-2" }
 - waitForAnimationToEnd
 # agent-device's replay calls a turned seat panel's controls not visible, so they're tapped by position (iPhone 12 mini)
-- tapOn: { point: "74%,28%" } # seat-panel-connect-2
+- tapOn: { point: "77%,28%" } # seat-panel-phone-2
+- tapOn: { point: "75%,28%" } # seat-panel-connect-2
 # asked because the test account holds no seat yet
 - tapOn: { id: "phone-seat-host-1" }
 - extendedWaitUntil: { visible: { id: "connected-game-board" }, timeout: 20000 }
