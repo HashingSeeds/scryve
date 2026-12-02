@@ -25,6 +25,7 @@ import { motionDuration, useReducedMotion } from "@/utils/useReducedMotion"
 
 import { BoardPressable } from "./BoardPressable"
 import {
+  DIGIT_INK_HEIGHT,
   lifeInk,
   OUT_CAUSE,
   OUT_CAUSE_GAP,
@@ -240,7 +241,6 @@ export const LifeCard = memo(function LifeCard({
         fontScale: 1,
       }),
     )
-  const resolvedLifeFontSize = fontSizeFor(shownDigits)
   const [cardSize, setCardSize] = useState({ width: 0, height: 0 })
   const sidewaysContent = Math.abs(contentRotation) === 90
   // why: a sideways corner layer is sized from the card, so laid out before the card measures, the row's corner slide carries the name across the seat into place.
@@ -260,6 +260,46 @@ export const LifeCard = memo(function LifeCard({
     if (width > 0) setShownChip({ width, size: chipSize })
   }, [chipSize])
   const [stripBounds, setStripBounds] = useState<LayoutRectangle | null>(null)
+  const identityMetrics = seatIdentityMetrics(compact)
+  const markArt = seatMarkArt(shape ?? shapeForSeat(seatNumber), compact)
+  // why: a commander seat stacks its sword mark above its life and its grid below, centered, so the corners by − and + stay clear. A team zone keeps its heads' marks in its corners.
+  const headMark = commanderSeat && !team
+  const headEdges = CONTENT_EDGES[contentRotation]
+  const headTop = cornerOffset(
+    identityMetrics.edge,
+    headEdges.top,
+    headEdges.right,
+    contentInsets,
+    screenEdges,
+  )
+  // why: the head mark sits on the head edge, below a pentagon centered there.
+  const headMarkTop =
+    menuEdgeCenter === headEdges.top
+      ? Math.max(
+          headTop,
+          menuClearance(contentRotation, menuCorner, menuEdgeCenter, pentagon).top +
+            identityMetrics.gap,
+        )
+      : headTop
+  const contentHigh = sidewaysContent ? cardSize.width : cardSize.height
+  const identityRowHeight = useSeatIdentityRowHeight(compact)
+  const trailingButtonSize = seatBagSize(compact)
+  const stackGap = identityMetrics.gap + 2
+  const footMin =
+    identityMetrics.edge + (contentInsets?.[CONTENT_BOTTOM_EDGE[contentRotation]] ?? 0)
+  // why: a commander seat's foot is one row, the grid in the corner by −, the name centered, the bag by +, all centered on one line as deep as the deepest of them.
+  const gridDepth = stripBounds ? (sidewaysContent ? stripBounds.width : stripBounds.height) : 0
+  const footRow = Math.max(gridDepth, identityRowHeight, trailingButtonSize)
+  const footLine = footMin + footRow / 2
+  // why: the mark and the total center in the room above the foot row, and the total gets whatever the mark and the gaps leave.
+  const lifeRoom =
+    headMark && cardSize.width > 0
+      ? contentHigh - headMarkTop - footMin - footRow - markArt.height - stackGap * 2
+      : undefined
+  const resolvedLifeFontSize = Math.min(
+    fontSizeFor(shownDigits),
+    lifeRoom === undefined ? Number.POSITIVE_INFINITY : Math.max(lifeRoom, 0) / DIGIT_INK_HEIGHT,
+  )
 
   const [editorOpen, setEditorOpen] = useState(false)
   const calculator = !!playSystemRules(system).counter.calculator
@@ -313,10 +353,6 @@ export const LifeCard = memo(function LifeCard({
             lead: causeGlyphShown ? OUT_CAUSE_GLYPH + OUT_CAUSE_GAP : 0,
           },
         })
-  const trailingButtonSize = seatBagSize(compact)
-  const identityMetrics = seatIdentityMetrics(compact)
-  const markArt = seatMarkArt(shape ?? shapeForSeat(seatNumber), compact)
-  const identityRowHeight = useSeatIdentityRowHeight(compact)
   const identityCorner = seatIdentityPlacement({
     rotation: contentRotation,
     cardSize,
@@ -326,55 +362,55 @@ export const LifeCard = memo(function LifeCard({
     markHeight: markArt.height,
     buttonSize: trailingButtonSize,
   })
+  const stacked = headMark && cardSize.width > 0
+  const pairBottom = contentHigh - footMin - footRow - stackGap
+  const markTop = stacked
+    ? Math.max(
+        headMarkTop,
+        (headMarkTop + pairBottom - (markArt.height + stackGap + readoutInk.height)) / 2,
+      )
+    : headMarkTop
+  const inkTop = markTop + markArt.height + stackGap
+  const lifeShift = stacked ? inkTop - (contentHigh / 2 + readoutInk.y - readoutInk.height / 2) : 0
+  const nameBottom = footLine - identityRowHeight / 2
+  const trailingBottom = headMark
+    ? footLine - trailingButtonSize / 2
+    : identityCorner.trailing.bottom
   const turnChipShown = !dice?.view && !editorOpen && !tableSheetOpen && !diceCovers
   const lifeControlsShown = !tableSheetOpen && !diceCovers && ownership !== "unowned"
   const calculatorButtonShown = calculator && lifeControlsShown && !editorOpen && !frozen
   // why: a commander seat shows its grid from the first turn.
   const commanderStripShown = commanderSeat && !tableSheetOpen && !diceCovers
-  // why: a commander seat stacks its sword mark above its life and its grid below, centered, so the corners by − and + stay clear. A team zone keeps its heads' marks in its corners.
-  const headMark = commanderSeat && !team
   // why: read before the mark wakes, so a partner deck's marks don't change shape mid-tap.
   const deckCommanders = useSeatCommanders(commanderDamage?.deck)
   // why: a seat someone else holds keeps its own bag on its own device.
   const seatBag = ownership === "unowned" || frozen ? undefined : dice?.bag
   const zoneRun = sidewaysContent ? cardSize.height : cardSize.width
-  // why: the grid centers on the foot edge unless that would run it into the bag and calculator in the far corner, as a 5-row grid does on a compact seat; then it starts where the name would, and those seats show no name.
   const gridAlong =
-    headMark && commanderStripShown && stripBounds
+    commanderStripShown && stripBounds
       ? sidewaysContent
         ? stripBounds.height
         : stripBounds.width
-      : undefined
+      : 0
   const trailingReach =
     identityCorner.trailing.right +
     (seatBag ? trailingButtonSize + identityMetrics.gap : 0) +
     (calculatorButtonShown ? trailingButtonSize + identityMetrics.gap : 0)
-  const gridCentered = gridAlong === undefined ? undefined : (zoneRun - gridAlong) / 2
-  const gridFrom =
-    gridAlong !== undefined &&
-    gridCentered !== undefined &&
-    gridCentered + gridAlong > zoneRun - trailingReach
-      ? Math.max(Number(identityCorner.position.left ?? 0), zoneRun - trailingReach - gridAlong)
-      : undefined
-  // why: the name row at the foot stops short of the grid beside it.
-  const beforeGrid =
-    gridCentered === undefined
-      ? undefined
-      : Math.max(
-          (gridFrom ?? gridCentered) -
-            identityMetrics.gap -
-            Number(identityCorner.position.left ?? 0),
-          0,
-        )
-  const cornerRowCap =
-    beforeGrid === undefined || typeof identityCorner.rowMaxWidth !== "number"
-      ? identityCorner.rowMaxWidth
-      : Math.min(identityCorner.rowMaxWidth, beforeGrid)
+  // why: the name centers under the total, clear of the grid in one foot corner and the bag and calculator in the other.
+  const nameRun = Math.max(
+    zoneRun -
+      2 *
+        (Math.max(Number(identityCorner.position.left ?? 0) + gridAlong, trailingReach) +
+          identityMetrics.gap),
+    0,
+  )
   const rowCap = team
     ? undefined
-    : calculatorButtonShown && beforeGrid === undefined && typeof cornerRowCap === "number"
-      ? Math.max(cornerRowCap - trailingButtonSize - identityMetrics.gap, 0)
-      : cornerRowCap
+    : headMark
+      ? nameRun
+      : calculatorButtonShown && typeof identityCorner.rowMaxWidth === "number"
+        ? Math.max(identityCorner.rowMaxWidth - trailingButtonSize - identityMetrics.gap, 0)
+        : identityCorner.rowMaxWidth
   const [sharedRowWidth, setSharedRowWidth] = useState(0)
   const teamRow = team
     ? centeredRow(zoneRun, identityMetrics.gap, [
@@ -397,14 +433,6 @@ export const LifeCard = memo(function LifeCard({
   // why: with the pentagon centered on the card's top edge the seam carries a mode's control instead (seamPlan's chipCrowdedBySeam), so it never shows twice or not at all.
   const modeBeside =
     menuEdgeCenter === CONTENT_EDGES[contentRotation].top ? undefined : turnChip?.beside
-  const headEdges = CONTENT_EDGES[contentRotation]
-  const headTop = cornerOffset(
-    identityMetrics.edge,
-    headEdges.top,
-    headEdges.right,
-    contentInsets,
-    screenEdges,
-  )
   const headRight = Math.max(
     cornerOffset(identityMetrics.edge, headEdges.right, headEdges.top, contentInsets, screenEdges),
     menuCornerStep(pentagon, menuCorner, headEdges.top, headEdges.right, headTop),
@@ -431,10 +459,9 @@ export const LifeCard = memo(function LifeCard({
   const chipRoom = headChip
     ? headRoom
     : !team && typeof rowCap === "number"
-      ? rowCap -
-        bagReserve -
-        (headMark ? 0 : markArt.width + identityMetrics.gap) -
-        identityMetrics.gap
+      ? headMark
+        ? rowCap - identityMetrics.gap
+        : rowCap - bagReserve - markArt.width - identityMetrics.gap * 2
       : Number.POSITIVE_INFINITY
   // why: on short seats the chip steps down (TurnChipSize) instead of running into the commander grid, the pentagon, or the bag.
   useEffect(() => {
@@ -446,52 +473,31 @@ export const LifeCard = memo(function LifeCard({
     if (shownChipWidth > chipRoom) setChipSize((size) => (size === "full" ? "number" : "pass"))
   }, [chipShown, shownChipWidth, chipRoom])
   const seatRun = Math.abs(contentRotation) === 90 ? cardSize.height : cardSize.width
-  // why: a name cut to a few letters reads worse than none, so a commander seat too short for one, or whose grid leaves it too little room, shows no name.
-  const markOnly =
-    commanderSeat &&
-    seatRun > 0 &&
-    (seatRun / 2 - identityMetrics.edge * 2 - identityMetrics.icon - identityMetrics.gap <
-      MIN_NAME_ROOM ||
-      (beforeGrid !== undefined && beforeGrid < MIN_NAME_ROOM))
+  // why: a name cut to a few letters reads worse than none, so a commander seat whose grid and bag leave it too little room shows no name.
+  const markOnly = headMark && seatRun > 0 && nameRun < MIN_NAME_ROOM
   const contentHeight = sidewaysContent ? cardSize.width : cardSize.height
-  // why: Close takes the name's start, past any mark, so the tap that opened the panel closes it.
+  // why: Close takes the name's start, past any mark, or a centered name's middle, so the tap that opened the panel closes it.
   const pressName =
     onPressName && !team
       ? () =>
-          onPressName({
-            x:
-              Number(identityCorner.position.left ?? 0) +
-              (headMark ? 0 : markArt.width + identityMetrics.gap),
-            y: contentHeight - Number(identityCorner.position.bottom ?? 0) - markArt.height / 2,
-          })
+          onPressName(
+            headMark
+              ? { x: zoneRun / 2, y: contentHeight - nameBottom - identityRowHeight / 2 }
+              : {
+                  x:
+                    Number(identityCorner.position.left ?? 0) + markArt.width + identityMetrics.gap,
+                  y:
+                    contentHeight -
+                    Number(identityCorner.position.bottom ?? 0) -
+                    markArt.height / 2,
+                },
+          )
       : undefined
   // why: the panel's Close lands on the name, which sits wrong until the card has measured.
   useEffect(() => {
     if (pressNameNow && contentHeight > 0) pressName?.()
   })
   const markFoil = foil && !!shape && isProMarkShape(shape)
-  // why: the head mark sits on the head edge, below a pentagon centered there.
-  const headMarkTop =
-    menuEdgeCenter === headEdges.top
-      ? Math.max(
-          headTop,
-          menuClearance(contentRotation, menuCorner, menuEdgeCenter, pentagon).top +
-            identityMetrics.gap,
-        )
-      : headTop
-  // why: the life centers between the head mark and the grid, which reaches further in from the foot.
-  const lifeShift =
-    headMark && commanderStripShown && stripBounds && cardSize.width > 0
-      ? (headMarkTop + markArt.height - fromFoot(stripBounds, contentRotation, cardSize)) / 2
-      : 0
-  const lifeShiftStyle = lifeShift
-    ? {
-        transform: [
-          { translateX: turnedOffset({ x: 0, y: lifeShift }, contentRotation).x },
-          { translateY: turnedOffset({ x: 0, y: lifeShift }, contentRotation).y },
-        ],
-      }
-    : undefined
 
   const turnChips = chipShown ? (
     <>
@@ -607,7 +613,7 @@ export const LifeCard = memo(function LifeCard({
         <View
           testID={`life-readout-seat-${seatNumber}`}
           pointerEvents="none"
-          style={[themed($readout), lifeShiftStyle]}
+          style={[themed($readout), lifeShift ? turned(lifeShift, contentRotation) : undefined]}
         >
           {out?.cause === "life" ? (
             <View style={[$outReadout, contentRotationStyle]}>
@@ -721,7 +727,8 @@ export const LifeCard = memo(function LifeCard({
           contentRotation={contentRotation}
           contentInsets={contentInsets}
           compact={compact}
-          from={team ? teamRow?.starts[1] : gridFrom}
+          from={team ? teamRow?.starts[1] : Number(identityCorner.position.left ?? 0)}
+          lift={headMark ? footLine - gridDepth / 2 : undefined}
           onBoundsChange={setStripBounds}
           onPress={commanderDamage.onOpenTable}
         />
@@ -750,7 +757,7 @@ export const LifeCard = memo(function LifeCard({
               foil={markFoil}
               names={deckCommanders.map(({ name }) => name)}
               who={commanderDamage?.who}
-              style={[$headMark, { top: headMarkTop }]}
+              style={[$headMark, { top: markTop }]}
             />
           ) : null}
           <Animated.View
@@ -776,6 +783,12 @@ export const LifeCard = memo(function LifeCard({
                   (identityRowHeight - markArt.height) / 2,
                 maxWidth: rowCap,
               },
+              headMark && $centeredRow,
+              headMark && {
+                left: (zoneRun - nameRun) / 2,
+                right: (zoneRun - nameRun) / 2,
+                bottom: nameBottom,
+              },
             ]}
           >
             <View
@@ -787,8 +800,8 @@ export const LifeCard = memo(function LifeCard({
                 $cornerIdentity,
                 // why: the half-run cap, or the row less the bag, leaves the far corner to the seat's bag; without it the name runs to the row's limit.
                 {
-                  maxWidth: commanderSeat
-                    ? identityCorner.position.maxWidth
+                  maxWidth: headMark
+                    ? nameRun
                     : bagReserve && typeof rowCap === "number"
                       ? Math.max(rowCap - bagReserve, 0)
                       : undefined,
@@ -877,7 +890,7 @@ export const LifeCard = memo(function LifeCard({
                 $cornerButton,
                 {
                   right: identityCorner.trailing.right,
-                  bottom: identityCorner.trailing.bottom,
+                  bottom: trailingBottom,
                   width: trailingButtonSize,
                   height: trailingButtonSize,
                 },
@@ -907,7 +920,7 @@ export const LifeCard = memo(function LifeCard({
                   right:
                     identityCorner.trailing.right +
                     (calculatorButtonShown ? trailingButtonSize + identityMetrics.gap : 0),
-                  bottom: identityCorner.trailing.bottom,
+                  bottom: trailingBottom,
                 }
           }
           seatNumber={seatNumber}
@@ -1035,6 +1048,7 @@ const $cornerLayer: ThemedStyle<ViewStyle> = () => ({
 })
 
 const $cornerRow: ViewStyle = { position: "absolute", flexDirection: "row", alignItems: "center" }
+const $centeredRow: ViewStyle = { justifyContent: "center" }
 const $chipWithMode: ViewStyle = { flexDirection: "row", alignItems: "center", gap: 6 }
 const $chipRow: ViewStyle = { flexDirection: "row", alignItems: "center" }
 const $headChip: ViewStyle = { ...$chipRow, position: "absolute" }
@@ -1064,6 +1078,17 @@ const CONTENT_RIGHT_EDGE = {
 
 const CONTENT_TOP_EDGE = { 0: "top", 180: "bottom", 90: "right", [-90]: "left" } as const
 
+/** why: a shift down the seat's upright frame, turned with its content onto the card. */
+function turned(y: number, rotation: LifeCardContentRotation): ViewStyle {
+  const turn = (rotation * Math.PI) / 180
+  return {
+    transform: [
+      { translateX: -y * Math.round(Math.sin(turn)) },
+      { translateY: y * Math.round(Math.cos(turn)) },
+    ],
+  }
+}
+
 export function proWatermarkPlacement(
   rotation: LifeCardContentRotation,
   cardSize: { width: number; height: number },
@@ -1091,27 +1116,6 @@ const CONTENT_BOTTOM_EDGE = {
   90: "left",
   [-90]: "right",
 } as const
-
-/** why: how far a box laid out on the card reaches in from the seat's foot edge. */
-function fromFoot(
-  box: LayoutRectangle,
-  rotation: LifeCardContentRotation,
-  card: { width: number; height: number },
-) {
-  const foot = CONTENT_BOTTOM_EDGE[rotation]
-  if (foot === "bottom") return card.height - box.y
-  if (foot === "top") return box.y + box.height
-  if (foot === "left") return box.x + box.width
-  return card.width - box.x
-}
-
-/** why: an offset laid out in the seat's upright frame, turned with its content onto the card. */
-function turnedOffset({ x, y }: { x: number; y: number }, rotation: LifeCardContentRotation) {
-  const turn = (rotation * Math.PI) / 180
-  const cos = Math.round(Math.cos(turn))
-  const sin = Math.round(Math.sin(turn))
-  return { x: x * cos - y * sin, y: x * sin + y * cos }
-}
 
 /** why: the layer swaps its sides before turning sideways; turned as is, the identity pokes past the card. */
 export function seatIdentityPlacement({

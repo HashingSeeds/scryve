@@ -267,7 +267,7 @@ describe("LifeCard", () => {
     },
   )
 
-  it("keeps just the mark on a commander seat too short for a name beside the strip", () => {
+  it("hides the name on a commander seat whose grid and bag leave it too little of the foot row", () => {
     const view = render(
       <ThemeProvider initialContext="dark">
         <LifeCard
@@ -292,6 +292,13 @@ describe("LifeCard", () => {
     layout(400)
     expect(view.getByTestId("player-name-seat-1")).toBeVisible()
 
+    // why: a 10-seat grid runs most of a compact seat's foot.
+    fireEvent(view.getByTestId("commander-strip-seat-1"), "layout", {
+      nativeEvent: { layout: { x: 0, y: 0, width: 54, height: 126 } },
+    })
+    fireEvent(view.getByTestId("commander-grid-seat-1"), "layout", {
+      nativeEvent: { layout: { x: 0, y: 0, width: 54, height: 126 } },
+    })
     layout(183)
     expect(view.queryByTestId("player-name-seat-1")).toBeNull()
     expect(view.getByTestId("commander-mark-seat-1")).toBeVisible()
@@ -527,7 +534,7 @@ describe("LifeCard", () => {
     ).toMatchObject({ width: 187, height: 158, left: -14.5, top: 14.5 })
   })
 
-  it("stacks a commander seat's sword mark above its life and its grid below, with the name alone at the foot", () => {
+  it("stacks a commander seat's sword mark above its life, and lines up grid, name and bag on one foot row", () => {
     const view = render(
       <ThemeProvider initialContext="dark">
         <LifeCard
@@ -548,22 +555,22 @@ describe("LifeCard", () => {
       nativeEvent: { layout: { width: 200, height: 340 } },
     })
 
-    // why: turned -90, the content's foot is the card's right edge and its head the left.
-    expect(view.getByTestId("commander-strip-seat-1")).toHaveStyle({
-      right: 12,
-      top: 12,
-      bottom: 12,
-      justifyContent: "center",
-    })
+    // why: turned -90, the content's foot is the card's right edge, its start the bottom edge.
+    const strip = StyleSheet.flatten(view.getByTestId("commander-strip-seat-1").props.style)
+    expect(strip).toMatchObject({ bottom: 16 })
+    const row = StyleSheet.flatten(view.getByTestId("life-identity-row-seat-1").props.style)
+    expect(row).toMatchObject({ justifyContent: "center" })
+    // why: before the grid measures, its strip sits on the foot row's center line, as the name does.
+    expect(rowMiddle(row)).toBe(strip.right)
     expect(
       StyleSheet.flatten(view.getByTestId("commander-marks-seat-1").props.style),
-    ).toMatchObject({ top: 16, left: 0, right: 0 })
+    ).toMatchObject({ left: 0, right: 0 })
     expect(view.getByTestId("player-mark-sword", { includeHiddenElements: true })).toBeTruthy()
     expect(view.getByTestId("commander-mark-seat-1")).toBeDisabled()
-    const row = view.getByTestId("life-identity-row-seat-1")
-    expect(StyleSheet.flatten(row.props.style)).toMatchObject({ left: 16 })
     expect(
-      within(row).queryByTestId("player-mark-seat-1", { includeHiddenElements: true }),
+      within(view.getByTestId("life-identity-row-seat-1")).queryByTestId("player-mark-seat-1", {
+        includeHiddenElements: true,
+      }),
     ).toBeNull()
     expect(view.getByTestId("player-name-seat-1")).toBeVisible()
   })
