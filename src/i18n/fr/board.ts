@@ -266,7 +266,7 @@ export default {
     summary: "Résumé",
   },
   discardedToast: {
-    message: "Partie abandonnée",
+    message: "Partie écartée",
   },
   standingToast: {
     wins: "Victoire : {{name}}",
@@ -287,7 +287,7 @@ export default {
     player: "{{name}}, {{value}}",
     playerWinner: "{{name}}, {{value}}, victoire",
     draw: "Égalité",
-    discard: "Abandonner",
+    discard: "Écarter",
     finish: "Terminer la partie",
     keepPlaying: "Continuer à jouer",
   },

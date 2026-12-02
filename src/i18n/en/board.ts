@@ -321,6 +321,7 @@ const board = {
   },
   discardedToast: {
     // Shown after a game is set aside without a result, next to an Undo button, until the next game is played. The game stays in History as unfinished. Never "dropped", which means leaving an event.
+    // fr: Use "écarter", as on the Discard button.
     message: "Game discarded",
   },
   standingToast: {
@@ -348,6 +349,7 @@ const board = {
     playerWinner: "{{name}}, {{value}}, winner",
     draw: "Draw",
     // Sets this local game aside with no winner recorded. It shows in History as unfinished and can be undone. Not a concession, and never "drop", which means leaving an event.
+    // fr: Use "Écarter". "Abandonner" means conceding, "Annuler" is Undo, "Défausser" is discarding a card.
     discard: "Discard",
     // Records the chosen winner or draw and ends this local game.
     finish: "Finish game",
