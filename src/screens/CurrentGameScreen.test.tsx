@@ -7,6 +7,7 @@ import { act, fireEvent, render, waitFor, within } from "@testing-library/react-
 import { applyLocalTableAction, createLocalGame } from "@/features/game/domain"
 import { LOCAL_KEYS, LocalGameRepository } from "@/features/game/localPersistence"
 import type { LocalGame } from "@/features/game/types"
+import { WHO_MS } from "@/features/game/useCommanderWho"
 import type { DeckChoice } from "@/features/stats/deckChoices"
 import { ThemeProvider } from "@/theme/context"
 import * as crashReporting from "@/utils/crashReporting"
@@ -1251,19 +1252,32 @@ describe("CurrentGameScreen", () => {
       expect(view.getByLabelText("Seat 2, Grace, 3 from Ada")).toBeTruthy()
     })
 
-    it("marks 21 from one commander as eliminated and leaves the game running", () => {
-      const view = renderGame()
-      for (let press = 0; press < 21; press += 1)
-        fireEvent.press(view.getByTestId("life-seat-2--1"))
-      fireEvent.press(view.getByTestId("commander-mark-seat-1"))
+    it("marks 21 from one commander as eliminated, lets + correct it while asking, then locks", () => {
+      jest.useFakeTimers()
+      try {
+        const view = renderGame()
+        for (let press = 0; press < 21; press += 1)
+          fireEvent.press(view.getByTestId("life-seat-2--1"))
+        fireEvent.press(view.getByTestId("commander-mark-seat-1"))
 
-      expect(
-        view.getByTestId("life-eliminated-seat-2", { includeHiddenElements: true }),
-      ).toBeTruthy()
-      expect(view.queryByTestId("life-eliminated-seat-3")).toBeNull()
-      expect(view.getByTestId("game-board")).toBeTruthy()
-      fireEvent.press(view.getByTestId("life-seat-2--1"))
-      expect(life(view, 2)).toBe("19")
+        expect(
+          view.getByTestId("life-eliminated-seat-2", { includeHiddenElements: true }),
+        ).toBeTruthy()
+        expect(view.queryByTestId("life-eliminated-seat-3")).toBeNull()
+        expect(view.getByTestId("game-board")).toBeTruthy()
+
+        fireEvent.press(view.getByTestId("life-seat-2-1"))
+        expect(life(view, 2)).toBe("20")
+        expect(view.getByLabelText("Seat 2, Grace, 20 from Ada")).toBeTruthy()
+        fireEvent.press(view.getByTestId("life-seat-2--1"))
+        expect(life(view, 2)).toBe("19")
+
+        act(() => jest.advanceTimersByTime(WHO_MS))
+        fireEvent.press(view.getByTestId("life-seat-2--1"))
+        expect(life(view, 2)).toBe("19")
+      } finally {
+        jest.useRealTimers()
+      }
     })
   })
 })

@@ -101,6 +101,8 @@ export type LifeCardCommanderDamage = {
   lethal: number
   /** why: set while another seat's − waits to be told whose commander dealt it. */
   who?: LifeCardWho
+  /** why: this seat's own − is the one waiting. */
+  asking?: boolean
   /** why: names a seat's partners from its deck when this device can read it. */
   deck?: SeatDeck
   /** why: tapping the seat's grid opens its commander damage table, which the board draws over the seat with Close on the grid. */
@@ -203,7 +205,8 @@ export const LifeCard = memo(function LifeCard({
   const reducedMotion = useReducedMotion()
   const cornerSlide = useCornerSlide()
   const lifeFadeDuration = motionDuration(reducedMotion, CONTROLS_FADE_MS)
-  const locked = !!out && out.cause !== "life"
+  // why: a seat whose labeled hit is still waiting keeps + and −, so a hit that reached lethal can still be corrected.
+  const locked = !!out && out.cause !== "life" && !commanderDamage?.asking
   const frozen = disabled || locked
   const contentRotationStyle: TextStyle | undefined = contentRotation
     ? { transform: [{ rotate: `${contentRotation}deg` }] }

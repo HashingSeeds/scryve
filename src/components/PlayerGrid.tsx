@@ -604,6 +604,7 @@ export function PlayerGrid({
                 split: teams ? {} : partnerTotals(firstIncoming, partnerIncoming),
                 lethal: commanderDamage.lethal,
                 who: teams ? undefined : whoFor(player),
+                asking: asking?.to === player.id,
                 deck: getSeatDeck?.(player),
                 onOpenTable: stable(`table:${player.id}`, (grid: TablePoint) =>
                   setOpenTable({ playerId: player.id, grid }),
