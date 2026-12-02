@@ -6,7 +6,7 @@ import { translate } from "@/i18n/translate"
 import { accessibleForeground } from "@/utils/colorContrast"
 
 import { flingKey } from "./CommanderFling"
-import { isAsking, WakingMark, type LifeCardWho } from "./CommanderMarks"
+import { isAwake, WakingMark, type LifeCardWho } from "./CommanderMarks"
 import { contentFrame, CounterChips, DICE_ONLY_SEAT, type SeatTable } from "./CounterChips"
 import type { SeatDiceBag } from "./DiceSeatOverlay"
 import { menuCornerStep, MenuPentagonContext, pentagonReach } from "./menuPentagon"
@@ -182,7 +182,7 @@ function TeamName({
               <WakingMark
                 testID={`commander-mark-seat-${head.seatNumber}`}
                 tappable={!!who}
-                asking={isAsking(who)}
+                asking={isAwake(who)}
                 selected={!!who?.chosen}
                 accessibilityLabel={translate("board:commander.assignFrom", { identity })}
                 ink={accessibleForeground(head.color)}

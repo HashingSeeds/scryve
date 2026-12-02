@@ -25,19 +25,26 @@ import { seatMarkArt } from "./SeatIdentity"
 import { Text } from "./Text"
 import { shapeForSeat, type PlayerMarkShape } from "../../convex/lib/appearance"
 
-/** why: set on every opponent's mark while a − waits to be told whose commander dealt it. */
+/** why: set on every mark that can say whose commander dealt a −, before the − or after it. */
 export type LifeCardWho = {
-  /** why: the commander this seat holds the waiting hit with; absent when it isn't this seat's. */
-  chosen?: { commander: CommanderSlot }
-  /** why: another seat holds the hit; this mark stays tappable to move it here. */
+  /** why: the commander this seat holds the waiting hit or the arm with; absent when it isn't this seat's. `armed` when its mark was tapped before the −, so the − taps after it land as its damage. */
+  chosen?: { commander: CommanderSlot; armed: boolean }
+  /** why: another seat holds the hit or the arm; this mark stays tappable to move it here. */
   elsewhere: boolean
+  /** why: nothing waits; a tap arms this seat. */
+  idle: boolean
   singleCommander: boolean
   onPress: (commander: CommanderSlot) => void
 }
 
 /** why: marks grow and pulse while a − waits for a seat; once any seat takes it they all settle, still tappable to move the hit until the wait ends. */
 export function isAsking(who: LifeCardWho | undefined) {
-  return !!who && !who.chosen && !who.elsewhere
+  return !!who && !who.chosen && !who.elsewhere && !who.idle
+}
+
+/** why: an armed mark stays grown and pulsing, like a mark that is asked, for as long as its − taps count as its damage. */
+export function isAwake(who: LifeCardWho | undefined, commander?: CommanderSlot) {
+  return isAsking(who) || (!!who?.chosen?.armed && who.chosen.commander === commander)
 }
 
 const WAKE_SCALE = 1.3
@@ -79,7 +86,7 @@ export function CommanderMarks({
 }) {
   const art = seatMarkArt(shape ?? shapeForSeat(seatNumber), compact)
   const asking = isAsking(who)
-  const split = !!who && !who.singleCommander && names.length === 2
+  const split = !!who && !who.idle && !who.singleCommander && names.length === 2
   const offer = asking && !who?.singleCommander && names.length === 0
   const slots: readonly CommanderSlot[] = split ? [undefined, PARTNER_COMMANDER] : [undefined]
   // why: the partner sits a small gap past the grown mark's end, centered on it, so it stays clear of the life total.
@@ -117,7 +124,7 @@ export function CommanderMarks({
             <WakingMark
               testID={`commander-mark-seat-${seatNumber}${commander ? "-partner" : ""}`}
               tappable={!!who}
-              asking={asking}
+              asking={isAwake(who, commander)}
               selected={!!who?.chosen && who.chosen.commander === commander}
               label={name}
               labelSide={index === 0 && split ? "start" : "end"}

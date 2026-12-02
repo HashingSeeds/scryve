@@ -7,27 +7,58 @@ export type CommanderDamagePort = {
   commit: (from: PlayerId, changes: readonly CommanderChange[]) => void
 }
 
+export type Label = { from: PlayerId; commander: CommanderSlot }
+
 /** why: after a − the board asks whose commander dealt it. `to` takes the commander damage; `life` is the seat whose total moved, which differs on a 2HG zone. */
 export type Who = {
   to: PlayerId
   life: PlayerId
   amount: number
-  label?: { from: PlayerId; commander: CommanderSlot }
+  label?: Label
 }
+
+/** why: `armed` is an attacker whose mark was tapped before any −, so each − after it on a seat it can hit lands as its commander damage. */
+export type WhoState = { who?: Who; armed?: Label }
 
 export type WhoWrite =
   | { kind: "life"; playerId: PlayerId; delta: number }
   | { kind: "commander"; from: PlayerId; changes: readonly CommanderChange[] }
 
 export type WhoAction =
-  | { type: "life"; to: PlayerId; life: PlayerId; delta: number }
+  /** why: `hits` says whether an attacker may label this seat's change, for when one is armed. */
+  | { type: "life"; to: PlayerId; life: PlayerId; delta: number; hits: (from: PlayerId) => boolean }
   | { type: "mark"; from: PlayerId; commander: CommanderSlot }
 
-/** why: every commander damage write also moves life, so labeling a plain − gives that life back and lands it again as commander damage, and relabeling moves the damage between commanders with life netting out. */
+/** why: a mark tapped with nothing waiting arms its attacker; tapped again it disarms, and another mark takes the arm and the hit it labeled. While armed, a − on a new seat it can hit lands straight away as its damage. */
 export function reduceWho(
-  who: Who | undefined,
+  { who, armed }: WhoState,
   action: WhoAction,
-): { who: Who | undefined; writes: WhoWrite[] } {
+): { state: WhoState; writes: WhoWrite[] } {
+  if (action.type === "life") {
+    const { to, life, delta } = action
+    if (armed && delta < 0 && who?.to !== to && action.hits(armed.from))
+      return {
+        state: { armed, who: { to, life, amount: -delta, label: armed } },
+        writes: [
+          { kind: "commander", from: armed.from, changes: [hit(to, armed.commander, -delta)] },
+        ],
+      }
+    const step = reduceHit(who, action)
+    return { state: { armed, who: step.who }, writes: step.writes }
+  }
+  const { from, commander } = action
+  if (armed) {
+    if (armed.from === from && armed.commander === commander) return { state: {}, writes: [] }
+    const step = who?.label && who.to !== from ? reduceHit(who, action) : { writes: [] }
+    return { state: { armed: { from, commander }, who: step.who }, writes: step.writes }
+  }
+  if (!who) return { state: { armed: { from, commander } }, writes: [] }
+  const step = reduceHit(who, action)
+  return { state: { who: step.who }, writes: step.writes }
+}
+
+/** why: every commander damage write also moves life, so labeling a plain − gives that life back and lands it again as commander damage, and relabeling moves the damage between commanders with life netting out. */
+function reduceHit(who: Who | undefined, action: WhoAction): { who?: Who; writes: WhoWrite[] } {
   if (action.type === "life") {
     const { to, life, delta } = action
     if (who?.to !== to)

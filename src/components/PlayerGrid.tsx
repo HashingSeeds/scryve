@@ -458,20 +458,29 @@ export function PlayerGrid({
     : null
   const commanderWho = useCommanderWho(onChange, commanderDamage?.commit)
   const asking = commanderDamage ? commanderWho.who : undefined
+  const armed = commanderDamage ? commanderWho.armed : undefined
   const teamOf = (id: PlayerId) =>
     teamIndexes.find((members) => members.some((member) => players[member]?.id === id))
-  /** why: while a − waits, every opponent who could have dealt it wakes. A connected game writes the hit for the attacker or the defender, either head on a 2HG team, so a seat wakes only when this device holds one of them. */
-  function whoFor(attacker: GamePlayer): LifeCardWho | undefined {
-    if (!asking || !commanderDamage) return undefined
-    if (attacker.id === asking.to || attacker.id === asking.life) return undefined
-    if (teams && teamOf(attacker.id) === teamOf(asking.to)) return undefined
-    if (outState && outReason(outState, attacker.id)) return undefined
+  /** why: whether `from` can have dealt a change to `to`, whose total is `life`. A connected game writes the hit for the attacker or the defender, either head on a 2HG team, so it counts only when this device holds one of them. */
+  function canHit(from: PlayerId, to: PlayerId, life: PlayerId) {
+    if (!commanderDamage || from === to || from === life) return false
+    if (teams && teamOf(from) === teamOf(to)) return false
+    if (outState && outReason(outState, from)) return false
     const { canLabel } = commanderDamage
-    if (canLabel && ![attacker.id, asking.to, asking.life].some(canLabel)) return undefined
-    const label = asking.label
+    return !canLabel || [from, to, life].some(canLabel)
+  }
+  /** why: while a − waits, every opponent who could have dealt it wakes. With nothing waiting, every mark can be tapped to arm its seat first. */
+  function whoFor(attacker: GamePlayer): LifeCardWho | undefined {
+    if (!commanderDamage) return undefined
+    if (asking && !canHit(attacker.id, asking.to, asking.life)) return undefined
+    if (!asking && outState && outReason(outState, attacker.id)) return undefined
+    const label = asking?.label ?? armed
     return {
-      ...(label?.from === attacker.id ? { chosen: { commander: label.commander } } : {}),
+      ...(label?.from === attacker.id
+        ? { chosen: { commander: label.commander, armed: armed?.from === attacker.id } }
+        : {}),
       elsewhere: !!label && label.from !== attacker.id,
+      idle: !asking && !armed,
       singleCommander: !!commanderDamage.singleCommander || !!teams,
       onPress: stable(`who:${attacker.id}`, (commander: CommanderSlot) =>
         commanderWho.dispatch({ type: "mark", from: attacker.id, commander }),
@@ -651,7 +660,13 @@ export function PlayerGrid({
         onPlayStart={onPlayStart && stable("playStart", onPlayStart)}
         onChange={stable(`change:${player.id}`, (delta: LifeDelta) =>
           commanderDamage
-            ? commanderWho.dispatch({ type: "life", to: player.id, life: actor.id, delta })
+            ? commanderWho.dispatch({
+                type: "life",
+                to: player.id,
+                life: actor.id,
+                delta,
+                hits: (from) => canHit(from, player.id, actor.id),
+              })
             : onChange(actor.id, delta),
         )}
         style={place.style}
