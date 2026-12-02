@@ -103,55 +103,55 @@ export function CommanderMarks({
       {slots.map((commander, index) => {
         const name = split ? (names[index] ?? fallback(commander)) : undefined
         return (
-          <WakingMark
-            key={index}
-            testID={`commander-mark-seat-${seatNumber}${commander ? "-partner" : ""}`}
-            tappable={!!who}
-            asking={asking}
-            selected={!!who?.chosen && who.chosen.commander === commander}
-            label={name}
-            labelSide={index === 0 && split ? "start" : "end"}
-            accessibilityLabel={translate("board:commander.assignFrom", {
-              identity: name ?? playerName,
-            })}
-            ink={ink}
-            anchorKey={
-              playerId && (split ? flingKey.mark(playerId, !!commander) : flingKey.seat(playerId))
-            }
-            behind={
-              offer ? (
-                <Animated.View
-                  entering={ZoomIn.duration(WAKE_MS)}
-                  exiting={FadeOut.duration(WAKE_MS)}
-                  // why: it sits a small gap past the grown mark's end, centered on it, so it stays clear of the life total; its size and fade make it the lesser choice.
-                  style={[
-                    $offer,
-                    {
-                      left: art.width * (WAKE_SCALE / 2 + OFFER_SCALE / 2) + OFFER_GAP,
-                      width: art.width,
-                      height: art.height,
-                    },
-                  ]}
+          // why: the partner is the mark's sibling, not its child, since the mark's native button drops touches outside its own bounds.
+          <View key={index} pointerEvents="box-none">
+            {offer ? (
+              <Animated.View
+                entering={ZoomIn.duration(WAKE_MS)}
+                exiting={FadeOut.duration(WAKE_MS)}
+                // why: it sits a small gap past the grown mark's end, centered on it, so it stays clear of the life total; its size and fade make it the lesser choice.
+                style={[
+                  $offer,
+                  {
+                    left: art.width * (WAKE_SCALE / 2 + OFFER_SCALE / 2) + OFFER_GAP,
+                    width: art.width,
+                    height: art.height,
+                  },
+                ]}
+              >
+                <BoardPressable
+                  testID={`commander-mark-seat-${seatNumber}-partner`}
+                  accessibilityRole="button"
+                  accessibilityLabel={translate("board:commander.assignFrom", {
+                    identity: fallback(PARTNER_COMMANDER),
+                  })}
+                  hitSlop={10}
+                  style={$offerMark}
+                  onPress={() => who?.onPress(PARTNER_COMMANDER)}
                 >
-                  <BoardPressable
-                    testID={`commander-mark-seat-${seatNumber}-partner`}
-                    accessibilityRole="button"
-                    accessibilityLabel={translate("board:commander.assignFrom", {
-                      identity: fallback(PARTNER_COMMANDER),
-                    })}
-                    hitSlop={10}
-                    style={$offerMark}
-                    onPress={() => who?.onPress(PARTNER_COMMANDER)}
-                  >
-                    {mark()}
-                  </BoardPressable>
-                </Animated.View>
-              ) : null
-            }
-            onPress={() => who?.onPress(commander)}
-          >
-            {mark()}
-          </WakingMark>
+                  {mark()}
+                </BoardPressable>
+              </Animated.View>
+            ) : null}
+            <WakingMark
+              testID={`commander-mark-seat-${seatNumber}${commander ? "-partner" : ""}`}
+              tappable={!!who}
+              asking={asking}
+              selected={!!who?.chosen && who.chosen.commander === commander}
+              label={name}
+              labelSide={index === 0 && split ? "start" : "end"}
+              accessibilityLabel={translate("board:commander.assignFrom", {
+                identity: name ?? playerName,
+              })}
+              ink={ink}
+              anchorKey={
+                playerId && (split ? flingKey.mark(playerId, !!commander) : flingKey.seat(playerId))
+              }
+              onPress={() => who?.onPress(commander)}
+            >
+              {mark()}
+            </WakingMark>
+          </View>
         )
       })}
     </View>
@@ -169,7 +169,6 @@ export function WakingMark({
   accessibilityLabel,
   ink,
   anchorKey,
-  behind,
   onPress,
   children,
 }: {
@@ -183,8 +182,6 @@ export function WakingMark({
   ink: string
   /** why: the `flingKey` this mark throws its inset sword from. */
   anchorKey?: string
-  /** why: drawn behind the mark, as the partner a seat with unknown partners offers. */
-  behind?: ReactNode
   onPress: () => void
   children: ReactNode
 }) {
@@ -245,7 +242,6 @@ export function WakingMark({
       onPress={onPress}
       style={$mark}
     >
-      {behind}
       <Animated.View
         ref={anchorKey ? anchors?.(flingKey.pivot(anchorKey)) : undefined}
         style={markStyle}
