@@ -1021,8 +1021,6 @@ describe("ConnectedBoardScreen", () => {
     const ownedAddOne = screen.getByTestId("life-seat-2-1")
     expect(ownedAddOne.props.accessibilityState.disabled).toBe(true)
     expect(screen.queryByTestId("life-seat-1-1")).toBeNull()
-    fireEvent.press(ownedAddOne)
-    expect(mockChangeLife).not.toHaveBeenCalled()
     reviewSyncIssues()
     expect(
       screen.getByText("This game hasn't started yet, so the board is read-only."),

@@ -249,7 +249,14 @@ it("tags events with the build environment and running update's commit, and stil
 
 it("allowlists completion entry points without adding them to game starts", () => {
   const { analyticsProperties }: typeof import("./analytics") = require("./analytics")
-  for (const end_source of ["game_menu", "new_game_prompt", "stale_game_prompt", "unknown"])
+  for (const end_source of [
+    "game_menu",
+    "new_game_prompt",
+    "stale_game_prompt",
+    "standing_toast",
+    "event_match",
+    "unknown",
+  ])
     expect(analyticsProperties("game_completed", { end_source })).toEqual(
       expect.objectContaining({ end_source }),
     )

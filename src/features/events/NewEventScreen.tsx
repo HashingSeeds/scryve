@@ -10,8 +10,15 @@ import { TextField } from "@/components/TextField"
 import { Switch } from "@/components/Toggle/Switch"
 import { ValueField } from "@/components/ValueField"
 import type { CloudAccess } from "@/features/auth/CloudScreen"
-import { playFormatOptions, playSystemFormat } from "@/features/game/playSystems"
+import {
+  gameName as systemName,
+  isPlaySystemId,
+  NO_PLAY_SYSTEM,
+  playFormatOptions,
+  playSystemFormat,
+} from "@/features/game/playSystems"
 import { defaultRoundClockMinutes } from "@/features/game/roundClock"
+import { VISIBLE_SYSTEM_IDS } from "@/features/game/systemVisibility"
 import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
 
@@ -25,13 +32,14 @@ import {
 } from "../../../convex/lib/events/model"
 import { isCommanderFormat } from "../../../convex/lib/gameRules"
 import { MATCH_BEST_OF, type MatchBestOf } from "../../../convex/lib/matchResults"
+import { MAX_GAME_NAME_LENGTH } from "../../../convex/lib/policy"
 
-const EVENT_SYSTEM = "mtg" as const
 const DEFAULT_ROUNDS = 3
 
 export interface NewEventInput {
   name: string
-  system: typeof EVENT_SYSTEM
+  system: string
+  gameName?: string
   format: string
   structure: EventStructure
   bestOf: MatchBestOf
@@ -42,30 +50,43 @@ export interface NewEventInput {
 
 export function NewEventScreen({
   access,
+  nearby = false,
   onBack,
   onCreate,
 }: {
   access: CloudAccess
+  nearby?: boolean
   onBack: () => void
   onCreate: (input: NewEventInput) => Promise<void>
 }) {
   const { themed } = useAppTheme()
   const [name, setName] = useState("")
-  const [format, setFormat] = useState(() => playSystemFormat(EVENT_SYSTEM))
+  const [system, setSystem] = useState<string>("mtg")
+  const knownSystem = isPlaySystemId(system) ? system : undefined
+  const [gameName, setGameName] = useState("")
+  const [format, setFormat] = useState(() => playSystemFormat("mtg"))
   const [structure, setStructure] = useState<EventStructure>("swiss")
+  const structures = nearby ? EVENT_STRUCTURES.filter((id) => id !== "open") : EVENT_STRUCTURES
   const [chosenBestOf, setBestOf] = useState<MatchBestOf>(3)
-  const bestOf = structure === "pods" ? 1 : chosenBestOf
+  const bestOf = structure === "swiss" ? chosenBestOf : 1
   const [plannedRounds, setPlannedRounds] = useState(DEFAULT_ROUNDS)
   const [chosenMinutes, setMinutes] = useState<number>()
-  const roundMinutes = chosenMinutes ?? defaultRoundClockMinutes(EVENT_SYSTEM, bestOf)
+  const roundMinutes = chosenMinutes ?? defaultRoundClockMinutes(knownSystem, bestOf)
   const [joinAsPlayer, setJoinAsPlayer] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
+  const named = name.trim() && (knownSystem || gameName.trim())
 
-  function chooseFormat(id?: string) {
+  function chooseSystem(id?: string) {
+    if (!id) return
+    setSystem(id)
+    if (isPlaySystemId(id)) chooseFormat(id, playSystemFormat(id))
+  }
+
+  function chooseFormat(game: string, id?: string) {
     if (!id) return
     setFormat(id)
-    setStructure(isCommanderFormat(EVENT_SYSTEM, id) ? "pods" : "swiss")
+    if (structure !== "open") setStructure(isCommanderFormat(game, id) ? "pods" : "swiss")
   }
 
   async function create() {
@@ -74,8 +95,9 @@ export function NewEventScreen({
     try {
       await onCreate({
         name: name.trim(),
-        system: EVENT_SYSTEM,
-        format,
+        ...(knownSystem
+          ? { system: knownSystem, format }
+          : { system: NO_PLAY_SYSTEM, gameName: gameName.trim(), format: "" }),
         structure,
         bestOf,
         plannedRounds,
@@ -99,7 +121,7 @@ export function NewEventScreen({
           <Button
             testID="create-event-button"
             preset="primary"
-            disabled={busy || !name.trim()}
+            disabled={busy || !named}
             text={translate(busy ? "events:create.creating" : "events:create.create")}
             onPress={() => void create()}
           />
@@ -114,25 +136,49 @@ export function NewEventScreen({
         maxLength={48}
         onChangeText={setName}
       />
-      <SelectField
-        testID="event-format"
-        label={translate("events:create.format")}
-        field="format"
-        value={format}
-        options={playFormatOptions(EVENT_SYSTEM)}
-        onSelect={chooseFormat}
-      />
+      {nearby ? null : (
+        <SelectField
+          testID="event-game"
+          label={translate("events:create.game")}
+          field="system"
+          value={system}
+          options={[
+            ...VISIBLE_SYSTEM_IDS.map((id) => ({ id, label: systemName(id) })),
+            { id: NO_PLAY_SYSTEM, label: translate("events:create.otherGame") },
+          ]}
+          onSelect={chooseSystem}
+        />
+      )}
+      {knownSystem ? (
+        <SelectField
+          testID="event-format"
+          label={translate("events:create.format")}
+          field="format"
+          value={format}
+          options={playFormatOptions(knownSystem)}
+          onSelect={(id) => chooseFormat(knownSystem, id)}
+        />
+      ) : (
+        <TextField
+          testID="event-game-name-input"
+          labelTx="events:create.gameName"
+          placeholder={translate("events:create.gameNamePlaceholder")}
+          value={gameName}
+          maxLength={MAX_GAME_NAME_LENGTH}
+          onChangeText={setGameName}
+        />
+      )}
       <View style={themed($section)}>
         <Text preset="formLabel" size="xs" tx="events:create.structure" />
         <SegmentedControl
           testID="event-structure"
           accessibilityLabel={translate("events:create.structure")}
-          segments={EVENT_STRUCTURES.map((id) => ({
+          segments={structures.map((id) => ({
             id,
             label: translate(`events:structure.${id}`),
           }))}
           selectedId={structure}
-          onSelect={(id) => setStructure(EVENT_STRUCTURES.find((value) => value === id) ?? "swiss")}
+          onSelect={(id) => setStructure(structures.find((value) => value === id) ?? "swiss")}
         />
       </View>
       {structure === "swiss" ? (
@@ -150,23 +196,27 @@ export function NewEventScreen({
           />
         </View>
       ) : null}
-      <ValueField
-        testID="event-rounds"
-        label={translate("events:create.rounds")}
-        value={plannedRounds}
-        min={1}
-        max={MAX_EVENT_ROUNDS}
-        onChange={setPlannedRounds}
-      />
-      <ValueField
-        testID="event-round-minutes"
-        label={translate("events:create.roundMinutes")}
-        value={roundMinutes}
-        min={MIN_ROUND_MINUTES}
-        max={MAX_ROUND_MINUTES}
-        step={5}
-        onChange={setMinutes}
-      />
+      {structure === "open" ? null : (
+        <>
+          <ValueField
+            testID="event-rounds"
+            label={translate("events:create.rounds")}
+            value={plannedRounds}
+            min={1}
+            max={MAX_EVENT_ROUNDS}
+            onChange={setPlannedRounds}
+          />
+          <ValueField
+            testID="event-round-minutes"
+            label={translate("events:create.roundMinutes")}
+            value={roundMinutes}
+            min={MIN_ROUND_MINUTES}
+            max={MAX_ROUND_MINUTES}
+            step={5}
+            onChange={setMinutes}
+          />
+        </>
+      )}
       <Switch
         testID="event-playing-switch"
         labelTx="events:create.playing"

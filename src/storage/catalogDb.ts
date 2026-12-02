@@ -5,7 +5,7 @@ import type { CatalogDb, CatalogPrice, CatalogPrinting } from "./catalogDbTypes"
 import type { LocalCard } from "../../convex/lib/localCards"
 
 const CATALOG_DB_NAME = "scryve-catalog.db"
-const SCHEMA_VERSION = 5
+const SCHEMA_VERSION = 6
 const ASYNC_IMPORT_BATCH_SIZE = 2000
 const PRINTING_MULTI_INSERT_ROWS = 70
 const PRICE_MULTI_INSERT_ROWS = 110
@@ -49,6 +49,7 @@ function openCatalogNativeDb(): SQLiteDatabase {
           tcgplayer_id INTEGER,
           image_url TEXT,
           small_image_url TEXT,
+          artist TEXT,
           PRIMARY KEY (game, printing_id)
         );
         CREATE INDEX IF NOT EXISTS idx_printings_set_num
@@ -104,7 +105,8 @@ function openCatalogNativeDb(): SQLiteDatabase {
           finishes TEXT NOT NULL,
           tcgplayer_id INTEGER,
           image_url TEXT,
-          small_image_url TEXT
+          small_image_url TEXT,
+          artist TEXT
         );
         CREATE TABLE prices_staging (
           game TEXT NOT NULL,
@@ -117,6 +119,9 @@ function openCatalogNativeDb(): SQLiteDatabase {
           updated_at TEXT NOT NULL
         );
       `)
+      const printingColumns = db.getAllSync<{ name: string }>("PRAGMA table_info(printings)")
+      if (!printingColumns.some((column) => column.name === "artist"))
+        db.execSync("ALTER TABLE printings ADD COLUMN artist TEXT")
       db.execSync(`PRAGMA user_version = ${SCHEMA_VERSION}`)
     })
   }
@@ -138,6 +143,7 @@ interface RawPrintingRow {
   tcgplayer_id: number | null
   image_url: string | null
   small_image_url: string | null
+  artist: string | null
 }
 
 interface RawPriceRow {
@@ -171,6 +177,7 @@ function hydratePrinting(row: RawPrintingRow): CatalogPrinting {
     ...(row.tcgplayer_id !== null ? { tcgplayerId: row.tcgplayer_id } : {}),
     ...(row.image_url ? { imageUrl: row.image_url } : {}),
     ...(row.small_image_url ? { smallImageUrl: row.small_image_url } : {}),
+    ...(row.artist ? { artist: row.artist } : {}),
   }
 }
 
@@ -220,8 +227,8 @@ const nativeCatalogDb: CatalogDb = {
         db.runSync(
           `INSERT OR REPLACE INTO printings (
             game, printing_id, card_id, name, name_normalized, set_code, set_name,
-            collector_number, rarity, finishes, tcgplayer_id, image_url, small_image_url
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            collector_number, rarity, finishes, tcgplayer_id, image_url, small_image_url, artist
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
             row.game,
             row.printingId,
@@ -236,6 +243,7 @@ const nativeCatalogDb: CatalogDb = {
             row.tcgplayerId ?? null,
             row.imageUrl ?? null,
             row.smallImageUrl ?? null,
+            row.artist ?? null,
           ],
         )
       }
@@ -278,7 +286,7 @@ const nativeCatalogDb: CatalogDb = {
       await db.withTransactionAsync(async () => {
         for (let i = 0; i < chunk.length; i += PRINTING_MULTI_INSERT_ROWS) {
           const slice = chunk.slice(i, i + PRINTING_MULTI_INSERT_ROWS)
-          const placeholders = slice.map(() => "(?,?,?,?,?,?,?,?,?,?,?,?,?)").join(",")
+          const placeholders = slice.map(() => "(?,?,?,?,?,?,?,?,?,?,?,?,?,?)").join(",")
           const params: (string | number | null)[] = []
           for (const row of slice) {
             params.push(
@@ -295,12 +303,13 @@ const nativeCatalogDb: CatalogDb = {
               row.tcgplayerId ?? null,
               row.imageUrl ?? null,
               row.smallImageUrl ?? null,
+              row.artist ?? null,
             )
           }
           await db.runAsync(
             `INSERT INTO printings_staging (
               game, printing_id, card_id, name, name_normalized, set_code, set_name,
-              collector_number, rarity, finishes, tcgplayer_id, image_url, small_image_url
+              collector_number, rarity, finishes, tcgplayer_id, image_url, small_image_url, artist
             ) VALUES ${placeholders}`,
             params,
           )

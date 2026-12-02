@@ -23,6 +23,7 @@ import { useSheetPresence } from "@/components/useSheetPresence"
 import { ConvexQueryBoundary } from "@/features/async/ConvexQueryBoundary"
 import type { CloudAccess } from "@/features/auth/CloudScreen"
 import { readPublicCloudConfig } from "@/features/auth/config"
+import { deleteBinderKeepingCards } from "@/features/collection/collectionStore"
 import { loadCardDetails, prefetchCardDetails } from "@/features/decks/cardDetailsCache"
 import { countCardChanges } from "@/features/decks/deckBuild"
 import { cardDetailsKey, cardSection, printingKey, type DeckCard } from "@/features/decks/deckCards"
@@ -73,6 +74,8 @@ import { shareUrl } from "@/features/decks/shareLinks"
 import { SideboardSwapSheet } from "@/features/decks/SideboardSwapSheet"
 import { useCardDetails } from "@/features/decks/useCardDetails"
 import { useChangePrinting } from "@/features/decks/useChangePrinting"
+import { useFinishCurrentGame } from "@/features/game/FinishCurrentGame"
+import { openSetupWithDeck } from "@/features/game/gameSetup"
 import { LocalGameRepository } from "@/features/game/localPersistence"
 import { formatName, gameName, localizedDeckSections } from "@/features/game/playSystems"
 import type { LocalGame } from "@/features/game/types"
@@ -363,6 +366,7 @@ function DeckDetailContent({
   const { matchVersionId } = view
   const [activeGame, setActiveGame] = useState<LocalGame | null>(null)
   useFocusEffect(useCallback(() => setActiveGame(new LocalGameRepository().loadActiveGame()), []))
+  const finishCurrent = useFinishCurrentGame({ ownerId: access?.ownerId, gamesOnly: true })
   const brought = activeGame?.account
   const bringsThisDeck =
     brought !== undefined &&
@@ -981,6 +985,7 @@ function DeckDetailContent({
       try {
         setError(undefined)
         metadataWrites.remove(deckId)
+        if (statsDeckKey) deleteBinderKeepingCards(statsDeckKey)
         setDialog("none")
         onBack()
       } catch (cause) {
@@ -990,6 +995,7 @@ function DeckDetailContent({
     }
     await run(async () => {
       await archiveDeck({ deckId: deckId as Id<"decks"> })
+      if (statsDeckKey) deleteBinderKeepingCards(statsDeckKey)
       setDialog("none")
       onBack()
     }, translate("decks:detail.deleteFailed"))
@@ -1036,6 +1042,7 @@ function DeckDetailContent({
         mode={mode}
         onModeChange={changeMode}
         name={deck.name}
+        deckKey={statsDeckKey}
         game={deck.game}
         format={deck.format}
         cards={cards}
@@ -1117,7 +1124,8 @@ function DeckDetailContent({
         onStartGame={
           knownDeleted
             ? undefined
-            : () => router.push({ pathname: "/game/new", params: { deckId } })
+            : () =>
+                finishCurrent.finishCurrentThen((previous) => openSetupWithDeck(deckId, previous))
         }
         onAddMatch={
           onAddMatch && playVersionId ? () => onAddMatch(playVersionId, deck.name) : undefined
@@ -1608,6 +1616,7 @@ function DeckDetailContent({
           </View>
         </DialogCard>
       ) : null}
+      {finishCurrent.sheet}
     </Screen>
   )
 }

@@ -2,7 +2,7 @@ import { defineSchema, defineTable } from "convex/server"
 import { v } from "convex/values"
 
 import { syncedDeckValidator, syncedVersionValidator } from "./lib/deckSync"
-import { eventClock, eventPoints, eventTableResult } from "./lib/events/validators"
+import { eventClock, eventPoints, eventStructure, eventTableResult } from "./lib/events/validators"
 import { feedbackFix, feedbackKind } from "./lib/feedback"
 import { gameRecapValidator } from "./lib/gameRecap"
 import { lifeEditingValidator } from "./lib/gameRules"
@@ -13,6 +13,7 @@ import {
   freeMulligansValidator,
 } from "./lib/mulligans"
 import { deckLabelValidator, resultOpponentValidator } from "./lib/opponentDecks"
+import { storedSyncRecordValidator } from "./lib/sync"
 import { customCounterValidator, pokemonBoardValidator } from "./lib/table"
 import { modeSetupValidator, tableModesValidator } from "./lib/tableModes"
 import { gameVariantValidator, treacheryRoleValidator } from "./lib/treachery"
@@ -435,6 +436,8 @@ export default defineSchema({
     // why: archivedAt means deleted. The name predates unsynced decks and stays for installed clients.
     archivedAt: v.optional(v.number()),
     unsyncedAt: v.optional(v.number()),
+    // why: the owner's deck head when this deck last changed, so a device pulls only decks past its cursor. Decks unchanged since this field shipped have none.
+    headRevision: v.optional(v.number()),
     createdAt: v.number(),
     updatedAt: v.number(),
   })
@@ -851,6 +854,19 @@ export default defineSchema({
     .index("by_user_and_feature", ["userId", "feature"])
     .index("by_user", ["userId"]),
 
+  // why: one per user. Bumped once per sync write, so devices watch one small doc instead of their records.
+  syncHeads: defineTable({
+    ownerUserId: v.id("users"),
+    revision: v.number(),
+    liveRecords: v.number(),
+    // why: decks count apart from `revision`, so a deck edit doesn't wake collection pulls and free accounts get a head too.
+    deckRevision: v.optional(v.number()),
+  }).index("by_owner", ["ownerUserId"]),
+
+  syncRecords: defineTable(storedSyncRecordValidator)
+    .index("by_owner_and_revision", ["ownerUserId", "revision"])
+    .index("by_owner_and_type_and_id", ["ownerUserId", "type", "id"]),
+
   revenueCatCustomerStates: defineTable({
     appUserId: v.string(),
     enabled: v.boolean(),
@@ -995,8 +1011,9 @@ export default defineSchema({
     code: v.string(),
     name: v.string(),
     system: v.string(),
+    gameName: v.optional(v.string()),
     format: v.string(),
-    structure: v.union(v.literal("swiss"), v.literal("pods")),
+    structure: eventStructure,
     bestOf: v.union(v.literal(1), v.literal(3), v.literal(5)),
     points: eventPoints,
     plannedRounds: v.number(),
@@ -1009,8 +1026,16 @@ export default defineSchema({
     updatedAt: v.number(),
     finishedAt: v.optional(v.number()),
     nearbyId: v.optional(v.string()),
+    slug: v.optional(v.string()),
+    startsAt: v.optional(v.number()),
+    timeZone: v.optional(v.string()),
+    venue: v.optional(v.string()),
+    about: v.optional(v.string()),
+    coverId: v.optional(v.id("_storage")),
   })
     .index("by_code", ["code"])
+    .index("by_slug", ["slug"])
+    .index("by_cover_id", ["coverId"])
     .index("by_owner_user_and_status", ["ownerUserId", "status"])
     .index("by_owner_user_and_nearby_id", ["ownerUserId", "nearbyId"]),
 

@@ -29,6 +29,7 @@ jest.mock("@/features/decks/useSeatDeckCards", () => ({
 const mockCaptureAnalytics = jest.fn()
 jest.mock("@/utils/analytics", () => ({
   captureAnalytics: (...args: unknown[]) => mockCaptureAnalytics(...args),
+  captureGame: jest.fn(),
 }))
 
 const mockDeckSyncState = {
@@ -1581,6 +1582,59 @@ describe("DeckDetailScreen", () => {
         pathname: "/game/new",
         params: { deckId: "deck-1" },
       })
+    })
+
+    it("opens setup with this deck between match games, where setup offers Continue match", () => {
+      const first = createLocalGame({
+        players: [
+          { name: "Ada", color: "#41476E" },
+          { name: "Grace", color: "#39755C" },
+        ],
+        startingLife: 40,
+        match: { bestOf: 3 },
+      })
+      const repository = new LocalGameRepository()
+      const finished = {
+        ...first,
+        status: "finished" as const,
+        finishedAt: Date.now(),
+        result: { kind: "win" as const, winnerPlayerIds: [first.players[1].id] },
+      }
+      repository.archiveGame(finished)
+      repository.saveActiveGame(createNextMatchGame(finished))
+      const view = renderDetail()
+      fireEvent.press(view.getByText("Start a game"))
+      expect(view.queryByText("End current match?")).toBeNull()
+      expect(mockStatsPush).toHaveBeenCalledWith({
+        pathname: "/game/new",
+        params: { deckId: "deck-1" },
+      })
+    })
+
+    it("asks about a game in play first, then opens setup with this deck", () => {
+      const fresh = createLocalGame({
+        players: [
+          { name: "Ada", color: "#41476E" },
+          { name: "Grace", color: "#39755C" },
+        ],
+        startingLife: 40,
+      })
+      const repository = new LocalGameRepository()
+      repository.saveActiveGame({
+        ...fresh,
+        players: fresh.players.map((player, seat) => (seat ? player : { ...player, life: 39 })),
+      })
+      const view = renderDetail()
+      fireEvent.press(view.getByText("Start a game"))
+      expect(view.getByText("Finish current game?")).toBeTruthy()
+      expect(mockStatsPush).not.toHaveBeenCalled()
+
+      fireEvent.press(view.getByTestId("discard-game-button"))
+      expect(mockStatsPush).toHaveBeenCalledWith({
+        pathname: "/game/new",
+        params: { deckId: "deck-1", afterDiscard: "1" },
+      })
+      expect(repository.loadActiveGame()).toBeNull()
     })
   })
 

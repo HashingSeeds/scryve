@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import type { TextStyle } from "react-native"
 import { TouchableOpacity, View } from "react-native"
 
@@ -19,6 +19,8 @@ import type { CloudAccess } from "@/features/auth/CloudScreen"
 import { readPublicCloudConfig } from "@/features/auth/config"
 import { InviteCard } from "@/features/connected/InviteCard"
 import { eventDisplayUrl } from "@/features/eventDisplay/display"
+import { useFinishCurrentGame } from "@/features/game/FinishCurrentGame"
+import type { PreviousGame } from "@/features/game/localSession"
 import { formatList, formatRatio, formatRecord, joinParts } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
@@ -44,6 +46,7 @@ import {
 } from "./eventLogic"
 import type { EventPlayer, EventSource, EventTableView, EventView } from "./eventSource"
 import { ResultDialog } from "./ResultDialog"
+import { resumeEventMatch } from "./startEventMatch"
 import {
   MAX_ROUND_MINUTES,
   MIN_ROUND_MINUTES,
@@ -56,7 +59,7 @@ import { suggestedSwissRounds } from "../../../convex/lib/events/pairing"
 
 const TABS = ["round", "players", "standings"] as const
 type Tab = (typeof TABS)[number]
-type Confirming = "finish" | "remove" | "drop" | "replaceGame"
+type Confirming = "finish" | "remove" | "drop"
 type EventRow =
   | { readonly kind: "table"; readonly table: EventTableView }
   | { readonly kind: "player"; readonly player: EventPlayer }
@@ -103,6 +106,12 @@ function useCommand() {
   return { busy, error, setError, run }
 }
 
+function confirmMessage(confirming: Confirming | undefined, open: boolean) {
+  if (open && confirming === "drop") return translate("events:drop.openMessage")
+  if (open && confirming !== "remove") return translate("events:finish.openMessage")
+  return translate(`events:${confirming ?? "finish"}.message`)
+}
+
 function blockerText(blocker: RoundBlocker) {
   switch (blocker.kind) {
     case "players":
@@ -113,25 +122,33 @@ function blockerText(blocker: RoundBlocker) {
       return translate("events:blocked.maxRounds")
     case "finished":
       return translate("events:status.finished")
+    case "open":
+      return translate("events:structure.open")
   }
 }
 
 export function EventScreen({
   access,
+  ownerId = access?.ownerId,
   source,
   onBack,
   onRemoved,
   onStartMatch,
   notice,
   showStoreScreen = true,
+  onOpenPage,
 }: {
   access?: CloudAccess
+  /** why: nearby events run without cloud access, yet a game finished before their match still belongs to whoever is signed in. */
+  ownerId?: string
   source: EventSource
   onBack: () => void
   onRemoved: () => void
-  onStartMatch?: (view: EventView, table: EventTableView, replace: boolean) => boolean
+  /** why: called once any local game in play has been settled. */
+  onStartMatch?: (view: EventView, table: EventTableView, previous?: PreviousGame) => boolean
   notice?: string
   showStoreScreen?: boolean
+  onOpenPage?: () => void
 }) {
   const { view } = source
   const command = useCommand()
@@ -141,10 +158,31 @@ export function EventScreen({
   const [dialog, setDialog] = useState<"actions" | Confirming>()
   const dialogs = useSheetPresence(dialog, (shown) => shown === "actions")
   const confirming = dialogs.shown === "actions" ? undefined : dialogs.shown
-  const [matchTable, setMatchTable] = useState<EventTableView>()
-  // why: during registration the organizer's work (the join code, guests) is on Players.
+  const {
+    finishCurrentThen,
+    keepPlaying,
+    sheet: finishCurrentSheet,
+  } = useFinishCurrentGame({ ownerId, endSource: "event_match" })
+  // why: the player may answer the question minutes later, so the match starts from the event as it is then (its clock, its table).
+  const liveView = useRef(view)
+  useEffect(() => {
+    liveView.current = view
+  })
+  // why: a result reported while the question is open means that match is over, so the question closes before it settles the local game for it.
+  const [startingTableId, setStartingTableId] = useState<string>()
+  const startingTable = view?.tables.find(({ id }) => id === startingTableId)
+  const tableStillOpen = view?.status === "active" && startingTable?.result === null
+  useEffect(() => {
+    if (!startingTableId || tableStillOpen) return
+    setStartingTableId(undefined)
+    keepPlaying()
+  }, [startingTableId, tableStillOpen, keepPlaying])
+  const open = view?.structure === "open"
+  // why: during registration the organizer's work (the join code, guests) is on Players. Open play has nothing else.
   const tab =
-    chosenTab ?? (view?.isOrganizer && view.status === "registration" ? "players" : "round")
+    open || (!chosenTab && view?.isOrganizer && view.status === "registration")
+      ? "players"
+      : (chosenTab ?? "round")
 
   if (view === null)
     return (
@@ -158,7 +196,8 @@ export function EventScreen({
       </EventFrame>
     )
 
-  const finalRound = view ? isFinalRound(view) : false
+  // why: open play has no rounds, so the organizer can finish it any time.
+  const finalRound = open || (view ? isFinalRound(view) : false)
   const nextRound = view ? startRoundBlocker(view) : undefined
   // why: finishing only needs every result in; a capped round count or a dropped field must not trap the organizer.
   const blocker = finalRound && nextRound?.kind !== "results" ? undefined : nextRound
@@ -193,7 +232,7 @@ export function EventScreen({
   const actions: DeckAction[] = (
     [
       ["finish", view?.isOrganizer && view.status === "active" && !finalRound],
-      ["remove", view?.isOrganizer && view.round === 0],
+      ["remove", view?.isOrganizer && view.round === 0 && !(open && view.status === "finished")],
       ["drop", me && !me.dropped && view?.status !== "finished"],
     ] as const
   )
@@ -241,11 +280,6 @@ export function EventScreen({
 
   async function confirmAction() {
     if (!view || !confirming) return
-    if (confirming === "replaceGame") {
-      setDialog(undefined)
-      if (matchTable) onStartMatch?.(view, matchTable, true)
-      return
-    }
     const done = await command.run(async () => {
       if (confirming === "finish") await source.finish()
       else if (confirming === "remove") await source.remove()
@@ -297,17 +331,19 @@ export function EventScreen({
               }
             />
           ) : null}
-          <Tabs
-            testID="event-tabs"
-            accessibilityLabel={view.name}
-            tabs={TABS.map((id) => ({
-              id,
-              label: translate(`events:tabs.${id}`),
-              count: id === "players" ? view.players.length : undefined,
-            }))}
-            selectedId={tab}
-            onSelect={setTab}
-          />
+          {open ? null : (
+            <Tabs
+              testID="event-tabs"
+              accessibilityLabel={view.name}
+              tabs={TABS.map((id) => ({
+                id,
+                label: translate(`events:tabs.${id}`),
+                count: id === "players" ? view.players.length : undefined,
+              }))}
+              selectedId={tab}
+              onSelect={setTab}
+            />
+          )}
           {notice ? <AlertNote testID="event-notice" text={notice} /> : null}
           {command.error ? <AlertNote testID="event-error" text={command.error} /> : null}
           {tab === "round" ? (
@@ -319,9 +355,16 @@ export function EventScreen({
               onStartMatch={
                 onStartMatch &&
                 ((table) => {
-                  if (onStartMatch(view, table, false)) return
-                  setMatchTable(table)
-                  setDialog("replaceGame")
+                  if (resumeEventMatch(view, table)) return
+                  setStartingTableId(table.id)
+                  finishCurrentThen((previous) => {
+                    setStartingTableId(undefined)
+                    command.setError(undefined)
+                    const live = liveView.current
+                    const liveTable = live?.tables.find(({ id }) => id === table.id)
+                    if (live && liveTable && !onStartMatch(live, liveTable, previous))
+                      command.setError(translate("events:errors.localGameInPlay"))
+                  })
                 })
               }
             />
@@ -332,6 +375,7 @@ export function EventScreen({
               busy={command.busy}
               run={command.run}
               showStoreScreen={showStoreScreen}
+              onOpenPage={onOpenPage}
             />
           ) : (
             <StandingsHeader view={view} empty={!rows?.data.length} />
@@ -361,15 +405,16 @@ export function EventScreen({
           <ConfirmDialog
             visible={confirming !== undefined}
             title={translate(`events:${confirming ?? "finish"}.title`)}
-            message={translate(`events:${confirming ?? "finish"}.message`)}
+            message={confirmMessage(confirming, open)}
             confirmText={translate(`events:${confirming ?? "finish"}.confirm`)}
-            destructive={confirming !== "finish" && confirming !== "replaceGame"}
+            destructive={confirming !== "finish"}
             busy={command.busy}
             confirmTestID="event-confirm-button"
             backdropAccessibilityLabel={translate("common:cancel")}
             onConfirm={() => void confirmAction()}
             onClose={() => setDialog(undefined)}
           />
+          {finishCurrentSheet}
         </>
       ) : null}
     </EventFrame>
@@ -555,12 +600,14 @@ function PlayersHeader({
   busy,
   run,
   showStoreScreen,
+  onOpenPage,
 }: {
   view: EventView
   source: EventSource
   busy: boolean
   run: (command: () => Promise<void>) => Promise<boolean>
   showStoreScreen: boolean
+  onOpenPage?: () => void
 }) {
   const { themed } = useAppTheme()
   const [guest, setGuest] = useState("")
@@ -574,8 +621,9 @@ function PlayersHeader({
   const managing = managesPlayers(view)
   const active = view.players.filter((player) => !player.dropped).length
   const cloud = readPublicCloudConfig()
+  const paired = view.structure !== "open"
   const displayUrl =
-    showStoreScreen && cloud.configured
+    paired && showStoreScreen && cloud.configured
       ? eventDisplayUrl(cloud.value.inviteOrigin, view.code)
       : null
   return (
@@ -583,6 +631,9 @@ function PlayersHeader({
       {managing ? (
         <>
           <InviteCard qrPayload={view.code} manualCode={view.code} />
+          {onOpenPage ? (
+            <Button testID="event-page-button" tx="events:page.open" onPress={onOpenPage} />
+          ) : null}
           {displayUrl ? (
             <View style={themed($section)}>
               <Text preset="formLabel" tx="events:storeScreen" />
@@ -608,40 +659,42 @@ function PlayersHeader({
               onPress={() => void addGuest()}
             />
           </View>
-          <View style={themed($section)}>
-            <ValueField
-              testID="planned-rounds"
-              label={translate("events:settings.rounds")}
-              value={rounds ?? view.plannedRounds}
-              min={Math.max(1, view.round)}
-              max={MAX_EVENT_ROUNDS}
-              onChange={async (plannedRounds) => {
-                setRounds(plannedRounds)
-                if (!(await run(() => source.update({ plannedRounds })))) setRounds(undefined)
-              }}
-            />
-            {view.structure === "swiss" && active >= 2 ? (
-              <Text
-                size="xs"
-                text={translate("events:settings.suggested", {
-                  count: active,
-                  rounds: suggestedSwissRounds(active),
-                })}
+          {paired ? (
+            <View style={themed($section)}>
+              <ValueField
+                testID="planned-rounds"
+                label={translate("events:settings.rounds")}
+                value={rounds ?? view.plannedRounds}
+                min={Math.max(1, view.round)}
+                max={MAX_EVENT_ROUNDS}
+                onChange={async (plannedRounds) => {
+                  setRounds(plannedRounds)
+                  if (!(await run(() => source.update({ plannedRounds })))) setRounds(undefined)
+                }}
               />
-            ) : null}
-            <ValueField
-              testID="round-minutes"
-              label={translate("events:settings.roundMinutes")}
-              value={minutes ?? view.roundMinutes}
-              min={MIN_ROUND_MINUTES}
-              max={MAX_ROUND_MINUTES}
-              step={5}
-              onChange={async (roundMinutes) => {
-                setMinutes(roundMinutes)
-                if (!(await run(() => source.update({ roundMinutes })))) setMinutes(undefined)
-              }}
-            />
-          </View>
+              {view.structure === "swiss" && active >= 2 ? (
+                <Text
+                  size="xs"
+                  text={translate("events:settings.suggested", {
+                    count: active,
+                    rounds: suggestedSwissRounds(active),
+                  })}
+                />
+              ) : null}
+              <ValueField
+                testID="round-minutes"
+                label={translate("events:settings.roundMinutes")}
+                value={minutes ?? view.roundMinutes}
+                min={MIN_ROUND_MINUTES}
+                max={MAX_ROUND_MINUTES}
+                step={5}
+                onChange={async (roundMinutes) => {
+                  setMinutes(roundMinutes)
+                  if (!(await run(() => source.update({ roundMinutes })))) setMinutes(undefined)
+                }}
+              />
+            </View>
+          ) : null}
         </>
       ) : null}
       <SectionHeader label={translate("events:tabs.players")} count={active} />

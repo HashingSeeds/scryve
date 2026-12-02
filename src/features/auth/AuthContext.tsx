@@ -16,6 +16,7 @@ import { APP_ROOT_URL, readPublicCloudConfig } from "@/features/auth/config"
 import { readRevenueCatConfig, SIGNED_OUT_PURCHASES } from "@/features/billing/config"
 import { RevenueCatProvider } from "@/features/billing/RevenueCatContext"
 import { RevenueCatSyncSession } from "@/features/billing/RevenueCatSyncSession"
+import { CollectionSyncSession } from "@/features/collection/CollectionSyncSession"
 import {
   reconnectAfterOutage,
   reconnectConvexOnNetworkReturn,
@@ -148,7 +149,12 @@ export function ConfiguredAuth({
         signIn={openAuth}
       >
         <AuthAccessContext.Provider value={value}>
-          {revenueCat.configured && isLoaded && isSignedIn ? <RevenueCatSyncSession /> : null}
+          {revenueCat.configured && isLoaded && isSignedIn ? (
+            <>
+              <RevenueCatSyncSession />
+              <CollectionSyncSession ownerId={user?.id} />
+            </>
+          ) : null}
           {children}
           {/* Intentionally always mounted beside app content; visibility alone is toggled. */}
           <ClerkAuthModal visible={visible} onDismiss={() => setVisible(false)} />

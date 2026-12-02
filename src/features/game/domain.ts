@@ -379,16 +379,6 @@ export function createNextMatchGame(game: LocalGame, now?: number): LocalGame {
   }
 }
 
-export function isMatchInProgress(game: LocalGame) {
-  return game.match !== undefined && (game.match.gameNumber > 1 || hasLocalGameStarted(game))
-}
-
-export function leaveMatch(game: LocalGame): LocalGame {
-  if (isMatchInProgress(game)) throw new Error("A match in progress ends with End match.")
-  const { match: _match, ...board } = game
-  return board
-}
-
 export function restartMatchGame(game: LocalGame, now?: number): LocalGame {
   if (!game.match) throw new Error("This game is not part of a match.")
   return withFirstChooser(
@@ -416,6 +406,27 @@ export function localGameAccount(
     ...(me && (account.deckVersionId || account.deckKey) && account.freeMulligans
       ? { freeMulligans: account.freeMulligans }
       : {}),
+  }
+}
+
+export function withAccountDeck(
+  game: LocalGame,
+  account: Parameters<typeof localGameAccount>[1],
+  life?: number,
+): LocalGame {
+  const players =
+    life === undefined
+      ? game.players
+      : game.players.map((player, seat) => {
+          if (seat !== account.meSeat) return player
+          const { startingLife: _previous, ...rest } = player
+          return { ...rest, life, ...(life === game.startingLife ? {} : { startingLife: life }) }
+        })
+  return {
+    ...game,
+    players,
+    account: accountForSystem(game.system, localGameAccount(players, account)),
+    updatedAt: Date.now(),
   }
 }
 
@@ -1077,27 +1088,11 @@ export function applyGameCommand(
   return next === game ? game : withLogged(next, event.operationId)
 }
 
-export function hasPlayBegun(game: LocalGame): boolean {
-  if (turnsPassed(game.turn) > 0) return true
-  if (
-    game.events.some(({ type }) => type === "life.changed" || type === "commanderDamage.assigned")
-  )
-    return true
-  if (game.players.some((player) => player.life !== (player.startingLife ?? game.startingLife)))
-    return true
-  const table = game.table
-  if (!table) return false
-  if (Object.keys(table.designations).length > 0) return true
-  return Object.values(table.players).some(
-    ({ counters, pokemon }) =>
-      Object.values(counters ?? {}).some((value) => value !== 0) ||
-      [pokemon?.active, ...(pokemon?.bench ?? [])].some((card) => (card?.damage ?? 0) > 0),
-  )
-}
-
+/** why: a mode's own moves (a planar roll, a scheme) are play too, though they leave no life or turn behind. */
 export function hasLocalGameStarted(game: LocalGame): boolean {
   return (
     game.events.length > 0 ||
+    (game.table?.modes?.log?.length ?? 0) > 0 ||
     turnsPassed(game.turn) > 0 ||
     game.players.some((player) => player.life !== (player.startingLife ?? game.startingLife)) ||
     Object.values(game.commanderDamage ?? {}).some((damage) => damage !== 0) ||

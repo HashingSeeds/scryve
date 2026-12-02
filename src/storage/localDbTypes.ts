@@ -14,7 +14,7 @@ export interface CardDetailUpsert {
   accessedAt: number
 }
 
-export type BinderKind = "binder" | "scan_session" | "trade_list" | "want_list"
+export type BinderKind = "binder" | "deck" | "trade_list" | "want_list"
 
 export interface StoredBinder {
   id: string
@@ -82,7 +82,10 @@ export interface LocalCardDb {
     cardId?: string
     includeDeleted?: boolean
   }): StoredCollectionEntry[]
-  getCollectionEntry(id: string): StoredCollectionEntry | undefined
+  getCollectionEntry(
+    id: string,
+    options?: { includeDeleted?: boolean },
+  ): StoredCollectionEntry | undefined
   upsertCollectionEntry(entry: StoredCollectionEntry): void
   upsertCollectionEntries(entries: readonly StoredCollectionEntry[]): void
   deleteCollectionEntry(id: string, deletedAt: number): void

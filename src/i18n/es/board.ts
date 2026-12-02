@@ -196,6 +196,7 @@ export default {
     noFinishedGame: "Este encuentro no tiene ninguna partida terminada para cerrar.",
     cancel: "Seguir con el encuentro",
     title: "Resultado del encuentro",
+    beforeNewTitle: "¿Terminar el encuentro actual?",
     playerResult: "Resultado del encuentro de {{name}}",
     drawRemaining: "Empate entre los que siguen",
     drawRemainingHint: "Da empate a los asientos que siguen jugando y derrota a los eliminados",
@@ -263,11 +264,14 @@ export default {
   },
   savedToast: {
     gameSaved: "Partida guardada",
-    matchSaved: "Encuentro guardado",
     summary: "Resumen",
   },
-  abandonedToast: {
-    message: "Partida anulada",
+  discardedToast: {
+    message: "Partida descartada",
+  },
+  standingToast: {
+    wins: "Victoria de {{name}}",
+    teamWins: "Victoria de {{name}}",
   },
   saveFailed: {
     title: "No se puede guardar esta partida",
@@ -276,14 +280,17 @@ export default {
   },
   endGame: {
     failed: "No se pudo terminar esta partida.",
+    nextFailed: "No se pudo iniciar la siguiente partida",
     cancel: "Seguir con la partida",
     title: "¿Quién ganó?",
+    beforeNewTitle: "¿Terminar la partida actual?",
     subtitle: "Elige quién ganó o registra un empate.",
     player: "{{name}}, {{value}}",
     playerWinner: "{{name}}, {{value}}, ganó",
     draw: "Empate",
-    abandon: "Anular",
-    end: "Terminar partida",
+    discard: "Descartar",
+    finish: "Terminar partida",
+    keepPlaying: "Seguir jugando",
   },
   pokemon: {
     unnamed: "Pokémon",
@@ -577,7 +584,7 @@ export default {
     history: "Historial",
     log: "Registro",
     connect: "Conectar",
-    end: "Terminar",
+    finish: "Terminar",
     closeDice: "Cerrar dados",
     closeLayoutChooser: "Cerrar selector de diseño",
     showsConnectionDetails: "Muestra los detalles de la conexión",
@@ -616,10 +623,17 @@ export default {
     off: "No",
     players: "Jugadores",
     startingCounter: "{{counter}} al inicio",
+    words: {
+      join: "unirse unirme código online en línea cercana cercanas",
+      host: "crear anfitrión online en línea cercana cercanas",
+    },
   },
   gameSheet: {
     newGame: "Empezar partida nueva",
-    close: "Cerrar opciones de la partida",
+    join: "Unirse a una partida",
+    host: "Crear partida conectada",
+    nextGame: "Se aplica en la próxima partida",
+    notApplied: "El cambio no se aplicó. Inténtalo de nuevo desde Partida.",
   },
   turn: {
     start: "Iniciar",

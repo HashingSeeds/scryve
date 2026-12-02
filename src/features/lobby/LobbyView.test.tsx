@@ -1,5 +1,7 @@
+import { Pressable } from "react-native"
 import { fireEvent, render, screen, waitFor } from "@testing-library/react-native"
 
+import type { SheetProps } from "@/components/sheetTypes"
 import type { SeatDeckPick } from "@/features/connected/LobbySeatList"
 
 import { LobbyView, type LobbyViewProps } from "./LobbyView"
@@ -19,6 +21,25 @@ jest.mock("./LobbyDeckPicker", () => {
         <Text>{[...request.deckIds].join(",")}</Text>
       </Pressable>
     ),
+  }
+})
+
+// why: like iOS, a sheet told to hide reports onClose, then onDismissed once its exit ends.
+jest.mock("@/components/Sheet", () => {
+  const { useEffect, useRef } = jest.requireActual<typeof import("react")>("react")
+  const { View } = jest.requireActual<typeof import("react-native")>("react-native")
+  return {
+    Sheet: ({ visible, onClose, onDismissed, testID, children }: SheetProps) => {
+      const report = useRef({ onClose, onDismissed })
+      report.current = { onClose, onDismissed }
+      useEffect(() => {
+        if (visible) return
+        report.current.onClose()
+        const dismissed = setTimeout(() => report.current.onDismissed?.())
+        return () => clearTimeout(dismissed)
+      }, [visible])
+      return visible ? <View testID={testID}>{children}</View> : null
+    },
   }
 })
 
@@ -99,6 +120,26 @@ describe("LobbyView", () => {
     expect(screen.queryByTestId("lobby-require-decks")).toBeNull()
     fireEvent.press(screen.getByTestId("lobby-player-count-4"))
     expect(props.onChangePlayerCount).toHaveBeenCalledWith(4)
+  })
+
+  it("opens the watch sheet from the invite sheet, only when the lobby offers one", async () => {
+    const invite = { qrPayload: "invite", manualCode: "ABCD" }
+    view({ invite })
+    fireEvent.press(screen.getByTestId("open-invite-button"))
+    expect(screen.getByTestId("invite-dialog")).toBeTruthy()
+    expect(screen.queryByTestId("open-watch-button")).toBeNull()
+    screen.unmount()
+
+    const watch = jest.fn(({ onClose }: { onClose: () => void }) => (
+      <Pressable testID="watch-sheet" onPress={onClose} />
+    ))
+    view({ invite: { ...invite, watch } })
+    fireEvent.press(screen.getByTestId("open-invite-button"))
+    fireEvent.press(screen.getByTestId("open-watch-button"))
+    await waitFor(() => expect(screen.getByTestId("watch-sheet")).toBeTruthy())
+    expect(screen.queryByTestId("invite-dialog")).toBeNull()
+    fireEvent.press(screen.getByTestId("watch-sheet"))
+    expect(watch).toHaveBeenLastCalledWith(expect.objectContaining({ visible: false }))
   })
 
   it("closes the exit dialog only once the exit goes through", async () => {

@@ -5,6 +5,7 @@ import Animated, { FadeIn, FadeInDown, FadeOut, FadeOutDown } from "react-native
 import Svg, { Path } from "react-native-svg"
 
 import { InviteCard } from "@/features/connected/InviteCard"
+import { DeckOption } from "@/features/connected/LobbySeatList"
 import { MAX_PLAYER_NAME_LENGTH } from "@/features/game/domain"
 import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
@@ -19,6 +20,7 @@ import type { LifeCardContentRotation, SeatNameSpot } from "./playerCardTypes"
 import { FULL_KEY_SIZE, KEY_GAP, PokemonKeypad } from "./pokemon/PokemonKeypad"
 import { TABLE_GLYPHS } from "./tableGlyphs"
 import { Text } from "./Text"
+import { TextAction } from "./TextAction"
 import { TextField } from "./TextField"
 
 export interface SeatPanelContent {
@@ -27,7 +29,16 @@ export interface SeatPanelContent {
     takenColors: ReadonlySet<string>
     onSave: (change: { name: string } | { color: string }) => string | undefined
   }
-  deck?: { name?: string; onPress: () => void }
+  deck?:
+    | { kind: "setup"; name?: string; onPress: () => void }
+    | {
+        kind: "pick"
+        decks: readonly { id: string; name: string }[] | "loading"
+        chosenId?: string
+        onPick: (id?: string) => void
+        onViewAll?: () => void
+        onAddDeck?: () => void
+      }
   phone?:
     | { kind: "connect"; onConnect: () => void }
     | { kind: "invite"; qrPayload: string | null; manualCode: string; onWatch?: () => void }
@@ -246,7 +257,51 @@ export function SeatPanel({
                         />
                       </View>
                     </View>
-                    {deck ? (
+                    {deck?.kind === "pick" ? (
+                      <View testID={`seat-panel-deck-${seatNumber}`} style={themed($deckRow)}>
+                        <Text tx="board:seat.deck" size="xs" tone="dim" style={$deckLabel} />
+                        <View style={$grow}>
+                          {deck.decks === "loading" ? (
+                            <Text tx="play:newGame.loadingDecks" size="xs" tone="dim" />
+                          ) : deck.decks.length === 0 ? (
+                            deck.onAddDeck ? (
+                              <TextAction
+                                testID={`seat-panel-add-deck-${seatNumber}`}
+                                tx="decks:shelf.addDeck"
+                                style={$start}
+                                onPress={deck.onAddDeck}
+                              />
+                            ) : null
+                          ) : (
+                            <>
+                              <DeckOption
+                                testID={`seat-panel-no-deck-${seatNumber}`}
+                                name={translate("play:newGame.noDeck")}
+                                selected={deck.chosenId === undefined}
+                                onPress={() => deck.onPick()}
+                              />
+                              {deck.decks.map(({ id, name }) => (
+                                <DeckOption
+                                  key={id}
+                                  testID={`seat-panel-deck-${seatNumber}-${id}`}
+                                  name={name}
+                                  selected={deck.chosenId === id}
+                                  onPress={() => deck.onPick(id)}
+                                />
+                              ))}
+                              {deck.onViewAll ? (
+                                <TextAction
+                                  testID={`seat-panel-view-all-decks-${seatNumber}`}
+                                  tx="connected:seats.viewAllDecks"
+                                  style={$start}
+                                  onPress={deck.onViewAll}
+                                />
+                              ) : null}
+                            </>
+                          )}
+                        </View>
+                      </View>
+                    ) : deck ? (
                       <View style={themed($row)}>
                         <Text tx="board:seat.deck" size="xs" tone="dim" style={$label} />
                         <BoardPressable
@@ -350,6 +405,8 @@ const $turned: ViewStyle = { position: "absolute" }
 const $grow: ViewStyle = { flex: 1 }
 const $dot: ViewStyle = { width: 16, height: 16, borderRadius: 8 }
 const $label: TextStyle = { width: 48 }
+const $deckLabel: TextStyle = { ...$label, lineHeight: 48 }
+const $start: ViewStyle = { alignSelf: "flex-start" }
 
 const $sheet: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
   position: "absolute",
@@ -380,6 +437,12 @@ const $row: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   alignItems: "center",
   gap: spacing.xs,
   minHeight: 44,
+})
+
+const $deckRow: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  flexDirection: "row",
+  alignItems: "flex-start",
+  gap: spacing.xs,
 })
 
 const $nameInput: ThemedStyle<ViewStyle> = () => ({

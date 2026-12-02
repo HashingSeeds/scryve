@@ -1,8 +1,10 @@
 import * as analytics from "@/utils/analytics"
+import * as crashReporting from "@/utils/crashReporting"
 
 import {
   applyGameCommand,
   asDeviceId,
+  asGameId,
   asPlayerId,
   commanderDamageKey,
   createLocalGame,
@@ -17,6 +19,7 @@ import {
   MAX_ACTIVE_EVENTS,
   MAX_HISTORY_EVENTS,
   MAX_HISTORY_GAMES,
+  MAX_UNFINISHED_GAMES,
 } from "./localPersistence"
 import type { LocalGame } from "./types"
 import { TWO_HEADED_GIANT } from "../../../convex/lib/twoHeadedGiant"
@@ -46,45 +49,166 @@ function tap(game: LocalGame) {
 }
 
 describe("LocalGameRepository", () => {
-  it("holds an undoable abandon until it is forgotten, reports it then, and never if taken back", () => {
+  it("files a discarded game as unfinished and offers it back after a relaunch, until Undo or the offer ends", () => {
     const capture = jest.spyOn(analytics, "captureGame").mockImplementation(() => undefined)
-    const repository = new LocalGameRepository(new MemoryStorage())
-    repository.saveActiveGame(tap(makeGame()))
-    repository.discardActiveGame("game_menu", { undoable: true })
+    const storage = new MemoryStorage()
+    const repository = new LocalGameRepository(storage)
+    const started = tap(
+      createLocalGame({
+        now: 1,
+        startingLife: 20,
+        players: makeGame().players,
+        account: { ownerId: "owner-a", meSeat: 0 },
+      }),
+    )
+    repository.saveActiveGame(started)
+    repository.discardActiveGame("game_menu")
     expect(repository.loadActiveGame()).toBeNull()
-    expect(repository.recentlyAbandoned()).toBeDefined()
-    repository.takeBackAbandoned()
+    expect(repository.loadHistory()).toMatchObject([{ id: started.id, status: "abandoned" }])
+    expect(repository.loadHistory()[0].publish).toBeUndefined()
+    expect(repository.pendingPublishes("owner-a")).toEqual([])
+
+    const relaunched = new LocalGameRepository(storage)
+    expect(relaunched.recentlyDiscarded()?.id).toBe(started.id)
+    expect(relaunched.restoreDiscarded()).toEqual(started)
+    expect(relaunched.loadActiveGame()).toEqual(started)
+    expect(relaunched.loadHistory()).toEqual([])
+    expect(relaunched.loadHistoryDetail(started.id)).toBeNull()
+    expect(relaunched.recentlyDiscarded()).toBeUndefined()
     expect(capture).not.toHaveBeenCalled()
 
-    repository.saveActiveGame(tap(makeGame()))
-    repository.discardActiveGame("game_menu", { undoable: true })
-    expect(capture).not.toHaveBeenCalled()
-    repository.forgetAbandoned()
-    expect(repository.recentlyAbandoned()).toBeUndefined()
+    relaunched.saveActiveGame(started)
+    relaunched.discardActiveGame("stale_game_prompt")
+    relaunched.forgetDiscarded()
+    expect(relaunched.recentlyDiscarded()).toBeUndefined()
+    expect(relaunched.loadHistory()).toMatchObject([{ id: started.id, status: "abandoned" }])
     expect(capture).toHaveBeenCalledTimes(1)
-    expect(capture).toHaveBeenCalledWith("game_abandoned", expect.anything(), "local", "game_menu")
-
-    repository.saveActiveGame(makeGame())
-    repository.discardActiveGame("game_menu", { undoable: true })
-    expect(repository.recentlyAbandoned()).toBeUndefined()
-    capture.mockRestore()
-  })
-
-  it("reports a started game the player throws away, but not an untouched board", () => {
-    const capture = jest.spyOn(analytics, "captureGame").mockImplementation(() => undefined)
-    const repository = new LocalGameRepository(new MemoryStorage())
-    repository.saveActiveGame(makeGame())
-    repository.discardActiveGame("new_game_prompt")
-    expect(capture).not.toHaveBeenCalled()
-    repository.saveActiveGame(tap(makeGame()))
-    repository.discardActiveGame("stale_game_prompt")
-    expect(repository.loadActiveGame()).toBeNull()
     expect(capture).toHaveBeenCalledWith(
       "game_abandoned",
       expect.objectContaining({ shape: expect.objectContaining({ change_count: 1 }) }),
       "local",
       "stale_game_prompt",
     )
+    capture.mockRestore()
+  })
+
+  it("keeps the offer and its history entry when Undo cannot write the board", () => {
+    const storage = new MemoryStorage()
+    const repository = new LocalGameRepository(storage)
+    const started = tap(makeGame())
+    repository.saveActiveGame(started)
+    repository.discardActiveGame("game_menu")
+    const set = storage.set.bind(storage)
+    jest.spyOn(storage, "set").mockImplementation((key, value) => {
+      if (key === LOCAL_KEYS.active) throw new Error("quota")
+      set(key, value)
+    })
+
+    expect(() => repository.restoreDiscarded()).toThrow("quota")
+    expect(repository.recentlyDiscarded()?.id).toBe(started.id)
+    expect(repository.loadHistory()).toMatchObject([{ id: started.id }])
+  })
+
+  it("reports a discarded game as ending when it was discarded, not when the offer ran out", () => {
+    const capture = jest.spyOn(analytics, "captureGame").mockImplementation(() => undefined)
+    const now = jest.spyOn(Date, "now")
+    const repository = new LocalGameRepository(new MemoryStorage())
+    const started = tap(makeGame())
+    repository.saveActiveGame(started)
+    now.mockReturnValue(started.updatedAt + 1_000)
+    repository.discardActiveGame("game_menu")
+    now.mockReturnValue(started.updatedAt + 86_400_000)
+    repository.forgetDiscarded()
+
+    expect(capture).toHaveBeenCalledWith(
+      "game_abandoned",
+      expect.objectContaining({ shape: expect.objectContaining({ idle_ms: 1_000 }) }),
+      "local",
+      "game_menu",
+    )
+    now.mockRestore()
+    capture.mockRestore()
+  })
+
+  it("finishes a restore cut short by a failed history write on the next Undo, keeping play since", () => {
+    const capture = jest.spyOn(analytics, "captureGame").mockImplementation(() => undefined)
+    const storage = new MemoryStorage()
+    const repository = new LocalGameRepository(storage)
+    const started = tap(makeGame())
+    repository.saveActiveGame(started)
+    repository.discardActiveGame("game_menu")
+    const set = storage.set.bind(storage)
+    const refuse = jest.spyOn(storage, "set").mockImplementation((key, value) => {
+      if (key === LOCAL_KEYS.historyIndex) throw new Error("quota")
+      set(key, value)
+    })
+
+    expect(() => repository.restoreDiscarded()).toThrow("quota")
+    expect(repository.loadActiveGame()).toEqual(started)
+    expect(repository.recentlyDiscarded()?.id).toBe(started.id)
+
+    refuse.mockRestore()
+    const later = tap(started)
+    repository.saveActiveGame(later)
+    expect(repository.restoreDiscarded()).toEqual(later)
+    expect(repository.loadActiveGame()).toEqual(later)
+    expect(repository.loadHistory()).toEqual([])
+    expect(repository.recentlyDiscarded()).toBeUndefined()
+    expect(capture).not.toHaveBeenCalledWith(
+      "game_abandoned",
+      expect.anything(),
+      "local",
+      "game_menu",
+    )
+    capture.mockRestore()
+  })
+
+  it.each([
+    ["history", LOCAL_KEYS.historyIndex],
+    ["Undo offer", LOCAL_KEYS.discarded],
+  ])(
+    "still clears the board, with no offer or history row, when Discard cannot save its %s",
+    (_, refusedKey) => {
+      const capture = jest.spyOn(analytics, "captureGame").mockImplementation(() => undefined)
+      const crash = jest.spyOn(crashReporting, "reportCrash").mockImplementation(() => undefined)
+      const storage = new MemoryStorage()
+      const repository = new LocalGameRepository(storage)
+      const started = tap(makeGame())
+      repository.saveActiveGame(started)
+      const set = storage.set.bind(storage)
+      const refuse = jest.spyOn(storage, "set").mockImplementation((key, value) => {
+        if (key === refusedKey) throw new Error("quota")
+        set(key, value)
+      })
+
+      repository.discardActiveGame("game_menu")
+      refuse.mockRestore()
+      expect(repository.loadActiveGame()).toBeNull()
+      expect(repository.recentlyDiscarded()).toBeUndefined()
+      expect(repository.loadHistory()).toEqual([])
+      expect(repository.loadHistoryDetail(started.id)).toBeNull()
+      expect(crash).toHaveBeenCalledTimes(1)
+      expect(capture).toHaveBeenCalledWith(
+        "game_abandoned",
+        expect.objectContaining({ id: started.id }),
+        "local",
+        "game_menu",
+      )
+      crash.mockRestore()
+      capture.mockRestore()
+    },
+  )
+
+  it("drops an untouched board without history, an offer, or a report", () => {
+    const capture = jest.spyOn(analytics, "captureGame").mockImplementation(() => undefined)
+    const repository = new LocalGameRepository(new MemoryStorage())
+    repository.saveActiveGame(makeGame())
+    repository.discardActiveGame("new_game_prompt")
+    repository.forgetDiscarded()
+    expect(repository.loadActiveGame()).toBeNull()
+    expect(repository.loadHistory()).toEqual([])
+    expect(repository.recentlyDiscarded()).toBeUndefined()
+    expect(capture).not.toHaveBeenCalled()
     capture.mockRestore()
   })
 
@@ -857,13 +981,38 @@ describe("LocalGameRepository", () => {
     const context = defaultCommandContext(asDeviceId("device"))
     const games = Array.from({ length: MAX_HISTORY_GAMES + 3 }, (_, index) => {
       const game = makeGame(index + 1)
-      const ended = applyGameCommand(game, { type: "game.abandon" }, context)
+      const ended = applyGameCommand(
+        game,
+        { type: "game.finish", result: { kind: "draw" } },
+        context,
+      )
       repository.archiveGame(ended)
       return ended
     })
     expect(repository.loadHistory()).toHaveLength(MAX_HISTORY_GAMES)
     expect(repository.loadHistoryDetail(games[0].id)).toBeNull()
     expect(repository.loadHistoryDetail(games.at(-1)!.id)).not.toBeNull()
+  })
+
+  it("caps discarded games apart, so they never push out a match's finished game", () => {
+    const repository = new LocalGameRepository(new MemoryStorage())
+    const match = createLocalGame({
+      now: 1,
+      startingLife: 20,
+      players: makeGame().players,
+      match: { bestOf: 3 },
+    })
+    const first = applyGameCommand(
+      tap(match),
+      { type: "game.finish", result: { kind: "win", winnerPlayerIds: [match.players[0].id] } },
+      tapContext,
+    )
+    repository.archiveGame(first)
+    for (let attempt = 0; attempt < MAX_HISTORY_GAMES + 1; attempt += 1)
+      repository.discardGame(tap({ ...match, id: asGameId(`attempt_${attempt}`) }), "game_menu")
+
+    expect(repository.latestMatchGame(first.match!.id)?.id).toBe(first.id)
+    expect(repository.loadHistory()).toHaveLength(MAX_UNFINISHED_GAMES + 1)
   })
 
   it("keeps games past the cap until they publish, then evicts them", () => {
@@ -876,7 +1025,13 @@ describe("LocalGameRepository", () => {
     )
     repository.archiveGame(unpublished, "game_menu", "owner-a")
     for (let index = 1; index <= MAX_HISTORY_GAMES; index += 1)
-      repository.archiveGame(applyGameCommand(makeGame(index), { type: "game.abandon" }, context))
+      repository.archiveGame(
+        applyGameCommand(
+          makeGame(index),
+          { type: "game.finish", result: { kind: "draw" } },
+          context,
+        ),
+      )
 
     expect(repository.loadHistory()).toHaveLength(MAX_HISTORY_GAMES + 1)
     expect(repository.pendingPublishes("owner-a").map(({ id }) => id)).toEqual([unpublished.id])

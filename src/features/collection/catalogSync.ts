@@ -15,7 +15,7 @@ import {
   type PriceSource,
 } from "../../../convex/lib/cardPricing"
 import { systemDefinition } from "../../../convex/lib/systems"
-import type { CollectorHint } from "../decks/cardScan"
+import { collectorHintFromCardBottom, type CollectorHint } from "../decks/cardScan"
 
 const PROD_DATASET_ORIGIN = "https://ygo-images.scryve.sow.care"
 const PREVIEW_DATASET_ORIGIN =
@@ -24,8 +24,11 @@ const PREVIEW_DATASET_ORIGIN =
 const PRINTINGS_MAX_AGE_MS = 7 * 86_400_000
 const PRICES_MAX_AGE_MS = 12 * 3_600_000
 
-const META_PRINTINGS_ETAG = "printings_etag"
-const META_PRINTINGS_CHECKED_AT = "printings_checked_at"
+// why: bumping this downloads the pack again once on every install, past the CDN's day-long copy, for the artist column added in schema 6.
+const PRINTINGS_PACK_REVISION = "artist2"
+const PRINTINGS_PACK_PATH = `${MTG_PRINTINGS_PATH}?v=${PRINTINGS_PACK_REVISION}`
+const META_PRINTINGS_ETAG = `printings_${PRINTINGS_PACK_REVISION}_etag`
+const META_PRINTINGS_CHECKED_AT = `printings_${PRINTINGS_PACK_REVISION}_checked_at`
 const META_PRICES_ETAG = "prices_etag"
 const META_PRICES_CHECKED_AT = "prices_checked_at"
 const META_SPLIT_CARD_IDS = "split_card_ids"
@@ -205,7 +208,7 @@ async function fetchStaleCatalog(
     const prevEtag = catalogDb.hasPrintings(game)
       ? catalogDb.getMeta(metaKey(game, META_PRINTINGS_ETAG))
       : undefined
-    const response = await fetchJsonFromOrigins(origins, MTG_PRINTINGS_PATH, prevEtag, fetcher)
+    const response = await fetchJsonFromOrigins(origins, PRINTINGS_PACK_PATH, prevEtag, fetcher)
     if (response.status === "ok") {
       const pack = decodeMtgPrintingsPack(response.data)
       const rows: CatalogPrinting[] = pack.printings.map((item) => ({
@@ -222,6 +225,7 @@ async function fetchStaleCatalog(
         tcgplayerId: item.tcgplayerId,
         imageUrl: item.imageUrl,
         smallImageUrl: item.smallImageUrl,
+        artist: item.artist,
       }))
       if (rows.length === 0) throw new Error("Catalog printings pack is empty")
       await catalogDb.replacePrintingsAsync(game, rows, pack.version)
@@ -522,6 +526,63 @@ function uniqueFuzzySetMatch(
   return matched
 }
 
+// why: OCR clips and splits the artist line ("Lars | Grant-Wes"), so a run of 6 letters from the name counts as a read.
+const ARTIST_READ_LETTERS = 6
+
+const lettersOnly = (text: string) =>
+  text
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/[^a-z]/g, "")
+
+function longestSharedRun(a: string, b: string) {
+  let longest = 0
+  let previous = new Array<number>(b.length + 1).fill(0)
+  for (let i = 1; i <= a.length; i += 1) {
+    const current = new Array<number>(b.length + 1).fill(0)
+    for (let j = 1; j <= b.length; j += 1) {
+      if (a[i - 1] !== b[j - 1]) continue
+      current[j] = previous[j - 1] + 1
+      longest = Math.max(longest, current[j])
+    }
+    previous = current
+  }
+  return longest
+}
+
+export function artistOnCardBottom(
+  printings: readonly CatalogPrinting[],
+  lines: readonly string[],
+): string | undefined {
+  const read = lettersOnly(lines.join(""))
+  let best: string | undefined
+  let bestScore = 0
+  let tied = false
+  for (const artist of new Set(printings.flatMap((printing) => printing.artist ?? []))) {
+    const letters = lettersOnly(artist)
+    const run = longestSharedRun(letters, read)
+    if (!letters || run < Math.min(ARTIST_READ_LETTERS, letters.length)) continue
+    // why: a whole credit read ("Ron Spears") must beat the shared credit it starts ("Ron Spears & Post Malone").
+    const score = run * 2 + (run === letters.length ? 1 : 0)
+    if (score < bestScore) continue
+    tied = score === bestScore
+    best = artist
+    bestScore = score
+  }
+  return tied ? undefined : best
+}
+
+export function scanHintForCard(game: string, name: string, lines: readonly string[]) {
+  const hint = collectorHintFromCardBottom(lines)
+  if (hint.setCode) return hint
+  const artist = artistOnCardBottom(
+    catalogDb.findPrintingsByName(game, normalizePrintingName(name)),
+    lines,
+  )
+  return artist ? { ...hint, artist } : hint
+}
+
 export function resolveScannedPrinting(
   game: string,
   name: string,
@@ -547,21 +608,27 @@ export function resolveScannedPrinting(
     (rawSet && candidates.some((candidate) => candidate.setCode === rawSet)
       ? rawSet
       : uniqueFuzzySetMatch(rawSet, candidates))
-  const collector = hint.collectorNumber?.toLowerCase()
+  const numberKey = (number: string) =>
+    number.toLowerCase().replace("★", "").replace(/^0+/, "") || "0"
+  const collector = hint.collectorNumber && numberKey(hint.collectorNumber)
+  // why: Scryfall lists some foils as "64★" while the card prints 64, so the finish picks between them.
+  const sameNumber = (candidate: CatalogPrinting) =>
+    numberKey(candidate.collectorNumber) === collector
 
+  // why: what the card reads (set, number, then artist) outranks the finish setting, which only breaks ties.
+  const tieOrder = (candidate: CatalogPrinting) =>
+    (hint.artist && candidate.artist === hint.artist ? 0 : 2) +
+    (supportsFinish(candidate, requestedFinish) ? 0 : 1)
   const pickFrom = (pool: readonly CatalogPrinting[]) => {
     let found: CatalogPrinting | undefined
     if (preferredSet && collector) {
-      found = pool.find(
-        (candidate) =>
-          candidate.setCode === preferredSet && candidate.collectorNumber === collector,
-      )
+      found = pool.find((candidate) => candidate.setCode === preferredSet && sameNumber(candidate))
     }
     if (!found && preferredSet) {
       found = pool.find((candidate) => candidate.setCode === preferredSet)
     }
     if (!found && collector) {
-      found = pool.find((candidate) => candidate.collectorNumber === collector)
+      found = pool.find(sameNumber)
     }
     if (!found && !lockedSet) {
       found = pool[0]
@@ -569,17 +636,7 @@ export function resolveScannedPrinting(
     return found
   }
 
-  let printing: CatalogPrinting | undefined
-  if (hint.setCode && collector && (!lockedSet || hint.setCode.toLowerCase() === lockedSet)) {
-    const exact = catalogDb.findPrintingBySetNumber(game, hint.setCode, collector)
-    if (exact && exact.nameNormalized === normalized) printing = exact
-  }
-  if (!printing) {
-    const matchingFinish = candidates.filter((candidate) =>
-      supportsFinish(candidate, requestedFinish),
-    )
-    printing = pickFrom(matchingFinish) ?? pickFrom(candidates)
-  }
+  const printing = pickFrom([...candidates].sort((a, b) => tieOrder(a) - tieOrder(b)))
 
   const finish = resolvePrintingFinish(printing, requestedFinish)
   const price = printing

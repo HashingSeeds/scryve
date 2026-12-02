@@ -1,5 +1,5 @@
 # flow: Complete local-game smoke test
-# intent: Start, play, roll a die from a seat's bag, finish, land on the rematch, and inspect the finished game without an account.
+# intent: Start, play, roll a die from a seat's bag, finish, and see the finished game's summary over the board without an account.
 
 appId: ${MAESTRO_APP_ID}
 tags: [smoke, local]
@@ -30,9 +30,5 @@ onFlowStart:
 - tapOn:
     id: "confirm-end-game-button"
 - assertVisible:
-    id: "game-saved-toast"
-- assertVisible: "Seat 1, Player 1, 20 life"
-- tapOn:
-    id: "game-saved-summary-button"
-- assertVisible: "Finished"
-- assertVisible: "Result"
+    id: "finished-game-sheet"
+- assertVisible: "Rematch"

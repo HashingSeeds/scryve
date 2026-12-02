@@ -275,9 +275,10 @@ jobs:
         if: steps.head.outputs.current == 'true'
         run: pnpm install --frozen-lockfile
 
+      # why: not ./.github/actions/setup-eas-cli, which restores a cache the bundle job could write.
       - name: Install EAS CLI
         if: steps.head.outputs.current == 'true'
-        run: npm install -g eas-cli@22.2.0
+        run: npm install -g "eas-cli@$(node -p "require('./package.json').config.easCli")"
 
       # why: preview:device sets no env of its own, so this is what `eas build` and
       # `eas fingerprint:generate` use. `eas update` ignores build profiles, so publishing needs it
@@ -357,10 +358,10 @@ jobs:
             pr_hash="${!pr_var}"
             [[ "$pr_hash" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::bad $platform fingerprint"; exit 1; }
             hash=$(eas fingerprint:generate --build-profile preview:device --platform "$platform" \
-              --json --non-interactive 2> "$log" | json | jq -er .hash)
+              --json --non-interactive 2> "$log" | json | jq -er .hash) || { cat "$log" >&2; exit 1; }
             cat "$log" >&2
-            # why: when EAS env vars fail to load, eas-cli 22 only logs it and fingerprints with the
-            # profile's vars, which can match a build this commit cannot run.
+            # why: when eas-cli fingerprints without the EAS env vars, it uses only the profile's
+            # vars, which can match a build this commit cannot run.
             if ! grep -Eq '(loaded from|found for) the "preview" environment on EAS' "$log"; then
               echo "::error::eas fingerprint:generate did not load the preview EAS environment"
               exit 1

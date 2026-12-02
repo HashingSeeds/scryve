@@ -222,6 +222,34 @@ describe("groupMatchGames", () => {
     expect(match.match!.games!.map((entry) => entry.scryveMatch?.gameNumber)).toEqual([3, 2, 1])
   })
 
+  it("dates a match by its finished games, so a later discard never moves it", () => {
+    const [first] = deviceMatch()
+    const discarded = game({
+      id: asGameId("g2"),
+      status: "abandoned",
+      finishedAt: 50,
+      match: { ...first.match!, gameNumber: 2, wins: [1, 0] },
+      result: undefined,
+    })
+    const [match] = groupMatchGames([discarded, first].map(localHistoryEntry))
+
+    expect(match.finishedAt).toBe(10)
+    expect(match.match?.games).toHaveLength(2)
+  })
+
+  it("keeps dating a connected match by its latest game, abandoned or not", () => {
+    const [match] = groupMatchGames([
+      connectedHistoryEntry({ ...serverMatchGame("g1", 10, "win", 1), source: "connected" }),
+      connectedHistoryEntry({
+        ...serverMatchGame("g2", 50, "loss", 2),
+        source: "connected",
+        terminalStatus: "abandoned",
+      }),
+    ])
+
+    expect(match.finishedAt).toBe(50)
+  })
+
   it("scores a signed-in match from the account's seat", () => {
     const [match] = groupMatchGames(
       deviceMatch({ ownerId: "owner", mePlayerId: grace }).map(localHistoryEntry),

@@ -18,20 +18,31 @@ import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
 import type { ThemedStyle } from "@/theme/types"
 
+import { QuestionNotice, type QuestionNoticeContent } from "./QuestionNotice"
+
 export function LocalGameEndDialog({
   game,
   origin,
   singleWinner = false,
+  beforeNewGame = false,
+  visible = true,
+  notice,
+  onDismissed,
   onClose,
   onEnd,
-  onAbandon,
+  onDiscard,
 }: {
   game: LocalGame
   origin?: DialogOrigin
   singleWinner?: boolean
+  /** why: asked before something new replaces this game, so closing keeps it in play. */
+  beforeNewGame?: boolean
+  visible?: boolean
+  notice?: QuestionNoticeContent
+  onDismissed?: () => void
   onClose: () => void
   onEnd: (result: LocalGameResult) => void
-  onAbandon?: () => void
+  onDiscard?: () => void
 }) {
   const {
     themed,
@@ -70,7 +81,8 @@ export function LocalGameEndDialog({
   }
   return (
     <DialogCard
-      visible
+      visible={visible}
+      onDismissed={onDismissed}
       onClose={onClose}
       origin={origin}
       backdropTestID="end-game-backdrop"
@@ -78,85 +90,96 @@ export function LocalGameEndDialog({
       dialogTestID="end-game-dialog"
       dialogAccessibilityRole="alert"
     >
-      <View style={themed($dialogHeader)}>
-        <Text tx="board:endGame.title" preset="subheading" />
-        <Text tx="board:endGame.subtitle" size="xs" tone="dim" />
-      </View>
-      <ScrollView
-        style={themed($sheetScroll)}
-        contentContainerStyle={themed([$sheetScrollContent, $resultChoices])}
-      >
-        {teamChoices(game.players, groups).map((player) => {
-          const selected = winnerPlayerIds.includes(player.id)
-          const name = teamName(game.players, groups, player.id) ?? player.name
-          const value = teamValueLabel(game.players, groups, player.id, (life) =>
-            counterValueLabel(system, life),
-          )
-          return (
-            <ChoiceButton
-              key={player.id}
-              testID={`end-game-winner-${player.seat}`}
-              text={name}
-              TextProps={{ numberOfLines: 3 }}
-              detail={value.shown}
-              accentColor={player.color}
-              Leading={({ color }) => (
-                <TeamMarks
-                  marks={teamMembers(game.players, groups, player.id).map((member) => ({
-                    seatNumber: game.players.indexOf(member) + 1,
-                    shape: member.shape,
-                    color: member.color,
-                  }))}
-                  color={color}
-                  selected={selected}
-                />
-              )}
-              accessibilityLabel={translate(
-                selected ? "board:endGame.playerWinner" : "board:endGame.player",
-                { name, value: value.spoken },
-              )}
-              selected={selected}
-              onPress={() => toggleWinner(player.id)}
+      {notice ? (
+        <QuestionNotice {...notice} onClose={onClose} />
+      ) : (
+        <>
+          <View style={themed($dialogHeader)}>
+            <Text
+              tx={beforeNewGame ? "board:endGame.beforeNewTitle" : "board:endGame.title"}
+              preset="subheading"
             />
-          )
-        })}
-        <ChoiceButton
-          testID="end-game-result-draw"
-          text={translate("board:endGame.draw")}
-          accentColor={colors.palette.neutral400}
-          Leading={({ color }) => <DrawMark color={color} />}
-          selected={drawSelected}
-          onPress={selectDraw}
-        />
-      </ScrollView>
-      {error ? <AlertNote text={error} /> : null}
-      <Button
-        testID="abandon-game-button"
-        tx="board:endGame.abandon"
-        disabled={!onAbandon}
-        style={themed($wideAction)}
-        onPress={() => onAbandon && finish(onAbandon)}
-      />
-      <View style={themed($dialogActions)}>
-        <Button
-          testID="cancel-end-game-button"
-          tx="common:cancel"
-          style={themed($dialogAction)}
-          onPress={onClose}
-        />
-        <Button
-          testID="confirm-end-game-button"
-          tx="board:endGame.end"
-          disabled={!endResultSelected}
-          preset="primary"
-          style={themed($dialogAction)}
-          onPress={() =>
-            finish(() =>
-              onEnd(winnerPlayerIds.length ? { kind: "win", winnerPlayerIds } : { kind: "draw" }),
-            )
-          }
-        />
-      </View>
+            <Text tx="board:endGame.subtitle" size="xs" tone="dim" />
+          </View>
+          <ScrollView
+            style={themed($sheetScroll)}
+            contentContainerStyle={themed([$sheetScrollContent, $resultChoices])}
+          >
+            {teamChoices(game.players, groups).map((player) => {
+              const selected = winnerPlayerIds.includes(player.id)
+              const name = teamName(game.players, groups, player.id) ?? player.name
+              const value = teamValueLabel(game.players, groups, player.id, (life) =>
+                counterValueLabel(system, life),
+              )
+              return (
+                <ChoiceButton
+                  key={player.id}
+                  testID={`end-game-winner-${player.seat}`}
+                  text={name}
+                  TextProps={{ numberOfLines: 3 }}
+                  detail={value.shown}
+                  accentColor={player.color}
+                  Leading={({ color }) => (
+                    <TeamMarks
+                      marks={teamMembers(game.players, groups, player.id).map((member) => ({
+                        seatNumber: game.players.indexOf(member) + 1,
+                        shape: member.shape,
+                        color: member.color,
+                      }))}
+                      color={color}
+                      selected={selected}
+                    />
+                  )}
+                  accessibilityLabel={translate(
+                    selected ? "board:endGame.playerWinner" : "board:endGame.player",
+                    { name, value: value.spoken },
+                  )}
+                  selected={selected}
+                  onPress={() => toggleWinner(player.id)}
+                />
+              )
+            })}
+            <ChoiceButton
+              testID="end-game-result-draw"
+              text={translate("board:endGame.draw")}
+              accentColor={colors.palette.neutral400}
+              Leading={({ color }) => <DrawMark color={color} />}
+              selected={drawSelected}
+              onPress={selectDraw}
+            />
+          </ScrollView>
+          {error ? <AlertNote text={error} /> : null}
+          <Button
+            testID="discard-game-button"
+            tx="board:endGame.discard"
+            disabled={!onDiscard}
+            style={themed($wideAction)}
+            onPress={() => onDiscard && finish(onDiscard)}
+          />
+          <View style={themed($dialogActions)}>
+            <Button
+              testID="cancel-end-game-button"
+              tx={beforeNewGame ? "board:endGame.keepPlaying" : "common:cancel"}
+              style={themed($dialogAction)}
+              onPress={onClose}
+            />
+            <Button
+              testID="confirm-end-game-button"
+              tx="board:endGame.finish"
+              disabled={!endResultSelected}
+              preset="primary"
+              style={themed($dialogAction)}
+              onPress={() =>
+                finish(() =>
+                  onEnd(
+                    winnerPlayerIds.length ? { kind: "win", winnerPlayerIds } : { kind: "draw" },
+                  ),
+                )
+              }
+            />
+          </View>
+        </>
+      )}
     </DialogCard>
   )
 }

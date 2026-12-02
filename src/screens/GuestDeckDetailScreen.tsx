@@ -15,6 +15,7 @@ import { Screen } from "@/components/Screen"
 import { Text } from "@/components/Text"
 import { useSheetPresence } from "@/components/useSheetPresence"
 import type { CloudAccess } from "@/features/auth/CloudScreen"
+import { deleteBinderKeepingCards } from "@/features/collection/collectionStore"
 import { loadCardDetails } from "@/features/decks/cardDetailsCache"
 import { getCommanderWarnings } from "@/features/decks/commanderSelection"
 import { countCardChanges } from "@/features/decks/deckBuild"
@@ -55,6 +56,8 @@ import { SideboardSwapSheet } from "@/features/decks/SideboardSwapSheet"
 import { useCardDetails } from "@/features/decks/useCardDetails"
 import { useChangePrinting } from "@/features/decks/useChangePrinting"
 import { useLocalDeckSyncAction } from "@/features/decks/useLocalDeckSyncAction"
+import { useFinishCurrentGame } from "@/features/game/FinishCurrentGame"
+import { openSetupWithDeck } from "@/features/game/gameSetup"
 import { LocalGameRepository } from "@/features/game/localPersistence"
 import { localizedDeckSections } from "@/features/game/playSystems"
 import type { LocalGame } from "@/features/game/types"
@@ -170,6 +173,7 @@ export function GuestDeckDetailScreen({
   const versionLimit = pro ? MAX_DECK_VERSIONS : FREE_DECK_VERSIONS
   const [activeGame, setActiveGame] = useState<LocalGame | null>(null)
   useFocusEffect(useCallback(() => setActiveGame(new LocalGameRepository().loadActiveGame()), []))
+  const finishCurrent = useFinishCurrentGame({ ownerId: access?.ownerId, gamesOnly: true })
   const deckKey = stored && (stored.deckKey ?? stored.localId)
   const sideboard = useMatchSideboard(
     deckKey !== undefined && activeGame?.account?.deckKey === deckKey ? activeGame : undefined,
@@ -445,6 +449,7 @@ export function GuestDeckDetailScreen({
         onModeChange={setMode}
         guest
         name={shown.name}
+        deckKey={deckKey}
         game={game}
         format={shown.format}
         cards={current.cards}
@@ -517,10 +522,9 @@ export function GuestDeckDetailScreen({
         onStartGame={
           stored
             ? () =>
-                router.push({
-                  pathname: "/game/new",
-                  params: { deckId: guestDeckRouteId(stored.localId) },
-                })
+                finishCurrent.finishCurrentThen((previous) =>
+                  openSetupWithDeck(guestDeckRouteId(stored.localId), previous),
+                )
             : undefined
         }
         onAddMatch={
@@ -729,6 +733,7 @@ export function GuestDeckDetailScreen({
               return
             }
             deleteGuestDeck(localId)
+            deleteBinderKeepingCards(latest.deckKey ?? latest.localId)
             forgetLocalDraft(localId)
             setLeaving(true)
           } catch (cause) {
@@ -739,6 +744,7 @@ export function GuestDeckDetailScreen({
           }
         }}
       />
+      {finishCurrent.sheet}
     </Screen>
   )
 }

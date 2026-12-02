@@ -192,6 +192,7 @@ export default {
     noFinishedGame: "इस मैच में खत्म करने लायक कोई पूरा हुआ गेम नहीं है।",
     cancel: "मैच खत्म करना रद्द करें",
     title: "मैच का नतीजा",
+    beforeNewTitle: "मौजूदा मैच खत्म करें?",
     playerResult: "{{name}} का मैच नतीजा",
     drawRemaining: "बाकी के लिए ड्रॉ",
     drawRemainingHint: "जो सीट अभी खेल रही हैं उन्हें ड्रॉ देता है और बाहर हो चुकी सीट को हार",
@@ -256,11 +257,14 @@ export default {
   },
   savedToast: {
     gameSaved: "गेम सेव हो गया",
-    matchSaved: "मैच सेव हो गया",
     summary: "सारांश",
   },
-  abandonedToast: {
-    message: "गेम रद्द हुआ",
+  discardedToast: {
+    message: "गेम छोड़ दिया गया",
+  },
+  standingToast: {
+    wins: "{{name}} जीते",
+    teamWins: "{{name}} जीते",
   },
   saveFailed: {
     title: "यह गेम सेव नहीं हो सकता",
@@ -268,14 +272,17 @@ export default {
   },
   endGame: {
     failed: "यह गेम खत्म नहीं हो सका।",
+    nextFailed: "अगला गेम शुरू नहीं हुआ",
     cancel: "गेम खत्म करना रद्द करें",
     title: "कौन जीता?",
+    beforeNewTitle: "मौजूदा गेम खत्म करें?",
     subtitle: "विजेता चुनें या ड्रॉ दर्ज करें।",
     player: "{{name}}, {{value}}",
     playerWinner: "{{name}}, {{value}}, विजेता",
     draw: "ड्रॉ",
-    abandon: "बिना नतीजे खत्म करें",
-    end: "गेम खत्म करें",
+    discard: "छोड़ें",
+    finish: "गेम खत्म करें",
+    keepPlaying: "खेलते रहें",
   },
   pokemon: {
     unnamed: "पोकेमॉन",
@@ -550,7 +557,7 @@ export default {
     history: "हिस्ट्री",
     log: "लॉग",
     connect: "कनेक्ट करें",
-    end: "खत्म करें",
+    finish: "खत्म करें",
     closeDice: "डाइस बंद करें",
     closeLayoutChooser: "लेआउट चुनना बंद करें",
     showsConnectionDetails: "कनेक्शन का विवरण दिखाता है",
@@ -589,10 +596,17 @@ export default {
     off: "बंद",
     players: "खिलाड़ी",
     startingCounter: "शुरुआती {{counter}}",
+    words: {
+      join: "जॉइन कोड ऑनलाइन आस-पास शामिल",
+      host: "होस्ट ऑनलाइन आस-पास",
+    },
   },
   gameSheet: {
     newGame: "नया गेम शुरू करें",
-    close: "गेम के विकल्प बंद करें",
+    join: "गेम में शामिल हों",
+    host: "कनेक्टेड गेम होस्ट करें",
+    nextGame: "अगले गेम से लागू होगा",
+    notApplied: "बदलाव लागू नहीं हुआ। इसे “गेम” से दोबारा करके देखें।",
   },
   turn: {
     start: "शुरू",

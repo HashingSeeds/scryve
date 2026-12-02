@@ -1,4 +1,4 @@
-import { act, fireEvent, render } from "@testing-library/react-native"
+import { act, fireEvent, render, within } from "@testing-library/react-native"
 
 import { parseMagicCards, type MagicCards } from "@/features/decks/localMagicSearch"
 import { catalogDb } from "@/storage/catalogDb"
@@ -10,6 +10,7 @@ import { CardsCollection } from "./CardsCollection"
 import { syncCatalogPrintingsAndPrices } from "./catalogSync"
 import {
   addCollectionCard,
+  applySyncedRecords,
   createBinder,
   listBinders,
   listCollectionEntries,
@@ -33,13 +34,41 @@ jest.mock("@/features/decks/useCardNameIndex", () => ({ useCardNameIndex: () => 
 let mockMagicCards: MagicCards | undefined
 jest.mock("@/features/decks/useMagicCards", () => ({ useMagicCards: () => mockMagicCards }))
 jest.mock("@/features/decks/CardScanner", () => {
-  const { Pressable } = jest.requireActual("react-native")
+  const { Pressable, Text } = jest.requireActual("react-native")
   return {
-    CardScanner: ({ onClose }: { onClose: () => void }) => (
-      <Pressable testID="card-scanner-close" onPress={onClose} />
+    CardScanner: ({
+      onClose,
+      onScanPrinting,
+      into,
+    }: Pick<CardScannerProps, "onClose" | "onScanPrinting" | "into">) => (
+      <>
+        <Text testID="card-scanner-title">{into?.title}</Text>
+        {into?.options.map((option) => (
+          <Pressable
+            key={option.id}
+            testID={`card-scanner-${option.id}`}
+            onPress={option.onPress}
+          />
+        ))}
+        <Pressable
+          testID="card-scanner-scan"
+          onPress={() =>
+            onScanPrinting?.({
+              id: Date.now(),
+              name: "Sol Ring",
+              printingId: "cmm-410",
+              finish: "nonfoil",
+              condition: "NM",
+              language: "en",
+            })
+          }
+        />
+        <Pressable testID="card-scanner-close" onPress={onClose} />
+      </>
     ),
   }
 })
+type CardScannerProps = Parameters<typeof import("@/features/decks/CardScanner").CardScanner>[0]
 
 const solRing = {
   game: "mtg",
@@ -54,6 +83,7 @@ function renderCards(game: "mtg" | "pokemon" = "mtg", scan?: boolean) {
   return render(
     <ThemeProvider initialContext="dark">
       <CardsCollection
+        active
         game={game}
         format="commander"
         back={{ label: "Play", onPress: jest.fn() }}
@@ -104,17 +134,14 @@ beforeEach(() => {
   ])
 })
 
-it("makes a binder from the menu, imports into it, and keeps its cards when it is deleted", () => {
+it("makes a place, imports into it, and keeps its cards in Unsorted when it is deleted", () => {
   const view = renderCards()
 
-  choose(view, "new-binder")
-  fireEvent.changeText(view.getByTestId("new-binder-name-input"), "Trade Binder")
-  fireEvent.press(view.getByTestId("create-binder-submit"))
+  fireEvent.press(view.getByTestId("collection-new-place"))
+  fireEvent.changeText(view.getByTestId("place-name-input"), "Trade binder")
+  fireEvent.press(view.getByTestId("place-name-submit"))
   const [binder] = listBinders("binder")
-  expect(binder.name).toBe("Trade Binder")
-  expect(view.getByTestId(`collection-scopes-${binder.id}`).props.accessibilityState).toMatchObject(
-    { selected: true },
-  )
+  expect(binder.name).toBe("Trade binder")
 
   choose(view, "import-export")
   fireEvent.changeText(
@@ -124,16 +151,92 @@ it("makes a binder from the menu, imports into it, and keeps its cards when it i
   act(() => fireEvent.press(view.getByTestId("collection-import-submit")))
   expect(listCollectionEntries({ binderId: binder.id })).toHaveLength(1)
   expect(view.getByText("CMM · #410 · $5.00")).toBeTruthy()
-  expect(view.getByTestId("collection-summary").props.children).toBe("2 cards · $5.00")
+  expect(view.getByTestId("collection-summary").props.children).toMatch(/^2 cards · \$5\.00/)
 
-  choose(view, "delete-binder")
+  choose(view, "delete-place")
   expect(listBinders("binder")).toHaveLength(0)
   const [kept] = listCollectionEntries({ game: "mtg" })
   expect(kept).toMatchObject({ quantity: 2 })
   expect(kept.binderId).toBeUndefined()
+  expect(within(view.getByTestId("collection-place-unsorted")).getByText("2")).toBeTruthy()
 })
 
-it("lists owned matches first and adds a catalog card to the open binder", async () => {
+it("lists each place with its count, and All cards names where each card is", () => {
+  const binder = createBinder({ kind: "binder", name: "Trade binder", game: "mtg" })
+  addCollectionCard({ ...solRing, quantity: 3, binderId: binder.id })
+  addCollectionCard(solRing)
+  const view = renderCards()
+
+  expect(within(view.getByTestId(`collection-place-${binder.id}`)).getByText("3")).toBeTruthy()
+  expect(within(view.getByTestId("collection-place-all")).getByText("4")).toBeTruthy()
+  expect(view.queryByText("CMM · #410 · $7.50 · Trade binder")).toBeNull()
+
+  fireEvent.press(view.getByTestId("collection-place-all"))
+  expect(view.getByText("CMM · #410 · $7.50 · Trade binder")).toBeTruthy()
+  expect(view.getByText("CMM · #410 · $2.50 · Unsorted")).toBeTruthy()
+})
+
+it("counts a card whose place another device deleted as Unsorted", () => {
+  addCollectionCard({ ...solRing, quantity: 2, binderId: "deleted-elsewhere" })
+  const view = renderCards()
+
+  expect(within(view.getByTestId("collection-place-unsorted")).getByText("2")).toBeTruthy()
+  fireEvent.press(view.getByTestId("collection-place-unsorted"))
+  expect(view.getByTestId("collection-summary").props.children).toMatch(/^2 cards/)
+})
+
+it("shows an open place another device deleted as Unsorted, with its cards", () => {
+  const binder = createBinder({ kind: "binder", name: "Trade binder", game: "mtg" })
+  addCollectionCard({ ...solRing, binderId: binder.id })
+  const view = renderCards()
+  fireEvent.press(view.getByTestId(`collection-place-${binder.id}`))
+
+  act(() => {
+    applySyncedRecords("scope-a", [
+      { type: "binder", ...binder, revision: 2, deletedAt: Date.now(), updatedAt: Date.now() },
+    ])
+  })
+
+  expect(view.getByText("Unsorted")).toBeTruthy()
+  expect(view.getByTestId("collection-summary").props.children).toMatch(/^1 card/)
+})
+
+it("moves selected cards to a new place", () => {
+  addCollectionCard(solRing)
+  const view = renderCards()
+  fireEvent.press(view.getByTestId("collection-place-unsorted"))
+
+  fireEvent.press(view.getByTestId("collection-select"))
+  fireEvent.press(view.getByText("Sol Ring"))
+  fireEvent.press(view.getByTestId("collection-move-selected"))
+  fireEvent.press(view.getByTestId("deck-action-move-new"))
+  fireEvent.changeText(view.getByTestId("place-name-input"), "Bulk box")
+  fireEvent.press(view.getByTestId("place-name-submit"))
+
+  const [box] = listBinders("binder")
+  expect(listCollectionEntries({ binderId: box.id })).toEqual([
+    expect.objectContaining({ printingId: "cmm-410", quantity: 1 }),
+  ])
+  expect(view.queryByTestId("collection-move-selected")).toBeNull()
+})
+
+it("moves one place's copies from the card sheet", () => {
+  const binder = createBinder({ kind: "binder", name: "Trade binder", game: "mtg" })
+  const copy = addCollectionCard(solRing)
+  const view = renderCards()
+  fireEvent.press(view.getByTestId("collection-place-all"))
+
+  fireEvent.press(view.getByText("Sol Ring"))
+  expect(view.getByText("Where")).toBeTruthy()
+  fireEvent.press(view.getByTestId(`collection-where-move-${copy.id}`))
+  fireEvent.press(view.getByTestId(`deck-action-move-${binder.id}`))
+
+  expect(listCollectionEntries({ binderId: binder.id })).toEqual([
+    expect.objectContaining({ id: copy.id }),
+  ])
+})
+
+it("lists owned matches first and adds a catalog card to the open place", async () => {
   const binder = createBinder({ kind: "binder", name: "Cube", game: "mtg" })
   addCollectionCard({ ...solRing, printingId: "old-sol", setCode: "lea", collectorNumber: "1" })
   mockAction.mockResolvedValue([
@@ -142,7 +245,7 @@ it("lists owned matches first and adds a catalog card to the open binder", async
   jest.useFakeTimers()
   try {
     const view = renderCards()
-    fireEvent.press(view.getByTestId(`collection-scopes-${binder.id}`))
+    fireEvent.press(view.getByTestId(`collection-place-${binder.id}`))
     fireEvent.changeText(view.getByTestId("card-search-input"), "sol")
     await act(async () => jest.advanceTimersByTime(400))
 
@@ -196,6 +299,7 @@ it("narrows owned cards to the picked filters", async () => {
   })
   mockAction.mockResolvedValue([])
   const view = renderCards()
+  fireEvent.press(view.getByTestId("collection-place-all"))
   expect(view.getByText("Sol Ring")).toBeTruthy()
 
   choose(view, "filters")
@@ -208,36 +312,51 @@ it("narrows owned cards to the picked filters", async () => {
   expect(view.queryByText("Sol Ring")).toBeNull()
 })
 
-it("opens straight into one new scan when asked to scan", () => {
+it("opens straight into the scanner when asked to scan", () => {
   const view = renderCards("mtg", true)
-  expect(view.getByTestId("card-scanner-close")).toBeTruthy()
-  expect(listBinders("scan_session")).toHaveLength(1)
+  expect(view.getByTestId("card-scanner-title").props.children).toBe("Scan into Unsorted")
 })
 
-it("drops a scan session closed with no cards and opens one that kept cards", () => {
+it("scans into the open place, switches places from the scanner, and remembers the last one", () => {
+  const binder = createBinder({ kind: "binder", name: "Trade binder", game: "mtg" })
   const view = renderCards()
+  fireEvent.press(view.getByTestId(`collection-place-${binder.id}`))
 
   fireEvent.press(view.getByTestId("collection-scan-button"))
-  expect(listBinders("scan_session")).toHaveLength(1)
-  fireEvent.press(view.getByTestId("card-scanner-close"))
-  expect(listBinders("scan_session")).toHaveLength(0)
+  expect(view.getByTestId("card-scanner-title").props.children).toBe("Scan into Trade binder")
+  fireEvent.press(view.getByTestId("card-scanner-scan"))
+  expect(listCollectionEntries({ binderId: binder.id })).toHaveLength(1)
 
-  fireEvent.press(view.getByTestId("collection-scan-button"))
-  const [session] = listBinders("scan_session")
-  act(() => {
-    addCollectionCard({ ...solRing, binderId: session.id })
-  })
+  fireEvent.press(view.getByTestId("card-scanner-into-unsorted"))
+  expect(view.getByTestId("card-scanner-title").props.children).toBe("Scan into Unsorted")
+  fireEvent.press(view.getByTestId("card-scanner-scan"))
+  expect(listCollectionEntries({ binderId: null })).toHaveLength(1)
   fireEvent.press(view.getByTestId("card-scanner-close"))
-  expect(
-    view.getByTestId(`collection-scopes-${session.id}`).props.accessibilityState,
-  ).toMatchObject({ selected: true })
-  fireEvent.press(view.getByTestId("collection-scan-more"))
-  expect(view.getByTestId("card-scanner-close")).toBeTruthy()
+
+  fireEvent.press(view.getByTestId("card-search-back"))
+  fireEvent.press(view.getByTestId("collection-scan-button"))
+  expect(view.getByTestId("card-scanner-title").props.children).toBe("Scan into Unsorted")
 })
 
-it("shows only the open game's binders and scan sessions", () => {
-  createBinder({ kind: "scan_session", name: "MTG Box", game: "mtg" })
-  createBinder({ kind: "scan_session", name: "Pokemon Box", game: "pokemon" })
+it("scans into Unsorted once another device deletes the place being scanned into", () => {
+  const binder = createBinder({ kind: "binder", name: "Trade binder", game: "mtg" })
+  const view = renderCards()
+  fireEvent.press(view.getByTestId(`collection-place-${binder.id}`))
+  fireEvent.press(view.getByTestId("collection-scan-button"))
+
+  act(() => {
+    applySyncedRecords("scope-a", [
+      { type: "binder", ...binder, revision: 2, deletedAt: Date.now(), updatedAt: Date.now() },
+    ])
+  })
+  expect(view.getByTestId("card-scanner-title").props.children).toBe("Scan into Unsorted")
+  fireEvent.press(view.getByTestId("card-scanner-scan"))
+  expect(listCollectionEntries({ binderId: null })).toHaveLength(1)
+})
+
+it("shows only the open game's places", () => {
+  createBinder({ kind: "binder", name: "MTG Box", game: "mtg" })
+  createBinder({ kind: "binder", name: "Pokemon Box", game: "pokemon" })
 
   const view = renderCards("mtg")
   expect(view.getByText("MTG Box")).toBeTruthy()
@@ -249,6 +368,7 @@ it("revalues the list when a price sync keeps the same row count", async () => {
   catalogDb.setMeta("mtg:prices_checked_at", String(Date.now()))
   addCollectionCard(solRing)
   const view = renderCards()
+  fireEvent.press(view.getByTestId("collection-place-unsorted"))
   expect(view.getByText("CMM · #410 · $2.50")).toBeTruthy()
 
   const fetcher = jest.fn(async (input: string | URL | Request) =>
@@ -274,9 +394,8 @@ it("holds the list while scanning and refreshes it once when the scanner closes"
     expect(collectionLists()).toBe(1)
 
     fireEvent.press(view.getByTestId("collection-scan-button"))
-    const [session] = listBinders("scan_session")
     act(() => {
-      addCollectionCard({ ...solRing, binderId: session.id })
+      addCollectionCard(solRing)
     })
     expect(collectionLists()).toBe(1)
 
@@ -287,16 +406,9 @@ it("holds the list while scanning and refreshes it once when the scanner closes"
   }
 })
 
-it("trades only main library copies in the picked condition, and merges colliding edits", () => {
-  const scanSession = createBinder({ kind: "scan_session", name: "Temp Scan", game: "mtg" })
+it("trades copies from any place, only in the picked condition", () => {
+  const binder = createBinder({ kind: "binder", name: "Trade binder", game: "mtg" })
   addCollectionCard({ ...solRing, finish: "nonfoil", condition: "LP", quantity: 1 })
-  addCollectionCard({
-    ...solRing,
-    finish: "nonfoil",
-    condition: "NM",
-    quantity: 2,
-    binderId: scanSession.id,
-  })
 
   const view = render(
     <ThemeProvider initialContext="dark">
@@ -308,19 +420,17 @@ it("trades only main library copies in the picked condition, and merges collidin
   fireEvent.press(view.getByText("Sol Ring · CMM · #410"))
   fireEvent.press(view.getByTestId("trade-commit-button"))
   expect(view.getByTestId("trade-error-message")).toBeTruthy()
-  expect(listCollectionEntries({ game: "mtg" })).toHaveLength(2)
 
   addCollectionCard({
     ...solRing,
-    cardId: "name:sol ring",
     finish: "nonfoil",
     condition: "NM",
-    quantity: 1,
+    quantity: 2,
+    binderId: binder.id,
   })
   fireEvent.press(view.getByTestId("trade-commit-button"))
   expect(view.queryByTestId("trade-error-message")).toBeNull()
   const after = listCollectionEntries({ game: "mtg" })
   expect(after.find((entry) => entry.condition === "LP")?.quantity).toBe(1)
-  expect(after.find((entry) => entry.binderId === scanSession.id)?.quantity).toBe(2)
-  expect(after.find((entry) => !entry.binderId && entry.condition === "NM")).toBeUndefined()
+  expect(after.find((entry) => entry.binderId === binder.id)?.quantity).toBe(1)
 })

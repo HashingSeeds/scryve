@@ -44,6 +44,7 @@ jest.mock("../../convex/_generated/api", () =>
 const mockCaptureAnalytics = jest.fn()
 jest.mock("@/utils/analytics", () => ({
   captureAnalytics: (...args: unknown[]) => mockCaptureAnalytics(...args),
+  captureGame: jest.fn(),
 }))
 
 describe("JoinConnectedScreen", () => {
@@ -355,7 +356,7 @@ describe("JoinConnectedScreen", () => {
     expect(view.queryByTestId("claim-seat-3-button")).toBeNull()
   })
 
-  it("refuses to join while a started local game is active", async () => {
+  function saveStartedGame() {
     const fresh = createLocalGame({
       players: [
         { name: "Player 1", color: "#FF0000" },
@@ -374,21 +375,90 @@ describe("JoinConnectedScreen", () => {
       },
     )
     localGameRepository.saveActiveGame(started)
-    try {
+    return started
+  }
+
+  describe("over a started local game", () => {
+    afterEach(() => localGameRepository.clearActiveGame())
+
+    it("asks once the invite checks out, and joins only once the game is finished", async () => {
+      const started = saveStartedGame()
       const onJoined = jest.fn()
       render(themed(<JoinConnectedScreen initialCode="AB12CD" onJoined={onJoined} />))
-      fireEvent.press(screen.getByTestId("claim-seat-button"))
-      await waitFor(() =>
-        expect(
-          screen.getByText(
-            "Finish or abandon your active local game before joining a connected game.",
-          ),
-        ).toBeTruthy(),
-      )
+      await act(async () => {
+        fireEvent.press(screen.getByTestId("claim-seat-button"))
+      })
+      expect(screen.getByText("Finish current game?")).toBeTruthy()
+      fireEvent.press(screen.getByText("Keep playing"))
+      expect(localGameRepository.loadActiveGame()?.id).toBe(started.id)
       expect(mockClaimSeat).not.toHaveBeenCalled()
-      expect(onJoined).not.toHaveBeenCalled()
-    } finally {
-      localGameRepository.clearActiveGame()
-    }
+
+      await act(async () => {
+        fireEvent.press(screen.getByTestId("claim-seat-button"))
+      })
+      fireEvent.press(screen.getByTestId("end-game-winner-0"))
+      fireEvent.press(screen.getByTestId("confirm-end-game-button"))
+      await waitFor(() => expect(onJoined).toHaveBeenCalledWith("game-public"))
+      expect(localGameRepository.loadHistory()[0]).toMatchObject({
+        id: started.id,
+        status: "finished",
+      })
+    })
+
+    it("never asks for an invite that no longer works", async () => {
+      const started = saveStartedGame()
+      mockClaimableSeats.mockResolvedValue({ invalid: true, seats: [] })
+      render(themed(<JoinConnectedScreen initialCode="AB12CD" onJoined={jest.fn()} />))
+      await act(async () => {
+        fireEvent.press(screen.getByTestId("claim-seat-button"))
+      })
+      expect(screen.getByTestId("join-error")).toHaveTextContent(
+        "Invite is invalid, expired, or revoked",
+      )
+      expect(screen.queryByText("Finish current game?")).toBeNull()
+      expect(localGameRepository.loadActiveGame()?.id).toBe(started.id)
+    })
+
+    it("never asks when the lookup finds the lobby full", async () => {
+      const started = saveStartedGame()
+      mockClaimableSeats.mockRejectedValueOnce(
+        new ConvexError({ code: "game_full", message: "Lobby is full" }),
+      )
+      render(themed(<JoinConnectedScreen initialCode="AB12CD" onJoined={jest.fn()} />))
+      await act(async () => {
+        fireEvent.press(screen.getByTestId("claim-seat-button"))
+      })
+      // why: the server exempts a seat this device already holds, so the lookup names the device.
+      expect(mockClaimableSeats).toHaveBeenCalledWith(
+        expect.objectContaining({ deviceId: expect.any(String) }),
+      )
+      expect(screen.getByTestId("join-error")).toHaveTextContent("Lobby is full")
+      expect(screen.queryByText("Finish current game?")).toBeNull()
+      expect(mockClaimSeat).not.toHaveBeenCalled()
+      expect(localGameRepository.loadActiveGame()?.id).toBe(started.id)
+    })
+
+    it("asks only after the player picks one of several open seats", async () => {
+      saveStartedGame()
+      mockClaimableSeats.mockResolvedValue({
+        publicId: "game-public",
+        mode: "connected",
+        seats: [2, 3],
+      })
+      const onJoined = jest.fn()
+      render(themed(<JoinConnectedScreen initialCode="AB12CD" onJoined={onJoined} />))
+      await act(async () => {
+        fireEvent.press(screen.getByTestId("claim-seat-button"))
+      })
+      expect(screen.queryByText("Finish current game?")).toBeNull()
+
+      await act(async () => {
+        fireEvent.press(screen.getByTestId("claim-seat-3-button"))
+      })
+      expect(screen.getByText("Finish current game?")).toBeTruthy()
+      fireEvent.press(screen.getByTestId("discard-game-button"))
+      await waitFor(() => expect(onJoined).toHaveBeenCalledWith("game-public"))
+      expect(mockClaimSeat).toHaveBeenCalledWith(expect.objectContaining({ seat: 3 }))
+    })
   })
 })

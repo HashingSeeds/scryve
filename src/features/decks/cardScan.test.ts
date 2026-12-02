@@ -45,6 +45,21 @@ describe("collectorHintFromCardBottom", () => {
     })
   })
 
+  it("reads an unpadded collector number on its own line once the set is known", () => {
+    expect(collectorHintFromCardBottom(["505", "CMR • EN TINGTING YEH"])).toEqual({
+      setCode: "cmr",
+      collectorNumber: "505",
+      language: "en",
+    })
+    expect(collectorHintFromCardBottom(["505 L", "CMR • EN"])).toMatchObject({
+      collectorNumber: "505",
+    })
+    expect(collectorHintFromCardBottom(["2", "until end of turn"])).toEqual({})
+    expect(collectorHintFromCardBottom(["189", "C 0051", "NCC • EN"])).toMatchObject({
+      collectorNumber: "51",
+    })
+  })
+
   it("handles non-English codes and ignores copyright tokens", () => {
     expect(collectorHintFromCardBottom(["TM & © 2026 WOTC", "BLB · JA 0014"])).toEqual({
       setCode: "blb",

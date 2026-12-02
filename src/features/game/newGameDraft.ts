@@ -1,13 +1,14 @@
 import {
   createLocalGame,
-  hasLocalGameStarted,
   MAX_PLAYERS,
   meSeatOf,
   PLAYER_COLORS,
   teamSeats,
+  validatePlayerNames,
 } from "@/features/game/domain"
 import { gameTypeId, type GameType } from "@/features/game/gameTypes"
-import type { LocalSettings } from "@/features/game/localPersistence"
+import type { LocalGameAccountInput, LocalSettings } from "@/features/game/localPersistence"
+import { localGamePhase } from "@/features/game/localSession"
 import {
   defaultConnectedLayout,
   playerGridLayoutForCount,
@@ -20,8 +21,9 @@ import {
   playSystemRules,
   type PlaySystemId,
 } from "@/features/game/playSystems"
-import type { RecentSetup } from "@/features/game/recentSetups"
+import type { LocalSetup, RecentSetup } from "@/features/game/recentSetups"
 import { defaultRoundClockMinutes, type RoundClockSetup } from "@/features/game/roundClock"
+import { teamColors } from "@/features/game/teams"
 import type { LocalGame } from "@/features/game/types"
 import { modeChoicesOf, modeSetupOf, type ModeChoices } from "@/features/modes/ModeSetupFields"
 import type { SelectedDeck } from "@/features/stats/deckChoices"
@@ -39,7 +41,7 @@ import {
 } from "../../../convex/lib/appearance"
 import { isCommanderFormat } from "../../../convex/lib/gameRules"
 import type { MatchBestOf } from "../../../convex/lib/matchResults"
-import { systemDefinition } from "../../../convex/lib/systems"
+import { identitySection, systemDefinition } from "../../../convex/lib/systems"
 import { ARCHENEMY_MIN_SEATS } from "../../../convex/lib/tableModes"
 import { isTeamPlayerCount, isTeamVariant, TWO_VS_TWO } from "../../../convex/lib/teamVariants"
 import { isTreacheryPlayerCount, type GameVariant } from "../../../convex/lib/treachery"
@@ -58,6 +60,29 @@ export const CLOCK_MODES = [
 type ClockMode = (typeof CLOCK_MODES)[number]["id"]
 
 export const VARIANT_MIN_SEATS = 4
+
+/**
+ * why: what a change does to the board, decided here once.
+ * `nextGame` needs a new board, so once play begins it waits for the current game to settle.
+ * `board` changes the board as it stands, so a finished board, which no longer changes, has none.
+ * `preference` is a saved choice that applies at once.
+ * `beforePlay` is a saved choice only a board before play reads, so once a game is in play it has none.
+ */
+export const SETTING_KINDS = {
+  gameType: "nextGame",
+  players: "nextGame",
+  startingLife: "nextGame",
+  teams: "nextGame",
+  modes: "nextGame",
+  match: "nextGame",
+  clock: "nextGame",
+  lifeStep: "nextGame",
+  layout: "board",
+  turns: "preference",
+  firstPlayer: "beforePlay",
+} as const satisfies Record<string, "nextGame" | "board" | "preference" | "beforePlay">
+
+export type GameSetting = keyof typeof SETTING_KINDS
 
 export interface GameDraft {
   system: PlaySystemId | undefined
@@ -169,7 +194,7 @@ export function initialGameDraft({
         ? teamSeats(seedGame).map(([lead]) => seedGame.players[lead]?.color)
         : [],
     meSeat:
-      claimedGame && (claimedAccount || hasLocalGameStarted(claimedGame))
+      claimedGame && (claimedAccount || localGamePhase(claimedGame) === "playing")
         ? claimedSeat
         : defaultMeSeat,
     deck:
@@ -325,8 +350,10 @@ export function deriveGameSetup(draft: GameDraft, { connected }: { connected: bo
   const definition = systemDefinition(system)
   const teamPlay = teamPlayOf(draft)
   const teams = teamsOf(draft, teamPlay)
+  // why: a local team board lays out one panel per team.
+  const layoutCount = teams && !connected ? teams.length : playerCount
   const layout = playerGridLayoutForCount(
-    playerCount,
+    layoutCount,
     draft.chosenLayout,
     connected ? defaultConnectedLayout(playerCount) : "auto",
   )
@@ -358,6 +385,7 @@ export function deriveGameSetup(draft: GameDraft, { connected }: { connected: bo
     twoHeadedGiant,
     teams,
     layout,
+    layoutCount,
     treachery,
     archenemy,
     planechaseAvailable,
@@ -382,3 +410,101 @@ export function deriveGameSetup(draft: GameDraft, { connected }: { connected: bo
 }
 
 export type GameSetupView = ReturnType<typeof deriveGameSetup>
+
+/** why: a team shares one color, so its members show the color its lead or the player chose. */
+export function withTeamColors(
+  seats: readonly PlayerAppearance[],
+  teams: readonly (readonly number[])[] | undefined,
+  chosen: readonly (string | undefined)[],
+) {
+  if (!teams) return seats
+  const colors = teamColors(
+    teams.map(([lead]) => seats[lead].color),
+    chosen,
+  )
+  return seats.map((appearance, seat) => {
+    const team = teams.findIndex((members) => members.includes(seat))
+    return team < 0 ? appearance : { ...appearance, color: colors[team] }
+  })
+}
+
+const defaultSeatName = (number: number) => translate("board:playerNames.default", { number })
+
+/** why: setup's Start and the board's Game sheet seat a draft's players the same way. */
+export function draftPlayers(
+  { names, playerCount }: Pick<GameDraft, "names" | "playerCount">,
+  seats: readonly PlayerAppearance[],
+) {
+  const typed = names.slice(0, playerCount).map((name) => name.trim())
+  const taken = new Set(typed.filter(Boolean).map((name) => name.toLocaleLowerCase()))
+  // why: a seat left blank takes the first default name no other seat has, so a seat renamed "Player 3" never blocks a third seat.
+  const validation = validatePlayerNames(
+    typed.map((name, index) => {
+      if (name) return name
+      let number = index + 1
+      while (taken.has(defaultSeatName(number).toLocaleLowerCase())) number += 1
+      taken.add(defaultSeatName(number).toLocaleLowerCase())
+      return defaultSeatName(number)
+    }),
+  )
+  return {
+    ...validation,
+    players: validation.names.map((name, index) => ({
+      name,
+      color: seats[index]?.color ?? PLAYER_COLORS[index],
+      shape: seats[index]?.shape ?? shapeForSeat(index + 1, PLAYER_MARK_SHAPES),
+    })),
+  }
+}
+
+/**
+ * why: the board's Game sheet starts the next board from a draft of the one it shows. The
+ * board's own deck is already pinned, so it carries over unless the draft dropped it.
+ */
+export function boardSetupFrom(
+  draft: GameDraft,
+  board: LocalGame,
+): (LocalSetup & { account?: LocalGameAccountInput }) | undefined {
+  const setup = deriveGameSetup(draft, { connected: false })
+  const { players, valid } = draftPlayers(
+    draft,
+    withTeamColors(draft.appearances, setup.teams, draft.teamColorDraft),
+  )
+  if (!valid) return undefined
+  const meSeat = setup.effectiveMeSeat
+  const deck = meSeat === undefined ? undefined : draft.deck
+  // why: a seat keeps its own starting value only where it differs from the table's, so a hero at the table's health reads it from the board.
+  const deckLife =
+    deck && meSeat !== undefined && identitySection(draft.system, draft.format)?.startingValueFacet
+      ? (deck.startingValue ?? board.players[meSeat]?.startingLife ?? board.startingLife)
+      : undefined
+  const account = board.account && {
+    ownerId: board.account.ownerId,
+    meSeat,
+    ...(deck
+      ? {
+          deckVersionId: deck.versionId,
+          deckKey: deck.deckKey,
+          deckFingerprint: deck.deckFingerprint,
+          deckName: deck.name,
+          ...(board.account.freeMulligans ? { freeMulligans: board.account.freeMulligans } : {}),
+        }
+      : {}),
+  }
+  return {
+    players:
+      deckLife === undefined
+        ? players
+        : players.map((player, seat) =>
+            seat === meSeat ? { ...player, startingLife: deckLife } : player,
+          ),
+    startingLife: draft.startingLife,
+    ...setup.gameSetup,
+    ...(board.seatOrder && board.players.length === draft.playerCount && !setup.teams
+      ? { seatOrder: board.seatOrder }
+      : {}),
+    ...(setup.matchBestOf ? { match: { bestOf: setup.matchBestOf } } : {}),
+    ...(setup.clock ? { clock: setup.clock } : {}),
+    ...(account ? { account } : {}),
+  }
+}

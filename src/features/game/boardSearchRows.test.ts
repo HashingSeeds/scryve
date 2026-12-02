@@ -65,6 +65,29 @@ describe("boardSearchRows", () => {
     expect(only("hist")).toEqual([{ kind: "screen", screen: "history" }])
   })
 
+  it("finds joining and hosting by the words for connected play", () => {
+    const connected = (query: string) =>
+      boardSearchRows({
+        ...sources,
+        cards: [],
+        rules: [],
+        decks: [],
+        settings: [],
+        screens: [
+          { screen: "join", label: "Join game" },
+          { screen: "host", label: "Host connected game" },
+        ],
+        query,
+        tab: "all",
+      }).map((row) => row.key)
+    expect(connected("join")).toEqual(["screen:join"])
+    expect(connected("code")).toEqual(["screen:join"])
+    expect(connected("host")).toEqual(["screen:host"])
+    expect(connected("online")).toEqual(["screen:join", "screen:host"])
+    expect(connected("nearby")).toEqual(["screen:join", "screen:host"])
+    expect(connected("code onl")).toEqual(["screen:join"])
+  })
+
   it("lists each tab's shortcuts before typing", () => {
     expect(keys("")).toEqual(["scan", "screen:history", "screen:events"])
     expect(keys(" ", "cards")).toEqual(["collection"])

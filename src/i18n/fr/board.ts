@@ -195,6 +195,7 @@ export default {
     noFinishedGame: "Ce match n’a aucune partie terminée.",
     cancel: "Annuler la fin du match",
     title: "Résultat du match",
+    beforeNewTitle: "Terminer le match en cours ?",
     playerResult: "Résultat du match : {{name}}",
     drawRemaining: "Match nul pour les autres",
     drawRemainingHint:
@@ -262,11 +263,14 @@ export default {
   },
   savedToast: {
     gameSaved: "Partie enregistrée",
-    matchSaved: "Match enregistré",
     summary: "Résumé",
   },
-  abandonedToast: {
-    message: "Partie terminée sans résultat",
+  discardedToast: {
+    message: "Partie abandonnée",
+  },
+  standingToast: {
+    wins: "Victoire : {{name}}",
+    teamWins: "Victoire : {{name}}",
   },
   saveFailed: {
     title: "Impossible d’enregistrer cette partie",
@@ -275,14 +279,17 @@ export default {
   },
   endGame: {
     failed: "Impossible de terminer cette partie.",
+    nextFailed: "La partie suivante n’a pas démarré",
     cancel: "Annuler",
     title: "Qui a gagné ?",
+    beforeNewTitle: "Terminer la partie en cours ?",
     subtitle: "Choisissez qui a gagné ou enregistrez une égalité.",
     player: "{{name}}, {{value}}",
     playerWinner: "{{name}}, {{value}}, victoire",
     draw: "Égalité",
-    abandon: "Terminer sans résultat",
-    end: "Terminer la partie",
+    discard: "Abandonner",
+    finish: "Terminer la partie",
+    keepPlaying: "Continuer à jouer",
   },
   pokemon: {
     unnamed: "Pokémon",
@@ -573,7 +580,7 @@ export default {
     history: "Historique",
     log: "Journal",
     connect: "Connecter",
-    end: "Terminer",
+    finish: "Terminer",
     closeDice: "Fermer les dés",
     closeLayoutChooser: "Fermer le choix de disposition",
     showsConnectionDetails: "Affiche les détails de connexion",
@@ -612,10 +619,17 @@ export default {
     off: "Désactivé",
     players: "Joueurs",
     startingCounter: "{{counter}} de départ",
+    words: {
+      join: "rejoindre code en ligne à proximité",
+      host: "héberger en ligne à proximité",
+    },
   },
   gameSheet: {
     newGame: "Nouvelle partie",
-    close: "Fermer les options de la partie",
+    join: "Rejoindre une partie",
+    host: "Héberger une partie connectée",
+    nextGame: "Prend effet à la prochaine partie",
+    notApplied: "La modification n’a pas été appliquée. Réessayez depuis Partie.",
   },
   turn: {
     start: "Démarrer",

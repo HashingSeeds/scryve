@@ -2,6 +2,7 @@ import { Redirect, router, useLocalSearchParams } from "expo-router"
 
 import { CloudScreen } from "@/features/auth/CloudScreen"
 import { isShareToken } from "@/features/decks/shareLinks"
+import { openSetupWithDeck } from "@/features/game/gameSetup"
 import { SharedDeckScreen } from "@/screens/SharedDeckScreen"
 import { goBack } from "@/utils/navigation"
 
@@ -17,7 +18,7 @@ export default function SharedDeckRoute() {
           token={token}
           access={access}
           onBack={leaveSharedDeck}
-          onPlay={(deckKey) => router.push({ pathname: "/game/new", params: { deckId: deckKey } })}
+          onPlay={openSetupWithDeck}
           onSaved={(deckId) =>
             router.replace({ pathname: "/connected/decks/[deckId]", params: { deckId } })
           }

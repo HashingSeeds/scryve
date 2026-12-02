@@ -189,6 +189,7 @@ export default {
     noFinishedGame: "이 매치에는 종료할 수 있는 완료된 게임이 없습니다.",
     cancel: "매치 종료 취소",
     title: "매치 결과",
+    beforeNewTitle: "현재 매치를 종료할까요?",
     playerResult: "{{name}}님의 매치 결과",
     drawRemaining: "나머지 무승부 처리",
     drawRemainingHint: "아직 플레이 중인 모든 자리는 무승부로, 탈락한 자리는 패배로 처리합니다",
@@ -252,11 +253,14 @@ export default {
   },
   savedToast: {
     gameSaved: "게임 저장됨",
-    matchSaved: "매치 저장됨",
     summary: "요약",
   },
-  abandonedToast: {
-    message: "게임 중단됨",
+  discardedToast: {
+    message: "게임 폐기됨",
+  },
+  standingToast: {
+    wins: "{{name}}님이 승리했습니다",
+    teamWins: "{{name}}님이 승리했습니다",
   },
   saveFailed: {
     title: "이 게임을 저장할 수 없습니다",
@@ -265,14 +269,17 @@ export default {
   },
   endGame: {
     failed: "게임을 종료하지 못했습니다.",
+    nextFailed: "다음 게임을 시작하지 못했습니다",
     cancel: "게임 종료 취소",
     title: "누가 이겼나요?",
+    beforeNewTitle: "현재 게임을 종료할까요?",
     subtitle: "승자를 선택하거나 무승부를 기록하세요.",
     player: "{{name}}님, {{value}}",
     playerWinner: "{{name}}님, {{value}}, 승자",
     draw: "무승부",
-    abandon: "중단",
-    end: "게임 종료",
+    discard: "폐기",
+    finish: "게임 종료",
+    keepPlaying: "계속 진행",
   },
   pokemon: {
     unnamed: "포켓몬",
@@ -533,7 +540,7 @@ export default {
     history: "기록",
     log: "변경 내역",
     connect: "연결",
-    end: "종료",
+    finish: "종료",
     closeDice: "주사위 닫기",
     closeLayoutChooser: "레이아웃 선택 닫기",
     showsConnectionDetails: "연결 상세 정보를 표시합니다",
@@ -572,10 +579,17 @@ export default {
     off: "꺼짐",
     players: "플레이어",
     startingCounter: "시작 {{counter}}",
+    words: {
+      join: "참가 코드 온라인 근처 입장 참여 가입",
+      host: "호스트 온라인 근처 만들기 연결 게임",
+    },
   },
   gameSheet: {
     newGame: "새 게임 시작",
-    close: "게임 옵션 닫기",
+    join: "게임 참가",
+    host: "연결 게임 만들기",
+    nextGame: "다음 게임부터 적용됨",
+    notApplied: "변경 사항이 적용되지 않았습니다. 게임에서 다시 시도하세요.",
   },
   turn: {
     start: "시작",

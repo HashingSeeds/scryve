@@ -223,6 +223,8 @@ const board = {
     noFinishedGame: "This match has no finished game to end.",
     cancel: "Cancel ending the match",
     title: "Match result",
+    // Asked before a new game, lobby, or event match replaces a match that has no result yet.
+    beforeNewTitle: "End current match?",
     playerResult: "{{name}} match result",
     // es: Use "Empate entre los que siguen".
     drawRemaining: "Draw for remaining",
@@ -315,12 +317,17 @@ const board = {
   },
   savedToast: {
     gameSaved: "Game saved",
-    matchSaved: "Match saved",
     summary: "Summary",
   },
-  abandonedToast: {
-    // Shown after a game is thrown away without a result, next to an Undo button, until the next game is played.
-    message: "Game abandoned",
+  discardedToast: {
+    // Shown after a game is set aside without a result, next to an Undo button, until the next game is played. The game stays in History as unfinished. Never "dropped", which means leaving an event.
+    message: "Game discarded",
+  },
+  standingToast: {
+    // Shown on the board when every other seat is out. name is one player.
+    wins: "{{name}} wins",
+    // name is a team, like "Ada & Grace".
+    teamWins: "{{name}} win",
   },
   saveFailed: {
     // Shown once when the device refuses to store the game, usually because storage is full.
@@ -330,15 +337,22 @@ const board = {
   },
   endGame: {
     failed: "Could not end this game.",
+    // Shown when a game was finished or set aside, but the next game it was ending for could not be saved. Try again retries only starting it.
+    nextFailed: "The next game didn't start",
     cancel: "Cancel ending the game",
     title: "Who won?",
+    // Asked before a new game, lobby, or event match replaces the local game being played.
+    beforeNewTitle: "Finish current game?",
     subtitle: "Choose a winner or record a draw.",
     player: "{{name}}, {{value}}",
     playerWinner: "{{name}}, {{value}}, winner",
     draw: "Draw",
-    // Ends this local game with no winner recorded. Not a concession.
-    abandon: "Abandon",
-    end: "End game",
+    // Sets this local game aside with no winner recorded. It shows in History as unfinished and can be undone. Not a concession, and never "drop", which means leaving an event.
+    discard: "Discard",
+    // Records the chosen winner or draw and ends this local game.
+    finish: "Finish game",
+    // Closes the question and leaves the current game or match exactly as it was.
+    keepPlaying: "Keep playing",
   },
   pokemon: {
     unnamed: "Pokémon",
@@ -703,8 +717,9 @@ const board = {
     log: "Log",
     // Turns this local game into a connected game. Not sign in.
     connect: "Connect",
+    // Opens the prompt that records who won this local game.
     // fr: An action, not a label: "Terminer", never Fin.
-    end: "End",
+    finish: "Finish",
     closeDice: "Close dice",
     closeLayoutChooser: "Close layout chooser",
     showsConnectionDetails: "Shows connection details",
@@ -755,12 +770,24 @@ const board = {
     // A setting row: what each player starts a new game with, as in "Starting life" or "Starting Prize cards". {{counter}} is that game's name for it.
     // es: {{counter}} is often plural ("vidas"), so do not make an adjective agree with it. Use "{{counter}} al inicio".
     startingCounter: "Starting {{counter}}",
+    // Words a player might type to find Join game or Host connected game. Lowercase, separated by spaces. Not shown.
+    words: {
+      join: "join code online nearby",
+      host: "host online nearby",
+    },
   },
   // The local board's Game sheet, opened from the game menu.
   gameSheet: {
     // Leaves this game for setup, where players and life are chosen.
     newGame: "Start new game",
-    close: "Close game options",
+    // Opens the screen for joining another player's game with its code, or one on this Wi-Fi.
+    join: "Join game",
+    // Opens setup for a game other phones join, online or on this Wi-Fi.
+    host: "Host connected game",
+    // Beside a dimmed setting in the board's Game sheet while a game is in play. Changing it ends this game first. Very short.
+    nextGame: "Applies next game",
+    // Alert body when a next-game change from the Game sheet can't go ahead because the device refuses to save the game. The board stays as it was; the player can try the change again from the Game sheet.
+    notApplied: "The change didn't apply. Try it again from Game.",
   },
   turn: {
     // On the active player's turn chip, before their turn clock starts. Tapping starts it. Very short.

@@ -189,6 +189,7 @@ export default {
     noFinishedGame: "このマッチには終了できるゲームがありません。",
     cancel: "マッチの終了をキャンセル",
     title: "マッチ結果",
+    beforeNewTitle: "現在のマッチを終了しますか？",
     playerResult: "{{name}}のマッチ結果",
     drawRemaining: "残りは引き分け",
     drawRemainingHint: "対戦中の席をすべて引き分けにし、脱落した席は負けにします",
@@ -252,11 +253,14 @@ export default {
   },
   savedToast: {
     gameSaved: "ゲームを保存しました",
-    matchSaved: "マッチを保存しました",
     summary: "サマリー",
   },
-  abandonedToast: {
-    message: "ゲームを中止しました",
+  discardedToast: {
+    message: "ゲームを破棄しました",
+  },
+  standingToast: {
+    wins: "{{name}}の勝ちです",
+    teamWins: "{{name}}の勝ちです",
   },
   saveFailed: {
     title: "このゲームを保存できません",
@@ -265,14 +269,17 @@ export default {
   },
   endGame: {
     failed: "ゲームを終了できませんでした。",
+    nextFailed: "次のゲームを開始できませんでした",
     cancel: "ゲームの終了をキャンセル",
     title: "勝者は誰ですか？",
+    beforeNewTitle: "現在のゲームを終了しますか？",
     subtitle: "勝者を選ぶか、引き分けを記録してください。",
     player: "{{name}}、{{value}}",
     playerWinner: "{{name}}、{{value}}、勝者",
     draw: "引き分け",
-    abandon: "中止",
-    end: "ゲームを終了",
+    discard: "破棄",
+    finish: "ゲームを終了",
+    keepPlaying: "プレイを続ける",
   },
   pokemon: {
     unnamed: "ポケモン",
@@ -530,7 +537,7 @@ export default {
     history: "履歴",
     log: "ログ",
     connect: "通信対戦にする",
-    end: "終了",
+    finish: "終了",
     closeDice: "ダイスを閉じる",
     closeLayoutChooser: "レイアウト選択を閉じる",
     showsConnectionDetails: "接続の詳細を表示します",
@@ -569,10 +576,17 @@ export default {
     off: "オフ",
     players: "プレイヤー数",
     startingCounter: "初期{{counter}}",
+    words: {
+      join: "参加 ゲーム コード 通信対戦 オンライン 近く",
+      host: "ホスト 作成 通信対戦 オンライン 近く",
+    },
   },
   gameSheet: {
     newGame: "新しいゲームを始める",
-    close: "ゲームオプションを閉じる",
+    join: "ゲームに参加",
+    host: "通信対戦をホスト",
+    nextGame: "次のゲームから適用",
+    notApplied: "変更を適用できませんでした。「ゲーム」からもう一度お試しください。",
   },
   turn: {
     start: "開始",

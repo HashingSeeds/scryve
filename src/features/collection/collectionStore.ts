@@ -6,6 +6,17 @@ import type { BinderKind, StoredBinder, StoredCollectionEntry } from "@/storage/
 import { onStorageClear } from "@/utils/storage"
 
 import { catalogVersion, valueCollectionEntries, type ValuedCollectionEntry } from "./catalogSync"
+import {
+  binderRecord,
+  dropPendingSyncRecord,
+  enqueueSyncRecords,
+  entryRecord,
+  isKept,
+  keepRecords,
+  pendingSyncRecord,
+  syncKey,
+  type PulledRecord,
+} from "./collectionOutbox"
 
 export type { BinderKind, StoredBinder, StoredCollectionEntry }
 
@@ -43,6 +54,36 @@ export function listBinders(kind?: BinderKind): StoredBinder[] {
   return localCardDb.listBinders(kind)
 }
 
+// why: each write and its queued record commit together, or an interrupted write stays on the device and never syncs.
+function putBinder(binder: StoredBinder) {
+  localCardDb.transaction(() => {
+    localCardDb.upsertBinder(binder)
+    enqueueSyncRecords([binderRecord(binder)])
+  })
+}
+
+function dropBinder(id: string, now: number) {
+  localCardDb.transaction(() => {
+    const binder = localCardDb.listBinders().find((candidate) => candidate.id === id)
+    localCardDb.deleteBinder(id)
+    if (binder) enqueueSyncRecords([{ ...binderRecord(binder), deletedAt: now, updatedAt: now }])
+  })
+}
+
+function putEntry(entry: StoredCollectionEntry) {
+  localCardDb.transaction(() => {
+    localCardDb.upsertCollectionEntry(entry)
+    enqueueSyncRecords([entryRecord(entry)])
+  })
+}
+
+function dropEntry(entry: StoredCollectionEntry, now: number) {
+  localCardDb.transaction(() => {
+    localCardDb.deleteCollectionEntry(entry.id, now)
+    enqueueSyncRecords([{ ...entryRecord(entry), deletedAt: now, updatedAt: now }])
+  })
+}
+
 export function createBinder(input: {
   kind: BinderKind
   name: string
@@ -60,7 +101,7 @@ export function createBinder(input: {
     createdAt: now,
     updatedAt: now,
   }
-  localCardDb.upsertBinder(binder)
+  putBinder(binder)
   notify()
   return binder
 }
@@ -69,27 +110,44 @@ export function renameBinder(id: string, name: string, now = Date.now()): Stored
   const existing = localCardDb.listBinders().find((binder) => binder.id === id)
   if (!existing) return undefined
   const updated: StoredBinder = { ...existing, name: name.trim(), updatedAt: now }
-  localCardDb.upsertBinder(updated)
+  putBinder(updated)
   notify()
   return updated
 }
 
-export function deleteBinder(id: string): void {
-  localCardDb.deleteBinder(id)
+export function deleteBinderKeepingCards(
+  id: string,
+  to: string | undefined = undefined,
+  now = Date.now(),
+): void {
+  localCardDb.transaction(() => {
+    const moves = localCardDb.listCollectionEntries({ binderId: id }).map(({ id }) => ({ id }))
+    moveEntries(moves, to, now)
+    dropBinder(id, now)
+  })
   notify()
 }
 
-export function deleteBinderKeepingCards(id: string, now = Date.now()): void {
+/** why: keyed by deckKey, since moving a deck between this device and the account changes its id and would strand its cards. */
+export function deckPlace(deckKey: string): StoredBinder | undefined {
+  return localCardDb.listBinders("deck").find((binder) => binder.id === deckKey)
+}
+
+export function buildDeck(
+  deck: { deckKey: string; name: string; game: string },
+  moves: readonly CopyMove[],
+  now = Date.now(),
+): void {
   localCardDb.transaction(() => {
-    const entries = localCardDb.listCollectionEntries({ binderId: id })
-    for (const entry of entries) {
-      localCardDb.upsertCollectionEntry({
-        ...entry,
-        binderId: undefined,
-        updatedAt: now,
-      })
-    }
-    localCardDb.deleteBinder(id)
+    putBinder({
+      id: deck.deckKey,
+      kind: "deck",
+      name: deck.name.trim(),
+      game: deck.game,
+      createdAt: now,
+      updatedAt: now,
+    })
+    moveEntries(moves, deck.deckKey, now)
   })
   notify()
 }
@@ -135,22 +193,13 @@ function putCollectionCard(input: AddCollectionCardInput): StoredCollectionEntry
   const condition = input.condition ?? "NM"
   const language = input.language ?? "en"
   const qty = Math.max(1, Math.floor(input.quantity ?? 1))
-  const existing = localCardDb
-    .listCollectionEntries({
-      game: input.game,
-      binderId: input.binderId === undefined ? null : input.binderId,
-      cardId: input.cardId,
-    })
-    .find(
-      (entry) =>
-        entry.printingId === input.printingId &&
-        entry.finish === finish &&
-        entry.condition === condition &&
-        entry.language === language &&
-        (entry.edition ?? "") === (input.edition ?? "") &&
-        (entry.acquiredCents ?? null) === (input.acquiredCents ?? null) &&
-        (entry.notes ?? "") === (input.notes ?? ""),
-    )
+  const existing = findSameCopy(
+    input.game,
+    input.binderId,
+    input.cardId,
+    { ...input, finish, condition, language },
+    false,
+  )
 
   const entry: StoredCollectionEntry = existing
     ? {
@@ -184,13 +233,7 @@ function putCollectionCard(input: AddCollectionCardInput): StoredCollectionEntry
         updatedAt: now,
       }
 
-  localCardDb.transaction(() => {
-    localCardDb.upsertCollectionEntry(entry)
-    if (input.binderId) {
-      const binder = localCardDb.listBinders().find((candidate) => candidate.id === input.binderId)
-      if (binder) localCardDb.upsertBinder({ ...binder, updatedAt: now })
-    }
-  })
+  putEntry(entry)
   return entry
 }
 
@@ -219,7 +262,7 @@ export function updateCollectionEntry(
   const current = localCardDb.getCollectionEntry(id)
   if (!current) return undefined
   if (patch.quantity !== undefined && patch.quantity <= 0) {
-    localCardDb.deleteCollectionEntry(id, now)
+    dropEntry(current, now)
     notify()
     return undefined
   }
@@ -232,39 +275,129 @@ export function updateCollectionEntry(
       : {}),
     updatedAt: now,
   }
-  localCardDb.upsertCollectionEntry(updated)
+  putEntry(updated)
   notify()
   return updated
 }
 
 export function removeCollectionEntry(id: string, now = Date.now()): void {
-  localCardDb.deleteCollectionEntry(id, now)
+  const entry = localCardDb.getCollectionEntry(id)
+  if (!entry) return
+  dropEntry(entry, now)
   notify()
 }
 
-export function moveBinderEntries(
-  sourceBinderId: string,
-  targetBinderId: string | undefined,
+type CopyKey = Pick<
+  StoredCollectionEntry,
+  "printingId" | "finish" | "condition" | "language" | "edition" | "acquiredCents" | "notes"
+>
+
+function findSameCopy(
+  game: string,
+  binderId: string | undefined,
+  cardId: string,
+  copy: CopyKey,
+  kept: boolean,
+): StoredCollectionEntry | undefined {
+  return localCardDb.listCollectionEntries({ game, binderId: binderId ?? null, cardId }).find(
+    (entry) =>
+      entry.printingId === copy.printingId &&
+      entry.finish === copy.finish &&
+      entry.condition === copy.condition &&
+      entry.language === copy.language &&
+      (entry.edition ?? "") === (copy.edition ?? "") &&
+      (entry.acquiredCents ?? null) === (copy.acquiredCents ?? null) &&
+      (entry.notes ?? "") === (copy.notes ?? "") &&
+      // why: a kept stack never syncs, so a new copy merged into it would never sync either, and a kept copy merged into a synced stack would.
+      isKept(entryRecord(entry)) === kept,
+  )
+}
+
+export function moveCollectionEntries(
+  ids: readonly string[],
+  binderId: string | undefined,
   now = Date.now(),
-): number {
-  const entries = localCardDb.listCollectionEntries({ binderId: sourceBinderId })
-  if (entries.length === 0) return 0
+): void {
+  moveEntries(
+    ids.map((id) => ({ id })),
+    binderId,
+    now,
+  )
+  notify()
+}
+
+export interface CopyMove {
+  id: string
+  quantity?: number
+}
+
+function moveEntries(moves: readonly CopyMove[], binderId: string | undefined, now: number) {
   localCardDb.transaction(() => {
-    for (const entry of entries) {
-      const moved: StoredCollectionEntry = {
-        ...entry,
-        ...(targetBinderId ? { binderId: targetBinderId } : { binderId: undefined }),
-        updatedAt: now,
+    for (const move of moves) {
+      const entry = localCardDb.getCollectionEntry(move.id)
+      if (!entry || entry.binderId === binderId) continue
+      const quantity = Math.min(move.quantity ?? entry.quantity, entry.quantity)
+      if (quantity <= 0) continue
+      const kept = isKept(entryRecord(entry))
+      const stack = findSameCopy(entry.game, binderId, entry.cardId, entry, kept)
+      const rest = entry.quantity - quantity
+      if (stack) {
+        putEntry({
+          ...stack,
+          quantity: stack.quantity + quantity,
+          updatedAt: now,
+        })
+      } else if (rest > 0) {
+        const split: StoredCollectionEntry = {
+          ...entry,
+          id: randomUUID(),
+          quantity,
+          binderId,
+          createdAt: now,
+          updatedAt: now,
+        }
+        if (kept) keepRecords([entryRecord(split)])
+        putEntry(split)
+      } else {
+        putEntry({ ...entry, binderId, updatedAt: now })
+        continue
       }
-      localCardDb.upsertCollectionEntry(moved)
-    }
-    if (targetBinderId) {
-      const target = localCardDb.listBinders().find((binder) => binder.id === targetBinderId)
-      if (target) localCardDb.upsertBinder({ ...target, updatedAt: now })
+      if (rest > 0) putEntry({ ...entry, quantity: rest, updatedAt: now })
+      else dropEntry(entry, now)
     }
   })
-  notify()
-  return entries.length
+}
+
+/** why: the newest `updatedAt` wins and a tie goes to the server, as in `sync.push`, so every device keeps the same copy. Returns the keys that now match the server. */
+export function applySyncedRecords(scope: string, records: readonly PulledRecord[]): Set<string> {
+  const matched = new Set<string>()
+  if (records.length === 0) return matched
+  localCardDb.transaction(() => {
+    const binders = new Map(localCardDb.listBinders().map((binder) => [binder.id, binder]))
+    for (const record of records) {
+      const key = syncKey(record)
+      const local =
+        pendingSyncRecord(scope, key) ??
+        (record.type === "binder"
+          ? binders.get(record.id)
+          : localCardDb.getCollectionEntry(record.id, { includeDeleted: true }))
+      if (local && local.updatedAt > record.updatedAt) continue
+      matched.add(key)
+      dropPendingSyncRecord(scope, key)
+      if (record.type === "collectionEntry") {
+        const { type: _type, revision: _revision, ...entry } = record
+        localCardDb.upsertCollectionEntry(entry)
+      } else if (record.deletedAt !== undefined) {
+        localCardDb.deleteBinder(record.id)
+      } else {
+        const { type: _type, revision: _revision, deletedAt: _deletedAt, kind, ...binder } = record
+        // why: a newer build may sync a kind of place this one doesn't know; storing it keeps its cards' place intact.
+        localCardDb.upsertBinder({ ...binder, kind: kind as BinderKind })
+      }
+    }
+  })
+  if (matched.size > 0) notify()
+  return matched
 }
 
 export function getCollectionEntry(id: string): StoredCollectionEntry | undefined {

@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import type { TextStyle, ViewStyle } from "react-native"
-import { Platform, TouchableOpacity, View } from "react-native"
+import { TouchableOpacity, View } from "react-native"
 
 import type { AccountEntry } from "@/components/AppUtilityMenu"
 import { Button } from "@/components/Button"
 import { ConfirmDialog } from "@/components/ConfirmDialog"
-import { $dialogActions, $dialogButton, $dialogText, DialogCard } from "@/components/DialogCard"
+import { DIALOG_FADE_REPORTED } from "@/components/DialogCard"
 import { PlayerGrid } from "@/components/PlayerGrid"
 import { Screen } from "@/components/Screen"
 import { SeatArrangement } from "@/components/SeatArrangement"
@@ -13,6 +13,7 @@ import type { SeatPanelContent } from "@/components/SeatPanel"
 import { Text } from "@/components/Text"
 import { useSheetPresence } from "@/components/useSheetPresence"
 import { useRevenueCat } from "@/features/billing/RevenueCatContext"
+import { openHost, openJoin } from "@/features/connected/openConnectedPlay"
 import { swapCount, useMatchSideboard } from "@/features/decks/matchSideboard"
 import { SideboardSwapSheet } from "@/features/decks/SideboardSwapSheet"
 import type { AttackChange } from "@/features/game/commanderAttack"
@@ -27,17 +28,14 @@ import {
 } from "@/features/game/dice"
 import {
   canContinueMatch,
-  drawsLabel,
-  hasLocalGameStarted,
-  hasPlayBegun,
   incomingCommanderDamage,
-  isMatchInProgress,
   localLogPositions,
   localOutState,
   localTeams,
   matchContextLabel,
   matchScoreAfter,
 } from "@/features/game/domain"
+import { useFinishCurrentGame } from "@/features/game/FinishCurrentGame"
 import { firstPlayerFlips, useFirstPlayerMode } from "@/features/game/FirstPlayerChoice"
 import { GameBoard, useBoardChrome } from "@/features/game/GameBoard"
 import type { BoardSize } from "@/features/game/GameBoardStage"
@@ -47,6 +45,14 @@ import { LifeLogContext, type LifeLogSource } from "@/features/game/LifeLog"
 import { LocalGameEndDialog } from "@/features/game/LocalGameEndDialog"
 import { LocalMatchEndDialog } from "@/features/game/LocalMatchEndDialog"
 import { localGameRepository, type LocalGameRepository } from "@/features/game/localPersistence"
+import {
+  hasPlayBegun,
+  isMatchInProgress,
+  isUnplayed,
+  keepsDiscardOffer,
+  localGamePhase,
+  settlesFirst,
+} from "@/features/game/localSession"
 import { MatchScoreDialog } from "@/features/game/MatchScoreDialog"
 import { playCommanderLethal } from "@/features/game/playSystems"
 import { RoundClockDialog } from "@/features/game/RoundClockDialog"
@@ -69,22 +75,27 @@ import type {
 import { useCommanderAttack } from "@/features/game/useCommanderAttack"
 import { useLocalGame } from "@/features/game/useLocalGame"
 import { usePhoneHint } from "@/features/game/usePhoneHint"
+import { useSeatDecks } from "@/features/game/useSeatDecks"
 import { modeChipBeside } from "@/features/modes/modeChipBeside"
 import { modeLogRow } from "@/features/modes/modeLogRow"
 import { ModesDialog } from "@/features/modes/ModesDialog"
 import { bagWithPlane, modeSeamFor, teamSeat, type SeamSeat } from "@/features/modes/modeSeamFor"
 import { useBoardModes } from "@/features/modes/useBoardModes"
 import type { OpenSettings } from "@/features/settings/settingsItems"
-import { joinParts } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
 import type { ThemedStyle } from "@/theme/types"
 import type { GameEndSource } from "@/utils/analytics"
 
+import { FinishedGameSheet, type FinishedGameAction } from "./FinishedGameSheet"
+import { GameSettings } from "./GameSettingsSheet"
+import { localSummaryModel, type GameSummaryModel } from "./gameSummary"
 import { maxMulligans, mulliganHandSize } from "../../convex/lib/mulligans"
-import { outReason } from "../../convex/lib/outReason"
-import type { SystemId } from "../../convex/lib/systems"
+import { outReason, standingWinners } from "../../convex/lib/outReason"
+import { attachesDecks, type SystemId } from "../../convex/lib/systems"
 import { nextTurnSeat, sharesTurn, turnLead } from "../../convex/lib/turns"
+
+type FinishedSummary = { game: LocalGame; model: GameSummaryModel; expanded: boolean }
 
 export interface CurrentGameScreenProps {
   initialGame: LocalGame
@@ -94,15 +105,17 @@ export interface CurrentGameScreenProps {
   onHistory?: () => void
   onRules?: (system: SystemId, ruleId?: string) => void
   onSetup?: () => void
+  onAddDeck?: () => void
   onPhoneSeat?: (game: LocalGame, playerId: PlayerId) => void
   onSettings?: OpenSettings
   onSupport?: () => void
   onAccount?: () => void
   accountEntry?: AccountEntry
-  onViewSummary: (gameId: string) => void
-  onGameAbandoned?: () => void
+  onGameDiscarded?: () => void
   repository?: LocalGameRepository
   ownerId?: string
+  /** why: a read from the app coming back to the foreground isn't the player moving on, so the board counts returns to its route. */
+  boardReturns?: number
 }
 
 export function CurrentGameScreen({
@@ -113,59 +126,101 @@ export function CurrentGameScreen({
   onHistory,
   onRules,
   onSetup,
+  onAddDeck,
   onPhoneSeat,
   onSettings,
   onSupport,
   onAccount,
   accountEntry = "account",
-  onViewSummary,
-  onGameAbandoned,
+  onGameDiscarded,
   repository,
   ownerId,
+  boardReturns,
 }: CurrentGameScreenProps) {
   const { themed } = useAppTheme()
-  const runtime = useLocalGame(initialGame, repository, ownerId)
+  const [summaryHidden, setSummaryHidden] = useState(false)
+  const runtime = useLocalGame(initialGame, repository, ownerId, {
+    summaryOpen: !summaryHidden,
+    returns: boardReturns,
+  })
   const { isFoil } = useRevenueCat()
   const system = runtime.game.system
   const [boardSize, setBoardSize] = useState<BoardSize>()
   const [resumedGameId] = useState(fresh ? undefined : initialGame.id)
-  const [saved, setSaved] = useState<{ gameId: string; message: string }>()
-  const [matchPrompt, setMatchPrompt] = useState<LocalGame | undefined>(() =>
-    runtime.pendingMatchEnd(),
-  )
-  const [matchEnding, setMatchEnding] = useState<LocalGame>()
+  const turnsStore = repository ?? localGameRepository
+  const summaryOf = (game: LocalGame, expanded: boolean): FinishedSummary => {
+    const detail = turnsStore.loadHistoryDetail(game.id)
+    return { game, model: localSummaryModel(detail?.game ?? game, detail?.recap), expanded }
+  }
+  const [summary, setSummary] = useState(() => {
+    const pending = runtime.pendingMatchEnd()
+    return pending && summaryOf(pending, false)
+  })
+  // why: the Game sheet's question settles in storage, and the board then shows what its own Finish or Discard would have, summary included.
+  const question = useFinishCurrentGame({
+    ownerId,
+    repository: turnsStore,
+    onSettled: (landing) => {
+      if (!landing) return
+      runtime.land(landing)
+      if (landing.summary) showSummary(landing.game, landing.summary.expanded)
+    },
+  })
+  const [summaryAside, setSummaryAside] = useState<"endMatch" | "sideboard" | "setup">()
+  const [endFading, setEndFading] = useState(false)
+  const [matchEnding, setMatchEnding] = useState<{ game: LocalGame; open: boolean }>()
   const [matchOpen, setMatchOpen] = useState(false)
   const [sideboardOpen, setSideboardOpen] = useState(false)
-  // why: iOS can't present the sideboard sheet until the match prompt's Modal has faded out.
-  const [promptGone, setPromptGone] = useState(false)
-  const sideboardSheet = useSheetPresence(
-    sideboardOpen && (promptGone || Platform.OS !== "ios") ? true : undefined,
-  )
-  const closeSideboard = () => {
-    setSideboardOpen(false)
-    setPromptGone(false)
-  }
+  const sideboardSheet = useSheetPresence(sideboardOpen ? true : undefined)
   const [clockOpen, setClockOpen] = useState(false)
   const openClock = useCallback(() => setClockOpen(true), [])
   const closeClock = useCallback(() => setClockOpen(false), [])
-  const turnsStore = repository ?? localGameRepository
   const [turnsEnabled] = useTurnsEnabled(turnsStore)
   const [chessMinutes] = useChessMinutes(turnsStore)
   const chessAppliedTo = useRef<string>(undefined)
   const [turnOpen, setTurnOpen] = useState(false)
   const [mulliganDraft, setMulliganDraft] = useState<{
-    gameId: string
     taken: number
     help: boolean
     skipped: boolean
   }>()
+  const [mulliganHand, setMulliganHand] = useState<string>()
   const [passUndo, setPassUndo] = useState<{ operationId: string; passerId: string }>()
   const [logOpen, setLogOpen] = useState(false)
   const [goingBack, setGoingBack] = useState<{ place: number; changes: number }>()
   const openLog = useCallback(() => setLogOpen(true), [])
   const clock = runtime.game.clock
-  const isFresh = runtime.game.id !== resumedGameId && !hasLocalGameStarted(runtime.game)
+  const phase = localGamePhase(runtime.game)
+  // why: a finished game stays on the board under its summary, and nothing on it may act as if it were still in play.
+  const finished = phase === "ended" || phase === "awaitingMatchResult"
+  const isFresh = runtime.game.id !== resumedGameId && isUnplayed(runtime.game)
   const phoneHint = usePhoneHint(runtime.game.id, isFresh && !!onPhoneSeat)
+  // why: a game's deck rides on the account's own seat, so a fresh board setup never touched offers it on the seat setup will make yours.
+  const freshSetup = isFresh && phase === "setup"
+  const rememberedSeat =
+    runtime.game.account || !freshSetup || !ownerId || !system || !attachesDecks(system)
+      ? "none"
+      : turnsStore.loadMeSeat()
+  const deckSeatId =
+    runtime.game.account?.mePlayerId ??
+    (rememberedSeat === "none" ? undefined : runtime.game.players[rememberedSeat ?? 0]?.id)
+  const deckSeat = runtime.game.players.findIndex(({ id }) => id === deckSeatId)
+  const seatDecks = useSeatDecks({
+    game: runtime.game,
+    seat:
+      freshSetup &&
+      system &&
+      attachesDecks(system) &&
+      // why: a board saved under another account stays theirs, so it never moves to this one from here.
+      (!runtime.game.account || runtime.game.account.ownerId === ownerId) &&
+      deckSeat >= 0
+        ? deckSeat
+        : undefined,
+    ownerId,
+    repository: turnsStore,
+    attachDeck: runtime.attachDeck,
+    onAddDeck,
+  })
   const seatPanelFor = (player: GamePlayer): SeatPanelContent => ({
     edit: {
       name: player.name,
@@ -176,15 +231,24 @@ export function CurrentGameScreen({
       ),
       onSave: (change) => runtime.updatePlayer(player.id, change),
     },
-    ...(onSetup && runtime.game.account?.mePlayerId === player.id
-      ? { deck: { name: runtime.game.account.deckName, onPress: onSetup } }
-      : {}),
+    ...(deckSeatId !== player.id
+      ? {}
+      : seatDecks.deck
+        ? { deck: seatDecks.deck }
+        : onSetup && !isMatchInProgress(runtime.game)
+          ? { deck: { kind: "setup", name: runtime.game.account?.deckName, onPress: onSetup } }
+          : {}),
     // why: the server takes a local game mid-play, so any seat can move to a phone, not only on a fresh board.
     ...(onPhoneSeat
       ? { phone: { kind: "connect", onConnect: () => onPhoneSeat(runtime.game, player.id) } }
       : {}),
   })
   const match = runtime.game.match
+  // why: a finished game's own result is not yet in its match's stored score, and a decided match is no longer in progress.
+  const shownMatch =
+    match && !match.result
+      ? { ...match, ...(finished ? matchScoreAfter(runtime.game) : {}) }
+      : undefined
   const [endSource, setEndSource] = useState<GameEndSource | undefined>(
     initialEndOpen ? "stale_game_prompt" : undefined,
   )
@@ -192,7 +256,26 @@ export function CurrentGameScreen({
   const commanderLethal = playCommanderLethal(system, runtime.game.format)
   const commanderDamageEnabled = commanderLethal !== undefined
   const outState = useMemo(() => localOutState(runtime.game), [runtime.game])
-  const sideboard = useMatchSideboard(runtime.game, { game: system, format: runtime.game.format })
+  const standing = runtime.game.status === "active" ? standingWinners(outState) : undefined
+  // why: a solo game, or one where nobody is out yet, has nobody to have beaten.
+  const lastStanding =
+    standing && standing.length < runtime.game.players.length
+      ? {
+          key: `${runtime.game.id}:${standing.join()}`,
+          message: translate(
+            standing.length > 1 ? "board:standingToast.teamWins" : "board:standingToast.wins",
+            {
+              name: teamName(runtime.game.players, runtime.game.turnGroups, standing[0]),
+            },
+          ),
+        }
+      : undefined
+  const [dismissedStanding, setDismissedStanding] = useState<string>()
+  // why: once the standing set moves, a later last seat is a new moment worth offering again.
+  if (dismissedStanding && dismissedStanding !== lastStanding?.key) setDismissedStanding(undefined)
+  // why: between match games the board still shows the finished game, and the sideboard applies to the game saved to follow it.
+  const sideboardBoard = runtime.next ?? runtime.game
+  const sideboard = useMatchSideboard(sideboardBoard, { game: system, format: runtime.game.format })
   const sideboardFirst = sideboard?.canSwap ? sideboard : undefined
   const seatDeck = (playerId: PlayerId) => {
     const account = runtime.game.account
@@ -214,6 +297,10 @@ export function CurrentGameScreen({
   }
   const attack = useCommanderAttack(commanderPort, { seatDeck })
   const attackDispatch = attack.dispatch
+  // why: an armed attack keeps the menu shut, and the finished board's cover leaves no seat to tap to end it.
+  useEffect(() => {
+    if (finished) attackDispatch({ type: "send" })
+  }, [attackDispatch, finished])
   const layoutVariant = runtime.game.layout ?? "auto"
   const chrome = useBoardChrome({
     gameId: runtime.game.id,
@@ -221,6 +308,7 @@ export function CurrentGameScreen({
     players: runtime.game.players,
     teams,
     layout: {
+      locked: finished,
       value: layoutVariant,
       onChange: runtime.changeLayout,
       ...(teams
@@ -237,30 +325,26 @@ export function CurrentGameScreen({
             ),
           }),
     },
-    game: {
-      turnsStore,
-      onNewGame: onSetup,
-      // why: a clock picked here during turn one replaces that turn's bank; later turns keep theirs until the next game.
-      onChessChange: (minutes) => {
-        const current = runtime.game.turn
-        const bankMs = minutes ? minutes * 60_000 : undefined
-        if (current?.number === 1 && current.bank?.ms !== bankMs)
-          runtime.setBank(current.playerId, bankMs)
-      },
-    },
-    end: {
-      kind: "end-game",
-      label: translate("board:menu.end"),
-      onPress: () => setEndSource("game_menu"),
-    },
+    game: { onJoin: openJoin, onHost: openHost },
+    end: !finished
+      ? {
+          kind: "end-game",
+          label: translate("board:menu.finish"),
+          onPress: () => setEndSource("game_menu"),
+        }
+      : {
+          kind: "end-game",
+          label: translate("play:gameSummary"),
+          onPress: () => setSummaryHidden(false),
+        },
     attack,
     onDiceTool: markFirstPlayerUsed,
     onLog: openLog,
-    statusLine: match
+    statusLine: shownMatch
       ? {
           text: translate("board:match.statusLine", {
-            context: matchContextLabel(runtime.game),
-            bestOf: match.bestOf,
+            context: matchContextLabel({ match: shownMatch }),
+            bestOf: shownMatch.bestOf,
           }),
           tone: "caughtUp",
           onPress: () => setMatchOpen(true),
@@ -372,7 +456,7 @@ export function CurrentGameScreen({
     turn,
     groups: turnGroups,
     players: runtime.game.players,
-    controls: () => true,
+    controls: () => !finished,
     act: runtime.tableRuntime.modeAction,
     turnsOn,
   })
@@ -407,11 +491,22 @@ export function CurrentGameScreen({
 
   const handSize = mulliganHandSize(system)
   const { account } = runtime.game
+  // why: another game, seat or deck is a new hand, so a skipped or half-counted mulligan never carries over, even when the deck swaps back.
+  const hand = [
+    runtime.game.id,
+    account?.mePlayerId,
+    account?.deckVersionId ?? account?.deckKey,
+  ].join(" ")
+  if (hand !== mulliganHand) {
+    setMulliganHand(hand)
+    setMulliganDraft(undefined)
+  }
   const mulligan =
-    mulliganDraft?.gameId === runtime.game.id
+    hand === mulliganHand && mulliganDraft
       ? mulliganDraft
-      : { gameId: runtime.game.id, taken: 0, help: false, skipped: false }
+      : { taken: 0, help: false, skipped: false }
   const mulliganSeat =
+    !finished &&
     handSize !== undefined &&
     account?.freeMulligans &&
     account.mulligans === undefined &&
@@ -508,69 +603,116 @@ export function CurrentGameScreen({
     attackDispatch({ type: "press", playerId: player.id })
   }
 
+  function showSummary(game: LocalGame, expanded: boolean) {
+    setSummary(summaryOf(game, expanded))
+    setSummaryHidden(false)
+  }
+
   function confirmEnd(result: LocalGameResult) {
-    const ended = runtime.finish(result, endSource)
-    if (ended.status === "active") {
-      setEndSource(undefined)
-      return
-    }
-    if (ended.match && !ended.match.result) {
-      // why: at the game cap the board waits for the match result, so Cancel or a restart cannot orphan the match.
-      if (canContinueMatch(ended)) runtime.nextMatchGame()
-      else runtime.holdMatchEnd(ended.match.id)
-      setEndSource(undefined)
-      setMatchPrompt(ended)
-      return
-    }
+    const ended = runtime.end(result, endSource)
+    setEndSource(undefined)
+    if (ended.status === "active") return
+    setEndFading(DIALOG_FADE_REPORTED)
+    setPassUndo(undefined)
+    showSummary(ended, Boolean(ended.match?.result))
+    if (ended.match && !ended.match.result) return
     reportTurnsGame({
       turnsEnabled,
       turn: ended.turn,
       playerCount: ended.players.length,
       mode: "local",
     })
-    setPassUndo(undefined)
-    runtime.rematch()
-    setEndSource(undefined)
-    setSaved({
-      gameId: ended.id,
-      message: ended.match
-        ? translate("board:savedToast.matchSaved")
-        : translate("board:savedToast.gameSaved"),
-    })
+  }
+
+  function closeEndMatch() {
+    setMatchEnding((ending) =>
+      ending && DIALOG_FADE_REPORTED ? { ...ending, open: false } : undefined,
+    )
   }
 
   function confirmEndMatch(outcomes: MatchSeatOutcome[]) {
-    if (!matchEnding?.match) return
-    const ended = runtime.endMatch(matchEnding.match.id, outcomes)
-    setMatchEnding(undefined)
-    setSaved({ gameId: ended.id, message: translate("board:savedToast.matchSaved") })
-  }
-
-  function cancelEndMatch() {
-    const ending = matchEnding
-    setMatchEnding(undefined)
-    if (ending && ending.status !== "active" && !canContinueMatch(ending)) setMatchPrompt(ending)
+    const matchId = matchEnding?.game.match?.id
+    if (!matchId) return
+    const last = runtime.endMatch(matchId, outcomes)
+    closeEndMatch()
+    if (last) showSummary(last, true)
   }
 
   function openEndMatch() {
     if (!match) return
     const latest = runtime.latestMatchGame(match.id)
     setMatchOpen(false)
-    if (latest) setMatchEnding(latest)
+    if (latest) setMatchEnding({ game: latest, open: true })
   }
 
-  const dismissSavedToast = useCallback(() => setSaved(undefined), [])
+  // why: iOS can't present a Modal while a sheet is leaving, so the summary steps aside and its next step waits for it to go.
+  function afterSummaryLeft() {
+    const step = summaryAside
+    setSummaryAside(undefined)
+    if (step === "endMatch" && summary) setMatchEnding({ game: summary.game, open: true })
+    if (step === "sideboard") setSideboardOpen(true)
+    if (step === "setup") {
+      setSummaryHidden(true)
+      onSetup?.()
+    }
+  }
 
-  function abandonGame() {
-    setEndSource(undefined)
+  // why: the dialog closes only after the discard, so anything it throws shows in the dialog instead of vanishing.
+  function discardGame() {
     if (match) {
       runtime.restartMatchGame(endSource)
+      setEndSource(undefined)
       return
     }
-    if (!onGameAbandoned) return
+    if (!onGameDiscarded) return
     runtime.discard(endSource)
-    setTimeout(onGameAbandoned, 0)
+    setEndSource(undefined)
+    setTimeout(onGameDiscarded, 0)
   }
+
+  // why: a finished board's next game is the board waiting to follow it.
+  const settingsBoard = runtime.next ?? runtime.game
+  const atGameCap = summary ? localGamePhase(summary.game) === "awaitingMatchResult" : false
+  // why: a match settled from another route leaves its summary behind here, and only storage says its result is still owed.
+  if (atGameCap && turnsStore.loadPendingMatchEnd() !== summary?.game.match?.id)
+    setSummary(undefined)
+  const summaryMidMatch = summary ? canContinueMatch(summary.game) : false
+  // why: at a match's game cap the result is still owed, so the sheet stays even over a board the route read in.
+  const summaryOnBoard = summary !== undefined && (summary.game.id === runtime.game.id || atGameCap)
+  const summarySheet = useSheetPresence(
+    summaryOnBoard &&
+      !summaryHidden &&
+      !summaryAside &&
+      !endSource &&
+      !endFading &&
+      !matchEnding &&
+      !question.open &&
+      !sideboardOpen &&
+      !sideboardSheet.shown
+      ? true
+      : undefined,
+  )
+  const endMatchAction: FinishedGameAction = {
+    tx: "board:matchEnd.end",
+    testID: "finished-end-match-button",
+    onPress: () => setSummaryAside("endMatch"),
+  }
+  const summaryPrimary: FinishedGameAction = atGameCap
+    ? endMatchAction
+    : {
+        tx: summaryMidMatch ? "board:match.nextGame" : "play:summary.sheet.rematch",
+        testID: summaryMidMatch ? "next-game-button" : "rematch-button",
+        onPress: runtime.playNext,
+      }
+  const summarySecondary: FinishedGameAction | undefined = summaryMidMatch
+    ? endMatchAction
+    : !atGameCap && onSetup
+      ? {
+          tx: "play:summary.sheet.newGame",
+          testID: "new-game-button",
+          onPress: () => setSummaryAside("setup"),
+        }
+      : undefined
 
   return (
     <Screen
@@ -588,33 +730,38 @@ export function CurrentGameScreen({
           turns={
             turnChip ? { active: turnChip.turn.playerId, groups: turnGroups, nextOf } : undefined
           }
-          seam={modeSeamFor(boardModes, {
-            dieOnChip,
-            turnChips: turnsOn && !!turn,
-            slotOf,
-          })}
+          seam={
+            finished
+              ? undefined
+              : modeSeamFor(boardModes, {
+                  dieOnChip,
+                  turnChips: turnsOn && !!turn,
+                  slotOf,
+                })
+          }
           toast={
-            saved ? (
+            runtime.discarded ? (
               <GameToast
-                key={saved.gameId}
+                key={runtime.discarded.id}
                 inline
-                message={saved.message}
-                actionTx="board:savedToast.summary"
-                testID="game-saved-toast"
-                actionTestID="game-saved-summary-button"
-                onAction={() => onViewSummary(saved.gameId)}
-                onDismiss={dismissSavedToast}
-              />
-            ) : runtime.abandoned ? (
-              <GameToast
-                key={runtime.abandoned.id}
-                inline
-                message={translate("board:abandonedToast.message")}
+                message={translate("board:discardedToast.message")}
                 actionTx="common:undo"
-                testID="game-abandoned-toast"
-                actionTestID="game-abandoned-undo-button"
+                testID="game-discarded-toast"
+                actionTestID="game-discarded-undo-button"
                 persistent
-                onAction={runtime.undoAbandon}
+                onAction={runtime.undoDiscard}
+              />
+            ) : lastStanding && lastStanding.key !== dismissedStanding ? (
+              <GameToast
+                key={lastStanding.key}
+                inline
+                message={lastStanding.message}
+                actionTx="board:menu.finish"
+                testID="game-standing-toast"
+                actionTestID="game-standing-end-button"
+                persistent
+                onAction={() => setEndSource("standing_toast")}
+                onClose={() => setDismissedStanding(lastStanding.key)}
               />
             ) : null
           }
@@ -629,7 +776,7 @@ export function CurrentGameScreen({
               layoutVariant={layoutVariant}
               seatOrder={runtime.game.seatOrder}
               teams={teams}
-              covered={menuOpen}
+              covered={menuOpen || finished}
               isPlayerFoil={isFoil ? () => true : undefined}
               outState={outState}
               commanderDamage={
@@ -646,17 +793,54 @@ export function CurrentGameScreen({
               getSeatDeck={(player) => seatDeck(player.id)}
               table={runtime.tableRuntime}
               dice={seatGrid}
-              seatPanel={{
-                hint: phoneHint.phase,
-                onOpen: phoneHint.dismiss,
-                contentFor: seatPanelFor,
-              }}
+              seatPanel={
+                finished
+                  ? undefined
+                  : {
+                      hint: phoneHint.phase,
+                      onOpen: phoneHint.dismiss,
+                      contentFor: seatPanelFor,
+                    }
+              }
               onChange={runtime.changeLife}
             />
           )}
         />
       </LifeLogContext.Provider>
+      <GameSettings
+        open={chrome.gameSheet.open}
+        board={settingsBoard}
+        asks={settlesFirst(runtime.game, runtime.next)}
+        finished={finished}
+        repository={turnsStore}
+        onClose={chrome.gameSheet.onClose}
+        onLayout={runtime.changeLayout}
+        onStart={(setup) => runtime.startBoard(setup, { pregameFrom: settingsBoard })}
+        onAsk={(setup) => {
+          if (!runtime.persist()) return
+          question.finishCurrentThen(
+            (previous) =>
+              runtime.startBoard(setup, {
+                replacesDiscarded: keepsDiscardOffer(previous, turnsStore),
+              }),
+            undefined,
+            runtime.game,
+          )
+        }}
+        // why: a clock picked here during turn one replaces that turn's bank; later turns keep theirs until the next game.
+        onChessChange={(minutes) => {
+          const current = runtime.game.turn
+          const bankMs = minutes ? minutes * 60_000 : undefined
+          if (current?.number === 1 && current.bank?.ms !== bankMs)
+            runtime.setBank(current.playerId, bankMs)
+        }}
+        onNewGame={onSetup}
+        onJoin={openJoin}
+        onHost={openHost}
+      />
+      {question.sheet}
       <ModesDialog modes={boardModes} />
+      {seatDecks.view}
       {clockOpen && clock ? (
         <RoundClockDialog
           clock={clock}
@@ -755,34 +939,36 @@ export function CurrentGameScreen({
         />
       ) : null}
 
-      {endSource ? (
+      {endSource || endFading ? (
         <LocalGameEndDialog
           game={runtime.game}
+          visible={endSource !== undefined}
+          onDismissed={() => setEndFading(false)}
           origin={chrome.dialogOrigin}
           singleWinner={Boolean(match)}
           onClose={() => setEndSource(undefined)}
           onEnd={confirmEnd}
-          onAbandon={onGameAbandoned ? abandonGame : undefined}
+          onDiscard={onGameDiscarded ? discardGame : undefined}
         />
       ) : null}
 
-      {matchOpen && match ? (
+      {matchOpen && shownMatch ? (
         <MatchScoreDialog
-          bestOf={match.bestOf}
-          gameNumber={match.gameNumber}
+          bestOf={shownMatch.bestOf}
+          gameNumber={shownMatch.gameNumber}
           seats={runtime.game.players.map((player, seat) => ({
             id: player.id,
             name: player.name,
-            wins: match.wins[seat],
+            wins: shownMatch.wins[seat],
           }))}
-          draws={match.draws}
+          draws={shownMatch.draws}
           onClose={() => setMatchOpen(false)}
         >
           {isMatchInProgress(runtime.game) ? (
             <Button
               testID="end-match-button"
               tx="board:matchEnd.end"
-              disabled={match.gameNumber === 1 || hasLocalGameStarted(runtime.game)}
+              disabled={phase === "playing"}
               accessibilityHint={translate("board:match.endHint")}
               style={themed($menuItem)}
               onPress={openEndMatch}
@@ -803,49 +989,32 @@ export function CurrentGameScreen({
         </MatchScoreDialog>
       ) : null}
 
-      {matchPrompt?.match && !sideboardSheet.shown ? (
-        <DialogCard
-          visible={!sideboardOpen}
-          onDismissed={sideboardOpen ? () => setPromptGone(true) : undefined}
-          onClose={() => setMatchPrompt(undefined)}
-          closeDisabled={!canContinueMatch(matchPrompt)}
-          backdropTestID="match-prompt-backdrop"
-          backdropAccessibilityLabel={translate("board:match.continue")}
-          dialogTestID="match-prompt-dialog"
-          dialogAccessibilityRole="alert"
+      {summarySheet.shown && summary ? (
+        <FinishedGameSheet
+          visible={summarySheet.visible}
+          game={summary.game}
+          model={summary.model}
+          expanded={summary.expanded}
+          dismissible={!atGameCap}
+          primary={summaryPrimary}
+          secondary={summarySecondary}
+          onExpandedChange={(expanded) =>
+            setSummary((current) => current && { ...current, expanded })
+          }
+          onClose={() => setSummaryHidden(true)}
+          onDismissed={() => {
+            summarySheet.onDismissed()
+            afterSummaryLeft()
+          }}
         >
-          <Text
-            tx="board:match.gameSaved"
-            txOptions={{ number: matchPrompt.match.gameNumber }}
-            preset="subheading"
-          />
-          {canContinueMatch(matchPrompt) ? null : (
-            <Text size="xs" tx="board:match.limitReached" style={themed($dialogText)} />
-          )}
-          <Text
-            text={joinParts(
-              matchPrompt.players.map((player, seat) =>
-                translate("board:match.playerScore", {
-                  name: player.name,
-                  wins: matchScoreAfter(matchPrompt).wins[seat],
-                }),
-              ),
-            )}
-            style={themed($dialogText)}
-          />
-          {matchScoreAfter(matchPrompt).draws ? (
-            <Text
-              size="xs"
-              text={drawsLabel(matchScoreAfter(matchPrompt).draws)}
-              style={themed($dialogText)}
-            />
-          ) : null}
-          {sideboardFirst ? (
+          {atGameCap ? (
+            <Text size="xs" tone="dim" tx="board:match.limitReached" />
+          ) : sideboardFirst && summaryMidMatch ? (
             <TouchableOpacity
               testID="sideboard-first"
               accessibilityRole="button"
               style={themed($sideboardFirst)}
-              onPress={() => setSideboardOpen(true)}
+              onPress={() => setSummaryAside("sideboard")}
             >
               <View style={$flex}>
                 <Text weight="medium" tx="decks:sideboard.first" />
@@ -855,7 +1024,8 @@ export function CurrentGameScreen({
                   numberOfLines={1}
                   text={translate("decks:sideboard.firstDetail", {
                     deck:
-                      runtime.game.account?.deckName ?? translate("play:newGame.deckFallbackName"),
+                      sideboardBoard.account?.deckName ??
+                      translate("play:newGame.deckFallbackName"),
                     side: swapCount(sideboardFirst.pool.side),
                   })}
                 />
@@ -868,27 +1038,7 @@ export function CurrentGameScreen({
               />
             </TouchableOpacity>
           ) : null}
-          <View style={themed($dialogActions)}>
-            <Button
-              testID="match-prompt-end-button"
-              tx="board:matchEnd.end"
-              style={themed($dialogButton)}
-              onPress={() => {
-                setMatchEnding(matchPrompt)
-                setMatchPrompt(undefined)
-              }}
-            />
-            {canContinueMatch(matchPrompt) ? (
-              <Button
-                testID="next-game-button"
-                tx="board:match.nextGame"
-                preset="primary"
-                style={themed($dialogButton)}
-                onPress={() => setMatchPrompt(undefined)}
-              />
-            ) : null}
-          </View>
-        </DialogCard>
+        </FinishedGameSheet>
       ) : null}
 
       {sideboardSheet.shown && sideboardFirst ? (
@@ -899,14 +1049,20 @@ export function CurrentGameScreen({
           swaps={sideboardFirst.swaps}
           onApply={(swaps) => {
             sideboardFirst.apply(swaps)
-            closeSideboard()
+            setSideboardOpen(false)
           }}
-          onClose={closeSideboard}
+          onClose={() => setSideboardOpen(false)}
         />
       ) : null}
 
       {matchEnding ? (
-        <LocalMatchEndDialog game={matchEnding} onClose={cancelEndMatch} onEnd={confirmEndMatch} />
+        <LocalMatchEndDialog
+          game={matchEnding.game}
+          visible={matchEnding.open}
+          onDismissed={() => setMatchEnding(undefined)}
+          onClose={closeEndMatch}
+          onEnd={confirmEndMatch}
+        />
       ) : null}
     </Screen>
   )

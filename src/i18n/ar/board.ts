@@ -204,6 +204,7 @@ export default {
     noFinishedGame: "لا توجد في هذه المواجهة مباراة منتهية لإنهائها.",
     cancel: "إلغاء إنهاء المواجهة",
     title: "نتيجة المواجهة",
+    beforeNewTitle: "هل تريد إنهاء المواجهة الحالية؟",
     playerResult: "نتيجة مواجهة {{name}}",
     drawRemaining: "تعادل في المتبقي",
     drawRemainingHint: "يُحتسب تعادل لكل مقعد لا يزال يلعب، وخسارة للمقاعد المقصاة",
@@ -273,11 +274,14 @@ export default {
   },
   savedToast: {
     gameSaved: "تم حفظ المباراة",
-    matchSaved: "تم حفظ المواجهة",
     summary: "الملخص",
   },
-  abandonedToast: {
-    message: "تم إبطال المباراة",
+  discardedToast: {
+    message: "تم تجاهل المباراة",
+  },
+  standingToast: {
+    wins: "الفوز: {{name}}",
+    teamWins: "الفوز: {{name}}",
   },
   saveFailed: {
     title: "تعذّر حفظ هذه المباراة",
@@ -285,14 +289,17 @@ export default {
   },
   endGame: {
     failed: "تعذر إنهاء هذه المباراة.",
+    nextFailed: "تعذّر بدء المباراة التالية",
     cancel: "إلغاء إنهاء المباراة",
     title: "من الفائز؟",
+    beforeNewTitle: "هل تريد إنهاء المباراة الحالية؟",
     subtitle: "اختر فائزًا أو سجّل تعادلًا.",
     player: "اللاعب {{name}}، {{value}}",
     playerWinner: "اللاعب {{name}}، {{value}}، الفوز",
     draw: "تعادل",
-    abandon: "إبطال المباراة",
-    end: "إنهاء المباراة",
+    discard: "تجاهل",
+    finish: "إنهاء المباراة",
+    keepPlaying: "متابعة اللعب",
   },
   pokemon: {
     unnamed: "بوكيمون",
@@ -625,7 +632,7 @@ export default {
     history: "السجل",
     log: "التغييرات",
     connect: "اللعب عبر الأجهزة",
-    end: "إنهاء",
+    finish: "إنهاء المباراة",
     closeDice: "إغلاق النرد",
     closeLayoutChooser: "إغلاق اختيار التخطيط",
     showsConnectionDetails: "يعرض تفاصيل الاتصال",
@@ -664,10 +671,17 @@ export default {
     off: "متوقف",
     players: "اللاعبون",
     startingCounter: "القيمة الابتدائية: {{counter}}",
+    words: {
+      join: "انضمام رمز متصل شبكة محلية دخول",
+      host: "استضافة متصل شبكة محلية إنشاء",
+    },
   },
   gameSheet: {
     newGame: "ابدأ مباراة جديدة",
-    close: "أغلق خيارات المباراة",
+    join: "الانضمام إلى مباراة",
+    host: "استضافة مباراة متصلة",
+    nextGame: "يسري في المباراة التالية",
+    notApplied: "لم يتم تطبيق التغيير. حاول مرة أخرى من قائمة المباراة.",
   },
   turn: {
     start: "ابدأ",

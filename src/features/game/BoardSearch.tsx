@@ -2,6 +2,7 @@ import { type ComponentRef, useDeferredValue, useEffect, useMemo, useRef, useSta
 import type { TextStyle, ViewStyle } from "react-native"
 import { Keyboard, Platform, Pressable, ScrollView, useWindowDimensions, View } from "react-native"
 import { useKeyboardState } from "react-native-keyboard-controller"
+import Animated, { FadeIn, FadeOut, ReduceMotion } from "react-native-reanimated"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 
 import type { AccountEntry } from "@/components/AppUtilityMenu"
@@ -34,6 +35,7 @@ import { joinParts } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
 import type { ThemedStyle } from "@/theme/types"
+import { useReducedMotion } from "@/utils/useReducedMotion"
 
 import {
   boardSearchRows,
@@ -58,6 +60,8 @@ const SCREENS = [
   "events",
   "support",
   "decks",
+  "join",
+  "host",
 ] as const satisfies readonly BoardScreen[]
 const MIN_QUERY = 2
 const TAB_HEIGHT = 40
@@ -65,6 +69,15 @@ const FIELD_HEIGHT = 46
 // why: the tabs draw at 40pt, so the slop keeps a 44pt target.
 const TAB_SLOP = { top: 2, bottom: 2, left: 8, right: 8 }
 const ROW_GLYPH = 20
+const DIM_MS = 180
+// why: Reanimated reads the system setting only at startup, so the live preference gates these instead.
+const DIM_ENTERING = FadeIn.duration(DIM_MS).reduceMotion(ReduceMotion.Never)
+const DIM_EXITING = FadeOut.duration(DIM_MS).reduceMotion(ReduceMotion.Never)
+// why: a web mouse-down would blur an empty field first, which ends the search before the click lands.
+const KEEP_FOCUS =
+  Platform.OS === "web"
+    ? { onMouseDown: (event: { preventDefault: () => void }) => event.preventDefault() }
+    : {}
 
 /** why: the open game menu's search, so a card, a rule, a setting or a screen is two taps from the board. */
 export function BoardSearch({
@@ -194,105 +207,126 @@ export function BoardSearch({
     field.current?.focus()
   }
   const top = insets.top + 8
+  const animateFully = useReducedMotion() === false
   const listHeight = height - top - headerHeight - Math.max(keyboard, insets.bottom) - spacing.sm
 
   return (
-    <View testID="board-search" pointerEvents="box-none" style={[themed($panel), { top }]}>
-      {ownerId && typed && tab === "all" ? (
-        <AccountDecks ownerId={ownerId} onChange={setMine} />
+    <>
+      {searching ? (
+        // why: the menu stays in place while searching, dimmed under the search; tapping the dim is Cancel. Only the shade fades out, so the tap target leaves at once and a quick tap on a petal lands.
+        <>
+          <Animated.View
+            pointerEvents="none"
+            entering={animateFully ? DIM_ENTERING : undefined}
+            exiting={animateFully ? DIM_EXITING : undefined}
+            style={[themed($dim), { height }]}
+          />
+          <Pressable
+            testID="board-search-dim"
+            accessibilityRole="button"
+            accessibilityLabel={translate("common:cancel")}
+            style={[$dimTarget, { height }]}
+            onPress={cancel}
+            {...KEEP_FOCUS}
+          />
+        </>
       ) : null}
-      {listsSettings ? <SettingsSource onChange={setSettings} /> : null}
-      <View style={themed($box)}>
-        <View
-          testID="board-search-header"
-          onLayout={(event) => setHeaderHeight(event.nativeEvent.layout.height)}
-        >
-          <View style={$fieldRow}>
-            <TextField
-              ref={field}
-              testID="board-search-field"
-              accessibilityLabel={translate(`board:search.placeholder.${tab}`)}
-              placeholder={translate(`board:search.placeholder.${tab}`)}
-              placeholderTextColor={colors.board.muted}
-              value={query}
-              onChangeText={(text) => update({ query: text })}
-              onFocus={() => update({ focused: true })}
-              onBlur={() => update({ focused: false })}
-              autoCorrect={false}
-              autoCapitalize="none"
-              returnKeyType="search"
-              clearable
-              LeftAccessory={SearchGlyph}
-              inputWrapperStyle={$field}
-              containerStyle={$fieldSlot}
-              style={themed($input)}
-            />
-            {searching ? (
-              <Pressable
-                testID="board-search-cancel"
-                accessibilityRole="button"
-                style={({ pressed }) => [themed($cancel), pressed && $pressed]}
-                onPress={cancel}
-                // why: a web mouse-down would blur an empty field first, which hides Cancel before its click lands.
-                {...(Platform.OS === "web"
-                  ? {
-                      onMouseDown: (event: { preventDefault: () => void }) =>
-                        event.preventDefault(),
-                    }
-                  : {})}
-              >
-                <Text
-                  tx="common:cancel"
-                  size="sm"
-                  weight="semiBold"
-                  style={{ color: colors.board.accent }}
-                />
-              </Pressable>
-            ) : null}
-          </View>
-          <View style={themed($tabs)}>
-            {TABS.filter((each) =>
-              each === "cards" ? hasCards : each === "rules" ? rules : true,
-            ).map((each) => (
-              <Tab key={each} tab={each} selected={tab === each} onPress={() => chooseTab(each)} />
-            ))}
-          </View>
-        </View>
-        {showsRows && rows.length ? (
-          <ScrollView
-            testID="board-search-results"
-            style={{ maxHeight: Math.max(listHeight, 0) }}
-            keyboardShouldPersistTaps="handled"
+      <View testID="board-search" pointerEvents="box-none" style={[themed($panel), { top }]}>
+        {ownerId && typed && tab === "all" ? (
+          <AccountDecks ownerId={ownerId} onChange={setMine} />
+        ) : null}
+        {listsSettings ? <SettingsSource onChange={setSettings} /> : null}
+        <View style={themed($box)}>
+          <View
+            testID="board-search-header"
+            onLayout={(event) => setHeaderHeight(event.nativeEvent.layout.height)}
           >
-            {rows.map((row) => (
-              <ResultRow key={row.key} row={row} onOpen={open} />
-            ))}
-          </ScrollView>
+            <View style={$fieldRow}>
+              <TextField
+                ref={field}
+                testID="board-search-field"
+                accessibilityLabel={translate(`board:search.placeholder.${tab}`)}
+                placeholder={translate(`board:search.placeholder.${tab}`)}
+                placeholderTextColor={colors.board.muted}
+                value={query}
+                onChangeText={(text) => update({ query: text })}
+                onFocus={() => update({ focused: true })}
+                onBlur={() => update({ focused: false })}
+                autoCorrect={false}
+                autoCapitalize="none"
+                returnKeyType="search"
+                clearable
+                LeftAccessory={SearchGlyph}
+                inputWrapperStyle={$field}
+                containerStyle={$fieldSlot}
+                style={themed($input)}
+              />
+              {searching ? (
+                <Pressable
+                  testID="board-search-cancel"
+                  accessibilityRole="button"
+                  style={({ pressed }) => [themed($cancel), pressed && $pressed]}
+                  onPress={cancel}
+                  {...KEEP_FOCUS}
+                >
+                  <Text
+                    tx="common:cancel"
+                    size="sm"
+                    weight="semiBold"
+                    style={{ color: colors.board.accent }}
+                  />
+                </Pressable>
+              ) : null}
+            </View>
+            <View style={themed($tabs)}>
+              {TABS.filter((each) =>
+                each === "cards" ? hasCards : each === "rules" ? rules : true,
+              ).map((each) => (
+                <Tab
+                  key={each}
+                  tab={each}
+                  selected={tab === each}
+                  onPress={() => chooseTab(each)}
+                />
+              ))}
+            </View>
+          </View>
+          {showsRows && rows.length ? (
+            <ScrollView
+              testID="board-search-results"
+              style={{ maxHeight: Math.max(listHeight, 0) }}
+              keyboardShouldPersistTaps="handled"
+            >
+              {rows.map((row) => (
+                <ResultRow key={row.key} row={row} onOpen={open} />
+              ))}
+            </ScrollView>
+          ) : null}
+        </View>
+        {shownCard && system ? (
+          <CardFocusDialog
+            card={{
+              game: system,
+              cardId: shownCard.cardId,
+              name: shownCard.name,
+              imageUrl: shownCard.imageUrl,
+              smallImageUrl: shownCard.smallImageUrl,
+              quantity: 0,
+              boardLabel: "",
+            }}
+            details={shownCard}
+            showQuantity={false}
+            visible={cardSheet.visible}
+            onClose={() => setCard(undefined)}
+            onDismissed={cardSheet.onDismissed}
+            onOpenRule={(ruleId) => {
+              setCard(undefined)
+              openRule(ruleId)
+            }}
+          />
         ) : null}
       </View>
-      {shownCard && system ? (
-        <CardFocusDialog
-          card={{
-            game: system,
-            cardId: shownCard.cardId,
-            name: shownCard.name,
-            imageUrl: shownCard.imageUrl,
-            smallImageUrl: shownCard.smallImageUrl,
-            quantity: 0,
-            boardLabel: "",
-          }}
-          details={shownCard}
-          showQuantity={false}
-          visible={cardSheet.visible}
-          onClose={() => setCard(undefined)}
-          onDismissed={cardSheet.onDismissed}
-          onOpenRule={(ruleId) => {
-            setCard(undefined)
-            openRule(ruleId)
-          }}
-        />
-      ) : null}
-    </View>
+    </>
   )
 }
 
@@ -441,6 +475,8 @@ function screenLabelsFor(accountEntry: AccountEntry): Record<BoardScreen, string
     events: translate("events:title"),
     support: translate("common:appMenu.support"),
     decks: translate("common:appNavigation.decks"),
+    join: translate("board:gameSheet.join"),
+    host: translate("board:gameSheet.host"),
   }
 }
 
@@ -509,6 +545,12 @@ function useDeckNames(mine: MyDecks): string[] {
   )
 }
 
+// why: under the panel (zIndex 50) and over the game menu's petals (zIndex 30). Window-tall, not stage-tall: the keyboard shrinks the screen but the board stays window-sized behind the translucent keyboard, so a stage-sized dim stopped at the keyboard's top.
+const $dimTarget: ViewStyle = { position: "absolute", top: 0, start: 0, end: 0, zIndex: 40 }
+const $dim: ThemedStyle<ViewStyle> = ({ colors }) => ({
+  ...$dimTarget,
+  backgroundColor: colors.gameMenu.backdrop,
+})
 const $panel: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   position: "absolute",
   zIndex: 50,

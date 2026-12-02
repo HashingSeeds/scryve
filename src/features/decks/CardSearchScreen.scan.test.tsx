@@ -1,8 +1,10 @@
 import { act, fireEvent, render } from "@testing-library/react-native"
 
+import { buildDeck, listCollectionEntries } from "@/features/collection/collectionStore"
+import { localCardDb } from "@/storage/localDb"
 import { ThemeProvider } from "@/theme/context"
 
-import type { ScannedCardAdd } from "./CardScanner"
+import type { CardScanner, ScannedCardAdd } from "./CardScanner"
 import { CardSearchScreen } from "./CardSearchScreen"
 
 const mockAction = jest.fn()
@@ -16,10 +18,13 @@ jest.mock("convex/react", () => ({
 jest.mock("../../../modules/card-text-reader", () => ({ canReadCardText: true }))
 let mockPrerelease = true
 jest.mock("@/features/updates/appUpdate", () => ({ prereleaseBuild: () => mockPrerelease }))
-let mockAddCards: ((names: string[]) => Promise<ScannedCardAdd[]>) | undefined
+type ScannerProps = Parameters<typeof CardScanner>[0]
+let mockScanner: ScannerProps | undefined
+const mockAddCards = (...args: Parameters<ScannerProps["addCards"]>) =>
+  mockScanner!.addCards(...args)
 jest.mock("./CardScanner", () => ({
-  CardScanner: (props: { addCards: typeof mockAddCards }) => {
-    mockAddCards = props.addCards
+  CardScanner: (props: ScannerProps) => {
+    mockScanner = props
     return null
   },
 }))
@@ -55,7 +60,7 @@ test("a scanned card the deck refused while offline is retried", async () => {
   scanInto(() => "You're offline.")
   let results: ScannedCardAdd[] = []
   await act(async () => {
-    results = (await mockAddCards?.(["Sol Ring"])) ?? []
+    results = await mockAddCards(["Sol Ring"])
   })
   expect(results).toEqual([{ error: "You're offline.", retryable: true }])
 })
@@ -65,7 +70,80 @@ test("a scanned card the deck refused while online is not retried", async () => 
   scanInto(() => "Too many copies.")
   let results: ScannedCardAdd[] = []
   await act(async () => {
-    results = (await mockAddCards?.(["Sol Ring"])) ?? []
+    results = await mockAddCards(["Sol Ring"])
   })
   expect(results).toEqual([{ error: "Too many copies.", retryable: false }])
+})
+
+describe("scanning into a built deck", () => {
+  const copy = (scanId: number) =>
+    ({ scanId, finish: "nonfoil", condition: "NM", language: "en" }) as const
+  const inDeck = () =>
+    listCollectionEntries({ game: "mtg", binderId: "deck-1" }).reduce(
+      (total, entry) => total + entry.quantity,
+      0,
+    )
+
+  function scanIntoBuilt(deckCards: { name: string; quantity: number }[]) {
+    localCardDb.clearAll()
+    buildDeck({ deckKey: "deck-1", name: "Atraxa", game: "mtg" }, [])
+    mockConnection.isWebSocketConnected = true
+    mockAction.mockResolvedValue({ cards: [solRing], lookupFailed: false })
+    const onAdd = jest.fn((_card: unknown): string | undefined => undefined)
+    const onRemove = jest.fn()
+    const view = render(
+      <ThemeProvider initialContext="dark">
+        <CardSearchScreen
+          game="mtg"
+          format="commander"
+          deckKey="deck-1"
+          deckCards={deckCards}
+          onAdd={onAdd}
+          onRemove={onRemove}
+          onClose={jest.fn()}
+        />
+      </ThemeProvider>,
+    )
+    fireEvent.press(view.getByTestId("card-scan-button"))
+    return { onAdd, onRemove }
+  }
+
+  test("fills the list's open slot, then keeps an extra in the box, and Wrong card undoes both", async () => {
+    const { onAdd, onRemove } = scanIntoBuilt([{ name: "Sol Ring", quantity: 1 }])
+    let results: ScannedCardAdd[] = []
+    await act(async () => {
+      results = await mockAddCards(["Sol Ring", "Sol Ring"], [copy(0), copy(1)])
+    })
+    expect(results.map((result) => "slot" in result && result.slot)).toEqual([
+      { kind: "slot", section: "main", nth: 1, of: 1 },
+      { kind: "extra", section: undefined },
+    ])
+    expect(onAdd).not.toHaveBeenCalled()
+    expect(inDeck()).toBe(2)
+
+    onAdd.mockReturnValueOnce("You're offline.")
+    expect(mockScanner!.deck!.moveExtra(1, "main")).toEqual({ error: "You're offline." })
+    act(() => {
+      expect(mockScanner!.deck!.moveExtra(1, "sideboard")).toEqual({
+        kind: "extra",
+        section: "sideboard",
+      })
+    })
+    expect(onAdd).toHaveBeenCalledWith(expect.objectContaining({ section: "sideboard" }))
+
+    act(() => mockScanner!.removeCard!("Sol Ring", 1))
+    expect(onRemove).toHaveBeenCalledWith(expect.objectContaining({ section: "sideboard" }))
+    act(() => mockScanner!.removeCard!("Sol Ring", 0))
+    expect(onRemove).toHaveBeenCalledTimes(1)
+    expect(inDeck()).toBe(0)
+  })
+
+  test("a deck with no cards yet adds each scan to its main deck", async () => {
+    const { onAdd } = scanIntoBuilt([])
+    await act(async () => {
+      await mockAddCards(["Sol Ring"], [copy(0)])
+    })
+    expect(onAdd).toHaveBeenCalledWith(expect.objectContaining({ section: "main" }))
+    expect(inDeck()).toBe(1)
+  })
 })

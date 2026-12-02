@@ -1,12 +1,14 @@
-import { useEffect, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import type { ViewStyle } from "react-native"
 import { View } from "react-native"
+import type { Service } from "react-native-zeroconf"
 
 import { AlertNote } from "@/components/AlertNote"
 import { Button } from "@/components/Button"
 import { Text } from "@/components/Text"
 import { TextField } from "@/components/TextField"
 import { normalizeManualCode } from "@/features/connected/inviteLinks"
+import { useFinishCurrentGame } from "@/features/game/FinishCurrentGame"
 import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
 import type { ThemedStyle } from "@/theme/types"
@@ -22,10 +24,11 @@ const selectTable = ({ role, lobby }: LanSessionState) =>
 
 type NearbyGameListProps = {
   code?: string
+  ownerId?: string
   onJoin: () => void
 }
 
-export function NearbyGameList({ code, onJoin }: NearbyGameListProps) {
+export function NearbyGameList({ code, ownerId, onJoin }: NearbyGameListProps) {
   const table = useLanSessionSlice(selectTable)
   if (!lanPlayAvailable()) return null
   const backToGame = (
@@ -36,24 +39,36 @@ export function NearbyGameList({ code, onJoin }: NearbyGameListProps) {
   return (
     <>
       {table === "finished" ? backToGame : null}
-      <NearbyGames code={code} onJoin={onJoin} />
+      <NearbyGames code={code} ownerId={ownerId} onJoin={onJoin} />
     </>
   )
 }
 
-function NearbyGames({ code, onJoin }: NearbyGameListProps) {
+function NearbyGames({ code, ownerId, onJoin }: NearbyGameListProps) {
   const { themed } = useAppTheme()
   const { denied, games, scannedLong } = useNearbyGames(true)
   const [name, setName] = useState(loadLanName)
+  const { finishCurrentThen, sheet } = useFinishCurrentGame({ ownerId })
   const wanted = code ? normalizeManualCode(code) : null
   const match = wanted
     ? games.find((service) => nearbyGameCode(service.name) === wanted)
     : undefined
+  const join = useCallback(
+    (service: Service) =>
+      finishCurrentThen(() => {
+        void lanSession.join(service)
+        onJoin()
+      }),
+    [finishCurrentThen, onJoin],
+  )
+  // why: Zeroconf hands back a new service object on every resolve, and can drop a service and report it again, so a code asks once per game it names; only clearing or changing the code asks again.
+  const prompted = useRef<{ code: string | null; name?: string }>(undefined)
   useEffect(() => {
-    if (!match) return
-    void lanSession.join(match)
-    onJoin()
-  }, [match, onJoin])
+    if (prompted.current?.code !== wanted) prompted.current = { code: wanted }
+    if (!match || prompted.current.name === match.name) return
+    prompted.current = { code: wanted, name: match.name }
+    join(match)
+  }, [wanted, match, join])
   return (
     <View testID="nearby-games" style={themed($section)}>
       <Text preset="subheading" accessibilityRole="header" tx="connected:nearby.title" />
@@ -86,12 +101,10 @@ function NearbyGames({ code, onJoin }: NearbyGameListProps) {
           testID={`join-nearby-${service.name}`}
           tx="connected:nearby.join"
           txOptions={{ name: service.name }}
-          onPress={() => {
-            void lanSession.join(service)
-            onJoin()
-          }}
+          onPress={() => join(service)}
         />
       ))}
+      {sheet}
     </View>
   )
 }

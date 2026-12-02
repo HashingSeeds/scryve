@@ -10,8 +10,9 @@ import { useAccountEntry } from "@/features/auth/useAccountEntry"
 import type { ResumableGame } from "@/features/connected/connectedCopy"
 import { useLocalPhoneSeat } from "@/features/connected/LocalPhoneSeatDialog"
 import { useNewestResumeGame } from "@/features/connected/useResumeGames"
-import { createLocalGame, hasLocalGameStarted, PLAYER_COLORS } from "@/features/game/domain"
+import { createLocalGame, PLAYER_COLORS } from "@/features/game/domain"
 import { localGameRepository, type LocalSettings } from "@/features/game/localPersistence"
+import { discardActiveGame, localGamePhase } from "@/features/game/localSession"
 import { settingsForWhatYouPlay } from "@/features/game/whatYouPlay"
 import { lanPlayAvailable, savedHostedGame } from "@/features/lan/lanAvailability"
 import { rulesHref } from "@/features/rules/gameRules"
@@ -85,41 +86,52 @@ export default function Index() {
   const account = useAccountEntry()
   const { themed, theme } = useAppTheme()
   const [settings, setSettings] = useState(() => localGameRepository.loadSettings())
-  const [dismissedGameId, setDismissedGameId] = useState<string>()
   // why: the board stays mounted across games, so a choice about one stale game must not answer for the next.
   const [oldGameChoice, setOldGameChoice] = useState<{
     gameId: string
     choice: "continue" | "end"
   }>()
-  const [loadedGame, setLoadedGame] = useState(() => localGameRepository.loadActiveGame())
+  const [activeGame, setActiveGame] = useState(() => localGameRepository.loadActiveGame())
   const [newerGame, setNewerGame] = useState(() => localGameRepository.hasNewerActiveGame())
   const [freshGame, setFreshGame] = useState(() => createFreshGame(prepared, settings))
   const [resumingNearbyGame] = useState(() => lanPlayAvailable() && Boolean(savedHostedGame()))
   const [checkedAt, setCheckedAt] = useState(Date.now)
   const readRevision = useRef<string>(undefined)
-  const reload = useCallback(() => {
-    // why: a game goes stale with time, not storage, so a day in the background must still raise the old-game prompt.
-    setCheckedAt(Date.now())
-    const revision = () => `${prepared}:${localGameRepository.boardRevision()}`
-    // why: a reread hands the board new objects, and a fresh game gets new seat ids, so returning to an unchanged board would remount every seat.
-    if (readRevision.current === revision()) return
-    const nextSettings = localGameRepository.loadSettings()
-    setSettings(nextSettings)
-    setLoadedGame(localGameRepository.loadActiveGame())
-    setNewerGame(localGameRepository.hasNewerActiveGame())
-    setFreshGame(createFreshGame(prepared, nextSettings))
-    // why: loadSettings can rewrite the saved settings, so the revision is taken after it.
-    readRevision.current = revision()
-  }, [prepared])
-  useFocusEffect(reload)
+  const reload = useCallback(
+    ({ returning }: { returning: boolean }) => {
+      // why: a game goes stale with time, not storage, so a day in the background must still raise the old-game prompt.
+      setCheckedAt(Date.now())
+      const revision = () => `${prepared}:${localGameRepository.boardRevision()}`
+      // why: a reread hands the board new objects, and a fresh game gets new seat ids, so returning to an unchanged board would remount every seat.
+      if (readRevision.current === revision()) {
+        // why: a finished board passes over a read of the game saved to follow it while its summary is up, so returning to the board hands it that game again. A foreground alone is not the player moving on.
+        if (returning) setActiveGame((current) => current && localGameRepository.loadActiveGame())
+        return
+      }
+      const nextSettings = localGameRepository.loadSettings()
+      setSettings(nextSettings)
+      setActiveGame(localGameRepository.loadActiveGame())
+      setNewerGame(localGameRepository.hasNewerActiveGame())
+      setFreshGame(createFreshGame(prepared, nextSettings))
+      // why: loadSettings can rewrite the saved settings, so the revision is taken after it.
+      readRevision.current = revision()
+    },
+    [prepared],
+  )
+  const [boardReturns, setBoardReturns] = useState(0)
+  useFocusEffect(
+    useCallback(() => {
+      setBoardReturns((count) => count + 1)
+      reload({ returning: true })
+    }, [reload]),
+  )
   // why: the board saves without telling this route, so a reopened app rereads the saved game; otherwise the old-game prompt judges, continues, or ends the game this route loaded at launch.
   useEffect(() => {
     const subscription = AppState.addEventListener("change", (state) => {
-      if (state === "active") reload()
+      if (state === "active") reload({ returning: false })
     })
     return () => subscription.remove()
   }, [reload])
-  const activeGame = loadedGame?.id === dismissedGameId ? null : loadedGame
   const newestResumeGame = useNewestResumeGame()
   const storeUpdate = useStoreUpdate()
   const resumeRedirect = resumeRedirectFor(
@@ -130,7 +142,7 @@ export default function Index() {
   )
   const restoringAccount = newestResumeGame === undefined && destination !== "play" && !prepared
 
-  const started = activeGame !== null && hasLocalGameStarted(activeGame)
+  const started = activeGame !== null && localGamePhase(activeGame) === "playing"
   const stale = activeGame && started ? checkedAt - activeGame.updatedAt >= STALE_GAME_MS : false
   const staleChoice = oldGameChoice?.gameId === activeGame?.id ? oldGameChoice?.choice : undefined
 
@@ -190,16 +202,18 @@ export default function Index() {
             onPress={() => setOldGameChoice({ gameId: activeGame.id, choice: "continue" })}
           />
           <Button
-            tx="play:launch.endGame"
+            tx="play:launch.finishGame"
             style={themed($secondaryAction)}
             onPress={() => setOldGameChoice({ gameId: activeGame.id, choice: "end" })}
           />
           <Button
-            tx="play:abandon"
+            tx="play:discard"
             style={themed($secondaryAction)}
             onPress={() => {
-              localGameRepository.discardActiveGame("stale_game_prompt")
-              setDismissedGameId(activeGame.id)
+              discardActiveGame("stale_game_prompt")
+              // why: Undo on the next board brings this game back, and it should not ask again.
+              setOldGameChoice({ gameId: activeGame.id, choice: "continue" })
+              setActiveGame(null)
             }}
           />
         </View>
@@ -210,6 +224,7 @@ export default function Index() {
   return (
     <>
       <CurrentGameScreen
+        boardReturns={boardReturns}
         initialGame={activeGame ?? freshGame}
         fresh={!started}
         initialEndOpen={staleChoice === "end"}
@@ -217,14 +232,12 @@ export default function Index() {
         onHistory={() => router.push("/history")}
         onRules={(system, rule) => router.push(rulesHref(system, rule))}
         onSetup={() => router.push("/game/new")}
+        onAddDeck={() => router.push("/connected/decks/add")}
         onSettings={(item) => router.push(settingsHref(item))}
         onSupport={() => router.push("/support")}
         onAccount={account.onAccount}
         accountEntry={account.accountEntry}
-        onViewSummary={(gameId) =>
-          router.push({ pathname: "/history/[gameId]", params: { gameId } })
-        }
-        onGameAbandoned={() => router.replace({ pathname: "/", params: { destination: "play" } })}
+        onGameDiscarded={() => router.replace({ pathname: "/", params: { destination: "play" } })}
         ownerId={auth.isSignedIn ? auth.userId : undefined}
         onPhoneSeat={onPhoneSeat}
       />

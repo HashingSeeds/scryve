@@ -15,6 +15,7 @@ import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
 import type { ThemedStyle } from "@/theme/types"
 
+import { QuestionNotice, type QuestionNoticeContent } from "./QuestionNotice"
 import type { PlayerMarkShape } from "../../../convex/lib/appearance"
 import { assertGameScores, type MatchBestOf } from "../../../convex/lib/matchResults"
 
@@ -114,26 +115,38 @@ export function defaultMatchOutcomes(game: LocalGame): MatchSeatOutcome[] {
 
 export function LocalMatchEndDialog({
   game,
-  onClose,
-  onEnd,
+  ...dialog
 }: {
   game: LocalGame
+  beforeNewGame?: boolean
+  visible?: boolean
+  notice?: QuestionNoticeContent
+  onDismissed?: () => void
   onClose: () => void
   onEnd: (outcomes: MatchSeatOutcome[]) => void
 }) {
-  return <MatchEndDialog score={localMatchScore(game)} onClose={onClose} onEnd={onEnd} />
+  return <MatchEndDialog score={localMatchScore(game)} {...dialog} />
 }
 
 export function MatchEndDialog({
   score,
   failure,
   busy,
+  beforeNewGame = false,
+  visible = true,
+  notice,
+  onDismissed,
   onClose,
   onEnd,
 }: {
   score: MatchEndScore
   failure?: string
   busy?: boolean
+  /** why: asked before something new replaces this match, so closing keeps it going. */
+  beforeNewGame?: boolean
+  visible?: boolean
+  notice?: QuestionNoticeContent
+  onDismissed?: () => void
   onClose: () => void
   onEnd: (outcomes: MatchSeatOutcome[]) => void
 }) {
@@ -171,7 +184,8 @@ export function MatchEndDialog({
 
   return (
     <DialogCard
-      visible
+      visible={visible}
+      onDismissed={onDismissed}
       onClose={onClose}
       backdropTestID="end-match-backdrop"
       backdropAccessibilityLabel={translate("board:matchEnd.cancel")}
@@ -179,56 +193,72 @@ export function MatchEndDialog({
       dialogAccessibilityRole="alert"
       wide
     >
-      <Text tx="board:matchEnd.title" preset="subheading" />
-      <ScrollView
-        style={themed($sheetScroll)}
-        contentContainerStyle={themed([$sheetScrollContent, $seats])}
-      >
-        {score.seats.map((player, seat) => (
-          <View key={player.id} style={themed($seat)}>
-            <View style={themed($seatName)}>
-              <PlayerMark
-                seatNumber={seat + 1}
-                shape={player.shape}
-                color={player.color}
-                size={24}
-              />
-              <Text text={player.name} numberOfLines={1} style={themed($name)} />
-              <Text text={player.wins} size="xs" tone="dim" />
-            </View>
-            <View style={themed($seatOutcome)}>
-              <SegmentedControl
-                testID={`match-outcome-${seat}`}
-                accessibilityLabel={translate("board:matchEnd.playerResult", { name: player.name })}
-                segments={segments}
-                selectedId={outcomes[seat]}
-                onSelect={(id) => {
-                  const chosen = OUTCOMES.find((outcome) => outcome === id)
-                  if (chosen) choose(seat, chosen)
-                }}
-              />
-            </View>
+      {notice ? (
+        <QuestionNotice {...notice} onClose={onClose} />
+      ) : (
+        <>
+          <Text
+            tx={beforeNewGame ? "board:matchEnd.beforeNewTitle" : "board:matchEnd.title"}
+            preset="subheading"
+          />
+          <ScrollView
+            style={themed($sheetScroll)}
+            contentContainerStyle={themed([$sheetScrollContent, $seats])}
+          >
+            {score.seats.map((player, seat) => (
+              <View key={player.id} style={themed($seat)}>
+                <View style={themed($seatName)}>
+                  <PlayerMark
+                    seatNumber={seat + 1}
+                    shape={player.shape}
+                    color={player.color}
+                    size={24}
+                  />
+                  <Text text={player.name} numberOfLines={1} style={themed($name)} />
+                  <Text text={player.wins} size="xs" tone="dim" />
+                </View>
+                <View style={themed($seatOutcome)}>
+                  <SegmentedControl
+                    testID={`match-outcome-${seat}`}
+                    accessibilityLabel={translate("board:matchEnd.playerResult", {
+                      name: player.name,
+                    })}
+                    segments={segments}
+                    selectedId={outcomes[seat]}
+                    onSelect={(id) => {
+                      const chosen = OUTCOMES.find((outcome) => outcome === id)
+                      if (chosen) choose(seat, chosen)
+                    }}
+                  />
+                </View>
+              </View>
+            ))}
+          </ScrollView>
+          <Button
+            testID="match-draw-remaining"
+            tx="board:matchEnd.drawRemaining"
+            accessibilityHint={translate("board:matchEnd.drawRemainingHint")}
+            onPress={drawRemaining}
+          />
+          {shownError ? <AlertNote text={shownError} /> : null}
+          <View style={themed($dialogActions)}>
+            <Button
+              testID="cancel-end-match-button"
+              tx={beforeNewGame ? "board:endGame.keepPlaying" : "common:cancel"}
+              style={themed($dialogAction)}
+              onPress={onClose}
+            />
+            <Button
+              testID="confirm-end-match-button"
+              tx="board:matchEnd.end"
+              preset="primary"
+              disabled={busy}
+              style={themed($dialogAction)}
+              onPress={confirm}
+            />
           </View>
-        ))}
-      </ScrollView>
-      <Button
-        testID="match-draw-remaining"
-        tx="board:matchEnd.drawRemaining"
-        accessibilityHint={translate("board:matchEnd.drawRemainingHint")}
-        onPress={drawRemaining}
-      />
-      {shownError ? <AlertNote text={shownError} /> : null}
-      <View style={themed($dialogActions)}>
-        <Button tx="common:cancel" style={themed($dialogAction)} onPress={onClose} />
-        <Button
-          testID="confirm-end-match-button"
-          tx="board:matchEnd.end"
-          preset="primary"
-          disabled={busy}
-          style={themed($dialogAction)}
-          onPress={confirm}
-        />
-      </View>
+        </>
+      )}
     </DialogCard>
   )
 }

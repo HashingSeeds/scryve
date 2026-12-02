@@ -41,6 +41,7 @@ import {
   formatChoices,
   formatKeyLabel,
   groupMatchGames,
+  isUnfinished,
   localHistoryEntry,
   NO_FILTERS,
   outcomeLabel,
@@ -88,6 +89,11 @@ const OUTCOME_BADGES = {
     accessibilityTx: "play:summary.outcome.unrecorded",
   },
   abandoned: { labelTx: "play:history.badgeAbandoned", accessibilityTx: "play:summary.abandoned" },
+  // why: the subtitle already says Unfinished, so the badge reads as the missing result.
+  unfinished: {
+    labelTx: "play:history.badgeAbandoned",
+    accessibilityTx: "play:summary.outcome.unrecorded",
+  },
   inProgress: {
     labelTx: "play:summary.badge.unrecorded",
     accessibilityTx: "play:history.inProgress",
@@ -97,7 +103,8 @@ const OUTCOME_BADGES = {
 function badgeFor(entry: HistoryEntry) {
   if (entry.outcome !== "unrecorded") return OUTCOME_BADGES[entry.outcome]
   if (entry.match?.inProgress) return OUTCOME_BADGES.inProgress
-  return entry.status === "abandoned" ? OUTCOME_BADGES.abandoned : OUTCOME_BADGES.unrecorded
+  if (entry.status !== "abandoned") return OUTCOME_BADGES.unrecorded
+  return isUnfinished(entry) ? OUTCOME_BADGES.unfinished : OUTCOME_BADGES.abandoned
 }
 
 function titleFor(entry: HistoryEntry) {
@@ -109,7 +116,7 @@ function titleFor(entry: HistoryEntry) {
 }
 
 function matchSubtitleFor(entry: HistoryEntry, match: HistoryMatchDetails) {
-  const games = match.games?.length
+  const games = match.games?.filter((game) => !isUnfinished(game)).length
   const decks = [...new Set(entryDeckNames(entry))]
   return joinParts([
     sourceLabel(entry),
@@ -139,6 +146,7 @@ function subtitleFor(entry: HistoryEntry) {
       ? sourceLabel(entry)
       : translate("play:history.gameNumber", { number: gameNumber }),
     entry.logged ? translate("play:history.logged") : formatTime(entry.finishedAt),
+    isUnfinished(entry) ? translate("play:history.unfinished") : undefined,
     entry.winnerNames?.length
       ? translate("play:history.wonBy", { names: formatConjunction(entry.winnerNames) })
       : undefined,
@@ -350,6 +358,7 @@ export function HistoryScreen({
   const onlyAdd = addChoices.length === 1 ? addChoices[0].run : undefined
   const formats = formatChoices(options.formats, filters.systems)
   const visibleGames = visible.flatMap((entry) => entry.match?.games ?? [entry])
+  const countedGames = visibleGames.filter((entry) => !isUnfinished(entry))
   const record = tallyOutcomes(visibleGames)
   const filterCount = activeFilterCount(filters)
   const anyFilters = filtersActive(filters)
@@ -371,7 +380,7 @@ export function HistoryScreen({
     connectedRelevant &&
     connectedPage?.status === "ready" &&
     connectedPage.nextPage.status === "loading"
-  const localVisibleCount = visibleGames.filter((entry) => entry.source === "local").length
+  const localVisibleCount = countedGames.filter((entry) => entry.source === "local").length
   const countLabel = loadingFirstPage
     ? localVisibleCount > 0
       ? translate("play:history.count.localLoading", { count: localVisibleCount })
@@ -381,9 +390,9 @@ export function HistoryScreen({
         ? translate("play:history.count.localUnavailable", { count: localVisibleCount })
         : translate("play:history.connectedUnavailable")
       : loadingMore
-        ? translate("play:history.count.loadingMore", { count: visibleGames.length })
+        ? translate("play:history.count.loadingMore", { count: countedGames.length })
         : translate("play:history.count.record", {
-            count: visibleGames.length,
+            count: countedGames.length,
             wins: record.wins,
             losses: record.losses,
             draws: record.draws,
@@ -698,7 +707,7 @@ export function HistoryScreen({
             text={
               loadingFirstPage || loadingMore
                 ? translate("play:history.showLoaded")
-                : translate("play:history.showCount", { total: visibleGames.length })
+                : translate("play:history.showCount", { total: countedGames.length })
             }
             onPress={() => setFiltersOpen(false)}
           />

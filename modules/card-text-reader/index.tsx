@@ -21,15 +21,12 @@ export type CardRectangle = {
   rejected?: "shape" | "position" | "size"
 }
 
-export type CardScanMode = "handheld" | "bulk"
-
 export type CardPhotoText = {
   width: number
   height: number
   lines: CardTextLine[]
   bottomLines?: CardTextLine[]
   cardCorners?: Point[]
-  sceneChanged?: boolean
   detection?: { rectangles: CardRectangle[]; thermal?: "nominal" | "fair" | "serious" | "critical" }
 }
 
@@ -37,8 +34,6 @@ type CardTextCameraProps = ViewProps & {
   active: boolean
   guide?: Point & { width: number; height: number }
   torch?: boolean
-  scanMode?: CardScanMode
-  acceptedToken?: number
   onText: (event: { nativeEvent: CardPhotoText }) => void
 }
 

@@ -15,7 +15,15 @@ import type { EventView } from "./eventSource"
 
 export type EventListItem = Pick<
   EventView,
-  "id" | "name" | "system" | "format" | "structure" | "status" | "round" | "isOrganizer"
+  | "id"
+  | "name"
+  | "system"
+  | "gameName"
+  | "format"
+  | "structure"
+  | "status"
+  | "round"
+  | "isOrganizer"
 > & { playerCount: number }
 
 export function EventListScreen({

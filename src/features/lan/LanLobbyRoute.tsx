@@ -3,6 +3,7 @@ import { Redirect, router, useLocalSearchParams } from "expo-router"
 
 import { useAuthAccess } from "@/features/auth/AuthContext"
 import { MyDecksSource, type MyDecks } from "@/features/decks/LocalDeckChoicesSource"
+import { useFinishCurrentGame } from "@/features/game/FinishCurrentGame"
 import { NO_PLAY_SYSTEM } from "@/features/game/playSystems"
 import { lanPlayAvailable } from "@/features/lan/lanAvailability"
 import { lanSeatsReady, parseLanSetup, type LanSetup } from "@/features/lan/lanGame"
@@ -60,22 +61,25 @@ function LanLobby() {
   // why: lets an agent drive devices it can deep link into but cannot tap.
   const { access, games } = useNearbyGames(Boolean(params.join) && !role)
 
-  // why: hosting starts once per visit; a remount after leaving must not reopen the lobby. A finished table gives way to the new one, which starts empty.
+  const { finishCurrentThen, sheet } = useFinishCurrentGame({ ownerId })
+  // why: hosting starts once per visit; a remount after leaving must not reopen the lobby. A finished table gives way to the new one, which starts empty. The Finish current game question waits for local network access, so a denied permission never costs the local game.
   const hosted = useRef(false)
   useEffect(() => {
     const current = lanSession.getState()
     const playing = current.role && current.lobby?.status !== "finished"
     if (hosted.current || !setup || !access || access === "denied" || playing) return
     hosted.current = true
-    void lanSession.host(setup)
-  }, [setup, access])
+    // why: this screen only exists to host or join, so keeping the local game leaves it rather than waiting on a lobby that never starts.
+    finishCurrentThen(() => void lanSession.host(setup), backToPlay)
+  }, [setup, access, finishCurrentThen])
   const joining = useRef(false)
   useEffect(() => {
     const target = params.join && findNearbyGame(games, params.join)
     if (!target || joining.current) return
     joining.current = true
-    void lanSession.join(target)
-  }, [games, params.join])
+    // why: a guest takes its seat as it connects and the round can start at once, so it settles the local game before joining, as connected join does before claiming.
+    finishCurrentThen(() => void lanSession.join(target), backToPlay)
+  }, [games, params.join, finishCurrentThen])
   useEffect(() => {
     if (
       params.start === "1" &&
@@ -102,6 +106,7 @@ function LanLobby() {
         onManageDecks={() => router.push("/connected/decks")}
         onAddDeck={() => router.push("/connected/decks/add")}
       />
+      {sheet}
     </>
   )
 }

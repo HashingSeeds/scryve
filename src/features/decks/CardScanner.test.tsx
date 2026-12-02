@@ -1,13 +1,15 @@
-import { View } from "react-native"
+import { AccessibilityInfo, View } from "react-native"
 import { act, fireEvent, render, within } from "@testing-library/react-native"
 
 import { DEFAULT_LOCAL_SETTINGS, localGameRepository } from "@/features/game/localPersistence"
 import { catalogDb } from "@/storage/catalogDb"
 import { ThemeProvider } from "@/theme/context"
 import { captureAnalytics } from "@/utils/analytics"
+import { resetReducedMotionCacheForTests } from "@/utils/useReducedMotion"
 
 import { cardNameIndex } from "./cardNameMatch"
 import { CardScanner, type ScannedCardAdd } from "./CardScanner"
+import { SCAN_FLIGHT_MS } from "./ScanFlight"
 import { scanHaptic, type CardPhotoText } from "../../../modules/card-text-reader"
 
 let mockOnText: ((event: { nativeEvent: CardPhotoText }) => void) | undefined
@@ -30,7 +32,8 @@ jest.mock("../../../modules/card-text-reader", () => ({
   prepareScanHaptics: jest.fn(),
 }))
 jest.mock("./cardTextLayout", () => ({
-  framedLinesFromCardTop: (photo: CardPhotoText) => photo.lines.map((line) => line.text),
+  framedRowsFromCardTop: (photo: CardPhotoText) => photo.lines.map((line) => [line.text]),
+  outlinedCardInView: () => undefined,
   framedLineObjectsFromCardBottom: (photo: CardPhotoText) => photo.lines.slice(1),
   framedLinesFromCardBottom: (photo: CardPhotoText) =>
     photo.lines.slice(1).map((line) => line.text),
@@ -40,7 +43,7 @@ jest.mock("expo-camera", () => ({
   useCameraPermissions: () => [{ granted: true, canAskAgain: true }, jest.fn()],
 }))
 
-const nameIndex = cardNameIndex(["Sol Ring", "Arcane Signet", "Forest"])
+const nameIndex = cardNameIndex(["Sol Ring", "Arcane Signet", "Forest", "Start // Finish"])
 
 function renderScanner(props: {
   singleton: boolean
@@ -107,6 +110,11 @@ function slowAdds() {
   return { addCards, land: () => act(async () => land()) }
 }
 
+function openSetLock(view: ReturnType<typeof render>) {
+  fireEvent.press(view.getByTestId("card-scan-settings"))
+  fireEvent.press(view.getByTestId("card-scan-set-lock"))
+}
+
 async function finish(view: ReturnType<typeof render>) {
   await act(async () => fireEvent.press(view.getByText("Done")))
 }
@@ -144,18 +152,157 @@ test("adds repeat copies in formats that allow them", async () => {
   expect(addCards.mock.calls.flat(2)).toEqual(["Sol Ring", "Sol Ring"])
 })
 
-test("asks once how many of a basic land the deck holds and tops it up", async () => {
-  const { view, addCards } = renderScanner({ singleton: true, inDeck: { Forest: 2 } })
-  scan("Forest")
-  expect(view.getByText("How many in the deck?")).toBeTruthy()
-  expect(view.getByTestId("card-scan-land-count")).toHaveTextContent("2")
-  fireEvent.press(view.getByLabelText("Increase Forest"))
-  fireEvent.press(view.getByLabelText("Increase Forest"))
-  fireEvent.press(view.getByTestId("card-scan-add-lands"))
-  scan("Forest")
-  expect(view.queryByText("How many in the deck?")).toBeNull()
+test("a basic land in a Commander deck adds like any card, and a tap adds another copy", async () => {
+  jest.useFakeTimers()
+  try {
+    const { view, addCards } = renderScanner({ singleton: true, inDeck: { Forest: 2 } })
+    show("Forest")
+    show("Forest")
+    show("Forest")
+    expect(view.getByText("Same card. Tap to add another.")).toBeTruthy()
+    act(() => jest.advanceTimersByTime(400))
+    fireEvent.press(view.getByTestId("card-scan-add-another"))
+    show("Forest")
+    show("Forest")
+    await finish(view)
+    expect(addCards.mock.calls.flat(2)).toEqual(["Forest", "Forest"])
+  } finally {
+    jest.useRealTimers()
+  }
+})
+
+test("a tap right after a card is added does not add it again", async () => {
+  jest.useFakeTimers()
+  try {
+    const { view, addCards } = renderScanner({ singleton: false })
+    show("Sol Ring")
+    show("Sol Ring")
+    fireEvent.press(view.getByTestId("card-scan-add-another"))
+    show("Sol Ring")
+    show("Sol Ring")
+    expect(view.getByText("Same card. Tap to add another.")).toBeTruthy()
+    await finish(view)
+    expect(addCards.mock.calls.flat(2)).toEqual(["Sol Ring"])
+  } finally {
+    jest.useRealTimers()
+  }
+})
+
+test("the copy prompt shows as soon as a card is added, so glare right after keeps it", () => {
+  const { view } = renderScanner({ singleton: false })
+  show("Sol Ring")
+  show("Sol Ring")
+  show("Sl Rx")
+  expect(view.getByText("Same card. Tap to add another.")).toBeTruthy()
+})
+
+test("tapping the copy prompt adds another copy", async () => {
+  jest.useFakeTimers()
+  try {
+    const { view, addCards } = renderScanner({ singleton: false })
+    show("Sol Ring")
+    show("Sol Ring")
+    act(() => jest.advanceTimersByTime(400))
+    fireEvent.press(view.getByText("Same card. Tap to add another."))
+    show("Sol Ring")
+    show("Sol Ring")
+    await finish(view)
+    expect(addCards.mock.calls.flat(2)).toEqual(["Sol Ring", "Sol Ring"])
+  } finally {
+    jest.useRealTimers()
+  }
+})
+
+test("one frame of an earlier card peeking behind does not take over the tap", async () => {
+  jest.useFakeTimers()
+  try {
+    const { view, addCards } = renderScanner({ singleton: false })
+    show("Sol Ring")
+    show("Sol Ring")
+    show("Arcane Signet")
+    show("Arcane Signet")
+    show("Sol Ring")
+    act(() => jest.advanceTimersByTime(400))
+    fireEvent.press(view.getByTestId("card-scan-add-another"))
+    show("Arcane Signet")
+    show("Arcane Signet")
+    await finish(view)
+    expect(addCards.mock.calls.flat(2)).toEqual(["Sol Ring", "Arcane Signet", "Arcane Signet"])
+  } finally {
+    jest.useRealTimers()
+  }
+})
+
+test("a Wrong card fix blocked by the set lock keeps its warning while the card stays in view", async () => {
+  const { view, addCards } = renderScanner({ singleton: false })
+  show("Sol Ring", "Arcane Signet")
+  show("Sol Ring", "Arcane Signet")
+  openSetLock(view)
+  fireEvent.changeText(view.getByTestId("card-scan-set-lock-input"), "FDN")
+  fireEvent.press(view.getAllByText("Done").at(-1)!)
+  fireEvent.press(view.getByText("Wrong card"))
+  await act(async () => fireEvent.press(view.getByText("Sol Ring")))
+  expect(view.getByText("Sol Ring isn't in FDN.")).toBeTruthy()
+  show("Sol Ring", "Arcane Signet")
+  expect(view.getByText("Sol Ring isn't in FDN.")).toBeTruthy()
+  openSetLock(view)
+  fireEvent.press(view.getByText("Clear set lock"))
+  show("Sol Ring", "Arcane Signet")
+  show("Sol Ring", "Arcane Signet")
   await finish(view)
-  expect(addCards.mock.calls.flat(2)).toEqual(["Forest", "Forest"])
+  expect(addCards.mock.calls.flat(2)).toEqual(["Arcane Signet"])
+})
+
+test("a card just added to a Commander deck says so through glare", () => {
+  const { view } = renderScanner({ singleton: true })
+  show("Sol Ring")
+  show("Sol Ring")
+  show("Sl Rx")
+  expect(view.getByText("Sol Ring is already in the deck")).toBeTruthy()
+})
+
+test("a card back in view after a set-lock warning gets its own prompt", () => {
+  const { view } = renderScanner({ singleton: false })
+  show("Sol Ring")
+  show("Sol Ring")
+  openSetLock(view)
+  fireEvent.changeText(view.getByTestId("card-scan-set-lock-input"), "FDN")
+  fireEvent.press(view.getAllByText("Done").at(-1)!)
+  show("Arcane Signet")
+  show("Arcane Signet")
+  expect(view.getByText("Arcane Signet isn't in FDN.")).toBeTruthy()
+  show("Sol Ring")
+  show("Sol Ring")
+  expect(view.getByText("Same card. Tap to add another.")).toBeTruthy()
+  show("Arcane Signet")
+  show("Arcane Signet")
+  expect(view.getByText("Arcane Signet isn't in FDN.")).toBeTruthy()
+  show("Forest")
+  show("Forest")
+  expect(view.getByText("Forest isn't in FDN.")).toBeTruthy()
+  show("Arcane Signet")
+  show("Arcane Signet")
+  expect(view.getByText("Arcane Signet isn't in FDN.")).toBeTruthy()
+})
+
+test("a card already in a Commander deck says so instead of offering another copy", () => {
+  const { view } = renderScanner({ singleton: true, inDeck: { "Sol Ring": 1 } })
+  show("Sol Ring")
+  show("Sol Ring")
+  show("Sol Ring")
+  expect(view.getByText("Sol Ring is already in the deck")).toBeTruthy()
+})
+
+test("glare on a card that was just read keeps its prompt", () => {
+  const { view } = renderScanner({ singleton: false })
+  show("Sol Ring")
+  show("Sol Ring")
+  show("Sol Ring")
+  show("Sl Rx")
+  expect(view.getByText("Same card. Tap to add another.")).toBeTruthy()
+  show("Arcane Signet")
+  show("Sl Rx")
+  expect(view.getByText("Same card. Tap to add another.")).toBeTruthy()
 })
 
 test("waits for adds still in flight before closing and ignores reads after Done", async () => {
@@ -212,27 +359,6 @@ test("an earlier scanned card can be checked and removed from the review list", 
   }
 })
 
-test("an alternate picked after a misread follows the basic land count prompt", async () => {
-  const { view, addCards } = renderScanner({ singleton: true })
-  scan("Sol Ring", "Forest")
-  fireEvent.press(view.getByText("Wrong card"))
-  await act(async () => fireEvent.press(view.getByText("Forest")))
-  expect(view.getByText("How many in the deck?")).toBeTruthy()
-  fireEvent.press(view.getByTestId("card-scan-add-lands"))
-  await finish(view)
-  expect(addCards.mock.calls.flat(2)).toEqual(["Forest"])
-})
-
-test("a land picked from the review list closes the list so its count prompt shows at the frame", async () => {
-  const { view } = renderScanner({ singleton: true })
-  scan("Sol Ring", "Forest")
-  fireEvent.press(view.getByTestId("card-scan-review"))
-  fireEvent.press(within(view.getByTestId("card-scan-review-list")).getByText("Wrong card"))
-  await act(async () => fireEvent.press(view.getByText("Forest")))
-  expect(view.queryByTestId("card-scan-review-list")).toBeNull()
-  expect(view.getByTestId("card-scan-add-lands")).toBeTruthy()
-})
-
 test("Done keeps an alternate chosen while the wrong card was still being added", async () => {
   jest.useFakeTimers()
   try {
@@ -244,7 +370,7 @@ test("Done keeps an alternate chosen while the wrong card was still being added"
         }),
     )
     const { view, removeCard, onClose } = renderScanner({ singleton: false, addCards })
-    scan("Sol Ring", "Arcane Signet")
+    scan("Arcane Signet", "Sol Ring")
     act(() => jest.advanceTimersByTime(1500))
     fireEvent.press(view.getByText("Wrong card"))
     fireEvent.press(view.getByText("Arcane Signet"))
@@ -259,29 +385,6 @@ test("Done keeps an alternate chosen while the wrong card was still being added"
   }
 })
 
-test("Done waits for the land count when an alternate turns out to be a basic land", async () => {
-  jest.useFakeTimers()
-  try {
-    const slow = slowAdds()
-    const { view, addCards, onClose } = renderScanner({ singleton: false, addCards: slow.addCards })
-    scan("Sol Ring", "Forest")
-    act(() => jest.advanceTimersByTime(1500))
-    fireEvent.press(view.getByText("Wrong card"))
-    fireEvent.press(view.getByText("Forest"))
-    fireEvent.press(view.getByText("Done"))
-    await slow.land()
-    expect(onClose).not.toHaveBeenCalled()
-    expect(view.getByText("How many in the deck?")).toBeTruthy()
-    fireEvent.press(view.getByTestId("card-scan-add-lands"))
-    await act(async () => fireEvent.press(view.getByText("Done")))
-    await slow.land()
-    expect(addCards.mock.calls.flat(2)).toEqual(["Sol Ring", "Forest"])
-    expect(onClose).toHaveBeenCalledTimes(1)
-  } finally {
-    jest.useRealTimers()
-  }
-})
-
 test("a card whose add failed can be scanned again in a Commander deck", async () => {
   jest.useFakeTimers()
   try {
@@ -290,8 +393,13 @@ test("a card whose add failed can be scanned again in a Commander deck", async (
       .mockResolvedValueOnce([{ error: "Couldn't add the scanned cards." }])
       .mockImplementation(async (names) => names.map(() => ({})))
     const { view } = renderScanner({ singleton: true, addCards })
-    scan("Sol Ring")
+    show("Sol Ring")
+    show("Sol Ring")
+    show("Sl Rx")
     await act(async () => jest.advanceTimersByTime(1500))
+    expect(view.getByText("Same card. Tap to add another.")).toBeTruthy()
+    show()
+    show()
     scan("Sol Ring")
     expect(view.queryByText("Sol Ring is already in the deck")).toBeNull()
     await act(async () => jest.advanceTimersByTime(1500))
@@ -359,41 +467,6 @@ test("Done waits out retries and counts cards that were never added", async () =
   }
 })
 
-test("a misread basic land can be closed without adding it", async () => {
-  const { view, addCards } = renderScanner({ singleton: true })
-  scan("Forest")
-  fireEvent.press(view.getByLabelText("Decrease Forest"))
-  expect(view.getByTestId("card-scan-land-count")).toHaveTextContent("0")
-  fireEvent.press(view.getByTestId("card-scan-add-lands"))
-  scan("Sol Ring")
-  scan("Forest")
-  expect(view.getByText("How many in the deck?")).toBeTruthy()
-  fireEvent.press(view.getByTestId("card-scan-add-lands"))
-  await finish(view)
-  expect(addCards.mock.calls.flat(2)).toEqual(["Sol Ring", "Forest"])
-})
-
-test("a land retry counts copies still being added", async () => {
-  let landSecondBatch: () => void = () => undefined
-  const addCards = jest
-    .fn<Promise<ScannedCardAdd[]>, [string[]]>()
-    .mockImplementationOnce(async (names) => names.map(() => ({ error: "Offline" })))
-    .mockImplementationOnce(
-      (names) =>
-        new Promise((resolve) => {
-          landSecondBatch = () => resolve(names.map(() => ({})))
-        }),
-    )
-    .mockImplementation(async (names) => names.map(() => ({})))
-  const { view } = renderScanner({ singleton: true, addCards })
-  scan("Forest")
-  for (let tap = 1; tap < 20; tap++) fireEvent.press(view.getByLabelText("Increase Forest"))
-  await act(async () => fireEvent.press(view.getByTestId("card-scan-add-lands")))
-  scan("Forest")
-  expect(view.getByTestId("card-scan-land-count")).toHaveTextContent("10")
-  await act(async () => landSecondBatch())
-})
-
 test("Done reports how the scan went without naming any card", async () => {
   const { view } = renderScanner({ singleton: true, inDeck: { "Sol Ring": 1 } })
   show("Sol Ring")
@@ -459,7 +532,7 @@ test("the scanner hides detection details with Stats for nerds off", () => {
   expect(view.queryByTestId("card-scan-stats")).toBeNull()
 })
 
-test("locks on 1 frame in bulk mode, scans duplicates on sceneChanged, and fires hit haptics for high-value printings", async () => {
+test("a high-value printing fires the big hit haptic", async () => {
   catalogDb.clearAll()
   catalogDb.replacePrintings(
     "mtg",
@@ -476,18 +549,6 @@ test("locks on 1 frame in bulk mode, scans duplicates on sceneChanged, and fires
         rarity: "uncommon",
         finishes: ["nonfoil"],
       },
-      {
-        game: "mtg",
-        printingId: "cmm-sol",
-        cardId: "ora-sol",
-        name: "Sol Ring",
-        nameNormalized: "sol ring",
-        setCode: "cmm",
-        setName: "Commander Masters",
-        collectorNumber: "410",
-        rarity: "uncommon",
-        finishes: ["nonfoil", "foil"],
-      },
     ],
     "v1",
   )
@@ -501,21 +562,11 @@ test("locks on 1 frame in bulk mode, scans duplicates on sceneChanged, and fires
       retailCents: 45000,
       updatedAt: "2026-11-24T00:00:00Z",
     },
-    {
-      game: "mtg",
-      printingId: "cmm-sol",
-      finish: "foil",
-      source: "tcgplayer",
-      currency: "USD",
-      retailCents: 850,
-      updatedAt: "2026-11-24T00:00:00Z",
-    },
   ])
 
   const { view, addCards } = renderScanner({ singleton: false })
-  fireEvent.press(view.getByTestId("card-scan-mode"))
 
-  act(() =>
+  const lea = () =>
     mockOnText?.({
       nativeEvent: {
         width: 960,
@@ -533,97 +584,15 @@ test("locks on 1 frame in bulk mode, scans duplicates on sceneChanged, and fires
           },
         ],
       },
-    }),
-  )
+    })
+  act(lea)
+  act(lea)
   expect(scanHaptic).toHaveBeenLastCalledWith("bigHit")
 
-  act(() =>
-    mockOnText?.({
-      nativeEvent: {
-        width: 960,
-        height: 1280,
-        sceneChanged: true,
-        lines: [{ text: "Sol Ring", x: 0, y: 0, width: 100, height: 20, angle: 0, confidence: 1 }],
-        bottomLines: [
-          { text: "CMM ★ EN 0410", x: 0, y: 1200, width: 100, height: 20, angle: 0, confidence: 1 },
-        ],
-      },
-    }),
-  )
-  expect(scanHaptic).toHaveBeenLastCalledWith("hit")
-
   await finish(view)
   expect(addCards).toHaveBeenCalledWith(
-    ["Sol Ring", "Sol Ring"],
-    [
-      expect.objectContaining({ printingId: "lea-sol", setCode: "lea", collectorNumber: "269" }),
-      expect.objectContaining({ printingId: "cmm-sol", setCode: "cmm", collectorNumber: "410" }),
-    ],
-  )
-  catalogDb.clearAll()
-})
-
-test("blocks adding a card outside the locked set and allows re-arming identical copies in bulk mode", async () => {
-  catalogDb.clearAll()
-  catalogDb.replacePrintings(
-    "mtg",
-    [
-      {
-        game: "mtg",
-        printingId: "cmm-sol",
-        cardId: "ora-sol",
-        name: "Sol Ring",
-        nameNormalized: "sol ring",
-        setCode: "cmm",
-        setName: "Commander Masters",
-        collectorNumber: "410",
-        rarity: "uncommon",
-        finishes: ["nonfoil"],
-      },
-    ],
-    "v1",
-  )
-
-  const { view, addCards } = renderScanner({ singleton: false })
-  fireEvent.press(view.getByTestId("card-scan-mode"))
-  fireEvent.press(view.getByTestId("card-scan-set-lock"))
-  fireEvent.changeText(view.getByTestId("card-scan-set-lock-input"), "FDN")
-  fireEvent.press(view.getAllByText("Done").at(-1)!)
-
-  act(() =>
-    mockOnText?.({
-      nativeEvent: {
-        width: 960,
-        height: 1280,
-        lines: [{ text: "Sol Ring", x: 0, y: 0, width: 100, height: 20, angle: 0, confidence: 1 }],
-      },
-    }),
-  )
-  expect(view.getByText("Sol Ring isn't in FDN.")).toBeTruthy()
-  expect(addCards).not.toHaveBeenCalled()
-
-  fireEvent.press(view.getByTestId("card-scan-set-lock"))
-  fireEvent.press(view.getByText("Clear set lock"))
-  fireEvent.press(view.getByTestId("card-scan-next-copy"))
-
-  const frame = {
-    nativeEvent: {
-      width: 960,
-      height: 1280,
-      lines: [{ text: "Sol Ring", x: 0, y: 0, width: 100, height: 20, angle: 0, confidence: 1 }],
-    },
-  }
-  act(() => mockOnText?.(frame))
-  fireEvent.press(view.getByTestId("card-scan-next-copy"))
-  act(() => mockOnText?.(frame))
-
-  await finish(view)
-  expect(addCards).toHaveBeenCalledWith(
-    ["Sol Ring", "Sol Ring"],
-    [
-      expect.objectContaining({ printingId: "cmm-sol" }),
-      expect.objectContaining({ printingId: "cmm-sol" }),
-    ],
+    ["Sol Ring"],
+    [expect.objectContaining({ printingId: "lea-sol", setCode: "lea", collectorNumber: "269" })],
   )
   catalogDb.clearAll()
 })
@@ -885,7 +854,7 @@ test("keeps card locked across title-glare frames that still show bottom text an
   catalogDb.clearAll()
 })
 
-test("handheld cooldown counts from the last sighting, so a card peeking behind the next one is not re-added", () => {
+test("the re-add cooldown counts from the last sighting, so a card peeking behind the next one is not re-added", () => {
   jest.useFakeTimers()
   try {
     const onScanPrinting = jest.fn()
@@ -956,12 +925,18 @@ test("frames that arrive while a read is pending are skipped, so only the newest
 })
 
 function solRingPrintings(
-  ...printings: { id: string; set: string; number: string; finishes?: string[] }[]
+  ...printings: {
+    id: string
+    set: string
+    number: string
+    finishes?: string[]
+    artist?: string
+  }[]
 ) {
   catalogDb.clearAll()
   catalogDb.replacePrintings(
     "mtg",
-    printings.map(({ id, set, number, finishes = ["nonfoil", "foil"] }) => ({
+    printings.map(({ id, set, number, finishes = ["nonfoil", "foil"], artist }) => ({
       game: "mtg",
       printingId: id,
       cardId: "ora-sol",
@@ -972,6 +947,7 @@ function solRingPrintings(
       collectorNumber: number,
       rarity: "uncommon",
       finishes,
+      artist,
     })),
     "v1",
   )
@@ -1008,6 +984,7 @@ function renderPrintingScanner(initialSetLock?: string) {
         addCards={async (names) => names.map(() => ({}))}
         onScanPrinting={onScanPrinting}
         onUpdatePrinting={onUpdatePrinting}
+        editsLanguage
         initialSetLock={initialSetLock}
         onClose={jest.fn()}
       />
@@ -1036,6 +1013,112 @@ test("a set-only read keeps refining until a collector number pins the printing"
   expect(onUpdatePrinting).toHaveBeenLastCalledWith(
     expect.any(Number),
     expect.objectContaining({ printingId: "tmc-sol-ext" }),
+  )
+  catalogDb.clearAll()
+})
+
+test("an old frame's artist line, read after the card was added, refines the printing", async () => {
+  solRingPrintings(
+    { id: "cmm-sol", set: "cmm", number: "410", artist: "Mike Bierek" },
+    { id: "m10-sol", set: "m10", number: "216", artist: "Mark Tedin" },
+  )
+  const { onScanPrinting, onUpdatePrinting } = renderPrintingScanner()
+  collectorFrame("TM & © 1993-2009")
+  collectorFrame("TM & © 1993-2009")
+  expect(onScanPrinting).toHaveBeenLastCalledWith(
+    expect.objectContaining({ printingId: "cmm-sol" }),
+  )
+
+  collectorFrame("Mark Tedi")
+  await act(async () => {})
+  expect(onUpdatePrinting).toHaveBeenLastCalledWith(
+    expect.any(Number),
+    expect.objectContaining({ printingId: "m10-sol" }),
+  )
+  catalogDb.clearAll()
+})
+
+test("with a set lock, a later artist read refines the printing", async () => {
+  solRingPrintings(
+    { id: "tmc-sol", set: "tmc", number: "100", artist: "Mike Bierek" },
+    { id: "tmc-sol-ext", set: "tmc", number: "200", artist: "Mark Tedin" },
+  )
+  const { onScanPrinting, onUpdatePrinting } = renderPrintingScanner("TMC")
+  collectorFrame("EN")
+  collectorFrame("EN")
+  expect(onScanPrinting).toHaveBeenLastCalledWith(
+    expect.objectContaining({ printingId: "tmc-sol" }),
+  )
+
+  collectorFrame("Mark Tedi")
+  await act(async () => {})
+  expect(onUpdatePrinting).toHaveBeenLastCalledWith(
+    expect.any(Number),
+    expect.objectContaining({ printingId: "tmc-sol-ext" }),
+  )
+  catalogDb.clearAll()
+})
+
+test("a misread number between frames keeps the artist an earlier frame read", async () => {
+  solRingPrintings(
+    { id: "cmm-sol", set: "cmm", number: "410", artist: "Mike Bierek" },
+    { id: "hop-sol", set: "hop", number: "151", artist: "Mike Bierek" },
+    { id: "m10-sol", set: "m10", number: "150", artist: "Mark Tedin" },
+    { id: "m11-sol", set: "m11", number: "151", artist: "Mark Tedin" },
+  )
+  const { onUpdatePrinting } = renderPrintingScanner()
+  collectorFrame("Mark Tedin")
+  collectorFrame("Mark Tedin")
+  collectorFrame("999/999")
+  collectorFrame("151/155")
+  await act(async () => {})
+  expect(onUpdatePrinting).toHaveBeenLastCalledWith(
+    expect.any(Number),
+    expect.objectContaining({ printingId: "m11-sol" }),
+  )
+  catalogDb.clearAll()
+})
+
+test("with a set lock, a collector number no printing has still lets a later artist read refine", async () => {
+  solRingPrintings(
+    { id: "tmc-sol", set: "tmc", number: "100", artist: "Mike Bierek" },
+    { id: "tmc-sol-ext", set: "tmc", number: "200", artist: "Mark Tedin" },
+  )
+  const { onScanPrinting, onUpdatePrinting } = renderPrintingScanner("TMC")
+  collectorFrame("999/350")
+  collectorFrame("999/350")
+  expect(onScanPrinting).toHaveBeenLastCalledWith(
+    expect.objectContaining({ printingId: "tmc-sol" }),
+  )
+
+  collectorFrame("Mark Tedi")
+  await act(async () => {})
+  expect(onUpdatePrinting).toHaveBeenLastCalledWith(
+    expect.any(Number),
+    expect.objectContaining({ printingId: "tmc-sol-ext" }),
+  )
+  catalogDb.clearAll()
+})
+
+test("a number read after the artist picks that artist's printing with the number", async () => {
+  solRingPrintings(
+    { id: "cmm-sol", set: "cmm", number: "410", artist: "Mike Bierek" },
+    { id: "hop-sol", set: "hop", number: "151", artist: "Mike Bierek" },
+    { id: "m10-sol", set: "m10", number: "150", artist: "Mark Tedin" },
+    { id: "m11-sol", set: "m11", number: "151", artist: "Mark Tedin" },
+  )
+  const { onScanPrinting, onUpdatePrinting } = renderPrintingScanner()
+  collectorFrame("Mark Tedin")
+  collectorFrame("Mark Tedin")
+  expect(onScanPrinting).toHaveBeenLastCalledWith(
+    expect.objectContaining({ printingId: "m10-sol" }),
+  )
+
+  collectorFrame("151/155")
+  await act(async () => {})
+  expect(onUpdatePrinting).toHaveBeenLastCalledWith(
+    expect.any(Number),
+    expect.objectContaining({ printingId: "m11-sol" }),
   )
   catalogDb.clearAll()
 })
@@ -1148,7 +1231,47 @@ test("a foil star with no collector number keeps the accepted printing", async (
   catalogDb.clearAll()
 })
 
-test("blank text frames while the card is still outlined do not unlock a handheld re-add", () => {
+test("an added card flies from the frame into the readout", async () => {
+  jest.useFakeTimers()
+  jest.mocked(AccessibilityInfo.isReduceMotionEnabled).mockResolvedValueOnce(false)
+  try {
+    const { view } = renderScanner({ singleton: false })
+    await act(async () => undefined)
+    scan("Sol Ring")
+    expect(view.getByTestId("card-scan-flight", { includeHiddenElements: true })).toBeTruthy()
+    act(() => jest.advanceTimersByTime(SCAN_FLIGHT_MS))
+    expect(view.queryByTestId("card-scan-flight", { includeHiddenElements: true })).toBeNull()
+  } finally {
+    jest.useRealTimers()
+    resetReducedMotionCacheForTests()
+  }
+})
+
+test("one outlined frame of a single split-card face is not enough to add it", () => {
+  const { view } = renderScanner({ singleton: false })
+  const outlined = (text: string) =>
+    act(() =>
+      mockOnText?.({
+        nativeEvent: {
+          width: 960,
+          height: 1280,
+          lines: [{ text, x: 0, y: 0, width: 100, height: 20, angle: 0, confidence: 1 }],
+          cardCorners: [
+            { x: 0, y: 0 },
+            { x: 1, y: 0 },
+            { x: 1, y: 1 },
+            { x: 0, y: 1 },
+          ],
+        },
+      }),
+    )
+  outlined("Start")
+  expect(view.queryByText("Start // Finish")).toBeNull()
+  outlined("Sol Ring")
+  expect(view.getByText("Sol Ring")).toBeTruthy()
+})
+
+test("blank text frames while the card is still outlined do not unlock a re-add", () => {
   jest.useFakeTimers()
   try {
     const { addCards } = renderScanner({ singleton: false })
@@ -1225,17 +1348,17 @@ test.each([
   },
 )
 
-test("clearing the set lock lets a handheld card it rejected be added while still in frame", () => {
+test("clearing the set lock lets a card it rejected be added while still in frame", () => {
   solRingPrintings({ id: "tmc-sol", set: "tmc", number: "100" })
   const { view, addCards } = renderScanner({ singleton: false })
-  fireEvent.press(view.getByTestId("card-scan-set-lock"))
+  openSetLock(view)
   fireEvent.changeText(view.getByTestId("card-scan-set-lock-input"), "FDN")
   fireEvent.press(view.getAllByText("Done").at(-1)!)
   show("Sol Ring")
   show("Sol Ring")
   expect(view.getByText("Sol Ring isn't in FDN.")).toBeTruthy()
 
-  fireEvent.press(view.getByTestId("card-scan-set-lock"))
+  openSetLock(view)
   fireEvent.press(view.getByText("Clear set lock"))
   jest.useFakeTimers()
   try {
@@ -1304,54 +1427,253 @@ test("a foil star seen just before the name is read makes the add foil", () => {
   catalogDb.clearAll()
 })
 
-test("in bulk mode a new card on the stand does not inherit the last card's foil star", () => {
-  solRingPrintings({ id: "tmc-sol", set: "tmc", number: "100" })
-  const { view, onScanPrinting } = renderPrintingScanner()
-  fireEvent.press(view.getByTestId("card-scan-mode"))
-  collectorFrame("", {
-    bottomLines: [
-      { text: "100/350 U", x: 0, y: 1080, width: 100, height: 20, angle: 0, confidence: 1 },
-      {
-        text: "TMC * EN",
-        x: 0,
-        y: 1100,
-        width: 100,
-        height: 20,
-        angle: 0,
-        confidence: 1,
-        foilStar: true,
-      },
-    ],
-  })
-  expect(onScanPrinting).toHaveBeenLastCalledWith(expect.objectContaining({ finish: "foil" }))
+test("+1 on the bar adds the card just scanned again with no card in view", async () => {
+  const { view, addCards } = renderScanner({ singleton: false })
+  jest.useFakeTimers()
+  try {
+    scan("Sol Ring")
+    act(() => jest.advanceTimersByTime(400))
+    fireEvent.press(view.getByTestId("card-scan-bar-add"))
+  } finally {
+    jest.useRealTimers()
+  }
+  await finish(view)
+  expect(addCards.mock.calls.flat(2)).toEqual(["Sol Ring", "Sol Ring"])
+})
 
-  collectorFrame("100/350 U TMC • EN", { sceneChanged: true })
-  expect(onScanPrinting).toHaveBeenCalledTimes(2)
-  expect(onScanPrinting).toHaveBeenLastCalledWith(expect.objectContaining({ finish: "nonfoil" }))
+test("a Commander deck offers no +1 for a card it already holds", async () => {
+  const { view } = renderScanner({ singleton: true })
+  scan("Sol Ring")
+  await act(async () => {})
+  expect(view.getByTestId("card-scan-bar-wrong")).toBeTruthy()
+  expect(view.queryByTestId("card-scan-bar-add")).toBeNull()
+})
+
+test("the bar's finish and language change only the card just scanned", async () => {
+  solRingPrintings({ id: "tmc-sol", set: "tmc", number: "100" })
+  const { view, onScanPrinting, onUpdatePrinting } = renderPrintingScanner()
+  collectorFrame("100/350 U TMC • EN")
+  collectorFrame("100/350 U TMC • EN")
+  expect(onScanPrinting).toHaveBeenLastCalledWith(
+    expect.objectContaining({ printingId: "tmc-sol", finish: "nonfoil" }),
+  )
+
+  await act(async () => fireEvent.press(view.getByTestId("card-scan-bar-finish")))
+  expect(onUpdatePrinting).toHaveBeenLastCalledWith(
+    expect.any(Number),
+    expect.objectContaining({ printingId: "tmc-sol", finish: "foil", language: "en" }),
+  )
+
+  fireEvent.press(view.getByTestId("card-scan-bar-language"))
+  await act(async () => fireEvent.press(view.getByTestId("card-scan-language-ja")))
+  expect(onUpdatePrinting).toHaveBeenLastCalledWith(
+    expect.any(Number),
+    expect.objectContaining({ finish: "foil", language: "ja" }),
+  )
+  expect(view.getByText("JA")).toBeTruthy()
   catalogDb.clearAll()
 })
 
-test("in bulk mode a collector number read after a title-only match refines that card instead of adding another", async () => {
-  solRingPrintings(
-    { id: "10e-sol", set: "10e", number: "335" },
-    { id: "40k-sol", set: "40k", number: "240" },
-  )
-  const { view, onScanPrinting, onUpdatePrinting } = renderPrintingScanner()
-  fireEvent.press(view.getByTestId("card-scan-mode"))
+test("a held card fixed with Wrong card is not added again when it reads right", async () => {
+  const { view, addCards } = renderScanner({ singleton: false })
+  show("Arcane Signet", "Sol Ring")
+  show("Arcane Signet", "Sol Ring")
+  fireEvent.press(view.getByText("Wrong card"))
+  await act(async () => fireEvent.press(view.getByText("Arcane Signet")))
+  show("Arcane Signet")
+  show("Arcane Signet")
+  await finish(view)
+  expect(addCards.mock.calls.flat(2)).toEqual(["Arcane Signet"])
+})
+
+test("after Wrong card, the old misread still means the held card, and a tap adds another of it", async () => {
+  jest.useFakeTimers()
+  try {
+    const { view, addCards } = renderScanner({ singleton: false })
+    show("Arcane Signet", "Sol Ring")
+    show("Arcane Signet", "Sol Ring")
+    fireEvent.press(view.getByText("Wrong card"))
+    await act(async () => fireEvent.press(view.getByText("Arcane Signet")))
+    show("Sol Ring")
+    show("Sol Ring")
+    act(() => jest.advanceTimersByTime(400))
+    fireEvent.press(view.getByTestId("card-scan-add-another"))
+    show("Sol Ring")
+    show("Sol Ring")
+    await finish(view)
+    expect(addCards.mock.calls.flat(2)).toEqual(["Arcane Signet", "Arcane Signet"])
+  } finally {
+    jest.useRealTimers()
+  }
+})
+
+test("fixing an older card from the review list leaves the held card alone", async () => {
+  jest.useFakeTimers()
+  try {
+    const { view, addCards } = renderScanner({ singleton: false })
+    show("Arcane Signet", "Sol Ring")
+    show("Arcane Signet", "Sol Ring")
+    show()
+    show()
+    show("Sol Ring")
+    show("Sol Ring")
+    fireEvent.press(view.getByTestId("card-scan-review"))
+    fireEvent.press(view.getAllByText("Wrong card")[1])
+    await act(async () => fireEvent.press(view.getByText("Arcane Signet")))
+    fireEvent.press(view.getByTestId("card-scan-keep-scanning"))
+    act(() => jest.advanceTimersByTime(400))
+    fireEvent.press(view.getByTestId("card-scan-add-another"))
+    show("Sol Ring")
+    show("Sol Ring")
+    await finish(view)
+    expect([...addCards.mock.calls.flat(2)].sort()).toEqual([
+      "Arcane Signet",
+      "Sol Ring",
+      "Sol Ring",
+    ])
+  } finally {
+    jest.useRealTimers()
+  }
+})
+
+test("a different card taking the frame ends a Wrong card fix", async () => {
+  jest.useFakeTimers()
+  try {
+    const { view, addCards } = renderScanner({ singleton: false })
+    show("Forest")
+    show("Forest")
+    show("Arcane Signet", "Sol Ring")
+    show("Arcane Signet", "Sol Ring")
+    fireEvent.press(view.getByText("Wrong card"))
+    await act(async () => fireEvent.press(view.getByText("Arcane Signet")))
+    show("Forest")
+    show("Forest")
+    act(() => jest.advanceTimersByTime(5_000))
+    show("Sol Ring")
+    show("Sol Ring")
+    await finish(view)
+    expect(addCards.mock.calls.flat(2)).toEqual(["Forest", "Arcane Signet", "Sol Ring"])
+  } finally {
+    jest.useRealTimers()
+  }
+})
+
+test("a misread card brought back while still cooling down can be fixed as the held card", async () => {
+  const { view, addCards } = renderScanner({ singleton: false })
+  show("Arcane Signet", "Sol Ring")
+  show("Arcane Signet", "Sol Ring")
+  show("Forest")
+  show("Forest")
+  show("Arcane Signet", "Sol Ring")
+  show("Arcane Signet", "Sol Ring")
+  fireEvent.press(view.getByTestId("card-scan-review"))
+  fireEvent.press(view.getAllByText("Wrong card")[1])
+  await act(async () => fireEvent.press(view.getByText("Arcane Signet")))
+  fireEvent.press(view.getByTestId("card-scan-keep-scanning"))
+  show("Arcane Signet")
+  show("Arcane Signet")
+  await finish(view)
+  expect([...addCards.mock.calls.flat(2)].sort()).toEqual(["Arcane Signet", "Forest"])
+})
+
+test("a +1 copy does not stop a Wrong card fix of the card still in view", async () => {
+  jest.useFakeTimers()
+  try {
+    const { view, addCards } = renderScanner({ singleton: false })
+    show("Arcane Signet", "Sol Ring")
+    show("Arcane Signet", "Sol Ring")
+    act(() => jest.advanceTimersByTime(400))
+    fireEvent.press(view.getByTestId("card-scan-bar-add"))
+    fireEvent.press(view.getByTestId("card-scan-review"))
+    fireEvent.press(view.getAllByText("Wrong card")[1])
+    await act(async () => fireEvent.press(view.getByText("Arcane Signet")))
+    fireEvent.press(view.getByTestId("card-scan-keep-scanning"))
+    show("Arcane Signet")
+    show("Arcane Signet")
+    await finish(view)
+    expect([...addCards.mock.calls.flat(2)].sort()).toEqual(["Arcane Signet", "Sol Ring"])
+  } finally {
+    jest.useRealTimers()
+  }
+})
+
+test("a card back in frame after a +1 is its first scan, so fixing that row holds", async () => {
+  jest.useFakeTimers()
+  try {
+    const { view, addCards } = renderScanner({ singleton: false })
+    show("Arcane Signet", "Sol Ring")
+    show("Arcane Signet", "Sol Ring")
+    act(() => jest.advanceTimersByTime(400))
+    fireEvent.press(view.getByTestId("card-scan-bar-add"))
+    show("Forest")
+    show("Forest")
+    show("Arcane Signet", "Sol Ring")
+    show("Arcane Signet", "Sol Ring")
+    fireEvent.press(view.getByTestId("card-scan-review"))
+    fireEvent.press(view.getAllByText("Wrong card")[2])
+    await act(async () => fireEvent.press(view.getByText("Arcane Signet")))
+    fireEvent.press(view.getByTestId("card-scan-keep-scanning"))
+    show("Arcane Signet")
+    show("Arcane Signet")
+    await finish(view)
+    expect([...addCards.mock.calls.flat(2)].sort()).toEqual(["Arcane Signet", "Forest", "Sol Ring"])
+  } finally {
+    jest.useRealTimers()
+  }
+})
+
+test("a fix still waiting on its add leaves a new card read after a blank frame alone", async () => {
+  jest.useFakeTimers()
+  try {
+    const slow = slowAdds()
+    const addCards = jest.fn(slow.addCards)
+    const { view } = renderScanner({ singleton: false, addCards })
+    show("Arcane Signet", "Sol Ring")
+    show("Arcane Signet", "Sol Ring")
+    act(() => jest.advanceTimersByTime(1500))
+    fireEvent.press(view.getByText("Wrong card"))
+    fireEvent.press(view.getByText("Arcane Signet"))
+    show()
+    show()
+    show("Forest", "Arcane Signet")
+    show("Forest", "Arcane Signet")
+    await slow.land()
+    fireEvent.press(view.getByTestId("card-scan-review"))
+    fireEvent.press(view.getAllByText("Wrong card")[1])
+    await act(async () => fireEvent.press(view.getByText("Forest")))
+    fireEvent.press(view.getByTestId("card-scan-keep-scanning"))
+    show("Forest")
+    show("Forest")
+    fireEvent.press(view.getByText("Done"))
+    await slow.land()
+    expect(addCards.mock.calls.flat(2).filter((name) => name === "Forest")).toHaveLength(1)
+  } finally {
+    jest.useRealTimers()
+  }
+})
+
+test("fixing an older row to the name in frame leaves the card in frame its own scan", async () => {
+  const { view, addCards } = renderScanner({ singleton: false })
+  show("Arcane Signet", "Sol Ring")
+  show("Arcane Signet", "Sol Ring")
+  show()
+  show()
+  show("Forest", "Arcane Signet")
+  show("Forest", "Arcane Signet")
+  fireEvent.press(view.getByTestId("card-scan-review"))
+  fireEvent.press(view.getAllByText("Wrong card")[1])
+  await act(async () => fireEvent.press(view.getAllByText("Arcane Signet").at(-1)!))
+  fireEvent.press(view.getByTestId("card-scan-keep-scanning"))
   show("Sol Ring")
-  expect(onScanPrinting).toHaveBeenLastCalledWith(
-    expect.objectContaining({ printingId: "10e-sol" }),
-  )
-
-  collectorFrame("240/250 U 40K • EN")
-  await act(async () => {})
-  expect(onScanPrinting).toHaveBeenCalledTimes(1)
-  expect(onUpdatePrinting).toHaveBeenLastCalledWith(
-    expect.any(Number),
-    expect.objectContaining({ printingId: "40k-sol" }),
-  )
-
-  collectorFrame("335/383 U 10E • EN")
-  expect(onScanPrinting).toHaveBeenCalledTimes(2)
-  catalogDb.clearAll()
+  show("Sol Ring")
+  show("Forest", "Arcane Signet")
+  show("Forest", "Arcane Signet")
+  fireEvent.press(view.getByTestId("card-scan-review"))
+  fireEvent.press(view.getAllByText("Wrong card")[2])
+  await act(async () => fireEvent.press(view.getByText("Forest")))
+  fireEvent.press(view.getByTestId("card-scan-keep-scanning"))
+  show("Forest")
+  show("Forest")
+  await finish(view)
+  expect([...addCards.mock.calls.flat(2)].sort()).toEqual(["Arcane Signet", "Forest", "Sol Ring"])
 })

@@ -115,6 +115,8 @@ import type * as lib_revenueCat from "../lib/revenueCat.js";
 import type * as lib_scryfall from "../lib/scryfall.js";
 import type * as lib_scryfallCards from "../lib/scryfallCards.js";
 import type * as lib_seatPass from "../lib/seatPass.js";
+import type * as lib_sync from "../lib/sync.js";
+import type * as lib_syncLimits from "../lib/syncLimits.js";
 import type * as lib_systems_definitions from "../lib/systems/definitions.js";
 import type * as lib_systems_index from "../lib/systems/index.js";
 import type * as lib_table from "../lib/table.js";
@@ -133,6 +135,7 @@ import type * as providerHealth from "../providerHealth.js";
 import type * as resultsBackfill from "../resultsBackfill.js";
 import type * as revenuecat from "../revenuecat.js";
 import type * as storeReleases from "../storeReleases.js";
+import type * as sync from "../sync.js";
 import type * as users from "../users.js";
 
 import type {
@@ -249,6 +252,8 @@ declare const fullApi: ApiFromModules<{
   "lib/scryfall": typeof lib_scryfall;
   "lib/scryfallCards": typeof lib_scryfallCards;
   "lib/seatPass": typeof lib_seatPass;
+  "lib/sync": typeof lib_sync;
+  "lib/syncLimits": typeof lib_syncLimits;
   "lib/systems/definitions": typeof lib_systems_definitions;
   "lib/systems/index": typeof lib_systems_index;
   "lib/table": typeof lib_table;
@@ -267,6 +272,7 @@ declare const fullApi: ApiFromModules<{
   resultsBackfill: typeof resultsBackfill;
   revenuecat: typeof revenuecat;
   storeReleases: typeof storeReleases;
+  sync: typeof sync;
   users: typeof users;
 }>;
 

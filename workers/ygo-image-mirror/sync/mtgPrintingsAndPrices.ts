@@ -184,6 +184,12 @@ function printingImagePath(raw: Record<string, unknown>): string {
   return compressScryfallImagePath(url)
 }
 
+function printingArtist(raw: Record<string, unknown>): string {
+  const face = Array.isArray(raw.card_faces) ? objectRecord(raw.card_faces[0]) : null
+  const artist = raw.artist ?? face?.artist
+  return typeof artist === "string" ? artist : ""
+}
+
 // why: Card Kingdom's builder ignores accents and case (Nazgûl finds Nazgul), so only other spellings need its title.
 function builderTitleKey(name: string) {
   return name.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase()
@@ -267,6 +273,7 @@ export async function buildMtgPrintingsAndPrices(
       encodeFinishes(finishes),
       tcgplayerId,
       printingImagePath(raw),
+      printingArtist(raw),
     ])
 
     const rawPrices = objectRecord(raw.prices)

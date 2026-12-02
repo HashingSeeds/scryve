@@ -20,7 +20,7 @@ import {
 import { MAX_EVENT_PLAYERS, MAX_EVENT_ROUNDS, type EventSettings } from "./lib/events/model"
 import { eventRules } from "./lib/events/rules"
 import { computeStandings } from "./lib/events/standings"
-import { eventPoints, eventTableResult } from "./lib/events/validators"
+import { eventPoints, eventStructure, eventTableResult } from "./lib/events/validators"
 import {
   assertCodeGuessesOpen,
   countCodeMiss,
@@ -33,10 +33,24 @@ import { nameFailsGate } from "./lib/nameFilter"
 import {
   assertDisplayName,
   assertEventName,
+  assertGameName,
   assertManualCodeCandidates,
+  isCoverPhoto,
+  MAX_COVER_MEGABYTES,
+  MAX_EVENT_ABOUT_LENGTH,
+  MAX_VENUE_LENGTH,
   normalizeManualCode,
 } from "./lib/policy"
-import { formatDefinition } from "./lib/systems"
+import { formatDefinition, isSystemId, SYSTEMS } from "./lib/systems"
+
+const isTimeZone = (zone: string) => {
+  try {
+    new Intl.DateTimeFormat("en", { timeZone: zone })
+    return true
+  } catch {
+    return false
+  }
+}
 
 const MAX_OPEN_EVENTS = 5
 const MAX_LISTED_EVENTS = 30
@@ -141,6 +155,17 @@ async function addPlayer(
 
 const accountName = (user: Doc<"users">) => publicUsernameFor(user) ?? user.displayName
 
+function assertEventGame(args: { system: string; gameName?: string; format: string }) {
+  if (args.system === "none") {
+    const gameName = args.gameName === undefined ? "" : assertName(args.gameName, assertGameName)
+    if (!gameName) throw new Error("Name the game")
+    return { system: "none", gameName, format: "" }
+  }
+  const system = assertGameSystem(args.system)
+  if (!formatDefinition(system, args.format)) throw new Error("Choose a format for this game")
+  return { system, format: args.format }
+}
+
 async function claimCode(ctx: MutationCtx, candidates: string[]) {
   assertManualCodeCandidates(candidates)
   for (const candidate of candidates) {
@@ -158,8 +183,9 @@ export const create = mutation({
   args: {
     name: v.string(),
     system: v.string(),
+    gameName: v.optional(v.string()),
     format: v.string(),
-    structure: v.union(v.literal("swiss"), v.literal("pods")),
+    structure: eventStructure,
     bestOf: bestOfValidator,
     points: v.optional(eventPoints),
     plannedRounds: v.number(),
@@ -172,12 +198,11 @@ export const create = mutation({
     await limitGameRate(ctx, "eventCreate", user._id)
     const name = assertName(args.name, assertEventName)
     if (!name) throw new Error("Name the event")
-    const system = assertGameSystem(args.system)
-    if (!formatDefinition(system, args.format)) throw new Error("Choose a format for this game")
+    const game = assertEventGame(args)
     const settings = assertSettings({
       structure: args.structure,
       bestOf: args.bestOf,
-      points: args.points ?? eventRules(system).defaultPoints,
+      points: args.points ?? eventRules(game.system).defaultPoints,
     })
     let open = 0
     for (const status of ["registration", "active"] as const)
@@ -200,10 +225,9 @@ export const create = mutation({
       ownerUserId: user._id,
       code,
       name,
-      system,
-      format: args.format,
+      ...game,
       ...settings,
-      plannedRounds: assertPlannedRounds(args.plannedRounds),
+      plannedRounds: settings.structure === "open" ? 0 : assertPlannedRounds(args.plannedRounds),
       roundMinutes: assertRoundMinutes(args.roundMinutes),
       status: "registration",
       round: 0,
@@ -235,7 +259,7 @@ export const update = mutation({
     if (name === "") throw new Error("Name the event")
     await ctx.db.patch(event._id, {
       ...(name === undefined ? {} : { name }),
-      ...(args.plannedRounds === undefined
+      ...(args.plannedRounds === undefined || event.structure === "open"
         ? {}
         : { plannedRounds: assertPlannedRounds(args.plannedRounds) }),
       ...(args.roundMinutes === undefined
@@ -389,13 +413,7 @@ export const report = mutation({
     const { table, event } = await loadTable(ctx, args.tableId)
     const actor = await requireActor(ctx, event)
     const result =
-      args.result &&
-      assertResult(
-        table,
-        args.result,
-        settingsOf(event),
-        eventRules(assertGameSystem(event.system)),
-      )
+      args.result && assertResult(table, args.result, settingsOf(event), eventRules(event.system))
     await patchTable(
       ctx,
       table,
@@ -468,9 +486,136 @@ export const remove = mutation({
     const event = await loadEvent(ctx, args.eventId)
     await requireOrganizer(ctx, event)
     if (event.round !== 0) throw new Error("Finish the event instead; it already has results")
+    if (event.structure === "open" && event.status === "finished")
+      throw eventError("event_finished", "This event has finished")
     for (const player of await loadPlayers(ctx, event._id)) await ctx.db.delete(player._id)
+    if (event.coverId) await ctx.storage.delete(event.coverId)
     await ctx.db.delete(event._id)
     return null
+  },
+})
+
+const SLUG_ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789"
+const SLUG_LENGTH = 10
+
+async function ensureSlug(ctx: MutationCtx, event: Doc<"events">) {
+  if (event.slug) return event.slug
+  const bytes = crypto.getRandomValues(new Uint8Array(SLUG_LENGTH))
+  const slug = Array.from(bytes, (byte) => SLUG_ALPHABET[byte % SLUG_ALPHABET.length]).join("")
+  await ctx.db.patch(event._id, { slug })
+  return slug
+}
+
+function assertPageText(raw: string, max: number) {
+  const text = raw.trim()
+  if (text.length > max) throw new Error(`Keep it to ${max} characters`)
+  if (nameFailsGate(text)) throw eventError("name_rejected", "Choose different words")
+  return text || undefined
+}
+
+export const updatePage = mutation({
+  args: {
+    eventId: v.id("events"),
+    startsAt: v.number(),
+    timeZone: v.optional(v.string()),
+    venue: v.string(),
+    about: v.string(),
+  },
+  handler: async (ctx, args) => {
+    const event = await loadEvent(ctx, args.eventId)
+    await requireOrganizer(ctx, event)
+    if (Number.isNaN(new Date(args.startsAt).getTime())) throw new Error("Choose a start time")
+    const timeZone = args.timeZone ?? event.timeZone
+    if (!timeZone || !isTimeZone(timeZone)) throw new Error("Unknown time zone")
+    await ctx.db.patch(event._id, {
+      startsAt: args.startsAt,
+      timeZone,
+      venue: assertPageText(args.venue, MAX_VENUE_LENGTH),
+      about: assertPageText(args.about, MAX_EVENT_ABOUT_LENGTH),
+      updatedAt: Date.now(),
+    })
+    return await ensureSlug(ctx, event)
+  },
+})
+
+export const coverUploadUrl = mutation({
+  args: { eventId: v.id("events") },
+  handler: async (ctx, args) => {
+    await requireOrganizer(ctx, await loadEvent(ctx, args.eventId))
+    return await ctx.storage.generateUploadUrl()
+  },
+})
+
+export const setCover = mutation({
+  args: { eventId: v.id("events"), coverId: v.union(v.id("_storage"), v.null()) },
+  handler: async (ctx, args) => {
+    const event = await loadEvent(ctx, args.eventId)
+    await requireOrganizer(ctx, event)
+    if (args.coverId) {
+      const file = await ctx.db.system.get("_storage", args.coverId)
+      if (!file || !isCoverPhoto({ type: file.contentType, size: file.size }))
+        throw eventError(
+          "cover_rejected",
+          `Choose a JPEG or PNG photo under ${MAX_COVER_MEGABYTES} MB`,
+        )
+    }
+    const coverId = args.coverId
+    if (coverId) {
+      const holder = await ctx.db
+        .query("events")
+        .withIndex("by_cover_id", (q) => q.eq("coverId", coverId))
+        .first()
+      if (holder && holder._id !== event._id) throw new Error("That photo belongs to another event")
+    }
+    if (event.coverId && event.coverId !== args.coverId) await ctx.storage.delete(event.coverId)
+    await ctx.db.patch(event._id, { coverId: args.coverId ?? undefined, updatedAt: Date.now() })
+    return null
+  },
+})
+
+export const pageSettings = query({
+  args: { eventId: v.id("events") },
+  handler: async (ctx, args) => {
+    const event = await ctx.db.get(args.eventId)
+    if (!event || !(await viewerOf(ctx, event)).isOrganizer) return null
+    return {
+      name: event.name,
+      slug: event.slug ?? null,
+      startsAt: event.startsAt ?? null,
+      venue: event.venue ?? "",
+      about: event.about ?? "",
+      coverUrl: event.coverId ? await ctx.storage.getUrl(event.coverId) : null,
+    }
+  },
+})
+
+const STRUCTURE_LABELS = { swiss: "Swiss", pods: "Pods", open: "Open play" } as const
+
+export const page = query({
+  args: { slug: v.string() },
+  handler: async (ctx, args) => {
+    const event = await ctx.db
+      .query("events")
+      .withIndex("by_slug", (q) => q.eq("slug", args.slug))
+      .unique()
+    if (!event) return null
+    const system = isSystemId(event.system) ? SYSTEMS[event.system] : undefined
+    return {
+      name: event.name,
+      game: system
+        ? [system.shortLabel, formatDefinition(event.system, event.format)?.label ?? event.format]
+        : [event.gameName ?? ""],
+      structure: STRUCTURE_LABELS[event.structure],
+      bestOf: event.structure === "swiss" && event.bestOf > 1 ? event.bestOf : null,
+      status: event.status,
+      playerCount: event.playerCount,
+      startsAt: event.startsAt ?? null,
+      timeZone: event.timeZone ?? null,
+      venue: event.venue ?? null,
+      about: event.about ?? null,
+      coverUrl: event.coverId ? await ctx.storage.getUrl(event.coverId) : null,
+      version: event.updatedAt,
+    }
   },
 })
 
@@ -624,6 +769,7 @@ async function eventBoard(ctx: Pick<QueryCtx, "db">, event: Doc<"events">) {
     code: event.code,
     name: event.name,
     system: event.system,
+    gameName: event.gameName,
     format: event.format,
     structure: event.structure,
     bestOf: event.bestOf,
@@ -714,7 +860,7 @@ export const standings = query({
       })),
       tables: tables.map(tableOf),
       settings: settingsOf(event),
-      rules: eventRules(assertGameSystem(event.system)),
+      rules: eventRules(event.system),
     })
   },
 })
@@ -777,6 +923,7 @@ export const mine = query({
         id: event._id,
         name: event.name,
         system: event.system,
+        gameName: event.gameName,
         format: event.format,
         structure: event.structure,
         status: event.status,

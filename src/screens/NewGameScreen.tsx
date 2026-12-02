@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useReducer, useRef, useState } from "react"
+import { useEffect, useEffectEvent, useMemo, useReducer, useRef, useState } from "react"
 import type { GestureResponderEvent, TextStyle, ViewStyle } from "react-native"
 import { Platform, TouchableOpacity, useWindowDimensions, View } from "react-native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
@@ -20,53 +20,43 @@ import { TeamPicker } from "@/components/TeamPicker"
 import { Text } from "@/components/Text"
 import type { NextPageState } from "@/features/async/remoteState"
 import { useAuthAccess } from "@/features/auth/AuthContext"
-import { SIGNED_OUT_PURCHASES } from "@/features/billing/config"
 import { ProSignInNote, useProSignIn } from "@/features/billing/ProSignIn"
 import { useRevenueCat } from "@/features/billing/RevenueCatContext"
+import { useConfirmedFree } from "@/features/billing/useConfirmedFree"
 import { AppearancePicker } from "@/features/connected/AppearancePicker"
 import type { ResumableGame } from "@/features/connected/connectedCopy"
-import { guestDeckRouteId, useGuestDecks } from "@/features/decks/guestDeck"
+import { useGuestDecks } from "@/features/decks/guestDeck"
 import { loadSharedDecks } from "@/features/decks/sharedDecks"
-import {
-  hasLocalGameStarted,
-  matchContextLabel,
-  PLAYER_COLORS,
-  validatePlayerNames,
-  validateStartingLife,
-} from "@/features/game/domain"
+import { matchContextLabel, validateStartingLife } from "@/features/game/domain"
+import type { FinishCurrentThen } from "@/features/game/FinishCurrentGame"
 import { useFirstPlayerMode, useFreeMulligans } from "@/features/game/FirstPlayerChoice"
 import { gameTypeId, newGameTabs, type GameTab, type GameType } from "@/features/game/gameTypes"
-import { LocalGameEndDialog } from "@/features/game/LocalGameEndDialog"
 import { LocalMatchEndDialog } from "@/features/game/LocalMatchEndDialog"
 import {
   localGameRepository,
   type LocalGameAccountInput,
   type LocalSettings,
 } from "@/features/game/localPersistence"
+import { isMatchInProgress } from "@/features/game/localSession"
 import {
   deriveGameSetup,
+  draftPlayers,
   gameDraftReducer,
   initialGameDraft,
+  withTeamColors,
   type GameDraftPatch,
 } from "@/features/game/newGameDraft"
 import type { PlayerGridLayoutVariant } from "@/features/game/playerLayouts"
 import { counterValueLabel, NO_PLAY_SYSTEM, type PlaySystemId } from "@/features/game/playSystems"
 import type { ConnectedSetup, RecentSetup } from "@/features/game/recentSetups"
 import { type RoundClockSetup } from "@/features/game/roundClock"
-import { teamColors } from "@/features/game/teams"
-import type {
-  LocalGame,
-  LocalGameResult,
-  MatchSeatOutcome,
-  NewPlayerInput,
-  PlayerId,
-} from "@/features/game/types"
+import type { LocalGame, MatchSeatOutcome, NewPlayerInput, PlayerId } from "@/features/game/types"
 import type { LanSetup } from "@/features/lan/lanGame"
 import {
+  allDeckChoices,
+  deckChoiceForRoute,
   deckChoiceId,
-  localDeckChoices,
   pinDeckChoice,
-  sharedDeckChoices,
   type DeckChoice,
 } from "@/features/stats/deckChoices"
 import { joinParts } from "@/i18n/format"
@@ -79,16 +69,13 @@ import { useCloseOnBack } from "@/utils/useCloseOnBack"
 
 import {
   AccountSeat,
-  defaultName,
   GameSetupFields,
   PlayerNames,
   SetupOptionsSheet,
   SetupStatusDialog,
 } from "./NewGameSections"
 import {
-  PLAYER_MARK_SHAPES,
   PRO_MARK_SHAPES,
-  shapeForSeat,
   withoutProMarks,
   type PlayerAppearance,
 } from "../../convex/lib/appearance"
@@ -147,8 +134,8 @@ export interface NewGameScreenProps {
   localGame?: LocalGame
   account?: LocalAccountSetup
   onResumeLocal?: () => void
-  onEndLocal?: (result: LocalGameResult) => void
-  onAbandonLocal?: () => void
+  /** why: asks to finish a local game in play, or end a match, before starting or hosting anything new. */
+  finishCurrentThen?: FinishCurrentThen
   onSavePlayers?: (players: NewPlayerInput[], account?: LocalGameAccountInput) => void
   onJoin?: () => void
   onResumeConnected?: (game: ResumableGame) => void
@@ -221,8 +208,7 @@ function NewGameForm({
   localGame,
   account,
   onResumeLocal,
-  onEndLocal,
-  onAbandonLocal,
+  finishCurrentThen = (next) => next(),
   onSavePlayers,
   onJoin,
   onResumeConnected,
@@ -243,13 +229,9 @@ function NewGameForm({
   // why: the iPhone Duo's outer display reports its status bar only as a side inset, so the toggle steps in where it would run under it.
   const toggleOverhang = (inset: number) =>
     Math.max(inset - (width - Math.min(width, CONTENT_MAX_WIDTH)) / 2 - spacing.md, 0)
-  const auth = useAuthAccess()
   const billing = useRevenueCat()
-  // why: until RevenueCat answers, a Pro player's saved marks look unpaid; trading them then would save the downgrade. A signed-out phone can own Pro too.
-  const confirmedFree =
-    billing.customerInfo !== null
-      ? !billing.isCountPro
-      : auth.isLoaded && !auth.isSignedIn && !SIGNED_OUT_PURCHASES
+  const auth = useAuthAccess()
+  const confirmedFree = useConfirmedFree({ signedOut: auth.isLoaded && !auth.isSignedIn })
   const [draft, dispatch] = useReducer(
     gameDraftReducer,
     { defaults, replaying, initialGame, defaultMeSeat: account?.defaultMeSeat },
@@ -279,18 +261,9 @@ function NewGameForm({
   const [appearanceDraft, setAppearanceDraft] = useState<PlayerAppearance>()
   const [appearanceOrigin, setAppearanceOrigin] = useState<DialogOrigin>()
   const [openTeam, setOpenTeam] = useState<number>()
-  const withTeamColors = (seats: readonly PlayerAppearance[], chosen = draft.teamColorDraft) => {
-    if (!teams) return seats
-    const colors = teamColors(
-      teams.map(([lead]) => seats[lead].color),
-      chosen,
-    )
-    return seats.map((appearance, seat) => {
-      const team = teams.findIndex((members) => members.includes(seat))
-      return team < 0 ? appearance : { ...appearance, color: colors[team] }
-    })
-  }
-  const seatAppearances = withTeamColors(ownAppearances)
+  const teamColored = (seats: readonly PlayerAppearance[], chosen = draft.teamColorDraft) =>
+    withTeamColors(seats, teams, chosen)
+  const seatAppearances = teamColored(ownAppearances)
   const guestDecks = useGuestDecks()
   const [sharedDecks] = useState(loadSharedDecks)
   const [pinning, setPinning] = useState(false)
@@ -317,8 +290,8 @@ function NewGameForm({
   const draftChanged = (from: typeof optionsDraft) =>
     NEW_GAME_FIELDS.some((field) => from[field] !== optionsDraft[field])
   const optionsOpenedWith = useRef(optionsDraft)
-  // why: iOS drops a modal presented while another dismisses, so the end prompt waits for the options sheet to close. Closing the prompt keeps the staged setup for the next New game.
-  const [ending, setEnding] = useState<{ afterSheet?: boolean }>()
+  // why: a type or option change asks once the form shows it, and on iOS once the options sheet has closed, since iOS drops a modal presented while another dismisses. Keep playing keeps the staged setup for the next New game.
+  const [startingOver, setStartingOver] = useState<{ afterSheet?: boolean }>()
   const preparing = cloudMode && Boolean(connected?.status) && !connected?.ready
   const [showPreparation, setShowPreparation] = useState(false)
   useEffect(() => {
@@ -328,19 +301,9 @@ function NewGameForm({
     return () => clearTimeout(timer)
   }, [preparing])
   const validLife = validateStartingLife(startingLife, system)
-  const seatNames = useMemo(
-    () => names.slice(0, playerCount).map((name, index) => name.trim() || defaultName(index)),
-    [names, playerCount],
-  )
-  const nameValidation = validatePlayerNames(seatNames)
-  const players = useMemo(
-    () =>
-      nameValidation.names.map((name, index) => ({
-        name,
-        color: seatAppearances[index]?.color ?? PLAYER_COLORS[index],
-        shape: seatAppearances[index]?.shape ?? shapeForSeat(index + 1, PLAYER_MARK_SHAPES),
-      })),
-    [seatAppearances, nameValidation.names],
+  const { players, ...nameValidation } = useMemo(
+    () => draftPlayers({ names, playerCount }, seatAppearances),
+    [names, playerCount, seatAppearances],
   )
   const matchOffered = connectedMode || !localGame
   const gameTabs = useMemo(
@@ -376,15 +339,10 @@ function NewGameForm({
     counterValueLabel(system, startingLife),
     ...optionParts,
   ])
-  const matchLocked = Boolean(
-    initialGame?.match && (initialGame.match.gameNumber > 1 || hasLocalGameStarted(initialGame)),
-  )
   const deckList = account?.decks === "unavailable" ? undefined : account?.decks
-  const deckChoices = [
-    ...(deckList ?? []),
-    ...localDeckChoices(guestDecks),
-    ...sharedDeckChoices(sharedDecks),
-  ].filter((choice) => choice.system === system && choice.format === format)
+  const deckChoices = allDeckChoices(deckList, guestDecks, sharedDecks).filter(
+    (choice) => choice.system === system && choice.format === format,
+  )
   const deckSetsLife = Boolean(deck && identitySection(system, format)?.startingValueFacet)
   const deckLife = deckSetsLife
     ? (deck?.startingValue ??
@@ -428,11 +386,12 @@ function NewGameForm({
       : localReady && !localGame
   const busy = pinning || (cloudMode && Boolean(connected?.busy))
   const connectedGames = connected?.activeGames ?? []
-  const localGameBlocksStart = Boolean(localGame)
-  const matchBlocks = Boolean(localGame?.match)
-  const changeEndsGame =
-    !connectedMode && localGameBlocksStart && !matchBlocks && Boolean(onEndLocal)
-  const matchLocksSetup = !connectedMode && matchBlocks
+  // why: hosting or joining asks about the local game on press, so only local setup is held by it.
+  const blockingLocal = connectedMode ? undefined : localGame
+  const localGameBlocksStart = Boolean(blockingLocal)
+  // why: a running match keeps its seats and decks until End match, read from the live game rather than the one setup opened on.
+  const matchBlocks = Boolean(blockingLocal && isMatchInProgress(blockingLocal))
+  const changeEndsGame = localGameBlocksStart && !matchBlocks
   const [endingMatch, setEndingMatch] = useState(false)
   const connectedBlocksLocal =
     !connectedMode && Boolean(connected?.ready) && connectedGames.length > 0
@@ -445,9 +404,10 @@ function NewGameForm({
     connectedMode || !onResumeConnected ? undefined : connectedGames.find((game) => game.isHost)
   /** Only a running local game can be handed to the server; a connected one is already there. */
   const canConnectLocal = Boolean(localConnect) && !connectedMode && localGameBlocksStart
-  const footerRow =
-    (canConnectLocal || Boolean(localMatchEnd)) && fontScale <= FOOTER_ROW_MAX_FONT_SCALE
   const joinInFooter = connectedMode && Boolean(onJoin)
+  const footerRow =
+    (canConnectLocal || Boolean(localMatchEnd) || joinInFooter) &&
+    fontScale <= FOOTER_ROW_MAX_FONT_SCALE
   // why: a running game sits behind setup, so back names it and returns to it. Setup opens over the local board, so plain back reaches a local game.
   const resumeConnected =
     localGame || !onResumeConnected
@@ -478,12 +438,18 @@ function NewGameForm({
           ? translate("play:newGame.gamesInProgress")
           : ""
 
-  async function submit() {
+  function submit() {
     if (!valid || busy || pinningRef.current) return
     if (cloudMode && connected?.access) {
       connected.access.request()
       return
     }
+    // why: nearby hosting asks on the lobby screen once local network access is known, so a player who denied it never loses their game for a lobby that can't open.
+    if (nearbyMode) startNew()
+    else finishCurrentThen(startNew)
+  }
+
+  function startNew() {
     const pregameSetup = {
       ...(firstPlayerMode === "off" ? {} : { firstPlayerMode }),
       ...(connectedMulligans ? { freeMulligans } : {}),
@@ -506,7 +472,7 @@ function NewGameForm({
         ...(matchBestOf ? { matchBestOf } : {}),
         ...pregameSetup,
       })
-    else await startLocal()
+    else void startLocal()
   }
 
   async function startLocal() {
@@ -548,15 +514,19 @@ function NewGameForm({
     }
   }
 
-  function endThenStart(end: () => void) {
-    if (!connectedMode && !localReady)
-      throw new Error(nameValidation.errors.find(Boolean) ?? translate("board:endGame.failed"))
-    end()
-    setEnding(undefined)
-    if (connectedMode) return
-    setEdited(true)
-    void startLocal()
+  function startOver() {
+    if (!localReady) return
+    finishCurrentThen(() => {
+      setEdited(true)
+      void startLocal()
+    })
   }
+  const askToStartOver = useEffectEvent(startOver)
+  useEffect(() => {
+    if (!startingOver || startingOver.afterSheet) return
+    setStartingOver(undefined)
+    askToStartOver()
+  }, [startingOver])
 
   function openOptions() {
     optionsOpenedWith.current = optionsDraft
@@ -567,14 +537,14 @@ function NewGameForm({
     setOptionsOpen(false)
     const before = optionsOpenedWith.current
     if (!draftChanged(before)) return
-    if (changeEndsGame) setEnding({ afterSheet: Platform.OS === "ios" })
+    if (changeEndsGame) setStartingOver({ afterSheet: Platform.OS === "ios" })
     else setEdited(true)
   }
 
   function pickGameType(type: GameType) {
     if (type.id === selectedTypeId) return
     chooseGameType(type)
-    if (changeEndsGame) setEnding({})
+    if (changeEndsGame) setStartingOver({})
     else setEdited(true)
   }
 
@@ -595,16 +565,11 @@ function NewGameForm({
   // why: only the seat and deck pickers may claim a game; a rename must not move it to whoever is signed in now.
   function savePlayers(nextAppearances = seatAppearances, nextAccount?: LocalGameAccountInput) {
     if (!onSavePlayers || !initialGame) return
-    const savedNames = validatePlayerNames(
-      initialGame.players.map((_, index) => names[index].trim() || defaultName(index)),
-    )
-    if (!savedNames.valid) return
+    const saved = draftPlayers({ names, playerCount: initialGame.players.length }, nextAppearances)
+    if (!saved.valid) return
     setPlayerSaveError(undefined)
     try {
-      onSavePlayers(
-        savedNames.names.map((name, index) => ({ name, ...nextAppearances[index] })),
-        nextAccount,
-      )
+      onSavePlayers(saved.players, nextAccount)
     } catch (cause) {
       setPlayerSaveError(
         cause instanceof Error ? cause.message : translate("play:newGame.savePlayersFailed"),
@@ -679,16 +644,7 @@ function NewGameForm({
   useEffect(() => {
     const wanted = wantedDeckId.current
     if (!wanted || localGame || pinning) return
-    const choice = [
-      ...(deckList ?? []),
-      ...localDeckChoices(guestDecks),
-      ...sharedDeckChoices(sharedDecks),
-    ].find(
-      (candidate) =>
-        candidate.deckId === wanted ||
-        (candidate.sharedToken !== undefined && candidate.deckKey === wanted) ||
-        (candidate.localId !== undefined && guestDeckRouteId(candidate.localId) === wanted),
-    )
+    const choice = deckChoiceForRoute(allDeckChoices(deckList, guestDecks, sharedDecks), wanted)
     if (!choice || !isSystemId(choice.system)) {
       if (account?.decks !== undefined) wantedDeckId.current = undefined
       return
@@ -716,7 +672,8 @@ function NewGameForm({
   })
   const backStarts = !connectedMode && !gameBlocksStart && edited && localReady && !busy
   function back() {
-    if (backStarts) void startLocal()
+    // why: Keep playing on Back still leaves setup, or a match waiting for End match would ask on every Back.
+    if (backStarts) finishCurrentThen(() => void startLocal(), resume ?? onBack)
     else (resume ?? onBack)()
   }
   useCloseOnBack(backStarts, back)
@@ -772,7 +729,7 @@ function NewGameForm({
     const next = confirmedFree ? withoutProMarks(drafted) : drafted
     set({ appearances: next })
     setEdited(true)
-    savePlayers(withTeamColors(next))
+    savePlayers(teamColored(next))
     closeAppearancePicker()
   }
 
@@ -782,7 +739,7 @@ function NewGameForm({
     )
     set({ teamColorDraft: chosen })
     setEdited(true)
-    savePlayers(withTeamColors(ownAppearances, chosen))
+    savePlayers(teamColored(ownAppearances, chosen))
   }
 
   return (
@@ -824,14 +781,30 @@ function NewGameForm({
           backgroundColor={colors.surface}
           contentContainerStyle={themed($form)}
         >
+          {/* why: where the game runs is the first connected choice, so it shows without scrolling on a small phone. */}
+          {connectedMode && onNearby ? (
+            <View style={themed($section)}>
+              <Text tx="play:newGame.hostOn" preset="subheading" accessibilityRole="header" />
+              <SegmentedControl
+                testID="host-on"
+                accessibilityLabel={translate("play:newGame.hostOn")}
+                segments={[
+                  { id: "cloud", label: translate("play:newGame.cloud") },
+                  { id: "nearby", label: translate("play:newGame.nearby") },
+                ]}
+                selectedId={draft.hostOn}
+                onSelect={(value) => set({ hostOn: value === "nearby" ? "nearby" : "cloud" })}
+              />
+            </View>
+          ) : null}
           <GameSetupFields
             draft={draft}
             setup={setup}
-            tabs={matchLocksSetup ? tabsLockedTo(gameTabs, selectedTypeId) : gameTabs}
+            tabs={matchBlocks ? tabsLockedTo(gameTabs, selectedTypeId) : gameTabs}
             connected={connectedMode}
-            lockedSummary={matchLocksSetup ? setupSummary : undefined}
+            lockedSummary={matchBlocks ? setupSummary : undefined}
             optionsSummary={optionsSummary}
-            seatNames={seatNames}
+            seatNames={nameValidation.names}
             mulligans={
               connectedMulligans ? { rule: freeMulligans, onChange: setFreeMulligans } : undefined
             }
@@ -851,21 +824,6 @@ function NewGameForm({
             onOpenOptions={openOptions}
           />
 
-          {connectedMode && onNearby ? (
-            <View style={themed($section)}>
-              <Text tx="play:newGame.hostOn" preset="subheading" accessibilityRole="header" />
-              <SegmentedControl
-                testID="host-on"
-                accessibilityLabel={translate("play:newGame.hostOn")}
-                segments={[
-                  { id: "cloud", label: translate("play:newGame.cloud") },
-                  { id: "nearby", label: translate("play:newGame.nearby") },
-                ]}
-                selectedId={draft.hostOn}
-                onSelect={(value) => set({ hostOn: value === "nearby" ? "nearby" : "cloud" })}
-              />
-            </View>
-          ) : null}
           {hostedResumable ? (
             <View style={themed($section)}>
               <Button
@@ -913,7 +871,7 @@ function NewGameForm({
                 <AccountSeat
                   seatNames={nameValidation.names}
                   meSeat={effectiveMeSeat}
-                  disabled={pinning || matchLocked}
+                  disabled={pinning || matchBlocks}
                   onSeat={(value) => {
                     setEdited(true)
                     chooseMeSeat(value)
@@ -926,7 +884,7 @@ function NewGameForm({
                           decks: account.decks,
                           disabled:
                             pinning ||
-                            matchLocked ||
+                            matchBlocks ||
                             (deckList === undefined && deckChoices.length === 0 && !deck),
                           onChoose: (id) => {
                             setEdited(true)
@@ -954,7 +912,7 @@ function NewGameForm({
             </PlayerNames>
           ) : null}
         </Screen>
-        <BottomActionBar endsWithLink={Boolean(statusText || joinInFooter)} style={themed($footer)}>
+        <BottomActionBar endsWithLink={Boolean(statusText)} style={themed($footer)}>
           <View style={themed($footerContent)}>
             <View style={themed(footerRow ? $footerActions : $footerStack)}>
               <Button
@@ -985,7 +943,7 @@ function NewGameForm({
                   localGameBlocksStart
                     ? matchBlocks
                       ? !onResumeLocal
-                      : !onEndLocal || Boolean(localConnect?.busy)
+                      : !localReady || Boolean(localConnect?.busy)
                     : hostedGame
                       ? !connected?.ready || busy
                       : connectedBlocksLocal
@@ -996,7 +954,9 @@ function NewGameForm({
                   gameBlocksStart
                     ? matchBlocks
                       ? translate("play:newGame.continueMatchHint")
-                      : translate("play:newGame.endCurrentGameHint")
+                      : localGameBlocksStart
+                        ? translate("play:newGame.finishCurrentGameHint")
+                        : translate("play:newGame.endCurrentGameHint")
                     : nearbyMode
                       ? translate("play:newGame.nearbyHint")
                       : connectedMode
@@ -1007,7 +967,7 @@ function NewGameForm({
                   localGameBlocksStart
                     ? matchBlocks
                       ? onResumeLocal
-                      : () => setEnding({})
+                      : startOver
                     : hostedGame
                       ? () => setGameToExit(hostedGame)
                       : singleBlockingConnected
@@ -1027,6 +987,15 @@ function NewGameForm({
                   onPress={() => setEndingMatch(true)}
                 />
               ) : null}
+              {joinInFooter ? (
+                <Button
+                  testID="join-with-code-button"
+                  tx="play:newGame.joinWithCode"
+                  TextProps={$footerButtonText}
+                  style={footerRow ? themed($footerAction) : undefined}
+                  onPress={onJoin}
+                />
+              ) : null}
               {canConnectLocal ? (
                 <Button
                   testID="connect-local-button"
@@ -1041,59 +1010,41 @@ function NewGameForm({
                 />
               ) : null}
             </View>
-            {joinInFooter || statusText ? (
+            {statusText ? (
               <View style={themed($secondaryRow)}>
-                {joinInFooter ? (
-                  <TouchableOpacity
-                    testID="join-with-code-button"
-                    accessibilityRole="button"
-                    style={[themed($statusRow), themed($resumeAction)]}
-                    onPress={onJoin}
-                  >
-                    <Text
-                      tx="play:newGame.joinWithCode"
-                      size="xs"
-                      numberOfLines={1}
-                      maxFontSizeMultiplier={FOOTER_MAX_FONT_SCALE}
-                      style={themed($resumeText)}
-                    />
-                  </TouchableOpacity>
-                ) : null}
-                {statusText ? (
-                  <TouchableOpacity
-                    testID="setup-status"
-                    accessibilityRole={hasStatusDetails ? "button" : "text"}
-                    accessibilityLabel={statusText}
-                    accessibilityHint={
-                      statusResumesMatch
-                        ? translate("play:newGame.continueMatchHint")
-                        : hasStatusDetails
-                          ? translate("play:newGame.statusDetailsHint")
-                          : undefined
-                    }
-                    disabled={!hasStatusDetails}
-                    style={[
-                      themed($statusRow),
+                <TouchableOpacity
+                  testID="setup-status"
+                  accessibilityRole={hasStatusDetails ? "button" : "text"}
+                  accessibilityLabel={statusText}
+                  accessibilityHint={
+                    statusResumesMatch
+                      ? translate("play:newGame.continueMatchHint")
+                      : hasStatusDetails
+                        ? translate("play:newGame.statusDetailsHint")
+                        : undefined
+                  }
+                  disabled={!hasStatusDetails}
+                  style={[
+                    themed($statusRow),
+                    statusResumesMatch || (connectedMode && hasStatusDetails)
+                      ? themed($resumeAction)
+                      : $styles.flex1,
+                  ]}
+                  onPress={statusResumesMatch ? onResumeLocal : () => setShowStatus(true)}
+                >
+                  <Text
+                    accessibilityLiveRegion="polite"
+                    size="xs"
+                    numberOfLines={1}
+                    maxFontSizeMultiplier={FOOTER_MAX_FONT_SCALE}
+                    text={statusText}
+                    style={themed(
                       statusResumesMatch || (connectedMode && hasStatusDetails)
-                        ? themed($resumeAction)
-                        : $styles.flex1,
-                    ]}
-                    onPress={statusResumesMatch ? onResumeLocal : () => setShowStatus(true)}
-                  >
-                    <Text
-                      accessibilityLiveRegion="polite"
-                      size="xs"
-                      numberOfLines={1}
-                      maxFontSizeMultiplier={FOOTER_MAX_FONT_SCALE}
-                      text={statusText}
-                      style={themed(
-                        statusResumesMatch || (connectedMode && hasStatusDetails)
-                          ? $resumeText
-                          : $statusText,
-                      )}
-                    />
-                  </TouchableOpacity>
-                ) : null}
+                        ? $resumeText
+                        : $statusText,
+                    )}
+                  />
+                </TouchableOpacity>
               </View>
             ) : null}
           </View>
@@ -1103,7 +1054,7 @@ function NewGameForm({
         visible={optionsOpen}
         onClose={closeOptions}
         onDismissed={() =>
-          setEnding((current) =>
+          setStartingOver((current) =>
             current?.afterSheet ? { ...current, afterSheet: false } : current,
           )
         }
@@ -1236,14 +1187,6 @@ function NewGameForm({
             localMatchEnd.onEnd(outcomes)
             setEndingMatch(false)
           }}
-        />
-      ) : null}
-      {ending && !ending.afterSheet && localGame && onEndLocal && !matchBlocks ? (
-        <LocalGameEndDialog
-          game={localGame}
-          onClose={() => setEnding(undefined)}
-          onEnd={(result) => endThenStart(() => onEndLocal(result))}
-          onAbandon={onAbandonLocal ? () => endThenStart(onAbandonLocal) : undefined}
         />
       ) : null}
     </View>

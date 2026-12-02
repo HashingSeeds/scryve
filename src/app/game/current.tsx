@@ -6,8 +6,8 @@ import { Screen } from "@/components/Screen"
 import { useAuthAccess } from "@/features/auth/AuthContext"
 import { useAccountEntry } from "@/features/auth/useAccountEntry"
 import { useLocalPhoneSeat } from "@/features/connected/LocalPhoneSeatDialog"
-import { hasLocalGameStarted } from "@/features/game/domain"
 import { localGameRepository } from "@/features/game/localPersistence"
+import { localGamePhase } from "@/features/game/localSession"
 import { rulesHref } from "@/features/rules/gameRules"
 import { settingsHref } from "@/features/settings/settingsItems"
 import { CurrentGameScreen } from "@/screens/CurrentGameScreen"
@@ -34,19 +34,17 @@ export default function CurrentLocalGameRoute() {
     <>
       <CurrentGameScreen
         initialGame={game}
-        fresh={!hasLocalGameStarted(game)}
+        fresh={localGamePhase(game) !== "playing"}
         onDecks={() => router.push("/connected/decks")}
         onHistory={() => router.push("/history")}
         onRules={(system, rule) => router.push(rulesHref(system, rule))}
         onSetup={() => router.push("/game/new")}
+        onAddDeck={() => router.push("/connected/decks/add")}
         onSettings={(item) => router.push(settingsHref(item))}
         onSupport={() => router.push("/support")}
         onAccount={account.onAccount}
         accountEntry={account.accountEntry}
-        onViewSummary={(gameId) =>
-          router.push({ pathname: "/history/[gameId]", params: { gameId } })
-        }
-        onGameAbandoned={() => router.dismissTo({ pathname: "/", params: { destination: "play" } })}
+        onGameDiscarded={() => router.dismissTo({ pathname: "/", params: { destination: "play" } })}
         ownerId={auth.isSignedIn ? auth.userId : undefined}
         onPhoneSeat={onPhoneSeat}
       />

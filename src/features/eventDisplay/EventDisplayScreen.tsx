@@ -15,7 +15,7 @@ import Head from "expo-router/head"
 
 import { Text } from "@/components/Text"
 import { useAuthAccess } from "@/features/auth/AuthContext"
-import { formatName } from "@/features/game/playSystems"
+import { eventGame } from "@/features/events/eventLogic"
 import { formatRatio, formatRecord, joinParts } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
 import { colors } from "@/theme/colorsDark"
@@ -179,7 +179,7 @@ function EventBoard({ eventId, s }: { eventId: Id<"events">; s: Styles }) {
 }
 
 function EventHeader({ event, s }: { event: EventView; s: Styles }) {
-  const format = formatName(event.system, event.format)
+  const format = eventGame(event)
   const stage =
     event.status === "finished"
       ? translate("eventDisplay:final")

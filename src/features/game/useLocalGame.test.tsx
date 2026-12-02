@@ -260,7 +260,7 @@ it("counts the first gameplay action once, then explicit completion", () => {
   )
 })
 
-it("counts a finished local game for reviews but not an abandoned game", () => {
+it("counts a finished local game for reviews but not a discarded game", () => {
   jest.mocked(recordReviewCompletion).mockClear()
   const repository = new LocalGameRepository(new MemoryStorage())
   const initial = game()
@@ -268,8 +268,12 @@ it("counts a finished local game for reviews but not an abandoned game", () => {
   act(() => finished.result.current.finish({ kind: "draw" }))
   expect(recordReviewCompletion).toHaveBeenCalledWith(`local:${initial.id}`)
   const unfinished = game()
-  const abandoned = renderHook(() => useLocalGame(unfinished, repository))
-  act(() => abandoned.result.current.abandon())
+  const discarded = renderHook(() => useLocalGame(unfinished, repository))
+  act(() => discarded.result.current.changeLife(unfinished.players[0].id, -1))
+  act(() => {
+    discarded.result.current.discard()
+  })
+  expect(repository.loadHistory()[0]).toMatchObject({ id: unfinished.id, status: "abandoned" })
   expect(recordReviewCompletion).toHaveBeenCalledTimes(1)
 })
 
@@ -292,11 +296,9 @@ it("replaces the first player before play and keeps it after play and undo", () 
   act(() => result.current.undo())
   act(() => result.current.setFirstPlayer(ada.id))
   expect(result.current.game.firstPlayerId).toBe(grace.id)
-  act(() => result.current.finish({ kind: "draw" }))
+  act(() => result.current.end({ kind: "draw" }))
   expect(repository.loadHistory()[0].firstPlayerId).toBe(grace.id)
-  act(() => result.current.setFirstPlayer(ada.id))
-  expect(repository.loadActiveGame()).toBeNull()
-  act(() => result.current.rematch())
+  act(() => result.current.playNext())
   expect(result.current.game.firstPlayerId).toBeUndefined()
 })
 
@@ -382,6 +384,89 @@ it("keeps unsaved taps when the route rereads the last good save", () => {
   jest.mocked(Alert.alert).mockRestore()
 })
 
+it("keeps a finished game on the board through a reread of the board saved to follow it", () => {
+  const repository = new LocalGameRepository(new MemoryStorage())
+  const initial = game()
+  repository.saveActiveGame(initial)
+  const { result, rerender } = renderHook(
+    ({ storedGame }: { storedGame: LocalGame }) => useLocalGame(storedGame, repository),
+    { initialProps: { storedGame: initial } },
+  )
+  act(() => result.current.changeLife(initial.players[0].id, -1))
+  act(() => result.current.end({ kind: "draw" }))
+
+  const next = repository.loadActiveGame()!
+  expect(next.id).not.toBe(initial.id)
+  expect(result.current.next?.id).toBe(next.id)
+  rerender({ storedGame: next })
+  expect(result.current.game).toMatchObject({ id: initial.id, status: "finished" })
+
+  act(() => result.current.changeLayout("tabletop"))
+  expect(repository.loadActiveGame()?.id).toBe(next.id)
+  act(() => result.current.playNext())
+  expect(result.current.game.id).toBe(next.id)
+  expect(result.current.next).toBeUndefined()
+
+  const started = game()
+  rerender({ storedGame: started })
+  expect(result.current.game.id).toBe(started.id)
+})
+
+it("starts the waiting board as setup or a sign-in left it in storage, and offers no Undo on the finished one", () => {
+  const repository = new LocalGameRepository(new MemoryStorage())
+  const initial = game()
+  repository.saveActiveGame(initial)
+  const { result, rerender } = renderHook(
+    ({ storedGame }: { storedGame: LocalGame }) => useLocalGame(storedGame, repository),
+    { initialProps: { storedGame: initial } },
+  )
+  act(() => result.current.changeLife(initial.players[0].id, -1))
+  act(() => result.current.end({ kind: "draw" }))
+  expect(result.current.canUndo(true)).toBe(false)
+
+  const next = repository.loadActiveGame()!
+  repository.updateActivePlayers(next.id, [
+    { name: "Lin", color: "#000" },
+    { name: "Grace", color: "#111" },
+  ])
+  act(() => result.current.playNext())
+  expect(result.current.game.players[0].name).toBe("Lin")
+  expect(repository.loadActiveGame()?.players[0].name).toBe("Lin")
+
+  act(() => result.current.changeLife(next.players[0].id, -1))
+  act(() => result.current.end({ kind: "draw" }))
+  const following = repository.loadActiveGame()!
+  const claimed = { ...following, account: { ownerId: "owner" } }
+  repository.saveActiveGame(claimed)
+  rerender({ storedGame: repository.loadActiveGame()! })
+  expect(result.current.game.status).toBe("finished")
+  expect(result.current.next?.account?.ownerId).toBe("owner")
+})
+
+it("moves on to the waiting board on a reread once the summary is put away, and keeps a finished board quiet", async () => {
+  jest.mocked(AccessibilityInfo.isReduceMotionEnabled).mockResolvedValueOnce(false)
+  const repository = new LocalGameRepository(new MemoryStorage())
+  const initial = game()
+  repository.saveActiveGame(initial)
+  const { result, rerender } = renderHook(
+    ({ storedGame, hold }: { storedGame: LocalGame; hold: boolean }) =>
+      useLocalGame(storedGame, repository, undefined, { summaryOpen: hold }),
+    { initialProps: { storedGame: initial, hold: true } },
+  )
+  await act(async () => undefined)
+  act(() => result.current.changeLife(initial.players[0].id, -1))
+  act(() => result.current.end({ kind: "draw" }))
+  jest.mocked(Haptics.impactAsync).mockClear()
+  act(() => result.current.changeLife(initial.players[0].id, -1))
+  expect(Haptics.impactAsync).not.toHaveBeenCalled()
+
+  const next = repository.loadActiveGame()!
+  rerender({ storedGame: next, hold: false })
+  expect(result.current.game.id).toBe(next.id)
+  expect(result.current.next).toBeUndefined()
+  resetReducedMotionCacheForTests()
+})
+
 it("reports a started match game that is restarted instead of finished", () => {
   jest.mocked(captureGame).mockClear()
   const repository = new LocalGameRepository(new MemoryStorage())
@@ -407,7 +492,7 @@ it("reports a started match game that is restarted instead of finished", () => {
     "local",
     expect.anything(),
   )
-  act(() => repository.forgetAbandoned())
+  act(() => repository.forgetDiscarded())
   expect(captureGame).toHaveBeenCalledWith(
     "game_abandoned",
     expect.objectContaining({ shape: expect.objectContaining({ change_count: 1 }) }),
@@ -416,8 +501,21 @@ it("reports a started match game that is restarted instead of finished", () => {
   )
 })
 
-describe("useLocalGame abandoned offer", () => {
-  function abandonPlayedGame(repository: LocalGameRepository) {
+describe("useLocalGame attachDeck", () => {
+  it("drops a deck pick that resolves after the board was discarded", () => {
+    const repository = new LocalGameRepository(new MemoryStorage())
+    const fresh = game()
+    const { result } = renderHook(() => useLocalGame(fresh, repository))
+    act(() => {
+      result.current.discard()
+    })
+    act(() => result.current.attachDeck(fresh.id, { ownerId: "owner", meSeat: 0, deckKey: "burn" }))
+    expect(repository.loadActiveGame()).toBeNull()
+  })
+})
+
+describe("useLocalGame discarded offer", () => {
+  function discardPlayedGame(repository: LocalGameRepository) {
     const first = game()
     const { result } = renderHook(() => useLocalGame(first, repository))
     act(() => result.current.changeLife(first.players[0].id, -1))
@@ -427,16 +525,16 @@ describe("useLocalGame abandoned offer", () => {
     return result.current.game
   }
 
-  it("offers the abandoned game until the next board's first action, then reports it", () => {
+  it("offers the discarded game until the next board's first action, then reports it", () => {
     jest.mocked(captureGame).mockClear()
     const repository = new LocalGameRepository(new MemoryStorage())
-    const abandoned = abandonPlayedGame(repository)
+    const abandoned = discardPlayedGame(repository)
     const next = game()
     const { result } = renderHook(() => useLocalGame(next, repository))
-    expect(result.current.abandoned).toEqual(abandoned)
+    expect(result.current.discarded).toEqual(abandoned)
 
     act(() => result.current.changeLayout("tabletop"))
-    expect(result.current.abandoned).toEqual(abandoned)
+    expect(result.current.discarded).toEqual(abandoned)
     expect(captureGame).not.toHaveBeenCalledWith(
       "game_abandoned",
       expect.anything(),
@@ -445,8 +543,8 @@ describe("useLocalGame abandoned offer", () => {
     )
 
     act(() => result.current.markFirstPlayerUsed())
-    expect(result.current.abandoned).toBeUndefined()
-    expect(repository.recentlyAbandoned()).toBeUndefined()
+    expect(result.current.discarded).toBeUndefined()
+    expect(repository.recentlyDiscarded()).toBeUndefined()
     expect(captureGame).toHaveBeenCalledWith(
       "game_abandoned",
       expect.objectContaining({ id: abandoned.id }),
@@ -455,41 +553,75 @@ describe("useLocalGame abandoned offer", () => {
     )
   })
 
+  it("keeps the offer on a board that starts with the first-player offer closed, until a real action", () => {
+    const repository = new LocalGameRepository(new MemoryStorage())
+    const discarded = discardPlayedGame(repository)
+    const archenemy: LocalGame = { ...game(), firstPlayerOffered: true }
+    const { result } = renderHook(() => useLocalGame(archenemy, repository))
+    expect(result.current.discarded).toEqual(discarded)
+
+    act(() => result.current.changeLife(archenemy.players[0].id, -1))
+    expect(result.current.discarded).toBeUndefined()
+  })
+
+  it("shows the restored game when Undo put it back but a later write failed", () => {
+    const storage = new MemoryStorage()
+    const repository = new LocalGameRepository(storage)
+    const discarded = discardPlayedGame(repository)
+    const next = game()
+    const { result } = renderHook(() => useLocalGame(next, repository))
+    const set = storage.set.bind(storage)
+    jest.spyOn(storage, "set").mockImplementation((key, value) => {
+      if (key.startsWith("count.local.history.index")) throw new Error("quota")
+      set(key, value)
+    })
+    const alert = jest.spyOn(Alert, "alert").mockImplementation(() => undefined)
+
+    act(() => result.current.undoDiscard())
+    expect(alert).toHaveBeenCalledTimes(1)
+    expect(result.current.game).toEqual(discarded)
+    expect(result.current.discarded).toBeUndefined()
+    alert.mockRestore()
+  })
+
   it("ends the offer on the next board's first clock tap", () => {
     const repository = new LocalGameRepository(new MemoryStorage())
-    abandonPlayedGame(repository)
+    discardPlayedGame(repository)
     const timed = { ...game(), clock: startRoundClock({ mode: "stopwatch" }) }
     const { result } = renderHook(() => useLocalGame(timed, repository))
-    expect(result.current.abandoned).toBeDefined()
+    expect(result.current.discarded).toBeDefined()
 
     act(() => result.current.changeClock(pauseRoundClock))
-    expect(result.current.abandoned).toBeUndefined()
-    expect(repository.recentlyAbandoned()).toBeUndefined()
+    expect(result.current.discarded).toBeUndefined()
+    expect(repository.recentlyDiscarded()).toBeUndefined()
   })
 
   it("drops the offer when the board moves to a game started after the offer ended", () => {
     const repository = new LocalGameRepository(new MemoryStorage())
-    abandonPlayedGame(repository)
+    discardPlayedGame(repository)
     const { result, rerender } = renderHook(
       ({ stored }: { stored: LocalGame }) => useLocalGame(stored, repository),
       { initialProps: { stored: game() } },
     )
-    expect(result.current.abandoned).toBeDefined()
+    expect(result.current.discarded).toBeDefined()
 
-    repository.forgetAbandoned()
+    repository.forgetDiscarded()
     rerender({ stored: game() })
-    expect(result.current.abandoned).toBeUndefined()
+    expect(result.current.discarded).toBeUndefined()
   })
 
-  it("puts the abandoned game back on Undo without reporting it", () => {
+  it("puts the discarded game back on Undo after a relaunch, out of history, without reporting it", () => {
     jest.mocked(captureGame).mockClear()
-    const repository = new LocalGameRepository(new MemoryStorage())
-    const abandoned = abandonPlayedGame(repository)
+    const storage = new MemoryStorage()
+    const abandoned = discardPlayedGame(new LocalGameRepository(storage))
+    const repository = new LocalGameRepository(storage)
     const next = game()
     const { result } = renderHook(() => useLocalGame(next, repository))
-    act(() => result.current.undoAbandon())
+    expect(result.current.discarded).toEqual(abandoned)
+    act(() => result.current.undoDiscard())
+    expect(repository.loadHistory()).toEqual([])
     expect(result.current.game).toEqual(abandoned)
-    expect(result.current.abandoned).toBeUndefined()
+    expect(result.current.discarded).toBeUndefined()
     expect(repository.loadActiveGame()).toEqual(abandoned)
     expect(captureGame).not.toHaveBeenCalledWith(
       "game_abandoned",

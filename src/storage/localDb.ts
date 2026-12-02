@@ -13,7 +13,7 @@ import type {
 } from "./localDbTypes"
 
 const DATABASE_NAME = "scryve-cards.db"
-const SCHEMA_VERSION = 2
+const SCHEMA_VERSION = 3
 
 let cachedDb: SQLiteDatabase | undefined
 let detailsRevision = 0
@@ -89,6 +89,8 @@ function openNativeDb(): SQLiteDatabase {
           ON collection_entries (binder_id, updated_at DESC);
         CREATE INDEX IF NOT EXISTS idx_collection_printing
           ON collection_entries (game, printing_id, finish, condition, language, binder_id);
+        -- why: scan sessions became places; their cards stay where they were scanned.
+        UPDATE binders SET kind = 'binder' WHERE kind = 'scan_session';
       `)
       db.execSync(`PRAGMA user_version = ${SCHEMA_VERSION}`)
     })
@@ -332,13 +334,7 @@ export const localCardDb: LocalCardDb = {
   },
 
   deleteBinder(id) {
-    const db = openNativeDb()
-    const run = () => {
-      db.runSync("DELETE FROM collection_entries WHERE binder_id = ?", [id])
-      db.runSync("DELETE FROM binders WHERE id = ?", [id])
-    }
-    if (db.isInTransactionSync()) run()
-    else db.withTransactionSync(run)
+    openNativeDb().runSync("DELETE FROM binders WHERE id = ?", [id])
   },
 
   listCollectionEntries(filter = {}) {
@@ -368,9 +364,11 @@ export const localCardDb: LocalCardDb = {
       .map(hydrateCollectionEntry)
   },
 
-  getCollectionEntry(id) {
+  getCollectionEntry(id, options = {}) {
     const row = openNativeDb().getFirstSync<RawCollectionEntryRow>(
-      "SELECT * FROM collection_entries WHERE id = ? AND deleted_at IS NULL",
+      options.includeDeleted
+        ? "SELECT * FROM collection_entries WHERE id = ?"
+        : "SELECT * FROM collection_entries WHERE id = ? AND deleted_at IS NULL",
       [id],
     )
     return row ? hydrateCollectionEntry(row) : undefined
@@ -440,7 +438,6 @@ export const localCardDb: LocalCardDb = {
          WHERE game = ?
            AND deleted_at IS NULL
            AND card_id IN (${placeholders})
-           AND (binder_id IS NULL OR binder_id NOT IN (SELECT id FROM binders WHERE kind = 'scan_session'))
          GROUP BY card_id`,
         [game, ...slice],
       )

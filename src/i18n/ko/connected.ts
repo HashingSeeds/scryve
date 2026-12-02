@@ -458,7 +458,6 @@ export default {
     invitedBody: "이 초대로 친구들과 함께 참가하세요.",
     codeBody: "호스트의 {{length}}자리 코드를 입력하세요.",
     invalidInvite: "초대가 유효하지 않거나 만료되었거나 취소되었습니다",
-    localGameActive: "연결 게임에 참가하기 전에 진행 중인 로컬 게임을 끝내거나 중단하세요.",
     invalidCode: "올바른 초대 코드를 입력하세요.",
     invalidManualCode: "올바른 {{length}}자리 초대 코드를 입력하세요.",
     seatTaken: "방금 다른 플레이어가 그 자리를 선택했습니다. 다른 자리를 선택하세요.",

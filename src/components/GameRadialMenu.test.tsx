@@ -219,6 +219,12 @@ describe("GameRadialMenu", () => {
     expect(onClose).toHaveBeenCalledTimes(1)
   })
 
+  it("keeps the petals while searching, but out of reach", () => {
+    const view = render(menu(true, jest.fn(), { searching: true }))
+    fireEvent.press(view.getByTestId("dice-button", { includeHiddenElements: true }))
+    expect(callbacks[1]).not.toHaveBeenCalled()
+  })
+
   it("lets Android Back close the menu, and passes it through otherwise", () => {
     const pressBack = mockHardwareBack()
     const onClose = jest.fn()
