@@ -15,6 +15,9 @@ describe("connected invite native intent", () => {
     expect(redirectSystemPath({ path: "count://join/AB12CD", initial: true })).toBe(
       "/connected/join?code=AB12CD",
     )
+    expect(redirectSystemPath({ path: "count://join/AB12CD?nearby", initial: true })).toBe(
+      "/connected/join?code=AB12CD&nearby=1",
+    )
     expect(redirectSystemPath({ path: "https://evil.example/join/short", initial: true })).toBe("/")
     expect(redirectSystemPath({ path: `https://evil.example/join/${token}`, initial: true })).toBe(
       "/",

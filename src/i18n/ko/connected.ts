@@ -512,6 +512,9 @@ export default {
     inviteNote: "게스트는 호스트와 같은 Wi-Fi에 연결되어 있어야 합니다.",
     notFound:
       "게임을 찾을 수 없습니다. 호스트와 같은 Wi-Fi에 연결되어 있는지 확인하세요. 게스트 Wi-Fi와 공용 Wi-Fi는 연결을 차단하는 경우가 많습니다.",
+    findingCode: "이 Wi-Fi에서 게임 {{code}}을(를) 찾는 중…",
+    codeNotFound:
+      "이 Wi-Fi에서 게임 {{code}}을(를) 찾을 수 없습니다. 호스트의 Wi-Fi에 연결하세요. 게스트 Wi-Fi와 공용 Wi-Fi는 이 기능을 차단하는 경우가 많습니다.",
     join: "{{name}} 참가",
     you: "{{name}} (나)",
     away: "자리 비움",

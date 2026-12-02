@@ -553,6 +553,9 @@ export default {
     inviteNote: "Las personas invitadas deben estar en la misma red Wi-Fi que el anfitrión.",
     notFound:
       "No se encontraron partidas. Comprueba que estés en la misma red Wi-Fi que el anfitrión. Las redes Wi-Fi de invitados y las públicas suelen bloquearlo.",
+    findingCode: "Buscando la partida {{code}} en esta red Wi-Fi…",
+    codeNotFound:
+      "La partida {{code}} no está en esta red Wi-Fi. Conéctate a la red Wi-Fi del anfitrión. Las redes de invitados y las redes Wi-Fi públicas suelen bloquear esto.",
     join: "Unirse a {{name}}",
     you: "{{name}} (tú)",
     away: "Ausente",
