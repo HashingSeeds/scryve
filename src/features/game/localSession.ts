@@ -216,9 +216,8 @@ export function finishGame(
     defaultCommandContext(repository.getDeviceId()),
   )
   if (ended.status === "active") return ended
-  // why: at a match's game cap no board follows, so the wait for the match result is written before the game is filed. A refused write leaves the game in play, never filed with nothing waiting for its match, and a retry writes it again.
-  if (localGamePhase(ended) === "awaitingMatchResult")
-    repository.savePendingMatchEnd(ended.match?.id)
+  const capped = localGamePhase(ended) === "awaitingMatchResult"
+  if (capped) repository.savePendingMatchEnd(ended.match?.id)
   // why: a retry after a failed later step gets the finished game back unchanged, and archiving it again would requeue its publish.
   if (ended === game) return ended
   // why: ending closes the first-player offer like any board action, so the finished board never shows the picker.
@@ -226,8 +225,13 @@ export function finishGame(
     ? ended
     : { ...ended, firstPlayerOffered: true }
   // why: the board that follows a finish is a new game, which never offers back one discarded before. It goes first, while a game cut short in its restore is still on the board.
-  repository.forgetDiscarded()
-  repository.archiveGame(settled, endSource, ownerId)
+  try {
+    repository.forgetDiscarded()
+    repository.archiveGame(settled, endSource, ownerId)
+  } catch (error) {
+    if (capped) repository.savePendingMatchEnd(undefined)
+    throw error
+  }
   return settled
 }
 
