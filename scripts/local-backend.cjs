@@ -103,8 +103,12 @@ function create() {
   }
 }
 
+// why: convex 1.48+ lists only names when an AI agent runs `env default list`, unless --include-values.
 function copyPreviewEnv() {
-  const defaults = run(["env", "default", "list", "--type", "preview", "--project", PROJECT], "")
+  const defaults = run(
+    ["env", "default", "list", "--include-values", "--type", "preview", "--project", PROJECT],
+    "",
+  )
   run(["env", "set", "--force"], defaults)
   fs.writeFileSync(envCopied(), "")
 }
