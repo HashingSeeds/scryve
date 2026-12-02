@@ -1514,10 +1514,9 @@ describe("CurrentGameScreen seat panel", () => {
         account: { ownerId: "alice", mePlayerId: players[0].id },
       })
       fireEvent.press(view.getByTestId("seat-name-seat-1"))
-      return {
-        list: !!view.queryByTestId("seat-panel-no-deck-1"),
-        row: !!view.queryByTestId("seat-panel-deck-1"),
-      }
+      const row = view.queryByTestId("seat-panel-deck-1")
+      if (row) fireEvent.press(row)
+      return { list: !!view.queryByTestId("seat-panel-no-deck-1"), row: !!row }
     }
     expect(seatRow("alice", {})).toEqual({ list: true, row: true })
     expect(seatRow("bob", {}).list).toBe(false)
@@ -1542,6 +1541,7 @@ describe("CurrentGameScreen seat panel", () => {
       },
     })
     fireEvent.press(view.getByTestId("seat-name-seat-1"))
+    fireEvent.press(view.getByTestId("seat-panel-deck-1"))
     expect(view.getByTestId("seat-panel-deck-1-v-Atraxa")).toHaveProp("accessibilityState", {
       selected: true,
       disabled: false,
@@ -1561,6 +1561,7 @@ describe("CurrentGameScreen seat panel", () => {
     mockAccountDecks.current = [deck("Atraxa", 1)]
     const { view, switchOwner } = freshBoard("owner")
     fireEvent.press(view.getByTestId("seat-name-seat-1"))
+    fireEvent.press(view.getByTestId("seat-panel-deck-1"))
     expect(view.getByTestId("seat-panel-deck-1-v-Atraxa")).toBeTruthy()
     switchOwner("still-loading")
     expect(view.queryByTestId("seat-panel-deck-1-v-Atraxa")).toBeNull()
@@ -1575,6 +1576,7 @@ describe("CurrentGameScreen seat panel", () => {
     ]
     const { view, repository, initialGame, onSetup } = freshBoard("owner")
     fireEvent.press(view.getByTestId("seat-name-seat-1"))
+    fireEvent.press(view.getByTestId("seat-panel-deck-1"))
     const shown = view
       .getAllByTestId(/^seat-panel-(no-deck-1|deck-1-.+)$/)
       .map((row) => row.props.testID)
@@ -1610,6 +1612,7 @@ describe("CurrentGameScreen seat panel", () => {
     fireEvent.press(view.getByTestId("seat-panel-close-1"))
     fireEvent.press(view.getByTestId("mulligan-keep"))
     fireEvent.press(view.getByTestId("seat-name-seat-1"))
+    fireEvent.press(view.getByTestId("seat-panel-deck-1"))
     fireEvent.press(view.getByTestId("seat-panel-deck-1-v-Bolas"))
     await act(() => new Promise((resolve) => setTimeout(resolve, 50)))
     expect(repository.loadActiveGame()?.account).toMatchObject({ mulligans: 0 })
@@ -1628,6 +1631,7 @@ describe("CurrentGameScreen seat panel", () => {
     const { view, repository } = freshBoard("owner")
     const pick = async (name: string) => {
       fireEvent.press(view.getByTestId("seat-name-seat-1"))
+      fireEvent.press(view.getByTestId("seat-panel-deck-1"))
       fireEvent.press(view.getByTestId(`seat-panel-deck-1-v-${name}`))
       await waitFor(() =>
         expect(repository.loadActiveGame()?.account?.deckVersionId).toBe(`v-${name}`),
@@ -1644,6 +1648,7 @@ describe("CurrentGameScreen seat panel", () => {
 
     fireEvent.press(view.getByTestId("mulligan-skip"))
     fireEvent.press(view.getByTestId("seat-name-seat-1"))
+    fireEvent.press(view.getByTestId("seat-panel-deck-1"))
     fireEvent.press(view.getByTestId("seat-panel-no-deck-1"))
     await waitFor(() => expect(repository.loadActiveGame()?.account?.deckVersionId).toBeUndefined())
     fireEvent.press(view.getByTestId("seat-panel-close-1"))
@@ -1655,6 +1660,7 @@ describe("CurrentGameScreen seat panel", () => {
     mockAccountDecks.current = [deck("Pikachu", 9, "pokemon")]
     const { view, onAddDeck } = freshBoard("owner")
     fireEvent.press(view.getByTestId("seat-name-seat-1"))
+    fireEvent.press(view.getByTestId("seat-panel-deck-1"))
     expect(view.queryByTestId("seat-panel-no-deck-1")).toBeNull()
     fireEvent.press(view.getByTestId("seat-panel-add-deck-1"))
     expect(onAddDeck).toHaveBeenCalledTimes(1)

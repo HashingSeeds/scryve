@@ -9,14 +9,14 @@ env:
 - tapOn: { id: "seat-name-seat-1" }
 - waitForAnimationToEnd
 # agent-device's replay calls a turned seat panel's controls not visible, so they're tapped by position (iPhone 12 mini)
-- tapOn: { point: "75%,29%" } # seat-panel-name-1
+- tapOn: { point: "65%,29%" } # seat-panel-name-1
 - repeat:
     times: 8
     commands:
-      - tapOn: { point: "34%,88%" } # pokemon-key-delete-seat-1
-- tapOn: { point: "47%,11%" } # a
-- tapOn: { point: "47%,91%" } # l
-- tapOn: { point: "60%,28%" } # e
-- tapOn: { point: "34%,34%" } # x
-- tapOn: { point: "22%,81%" } # pokemon-key-hide-keypad-seat-1
+      - tapOn: { point: "33%,44%" } # pokemon-key-delete-seat-1
+- tapOn: { point: "46%,10%" } # a
+- tapOn: { point: "46%,46%" } # l
+- tapOn: { point: "59%,18%" } # e
+- tapOn: { point: "33%,21%" } # x
+- tapOn: { point: "20%,41%" } # pokemon-key-hide-keypad-seat-1
 - assertVisible: "Seat 1, Alex, 40 life"

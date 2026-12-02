@@ -66,7 +66,8 @@ keeps the keychain, so a Clerk session and any lobby it hosts outlive it.
 
 Taps per task, counted by `record.sh` on an iPhone 12 mini simulator: before the board redesign,
 after it (#1167 to #1173), and now, after the one-box search menu (#1180 to #1184) and the
-Game sheet's Join, Host and setup controls (#1191, #1207):
+Game sheet's Join, Host and setup controls (#1191, #1207), and the seat panel's
+Play on your phone step:
 
 | Task | Before | Redesign | Now | Path now |
 | --- | --- | --- | --- | --- |
@@ -75,7 +76,7 @@ Game sheet's Join, Host and setup controls (#1191, #1207):
 | History | 3 | 2 | 3 | menu, search field, History |
 | SignIn | 3 | 2 | 3 | menu, Settings tab, Account |
 | JoinGame | 3 | 2 | 3 | menu, search field, "join" (the Game sheet's Join sits below its fold) |
-| ConnectedHost | 4 | 3 | 3 | seat name, Connect, your seat |
+| ConnectedHost | 4 | 3 | 4 | seat name, Play on your phone, Connect, your seat |
 | PlayerColor | 3 | 2 | 2 | seat name, color |
 | Turns | 4 | 3 | 3 | menu, Game, Chess clock |
 | ShareRecap | 7 | 6 | 6 | menu, End, then the summary sheet's card |
