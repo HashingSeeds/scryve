@@ -237,6 +237,7 @@ export function createLocalGame(input: {
     ...(player.startingLife !== undefined && player.startingLife !== input.startingLife
       ? { startingLife: player.startingLife }
       : {}),
+    ...(player.partners ? { partners: true } : {}),
   }))
   const modeSetup =
     input.modeSetup &&
@@ -459,11 +460,12 @@ export function withFirstChooser(game: LocalGame, seat: number | undefined): Loc
 
 function createRematchBoard(game: LocalGame, now?: number): LocalGame {
   return createLocalGame({
-    players: game.players.map(({ name, color, shape, startingLife }) => ({
+    players: game.players.map(({ name, color, shape, startingLife, partners }) => ({
       name,
       color,
       shape,
       startingLife,
+      partners,
     })),
     startingLife: game.startingLife,
     system: game.system,

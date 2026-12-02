@@ -15,6 +15,7 @@ import { useSheetPresence } from "@/components/useSheetPresence"
 import { useRevenueCat } from "@/features/billing/RevenueCatContext"
 import { openHost, openJoin } from "@/features/connected/openConnectedPlay"
 import { swapCount, useMatchSideboard } from "@/features/decks/matchSideboard"
+import { useSeatCommanders } from "@/features/decks/seatCommander"
 import { SideboardSwapSheet } from "@/features/decks/SideboardSwapSheet"
 import type { CommanderChange } from "@/features/game/commanderWho"
 import {
@@ -228,7 +229,10 @@ export function CurrentGameScreen({
           id === player.id ? [] : [color.toUpperCase()],
         ),
       ),
-      ...(commanderDamageEnabled && !teams ? { partners: !!player.partners } : {}),
+      // why: a deck that names both partners already splits the seat, so the switch would only disagree with it.
+      ...(commanderDamageEnabled && !teams && !(deckPartners && player.id === accountSeat)
+        ? { partners: !!player.partners }
+        : {}),
       onSave: (change) => runtime.updatePlayer(player.id, change),
     },
     ...(deckSeatId !== player.id
@@ -285,6 +289,8 @@ export function CurrentGameScreen({
       ? { deckKey: account.deckKey, fingerprint: account.deckFingerprint }
       : undefined
   }
+  const accountSeat = runtime.game.account?.mePlayerId
+  const deckPartners = useSeatCommanders(accountSeat && seatDeck(accountSeat)).length === 2
   const teams = localTeams(runtime.game)
   const commanderPort = {
     incoming: teamIncoming(teams, (to: PlayerId, commander?: CommanderSlot) =>
