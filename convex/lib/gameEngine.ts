@@ -870,15 +870,19 @@ function* writeClaim(
 ): GameSteps<GameWriteResult> {
   const inactive = checkActive(store.game)
   if (inactive) return failed(inactive)
-  const source = yield* editableSeat(
-    store,
-    write.fromPlayerId,
-    actor,
-    "Seat-owner permission required for the attacking seat",
-  )
-  if (isEngineError(source)) return failed(source)
   const target = yield* read(store.seat(write.toPlayerId))
   if (!target) return failed(rejected("Commander damage target must belong to this game"))
+  // why: the seat taking the hit may record it too, since a defender lowers their own life and then says whose commander dealt it.
+  const source = controlsSeat(target, actor)
+    ? ((yield* read(store.seat(write.fromPlayerId))) ??
+      rejected("Commander damage source must belong to this game"))
+    : yield* editableSeat(
+        store,
+        write.fromPlayerId,
+        actor,
+        "Seat-owner permission required for the attacking seat",
+      )
+  if (isEngineError(source)) return failed(source)
   const { operationId } = write
   const commander = write.commander === PARTNER_COMMANDER ? PARTNER_COMMANDER : undefined
   const request = { ...write, commander, actorUserId: actor.userId }
