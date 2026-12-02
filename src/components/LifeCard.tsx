@@ -34,6 +34,7 @@ import {
   type CommanderBoardSeat,
   type ReadoutInk,
 } from "./commanderDamageLayout"
+import { flingKey, useFlingAnchors, useStrike } from "./CommanderFling"
 import { CommanderMarks, type LifeCardWho } from "./CommanderMarks"
 import { CommanderStrip } from "./CommanderStrip"
 import {
@@ -194,6 +195,8 @@ export const LifeCard = memo(function LifeCard({
   const { themed } = useAppTheme()
   const pentagon = useContext(MenuPentagonContext)
   const fillStyle = useSeatFill(color, playerId)
+  const strike = useStrike(commanderDamage?.ownerPlayerId)
+  const anchors = useFlingAnchors()
   const commanderSeat = !!commanderDamage
   const diceCovers = diceCoversSeat(dice)
   const diceChips = dice?.chips
@@ -598,6 +601,7 @@ export const LifeCard = memo(function LifeCard({
           (label, part) => translate("board:counters.seatItem", { identity: label, label: part }),
           identity,
         )}
+      ref={commanderDamage ? anchors?.(flingKey.card(commanderDamage.ownerPlayerId)) : undefined}
       onLayout={measureCard}
       style={[
         themed($card),
@@ -606,6 +610,7 @@ export const LifeCard = memo(function LifeCard({
         staleSince !== undefined && themed($staleCard),
         fillStyle,
         style,
+        strike.recoil,
       ]}
     >
       {!team && shape && isProMarkShape(shape) && cardSize.height > 0 ? (
@@ -1027,6 +1032,7 @@ export const LifeCard = memo(function LifeCard({
           onClose={() => setEditorOpen(false)}
         />
       ) : null}
+      <Animated.View pointerEvents="none" style={strike.flash} />
     </Animated.View>
   )
 }, structurallyEqual)

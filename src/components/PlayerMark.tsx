@@ -1,6 +1,7 @@
-import { memo, useId, type ReactNode } from "react"
+import { createContext, memo, useContext, useId, type ReactNode, type Ref } from "react"
 import type { StyleProp, ViewStyle } from "react-native"
 import { View } from "react-native"
+import Animated, { type AnimatedStyle } from "react-native-reanimated"
 import Svg, { Circle, Defs, G, LinearGradient, Path, Rect, Stop } from "react-native-svg"
 
 import { relativeLuminance } from "@/utils/colorContrast"
@@ -53,6 +54,11 @@ export interface PlayerMarkProps {
   style?: StyleProp<ViewStyle>
 }
 
+/** why: a commander mark's inset sword is the one that gets thrown, so the mark around it hands the board the sword and a point at its tip to measure, and hides it while it is out. */
+export const InsetSwordContext = createContext<
+  { box: Ref<View>; tip: Ref<View>; style: AnimatedStyle<ViewStyle> } | undefined
+>(undefined)
+
 /** why: each mark is an SVG, and cards re-render around it on every life change with the same mark. */
 export const PlayerMark = memo(function PlayerMark({
   seatNumber,
@@ -66,6 +72,7 @@ export const PlayerMark = memo(function PlayerMark({
   style,
 }: PlayerMarkProps) {
   const shape = chosenShape ?? shapeForSeat(seatNumber)
+  const thrown = useContext(InsetSwordContext)
   const foilId = `foil-${useId().replace(/[^A-Za-z0-9]/g, "")}`
   const rotationStyle: ViewStyle | undefined = rotation
     ? { transform: [{ rotate: `${rotation}deg` }] }
@@ -90,11 +97,15 @@ export const PlayerMark = memo(function PlayerMark({
         />
       </Svg>
       {insetSwordColor ? (
-        <View style={insetBox(SWORD_INSET_THAT_FITS_SHAPE[shape], size)}>
+        <Animated.View
+          ref={thrown?.box}
+          style={[insetBox(SWORD_INSET_THAT_FITS_SHAPE[shape], size), thrown?.style]}
+        >
           <InsetSvg testID="player-mark-sword">
             <SwordShapes color={insetSwordColor} />
           </InsetSvg>
-        </View>
+          {thrown ? <View ref={thrown.tip} style={$tip} /> : null}
+        </Animated.View>
       ) : null}
     </View>
   )
@@ -206,6 +217,15 @@ function insetBox({ centerX, centerY, size }: Inset, markSize: number): ViewStyl
     width: size * scale,
     height: size * scale,
   }
+}
+
+const $tip: ViewStyle = {
+  position: "absolute",
+  top: 0,
+  left: "50%",
+  width: 1,
+  height: 1,
+  marginLeft: -0.5,
 }
 
 const ROUNDED_STROKE = { strokeWidth: 2.5, strokeLinejoin: "round" } as const

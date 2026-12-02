@@ -1,4 +1,3 @@
-import { PARTNER_COMMANDER } from "./domain"
 import type { CommanderSlot, PlayerId } from "./types"
 
 export type CommanderChange = { toPlayerId: PlayerId; commander?: CommanderSlot; delta: number }
@@ -22,8 +21,7 @@ export type WhoWrite =
 
 export type WhoAction =
   | { type: "life"; to: PlayerId; life: PlayerId; delta: number }
-  /** why: `cycles` is a seat whose partners are unknown: one mark, where a second tap moves the hit to the partner and a third takes it off. */
-  | { type: "mark"; from: PlayerId; commander: CommanderSlot; cycles: boolean }
+  | { type: "mark"; from: PlayerId; commander: CommanderSlot }
 
 /** why: every commander damage write also moves life, so labeling a plain − gives that life back and lands it again as commander damage, and relabeling moves the damage between commanders with life netting out. */
 export function reduceWho(
@@ -59,7 +57,7 @@ export function reduceWho(
     }
   }
   if (!who || action.from === who.to) return { who, writes: [] }
-  const { from, commander, cycles } = action
+  const { from, commander } = action
   const { to, life, amount, label } = who
   if (!label)
     return {
@@ -77,18 +75,7 @@ export function reduceWho(
         { kind: "commander", from, changes: [hit(to, commander, amount)] },
       ],
     }
-  if (cycles && label.commander === undefined)
-    return {
-      who: { ...who, label: { from, commander: PARTNER_COMMANDER } },
-      writes: [
-        {
-          kind: "commander",
-          from,
-          changes: [hit(to, undefined, -amount), hit(to, PARTNER_COMMANDER, amount)],
-        },
-      ],
-    }
-  if (!cycles && label.commander !== commander)
+  if (label.commander !== commander)
     return {
       who: { ...who, label: { from, commander } },
       writes: [

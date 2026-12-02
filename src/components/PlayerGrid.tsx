@@ -473,8 +473,8 @@ export function PlayerGrid({
       ...(label?.from === attacker.id ? { chosen: { commander: label.commander } } : {}),
       elsewhere: !!label && label.from !== attacker.id,
       singleCommander: !!commanderDamage.singleCommander || !!teams,
-      onPress: stable(`who:${attacker.id}`, (commander: CommanderSlot, cycles: boolean) =>
-        commanderWho.dispatch({ type: "mark", from: attacker.id, commander, cycles }),
+      onPress: stable(`who:${attacker.id}`, (commander: CommanderSlot) =>
+        commanderWho.dispatch({ type: "mark", from: attacker.id, commander }),
       ),
     }
   }
@@ -863,6 +863,7 @@ export function PlayerGrid({
           asking?.label && {
             attacker: asking.label.from,
             partner: !!asking.label.commander,
+            color: teamColor(players.findIndex(({ id }) => id === asking.label?.from)),
             defender: asking.to,
             // why: a 2HG grid shows one cell per opposing team, under whichever head it stands for.
             cells: teamOf(asking.label.from)?.map((member) => players[member].id) ?? [
