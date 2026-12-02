@@ -94,6 +94,7 @@ export interface LobbyViewProps {
   invite?: {
     qrPayload: string | null
     manualCode?: string
+    note?: string
     onShare?: () => void
     watch?: (sheet: { visible: boolean; onClose: () => void; onDismissed: () => void }) => ReactNode
   }
@@ -486,6 +487,7 @@ export function LobbyView({
             manualCode={invite.manualCode}
             onShare={invite.onShare}
           />
+          {invite.note ? <Text size="sm" style={themed($dimmed)} text={invite.note} /> : null}
           {invite.watch ? (
             <Button
               testID="open-watch-button"

@@ -140,7 +140,15 @@ export function NearbyLobbyScreen({
       }
       online={isHost || status === "connected"}
       outdatedNames={outdatedNames}
-      invite={code ? { qrPayload: buildInviteQrPayload("", code), manualCode: code } : undefined}
+      invite={
+        code
+          ? {
+              qrPayload: buildInviteQrPayload("", code),
+              manualCode: code,
+              note: translate("connected:nearby.inviteNote"),
+            }
+          : undefined
+      }
       offlineNotice={translate("connected:nearby.reconnecting")}
       error={error}
       starting={false}

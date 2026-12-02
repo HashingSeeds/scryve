@@ -21,6 +21,7 @@ import { MAX_PLAYERS } from "@/features/game/domain"
 import { useFinishCurrentGame } from "@/features/game/FinishCurrentGame"
 import { LocalGameRepository } from "@/features/game/localPersistence"
 import { PLAY_SYSTEM_IDS } from "@/features/game/playSystems"
+import { lanPlayAvailable } from "@/features/lan/lanAvailability"
 import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
 import { $styles } from "@/theme/styles"
@@ -158,7 +159,15 @@ export function JoinConnectedScreen({
         maxSeats: MAX_PLAYERS,
         deviceId,
       })
-      if ("invalid" in lookup) throw new Error(translate("connected:join.invalidInvite"))
+      // why: a nearby code reaches this lookup only when discovery didn't find the host, which almost always means another Wi-Fi.
+      if ("invalid" in lookup)
+        throw new Error(
+          translate(
+            manualCode && lanPlayAvailable()
+              ? "connected:join.noGameOnWifi"
+              : "connected:join.invalidInvite",
+          ),
+        )
       const seats = lookup.seats
       if (seats.length > 1 && seat === undefined) {
         setOpenSeats(seats)

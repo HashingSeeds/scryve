@@ -458,6 +458,8 @@ export default {
     invitedBody: "이 초대로 친구들과 함께 참가하세요.",
     codeBody: "호스트의 {{length}}자리 코드를 입력하세요.",
     invalidInvite: "초대가 유효하지 않거나 만료되었거나 취소되었습니다",
+    noGameOnWifi:
+      "해당 코드의 게임이 없습니다. 근처 게임에 참가하려면 호스트의 Wi-Fi에 연결하세요.",
     invalidCode: "올바른 초대 코드를 입력하세요.",
     invalidManualCode: "올바른 {{length}}자리 초대 코드를 입력하세요.",
     seatTaken: "방금 다른 플레이어가 그 자리를 선택했습니다. 다른 자리를 선택하세요.",
@@ -507,6 +509,7 @@ export default {
     nameLabel: "내 이름",
     namePlaceholder: "참가자에게 표시됩니다",
     empty: "이 네트워크에는 아직 게임이 없습니다.",
+    inviteNote: "게스트가 참가하려면 내 Wi-Fi에 연결되어 있어야 합니다.",
     notFound:
       "게임을 찾을 수 없습니다. 호스트와 같은 Wi-Fi에 연결되어 있는지 확인하세요. 게스트 Wi-Fi와 공용 Wi-Fi는 연결을 차단하는 경우가 많습니다.",
     join: "{{name}} 참가",
