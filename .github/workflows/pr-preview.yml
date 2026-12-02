@@ -358,7 +358,7 @@ jobs:
             pr_hash="${!pr_var}"
             [[ "$pr_hash" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::bad $platform fingerprint"; exit 1; }
             hash=$(eas fingerprint:generate --build-profile preview:device --platform "$platform" \
-              --json --non-interactive 2> "$log" | json | jq -er .hash)
+              --json --non-interactive 2> "$log" | json | jq -er .hash) || { cat "$log" >&2; exit 1; }
             cat "$log" >&2
             # why: when eas-cli fingerprints without the EAS env vars, it uses only the profile's
             # vars, which can match a build this commit cannot run.
