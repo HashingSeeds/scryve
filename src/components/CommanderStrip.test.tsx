@@ -6,7 +6,6 @@ import { ThemeProvider } from "@/theme/context"
 
 import { commanderBoardSeats } from "./commanderDamageLayout"
 import { CommanderStrip, commanderDamageTier, type CommanderStripProps } from "./CommanderStrip"
-import { MENU_BUTTON_SIZE, menuCornerStep } from "./menuPentagon"
 
 const players: GamePlayer[] = [
   { id: asPlayerId("ada"), name: "Ada", color: "#41476E", life: 40, seat: 0 },
@@ -70,7 +69,7 @@ describe("CommanderStrip", () => {
     ).toBeTruthy()
   })
 
-  it("opens the table on a tap at the grid's center, but lets taps through during an attack", () => {
+  it("opens the table on a tap at the grid's center", () => {
     const onPress = jest.fn()
     const view = renderStrip({ onPress, contentRotation: -90 })
     const layout = (
@@ -82,10 +81,6 @@ describe("CommanderStrip", () => {
     layout("commander-grid-seat-1", { x: 0, y: 132, width: 54, height: 78 })
     fireEvent.press(view.getByRole("button"))
     expect(onPress).toHaveBeenCalledWith({ x: 35, y: 241 })
-    view.unmount()
-
-    const attacked = renderStrip({ onPress, attack: { attackerId: players[1].id } })
-    expect(attacked.getByTestId("commander-strip-seat-1")).toHaveProp("pointerEvents", "none")
   })
 
   it("shows the whole board, with the card's own seat holding its plain mark, and reads out the damage taken", () => {
@@ -119,55 +114,21 @@ describe("CommanderStrip", () => {
     expect(view.queryAllByRole("button")).toHaveLength(0)
   })
 
-  it("sits in the head corner, tucked into a screen corner but clear of a mid-edge notch", () => {
-    const props = {
+  it("sits centered on the foot edge, above a home indicator, or along a team row", () => {
+    const seat = renderStrip({
       incoming: damaged,
-      contentInsets: { top: 47, bottom: 0, left: 0, right: 0 },
-    }
-    const corner = renderStrip({
-      ...props,
-      screenEdges: { top: true, bottom: false, left: true, right: false },
+      contentInsets: { top: 0, bottom: 34, left: 0, right: 0 },
     })
-    expect(corner.getByTestId("commander-strip-seat-1")).toHaveStyle({ top: 24, left: 12 })
-    corner.unmount()
-
-    const inner = renderStrip({
-      ...props,
-      screenEdges: { top: true, bottom: false, left: false, right: true },
-    })
-    expect(inner.getByTestId("commander-strip-seat-1")).toHaveStyle({ top: 59 })
-  })
-
-  it("steps its cells along its edge just past the drawn pentagon when the menu sits on its corner", () => {
-    // why: the strip sits its 4pt padding outside its cells, so the cells, 16pt in from the edge, clear the pentagon.
-    const cellsClear = (
-      edge: "top" | "right",
-      side: "left" | "top",
-      corner: "topLeft" | "topRight",
-    ) => menuCornerStep({ apex: "top", size: MENU_BUTTON_SIZE }, corner, edge, side, 16) - 4
-    const upright = renderStrip({ incoming: damaged, menuCorner: "topLeft" })
-    expect(upright.getByTestId("commander-strip-seat-1")).toHaveStyle({
-      top: 12,
-      left: cellsClear("top", "left", "topLeft"),
-    })
-    expect(cellsClear("top", "left", "topLeft")).toBeLessThan(12 + MENU_BUTTON_SIZE / 2)
-    upright.unmount()
-
-    const sideways = renderStrip({ incoming: damaged, contentRotation: 90, menuCorner: "topRight" })
-    expect(sideways.getByTestId("commander-strip-seat-1")).toHaveStyle({
+    expect(seat.getByTestId("commander-strip-seat-1")).toHaveStyle({
+      bottom: 46,
+      left: 12,
       right: 12,
-      top: cellsClear("right", "top", "topRight"),
+      justifyContent: "center",
     })
-    sideways.unmount()
+    seat.unmount()
 
-    const elsewhere = renderStrip({ incoming: damaged, menuCorner: "bottomRight" })
-    expect(elsewhere.getByTestId("commander-strip-seat-1")).toHaveStyle({ top: 12, left: 12 })
-  })
-
-  it("lights the attacker's square and labels its total while it attacks", () => {
-    const view = renderStrip({ attack: { attackerId: players[1].id } })
-    expect(view.getByTestId("commander-lit-seat-1")).toBeTruthy()
-    expect(view.getByLabelText("0 commander damage from Bo")).toBeTruthy()
+    const team = renderStrip({ incoming: damaged, from: 80 })
+    expect(team.getByTestId("commander-strip-seat-1")).toHaveStyle({ bottom: 12, left: 80 })
   })
 
   it("cuts one square across for partners that have both dealt damage, each half tiered against lethal on its own", () => {

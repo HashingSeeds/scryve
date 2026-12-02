@@ -5,7 +5,7 @@ import { View } from "react-native"
 import { translate } from "@/i18n/translate"
 import { accessibleForeground } from "@/utils/colorContrast"
 
-import { BoardPressable } from "./BoardPressable"
+import { WakingMark, type LifeCardWho } from "./CommanderMarks"
 import { contentFrame, CounterChips, DICE_ONLY_SEAT, type SeatTable } from "./CounterChips"
 import type { SeatDiceBag } from "./DiceSeatOverlay"
 import { menuCornerStep, MenuPentagonContext, pentagonReach } from "./menuPentagon"
@@ -31,7 +31,8 @@ export interface TeamHead {
   ownership?: "owned" | "unowned" | "disabled"
   seat?: SeatTable
   bag?: SeatDiceBag
-  sword?: { onPress: () => void; disabled: boolean }
+  /** why: a commander game's head mark carries a sword, and wakes while another seat's − waits to be told whose commander dealt it. */
+  commander?: { who?: LifeCardWho }
 }
 
 export type TeamSheetOwner = "zone" | 0 | 1
@@ -161,6 +162,7 @@ function TeamName({
   style: ViewStyle
 }) {
   const identity = seatIdentityLabel(head.seatNumber, head.name)
+  const who = head.commander?.who
   const seatIdentity = (
     <SeatIdentity
       seatNumber={head.seatNumber}
@@ -168,10 +170,27 @@ function TeamName({
       shape={head.shape}
       color={accessibleForeground(head.color)}
       compact={compact}
-      insetSwordColor={head.sword ? head.color : undefined}
+      insetSwordColor={head.commander ? head.color : undefined}
       foil={head.foil && !!head.shape && isProMarkShape(head.shape)}
       staleSince={head.staleSince}
       style={[$shrink, reversed && $reversed]}
+      renderMark={
+        head.commander
+          ? (mark) => (
+              <WakingMark
+                testID={`commander-mark-seat-${head.seatNumber}`}
+                awake={!!who}
+                held={!!who?.chosen}
+                dim={!!who?.elsewhere}
+                accessibilityLabel={translate("board:commander.assignFrom", { identity })}
+                ink={accessibleForeground(head.color)}
+                onPress={() => who?.onPress(undefined, false)}
+              >
+                {mark}
+              </WakingMark>
+            )
+          : undefined
+      }
     />
   )
   const shown = [
@@ -180,23 +199,10 @@ function TeamName({
     style,
     head.ownership === "disabled" && $disabled,
   ]
-  return head.sword ? (
-    <BoardPressable
-      testID={`commander-mark-seat-${head.seatNumber}`}
-      accessibilityRole="button"
-      accessibilityLabel={translate("board:commander.assignFrom", { identity })}
-      accessibilityState={{ disabled: head.sword.disabled }}
-      disabled={head.sword.disabled}
-      hitSlop={8}
-      onPress={head.sword.onPress}
-      style={({ pressed }) => [shown, pressed && $pressed]}
-    >
-      {seatIdentity}
-    </BoardPressable>
-  ) : (
+  return (
     <View
       testID={`team-identity-seat-${head.seatNumber}`}
-      accessible
+      accessible={!who}
       accessibilityLabel={
         head.ownership
           ? translate("board:counters.seatItem", {
@@ -219,4 +225,3 @@ const $shrink: ViewStyle = { flexShrink: 1, minWidth: 0 }
 const $reversed: ViewStyle = { flexDirection: "row-reverse" }
 const $hidden: ViewStyle = { opacity: 0 }
 const $disabled: ViewStyle = { opacity: 0.72 }
-const $pressed: ViewStyle = { opacity: 0.72 }

@@ -4,8 +4,7 @@ import * as Haptics from "expo-haptics"
 import { useKeepAwake } from "expo-keep-awake"
 import { act, fireEvent, render, waitFor, within } from "@testing-library/react-native"
 
-import { COMMANDER_BEATS } from "@/components/commanderBeats"
-import { applyLocalTableAction, commanderDamageKey, createLocalGame } from "@/features/game/domain"
+import { applyLocalTableAction, createLocalGame } from "@/features/game/domain"
 import { LOCAL_KEYS, LocalGameRepository } from "@/features/game/localPersistence"
 import type { LocalGame } from "@/features/game/types"
 import type { DeckChoice } from "@/features/stats/deckChoices"
@@ -885,32 +884,6 @@ describe("CurrentGameScreen", () => {
     expect(view.getByTestId("game-log-undo").props.accessibilityState.disabled).toBe(true)
   })
 
-  it("drops an armed commander attack at Finish, so the dismissed board's menu still opens", () => {
-    const commander = createLocalGame({
-      players: ["Ada", "Grace", "Katherine"].map((name, index) => ({
-        name,
-        color: ["#41476E", "#39755C", "#7B5A91"][index],
-      })),
-      startingLife: 1,
-      system: "mtg",
-      format: "commander",
-      now: 1,
-    })
-    const view = renderGame(commander)
-    layoutSeats(view)
-    fireEvent.press(view.getByTestId("life-seat-2--1"))
-    fireEvent.press(view.getByTestId("life-seat-3--1"))
-    fireEvent.press(view.getByLabelText(/^Assign commander damage from Seat 1/))
-    fireEvent.press(view.getByTestId("game-standing-end-button"))
-    fireEvent.press(view.getByTestId("confirm-end-game-button"))
-    fadeOut(view)
-    fireEvent.press(view.getByTestId("sheet-swipe-down"))
-
-    fireEvent.press(view.getByTestId("game-menu-button"))
-    fireEvent.press(view.getByLabelText("Game summary"))
-    expect(view.getByTestId("finished-game-sheet")).toBeTruthy()
-  })
-
   it("takes the plane off a finished board, so the planar die and modes stay closed", () => {
     const planar = createLocalGame({
       players: ["Ada", "Grace"].map((name) => ({ name, color: "#41476E" })),
@@ -1253,10 +1226,6 @@ describe("CurrentGameScreen", () => {
     const life = (view: ReturnType<typeof renderGame>, seat: number) =>
       view.getByTestId(`life-total-seat-${seat}`, { includeHiddenElements: true }).props.children
 
-    const armCommander = (view: ReturnType<typeof renderGame>, seat: number) => {
-      fireEvent.press(view.getByTestId(`commander-mark-seat-${seat}`))
-    }
-
     it("stays out of the way outside Commander", () => {
       const view = renderGame(
         createLocalGame({
@@ -1273,129 +1242,26 @@ describe("CurrentGameScreen", () => {
       expect(view.queryByTestId("commander-mark-seat-1")).toBeNull()
     })
 
-    it("leaves the menu closed while an attack is open, so only the check ends it", () => {
+    it("labels a − as the tapped attacker's commander damage, moving life once", () => {
       const view = renderGame()
-      armCommander(view, 1)
-      fireEvent.press(view.getByTestId("commander-hit-seat-2"))
-      fireEvent.press(view.getByTestId("game-menu-button"))
-      expect(view.queryByTestId("end-game-button")).toBeNull()
-      expect(view.getByTestId("commander-total-seat-2")).toHaveTextContent("1")
-      expect(life(view, 2)).toBe("39")
-      expect(view.getByLabelText("1 commander damage from Ada")).toBeTruthy()
-      fireEvent.press(view.getByTestId("commander-finish-seat-1"))
-      expect(view.queryByTestId("commander-hit-seat-2")).toBeNull()
-      fireEvent.press(view.getByTestId("game-menu-button"))
-      expect(view.getByTestId("end-game-button")).toBeTruthy()
-    })
+      for (let press = 0; press < 3; press += 1) fireEvent.press(view.getByTestId("life-seat-2--1"))
+      fireEvent.press(view.getByTestId("commander-mark-seat-1"))
 
-    it("arms one commander at a time and reveals controls only on opponents", () => {
-      const view = renderGame()
-      armCommander(view, 1)
-      for (const seat of [2, 3, 4])
-        expect(view.getByTestId(`commander-hit-seat-${seat}`)).toBeTruthy()
-      expect(view.queryByTestId("commander-hit-seat-1")).toBeNull()
-
-      fireEvent.press(view.getByTestId("commander-finish-seat-1"))
-      armCommander(view, 3)
-      expect(view.queryByTestId("commander-hit-seat-3")).toBeNull()
-      expect(view.getByTestId("commander-hit-seat-1")).toBeTruthy()
-    })
-
-    it("applies each press straight to the counter and the life total", () => {
-      const view = renderGame()
-      armCommander(view, 1)
-      for (let press = 0; press < 7; press += 1)
-        fireEvent.press(view.getByTestId("commander-hit-seat-2"))
-      for (let press = 0; press < 3; press += 1)
-        fireEvent.press(view.getByTestId("commander-hit-seat-3"))
-
-      expect(life(view, 2)).toBe("33")
-      expect(life(view, 3)).toBe("37")
-      expect(life(view, 4)).toBe("40")
-      expect(life(view, 1)).toBe("40")
-    })
-
-    it("deals the attacker's power with one tap and finishes without sending", () => {
-      const view = renderGame()
-      armCommander(view, 1)
-      fireEvent.press(view.getByTestId("commander-power-up-seat-1"))
-      fireEvent.press(view.getByTestId("commander-power-up-seat-1"))
-      fireEvent.press(view.getByTestId("commander-hit-seat-2"))
       expect(life(view, 2)).toBe("37")
-      expect(view.getByTestId("commander-finish-seat-1").props.accessibilityLabel).toBe(
-        "Done assigning commander damage from seat 1",
-      )
-    })
-
-    it("disarms from the attacking card", () => {
-      const view = renderGame()
-      armCommander(view, 2)
-      for (let press = 0; press < 4; press += 1)
-        fireEvent.press(view.getByTestId("commander-hit-seat-1"))
-      fireEvent.press(view.getByTestId("commander-finish-seat-2"))
-      expect(life(view, 1)).toBe("36")
-      expect(view.queryByTestId("commander-hit-seat-1")).toBeNull()
-    })
-
-    it("takes back this attack's hits and leaves earlier damage to the log", () => {
-      const initial = commanderGame()
-      initial.commanderDamage = {
-        [commanderDamageKey(initial.players[0].id, initial.players[1].id)]: 7,
-      }
-      initial.players[1].life = 33
-      const view = renderGame(initial)
-
-      armCommander(view, 1)
-      expect(view.queryByTestId("commander-undo-seat-2")).toBeNull()
-      fireEvent.press(view.getByTestId("commander-hit-seat-2"))
-      fireEvent.press(view.getByTestId("commander-hit-seat-2"))
-      expect(life(view, 2)).toBe("31")
-      fireEvent.press(view.getByTestId("commander-undo-seat-2"))
-      fireEvent.press(view.getByTestId("commander-undo-seat-2"))
-
-      expect(life(view, 2)).toBe("33")
-      expect(view.getByLabelText("7 commander damage from Ada")).toBeTruthy()
-      expect(view.queryByTestId("commander-undo-seat-2")).toBeNull()
-    })
-
-    it("lets an eliminated attacker still attack and take back its own hit", () => {
-      jest.useFakeTimers()
-      const initial = commanderGame()
-      initial.commanderDamage = {
-        [commanderDamageKey(initial.players[0].id, initial.players[1].id)]: 7,
-        [commanderDamageKey(initial.players[2].id, initial.players[0].id)]: 21,
-      }
-      initial.players[0].life = 19
-      initial.players[1].life = 33
-      const view = renderGame(initial)
-
-      expect(view.getByTestId("life-seat-1-1")).toBeDisabled()
-      armCommander(view, 1)
-      fireEvent.press(view.getByTestId("commander-hit-seat-2"))
-      expect(view.getByLabelText("8 commander damage from Ada")).toBeTruthy()
-      fireEvent.press(view.getByTestId("commander-undo-seat-2"))
-      expect(view.getByLabelText("7 commander damage from Ada")).toBeTruthy()
-      fireEvent.press(view.getByTestId("commander-finish-seat-1"))
-      // why: the attacker's life buttons come back once its life is back from its corner.
-      act(() => jest.advanceTimersByTime(COMMANDER_BEATS.flood + COMMANDER_BEATS.fan))
-      act(() => jest.advanceTimersByTime(COMMANDER_BEATS.tuck))
-      expect(view.getByTestId("life-seat-1-1")).toBeDisabled()
-      expect(life(view, 2)).toBe("33")
-      jest.useRealTimers()
+      expect(view.getByLabelText("Seat 2, Grace, 3 from Ada")).toBeTruthy()
     })
 
     it("marks 21 from one commander as eliminated and leaves the game running", () => {
       const view = renderGame()
-      armCommander(view, 1)
       for (let press = 0; press < 21; press += 1)
-        fireEvent.press(view.getByTestId("commander-hit-seat-2"))
+        fireEvent.press(view.getByTestId("life-seat-2--1"))
+      fireEvent.press(view.getByTestId("commander-mark-seat-1"))
 
       expect(
         view.getByTestId("life-eliminated-seat-2", { includeHiddenElements: true }),
       ).toBeTruthy()
       expect(view.queryByTestId("life-eliminated-seat-3")).toBeNull()
       expect(view.getByTestId("game-board")).toBeTruthy()
-      fireEvent.press(view.getByTestId("commander-finish-seat-1"))
       fireEvent.press(view.getByTestId("life-seat-2--1"))
       expect(life(view, 2)).toBe("19")
     })

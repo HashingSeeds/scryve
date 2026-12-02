@@ -114,7 +114,6 @@ import {
 import { TurnDialog, useChessMinutes, useTurnsEnabled } from "@/features/game/TurnDialog"
 import { PASS_UNDO_MS } from "@/features/game/turnTab"
 import type { CommanderSlot, GamePlayer, PlayerId } from "@/features/game/types"
-import { useCommanderAttack } from "@/features/game/useCommanderAttack"
 import { usePhoneHint } from "@/features/game/usePhoneHint"
 import { NearbyPlayersDialog } from "@/features/lan/NearbyPlayersDialog"
 import { modeChipBeside } from "@/features/modes/modeChipBeside"
@@ -888,13 +887,7 @@ const ConnectedBoardReady = memo(function ConnectedBoardReady({
     ),
     commit: controls.submitCommanderDamage,
   }
-  const attack = useCommanderAttack(commanderPort, {
-    seatDeck,
-    singleCommander: !partners,
-    buffered: true,
-  })
-  const attackDispatch = attack.dispatch
-  // why: the server records commander damage only from a seat this account controls, or any seat when anyone may edit, so attacks and table corrections both ask here.
+  // why: the server records commander damage from a seat this account controls, or any seat when anyone may edit; a labeled − and table corrections both ask here.
   function canWriteFor(playerId: PlayerId) {
     return (
       active &&
@@ -902,11 +895,6 @@ const ConnectedBoardReady = memo(function ConnectedBoardReady({
       (anySeat || controlled.has(playerId))
     )
   }
-  function toggleCommanderSword(player: GamePlayer) {
-    if (!canWriteFor(player.id)) return
-    attackDispatch({ type: "press", playerId: player.id })
-  }
-
   const syncStatusText = boardSyncStatusText(syncSignal)
 
   /**
@@ -1062,7 +1050,6 @@ const ConnectedBoardReady = memo(function ConnectedBoardReady({
           disabled: !canEnd,
           onPress: finish.open,
         },
-    attack,
     signal: boardSyncMenuSignal(syncSignal),
     statusLine:
       syncStatusText && syncSignal.kind !== "live"
@@ -1341,8 +1328,6 @@ const ConnectedBoardReady = memo(function ConnectedBoardReady({
                 ? {
                     incomingFor: commanderPort.incoming,
                     lethal: commanderLethal,
-                    attack,
-                    onPressSword: toggleCommanderSword,
                     commit: commanderPort.commit,
                     canAdjust: canWriteFor,
                     singleCommander: !partners,

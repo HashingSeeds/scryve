@@ -16,7 +16,7 @@ import { useRevenueCat } from "@/features/billing/RevenueCatContext"
 import { openHost, openJoin } from "@/features/connected/openConnectedPlay"
 import { swapCount, useMatchSideboard } from "@/features/decks/matchSideboard"
 import { SideboardSwapSheet } from "@/features/decks/SideboardSwapSheet"
-import type { AttackChange } from "@/features/game/commanderAttack"
+import type { CommanderChange } from "@/features/game/commanderWho"
 import {
   CLAIM_CHIP,
   MULLIGAN_RULE,
@@ -72,7 +72,6 @@ import type {
   MatchSeatOutcome,
   PlayerId,
 } from "@/features/game/types"
-import { useCommanderAttack } from "@/features/game/useCommanderAttack"
 import { useLocalGame } from "@/features/game/useLocalGame"
 import { usePhoneHint } from "@/features/game/usePhoneHint"
 import { useSeatDecks } from "@/features/game/useSeatDecks"
@@ -290,17 +289,11 @@ export function CurrentGameScreen({
     incoming: teamIncoming(teams, (to: PlayerId, commander?: CommanderSlot) =>
       incomingCommanderDamage(runtime.game, to, commander),
     ),
-    commit: (from: PlayerId, changes: readonly AttackChange[]) =>
+    commit: (from: PlayerId, changes: readonly CommanderChange[]) =>
       changes.forEach(({ toPlayerId, commander, delta }) =>
         runtime.assignCommanderDamage(from, toPlayerId, delta, commander),
       ),
   }
-  const attack = useCommanderAttack(commanderPort, { seatDeck })
-  const attackDispatch = attack.dispatch
-  // why: an armed attack keeps the menu shut, and the finished board's cover leaves no seat to tap to end it.
-  useEffect(() => {
-    if (finished) attackDispatch({ type: "send" })
-  }, [attackDispatch, finished])
   const layoutVariant = runtime.game.layout ?? "auto"
   const chrome = useBoardChrome({
     gameId: runtime.game.id,
@@ -337,7 +330,6 @@ export function CurrentGameScreen({
           label: translate("play:gameSummary"),
           onPress: () => setSummaryHidden(false),
         },
-    attack,
     onDiceTool: markFirstPlayerUsed,
     onLog: openLog,
     statusLine: shownMatch
@@ -598,11 +590,6 @@ export function CurrentGameScreen({
     },
   }
 
-  function toggleSword(player: GamePlayer) {
-    markFirstPlayerUsed()
-    attackDispatch({ type: "press", playerId: player.id })
-  }
-
   function showSummary(game: LocalGame, expanded: boolean) {
     setSummary(summaryOf(game, expanded))
     setSummaryHidden(false)
@@ -784,8 +771,6 @@ export function CurrentGameScreen({
                   ? {
                       incomingFor: commanderPort.incoming,
                       lethal: commanderLethal,
-                      attack,
-                      onPressSword: toggleSword,
                       commit: commanderPort.commit,
                     }
                   : undefined

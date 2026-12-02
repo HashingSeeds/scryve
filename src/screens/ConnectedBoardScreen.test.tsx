@@ -250,7 +250,7 @@ describe("ConnectedBoardScreen", () => {
     expect(firstRowCard().playerId).toBe("player-1")
   })
 
-  it("holds staged commander damage with the menu closed and sends it at the check", async () => {
+  it("turns a − on your seat into commander damage once you tap the attacker's mark", () => {
     connectedHarness.runtime = {
       ...connectedHarness.runtime,
       projection: {
@@ -260,39 +260,14 @@ describe("ConnectedBoardScreen", () => {
     }
     render(themed(<ConnectedBoardScreen publicId="game-public" />))
 
-    fireEvent.press(screen.getByTestId("commander-mark-seat-2"))
-    fireEvent.press(screen.getByTestId("commander-hit-seat-1"))
-    openConnectedMenu()
-    expect(screen.queryByTestId("setup-button")).toBeNull()
-    expect(mockSubmitCommanderDamage).not.toHaveBeenCalled()
-    expect(screen.getByTestId("commander-hit-seat-1")).toBeTruthy()
+    fireEvent.press(screen.getByTestId("life-seat-2--1"))
+    fireEvent.press(screen.getByTestId("life-seat-2--1"))
+    fireEvent.press(screen.getByTestId("commander-mark-seat-1"))
 
-    fireEvent.press(screen.getByRole("button", { name: "Send commander damage from seat 2" }))
-    await waitFor(() =>
-      expect(mockSubmitCommanderDamage).toHaveBeenCalledWith("player-1", [
-        { toPlayerId: "player-2", delta: 1 },
-      ]),
-    )
-    expect(screen.queryByTestId("commander-hit-seat-1")).toBeNull()
-  })
-
-  it("leaves assignment without sending when nothing was staged", () => {
-    connectedHarness.runtime = {
-      ...connectedHarness.runtime,
-      projection: {
-        ...connectedHarness.runtime.projection,
-        commanderDamage: { totals: [], pendingClaims: [], eliminatedPlayerIds: [] },
-      },
-    }
-    render(themed(<ConnectedBoardScreen publicId="game-public" />))
-
-    fireEvent.press(screen.getByTestId("commander-mark-seat-2"))
-    fireEvent.press(
-      screen.getByRole("button", { name: "Done assigning commander damage from seat 2" }),
-    )
-
-    expect(screen.queryByTestId("commander-hit-seat-1")).toBeNull()
-    expect(mockSubmitCommanderDamage).not.toHaveBeenCalled()
+    expect(mockChangeLife).toHaveBeenLastCalledWith("player-1", 2)
+    expect(mockSubmitCommanderDamage).toHaveBeenCalledWith("player-2", [
+      { toPlayerId: "player-1", delta: 2 },
+    ])
   })
 
   it("shows pending, connection, and retained failure state accessibly", () => {
@@ -570,7 +545,7 @@ describe("ConnectedBoardScreen", () => {
     expect(onLeave).toHaveBeenCalledTimes(1)
   })
 
-  it("offers a nearby attacker's partner only when the host keeps partners apart", () => {
+  it("splits a nearby attacker's mark into its partners only when the host keeps partners apart", () => {
     const commanders = jest.spyOn(seatCommander, "useSeatCommanders").mockReturnValue([
       { name: "Tymna", power: 2 },
       { name: "Kraum", power: 4 },
@@ -596,12 +571,12 @@ describe("ConnectedBoardScreen", () => {
     }
     try {
       render(themed(<NearbyBoard partners={false} />))
-      fireEvent.press(screen.getByTestId("commander-mark-seat-2"))
-      expect(screen.getByTestId("commander-power-seat-2")).toHaveTextContent("2")
-      expect(screen.queryByTestId("commander-sit-seat-2-partner")).toBeNull()
+      fireEvent.press(screen.getByTestId("life-seat-2--1"))
+      expect(screen.getByTestId("commander-mark-seat-1")).toBeTruthy()
+      expect(screen.queryByTestId("commander-mark-seat-1-partner")).toBeNull()
 
       screen.rerender(themed(<NearbyBoard partners />))
-      expect(screen.getByTestId("commander-sit-seat-2-partner")).toHaveTextContent("4Kraum")
+      expect(screen.getByTestId("commander-mark-seat-1-partner-name")).toHaveTextContent("Kraum")
     } finally {
       commanders.mockRestore()
     }

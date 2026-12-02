@@ -2,13 +2,12 @@ import { AccessibilityInfo, Dimensions, StyleSheet } from "react-native"
 import { act, fireEvent, render, within } from "@testing-library/react-native"
 import { LinearGradient } from "react-native-svg"
 
-import * as seatCommander from "@/features/decks/seatCommander"
 import { asPlayerId } from "@/features/game/domain"
 import { swapSeats } from "@/features/game/playerLayouts"
 import { playSystemRules, playTableRules } from "@/features/game/playSystems"
 import { createTableActions, type TableRuntime } from "@/features/game/tableRuntime"
 import type { GamePlayer } from "@/features/game/types"
-import { useCommanderAttack } from "@/features/game/useCommanderAttack"
+import { WHO_MS } from "@/features/game/useCommanderWho"
 import { ThemeProvider } from "@/theme/context"
 import { spacing } from "@/theme/spacing"
 
@@ -33,7 +32,6 @@ import {
   getCornerCutout,
   getScreenCornerSquaringStyle,
   PlayerGrid,
-  type PlayerGridProps,
 } from "./PlayerGrid"
 import { EDGE_TAB } from "./playerGridLayout"
 import type { OutState } from "../../convex/lib/outReason"
@@ -53,46 +51,8 @@ function players(count: number) {
 const idleCommanderDamage = {
   incomingFor: () => ({}),
   lethal: 21,
-  attack: {
-    armedPlayerId: null,
-    acted: false,
-    stagedTargets: undefined,
-    against: jest.fn(),
-    dispatch: jest.fn(),
-  },
-  onPressSword: jest.fn(),
   commit: jest.fn(),
 }
-
-function CommanderGrid({
-  singleCommander,
-  onPressSword,
-  ...grid
-}: Omit<PlayerGridProps, "commanderDamage"> & {
-  singleCommander?: boolean
-  onPressSword?: (player: GamePlayer) => void
-}) {
-  const attack = useCommanderAttack(
-    { incoming: () => ({}), commit: () => {} },
-    { seatDeck: () => undefined, singleCommander },
-  )
-  return (
-    <PlayerGrid
-      {...grid}
-      commanderDamage={{
-        incomingFor: () => ({}),
-        lethal: 21,
-        attack,
-        onPressSword:
-          onPressSword ?? ((player) => attack.dispatch({ type: "press", playerId: player.id })),
-        commit: () => {},
-      }}
-    />
-  )
-}
-
-const armFirstSeat = (view: ReturnType<typeof render>) =>
-  act(() => view.UNSAFE_getAllByType(LifeCard)[0].props.commanderDamage.onPressSword())
 
 function tableGrid(table: TableState) {
   const seats = players(2)
@@ -183,30 +143,28 @@ describe("PlayerGrid", () => {
     expect(second.right).toBeGreaterThan(0)
   })
 
-  it("grows a team's attack shadow from its whole zone to cover the whole defending zone", () => {
+  it("wakes the opposing team's heads after a − on a zone and lands the hit on the zone's lead", () => {
     const seats = players(4)
     const ids = seats.map(({ id }) => id)
+    const onChange = jest.fn()
+    const commit = jest.fn()
     const view = render(
       <ThemeProvider>
-        <CommanderGrid
+        <PlayerGrid
           players={seats}
           teams={[ids.slice(0, 2), ids.slice(2)]}
-          onChange={jest.fn()}
+          commanderDamage={{ ...idleCommanderDamage, commit }}
+          onChange={onChange}
         />
       </ThemeProvider>,
     )
-    fireEvent(view.getByTestId("player-grid"), "layout", {
-      nativeEvent: { layout: { width: 400, height: 800, x: 0, y: 0 } },
-    })
     const zone = (seat: number) =>
       view.UNSAFE_getAllByType(LifeCard).find(({ props }) => props.seatNumber === seat)!
-    act(() => zone(3).props.team.heads[1].sword.onPress())
-    expect(zone(1).props.commanderDamage.reach).toEqual({
-      x: 200,
-      y: 0,
-      card: { width: 200, height: 800 },
-      distance: 200,
-    })
+    act(() => zone(1).props.onChange(-2))
+    expect(zone(1).props.team.heads[0].commander.who).toBeUndefined()
+    act(() => zone(3).props.team.heads[1].commander.who.onPress(undefined, false))
+    expect(onChange).toHaveBeenLastCalledWith(ids[0], 2)
+    expect(commit).toHaveBeenCalledWith(ids[3], [{ toPlayerId: ids[0], delta: 2 }])
   })
 
   it("fills each team zone with its color and shows its own mark and one pip per opposing team at its stronger commander", () => {
@@ -397,12 +355,6 @@ describe("PlayerGrid", () => {
     fireEvent.press(zone.getByTestId(lifeControlTestId(1, -1)))
     expect(onChange).toHaveBeenLastCalledWith(seats[1].id, expect.anything())
 
-    expect(zone.getByTestId("commander-mark-seat-1").props.accessibilityState).toMatchObject({
-      disabled: true,
-    })
-    expect(zone.getByTestId("commander-mark-seat-2").props.accessibilityState).toMatchObject({
-      disabled: false,
-    })
     expect(zone.queryByTestId("seat-bag-seat-1")).toBeNull()
     expect(zone.getByTestId("seat-bag-seat-2")).toBeTruthy()
   })
@@ -609,95 +561,39 @@ describe("PlayerGrid", () => {
     )
   })
 
-  it("keeps commander callbacks stable across renders while calling the latest handler", () => {
-    const gamePlayers = players(2)
-    const grid = (onPressSword: jest.Mock) => (
-      <ThemeProvider>
-        <CommanderGrid players={gamePlayers} onPressSword={onPressSword} onChange={jest.fn()} />
-      </ThemeProvider>
-    )
-    const first = jest.fn()
-    const latest = jest.fn()
-    const view = render(grid(first))
-    const swordAt = () => view.UNSAFE_getAllByType(LifeCard)[0].props.commanderDamage.onPressSword
-    const initialSword = swordAt()
-
-    view.rerender(grid(latest))
-    expect(swordAt()).toBe(initialSword)
-    act(() => swordAt()())
-    expect(first).not.toHaveBeenCalled()
-    expect(latest).toHaveBeenCalledWith(gamePlayers[0])
-  })
-
-  it("shows each partner's power, and only the first where the game has one commander slot", () => {
-    const partners = jest.spyOn(seatCommander, "useSeatCommanders").mockReturnValue([
-      { name: "Tymna", power: 2 },
-      { name: "Kraum", power: 4 },
-    ])
-    try {
-      const grid = (singleCommander?: boolean) => (
-        <ThemeProvider>
-          <CommanderGrid
-            players={players(2)}
-            singleCommander={singleCommander}
-            onChange={jest.fn()}
-          />
-        </ThemeProvider>
-      )
-      const view = render(grid())
-      armFirstSeat(view)
-      expect(view.getByTestId("commander-power-seat-1")).toHaveTextContent("2")
-      // why: the second partner starts at its printed power but sat out, so a fresh attack lands on one commander.
-      const sitting = view.getByTestId("commander-sit-seat-1-partner")
-      expect(sitting).toHaveTextContent("4Kraum")
-      expect(sitting).toHaveProp("accessibilityState", { checked: false })
-      fireEvent.press(sitting)
-      expect(view.getByTestId("commander-power-seat-1-partner")).toHaveTextContent("4")
-
-      view.rerender(grid(true))
-      expect(view.queryByTestId("commander-power-seat-1-partner")).toBeNull()
-      expect(view.queryByTestId("commander-sit-seat-1-partner")).toBeNull()
-    } finally {
-      partners.mockRestore()
-    }
-  })
-
-  it("gives a seat with no commander a Commander box and a sat-out Partner, and one box where the game has one slot", () => {
-    const grid = (singleCommander?: boolean) => (
-      <ThemeProvider>
-        <CommanderGrid
-          players={players(2)}
-          singleCommander={singleCommander}
-          onChange={jest.fn()}
-        />
-      </ThemeProvider>
-    )
-    const view = render(grid())
-    armFirstSeat(view)
-    expect(view.getByTestId("commander-name-seat-1")).toHaveTextContent("Commander")
-    expect(view.getByTestId("commander-sit-seat-1-partner")).toHaveTextContent("1Partner")
-
-    view.rerender(grid(true))
-    expect(view.queryByTestId("commander-sit-seat-1-partner")).toBeNull()
-  })
-
-  it("lays a hit circle by each defender's disc per hit it took, and no undo before one lands", () => {
+  it("asks whose commander dealt a −, labels it from the tapped mark, and stops asking after a pause", () => {
+    jest.useFakeTimers()
+    const seats = players(3)
+    const ids = seats.map(({ id }) => id)
+    const onChange = jest.fn()
+    const commit = jest.fn()
     const view = render(
       <ThemeProvider>
-        <CommanderGrid players={players(3)} onChange={jest.fn()} />
+        <PlayerGrid
+          players={seats}
+          commanderDamage={{ ...idleCommanderDamage, commit, canAdjust: (id) => id !== ids[2] }}
+          onChange={onChange}
+        />
       </ThemeProvider>,
     )
-    for (const card of view.getAllByTestId(/^life-card-seat-/))
-      fireEvent(card, "layout", { nativeEvent: { layout: { width: 193, height: 420 } } })
-    armFirstSeat(view)
-    expect(view.getByTestId("commander-finish-seat-1")).toBeTruthy()
-    expect(view.queryAllByTestId("commander-hit-coin-seat-2")).toHaveLength(0)
-    expect(view.queryByTestId("commander-undo-seat-2")).toBeNull()
+    const who = (seat: number) => view.UNSAFE_getAllByType(LifeCard)[seat].props.commanderDamage.who
+    try {
+      act(() => view.UNSAFE_getAllByType(LifeCard)[1].props.onChange(-3))
+      expect(onChange).toHaveBeenCalledWith(ids[1], -3)
+      expect(who(1)).toBeUndefined()
+      // why: this device holds the defender, so it may label the hit from any opponent.
+      expect(who(2)).toBeDefined()
+      act(() => who(0).onPress(undefined, false))
+      expect(onChange).toHaveBeenLastCalledWith(ids[1], 3)
+      expect(commit).toHaveBeenCalledWith(ids[0], [{ toPlayerId: ids[1], delta: 3 }])
+      expect(who(0).chosen).toEqual({ commander: undefined })
+      expect(who(2).elsewhere).toBe(true)
 
-    fireEvent.press(view.getByTestId("commander-hit-seat-2"))
-    fireEvent.press(view.getByTestId("commander-hit-seat-2"))
-    expect(view.getAllByTestId("commander-hit-coin-seat-2")).toHaveLength(2)
-    expect(view.queryAllByTestId("commander-hit-coin-seat-3")).toHaveLength(0)
+      act(() => jest.advanceTimersByTime(WHO_MS))
+      expect(who(0)).toBeUndefined()
+    } finally {
+      jest.useRealTimers()
+    }
   })
 
   it.each([-90, 90])(

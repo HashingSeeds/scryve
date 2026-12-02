@@ -1,16 +1,13 @@
-import { memo, useId, type ReactNode, type Ref } from "react"
+import { memo, useId, type ReactNode } from "react"
 import type { StyleProp, ViewStyle } from "react-native"
-import { StyleSheet, View } from "react-native"
-import Animated, { FadeIn, FadeOut } from "react-native-reanimated"
+import { View } from "react-native"
 import Svg, { Circle, Defs, G, LinearGradient, Path, Rect, Stop } from "react-native-svg"
 
 import { relativeLuminance } from "@/utils/colorContrast"
 import { structurallyEqual } from "@/utils/structurallyEqual"
-import { motionDuration, useReducedMotion } from "@/utils/useReducedMotion"
 
-import { COMMANDER_BEATS } from "./commanderBeats"
 import type { LifeCardContentRotation } from "./playerCardTypes"
-import { CheckShape, SWORD_VIEW_BOX, SwordShapes } from "./Sword"
+import { SWORD_VIEW_BOX, SwordShapes } from "./Sword"
 import { shapeForSeat, type PlayerMarkShape } from "../../convex/lib/appearance"
 
 /** why: shapes have different margins inside their 44 unit box, so align drawn edges, not boxes. */
@@ -50,10 +47,6 @@ export interface PlayerMarkProps {
   shape?: PlayerMarkShape
   rotation?: LifeCardContentRotation
   insetSwordColor?: string
-  /** why: an attacker's mark holds the check that ends the attack where its sword was, and shows neither while its blades are away. */
-  insetGlyph?: "sword" | "check" | "none"
-  /** why: blades leave from and come home to the inset, so CommanderFlights measures this box. */
-  insetRef?: Ref<View>
   foil?: boolean
   foilBackdrop?: string
   size?: number
@@ -67,8 +60,6 @@ export const PlayerMark = memo(function PlayerMark({
   shape: chosenShape,
   rotation = 0,
   insetSwordColor,
-  insetGlyph = "sword",
-  insetRef,
   foil = false,
   foilBackdrop,
   size = 44,
@@ -99,18 +90,10 @@ export const PlayerMark = memo(function PlayerMark({
         />
       </Svg>
       {insetSwordColor ? (
-        <View
-          ref={insetRef}
-          collapsable={false}
-          style={insetBox(SWORD_INSET_THAT_FITS_SHAPE[shape], size)}
-        >
-          {insetGlyph === "sword" ? (
-            <InsetSvg testID="player-mark-sword">
-              <SwordShapes color={insetSwordColor} />
-            </InsetSvg>
-          ) : insetGlyph === "check" ? (
-            <InsetCheck color={insetSwordColor} />
-          ) : null}
+        <View style={insetBox(SWORD_INSET_THAT_FITS_SHAPE[shape], size)}>
+          <InsetSvg testID="player-mark-sword">
+            <SwordShapes color={insetSwordColor} />
+          </InsetSvg>
         </View>
       ) : null}
     </View>
@@ -211,23 +194,6 @@ function InsetSvg({ testID, children }: { testID: string; children: ReactNode })
     >
       {children}
     </Svg>
-  )
-}
-
-/** why: the check fades in while the blades fan out over the sword's spot, and fades as they fold back into it after Done; the sword itself swaps under a blade, so it needs no fade. */
-function InsetCheck({ color }: { color: string }) {
-  const { tuck, fan, flood } = COMMANDER_BEATS
-  const fade = motionDuration(useReducedMotion(), fan)
-  return (
-    <Animated.View
-      entering={fade ? FadeIn.delay(tuck).duration(fade) : undefined}
-      exiting={fade ? FadeOut.delay(flood).duration(fade) : undefined}
-      style={StyleSheet.absoluteFill}
-    >
-      <InsetSvg testID="player-mark-check">
-        <CheckShape color={color} />
-      </InsetSvg>
-    </Animated.View>
   )
 }
 

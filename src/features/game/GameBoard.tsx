@@ -32,7 +32,6 @@ import type { DiceTool } from "./dice"
 import { GameBoardStage, type GameBoardStageProps } from "./GameBoardStage"
 import { getPlayerGridLayoutOptions, type PlayerGridLayoutVariant } from "./playerLayouts"
 import type { GamePlayer } from "./types"
-import type { CommanderAttack } from "./useCommanderAttack"
 import { useDice } from "./useDice"
 import type { SystemId } from "../../../convex/lib/systems"
 
@@ -60,7 +59,6 @@ export interface BoardChromeOptions {
   teams?: readonly (readonly string[])[]
   game: BoardPetal | GameSheetOptions
   end: BoardPetal
-  attack: Pick<CommanderAttack, "armedPlayerId">
   onDiceTool?: () => void
   onLog?: () => void
   signal?: GameMenuSignal
@@ -85,7 +83,6 @@ export function useBoardChrome({
   game,
   end,
   teams,
-  attack: { armedPlayerId },
   onDiceTool,
   onLog,
   signal,
@@ -199,11 +196,7 @@ export function useBoardChrome({
     ],
   )
 
-  // why: an open attack ends only at its own check, so the pentagon sits it out rather than pausing it.
-  const attacking = !!armedPlayerId
-  const toggleMenu = useCallback(() => {
-    if (!attacking) setMenuOpen((current) => !current)
-  }, [attacking])
+  const toggleMenu = useCallback(() => setMenuOpen((current) => !current), [])
   const pressStatus = stable("status", () => {
     setMenuOpen(false)
     statusLine?.onPress()
