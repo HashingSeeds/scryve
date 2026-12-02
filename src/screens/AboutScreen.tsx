@@ -15,6 +15,7 @@ import {
   isStoreBuild,
   setBetaUpdates,
 } from "@/features/updates/appUpdate"
+import { openStoreReviewPage, STORE_PAGE } from "@/features/updates/storePage"
 import { translate } from "@/i18n/translate"
 import { analyticsId } from "@/utils/analytics"
 
@@ -103,6 +104,14 @@ export function AboutScreen({
       ) : null}
       {previewError ? (
         <Text text={previewError} size="sm" accessibilityLiveRegion="polite" />
+      ) : null}
+      {STORE_PAGE ? (
+        <ListItem
+          testID="about-rate-button"
+          tx="feedback:rating.rate"
+          rightIcon="caretRight"
+          onPress={openStoreReviewPage}
+        />
       ) : null}
       <View>
         <Text tx="account:legal.heading" preset="subheading" accessibilityRole="header" />

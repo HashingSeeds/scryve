@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react"
+import { useState, type ReactNode } from "react"
 import type { LayoutChangeEvent, TextStyle, ViewStyle } from "react-native"
 import { Pressable, ScrollView, useWindowDimensions, View } from "react-native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
@@ -9,6 +9,7 @@ import { MarkArt } from "@/components/PlayerMark"
 import { Sheet } from "@/components/Sheet"
 import { $sheetScroll, $sheetScrollContent } from "@/components/sheetStyles"
 import { Text } from "@/components/Text"
+import { RatingAskRow } from "@/features/feedback/RatingAsk"
 import { drawsLabel, matchScoreAfter } from "@/features/game/domain"
 import type { LocalGame } from "@/features/game/types"
 import type { TxKeyPath } from "@/i18n"
@@ -18,7 +19,6 @@ import { useAppTheme } from "@/theme/context"
 import { textEnd } from "@/theme/direction"
 import type { ThemedStyle } from "@/theme/types"
 import { captureAnalytics } from "@/utils/analytics"
-import { scheduleStoreReview } from "@/utils/scheduleStoreReview"
 import { canShareImage } from "@/utils/shareImage"
 
 import { RecapCard, RecapShare } from "./GameRecap"
@@ -44,6 +44,7 @@ export function FinishedGameSheet({
   primary,
   secondary,
   children,
+  onRate,
   onExpandedChange,
   onClose,
   onDismissed,
@@ -56,6 +57,7 @@ export function FinishedGameSheet({
   primary: FinishedGameAction
   secondary?: FinishedGameAction
   children?: ReactNode
+  onRate?: () => void
   onExpandedChange: (expanded: boolean) => void
   onClose: () => void
   onDismissed: () => void
@@ -64,7 +66,7 @@ export function FinishedGameSheet({
   const [cardWidth, setCardWidth] = useState(0)
   const { height } = useWindowDimensions()
   const { bottom } = useSafeAreaInsets()
-  const [fixed, setFixed] = useState({ header: 0, extras: 0, actions: 0 })
+  const [fixed, setFixed] = useState({ header: 0, extras: 0, actions: 0, ask: 0 })
   const measure = (part: keyof typeof fixed) => (event: LayoutChangeEvent) => {
     const partHeight = event.nativeEvent.layout.height
     setFixed((current) =>
@@ -78,14 +80,13 @@ export function FinishedGameSheet({
       fixed.header -
       fixed.extras -
       fixed.actions -
+      fixed.ask -
       bottom -
       DRAG_HANDLE -
       5 * theme.spacing.lg,
   )
   const [sharing, setSharing] = useState(false)
   const [shareFailed, setShareFailed] = useState(false)
-  const reviewable = visible && model.status === "finished" && !model.logged
-  useEffect(() => (reviewable ? scheduleStoreReview() : undefined), [reviewable])
   const { heading, meta } = summaryLines(game, model)
 
   return (
@@ -182,6 +183,9 @@ export function FinishedGameSheet({
           onPress={primary.onPress}
         />
       </View>
+      {onRate && model.status === "finished" && !model.logged ? (
+        <RatingAskRow onOpen={onRate} onLayout={measure("ask")} />
+      ) : null}
       {sharing ? (
         <RecapShare
           model={model}
