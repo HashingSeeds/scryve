@@ -5,6 +5,7 @@ import { View } from "react-native"
 import { translate } from "@/i18n/translate"
 import { accessibleForeground } from "@/utils/colorContrast"
 
+import { flingKey, useFlingAnchors } from "./CommanderFling"
 import { WakingMark, type LifeCardWho } from "./CommanderMarks"
 import { contentFrame, CounterChips, DICE_ONLY_SEAT, type SeatTable } from "./CounterChips"
 import type { SeatDiceBag } from "./DiceSeatOverlay"
@@ -22,6 +23,7 @@ import { SeatIdentity, seatIdentityLabel, seatIdentityMetrics } from "./SeatIden
 import { isProMarkShape, type PlayerMarkShape } from "../../convex/lib/appearance"
 
 export interface TeamHead {
+  playerId: string
   seatNumber: number
   name: string
   color: string
@@ -163,6 +165,7 @@ function TeamName({
 }) {
   const identity = seatIdentityLabel(head.seatNumber, head.name)
   const who = head.commander?.who
+  const anchors = useFlingAnchors()
   const seatIdentity = (
     <SeatIdentity
       seatNumber={head.seatNumber}
@@ -184,6 +187,7 @@ function TeamName({
                 dim={!!who?.elsewhere}
                 accessibilityLabel={translate("board:commander.assignFrom", { identity })}
                 ink={accessibleForeground(head.color)}
+                anchor={anchors?.(flingKey.seat(head.playerId))}
                 onPress={() => who?.onPress(undefined, false)}
               >
                 {mark}

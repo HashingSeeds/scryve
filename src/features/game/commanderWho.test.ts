@@ -58,6 +58,15 @@ describe("reduceWho", () => {
     expect(board.total(ada, grace)).toBe(5)
   })
 
+  it("takes a + back off this hit only, leaving earlier commander damage", () => {
+    const board = table()
+    board.run(...minus(grace, 10), mark(ada), ...minus(katherine), ...minus(grace, 3), mark(ada))
+    expect(board.total(ada, grace)).toBe(13)
+    board.run({ type: "life", to: grace, life: grace, delta: 5 })
+    expect(board.total(ada, grace)).toBe(10)
+    expect(board.life(grace)).toBe(32)
+  })
+
   it("moves the hit to another attacker", () => {
     const board = table()
     board.run(...minus(grace, 3), mark(ada), mark(katherine))

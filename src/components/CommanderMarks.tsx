@@ -99,7 +99,13 @@ export function CommanderMarks({
               identity: name ?? playerName,
             })}
             ink={ink}
-            anchor={playerId ? anchors?.(flingKey.mark(playerId, !!commander)) : undefined}
+            anchor={
+              playerId && anchors
+                ? split
+                  ? anchors(flingKey.mark(playerId, !!commander))
+                  : anchors(flingKey.seat(playerId))
+                : undefined
+            }
             onPress={() => who?.onPress(commander, cycles)}
           >
             <PlayerMark

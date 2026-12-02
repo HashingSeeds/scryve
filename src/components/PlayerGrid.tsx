@@ -32,7 +32,7 @@ import { useTopEdgeBand } from "@/utils/useTopEdgeBand"
 
 import { useBoardCornerRadii } from "./boardCorners"
 import { commanderBoardSeats } from "./commanderDamageLayout"
-import { CommanderFling, flingKey } from "./CommanderFling"
+import { CommanderFling } from "./CommanderFling"
 import type { LifeCardWho } from "./CommanderMarks"
 import { CommanderTable } from "./CommanderTable"
 import type { TablePoint } from "./commanderTableLayout"
@@ -765,6 +765,7 @@ export function PlayerGrid({
       const ownership = seatOwnership(player, { isPlayerOwned, isPlayerDisabled, disabled })
       const bag = ownership === "unowned" || playerDisabled ? undefined : dice?.bag
       return {
+        playerId: player.id,
         seatNumber: index + 1,
         name: player.name,
         color: teamColor(lead),
@@ -852,8 +853,9 @@ export function PlayerGrid({
       <CommanderFling
         flight={
           asking?.label && {
-            from: flingKey.mark(asking.label.from, !!asking.label.commander),
-            to: flingKey.cell(asking.to, asking.label.from),
+            attacker: asking.label.from,
+            partner: !!asking.label.commander,
+            defender: asking.to,
           }
         }
       >

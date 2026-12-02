@@ -329,7 +329,8 @@ export const LifeCard = memo(function LifeCard({
   const commanderStripShown = commanderSeat && !tableSheetOpen && !diceCovers
   // why: a commander seat stacks its sword mark above its life and its grid below, centered, so the corners by − and + stay clear. A team zone keeps its heads' marks in its corners.
   const headMark = commanderSeat && !team
-  const deckCommanders = useSeatCommanders(commanderDamage?.who ? commanderDamage.deck : undefined)
+  // why: read before the mark wakes, so a partner deck's marks don't change shape mid-tap.
+  const deckCommanders = useSeatCommanders(commanderDamage?.deck)
   // why: a seat someone else holds keeps its own bag on its own device.
   const seatBag = ownership === "unowned" || frozen ? undefined : dice?.bag
   const zoneRun = sidewaysContent ? cardSize.height : cardSize.width
@@ -659,7 +660,7 @@ export const LifeCard = memo(function LifeCard({
           style={[themed($eliminated), locked && $lockedOverlay]}
         />
       ) : null}
-      {/* why: the − and + fade out as commander mode or a sheet takes the card and back in after, but not when the board first draws. */}
+      {/* why: the − and + fade out as a sheet takes the card and back in after, but not when the board first draws. */}
       <LayoutAnimationConfig skipEntering>
         {lifeControlsShown ? (
           <Animated.View

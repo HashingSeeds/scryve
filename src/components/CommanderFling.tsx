@@ -3,7 +3,6 @@ import {
   useCallback,
   useContext,
   useEffect,
-  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -31,20 +30,22 @@ export function useFlingAnchors() {
   return useContext(FlingContext)
 }
 
+/** why: a seat with one mark answers for either commander, so a flight looks for the split mark first and then the seat's one mark. */
 export const flingKey = {
   mark: (playerId: string, partner: boolean) => `mark:${playerId}:${partner ? 1 : 0}`,
+  seat: (playerId: string) => `mark:${playerId}`,
   cell: (defenderId: string, attackerId: string) => `cell:${defenderId}:${attackerId}`,
 }
 
 const FLIGHT_MS = 420
 const SWORD_SIZE = 26
 
-/** why: when a − is labeled, a sword flies from the attacker's mark to the cell on the defender's grid that now counts it, so the hit lands where the eye is. `flight` names the two anchors; a new pair starts a new flight. */
+/** why: when a − is labeled, a sword flies from the attacker's mark to the cell on the defender's grid that now counts it, so the hit lands where the eye is. A new label starts a new flight. */
 export function CommanderFling({
   flight,
   children,
 }: {
-  flight?: { from: string; to: string }
+  flight?: { attacker: string; partner: boolean; defender: string }
   children: ReactNode
 }) {
   const nodes = useRef(new Map<string, View>())
@@ -63,10 +64,11 @@ export function CommanderFling({
   const reducedMotion = useReducedMotion()
   const [blade, setBlade] = useState<{ from: Point; to: Point; id: number }>()
   const launched = useRef(0)
-  const from = flight?.from
-  const to = flight?.to
+  const from = flight && flingKey.mark(flight.attacker, flight.partner)
+  const seat = flight && flingKey.seat(flight.attacker)
+  const to = flight && flingKey.cell(flight.defender, flight.attacker)
   useEffect(() => {
-    const start = from && nodes.current.get(from)
+    const start = from && seat && (nodes.current.get(from) ?? nodes.current.get(seat))
     const end = to && nodes.current.get(to)
     const frame = overlay.current
     if (!start || !end || !frame || reducedMotion !== false) return
@@ -79,36 +81,42 @@ export function CommanderFling({
         to: { x: b.x - origin.x, y: b.y - origin.y },
       })
     })
-  }, [from, to, reducedMotion])
-  const value = useMemo(() => anchor, [anchor])
+  }, [from, seat, to, reducedMotion])
+  const landed = useCallback(
+    (id: number) => setBlade((shown) => (shown?.id === id ? undefined : shown)),
+    [],
+  )
   return (
-    <FlingContext.Provider value={value}>
+    <FlingContext.Provider value={anchor}>
       {children}
       <View ref={overlay} pointerEvents="none" style={StyleSheet.absoluteFill}>
-        {blade ? (
-          <Blade
-            key={blade.id}
-            from={blade.from}
-            to={blade.to}
-            onDone={() => setBlade((shown) => (shown?.id === blade.id ? undefined : shown))}
-          />
-        ) : null}
+        {blade ? <Blade key={blade.id} {...blade} onDone={landed} /> : null}
       </View>
     </FlingContext.Provider>
   )
 }
 
-function Blade({ from, to, onDone }: { from: Point; to: Point; onDone: () => void }) {
+function Blade({
+  id,
+  from,
+  to,
+  onDone,
+}: {
+  id: number
+  from: Point
+  to: Point
+  onDone: (id: number) => void
+}) {
   const progress = useSharedValue(0)
   useEffect(() => {
     progress.value = withTiming(
       1,
       { duration: FLIGHT_MS, easing: Easing.inOut(Easing.cubic) },
       (finished) => {
-        if (finished) runOnJS(onDone)()
+        if (finished) runOnJS(onDone)(id)
       },
     )
-  }, [onDone, progress])
+  }, [id, onDone, progress])
   // why: the sword points where it flies, tip first.
   const angle = (Math.atan2(to.y - from.y, to.x - from.x) * 180) / Math.PI + 90
   const style = useAnimatedStyle(() => ({

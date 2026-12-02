@@ -38,14 +38,25 @@ export function reduceWho(
         writes: [{ kind: "life", playerId: life, delta }],
       }
     const amount = who.amount - delta
-    const write: WhoWrite = who.label
-      ? {
+    if (!who.label)
+      return {
+        who: amount > 0 ? { ...who, amount } : undefined,
+        writes: [{ kind: "life", playerId: life, delta }],
+      }
+    // why: a + takes back at most this hit's commander damage; the rest is plain life, so damage from before it stays.
+    const viaCommander = delta > 0 ? Math.min(delta, who.amount) : delta
+    const rest = delta - viaCommander
+    return {
+      who: amount > 0 ? { ...who, amount } : undefined,
+      writes: [
+        {
           kind: "commander",
           from: who.label.from,
-          changes: [hit(to, who.label.commander, -delta)],
-        }
-      : { kind: "life", playerId: life, delta }
-    return { who: amount > 0 ? { ...who, amount } : undefined, writes: [write] }
+          changes: [hit(to, who.label.commander, -viaCommander)],
+        },
+        ...(rest > 0 ? [{ kind: "life" as const, playerId: life, delta: rest }] : []),
+      ],
+    }
   }
   if (!who || action.from === who.to) return { who, writes: [] }
   const { from, commander, cycles } = action
