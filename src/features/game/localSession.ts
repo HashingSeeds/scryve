@@ -229,7 +229,8 @@ export function finishGame(
     repository.forgetDiscarded()
     repository.archiveGame(settled, endSource, ownerId)
   } catch (error) {
-    if (capped) repository.savePendingMatchEnd(undefined)
+    if (capped && repository.loadActiveGame()?.id === game.id)
+      repository.savePendingMatchEnd(undefined)
     throw error
   }
   return settled

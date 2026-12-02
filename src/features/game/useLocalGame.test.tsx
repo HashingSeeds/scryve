@@ -511,13 +511,26 @@ describe("useLocalGame Finish at a match's game cap", () => {
 
   it("leaves no wait for the match result when the game can't be filed", () => {
     const { storage, repository, initial, result } = cappedBoard()
-    jest.spyOn(repository, "archiveGame").mockImplementation(() => {
-      throw new Error("quota")
+    const set = storage.set.bind(storage)
+    jest.spyOn(storage, "set").mockImplementation((key, value) => {
+      if (key === LOCAL_KEYS.historyIndex) throw new Error("quota")
+      set(key, value)
     })
 
     expect(() => act(() => result.current.end({ kind: "draw" }))).toThrow("quota")
     expect(repository.loadActiveGame()).toMatchObject({ id: initial.id, status: "active" })
     expect(storage.getString(LOCAL_KEYS.pendingMatchEnd)).toBeUndefined()
+  })
+
+  it("keeps the wait for the match result when a step after filing the game throws", () => {
+    const { storage, repository, initial, result } = cappedBoard()
+    repository.onGameFinished(() => {
+      throw new Error("listener")
+    })
+
+    expect(() => act(() => result.current.end({ kind: "draw" }))).toThrow("listener")
+    expect(repository.loadHistoryDetail(initial.id)?.game.status).toBe("finished")
+    expect(storage.getString(LOCAL_KEYS.pendingMatchEnd)).toBe(initial.match!.id)
   })
 })
 
