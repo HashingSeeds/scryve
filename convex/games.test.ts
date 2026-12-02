@@ -1667,16 +1667,47 @@ describe("connected commander damage claims", () => {
     expect(projection.commanderDamage?.totals[0]).toMatchObject({ total: 18 })
   })
 
-  it("rejects non-owners and non-Commander games", async () => {
+  it("lets the defender record a hit from an opponent's commander", async () => {
     const t = makeConvexTest()
     const game = await activeGame(t)
+    await game.joiner.mutation(
+      api.games.submitCommanderDamage,
+      commanderArgs(
+        game.publicId,
+        game.hostPlayerId,
+        game.joinerPlayerId,
+        "commander-claim-0004",
+        3,
+        "device-joiner-001",
+      ),
+    )
+    const projection = await game.host.query(api.games.lobbyProjection, {
+      publicId: game.publicId,
+    })
+    expect(projection.players[1]).toMatchObject({ currentLife: 37 })
+    expect(projection.commanderDamage?.totals[0]).toMatchObject({ total: 3 })
+  })
+
+  it("rejects seats that neither deal nor take the hit, and non-Commander games", async () => {
+    const t = makeConvexTest()
+    const { host: lobbyHost, created: threeSeats } = await lobby(t, { playerCount: 3 })
+    const bystander = await signedIn(t, "bystander-joiner", "Bystander")
+    for (const [joiner, name] of [
+      [await signedIn(t, "defender-joiner", "Defender"), "Defender"],
+      [bystander, "Bystander"],
+    ] as const)
+      await joiner.mutation(api.games.claimSeat, { token, displayName: name, color: "#2563EB" })
+    await lobbyHost.mutation(api.games.startGame, { publicId: threeSeats.publicId })
+    const seats = (
+      await lobbyHost.query(api.games.lobbyProjection, { publicId: threeSeats.publicId })
+    ).players
     await expect(
-      game.joiner.mutation(
+      bystander.mutation(
         api.games.submitCommanderDamage,
         commanderArgs(
-          game.publicId,
-          game.hostPlayerId,
-          game.joinerPlayerId,
+          threeSeats.publicId,
+          seats[0].playerId,
+          seats[1].playerId,
           "commander-claim-0005",
           1,
           "device-joiner-001",
@@ -1750,20 +1781,6 @@ describe("connected commander damage claims", () => {
     })
     expect(projection.players.map((player) => player.currentLife)).toEqual([40, 35])
     expect(projection.commanderDamage?.totals).toMatchObject([{ total: 5 }])
-
-    await expect(
-      game.joiner.mutation(
-        api.games.submitCommanderDamage,
-        commanderArgs(
-          game.publicId,
-          game.hostPlayerId,
-          game.joinerPlayerId,
-          "commander-queued-0004",
-          1,
-          "device-joiner-001",
-        ),
-      ),
-    ).rejects.toMatchObject({ data: { code: "seat_owner_required" } })
   })
 
   it("declines totals above 999 and refuses a decline id another event already uses", async () => {
