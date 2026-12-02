@@ -509,7 +509,7 @@ export default {
     nameLabel: "내 이름",
     namePlaceholder: "참가자에게 표시됩니다",
     empty: "이 네트워크에는 아직 게임이 없습니다.",
-    inviteNote: "게스트가 참가하려면 내 Wi-Fi에 연결되어 있어야 합니다.",
+    inviteNote: "게스트는 호스트와 같은 Wi-Fi에 연결되어 있어야 합니다.",
     notFound:
       "게임을 찾을 수 없습니다. 호스트와 같은 Wi-Fi에 연결되어 있는지 확인하세요. 게스트 Wi-Fi와 공용 Wi-Fi는 연결을 차단하는 경우가 많습니다.",
     join: "{{name}} 참가",

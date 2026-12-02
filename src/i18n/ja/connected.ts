@@ -514,7 +514,7 @@ export default {
     nameLabel: "自分の名前",
     namePlaceholder: "全員に表示されます",
     empty: "このネットワークにはまだゲームがありません。",
-    inviteNote: "ゲストが参加するには、同じWi-Fiに接続している必要があります。",
+    inviteNote: "ゲストはホストと同じWi-Fiに接続している必要があります。",
     notFound:
       "ゲームが見つかりません。ホストと同じWi-Fiに接続しているか確認してください。ゲスト用や公共のWi-Fiでは接続が遮断されることがよくあります。",
     join: "{{name}}に参加",

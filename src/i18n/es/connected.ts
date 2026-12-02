@@ -550,7 +550,7 @@ export default {
     nameLabel: "Tu nombre",
     namePlaceholder: "Se mostrará a la mesa",
     empty: "Aún no hay partidas en esta red.",
-    inviteNote: "Las personas invitadas deben estar en tu misma red Wi-Fi para unirse.",
+    inviteNote: "Las personas invitadas deben estar en la misma red Wi-Fi que el anfitrión.",
     notFound:
       "No se encontraron partidas. Comprueba que estés en la misma red Wi-Fi que el anfitrión. Las redes Wi-Fi de invitados y las públicas suelen bloquearlo.",
     join: "Unirse a {{name}}",

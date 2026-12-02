@@ -558,7 +558,7 @@ export default {
     nameLabel: "Votre nom",
     namePlaceholder: "Affiché à la table",
     empty: "Aucune partie sur ce réseau pour le moment.",
-    inviteNote: "Les invités doivent être sur votre Wi-Fi pour rejoindre la partie.",
+    inviteNote: "Les invités doivent être sur le même Wi-Fi que l’hôte.",
     notFound:
       "Aucune partie trouvée. Vérifiez que vous êtes sur le même Wi-Fi que l’hôte. Les Wi-Fi invités et publics bloquent souvent cette fonction.",
     join: "Rejoindre {{name}}",

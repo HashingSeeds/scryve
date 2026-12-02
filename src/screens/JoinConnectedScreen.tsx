@@ -159,7 +159,7 @@ export function JoinConnectedScreen({
         maxSeats: MAX_PLAYERS,
         deviceId,
       })
-      // why: a nearby code reaches this lookup only when discovery didn't find the host, which almost always means another Wi-Fi.
+      // why: nearby and online codes share one shape, so a code no online game has may be a nearby game on another Wi-Fi.
       if ("invalid" in lookup)
         throw new Error(
           translate(

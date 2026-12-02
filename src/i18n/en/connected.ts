@@ -639,8 +639,8 @@ const connected = {
     nameLabel: "Your name",
     namePlaceholder: "Shown to the table",
     empty: "No games on this network yet.",
-    // Under the host's invite QR and code in a nearby lobby.
-    inviteNote: "Guests must be on your Wi-Fi to join.",
+    // Under a nearby lobby's invite QR and code, shown to the host and to guests who pass the invite on.
+    inviteNote: "Guests must be on the same Wi-Fi as the host.",
     notFound:
       "No games found. Check that you're on the same Wi-Fi as the host. Guest and public Wi-Fi often block this.",
     join: "Join {{name}}",
