@@ -58,6 +58,6 @@ export default {
       privacy: "Política de privacidad: {{url}}",
     },
     whatsNew:
-      "• Compra Pro en tu teléfono sin iniciar sesión antes.\n• Pro sigue desbloqueado aunque se corte la conexión.\n• Las esquinas del tablero se adaptan a la pantalla redondeada de tu teléfono.\n• Los avisos de permisos aparecen en tu idioma.\n• Búsqueda de reglas más rápida.\n\nY muchas correcciones más.",
+      "• Termina una partida local para ver su resumen y elegir qué jugar después.\n• Vuelve a un cambio anterior en el registro de una partida local.\n• Registra partidas jugadas fuera de la app y comparte resúmenes.\n• ¿Eres anfitrión de una partida en la nube? Comparte un enlace de Watch para mostrarla en vivo en un navegador.\n\nAdemás, muchas correcciones.",
   },
 } satisfies LocaleNamespace

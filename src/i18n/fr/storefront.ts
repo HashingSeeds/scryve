@@ -58,6 +58,6 @@ export default {
       privacy: "Politique de confidentialité : {{url}}",
     },
     whatsNew:
-      "• Achetez Pro sur votre téléphone sans vous connecter au préalable.\n• Pro reste déverrouillé quand votre connexion s’interrompt.\n• Les coins du plateau suivent l’arrondi de l’écran de votre téléphone.\n• Les demandes d’autorisation s’affichent dans votre langue.\n• Recherche des règles plus rapide.\n\nEt de nombreuses corrections.",
+      "• Terminez une partie locale pour voir son résumé et choisir la suite.\n• Revenez à une entrée précédente du journal d’une partie locale.\n• Enregistrez les parties jouées hors de l’application et partagez des récapitulatifs.\n• Vous hébergez une partie dans le cloud ? Partagez un lien Watch pour l’afficher en direct dans un navigateur.\n\nEt de nombreuses corrections.",
   },
 } satisfies LocaleNamespace
