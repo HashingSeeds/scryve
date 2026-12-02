@@ -217,7 +217,8 @@ export function finishGame(
   )
   if (ended.status === "active") return ended
   // why: at a match's game cap no board follows, so the wait for the match result is written before the game is filed. A refused write leaves the game in play, never filed with nothing waiting for its match, and a retry writes it again.
-  if (ended.match && !boardAfterEnd(ended)) repository.savePendingMatchEnd(ended.match.id)
+  if (localGamePhase(ended) === "awaitingMatchResult")
+    repository.savePendingMatchEnd(ended.match?.id)
   // why: a retry after a failed later step gets the finished game back unchanged, and archiving it again would requeue its publish.
   if (ended === game) return ended
   // why: ending closes the first-player offer like any board action, so the finished board never shows the picker.
