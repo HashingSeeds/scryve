@@ -85,7 +85,7 @@ Game sheet's Join, Host and setup controls (#1191, #1207):
 | Poison | 4 | 4 | 4 | dice bag |
 | LifeLog | 3 | 3 | 3 | menu, Log |
 | NewGame2p | 5 | 6 | 4 | menu, Game, then 2 players and 20 life start it |
-| Nearby | 4 | 6 | 5 | menu, search field, "nearby", Host, Nearby |
+| Nearby | 4 | 6 | 5 | menu, search field, "nearby", Host, Nearby, Host lobby |
 | Rename | 5 | 15 | 15 | seat name, field, 8 deletes, 4 keys, Done |
 
 Agent-device's replay calls a turned seat panel's controls not visible, so those flows tap them by
