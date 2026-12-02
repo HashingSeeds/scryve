@@ -1,14 +1,6 @@
 import { type ComponentRef, useDeferredValue, useEffect, useMemo, useRef, useState } from "react"
 import type { TextStyle, ViewStyle } from "react-native"
-import {
-  Keyboard,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  useWindowDimensions,
-  View,
-} from "react-native"
+import { Keyboard, Platform, Pressable, ScrollView, useWindowDimensions, View } from "react-native"
 import { useKeyboardState } from "react-native-keyboard-controller"
 import Animated, { FadeIn, FadeOut, ReduceMotion } from "react-native-reanimated"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
@@ -227,13 +219,13 @@ export function BoardSearch({
             pointerEvents="none"
             entering={animateFully ? DIM_ENTERING : undefined}
             exiting={animateFully ? DIM_EXITING : undefined}
-            style={themed($dim)}
+            style={[themed($dim), { height }]}
           />
           <Pressable
             testID="board-search-dim"
             accessibilityRole="button"
             accessibilityLabel={translate("common:cancel")}
-            style={$dimTarget}
+            style={[$dimTarget, { height }]}
             onPress={cancel}
             {...KEEP_FOCUS}
           />
@@ -553,8 +545,8 @@ function useDeckNames(mine: MyDecks): string[] {
   )
 }
 
-// why: under the panel (zIndex 50) and over the game menu's petals (zIndex 30).
-const $dimTarget: ViewStyle = { ...StyleSheet.absoluteFill, zIndex: 40 }
+// why: under the panel (zIndex 50) and over the game menu's petals (zIndex 30). Window-tall, not stage-tall: the keyboard shrinks the screen but the board stays window-sized behind the translucent keyboard, so a stage-sized dim stopped at the keyboard's top.
+const $dimTarget: ViewStyle = { position: "absolute", top: 0, start: 0, end: 0, zIndex: 40 }
 const $dim: ThemedStyle<ViewStyle> = ({ colors }) => ({
   ...$dimTarget,
   backgroundColor: colors.gameMenu.backdrop,
