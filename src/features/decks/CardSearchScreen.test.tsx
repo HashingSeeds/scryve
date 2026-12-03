@@ -284,6 +284,43 @@ it("searches within the commander's colors until the player clears them", async 
   })
 })
 
+it("keeps the deck's format and commander color-identity filter when clearing search", async () => {
+  jest.useFakeTimers()
+  saveCardDetails({ talrand: { ...eligible, colorIdentity: "UR" } })
+  mockAction.mockResolvedValue([])
+  const view = render(
+    <ThemeProvider initialContext="dark">
+      <CardSearchScreen
+        game="mtg"
+        format="commander"
+        initialSection="main"
+        commanderCards={[{ ...deck[0], section: "commander" }, deck[1]]}
+        onAdd={jest.fn()}
+        onClose={jest.fn()}
+      />
+    </ThemeProvider>,
+  )
+  expect(barText(view)).toBe("f:commander id<=ur ")
+  expect(view.queryByTestId("card-search-input-clear")).toBeNull()
+  fireEvent.changeText(view.getByTestId("card-search-input"), "f:commander id<=ur bolt")
+  expect(view.getByTestId("card-search-input-clear")).toBeTruthy()
+  fireEvent.press(view.getByTestId("card-search-input-clear"))
+  expect(barText(view)).toBe("f:commander id<=ur ")
+  expect(view.queryByTestId("card-search-input-clear")).toBeNull()
+})
+
+it("keeps the format filter when clearing commander chooser search", async () => {
+  jest.useFakeTimers()
+  mockAction.mockResolvedValue([])
+  const view = chooser()
+  expect(barText(view)).toBe("f:commander ")
+  expect(view.queryByTestId("card-search-input-clear")).toBeNull()
+  fireEvent.changeText(view.getByTestId("card-search-input"), "f:commander baral")
+  fireEvent.press(view.getByTestId("card-search-input-clear"))
+  expect(barText(view)).toBe("f:commander ")
+  expect(view.queryByTestId("card-search-input-clear")).toBeNull()
+})
+
 it("filters cached cards by color identity offline", async () => {
   mockConnection.isWebSocketConnected = false
   saveCardDetails({

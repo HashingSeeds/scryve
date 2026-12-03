@@ -384,15 +384,25 @@ export function CardSearch({
         : [],
   }))
   const [colorMatchPick, setColorMatchPick] = useState(startingFilters.colorMatch)
-  const [query, setQuery] = useState(() =>
+  const [startingQuery] = useState(() =>
     source
+      ? formatCardQuery(
+          source,
+          { rest: "", filters: startingPicked, colors: startingFilters.colors },
+          startingFilters.colorMatch,
+          cardFilters,
+        )
+      : "",
+  )
+  const [query, setQuery] = useState(() =>
+    source && initialQuery
       ? formatCardQuery(
           source,
           { rest: initialQuery, filters: startingPicked, colors: startingFilters.colors },
           startingFilters.colorMatch,
           cardFilters,
         )
-      : initialQuery,
+      : startingQuery || initialQuery,
   )
   const parsed = useMemo<CardQuery>(
     () =>
@@ -1181,6 +1191,12 @@ export function CardSearch({
         ? translate("decks:cardSearch.showCard", { card: card.name })
         : undefined
 
+  function clearQuery() {
+    setColorMatchPick(startingFilters.colorMatch)
+    setQuery(startingQuery)
+    setBar(({ build }) => ({ build: build + 1, focused: true }))
+  }
+
   const queryField = (
     <TextField
       key={bar.build}
@@ -1197,7 +1213,7 @@ export function CardSearch({
       multiline
       submitBehavior="blurAndSubmit"
       onChangeText={(value) => setQuery(value.replace(/\n/g, " "))}
-      clearable={() => setBar(({ build }) => ({ build: build + 1, focused: true }))}
+      clearable={query.trim() !== startingQuery.trim() ? clearQuery : false}
       inputWrapperStyle={$queryWrapper}
       style={$queryInput}
       textAlignVertical="center"
