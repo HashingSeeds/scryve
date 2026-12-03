@@ -1736,6 +1736,7 @@ const NO_SEAT_DECK = {
   deckFingerprint: undefined,
   deckLabel: undefined,
   startingLife: undefined,
+  deckPartners: undefined,
 }
 
 export const selectForSeat = mutation({

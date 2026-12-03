@@ -57,16 +57,19 @@ export async function deckHasPartners(
         ).filter((card) => (card.section ?? card.board) === "commander")
   if (commanders.length !== 2) return false
   for (const card of commanders) {
-    const ref = card.scryfallId
-      ? await ctx.db
-          .query("cardReferences")
-          .withIndex("by_scryfall_id", (query) => query.eq("scryfallId", card.scryfallId!))
-          .first()
-      : await ctx.db
-          .query("cardReferences")
-          .withIndex("by_name", (query) => query.eq("name", card.name))
-          .first()
-    if (/\bBackground\b/.test(ref?.typeLine ?? "")) return false
+    const ref =
+      (card.scryfallId
+        ? await ctx.db
+            .query("cardReferences")
+            .withIndex("by_scryfall_id", (query) => query.eq("scryfallId", card.scryfallId!))
+            .first()
+        : null) ??
+      (await ctx.db
+        .query("cardReferences")
+        .withIndex("by_name", (query) => query.eq("name", card.name))
+        .first())
+    // why: without a known typeLine we could lock a Choose-a-Background deck into two marks, so require resolved non-Background types.
+    if (!ref?.typeLine || /\bBackground\b/.test(ref.typeLine)) return false
   }
   return true
 }
