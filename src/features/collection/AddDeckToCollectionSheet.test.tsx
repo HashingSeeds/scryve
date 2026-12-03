@@ -1,4 +1,4 @@
-import { act, fireEvent, render, waitFor } from "@testing-library/react-native"
+import { act, fireEvent, render } from "@testing-library/react-native"
 
 import { catalogDb } from "@/storage/catalogDb"
 import { localCardDb } from "@/storage/localDb"
@@ -12,6 +12,7 @@ import {
   createBinder,
   deckPlace,
   listCollectionEntries,
+  removeCollectionEntry,
 } from "./collectionStore"
 import { computeDeckOwnership } from "./deckOwnership"
 
@@ -233,18 +234,107 @@ describe("AddDeckToCollectionSheet", () => {
     expect(onAdded).not.toHaveBeenCalled()
   })
 
-  it("syncs catalog printings before confirming on a fresh install and falls back offline", async () => {
-    catalogDb.clearAll()
+  it("keeps mode choices visible when a fully owned deck loses a copy, switches to Missing only, then regains it", () => {
+    const entry = addCollectionCard({
+      game: "mtg",
+      cardId: "ora-sol",
+      printingId: "cmm-410",
+      name: "Sol Ring",
+      setCode: "cmm",
+      collectorNumber: "410",
+      quantity: 1,
+    })
+    addCollectionCard({
+      game: "mtg",
+      cardId: "ora-forest",
+      printingId: "fdn-281",
+      name: "Forest",
+      setCode: "fdn",
+      collectorNumber: "281",
+      quantity: 3,
+    })
+
+    const onAdded = jest.fn()
+    const view = render(
+      <ThemeProvider initialContext="dark">
+        <AddDeckToCollectionSheet
+          visible
+          deck={{ deckKey: "precon-s9", name: "Flip Deck", game: "mtg" }}
+          cards={[solRing, forest]}
+          onAdded={onAdded}
+          onClose={jest.fn()}
+        />
+      </ThemeProvider>,
+    )
+
+    expect(view.queryByTestId("deck-add-collection-mode-missing")).toBeNull()
+
+    act(() => {
+      removeCollectionEntry(entry.id)
+    })
+    fireEvent.press(view.getByTestId("deck-add-collection-mode-missing"))
+
+    act(() => {
+      addCollectionCard({
+        game: "mtg",
+        cardId: "ora-sol",
+        printingId: "cmm-410",
+        name: "Sol Ring",
+        setCode: "cmm",
+        collectorNumber: "410",
+        quantity: 1,
+      })
+    })
+
+    expect(view.getByTestId("deck-add-collection-mode-missing")).toBeSelected()
+    expect(view.getByTestId("deck-add-collection-confirm")).toBeDisabled()
+
+    fireEvent.press(view.getByTestId("deck-add-collection-mode-all"))
+    expect(view.getByTestId("deck-add-collection-confirm")).toBeEnabled()
+    fireEvent.press(view.getByTestId("deck-add-collection-confirm"))
+    expect(onAdded).toHaveBeenCalledWith(4)
+  })
+
+  it("waits for in-flight printings without waiting on prices, and falls back if printings stall", () => {
+    jest.useFakeTimers()
     const foilCommander = {
       name: "Kotis, Sibsig Champion",
       quantity: 1,
       oracleId: "ora-kotis",
       scryfallId: "tdc-5",
     }
-    const syncSpy = jest.spyOn(catalogSync, "ensureCatalogSynced").mockImplementation(async () => {
+    let syncState = { supported: true, syncing: true, printingsSyncing: true, version: 1 }
+    const syncSpy = jest.spyOn(catalogSync, "useCatalogSync").mockImplementation(() => syncState)
+
+    try {
+      const onAdded = jest.fn()
+      const view = render(
+        <ThemeProvider initialContext="dark">
+          <AddDeckToCollectionSheet
+            visible
+            deck={{ deckKey: "precon-fresh", name: "Sultai Arisen", game: "mtg" }}
+            cards={[solRing, foilCommander]}
+            onAdded={onAdded}
+            onClose={jest.fn()}
+          />
+        </ThemeProvider>,
+      )
+
+      expect(view.getByTestId("deck-add-collection-confirm")).toBeDisabled()
+
       catalogDb.replacePrintings(
         "mtg",
         [
+          {
+            game: "mtg",
+            printingId: "cmm-410",
+            cardId: "ora-sol",
+            name: "Sol Ring",
+            nameNormalized: "sol ring",
+            setCode: "cmm",
+            collectorNumber: "410",
+            finishes: ["nonfoil"],
+          },
           {
             game: "mtg",
             printingId: "tdc-5",
@@ -256,59 +346,64 @@ describe("AddDeckToCollectionSheet", () => {
             finishes: ["foil"],
           },
         ],
-        "fresh",
+        "v2",
       )
-      return { printingsUpdated: true, pricesUpdated: false }
-    })
-
-    try {
-      const onAdded = jest.fn()
-      const view = render(
+      syncState = { supported: true, syncing: true, printingsSyncing: false, version: 2 }
+      view.rerender(
         <ThemeProvider initialContext="dark">
           <AddDeckToCollectionSheet
             visible
             deck={{ deckKey: "precon-fresh", name: "Sultai Arisen", game: "mtg" }}
-            cards={[foilCommander]}
+            cards={[solRing, foilCommander]}
             onAdded={onAdded}
             onClose={jest.fn()}
           />
         </ThemeProvider>,
       )
 
+      expect(view.getByTestId("deck-add-collection-confirm")).toBeEnabled()
       fireEvent.press(view.getByTestId("deck-add-collection-confirm"))
-      await waitFor(() => expect(onAdded).toHaveBeenCalledWith(1))
-      expect(listCollectionEntries({ binderId: "precon-fresh" })).toEqual([
-        expect.objectContaining({
-          printingId: "tdc-5",
-          setCode: "tdc",
-          collectorNumber: "5",
-          finish: "foil",
-        }),
-      ])
+      expect(onAdded).toHaveBeenCalledWith(2)
+      expect(listCollectionEntries({ binderId: "precon-fresh" })).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            printingId: "tdc-5",
+            setCode: "tdc",
+            collectorNumber: "5",
+            finish: "foil",
+          }),
+        ]),
+      )
 
       localCardDb.clearAll()
       catalogDb.clearAll()
-      syncSpy.mockRejectedValueOnce(new Error("offline"))
-      const onOfflineAdded = jest.fn()
-      const offlineView = render(
+      syncState = { supported: true, syncing: true, printingsSyncing: true, version: 2 }
+      const onStalledAdded = jest.fn()
+      const stalledView = render(
         <ThemeProvider initialContext="dark">
           <AddDeckToCollectionSheet
             visible
-            deck={{ deckKey: "precon-offline", name: "Offline Deck", game: "mtg" }}
+            deck={{ deckKey: "precon-stalled", name: "Stalled Deck", game: "mtg" }}
             cards={[foilCommander]}
-            onAdded={onOfflineAdded}
+            onAdded={onStalledAdded}
             onClose={jest.fn()}
           />
         </ThemeProvider>,
       )
 
-      fireEvent.press(offlineView.getByTestId("deck-add-collection-confirm"))
-      await waitFor(() => expect(onOfflineAdded).toHaveBeenCalledWith(1))
-      expect(listCollectionEntries({ binderId: "precon-offline" })).toEqual([
+      expect(stalledView.getByTestId("deck-add-collection-confirm")).toBeDisabled()
+      act(() => {
+        jest.advanceTimersByTime(3_000)
+      })
+      expect(stalledView.getByTestId("deck-add-collection-confirm")).toBeEnabled()
+      fireEvent.press(stalledView.getByTestId("deck-add-collection-confirm"))
+      expect(onStalledAdded).toHaveBeenCalledWith(1)
+      expect(listCollectionEntries({ binderId: "precon-stalled" })).toEqual([
         expect.objectContaining({ printingId: "tdc-5", finish: "nonfoil" }),
       ])
     } finally {
       syncSpy.mockRestore()
+      jest.useRealTimers()
     }
   })
 })

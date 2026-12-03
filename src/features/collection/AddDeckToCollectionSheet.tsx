@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { ScrollView, View } from "react-native"
 import type { ViewStyle } from "react-native"
 
@@ -14,7 +14,7 @@ import { catalogDb } from "@/storage/catalogDb"
 import { useAppTheme } from "@/theme/context"
 import type { ThemedStyle } from "@/theme/types"
 
-import { ensureCatalogSynced, useCatalogSync } from "./catalogSync"
+import { useCatalogSync } from "./catalogSync"
 import {
   addCardsToDeck,
   addCollectionCards,
@@ -26,6 +26,9 @@ import {
 import { planDeckCollectionAdd, type AddDeckMode } from "./deckOwnership"
 
 type PlaceChoice = "deck" | "unsorted" | (string & {})
+
+// why: a stalled printings download must never leave Confirm permanently disabled; after this, Confirm falls back to the card's own metadata.
+const PRINTINGS_WAIT_MS = 3_000
 
 export function AddDeckToCollectionSheet({
   visible,
@@ -48,17 +51,19 @@ export function AddDeckToCollectionSheet({
   const [openedMode, setOpenedMode] = useState<AddDeckMode>()
   const [pickedMode, setPickedMode] = useState<AddDeckMode>()
   const [pickedPlace, setPickedPlace] = useState<PlaceChoice>()
-  const [submitting, setSubmitting] = useState(false)
-  const visibleRef = useRef(visible)
-  visibleRef.current = visible
+  const [waitExpired, setWaitExpired] = useState(false)
 
   if (
     !visible &&
-    (openedMode !== undefined || pickedMode !== undefined || pickedPlace !== undefined)
+    (openedMode !== undefined ||
+      pickedMode !== undefined ||
+      pickedPlace !== undefined ||
+      waitExpired)
   ) {
     setOpenedMode(undefined)
     setPickedMode(undefined)
     setPickedPlace(undefined)
+    setWaitExpired(false)
   }
 
   const state = useMemo(() => {
@@ -66,6 +71,11 @@ export function AddDeckToCollectionSheet({
     void catalogSync.version
     if (!visible) return undefined
     const plan = planDeckCollectionAdd(deck.game, cards)
+    const hasUnresolvedPrinting = cards.some((card) => {
+      if (card.quantity <= 0) return false
+      const id = card.scryfallId ?? card.printingId
+      return Boolean(id && !catalogDb.getPrinting(deck.game, id))
+    })
     const counts = new Map<string | undefined, number>()
     for (const entry of listCollectionEntries({ game: deck.game })) {
       counts.set(entry.binderId, (counts.get(entry.binderId) ?? 0) + entry.quantity)
@@ -76,6 +86,7 @@ export function AddDeckToCollectionSheet({
     const built = deck.deckKey ? Boolean(deckPlace(deck.deckKey)) : false
     return {
       plan,
+      hasUnresolvedPrinting,
       built,
       unsortedCount: counts.get(undefined) ?? 0,
       binders: binders.map((binder) => ({
@@ -85,6 +96,15 @@ export function AddDeckToCollectionSheet({
       })),
     }
   }, [revision, catalogSync.version, visible, deck.game, deck.deckKey, cards])
+
+  const waitingForPrintings = Boolean(
+    visible && catalogSync.printingsSyncing && state?.hasUnresolvedPrinting && !waitExpired,
+  )
+  useEffect(() => {
+    if (!waitingForPrintings) return
+    const timer = setTimeout(() => setWaitExpired(true), PRINTINGS_WAIT_MS)
+    return () => clearTimeout(timer)
+  }, [waitingForPrintings])
 
   const plan = state?.plan
   // why: latching the initial mode on open keeps a live collection sync from silently flipping Missing only to All cards right before confirm.
@@ -96,7 +116,7 @@ export function AddDeckToCollectionSheet({
   const showModeChoice = Boolean(
     plan &&
     ((plan.ownedCards > 0 && plan.missingCards > 0) ||
-      (initialMode === "missing" && plan.ownedCards > 0)),
+      (effectiveMode === "missing" && plan.ownedCards > 0)),
   )
 
   const defaultPlace: PlaceChoice =
@@ -149,42 +169,6 @@ export function AddDeckToCollectionSheet({
       : initialMode === "all"
         ? translate("decks:addToCollection.summaryOwnedAll", { count: plan.totalCards })
         : translate("decks:addToCollection.summaryAll", { count: plan.totalCards })
-
-  function commit(inputs: typeof selectedInputs, count: number) {
-    if (inputs.length === 0 || count === 0) return
-    if (selectedPlace === "deck" && deck.deckKey) {
-      addCardsToDeck({ deckKey: deck.deckKey, name: deck.name, game: deck.game }, inputs)
-    } else {
-      const binderId = selectedPlace === "unsorted" ? undefined : selectedPlace
-      addCollectionCards(
-        inputs.map((input) => ({
-          ...input,
-          ...(binderId ? { binderId } : {}),
-        })),
-      )
-    }
-    onAdded?.(count)
-    onClose()
-  }
-
-  async function confirm() {
-    if (submitting || selectedCount === 0) return
-    if (catalogSync.supported && !catalogDb.hasPrintings(deck.game)) {
-      setSubmitting(true)
-      try {
-        await ensureCatalogSynced(deck.game).catch(() => undefined)
-        if (!visibleRef.current) return
-        const fresh = planDeckCollectionAdd(deck.game, cards)
-        const freshInputs = effectiveMode === "all" ? fresh.allInputs : fresh.missingInputs
-        const freshCount = effectiveMode === "all" ? fresh.totalCards : fresh.missingCards
-        commit(freshInputs, freshCount)
-      } finally {
-        setSubmitting(false)
-      }
-      return
-    }
-    commit(selectedInputs, selectedCount)
-  }
 
   return (
     <Sheet
@@ -246,9 +230,27 @@ export function AddDeckToCollectionSheet({
         <Button
           testID="deck-add-collection-confirm"
           preset="primary"
-          disabled={selectedCount === 0 || submitting}
+          disabled={selectedCount === 0 || waitingForPrintings}
           text={translate("decks:addToCollection.confirm", { count: selectedCount })}
-          onPress={() => void confirm()}
+          onPress={() => {
+            if (selectedInputs.length === 0 || selectedCount === 0) return
+            if (selectedPlace === "deck" && deck.deckKey) {
+              addCardsToDeck(
+                { deckKey: deck.deckKey, name: deck.name, game: deck.game },
+                selectedInputs,
+              )
+            } else {
+              const binderId = selectedPlace === "unsorted" ? undefined : selectedPlace
+              addCollectionCards(
+                selectedInputs.map((input) => ({
+                  ...input,
+                  ...(binderId ? { binderId } : {}),
+                })),
+              )
+            }
+            onAdded?.(selectedCount)
+            onClose()
+          }}
         />
       </View>
     </Sheet>
