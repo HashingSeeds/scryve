@@ -10,7 +10,7 @@ const I18N_DIR = path.join(ROOT, "src/i18n")
 const LOCKS_DIR = path.join(I18N_DIR, "locks")
 const SOURCE_LOCALE = "en"
 const MODEL = "claude-sonnet-5-5"
-const POOL_MODEL = "gemini-3.8-flash"
+const POOL_MODEL = "gemini-4-hydrogen-low"
 const OPENAI_MODEL = "gpt-4o-mini"
 const USD_PER_MILLION_TOKENS = {
   [MODEL]: { input: 2, output: 10 },
