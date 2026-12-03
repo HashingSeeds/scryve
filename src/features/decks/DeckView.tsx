@@ -208,6 +208,22 @@ export function DeckView({
     if (!showOwnership) return undefined
     return computeDeckOwnership(game, ownershipCards)
   }, [catalogSync.version, collectionRevision, game, ownershipCards, showOwnership])
+  // why: with the sideboard excluded, a Commander deck owned outside it counts 0 missing, which would hide the only route to the Include sideboard toggle.
+  const fullOwnership = useMemo(() => {
+    void collectionRevision
+    void catalogSync.version
+    if (!commanderSideboard || includeSideboard || !showOwnership) return undefined
+    return computeDeckOwnership(game, shownCards)
+  }, [
+    commanderSideboard,
+    includeSideboard,
+    showOwnership,
+    game,
+    shownCards,
+    collectionRevision,
+    catalogSync.version,
+  ])
+  const buyMissingCount = fullOwnership?.missingCards ?? ownership?.missingCards ?? 0
   const catalogReady = useMemo(() => {
     void catalogSync.version
     return showOwnership && catalogDb.hasPrintings(game) && catalogDb.hasPrices(game)
@@ -348,7 +364,7 @@ export function DeckView({
                     }
                   />
                 </View>
-                {ownership.missingCards > 0 && (onAddToCollection || catalogReady) ? (
+                {buyMissingCount > 0 && (onAddToCollection || catalogReady) ? (
                   <View style={themed($ownershipActions)}>
                     {onAddToCollection ? (
                       <Button

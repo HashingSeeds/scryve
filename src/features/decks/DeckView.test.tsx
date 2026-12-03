@@ -2,6 +2,7 @@ import type { ComponentProps } from "react"
 import { act, fireEvent, render } from "@testing-library/react-native"
 
 import { Text } from "@/components/Text"
+import { addCollectionCard } from "@/features/collection/collectionStore"
 import { catalogDb } from "@/storage/catalogDb"
 import { localCardDb } from "@/storage/localDb"
 import { ThemeProvider } from "@/theme/context"
@@ -388,4 +389,19 @@ it("excludes Commander sideboard cards from ownership and Buy missing by default
   expect(modern.getByText("2 missing · $42.00")).toBeTruthy()
   fireEvent.press(modern.getByTestId("deck-buy-missing"))
   expect(modern.queryByTestId("store-checkout-include-sideboard")).toBeNull()
+
+  addCollectionCard({
+    game: "mtg",
+    cardId: "ora-sol",
+    printingId: "sol-cmm",
+    name: "Sol Ring",
+    setCode: "cmm",
+    collectorNumber: "410",
+    quantity: 1,
+  })
+  const ownedMain = renderDeckView({ format: "commander", cards: [sol, considering] })
+  expect(ownedMain.getByText("Owned 1 of 1")).toBeTruthy()
+  fireEvent.press(ownedMain.getByTestId("deck-buy-missing"))
+  fireEvent(ownedMain.getByTestId("store-checkout-include-sideboard"), "valueChange", true)
+  expect(ownedMain.getByText("1 missing · $40.00")).toBeTruthy()
 })
