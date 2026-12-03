@@ -187,10 +187,7 @@ describe("Yu-Gi-Oh image mirror validation", () => {
 
   it("still serves a prices dataset upload when history archiving fails", async () => {
     const gzip = Uint8Array.from([0x1f, 0x8b, 0x08, 0x00])
-    const put = jest
-      .fn()
-      .mockResolvedValueOnce({})
-      .mockRejectedValue(new Error("r2 unavailable"))
+    const put = jest.fn().mockResolvedValueOnce({}).mockRejectedValue(new Error("r2 unavailable"))
     const response = await worker.fetch(
       new Request("https://images.example/datasets/mtg/prices.json", {
         method: "PUT",
