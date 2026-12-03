@@ -57,9 +57,19 @@ interface CardKingdomEntry {
   foilBuylistCents?: number
   outOfStock?: boolean
   foilOutOfStock?: boolean
+  qty?: number
+  foilQty?: number
 }
 
-type ManaPoolEntry = [cents?: number, foilCents?: number, etchedCents?: number]
+interface ManaPoolEntry {
+  cents?: number
+  foilCents?: number
+  etchedCents?: number
+  belowLpCents?: number
+  qty?: number
+}
+
+const LOW_STOCK_LIMIT = 4
 
 async function defaultCardsBulkFile(fetcher: Fetch) {
   const response = await fetcher(DEFAULT_CARDS_BULK_URL, {
@@ -118,17 +128,30 @@ export async function fetchCardKingdomPrices(
     const retail = parsePriceCents(record?.price_retail)
     const buylist = parsePriceCents(record?.price_buy)
     if (retail === undefined && buylist === undefined) continue
-    const outOfStock = retail !== undefined && record?.qty_retail === 0
+    const rawQty = record?.qty_retail
+    const lowStockQty =
+      retail !== undefined &&
+      typeof rawQty === "number" &&
+      Number.isInteger(rawQty) &&
+      rawQty > 0 &&
+      rawQty < LOW_STOCK_LIMIT
+        ? rawQty
+        : undefined
+    const outOfStock = retail !== undefined && rawQty === 0
     const entry = byScryfallId.get(scryfallId) ?? {}
     if (retail !== undefined && typeof record?.name === "string") entry.name = record.name
     if (isFoil) {
       if (retail !== undefined) entry.foilRetailCents = retail
       if (buylist !== undefined) entry.foilBuylistCents = buylist
       if (outOfStock) entry.foilOutOfStock = true
+      if (lowStockQty !== undefined) entry.foilQty = lowStockQty
+      else if (typeof rawQty === "number" && rawQty >= LOW_STOCK_LIMIT) entry.foilQty = undefined
     } else {
       if (retail !== undefined) entry.retailCents = retail
       if (buylist !== undefined) entry.buylistCents = buylist
       if (outOfStock) entry.outOfStock = true
+      if (lowStockQty !== undefined) entry.qty = lowStockQty
+      else if (typeof rawQty === "number" && rawQty >= LOW_STOCK_LIMIT) entry.qty = undefined
     }
     byScryfallId.set(scryfallId, entry)
   }
@@ -143,7 +166,7 @@ function lowerCents(current: number | undefined, value: unknown) {
   return current === undefined ? value : Math.min(current, value)
 }
 
-// why: Mana Pool's cart starts at Lightly Played or better in any finish, and its export lists only cards in stock, so a missing finish is one it has none of.
+// why: Mana Pool's cart starts at Lightly Played or better in any finish, and its export lists only cards in stock; when only MP or lower exists we store that fallback price separately.
 export async function fetchManaPoolPrices(
   fetcher: Fetch = fetch,
 ): Promise<Map<string, ManaPoolEntry>> {
@@ -154,21 +177,50 @@ export async function fetchManaPoolPrices(
   if (!response.ok) throw new Error(`Mana Pool prices failed with status ${response.status}`)
   const payload = objectRecord(await response.json())
   if (!Array.isArray(payload?.data)) throw new Error("Mana Pool prices are missing data array")
-  const byScryfallId = new Map<string, ManaPoolEntry>()
+  const byScryfallId = new Map<string, ManaPoolEntry & { totalQty?: number }>()
   for (const item of payload.data) {
     const record = objectRecord(item)
     const scryfallId = record?.scryfall_id
     if (typeof scryfallId !== "string" || !scryfallId) continue
-    const [cents, foilCents, etchedCents] = byScryfallId.get(scryfallId) ?? []
-    const entry: ManaPoolEntry = [
-      lowerCents(cents, record?.price_cents_lp_plus),
-      lowerCents(foilCents, record?.price_cents_lp_plus_foil),
-      lowerCents(etchedCents, record?.price_cents_lp_plus_etched),
-    ]
-    if (entry.some((value) => value !== undefined)) byScryfallId.set(scryfallId, entry)
+    const current = byScryfallId.get(scryfallId) ?? {}
+    const cents = lowerCents(current.cents, record?.price_cents_lp_plus)
+    const foilCents = lowerCents(current.foilCents, record?.price_cents_lp_plus_foil)
+    const etchedCents = lowerCents(current.etchedCents, record?.price_cents_lp_plus_etched)
+    let belowLpCents = current.belowLpCents
+    belowLpCents = lowerCents(belowLpCents, record?.price_cents)
+    belowLpCents = lowerCents(belowLpCents, record?.price_cents_foil)
+    belowLpCents = lowerCents(belowLpCents, record?.price_cents_etched)
+    const avail = record?.available_quantity
+    const totalQty =
+      typeof avail === "number" && Number.isInteger(avail) && avail > 0
+        ? (current.totalQty ?? 0) + avail
+        : current.totalQty
+    if (
+      cents !== undefined ||
+      foilCents !== undefined ||
+      etchedCents !== undefined ||
+      belowLpCents !== undefined
+    ) {
+      byScryfallId.set(scryfallId, { cents, foilCents, etchedCents, belowLpCents, totalQty })
+    }
   }
-  if (byScryfallId.size === 0) throw new Error("Mana Pool prices returned no usable entries")
-  return byScryfallId
+  const result = new Map<string, ManaPoolEntry>()
+  for (const [scryfallId, entry] of byScryfallId) {
+    const hasLpPlus =
+      entry.cents !== undefined || entry.foilCents !== undefined || entry.etchedCents !== undefined
+    result.set(scryfallId, {
+      cents: entry.cents,
+      foilCents: entry.foilCents,
+      etchedCents: entry.etchedCents,
+      belowLpCents: hasLpPlus ? undefined : entry.belowLpCents,
+      qty:
+        entry.totalQty !== undefined && entry.totalQty > 0 && entry.totalQty < LOW_STOCK_LIMIT
+          ? entry.totalQty
+          : undefined,
+    })
+  }
+  if (result.size === 0) throw new Error("Mana Pool prices returned no usable entries")
+  return result
 }
 
 function printingImagePath(raw: Record<string, unknown>): string {
@@ -278,7 +330,7 @@ export async function buildMtgPrintingsAndPrices(
 
     const rawPrices = objectRecord(raw.prices)
     const ck = ckPrices.get(scryfallId)
-    const [mpCents, mpFoilCents, mpEtchedCents] = mpPrices.get(scryfallId) ?? []
+    const mp = mpPrices.get(scryfallId)
     const tuple = trimPriceTuple([
       parsePriceCents(rawPrices?.usd),
       parsePriceCents(rawPrices?.usd_foil),
@@ -289,9 +341,13 @@ export async function buildMtgPrintingsAndPrices(
       ck?.foilRetailCents,
       ck?.buylistCents,
       ck?.foilBuylistCents,
-      mpCents,
-      mpFoilCents,
-      mpEtchedCents,
+      mp?.cents,
+      mp?.foilCents,
+      mp?.etchedCents,
+      ck?.qty,
+      ck?.foilQty,
+      mp?.qty,
+      mp?.belowLpCents,
     ])
     if (tuple) prices[scryfallId] = tuple
     if (ck?.outOfStock) ckOutOfStock.push(scryfallId)

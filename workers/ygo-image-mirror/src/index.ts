@@ -19,6 +19,9 @@ const DATASET_KEYS: Record<string, string> = {
   "/datasets/fab/local-cards.jsonl": "datasets/fab/local-cards.jsonl",
 }
 const DATASET_CACHE = "public, max-age=86400"
+// why: prices.json refreshes every 2h to match Card Kingdom's pricelist cadence; a 24h edge cache hid fresh stock for up to a day.
+const PRICES_DATASET_CACHE = "public, max-age=1800"
+const PRICES_DATASET_KEY = "datasets/mtg/prices.json"
 const FETCH_TIMEOUT_MS = 10_000
 const BROWSER_CACHE = "public, max-age=3600"
 const CDN_CACHE = "public, max-age=86400"
@@ -63,12 +66,16 @@ function imageHeaders(object: R2Object) {
   return headers
 }
 
+function datasetCacheControl(key: string) {
+  return key === PRICES_DATASET_KEY ? PRICES_DATASET_CACHE : DATASET_CACHE
+}
+
 function datasetHeaders(object: R2Object) {
   const headers = new Headers(CORS_HEADERS)
   object.writeHttpMetadata(headers)
   headers.set("etag", object.httpEtag)
   headers.set("content-length", String(object.size))
-  headers.set("cache-control", DATASET_CACHE)
+  headers.set("cache-control", datasetCacheControl(object.key))
   return headers
 }
 
@@ -195,7 +202,7 @@ async function putDataset(request: Request, env: Env, key: string): Promise<Resp
     httpMetadata: {
       contentType: "application/json",
       contentEncoding: "gzip",
-      cacheControl: DATASET_CACHE,
+      cacheControl: datasetCacheControl(key),
     },
     customMetadata: { uploadedAt: new Date().toISOString() },
   })

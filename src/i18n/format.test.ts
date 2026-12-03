@@ -5,6 +5,7 @@ import {
   formatPercent,
   formatRecord,
   formatSigned,
+  formatSignedCurrency,
   formatTime,
   joinParts,
   PSEUDO_LOCALE,
@@ -37,6 +38,9 @@ describe("format", () => {
     expect(formatSigned(3)).toBe("+3")
     expect(formatSigned(-2)).toBe("\u22122")
     expect(formatSigned(0)).toBe("0")
+    expect(formatSignedCurrency(241)).toBe("+$2.41")
+    expect(formatSignedCurrency(-150)).toBe("\u2212$1.50")
+    expect(formatSignedCurrency(0)).toBe("$0.00")
     expect(formatPercent(0.53)).toBe("53%")
     expect(joinParts(["Magic", 40, undefined, "Commander"])).toBe("Magic · 40 · Commander")
   })

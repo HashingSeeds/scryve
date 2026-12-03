@@ -731,12 +731,135 @@ const decks = {
 
   // The Buy missing sheet: compares stores for the cards a deck needs, then opens the chosen store's cart.
   checkout: {
+    // Tab that shows one store's cart for checkout.
+    cartTab: "Cart",
+    // Tab that compares all stores side by side.
+    compareTab: "Compare",
+    // Compare tab label when some cards have stock gaps or warnings across stores, e.g. "Compare (3)".
+    compareTabGaps: "Compare ({{count}})",
+    // Freshness badge when store prices were fetched within the last hour.
+    pricesJustNow: "Prices just updated",
+    // Freshness badge showing how many hours old the cached prices are, e.g. "Prices from 5h ago".
+    pricesHoursAgo_one: "Prices from {{count}}h ago",
+    pricesHoursAgo_other: "Prices from {{count}}h ago",
+    // Freshness badge when cached prices are at least a day old and stock counts may be outdated.
+    pricesDaysAgoStale_one: "Prices from {{count}}d ago · Stale",
+    pricesDaysAgoStale_other: "Prices from {{count}}d ago · Stale",
+    // Freshness badge while checking for a newer prices pack.
+    refreshingPrices: "Refreshing prices…",
+    // Accessibility hint on the freshness badge button.
+    refreshPricesHint: "Checks for newer store prices and stock",
+    // Banner shown when cached prices are at least a day old.
+    staleBanner: "Prices and stock are from {{date}}. Stock counts are hidden while stale.",
+    // Warning pill beside TCGplayer: Scryve uses daily Market Price and cannot verify live TCGplayer inventory.
+    stockNotChecked: "Stock not checked",
+    // Shorter warning label under TCGplayer in the 3-column Compare summary.
+    stockUncheckedShort: "Unchecked",
+    // Subtitle on TCGplayer explaining totals are based on Scryfall Market Price.
+    marketEstimate: "Market price est.",
+    // Store subtitle when all known missing cards are included in that store's cart.
+    allCardsCount_one: "All {{count}} card",
+    allCardsCount_other: "All {{count}} cards",
+    // Store subtitle when all known missing cards are in stock at that store.
+    allInStock_one: "All {{count}} card in stock",
+    allInStock_other: "All {{count}} cards in stock",
+    // Short green status under a store column in Compare when every known card is in stock.
+    allInStockShort: "All in stock",
+    // Card count shown under a store's total when some missing cards are excluded, e.g. "8 of 9 cards".
+    cardsOfTotal: "{{count}} of {{total}} cards",
+    // Store subtitle when some cards are out of stock and left out of the store's cart and total.
+    outOfStockExcluded_one: "{{count}} out of stock not included",
+    outOfStockExcluded_other: "{{count}} out of stock not included",
+    // Store subtitle when a store does not carry some cards and leaves them out of the cart and total.
+    notSoldExcluded_one: "{{count}} not sold not included",
+    notSoldExcluded_other: "{{count}} not sold not included",
+    // Store subtitle when some cards are unavailable at a store (out of stock or not sold) and left out.
+    unavailableExcluded_one: "{{count}} unavailable not included",
+    unavailableExcluded_other: "{{count}} unavailable not included",
+    // Store subtitle when some deck entries match no card in the catalog and are left out.
+    unknownExcluded_one: "{{count}} unknown not included",
+    unknownExcluded_other: "{{count}} unknown not included",
+    // Store warning when some cards have fewer copies in stock than the deck needs.
+    lowStockCount_one: "{{count}} low stock",
+    lowStockCount_other: "{{count}} low stock",
+    // Store warning on Mana Pool when some cards are only in stock in Moderately Played (MP) or worse condition.
+    belowConditionCount_one: "{{count}} MP or lower only",
+    belowConditionCount_other: "{{count}} MP or lower only",
+    // Store warning when some cards in the cart have no cached price.
+    unpricedCount_one: "{{count}} unpriced",
+    unpricedCount_other: "{{count}} unpriced",
     // A store's total when some cards have no price at that store: "$42.10 + 3 unpriced".
     totalUnpriced: "{{total}} + {{count}} unpriced",
+    // Beside a card the chosen store has zero copies of in stock. {{store}} is Card Kingdom, Mana Pool or TCGplayer.
+    outOfStock: "Out of stock at {{store}}",
+    // Beside a card the chosen store does not carry. {{store}} is Card Kingdom, Mana Pool or TCGplayer.
+    notSoldAt: "Not sold at {{store}}",
     // Beside a card the chosen store does not list or has none of in stock. {{store}} is TCGplayer, Mana Pool or Card Kingdom.
     notSold: "Not available at {{store}}",
+    // Appended after an out-of-stock or unavailable label to clarify the card is omitted from the cart.
+    notIncluded: "Not included",
     // Beside a card whose name matches no card in the catalog, often a typo from an import.
     unknownCard: "No card by this name",
+    // Appended beside an unknown card to invite tapping it to edit in the deck.
+    tapToFix: "Tap to fix",
+    // Warning under a card row when the store has fewer copies than needed, e.g. "Only 2 in stock".
+    onlyInStock: "Only {{count}} in stock",
+    // Warning under a Mana Pool card row when total inventory across all conditions is below needed copies.
+    atMostInStock: "At most {{count}} in stock",
+    // Short warning inside a 3-column Compare cell when stock is below the needed copies.
+    onlyLeft: "Only {{count}} left",
+    // Short warning inside a Mana Pool Compare cell when total inventory across all conditions is below needed copies.
+    upToLeft: "Up to {{count}} left",
+    // Warning under a Mana Pool card when only Moderately Played (MP) or lower condition is available.
+    belowCondition: "MP or lower only",
+    // Label inside a Compare cell when a store carries a card but has no cached price.
+    unpriced: "Unpriced",
+    // Pre-checkout warning listing cards left out of the selected store's cart.
+    notInCart: "Not in this cart: {{cards}}.",
+    // Pre-checkout warning listing cards with fewer copies in stock than needed.
+    lowStockWarning: "Low stock: {{cards}}.",
+    // One card entry inside lowStockWarning, e.g. "Swords to Plowshares (2 of 4 in stock)".
+    lowStockCard: "{{card}} ({{have}} of {{need}} in stock)",
+    // One Mana Pool entry inside lowStockWarning where feed quantity spans all conditions, e.g. "Alabaster Potion (at most 2 of 4 in stock)".
+    lowStockCardAtMost: "{{card}} (at most {{have}} of {{need}} in stock)",
+    // Pre-checkout warning on Mana Pool when cards are only in MP or lower condition (Mana Pool carts default to LP+).
+    belowConditionWarning:
+      "Condition note: {{cards}} only in MP or lower (Mana Pool defaults to LP+).",
+    // Pre-checkout warning when TCGplayer is selected, reminding the player stock is not verified.
+    stockNotCheckedWarning:
+      "Stock not checked: TCGplayer uses Scryfall Market Price. Check availability in its cart.",
+    // Heading above the apples-to-apples Compare summary covering only cards priced at every store.
+    sameCardsHeader_one: "Same {{count}} card at all stores",
+    sameCardsHeader_other: "Same {{count}} cards at all stores",
+    // Shown in Compare when no single card is priced at all stores.
+    noSharedCards: "No cards are priced at every store.",
+    // Toggle in Compare: compare each store's cheapest in-stock printing.
+    cheapestPrintings: "Cheapest printings",
+    // Toggle in Compare: compare the deck's chosen printings (Card Kingdom always picks cheapest in stock).
+    deckPrintings: "Deck printings",
+    // Filter chip in Compare showing all missing cards.
+    filterAll: "All ({{count}})",
+    // Filter chip in Compare showing only cards with stock gaps, low stock, or condition warnings.
+    filterGaps: "Gaps & warnings ({{count}})",
+    // Label on the cheapest price cell in Compare.
+    lowest: "Lowest",
+    // Label on TCGplayer when it is the lowest price in Compare, noting it is an estimate.
+    lowestEst: "Lowest · est.",
+    // Label on TCGplayer when it is more expensive in Compare, e.g. "+$2.41 · est.".
+    deltaEst: "{{delta}} · est.",
+    // Short status labels inside a 3-column Compare cell.
+    outOfStockShort: "Out of stock",
+    unavailableShort: "Unavailable",
+    notSoldShort: "Not sold",
+    unknownShort: "Unknown",
+    // Short gap counts under a store column in Compare.
+    gapsOutOfStock: "{{count}} OOS",
+    gapsUnavailable: "{{count}} unavail.",
+    gapsNotSold: "{{count}} not sold",
+    // Short warning under a store column in Compare when cached stock is at least a day old.
+    staleShort: "Stale stock",
+    // Primary button on the Compare tab: switches to Cart with the chosen store (and compared printings) so the player reviews before opening the store.
+    reviewCart: "Review {{store}} cart",
     // Accessibility hint on a listed card: tapping it closes the sheet and opens the card in the deck.
     openCard: "Opens the card in the deck",
     // Under the store totals: the totals leave out shipping.
@@ -758,6 +881,8 @@ const decks = {
     choosePrinting: "Choose the printing for this order",
     open_one: "Open {{store}} with {{count}} card",
     open_other: "Open {{store}} with {{count}} cards",
+    // Primary button when the selected store cannot include every known missing card, e.g. "Open Card Kingdom with 8 of 9 cards".
+    openPartial: "Open {{store}} with {{count}} of {{total}} cards",
   },
 
   deckLimit: {

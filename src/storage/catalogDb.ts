@@ -5,10 +5,10 @@ import type { CatalogDb, CatalogPrice, CatalogPrinting } from "./catalogDbTypes"
 import type { LocalCard } from "../../convex/lib/localCards"
 
 const CATALOG_DB_NAME = "scryve-catalog.db"
-const SCHEMA_VERSION = 6
+const SCHEMA_VERSION = 7
 const ASYNC_IMPORT_BATCH_SIZE = 2000
 const PRINTING_MULTI_INSERT_ROWS = 70
-const PRICE_MULTI_INSERT_ROWS = 110
+const PRICE_MULTI_INSERT_ROWS = 100
 const LOCAL_CARD_MULTI_INSERT_ROWS = 200
 
 let cachedDb: SQLiteDatabase | undefined
@@ -70,6 +70,7 @@ function openCatalogNativeDb(): SQLiteDatabase {
           retail_cents INTEGER,
           buylist_cents INTEGER,
           updated_at TEXT NOT NULL,
+          stock_qty INTEGER,
           PRIMARY KEY (game, printing_id, finish, source)
         );
         DROP INDEX IF EXISTS idx_prices_printing;
@@ -116,12 +117,16 @@ function openCatalogNativeDb(): SQLiteDatabase {
           currency TEXT NOT NULL,
           retail_cents INTEGER,
           buylist_cents INTEGER,
-          updated_at TEXT NOT NULL
+          updated_at TEXT NOT NULL,
+          stock_qty INTEGER
         );
       `)
       const printingColumns = db.getAllSync<{ name: string }>("PRAGMA table_info(printings)")
       if (!printingColumns.some((column) => column.name === "artist"))
         db.execSync("ALTER TABLE printings ADD COLUMN artist TEXT")
+      const priceColumns = db.getAllSync<{ name: string }>("PRAGMA table_info(prices)")
+      if (!priceColumns.some((column) => column.name === "stock_qty"))
+        db.execSync("ALTER TABLE prices ADD COLUMN stock_qty INTEGER")
       db.execSync(`PRAGMA user_version = ${SCHEMA_VERSION}`)
     })
   }
@@ -154,6 +159,7 @@ interface RawPriceRow {
   currency: "USD" | "EUR"
   retail_cents: number | null
   buylist_cents: number | null
+  stock_qty: number | null
   updated_at: string
 }
 
@@ -190,6 +196,7 @@ function hydratePrice(row: RawPriceRow): CatalogPrice {
     currency: row.currency,
     ...(row.retail_cents !== null ? { retailCents: row.retail_cents } : {}),
     ...(row.buylist_cents !== null ? { buylistCents: row.buylist_cents } : {}),
+    ...(row.stock_qty !== null ? { stockQty: row.stock_qty } : {}),
     updatedAt: row.updated_at,
   }
 }
@@ -261,8 +268,8 @@ const nativeCatalogDb: CatalogDb = {
       for (const row of rows) {
         db.runSync(
           `INSERT OR REPLACE INTO prices (
-            game, printing_id, finish, source, currency, retail_cents, buylist_cents, updated_at
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+            game, printing_id, finish, source, currency, retail_cents, buylist_cents, stock_qty, updated_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
             row.game,
             row.printingId,
@@ -271,6 +278,7 @@ const nativeCatalogDb: CatalogDb = {
             row.currency,
             row.retailCents ?? null,
             row.buylistCents ?? null,
+            row.stockQty ?? null,
             row.updatedAt,
           ],
         )
@@ -342,7 +350,7 @@ const nativeCatalogDb: CatalogDb = {
       await db.withTransactionAsync(async () => {
         for (let i = 0; i < chunk.length; i += PRICE_MULTI_INSERT_ROWS) {
           const slice = chunk.slice(i, i + PRICE_MULTI_INSERT_ROWS)
-          const placeholders = slice.map(() => "(?,?,?,?,?,?,?,?)").join(",")
+          const placeholders = slice.map(() => "(?,?,?,?,?,?,?,?,?)").join(",")
           const params: (string | number | null)[] = []
           for (const row of slice) {
             params.push(
@@ -353,12 +361,13 @@ const nativeCatalogDb: CatalogDb = {
               row.currency,
               row.retailCents ?? null,
               row.buylistCents ?? null,
+              row.stockQty ?? null,
               row.updatedAt,
             )
           }
           await db.runAsync(
             `INSERT INTO prices_staging (
-              game, printing_id, finish, source, currency, retail_cents, buylist_cents, updated_at
+              game, printing_id, finish, source, currency, retail_cents, buylist_cents, stock_qty, updated_at
             ) VALUES ${placeholders}`,
             params,
           )
@@ -368,9 +377,13 @@ const nativeCatalogDb: CatalogDb = {
     }
     db.withTransactionSync(() => {
       db.runSync("DELETE FROM prices WHERE game = ?", [game])
-      db.runSync("INSERT OR REPLACE INTO prices SELECT * FROM prices_staging WHERE game = ?", [
-        game,
-      ])
+      db.runSync(
+        `INSERT OR REPLACE INTO prices (
+          game, printing_id, finish, source, currency, retail_cents, buylist_cents, updated_at, stock_qty
+        ) SELECT game, printing_id, finish, source, currency, retail_cents, buylist_cents, updated_at, stock_qty
+          FROM prices_staging WHERE game = ?`,
+        [game],
+      )
       db.runSync("DELETE FROM prices_staging WHERE game = ?", [game])
     })
     try {
