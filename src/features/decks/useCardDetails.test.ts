@@ -18,7 +18,10 @@ test("ignores a previous card's late response and reuses successful lookups", as
       finishFirst = resolve
     }),
   )
-  mockLookup.mockResolvedValue({ oracleText: "Second card text", pauperCommanderLegality: "not_legal" })
+  mockLookup.mockResolvedValue({
+    oracleText: "Second card text",
+    pauperCommanderLegality: "not_legal",
+  })
   const first = { detailKey: "first", name: "First", scryfallId: "first" }
   const second = { detailKey: "second", name: "Second", scryfallId: "second" }
   const { result, rerender } = renderHook(
@@ -45,7 +48,10 @@ test("surfaces a rate-limit delay and reloads on retry", async () => {
       retryAfterMs: 3000,
     }),
   )
-  mockLookup.mockResolvedValueOnce({ oracleText: "Recovered text", pauperCommanderLegality: "not_legal" })
+  mockLookup.mockResolvedValueOnce({
+    oracleText: "Recovered text",
+    pauperCommanderLegality: "not_legal",
+  })
   const card = { detailKey: "retry", name: "Retry", scryfallId: "retry" }
   const { result } = renderHook(() => useCardDetails(card))
   await waitFor(() => expect(result.current.detailsError).toBeTruthy())
