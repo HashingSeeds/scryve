@@ -28,6 +28,7 @@ import {
   STORES,
   type CheckoutLine,
   NO_PICKS,
+  NO_STORE_PICKS,
   type PrintingPicks,
   type Store,
   type StorePicks,
@@ -100,13 +101,22 @@ export function StoreCheckoutSheet({
     (a, b) => Number(Boolean(b.problem)) - Number(Boolean(a.problem)),
   )
   const problemCount = lines.filter((line) => line.problem).length
-  // why: only cards not already at their cheapest printing, so the action hides once every card is.
-  const cheapestPicks = new Map(
-    lines.flatMap(({ item, printing, cheapestPrintingId }) =>
-      printing && cheapestPrintingId && printing.printingId !== cheapestPrintingId
-        ? [[item.cardId, cheapestPrintingId] as const]
-        : [],
-    ),
+  // why: only cards not already at their cheapest printing at each store, so the action optimizes every store for an apples-to-apples comparison and hides once all are cheapest.
+  const cheapestPicksByStore = new Map(
+    plans.flatMap((candidate) => {
+      if (!choosesPrinting(candidate.store)) return []
+      const cheapest = new Map(
+        candidate.lines.flatMap(({ item, printing, cheapestPrintingId }) =>
+          printing && cheapestPrintingId && printing.printingId !== cheapestPrintingId
+            ? [[item.cardId, cheapestPrintingId] as const]
+            : [],
+        ),
+      )
+      return cheapest.size > 0 ? [[candidate.store, cheapest] as const] : []
+    }),
+  )
+  const hasAnyPicks = plans.some(
+    (candidate) => choosesPrinting(candidate.store) && (picks[candidate.store]?.size ?? 0) > 0,
   )
 
   return (
@@ -174,21 +184,29 @@ export function StoreCheckoutSheet({
                 : translate("decks:checkout.storePicks", { store: STORES[store] }),
             ])}
           />
-          {choosesPrinting(store) && (cheapestPicks.size > 0 || storePicks.size > 0) ? (
+          {cheapestPicksByStore.size > 0 || hasAnyPicks ? (
             <View style={themed($printingActions)}>
-              {cheapestPicks.size > 0 ? (
+              {cheapestPicksByStore.size > 0 ? (
                 <TextAction
                   testID="store-checkout-all-cheapest"
                   tx="decks:checkout.allCheapest"
-                  onPress={() => setStorePicks(new Map([...storePicks, ...cheapestPicks]))}
+                  onPress={() =>
+                    onPicksChange((current) => {
+                      const next = { ...current }
+                      for (const [id, cheapest] of cheapestPicksByStore) {
+                        next[id] = new Map([...(current[id] ?? NO_PICKS), ...cheapest])
+                      }
+                      return next
+                    })
+                  }
                 />
               ) : null}
-              {storePicks.size > 0 ? (
+              {hasAnyPicks ? (
                 <TextAction
                   testID="store-checkout-reset"
                   tx="decks:checkout.resetPrintings"
                   accessibilityHint={translate("decks:checkout.resetPrintingsHint")}
-                  onPress={() => setStorePicks(NO_PICKS)}
+                  onPress={() => onPicksChange(() => NO_STORE_PICKS)}
                 />
               ) : null}
             </View>

@@ -50,7 +50,7 @@ export type PrintingPicks = ReadonlyMap<string, string>
 
 export const NO_PICKS: PrintingPicks = new Map()
 
-// why: each store prices printings differently, so Switch all to cheapest at one store leaves the other's cart, and the deck's TCGplayer estimate, as they were.
+// why: each store prices printings differently and keeps its own picks, so a single-card pick or cart launch at one store leaves the others alone.
 export type StorePicks = Readonly<Partial<Record<Store, PrintingPicks>>>
 
 export const NO_STORE_PICKS: StorePicks = {}

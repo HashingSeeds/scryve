@@ -249,3 +249,62 @@ test("Mana Pool shows once the catalog has its prices, and a pick there leaves t
   screen.rerender(<Checkout items={items} />)
   expect(screen.getByText("Open TCGplayer with 2 cards")).toBeTruthy()
 })
+
+test("Switch all to cheapest optimizes every available store and Reset restores all stores", () => {
+  localCardDb.clearAll()
+  catalogDb.clearAll()
+  catalogDb.replacePrintings(
+    "mtg",
+    [
+      ["sol-cmm", "cmm", 101],
+      ["sol-c21", "c21", 102],
+      ["sol-sld", "sld", 103],
+    ].map(([printingId, setCode, tcgplayerId]) => ({
+      game: "mtg",
+      printingId: String(printingId),
+      cardId: "ora-sol",
+      name: "Sol Ring",
+      nameNormalized: "sol ring",
+      setCode: String(setCode),
+      collectorNumber: "1",
+      finishes: ["nonfoil"],
+      tcgplayerId: Number(tcgplayerId),
+    })),
+    "v1",
+  )
+  catalogDb.replacePrices(
+    "mtg",
+    [
+      ["sol-cmm", "tcgplayer", 300],
+      ["sol-c21", "tcgplayer", 150],
+      ["sol-cmm", "manapool", 400],
+      ["sol-sld", "manapool", 200],
+    ].map(([printingId, source, retailCents]) => ({
+      game: "mtg",
+      printingId: String(printingId),
+      finish: "nonfoil",
+      source: String(source),
+      currency: "USD",
+      retailCents: Number(retailCents),
+      updatedAt: "2026-11-28T00:00:00Z",
+    })),
+  )
+  catalogDb.setMeta("mtg:mana_pool_priced", "1")
+  const { items } = computeDeckOwnership("mtg", [
+    { name: "Sol Ring", oracleId: "ora-sol", scryfallId: "sol-cmm", quantity: 2 },
+  ])
+  const screen = render(<Checkout items={items} />)
+
+  expect(screen.getByTestId("store-checkout-tcgplayer")).toHaveTextContent(/\$6\.00/)
+  expect(screen.getByTestId("store-checkout-manapool")).toHaveTextContent(/\$8\.00/)
+
+  fireEvent.press(screen.getByTestId("store-checkout-all-cheapest"))
+  expect(screen.getByTestId("store-checkout-tcgplayer")).toHaveTextContent(/\$3\.00/)
+  expect(screen.getByTestId("store-checkout-manapool")).toHaveTextContent(/\$4\.00/)
+  expect(screen.queryByTestId("store-checkout-all-cheapest")).toBeNull()
+
+  fireEvent.press(screen.getByTestId("store-checkout-reset"))
+  expect(screen.getByTestId("store-checkout-tcgplayer")).toHaveTextContent(/\$6\.00/)
+  expect(screen.getByTestId("store-checkout-manapool")).toHaveTextContent(/\$8\.00/)
+  expect(screen.queryByTestId("store-checkout-reset")).toBeNull()
+})
