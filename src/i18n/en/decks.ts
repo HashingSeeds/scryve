@@ -664,8 +664,38 @@ const decks = {
     ownershipMissing: "{{missing}} missing · {{cost}}",
     ownershipComplete: "You own every card in this deck",
     buyMissing: "Buy missing",
+    // Action on a deck that adds its cards (or its missing copies) to the player's card collection.
+    addToCollection: "Add to collection",
     // Heading over decks the player keeps assembled. Each one is a place that holds its own cards, like a deck box.
     builtDecks: "Built decks",
+  },
+
+  // Sheet that adds a deck's cards to the player's collection, e.g. after buying a precon or importing a physical deck.
+  addToCollection: {
+    // Sheet title. {{deck}} is the deck name.
+    title: "Add {{deck}} to collection",
+    // Subtitle when the player owns none of the deck's cards yet.
+    summaryAll_one: "Add {{count}} card from this deck.",
+    summaryAll_other: "Add all {{count}} cards from this deck.",
+    // Subtitle when the player already owns every card in the deck and opens this from the deck menu.
+    summaryOwnedAll_one: "You already own this card. Adding creates another copy.",
+    summaryOwnedAll_other: "You already own every card in this deck. Adding creates new copies.",
+    // Heading over the two choices when the player owns some of the deck's cards.
+    whichCards: "Cards to add",
+    // Choice that adds only copies the player does not own yet.
+    missingOnly: "Missing only",
+    // Choice that adds every card in the deck, even copies already owned elsewhere (such as a new precon).
+    allCards: "All cards",
+    // Detail beside the deck's own box when the deck is already marked Built.
+    builtDeck: "Built deck",
+    // Detail beside the deck's own box when the deck is not yet marked Built; picking it marks the deck Built.
+    marksBuilt: "Marks as built",
+    // Button that adds the chosen cards to the collection.
+    confirm_one: "Add {{count}} card",
+    confirm_other: "Add {{count}} cards",
+    // Info banner shown on the deck screen after adding cards to the collection.
+    added_one: "Added {{count}} card to your collection.",
+    added_other: "Added {{count}} cards to your collection.",
   },
 
   // A deck's Built switch. On, the deck is assembled and is a place in the collection holding its cards. Off, the deck is only a list and its cards sit elsewhere.

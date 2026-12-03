@@ -2,7 +2,7 @@ import { catalogDb } from "@/storage/catalogDb"
 import { localCardDb } from "@/storage/localDb"
 
 import { addCollectionCard, buildDeck, createBinder } from "./collectionStore"
-import { computeDeckOwnership, planDeckPull } from "./deckOwnership"
+import { computeDeckOwnership, planDeckCollectionAdd, planDeckPull } from "./deckOwnership"
 
 describe("deckOwnership", () => {
   beforeEach(() => {
@@ -179,5 +179,134 @@ describe("deckOwnership", () => {
     ])
     expect(plan.groups[2]?.moves).toEqual([{ id: signet.id, quantity: 1 }])
     expect(plan.missing).toEqual([{ name: "Doubling Season", quantity: 1 }])
+  })
+
+  it("plans all vs missing deck cards, keeping exact printings, foil-only finishes, and offline fallbacks", () => {
+    catalogDb.replacePrintings(
+      "mtg",
+      [
+        {
+          game: "mtg",
+          printingId: "fdn-forest",
+          cardId: "ora-forest",
+          name: "Forest",
+          nameNormalized: "forest",
+          setCode: "fdn",
+          collectorNumber: "281",
+          finishes: ["nonfoil", "foil"],
+          imageUrl: "https://example.test/fdn-forest.jpg",
+        },
+        {
+          game: "mtg",
+          printingId: "blb-forest",
+          cardId: "ora-forest",
+          name: "Forest",
+          nameNormalized: "forest",
+          setCode: "blb",
+          collectorNumber: "378",
+          finishes: ["nonfoil"],
+        },
+        {
+          game: "mtg",
+          printingId: "tdc-cmd",
+          cardId: "ora-cmd",
+          name: "Kotis, Sibsig Champion",
+          nameNormalized: "kotis sibsig champion",
+          setCode: "tdc",
+          collectorNumber: "5",
+          finishes: ["foil"],
+        },
+      ],
+      "v1",
+    )
+
+    addCollectionCard({
+      game: "mtg",
+      cardId: "ora-forest",
+      printingId: "fdn-forest",
+      name: "Forest",
+      setCode: "fdn",
+      collectorNumber: "281",
+      quantity: 2,
+    })
+    addCollectionCard({
+      game: "mtg",
+      cardId: "name:arcane signet",
+      printingId: "scan:arcane signet",
+      name: "Arcane Signet",
+      setCode: "",
+      collectorNumber: "",
+      quantity: 1,
+    })
+
+    const deck = [
+      { name: "Forest", quantity: 2, oracleId: "ora-forest", scryfallId: "fdn-forest" },
+      { name: "Forest", quantity: 3, oracleId: "ora-forest", scryfallId: "blb-forest" },
+      { name: "Kotis, Sibsig Champion", quantity: 1, oracleId: "ora-cmd", scryfallId: "tdc-cmd" },
+      { name: "Arcane Signet", quantity: 2 },
+      {
+        name: "Brand New Precon Card",
+        quantity: 1,
+        oracleId: "ora-new",
+        scryfallId: "tdc-999",
+        imageUrl: "https://example.test/new.jpg",
+      },
+    ]
+
+    const plan = planDeckCollectionAdd("mtg", deck)
+    const ownership = computeDeckOwnership("mtg", deck)
+
+    expect(plan.totalCards).toBe(ownership.totalCards)
+    expect(plan.ownedCards).toBe(ownership.ownedCards)
+    expect(plan.missingCards).toBe(ownership.missingCards)
+    expect(plan.missingInputs.reduce((sum, item) => sum + (item.quantity ?? 1), 0)).toBe(
+      plan.missingCards,
+    )
+    expect(plan.allInputs).toEqual([
+      expect.objectContaining({
+        cardId: "ora-forest",
+        printingId: "fdn-forest",
+        setCode: "fdn",
+        collectorNumber: "281",
+        finish: "nonfoil",
+        quantity: 2,
+        imageUrl: "https://example.test/fdn-forest.jpg",
+      }),
+      expect.objectContaining({
+        cardId: "ora-forest",
+        printingId: "blb-forest",
+        setCode: "blb",
+        collectorNumber: "378",
+        finish: "nonfoil",
+        quantity: 3,
+      }),
+      expect.objectContaining({
+        cardId: "ora-cmd",
+        printingId: "tdc-cmd",
+        finish: "foil",
+        quantity: 1,
+      }),
+      expect.objectContaining({
+        cardId: "name:arcane signet",
+        printingId: "deck:arcane signet",
+        setCode: "",
+        collectorNumber: "",
+        quantity: 2,
+      }),
+      expect.objectContaining({
+        cardId: "ora-new",
+        printingId: "tdc-999",
+        setCode: "",
+        collectorNumber: "",
+        quantity: 1,
+        imageUrl: "https://example.test/new.jpg",
+      }),
+    ])
+    expect(plan.missingInputs).toEqual([
+      expect.objectContaining({ printingId: "blb-forest", quantity: 3 }),
+      expect.objectContaining({ printingId: "tdc-cmd", finish: "foil", quantity: 1 }),
+      expect.objectContaining({ cardId: "name:arcane signet", quantity: 1 }),
+      expect.objectContaining({ cardId: "ora-new", printingId: "tdc-999", quantity: 1 }),
+    ])
   })
 })

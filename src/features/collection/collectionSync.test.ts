@@ -383,6 +383,35 @@ describe("collection sync", () => {
     await settle()
     expect(await owner.records()).toMatchObject([{ id: ring.id, quantity: 2 }])
   })
+
+  it("syncs a deck added to collection (deck box and cards) in one batch to another device", async () => {
+    const server = await backend()
+    const owner = await server.account("owner-a")
+    const phone = newDevice()
+    const tablet = newDevice()
+    const phoneLink = server.connect(owner.actor, phone)
+    startSync(phone, phoneLink.client, owner.subject, "scope-a")
+    await settle()
+    startSync(tablet, server.connect(owner.actor, tablet).client, owner.subject, "scope-a")
+    await settle()
+
+    const before = phoneLink.mutations
+    phone.store.addCardsToDeck({ deckKey: "precon-1", name: "Sultai Arisen", game: "mtg" }, [
+      { ...solRing, quantity: 1 },
+      { ...bolt, quantity: 4 },
+    ])
+    await settle()
+
+    expect(phoneLink.mutations - before).toBe(1)
+    expect(shelf(tablet)).toEqual(shelf(phone))
+    expect(shelf(tablet).binders).toEqual([{ id: "precon-1", name: "Sultai Arisen" }])
+    expect(shelf(tablet).entries).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ name: "Sol Ring", quantity: 1, binderId: "precon-1" }),
+        expect.objectContaining({ name: "Lightning Bolt", quantity: 4, binderId: "precon-1" }),
+      ]),
+    )
+  })
 })
 
 describe("collection claim", () => {

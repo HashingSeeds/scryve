@@ -4,6 +4,7 @@ import { View } from "react-native"
 import { router, useFocusEffect } from "expo-router"
 import { useConvexConnectionState, useQuery } from "convex/react"
 
+import { AlertNote } from "@/components/AlertNote"
 import { Button } from "@/components/Button"
 import { CardFocusDialog } from "@/components/CardFocusDialog"
 import { ConfirmDialog } from "@/components/ConfirmDialog"
@@ -15,6 +16,7 @@ import { Screen } from "@/components/Screen"
 import { Text } from "@/components/Text"
 import { useSheetPresence } from "@/components/useSheetPresence"
 import type { CloudAccess } from "@/features/auth/CloudScreen"
+import { AddDeckToCollectionSheet } from "@/features/collection/AddDeckToCollectionSheet"
 import { deleteBinderKeepingCards } from "@/features/collection/collectionStore"
 import { loadCardDetails } from "@/features/decks/cardDetailsCache"
 import { getCommanderWarnings } from "@/features/decks/commanderSelection"
@@ -62,6 +64,7 @@ import { LocalGameRepository } from "@/features/game/localPersistence"
 import { localizedDeckSections } from "@/features/game/playSystems"
 import type { LocalGame } from "@/features/game/types"
 import { statsDate } from "@/features/stats/DeckStatsParts"
+import { prereleaseBuild } from "@/features/updates/appUpdate"
 import { joinParts } from "@/i18n/format"
 import { translate, translateForStorage } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
@@ -152,12 +155,19 @@ export function GuestDeckDetailScreen({
     | "actions"
     | "settings"
     | "sideboard"
+    | "addToCollection"
     | "versions"
     | "newVersion"
     | "renameVersion"
     | "deleteVersion"
   >()
   const sheets = useSheetPresence(sheet, (open) => open !== "deleteVersion")
+  const [addedToCollection, setAddedToCollection] = useState<number>()
+  useEffect(() => {
+    if (addedToCollection === undefined) return
+    const timeout = setTimeout(() => setAddedToCollection(undefined), 8_000)
+    return () => clearTimeout(timeout)
+  }, [addedToCollection])
   const [deleting, setDeleting] = useState(false)
   const [syncing, setSyncing] = useState(false)
   const syncingElsewhere = useLocalDeckSyncing(localId)
@@ -384,6 +394,7 @@ export function GuestDeckDetailScreen({
     : 0
   const savedDeck = saved ?? current
   const shown = building ? current : savedDeck
+  const canAddToCollection = prereleaseBuild() && shown.cards.length > 0
   const canSync = (access?.signedIn ?? Boolean(access?.ownerId)) && Boolean(onSynced)
   const deckActions: DeckAction[] = [
     {
@@ -391,6 +402,18 @@ export function GuestDeckDetailScreen({
       label: translate("decks:actions.nameAndFormat"),
       onPress: () => setSheet("settings"),
     },
+    ...(canAddToCollection
+      ? [
+          {
+            id: "addToCollection",
+            label: translate("decks:collection.addToCollection"),
+            onPress: () => {
+              setAddedToCollection(undefined)
+              setSheet("addToCollection")
+            },
+          },
+        ]
+      : []),
     ...(canSync
       ? [
           {
@@ -534,6 +557,14 @@ export function GuestDeckDetailScreen({
         onSave={save}
         onDiscard={discard}
         onDetails={() => setSheet("actions")}
+        onAddToCollection={
+          canAddToCollection
+            ? () => {
+                setAddedToCollection(undefined)
+                setSheet("addToCollection")
+              }
+            : undefined
+        }
         cardSearch={{
           deckId: guestDeckRouteId(localId),
           onAdd: (card) => keepSearchEdit(addCard(card)),
@@ -560,6 +591,13 @@ export function GuestDeckDetailScreen({
             {deckSync.error ? (
               <Text accessibilityRole="alert" size="xs" text={deckSync.error} />
             ) : null}
+            {addedToCollection !== undefined ? (
+              <AlertNote
+                tone="info"
+                testID="deck-added-to-collection-notice"
+                text={translate("decks:addToCollection.added", { count: addedToCollection })}
+              />
+            ) : null}
             {error ? <Text testID="guest-deck-error" style={themed($error)} text={error} /> : null}
             {conflict ? (
               <Button
@@ -584,6 +622,16 @@ export function GuestDeckDetailScreen({
         <DeckActionsSheet
           visible={sheets.visible}
           actions={deckActions}
+          onClose={() => setSheet(undefined)}
+          onDismissed={sheets.onDismissed}
+        />
+      ) : null}
+      {sheets.shown === "addToCollection" ? (
+        <AddDeckToCollectionSheet
+          visible={sheets.visible}
+          deck={{ deckKey, name: shown.name, game }}
+          cards={shown.cards}
+          onAdded={setAddedToCollection}
           onClose={() => setSheet(undefined)}
           onDismissed={sheets.onDismissed}
         />

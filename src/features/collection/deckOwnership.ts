@@ -1,11 +1,13 @@
 import type { DeckCard } from "@/features/decks/deckCards"
 import { catalogDb } from "@/storage/catalogDb"
+import type { CatalogPrinting } from "@/storage/catalogDbTypes"
 
 import { normalizePrintingName } from "./catalogSync"
 import {
   listBinders,
   listCollectionEntries,
   ownedQuantitiesByCardId,
+  type AddCollectionCardInput,
   type CopyMove,
   type StoredBinder,
   type StoredCollectionEntry,
@@ -168,5 +170,136 @@ export function planDeckPull(game: string, cards: readonly DeckCard[]): DeckPull
         Number(a.place?.kind === "deck") - Number(b.place?.kind === "deck") || b.cards - a.cards,
     ),
     missing,
+  }
+}
+
+export type AddDeckMode = "missing" | "all"
+
+export interface DeckCollectionAddPlan {
+  totalCards: number
+  ownedCards: number
+  missingCards: number
+  allInputs: AddCollectionCardInput[]
+  missingInputs: AddCollectionCardInput[]
+}
+
+function defaultFinish(printing: CatalogPrinting | undefined): string {
+  if (!printing || printing.finishes.length === 0) return "nonfoil"
+  return printing.finishes.includes("nonfoil") ? "nonfoil" : printing.finishes[0]
+}
+
+function resolveDeckCollectionRow(game: string, card: DeckCard) {
+  const rawPrintingId = card.scryfallId ?? card.printingId
+  const normalized = normalizePrintingName(card.name)
+  const nameKey = `name:${normalized}`
+  const exactPrinting = rawPrintingId ? catalogDb.getPrinting(game, rawPrintingId) : undefined
+  const byName = exactPrinting ? [] : catalogDb.findPrintingsByName(game, normalized)
+  const cardId =
+    card.oracleId ?? card.cardId ?? exactPrinting?.cardId ?? byName[0]?.cardId ?? nameKey
+  const fallbackPrinting =
+    exactPrinting ??
+    (rawPrintingId
+      ? undefined
+      : (((card.oracleId ?? card.cardId)
+          ? catalogDb.findPrintingsByCardId(game, cardId)[0]
+          : undefined) ?? byName[0]))
+
+  const input: AddCollectionCardInput = {
+    game,
+    cardId,
+    printingId: fallbackPrinting?.printingId ?? rawPrintingId ?? `deck:${normalized}`,
+    name: fallbackPrinting?.name ?? card.name,
+    setCode: fallbackPrinting?.setCode ?? "",
+    collectorNumber: fallbackPrinting?.collectorNumber ?? "",
+    finish: defaultFinish(fallbackPrinting),
+    quantity: card.quantity,
+    imageUrl: fallbackPrinting?.imageUrl ?? card.imageUrl,
+    smallImageUrl: fallbackPrinting?.smallImageUrl ?? card.smallImageUrl,
+  }
+  return { cardId, nameKey, input }
+}
+
+export function planDeckCollectionAdd(
+  game: string,
+  cards: readonly DeckCard[],
+): DeckCollectionAddPlan {
+  const rows: { cardId: string; nameKey: string; input: AddCollectionCardInput; left: number }[] =
+    []
+  const groups = new Map<string, { rows: typeof rows; nameKeys: Set<string> }>()
+
+  for (const card of cards) {
+    if (card.quantity <= 0) continue
+    const resolved = resolveDeckCollectionRow(game, card)
+    const row = { ...resolved, left: card.quantity }
+    rows.push(row)
+    const group = groups.get(resolved.cardId)
+    if (group) {
+      group.rows.push(row)
+      group.nameKeys.add(resolved.nameKey)
+    } else {
+      groups.set(resolved.cardId, { rows: [row], nameKeys: new Set([resolved.nameKey]) })
+    }
+  }
+
+  const entriesByCardId = new Map<string, StoredCollectionEntry[]>()
+  if (groups.size > 0) {
+    for (const entry of listCollectionEntries({ game })) {
+      const list = entriesByCardId.get(entry.cardId) ?? []
+      list.push(entry)
+      entriesByCardId.set(entry.cardId, list)
+    }
+  }
+
+  let totalCards = 0
+  let ownedCards = 0
+  let missingCards = 0
+
+  for (const [cardId, group] of groups) {
+    const matchingEntries: StoredCollectionEntry[] = [...(entriesByCardId.get(cardId) ?? [])]
+    for (const nameKey of group.nameKeys) {
+      if (!groups.has(nameKey)) matchingEntries.push(...(entriesByCardId.get(nameKey) ?? []))
+    }
+
+    let owned = 0
+    const byPrinting = new Map<string, number>()
+    for (const entry of matchingEntries) {
+      owned += entry.quantity
+      byPrinting.set(entry.printingId, (byPrinting.get(entry.printingId) ?? 0) + entry.quantity)
+    }
+
+    let needed = 0
+    let exactUsedTotal = 0
+    for (const row of group.rows) {
+      needed += row.left
+      const available = byPrinting.get(row.input.printingId) ?? 0
+      const used = Math.min(row.left, available)
+      if (used > 0) {
+        byPrinting.set(row.input.printingId, available - used)
+        row.left -= used
+        exactUsedTotal += used
+      }
+    }
+
+    let remainingPool = owned - exactUsedTotal
+    for (const row of group.rows) {
+      if (row.left <= 0 || remainingPool <= 0) continue
+      const used = Math.min(row.left, remainingPool)
+      row.left -= used
+      remainingPool -= used
+    }
+
+    totalCards += needed
+    ownedCards += Math.min(needed, owned)
+    missingCards += Math.max(0, needed - owned)
+  }
+
+  return {
+    totalCards,
+    ownedCards,
+    missingCards,
+    allInputs: rows.map((row) => row.input),
+    missingInputs: rows
+      .filter((row) => row.left > 0)
+      .map((row) => ({ ...row.input, quantity: row.left })),
   }
 }

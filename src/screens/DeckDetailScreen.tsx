@@ -23,6 +23,7 @@ import { useSheetPresence } from "@/components/useSheetPresence"
 import { ConvexQueryBoundary } from "@/features/async/ConvexQueryBoundary"
 import type { CloudAccess } from "@/features/auth/CloudScreen"
 import { readPublicCloudConfig } from "@/features/auth/config"
+import { AddDeckToCollectionSheet } from "@/features/collection/AddDeckToCollectionSheet"
 import { deleteBinderKeepingCards } from "@/features/collection/collectionStore"
 import { loadCardDetails, prefetchCardDetails } from "@/features/decks/cardDetailsCache"
 import { countCardChanges } from "@/features/decks/deckBuild"
@@ -80,6 +81,7 @@ import { LocalGameRepository } from "@/features/game/localPersistence"
 import { formatName, gameName, localizedDeckSections } from "@/features/game/playSystems"
 import type { LocalGame } from "@/features/game/types"
 import { statsDate } from "@/features/stats/DeckStatsParts"
+import { prereleaseBuild } from "@/features/updates/appUpdate"
 import { formatList, joinParts } from "@/i18n/format"
 import { translate, translateForStorage } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
@@ -104,9 +106,11 @@ type DeckDialog =
   | "moveDeck"
   | "syncConflict"
   | "sideboard"
+  | "addToCollection"
 
 const SHEET_DIALOGS: ReadonlySet<DeckDialog> = new Set([
   "actions",
+  "addToCollection",
   "sideboard",
   "syncConflict",
   "settings",
@@ -341,6 +345,7 @@ function DeckDetailContent({
   const [error, setError] = useState<string>()
   const [linkCopied, setLinkCopied] = useState(false)
   const [newListNotice, setNewListNotice] = useState(false)
+  const [addedToCollection, setAddedToCollection] = useState<number>()
   const [busy, setBusy] = useState(false)
   const [bringingPending, setBringingPending] = useState<Id<"deckVersions">>()
   const [focusedKey, setFocusedKey] = useState<string>()
@@ -413,6 +418,11 @@ function DeckDetailContent({
     const timeout = setTimeout(() => setNewListNotice(false), NEW_LIST_NOTICE_MS)
     return () => clearTimeout(timeout)
   }, [newListNotice])
+  useEffect(() => {
+    if (addedToCollection === undefined) return
+    const timeout = setTimeout(() => setAddedToCollection(undefined), NEW_LIST_NOTICE_MS)
+    return () => clearTimeout(timeout)
+  }, [addedToCollection])
   const lastWriteMotion = useRef(-1)
   const refreshVersionCache = versionCache.refresh
   useEffect(() => {
@@ -885,6 +895,13 @@ function DeckDetailContent({
       ? (access?.message ?? translate("account:cloud.reconnect"))
       : undefined
   const queuedOrOnline = view.canQueueMetadata ? undefined : needsConnection
+  const shownCards = building ? cards : view.displayCards
+  const canAddToCollection =
+    prereleaseBuild() && !knownDeleted && !cardsUnavailable && shownCards.length > 0
+  const openAddToCollection = () => {
+    setAddedToCollection(undefined)
+    setDialog("addToCollection")
+  }
   const deckActions: DeckAction[] = [
     {
       id: "details",
@@ -896,6 +913,15 @@ function DeckDetailContent({
         setDialog("settings")
       },
     },
+    ...(canAddToCollection
+      ? [
+          {
+            id: "addToCollection",
+            label: translate("decks:collection.addToCollection"),
+            onPress: openAddToCollection,
+          },
+        ]
+      : []),
     ...(onMovedToDevice
       ? [
           {
@@ -1135,6 +1161,7 @@ function DeckDetailContent({
           setError(undefined)
           setDialog("actions")
         }}
+        onAddToCollection={canAddToCollection ? openAddToCollection : undefined}
         cardSearch={{
           deckId,
           offlineCandidates,
@@ -1167,7 +1194,8 @@ function DeckDetailContent({
             : undefined
         }
         error={
-          dialog === "none" && (error || syncError || newListNotice || linkCopied) ? (
+          dialog === "none" &&
+          (error || syncError || newListNotice || linkCopied || addedToCollection !== undefined) ? (
             <View style={themed($syncFailure)}>
               {error ? <AlertNote text={error} /> : null}
               {linkCopied ? (
@@ -1175,6 +1203,13 @@ function DeckDetailContent({
               ) : null}
               {newListNotice ? (
                 <AlertNote tone="info" text={translate("decks:detail.newList")} />
+              ) : null}
+              {addedToCollection !== undefined ? (
+                <AlertNote
+                  tone="info"
+                  testID="deck-added-to-collection-notice"
+                  text={translate("decks:addToCollection.added", { count: addedToCollection })}
+                />
               ) : null}
               {syncError}
             </View>
@@ -1455,6 +1490,17 @@ function DeckDetailContent({
         <DeckActionsSheet
           visible={dialogs.visible}
           actions={deckActions}
+          onClose={() => setDialog("none")}
+          onDismissed={dialogs.onDismissed}
+        />
+      ) : null}
+
+      {dialogs.shown === "addToCollection" ? (
+        <AddDeckToCollectionSheet
+          visible={dialogs.visible}
+          deck={{ deckKey: statsDeckKey, name: deck.name, game: deck.game }}
+          cards={shownCards}
+          onAdded={setAddedToCollection}
           onClose={() => setDialog("none")}
           onDismissed={dialogs.onDismissed}
         />
