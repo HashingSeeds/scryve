@@ -97,6 +97,16 @@ function readLegacySyncInfo(db: SQLiteDatabase): LegacySyncInfo {
 }
 
 /** why: legacy outbox rows cannot prove which account made the edit, since sign-out left the last scope active, so their records land in the signed-out collection for an explicit decision instead of pushing to that account. */
+// why: records built from table rows and outbox JSON can order keys differently, so a matching-value comparison must ignore property order.
+function stableJson(value: unknown): string {
+  if (value === null || typeof value !== "object") return JSON.stringify(value) ?? "null"
+  if (Array.isArray(value)) return `[${value.map(stableJson).join(",")}]`
+  const entries = Object.entries(value as Record<string, unknown>)
+    .filter(([, item]) => item !== undefined)
+    .sort(([left], [right]) => (left < right ? -1 : 1))
+  return `{${entries.map(([key, item]) => `${JSON.stringify(key)}:${stableJson(item)}`).join(",")}}`
+}
+
 function applyLegacyOutboxLocally(db: SQLiteDatabase): Set<string> {
   const edited = new Set<string>()
   const binderTombstones: { id: string; deletedAt: number }[] = []
@@ -121,12 +131,10 @@ function applyLegacyOutboxLocally(db: SQLiteDatabase): Set<string> {
         } else {
           const retained = { type: "collectionEntry" as const, ...hydrateCollectionEntry(row) }
           if (retained.updatedAt < record.updatedAt) {
-            // why: the prompt may only offer the outbox edit when its version is the one that survived the replay.
             edited.add(`collectionEntry:${record.id}`)
             const { type: _type, ...entry } = record
             insertCollectionEntryRow(db, LOCAL_COLLECTION_SCOPE, entry)
-          } else if (JSON.stringify(retained) === JSON.stringify(record)) {
-            // why: the outbox edit is already the retained value, so claiming it adds nothing the server lacks.
+          } else if (stableJson(retained) === stableJson(record)) {
             edited.add(`collectionEntry:${record.id}`)
           }
         }
@@ -145,7 +153,7 @@ function applyLegacyOutboxLocally(db: SQLiteDatabase): Set<string> {
             edited.add(`binder:${record.id}`)
             const { type: _type, deletedAt: _deletedAt, ...binder } = record
             insertBinderRow(db, LOCAL_COLLECTION_SCOPE, binder)
-          } else if (JSON.stringify(retained) === JSON.stringify(record)) {
+          } else if (stableJson(retained) === stableJson(record)) {
             edited.add(`binder:${record.id}`)
           }
         }

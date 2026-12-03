@@ -185,6 +185,78 @@ describe("web local card database", () => {
     expect(localCardDb.getCollectionEntry("e2")).toBeUndefined()
   })
 
+  it("restores a later write's before-image before an older, larger value under quota", () => {
+    const originalSet = storage.set.bind(storage)
+    const originalRemove = storage.remove.bind(storage)
+    const sizes = new Map<string, number>()
+    const usage = () => [...sizes.values()].reduce((sum, size) => sum + size, 0)
+    let limit = Number.MAX_SAFE_INTEGER
+    const setSpy = jest.spyOn(storage, "set").mockImplementation((key, value) => {
+      const size = typeof value === "string" ? value.length : String(value).length
+      const others = usage() - (sizes.get(key) ?? 0)
+      if (others + size > limit) throw new Error("quota exceeded")
+      originalSet(key, value)
+      sizes.set(key, size)
+    })
+    const removeSpy = jest.spyOn(storage, "remove").mockImplementation((key) => {
+      originalRemove(key)
+      sizes.delete(key)
+      return true
+    })
+    const base = {
+      game: "mtg",
+      cardId: "ora-sol",
+      printingId: "cmm-410",
+      name: "Sol Ring",
+      setCode: "cmm",
+      collectorNumber: "410",
+      finish: "nonfoil",
+      condition: "NM",
+      language: "en",
+      quantity: 1,
+      createdAt: 100,
+    }
+    localCardDb.upsertCollectionEntry({ ...base, id: "e1", updatedAt: 1, notes: "a".repeat(10) })
+    localCardDb.upsertBinder(
+      { id: "pb", kind: "binder", name: "b".repeat(80), createdAt: 1, updatedAt: 1 },
+      LOCAL_COLLECTION_SCOPE,
+    )
+    limit = usage() + 10
+
+    expect(() =>
+      localCardDb.transaction(() => {
+        // why: shrinking e1 frees the space the deleted binder needs back, so an undo that restores the binder before shrinking e1 exceeds the quota.
+        localCardDb.upsertCollectionEntry({
+          ...base,
+          id: "e1",
+          updatedAt: 2,
+          notes: "c".repeat(15),
+        })
+        localCardDb.deleteBinder("pb", LOCAL_COLLECTION_SCOPE)
+        localCardDb.upsertCollectionEntry({
+          ...base,
+          id: "e1",
+          updatedAt: 3,
+          notes: "d".repeat(95),
+        })
+        localCardDb.upsertCollectionEntry({
+          ...base,
+          id: "e3",
+          updatedAt: 4,
+          notes: "f".repeat(200),
+        })
+      }),
+    ).toThrow("quota exceeded")
+    setSpy.mockRestore()
+    removeSpy.mockRestore()
+
+    expect(localCardDb.getCollectionEntry("e1")).toMatchObject({ notes: "a".repeat(10) })
+    expect(localCardDb.listBinders(undefined, LOCAL_COLLECTION_SCOPE)).toMatchObject([
+      { id: "pb", name: "b".repeat(80) },
+    ])
+    expect(localCardDb.getCollectionEntry("e3")).toBeUndefined()
+  })
+
   it("restores every write when a transaction hits a quota limit mid-way", () => {
     const base = {
       game: "mtg",

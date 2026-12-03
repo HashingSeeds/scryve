@@ -85,12 +85,12 @@ export function adoptLocalCollection(
         const stored = { ...binder, kind: binder.kind as BinderKind }
         const dest = destBinders.get(record.id)
         if (dest && dest.updatedAt >= stored.updatedAt) {
-          deleteAdoptedLocal(record, false)
+          deleteAdoptedLocal(record)
           continue
         }
         localCardDb.upsertBinder(stored, scope)
         destBinders.set(record.id, stored)
-        deleteAdoptedLocal(record, true)
+        deleteAdoptedLocal(record)
         written.push(binderRecord(stored))
       } else {
         // why: an entry whose binder is not joining the account would carry an unresolved binderId; land it in Unsorted instead.
@@ -104,11 +104,11 @@ export function adoptLocalCollection(
           includeDeleted: true,
         })
         if (dest && dest.updatedAt >= entry.updatedAt) {
-          deleteAdoptedLocal(record, false)
+          deleteAdoptedLocal(record)
           continue
         }
         localCardDb.upsertCollectionEntry(entry, scope)
-        deleteAdoptedLocal(record, true)
+        deleteAdoptedLocal(record)
         written.push(entryRecord(entry))
       }
     }
@@ -119,8 +119,8 @@ export function adoptLocalCollection(
 }
 
 /** why: the version check and the move are separate steps on web, where another tab writes between them; the delete only removes the row it saw, so a foreign write survives locally and the next claim reconciles it. */
-function deleteAdoptedLocal(record: SyncRecord, guarded: boolean): void {
-  if (guarded && !liveLocalRowMatches(record)) return
+function deleteAdoptedLocal(record: SyncRecord): void {
+  if (!liveLocalRowMatches(record)) return
   if (record.type === "binder") {
     localCardDb.deleteBinder(record.id, LOCAL_COLLECTION_SCOPE)
   } else {
