@@ -213,6 +213,8 @@ export default defineSchema({
     roleRevealed: v.optional(v.boolean()),
     seatPassHash: v.optional(v.string()),
     mulligans: v.optional(v.number()),
+    partners: v.optional(v.boolean()),
+    deckPartners: v.optional(v.boolean()),
   })
     .index("by_game", ["gameId"])
     .index("by_game_seat", ["gameId", "seat"])

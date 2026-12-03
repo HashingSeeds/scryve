@@ -413,4 +413,25 @@ describe("publishing a started local game", () => {
       [idOf.get(alan), idOf.get(kim)],
     ])
   })
+
+  it("carries a commander seat's partners setting into the published game", async () => {
+    const game = createLocalGame({
+      players: [
+        { name: "Ada", color: "#FF0000", partners: true },
+        { name: "Grace", color: "#00FF00" },
+      ],
+      startingLife: 40,
+      system: "mtg",
+      format: "commander",
+    })
+    const t = makeConvexTest()
+    const host = await signedIn(t, "host-subject", "Host")
+
+    const created = await host.mutation(
+      api.games.publishLocalGame,
+      buildLocalGameSnapshot({ game, hostPlayerId: game.players[0].id, ...identifiers }),
+    )
+    const projection = await host.query(api.games.lobbyProjection, { publicId: created.publicId })
+    expect(projection.players.map(({ partners }) => !!partners)).toEqual([true, false])
+  })
 })

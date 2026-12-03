@@ -33,6 +33,7 @@ import {
   mockLeave,
   mockRuntimeAbandon,
   mockReportPlayer,
+  mockSetSeatPartners,
   mockSubmitCommanderDamage,
   mockSyncUser,
   mockUseConnectedGame,
@@ -1730,5 +1731,94 @@ describe("ConnectedBoardScreen before play", () => {
     withGame({ eventSequence: 2 })
     screen.rerender(themed(<PregameBoard pregame={pregame} />))
     expect(screen.queryByTestId("dice-seat-2")).toBeNull()
+  })
+
+  it("lets a commander player toggle Partners from their seat sheet, splits that seat once synced, keeps the switch if the server didn't split their deck, and hides it when deckPartners is set", () => {
+    const commanders = jest.spyOn(seatCommander, "useSeatCommanders").mockReturnValue([])
+    try {
+      connectedHarness.runtime = {
+        ...connectedHarness.runtime,
+        projection: {
+          ...connectedHarness.runtime.projection,
+          commanderDamage: { totals: [], pendingClaims: [], eliminatedPlayerIds: [] },
+        },
+      }
+      render(themed(<ConnectedBoardScreen publicId="game-public" />))
+      expect(screen.queryByTestId("seat-name-seat-1")).toBeNull()
+      fireEvent.press(screen.getByTestId("seat-name-seat-2"))
+      fireEvent.press(screen.getByTestId("seat-panel-partners-2"))
+      expect(mockSetSeatPartners).toHaveBeenCalledWith({
+        publicId: "game-public",
+        seat: 1,
+        partners: true,
+        deviceId: expect.any(String),
+      })
+
+      connectedHarness.runtime = {
+        ...connectedHarness.runtime,
+        projection: {
+          ...connectedHarness.runtime.projection,
+          lifeEditing: "anyone",
+          players: connectedHarness.runtime.projection.players.map((player) =>
+            player.seat === 1 ? { ...player, partners: true } : player,
+          ),
+        },
+      }
+      screen.rerender(themed(<ConnectedBoardScreen publicId="game-public" />))
+      fireEvent.press(screen.getByTestId("seat-panel-close-2"))
+      fireEvent.press(screen.getByTestId("life-seat-1--1"))
+      expect(screen.getByTestId("commander-mark-seat-2-partner-name")).toHaveTextContent("Partner")
+
+      commanders.mockReturnValue([{ name: "Tymna" }, { name: "Kraum" }])
+      connectedHarness.runtime = {
+        ...connectedHarness.runtime,
+        projection: {
+          ...connectedHarness.runtime.projection,
+          players: connectedHarness.runtime.projection.players.map((player) =>
+            player.seat === 1
+              ? { ...player, deckVersionId: "deck-v1", partners: undefined }
+              : player,
+          ),
+        },
+      }
+      screen.rerender(themed(<ConnectedBoardScreen publicId="game-public" />))
+      expect(screen.getByTestId("seat-name-seat-2")).toBeTruthy()
+
+      connectedHarness.runtime = {
+        ...connectedHarness.runtime,
+        projection: {
+          ...connectedHarness.runtime.projection,
+          players: connectedHarness.runtime.projection.players.map((player) =>
+            player.seat === 1 ? { ...player, deckPartners: true } : player,
+          ),
+        },
+      }
+      screen.rerender(themed(<ConnectedBoardScreen publicId="game-public" />))
+      expect(screen.queryByTestId("seat-name-seat-2")).toBeNull()
+    } finally {
+      commanders.mockRestore()
+    }
+  })
+
+  it("hides Partners on another player's two-commander deck in any-seat games, and disables the switch while runtime is offline", () => {
+    connectedHarness.runtime = {
+      ...connectedHarness.runtime,
+      connectionStatus: "offline",
+      projection: {
+        ...connectedHarness.runtime.projection,
+        lifeEditing: "anyone",
+        commanderDamage: { totals: [], pendingClaims: [], eliminatedPlayerIds: [] },
+        players: connectedHarness.runtime.projection.players.map((player) =>
+          player.seat === 2 ? { ...player, deckPartners: true } : player,
+        ),
+      },
+    }
+    render(themed(<ConnectedBoardScreen publicId="game-public" />))
+    expect(screen.queryByTestId("seat-name-seat-1")).toBeNull()
+    fireEvent.press(screen.getByTestId("life-seat-2--1"))
+    expect(screen.getByTestId("commander-mark-seat-1-partner-name")).toHaveTextContent("Partner")
+
+    fireEvent.press(screen.getByTestId("seat-name-seat-2"))
+    expect(screen.getByTestId("seat-panel-partners-2")).toBeDisabled()
   })
 })

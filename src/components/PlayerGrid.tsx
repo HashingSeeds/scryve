@@ -645,7 +645,7 @@ export function PlayerGrid({
         }
         dice={seatDice}
         onPressName={panel && openPanelFor(player.id)}
-        pressNameNow={!!panel && pendingOpen === player.id}
+        pressNameNow={!!panel?.phone && pendingOpen === player.id}
         phoneHint={
           panel && panel.phone?.kind !== "held" && seatPanel?.hint !== "gone"
             ? seatPanel?.hint

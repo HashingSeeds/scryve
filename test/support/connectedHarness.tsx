@@ -29,6 +29,8 @@ type LobbyPlayer = {
   controlledByMe?: boolean
   deckVersionId?: string
   eliminatedByCommanderDamage?: boolean
+  partners?: boolean
+  deckPartners?: boolean
 }
 
 type LobbyProjection = {
@@ -94,6 +96,7 @@ export type MockConnectedRuntime = TableRuntime & {
     ruleset: string
     system?: LobbyProjection["system"]
     isHost: boolean
+    lifeEditing?: "anyone"
     layout?: PlayerGridLayoutVariant
     rematchPublicId?: string
     match?: ConnectedMatch
@@ -134,6 +137,7 @@ export const mockEndMatch = jest.fn(async () => ({ publicId: "game-public" }))
 export const mockAbandon = jest.fn(async () => ({ publicId: "game-public" }))
 export const mockUpdateLobbySettings = jest.fn(async () => undefined)
 export const mockSetAppearance = jest.fn(async () => ({ color: "#41476E", shape: "square" }))
+export const mockSetSeatPartners = jest.fn(async () => null)
 export const mockSelectDeck = jest.fn(async () => undefined)
 export const mockCreateLobby = jest.fn(async () => ({
   publicId: "new-game",
@@ -266,6 +270,7 @@ export function resetConnectedHarness() {
   mockEndMatch.mockReset().mockResolvedValue({ publicId: "game-public" })
   mockUpdateLobbySettings.mockReset().mockResolvedValue(undefined)
   mockSetAppearance.mockReset().mockResolvedValue({ color: "#41476E", shape: "square" })
+  mockSetSeatPartners.mockReset().mockResolvedValue(null)
   mockSelectDeck.mockReset().mockResolvedValue(undefined)
   mockCreateLobby.mockReset().mockResolvedValue({
     publicId: "new-game",
@@ -332,6 +337,7 @@ export function createConvexReactMock() {
       if (name.includes("abandonGame")) return mockAbandon
       if (name.includes("updateLobbySettings")) return mockUpdateLobbySettings
       if (name.includes("setMyAppearance")) return mockSetAppearance
+      if (name.includes("setSeatPartners")) return mockSetSeatPartners
       if (name.includes("selectForSeat")) return mockSelectDeck
       if (name.includes("createLobby")) return mockCreateLobby
       if (name.includes("migrateMyGameMemberships") || name.includes("migrateMyHistoryEntries"))
@@ -393,6 +399,7 @@ const connectedApi = {
     abandonGame: "games.abandonGame",
     updateLobbySettings: "games.updateLobbySettings",
     setMyAppearance: "games.setMyAppearance",
+    setSeatPartners: "games.setSeatPartners",
     migrateMyGameMemberships: "games.migrateMyGameMemberships",
     activeConnectedGames: "games.activeConnectedGames",
     createLobby: "games.createLobby",

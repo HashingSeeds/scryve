@@ -11,9 +11,11 @@ import {
   type PlayerMarkShape,
 } from "../appearance"
 import { requireHost, requireMembership, requireSeatOwner, requireUser } from "../auth"
+import { DEFAULT_DECK_GAME } from "../deckGames"
 import { pinnedDeck } from "../deckKeys"
-import { deckStartingValue } from "../deckStartingValue"
+import { deckHasPartners, deckStartingValue } from "../deckStartingValue"
 import { limitGameRate } from "../gameRateLimits"
+import { commanderLethalDamage, controlsSeat } from "../gameRules"
 import { gameWriteError } from "../gameWriteErrors"
 import { isMulliganCount, mulliganHandSize } from "../mulligans"
 import { assertDeckLabel, deckLabelValidator } from "../opponentDecks"
@@ -305,16 +307,30 @@ export const startGame = mutationHandler({
           : player.deckVersionId && !invalidSinceSelection
             ? await deckStartingValue(ctx, player.deckVersionId, ...gameDeckRules(game))
             : undefined
+      const deckPartners =
+        !decks || isTeamVariant(game.variant) || invalidSinceSelection
+          ? false
+          : sharedSeatKey(player)
+            ? Boolean(player.deckPartners)
+            : player.deckVersionId
+              ? await deckHasPartners(ctx, player.deckVersionId, ...gameDeckRules(game))
+              : false
       await ctx.db.patch(player._id, {
         resumable: true,
         color: player.color,
         shape: player.shape,
         ...(decks ? {} : NO_SEAT_DECK),
         ...(invalidSinceSelection
-          ? { deckVersionId: undefined, deckKey: undefined, deckFingerprint: undefined }
+          ? {
+              deckVersionId: undefined,
+              deckKey: undefined,
+              deckFingerprint: undefined,
+              deckPartners: undefined,
+            }
           : player.deckVersionId
             ? await pinnedDeck(ctx, player.deckVersionId)
             : {}),
+        deckPartners: deckPartners || undefined,
         ...(deckLife === undefined ? {} : { currentLife: deckLife, startingLife: deckLife }),
         ...(started.archenemyId === player._id
           ? { currentLife: ARCHENEMY_LIFE, startingLife: ARCHENEMY_LIFE }
@@ -520,6 +536,48 @@ export const labelGuestSeatDeck = mutationHandler({
         ? await assertDeckLabel(ctx, system, args.deckLabel ?? undefined)
         : undefined,
     })
+    await ctx.db.patch(game._id, { updatedAt: Date.now() })
+    return null
+  },
+})
+
+export const setSeatPartners = mutationHandler({
+  args: {
+    publicId: v.string(),
+    seat: v.number(),
+    partners: v.boolean(),
+    deviceId: v.string(),
+  },
+  handler: async (ctx, args) => {
+    assertDeviceId(args.deviceId)
+    const game = await gameByPublicId(ctx, args.publicId)
+    const { user } = await requireMembership(ctx, game._id)
+    await limitGameRate(ctx, "gameWrite", user._id)
+    if (game.status !== "active") throw gameWriteError("game_not_active", "Game is not active")
+    if (
+      commanderLethalDamage(
+        game.system ?? game.game ?? DEFAULT_DECK_GAME,
+        game.format ?? game.ruleset,
+      ) === undefined ||
+      isTeamVariant(game.variant)
+    )
+      throw new ConvexError({
+        code: "partners_not_supported",
+        message: "Partners are only available in non-team commander games",
+      })
+    const player = (await playersForGame(ctx, game._id)).find((seat) => seat.seat === args.seat)
+    if (!player) throw gameWriteError("seat_owner_required", "Seat-owner permission required")
+    const controls = controlsSeat(player, {
+      userId: user._id,
+      deviceId: args.deviceId,
+      isHost: game.hostUserId === user._id,
+    })
+    if (!controls && game.lifeEditing !== "anyone")
+      throw gameWriteError("seat_owner_required", "Seat-owner permission required")
+    if (player.deckPartners) return null
+    const next = args.partners || undefined
+    if (player.partners === next) return null
+    await ctx.db.patch(player._id, { partners: next })
     await ctx.db.patch(game._id, { updatedAt: Date.now() })
     return null
   },

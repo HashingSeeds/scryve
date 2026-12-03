@@ -233,12 +233,17 @@ export function CurrentGameScreen({
           id === player.id ? [] : [color.toUpperCase()],
         ),
       ),
-      // why: a deck that names both partners already splits the seat, so the switch would only disagree with it.
-      ...(commanderDamageEnabled && !teams && !(deckPartners && player.id === accountSeat)
-        ? { partners: !!player.partners }
-        : {}),
       onSave: (change) => runtime.updatePlayer(player.id, change),
     },
+    // why: a deck that names both partners already splits the seat, so the switch would only disagree with it.
+    ...(commanderDamageEnabled && !teams && !(deckPartners && player.id === accountSeat)
+      ? {
+          partners: {
+            value: !!player.partners,
+            onChange: (partners: boolean) => runtime.updatePlayer(player.id, { partners }),
+          },
+        }
+      : {}),
     ...(deckSeatId !== player.id
       ? {}
       : seatDecks.deck

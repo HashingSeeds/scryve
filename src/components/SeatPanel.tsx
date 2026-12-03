@@ -29,11 +29,13 @@ export interface SeatPanelContent {
   edit?: {
     name: string
     takenColors: ReadonlySet<string>
-    /** why: set in commander games, where a seat whose deck this device can't read still plays partners. */
-    partners?: boolean
-    onSave: (
-      change: { name: string } | { color: string } | { partners: boolean },
-    ) => string | undefined
+    onSave: (change: { name: string } | { color: string }) => string | undefined
+  }
+  /** why: set in commander games, where a seat whose deck this device can't read still plays partners. */
+  partners?: {
+    value: boolean
+    disabled?: boolean
+    onChange: (partners: boolean) => string | undefined
   }
   deck?:
     | { kind: "setup"; name?: string; onPress: () => void }
@@ -168,7 +170,7 @@ export function SeatPanel({
   const [draft, setDraft] = useState(playerName)
   const [error, setError] = useState<string>()
   const field = useRef<ComponentRef<typeof TextField>>(null)
-  const { edit, deck, phone } = content
+  const { edit, partners, deck, phone } = content
   const ink = theme.colors.text
   const saveName = () => {
     if (!edit || draft.trim() === edit.name) return true
@@ -384,14 +386,15 @@ export function SeatPanel({
                         </View>
                       </View>
                     ) : null}
-                    {edit?.partners !== undefined ? (
+                    {partners ? (
                       <View style={themed($row)}>
                         <Text tx="board:seat.partners" size="xs" tone="dim" style={$grow} />
                         <Switch
                           testID={`seat-panel-partners-${seatNumber}`}
                           accessibilityLabel={translate("board:seat.partners")}
-                          value={edit.partners}
-                          onValueChange={(partners) => setError(edit.onSave({ partners }))}
+                          value={partners.value}
+                          disabled={partners.disabled}
+                          onValueChange={(next) => setError(partners.onChange(next))}
                         />
                       </View>
                     ) : null}

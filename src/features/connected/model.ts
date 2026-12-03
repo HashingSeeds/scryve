@@ -60,6 +60,8 @@ export interface ConnectedPlayerProjection {
   role?: TreacheryRole
   roleRevealed?: boolean
   mulligans?: number
+  partners?: boolean
+  deckPartners?: boolean
 }
 
 const firstPlayerValidator = v.object({
@@ -300,6 +302,8 @@ export function toConnectedProjection(value: unknown): ConnectedProjection | nul
       ...(isTreacheryRole(player.role) ? { role: player.role } : {}),
       ...(typeof player.roleRevealed === "boolean" ? { roleRevealed: player.roleRevealed } : {}),
       ...(typeof player.mulligans === "number" ? { mulligans: player.mulligans } : {}),
+      ...(player.partners === true ? { partners: true } : {}),
+      ...(player.deckPartners === true ? { deckPartners: true } : {}),
     })
   }
   const invitationValue = value.invitation

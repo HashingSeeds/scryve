@@ -3841,4 +3841,300 @@ describe("finished game recap", () => {
       outs: [{ seat: 1, cause: "commanderDamage", from: 0, total: 21 }],
     })
   })
+
+  it("syncs a seat's Partners switch to every player, respects seat ownership and active status, and keeps it for a rematch", async () => {
+    const t = makeConvexTest()
+    const { host: lobbyHost, created: openLobby } = await lobby(t)
+    await expect(
+      lobbyHost.mutation(api.games.setSeatPartners, {
+        publicId: openLobby.publicId,
+        seat: 1,
+        partners: true,
+        deviceId: "device-host-0001",
+      }),
+    ).rejects.toThrow("Game is not active")
+
+    const gameT = makeConvexTest()
+    const game = await activeGame(gameT)
+    const stranger = await signedIn(gameT, "stranger-partners", "Stranger")
+
+    await expect(
+      stranger.mutation(api.games.setSeatPartners, {
+        publicId: game.publicId,
+        seat: 1,
+        partners: true,
+        deviceId: "device-stranger-0001",
+      }),
+    ).rejects.toThrow("Game membership required")
+
+    await expect(
+      game.joiner.mutation(api.games.setSeatPartners, {
+        publicId: game.publicId,
+        seat: 1,
+        partners: true,
+        deviceId: "device-joiner-0001",
+      }),
+    ).rejects.toThrow("Seat-owner permission required")
+
+    await expect(
+      game.host.mutation(api.games.setSeatPartners, {
+        publicId: game.publicId,
+        seat: 1,
+        partners: true,
+        deviceId: "device-other-0001",
+      }),
+    ).rejects.toThrow("Seat-owner permission required")
+
+    await game.joiner.mutation(api.games.setSeatPartners, {
+      publicId: game.publicId,
+      seat: 2,
+      partners: true,
+      deviceId: "device-joiner-0001",
+    })
+    const hostView = await game.host.query(api.games.lobbyProjection, { publicId: game.publicId })
+    expect(hostView.players.map(({ partners }) => !!partners)).toEqual([false, true])
+
+    await game.host.mutation(api.games.finishGame, {
+      publicId: game.publicId,
+      result: { kind: "win", winnerPlayerIds: [game.hostPlayerId] },
+      rematch: {
+        publicId: "rematch-partners-0001",
+        inviteToken: "r".repeat(43),
+        manualCodeCandidates: ["REM234"],
+      },
+    })
+    await expect(
+      game.joiner.mutation(api.games.setSeatPartners, {
+        publicId: game.publicId,
+        seat: 2,
+        partners: false,
+        deviceId: "device-joiner-0001",
+      }),
+    ).rejects.toThrow("Game is not active")
+
+    const rematchView = await game.host.query(api.games.lobbyProjection, {
+      publicId: "rematch-partners-0001",
+    })
+    expect(rematchView.players.map(({ partners }) => !!partners)).toEqual([false, true])
+
+    await game.joiner.mutation(api.games.setSeatPartners, {
+      publicId: "rematch-partners-0001",
+      seat: 2,
+      partners: false,
+      deviceId: "device-joiner-0001",
+    })
+    const cleared = await game.host.query(api.games.lobbyProjection, {
+      publicId: "rematch-partners-0001",
+    })
+    expect(cleared.players[1].partners).toBeUndefined()
+  })
+
+  it("lets any member toggle Partners when anyone may edit seats, and rejects non-commander games", async () => {
+    const t = makeConvexTest()
+    const anySeatGame = await activeGame(t, undefined, { host: true, joiner: true })
+    await anySeatGame.joiner.mutation(api.games.setSeatPartners, {
+      publicId: anySeatGame.publicId,
+      seat: 1,
+      partners: true,
+      deviceId: "device-joiner-0001",
+    })
+    const projection = await anySeatGame.host.query(api.games.lobbyProjection, {
+      publicId: anySeatGame.publicId,
+    })
+    expect(projection.players[0].partners).toBe(true)
+
+    const standard = await activeGame(
+      makeConvexTest(),
+      { system: "mtg", ruleset: "standard", startingLife: 20 },
+      { host: true, joiner: true },
+    )
+    await expect(
+      standard.host.mutation(api.games.setSeatPartners, {
+        publicId: standard.publicId,
+        seat: 1,
+        partners: true,
+        deviceId: "device-host-0001",
+      }),
+    ).rejects.toThrow("Partners are only available in non-team commander games")
+  })
+
+  it("projects deckPartners for every viewer when a seat's deck names two attacking commanders, skips Backgrounds and unresolved types, and clears when switching shared decks", async () => {
+    const t = makeConvexTest()
+    const { host, created } = await lobby(t, { playerCount: 3 })
+    const joiner = await signedIn(t, "partner-joiner", "Joiner")
+    const third = await signedIn(t, "partner-third", "Third")
+    await joiner.mutation(api.games.claimSeat, {
+      token,
+      displayName: "Joiner",
+      color: "#2563EB",
+    })
+    await third.mutation(api.games.claimSeat, {
+      token,
+      displayName: "Third",
+      color: "#059669",
+    })
+    const {
+      partnerVersionId,
+      backgroundVersionId,
+      unresolvedVersionId,
+      sharedPartner,
+      sharedSingle,
+    } = await t.run(async (ctx) => {
+      const hostUser = await ctx.db
+        .query("users")
+        .withIndex("by_clerk_user", (q) => q.eq("clerkUserId", "host-subject"))
+        .unique()
+      const joinerUser = await ctx.db
+        .query("users")
+        .withIndex("by_clerk_user", (q) => q.eq("clerkUserId", "partner-joiner"))
+        .unique()
+      const thirdUser = await ctx.db
+        .query("users")
+        .withIndex("by_clerk_user", (q) => q.eq("clerkUserId", "partner-third"))
+        .unique()
+      for (const ref of [
+        {
+          scryfallId: "tymna-no-type",
+          oracleId: "tymna-oracle",
+          name: "Tymna the Weaver",
+        },
+        {
+          scryfallId: "tymna-1",
+          oracleId: "tymna-oracle",
+          name: "Tymna the Weaver",
+          typeLine: "Legendary Creature — Human Cleric",
+        },
+        {
+          scryfallId: "kraum-1",
+          oracleId: "kraum-oracle",
+          name: "Kraum, Ludevic's Opus",
+          typeLine: "Legendary Creature — Zombie Horror",
+        },
+        {
+          scryfallId: "wilson-1",
+          oracleId: "wilson-oracle",
+          name: "Wilson, Refined Grizzly",
+          typeLine: "Legendary Creature — Bear Warrior",
+        },
+        {
+          scryfallId: "bg-1",
+          oracleId: "bg-oracle-1",
+          name: "Raised by Giants",
+          typeLine: "Legendary Enchantment — Background",
+        },
+      ]) {
+        await ctx.db.insert("cardReferences", { ...ref, updatedAt: 1 })
+      }
+      const makeVersion = async (
+        ownerUserId: Id<"users">,
+        deckKey: string,
+        commanders: { name: string; scryfallId?: string }[],
+      ) => {
+        const deckId = await ctx.db.insert("decks", {
+          ownerUserId,
+          deckKey,
+          name: deckKey,
+          game: "mtg",
+          format: "commander",
+          createdAt: 1,
+          updatedAt: 1,
+        })
+        const versionId = await ctx.db.insert("deckVersions", {
+          deckId,
+          versionNumber: 1,
+          fingerprint: `v1:${"a".repeat(64)}`,
+          createdAt: 1,
+        })
+        for (const card of commanders)
+          await ctx.db.insert("deckCards", {
+            deckVersionId: versionId,
+            game: "mtg",
+            section: "commander",
+            board: "commander",
+            name: card.name,
+            ...(card.scryfallId ? { scryfallId: card.scryfallId } : {}),
+            quantity: 1,
+          })
+        return { deckId, versionId }
+      }
+      const partner = await makeVersion(hostUser!._id, "partner-deck", [
+        { name: "Tymna the Weaver", scryfallId: "tymna-no-type" },
+        { name: "Kraum, Ludevic's Opus", scryfallId: "kraum-1" },
+      ])
+      const single = await makeVersion(hostUser!._id, "single-deck", [
+        { name: "Wilson, Refined Grizzly", scryfallId: "wilson-1" },
+      ])
+      const background = await makeVersion(joinerUser!._id, "bg-deck", [
+        { name: "Wilson, Refined Grizzly", scryfallId: "wilson-1" },
+        { name: "Raised by Giants", scryfallId: "missing-printing-id" },
+      ])
+      const unresolved = await makeVersion(thirdUser!._id, "unresolved-deck", [
+        { name: "Unknown Partner One", scryfallId: "unknown-1" },
+        { name: "Unknown Partner Two", scryfallId: "unknown-2" },
+      ])
+      const shareToken1 = "p".repeat(43)
+      const shareToken2 = "s".repeat(43)
+      await ctx.db.insert("deckShares", {
+        deckId: partner.deckId,
+        token: shareToken1,
+        createdAt: 1,
+      })
+      await ctx.db.insert("deckShares", {
+        deckId: single.deckId,
+        token: shareToken2,
+        createdAt: 1,
+      })
+      return {
+        partnerVersionId: partner.versionId,
+        backgroundVersionId: background.versionId,
+        unresolvedVersionId: unresolved.versionId,
+        sharedPartner: shareToken1,
+        sharedSingle: shareToken2,
+      }
+    })
+    const partnerShare = await joiner.query(api.decks.shared, { token: sharedPartner })
+    const singleShare = await joiner.query(api.decks.shared, { token: sharedSingle })
+    await joiner.mutation(api.decks.selectForSeat, {
+      publicId: created.publicId,
+      seat: 2,
+      shareToken: sharedPartner,
+      deckFingerprint: partnerShare!.fingerprint,
+    })
+    await joiner.mutation(api.decks.selectForSeat, {
+      publicId: created.publicId,
+      seat: 2,
+      shareToken: sharedSingle,
+      deckFingerprint: singleShare!.fingerprint,
+    })
+    expect(
+      (await host.query(api.games.lobbyProjection, { publicId: created.publicId })).players[1]
+        .deckPartners,
+    ).toBeUndefined()
+
+    await host.mutation(api.decks.selectForSeat, {
+      publicId: created.publicId,
+      seat: 1,
+      deckVersionId: partnerVersionId,
+    })
+    await joiner.mutation(api.decks.selectForSeat, {
+      publicId: created.publicId,
+      seat: 2,
+      deckVersionId: backgroundVersionId,
+    })
+    await third.mutation(api.decks.selectForSeat, {
+      publicId: created.publicId,
+      seat: 3,
+      deckVersionId: unresolvedVersionId,
+    })
+    await host.mutation(api.games.startGame, { publicId: created.publicId })
+
+    const joinerView = await joiner.query(api.games.lobbyProjection, {
+      publicId: created.publicId,
+    })
+    expect(joinerView.players.map(({ deckPartners }) => !!deckPartners)).toEqual([
+      true,
+      false,
+      false,
+    ])
+  })
 })

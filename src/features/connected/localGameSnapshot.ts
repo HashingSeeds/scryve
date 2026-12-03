@@ -176,6 +176,7 @@ export function buildLocalGameSnapshot({
       color: player.color,
       shape: player.shape || undefined,
       currentLife: player.life,
+      ...(player.partners ? { partners: true } : {}),
     })),
     commanderTotals,
     table,

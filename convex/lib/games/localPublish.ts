@@ -20,6 +20,7 @@ import { limitGameRate } from "../gameRateLimits"
 import { gameRecapValidator } from "../gameRecap"
 import {
   commanderField,
+  commanderLethalDamage,
   isCommanderFormat,
   isCommanderSlot,
   MAX_COMMANDER_DAMAGE,
@@ -137,6 +138,7 @@ const localSnapshotPlayer = v.object({
   color: v.string(),
   shape: v.optional(v.string()),
   currentLife: v.number(),
+  partners: v.optional(v.boolean()),
 })
 
 async function resolveLocalGameSetup(
@@ -330,6 +332,9 @@ export const publishLocalGame = mutationHandler({
       ...(args.layout ? [args.layout] : []),
       ...(args.variant ? [args.variant] : []),
       ...(args.match ? [canonicalJson(args.match)] : []),
+      ...(args.players.some((player) => player.partners)
+        ? [args.players.map((player) => Boolean(player.partners))]
+        : []),
     ])
     const receipt = await ctx.db
       .query("gamePublishReceipts")
@@ -391,6 +396,9 @@ export const publishLocalGame = mutationHandler({
     )
     const mapping: { localId: string; playerId: Id<"gamePlayers">; seat: number }[] = []
     const playerIdsBySeat = new Map<number, Id<"gamePlayers">>()
+    const allowPartners =
+      commanderLethalDamage(gameSystem, format ?? ruleset) !== undefined &&
+      !isTeamVariant(args.variant)
     for (const player of resolvePlayerAppearances(
       args.players,
       connectedMarkShapes(args.players.length),
@@ -411,6 +419,7 @@ export const publishLocalGame = mutationHandler({
         resumable: true,
         joinedAt: now,
         ...(isHost && args.editsAnySeat ? { editsAnySeat: true } : {}),
+        ...(allowPartners && player.partners ? { partners: true } : {}),
       })
       mapping.push({ localId: player.localId, playerId, seat: player.seat })
       playerIdsBySeat.set(player.seat, playerId)

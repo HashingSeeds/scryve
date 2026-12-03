@@ -202,20 +202,16 @@ describe("seat panel on the board", () => {
     expect(onWatch).toHaveBeenCalled()
   })
 
-  it("turns partners on from the seat sheet only where the game offers it", () => {
-    const onSave = jest.fn()
-    const edit = (partners?: boolean) => ({
-      name: "Player 1",
-      takenColors: new Set<string>(),
-      partners,
-      onSave,
-    })
-    const { view, rerender } = grid(() => ({ edit: edit() }))
+  it("turns partners on from the seat sheet only where the game offers it, even without seat editing", () => {
+    const onChange = jest.fn()
+    const { view, rerender } = grid(() => ({
+      edit: { name: "Player 1", takenColors: new Set<string>(), onSave: jest.fn() },
+    }))
     fireEvent.press(view.getByTestId("seat-name-seat-1"))
     expect(view.queryByTestId("seat-panel-partners-1")).toBeNull()
-    rerender(() => ({ edit: edit(false) }))
+    rerender(() => ({ partners: { value: false, onChange } }))
     fireEvent.press(view.getByTestId("seat-panel-partners-1"))
-    expect(onSave).toHaveBeenCalledWith({ partners: true })
+    expect(onChange).toHaveBeenCalledWith(true)
   })
 
   it("leaves a seat with nothing to offer a plain name", () => {

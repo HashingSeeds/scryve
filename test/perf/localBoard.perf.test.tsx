@@ -76,7 +76,7 @@ describe("local board render budget", () => {
 
     const counts = countRendersOf(() => tap(view.getByTestId("life-seat-2-1")))
 
-    expectWithinBudget(counts, { "commits": 7, "LifeCard Grace": 5 })
+    expectWithinBudget(counts, { "commits": 5, "LifeCard Grace": 3 })
   })
 
   it("opening the game menu renders no seat", () => {
