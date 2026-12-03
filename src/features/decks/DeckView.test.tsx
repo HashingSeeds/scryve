@@ -299,9 +299,13 @@ it("lists deck rule warnings with their fix while building, never blocking the s
 
 it("offers Add to collection from the ownership bar even before catalog prices load", () => {
   const onAddToCollection = jest.fn()
-  const view = renderDeckView({ onAddToCollection })
+  const view = renderDeckView({ deckKey: "deck-1", onAddToCollection })
 
   expect(view.queryByTestId("deck-buy-missing")).toBeNull()
   fireEvent.press(view.getByTestId("deck-add-to-collection"))
-  expect(onAddToCollection).toHaveBeenCalledTimes(1)
+  expect(onAddToCollection).toHaveBeenCalledWith("shown")
+
+  fireEvent(view.getByTestId("deck-built-switch"), "valueChange", true)
+  fireEvent.press(view.getByTestId("deck-pull-add-missing"))
+  expect(onAddToCollection).toHaveBeenCalledWith("saved")
 })

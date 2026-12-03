@@ -1,4 +1,4 @@
-import { act, fireEvent, render } from "@testing-library/react-native"
+import { act, fireEvent, render, waitFor } from "@testing-library/react-native"
 
 import { catalogDb } from "@/storage/catalogDb"
 import { localCardDb } from "@/storage/localDb"
@@ -6,6 +6,7 @@ import { ThemeProvider } from "@/theme/context"
 
 import { AddDeckToCollectionSheet } from "./AddDeckToCollectionSheet"
 import { BuiltDeckSwitch } from "./BuiltDeck"
+import * as catalogSync from "./catalogSync"
 import {
   addCollectionCard,
   createBinder,
@@ -184,6 +185,131 @@ describe("AddDeckToCollectionSheet", () => {
     expect(deckPlace("precon-3")).toMatchObject({ kind: "deck", name: "Second Precon" })
     expect(listCollectionEntries({ binderId: "precon-3" })).toHaveLength(2)
     expect(listCollectionEntries({ binderId: null })).toHaveLength(2)
+  })
+
+  it("keeps Missing only selected and disables confirm when sync fills the last missing copies while open", () => {
+    addCollectionCard({
+      game: "mtg",
+      cardId: "ora-sol",
+      printingId: "cmm-410",
+      name: "Sol Ring",
+      setCode: "cmm",
+      collectorNumber: "410",
+      quantity: 1,
+    })
+
+    const onAdded = jest.fn()
+    const view = render(
+      <ThemeProvider initialContext="dark">
+        <AddDeckToCollectionSheet
+          visible
+          deck={{ deckKey: "precon-sync", name: "Sync Deck", game: "mtg" }}
+          cards={[solRing, forest]}
+          onAdded={onAdded}
+          onClose={jest.fn()}
+        />
+      </ThemeProvider>,
+    )
+
+    fireEvent.press(view.getByTestId("deck-add-collection-mode-missing"))
+    expect(view.getByTestId("deck-add-collection-place-unsorted")).toBeSelected()
+
+    act(() => {
+      addCollectionCard({
+        game: "mtg",
+        cardId: "ora-forest",
+        printingId: "fdn-281",
+        name: "Forest",
+        setCode: "fdn",
+        collectorNumber: "281",
+        quantity: 3,
+      })
+    })
+
+    expect(view.getByTestId("deck-add-collection-mode-missing")).toBeSelected()
+    expect(view.getByTestId("deck-add-collection-place-unsorted")).toBeSelected()
+    expect(view.getByTestId("deck-add-collection-confirm")).toBeDisabled()
+    fireEvent.press(view.getByTestId("deck-add-collection-confirm"))
+    expect(onAdded).not.toHaveBeenCalled()
+  })
+
+  it("syncs catalog printings before confirming on a fresh install and falls back offline", async () => {
+    catalogDb.clearAll()
+    const foilCommander = {
+      name: "Kotis, Sibsig Champion",
+      quantity: 1,
+      oracleId: "ora-kotis",
+      scryfallId: "tdc-5",
+    }
+    const syncSpy = jest.spyOn(catalogSync, "ensureCatalogSynced").mockImplementation(async () => {
+      catalogDb.replacePrintings(
+        "mtg",
+        [
+          {
+            game: "mtg",
+            printingId: "tdc-5",
+            cardId: "ora-kotis",
+            name: "Kotis, Sibsig Champion",
+            nameNormalized: "kotis sibsig champion",
+            setCode: "tdc",
+            collectorNumber: "5",
+            finishes: ["foil"],
+          },
+        ],
+        "fresh",
+      )
+      return { printingsUpdated: true, pricesUpdated: false }
+    })
+
+    try {
+      const onAdded = jest.fn()
+      const view = render(
+        <ThemeProvider initialContext="dark">
+          <AddDeckToCollectionSheet
+            visible
+            deck={{ deckKey: "precon-fresh", name: "Sultai Arisen", game: "mtg" }}
+            cards={[foilCommander]}
+            onAdded={onAdded}
+            onClose={jest.fn()}
+          />
+        </ThemeProvider>,
+      )
+
+      fireEvent.press(view.getByTestId("deck-add-collection-confirm"))
+      await waitFor(() => expect(onAdded).toHaveBeenCalledWith(1))
+      expect(listCollectionEntries({ binderId: "precon-fresh" })).toEqual([
+        expect.objectContaining({
+          printingId: "tdc-5",
+          setCode: "tdc",
+          collectorNumber: "5",
+          finish: "foil",
+        }),
+      ])
+
+      localCardDb.clearAll()
+      catalogDb.clearAll()
+      syncSpy.mockRejectedValueOnce(new Error("offline"))
+      const onOfflineAdded = jest.fn()
+      const offlineView = render(
+        <ThemeProvider initialContext="dark">
+          <AddDeckToCollectionSheet
+            visible
+            deck={{ deckKey: "precon-offline", name: "Offline Deck", game: "mtg" }}
+            cards={[foilCommander]}
+            onAdded={onOfflineAdded}
+            onClose={jest.fn()}
+          />
+        </ThemeProvider>,
+      )
+
+      fireEvent.press(offlineView.getByTestId("deck-add-collection-confirm"))
+      await waitFor(() => expect(onOfflineAdded).toHaveBeenCalledWith(1))
+      expect(listCollectionEntries({ binderId: "precon-offline" })).toEqual([
+        expect.objectContaining({ printingId: "tdc-5", finish: "nonfoil" }),
+      ])
+    } finally {
+      syncSpy.mockRestore()
+    }
   })
 })
 

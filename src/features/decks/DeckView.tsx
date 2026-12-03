@@ -139,7 +139,7 @@ export function DeckView({
   onSave: () => void
   onDiscard: () => void
   onDetails: () => void
-  onAddToCollection?: () => void
+  onAddToCollection?: (source: "shown" | "saved") => void
   onVersions?: () => void
   play: ReactNode
   onAddMatch?: () => void
@@ -292,7 +292,11 @@ export function DeckView({
                 deck={{ deckKey, name, game }}
                 cards={savedCards}
                 disabled={busy || cardsUnavailable}
-                onAddToCollection={onAddToCollection}
+                onAddToCollection={
+                  onAddToCollection && savedCards.length > 0
+                    ? () => onAddToCollection("saved")
+                    : undefined
+                }
               />
             ) : null}
             <DeckModeTabs mode={mode} onModeChange={onModeChange} />
@@ -338,7 +342,7 @@ export function DeckView({
                         testID="deck-add-to-collection"
                         tx="decks:collection.addToCollection"
                         style={$ownershipAction}
-                        onPress={onAddToCollection}
+                        onPress={() => onAddToCollection("shown")}
                       />
                     ) : null}
                     {catalogReady ? (

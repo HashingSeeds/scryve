@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react"
+import { useMemo, useRef, useState } from "react"
 import { ScrollView, View } from "react-native"
 import type { ViewStyle } from "react-native"
 
@@ -10,9 +10,11 @@ import { $sheetScroll, $sheetScrollContent } from "@/components/sheetStyles"
 import { Text } from "@/components/Text"
 import type { DeckCard } from "@/features/decks/deckCards"
 import { translate } from "@/i18n/translate"
+import { catalogDb } from "@/storage/catalogDb"
 import { useAppTheme } from "@/theme/context"
 import type { ThemedStyle } from "@/theme/types"
 
+import { ensureCatalogSynced, useCatalogSync } from "./catalogSync"
 import {
   addCardsToDeck,
   addCollectionCards,
@@ -42,16 +44,26 @@ export function AddDeckToCollectionSheet({
 }) {
   const { themed } = useAppTheme()
   const revision = useCollectionRevision()
+  const catalogSync = useCatalogSync(deck.game, visible)
+  const [openedMode, setOpenedMode] = useState<AddDeckMode>()
   const [pickedMode, setPickedMode] = useState<AddDeckMode>()
   const [pickedPlace, setPickedPlace] = useState<PlaceChoice>()
+  const [submitting, setSubmitting] = useState(false)
+  const visibleRef = useRef(visible)
+  visibleRef.current = visible
 
-  if (!visible && (pickedMode !== undefined || pickedPlace !== undefined)) {
+  if (
+    !visible &&
+    (openedMode !== undefined || pickedMode !== undefined || pickedPlace !== undefined)
+  ) {
+    setOpenedMode(undefined)
     setPickedMode(undefined)
     setPickedPlace(undefined)
   }
 
   const state = useMemo(() => {
     void revision
+    void catalogSync.version
     if (!visible) return undefined
     const plan = planDeckCollectionAdd(deck.game, cards)
     const counts = new Map<string | undefined, number>()
@@ -72,18 +84,24 @@ export function AddDeckToCollectionSheet({
         cards: counts.get(binder.id) ?? 0,
       })),
     }
-  }, [revision, visible, deck.game, deck.deckKey, cards])
+  }, [revision, catalogSync.version, visible, deck.game, deck.deckKey, cards])
 
   const plan = state?.plan
-  const partial = Boolean(plan && plan.ownedCards > 0 && plan.missingCards > 0)
-  const effectiveMode: AddDeckMode = partial
-    ? (pickedMode ?? "missing")
-    : plan && plan.missingCards === 0
-      ? "all"
-      : "missing"
+  // why: latching the initial mode on open keeps a live collection sync from silently flipping Missing only to All cards right before confirm.
+  if (visible && plan && openedMode === undefined) {
+    setOpenedMode(plan.missingCards === 0 ? "all" : "missing")
+  }
+  const initialMode: AddDeckMode = openedMode ?? (plan?.missingCards === 0 ? "all" : "missing")
+  const effectiveMode: AddDeckMode = pickedMode ?? initialMode
+  const showModeChoice = Boolean(
+    plan &&
+    ((plan.ownedCards > 0 && plan.missingCards > 0) ||
+      (initialMode === "missing" && plan.ownedCards > 0)),
+  )
 
   const defaultPlace: PlaceChoice =
-    deck.deckKey && (state?.built || plan?.ownedCards === 0 || effectiveMode === "all")
+    deck.deckKey &&
+    (state?.built || effectiveMode === "all" || (plan?.ownedCards === 0 && plan.missingCards > 0))
       ? "deck"
       : "unsorted"
   const placeOptions = state
@@ -123,14 +141,50 @@ export function AddDeckToCollectionSheet({
 
   const subtitle = !plan
     ? undefined
-    : partial
+    : showModeChoice
       ? translate("decks:collection.ownershipSummary", {
           owned: plan.ownedCards,
           total: plan.totalCards,
         })
-      : plan.missingCards === 0
+      : initialMode === "all"
         ? translate("decks:addToCollection.summaryOwnedAll", { count: plan.totalCards })
         : translate("decks:addToCollection.summaryAll", { count: plan.totalCards })
+
+  function commit(inputs: typeof selectedInputs, count: number) {
+    if (inputs.length === 0 || count === 0) return
+    if (selectedPlace === "deck" && deck.deckKey) {
+      addCardsToDeck({ deckKey: deck.deckKey, name: deck.name, game: deck.game }, inputs)
+    } else {
+      const binderId = selectedPlace === "unsorted" ? undefined : selectedPlace
+      addCollectionCards(
+        inputs.map((input) => ({
+          ...input,
+          ...(binderId ? { binderId } : {}),
+        })),
+      )
+    }
+    onAdded?.(count)
+    onClose()
+  }
+
+  async function confirm() {
+    if (submitting || selectedCount === 0) return
+    if (catalogSync.supported && !catalogDb.hasPrintings(deck.game)) {
+      setSubmitting(true)
+      try {
+        await ensureCatalogSynced(deck.game).catch(() => undefined)
+        if (!visibleRef.current) return
+        const fresh = planDeckCollectionAdd(deck.game, cards)
+        const freshInputs = effectiveMode === "all" ? fresh.allInputs : fresh.missingInputs
+        const freshCount = effectiveMode === "all" ? fresh.totalCards : fresh.missingCards
+        commit(freshInputs, freshCount)
+      } finally {
+        setSubmitting(false)
+      }
+      return
+    }
+    commit(selectedInputs, selectedCount)
+  }
 
   return (
     <Sheet
@@ -151,7 +205,7 @@ export function AddDeckToCollectionSheet({
           style={themed($sheetScroll)}
           contentContainerStyle={themed($sheetScrollContent)}
         >
-          {partial && plan ? (
+          {showModeChoice && plan ? (
             <View style={themed($section)}>
               <SectionHeader label={translate("decks:addToCollection.whichCards")} />
               <View style={themed($choices)}>
@@ -192,27 +246,9 @@ export function AddDeckToCollectionSheet({
         <Button
           testID="deck-add-collection-confirm"
           preset="primary"
-          disabled={selectedCount === 0}
+          disabled={selectedCount === 0 || submitting}
           text={translate("decks:addToCollection.confirm", { count: selectedCount })}
-          onPress={() => {
-            if (selectedInputs.length === 0) return
-            if (selectedPlace === "deck" && deck.deckKey) {
-              addCardsToDeck(
-                { deckKey: deck.deckKey, name: deck.name, game: deck.game },
-                selectedInputs,
-              )
-            } else {
-              const binderId = selectedPlace === "unsorted" ? undefined : selectedPlace
-              addCollectionCards(
-                selectedInputs.map((input) => ({
-                  ...input,
-                  ...(binderId ? { binderId } : {}),
-                })),
-              )
-            }
-            onAdded?.(selectedCount)
-            onClose()
-          }}
+          onPress={() => void confirm()}
         />
       </View>
     </Sheet>

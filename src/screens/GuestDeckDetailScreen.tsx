@@ -163,6 +163,7 @@ export function GuestDeckDetailScreen({
   >()
   const sheets = useSheetPresence(sheet, (open) => open !== "deleteVersion")
   const [addedToCollection, setAddedToCollection] = useState<number>()
+  const [addCollectionSource, setAddCollectionSource] = useState<"shown" | "saved">("shown")
   useEffect(() => {
     if (addedToCollection === undefined) return
     const timeout = setTimeout(() => setAddedToCollection(undefined), 8_000)
@@ -394,7 +395,13 @@ export function GuestDeckDetailScreen({
     : 0
   const savedDeck = saved ?? current
   const shown = building ? current : savedDeck
-  const canAddToCollection = prereleaseBuild() && shown.cards.length > 0
+  const canOpenCollection = prereleaseBuild()
+  const canAddToCollection = canOpenCollection && shown.cards.length > 0
+  const openAddToCollection = (source: "shown" | "saved" = "shown") => {
+    setAddedToCollection(undefined)
+    setAddCollectionSource(source)
+    setSheet("addToCollection")
+  }
   const canSync = (access?.signedIn ?? Boolean(access?.ownerId)) && Boolean(onSynced)
   const deckActions: DeckAction[] = [
     {
@@ -407,10 +414,7 @@ export function GuestDeckDetailScreen({
           {
             id: "addToCollection",
             label: translate("decks:collection.addToCollection"),
-            onPress: () => {
-              setAddedToCollection(undefined)
-              setSheet("addToCollection")
-            },
+            onPress: () => openAddToCollection("shown"),
           },
         ]
       : []),
@@ -557,14 +561,7 @@ export function GuestDeckDetailScreen({
         onSave={save}
         onDiscard={discard}
         onDetails={() => setSheet("actions")}
-        onAddToCollection={
-          canAddToCollection
-            ? () => {
-                setAddedToCollection(undefined)
-                setSheet("addToCollection")
-              }
-            : undefined
-        }
+        onAddToCollection={canOpenCollection ? openAddToCollection : undefined}
         cardSearch={{
           deckId: guestDeckRouteId(localId),
           onAdd: (card) => keepSearchEdit(addCard(card)),
@@ -630,7 +627,7 @@ export function GuestDeckDetailScreen({
         <AddDeckToCollectionSheet
           visible={sheets.visible}
           deck={{ deckKey, name: shown.name, game }}
-          cards={shown.cards}
+          cards={addCollectionSource === "saved" ? savedDeck.cards : shown.cards}
           onAdded={setAddedToCollection}
           onClose={() => setSheet(undefined)}
           onDismissed={sheets.onDismissed}

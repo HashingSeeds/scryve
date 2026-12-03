@@ -346,6 +346,7 @@ function DeckDetailContent({
   const [linkCopied, setLinkCopied] = useState(false)
   const [newListNotice, setNewListNotice] = useState(false)
   const [addedToCollection, setAddedToCollection] = useState<number>()
+  const [addCollectionSource, setAddCollectionSource] = useState<"shown" | "saved">("shown")
   const [busy, setBusy] = useState(false)
   const [bringingPending, setBringingPending] = useState<Id<"deckVersions">>()
   const [focusedKey, setFocusedKey] = useState<string>()
@@ -896,10 +897,11 @@ function DeckDetailContent({
       : undefined
   const queuedOrOnline = view.canQueueMetadata ? undefined : needsConnection
   const shownCards = building ? cards : view.displayCards
-  const canAddToCollection =
-    prereleaseBuild() && !knownDeleted && !cardsUnavailable && shownCards.length > 0
-  const openAddToCollection = () => {
+  const canOpenCollection = prereleaseBuild() && !knownDeleted && !cardsUnavailable
+  const canAddToCollection = canOpenCollection && shownCards.length > 0
+  const openAddToCollection = (source: "shown" | "saved" = "shown") => {
     setAddedToCollection(undefined)
+    setAddCollectionSource(source)
     setDialog("addToCollection")
   }
   const deckActions: DeckAction[] = [
@@ -918,7 +920,7 @@ function DeckDetailContent({
           {
             id: "addToCollection",
             label: translate("decks:collection.addToCollection"),
-            onPress: openAddToCollection,
+            onPress: () => openAddToCollection("shown"),
           },
         ]
       : []),
@@ -1161,7 +1163,7 @@ function DeckDetailContent({
           setError(undefined)
           setDialog("actions")
         }}
-        onAddToCollection={canAddToCollection ? openAddToCollection : undefined}
+        onAddToCollection={canOpenCollection ? openAddToCollection : undefined}
         cardSearch={{
           deckId,
           offlineCandidates,
@@ -1499,7 +1501,7 @@ function DeckDetailContent({
         <AddDeckToCollectionSheet
           visible={dialogs.visible}
           deck={{ deckKey: statsDeckKey, name: deck.name, game: deck.game }}
-          cards={shownCards}
+          cards={addCollectionSource === "saved" ? view.displayCards : shownCards}
           onAdded={setAddedToCollection}
           onClose={() => setDialog("none")}
           onDismissed={dialogs.onDismissed}
