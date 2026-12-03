@@ -576,7 +576,7 @@ describe("LifeCard", () => {
     expect(view.getByTestId("player-name-seat-1")).toBeVisible()
   })
 
-  it("wakes the mark while another seat's − waits, splits partners from the deck or the seat sheet, and says who on a tap", () => {
+  it("wakes the mark while another seat's − waits, splits partners from the deck or the seat sheet, says who on a tap, and arms the seat from one mark when nothing waits", () => {
     const onPress = jest.fn()
     const seat = (who?: LifeCardCommanderDamage["who"], partners?: boolean) => (
       <ThemeProvider initialContext="dark">
@@ -590,7 +590,7 @@ describe("LifeCard", () => {
         />
       </ThemeProvider>
     )
-    const asking = { elsewhere: false, singleCommander: false, onPress }
+    const asking = { elsewhere: false, idle: false, singleCommander: false, onPress }
     const commanders = jest
       .spyOn(seatCommander, "useSeatCommanders")
       .mockReturnValue([{ name: "Tymna" }, { name: "Kraum" }])
@@ -610,6 +610,12 @@ describe("LifeCard", () => {
       expect(view.getByTestId("commander-mark-seat-1-partner-name")).toHaveTextContent("Partner")
       fireEvent.press(view.getByTestId("commander-mark-seat-1-partner"))
       expect(onPress).toHaveBeenLastCalledWith(PARTNER_COMMANDER)
+
+      commanders.mockReturnValue([{ name: "Tymna" }, { name: "Kraum" }])
+      view.rerender(seat({ elsewhere: false, idle: true, singleCommander: false, onPress }, true))
+      expect(view.queryByTestId("commander-mark-seat-1-partner")).toBeNull()
+      fireEvent.press(view.getByTestId("commander-mark-seat-1"))
+      expect(onPress).toHaveBeenLastCalledWith(undefined)
 
       view.rerender(seat())
       expect(view.getByTestId("commander-mark-seat-1")).toBeDisabled()

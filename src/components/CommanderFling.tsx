@@ -3,9 +3,11 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type ReactNode,
 } from "react"
 import { StyleSheet, useWindowDimensions, View, type ViewStyle } from "react-native"
@@ -29,19 +31,69 @@ import { Sword } from "./Sword"
 
 type Point = { x: number; y: number }
 type Anchor = (node: View | null) => void
-/** why: `turn` is which way the thrower swings toward its target: 1 clockwise on screen, -1 counterclockwise. */
-type Beat = { key: string; id: number; turn: number } | undefined
+/** why: `turn` is which way the thrower swings toward its target: 1 clockwise on screen, -1 counterclockwise. `winding` is true during the interruptible pull-back before release, while the mark still holds its own inset sword. */
+type Beat = { key: string; id: number; turn: number; winding?: boolean } | undefined
 
-/** why: the mark that threw, the seat it struck, and one clock for the whole throw, as shared values so the mark, the sword and the card move in step on the UI thread without re-rendering the board. */
+/** why: the mark that threw, the seats it struck, and one clock for the whole volley, as shared values so the mark, every sword and every hit card move in step on the UI thread without re-rendering the board. */
 type Fling = {
   anchor: (key: string) => Anchor
   clock: SharedValue<number>
   thrown: SharedValue<Beat>
-  struck: SharedValue<string | undefined>
+  struck: SharedValue<readonly string[]>
+}
+
+type WaitingStore = {
+  gridState: (defender: string) => string
+  isDeltaHeld: (defender: string) => boolean
+  isThrowing: (playerId: string) => boolean
+  subscribe: (listener: () => void) => () => void
+  sync: (
+    flying: ReadonlyMap<string, number>,
+    pending: ReadonlyMap<string, number>,
+    lingering: ReadonlySet<string>,
+    throwingAttacker: string | undefined,
+  ) => void
+  notify: () => void
+}
+
+function createWaitingStore(): WaitingStore {
+  let flying: ReadonlyMap<string, number> = new Map()
+  let pending: ReadonlyMap<string, number> = new Map()
+  let lingering: ReadonlySet<string> = new Set()
+  let throwingAttacker: string | undefined
+  const listeners = new Set<() => void>()
+  return {
+    gridState: (defender) => `${flying.get(defender) ?? 0}:${pending.get(defender) ?? 0}`,
+    isDeltaHeld: (defender) =>
+      flying.has(defender) || pending.has(defender) || lingering.has(defender),
+    isThrowing: (playerId) => throwingAttacker === playerId,
+    subscribe: (listener) => {
+      listeners.add(listener)
+      return () => void listeners.delete(listener)
+    },
+    sync: (nextFlying, nextPending, nextLingering, nextThrowing) => {
+      flying = nextFlying
+      pending = nextPending
+      lingering = nextLingering
+      throwingAttacker = nextThrowing
+    },
+    notify: () => {
+      for (const listener of listeners) listener()
+    },
+  }
+}
+
+const NO_WAITING: WaitingStore = {
+  gridState: () => "0:0",
+  isDeltaHeld: () => false,
+  isThrowing: () => false,
+  subscribe: () => () => {},
+  sync: () => {},
+  notify: () => {},
 }
 
 const FlingContext = createContext<Fling | undefined>(undefined)
-const WaitingContext = createContext<string | undefined>(undefined)
+const WaitingContext = createContext<WaitingStore>(NO_WAITING)
 
 /** why: marks and grid cells the sword can leave from or land on, keyed by `flingKey`. */
 export function useFlingAnchors() {
@@ -58,6 +110,13 @@ export const flingKey = {
   card: (defenderId: string) => `card:${defenderId}`,
 }
 
+/** why: how long an armed − burst pauses before the attacker starts its pull-back wind-up. */
+export const TAP_SETTLE_MS = 900
+/** why: how long the armed mark pulls back as a visible telegraph before releasing all swords; another − during this eases back and restarts the settle pause. */
+export const WIND_HOLD_MS = 450
+const WIND_BACK_MS = 150
+/** why: how long each hit defender's −N life delta badge lingers after the swords land. */
+export const DELTA_AFTER_LAND_MS = 450
 /** why: the mark winds away from its target, swings through a little past where it started, and settles. The sword rides the swing and lets go near its end. */
 const WIND_MS = 200
 const SWING_MS = 240
@@ -108,24 +167,59 @@ const MIDTONE = 0.35
 const RECOIL = 0.05
 const FLASH = 0.45
 const HIT_RED = "#FF2020"
+const NO_STRUCK: readonly string[] = []
 const idle = {
   clock: makeMutable(END_MS),
   thrown: makeMutable<Beat>(undefined),
-  struck: makeMutable<string | undefined>(undefined),
+  struck: makeMutable<readonly string[]>(NO_STRUCK),
 }
 
-/** why: when a − is labeled, the attacker's mark winds back and throws its own inset sword at the cell on the defender's grid that now counts it. That cell keeps its old total until the sword lands, and the defender's card takes the hit then. A new label starts a new flight. */
+export type FlightTarget = {
+  defender: string
+  cells: readonly string[]
+  amount: number
+}
+
+export type Flight = {
+  attacker: string
+  partner: boolean
+  color: string
+  targets: readonly FlightTarget[]
+  wait?: boolean
+}
+
+type MeasuredTarget = {
+  defender: string
+  to: Point
+  half: Point
+  card?: Point
+}
+
+type Volley = {
+  id: number
+  attacker: string
+  mark: string
+  color: string
+  turn: number
+  sword: Point
+  width: number
+  tip: Point
+  pivot: Point
+  targets: readonly MeasuredTarget[]
+  startedFromWind: boolean
+  released: boolean
+  landed: boolean
+  ended: boolean
+}
+
+/** why: when a − is labeled, the attacker's mark winds back and throws its inset sword at each hit defender's cell. Each held cell keeps its old total and −N life delta until the swords land. A mark tap throws right away; armed − taps wait to settle, telegraph with a pull-back that holds if another tap lands, and then throw to every hit defender at once. */
 export function CommanderFling({
   flight,
+  onRelease,
   children,
 }: {
-  flight?: {
-    attacker: string
-    partner: boolean
-    defender: string
-    cells: readonly string[]
-    color: string
-  }
+  flight?: Flight
+  onRelease?: () => void
   children: ReactNode
 }) {
   const nodes = useRef(new Map<string, View>())
@@ -140,125 +234,517 @@ export function CommanderFling({
     anchors.current.set(key, made)
     return made
   }, [])
+  const [waitingStore] = useState(createWaitingStore)
   const clock = useSharedValue(END_MS)
   const thrown = useSharedValue<Beat>(undefined)
-  const struck = useSharedValue<string | undefined>(undefined)
+  const struck = useSharedValue<readonly string[]>(NO_STRUCK)
   const fling = useMemo(() => ({ anchor, clock, thrown, struck }), [anchor, clock, thrown, struck])
   const overlay = useRef<View>(null)
+  const onReleaseRef = useRef(onRelease)
+  useLayoutEffect(() => {
+    onReleaseRef.current = onRelease
+  })
   const reducedMotion = useReducedMotion()
   const from = flight && flingKey.mark(flight.attacker, flight.partner)
   const seat = flight && flingKey.seat(flight.attacker)
-  // why: the landing cells join into one key, so a flight starts only when they change.
-  const to = flight?.cells.map((cell) => flingKey.cell(flight.defender, cell)).join(" ")
-  const defender = flight?.defender
+  const targets = flight?.targets ?? NO_TARGETS
+  const hasTargets = !!flight && targets.length > 0
+  const wait = !!flight?.wait
+  const attackerKey = hasTargets ? `${from}` : undefined
+  const targetsKey = hasTargets
+    ? targets.map((t) => `${t.defender}:${t.cells.join(",")}:${t.amount}`).join("|")
+    : ""
+  const defendersKey = hasTargets ? targets.map((t) => t.defender).join(" ") : ""
+  const totalAmount = hasTargets ? targets.reduce((sum, t) => sum + t.amount, 0) : 0
   const color = flight?.color
-  const key = flight && `${from} ${to}`
+
   // why: set while rendering, not in an effect, so the grid never draws the new total before its sword has left.
-  const [run, setRun] = useState<{ key?: string; id: number; landed: boolean }>({
+  const [run, setRun] = useState<{
+    attackerKey?: string
+    targetsKey: string
+    defendersKey: string
+    totalAmount: number
+    id: number
+    phase: "idle" | "waiting" | "winding" | "throwing"
+  }>({
+    targetsKey: "",
+    defendersKey: "",
+    totalAmount: 0,
     id: 0,
-    landed: true,
+    phase: "idle",
   })
-  if (run.key !== key) setRun({ key, id: run.id + 1, landed: !key })
-  const [blade, setBlade] = useState<Throw>()
+
+  if (!hasTargets) {
+    if (run.attackerKey !== undefined || run.phase !== "idle") {
+      setRun({
+        attackerKey: undefined,
+        targetsKey: "",
+        defendersKey: "",
+        totalAmount: 0,
+        id: run.id + 1,
+        phase: "idle",
+      })
+    }
+  } else if (run.attackerKey !== attackerKey || run.targetsKey !== targetsKey) {
+    const sameDefenders = run.attackerKey === attackerKey && run.defendersKey === defendersKey
+    const decreasedInOrAfterFlight =
+      sameDefenders &&
+      totalAmount < run.totalAmount &&
+      (run.phase === "idle" || run.phase === "throwing")
+    setRun({
+      attackerKey,
+      targetsKey,
+      defendersKey,
+      totalAmount,
+      id: decreasedInOrAfterFlight ? run.id : run.id + 1,
+      phase: decreasedInOrAfterFlight ? run.phase : wait ? "waiting" : "throwing",
+    })
+  }
+
+  const [activeVolley, setActiveVolley] = useState<Volley>()
+  const [lingeringTick, setLingeringTick] = useState(0)
+  const lingeringRef = useRef(new Set<string>())
+  const lingerTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>())
+
+  const clearLinger = useCallback((defender: string) => {
+    const existing = lingerTimers.current.get(defender)
+    if (existing !== undefined) {
+      clearTimeout(existing)
+      lingerTimers.current.delete(defender)
+    }
+    lingeringRef.current.delete(defender)
+  }, [])
+
+  const startLinger = useCallback((defenders: readonly string[]) => {
+    let changed = false
+    for (const defender of defenders) {
+      const existing = lingerTimers.current.get(defender)
+      if (existing !== undefined) clearTimeout(existing)
+      if (!lingeringRef.current.has(defender)) {
+        lingeringRef.current.add(defender)
+        changed = true
+      }
+      lingerTimers.current.set(
+        defender,
+        setTimeout(() => {
+          lingerTimers.current.delete(defender)
+          if (lingeringRef.current.delete(defender)) setLingeringTick((n) => n + 1)
+        }, DELTA_AFTER_LAND_MS),
+      )
+    }
+    if (changed) setLingeringTick((n) => n + 1)
+  }, [])
+
+  useEffect(() => {
+    const timers = lingerTimers.current
+    return () => {
+      for (const timer of timers.values()) clearTimeout(timer)
+      timers.clear()
+    }
+  }, [])
+
   const land = useCallback(
-    (id: number) =>
-      setRun((current) => (current.id === id ? { ...current, landed: true } : current)),
-    [],
-  )
-  // why: the thrower and target are named before the clock restarts, so a mark from an earlier throw never reads the new clock as its own.
-  const throwing = useCallback(
-    (mark: string, id: number, turn: number, defender: string) => {
-      thrown.set({ key: mark, id, turn })
-      struck.set(defender)
-      clock.set(0)
-      clock.set(
-        withSequence(
-          withTiming(LAND_MS, { duration: LAND_MS, easing: Easing.linear }, (finished) => {
-            if (finished) runOnJS(land)(id)
-          }),
-          withTiming(END_MS, { duration: END_MS - LAND_MS, easing: Easing.linear }),
-        ),
+    (id: number, defenders?: readonly string[]) => {
+      if (defenders?.length) startLinger(defenders)
+      setActiveVolley((current) =>
+        current && current.id === id && !current.landed ? { ...current, landed: true } : current,
+      )
+      setRun((current) =>
+        current.id === id && current.phase === "throwing" ? { ...current, phase: "idle" } : current,
       )
     },
-    [clock, thrown, struck, land],
+    [startLinger],
   )
-  // why: a hit relabeled or taken back mid-flight stops its throw, so the old target never recoils for it; so does reduced motion turning on, which lands the hit at once.
-  useEffect(() => {
-    cancelAnimation(clock)
-    clock.set(END_MS)
-  }, [key, reducedMotion, clock])
-  useEffect(() => {
-    // why: a run that has landed, even by skipping its throw, never throws later.
-    if (!from || !seat || !to || run.landed) return
-    const mark = nodes.current.has(from) ? from : seat
-    const parts = [
-      overlay.current,
-      nodes.current.get(mark),
-      nodes.current.get(flingKey.tip(mark)),
-      nodes.current.get(flingKey.pivot(mark)),
-      to
-        .split(" ")
-        .map((cell) => nodes.current.get(cell))
-        .find(Boolean),
-    ].filter((part) => !!part)
-    const id = run.id
-    if (parts.length < 5 || !defender || reducedMotion !== false) {
-      land(id)
-      return
-    }
-    const card = nodes.current.get(flingKey.card(defender))
-    let live = true
-    void Promise.all([...parts, ...(card ? [card] : [])].map(measure)).then(
-      ([frame, sword, tip, pivot, end, beside]) => {
-        if (!live) return
+
+  const finishThrow = useCallback((id: number) => {
+    setActiveVolley((current) => (current?.id === id ? undefined : current))
+  }, [])
+
+  const measureTargets = useCallback(
+    (
+      markFrom: string,
+      markSeat: string,
+      list: readonly FlightTarget[],
+    ): Promise<
+      | Omit<
+          Volley,
+          "id" | "attacker" | "color" | "startedFromWind" | "released" | "landed" | "ended"
+        >
+      | undefined
+    > => {
+      const mark = nodes.current.has(markFrom) ? markFrom : markSeat
+      const frameNode = overlay.current
+      const swordNode = nodes.current.get(mark)
+      const tipNode = nodes.current.get(flingKey.tip(mark))
+      const pivotNode = nodes.current.get(flingKey.pivot(mark))
+      if (!frameNode || !swordNode || !tipNode || !pivotNode) return Promise.resolve(undefined)
+      const entries = list.flatMap((target) => {
+        const cellNode = target.cells
+          .map((cell) => nodes.current.get(flingKey.cell(target.defender, cell)))
+          .find(Boolean)
+        if (!cellNode) return []
+        return [
+          {
+            defender: target.defender,
+            cellNode,
+            cardNode: nodes.current.get(flingKey.card(target.defender)),
+          },
+        ]
+      })
+      if (entries.length === 0) return Promise.resolve(undefined)
+      const boxes: Promise<Box | undefined>[] = [
+        measure(frameNode),
+        measure(swordNode),
+        measure(tipNode),
+        measure(pivotNode),
+      ]
+      for (const entry of entries) {
+        boxes.push(measure(entry.cellNode))
+        boxes.push(entry.cardNode ? measure(entry.cardNode) : Promise.resolve(undefined))
+      }
+      return Promise.all(boxes).then(([frame, swordBox, tipBox, pivotBox, ...rest]) => {
+        if (!frame || !swordBox || !tipBox || !pivotBox) return undefined
         const at = (box: Box): Point => ({
           x: box.x + box.width / 2 - frame.x,
           y: box.y + box.height / 2 - frame.y,
         })
-        setBlade({
-          id,
-          mark,
-          sword: at(sword),
-          width: sword.width,
-          tip: at(tip),
-          pivot: at(pivot),
-          to: at(end),
-          half: { x: end.width / 2, y: end.height / 2 },
-          card: beside && at(beside),
+        const sword = at(swordBox)
+        const tip = at(tipBox)
+        const pivot = at(pivotBox)
+        const measured: MeasuredTarget[] = entries.flatMap((entry, index) => {
+          const end = rest[index * 2]
+          const beside = rest[index * 2 + 1]
+          if (!end) return []
+          return [
+            {
+              defender: entry.defender,
+              to: at(end),
+              half: { x: end.width / 2, y: end.height / 2 },
+              card: beside && at(beside),
+            },
+          ]
         })
-      },
-    )
+        if (measured.length === 0) return undefined
+        const up = { x: tip.x - sword.x, y: tip.y - sword.y }
+        let sumX = 0
+        let sumY = 0
+        for (const item of measured) {
+          const dx = item.to.x - pivot.x
+          const dy = item.to.y - pivot.y
+          const dist = Math.hypot(dx, dy)
+          if (dist > 0) {
+            sumX += dx / dist
+            sumY += dy / dist
+          }
+        }
+        const toward =
+          Math.hypot(sumX, sumY) > 1e-3
+            ? { x: sumX, y: sumY }
+            : { x: measured[0].to.x - pivot.x, y: measured[0].to.y - pivot.y }
+        const turn = up.x * toward.y - up.y * toward.x >= 0 ? 1 : -1
+        return { mark, sword, width: swordBox.width, tip, pivot, turn, targets: measured }
+      })
+    },
+    [],
+  )
+
+  const pendingMap = new Map<string, number>()
+  if (run.phase !== "idle" && hasTargets) {
+    for (const target of targets) pendingMap.set(target.defender, run.id)
+  }
+  const flyingMap = new Map<string, number>()
+  if (activeVolley && !activeVolley.landed) {
+    for (const target of activeVolley.targets) flyingMap.set(target.defender, activeVolley.id)
+  }
+  const throwingAttacker = activeVolley && !activeVolley.ended ? activeVolley.attacker : undefined
+  waitingStore.sync(flyingMap, pendingMap, lingeringRef.current, throwingAttacker)
+  const pendingKey = [...pendingMap.keys()].join(" ")
+  const storeKey = `${[...flyingMap.entries()].map(([k, v]) => `${k}=${v}`).join(",")}|${[...pendingMap.entries()].map(([k, v]) => `${k}=${v}`).join(",")}|${lingeringTick}|${throwingAttacker ?? ""}`
+  useLayoutEffect(() => {
+    if (pendingKey) {
+      for (const defender of pendingKey.split(" ")) clearLinger(defender)
+    }
+    waitingStore.notify()
+  }, [storeKey, pendingKey, clearLinger, waitingStore])
+
+  // why: cancel an unreleased (unarmed) volley when its hit is taken back or relabeled, or any volley if reduced motion turns on. A released armed volley finishes flying after onRelease disarms the attacker.
+  useEffect(() => {
+    if (reducedMotion !== false) {
+      cancelAnimation(clock)
+      clock.set(END_MS)
+      setActiveVolley((current) => {
+        if (current && !current.landed) startLinger(current.targets.map((t) => t.defender))
+        return undefined
+      })
+      return
+    }
+    if (run.phase === "idle") {
+      setActiveVolley((current) => {
+        if (!current || current.released || current.landed) return current
+        cancelAnimation(clock)
+        clock.set(END_MS)
+        return undefined
+      })
+      if (thrown.value?.winding) {
+        cancelAnimation(clock)
+        clock.set(withTiming(0, { duration: WIND_BACK_MS, easing: Easing.out(Easing.quad) }))
+      }
+    }
+  }, [run.phase, run.id, reducedMotion, clock, thrown, startLinger])
+
+  // why: settle pause for armed taps; eases back any interrupted pull-back, retires previous landed blades or superseded unreleased throws before a new wind-up reuses the clock, and advances to wind-up (or settles directly under reduced motion).
+  useEffect(() => {
+    if (run.phase !== "waiting") return
+    setActiveVolley((current) => {
+      if (!current) return undefined
+      if (current.landed) return undefined
+      if (!current.released) {
+        cancelAnimation(clock)
+        clock.set(END_MS)
+        return undefined
+      }
+      return current
+    })
+    if (thrown.value?.winding) {
+      cancelAnimation(clock)
+      clock.set(withTiming(0, { duration: WIND_BACK_MS, easing: Easing.out(Easing.quad) }))
+    }
+    const id = run.id
+    const defenders = targets.map((t) => t.defender)
+    const timer = setTimeout(() => {
+      if (reducedMotion !== false) {
+        startLinger(defenders)
+        setRun((current) => (current.id === id ? { ...current, phase: "idle" } : current))
+        onReleaseRef.current?.()
+        return
+      }
+      setRun((current) =>
+        current.id === id && current.phase === "waiting"
+          ? { ...current, phase: "winding" }
+          : current,
+      )
+    }, TAP_SETTLE_MS)
+    return () => clearTimeout(timer)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- why: run.id identifies this exact waiting snapshot.
+  }, [run.id, run.phase, reducedMotion, clock, thrown, startLinger])
+
+  // why: armed wind-up telegraph — pulls the attacker mark back for WIND_HOLD_MS; if uninterrupted, releases all swords simultaneously from that exact cocked angle.
+  useEffect(() => {
+    if (run.phase !== "winding" || !flight || !from || !seat || !color || !hasTargets) return
+    const id = run.id
+    const attacker = flight.attacker
+    const defenders = targets.map((t) => t.defender)
+    let live = true
+    let windTimer: ReturnType<typeof setTimeout> | undefined
+    setActiveVolley((current) => {
+      if (!current) return undefined
+      if (!current.landed) startLinger(current.targets.map((t) => t.defender))
+      return undefined
+    })
+    void measureTargets(from, seat, targets).then((measured) => {
+      if (!live) return
+      if (!measured || reducedMotion !== false) {
+        startLinger(defenders)
+        setRun((current) => (current.id === id ? { ...current, phase: "idle" } : current))
+        onReleaseRef.current?.()
+        return
+      }
+      thrown.set({ key: measured.mark, id, turn: measured.turn, winding: true })
+      cancelAnimation(clock)
+      clock.set(0)
+      clock.set(withTiming(WIND_MS, { duration: WIND_HOLD_MS, easing: Easing.out(Easing.quad) }))
+      windTimer = setTimeout(() => {
+        if (!live) return
+        setActiveVolley({
+          ...measured,
+          id,
+          attacker,
+          color,
+          startedFromWind: true,
+          released: true,
+          landed: false,
+          ended: false,
+        })
+        setRun((current) => (current.id === id ? { ...current, phase: "idle" } : current))
+        onReleaseRef.current?.()
+      }, WIND_HOLD_MS)
+    })
+    return () => {
+      live = false
+      clearTimeout(windTimer)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- why: run.id identifies this exact wind-up snapshot.
+  }, [run.id, run.phase, reducedMotion])
+
+  // why: unarmed mark tap throws right away without a settle pause or pull-back hold.
+  useEffect(() => {
+    if (run.phase !== "throwing" || !flight || !from || !seat || !color || !hasTargets) return
+    const id = run.id
+    const attacker = flight.attacker
+    const defenders = targets.map((t) => t.defender)
+    if (reducedMotion !== false) {
+      land(id, defenders)
+      return
+    }
+    let live = true
+    void measureTargets(from, seat, targets).then((measured) => {
+      if (!live) return
+      if (!measured) {
+        land(id, defenders)
+        return
+      }
+      setActiveVolley({
+        ...measured,
+        id,
+        attacker,
+        color,
+        startedFromWind: false,
+        released: false,
+        landed: false,
+        ended: false,
+      })
+    })
     return () => {
       live = false
     }
-  }, [from, seat, to, defender, run.id, run.landed, reducedMotion, land])
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- why: run.id identifies this exact throw snapshot.
+  }, [run.id, run.phase, reducedMotion])
+
+  // why: one clock drives the thrower's swing, every sword in the volley, and every hit card's recoil/flash in lockstep.
+  useEffect(() => {
+    if (!activeVolley) return
+    const { id, mark, turn, startedFromWind, targets: volleyTargets } = activeVolley
+    const defenders = volleyTargets.map((target) => target.defender)
+    const startMs = startedFromWind ? WIND_MS : 0
+    thrown.set({ key: mark, id, turn, winding: false })
+    struck.set(defenders)
+    cancelAnimation(clock)
+    clock.set(startMs)
+    clock.set(
+      withSequence(
+        withTiming(LAND_MS, { duration: LAND_MS - startMs, easing: Easing.linear }, (finished) => {
+          if (finished) runOnJS(land)(id, defenders)
+        }),
+        withTiming(END_MS, { duration: END_MS - LAND_MS, easing: Easing.linear }, (finished) => {
+          if (finished) runOnJS(finishThrow)(id)
+        }),
+      ),
+    )
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- why: activeVolley.id starts one clock per launched volley.
+  }, [activeVolley?.id])
+
   return (
     <FlingContext.Provider value={fling}>
-      <WaitingContext.Provider value={run.landed ? undefined : defender}>
-        {children}
-      </WaitingContext.Provider>
+      <WaitingContext.Provider value={waitingStore}>{children}</WaitingContext.Provider>
       <View ref={overlay} pointerEvents="none" style={StyleSheet.absoluteFill}>
-        {blade && blade.id === run.id && defender && color ? (
-          <Blade
-            key={blade.id}
-            {...blade}
-            clock={clock}
-            color={color}
-            defender={defender}
-            onThrow={throwing}
-          />
-        ) : null}
+        {activeVolley
+          ? activeVolley.targets.map((target, index) => (
+              <Blade
+                key={`${activeVolley.id}:${target.defender}`}
+                id={activeVolley.id}
+                mark={activeVolley.mark}
+                sword={activeVolley.sword}
+                width={activeVolley.width}
+                tip={activeVolley.tip}
+                pivot={activeVolley.pivot}
+                to={target.to}
+                half={target.half}
+                card={target.card}
+                sharedTurn={activeVolley.turn}
+                primary={index === 0}
+                clock={clock}
+                thrown={thrown}
+                color={activeVolley.color}
+              />
+            ))
+          : null}
       </View>
     </FlingContext.Provider>
   )
 }
 
-/** why: a defender's grid keeps the totals it showed before the sword left until it lands, so the number changes on contact. */
+const NO_TARGETS: readonly FlightTarget[] = []
+
+function parseGridState(state: string): readonly [number, number] {
+  const sep = state.indexOf(":")
+  return [Number(state.slice(0, sep)), Number(state.slice(sep + 1))]
+}
+
+/** why: a defender's grid keeps the totals it showed before the sword left until it lands, so the number changes on contact; when a newer volley overlaps an airborne sword on the same defender, the first impact reveals the first volley's total while holding the newer damage. */
 export function useLandedValue<T>(defender: string, value: T): T {
-  const waiting = useContext(WaitingContext) === defender
-  const [shown, setShown] = useState(value)
-  if (!waiting && shown !== value) setShown(value)
-  return waiting ? shown : value
+  const store = useContext(WaitingContext)
+  const state = useSyncExternalStore(
+    store.subscribe,
+    () => store.gridState(defender),
+    () => "0:0",
+  )
+  const [flying, pending] = parseGridState(state)
+  const [cell, setCell] = useState<{
+    shown: T
+    lastValue: T
+    flying: number
+    pending: number
+    revealOnLand?: { value: T }
+  }>({ shown: value, lastValue: value, flying, pending })
+
+  let next = cell
+  if (flying === 0 && pending === 0) {
+    if (
+      cell.shown !== value ||
+      cell.lastValue !== value ||
+      cell.flying !== 0 ||
+      cell.pending !== 0 ||
+      cell.revealOnLand
+    ) {
+      next = { shown: value, lastValue: value, flying: 0, pending: 0 }
+    }
+  } else {
+    let shown = cell.shown
+    let revealOnLand = cell.revealOnLand
+    if (flying !== 0 && pending !== 0 && cell.pending === 0) {
+      revealOnLand = { value: cell.lastValue }
+    }
+    if (
+      cell.flying !== 0 &&
+      flying !== cell.flying &&
+      (flying === 0 ? pending !== 0 : true) &&
+      revealOnLand
+    ) {
+      shown = revealOnLand.value
+      revealOnLand = undefined
+    }
+    if (
+      shown !== cell.shown ||
+      value !== cell.lastValue ||
+      flying !== cell.flying ||
+      pending !== cell.pending ||
+      revealOnLand !== cell.revealOnLand
+    ) {
+      next = { shown, lastValue: value, flying, pending, revealOnLand }
+    }
+  }
+  if (next !== cell) setCell(next)
+  return next.shown
+}
+
+/** why: keeps a defender's −N life delta visible (and above the elimination scrim on lethal hits) while an attack is pending, in flight, and briefly after contact. */
+export function useHoldingDelta(defender: string | undefined): boolean {
+  const store = useContext(WaitingContext)
+  return useSyncExternalStore(
+    store.subscribe,
+    () => (defender ? store.isDeltaHeld(defender) : false),
+    () => false,
+  )
+}
+
+/** why: keeps split partner marks and their anchor keys stable until the throw finishes, even after onRelease disarms the attacker. */
+export function useThrowingAttacker(playerId: string | undefined): boolean {
+  const store = useContext(WaitingContext)
+  return useSyncExternalStore(
+    store.subscribe,
+    () => (playerId ? store.isThrowing(playerId) : false),
+    () => false,
+  )
 }
 
 /** why: the thrower's mark winds away from its target, swings through as the sword leaves, and its inset sword stays out until the hit has landed. */
@@ -268,20 +754,25 @@ export function useThrow(mark: string | undefined) {
     const now = thrown.value
     return now && now.key === mark ? swing(clock.value, now.turn) : 0
   })
-  const swordStyle = useAnimatedStyle(() => ({
-    opacity:
-      thrown.value?.key === mark
-        ? Math.min(1, Math.max(0, (clock.value - RETURN_DELAY_MS) / RETURN_MS))
-        : 1,
-  }))
+  const swordStyle = useAnimatedStyle(() => {
+    const now = thrown.value
+    if (!now || now.key !== mark || now.winding) return { opacity: 1 }
+    return { opacity: Math.min(1, Math.max(0, (clock.value - RETURN_DELAY_MS) / RETURN_MS)) }
+  })
   return { turn, swordStyle }
 }
 
-/** why: the defender's card is knocked back and flushes red the moment the sword lands. */
+function includes(list: readonly string[], id: string) {
+  "worklet"
+  for (let i = 0; i < list.length; i++) if (list[i] === id) return true
+  return false
+}
+
+/** why: each struck defender's card is knocked back and flushes red the moment the swords land. */
 export function useStrike(defender: string | undefined) {
   const { clock, struck } = useContext(FlingContext) ?? idle
   const hit = useDerivedValue(() =>
-    defender && struck.value === defender ? impact(clock.value - LAND_MS) : 0,
+    defender && includes(struck.value, defender) ? impact(clock.value - LAND_MS) : 0,
   )
   const recoil = useAnimatedStyle(() => ({ transform: [{ scale: 1 - RECOIL * hit.value }] }))
   const flash = useAnimatedStyle(() => ({ opacity: FLASH * hit.value }))
@@ -305,7 +796,6 @@ type Throw = {
 
 function Blade({
   id,
-  mark,
   sword,
   width,
   tip,
@@ -313,22 +803,25 @@ function Blade({
   to,
   half,
   card,
+  sharedTurn,
+  primary,
   clock,
+  thrown,
   color,
-  defender,
-  onThrow,
 }: Throw & {
+  sharedTurn: number
+  primary: boolean
   clock: SharedValue<number>
+  thrown: SharedValue<Beat>
   color: string
-  defender: string
-  onThrow: (mark: string, id: number, turn: number, defender: string) => void
 }) {
-  const { turn, base, arm, release, control, slot, entry, into, wide, angles } = plan({
+  const { base, arm, release, control, slot, entry, into, wide, angles } = plan({
     sword,
     tip,
     pivot,
     to,
     half,
+    forcedTurn: sharedTurn,
   })
   const start = width / SWORD_SIZE
   // why: a frame turned to the sword's last heading, centered on the slot, big enough to hold the whole board at any turn.
@@ -338,9 +831,6 @@ function Blade({
   const across = (into * Math.PI) / 180
   // why: the card is knocked back about its center, so the slot, and the sword in it, ride along as if fixed to the grid.
   const pull = card ? { x: card.x - slot.x, y: card.y - slot.y } : { x: 0, y: 0 }
-  useEffect(() => {
-    onThrow(mark, id, turn, defender)
-  }, [id, mark, turn, defender, onThrow])
   const anchored = useAnimatedStyle(() => {
     const scale = 1 - RECOIL * impact(clock.value - LAND_MS)
     return {
@@ -363,7 +853,7 @@ function Blade({
     let scale: number
     if (ms < RELEASE_MS) {
       // why: until it lets go the sword rides the mark, turning about its center.
-      const radians = (swing(ms, turn) * Math.PI) / 180
+      const radians = (swing(ms, sharedTurn) * Math.PI) / 180
       x = pivot.x + arm.x * Math.cos(radians) - arm.y * Math.sin(radians)
       y = pivot.y + arm.x * Math.sin(radians) + arm.y * Math.cos(radians)
       scale = start
@@ -393,8 +883,9 @@ function Blade({
       x: middle + dx * Math.cos(across) + dy * Math.sin(across),
       y: middle - dx * Math.sin(across) + dy * Math.cos(across) - (ms >= LAND_MS ? middle : 0),
     }
+    const active = thrown.value?.id === id && !thrown.value?.winding
     return {
-      opacity: ms >= SUNK_MS ? 0 : 1,
+      opacity: !active || ms >= SUNK_MS || (!primary && ms < RELEASE_MS) ? 0 : 1,
       transform: [
         { translateX: local.x - SWORD_SIZE / 2 },
         { translateY: local.y - SWORD_SIZE / 2 },
@@ -404,6 +895,8 @@ function Blade({
     }
   })
   const opening = useAnimatedStyle(() => {
+    const active = thrown.value?.id === id && !thrown.value?.winding
+    if (!active) return { opacity: 0, transform: [{ scaleX: 0 }] }
     const ms = clock.value
     const open =
       ms < SUNK_MS
@@ -494,11 +987,12 @@ function plan({
   pivot,
   to,
   half,
-}: Pick<Throw, "sword" | "tip" | "pivot" | "to" | "half">) {
+  forcedTurn,
+}: Pick<Throw, "sword" | "tip" | "pivot" | "to" | "half"> & { forcedTurn?: number }) {
   // why: the sword's tip says which way it points on screen, whatever turns the seat and board apply.
   const up = { x: tip.x - sword.x, y: tip.y - sword.y }
   const toward = { x: to.x - pivot.x, y: to.y - pivot.y }
-  const turn = up.x * toward.y - up.y * toward.x >= 0 ? 1 : -1
+  const turn = forcedTurn ?? (up.x * toward.y - up.y * toward.x >= 0 ? 1 : -1)
   const base = degrees(up)
   const arm = { x: sword.x - pivot.x, y: sword.y - pivot.y }
   const swung = swing(RELEASE_MS, turn)

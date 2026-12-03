@@ -456,27 +456,44 @@ export function PlayerGrid({
     : null
   const commanderWho = useCommanderWho(onChange, commanderDamage?.commit)
   const asking = commanderDamage ? commanderWho.who : undefined
+  const armed = commanderDamage ? commanderWho.armed : undefined
   const teamOf = (id: PlayerId) =>
     teamIndexes.find((members) => members.some((member) => players[member]?.id === id))
-  /** why: while a − waits, every opponent who could have dealt it wakes. A connected game writes the hit for the attacker or the defender, either head on a 2HG team, so a seat wakes only when this device holds one of them. */
-  function whoFor(attacker: GamePlayer): LifeCardWho | undefined {
-    if (!asking || !commanderDamage) return undefined
-    if (attacker.id === asking.to || attacker.id === asking.life) return undefined
-    if (teams && teamOf(attacker.id) === teamOf(asking.to)) return undefined
-    if (outState && outReason(outState, attacker.id)) return undefined
+  /** why: whether `from` can have dealt a change to `to`, whose total is `life`. A connected game writes the hit for the attacker or the defender, either head on a 2HG team, so it counts only when this device holds one of them. */
+  function canHit(from: PlayerId, to: PlayerId, life: PlayerId) {
+    if (!commanderDamage || from === to || from === life) return false
+    if (teams && teamOf(from) === teamOf(to)) return false
+    if (outState && outReason(outState, from)) return false
     const { canLabel } = commanderDamage
-    if (canLabel && ![attacker.id, asking.to, asking.life].some(canLabel)) return undefined
-    const label = asking.label
+    return !canLabel || [from, to, life].some(canLabel)
+  }
+  /** why: while a − waits, every opponent who could have dealt it wakes. With nothing waiting, every mark can be tapped to arm its seat; the armed mark stays tappable to drop the arm, and while its hit is plain, any mark can take it. */
+  function whoFor(attacker: GamePlayer): LifeCardWho | undefined {
+    if (!commanderDamage) return undefined
+    if (outState && outReason(outState, attacker.id)) return undefined
+    const relabels = !!asking && (!armed || !!asking.label) && attacker.id !== armed?.from
+    if (relabels && !canHit(attacker.id, asking.to, asking.life)) return undefined
+    const label = asking?.label ?? armed
     return {
-      ...(label?.from === attacker.id ? { chosen: { commander: label.commander } } : {}),
+      ...(label?.from === attacker.id
+        ? { chosen: { commander: label.commander, armed: armed?.from === attacker.id } }
+        : {}),
       elsewhere: !!label && label.from !== attacker.id,
+      idle: !asking && !armed,
       singleCommander: !!commanderDamage.singleCommander || !!teams,
       onPress: stable(`who:${attacker.id}`, (commander: CommanderSlot) =>
-        commanderWho.dispatch({ type: "mark", from: attacker.id, commander }),
+        commanderWho.dispatch({
+          type: "mark",
+          from: attacker.id,
+          commander,
+          hits: (to, life) => canHit(attacker.id, to, life),
+        }),
       ),
     }
   }
-  const thrower = asking?.label ? players.findIndex(({ id }) => id === asking.label?.from) : -1
+  const armedHits = commanderDamage && armed ? commanderWho.hits : undefined
+  const flightAttacker = armedHits?.length ? armed : asking?.label
+  const thrower = flightAttacker ? players.findIndex(({ id }) => id === flightAttacker.from) : -1
   const teamColor = (index: number) =>
     players[teamIndexes.find((team) => team.includes(index))?.[0] ?? index].color
   const commanderPlayers = players.map(
@@ -609,7 +626,7 @@ export function PlayerGrid({
                 split: teams ? {} : partnerTotals(firstIncoming, partnerIncoming),
                 lethal: commanderDamage.lethal,
                 who: teams ? undefined : whoFor(player),
-                asking: asking?.to === player.id,
+                asking: asking?.to === player.id || !!armedHits?.some(({ to }) => to === player.id),
                 deck: getSeatDeck?.(player),
                 partners: player.partners,
                 onOpenTable: stable(`table:${player.id}`, (grid: TablePoint) =>
@@ -652,7 +669,13 @@ export function PlayerGrid({
         onPlayStart={onPlayStart && stable("playStart", onPlayStart)}
         onChange={stable(`change:${player.id}`, (delta: LifeDelta) =>
           commanderDamage
-            ? commanderWho.dispatch({ type: "life", to: player.id, life: actor.id, delta })
+            ? commanderWho.dispatch({
+                type: "life",
+                to: player.id,
+                life: actor.id,
+                delta,
+                hits: (from) => canHit(from, player.id, actor.id),
+              })
             : onChange(actor.id, delta),
         )}
         style={place.style}
@@ -863,19 +886,36 @@ export function PlayerGrid({
       <CommanderFling
         flight={
           // why: the attacker can leave the board while its hit still waits, when a synced board replaces the seats.
-          asking?.label && thrower >= 0
+          flightAttacker && thrower >= 0
             ? {
-                attacker: asking.label.from,
-                partner: !!asking.label.commander,
+                attacker: flightAttacker.from,
+                partner: !!flightAttacker.commander,
                 color: teamColor(thrower),
-                defender: asking.to,
-                // why: a 2HG grid shows one cell per opposing team, under whichever head it stands for.
-                cells: teamOf(asking.label.from)?.map((member) => players[member].id) ?? [
-                  asking.label.from,
-                ],
+                targets: armedHits?.length
+                  ? armedHits.map(({ to, amount }) => ({
+                      defender: to,
+                      // why: a 2HG grid shows one cell per opposing team, under whichever head it stands for.
+                      cells: teamOf(flightAttacker.from)?.map((member) => players[member].id) ?? [
+                        flightAttacker.from,
+                      ],
+                      amount,
+                    }))
+                  : asking
+                    ? [
+                        {
+                          defender: asking.to,
+                          cells: teamOf(flightAttacker.from)?.map(
+                            (member) => players[member].id,
+                          ) ?? [flightAttacker.from],
+                          amount: asking.amount,
+                        },
+                      ]
+                    : [],
+                wait: armedHits?.length ? true : asking?.wait,
               }
             : undefined
         }
+        onRelease={armedHits?.length ? commanderWho.clear : undefined}
       >
         <Animated.View
           testID="player-grid"

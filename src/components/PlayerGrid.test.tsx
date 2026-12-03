@@ -561,7 +561,7 @@ describe("PlayerGrid", () => {
     )
   })
 
-  it("asks whose commander dealt a −, labels it from the tapped mark, and stops asking after a pause", () => {
+  it("asks whose commander dealt a −, labels it from the tapped mark, stops asking after a pause, and lands − taps after an armed mark as its damage", () => {
     jest.useFakeTimers()
     const seats = players(3)
     const ids = seats.map(({ id }) => id)
@@ -583,14 +583,33 @@ describe("PlayerGrid", () => {
       expect(who(1)).toBeUndefined()
       // why: this device holds the defender, so it may label the hit from any opponent.
       expect(who(2)).toBeDefined()
-      act(() => who(0).onPress(undefined, false))
+      act(() => who(0).onPress(undefined))
       expect(onChange).toHaveBeenLastCalledWith(ids[1], 3)
       expect(commit).toHaveBeenCalledWith(ids[0], [{ toPlayerId: ids[1], delta: 3 }])
-      expect(who(0).chosen).toEqual({ commander: undefined })
+      expect(who(0).chosen).toEqual({ commander: undefined, armed: false })
       expect(who(2).elsewhere).toBe(true)
 
       act(() => jest.advanceTimersByTime(WHO_MS))
-      expect(who(0)).toBeUndefined()
+      expect(who(0)).toMatchObject({ idle: true })
+
+      act(() => who(0).onPress(undefined))
+      expect(who(0).chosen).toEqual({ commander: undefined, armed: true })
+      onChange.mockClear()
+      act(() => view.UNSAFE_getAllByType(LifeCard)[2].props.onChange(-2))
+      expect(onChange).not.toHaveBeenCalled()
+      expect(commit).toHaveBeenLastCalledWith(ids[0], [{ toPlayerId: ids[2], delta: 2 }])
+      // why: the defender of the waiting hit can't take it, so its mark stays asleep until the wait ends.
+      expect(who(2)).toBeUndefined()
+
+      // why: a − on the armed seat itself stays plain, and its mark can still drop the arm.
+      act(() => view.UNSAFE_getAllByType(LifeCard)[0].props.onChange(-1))
+      expect(onChange).toHaveBeenLastCalledWith(ids[0], -1)
+      expect(who(0).chosen).toEqual({ commander: undefined, armed: true })
+      expect(view.UNSAFE_getAllByType(LifeCard)[2].props.commanderDamage.asking).toBe(true)
+
+      act(() => view.UNSAFE_getAllByType(LifeCard)[1].props.onChange(-1))
+      expect(view.UNSAFE_getAllByType(LifeCard)[2].props.commanderDamage.asking).toBe(true)
+      expect(view.UNSAFE_getAllByType(LifeCard)[1].props.commanderDamage.asking).toBe(true)
     } finally {
       jest.useRealTimers()
     }
