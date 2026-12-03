@@ -342,7 +342,6 @@ export const localCardDb: LocalCardDb = {
       run()
     } catch (error) {
       if (isOuter && txUndo) {
-        // why: reverse order frees space written after the original values, so restoring a larger value can fit under a quota that its forward-order position would exceed.
         for (const [key, previous] of [...txUndo].reverse()) {
           if (previous === undefined) storage.remove(key)
           else storage.set(key, previous)

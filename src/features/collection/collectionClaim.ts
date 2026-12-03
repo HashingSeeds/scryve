@@ -3,6 +3,7 @@ import { useSyncExternalStore } from "react"
 import {
   addDeclinedSyncKeys,
   enqueueSyncRecords,
+  localRecordMatches,
   readSyncState,
   syncKey,
   unclaimedLocalRecords,
@@ -14,8 +15,8 @@ import { adoptLocalCollection } from "./collectionStore"
 export interface CollectionClaim {
   scope: string
   cards: number
-  /** why: another tab can change the signed-out cards between the offer and the decision; only these records follow the decision. */
-  ids: string[]
+  /** why: another tab can change or add signed-out cards between the offer and the decision; the decision follows these versions. */
+  records: SyncRecord[]
   onDecided: () => void
 }
 
@@ -60,11 +61,11 @@ export function offerCollectionClaim(scope: string, onDecided: () => void): () =
     return () => {}
   }
   // why: asked whenever undecided signed-out cards exist, even with sync state, since only this prompt moves them into the account.
-  const ids = records.map(syncKey)
-  const claim = { scope, cards: offeredCardCount(records), ids, onDecided }
+  const claim = { scope, cards: offeredCardCount(records), records, onDecided }
   setPending(claim)
+  // why: a reoffer replaces the pending claim object, so the cleanup must clear whatever this scope has pending, or sign-out would leave a stale prompt that can still adopt.
   return () => {
-    if (pending === claim) setPending(undefined)
+    if (pending?.scope === scope) setPending(undefined)
   }
 }
 
@@ -78,11 +79,11 @@ function reoffer(claim: CollectionClaim): void {
   if (deferred.has(claim.scope)) return
   const records = unclaimedLocalRecords(claim.scope)
   if (records.length === 0) return
-  // why: cards that arrived after the offer need their own decision, so the prompt opens again for them.
+  // why: cards that arrived or changed after the offer need their own decision, so the prompt opens again for them.
   setPending({
     scope: claim.scope,
     cards: offeredCardCount(records),
-    ids: records.map(syncKey),
+    records,
     onDecided: claim.onDecided,
   })
 }
@@ -97,15 +98,17 @@ export function decideCollectionClaim(claim: CollectionClaim, decision: ClaimDec
     claim.onDecided()
     return
   }
+  // why: a stack another tab changed since the offer needs its own decision, so only offered-and-unchanged records follow the decision.
+  const applicable = claim.records.filter((record) => localRecordMatches(record))
   if (decision === "keep") {
-    addDeclinedSyncKeys(claim.scope, claim.ids)
+    addDeclinedSyncKeys(claim.scope, applicable.map(syncKey))
     if (!readSyncState(claim.scope)) writeSyncState(claim.scope, { cursor: 0, uploaded: false })
     claim.onDecided()
     reoffer(claim)
     return
   }
   const adopted = readSyncState(claim.scope) !== undefined
-  adoptLocalCollection(claim.scope, new Set(claim.ids), (written) => {
+  adoptLocalCollection(claim.scope, new Set(applicable.map(syncKey)), (written) => {
     // why: an existing sync keeps its cursor; only the records written locally join the outbox.
     if (adopted) enqueueSyncRecords(claim.scope, written)
     else writeSyncState(claim.scope, { cursor: 0, uploaded: false })

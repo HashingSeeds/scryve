@@ -151,6 +151,14 @@ export function claimRestrictionOf(id: string): string | undefined {
   return parts.length === 0 ? undefined : parts.sort().join("\n")
 }
 
+/** why: on web another tab can rewrite a row between the offer and the move; a decision or adopt must follow the version it saw. */
+export function localRecordMatches(record: SyncRecord): boolean {
+  const current = unclaimedLocalRecords(LOCAL_COLLECTION_SCOPE).find(
+    (candidate) => syncKey(candidate) === syncKey(record),
+  )
+  return current !== undefined && JSON.stringify(current) === JSON.stringify(record)
+}
+
 /** why: a split of a decided stack is a copy of it, so the split inherits the decision instead of re-opening it. */
 export function restrictClaimLike(sourceId: string, newId: string): void {
   const sourceKey = `collectionEntry:${sourceId}`

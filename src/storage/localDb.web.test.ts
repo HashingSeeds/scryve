@@ -122,7 +122,7 @@ describe("web local card database", () => {
     expect(localCardDb.listGuestDecks()).toEqual([])
   })
 
-  it("restores both scopes when a move hits a quota limit mid-transaction", () => {
+  it("restores every write when a transaction hits a quota limit mid-way", () => {
     const base = {
       game: "mtg",
       cardId: "ora-sol",
@@ -136,18 +136,6 @@ describe("web local card database", () => {
       quantity: 1,
       createdAt: 100,
     }
-    const entry = (id: string, notes: string | undefined, updatedAt: number) => ({
-      ...base,
-      id,
-      updatedAt,
-      ...(notes ? { notes } : {}),
-    })
-    // why: the destination holds an older, larger copy that the move replaces, so the first copy frees space a later copy then consumes.
-    localCardDb.upsertCollectionEntry(entry("e1", "x".repeat(600), 100), "scope-to")
-    localCardDb.upsertCollectionEntry(entry("e1", undefined, 200), "scope-from")
-    localCardDb.upsertCollectionEntry(entry("e2", "y".repeat(600), 100), "scope-from")
-    localCardDb.upsertCollectionEntry(entry("e3", undefined, 100), "scope-from")
-
     const originalSet = storage.set.bind(storage)
     const originalRemove = storage.remove.bind(storage)
     const sizes = new Map<string, number>()
@@ -165,23 +153,33 @@ describe("web local card database", () => {
       sizes.delete(key)
       return true
     })
-    limit = usage() + 40
+    localCardDb.upsertCollectionEntry({ ...base, id: "e1", updatedAt: 1, notes: "x".repeat(600) })
+    limit = usage() + 300
 
-    expect(() => localCardDb.moveCollectionScope("scope-from", "scope-to")).toThrow(
-      "quota exceeded",
-    )
+    expect(() =>
+      localCardDb.transaction(() => {
+        // why: shrinking e1 frees the space e2 then consumes, so restoring e1 first, in write order, exceeds the quota the reversed order satisfies.
+        localCardDb.upsertCollectionEntry({ ...base, id: "e1", updatedAt: 2, notes: "z" })
+        localCardDb.upsertCollectionEntry({
+          ...base,
+          id: "e2",
+          updatedAt: 3,
+          notes: "y".repeat(600),
+        })
+        localCardDb.upsertCollectionEntry({
+          ...base,
+          id: "e3",
+          updatedAt: 4,
+          notes: "v".repeat(300),
+        })
+      }),
+    ).toThrow("quota exceeded")
     setSpy.mockRestore()
     removeSpy.mockRestore()
 
-    expect(localCardDb.listCollectionEntries({ ownerScope: "scope-to" })).toMatchObject([
-      { id: "e1", notes: "x".repeat(600) },
-    ])
-    expect(
-      localCardDb
-        .listCollectionEntries({ ownerScope: "scope-from", includeDeleted: true })
-        .map(({ id }) => id)
-        .sort(),
-    ).toEqual(["e1", "e2", "e3"])
+    expect(localCardDb.getCollectionEntry("e1")).toMatchObject({ notes: "x".repeat(600) })
+    expect(localCardDb.getCollectionEntry("e2")).toBeUndefined()
+    expect(localCardDb.getCollectionEntry("e3")).toBeUndefined()
   })
 
   it("rolls back all writes when a transaction throws partway through", () => {

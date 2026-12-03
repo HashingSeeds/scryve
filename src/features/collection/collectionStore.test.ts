@@ -3,7 +3,7 @@ import { localCardDb } from "@/storage/localDb"
 import {
   addDeclinedSyncKeys,
   addMigratedSyncKeys,
-  readDeclinedSyncKeys,
+  claimRestrictionOf,
   readMigratedSyncKeys,
 } from "./collectionOutbox"
 import {
@@ -214,28 +214,19 @@ describe("collectionStore", () => {
   })
 
   it("does not merge stacks that only share one deciding account", () => {
-    const box = createBinder({ kind: "binder", name: "Box", game: "mtg", now: 100 })
-    const keptByA = addCollectionCard({ ...solRing, binderId: box.id, now: 200 })
+    const first = createBinder({ kind: "binder", name: "First", game: "mtg", now: 100 })
+    const second = createBinder({ kind: "binder", name: "Second", game: "mtg", now: 101 })
+    const keptByA = addCollectionCard({ ...solRing, binderId: first.id, now: 200 })
     addDeclinedSyncKeys("scope-a", [`collectionEntry:${keptByA.id}`])
-    const keptByB = addCollectionCard({
-      ...solRing,
-      cardId: "oracle-bolt",
-      name: "Lightning Bolt",
-      binderId: box.id,
-      now: 201,
-    })
+    const keptByB = addCollectionCard({ ...solRing, binderId: second.id, now: 201 })
     addDeclinedSyncKeys("scope-b", [`collectionEntry:${keptByB.id}`])
-    addDeclinedSyncKeys("scope-a", [`collectionEntry:${keptByB.id}`])
 
-    // why: the merge survivor would keep only its own markers, so A's decision would silently start covering B's copies.
-    addCollectionCard({
-      ...solRing,
-      cardId: "oracle-bolt",
-      name: "Lightning Bolt",
-      binderId: box.id,
-      now: 202,
-    })
-    expect(listCollectionEntries({ binderId: box.id })).toHaveLength(3)
-    expect(readDeclinedSyncKeys("scope-b").has(`collectionEntry:${keptByB.id}`)).toBe(true)
+    // why: the merge survivor would keep only its own markers, so moving A's stack into B's binder would silently put A's decision on B's copies.
+    moveCollectionEntries([keptByA.id], second.id, 300)
+
+    const stacks = listCollectionEntries({ binderId: second.id })
+    expect(stacks).toHaveLength(2)
+    expect(claimRestrictionOf(keptByA.id)).toBe("scope-a")
+    expect(claimRestrictionOf(keptByB.id)).toBe("scope-b")
   })
 })

@@ -18,6 +18,7 @@ import {
   dropPendingSyncRecord,
   enqueueSyncRecords,
   entryRecord,
+  localRecordMatches,
   pendingSyncRecord,
   restrictClaimLike,
   syncKey,
@@ -74,6 +75,8 @@ export function adoptLocalCollection(
   const written: SyncRecord[] = []
   localCardDb.transaction(() => {
     for (const record of records) {
+      // why: another tab can rewrite the row between the offer and the adopt; only move the version this adopt read.
+      if (!localRecordMatches(record)) continue
       if (record.type === "binder") {
         const { type: _type, ...binder } = record
         // why: the pushed record type widens kind to string; the row came from a StoredBinder on this device.
@@ -81,9 +84,7 @@ export function adoptLocalCollection(
         localCardDb.upsertBinder(stored, scope)
         // why: cards later in the same adopt reference this binder, so its destination presence is visible to them.
         accountBinderIds.add(record.id)
-        if (unchangedLocal(record)) {
-          localCardDb.deleteBinder(record.id, LOCAL_COLLECTION_SCOPE)
-        }
+        localCardDb.deleteBinder(record.id, LOCAL_COLLECTION_SCOPE)
         written.push(binderRecord(stored))
       } else {
         // why: an entry whose binder is not joining the account would carry an unresolved binderId; land it in Unsorted instead.
@@ -93,9 +94,7 @@ export function adoptLocalCollection(
             ? { ...stored, binderId: undefined }
             : stored
         localCardDb.upsertCollectionEntry(entry, scope)
-        if (unchangedLocal(record)) {
-          localCardDb.deleteCollectionEntry(record.id, Date.now(), LOCAL_COLLECTION_SCOPE)
-        }
+        localCardDb.deleteCollectionEntry(record.id, Date.now(), LOCAL_COLLECTION_SCOPE)
         written.push(entryRecord(entry))
       }
     }
@@ -106,13 +105,6 @@ export function adoptLocalCollection(
 }
 
 /** why: on web another tab can rewrite a row between the read and the delete; only remove the copy this adopt read. */
-function unchangedLocal(record: SyncRecord): boolean {
-  const current = unclaimedLocalRecords(LOCAL_COLLECTION_SCOPE).find(
-    (candidate) => syncKey(candidate) === syncKey(record),
-  )
-  return current !== undefined && JSON.stringify(current) === JSON.stringify(record)
-}
-
 // why: clearing storage empties the collection tables without a write here, so shelves and valuedCollection kept showing the old cards.
 onStorageClear(notify)
 // why: on web another tab writes the collection to localStorage without a write here, so a cached list would let a stepper tap overwrite that tab's newer quantity.

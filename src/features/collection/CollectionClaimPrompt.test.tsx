@@ -153,9 +153,9 @@ describe("CollectionClaimPrompt", () => {
     ])
   })
 
-  it("moves only the offered cards when another tab added one after the offer, then asks again", () => {
+  it("moves only the offered version when another tab changed the stack, then asks again", () => {
     writeSyncState("scope-f", { cursor: 7, uploaded: true })
-    addCollectionCard(solRing)
+    addCollectionCard({ ...solRing, quantity: 2 })
     setCollectionScope("scope-f")
     const decided = jest.fn()
     render(
@@ -169,20 +169,21 @@ describe("CollectionClaimPrompt", () => {
       claim = currentCollectionClaim()
     })
 
-    // why: another web tab can add signed-out cards while the prompt is open; they were never offered.
+    // why: another web tab can merge a copy into the offered stack while the prompt is open; the offer said 2, not 3.
     act(() => {
       setCollectionScope(LOCAL_COLLECTION_SCOPE)
-      addCollectionCard({ ...solRing, cardId: "oracle-bolt", name: "Lightning Bolt", quantity: 1 })
+      addCollectionCard({ ...solRing, quantity: 1 })
       setCollectionScope("scope-f")
     })
     fireEvent.press(screen.getByText("Add 2 cards"))
 
+    // why: the prompt refreshes so the changed stack still gets its own decision at its new size.
+    expect(currentCollectionClaim()).toMatchObject({ cards: 3, scope: "scope-f" })
+    expect(claim?.records).toHaveLength(1)
+    setCollectionScope(LOCAL_COLLECTION_SCOPE)
     expect(listCollectionEntries({ game: "mtg" })).toMatchObject([
-      { name: "Sol Ring", quantity: 2 },
+      { name: "Sol Ring", quantity: 3 },
     ])
-    // why: the prompt refreshes so the newly arrived card still gets its own decision.
-    expect(currentCollectionClaim()).toMatchObject({ cards: 1, scope: "scope-f" })
-    expect(claim?.ids).toHaveLength(1)
   })
 
   it("queues adopted cards without resetting the cursor when sync state already exists", () => {
