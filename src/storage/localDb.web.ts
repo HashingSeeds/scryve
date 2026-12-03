@@ -301,7 +301,8 @@ export const localCardDb: LocalCardDb = {
     this.transaction(() => {
       for (const key of storage.getAllKeys()) {
         if (key.startsWith(fromBinderPrefix)) {
-          const parsed = parseStoredJson<StoredBinder>(storage.getString(key))
+          const raw = storage.getString(key)
+          const parsed = parseStoredJson<StoredBinder>(raw)
           if (!parsed) continue
           const binder = normalizeBinder(parsed)
           if (!options.includeDeleted && binder.archivedAt !== undefined) continue
@@ -310,10 +311,12 @@ export const localCardDb: LocalCardDb = {
           if (!existing || binder.updatedAt > existing.updatedAt) {
             writeKey(targetKey, JSON.stringify(binder))
           }
-          deleteKey(key)
+          // why: delete only what we read, so another tab's write to the same key between read and delete survives in the source scope.
+          if (storage.getString(key) === raw) deleteKey(key)
           moved = true
         } else if (key.startsWith(fromCollectionPrefix)) {
-          const entry = parseStoredJson<StoredCollectionEntry>(storage.getString(key))
+          const raw = storage.getString(key)
+          const entry = parseStoredJson<StoredCollectionEntry>(raw)
           if (!entry) continue
           if (!options.includeDeleted && entry.deletedAt !== undefined) continue
           const targetKey = collectionKey(toScope, entry.id)
@@ -321,7 +324,7 @@ export const localCardDb: LocalCardDb = {
           if (!existing || entry.updatedAt > existing.updatedAt) {
             writeKey(targetKey, JSON.stringify(entry))
           }
-          deleteKey(key)
+          if (storage.getString(key) === raw) deleteKey(key)
           moved = true
         }
       }
@@ -339,7 +342,8 @@ export const localCardDb: LocalCardDb = {
       run()
     } catch (error) {
       if (isOuter && txUndo) {
-        for (const [key, previous] of txUndo) {
+        // why: reverse order frees space written after the original values, so restoring a larger value can fit under a quota that its forward-order position would exceed.
+        for (const [key, previous] of [...txUndo].reverse()) {
           if (previous === undefined) storage.remove(key)
           else storage.set(key, previous)
         }

@@ -18,7 +18,9 @@ import {
   enqueueSyncRecords,
   entryRecord,
   pendingSyncRecord,
+  readDeclinedSyncKeys,
   syncKey,
+  unclaimedLocalRecords,
   type PulledRecord,
 } from "./collectionOutbox"
 
@@ -47,12 +49,27 @@ export function setCollectionScope(scope: string, options: { claimLegacy?: boole
   if (changed || migrated) notify()
 }
 
+/** why: adopts only cards the player has not decided about; kept or migrated rows stay in the signed-out collection. */
 export function adoptLocalCollection(scope: string, afterMove?: () => void): boolean {
+  const declined = readDeclinedSyncKeys(scope)
+  const records = unclaimedLocalRecords(scope)
   let moved = false
   localCardDb.transaction(() => {
-    moved = localCardDb.moveCollectionScope(LOCAL_COLLECTION_SCOPE, scope, {
-      includeDeleted: false,
-    })
+    for (const record of records) {
+      if (record.type === "binder") {
+        localCardDb.upsertBinder(record as StoredBinder, scope)
+        localCardDb.deleteBinder(record.id, LOCAL_COLLECTION_SCOPE)
+      } else {
+        // why: an entry whose binder was kept earlier would orphan its binderId in the account; land it in Unsorted instead.
+        const entry =
+          record.binderId && declined.has(`binder:${record.binderId}`)
+            ? { ...record, binderId: undefined }
+            : record
+        localCardDb.upsertCollectionEntry(entry, scope)
+        localCardDb.deleteCollectionEntry(record.id, Date.now(), LOCAL_COLLECTION_SCOPE)
+      }
+      moved = true
+    }
     afterMove?.()
   })
   if (moved && scope === activeScope) notify()

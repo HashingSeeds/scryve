@@ -320,11 +320,18 @@ describe("collection sync", () => {
     link.actor = first.actor
     startSync(phone, link.client, first.subject, "scope-a")
     await settle()
-    expect(await first.records()).toMatchObject([{ id: ring.id, quantity: 4 }])
-    expect(shelf(phone).entries).toMatchObject([{ id: ring.id, quantity: 4 }])
+    // why: the prompt asks again on return and Add adopts the signed-out card without resetting the cursor.
+    expect(await first.records()).toMatchObject([
+      { id: ring.id, quantity: 4 },
+      { name: "Lightning Bolt", quantity: 2 },
+    ])
+    expect(shelf(phone).entries).toMatchObject([
+      { id: ring.id, quantity: 4 },
+      { name: "Lightning Bolt", quantity: 2 },
+    ])
 
     phone.store.setCollectionScope(phone.store.LOCAL_COLLECTION_SCOPE)
-    expect(shelf(phone).entries).toMatchObject([{ name: "Lightning Bolt", quantity: 2 }])
+    expect(shelf(phone).entries).toEqual([])
   })
 
   it("uploads a free account's existing scoped cards without prompting once it upgrades to Pro", async () => {

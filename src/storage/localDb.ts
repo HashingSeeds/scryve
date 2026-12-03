@@ -3,7 +3,6 @@ import { openDatabaseSync, type SQLiteDatabase } from "expo-sqlite"
 import { onStorageClear } from "@/utils/storage"
 
 import {
-  LEGACY_COLLECTION_SCOPE,
   LOCAL_COLLECTION_SCOPE,
   type BinderKind,
   type CardDetailUpsert,
@@ -13,14 +12,13 @@ import {
   type StoredCollectionEntry,
   type StoredGuestDeckRow,
 } from "./localDbTypes"
-import { syncRecordFits } from "../../convex/lib/syncLimits"
 
 const DATABASE_NAME = "scryve-cards.db"
 const SCHEMA_VERSION = 4
-const SYNC_ACTIVE_KEY = "scryve.collectionSync.v1.active"
 const SYNC_STATE_PREFIX = "scryve.collectionSync.v1.state."
 const SYNC_OUTBOX_PREFIX = "scryve.collectionSync.v1.outbox."
 const SYNC_KEPT_PREFIX = "scryve.collectionSync.v1.kept."
+const SYNC_CLAIM_MIGRATED_KEY = "scryve.collectionSync.v1.claimMigrated"
 
 let cachedDb: SQLiteDatabase | undefined
 let detailsRevision = 0
@@ -82,45 +80,20 @@ function insertCollectionEntryRow(
 }
 
 interface LegacySyncInfo {
-  activeScope: string | undefined
-  stateScopes: { scope: string; uploaded: boolean }[]
-  keptBinders: Set<string>
-  keptEntries: Set<string>
+  stateScopes: string[]
 }
 
 function readLegacySyncInfo(db: SQLiteDatabase): LegacySyncInfo {
-  const activeRow = db.getFirstSync<{ value: string }>(
-    "SELECT value FROM kv_entries WHERE key = ?",
-    [SYNC_ACTIVE_KEY],
-  )
-  const activeScope = activeRow?.value || undefined
-  const stateRows = db.getAllSync<{ key: string; value: string }>(
-    "SELECT key, value FROM kv_entries WHERE substr(key, 1, ?) = ?",
+  const stateRows = db.getAllSync<{ key: string }>(
+    "SELECT key FROM kv_entries WHERE substr(key, 1, ?) = ?",
     [SYNC_STATE_PREFIX.length, SYNC_STATE_PREFIX],
   )
-  const stateScopes: { scope: string; uploaded: boolean }[] = []
-  for (const row of stateRows) {
-    const scope = row.key.slice(SYNC_STATE_PREFIX.length)
-    if (!scope) continue
-    let uploaded = false
-    try {
-      uploaded = Boolean((JSON.parse(row.value) as { uploaded?: unknown }).uploaded)
-    } catch {}
-    stateScopes.push({ scope, uploaded })
+  const stateScopes: string[] = []
+  for (const { key } of stateRows) {
+    const scope = key.slice(SYNC_STATE_PREFIX.length)
+    if (scope) stateScopes.push(scope)
   }
-  const keptRows = db.getAllSync<{ key: string }>(
-    "SELECT key FROM kv_entries WHERE substr(key, 1, ?) = ?",
-    [SYNC_KEPT_PREFIX.length, SYNC_KEPT_PREFIX],
-  )
-  const keptBinders = new Set<string>()
-  const keptEntries = new Set<string>()
-  for (const { key } of keptRows) {
-    const suffix = key.slice(SYNC_KEPT_PREFIX.length)
-    if (suffix.startsWith("binder:")) keptBinders.add(suffix.slice("binder:".length))
-    else if (suffix.startsWith("collectionEntry:"))
-      keptEntries.add(suffix.slice("collectionEntry:".length))
-  }
-  return { activeScope, stateScopes, keptBinders, keptEntries }
+  return { stateScopes }
 }
 
 // why: accounts that synced on v3 shared one table; resetting affected cursors makes each account re-pull only its own server rows into its scope, while hydrating its outbox keeps offline edits.
@@ -248,17 +221,7 @@ function openNativeDb(): SQLiteDatabase {
         entryColumns.length > 0 && !entryColumns.some((col) => col.name === "owner_scope")
 
       const legacySync = hasLegacyBinders || hasLegacyEntries ? readLegacySyncInfo(db) : undefined
-      const singleActiveSynced =
-        legacySync !== undefined &&
-        legacySync.stateScopes.length === 1 &&
-        legacySync.activeScope !== undefined &&
-        legacySync.stateScopes[0].scope === legacySync.activeScope
-      const rebuildAllSynced =
-        legacySync !== undefined && legacySync.stateScopes.length > 0 && !singleActiveSynced
-      const allSyncedUploaded =
-        rebuildAllSynced &&
-        legacySync.activeScope !== undefined &&
-        legacySync.stateScopes.every((item) => item.uploaded)
+      const migratedKeys: string[] = []
 
       if (hasLegacyBinders && legacySync) {
         db.execSync("ALTER TABLE binders RENAME TO binders_v3")
@@ -267,19 +230,9 @@ function openNativeDb(): SQLiteDatabase {
         for (const row of rows) {
           const binder = hydrateBinder(row)
           if ((binder.kind as string) === "scan_session") binder.kind = "binder"
-          if (legacySync.keptBinders.has(binder.id)) {
-            insertBinderRow(db, LOCAL_COLLECTION_SCOPE, binder)
-          } else if (singleActiveSynced && legacySync.activeScope) {
-            insertBinderRow(db, legacySync.activeScope, binder)
-          } else if (rebuildAllSynced) {
-            const record = { type: "binder", ...binder }
-            // why: mixed multi-account or post-sync rows cannot be attributed cleanly; keep unsyncable or possibly-unsynced rows in local while each synced account rebuilds from server + outbox.
-            if (!allSyncedUploaded || !syncRecordFits(record)) {
-              insertBinderRow(db, LOCAL_COLLECTION_SCOPE, binder)
-            }
-          } else {
-            insertBinderRow(db, LEGACY_COLLECTION_SCOPE, binder)
-          }
+          // why: the shared table's rows cannot be attributed to an account, so they all land in the signed-out collection while every synced scope rebuilds from its server data and outbox.
+          insertBinderRow(db, LOCAL_COLLECTION_SCOPE, binder)
+          migratedKeys.push(`binder:${binder.id}`)
         }
         db.execSync("DROP TABLE binders_v3")
       } else {
@@ -294,18 +247,8 @@ function openNativeDb(): SQLiteDatabase {
         const rows = db.getAllSync<RawCollectionEntryRow>("SELECT * FROM collection_entries_v3")
         for (const row of rows) {
           const entry = hydrateCollectionEntry(row)
-          if (legacySync.keptEntries.has(entry.id)) {
-            insertCollectionEntryRow(db, LOCAL_COLLECTION_SCOPE, entry)
-          } else if (singleActiveSynced && legacySync.activeScope) {
-            insertCollectionEntryRow(db, legacySync.activeScope, entry)
-          } else if (rebuildAllSynced) {
-            const record = { type: "collectionEntry", ...entry }
-            if (!allSyncedUploaded || !syncRecordFits(record)) {
-              insertCollectionEntryRow(db, LOCAL_COLLECTION_SCOPE, entry)
-            }
-          } else {
-            insertCollectionEntryRow(db, LEGACY_COLLECTION_SCOPE, entry)
-          }
+          insertCollectionEntryRow(db, LOCAL_COLLECTION_SCOPE, entry)
+          migratedKeys.push(`collectionEntry:${entry.id}`)
         }
         db.execSync("DROP TABLE collection_entries_v3")
       } else {
@@ -313,18 +256,18 @@ function openNativeDb(): SQLiteDatabase {
       }
 
       if (legacySync) {
-        if (rebuildAllSynced) {
-          rebuildSyncedScopesFromOutbox(
-            db,
-            legacySync.stateScopes.map((item) => item.scope),
+        if (legacySync.stateScopes.length > 0) {
+          rebuildSyncedScopesFromOutbox(db, legacySync.stateScopes)
+          // why: rows migrated beside sync state may already sit on some account's server, so the claim prompt must not offer them for adoption.
+          db.runSync(
+            "INSERT OR REPLACE INTO kv_entries (key, value, updated_at) VALUES (?, ?, ?)",
+            [SYNC_CLAIM_MIGRATED_KEY, JSON.stringify(migratedKeys), Date.now()],
           )
         }
-        if (legacySync.keptBinders.size > 0 || legacySync.keptEntries.size > 0) {
-          db.runSync("DELETE FROM kv_entries WHERE substr(key, 1, ?) = ?", [
-            SYNC_KEPT_PREFIX.length,
-            SYNC_KEPT_PREFIX,
-          ])
-        }
+        db.runSync("DELETE FROM kv_entries WHERE substr(key, 1, ?) = ?", [
+          SYNC_KEPT_PREFIX.length,
+          SYNC_KEPT_PREFIX,
+        ])
       }
 
       db.execSync(`PRAGMA user_version = ${SCHEMA_VERSION}`)

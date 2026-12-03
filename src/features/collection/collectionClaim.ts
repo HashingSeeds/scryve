@@ -1,6 +1,17 @@
 import { useSyncExternalStore } from "react"
 
-import { localCollectionCardCount, readSyncState, writeSyncState } from "./collectionOutbox"
+import { LOCAL_COLLECTION_SCOPE } from "@/storage/localDbTypes"
+
+import {
+  addDeclinedSyncKeys,
+  enqueueSyncRecords,
+  localSyncRecords,
+  readSyncState,
+  syncKey,
+  undecidedLocalCardCount,
+  unclaimedLocalRecords,
+  writeSyncState,
+} from "./collectionOutbox"
 import { adoptLocalCollection } from "./collectionStore"
 
 export interface CollectionClaim {
@@ -37,20 +48,18 @@ export function useCollectionClaim(): CollectionClaim | undefined {
 }
 
 export function offerCollectionClaim(scope: string, onDecided: () => void): () => void {
-  if (!readSyncState(scope)) {
-    if (deferred.has(scope)) return () => {}
-    const cards = localCollectionCardCount()
-    if (cards > 0) {
-      const claim = { scope, cards, onDecided }
-      setPending(claim)
-      return () => {
-        if (pending === claim) setPending(undefined)
-      }
-    }
-    writeSyncState(scope, { cursor: 0, uploaded: false })
+  if (deferred.has(scope)) return () => {}
+  if (undecidedLocalCardCount(scope) === 0) {
+    if (!readSyncState(scope)) writeSyncState(scope, { cursor: 0, uploaded: false })
+    onDecided()
+    return () => {}
   }
-  onDecided()
-  return () => {}
+  // why: asked whenever undecided signed-out cards exist, even with sync state, since only this prompt moves them into the account.
+  const claim = { scope, cards: undecidedLocalCardCount(scope), onDecided }
+  setPending(claim)
+  return () => {
+    if (pending === claim) setPending(undefined)
+  }
 }
 
 export function decideCollectionClaim(claim: CollectionClaim, decision: ClaimDecision): void {
@@ -60,12 +69,19 @@ export function decideCollectionClaim(claim: CollectionClaim, decision: ClaimDec
     deferred.add(claim.scope)
     return
   }
-  if (decision === "add") {
-    adoptLocalCollection(claim.scope, () =>
-      writeSyncState(claim.scope, { cursor: 0, uploaded: false }),
-    )
-  } else {
-    writeSyncState(claim.scope, { cursor: 0, uploaded: false })
+  if (decision === "keep") {
+    // why: declined keys, not a flag, so cards added signed out after this decision still get asked about.
+    addDeclinedSyncKeys(claim.scope, localSyncRecords(LOCAL_COLLECTION_SCOPE).map(syncKey))
+    if (!readSyncState(claim.scope)) writeSyncState(claim.scope, { cursor: 0, uploaded: false })
+    claim.onDecided()
+    return
   }
+  const adopted = readSyncState(claim.scope) !== undefined
+  const records = adopted ? unclaimedLocalRecords(claim.scope) : undefined
+  adoptLocalCollection(claim.scope, () => {
+    // why: an existing sync keeps its cursor; only the newly adopted records join the outbox.
+    if (records) enqueueSyncRecords(claim.scope, records)
+    else writeSyncState(claim.scope, { cursor: 0, uploaded: false })
+  })
   claim.onDecided()
 }

@@ -598,11 +598,11 @@ const decks = {
     collectionSyncFailed: "Collection sync failed, retrying",
     // The account holds too many cards to sync more.
     collectionSyncFull: "Collection too large to sync",
-    // Asked once per account on this device, before a Pro account's collection first syncs.
+    // Asked per account while undecided signed-out cards exist, including new ones added later; free accounts adopt them locally.
     claim: {
       title: "Add cards to this account?",
-      // Kept cards never sync to any account; cards added later still sync.
-      body: "These cards are already on this device. Added cards sync with this account. Kept cards stay on this device only.",
+      // Added cards join this account; they sync to Scryve's servers only with Scryve Pro. Kept cards never join any account; cards added later are still asked about.
+      body: "These cards are already on this device. Added cards join this account and sync when you have Scryve Pro. Kept cards stay on this device only.",
       add_one: "Add {{count}} card",
       add_other: "Add {{count}} cards",
       keep: "Keep on device",

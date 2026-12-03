@@ -164,7 +164,7 @@ describe("local SQLite card database", () => {
     })
   })
 
-  it("migrates v3 unscoped tables without an active sync scope into legacy scope until claimed", () => {
+  it("migrates v3 unscoped rows without sync state into the signed-out collection", () => {
     const raw = openDatabaseSync("scryve-cards.db")
     raw.execSync(`
       DROP TABLE IF EXISTS binders;
@@ -214,27 +214,17 @@ describe("local SQLite card database", () => {
     `)
     resetLocalCardDbConnection()
 
-    expect(localCardDb.listCollectionEntries({ ownerScope: LOCAL_COLLECTION_SCOPE })).toEqual([])
-    expect(localCardDb.listBinders("binder", LEGACY_COLLECTION_SCOPE)).toMatchObject([
+    // why: with no sync state nothing attributes the rows to an account, so they stay promptable in the signed-out collection.
+    expect(localCardDb.listBinders("binder", LOCAL_COLLECTION_SCOPE)).toMatchObject([
       { id: "b-1", kind: "binder", name: "Old Scan" },
     ])
-    expect(localCardDb.listCollectionEntries({ ownerScope: LEGACY_COLLECTION_SCOPE })).toHaveLength(
+    expect(localCardDb.listCollectionEntries({ ownerScope: LOCAL_COLLECTION_SCOPE })).toHaveLength(
       1,
     )
-
-    expect(
-      localCardDb.moveCollectionScope(LEGACY_COLLECTION_SCOPE, "scope-free", {
-        includeDeleted: true,
-      }),
-    ).toBe(true)
-    expect(localCardDb.listBinders("binder", "scope-free")).toMatchObject([
-      { id: "b-1", kind: "binder", name: "Old Scan" },
-    ])
-    expect(localCardDb.listCollectionEntries({ ownerScope: "scope-free" })).toHaveLength(1)
-    expect(localCardDb.listCollectionEntries({ ownerScope: LEGACY_COLLECTION_SCOPE })).toEqual([])
+    expect(localCardDb.getKv("scryve.collectionSync.v1.claimMigrated")).toBeUndefined()
   })
 
-  it("migrates single-account v3 tables into the active scope and moves previously kept records to local", () => {
+  it("migrates single-account v3 rows into local and rebuilds the synced scope from its outbox", () => {
     const scopeA = "https%3A%2F%2Fexample.convex.cloud.user_a"
     const raw = openDatabaseSync("scryve-cards.db")
     raw.execSync(`
@@ -308,15 +298,17 @@ describe("local SQLite card database", () => {
     ])
     resetLocalCardDbConnection()
 
-    expect(localCardDb.listCollectionEntries({ ownerScope: scopeA })).toMatchObject([
-      { id: "entry-a", quantity: 2 },
-    ])
+    // why: a synced scope identifies the last account that synced, not who wrote every row, so ambiguous rows stay local while the scope rebuilds from server and outbox.
     expect(localCardDb.listCollectionEntries({ ownerScope: LOCAL_COLLECTION_SCOPE })).toMatchObject(
-      [{ id: "entry-kept", quantity: 4 }],
+      [
+        { id: "entry-a", quantity: 2 },
+        { id: "entry-kept", quantity: 4 },
+      ],
     )
     expect(localCardDb.listBinders("deck", LOCAL_COLLECTION_SCOPE)).toMatchObject([
       { id: "deck-kept", name: "Kept Deck" },
     ])
+    expect(localCardDb.listCollectionEntries({ ownerScope: scopeA })).toEqual([])
     expect(localCardDb.listBinders("deck", scopeA)).toEqual([])
     expect(
       localCardDb.getKv("scryve.collectionSync.v1.kept.collectionEntry:entry-kept"),
@@ -324,9 +316,14 @@ describe("local SQLite card database", () => {
     expect(localCardDb.getKv("scryve.collectionSync.v1.kept.binder:deck-kept")).toBeUndefined()
     expect(JSON.parse(localCardDb.getKv(`scryve.collectionSync.v1.state.${scopeA}`) ?? "")).toEqual(
       {
-        cursor: 12,
+        cursor: 0,
         uploaded: true,
       },
+    )
+    expect(
+      new Set(JSON.parse(localCardDb.getKv("scryve.collectionSync.v1.claimMigrated") ?? "[]")),
+    ).toEqual(
+      new Set(["binder:deck-kept", "collectionEntry:entry-a", "collectionEntry:entry-kept"]),
     )
   })
 
@@ -369,15 +366,18 @@ describe("local SQLite card database", () => {
         updated_at INTEGER NOT NULL,
         deleted_at INTEGER
       );
+      INSERT INTO binders (
+        id, kind, name, created_at, updated_at
+      ) VALUES ('binder-a', 'binder', 'A deck box', 1, 1);
       INSERT INTO collection_entries (
         id, game, card_id, printing_id, name, set_code, collector_number,
-        finish, condition, language, quantity, created_at, updated_at
+        finish, condition, language, edition, quantity, binder_id, created_at, updated_at
       ) VALUES (
         'entry-a', 'mtg', 'ora-sol', 'cmm-410', 'Sol Ring', 'cmm', '410',
-        'nonfoil', 'NM', 'en', 2, 1, 1
+        'nonfoil', 'NM', 'en', NULL, 2, 'binder-a', 1, 1
       ), (
         'entry-kept', 'mtg', 'ora-bolt', '2xm-141', 'Lightning Bolt', '2xm', '141',
-        'nonfoil', 'NM', 'en', 1, 1, 1
+        'nonfoil', 'NM', 'en', NULL, 1, NULL, 1, 1
       );
       PRAGMA user_version = 3;
     `)
@@ -431,7 +431,11 @@ describe("local SQLite card database", () => {
         .listCollectionEntries({ ownerScope: LOCAL_COLLECTION_SCOPE })
         .map((entry) => entry.id)
         .sort(),
-    ).toEqual(["entry-kept", "entry-oversized"])
+    ).toEqual(["entry-a", "entry-kept", "entry-oversized"])
+    // why: entry-a also stands in for a card saved after the last sync, which no flag marks, so the migration keeps it rather than dropping it.
+    expect(localCardDb.listBinders(undefined, LOCAL_COLLECTION_SCOPE)).toMatchObject([
+      { id: "binder-a", name: "A deck box" },
+    ])
     expect(JSON.parse(localCardDb.getKv(`scryve.collectionSync.v1.state.${scopeA}`) ?? "")).toEqual(
       {
         cursor: 0,

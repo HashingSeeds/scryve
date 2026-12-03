@@ -5,7 +5,12 @@ import { ThemeProvider } from "@/theme/context"
 
 import { offerCollectionClaim } from "./collectionClaim"
 import { CollectionClaimPrompt } from "./CollectionClaimPrompt"
-import { readSyncState } from "./collectionOutbox"
+import {
+  addMigratedSyncKeys,
+  pendingSyncRecords,
+  readSyncState,
+  writeSyncState,
+} from "./collectionOutbox"
 import {
   addCollectionCard,
   listCollectionEntries,
@@ -80,5 +85,94 @@ describe("CollectionClaimPrompt", () => {
     expect(listCollectionEntries({ game: "mtg" })).toMatchObject([
       { name: "Sol Ring", quantity: 2 },
     ])
+  })
+
+  it("asks again for cards added after Keep, and adopts only the undecided ones on Add", () => {
+    addCollectionCard(solRing)
+    setCollectionScope("scope-c")
+    const decided = jest.fn()
+    render(
+      <ThemeProvider initialContext="dark">
+        <CollectionClaimPrompt />
+      </ThemeProvider>,
+    )
+    act(() => {
+      offerCollectionClaim("scope-c", decided)
+    })
+    fireEvent.press(screen.getByTestId("claim-cards-keep"))
+    act(() => {
+      offerCollectionClaim("scope-c", decided)
+    })
+    expect(screen.queryByTestId("claim-cards-dialog")).toBeNull()
+
+    act(() => {
+      setCollectionScope(LOCAL_COLLECTION_SCOPE)
+      addCollectionCard({ ...solRing, cardId: "oracle-bolt", name: "Lightning Bolt", quantity: 1 })
+      setCollectionScope("scope-c")
+    })
+    act(() => {
+      offerCollectionClaim("scope-c", decided)
+    })
+    fireEvent.press(screen.getByText("Add 1 card"))
+
+    // why: the second offer proceeds immediately (nothing undecided), so decided fires there too.
+    expect(decided).toHaveBeenCalledTimes(3)
+    expect(readSyncState("scope-c")).toEqual({ cursor: 0, uploaded: false })
+    expect(listCollectionEntries({ game: "mtg" })).toMatchObject([
+      { name: "Lightning Bolt", quantity: 1 },
+    ])
+    setCollectionScope(LOCAL_COLLECTION_SCOPE)
+    expect(listCollectionEntries({ game: "mtg" })).toMatchObject([
+      { name: "Sol Ring", quantity: 2 },
+    ])
+  })
+
+  it("does not prompt for rows the migration marked unattributable", () => {
+    addCollectionCard(solRing)
+    act(() => {
+      addMigratedSyncKeys([`collectionEntry:${listCollectionEntries()[0].id}`])
+    })
+    setCollectionScope("scope-e")
+    const decided = jest.fn()
+    render(
+      <ThemeProvider initialContext="dark">
+        <CollectionClaimPrompt />
+      </ThemeProvider>,
+    )
+    act(() => {
+      offerCollectionClaim("scope-e", decided)
+    })
+
+    expect(decided).toHaveBeenCalledTimes(1)
+    expect(screen.queryByTestId("claim-cards-dialog")).toBeNull()
+    expect(readSyncState("scope-e")).toEqual({ cursor: 0, uploaded: false })
+    setCollectionScope(LOCAL_COLLECTION_SCOPE)
+    expect(listCollectionEntries({ game: "mtg" })).toMatchObject([
+      { name: "Sol Ring", quantity: 2 },
+    ])
+  })
+
+  it("queues adopted cards without resetting the cursor when sync state already exists", () => {
+    writeSyncState("scope-d", { cursor: 41, uploaded: true })
+    addCollectionCard(solRing)
+    setCollectionScope("scope-d")
+    const decided = jest.fn()
+    render(
+      <ThemeProvider initialContext="dark">
+        <CollectionClaimPrompt />
+      </ThemeProvider>,
+    )
+    act(() => {
+      offerCollectionClaim("scope-d", decided)
+    })
+    fireEvent.press(screen.getByText("Add 2 cards"))
+
+    expect(decided).toHaveBeenCalledTimes(1)
+    expect(readSyncState("scope-d")).toEqual({ cursor: 41, uploaded: true })
+    const pending = pendingSyncRecords("scope-d", 10)
+    expect(pending).toHaveLength(1)
+    expect(pending[0]).toMatchObject({ name: "Sol Ring", quantity: 2 })
+    setCollectionScope(LOCAL_COLLECTION_SCOPE)
+    expect(listCollectionEntries({ game: "mtg" })).toEqual([])
   })
 })

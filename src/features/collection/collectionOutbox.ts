@@ -89,6 +89,60 @@ export function localCollectionCardCount(): number {
     .reduce((sum, entry) => sum + entry.quantity, 0)
 }
 
+// why: rows migrated from the shared pre-scoping table cannot be attributed to an account, so they never join one through the claim prompt.
+const CLAIM_MIGRATED_KEY = "scryve.collectionSync.v1.claimMigrated"
+const CLAIM_DECLINED_PREFIX = "scryve.collectionSync.v1.claimDeclined."
+
+export function readMigratedSyncKeys(): Set<string> {
+  const raw = localCardDb.getKv(CLAIM_MIGRATED_KEY)
+  return new Set(raw ? (JSON.parse(raw) as string[]) : [])
+}
+
+export function addMigratedSyncKeys(keys: readonly string[]): void {
+  if (keys.length === 0) return
+  const migrated = readMigratedSyncKeys()
+  for (const key of keys) migrated.add(key)
+  localCardDb.setKv(CLAIM_MIGRATED_KEY, JSON.stringify([...migrated]))
+}
+
+export function readDeclinedSyncKeys(scope: string): Set<string> {
+  const raw = localCardDb.getKv(`${CLAIM_DECLINED_PREFIX}${scope}`)
+  return new Set(raw ? (JSON.parse(raw) as string[]) : [])
+}
+
+export function addDeclinedSyncKeys(scope: string, keys: readonly string[]): void {
+  if (keys.length === 0) return
+  const declined = readDeclinedSyncKeys(scope)
+  for (const key of keys) declined.add(key)
+  localCardDb.setKv(`${CLAIM_DECLINED_PREFIX}${scope}`, JSON.stringify([...declined]))
+}
+
+/** why: adopt moves only cards the player has not decided about; kept cards stay signed out. */
+export function unclaimedLocalRecords(scope: string): SyncRecord[] {
+  const declined = readDeclinedSyncKeys(scope)
+  const migrated = readMigratedSyncKeys()
+  return localSyncRecords(LOCAL_COLLECTION_SCOPE).filter(
+    (record) =>
+      !declined.has(syncKey(record)) &&
+      !migrated.has(syncKey(record)) &&
+      (record.type === "binder" || record.deletedAt === undefined),
+  )
+}
+
+export function undecidedLocalCardCount(scope: string): number {
+  const declined = readDeclinedSyncKeys(scope)
+  const migrated = readMigratedSyncKeys()
+  return localCardDb
+    .listCollectionEntries({ ownerScope: LOCAL_COLLECTION_SCOPE })
+    .filter(
+      (entry) =>
+        entry.deletedAt === undefined &&
+        !declined.has(syncKey(entryRecord(entry))) &&
+        !migrated.has(syncKey(entryRecord(entry))),
+    )
+    .reduce((sum, entry) => sum + entry.quantity, 0)
+}
+
 export function pendingSyncRecord(scope: string, key: string): SyncRecord | undefined {
   const raw = localCardDb.getKv(outboxKey(scope, key))
   return raw ? (JSON.parse(raw) as SyncRecord) : undefined

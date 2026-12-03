@@ -99,11 +99,11 @@ export function ConfiguredAuth({
   const collectionScope = resolvedUserId
     ? scopedOwnerId(resolvedUserId, convexUrl)
     : LOCAL_COLLECTION_SCOPE
-  const collectionScopeSettled =
-    (isLoaded && (!isSignedIn || Boolean(user?.id))) || sessionHint !== undefined
+  const accountConfirmed = isLoaded && (!isSignedIn || Boolean(user?.id))
   useLayoutEffect(() => {
-    setCollectionScope(collectionScope, { claimLegacy: collectionScopeSettled })
-  }, [collectionScope, collectionScopeSettled])
+    // why: a hint only selects the scope to display; claiming legacy rows waits for Clerk, since the hint may not match the account Clerk confirms.
+    setCollectionScope(collectionScope, { claimLegacy: accountConfirmed })
+  }, [collectionScope, accountConfirmed])
   // why: anonymous only once Clerk confirms no session, since an anonymous player that later logs in to an account blocks the next anonymous purchase from merging into it.
   const billingUserId =
     user?.id ?? (isLoaded && !isSignedIn && SIGNED_OUT_PURCHASES ? null : undefined)

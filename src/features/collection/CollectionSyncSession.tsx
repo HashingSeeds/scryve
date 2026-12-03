@@ -13,7 +13,15 @@ import { offerCollectionClaim } from "./collectionClaim"
 import { releaseSyncScope } from "./collectionOutbox"
 import { startCollectionSync } from "./collectionSync"
 
-function ActiveCollectionSync({ ownerId, scope }: { ownerId: string; scope: string }) {
+function ActiveCollectionSync({
+  ownerId,
+  scope,
+  isCountPro,
+}: {
+  ownerId: string
+  scope: string
+  isCountPro: boolean
+}) {
   const client = useConvex()
   const profile = useConnectedProfile()
   const ready = profile.status === "ready" && profile.profile.userId === ownerId
@@ -23,8 +31,9 @@ function ActiveCollectionSync({ ownerId, scope }: { ownerId: string; scope: stri
     [ready, scope],
   )
   useEffect(
-    () => (decided === scope ? startCollectionSync(client, ownerId, scope) : undefined),
-    [client, ownerId, scope, decided],
+    () =>
+      decided === scope && isCountPro ? startCollectionSync(client, ownerId, scope) : undefined,
+    [client, ownerId, scope, decided, isCountPro],
   )
   return null
 }
@@ -38,9 +47,9 @@ export function CollectionSyncSession({ ownerId }: { ownerId?: string }) {
   }, [scope])
   // why: web keeps the collection in localStorage, which tabs share without transactions, so two tabs could interleave a claim or a write and send one account's cards to another.
   const syncs = Platform.OS !== "web"
-  return ownerId && scope && isCountPro && syncs ? (
+  return ownerId && scope && syncs ? (
     <ConnectedProfileProvider>
-      <ActiveCollectionSync ownerId={ownerId} scope={scope} />
+      <ActiveCollectionSync ownerId={ownerId} scope={scope} isCountPro={isCountPro} />
     </ConnectedProfileProvider>
   ) : null
 }
