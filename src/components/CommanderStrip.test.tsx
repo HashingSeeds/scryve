@@ -1,3 +1,4 @@
+import { StyleSheet } from "react-native"
 import { fireEvent, render, within } from "@testing-library/react-native"
 
 import { asPlayerId } from "@/features/game/domain"
@@ -69,18 +70,45 @@ describe("CommanderStrip", () => {
     ).toBeTruthy()
   })
 
-  it("opens the table on a tap at the grid's center", () => {
+  it("anchors the strip to the grid's corner on reversed seats and reports the strip's center even when the pressable reports origin (0, 0)", () => {
+    for (const [contentRotation, anchored, omitted, rect] of [
+      [-90, { right: 12, bottom: 16 }, "top", { x: 128, y: 202, width: 54, height: 78 }],
+      [180, { top: 12, right: 16 }, "left", { x: 268, y: 12, width: 78, height: 54 }],
+    ] as const) {
+      const onPress = jest.fn()
+      const onBoundsChange = jest.fn()
+      const view = renderStrip({ onPress, onBoundsChange, contentRotation, from: 16 })
+      const stripStyle = StyleSheet.flatten(view.getByTestId("commander-strip-seat-1").props.style)
+      expect(stripStyle).toMatchObject(anchored)
+      expect(stripStyle[omitted]).toBeUndefined()
+      fireEvent(view.getByTestId("commander-strip-seat-1"), "layout", {
+        nativeEvent: { layout: rect },
+      })
+      // why: RNGH's native GestureDetector shifts its button child to (0, 0), so the grid's own layout origin can't be trusted.
+      fireEvent(view.getByTestId("commander-grid-seat-1"), "layout", {
+        nativeEvent: { layout: { x: 0, y: 0, width: rect.width, height: rect.height } },
+      })
+      fireEvent.press(view.getByRole("button"))
+      expect(onPress).toHaveBeenCalledWith({
+        x: rect.x + rect.width / 2,
+        y: rect.y + rect.height / 2,
+      })
+      expect(onBoundsChange).toHaveBeenCalledWith(rect)
+      view.unmount()
+    }
+
     const onPress = jest.fn()
-    const view = renderStrip({ onPress, contentRotation: -90 })
-    const layout = (
-      testID: string,
-      rect: { x: number; y: number; width: number; height: number },
-    ) => fireEvent(view.getByTestId(testID), "layout", { nativeEvent: { layout: rect } })
-    // why: a -90 strip runs column-reverse, so the grid sits at the strip's far end.
-    layout("commander-strip-seat-1", { x: 8, y: 70, width: 54, height: 210 })
-    layout("commander-grid-seat-1", { x: 0, y: 132, width: 54, height: 78 })
-    fireEvent.press(view.getByRole("button"))
-    expect(onPress).toHaveBeenCalledWith({ x: 35, y: 241 })
+    const onBoundsChange = jest.fn()
+    const centered = renderStrip({ onPress, onBoundsChange, contentRotation: -90 })
+    fireEvent(centered.getByTestId("commander-strip-seat-1"), "layout", {
+      nativeEvent: { layout: { x: 8, y: 70, width: 54, height: 210 } },
+    })
+    fireEvent(centered.getByTestId("commander-grid-seat-1"), "layout", {
+      nativeEvent: { layout: { x: 0, y: 0, width: 54, height: 78 } },
+    })
+    fireEvent.press(centered.getByRole("button"))
+    expect(onPress).toHaveBeenCalledWith({ x: 35, y: 175 })
+    expect(onBoundsChange).toHaveBeenCalledWith({ x: 8, y: 136, width: 54, height: 78 })
   })
 
   it("shows the whole board, with the card's own seat holding its plain mark, and reads out the damage taken", () => {

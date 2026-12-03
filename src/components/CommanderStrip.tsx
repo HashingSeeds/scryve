@@ -108,14 +108,18 @@ export const CommanderStrip = memo(function CommanderStrip({
   const [stripBounds, setStripBounds] = useState<LayoutRectangle | null>(null)
   const [gridBounds, setGridBounds] = useState<LayoutRectangle | null>(null)
   useEffect(() => {
-    if (stripBounds && gridBounds) {
-      onBoundsChange?.({
-        ...gridBounds,
-        x: stripBounds.x + gridBounds.x,
-        y: stripBounds.y + gridBounds.y,
+    if (!stripBounds || !onBoundsChange) return
+    if (from !== undefined) {
+      onBoundsChange(stripBounds)
+    } else if (gridBounds) {
+      onBoundsChange({
+        x: stripBounds.x + (stripBounds.width - gridBounds.width) / 2,
+        y: stripBounds.y + (stripBounds.height - gridBounds.height) / 2,
+        width: gridBounds.width,
+        height: gridBounds.height,
       })
     }
-  }, [stripBounds, gridBounds, onBoundsChange])
+  }, [stripBounds, gridBounds, from, onBoundsChange])
   const anchors = useFlingAnchors()
   const incoming = useLandedValue(ownerPlayerId, liveIncoming)
   const split = useLandedValue(ownerPlayerId, liveSplit)
@@ -143,13 +147,13 @@ export const CommanderStrip = memo(function CommanderStrip({
         ),
         from === undefined && $centered,
       ]
-  const center =
-    stripBounds && gridBounds
-      ? {
-          x: stripBounds.x + gridBounds.x + gridBounds.width / 2,
-          y: stripBounds.y + gridBounds.y + gridBounds.height / 2,
-        }
-      : undefined
+  // why: with `from`, the strip hugs the grid; without it, the strip centers it. Either way the strip's own center is the grid's center, avoiding RNGH's GestureDetector which zeroes its child's layout origin on native.
+  const center = stripBounds
+    ? {
+        x: stripBounds.x + stripBounds.width / 2,
+        y: stripBounds.y + stripBounds.height / 2,
+      }
+    : undefined
   const chips = (playerId: PlayerId) => chipTotals(incoming[playerId] ?? 0, split?.[playerId])
   const sources = dealt.length
     ? formatList(
@@ -171,9 +175,18 @@ export const CommanderStrip = memo(function CommanderStrip({
   return (
     <Animated.View
       testID={`commander-strip-seat-${seatNumber}`}
-      onLayout={(event) => setStripBounds(event.nativeEvent.layout)}
+      onLayout={({ nativeEvent: { layout } }) =>
+        setStripBounds((current) =>
+          current?.x === layout.x &&
+          current.y === layout.y &&
+          current.width === layout.width &&
+          current.height === layout.height
+            ? current
+            : layout,
+        )
+      }
       pointerEvents={onPress ? "box-none" : "none"}
-      style={[placed, { flexDirection: stripDirection(contentRotation) }]}
+      style={placed}
     >
       <BoardPressable
         testID={`commander-grid-seat-${seatNumber}`}
@@ -182,8 +195,16 @@ export const CommanderStrip = memo(function CommanderStrip({
         accessibilityLabel={translate("board:counters.seatItem", { identity, label: sources })}
         accessibilityHint={onPress ? translate("board:commander.openTable") : undefined}
         hitSlop={GRID_SLOP}
-        // why: measured here, not on the map inside it, so the grid's place in the strip counts; a reversed strip puts the grid at its far end.
-        onLayout={(event) => setGridBounds(event.nativeEvent.layout)}
+        onLayout={
+          from === undefined && onBoundsChange
+            ? ({ nativeEvent: { layout } }) =>
+                setGridBounds((current) =>
+                  current?.width === layout.width && current.height === layout.height
+                    ? current
+                    : layout,
+                )
+            : undefined
+        }
         onPress={onPress && center && (() => onPress(center))}
       >
         <View
@@ -340,13 +361,6 @@ function Pop({
   )
 }
 
-function stripDirection(rotation: LifeCardContentRotation): ViewStyle["flexDirection"] {
-  if (rotation === 90) return "column"
-  if (rotation === -90) return "column-reverse"
-  if (rotation === 180) return "row-reverse"
-  return "row"
-}
-
 /** why: the foot edge the grid sits on, the side its run starts from, and the side that ends it, in the card's own edges for each turn of its content. */
 const FOOT = {
   0: ["bottom", "left", "right"],
@@ -368,14 +382,13 @@ function footEdge(
   return {
     [edge]: lift ?? gap + (insets?.[edge] ?? 0),
     [side]: from ?? gap + (insets?.[side] ?? 0),
-    [end]: gap + (insets?.[end] ?? 0),
+    ...(from === undefined ? { [end]: gap + (insets?.[end] ?? 0) } : null),
   }
 }
 
 const $strip: ThemedStyle<ViewStyle> = () => ({
   position: "absolute",
   zIndex: 10,
-  justifyContent: "flex-start",
   alignItems: "center",
 })
 
