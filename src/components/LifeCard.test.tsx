@@ -576,50 +576,43 @@ describe("LifeCard", () => {
     expect(view.getByTestId("player-name-seat-1")).toBeVisible()
   })
 
-  it("wakes the mark while another seat's − waits, splits known partners with their names, offers an unknown partner beside it, says who on a tap, and arms the seat from one mark when nothing waits", () => {
+  it("wakes the mark while another seat's − waits, splits partners from the deck or the seat sheet, says who on a tap, and arms the seat from one mark when nothing waits", () => {
     const onPress = jest.fn()
-    const seat = (who?: LifeCardCommanderDamage["who"]) => (
+    const seat = (who?: LifeCardCommanderDamage["who"], partners?: boolean) => (
       <ThemeProvider initialContext="dark">
         <LifeCard
           playerName="Ada"
           seatNumber={1}
           life={40}
           color="#41476E"
-          commanderDamage={commanderDamage({ players: commanderPlayers, who })}
+          commanderDamage={commanderDamage({ players: commanderPlayers, who, partners })}
           onChange={jest.fn()}
         />
       </ThemeProvider>
     )
+    const asking = { elsewhere: false, idle: false, singleCommander: false, onPress }
     const commanders = jest
       .spyOn(seatCommander, "useSeatCommanders")
       .mockReturnValue([{ name: "Tymna" }, { name: "Kraum" }])
     try {
-      const view = render(seat({ elsewhere: false, idle: false, singleCommander: false, onPress }))
+      const view = render(seat(asking))
       expect(view.getByTestId("commander-mark-seat-1-name")).toHaveTextContent("Tymna")
       fireEvent.press(view.getByTestId("commander-mark-seat-1-partner"))
       expect(onPress).toHaveBeenCalledWith(PARTNER_COMMANDER)
 
       commanders.mockReturnValue([])
-      view.rerender(seat({ elsewhere: false, idle: false, singleCommander: false, onPress }))
-      expect(view.queryByTestId("commander-mark-seat-1-name")).toBeNull()
-      fireEvent.press(view.getByTestId("commander-mark-seat-1-partner"))
-      expect(onPress).toHaveBeenLastCalledWith(PARTNER_COMMANDER)
-
-      view.rerender(
-        seat({
-          chosen: { commander: PARTNER_COMMANDER, armed: false },
-          elsewhere: false,
-          idle: false,
-          singleCommander: false,
-          onPress,
-        }),
-      )
+      view.rerender(seat(asking))
       expect(view.queryByTestId("commander-mark-seat-1-partner")).toBeNull()
       fireEvent.press(view.getByTestId("commander-mark-seat-1"))
       expect(onPress).toHaveBeenLastCalledWith(undefined)
 
+      view.rerender(seat(asking, true))
+      expect(view.getByTestId("commander-mark-seat-1-partner-name")).toHaveTextContent("Partner")
+      fireEvent.press(view.getByTestId("commander-mark-seat-1-partner"))
+      expect(onPress).toHaveBeenLastCalledWith(PARTNER_COMMANDER)
+
       commanders.mockReturnValue([{ name: "Tymna" }, { name: "Kraum" }])
-      view.rerender(seat({ elsewhere: false, idle: true, singleCommander: false, onPress }))
+      view.rerender(seat({ elsewhere: false, idle: true, singleCommander: false, onPress }, true))
       expect(view.queryByTestId("commander-mark-seat-1-partner")).toBeNull()
       fireEvent.press(view.getByTestId("commander-mark-seat-1"))
       expect(onPress).toHaveBeenLastCalledWith(undefined)

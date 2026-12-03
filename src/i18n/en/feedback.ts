@@ -1,4 +1,17 @@
 const feedback = {
+  // Asks for an app store rating after a finished game. Scryve is built by one developer, Matt, who speaks in the first person.
+  rating: {
+    // One line under a finished game's results. Tapping it opens the ask.
+    row: "Scryve is made by one person.",
+    rowAction: "Rate it",
+    title: "Made by one person",
+    body: "I'm Matt, and I build Scryve on my own. A rating helps other players find it.",
+    // Heading above quotes from players' posts and reviews.
+    quotes: "What players are saying",
+    rate: "Rate Scryve",
+    feedback: "Send feedback",
+    later: "Not now",
+  },
   support: {
     search: "Search help",
     yourFeedback: "Your feedback",

@@ -31,9 +31,11 @@ export interface GamePlayer {
   life: number
   seat: number
   startingLife?: number
+  /** why: turned on in the seat sheet, so a deck this device can't read still splits into commander and partner. */
+  partners?: boolean
 }
 
-export type CommanderBoardPlayer = Pick<GamePlayer, "id" | "name" | "color" | "shape">
+export type CommanderBoardPlayer = Pick<GamePlayer, "id" | "name" | "color" | "shape" | "partners">
 
 interface BaseGameEvent {
   operationId: OperationId
@@ -169,6 +171,7 @@ export interface NewPlayerInput {
   color: string
   shape?: PlayerMarkShape
   startingLife?: number
+  partners?: boolean
 }
 
 export type GameCommand =

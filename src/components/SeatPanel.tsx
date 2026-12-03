@@ -23,12 +23,17 @@ import { TABLE_GLYPHS } from "./tableGlyphs"
 import { Text } from "./Text"
 import { TextAction } from "./TextAction"
 import { TextField } from "./TextField"
+import { Switch } from "./Toggle/Switch"
 
 export interface SeatPanelContent {
   edit?: {
     name: string
     takenColors: ReadonlySet<string>
-    onSave: (change: { name: string } | { color: string }) => string | undefined
+    /** why: set in commander games, where a seat whose deck this device can't read still plays partners. */
+    partners?: boolean
+    onSave: (
+      change: { name: string } | { color: string } | { partners: boolean },
+    ) => string | undefined
   }
   deck?:
     | { kind: "setup"; name?: string; onPress: () => void }
@@ -377,6 +382,17 @@ export function SeatPanel({
                             onChange={(next) => setError(edit.onSave({ color: next }))}
                           />
                         </View>
+                      </View>
+                    ) : null}
+                    {edit?.partners !== undefined ? (
+                      <View style={themed($row)}>
+                        <Text tx="board:seat.partners" size="xs" tone="dim" style={$grow} />
+                        <Switch
+                          testID={`seat-panel-partners-${seatNumber}`}
+                          accessibilityLabel={translate("board:seat.partners")}
+                          value={edit.partners}
+                          onValueChange={(partners) => setError(edit.onSave({ partners }))}
+                        />
                       </View>
                     ) : null}
                     {deck?.kind === "pick" ? (

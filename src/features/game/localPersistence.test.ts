@@ -248,6 +248,31 @@ describe("LocalGameRepository", () => {
     expect(colors()).toEqual(["#A33A52", "#A33A52", "#117B9C", "#117B9C"])
   })
 
+  it("keeps a seat's partners through a reload and a setup save that leaves them out", () => {
+    const repository = new LocalGameRepository(new MemoryStorage())
+    const game = createLocalGame({
+      startingLife: 40,
+      players: ["Ada", "Bo"].map((name, index) => ({ name, color: ["#B85636", "#117B9C"][index] })),
+    })
+    repository.saveActiveGame(game)
+    const save = (partners?: boolean) =>
+      repository.updateActivePlayers(
+        game.id,
+        game.players.map(({ name, color }, index) => ({
+          name,
+          color,
+          ...(index === 0 && partners !== undefined ? { partners } : {}),
+        })),
+      )
+    const partners = () => repository.loadActiveGame()?.players.map((player) => !!player.partners)
+    save(true)
+    expect(partners()).toEqual([true, false])
+    save()
+    expect(partners()).toEqual([true, false])
+    save(false)
+    expect(partners()).toEqual([false, false])
+  })
+
   it("updates players on the latest board and keeps events and commander damage", () => {
     const repository = new LocalGameRepository(new MemoryStorage())
     const original = { ...makeGame(), system: "mtg" as const, format: "commander" }

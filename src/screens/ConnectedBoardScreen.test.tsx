@@ -44,7 +44,6 @@ import type { PlayerGridLayoutVariant } from "../features/game/playerLayouts"
 
 jest.mock("@/features/rules/rulesSource", () => ({ prefetchRules: jest.fn() }))
 
-jest.mock("@/utils/useStoreReview", () => ({ useStoreReview: jest.fn() }))
 jest.mock("expo-router", () => ({ useFocusEffect: jest.fn() }))
 
 jest.mock("@clerk/expo", () =>

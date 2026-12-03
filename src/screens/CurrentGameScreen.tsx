@@ -15,7 +15,9 @@ import { useSheetPresence } from "@/components/useSheetPresence"
 import { useRevenueCat } from "@/features/billing/RevenueCatContext"
 import { openHost, openJoin } from "@/features/connected/openConnectedPlay"
 import { swapCount, useMatchSideboard } from "@/features/decks/matchSideboard"
+import { useSeatCommanders } from "@/features/decks/seatCommander"
 import { SideboardSwapSheet } from "@/features/decks/SideboardSwapSheet"
+import { RatingAskSheet } from "@/features/feedback/RatingAsk"
 import type { CommanderChange } from "@/features/game/commanderWho"
 import {
   CLAIM_CHIP,
@@ -165,12 +167,15 @@ export function CurrentGameScreen({
       if (landing.summary) showSummary(landing.game, landing.summary.expanded)
     },
   })
-  const [summaryAside, setSummaryAside] = useState<"endMatch" | "sideboard" | "setup">()
+  const [summaryAside, setSummaryAside] = useState<"endMatch" | "sideboard" | "setup" | "rating">()
   const [endFading, setEndFading] = useState(false)
   const [matchEnding, setMatchEnding] = useState<{ game: LocalGame; open: boolean }>()
   const [matchOpen, setMatchOpen] = useState(false)
   const [sideboardOpen, setSideboardOpen] = useState(false)
   const sideboardSheet = useSheetPresence(sideboardOpen ? true : undefined)
+  const [ratingOpen, setRatingOpen] = useState(false)
+  const ratingSheet = useSheetPresence(ratingOpen ? true : undefined)
+  const afterRating = useRef<() => void>(undefined)
   const [clockOpen, setClockOpen] = useState(false)
   const openClock = useCallback(() => setClockOpen(true), [])
   const closeClock = useCallback(() => setClockOpen(false), [])
@@ -228,6 +233,10 @@ export function CurrentGameScreen({
           id === player.id ? [] : [color.toUpperCase()],
         ),
       ),
+      // why: a deck that names both partners already splits the seat, so the switch would only disagree with it.
+      ...(commanderDamageEnabled && !teams && !(deckPartners && player.id === accountSeat)
+        ? { partners: !!player.partners }
+        : {}),
       onSave: (change) => runtime.updatePlayer(player.id, change),
     },
     ...(deckSeatId !== player.id
@@ -285,6 +294,11 @@ export function CurrentGameScreen({
       : undefined
   }
   const teams = localTeams(runtime.game)
+  const accountSeat = runtime.game.account?.mePlayerId
+  const deckPartners =
+    useSeatCommanders(
+      commanderDamageEnabled && !teams && accountSeat ? seatDeck(accountSeat) : undefined,
+    ).length === 2
   const commanderPort = {
     incoming: teamIncoming(teams, (to: PlayerId, commander?: CommanderSlot) =>
       incomingCommanderDamage(runtime.game, to, commander),
@@ -638,6 +652,7 @@ export function CurrentGameScreen({
     setSummaryAside(undefined)
     if (step === "endMatch" && summary) setMatchEnding({ game: summary.game, open: true })
     if (step === "sideboard") setSideboardOpen(true)
+    if (step === "rating") setRatingOpen(true)
     if (step === "setup") {
       setSummaryHidden(true)
       onSetup?.()
@@ -675,7 +690,9 @@ export function CurrentGameScreen({
       !matchEnding &&
       !question.open &&
       !sideboardOpen &&
-      !sideboardSheet.shown
+      !sideboardSheet.shown &&
+      !ratingOpen &&
+      !ratingSheet.shown
       ? true
       : undefined,
   )
@@ -983,6 +1000,7 @@ export function CurrentGameScreen({
           dismissible={!atGameCap}
           primary={summaryPrimary}
           secondary={summarySecondary}
+          onRate={() => setSummaryAside("rating")}
           onExpandedChange={(expanded) =>
             setSummary((current) => current && { ...current, expanded })
           }
@@ -1024,6 +1042,27 @@ export function CurrentGameScreen({
             </TouchableOpacity>
           ) : null}
         </FinishedGameSheet>
+      ) : null}
+
+      {ratingSheet.shown ? (
+        <RatingAskSheet
+          visible={ratingSheet.visible}
+          onClose={() => setRatingOpen(false)}
+          onDismissed={() => {
+            ratingSheet.onDismissed()
+            afterRating.current?.()
+            afterRating.current = undefined
+          }}
+          onFeedback={
+            onSupport
+              ? () => {
+                  afterRating.current = onSupport
+                  setSummaryHidden(true)
+                  setRatingOpen(false)
+                }
+              : undefined
+          }
+        />
       ) : null}
 
       {sideboardSheet.shown && sideboardFirst ? (
