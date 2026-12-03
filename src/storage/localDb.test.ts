@@ -568,7 +568,6 @@ describe("local SQLite card database", () => {
     ])
     resetLocalCardDbConnection()
 
-    // why: the outbox rename wins the replay and stays promptable, while the untouched migrated binder stays suppressed as the control.
     expect(
       localCardDb
         .listBinders(undefined, LOCAL_COLLECTION_SCOPE)
@@ -582,6 +581,143 @@ describe("local SQLite card database", () => {
     )
     expect(migratedKeys.has("binder:binder-live")).toBe(false)
     expect(migratedKeys.has("binder:binder-control")).toBe(true)
+  })
+
+  it("marks a shared row promptable only when the replay retained the outbox value", () => {
+    const scopeA = "https%3A%2F%2Fexample.convex.cloud.user_c"
+    const raw = openDatabaseSync("scryve-cards.db")
+    raw.execSync(`
+      DROP TABLE IF EXISTS binders;
+      DROP TABLE IF EXISTS collection_entries;
+      CREATE TABLE binders (
+        id TEXT PRIMARY KEY NOT NULL,
+        kind TEXT NOT NULL,
+        name TEXT NOT NULL,
+        game TEXT,
+        default_set_code TEXT,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        archived_at INTEGER
+      );
+      CREATE TABLE collection_entries (
+        id TEXT PRIMARY KEY NOT NULL,
+        game TEXT NOT NULL,
+        card_id TEXT NOT NULL,
+        printing_id TEXT NOT NULL,
+        name TEXT NOT NULL,
+        set_code TEXT NOT NULL,
+        collector_number TEXT NOT NULL,
+        finish TEXT NOT NULL,
+        condition TEXT NOT NULL,
+        language TEXT NOT NULL,
+        edition TEXT,
+        quantity INTEGER NOT NULL,
+        binder_id TEXT,
+        acquired_cents INTEGER,
+        notes TEXT,
+        image_url TEXT,
+        small_image_url TEXT,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        deleted_at INTEGER
+      );
+      INSERT INTO binders (id, kind, name, created_at, updated_at)
+        VALUES ('binder-reordered', 'binder', 'Same name', 1, 5),
+               ('binder-different', 'binder', 'Kept name', 1, 5);
+      INSERT INTO collection_entries (
+        id, game, card_id, printing_id, name, set_code, collector_number,
+        finish, condition, language, quantity, created_at, updated_at
+      ) VALUES
+        ('entry-reordered', 'mtg', 'ora-sol', 'cmm-410', 'Sol Ring', 'cmm', '410',
+         'nonfoil', 'NM', 'en', 2, 1, 5),
+        ('entry-different', 'mtg', 'ora-bolt', '2xm-141', 'Lightning Bolt', '2xm', '141',
+         'nonfoil', 'NM', 'en', 2, 1, 5);
+      PRAGMA user_version = 3;
+    `)
+    raw.runSync("INSERT OR REPLACE INTO kv_entries (key, value, updated_at) VALUES (?, ?, ?)", [
+      `scryve.collectionSync.v1.state.${scopeA}`,
+      JSON.stringify({ cursor: 3, uploaded: true }),
+      1,
+    ])
+    // why: reordered keys and equal timestamps exercise the value comparison, not just the timestamp check.
+    const outboxRows: [string, object][] = [
+      [
+        `scryve.collectionSync.v1.outbox.${scopeA}/collectionEntry:entry-reordered`,
+        {
+          updatedAt: 5,
+          quantity: 2,
+          createdAt: 1,
+          type: "collectionEntry",
+          language: "en",
+          condition: "NM",
+          finish: "nonfoil",
+          collectorNumber: "410",
+          setCode: "cmm",
+          printingId: "cmm-410",
+          cardId: "ora-sol",
+          name: "Sol Ring",
+          game: "mtg",
+          id: "entry-reordered",
+        },
+      ],
+      [
+        `scryve.collectionSync.v1.outbox.${scopeA}/collectionEntry:entry-different`,
+        {
+          type: "collectionEntry",
+          id: "entry-different",
+          game: "mtg",
+          cardId: "ora-bolt",
+          printingId: "2xm-141",
+          name: "Lightning Bolt",
+          setCode: "2xm",
+          collectorNumber: "141",
+          finish: "nonfoil",
+          condition: "NM",
+          language: "en",
+          quantity: 7,
+          createdAt: 1,
+          updatedAt: 5,
+        },
+      ],
+      [
+        `scryve.collectionSync.v1.outbox.${scopeA}/binder:binder-reordered`,
+        {
+          updatedAt: 5,
+          createdAt: 1,
+          type: "binder",
+          kind: "binder",
+          name: "Same name",
+          id: "binder-reordered",
+        },
+      ],
+      [
+        `scryve.collectionSync.v1.outbox.${scopeA}/binder:binder-different`,
+        {
+          type: "binder",
+          id: "binder-different",
+          kind: "binder",
+          name: "Other name",
+          createdAt: 1,
+          updatedAt: 5,
+        },
+      ],
+    ]
+    for (const [key, record] of outboxRows) {
+      raw.runSync("INSERT OR REPLACE INTO kv_entries (key, value, updated_at) VALUES (?, ?, ?)", [
+        key,
+        JSON.stringify(record),
+        1,
+      ])
+    }
+    resetLocalCardDbConnection()
+
+    const migratedKeys = new Set(
+      JSON.parse(localCardDb.getKv("scryve.collectionSync.v1.claimMigrated") ?? "[]") as string[],
+    )
+    expect(migratedKeys.has("collectionEntry:entry-reordered")).toBe(false)
+    expect(migratedKeys.has("binder:binder-reordered")).toBe(false)
+    expect(migratedKeys.has("collectionEntry:entry-different")).toBe(true)
+    expect(migratedKeys.has("binder:binder-different")).toBe(true)
   })
 
   it("keeps post-sync v3 rows out of legacy auto-claim when active sync was cleared by a free account", () => {

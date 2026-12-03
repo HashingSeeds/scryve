@@ -97,7 +97,6 @@ function readLegacySyncInfo(db: SQLiteDatabase): LegacySyncInfo {
 }
 
 /** why: legacy outbox rows cannot prove which account made the edit, since sign-out left the last scope active, so their records land in the signed-out collection for an explicit decision instead of pushing to that account. */
-// why: records built from table rows and outbox JSON can order keys differently, so a matching-value comparison must ignore property order.
 function stableJson(value: unknown): string {
   if (value === null || typeof value !== "object") return JSON.stringify(value) ?? "null"
   if (Array.isArray(value)) return `[${value.map(stableJson).join(",")}]`
@@ -121,7 +120,6 @@ function applyLegacyOutboxLocally(db: SQLiteDatabase): Set<string> {
     try {
       record = JSON.parse(value)
     } catch {
-      // why: a malformed row is unreadable either way, while a write failure below must abort the upgrade so the outbox survives.
       continue
     }
     if (record.type === "collectionEntry") {

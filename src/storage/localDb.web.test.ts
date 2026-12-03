@@ -225,7 +225,6 @@ describe("web local card database", () => {
 
     expect(() =>
       localCardDb.transaction(() => {
-        // why: shrinking e1 frees the space the deleted binder needs back, so an undo that restores the binder before shrinking e1 exceeds the quota.
         localCardDb.upsertCollectionEntry({
           ...base,
           id: "e1",
@@ -293,7 +292,6 @@ describe("web local card database", () => {
 
     expect(() =>
       localCardDb.transaction(() => {
-        // why: shrinking e1 frees the space e2 then consumes, so restoring e1 first, in write order, exceeds the quota the reversed order satisfies.
         localCardDb.upsertCollectionEntry({ ...base, id: "e1", updatedAt: 2, notes: "z" })
         localCardDb.upsertCollectionEntry({
           ...base,
