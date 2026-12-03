@@ -23,6 +23,8 @@ const PREVIEW_DATASET_ORIGIN =
 
 const PRINTINGS_MAX_AGE_MS = 7 * 86_400_000
 const PRICES_MAX_AGE_MS = 12 * 3_600_000
+export const CHECKOUT_PRICES_MAX_AGE_MS = 2 * 3_600_000
+export const STALE_PRICES_AGE_MS = 24 * 3_600_000
 
 // why: bumping this downloads the pack again once on every install, past the CDN's day-long copy, for the artist column added in schema 6.
 const PRINTINGS_PACK_REVISION = "artist2"
@@ -175,17 +177,25 @@ export function catalogVersion(game: string): number {
 
 export async function syncCatalogPrintingsAndPrices(
   game: string,
-  options: { fetcher?: typeof fetch; force?: boolean; now?: number } = {},
+  options: {
+    fetcher?: typeof fetch
+    force?: boolean
+    now?: number
+    pricesOnly?: boolean
+    pricesMaxAgeMs?: number
+  } = {},
 ): Promise<{ printingsUpdated: boolean; pricesUpdated: boolean }> {
   if (!isScryfallSystem(game)) return { printingsUpdated: false, pricesUpdated: false }
   const fetcher = options.fetcher ?? fetch
   const now = options.now ?? Date.now()
+  const pricesMaxAgeMs = options.pricesMaxAgeMs ?? PRICES_MAX_AGE_MS
 
   const printingsStale =
-    options.force ||
-    checkIsStale(metaKey(game, META_PRINTINGS_CHECKED_AT), PRINTINGS_MAX_AGE_MS, now)
+    !options.pricesOnly &&
+    (options.force ||
+      checkIsStale(metaKey(game, META_PRINTINGS_CHECKED_AT), PRINTINGS_MAX_AGE_MS, now))
   const pricesStale =
-    options.force || checkIsStale(metaKey(game, META_PRICES_CHECKED_AT), PRICES_MAX_AGE_MS, now)
+    options.force || checkIsStale(metaKey(game, META_PRICES_CHECKED_AT), pricesMaxAgeMs, now)
   if (!printingsStale && !pricesStale) return { printingsUpdated: false, pricesUpdated: false }
 
   updateCatalogSnapshot(game, { syncing: true, printingsSyncing: printingsStale })
@@ -294,6 +304,7 @@ async function fetchStaleCatalog(
             currency: "USD",
             retailCents: entry.ckRetailCents,
             buylistCents: entry.ckBuylistCents,
+            ...(entry.ckQty !== undefined ? { stockQty: entry.ckQty } : {}),
             updatedAt,
           })
         }
@@ -306,6 +317,7 @@ async function fetchStaleCatalog(
             currency: "USD",
             retailCents: entry.ckFoilCents,
             buylistCents: entry.ckFoilBuylistCents,
+            ...(entry.ckFoilQty !== undefined ? { stockQty: entry.ckFoilQty } : {}),
             updatedAt,
           })
         }
@@ -331,12 +343,14 @@ async function fetchStaleCatalog(
             updatedAt,
           })
         }
+        let hasManaPoolLpPlus = false
         for (const [finish, retailCents] of [
           ["nonfoil", entry.mpCents],
           ["foil", entry.mpFoilCents],
           ["etched", entry.mpEtchedCents],
         ] as const) {
           if (retailCents === undefined) continue
+          hasManaPoolLpPlus = true
           rows.push({
             game,
             printingId: entry.printingId,
@@ -344,6 +358,19 @@ async function fetchStaleCatalog(
             source: "manapool",
             currency: "USD",
             retailCents,
+            ...(entry.mpQty !== undefined ? { stockQty: entry.mpQty } : {}),
+            updatedAt,
+          })
+        }
+        if (!hasManaPoolLpPlus && entry.mpBelowLpCents !== undefined) {
+          rows.push({
+            game,
+            printingId: entry.printingId,
+            finish: "nonfoil",
+            source: "manapool_below_lp",
+            currency: "USD",
+            retailCents: entry.mpBelowLpCents,
+            ...(entry.mpQty !== undefined ? { stockQty: entry.mpQty } : {}),
             updatedAt,
           })
         }
@@ -354,7 +381,9 @@ async function fetchStaleCatalog(
       catalogDb.setMeta(metaKey(game, META_CK_NAMES), JSON.stringify(pack.ckNames))
       catalogDb.setMeta(
         metaKey(game, META_MANA_POOL_PRICED),
-        rows.some((row) => row.source === "manapool") ? "1" : "0",
+        rows.some((row) => row.source === "manapool" || row.source === "manapool_below_lp")
+          ? "1"
+          : "0",
       )
       catalogDb.setMeta(metaKey(game, META_PRICES_AS_OF), String(pack.asOf))
       if (response.etag) catalogDb.setMeta(metaKey(game, META_PRICES_ETAG), response.etag)
@@ -650,19 +679,62 @@ export function resolveScannedPrinting(
   return { printing, alternates: allCandidates, finish, price }
 }
 
-const inFlightSyncs = new Map<
+const inFlightGeneralSyncs = new Map<
   string,
   Promise<{ printingsUpdated: boolean; pricesUpdated: boolean }>
 >()
+const inFlightCheckoutPriceSyncs = new Map<
+  string,
+  Promise<{ printingsUpdated: boolean; pricesUpdated: boolean }>
+>()
+const syncChains = new Map<string, Promise<unknown>>()
+
+function queueCatalogSync(
+  game: string,
+  run: () => Promise<{ printingsUpdated: boolean; pricesUpdated: boolean }>,
+) {
+  const previous = syncChains.get(game)
+  const task = (previous ? previous.catch(() => undefined).then(run) : run()).finally(() => {
+    if (syncChains.get(game) === task) syncChains.delete(game)
+  })
+  syncChains.set(game, task)
+  return task
+}
 
 export function ensureCatalogSynced(game: string) {
-  let pending = inFlightSyncs.get(game)
+  let pending = inFlightGeneralSyncs.get(game)
   if (!pending) {
-    pending = syncCatalogPrintingsAndPrices(game).finally(() => {
-      inFlightSyncs.delete(game)
+    pending = queueCatalogSync(game, () => syncCatalogPrintingsAndPrices(game)).finally(() => {
+      if (inFlightGeneralSyncs.get(game) === pending) inFlightGeneralSyncs.delete(game)
     })
-    inFlightSyncs.set(game, pending)
+    inFlightGeneralSyncs.set(game, pending)
   }
+  return pending
+}
+
+// why: Buy missing checks prices on a 2-hour cadence (or on demand) without forcing 3.4 MB refreshes during casual deck or collection browsing; both sync entry points serialize per game so neither overlaps or clears syncing early.
+export function ensureCheckoutPricesFresh(
+  game: string,
+  options: boolean | { force?: boolean; fetcher?: typeof fetch; now?: number } = false,
+) {
+  const resolved = typeof options === "boolean" ? { force: options } : options
+  const existingCheckout = inFlightCheckoutPriceSyncs.get(game)
+  if (existingCheckout && !resolved.force) return existingCheckout
+
+  const pending = queueCatalogSync(game, () =>
+    syncCatalogPrintingsAndPrices(game, {
+      pricesOnly: true,
+      pricesMaxAgeMs: CHECKOUT_PRICES_MAX_AGE_MS,
+      force: resolved.force,
+      fetcher: resolved.fetcher,
+      now: resolved.now,
+    }),
+  ).finally(() => {
+    if (inFlightCheckoutPriceSyncs.get(game) === pending) {
+      inFlightCheckoutPriceSyncs.delete(game)
+    }
+  })
+  inFlightCheckoutPriceSyncs.set(game, pending)
   return pending
 }
 

@@ -1,9 +1,17 @@
 import { catalogDb } from "@/storage/catalogDb"
 import type { CatalogPrice, CatalogPrinting } from "@/storage/catalogDbTypes"
 import { localCardDb } from "@/storage/localDb"
+import { storage } from "@/utils/storage"
 
 import { computeDeckOwnership } from "./deckOwnership"
-import { planStoreCheckout, type PrintingPicks } from "./storeCheckout"
+import {
+  checkoutStores,
+  compareStoreCheckouts,
+  planStoreCheckout,
+  preferredCheckoutStore,
+  setPreferredCheckoutStore,
+  type PrintingPicks,
+} from "./storeCheckout"
 
 function printing(
   printingId: string,
@@ -218,7 +226,7 @@ describe("planStoreCheckout", () => {
     ).toBe("1 With Great Power...")
   })
 
-  it("leaves out a card Card Kingdom prices but has none of, and skips a sold-out finish", () => {
+  it("leaves out a card Card Kingdom prices but has none of as out_of_stock, and skips a sold-out finish", () => {
     catalogDb.replacePrices("mtg", [
       price("sol-cmm", "cardkingdom", 100),
       price("sol-c21", "cardkingdom", 250),
@@ -229,10 +237,66 @@ describe("planStoreCheckout", () => {
     const { items } = computeDeckOwnership("mtg", [
       { name: "Sol Ring", oracleId: "ora-sol", quantity: 1 },
       { name: "Command Tower", oracleId: "ora-tower", quantity: 1 },
+      { name: "Lightning Bolt", oracleId: "ora-bolt", quantity: 1 },
     ])
     const plan = planStoreCheckout("mtg", items, "cardkingdom")
     expect(plan.totalCents).toBe(250)
-    expect(plan.lines.map(({ problem }) => problem)).toEqual([undefined, "not_sold"])
+    expect(plan.lines.map(({ problem }) => problem)).toEqual([
+      undefined,
+      "out_of_stock",
+      "not_sold",
+    ])
+    expect(plan.outOfStockCount).toBe(1)
+    expect(plan.notSoldCount).toBe(1)
+    expect(plan.totalMissingCount).toBe(3)
+    expect(plan.cardCount).toBe(1)
+  })
+
+  it("flags low stock and Mana Pool MP-or-lower-only printings, and excludes shortages or below-condition offers from shared totals", () => {
+    storage.clearAll()
+    catalogDb.setMeta("mtg:mana_pool_priced", "1")
+    expect(checkoutStores("mtg")).toEqual(["cardkingdom", "manapool", "tcgplayer"])
+    expect(preferredCheckoutStore("mtg")).toBe("cardkingdom")
+    setPreferredCheckoutStore("manapool")
+    expect(preferredCheckoutStore("mtg")).toBe("manapool")
+
+    catalogDb.replacePrices("mtg", [
+      { ...price("sol-c21", "cardkingdom", 250), stockQty: 2 },
+      price("sol-c21", "manapool", 140),
+      price("sol-c21", "tcgplayer", 150),
+      price("bolt-fdn", "cardkingdom", 100),
+      price("bolt-fdn", "manapool_below_lp", 75),
+      price("bolt-fdn", "tcgplayer", 90),
+      price("tower", "cardkingdom", 40),
+      price("tower", "manapool", 25),
+      price("tower", "tcgplayer", 30),
+    ])
+    const { items } = computeDeckOwnership("mtg", [
+      { name: "Sol Ring", oracleId: "ora-sol", quantity: 4 },
+      { name: "Lightning Bolt", oracleId: "ora-bolt", scryfallId: "bolt-fdn", quantity: 1 },
+      { name: "Command Tower", oracleId: "ora-tower", quantity: 2 },
+    ])
+
+    const ck = planStoreCheckout("mtg", items, "cardkingdom")
+    expect(ck.lines[0].availableQty).toBe(2)
+    expect(ck.lowStockCount).toBe(1)
+
+    const mp = planStoreCheckout("mtg", items, "manapool")
+    expect(mp.lines[1].belowCondition).toBe(true)
+    expect(mp.lines[1].unitCents).toBe(75)
+    expect(mp.belowConditionCount).toBe(1)
+
+    const tcg = planStoreCheckout("mtg", items, "tcgplayer")
+    const comparison = compareStoreCheckouts([ck, mp, tcg])
+    expect(comparison.sharedLineCount).toBe(1)
+    expect(comparison.sharedCardCount).toBe(2)
+    expect(comparison.sharedTotals).toEqual({
+      cardkingdom: 80,
+      manapool: 50,
+      tcgplayer: 60,
+    })
+    expect(comparison.lowestSharedCents).toBe(50)
+    expect(comparison.gapRowCount).toBe(2)
   })
 
   it("sends Mana Pool each printing's set and number, and buys a deck printing it has none of as its cheapest in stock", () => {

@@ -19,6 +19,7 @@ import { computeDeckOwnership } from "@/features/collection/deckOwnership"
 import {
   NO_STORE_PICKS,
   planStoreCheckout,
+  usePreferredCheckoutStore,
   type StorePicks,
 } from "@/features/collection/storeCheckout"
 import { StoreCheckoutSheet } from "@/features/collection/StoreCheckoutSheet"
@@ -198,13 +199,15 @@ export function DeckView({
     void catalogSync.version
     return showOwnership && catalogDb.hasPrintings(game) && catalogDb.hasPrices(game)
   }, [catalogSync.version, game, showOwnership])
-  // why: the bar shows what the Buy missing sheet charges at TCGplayer, so the two totals agree.
+  const preferredStore = usePreferredCheckoutStore(game)
+  // why: the bar shows what the Buy missing sheet charges at the player's chosen store, so the two totals agree.
   const missingCents = useMemo(
     () =>
       ownership
-        ? planStoreCheckout(game, ownership.items, "tcgplayer", printingPicks.tcgplayer).totalCents
+        ? planStoreCheckout(game, ownership.items, preferredStore, printingPicks[preferredStore])
+            .totalCents
         : 0,
-    [game, ownership, printingPicks],
+    [game, ownership, preferredStore, printingPicks],
   )
   const issues = useDeckIssues(game, format, shownCards)
   const side = sideboardSection({ game, format })

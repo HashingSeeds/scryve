@@ -6,6 +6,8 @@ import {
   catalogHasManaPoolPrices,
   catalogPricesAsOf,
   catalogSplitCardIds,
+  ensureCatalogSynced,
+  ensureCheckoutPricesFresh,
   lookupPrintingPrice,
   artistOnCardBottom,
   resolveScannedPrinting,
@@ -431,5 +433,155 @@ describe("catalogSync", () => {
     ).rejects.toThrow("empty")
     expect(catalogDb.getPrinting("mtg", "cmm-sol")).toBeDefined()
     expect(catalogDb.getMeta("mtg:printings_checked_at")).toBeUndefined()
+  })
+
+  it("stores low-stock counts, Mana Pool below-LP prices, and supports prices-only checkout refresh", async () => {
+    const requested: string[] = []
+    const mockFetch = jest.fn(async (input: string | URL | Request) => {
+      const url = typeof input === "string" ? input : input.toString()
+      requested.push(url)
+      return new Response(
+        JSON.stringify({
+          version: "2026-12-03",
+          asOf: 1_764_800_000_000,
+          prices: {
+            "scry-low": [
+              100,
+              null,
+              null,
+              null,
+              null,
+              249,
+              null,
+              null,
+              null,
+              180,
+              null,
+              null,
+              2,
+              null,
+              1,
+            ],
+            "scry-mp": [
+              500,
+              null,
+              null,
+              null,
+              null,
+              600,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              null,
+              2,
+              348,
+            ],
+          },
+        }),
+        { status: 200, headers: { etag: '"pr-v2"' } },
+      )
+    }) as unknown as typeof fetch
+
+    const synced = await syncCatalogPrintingsAndPrices("mtg", {
+      fetcher: mockFetch,
+      now: 10_000,
+      pricesOnly: true,
+      pricesMaxAgeMs: 2 * 3_600_000,
+    })
+    expect(synced).toEqual({ printingsUpdated: false, pricesUpdated: true })
+    expect(requested).toHaveLength(1)
+    expect(requested[0]).toContain("/datasets/mtg/prices.json")
+
+    const lowRows = catalogDb.getPricesForPrinting("mtg", "scry-low")
+    expect(lowRows.find((r) => r.source === "cardkingdom")?.stockQty).toBe(2)
+    expect(lowRows.find((r) => r.source === "manapool")?.stockQty).toBe(1)
+
+    const mpRows = catalogDb.getPricesForPrinting("mtg", "scry-mp")
+    expect(mpRows.find((r) => r.source === "manapool_below_lp")).toMatchObject({
+      retailCents: 348,
+      stockQty: 2,
+    })
+
+    expect(
+      await syncCatalogPrintingsAndPrices("mtg", {
+        fetcher: mockFetch,
+        now: 10_000 + 3_600_000,
+        pricesOnly: true,
+        pricesMaxAgeMs: 2 * 3_600_000,
+      }),
+    ).toEqual({ printingsUpdated: false, pricesUpdated: false })
+    expect(requested).toHaveLength(1)
+  })
+
+  it("still runs the 2-hour checkout price refresh after an in-flight printings sync settles", async () => {
+    const now = Date.now()
+    catalogDb.setMeta("mtg:prices_checked_at", String(now - 3 * 3_600_000))
+    let finishPrintings = () => {}
+    const origFetch = global.fetch
+    const mockFetch = jest.fn(async (input: string | URL | Request) => {
+      const url = typeof input === "string" ? input : input.toString()
+      if (url.includes("printings.json")) {
+        await new Promise<void>((resolve) => {
+          finishPrintings = resolve
+        })
+        return new Response(null, { status: 304 })
+      }
+      return new Response(
+        JSON.stringify({
+          version: "2026-12-03",
+          asOf: now,
+          prices: { "scry-sol": [150] },
+        }),
+        { status: 200 },
+      )
+    }) as unknown as typeof fetch
+    global.fetch = mockFetch
+    try {
+      const general = ensureCatalogSynced("mtg")
+      const checkout = ensureCheckoutPricesFresh("mtg", { fetcher: mockFetch, now })
+      finishPrintings()
+      await general
+      expect(await checkout).toEqual({ printingsUpdated: false, pricesUpdated: true })
+    } finally {
+      global.fetch = origFetch
+    }
+  })
+
+  it("serializes a general sync behind an in-flight checkout price refresh without double-fetching prices", async () => {
+    const now = Date.now()
+    catalogDb.setMeta("mtg:printings_artist2_checked_at", String(now))
+    catalogDb.setMeta("mtg:prices_checked_at", String(now - 24 * 3_600_000))
+    let finishCheckout = () => {}
+    let priceFetches = 0
+    const origFetch = global.fetch
+    const mockFetch = jest.fn(async () => {
+      priceFetches += 1
+      await new Promise<void>((resolve) => {
+        finishCheckout = resolve
+      })
+      return new Response(
+        JSON.stringify({
+          version: "2026-12-03",
+          asOf: now,
+          prices: { "scry-sol": [150] },
+        }),
+        { status: 200 },
+      )
+    }) as unknown as typeof fetch
+    global.fetch = mockFetch
+    try {
+      const checkout = ensureCheckoutPricesFresh("mtg", { fetcher: mockFetch, now })
+      const general = ensureCatalogSynced("mtg")
+      finishCheckout()
+      expect(await checkout).toEqual({ printingsUpdated: false, pricesUpdated: true })
+      expect(await general).toEqual({ printingsUpdated: false, pricesUpdated: false })
+      expect(priceFetches).toBe(1)
+    } finally {
+      global.fetch = origFetch
+    }
   })
 })

@@ -108,6 +108,11 @@ export function formatCurrency(cents: number, currency: "USD" | "EUR" = "USD") {
   )
 }
 
+export function formatSignedCurrency(cents: number, currency: "USD" | "EUR" = "USD") {
+  if (cents > 0) return formatCurrency(-cents, currency).replace(MINUS, "+")
+  return formatCurrency(cents, currency)
+}
+
 /** why: a price step such as $5 reads cleaner without cents; a typed $2.50 keeps them. */
 export function formatDollars(dollars: number) {
   const cents = Number.isInteger(dollars) ? 0 : 2

@@ -86,6 +86,7 @@ describe("MTG printings and prices sync", () => {
               is_foil: "false",
               price_retail: "2.49",
               price_buy: "1.10",
+              qty_retail: 2,
             },
             {
               scryfall_id: "scry-sol-1",
@@ -94,7 +95,7 @@ describe("MTG printings and prices sync", () => {
               price_buy: "2.50",
               qty_retail: 0,
             },
-            { scryfall_id: "scry-nazgul", name: "Nazgul", price_retail: "0.50" },
+            { scryfall_id: "scry-nazgul", name: "Nazgul", price_retail: "0.50", qty_retail: 8 },
             { scryfall_id: "scry-wgp", name: "With Great Power...", price_retail: "0.50" },
             { scryfall_id: "scry-hide", name: "Hide", price_retail: "0.50" },
           ],
@@ -106,11 +107,23 @@ describe("MTG printings and prices sync", () => {
           data: [
             {
               scryfall_id: "scry-sol-1",
+              available_quantity: 2,
               price_cents: 120,
               price_cents_lp_plus: 189,
               price_cents_lp_plus_foil: null,
             },
-            { scryfall_id: "scry-sol-1", price_cents_lp_plus: 175, price_cents_lp_plus_foil: 410 },
+            {
+              scryfall_id: "scry-sol-1",
+              available_quantity: 1,
+              price_cents_lp_plus: 175,
+              price_cents_lp_plus_foil: 410,
+            },
+            {
+              scryfall_id: "scry-fire-ice",
+              available_quantity: 2,
+              price_cents: 35,
+              price_cents_lp_plus: null,
+            },
             { scryfall_id: null, price_cents_lp_plus: 99 },
           ],
         })
@@ -160,7 +173,7 @@ describe("MTG printings and prices sync", () => {
         artist: "Mike Bierek",
       },
     ])
-    expect(decodeMtgPricesPack(pricesRaw).prices.slice(0, 1)).toEqual([
+    expect(decodeMtgPricesPack(pricesRaw).prices.slice(0, 2)).toEqual([
       {
         printingId: "scry-sol-1",
         usdCents: 199,
@@ -175,6 +188,29 @@ describe("MTG printings and prices sync", () => {
         mpCents: 175,
         mpFoilCents: 410,
         mpEtchedCents: undefined,
+        ckQty: 2,
+        ckFoilQty: undefined,
+        mpQty: 3,
+        mpBelowLpCents: undefined,
+      },
+      {
+        printingId: "scry-fire-ice",
+        usdCents: 50,
+        usdFoilCents: undefined,
+        usdEtchedCents: undefined,
+        eurCents: undefined,
+        eurFoilCents: undefined,
+        ckRetailCents: undefined,
+        ckFoilCents: undefined,
+        ckBuylistCents: undefined,
+        ckFoilBuylistCents: undefined,
+        mpCents: undefined,
+        mpFoilCents: undefined,
+        mpEtchedCents: undefined,
+        ckQty: undefined,
+        ckFoilQty: undefined,
+        mpQty: 2,
+        mpBelowLpCents: 35,
       },
     ])
   })

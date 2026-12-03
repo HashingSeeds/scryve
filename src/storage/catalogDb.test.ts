@@ -87,6 +87,33 @@ describe("local catalog SQLite database", () => {
     expect(catalogDb.findPrintingsByName("mtg", "swamp")[0].artist).toBe("Lars Grant-West")
   })
 
+  it("adds the stock_qty column to prices saved before schema 7", async () => {
+    __resetMockDatabases()
+    resetCatalogDbConnection()
+    openDatabaseSync("scryve-catalog.db", undefined, "/mock/cache/").execSync(`
+      CREATE TABLE prices (
+        game TEXT NOT NULL, printing_id TEXT NOT NULL, finish TEXT NOT NULL, source TEXT NOT NULL,
+        currency TEXT NOT NULL, retail_cents INTEGER, buylist_cents INTEGER, updated_at TEXT NOT NULL,
+        PRIMARY KEY (game, printing_id, finish, source)
+      );
+      PRAGMA user_version = 6;
+    `)
+
+    await catalogDb.replacePricesAsync("mtg", [
+      {
+        game: "mtg",
+        printingId: "sol-cmm",
+        finish: "nonfoil",
+        source: "cardkingdom",
+        currency: "USD",
+        retailCents: 249,
+        stockQty: 2,
+        updatedAt: "2026-12-03T00:00:00Z",
+      },
+    ])
+    expect(catalogDb.getPricesForPrinting("mtg", "sol-cmm")[0].stockQty).toBe(2)
+  })
+
   it("stores multi-market retail and buylist prices and generalizes across games", () => {
     catalogDb.replacePrintings(
       "pokemon",

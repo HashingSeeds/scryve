@@ -25,6 +25,7 @@ export interface CatalogPrice {
   currency: "USD" | "EUR"
   retailCents?: number
   buylistCents?: number
+  stockQty?: number
   updatedAt: string
 }
 
