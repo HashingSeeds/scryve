@@ -212,12 +212,21 @@ export function DeckView({
   const fullOwnership = useMemo(() => {
     void collectionRevision
     void catalogSync.version
-    if (!commanderSideboard || includeSideboard || !ownership || ownership.missingCards > 0) {
+    if (
+      !commanderSideboard ||
+      !sideCount ||
+      !ownershipCards.length ||
+      includeSideboard ||
+      !ownership ||
+      ownership.missingCards > 0
+    ) {
       return undefined
     }
     return computeDeckOwnership(game, shownCards)
   }, [
     commanderSideboard,
+    sideCount,
+    ownershipCards.length,
     includeSideboard,
     ownership,
     game,
