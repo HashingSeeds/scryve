@@ -323,6 +323,7 @@ type ConnectedBoardReadyProps = {
   onSetPartners?: (seat: number, partners: boolean) => void
   onEndMatch?: EndMatch
   roleRevealOnline: boolean
+  partnersOnline: boolean
   turns: boolean
   logFeed?: ConnectedLogFeed
   pregame?: PregameActions
@@ -362,7 +363,7 @@ function toBoardSeat(player: ConnectedBoardSeat): BoardSeat {
     name: role ? joinParts([player.displayName, treacheryRoleLabel(role)]) : player.displayName,
     color: player.color,
     ...(shownMarkShape(player) ? { shape: shownMarkShape(player) } : {}),
-    ...(player.partners ? { partners: true } : {}),
+    ...(player.partners || player.deckPartners ? { partners: true } : {}),
     seat: player.seat,
   }
 }
@@ -697,6 +698,7 @@ export function ConnectedBoardWithRuntime({
                 onSetPartners={onSetPartners}
                 onEndMatch={onEndMatch}
                 roleRevealOnline={roleRevealOnline}
+                partnersOnline={roleRevealOnline && runtime.connectionStatus !== "offline"}
                 turns={turns}
                 logFeed={logFeed}
                 pregame={pregame}
@@ -761,6 +763,7 @@ const ConnectedBoardReady = memo(function ConnectedBoardReady({
   onSetPartners,
   onEndMatch,
   roleRevealOnline,
+  partnersOnline,
   turns,
   logFeed,
   pregame,
@@ -1023,10 +1026,11 @@ const ConnectedBoardReady = memo(function ConnectedBoardReady({
       partners &&
       onSetPartners &&
       mayWriteFor(player.id) &&
+      !seat.deckPartners &&
       !(myDeckPartners && player.id === myDeckSeat?.playerId)
         ? {
             value: !!seat.partners,
-            disabled: !roleRevealOnline,
+            disabled: !partnersOnline,
             onChange: (next) => {
               onSetPartners(seat.seat, next)
               return undefined

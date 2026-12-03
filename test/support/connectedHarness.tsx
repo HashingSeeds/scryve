@@ -30,6 +30,7 @@ type LobbyPlayer = {
   deckVersionId?: string
   eliminatedByCommanderDamage?: boolean
   partners?: boolean
+  deckPartners?: boolean
 }
 
 type LobbyProjection = {
@@ -95,6 +96,7 @@ export type MockConnectedRuntime = TableRuntime & {
     ruleset: string
     system?: LobbyProjection["system"]
     isHost: boolean
+    lifeEditing?: "anyone"
     layout?: PlayerGridLayoutVariant
     rematchPublicId?: string
     match?: ConnectedMatch

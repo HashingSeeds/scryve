@@ -2,7 +2,7 @@ import { ConvexError } from "convex/values"
 
 import { DEFAULT_DECK_GAME } from "./deckGames"
 import { versionFingerprint } from "./deckKeys"
-import { deckStartingValue } from "./deckStartingValue"
+import { deckHasPartners, deckStartingValue } from "./deckStartingValue"
 import { deckIdentityOf, type DeckLabel } from "./opponentDecks"
 import { MAX_DECK_VERSIONS } from "./policy"
 import type { Doc, Id } from "../_generated/dataModel"
@@ -53,6 +53,7 @@ export type SharedSeatDeck =
       deckFingerprint: string
       deckLabel: DeckLabel
       startingValue?: number
+      deckPartners?: true
     }
 
 /** why: another player's seat copies only the share's key, list and label, so the owner's ids, deck key and stats never reach the game. The owner plays their own deck. */
@@ -84,6 +85,7 @@ export async function sharedSeatDeck(
   const deckFingerprint = await versionFingerprint(ctx, version._id, system)
   const identity = await deckIdentityOf(ctx, version._id, system, format)
   const startingValue = await deckStartingValue(ctx, version._id, system, format)
+  const deckPartners = await deckHasPartners(ctx, version._id, system, format)
   return {
     kind: "shared",
     deckKey,
@@ -95,5 +97,6 @@ export async function sharedSeatDeck(
       ...(identity ? { identity } : {}),
     },
     ...(startingValue === undefined ? {} : { startingValue }),
+    ...(deckPartners ? { deckPartners: true } : {}),
   }
 }

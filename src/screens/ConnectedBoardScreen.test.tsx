@@ -1784,4 +1784,26 @@ describe("ConnectedBoardScreen before play", () => {
       commanders.mockRestore()
     }
   })
+
+  it("hides Partners on another player's two-commander deck in any-seat games, and disables the switch while runtime is offline", () => {
+    connectedHarness.runtime = {
+      ...connectedHarness.runtime,
+      connectionStatus: "offline",
+      projection: {
+        ...connectedHarness.runtime.projection,
+        lifeEditing: "anyone",
+        commanderDamage: { totals: [], pendingClaims: [], eliminatedPlayerIds: [] },
+        players: connectedHarness.runtime.projection.players.map((player) =>
+          player.seat === 2 ? { ...player, deckPartners: true } : player,
+        ),
+      },
+    }
+    render(themed(<ConnectedBoardScreen publicId="game-public" />))
+    expect(screen.queryByTestId("seat-name-seat-1")).toBeNull()
+    fireEvent.press(screen.getByTestId("life-seat-2--1"))
+    expect(screen.getByTestId("commander-mark-seat-1-partner-name")).toHaveTextContent("Partner")
+
+    fireEvent.press(screen.getByTestId("seat-name-seat-2"))
+    expect(screen.getByTestId("seat-panel-partners-2")).toBeDisabled()
+  })
 })

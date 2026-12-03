@@ -24,7 +24,7 @@ import {
   versionFingerprint,
 } from "./lib/deckKeys"
 import { sharedDeckKey, sharedDeckVersion, sharedSeatDeck } from "./lib/deckShares"
-import { deckStartingValue } from "./lib/deckStartingValue"
+import { deckHasPartners, deckStartingValue } from "./lib/deckStartingValue"
 import {
   deckHead,
   patchDeck,
@@ -1796,6 +1796,7 @@ export const selectForSeat = mutation({
         deckFingerprint: shared.deckFingerprint,
         deckLabel: shared.deckLabel,
         startingLife: shared.startingValue,
+        ...(shared.deckPartners ? { deckPartners: true } : {}),
       })
       await ctx.db.patch(game._id, { updatedAt: Date.now() })
       return { deckId: null, deckVersionId: null, deckKey: shared.deckKey }
@@ -1812,10 +1813,12 @@ export const selectForSeat = mutation({
         code: "deck_format_mismatch",
         message: "Choose a deck matching the lobby format",
       })
+    const deckPartners = await deckHasPartners(ctx, version._id, lobbyGame, lobbyFormat)
     await ctx.db.patch(player._id, {
       ...NO_SEAT_DECK,
       deckVersionId: version._id,
       ...(await pinnedDeck(ctx, version._id)),
+      ...(deckPartners ? { deckPartners: true } : {}),
     })
     await ctx.db.patch(game._id, { updatedAt: Date.now() })
     return { deckId: deck._id, deckVersionId: version._id }
