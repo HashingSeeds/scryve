@@ -199,25 +199,27 @@ export function DeckView({
     [commanderSideboard, includeSideboard, shownCards, side?.id],
   )
   const collectionRevision = useCollectionRevision()
-  const showOwnership =
-    prereleaseBuild() && building && !cardsUnavailable && ownershipCards.length > 0
+  const showOwnership = prereleaseBuild() && building && !cardsUnavailable && shownCards.length > 0
   const catalogSync = useCatalogSync(game, showOwnership)
   const ownership = useMemo(() => {
     void collectionRevision
     void catalogSync.version
     if (!showOwnership) return undefined
-    return computeDeckOwnership(game, ownershipCards)
-  }, [catalogSync.version, collectionRevision, game, ownershipCards, showOwnership])
+    // why: a Commander deck parked entirely in the sideboard has no main-deck cards to price, so fall back to the whole deck.
+    return computeDeckOwnership(game, ownershipCards.length ? ownershipCards : shownCards)
+  }, [catalogSync.version, collectionRevision, game, ownershipCards, showOwnership, shownCards])
   // why: with the sideboard excluded, a Commander deck owned outside it counts 0 missing, which would hide the only route to the Include sideboard toggle.
   const fullOwnership = useMemo(() => {
     void collectionRevision
     void catalogSync.version
-    if (!commanderSideboard || includeSideboard || !showOwnership) return undefined
+    if (!commanderSideboard || includeSideboard || !ownership || ownership.missingCards > 0) {
+      return undefined
+    }
     return computeDeckOwnership(game, shownCards)
   }, [
     commanderSideboard,
     includeSideboard,
-    showOwnership,
+    ownership,
     game,
     shownCards,
     collectionRevision,
@@ -364,9 +366,10 @@ export function DeckView({
                     }
                   />
                 </View>
-                {buyMissingCount > 0 && (onAddToCollection || catalogReady) ? (
+                {(ownership.missingCards > 0 || (buyMissingCount > 0 && catalogReady)) &&
+                (onAddToCollection || catalogReady) ? (
                   <View style={themed($ownershipActions)}>
-                    {onAddToCollection ? (
+                    {ownership.missingCards > 0 && onAddToCollection ? (
                       <Button
                         testID="deck-add-to-collection"
                         tx="decks:collection.addToCollection"
@@ -374,7 +377,7 @@ export function DeckView({
                         onPress={() => onAddToCollection("shown")}
                       />
                     ) : null}
-                    {catalogReady ? (
+                    {buyMissingCount > 0 && catalogReady ? (
                       <Button
                         testID="deck-buy-missing"
                         tx="decks:collection.buyMissing"

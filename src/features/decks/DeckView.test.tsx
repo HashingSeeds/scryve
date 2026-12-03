@@ -404,4 +404,19 @@ it("excludes Commander sideboard cards from ownership and Buy missing by default
   fireEvent.press(ownedMain.getByTestId("deck-buy-missing"))
   fireEvent(ownedMain.getByTestId("store-checkout-include-sideboard"), "valueChange", true)
   expect(ownedMain.getByText("1 missing · $40.00")).toBeTruthy()
+
+  const onAddToCollection = jest.fn()
+  const ownedMainActions = renderDeckView({
+    format: "commander",
+    cards: [sol, considering],
+    onAddToCollection,
+  })
+  expect(ownedMainActions.queryByTestId("deck-add-to-collection")).toBeNull()
+  expect(ownedMainActions.getByTestId("deck-buy-missing")).toBeTruthy()
+
+  const sideOnly = renderDeckView({ format: "commander", cards: [considering] })
+  expect(sideOnly.getByText("Owned 0 of 1")).toBeTruthy()
+  fireEvent.press(sideOnly.getByTestId("deck-buy-missing"))
+  expect(sideOnly.getByText("Open TCGplayer with 1 card")).toBeTruthy()
+  fireEvent(sideOnly.getByTestId("store-checkout-include-sideboard"), "valueChange", true)
 })
