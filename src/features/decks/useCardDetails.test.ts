@@ -18,7 +18,7 @@ test("ignores a previous card's late response and reuses successful lookups", as
       finishFirst = resolve
     }),
   )
-  mockLookup.mockResolvedValue({ oracleText: "Second card text" })
+  mockLookup.mockResolvedValue({ oracleText: "Second card text", pauperCommanderLegality: "not_legal" })
   const first = { detailKey: "first", name: "First", scryfallId: "first" }
   const second = { detailKey: "second", name: "Second", scryfallId: "second" }
   const { result, rerender } = renderHook(
@@ -45,7 +45,7 @@ test("surfaces a rate-limit delay and reloads on retry", async () => {
       retryAfterMs: 3000,
     }),
   )
-  mockLookup.mockResolvedValueOnce({ oracleText: "Recovered text" })
+  mockLookup.mockResolvedValueOnce({ oracleText: "Recovered text", pauperCommanderLegality: "not_legal" })
   const card = { detailKey: "retry", name: "Retry", scryfallId: "retry" }
   const { result } = renderHook(() => useCardDetails(card))
   await waitFor(() => expect(result.current.detailsError).toBeTruthy())
@@ -73,7 +73,9 @@ test("skips the live lookup while offline with an honest message", async () => {
 })
 
 test("serves warmed details from storage without fetching", async () => {
-  saveCardDetails({ "warmed-key": { oracleText: "Warmed text" } })
+  saveCardDetails({
+    "warmed-key": { oracleText: "Warmed text", pauperCommanderLegality: "not_legal" },
+  })
   mockLookup.mockClear()
   const { result } = renderHook(() =>
     useCardDetails({ detailKey: "warmed-key", name: "Warmed", scryfallId: "warmed-id" }),
@@ -84,9 +86,12 @@ test("serves warmed details from storage without fetching", async () => {
 })
 
 test("enriches old cached details once when commander rules are needed", async () => {
-  saveCardDetails({ "legacy-commander": { oracleText: "Saved text" } })
+  saveCardDetails({
+    "legacy-commander": { oracleText: "Saved text", pauperCommanderLegality: "not_legal" },
+  })
   mockLookup.mockReset().mockResolvedValue({
     oracleText: "Current text",
+    pauperCommanderLegality: "not_legal",
     commanderEligibility: "eligible",
     commanderLegality: "legal",
     colorIdentity: "U",
@@ -124,7 +129,9 @@ test("keeps unknown commander rules unverified without a lookup loop", async () 
 })
 
 test("retries enrichment when the focused card changed before its response arrived", async () => {
-  saveCardDetails({ "cancelled-commander": { oracleText: "Saved text" } })
+  saveCardDetails({
+    "cancelled-commander": { oracleText: "Saved text", pauperCommanderLegality: "not_legal" },
+  })
   let finishFirst!: (details: { oracleText: string }) => void
   mockLookup.mockReset().mockReturnValueOnce(
     new Promise((resolve) => {
@@ -150,7 +157,9 @@ test("retries enrichment when the focused card changed before its response arriv
 })
 
 test("shows legacy guest cached details offline without inventing commander eligibility", async () => {
-  saveCardDetails({ "mtg:main:legacy-sai": { oracleText: "Saved Sai text" } })
+  saveCardDetails({
+    "mtg:main:legacy-sai": { oracleText: "Saved Sai text", pauperCommanderLegality: "not_legal" },
+  })
   mockConnectionState.isWebSocketConnected = false
   mockLookup.mockClear()
   try {
@@ -175,7 +184,9 @@ test("shows legacy guest cached details offline without inventing commander elig
 
 test("upgrades cached multi-face details once and reuses them offline", async () => {
   const card = { detailKey: "legacy-faces", name: "Front // Back", scryfallId: "faces" }
-  saveCardDetails({ [card.detailKey]: { oracleText: "Combined saved rules" } })
+  saveCardDetails({
+    [card.detailKey]: { oracleText: "Combined saved rules", pauperCommanderLegality: "not_legal" },
+  })
   const faceDetails = JSON.stringify([{ name: "Front" }, { name: "Back" }])
   mockLookup.mockReset().mockResolvedValue({ oracleText: "Combined rules", faceDetails })
   const view = renderHook(() => useCardDetails(card))
@@ -195,7 +206,9 @@ test("upgrades cached multi-face details once and reuses them offline", async ()
 
 test("keeps legacy multi-face info usable without repeatedly fetching an older backend", async () => {
   const card = { detailKey: "old-backend-faces", name: "Front // Back", scryfallId: "old-faces" }
-  saveCardDetails({ [card.detailKey]: { oracleText: "Saved rules" } })
+  saveCardDetails({
+    [card.detailKey]: { oracleText: "Saved rules", pauperCommanderLegality: "not_legal" },
+  })
   mockLookup.mockReset().mockResolvedValue({ oracleText: "Saved rules" })
   const { result } = renderHook(() => useCardDetails(card))
   await waitFor(() =>
@@ -214,7 +227,9 @@ test("refetches Lorcana text cached with printed line wraps once online, and kee
     game: "lorcana",
     catalogCardId: "negaduck",
   }
-  saveCardDetails({ [card.detailKey]: { oracleText: wrapped } })
+  saveCardDetails({
+    [card.detailKey]: { oracleText: wrapped, pauperCommanderLegality: "not_legal" },
+  })
   mockLookup.mockReset()
   mockConnectionState.isWebSocketConnected = false
   try {

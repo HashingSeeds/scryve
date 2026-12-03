@@ -72,6 +72,7 @@ function resolvedPreconResponse(url: string, deckName = "Avengers Assemble") {
           oracle_id: "11111111-1111-1111-1111-111111111111",
           name: "Captain America, Team Leader",
           set_name: "Marvel's Spider-Man",
+          legalities: { commander: "legal", paupercommander: "not_legal" },
           image_uris: {
             normal: "https://cards.scryfall.io/normal/captain-america.jpg",
             small: "https://cards.scryfall.io/small/captain-america.jpg",
@@ -338,6 +339,7 @@ describe("MTG card cache", () => {
       oracleId: "11111111-1111-1111-1111-111111111111",
       name: "Captain America, Team Leader",
       setName: "Marvel's Spider-Man",
+      pauperCommanderLegality: "not_legal",
     })
     const fetchSpy = jest
       .spyOn(global, "fetch")
@@ -365,6 +367,7 @@ describe("MTG card cache", () => {
       oracleId: "11111111-1111-1111-1111-111111111111",
       name: "Delver of Secrets // Insectile Aberration",
       setName: "Innistrad",
+      pauperCommanderLegality: "not_legal",
     })
     jest.spyOn(global, "fetch").mockResolvedValue(new Response("{}", { status: 429 }))
     await expect(
