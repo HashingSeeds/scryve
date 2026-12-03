@@ -447,7 +447,7 @@ test("routes ai-pool and OpenAI-compatible endpoints to /v1/chat/completions wit
       readPoolKey: keys.readPoolKey,
       readConsoleKey: unreadable,
     }),
-    { kind: "openai", baseUrl: pool, apiKey: "pool-key", model: "gemini-3.8-flash" },
+    { kind: "openai", baseUrl: pool, apiKey: "pool-key", model: "gemini-4-hydrogen-low" },
   )
 
   assert.deepEqual(
@@ -530,7 +530,7 @@ test("routes ai-pool and OpenAI-compatible endpoints to /v1/chat/completions wit
       readPoolKey: keys.readPoolKey,
       readConsoleKey: unreadable,
     }),
-    { kind: "openai", baseUrl: pool, apiKey: "pool-key", model: "gemini-3.8-flash" },
+    { kind: "openai", baseUrl: pool, apiKey: "pool-key", model: "gemini-4-hydrogen-low" },
   )
 
   assert.deepEqual(
@@ -574,7 +574,7 @@ test("routes ai-pool and OpenAI-compatible endpoints to /v1/chat/completions wit
     "1000 input + 500 output tokens, about $0.01",
   )
   assert.equal(
-    usageSummary("gemini-3.8-flash", { input: 1000, output: 500 }),
+    usageSummary("gemini-4-hydrogen-low", { input: 1000, output: 500 }),
     "1000 input + 500 output tokens",
   )
   assert.equal(usageSummary("constructor", { input: 2, output: 3 }), "2 input + 3 output tokens")
@@ -599,7 +599,7 @@ test("OpenAI-compatible translator sends strict json_schema and checks refusal a
   const translator = createOpenAiTranslator({
     baseUrl: "https://ai-pool.example.ts.net",
     apiKey: "pool-key",
-    model: "gemini-3.8-flash",
+    model: "gemini-4-hydrogen-low",
     fetchImpl: async (url, init) => {
       captured = { url, headers: init.headers, body: JSON.parse(init.body) }
       return {
@@ -629,7 +629,7 @@ test("OpenAI-compatible translator sends strict json_schema and checks refusal a
   })
   assert.equal(captured.url, "https://ai-pool.example.ts.net/v1/chat/completions")
   assert.equal(captured.headers.authorization, "Bearer pool-key")
-  assert.equal(captured.body.model, "gemini-3.8-flash")
+  assert.equal(captured.body.model, "gemini-4-hydrogen-low")
   assert.equal(captured.body.response_format.type, "json_schema")
   assert.equal(captured.body.response_format.json_schema.strict, true)
   assert.deepEqual(JSON.parse(raw), { translations: [{ slot: "0", text: "戻る" }] })
@@ -637,7 +637,7 @@ test("OpenAI-compatible translator sends strict json_schema and checks refusal a
   const truncated = createOpenAiTranslator({
     baseUrl: "https://ai-pool.example.ts.net",
     apiKey: "pool-key",
-    model: "gemini-3.8-flash",
+    model: "gemini-4-hydrogen-low",
     fetchImpl: async () => ({
       ok: true,
       async json() {
