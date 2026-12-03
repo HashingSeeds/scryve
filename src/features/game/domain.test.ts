@@ -71,6 +71,17 @@ describe("local game domain", () => {
     expect(hasLocalGameStarted(undone)).toBe(true)
   })
 
+  it("keeps a seat's partners for the rematch", () => {
+    const game = createLocalGame({
+      startingLife: 40,
+      players: [
+        { name: "Ada", color: "#000", partners: true },
+        { name: "Bo", color: "#111" },
+      ],
+    })
+    expect(createRematch(game).players.map(({ partners }) => !!partners)).toEqual([true, false])
+  })
+
   it("starts a seat at its hero's life without counting as started, and keeps it for the rematch", () => {
     const game = createLocalGame({
       gameId: asGameId("hero-game"),

@@ -438,6 +438,7 @@ export default {
     name: "Nom",
     color: "Couleur",
     deck: "Deck",
+    partners: "Partenaires",
     ownership: {
       owned: "Votre place",
       unowned: "Lecture seule",

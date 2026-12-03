@@ -205,7 +205,8 @@ function OpponentCell({
   const player = table.players[index]
   if (!player) return null
   const partnerTotal = table.partner[from] ?? 0
-  const split = !table.singleCommander && (commanders.length === 2 || partnerTotal > 0)
+  const split =
+    !table.singleCommander && (commanders.length === 2 || !!player.partners || partnerTotal > 0)
   const tiles = (split ? partnerHalves(cell) : [cell]).flatMap(
     (half) => clearOfClose(half, close) ?? [],
   )

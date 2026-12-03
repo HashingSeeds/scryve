@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useReducer } from "react"
+import { useEffect, useMemo, useSyncExternalStore } from "react"
 import { useConvex } from "convex/react"
 
 import type { FocusedCardDetails } from "@/components/CardFocusDialog"
@@ -34,15 +34,24 @@ export function seatCommanders(
     }))
 }
 
-const readDetail = () => (card: DeckCard) => readCardDetail(cardDetailsKey(card, "mtg"))
+const readDetail = (card: DeckCard) => readCardDetail(cardDetailsKey(card, "mtg"))
 const refreshedThisSession = new Set<string>()
+// why: every seat reading a deck rereads when one of them refreshes a card, so the board, its table and the seat sheet agree, even one that mounts mid-refresh.
+let refreshes = 0
+const listeners = new Set<() => void>()
+const subscribe = (listener: () => void) => {
+  listeners.add(listener)
+  return () => void listeners.delete(listener)
+}
+const refreshCount = () => refreshes
 
 /** why: a game is often played offline, so the commanders read from the device's deck and card caches, and an online read refreshes a card so a printed power stored after the cache was filled still arrives. */
 export function useSeatCommanders(deck: SeatDeck | undefined): SeatCommander[] {
   const convex = useConvex()
   const cards = useSeatDeckCards(deck)
-  const [detailFor, rereadDetails] = useReducer(readDetail, undefined, readDetail)
-  const cached = useMemo(() => seatCommanders(cards, detailFor), [cards, detailFor])
+  const refreshed = useSyncExternalStore(subscribe, refreshCount)
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- why: a refresh changes the cache readDetail reads.
+  const cached = useMemo(() => seatCommanders(cards, readDetail), [cards, refreshed])
   const unpowered = cached
     .flatMap(({ card, power }) => (power === undefined && card.scryfallId ? [card.scryfallId] : []))
     .join(" ")
@@ -59,7 +68,8 @@ export function useSeatCommanders(deck: SeatDeck | undefined): SeatCommander[] {
         })
         .then((reference) => {
           saveCardDetails({ [scryfallId]: { ...readCardDetail(scryfallId), ...reference } })
-          rereadDetails()
+          refreshes += 1
+          for (const listener of listeners) listener()
         })
         .catch(() => refreshedThisSession.delete(scryfallId))
     }

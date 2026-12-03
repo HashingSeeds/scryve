@@ -180,7 +180,7 @@ export function useLocalGame(
   )
   // why: the seat panel edits one seat on the board, through the same save setup uses, and returns its error to show beside the field.
   const updatePlayer = useCallback(
-    (playerId: PlayerId, change: { name: string } | { color: string }) => {
+    (playerId: PlayerId, change: { name: string } | { color: string } | { partners: boolean }) => {
       const current = gameRef.current
       if (current.status !== "active") return undefined
       const unsavedFreshBoard = repository.loadActiveGame()?.id !== current.id

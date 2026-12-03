@@ -423,6 +423,7 @@ export default {
     name: "नाम",
     color: "रंग",
     deck: "डेक",
+    partners: "पार्टनर",
     ownership: {
       owned: "आपकी सीट",
       unowned: "सिर्फ़ देख सकते हैं",

@@ -283,6 +283,7 @@ function parsePlayers(value: unknown): GamePlayer[] | null {
       ...(typeof candidate.startingLife === "number" && Number.isInteger(candidate.startingLife)
         ? { startingLife: candidate.startingLife }
         : {}),
+      ...(candidate.partners === true ? { partners: true } : {}),
     })
   }
   return players
@@ -1132,11 +1133,13 @@ export class LocalGameRepository {
       const shared = team?.every((seat) => players[seat].color === players[index].color)
       return !team || shared ? players[index].color : game.players[index].color
     }
-    const nextPlayers = game.players.map((player, index) => ({
+    const nextPlayers = game.players.map(({ partners, ...player }, index) => ({
       ...player,
       name: names.names[index],
       color: color(index),
       shape: players[index].shape,
+      // why: setup leaves partners out, which keeps what the seat sheet set.
+      ...((players[index].partners ?? partners) ? { partners: true } : {}),
     }))
     const nextAccount =
       account && accountForSystem(game.system, localGameAccount(nextPlayers, account))

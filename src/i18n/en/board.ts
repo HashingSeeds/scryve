@@ -538,6 +538,8 @@ const board = {
     color: "Color",
     // Row label in a seat's panel, beside the deck this seat plays.
     deck: "Deck",
+    // Commander games: a switch in a seat's panel. On, the seat's mark splits into its commander and its partner, so commander damage can be said for each.
+    partners: "Partners",
     ownership: {
       owned: "Your seat",
       // Seat status: you can see this seat but not change it.

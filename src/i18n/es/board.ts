@@ -442,6 +442,7 @@ export default {
     name: "Nombre",
     color: "Color",
     deck: "Mazo",
+    partners: "Compañeros",
     ownership: {
       owned: "Tu asiento",
       unowned: "Solo lectura",

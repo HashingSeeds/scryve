@@ -202,6 +202,22 @@ describe("seat panel on the board", () => {
     expect(onWatch).toHaveBeenCalled()
   })
 
+  it("turns partners on from the seat sheet only where the game offers it", () => {
+    const onSave = jest.fn()
+    const edit = (partners?: boolean) => ({
+      name: "Player 1",
+      takenColors: new Set<string>(),
+      partners,
+      onSave,
+    })
+    const { view, rerender } = grid(() => ({ edit: edit() }))
+    fireEvent.press(view.getByTestId("seat-name-seat-1"))
+    expect(view.queryByTestId("seat-panel-partners-1")).toBeNull()
+    rerender(() => ({ edit: edit(false) }))
+    fireEvent.press(view.getByTestId("seat-panel-partners-1"))
+    expect(onSave).toHaveBeenCalledWith({ partners: true })
+  })
+
   it("leaves a seat with nothing to offer a plain name", () => {
     const { view } = grid(() => undefined)
     expect(view.queryByTestId("seat-name-seat-1")).toBeNull()
