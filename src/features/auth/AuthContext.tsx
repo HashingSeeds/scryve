@@ -17,7 +17,11 @@ import { APP_ROOT_URL, readPublicCloudConfig } from "@/features/auth/config"
 import { readRevenueCatConfig, SIGNED_OUT_PURCHASES } from "@/features/billing/config"
 import { RevenueCatProvider } from "@/features/billing/RevenueCatContext"
 import { RevenueCatSyncSession } from "@/features/billing/RevenueCatSyncSession"
-import { LOCAL_COLLECTION_SCOPE, setCollectionScope } from "@/features/collection/collectionStore"
+import {
+  LOCAL_COLLECTION_SCOPE,
+  claimLegacyIntoLocal,
+  setCollectionScope,
+} from "@/features/collection/collectionStore"
 import { CollectionSyncSession } from "@/features/collection/CollectionSyncSession"
 import {
   reconnectAfterOutage,
@@ -101,8 +105,9 @@ export function ConfiguredAuth({
     : LOCAL_COLLECTION_SCOPE
   const accountConfirmed = isLoaded && (!isSignedIn || Boolean(user?.id))
   useLayoutEffect(() => {
-    // why: a hint only selects the scope to display; claiming legacy rows waits for Clerk, since the hint may not match the account Clerk confirms.
-    setCollectionScope(collectionScope, { claimLegacy: accountConfirmed })
+    setCollectionScope(collectionScope)
+    // why: a hint only selects the scope to display, and unattributed legacy rows must not join any account without an explicit claim, so they always land in the signed-out collection.
+    if (accountConfirmed) claimLegacyIntoLocal()
   }, [collectionScope, accountConfirmed])
   // why: anonymous only once Clerk confirms no session, since an anonymous player that later logs in to an account blocks the next anonymous purchase from merging into it.
   const billingUserId =
@@ -181,7 +186,8 @@ export function CloudProviders({ children }: { children: ReactNode }) {
   const config = readPublicCloudConfig()
   useLayoutEffect(() => {
     if (!config.configured) {
-      setCollectionScope(LOCAL_COLLECTION_SCOPE, { claimLegacy: true })
+      setCollectionScope(LOCAL_COLLECTION_SCOPE)
+      claimLegacyIntoLocal()
     }
   }, [config.configured])
   if (!config.configured) {

@@ -14,14 +14,16 @@ import { onStorageClear } from "@/utils/storage"
 import { catalogVersion, valueCollectionEntries, type ValuedCollectionEntry } from "./catalogSync"
 import {
   binderRecord,
+  claimRestrictedId,
   dropPendingSyncRecord,
   enqueueSyncRecords,
   entryRecord,
   pendingSyncRecord,
-  readDeclinedSyncKeys,
+  restrictClaimLike,
   syncKey,
   unclaimedLocalRecords,
   type PulledRecord,
+  type SyncRecord,
 } from "./collectionOutbox"
 
 export type { BinderKind, StoredBinder, StoredCollectionEntry }
@@ -40,40 +42,68 @@ export function currentCollectionScope(): string {
   return activeScope
 }
 
-export function setCollectionScope(scope: string, options: { claimLegacy?: boolean } = {}): void {
+export function setCollectionScope(scope: string): void {
   const changed = activeScope !== scope
   activeScope = scope
-  const migrated = options.claimLegacy
-    ? localCardDb.moveCollectionScope(LEGACY_COLLECTION_SCOPE, scope, { includeDeleted: true })
-    : false
-  if (changed || migrated) notify()
+  if (changed) notify()
+}
+
+/** why: legacy rows are unattributed, so every confirmed auth state gathers them into the signed-out collection; the claim prompt handles any move into an account. */
+export function claimLegacyIntoLocal(): void {
+  if (
+    localCardDb.moveCollectionScope(LEGACY_COLLECTION_SCOPE, LOCAL_COLLECTION_SCOPE, {
+      includeDeleted: true,
+    })
+  ) {
+    notify()
+  }
 }
 
 /** why: adopts only cards the player has not decided about; kept or migrated rows stay in the signed-out collection. */
-export function adoptLocalCollection(scope: string, afterMove?: () => void): boolean {
-  const declined = readDeclinedSyncKeys(scope)
+export function adoptLocalCollection(
+  scope: string,
+  afterMove?: (written: readonly SyncRecord[]) => void,
+): boolean {
   const records = unclaimedLocalRecords(scope)
-  let moved = false
+  const accountBinderIds = new Set(
+    localCardDb.listBinders(undefined, scope).map((binder) => binder.id),
+  )
+  const written: SyncRecord[] = []
   localCardDb.transaction(() => {
     for (const record of records) {
       if (record.type === "binder") {
-        localCardDb.upsertBinder(record as StoredBinder, scope)
-        localCardDb.deleteBinder(record.id, LOCAL_COLLECTION_SCOPE)
+        const { type: _type, ...binder } = record
+        localCardDb.upsertBinder(binder, scope)
+        if (unchangedLocal(record)) {
+          localCardDb.deleteBinder(record.id, LOCAL_COLLECTION_SCOPE)
+        }
+        written.push(binderRecord(binder))
       } else {
-        // why: an entry whose binder was kept earlier would orphan its binderId in the account; land it in Unsorted instead.
-        const entry =
-          record.binderId && declined.has(`binder:${record.binderId}`)
+        // why: an entry whose binder is not joining the account would carry an unresolved binderId; land it in Unsorted instead.
+        const entry: StoredCollectionEntry =
+          record.binderId && !accountBinderIds.has(record.binderId)
             ? { ...record, binderId: undefined }
-            : record
-        localCardDb.upsertCollectionEntry(entry, scope)
-        localCardDb.deleteCollectionEntry(record.id, Date.now(), LOCAL_COLLECTION_SCOPE)
+            : { ...record }
+        const { type: _type, ...stored } = entry
+        localCardDb.upsertCollectionEntry(stored, scope)
+        if (unchangedLocal(record)) {
+          localCardDb.deleteCollectionEntry(record.id, Date.now(), LOCAL_COLLECTION_SCOPE)
+        }
+        written.push(entryRecord(stored))
       }
-      moved = true
     }
-    afterMove?.()
+    afterMove?.(written)
   })
-  if (moved && scope === activeScope) notify()
-  return moved
+  if (written.length > 0 && scope === activeScope) notify()
+  return written.length > 0
+}
+
+/** why: on web another tab can rewrite a row between the read and the delete; only remove the copy this adopt read. */
+function unchangedLocal(record: SyncRecord): boolean {
+  const current = unclaimedLocalRecords(LOCAL_COLLECTION_SCOPE).find(
+    (candidate) => syncKey(candidate) === syncKey(record),
+  )
+  return current !== undefined && JSON.stringify(current) === JSON.stringify(record)
 }
 
 // why: clearing storage empties the collection tables without a write here, so shelves and valuedCollection kept showing the old cards.
@@ -276,12 +306,13 @@ function putCollectionCard(input: AddCollectionCardInput): StoredCollectionEntry
   const condition = input.condition ?? "NM"
   const language = input.language ?? "en"
   const qty = Math.max(1, Math.floor(input.quantity ?? 1))
-  const existing = findSameCopy(input.game, input.binderId, input.cardId, {
-    ...input,
-    finish,
-    condition,
-    language,
-  })
+  const existing = findSameCopy(
+    input.game,
+    input.binderId,
+    input.cardId,
+    { ...input, finish, condition, language },
+    false,
+  )
 
   const entry: StoredCollectionEntry = existing
     ? {
@@ -374,16 +405,19 @@ type CopyKey = Pick<
   "printingId" | "finish" | "condition" | "language" | "edition" | "acquiredCents" | "notes"
 >
 
-function findSameCopy(
+/** why: merging must not cross claim decisions, so a decided stack never absorbs undecided copies and vice versa. */
+export function findSameCopy(
   game: string,
   binderId: string | undefined,
   cardId: string,
   copy: CopyKey,
+  restricted: boolean,
 ): StoredCollectionEntry | undefined {
   return localCardDb
     .listCollectionEntries({ game, binderId: binderId ?? null, cardId, ownerScope: activeScope })
     .find(
       (entry) =>
+        claimRestrictedId(entry.id) === restricted &&
         entry.printingId === copy.printingId &&
         entry.finish === copy.finish &&
         entry.condition === copy.condition &&
@@ -419,7 +453,13 @@ function moveEntries(moves: readonly CopyMove[], binderId: string | undefined, n
       if (!entry || entry.binderId === binderId) continue
       const quantity = Math.min(move.quantity ?? entry.quantity, entry.quantity)
       if (quantity <= 0) continue
-      const stack = findSameCopy(entry.game, binderId, entry.cardId, entry)
+      const stack = findSameCopy(
+        entry.game,
+        binderId,
+        entry.cardId,
+        entry,
+        claimRestrictedId(entry.id),
+      )
       const rest = entry.quantity - quantity
       if (stack) {
         putEntry({
@@ -436,6 +476,8 @@ function moveEntries(moves: readonly CopyMove[], binderId: string | undefined, n
           createdAt: now,
           updatedAt: now,
         }
+        // why: a split is a copy of the stack it came from, so it inherits its claim decision.
+        restrictClaimLike(entry.id, split.id)
         putEntry(split)
       } else {
         putEntry({ ...entry, binderId, updatedAt: now })

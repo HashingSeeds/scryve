@@ -311,7 +311,7 @@ export const localCardDb: LocalCardDb = {
           if (!existing || binder.updatedAt > existing.updatedAt) {
             writeKey(targetKey, JSON.stringify(binder))
           }
-          // why: delete only what we read, so another tab's write to the same key between read and delete survives in the source scope.
+          // why: delete only what we read, so a write between copy and delete survives; a write between the re-read and this delete can still be lost, since Web Storage has no compare-and-delete.
           if (storage.getString(key) === raw) deleteKey(key)
           moved = true
         } else if (key.startsWith(fromCollectionPrefix)) {

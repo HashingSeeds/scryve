@@ -420,22 +420,23 @@ describe("local SQLite card database", () => {
     )
     resetLocalCardDbConnection()
 
-    expect(localCardDb.listCollectionEntries({ ownerScope: scopeA })).toMatchObject([
-      { id: "entry-a-offline", quantity: 3 },
-    ])
-    expect(localCardDb.listCollectionEntries({ ownerScope: scopeB })).toMatchObject([
-      { id: "entry-b-offline", quantity: 5 },
-    ])
+    // why: legacy outbox edits cannot prove which account made them, so they land in the signed-out collection for an explicit decision instead of pushing to that account.
+    expect(localCardDb.listCollectionEntries({ ownerScope: scopeA })).toEqual([])
+    expect(localCardDb.listCollectionEntries({ ownerScope: scopeB })).toEqual([])
     expect(
       localCardDb
         .listCollectionEntries({ ownerScope: LOCAL_COLLECTION_SCOPE })
         .map((entry) => entry.id)
         .sort(),
-    ).toEqual(["entry-a", "entry-kept", "entry-oversized"])
-    // why: entry-a also stands in for a card saved after the last sync, which no flag marks, so the migration keeps it rather than dropping it.
+    ).toEqual(["entry-a", "entry-a-offline", "entry-b-offline", "entry-kept", "entry-oversized"])
     expect(localCardDb.listBinders(undefined, LOCAL_COLLECTION_SCOPE)).toMatchObject([
       { id: "binder-a", name: "A deck box" },
     ])
+    expect(
+      localCardDb.getKv(
+        `scryve.collectionSync.v1.outbox.${scopeA}/collectionEntry:entry-a-offline`,
+      ),
+    ).toBeUndefined()
     expect(JSON.parse(localCardDb.getKv(`scryve.collectionSync.v1.state.${scopeA}`) ?? "")).toEqual(
       {
         cursor: 0,
@@ -448,6 +449,12 @@ describe("local SQLite card database", () => {
         uploaded: true,
       },
     )
+    // why: outbox-edited rows stay promptable, so the migrated suppression covers only untouched rows.
+    const migratedKeys = new Set(
+      JSON.parse(localCardDb.getKv("scryve.collectionSync.v1.claimMigrated") ?? "[]") as string[],
+    )
+    expect(migratedKeys.has("collectionEntry:entry-a")).toBe(true)
+    expect(migratedKeys.has("collectionEntry:entry-a-offline")).toBe(false)
   })
 
   it("keeps post-sync v3 rows out of legacy auto-claim when active sync was cleared by a free account", () => {

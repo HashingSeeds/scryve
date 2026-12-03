@@ -13,7 +13,18 @@ import { offerCollectionClaim } from "./collectionClaim"
 import { releaseSyncScope } from "./collectionOutbox"
 import { startCollectionSync } from "./collectionSync"
 
-function ActiveCollectionSync({
+function ProCollectionSync({ ownerId, scope }: { ownerId: string; scope: string }) {
+  const client = useConvex()
+  const profile = useConnectedProfile()
+  const ready = profile.status === "ready" && profile.profile.userId === ownerId
+  useEffect(
+    () => (ready ? startCollectionSync(client, ownerId, scope) : undefined),
+    [client, ownerId, scope, ready],
+  )
+  return null
+}
+
+function ClaimThenSync({
   ownerId,
   scope,
   isCountPro,
@@ -22,20 +33,16 @@ function ActiveCollectionSync({
   scope: string
   isCountPro: boolean
 }) {
-  const client = useConvex()
-  const profile = useConnectedProfile()
-  const ready = profile.status === "ready" && profile.profile.userId === ownerId
   const [decided, setDecided] = useState<string>()
-  useEffect(
-    () => (ready ? offerCollectionClaim(scope, () => setDecided(scope)) : undefined),
-    [ready, scope],
+  // why: the claim is a local move, so it runs from the confirmed account without the profile bootstrap a Pro sync needs.
+  useEffect(() => offerCollectionClaim(scope, () => setDecided(scope)), [scope])
+  // why: web tabs share localStorage without transactions, so pushes could interleave across tabs; collection sync stays native-only.
+  if (Platform.OS === "web" || !isCountPro || decided !== scope) return null
+  return (
+    <ConnectedProfileProvider>
+      <ProCollectionSync ownerId={ownerId} scope={scope} />
+    </ConnectedProfileProvider>
   )
-  useEffect(
-    () =>
-      decided === scope && isCountPro ? startCollectionSync(client, ownerId, scope) : undefined,
-    [client, ownerId, scope, decided, isCountPro],
-  )
-  return null
 }
 
 export function CollectionSyncSession({ ownerId }: { ownerId?: string }) {
@@ -45,11 +52,6 @@ export function CollectionSyncSession({ ownerId }: { ownerId?: string }) {
   useEffect(() => {
     if (scope) releaseSyncScope(scope)
   }, [scope])
-  // why: web keeps the collection in localStorage, which tabs share without transactions, so two tabs could interleave a claim or a write and send one account's cards to another.
-  const syncs = Platform.OS !== "web"
-  return ownerId && scope && syncs ? (
-    <ConnectedProfileProvider>
-      <ActiveCollectionSync ownerId={ownerId} scope={scope} isCountPro={isCountPro} />
-    </ConnectedProfileProvider>
-  ) : null
+  if (!ownerId || !scope) return null
+  return <ClaimThenSync ownerId={ownerId} scope={scope} isCountPro={isCountPro} />
 }

@@ -143,6 +143,29 @@ export function undecidedLocalCardCount(scope: string): number {
     .reduce((sum, entry) => sum + entry.quantity, 0)
 }
 
+const declinedScopes = (): string[] =>
+  localCardDb
+    .getAllKvKeys()
+    .filter((key) => key.startsWith(CLAIM_DECLINED_PREFIX))
+    .map((key) => key.slice(CLAIM_DECLINED_PREFIX.length))
+
+/** why: a stack the player or the migration has decided about must not absorb undecided copies, or the decision silently covers cards the player never saw. */
+export function claimRestrictedId(id: string): boolean {
+  const key = `collectionEntry:${id}`
+  if (readMigratedSyncKeys().has(key)) return true
+  return declinedScopes().some((scope) => readDeclinedSyncKeys(scope).has(key))
+}
+
+/** why: a split of a decided stack is a copy of it, so the split inherits the decision instead of re-opening it. */
+export function restrictClaimLike(sourceId: string, newId: string): void {
+  const sourceKey = `collectionEntry:${sourceId}`
+  const newKey = `collectionEntry:${newId}`
+  if (readMigratedSyncKeys().has(sourceKey)) addMigratedSyncKeys([newKey])
+  for (const scope of declinedScopes()) {
+    if (readDeclinedSyncKeys(scope).has(sourceKey)) addDeclinedSyncKeys(scope, [newKey])
+  }
+}
+
 export function pendingSyncRecord(scope: string, key: string): SyncRecord | undefined {
   const raw = localCardDb.getKv(outboxKey(scope, key))
   return raw ? (JSON.parse(raw) as SyncRecord) : undefined

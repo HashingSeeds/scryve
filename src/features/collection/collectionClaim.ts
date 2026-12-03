@@ -9,7 +9,6 @@ import {
   readSyncState,
   syncKey,
   undecidedLocalCardCount,
-  unclaimedLocalRecords,
   writeSyncState,
 } from "./collectionOutbox"
 import { adoptLocalCollection } from "./collectionStore"
@@ -67,6 +66,9 @@ export function decideCollectionClaim(claim: CollectionClaim, decision: ClaimDec
   setPending(undefined)
   if (decision === "later") {
     deferred.add(claim.scope)
+    // why: deciding later must not stall an already-synced account, so its session still starts.
+    if (!readSyncState(claim.scope)) writeSyncState(claim.scope, { cursor: 0, uploaded: false })
+    claim.onDecided()
     return
   }
   if (decision === "keep") {
@@ -77,10 +79,9 @@ export function decideCollectionClaim(claim: CollectionClaim, decision: ClaimDec
     return
   }
   const adopted = readSyncState(claim.scope) !== undefined
-  const records = adopted ? unclaimedLocalRecords(claim.scope) : undefined
-  adoptLocalCollection(claim.scope, () => {
-    // why: an existing sync keeps its cursor; only the newly adopted records join the outbox.
-    if (records) enqueueSyncRecords(claim.scope, records)
+  adoptLocalCollection(claim.scope, (written) => {
+    // why: an existing sync keeps its cursor; only the records written locally join the outbox.
+    if (adopted) enqueueSyncRecords(claim.scope, written)
     else writeSyncState(claim.scope, { cursor: 0, uploaded: false })
   })
   claim.onDecided()

@@ -312,11 +312,12 @@ describe("native auth experience", () => {
       mockUseAuth.mockReturnValue({ isLoaded: true, isSignedIn: true })
       mockUseUser.mockReturnValue({ user: { id: "user_existing" } })
       view.rerender(app())
-      expect(listCollectionEntries({ game: "mtg" })).toMatchObject([
-        { id: "legacy-1", quantity: 2 },
-      ])
+      // why: unattributed legacy rows join the signed-out collection, never an account, until an explicit claim moves them.
+      expect(listCollectionEntries({ game: "mtg" })).toEqual([])
+      expect(
+        localCardDb.listCollectionEntries({ ownerScope: LOCAL_COLLECTION_SCOPE }),
+      ).toMatchObject([{ id: "legacy-1", quantity: 2 }])
       expect(localCardDb.listCollectionEntries({ ownerScope: LEGACY_COLLECTION_SCOPE })).toEqual([])
-      expect(localCardDb.listCollectionEntries({ ownerScope: LOCAL_COLLECTION_SCOPE })).toEqual([])
     })
 
     it("claims legacy unscoped cards into local when Clerk confirms signed out", () => {

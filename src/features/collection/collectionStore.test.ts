@@ -1,5 +1,6 @@
 import { localCardDb } from "@/storage/localDb"
 
+import { addMigratedSyncKeys, readMigratedSyncKeys } from "./collectionOutbox"
 import {
   addCardsToDeck,
   addCollectionCard,
@@ -181,5 +182,29 @@ describe("collectionStore", () => {
       ownedCards: 2,
       missingCards: 0,
     })
+  })
+
+  it("does not merge an undecided copy into a decided stack, and hands the decision to a split", () => {
+    const box = createBinder({ kind: "binder", name: "Box", game: "mtg", now: 100 })
+    const decided = addCollectionCard({ ...solRing, quantity: 2, binderId: box.id, now: 200 })
+    addMigratedSyncKeys([`collectionEntry:${decided.id}`])
+
+    // why: an identical undecided copy must stay its own stack, or the decided stack would silently cover it.
+    const fresh = addCollectionCard({ ...solRing, binderId: box.id, now: 201 })
+    expect(fresh.id).not.toBe(decided.id)
+    expect(
+      listCollectionEntries({ binderId: box.id }).map(({ id, quantity }) => ({ id, quantity })),
+    ).toEqual([
+      { id: fresh.id, quantity: 1 },
+      { id: decided.id, quantity: 2 },
+    ])
+
+    // why: a split of the decided stack inherits its decision instead of re-opening it.
+    const deck = { deckKey: "deck-9", name: "Atraxa", game: "mtg" }
+    buildDeck(deck, [{ id: decided.id, quantity: 1 }], 300)
+    const inDeck = listCollectionEntries({ binderId: "deck-9" })
+    expect(inDeck).toHaveLength(1)
+    expect(readMigratedSyncKeys().has(`collectionEntry:${inDeck[0].id}`)).toBe(true)
+    expect(ownedQuantitiesByCardId("mtg", ["oracle-sol"])).toEqual(new Map([["oracle-sol", 3]]))
   })
 })

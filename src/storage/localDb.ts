@@ -96,8 +96,49 @@ function readLegacySyncInfo(db: SQLiteDatabase): LegacySyncInfo {
   return { stateScopes }
 }
 
-// why: accounts that synced on v3 shared one table; resetting affected cursors makes each account re-pull only its own server rows into its scope, while hydrating its outbox keeps offline edits.
-function rebuildSyncedScopesFromOutbox(db: SQLiteDatabase, scopes: readonly string[]) {
+/** why: legacy outbox rows cannot prove which account made the edit, since sign-out left the last scope active, so their records land in the signed-out collection for an explicit decision instead of pushing to that account. */
+function applyLegacyOutboxLocally(db: SQLiteDatabase): Set<string> {
+  const edited = new Set<string>()
+  const rows = db.getAllSync<{ key: string; value: string }>(
+    "SELECT key, value FROM kv_entries WHERE substr(key, 1, ?) = ?",
+    [SYNC_OUTBOX_PREFIX.length, SYNC_OUTBOX_PREFIX],
+  )
+  for (const { value } of rows) {
+    try {
+      const record = JSON.parse(value) as
+        | ({ type: "collectionEntry" } & StoredCollectionEntry)
+        | ({ type: "binder"; deletedAt?: number } & StoredBinder)
+      if (record.type === "collectionEntry") {
+        edited.add(`collectionEntry:${record.id}`)
+        const existing = db.getFirstSync<{ updated_at: number }>(
+          "SELECT updated_at FROM collection_entries WHERE owner_scope = ? AND id = ?",
+          [LOCAL_COLLECTION_SCOPE, record.id],
+        )
+        if (!existing || existing.updated_at < record.updatedAt) {
+          const { type: _type, ...entry } = record
+          insertCollectionEntryRow(db, LOCAL_COLLECTION_SCOPE, entry)
+        }
+      } else if (record.deletedAt === undefined) {
+        const existing = db.getFirstSync<{ updated_at: number }>(
+          "SELECT updated_at FROM binders WHERE owner_scope = ? AND id = ?",
+          [LOCAL_COLLECTION_SCOPE, record.id],
+        )
+        if (!existing || existing.updated_at < record.updatedAt) {
+          const { type: _type, deletedAt: _deletedAt, ...binder } = record
+          insertBinderRow(db, LOCAL_COLLECTION_SCOPE, binder)
+        }
+      }
+    } catch {}
+  }
+  db.runSync("DELETE FROM kv_entries WHERE substr(key, 1, ?) = ?", [
+    SYNC_OUTBOX_PREFIX.length,
+    SYNC_OUTBOX_PREFIX,
+  ])
+  return edited
+}
+
+// why: resetting affected cursors makes each account re-pull only its own server rows into its scope.
+function resetSyncedScopeCursors(db: SQLiteDatabase, scopes: readonly string[]) {
   const now = Date.now()
   for (const scope of scopes) {
     db.runSync("INSERT OR REPLACE INTO kv_entries (key, value, updated_at) VALUES (?, ?, ?)", [
@@ -105,25 +146,6 @@ function rebuildSyncedScopesFromOutbox(db: SQLiteDatabase, scopes: readonly stri
       JSON.stringify({ cursor: 0, uploaded: true }),
       now,
     ])
-    const prefix = `${SYNC_OUTBOX_PREFIX}${scope}/`
-    const outboxRows = db.getAllSync<{ value: string }>(
-      "SELECT value FROM kv_entries WHERE substr(key, 1, ?) = ?",
-      [prefix.length, prefix],
-    )
-    for (const { value } of outboxRows) {
-      try {
-        const record = JSON.parse(value) as
-          | ({ type: "collectionEntry" } & StoredCollectionEntry)
-          | ({ type: "binder"; deletedAt?: number } & StoredBinder)
-        if (record.type === "collectionEntry") {
-          const { type: _type, ...entry } = record
-          insertCollectionEntryRow(db, scope, entry)
-        } else if (record.type === "binder" && record.deletedAt === undefined) {
-          const { type: _type, deletedAt: _deletedAt, ...binder } = record
-          insertBinderRow(db, scope, binder)
-        }
-      } catch {}
-    }
   }
 }
 
@@ -257,12 +279,16 @@ function openNativeDb(): SQLiteDatabase {
 
       if (legacySync) {
         if (legacySync.stateScopes.length > 0) {
-          rebuildSyncedScopesFromOutbox(db, legacySync.stateScopes)
-          // why: rows migrated beside sync state may already sit on some account's server, so the claim prompt must not offer them for adoption.
-          db.runSync(
-            "INSERT OR REPLACE INTO kv_entries (key, value, updated_at) VALUES (?, ?, ?)",
-            [SYNC_CLAIM_MIGRATED_KEY, JSON.stringify(migratedKeys), Date.now()],
-          )
+          const outboxEdited = applyLegacyOutboxLocally(db)
+          resetSyncedScopeCursors(db, legacySync.stateScopes)
+          const suppressed = migratedKeys.filter((key) => !outboxEdited.has(key))
+          // why: rows migrated beside sync state may already sit on some account's server, so the claim prompt must not offer them; an outbox edit is exactly the unproven case the prompt exists for.
+          if (suppressed.length > 0) {
+            db.runSync(
+              "INSERT OR REPLACE INTO kv_entries (key, value, updated_at) VALUES (?, ?, ?)",
+              [SYNC_CLAIM_MIGRATED_KEY, JSON.stringify(suppressed), Date.now()],
+            )
+          }
         }
         db.runSync("DELETE FROM kv_entries WHERE substr(key, 1, ?) = ?", [
           SYNC_KEPT_PREFIX.length,
