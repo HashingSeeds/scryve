@@ -422,18 +422,6 @@ export function StoreCheckoutSheet({
               />
             </View>
           ) : null}
-          <View style={themed($stores)}>
-            {plans.map((candidate) => (
-              <ChoiceButton
-                key={candidate.store}
-                testID={`store-checkout-${candidate.store}`}
-                text={STORES[candidate.store]}
-                detail={totalText(candidate)}
-                selected={candidate.store === store}
-                onPress={() => setStore(candidate.store)}
-              />
-            ))}
-          </View>
 
           {plans.length > 1 ? (
             <SegmentedControl
@@ -1094,6 +1082,11 @@ const $headerRow: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   gap: spacing.xs,
 })
 const $headerTitle: ViewStyle = { flexShrink: 1 }
+const $toggleRow: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  flexDirection: "row",
+  alignItems: "center",
+  gap: spacing.sm,
+})
 const $pillBadge: ThemedStyle<ViewStyle> = ({ radius, spacing }) => ({
   paddingHorizontal: spacing.xs,
   paddingVertical: spacing.xxxs,
@@ -1104,11 +1097,6 @@ const $neutralBadge: ThemedStyle<ViewStyle> = ({ colors }) => ({
 })
 const $warnBadge: ThemedStyle<ViewStyle> = ({ colors }) => ({
   backgroundColor: colors.warningBackground,
-})
-const $toggleRow: ThemedStyle<ViewStyle> = ({ spacing }) => ({
-  flexDirection: "row",
-  alignItems: "center",
-  gap: spacing.sm,
 })
 const $stores: ThemedStyle<ViewStyle> = ({ spacing }) => ({ gap: spacing.xs })
 const $storeCard: ThemedStyle<ViewStyle> = ({ colors, radius, spacing }) => ({

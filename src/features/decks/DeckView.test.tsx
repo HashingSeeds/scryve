@@ -349,7 +349,7 @@ it("excludes Commander sideboard cards from ownership and Buy missing by default
       game: "mtg",
       printingId: "sol-cmm",
       finish: "nonfoil",
-      source: "tcgplayer",
+      source: "cardkingdom",
       currency: "USD",
       retailCents: 200,
       updatedAt: "2026-11-28T00:00:00Z",
@@ -358,7 +358,7 @@ it("excludes Commander sideboard cards from ownership and Buy missing by default
       game: "mtg",
       printingId: "rhystic-woe",
       finish: "nonfoil",
-      source: "tcgplayer",
+      source: "cardkingdom",
       currency: "USD",
       retailCents: 4000,
       updatedAt: "2026-11-28T00:00:00Z",
@@ -378,11 +378,11 @@ it("excludes Commander sideboard cards from ownership and Buy missing by default
   expect(commander.getByText("1 missing · $2.00")).toBeTruthy()
 
   fireEvent.press(commander.getByTestId("deck-buy-missing"))
-  expect(commander.getByText("Open TCGplayer with 1 card")).toBeTruthy()
+  expect(commander.getByText("Open Card Kingdom with 1 card")).toBeTruthy()
   fireEvent(commander.getByTestId("store-checkout-include-sideboard"), "valueChange", true)
   expect(commander.getByText("Owned 0 of 2")).toBeTruthy()
   expect(commander.getByText("2 missing · $42.00")).toBeTruthy()
-  expect(commander.getByText("Open TCGplayer with 2 cards")).toBeTruthy()
+  expect(commander.getByText("Open Card Kingdom with 2 cards")).toBeTruthy()
 
   const modern = renderDeckView({ format: "modern", cards: [sol, considering] })
   expect(modern.getByText("Owned 0 of 2")).toBeTruthy()
@@ -417,6 +417,6 @@ it("excludes Commander sideboard cards from ownership and Buy missing by default
   const sideOnly = renderDeckView({ format: "commander", cards: [considering] })
   expect(sideOnly.getByText("Owned 0 of 1")).toBeTruthy()
   fireEvent.press(sideOnly.getByTestId("deck-buy-missing"))
-  expect(sideOnly.getByText("Open TCGplayer with 1 card")).toBeTruthy()
+  expect(sideOnly.getByText("Open Card Kingdom with 1 card")).toBeTruthy()
   fireEvent(sideOnly.getByTestId("store-checkout-include-sideboard"), "valueChange", true)
 })
