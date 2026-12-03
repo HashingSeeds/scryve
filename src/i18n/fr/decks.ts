@@ -707,6 +707,7 @@ export default {
     resetPrintings: "Réinitialiser",
     resetPrintingsHint: "Revient aux impressions du deck",
     choosePrinting: "Choisir l’impression pour cette commande",
+    includeSideboard: "Inclure la réserve",
     open_one: "Ouvrir {{store}} avec {{count}} carte",
     open_many: "Ouvrir {{store}} avec {{count}} de cartes",
     open_other: "Ouvrir {{store}} avec {{count}} cartes",

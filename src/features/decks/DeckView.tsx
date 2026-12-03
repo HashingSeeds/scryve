@@ -42,7 +42,7 @@ import { cardCountLabel } from "./deckCopy"
 import { isCommanderPick, moveTarget, sideboardSection } from "./deckDraft"
 import { DeckIssues, useDeckIssues } from "./DeckIssues"
 import { useHostDeckSearch, type DeckSearchHost } from "./deckSearchHost"
-import { tracksResults } from "../../../convex/lib/systems"
+import { identitySection, tracksResults } from "../../../convex/lib/systems"
 
 export type DeckMode = "play" | "build"
 
@@ -159,6 +159,7 @@ export function DeckView({
   const [choosingCommander, setChoosingCommander] = useState(false)
   const [analysisOpen, setAnalysisOpen] = useState(false)
   const [checkoutOpen, setCheckoutOpen] = useState(false)
+  const [includeSideboard, setIncludeSideboard] = useState(false)
   const [printingPicks, setPrintingPicks] = useState<StorePicks>(NO_STORE_PICKS)
   const [discarding, setDiscarding] = useState(false)
   if (discarding && changes === 0) setDiscarding(false)
@@ -186,6 +187,17 @@ export function DeckView({
     })
   }
   const shownCards = building ? cards : savedCards
+  const side = sideboardSection({ game, format })
+  const sideCount = totalQuantity(shownCards.filter((card) => cardSection(card) === side?.id))
+  const mainCount = totalQuantity(shownCards) - sideCount
+  const commanderSideboard = identitySection(game, format)?.id === "commander"
+  const ownershipCards = useMemo(
+    () =>
+      commanderSideboard && !includeSideboard
+        ? shownCards.filter((card) => cardSection(card) !== side?.id)
+        : shownCards,
+    [commanderSideboard, includeSideboard, shownCards, side?.id],
+  )
   const collectionRevision = useCollectionRevision()
   const showOwnership = prereleaseBuild() && building && !cardsUnavailable && shownCards.length > 0
   const catalogSync = useCatalogSync(game, showOwnership)
@@ -193,8 +205,36 @@ export function DeckView({
     void collectionRevision
     void catalogSync.version
     if (!showOwnership) return undefined
+    // why: a Commander deck parked entirely in the sideboard has no main-deck cards to price, so fall back to the whole deck.
+    return computeDeckOwnership(game, ownershipCards.length ? ownershipCards : shownCards)
+  }, [catalogSync.version, collectionRevision, game, ownershipCards, showOwnership, shownCards])
+  // why: with the sideboard excluded, a Commander deck owned outside it counts 0 missing, which would hide the only route to the Include sideboard toggle.
+  const fullOwnership = useMemo(() => {
+    void collectionRevision
+    void catalogSync.version
+    if (
+      !commanderSideboard ||
+      !sideCount ||
+      !ownershipCards.length ||
+      includeSideboard ||
+      !ownership ||
+      ownership.missingCards > 0
+    ) {
+      return undefined
+    }
     return computeDeckOwnership(game, shownCards)
-  }, [catalogSync.version, collectionRevision, game, showOwnership, shownCards])
+  }, [
+    commanderSideboard,
+    sideCount,
+    ownershipCards.length,
+    includeSideboard,
+    ownership,
+    game,
+    shownCards,
+    collectionRevision,
+    catalogSync.version,
+  ])
+  const buyMissingCount = fullOwnership?.missingCards ?? ownership?.missingCards ?? 0
   const catalogReady = useMemo(() => {
     void catalogSync.version
     return showOwnership && catalogDb.hasPrintings(game) && catalogDb.hasPrices(game)
@@ -210,9 +250,6 @@ export function DeckView({
     [game, ownership, preferredStore, printingPicks],
   )
   const issues = useDeckIssues(game, format, shownCards)
-  const side = sideboardSection({ game, format })
-  const sideCount = totalQuantity(shownCards.filter((card) => cardSection(card) === side?.id))
-  const mainCount = totalQuantity(shownCards) - sideCount
   const sectionLabel = (id: string) => deckSections.find((section) => section.id === id)?.label
   const cardsMessage = !building ? null : cardsUnavailable ? (
     <Text
@@ -338,9 +375,10 @@ export function DeckView({
                     }
                   />
                 </View>
-                {ownership.missingCards > 0 && (onAddToCollection || catalogReady) ? (
+                {(ownership.missingCards > 0 || (buyMissingCount > 0 && catalogReady)) &&
+                (onAddToCollection || catalogReady) ? (
                   <View style={themed($ownershipActions)}>
-                    {onAddToCollection ? (
+                    {ownership.missingCards > 0 && onAddToCollection ? (
                       <Button
                         testID="deck-add-to-collection"
                         tx="decks:collection.addToCollection"
@@ -348,7 +386,7 @@ export function DeckView({
                         onPress={() => onAddToCollection("shown")}
                       />
                     ) : null}
-                    {catalogReady ? (
+                    {buyMissingCount > 0 && catalogReady ? (
                       <Button
                         testID="deck-buy-missing"
                         tx="decks:collection.buyMissing"
@@ -544,6 +582,10 @@ export function DeckView({
           items={ownership.items}
           picks={printingPicks}
           onPicksChange={setPrintingPicks}
+          includeSideboard={commanderSideboard && sideCount > 0 ? includeSideboard : undefined}
+          onIncludeSideboardChange={
+            commanderSideboard && sideCount > 0 ? setIncludeSideboard : undefined
+          }
           onOpenCard={onFocus}
           onClose={() => setCheckoutOpen(false)}
         />

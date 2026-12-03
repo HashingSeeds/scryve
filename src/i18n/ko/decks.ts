@@ -627,6 +627,7 @@ export default {
     resetPrintings: "초기화",
     resetPrintingsHint: "덱에 있는 프린트로 되돌립니다",
     choosePrinting: "이번 주문에 사용할 프린트를 선택합니다",
+    includeSideboard: "사이드보드 포함",
     open_other: "카드 {{count}}장으로 {{store}} 열기",
     openPartial: "{{total}}장 중 {{count}}장으로 {{store}} 열기",
   },

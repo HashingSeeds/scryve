@@ -632,6 +632,7 @@ export default {
     resetPrintings: "リセット",
     resetPrintingsHint: "デッキの収録版に戻します",
     choosePrinting: "この注文で使う版を選ぶ",
+    includeSideboard: "サイドボードを含める",
     open_other: "{{store}}を{{count}}枚で開く",
     openPartial: "{{store}}を開く（{{total}}枚中{{count}}枚）",
   },

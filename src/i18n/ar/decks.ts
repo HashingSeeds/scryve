@@ -769,6 +769,7 @@ export default {
     resetPrintings: "إعادة الضبط",
     resetPrintingsHint: "للعودة إلى الإصدارات المستخدمة في المجموعة",
     choosePrinting: "اختر الإصدار لهذا الطلب",
+    includeSideboard: "تضمين المجموعة الجانبية",
     open_zero: "فتح {{store}} مع {{count}} بطاقة",
     open_one: "فتح {{store}} مع بطاقة واحدة",
     open_two: "فتح {{store}} مع بطاقتين",
