@@ -28,6 +28,7 @@ export interface DeckOwnershipSummary {
   ownedCards: number
   missingCards: number
   items: DeckOwnershipItem[]
+  byCard: ReadonlyMap<DeckCard, DeckOwnershipItem>
 }
 
 interface DeckNeed {
@@ -36,6 +37,7 @@ interface DeckNeed {
   needed: number
   printingId?: string
   card: DeckCard
+  cards: DeckCard[]
 }
 
 function deckNeeds(game: string, cards: readonly DeckCard[]) {
@@ -55,8 +57,16 @@ function deckNeeds(game: string, cards: readonly DeckCard[]) {
     const existing = byCardId.get(cardId)
     if (existing) {
       existing.needed += card.quantity
+      existing.cards.push(card)
     } else {
-      byCardId.set(cardId, { name: card.name, nameKey, needed: card.quantity, printingId, card })
+      byCardId.set(cardId, {
+        name: card.name,
+        nameKey,
+        needed: card.quantity,
+        printingId,
+        card,
+        cards: [card],
+      })
     }
   }
   return byCardId
@@ -78,6 +88,7 @@ export function computeDeckOwnership(
   let ownedCards = 0
   let missingCards = 0
   const items: DeckOwnershipItem[] = []
+  const byCard = new Map<DeckCard, DeckOwnershipItem>()
 
   for (const [cardId, info] of byCardId) {
     const owned =
@@ -89,7 +100,7 @@ export function computeDeckOwnership(
     totalCards += info.needed
     ownedCards += covered
     missingCards += missing
-    items.push({
+    const item: DeckOwnershipItem = {
       name: info.name,
       cardId,
       printingId: info.printingId,
@@ -97,10 +108,12 @@ export function computeDeckOwnership(
       needed: info.needed,
       owned,
       missing,
-    })
+    }
+    items.push(item)
+    for (const deckCard of info.cards) byCard.set(deckCard, item)
   }
 
-  return { totalCards, ownedCards, missingCards, items }
+  return { totalCards, ownedCards, missingCards, items, byCard }
 }
 
 export interface DeckPullGroup {

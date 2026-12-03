@@ -3,6 +3,9 @@ import { act, fireEvent, render, waitFor } from "@testing-library/react-native"
 import { ConvexError } from "convex/values"
 import type { ReactTestInstance } from "react-test-renderer"
 
+import { addCollectionCard } from "@/features/collection/collectionStore"
+import { catalogDb } from "@/storage/catalogDb"
+import { localCardDb } from "@/storage/localDb"
 import { colors as darkColors } from "@/theme/colorsDark"
 import { ThemeProvider } from "@/theme/context"
 import { captureAnalytics } from "@/utils/analytics"
@@ -1492,5 +1495,233 @@ describe("Pauper Commander and rarity filters", () => {
       game: "mtg",
       query: "(r:common or r:uncommon)",
     })
+  })
+})
+
+describe("per-card prices and owned badges in card search", () => {
+  beforeEach(() => {
+    localCardDb.clearAll()
+    catalogDb.clearAll()
+    catalogDb.setMeta("mtg:printings_artist2_checked_at", String(Date.now()))
+    catalogDb.setMeta("mtg:prices_checked_at", String(Date.now()))
+    catalogDb.replacePrintings(
+      "mtg",
+      [
+        {
+          game: "mtg",
+          printingId: "sol-cmm",
+          cardId: "ora-sol",
+          name: "Sol Ring",
+          nameNormalized: "sol ring",
+          setCode: "cmm",
+          collectorNumber: "410",
+          finishes: ["nonfoil"],
+        },
+        {
+          game: "mtg",
+          printingId: "bolt-fdn",
+          cardId: "ora-bolt",
+          name: "Lightning Bolt",
+          nameNormalized: "lightning bolt",
+          setCode: "fdn",
+          collectorNumber: "100",
+          finishes: ["nonfoil"],
+        },
+        {
+          game: "mtg",
+          printingId: "rift-cmm",
+          cardId: "ora-rift",
+          name: "Cyclonic Rift",
+          nameNormalized: "cyclonic rift",
+          setCode: "cmm",
+          collectorNumber: "84",
+          finishes: ["nonfoil"],
+        },
+      ],
+      "v1",
+    )
+    catalogDb.replacePrices("mtg", [
+      {
+        game: "mtg",
+        printingId: "sol-cmm",
+        finish: "nonfoil",
+        source: "tcgplayer",
+        currency: "USD",
+        retailCents: 250,
+        updatedAt: "2026-11-24T00:00:00Z",
+      },
+      {
+        game: "mtg",
+        printingId: "bolt-fdn",
+        finish: "nonfoil",
+        source: "tcgplayer",
+        currency: "USD",
+        retailCents: 150,
+        updatedAt: "2026-11-24T00:00:00Z",
+      },
+      {
+        game: "mtg",
+        printingId: "rift-cmm",
+        finish: "nonfoil",
+        source: "tcgplayer",
+        currency: "USD",
+        retailCents: 3499,
+        updatedAt: "2026-11-24T00:00:00Z",
+      },
+    ])
+  })
+
+  afterEach(() => {
+    localCardDb.clearAll()
+    catalogDb.clearAll()
+  })
+
+  it("shows formatted prices and owned badges in list, grid, and in-deck matches without extra queries on add or keystrokes", async () => {
+    addCollectionCard({
+      game: "mtg",
+      cardId: "ora-sol",
+      printingId: "sol-cmm",
+      name: "Sol Ring",
+      setCode: "cmm",
+      collectorNumber: "410",
+      quantity: 1,
+    })
+    addCollectionCard({
+      game: "mtg",
+      cardId: "ora-bolt",
+      printingId: "bolt-fdn",
+      name: "Lightning Bolt",
+      setCode: "fdn",
+      collectorNumber: "100",
+      quantity: 3,
+    })
+
+    mockAction.mockResolvedValue([
+      {
+        ...searchCard,
+        name: "Sol Ring",
+        scryfallId: "sol-cmm",
+        oracleId: "ora-sol",
+        typeLine: "Artifact",
+      },
+      {
+        ...searchCard,
+        name: "Lightning Bolt",
+        scryfallId: "bolt-fdn",
+        oracleId: "ora-bolt",
+        typeLine: "Instant",
+      },
+      {
+        ...searchCard,
+        name: "Cyclonic Rift",
+        scryfallId: "rift-cmm",
+        oracleId: "ora-rift",
+        typeLine: "Instant",
+      },
+    ])
+
+    const deckCards = [
+      {
+        name: "Sol Ring",
+        quantity: 1,
+        oracleId: "ora-sol",
+        scryfallId: "sol-cmm",
+        section: "main",
+      },
+    ]
+    const onAdd = jest.fn()
+    const batchSpy = jest.spyOn(catalogDb, "getPricesBatch")
+    const perRowSpy = jest.spyOn(catalogDb, "getPricesForPrinting")
+    try {
+      const view = render(
+        <ThemeProvider initialContext="dark">
+          <CardSearch
+            game="mtg"
+            format="modern"
+            presentation="screen"
+            deckCards={deckCards}
+            onAdd={onAdd}
+            onClose={jest.fn()}
+          />
+        </ThemeProvider>,
+      )
+
+      jest.useFakeTimers()
+      fireEvent.changeText(view.getByTestId("card-search-input"), "sol")
+      await act(async () => jest.advanceTimersByTime(400))
+
+      expect(view.getAllByText("$2.50")).toHaveLength(2)
+      expect(view.getAllByText("Owned")).toHaveLength(2)
+      expect(view.getByText("$1.50")).toBeTruthy()
+      expect(view.getByText("3 owned")).toBeTruthy()
+      expect(view.getByText("$34.99")).toBeTruthy()
+      expect(perRowSpy).not.toHaveBeenCalled()
+
+      const callsAfterSearch = batchSpy.mock.calls.length
+      fireEvent.press(view.getByLabelText("Add Cyclonic Rift to deck"))
+      expect(batchSpy).toHaveBeenCalledTimes(callsAfterSearch)
+
+      fireEvent.changeText(view.getByTestId("card-search-input"), "cyc")
+      expect(batchSpy).toHaveBeenCalledTimes(callsAfterSearch)
+
+      fireEvent.press(view.getByTestId("card-view-button"))
+      expect(view.getByLabelText("Show Lightning Bolt, $1.50, 3 owned")).toBeTruthy()
+      expect(view.getByText("$1.50")).toBeTruthy()
+      expect(view.getByText("3 owned")).toBeTruthy()
+      expect(view.getByText("$34.99")).toBeTruthy()
+      fireEvent.press(view.getByTestId("card-view-button"))
+    } finally {
+      jest.useRealTimers()
+      batchSpy.mockRestore()
+      perRowSpy.mockRestore()
+    }
+  })
+
+  it("shows prices and owned badges for offline cached search results", () => {
+    mockConnection.isWebSocketConnected = false
+    addCollectionCard({
+      game: "mtg",
+      cardId: "ora-bolt",
+      printingId: "bolt-fdn",
+      name: "Lightning Bolt",
+      setCode: "fdn",
+      collectorNumber: "100",
+      quantity: 2,
+    })
+
+    const batchSpy = jest.spyOn(catalogDb, "getPricesBatch")
+    try {
+      const view = render(
+        <ThemeProvider initialContext="dark">
+          <CardSearchScreen
+            game="mtg"
+            format="modern"
+            initialSection="main"
+            offlineCandidates={[
+              {
+                game: "mtg",
+                card: {
+                  name: "Lightning Bolt",
+                  quantity: 4,
+                  oracleId: "ora-bolt",
+                  scryfallId: "bolt-fdn",
+                },
+              },
+            ]}
+            onAdd={jest.fn()}
+            onClose={jest.fn()}
+          />
+        </ThemeProvider>,
+      )
+
+      fireEvent.changeText(view.getByTestId("card-search-input"), "bolt")
+      expect(view.getByText("$1.50")).toBeTruthy()
+      expect(view.getByText("2 owned")).toBeTruthy()
+      const callsAfterMatch = batchSpy.mock.calls.length
+      fireEvent.press(view.getByLabelText("Add Lightning Bolt to deck"))
+      expect(batchSpy).toHaveBeenCalledTimes(callsAfterMatch)
+    } finally {
+      batchSpy.mockRestore()
+    }
   })
 })

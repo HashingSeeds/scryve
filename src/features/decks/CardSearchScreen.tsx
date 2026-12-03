@@ -40,14 +40,17 @@ import { Text } from "@/components/Text"
 import { TextAction } from "@/components/TextAction"
 import { TextField } from "@/components/TextField"
 import { useSheetPresence } from "@/components/useSheetPresence"
+import { resolveCardRowMeta, type CardMetaTarget } from "@/features/collection/cardRowMeta"
 import {
   normalizePrintingName,
+  useCatalogSync,
   type ValuedCollectionEntry,
 } from "@/features/collection/catalogSync"
 import {
   currentCollectionScope,
   deckPlace,
   listCollectionEntries,
+  useCollectionRevision,
 } from "@/features/collection/collectionStore"
 import {
   addScannedCopy,
@@ -89,6 +92,7 @@ import {
   pickedCount,
   type CardFilterState,
 } from "./cardFilters"
+import { CardMetaStrip, withCardMetaLabel } from "./CardMetaStrip"
 import { searchCardNames } from "./cardNameMatch"
 import {
   formatCardQuery,
@@ -181,7 +185,7 @@ const COLORS_BEFORE = "cost"
 /** why: Text's 24pt line puts the extra room above typed text on iOS, so the bar's parts keep Rubik's own 16pt line, as its placeholder does. */
 const QUERY_LINE_HEIGHT = 19
 /** why: a result row's usual height, which the list uses to place rows before it measures them. */
-const RESULT_HEIGHT = 77
+const RESULT_HEIGHT = 84
 /** why: a grid tile's height on a phone, which the list uses the same way. */
 const TILE_HEIGHT = 240
 /** why: a filter's search field has its row of matches under it, which the keyboard must leave in view. */
@@ -353,6 +357,9 @@ export function CardSearch({
   const [scanDeck, setScanDeck] = useState<{ place: string; extra: string | undefined }>()
   const deckScans = useRef(new Map<number, DeckScan>())
   const magicCards = useMagicCards(game)
+  const showCardMeta = prereleaseBuild() && !collection
+  const collectionRevision = useCollectionRevision(showCardMeta)
+  const catalogSync = useCatalogSync(game, showCardMeta)
   const [results, setResults] = useState<SearchCard[]>()
   const [nameResults, setNameResults] = useState<SearchCard[]>()
   const [textExcerpts, setTextExcerpts] = useState<ReadonlyMap<string, string>>()
@@ -1196,22 +1203,106 @@ export function CardSearch({
     searchPicked(index + 1, card.name)
     return add(card, to)
   }
-  const eligibleCommanders = choosingCommander
-    ? commanderCards?.filter((card) => {
-        const cached = cachedRules[cardDetailsKey(card, game)]
-        return eligible(cached) && matchesFilters(card.name, cached)
-      })
-    : undefined
-  const cachedCandidates = offlineResults?.filter(
-    (entry) =>
-      (!choosingCommander || !inDeck(entry.card)) &&
-      (!filtersCards ||
-        matchesFilters(entry.card.name, cachedRules[cardDetailsKey(entry.card, game)])),
-  )
+  const eligibleCommanders = useMemo(() => {
+    if (!choosingCommander || !commanderCards?.length) return undefined
+    return commanderCards.filter((card) => {
+      const cached = cachedRules[cardDetailsKey(card, game)]
+      const known = magicCards?.byName.get(card.name)
+      const checked = known?.legalFormats ? picked : { ...picked, format: [] }
+      return (
+        eligible(cached) &&
+        matchesCardFilters(SCRYFALL_SOURCE, known ?? cached ?? {}, cardFilters, checked) &&
+        matchesColors(
+          cached?.colorIdentity,
+          colorFilters,
+          colorMatch,
+          cached?.commanderEligibility === "color-choice",
+        )
+      )
+    })
+  }, [
+    cachedRules,
+    cardFilters,
+    choosingCommander,
+    colorFilters,
+    colorMatch,
+    commanderCards,
+    game,
+    magicCards,
+    picked,
+  ])
 
-  const inDeckMatches = needle
-    ? deckCards?.filter((card) => card.name.toLocaleLowerCase().includes(needle))
-    : undefined
+  const cachedCandidates = useMemo(() => {
+    if (!offlineResults) return undefined
+    return offlineResults.filter((entry) => {
+      if (
+        choosingCommander &&
+        commanderCards?.some((card) =>
+          card.oracleId && entry.card.oracleId
+            ? card.oracleId === entry.card.oracleId
+            : card.name === entry.card.name,
+        )
+      )
+        return false
+      if (!filtersCards) return true
+      const cached = cachedRules[cardDetailsKey(entry.card, game)]
+      const known = magicCards?.byName.get(entry.card.name)
+      const checked = known?.legalFormats ? picked : { ...picked, format: [] }
+      return (
+        matchesCardFilters(SCRYFALL_SOURCE, known ?? cached ?? {}, cardFilters, checked) &&
+        matchesColors(
+          cached?.colorIdentity,
+          colorFilters,
+          colorMatch,
+          choosingCommander && cached?.commanderEligibility === "color-choice",
+        )
+      )
+    })
+  }, [
+    cachedRules,
+    cardFilters,
+    choosingCommander,
+    colorFilters,
+    colorMatch,
+    commanderCards,
+    filtersCards,
+    game,
+    magicCards,
+    offlineResults,
+    picked,
+  ])
+
+  const inDeckMatches = useMemo(() => {
+    if (!needle || !deckCards?.length) return undefined
+    const matches = deckCards.filter((card) => card.name.toLocaleLowerCase().includes(needle))
+    return matches.length > 0 ? matches : undefined
+  }, [deckCards, needle])
+
+  const resultsMeta = useMemo(() => {
+    void collectionRevision
+    void catalogSync.version
+    if (!showCardMeta) return undefined
+    const targets: SearchCard[] = [...(results ?? []), ...(nameResults ?? [])]
+    if (targets.length === 0) return undefined
+    return resolveCardRowMeta(game, targets)
+  }, [catalogSync.version, collectionRevision, game, nameResults, results, showCardMeta])
+
+  const headerCards = useMemo(() => {
+    if (!showCardMeta) return undefined
+    const targets: CardMetaTarget[] = [
+      ...(inDeckMatches ?? []),
+      ...(eligibleCommanders ?? []),
+      ...(cachedCandidates?.map((entry) => entry.card) ?? []),
+    ]
+    return targets.length > 0 ? targets : undefined
+  }, [cachedCandidates, eligibleCommanders, inDeckMatches, showCardMeta])
+
+  const deckMeta = useMemo(() => {
+    void collectionRevision
+    void catalogSync.version
+    if (!headerCards) return undefined
+    return resolveCardRowMeta(game, headerCards)
+  }, [catalogSync.version, collectionRevision, game, headerCards])
   const sectionLabel = (id: string) => sections.find((item) => item.id === id)?.label ?? id
   const sideAction = (card: { name: string }, addTo: (section: string) => void) =>
     side ? (
@@ -1459,39 +1550,43 @@ export function CardSearch({
                   count={inDeckMatches.length}
                 />
               ) : null}
-              {inDeckMatches?.map((card) => (
-                <View key={printingKey(card)} style={themed($result)}>
-                  <CardImage
-                    game={game}
-                    source={card.smallImageUrl ?? card.imageUrl}
-                    compact
-                    style={$image}
-                    accessibilityLabel={card.name}
-                  />
-                  <View style={$name}>
-                    <Text weight="medium" text={card.name} />
-                    <Text
-                      size="meta"
-                      tone="dim"
-                      tx="decks:cardSearch.inSection"
-                      txOptions={{
-                        count: card.quantity,
-                        section: sectionLabel(cardSection(card)),
-                      }}
+              {inDeckMatches?.map((card) => {
+                const meta = deckMeta?.get(card)
+                return (
+                  <View key={printingKey(card)} style={themed($result)}>
+                    <CardImage
+                      game={game}
+                      source={card.smallImageUrl ?? card.imageUrl}
+                      compact
+                      style={$image}
+                      accessibilityLabel={card.name}
                     />
+                    <View style={$name}>
+                      <Text weight="medium" text={card.name} />
+                      <Text
+                        size="meta"
+                        tone="dim"
+                        tx="decks:cardSearch.inSection"
+                        txOptions={{
+                          count: card.quantity,
+                          section: sectionLabel(cardSection(card)),
+                        }}
+                      />
+                      <CardMetaStrip priceCents={meta?.priceCents} owned={meta?.owned} />
+                    </View>
+                    {isCommanderPick({ game, format }, card) ? null : (
+                      <TextAction
+                        style={$add}
+                        accessibilityLabel={translate("decks:cardSearch.addAnother", {
+                          card: card.name,
+                        })}
+                        tx="decks:cardSearch.add"
+                        onPress={() => addCopy(card)}
+                      />
+                    )}
                   </View>
-                  {isCommanderPick({ game, format }, card) ? null : (
-                    <TextAction
-                      style={$add}
-                      accessibilityLabel={translate("decks:cardSearch.addAnother", {
-                        card: card.name,
-                      })}
-                      tx="decks:cardSearch.add"
-                      onPress={() => addCopy(card)}
-                    />
-                  )}
-                </View>
-              ))}
+                )
+              })}
               {choosingCommander ? (
                 <SectionHeader
                   label={translate("decks:cardSearch.inDeck")}
@@ -1510,34 +1605,41 @@ export function CardSearch({
                   }}
                 />
               ) : null}
-              {eligibleCommanders?.map((card) => (
-                <TouchableOpacity
-                  key={printingKey(card)}
-                  accessibilityRole="button"
-                  accessibilityLabel={translate("decks:cardSearch.preview", { card: card.name })}
-                  style={themed($result)}
-                  onPress={() => preview(card)}
-                >
-                  <CardImage
-                    game={game}
-                    source={card.smallImageUrl ?? card.imageUrl}
-                    compact
-                    style={$image}
-                    accessibilityLabel={card.name}
-                  />
-                  <View style={$name}>
-                    <Text weight="medium" text={card.name} />
-                    <Text
-                      size="meta"
-                      tone="dim"
-                      text={cardColorIdentityLabel(
-                        cachedRules[cardDetailsKey(card, game)],
-                        card.name,
-                      )}
+              {eligibleCommanders?.map((card) => {
+                const meta = deckMeta?.get(card)
+                return (
+                  <TouchableOpacity
+                    key={printingKey(card)}
+                    accessibilityRole="button"
+                    accessibilityLabel={withCardMetaLabel(
+                      translate("decks:cardSearch.preview", { card: card.name }),
+                      meta ?? {},
+                    )}
+                    style={themed($result)}
+                    onPress={() => preview(card)}
+                  >
+                    <CardImage
+                      game={game}
+                      source={card.smallImageUrl ?? card.imageUrl}
+                      compact
+                      style={$image}
+                      accessibilityLabel={card.name}
                     />
-                  </View>
-                </TouchableOpacity>
-              ))}
+                    <View style={$name}>
+                      <Text weight="medium" text={card.name} />
+                      <Text
+                        size="meta"
+                        tone="dim"
+                        text={cardColorIdentityLabel(
+                          cachedRules[cardDetailsKey(card, game)],
+                          card.name,
+                        )}
+                      />
+                      <CardMetaStrip priceCents={meta?.priceCents} owned={meta?.owned} />
+                    </View>
+                  </TouchableOpacity>
+                )
+              })}
               {choosingCommander && !checkingDeck && !eligibleCommanders?.length ? (
                 <Text size="sm" tx="decks:cardSearch.noEligible" />
               ) : null}
@@ -1565,52 +1667,59 @@ export function CardSearch({
                   }
                 />
               ) : null}
-              {cachedCandidates?.map((entry, index) => (
-                <ResultRow
-                  key={index}
-                  style={themed($result)}
-                  accessibilityRole={tapsRows ? "button" : undefined}
-                  accessibilityLabel={rowLabel(entry.card)}
-                  onPress={tapsRows ? () => addOffline(entry) : undefined}
-                >
-                  <View style={$name}>
-                    <Text weight="medium" text={entry.card.name} />
-                    <Text
-                      size="meta"
-                      tone="dim"
-                      tx="decks:cardSearch.fromCache"
-                      txOptions={{ game: entry.game ?? game }}
-                    />
-                    {choosingCommander ? (
+              {cachedCandidates?.map((entry, index) => {
+                const meta = deckMeta?.get(entry.card)
+                const baseLabel = rowLabel(entry.card)
+                return (
+                  <ResultRow
+                    key={index}
+                    style={themed($result)}
+                    accessibilityRole={tapsRows ? "button" : undefined}
+                    accessibilityLabel={
+                      baseLabel ? withCardMetaLabel(baseLabel, meta ?? {}) : undefined
+                    }
+                    onPress={tapsRows ? () => addOffline(entry) : undefined}
+                  >
+                    <View style={$name}>
+                      <Text weight="medium" text={entry.card.name} />
                       <Text
                         size="meta"
                         tone="dim"
-                        text={cardColorIdentityLabel(
-                          cachedRules[cardDetailsKey(entry.card, game)],
-                          entry.card.name,
-                        )}
+                        tx="decks:cardSearch.fromCache"
+                        txOptions={{ game: entry.game ?? game }}
+                      />
+                      <CardMetaStrip priceCents={meta?.priceCents} owned={meta?.owned} />
+                      {choosingCommander ? (
+                        <Text
+                          size="meta"
+                          tone="dim"
+                          text={cardColorIdentityLabel(
+                            cachedRules[cardDetailsKey(entry.card, game)],
+                            entry.card.name,
+                          )}
+                        />
+                      ) : null}
+                    </View>
+                    {!tapsRows ? (
+                      <TextAction
+                        style={$add}
+                        accessibilityLabel={translate("decks:cardSearch.addCard", {
+                          card: entry.card.name,
+                        })}
+                        tx="decks:cardSearch.add"
+                        onPress={() => addOffline(entry)}
                       />
                     ) : null}
-                  </View>
-                  {!tapsRows ? (
-                    <TextAction
-                      style={$add}
-                      accessibilityLabel={translate("decks:cardSearch.addCard", {
-                        card: entry.card.name,
-                      })}
-                      tx="decks:cardSearch.add"
-                      onPress={() => addOffline(entry)}
-                    />
-                  ) : null}
-                  {!tapsRows ? sideAction(entry.card, (to) => addOffline(entry, to)) : null}
-                </ResultRow>
-              ))}
+                    {!tapsRows ? sideAction(entry.card, (to) => addOffline(entry, to)) : null}
+                  </ResultRow>
+                )
+              })}
               {offline && !offlineSyntax && cachedCandidates?.length === 0 ? (
                 <Text tx="decks:cardSearch.noCached" />
               ) : null}
             </ResultSlot>
           }
-          extraData={collection?.rowState}
+          extraData={collection ? collection.rowState : resultsMeta}
           renderItem={({ item, index: position }) => {
             if ("kind" in item) {
               return item.kind === "owned" ? (
@@ -1626,13 +1735,15 @@ export function CardSearch({
             }
             const card = item
             const index = position - cardsStart
+            const meta = collection ? undefined : resultsMeta?.get(card)
             if (grid)
               return (
                 <TouchableOpacity
                   accessibilityRole="button"
-                  accessibilityLabel={
-                    rowLabel(card) ?? translate("decks:cardSearch.showCard", { card: card.name })
-                  }
+                  accessibilityLabel={withCardMetaLabel(
+                    rowLabel(card) ?? translate("decks:cardSearch.showCard", { card: card.name }),
+                    meta ?? {},
+                  )}
                   onPress={() => openTile(card, index)}
                 >
                   <CardImage
@@ -1646,14 +1757,18 @@ export function CardSearch({
                     accessibilityLabel={card.name}
                     style={$tileImage}
                   />
+                  <CardMetaStrip priceCents={meta?.priceCents} owned={meta?.owned} compact />
                 </TouchableOpacity>
               )
             const detail = collection?.catalogDetail(card)
+            const baseLabel = rowLabel(card)
             return (
               <ResultRow
                 style={themed($result)}
                 accessibilityRole={tapsRows ? "button" : undefined}
-                accessibilityLabel={rowLabel(card)}
+                accessibilityLabel={
+                  baseLabel ? withCardMetaLabel(baseLabel, meta ?? {}) : undefined
+                }
                 onPress={tapsRows ? () => pick(card, index) : undefined}
               >
                 <CardImage
@@ -1671,6 +1786,7 @@ export function CardSearch({
                     numberOfLines={detail ? 1 : undefined}
                     text={detail ?? ("scryfallId" in card ? card.typeLine : card.typeLabel)}
                   />
+                  <CardMetaStrip priceCents={meta?.priceCents} owned={meta?.owned} />
                   {textExcerpts?.has(card.name) ? (
                     <Text
                       size="meta"
@@ -1920,7 +2036,7 @@ const $viewToggle: ViewStyle = {
   justifyContent: "center",
 }
 const $tileImage: ImageStyle = { width: "100%", aspectRatio: 488 / 680 }
-const $name: ViewStyle = { flex: 1 }
+const $name: ViewStyle = { flex: 1, minWidth: 0 }
 const $image = { width: 38, height: 53 } as const
 const $add: ViewStyle = {
   minHeight: 44,
