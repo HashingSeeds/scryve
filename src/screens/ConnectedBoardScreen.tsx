@@ -81,7 +81,6 @@ import {
 import { useConnectedGame, type ConnectedGameRuntime } from "@/features/connected/useConnectedGame"
 import { useConnectedPregame, type PregameActions } from "@/features/connected/useConnectedPregame"
 import { useConvexOnline } from "@/features/connected/useConvexOnline"
-import { useSeatCommanders } from "@/features/decks/seatCommander"
 import { isSharedDeckKey } from "@/features/decks/sharedDecks"
 import { CLAIM_CHIP, type DiceSeatChip, type TurnChipState } from "@/features/game/dice"
 import { asPlayerId, matchContextLabel } from "@/features/game/domain"
@@ -990,13 +989,6 @@ const ConnectedBoardReady = memo(function ConnectedBoardReady({
 
   const canEnd = active && game.isHost && !view.finishing
   const canWatch = cloud && game.isHost && game.status !== "abandoned"
-  const myDeckSeat =
-    commanderDamageEnabled && !teams && partners
-      ? game.players.find((seat) => seat.controlledByMe && seat.deckVersionId)
-      : undefined
-  const myDeckPartners =
-    useSeatCommanders(myDeckSeat ? seatDeck(asPlayerId(myDeckSeat.playerId)) : undefined).length ===
-    2
   const phoneHint = usePhoneHint(publicId, !!invitation && !game.played)
   // why: mid-game the server keeps names, colors and decks as the lobby left them, so the host's panel only hands seats to phones, and editable seats in commander games add the Partners switch. An active game serves an invitation only while an imported seat is open, and claimSeat honors the seat in those, so an open seat's QR claims that seat. The host's own seat is the one it publishes with editsAnySeat, and keeps the game-wide QR.
   const seatPanelFor = (player: GamePlayer): SeatPanelContent | undefined => {
@@ -1018,7 +1010,7 @@ const ConnectedBoardReady = memo(function ConnectedBoardReady({
               ...(canWatch ? { onWatch: () => setOverlay("watch") } : {}),
             }
           : undefined
-    // why: a deck that names both partners already splits the seat, so the switch would only disagree with it.
+    // why: a deck that the server already split needs no switch, while an unresolved deck keeps the switch so the owner can still split it for the table.
     const partnersRow: SeatPanelContent["partners"] =
       active &&
       commanderDamageEnabled &&
@@ -1026,8 +1018,7 @@ const ConnectedBoardReady = memo(function ConnectedBoardReady({
       partners &&
       onSetPartners &&
       mayWriteFor(player.id) &&
-      !seat.deckPartners &&
-      !(myDeckPartners && player.id === myDeckSeat?.playerId)
+      !seat.deckPartners
         ? {
             value: !!seat.partners,
             disabled: !partnersOnline,

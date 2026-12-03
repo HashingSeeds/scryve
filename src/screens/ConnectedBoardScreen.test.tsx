@@ -1733,7 +1733,7 @@ describe("ConnectedBoardScreen before play", () => {
     expect(screen.queryByTestId("dice-seat-2")).toBeNull()
   })
 
-  it("lets a commander player toggle Partners from their seat sheet, splits marks once synced, and hides the switch when their deck already names both partners", () => {
+  it("lets a commander player toggle Partners from their seat sheet, splits that seat once synced, keeps the switch if the server didn't split their deck, and hides it when deckPartners is set", () => {
     const commanders = jest.spyOn(seatCommander, "useSeatCommanders").mockReturnValue([])
     try {
       connectedHarness.runtime = {
@@ -1758,15 +1758,16 @@ describe("ConnectedBoardScreen before play", () => {
         ...connectedHarness.runtime,
         projection: {
           ...connectedHarness.runtime.projection,
+          lifeEditing: "anyone",
           players: connectedHarness.runtime.projection.players.map((player) =>
-            player.seat === 2 ? { ...player, partners: true } : player,
+            player.seat === 1 ? { ...player, partners: true } : player,
           ),
         },
       }
       screen.rerender(themed(<ConnectedBoardScreen publicId="game-public" />))
       fireEvent.press(screen.getByTestId("seat-panel-close-2"))
-      fireEvent.press(screen.getByTestId("life-seat-2--1"))
-      expect(screen.getByTestId("commander-mark-seat-1-partner-name")).toHaveTextContent("Partner")
+      fireEvent.press(screen.getByTestId("life-seat-1--1"))
+      expect(screen.getByTestId("commander-mark-seat-2-partner-name")).toHaveTextContent("Partner")
 
       commanders.mockReturnValue([{ name: "Tymna" }, { name: "Kraum" }])
       connectedHarness.runtime = {
@@ -1774,7 +1775,21 @@ describe("ConnectedBoardScreen before play", () => {
         projection: {
           ...connectedHarness.runtime.projection,
           players: connectedHarness.runtime.projection.players.map((player) =>
-            player.seat === 1 ? { ...player, deckVersionId: "deck-v1" } : player,
+            player.seat === 1
+              ? { ...player, deckVersionId: "deck-v1", partners: undefined }
+              : player,
+          ),
+        },
+      }
+      screen.rerender(themed(<ConnectedBoardScreen publicId="game-public" />))
+      expect(screen.getByTestId("seat-name-seat-2")).toBeTruthy()
+
+      connectedHarness.runtime = {
+        ...connectedHarness.runtime,
+        projection: {
+          ...connectedHarness.runtime.projection,
+          players: connectedHarness.runtime.projection.players.map((player) =>
+            player.seat === 1 ? { ...player, deckPartners: true } : player,
           ),
         },
       }
