@@ -160,6 +160,63 @@ describe("Yu-Gi-Oh image mirror validation", () => {
     fetchSpy.mockRestore()
   })
 
+  it("archives a prices dataset to private 2h and daily history keys", async () => {
+    const gzip = Uint8Array.from([0x1f, 0x8b, 0x08, 0x00])
+    const put = jest.fn().mockResolvedValue({})
+    const response = await worker.fetch(
+      new Request("https://images.example/datasets/mtg/prices.json", {
+        method: "PUT",
+        headers: { authorization: "Bearer test-token" },
+        body: gzip,
+      }),
+      { MIRROR_TOKEN: "test-token", YGO_IMAGES: { put } as R2Bucket },
+    )
+
+    expect(response.status).toBe(200)
+    const keys = put.mock.calls.map((call) => call[0])
+    expect(keys).toEqual([
+      "datasets/mtg/prices.json",
+      expect.stringMatching(/^history\/2h\/mtg\/prices\/\d{4}-\d{2}-\d{2}T\d{2}Z\.json\.gz$/),
+      expect.stringMatching(/^history\/daily\/mtg\/prices\/\d{4}-\d{2}-\d{2}\.json\.gz$/),
+    ])
+    expect(put.mock.calls[1][1]).toEqual(gzip)
+    expect(put.mock.calls[1][2]).toMatchObject({
+      httpMetadata: { contentEncoding: "gzip" },
+    })
+  })
+
+  it("still serves a prices dataset upload when history archiving fails", async () => {
+    const gzip = Uint8Array.from([0x1f, 0x8b, 0x08, 0x00])
+    const put = jest.fn().mockResolvedValueOnce({}).mockRejectedValue(new Error("r2 unavailable"))
+    const response = await worker.fetch(
+      new Request("https://images.example/datasets/mtg/prices.json", {
+        method: "PUT",
+        headers: { authorization: "Bearer test-token" },
+        body: gzip,
+      }),
+      { MIRROR_TOKEN: "test-token", YGO_IMAGES: { put } as R2Bucket },
+    )
+
+    expect(response.status).toBe(200)
+    expect(put).toHaveBeenCalledTimes(3)
+  })
+
+  it("does not archive a non-prices dataset", async () => {
+    const gzip = Uint8Array.from([0x1f, 0x8b, 0x08, 0x00])
+    const put = jest.fn().mockResolvedValue({})
+    const response = await worker.fetch(
+      new Request("https://images.example/datasets/mtg/printings.json", {
+        method: "PUT",
+        headers: { authorization: "Bearer test-token" },
+        body: gzip,
+      }),
+      { MIRROR_TOKEN: "test-token", YGO_IMAGES: { put } as R2Bucket },
+    )
+
+    expect(response.status).toBe(200)
+    expect(put).toHaveBeenCalledTimes(1)
+  })
+
   it("returns failure details when the source image fails", async () => {
     const fetchSpy = jest
       .spyOn(globalThis, "fetch")
