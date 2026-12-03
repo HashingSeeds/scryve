@@ -1,7 +1,7 @@
 import "react-native-url-polyfill/auto"
 
 import { useEffect, useMemo } from "react"
-import { Platform, type ViewStyle } from "react-native"
+import { LogBox, Platform, type ViewStyle } from "react-native"
 import { AppMetrics, ObserveRoot } from "expo-observe"
 import {
   DarkTheme,
@@ -45,6 +45,7 @@ SplashScreen.preventAutoHideAsync()
 setSplashScreenOptions({ duration: 0 })
 
 if (__DEV__) {
+  LogBox.ignoreLogs(["[CONVEX A(cards:search)]", "scryfall_rate_limited"])
   // Load Reactotron configuration in development. We don't want to
   // include this in our production bundle, so we are using `if (__DEV__)`
   // to only execute this in development.

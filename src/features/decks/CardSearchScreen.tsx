@@ -125,6 +125,7 @@ import type { GuestDeckPayload } from "./guestDeck"
 import {
   localMagicSearch,
   NAME_MATCHES,
+  oracleExcerpt,
   readsOnDevice,
   SCRYFALL_SYNTAX,
   type MagicCards,
@@ -686,7 +687,15 @@ export function CardSearch({
     }
     setOfflineResults(undefined)
     setTextExcerpts(
-      answered && new Map(answered.text.map(({ card, excerpt }) => [card.name, excerpt])),
+      answered &&
+        new Map(
+          answered.text.flatMap(({ card, phrase }) => {
+            const oracle =
+              loadCardDetails()[cardDetailsKey({ ...card, quantity: 1 }, game)]?.oracleText
+            const snippet = oracle ? oracleExcerpt(oracle, phrase) : undefined
+            return snippet ? [[card.name, snippet] as const] : []
+          }),
+        ),
     )
     if (answered) {
       setNameResults(answered.named)

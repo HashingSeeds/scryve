@@ -49,7 +49,12 @@ export type MagicCards = {
   textWords: string[]
 }
 
-export type TextMatch = { card: MagicDatasetCard; excerpt: string; printed: boolean }
+export type TextMatch = {
+  card: MagicDatasetCard
+  excerpt: string
+  phrase: string
+  printed: boolean
+}
 
 export type MagicSearch = {
   text: string
@@ -236,6 +241,25 @@ function excerpt(text: string, phrase: string) {
   return `${start ? "…" : ""}${text.slice(start, end < 0 ? undefined : end)}${end < 0 ? "" : "…"}`
 }
 
+export function oracleExcerpt(oracleText: string, phrase: string): string | undefined {
+  const clean = oracleText.replace(/\s+/g, " ").trim()
+  if (!clean) return undefined
+  const words = phrase.split(" ").filter(Boolean)
+  if (!words.length) return undefined
+  const pattern = new RegExp(
+    words
+      .map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+      .reduce((acc, word) => `${acc}[^a-z0-9]+${word}`),
+    "i",
+  )
+  const match = pattern.exec(clean)
+  if (!match) return undefined
+  const at = match.index
+  const start = at <= EXCERPT_BEFORE ? 0 : clean.indexOf(" ", at - EXCERPT_BEFORE) + 1
+  const end = clean.indexOf(" ", at + match[0].length + EXCERPT_AFTER)
+  return `${start ? "…" : ""}${clean.slice(start, end < 0 ? undefined : end)}${end < 0 ? "" : "…"}`
+}
+
 function cardsWithText(
   magicCards: MagicCards,
   search: MagicSearch,
@@ -270,7 +294,7 @@ function cardsWithText(
     if (!listed.has(position)) listed.set(position, { phrase: longest, printed: false })
   return [...listed].slice(0, TEXT_RESULTS).map(([position, { phrase, printed }]) => {
     const card = cardAt(position)
-    return { card, excerpt: excerpt(card.textKey ?? "", phrase), printed }
+    return { card, excerpt: excerpt(card.textKey ?? "", phrase), phrase, printed }
   })
 }
 

@@ -341,3 +341,20 @@ it("rounds corners in proportion to width so baked-in white corners stay hidden"
   expect(radius("thumb")).toBeCloseTo(3.6)
   expect(radius("preview")).toBeCloseTo(18)
 })
+
+it("scales placeholder thumbnails with contain so they do not render smaller over full art", () => {
+  const view = render(
+    <ThemeProvider initialContext="dark">
+      <CardImage
+        game="mtg"
+        cardId="sol-ring"
+        source="https://cards.scryfall.io/normal/front/sol-ring.jpg"
+        placeholder="https://cards.scryfall.io/small/front/sol-ring.jpg"
+        style={previewStyle}
+        accessibilityLabel="Sol Ring"
+        testID="detail-card"
+      />
+    </ThemeProvider>,
+  )
+  expect(view.getByTestId("detail-card").props.placeholderContentFit).toBe("contain")
+})

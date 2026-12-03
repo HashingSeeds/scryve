@@ -8,7 +8,7 @@ import { Button } from "@/components/Button"
 import { DeckActionsSheet, type DeckAction } from "@/components/DeckActionsSheet"
 import { DialogCard } from "@/components/DialogCard"
 import { HeaderIcon } from "@/components/Header"
-import { Icon } from "@/components/Icon"
+import { Icon, PressableIcon } from "@/components/Icon"
 import { SectionHeader, TrailingNumber } from "@/components/NumberLane"
 import { Text } from "@/components/Text"
 import { TextAction } from "@/components/TextAction"
@@ -664,7 +664,17 @@ export function CardsCollection({
           onClose={() => setDialog(undefined)}
           backdropAccessibilityLabel={translate("common:close")}
         >
-          <Text preset="subheading" tx="decks:collection.importTitle" />
+          <View style={$dialogHeader}>
+            <Text preset="subheading" tx="decks:collection.importTitle" />
+            <PressableIcon
+              testID="collection-import-close"
+              icon="x"
+              size={24}
+              accessibilityRole="button"
+              accessibilityLabel={translate("common:close")}
+              onPress={() => setDialog(undefined)}
+            />
+          </View>
           <TextField
             testID="collection-import-input"
             value={importText}
@@ -840,6 +850,11 @@ const $summary: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   gap: spacing.xs,
   minHeight: 44,
 })
+const $dialogHeader: ViewStyle = {
+  flexDirection: "row",
+  alignItems: "center",
+  justifyContent: "space-between",
+}
 const $placesHeader: ThemedStyle<ViewStyle> = ({ spacing }) => ({ marginTop: spacing.md })
 const $placeRow: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
   minHeight: 52,
