@@ -27,7 +27,7 @@ import { recapReceipt } from "./recapReceipt"
 export type FinishedGameAction = { tx: TxKeyPath; testID: string; onPress: () => void }
 
 const CARD_MAX_WIDTH = 360
-const SEAT_CARD_HEIGHT = 76
+const SEAT_CARD_HEIGHT = 96
 // why: Material 3 draws a 48dp drag handle above the sheet's content, and iOS a smaller one, so the budget leaves room for the larger.
 const DRAG_HANDLE = 48
 
@@ -62,7 +62,7 @@ export function FinishedGameSheet({
   const [cardWidth, setCardWidth] = useState(0)
   const { height, fontScale } = useWindowDimensions()
   const { bottom } = useSafeAreaInsets()
-  const [fixed, setFixed] = useState({ header: 0, extras: 0, actions: 0, ask: 0 })
+  const [fixed, setFixed] = useState({ header: 0, extras: 0, actions: 0, ask: 0, seatRow: 0 })
   const measure = (part: keyof typeof fixed) => (event: LayoutChangeEvent) => {
     const partHeight = event.nativeEvent.layout.height
     setFixed((current) =>
@@ -71,7 +71,7 @@ export function FinishedGameSheet({
   }
   // why: past half the screen a fitted sheet opens partway up (iOS medium, Android half expanded), which cuts off the actions, so the seats scroll instead; one row always shows, where landscape leaves no room.
   const seatsMaxHeight = Math.max(
-    SEAT_CARD_HEIGHT,
+    fixed.seatRow || SEAT_CARD_HEIGHT,
     height / 2 -
       fixed.header -
       fixed.extras -
@@ -154,7 +154,7 @@ export function FinishedGameSheet({
             ) : null}
           </View>
         ) : (
-          <SeatGrid model={model} fontScale={fontScale} />
+          <SeatGrid model={model} fontScale={fontScale} onFirstRowLayout={measure("seatRow")} />
         )}
       </ScrollView>
       {children ? <View onLayout={measure("extras")}>{children}</View> : null}
@@ -204,7 +204,24 @@ function seatCardTint(color: string, won: boolean, isDark: boolean) {
   return /^#[0-9a-fA-F]{6}$/.test(color) ? `${color}${alpha}` : undefined
 }
 
-function SeatGrid({ model, fontScale }: { model: GameSummaryModel; fontScale: number }) {
+function seatCardTextColor(color: string, isDark: boolean) {
+  if (!isDark || !/^#[0-9a-fA-F]{6}$/.test(color)) return color
+  const lift = (channel: number) => Math.round(channel + (255 - channel) * 0.45)
+  const r = lift(parseInt(color.slice(1, 3), 16))
+  const g = lift(parseInt(color.slice(3, 5), 16))
+  const b = lift(parseInt(color.slice(5, 7), 16))
+  return `#${[r, g, b].map((c) => c.toString(16).padStart(2, "0")).join("")}`
+}
+
+function SeatGrid({
+  model,
+  fontScale,
+  onFirstRowLayout,
+}: {
+  model: GameSummaryModel
+  fontScale: number
+  onFirstRowLayout: (event: LayoutChangeEvent) => void
+}) {
   const { themed } = useAppTheme()
   const players = standings(model)
   const columns = seatGridColumns(players.length, fontScale)
@@ -215,7 +232,12 @@ function SeatGrid({ model, fontScale }: { model: GameSummaryModel; fontScale: nu
   return (
     <View role="list" style={themed($seatGrid)}>
       {rows.map((row, rowIndex) => (
-        <View key={row[0].id} testID="finished-game-seat-row" style={themed($seatRow)}>
+        <View
+          key={row[0].id}
+          testID="finished-game-seat-row"
+          style={themed($seatRow)}
+          onLayout={rowIndex === 0 ? onFirstRowLayout : undefined}
+        >
           {row.map((player) => (
             <SeatCard key={player.id} model={model} player={player} />
           ))}
@@ -236,6 +258,7 @@ function SeatCard({ model, player }: { model: GameSummaryModel; player: SummaryP
   const detail = recapDetail(model, player)
   const life = formatNumber(player.life)
   const tint = seatCardTint(player.color, won, theme.isDark)
+  const textColor = seatCardTextColor(player.color, theme.isDark)
   return (
     <View
       testID={`finished-game-seat-${player.id}`}
@@ -248,7 +271,7 @@ function SeatCard({ model, player }: { model: GameSummaryModel; player: SummaryP
         size="xs"
         weight="semiBold"
         numberOfLines={1}
-        style={{ color: player.color }}
+        style={{ color: textColor }}
         text={player.name}
       />
       {model.logged ? null : (
@@ -257,7 +280,7 @@ function SeatCard({ model, player }: { model: GameSummaryModel; player: SummaryP
           weight="bold"
           numberOfLines={1}
           adjustsFontSizeToFit
-          style={[$life, { color: player.color }]}
+          style={[$life, { color: textColor }]}
           text={life}
         />
       )}
