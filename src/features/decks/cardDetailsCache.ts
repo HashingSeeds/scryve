@@ -351,36 +351,41 @@ export async function fetchCardDetails(
     if (!retry || settled.every((result) => result.status === "fulfilled")) return found
     return [...found, ...(await fetchCardDetails(client, game, cards, store, false))]
   }
-  /** why: detailsBatch skips rows cached before Pauper Commander shipped, so one byId lookup per stale card refetches them and unblocks PDH deck checks; the server row heals with it. Fresh cards keep their lazy load. */
-  const healMissing = async (found: DetailBatch) => {
-    const served = new Set(found.map((entry) => entry.key))
-    const missing = lookups.filter((item) => {
-      if (!item.scryfallId || served.has(item.key)) return false
-      const entry = cached[item.key]
-      return entry !== undefined && staleCardDetails(game, entry)
-    })
-    if (!missing.length) return found
-    const settled = await Promise.allSettled(
-      missing.map(async (item) => ({
-        key: item.key,
-        details: await client.action(api.cards.byId, { scryfallId: item.scryfallId! }),
-      })),
+  /** why: rows cached before Pauper Commander shipped lack its legality, so one paced byId per stale batch result heals the device entry and the server row; fresh cards keep their lazy load. */
+  const healStale = async (found: DetailBatch) => {
+    const lookupByKey = new Map(lookups.map((item) => [item.key, item]))
+    const stale = found.filter(
+      (entry) => staleCardDetails(game, entry.details) && lookupByKey.get(entry.key)?.scryfallId,
     )
-    const healed = settled.flatMap((result) =>
-      result.status === "fulfilled" ? [result.value] : [],
-    )
+    const healed: DetailBatch = []
+    for (const entry of stale) {
+      try {
+        const details = await client.action(api.cards.byId, {
+          scryfallId: lookupByKey.get(entry.key)!.scryfallId!,
+        })
+        healed.push({ key: entry.key, details })
+      } catch (error) {
+        // why: the lookup allowance bounds the repair burst, and the next fetch retries the rest, so stop at the first refusal.
+        if (healed.length) break
+        throw error
+      }
+    }
     if (healed.length)
       saveCardDetails(Object.fromEntries(healed.map((entry) => [entry.key, entry.details])), store)
     return [...found, ...healed]
   }
   if (items.length === 0) return await retryFailed([])
-  const request = client.query(api.cards.detailsBatch, { game, items }).then((found) => {
-    saveCardDetails(Object.fromEntries(found.map((entry) => [entry.key, entry.details])), store)
-    return found
-  })
+  // why: the shared promise includes the repairs, so callers waiting on it see healed details too.
+  const request = client
+    .query(api.cards.detailsBatch, { game, items })
+    .then((found) => {
+      saveCardDetails(Object.fromEntries(found.map((entry) => [entry.key, entry.details])), store)
+      return found
+    })
+    .then((found) => healStale(found))
   for (const item of items) inFlight.set(item.key, request)
   try {
-    return await retryFailed(await healMissing(await request))
+    return await retryFailed(await request)
   } finally {
     for (const item of items) if (inFlight.get(item.key) === request) inFlight.delete(item.key)
   }

@@ -193,9 +193,12 @@ describe("card provider caching and health", () => {
         keywords: [],
       }),
     )
+    // why: detailsBatch keeps serving rows to older installed clients; the client detects the missing field and repairs through byId.
     expect(
       await t.query(api.cards.detailsBatch, { game: "mtg", items: [{ key: id, scryfallId: id }] }),
-    ).toEqual([])
+    ).toEqual([
+      { key: id, details: expect.not.objectContaining({ pauperCommanderLegality: "banned" }) },
+    ])
     await expect(t.action(api.cards.byId, { scryfallId: id })).resolves.toMatchObject({
       pauperCommanderLegality: "banned",
     })
