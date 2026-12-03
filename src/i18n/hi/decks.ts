@@ -653,6 +653,7 @@ export default {
     resetPrintings: "रीसेट",
     resetPrintingsHint: "डेक में जो प्रिंटिंग हैं, उन पर वापस जाता है",
     choosePrinting: "इस ऑर्डर के लिए प्रिंटिंग चुनें",
+    includeSideboard: "साइडबोर्ड शामिल करें",
     open_one: "{{store}} खोलें, {{count}} कार्ड के साथ",
     open_other: "{{store}} खोलें, {{count}} कार्ड के साथ",
     openPartial: "{{total}} में से {{count}} कार्ड के साथ {{store}} खोलें",

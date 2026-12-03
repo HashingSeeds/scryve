@@ -701,6 +701,7 @@ export default {
     resetPrintings: "Restablecer",
     resetPrintingsHint: "Vuelve a las ediciones del mazo",
     choosePrinting: "Elige la edición para este pedido",
+    includeSideboard: "Incluir sideboard",
     open_one: "Abrir {{store}} con {{count}} carta",
     open_many: "Abrir {{store}} con {{count}} de cartas",
     open_other: "Abrir {{store}} con {{count}} cartas",

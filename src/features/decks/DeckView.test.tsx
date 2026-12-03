@@ -2,6 +2,8 @@ import type { ComponentProps } from "react"
 import { act, fireEvent, render } from "@testing-library/react-native"
 
 import { Text } from "@/components/Text"
+import { catalogDb } from "@/storage/catalogDb"
+import { localCardDb } from "@/storage/localDb"
 import { ThemeProvider } from "@/theme/context"
 
 import { useDeckSearchHost } from "./deckSearchHost"
@@ -308,4 +310,82 @@ it("offers Add to collection from the ownership bar even before catalog prices l
   fireEvent(view.getByTestId("deck-built-switch"), "valueChange", true)
   fireEvent.press(view.getByTestId("deck-pull-add-missing"))
   expect(onAddToCollection).toHaveBeenCalledWith("saved")
+})
+
+it("excludes Commander sideboard cards from ownership and Buy missing by default, with a toggle to include them", () => {
+  localCardDb.clearAll()
+  catalogDb.clearAll()
+  catalogDb.replacePrintings(
+    "mtg",
+    [
+      {
+        game: "mtg",
+        printingId: "sol-cmm",
+        cardId: "ora-sol",
+        name: "Sol Ring",
+        nameNormalized: "sol ring",
+        setCode: "cmm",
+        collectorNumber: "410",
+        tcgplayerId: 101,
+        finishes: ["nonfoil"],
+      },
+      {
+        game: "mtg",
+        printingId: "rhystic-woe",
+        cardId: "ora-rhystic",
+        name: "Rhystic Study",
+        nameNormalized: "rhystic study",
+        setCode: "woe",
+        collectorNumber: "1",
+        tcgplayerId: 102,
+        finishes: ["nonfoil"],
+      },
+    ],
+    "v1",
+  )
+  catalogDb.replacePrices("mtg", [
+    {
+      game: "mtg",
+      printingId: "sol-cmm",
+      finish: "nonfoil",
+      source: "tcgplayer",
+      currency: "USD",
+      retailCents: 200,
+      updatedAt: "2026-11-28T00:00:00Z",
+    },
+    {
+      game: "mtg",
+      printingId: "rhystic-woe",
+      finish: "nonfoil",
+      source: "tcgplayer",
+      currency: "USD",
+      retailCents: 4000,
+      updatedAt: "2026-11-28T00:00:00Z",
+    },
+  ])
+  const sol = { name: "Sol Ring", quantity: 1, oracleId: "ora-sol", scryfallId: "sol-cmm" }
+  const considering = {
+    name: "Rhystic Study",
+    quantity: 1,
+    oracleId: "ora-rhystic",
+    scryfallId: "rhystic-woe",
+    section: "sideboard",
+  }
+
+  const commander = renderDeckView({ format: "commander", cards: [sol, considering] })
+  expect(commander.getByText("Owned 0 of 1")).toBeTruthy()
+  expect(commander.getByText("1 missing · $2.00")).toBeTruthy()
+
+  fireEvent.press(commander.getByTestId("deck-buy-missing"))
+  expect(commander.getByText("Open TCGplayer with 1 card")).toBeTruthy()
+  fireEvent(commander.getByTestId("store-checkout-include-sideboard"), "valueChange", true)
+  expect(commander.getByText("Owned 0 of 2")).toBeTruthy()
+  expect(commander.getByText("2 missing · $42.00")).toBeTruthy()
+  expect(commander.getByText("Open TCGplayer with 2 cards")).toBeTruthy()
+
+  const modern = renderDeckView({ format: "modern", cards: [sol, considering] })
+  expect(modern.getByText("Owned 0 of 2")).toBeTruthy()
+  expect(modern.getByText("2 missing · $42.00")).toBeTruthy()
+  fireEvent.press(modern.getByTestId("deck-buy-missing"))
+  expect(modern.queryByTestId("store-checkout-include-sideboard")).toBeNull()
 })

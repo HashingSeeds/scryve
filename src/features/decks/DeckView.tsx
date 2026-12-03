@@ -42,7 +42,7 @@ import { cardCountLabel } from "./deckCopy"
 import { isCommanderPick, moveTarget, sideboardSection } from "./deckDraft"
 import { DeckIssues, useDeckIssues } from "./DeckIssues"
 import { useHostDeckSearch, type DeckSearchHost } from "./deckSearchHost"
-import { tracksResults } from "../../../convex/lib/systems"
+import { identitySection, tracksResults } from "../../../convex/lib/systems"
 
 export type DeckMode = "play" | "build"
 
@@ -159,6 +159,7 @@ export function DeckView({
   const [choosingCommander, setChoosingCommander] = useState(false)
   const [analysisOpen, setAnalysisOpen] = useState(false)
   const [checkoutOpen, setCheckoutOpen] = useState(false)
+  const [includeSideboard, setIncludeSideboard] = useState(false)
   const [printingPicks, setPrintingPicks] = useState<StorePicks>(NO_STORE_PICKS)
   const [discarding, setDiscarding] = useState(false)
   if (discarding && changes === 0) setDiscarding(false)
@@ -186,15 +187,27 @@ export function DeckView({
     })
   }
   const shownCards = building ? cards : savedCards
+  const side = sideboardSection({ game, format })
+  const sideCount = totalQuantity(shownCards.filter((card) => cardSection(card) === side?.id))
+  const mainCount = totalQuantity(shownCards) - sideCount
+  const commanderSideboard = identitySection(game, format)?.id === "commander"
+  const ownershipCards = useMemo(
+    () =>
+      commanderSideboard && !includeSideboard
+        ? shownCards.filter((card) => cardSection(card) !== side?.id)
+        : shownCards,
+    [commanderSideboard, includeSideboard, shownCards, side?.id],
+  )
   const collectionRevision = useCollectionRevision()
-  const showOwnership = prereleaseBuild() && building && !cardsUnavailable && shownCards.length > 0
+  const showOwnership =
+    prereleaseBuild() && building && !cardsUnavailable && ownershipCards.length > 0
   const catalogSync = useCatalogSync(game, showOwnership)
   const ownership = useMemo(() => {
     void collectionRevision
     void catalogSync.version
     if (!showOwnership) return undefined
-    return computeDeckOwnership(game, shownCards)
-  }, [catalogSync.version, collectionRevision, game, showOwnership, shownCards])
+    return computeDeckOwnership(game, ownershipCards)
+  }, [catalogSync.version, collectionRevision, game, ownershipCards, showOwnership])
   const catalogReady = useMemo(() => {
     void catalogSync.version
     return showOwnership && catalogDb.hasPrintings(game) && catalogDb.hasPrices(game)
@@ -210,9 +223,6 @@ export function DeckView({
     [game, ownership, preferredStore, printingPicks],
   )
   const issues = useDeckIssues(game, format, shownCards)
-  const side = sideboardSection({ game, format })
-  const sideCount = totalQuantity(shownCards.filter((card) => cardSection(card) === side?.id))
-  const mainCount = totalQuantity(shownCards) - sideCount
   const sectionLabel = (id: string) => deckSections.find((section) => section.id === id)?.label
   const cardsMessage = !building ? null : cardsUnavailable ? (
     <Text
@@ -544,6 +554,10 @@ export function DeckView({
           items={ownership.items}
           picks={printingPicks}
           onPicksChange={setPrintingPicks}
+          includeSideboard={commanderSideboard && sideCount > 0 ? includeSideboard : undefined}
+          onIncludeSideboardChange={
+            commanderSideboard && sideCount > 0 ? setIncludeSideboard : undefined
+          }
           onOpenCard={onFocus}
           onClose={() => setCheckoutOpen(false)}
         />

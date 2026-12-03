@@ -8,6 +8,7 @@ import { Sheet } from "@/components/Sheet"
 import { $sheetScroll, $sheetScrollContent } from "@/components/sheetStyles"
 import { Text } from "@/components/Text"
 import { TextAction } from "@/components/TextAction"
+import { Switch } from "@/components/Toggle/Switch"
 import type { DeckCard } from "@/features/decks/deckCards"
 import {
   formatCopies,
@@ -228,6 +229,8 @@ export function StoreCheckoutSheet({
   items,
   picks,
   onPicksChange,
+  includeSideboard,
+  onIncludeSideboardChange,
   onOpenCard,
   onClose,
 }: {
@@ -237,6 +240,8 @@ export function StoreCheckoutSheet({
   picks: StorePicks
   // why: takes an update, so a cart launch that resolves late clears its own store's picks without undoing picks made since.
   onPicksChange: (update: (picks: StorePicks) => StorePicks) => void
+  includeSideboard?: boolean
+  onIncludeSideboardChange?: (include: boolean) => void
   onOpenCard: (card: DeckCard) => void
   onClose: () => void
 }) {
@@ -405,6 +410,29 @@ export function StoreCheckoutSheet({
                 />
               </TouchableOpacity>
             ) : null}
+          </View>
+          {onIncludeSideboardChange ? (
+            <View style={themed($toggleRow)}>
+              <Text size="sm" style={$name} tx="decks:checkout.includeSideboard" />
+              <Switch
+                testID="store-checkout-include-sideboard"
+                accessibilityLabel={translate("decks:checkout.includeSideboard")}
+                value={Boolean(includeSideboard)}
+                onValueChange={onIncludeSideboardChange}
+              />
+            </View>
+          ) : null}
+          <View style={themed($stores)}>
+            {plans.map((candidate) => (
+              <ChoiceButton
+                key={candidate.store}
+                testID={`store-checkout-${candidate.store}`}
+                text={STORES[candidate.store]}
+                detail={totalText(candidate)}
+                selected={candidate.store === store}
+                onPress={() => setStore(candidate.store)}
+              />
+            ))}
           </View>
 
           {plans.length > 1 ? (
@@ -1076,6 +1104,11 @@ const $neutralBadge: ThemedStyle<ViewStyle> = ({ colors }) => ({
 })
 const $warnBadge: ThemedStyle<ViewStyle> = ({ colors }) => ({
   backgroundColor: colors.warningBackground,
+})
+const $toggleRow: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  flexDirection: "row",
+  alignItems: "center",
+  gap: spacing.sm,
 })
 const $stores: ThemedStyle<ViewStyle> = ({ spacing }) => ({ gap: spacing.xs })
 const $storeCard: ThemedStyle<ViewStyle> = ({ colors, radius, spacing }) => ({

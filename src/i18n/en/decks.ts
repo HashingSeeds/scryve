@@ -879,6 +879,8 @@ const decks = {
     resetPrintingsHint: "Goes back to the printings in the deck",
     // Accessibility hint on a card in the list: opens its printings to pick one for this order only.
     choosePrinting: "Choose the printing for this order",
+    // Toggle in Buy missing for Commander decks: includes sideboard cards in the order and total.
+    includeSideboard: "Include sideboard",
     open_one: "Open {{store}} with {{count}} card",
     open_other: "Open {{store}} with {{count}} cards",
     // Primary button when the selected store cannot include every known missing card, e.g. "Open Card Kingdom with 8 of 9 cards".
