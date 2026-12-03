@@ -224,6 +224,7 @@ export function CardImage({
         accessibilityLabel={accessibilityLabel}
         source={imageUrl}
         placeholder={active ? undefined : placeholder}
+        placeholderContentFit="contain"
         style={[style, corners]}
         onLayout={onLayout}
         contentFit="contain"

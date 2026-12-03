@@ -1,5 +1,10 @@
 import { cardNameIndex } from "./cardNameMatch"
-import { localMagicSearch, type MagicSearch, parseMagicCards } from "./localMagicSearch"
+import {
+  localMagicSearch,
+  type MagicSearch,
+  oracleExcerpt,
+  parseMagicCards,
+} from "./localMagicSearch"
 import { compareCardNames, magicTextIndex } from "../../../convex/lib/magicDataset"
 
 const card = (name: string, fields: Record<string, unknown> = {}) => ({
@@ -362,4 +367,19 @@ test("a Commander-banned card is not counted as most played among text matches",
   expect(
     searchText("draw a card", magicTextIndex(cards), cards)?.text.map((match) => match.card.name),
   ).toEqual(["Mind Stone", "Library of Alexandria"])
+})
+
+test("oracleExcerpt preserves symbols, punctuation, and capitalization from oracle text", () => {
+  expect(
+    oracleExcerpt(
+      "Put a +1/+1 counter on target creature. {2}{G}{G}{G}: Elf creatures you control get +3/+3 and gain trample until end of turn.",
+      "1 1 counter",
+    ),
+  ).toBe("Put a +1/+1 counter on target creature. {2}{G}{G}{G}: Elf creatures…")
+  expect(
+    oracleExcerpt(
+      "{2}{G}{G}{G}: Elf creatures you control get +3/+3 until end of turn.",
+      "elf creatures",
+    ),
+  ).toBe("{2}{G}{G}{G}: Elf creatures you control get +3/+3 until end of turn.")
 })

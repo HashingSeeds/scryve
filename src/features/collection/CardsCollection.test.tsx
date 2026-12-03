@@ -150,6 +150,9 @@ it("makes a place, imports into it, and keeps its cards in Unsorted when it is d
   )
   act(() => fireEvent.press(view.getByTestId("collection-import-submit")))
   expect(listCollectionEntries({ binderId: binder.id })).toHaveLength(1)
+  expect(view.getByTestId("collection-import-close")).toBeTruthy()
+  fireEvent.press(view.getByTestId("collection-import-close"))
+  expect(view.queryByTestId("collection-import-input")).toBeNull()
   expect(view.getByText("CMM · #410 · $5.00")).toBeTruthy()
   expect(view.getByTestId("collection-summary").props.children).toMatch(/^2 cards · \$5\.00/)
 
