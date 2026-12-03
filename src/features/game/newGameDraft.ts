@@ -76,7 +76,6 @@ export const SETTING_KINDS = {
   modes: "nextGame",
   match: "nextGame",
   clock: "nextGame",
-  lifeStep: "nextGame",
   layout: "board",
   turns: "preference",
   firstPlayer: "beforePlay",
@@ -88,7 +87,6 @@ export interface GameDraft {
   system: PlaySystemId | undefined
   format: string | undefined
   startingLife: number
-  lifeStep: number
   playerCount: number
   chosenLayout: PlayerGridLayoutVariant | undefined
   names: readonly string[]
@@ -111,7 +109,6 @@ export interface GameDraft {
 
 type SettableField =
   | "startingLife"
-  | "lifeStep"
   | "chosenLayout"
   | "modeChoices"
   | "appearances"
@@ -172,7 +169,6 @@ export function initialGameDraft({
     system,
     format: seed?.format ?? (system ? playSystemFormat(system, defaults.defaultFormat) : undefined),
     startingLife: seed?.startingLife ?? defaults.defaultStartingLife,
-    lifeStep: seed?.lifeStep ?? playSystemRules(system).counter.tapStep,
     playerCount: lobby?.playerCount ?? seedGame?.players.length ?? defaults.defaultPlayerCount,
     chosenLayout: lobby?.layout ?? seedGame?.layout,
     names: Array.from({ length: MAX_PLAYERS }, (_, index) => seedGame?.players[index]?.name ?? ""),
@@ -285,7 +281,6 @@ function chooseGameType(draft: GameDraft, type: GameType, confirmedFree: boolean
       : type.variant === "twoHeadedGiant"
         ? defaultTeamLife(type.format)
         : defaultStartingLife(type.system, type.format, nextCount),
-    lifeStep: systemChanged ? playSystemRules(type.system).counter.tapStep : draft.lifeStep,
     ...(systemChanged || type.format !== format ? { format: type.format, deck: undefined } : {}),
     treacheryChosen: nextTreachery,
     archenemyChosen: type.variant === "archenemy",
@@ -346,7 +341,8 @@ export function gameDraftReducer(draft: GameDraft, action: GameDraftAction): Gam
 }
 
 export function deriveGameSetup(draft: GameDraft, { connected }: { connected: boolean }) {
-  const { system, format, playerCount, lifeStep } = draft
+  const { system, format, playerCount } = draft
+  const lifeStep = playSystemRules(system).counter.tapStep
   const definition = systemDefinition(system)
   const teamPlay = teamPlayOf(draft)
   const teams = teamsOf(draft, teamPlay)

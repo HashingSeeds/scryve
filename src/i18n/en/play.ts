@@ -148,9 +148,6 @@ const play = {
     clockCountdown: "Countdown",
     clockStopwatch: "Stopwatch",
     minutesLeft: "Minutes left",
-    // Label next to the starting value: how much one tap changes it (1, 5 or 10).
-    // How much one tap on a seat changes its life total.
-    changeBy: "Per tap",
     layout: "Layout",
     // hi: Appearance is the player's color and mark: “{{name}} का रंग और निशान बदलें”.
     changeAppearance: "Change appearance for {{name}}",

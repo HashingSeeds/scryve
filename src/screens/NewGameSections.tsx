@@ -36,7 +36,7 @@ import { ROUND_CLOCK_MINUTES } from "@/features/game/roundClock"
 import { TurnsChoice } from "@/features/game/TurnsChoice"
 import { ModeSetupFields, type ModeChoices } from "@/features/modes/ModeSetupFields"
 import { deckChoiceId, type DeckChoice, type SelectedDeck } from "@/features/stats/deckChoices"
-import { formatList, formatNumber, joinParts } from "@/i18n/format"
+import { formatList, joinParts } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
 import type { ThemedStyle } from "@/theme/types"
@@ -50,7 +50,6 @@ import { isTreacheryPlayerCount } from "../../convex/lib/treachery"
 
 const PLAYER_COUNTS = [2, 3, 4, 5, 6]
 const MORE_PLAYER_COUNTS = [7, 8, 9, 10]
-const LIFE_STEP_OPTIONS = [1, 5, 10, 50, 100, 500, 1000] as const
 
 type MulligansChoice = ComponentProps<typeof FreeMulligansChoice>
 
@@ -476,25 +475,6 @@ export function SetupOptionsFields({
           </View>
         </Row>
       ) : null}
-
-      <Row setting="lifeStep">
-        <View style={themed($section)}>
-          <SelectField
-            testID="life-step"
-            label={translate("play:newGame.changeBy")}
-            field="changeBy"
-            value={String(draft.lifeStep)}
-            options={LIFE_STEP_OPTIONS.map((step) => ({
-              id: String(step),
-              label: formatNumber(step),
-            }))}
-            onSelect={(value) => {
-              const next = LIFE_STEP_OPTIONS.find((step) => String(step) === value)
-              if (next) set({ lifeStep: next }, "lifeStep")
-            }}
-          />
-        </View>
-      </Row>
 
       <Row setting="layout">
         <View style={themed($section)}>

@@ -247,7 +247,6 @@ export interface PlayerGridProps {
       touchRotation?: number
     }
   system?: PlaySystemId
-  lifeStep?: number
   layoutVariant?: PlayerGridLayoutVariant
   seatOrder?: SeatOrder
   disabled?: boolean
@@ -280,7 +279,6 @@ export function PlayerGrid({
   players,
   boardOrientation,
   system,
-  lifeStep,
   layoutVariant = "auto",
   seatOrder,
   disabled,
@@ -597,7 +595,6 @@ export function PlayerGrid({
         menuEdgeCenter={place.menuEdgeCenter}
         lifeFontSizeFor={place.lifeFontSizeFor ?? lifeFontSizeFor}
         system={system}
-        lifeStep={lifeStep}
         disabled={disabled || playerDisabled}
         ownership={ownership}
         staleSince={staleSince}

@@ -159,7 +159,6 @@ const NEW_GAME_FIELDS = [
   "system",
   "format",
   "startingLife",
-  "lifeStep",
   "playerCount",
   "layout",
   "treacheryChosen",

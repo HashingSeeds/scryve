@@ -123,7 +123,6 @@ export default {
     clockCountdown: "عد تنازلي",
     clockStopwatch: "ساعة إيقاف",
     minutesLeft: "الدقائق المتبقية",
-    changeBy: "لكل ضغطة",
     layout: "التخطيط",
     changeAppearance: "تغيير المظهر للاعب {{name}}",
     nameForPlayer: "اسم اللاعب {{seat}}",
