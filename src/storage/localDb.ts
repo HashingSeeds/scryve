@@ -2,21 +2,211 @@ import { openDatabaseSync, type SQLiteDatabase } from "expo-sqlite"
 
 import { onStorageClear } from "@/utils/storage"
 
-import type {
-  BinderKind,
-  CardDetailUpsert,
-  LocalCardDb,
-  StoredBinder,
-  StoredCardDetailRow,
-  StoredCollectionEntry,
-  StoredGuestDeckRow,
+import {
+  LEGACY_COLLECTION_SCOPE,
+  LOCAL_COLLECTION_SCOPE,
+  type BinderKind,
+  type CardDetailUpsert,
+  type LocalCardDb,
+  type StoredBinder,
+  type StoredCardDetailRow,
+  type StoredCollectionEntry,
+  type StoredGuestDeckRow,
 } from "./localDbTypes"
+import { syncRecordFits } from "../../convex/lib/syncLimits"
 
 const DATABASE_NAME = "scryve-cards.db"
-const SCHEMA_VERSION = 3
+const SCHEMA_VERSION = 4
+const SYNC_ACTIVE_KEY = "scryve.collectionSync.v1.active"
+const SYNC_STATE_PREFIX = "scryve.collectionSync.v1.state."
+const SYNC_OUTBOX_PREFIX = "scryve.collectionSync.v1.outbox."
+const SYNC_KEPT_PREFIX = "scryve.collectionSync.v1.kept."
 
 let cachedDb: SQLiteDatabase | undefined
 let detailsRevision = 0
+
+function insertBinderRow(db: SQLiteDatabase, ownerScope: string, binder: StoredBinder) {
+  db.runSync(
+    `INSERT OR REPLACE INTO binders (
+      owner_scope, id, kind, name, game, default_set_code, created_at, updated_at, archived_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      ownerScope,
+      binder.id,
+      binder.kind,
+      binder.name,
+      binder.game ?? null,
+      binder.defaultSetCode ?? null,
+      binder.createdAt,
+      binder.updatedAt,
+      binder.archivedAt ?? null,
+    ],
+  )
+}
+
+function insertCollectionEntryRow(
+  db: SQLiteDatabase,
+  ownerScope: string,
+  entry: StoredCollectionEntry,
+) {
+  db.runSync(
+    `INSERT OR REPLACE INTO collection_entries (
+      owner_scope, id, game, card_id, printing_id, name, set_code, collector_number,
+      finish, condition, language, edition, quantity, binder_id,
+      acquired_cents, notes, image_url, small_image_url, created_at, updated_at, deleted_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      ownerScope,
+      entry.id,
+      entry.game,
+      entry.cardId,
+      entry.printingId,
+      entry.name,
+      entry.setCode,
+      entry.collectorNumber,
+      entry.finish,
+      entry.condition,
+      entry.language,
+      entry.edition ?? null,
+      entry.quantity,
+      entry.binderId ?? null,
+      entry.acquiredCents ?? null,
+      entry.notes ?? null,
+      entry.imageUrl ?? null,
+      entry.smallImageUrl ?? null,
+      entry.createdAt,
+      entry.updatedAt,
+      entry.deletedAt ?? null,
+    ],
+  )
+}
+
+interface LegacySyncInfo {
+  activeScope: string | undefined
+  stateScopes: { scope: string; uploaded: boolean }[]
+  keptBinders: Set<string>
+  keptEntries: Set<string>
+}
+
+function readLegacySyncInfo(db: SQLiteDatabase): LegacySyncInfo {
+  const activeRow = db.getFirstSync<{ value: string }>(
+    "SELECT value FROM kv_entries WHERE key = ?",
+    [SYNC_ACTIVE_KEY],
+  )
+  const activeScope = activeRow?.value || undefined
+  const stateRows = db.getAllSync<{ key: string; value: string }>(
+    "SELECT key, value FROM kv_entries WHERE substr(key, 1, ?) = ?",
+    [SYNC_STATE_PREFIX.length, SYNC_STATE_PREFIX],
+  )
+  const stateScopes: { scope: string; uploaded: boolean }[] = []
+  for (const row of stateRows) {
+    const scope = row.key.slice(SYNC_STATE_PREFIX.length)
+    if (!scope) continue
+    let uploaded = false
+    try {
+      uploaded = Boolean((JSON.parse(row.value) as { uploaded?: unknown }).uploaded)
+    } catch {}
+    stateScopes.push({ scope, uploaded })
+  }
+  const keptRows = db.getAllSync<{ key: string }>(
+    "SELECT key FROM kv_entries WHERE substr(key, 1, ?) = ?",
+    [SYNC_KEPT_PREFIX.length, SYNC_KEPT_PREFIX],
+  )
+  const keptBinders = new Set<string>()
+  const keptEntries = new Set<string>()
+  for (const { key } of keptRows) {
+    const suffix = key.slice(SYNC_KEPT_PREFIX.length)
+    if (suffix.startsWith("binder:")) keptBinders.add(suffix.slice("binder:".length))
+    else if (suffix.startsWith("collectionEntry:"))
+      keptEntries.add(suffix.slice("collectionEntry:".length))
+  }
+  return { activeScope, stateScopes, keptBinders, keptEntries }
+}
+
+// why: accounts that synced on v3 shared one table; resetting affected cursors makes each account re-pull only its own server rows into its scope, while hydrating its outbox keeps offline edits.
+function rebuildSyncedScopesFromOutbox(db: SQLiteDatabase, scopes: readonly string[]) {
+  const now = Date.now()
+  for (const scope of scopes) {
+    db.runSync("INSERT OR REPLACE INTO kv_entries (key, value, updated_at) VALUES (?, ?, ?)", [
+      `${SYNC_STATE_PREFIX}${scope}`,
+      JSON.stringify({ cursor: 0, uploaded: true }),
+      now,
+    ])
+    const prefix = `${SYNC_OUTBOX_PREFIX}${scope}/`
+    const outboxRows = db.getAllSync<{ value: string }>(
+      "SELECT value FROM kv_entries WHERE substr(key, 1, ?) = ?",
+      [prefix.length, prefix],
+    )
+    for (const { value } of outboxRows) {
+      try {
+        const record = JSON.parse(value) as
+          | ({ type: "collectionEntry" } & StoredCollectionEntry)
+          | ({ type: "binder"; deletedAt?: number } & StoredBinder)
+        if (record.type === "collectionEntry") {
+          const { type: _type, ...entry } = record
+          insertCollectionEntryRow(db, scope, entry)
+        } else if (record.type === "binder" && record.deletedAt === undefined) {
+          const { type: _type, deletedAt: _deletedAt, ...binder } = record
+          insertBinderRow(db, scope, binder)
+        }
+      } catch {}
+    }
+  }
+}
+
+function createScopedBindersTable(db: SQLiteDatabase) {
+  db.execSync(`
+    CREATE TABLE IF NOT EXISTS binders (
+      owner_scope TEXT NOT NULL DEFAULT '${LOCAL_COLLECTION_SCOPE}',
+      id TEXT NOT NULL,
+      kind TEXT NOT NULL,
+      name TEXT NOT NULL,
+      game TEXT,
+      default_set_code TEXT,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL,
+      archived_at INTEGER,
+      PRIMARY KEY (owner_scope, id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_binders_scope_kind_updated
+      ON binders (owner_scope, kind, updated_at DESC);
+  `)
+}
+
+function createScopedCollectionEntriesTable(db: SQLiteDatabase) {
+  db.execSync(`
+    CREATE TABLE IF NOT EXISTS collection_entries (
+      owner_scope TEXT NOT NULL DEFAULT '${LOCAL_COLLECTION_SCOPE}',
+      id TEXT NOT NULL,
+      game TEXT NOT NULL,
+      card_id TEXT NOT NULL,
+      printing_id TEXT NOT NULL,
+      name TEXT NOT NULL,
+      set_code TEXT NOT NULL,
+      collector_number TEXT NOT NULL,
+      finish TEXT NOT NULL,
+      condition TEXT NOT NULL,
+      language TEXT NOT NULL,
+      edition TEXT,
+      quantity INTEGER NOT NULL,
+      binder_id TEXT,
+      acquired_cents INTEGER,
+      notes TEXT,
+      image_url TEXT,
+      small_image_url TEXT,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL,
+      deleted_at INTEGER,
+      PRIMARY KEY (owner_scope, id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_collection_scope_game_card
+      ON collection_entries (owner_scope, game, card_id);
+    CREATE INDEX IF NOT EXISTS idx_collection_scope_binder
+      ON collection_entries (owner_scope, binder_id, updated_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_collection_scope_printing
+      ON collection_entries (owner_scope, game, printing_id, finish, condition, language, binder_id);
+  `)
+}
 
 function openNativeDb(): SQLiteDatabase {
   if (cachedDb) return cachedDb
@@ -49,49 +239,94 @@ function openNativeDb(): SQLiteDatabase {
         );
         CREATE INDEX IF NOT EXISTS idx_card_details_accessed_at
           ON card_details (accessed_at DESC);
-        CREATE TABLE IF NOT EXISTS binders (
-          id TEXT PRIMARY KEY NOT NULL,
-          kind TEXT NOT NULL,
-          name TEXT NOT NULL,
-          game TEXT,
-          default_set_code TEXT,
-          created_at INTEGER NOT NULL,
-          updated_at INTEGER NOT NULL,
-          archived_at INTEGER
-        );
-        CREATE INDEX IF NOT EXISTS idx_binders_kind_updated
-          ON binders (kind, updated_at DESC);
-        CREATE TABLE IF NOT EXISTS collection_entries (
-          id TEXT PRIMARY KEY NOT NULL,
-          game TEXT NOT NULL,
-          card_id TEXT NOT NULL,
-          printing_id TEXT NOT NULL,
-          name TEXT NOT NULL,
-          set_code TEXT NOT NULL,
-          collector_number TEXT NOT NULL,
-          finish TEXT NOT NULL,
-          condition TEXT NOT NULL,
-          language TEXT NOT NULL,
-          edition TEXT,
-          quantity INTEGER NOT NULL,
-          binder_id TEXT,
-          acquired_cents INTEGER,
-          notes TEXT,
-          image_url TEXT,
-          small_image_url TEXT,
-          created_at INTEGER NOT NULL,
-          updated_at INTEGER NOT NULL,
-          deleted_at INTEGER
-        );
-        CREATE INDEX IF NOT EXISTS idx_collection_game_card
-          ON collection_entries (game, card_id);
-        CREATE INDEX IF NOT EXISTS idx_collection_binder
-          ON collection_entries (binder_id, updated_at DESC);
-        CREATE INDEX IF NOT EXISTS idx_collection_printing
-          ON collection_entries (game, printing_id, finish, condition, language, binder_id);
-        -- why: scan sessions became places; their cards stay where they were scanned.
-        UPDATE binders SET kind = 'binder' WHERE kind = 'scan_session';
       `)
+      const binderColumns = db.getAllSync<{ name: string }>("PRAGMA table_info(binders)")
+      const entryColumns = db.getAllSync<{ name: string }>("PRAGMA table_info(collection_entries)")
+      const hasLegacyBinders =
+        binderColumns.length > 0 && !binderColumns.some((col) => col.name === "owner_scope")
+      const hasLegacyEntries =
+        entryColumns.length > 0 && !entryColumns.some((col) => col.name === "owner_scope")
+
+      const legacySync = hasLegacyBinders || hasLegacyEntries ? readLegacySyncInfo(db) : undefined
+      const singleActiveSynced =
+        legacySync !== undefined &&
+        legacySync.stateScopes.length === 1 &&
+        legacySync.activeScope !== undefined &&
+        legacySync.stateScopes[0].scope === legacySync.activeScope
+      const rebuildAllSynced =
+        legacySync !== undefined && legacySync.stateScopes.length > 0 && !singleActiveSynced
+      const allSyncedUploaded =
+        rebuildAllSynced &&
+        legacySync.activeScope !== undefined &&
+        legacySync.stateScopes.every((item) => item.uploaded)
+
+      if (hasLegacyBinders && legacySync) {
+        db.execSync("ALTER TABLE binders RENAME TO binders_v3")
+        createScopedBindersTable(db)
+        const rows = db.getAllSync<RawBinderRow>("SELECT * FROM binders_v3")
+        for (const row of rows) {
+          const binder = hydrateBinder(row)
+          if ((binder.kind as string) === "scan_session") binder.kind = "binder"
+          if (legacySync.keptBinders.has(binder.id)) {
+            insertBinderRow(db, LOCAL_COLLECTION_SCOPE, binder)
+          } else if (singleActiveSynced && legacySync.activeScope) {
+            insertBinderRow(db, legacySync.activeScope, binder)
+          } else if (rebuildAllSynced) {
+            const record = { type: "binder", ...binder }
+            // why: mixed multi-account or post-sync rows cannot be attributed cleanly; keep unsyncable or possibly-unsynced rows in local while each synced account rebuilds from server + outbox.
+            if (!allSyncedUploaded || !syncRecordFits(record)) {
+              insertBinderRow(db, LOCAL_COLLECTION_SCOPE, binder)
+            }
+          } else {
+            insertBinderRow(db, LEGACY_COLLECTION_SCOPE, binder)
+          }
+        }
+        db.execSync("DROP TABLE binders_v3")
+      } else {
+        createScopedBindersTable(db)
+        // why: scan sessions became places; their cards stay where they were scanned.
+        db.execSync("UPDATE binders SET kind = 'binder' WHERE kind = 'scan_session'")
+      }
+
+      if (hasLegacyEntries && legacySync) {
+        db.execSync("ALTER TABLE collection_entries RENAME TO collection_entries_v3")
+        createScopedCollectionEntriesTable(db)
+        const rows = db.getAllSync<RawCollectionEntryRow>("SELECT * FROM collection_entries_v3")
+        for (const row of rows) {
+          const entry = hydrateCollectionEntry(row)
+          if (legacySync.keptEntries.has(entry.id)) {
+            insertCollectionEntryRow(db, LOCAL_COLLECTION_SCOPE, entry)
+          } else if (singleActiveSynced && legacySync.activeScope) {
+            insertCollectionEntryRow(db, legacySync.activeScope, entry)
+          } else if (rebuildAllSynced) {
+            const record = { type: "collectionEntry", ...entry }
+            if (!allSyncedUploaded || !syncRecordFits(record)) {
+              insertCollectionEntryRow(db, LOCAL_COLLECTION_SCOPE, entry)
+            }
+          } else {
+            insertCollectionEntryRow(db, LEGACY_COLLECTION_SCOPE, entry)
+          }
+        }
+        db.execSync("DROP TABLE collection_entries_v3")
+      } else {
+        createScopedCollectionEntriesTable(db)
+      }
+
+      if (legacySync) {
+        if (rebuildAllSynced) {
+          rebuildSyncedScopesFromOutbox(
+            db,
+            legacySync.stateScopes.map((item) => item.scope),
+          )
+        }
+        if (legacySync.keptBinders.size > 0 || legacySync.keptEntries.size > 0) {
+          db.runSync("DELETE FROM kv_entries WHERE substr(key, 1, ?) = ?", [
+            SYNC_KEPT_PREFIX.length,
+            SYNC_KEPT_PREFIX,
+          ])
+        }
+      }
+
       db.execSync(`PRAGMA user_version = ${SCHEMA_VERSION}`)
     })
   }
@@ -302,44 +537,32 @@ export const localCardDb: LocalCardDb = {
     return detailsRevision
   },
 
-  listBinders(kind) {
+  listBinders(kind, ownerScope = LOCAL_COLLECTION_SCOPE) {
     const db = openNativeDb()
     const rows = kind
       ? db.getAllSync<RawBinderRow>(
-          "SELECT * FROM binders WHERE kind = ? AND archived_at IS NULL ORDER BY updated_at DESC",
-          [kind],
+          "SELECT * FROM binders WHERE owner_scope = ? AND kind = ? AND archived_at IS NULL ORDER BY updated_at DESC",
+          [ownerScope, kind],
         )
       : db.getAllSync<RawBinderRow>(
-          "SELECT * FROM binders WHERE archived_at IS NULL ORDER BY updated_at DESC",
+          "SELECT * FROM binders WHERE owner_scope = ? AND archived_at IS NULL ORDER BY updated_at DESC",
+          [ownerScope],
         )
     return rows.map(hydrateBinder)
   },
 
-  upsertBinder(binder) {
-    openNativeDb().runSync(
-      `INSERT OR REPLACE INTO binders (
-        id, kind, name, game, default_set_code, created_at, updated_at, archived_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      [
-        binder.id,
-        binder.kind,
-        binder.name,
-        binder.game ?? null,
-        binder.defaultSetCode ?? null,
-        binder.createdAt,
-        binder.updatedAt,
-        binder.archivedAt ?? null,
-      ],
-    )
+  upsertBinder(binder, ownerScope = LOCAL_COLLECTION_SCOPE) {
+    insertBinderRow(openNativeDb(), ownerScope, binder)
   },
 
-  deleteBinder(id) {
-    openNativeDb().runSync("DELETE FROM binders WHERE id = ?", [id])
+  deleteBinder(id, ownerScope = LOCAL_COLLECTION_SCOPE) {
+    openNativeDb().runSync("DELETE FROM binders WHERE owner_scope = ? AND id = ?", [ownerScope, id])
   },
 
   listCollectionEntries(filter = {}) {
-    const clauses: string[] = []
-    const params: (string | number)[] = []
+    const ownerScope = filter.ownerScope ?? LOCAL_COLLECTION_SCOPE
+    const clauses: string[] = ["owner_scope = ?"]
+    const params: (string | number)[] = [ownerScope]
     if (!filter.includeDeleted) clauses.push("deleted_at IS NULL")
     if (filter.game) {
       clauses.push("game = ?")
@@ -355,7 +578,7 @@ export const localCardDb: LocalCardDb = {
       clauses.push("card_id = ?")
       params.push(filter.cardId)
     }
-    const where = clauses.length > 0 ? `WHERE ${clauses.join(" AND ")}` : ""
+    const where = `WHERE ${clauses.join(" AND ")}`
     return openNativeDb()
       .getAllSync<RawCollectionEntryRow>(
         `SELECT * FROM collection_entries ${where} ORDER BY updated_at DESC`,
@@ -365,65 +588,38 @@ export const localCardDb: LocalCardDb = {
   },
 
   getCollectionEntry(id, options = {}) {
+    const ownerScope = options.ownerScope ?? LOCAL_COLLECTION_SCOPE
     const row = openNativeDb().getFirstSync<RawCollectionEntryRow>(
       options.includeDeleted
-        ? "SELECT * FROM collection_entries WHERE id = ?"
-        : "SELECT * FROM collection_entries WHERE id = ? AND deleted_at IS NULL",
-      [id],
+        ? "SELECT * FROM collection_entries WHERE owner_scope = ? AND id = ?"
+        : "SELECT * FROM collection_entries WHERE owner_scope = ? AND id = ? AND deleted_at IS NULL",
+      [ownerScope, id],
     )
     return row ? hydrateCollectionEntry(row) : undefined
   },
 
-  upsertCollectionEntry(entry) {
-    openNativeDb().runSync(
-      `INSERT OR REPLACE INTO collection_entries (
-        id, game, card_id, printing_id, name, set_code, collector_number,
-        finish, condition, language, edition, quantity, binder_id,
-        acquired_cents, notes, image_url, small_image_url, created_at, updated_at, deleted_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [
-        entry.id,
-        entry.game,
-        entry.cardId,
-        entry.printingId,
-        entry.name,
-        entry.setCode,
-        entry.collectorNumber,
-        entry.finish,
-        entry.condition,
-        entry.language,
-        entry.edition ?? null,
-        entry.quantity,
-        entry.binderId ?? null,
-        entry.acquiredCents ?? null,
-        entry.notes ?? null,
-        entry.imageUrl ?? null,
-        entry.smallImageUrl ?? null,
-        entry.createdAt,
-        entry.updatedAt,
-        entry.deletedAt ?? null,
-      ],
-    )
+  upsertCollectionEntry(entry, ownerScope = LOCAL_COLLECTION_SCOPE) {
+    insertCollectionEntryRow(openNativeDb(), ownerScope, entry)
   },
 
-  upsertCollectionEntries(entries) {
+  upsertCollectionEntries(entries, ownerScope = LOCAL_COLLECTION_SCOPE) {
     if (entries.length === 0) return
     const db = openNativeDb()
     db.withTransactionSync(() => {
       for (const entry of entries) {
-        this.upsertCollectionEntry(entry)
+        insertCollectionEntryRow(db, ownerScope, entry)
       }
     })
   },
 
-  deleteCollectionEntry(id, deletedAt) {
+  deleteCollectionEntry(id, deletedAt, ownerScope = LOCAL_COLLECTION_SCOPE) {
     openNativeDb().runSync(
-      "UPDATE collection_entries SET deleted_at = ?, updated_at = ? WHERE id = ?",
-      [deletedAt, deletedAt, id],
+      "UPDATE collection_entries SET deleted_at = ?, updated_at = ? WHERE owner_scope = ? AND id = ?",
+      [deletedAt, deletedAt, ownerScope, id],
     )
   },
 
-  ownedQuantitiesByCardId(game, cardIds) {
+  ownedQuantitiesByCardId(game, cardIds, ownerScope = LOCAL_COLLECTION_SCOPE) {
     const counts = new Map<string, number>()
     const unique = [...new Set(cardIds)]
     if (unique.length === 0) return counts
@@ -435,15 +631,74 @@ export const localCardDb: LocalCardDb = {
       const rows = db.getAllSync<{ card_id: string; total: number }>(
         `SELECT card_id, SUM(quantity) AS total
          FROM collection_entries
-         WHERE game = ?
+         WHERE owner_scope = ?
+           AND game = ?
            AND deleted_at IS NULL
            AND card_id IN (${placeholders})
          GROUP BY card_id`,
-        [game, ...slice],
+        [ownerScope, game, ...slice],
       )
       for (const row of rows) counts.set(row.card_id, row.total)
     }
     return counts
+  },
+
+  moveCollectionScope(fromScope, toScope, options = {}) {
+    if (fromScope === toScope) return false
+    let moved = false
+    this.transaction(() => {
+      const db = openNativeDb()
+      const binders = db.getAllSync<RawBinderRow>(
+        options.includeDeleted
+          ? "SELECT * FROM binders WHERE owner_scope = ?"
+          : "SELECT * FROM binders WHERE owner_scope = ? AND archived_at IS NULL",
+        [fromScope],
+      )
+      for (const row of binders) {
+        const existing = db.getFirstSync<{ updated_at: number }>(
+          "SELECT updated_at FROM binders WHERE owner_scope = ? AND id = ?",
+          [toScope, row.id],
+        )
+        if (!existing || row.updated_at > existing.updated_at) {
+          insertBinderRow(db, toScope, hydrateBinder(row))
+        }
+      }
+      if (binders.length > 0) {
+        db.runSync(
+          options.includeDeleted
+            ? "DELETE FROM binders WHERE owner_scope = ?"
+            : "DELETE FROM binders WHERE owner_scope = ? AND archived_at IS NULL",
+          [fromScope],
+        )
+        moved = true
+      }
+
+      const entries = db.getAllSync<RawCollectionEntryRow>(
+        options.includeDeleted
+          ? "SELECT * FROM collection_entries WHERE owner_scope = ?"
+          : "SELECT * FROM collection_entries WHERE owner_scope = ? AND deleted_at IS NULL",
+        [fromScope],
+      )
+      for (const row of entries) {
+        const existing = db.getFirstSync<{ updated_at: number }>(
+          "SELECT updated_at FROM collection_entries WHERE owner_scope = ? AND id = ?",
+          [toScope, row.id],
+        )
+        if (!existing || row.updated_at > existing.updated_at) {
+          insertCollectionEntryRow(db, toScope, hydrateCollectionEntry(row))
+        }
+      }
+      if (entries.length > 0) {
+        db.runSync(
+          options.includeDeleted
+            ? "DELETE FROM collection_entries WHERE owner_scope = ?"
+            : "DELETE FROM collection_entries WHERE owner_scope = ? AND deleted_at IS NULL",
+          [fromScope],
+        )
+        moved = true
+      }
+    })
+    return moved
   },
 
   transaction(run) {

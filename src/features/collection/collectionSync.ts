@@ -132,7 +132,8 @@ export function startCollectionSync(client: SyncClient, ownerId: string, scope: 
     state.cursor = 0
     const { seen, matched } = await pull(state)
     enqueueSyncRecords(
-      localSyncRecords().filter((record) => {
+      scope,
+      localSyncRecords(scope).filter((record) => {
         const key = syncKey(record)
         return !matched.has(key) && (record.deletedAt === undefined || seen.has(key))
       }),
@@ -207,7 +208,8 @@ export function startCollectionSync(client: SyncClient, ownerId: string, scope: 
   }
   const unwatch = watch.onUpdate(onHead)
   onHead()
-  const unqueue = onSyncRecordsQueued(() => {
+  const unqueue = onSyncRecordsQueued((queuedScope) => {
+    if (queuedScope !== scope) return
     clearTimeout(timer)
     timer = setTimeout(() => void run(), PUSH_DELAY_MS)
   })

@@ -1,7 +1,11 @@
 import type { FunctionArgs, FunctionReturnType } from "convex/server"
 
 import { localCardDb } from "@/storage/localDb"
-import type { StoredBinder, StoredCollectionEntry } from "@/storage/localDbTypes"
+import {
+  LOCAL_COLLECTION_SCOPE,
+  type StoredBinder,
+  type StoredCollectionEntry,
+} from "@/storage/localDbTypes"
 
 import type { api } from "../../../convex/_generated/api"
 import { syncRecordFits } from "../../../convex/lib/syncLimits"
@@ -18,9 +22,8 @@ export interface SyncState {
 const STATE_PREFIX = "scryve.collectionSync.v1.state."
 const ACTIVE_KEY = "scryve.collectionSync.v1.active"
 const OUTBOX_PREFIX = "scryve.collectionSync.v1.outbox."
-const KEPT_PREFIX = "scryve.collectionSync.v1.kept."
 
-const listeners = new Set<() => void>()
+const listeners = new Set<(scope: string) => void>()
 
 export function readSyncState(scope: string): SyncState | undefined {
   const raw = localCardDb.getKv(`${STATE_PREFIX}${scope}`)
@@ -35,7 +38,7 @@ export const activeSyncScope = () => localCardDb.getKv(ACTIVE_KEY)
 
 export const activateSyncScope = (scope: string) => localCardDb.setKv(ACTIVE_KEY, scope)
 
-/** why: edits made while another account is signed in belong to that account, so the previous one stops queueing them. */
+/** why: stops an older sync session if another account becomes active before the previous one unmounts. */
 export function releaseSyncScope(signedIn: string): void {
   const active = activeSyncScope()
   if (active !== undefined && active !== signedIn) localCardDb.deleteKv(ACTIVE_KEY)
@@ -51,25 +54,23 @@ export const entryRecord = (entry: StoredCollectionEntry): SyncRecord => ({
 
 export const binderRecord = (binder: StoredBinder): SyncRecord => ({ type: "binder", ...binder })
 
-export function localSyncRecords(): SyncRecord[] {
+export function localSyncRecords(scope: string): SyncRecord[] {
   return [
-    ...localCardDb.listBinders().map(binderRecord),
-    ...localCardDb.listCollectionEntries({ includeDeleted: true }).map(entryRecord),
+    ...localCardDb.listBinders(undefined, scope).map(binderRecord),
+    ...localCardDb
+      .listCollectionEntries({ includeDeleted: true, ownerScope: scope })
+      .map(entryRecord),
   ]
 }
 
 const outboxKey = (scope: string, key: string) => `${OUTBOX_PREFIX}${scope}/${key}`
-export const isKept = (record: SyncRecord) =>
-  localCardDb.getKv(`${KEPT_PREFIX}${syncKey(record)}`) !== undefined
 
-/** why: queues only while an account syncs here, so a free user's edits write nothing extra. One row per record keeps only its newest change. Kept and oversized records stay on this device. */
-export function enqueueSyncRecords(records: readonly SyncRecord[]): void {
-  const scope = activeSyncScope()
-  if (records.length === 0 || scope === undefined) return
+/** why: queues only for accounts that sync here, so free and signed-out edits write nothing extra. One row per record keeps only its newest change. Oversized records stay on this device. */
+export function enqueueSyncRecords(scope: string, records: readonly SyncRecord[]): void {
+  if (records.length === 0 || scope === LOCAL_COLLECTION_SCOPE || !readSyncState(scope)) return
   let queued = false
   localCardDb.transaction(() => {
     for (const record of records) {
-      if (isKept(record)) continue
       const key = outboxKey(scope, syncKey(record))
       if (!syncRecordFits(record)) {
         localCardDb.deleteKv(key)
@@ -79,31 +80,13 @@ export function enqueueSyncRecords(records: readonly SyncRecord[]): void {
       queued = true
     }
   })
-  if (queued) for (const listener of listeners) listener()
+  if (queued) for (const listener of listeners) listener(scope)
 }
 
-export function keepRecords(records: readonly SyncRecord[]): void {
-  localCardDb.transaction(() => {
-    for (const record of records) localCardDb.setKv(`${KEPT_PREFIX}${syncKey(record)}`, "1")
-  })
-}
-
-// why: another account may still hold queued copies of these records, which would upload when it returns.
-export function keepLocalRecords(): void {
-  const records = localSyncRecords()
-  const kept = new Set(records.map(syncKey))
-  localCardDb.transaction(() => {
-    keepRecords(records)
-    for (const key of localCardDb.getAllKvKeys())
-      if (key.startsWith(OUTBOX_PREFIX) && kept.has(key.slice(key.indexOf("/") + 1)))
-        localCardDb.deleteKv(key)
-  })
-}
-
-export function unkeptCardCount(): number {
+export function localCollectionCardCount(): number {
   return localCardDb
-    .listCollectionEntries()
-    .reduce((sum, entry) => (isKept(entryRecord(entry)) ? sum : sum + entry.quantity), 0)
+    .listCollectionEntries({ ownerScope: LOCAL_COLLECTION_SCOPE })
+    .reduce((sum, entry) => sum + entry.quantity, 0)
 }
 
 export function pendingSyncRecord(scope: string, key: string): SyncRecord | undefined {
@@ -135,7 +118,7 @@ export function settleSyncRecords(scope: string, sent: readonly SyncRecord[]): v
   }
 }
 
-export function onSyncRecordsQueued(listener: () => void): () => void {
+export function onSyncRecordsQueued(listener: (scope: string) => void): () => void {
   listeners.add(listener)
   return () => {
     listeners.delete(listener)

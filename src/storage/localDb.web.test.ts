@@ -1,6 +1,7 @@
 import { storage } from "@/utils/storage"
 
 import { localCardDb } from "./localDb.web"
+import { LEGACY_COLLECTION_SCOPE, LOCAL_COLLECTION_SCOPE } from "./localDbTypes"
 
 describe("web local card database", () => {
   beforeEach(() => {
@@ -29,12 +30,73 @@ describe("web local card database", () => {
 
   it("reads a stored scan session as a binder and saves it that way", () => {
     const session = { id: "s1", kind: "scan_session", name: "Scan", createdAt: 1, updatedAt: 1 }
-    storage.set("scryve.cardDb.binder.v1.s1", JSON.stringify(session))
+    storage.set("scryve.cardDb.binder.v2.local/s1", JSON.stringify(session))
 
     expect(localCardDb.listBinders("binder")).toEqual([{ ...session, kind: "binder" }])
-    expect(JSON.parse(storage.getString("scryve.cardDb.binder.v1.s1") ?? "")).toMatchObject({
+    expect(JSON.parse(storage.getString("scryve.cardDb.binder.v2.local/s1") ?? "")).toMatchObject({
       kind: "binder",
     })
+  })
+
+  it("migrates legacy v1 collection keys into a target scope and removes the v1 keys", () => {
+    const session = { id: "s1", kind: "scan_session", name: "Scan", createdAt: 1, updatedAt: 1 }
+    const entry = {
+      id: "entry-1",
+      game: "mtg",
+      cardId: "ora-sol",
+      printingId: "cmm-410",
+      name: "Sol Ring",
+      setCode: "cmm",
+      collectorNumber: "410",
+      finish: "nonfoil",
+      condition: "NM",
+      language: "en",
+      quantity: 2,
+      binderId: "s1",
+      createdAt: 1,
+      updatedAt: 1,
+    }
+    storage.set("scryve.cardDb.binder.v1.s1", JSON.stringify(session))
+    storage.set("scryve.cardDb.collection.v1.entry-1", JSON.stringify(entry))
+
+    expect(
+      localCardDb.moveCollectionScope(LEGACY_COLLECTION_SCOPE, "user-a", { includeDeleted: true }),
+    ).toBe(true)
+    expect(localCardDb.listBinders("binder", "user-a")).toEqual([{ ...session, kind: "binder" }])
+    expect(localCardDb.listCollectionEntries({ ownerScope: "user-a" })).toEqual([entry])
+    expect(localCardDb.listCollectionEntries({ ownerScope: LOCAL_COLLECTION_SCOPE })).toEqual([])
+    expect(storage.getString("scryve.cardDb.binder.v1.s1")).toBeUndefined()
+    expect(storage.getString("scryve.cardDb.collection.v1.entry-1")).toBeUndefined()
+  })
+
+  it("isolates collections across accounts even when scopes share a prefix or binder id", () => {
+    const base = {
+      id: "entry-1",
+      game: "mtg",
+      cardId: "ora-sol",
+      printingId: "cmm-410",
+      name: "Sol Ring",
+      setCode: "cmm",
+      collectorNumber: "410",
+      finish: "nonfoil",
+      condition: "NM",
+      language: "en",
+      quantity: 2,
+      createdAt: 1,
+      updatedAt: 1,
+    }
+    localCardDb.upsertCollectionEntry({ ...base, quantity: 3 }, "user")
+    localCardDb.upsertCollectionEntry({ ...base, quantity: 1 }, "user2")
+
+    expect(localCardDb.ownedQuantitiesByCardId("mtg", ["ora-sol"], "user")).toEqual(
+      new Map([["ora-sol", 3]]),
+    )
+    expect(localCardDb.ownedQuantitiesByCardId("mtg", ["ora-sol"], "user2")).toEqual(
+      new Map([["ora-sol", 1]]),
+    )
+    expect(localCardDb.ownedQuantitiesByCardId("mtg", ["ora-sol"], LOCAL_COLLECTION_SCOPE)).toEqual(
+      new Map(),
+    )
   })
 
   it("reflects concurrent per-deck saves and deletes without a shared index race", () => {

@@ -4,6 +4,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -16,11 +17,13 @@ import { APP_ROOT_URL, readPublicCloudConfig } from "@/features/auth/config"
 import { readRevenueCatConfig, SIGNED_OUT_PURCHASES } from "@/features/billing/config"
 import { RevenueCatProvider } from "@/features/billing/RevenueCatContext"
 import { RevenueCatSyncSession } from "@/features/billing/RevenueCatSyncSession"
+import { LOCAL_COLLECTION_SCOPE, setCollectionScope } from "@/features/collection/collectionStore"
 import { CollectionSyncSession } from "@/features/collection/CollectionSyncSession"
 import {
   reconnectAfterOutage,
   reconnectConvexOnNetworkReturn,
 } from "@/features/connected/convexReconnect"
+import { scopedOwnerId } from "@/features/decks/decksSync"
 import { DeckSyncSession } from "@/features/decks/DeckSyncSession"
 import { LocalGamePublishSession } from "@/features/game/LocalGamePublishSession"
 import { NearbyOnlyWebSocket, useNearbyOnly } from "@/features/lan/nearbyOnly"
@@ -91,6 +94,16 @@ export function ConfiguredAuth({
     userId: user?.id,
   })
   const accountGeneration = useAccountGeneration(user?.id ?? sessionHint?.userId ?? undefined)
+  const resolvedUserId =
+    isLoaded && !isSignedIn ? undefined : (user?.id ?? sessionHint?.userId ?? undefined)
+  const collectionScope = resolvedUserId
+    ? scopedOwnerId(resolvedUserId, convexUrl)
+    : LOCAL_COLLECTION_SCOPE
+  const collectionScopeSettled =
+    (isLoaded && (!isSignedIn || Boolean(user?.id))) || sessionHint !== undefined
+  useLayoutEffect(() => {
+    setCollectionScope(collectionScope, { claimLegacy: collectionScopeSettled })
+  }, [collectionScope, collectionScopeSettled])
   // why: anonymous only once Clerk confirms no session, since an anonymous player that later logs in to an account blocks the next anonymous purchase from merging into it.
   const billingUserId =
     user?.id ?? (isLoaded && !isSignedIn && SIGNED_OUT_PURCHASES ? null : undefined)
@@ -166,6 +179,11 @@ export function ConfiguredAuth({
 
 export function CloudProviders({ children }: { children: ReactNode }) {
   const config = readPublicCloudConfig()
+  useLayoutEffect(() => {
+    if (!config.configured) {
+      setCollectionScope(LOCAL_COLLECTION_SCOPE, { claimLegacy: true })
+    }
+  }, [config.configured])
   if (!config.configured) {
     return (
       <AuthAccessContext.Provider

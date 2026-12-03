@@ -2,7 +2,13 @@ import { useSyncExternalStore } from "react"
 import { randomUUID } from "expo-crypto"
 
 import { localCardDb } from "@/storage/localDb"
-import type { BinderKind, StoredBinder, StoredCollectionEntry } from "@/storage/localDbTypes"
+import {
+  LEGACY_COLLECTION_SCOPE,
+  LOCAL_COLLECTION_SCOPE,
+  type BinderKind,
+  type StoredBinder,
+  type StoredCollectionEntry,
+} from "@/storage/localDbTypes"
 import { onStorageClear } from "@/utils/storage"
 
 import { catalogVersion, valueCollectionEntries, type ValuedCollectionEntry } from "./catalogSync"
@@ -11,21 +17,46 @@ import {
   dropPendingSyncRecord,
   enqueueSyncRecords,
   entryRecord,
-  isKept,
-  keepRecords,
   pendingSyncRecord,
   syncKey,
   type PulledRecord,
 } from "./collectionOutbox"
 
 export type { BinderKind, StoredBinder, StoredCollectionEntry }
+export { LOCAL_COLLECTION_SCOPE }
 
 const listeners = new Set<() => void>()
 let revision = 0
+let activeScope = LOCAL_COLLECTION_SCOPE
 
 function notify() {
   revision += 1
   for (const listener of listeners) listener()
+}
+
+export function currentCollectionScope(): string {
+  return activeScope
+}
+
+export function setCollectionScope(scope: string, options: { claimLegacy?: boolean } = {}): void {
+  const changed = activeScope !== scope
+  activeScope = scope
+  const migrated = options.claimLegacy
+    ? localCardDb.moveCollectionScope(LEGACY_COLLECTION_SCOPE, scope, { includeDeleted: true })
+    : false
+  if (changed || migrated) notify()
+}
+
+export function adoptLocalCollection(scope: string, afterMove?: () => void): boolean {
+  let moved = false
+  localCardDb.transaction(() => {
+    moved = localCardDb.moveCollectionScope(LOCAL_COLLECTION_SCOPE, scope, {
+      includeDeleted: false,
+    })
+    afterMove?.()
+  })
+  if (moved && scope === activeScope) notify()
+  return moved
 }
 
 // why: clearing storage empties the collection tables without a write here, so shelves and valuedCollection kept showing the old cards.
@@ -51,36 +82,43 @@ export function useCollectionRevision(): number {
 }
 
 export function listBinders(kind?: BinderKind): StoredBinder[] {
-  return localCardDb.listBinders(kind)
+  return localCardDb.listBinders(kind, activeScope)
 }
 
 // why: each write and its queued record commit together, or an interrupted write stays on the device and never syncs.
 function putBinder(binder: StoredBinder) {
+  const scope = activeScope
   localCardDb.transaction(() => {
-    localCardDb.upsertBinder(binder)
-    enqueueSyncRecords([binderRecord(binder)])
+    localCardDb.upsertBinder(binder, scope)
+    enqueueSyncRecords(scope, [binderRecord(binder)])
   })
 }
 
 function dropBinder(id: string, now: number) {
+  const scope = activeScope
   localCardDb.transaction(() => {
-    const binder = localCardDb.listBinders().find((candidate) => candidate.id === id)
-    localCardDb.deleteBinder(id)
-    if (binder) enqueueSyncRecords([{ ...binderRecord(binder), deletedAt: now, updatedAt: now }])
+    const binder = localCardDb
+      .listBinders(undefined, scope)
+      .find((candidate) => candidate.id === id)
+    localCardDb.deleteBinder(id, scope)
+    if (binder)
+      enqueueSyncRecords(scope, [{ ...binderRecord(binder), deletedAt: now, updatedAt: now }])
   })
 }
 
 function putEntry(entry: StoredCollectionEntry) {
+  const scope = activeScope
   localCardDb.transaction(() => {
-    localCardDb.upsertCollectionEntry(entry)
-    enqueueSyncRecords([entryRecord(entry)])
+    localCardDb.upsertCollectionEntry(entry, scope)
+    enqueueSyncRecords(scope, [entryRecord(entry)])
   })
 }
 
 function dropEntry(entry: StoredCollectionEntry, now: number) {
+  const scope = activeScope
   localCardDb.transaction(() => {
-    localCardDb.deleteCollectionEntry(entry.id, now)
-    enqueueSyncRecords([{ ...entryRecord(entry), deletedAt: now, updatedAt: now }])
+    localCardDb.deleteCollectionEntry(entry.id, now, scope)
+    enqueueSyncRecords(scope, [{ ...entryRecord(entry), deletedAt: now, updatedAt: now }])
   })
 }
 
@@ -107,7 +145,9 @@ export function createBinder(input: {
 }
 
 export function renameBinder(id: string, name: string, now = Date.now()): StoredBinder | undefined {
-  const existing = localCardDb.listBinders().find((binder) => binder.id === id)
+  const existing = localCardDb
+    .listBinders(undefined, activeScope)
+    .find((binder) => binder.id === id)
   if (!existing) return undefined
   const updated: StoredBinder = { ...existing, name: name.trim(), updatedAt: now }
   putBinder(updated)
@@ -121,7 +161,9 @@ export function deleteBinderKeepingCards(
   now = Date.now(),
 ): void {
   localCardDb.transaction(() => {
-    const moves = localCardDb.listCollectionEntries({ binderId: id }).map(({ id }) => ({ id }))
+    const moves = localCardDb
+      .listCollectionEntries({ binderId: id, ownerScope: activeScope })
+      .map(({ id }) => ({ id }))
     moveEntries(moves, to, now)
     dropBinder(id, now)
   })
@@ -130,7 +172,7 @@ export function deleteBinderKeepingCards(
 
 /** why: keyed by deckKey, since moving a deck between this device and the account changes its id and would strand its cards. */
 export function deckPlace(deckKey: string): StoredBinder | undefined {
-  return localCardDb.listBinders("deck").find((binder) => binder.id === deckKey)
+  return localCardDb.listBinders("deck", activeScope).find((binder) => binder.id === deckKey)
 }
 
 export function buildDeck(
@@ -217,13 +259,12 @@ function putCollectionCard(input: AddCollectionCardInput): StoredCollectionEntry
   const condition = input.condition ?? "NM"
   const language = input.language ?? "en"
   const qty = Math.max(1, Math.floor(input.quantity ?? 1))
-  const existing = findSameCopy(
-    input.game,
-    input.binderId,
-    input.cardId,
-    { ...input, finish, condition, language },
-    false,
-  )
+  const existing = findSameCopy(input.game, input.binderId, input.cardId, {
+    ...input,
+    finish,
+    condition,
+    language,
+  })
 
   const entry: StoredCollectionEntry = existing
     ? {
@@ -283,7 +324,7 @@ export function updateCollectionEntry(
   >,
   now = Date.now(),
 ): StoredCollectionEntry | undefined {
-  const current = localCardDb.getCollectionEntry(id)
+  const current = localCardDb.getCollectionEntry(id, { ownerScope: activeScope })
   if (!current) return undefined
   if (patch.quantity !== undefined && patch.quantity <= 0) {
     dropEntry(current, now)
@@ -305,7 +346,7 @@ export function updateCollectionEntry(
 }
 
 export function removeCollectionEntry(id: string, now = Date.now()): void {
-  const entry = localCardDb.getCollectionEntry(id)
+  const entry = localCardDb.getCollectionEntry(id, { ownerScope: activeScope })
   if (!entry) return
   dropEntry(entry, now)
   notify()
@@ -321,20 +362,19 @@ function findSameCopy(
   binderId: string | undefined,
   cardId: string,
   copy: CopyKey,
-  kept: boolean,
 ): StoredCollectionEntry | undefined {
-  return localCardDb.listCollectionEntries({ game, binderId: binderId ?? null, cardId }).find(
-    (entry) =>
-      entry.printingId === copy.printingId &&
-      entry.finish === copy.finish &&
-      entry.condition === copy.condition &&
-      entry.language === copy.language &&
-      (entry.edition ?? "") === (copy.edition ?? "") &&
-      (entry.acquiredCents ?? null) === (copy.acquiredCents ?? null) &&
-      (entry.notes ?? "") === (copy.notes ?? "") &&
-      // why: a kept stack never syncs, so a new copy merged into it would never sync either, and a kept copy merged into a synced stack would.
-      isKept(entryRecord(entry)) === kept,
-  )
+  return localCardDb
+    .listCollectionEntries({ game, binderId: binderId ?? null, cardId, ownerScope: activeScope })
+    .find(
+      (entry) =>
+        entry.printingId === copy.printingId &&
+        entry.finish === copy.finish &&
+        entry.condition === copy.condition &&
+        entry.language === copy.language &&
+        (entry.edition ?? "") === (copy.edition ?? "") &&
+        (entry.acquiredCents ?? null) === (copy.acquiredCents ?? null) &&
+        (entry.notes ?? "") === (copy.notes ?? ""),
+    )
 }
 
 export function moveCollectionEntries(
@@ -358,12 +398,11 @@ export interface CopyMove {
 function moveEntries(moves: readonly CopyMove[], binderId: string | undefined, now: number) {
   localCardDb.transaction(() => {
     for (const move of moves) {
-      const entry = localCardDb.getCollectionEntry(move.id)
+      const entry = localCardDb.getCollectionEntry(move.id, { ownerScope: activeScope })
       if (!entry || entry.binderId === binderId) continue
       const quantity = Math.min(move.quantity ?? entry.quantity, entry.quantity)
       if (quantity <= 0) continue
-      const kept = isKept(entryRecord(entry))
-      const stack = findSameCopy(entry.game, binderId, entry.cardId, entry, kept)
+      const stack = findSameCopy(entry.game, binderId, entry.cardId, entry)
       const rest = entry.quantity - quantity
       if (stack) {
         putEntry({
@@ -380,7 +419,6 @@ function moveEntries(moves: readonly CopyMove[], binderId: string | undefined, n
           createdAt: now,
           updatedAt: now,
         }
-        if (kept) keepRecords([entryRecord(split)])
         putEntry(split)
       } else {
         putEntry({ ...entry, binderId, updatedAt: now })
@@ -397,35 +435,37 @@ export function applySyncedRecords(scope: string, records: readonly PulledRecord
   const matched = new Set<string>()
   if (records.length === 0) return matched
   localCardDb.transaction(() => {
-    const binders = new Map(localCardDb.listBinders().map((binder) => [binder.id, binder]))
+    const binders = new Map(
+      localCardDb.listBinders(undefined, scope).map((binder) => [binder.id, binder]),
+    )
     for (const record of records) {
       const key = syncKey(record)
       const local =
         pendingSyncRecord(scope, key) ??
         (record.type === "binder"
           ? binders.get(record.id)
-          : localCardDb.getCollectionEntry(record.id, { includeDeleted: true }))
+          : localCardDb.getCollectionEntry(record.id, { includeDeleted: true, ownerScope: scope }))
       if (local && local.updatedAt > record.updatedAt) continue
       matched.add(key)
       dropPendingSyncRecord(scope, key)
       if (record.type === "collectionEntry") {
         const { type: _type, revision: _revision, ...entry } = record
-        localCardDb.upsertCollectionEntry(entry)
+        localCardDb.upsertCollectionEntry(entry, scope)
       } else if (record.deletedAt !== undefined) {
-        localCardDb.deleteBinder(record.id)
+        localCardDb.deleteBinder(record.id, scope)
       } else {
         const { type: _type, revision: _revision, deletedAt: _deletedAt, kind, ...binder } = record
         // why: a newer build may sync a kind of place this one doesn't know; storing it keeps its cards' place intact.
-        localCardDb.upsertBinder({ ...binder, kind: kind as BinderKind })
+        localCardDb.upsertBinder({ ...binder, kind: kind as BinderKind }, scope)
       }
     }
   })
-  if (matched.size > 0) notify()
+  if (matched.size > 0 && scope === activeScope) notify()
   return matched
 }
 
 export function getCollectionEntry(id: string): StoredCollectionEntry | undefined {
-  return localCardDb.getCollectionEntry(id)
+  return localCardDb.getCollectionEntry(id, { ownerScope: activeScope })
 }
 
 export function listCollectionEntries(filter?: {
@@ -433,7 +473,7 @@ export function listCollectionEntries(filter?: {
   binderId?: string | null
   cardId?: string
 }): StoredCollectionEntry[] {
-  return localCardDb.listCollectionEntries(filter)
+  return localCardDb.listCollectionEntries({ ...filter, ownerScope: activeScope })
 }
 
 let valuedCache:
@@ -455,11 +495,14 @@ export function valuedCollection(game: string): ValuedCollectionEntry<StoredColl
   ) {
     return valuedCache.items
   }
-  const items = valueCollectionEntries(game, localCardDb.listCollectionEntries({ game })).items
+  const items = valueCollectionEntries(
+    game,
+    localCardDb.listCollectionEntries({ game, ownerScope: activeScope }),
+  ).items
   valuedCache = { game, revision, catalogVersion: version, items }
   return items
 }
 
 export function ownedQuantitiesByCardId(game: string, cardIds: readonly string[]) {
-  return localCardDb.ownedQuantitiesByCardId(game, cardIds)
+  return localCardDb.ownedQuantitiesByCardId(game, cardIds, activeScope)
 }

@@ -9,10 +9,14 @@ import {
   deleteBinderKeepingCards,
   listBinders,
   listCollectionEntries,
+  LOCAL_COLLECTION_SCOPE,
   moveCollectionEntries,
   ownedQuantitiesByCardId,
+  setCollectionScope,
   updateCollectionEntry,
+  valuedCollection,
 } from "./collectionStore"
+import { computeDeckOwnership, planDeckCollectionAdd } from "./deckOwnership"
 
 const solRing = {
   game: "mtg",
@@ -26,7 +30,12 @@ const solRing = {
 
 describe("collectionStore", () => {
   beforeEach(() => {
+    setCollectionScope(LOCAL_COLLECTION_SCOPE)
     localCardDb.clearAll()
+  })
+
+  afterEach(() => {
+    setCollectionScope(LOCAL_COLLECTION_SCOPE)
   })
 
   it("stacks duplicate copies in a place and counts every place as owned", () => {
@@ -129,5 +138,48 @@ describe("collectionStore", () => {
     expect(listCollectionEntries({ binderId: "precon-1" })).toEqual([
       expect.objectContaining({ printingId: "fdn-259", quantity: 3 }),
     ])
+  })
+
+  it("keeps collections, ownership, and valued cache isolated across sign-out and account switches", () => {
+    setCollectionScope("https%3A%2F%2Fexample.convex.cloud.scenario4")
+    for (let i = 0; i < 37; i += 1) {
+      addCollectionCard({
+        ...solRing,
+        cardId: `oracle-card-${i}`,
+        printingId: `fdn-${i}`,
+        name: `Card ${i}`,
+      })
+    }
+    expect(listCollectionEntries({ game: "mtg" })).toHaveLength(37)
+    expect(valuedCollection("mtg")).toHaveLength(37)
+
+    setCollectionScope(LOCAL_COLLECTION_SCOPE)
+    expect(listCollectionEntries({ game: "mtg" })).toEqual([])
+    expect(valuedCollection("mtg")).toEqual([])
+
+    setCollectionScope("https%3A%2F%2Fexample.convex.cloud.scenario5")
+    expect(listCollectionEntries({ game: "mtg" })).toEqual([])
+    expect(valuedCollection("mtg")).toEqual([])
+    const deck = [
+      { name: "Card 0", quantity: 1, oracleId: "oracle-card-0", scryfallId: "fdn-0" },
+      { name: "Card 1", quantity: 1, oracleId: "oracle-card-1", scryfallId: "fdn-1" },
+    ]
+    expect(computeDeckOwnership("mtg", deck)).toMatchObject({
+      totalCards: 2,
+      ownedCards: 0,
+      missingCards: 2,
+    })
+    expect(planDeckCollectionAdd("mtg", deck)).toMatchObject({
+      ownedCards: 0,
+      missingCards: 2,
+    })
+
+    setCollectionScope("https%3A%2F%2Fexample.convex.cloud.scenario4")
+    expect(listCollectionEntries({ game: "mtg" })).toHaveLength(37)
+    expect(computeDeckOwnership("mtg", deck)).toMatchObject({
+      totalCards: 2,
+      ownedCards: 2,
+      missingCards: 0,
+    })
   })
 })

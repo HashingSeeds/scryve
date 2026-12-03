@@ -1,11 +1,7 @@
 import { useSyncExternalStore } from "react"
 
-import {
-  keepLocalRecords,
-  readSyncState,
-  unkeptCardCount,
-  writeSyncState,
-} from "./collectionOutbox"
+import { localCollectionCardCount, readSyncState, writeSyncState } from "./collectionOutbox"
+import { adoptLocalCollection } from "./collectionStore"
 
 export interface CollectionClaim {
   scope: string
@@ -43,7 +39,7 @@ export function useCollectionClaim(): CollectionClaim | undefined {
 export function offerCollectionClaim(scope: string, onDecided: () => void): () => void {
   if (!readSyncState(scope)) {
     if (deferred.has(scope)) return () => {}
-    const cards = unkeptCardCount()
+    const cards = localCollectionCardCount()
     if (cards > 0) {
       const claim = { scope, cards, onDecided }
       setPending(claim)
@@ -64,7 +60,12 @@ export function decideCollectionClaim(claim: CollectionClaim, decision: ClaimDec
     deferred.add(claim.scope)
     return
   }
-  if (decision === "keep") keepLocalRecords()
-  writeSyncState(claim.scope, { cursor: 0, uploaded: false })
+  if (decision === "add") {
+    adoptLocalCollection(claim.scope, () =>
+      writeSyncState(claim.scope, { cursor: 0, uploaded: false }),
+    )
+  } else {
+    writeSyncState(claim.scope, { cursor: 0, uploaded: false })
+  }
   claim.onDecided()
 }

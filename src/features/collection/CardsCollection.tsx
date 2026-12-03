@@ -48,10 +48,12 @@ import { exportCollectionCsv, importCollectionText } from "./collectionImportExp
 import {
   addCollectionCard,
   createBinder,
+  currentCollectionScope,
   deleteBinderKeepingCards,
   getCollectionEntry,
   listBinders,
   listCollectionEntries,
+  LOCAL_COLLECTION_SCOPE,
   moveCollectionEntries,
   renameBinder,
   updateCollectionEntry,
@@ -127,7 +129,12 @@ export function CardsCollection({
   const [importMessage, setImportMessage] = useState<string>()
   const [tradeOpen, setTradeOpen] = useState(false)
   const [scanning, setScanning] = useState(Boolean(scan))
-  const [savedInto, setSavedInto] = useMMKVString(SCAN_INTO_KEY, storage)
+  const collectionScope = currentCollectionScope()
+  const scanIntoKey =
+    collectionScope === LOCAL_COLLECTION_SCOPE
+      ? SCAN_INTO_KEY
+      : `${SCAN_INTO_KEY}.${collectionScope}`
+  const [savedInto, setSavedInto] = useMMKVString(scanIntoKey, storage)
   const scanEntryIdByScanId = useRef(new Map<number, string>())
   const [editingEntry, setEditingEntry] = useState<StoredCollectionEntry>()
 

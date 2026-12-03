@@ -4,9 +4,18 @@ import { act, fireEvent, render, screen } from "@testing-library/react-native"
 import { ConvexReactClient } from "convex/react"
 
 import { Text } from "@/components/Text"
+import {
+  addCollectionCard,
+  listCollectionEntries,
+  LOCAL_COLLECTION_SCOPE,
+  setCollectionScope,
+} from "@/features/collection/collectionStore"
 import { reconnectAfterOutage } from "@/features/connected/convexReconnect"
 import { NearbyOnlyWebSocket, setNearbyOnly } from "@/features/lan/nearbyOnly"
+import { localCardDb } from "@/storage/localDb"
+import { LEGACY_COLLECTION_SCOPE } from "@/storage/localDbTypes"
 import { ThemeProvider } from "@/theme/context"
+import { remove } from "@/utils/storage"
 
 import { CloudProviders, useAuthAccess } from "./AuthContext"
 import { writeSessionHint } from "./sessionHint"
@@ -224,6 +233,115 @@ describe("native auth experience", () => {
       mockUseUser.mockReturnValue({ user: { id: "user_other" } })
       view.rerender(app())
       expect(mounts).toHaveBeenCalledTimes(2)
+    })
+  })
+
+  describe("account-scoped local collection", () => {
+    const solRing = {
+      game: "mtg",
+      cardId: "oracle-sol",
+      printingId: "fdn-259",
+      name: "Sol Ring",
+      setCode: "FDN",
+      collectorNumber: "259",
+    }
+
+    beforeEach(() => {
+      setCollectionScope(LOCAL_COLLECTION_SCOPE)
+      localCardDb.clearAll()
+      remove("count.auth.session-hint.v1")
+    })
+
+    afterEach(() => {
+      setCollectionScope(LOCAL_COLLECTION_SCOPE)
+      mockUseAuth.mockReset().mockReturnValue({ isLoaded: true, isSignedIn: false })
+      mockUseUser.mockReset().mockReturnValue({ user: { id: "user_test" } })
+    })
+
+    it("isolates each account's local collection across sign-out and sign-in", () => {
+      mockUseAuth.mockReturnValue({ isLoaded: true, isSignedIn: true })
+      mockUseUser.mockReturnValue({ user: { id: "scenario4" } })
+      const view = render(app())
+
+      act(() => {
+        addCollectionCard({ ...solRing, quantity: 3 })
+      })
+      expect(listCollectionEntries({ game: "mtg" })).toHaveLength(1)
+
+      mockUseAuth.mockReturnValue({ isLoaded: true, isSignedIn: false })
+      mockUseUser.mockReturnValue({ user: null })
+      view.rerender(app())
+      expect(listCollectionEntries({ game: "mtg" })).toEqual([])
+
+      mockUseAuth.mockReturnValue({ isLoaded: true, isSignedIn: true })
+      mockUseUser.mockReturnValue({ user: { id: "scenario5" } })
+      view.rerender(app())
+      expect(listCollectionEntries({ game: "mtg" })).toEqual([])
+
+      mockUseAuth.mockReturnValue({ isLoaded: true, isSignedIn: true })
+      mockUseUser.mockReturnValue({ user: { id: "scenario4" } })
+      view.rerender(app())
+      expect(listCollectionEntries({ game: "mtg" })).toMatchObject([
+        { name: "Sol Ring", quantity: 3 },
+      ])
+    })
+
+    it("waits for Clerk before claiming legacy unscoped cards when no session hint exists", () => {
+      localCardDb.upsertCollectionEntry(
+        {
+          id: "legacy-1",
+          ...solRing,
+          setCode: "fdn",
+          finish: "nonfoil",
+          condition: "NM",
+          language: "en",
+          quantity: 2,
+          createdAt: 1,
+          updatedAt: 1,
+        },
+        LEGACY_COLLECTION_SCOPE,
+      )
+      mockUseAuth.mockReturnValue({ isLoaded: false, isSignedIn: false })
+      mockUseUser.mockReturnValue({ user: null })
+      const view = render(app())
+      expect(listCollectionEntries({ game: "mtg" })).toEqual([])
+      expect(
+        localCardDb.listCollectionEntries({ ownerScope: LEGACY_COLLECTION_SCOPE }),
+      ).toHaveLength(1)
+
+      mockUseAuth.mockReturnValue({ isLoaded: true, isSignedIn: true })
+      mockUseUser.mockReturnValue({ user: { id: "user_existing" } })
+      view.rerender(app())
+      expect(listCollectionEntries({ game: "mtg" })).toMatchObject([
+        { id: "legacy-1", quantity: 2 },
+      ])
+      expect(localCardDb.listCollectionEntries({ ownerScope: LEGACY_COLLECTION_SCOPE })).toEqual([])
+      expect(localCardDb.listCollectionEntries({ ownerScope: LOCAL_COLLECTION_SCOPE })).toEqual([])
+    })
+
+    it("claims legacy unscoped cards into local when Clerk confirms signed out", () => {
+      localCardDb.upsertCollectionEntry(
+        {
+          id: "legacy-local",
+          ...solRing,
+          setCode: "fdn",
+          finish: "nonfoil",
+          condition: "NM",
+          language: "en",
+          quantity: 1,
+          createdAt: 1,
+          updatedAt: 1,
+        },
+        LEGACY_COLLECTION_SCOPE,
+      )
+      mockUseAuth.mockReturnValue({ isLoaded: true, isSignedIn: false })
+      mockUseUser.mockReturnValue({ user: null })
+      render(app())
+
+      expect(listCollectionEntries({ game: "mtg" })).toMatchObject([
+        { id: "legacy-local", quantity: 1 },
+      ])
+      expect(localCardDb.listCollectionEntries({ ownerScope: LEGACY_COLLECTION_SCOPE })).toEqual([])
     })
   })
 })

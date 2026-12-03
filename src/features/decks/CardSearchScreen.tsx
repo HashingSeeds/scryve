@@ -44,7 +44,11 @@ import {
   normalizePrintingName,
   type ValuedCollectionEntry,
 } from "@/features/collection/catalogSync"
-import { deckPlace, listCollectionEntries } from "@/features/collection/collectionStore"
+import {
+  currentCollectionScope,
+  deckPlace,
+  listCollectionEntries,
+} from "@/features/collection/collectionStore"
 import {
   addScannedCopy,
   changeScannedCopy,
@@ -917,12 +921,18 @@ export function CardSearch({
       return resolved.map((item) => item ?? { error: translate("decks:cardScan.addFailed") })
     }
 
+    const startedScope = currentCollectionScope()
     try {
       if (!convex) throw new Error("Card search unavailable")
       const { cards, lookupFailed } = await convex.action(api.cards.byNames, {
         names: missingNames,
         deviceId,
       })
+      if (currentCollectionScope() !== startedScope) {
+        return resolved.map(
+          (item) => item ?? { error: translate("decks:cardScan.addFailed"), retryable: false },
+        )
+      }
       const byName = new Map(cards.map((card) => [card.name, card]))
       missingIndexes.forEach((slot, idx) => {
         const name = missingNames[idx]

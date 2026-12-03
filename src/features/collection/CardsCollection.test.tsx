@@ -14,6 +14,8 @@ import {
   createBinder,
   listBinders,
   listCollectionEntries,
+  LOCAL_COLLECTION_SCOPE,
+  setCollectionScope,
 } from "./collectionStore"
 import { TradeCalculatorModal } from "./TradeCalculatorModal"
 
@@ -100,6 +102,7 @@ function choose(view: ReturnType<typeof renderCards>, action: string) {
 }
 
 beforeEach(() => {
+  setCollectionScope(LOCAL_COLLECTION_SCOPE)
   mockMagicCards = undefined
   clear()
   mockAction.mockReset()
@@ -186,6 +189,7 @@ it("counts a card whose place another device deleted as Unsorted", () => {
 })
 
 it("shows an open place another device deleted as Unsorted, with its cards", () => {
+  setCollectionScope("scope-a")
   const binder = createBinder({ kind: "binder", name: "Trade binder", game: "mtg" })
   addCollectionCard({ ...solRing, binderId: binder.id })
   const view = renderCards()
@@ -339,6 +343,7 @@ it("scans into the open place, switches places from the scanner, and remembers t
 })
 
 it("scans into Unsorted once another device deletes the place being scanned into", () => {
+  setCollectionScope("scope-a")
   const binder = createBinder({ kind: "binder", name: "Trade binder", game: "mtg" })
   const view = renderCards()
   fireEvent.press(view.getByTestId(`collection-place-${binder.id}`))
