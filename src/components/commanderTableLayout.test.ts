@@ -137,6 +137,34 @@ describe("tileFace", () => {
     expect(cramped.digits).toBeGreaterThan(Math.min(48 * 0.3, 44 * 0.42))
     expect(tileFace({ ...tile, width: 30, height: 30 }).mark).toBeLessThanOrEqual(30)
   })
+
+  it("reserves top and bottom room for stepper chevrons while keeping roomy and partner-split tiles readable", () => {
+    const plain = tileFace({ ...tile, width: 179, height: 86 })
+    const stepped = tileFace({ ...tile, width: 179, height: 86 }, true)
+    expect(plain.chevron).toBe(0)
+    expect(stepped.chevron).toBeGreaterThan(0)
+    expect(stepped.named).toBe(true)
+    expect(stepped.digits).toBeLessThan(plain.digits)
+    expect(
+      stepped.digits * 1.15 + 2 + 21 + 2 * (stepped.chevronHeight + stepped.chevronInset),
+    ).toBeLessThanOrEqual(86)
+
+    const partner = tileFace({ ...tile, width: 86, height: 86 }, true)
+    expect(partner.named).toBe(true)
+    expect(partner.chevron).toBeGreaterThan(0)
+
+    const cramped = tileFace({ ...tile, width: 60, height: 44 }, true)
+    expect(cramped.named).toBe(false)
+    expect(
+      cramped.digits * 1.15 + 2 * (cramped.chevronHeight + cramped.chevronInset),
+    ).toBeLessThanOrEqual(44)
+
+    const notched = tileFace(
+      { ...tile, width: 100, height: 80, notch: { right: true, bottom: false, x: 42, y: 42 } },
+      true,
+    )
+    expect(notched.chevron).toBeLessThanOrEqual((100 - 12 - 42) * 0.32)
+  })
 })
 
 describe("notchedTilePath", () => {

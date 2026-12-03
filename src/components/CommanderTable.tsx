@@ -1,6 +1,6 @@
 import type { ReactNode } from "react"
 import type { TextStyle, ViewStyle } from "react-native"
-import { StyleSheet } from "react-native"
+import { StyleSheet, View } from "react-native"
 import Animated, { FadeIn, FadeOut } from "react-native-reanimated"
 import Svg, { Path } from "react-native-svg"
 
@@ -8,6 +8,7 @@ import { useSeatCommanders } from "@/features/decks/seatCommander"
 import type { SeatDeck } from "@/features/decks/useSeatDeckCards"
 import { clampedCommanderDelta } from "@/features/game/domain"
 import type { CommanderBoardPlayer, CommanderSlot, PlayerId } from "@/features/game/types"
+import { formatList } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
 import { accessibleForeground, contrastRatio } from "@/utils/colorContrast"
 import { useReducedMotion } from "@/utils/useReducedMotion"
@@ -25,6 +26,7 @@ import {
   TABLE_CLOSE,
   TABLE_PAD,
   TABLE_RADIUS,
+  TILE_PAD_X,
   tileFace,
   type TableInsets,
   type TablePoint,
@@ -63,12 +65,13 @@ export interface CommanderTableProps {
 }
 
 const OPEN_MS = 220
-// why: hold to take one off, quicker than the system's half second so a correction doesn't feel stuck.
-const HOLD_MS = 350
 const RIM = 2
 const STRONG_RIM = 4
 const RIM_ALPHA = 0.75
 const FILLED_COUNT_CONTRAST = 4.5
+const CHEVRON_ALPHA = 0.75
+const CHEVRON_DISABLED_ALPHA = 0.22
+const PRESS_TINT_ALPHA = 0.14
 
 /** why: the seat turns into a table of who has hit it: one cell per opponent, where they sit, read from the seat's own side. It stays on its seat; a cramped seat shrinks its cells instead. */
 export function CommanderTable(props: CommanderTableProps) {
@@ -220,6 +223,7 @@ function OpponentCell({
       : player.name
     const tier = commanderDamageTier(total, table.lethal)
     const filled = tier === "nearLethal"
+    const fill = filled ? foreground : player.color
     const ink = !filled
       ? accessibleForeground(player.color)
       : contrastRatio(player.color, foreground) >= FILLED_COUNT_CONTRAST
@@ -229,18 +233,42 @@ function OpponentCell({
       const step = clampedCommanderDelta(total, delta)
       if (step) table.onAdjust(from, commander, step)
     }
-    const face = tileFace(tile)
+    const face = tileFace(tile, editable)
+    const cellTestId = `commander-table-cell-${table.seatNumber}-${from}${tile.slot === 1 ? "-partner" : ""}`
+    const totalLabel = translate("board:commander.totalFrom", { damage: total, name: label })
     return (
       <Tile
         key={tile.slot ?? 0}
-        testID={`commander-table-cell-${table.seatNumber}-${from}${tile.slot === 1 ? "-partner" : ""}`}
+        testID={cellTestId}
         tile={tile}
-        fill={filled ? foreground : player.color}
+        fill={fill}
         rim={tier === "calm" ? overlayTint(foreground, RIM_ALPHA) : foreground}
         rimWidth={tier === "calm" ? RIM : STRONG_RIM}
-        accessibilityLabel={translate("board:commander.totalFrom", { damage: total, name: label })}
-        onPress={editable ? () => adjust(1) : undefined}
-        onLongPress={editable ? () => adjust(-1) : undefined}
+        accessibilityLabel={editable ? undefined : totalLabel}
+        stepper={
+          editable
+            ? {
+                addTestID: `${cellTestId}-add`,
+                subtractTestID: `${cellTestId}-subtract`,
+                addLabel: formatList([
+                  totalLabel,
+                  translate("board:commander.tableAdd", { step: 1 }),
+                ]),
+                subtractLabel: formatList([
+                  totalLabel,
+                  translate("board:commander.tableSubtract", { step: 1 }),
+                ]),
+                canSubtract: clampedCommanderDelta(total, -1) !== 0,
+                ink,
+                pressTint: overlayTint(accessibleForeground(fill), PRESS_TINT_ALPHA),
+                chevron: face.chevron,
+                chevronHeight: face.chevronHeight,
+                chevronInset: face.chevronInset,
+                onAdd: () => adjust(1),
+                onSubtract: () => adjust(-1),
+              }
+            : undefined
+        }
       >
         {total === 0 ? (
           <PlayerMark seatNumber={index + 1} shape={player.shape} color={ink} size={face.mark} />
@@ -268,6 +296,63 @@ function OpponentCell({
   })
 }
 
+interface TileStepper {
+  addTestID: string
+  subtractTestID: string
+  addLabel: string
+  subtractLabel: string
+  canSubtract: boolean
+  ink: string
+  pressTint: string
+  chevron: number
+  chevronHeight: number
+  chevronInset: number
+  onAdd: () => void
+  onSubtract: () => void
+}
+
+function notchedInnerBox(tile: TableTile, rimWidth: number): ViewStyle {
+  const clear = notchClearance(tile)
+  return {
+    left: (clear.paddingLeft ?? 0) + rimWidth,
+    right: (clear.paddingRight ?? 0) + rimWidth,
+    top: (clear.paddingTop ?? 0) + rimWidth,
+    bottom: (clear.paddingBottom ?? 0) + rimWidth,
+  }
+}
+
+function Chevron({
+  direction,
+  width,
+  height,
+  color,
+  disabled,
+}: {
+  direction: "up" | "down"
+  width: number
+  height: number
+  color: string
+  disabled?: boolean
+}) {
+  if (width <= 0 || height <= 0) return null
+  return (
+    <Svg
+      pointerEvents="none"
+      width={width}
+      height={height}
+      viewBox="4 7 16 10"
+      fill="none"
+      stroke={color}
+      strokeOpacity={disabled ? CHEVRON_DISABLED_ALPHA : CHEVRON_ALPHA}
+      strokeWidth={2.4}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <Path d={direction === "up" ? TABLE_GLYPHS.chevronUp : TABLE_GLYPHS.chevronDown} />
+    </Svg>
+  )
+}
+
 /** why: a rounded cell, or for the tile under Close the notched outline drawn as a path, with its rim inside the edge. */
 function Tile({
   tile,
@@ -276,8 +361,7 @@ function Tile({
   rimWidth,
   testID,
   accessibilityLabel,
-  onPress,
-  onLongPress,
+  stepper,
   children,
 }: {
   tile: TableTile
@@ -286,13 +370,17 @@ function Tile({
   rimWidth: number
   testID?: string
   accessibilityLabel?: string
-  onPress?: () => void
-  onLongPress?: () => void
+  stepper?: TileStepper
   children: ReactNode
 }) {
   const box = { left: tile.x, top: tile.y, width: tile.width, height: tile.height }
   const shape = tile.notch ? (
-    <Svg width={tile.width} height={tile.height} style={StyleSheet.absoluteFill}>
+    <Svg
+      pointerEvents="none"
+      width={tile.width}
+      height={tile.height}
+      style={StyleSheet.absoluteFill}
+    >
       <Path
         d={notchedTilePath(tile.width, tile.height, tile.notch, rimWidth / 2)}
         fill={fill}
@@ -303,45 +391,93 @@ function Tile({
   ) : null
   const look: ViewStyle = tile.notch
     ? {}
-    : { backgroundColor: fill, borderColor: rim, borderWidth: rimWidth, borderRadius: TABLE_RADIUS }
+    : {
+        backgroundColor: fill,
+        borderColor: rim,
+        borderWidth: rimWidth,
+        borderRadius: TABLE_RADIUS,
+        overflow: "hidden",
+      }
+  const inner = tile.notch ? notchedInnerBox(tile, rimWidth) : StyleSheet.absoluteFill
   return (
-    <BoardPressable
+    <View
       testID={testID}
-      disabled={!onPress}
-      accessible
-      accessibilityRole={onPress ? "adjustable" : "text"}
-      accessibilityLabel={accessibilityLabel}
-      accessibilityHint={onPress ? translate("board:commander.tableHint", { step: 1 }) : undefined}
-      accessibilityActions={
-        onPress
-          ? [
-              { name: "increment", label: translate("board:commander.tableAdd", { step: 1 }) },
-              { name: "decrement", label: translate("board:commander.tableSubtract", { step: 1 }) },
-            ]
-          : undefined
-      }
-      onAccessibilityAction={({ nativeEvent }) =>
-        nativeEvent.actionName === "decrement" ? onLongPress?.() : onPress?.()
-      }
-      delayLongPress={HOLD_MS}
-      onPress={onPress}
-      onLongPress={onLongPress}
-      style={({ pressed }) => [$tile, box, look, notchClearance(tile), pressed && { opacity: 0.8 }]}
+      accessible={!stepper && !!accessibilityLabel}
+      accessibilityRole={!stepper && accessibilityLabel ? "text" : undefined}
+      accessibilityLabel={!stepper ? accessibilityLabel : undefined}
+      style={[$tile, box, look]}
     >
       {shape}
-      {children}
-    </BoardPressable>
+      {stepper ? (
+        <View
+          style={[
+            $stepper,
+            inner,
+            tile.notch && { borderRadius: Math.max(TABLE_RADIUS - rimWidth, 0) },
+          ]}
+        >
+          <BoardPressable
+            testID={stepper.addTestID}
+            accessibilityRole="button"
+            accessibilityLabel={stepper.addLabel}
+            onPress={stepper.onAdd}
+            style={({ pressed }) => [
+              $stepperHalf,
+              $stepperTop,
+              { paddingTop: stepper.chevronInset },
+              pressed && { backgroundColor: stepper.pressTint },
+            ]}
+          >
+            <Chevron
+              direction="up"
+              width={stepper.chevron}
+              height={stepper.chevronHeight}
+              color={stepper.ink}
+            />
+          </BoardPressable>
+          <BoardPressable
+            testID={stepper.subtractTestID}
+            disabled={!stepper.canSubtract}
+            accessibilityRole="button"
+            accessibilityLabel={stepper.subtractLabel}
+            onPress={stepper.onSubtract}
+            style={({ pressed }) => [
+              $stepperHalf,
+              $stepperBottom,
+              { paddingBottom: stepper.chevronInset },
+              pressed && stepper.canSubtract && { backgroundColor: stepper.pressTint },
+            ]}
+          >
+            <Chevron
+              direction="down"
+              width={stepper.chevron}
+              height={stepper.chevronHeight}
+              color={stepper.ink}
+              disabled={!stepper.canSubtract}
+            />
+          </BoardPressable>
+        </View>
+      ) : null}
+      <View pointerEvents="none" style={[$tileContent, inner]}>
+        {children}
+      </View>
+    </View>
   )
 }
 
 const $fill: ViewStyle = { position: "absolute", top: 0, left: 0 }
 const $clip: ViewStyle = { position: "absolute", overflow: "hidden", zIndex: 20 }
-const $tile: ViewStyle = {
+const $tile: ViewStyle = { position: "absolute" }
+const $stepper: ViewStyle = { position: "absolute", flexDirection: "column", overflow: "hidden" }
+const $stepperHalf: ViewStyle = { flex: 1, alignItems: "center" }
+const $stepperTop: ViewStyle = { justifyContent: "flex-start" }
+const $stepperBottom: ViewStyle = { justifyContent: "flex-end" }
+const $tileContent: ViewStyle = {
   position: "absolute",
   alignItems: "center",
   justifyContent: "center",
   gap: 2,
-  paddingHorizontal: 6,
+  paddingHorizontal: TILE_PAD_X,
 }
 const $count: TextStyle = { fontVariant: ["tabular-nums"], textAlign: "center" }
 const $name: TextStyle = { textAlign: "center", maxWidth: "100%" }

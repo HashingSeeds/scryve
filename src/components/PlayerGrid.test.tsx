@@ -213,7 +213,7 @@ describe("PlayerGrid", () => {
       </ThemeProvider>,
     )
     openTable(view, 1)
-    fireEvent.press(view.getByTestId(`commander-table-cell-1-${ids[2]}`))
+    fireEvent.press(view.getByTestId(`commander-table-cell-1-${ids[2]}-add`))
     expect(commit).toHaveBeenCalledWith(ids[2], [{ toPlayerId: ids[0], delta: 1 }])
     fireEvent.press(view.getByTestId("commander-table-close-1"))
     expect(view.queryByTestId("commander-table-1")).toBeNull()
@@ -242,7 +242,7 @@ describe("PlayerGrid", () => {
     const team = view.getByTestId(`commander-table-cell-1-${ids[2]}`)
     expect(team).toHaveTextContent(/^5/)
     expect(view.getByText("Damage to you")).toBeTruthy()
-    fireEvent(team, "longPress")
+    fireEvent.press(view.getByTestId(`commander-table-cell-1-${ids[2]}-subtract`))
     expect(commit).toHaveBeenCalledWith(ids[3], [{ toPlayerId: ids[0], delta: -1 }])
   })
 

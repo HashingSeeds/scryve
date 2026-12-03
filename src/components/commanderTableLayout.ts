@@ -35,12 +35,15 @@ export const TABLE_CLOSE = { size: 36, radius: 10 } as const
 export const TABLE_NOTCH_ENTRY = 6
 // why: a notch shorter than this along either side, or leaving less than this of the tile, can't round its corners, so the tile is cut straight instead.
 const NOTCH_MIN = TABLE_RADIUS + TABLE_NOTCH_ENTRY
-const TILE_PAD_X = 6
+export const TILE_PAD_X = 6
 const NAME_LINE = 21
 const MAX_DIGITS = 56
 // why: smaller than this a total next to a name stops reading at a glance, so the tile shows the total alone and its colour names the opponent.
 const MIN_NAMED_DIGITS = 18
 const MARK = 40
+const STEPPER_CHEVRON_MAX = 20
+const STEPPER_CHEVRON_RATIO = 10 / 16
+const STEPPER_INSET_MAX = 6
 
 type Unit = { u0: number; u1: number; v0: number; v1: number }
 
@@ -224,20 +227,30 @@ export function notchClearance(tile: TableTile): {
       : { paddingTop: notch.y }
 }
 
-/** why: a tile shows the total with its name while both read at a glance, else the total alone, bigger; at 0 it shows the opponent's mark instead of the total. */
-export function tileFace(tile: TableTile) {
+/** why: a tile shows the total with its name while both read at a glance, else the total alone, bigger; at 0 it shows the opponent's mark instead of the total. When `stepper` is true, vertical room is reserved for the top and bottom chevrons. */
+export function tileFace(tile: TableTile, stepper = false) {
   const clear = notchClearance(tile)
   const width = Math.max(
     tile.width - 2 * TILE_PAD_X - (clear.paddingLeft ?? 0) - (clear.paddingRight ?? 0),
     0,
   )
-  const height = Math.max(tile.height - (clear.paddingTop ?? 0) - (clear.paddingBottom ?? 0), 0)
+  const clearHeight = Math.max(
+    tile.height - (clear.paddingTop ?? 0) - (clear.paddingBottom ?? 0),
+    0,
+  )
+  const chevron = stepper ? Math.min(width * 0.32, clearHeight * 0.22, STEPPER_CHEVRON_MAX) : 0
+  const chevronHeight = chevron * STEPPER_CHEVRON_RATIO
+  const chevronInset = stepper ? Math.min(clearHeight * 0.06, STEPPER_INSET_MAX) : 0
+  const height = Math.max(clearHeight - 2 * (chevronHeight + chevronInset), 0)
   const namedDigits = Math.min(width * 0.3, height * 0.42, MAX_DIGITS)
   const named = namedDigits >= MIN_NAMED_DIGITS && height >= namedDigits * 1.15 + 2 + NAME_LINE
   return {
     named,
     digits: named ? namedDigits : Math.min(width * 0.5, height * 0.75, MAX_DIGITS),
     mark: Math.min(MARK, width, named ? height - NAME_LINE - 2 : height),
+    chevron,
+    chevronHeight,
+    chevronInset,
   }
 }
 
