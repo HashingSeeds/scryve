@@ -1,6 +1,7 @@
 import { localCardDb } from "@/storage/localDb"
 
 import {
+  addCardsToDeck,
   addCollectionCard,
   buildDeck,
   createBinder,
@@ -103,6 +104,30 @@ describe("collectionStore", () => {
     expect(deckPlace("deck-1")).toBeUndefined()
     expect(listCollectionEntries({ game: "mtg" })).toEqual([
       expect.objectContaining({ id: stack.id, quantity: 3 }),
+    ])
+  })
+
+  it("adds cards into a deck box, marks it built, and keeps its original createdAt on later adds", () => {
+    const deck = { deckKey: "precon-1", name: "Sultai Arisen", game: "mtg" }
+
+    addCardsToDeck(deck, [{ ...solRing, quantity: 1 }], 500)
+
+    expect(deckPlace("precon-1")).toMatchObject({
+      id: "precon-1",
+      kind: "deck",
+      name: "Sultai Arisen",
+      game: "mtg",
+      createdAt: 500,
+    })
+    expect(listCollectionEntries({ binderId: "precon-1" })).toEqual([
+      expect.objectContaining({ printingId: "fdn-259", quantity: 1 }),
+    ])
+
+    addCardsToDeck(deck, [{ ...solRing, quantity: 2 }], 900)
+
+    expect(deckPlace("precon-1")?.createdAt).toBe(500)
+    expect(listCollectionEntries({ binderId: "precon-1" })).toEqual([
+      expect.objectContaining({ printingId: "fdn-259", quantity: 3 }),
     ])
   })
 })

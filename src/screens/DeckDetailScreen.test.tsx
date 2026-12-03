@@ -2371,6 +2371,7 @@ describe("DeckDetailScreen", () => {
     const sheet = within(view.getByTestId("deck-actions-sheet"))
     expect(sheet.getAllByRole("button").map((row) => row.props.testID)).toEqual([
       "deck-action-details",
+      "deck-action-addToCollection",
       "deck-action-move",
       "deck-action-share",
       "deck-action-delete",
@@ -2447,6 +2448,7 @@ describe("DeckDetailScreen", () => {
     const sheet = within(view.getByTestId("deck-actions-sheet"))
     expect(sheet.getAllByRole("button").map((row) => row.props.testID)).toEqual([
       "deck-action-details",
+      "deck-action-addToCollection",
       "deck-action-move",
       "deck-action-sideboard",
       "deck-action-share",

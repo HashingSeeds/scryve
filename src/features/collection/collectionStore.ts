@@ -152,6 +152,30 @@ export function buildDeck(
   notify()
 }
 
+export function addCardsToDeck(
+  deck: { deckKey: string; name: string; game: string },
+  inputs: readonly AddCollectionCardInput[],
+  now = Date.now(),
+): void {
+  if (inputs.length === 0) return
+  localCardDb.transaction(() => {
+    if (!deckPlace(deck.deckKey)) {
+      putBinder({
+        id: deck.deckKey,
+        kind: "deck",
+        name: deck.name.trim(),
+        game: deck.game,
+        createdAt: now,
+        updatedAt: now,
+      })
+    }
+    for (const input of inputs) {
+      putCollectionCard({ ...input, binderId: deck.deckKey, now: input.now ?? now })
+    }
+  })
+  notify()
+}
+
 export interface AddCollectionCardInput {
   game: string
   cardId: string

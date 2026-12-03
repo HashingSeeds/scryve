@@ -529,7 +529,21 @@ export default {
     ownershipMissing: "不足{{missing}} · {{cost}}",
     ownershipComplete: "このデッキのカードをすべて持っています",
     buyMissing: "不足分を購入",
+    addToCollection: "コレクションに追加",
     builtDecks: "組み上げ済みデッキ",
+  },
+  addToCollection: {
+    title: "{{deck}}をコレクションに追加",
+    summaryAll_other: "このデッキの{{count}}枚をすべて追加します。",
+    summaryOwnedAll_other:
+      "このデッキのカードはすべて持っています。追加すると新しいコピーが作成されます。",
+    whichCards: "追加するカード",
+    missingOnly: "不足分のみ",
+    allCards: "すべてのカード",
+    builtDeck: "構築済みデッキ",
+    marksBuilt: "構築済みにする",
+    confirm_other: "{{count}}枚を追加",
+    added_other: "コレクションに{{count}}枚追加しました。",
   },
   built: {
     label: "組み上げ済み",

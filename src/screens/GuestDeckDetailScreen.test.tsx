@@ -295,6 +295,7 @@ test("syncs a device deck from the actions sheet", async () => {
   const sheet = within(view.getByTestId("deck-actions-sheet"))
   expect(sheet.getAllByRole("button").map((row) => row.props.testID)).toEqual([
     "deck-action-details",
+    "deck-action-addToCollection",
     "deck-action-sync",
     "deck-action-delete",
   ])
@@ -688,6 +689,7 @@ test("sideboards a device deck between games of its local match", () => {
       .map((row) => row.props.testID),
   ).toEqual([
     "deck-action-details",
+    "deck-action-addToCollection",
     "deck-action-sync",
     "deck-action-sideboard",
     "deck-action-delete",

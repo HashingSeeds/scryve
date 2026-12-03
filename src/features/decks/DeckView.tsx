@@ -99,6 +99,7 @@ export function DeckView({
   onSave,
   onDiscard,
   onDetails,
+  onAddToCollection,
   onVersions,
   play,
   onAddMatch,
@@ -138,6 +139,7 @@ export function DeckView({
   onSave: () => void
   onDiscard: () => void
   onDetails: () => void
+  onAddToCollection?: (source: "shown" | "saved") => void
   onVersions?: () => void
   play: ReactNode
   onAddMatch?: () => void
@@ -290,6 +292,11 @@ export function DeckView({
                 deck={{ deckKey, name, game }}
                 cards={savedCards}
                 disabled={busy || cardsUnavailable}
+                onAddToCollection={
+                  onAddToCollection && savedCards.length > 0
+                    ? () => onAddToCollection("saved")
+                    : undefined
+                }
               />
             ) : null}
             <DeckModeTabs mode={mode} onModeChange={onModeChange} />
@@ -306,7 +313,7 @@ export function DeckView({
             {cardsMessage}
             {ownership ? (
               <View testID="deck-ownership-bar" style={themed($ownershipCard)}>
-                <View style={$flex}>
+                <View style={themed($ownershipSummary)}>
                   <Text
                     size="xs"
                     weight="medium"
@@ -328,12 +335,25 @@ export function DeckView({
                     }
                   />
                 </View>
-                {ownership.missingCards > 0 && catalogReady ? (
-                  <Button
-                    testID="deck-buy-missing"
-                    tx="decks:collection.buyMissing"
-                    onPress={() => setCheckoutOpen(true)}
-                  />
+                {ownership.missingCards > 0 && (onAddToCollection || catalogReady) ? (
+                  <View style={themed($ownershipActions)}>
+                    {onAddToCollection ? (
+                      <Button
+                        testID="deck-add-to-collection"
+                        tx="decks:collection.addToCollection"
+                        style={$ownershipAction}
+                        onPress={() => onAddToCollection("shown")}
+                      />
+                    ) : null}
+                    {catalogReady ? (
+                      <Button
+                        testID="deck-buy-missing"
+                        tx="decks:collection.buyMissing"
+                        style={$ownershipAction}
+                        onPress={() => setCheckoutOpen(true)}
+                      />
+                    ) : null}
+                  </View>
                 ) : null}
               </View>
             ) : null}
@@ -573,14 +593,19 @@ const $notes: ThemedStyle<ViewStyle> = ({ spacing }) => ({
 })
 const $bar: ThemedStyle<ViewStyle> = ({ colors }) => ({ backgroundColor: colors.surface })
 const $ownershipCard: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
-  flexDirection: "row",
-  alignItems: "center",
-  gap: spacing.sm,
+  gap: spacing.xs,
   padding: spacing.sm,
   marginTop: spacing.xs,
   borderRadius: radius.md,
   backgroundColor: colors.background,
 })
+const $ownershipSummary: ThemedStyle<ViewStyle> = ({ spacing }) => ({ gap: spacing.xxxs })
+const $ownershipActions: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  flexDirection: "row",
+  flexWrap: "wrap",
+  gap: spacing.xs,
+})
+const $ownershipAction: ViewStyle = { flexGrow: 1 }
 const $footer: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   flexDirection: "row",
   gap: spacing.sm,

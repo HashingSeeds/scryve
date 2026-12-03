@@ -115,10 +115,11 @@ async function fetchJsonFromOrigins(
 // why: memos key on `version`, bumped per committed replace, since a row count misses a price change that keeps the count.
 interface CatalogSnapshot {
   syncing: boolean
+  printingsSyncing: boolean
   version: number
 }
 
-const IDLE_SNAPSHOT: CatalogSnapshot = { syncing: false, version: 0 }
+const IDLE_SNAPSHOT: CatalogSnapshot = { syncing: false, printingsSyncing: false, version: 0 }
 const catalogSnapshots = new Map<string, CatalogSnapshot>()
 const catalogListeners = new Set<() => void>()
 
@@ -187,11 +188,11 @@ export async function syncCatalogPrintingsAndPrices(
     options.force || checkIsStale(metaKey(game, META_PRICES_CHECKED_AT), PRICES_MAX_AGE_MS, now)
   if (!printingsStale && !pricesStale) return { printingsUpdated: false, pricesUpdated: false }
 
-  updateCatalogSnapshot(game, { syncing: true })
+  updateCatalogSnapshot(game, { syncing: true, printingsSyncing: printingsStale })
   try {
     return await fetchStaleCatalog(game, { printingsStale, pricesStale, fetcher, now })
   } finally {
-    updateCatalogSnapshot(game, { syncing: false })
+    updateCatalogSnapshot(game, { syncing: false, printingsSyncing: false })
   }
 }
 
@@ -205,36 +206,40 @@ async function fetchStaleCatalog(
   let pricesUpdated = false
 
   if (options.printingsStale) {
-    const prevEtag = catalogDb.hasPrintings(game)
-      ? catalogDb.getMeta(metaKey(game, META_PRINTINGS_ETAG))
-      : undefined
-    const response = await fetchJsonFromOrigins(origins, PRINTINGS_PACK_PATH, prevEtag, fetcher)
-    if (response.status === "ok") {
-      const pack = decodeMtgPrintingsPack(response.data)
-      const rows: CatalogPrinting[] = pack.printings.map((item) => ({
-        game,
-        printingId: item.printingId,
-        cardId: item.cardId,
-        name: item.name,
-        nameNormalized: normalizePrintingName(item.name),
-        setCode: item.setCode,
-        setName: item.setName,
-        collectorNumber: item.collectorNumber,
-        rarity: item.rarity,
-        finishes: item.finishes,
-        tcgplayerId: item.tcgplayerId,
-        imageUrl: item.imageUrl,
-        smallImageUrl: item.smallImageUrl,
-        artist: item.artist,
-      }))
-      if (rows.length === 0) throw new Error("Catalog printings pack is empty")
-      await catalogDb.replacePrintingsAsync(game, rows, pack.version)
-      catalogDb.setMeta(metaKey(game, META_SPLIT_CARD_IDS), JSON.stringify(pack.splitCardIds))
-      if (response.etag) catalogDb.setMeta(metaKey(game, META_PRINTINGS_ETAG), response.etag)
-      printingsUpdated = true
-      updateCatalogSnapshot(game, { version: catalogVersion(game) + 1 })
+    try {
+      const prevEtag = catalogDb.hasPrintings(game)
+        ? catalogDb.getMeta(metaKey(game, META_PRINTINGS_ETAG))
+        : undefined
+      const response = await fetchJsonFromOrigins(origins, PRINTINGS_PACK_PATH, prevEtag, fetcher)
+      if (response.status === "ok") {
+        const pack = decodeMtgPrintingsPack(response.data)
+        const rows: CatalogPrinting[] = pack.printings.map((item) => ({
+          game,
+          printingId: item.printingId,
+          cardId: item.cardId,
+          name: item.name,
+          nameNormalized: normalizePrintingName(item.name),
+          setCode: item.setCode,
+          setName: item.setName,
+          collectorNumber: item.collectorNumber,
+          rarity: item.rarity,
+          finishes: item.finishes,
+          tcgplayerId: item.tcgplayerId,
+          imageUrl: item.imageUrl,
+          smallImageUrl: item.smallImageUrl,
+          artist: item.artist,
+        }))
+        if (rows.length === 0) throw new Error("Catalog printings pack is empty")
+        await catalogDb.replacePrintingsAsync(game, rows, pack.version)
+        catalogDb.setMeta(metaKey(game, META_SPLIT_CARD_IDS), JSON.stringify(pack.splitCardIds))
+        if (response.etag) catalogDb.setMeta(metaKey(game, META_PRINTINGS_ETAG), response.etag)
+        printingsUpdated = true
+        updateCatalogSnapshot(game, { version: catalogVersion(game) + 1 })
+      }
+      catalogDb.setMeta(metaKey(game, META_PRINTINGS_CHECKED_AT), String(now))
+    } finally {
+      updateCatalogSnapshot(game, { printingsSyncing: false })
     }
-    catalogDb.setMeta(metaKey(game, META_PRINTINGS_CHECKED_AT), String(now))
   }
 
   if (options.pricesStale) {
@@ -677,6 +682,7 @@ export function useCatalogSync(game: string, enabled = true) {
   return {
     supported,
     syncing: supported && snapshot.syncing,
+    printingsSyncing: supported && snapshot.printingsSyncing,
     version: snapshot.version,
   }
 }
