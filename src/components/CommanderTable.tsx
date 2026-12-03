@@ -1,8 +1,8 @@
-import type { ReactNode } from "react"
+import { useId, useState, type ReactNode } from "react"
 import type { TextStyle, ViewStyle } from "react-native"
-import { StyleSheet, View } from "react-native"
+import { Platform, StyleSheet, View } from "react-native"
 import Animated, { FadeIn, FadeOut } from "react-native-reanimated"
-import Svg, { Path } from "react-native-svg"
+import Svg, { ClipPath, Defs, Path, Rect } from "react-native-svg"
 
 import { useSeatCommanders } from "@/features/decks/seatCommander"
 import type { SeatDeck } from "@/features/decks/useSeatDeckCards"
@@ -23,6 +23,7 @@ import {
   notchClearance,
   notchedTilePath,
   partnerHalves,
+  pointInTile,
   TABLE_CLOSE,
   TABLE_PAD,
   TABLE_RADIUS,
@@ -81,6 +82,9 @@ export function CommanderTable(props: CommanderTableProps) {
   const foreground = accessibleForeground(color)
   const motion = useReducedMotion() === false
 
+  const closeLeft = !reader.close.right
+  const closeTop = !reader.close.bottom
+
   return (
     <Animated.View
       testID={`commander-table-${seatNumber}`}
@@ -124,29 +128,38 @@ export function CommanderTable(props: CommanderTableProps) {
             />
           ),
         )}
+        {/* why: extend Close's hit area only toward the outer seat edges so it stays 44x44 on native and web without overlapping the notched tile's inner curve. */}
         <BoardPressable
           testID={`commander-table-close-${seatNumber}`}
           accessibilityRole="button"
           accessibilityLabel={translate("common:close")}
-          hitSlop={TABLE_PAD}
           onPress={onClose}
           style={({ pressed }) => [
-            $close,
-            { left: reader.close.x, top: reader.close.y, backgroundColor: color },
+            $closeHit,
+            {
+              left: closeLeft ? 0 : reader.close.x,
+              top: closeTop ? 0 : reader.close.y,
+              paddingLeft: closeLeft ? TABLE_PAD : 0,
+              paddingRight: closeLeft ? 0 : TABLE_PAD,
+              paddingTop: closeTop ? TABLE_PAD : 0,
+              paddingBottom: closeTop ? 0 : TABLE_PAD,
+            },
             pressed && { opacity: 0.72 },
           ]}
         >
-          <Svg
-            width={17}
-            height={17}
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke={foreground}
-            strokeWidth={2.2}
-            strokeLinecap="round"
-          >
-            <Path d={TABLE_GLYPHS.close} />
-          </Svg>
+          <View style={[$close, { backgroundColor: color }]}>
+            <Svg
+              width={17}
+              height={17}
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke={foreground}
+              strokeWidth={2.2}
+              strokeLinecap="round"
+            >
+              <Path d={TABLE_GLYPHS.close} />
+            </Svg>
+          </View>
         </BoardPressable>
       </Animated.View>
     </Animated.View>
@@ -241,6 +254,7 @@ function OpponentCell({
         key={tile.slot ?? 0}
         testID={cellTestId}
         tile={tile}
+        rotation={table.rotation}
         fill={fill}
         rim={tier === "calm" ? overlayTint(foreground, RIM_ALPHA) : foreground}
         rimWidth={tier === "calm" ? RIM : STRONG_RIM}
@@ -321,6 +335,102 @@ function notchedInnerBox(tile: TableTile, rimWidth: number): ViewStyle {
   }
 }
 
+/** why: split add/subtract at the tile's true vertical midpoint across its full width (inside `borderWidth` on bordered tiles) so no visible part of a notched tile becomes a dead zone — `pointInTile` rejects taps in the blank gap beside Close, and padding moves each chevron clear of the notch. */
+function stepperHalfBoxes(
+  tile: TableTile,
+  rimWidth: number,
+  chevronInset: number,
+): readonly [ViewStyle, ViewStyle] {
+  const notch = tile.notch
+  if (!notch) {
+    const innerHalf = Math.max(tile.height - 2 * rimWidth, 0) / 2
+    return [
+      { top: 0, bottom: innerHalf, left: 0, right: 0, paddingTop: chevronInset },
+      { top: innerHalf, bottom: 0, left: 0, right: 0, paddingBottom: chevronInset },
+    ]
+  }
+  const midY = tile.height / 2
+  const clear = notchClearance(tile)
+  const horizontalClear = !!(clear.paddingLeft || clear.paddingRight)
+  const sidePad = (clearNotch: boolean): ViewStyle =>
+    clearNotch
+      ? notch.right
+        ? { paddingLeft: rimWidth, paddingRight: notch.x + rimWidth }
+        : { paddingLeft: notch.x + rimWidth, paddingRight: rimWidth }
+      : { paddingLeft: rimWidth, paddingRight: rimWidth }
+  return [
+    {
+      top: 0,
+      bottom: midY,
+      left: 0,
+      right: 0,
+      paddingTop: rimWidth + chevronInset,
+      ...sidePad(!notch.bottom || horizontalClear),
+    },
+    {
+      top: midY,
+      bottom: 0,
+      left: 0,
+      right: 0,
+      paddingBottom: rimWidth + chevronInset,
+      ...sidePad(notch.bottom || horizontalClear),
+    },
+  ]
+}
+
+function unrotateWebPoint(
+  pt: TablePoint,
+  rotation: LifeCardContentRotation,
+  width: number,
+  height: number,
+): TablePoint {
+  if (rotation === 180) return { x: width - pt.x, y: height - pt.y }
+  if (rotation === 90) return { x: pt.y, y: height - pt.x }
+  if (rotation === -90) return { x: width - pt.y, y: pt.x }
+  return pt
+}
+
+function pressPoint(
+  event: unknown,
+  rotation: LifeCardContentRotation,
+  width: number,
+  height: number,
+): TablePoint | undefined {
+  if (!event || typeof event !== "object" || !("nativeEvent" in event)) return undefined
+  const native = (event as { nativeEvent?: Record<string, unknown> }).nativeEvent
+  if (!native) return undefined
+  if (native.type === "click" && native.detail === 0) return undefined
+  if (native.pageX === -1 && native.pageY === -1) return undefined
+  if (typeof native.offsetX === "number" && typeof native.offsetY === "number") {
+    if (native.offsetX < 0 || native.offsetY < 0) return undefined
+    return { x: native.offsetX, y: native.offsetY }
+  }
+  const changed = Array.isArray(native.changedTouches) ? native.changedTouches : undefined
+  const touches = Array.isArray(native.touches) ? native.touches : undefined
+  const touch =
+    changed && changed.length > 0
+      ? changed[changed.length - 1]
+      : touches && touches.length > 0
+        ? touches[0]
+        : undefined
+  const source = (touch && typeof touch === "object" ? touch : native) as Record<string, unknown>
+  const x =
+    typeof source.locationX === "number"
+      ? source.locationX
+      : typeof native.locationX === "number"
+        ? native.locationX
+        : undefined
+  const y =
+    typeof source.locationY === "number"
+      ? source.locationY
+      : typeof native.locationY === "number"
+        ? native.locationY
+        : undefined
+  if (x === undefined || y === undefined || x < 0 || y < 0) return undefined
+  // why: React Native Web's responder computes locationX/Y from getBoundingClientRect (post-rotation screen axes), whereas native RNGH reports unrotated view-local coordinates.
+  return Platform.OS === "web" ? unrotateWebPoint({ x, y }, rotation, width, height) : { x, y }
+}
+
 function Chevron({
   direction,
   width,
@@ -356,6 +466,7 @@ function Chevron({
 /** why: a rounded cell, or for the tile under Close the notched outline drawn as a path, with its rim inside the edge. */
 function Tile({
   tile,
+  rotation = 0,
   fill,
   rim,
   rimWidth,
@@ -365,6 +476,7 @@ function Tile({
   children,
 }: {
   tile: TableTile
+  rotation?: LifeCardContentRotation
   fill: string
   rim: string
   rimWidth: number
@@ -373,6 +485,9 @@ function Tile({
   stepper?: TileStepper
   children: ReactNode
 }) {
+  const clipId = `tile-${useId().replace(/[^A-Za-z0-9]/g, "")}`
+  const [pressedHalf, setPressedHalf] = useState<"add" | "subtract" | null>(null)
+  const activeTint = pressedHalf === "subtract" && !stepper?.canSubtract ? null : pressedHalf
   const box = { left: tile.x, top: tile.y, width: tile.width, height: tile.height }
   const shape = tile.notch ? (
     <Svg
@@ -381,12 +496,29 @@ function Tile({
       height={tile.height}
       style={StyleSheet.absoluteFill}
     >
+      {activeTint && stepper ? (
+        <Defs>
+          <ClipPath id={clipId}>
+            <Path d={notchedTilePath(tile.width, tile.height, tile.notch, rimWidth)} />
+          </ClipPath>
+        </Defs>
+      ) : null}
       <Path
         d={notchedTilePath(tile.width, tile.height, tile.notch, rimWidth / 2)}
         fill={fill}
         stroke={rim}
         strokeWidth={rimWidth}
       />
+      {activeTint && stepper ? (
+        <Rect
+          x={0}
+          y={activeTint === "add" ? 0 : tile.height / 2}
+          width={tile.width}
+          height={tile.height / 2}
+          fill={stepper.pressTint}
+          clipPath={`url(#${clipId})`}
+        />
+      ) : null}
     </Svg>
   ) : null
   const look: ViewStyle = tile.notch
@@ -399,6 +531,25 @@ function Tile({
         overflow: "hidden",
       }
   const inner = tile.notch ? notchedInnerBox(tile, rimWidth) : StyleSheet.absoluteFill
+  const [topBox, bottomBox] = stepper
+    ? stepperHalfBoxes(tile, rimWidth, stepper.chevronInset)
+    : [undefined, undefined]
+  const chevronRatio = stepper && stepper.chevron > 0 ? stepper.chevronHeight / stepper.chevron : 0
+  const notchStrip = tile.notch ? Math.max(tile.width - tile.notch.x - 2 * rimWidth, 0) : Infinity
+  const topChevron =
+    stepper && tile.notch && !tile.notch.bottom
+      ? Math.min(stepper.chevron, notchStrip)
+      : (stepper?.chevron ?? 0)
+  const bottomChevron =
+    stepper && tile.notch && tile.notch.bottom
+      ? Math.min(stepper.chevron, notchStrip)
+      : (stepper?.chevron ?? 0)
+  const inTile = (event: unknown, topHalf: boolean) => {
+    if (!tile.notch) return true
+    const pt = pressPoint(event, rotation, tile.width, tile.height / 2)
+    if (!pt) return true
+    return pointInTile(tile, pt.x, pt.y + (topHalf ? 0 : tile.height / 2))
+  }
   return (
     <View
       testID={testID}
@@ -409,29 +560,35 @@ function Tile({
     >
       {shape}
       {stepper ? (
-        <View
-          style={[
-            $stepper,
-            inner,
-            tile.notch && { borderRadius: Math.max(TABLE_RADIUS - rimWidth, 0) },
-          ]}
-        >
+        <>
           <BoardPressable
             testID={stepper.addTestID}
             accessibilityRole="button"
             accessibilityLabel={stepper.addLabel}
-            onPress={stepper.onAdd}
+            onPress={(event) => {
+              if (inTile(event, true)) stepper.onAdd()
+            }}
+            onPressIn={
+              tile.notch
+                ? (event) => {
+                    if (inTile(event, true)) setPressedHalf("add")
+                  }
+                : undefined
+            }
+            onPressOut={
+              tile.notch ? () => setPressedHalf((cur) => (cur === "add" ? null : cur)) : undefined
+            }
             style={({ pressed }) => [
               $stepperHalf,
               $stepperTop,
-              { paddingTop: stepper.chevronInset },
-              pressed && { backgroundColor: stepper.pressTint },
+              topBox,
+              !tile.notch && pressed && { backgroundColor: stepper.pressTint },
             ]}
           >
             <Chevron
               direction="up"
-              width={stepper.chevron}
-              height={stepper.chevronHeight}
+              width={topChevron}
+              height={topChevron * chevronRatio}
               color={stepper.ink}
             />
           </BoardPressable>
@@ -440,25 +597,47 @@ function Tile({
             disabled={!stepper.canSubtract}
             accessibilityRole="button"
             accessibilityLabel={stepper.subtractLabel}
-            onPress={stepper.onSubtract}
+            onPress={(event) => {
+              if (inTile(event, false)) stepper.onSubtract()
+            }}
+            onPressIn={
+              tile.notch && stepper.canSubtract
+                ? (event) => {
+                    if (inTile(event, false)) setPressedHalf("subtract")
+                  }
+                : undefined
+            }
+            onPressOut={
+              tile.notch
+                ? () => setPressedHalf((cur) => (cur === "subtract" ? null : cur))
+                : undefined
+            }
             style={({ pressed }) => [
               $stepperHalf,
               $stepperBottom,
-              { paddingBottom: stepper.chevronInset },
-              pressed && stepper.canSubtract && { backgroundColor: stepper.pressTint },
+              bottomBox,
+              !tile.notch &&
+                pressed &&
+                stepper.canSubtract && { backgroundColor: stepper.pressTint },
             ]}
           >
             <Chevron
               direction="down"
-              width={stepper.chevron}
-              height={stepper.chevronHeight}
+              width={bottomChevron}
+              height={bottomChevron * chevronRatio}
               color={stepper.ink}
               disabled={!stepper.canSubtract}
             />
           </BoardPressable>
-        </View>
+        </>
       ) : null}
-      <View pointerEvents="none" style={[$tileContent, inner]}>
+      <View
+        pointerEvents="none"
+        aria-hidden={!!stepper}
+        accessibilityElementsHidden={!!stepper}
+        importantForAccessibility={stepper ? "no-hide-descendants" : "auto"}
+        style={[$tileContent, inner]}
+      >
         {children}
       </View>
     </View>
@@ -468,8 +647,7 @@ function Tile({
 const $fill: ViewStyle = { position: "absolute", top: 0, left: 0 }
 const $clip: ViewStyle = { position: "absolute", overflow: "hidden", zIndex: 20 }
 const $tile: ViewStyle = { position: "absolute" }
-const $stepper: ViewStyle = { position: "absolute", flexDirection: "column", overflow: "hidden" }
-const $stepperHalf: ViewStyle = { flex: 1, alignItems: "center" }
+const $stepperHalf: ViewStyle = { position: "absolute", alignItems: "center" }
 const $stepperTop: ViewStyle = { justifyContent: "flex-start" }
 const $stepperBottom: ViewStyle = { justifyContent: "flex-end" }
 const $tileContent: ViewStyle = {
@@ -481,8 +659,12 @@ const $tileContent: ViewStyle = {
 }
 const $count: TextStyle = { fontVariant: ["tabular-nums"], textAlign: "center" }
 const $name: TextStyle = { textAlign: "center", maxWidth: "100%" }
-const $close: ViewStyle = {
+const $closeHit: ViewStyle = {
   position: "absolute",
+  width: TABLE_CLOSE.size + TABLE_PAD,
+  height: TABLE_CLOSE.size + TABLE_PAD,
+}
+const $close: ViewStyle = {
   width: TABLE_CLOSE.size,
   height: TABLE_CLOSE.size,
   borderRadius: TABLE_CLOSE.radius,

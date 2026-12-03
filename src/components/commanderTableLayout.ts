@@ -155,18 +155,20 @@ export function commanderTableReader({
   const dx = grid.x - insets.left - inner.width / 2
   const dy = grid.y - insets.top - inner.height / 2
   const { size } = TABLE_CLOSE
-  const corner = (center: number, run: number) =>
-    center < run / 2 ? TABLE_PAD : run - TABLE_PAD - size
+  const right = dx * cos + dy * sin + width / 2 >= width / 2
+  const bottom = dy * cos - dx * sin + height / 2 >= height / 2
   return {
     left: insets.left + (inner.width - width) / 2,
     top: insets.top + (inner.height - height) / 2,
     width,
     height,
     close: {
-      x: corner(dx * cos + dy * sin + width / 2, width),
-      y: corner(dy * cos - dx * sin + height / 2, height),
+      x: right ? width - TABLE_PAD - size : TABLE_PAD,
+      y: bottom ? height - TABLE_PAD - size : TABLE_PAD,
       width: size,
       height: size,
+      right,
+      bottom,
     },
   }
 }
@@ -287,4 +289,33 @@ export function notchedTilePath(width: number, height: number, notch: TableNotch
     arc(R, 1, inset + R, top),
     "Z",
   ].join("")
+}
+
+/** why: matches the inner curve, entrance fillets, and outer `TABLE_RADIUS` corners of `notchedTilePath` so taps in any blank corner outside the drawn tile ignore it while taps inside the drawn outline register. */
+export function pointInTile(tile: TableTile, x: number, y: number): boolean {
+  if (x < 0 || x > tile.width || y < 0 || y > tile.height) return false
+  const { notch } = tile
+  const r = Math.min(TABLE_RADIUS, tile.width / 2, tile.height / 2)
+  const inOuterCorner = (px: number, py: number) => {
+    const dx = px > tile.width - r ? px - (tile.width - r) : px < r ? r - px : 0
+    const dy = py > tile.height - r ? py - (tile.height - r) : py < r ? r - py : 0
+    return !(dx > 0 && dy > 0 && dx * dx + dy * dy > r * r)
+  }
+  if (!notch) return inOuterCorner(x, y)
+  const nx = notch.right ? tile.width - x : x
+  const ny = notch.bottom ? tile.height - y : y
+  if (nx < notch.x && ny < notch.y) {
+    const inner = TABLE_CLOSE.radius + TABLE_GAP
+    const cx = notch.x - inner
+    const cy = notch.y - inner
+    return nx > cx && ny > cy && (nx - cx) ** 2 + (ny - cy) ** 2 >= inner ** 2
+  }
+  const e = TABLE_NOTCH_ENTRY
+  if (nx < notch.x + e && ny < e) {
+    return (nx - (notch.x + e)) ** 2 + (ny - e) ** 2 <= e ** 2
+  }
+  if (nx < e && ny < notch.y + e) {
+    return (nx - e) ** 2 + (ny - (notch.y + e)) ** 2 <= e ** 2
+  }
+  return inOuterCorner(nx, ny)
 }

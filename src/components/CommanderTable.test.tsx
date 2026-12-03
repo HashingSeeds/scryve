@@ -1,4 +1,6 @@
+import { Platform, StyleSheet } from "react-native"
 import { fireEvent, render, within } from "@testing-library/react-native"
+import { Rect } from "react-native-svg"
 
 import * as seatCommander from "@/features/decks/seatCommander"
 import { asPlayerId } from "@/features/game/domain"
@@ -144,5 +146,152 @@ describe("CommanderTable", () => {
     fireEvent.press(cell(view, bo))
     fireEvent.press(addStep(view, cy))
     expect(onAdjust.mock.calls).toEqual([[cy, undefined, 1]])
+  })
+
+  it("splits an unnotched bordered tile cleanly inside its border with no center dead strip", () => {
+    const { view } = renderTable({ first: { [cy]: 5 } })
+    const tileStyle = StyleSheet.flatten(cell(view, cy).props.style)
+    const addStyle = StyleSheet.flatten(addStep(view, cy).props.style)
+    const subStyle = StyleSheet.flatten(subtractStep(view, cy).props.style)
+    const rim = tileStyle.borderWidth as number
+    const innerHalf = ((tileStyle.height as number) - 2 * rim) / 2
+    expect(rim).toBeGreaterThan(0)
+    expect(addStyle.top).toBe(0)
+    expect(addStyle.bottom).toBeCloseTo(innerHalf)
+    expect(subStyle.top).toBeCloseTo(innerHalf)
+    expect(subStyle.bottom).toBe(0)
+  })
+
+  it("splits a bottom-notched tile at its midpoint across its full width and pads chevrons clear of the notch", () => {
+    const { view, onAdjust } = renderTable({
+      seat: { x: 0, y: 0, width: 320, height: 180 },
+      grid: { x: 40, y: 140 },
+      first: { [cy]: 5 },
+    })
+    const tileStyle = StyleSheet.flatten(cell(view, cy).props.style)
+    const add = addStep(view, cy)
+    const sub = subtractStep(view, cy)
+    const close = view.getByTestId("commander-table-close-1")
+    const addStyle = StyleSheet.flatten(add.props.style)
+    const subStyle = StyleSheet.flatten(sub.props.style)
+    const closeStyle = StyleSheet.flatten(close.props.style)
+    const midY = (tileStyle.height as number) / 2
+    expect(tileStyle.height as number).toBeLessThanOrEqual(82)
+    expect(addStyle.top).toBe(0)
+    expect(addStyle.bottom).toBeCloseTo(midY)
+    expect(addStyle.left).toBe(0)
+    expect(addStyle.right).toBe(0)
+    expect(subStyle.top).toBeCloseTo(midY)
+    expect(subStyle.bottom).toBe(0)
+    expect(subStyle.left).toBe(0)
+    expect(subStyle.right).toBe(0)
+    expect(addStyle.paddingLeft).toBeGreaterThan(36)
+    expect(subStyle.paddingLeft).toBeGreaterThan(36)
+
+    expect(close.props.hitSlop).toEqual({ top: 0, right: 0, bottom: 0, left: 0 })
+    expect(closeStyle.left).toBe(0)
+    expect(closeStyle.width).toBe(44)
+    expect(closeStyle.top).toBe(136)
+    expect(closeStyle.height).toBe(44)
+
+    const blankGapInSubHalf = { x: 39, y: 22.5 }
+    fireEvent.press(sub, {
+      nativeEvent: { locationX: blankGapInSubHalf.x, locationY: blankGapInSubHalf.y },
+    })
+    fireEvent.press(sub, {
+      nativeEvent: { offsetX: blankGapInSubHalf.x, offsetY: blankGapInSubHalf.y },
+    })
+    const entranceFilletInSubHalf = { x: 43, y: 38.5 }
+    fireEvent.press(sub, {
+      nativeEvent: { locationX: entranceFilletInSubHalf.x, locationY: entranceFilletInSubHalf.y },
+    })
+    const outerCornerInSubHalf = { x: (tileStyle.width as number) - 1, y: midY - 1 }
+    fireEvent.press(sub, {
+      nativeEvent: { locationX: outerCornerInSubHalf.x, locationY: outerCornerInSubHalf.y },
+    })
+    expect(onAdjust).not.toHaveBeenCalled()
+
+    const curvedCornerInSubHalf = { x: 40, y: 0.5 }
+    fireEvent.press(sub, {
+      nativeEvent: { locationX: curvedCornerInSubHalf.x, locationY: curvedCornerInSubHalf.y },
+    })
+    const upperVisiblePoint = { x: 24, y: 18 }
+    fireEvent.press(add, {
+      nativeEvent: { locationX: upperVisiblePoint.x, locationY: upperVisiblePoint.y },
+    })
+    expect(onAdjust.mock.calls).toEqual([
+      [cy, undefined, -1],
+      [cy, undefined, 1],
+    ])
+  })
+
+  it("keeps bottom Close in its reserved corner on short seats", () => {
+    const { view } = renderTable({
+      seat: { x: 0, y: 0, width: 320, height: 80 },
+      grid: { x: 40, y: 60 },
+      first: { [cy]: 5 },
+    })
+    const closeStyle = StyleSheet.flatten(view.getByTestId("commander-table-close-1").props.style)
+    expect(closeStyle.top).toBe(36)
+    expect(closeStyle.paddingTop).toBe(0)
+    expect(closeStyle.paddingBottom).toBe(8)
+  })
+
+  it("unrotates web responder coordinates on a 180-degree seat before testing the notch", () => {
+    const originalOS = Platform.OS
+    Platform.OS = "web"
+    try {
+      const { view, onAdjust } = renderTable({
+        seat: { x: 0, y: 0, width: 320, height: 180 },
+        rotation: 180,
+        grid: { x: 280, y: 40 },
+        first: { [bo]: 5 },
+      })
+      const tileStyle = StyleSheet.flatten(cell(view, bo).props.style)
+      const width = tileStyle.width as number
+      const halfHeight = (tileStyle.height as number) / 2
+      const sub = subtractStep(view, bo)
+
+      const blankRotated = { x: width - 39, y: halfHeight - 22.5 }
+      fireEvent(sub, "pressIn", {
+        nativeEvent: { locationX: blankRotated.x, locationY: blankRotated.y },
+      })
+      expect(cell(view, bo).findAllByType(Rect)).toHaveLength(0)
+      fireEvent.press(sub, {
+        nativeEvent: { locationX: blankRotated.x, locationY: blankRotated.y },
+      })
+      expect(onAdjust).not.toHaveBeenCalled()
+
+      const visibleRotated = { x: width - 40, y: halfHeight - 0.5 }
+      fireEvent(sub, "pressIn", {
+        nativeEvent: { locationX: visibleRotated.x, locationY: visibleRotated.y },
+      })
+      expect(cell(view, bo).findAllByType(Rect)).toHaveLength(1)
+      fireEvent.press(sub, {
+        nativeEvent: { locationX: visibleRotated.x, locationY: visibleRotated.y },
+      })
+      expect(onAdjust.mock.calls).toEqual([[bo, undefined, -1]])
+    } finally {
+      Platform.OS = originalOS
+    }
+  })
+
+  it("hides editable center content from assistive tech on native and web", () => {
+    const { view } = renderTable({ first: { [cy]: 5 } })
+    const tile = cell(view, cy)
+    const content = tile.children.find(
+      (child) => typeof child !== "string" && child.props.pointerEvents === "none",
+    )
+    expect(content && typeof content !== "string" ? content.props["aria-hidden"] : undefined).toBe(
+      true,
+    )
+    expect(
+      content && typeof content !== "string"
+        ? content.props.accessibilityElementsHidden
+        : undefined,
+    ).toBe(true)
+    expect(
+      content && typeof content !== "string" ? content.props.importantForAccessibility : undefined,
+    ).toBe("no-hide-descendants")
   })
 })

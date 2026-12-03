@@ -8,6 +8,7 @@ import {
   notchClearance,
   notchedTilePath,
   partnerHalves,
+  pointInTile,
   TABLE_GAP,
   TABLE_PAD,
   tileFace,
@@ -66,7 +67,7 @@ describe("commanderTableReader", () => {
       top: 60,
       width: 200,
       height: 240,
-      close: { x: TABLE_PAD, y: TABLE_PAD, width: 36, height: 36 },
+      close: { x: TABLE_PAD, y: TABLE_PAD, width: 36, height: 36, right: false, bottom: false },
     })
   })
 })
@@ -194,5 +195,28 @@ describe("notchedTilePath", () => {
     const path = notchedTilePath(200, 120, notch, 1)
     expect(path.startsWith("M16 1")).toBe(true)
     expect(path).toContain("V26A17 17 0 0 0 174 43")
+  })
+})
+
+describe("pointInTile", () => {
+  const bottomLeft = {
+    playerId: ids[2],
+    x: 8,
+    y: 93,
+    width: 149,
+    height: 79,
+    notch: { right: false, bottom: true, x: 42, y: 42 },
+  }
+
+  it("rejects points in the blank gap, entrance fillets, and outer rounded corners while accepting points inside the drawn tile", () => {
+    expect(pointInTile(bottomLeft, 39, 62)).toBe(false)
+    expect(pointInTile(bottomLeft, 43, 78)).toBe(false)
+    expect(pointInTile(bottomLeft, 1, 36)).toBe(false)
+    expect(pointInTile(bottomLeft, 148, 78)).toBe(false)
+    expect(pointInTile(bottomLeft, 148, 1)).toBe(false)
+    expect(pointInTile(bottomLeft, 1, 1)).toBe(false)
+    expect(pointInTile(bottomLeft, 40, 40)).toBe(true)
+    expect(pointInTile(bottomLeft, 24, 18)).toBe(true)
+    expect(pointInTile(bottomLeft, 35, 50)).toBe(false)
   })
 })
