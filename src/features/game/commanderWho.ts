@@ -15,6 +15,8 @@ export type Who = {
   life: PlayerId
   amount: number
   label?: Label
+  /** why: a labeled hit updated by life taps waits for taps to settle before throwing its sword; a mark tap throws right away. */
+  wait?: boolean
 }
 
 /** why: `armed` is an attacker whose mark was tapped before any −, so each − after it on a seat it can hit lands as its commander damage. */
@@ -44,7 +46,7 @@ export function reduceWho(
     const { to, life, delta } = action
     if (armed && delta < 0 && who?.to !== to && action.hits(armed.from))
       return {
-        state: { armed, who: { to, life, amount: -delta, label: armed } },
+        state: { armed, who: { to, life, amount: -delta, label: armed, wait: true } },
         writes: [
           { kind: "commander", from: armed.from, changes: [hit(to, armed.commander, -delta)] },
         ],
@@ -89,7 +91,7 @@ function reduceHit(who: Who | undefined, action: WhoAction): { who?: Who; writes
     const viaCommander = delta > 0 ? Math.min(delta, who.amount) : delta
     const rest = delta - viaCommander
     return {
-      who: amount > 0 ? { ...who, amount } : undefined,
+      who: amount > 0 ? { ...who, amount, wait: true } : undefined,
       writes: [
         {
           kind: "commander",
@@ -105,7 +107,7 @@ function reduceHit(who: Who | undefined, action: WhoAction): { who?: Who; writes
   const { to, life, amount, label } = who
   if (!label)
     return {
-      who: { ...who, label: { from, commander } },
+      who: { to, life, amount, label: { from, commander } },
       writes: [
         { kind: "life", playerId: life, delta: amount },
         { kind: "commander", from, changes: [hit(to, commander, amount)] },
@@ -113,7 +115,7 @@ function reduceHit(who: Who | undefined, action: WhoAction): { who?: Who; writes
     }
   if (label.from !== from)
     return {
-      who: { ...who, label: { from, commander } },
+      who: { to, life, amount, label: { from, commander } },
       writes: [
         { kind: "commander", from: label.from, changes: [hit(to, label.commander, -amount)] },
         { kind: "commander", from, changes: [hit(to, commander, amount)] },
@@ -121,7 +123,7 @@ function reduceHit(who: Who | undefined, action: WhoAction): { who?: Who; writes
     }
   if (label.commander !== commander)
     return {
-      who: { ...who, label: { from, commander } },
+      who: { to, life, amount, label: { from, commander } },
       writes: [
         {
           kind: "commander",

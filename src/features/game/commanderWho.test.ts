@@ -112,6 +112,17 @@ describe("reduceWho", () => {
     expect(board.total(ada, katherine)).toBe(1)
     expect(board.life(grace)).toBe(38)
     expect(board.armed()).toEqual({ from: ada, commander: undefined })
+    expect(board.who()?.wait).toBe(true)
+  })
+
+  it("marks life-driven commander hits as waiting to settle and mark taps as ready right away", () => {
+    const board = table()
+    board.run(...minus(grace, 2), mark(ada))
+    expect(board.who()?.wait).toBeUndefined()
+    board.run(...minus(grace))
+    expect(board.who()?.wait).toBe(true)
+    board.run(mark(katherine))
+    expect(board.who()?.wait).toBeUndefined()
   })
 
   it("keeps a − plain while armed on a seat the attacker can't hit, and still arms the next", () => {

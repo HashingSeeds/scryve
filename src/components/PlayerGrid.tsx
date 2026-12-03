@@ -897,6 +897,8 @@ export function PlayerGrid({
                 cells: teamOf(asking.label.from)?.map((member) => players[member].id) ?? [
                   asking.label.from,
                 ],
+                amount: asking.amount,
+                wait: asking.wait,
               }
             : undefined
         }

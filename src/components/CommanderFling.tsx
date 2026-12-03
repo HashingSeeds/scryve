@@ -58,6 +58,8 @@ export const flingKey = {
   card: (defenderId: string) => `card:${defenderId}`,
 }
 
+/** why: how long an armed or continued − burst pauses before the attacker throws, so rapid taps land as one throw while still finishing inside `WHO_MS`. */
+export const TAP_SETTLE_MS = 700
 /** why: the mark winds away from its target, swings through a little past where it started, and settles. The sword rides the swing and lets go near its end. */
 const WIND_MS = 200
 const SWING_MS = 240
@@ -114,7 +116,7 @@ const idle = {
   struck: makeMutable<string | undefined>(undefined),
 }
 
-/** why: when a − is labeled, the attacker's mark winds back and throws its own inset sword at the cell on the defender's grid that now counts it. That cell keeps its old total until the sword lands, and the defender's card takes the hit then. A new label starts a new flight. */
+/** why: when a − is labeled, the attacker's mark winds back and throws its own inset sword at the cell on the defender's grid that now counts it. That cell keeps its old total until the sword lands, and the defender's card takes the hit then. A mark tap throws right away; − taps wait for the burst to settle before leaving. */
 export function CommanderFling({
   flight,
   children,
@@ -125,6 +127,8 @@ export function CommanderFling({
     defender: string
     cells: readonly string[]
     color: string
+    amount: number
+    wait?: boolean
   }
   children: ReactNode
 }) {
@@ -153,16 +157,39 @@ export function CommanderFling({
   const defender = flight?.defender
   const color = flight?.color
   const key = flight && `${from} ${to}`
+  const amount = flight?.amount ?? 0
+  const wait = !!flight?.wait
   // why: set while rendering, not in an effect, so the grid never draws the new total before its sword has left.
-  const [run, setRun] = useState<{ key?: string; id: number; landed: boolean }>({
+  const [run, setRun] = useState<{
+    key?: string
+    id: number
+    amount: number
+    phase: "idle" | "waiting" | "throwing"
+  }>({
     id: 0,
-    landed: true,
+    amount: 0,
+    phase: "idle",
   })
-  if (run.key !== key) setRun({ key, id: run.id + 1, landed: !key })
+  if (run.key !== key) {
+    setRun({
+      key,
+      id: run.id + 1,
+      amount,
+      phase: !key ? "idle" : wait ? "waiting" : "throwing",
+    })
+  } else if (key && run.amount !== amount) {
+    if (amount > run.amount) {
+      setRun({ key, id: run.id + 1, amount, phase: wait ? "waiting" : "throwing" })
+    } else if (run.phase === "waiting") {
+      setRun({ key, id: run.id + 1, amount, phase: "waiting" })
+    } else {
+      setRun({ ...run, amount })
+    }
+  }
   const [blade, setBlade] = useState<Throw>()
   const land = useCallback(
     (id: number) =>
-      setRun((current) => (current.id === id ? { ...current, landed: true } : current)),
+      setRun((current) => (current.id === id ? { ...current, phase: "idle" } : current)),
     [],
   )
   // why: the thrower and target are named before the clock restarts, so a mark from an earlier throw never reads the new clock as its own.
@@ -182,14 +209,31 @@ export function CommanderFling({
     },
     [clock, thrown, struck, land],
   )
-  // why: a hit relabeled or taken back mid-flight stops its throw, so the old target never recoils for it; so does reduced motion turning on, which lands the hit at once.
+  // why: a hit relabeled, taken back, or bumped mid-flight stops its throw, so the old target never recoils for it; so does reduced motion turning on, which lands the hit at once.
   useEffect(() => {
     cancelAnimation(clock)
     clock.set(END_MS)
-  }, [key, reducedMotion, clock])
+  }, [run.id, reducedMotion, clock])
+  useEffect(() => {
+    if (run.phase !== "waiting") return
+    if (reducedMotion !== false) {
+      land(run.id)
+      return
+    }
+    const timer = setTimeout(
+      () =>
+        setRun((current) =>
+          current.id === run.id && current.phase === "waiting"
+            ? { ...current, phase: "throwing" }
+            : current,
+        ),
+      TAP_SETTLE_MS,
+    )
+    return () => clearTimeout(timer)
+  }, [run.id, run.phase, reducedMotion, land])
   useEffect(() => {
     // why: a run that has landed, even by skipping its throw, never throws later.
-    if (!from || !seat || !to || run.landed) return
+    if (!from || !seat || !to || run.phase !== "throwing") return
     const mark = nodes.current.has(from) ? from : seat
     const parts = [
       overlay.current,
@@ -231,10 +275,10 @@ export function CommanderFling({
     return () => {
       live = false
     }
-  }, [from, seat, to, defender, run.id, run.landed, reducedMotion, land])
+  }, [from, seat, to, defender, run.id, run.phase, reducedMotion, land])
   return (
     <FlingContext.Provider value={fling}>
-      <WaitingContext.Provider value={run.landed ? undefined : defender}>
+      <WaitingContext.Provider value={run.phase === "idle" ? undefined : defender}>
         {children}
       </WaitingContext.Provider>
       <View ref={overlay} pointerEvents="none" style={StyleSheet.absoluteFill}>
