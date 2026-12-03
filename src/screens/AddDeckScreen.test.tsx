@@ -754,11 +754,13 @@ describe("AddDeckScreen", () => {
       "forest-print": {
         commanderEligibility: "eligible",
         commanderLegality: "legal",
+        pauperCommanderLegality: "not_legal",
         colorIdentity: "R",
       },
       "owned-piper": {
         commanderEligibility: "color-choice",
         commanderLegality: "legal",
+        pauperCommanderLegality: "not_legal",
         colorIdentity: "",
         commanderRulesUpdatedAt: new Date().toISOString(),
       },

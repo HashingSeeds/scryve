@@ -450,6 +450,7 @@ describe("DeckDetailScreen", () => {
       [solRing.scryfallId]: {
         commanderEligibility: "color-choice",
         commanderLegality: "legal",
+        pauperCommanderLegality: "not_legal",
         colorIdentity: "",
         commanderRulesUpdatedAt: new Date().toISOString(),
       },
