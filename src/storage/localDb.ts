@@ -110,25 +110,44 @@ function applyLegacyOutboxLocally(db: SQLiteDatabase): Set<string> {
         | ({ type: "collectionEntry" } & StoredCollectionEntry)
         | ({ type: "binder"; deletedAt?: number } & StoredBinder)
       if (record.type === "collectionEntry") {
-        const existing = db.getFirstSync<{ updated_at: number }>(
-          "SELECT updated_at FROM collection_entries WHERE owner_scope = ? AND id = ?",
+        const row = db.getFirstSync<RawCollectionEntryRow>(
+          "SELECT * FROM collection_entries WHERE owner_scope = ? AND id = ?",
           [LOCAL_COLLECTION_SCOPE, record.id],
         )
-        if (!existing || existing.updated_at < record.updatedAt) {
-          // why: the prompt may only offer the outbox edit when its version is the one that survived the replay.
+        if (!row) {
           edited.add(`collectionEntry:${record.id}`)
           const { type: _type, ...entry } = record
           insertCollectionEntryRow(db, LOCAL_COLLECTION_SCOPE, entry)
+        } else {
+          const retained = { type: "collectionEntry" as const, ...hydrateCollectionEntry(row) }
+          if (retained.updatedAt < record.updatedAt) {
+            // why: the prompt may only offer the outbox edit when its version is the one that survived the replay.
+            edited.add(`collectionEntry:${record.id}`)
+            const { type: _type, ...entry } = record
+            insertCollectionEntryRow(db, LOCAL_COLLECTION_SCOPE, entry)
+          } else if (JSON.stringify(retained) === JSON.stringify(record)) {
+            // why: the outbox edit is already the retained value, so claiming it adds nothing the server lacks.
+            edited.add(`collectionEntry:${record.id}`)
+          }
         }
       } else if (record.deletedAt === undefined) {
-        const existing = db.getFirstSync<{ updated_at: number }>(
-          "SELECT updated_at FROM binders WHERE owner_scope = ? AND id = ?",
+        const row = db.getFirstSync<RawBinderRow>(
+          "SELECT * FROM binders WHERE owner_scope = ? AND id = ?",
           [LOCAL_COLLECTION_SCOPE, record.id],
         )
-        if (!existing || existing.updated_at < record.updatedAt) {
+        if (!row) {
           edited.add(`binder:${record.id}`)
           const { type: _type, deletedAt: _deletedAt, ...binder } = record
           insertBinderRow(db, LOCAL_COLLECTION_SCOPE, binder)
+        } else {
+          const retained = { type: "binder" as const, ...hydrateBinder(row) }
+          if (retained.updatedAt < record.updatedAt) {
+            edited.add(`binder:${record.id}`)
+            const { type: _type, deletedAt: _deletedAt, ...binder } = record
+            insertBinderRow(db, LOCAL_COLLECTION_SCOPE, binder)
+          } else if (JSON.stringify(retained) === JSON.stringify(record)) {
+            edited.add(`binder:${record.id}`)
+          }
         }
       } else {
         binderTombstones.push({ id: record.id, deletedAt: record.updatedAt })

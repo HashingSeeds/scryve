@@ -44,7 +44,6 @@ function normalizeBinder(binder: StoredBinder): StoredBinder {
 
 let detailsRevision = 0
 let txDepth = 0
-// why: one before-image per successful mutation, in order, so a rollback can unwind each step under a quota instead of jumping straight to a key's oldest value.
 let txUndo: { key: string; previous: string | undefined }[] | undefined
 
 function recordUndo(key: string) {

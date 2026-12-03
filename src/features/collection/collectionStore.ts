@@ -85,8 +85,7 @@ export function adoptLocalCollection(
         const stored = { ...binder, kind: binder.kind as BinderKind }
         const dest = destBinders.get(record.id)
         if (dest && dest.updatedAt >= stored.updatedAt) {
-          // why: the account already holds this binder at least as new; the signed-out copy has nothing to add.
-          localCardDb.deleteBinder(record.id, LOCAL_COLLECTION_SCOPE)
+          deleteAdoptedLocal(record, false)
           continue
         }
         localCardDb.upsertBinder(stored, scope)
@@ -105,7 +104,7 @@ export function adoptLocalCollection(
           includeDeleted: true,
         })
         if (dest && dest.updatedAt >= entry.updatedAt) {
-          localCardDb.deleteCollectionEntry(record.id, Date.now(), LOCAL_COLLECTION_SCOPE)
+          deleteAdoptedLocal(record, false)
           continue
         }
         localCardDb.upsertCollectionEntry(entry, scope)

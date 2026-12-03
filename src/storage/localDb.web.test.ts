@@ -122,6 +122,69 @@ describe("web local card database", () => {
     expect(localCardDb.listGuestDecks()).toEqual([])
   })
 
+  it("unwinds repeated writes to one key in reverse order under quota", () => {
+    const base = {
+      game: "mtg",
+      cardId: "ora-sol",
+      printingId: "cmm-410",
+      name: "Sol Ring",
+      setCode: "cmm",
+      collectorNumber: "410",
+      finish: "nonfoil",
+      condition: "NM",
+      language: "en",
+      quantity: 1,
+      createdAt: 100,
+    }
+    const originalSet = storage.set.bind(storage)
+    const originalRemove = storage.remove.bind(storage)
+    const sizes = new Map<string, number>()
+    const usage = () => [...sizes.values()].reduce((sum, size) => sum + size, 0)
+    let limit = Number.MAX_SAFE_INTEGER
+    const setSpy = jest.spyOn(storage, "set").mockImplementation((key, value) => {
+      const size = typeof value === "string" ? value.length : String(value).length
+      const others = usage() - (sizes.get(key) ?? 0)
+      if (others + size > limit) throw new Error("quota exceeded")
+      originalSet(key, value)
+      sizes.set(key, size)
+    })
+    const removeSpy = jest.spyOn(storage, "remove").mockImplementation((key) => {
+      originalRemove(key)
+      sizes.delete(key)
+      return true
+    })
+    localCardDb.upsertCollectionEntry({ ...base, id: "e1", updatedAt: 1, notes: "a".repeat(10) })
+    limit = usage() + 100
+
+    expect(() =>
+      localCardDb.transaction(() => {
+        localCardDb.upsertCollectionEntry({
+          ...base,
+          id: "e1",
+          updatedAt: 2,
+          notes: "c".repeat(15),
+        })
+        localCardDb.upsertCollectionEntry({
+          ...base,
+          id: "e1",
+          updatedAt: 3,
+          notes: "d".repeat(90),
+        })
+        localCardDb.upsertCollectionEntry({
+          ...base,
+          id: "e2",
+          updatedAt: 4,
+          notes: "f".repeat(200),
+        })
+      }),
+    ).toThrow("quota exceeded")
+    setSpy.mockRestore()
+    removeSpy.mockRestore()
+
+    expect(localCardDb.getCollectionEntry("e1")).toMatchObject({ notes: "a".repeat(10) })
+    expect(localCardDb.getCollectionEntry("e2")).toBeUndefined()
+  })
+
   it("restores every write when a transaction hits a quota limit mid-way", () => {
     const base = {
       game: "mtg",

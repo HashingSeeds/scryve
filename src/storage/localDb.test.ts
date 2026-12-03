@@ -401,7 +401,6 @@ describe("local SQLite card database", () => {
       JSON.stringify({ type: "collectionEntry", ...solRing, id: "entry-a-offline", quantity: 3 }),
       1,
     ])
-    // why: an outbox edit to a row the table already holds must win the replay and stay promptable.
     raw.runSync("INSERT OR REPLACE INTO kv_entries (key, value, updated_at) VALUES (?, ?, ?)", [
       `scryve.collectionSync.v1.outbox.${scopeA}/collectionEntry:entry-a`,
       JSON.stringify({

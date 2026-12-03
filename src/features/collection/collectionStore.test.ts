@@ -242,7 +242,6 @@ describe("collectionStore", () => {
     setCollectionScope("scope-g")
     const theirs = addCollectionCard({ ...solRing, quantity: 5, now: 400 })
     setCollectionScope(LOCAL_COLLECTION_SCOPE)
-    // why: a stale pre-migration copy of the same record must not overwrite the account's newer version or queue stale content.
     localCardDb.upsertCollectionEntry(
       { ...theirs, quantity: 1, notes: "old copy", updatedAt: 300 },
       LOCAL_COLLECTION_SCOPE,
