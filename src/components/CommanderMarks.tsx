@@ -17,7 +17,14 @@ import { translate } from "@/i18n/translate"
 import { useReducedMotion } from "@/utils/useReducedMotion"
 
 import { BoardPressable } from "./BoardPressable"
-import { flingKey, MARK_MS, RELEASE_MS, useFlingAnchors, useThrow } from "./CommanderFling"
+import {
+  flingKey,
+  MARK_MS,
+  RELEASE_MS,
+  useFlingAnchors,
+  useThrow,
+  useThrowingAttacker,
+} from "./CommanderFling"
 import { InsetSwordContext, PlayerMark } from "./PlayerMark"
 import { seatMarkArt } from "./SeatIdentity"
 import { Text } from "./Text"
@@ -80,7 +87,9 @@ export function CommanderMarks({
   style?: StyleProp<ViewStyle>
 }) {
   const art = seatMarkArt(shape ?? shapeForSeat(seatNumber), compact)
-  const split = !!who && !who.idle && !who.singleCommander && (partners || names.length === 2)
+  const throwing = useThrowingAttacker(playerId)
+  const split =
+    ((!!who && !who.idle && !who.singleCommander) || throwing) && (partners || names.length === 2)
   const slots: readonly CommanderSlot[] = split ? [undefined, PARTNER_COMMANDER] : [undefined]
   const pairGap = { gap: split ? art.height * (WAKE_SCALE - 1) + LABEL_GAP : 0 }
   const fallback = (commander: CommanderSlot) =>

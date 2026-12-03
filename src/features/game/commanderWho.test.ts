@@ -32,6 +32,7 @@ function table() {
       totals[commanderDamageKey(from, to, commander)] ?? 0,
     who: () => state.who,
     armed: () => state.armed,
+    hits: () => state.hits,
   }
 }
 
@@ -113,6 +114,32 @@ describe("reduceWho", () => {
     expect(board.life(grace)).toBe(38)
     expect(board.armed()).toEqual({ from: ada, commander: undefined })
     expect(board.who()?.wait).toBe(true)
+    expect(board.hits()).toEqual([
+      { to: grace, life: grace, amount: 2 },
+      { to: katherine, life: katherine, amount: 1 },
+    ])
+  })
+
+  it("accumulates return taps and reverses + on any defender already hit during an armed volley", () => {
+    const board = table()
+    board.run(mark(ada), ...minus(grace, 2), ...minus(katherine, 3), ...minus(grace), {
+      type: "life",
+      to: grace,
+      life: grace,
+      delta: 3,
+      hits: () => true,
+    })
+    expect(board.total(ada, grace)).toBe(0)
+    expect(board.life(grace)).toBe(40)
+    expect(board.total(ada, katherine)).toBe(3)
+    expect(board.hits()).toEqual([{ to: katherine, life: katherine, amount: 3 }])
+    expect(board.who()).toEqual({
+      to: katherine,
+      life: katherine,
+      amount: 3,
+      label: { from: ada, commander: undefined },
+      wait: true,
+    })
   })
 
   it("marks life-driven commander hits as waiting to settle and mark taps as ready right away", () => {

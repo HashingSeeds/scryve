@@ -19,8 +19,11 @@ export type Who = {
   wait?: boolean
 }
 
+/** why: one defender's accumulated damage during the current armed attack, so all hit defenders get their swords together once the attacker settles. */
+export type ArmedHit = { to: PlayerId; life: PlayerId; amount: number }
+
 /** why: `armed` is an attacker whose mark was tapped before any −, so each − after it on a seat it can hit lands as its commander damage. */
-export type WhoState = { who?: Who; armed?: Label }
+export type WhoState = { who?: Who; armed?: Label; hits?: readonly ArmedHit[] }
 
 export type WhoWrite =
   | { kind: "life"; playerId: PlayerId; delta: number }
@@ -37,22 +40,15 @@ export type WhoAction =
       hits: (to: PlayerId, life: PlayerId) => boolean
     }
 
-/** why: a mark tapped with nothing waiting arms its attacker; tapped again it disarms and takes the label off the waiting hit, as a second tap does after a −. Another mark takes the arm and the hit it labeled. While armed, a − on a new seat it can hit lands straight away as its damage. */
+/** why: a mark tapped with nothing waiting arms its attacker; tapped again it disarms and takes the label off the waiting hit, as a second tap does after a −. Another mark takes the arm and the hit it labeled. While armed, every − on a seat it can hit lands straight away as its damage and joins `hits` for the volley. */
 export function reduceWho(
-  { who, armed }: WhoState,
+  { who, armed, hits }: WhoState,
   action: WhoAction,
 ): { state: WhoState; writes: WhoWrite[] } {
   if (action.type === "life") {
-    const { to, life, delta } = action
-    if (armed && delta < 0 && who?.to !== to && action.hits(armed.from))
-      return {
-        state: { armed, who: { to, life, amount: -delta, label: armed, wait: true } },
-        writes: [
-          { kind: "commander", from: armed.from, changes: [hit(to, armed.commander, -delta)] },
-        ],
-      }
+    if (armed) return reduceArmedLife({ who, armed, hits }, action)
     const step = reduceHit(who, action)
-    return { state: { armed, who: step.who }, writes: step.writes }
+    return { state: { who: step.who }, writes: step.writes }
   }
   const { from, commander } = action
   if (armed?.from === from && armed.commander === commander) {
@@ -60,14 +56,79 @@ export function reduceWho(
     return { state: { who: step.who }, writes: step.writes }
   }
   const relabels = who && (!armed || who.label)
-  if (relabels && !action.hits(who.to, who.life)) return { state: { who, armed }, writes: [] }
+  if (relabels && !action.hits(who.to, who.life)) return { state: { who, armed, hits }, writes: [] }
   if (armed) {
     const step = who?.label ? reduceHit(who, action) : { writes: [] }
-    return { state: { armed: { from, commander }, who: step.who }, writes: step.writes }
+    const nextHits = step.who?.label
+      ? [{ to: step.who.to, life: step.who.life, amount: step.who.amount }]
+      : undefined
+    return {
+      state: { armed: { from, commander }, who: step.who, ...(nextHits ? { hits: nextHits } : {}) },
+      writes: step.writes,
+    }
   }
   if (!who) return { state: { armed: { from, commander } }, writes: [] }
   const step = reduceHit(who, action)
   return { state: { who: step.who }, writes: step.writes }
+}
+
+function reduceArmedLife(
+  { who, armed, hits }: { who?: Who; armed: Label; hits?: readonly ArmedHit[] },
+  action: Extract<WhoAction, { type: "life" }>,
+): { state: WhoState; writes: WhoWrite[] } {
+  const { to, life, delta } = action
+  const existing = hits?.find((entry) => entry.to === to)
+  if (delta < 0) {
+    if (action.hits(armed.from)) {
+      const amount = (existing?.amount ?? 0) - delta
+      const nextHits = existing
+        ? hits!.map((entry) => (entry.to === to ? { ...entry, amount } : entry))
+        : [...(hits ?? []), { to, life, amount }]
+      return {
+        state: { armed, who: { to, life, amount, label: armed, wait: true }, hits: nextHits },
+        writes: [
+          { kind: "commander", from: armed.from, changes: [hit(to, armed.commander, -delta)] },
+        ],
+      }
+    }
+    if (existing) {
+      return {
+        state: { armed, who, hits },
+        writes: [{ kind: "life", playerId: life, delta }],
+      }
+    }
+    const step = reduceHit(who?.label ? undefined : who, action)
+    return { state: { armed, who: step.who, ...(hits ? { hits } : {}) }, writes: step.writes }
+  }
+  if (existing) {
+    const viaCommander = Math.min(delta, existing.amount)
+    const rest = delta - viaCommander
+    const amount = existing.amount - viaCommander
+    const nextHits =
+      amount > 0
+        ? hits!.map((entry) => (entry.to === to ? { ...entry, amount } : entry))
+        : hits!.filter((entry) => entry.to !== to)
+    const last = nextHits[nextHits.length - 1]
+    const nextWho: Who | undefined =
+      amount > 0
+        ? { to, life, amount, label: armed, wait: true }
+        : last
+          ? { ...last, label: armed, wait: true }
+          : undefined
+    return {
+      state: { armed, who: nextWho, ...(nextHits.length > 0 ? { hits: nextHits } : {}) },
+      writes: [
+        {
+          kind: "commander",
+          from: armed.from,
+          changes: [hit(to, armed.commander, -viaCommander)],
+        },
+        ...(rest > 0 ? [{ kind: "life" as const, playerId: life, delta: rest }] : []),
+      ],
+    }
+  }
+  const step = reduceHit(who?.label ? undefined : who, action)
+  return { state: { armed, who: step.who, ...(hits ? { hits } : {}) }, writes: step.writes }
 }
 
 /** why: every commander damage write also moves life, so labeling a plain − gives that life back and lands it again as commander damage, and relabeling moves the damage between commanders with life netting out. */

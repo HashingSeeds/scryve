@@ -493,7 +493,9 @@ export function PlayerGrid({
       ),
     }
   }
-  const thrower = asking?.label ? players.findIndex(({ id }) => id === asking.label?.from) : -1
+  const armedHits = commanderDamage && armed ? commanderWho.hits : undefined
+  const flightAttacker = armedHits?.length ? armed : asking?.label
+  const thrower = flightAttacker ? players.findIndex(({ id }) => id === flightAttacker.from) : -1
   const teamColor = (index: number) =>
     players[teamIndexes.find((team) => team.includes(index))?.[0] ?? index].color
   const commanderPlayers = players.map(
@@ -627,7 +629,7 @@ export function PlayerGrid({
                 split: teams ? {} : partnerTotals(firstIncoming, partnerIncoming),
                 lethal: commanderDamage.lethal,
                 who: teams ? undefined : whoFor(player),
-                asking: asking?.to === player.id,
+                asking: asking?.to === player.id || !!armedHits?.some(({ to }) => to === player.id),
                 deck: getSeatDeck?.(player),
                 partners: player.partners,
                 onOpenTable: stable(`table:${player.id}`, (grid: TablePoint) =>
@@ -887,21 +889,36 @@ export function PlayerGrid({
       <CommanderFling
         flight={
           // why: the attacker can leave the board while its hit still waits, when a synced board replaces the seats.
-          asking?.label && thrower >= 0
+          flightAttacker && thrower >= 0
             ? {
-                attacker: asking.label.from,
-                partner: !!asking.label.commander,
+                attacker: flightAttacker.from,
+                partner: !!flightAttacker.commander,
                 color: teamColor(thrower),
-                defender: asking.to,
-                // why: a 2HG grid shows one cell per opposing team, under whichever head it stands for.
-                cells: teamOf(asking.label.from)?.map((member) => players[member].id) ?? [
-                  asking.label.from,
-                ],
-                amount: asking.amount,
-                wait: asking.wait,
+                targets: armedHits?.length
+                  ? armedHits.map(({ to, amount }) => ({
+                      defender: to,
+                      // why: a 2HG grid shows one cell per opposing team, under whichever head it stands for.
+                      cells: teamOf(flightAttacker.from)?.map((member) => players[member].id) ?? [
+                        flightAttacker.from,
+                      ],
+                      amount,
+                    }))
+                  : asking
+                    ? [
+                        {
+                          defender: asking.to,
+                          cells: teamOf(flightAttacker.from)?.map(
+                            (member) => players[member].id,
+                          ) ?? [flightAttacker.from],
+                          amount: asking.amount,
+                        },
+                      ]
+                    : [],
+                wait: armedHits?.length ? true : asking?.wait,
               }
             : undefined
         }
+        onRelease={armedHits?.length ? commanderWho.clear : undefined}
       >
         <Animated.View
           testID="player-grid"

@@ -605,6 +605,11 @@ describe("PlayerGrid", () => {
       act(() => view.UNSAFE_getAllByType(LifeCard)[0].props.onChange(-1))
       expect(onChange).toHaveBeenLastCalledWith(ids[0], -1)
       expect(who(0).chosen).toEqual({ commander: undefined, armed: true })
+      expect(view.UNSAFE_getAllByType(LifeCard)[2].props.commanderDamage.asking).toBe(true)
+
+      act(() => view.UNSAFE_getAllByType(LifeCard)[1].props.onChange(-1))
+      expect(view.UNSAFE_getAllByType(LifeCard)[2].props.commanderDamage.asking).toBe(true)
+      expect(view.UNSAFE_getAllByType(LifeCard)[1].props.commanderDamage.asking).toBe(true)
     } finally {
       jest.useRealTimers()
     }

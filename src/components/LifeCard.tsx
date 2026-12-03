@@ -34,7 +34,7 @@ import {
   type CommanderBoardSeat,
   type ReadoutInk,
 } from "./commanderDamageLayout"
-import { flingKey, useFlingAnchors, useStrike } from "./CommanderFling"
+import { flingKey, useFlingAnchors, useHoldingDelta, useStrike } from "./CommanderFling"
 import { CommanderMarks, type LifeCardWho } from "./CommanderMarks"
 import { CommanderStrip } from "./CommanderStrip"
 import {
@@ -377,7 +377,8 @@ export const LifeCard = memo(function LifeCard({
   useEffect(() => {
     if (tableSheetOpen || editorOpen) onPlayStart?.()
   }, [editorOpen, onPlayStart, tableSheetOpen])
-  const recentDelta = useRecentDelta(life, playerId)
+  const holdingDelta = useHoldingDelta(commanderDamage?.ownerPlayerId)
+  const recentDelta = useRecentDelta(life, playerId, holdingDelta, 0)
   const announced = useRef({ life, playerId })
   useEffect(() => {
     const before = announced.current
@@ -693,7 +694,7 @@ export const LifeCard = memo(function LifeCard({
         <View
           testID={`life-eliminated-seat-${seatNumber}`}
           pointerEvents="none"
-          style={[themed($eliminated), locked && $lockedOverlay]}
+          style={[themed($eliminated), locked && !holdingDelta && $lockedOverlay]}
         />
       ) : null}
       {/* why: the − and + fade out as a sheet takes the card and back in after, but not when the board first draws. */}
@@ -703,7 +704,10 @@ export const LifeCard = memo(function LifeCard({
             entering={lifeFadeDuration ? FadeIn.duration(lifeFadeDuration) : undefined}
             exiting={lifeFadeDuration ? FadeOut.duration(lifeFadeDuration) : undefined}
             pointerEvents="box-none"
-            style={[StyleSheet.absoluteFill, out?.cause === "life" && $aboveOutOverlay]}
+            style={[
+              StyleSheet.absoluteFill,
+              (out?.cause === "life" || holdingDelta) && $aboveOutOverlay,
+            ]}
           >
             <LifeControls
               playerName={displayName}

@@ -141,21 +141,28 @@ export interface RecentDelta {
 
 const NO_RECENT_DELTA: RecentDelta = { get: () => 0, subscribe: () => () => {} }
 
-export function useRecentDelta(life: number, playerId?: string): RecentDelta {
+export function useRecentDelta(
+  life: number,
+  playerId?: string,
+  hold?: boolean,
+  releaseMs = LIFE_BURST_MS,
+): RecentDelta {
   const [store] = useState(createRecentDeltaStore)
   const previous = useRef({ life, playerId })
   useLayoutEffect(() => {
+    store.setHold(!!hold, releaseMs)
     const before = previous.current
     previous.current = { life, playerId }
     if (before.playerId !== playerId) store.clear()
     else if (life !== before.life) store.add(life - before.life)
-  }, [life, playerId, store])
+  }, [life, playerId, hold, releaseMs, store])
   useEffect(() => store.stop, [store])
   return store
 }
 
 function createRecentDeltaStore() {
   let delta = 0
+  let held = false
   let timer: ReturnType<typeof setTimeout> | undefined
   const listeners = new Set<() => void>()
   const publish = (next: number) => {
@@ -168,10 +175,19 @@ function createRecentDeltaStore() {
       listeners.add(listener)
       return () => void listeners.delete(listener)
     },
+    setHold: (next: boolean, releaseMs: number) => {
+      if (next === held) return
+      held = next
+      clearTimeout(timer)
+      if (!held && delta !== 0) {
+        if (releaseMs <= 0) publish(0)
+        else timer = setTimeout(() => publish(0), releaseMs)
+      }
+    },
     add: (difference: number) => {
       publish(delta + difference)
       clearTimeout(timer)
-      timer = setTimeout(() => publish(0), LIFE_BURST_MS)
+      if (!held) timer = setTimeout(() => publish(0), LIFE_BURST_MS)
     },
     clear: () => {
       clearTimeout(timer)
