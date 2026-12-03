@@ -703,3 +703,23 @@ test("sideboards a device deck between games of its local match", () => {
   fireEvent.press(view.getByTestId("sideboard-reset"))
   expect(loadMatchSwaps(first.match?.id)).toEqual({ in: [], out: [] })
 })
+
+test("opens on the Build tab when initialMode is build and Play by default", () => {
+  const defaultView = render(
+    <ThemeProvider>
+      <GuestDeckDetailScreen localId={mockStored.localId} onBack={jest.fn()} />
+    </ThemeProvider>,
+  )
+  expect(defaultView.getByTestId("deck-mode-play").props.accessibilityState).toMatchObject({
+    selected: true,
+  })
+
+  const buildView = render(
+    <ThemeProvider>
+      <GuestDeckDetailScreen localId={mockStored.localId} initialMode="build" onBack={jest.fn()} />
+    </ThemeProvider>,
+  )
+  expect(buildView.getByTestId("deck-mode-build").props.accessibilityState).toMatchObject({
+    selected: true,
+  })
+})

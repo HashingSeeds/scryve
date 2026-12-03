@@ -16,7 +16,10 @@ export default function AddDeckLayout() {
           onBack={leaveAdd}
           onCreated={(deckId) => {
             captureAnalytics("deck_used", { feature: "saved" })
-            router.replace({ pathname: "/connected/decks/[deckId]", params: { deckId } })
+            router.replace({
+              pathname: "/connected/decks/[deckId]",
+              params: { deckId, mode: "build" },
+            })
           }}
           onPreview={() => router.push("/connected/decks/add/preview")}
           onClosePreview={() => router.back()}

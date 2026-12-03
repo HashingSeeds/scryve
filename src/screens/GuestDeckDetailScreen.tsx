@@ -78,6 +78,7 @@ import { picksCommander, tracksResults } from "../../convex/lib/systems"
 
 type GuestDeckDetailScreenProps = {
   localId: string
+  initialMode?: DeckMode
   access?: CloudAccess
   onBack: () => void
   onSynced?: (deckId: Id<"decks">) => void
@@ -118,6 +119,7 @@ function sameDraft(a: GuestDraft | undefined, b: GuestDraft | undefined) {
 
 export function GuestDeckDetailScreen({
   localId,
+  initialMode,
   access,
   onBack,
   onSynced,
@@ -149,7 +151,7 @@ export function GuestDeckDetailScreen({
   const baseRef = useRef(restored?.base ?? saved)
   const [error, setError] = useState<string>()
   const [conflict, setConflict] = useState(false)
-  const [mode, setMode] = useState<DeckMode>(restored ? "build" : "play")
+  const [mode, setMode] = useState<DeckMode>(restored ? "build" : (initialMode ?? "play"))
   const building = mode === "build"
   const [sheet, setSheet] = useState<
     | "actions"

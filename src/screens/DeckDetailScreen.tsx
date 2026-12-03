@@ -145,6 +145,7 @@ export type DeckDetailSummary = {
 
 type DeckDetailScreenProps = {
   reviewChanges?: boolean
+  initialMode?: DeckMode
   access?: CloudAccess
   deckId: string
   summary?: DeckDetailSummary
@@ -155,11 +156,13 @@ type DeckDetailScreenProps = {
 
 function DeckDetailPlaceholder({
   summary,
+  initialMode,
   onBack,
   failure,
   access,
 }: {
   summary?: DeckDetailSummary
+  initialMode?: DeckMode
   onBack: () => void
   access?: CloudAccess
   failure?: { kind: "missing" | "unavailable"; retry: () => void }
@@ -213,7 +216,7 @@ function DeckDetailPlaceholder({
               accessibilityText={failure ? statusText : translate("decks:detail.loading")}
             />
           </View>
-          <DeckModeTabs mode="play" disabled />
+          <DeckModeTabs mode={initialMode ?? "play"} disabled />
           {access?.message ? (
             <Button text={access.actionLabel ?? access.message} onPress={access.request} />
           ) : null}
@@ -248,6 +251,7 @@ export function DeckDetailScreen(props: DeckDetailScreenProps) {
       fallback={({ error, retry }) => (
         <DeckDetailPlaceholder
           summary={props.summary}
+          initialMode={props.initialMode}
           onBack={props.onBack}
           failure={{
             kind:
@@ -267,6 +271,7 @@ export function DeckDetailScreen(props: DeckDetailScreenProps) {
 function DeckDetailContent({
   deckId,
   summary,
+  initialMode,
   onBack,
   onAddMatch,
   onMovedToDevice,
@@ -337,7 +342,7 @@ function DeckDetailContent({
     edit,
     subscribe: subscribeDraft,
   } = useAccountDeckDraft({ ownerId: access?.ownerId, deckId })
-  const [mode, setMode] = useState<DeckMode>(draft.editing ? "build" : "play")
+  const [mode, setMode] = useState<DeckMode>(draft.editing ? "build" : (initialMode ?? "play"))
   const building = mode === "build"
   const [dialog, setDialog] = useState<DeckDialog>("none")
   const dialogs = useSheetPresence(dialog === "none" ? undefined : dialog, isSheetDialog)
@@ -1033,6 +1038,7 @@ function DeckDetailContent({
     return (
       <DeckDetailPlaceholder
         summary={summary}
+        initialMode={initialMode}
         onBack={onBack}
         access={access}
         failure={knownDeleted ? { kind: "missing", retry: onBack } : undefined}

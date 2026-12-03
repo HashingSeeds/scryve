@@ -1908,6 +1908,17 @@ describe("DeckDetailScreen", () => {
     })
   })
 
+  it("opens on the Build tab when initialMode is build", () => {
+    const view = render(
+      <ThemeProvider>
+        <DeckDetailScreen deckId="deck-1" initialMode="build" onBack={jest.fn()} />
+      </ThemeProvider>,
+    )
+    expect(view.getByTestId("deck-mode-build").props.accessibilityState).toMatchObject({
+      selected: true,
+    })
+  })
+
   it("keeps an unsaved edit after leaving and saves it from the reopened deck", async () => {
     const first = renderDetail()
     fireEvent.press(first.getByTestId("deck-mode-build"))
