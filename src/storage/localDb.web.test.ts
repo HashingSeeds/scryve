@@ -122,6 +122,68 @@ describe("web local card database", () => {
     expect(localCardDb.listGuestDecks()).toEqual([])
   })
 
+  it("restores both scopes when a move hits a quota limit mid-transaction", () => {
+    const base = {
+      game: "mtg",
+      cardId: "ora-sol",
+      printingId: "cmm-410",
+      name: "Sol Ring",
+      setCode: "cmm",
+      collectorNumber: "410",
+      finish: "nonfoil",
+      condition: "NM",
+      language: "en",
+      quantity: 1,
+      createdAt: 100,
+    }
+    const entry = (id: string, notes: string | undefined, updatedAt: number) => ({
+      ...base,
+      id,
+      updatedAt,
+      ...(notes ? { notes } : {}),
+    })
+    // why: the destination holds an older, larger copy that the move replaces, so the first copy frees space a later copy then consumes.
+    localCardDb.upsertCollectionEntry(entry("e1", "x".repeat(600), 100), "scope-to")
+    localCardDb.upsertCollectionEntry(entry("e1", undefined, 200), "scope-from")
+    localCardDb.upsertCollectionEntry(entry("e2", "y".repeat(600), 100), "scope-from")
+    localCardDb.upsertCollectionEntry(entry("e3", undefined, 100), "scope-from")
+
+    const originalSet = storage.set.bind(storage)
+    const originalRemove = storage.remove.bind(storage)
+    const sizes = new Map<string, number>()
+    const usage = () => [...sizes.values()].reduce((sum, size) => sum + size, 0)
+    let limit = Number.MAX_SAFE_INTEGER
+    const setSpy = jest.spyOn(storage, "set").mockImplementation((key, value) => {
+      const size = typeof value === "string" ? value.length : String(value).length
+      const others = usage() - (sizes.get(key) ?? 0)
+      if (others + size > limit) throw new Error("quota exceeded")
+      originalSet(key, value)
+      sizes.set(key, size)
+    })
+    const removeSpy = jest.spyOn(storage, "remove").mockImplementation((key) => {
+      originalRemove(key)
+      sizes.delete(key)
+      return true
+    })
+    limit = usage() + 40
+
+    expect(() => localCardDb.moveCollectionScope("scope-from", "scope-to")).toThrow(
+      "quota exceeded",
+    )
+    setSpy.mockRestore()
+    removeSpy.mockRestore()
+
+    expect(localCardDb.listCollectionEntries({ ownerScope: "scope-to" })).toMatchObject([
+      { id: "e1", notes: "x".repeat(600) },
+    ])
+    expect(
+      localCardDb
+        .listCollectionEntries({ ownerScope: "scope-from", includeDeleted: true })
+        .map(({ id }) => id)
+        .sort(),
+    ).toEqual(["e1", "e2", "e3"])
+  })
+
   it("rolls back all writes when a transaction throws partway through", () => {
     localCardDb.upsertCollectionEntry({
       id: "e1",
