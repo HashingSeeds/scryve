@@ -1013,4 +1013,46 @@ describe("Browse list", () => {
       jest.useRealTimers()
     }
   })
+
+  it("orders Standard Browse decks newest published first even when older precons were fetched later", async () => {
+    jest.useFakeTimers()
+    try {
+      const t = makeConvexTest()
+      jest.setSystemTime(new Date("2026-09-10T00:00:00Z"))
+      await t.mutation(internal.deckCatalogs.seedCuratedDecks, { game: "mtg", format: "standard" })
+
+      jest.setSystemTime(new Date("2026-10-01T00:00:00Z"))
+      await t.mutation(internal.deckImports.storeCatalog, {
+        decks: [
+          {
+            fileName: "IntoTheBreach_MBS",
+            name: "Into the Breach",
+            type: "Event Deck",
+            releaseDate: "2011-02-25",
+          },
+          {
+            fileName: "MonoWhiteAggro_Q07",
+            name: "Mono-White Aggro",
+            type: "Challenger Deck",
+            releaseDate: "2022-04-01",
+          },
+        ],
+      })
+      await t.finishAllScheduledFunctions(() => jest.runAllTimers())
+
+      const listed = await t.query(api.deckCatalogs.list, {
+        game: "mtg",
+        format: "standard",
+        query: "",
+      })
+      expect(listed.map((deck) => deck.name)).toEqual([
+        "Mono-Green Landfall by MJ_23",
+        "Boros Dragons by Yanti",
+        "Mono-White Aggro",
+        "Into the Breach",
+      ])
+    } finally {
+      jest.useRealTimers()
+    }
+  })
 })
