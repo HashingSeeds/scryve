@@ -14,7 +14,7 @@ import { onStorageClear } from "@/utils/storage"
 import { catalogVersion, valueCollectionEntries, type ValuedCollectionEntry } from "./catalogSync"
 import {
   binderRecord,
-  claimRestrictedId,
+  claimRestrictionOf,
   dropPendingSyncRecord,
   enqueueSyncRecords,
   entryRecord,
@@ -59,12 +59,15 @@ export function claimLegacyIntoLocal(): void {
   }
 }
 
-/** why: adopts only cards the player has not decided about; kept or migrated rows stay in the signed-out collection. */
+/** why: adopts only cards the player has not decided about; kept or migrated rows stay in the signed-out collection, and an offer that changed since it was shown moves only what it offered. */
 export function adoptLocalCollection(
   scope: string,
+  only?: ReadonlySet<string>,
   afterMove?: (written: readonly SyncRecord[]) => void,
 ): boolean {
-  const records = unclaimedLocalRecords(scope)
+  const records = unclaimedLocalRecords(scope).filter(
+    (record) => !only || only.has(syncKey(record)),
+  )
   const accountBinderIds = new Set(
     localCardDb.listBinders(undefined, scope).map((binder) => binder.id),
   )
@@ -73,23 +76,27 @@ export function adoptLocalCollection(
     for (const record of records) {
       if (record.type === "binder") {
         const { type: _type, ...binder } = record
-        localCardDb.upsertBinder(binder, scope)
+        // why: the pushed record type widens kind to string; the row came from a StoredBinder on this device.
+        const stored = { ...binder, kind: binder.kind as BinderKind }
+        localCardDb.upsertBinder(stored, scope)
+        // why: cards later in the same adopt reference this binder, so its destination presence is visible to them.
+        accountBinderIds.add(record.id)
         if (unchangedLocal(record)) {
           localCardDb.deleteBinder(record.id, LOCAL_COLLECTION_SCOPE)
         }
-        written.push(binderRecord(binder))
+        written.push(binderRecord(stored))
       } else {
         // why: an entry whose binder is not joining the account would carry an unresolved binderId; land it in Unsorted instead.
+        const { type: _type, ...stored } = record
         const entry: StoredCollectionEntry =
-          record.binderId && !accountBinderIds.has(record.binderId)
-            ? { ...record, binderId: undefined }
-            : { ...record }
-        const { type: _type, ...stored } = entry
-        localCardDb.upsertCollectionEntry(stored, scope)
+          stored.binderId && !accountBinderIds.has(stored.binderId)
+            ? { ...stored, binderId: undefined }
+            : stored
+        localCardDb.upsertCollectionEntry(entry, scope)
         if (unchangedLocal(record)) {
           localCardDb.deleteCollectionEntry(record.id, Date.now(), LOCAL_COLLECTION_SCOPE)
         }
-        written.push(entryRecord(stored))
+        written.push(entryRecord(entry))
       }
     }
     afterMove?.(written)
@@ -311,7 +318,7 @@ function putCollectionCard(input: AddCollectionCardInput): StoredCollectionEntry
     input.binderId,
     input.cardId,
     { ...input, finish, condition, language },
-    false,
+    undefined,
   )
 
   const entry: StoredCollectionEntry = existing
@@ -405,19 +412,19 @@ type CopyKey = Pick<
   "printingId" | "finish" | "condition" | "language" | "edition" | "acquiredCents" | "notes"
 >
 
-/** why: merging must not cross claim decisions, so a decided stack never absorbs undecided copies and vice versa. */
-export function findSameCopy(
+/** why: merging must not cross claim decisions, so a decided stack never absorbs undecided copies and vice versa, and stacks decided by different accounts stay apart. */
+function findSameCopy(
   game: string,
   binderId: string | undefined,
   cardId: string,
   copy: CopyKey,
-  restricted: boolean,
+  restricted: string | undefined,
 ): StoredCollectionEntry | undefined {
   return localCardDb
     .listCollectionEntries({ game, binderId: binderId ?? null, cardId, ownerScope: activeScope })
     .find(
       (entry) =>
-        claimRestrictedId(entry.id) === restricted &&
+        claimRestrictionOf(entry.id) === restricted &&
         entry.printingId === copy.printingId &&
         entry.finish === copy.finish &&
         entry.condition === copy.condition &&
@@ -458,7 +465,7 @@ function moveEntries(moves: readonly CopyMove[], binderId: string | undefined, n
         binderId,
         entry.cardId,
         entry,
-        claimRestrictedId(entry.id),
+        claimRestrictionOf(entry.id),
       )
       const rest = entry.quantity - quantity
       if (stack) {

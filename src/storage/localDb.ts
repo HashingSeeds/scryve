@@ -99,6 +99,7 @@ function readLegacySyncInfo(db: SQLiteDatabase): LegacySyncInfo {
 /** why: legacy outbox rows cannot prove which account made the edit, since sign-out left the last scope active, so their records land in the signed-out collection for an explicit decision instead of pushing to that account. */
 function applyLegacyOutboxLocally(db: SQLiteDatabase): Set<string> {
   const edited = new Set<string>()
+  const binderTombstones: { id: string; deletedAt: number }[] = []
   const rows = db.getAllSync<{ key: string; value: string }>(
     "SELECT key, value FROM kv_entries WHERE substr(key, 1, ?) = ?",
     [SYNC_OUTBOX_PREFIX.length, SYNC_OUTBOX_PREFIX],
@@ -119,6 +120,7 @@ function applyLegacyOutboxLocally(db: SQLiteDatabase): Set<string> {
           insertCollectionEntryRow(db, LOCAL_COLLECTION_SCOPE, entry)
         }
       } else if (record.deletedAt === undefined) {
+        edited.add(`binder:${record.id}`)
         const existing = db.getFirstSync<{ updated_at: number }>(
           "SELECT updated_at FROM binders WHERE owner_scope = ? AND id = ?",
           [LOCAL_COLLECTION_SCOPE, record.id],
@@ -127,8 +129,23 @@ function applyLegacyOutboxLocally(db: SQLiteDatabase): Set<string> {
           const { type: _type, deletedAt: _deletedAt, ...binder } = record
           insertBinderRow(db, LOCAL_COLLECTION_SCOPE, binder)
         }
+      } else {
+        binderTombstones.push({ id: record.id, deletedAt: record.updatedAt })
       }
     } catch {}
+  }
+  // why: a deletion queued under one account must beat an older upsert queued under another, or it resurrects a deleted binder.
+  for (const tombstone of binderTombstones) {
+    const row = db.getFirstSync<{ updated_at: number }>(
+      "SELECT updated_at FROM binders WHERE owner_scope = ? AND id = ?",
+      [LOCAL_COLLECTION_SCOPE, tombstone.id],
+    )
+    if (row && row.updated_at <= tombstone.deletedAt) {
+      db.runSync("DELETE FROM binders WHERE owner_scope = ? AND id = ?", [
+        LOCAL_COLLECTION_SCOPE,
+        tombstone.id,
+      ])
+    }
   }
   db.runSync("DELETE FROM kv_entries WHERE substr(key, 1, ?) = ?", [
     SYNC_OUTBOX_PREFIX.length,

@@ -457,6 +457,107 @@ describe("local SQLite card database", () => {
     expect(migratedKeys.has("collectionEntry:entry-a-offline")).toBe(false)
   })
 
+  it("reconciles binder tombstones across legacy outboxes by timestamp", () => {
+    const scopeA = "https%3A%2F%2Fexample.convex.cloud.user_a2"
+    const scopeB = "https%3A%2F%2Fexample.convex.cloud.user_b2"
+    const raw = openDatabaseSync("scryve-cards.db")
+    raw.execSync(`
+      DROP TABLE IF EXISTS binders;
+      DROP TABLE IF EXISTS collection_entries;
+      CREATE TABLE binders (
+        id TEXT PRIMARY KEY NOT NULL,
+        kind TEXT NOT NULL,
+        name TEXT NOT NULL,
+        game TEXT,
+        default_set_code TEXT,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        archived_at INTEGER
+      );
+      CREATE TABLE collection_entries (
+        id TEXT PRIMARY KEY NOT NULL,
+        game TEXT NOT NULL,
+        card_id TEXT NOT NULL,
+        printing_id TEXT NOT NULL,
+        name TEXT NOT NULL,
+        set_code TEXT NOT NULL,
+        collector_number TEXT NOT NULL,
+        finish TEXT NOT NULL,
+        condition TEXT NOT NULL,
+        language TEXT NOT NULL,
+        edition TEXT,
+        quantity INTEGER NOT NULL,
+        binder_id TEXT,
+        acquired_cents INTEGER,
+        notes TEXT,
+        image_url TEXT,
+        small_image_url TEXT,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        deleted_at INTEGER
+      );
+      PRAGMA user_version = 3;
+    `)
+    raw.runSync("INSERT OR REPLACE INTO kv_entries (key, value, updated_at) VALUES (?, ?, ?)", [
+      `scryve.collectionSync.v1.state.${scopeA}`,
+      JSON.stringify({ cursor: 4, uploaded: true }),
+      1,
+    ])
+    raw.runSync("INSERT OR REPLACE INTO kv_entries (key, value, updated_at) VALUES (?, ?, ?)", [
+      `scryve.collectionSync.v1.state.${scopeB}`,
+      JSON.stringify({ cursor: 2, uploaded: true }),
+      1,
+    ])
+    // why: an older upsert queued under B must not resurrect the binder that A deleted later.
+    raw.runSync("INSERT OR REPLACE INTO kv_entries (key, value, updated_at) VALUES (?, ?, ?)", [
+      `scryve.collectionSync.v1.outbox.${scopeB}/binder:binder-tombstone`,
+      JSON.stringify({
+        type: "binder",
+        id: "binder-tombstone",
+        kind: "binder",
+        name: "Old name",
+        createdAt: 1,
+        updatedAt: 2,
+      }),
+      1,
+    ])
+    raw.runSync("INSERT OR REPLACE INTO kv_entries (key, value, updated_at) VALUES (?, ?, ?)", [
+      `scryve.collectionSync.v1.outbox.${scopeA}/binder:binder-tombstone`,
+      JSON.stringify({
+        type: "binder",
+        id: "binder-tombstone",
+        kind: "binder",
+        name: "New name",
+        createdAt: 1,
+        updatedAt: 3,
+        deletedAt: 3,
+      }),
+      1,
+    ])
+    raw.runSync("INSERT OR REPLACE INTO kv_entries (key, value, updated_at) VALUES (?, ?, ?)", [
+      `scryve.collectionSync.v1.outbox.${scopeB}/binder:binder-live`,
+      JSON.stringify({
+        type: "binder",
+        id: "binder-live",
+        kind: "binder",
+        name: "Renamed binder",
+        createdAt: 1,
+        updatedAt: 5,
+      }),
+      1,
+    ])
+    resetLocalCardDbConnection()
+
+    expect(localCardDb.listBinders(undefined, LOCAL_COLLECTION_SCOPE).map(({ id }) => id)).toEqual([
+      "binder-live",
+    ])
+    // why: an outbox edit is unproven ownership, so it stays promptable instead of suppressed.
+    const migratedKeys = new Set(
+      JSON.parse(localCardDb.getKv("scryve.collectionSync.v1.claimMigrated") ?? "[]") as string[],
+    )
+    expect(migratedKeys.has("binder:binder-live")).toBe(false)
+  })
+
   it("keeps post-sync v3 rows out of legacy auto-claim when active sync was cleared by a free account", () => {
     const scopeA = "https%3A%2F%2Fexample.convex.cloud.user_a"
     const raw = openDatabaseSync("scryve-cards.db")

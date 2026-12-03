@@ -1,21 +1,21 @@
 import { useSyncExternalStore } from "react"
 
-import { LOCAL_COLLECTION_SCOPE } from "@/storage/localDbTypes"
-
 import {
   addDeclinedSyncKeys,
   enqueueSyncRecords,
-  localSyncRecords,
   readSyncState,
   syncKey,
-  undecidedLocalCardCount,
+  unclaimedLocalRecords,
   writeSyncState,
+  type SyncRecord,
 } from "./collectionOutbox"
 import { adoptLocalCollection } from "./collectionStore"
 
 export interface CollectionClaim {
   scope: string
   cards: number
+  /** why: another tab can change the signed-out cards between the offer and the decision; only these records follow the decision. */
+  ids: string[]
   onDecided: () => void
 }
 
@@ -47,18 +47,44 @@ export function useCollectionClaim(): CollectionClaim | undefined {
 }
 
 export function offerCollectionClaim(scope: string, onDecided: () => void): () => void {
-  if (deferred.has(scope)) return () => {}
-  if (undecidedLocalCardCount(scope) === 0) {
+  if (deferred.has(scope)) {
+    // why: a deferred decision must not stall an already-synced account on a revisit, so its session still starts.
+    if (!readSyncState(scope)) writeSyncState(scope, { cursor: 0, uploaded: false })
+    onDecided()
+    return () => {}
+  }
+  const records = unclaimedLocalRecords(scope)
+  if (records.length === 0) {
     if (!readSyncState(scope)) writeSyncState(scope, { cursor: 0, uploaded: false })
     onDecided()
     return () => {}
   }
   // why: asked whenever undecided signed-out cards exist, even with sync state, since only this prompt moves them into the account.
-  const claim = { scope, cards: undecidedLocalCardCount(scope), onDecided }
+  const ids = records.map(syncKey)
+  const claim = { scope, cards: offeredCardCount(records), ids, onDecided }
   setPending(claim)
   return () => {
     if (pending === claim) setPending(undefined)
   }
+}
+
+const offeredCardCount = (records: readonly SyncRecord[]) =>
+  records.reduce(
+    (sum, record) => sum + (record.type === "collectionEntry" ? record.quantity : 0),
+    0,
+  )
+
+function reoffer(claim: CollectionClaim): void {
+  if (deferred.has(claim.scope)) return
+  const records = unclaimedLocalRecords(claim.scope)
+  if (records.length === 0) return
+  // why: cards that arrived after the offer need their own decision, so the prompt opens again for them.
+  setPending({
+    scope: claim.scope,
+    cards: offeredCardCount(records),
+    ids: records.map(syncKey),
+    onDecided: claim.onDecided,
+  })
 }
 
 export function decideCollectionClaim(claim: CollectionClaim, decision: ClaimDecision): void {
@@ -72,17 +98,18 @@ export function decideCollectionClaim(claim: CollectionClaim, decision: ClaimDec
     return
   }
   if (decision === "keep") {
-    // why: declined keys, not a flag, so cards added signed out after this decision still get asked about.
-    addDeclinedSyncKeys(claim.scope, localSyncRecords(LOCAL_COLLECTION_SCOPE).map(syncKey))
+    addDeclinedSyncKeys(claim.scope, claim.ids)
     if (!readSyncState(claim.scope)) writeSyncState(claim.scope, { cursor: 0, uploaded: false })
     claim.onDecided()
+    reoffer(claim)
     return
   }
   const adopted = readSyncState(claim.scope) !== undefined
-  adoptLocalCollection(claim.scope, (written) => {
+  adoptLocalCollection(claim.scope, new Set(claim.ids), (written) => {
     // why: an existing sync keeps its cursor; only the records written locally join the outbox.
     if (adopted) enqueueSyncRecords(claim.scope, written)
     else writeSyncState(claim.scope, { cursor: 0, uploaded: false })
   })
   claim.onDecided()
+  reoffer(claim)
 }

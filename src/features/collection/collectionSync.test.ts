@@ -454,7 +454,7 @@ describe("collection sync", () => {
 })
 
 describe("collection claim", () => {
-  it("uploads nothing on Decide later and does not ask again this session", async () => {
+  it("asks nothing on Decide later while the account still syncs, uploading nothing adopted", async () => {
     const server = await backend()
     const owner = await server.account("owner-a")
     const phone = newDevice()
@@ -467,8 +467,11 @@ describe("collection claim", () => {
     phone.claim.offerCollectionClaim("scope-a", decided)
 
     expect(phone.claim.currentCollectionClaim()).toBeUndefined()
-    expect(decided).not.toHaveBeenCalled()
+    // why: deciding later must not stall an already-synced account, so the session still starts.
+    expect(decided).toHaveBeenCalled()
+    // why: nothing was adopted on Decide later, so no records leave the device.
     expect(link.mutations).toBe(0)
+    expect(shelf(phone).entries).toEqual([])
   })
 
   it("keeps signed-out cards in local on Keep while still syncing the account and later cards", async () => {

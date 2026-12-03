@@ -167,12 +167,9 @@ export function ConfiguredAuth({
         signIn={openAuth}
       >
         <AuthAccessContext.Provider value={value}>
-          {revenueCat.configured && isLoaded && isSignedIn ? (
-            <>
-              <RevenueCatSyncSession />
-              <CollectionSyncSession ownerId={user?.id} />
-            </>
-          ) : null}
+          {revenueCat.configured && isLoaded && isSignedIn ? <RevenueCatSyncSession /> : null}
+          {/* why: the claim prompt is a local move, so it runs for every signed-in account, even where billing is unconfigured or syncing never will. */}
+          {isLoaded && isSignedIn ? <CollectionSyncSession ownerId={user?.id} /> : null}
           {children}
           {/* Intentionally always mounted beside app content; visibility alone is toggled. */}
           <ClerkAuthModal visible={visible} onDismiss={() => setVisible(false)} />

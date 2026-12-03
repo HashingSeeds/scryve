@@ -129,31 +129,26 @@ export function unclaimedLocalRecords(scope: string): SyncRecord[] {
   )
 }
 
-export function undecidedLocalCardCount(scope: string): number {
-  const declined = readDeclinedSyncKeys(scope)
-  const migrated = readMigratedSyncKeys()
-  return localCardDb
-    .listCollectionEntries({ ownerScope: LOCAL_COLLECTION_SCOPE })
-    .filter(
-      (entry) =>
-        entry.deletedAt === undefined &&
-        !declined.has(syncKey(entryRecord(entry))) &&
-        !migrated.has(syncKey(entryRecord(entry))),
-    )
-    .reduce((sum, entry) => sum + entry.quantity, 0)
-}
-
 const declinedScopes = (): string[] =>
   localCardDb
     .getAllKvKeys()
     .filter((key) => key.startsWith(CLAIM_DECLINED_PREFIX))
     .map((key) => key.slice(CLAIM_DECLINED_PREFIX.length))
 
-/** why: a stack the player or the migration has decided about must not absorb undecided copies, or the decision silently covers cards the player never saw. */
+/** why: an identical stack decided by a different set of accounts must not absorb undecided copies; the signature keeps per-account decisions apart. */
 export function claimRestrictedId(id: string): boolean {
+  return claimRestrictionOf(id) !== undefined
+}
+
+/** why: stacks decided by different sets of accounts must not merge, or the surviving id drops the accounts that never saw the copies it absorbed. */
+export function claimRestrictionOf(id: string): string | undefined {
   const key = `collectionEntry:${id}`
-  if (readMigratedSyncKeys().has(key)) return true
-  return declinedScopes().some((scope) => readDeclinedSyncKeys(scope).has(key))
+  const parts: string[] = []
+  if (readMigratedSyncKeys().has(key)) parts.push("migrated")
+  for (const scope of declinedScopes()) {
+    if (readDeclinedSyncKeys(scope).has(key)) parts.push(scope)
+  }
+  return parts.length === 0 ? undefined : parts.sort().join("\n")
 }
 
 /** why: a split of a decided stack is a copy of it, so the split inherits the decision instead of re-opening it. */

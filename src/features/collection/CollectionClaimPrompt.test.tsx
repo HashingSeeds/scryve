@@ -4,6 +4,7 @@ import { localCardDb } from "@/storage/localDb"
 import { ThemeProvider } from "@/theme/context"
 
 import { offerCollectionClaim } from "./collectionClaim"
+import { currentCollectionClaim, type CollectionClaim } from "./collectionClaim"
 import { CollectionClaimPrompt } from "./CollectionClaimPrompt"
 import {
   addMigratedSyncKeys,
@@ -150,6 +151,38 @@ describe("CollectionClaimPrompt", () => {
     expect(listCollectionEntries({ game: "mtg" })).toMatchObject([
       { name: "Sol Ring", quantity: 2 },
     ])
+  })
+
+  it("moves only the offered cards when another tab added one after the offer, then asks again", () => {
+    writeSyncState("scope-f", { cursor: 7, uploaded: true })
+    addCollectionCard(solRing)
+    setCollectionScope("scope-f")
+    const decided = jest.fn()
+    render(
+      <ThemeProvider initialContext="dark">
+        <CollectionClaimPrompt />
+      </ThemeProvider>,
+    )
+    let claim: CollectionClaim | undefined
+    act(() => {
+      offerCollectionClaim("scope-f", decided)
+      claim = currentCollectionClaim()
+    })
+
+    // why: another web tab can add signed-out cards while the prompt is open; they were never offered.
+    act(() => {
+      setCollectionScope(LOCAL_COLLECTION_SCOPE)
+      addCollectionCard({ ...solRing, cardId: "oracle-bolt", name: "Lightning Bolt", quantity: 1 })
+      setCollectionScope("scope-f")
+    })
+    fireEvent.press(screen.getByText("Add 2 cards"))
+
+    expect(listCollectionEntries({ game: "mtg" })).toMatchObject([
+      { name: "Sol Ring", quantity: 2 },
+    ])
+    // why: the prompt refreshes so the newly arrived card still gets its own decision.
+    expect(currentCollectionClaim()).toMatchObject({ cards: 1, scope: "scope-f" })
+    expect(claim?.ids).toHaveLength(1)
   })
 
   it("queues adopted cards without resetting the cursor when sync state already exists", () => {
