@@ -110,7 +110,7 @@ export function decideCollectionClaim(claim: CollectionClaim, decision: ClaimDec
     return
   }
   const adopted = readSyncState(claim.scope) !== undefined
-  adoptLocalCollection(claim.scope, new Set(applicable.map(syncKey)), (written) => {
+  adoptLocalCollection(claim.scope, applicable, (written) => {
     // why: an existing sync keeps its cursor; only the records written locally join the outbox.
     if (adopted) enqueueSyncRecords(claim.scope, written)
     else writeSyncState(claim.scope, { cursor: 0, uploaded: false })

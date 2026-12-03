@@ -513,6 +513,9 @@ describe("local SQLite card database", () => {
         updated_at INTEGER NOT NULL,
         deleted_at INTEGER
       );
+      INSERT INTO binders (id, kind, name, created_at, updated_at)
+        VALUES ('binder-live', 'binder', 'Stale name', 1, 1),
+               ('binder-control', 'binder', 'Untouched name', 1, 1);
       PRAGMA user_version = 3;
     `)
     raw.runSync("INSERT OR REPLACE INTO kv_entries (key, value, updated_at) VALUES (?, ?, ?)", [
@@ -565,14 +568,20 @@ describe("local SQLite card database", () => {
     ])
     resetLocalCardDbConnection()
 
-    expect(localCardDb.listBinders(undefined, LOCAL_COLLECTION_SCOPE).map(({ id }) => id)).toEqual([
-      "binder-live",
+    // why: the outbox rename wins the replay and stays promptable, while the untouched migrated binder stays suppressed as the control.
+    expect(
+      localCardDb
+        .listBinders(undefined, LOCAL_COLLECTION_SCOPE)
+        .map(({ id, name }) => ({ id, name })),
+    ).toEqual([
+      { id: "binder-live", name: "Renamed binder" },
+      { id: "binder-control", name: "Untouched name" },
     ])
-    // why: an outbox edit is unproven ownership, so it stays promptable instead of suppressed.
     const migratedKeys = new Set(
       JSON.parse(localCardDb.getKv("scryve.collectionSync.v1.claimMigrated") ?? "[]") as string[],
     )
     expect(migratedKeys.has("binder:binder-live")).toBe(false)
+    expect(migratedKeys.has("binder:binder-control")).toBe(true)
   })
 
   it("keeps post-sync v3 rows out of legacy auto-claim when active sync was cleared by a free account", () => {

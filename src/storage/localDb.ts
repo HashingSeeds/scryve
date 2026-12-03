@@ -115,52 +115,56 @@ function applyLegacyOutboxLocally(db: SQLiteDatabase): Set<string> {
     [SYNC_OUTBOX_PREFIX.length, SYNC_OUTBOX_PREFIX],
   )
   for (const { value } of rows) {
+    let record:
+      | ({ type: "collectionEntry" } & StoredCollectionEntry)
+      | ({ type: "binder"; deletedAt?: number } & StoredBinder)
     try {
-      const record = JSON.parse(value) as
-        | ({ type: "collectionEntry" } & StoredCollectionEntry)
-        | ({ type: "binder"; deletedAt?: number } & StoredBinder)
-      if (record.type === "collectionEntry") {
-        const row = db.getFirstSync<RawCollectionEntryRow>(
-          "SELECT * FROM collection_entries WHERE owner_scope = ? AND id = ?",
-          [LOCAL_COLLECTION_SCOPE, record.id],
-        )
-        if (!row) {
+      record = JSON.parse(value)
+    } catch {
+      // why: a malformed row is unreadable either way, while a write failure below must abort the upgrade so the outbox survives.
+      continue
+    }
+    if (record.type === "collectionEntry") {
+      const row = db.getFirstSync<RawCollectionEntryRow>(
+        "SELECT * FROM collection_entries WHERE owner_scope = ? AND id = ?",
+        [LOCAL_COLLECTION_SCOPE, record.id],
+      )
+      if (!row) {
+        edited.add(`collectionEntry:${record.id}`)
+        const { type: _type, ...entry } = record
+        insertCollectionEntryRow(db, LOCAL_COLLECTION_SCOPE, entry)
+      } else {
+        const retained = { type: "collectionEntry" as const, ...hydrateCollectionEntry(row) }
+        if (retained.updatedAt < record.updatedAt) {
           edited.add(`collectionEntry:${record.id}`)
           const { type: _type, ...entry } = record
           insertCollectionEntryRow(db, LOCAL_COLLECTION_SCOPE, entry)
-        } else {
-          const retained = { type: "collectionEntry" as const, ...hydrateCollectionEntry(row) }
-          if (retained.updatedAt < record.updatedAt) {
-            edited.add(`collectionEntry:${record.id}`)
-            const { type: _type, ...entry } = record
-            insertCollectionEntryRow(db, LOCAL_COLLECTION_SCOPE, entry)
-          } else if (stableJson(retained) === stableJson(record)) {
-            edited.add(`collectionEntry:${record.id}`)
-          }
+        } else if (stableJson(retained) === stableJson(record)) {
+          edited.add(`collectionEntry:${record.id}`)
         }
-      } else if (record.deletedAt === undefined) {
-        const row = db.getFirstSync<RawBinderRow>(
-          "SELECT * FROM binders WHERE owner_scope = ? AND id = ?",
-          [LOCAL_COLLECTION_SCOPE, record.id],
-        )
-        if (!row) {
+      }
+    } else if (record.deletedAt === undefined) {
+      const row = db.getFirstSync<RawBinderRow>(
+        "SELECT * FROM binders WHERE owner_scope = ? AND id = ?",
+        [LOCAL_COLLECTION_SCOPE, record.id],
+      )
+      if (!row) {
+        edited.add(`binder:${record.id}`)
+        const { type: _type, deletedAt: _deletedAt, ...binder } = record
+        insertBinderRow(db, LOCAL_COLLECTION_SCOPE, binder)
+      } else {
+        const retained = { type: "binder" as const, ...hydrateBinder(row) }
+        if (retained.updatedAt < record.updatedAt) {
           edited.add(`binder:${record.id}`)
           const { type: _type, deletedAt: _deletedAt, ...binder } = record
           insertBinderRow(db, LOCAL_COLLECTION_SCOPE, binder)
-        } else {
-          const retained = { type: "binder" as const, ...hydrateBinder(row) }
-          if (retained.updatedAt < record.updatedAt) {
-            edited.add(`binder:${record.id}`)
-            const { type: _type, deletedAt: _deletedAt, ...binder } = record
-            insertBinderRow(db, LOCAL_COLLECTION_SCOPE, binder)
-          } else if (stableJson(retained) === stableJson(record)) {
-            edited.add(`binder:${record.id}`)
-          }
+        } else if (stableJson(retained) === stableJson(record)) {
+          edited.add(`binder:${record.id}`)
         }
-      } else {
-        binderTombstones.push({ id: record.id, deletedAt: record.updatedAt })
       }
-    } catch {}
+    } else {
+      binderTombstones.push({ id: record.id, deletedAt: record.updatedAt })
+    }
   }
   // why: a deletion queued under one account must beat an older upsert queued under another, or it resurrects a deleted binder.
   for (const tombstone of binderTombstones) {

@@ -62,6 +62,20 @@ function deleteKey(key: string) {
   storage.remove(key)
 }
 
+/** why: the source is freed before the destination write, so a legacy move cannot fail at startup merely for room to hold the record twice; when the destination still cannot fit, the source row is restored and the record waits for the next claim. */
+function moveRecord(sourceKey: string, sourceValue: string, targetKey: string, value: string) {
+  if (storage.getString(sourceKey) !== sourceValue) return false
+  deleteKey(sourceKey)
+  try {
+    writeKey(targetKey, value)
+  } catch {
+    // why: the undo entry already holds the source's before-image, so a plain restore here also survives a later rollback.
+    storage.set(sourceKey, sourceValue)
+    return false
+  }
+  return true
+}
+
 function createdAtOf(payload: string): number {
   try {
     const parsed: unknown = JSON.parse(payload)
@@ -309,10 +323,10 @@ export const localCardDb: LocalCardDb = {
           const targetKey = binderKey(toScope, binder.id)
           const existing = parseStoredJson<StoredBinder>(storage.getString(targetKey))
           if (!existing || binder.updatedAt > existing.updatedAt) {
-            writeKey(targetKey, JSON.stringify(binder))
+            if (!moveRecord(key, raw, targetKey, JSON.stringify(binder))) continue
+          } else if (storage.getString(key) === raw) {
+            deleteKey(key)
           }
-          // why: delete only what we read, so a write between copy and delete survives; a write between the re-read and this delete can still be lost, since Web Storage has no compare-and-delete.
-          if (storage.getString(key) === raw) deleteKey(key)
           moved = true
         } else if (key.startsWith(fromCollectionPrefix)) {
           const raw = storage.getString(key)
@@ -322,9 +336,10 @@ export const localCardDb: LocalCardDb = {
           const targetKey = collectionKey(toScope, entry.id)
           const existing = parseStoredJson<StoredCollectionEntry>(storage.getString(targetKey))
           if (!existing || entry.updatedAt > existing.updatedAt) {
-            writeKey(targetKey, JSON.stringify(entry))
+            if (!moveRecord(key, raw, targetKey, JSON.stringify(entry))) continue
+          } else if (storage.getString(key) === raw) {
+            deleteKey(key)
           }
-          if (storage.getString(key) === raw) deleteKey(key)
           moved = true
         }
       }

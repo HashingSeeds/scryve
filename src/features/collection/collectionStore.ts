@@ -23,7 +23,6 @@ import {
   pendingSyncRecord,
   restrictClaimLike,
   syncKey,
-  unclaimedLocalRecords,
   type PulledRecord,
   type SyncRecord,
 } from "./collectionOutbox"
@@ -61,22 +60,19 @@ export function claimLegacyIntoLocal(): void {
   }
 }
 
-/** why: adopts only cards the player has not decided about; kept or migrated rows stay in the signed-out collection, and an offer that changed since it was shown moves only what it offered. */
+/** why: adopts only records the player decided about at the version they saw; kept or migrated rows stay in the signed-out collection, and a row changed since the offer is left for a fresh decision. */
 export function adoptLocalCollection(
   scope: string,
-  only?: ReadonlySet<string>,
+  offered: readonly SyncRecord[],
   afterMove?: (written: readonly SyncRecord[]) => void,
 ): boolean {
-  const records = unclaimedLocalRecords(scope).filter(
-    (record) => !only || only.has(syncKey(record)),
-  )
   const versions = localRecordVersions()
   const destBinders = new Map(
     localCardDb.listBinders(undefined, scope).map((binder) => [binder.id, binder]),
   )
   const written: SyncRecord[] = []
   localCardDb.transaction(() => {
-    for (const record of records) {
+    for (const record of offered) {
       // why: another tab can rewrite the row between the offer and the adopt; only move the version this adopt read.
       if (!localRecordMatches(record, versions)) continue
       if (record.type === "binder") {
@@ -118,7 +114,7 @@ export function adoptLocalCollection(
   return written.length > 0
 }
 
-/** why: the version check and the move are separate steps on web, where another tab writes between them; the delete only removes the row it saw, so a foreign write survives locally and the next claim reconciles it. */
+/** why: the version check and the move are separate steps on web, where another tab writes between them; the delete only removes a row that still holds the version this adopt read, and a write after that re-read can still be removed, since Web Storage has no compare-and-delete. */
 function deleteAdoptedLocal(record: SyncRecord): void {
   if (!liveLocalRowMatches(record)) return
   if (record.type === "binder") {
@@ -452,14 +448,15 @@ function findSameCopy(
     .listCollectionEntries({ game, binderId: binderId ?? null, cardId, ownerScope: activeScope })
     .find(
       (entry) =>
-        claimRestrictionOf(entry.id) === restricted &&
         entry.printingId === copy.printingId &&
         entry.finish === copy.finish &&
         entry.condition === copy.condition &&
         entry.language === copy.language &&
         (entry.edition ?? "") === (copy.edition ?? "") &&
         (entry.acquiredCents ?? null) === (copy.acquiredCents ?? null) &&
-        (entry.notes ?? "") === (copy.notes ?? ""),
+        (entry.notes ?? "") === (copy.notes ?? "") &&
+        // why: the signature lookup scans storage, so only attribute-matching stacks pay for it.
+        claimRestrictionOf(entry.id) === restricted,
     )
 }
 
