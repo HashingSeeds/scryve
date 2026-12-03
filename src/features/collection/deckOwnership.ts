@@ -179,6 +179,7 @@ export interface DeckCollectionAddPlan {
   totalCards: number
   ownedCards: number
   missingCards: number
+  hasUnresolvedPrinting: boolean
   allInputs: AddCollectionCardInput[]
   missingInputs: AddCollectionCardInput[]
 }
@@ -216,7 +217,7 @@ function resolveDeckCollectionRow(game: string, card: DeckCard) {
     imageUrl: fallbackPrinting?.imageUrl ?? card.imageUrl,
     smallImageUrl: fallbackPrinting?.smallImageUrl ?? card.smallImageUrl,
   }
-  return { cardId, nameKey, input }
+  return { cardId, nameKey, input, hasPrinting: Boolean(fallbackPrinting) }
 }
 
 export function planDeckCollectionAdd(
@@ -226,10 +227,12 @@ export function planDeckCollectionAdd(
   const rows: { cardId: string; nameKey: string; input: AddCollectionCardInput; left: number }[] =
     []
   const groups = new Map<string, { rows: typeof rows; nameKeys: Set<string> }>()
+  let hasUnresolvedPrinting = false
 
   for (const card of cards) {
     if (card.quantity <= 0) continue
     const resolved = resolveDeckCollectionRow(game, card)
+    if (!resolved.hasPrinting) hasUnresolvedPrinting = true
     const row = { ...resolved, left: card.quantity }
     rows.push(row)
     const group = groups.get(resolved.cardId)
@@ -297,6 +300,7 @@ export function planDeckCollectionAdd(
     totalCards,
     ownedCards,
     missingCards,
+    hasUnresolvedPrinting,
     allInputs: rows.map((row) => row.input),
     missingInputs: rows
       .filter((row) => row.left > 0)

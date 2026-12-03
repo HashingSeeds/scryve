@@ -401,6 +401,31 @@ describe("AddDeckToCollectionSheet", () => {
       expect(listCollectionEntries({ binderId: "precon-stalled" })).toEqual([
         expect.objectContaining({ printingId: "tdc-5", finish: "nonfoil" }),
       ])
+
+      localCardDb.clearAll()
+      catalogDb.clearAll()
+      addCollectionCard({
+        game: "mtg",
+        cardId: "ora-sol",
+        printingId: "cmm-410",
+        name: "Sol Ring",
+        setCode: "cmm",
+        collectorNumber: "410",
+        quantity: 1,
+      })
+      syncState = { supported: true, syncing: true, printingsSyncing: true, version: 3 }
+      const nameOnlyView = render(
+        <ThemeProvider initialContext="dark">
+          <AddDeckToCollectionSheet
+            visible
+            deck={{ deckKey: "precon-name", name: "Name Only", game: "mtg" }}
+            cards={[{ name: "Sol Ring", quantity: 1 }]}
+            onAdded={jest.fn()}
+            onClose={jest.fn()}
+          />
+        </ThemeProvider>,
+      )
+      expect(nameOnlyView.getByTestId("deck-add-collection-confirm")).toBeDisabled()
     } finally {
       syncSpy.mockRestore()
       jest.useRealTimers()

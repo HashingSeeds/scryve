@@ -10,7 +10,6 @@ import { $sheetScroll, $sheetScrollContent } from "@/components/sheetStyles"
 import { Text } from "@/components/Text"
 import type { DeckCard } from "@/features/decks/deckCards"
 import { translate } from "@/i18n/translate"
-import { catalogDb } from "@/storage/catalogDb"
 import { useAppTheme } from "@/theme/context"
 import type { ThemedStyle } from "@/theme/types"
 
@@ -71,11 +70,6 @@ export function AddDeckToCollectionSheet({
     void catalogSync.version
     if (!visible) return undefined
     const plan = planDeckCollectionAdd(deck.game, cards)
-    const hasUnresolvedPrinting = cards.some((card) => {
-      if (card.quantity <= 0) return false
-      const id = card.scryfallId ?? card.printingId
-      return Boolean(id && !catalogDb.getPrinting(deck.game, id))
-    })
     const counts = new Map<string | undefined, number>()
     for (const entry of listCollectionEntries({ game: deck.game })) {
       counts.set(entry.binderId, (counts.get(entry.binderId) ?? 0) + entry.quantity)
@@ -86,7 +80,6 @@ export function AddDeckToCollectionSheet({
     const built = deck.deckKey ? Boolean(deckPlace(deck.deckKey)) : false
     return {
       plan,
-      hasUnresolvedPrinting,
       built,
       unsortedCount: counts.get(undefined) ?? 0,
       binders: binders.map((binder) => ({
@@ -98,7 +91,7 @@ export function AddDeckToCollectionSheet({
   }, [revision, catalogSync.version, visible, deck.game, deck.deckKey, cards])
 
   const waitingForPrintings = Boolean(
-    visible && catalogSync.printingsSyncing && state?.hasUnresolvedPrinting && !waitExpired,
+    visible && catalogSync.printingsSyncing && state?.plan.hasUnresolvedPrinting && !waitExpired,
   )
   useEffect(() => {
     if (!waitingForPrintings) return
