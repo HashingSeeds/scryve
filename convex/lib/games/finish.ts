@@ -162,11 +162,15 @@ async function startRematch(
         ? player.deckVersionId
         : undefined
     const keepShared = decks && !systemOrFormatChanged && sharedSeatKey(player) !== undefined
+    const keepSeatStartingLife =
+      !systemOrFormatChanged &&
+      setup.startingLife === finished.startingLife &&
+      finished.modes?.archenemy?.playerId !== player._id
     const deckLife = isTeamVariant(game.variant)
       ? undefined
       : ((deckVersionId
           ? await deckStartingValue(ctx, deckVersionId, ...gameDeckRules(game))
-          : undefined) ?? (keepShared ? player.startingLife : undefined))
+          : undefined) ?? (keepSeatStartingLife ? player.startingLife : undefined))
     const seatId = await ctx.db.insert("gamePlayers", {
       gameId,
       seat: player.seat,
