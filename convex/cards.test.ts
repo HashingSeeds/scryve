@@ -167,6 +167,37 @@ describe("card provider caching and health", () => {
     ).toEqual([{ key: id, details: expect.objectContaining(metadata) }])
   })
 
+  it("refreshes Magic references cached before Pauper Commander legality shipped", async () => {
+    const id = "11111111-1111-1111-1111-111111111111"
+    const t = makeConvexTest()
+    await t.mutation(internal.cards.cache, {
+      scryfallId: id,
+      oracleId: id,
+      name: "Rhystic Study",
+      setName: "Prophecy",
+      commanderEligibility: "eligible",
+      commanderLegality: "legal",
+      colorIdentity: "U",
+      keywords: ["Ward"].join("\n"),
+    })
+    const fetchSpy = jest.spyOn(global, "fetch").mockImplementation(() =>
+      response({
+        id,
+        oracle_id: id,
+        name: "Rhystic Study",
+        set_name: "Prophecy",
+        type_line: "Enchantment",
+        color_identity: ["U"],
+        legalities: { commander: "legal", paupercommander: "banned" },
+        keywords: [],
+      }),
+    )
+    await expect(t.action(api.cards.byId, { scryfallId: id })).resolves.toMatchObject({
+      pauperCommanderLegality: "banned",
+    })
+    expect(fetchSpy).toHaveBeenCalledTimes(1)
+  })
+
   it("refreshes Commander metadata older than a day and reports its cache timestamp", async () => {
     const id = "11111111-1111-1111-1111-111111111111"
     const t = makeConvexTest()
@@ -201,7 +232,7 @@ describe("card provider caching and health", () => {
         set_name: "Commander",
         type_line: "Legendary Creature — Human",
         color_identity: ["U"],
-        legalities: { commander: "banned" },
+        legalities: { commander: "banned", paupercommander: "not_legal" },
         keywords: [],
       }),
     )
@@ -1191,6 +1222,7 @@ describe("cached physical card faces", () => {
     setName: "Test",
     commanderEligibility: "eligible" as const,
     commanderLegality: "legal",
+    pauperCommanderLegality: "not_legal",
     colorIdentity: "U",
     keywords: "",
   }
@@ -1208,7 +1240,7 @@ describe("cached physical card faces", () => {
           set_name: "Test",
           color_identity: ["U"],
           keywords: [],
-          legalities: { commander: "legal" },
+          legalities: { commander: "legal", paupercommander: "not_legal" },
           ...(sharedImage ? { image_uris: { normal: "shared.jpg" } } : {}),
           card_faces: [
             {

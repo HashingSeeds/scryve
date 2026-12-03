@@ -86,6 +86,7 @@ export function useCardDetails(card?: CardLookup, requireCommanderRules = false)
             (!requireCommanderRules ||
               (warmed.commanderEligibility &&
                 warmed.commanderLegality &&
+                warmed.pauperCommanderLegality &&
                 warmed.colorIdentity !== undefined &&
                 Date.parse(warmed.commanderRulesUpdatedAt ?? "") >= Date.now() - 86_400_000))) ||
           enrichmentAttempts.current.has(enrichmentKey))

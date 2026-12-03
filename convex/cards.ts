@@ -579,6 +579,7 @@ export const byId = action({
       isCompleteReference(cached) &&
       cached.commanderEligibility !== undefined &&
       cached.commanderLegality !== undefined &&
+      cached.pauperCommanderLegality !== undefined &&
       cached.colorIdentity !== undefined &&
       cached.keywords !== undefined &&
       (!cached.name.includes(" // ") || cached.faceDetails !== undefined) &&

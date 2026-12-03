@@ -47,6 +47,7 @@ jest.mock("./useMagicCards", () => ({ useMagicCards: () => mockMagicCards }))
 const eligible = {
   commanderEligibility: "eligible",
   commanderLegality: "legal",
+  pauperCommanderLegality: "not_legal",
   colorIdentity: "U",
   commanderRulesUpdatedAt: new Date().toISOString(),
 }
@@ -155,6 +156,45 @@ it("searches Scryfall for legal commanders beyond the cache and removes deck dup
   expect(view.getByLabelText("Preview Baral as commander")).toBeTruthy()
   expect(view.queryByLabelText("Preview Talrand reprint as commander")).toBeNull()
   expect(view.queryByLabelText("Preview Banned as commander")).toBeNull()
+  jest.useRealTimers()
+})
+
+it("shows the uncommon printing a common reprint would shadow in Pauper Commander", async () => {
+  jest.useFakeTimers()
+  const maw = {
+    ...searchCard,
+    name: "Abundant Maw",
+    typeLine: "Creature — Nightmare",
+    oracleId: "maw-oracle",
+  }
+  const common = { ...maw, scryfallId: "maw-common", rarity: "common" }
+  const uncommon = { ...maw, scryfallId: "maw-uncommon", rarity: "uncommon" }
+  mockNameIndex = cardNameIndex(["Abundant Maw"])
+  mockAction.mockImplementation(async (_action, args: { names?: string[] }) =>
+    args.names ? { cards: [common], lookupFailed: false } : [uncommon],
+  )
+  const view = render(
+    <ThemeProvider initialContext="dark">
+      <CardSearchScreen
+        game="mtg"
+        format="paupercommander"
+        initialSection="commander"
+        commanderCards={[]}
+        onAdd={jest.fn()}
+        onClose={jest.fn()}
+      />
+    </ThemeProvider>,
+  )
+  fireEvent.changeText(view.getByTestId("card-search-input"), "abundant")
+  await act(async () => {
+    jest.advanceTimersByTime(400)
+  })
+  expect(view.getByLabelText("Preview Abundant Maw as commander")).toBeTruthy()
+  expect(mockAction).toHaveBeenCalledWith(expect.anything(), {
+    deviceId: expect.any(String),
+    game: "mtg",
+    query: "(abundant) is:paupercommander r:uncommon",
+  })
   jest.useRealTimers()
 })
 

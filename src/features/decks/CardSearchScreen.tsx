@@ -537,9 +537,27 @@ export function CardSearch({
       (picked.format ?? []).every((id) => magicCards?.knownFormats.has(id))
     // why: a card whose legality the device doesn't know stays in; Scryfall checked it, or the card file predates that format.
     const checked = knowsFormats ? picked : { ...picked, format: [] }
-    if (!matchesCardFilters(SCRYFALL_SOURCE, known ?? details ?? {}, cardFilters, checked))
+    if (
+      !matchesCardFilters(
+        SCRYFALL_SOURCE,
+        known ?? details ?? {},
+        cardFilters,
+        pdhCommanderFilters(checked, choosingCommander, pauperCommander),
+      )
+    )
       return false
     return matchesPickedColors(details)
+  }
+
+  /** why: PDH commanders are any uncommon creature, so a card's common reprint must not shadow its uncommon printing, which Scryfall's query returns and a name match would hide. */
+  function pdhCommanderFilters<T extends { rarity?: readonly string[] }>(
+    filters: T,
+    choosing: boolean,
+    pauper: boolean,
+  ) {
+    return choosing && pauper && !filters.rarity?.length
+      ? { ...filters, rarity: ["uncommon"] as string[] }
+      : filters
   }
 
   function matchesPickedColors(details?: FocusedCardDetails) {
@@ -572,6 +590,7 @@ export function CardSearch({
         return Boolean(
           details?.commanderEligibility &&
           details.commanderLegality &&
+          details.pauperCommanderLegality !== undefined &&
           details.colorIdentity !== undefined &&
           (!pauperCommander || details.rarity !== undefined) &&
           Date.parse(details.commanderRulesUpdatedAt ?? "") >= Date.now() - 86_400_000 &&
@@ -652,7 +671,7 @@ export function CardSearch({
             commanderFormat: format,
             colors: colorFilters,
             colorMatch,
-            filters: picked,
+            filters: pdhCommanderFilters(picked, choosingCommander, pauperCommander),
           })
         : undefined
     const remoteQuery = scryfallQuery({
@@ -770,6 +789,7 @@ export function CardSearch({
     convex,
     game,
     format,
+    pauperCommander,
     text,
     offline,
     offlineCandidates,
