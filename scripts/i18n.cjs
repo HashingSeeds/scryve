@@ -10,7 +10,11 @@ const I18N_DIR = path.join(ROOT, "src/i18n")
 const LOCKS_DIR = path.join(I18N_DIR, "locks")
 const SOURCE_LOCALE = "en"
 const MODEL = "claude-sonnet-5-5"
-const USD_PER_MILLION_TOKENS = { input: 2, output: 10 }
+const POOL_MODEL = "gemini-3.8-flash"
+const OPENAI_MODEL = "gpt-4o-mini"
+const USD_PER_MILLION_TOKENS = {
+  [MODEL]: { input: 2, output: 10 },
+}
 const UNITS_PER_REQUEST = 100
 // why: translated like the app's copy but used outside it (RevenueCat, store listings), so no app bundle loads it.
 const OFF_APP_NAMESPACES = ["permissions", "storefront"]
@@ -639,11 +643,90 @@ async function check() {
 
 const ANTHROPIC_API_HOST = "api.anthropic.com"
 
+function isPoolUrl(url) {
+  if (!url) return false
+  const { hostname } = new URL(url)
+  return hostname === "ai-pool" || hostname.startsWith("ai-pool.")
+}
+
+function chatCompletionsUrl(baseUrl) {
+  const url = new URL(baseUrl)
+  const trimmed = url.pathname.replace(/\/+$/, "")
+  url.pathname = trimmed.endsWith("/v1")
+    ? `${trimmed}/chat/completions`
+    : `${trimmed}/v1/chat/completions`
+  return url.toString()
+}
+
 /** why: ai-pool rejects Console keys and Anthropic rejects the pool's key, so each key goes only to the host that accepts it. Keys are read lazily so an unreadable file the choice does not need cannot block one that works. */
 function chooseApiKey({ apiKey, baseUrl, readPoolKey, readConsoleKey }) {
   if (apiKey) return apiKey
   const throughPool = Boolean(baseUrl) && new URL(baseUrl).host !== ANTHROPIC_API_HOST
   return (throughPool && readPoolKey()) || readConsoleKey()
+}
+
+function chooseTransport({ env = {}, readPoolKey, readConsoleKey }) {
+  const i18nBaseUrl = env.I18N_BASE_URL
+  const openAiBaseUrl = env.OPENAI_BASE_URL
+  const anthropicBaseUrl = env.ANTHROPIC_BASE_URL
+  const geminiBaseUrl = env.GOOGLE_GEMINI_BASE_URL
+
+  if (i18nBaseUrl && new URL(i18nBaseUrl).host === ANTHROPIC_API_HOST) {
+    return {
+      kind: "anthropic",
+      baseUrl: i18nBaseUrl,
+      apiKey: env.I18N_API_KEY || env.ANTHROPIC_API_KEY || readConsoleKey(),
+      model: env.I18N_MODEL || MODEL,
+    }
+  }
+
+  if (i18nBaseUrl) {
+    const pool = isPoolUrl(i18nBaseUrl)
+    return {
+      kind: "openai",
+      baseUrl: i18nBaseUrl,
+      apiKey: pool ? env.I18N_API_KEY || readPoolKey() : env.I18N_API_KEY,
+      model: env.I18N_MODEL || (pool ? POOL_MODEL : OPENAI_MODEL),
+    }
+  }
+
+  if (openAiBaseUrl) {
+    const pool = isPoolUrl(openAiBaseUrl)
+    return {
+      kind: "openai",
+      baseUrl: openAiBaseUrl,
+      apiKey: pool ? env.I18N_API_KEY || readPoolKey() : env.I18N_API_KEY || env.OPENAI_API_KEY,
+      model: env.I18N_MODEL || (pool ? POOL_MODEL : OPENAI_MODEL),
+    }
+  }
+
+  if (isPoolUrl(anthropicBaseUrl)) {
+    return {
+      kind: "openai",
+      baseUrl: anthropicBaseUrl,
+      apiKey: env.I18N_API_KEY || readPoolKey(),
+      model: env.I18N_MODEL || POOL_MODEL,
+    }
+  }
+
+  if (!env.ANTHROPIC_API_KEY && !anthropicBaseUrl && isPoolUrl(geminiBaseUrl)) {
+    const poolKey = env.I18N_API_KEY || readPoolKey()
+    if (poolKey) {
+      return {
+        kind: "openai",
+        baseUrl: geminiBaseUrl,
+        apiKey: poolKey,
+        model: env.I18N_MODEL || POOL_MODEL,
+      }
+    }
+  }
+
+  return {
+    kind: "anthropic",
+    baseUrl: anthropicBaseUrl,
+    apiKey: env.ANTHROPIC_API_KEY || readConsoleKey(),
+    model: env.I18N_MODEL || MODEL,
+  }
 }
 
 function readIfPresent(file) {
@@ -658,6 +741,104 @@ function loadApiKey() {
     readConsoleKey: () => readSecret("ANTHROPIC_API_KEY"),
   })
   if (apiKey) process.env.ANTHROPIC_API_KEY = apiKey
+}
+
+function loadTransport() {
+  return chooseTransport({
+    env: process.env,
+    readPoolKey: () => readIfPresent(path.join(os.homedir(), ".config/ai-pool/key"))?.trim(),
+    readConsoleKey: () => readSecret("ANTHROPIC_API_KEY"),
+  })
+}
+
+function createOpenAiTranslator({ baseUrl, apiKey, model, fetchImpl = fetch }) {
+  const url = chatCompletionsUrl(baseUrl)
+  return {
+    async request({ system, user, locale, namespace }) {
+      const response = await fetchImpl(url, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          ...(apiKey ? { authorization: `Bearer ${apiKey}` } : {}),
+        },
+        body: JSON.stringify({
+          model,
+          max_tokens: 16000,
+          response_format: {
+            type: "json_schema",
+            json_schema: {
+              name: "i18n_translations",
+              strict: true,
+              schema: OUTPUT_FORMAT.schema,
+            },
+          },
+          messages: [
+            { role: "system", content: system },
+            { role: "user", content: user },
+          ],
+        }),
+      })
+      if (!response.ok) {
+        const body = await response.text()
+        throw new Error(`${locale}/${namespace}: HTTP ${response.status} ${body.slice(0, 300)}`)
+      }
+      const data = await response.json()
+      usage.input += data.usage?.prompt_tokens ?? 0
+      usage.output += data.usage?.completion_tokens ?? 0
+      const choice = data.choices?.[0]
+      if (choice?.message?.refusal)
+        throw new Error(`${locale}/${namespace}: the model declined (${choice.message.refusal})`)
+      if (choice?.finish_reason === "content_filter")
+        throw new Error(`${locale}/${namespace}: the model declined (content_filter)`)
+      if (choice?.finish_reason === "length")
+        throw new Error(`${locale}/${namespace}: response was cut off; lower UNITS_PER_REQUEST`)
+      const content = choice?.message?.content
+      if (typeof content === "string") return content
+      if (Array.isArray(content)) {
+        return (
+          content.find((part) => part?.type === "text" && typeof part.text === "string")?.text ??
+          "{}"
+        )
+      }
+      return "{}"
+    },
+  }
+}
+
+function createAnthropicTranslator({ apiKey, baseUrl, model }) {
+  const { default: Anthropic } = require("@anthropic-ai/sdk")
+  const client = new Anthropic({
+    ...(apiKey ? { apiKey } : {}),
+    ...(baseUrl ? { baseURL: baseUrl } : {}),
+  })
+  return {
+    async request({ system, user, locale, namespace }) {
+      const response = await client.beta.messages.create({
+        model,
+        max_tokens: 16000,
+        betas: ["server-side-fallback-2026-07-01"],
+        fallbacks: "default",
+        output_config: { effort: "low", format: OUTPUT_FORMAT },
+        system,
+        messages: [{ role: "user", content: user }],
+      })
+      usage.input += response.usage.input_tokens
+      usage.output += response.usage.output_tokens
+      if (response.stop_reason === "refusal")
+        throw new Error(
+          `${locale}/${namespace}: the model declined (${response.stop_details?.category})`,
+        )
+      if (response.stop_reason === "max_tokens")
+        throw new Error(`${locale}/${namespace}: response was cut off; lower UNITS_PER_REQUEST`)
+      return response.content.find((block) => block.type === "text")?.text ?? "{}"
+    },
+  }
+}
+
+function createTranslator(transport) {
+  return transport.kind === "openai"
+    ? createOpenAiTranslator(transport)
+    : createAnthropicTranslator(transport)
 }
 
 function requestPayload(units, namespace, locale) {
@@ -681,11 +862,14 @@ function requestPayload(units, namespace, locale) {
 
 const usage = { input: 0, output: 0 }
 
-function usageSummary() {
-  const cost =
-    (usage.input * USD_PER_MILLION_TOKENS.input + usage.output * USD_PER_MILLION_TOKENS.output) /
-    1_000_000
-  return `${usage.input} input + ${usage.output} output tokens, about $${cost.toFixed(2)}`
+function usageSummary(model = MODEL, counts = usage) {
+  const rates = Object.hasOwn(USD_PER_MILLION_TOKENS, model)
+    ? USD_PER_MILLION_TOKENS[model]
+    : undefined
+  const tokens = `${counts.input} input + ${counts.output} output tokens`
+  if (!rates) return tokens
+  const cost = (counts.input * rates.input + counts.output * rates.output) / 1_000_000
+  return `${tokens}, about $${cost.toFixed(2)}`
 }
 
 function glossaryText(locale, units, glossary) {
@@ -702,7 +886,7 @@ function glossaryText(locale, units, glossary) {
   ].join("\n\n")
 }
 
-async function requestTranslations(client, { units, namespace, locale, glossary, feedback }) {
+async function requestTranslations(translator, { units, namespace, locale, glossary, feedback }) {
   const payload = requestPayload(units, namespace, locale)
   const request = [
     `Translate into ${LOCALES[locale]} (${locale}).`,
@@ -713,27 +897,14 @@ async function requestTranslations(client, { units, namespace, locale, glossary,
       : []),
   ].join("\n\n")
 
-  const response = await client.beta.messages.create({
-    model: MODEL,
-    max_tokens: 16000,
-    betas: ["server-side-fallback-2026-07-01"],
-    fallbacks: "default",
-    output_config: { effort: "low", format: OUTPUT_FORMAT },
+  const text = await translator.request({
     system: systemPrompt(),
-    messages: [{ role: "user", content: request }],
+    user: request,
+    locale,
+    namespace,
   })
-  usage.input += response.usage.input_tokens
-  usage.output += response.usage.output_tokens
-
-  if (response.stop_reason === "refusal")
-    throw new Error(
-      `${locale}/${namespace}: the model declined (${response.stop_details?.category})`,
-    )
-  if (response.stop_reason === "max_tokens")
-    throw new Error(`${locale}/${namespace}: response was cut off; lower UNITS_PER_REQUEST`)
-
-  const text = response.content.find((block) => block.type === "text")?.text ?? "{}"
-  const { translations } = JSON.parse(text)
+  const parsed = JSON.parse(text)
+  const translations = Array.isArray(parsed?.translations) ? parsed.translations : []
   return Object.fromEntries(
     translations.flatMap(({ slot, text }) =>
       payload.slotKeys.has(slot) ? [[payload.slotKeys.get(slot), text]] : [],
@@ -741,10 +912,10 @@ async function requestTranslations(client, { units, namespace, locale, glossary,
   )
 }
 
-async function translateUnits(client, { units, namespace, locale, glossary }) {
+async function translateUnits(translator, { units, namespace, locale, glossary }) {
   let feedback = []
   for (let attempt = 1; attempt <= 2; attempt++) {
-    const translated = await requestTranslations(client, {
+    const translated = await requestTranslations(translator, {
       units,
       namespace,
       locale,
@@ -770,9 +941,15 @@ function parseArgs(argv) {
 }
 
 async function translate({ onlyNamespace, retranslate }) {
-  loadApiKey()
-  const { default: Anthropic } = require("@anthropic-ai/sdk")
-  const client = new Anthropic()
+  let transport
+  let translator
+  const getTranslator = () => {
+    if (!translator) {
+      transport = loadTransport()
+      translator = createTranslator(transport)
+    }
+    return translator
+  }
   const english = loadEnglish()
   const namespaces = Object.keys(english)
   if (onlyNamespace && !namespaces.includes(onlyNamespace))
@@ -808,7 +985,7 @@ async function translate({ onlyNamespace, retranslate }) {
         for (const batch of chunk(stale, UNITS_PER_REQUEST)) {
           Object.assign(
             localeFlat,
-            await translateUnits(client, { units: batch, namespace, locale, glossary }),
+            await translateUnits(getTranslator(), { units: batch, namespace, locale, glossary }),
           )
         }
         const ordered = orderLikeEnglish(units, localeFlat, locale)
@@ -822,7 +999,7 @@ async function translate({ onlyNamespace, retranslate }) {
       }),
     )
   }
-  console.log(`Used ${usageSummary()}.`)
+  console.log(`Used ${usageSummary(transport?.model)}.`)
 }
 
 function parseCsv(text) {
@@ -949,7 +1126,11 @@ module.exports = {
   namespacePath,
   paywallValues,
   fillStoreText,
+  chatCompletionsUrl,
   chooseApiKey,
+  chooseTransport,
+  createOpenAiTranslator,
+  usageSummary,
   loadApiKey,
   englishNotes,
   flatten,

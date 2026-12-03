@@ -2,7 +2,11 @@ const assert = require("node:assert/strict")
 const test = require("node:test")
 
 const {
+  chatCompletionsUrl,
   chooseApiKey,
+  chooseTransport,
+  createOpenAiTranslator,
+  usageSummary,
   englishNotes,
   flatten,
   prototypeKeys,
@@ -417,5 +421,232 @@ test("keeps a glossary name in Latin script even when the name has a colon", () 
   assert.deepEqual(
     validateUnit(unit, { games: "Magic: The Bathering के साथ काम करता है।" }, "hi", glossary),
     ['games: left "Bathering" in Latin script'],
+  )
+})
+
+test("routes ai-pool and OpenAI-compatible endpoints to /v1/chat/completions with configurable model", () => {
+  const pool = "https://ai-pool.example.ts.net"
+  const keys = { readPoolKey: () => "pool-key", readConsoleKey: () => "console-key" }
+  const unreadable = () => {
+    throw new Error("should not be read")
+  }
+
+  assert.equal(chatCompletionsUrl(pool), "https://ai-pool.example.ts.net/v1/chat/completions")
+  assert.equal(
+    chatCompletionsUrl(`${pool}/v1/`),
+    "https://ai-pool.example.ts.net/v1/chat/completions",
+  )
+  assert.equal(
+    chatCompletionsUrl("https://gateway.example/v1?tenant=dev"),
+    "https://gateway.example/v1/chat/completions?tenant=dev",
+  )
+
+  assert.deepEqual(
+    chooseTransport({
+      env: { ANTHROPIC_BASE_URL: pool, ANTHROPIC_API_KEY: "sk-ant-secret" },
+      readPoolKey: keys.readPoolKey,
+      readConsoleKey: unreadable,
+    }),
+    { kind: "openai", baseUrl: pool, apiKey: "pool-key", model: "gemini-3.8-flash" },
+  )
+
+  assert.deepEqual(
+    chooseTransport({
+      env: { GOOGLE_GEMINI_BASE_URL: pool, I18N_MODEL: "gpt-6-luna" },
+      readPoolKey: keys.readPoolKey,
+      readConsoleKey: unreadable,
+    }),
+    { kind: "openai", baseUrl: pool, apiKey: "pool-key", model: "gpt-6-luna" },
+  )
+
+  assert.deepEqual(
+    chooseTransport({
+      env: {
+        OPENAI_BASE_URL: "https://api.openai.com/v1",
+        ANTHROPIC_API_KEY: "sk-ant-secret",
+      },
+      readPoolKey: unreadable,
+      readConsoleKey: unreadable,
+    }),
+    {
+      kind: "openai",
+      baseUrl: "https://api.openai.com/v1",
+      apiKey: undefined,
+      model: "gpt-4o-mini",
+    },
+  )
+
+  assert.deepEqual(
+    chooseTransport({
+      env: {
+        OPENAI_BASE_URL: "https://custom-gateway.example/v1",
+        OPENAI_API_KEY: "sk-openai",
+      },
+      readPoolKey: unreadable,
+      readConsoleKey: unreadable,
+    }),
+    {
+      kind: "openai",
+      baseUrl: "https://custom-gateway.example/v1",
+      apiKey: "sk-openai",
+      model: "gpt-4o-mini",
+    },
+  )
+
+  assert.deepEqual(
+    chooseTransport({
+      env: {
+        ANTHROPIC_BASE_URL: "https://anthropic-proxy.example",
+        ANTHROPIC_API_KEY: "sk-ant-proxy",
+      },
+      readPoolKey: unreadable,
+      readConsoleKey: unreadable,
+    }),
+    {
+      kind: "anthropic",
+      baseUrl: "https://anthropic-proxy.example",
+      apiKey: "sk-ant-proxy",
+      model: "claude-sonnet-5-5",
+    },
+  )
+
+  assert.deepEqual(
+    chooseTransport({
+      env: { ANTHROPIC_BASE_URL: "https://api.anthropic.com", I18N_MODEL: "claude-sonnet-5-5" },
+      readPoolKey: unreadable,
+      readConsoleKey: keys.readConsoleKey,
+    }),
+    {
+      kind: "anthropic",
+      baseUrl: "https://api.anthropic.com",
+      apiKey: "console-key",
+      model: "claude-sonnet-5-5",
+    },
+  )
+
+  assert.deepEqual(
+    chooseTransport({
+      env: { I18N_BASE_URL: pool, OPENAI_API_KEY: "sk-openai-secret" },
+      readPoolKey: keys.readPoolKey,
+      readConsoleKey: unreadable,
+    }),
+    { kind: "openai", baseUrl: pool, apiKey: "pool-key", model: "gemini-3.8-flash" },
+  )
+
+  assert.deepEqual(
+    chooseTransport({
+      env: {
+        OPENAI_BASE_URL: "https://api.anthropic.com",
+        ANTHROPIC_API_KEY: "sk-ant-secret",
+        OPENAI_API_KEY: "sk-openai",
+      },
+      readPoolKey: unreadable,
+      readConsoleKey: unreadable,
+    }),
+    {
+      kind: "openai",
+      baseUrl: "https://api.anthropic.com",
+      apiKey: "sk-openai",
+      model: "gpt-4o-mini",
+    },
+  )
+
+  assert.deepEqual(
+    chooseTransport({
+      env: {
+        I18N_BASE_URL: "https://gateway.example/v1",
+        OPENAI_BASE_URL: "https://api.openai.com/v1",
+        OPENAI_API_KEY: "sk-openai-secret",
+      },
+      readPoolKey: unreadable,
+      readConsoleKey: unreadable,
+    }),
+    {
+      kind: "openai",
+      baseUrl: "https://gateway.example/v1",
+      apiKey: undefined,
+      model: "gpt-4o-mini",
+    },
+  )
+
+  assert.equal(
+    usageSummary("claude-sonnet-5-5", { input: 1000, output: 500 }),
+    "1000 input + 500 output tokens, about $0.01",
+  )
+  assert.equal(
+    usageSummary("gemini-3.8-flash", { input: 1000, output: 500 }),
+    "1000 input + 500 output tokens",
+  )
+  assert.equal(usageSummary("constructor", { input: 2, output: 3 }), "2 input + 3 output tokens")
+
+  assert.deepEqual(
+    chooseTransport({
+      env: { GOOGLE_GEMINI_BASE_URL: "https://generativelanguage.googleapis.com" },
+      readPoolKey: unreadable,
+      readConsoleKey: keys.readConsoleKey,
+    }),
+    {
+      kind: "anthropic",
+      baseUrl: undefined,
+      apiKey: "console-key",
+      model: "claude-sonnet-5-5",
+    },
+  )
+})
+
+test("OpenAI-compatible translator sends strict json_schema and checks refusal and truncation", async () => {
+  let captured
+  const translator = createOpenAiTranslator({
+    baseUrl: "https://ai-pool.example.ts.net",
+    apiKey: "pool-key",
+    model: "gemini-3.8-flash",
+    fetchImpl: async (url, init) => {
+      captured = { url, headers: init.headers, body: JSON.parse(init.body) }
+      return {
+        ok: true,
+        async json() {
+          return {
+            choices: [
+              {
+                finish_reason: "stop",
+                message: {
+                  content: JSON.stringify({ translations: [{ slot: "0", text: "戻る" }] }),
+                },
+              },
+            ],
+            usage: { prompt_tokens: 10, completion_tokens: 5 },
+          }
+        },
+      }
+    },
+  })
+
+  const raw = await translator.request({
+    system: "sys",
+    user: "usr",
+    locale: "ja",
+    namespace: "connected",
+  })
+  assert.equal(captured.url, "https://ai-pool.example.ts.net/v1/chat/completions")
+  assert.equal(captured.headers.authorization, "Bearer pool-key")
+  assert.equal(captured.body.model, "gemini-3.8-flash")
+  assert.equal(captured.body.response_format.type, "json_schema")
+  assert.equal(captured.body.response_format.json_schema.strict, true)
+  assert.deepEqual(JSON.parse(raw), { translations: [{ slot: "0", text: "戻る" }] })
+
+  const truncated = createOpenAiTranslator({
+    baseUrl: "https://ai-pool.example.ts.net",
+    apiKey: "pool-key",
+    model: "gemini-3.8-flash",
+    fetchImpl: async () => ({
+      ok: true,
+      async json() {
+        return { choices: [{ finish_reason: "length", message: { content: "{" } }] }
+      },
+    }),
+  })
+  await assert.rejects(
+    truncated.request({ system: "sys", user: "usr", locale: "ja", namespace: "connected" }),
+    /response was cut off/,
   )
 })
