@@ -73,6 +73,12 @@ function providerResponse() {
   return new Response(JSON.stringify(publicDeck))
 }
 
+it("maps Archidekt format 17 to Pauper Commander with a commander board", () => {
+  const result = parseArchidektDeck({ ...publicDeck, deckFormat: 17 }, "200")
+  expect(result.format).toBe("paupercommander")
+  expect(result.entries.some((entry) => entry.board === "commander")).toBe(true)
+})
+
 it("preserves public deck attribution, exact printings, null categories and boards", () => {
   const result = parseArchidektDeck(publicDeck, "200")
   expect(result).toMatchObject({

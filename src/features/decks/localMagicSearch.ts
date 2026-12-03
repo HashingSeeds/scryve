@@ -42,6 +42,7 @@ export type MagicCards = {
   keyStarts: Int32Array
   byName: Map<string, MagicDatasetCard>
   knowsLegality: boolean
+  knownFormats: ReadonlySet<string>
   knowsPopularity: boolean
   textCards: Int32Array
   textRank: Int32Array
@@ -59,6 +60,7 @@ export type TextMatch = {
 export type MagicSearch = {
   text: string
   commander: boolean
+  commanderFormat?: string
   colors: readonly string[]
   colorMatch: ColorMatch
   filters: CardFilterState
@@ -106,6 +108,8 @@ export function parseMagicCards(text: string): MagicCards {
   textCards.forEach((index, position) => (textRank[index] = position))
   // why: the index counts cards in the file's order, so it is dropped if the cards had to be sorted.
   const textIndex = new Map(sorted ? Object.entries(dataset.textIndex ?? {}) : [])
+  const knownFormats = new Set<string>()
+  for (const card of cards) for (const format of card.legalFormats ?? []) knownFormats.add(format)
   return {
     cards,
     keys,
@@ -113,6 +117,7 @@ export function parseMagicCards(text: string): MagicCards {
     keyStarts,
     byName: new Map(cards.map((card) => [card.name, card])),
     knowsLegality: cards.some((card) => card.legalFormats !== undefined),
+    knownFormats,
     knowsPopularity,
     textCards,
     textRank,
@@ -133,14 +138,18 @@ function matchesSearch(card: MagicDatasetCard, search: MagicSearch) {
   )
 }
 
-/** why: card files built before legality shipped have no legal formats, and none hold prices, so those searches go to Scryfall. */
+/** why: card files built before a format shipped lack its legality, hold only one printing's rarity (missing upshifted/downshifted Pauper commanders), and hold no prices, so those searches go to Scryfall. */
 export function readsOnDevice(
   magicCards: MagicCards | undefined,
-  search: Pick<MagicSearch, "text" | "filters">,
+  search: Pick<MagicSearch, "text" | "filters"> &
+    Partial<Pick<MagicSearch, "commander" | "commanderFormat">>,
 ): magicCards is MagicCards {
   return Boolean(
     magicCards &&
-    (!search.filters.format?.length || magicCards.knowsLegality) &&
+    !(search.commander && search.commanderFormat === "paupercommander") &&
+    (!search.filters.format?.length ||
+      (magicCards.knowsLegality &&
+        search.filters.format.every((format) => magicCards.knownFormats.has(format)))) &&
     !search.filters.price?.length &&
     !SCRYFALL_SYNTAX.test(search.text) &&
     // why: iPhone keyboards type a curly apostrophe, and "dovin’s veto" should not leave the device.

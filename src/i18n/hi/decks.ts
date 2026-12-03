@@ -77,7 +77,7 @@ export default {
     chooseCardInDeck: "इसी डेक में पहले से मौजूद कार्ड चुनें।",
     ineligible: "यह कार्ड कमांडर नहीं बन सकता।",
     eligibilityUnchecked: "इस कार्ड के लिए कमांडर की पात्रता जाँची नहीं गई है।",
-    banned: "यह कार्ड कमांडर में बैन है।",
+    banned: "यह कार्ड {{format}} में बैन है।",
     legalityUnconfirmed: "इस कार्ड के लिए कमांडर लीगल होने की पुष्टि नहीं हुई है।",
     chooseColor: "इस कमांडर के लिए कलर चुनें।",
     pairUnchecked: "आपके मौजूदा कमांडर का विवरण लोड होने तक इस जोड़ी को जाँचा नहीं जा सकता।",
@@ -290,7 +290,7 @@ export default {
     quantityIn: "{{section}} में {{quantity}}×",
     eligibilityUnverified: "कमांडर बनने की योग्यता की जाँच अभी नहीं हुई है।",
     ineligible: "यह कार्ड अकेले कमांडर नहीं बन सकता।",
-    notLegal: "यह कार्ड कमांडर में लीगल नहीं है।",
+    notLegal: "यह कार्ड {{format}} में लीगल नहीं है।",
   },
   cardSymbols: {
     power: "पावर",

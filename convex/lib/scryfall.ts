@@ -104,6 +104,7 @@ export type CardReference = {
   power?: string
   commanderEligibility?: "eligible" | "ineligible" | "color-choice"
   commanderLegality?: string
+  pauperCommanderLegality?: string
   commanderRulesUpdatedAt?: string
   colorIdentity?: string
 }
@@ -223,7 +224,9 @@ export function normalizeScryfallCard(value: unknown): CardReference | null {
   const rarity = stringField(card, "rarity")
   const power = stringField(firstFace ?? card, "power") ?? stringField(card, "power")
   const eligibility = standaloneCommanderEligibility(card, firstFace)
-  const commanderLegality = stringField(objectRecord(card.legalities), "commander")
+  const legalities = objectRecord(card.legalities)
+  const commanderLegality = stringField(legalities, "commander")
+  const pauperCommanderLegality = stringField(legalities, "paupercommander")
   const colors = card.color_identity
   const colorIdentity =
     Array.isArray(colors) &&
@@ -250,6 +253,7 @@ export function normalizeScryfallCard(value: unknown): CardReference | null {
       ? { commanderEligibility: eligibility, commanderRulesUpdatedAt: new Date().toISOString() }
       : {}),
     ...(commanderLegality ? { commanderLegality } : {}),
+    ...(pauperCommanderLegality ? { pauperCommanderLegality } : {}),
     ...(colorIdentity !== undefined ? { colorIdentity } : {}),
   }
 }

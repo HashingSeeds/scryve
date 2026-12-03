@@ -111,6 +111,7 @@ import {
   toggleColor,
   type ColorMatch,
 } from "./colorMatch"
+import { isEligibleCommander } from "./commanderSelection"
 import {
   cardDetailsKey,
   cardSection,
@@ -196,7 +197,10 @@ function filterOptions(
   id: string,
   formats: readonly string[] = [],
 ): readonly string[] {
-  if (magicCards) return cardOptions(SCRYFALL_SOURCE, magicCards.cards, id, formats)
+  if (magicCards) {
+    const known = formats.filter((format) => magicCards.knownFormats.has(format))
+    return cardOptions(SCRYFALL_SOURCE, magicCards.cards, id, known)
+  }
   const filter = filters.find((candidate) => candidate.id === id)
   return (filter && "fallback" in filter && filter.fallback) || NO_OPTIONS
 }
@@ -206,6 +210,7 @@ const NO_COLORS: readonly string[] = []
 export function scryfallQuery({
   text,
   commander,
+  commanderFormat = "commander",
   colors,
   colorMatch,
   filters,
@@ -213,17 +218,20 @@ export function scryfallQuery({
 }: {
   text: string
   commander: boolean
+  commanderFormat?: string
   colors: readonly string[]
   colorMatch: ColorMatch
   filters: CardFilterState
   priceOrder?: PriceOrder
 }) {
   const identity = identityTerm(colors, colorMatch)
+  const pauperCommander = commander && commanderFormat === "paupercommander"
   const terms = [
     ...new Set([
-      commander ? "is:commander" : "",
-      commander ? "f:commander" : "",
-      commander && identity && !colors.includes("C")
+      pauperCommander ? "is:paupercommander" : commander ? "is:commander" : "",
+      pauperCommander && !filters.rarity?.length ? "r:uncommon" : "",
+      commander && !pauperCommander ? "f:commander" : "",
+      commander && !pauperCommander && identity && !colors.includes("C")
         ? `(${identity} or o:"choose a color")`
         : identity,
       ...filterTerms(SCRYFALL_SOURCE, MAGIC_CARD_FILTERS, filters),
@@ -371,10 +379,11 @@ export function CardSearch({
     return { colors: colors.length ? colors : ["C"], colorMatch: "within" }
   })
   const cardFilters = (filtersCards && systemDefinition(game)?.cardFilters) || NO_CARD_FILTERS
-  // why: a deck's search starts on cards its format allows; looking up rules searches every card.
+  // why: a deck's search starts on cards its format allows; looking up rules searches every card, and Scryfall's `f:paupercommander` matches commons for the 99 rather than uncommon commanders.
   const [startingPicked] = useState<CardFilterState>(() => ({
     format:
       !lookup &&
+      !(choosingCommander && format === "paupercommander") &&
       cardFilters.some(
         (filter) =>
           filter.id === "format" &&
@@ -514,19 +523,20 @@ export function CardSearch({
   const [rulesError, setRulesError] = useState<string>()
   const [rulesRetryAfterMs, setRulesRetryAfterMs] = useState<number>()
 
+  const pauperCommander = format === "paupercommander"
+
   function eligible(details?: FocusedCardDetails) {
-    return (
-      (details?.commanderEligibility === "eligible" ||
-        details?.commanderEligibility === "color-choice") &&
-      details.commanderLegality === "legal"
-    )
+    return isEligibleCommander(details, format)
   }
 
   /** why: cached and fetched details lack mana value, toughness and legality, so the card file answers for them when it has the card. */
   function matchesFilters(name: string, details?: FocusedCardDetails) {
     const known = magicCards?.byName.get(name)
-    // why: a card whose legality the device doesn't know stays in; Scryfall checked it, or the card file predates legality.
-    const checked = known?.legalFormats ? picked : { ...picked, format: [] }
+    const knowsFormats =
+      known?.legalFormats !== undefined &&
+      (picked.format ?? []).every((id) => magicCards?.knownFormats.has(id))
+    // why: a card whose legality the device doesn't know stays in; Scryfall checked it, or the card file predates that format.
+    const checked = knowsFormats ? picked : { ...picked, format: [] }
     if (!matchesCardFilters(SCRYFALL_SOURCE, known ?? details ?? {}, cardFilters, checked))
       return false
     return matchesPickedColors(details)
@@ -563,12 +573,18 @@ export function CardSearch({
           details?.commanderEligibility &&
           details.commanderLegality &&
           details.colorIdentity !== undefined &&
+          (!pauperCommander || details.rarity !== undefined) &&
           Date.parse(details.commanderRulesUpdatedAt ?? "") >= Date.now() - 86_400_000 &&
           (!needsKeywords || details.keywords !== undefined),
         )
       }
       function mayLead(details?: FocusedCardDetails) {
-        return details?.typeLine === undefined || details.typeLine.includes("Legendary")
+        if (details?.typeLine === undefined) return true
+        if (pauperCommander) {
+          const front = details.typeLine.split(" // ")[0]
+          return /\b(Creature|Vehicle|Spacecraft|Background)\b/.test(front)
+        }
+        return details.typeLine.includes("Legendary")
       }
       const missing = cardsToCheck.filter((card) => {
         const details = cached[cardDetailsKey(card, game)]
@@ -616,6 +632,7 @@ export function CardSearch({
   }, [
     convex,
     game,
+    pauperCommander,
     commanderCards,
     choosingCommander,
     offline,
@@ -632,6 +649,7 @@ export function CardSearch({
         ? localMagicSearch(magicCards, nameIndex, {
             text,
             commander: choosingCommander,
+            commanderFormat: format,
             colors: colorFilters,
             colorMatch,
             filters: picked,
@@ -640,6 +658,7 @@ export function CardSearch({
     const remoteQuery = scryfallQuery({
       text,
       commander: choosingCommander,
+      commanderFormat: format,
       colors: colorFilters,
       colorMatch,
       filters: picked,
@@ -676,10 +695,7 @@ export function CardSearch({
           const rules = cached[cardDetailsKey(entry.card, game)]
           return (
             entry.card.name.toLowerCase().includes(wanted) &&
-            (!choosingCommander ||
-              ((rules?.commanderEligibility === "eligible" ||
-                rules?.commanderEligibility === "color-choice") &&
-                rules.commanderLegality === "legal"))
+            (!choosingCommander || isEligibleCommander(rules, format))
           )
         }),
       )
@@ -753,6 +769,7 @@ export function CardSearch({
   }, [
     convex,
     game,
+    format,
     text,
     offline,
     offlineCandidates,
@@ -1072,10 +1089,14 @@ export function CardSearch({
   }
 
   // why: name matches skip the Scryfall query, so a card whose legality the device can't confirm stays out; Scryfall lists it if it is legal. Only Scryfall knows a catalog price, so a price search shows its results alone, in its order.
+  const knowsPickedFormats =
+    !picked.format?.length ||
+    (magicCards !== undefined && picked.format.every((id) => magicCards.knownFormats.has(id)))
   const rankedResults = (picked.price?.length ? [] : (nameResults ?? [])).filter(
     (card) =>
       "scryfallId" in card &&
-      (!picked.format?.length || magicCards?.byName.get(card.name)?.legalFormats !== undefined) &&
+      (!picked.format?.length ||
+        (knowsPickedFormats && magicCards?.byName.get(card.name)?.legalFormats !== undefined)) &&
       matchesFilters(card.name, card),
   )
   const rankedNames = new Set(rankedResults.map((card) => card.name))
@@ -1178,7 +1199,14 @@ export function CardSearch({
     offline &&
     filtersCards &&
     (SCRYFALL_SYNTAX.test(text) ||
-      (lookup && magicCards !== undefined && !readsOnDevice(magicCards, { text, filters: picked })))
+      (lookup &&
+        magicCards !== undefined &&
+        !readsOnDevice(magicCards, {
+          text,
+          filters: picked,
+          commander: choosingCommander,
+          commanderFormat: format,
+        })))
   const scans = CAN_READ_CARDS && prereleaseBuild() && filtersCards && !choosingCommander && !lookup
 
   const tapsRows = choosingCommander || lookup
@@ -1825,6 +1853,7 @@ export function CardSearch({
               : undefined
           }
           showQuantity={false}
+          format={format}
           onSetCommander={choosingCommander ? setCommander : undefined}
           onAdd={
             tilePick

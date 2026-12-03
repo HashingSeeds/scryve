@@ -89,7 +89,7 @@ export default {
     chooseCardInDeck: "اختر بطاقة موجودة في هذه المجموعة.",
     ineligible: "لا يمكن أن تكون هذه البطاقة قائدًا.",
     eligibilityUnchecked: "لم يتم التحقق من أهلية هذه البطاقة لتكون قائدًا.",
-    banned: "هذه البطاقة محظورة في نمط كوماندر.",
+    banned: "هذه البطاقة محظورة في {{format}}.",
     legalityUnconfirmed: "لم يتم تأكيد قانونية هذه البطاقة في نمط كوماندر.",
     chooseColor: "اختر لونًا لهذا القائد.",
     pairUnchecked: "لا يمكن التحقق من هذا الزوج قبل تحميل تفاصيل القائد الحالي.",
@@ -318,7 +318,7 @@ export default {
     quantityIn: "النسخ في {{section}}: {{quantity}}",
     eligibilityUnverified: "لم يتم التحقق بعد من أهلية القائد.",
     ineligible: "لا يمكن أن تكون هذه البطاقة قائدًا بمفردها.",
-    notLegal: "هذه البطاقة غير قانونية في كوماندر.",
+    notLegal: "هذه البطاقة غير قانونية في {{format}}.",
   },
   cardSymbols: {
     power: "القوة",

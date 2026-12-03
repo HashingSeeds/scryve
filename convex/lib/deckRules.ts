@@ -136,7 +136,35 @@ function commanderIdentity<Card extends RuleCard>(
   })
 }
 
-const DECK_CHECKS = { riftboundIdentity, commanderIdentity } satisfies Record<
+function pauperCommander<Card extends RuleCard>(
+  cards: readonly Card[],
+  facetsFor: FacetsFor<Card>,
+): DeckIssue[] {
+  return namedCounts(cards.filter((card) => sectionOf(card) === "commander")).flatMap(
+    ({ card }) => {
+      const facets = facetsFor(card)
+      if (!facets) return []
+      const pdh = facetValue(facets, "legality:paupercommander")
+      if (pdh === "banned")
+        return [
+          { code: "legality" as const, name: card.name, format: "paupercommander", status: pdh },
+        ]
+      const commander = facetValue(facets, "legality:commander")
+      if (commander && commander !== "legal")
+        return [
+          {
+            code: "legality" as const,
+            name: card.name,
+            format: "paupercommander",
+            status: commander === "banned" ? "banned" : "not_legal",
+          },
+        ]
+      return []
+    },
+  )
+}
+
+const DECK_CHECKS = { riftboundIdentity, commanderIdentity, pauperCommander } satisfies Record<
   DeckCheckId,
   <Card extends RuleCard>(cards: readonly Card[], facetsFor: FacetsFor<Card>) => DeckIssue[]
 >
@@ -177,14 +205,18 @@ function ruleIssues<Card extends RuleCard>(
           name: card.name,
           count,
         }))
-    case "legal":
-      return namedCounts(cards).flatMap(({ card }) => {
+    case "legal": {
+      const checked = rule.sections
+        ? cards.filter((card) => rule.sections?.includes(sectionOf(card)))
+        : cards
+      return namedCounts(checked).flatMap(({ card }) => {
         const facets = facetsFor(card)
         const status = facets && facetValue(facets, `legality:${rule.format}`)
         return status && status !== "legal"
           ? [{ code: "legality" as const, name: card.name, format: rule.format, status }]
           : []
       })
+    }
     case "check":
       return DECK_CHECKS[rule.check](cards, facetsFor)
   }

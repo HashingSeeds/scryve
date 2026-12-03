@@ -90,7 +90,8 @@ const decks = {
     chooseCardInDeck: "Choose a card already in this deck.",
     ineligible: "This card cannot be a commander.",
     eligibilityUnchecked: "Commander eligibility has not been checked for this card.",
-    banned: "This card is banned in Commander.",
+    // {{format}} is a format name such as Commander or Pauper Commander.
+    banned: "This card is banned in {{format}}.",
     legalityUnconfirmed: "Commander legality has not been confirmed for this card.",
     chooseColor: "Choose a color for this commander.",
     pairUnchecked: "Can't check this pair until your current commander's details load.",
@@ -323,7 +324,8 @@ const decks = {
     quantityIn: "{{quantity}}× in {{section}}",
     eligibilityUnverified: "Commander eligibility not yet verified.",
     ineligible: "This card cannot be a commander on its own.",
-    notLegal: "This card is not legal in Commander.",
+    // {{format}} is a format name such as Commander or Pauper Commander.
+    notLegal: "This card is not legal in {{format}}.",
   },
   // Screen readers say these in place of the symbol icons in card rules text, e.g. "{T}: Add {G}." is read as "tap: Add green mana."
   cardSymbols: {

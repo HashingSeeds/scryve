@@ -80,7 +80,7 @@ export default {
     chooseCardInDeck: "Elige una carta que ya esté en este mazo.",
     ineligible: "Esta carta no puede ser comandante.",
     eligibilityUnchecked: "No se ha comprobado si esta carta puede ser comandante.",
-    banned: "Esta carta está prohibida en Commander.",
+    banned: "Esta carta está prohibida en {{format}}.",
     legalityUnconfirmed: "No se ha confirmado la legalidad de esta carta en Commander.",
     chooseColor: "Elige un color para este comandante.",
     pairUnchecked:
@@ -311,7 +311,7 @@ export default {
     quantityIn: "{{quantity}}× en {{section}}",
     eligibilityUnverified: "Aún no se ha verificado si puede ser comandante.",
     ineligible: "Esta carta no puede ser comandante por sí sola.",
-    notLegal: "Esta carta no es legal en Commander.",
+    notLegal: "Esta carta no es legal en {{format}}.",
   },
   cardSymbols: {
     power: "fuerza",

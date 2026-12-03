@@ -63,12 +63,38 @@ test("filters sharing a group show under the group's heading", () => {
   ).toEqual([
     ["Legal in", ["format"]],
     ["Type", ["type"]],
+    ["Rarity", ["rarity"]],
     ["Cost", ["manaValue", "manaCost"]],
     ["Power", ["power"]],
     ["Toughness", ["toughness"]],
     ["Keywords", ["keyword"]],
     ["Price", ["price"]],
   ])
+})
+
+test("picked rarities match any chosen rarity and write Scryfall OR syntax for multiple picks", () => {
+  const matches = (rarity: string | undefined, picked: string[]) =>
+    matchesCardFilters(SCRYFALL_SOURCE, { rarity }, MAGIC_CARD_FILTERS, { rarity: picked })
+  expect(matches("uncommon", ["uncommon"])).toBe(true)
+  expect(matches("common", ["uncommon"])).toBe(false)
+  expect(matches("common", ["common", "uncommon"])).toBe(true)
+  expect(matches("uncommon", ["common", "uncommon"])).toBe(true)
+  expect(matches("rare", ["common", "uncommon"])).toBe(false)
+  expect(matches(undefined, ["common"])).toBe(false)
+  expect(filterTerms(SCRYFALL_SOURCE, MAGIC_CARD_FILTERS, { rarity: ["uncommon"] })).toEqual([
+    "r:uncommon",
+  ])
+  expect(
+    filterTerms(SCRYFALL_SOURCE, MAGIC_CARD_FILTERS, { rarity: ["common", "uncommon"] }),
+  ).toEqual(["(r:common or r:uncommon)"])
+  expect(
+    readFilterTerm(
+      SCRYFALL_SOURCE,
+      MAGIC_CARD_FILTERS,
+      { key: "r", operator: ":", value: "u" },
+      () => [],
+    ),
+  ).toMatchObject({ filter: { id: "rarity" }, options: ["uncommon"] })
 })
 
 test("picked types all have to be on the card", () => {

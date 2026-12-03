@@ -99,6 +99,7 @@ const typed = parseMagicCards(
     cards: [
       card("Goblin Guide", {
         typeLine: "Creature — Goblin Scout",
+        rarity: "rare",
         manaValue: 1,
         power: "2",
         toughness: "2",
@@ -106,6 +107,7 @@ const typed = parseMagicCards(
       }),
       card("Grave Titan", {
         typeLine: "Creature — Giant",
+        rarity: "mythic",
         manaValue: 6,
         power: "6",
         toughness: "6",
@@ -113,12 +115,18 @@ const typed = parseMagicCards(
       }),
       card("Gisela, Blade of Goldnight", {
         typeLine: "Legendary Creature — Angel",
+        rarity: "mythic",
         manaValue: 7,
         power: "5",
         toughness: "5",
         legalFormats: ["commander"],
       }),
-      card("Gitaxian Probe", { typeLine: "Sorcery", manaValue: 1, legalFormats: ["legacy"] }),
+      card("Gitaxian Probe", {
+        typeLine: "Sorcery",
+        rarity: "common",
+        manaValue: 1,
+        legalFormats: ["legacy"],
+      }),
     ],
   }),
 )
@@ -160,12 +168,22 @@ test.each<[string, Partial<MagicSearch>, string[]]>([
     { text: "g", filters: { format: ["legacy"] } },
     ["Gitaxian Probe", "Goblin Guide"],
   ],
+  ["common rarity", { filters: { rarity: ["common"] } }, ["Gitaxian Probe"]],
+  [
+    "common or rare rarity",
+    { filters: { rarity: ["common", "rare"] } },
+    ["Gitaxian Probe", "Goblin Guide"],
+  ],
 ])("filters the card file by %s", (_name, search, expected) => {
   expect(searchTyped(search)).toEqual(expected)
 })
 
-test("a card file without legal formats leaves a legality search to Scryfall", () => {
+test("a card file without legal formats or a newly added format leaves that format search to Scryfall", () => {
   expect(search("dragon", { filters: { format: ["modern"] } })).toBeUndefined()
+  expect(searchTyped({ filters: { format: ["paupercommander"] } })).toBeUndefined()
+  expect(
+    searchTyped({ text: "goblin", commander: true, commanderFormat: "paupercommander" }),
+  ).toBeUndefined()
 })
 
 test.each([

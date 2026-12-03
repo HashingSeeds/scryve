@@ -81,7 +81,7 @@ export default {
     chooseCardInDeck: "Choisissez une carte déjà présente dans ce deck.",
     ineligible: "Cette carte ne peut pas être un commandant.",
     eligibilityUnchecked: "L’éligibilité comme commandant n’a pas été vérifiée pour cette carte.",
-    banned: "Cette carte est bannie en Commander.",
+    banned: "Cette carte est bannie en {{format}}.",
     legalityUnconfirmed: "La légalité en Commander n’a pas été confirmée pour cette carte.",
     chooseColor: "Choisissez une couleur pour ce commandant.",
     pairUnchecked:
@@ -315,7 +315,7 @@ export default {
     quantityIn: "{{quantity}}× dans {{section}}",
     eligibilityUnverified: "Éligibilité comme commandant non vérifiée.",
     ineligible: "Cette carte ne peut pas être commandant à elle seule.",
-    notLegal: "Cette carte n’est pas légale en Commander.",
+    notLegal: "Cette carte n’est pas légale en {{format}}.",
   },
   cardSymbols: {
     power: "force",

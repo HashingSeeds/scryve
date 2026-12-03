@@ -145,7 +145,7 @@ describe("card provider caching and health", () => {
         set_name: "Core Set 2019",
         type_line: "Legendary Creature — Human Artificer",
         color_identity: ["U"],
-        legalities: { commander: "legal" },
+        legalities: { commander: "legal", paupercommander: "not_legal" },
         keywords: ["Flying", "Ward"],
         power: "1",
         toughness: "4",
@@ -154,6 +154,7 @@ describe("card provider caching and health", () => {
     const metadata = {
       commanderEligibility: "eligible",
       commanderLegality: "legal",
+      pauperCommanderLegality: "not_legal",
       colorIdentity: "U",
       keywords: "Flying\nWard",
       power: "1",

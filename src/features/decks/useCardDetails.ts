@@ -172,7 +172,12 @@ export function useCardDetails(card?: CardLookup, requireCommanderRules = false)
     detailsByKey,
     details:
       activeDetails && needsCurrentRules
-        ? { ...activeDetails, commanderEligibility: undefined, commanderLegality: undefined }
+        ? {
+            ...activeDetails,
+            commanderEligibility: undefined,
+            commanderLegality: undefined,
+            pauperCommanderLegality: undefined,
+          }
         : activeDetails,
     detailsError: activeFailure?.message,
     detailsRetryAfterMs: activeFailure?.retryAfterMs,

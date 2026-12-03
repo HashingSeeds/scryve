@@ -73,7 +73,7 @@ export default {
     chooseCardInDeck: "이 덱에 이미 있는 카드를 선택하세요.",
     ineligible: "이 카드는 커맨더가 될 수 없습니다.",
     eligibilityUnchecked: "이 카드의 커맨더 자격을 확인하지 않았습니다.",
-    banned: "이 카드는 커맨더 포맷에서 금지되어 있습니다.",
+    banned: "이 카드는 {{format}}에서 금지되었습니다.",
     legalityUnconfirmed: "이 카드의 커맨더 포맷 사용 가능 여부가 확인되지 않았습니다.",
     chooseColor: "이 커맨더의 색을 선택하세요.",
     pairUnchecked: "현재 커맨더의 카드 정보를 불러오기 전에는 이 조합을 확인할 수 없습니다.",
@@ -285,7 +285,7 @@ export default {
     quantityIn: "{{section}} {{quantity}}장",
     eligibilityUnverified: "커맨더 자격을 아직 확인하지 않았습니다.",
     ineligible: "이 카드는 단독으로 커맨더가 될 수 없습니다.",
-    notLegal: "이 카드는 커맨더 포맷에서 사용할 수 없습니다.",
+    notLegal: "이 카드는 {{format}}에서 사용할 수 없습니다.",
   },
   cardSymbols: {
     power: "공격력",

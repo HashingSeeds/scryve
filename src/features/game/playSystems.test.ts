@@ -1,10 +1,12 @@
 import {
+  cardFilterOptionLabel,
   counterHeading,
   counterLabel,
   defaultStartingLife,
   lifePresets,
   localizedDeckSections,
   PLAY_SYSTEM_IDS,
+  playCommanderLethal,
   playFormatOptions,
   storedPlaySystem,
   supportsCommanderDamage,
@@ -26,6 +28,17 @@ describe("play system defaults", () => {
     expect(defaultStartingLife("mtg", "commander", 4)).toBe(40)
     expect(supportsCommanderDamage("mtg", "brawl")).toBe(false)
     expect(supportsCommanderDamage("mtg", "commander")).toBe(true)
+  })
+
+  it("starts Pauper Commander at 30 life with 16 commander damage and localizes rarity filter options", () => {
+    expect(defaultStartingLife("mtg", "paupercommander")).toBe(30)
+    expect(supportsCommanderDamage("mtg", "paupercommander")).toBe(true)
+    expect(playCommanderLethal("mtg", "paupercommander")).toBe(16)
+    expect(lifePresets("mtg", "paupercommander")).toEqual([20, 30, 40])
+    expect(cardFilterOptionLabel("mtg", "rarity", "common")).toBe("Common")
+    expect(cardFilterOptionLabel("mtg", "rarity", "uncommon")).toBe("Uncommon")
+    expect(cardFilterOptionLabel("mtg", "rarity", "rare")).toBe("Rare")
+    expect(cardFilterOptionLabel("mtg", "rarity", "mythic")).toBe("Mythic")
   })
 
   it("reads a saved game's system as Magic only when it predates systems", () => {

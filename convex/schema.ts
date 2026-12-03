@@ -746,6 +746,7 @@ export default defineSchema({
       v.union(v.literal("eligible"), v.literal("ineligible"), v.literal("color-choice")),
     ),
     commanderLegality: v.optional(v.string()),
+    pauperCommanderLegality: v.optional(v.string()),
     colorIdentity: v.optional(v.string()),
     scryfallId: v.string(),
     oracleId: v.string(),

@@ -729,6 +729,7 @@ export function GuestDeckDetailScreen({
           detailsError={detailsError}
           detailsRetryAfterMs={detailsRetryAfterMs}
           onRetryDetails={retryDetails}
+          format={rules.format}
           visible={focus.visible}
           onClose={() => setFocusedKey(undefined)}
           onDismissed={() => {
