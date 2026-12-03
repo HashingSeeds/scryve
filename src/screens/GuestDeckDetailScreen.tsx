@@ -29,6 +29,7 @@ import {
   type LocalDeckDraft as GuestDraft,
 } from "@/features/decks/deckDraftStore"
 import { DeckPlay } from "@/features/decks/DeckPlay"
+import { DeckVersionCompareSheet } from "@/features/decks/DeckVersionCompareSheet"
 import { type DeckVersionRename, DeckVersionsDialogs } from "@/features/decks/DeckVersionsDialogs"
 import { DeckView, type DeckMode } from "@/features/decks/DeckView"
 import {
@@ -159,6 +160,7 @@ export function GuestDeckDetailScreen({
     | "sideboard"
     | "addToCollection"
     | "versions"
+    | "compareVersions"
     | "newVersion"
     | "renameVersion"
     | "deleteVersion"
@@ -517,6 +519,7 @@ export function GuestDeckDetailScreen({
                 )
               }
             }}
+            onCompareVersions={versions.length >= 2 ? () => setSheet("compareVersions") : undefined}
             match={
               sideboard && {
                 pool: sideboard.pool,
@@ -685,6 +688,7 @@ export function GuestDeckDetailScreen({
         onManage={
           dirty || syncing || syncingElsewhere ? undefined : () => setSheet("renameVersion")
         }
+        onCompare={versions.length >= 2 ? () => setSheet("compareVersions") : undefined}
         onRename={renameVersion}
         onDelete={versions.length > 1 ? () => setSheet("deleteVersion") : undefined}
         onConfirmDelete={deleteVersion}
@@ -693,6 +697,24 @@ export function GuestDeckDetailScreen({
           setError(undefined)
         }}
       />
+      {sheets.shown === "compareVersions" ? (
+        <DeckVersionCompareSheet
+          visible={sheets.visible}
+          onClose={() => setSheet(undefined)}
+          onDismissed={sheets.onDismissed}
+          game={game}
+          format={savedDeck.format}
+          versions={versions.map((version) => ({
+            id: String(version.number),
+            versionNumber: version.number,
+            label: versionTitle({ ...version, versionNumber: version.number }, latestNumber),
+            cardQuantity: cardQuantity(version.cards),
+          }))}
+          activeId={String(activeNumber)}
+          getCachedCards={(id) => versions.find((v) => String(v.number) === id)?.cards}
+          loadCards={async (id) => versions.find((v) => String(v.number) === id)?.cards}
+        />
+      ) : null}
       {sheets.shown === "settings" ? (
         <DeckSettingsDialog
           visible={sheets.visible}

@@ -635,6 +635,23 @@ describe("versions", () => {
     ).toBeNull()
   })
 
+  test("compares two versions from Play or the Versions sheet", () => {
+    mockCurrent = versioned(2)
+    const view = renderScreen()
+    fireEvent.press(view.getByTestId("play-compare-versions"))
+    const sheet = view.getByTestId("deck-version-compare-sheet")
+    expect(within(sheet).getByTestId("version-compare-added-total")).toHaveTextContent("+2 added")
+    expect(within(sheet).getByTestId("version-compare-cut-total")).toHaveTextContent("\u22124 cut")
+    expect(within(sheet).getByText("Sol Ring")).toBeTruthy()
+    expect(within(sheet).getByText("Lightning Bolt")).toBeTruthy()
+    fireEvent.press(view.getByTestId("close-version-compare"))
+
+    fireEvent.press(view.getByTestId("deck-mode-build"))
+    fireEvent.press(view.getByTestId("deck-version-button"))
+    fireEvent.press(view.getByTestId("compare-versions-button"))
+    expect(view.getByTestId("deck-version-compare-sheet")).toBeTruthy()
+  })
+
   test("sync explains when the deck has more versions than the account keeps", () => {
     mockCurrent = versioned(3)
     const view = renderSignedIn()

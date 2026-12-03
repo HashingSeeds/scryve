@@ -26,6 +26,7 @@ export interface DeckVersionDialogProps {
   busy?: boolean
   error?: string
   onSubmit: (draft: DeckVersionDraft) => void
+  onCompare?: () => void
   onDelete?: () => void
   visible: boolean
   onClose: () => void
@@ -42,6 +43,7 @@ export function DeckVersionDialog({
   busy,
   error,
   onSubmit,
+  onCompare,
   onDelete,
   visible,
   onClose,
@@ -117,6 +119,14 @@ export function DeckVersionDialog({
           disabled={busy || !name.trim()}
           onPress={() => onSubmit({ name, note, copyCards })}
         />
+        {onCompare ? (
+          <Button
+            testID="version-details-compare-button"
+            tx="decks:versionCompare.open"
+            disabled={busy}
+            onPress={onCompare}
+          />
+        ) : null}
         {onDelete ? (
           <Button
             testID="delete-version-button"

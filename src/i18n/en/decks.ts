@@ -270,6 +270,43 @@ const decks = {
     emptyDetail: "Build this version from scratch",
     delete: "Delete version",
   },
+  // Compares two saved versions of the same deck: cards added/cut, mana curve, lands, ramp, and price deltas.
+  versionCompare: {
+    open: "Compare versions",
+    title: "Compare versions",
+    // Label above the starting (base) version picker.
+    from: "From",
+    // Label above the target version picker being compared against From.
+    to: "To",
+    // Accessibility label for the button that swaps the From and To versions.
+    swap: "Swap versions",
+    sameVersion: "Pick two different versions to compare.",
+    unavailable: "One or both versions are not on this device. Reconnect to compare them.",
+    loadFailed: "Could not load these versions. Try again.",
+    noCardChanges: "No card changes between these versions.",
+    // Summary chip for cards added in the target version, e.g. "+4 added".
+    summaryAdded: "{{count, signed}} added",
+    // Summary chip for cards removed from the base version, e.g. "−4 cut".
+    summaryCut: "{{count, signed}} cut",
+    // Section heading over cards added in the target version.
+    added: "Added",
+    // Section heading over cards removed from the base version.
+    cut: "Cut",
+    // Section heading over metric deltas (cards, price, curve, lands, ramp).
+    overview: "Changes",
+    cards: "Cards",
+    averageMana: "Average mana value",
+    price: "Est. price",
+    // Shown under price comparison when some cards in the deck have no catalog price.
+    unpriced_one: "Excludes {{count}} unpriced card.",
+    unpriced_other: "Excludes {{count}} unpriced cards.",
+    // Shows a metric moving from one version's value to another's, e.g. "36 → 38".
+    // ar: Use a left-pointing arrow for right-to-left reading: "{{from}} ← {{to}}".
+    fromTo: "{{from}} → {{to}}",
+    loadingAnalysis: "Loading card stats…",
+    // Shown instead of the metric deltas when some card details never loaded, so the numbers would be wrong.
+    detailsMissing: "Card details are missing, so stats are not compared.",
+  },
   loading: {
     cards: "Cards",
   },

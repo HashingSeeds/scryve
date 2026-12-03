@@ -49,9 +49,11 @@ import { DeckPlay } from "@/features/decks/DeckPlay"
 import { isDeckSyncEnabled, useDeckSync } from "@/features/decks/decksSync"
 import { useDeckMetadataWrites } from "@/features/decks/decksSyncWrites"
 import { allRecord } from "@/features/decks/deckStatLines"
-import { useDeckVersionWrites } from "@/features/decks/decksVersionWrites"
+import { newestPendingCardWrite, useDeckVersionWrites } from "@/features/decks/decksVersionWrites"
+import { DeckVersionCompareSheet } from "@/features/decks/DeckVersionCompareSheet"
 import {
   cachedCardIdentity,
+  isProvisionalVersionId,
   useDeckVersionCache,
   type DeckVersionRef,
   type KnownCardEntry,
@@ -61,7 +63,9 @@ import { DeckModeTabs, DeckView, type DeckMode } from "@/features/decks/DeckView
 import { useLocalDeckSync } from "@/features/decks/localDeckSync"
 import { useMatchSideboard } from "@/features/decks/matchSideboard"
 import {
+  deckCardsFromRows,
   isDeckKnownDeleted,
+  mergedPrintings,
   resolveDeckView,
   serverVersionId,
 } from "@/features/decks/resolveDeckView"
@@ -98,6 +102,7 @@ type DeckDialog =
   | "none"
   | "newVersion"
   | "versions"
+  | "compareVersions"
   | "renameVersion"
   | "deleteVersion"
   | "actions"
@@ -116,6 +121,7 @@ const SHEET_DIALOGS: ReadonlySet<DeckDialog> = new Set([
   "settings",
   "newVersion",
   "versions",
+  "compareVersions",
   "renameVersion",
 ])
 const isSheetDialog = (dialog: DeckDialog) => SHEET_DIALOGS.has(dialog)
@@ -772,6 +778,74 @@ function DeckDetailContent({
     setSelectedVersionId(versionId)
   }
 
+  const readVersionCacheCards = versionCache.readCards
+  const recordVersionCacheCards = versionCache.record
+  const pendingVersionWrites = versionWrites.pending
+  const mappedVersion = versionWrites.mappedVersion
+  const mappedVersionId = versionWrites.mappedVersionId
+
+  const getCachedCompareCards = useCallback(
+    (versionId: string): readonly DeckCard[] | undefined => {
+      if (versionId === activeVersionId && !cardsUnavailable) return displayCards
+      const pending = newestPendingCardWrite(
+        pendingVersionWrites.filter((write) => write.deckId === deckId),
+        versionId,
+        mappedVersion,
+      )
+      if (pending) return mergedPrintings(pending.cards as DeckCard[])
+      const resolvedId = serverVersionId(versionId as DeckVersionRef, mappedVersionId) ?? versionId
+      if (offline || isProvisionalVersionId(resolvedId)) {
+        const cached = readVersionCacheCards(resolvedId)
+        return cached ? deckCardsFromRows(cached) : undefined
+      }
+      return undefined
+    },
+    [
+      activeVersionId,
+      cardsUnavailable,
+      deckId,
+      displayCards,
+      mappedVersion,
+      mappedVersionId,
+      offline,
+      pendingVersionWrites,
+      readVersionCacheCards,
+    ],
+  )
+
+  const loadCompareCards = useCallback(
+    async (versionId: string): Promise<readonly DeckCard[] | undefined> => {
+      const immediate = getCachedCompareCards(versionId)
+      if (immediate !== undefined) return immediate
+      const resolvedId = serverVersionId(versionId as DeckVersionRef, mappedVersionId) ?? versionId
+      if (isProvisionalVersionId(resolvedId) || offline || !client) {
+        const cached = readVersionCacheCards(resolvedId)
+        return cached ? deckCardsFromRows(cached) : undefined
+      }
+      try {
+        const read = await client.query(api.decks.readVersion, {
+          deckId: deckId as Id<"decks">,
+          versionId: resolvedId as Id<"deckVersions">,
+        })
+        recordVersionCacheCards(resolvedId, read.version.revision, read.cards)
+        return deckCardsFromRows(read.cards)
+      } catch (cause) {
+        const cached = readVersionCacheCards(resolvedId)
+        if (cached) return deckCardsFromRows(cached)
+        throw cause
+      }
+    },
+    [
+      client,
+      deckId,
+      getCachedCompareCards,
+      mappedVersionId,
+      offline,
+      readVersionCacheCards,
+      recordVersionCacheCards,
+    ],
+  )
+
   function startNewVersion() {
     setError(undefined)
     if (!view.canAddVersion) {
@@ -1127,6 +1201,9 @@ function DeckDetailContent({
             bringingId={bringingId}
             bringDisabled={!detail || busy || knownDeleted}
             onBring={bringVersion}
+            onCompareVersions={
+              view.versionRows.length >= 2 ? () => setDialog("compareVersions") : undefined
+            }
             tracked={tracksResults(deck.game)}
             deckKey={statsDeckKey}
             ready={access?.ready ?? true}
@@ -1597,11 +1674,31 @@ function DeckDetailContent({
               }
             : undefined
         }
+        onCompare={view.versionRows.length >= 2 ? () => setDialog("compareVersions") : undefined}
         onRename={submitRenameVersion}
         onDelete={view.canDeleteVersion ? startDeleteVersion : undefined}
         onConfirmDelete={confirmDeleteVersion}
         onClose={() => setDialog("none")}
       />
+
+      {dialogs.shown === "compareVersions" ? (
+        <DeckVersionCompareSheet
+          visible={dialogs.visible}
+          onClose={() => setDialog("none")}
+          onDismissed={dialogs.onDismissed}
+          game={deck.game}
+          format={deck.format}
+          versions={view.versionRows.map((row) => ({
+            id: row._id,
+            versionNumber: row.versionNumber,
+            label: versionTitle(row, latestVersionNumber),
+            cardQuantity: row.cardQuantity,
+          }))}
+          activeId={activeVersionId}
+          getCachedCards={getCachedCompareCards}
+          loadCards={loadCompareCards}
+        />
+      ) : null}
 
       {dialogs.shown === "moveDeck" ? (
         <DialogCard
