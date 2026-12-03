@@ -39,9 +39,26 @@ export function Sheet({
   const keyboard = useKeyboardState((state) => (state.isVisible ? state.height : 0))
   const fit = size === "fit"
   const [contentHeight, setContentHeight] = useState(0)
-  const fitted = sheetDetents(fit ? contentHeight : undefined, height)
+  const [tall, setTall] = useState(false)
+  const [sheetExpanded, setSheetExpanded] = useState(expanded)
+  useEffect(() => {
+    setSheetExpanded(expanded)
+  }, [expanded])
+  useEffect(() => {
+    if (!visible) {
+      setTall(false)
+      setContentHeight(0)
+      setSheetExpanded(expanded)
+    }
+  }, [visible, expanded])
+  const fitted = sheetDetents(fit ? (tall ? height : contentHeight) : undefined, height)
   const detents: PresentationDetent[] =
     onExpandedChange && !fitted.includes("large") ? [...fitted, "large"] : fitted
+  const isExpanded = onExpandedChange ? expanded : sheetExpanded
+  const atMedium = (!fit || tall) && detents.includes("medium") && !isExpanded
+  const fullMaxHeight = height - top - Math.max(bottom, keyboard) - FIT_TOP_GAP
+  // why: at the medium detent, SwiftUI clips the bottom of a full-height hosted view, hiding pinned footers until dragged up.
+  const mediumMaxHeight = Math.floor(height / 2) - bottom
   const onScreen = useRef(false)
   const visibleNow = useRef(visible)
   visibleNow.current = visible
@@ -88,10 +105,12 @@ export function Sheet({
             }),
             presentationDragIndicator("visible"),
             presentationDetents(detents, {
-              selection: expanded ? "large" : detents[0],
-              onSelectionChange: onExpandedChange
-                ? (detent) => onExpandedChange(detent === "large")
-                : undefined,
+              selection: isExpanded ? "large" : detents[0],
+              onSelectionChange: (detent) => {
+                const next = detent === "large"
+                setSheetExpanded(next)
+                onExpandedChange?.(next)
+              },
             }),
             presentationBackground(theme.colors.surface),
             interactiveDismissDisabled(!dismissible),
@@ -101,14 +120,22 @@ export function Sheet({
             {/* why: sheet content renders outside the app's root view, so its gestures need their own root. */}
             <GestureHandlerRootView
               testID={testID}
-              onLayout={fit ? (e) => setContentHeight(e.nativeEvent.layout.height) : undefined}
+              onLayout={
+                fit
+                  ? (e) => {
+                      const measured = e.nativeEvent.layout.height
+                      if (measured > height / 2) setTall(true)
+                      else if (!tall) setContentHeight(measured)
+                    }
+                  : undefined
+              }
               style={[
                 $appDirection,
                 themed(edgeToEdge ? $edgeToEdge : $padded),
                 fit
-                  ? { maxHeight: height - top - Math.max(bottom, keyboard) - FIT_TOP_GAP }
-                  : // why: SwiftUI gives the hosted view no height, so without the large detent's own height its content runs past the bottom and the last row is cut off.
-                    { height: height - top - bottom },
+                  ? { maxHeight: atMedium ? mediumMaxHeight : fullMaxHeight }
+                  : // why: SwiftUI gives the hosted view no height, so without the detent's own height its content runs past the bottom and the last row is cut off.
+                    { height: atMedium ? mediumMaxHeight : height - top - bottom },
               ]}
             >
               {children}
