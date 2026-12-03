@@ -431,7 +431,6 @@ describe("local SQLite card database", () => {
     )
     resetLocalCardDbConnection()
 
-    // why: legacy outbox edits cannot prove which account made them, so they land in the signed-out collection for an explicit decision instead of pushing to that account.
     expect(localCardDb.listCollectionEntries({ ownerScope: scopeA })).toEqual([])
     expect(localCardDb.listCollectionEntries({ ownerScope: scopeB })).toEqual([])
     expect(
@@ -460,7 +459,6 @@ describe("local SQLite card database", () => {
         uploaded: true,
       },
     )
-    // why: outbox-edited rows stay promptable, so the migrated suppression covers only untouched rows.
     const migratedKeys = new Set(
       JSON.parse(localCardDb.getKv("scryve.collectionSync.v1.claimMigrated") ?? "[]") as string[],
     )
@@ -718,6 +716,82 @@ describe("local SQLite card database", () => {
     expect(migratedKeys.has("binder:binder-reordered")).toBe(false)
     expect(migratedKeys.has("collectionEntry:entry-different")).toBe(true)
     expect(migratedKeys.has("binder:binder-different")).toBe(true)
+  })
+
+  it("rolls the upgrade back and keeps the outbox when a replay write fails", () => {
+    const scopeA = "https%3A%2F%2Fexample.convex.cloud.user_d"
+    const raw = openDatabaseSync("scryve-cards.db")
+    raw.execSync(`
+      DROP TABLE IF EXISTS binders;
+      DROP TABLE IF EXISTS collection_entries;
+      CREATE TABLE binders (
+        id TEXT PRIMARY KEY NOT NULL,
+        kind TEXT NOT NULL,
+        name TEXT NOT NULL,
+        game TEXT,
+        default_set_code TEXT,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        archived_at INTEGER
+      );
+      CREATE TABLE collection_entries (
+        id TEXT PRIMARY KEY NOT NULL,
+        game TEXT NOT NULL,
+        card_id TEXT NOT NULL,
+        printing_id TEXT NOT NULL,
+        name TEXT NOT NULL,
+        set_code TEXT NOT NULL,
+        collector_number TEXT NOT NULL,
+        finish TEXT NOT NULL,
+        condition TEXT NOT NULL,
+        language TEXT NOT NULL,
+        edition TEXT,
+        quantity INTEGER NOT NULL,
+        binder_id TEXT,
+        acquired_cents INTEGER,
+        notes TEXT,
+        image_url TEXT,
+        small_image_url TEXT,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        deleted_at INTEGER
+      );
+      PRAGMA user_version = 3;
+    `)
+    raw.runSync("INSERT OR REPLACE INTO kv_entries (key, value, updated_at) VALUES (?, ?, ?)", [
+      `scryve.collectionSync.v1.state.${scopeA}`,
+      JSON.stringify({ cursor: 1, uploaded: true }),
+      1,
+    ])
+    const badRecord = JSON.parse(
+      JSON.stringify({
+        type: "collectionEntry",
+        ...solRing,
+        id: "entry-bad",
+        quantity: { bad: true },
+      }),
+    )
+    raw.runSync("INSERT OR REPLACE INTO kv_entries (key, value, updated_at) VALUES (?, ?, ?)", [
+      `scryve.collectionSync.v1.outbox.${scopeA}/collectionEntry:entry-bad`,
+      JSON.stringify(badRecord),
+      1,
+    ])
+    resetLocalCardDbConnection()
+    // why: the migration runs lazily on the first access after the connection reset.
+    expect(() => localCardDb.getKv("scryve.test")).toThrow()
+
+    const reopened = openDatabaseSync("scryve-cards.db")
+    expect(reopened.getFirstSync<{ user_version: number }>("PRAGMA user_version")).toMatchObject({
+      user_version: 3,
+    })
+    expect(
+      reopened.getFirstSync<{ value: string }>("SELECT value FROM kv_entries WHERE key = ?", [
+        `scryve.collectionSync.v1.outbox.${scopeA}/collectionEntry:entry-bad`,
+      ]),
+    ).not.toBeUndefined()
+    resetLocalCardDbConnection()
+    // why: the poisoned upgrade state would fail every later migration on this mock database.
+    jest.requireMock("expo-sqlite").__resetMockDatabases()
   })
 
   it("keeps post-sync v3 rows out of legacy auto-claim when active sync was cleared by a free account", () => {

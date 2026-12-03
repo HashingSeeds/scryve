@@ -60,7 +60,6 @@ export function claimLegacyIntoLocal(): void {
   }
 }
 
-/** why: adopts only records the player decided about at the version they saw; kept or migrated rows stay in the signed-out collection, and a row changed since the offer is left for a fresh decision. */
 export function adoptLocalCollection(
   scope: string,
   offered: readonly SyncRecord[],
@@ -455,7 +454,6 @@ function findSameCopy(
         (entry.edition ?? "") === (copy.edition ?? "") &&
         (entry.acquiredCents ?? null) === (copy.acquiredCents ?? null) &&
         (entry.notes ?? "") === (copy.notes ?? "") &&
-        // why: the signature lookup scans storage, so only attribute-matching stacks pay for it.
         claimRestrictionOf(entry.id) === restricted,
     )
 }
