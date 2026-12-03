@@ -151,11 +151,19 @@ export function claimRestrictionOf(id: string): string | undefined {
   return parts.length === 0 ? undefined : parts.sort().join("\n")
 }
 
-/** why: on web another tab can rewrite a row between the offer and the move; a decision or adopt must follow the version it saw. */
-export function localRecordMatches(record: SyncRecord): boolean {
-  const current = unclaimedLocalRecords(LOCAL_COLLECTION_SCOPE).find(
-    (candidate) => syncKey(candidate) === syncKey(record),
+/** why: callers checking many records build the map once instead of rescanning the signed-out collection per record. */
+export function localRecordVersions(): Map<string, SyncRecord> {
+  return new Map(
+    unclaimedLocalRecords(LOCAL_COLLECTION_SCOPE).map((record) => [syncKey(record), record]),
   )
+}
+
+/** why: on web another tab can rewrite a row between the offer and the move; a decision or adopt must follow the version it saw. */
+export function localRecordMatches(
+  record: SyncRecord,
+  versions?: Map<string, SyncRecord>,
+): boolean {
+  const current = (versions ?? localRecordVersions()).get(syncKey(record))
   return current !== undefined && JSON.stringify(current) === JSON.stringify(record)
 }
 

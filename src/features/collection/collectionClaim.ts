@@ -4,6 +4,7 @@ import {
   addDeclinedSyncKeys,
   enqueueSyncRecords,
   localRecordMatches,
+  localRecordVersions,
   readSyncState,
   syncKey,
   unclaimedLocalRecords,
@@ -99,7 +100,8 @@ export function decideCollectionClaim(claim: CollectionClaim, decision: ClaimDec
     return
   }
   // why: a stack another tab changed since the offer needs its own decision, so only offered-and-unchanged records follow the decision.
-  const applicable = claim.records.filter((record) => localRecordMatches(record))
+  const versions = localRecordVersions()
+  const applicable = claim.records.filter((record) => localRecordMatches(record, versions))
   if (decision === "keep") {
     addDeclinedSyncKeys(claim.scope, applicable.map(syncKey))
     if (!readSyncState(claim.scope)) writeSyncState(claim.scope, { cursor: 0, uploaded: false })

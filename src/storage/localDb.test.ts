@@ -401,6 +401,18 @@ describe("local SQLite card database", () => {
       JSON.stringify({ type: "collectionEntry", ...solRing, id: "entry-a-offline", quantity: 3 }),
       1,
     ])
+    // why: an outbox edit to a row the table already holds must win the replay and stay promptable.
+    raw.runSync("INSERT OR REPLACE INTO kv_entries (key, value, updated_at) VALUES (?, ?, ?)", [
+      `scryve.collectionSync.v1.outbox.${scopeA}/collectionEntry:entry-a`,
+      JSON.stringify({
+        type: "collectionEntry",
+        ...solRing,
+        id: "entry-a",
+        quantity: 9,
+        updatedAt: 9,
+      }),
+      1,
+    ])
     raw.runSync("INSERT OR REPLACE INTO kv_entries (key, value, updated_at) VALUES (?, ?, ?)", [
       `scryve.collectionSync.v1.outbox.${scopeB}/collectionEntry:entry-b-offline`,
       JSON.stringify({ type: "collectionEntry", ...solRing, id: "entry-b-offline", quantity: 5 }),
@@ -453,8 +465,14 @@ describe("local SQLite card database", () => {
     const migratedKeys = new Set(
       JSON.parse(localCardDb.getKv("scryve.collectionSync.v1.claimMigrated") ?? "[]") as string[],
     )
-    expect(migratedKeys.has("collectionEntry:entry-a")).toBe(true)
+    expect(migratedKeys.has("collectionEntry:entry-a")).toBe(false)
+    expect(migratedKeys.has("collectionEntry:entry-kept")).toBe(true)
     expect(migratedKeys.has("collectionEntry:entry-a-offline")).toBe(false)
+    expect(
+      localCardDb
+        .listCollectionEntries({ ownerScope: LOCAL_COLLECTION_SCOPE, includeDeleted: true })
+        .find(({ id }) => id === "entry-a"),
+    ).toMatchObject({ quantity: 9 })
   })
 
   it("reconciles binder tombstones across legacy outboxes by timestamp", () => {

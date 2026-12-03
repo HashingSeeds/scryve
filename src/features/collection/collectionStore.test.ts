@@ -1,9 +1,17 @@
+import { act } from "@testing-library/react-native"
+
 import { localCardDb } from "@/storage/localDb"
 
+import {
+  currentCollectionClaim,
+  decideCollectionClaim,
+  offerCollectionClaim,
+} from "./collectionClaim"
 import {
   addDeclinedSyncKeys,
   addMigratedSyncKeys,
   claimRestrictionOf,
+  pendingSyncRecords,
   readMigratedSyncKeys,
 } from "./collectionOutbox"
 import {
@@ -228,5 +236,31 @@ describe("collectionStore", () => {
     expect(stacks).toHaveLength(2)
     expect(claimRestrictionOf(keptByA.id)).toBe("scope-a")
     expect(claimRestrictionOf(keptByB.id)).toBe("scope-b")
+  })
+
+  it("keeps the account's newer copy when adoption meets a same-id conflict", () => {
+    setCollectionScope("scope-g")
+    const theirs = addCollectionCard({ ...solRing, quantity: 5, now: 400 })
+    setCollectionScope(LOCAL_COLLECTION_SCOPE)
+    // why: a stale pre-migration copy of the same record must not overwrite the account's newer version or queue stale content.
+    localCardDb.upsertCollectionEntry(
+      { ...theirs, quantity: 1, notes: "old copy", updatedAt: 300 },
+      LOCAL_COLLECTION_SCOPE,
+    )
+    const decided = jest.fn()
+    act(() => {
+      offerCollectionClaim("scope-g", decided)
+    })
+    const claim = currentCollectionClaim()
+    expect(claim).not.toBeUndefined()
+    act(() => {
+      decideCollectionClaim(claim!, "add")
+    })
+
+    setCollectionScope("scope-g")
+    expect(listCollectionEntries({ game: "mtg" })).toMatchObject([{ id: theirs.id, quantity: 5 }])
+    setCollectionScope(LOCAL_COLLECTION_SCOPE)
+    expect(listCollectionEntries({ game: "mtg" })).toEqual([])
+    expect(pendingSyncRecords("scope-g", 10)).toEqual([])
   })
 })

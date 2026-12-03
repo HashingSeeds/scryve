@@ -512,7 +512,7 @@ export default {
     collectionSyncFull: "Collection trop volumineuse pour être synchronisée",
     claim: {
       title: "Ajouter les cartes à ce compte ?",
-      body: "Ces cartes sont déjà sur cet appareil. Les cartes ajoutées rejoignent ce compte et se synchronisent lorsque vous avez Scryve Pro. Les cartes conservées restent uniquement sur cet appareil.",
+      body: "Ces cartes sont déjà sur cet appareil. Les cartes ajoutées rejoignent ce compte sur cet appareil. Les cartes conservées restent uniquement sur cet appareil.",
       add_one: "Ajouter {{count}} carte",
       add_many: "Ajouter {{count}} cartes",
       add_other: "Ajouter {{count}} cartes",

@@ -507,7 +507,7 @@ export default {
     collectionSyncFull: "Colección demasiado grande para sincronizar",
     claim: {
       title: "¿Agregar cartas a esta cuenta?",
-      body: "Estas cartas ya están en este dispositivo. Las que agregues se unirán a esta cuenta y se sincronizarán cuando tengas Scryve Pro. Las que mantengas se quedarán solo en este dispositivo.",
+      body: "Estas cartas ya están en este dispositivo. Las cartas añadidas se unen a esta cuenta en este dispositivo. Las cartas conservadas se quedan solo en este dispositivo.",
       add_one: "Agregar {{count}} carta",
       add_many: "Agregar {{count}} cartas",
       add_other: "Agregar {{count}} cartas",

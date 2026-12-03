@@ -44,11 +44,12 @@ function normalizeBinder(binder: StoredBinder): StoredBinder {
 
 let detailsRevision = 0
 let txDepth = 0
-let txUndo: Map<string, string | undefined> | undefined
+// why: one before-image per successful mutation, in order, so a rollback can unwind each step under a quota instead of jumping straight to a key's oldest value.
+let txUndo: { key: string; previous: string | undefined }[] | undefined
 
 function recordUndo(key: string) {
-  if (txUndo && !txUndo.has(key)) {
-    txUndo.set(key, storage.getString(key))
+  if (txUndo) {
+    txUndo.push({ key, previous: storage.getString(key) })
   }
 }
 
@@ -335,18 +336,18 @@ export const localCardDb: LocalCardDb = {
   transaction(run) {
     const isOuter = txDepth === 0
     if (isOuter) {
-      txUndo = new Map()
+      txUndo = []
     }
     txDepth += 1
     try {
       run()
     } catch (error) {
       if (isOuter && txUndo) {
-        for (const [key, previous] of [...txUndo].reverse()) {
+        for (const { key, previous } of [...txUndo].reverse()) {
           if (previous === undefined) storage.remove(key)
           else storage.set(key, previous)
         }
-        if (txUndo.has(DETAILS_MAP_KEY)) detailsRevision += 1
+        if (txUndo.some(({ key }) => key === DETAILS_MAP_KEY)) detailsRevision += 1
       }
       throw error
     } finally {

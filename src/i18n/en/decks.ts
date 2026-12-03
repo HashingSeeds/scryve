@@ -601,8 +601,8 @@ const decks = {
     // Asked per account while undecided signed-out cards exist, including new ones added later; free accounts adopt them locally.
     claim: {
       title: "Add cards to this account?",
-      // Added cards join this account; they sync to Scryve's servers only with Scryve Pro. Kept cards never join any account; cards added later are still asked about.
-      body: "These cards are already on this device. Added cards join this account and sync when you have Scryve Pro. Kept cards stay on this device only.",
+      // Added cards join this account on this device; whether they reach Scryve's servers depends on the plan and platform, so the copy promises only the local move. Kept cards never join any account; cards added later are still asked about.
+      body: "These cards are already on this device. Added cards join this account on this device. Kept cards stay on this device only.",
       add_one: "Add {{count}} card",
       add_other: "Add {{count}} cards",
       keep: "Keep on device",
