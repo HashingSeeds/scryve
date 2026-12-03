@@ -3994,6 +3994,11 @@ describe("finished game recap", () => {
         .unique()
       for (const ref of [
         {
+          scryfallId: "tymna-no-type",
+          oracleId: "tymna-oracle",
+          name: "Tymna the Weaver",
+        },
+        {
           scryfallId: "tymna-1",
           oracleId: "tymna-oracle",
           name: "Tymna the Weaver",
@@ -4053,7 +4058,7 @@ describe("finished game recap", () => {
         return { deckId, versionId }
       }
       const partner = await makeVersion(hostUser!._id, "partner-deck", [
-        { name: "Tymna the Weaver", scryfallId: "tymna-1" },
+        { name: "Tymna the Weaver", scryfallId: "tymna-no-type" },
         { name: "Kraum, Ludevic's Opus", scryfallId: "kraum-1" },
       ])
       const single = await makeVersion(hostUser!._id, "single-deck", [
