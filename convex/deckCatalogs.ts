@@ -150,7 +150,12 @@ export const list = query({
     const byName = await catalogQuery(ctx, { game, format, query: term })
       .filter((q) => (identity ? q.eq(q.field("identityColors"), identity) : true))
       .take(BROWSE_LIMIT)
-    if (!term || byName.length === BROWSE_LIMIT) return byName
+    if (!term)
+      return [...byName].sort(
+        (left, right) =>
+          (right.publishedAt ?? right.fetchedAt) - (left.publishedAt ?? left.fetchedAt),
+      )
+    if (byName.length === BROWSE_LIMIT) return byName
     const byText = await ctx.db
       .query("deckCatalogs")
       .withSearchIndex("search_text_by_format", (search) =>
