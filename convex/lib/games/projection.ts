@@ -344,6 +344,7 @@ export const lobbyProjection = queryHandler({
               : {}),
             ...(p.editsAnySeat ? { editsAnySeat: true } : {}),
             ...(p.mulligans === undefined ? {} : { mulligans: p.mulligans }),
+            ...(p.partners ? { partners: true } : {}),
             controlledByMe:
               (p.userId === user._id || (p.userId === undefined && isHost)) &&
               (args.deviceId ? p.deviceId === undefined || p.deviceId === args.deviceId : true),

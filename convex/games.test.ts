@@ -3841,4 +3841,93 @@ describe("finished game recap", () => {
       outs: [{ seat: 1, cause: "commanderDamage", from: 0, total: 21 }],
     })
   })
+
+  it("syncs a seat's Partners switch to every player, respects seat ownership, and keeps it for a rematch", async () => {
+    const t = makeConvexTest()
+    const game = await activeGame(t)
+    const stranger = await signedIn(t, "stranger-partners", "Stranger")
+
+    await expect(
+      stranger.mutation(api.games.setSeatPartners, {
+        publicId: game.publicId,
+        seat: 1,
+        partners: true,
+      }),
+    ).rejects.toThrow("Game membership required")
+
+    await expect(
+      game.joiner.mutation(api.games.setSeatPartners, {
+        publicId: game.publicId,
+        seat: 1,
+        partners: true,
+      }),
+    ).rejects.toThrow("Seat-owner permission required")
+
+    await game.joiner.mutation(api.games.setSeatPartners, {
+      publicId: game.publicId,
+      seat: 2,
+      partners: true,
+    })
+    const hostView = await game.host.query(api.games.lobbyProjection, { publicId: game.publicId })
+    expect(hostView.players.map(({ partners }) => !!partners)).toEqual([false, true])
+
+    await game.host.mutation(api.games.finishGame, {
+      publicId: game.publicId,
+      result: { kind: "win", winnerPlayerIds: [game.hostPlayerId] },
+      rematch: {
+        publicId: "rematch-partners-0001",
+        inviteToken: "r".repeat(43),
+        manualCodeCandidates: ["REM234"],
+      },
+    })
+    await expect(
+      game.joiner.mutation(api.games.setSeatPartners, {
+        publicId: game.publicId,
+        seat: 2,
+        partners: false,
+      }),
+    ).rejects.toThrow("Game is not active")
+
+    const rematchView = await game.host.query(api.games.lobbyProjection, {
+      publicId: "rematch-partners-0001",
+    })
+    expect(rematchView.players.map(({ partners }) => !!partners)).toEqual([false, true])
+
+    await game.joiner.mutation(api.games.setSeatPartners, {
+      publicId: "rematch-partners-0001",
+      seat: 2,
+      partners: false,
+    })
+    const cleared = await game.host.query(api.games.lobbyProjection, {
+      publicId: "rematch-partners-0001",
+    })
+    expect(cleared.players[1].partners).toBeUndefined()
+  })
+
+  it("lets any member toggle Partners when anyone may edit seats, and rejects non-commander games", async () => {
+    const t = makeConvexTest()
+    const anySeatGame = await activeGame(t, undefined, { host: true, joiner: true })
+    await anySeatGame.joiner.mutation(api.games.setSeatPartners, {
+      publicId: anySeatGame.publicId,
+      seat: 1,
+      partners: true,
+    })
+    const projection = await anySeatGame.host.query(api.games.lobbyProjection, {
+      publicId: anySeatGame.publicId,
+    })
+    expect(projection.players[0].partners).toBe(true)
+
+    const standard = await activeGame(
+      makeConvexTest(),
+      { system: "mtg", ruleset: "standard", startingLife: 20 },
+      { host: true, joiner: true },
+    )
+    await expect(
+      standard.host.mutation(api.games.setSeatPartners, {
+        publicId: standard.publicId,
+        seat: 1,
+        partners: true,
+      }),
+    ).rejects.toThrow("Partners are only available in non-team commander games")
+  })
 })

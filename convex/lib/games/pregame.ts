@@ -11,9 +11,11 @@ import {
   type PlayerMarkShape,
 } from "../appearance"
 import { requireHost, requireMembership, requireSeatOwner, requireUser } from "../auth"
+import { DEFAULT_DECK_GAME } from "../deckGames"
 import { pinnedDeck } from "../deckKeys"
 import { deckStartingValue } from "../deckStartingValue"
 import { limitGameRate } from "../gameRateLimits"
+import { commanderLethalDamage } from "../gameRules"
 import { gameWriteError } from "../gameWriteErrors"
 import { isMulliganCount, mulliganHandSize } from "../mulligans"
 import { assertDeckLabel, deckLabelValidator } from "../opponentDecks"
@@ -520,6 +522,47 @@ export const labelGuestSeatDeck = mutationHandler({
         ? await assertDeckLabel(ctx, system, args.deckLabel ?? undefined)
         : undefined,
     })
+    await ctx.db.patch(game._id, { updatedAt: Date.now() })
+    return null
+  },
+})
+
+export const setSeatPartners = mutationHandler({
+  args: {
+    publicId: v.string(),
+    seat: v.number(),
+    partners: v.boolean(),
+    deviceId: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    if (args.deviceId) assertDeviceId(args.deviceId)
+    const game = await gameByPublicId(ctx, args.publicId)
+    const { user } = await requireMembership(ctx, game._id)
+    await limitGameRate(ctx, "gameWrite", user._id)
+    if (game.status !== "lobby" && game.status !== "active")
+      throw gameWriteError("game_not_active", "Game is not active")
+    if (
+      commanderLethalDamage(
+        game.system ?? game.game ?? DEFAULT_DECK_GAME,
+        game.format ?? game.ruleset,
+      ) === undefined ||
+      isTeamVariant(game.variant)
+    )
+      throw new ConvexError({
+        code: "partners_not_supported",
+        message: "Partners are only available in non-team commander games",
+      })
+    const player = (await playersForGame(ctx, game._id)).find((seat) => seat.seat === args.seat)
+    if (!player) throw gameWriteError("seat_owner_required", "Seat-owner permission required")
+    const controls =
+      (player.userId === user._id ||
+        (player.userId === undefined && game.hostUserId === user._id)) &&
+      (!args.deviceId || player.deviceId === undefined || player.deviceId === args.deviceId)
+    if (!controls && game.lifeEditing !== "anyone")
+      throw gameWriteError("seat_owner_required", "Seat-owner permission required")
+    const next = args.partners || undefined
+    if (player.partners === next) return null
+    await ctx.db.patch(player._id, { partners: next })
     await ctx.db.patch(game._id, { updatedAt: Date.now() })
     return null
   },

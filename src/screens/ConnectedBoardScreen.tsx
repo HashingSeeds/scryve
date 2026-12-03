@@ -81,6 +81,7 @@ import {
 import { useConnectedGame, type ConnectedGameRuntime } from "@/features/connected/useConnectedGame"
 import { useConnectedPregame, type PregameActions } from "@/features/connected/useConnectedPregame"
 import { useConvexOnline } from "@/features/connected/useConvexOnline"
+import { useSeatCommanders } from "@/features/decks/seatCommander"
 import { isSharedDeckKey } from "@/features/decks/sharedDecks"
 import { CLAIM_CHIP, type DiceSeatChip, type TurnChipState } from "@/features/game/dice"
 import { asPlayerId, matchContextLabel } from "@/features/game/domain"
@@ -319,6 +320,7 @@ type ConnectedBoardReadyProps = {
   partners: boolean
   awayPlayerIds?: readonly string[]
   onRevealRole?: () => Promise<unknown>
+  onSetPartners?: (seat: number, partners: boolean) => void
   onEndMatch?: EndMatch
   roleRevealOnline: boolean
   turns: boolean
@@ -360,6 +362,7 @@ function toBoardSeat(player: ConnectedBoardSeat): BoardSeat {
     name: role ? joinParts([player.displayName, treacheryRoleLabel(role)]) : player.displayName,
     color: player.color,
     ...(shownMarkShape(player) ? { shape: shownMarkShape(player) } : {}),
+    ...(player.partners ? { partners: true } : {}),
     seat: player.seat,
   }
 }
@@ -393,6 +396,7 @@ interface ConnectedBoardRuntimeProps {
   turnedConditions?: boolean
   awayPlayerIds?: readonly string[]
   onRevealRole?: () => Promise<unknown>
+  onSetPartners?: (seat: number, partners: boolean) => void
   onEndMatch?: EndMatch
   roleRevealOnline?: boolean
   pregame?: PregameActions
@@ -406,11 +410,22 @@ function ConvexConnectedBoard(props: ConnectedBoardRuntimeProps) {
   const rollFirst = useMutation(api.games.rollFirstPlayer)
   const chooseFirst = useMutation(api.games.chooseFirstPlayer)
   const keepHand = useMutation(api.games.keepHand)
+  const setPartners = useMutation(api.games.setSeatPartners)
   const online = useConvexOnline()
   const { publicId, onLeave } = props
   const onRevealRole = useCallback(
     () => reveal({ publicId, deviceId: localGameRepository.getDeviceId() }),
     [publicId, reveal],
+  )
+  const onSetPartners = useCallback(
+    (seat: number, next: boolean) =>
+      void setPartners({
+        publicId,
+        seat,
+        partners: next,
+        deviceId: localGameRepository.getDeviceId(),
+      }).catch(() => undefined),
+    [publicId, setPartners],
   )
   const leave = useCallback(async () => {
     if (!online) throw new Error(translate("connected:host.reconnectToExit"))
@@ -436,6 +451,7 @@ function ConvexConnectedBoard(props: ConnectedBoardRuntimeProps) {
       runtime={runtime}
       pregame={pregame}
       onRevealRole={onRevealRole}
+      onSetPartners={onSetPartners}
       onEndMatch={(seats) => endMatch({ publicId, seats })}
       roleRevealOnline={online}
       onLeave={onLeave ? leave : undefined}
@@ -485,6 +501,7 @@ export function ConnectedBoardWithRuntime({
   turnedConditions = true,
   awayPlayerIds,
   onRevealRole,
+  onSetPartners,
   onEndMatch,
   roleRevealOnline = false,
   pregame,
@@ -677,6 +694,7 @@ export function ConnectedBoardWithRuntime({
                 partners={partners}
                 awayPlayerIds={awayPlayerIds}
                 onRevealRole={onRevealRole}
+                onSetPartners={onSetPartners}
                 onEndMatch={onEndMatch}
                 roleRevealOnline={roleRevealOnline}
                 turns={turns}
@@ -740,6 +758,7 @@ const ConnectedBoardReady = memo(function ConnectedBoardReady({
   partners,
   awayPlayerIds = [],
   onRevealRole,
+  onSetPartners,
   onEndMatch,
   roleRevealOnline,
   turns,
@@ -968,25 +987,56 @@ const ConnectedBoardReady = memo(function ConnectedBoardReady({
 
   const canEnd = active && game.isHost && !view.finishing
   const canWatch = cloud && game.isHost && game.status !== "abandoned"
+  const myDeckSeat =
+    commanderDamageEnabled && !teams && partners
+      ? game.players.find((seat) => seat.controlledByMe && seat.deckVersionId)
+      : undefined
+  const myDeckPartners =
+    useSeatCommanders(myDeckSeat ? seatDeck(asPlayerId(myDeckSeat.playerId)) : undefined).length ===
+    2
   const phoneHint = usePhoneHint(publicId, !!invitation && !game.played)
-  // why: mid-game the server keeps names, colors and decks as the lobby left them, so the host's panel only hands seats to phones. An active game serves an invitation only while an imported seat is open, and claimSeat honors the seat in those, so an open seat's QR claims that seat. The host's own seat is the one it publishes with editsAnySeat, and keeps the game-wide QR.
+  // why: mid-game the server keeps names, colors and decks as the lobby left them, so the host's panel only hands seats to phones, and editable seats in commander games add the Partners switch. An active game serves an invitation only while an imported seat is open, and claimSeat honors the seat in those, so an open seat's QR claims that seat. The host's own seat is the one it publishes with editsAnySeat, and keeps the game-wide QR.
   const seatPanelFor = (player: GamePlayer): SeatPanelContent | undefined => {
-    if (!game.isHost) return undefined
     const seat = game.players.find(({ playerId }) => playerId === player.id)
     if (!seat) return undefined
-    if (!seat.controlledByMe) return { phone: { kind: "held", name: seat.displayName } }
-    if (!invitation) return undefined
+    const phone: SeatPanelContent["phone"] = !game.isHost
+      ? undefined
+      : !seat.controlledByMe
+        ? { kind: "held", name: seat.displayName }
+        : invitation
+          ? {
+              kind: "invite",
+              qrPayload: buildInviteQrPayload(
+                invitation.token,
+                invitation.manualCode,
+                seat.editsAnySeat ? undefined : seat.seat,
+              ),
+              manualCode: invitation.manualCode,
+              ...(canWatch ? { onWatch: () => setOverlay("watch") } : {}),
+            }
+          : undefined
+    // why: a deck that names both partners already splits the seat, so the switch would only disagree with it.
+    const partnersRow: SeatPanelContent["partners"] =
+      active &&
+      commanderDamageEnabled &&
+      !teams &&
+      partners &&
+      onSetPartners &&
+      mayWriteFor(player.id) &&
+      !(myDeckPartners && player.id === myDeckSeat?.playerId)
+        ? {
+            value: !!seat.partners,
+            disabled: !roleRevealOnline,
+            onChange: (next) => {
+              onSetPartners(seat.seat, next)
+              return undefined
+            },
+          }
+        : undefined
+    if (!phone && !partnersRow) return undefined
     return {
-      phone: {
-        kind: "invite",
-        qrPayload: buildInviteQrPayload(
-          invitation.token,
-          invitation.manualCode,
-          seat.editsAnySeat ? undefined : seat.seat,
-        ),
-        manualCode: invitation.manualCode,
-        ...(canWatch ? { onWatch: () => setOverlay("watch") } : {}),
-      },
+      ...(partnersRow ? { partners: partnersRow } : {}),
+      ...(phone ? { phone } : {}),
     }
   }
   const openingSeat = game.players.find(({ seat }) => seat === initialSeatPanel)

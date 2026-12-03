@@ -33,6 +33,7 @@ import {
   mockLeave,
   mockRuntimeAbandon,
   mockReportPlayer,
+  mockSetSeatPartners,
   mockSubmitCommanderDamage,
   mockSyncUser,
   mockUseConnectedGame,
@@ -1730,5 +1731,57 @@ describe("ConnectedBoardScreen before play", () => {
     withGame({ eventSequence: 2 })
     screen.rerender(themed(<PregameBoard pregame={pregame} />))
     expect(screen.queryByTestId("dice-seat-2")).toBeNull()
+  })
+
+  it("lets a commander player toggle Partners from their seat sheet, splits marks once synced, and hides the switch when their deck already names both partners", () => {
+    const commanders = jest.spyOn(seatCommander, "useSeatCommanders").mockReturnValue([])
+    try {
+      connectedHarness.runtime = {
+        ...connectedHarness.runtime,
+        projection: {
+          ...connectedHarness.runtime.projection,
+          commanderDamage: { totals: [], pendingClaims: [], eliminatedPlayerIds: [] },
+        },
+      }
+      render(themed(<ConnectedBoardScreen publicId="game-public" />))
+      expect(screen.queryByTestId("seat-name-seat-1")).toBeNull()
+      fireEvent.press(screen.getByTestId("seat-name-seat-2"))
+      fireEvent.press(screen.getByTestId("seat-panel-partners-2"))
+      expect(mockSetSeatPartners).toHaveBeenCalledWith({
+        publicId: "game-public",
+        seat: 1,
+        partners: true,
+        deviceId: expect.any(String),
+      })
+
+      connectedHarness.runtime = {
+        ...connectedHarness.runtime,
+        projection: {
+          ...connectedHarness.runtime.projection,
+          players: connectedHarness.runtime.projection.players.map((player) =>
+            player.seat === 2 ? { ...player, partners: true } : player,
+          ),
+        },
+      }
+      screen.rerender(themed(<ConnectedBoardScreen publicId="game-public" />))
+      fireEvent.press(screen.getByTestId("seat-panel-close-2"))
+      fireEvent.press(screen.getByTestId("life-seat-2--1"))
+      expect(screen.getByTestId("commander-mark-seat-1-partner-name")).toHaveTextContent("Partner")
+
+      commanders.mockReturnValue([{ name: "Tymna" }, { name: "Kraum" }])
+      connectedHarness.runtime = {
+        ...connectedHarness.runtime,
+        projection: {
+          ...connectedHarness.runtime.projection,
+          players: connectedHarness.runtime.projection.players.map((player) =>
+            player.seat === 1 ? { ...player, deckVersionId: "deck-v1" } : player,
+          ),
+        },
+      }
+      screen.rerender(themed(<ConnectedBoardScreen publicId="game-public" />))
+      expect(screen.queryByTestId("seat-name-seat-2")).toBeNull()
+    } finally {
+      commanders.mockRestore()
+    }
   })
 })

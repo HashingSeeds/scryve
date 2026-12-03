@@ -151,6 +151,7 @@ async function startRematch(
       resumable: true,
       joinedAt: now,
       ...(player.editsAnySeat ? { editsAnySeat: true } : {}),
+      ...(player.partners ? { partners: true } : {}),
       ...roles?.[index],
     })
     seatIds.push(seatId)
