@@ -738,26 +738,24 @@ export function ensureCheckoutPricesFresh(
   return pending
 }
 
-const NOOP_SUBSCRIBE = () => () => {}
-
 export function useCatalogSync(game: string, enabled = true) {
   const supported = isScryfallSystem(game)
-  const active = enabled && supported
+  // why: passive callers (StoreCheckoutSheet) still observe refreshes; `enabled` only skips starting the general sync.
   const snapshot = useSyncExternalStore(
-    active ? subscribeCatalog : NOOP_SUBSCRIBE,
-    () => (active ? catalogSnapshot(game) : IDLE_SNAPSHOT),
-    () => (active ? catalogSnapshot(game) : IDLE_SNAPSHOT),
+    subscribeCatalog,
+    () => catalogSnapshot(game),
+    () => catalogSnapshot(game),
   )
 
   useEffect(() => {
-    if (!active) return
+    if (!enabled || !supported) return
     ensureCatalogSynced(game).catch(() => {})
-  }, [active, game])
+  }, [enabled, game, supported])
 
   return {
     supported,
-    syncing: active && snapshot.syncing,
-    printingsSyncing: active && snapshot.printingsSyncing,
-    version: active ? snapshot.version : 0,
+    syncing: supported && snapshot.syncing,
+    printingsSyncing: supported && snapshot.printingsSyncing,
+    version: snapshot.version,
   }
 }
