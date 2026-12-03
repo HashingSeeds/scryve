@@ -205,11 +205,13 @@ function seatCardTint(color: string, won: boolean, isDark: boolean) {
 }
 
 function seatCardTextColor(color: string, isDark: boolean) {
-  if (!isDark || !/^#[0-9a-fA-F]{6}$/.test(color)) return color
-  const lift = (channel: number) => Math.round(channel + (255 - channel) * 0.45)
-  const r = lift(parseInt(color.slice(1, 3), 16))
-  const g = lift(parseInt(color.slice(3, 5), 16))
-  const b = lift(parseInt(color.slice(5, 7), 16))
+  if (!/^#[0-9a-fA-F]{6}$/.test(color)) return color
+  const shift = isDark
+    ? (channel: number) => Math.round(channel + (255 - channel) * 0.45)
+    : (channel: number) => Math.round(channel * 0.72)
+  const r = shift(parseInt(color.slice(1, 3), 16))
+  const g = shift(parseInt(color.slice(3, 5), 16))
+  const b = shift(parseInt(color.slice(5, 7), 16))
   return `#${[r, g, b].map((c) => c.toString(16).padStart(2, "0")).join("")}`
 }
 

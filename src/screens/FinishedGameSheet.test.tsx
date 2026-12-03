@@ -61,7 +61,7 @@ it("keeps the measured first row of seat cards in view when landscape leaves no 
   expect(scroll.maxHeight).toBe(112)
 })
 
-function renderCards(count: number) {
+function renderCards(count: number, theme: "dark" | "light" = "dark") {
   const palette = ["#C9552D", "#41476E", "#39755C", "#B45309", "#6D4C7D"]
   const created = createLocalGame({
     players: Array.from({ length: count }, (_, i) => ({
@@ -76,7 +76,7 @@ function renderCards(count: number) {
     result: { kind: "win" as const, winnerPlayerIds: [created.players[0].id] },
   }
   const view = render(
-    <ThemeProvider initialContext="dark">
+    <ThemeProvider initialContext={theme}>
       <FinishedGameSheet
         visible
         game={game}
@@ -105,8 +105,8 @@ it.each([
   expect(view.getAllByTestId("finished-game-seat-row")).toHaveLength(expectedRows)
 })
 
-it("tints the winner card stronger and lifts dark-mode seat text for contrast", () => {
-  const { view, game } = renderCards(2)
+it("tints the winner card stronger and adjusts seat text for dark and light contrast", () => {
+  const { view, game } = renderCards(2, "dark")
   const winnerCard = StyleSheet.flatten(
     view.getByTestId(`finished-game-seat-${game.players[0].id}`).props.style,
   )
@@ -116,6 +116,9 @@ it("tints the winner card stronger and lifts dark-mode seat text for contrast", 
   expect(winnerCard.backgroundColor).toBe("#C9552D57")
   expect(otherCard.backgroundColor).toBe("#41476E24")
   expect(StyleSheet.flatten(view.getByText("Player 2").props.style).color).toBe("#979aaf")
+
+  const light = renderCards(2, "light")
+  expect(StyleSheet.flatten(light.view.getByText("Player 1").props.style).color).toBe("#913d20")
 })
 
 it("wraps to 2 columns at large accessibility text sizes", () => {
