@@ -1647,7 +1647,8 @@ describe("per-card prices and owned badges in card search", () => {
       )
 
       jest.useFakeTimers()
-      fireEvent.changeText(view.getByTestId("card-search-input"), "sol")
+      const input = view.getByTestId("card-search-input")
+      fireEvent.changeText(input, "so")
       await act(async () => jest.advanceTimersByTime(400))
 
       expect(view.getAllByText("$2.50")).toHaveLength(2)
@@ -1657,12 +1658,19 @@ describe("per-card prices and owned badges in card search", () => {
       expect(view.getByText("$34.99")).toBeTruthy()
       expect(perRowSpy).not.toHaveBeenCalled()
 
-      const callsAfterSearch = batchSpy.mock.calls.length
+      expect(batchSpy.mock.calls).toEqual([
+        ["mtg", ["sol-cmm"]],
+        ["mtg", ["sol-cmm", "bolt-fdn", "rift-cmm"]],
+      ])
       fireEvent.press(view.getByLabelText("Add Cyclonic Rift to deck"))
-      expect(batchSpy).toHaveBeenCalledTimes(callsAfterSearch)
+      expect(batchSpy).toHaveBeenCalledTimes(2)
 
-      fireEvent.changeText(view.getByTestId("card-search-input"), "cyc")
-      expect(batchSpy).toHaveBeenCalledTimes(callsAfterSearch)
+      fireEvent.changeText(input, "sol")
+      expect(view.getAllByText("$2.50")).toHaveLength(2)
+      expect(batchSpy).toHaveBeenCalledTimes(2)
+
+      fireEvent.changeText(input, "cyc")
+      expect(batchSpy).toHaveBeenCalledTimes(2)
 
       fireEvent.press(view.getByTestId("card-view-button"))
       expect(view.getByLabelText("Show Lightning Bolt, $1.50, 3 owned")).toBeTruthy()

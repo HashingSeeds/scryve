@@ -99,7 +99,7 @@ describe("cardRowMeta", () => {
     }
   })
 
-  it("falls back to foil prices, leaves unpriced printings blank without per-card reads, and includes name-keyed copies", () => {
+  it("falls back to foil when nonfoil is zero, leaves unpriced printings blank, and counts name-keyed copies", () => {
     catalogDb.replacePrintings(
       "mtg",
       [
@@ -111,7 +111,7 @@ describe("cardRowMeta", () => {
           nameNormalized: "foil commander",
           setCode: "tdc",
           collectorNumber: "5",
-          finishes: ["foil"],
+          finishes: ["nonfoil", "foil"],
         },
         {
           game: "mtg",
@@ -127,6 +127,15 @@ describe("cardRowMeta", () => {
       "v1",
     )
     catalogDb.replacePrices("mtg", [
+      {
+        game: "mtg",
+        printingId: "foil-only",
+        finish: "nonfoil",
+        source: "tcgplayer",
+        currency: "USD",
+        retailCents: 0,
+        updatedAt: "2026-11-24T00:00:00Z",
+      },
       {
         game: "mtg",
         printingId: "foil-only",

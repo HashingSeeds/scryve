@@ -23,13 +23,15 @@ export interface DeckCardRowMeta extends CardRowMeta {
   needed: number
 }
 
+const PRICE_FINISHES = ["nonfoil", "foil", "etched"]
+
 function retailPriceCents(rows: readonly CatalogPrice[] | undefined): number | undefined {
   if (!rows || rows.length === 0) return undefined
-  const cents =
-    summarizePrintingPrices(rows, "nonfoil", "NM").retailCents ??
-    summarizePrintingPrices(rows, "foil", "NM").retailCents ??
-    summarizePrintingPrices(rows, "etched", "NM").retailCents
-  return cents !== undefined && cents > 0 ? cents : undefined
+  for (const finish of PRICE_FINISHES) {
+    const cents = summarizePrintingPrices(rows, finish, "NM").retailCents
+    if (cents !== undefined && cents > 0) return cents
+  }
+  return undefined
 }
 
 function resolveBatchPrices(

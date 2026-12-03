@@ -1290,12 +1290,12 @@ export function CardSearch({
   const headerCards = useMemo(() => {
     if (!showCardMeta) return undefined
     const targets: CardMetaTarget[] = [
-      ...(inDeckMatches ?? []),
+      ...(deckCards ?? []),
       ...(eligibleCommanders ?? []),
       ...(cachedCandidates?.map((entry) => entry.card) ?? []),
     ]
     return targets.length > 0 ? targets : undefined
-  }, [cachedCandidates, eligibleCommanders, inDeckMatches, showCardMeta])
+  }, [cachedCandidates, deckCards, eligibleCommanders, showCardMeta])
 
   const deckMeta = useMemo(() => {
     void collectionRevision
