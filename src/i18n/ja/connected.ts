@@ -399,6 +399,12 @@ export default {
       playerOption: "{{name}}、{{life}}",
       winnerOption: "{{name}}、{{life}}、勝者",
     },
+    gameSheet: {
+      onlyHost: "ホストのみがゲーム設定を変更できます。",
+      nearbyLocked: "近くのゲームでは、設定はロビーで指定されます。",
+      reconnectToChange: "ゲーム設定を変更する前に再接続してください。",
+      updateFailed: "ゲーム設定を更新できませんでした。",
+    },
   },
   lobby: {
     outdatedApps_other:

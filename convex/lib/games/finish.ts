@@ -3,17 +3,25 @@ import { ConvexError, v, type Infer } from "convex/values"
 import { internal } from "../../_generated/api"
 import type { Doc, Id } from "../../_generated/dataModel"
 import type { MutationCtx } from "../../_generated/server"
-import { isProMarkShape } from "../appearance"
+import { isProMarkShape, PLAYER_COLOR_CHOICES, resolveAppearance } from "../appearance"
 import { requireHost, requireUser } from "../auth"
 import { pinnedDeck } from "../deckKeys"
 import { deckStartingValue } from "../deckStartingValue"
 import { mutationHandler } from "./handlers"
-import { gameSetupOf, insertGame } from "./setup"
+import {
+  activeSetupValidator,
+  gameSetupOf,
+  hasPreplayPatch,
+  insertGame,
+  resolveActiveSetup,
+  teamGroupsForSeats,
+} from "./setup"
 import {
   continueHostedMatch,
   endHostedMatch,
   hostedMatchIsFull,
   openHostedMatch,
+  settleHostedMatch,
 } from "../../matches"
 import { gameWriteError } from "../gameWriteErrors"
 import { isBlockedBetween } from "../moderation"
@@ -26,16 +34,18 @@ import {
   UNTOUCHED_REMATCH_LIFETIME_MS,
 } from "../policy"
 import { attachesDecks } from "../systems"
-import { modeGameFields, startModes } from "../tableModes"
+import { ARCHENEMY_LIFE, modeGameFields, startModes } from "../tableModes"
 import { isTeamVariant } from "../teamVariants"
 import { pairedTeams } from "../twoHeadedGiant"
 import {
   MAX_PLAYERS_PER_GAME_READ,
   NO_SEAT_DECK,
   allocateInvite,
+  appearanceOf,
   assertDeviceId,
   assertOperationId,
   assertPublicId,
+  connectedMarkShapes,
   deckSelectionIsPlayable,
   gameByPublicId,
   gameDeckRules,
@@ -44,6 +54,7 @@ import {
   playersForGame,
   proMarkFor,
   rolesFor,
+  seatLabelFor,
   sharedSeatKey,
   terminalizeGame,
   totalEventCount,
@@ -60,6 +71,7 @@ const rematchRequest = v.object({
   publicId: v.string(),
   inviteToken: v.string(),
   manualCodeCandidates: v.array(v.string()),
+  setup: v.optional(activeSetupValidator),
 })
 
 async function startRematch(
@@ -72,9 +84,13 @@ async function startRematch(
   assertPublicId(request.publicId)
   assertInviteToken(request.inviteToken)
   assertManualCodeCandidates(request.manualCodeCandidates)
-  const players = await playersForGame(ctx, finished._id)
+  const players = (await playersForGame(ctx, finished._id)).sort((a, b) => a.seat - b.seat)
   if (players.some((player) => player.deletedAt !== undefined)) return null
-  if (await hostedMatchIsFull(ctx, finished)) return null
+  if (
+    !(request.setup && hasPreplayPatch(request.setup)) &&
+    (await hostedMatchIsFull(ctx, finished))
+  )
+    return null
   const userIds = [...new Set(players.flatMap((player) => player.userId ?? []))]
   for (const [index, userId] of userIds.entries()) {
     for (const otherUserId of userIds.slice(index + 1)) {
@@ -95,16 +111,33 @@ async function startRematch(
       .unique()
   )
     throw new Error("Game identifier collision; retry")
+  const resolved = request.setup
+    ? await resolveActiveSetup(ctx, finished, players, request.setup)
+    : { setup: gameSetupOf(finished), playerCount: players.length, hasPreplayChanges: false }
+  const { setup, playerCount, teams: requestedTeams, hasPreplayChanges } = resolved
+  if (!hasPreplayChanges && request.setup?.matchBestOf !== undefined && finished.matchId) {
+    const activeMatch = await ctx.db.get(finished.matchId)
+    if (
+      activeMatch?.source === "connected" &&
+      activeMatch.status === "active" &&
+      (request.setup.matchBestOf ?? undefined) !== activeMatch.bestOf
+    )
+      throw new ConvexError({
+        code: "invalid_match_override",
+        message: "Update match length on the active game before rematching",
+      })
+  }
+  const keptPlayers = players.filter((player) => player.seat <= playerCount)
   const now = Date.now()
   const gameId = await insertGame(
     ctx,
-    { ...gameSetupOf(finished), lifeEditing: lifeEditingFor(players).lifeEditing },
+    { ...setup, lifeEditing: lifeEditingFor(keptPlayers).lifeEditing },
     {
       publicId: request.publicId,
       hostUserId,
       mode: "connected",
       status: "active",
-      playerCount: players.length,
+      playerCount,
       rematchOfGameId: finished._id,
       createdAt: now,
       startedAt: now,
@@ -113,22 +146,27 @@ async function startRematch(
     },
   )
   const game = (await ctx.db.get(gameId))!
-  const roles = rolesFor(game, players.length)
+  const roles = rolesFor(game, playerCount)
   const decks = attachesDecks(gameDeckRules(game)[0])
+  const systemOrFormatChanged =
+    setup.system !== finished.system ||
+    setup.format !== finished.format ||
+    setup.ruleset !== finished.ruleset
   const seatIds: Id<"gamePlayers">[] = []
-  for (const [index, player] of players
-    .sort((left, right) => left.seat - right.seat)
+  const newPlayers: Doc<"gamePlayers">[] = []
+  for (const [index, player] of keptPlayers
     .map((seat) => (decks ? seat : { ...seat, ...NO_SEAT_DECK }))
     .entries()) {
     const deckVersionId =
       player.deckVersionId && (await deckSelectionIsPlayable(ctx, player.deckVersionId, game))
         ? player.deckVersionId
         : undefined
+    const keepShared = decks && !systemOrFormatChanged && sharedSeatKey(player) !== undefined
     const deckLife = isTeamVariant(game.variant)
       ? undefined
       : ((deckVersionId
           ? await deckStartingValue(ctx, deckVersionId, ...gameDeckRules(game))
-          : undefined) ?? player.startingLife)
+          : undefined) ?? (keepShared ? player.startingLife : undefined))
     const seatId = await ctx.db.insert("gamePlayers", {
       gameId,
       seat: player.seat,
@@ -138,15 +176,15 @@ async function startRematch(
       ...(player.avatarUrl ? { avatarUrl: player.avatarUrl } : {}),
       ...(player.usernameAtJoin ? { usernameAtJoin: player.usernameAtJoin } : {}),
       ...(deckVersionId ? { deckVersionId, ...(await pinnedDeck(ctx, deckVersionId)) } : {}),
-      ...(sharedSeatKey(player)
-        ? { deckKey: player.deckKey, deckFingerprint: player.deckFingerprint }
+      ...(keepShared ? { deckKey: player.deckKey, deckFingerprint: player.deckFingerprint } : {}),
+      ...(player.deckLabel && decks && !systemOrFormatChanged
+        ? { deckLabel: player.deckLabel }
         : {}),
-      ...(player.deckLabel ? { deckLabel: player.deckLabel } : {}),
       color: player.color,
       ...(player.shape ? { shape: player.shape } : {}),
       ...(await rematchProMark(ctx, player)),
       ...(deckLife === undefined ? {} : { startingLife: deckLife }),
-      currentLife: deckLife ?? finished.startingLife,
+      currentLife: deckLife ?? setup.startingLife,
       eventCount: 0,
       resumable: true,
       joinedAt: now,
@@ -154,41 +192,85 @@ async function startRematch(
       ...roles?.[index],
     })
     seatIds.push(seatId)
-    if (finished.firstPlayerMode && player.seat === loserSeat)
+    newPlayers.push((await ctx.db.get(seatId))!)
+    if (!hasPreplayChanges && setup.firstPlayerMode && player.seat === loserSeat)
       await ctx.db.patch(gameId, { firstChooser: { playerId: seatId, reason: "loss" } })
   }
-  if (finished.modeSetup) {
-    const archenemySeat = players.find(
-      (player) => player._id === finished.modes?.archenemy?.playerId,
-    )?.seat
+  if (playerCount > keptPlayers.length) {
+    const shapes = connectedMarkShapes(playerCount)
+    const taken = newPlayers.map(appearanceOf)
+    for (let seat = keptPlayers.length + 1; seat <= playerCount; seat += 1) {
+      const preferred = {
+        color: PLAYER_COLOR_CHOICES[(seat - 1) % PLAYER_COLOR_CHOICES.length],
+      }
+      const appearance = resolveAppearance({ preferred, taken, seat, shapes })
+      taken.push(appearance)
+      const seatId = await ctx.db.insert("gamePlayers", {
+        gameId,
+        seat,
+        displayName: seatLabelFor({ seat }),
+        color: appearance.color,
+        shape: appearance.shape,
+        currentLife: setup.startingLife,
+        eventCount: 0,
+        resumable: true,
+        joinedAt: now,
+        ...roles?.[seat - 1],
+      })
+      seatIds.push(seatId)
+      newPlayers.push((await ctx.db.get(seatId))!)
+    }
+  }
+  if (setup.modeSetup) {
+    const archenemySeat = !hasPreplayChanges
+      ? players.find((player) => player._id === finished.modes?.archenemy?.playerId)?.seat
+      : undefined
     const started = startModes(
-      finished.modeSetup.archenemy && archenemySeat !== undefined
+      setup.modeSetup.archenemy && archenemySeat !== undefined
         ? {
-            ...finished.modeSetup,
-            archenemy: { ...finished.modeSetup.archenemy, seat: archenemySeat },
+            ...setup.modeSetup,
+            archenemy: { ...setup.modeSetup.archenemy, seat: archenemySeat },
           }
-        : finished.modeSetup,
+        : setup.modeSetup,
       seatIds,
     )
     await ctx.db.patch(gameId, {
       ...modeGameFields(started, now, `archenemy_${request.publicId}`),
     })
+    if (started.archenemyId)
+      await ctx.db.patch(started.archenemyId as Id<"gamePlayers">, {
+        currentLife: ARCHENEMY_LIFE,
+        startingLife: ARCHENEMY_LIFE,
+      })
   }
   if (isTeamVariant(game.variant)) {
-    // why: a connected local game can team seats that are not neighbors, and a rematch keeps the same teammates.
-    const nextIdOf = new Map<string, Id<"gamePlayers">>(
-      [...players]
-        .sort((left, right) => left.seat - right.seat)
-        .map((player, index) => [player._id, seatIds[index]]),
-    )
-    const kept = finished.turnGroups?.map((group) => group.flatMap((id) => nextIdOf.get(id) ?? []))
-    await ctx.db.patch(gameId, {
-      turnGroups: kept && kept.flat().length === seatIds.length ? kept : pairedTeams(seatIds),
-    })
+    let groups: Id<"gamePlayers">[][]
+    if (requestedTeams) {
+      groups = teamGroupsForSeats(seatIds, requestedTeams)
+    } else if (!hasPreplayChanges) {
+      // why: a connected local game can team seats that are not neighbors, and a rematch keeps the same teammates.
+      const nextIdOf = new Map<string, Id<"gamePlayers">>(
+        keptPlayers.map((player, index) => [player._id, seatIds[index]]),
+      )
+      const kept = finished.turnGroups?.map((group) =>
+        group.flatMap((id) => nextIdOf.get(id) ?? []),
+      )
+      groups = kept && kept.flat().length === seatIds.length ? kept : pairedTeams(seatIds)
+    } else {
+      groups = pairedTeams(seatIds)
+    }
+    await ctx.db.patch(gameId, { turnGroups: groups })
+    for (const group of groups) {
+      const lead = newPlayers.find((player) => player._id === group[0])
+      if (lead) {
+        for (const memberId of group.slice(1)) await ctx.db.patch(memberId, { color: lead.color })
+      }
+    }
   }
-  if (finished.matchBestOf && !(await continueHostedMatch(ctx, finished, game)))
-    await openHostedMatch(ctx, game, players, finished.matchBestOf)
-  if (players.some((player) => player.userId === undefined)) {
+  if (hasPreplayChanges) await settleHostedMatch(ctx, finished)
+  if (setup.matchBestOf && (hasPreplayChanges || !(await continueHostedMatch(ctx, finished, game))))
+    await openHostedMatch(ctx, game, newPlayers, setup.matchBestOf)
+  if (newPlayers.some((player) => player.userId === undefined)) {
     const manualCode = await allocateInvite(ctx, request.inviteToken, request.manualCodeCandidates)
     const invitationId = await ctx.db.insert("invitations", {
       gameId,
@@ -435,7 +517,7 @@ export const leaveMyGame = mutationHandler({
 })
 
 export const abandonGame = mutationHandler({
-  args: { publicId: v.string() },
+  args: { publicId: v.string(), rematch: v.optional(rematchRequest) },
   handler: async (ctx, args) => {
     const game = await gameByPublicId(ctx, args.publicId)
     const user = await requireHost(ctx, game)
@@ -444,8 +526,16 @@ export const abandonGame = mutationHandler({
         code: "game_ended",
         message: "Only a lobby or active game can be abandoned",
       })
+    const wasActive = game.status === "active"
     const summary = await terminalizeGame(ctx, game, "abandoned", "host_abandoned", user._id)
-    return { publicId: game.publicId, summaryId: summary._id, abandonedAt: summary.finishedAt }
+    const rematchPublicId =
+      wasActive && args.rematch ? await startRematch(ctx, game, user._id, args.rematch) : null
+    return {
+      publicId: game.publicId,
+      summaryId: summary._id,
+      abandonedAt: summary.finishedAt,
+      ...(rematchPublicId ? { rematchPublicId } : {}),
+    }
   },
 })
 

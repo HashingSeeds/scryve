@@ -35,6 +35,7 @@ import {
   mockReportPlayer,
   mockSubmitCommanderDamage,
   mockSyncUser,
+  mockUpdateGameSetup,
   mockUseConnectedGame,
   resetConnectedHarness,
   themed,
@@ -1269,6 +1270,8 @@ describe("ConnectedBoardScreen", () => {
     render(themed(<ConnectedBoardScreen publicId="game-public" />))
     openConnectedPlayers()
     fireEvent.press(screen.getByTestId("role-from-players-button"))
+    const fadingSheet = screen.UNSAFE_getAllByType(Modal).find((modal) => modal.props.onDismiss)
+    act(() => fadingSheet?.props.onDismiss())
 
     expect(screen.getByTestId("treachery-role").props.children).toBe("Assassin")
     fireEvent.press(screen.getByTestId("reveal-role-button"))
@@ -1282,31 +1285,129 @@ describe("ConnectedBoardScreen", () => {
     )
   })
 
-  it("hands out the invite from the players dialog only while one is on offer", () => {
+  it("shows guests a read-only setup summary with host-only note and no invite button", () => {
     render(themed(<ConnectedBoardScreen publicId="game-public" />))
     openConnectedPlayers()
+    expect(screen.getByTestId("connected-game-sheet")).toBeTruthy()
+    expect(screen.getByTestId("connected-game-setup-summary")).toBeTruthy()
+    expect(screen.getByTestId("connected-game-host-only-note")).toHaveTextContent(
+      "Only the host can change game setup.",
+    )
     expect(screen.queryByTestId("invite-from-players-button")).toBeNull()
-    fireEvent.press(screen.getByText("Close"))
+    expect(screen.queryByTestId("turns-choice-chess")).toBeNull()
+    expect(screen.getByTestId("report-player-seat-2")).toBeTruthy()
+  })
 
+  it("lets a host edit setup in-place before play and hides empty moderation when solo-hosting", async () => {
     connectedHarness.runtime = {
       ...connectedHarness.runtime,
       projection: {
         ...connectedHarness.runtime.projection,
+        isHost: true,
+        playerCount: 4,
+        startingLife: 40,
         invitation: { token: "t".repeat(43), manualCode: "AB12CD", expiresAt: Date.now() + 60_000 },
+        players: [
+          {
+            playerId: "player-1",
+            seat: 1,
+            displayName: "Ada",
+            color: "#7C3AED",
+            currentLife: 40,
+            pendingDelta: 0,
+            controlledByMe: true,
+          },
+          {
+            playerId: "player-2",
+            seat: 2,
+            displayName: "Sam",
+            color: "#2563EB",
+            currentLife: 40,
+            pendingDelta: 0,
+            controlledByMe: true,
+          },
+          {
+            playerId: "player-3",
+            seat: 3,
+            displayName: "Jordan",
+            color: "#16A34A",
+            currentLife: 40,
+            pendingDelta: 0,
+            controlledByMe: true,
+          },
+          {
+            playerId: "player-4",
+            seat: 4,
+            displayName: "Alex",
+            color: "#D97706",
+            currentLife: 40,
+            pendingDelta: 0,
+            controlledByMe: true,
+          },
+        ],
       },
     }
-    screen.rerender(themed(<ConnectedBoardScreen publicId="game-public" />))
-    openConnectedMenu()
-    expect(screen.getByTestId("end-game-button")).toBeTruthy()
-    fireEvent.press(screen.getByTestId("game-menu-backdrop"))
+    render(themed(<ConnectedBoardScreen publicId="game-public" />))
     openConnectedPlayers()
-    fireEvent.press(screen.getByTestId("invite-from-players-button"))
-    expect(screen.queryByTestId("invite-dialog")).toBeNull()
-    const fadingActions = screen.UNSAFE_getAllByType(Modal).find((modal) => modal.props.onDismiss)
-    act(() => fadingActions?.props.onDismiss())
-    expect(screen.getByTestId("invite-dialog")).toBeTruthy()
-    expect(screen.getByTestId("invite-qr").props.children).toBe("scryve://join/AB12CD")
-    expect(screen.getByText("Scan to join or enter code AB12CD.")).toBeTruthy()
+
+    expect(screen.getByTestId("connected-game-sheet")).toBeTruthy()
+    expect(screen.queryByTestId("invite-from-players-button")).toBeNull()
+    expect(screen.queryByText("No other players in this game.")).toBeNull()
+    expect(screen.queryByTestId("game-sheet-next-game")).toBeNull()
+    expect(screen.getByTestId("watch-from-players-button")).toBeTruthy()
+
+    fireEvent.press(screen.getByTestId("starting-counter-30"))
+    await waitFor(() =>
+      expect(mockUpdateGameSetup).toHaveBeenCalledWith({
+        publicId: "game-public",
+        setup: expect.objectContaining({ startingLife: 30, playerCount: 4 }),
+      }),
+    )
+  })
+
+  it("asks to finish/discard when a host changes next-game setup mid-game, while upgrading match live", async () => {
+    connectedHarness.runtime = {
+      ...connectedHarness.runtime,
+      projection: {
+        ...connectedHarness.runtime.projection,
+        isHost: true,
+        eventSequence: 3,
+        match: {
+          bestOf: 3,
+          gameNumber: 2,
+          seats: [
+            { seat: 1, gamesWon: 1, gamesDrawn: 0 },
+            { seat: 2, gamesWon: 0, gamesDrawn: 0 },
+          ],
+        },
+      },
+    }
+    render(themed(<ConnectedBoardScreen publicId="game-public" />))
+    openConnectedPlayers()
+
+    expect(screen.getAllByTestId("game-sheet-next-game").length).toBeGreaterThan(1)
+    expect(screen.getByTestId("match-mode-off").props.accessibilityState.disabled).toBe(true)
+    expect(screen.getByTestId("match-best-of-1").props.accessibilityState.disabled).toBe(true)
+    expect(screen.getByTestId("match-best-of-5").props.accessibilityState.disabled).toBe(false)
+
+    fireEvent.press(screen.getByTestId("match-best-of-5"))
+    await waitFor(() =>
+      expect(mockUpdateGameSetup).toHaveBeenCalledWith({
+        publicId: "game-public",
+        setup: { matchBestOf: 5 },
+      }),
+    )
+
+    fireEvent.press(screen.getByTestId("starting-counter-30"))
+    const fadingSheet = screen.UNSAFE_getAllByType(Modal).find((modal) => modal.props.onDismiss)
+    act(() => fadingSheet?.props.onDismiss())
+    expect(screen.getByTestId("connected-finish-confirmation")).toBeTruthy()
+    fireEvent.press(screen.getByTestId("confirm-connected-finish-button"))
+    await waitFor(() =>
+      expect(mockRuntimeAbandon).toHaveBeenCalledWith(
+        expect.objectContaining({ startingLife: 30 }),
+      ),
+    )
   })
 
   it("reveals the invite on arrival when asked, so a fresh publish can hand out the code", () => {

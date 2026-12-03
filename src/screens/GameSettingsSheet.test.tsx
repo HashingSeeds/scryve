@@ -877,5 +877,36 @@ describe("Game settings sheet", () => {
       expect(rematch?.players).toHaveLength(2)
       refuse.mockRestore()
     })
+
+    it("upgrades a match in-place mid-game and disables downgrades past games played", () => {
+      const repository = new LocalGameRepository(new MemoryStorage())
+      const { view, played } = playing(repository)
+      openSheet(view)
+
+      fireEvent.press(view.getByTestId("match-mode-on"))
+      expect(view.queryByTestId("end-game-dialog")).toBeNull()
+      expect(repository.loadActiveGame()).toMatchObject({
+        id: played.id,
+        match: { bestOf: 3, gameNumber: 1 },
+      })
+
+      fireEvent.press(view.getByTestId("match-best-of-5"))
+      expect(repository.loadActiveGame()).toMatchObject({
+        id: played.id,
+        match: { bestOf: 5, gameNumber: 1 },
+      })
+
+      const game4: LocalGame = {
+        ...repository.loadActiveGame()!,
+        match: { id: "m-4", bestOf: 5, gameNumber: 4, wins: [2, 1], draws: 0 },
+      }
+      repository.saveActiveGame(game4)
+      const view4 = renderBoard(game4, repository)
+      openSheet(view4)
+      expect(view4.getByTestId("match-mode-off").props.accessibilityState.disabled).toBe(true)
+      expect(view4.getByTestId("match-best-of-1").props.accessibilityState.disabled).toBe(true)
+      expect(view4.getByTestId("match-best-of-3").props.accessibilityState.disabled).toBe(true)
+      expect(view4.getByTestId("match-best-of-5").props.accessibilityState.disabled).toBe(false)
+    })
   })
 })

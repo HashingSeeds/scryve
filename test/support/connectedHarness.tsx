@@ -133,6 +133,7 @@ export const mockLeave = jest.fn(async () => ({ publicId: "game-public", left: t
 export const mockEndMatch = jest.fn(async () => ({ publicId: "game-public" }))
 export const mockAbandon = jest.fn(async () => ({ publicId: "game-public" }))
 export const mockUpdateLobbySettings = jest.fn(async () => undefined)
+export const mockUpdateGameSetup = jest.fn(async () => ({ publicId: "game-public" }))
 export const mockSetAppearance = jest.fn(async () => ({ color: "#41476E", shape: "square" }))
 export const mockSelectDeck = jest.fn(async () => undefined)
 export const mockCreateLobby = jest.fn(async () => ({
@@ -265,6 +266,7 @@ export function resetConnectedHarness() {
   mockAbandon.mockReset().mockResolvedValue({ publicId: "game-public" })
   mockEndMatch.mockReset().mockResolvedValue({ publicId: "game-public" })
   mockUpdateLobbySettings.mockReset().mockResolvedValue(undefined)
+  mockUpdateGameSetup.mockReset().mockResolvedValue({ publicId: "game-public" })
   mockSetAppearance.mockReset().mockResolvedValue({ color: "#41476E", shape: "square" })
   mockSelectDeck.mockReset().mockResolvedValue(undefined)
   mockCreateLobby.mockReset().mockResolvedValue({
@@ -331,6 +333,7 @@ export function createConvexReactMock() {
       if (name.includes("endMatch")) return mockEndMatch
       if (name.includes("abandonGame")) return mockAbandon
       if (name.includes("updateLobbySettings")) return mockUpdateLobbySettings
+      if (name.includes("updateGameSetup")) return mockUpdateGameSetup
       if (name.includes("setMyAppearance")) return mockSetAppearance
       if (name.includes("selectForSeat")) return mockSelectDeck
       if (name.includes("createLobby")) return mockCreateLobby
@@ -392,6 +395,7 @@ const connectedApi = {
     endMatch: "games.endMatch",
     abandonGame: "games.abandonGame",
     updateLobbySettings: "games.updateLobbySettings",
+    updateGameSetup: "games.updateGameSetup",
     setMyAppearance: "games.setMyAppearance",
     migrateMyGameMemberships: "games.migrateMyGameMemberships",
     activeConnectedGames: "games.activeConnectedGames",

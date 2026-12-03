@@ -6,6 +6,7 @@ import { openHostedMatch } from "../../matches"
 import {
   appearanceIsTaken,
   isProMarkShape,
+  PLAYER_COLOR_CHOICES,
   resolveAppearance,
   resolvePlayerAppearances,
   type PlayerMarkShape,
@@ -15,14 +16,18 @@ import { pinnedDeck } from "../deckKeys"
 import { deckStartingValue } from "../deckStartingValue"
 import { limitGameRate } from "../gameRateLimits"
 import { gameWriteError } from "../gameWriteErrors"
+import { canSetMatchBestOf } from "../matchResults"
 import { isMulliganCount, mulliganHandSize } from "../mulligans"
 import { assertDeckLabel, deckLabelValidator } from "../opponentDecks"
 import {
   assertAllowedColor,
   assertAllowedShape,
   assertDisplayName,
+  assertInviteToken,
+  assertManualCodeCandidates,
   assertPlayerCount,
   clientSeesSeats,
+  INVITE_LIFETIME_MS,
   MAX_PLAYERS,
   MIN_PLAYERS,
 } from "../policy"
@@ -33,13 +38,21 @@ import { TREACHERY_SEATS_MESSAGE } from "../treachery"
 import { pairedTeams } from "../twoHeadedGiant"
 import { mutationHandler } from "./handlers"
 import {
+  activeSetupValidator,
+  hasGamePlayed,
+  resolveActiveSetup,
+  teamGroupsForSeats,
+} from "./setup"
+import {
   MAX_PLAYERS_PER_GAME_READ,
   NO_SEAT_DECK,
+  allocateInvite,
   appearanceOf,
   assertDeckRequirementSupported,
   assertDeviceId,
   assertVariantSeats,
   connectedMarkShapes,
+  currentUsableInvite,
   deckSelectionIsPlayable,
   gameByPublicId,
   gameDeckRules,
@@ -49,6 +62,7 @@ import {
   playersForGame,
   proMarkFor,
   rolesFor,
+  seatLabelFor,
   sharedSeatKey,
   takenAppearances,
 } from "./shared"
@@ -177,6 +191,251 @@ export const updateLobbySettings = mutationHandler({
       playerCount: args.playerCount ?? game.playerCount,
       deckRequired: attachesDecks(system) && (deckRequired ?? game.deckRequired ?? false),
     }
+  },
+})
+
+export const updateGameSetup = mutationHandler({
+  args: {
+    publicId: v.string(),
+    setup: activeSetupValidator,
+    invite: v.optional(
+      v.object({
+        token: v.string(),
+        manualCodeCandidates: v.array(v.string()),
+      }),
+    ),
+  },
+  handler: async (ctx, args) => {
+    const game = await gameByPublicId(ctx, args.publicId)
+    const host = await requireHost(ctx, game)
+    await limitGameRate(ctx, "gameWrite", host._id)
+    if (game.status !== "active")
+      throw new ConvexError({
+        code: "game_not_active",
+        message: "Only an active game can update setup",
+      })
+    const players = (await playersForGame(ctx, game._id)).sort((a, b) => a.seat - b.seat)
+    const { setup, playerCount, teams, hasPreplayChanges } = await resolveActiveSetup(
+      ctx,
+      game,
+      players,
+      args.setup,
+    )
+    const match = game.matchId ? await ctx.db.get(game.matchId) : null
+    const activeMatch = match?.source === "connected" && match.status === "active" ? match : null
+    if (hasPreplayChanges && (hasGamePlayed(game, players) || (game.matchGameNumber ?? 1) > 1))
+      throw new ConvexError({
+        code: "game_already_started",
+        message: "Setup changes apply next game once play begins",
+      })
+
+    if (args.setup.matchBestOf !== undefined) {
+      const currentMatch = activeMatch
+        ? {
+            bestOf: activeMatch.bestOf,
+            gameNumber: game.matchGameNumber ?? 1,
+            wins: activeMatch.seats.map((seat) => seat.gamesWon ?? 0),
+          }
+        : undefined
+      const targetMatch = args.setup.matchBestOf ?? undefined
+      if (!canSetMatchBestOf(targetMatch, currentMatch))
+        throw new ConvexError({
+          code: "invalid_match_change",
+          message: "Cannot lower the match length past games already played",
+        })
+    }
+
+    const now = Date.now()
+    let currentPlayers = players
+
+    if (hasPreplayChanges) {
+      const shapes = connectedMarkShapes(playerCount)
+      if (playerCount < currentPlayers.length) {
+        for (const player of currentPlayers) {
+          if (player.seat > playerCount) await ctx.db.delete(player._id)
+        }
+        currentPlayers = currentPlayers.filter((player) => player.seat <= playerCount)
+      } else if (playerCount > currentPlayers.length) {
+        const taken = currentPlayers.map(appearanceOf)
+        const added: Doc<"gamePlayers">[] = []
+        for (let seat = currentPlayers.length + 1; seat <= playerCount; seat += 1) {
+          const preferred = {
+            color: PLAYER_COLOR_CHOICES[(seat - 1) % PLAYER_COLOR_CHOICES.length],
+          }
+          const appearance = resolveAppearance({ preferred, taken, seat, shapes })
+          taken.push(appearance)
+          const seatId = await ctx.db.insert("gamePlayers", {
+            gameId: game._id,
+            seat,
+            displayName: seatLabelFor({ seat }),
+            color: appearance.color,
+            shape: appearance.shape,
+            currentLife: setup.startingLife,
+            eventCount: 0,
+            resumable: true,
+            joinedAt: now,
+          })
+          added.push((await ctx.db.get(seatId))!)
+        }
+        currentPlayers = [...currentPlayers, ...added]
+        if (!(await currentUsableInvite(ctx, game, now)) && args.invite) {
+          assertInviteToken(args.invite.token)
+          assertManualCodeCandidates(args.invite.manualCodeCandidates)
+          const manualCode = await allocateInvite(
+            ctx,
+            args.invite.token,
+            args.invite.manualCodeCandidates,
+          )
+          const invitationId = await ctx.db.insert("invitations", {
+            gameId: game._id,
+            token: args.invite.token,
+            manualCode,
+            expiresAt: now + INVITE_LIFETIME_MS,
+            createdAt: now,
+          })
+          await ctx.db.patch(game._id, { currentInvitationId: invitationId })
+        }
+      }
+
+      const seatIds = currentPlayers.map((player) => player._id)
+      const teamGroups = isTeamVariant(setup.variant)
+        ? teamGroupsForSeats(seatIds, teams)
+        : undefined
+      const started = setup.modeSetup ? startModes(setup.modeSetup, seatIds) : undefined
+      const modeFields = started
+        ? modeGameFields(started, now, `setup_modes_${now}`)
+        : { modes: undefined, turnGroups: undefined }
+      const nextTurnGroups = teamGroups ?? modeFields.turnGroups
+      const nextGameSnapshot = { ...game, ...setup, playerCount }
+      const roles = rolesFor(nextGameSnapshot, currentPlayers.length)
+      const decks = attachesDecks(gameDeckRules(nextGameSnapshot)[0])
+      const teamColorByPlayer = new Map<Id<"gamePlayers">, string>()
+      if (teamGroups) {
+        for (const group of teamGroups) {
+          const lead = currentPlayers.find((player) => player._id === group[0])
+          if (lead) {
+            for (const memberId of group) teamColorByPlayer.set(memberId, lead.color)
+          }
+        }
+      }
+      const systemOrFormatChanged =
+        setup.system !== game.system ||
+        setup.format !== game.format ||
+        setup.ruleset !== game.ruleset
+
+      for (const [index, player] of currentPlayers.entries()) {
+        const deckPlayable =
+          decks &&
+          player.deckVersionId !== undefined &&
+          (await deckSelectionIsPlayable(ctx, player.deckVersionId, nextGameSnapshot))
+        const keepSharedDeck =
+          decks && !systemOrFormatChanged && sharedSeatKey(player) !== undefined
+        const deckLife = isTeamVariant(setup.variant)
+          ? undefined
+          : keepSharedDeck
+            ? player.startingLife
+            : deckPlayable && player.deckVersionId
+              ? await deckStartingValue(
+                  ctx,
+                  player.deckVersionId,
+                  ...gameDeckRules(nextGameSnapshot),
+                )
+              : undefined
+        const isArchenemy = started?.archenemyId === player._id
+        const nextLife = isArchenemy ? ARCHENEMY_LIFE : (deckLife ?? setup.startingLife)
+        const nextSeatStarting = isArchenemy ? ARCHENEMY_LIFE : deckLife
+        const teamColor = teamColorByPlayer.get(player._id)
+        await ctx.db.patch(player._id, {
+          ...(teamColor && teamColor !== player.color ? { color: teamColor } : {}),
+          ...(!decks || (!deckPlayable && !keepSharedDeck) ? NO_SEAT_DECK : {}),
+          startingLife: nextSeatStarting,
+          currentLife: nextLife,
+          role: roles?.[index]?.role,
+          roleRevealed: roles?.[index]?.roleRevealed,
+        })
+      }
+
+      const clearedFirst =
+        args.setup.firstPlayerMode === null ||
+        (setup.firstPlayerMode === undefined && args.setup.firstPlayerMode !== undefined)
+      const survivingIds = new Set(seatIds)
+      const firstPlayerGone =
+        game.firstPlayerId !== undefined && !survivingIds.has(game.firstPlayerId)
+      const chooserGone =
+        game.firstChooser !== undefined && !survivingIds.has(game.firstChooser.playerId)
+      const archenemyRemoved = game.modeSetup?.archenemy !== undefined && !started?.archenemyId
+      const archenemyChangedFirst = Boolean(started?.archenemyId) || archenemyRemoved
+      const rollsInvalid =
+        clearedFirst ||
+        archenemyChangedFirst ||
+        (game.firstRolls !== undefined &&
+          Object.keys(game.firstRolls).some((id) => !survivingIds.has(id as Id<"gamePlayers">)))
+      const waitingTurnInvalid =
+        game.turn?.waiting === true &&
+        (clearedFirst ||
+          !survivingIds.has(game.turn.playerId as Id<"gamePlayers">) ||
+          (started?.archenemyId !== undefined && game.turn.playerId !== started.archenemyId) ||
+          archenemyRemoved)
+      const nextTurnPatch = started?.archenemyId
+        ? { turn: modeFields.turn }
+        : waitingTurnInvalid
+          ? { turn: undefined }
+          : {}
+      const nextFirstPlayerPatch = started?.archenemyId
+        ? { firstPlayerId: started.archenemyId as Id<"gamePlayers"> }
+        : clearedFirst || firstPlayerGone || archenemyRemoved
+          ? { firstPlayerId: undefined }
+          : {}
+      await ctx.db.patch(game._id, {
+        ...setup,
+        playerCount,
+        modes: modeFields.modes,
+        turnGroups: nextTurnGroups,
+        ...nextTurnPatch,
+        ...nextFirstPlayerPatch,
+        ...(clearedFirst || chooserGone || archenemyChangedFirst
+          ? { firstChooser: undefined }
+          : {}),
+        ...(rollsInvalid ? { firstRolls: undefined } : {}),
+        updatedAt: now,
+      })
+    }
+
+    const refreshed = (await ctx.db.get(game._id))!
+    if (args.setup.matchBestOf !== undefined) {
+      const targetMatch = args.setup.matchBestOf ?? undefined
+      if (targetMatch === undefined) {
+        if (activeMatch)
+          await ctx.db.patch(activeMatch._id, { status: "abandoned", updatedAt: now })
+        await ctx.db.patch(game._id, {
+          matchBestOf: undefined,
+          matchId: undefined,
+          matchGameNumber: undefined,
+          updatedAt: now,
+        })
+      } else if (activeMatch) {
+        await ctx.db.patch(activeMatch._id, { bestOf: targetMatch, updatedAt: now })
+        await ctx.db.patch(game._id, { matchBestOf: targetMatch, updatedAt: now })
+      } else {
+        await openHostedMatch(ctx, refreshed, currentPlayers, targetMatch)
+      }
+    }
+
+    if (hasPreplayChanges && activeMatch && args.setup.matchBestOf !== null) {
+      const latestPlayers = (await playersForGame(ctx, game._id)).sort((a, b) => a.seat - b.seat)
+      await ctx.db.patch(activeMatch._id, {
+        system: refreshed.system,
+        format: refreshed.format,
+        seats: latestPlayers.map((player) => ({
+          seat: player.seat,
+          displayName: player.displayName,
+          ...(player.userId ? { userId: player.userId } : {}),
+        })),
+        updatedAt: now,
+      })
+    }
+
+    return { publicId: game.publicId }
   },
 })
 

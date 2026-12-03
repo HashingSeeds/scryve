@@ -586,6 +586,22 @@ export async function scoreHostedMatch(
   await ctx.db.patch(match._id, { seats, updatedAt: now })
 }
 
+export async function settleHostedMatch(ctx: MutationCtx, game: HostedGame) {
+  const match = game.matchId ? await ctx.db.get(game.matchId) : null
+  if (match?.source !== "connected" || match.status !== "active") return
+  if (!isScored(match)) {
+    await ctx.db.patch(match._id, { status: "abandoned", updatedAt: Date.now() })
+    return
+  }
+  const wins = match.seats.map((seat) => seat.gamesWon ?? 0)
+  const most = Math.max(...wins)
+  const leaders = wins.filter((count) => count === most).length
+  const outcomes: MatchOutcome[] =
+    leaders === 1 ? wins.map((count) => (count === most ? "win" : "loss")) : wins.map(() => "draw")
+  const last = (await finishedSummaries(ctx, match)).at(-1)
+  await finishHostedMatch(ctx, match, match.seats, outcomes, last)
+}
+
 export async function endHostedMatch(
   ctx: MutationCtx,
   matchId: Id<"matches">,

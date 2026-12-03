@@ -10,7 +10,7 @@ import {
   useState,
 } from "react"
 import type { TextStyle, ViewStyle } from "react-native"
-import { ActivityIndicator, AppState, Platform, ScrollView, Share, View } from "react-native"
+import { ActivityIndicator, AppState, ScrollView, Share, View } from "react-native"
 import { useUser } from "@clerk/expo"
 import { useMutation } from "convex/react"
 
@@ -55,6 +55,7 @@ import {
   ConnectedLogDialog,
   type ConnectedLogFeed,
 } from "@/features/connected/ConnectedLogDialog"
+import { createLobbyIdentifiers } from "@/features/connected/identifiers"
 import { InviteCard } from "@/features/connected/InviteCard"
 import { buildInviteQrPayload, buildInviteUrl } from "@/features/connected/inviteLinks"
 import {
@@ -64,10 +65,7 @@ import {
 } from "@/features/connected/layoutChoice"
 import type { PendingLifeAction } from "@/features/connected/model"
 import { removeResumeEntryEverywhere } from "@/features/connected/persistence"
-import {
-  PlayerActionsDialog,
-  type ReportablePlayer,
-} from "@/features/connected/PlayerActionsDialog"
+import type { ReportablePlayer } from "@/features/connected/PlayerActionsDialog"
 import type { PeerLatency } from "@/features/connected/syncLatency"
 import { SyncStatsOverlay } from "@/features/connected/SyncStatsOverlay"
 import { treacheryRoleLabel, TreacheryRoleDialog } from "@/features/connected/TreacheryRoleDialog"
@@ -115,7 +113,6 @@ import { TurnDialog, useChessMinutes, useTurnsEnabled } from "@/features/game/Tu
 import { PASS_UNDO_MS } from "@/features/game/turnTab"
 import type { CommanderSlot, GamePlayer, PlayerId } from "@/features/game/types"
 import { usePhoneHint } from "@/features/game/usePhoneHint"
-import { NearbyPlayersDialog } from "@/features/lan/NearbyPlayersDialog"
 import { modeChipBeside } from "@/features/modes/modeChipBeside"
 import { modeLogRow } from "@/features/modes/modeLogRow"
 import { ModesDialog } from "@/features/modes/ModesDialog"
@@ -133,9 +130,11 @@ import { useElapsedSince } from "@/utils/useElapsedSince"
 import { usePageBackgroundColor } from "@/utils/usePageBackgroundColor"
 import { useStructurallyStable } from "@/utils/useStructurallyStable"
 
+import { ConnectedGameSettings } from "./ConnectedGameSettingsSheet"
 import { api } from "../../convex/_generated/api"
 import type { Id } from "../../convex/_generated/dataModel"
 import { shownMarkShape } from "../../convex/lib/appearance"
+import type { ActiveSetupPatch } from "../../convex/lib/games/setup"
 import type { SystemId } from "../../convex/lib/systems"
 import { isTeamVariant } from "../../convex/lib/teamVariants"
 import { nextTurnSeat, sharesTurn, turnGroupOf, turnLead } from "../../convex/lib/turns"
@@ -320,6 +319,7 @@ type ConnectedBoardReadyProps = {
   awayPlayerIds?: readonly string[]
   onRevealRole?: () => Promise<unknown>
   onEndMatch?: EndMatch
+  onUpdateSetup?: (patch: ActiveSetupPatch) => Promise<void>
   roleRevealOnline: boolean
   turns: boolean
   logFeed?: ConnectedLogFeed
@@ -394,6 +394,7 @@ interface ConnectedBoardRuntimeProps {
   awayPlayerIds?: readonly string[]
   onRevealRole?: () => Promise<unknown>
   onEndMatch?: EndMatch
+  onUpdateSetup?: (patch: ActiveSetupPatch) => Promise<void>
   roleRevealOnline?: boolean
   pregame?: PregameActions
 }
@@ -403,6 +404,7 @@ function ConvexConnectedBoard(props: ConnectedBoardRuntimeProps) {
   const reveal = useMutation(api.games.revealMyRole)
   const leaveGame = useMutation(api.games.leaveMyGame)
   const endMatch = useMutation(api.games.endMatch)
+  const updateGameSetup = useMutation(api.games.updateGameSetup)
   const rollFirst = useMutation(api.games.rollFirstPlayer)
   const chooseFirst = useMutation(api.games.chooseFirstPlayer)
   const keepHand = useMutation(api.games.keepHand)
@@ -430,6 +432,29 @@ function ConvexConnectedBoard(props: ConnectedBoardRuntimeProps) {
     }),
     [chooseFirst, keepHand, publicId, rollFirst],
   )
+  const currentPlayerCount = runtime.status === "ready" ? runtime.projection.playerCount : 0
+  const onUpdateSetup = useCallback(
+    async (setup: ActiveSetupPatch) => {
+      if (!online) throw new Error(translate("connected:board.gameSheet.reconnectToChange"))
+      const ids =
+        setup.playerCount !== undefined && setup.playerCount > currentPlayerCount
+          ? await createLobbyIdentifiers()
+          : undefined
+      await updateGameSetup({
+        publicId,
+        setup,
+        ...(ids
+          ? {
+              invite: {
+                token: ids.inviteToken,
+                manualCodeCandidates: ids.manualCodeCandidates,
+              },
+            }
+          : {}),
+      })
+    },
+    [currentPlayerCount, online, publicId, updateGameSetup],
+  )
   return (
     <ConnectedBoardWithRuntime
       {...props}
@@ -437,6 +462,7 @@ function ConvexConnectedBoard(props: ConnectedBoardRuntimeProps) {
       pregame={pregame}
       onRevealRole={onRevealRole}
       onEndMatch={(seats) => endMatch({ publicId, seats })}
+      onUpdateSetup={onUpdateSetup}
       roleRevealOnline={online}
       onLeave={onLeave ? leave : undefined}
     />
@@ -486,6 +512,7 @@ export function ConnectedBoardWithRuntime({
   awayPlayerIds,
   onRevealRole,
   onEndMatch,
+  onUpdateSetup,
   roleRevealOnline = false,
   pregame,
   runtime,
@@ -678,6 +705,7 @@ export function ConnectedBoardWithRuntime({
                 awayPlayerIds={awayPlayerIds}
                 onRevealRole={onRevealRole}
                 onEndMatch={onEndMatch}
+                onUpdateSetup={onUpdateSetup}
                 roleRevealOnline={roleRevealOnline}
                 turns={turns}
                 logFeed={logFeed}
@@ -693,27 +721,13 @@ export function ConnectedBoardWithRuntime({
 }
 
 type BoardOverlay =
-  | "status"
-  | "match"
-  | "finish"
-  | "leave"
-  | "players"
-  // why: iOS can't present the invite or watch sheet until the player actions Modal has faded out.
-  | "inviteAfterPlayers"
-  | "invite"
-  | "watchAfterPlayers"
-  | "watch"
-  | "role"
-  | "turn"
-  | "log"
+  "status" | "match" | "finish" | "leave" | "players" | "invite" | "watch" | "role" | "turn" | "log"
 
 const GRID_LOCKING_OVERLAYS: ReadonlySet<BoardOverlay> = new Set([
   "status",
   "match",
   "finish",
   "players",
-  "inviteAfterPlayers",
-  "watchAfterPlayers",
   "role",
 ])
 
@@ -741,6 +755,7 @@ const ConnectedBoardReady = memo(function ConnectedBoardReady({
   awayPlayerIds = [],
   onRevealRole,
   onEndMatch,
+  onUpdateSetup,
   roleRevealOnline,
   turns,
   logFeed,
@@ -949,6 +964,19 @@ const ConnectedBoardReady = memo(function ConnectedBoardReady({
         },
       })
     : undefined
+  const pendingMatchSetup = useRef<ActiveSetupPatch>(undefined)
+  const endMatchAndApply = useMemo<EndMatch | undefined>(
+    () =>
+      onEndMatch
+        ? async (seats) => {
+            await onEndMatch(seats)
+            const staged = pendingMatchSetup.current
+            pendingMatchSetup.current = undefined
+            if (staged && onUpdateSetup) await onUpdateSetup(staged)
+          }
+        : undefined,
+    [onEndMatch, onUpdateSetup],
+  )
   const { finish, leave, matchEnd, abandoned } = useConnectedEnding({
     publicId,
     game,
@@ -963,7 +991,7 @@ const ConnectedBoardReady = memo(function ConnectedBoardReady({
     onGameAbandoned,
     onBack,
     onLeave,
-    onEndMatch,
+    onEndMatch: endMatchAndApply,
   })
 
   const canEnd = active && game.isHost && !view.finishing
@@ -1534,60 +1562,35 @@ const ConnectedBoardReady = memo(function ConnectedBoardReady({
         </DialogCard>
       ) : null}
 
-      {overlay === "players" && !cloud ? (
-        <NearbyPlayersDialog
-          players={reportablePlayers}
-          awayPlayerIds={awayPlayerIds}
-          origin={menuDialogOrigin}
-          onClose={() => close("players")}
-          onRole={
-            myRole
-              ? () => {
-                  setOverlay("role")
-                }
-              : undefined
+      <ConnectedGameSettings
+        open={overlay === "players"}
+        publicId={publicId}
+        game={game}
+        cloud={cloud}
+        layout={layoutVariant}
+        layoutCount={cellCount}
+        teams={teams}
+        players={reportablePlayers}
+        awayPlayerIds={awayPlayerIds}
+        onClose={() => close("players")}
+        onLayout={(layout) => chooseLayout({ layout })}
+        onChessChange={(minutes) => {
+          const bankMs = minutes ? minutes * 60_000 : undefined
+          if (hostSeat && table && turn?.number === 1 && turn.bank?.ms !== bankMs)
+            table.setBank(hostSeat, bankMs)
+        }}
+        onUpdateSetup={onUpdateSetup}
+        onAskNextGame={(patch) => {
+          if (!game.played && match?.canEnd) {
+            pendingMatchSetup.current = patch
+            matchEnd.open()
+          } else {
+            finish.open(patch)
           }
-        />
-      ) : null}
-
-      {(overlay === "players" ||
-        overlay === "inviteAfterPlayers" ||
-        overlay === "watchAfterPlayers") &&
-      cloud ? (
-        <PlayerActionsDialog
-          visible={overlay === "players"}
-          onDismissed={
-            overlay === "inviteAfterPlayers"
-              ? () => setOverlay("invite")
-              : overlay === "watchAfterPlayers"
-                ? () => setOverlay("watch")
-                : undefined
-          }
-          publicId={publicId}
-          players={reportablePlayers}
-          origin={menuDialogOrigin}
-          onClose={() => close("players")}
-          onRole={
-            myRole
-              ? () => {
-                  setOverlay("role")
-                }
-              : undefined
-          }
-          onInvite={
-            invitation
-              ? () => {
-                  setOverlay(Platform.OS === "ios" ? "inviteAfterPlayers" : "invite")
-                }
-              : undefined
-          }
-          onWatch={
-            canWatch
-              ? () => setOverlay(Platform.OS === "ios" ? "watchAfterPlayers" : "watch")
-              : undefined
-          }
-        />
-      ) : null}
+        }}
+        onRole={myRole ? () => setOverlay("role") : undefined}
+        onWatch={canWatch ? () => setOverlay("watch") : undefined}
+      />
 
       <ModesDialog modes={boardModes} />
       {overlay === "role" && myRole?.role && onRevealRole ? (
@@ -1635,7 +1638,10 @@ const ConnectedBoardReady = memo(function ConnectedBoardReady({
           }}
           failure={matchEnd.error}
           busy={matchEnd.sending}
-          onClose={matchEnd.dismiss}
+          onClose={() => {
+            pendingMatchSetup.current = undefined
+            matchEnd.dismiss()
+          }}
           onEnd={(outcomes) => void matchEnd.end(outcomes)}
         />
       ) : null}
@@ -1665,7 +1671,10 @@ const ConnectedBoardReady = memo(function ConnectedBoardReady({
       {overlay === "finish" ? (
         <DialogCard
           visible
-          onClose={() => close("finish")}
+          onClose={() => {
+            finish.clearPendingSetup()
+            close("finish")
+          }}
           closeDisabled={view.finishing}
           origin={menuDialogOrigin}
           backdropTestID="connected-finish-backdrop"
@@ -1715,7 +1724,10 @@ const ConnectedBoardReady = memo(function ConnectedBoardReady({
               tx="common:cancel"
               disabled={view.finishing}
               style={themed($dialogAction)}
-              onPress={() => close("finish")}
+              onPress={() => {
+                finish.clearPendingSetup()
+                close("finish")
+              }}
             />
             <Button
               testID="confirm-connected-finish-button"

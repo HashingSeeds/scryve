@@ -41,7 +41,7 @@ import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
 import type { ThemedStyle } from "@/theme/types"
 
-import { MATCH_BEST_OF } from "../../convex/lib/matchResults"
+import { canSetMatchBestOf, MATCH_BEST_OF, type MatchBestOf } from "../../convex/lib/matchResults"
 import { nameFailsGate } from "../../convex/lib/nameFilter"
 import { startingValueRange } from "../../convex/lib/systems"
 import { ARCHENEMY_MIN_SEATS } from "../../convex/lib/tableModes"
@@ -80,6 +80,9 @@ export function GameSetupFields({
   seatNames,
   mulligans,
   repository,
+  chessOffered,
+  minPlayers,
+  firstPlayer,
   onChessChange,
   Row = PlainRow,
   pickTypedOnDone,
@@ -98,6 +101,9 @@ export function GameSetupFields({
   seatNames: readonly string[]
   mulligans?: MulligansChoice
   repository?: LocalGameRepository
+  chessOffered?: boolean
+  minPlayers?: number
+  firstPlayer?: Pick<ComponentProps<typeof FirstPlayerChoice>, "value" | "onChange">
   onChessChange?: ComponentProps<typeof TurnsChoice>["onChessChange"]
   Row?: SettingRow
   pickTypedOnDone?: boolean
@@ -137,14 +143,15 @@ export function GameSetupFields({
               options={PLAYER_COUNTS}
               more={treachery ? undefined : MORE_PLAYER_COUNTS}
               value={playerCount}
-              isDisabled={
-                treachery
-                  ? (count) => !isTreacheryPlayerCount(count)
+              isDisabled={(count) =>
+                (minPlayers !== undefined && count < minPlayers) ||
+                (treachery
+                  ? !isTreacheryPlayerCount(count)
                   : archenemy
-                    ? (count) => count < ARCHENEMY_MIN_SEATS
+                    ? count < ARCHENEMY_MIN_SEATS
                     : teamPlay
-                      ? (count) => !isTeamPlayerCount(teamPlay, count)
-                      : undefined
+                      ? !isTeamPlayerCount(teamPlay, count)
+                      : false)
               }
               onSelect={onPlayerCount}
             />
@@ -163,10 +170,19 @@ export function GameSetupFields({
             </Row>
           ) : null}
           <Row setting="turns">
-            <TurnsChoice repository={repository} onChessChange={onChessChange} />
+            <TurnsChoice
+              repository={repository}
+              chessOffered={chessOffered}
+              onChessChange={onChessChange}
+            />
           </Row>
           <Row setting="firstPlayer">
-            <FirstPlayerChoice system={system} playerCount={playerCount} repository={repository} />
+            <FirstPlayerChoice
+              system={system}
+              playerCount={playerCount}
+              repository={repository}
+              {...firstPlayer}
+            />
           </Row>
           {mulligans ? <FreeMulligansChoice {...mulligans} /> : null}
           {planechaseAvailable ? (
@@ -370,6 +386,7 @@ type SetupOptionsProps = {
   onChange: (patch: GameDraftPatch, setting: GameSetting) => void
   onToggleMatch: (on: boolean) => void
   matchOffered: boolean
+  matchState?: { bestOf?: MatchBestOf; gameNumber: number; wins: readonly number[] }
   clockOffered: boolean
   Row?: SettingRow
 }
@@ -405,6 +422,7 @@ export function SetupOptionsFields({
   onChange: set,
   onToggleMatch,
   matchOffered,
+  matchState,
   clockOffered,
   Row = PlainRow,
 }: SetupOptionsProps) {
@@ -420,7 +438,11 @@ export function SetupOptionsFields({
               testID="match-mode"
               accessibilityLabel={translate("play:newGame.match")}
               segments={[
-                { id: "off", label: translate("play:newGame.singleGame") },
+                {
+                  id: "off",
+                  label: translate("play:newGame.singleGame"),
+                  disabled: !canSetMatchBestOf(undefined, matchState),
+                },
                 { id: "on", label: translate("play:newGame.bestOf") },
               ]}
               selectedId={matchBestOf ? "on" : "off"}
@@ -433,6 +455,7 @@ export function SetupOptionsFields({
                 segments={MATCH_BEST_OF.map((bestOf) => ({
                   id: String(bestOf),
                   label: translate("play:newGame.bestOfCount", { bestOf }),
+                  disabled: !canSetMatchBestOf(bestOf, matchState),
                 }))}
                 selectedId={String(matchBestOf)}
                 onSelect={(value) =>

@@ -74,7 +74,7 @@ export const SETTING_KINDS = {
   startingLife: "nextGame",
   teams: "nextGame",
   modes: "nextGame",
-  match: "nextGame",
+  match: "board",
   clock: "nextGame",
   layout: "board",
   turns: "preference",
