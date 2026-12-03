@@ -31,6 +31,7 @@ import { useAppTheme } from "@/theme/context"
 import type { ThemedStyle } from "@/theme/types"
 
 import { GameSetupFields, SetupOptionsFields, type SettingRow } from "./NewGameSections"
+import type { MatchBestOf } from "../../convex/lib/matchResults"
 
 type BoardSetup = LocalSetup & { account?: LocalGameAccountInput }
 
@@ -45,6 +46,7 @@ export interface GameSettingsProps {
   repository: LocalGameRepository
   onClose: () => void
   onLayout: (layout: PlayerGridLayoutVariant) => void
+  onMatch?: (bestOf: MatchBestOf | undefined) => void
   /** why: a next-game change on a board with nothing to settle replaces it at once. */
   onStart: (setup: BoardSetup) => void
   /** why: a next-game change that settles first, run once the sheet has gone, since iOS presents nothing while a sheet leaves. */
@@ -116,6 +118,7 @@ function GameSettingsSheet({
   onClose,
   onDismissed,
   onLayout,
+  onMatch,
   onStart,
   onAsk,
   onChessChange,
@@ -150,8 +153,9 @@ function GameSettingsSheet({
 
   function change(setting: GameSetting, action: GameDraftAction) {
     const next = gameDraftReducer(draft, action)
-    if (SETTING_KINDS[setting] === "board")
-      return onLayout(deriveGameSetup(next, { connected: false }).layout)
+    if (setting === "layout") return onLayout(deriveGameSetup(next, { connected: false }).layout)
+    if (setting === "match")
+      return onMatch?.(deriveGameSetup(next, { connected: false }).matchBestOf)
     const nextSetup = boardSetupFrom(next, board)
     if (!nextSetup) return
     if (asks) return onAsk(nextSetup)
@@ -227,6 +231,7 @@ function GameSettingsSheet({
             draft={draft}
             setup={setup}
             matchOffered
+            matchState={board.match}
             clockOffered
             Row={BoardRow}
             onChange={(patch, setting) => change(setting, { type: "set", patch })}

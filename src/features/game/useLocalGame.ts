@@ -13,6 +13,7 @@ import {
   createClientId,
   defaultCommandContext,
   localTableRules,
+  newMatch,
   startTurnOnChange,
   withAccountDeck,
   withFirstTurn,
@@ -49,6 +50,7 @@ import type {
   MatchSeatOutcome,
   PlayerId,
 } from "./types"
+import { canSetMatchBestOf, type MatchBestOf } from "../../../convex/lib/matchResults"
 import { EMPTY_TABLE } from "../../../convex/lib/table"
 
 /**
@@ -177,6 +179,31 @@ export function useLocalGame(
       if (gameRef.current.layout !== layout) changeBoard({ layout })
     },
     [changeBoard],
+  )
+  const changeMatch = useCallback(
+    (bestOf: MatchBestOf | undefined) => {
+      const current = gameRef.current
+      if (current.status !== "active" || current.match?.result) return
+      if (!canSetMatchBestOf(bestOf, current.match)) return
+      if (current.match?.bestOf === bestOf) return
+      const now = Date.now()
+      const { match: existing, ...rest } = current
+      const next: LocalGame = {
+        ...rest,
+        ...(bestOf !== undefined
+          ? {
+              match: existing
+                ? { ...existing, bestOf }
+                : newMatch(bestOf, current.players.length, now),
+            }
+          : {}),
+        updatedAt: now,
+      }
+      save(next)
+      gameRef.current = next
+      setGame(next)
+    },
+    [save],
   )
   // why: the seat panel edits one seat on the board, through the same save setup uses, and returns its error to show beside the field.
   const updatePlayer = useCallback(
@@ -521,6 +548,7 @@ export function useLocalGame(
     changeLife,
     assignCommanderDamage,
     changeLayout,
+    changeMatch,
     changeSeatOrder,
     changeClock,
     updatePlayer,

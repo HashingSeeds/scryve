@@ -32,13 +32,22 @@ export function FirstPlayerChoice({
   system,
   playerCount,
   repository = localGameRepository,
+  value,
+  onChange,
 }: {
   system: string | undefined
   playerCount: number
   repository?: LocalGameRepository
+  value?: FirstPlayerMode
+  onChange?: (mode: FirstPlayerMode) => void
 }) {
   const { themed } = useAppTheme()
-  const [mode, setMode] = useFirstPlayerMode(repository, system)
+  const [stored, setStored] = useFirstPlayerMode(repository, system)
+  const mode = value ?? stored
+  const choose = (next: FirstPlayerMode) => {
+    setStored(next)
+    onChange?.(next)
+  }
   const label = translate("play:firstPlayerChoice.label")
   const flips = firstPlayerFlips(system, playerCount)
   return (
@@ -59,7 +68,7 @@ export function FirstPlayerChoice({
             accessibilityRole="radio"
             accessibilityState={{ checked: mode === option }}
             style={$choice}
-            onPress={() => setMode(option)}
+            onPress={() => choose(option)}
           />
         ))}
       </View>

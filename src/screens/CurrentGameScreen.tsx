@@ -816,6 +816,7 @@ export function CurrentGameScreen({
         repository={turnsStore}
         onClose={chrome.gameSheet.onClose}
         onLayout={runtime.changeLayout}
+        onMatch={runtime.changeMatch}
         onStart={(setup) => runtime.startBoard(setup, { pregameFrom: settingsBoard })}
         onAsk={(setup) => {
           if (!runtime.persist()) return

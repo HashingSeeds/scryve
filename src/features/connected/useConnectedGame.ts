@@ -160,10 +160,10 @@ export function useConnectedGame(publicId: string, ownerId = "anonymous") {
         action,
         sent,
       ),
-    finish: async (result) =>
+    finish: async (result, setup) =>
       finishMutation({
         publicId,
-        rematch: await createLobbyIdentifiers(),
+        rematch: { ...(await createLobbyIdentifiers()), ...(setup ? { setup } : {}) },
         ...(result
           ? {
               result:
@@ -176,7 +176,11 @@ export function useConnectedGame(publicId: string, ownerId = "anonymous") {
             }
           : {}),
       }),
-    abandon: () => abandonMutation({ publicId }),
+    abandon: async (setup) =>
+      abandonMutation({
+        publicId,
+        ...(setup ? { rematch: { ...(await createLobbyIdentifiers()), setup } } : {}),
+      }),
   }
   const session = useConnectedSession({
     publicId,

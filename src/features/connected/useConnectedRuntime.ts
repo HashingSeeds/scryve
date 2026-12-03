@@ -28,6 +28,7 @@ import {
 } from "./OutboxSyncController"
 import { ConnectedGameRepository } from "./persistence"
 import { SyncLatency } from "./syncLatency"
+import type { ActiveSetupPatch } from "../../../convex/lib/games/setup"
 import { EMPTY_TABLE, type TableAction } from "../../../convex/lib/table"
 import { isTeamVariant } from "../../../convex/lib/teamVariants"
 import { teamTableRules } from "../../../convex/lib/twoHeadedGiant"
@@ -44,8 +45,8 @@ interface ConnectedGameRuntimeBase extends TableRuntime {
     fromPlayerId: string,
     changes: readonly ConnectedCommanderDamageChange[],
   ) => void
-  finish: (result?: ConnectedGameResult) => Promise<boolean>
-  abandon: () => Promise<boolean>
+  finish: (result?: ConnectedGameResult, setup?: ActiveSetupPatch) => Promise<boolean>
+  abandon: (setup?: ActiveSetupPatch) => Promise<boolean>
   dismissFailed: (operationId: string) => void
   changeError?: string
   finishError?: string
@@ -70,8 +71,8 @@ const rematchesAwaitingStart = new Set<string>()
 
 export interface ConnectedWrites {
   send: (action: PendingLifeAction, sent?: SentWrite) => Promise<OutboxAcknowledgement>
-  finish: (result?: ConnectedGameResult) => Promise<unknown>
-  abandon: () => Promise<unknown>
+  finish: (result?: ConnectedGameResult, setup?: ActiveSetupPatch) => Promise<unknown>
+  abandon: (setup?: ActiveSetupPatch) => Promise<unknown>
 }
 
 export interface ConnectedFeed {
@@ -110,8 +111,8 @@ export function useConnectedSession({
         ownerId,
         deviceId,
         send: (action, sent) => latestWrites.current.send(action, sent),
-        finishGame: (result) => latestWrites.current.finish(result),
-        abandonGame: () => latestWrites.current.abandon(),
+        finishGame: (result, setup) => latestWrites.current.finish(result, setup),
+        abandonGame: (setup) => latestWrites.current.abandon(setup),
         awaitProjectionBarrier,
         latency,
       }),
