@@ -537,10 +537,12 @@ export function CardSearch({
       (picked.format ?? []).every((id) => magicCards?.knownFormats.has(id))
     // why: a card whose legality the device doesn't know stays in; Scryfall checked it, or the card file predates that format.
     const checked = knowsFormats ? picked : { ...picked, format: [] }
+    // why: the file holds one printing's rarity; the card in hand may be another printing, whose rarity decides PDH eligibility.
+    const card = known ? { ...known, rarity: details?.rarity ?? known.rarity } : (details ?? {})
     if (
       !matchesCardFilters(
         SCRYFALL_SOURCE,
-        known ?? details ?? {},
+        card,
         cardFilters,
         pdhCommanderFilters(checked, choosingCommander, pauperCommander),
       )
@@ -671,7 +673,7 @@ export function CardSearch({
             commanderFormat: format,
             colors: colorFilters,
             colorMatch,
-            filters: pdhCommanderFilters(picked, choosingCommander, pauperCommander),
+            filters: picked,
           })
         : undefined
     const remoteQuery = scryfallQuery({

@@ -401,6 +401,14 @@ describe("Pauper Commander", () => {
     ).toEqual({ error: expectedError })
   })
 
+  it("rejects details missing Pauper Commander legality as unverified in Pauper Commander", () => {
+    const { pauperCommanderLegality: _, ...stale } = drake
+    const cards = [card("Candidate")]
+    expect(
+      selectCommander(cards, printingKey(cards[0]), () => stale, undefined, "paupercommander"),
+    ).toEqual({ error: "Commander eligibility has not been checked for this card." })
+  })
+
   it("pairs a Choose a Background uncommon commander with a common or uncommon Background, not a rare one", () => {
     const abdel: CommanderSelectionDetails = {
       ...drake,

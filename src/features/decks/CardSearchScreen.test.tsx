@@ -170,6 +170,10 @@ it("shows the uncommon printing a common reprint would shadow in Pauper Commande
   const common = { ...maw, scryfallId: "maw-common", rarity: "common" }
   const uncommon = { ...maw, scryfallId: "maw-uncommon", rarity: "uncommon" }
   mockNameIndex = cardNameIndex(["Abundant Maw"])
+  // why: the card file holds the uncommon printing's rarity, so only the result's own rarity can turn the common away.
+  mockMagicCards = parseMagicCards(
+    JSON.stringify({ version: "1", cards: [{ ...uncommon, scryfallId: "maw-dataset" }] }),
+  )
   mockAction.mockImplementation(async (_action, args: { names?: string[] }) =>
     args.names ? { cards: [common], lookupFailed: false } : [uncommon],
   )
@@ -196,6 +200,46 @@ it("shows the uncommon printing a common reprint would shadow in Pauper Commande
     query: "(abundant) is:paupercommander r:uncommon",
   })
   jest.useRealTimers()
+})
+
+it("previews an in-deck uncommon printing when the card file holds its common reprint", () => {
+  mockMagicCards = parseMagicCards(
+    JSON.stringify({
+      version: "1",
+      cards: [
+        {
+          name: "Abundant Maw",
+          scryfallId: "maw-dataset",
+          oracleId: "maw-oracle",
+          rarity: "common",
+          typeLine: "Creature — Nightmare",
+          commanderEligibility: "ineligible",
+        },
+      ],
+    }),
+  )
+  saveCardDetails({
+    "maw-uncommon": {
+      ...eligible,
+      typeLine: "Creature — Nightmare",
+      rarity: "uncommon",
+    },
+  })
+  const view = render(
+    <ThemeProvider initialContext="dark">
+      <CardSearchScreen
+        game="mtg"
+        format="paupercommander"
+        initialSection="commander"
+        commanderCards={[
+          { name: "Abundant Maw", quantity: 1, scryfallId: "maw-uncommon", oracleId: "maw-oracle" },
+        ]}
+        onAdd={jest.fn()}
+        onClose={jest.fn()}
+      />
+    </ThemeProvider>,
+  )
+  expect(view.getByLabelText("Preview Abundant Maw as commander")).toBeTruthy()
 })
 
 it("uses only cached eligible cards offline without provider requests", () => {

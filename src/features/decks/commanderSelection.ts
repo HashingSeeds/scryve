@@ -59,7 +59,13 @@ export function commanderRuleProblem(
     const background = options?.allowBackground === true && isPauperBackground(details)
     if (details?.typeLine && details.rarity && !background && !isPauperCommanderCandidate(details))
       return "ineligible"
-    if (!details?.typeLine || !details.rarity || !details.commanderLegality) return "unverified"
+    if (
+      !details?.typeLine ||
+      !details.rarity ||
+      !details.commanderLegality ||
+      !details.pauperCommanderLegality
+    )
+      return "unverified"
     if (details.pauperCommanderLegality === "banned" || details.commanderLegality === "banned")
       return "banned"
     if (details.commanderLegality !== "legal") return "not_legal"
