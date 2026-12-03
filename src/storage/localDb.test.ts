@@ -777,7 +777,6 @@ describe("local SQLite card database", () => {
       1,
     ])
     resetLocalCardDbConnection()
-    // why: the migration runs lazily on the first access after the connection reset.
     expect(() => localCardDb.getKv("scryve.test")).toThrow()
 
     const reopened = openDatabaseSync("scryve-cards.db")
@@ -790,7 +789,6 @@ describe("local SQLite card database", () => {
       ]),
     ).not.toBeUndefined()
     resetLocalCardDbConnection()
-    // why: the poisoned upgrade state would fail every later migration on this mock database.
     jest.requireMock("expo-sqlite").__resetMockDatabases()
   })
 

@@ -63,8 +63,13 @@ function deleteKey(key: string) {
 }
 
 /** why: the source is freed before the destination write, so a legacy move cannot fail at startup merely for room to hold the record twice; when the destination still cannot fit, the source row is restored and the record waits for the next claim. */
-function moveRecord(sourceKey: string, sourceValue: string, targetKey: string, value: string) {
-  if (storage.getString(sourceKey) !== sourceValue) return false
+function moveRecord(
+  sourceKey: string,
+  sourceValue: string | undefined,
+  targetKey: string,
+  value: string,
+) {
+  if (sourceValue === undefined || storage.getString(sourceKey) !== sourceValue) return false
   deleteKey(sourceKey)
   try {
     writeKey(targetKey, value)
