@@ -150,6 +150,8 @@ export function readsOnDevice(
     (!search.filters.format?.length ||
       (magicCards.knowsLegality &&
         search.filters.format.every((format) => magicCards.knownFormats.has(format)))) &&
+    // why: the file holds one printing's rarity, so a rarity filter would hide cards whose other printings match; Scryfall knows every printing.
+    !search.filters.rarity?.length &&
     !search.filters.price?.length &&
     !SCRYFALL_SYNTAX.test(search.text) &&
     // why: iPhone keyboards type a curly apostrophe, and "dovin’s veto" should not leave the device.

@@ -36,6 +36,11 @@ export function isBackground(details?: CommanderSelectionDetails) {
   return /\bBackground\b/.test(details?.typeLine ?? "")
 }
 
+/** why: a Choose a Background commander pairs with a common Background in Pauper Commander, which search defaults must not hide. */
+export function choosesBackground(details?: CommanderSelectionDetails) {
+  return pairingAbilities(details).has("choose a background")
+}
+
 export function isPauperCommanderCandidate(details?: CommanderSelectionDetails) {
   const front = details?.typeLine?.split(" // ")[0] ?? ""
   if (!front || details?.rarity !== "uncommon" || /\bBackground\b/.test(front)) return false
@@ -89,8 +94,9 @@ export function commanderRuleProblem(
 export function isEligibleCommander(
   details: CommanderSelectionDetails | undefined,
   format = "commander",
+  options?: { allowBackground?: boolean },
 ) {
-  return commanderRuleProblem(details, format) === undefined
+  return commanderRuleProblem(details, format, options) === undefined
 }
 
 function isDoctor(details?: CommanderSelectionDetails) {

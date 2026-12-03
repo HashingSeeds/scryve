@@ -10,6 +10,7 @@ import { readCardFaces } from "./cardFaces"
 import { cardDetailsKey, type DeckCard } from "./deckCards"
 import { api } from "../../../convex/_generated/api"
 import { readsCardDetails } from "../../../convex/lib/deckRules"
+import { systemDefinition } from "../../../convex/lib/systems"
 
 export interface CardDetailStore {
   getString(key: string): string | undefined
@@ -281,6 +282,13 @@ export function partialMagicDetails(details: FocusedCardDetails) {
  */
 export function staleCardDetails(game: string, details: FocusedCardDetails) {
   if (partialMagicDetails(details)) return true
+  // why: Scryfall details cached before Pauper Commander shipped lack its legality, so deck checks would read a banned card as clean; fresh details always carry the field.
+  if (
+    systemDefinition(game)?.integration.capabilities.cardCatalog.provider === "scryfall" &&
+    details.facets === undefined &&
+    details.pauperCommanderLegality === undefined
+  )
+    return true
   if (game !== "lorcana") return false
   const lines = (details.oracleText ?? "").split("\n")
   return lines
@@ -320,7 +328,7 @@ function lookupFor(
 }
 
 export async function fetchCardDetails(
-  client: Pick<ConvexReactClient, "query">,
+  client: Pick<ConvexReactClient, "query" | "action">,
   game: string,
   cards: readonly DeckCard[],
   store?: CardDetailStore,
@@ -343,6 +351,28 @@ export async function fetchCardDetails(
     if (!retry || settled.every((result) => result.status === "fulfilled")) return found
     return [...found, ...(await fetchCardDetails(client, game, cards, store, false))]
   }
+  /** why: detailsBatch skips rows cached before Pauper Commander shipped, so one byId lookup per stale card refetches them and unblocks PDH deck checks; the server row heals with it. Fresh cards keep their lazy load. */
+  const healMissing = async (found: DetailBatch) => {
+    const served = new Set(found.map((entry) => entry.key))
+    const missing = lookups.filter((item) => {
+      if (!item.scryfallId || served.has(item.key)) return false
+      const entry = cached[item.key]
+      return entry !== undefined && staleCardDetails(game, entry)
+    })
+    if (!missing.length) return found
+    const settled = await Promise.allSettled(
+      missing.map(async (item) => ({
+        key: item.key,
+        details: await client.action(api.cards.byId, { scryfallId: item.scryfallId! }),
+      })),
+    )
+    const healed = settled.flatMap((result) =>
+      result.status === "fulfilled" ? [result.value] : [],
+    )
+    if (healed.length)
+      saveCardDetails(Object.fromEntries(healed.map((entry) => [entry.key, entry.details])), store)
+    return [...found, ...healed]
+  }
   if (items.length === 0) return await retryFailed([])
   const request = client.query(api.cards.detailsBatch, { game, items }).then((found) => {
     saveCardDetails(Object.fromEntries(found.map((entry) => [entry.key, entry.details])), store)
@@ -350,7 +380,7 @@ export async function fetchCardDetails(
   })
   for (const item of items) inFlight.set(item.key, request)
   try {
-    return await retryFailed(await request)
+    return await retryFailed(await healMissing(await request))
   } finally {
     for (const item of items) if (inFlight.get(item.key) === request) inFlight.delete(item.key)
   }
@@ -387,7 +417,7 @@ export function completeCardDetails(
 const warmedVersions = new Set<string>()
 
 export async function prefetchCardDetails(
-  client: Pick<ConvexReactClient, "query">,
+  client: Pick<ConvexReactClient, "query" | "action">,
   input: { game: string; versionId: string; revision: number; cards: readonly DeckCard[] },
   store?: CardDetailStore,
 ): Promise<void> {

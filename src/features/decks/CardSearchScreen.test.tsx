@@ -242,6 +242,41 @@ it("previews an in-deck uncommon printing when the card file holds its common re
   expect(view.getByLabelText("Preview Abundant Maw as commander")).toBeTruthy()
 })
 
+it("keeps a common Background pairable when a Choose a Background commander leads in Pauper Commander", () => {
+  const abdel = {
+    ...eligible,
+    typeLine: "Legendary Creature — Human Noble",
+    rarity: "uncommon",
+    keywords: "Choose a background (You can have a Background as a second commander.)",
+    colorIdentity: "W",
+  }
+  const sage = {
+    ...eligible,
+    typeLine: "Enchantment — Background",
+    rarity: "common",
+    colorIdentity: "W",
+  }
+  saveCardDetails({ abdel, sage })
+  const view = render(
+    <ThemeProvider initialContext="dark">
+      <CardSearchScreen
+        game="mtg"
+        format="paupercommander"
+        initialSection="commander"
+        commanderCards={[
+          { name: "Abdel Adrian", quantity: 1, scryfallId: "abdel" },
+          { name: "Candlekeep Sage", quantity: 1, scryfallId: "sage" },
+          { name: "Squadron Hawk", quantity: 1, scryfallId: "hawk" },
+        ]}
+        onAdd={jest.fn()}
+        onClose={jest.fn()}
+      />
+    </ThemeProvider>,
+  )
+  expect(view.getByLabelText("Preview Candlekeep Sage as commander")).toBeTruthy()
+  expect(view.queryByLabelText("Preview Squadron Hawk as commander")).toBeNull()
+})
+
 it("uses only cached eligible cards offline without provider requests", () => {
   mockConnection.isWebSocketConnected = false
   saveCardDetails({ talrand: eligible })
@@ -841,6 +876,11 @@ it.each<[string, Partial<typeof filters>, string]>([
     "rarity filters",
     { text: "drake", filters: { rarity: ["common", "uncommon"] } },
     "(drake) (r:common or r:uncommon)",
+  ],
+  [
+    "Pauper Commander pairing without the rarity default",
+    { text: "ab", commander: true, commanderFormat: "paupercommander", backgroundPairing: true },
+    "(ab) is:paupercommander",
   ],
 ])("builds the Scryfall query for %s", (_name, input, expected) => {
   expect(scryfallQuery({ ...filters, ...input })).toBe(expected)

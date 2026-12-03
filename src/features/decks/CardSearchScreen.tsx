@@ -111,7 +111,7 @@ import {
   toggleColor,
   type ColorMatch,
 } from "./colorMatch"
-import { isEligibleCommander } from "./commanderSelection"
+import { isEligibleCommander, choosesBackground } from "./commanderSelection"
 import {
   cardDetailsKey,
   cardSection,
@@ -215,6 +215,7 @@ export function scryfallQuery({
   colorMatch,
   filters,
   priceOrder,
+  backgroundPairing,
 }: {
   text: string
   commander: boolean
@@ -223,13 +224,15 @@ export function scryfallQuery({
   colorMatch: ColorMatch
   filters: CardFilterState
   priceOrder?: PriceOrder
+  backgroundPairing?: boolean
 }) {
   const identity = identityTerm(colors, colorMatch)
   const pauperCommander = commander && commanderFormat === "paupercommander"
   const terms = [
     ...new Set([
       pauperCommander ? "is:paupercommander" : commander ? "is:commander" : "",
-      pauperCommander && !filters.rarity?.length ? "r:uncommon" : "",
+      // why: a Choose a Background commander pairs with a common Background, so the rarity default must not hide it.
+      pauperCommander && !backgroundPairing && !filters.rarity?.length ? "r:uncommon" : "",
       commander && !pauperCommander ? "f:commander" : "",
       commander && !pauperCommander && identity && !colors.includes("C")
         ? `(${identity} or o:"choose a color")`
@@ -524,9 +527,15 @@ export function CardSearch({
   const [rulesRetryAfterMs, setRulesRetryAfterMs] = useState<number>()
 
   const pauperCommander = format === "paupercommander"
+  // why: a Choose a Background commander pairs with a common Background, so the PDH rarity default must not hide it from the candidates.
+  const backgroundPairing =
+    pauperCommander &&
+    (commanderCards ?? []).some((card) =>
+      choosesBackground(cachedRules[cardDetailsKey(card, game)]),
+    )
 
   function eligible(details?: FocusedCardDetails) {
-    return isEligibleCommander(details, format)
+    return isEligibleCommander(details, format, { allowBackground: backgroundPairing })
   }
 
   /** why: cached and fetched details lack mana value, toughness and legality, so the card file answers for them when it has the card. */
@@ -539,25 +548,14 @@ export function CardSearch({
     const checked = knowsFormats ? picked : { ...picked, format: [] }
     // why: the file holds one printing's rarity; the card in hand may be another printing, whose rarity decides PDH eligibility.
     const card = known ? { ...known, rarity: details?.rarity ?? known.rarity } : (details ?? {})
-    if (
-      !matchesCardFilters(
-        SCRYFALL_SOURCE,
-        card,
-        cardFilters,
-        pdhCommanderFilters(checked, choosingCommander, pauperCommander),
-      )
-    )
+    if (!matchesCardFilters(SCRYFALL_SOURCE, card, cardFilters, pdhCommanderFilters(checked)))
       return false
     return matchesPickedColors(details)
   }
 
   /** why: PDH commanders are any uncommon creature, so a card's common reprint must not shadow its uncommon printing, which Scryfall's query returns and a name match would hide. */
-  function pdhCommanderFilters<T extends { rarity?: readonly string[] }>(
-    filters: T,
-    choosing: boolean,
-    pauper: boolean,
-  ) {
-    return choosing && pauper && !filters.rarity?.length
+  function pdhCommanderFilters<T extends { rarity?: readonly string[] }>(filters: T) {
+    return choosingCommander && pauperCommander && !backgroundPairing && !filters.rarity?.length
       ? { ...filters, rarity: ["uncommon"] as string[] }
       : filters
   }
@@ -684,6 +682,7 @@ export function CardSearch({
       colorMatch,
       filters: picked,
       priceOrder,
+      backgroundPairing,
     })
     const answered =
       local &&
@@ -792,6 +791,7 @@ export function CardSearch({
     game,
     format,
     pauperCommander,
+    backgroundPairing,
     text,
     offline,
     offlineCandidates,

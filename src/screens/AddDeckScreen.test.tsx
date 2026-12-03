@@ -116,6 +116,7 @@ const mockCardById = jest.fn(async () => ({
   setName: "The Lost Caverns of Ixalan Commander",
   collectorNumber: "3",
   rarity: "mythic",
+  pauperCommanderLegality: "not_legal",
 }))
 const mockCatalogCardById = jest.fn(async () => ({
   typeLabel: "Effect Monster",

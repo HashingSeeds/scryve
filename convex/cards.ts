@@ -553,7 +553,8 @@ export const byPokemonReference = action({
 })
 
 function isCompleteReference(cached: Doc<"cardReferences">) {
-  return cached.setName !== undefined
+  // why: rows cached before Pauper Commander shipped lack its legality; serving them would read PDH bans as clean.
+  return cached.setName !== undefined && cached.pauperCommanderLegality !== undefined
 }
 
 function toCardReference(cached: Doc<"cardReferences">): CardReference {

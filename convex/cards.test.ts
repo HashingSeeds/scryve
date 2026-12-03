@@ -135,6 +135,7 @@ describe("card provider caching and health", () => {
       setName: "Core Set 2019",
       commanderEligibility: "eligible",
       commanderLegality: "legal",
+      pauperCommanderLegality: "not_legal",
       colorIdentity: "U",
     })
     const fetchSpy = jest.spyOn(global, "fetch").mockImplementation(() =>
@@ -192,10 +193,18 @@ describe("card provider caching and health", () => {
         keywords: [],
       }),
     )
+    expect(
+      await t.query(api.cards.detailsBatch, { game: "mtg", items: [{ key: id, scryfallId: id }] }),
+    ).toEqual([])
     await expect(t.action(api.cards.byId, { scryfallId: id })).resolves.toMatchObject({
       pauperCommanderLegality: "banned",
     })
     expect(fetchSpy).toHaveBeenCalledTimes(1)
+    expect(
+      await t.query(api.cards.detailsBatch, { game: "mtg", items: [{ key: id, scryfallId: id }] }),
+    ).toEqual([
+      { key: id, details: expect.objectContaining({ pauperCommanderLegality: "banned" }) },
+    ])
   })
 
   it("refreshes Commander metadata older than a day and reports its cache timestamp", async () => {
@@ -208,6 +217,7 @@ describe("card provider caching and health", () => {
       setName: "Commander",
       commanderEligibility: "eligible",
       commanderLegality: "legal",
+      pauperCommanderLegality: "not_legal",
       colorIdentity: "U",
     })
     const oldUpdatedAt = Date.now() - 25 * 60 * 60 * 1000
@@ -258,6 +268,7 @@ describe("card provider caching and health", () => {
         imageUrl: "https://cards.scryfall.io/normal/candidate.jpg",
         commanderEligibility: "eligible",
         commanderLegality: "legal",
+        pauperCommanderLegality: "not_legal",
         colorIdentity: "U",
       })
       const oldUpdatedAt = Date.now() - 25 * 60 * 60 * 1000
@@ -726,6 +737,7 @@ it("caps provider lookups per signed-in caller without touching cached cards or 
     setName: "Commander 2021",
     commanderEligibility: "ineligible",
     commanderLegality: "legal",
+    pauperCommanderLegality: "not_legal",
     colorIdentity: "",
     keywords: "",
   })
@@ -842,6 +854,7 @@ describe("card details batch", () => {
       oracleText: "{T}: Add {C}{C}.",
       typeLine: "Artifact",
       setName: "Commander",
+      pauperCommanderLegality: "not_legal",
     })
     const card = { ...rushCards[0], game: "ygo" as const }
     await t.mutation(internal.cardCatalog.cacheMany, { cards: [card] })
@@ -856,7 +869,12 @@ describe("card details batch", () => {
     ).toEqual([
       {
         key: "mtg:sol-ring",
-        details: { oracleText: "{T}: Add {C}{C}.", typeLine: "Artifact", setName: "Commander" },
+        details: {
+          oracleText: "{T}: Add {C}{C}.",
+          typeLine: "Artifact",
+          setName: "Commander",
+          pauperCommanderLegality: "not_legal",
+        },
       },
     ])
     expect(
@@ -1104,6 +1122,7 @@ describe("card lookup by names", () => {
     oracleId: "33333333-3333-3333-3333-333333333333",
     name: "Sol Ring",
     setName: "Commander Masters",
+    pauperCommanderLegality: "not_legal",
   }
 
   it("looks up every uncached name in one Scryfall request", async () => {

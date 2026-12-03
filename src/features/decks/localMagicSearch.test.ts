@@ -168,14 +168,16 @@ test.each<[string, Partial<MagicSearch>, string[]]>([
     { text: "g", filters: { format: ["legacy"] } },
     ["Gitaxian Probe", "Goblin Guide"],
   ],
-  ["common rarity", { filters: { rarity: ["common"] } }, ["Gitaxian Probe"]],
-  [
-    "common or rare rarity",
-    { filters: { rarity: ["common", "rare"] } },
-    ["Gitaxian Probe", "Goblin Guide"],
-  ],
 ])("filters the card file by %s", (_name, search, expected) => {
   expect(searchTyped(search)).toEqual(expected)
+})
+
+test.each([
+  ["common rarity", { filters: { rarity: ["common"] } }],
+  ["common or rare rarity", { filters: { rarity: ["common", "rare"] } }],
+])("leaves %s to Scryfall", (_name, search) => {
+  // why: the file holds one printing's rarity, so a rarity filter would hide cards whose other printings match.
+  expect(searchTyped(search)).toBeUndefined()
 })
 
 test("a card file without legal formats or a newly added format leaves that format search to Scryfall", () => {
@@ -184,6 +186,10 @@ test("a card file without legal formats or a newly added format leaves that form
   expect(
     searchTyped({ text: "goblin", commander: true, commanderFormat: "paupercommander" }),
   ).toBeUndefined()
+})
+
+test("a rarity filter leaves the search to Scryfall, whose printings carry their own rarities", () => {
+  expect(search("dragon", { filters: { rarity: ["common"] } })).toBeUndefined()
 })
 
 test.each([

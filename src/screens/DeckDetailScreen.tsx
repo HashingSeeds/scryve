@@ -1462,7 +1462,7 @@ function DeckDetailContent({
           detailsError={detailsError}
           detailsRetryAfterMs={detailsRetryAfterMs}
           onRetryDetails={retryDetails}
-          format={detail?.deck.format ?? deck.format}
+          format={deck.format}
           onSetCommander={
             building &&
             view.singleCommander &&
