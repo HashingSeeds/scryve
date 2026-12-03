@@ -112,7 +112,6 @@ export default {
     clockCountdown: "カウントダウン",
     clockStopwatch: "ストップウォッチ",
     minutesLeft: "残り時間（分）",
-    changeBy: "1タップの増減",
     layout: "レイアウト",
     changeAppearance: "{{name}}の外観を変更",
     nameForPlayer: "プレイヤー{{seat}}の名前",

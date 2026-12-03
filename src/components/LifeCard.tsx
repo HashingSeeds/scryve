@@ -140,7 +140,6 @@ export interface LifeCardProps {
   menuEdgeCenter?: LifeCardMenuEdge
   lifeFontSizeFor?: (digits: number) => number | undefined
   system?: PlaySystemId
-  lifeStep?: number
   disabled?: boolean
   ownership?: "owned" | "unowned" | "disabled"
   staleSince?: number
@@ -177,7 +176,6 @@ export const LifeCard = memo(function LifeCard({
   menuEdgeCenter,
   lifeFontSizeFor,
   system,
-  lifeStep,
   disabled,
   ownership,
   staleSince,
@@ -715,7 +713,6 @@ export const LifeCard = memo(function LifeCard({
               compact={compact}
               contentRotation={contentRotation}
               system={system}
-              lifeStep={lifeStep}
               recentDelta={recentDelta}
               pendingDelta={preview}
               lifeFontSize={resolvedLifeFontSize}

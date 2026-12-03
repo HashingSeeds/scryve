@@ -113,7 +113,6 @@ export default {
     clockCountdown: "काउंटडाउन",
     clockStopwatch: "स्टॉपवॉच",
     minutesLeft: "बचे मिनट",
-    changeBy: "हर टैप पर",
     layout: "लेआउट",
     changeAppearance: "{{name}} का रंग और निशान बदलें",
     nameForPlayer: "खिलाड़ी {{seat}} का नाम",

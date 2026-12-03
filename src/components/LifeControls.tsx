@@ -51,7 +51,6 @@ export interface LifeControlsProps {
   compact?: boolean
   contentRotation?: LifeCardContentRotation
   system?: PlaySystemId
-  lifeStep?: number
   recentDelta?: RecentDelta
   pendingDelta?: number
   lifeFontSize?: number
@@ -213,7 +212,6 @@ export function LifeControls({
   compact,
   contentRotation = 0,
   system,
-  lifeStep,
   recentDelta: recentDeltaStore = NO_RECENT_DELTA,
   pendingDelta = 0,
   lifeFontSize = 0,
@@ -250,7 +248,7 @@ export function LifeControls({
   const identity = seatIdentityLabel(seatNumber, playerName)
   const sideways = Math.abs(contentRotation) === 90
   const rules = playSystemRules(system)
-  const tapStep = lifeStep ?? rules.counter.tapStep
+  const tapStep = rules.counter.tapStep
   const locked = lockedReason !== undefined && !disabled
   const minusBump = useSharedValue(0)
   const plusBump = useSharedValue(0)

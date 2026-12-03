@@ -736,7 +736,7 @@ describe("NewGameScreen", () => {
     expect(new Set(players.map(({ shape }) => shape)).size).toBe(3)
   })
 
-  it("picks a life preset or types one, and saves a per-game change amount", () => {
+  it("picks a life preset or types one, using the system tap step without a picker", () => {
     const onStartLocal = jest.fn()
     const view = setup({ onStartLocal })
 
@@ -744,9 +744,8 @@ describe("NewGameScreen", () => {
     fireEvent.press(view.getByTestId("game-type-mtg-standard"))
     openOptions()
     expect(view.queryByTestId("starting-counter-50")).toBeNull()
+    expect(view.queryByTestId("life-step")).toBeNull()
     fireEvent.press(view.getByTestId("starting-counter-30"))
-    fireEvent.press(view.getByTestId("life-step"))
-    fireEvent.press(view.getByTestId("life-step-option-5"))
     fireEvent.press(view.getByTestId("starting-counter-custom"))
     fireEvent.changeText(view.getByTestId("starting-counter-custom-input"), "2a6")
     fireEvent(view.getByTestId("starting-counter-custom-input"), "blur")
@@ -757,7 +756,7 @@ describe("NewGameScreen", () => {
     expect(onStartLocal).toHaveBeenCalledWith(expect.any(Array), 26, {
       format: "standard",
       layout: "auto",
-      lifeStep: 5,
+      lifeStep: 1,
       system: "mtg",
     })
   })

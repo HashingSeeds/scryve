@@ -109,7 +109,6 @@ export default {
     clockCountdown: "카운트다운",
     clockStopwatch: "스톱워치",
     minutesLeft: "남은 시간(분)",
-    changeBy: "탭당 변화량",
     layout: "레이아웃",
     changeAppearance: "{{name}}님의 모양 변경",
     nameForPlayer: "{{seat}}번 자리 플레이어 이름",

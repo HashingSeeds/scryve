@@ -120,7 +120,6 @@ export default {
     clockCountdown: "Compte à rebours",
     clockStopwatch: "Chronomètre",
     minutesLeft: "Minutes restantes",
-    changeBy: "Par toucher",
     layout: "Disposition",
     changeAppearance: "Modifier l’apparence de {{name}}",
     nameForPlayer: "Nom du joueur {{seat}}",

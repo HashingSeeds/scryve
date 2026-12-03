@@ -1295,7 +1295,6 @@ const ConnectedBoardReady = memo(function ConnectedBoardReady({
             boardOrientation={boardOrientation}
             seats={players}
             system={system}
-            lifeStep={game.lifeStep}
             onOpenRule={(ruleId) => system && onRules?.(system, ruleId)}
             layoutVariant={layoutVariant}
             seatOrder={seatOrder}

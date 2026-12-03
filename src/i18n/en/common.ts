@@ -64,8 +64,6 @@ const common = {
       commanderColor: "Opens the commander color choices",
       // es: Quote the visible label exactly: "Abre las opciones de «Añadir a»".
       addTo: "Opens the choices for where to add the card",
-      // es: The field is labelled "Per tap" (play:newGame.changeBy, "Por toque"). Use "Abre las opciones de «Por toque»".
-      changeBy: "Opens the per-tap amount choices",
       // ko: '내 자리 선택지를 엽니다'.
       // es: Quote the visible label exactly: "Abre las opciones de «Soy yo»".
       thisIsMe: "Opens the choice of which seat is yours",
@@ -84,8 +82,6 @@ const common = {
       commanderColor: "Close commander color choices",
       // es: Quote the visible label exactly: "Cerrar opciones de «Añadir a»".
       addTo: "Close the choices for where to add the card",
-      // es: The field is labelled "Per tap" (play:newGame.changeBy, "Por toque"). Use "Cerrar opciones de «Por toque»".
-      changeBy: "Close the per-tap amount choices",
       // ko: '내 자리 선택지 닫기'.
       // es: Quote the visible label exactly: "Cerrar opciones de «Soy yo»".
       thisIsMe: "Close the choice of which seat is yours",
