@@ -34,7 +34,6 @@ function ClaimThenSync({
   isCountPro: boolean
 }) {
   const [decided, setDecided] = useState<string>()
-  // why: the claim is a local move, so it runs from the confirmed account without the profile bootstrap a Pro sync needs, and a foreground resume re-runs it so rows gathered on resume become decidable without a remount.
   useEffect(() => {
     let stopOffer = offerCollectionClaim(scope, () => setDecided(scope))
     const subscription = AppState.addEventListener("change", (state) => {

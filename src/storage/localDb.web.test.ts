@@ -275,6 +275,14 @@ describe("web local card database", () => {
     act(() => {
       offerCollectionClaim("scope-retry", decided)
     })
+    // why: the offer must carry the recovered records for the signed-in decision.
+    expect(currentCollectionClaim()).toMatchObject({
+      scope: "scope-retry",
+      records: expect.arrayContaining([
+        expect.objectContaining({ id: "e-big" }),
+        expect.objectContaining({ id: "e-huge" }),
+      ]),
+    })
     expect(
       localCardDb.listCollectionEntries({ ownerScope: LOCAL_COLLECTION_SCOPE }).map(({ id }) => id),
     ).toEqual(["e-small", "e-big", "e-huge"])
