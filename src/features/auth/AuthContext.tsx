@@ -188,7 +188,6 @@ export function CloudProviders({ children }: { children: ReactNode }) {
       claimLegacyIntoLocal()
     }
   }, [config.configured])
-  // why: a foreground resume is the retry for legacy rows whose earlier move could not fit, signed in or not.
   useEffect(() => watchForegroundForLegacyClaim(), [])
   if (!config.configured) {
     return (

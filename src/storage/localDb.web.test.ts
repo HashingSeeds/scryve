@@ -1,3 +1,4 @@
+import { AppState, type AppStateStatus } from "react-native"
 import { act } from "@testing-library/react-native"
 
 import {
@@ -5,7 +6,8 @@ import {
   decideCollectionClaim,
   offerCollectionClaim,
 } from "@/features/collection/collectionClaim"
-import { claimLegacyIntoLocal, setCollectionScope } from "@/features/collection/collectionStore"
+import { watchForegroundForLegacyClaim } from "@/features/collection/collectionClaim"
+import { setCollectionScope } from "@/features/collection/collectionStore"
 import { storage } from "@/utils/storage"
 
 import { localCardDb } from "./localDb.web"
@@ -253,16 +255,22 @@ describe("web local card database", () => {
     expect(storage.getString("scryve.cardDb.collection.v1.e-big")).not.toBeUndefined()
     expect(storage.getString("scryve.cardDb.collection.v1.e-huge")).not.toBeUndefined()
 
-    // why: a foreground resume retries without needing a pending claim.
     limit = Number.MAX_SAFE_INTEGER
-    claimLegacyIntoLocal()
+    const listeners: ((state: AppStateStatus) => void)[] = []
+    const watchSpy = jest.spyOn(AppState, "addEventListener").mockImplementation((_, listener) => {
+      listeners.push(listener)
+      return { remove: () => {} }
+    })
+    const stopWatching = watchForegroundForLegacyClaim()
+    listeners.at(-1)?.("active")
     expect(
       localCardDb.listCollectionEntries({ ownerScope: LOCAL_COLLECTION_SCOPE }).map(({ id }) => id),
     ).toEqual(["e-small", "e-big", "e-huge"])
     expect(storage.getString("scryve.cardDb.collection.v1.e-big")).toBeUndefined()
     expect(storage.getString("scryve.cardDb.collection.v1.e-huge")).toBeUndefined()
+    watchSpy.mockRestore()
+    stopWatching()
 
-    limit = Number.MAX_SAFE_INTEGER
     const decided = jest.fn()
     act(() => {
       offerCollectionClaim("scope-retry", decided)

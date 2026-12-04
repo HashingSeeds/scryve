@@ -49,7 +49,6 @@ export function useCollectionClaim(): CollectionClaim | undefined {
   )
 }
 
-/** why: a foreground resume is the retry for legacy rows whose earlier move could not fit, and it works whether the player is signed in or not. */
 export function watchForegroundForLegacyClaim(): () => void {
   const subscription = AppState.addEventListener("change", (state) => {
     if (state === "active") claimLegacyIntoLocal()

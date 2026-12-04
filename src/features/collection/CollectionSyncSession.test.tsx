@@ -65,7 +65,6 @@ describe("CollectionSyncSession", () => {
         subscriptions.push(listener)
         return { remove: () => {} }
       })
-    // why: a full store keeps the mount-time gather from moving the row, so only the foreground retry can.
     localCardDb.upsertCollectionEntry(
       {
         id: "legacy-1",
@@ -101,10 +100,8 @@ describe("CollectionSyncSession", () => {
     expect(localCardDb.listCollectionEntries({ ownerScope: LEGACY_COLLECTION_SCOPE })).toHaveLength(
       0,
     )
-    // why: the foreground re-offer makes the gathered row decidable for the signed-in account.
     expect(currentCollectionClaim()).toMatchObject({ scope: expect.stringContaining("owner-a") })
 
-    // why: signing out must clear a foreground-created claim, or Add could move cards into the previous account.
     view.unmount()
     expect(currentCollectionClaim()).toBeUndefined()
   })
