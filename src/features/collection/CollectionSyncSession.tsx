@@ -11,7 +11,6 @@ import { scopedOwnerId } from "@/features/decks/decksSync"
 
 import { offerCollectionClaim } from "./collectionClaim"
 import { releaseSyncScope } from "./collectionOutbox"
-import { claimLegacyIntoLocal } from "./collectionStore"
 import { startCollectionSync } from "./collectionSync"
 
 function ProCollectionSync({ ownerId, scope }: { ownerId: string; scope: string }) {
@@ -37,13 +36,13 @@ function ClaimThenSync({
   const [decided, setDecided] = useState<string>()
   // why: the claim is a local move, so it runs from the confirmed account without the profile bootstrap a Pro sync needs.
   useEffect(() => offerCollectionClaim(scope, () => setDecided(scope)), [scope])
-  // why: a foreground resume is a retry for legacy rows whose earlier move could not fit, without needing a pending claim.
+  // why: a foreground resume re-runs the offer, so rows gathered on resume become decidable without a remount.
   useEffect(() => {
     const subscription = AppState.addEventListener("change", (state) => {
-      if (state === "active") claimLegacyIntoLocal()
+      if (state === "active") offerCollectionClaim(scope, () => setDecided(scope))
     })
     return () => subscription?.remove()
-  }, [])
+  }, [scope])
   // why: web tabs share localStorage without transactions, so pushes could interleave across tabs; collection sync stays native-only.
   if (Platform.OS === "web" || !isCountPro || decided !== scope) return null
   return (

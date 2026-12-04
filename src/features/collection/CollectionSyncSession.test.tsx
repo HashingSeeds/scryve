@@ -2,6 +2,7 @@ import { Platform, AppState, type AppStateStatus } from "react-native"
 import { act } from "@testing-library/react-native"
 import { render, waitFor } from "@testing-library/react-native"
 
+import { currentCollectionClaim } from "@/features/collection/collectionClaim"
 import { resetConnectedProfileBootstrapForTests } from "@/features/connected/useConnectedProfile"
 import { localCardDb } from "@/storage/localDb"
 import { LEGACY_COLLECTION_SCOPE, LOCAL_COLLECTION_SCOPE } from "@/storage/localDbTypes"
@@ -94,6 +95,8 @@ describe("CollectionSyncSession", () => {
     expect(localCardDb.listCollectionEntries({ ownerScope: LEGACY_COLLECTION_SCOPE })).toHaveLength(
       0,
     )
+    // why: the foreground re-offer makes the gathered row decidable for the signed-in account.
+    expect(currentCollectionClaim()).toMatchObject({ scope: expect.stringContaining("owner-a") })
   })
 
   it("starts syncing a Pro account once its profile is ready", async () => {

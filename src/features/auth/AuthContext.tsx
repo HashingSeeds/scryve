@@ -17,6 +17,7 @@ import { APP_ROOT_URL, readPublicCloudConfig } from "@/features/auth/config"
 import { readRevenueCatConfig, SIGNED_OUT_PURCHASES } from "@/features/billing/config"
 import { RevenueCatProvider } from "@/features/billing/RevenueCatContext"
 import { RevenueCatSyncSession } from "@/features/billing/RevenueCatSyncSession"
+import { watchForegroundForLegacyClaim } from "@/features/collection/collectionClaim"
 import {
   LOCAL_COLLECTION_SCOPE,
   claimLegacyIntoLocal,
@@ -187,6 +188,8 @@ export function CloudProviders({ children }: { children: ReactNode }) {
       claimLegacyIntoLocal()
     }
   }, [config.configured])
+  // why: a foreground resume is the retry for legacy rows whose earlier move could not fit, signed in or not.
+  useEffect(() => watchForegroundForLegacyClaim(), [])
   if (!config.configured) {
     return (
       <AuthAccessContext.Provider
