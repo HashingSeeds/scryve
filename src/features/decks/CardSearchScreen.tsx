@@ -1207,58 +1207,11 @@ export function CardSearch({
     if (!choosingCommander || !commanderCards?.length) return undefined
     return commanderCards.filter((card) => {
       const cached = cachedRules[cardDetailsKey(card, game)]
-      const known = magicCards?.byName.get(card.name)
-      const checked = known?.legalFormats ? picked : { ...picked, format: [] }
-      return (
-        eligible(cached) &&
-        matchesCardFilters(SCRYFALL_SOURCE, known ?? cached ?? {}, cardFilters, checked) &&
-        matchesColors(
-          cached?.colorIdentity,
-          colorFilters,
-          colorMatch,
-          cached?.commanderEligibility === "color-choice",
-        )
-      )
+      return eligible(cached) && matchesFilters(card.name, cached)
     })
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- why: the filter helpers are re-created each render, so their reactive inputs are listed instead.
   }, [
-    cachedRules,
-    cardFilters,
-    choosingCommander,
-    colorFilters,
-    colorMatch,
-    commanderCards,
-    game,
-    magicCards,
-    picked,
-  ])
-
-  const cachedCandidates = useMemo(() => {
-    if (!offlineResults) return undefined
-    return offlineResults.filter((entry) => {
-      if (
-        choosingCommander &&
-        commanderCards?.some((card) =>
-          card.oracleId && entry.card.oracleId
-            ? card.oracleId === entry.card.oracleId
-            : card.name === entry.card.name,
-        )
-      )
-        return false
-      if (!filtersCards) return true
-      const cached = cachedRules[cardDetailsKey(entry.card, game)]
-      const known = magicCards?.byName.get(entry.card.name)
-      const checked = known?.legalFormats ? picked : { ...picked, format: [] }
-      return (
-        matchesCardFilters(SCRYFALL_SOURCE, known ?? cached ?? {}, cardFilters, checked) &&
-        matchesColors(
-          cached?.colorIdentity,
-          colorFilters,
-          colorMatch,
-          choosingCommander && cached?.commanderEligibility === "color-choice",
-        )
-      )
-    })
-  }, [
+    backgroundPairing,
     cachedRules,
     cardFilters,
     choosingCommander,
@@ -1266,12 +1219,38 @@ export function CardSearch({
     colorMatch,
     commanderCards,
     filtersCards,
+    format,
     game,
     magicCards,
-    offlineResults,
+    pauperCommander,
     picked,
   ])
 
+  const cachedCandidates = useMemo(() => {
+    if (!offlineResults) return undefined
+    return offlineResults.filter(
+      (entry) =>
+        (!choosingCommander || !inDeck(entry.card)) &&
+        (!filtersCards ||
+          matchesFilters(entry.card.name, cachedRules[cardDetailsKey(entry.card, game)])),
+    )
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- why: the filter helpers are re-created each render, so their reactive inputs are listed instead.
+  }, [
+    backgroundPairing,
+    cachedRules,
+    cardFilters,
+    choosingCommander,
+    colorFilters,
+    colorMatch,
+    commanderCards,
+    filtersCards,
+    format,
+    game,
+    magicCards,
+    offlineResults,
+    pauperCommander,
+    picked,
+  ])
   const inDeckMatches = useMemo(() => {
     if (!needle || !deckCards?.length) return undefined
     const matches = deckCards.filter((card) => card.name.toLocaleLowerCase().includes(needle))
