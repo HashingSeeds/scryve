@@ -62,7 +62,6 @@ function deleteKey(key: string) {
   storage.remove(key)
 }
 
-/** why: writing the destination before freeing the source means any failure rolls the record's own transaction back with both copies intact; a record the store cannot hold twice stays in the source scope for the next claim instead of ever being lost. */
 function moveRecord(
   sourceKey: string,
   sourceValue: string | undefined,
@@ -314,7 +313,6 @@ export const localCardDb: LocalCardDb = {
         ? LEGACY_COLLECTION_PREFIX
         : scopePrefix(COLLECTION_PREFIX, fromScope)
 
-    // why: one transaction per record keeps every move atomic, so a later record's failure cannot strand an earlier one's half-move.
     for (const key of storage.getAllKeys()) {
       if (key.startsWith(fromBinderPrefix)) {
         const raw = storage.getString(key)
@@ -329,9 +327,7 @@ export const localCardDb: LocalCardDb = {
             this.transaction(() => {
               moved = moveRecord(key, raw, targetKey, JSON.stringify(binder)) || moved
             })
-          } catch {
-            // why: the record stays in the source scope for the next claim instead of failing startup.
-          }
+          } catch {}
         } else if (storage.getString(key) === raw) {
           deleteKey(key)
           moved = true
@@ -348,9 +344,7 @@ export const localCardDb: LocalCardDb = {
             this.transaction(() => {
               moved = moveRecord(key, raw, targetKey, JSON.stringify(entry)) || moved
             })
-          } catch {
-            // why: the record stays in the source scope for the next claim instead of failing startup.
-          }
+          } catch {}
         } else if (storage.getString(key) === raw) {
           deleteKey(key)
           moved = true

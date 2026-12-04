@@ -246,6 +246,16 @@ describe("web local card database", () => {
     // why: the leftover v1 records stay queued in the source scope for the next claim.
     expect(storage.getString("scryve.cardDb.collection.v1.e-big")).not.toBeUndefined()
     expect(storage.getString("scryve.cardDb.collection.v1.e-huge")).not.toBeUndefined()
+
+    limit = Number.MAX_SAFE_INTEGER
+    expect(localCardDb.moveCollectionScope(LEGACY_COLLECTION_SCOPE, LOCAL_COLLECTION_SCOPE)).toBe(
+      true,
+    )
+    expect(
+      localCardDb.listCollectionEntries({ ownerScope: LOCAL_COLLECTION_SCOPE }).map(({ id }) => id),
+    ).toEqual(["e-small", "e-big", "e-huge"])
+    expect(storage.getString("scryve.cardDb.collection.v1.e-big")).toBeUndefined()
+    expect(storage.getString("scryve.cardDb.collection.v1.e-huge")).toBeUndefined()
   })
 
   it("restores a later write's before-image before an older, larger value under quota", () => {
