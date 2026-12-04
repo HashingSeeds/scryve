@@ -740,6 +740,7 @@ export function ensureCheckoutPricesFresh(
 
 export function useCatalogSync(game: string, enabled = true) {
   const supported = isScryfallSystem(game)
+  // why: passive callers (StoreCheckoutSheet) still observe refreshes; `enabled` only skips starting the general sync.
   const snapshot = useSyncExternalStore(
     subscribeCatalog,
     () => catalogSnapshot(game),

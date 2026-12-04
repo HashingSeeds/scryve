@@ -1,0 +1,112 @@
+import { View } from "react-native"
+import type { TextStyle, ViewStyle } from "react-native"
+
+import { Text } from "@/components/Text"
+import { formatCurrency, formatList, formatRatio } from "@/i18n/format"
+import { translate } from "@/i18n/translate"
+import { useAppTheme } from "@/theme/context"
+import { radius } from "@/theme/radius"
+import type { ThemedStyle } from "@/theme/types"
+
+const BADGE_MAX_FONT_SCALE = 1.5
+
+function cardMetaDisplay({
+  priceCents,
+  owned,
+  needed,
+}: {
+  priceCents?: number
+  owned?: number
+  needed?: number
+}) {
+  const priceText =
+    priceCents !== undefined && priceCents > 0 ? formatCurrency(priceCents, "USD") : undefined
+  const hasOwned = owned !== undefined && owned > 0
+  const partial = hasOwned && needed !== undefined && needed > 0 && owned < needed
+  const ownedLabel = !hasOwned
+    ? undefined
+    : partial
+      ? translate("decks:collection.ownedPartial", { ratio: formatRatio(owned, needed) })
+      : needed !== undefined && needed > 0
+        ? translate("decks:collection.ownedBadge")
+        : owned > 1
+          ? translate("decks:collection.ownedCount", { count: owned })
+          : translate("decks:collection.ownedBadge")
+  return { priceText, ownedLabel, partial }
+}
+
+export function withCardMetaLabel(
+  baseLabel: string,
+  meta: { priceCents?: number; owned?: number; needed?: number },
+) {
+  const { priceText, ownedLabel } = cardMetaDisplay(meta)
+  if (!priceText && !ownedLabel) return baseLabel
+  return formatList([baseLabel, priceText, ownedLabel])
+}
+
+export function CardMetaStrip({
+  priceCents,
+  owned,
+  needed,
+  compact,
+}: {
+  priceCents?: number
+  owned?: number
+  needed?: number
+  compact?: boolean
+}) {
+  const { themed } = useAppTheme()
+  const { priceText, ownedLabel, partial } = cardMetaDisplay({ priceCents, owned, needed })
+  if (!priceText && !ownedLabel) return null
+
+  return (
+    <View style={[themed($strip), compact && themed($compactStrip)]}>
+      {priceText ? (
+        <Text
+          size={compact ? "xxs" : "meta"}
+          weight="medium"
+          tone="dim"
+          numberOfLines={1}
+          style={$price}
+          text={priceText}
+        />
+      ) : null}
+      {ownedLabel ? (
+        <View style={[themed($badge), partial ? themed($partialBadge) : themed($ownedBadge)]}>
+          <Text
+            size="xxs"
+            weight="medium"
+            maxFontSizeMultiplier={BADGE_MAX_FONT_SCALE}
+            numberOfLines={1}
+            style={partial ? themed($partialText) : themed($ownedText)}
+            text={ownedLabel}
+          />
+        </View>
+      ) : null}
+    </View>
+  )
+}
+
+const $strip: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  flexDirection: "row",
+  flexWrap: "wrap",
+  alignItems: "center",
+  gap: spacing.xs,
+  marginTop: spacing.xxxs,
+})
+const $compactStrip: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  marginTop: spacing.xxs,
+  gap: spacing.xxs,
+})
+const $price: TextStyle = { fontVariant: ["tabular-nums"] }
+const $badge: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
+  paddingHorizontal: spacing.xs,
+  paddingVertical: 1,
+  borderRadius: radius.full,
+  borderWidth: 1,
+  backgroundColor: colors.searchSectionFill,
+})
+const $ownedBadge: ThemedStyle<ViewStyle> = ({ colors }) => ({ borderColor: colors.success })
+const $partialBadge: ThemedStyle<ViewStyle> = ({ colors }) => ({ borderColor: colors.brandText })
+const $ownedText: ThemedStyle<TextStyle> = ({ colors }) => ({ color: colors.success })
+const $partialText: ThemedStyle<TextStyle> = ({ colors }) => ({ color: colors.brandText })

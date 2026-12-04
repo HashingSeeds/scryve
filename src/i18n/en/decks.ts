@@ -666,6 +666,13 @@ const decks = {
     ownershipSummary: "Owned {{owned}} of {{total}}",
     ownershipMissing: "{{missing}} missing · {{cost}}",
     ownershipComplete: "You own every card in this deck",
+    // Short badge on a card row when the player owns the card, or owns every copy the deck needs.
+    ownedBadge: "Owned",
+    // Short badge on a card search result when the player owns multiple copies, e.g. "3 owned".
+    ownedCount_one: "{{count}} owned",
+    ownedCount_other: "{{count}} owned",
+    // Short badge on a deck list row when the player owns some but not all needed copies, e.g. "Owned 2/4". {{ratio}} is formatted like "2/4".
+    ownedPartial: "Owned {{ratio}}",
     buyMissing: "Buy missing",
     // Action on a deck that adds its cards (or its missing copies) to the player's card collection.
     addToCollection: "Add to collection",

@@ -3,6 +3,7 @@ import type { CatalogPrice, CatalogPrinting } from "@/storage/catalogDbTypes"
 import { localCardDb } from "@/storage/localDb"
 import type { StoredCollectionEntry } from "@/storage/localDbTypes"
 
+import { resolveCardRowMeta, resolveDeckCardRowMeta } from "./cardRowMeta"
 import { valueCollectionEntries } from "./catalogSync"
 import { computeDeckOwnership } from "./deckOwnership"
 
@@ -99,5 +100,27 @@ describe("collection SQLite scale benchmark (30,000 cards)", () => {
     expect(ownership.ownedCards).toBe(100)
     expect(ownership.missingCards).toBe(0)
     expect(tOwnMs).toBeLessThan(250)
+
+    const metaBatchSpy = jest.spyOn(catalogDb, "getPricesBatch")
+    const metaPerRowSpy = jest.spyOn(catalogDb, "getPricesForPrinting")
+    const tDeckMetaStart = performance.now()
+    const deckMeta = resolveDeckCardRowMeta("mtg", deckCards, ownership)
+    const tDeckMetaMs = performance.now() - tDeckMetaStart
+    expect(metaBatchSpy).toHaveBeenCalledTimes(1)
+    expect(metaPerRowSpy).not.toHaveBeenCalled()
+    expect(deckMeta.size).toBe(100)
+    expect(deckMeta.get(deckCards[0])).toEqual({ priceCents: 100, owned: 15, needed: 1 })
+    expect(tDeckMetaMs).toBeLessThan(250)
+
+    const tSearchMetaStart = performance.now()
+    const searchMeta = resolveCardRowMeta("mtg", deckCards.slice(0, 60))
+    const tSearchMetaMs = performance.now() - tSearchMetaStart
+    expect(metaBatchSpy).toHaveBeenCalledTimes(2)
+    expect(metaPerRowSpy).not.toHaveBeenCalled()
+    expect(searchMeta.size).toBe(60)
+    expect(searchMeta.get(deckCards[0])).toEqual({ priceCents: 100, owned: 15 })
+    expect(tSearchMetaMs).toBeLessThan(250)
+    metaBatchSpy.mockRestore()
+    metaPerRowSpy.mockRestore()
   })
 })

@@ -11,6 +11,7 @@ import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
 import type { ThemedStyle } from "@/theme/types"
 
+import { CardMetaStrip, withCardMetaLabel } from "./CardMetaStrip"
 import { printingKey, type DeckCard } from "./deckCards"
 import { isCommanderPick } from "./deckDraft"
 
@@ -20,6 +21,9 @@ export function DeckCardRow({
   format,
   editing,
   subtitle,
+  priceCents,
+  owned,
+  needed,
   disabled,
   onFocus,
   onIncrement,
@@ -34,6 +38,9 @@ export function DeckCardRow({
   format: string
   editing: boolean
   subtitle?: string
+  priceCents?: number
+  owned?: number
+  needed?: number
   disabled?: boolean
   onFocus: (card: DeckCard) => void
   onIncrement: (card: DeckCard) => void
@@ -48,10 +55,13 @@ export function DeckCardRow({
     <View style={themed($card)}>
       <TouchableOpacity
         accessibilityRole="button"
-        accessibilityLabel={translate("decks:cardQuantity", {
-          quantity: card.quantity,
-          card: card.name,
-        })}
+        accessibilityLabel={withCardMetaLabel(
+          translate("decks:cardQuantity", {
+            quantity: card.quantity,
+            card: card.name,
+          }),
+          { priceCents, owned, needed },
+        )}
         testID={testID ?? `deck-card-row-${printingKey(card)}`}
         style={themed($cardLink)}
         onPress={() => onFocus(card)}
@@ -68,6 +78,7 @@ export function DeckCardRow({
         <View style={$flex}>
           <Text size="sm" weight="medium" text={card.name} numberOfLines={2} />
           {subtitle ? <Text size="meta" tone="dim" text={subtitle} numberOfLines={1} /> : null}
+          <CardMetaStrip priceCents={priceCents} owned={owned} needed={needed} />
         </View>
       </TouchableOpacity>
       {editing ? (
@@ -203,7 +214,7 @@ export function DeckCardListSkeleton({
   ))
 }
 
-const $flex: ViewStyle = { flex: 1 }
+const $flex: ViewStyle = { flex: 1, minWidth: 0 }
 const $row: ViewStyle = { flexDirection: "row", alignItems: "center" }
 const $touch: ViewStyle = {
   minWidth: 44,

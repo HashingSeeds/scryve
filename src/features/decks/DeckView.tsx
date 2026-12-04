@@ -13,6 +13,7 @@ import { Text } from "@/components/Text"
 import { TextAction } from "@/components/TextAction"
 import { TextField } from "@/components/TextField"
 import { BuiltDeckSwitch } from "@/features/collection/BuiltDeck"
+import { resolveDeckCardRowMeta } from "@/features/collection/cardRowMeta"
 import { useCatalogSync } from "@/features/collection/catalogSync"
 import { useCollectionRevision } from "@/features/collection/collectionStore"
 import { computeDeckOwnership } from "@/features/collection/deckOwnership"
@@ -198,8 +199,8 @@ export function DeckView({
         : shownCards,
     [commanderSideboard, includeSideboard, shownCards, side?.id],
   )
-  const collectionRevision = useCollectionRevision()
   const showOwnership = prereleaseBuild() && building && !cardsUnavailable && shownCards.length > 0
+  const collectionRevision = useCollectionRevision(showOwnership)
   const catalogSync = useCatalogSync(game, showOwnership)
   const ownership = useMemo(() => {
     void collectionRevision
@@ -235,6 +236,29 @@ export function DeckView({
     catalogSync.version,
   ])
   const buyMissingCount = fullOwnership?.missingCards ?? ownership?.missingCards ?? 0
+  const rowOwnership = useMemo(() => {
+    void collectionRevision
+    void catalogSync.version
+    if (!showOwnership) return undefined
+    return commanderSideboard && !includeSideboard && ownershipCards.length
+      ? computeDeckOwnership(game, shownCards)
+      : ownership
+  }, [
+    catalogSync.version,
+    collectionRevision,
+    commanderSideboard,
+    includeSideboard,
+    game,
+    ownership,
+    ownershipCards.length,
+    showOwnership,
+    shownCards,
+  ])
+  const rowMeta = useMemo(() => {
+    void catalogSync.version
+    if (!rowOwnership) return undefined
+    return resolveDeckCardRowMeta(game, shownCards, rowOwnership)
+  }, [catalogSync.version, game, rowOwnership, shownCards])
   const catalogReady = useMemo(() => {
     void catalogSync.version
     return showOwnership && catalogDb.hasPrintings(game) && catalogDb.hasPrices(game)
@@ -286,6 +310,7 @@ export function DeckView({
         keyExtractor={(card, index) => `${printingKey(card)}:${index}`}
         stickySectionHeadersEnabled={false}
         estimatedItemSize={DECK_ROW_HEIGHT}
+        extraData={rowMeta}
         recycleItems
         ListHeaderComponent={
           <>
@@ -419,6 +444,7 @@ export function DeckView({
         )}
         renderItem={({ item }) => {
           const to = building && onMove ? moveTarget({ game, format }, item) : undefined
+          const meta = rowMeta?.get(item)
           return (
             <DeckCardRow
               card={item}
@@ -426,6 +452,9 @@ export function DeckView({
               format={format}
               editing={building}
               subtitle={building ? analysis?.detailsFor(item)?.typeLine : undefined}
+              priceCents={meta?.priceCents}
+              owned={meta?.owned}
+              needed={meta?.needed}
               disabled={rowsDisabled}
               onFocus={onFocus}
               onIncrement={onIncrement}
@@ -601,7 +630,7 @@ export function DeckView({
     </>
   )
 }
-const DECK_ROW_HEIGHT = 66
+const DECK_ROW_HEIGHT = 76
 const NATIVE_LIST_PROPS = Platform.select({
   native: { keyboardShouldPersistTaps: "handled" } as const,
 })

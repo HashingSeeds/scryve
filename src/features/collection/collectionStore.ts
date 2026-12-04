@@ -151,11 +151,13 @@ export function subscribeCollection(listener: () => void) {
   }
 }
 
-export function useCollectionRevision(): number {
+const NOOP_SUBSCRIBE = () => () => {}
+
+export function useCollectionRevision(enabled = true): number {
   return useSyncExternalStore(
-    subscribeCollection,
-    () => revision,
-    () => revision,
+    enabled ? subscribeCollection : NOOP_SUBSCRIBE,
+    () => (enabled ? revision : 0),
+    () => (enabled ? revision : 0),
   )
 }
 
