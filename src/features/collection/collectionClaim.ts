@@ -49,7 +49,6 @@ export function useCollectionClaim(): CollectionClaim | undefined {
 }
 
 export function offerCollectionClaim(scope: string, onDecided: () => void): () => void {
-  // why: every prompt is a chance to gather unattributed legacy rows whose earlier move could not fit, so they become available to this decision.
   claimLegacyIntoLocal()
   if (deferred.has(scope)) {
     // why: a deferred decision must not stall an already-synced account on a revisit, so its session still starts.
@@ -80,6 +79,8 @@ const offeredCardCount = (records: readonly SyncRecord[]) =>
 
 function reoffer(claim: CollectionClaim): void {
   if (deferred.has(claim.scope)) return
+  // why: a decision is a user action, so it is also a chance to gather stuck legacy rows without waiting for a remount.
+  claimLegacyIntoLocal()
   const records = unclaimedLocalRecords(claim.scope)
   if (records.length === 0) return
   // why: cards that arrived or changed after the offer need their own decision, so the prompt opens again for them.

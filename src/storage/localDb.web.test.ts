@@ -1,6 +1,11 @@
 import { act } from "@testing-library/react-native"
 
-import { currentCollectionClaim, offerCollectionClaim } from "@/features/collection/collectionClaim"
+import {
+  currentCollectionClaim,
+  decideCollectionClaim,
+  offerCollectionClaim,
+} from "@/features/collection/collectionClaim"
+import { setCollectionScope } from "@/features/collection/collectionStore"
 import { storage } from "@/utils/storage"
 
 import { localCardDb } from "./localDb.web"
@@ -242,11 +247,9 @@ describe("web local card database", () => {
       true,
     )
 
-    // why: the destination is written before the source is freed, so a record the store cannot hold twice never risks its only copy.
     expect(
       localCardDb.listCollectionEntries({ ownerScope: LOCAL_COLLECTION_SCOPE }).map(({ id }) => id),
     ).toEqual(["e-small"])
-    // why: the leftover v1 records stay queued in the source scope for the next claim.
     expect(storage.getString("scryve.cardDb.collection.v1.e-big")).not.toBeUndefined()
     expect(storage.getString("scryve.cardDb.collection.v1.e-huge")).not.toBeUndefined()
 
@@ -262,6 +265,15 @@ describe("web local card database", () => {
     expect(storage.getString("scryve.cardDb.collection.v1.e-big")).toBeUndefined()
     expect(storage.getString("scryve.cardDb.collection.v1.e-huge")).toBeUndefined()
     expect(currentCollectionClaim()).toMatchObject({ scope: "scope-retry" })
+
+    // why: keeping the offered cards re-opens the prompt, which gathers any rows that were still stuck.
+    setCollectionScope("scope-retry")
+    const kept = currentCollectionClaim()
+    act(() => {
+      decideCollectionClaim(kept!, "keep")
+    })
+    expect(currentCollectionClaim()).toBeUndefined()
+    expect(decided).toHaveBeenCalled()
     setSpy.mockRestore()
     removeSpy.mockRestore()
     expect(storage.getString("scryve.cardDb.collection.v1.e-big")).toBeUndefined()
