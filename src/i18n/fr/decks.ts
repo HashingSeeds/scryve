@@ -325,6 +325,9 @@ export default {
   cardFocus: {
     close: "Fermer les détails de la carte",
     changePrinting: "Changer l’édition",
+    printings: "Impressions",
+    previousPrinting: "Impression précédente",
+    nextPrinting: "Impression suivante",
     front: "Recto",
     back: "Verso",
     loadingDetails: "Chargement des détails…",

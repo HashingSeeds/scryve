@@ -339,6 +339,12 @@ const decks = {
     close: "Close card details",
     // Opens a list of this card's printings so the player can pick the one they have or want.
     changePrinting: "Change printing",
+    // Header of the list of every printing of this card.
+    printings: "Printings",
+    // Shows the previous printing of this card.
+    previousPrinting: "Previous printing",
+    // Shows the next printing of this card.
+    nextPrinting: "Next printing",
     // The front face of a double-faced card.
     front: "Front",
     // The back face of a double-faced card, not navigation.

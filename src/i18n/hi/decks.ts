@@ -298,6 +298,9 @@ export default {
   cardFocus: {
     close: "कार्ड विवरण बंद करें",
     changePrinting: "प्रिंटिंग बदलें",
+    printings: "प्रिंटिंग्स",
+    previousPrinting: "पिछली प्रिंटिंग",
+    nextPrinting: "अगली प्रिंटिंग",
     front: "सामने",
     back: "पीछे",
     loadingDetails: "विवरण लोड हो रहा है…",

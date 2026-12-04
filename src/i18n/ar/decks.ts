@@ -330,6 +330,9 @@ export default {
   cardFocus: {
     close: "إغلاق تفاصيل البطاقة",
     changePrinting: "تغيير الإصدار",
+    printings: "الإصدارات",
+    previousPrinting: "الإصدار السابق",
+    nextPrinting: "الإصدار التالي",
     front: "الوجه الأمامي",
     back: "الوجه الخلفي",
     loadingDetails: "جارٍ تحميل التفاصيل…",

@@ -292,6 +292,9 @@ export default {
   cardFocus: {
     close: "카드 정보 닫기",
     changePrinting: "프린트 변경",
+    printings: "판본",
+    previousPrinting: "이전 판본",
+    nextPrinting: "다음 판본",
     front: "앞면",
     back: "뒷면",
     loadingDetails: "상세 정보 불러오는 중…",
