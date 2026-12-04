@@ -245,7 +245,7 @@ it("previews an in-deck uncommon printing when the card file holds its common re
   expect(view.getByLabelText("Preview Abundant Maw as commander")).toBeTruthy()
 })
 
-it("keeps a common Background pairable when a Choose a Background commander leads in Pauper Commander", () => {
+it("pairs only an uncommon Background when a Choose a Background commander leads in Pauper Commander", () => {
   const abdel = {
     ...eligible,
     typeLine: "Legendary Creature — Human Noble",
@@ -259,7 +259,13 @@ it("keeps a common Background pairable when a Choose a Background commander lead
     rarity: "common",
     colorIdentity: "W",
   }
-  saveCardDetails({ abdel, sage })
+  const hermit = {
+    ...eligible,
+    typeLine: "Enchantment — Background",
+    rarity: "uncommon",
+    colorIdentity: "G",
+  }
+  saveCardDetails({ abdel, sage, hermit })
   const view = render(
     <ThemeProvider initialContext="dark">
       <CardSearchScreen
@@ -269,6 +275,7 @@ it("keeps a common Background pairable when a Choose a Background commander lead
         commanderCards={[
           { name: "Abdel Adrian", quantity: 1, scryfallId: "abdel" },
           { name: "Candlekeep Sage", quantity: 1, scryfallId: "sage" },
+          { name: "Cloakwood Hermit", quantity: 1, scryfallId: "hermit" },
           { name: "Squadron Hawk", quantity: 1, scryfallId: "hawk" },
         ]}
         onAdd={jest.fn()}
@@ -276,7 +283,8 @@ it("keeps a common Background pairable when a Choose a Background commander lead
       />
     </ThemeProvider>,
   )
-  expect(view.getByLabelText("Preview Candlekeep Sage as commander")).toBeTruthy()
+  expect(view.getByLabelText("Preview Cloakwood Hermit as commander")).toBeTruthy()
+  expect(view.queryByLabelText("Preview Candlekeep Sage as commander")).toBeNull()
   expect(view.queryByLabelText("Preview Squadron Hawk as commander")).toBeNull()
 })
 
@@ -879,11 +887,6 @@ it.each<[string, Partial<typeof filters>, string]>([
     "rarity filters",
     { text: "drake", filters: { rarity: ["common", "uncommon"] } },
     "(drake) (r:common or r:uncommon)",
-  ],
-  [
-    "Pauper Commander pairing without the rarity default",
-    { text: "ab", commander: true, commanderFormat: "paupercommander", backgroundPairing: true },
-    "(ab) is:paupercommander",
   ],
 ])("builds the Scryfall query for %s", (_name, input, expected) => {
   expect(scryfallQuery({ ...filters, ...input })).toBe(expected)

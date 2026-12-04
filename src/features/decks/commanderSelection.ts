@@ -36,7 +36,7 @@ export function isBackground(details?: CommanderSelectionDetails) {
   return /\bBackground\b/.test(details?.typeLine ?? "")
 }
 
-/** why: a Choose a Background commander pairs with a common Background in Pauper Commander, which search defaults must not hide. */
+/** why: a Choose a Background commander pairs with an uncommon Background in Pauper Commander, which search defaults must not hide. */
 export function choosesBackground(details?: CommanderSelectionDetails) {
   return pairingAbilities(details).has("choose a background")
 }
@@ -51,8 +51,9 @@ export function isPauperCommanderCandidate(details?: CommanderSelectionDetails) 
   )
 }
 
+/** why: PDH rule 907.7 pairs a Choose a Background commander only with an uncommon Background; common Backgrounds stay in the 99. */
 export function isPauperBackground(details?: CommanderSelectionDetails) {
-  return isBackground(details) && (details?.rarity === "common" || details?.rarity === "uncommon")
+  return isBackground(details) && details?.rarity === "uncommon"
 }
 
 export function commanderRuleProblem(
