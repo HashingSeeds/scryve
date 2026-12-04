@@ -1,7 +1,11 @@
+import { claimLegacyIntoLocal } from "@/features/collection/collectionStore"
 import { storage } from "@/utils/storage"
 
 import { localCardDb } from "./localDb.web"
 import { LEGACY_COLLECTION_SCOPE, LOCAL_COLLECTION_SCOPE } from "./localDbTypes"
+
+// why: the store resolves its adapter per platform, so the web test pins it to the web database.
+jest.mock("@/storage/localDb", () => require("./localDb.web"))
 
 describe("web local card database", () => {
   beforeEach(() => {
@@ -236,8 +240,6 @@ describe("web local card database", () => {
     expect(localCardDb.moveCollectionScope(LEGACY_COLLECTION_SCOPE, LOCAL_COLLECTION_SCOPE)).toBe(
       true,
     )
-    setSpy.mockRestore()
-    removeSpy.mockRestore()
 
     // why: the destination is written before the source is freed, so a record the store cannot hold twice never risks its only copy.
     expect(
@@ -247,13 +249,14 @@ describe("web local card database", () => {
     expect(storage.getString("scryve.cardDb.collection.v1.e-big")).not.toBeUndefined()
     expect(storage.getString("scryve.cardDb.collection.v1.e-huge")).not.toBeUndefined()
 
+    // why: the auth effect retries the claim on its next run, so the production path is what must recover the records.
     limit = Number.MAX_SAFE_INTEGER
-    expect(localCardDb.moveCollectionScope(LEGACY_COLLECTION_SCOPE, LOCAL_COLLECTION_SCOPE)).toBe(
-      true,
-    )
+    claimLegacyIntoLocal()
     expect(
       localCardDb.listCollectionEntries({ ownerScope: LOCAL_COLLECTION_SCOPE }).map(({ id }) => id),
     ).toEqual(["e-small", "e-big", "e-huge"])
+    setSpy.mockRestore()
+    removeSpy.mockRestore()
     expect(storage.getString("scryve.cardDb.collection.v1.e-big")).toBeUndefined()
     expect(storage.getString("scryve.cardDb.collection.v1.e-huge")).toBeUndefined()
   })
