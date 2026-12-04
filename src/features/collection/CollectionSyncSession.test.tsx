@@ -65,6 +65,7 @@ describe("CollectionSyncSession", () => {
         subscriptions.push(listener)
         return { remove: () => {} }
       })
+    // why: a full store keeps the mount-time gather from moving the row, so only the foreground retry can.
     localCardDb.upsertCollectionEntry(
       {
         id: "legacy-1",
@@ -83,7 +84,12 @@ describe("CollectionSyncSession", () => {
       },
       LEGACY_COLLECTION_SCOPE,
     )
+    const moves = jest.spyOn(localCardDb, "moveCollectionScope").mockReturnValue(false)
     render(<CollectionSyncSession ownerId="owner-a" />)
+    expect(localCardDb.listCollectionEntries({ ownerScope: LEGACY_COLLECTION_SCOPE })).toHaveLength(
+      1,
+    )
+    moves.mockRestore()
     act(() => {
       subscriptions[0]("active")
     })
