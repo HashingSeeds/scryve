@@ -1,29 +1,54 @@
 import { onStorageClear, storage } from "@/utils/storage"
 
-import type {
-  BinderKind,
-  CardDetailUpsert,
-  LocalCardDb,
-  StoredBinder,
-  StoredCardDetailRow,
-  StoredCollectionEntry,
-  StoredGuestDeckRow,
+import {
+  LEGACY_COLLECTION_SCOPE,
+  LOCAL_COLLECTION_SCOPE,
+  type BinderKind,
+  type CardDetailUpsert,
+  type LocalCardDb,
+  type StoredBinder,
+  type StoredCardDetailRow,
+  type StoredCollectionEntry,
+  type StoredGuestDeckRow,
 } from "./localDbTypes"
 
 // why: web avoids expo-sqlite's WASM/OPFS COOP+COEP headers (which break Clerk, Stripe, and card images) and keeps synchronous cross-tab durability over browser storage.
 const GUEST_DECK_PREFIX = "scryve.cardDb.guestDeck.v1."
 const GUEST_META_PREFIX = "scryve.cardDb.guestMeta.v1."
-const BINDER_PREFIX = "scryve.cardDb.binder.v1."
-const COLLECTION_PREFIX = "scryve.cardDb.collection.v1."
+const LEGACY_BINDER_PREFIX = "scryve.cardDb.binder.v1."
+const LEGACY_COLLECTION_PREFIX = "scryve.cardDb.collection.v1."
+const BINDER_PREFIX = "scryve.cardDb.binder.v2."
+const COLLECTION_PREFIX = "scryve.cardDb.collection.v2."
 const DETAILS_MAP_KEY = "scryve.cardDb.cardDetails.v1"
+
+const scopePrefix = (prefix: string, ownerScope: string) =>
+  `${prefix}${encodeURIComponent(ownerScope)}/`
+const binderKey = (ownerScope: string, id: string) =>
+  `${scopePrefix(BINDER_PREFIX, ownerScope)}${id}`
+const collectionKey = (ownerScope: string, id: string) =>
+  `${scopePrefix(COLLECTION_PREFIX, ownerScope)}${id}`
+
+function parseStoredJson<T>(raw: string | undefined): T | undefined {
+  if (!raw) return undefined
+  try {
+    return JSON.parse(raw) as T
+  } catch {
+    return undefined
+  }
+}
+
+function normalizeBinder(binder: StoredBinder): StoredBinder {
+  // why: scan sessions became places; the native database renames them in its schema upgrade.
+  return (binder.kind as string) === "scan_session" ? { ...binder, kind: "binder" } : binder
+}
 
 let detailsRevision = 0
 let txDepth = 0
-let txUndo: Map<string, string | undefined> | undefined
+let txUndo: { key: string; previous: string | undefined }[] | undefined
 
 function recordUndo(key: string) {
-  if (txUndo && !txUndo.has(key)) {
-    txUndo.set(key, storage.getString(key))
+  if (txUndo) {
+    txUndo.push({ key, previous: storage.getString(key) })
   }
 }
 
@@ -35,6 +60,18 @@ function writeKey(key: string, value: string) {
 function deleteKey(key: string) {
   recordUndo(key)
   storage.remove(key)
+}
+
+function moveRecord(
+  sourceKey: string,
+  sourceValue: string | undefined,
+  targetKey: string,
+  value: string,
+) {
+  if (sourceValue === undefined || storage.getString(sourceKey) !== sourceValue) return false
+  writeKey(targetKey, value)
+  deleteKey(sourceKey)
+  return true
 }
 
 function createdAtOf(payload: string): number {
@@ -169,19 +206,17 @@ export const localCardDb: LocalCardDb = {
     return detailsRevision
   },
 
-  listBinders(kind?: BinderKind): StoredBinder[] {
+  listBinders(kind?: BinderKind, ownerScope = LOCAL_COLLECTION_SCOPE): StoredBinder[] {
     const binders: StoredBinder[] = []
+    const prefix = scopePrefix(BINDER_PREFIX, ownerScope)
     for (const key of storage.getAllKeys()) {
-      if (!key.startsWith(BINDER_PREFIX)) continue
+      if (!key.startsWith(prefix)) continue
       const raw = storage.getString(key)
       if (!raw) continue
       try {
-        let binder = JSON.parse(raw) as StoredBinder
-        // why: scan sessions became places; the native database renames them in its schema upgrade.
-        if ((binder.kind as string) === "scan_session") {
-          binder = { ...binder, kind: "binder" }
-          writeKey(key, JSON.stringify(binder))
-        }
+        const parsed = JSON.parse(raw) as StoredBinder
+        const binder = normalizeBinder(parsed)
+        if (binder !== parsed) writeKey(key, JSON.stringify(binder))
         if (binder.archivedAt !== undefined) continue
         if (kind && binder.kind !== kind) continue
         binders.push(binder)
@@ -190,18 +225,19 @@ export const localCardDb: LocalCardDb = {
     return binders.sort((left, right) => right.updatedAt - left.updatedAt)
   },
 
-  upsertBinder(binder) {
-    writeKey(`${BINDER_PREFIX}${binder.id}`, JSON.stringify(binder))
+  upsertBinder(binder, ownerScope = LOCAL_COLLECTION_SCOPE) {
+    writeKey(binderKey(ownerScope, binder.id), JSON.stringify(binder))
   },
 
-  deleteBinder(id) {
-    deleteKey(`${BINDER_PREFIX}${id}`)
+  deleteBinder(id, ownerScope = LOCAL_COLLECTION_SCOPE) {
+    deleteKey(binderKey(ownerScope, id))
   },
 
   listCollectionEntries(filter = {}): StoredCollectionEntry[] {
     const entries: StoredCollectionEntry[] = []
+    const prefix = scopePrefix(COLLECTION_PREFIX, filter.ownerScope ?? LOCAL_COLLECTION_SCOPE)
     for (const key of storage.getAllKeys()) {
-      if (!key.startsWith(COLLECTION_PREFIX)) continue
+      if (!key.startsWith(prefix)) continue
       const raw = storage.getString(key)
       if (!raw) continue
       try {
@@ -223,7 +259,8 @@ export const localCardDb: LocalCardDb = {
   },
 
   getCollectionEntry(id, options = {}) {
-    const raw = storage.getString(`${COLLECTION_PREFIX}${id}`)
+    const ownerScope = options.ownerScope ?? LOCAL_COLLECTION_SCOPE
+    const raw = storage.getString(collectionKey(ownerScope, id))
     if (!raw) return undefined
     try {
       const entry = JSON.parse(raw) as StoredCollectionEntry
@@ -233,51 +270,105 @@ export const localCardDb: LocalCardDb = {
     }
   },
 
-  upsertCollectionEntry(entry) {
-    writeKey(`${COLLECTION_PREFIX}${entry.id}`, JSON.stringify(entry))
+  upsertCollectionEntry(entry, ownerScope = LOCAL_COLLECTION_SCOPE) {
+    writeKey(collectionKey(ownerScope, entry.id), JSON.stringify(entry))
   },
 
-  upsertCollectionEntries(entries) {
-    for (const entry of entries) this.upsertCollectionEntry(entry)
+  upsertCollectionEntries(entries, ownerScope = LOCAL_COLLECTION_SCOPE) {
+    for (const entry of entries) this.upsertCollectionEntry(entry, ownerScope)
   },
 
-  deleteCollectionEntry(id, deletedAt) {
-    const raw = storage.getString(`${COLLECTION_PREFIX}${id}`)
+  deleteCollectionEntry(id, deletedAt, ownerScope = LOCAL_COLLECTION_SCOPE) {
+    const key = collectionKey(ownerScope, id)
+    const raw = storage.getString(key)
     if (!raw) return
     try {
       const entry = JSON.parse(raw) as StoredCollectionEntry
-      writeKey(
-        `${COLLECTION_PREFIX}${id}`,
-        JSON.stringify({ ...entry, deletedAt, updatedAt: deletedAt }),
-      )
+      writeKey(key, JSON.stringify({ ...entry, deletedAt, updatedAt: deletedAt }))
     } catch {}
   },
+  dropCollectionEntry(id, ownerScope = LOCAL_COLLECTION_SCOPE) {
+    deleteKey(collectionKey(ownerScope, id))
+  },
 
-  ownedQuantitiesByCardId(game, cardIds) {
+  ownedQuantitiesByCardId(game, cardIds, ownerScope = LOCAL_COLLECTION_SCOPE) {
     const wanted = new Set(cardIds)
     const counts = new Map<string, number>()
-    for (const entry of this.listCollectionEntries({ game })) {
+    for (const entry of this.listCollectionEntries({ game, ownerScope })) {
       if (!wanted.has(entry.cardId)) continue
       counts.set(entry.cardId, (counts.get(entry.cardId) ?? 0) + entry.quantity)
     }
     return counts
   },
 
+  moveCollectionScope(fromScope, toScope, options = {}) {
+    if (fromScope === toScope) return false
+    let moved = false
+    const fromBinderPrefix =
+      fromScope === LEGACY_COLLECTION_SCOPE
+        ? LEGACY_BINDER_PREFIX
+        : scopePrefix(BINDER_PREFIX, fromScope)
+    const fromCollectionPrefix =
+      fromScope === LEGACY_COLLECTION_SCOPE
+        ? LEGACY_COLLECTION_PREFIX
+        : scopePrefix(COLLECTION_PREFIX, fromScope)
+
+    for (const key of storage.getAllKeys()) {
+      if (key.startsWith(fromBinderPrefix)) {
+        const raw = storage.getString(key)
+        const parsed = parseStoredJson<StoredBinder>(raw)
+        if (!parsed) continue
+        const binder = normalizeBinder(parsed)
+        if (!options.includeDeleted && binder.archivedAt !== undefined) continue
+        const targetKey = binderKey(toScope, binder.id)
+        const existing = parseStoredJson<StoredBinder>(storage.getString(targetKey))
+        if (!existing || binder.updatedAt > existing.updatedAt) {
+          try {
+            this.transaction(() => {
+              moved = moveRecord(key, raw, targetKey, JSON.stringify(binder)) || moved
+            })
+          } catch {}
+        } else if (storage.getString(key) === raw) {
+          deleteKey(key)
+          moved = true
+        }
+      } else if (key.startsWith(fromCollectionPrefix)) {
+        const raw = storage.getString(key)
+        const entry = parseStoredJson<StoredCollectionEntry>(raw)
+        if (!entry) continue
+        if (!options.includeDeleted && entry.deletedAt !== undefined) continue
+        const targetKey = collectionKey(toScope, entry.id)
+        const existing = parseStoredJson<StoredCollectionEntry>(storage.getString(targetKey))
+        if (!existing || entry.updatedAt > existing.updatedAt) {
+          try {
+            this.transaction(() => {
+              moved = moveRecord(key, raw, targetKey, JSON.stringify(entry)) || moved
+            })
+          } catch {}
+        } else if (storage.getString(key) === raw) {
+          deleteKey(key)
+          moved = true
+        }
+      }
+    }
+    return moved
+  },
+
   transaction(run) {
     const isOuter = txDepth === 0
     if (isOuter) {
-      txUndo = new Map()
+      txUndo = []
     }
     txDepth += 1
     try {
       run()
     } catch (error) {
       if (isOuter && txUndo) {
-        for (const [key, previous] of txUndo) {
+        for (const { key, previous } of [...txUndo].reverse()) {
           if (previous === undefined) storage.remove(key)
           else storage.set(key, previous)
         }
-        if (txUndo.has(DETAILS_MAP_KEY)) detailsRevision += 1
+        if (txUndo.some(({ key }) => key === DETAILS_MAP_KEY)) detailsRevision += 1
       }
       throw error
     } finally {
@@ -292,7 +383,12 @@ export const localCardDb: LocalCardDb = {
     this.clearGuestDecks()
     this.clearCardDetails()
     for (const key of storage.getAllKeys()) {
-      if (key.startsWith(BINDER_PREFIX) || key.startsWith(COLLECTION_PREFIX)) {
+      if (
+        key.startsWith(BINDER_PREFIX) ||
+        key.startsWith(COLLECTION_PREFIX) ||
+        key.startsWith(LEGACY_BINDER_PREFIX) ||
+        key.startsWith(LEGACY_COLLECTION_PREFIX)
+      ) {
         deleteKey(key)
       }
     }

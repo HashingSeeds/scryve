@@ -140,7 +140,7 @@ async function backend() {
   return { account, connect, refresh }
 }
 
-// why: answers the collection prompt the way a player would, then syncs as the session does.
+// why: switches to the account's collection scope, answers the claim prompt the way a player would, then syncs as the session does.
 function startSync(
   device: Device,
   client: SyncClient,
@@ -148,6 +148,7 @@ function startSync(
   scope: string,
   decision: ClaimDecision = "add",
 ) {
+  device.store.setCollectionScope(scope)
   let stop: (() => void) | undefined
   device.claim.offerCollectionClaim(scope, () => {
     stop = device.sync.startCollectionSync(client, subject, scope)
@@ -277,7 +278,7 @@ describe("collection sync", () => {
     expect(phone.store.getCollectionEntry(added.id)).toBeDefined()
   })
 
-  it("queues an edit only for the account it was made under, and another account's Keep drops it", async () => {
+  it("isolates collections and outboxes across accounts, and preserves offline edits until the original account returns", async () => {
     const server = await backend()
     const first = await server.account("owner-a")
     const second = await server.account("owner-b")
@@ -300,18 +301,55 @@ describe("collection sync", () => {
     ])
 
     stopFirst()
+    phone.store.setCollectionScope(phone.store.LOCAL_COLLECTION_SCOPE)
+    expect(shelf(phone).entries).toEqual([])
+    phone.store.addCollectionCard({ ...bolt, quantity: 2 })
+    expect(phone.outbox.pendingSyncRecords("scope-a", 10)).toHaveLength(1)
+
     link.beforeMutation = () => {}
     const stopSecond = startSync(phone, link.client, second.subject, "scope-b", "keep")
     await settle()
+    expect(shelf(phone).entries).toEqual([])
     expect(link.mutations).toBe(2)
     expect(await second.records()).toEqual([])
-    expect(phone.outbox.pendingSyncRecords("scope-a", 10)).toEqual([])
+    expect(phone.outbox.pendingSyncRecords("scope-a", 10)).toMatchObject([
+      { id: ring.id, quantity: 4 },
+    ])
 
     stopSecond()
     link.actor = first.actor
     startSync(phone, link.client, first.subject, "scope-a")
     await settle()
-    expect(await first.records()).toMatchObject([{ id: ring.id, quantity: 1 }])
+    // why: the prompt asks again on return and Add adopts the signed-out card without resetting the cursor.
+    expect(await first.records()).toMatchObject([
+      { id: ring.id, quantity: 4 },
+      { name: "Lightning Bolt", quantity: 2 },
+    ])
+    expect(shelf(phone).entries).toMatchObject([
+      { id: ring.id, quantity: 4 },
+      { name: "Lightning Bolt", quantity: 2 },
+    ])
+
+    phone.store.setCollectionScope(phone.store.LOCAL_COLLECTION_SCOPE)
+    expect(shelf(phone).entries).toEqual([])
+  })
+
+  it("uploads a free account's existing scoped cards without prompting once it upgrades to Pro", async () => {
+    const server = await backend()
+    const owner = await server.account("owner-a")
+    const phone = newDevice()
+    phone.store.setCollectionScope("scope-a")
+    const ring = phone.store.addCollectionCard(solRing)
+    expect(phone.outbox.pendingSyncRecords("scope-a", 10)).toEqual([])
+
+    const link = server.connect(owner.actor, phone)
+    phone.claim.offerCollectionClaim("scope-a", () => {
+      phone.sync.startCollectionSync(link.client, owner.subject, "scope-a")
+    })
+    expect(phone.claim.currentCollectionClaim()).toBeUndefined()
+    await settle()
+
+    expect(await owner.records()).toMatchObject([{ id: ring.id, name: "Sol Ring", quantity: 1 }])
   })
 
   it("keeps a record too large to sync on the device without holding up the rest", async () => {
@@ -342,8 +380,9 @@ describe("collection sync", () => {
     const owner = await server.account("owner-a")
     const phone = newDevice()
     const tablet = newDevice()
-    const box = phone.store.createBinder({ kind: "binder", name: "Box", game: "mtg" })
     startSync(phone, server.connect(owner.actor, phone).client, owner.subject, "scope-a")
+    await settle()
+    const box = phone.store.createBinder({ kind: "binder", name: "Box", game: "mtg" })
     await settle()
     const tabletLink = server.connect(owner.actor, tablet)
     startSync(tablet, tabletLink.client, owner.subject, "scope-a")
@@ -415,7 +454,7 @@ describe("collection sync", () => {
 })
 
 describe("collection claim", () => {
-  it("uploads nothing on Decide later and does not ask again this session", async () => {
+  it("asks nothing on Decide later while the account still syncs, uploading nothing adopted", async () => {
     const server = await backend()
     const owner = await server.account("owner-a")
     const phone = newDevice()
@@ -428,11 +467,14 @@ describe("collection claim", () => {
     phone.claim.offerCollectionClaim("scope-a", decided)
 
     expect(phone.claim.currentCollectionClaim()).toBeUndefined()
-    expect(decided).not.toHaveBeenCalled()
+    // why: deciding later must not stall an already-synced account, so the session still starts.
+    expect(decided).toHaveBeenCalled()
+    // why: nothing was adopted on Decide later, so no records leave the device.
     expect(link.mutations).toBe(0)
+    expect(shelf(phone).entries).toEqual([])
   })
 
-  it("keeps the device's cards off the account on Keep and still syncs the account and later cards", async () => {
+  it("keeps signed-out cards in local on Keep while still syncing the account and later cards", async () => {
     const server = await backend()
     const owner = await server.account("owner-a")
     const tablet = newDevice()
@@ -444,42 +486,39 @@ describe("collection claim", () => {
     const ring = phone.store.addCollectionCard(solRing)
     startSync(phone, server.connect(owner.actor, phone).client, owner.subject, "scope-a", "keep")
     await settle()
-    expect(
-      shelf(phone)
-        .entries.map((entry) => entry.name)
-        .sort(),
-    ).toEqual(["Lightning Bolt", "Sol Ring"])
+    expect(shelf(phone).entries.map((entry) => entry.name)).toEqual(["Lightning Bolt"])
 
-    phone.store.updateCollectionEntry(ring.id, { quantity: 2 })
-    phone.store.buildDeck({ deckKey: "deck-1", name: "Deck", game: "mtg" }, [
-      { id: ring.id, quantity: 1 },
-    ])
     const added = phone.store.addCollectionCard(solRing)
     await settle()
 
     expect(added.id).not.toBe(ring.id)
     expect((await owner.records()).map((record) => record.id).sort()).toEqual(
-      [theirs.id, "deck-1", added.id].sort(),
+      [theirs.id, added.id].sort(),
     )
+
+    phone.store.setCollectionScope(phone.store.LOCAL_COLLECTION_SCOPE)
+    expect(shelf(phone).entries).toMatchObject([{ id: ring.id, name: "Sol Ring", quantity: 1 }])
   })
 
-  it("asks each account once on this device", async () => {
+  it("asks each account once while signed-out cards remain local, and stops once claimed", async () => {
     const server = await backend()
     const first = await server.account("owner-a")
     const phone = newDevice()
     phone.store.addCollectionCard(solRing)
-    startSync(phone, server.connect(first.actor, phone).client, first.subject, "scope-a")()
+    startSync(phone, server.connect(first.actor, phone).client, first.subject, "scope-a", "keep")()
 
     const decided = jest.fn()
+    phone.store.setCollectionScope("scope-b")
     phone.claim.offerCollectionClaim("scope-b", decided)
     const claim = phone.claim.currentCollectionClaim()
     expect(claim).toMatchObject({ scope: "scope-b", cards: 1 })
     expect(decided).not.toHaveBeenCalled()
-    if (claim) phone.claim.decideCollectionClaim(claim, "keep")
+    if (claim) phone.claim.decideCollectionClaim(claim, "add")
     expect(decided).toHaveBeenCalledTimes(1)
 
-    for (const scope of ["scope-a", "scope-b"]) {
+    for (const scope of ["scope-a", "scope-b", "scope-c"]) {
       const again = jest.fn()
+      phone.store.setCollectionScope(scope)
       phone.claim.offerCollectionClaim(scope, again)
       expect(again).toHaveBeenCalled()
       expect(phone.claim.currentCollectionClaim()).toBeUndefined()

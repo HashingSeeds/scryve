@@ -1,7 +1,11 @@
-import { Platform } from "react-native"
+import { Platform, AppState, type AppStateStatus } from "react-native"
+import { act } from "@testing-library/react-native"
 import { render, waitFor } from "@testing-library/react-native"
 
+import { currentCollectionClaim } from "@/features/collection/collectionClaim"
 import { resetConnectedProfileBootstrapForTests } from "@/features/connected/useConnectedProfile"
+import { localCardDb } from "@/storage/localDb"
+import { LEGACY_COLLECTION_SCOPE, LOCAL_COLLECTION_SCOPE } from "@/storage/localDbTypes"
 
 import { CollectionSyncSession } from "./CollectionSyncSession"
 
@@ -31,6 +35,7 @@ describe("CollectionSyncSession", () => {
     jest.clearAllMocks()
     resetConnectedProfileBootstrapForTests()
     mockSyncCurrent.mockResolvedValue("user-id")
+    localCardDb.clearAll()
   })
 
   afterEach(() => {
@@ -50,6 +55,55 @@ describe("CollectionSyncSession", () => {
     render(<CollectionSyncSession ownerId="owner-a" />)
     await waitFor(() => expect(mockSyncCurrent).not.toHaveBeenCalled())
     expect(mockStart).not.toHaveBeenCalled()
+  })
+
+  it("gathers legacy rows on a foreground resume", async () => {
+    const subscriptions: ((state: AppStateStatus) => void)[] = []
+    const addEventListener = jest
+      .spyOn(AppState, "addEventListener")
+      .mockImplementation((_, listener) => {
+        subscriptions.push(listener)
+        return { remove: () => {} }
+      })
+    localCardDb.upsertCollectionEntry(
+      {
+        id: "legacy-1",
+        game: "mtg",
+        cardId: "oracle-sol",
+        printingId: "fdn-259",
+        name: "Sol Ring",
+        setCode: "FDN",
+        collectorNumber: "259",
+        finish: "nonfoil",
+        condition: "NM",
+        language: "en",
+        quantity: 1,
+        createdAt: 1,
+        updatedAt: 1,
+      },
+      LEGACY_COLLECTION_SCOPE,
+    )
+    const moves = jest.spyOn(localCardDb, "moveCollectionScope").mockReturnValue(false)
+    const view = render(<CollectionSyncSession ownerId="owner-a" />)
+    expect(localCardDb.listCollectionEntries({ ownerScope: LEGACY_COLLECTION_SCOPE })).toHaveLength(
+      1,
+    )
+    moves.mockRestore()
+    act(() => {
+      subscriptions[0]("active")
+    })
+    addEventListener.mockRestore()
+
+    expect(localCardDb.listCollectionEntries({ ownerScope: LOCAL_COLLECTION_SCOPE })).toHaveLength(
+      1,
+    )
+    expect(localCardDb.listCollectionEntries({ ownerScope: LEGACY_COLLECTION_SCOPE })).toHaveLength(
+      0,
+    )
+    expect(currentCollectionClaim()).toMatchObject({ scope: expect.stringContaining("owner-a") })
+
+    view.unmount()
+    expect(currentCollectionClaim()).toBeUndefined()
   })
 
   it("starts syncing a Pro account once its profile is ready", async () => {

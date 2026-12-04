@@ -1,3 +1,6 @@
+export const LOCAL_COLLECTION_SCOPE = "local"
+export const LEGACY_COLLECTION_SCOPE = ""
+
 export interface StoredGuestDeckRow {
   localId: string
   payload: string
@@ -73,23 +76,35 @@ export interface LocalCardDb {
   upsertCardDetails(entries: readonly CardDetailUpsert[], maxEntries: number): void
   clearCardDetails(): void
   cardDetailsRevision(): number
-  listBinders(kind?: BinderKind): StoredBinder[]
-  upsertBinder(binder: StoredBinder): void
-  deleteBinder(id: string): void
+  listBinders(kind?: BinderKind, ownerScope?: string): StoredBinder[]
+  upsertBinder(binder: StoredBinder, ownerScope?: string): void
+  deleteBinder(id: string, ownerScope?: string): void
   listCollectionEntries(filter?: {
     game?: string
     binderId?: string | null
     cardId?: string
     includeDeleted?: boolean
+    ownerScope?: string
   }): StoredCollectionEntry[]
   getCollectionEntry(
     id: string,
-    options?: { includeDeleted?: boolean },
+    options?: { includeDeleted?: boolean; ownerScope?: string },
   ): StoredCollectionEntry | undefined
-  upsertCollectionEntry(entry: StoredCollectionEntry): void
-  upsertCollectionEntries(entries: readonly StoredCollectionEntry[]): void
-  deleteCollectionEntry(id: string, deletedAt: number): void
-  ownedQuantitiesByCardId(game: string, cardIds: readonly string[]): Map<string, number>
+  upsertCollectionEntry(entry: StoredCollectionEntry, ownerScope?: string): void
+  upsertCollectionEntries(entries: readonly StoredCollectionEntry[], ownerScope?: string): void
+  deleteCollectionEntry(id: string, deletedAt: number, ownerScope?: string): void
+  /** why: an adopted row leaves the signed-out scope with its content moved to the account, so it is removed outright instead of tombstoned. */
+  dropCollectionEntry(id: string, ownerScope?: string): void
+  ownedQuantitiesByCardId(
+    game: string,
+    cardIds: readonly string[],
+    ownerScope?: string,
+  ): Map<string, number>
+  moveCollectionScope(
+    fromScope: string,
+    toScope: string,
+    options?: { includeDeleted?: boolean },
+  ): boolean
   transaction(run: () => void): void
   clearAll(): void
 }

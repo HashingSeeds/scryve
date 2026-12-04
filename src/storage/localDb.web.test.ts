@@ -1,6 +1,41 @@
+import { createElement } from "react"
+import { AppState, type AppStateStatus } from "react-native"
+import { act, render } from "@testing-library/react-native"
+
+import {
+  currentCollectionClaim,
+  watchForegroundForLegacyClaim,
+} from "@/features/collection/collectionClaim"
+import { CollectionSyncSession } from "@/features/collection/CollectionSyncSession"
 import { storage } from "@/utils/storage"
 
 import { localCardDb } from "./localDb.web"
+import { LEGACY_COLLECTION_SCOPE, LOCAL_COLLECTION_SCOPE } from "./localDbTypes"
+
+jest.mock("@/storage/localDb", () => require("./localDb.web"))
+jest.mock("@clerk/expo", () => ({
+  useUser: () => ({ isLoaded: true, user: { id: "owner-a" } }),
+}))
+jest.mock("convex/react", () => ({
+  useConvex: () => ({ url: "https://example.convex.cloud" }),
+  useConvexAuth: () => ({ isAuthenticated: true, isLoading: false }),
+  useConvexConnectionState: () => ({ isWebSocketConnected: true }),
+  useMutation: () => jest.fn(),
+}))
+jest.mock("@/features/billing/RevenueCatContext", () => ({
+  useRevenueCat: () => ({ isCountPro: true }),
+  RevenueCatProvider: ({ children }: { children: React.ReactNode }) => children,
+}))
+jest.mock("@/features/connected/useConnectedProfile", () => ({
+  ConnectedProfileProvider: ({ children }: { children: React.ReactNode }) => children,
+  useConnectedProfile: () => ({ status: "ready", profile: { userId: "owner-a" } }),
+}))
+jest.mock("@/features/decks/decksSync", () => ({
+  scopedOwnerId: (id: string) => `scope-${id}`,
+}))
+jest.mock("@/features/collection/collectionSync", () => ({
+  startCollectionSync: () => () => {},
+}))
 
 describe("web local card database", () => {
   beforeEach(() => {
@@ -29,12 +64,73 @@ describe("web local card database", () => {
 
   it("reads a stored scan session as a binder and saves it that way", () => {
     const session = { id: "s1", kind: "scan_session", name: "Scan", createdAt: 1, updatedAt: 1 }
-    storage.set("scryve.cardDb.binder.v1.s1", JSON.stringify(session))
+    storage.set("scryve.cardDb.binder.v2.local/s1", JSON.stringify(session))
 
     expect(localCardDb.listBinders("binder")).toEqual([{ ...session, kind: "binder" }])
-    expect(JSON.parse(storage.getString("scryve.cardDb.binder.v1.s1") ?? "")).toMatchObject({
+    expect(JSON.parse(storage.getString("scryve.cardDb.binder.v2.local/s1") ?? "")).toMatchObject({
       kind: "binder",
     })
+  })
+
+  it("migrates legacy v1 collection keys into a target scope and removes the v1 keys", () => {
+    const session = { id: "s1", kind: "scan_session", name: "Scan", createdAt: 1, updatedAt: 1 }
+    const entry = {
+      id: "entry-1",
+      game: "mtg",
+      cardId: "ora-sol",
+      printingId: "cmm-410",
+      name: "Sol Ring",
+      setCode: "cmm",
+      collectorNumber: "410",
+      finish: "nonfoil",
+      condition: "NM",
+      language: "en",
+      quantity: 2,
+      binderId: "s1",
+      createdAt: 1,
+      updatedAt: 1,
+    }
+    storage.set("scryve.cardDb.binder.v1.s1", JSON.stringify(session))
+    storage.set("scryve.cardDb.collection.v1.entry-1", JSON.stringify(entry))
+
+    expect(
+      localCardDb.moveCollectionScope(LEGACY_COLLECTION_SCOPE, "user-a", { includeDeleted: true }),
+    ).toBe(true)
+    expect(localCardDb.listBinders("binder", "user-a")).toEqual([{ ...session, kind: "binder" }])
+    expect(localCardDb.listCollectionEntries({ ownerScope: "user-a" })).toEqual([entry])
+    expect(localCardDb.listCollectionEntries({ ownerScope: LOCAL_COLLECTION_SCOPE })).toEqual([])
+    expect(storage.getString("scryve.cardDb.binder.v1.s1")).toBeUndefined()
+    expect(storage.getString("scryve.cardDb.collection.v1.entry-1")).toBeUndefined()
+  })
+
+  it("isolates collections across accounts even when scopes share a prefix or binder id", () => {
+    const base = {
+      id: "entry-1",
+      game: "mtg",
+      cardId: "ora-sol",
+      printingId: "cmm-410",
+      name: "Sol Ring",
+      setCode: "cmm",
+      collectorNumber: "410",
+      finish: "nonfoil",
+      condition: "NM",
+      language: "en",
+      quantity: 2,
+      createdAt: 1,
+      updatedAt: 1,
+    }
+    localCardDb.upsertCollectionEntry({ ...base, quantity: 3 }, "user")
+    localCardDb.upsertCollectionEntry({ ...base, quantity: 1 }, "user2")
+
+    expect(localCardDb.ownedQuantitiesByCardId("mtg", ["ora-sol"], "user")).toEqual(
+      new Map([["ora-sol", 3]]),
+    )
+    expect(localCardDb.ownedQuantitiesByCardId("mtg", ["ora-sol"], "user2")).toEqual(
+      new Map([["ora-sol", 1]]),
+    )
+    expect(localCardDb.ownedQuantitiesByCardId("mtg", ["ora-sol"], LOCAL_COLLECTION_SCOPE)).toEqual(
+      new Map(),
+    )
   })
 
   it("reflects concurrent per-deck saves and deletes without a shared index race", () => {
@@ -58,6 +154,330 @@ describe("web local card database", () => {
     )
     spy.mockRestore()
     expect(localCardDb.listGuestDecks()).toEqual([])
+  })
+
+  it("unwinds repeated writes to one key in reverse order under quota", () => {
+    const base = {
+      game: "mtg",
+      cardId: "ora-sol",
+      printingId: "cmm-410",
+      name: "Sol Ring",
+      setCode: "cmm",
+      collectorNumber: "410",
+      finish: "nonfoil",
+      condition: "NM",
+      language: "en",
+      quantity: 1,
+      createdAt: 100,
+    }
+    const originalSet = storage.set.bind(storage)
+    const originalRemove = storage.remove.bind(storage)
+    const sizes = new Map<string, number>()
+    const usage = () => [...sizes.values()].reduce((sum, size) => sum + size, 0)
+    let limit = Number.MAX_SAFE_INTEGER
+    const setSpy = jest.spyOn(storage, "set").mockImplementation((key, value) => {
+      const size = typeof value === "string" ? value.length : String(value).length
+      const others = usage() - (sizes.get(key) ?? 0)
+      if (others + size > limit) throw new Error("quota exceeded")
+      originalSet(key, value)
+      sizes.set(key, size)
+    })
+    const removeSpy = jest.spyOn(storage, "remove").mockImplementation((key) => {
+      originalRemove(key)
+      sizes.delete(key)
+      return true
+    })
+    localCardDb.upsertCollectionEntry({ ...base, id: "e1", updatedAt: 1, notes: "a".repeat(10) })
+    limit = usage() + 100
+
+    expect(() =>
+      localCardDb.transaction(() => {
+        localCardDb.upsertCollectionEntry({
+          ...base,
+          id: "e1",
+          updatedAt: 2,
+          notes: "c".repeat(15),
+        })
+        localCardDb.upsertCollectionEntry({
+          ...base,
+          id: "e1",
+          updatedAt: 3,
+          notes: "d".repeat(90),
+        })
+        localCardDb.upsertCollectionEntry({
+          ...base,
+          id: "e2",
+          updatedAt: 4,
+          notes: "f".repeat(200),
+        })
+      }),
+    ).toThrow("quota exceeded")
+    setSpy.mockRestore()
+    removeSpy.mockRestore()
+
+    expect(localCardDb.getCollectionEntry("e1")).toMatchObject({ notes: "a".repeat(10) })
+    expect(localCardDb.getCollectionEntry("e2")).toBeUndefined()
+  })
+
+  it("gathers stuck v1 records on a signed-out foreground event", () => {
+    const base = {
+      game: "mtg",
+      cardId: "ora-sol",
+      printingId: "cmm-410",
+      name: "Sol Ring",
+      setCode: "cmm",
+      collectorNumber: "410",
+      finish: "nonfoil",
+      condition: "NM",
+      language: "en",
+      quantity: 1,
+      createdAt: 100,
+    }
+    const originalSet = storage.set.bind(storage)
+    const originalRemove = storage.remove.bind(storage)
+    const sizes = new Map<string, number>()
+    const usage = () => [...sizes.values()].reduce((sum, size) => sum + size, 0)
+    let limit = Number.MAX_SAFE_INTEGER
+    jest.spyOn(storage, "set").mockImplementation((key, value) => {
+      const size = typeof value === "string" ? value.length : String(value).length
+      const others = usage() - (sizes.get(key) ?? 0)
+      if (others + size > limit) throw new Error("quota exceeded")
+      originalSet(key, value)
+      sizes.set(key, size)
+    })
+    jest.spyOn(storage, "remove").mockImplementation((key) => {
+      originalRemove(key)
+      sizes.delete(key)
+      return true
+    })
+    storage.set("scryve.cardDb.collection.v1.e-stuck", JSON.stringify({ ...base, id: "e-stuck" }))
+    limit = usage()
+
+    const listeners: ((state: AppStateStatus) => void)[] = []
+    const watchSpy = jest.spyOn(AppState, "addEventListener").mockImplementation((_, listener) => {
+      listeners.push(listener)
+      return { remove: () => {} }
+    })
+    const stopWatching = watchForegroundForLegacyClaim()
+    limit = Number.MAX_SAFE_INTEGER
+    listeners.at(-1)?.("active")
+    watchSpy.mockRestore()
+    jest.restoreAllMocks()
+    stopWatching()
+
+    expect(
+      localCardDb.listCollectionEntries({ ownerScope: LOCAL_COLLECTION_SCOPE }).map(({ id }) => id),
+    ).toEqual(["e-stuck"])
+    expect(storage.getString("scryve.cardDb.collection.v1.e-stuck")).toBeUndefined()
+  })
+
+  it("recovers stuck legacy records through the session's foreground offer", () => {
+    const base = {
+      game: "mtg",
+      cardId: "ora-sol",
+      printingId: "cmm-410",
+      name: "Sol Ring",
+      setCode: "cmm",
+      collectorNumber: "410",
+      finish: "nonfoil",
+      condition: "NM",
+      language: "en",
+      quantity: 1,
+      createdAt: 100,
+    }
+    const originalSet = storage.set.bind(storage)
+    const originalRemove = storage.remove.bind(storage)
+    const sizes = new Map<string, number>()
+    const usage = () => [...sizes.values()].reduce((sum, size) => sum + size, 0)
+    let limit = Number.MAX_SAFE_INTEGER
+    const setSpy = jest.spyOn(storage, "set").mockImplementation((key, value) => {
+      const size = typeof value === "string" ? value.length : String(value).length
+      const others = usage() - (sizes.get(key) ?? 0)
+      if (others + size > limit) throw new Error("quota exceeded")
+      originalSet(key, value)
+      sizes.set(key, size)
+    })
+    const removeSpy = jest.spyOn(storage, "remove").mockImplementation((key) => {
+      originalRemove(key)
+      sizes.delete(key)
+      return true
+    })
+    const legacyEntry = (id: string, notes?: string) => ({
+      ...base,
+      id,
+      updatedAt: 1,
+      ...(notes ? { notes } : {}),
+    })
+    storage.set("scryve.cardDb.collection.v1.e-small", JSON.stringify(legacyEntry("e-small")))
+    storage.set(
+      "scryve.cardDb.collection.v1.e-big",
+      JSON.stringify(legacyEntry("e-big", "b".repeat(600))),
+    )
+    limit = usage() + 100
+
+    const listeners: ((state: AppStateStatus) => void)[] = []
+    const appStateSpy = jest
+      .spyOn(AppState, "addEventListener")
+      .mockImplementation((_, listener) => {
+        listeners.push(listener)
+        return { remove: () => {} }
+      })
+    const view = render(createElement(CollectionSyncSession, { ownerId: "owner-a" }))
+    expect(
+      localCardDb.listCollectionEntries({ ownerScope: LOCAL_COLLECTION_SCOPE }).map(({ id }) => id),
+    ).toEqual([])
+
+    limit = Number.MAX_SAFE_INTEGER
+    act(() => {
+      listeners.at(-1)?.("active")
+    })
+    appStateSpy.mockRestore()
+
+    expect(
+      localCardDb.listCollectionEntries({ ownerScope: LOCAL_COLLECTION_SCOPE }).map(({ id }) => id),
+    ).toEqual(["e-small", "e-big"])
+    expect(storage.getString("scryve.cardDb.collection.v1.e-big")).toBeUndefined()
+    expect(currentCollectionClaim()).toMatchObject({
+      scope: "scope-owner-a",
+      records: expect.arrayContaining([
+        expect.objectContaining({ id: "e-small" }),
+        expect.objectContaining({ id: "e-big" }),
+      ]),
+    })
+    view.unmount()
+    expect(currentCollectionClaim()).toBeUndefined()
+    setSpy.mockRestore()
+    removeSpy.mockRestore()
+  })
+
+  it("restores a later write's before-image before an older, larger value under quota", () => {
+    const originalSet = storage.set.bind(storage)
+    const originalRemove = storage.remove.bind(storage)
+    const sizes = new Map<string, number>()
+    const usage = () => [...sizes.values()].reduce((sum, size) => sum + size, 0)
+    let limit = Number.MAX_SAFE_INTEGER
+    const setSpy = jest.spyOn(storage, "set").mockImplementation((key, value) => {
+      const size = typeof value === "string" ? value.length : String(value).length
+      const others = usage() - (sizes.get(key) ?? 0)
+      if (others + size > limit) throw new Error("quota exceeded")
+      originalSet(key, value)
+      sizes.set(key, size)
+    })
+    const removeSpy = jest.spyOn(storage, "remove").mockImplementation((key) => {
+      originalRemove(key)
+      sizes.delete(key)
+      return true
+    })
+    const base = {
+      game: "mtg",
+      cardId: "ora-sol",
+      printingId: "cmm-410",
+      name: "Sol Ring",
+      setCode: "cmm",
+      collectorNumber: "410",
+      finish: "nonfoil",
+      condition: "NM",
+      language: "en",
+      quantity: 1,
+      createdAt: 100,
+    }
+    localCardDb.upsertCollectionEntry({ ...base, id: "e1", updatedAt: 1, notes: "a".repeat(10) })
+    localCardDb.upsertBinder(
+      { id: "pb", kind: "binder", name: "b".repeat(80), createdAt: 1, updatedAt: 1 },
+      LOCAL_COLLECTION_SCOPE,
+    )
+    limit = usage() + 10
+
+    expect(() =>
+      localCardDb.transaction(() => {
+        localCardDb.upsertCollectionEntry({
+          ...base,
+          id: "e1",
+          updatedAt: 2,
+          notes: "c".repeat(15),
+        })
+        localCardDb.deleteBinder("pb", LOCAL_COLLECTION_SCOPE)
+        localCardDb.upsertCollectionEntry({
+          ...base,
+          id: "e1",
+          updatedAt: 3,
+          notes: "d".repeat(95),
+        })
+        localCardDb.upsertCollectionEntry({
+          ...base,
+          id: "e3",
+          updatedAt: 4,
+          notes: "f".repeat(200),
+        })
+      }),
+    ).toThrow("quota exceeded")
+    setSpy.mockRestore()
+    removeSpy.mockRestore()
+
+    expect(localCardDb.getCollectionEntry("e1")).toMatchObject({ notes: "a".repeat(10) })
+    expect(localCardDb.listBinders(undefined, LOCAL_COLLECTION_SCOPE)).toMatchObject([
+      { id: "pb", name: "b".repeat(80) },
+    ])
+    expect(localCardDb.getCollectionEntry("e3")).toBeUndefined()
+  })
+
+  it("restores every write when a transaction hits a quota limit mid-way", () => {
+    const base = {
+      game: "mtg",
+      cardId: "ora-sol",
+      printingId: "cmm-410",
+      name: "Sol Ring",
+      setCode: "cmm",
+      collectorNumber: "410",
+      finish: "nonfoil",
+      condition: "NM",
+      language: "en",
+      quantity: 1,
+      createdAt: 100,
+    }
+    const originalSet = storage.set.bind(storage)
+    const originalRemove = storage.remove.bind(storage)
+    const sizes = new Map<string, number>()
+    const usage = () => [...sizes.values()].reduce((sum, size) => sum + size, 0)
+    let limit = Number.MAX_SAFE_INTEGER
+    const setSpy = jest.spyOn(storage, "set").mockImplementation((key, value) => {
+      const size = typeof value === "string" ? value.length : String(value).length
+      const others = usage() - (sizes.get(key) ?? 0)
+      if (others + size > limit) throw new Error("quota exceeded")
+      originalSet(key, value)
+      sizes.set(key, size)
+    })
+    const removeSpy = jest.spyOn(storage, "remove").mockImplementation((key) => {
+      originalRemove(key)
+      sizes.delete(key)
+      return true
+    })
+    localCardDb.upsertCollectionEntry({ ...base, id: "e1", updatedAt: 1, notes: "x".repeat(600) })
+    limit = usage() + 300
+
+    expect(() =>
+      localCardDb.transaction(() => {
+        localCardDb.upsertCollectionEntry({ ...base, id: "e1", updatedAt: 2, notes: "z" })
+        localCardDb.upsertCollectionEntry({
+          ...base,
+          id: "e2",
+          updatedAt: 3,
+          notes: "y".repeat(600),
+        })
+        localCardDb.upsertCollectionEntry({
+          ...base,
+          id: "e3",
+          updatedAt: 4,
+          notes: "v".repeat(300),
+        })
+      }),
+    ).toThrow("quota exceeded")
+    setSpy.mockRestore()
+    removeSpy.mockRestore()
+
+    expect(localCardDb.getCollectionEntry("e1")).toMatchObject({ notes: "x".repeat(600) })
+    expect(localCardDb.getCollectionEntry("e2")).toBeUndefined()
+    expect(localCardDb.getCollectionEntry("e3")).toBeUndefined()
   })
 
   it("rolls back all writes when a transaction throws partway through", () => {

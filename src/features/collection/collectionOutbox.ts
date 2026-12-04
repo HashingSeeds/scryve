@@ -1,7 +1,11 @@
 import type { FunctionArgs, FunctionReturnType } from "convex/server"
 
 import { localCardDb } from "@/storage/localDb"
-import type { StoredBinder, StoredCollectionEntry } from "@/storage/localDbTypes"
+import {
+  LOCAL_COLLECTION_SCOPE,
+  type StoredBinder,
+  type StoredCollectionEntry,
+} from "@/storage/localDbTypes"
 
 import type { api } from "../../../convex/_generated/api"
 import { syncRecordFits } from "../../../convex/lib/syncLimits"
@@ -18,9 +22,8 @@ export interface SyncState {
 const STATE_PREFIX = "scryve.collectionSync.v1.state."
 const ACTIVE_KEY = "scryve.collectionSync.v1.active"
 const OUTBOX_PREFIX = "scryve.collectionSync.v1.outbox."
-const KEPT_PREFIX = "scryve.collectionSync.v1.kept."
 
-const listeners = new Set<() => void>()
+const listeners = new Set<(scope: string) => void>()
 
 export function readSyncState(scope: string): SyncState | undefined {
   const raw = localCardDb.getKv(`${STATE_PREFIX}${scope}`)
@@ -35,7 +38,7 @@ export const activeSyncScope = () => localCardDb.getKv(ACTIVE_KEY)
 
 export const activateSyncScope = (scope: string) => localCardDb.setKv(ACTIVE_KEY, scope)
 
-/** why: edits made while another account is signed in belong to that account, so the previous one stops queueing them. */
+/** why: stops an older sync session if another account becomes active before the previous one unmounts. */
 export function releaseSyncScope(signedIn: string): void {
   const active = activeSyncScope()
   if (active !== undefined && active !== signedIn) localCardDb.deleteKv(ACTIVE_KEY)
@@ -51,25 +54,23 @@ export const entryRecord = (entry: StoredCollectionEntry): SyncRecord => ({
 
 export const binderRecord = (binder: StoredBinder): SyncRecord => ({ type: "binder", ...binder })
 
-export function localSyncRecords(): SyncRecord[] {
+export function localSyncRecords(scope: string): SyncRecord[] {
   return [
-    ...localCardDb.listBinders().map(binderRecord),
-    ...localCardDb.listCollectionEntries({ includeDeleted: true }).map(entryRecord),
+    ...localCardDb.listBinders(undefined, scope).map(binderRecord),
+    ...localCardDb
+      .listCollectionEntries({ includeDeleted: true, ownerScope: scope })
+      .map(entryRecord),
   ]
 }
 
 const outboxKey = (scope: string, key: string) => `${OUTBOX_PREFIX}${scope}/${key}`
-export const isKept = (record: SyncRecord) =>
-  localCardDb.getKv(`${KEPT_PREFIX}${syncKey(record)}`) !== undefined
 
-/** why: queues only while an account syncs here, so a free user's edits write nothing extra. One row per record keeps only its newest change. Kept and oversized records stay on this device. */
-export function enqueueSyncRecords(records: readonly SyncRecord[]): void {
-  const scope = activeSyncScope()
-  if (records.length === 0 || scope === undefined) return
+/** why: queues only for accounts that sync here, so free and signed-out edits write nothing extra. One row per record keeps only its newest change. Oversized records stay on this device. */
+export function enqueueSyncRecords(scope: string, records: readonly SyncRecord[]): void {
+  if (records.length === 0 || scope === LOCAL_COLLECTION_SCOPE || !readSyncState(scope)) return
   let queued = false
   localCardDb.transaction(() => {
     for (const record of records) {
-      if (isKept(record)) continue
       const key = outboxKey(scope, syncKey(record))
       if (!syncRecordFits(record)) {
         localCardDb.deleteKv(key)
@@ -79,31 +80,101 @@ export function enqueueSyncRecords(records: readonly SyncRecord[]): void {
       queued = true
     }
   })
-  if (queued) for (const listener of listeners) listener()
+  if (queued) for (const listener of listeners) listener(scope)
 }
 
-export function keepRecords(records: readonly SyncRecord[]): void {
-  localCardDb.transaction(() => {
-    for (const record of records) localCardDb.setKv(`${KEPT_PREFIX}${syncKey(record)}`, "1")
-  })
-}
-
-// why: another account may still hold queued copies of these records, which would upload when it returns.
-export function keepLocalRecords(): void {
-  const records = localSyncRecords()
-  const kept = new Set(records.map(syncKey))
-  localCardDb.transaction(() => {
-    keepRecords(records)
-    for (const key of localCardDb.getAllKvKeys())
-      if (key.startsWith(OUTBOX_PREFIX) && kept.has(key.slice(key.indexOf("/") + 1)))
-        localCardDb.deleteKv(key)
-  })
-}
-
-export function unkeptCardCount(): number {
+export function localCollectionCardCount(): number {
   return localCardDb
-    .listCollectionEntries()
-    .reduce((sum, entry) => (isKept(entryRecord(entry)) ? sum : sum + entry.quantity), 0)
+    .listCollectionEntries({ ownerScope: LOCAL_COLLECTION_SCOPE })
+    .reduce((sum, entry) => sum + entry.quantity, 0)
+}
+
+// why: rows migrated from the shared pre-scoping table cannot be attributed to an account, so they never join one through the claim prompt.
+const CLAIM_MIGRATED_KEY = "scryve.collectionSync.v1.claimMigrated"
+const CLAIM_DECLINED_PREFIX = "scryve.collectionSync.v1.claimDeclined."
+
+export function readMigratedSyncKeys(): Set<string> {
+  const raw = localCardDb.getKv(CLAIM_MIGRATED_KEY)
+  return new Set(raw ? (JSON.parse(raw) as string[]) : [])
+}
+
+export function addMigratedSyncKeys(keys: readonly string[]): void {
+  if (keys.length === 0) return
+  const migrated = readMigratedSyncKeys()
+  for (const key of keys) migrated.add(key)
+  localCardDb.setKv(CLAIM_MIGRATED_KEY, JSON.stringify([...migrated]))
+}
+
+export function readDeclinedSyncKeys(scope: string): Set<string> {
+  const raw = localCardDb.getKv(`${CLAIM_DECLINED_PREFIX}${scope}`)
+  return new Set(raw ? (JSON.parse(raw) as string[]) : [])
+}
+
+export function addDeclinedSyncKeys(scope: string, keys: readonly string[]): void {
+  if (keys.length === 0) return
+  const declined = readDeclinedSyncKeys(scope)
+  for (const key of keys) declined.add(key)
+  localCardDb.setKv(`${CLAIM_DECLINED_PREFIX}${scope}`, JSON.stringify([...declined]))
+}
+
+/** why: adopt moves only cards the player has not decided about; kept cards stay signed out. */
+export function unclaimedLocalRecords(scope: string): SyncRecord[] {
+  const declined = readDeclinedSyncKeys(scope)
+  const migrated = readMigratedSyncKeys()
+  return localSyncRecords(LOCAL_COLLECTION_SCOPE).filter(
+    (record) =>
+      !declined.has(syncKey(record)) &&
+      !migrated.has(syncKey(record)) &&
+      (record.type === "binder" || record.deletedAt === undefined),
+  )
+}
+
+const declinedScopes = (): string[] =>
+  localCardDb
+    .getAllKvKeys()
+    .filter((key) => key.startsWith(CLAIM_DECLINED_PREFIX))
+    .map((key) => key.slice(CLAIM_DECLINED_PREFIX.length))
+
+/** why: an identical stack decided by a different set of accounts must not absorb undecided copies; the signature keeps per-account decisions apart. */
+export function claimRestrictedId(id: string): boolean {
+  return claimRestrictionOf(id) !== undefined
+}
+
+/** why: stacks decided by different sets of accounts must not merge, or the surviving id drops the accounts that never saw the copies it absorbed. */
+export function claimRestrictionOf(id: string): string | undefined {
+  const key = `collectionEntry:${id}`
+  const parts: string[] = []
+  if (readMigratedSyncKeys().has(key)) parts.push("migrated")
+  for (const scope of declinedScopes()) {
+    if (readDeclinedSyncKeys(scope).has(key)) parts.push(scope)
+  }
+  return parts.length === 0 ? undefined : parts.sort().join("\n")
+}
+
+/** why: callers checking many records build the map once instead of rescanning the signed-out collection per record. */
+export function localRecordVersions(): Map<string, SyncRecord> {
+  return new Map(
+    unclaimedLocalRecords(LOCAL_COLLECTION_SCOPE).map((record) => [syncKey(record), record]),
+  )
+}
+
+/** why: on web another tab can rewrite a row between the offer and the move; a decision or adopt must follow the version it saw. */
+export function localRecordMatches(
+  record: SyncRecord,
+  versions?: Map<string, SyncRecord>,
+): boolean {
+  const current = (versions ?? localRecordVersions()).get(syncKey(record))
+  return current !== undefined && JSON.stringify(current) === JSON.stringify(record)
+}
+
+/** why: a split of a decided stack is a copy of it, so the split inherits the decision instead of re-opening it. */
+export function restrictClaimLike(sourceId: string, newId: string): void {
+  const sourceKey = `collectionEntry:${sourceId}`
+  const newKey = `collectionEntry:${newId}`
+  if (readMigratedSyncKeys().has(sourceKey)) addMigratedSyncKeys([newKey])
+  for (const scope of declinedScopes()) {
+    if (readDeclinedSyncKeys(scope).has(sourceKey)) addDeclinedSyncKeys(scope, [newKey])
+  }
 }
 
 export function pendingSyncRecord(scope: string, key: string): SyncRecord | undefined {
@@ -135,7 +206,7 @@ export function settleSyncRecords(scope: string, sent: readonly SyncRecord[]): v
   }
 }
 
-export function onSyncRecordsQueued(listener: () => void): () => void {
+export function onSyncRecordsQueued(listener: (scope: string) => void): () => void {
   listeners.add(listener)
   return () => {
     listeners.delete(listener)

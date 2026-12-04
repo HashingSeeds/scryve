@@ -4,6 +4,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -16,11 +17,18 @@ import { APP_ROOT_URL, readPublicCloudConfig } from "@/features/auth/config"
 import { readRevenueCatConfig, SIGNED_OUT_PURCHASES } from "@/features/billing/config"
 import { RevenueCatProvider } from "@/features/billing/RevenueCatContext"
 import { RevenueCatSyncSession } from "@/features/billing/RevenueCatSyncSession"
+import { watchForegroundForLegacyClaim } from "@/features/collection/collectionClaim"
+import {
+  LOCAL_COLLECTION_SCOPE,
+  claimLegacyIntoLocal,
+  setCollectionScope,
+} from "@/features/collection/collectionStore"
 import { CollectionSyncSession } from "@/features/collection/CollectionSyncSession"
 import {
   reconnectAfterOutage,
   reconnectConvexOnNetworkReturn,
 } from "@/features/connected/convexReconnect"
+import { scopedOwnerId } from "@/features/decks/decksSync"
 import { DeckSyncSession } from "@/features/decks/DeckSyncSession"
 import { LocalGamePublishSession } from "@/features/game/LocalGamePublishSession"
 import { NearbyOnlyWebSocket, useNearbyOnly } from "@/features/lan/nearbyOnly"
@@ -91,6 +99,17 @@ export function ConfiguredAuth({
     userId: user?.id,
   })
   const accountGeneration = useAccountGeneration(user?.id ?? sessionHint?.userId ?? undefined)
+  const resolvedUserId =
+    isLoaded && !isSignedIn ? undefined : (user?.id ?? sessionHint?.userId ?? undefined)
+  const collectionScope = resolvedUserId
+    ? scopedOwnerId(resolvedUserId, convexUrl)
+    : LOCAL_COLLECTION_SCOPE
+  const accountConfirmed = isLoaded && (!isSignedIn || Boolean(user?.id))
+  useLayoutEffect(() => {
+    setCollectionScope(collectionScope)
+    // why: a hint only selects the scope to display, and unattributed legacy rows must not join any account without an explicit claim, so they always land in the signed-out collection.
+    if (accountConfirmed) claimLegacyIntoLocal()
+  }, [collectionScope, accountConfirmed])
   // why: anonymous only once Clerk confirms no session, since an anonymous player that later logs in to an account blocks the next anonymous purchase from merging into it.
   const billingUserId =
     user?.id ?? (isLoaded && !isSignedIn && SIGNED_OUT_PURCHASES ? null : undefined)
@@ -149,12 +168,9 @@ export function ConfiguredAuth({
         signIn={openAuth}
       >
         <AuthAccessContext.Provider value={value}>
-          {revenueCat.configured && isLoaded && isSignedIn ? (
-            <>
-              <RevenueCatSyncSession />
-              <CollectionSyncSession ownerId={user?.id} />
-            </>
-          ) : null}
+          {revenueCat.configured && isLoaded && isSignedIn ? <RevenueCatSyncSession /> : null}
+          {/* why: the claim prompt is a local move, so it runs for every signed-in account, even where billing is unconfigured or syncing never will. */}
+          {isLoaded && isSignedIn ? <CollectionSyncSession ownerId={user?.id} /> : null}
           {children}
           {/* Intentionally always mounted beside app content; visibility alone is toggled. */}
           <ClerkAuthModal visible={visible} onDismiss={() => setVisible(false)} />
@@ -166,6 +182,13 @@ export function ConfiguredAuth({
 
 export function CloudProviders({ children }: { children: ReactNode }) {
   const config = readPublicCloudConfig()
+  useLayoutEffect(() => {
+    if (!config.configured) {
+      setCollectionScope(LOCAL_COLLECTION_SCOPE)
+      claimLegacyIntoLocal()
+    }
+  }, [config.configured])
+  useEffect(() => watchForegroundForLegacyClaim(), [])
   if (!config.configured) {
     return (
       <AuthAccessContext.Provider

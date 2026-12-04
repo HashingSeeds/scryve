@@ -1,6 +1,11 @@
 import { act, fireEvent, render } from "@testing-library/react-native"
 
-import { buildDeck, listCollectionEntries } from "@/features/collection/collectionStore"
+import {
+  buildDeck,
+  listCollectionEntries,
+  LOCAL_COLLECTION_SCOPE,
+  setCollectionScope,
+} from "@/features/collection/collectionStore"
 import { localCardDb } from "@/storage/localDb"
 import { ThemeProvider } from "@/theme/context"
 
@@ -145,5 +150,32 @@ describe("scanning into a built deck", () => {
     })
     expect(onAdd).toHaveBeenCalledWith(expect.objectContaining({ section: "main" }))
     expect(inDeck()).toBe(1)
+  })
+
+  test("discards an in-flight built-deck scan if the active collection scope changes", async () => {
+    setCollectionScope("scope-a")
+    try {
+      const { onAdd } = scanIntoBuilt([{ name: "Sol Ring", quantity: 1 }])
+      let finishLookup: ((value: unknown) => void) | undefined
+      mockAction.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finishLookup = resolve
+          }),
+      )
+      const pending = mockAddCards(["Sol Ring"], [copy(0)])
+      setCollectionScope("scope-b")
+      await act(async () => {
+        finishLookup?.({ cards: [solRing], lookupFailed: false })
+        await pending
+      })
+
+      expect(onAdd).not.toHaveBeenCalled()
+      expect(listCollectionEntries({ game: "mtg" })).toEqual([])
+      setCollectionScope("scope-a")
+      expect(listCollectionEntries({ game: "mtg" })).toEqual([])
+    } finally {
+      setCollectionScope(LOCAL_COLLECTION_SCOPE)
+    }
   })
 })
