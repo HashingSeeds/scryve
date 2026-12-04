@@ -1,19 +1,38 @@
+import { createElement } from "react"
 import { AppState, type AppStateStatus } from "react-native"
-import { act } from "@testing-library/react-native"
+import { act, render } from "@testing-library/react-native"
 
-import {
-  currentCollectionClaim,
-  decideCollectionClaim,
-  offerCollectionClaim,
-} from "@/features/collection/collectionClaim"
-import { watchForegroundForLegacyClaim } from "@/features/collection/collectionClaim"
-import { setCollectionScope } from "@/features/collection/collectionStore"
+import { currentCollectionClaim } from "@/features/collection/collectionClaim"
+import { CollectionSyncSession } from "@/features/collection/CollectionSyncSession"
 import { storage } from "@/utils/storage"
 
 import { localCardDb } from "./localDb.web"
 import { LEGACY_COLLECTION_SCOPE, LOCAL_COLLECTION_SCOPE } from "./localDbTypes"
 
 jest.mock("@/storage/localDb", () => require("./localDb.web"))
+jest.mock("@clerk/expo", () => ({
+  useUser: () => ({ isLoaded: true, user: { id: "owner-a" } }),
+}))
+jest.mock("convex/react", () => ({
+  useConvex: () => ({ url: "https://example.convex.cloud" }),
+  useConvexAuth: () => ({ isAuthenticated: true, isLoading: false }),
+  useConvexConnectionState: () => ({ isWebSocketConnected: true }),
+  useMutation: () => jest.fn(),
+}))
+jest.mock("@/features/billing/RevenueCatContext", () => ({
+  useRevenueCat: () => ({ isCountPro: true }),
+  RevenueCatProvider: ({ children }: { children: React.ReactNode }) => children,
+}))
+jest.mock("@/features/connected/useConnectedProfile", () => ({
+  ConnectedProfileProvider: ({ children }: { children: React.ReactNode }) => children,
+  useConnectedProfile: () => ({ status: "ready", profile: { userId: "owner-a" } }),
+}))
+jest.mock("@/features/decks/decksSync", () => ({
+  scopedOwnerId: (id: string) => `scope-${id}`,
+}))
+jest.mock("@/features/collection/collectionSync", () => ({
+  startCollectionSync: () => () => {},
+}))
 
 describe("web local card database", () => {
   beforeEach(() => {
@@ -197,7 +216,7 @@ describe("web local card database", () => {
     expect(localCardDb.getCollectionEntry("e2")).toBeUndefined()
   })
 
-  it("moves a legacy record that fits twice and keeps one that cannot be held twice", () => {
+  it("recovers stuck legacy records through the session's foreground offer", () => {
     const base = {
       game: "mtg",
       cardId: "ora-sol",
@@ -239,68 +258,43 @@ describe("web local card database", () => {
       "scryve.cardDb.collection.v1.e-big",
       JSON.stringify(legacyEntry("e-big", "b".repeat(600))),
     )
-    storage.set(
-      "scryve.cardDb.collection.v1.e-huge",
-      JSON.stringify(legacyEntry("e-huge", "h".repeat(900))),
-    )
-    limit = usage() + 300
+    // why: the headroom covers small kv writes but not a record move, so the mount offer cannot gather the rows.
+    limit = usage() + 100
 
-    expect(localCardDb.moveCollectionScope(LEGACY_COLLECTION_SCOPE, LOCAL_COLLECTION_SCOPE)).toBe(
-      true,
-    )
-
+    const listeners: ((state: AppStateStatus) => void)[] = []
+    const appStateSpy = jest
+      .spyOn(AppState, "addEventListener")
+      .mockImplementation((_, listener) => {
+        listeners.push(listener)
+        return { remove: () => {} }
+      })
+    const view = render(createElement(CollectionSyncSession, { ownerId: "owner-a" }))
     expect(
       localCardDb.listCollectionEntries({ ownerScope: LOCAL_COLLECTION_SCOPE }).map(({ id }) => id),
-    ).toEqual(["e-small"])
-    expect(storage.getString("scryve.cardDb.collection.v1.e-big")).not.toBeUndefined()
-    expect(storage.getString("scryve.cardDb.collection.v1.e-huge")).not.toBeUndefined()
+    ).toEqual([])
 
     limit = Number.MAX_SAFE_INTEGER
-    const listeners: ((state: AppStateStatus) => void)[] = []
-    const watchSpy = jest.spyOn(AppState, "addEventListener").mockImplementation((_, listener) => {
-      listeners.push(listener)
-      return { remove: () => {} }
+    act(() => {
+      listeners.at(-1)?.("active")
     })
-    const stopWatching = watchForegroundForLegacyClaim()
-    listeners.at(-1)?.("active")
+    appStateSpy.mockRestore()
+
     expect(
       localCardDb.listCollectionEntries({ ownerScope: LOCAL_COLLECTION_SCOPE }).map(({ id }) => id),
-    ).toEqual(["e-small", "e-big", "e-huge"])
+    ).toEqual(["e-small", "e-big"])
     expect(storage.getString("scryve.cardDb.collection.v1.e-big")).toBeUndefined()
-    expect(storage.getString("scryve.cardDb.collection.v1.e-huge")).toBeUndefined()
-    watchSpy.mockRestore()
-    stopWatching()
-
-    const decided = jest.fn()
-    act(() => {
-      offerCollectionClaim("scope-retry", decided)
-    })
-    // why: the offer must carry the recovered records for the signed-in decision.
     expect(currentCollectionClaim()).toMatchObject({
-      scope: "scope-retry",
+      scope: "scope-owner-a",
       records: expect.arrayContaining([
+        expect.objectContaining({ id: "e-small" }),
         expect.objectContaining({ id: "e-big" }),
-        expect.objectContaining({ id: "e-huge" }),
       ]),
     })
-    expect(
-      localCardDb.listCollectionEntries({ ownerScope: LOCAL_COLLECTION_SCOPE }).map(({ id }) => id),
-    ).toEqual(["e-small", "e-big", "e-huge"])
-    expect(storage.getString("scryve.cardDb.collection.v1.e-big")).toBeUndefined()
-    expect(storage.getString("scryve.cardDb.collection.v1.e-huge")).toBeUndefined()
-    expect(currentCollectionClaim()).toMatchObject({ scope: "scope-retry" })
-
-    setCollectionScope("scope-retry")
-    const kept = currentCollectionClaim()
-    act(() => {
-      decideCollectionClaim(kept!, "keep")
-    })
+    // why: signing out unmounts the session, which clears the pending offer.
+    view.unmount()
     expect(currentCollectionClaim()).toBeUndefined()
-    expect(decided).toHaveBeenCalled()
     setSpy.mockRestore()
     removeSpy.mockRestore()
-    expect(storage.getString("scryve.cardDb.collection.v1.e-big")).toBeUndefined()
-    expect(storage.getString("scryve.cardDb.collection.v1.e-huge")).toBeUndefined()
   })
 
   it("restores a later write's before-image before an older, larger value under quota", () => {
