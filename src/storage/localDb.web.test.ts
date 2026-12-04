@@ -1,10 +1,11 @@
-import { claimLegacyIntoLocal } from "@/features/collection/collectionStore"
+import { act } from "@testing-library/react-native"
+
+import { currentCollectionClaim, offerCollectionClaim } from "@/features/collection/collectionClaim"
 import { storage } from "@/utils/storage"
 
 import { localCardDb } from "./localDb.web"
 import { LEGACY_COLLECTION_SCOPE, LOCAL_COLLECTION_SCOPE } from "./localDbTypes"
 
-// why: the store resolves its adapter per platform, so the web test pins it to the web database.
 jest.mock("@/storage/localDb", () => require("./localDb.web"))
 
 describe("web local card database", () => {
@@ -249,12 +250,18 @@ describe("web local card database", () => {
     expect(storage.getString("scryve.cardDb.collection.v1.e-big")).not.toBeUndefined()
     expect(storage.getString("scryve.cardDb.collection.v1.e-huge")).not.toBeUndefined()
 
-    // why: the auth effect retries the claim on its next run, so the production path is what must recover the records.
+    // why: the claim prompt is the production retry: offering gathers the stuck rows and counts them for the decision.
     limit = Number.MAX_SAFE_INTEGER
-    claimLegacyIntoLocal()
+    const decided = jest.fn()
+    act(() => {
+      offerCollectionClaim("scope-retry", decided)
+    })
     expect(
       localCardDb.listCollectionEntries({ ownerScope: LOCAL_COLLECTION_SCOPE }).map(({ id }) => id),
     ).toEqual(["e-small", "e-big", "e-huge"])
+    expect(storage.getString("scryve.cardDb.collection.v1.e-big")).toBeUndefined()
+    expect(storage.getString("scryve.cardDb.collection.v1.e-huge")).toBeUndefined()
+    expect(currentCollectionClaim()).toMatchObject({ scope: "scope-retry" })
     setSpy.mockRestore()
     removeSpy.mockRestore()
     expect(storage.getString("scryve.cardDb.collection.v1.e-big")).toBeUndefined()

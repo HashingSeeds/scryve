@@ -11,7 +11,7 @@ import {
   writeSyncState,
   type SyncRecord,
 } from "./collectionOutbox"
-import { adoptLocalCollection } from "./collectionStore"
+import { claimLegacyIntoLocal, adoptLocalCollection } from "./collectionStore"
 
 export interface CollectionClaim {
   scope: string
@@ -49,6 +49,8 @@ export function useCollectionClaim(): CollectionClaim | undefined {
 }
 
 export function offerCollectionClaim(scope: string, onDecided: () => void): () => void {
+  // why: every prompt is a chance to gather unattributed legacy rows whose earlier move could not fit, so they become available to this decision.
+  claimLegacyIntoLocal()
   if (deferred.has(scope)) {
     // why: a deferred decision must not stall an already-synced account on a revisit, so its session still starts.
     if (!readSyncState(scope)) writeSyncState(scope, { cursor: 0, uploaded: false })
