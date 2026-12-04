@@ -58,7 +58,7 @@ export function mergedPrintings(cards: readonly DeckCard[]) {
   return [...merged.values()]
 }
 
-function deckCardsFromRows(rows: readonly (DeckCard & StoredCardRow)[]) {
+export function deckCardsFromRows(rows: readonly (DeckCard & StoredCardRow)[]) {
   return mergedPrintings(
     rows.map(({ _id: _, _creationTime: __, deckVersionId: ___, ...card }) => card),
   )

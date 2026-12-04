@@ -56,6 +56,8 @@ jest.mock("@/features/decks/decksSync", () => ({
   }),
 }))
 const mockVersionCacheRefresh = jest.fn()
+const mockVersionCacheReadCards = jest.fn()
+const mockVersionCacheRecord = jest.fn()
 const mockVersionCacheState = {
   versions: [] as Array<Record<string, unknown>>,
   version: undefined as Record<string, unknown> | undefined,
@@ -70,6 +72,8 @@ jest.mock("@/features/decks/deckVersionsCache", () => ({
   useDeckVersionCache: () => ({
     ...mockVersionCacheState,
     refresh: mockVersionCacheRefresh,
+    readCards: mockVersionCacheReadCards,
+    record: mockVersionCacheRecord,
     recordCapacity: jest.fn(),
   }),
 }))
@@ -238,8 +242,9 @@ const mockConnectionState: {
   connectionRetries?: number
 } = { isWebSocketConnected: true }
 
+let mockConvexClient: { query: jest.Mock } | undefined
 jest.mock("convex/react", () => ({
-  useConvex: () => undefined,
+  useConvex: () => mockConvexClient,
   useConvexConnectionState: () => mockConnectionState,
   useQuery: (reference: string, args: Record<string, unknown> | "skip") => {
     if (args === "skip") return undefined
@@ -299,6 +304,7 @@ jest.mock("../../convex/_generated/api", () => ({
   api: {
     decks: {
       detail: "decks.detail",
+      readVersion: "decks.readVersion",
       statsForKey: "decks.statsForKey",
       saveVersion: "decks.saveVersion",
       createVersion: "decks.createVersion",
@@ -378,6 +384,9 @@ describe("DeckDetailScreen", () => {
     mockConnectionState.connectionRetries = undefined
     mockVersionCardUpdate.mockClear()
     mockVersionCacheRefresh.mockClear()
+    mockVersionCacheReadCards.mockReset()
+    mockVersionCacheRecord.mockClear()
+    mockConvexClient = undefined
     mockMappedVersion.mockImplementation((versionId: string) => versionId)
   })
 
@@ -2149,6 +2158,32 @@ describe("DeckDetailScreen", () => {
     await waitFor(() =>
       expect(mockDeleteVersion).toHaveBeenCalledWith({ versionId: "version-main" }),
     )
+  })
+
+  it("opens version comparison from Version details and shows cards added and cut", async () => {
+    const mockQuery = jest.fn(async (ref: string) => {
+      if (ref === "decks.readVersion") {
+        return {
+          version: { deckId: "deck-1", versionId: "version-sideboard", revision: 1 },
+          cards: [{ name: "Arcane Signet", quantity: 1, section: "main" }],
+        }
+      }
+      return []
+    })
+    mockConvexClient = { query: mockQuery }
+    const view = renderDetail()
+    fireEvent.press(view.getByTestId("deck-mode-build"))
+    fireEvent.press(view.getByTestId("deck-version-button"))
+    fireEvent.press(view.getByTestId("rename-version-button"))
+    fireEvent.press(view.getByTestId("version-details-compare-button"))
+
+    const sheet = await view.findByTestId("deck-version-compare-sheet")
+    await waitFor(() => {
+      expect(within(sheet).getByTestId("version-compare-added-total")).toHaveTextContent("+1 added")
+    })
+    expect(within(sheet).getByTestId("version-compare-cut-total")).toHaveTextContent("\u22121 cut")
+    expect(within(sheet).getByText("Arcane Signet")).toBeTruthy()
+    expect(within(sheet).getByText("Sol Ring")).toBeTruthy()
   })
 
   it("routes an online rename through the durable version queue with the live revision", async () => {

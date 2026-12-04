@@ -25,6 +25,7 @@ export function useDeckCardDetails(game: string, cards: readonly DeckCard[], ena
     fetchCardDetails(client, game, pending)
       .then(() => setDetails(loadCardDetails()))
       .catch(() => {
+        setDetails(loadCardDetails())
         for (const key of keys) requested.current.delete(key)
       })
       .finally(() => setSettled((previous) => new Set([...previous, ...keys])))

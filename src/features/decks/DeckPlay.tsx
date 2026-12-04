@@ -41,6 +41,7 @@ export function DeckPlay<VersionId extends string>({
   bringingId,
   bringDisabled,
   onBring,
+  onCompareVersions,
   tracked,
   deckKey,
   ready,
@@ -51,6 +52,7 @@ export function DeckPlay<VersionId extends string>({
   bringingId?: VersionId
   bringDisabled?: boolean
   onBring?: (id: VersionId) => void
+  onCompareVersions?: () => void
   tracked: boolean
   deckKey?: string
   ready: boolean
@@ -63,7 +65,19 @@ export function DeckPlay<VersionId extends string>({
       {match ? <ThisMatch {...match} /> : null}
       {versions?.length ? (
         <View accessibilityRole="radiogroup">
-          <PlaySection tx="decks:play.bringing" />
+          <PlaySection
+            tx="decks:play.bringing"
+            action={
+              versions.length >= 2 && onCompareVersions ? (
+                <TextAction
+                  testID="play-compare-versions"
+                  tx="decks:stats.compare"
+                  size="xs"
+                  onPress={onCompareVersions}
+                />
+              ) : undefined
+            }
+          />
           {versions.map((version, index) => {
             const selected = version.id === bringingId
             return (

@@ -38,6 +38,10 @@ describe("format", () => {
     expect(formatSigned(3)).toBe("+3")
     expect(formatSigned(-2)).toBe("\u22122")
     expect(formatSigned(0)).toBe("0")
+    expect(formatSigned(0.25, { minimumFractionDigits: 2, maximumFractionDigits: 2 })).toBe("+0.25")
+    expect(formatSigned(-0.25, { minimumFractionDigits: 2, maximumFractionDigits: 2 })).toBe(
+      "\u22120.25",
+    )
     expect(formatSignedCurrency(241)).toBe("+$2.41")
     expect(formatSignedCurrency(-150)).toBe("\u2212$1.50")
     expect(formatSignedCurrency(0)).toBe("$0.00")

@@ -375,23 +375,40 @@ export async function fetchCardDetails(
     return [...found, ...healed]
   }
   if (items.length === 0) return await retryFailed([])
-  // why: the shared promise includes the repairs, so callers waiting on it see healed details too.
-  const request = client
-    .query(api.cards.detailsBatch, { game, items })
-    .then((found) => {
-      saveCardDetails(Object.fromEntries(found.map((entry) => [entry.key, entry.details])), store)
-      return found
+  const chunks = chunked(items, 400).map((batch) => {
+    // why: the chunk promise includes the repairs, so callers waiting on it see healed details too.
+    const chunkRequest = client
+      .query(api.cards.detailsBatch, { game, items: batch })
+      .then((found) => {
+        saveCardDetails(Object.fromEntries(found.map((entry) => [entry.key, entry.details])), store)
+        return found
+      })
+      .then((found) => healStale(found))
+    for (const item of batch) inFlight.set(item.key, chunkRequest)
+    return chunkRequest.finally(() => {
+      for (const item of batch)
+        if (inFlight.get(item.key) === chunkRequest) inFlight.delete(item.key)
     })
-    .then((found) => healStale(found))
-  for (const item of items) inFlight.set(item.key, request)
-  try {
-    return await retryFailed(await request)
-  } finally {
-    for (const item of items) if (inFlight.get(item.key) === request) inFlight.delete(item.key)
+  })
+  const outcomes = await Promise.allSettled(chunks)
+  const failed = outcomes.find((outcome) => outcome.status === "rejected")
+  if (failed) {
+    await Promise.allSettled(waiting)
+    throw failed.reason
   }
+  return await retryFailed(
+    outcomes.flatMap((outcome) => (outcome.status === "fulfilled" ? outcome.value : [])),
+  )
 }
 
 type DetailBatch = FunctionReturnType<typeof api.cards.detailsBatch>
+
+function chunked<T>(items: readonly T[], size: number): T[][] {
+  const chunks: T[][] = []
+  for (let index = 0; index < items.length; index += size)
+    chunks.push(items.slice(index, index + size))
+  return chunks
+}
 
 const inFlight = new Map<string, Promise<unknown>>()
 const completing = new Map<string, Promise<FocusedCardDetails>>()

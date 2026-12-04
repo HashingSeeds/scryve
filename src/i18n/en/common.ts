@@ -72,6 +72,7 @@ const common = {
       // fr: "System" is the game (Magic, Pokémon…): say jeu, never système (Aucun jeu; salon sans jeu choisi).
       system: "Opens the system choices",
       list: "Opens the list choices",
+      version: "Opens the version choices",
       planechase: "Opens the planar deck choices",
       archenemy: "Opens the archenemy choices",
       schemes: "Opens the scheme deck choices",
@@ -90,6 +91,7 @@ const common = {
       // fr: "System" is the game (Magic, Pokémon…): say jeu, never système (Aucun jeu; salon sans jeu choisi).
       system: "Close system choices",
       list: "Close list choices",
+      version: "Close version choices",
       planechase: "Close planar deck choices",
       archenemy: "Close archenemy choices",
       schemes: "Close scheme deck choices",
