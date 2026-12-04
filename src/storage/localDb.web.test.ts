@@ -185,7 +185,7 @@ describe("web local card database", () => {
     expect(localCardDb.getCollectionEntry("e2")).toBeUndefined()
   })
 
-  it("moves legacy records by freeing each source first and skips one that cannot fit", () => {
+  it("moves a legacy record that fits twice and keeps one that cannot be held twice", () => {
     const base = {
       game: "mtg",
       cardId: "ora-sol",
@@ -231,7 +231,7 @@ describe("web local card database", () => {
       "scryve.cardDb.collection.v1.e-huge",
       JSON.stringify(legacyEntry("e-huge", "h".repeat(900))),
     )
-    limit = usage() + 50
+    limit = usage() + 300
 
     expect(localCardDb.moveCollectionScope(LEGACY_COLLECTION_SCOPE, LOCAL_COLLECTION_SCOPE)).toBe(
       true,
@@ -239,11 +239,13 @@ describe("web local card database", () => {
     setSpy.mockRestore()
     removeSpy.mockRestore()
 
-    // why: each source is freed before its destination write, so every record moves even though the store could never hold two copies at once.
+    // why: the destination is written before the source is freed, so a record the store cannot hold twice never risks its only copy.
     expect(
       localCardDb.listCollectionEntries({ ownerScope: LOCAL_COLLECTION_SCOPE }).map(({ id }) => id),
-    ).toEqual(["e-small", "e-big", "e-huge"])
-    expect(localCardDb.listCollectionEntries({ ownerScope: LEGACY_COLLECTION_SCOPE })).toEqual([])
+    ).toEqual(["e-small"])
+    // why: the leftover v1 records stay queued in the source scope for the next claim.
+    expect(storage.getString("scryve.cardDb.collection.v1.e-big")).not.toBeUndefined()
+    expect(storage.getString("scryve.cardDb.collection.v1.e-huge")).not.toBeUndefined()
   })
 
   it("restores a later write's before-image before an older, larger value under quota", () => {

@@ -62,7 +62,7 @@ function deleteKey(key: string) {
   storage.remove(key)
 }
 
-/** why: the source is freed before the destination write, so a legacy move cannot fail at startup merely for room to hold the record twice; any failure rolls the record's own transaction back, and a source another tab rewrote stays theirs. */
+/** why: writing the destination before freeing the source means any failure rolls the record's own transaction back with both copies intact; a record the store cannot hold twice stays in the source scope for the next claim instead of ever being lost. */
 function moveRecord(
   sourceKey: string,
   sourceValue: string | undefined,
@@ -70,8 +70,8 @@ function moveRecord(
   value: string,
 ) {
   if (sourceValue === undefined || storage.getString(sourceKey) !== sourceValue) return false
-  deleteKey(sourceKey)
   writeKey(targetKey, value)
+  deleteKey(sourceKey)
   return true
 }
 
@@ -330,7 +330,7 @@ export const localCardDb: LocalCardDb = {
               moved = moveRecord(key, raw, targetKey, JSON.stringify(binder)) || moved
             })
           } catch {
-            // why: a record that cannot fit stays in the source scope for the next claim instead of failing startup.
+            // why: the record stays in the source scope for the next claim instead of failing startup.
           }
         } else if (storage.getString(key) === raw) {
           deleteKey(key)
@@ -349,7 +349,7 @@ export const localCardDb: LocalCardDb = {
               moved = moveRecord(key, raw, targetKey, JSON.stringify(entry)) || moved
             })
           } catch {
-            // why: a record that cannot fit stays in the source scope for the next claim instead of failing startup.
+            // why: the record stays in the source scope for the next claim instead of failing startup.
           }
         } else if (storage.getString(key) === raw) {
           deleteKey(key)

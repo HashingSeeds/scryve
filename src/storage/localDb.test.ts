@@ -790,7 +790,6 @@ describe("local SQLite card database", () => {
     expect(reopened.getFirstSync<{ user_version: number }>("PRAGMA user_version")).toMatchObject({
       user_version: 3,
     })
-    // why: the upgrade rolled back, so the shared table keeps its v3 schema and its rows.
     expect(
       reopened
         .getAllSync<{ name: string }>("PRAGMA table_info(collection_entries)")
@@ -805,7 +804,7 @@ describe("local SQLite card database", () => {
       reopened.getFirstSync<{ value: string }>("SELECT value FROM kv_entries WHERE key = ?", [
         `scryve.collectionSync.v1.outbox.${scopeA}/collectionEntry:entry-bad`,
       ]),
-    ).not.toBeUndefined()
+    ).toMatchObject({ value: JSON.stringify(badRecord) })
     resetLocalCardDbConnection()
     jest.requireMock("expo-sqlite").__resetMockDatabases()
   })
