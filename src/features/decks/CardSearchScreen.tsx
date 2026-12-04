@@ -1977,6 +1977,7 @@ export function CardSearch({
           }
           showQuantity={false}
           format={format}
+          pricing={collection ? "dim" : "hidden"}
           onSetCommander={choosingCommander ? setCommander : undefined}
           onAdd={
             tilePick

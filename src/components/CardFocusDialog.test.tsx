@@ -1,10 +1,23 @@
 import { View } from "react-native"
 import { act, fireEvent, render } from "@testing-library/react-native"
 
+import { catalogDb } from "@/storage/catalogDb"
 import { ThemeProvider } from "@/theme/context"
 import { captureAnalytics } from "@/utils/analytics"
 
 import { CardFocusDialog } from "./CardFocusDialog"
+
+jest.mock("@/storage/catalogDb", () => ({
+  catalogDb: {
+    findPrintingsByCardId: jest.fn(() => []),
+    findPrintingsByName: jest.fn(() => []),
+    getPricesForPrinting: jest.fn(() => []),
+  },
+}))
+jest.mock("@/features/collection/catalogSync", () => ({
+  ...jest.requireActual("@/features/collection/catalogSync"),
+  lookupPrintingPrice: jest.fn(() => ({ retailCents: 40, buylistCents: 30 })),
+}))
 
 const mockAction = jest.fn()
 jest.mock("convex/react", () => ({ useConvex: () => ({ action: mockAction }) }))
@@ -72,6 +85,77 @@ function renderDialog(props: Partial<Parameters<typeof CardFocusDialog>[0]> = {}
 }
 
 describe("CardFocusDialog", () => {
+  const printings = [
+    {
+      game: "mtg",
+      printingId: "print-a",
+      cardId: "card-a",
+      name: "Llanowar Elves",
+      nameNormalized: "llanowar elves",
+      setCode: "DAR",
+      setName: "Dominaria",
+      collectorNumber: "168",
+      finishes: ["nonfoil"],
+      imageUrl: "https://cards.scryfall.io/normal/dar.jpg",
+    },
+    {
+      game: "mtg",
+      printingId: "print-b",
+      cardId: "card-a",
+      name: "Llanowar Elves",
+      nameNormalized: "llanowar elves",
+      setCode: "M19",
+      collectorNumber: "173",
+      finishes: ["nonfoil"],
+      imageUrl: "https://cards.scryfall.io/normal/m19.jpg",
+    },
+  ]
+
+  it("shows no printing bar when pricing is hidden", () => {
+    jest.mocked(catalogDb.findPrintingsByCardId).mockReturnValue([] as never)
+    const view = renderDialog({
+      card: { ...card, game: "mtg", cardId: "card-a" },
+    })
+    expect(view.queryByTestId("card-focus-printing-bar")).toBeNull()
+  })
+
+  it("cycles printings and shows each printing's price in the catalog", () => {
+    jest.mocked(catalogDb.findPrintingsByCardId).mockReturnValue(printings as never)
+    const view = renderDialog({
+      card: { ...card, game: "mtg", cardId: "card-a" },
+      pricing: "dim",
+    })
+    const bar = view.getByTestId("card-focus-printing-bar")
+    expect(bar).toBeTruthy()
+    expect(view.getByText("DAR · #168 · NM · $0.40")).toBeTruthy()
+    fireEvent.press(view.getByTestId("card-focus-printing-next"))
+    expect(view.getByText("M19 · #173 · NM · $0.40")).toBeTruthy()
+    fireEvent.press(view.getByTestId("card-focus-printing-prev"))
+    expect(view.getByText("DAR · #168 · NM · $0.40")).toBeTruthy()
+  })
+
+  it("opens on the printing the tapped result showed, by id", () => {
+    jest.mocked(catalogDb.findPrintingsByCardId).mockReturnValue(printings as never)
+    const view = renderDialog({
+      card: { ...card, game: "mtg", cardId: "print-b" },
+      pricing: "dim",
+    })
+    expect(view.getByText("M19 · #173 · NM · $0.40")).toBeTruthy()
+  })
+
+  it("lists every printing in the modal and switches on pick", () => {
+    jest.mocked(catalogDb.findPrintingsByCardId).mockReturnValue(printings as never)
+    const view = renderDialog({
+      card: { ...card, game: "mtg", cardId: "card-a" },
+      pricing: "dim",
+    })
+    fireEvent.press(view.getByTestId("card-focus-printing-bar"))
+    expect(view.getByText("Printings")).toBeTruthy()
+    fireEvent.press(view.getByTestId("printing-option-print-b"))
+    expect(view.queryByText("Printings")).toBeNull()
+    expect(view.getByText("M19 · #173 · NM · $0.40")).toBeTruthy()
+  })
+
   it("keeps Rulings closed when you collapse them before they load", async () => {
     let resolve: (rulings: unknown) => void = () => {}
     mockAction.mockReturnValue(new Promise((done) => (resolve = done)))

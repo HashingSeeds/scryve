@@ -321,6 +321,9 @@ export default {
   cardFocus: {
     close: "Cerrar detalles de la carta",
     changePrinting: "Cambiar edición",
+    printings: "Impresiones",
+    previousPrinting: "Impresión anterior",
+    nextPrinting: "Siguiente impresión",
     front: "Anverso",
     back: "Reverso",
     loadingDetails: "Cargando detalles…",
