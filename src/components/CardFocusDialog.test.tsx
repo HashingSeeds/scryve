@@ -134,6 +134,15 @@ describe("CardFocusDialog", () => {
     expect(view.getByText("DAR · #168 · NM · $0.40")).toBeTruthy()
   })
 
+  it("opens on the printing the tapped result showed, by id", () => {
+    jest.mocked(catalogDb.findPrintingsByCardId).mockReturnValue(printings as never)
+    const view = renderDialog({
+      card: { ...card, game: "mtg", cardId: "print-b" },
+      pricing: "dim",
+    })
+    expect(view.getByText("M19 · #173 · NM · $0.40")).toBeTruthy()
+  })
+
   it("lists every printing in the modal and switches on pick", () => {
     jest.mocked(catalogDb.findPrintingsByCardId).mockReturnValue(printings as never)
     const view = renderDialog({

@@ -176,7 +176,6 @@ export function CardFocusDialog({
   const content = useRef<View>(null)
   const viewport = useRef({ scrolled: 0, visible: 0 })
   const [popoverHeight, setPopoverHeight] = useState(0)
-  const [printingIndex, setPrintingIndex] = useState(0)
   const [printingsOpen, setPrintingsOpen] = useState(false)
   const catalogProvider =
     systemDefinition(card.game)?.integration.capabilities.cardCatalog.provider === "scryfall"
@@ -189,17 +188,23 @@ export function CardFocusDialog({
     if (byId.length > 0) return byId
     return catalogDb.findPrintingsByName(card.game, normalizePrintingName(card.name))
   }, [showCycler, card.game, card.cardId, card.name, version])
+  // why: printing tracked by id, not index, so catalog refreshes keep the one on screen; a dropped id falls back to the first.
+  const [selectedPrintingId, setSelectedPrintingId] = useState(card.cardId)
   useEffect(() => {
-    setPrintingIndex(0)
+    setSelectedPrintingId(card.cardId)
     setPrintingsOpen(false)
   }, [card.cardId, card.name])
-  const focusedPrinting = printings[Math.min(printingIndex, printings.length - 1)]
+  const printingIndex = selectedPrintingId
+    ? printings.findIndex((candidate) => candidate.printingId === selectedPrintingId)
+    : -1
+  const focusedPrinting = printingIndex >= 0 ? printings[printingIndex] : printings[0]
   const cycle = useCallback(
     (step: number) => {
-      if (printings.length < 2) return
-      setPrintingIndex((current) => (current + step + printings.length) % printings.length)
+      if (printings.length < 2 || !focusedPrinting) return
+      const at = printings.indexOf(focusedPrinting)
+      setSelectedPrintingId(printings[(at + step + printings.length) % printings.length].printingId)
     },
-    [printings],
+    [printings, focusedPrinting],
   )
   const pan = useMemo(
     () =>
@@ -217,9 +222,9 @@ export function CardFocusDialog({
       : undefined
   const printingBarText = focusedPrinting
     ? joinParts([
-        focusedPrinting.setCode,
+        focusedPrinting.setCode.toUpperCase(),
         `#${focusedPrinting.collectorNumber}`,
-        "NM",
+        translate("decks:cardScan.condition.NM"),
         printingPrice ? formatCurrency(printingPrice) : undefined,
       ])
     : ""
@@ -343,17 +348,36 @@ export function CardFocusDialog({
       >
         <View ref={content} style={[themed($scrollContent), $grow]}>
           {showCycler && focusedPrinting && printings.length > 0 ? (
-            <GestureDetector gesture={pan}>
+            printings.length > 1 ? (
+              <GestureDetector gesture={pan}>
+                <CardImage
+                  game={card.game}
+                  cardId={faceIndex === 0 && !focusedPrinting.imageUrl ? card.cardId : undefined}
+                  testID="card-focus-image"
+                  accessibilityLabel={imageAccessibilityLabel}
+                  // why: the catalog stores front art only, so the back face keeps the face image.
+                  source={
+                    faceIndex === 0
+                      ? (focusedPrinting.imageUrl ?? displayImageUrl)
+                      : displayImageUrl
+                  }
+                  placeholder={cachedThumbnailUrl}
+                  style={[$cardImage, { touchAction: "pan-y" } as ImageStyle]}
+                />
+              </GestureDetector>
+            ) : (
               <CardImage
                 game={card.game}
-                cardId={faceIndex === 0 && !focusedPrinting ? card.cardId : undefined}
+                cardId={faceIndex === 0 && !focusedPrinting.imageUrl ? card.cardId : undefined}
                 testID="card-focus-image"
                 accessibilityLabel={imageAccessibilityLabel}
-                source={focusedPrinting?.imageUrl ?? displayImageUrl}
+                source={
+                  faceIndex === 0 ? (focusedPrinting.imageUrl ?? displayImageUrl) : displayImageUrl
+                }
                 placeholder={cachedThumbnailUrl}
                 style={$cardImage}
               />
-            </GestureDetector>
+            )
           ) : (
             <CardImage
               game={card.game}
@@ -380,11 +404,15 @@ export function CardFocusDialog({
               <Pressable
                 testID="card-focus-printing-bar"
                 accessibilityRole="button"
-                accessibilityLabel={translate("decks:cardFocus.printings")}
+                accessibilityLabel={printingBarText}
                 style={themed($printingInfo)}
                 onPress={() => setPrintingsOpen(true)}
               >
-                <Text size="sm" text={printingBarText} />
+                <Text
+                  size="sm"
+                  text={printingBarText}
+                  style={pricing === "dim" ? themed($dimText) : undefined}
+                />
               </Pressable>
               <PressableIcon
                 testID="card-focus-printing-next"
@@ -482,7 +510,7 @@ export function CardFocusDialog({
         </View>
       </ScrollView>
       {printingsOpen ? (
-        <View style={themed($printingsOverlay)}>
+        <View accessibilityViewIsModal style={themed($printingsOverlay)}>
           <View style={themed($printingsHead)}>
             <Text preset="subheading" tx="decks:cardFocus.printings" />
             <PressableIcon
@@ -504,10 +532,7 @@ export function CardFocusDialog({
                 : undefined
             }
             onPick={(item) => {
-              const index = printings.findIndex(
-                (candidate) => candidate.printingId === item.printingId,
-              )
-              if (index >= 0) setPrintingIndex(index)
+              setSelectedPrintingId(item.printingId)
               setPrintingsOpen(false)
             }}
           />
