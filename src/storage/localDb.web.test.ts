@@ -313,7 +313,6 @@ describe("web local card database", () => {
       "scryve.cardDb.collection.v1.e-big",
       JSON.stringify(legacyEntry("e-big", "b".repeat(600))),
     )
-    // why: the headroom covers small kv writes but not a record move, so the mount offer cannot gather the rows.
     limit = usage() + 100
 
     const listeners: ((state: AppStateStatus) => void)[] = []
@@ -345,7 +344,6 @@ describe("web local card database", () => {
         expect.objectContaining({ id: "e-big" }),
       ]),
     })
-    // why: signing out unmounts the session, which clears the pending offer.
     view.unmount()
     expect(currentCollectionClaim()).toBeUndefined()
     setSpy.mockRestore()
