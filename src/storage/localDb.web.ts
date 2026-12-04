@@ -62,7 +62,7 @@ function deleteKey(key: string) {
   storage.remove(key)
 }
 
-/** why: the source is freed before the destination write, so a legacy move cannot fail at startup merely for room to hold the record twice; when the destination still cannot fit, the source row is restored unless another tab already rewrote it, and the record waits for the next claim. */
+/** why: the source is freed before the destination write, so a legacy move cannot fail at startup merely for room to hold the record twice; any failure rolls the record's own transaction back, and a source another tab rewrote stays theirs. */
 function moveRecord(
   sourceKey: string,
   sourceValue: string | undefined,
@@ -71,18 +71,7 @@ function moveRecord(
 ) {
   if (sourceValue === undefined || storage.getString(sourceKey) !== sourceValue) return false
   deleteKey(sourceKey)
-  try {
-    writeKey(targetKey, value)
-  } catch {
-    // why: the undo entry already holds the source's before-image, so a plain restore here also survives a later rollback.
-    try {
-      if (storage.getString(sourceKey) === undefined) storage.set(sourceKey, sourceValue)
-    } catch {
-      // why: a full store can refuse the restore too; the transaction's undo replays it after freeing later writes.
-      return false
-    }
-    return false
-  }
+  writeKey(targetKey, value)
   return true
 }
 
@@ -325,38 +314,49 @@ export const localCardDb: LocalCardDb = {
         ? LEGACY_COLLECTION_PREFIX
         : scopePrefix(COLLECTION_PREFIX, fromScope)
 
-    this.transaction(() => {
-      for (const key of storage.getAllKeys()) {
-        if (key.startsWith(fromBinderPrefix)) {
-          const raw = storage.getString(key)
-          const parsed = parseStoredJson<StoredBinder>(raw)
-          if (!parsed) continue
-          const binder = normalizeBinder(parsed)
-          if (!options.includeDeleted && binder.archivedAt !== undefined) continue
-          const targetKey = binderKey(toScope, binder.id)
-          const existing = parseStoredJson<StoredBinder>(storage.getString(targetKey))
-          if (!existing || binder.updatedAt > existing.updatedAt) {
-            if (!moveRecord(key, raw, targetKey, JSON.stringify(binder))) continue
-          } else if (storage.getString(key) === raw) {
-            deleteKey(key)
+    // why: one transaction per record keeps every move atomic, so a later record's failure cannot strand an earlier one's half-move.
+    for (const key of storage.getAllKeys()) {
+      if (key.startsWith(fromBinderPrefix)) {
+        const raw = storage.getString(key)
+        const parsed = parseStoredJson<StoredBinder>(raw)
+        if (!parsed) continue
+        const binder = normalizeBinder(parsed)
+        if (!options.includeDeleted && binder.archivedAt !== undefined) continue
+        const targetKey = binderKey(toScope, binder.id)
+        const existing = parseStoredJson<StoredBinder>(storage.getString(targetKey))
+        if (!existing || binder.updatedAt > existing.updatedAt) {
+          try {
+            this.transaction(() => {
+              moved = moveRecord(key, raw, targetKey, JSON.stringify(binder)) || moved
+            })
+          } catch {
+            // why: a record that cannot fit stays in the source scope for the next claim instead of failing startup.
           }
+        } else if (storage.getString(key) === raw) {
+          deleteKey(key)
           moved = true
-        } else if (key.startsWith(fromCollectionPrefix)) {
-          const raw = storage.getString(key)
-          const entry = parseStoredJson<StoredCollectionEntry>(raw)
-          if (!entry) continue
-          if (!options.includeDeleted && entry.deletedAt !== undefined) continue
-          const targetKey = collectionKey(toScope, entry.id)
-          const existing = parseStoredJson<StoredCollectionEntry>(storage.getString(targetKey))
-          if (!existing || entry.updatedAt > existing.updatedAt) {
-            if (!moveRecord(key, raw, targetKey, JSON.stringify(entry))) continue
-          } else if (storage.getString(key) === raw) {
-            deleteKey(key)
+        }
+      } else if (key.startsWith(fromCollectionPrefix)) {
+        const raw = storage.getString(key)
+        const entry = parseStoredJson<StoredCollectionEntry>(raw)
+        if (!entry) continue
+        if (!options.includeDeleted && entry.deletedAt !== undefined) continue
+        const targetKey = collectionKey(toScope, entry.id)
+        const existing = parseStoredJson<StoredCollectionEntry>(storage.getString(targetKey))
+        if (!existing || entry.updatedAt > existing.updatedAt) {
+          try {
+            this.transaction(() => {
+              moved = moveRecord(key, raw, targetKey, JSON.stringify(entry)) || moved
+            })
+          } catch {
+            // why: a record that cannot fit stays in the source scope for the next claim instead of failing startup.
           }
+        } else if (storage.getString(key) === raw) {
+          deleteKey(key)
           moved = true
         }
       }
-    })
+    }
     return moved
   },
 

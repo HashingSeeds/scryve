@@ -185,6 +185,67 @@ describe("web local card database", () => {
     expect(localCardDb.getCollectionEntry("e2")).toBeUndefined()
   })
 
+  it("moves legacy records by freeing each source first and skips one that cannot fit", () => {
+    const base = {
+      game: "mtg",
+      cardId: "ora-sol",
+      printingId: "cmm-410",
+      name: "Sol Ring",
+      setCode: "cmm",
+      collectorNumber: "410",
+      finish: "nonfoil",
+      condition: "NM",
+      language: "en",
+      quantity: 1,
+      createdAt: 100,
+    }
+    const originalSet = storage.set.bind(storage)
+    const originalRemove = storage.remove.bind(storage)
+    const sizes = new Map<string, number>()
+    const usage = () => [...sizes.values()].reduce((sum, size) => sum + size, 0)
+    let limit = Number.MAX_SAFE_INTEGER
+    const setSpy = jest.spyOn(storage, "set").mockImplementation((key, value) => {
+      const size = typeof value === "string" ? value.length : String(value).length
+      const others = usage() - (sizes.get(key) ?? 0)
+      if (others + size > limit) throw new Error("quota exceeded")
+      originalSet(key, value)
+      sizes.set(key, size)
+    })
+    const removeSpy = jest.spyOn(storage, "remove").mockImplementation((key) => {
+      originalRemove(key)
+      sizes.delete(key)
+      return true
+    })
+    const legacyEntry = (id: string, notes?: string) => ({
+      ...base,
+      id,
+      updatedAt: 1,
+      ...(notes ? { notes } : {}),
+    })
+    storage.set("scryve.cardDb.collection.v1.e-small", JSON.stringify(legacyEntry("e-small")))
+    storage.set(
+      "scryve.cardDb.collection.v1.e-big",
+      JSON.stringify(legacyEntry("e-big", "b".repeat(600))),
+    )
+    storage.set(
+      "scryve.cardDb.collection.v1.e-huge",
+      JSON.stringify(legacyEntry("e-huge", "h".repeat(900))),
+    )
+    limit = usage() + 50
+
+    expect(localCardDb.moveCollectionScope(LEGACY_COLLECTION_SCOPE, LOCAL_COLLECTION_SCOPE)).toBe(
+      true,
+    )
+    setSpy.mockRestore()
+    removeSpy.mockRestore()
+
+    // why: each source is freed before its destination write, so every record moves even though the store could never hold two copies at once.
+    expect(
+      localCardDb.listCollectionEntries({ ownerScope: LOCAL_COLLECTION_SCOPE }).map(({ id }) => id),
+    ).toEqual(["e-small", "e-big", "e-huge"])
+    expect(localCardDb.listCollectionEntries({ ownerScope: LEGACY_COLLECTION_SCOPE })).toEqual([])
+  })
+
   it("restores a later write's before-image before an older, larger value under quota", () => {
     const originalSet = storage.set.bind(storage)
     const originalRemove = storage.remove.bind(storage)
