@@ -1498,7 +1498,7 @@ export function CardSearch({
           numColumns={grid ? 2 : 1}
           style={$results}
           contentContainerStyle={[
-            themed($search),
+            themed($listContent),
             $resultsContent,
             choosingCommander ? $searchResults : undefined,
             collection ? $collectionResults : undefined,
@@ -2019,10 +2019,18 @@ const $add: ViewStyle = {
   justifyContent: "center",
   alignItems: "flex-end",
 }
-// why: the results list's web build styles a plain div, where alignSelf can't center it.
+// why: web builds these as plain divs, where alignSelf can't center them.
 const $search: ThemedStyle<ViewStyle> = ({ spacing }) => ({
-  padding: spacing.md,
+  paddingHorizontal: spacing.md,
+  paddingBottom: spacing.md,
   gap: spacing.sm,
+  width: "100%",
+  maxWidth: 720,
+  marginLeft: "auto",
+  marginRight: "auto",
+})
+const $listContent: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  padding: spacing.md,
   width: "100%",
   maxWidth: 720,
   marginLeft: "auto",
