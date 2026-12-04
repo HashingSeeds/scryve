@@ -409,7 +409,7 @@ describe("Pauper Commander", () => {
     ).toEqual({ error: "Commander eligibility has not been checked for this card." })
   })
 
-  it("pairs a Choose a Background uncommon commander with a common or uncommon Background, not a rare one", () => {
+  it("pairs a Choose a Background commander with an uncommon Background, not a common or rare one", () => {
     const abdel: CommanderSelectionDetails = {
       ...drake,
       typeLine: "Legendary Creature — Human Warrior",
@@ -426,6 +426,14 @@ describe("Pauper Commander", () => {
         typeLine: "Legendary Enchantment — Background",
         rarity: "common",
       },
+      "Cloakwood Hermit": {
+        commanderEligibility: "ineligible",
+        commanderLegality: "legal",
+        pauperCommanderLegality: "not_legal",
+        colorIdentity: "G",
+        typeLine: "Legendary Enchantment — Background",
+        rarity: "uncommon",
+      },
       "Raised by Giants": {
         commanderEligibility: "ineligible",
         commanderLegality: "legal",
@@ -435,28 +443,26 @@ describe("Pauper Commander", () => {
         rarity: "rare",
       },
     }
-    const withCommon = [card("Abdel Adrian", { board: "commander" }), card("Candlekeep Sage")]
-    const paired = selectCommander(
-      withCommon,
-      printingKey(withCommon[1]),
-      (entry) => detailsByName[entry.name],
-      undefined,
-      "paupercommander",
-    )
-    if ("error" in paired) throw new Error(paired.error)
-    expect(
-      paired.cards.filter((entry) => cardSection(entry) === "commander").map((entry) => entry.name),
-    ).toEqual(["Abdel Adrian", "Candlekeep Sage"])
-
-    const withRare = [card("Abdel Adrian", { board: "commander" }), card("Raised by Giants")]
-    expect(
-      selectCommander(
-        withRare,
-        printingKey(withRare[1]),
+    const pick = (name: string, withName: string) => {
+      const cards = [card("Abdel Adrian", { board: "commander" }), card(withName)]
+      return selectCommander(
+        cards,
+        printingKey(cards[1]),
         (entry) => detailsByName[entry.name],
         undefined,
         "paupercommander",
-      ),
-    ).toEqual({ error: "This card cannot be a commander." })
+      )
+    }
+    expect(pick("Candlekeep Sage", "Candlekeep Sage")).toEqual({
+      error: "This card cannot be a commander.",
+    })
+    const paired = pick("Cloakwood Hermit", "Cloakwood Hermit")
+    if ("error" in paired) throw new Error(paired.error)
+    expect(
+      paired.cards.filter((entry) => cardSection(entry) === "commander").map((entry) => entry.name),
+    ).toEqual(["Abdel Adrian", "Cloakwood Hermit"])
+    expect(pick("Raised by Giants", "Raised by Giants")).toEqual({
+      error: "This card cannot be a commander.",
+    })
   })
 })

@@ -223,7 +223,6 @@ export function scryfallQuery({
   colorMatch,
   filters,
   priceOrder,
-  backgroundPairing,
 }: {
   text: string
   commander: boolean
@@ -232,15 +231,14 @@ export function scryfallQuery({
   colorMatch: ColorMatch
   filters: CardFilterState
   priceOrder?: PriceOrder
-  backgroundPairing?: boolean
 }) {
   const identity = identityTerm(colors, colorMatch)
   const pauperCommander = commander && commanderFormat === "paupercommander"
   const terms = [
     ...new Set([
       pauperCommander ? "is:paupercommander" : commander ? "is:commander" : "",
-      // why: a Choose a Background commander pairs with a common Background, so the rarity default must not hide it.
-      pauperCommander && !backgroundPairing && !filters.rarity?.length ? "r:uncommon" : "",
+      // why: PDH commanders are uncommon, so the rarity default holds unless the player picked one.
+      pauperCommander && !filters.rarity?.length ? "r:uncommon" : "",
       commander && !pauperCommander ? "f:commander" : "",
       commander && !pauperCommander && identity && !colors.includes("C")
         ? `(${identity} or o:"choose a color")`
@@ -538,7 +536,7 @@ export function CardSearch({
   const [rulesRetryAfterMs, setRulesRetryAfterMs] = useState<number>()
 
   const pauperCommander = format === "paupercommander"
-  // why: a Choose a Background commander pairs with a common Background, so the PDH rarity default must not hide it from the candidates.
+  // why: PDH rule 907.7 pairs a Choose a Background commander only with an uncommon Background, so the pairing context unlocks the Background exception in the eligibility check.
   const backgroundPairing =
     pauperCommander &&
     (commanderCards ?? []).some((card) =>
@@ -566,7 +564,7 @@ export function CardSearch({
 
   /** why: PDH commanders are any uncommon creature, so a card's common reprint must not shadow its uncommon printing, which Scryfall's query returns and a name match would hide. */
   function pdhCommanderFilters<T extends { rarity?: readonly string[] }>(filters: T) {
-    return choosingCommander && pauperCommander && !backgroundPairing && !filters.rarity?.length
+    return choosingCommander && pauperCommander && !filters.rarity?.length
       ? { ...filters, rarity: ["uncommon"] as string[] }
       : filters
   }
@@ -693,7 +691,6 @@ export function CardSearch({
       colorMatch,
       filters: picked,
       priceOrder,
-      backgroundPairing,
     })
     const answered =
       local &&
@@ -802,7 +799,6 @@ export function CardSearch({
     game,
     format,
     pauperCommander,
-    backgroundPairing,
     text,
     offline,
     offlineCandidates,
