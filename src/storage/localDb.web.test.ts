@@ -5,7 +5,7 @@ import {
   decideCollectionClaim,
   offerCollectionClaim,
 } from "@/features/collection/collectionClaim"
-import { setCollectionScope } from "@/features/collection/collectionStore"
+import { claimLegacyIntoLocal, setCollectionScope } from "@/features/collection/collectionStore"
 import { storage } from "@/utils/storage"
 
 import { localCardDb } from "./localDb.web"
@@ -253,7 +253,15 @@ describe("web local card database", () => {
     expect(storage.getString("scryve.cardDb.collection.v1.e-big")).not.toBeUndefined()
     expect(storage.getString("scryve.cardDb.collection.v1.e-huge")).not.toBeUndefined()
 
-    // why: the claim prompt is the production retry: offering gathers the stuck rows and counts them for the decision.
+    // why: a foreground resume retries without needing a pending claim.
+    limit = Number.MAX_SAFE_INTEGER
+    claimLegacyIntoLocal()
+    expect(
+      localCardDb.listCollectionEntries({ ownerScope: LOCAL_COLLECTION_SCOPE }).map(({ id }) => id),
+    ).toEqual(["e-small", "e-big", "e-huge"])
+    expect(storage.getString("scryve.cardDb.collection.v1.e-big")).toBeUndefined()
+    expect(storage.getString("scryve.cardDb.collection.v1.e-huge")).toBeUndefined()
+
     limit = Number.MAX_SAFE_INTEGER
     const decided = jest.fn()
     act(() => {
@@ -266,7 +274,6 @@ describe("web local card database", () => {
     expect(storage.getString("scryve.cardDb.collection.v1.e-huge")).toBeUndefined()
     expect(currentCollectionClaim()).toMatchObject({ scope: "scope-retry" })
 
-    // why: keeping the offered cards re-opens the prompt, which gathers any rows that were still stuck.
     setCollectionScope("scope-retry")
     const kept = currentCollectionClaim()
     act(() => {

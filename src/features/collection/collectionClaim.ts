@@ -79,7 +79,6 @@ const offeredCardCount = (records: readonly SyncRecord[]) =>
 
 function reoffer(claim: CollectionClaim): void {
   if (deferred.has(claim.scope)) return
-  // why: a decision is a user action, so it is also a chance to gather stuck legacy rows without waiting for a remount.
   claimLegacyIntoLocal()
   const records = unclaimedLocalRecords(claim.scope)
   if (records.length === 0) return
