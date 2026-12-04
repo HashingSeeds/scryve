@@ -34,14 +34,19 @@ function ClaimThenSync({
   isCountPro: boolean
 }) {
   const [decided, setDecided] = useState<string>()
-  // why: the claim is a local move, so it runs from the confirmed account without the profile bootstrap a Pro sync needs.
-  useEffect(() => offerCollectionClaim(scope, () => setDecided(scope)), [scope])
-  // why: a foreground resume re-runs the offer, so rows gathered on resume become decidable without a remount.
+  // why: the claim is a local move, so it runs from the confirmed account without the profile bootstrap a Pro sync needs, and a foreground resume re-runs it so rows gathered on resume become decidable without a remount.
   useEffect(() => {
+    let stopOffer = offerCollectionClaim(scope, () => setDecided(scope))
     const subscription = AppState.addEventListener("change", (state) => {
-      if (state === "active") offerCollectionClaim(scope, () => setDecided(scope))
+      if (state === "active") {
+        stopOffer()
+        stopOffer = offerCollectionClaim(scope, () => setDecided(scope))
+      }
     })
-    return () => subscription?.remove()
+    return () => {
+      subscription?.remove()
+      stopOffer()
+    }
   }, [scope])
   // why: web tabs share localStorage without transactions, so pushes could interleave across tabs; collection sync stays native-only.
   if (Platform.OS === "web" || !isCountPro || decided !== scope) return null

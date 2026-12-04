@@ -85,7 +85,7 @@ describe("CollectionSyncSession", () => {
       LEGACY_COLLECTION_SCOPE,
     )
     const moves = jest.spyOn(localCardDb, "moveCollectionScope").mockReturnValue(false)
-    render(<CollectionSyncSession ownerId="owner-a" />)
+    const view = render(<CollectionSyncSession ownerId="owner-a" />)
     expect(localCardDb.listCollectionEntries({ ownerScope: LEGACY_COLLECTION_SCOPE })).toHaveLength(
       1,
     )
@@ -103,6 +103,10 @@ describe("CollectionSyncSession", () => {
     )
     // why: the foreground re-offer makes the gathered row decidable for the signed-in account.
     expect(currentCollectionClaim()).toMatchObject({ scope: expect.stringContaining("owner-a") })
+
+    // why: signing out must clear a foreground-created claim, or Add could move cards into the previous account.
+    view.unmount()
+    expect(currentCollectionClaim()).toBeUndefined()
   })
 
   it("starts syncing a Pro account once its profile is ready", async () => {
