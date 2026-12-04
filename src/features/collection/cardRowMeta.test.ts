@@ -209,6 +209,48 @@ describe("cardRowMeta", () => {
     }
   })
 
+  it("falls back to a positive Card Kingdom retail price when TCGplayer lists zero", () => {
+    catalogDb.replacePrintings(
+      "mtg",
+      [
+        {
+          game: "mtg",
+          printingId: "ck-only",
+          cardId: "ora-ck",
+          name: "CK Only",
+          nameNormalized: "ck only",
+          setCode: "cmm",
+          collectorNumber: "1",
+          finishes: ["nonfoil"],
+        },
+      ],
+      "v1",
+    )
+    catalogDb.replacePrices("mtg", [
+      {
+        game: "mtg",
+        printingId: "ck-only",
+        finish: "nonfoil",
+        source: "tcgplayer",
+        currency: "USD",
+        retailCents: 0,
+        updatedAt: "2026-11-24T00:00:00Z",
+      },
+      {
+        game: "mtg",
+        printingId: "ck-only",
+        finish: "nonfoil",
+        source: "cardkingdom",
+        currency: "USD",
+        retailCents: 300,
+        updatedAt: "2026-11-24T00:00:00Z",
+      },
+    ])
+
+    const card = { name: "CK Only", scryfallId: "ck-only" }
+    expect(resolveCardRowMeta("mtg", [card]).get(card)).toEqual({ priceCents: 300, owned: 0 })
+  })
+
   it("reuses deck ownership across printings without re-querying collection quantities", () => {
     catalogDb.replacePrintings(
       "mtg",

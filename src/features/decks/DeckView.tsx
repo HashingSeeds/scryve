@@ -236,11 +236,30 @@ export function DeckView({
     catalogSync.version,
   ])
   const buyMissingCount = fullOwnership?.missingCards ?? ownership?.missingCards ?? 0
+  // why: sideboard rows still show owned badges; checkout totals keep the sideboard-excluded subset.
+  const rowOwnership = useMemo(() => {
+    void collectionRevision
+    void catalogSync.version
+    if (!showOwnership) return undefined
+    return commanderSideboard && !includeSideboard && ownershipCards.length
+      ? computeDeckOwnership(game, shownCards)
+      : ownership
+  }, [
+    catalogSync.version,
+    collectionRevision,
+    commanderSideboard,
+    includeSideboard,
+    game,
+    ownership,
+    ownershipCards.length,
+    showOwnership,
+    shownCards,
+  ])
   const rowMeta = useMemo(() => {
     void catalogSync.version
-    if (!ownership) return undefined
-    return resolveDeckCardRowMeta(game, shownCards, ownership)
-  }, [catalogSync.version, game, ownership, shownCards])
+    if (!rowOwnership) return undefined
+    return resolveDeckCardRowMeta(game, shownCards, rowOwnership)
+  }, [catalogSync.version, game, rowOwnership, shownCards])
   const catalogReady = useMemo(() => {
     void catalogSync.version
     return showOwnership && catalogDb.hasPrintings(game) && catalogDb.hasPrices(game)

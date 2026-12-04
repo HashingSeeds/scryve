@@ -421,6 +421,88 @@ it("excludes Commander sideboard cards from ownership and Buy missing by default
   fireEvent(sideOnly.getByTestId("store-checkout-include-sideboard"), "valueChange", true)
 })
 
+it("keeps owned badges and prices on sideboard rows while checkout totals stay sideboard-excluded", () => {
+  localCardDb.clearAll()
+  catalogDb.clearAll()
+  catalogDb.replacePrintings(
+    "mtg",
+    [
+      {
+        game: "mtg",
+        printingId: "sol-cmm",
+        cardId: "ora-sol",
+        name: "Sol Ring",
+        nameNormalized: "sol ring",
+        setCode: "cmm",
+        collectorNumber: "410",
+        finishes: ["nonfoil"],
+      },
+      {
+        game: "mtg",
+        printingId: "rhystic-woe",
+        cardId: "ora-rhystic",
+        name: "Rhystic Study",
+        nameNormalized: "rhystic study",
+        setCode: "woe",
+        collectorNumber: "1",
+        finishes: ["nonfoil"],
+      },
+    ],
+    "v1",
+  )
+  catalogDb.replacePrices("mtg", [
+    {
+      game: "mtg",
+      printingId: "sol-cmm",
+      finish: "nonfoil",
+      source: "cardkingdom",
+      currency: "USD",
+      retailCents: 200,
+      updatedAt: "2026-11-28T00:00:00Z",
+    },
+    {
+      game: "mtg",
+      printingId: "rhystic-woe",
+      finish: "nonfoil",
+      source: "cardkingdom",
+      currency: "USD",
+      retailCents: 4000,
+      updatedAt: "2026-11-28T00:00:00Z",
+    },
+  ])
+  addCollectionCard({
+    game: "mtg",
+    cardId: "ora-sol",
+    printingId: "sol-cmm",
+    name: "Sol Ring",
+    setCode: "cmm",
+    collectorNumber: "410",
+    quantity: 1,
+  })
+  addCollectionCard({
+    game: "mtg",
+    cardId: "ora-rhystic",
+    printingId: "rhystic-woe",
+    name: "Rhystic Study",
+    setCode: "woe",
+    collectorNumber: "1",
+    quantity: 1,
+  })
+  const sol = { name: "Sol Ring", quantity: 1, oracleId: "ora-sol", scryfallId: "sol-cmm" }
+  const considering = {
+    name: "Rhystic Study",
+    quantity: 1,
+    oracleId: "ora-rhystic",
+    scryfallId: "rhystic-woe",
+    section: "sideboard",
+  }
+
+  const view = renderDeckView({ format: "commander", cards: [sol, considering] })
+  expect(view.getAllByText("Owned")).toHaveLength(2)
+  expect(view.getByText("$40.00")).toBeTruthy()
+  expect(view.getByText("Owned 1 of 1")).toBeTruthy()
+})
+
 describe("per-card prices and owned badges in Build list", () => {
   beforeEach(() => {
     localCardDb.clearAll()
