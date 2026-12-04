@@ -756,6 +756,13 @@ describe("local SQLite card database", () => {
         updated_at INTEGER NOT NULL,
         deleted_at INTEGER
       );
+      INSERT INTO collection_entries (
+        id, game, card_id, printing_id, name, set_code, collector_number,
+        finish, condition, language, quantity, created_at, updated_at
+      ) VALUES (
+        'entry-survivor', 'mtg', 'ora-sol', 'cmm-410', 'Sol Ring', 'cmm', '410',
+        'nonfoil', 'NM', 'en', 2, 1, 1
+      );
       PRAGMA user_version = 3;
     `)
     raw.runSync("INSERT OR REPLACE INTO kv_entries (key, value, updated_at) VALUES (?, ?, ?)", [
@@ -783,6 +790,17 @@ describe("local SQLite card database", () => {
     expect(reopened.getFirstSync<{ user_version: number }>("PRAGMA user_version")).toMatchObject({
       user_version: 3,
     })
+    // why: the upgrade rolled back, so the shared table keeps its v3 schema and its rows.
+    expect(
+      reopened
+        .getAllSync<{ name: string }>("PRAGMA table_info(collection_entries)")
+        .some((column) => column.name === "owner_scope"),
+    ).toBe(false)
+    expect(
+      reopened.getFirstSync<{ quantity: number }>(
+        "SELECT quantity FROM collection_entries WHERE id = 'entry-survivor'",
+      ),
+    ).toMatchObject({ quantity: 2 })
     expect(
       reopened.getFirstSync<{ value: string }>("SELECT value FROM kv_entries WHERE key = ?", [
         `scryve.collectionSync.v1.outbox.${scopeA}/collectionEntry:entry-bad`,

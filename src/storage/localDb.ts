@@ -634,6 +634,12 @@ export const localCardDb: LocalCardDb = {
       [deletedAt, deletedAt, ownerScope, id],
     )
   },
+  dropCollectionEntry(id, ownerScope = LOCAL_COLLECTION_SCOPE) {
+    openNativeDb().runSync("DELETE FROM collection_entries WHERE owner_scope = ? AND id = ?", [
+      ownerScope,
+      id,
+    ])
+  },
 
   ownedQuantitiesByCardId(game, cardIds, ownerScope = LOCAL_COLLECTION_SCOPE) {
     const counts = new Map<string, number>()

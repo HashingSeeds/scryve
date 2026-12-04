@@ -110,11 +110,17 @@ export function decideCollectionClaim(claim: CollectionClaim, decision: ClaimDec
     return
   }
   const adopted = readSyncState(claim.scope) !== undefined
-  adoptLocalCollection(claim.scope, applicable, (written) => {
-    // why: an existing sync keeps its cursor; only the records written locally join the outbox.
-    if (adopted) enqueueSyncRecords(claim.scope, written)
-    else writeSyncState(claim.scope, { cursor: 0, uploaded: false })
-  })
+  // why: a failed adopt rolls its writes back; leaving the prompt up lets the player retry the Add instead of losing the decision.
+  try {
+    adoptLocalCollection(claim.scope, applicable, (written) => {
+      // why: an existing sync keeps its cursor; only the records written locally join the outbox.
+      if (adopted) enqueueSyncRecords(claim.scope, written)
+      else writeSyncState(claim.scope, { cursor: 0, uploaded: false })
+    })
+  } catch (error) {
+    setPending(claim)
+    throw error
+  }
   claim.onDecided()
   reoffer(claim)
 }

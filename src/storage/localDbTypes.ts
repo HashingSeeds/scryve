@@ -93,6 +93,8 @@ export interface LocalCardDb {
   upsertCollectionEntry(entry: StoredCollectionEntry, ownerScope?: string): void
   upsertCollectionEntries(entries: readonly StoredCollectionEntry[], ownerScope?: string): void
   deleteCollectionEntry(id: string, deletedAt: number, ownerScope?: string): void
+  /** why: an adopted row leaves the signed-out scope with its content moved to the account, so it is removed outright instead of tombstoned. */
+  dropCollectionEntry(id: string, ownerScope?: string): void
   ownedQuantitiesByCardId(
     game: string,
     cardIds: readonly string[],

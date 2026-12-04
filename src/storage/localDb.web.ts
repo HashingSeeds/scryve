@@ -62,7 +62,7 @@ function deleteKey(key: string) {
   storage.remove(key)
 }
 
-/** why: the source is freed before the destination write, so a legacy move cannot fail at startup merely for room to hold the record twice; when the destination still cannot fit, the source row is restored and the record waits for the next claim. */
+/** why: the source is freed before the destination write, so a legacy move cannot fail at startup merely for room to hold the record twice; when the destination still cannot fit, the source row is restored unless another tab already rewrote it, and the record waits for the next claim. */
 function moveRecord(
   sourceKey: string,
   sourceValue: string | undefined,
@@ -75,7 +75,12 @@ function moveRecord(
     writeKey(targetKey, value)
   } catch {
     // why: the undo entry already holds the source's before-image, so a plain restore here also survives a later rollback.
-    storage.set(sourceKey, sourceValue)
+    try {
+      if (storage.getString(sourceKey) === undefined) storage.set(sourceKey, sourceValue)
+    } catch {
+      // why: a full store can refuse the restore too; the transaction's undo replays it after freeing later writes.
+      return false
+    }
     return false
   }
   return true
@@ -293,6 +298,9 @@ export const localCardDb: LocalCardDb = {
       const entry = JSON.parse(raw) as StoredCollectionEntry
       writeKey(key, JSON.stringify({ ...entry, deletedAt, updatedAt: deletedAt }))
     } catch {}
+  },
+  dropCollectionEntry(id, ownerScope = LOCAL_COLLECTION_SCOPE) {
+    deleteKey(collectionKey(ownerScope, id))
   },
 
   ownedQuantitiesByCardId(game, cardIds, ownerScope = LOCAL_COLLECTION_SCOPE) {

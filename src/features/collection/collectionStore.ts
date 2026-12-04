@@ -119,7 +119,8 @@ function deleteAdoptedLocal(record: SyncRecord): void {
   if (record.type === "binder") {
     localCardDb.deleteBinder(record.id, LOCAL_COLLECTION_SCOPE)
   } else {
-    localCardDb.deleteCollectionEntry(record.id, Date.now(), LOCAL_COLLECTION_SCOPE)
+    // why: the content moved to the account, so the signed-out row is removed outright — a larger tombstone write could fail on a full store and strand the entry.
+    localCardDb.dropCollectionEntry(record.id, LOCAL_COLLECTION_SCOPE)
   }
 }
 
