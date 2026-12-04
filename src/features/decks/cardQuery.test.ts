@@ -108,9 +108,42 @@ test.each([
   expect(suggest(text)).toEqual([])
 })
 
+test("reads and writes single and multi-rarity filters, including Scryfall shorthands", () => {
+  expect(parse("r:u bolt")).toEqual({
+    rest: "bolt",
+    filters: { rarity: ["uncommon"] },
+    colors: [],
+    colorMatch: undefined,
+  })
+  expect(parse("(r:c or rarity:uncommon) bolt")).toEqual({
+    rest: "bolt",
+    filters: { rarity: ["common", "uncommon"] },
+    colors: [],
+    colorMatch: undefined,
+  })
+  const formatted = formatCardQuery(
+    SCRYFALL_SOURCE,
+    { rest: "bolt", filters: { rarity: ["common", "uncommon"] }, colors: [] },
+    "exact",
+    MAGIC_CARD_FILTERS,
+  )
+  expect(formatted).toBe("(r:common or r:uncommon) bolt")
+  expect(parse(formatted)).toEqual({
+    rest: "bolt",
+    filters: { rarity: ["common", "uncommon"] },
+    colors: [],
+    colorMatch: undefined,
+  })
+  expect(parse("r:common r:uncommon")).toMatchObject({
+    filters: { rarity: ["common"] },
+    rest: "r:uncommon",
+  })
+  expect(suggest("r:u")).toEqual(["r:uncommon "])
+})
+
 test("colors each term by its sheet section, and keeps the text whole", () => {
   const text =
-    'f:commander  id<=wur (t:creature or t:elf) mv>3 -kw:"first strike" o:draw bolt t:sol'
+    'f:commander  id<=wur (t:creature or t:elf) (r:common or r:uncommon) mv>3 -kw:"first strike" o:draw bolt t:sol'
   const spans = querySpans(SCRYFALL_SOURCE, text, MAGIC_CARD_FILTERS, optionsFor, true)
   expect(spans.map((span) => span.text).join("")).toBe(text)
   const words = spans.filter((span) => !span.joiner && span.text.trim())
@@ -119,11 +152,20 @@ test("colors each term by its sheet section, and keeps the text whole", () => {
     ["id<=wur", "colors"],
     ["t:creature", "type"],
     ["t:elf", "type"],
+    ["r:common", "rarity"],
+    ["r:uncommon", "rarity"],
     ["mv>3", "cost"],
     ['-kw:"first strike"', "keyword"],
     ["o:draw", "syntax"],
     ["bolt", undefined],
     ["t:sol", undefined],
   ])
-  expect(spans.filter((span) => span.joiner).map(({ text }) => text)).toEqual(["(", "or", ")"])
+  expect(spans.filter((span) => span.joiner).map(({ text }) => text)).toEqual([
+    "(",
+    "or",
+    ")",
+    "(",
+    "or",
+    ")",
+  ])
 })

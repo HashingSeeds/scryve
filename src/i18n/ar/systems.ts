@@ -64,6 +64,12 @@ export default {
     Land: "أرض",
     Battle: "معركة",
   },
+  cardRarity: {
+    common: "شائع",
+    uncommon: "غير شائع",
+    rare: "نادر",
+    mythic: "خرافي",
+  },
   formatName: {
     mtg: {
       commander: "كوماندر",
@@ -73,6 +79,7 @@ export default {
       legacy: "ليجاسي",
       vintage: "فينتج",
       pauper: "باوبر",
+      paupercommander: "باوبر كوماندر",
       brawl: "براول",
       limited: "المحدود",
       constructed: "المبني",
@@ -166,6 +173,7 @@ export default {
   cardFilter: {
     format: "مسموحة في",
     type: "النوع",
+    rarity: "الندرة",
     cost: "التكلفة",
     manaValue: "قيمة المانا",
     manaCost: "تتضمن",
@@ -183,6 +191,7 @@ export default {
       legacy: "كل التوسعات تقريبًا",
       vintage: "القائمة المقيدة",
       pauper: "الشائعة فقط",
+      paupercommander: "قائد غير شائع، بطاقات شائعة",
       brawl: "عدد البطاقات: {{cards}}، نسخة واحدة لكل بطاقة",
       limited: "درافت وسيلد",
       constructed: "كل ما عدا ذلك",

@@ -30,7 +30,7 @@ export type CounterDefinition = {
   readonly flooredAtZero?: true
 }
 
-export type DeckCheckId = "riftboundIdentity" | "commanderIdentity"
+export type DeckCheckId = "riftboundIdentity" | "commanderIdentity" | "pauperCommander"
 
 export type DeckRule<Section extends string = string> =
   | {
@@ -46,7 +46,7 @@ export type DeckRule<Section extends string = string> =
       readonly allowance?: "mtgCardText"
     }
   | { readonly kind: "unique"; readonly section: Section }
-  | { readonly kind: "legal"; readonly format: string }
+  | { readonly kind: "legal"; readonly format: string; readonly sections?: readonly Section[] }
   | { readonly kind: "check"; readonly check: DeckCheckId }
 
 export type FormatDefinition = {
@@ -155,7 +155,7 @@ export type CardFilterDefinition = {
   readonly group?: { readonly id: string; readonly label: string }
 } & (
   | {
-      readonly match: "all"
+      readonly match: "all" | "any"
       readonly options: readonly string[] | "cards"
       /** why: the options a `cards` filter offers before the card file loads, or when it can't. */
       readonly fallback?: readonly string[]
@@ -178,8 +178,11 @@ export const LEGALITY_FORMATS = [
   "legacy",
   "vintage",
   "pauper",
+  "paupercommander",
   "brawl",
 ] as const
+
+export const CARD_RARITIES = ["common", "uncommon", "rare", "mythic"] as const
 
 const COST = { id: "cost", label: "Cost" } as const
 
@@ -202,6 +205,7 @@ export const MAGIC_CARD_FILTERS = [
       "Legendary",
     ],
   },
+  { id: "rarity", label: "Rarity", match: "any", options: CARD_RARITIES },
   { id: "manaValue", label: "Mana value", group: COST, options: "range" },
   {
     id: "manaCost",
@@ -364,6 +368,22 @@ export const SYSTEMS = {
         sections: MTG_CONSTRUCTED_SECTIONS,
       },
       { id: "pauper", label: "Pauper", blurb: "Commons only", sections: MTG_CONSTRUCTED_SECTIONS },
+      {
+        id: "paupercommander",
+        label: "Pauper Commander",
+        blurb: "Uncommon commander, commons",
+        ...withDeckRules(MTG_COMMANDER_SECTIONS, [
+          { kind: "size", sections: ["commander"], min: 1, max: 2 },
+          { kind: "size", sections: ["commander", "main"], min: 100, max: 100 },
+          { kind: "copies", sections: ["commander", "main"], max: 1, allowance: "mtgCardText" },
+          { kind: "legal", format: "paupercommander", sections: ["main"] },
+          { kind: "check", check: "commanderIdentity" },
+          { kind: "check", check: "pauperCommander" },
+        ]),
+        startingValue: 30,
+        commanderDamage: { lethal: 16 },
+        singleton: true,
+      },
       {
         id: "brawl",
         label: "Brawl",

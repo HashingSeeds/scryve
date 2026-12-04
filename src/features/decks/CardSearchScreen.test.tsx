@@ -47,6 +47,7 @@ jest.mock("./useMagicCards", () => ({ useMagicCards: () => mockMagicCards }))
 const eligible = {
   commanderEligibility: "eligible",
   commanderLegality: "legal",
+  pauperCommanderLegality: "not_legal",
   colorIdentity: "U",
   commanderRulesUpdatedAt: new Date().toISOString(),
 }
@@ -156,6 +157,124 @@ it("searches Scryfall for legal commanders beyond the cache and removes deck dup
   expect(view.queryByLabelText("Preview Talrand reprint as commander")).toBeNull()
   expect(view.queryByLabelText("Preview Banned as commander")).toBeNull()
   jest.useRealTimers()
+})
+
+it("shows the uncommon printing a common reprint would shadow in Pauper Commander", async () => {
+  jest.useFakeTimers()
+  const maw = {
+    ...searchCard,
+    name: "Abundant Maw",
+    typeLine: "Creature — Nightmare",
+    oracleId: "maw-oracle",
+  }
+  const common = { ...maw, scryfallId: "maw-common", rarity: "common" }
+  const uncommon = { ...maw, scryfallId: "maw-uncommon", rarity: "uncommon" }
+  mockNameIndex = cardNameIndex(["Abundant Maw"])
+  // why: the card file holds the uncommon printing's rarity, so only the result's own rarity can turn the common away.
+  mockMagicCards = parseMagicCards(
+    JSON.stringify({ version: "1", cards: [{ ...uncommon, scryfallId: "maw-dataset" }] }),
+  )
+  mockAction.mockImplementation(async (_action, args: { names?: string[] }) =>
+    args.names ? { cards: [common], lookupFailed: false } : [uncommon],
+  )
+  const view = render(
+    <ThemeProvider initialContext="dark">
+      <CardSearchScreen
+        game="mtg"
+        format="paupercommander"
+        initialSection="commander"
+        commanderCards={[]}
+        onAdd={jest.fn()}
+        onClose={jest.fn()}
+      />
+    </ThemeProvider>,
+  )
+  fireEvent.changeText(view.getByTestId("card-search-input"), "abundant")
+  await act(async () => {
+    jest.advanceTimersByTime(400)
+  })
+  expect(view.getByLabelText("Preview Abundant Maw as commander")).toBeTruthy()
+  expect(mockAction).toHaveBeenCalledWith(expect.anything(), {
+    deviceId: expect.any(String),
+    game: "mtg",
+    query: "(abundant) is:paupercommander r:uncommon",
+  })
+  jest.useRealTimers()
+})
+
+it("previews an in-deck uncommon printing when the card file holds its common reprint", () => {
+  mockMagicCards = parseMagicCards(
+    JSON.stringify({
+      version: "1",
+      cards: [
+        {
+          name: "Abundant Maw",
+          scryfallId: "maw-dataset",
+          oracleId: "maw-oracle",
+          rarity: "common",
+          typeLine: "Creature — Nightmare",
+          commanderEligibility: "ineligible",
+        },
+      ],
+    }),
+  )
+  saveCardDetails({
+    "maw-uncommon": {
+      ...eligible,
+      typeLine: "Creature — Nightmare",
+      rarity: "uncommon",
+    },
+  })
+  const view = render(
+    <ThemeProvider initialContext="dark">
+      <CardSearchScreen
+        game="mtg"
+        format="paupercommander"
+        initialSection="commander"
+        commanderCards={[
+          { name: "Abundant Maw", quantity: 1, scryfallId: "maw-uncommon", oracleId: "maw-oracle" },
+        ]}
+        onAdd={jest.fn()}
+        onClose={jest.fn()}
+      />
+    </ThemeProvider>,
+  )
+  expect(view.getByLabelText("Preview Abundant Maw as commander")).toBeTruthy()
+})
+
+it("keeps a common Background pairable when a Choose a Background commander leads in Pauper Commander", () => {
+  const abdel = {
+    ...eligible,
+    typeLine: "Legendary Creature — Human Noble",
+    rarity: "uncommon",
+    keywords: "Choose a background (You can have a Background as a second commander.)",
+    colorIdentity: "W",
+  }
+  const sage = {
+    ...eligible,
+    typeLine: "Enchantment — Background",
+    rarity: "common",
+    colorIdentity: "W",
+  }
+  saveCardDetails({ abdel, sage })
+  const view = render(
+    <ThemeProvider initialContext="dark">
+      <CardSearchScreen
+        game="mtg"
+        format="paupercommander"
+        initialSection="commander"
+        commanderCards={[
+          { name: "Abdel Adrian", quantity: 1, scryfallId: "abdel" },
+          { name: "Candlekeep Sage", quantity: 1, scryfallId: "sage" },
+          { name: "Squadron Hawk", quantity: 1, scryfallId: "hawk" },
+        ]}
+        onAdd={jest.fn()}
+        onClose={jest.fn()}
+      />
+    </ThemeProvider>,
+  )
+  expect(view.getByLabelText("Preview Candlekeep Sage as commander")).toBeTruthy()
+  expect(view.queryByLabelText("Preview Squadron Hawk as commander")).toBeNull()
 })
 
 it("uses only cached eligible cards offline without provider requests", () => {
@@ -743,6 +862,26 @@ it.each<[string, Partial<typeof filters>, string]>([
     { text: "elf", filters: { price: ["<=5"] }, priceOrder: "asc" as const },
     "(elf) usd<=5 order:usd direction:asc",
   ],
+  [
+    "a Pauper Commander name",
+    { text: "Crackling Drake", commander: true, commanderFormat: "paupercommander" },
+    "(Crackling Drake) is:paupercommander r:uncommon",
+  ],
+  [
+    "Pauper Commander colors without choose-a-color fallback",
+    { commander: true, commanderFormat: "paupercommander", colors: ["U", "R"] },
+    "is:paupercommander r:uncommon id=ur",
+  ],
+  [
+    "rarity filters",
+    { text: "drake", filters: { rarity: ["common", "uncommon"] } },
+    "(drake) (r:common or r:uncommon)",
+  ],
+  [
+    "Pauper Commander pairing without the rarity default",
+    { text: "ab", commander: true, commanderFormat: "paupercommander", backgroundPairing: true },
+    "(ab) is:paupercommander",
+  ],
 ])("builds the Scryfall query for %s", (_name, input, expected) => {
   expect(scryfallQuery({ ...filters, ...input })).toBe(expected)
 })
@@ -1234,5 +1373,124 @@ describe("adding into a deck's draft", () => {
     await waitFor(() =>
       expect(view.getByTestId("card-search-section-option-commander")).toBeTruthy(),
     )
+  })
+})
+
+describe("Pauper Commander and rarity filters", () => {
+  const cracklingDrake = {
+    name: "Crackling Drake",
+    scryfallId: "drake",
+    oracleId: "drake-oracle",
+    typeLine: "Creature — Drake",
+    rarity: "uncommon",
+    commanderEligibility: "ineligible",
+    commanderLegality: "legal",
+    pauperCommanderLegality: "not_legal",
+    colorIdentity: "UR",
+    commanderRulesUpdatedAt: new Date().toISOString(),
+  }
+
+  it("finds and sets a non-legendary uncommon creature in Choose commander for Pauper Commander", async () => {
+    jest.useFakeTimers()
+    mockDetailsAction.mockResolvedValue(cracklingDrake)
+    mockAction.mockResolvedValue([cracklingDrake])
+    const onAdd = jest.fn()
+    const view = render(
+      <ThemeProvider initialContext="dark">
+        <CardSearchScreen
+          game="mtg"
+          format="paupercommander"
+          initialSection="commander"
+          commanderCards={[]}
+          onAdd={onAdd}
+          onClose={jest.fn()}
+        />
+      </ThemeProvider>,
+    )
+    expect(barText(view)).toBe("")
+    fireEvent.changeText(view.getByTestId("card-search-input"), "Crackling Drake")
+    await act(async () => jest.advanceTimersByTime(400))
+    jest.useRealTimers()
+    expect(mockAction).toHaveBeenCalledWith(expect.anything(), {
+      deviceId: expect.any(String),
+      game: "mtg",
+      query: "(Crackling Drake) is:paupercommander r:uncommon",
+    })
+    fireEvent.press(view.getByLabelText("Preview Crackling Drake as commander"))
+    await act(async () => {})
+    fireEvent.press(view.getByTestId("set-commander"))
+    expect(onAdd).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: "Crackling Drake",
+        section: "commander",
+        board: "commander",
+      }),
+    )
+  })
+
+  it("hydrates non-legendary creatures already in a Pauper Commander deck for Choose commander", async () => {
+    saveCardDetails({ drake: { typeLine: "Creature — Drake" } })
+    mockAction.mockResolvedValue(cracklingDrake)
+    const view = render(
+      <ThemeProvider initialContext="dark">
+        <CardSearchScreen
+          game="mtg"
+          format="paupercommander"
+          initialSection="commander"
+          commanderCards={[{ name: "Crackling Drake", quantity: 1, scryfallId: "drake" }]}
+          onAdd={jest.fn()}
+          onClose={jest.fn()}
+        />
+      </ThemeProvider>,
+    )
+    await waitFor(() =>
+      expect(view.getByLabelText("Preview Crackling Drake as commander")).toBeTruthy(),
+    )
+  })
+
+  it("prefills f:paupercommander and commander colors when adding cards to the 99", async () => {
+    saveCardDetails({ drake: cracklingDrake })
+    const view = render(
+      <ThemeProvider initialContext="dark">
+        <CardSearchScreen
+          game="mtg"
+          format="paupercommander"
+          initialSection="main"
+          commanderCards={[
+            { name: "Crackling Drake", quantity: 1, scryfallId: "drake", section: "commander" },
+          ]}
+          onAdd={jest.fn()}
+          onClose={jest.fn()}
+        />
+      </ThemeProvider>,
+    )
+    expect(barText(view)).toBe("f:paupercommander id<=ur ")
+  })
+
+  it("offers Common, Uncommon, Rare, and Mythic in the Filters UI and updates the query", async () => {
+    jest.useFakeTimers()
+    mockAction.mockResolvedValue([])
+    const view = render(
+      <ThemeProvider initialContext="dark">
+        <CardSearchScreen game="mtg" format="constructed" onAdd={jest.fn()} onClose={jest.fn()} />
+      </ThemeProvider>,
+    )
+    fireEvent.press(view.getByTestId("card-filters-button"))
+    await act(async () => {})
+    expect(view.getByText("Rarity")).toBeTruthy()
+    for (const label of ["Common", "Uncommon", "Rare", "Mythic"])
+      expect(view.getByLabelText(label)).toBeTruthy()
+    fireEvent.press(view.getByTestId("card-filter-rarity-common"))
+    expect(barText(view)).toBe("r:common ")
+    fireEvent.press(view.getByTestId("card-filter-rarity-uncommon"))
+    expect(barText(view)).toBe("(r:common or r:uncommon) ")
+    fireEvent.press(view.getByText("Done"))
+    await act(async () => jest.advanceTimersByTime(400))
+    jest.useRealTimers()
+    expect(mockAction).toHaveBeenLastCalledWith(expect.anything(), {
+      deviceId: expect.any(String),
+      game: "mtg",
+      query: "(r:common or r:uncommon)",
+    })
   })
 })

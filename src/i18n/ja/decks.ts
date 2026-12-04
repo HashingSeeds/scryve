@@ -73,7 +73,7 @@ export default {
     chooseCardInDeck: "このデッキに入っているカードを選んでください。",
     ineligible: "このカードは統率者にできません。",
     eligibilityUnchecked: "このカードが統率者にできるかは確認されていません。",
-    banned: "このカードはコマンダーで禁止されています。",
+    banned: "このカードは{{format}}で禁止されています。",
     legalityUnconfirmed: "このカードがコマンダーで使えるかは確認されていません。",
     chooseColor: "この統率者の色を選んでください。",
     pairUnchecked: "現在の統率者の詳細が読み込まれるまで、この組み合わせは確認できません。",
@@ -289,7 +289,7 @@ export default {
     quantityIn: "{{section}}に{{quantity}}枚",
     eligibilityUnverified: "統率者にできるかどうかはまだ確認されていません。",
     ineligible: "このカードは単独では統率者にできません。",
-    notLegal: "このカードはコマンダーで使えません。",
+    notLegal: "このカードは{{format}}で使えません。",
   },
   cardSymbols: {
     power: "パワー",

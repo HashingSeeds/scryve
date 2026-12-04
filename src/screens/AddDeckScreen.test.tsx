@@ -116,6 +116,7 @@ const mockCardById = jest.fn(async () => ({
   setName: "The Lost Caverns of Ixalan Commander",
   collectorNumber: "3",
   rarity: "mythic",
+  pauperCommanderLegality: "not_legal",
 }))
 const mockCatalogCardById = jest.fn(async () => ({
   typeLabel: "Effect Monster",
@@ -754,11 +755,13 @@ describe("AddDeckScreen", () => {
       "forest-print": {
         commanderEligibility: "eligible",
         commanderLegality: "legal",
+        pauperCommanderLegality: "not_legal",
         colorIdentity: "R",
       },
       "owned-piper": {
         commanderEligibility: "color-choice",
         commanderLegality: "legal",
+        pauperCommanderLegality: "not_legal",
         colorIdentity: "",
         commanderRulesUpdatedAt: new Date().toISOString(),
       },

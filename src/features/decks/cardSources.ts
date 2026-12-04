@@ -6,7 +6,14 @@ import type { CatalogProvider, MagicCardFilterId } from "../../../convex/lib/sys
 export type MagicFilterCard = Partial<
   Pick<
     MagicDatasetCard,
-    "typeLine" | "keywords" | "power" | "toughness" | "manaValue" | "manaCost" | "legalFormats"
+    | "typeLine"
+    | "rarity"
+    | "keywords"
+    | "power"
+    | "toughness"
+    | "manaValue"
+    | "manaCost"
+    | "legalFormats"
   > & { usd: number }
 >
 
@@ -22,6 +29,11 @@ function stat(value: string | undefined) {
 const SCRYFALL_FIELDS = {
   format: { keys: ["f", "format", "legal"], read: (card) => card.legalFormats },
   type: { keys: ["t", "type"], read: (card) => typeLineWords(card.typeLine) },
+  rarity: {
+    keys: ["r", "rarity"],
+    aliases: { c: "common", u: "uncommon", r: "rare", m: "mythic" },
+    read: (card) => (card.rarity ? [card.rarity] : undefined),
+  },
   manaValue: { keys: ["mv", "cmc", "manavalue"], read: (card) => card.manaValue },
   manaCost: {
     keys: ["m", "mana"],

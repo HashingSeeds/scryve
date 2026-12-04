@@ -305,4 +305,59 @@ describe("CardFocusDialog", () => {
     const fine = renderDialog({ details: commander, onSetCommander: jest.fn() })
     expect(fine.queryByTestId("commander-name-warning")).toBeNull()
   })
+
+  it("allows an uncommon non-legendary creature and blocks illegal cards in Pauper Commander", () => {
+    const onSetCommander = jest.fn()
+    const drake = renderDialog({
+      card: { ...card, name: "Crackling Drake" },
+      format: "paupercommander",
+      details: {
+        ...details,
+        typeLine: "Creature — Drake",
+        rarity: "uncommon",
+        commanderEligibility: "ineligible",
+        commanderLegality: "legal",
+        pauperCommanderLegality: "not_legal",
+        colorIdentity: "UR",
+      },
+      onSetCommander,
+    })
+    expect(drake.getByTestId("set-commander")).toBeEnabled()
+    fireEvent.press(drake.getByTestId("set-commander"))
+    expect(onSetCommander).toHaveBeenCalledWith(undefined)
+    drake.unmount()
+
+    const rare = renderDialog({
+      card: { ...card, name: "Talrand, Sky Summoner" },
+      format: "paupercommander",
+      details: {
+        ...details,
+        typeLine: "Legendary Creature — Merfolk Wizard",
+        rarity: "rare",
+        commanderEligibility: "eligible",
+        commanderLegality: "legal",
+        pauperCommanderLegality: "not_legal",
+      },
+      onSetCommander: jest.fn(),
+    })
+    expect(rare.getByTestId("set-commander")).toBeDisabled()
+    expect(rare.getByText("This card cannot be a commander on its own.")).toBeTruthy()
+    rare.unmount()
+
+    const banned = renderDialog({
+      card: { ...card, name: "Banned Drake" },
+      format: "paupercommander",
+      details: {
+        ...details,
+        typeLine: "Creature — Drake",
+        rarity: "uncommon",
+        commanderEligibility: "ineligible",
+        commanderLegality: "legal",
+        pauperCommanderLegality: "banned",
+      },
+      onSetCommander: jest.fn(),
+    })
+    expect(banned.getByTestId("set-commander")).toBeDisabled()
+    expect(banned.getByText("This card is not legal in Pauper Commander.")).toBeTruthy()
+  })
 })

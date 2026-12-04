@@ -23,9 +23,10 @@ import { Text } from "@/components/Text"
 import { TextAction } from "@/components/TextAction"
 import { readCardFaces } from "@/features/decks/cardFaces"
 import { COMMANDER_COLORS } from "@/features/decks/colorMatch"
-import { isBackground } from "@/features/decks/commanderSelection"
+import { commanderRuleProblem } from "@/features/decks/commanderSelection"
 import type { CommanderColor } from "@/features/decks/deckCards"
 import { commanderNameWarning } from "@/features/decks/deckCopy"
+import { formatName } from "@/features/game/playSystems"
 import { gameRules } from "@/features/rules/gameRules"
 import type { KeywordRule } from "@/features/rules/keywords"
 import { loadStoredRules } from "@/features/rules/rulesSource"
@@ -57,6 +58,7 @@ export type FocusedCardDetails = {
   rarity?: string
   commanderEligibility?: string
   commanderLegality?: string
+  pauperCommanderLegality?: string
   colorIdentity?: string
   faceDetails?: string
   facets?: string
@@ -75,6 +77,7 @@ export interface CardFocusDialogProps {
   onIncrement?: () => void
   onDecrement?: () => void
   onSetCommander?: (color?: CommanderColor) => void
+  format?: string
   onAdd?: () => string | undefined
   onChangePrinting?: () => void
   onOpenRule?: (id: string) => void
@@ -144,6 +147,7 @@ export function CardFocusDialog({
   onIncrement,
   onDecrement,
   onSetCommander,
+  format = "commander",
   onAdd,
   onChangePrinting,
   onOpenRule,
@@ -200,13 +204,16 @@ export function CardFocusDialog({
   const visibleDetails = face ?? details
   const visibleName = face?.name ?? card.name
   const needsColor = details?.commanderEligibility === "color-choice"
+  const ruleProblem = commanderRuleProblem(details, format, { allowBackground: true })
   const commanderProblem =
-    !details?.commanderEligibility || !details?.commanderLegality
+    ruleProblem === "unverified"
       ? translate("decks:cardFocus.eligibilityUnverified")
-      : details.commanderEligibility === "ineligible" && !isBackground(details)
+      : ruleProblem === "ineligible"
         ? translate("decks:cardFocus.ineligible")
-        : details.commanderLegality !== "legal"
-          ? translate("decks:cardFocus.notLegal")
+        : ruleProblem === "banned" || ruleProblem === "not_legal"
+          ? translate("decks:cardFocus.notLegal", {
+              format: formatName(card.game ?? "mtg", format),
+            })
           : undefined
   const nameWarning =
     onSetCommander && !commanderProblem ? commanderNameWarning(card.name) : undefined

@@ -19,6 +19,7 @@ const FORMATS = new Map([
   [7, "constructed"],
   [13, "brawl"],
   [15, "pioneer"],
+  [17, "paupercommander"],
 ])
 const EXCLUDED_CATEGORIES = [
   "Maybeboard",

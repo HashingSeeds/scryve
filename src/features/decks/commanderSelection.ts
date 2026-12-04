@@ -1,3 +1,4 @@
+import { formatName } from "@/features/game/playSystems"
 import { formatList } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
 
@@ -6,11 +7,16 @@ import { cardSection, MAX_CARD_COPIES, printingKey, type DeckCard } from "./deck
 export type CommanderSelectionDetails = {
   commanderEligibility?: string
   commanderLegality?: string
+  pauperCommanderLegality?: string
   colorIdentity?: string
   typeLine?: string
   oracleText?: string
   keywords?: string
+  rarity?: string
+  power?: string
 }
+
+export type CommanderRuleProblem = "unverified" | "ineligible" | "banned" | "not_legal"
 
 type CommanderCandidate = { name: string; details?: CommanderSelectionDetails }
 
@@ -28,6 +34,69 @@ function pairingAbilities(details?: CommanderSelectionDetails) {
 
 export function isBackground(details?: CommanderSelectionDetails) {
   return /\bBackground\b/.test(details?.typeLine ?? "")
+}
+
+/** why: a Choose a Background commander pairs with a common Background in Pauper Commander, which search defaults must not hide. */
+export function choosesBackground(details?: CommanderSelectionDetails) {
+  return pairingAbilities(details).has("choose a background")
+}
+
+export function isPauperCommanderCandidate(details?: CommanderSelectionDetails) {
+  const front = details?.typeLine?.split(" // ")[0] ?? ""
+  if (!front || details?.rarity !== "uncommon" || /\bBackground\b/.test(front)) return false
+  return (
+    /\bCreature\b/.test(front) ||
+    /\bVehicle\b/.test(front) ||
+    (/\bSpacecraft\b/.test(front) && details.power !== undefined)
+  )
+}
+
+export function isPauperBackground(details?: CommanderSelectionDetails) {
+  return isBackground(details) && (details?.rarity === "common" || details?.rarity === "uncommon")
+}
+
+export function commanderRuleProblem(
+  details: CommanderSelectionDetails | undefined,
+  format = "commander",
+  options?: { allowBackground?: boolean },
+): CommanderRuleProblem | undefined {
+  if (format === "paupercommander") {
+    const background = options?.allowBackground === true && isPauperBackground(details)
+    if (details?.typeLine && details.rarity && !background && !isPauperCommanderCandidate(details))
+      return "ineligible"
+    if (
+      !details?.typeLine ||
+      !details.rarity ||
+      !details.commanderLegality ||
+      !details.pauperCommanderLegality
+    )
+      return "unverified"
+    if (details.pauperCommanderLegality === "banned" || details.commanderLegality === "banned")
+      return "banned"
+    if (details.commanderLegality !== "legal") return "not_legal"
+    return undefined
+  }
+  const background = options?.allowBackground === true && isBackground(details)
+  if (details?.commanderEligibility === "ineligible" && !background) return "ineligible"
+  if (
+    !details ||
+    (!background &&
+      details.commanderEligibility !== "eligible" &&
+      details.commanderEligibility !== "color-choice")
+  )
+    return "unverified"
+  if (!details.commanderLegality) return "unverified"
+  if (details.commanderLegality === "banned") return "banned"
+  if (details.commanderLegality !== "legal") return "not_legal"
+  return undefined
+}
+
+export function isEligibleCommander(
+  details: CommanderSelectionDetails | undefined,
+  format = "commander",
+  options?: { allowBackground?: boolean },
+) {
+  return commanderRuleProblem(details, format, options) === undefined
 }
 
 function isDoctor(details?: CommanderSelectionDetails) {
@@ -67,6 +136,7 @@ export function selectCommander<T extends DeckCard>(
   selectedKey: string,
   detailsFor: (card: T) => CommanderSelectionDetails | undefined,
   commanderColor?: string,
+  format = "commander",
 ): { cards: T[]; warnings: string[] } | { error: string } {
   const commanders = cards.filter((card) => cardSection(card) === "commander")
   const pairs = (first: T, second: T, secondDetails = detailsFor(second)) =>
@@ -97,27 +167,19 @@ export function selectCommander<T extends DeckCard>(
   if (!partner && unreadCommander && mayPair(details)) {
     return { error: translate("decks:commander.pairUnchecked") }
   }
-  const joinsAsBackground = partner !== undefined && isBackground(details)
-  if (details?.commanderEligibility === "ineligible" && !joinsAsBackground) {
-    return { error: translate("decks:commander.ineligible") }
-  }
-  if (
-    !details ||
-    (!joinsAsBackground &&
-      details.commanderEligibility !== "eligible" &&
-      details.commanderEligibility !== "color-choice")
-  ) {
-    return { error: translate("decks:commander.eligibilityUnchecked") }
-  }
-  if (details.commanderLegality !== "legal") {
+  const joinsAsBackground =
+    partner !== undefined &&
+    (format === "paupercommander" ? isPauperBackground(details) : isBackground(details))
+  const problem = commanderRuleProblem(details, format, { allowBackground: joinsAsBackground })
+  if (problem === "ineligible") return { error: translate("decks:commander.ineligible") }
+  if (problem === "unverified") return { error: translate("decks:commander.eligibilityUnchecked") }
+  if (problem === "banned") {
     return {
-      error:
-        details.commanderLegality === "banned"
-          ? translate("decks:commander.banned")
-          : translate("decks:commander.legalityUnconfirmed"),
+      error: translate("decks:commander.banned", { format: formatName("mtg", format) }),
     }
   }
-  if (details.commanderEligibility === "color-choice" && !/^[WUBRG]$/.test(commanderColor ?? "")) {
+  if (problem === "not_legal") return { error: translate("decks:commander.legalityUnconfirmed") }
+  if (details?.commanderEligibility === "color-choice" && !/^[WUBRG]$/.test(commanderColor ?? "")) {
     return { error: translate("decks:commander.chooseColor") }
   }
 
@@ -144,7 +206,7 @@ export function selectCommander<T extends DeckCard>(
         section: "commander",
         board: "commander",
         commanderColor:
-          details.commanderEligibility === "color-choice" ? commanderColor : undefined,
+          details?.commanderEligibility === "color-choice" ? commanderColor : undefined,
       })
     } else if (cardSection(card) === "commander" && card !== partner) {
       const demoted = { ...card, section: "main", board: "main" as const }
@@ -236,6 +298,7 @@ export function addCommander<T extends DeckCard>(
   card: T,
   detailsFor: (card: T) => CommanderSelectionDetails | undefined,
   commanderColor?: string,
+  format = "commander",
 ) {
   const printing = printingKey({ ...card, section: "main", board: "main" })
   const existing =
@@ -249,7 +312,8 @@ export function addCommander<T extends DeckCard>(
       printingKey(existing),
       (entry) => (entry === existing ? (detailsFor(card) ?? detailsFor(entry)) : detailsFor(entry)),
       commanderColor,
+      format,
     )
   const added = { ...card, quantity: 1, section: "main", board: "main" as const }
-  return selectCommander([...cards, added], printingKey(added), detailsFor, commanderColor)
+  return selectCommander([...cards, added], printingKey(added), detailsFor, commanderColor, format)
 }

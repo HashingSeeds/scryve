@@ -158,11 +158,12 @@ function addIdentityCard<T extends DeckCard>(
   cards: readonly T[],
   card: T,
   detailsFor: CardDetailsLookup<T>,
+  format: string,
 ) {
   const section = cardSection(card)
   const result =
     section === "commander"
-      ? addCommander(cards, card, detailsFor, card.commanderColor)
+      ? addCommander(cards, card, detailsFor, card.commanderColor, format)
       : {
           cards: [
             ...cards.filter((entry) => cardSection(entry) !== section),
@@ -207,7 +208,7 @@ export function editDeck<Draft extends DeckEdits>(
     case "add": {
       const pick = isCommanderPick(deck, edit.card)
       const result = pick
-        ? addIdentityCard(draft.cards, edit.card, deck.detailsFor)
+        ? addIdentityCard(draft.cards, edit.card, deck.detailsFor, deck.format)
         : addCopy(draft.cards, edit.card)
       if ("error" in result) return result
       return {
@@ -274,6 +275,7 @@ export function editDeck<Draft extends DeckEdits>(
         (card) =>
           edit.details && printingKey(card) === key ? edit.details : deck.detailsFor(card),
         edit.color,
+        deck.format,
       )
       if ("error" in result) return result
       return { ...draft, cards: result.cards, undo: undefined, commanderSelected: true }

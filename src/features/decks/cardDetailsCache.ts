@@ -10,6 +10,7 @@ import { readCardFaces } from "./cardFaces"
 import { cardDetailsKey, type DeckCard } from "./deckCards"
 import { api } from "../../../convex/_generated/api"
 import { readsCardDetails } from "../../../convex/lib/deckRules"
+import { systemDefinition } from "../../../convex/lib/systems"
 
 export interface CardDetailStore {
   getString(key: string): string | undefined
@@ -281,6 +282,13 @@ export function partialMagicDetails(details: FocusedCardDetails) {
  */
 export function staleCardDetails(game: string, details: FocusedCardDetails) {
   if (partialMagicDetails(details)) return true
+  // why: Scryfall details cached before Pauper Commander shipped lack its legality, so deck checks would read a banned card as clean; fresh details always carry the field.
+  if (
+    systemDefinition(game)?.integration.capabilities.cardCatalog.provider === "scryfall" &&
+    details.facets === undefined &&
+    details.pauperCommanderLegality === undefined
+  )
+    return true
   if (game !== "lorcana") return false
   const lines = (details.oracleText ?? "").split("\n")
   return lines
@@ -320,7 +328,7 @@ function lookupFor(
 }
 
 export async function fetchCardDetails(
-  client: Pick<ConvexReactClient, "query">,
+  client: Pick<ConvexReactClient, "query" | "action">,
   game: string,
   cards: readonly DeckCard[],
   store?: CardDetailStore,
@@ -343,11 +351,38 @@ export async function fetchCardDetails(
     if (!retry || settled.every((result) => result.status === "fulfilled")) return found
     return [...found, ...(await fetchCardDetails(client, game, cards, store, false))]
   }
+  /** why: rows cached before Pauper Commander shipped lack its legality, so one paced byId per stale batch result heals the device entry and the server row; fresh cards keep their lazy load. */
+  const healStale = async (found: DetailBatch) => {
+    const lookupByKey = new Map(lookups.map((item) => [item.key, item]))
+    const stale = found.filter(
+      (entry) => staleCardDetails(game, entry.details) && lookupByKey.get(entry.key)?.scryfallId,
+    )
+    const healed: DetailBatch = []
+    for (const entry of stale) {
+      try {
+        const details = await client.action(api.cards.byId, {
+          scryfallId: lookupByKey.get(entry.key)!.scryfallId!,
+        })
+        healed.push({ key: entry.key, details })
+      } catch (error) {
+        // why: the lookup allowance bounds the repair burst, and the next fetch retries the rest, so stop at the first refusal.
+        if (healed.length) break
+        throw error
+      }
+    }
+    if (healed.length)
+      saveCardDetails(Object.fromEntries(healed.map((entry) => [entry.key, entry.details])), store)
+    return [...found, ...healed]
+  }
   if (items.length === 0) return await retryFailed([])
-  const request = client.query(api.cards.detailsBatch, { game, items }).then((found) => {
-    saveCardDetails(Object.fromEntries(found.map((entry) => [entry.key, entry.details])), store)
-    return found
-  })
+  // why: the shared promise includes the repairs, so callers waiting on it see healed details too.
+  const request = client
+    .query(api.cards.detailsBatch, { game, items })
+    .then((found) => {
+      saveCardDetails(Object.fromEntries(found.map((entry) => [entry.key, entry.details])), store)
+      return found
+    })
+    .then((found) => healStale(found))
   for (const item of items) inFlight.set(item.key, request)
   try {
     return await retryFailed(await request)
@@ -387,7 +422,7 @@ export function completeCardDetails(
 const warmedVersions = new Set<string>()
 
 export async function prefetchCardDetails(
-  client: Pick<ConvexReactClient, "query">,
+  client: Pick<ConvexReactClient, "query" | "action">,
   input: { game: string; versionId: string; revision: number; cards: readonly DeckCard[] },
   store?: CardDetailStore,
 ): Promise<void> {

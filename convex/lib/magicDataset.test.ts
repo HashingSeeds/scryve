@@ -67,6 +67,7 @@ describe("magicDatasetCard", () => {
       legalities: {
         modern: "legal",
         vintage: "restricted",
+        paupercommander: "legal",
         standard: "not_legal",
         oldschool: "legal",
       },
@@ -75,8 +76,9 @@ describe("magicDatasetCard", () => {
       manaValue: 1,
       toughness: "1",
       edhrecRank: 2104,
-      legalFormats: ["modern", "vintage"],
+      legalFormats: ["modern", "vintage", "paupercommander"],
     })
+    expect(result).not.toHaveProperty("pauperCommanderLegality")
   })
 
   it.each([

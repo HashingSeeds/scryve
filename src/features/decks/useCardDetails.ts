@@ -86,6 +86,7 @@ export function useCardDetails(card?: CardLookup, requireCommanderRules = false)
             (!requireCommanderRules ||
               (warmed.commanderEligibility &&
                 warmed.commanderLegality &&
+                warmed.pauperCommanderLegality &&
                 warmed.colorIdentity !== undefined &&
                 Date.parse(warmed.commanderRulesUpdatedAt ?? "") >= Date.now() - 86_400_000))) ||
           enrichmentAttempts.current.has(enrichmentKey))
@@ -172,7 +173,12 @@ export function useCardDetails(card?: CardLookup, requireCommanderRules = false)
     detailsByKey,
     details:
       activeDetails && needsCurrentRules
-        ? { ...activeDetails, commanderEligibility: undefined, commanderLegality: undefined }
+        ? {
+            ...activeDetails,
+            commanderEligibility: undefined,
+            commanderLegality: undefined,
+            pauperCommanderLegality: undefined,
+          }
         : activeDetails,
     detailsError: activeFailure?.message,
     detailsRetryAfterMs: activeFailure?.retryAfterMs,

@@ -579,6 +579,7 @@ export const byId = action({
       isCompleteReference(cached) &&
       cached.commanderEligibility !== undefined &&
       cached.commanderLegality !== undefined &&
+      cached.pauperCommanderLegality !== undefined &&
       cached.colorIdentity !== undefined &&
       cached.keywords !== undefined &&
       (!cached.name.includes(" // ") || cached.faceDetails !== undefined) &&
@@ -643,6 +644,7 @@ const cardDetailsValidator = v.object({
     v.union(v.literal("eligible"), v.literal("ineligible"), v.literal("color-choice")),
   ),
   commanderLegality: v.optional(v.string()),
+  pauperCommanderLegality: v.optional(v.string()),
   commanderRulesUpdatedAt: v.optional(v.string()),
   colorIdentity: v.optional(v.string()),
   imageUrl: v.optional(v.string()),
@@ -716,6 +718,9 @@ export const detailsBatch = query({
                 : {}),
               ...(reference.commanderLegality !== undefined
                 ? { commanderLegality: reference.commanderLegality }
+                : {}),
+              ...(reference.pauperCommanderLegality !== undefined
+                ? { pauperCommanderLegality: reference.pauperCommanderLegality }
                 : {}),
               ...(reference.commanderRulesUpdatedAt !== undefined
                 ? { commanderRulesUpdatedAt: reference.commanderRulesUpdatedAt }
@@ -804,6 +809,7 @@ const cardReferenceValidator = v.object({
     v.union(v.literal("eligible"), v.literal("ineligible"), v.literal("color-choice")),
   ),
   commanderLegality: v.optional(v.string()),
+  pauperCommanderLegality: v.optional(v.string()),
   commanderRulesUpdatedAt: v.optional(v.string()),
   colorIdentity: v.optional(v.string()),
   scryfallId: v.string(),

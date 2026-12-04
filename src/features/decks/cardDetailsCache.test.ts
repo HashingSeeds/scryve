@@ -1,3 +1,5 @@
+import { ConvexError } from "convex/values"
+
 import { localCardDb } from "@/storage/localDb"
 import { clear, storage } from "@/utils/storage"
 
@@ -31,7 +33,11 @@ function memoryStore(values = new Map<string, string>()): CardDetailStore {
 }
 
 const DETAILS_KEY = "scryve.cards.details.v1"
-const solRing = { oracleText: "{T}: Add {C}{C}.", typeLine: "Artifact" }
+const solRing = {
+  oracleText: "{T}: Add {C}{C}.",
+  typeLine: "Artifact",
+  pauperCommanderLegality: "not_legal",
+}
 
 describe("card details cache", () => {
   beforeEach(() => {
@@ -190,6 +196,123 @@ describe("card details cache", () => {
     expect(keys).not.toContain("card-1")
   })
 
+  it("repairs a stale Magic batch result through byId, paced one card at a time", async () => {
+    const store = memoryStore()
+    saveCardDetails({ "stale-id": { typeLine: "Enchantment", oracleText: "{T}: Add {U}." } }, store)
+    const query = jest.fn(async () => [{ key: "stale-id", details: { typeLine: "Enchantment" } }])
+    const action = jest.fn(async () => ({
+      typeLine: "Enchantment",
+      pauperCommanderLegality: "banned",
+      commanderLegality: "legal",
+      colorIdentity: "U",
+    }))
+    const found = await fetchCardDetails(
+      { query, action },
+      "mtg",
+      [{ name: "Rhystic Study", quantity: 1, scryfallId: "stale-id" }],
+      store,
+    )
+    expect(query).toHaveBeenCalledTimes(1)
+    expect(action).toHaveBeenCalledTimes(1)
+    expect(action).toHaveBeenCalledWith(expect.anything(), { scryfallId: "stale-id" })
+    expect(readCardDetail("stale-id", store)).toMatchObject({
+      pauperCommanderLegality: "banned",
+    })
+    expect(found).toEqual([
+      { key: "stale-id", details: { typeLine: "Enchantment" } },
+      {
+        key: "stale-id",
+        details: {
+          typeLine: "Enchantment",
+          pauperCommanderLegality: "banned",
+          commanderLegality: "legal",
+          colorIdentity: "U",
+        },
+      },
+    ])
+  })
+
+  it("repairs a stale batch result for a card the device had not cached", async () => {
+    const store = memoryStore()
+    const query = jest.fn(async () => [{ key: "cold-id", details: { typeLine: "Enchantment" } }])
+    const action = jest.fn(async () => ({
+      typeLine: "Enchantment",
+      pauperCommanderLegality: "banned",
+    }))
+    const found = await fetchCardDetails(
+      { query, action },
+      "mtg",
+      [{ name: "Rhystic Study", quantity: 1, scryfallId: "cold-id" }],
+      store,
+    )
+    expect(action).toHaveBeenCalledTimes(1)
+    expect(readCardDetail("cold-id", store)).toMatchObject({ pauperCommanderLegality: "banned" })
+    expect(found).toEqual([
+      { key: "cold-id", details: { typeLine: "Enchantment" } },
+      { key: "cold-id", details: { typeLine: "Enchantment", pauperCommanderLegality: "banned" } },
+    ])
+  })
+
+  it("keeps healed repairs and stops pacing when a repair is refused", async () => {
+    const store = memoryStore()
+    const query = jest.fn(async () => [
+      { key: "stale-a", details: { typeLine: "Enchantment" } },
+      { key: "stale-b", details: { typeLine: "Enchantment" } },
+    ])
+    const action = jest
+      .fn()
+      .mockResolvedValueOnce({ typeLine: "Enchantment", pauperCommanderLegality: "banned" })
+      .mockRejectedValueOnce(new ConvexError({ code: "scryfall_rate_limited" }))
+    const found = await fetchCardDetails(
+      { query, action },
+      "mtg",
+      [
+        { name: "Rhystic Study", quantity: 1, scryfallId: "stale-a" },
+        { name: "Other", quantity: 1, scryfallId: "stale-b" },
+      ],
+      store,
+    )
+    expect(action).toHaveBeenCalledTimes(2)
+    expect(readCardDetail("stale-a", store)).toMatchObject({ pauperCommanderLegality: "banned" })
+    expect(readCardDetail("stale-b", store)).toMatchObject({ typeLine: "Enchantment" })
+    expect(found).toHaveLength(3)
+  })
+
+  it("raises a refused repair when nothing healed, so the caller can retry", async () => {
+    const store = memoryStore()
+    const query = jest.fn(async () => [{ key: "stale-a", details: { typeLine: "Enchantment" } }])
+    const action = jest.fn(async () => {
+      throw new ConvexError({ code: "scryfall_rate_limited" })
+    })
+    await expect(
+      fetchCardDetails(
+        { query, action },
+        "mtg",
+        [{ name: "Rhystic Study", quantity: 1, scryfallId: "stale-a" }],
+        store,
+      ),
+    ).rejects.toMatchObject({ data: { code: "scryfall_rate_limited" } })
+  })
+
+  it("does not heal a fresh Magic cache entry the batch already served", async () => {
+    const store = memoryStore()
+    saveCardDetails({
+      "fresh-id": { typeLine: "Artifact", pauperCommanderLegality: "not_legal" },
+    })
+    const query = jest.fn(async () => [
+      { key: "fresh-id", details: { typeLine: "Artifact", pauperCommanderLegality: "not_legal" } },
+    ])
+    const action = jest.fn()
+    await fetchCardDetails(
+      { query, action },
+      "mtg",
+      [{ name: "Sol Ring", quantity: 1, scryfallId: "fresh-id" }],
+      store,
+    )
+    expect(query).toHaveBeenCalledTimes(1)
+    expect(action).not.toHaveBeenCalled()
+  })
+
   it("warms uncached version cards with one batch and prefetches images to disk", async () => {
     const store = memoryStore()
     const query = jest.fn(async () => [
@@ -207,7 +330,7 @@ describe("card details cache", () => {
       { name: "Nameless", quantity: 1 },
     ]
     await prefetchCardDetails(
-      { query },
+      { query, action: jest.fn() },
       { game: "mtg", versionId: "version-1", revision: 2, cards },
       store,
     )
@@ -224,7 +347,7 @@ describe("card details cache", () => {
     )
 
     await prefetchCardDetails(
-      { query },
+      { query, action: jest.fn() },
       { game: "mtg", versionId: "version-1", revision: 2, cards },
       store,
     )
@@ -238,10 +361,17 @@ describe("card details cache", () => {
       { name: "Back", imageUrl: "https://cards/back.jpg" },
     ])
     const query = jest.fn(async () => [
-      { key: "double-id", details: { imageUrl: "https://cards/front.jpg", faceDetails } },
+      {
+        key: "double-id",
+        details: {
+          imageUrl: "https://cards/front.jpg",
+          faceDetails,
+          pauperCommanderLegality: "not_legal",
+        },
+      },
     ])
     await prefetchCardDetails(
-      { query },
+      { query, action: jest.fn() },
       {
         game: "mtg",
         versionId: "double-version",
@@ -262,18 +392,18 @@ describe("card details cache", () => {
     const query = jest.fn().mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce([])
     const cards = [{ name: "Sol Ring", quantity: 1, scryfallId: "ring-id" }]
     await prefetchCardDetails(
-      { query },
+      { query, action: jest.fn() },
       { game: "mtg", versionId: "version-9", revision: 1, cards },
       store,
     )
     await prefetchCardDetails(
-      { query },
+      { query, action: jest.fn() },
       { game: "mtg", versionId: "version-9", revision: 1, cards },
       store,
     )
     expect(query).toHaveBeenCalledTimes(2)
     await prefetchCardDetails(
-      { query },
+      { query, action: jest.fn() },
       { game: "mtg", versionId: "version-9", revision: 1, cards },
       store,
     )
@@ -284,13 +414,20 @@ describe("card details cache", () => {
     const store = memoryStore()
     const poro = { name: "Pouty Poro", quantity: 3, cardId: "pouty-poro" }
     const ring = { name: "Sol Ring", quantity: 1, scryfallId: "ring-id" }
-    saveCardDetails({ "riftbound:pouty-poro:": { typeLine: "Unit" }, "ring-id": solRing }, store)
+    saveCardDetails(
+      {
+        "riftbound:pouty-poro:": { typeLine: "Unit" },
+        "ring-id": { ...solRing, pauperCommanderLegality: "legal" },
+      },
+      store,
+    )
     const facets = JSON.stringify([{ key: "domains", value: "Fury" }])
     const query = jest.fn(async () => [{ key: "riftbound:pouty-poro:", details: { facets } }])
+    const action = jest.fn(async () => ({ ...solRing, pauperCommanderLegality: "legal" }))
 
-    await fetchCardDetails({ query }, "riftbound", [poro], store)
-    await fetchCardDetails({ query }, "riftbound", [poro], store)
-    await fetchCardDetails({ query }, "mtg", [ring], store)
+    await fetchCardDetails({ query, action }, "riftbound", [poro], store)
+    await fetchCardDetails({ query, action }, "riftbound", [poro], store)
+    await fetchCardDetails({ query, action }, "mtg", [ring], store)
 
     expect(query).toHaveBeenCalledTimes(1)
     expect(query).toHaveBeenCalledWith(expect.anything(), {
@@ -303,15 +440,26 @@ describe("card details cache", () => {
   it("refetches Magic details saved from the device's card file, which lack rules text", async () => {
     const store = memoryStore()
     const ring = { name: "Sol Ring", quantity: 1, scryfallId: "ring-id" }
-    const full = { ...solRing, commanderEligibility: "ineligible", commanderRulesUpdatedAt: "now" }
+    const full = {
+      ...solRing,
+      commanderEligibility: "ineligible",
+      pauperCommanderLegality: "legal",
+      commanderRulesUpdatedAt: "now",
+    }
     saveCardDetails(
-      { "ring-id": { typeLine: "Artifact", commanderEligibility: "ineligible" } },
+      {
+        "ring-id": {
+          typeLine: "Artifact",
+          commanderEligibility: "ineligible",
+          pauperCommanderLegality: "legal",
+        },
+      },
       store,
     )
     const query = jest.fn(async () => [{ key: "ring-id", details: full }])
 
-    await fetchCardDetails({ query }, "mtg", [ring], store)
-    await fetchCardDetails({ query }, "mtg", [ring], store)
+    await fetchCardDetails({ query, action: jest.fn() }, "mtg", [ring], store)
+    await fetchCardDetails({ query, action: jest.fn() }, "mtg", [ring], store)
 
     expect(query).toHaveBeenCalledTimes(1)
     expect(readCardDetail("ring-id", store)?.oracleText).toBe(solRing.oracleText)
@@ -327,7 +475,7 @@ describe("card details cache", () => {
       store,
     )
     const query = jest.fn(async () => [])
-    const fetched = fetchCardDetails({ query }, "mtg", [ring], store)
+    const fetched = fetchCardDetails({ query, action: jest.fn() }, "mtg", [ring], store)
     finish(solRing)
     await Promise.all([loading, fetched])
 
@@ -351,7 +499,7 @@ describe("card details cache", () => {
     )
     expect(completeCardDetails("ring-id", () => Promise.resolve(full), store)).toBe(loading)
     const query = jest.fn(async () => [{ key: "ring-id", details: full }])
-    const fetched = fetchCardDetails({ query }, "mtg", [ring], store)
+    const fetched = fetchCardDetails({ query, action: jest.fn() }, "mtg", [ring], store)
     fail()
 
     await expect(loading).rejects.toThrow("offline")
@@ -400,8 +548,18 @@ describe("card details cache", () => {
       },
     ])
 
-    await fetchCardDetails({ query }, "lorcana", [hook, necklace, dodo, tamatoa], store)
-    await fetchCardDetails({ query }, "lorcana", [hook, necklace, dodo, tamatoa], store)
+    await fetchCardDetails(
+      { query, action: jest.fn() },
+      "lorcana",
+      [hook, necklace, dodo, tamatoa],
+      store,
+    )
+    await fetchCardDetails(
+      { query, action: jest.fn() },
+      "lorcana",
+      [hook, necklace, dodo, tamatoa],
+      store,
+    )
 
     expect(query).toHaveBeenCalledTimes(1)
     expect(query).toHaveBeenCalledWith(expect.anything(), {

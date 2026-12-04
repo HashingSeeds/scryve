@@ -64,6 +64,12 @@ export default {
     Land: "लैंड",
     Battle: "बैटल",
   },
+  cardRarity: {
+    common: "कॉमन",
+    uncommon: "अनकॉमन",
+    rare: "रेयर",
+    mythic: "मिथिक",
+  },
   formatName: {
     mtg: {
       commander: "कमांडर",
@@ -73,6 +79,7 @@ export default {
       legacy: "लेगसी",
       vintage: "विंटेज",
       pauper: "पॉपर",
+      paupercommander: "पॉपर कमांडर",
       brawl: "ब्रॉल",
       limited: "लिमिटेड",
       constructed: "कंस्ट्रक्टेड",
@@ -166,6 +173,7 @@ export default {
   cardFilter: {
     format: "इनमें लीगल",
     type: "टाइप",
+    rarity: "रेयरिटी",
     cost: "कॉस्ट",
     manaValue: "मैना वैल्यू",
     manaCost: "शामिल",
@@ -183,6 +191,7 @@ export default {
       legacy: "लगभग हर सेट",
       vintage: "रिस्ट्रिक्टेड लिस्ट",
       pauper: "सिर्फ़ कॉमन",
+      paupercommander: "अनकॉमन कमांडर, कॉमन कार्ड",
       brawl: "{{cards}} कार्ड, सिंगलटन",
       limited: "ड्राफ़्ट और सीलबंद",
       constructed: "बाकी सब कुछ",

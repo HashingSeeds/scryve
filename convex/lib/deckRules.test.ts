@@ -182,4 +182,78 @@ describe("Magic", () => {
       { code: "size", sections: ["commander"], count: 0, target: 1, exact: false },
     ])
   })
+
+  it("Pauper Commander allows an uncommon commander outside f:paupercommander while checking legality on the 99", () => {
+    const drake = card(
+      "commander",
+      "Crackling Drake",
+      1,
+      mtg({
+        "colorIdentity": "UR",
+        "legality:commander": "legal",
+        "legality:paupercommander": "not_legal",
+      }),
+    )
+    const legalDeck = [
+      drake,
+      card(
+        "main",
+        "Lightning Bolt",
+        1,
+        mtg({ "colorIdentity": "R", "legality:paupercommander": "legal" }),
+      ),
+      card("main", "Island", 98),
+    ]
+    expect(mtgIssues("paupercommander", legalDeck)).toEqual([])
+
+    const withProblems = [
+      drake,
+      card(
+        "main",
+        "Rhystic Study",
+        1,
+        mtg({ "colorIdentity": "U", "legality:paupercommander": "banned" }),
+      ),
+      card(
+        "main",
+        "Sol Ring",
+        1,
+        mtg({ "colorIdentity": "", "legality:paupercommander": "not_legal" }),
+      ),
+      card(
+        "main",
+        "Llanowar Elves",
+        1,
+        mtg({ "colorIdentity": "G", "legality:paupercommander": "legal" }),
+      ),
+      card("main", "Island", 96),
+    ]
+    expect(mtgIssues("paupercommander", withProblems)).toEqual([
+      { code: "legality", name: "Rhystic Study", format: "paupercommander", status: "banned" },
+      { code: "legality", name: "Sol Ring", format: "paupercommander", status: "not_legal" },
+      { code: "colorIdentity", name: "Llanowar Elves", colors: "G", identity: "UR" },
+    ])
+
+    const bannedCommander = [
+      card(
+        "commander",
+        "Stone-Throwing Devils",
+        1,
+        mtg({
+          "colorIdentity": "B",
+          "legality:commander": "banned",
+          "legality:paupercommander": "banned",
+        }),
+      ),
+      card("main", "Swamp", 99),
+    ]
+    expect(mtgIssues("paupercommander", bannedCommander)).toEqual([
+      {
+        code: "legality",
+        name: "Stone-Throwing Devils",
+        format: "paupercommander",
+        status: "banned",
+      },
+    ])
+  })
 })

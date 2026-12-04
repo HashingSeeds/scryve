@@ -71,6 +71,13 @@ const systems = {
     Land: "Land",
     Battle: "Battle",
   },
+  // Magic card rarities, as printed on cards and used in search filters.
+  cardRarity: {
+    common: "Common",
+    uncommon: "Uncommon",
+    rare: "Rare",
+    mythic: "Mythic",
+  },
   // A format's name, as its players know it in your language.
   formatName: {
     mtg: {
@@ -81,6 +88,8 @@ const systems = {
       legacy: "Legacy",
       vintage: "Vintage",
       pauper: "Pauper",
+      // Pauper Commander (PDH): a Commander variant with an uncommon commander and 99 commons.
+      paupercommander: "Pauper Commander",
       brawl: "Brawl",
       limited: "Limited",
       constructed: "Constructed",
@@ -195,6 +204,8 @@ const systems = {
     format: "Legal in",
     // Heading over every word of a card's type line: Legendary, Creature, Elf, Equipment.
     type: "Type",
+    // Heading over the four Magic card rarities (Common, Uncommon, Rare, Mythic).
+    rarity: "Rarity",
     // Heading over a card's mana value and the mana symbols its cost includes.
     cost: "Cost",
     // Under "Cost": the card's total mana value, e.g. 3 for a card costing {1}{R}{R}.
@@ -221,6 +232,8 @@ const systems = {
       legacy: "Nearly every set",
       vintage: "Restricted list",
       pauper: "Commons only",
+      // Short description of Pauper Commander (PDH): any uncommon creature as commander, and 99 commons.
+      paupercommander: "Uncommon commander, commons",
       brawl: "{{cards}} cards, singleton",
       // ar: Write the two Limited formats in Arabic script: "درافت وسيلد".
       limited: "Draft and sealed",

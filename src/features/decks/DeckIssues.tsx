@@ -48,6 +48,7 @@ function readFacets(details: FocusedCardDetails | undefined): CardFacets | undef
     "oracleText": details.oracleText,
     "colorIdentity": details.colorIdentity,
     "legality:commander": details.commanderLegality,
+    "legality:paupercommander": details.pauperCommanderLegality,
   }
   return [
     ...parseFacets(details.facets),

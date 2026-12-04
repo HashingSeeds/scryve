@@ -5,7 +5,10 @@ import { LEGALITY_FORMATS } from "./systems"
 export const MAGIC_DATASET_URL = "https://ygo-images.scryve.sow.care/datasets/mtg/cards.json"
 
 /** why: the filter fields live only in the dataset, so Convex's stored card shape is unchanged. */
-export type MagicDatasetCard = Omit<CardReference, "oracleText" | "commanderRulesUpdatedAt"> & {
+export type MagicDatasetCard = Omit<
+  CardReference,
+  "oracleText" | "commanderRulesUpdatedAt" | "pauperCommanderLegality"
+> & {
   manaValue?: number
   toughness?: string
   /** why: absent means a file built before legality shipped, so search asks Scryfall instead of finding no legal cards. */
@@ -162,6 +165,7 @@ export function magicDatasetCard(value: unknown): MagicDatasetCard | null {
   const {
     oracleText,
     commanderRulesUpdatedAt: _commanderRulesUpdatedAt,
+    pauperCommanderLegality: _pauperCommanderLegality,
     faceDetails,
     ...rest
   } = card
