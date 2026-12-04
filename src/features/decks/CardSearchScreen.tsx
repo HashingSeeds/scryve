@@ -2019,7 +2019,7 @@ const $add: ViewStyle = {
   justifyContent: "center",
   alignItems: "flex-end",
 }
-// why: the results list's web build styles a plain div, where alignSelf can't center it.
+// why: web builds these as plain divs, where alignSelf can't center them.
 const $search: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   paddingHorizontal: spacing.md,
   paddingBottom: spacing.md,
