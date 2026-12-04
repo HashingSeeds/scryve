@@ -1204,8 +1204,8 @@ export function CardSearch({
     return add(card, to)
   }
   const eligibleCommanders = useMemo(() => {
-    if (!choosingCommander || !commanderCards?.length) return undefined
-    return commanderCards.filter((card) => {
+    if (!choosingCommander) return undefined
+    return commanderCards?.filter((card) => {
       const cached = cachedRules[cardDetailsKey(card, game)]
       return eligible(cached) && matchesFilters(card.name, cached)
     })

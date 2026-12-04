@@ -236,7 +236,6 @@ export function DeckView({
     catalogSync.version,
   ])
   const buyMissingCount = fullOwnership?.missingCards ?? ownership?.missingCards ?? 0
-  // why: sideboard rows still show owned badges; checkout totals keep the sideboard-excluded subset.
   const rowOwnership = useMemo(() => {
     void collectionRevision
     void catalogSync.version

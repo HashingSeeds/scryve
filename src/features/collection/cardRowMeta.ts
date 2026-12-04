@@ -29,7 +29,6 @@ function retailPriceCents(rows: readonly CatalogPrice[] | undefined): number | u
   if (!rows || rows.length === 0) return undefined
   for (const finish of PRICE_FINISHES) {
     const summary = summarizePrintingPrices(rows, finish, "NM")
-    // why: a zero TCGplayer listing must not hide a positive Card Kingdom retail price.
     const cents =
       (summary.retailCents !== undefined && summary.retailCents > 0
         ? summary.retailCents
