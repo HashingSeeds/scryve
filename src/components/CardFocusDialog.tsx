@@ -349,7 +349,7 @@ export function CardFocusDialog({
         <View ref={content} style={[themed($scrollContent), $grow]}>
           {showCycler && focusedPrinting && printings.length > 0 ? (
             printings.length > 1 ? (
-              <GestureDetector gesture={pan}>
+              <GestureDetector gesture={pan} touchAction="pan-y">
                 <CardImage
                   game={card.game}
                   cardId={faceIndex === 0 && !focusedPrinting.imageUrl ? card.cardId : undefined}
@@ -362,7 +362,7 @@ export function CardFocusDialog({
                       : displayImageUrl
                   }
                   placeholder={cachedThumbnailUrl}
-                  style={[$cardImage, { touchAction: "pan-y" } as ImageStyle]}
+                  style={$cardImage}
                 />
               </GestureDetector>
             ) : (
