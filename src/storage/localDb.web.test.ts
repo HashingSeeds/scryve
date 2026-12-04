@@ -2,7 +2,10 @@ import { createElement } from "react"
 import { AppState, type AppStateStatus } from "react-native"
 import { act, render } from "@testing-library/react-native"
 
-import { currentCollectionClaim } from "@/features/collection/collectionClaim"
+import {
+  currentCollectionClaim,
+  watchForegroundForLegacyClaim,
+} from "@/features/collection/collectionClaim"
 import { CollectionSyncSession } from "@/features/collection/CollectionSyncSession"
 import { storage } from "@/utils/storage"
 
@@ -214,6 +217,58 @@ describe("web local card database", () => {
 
     expect(localCardDb.getCollectionEntry("e1")).toMatchObject({ notes: "a".repeat(10) })
     expect(localCardDb.getCollectionEntry("e2")).toBeUndefined()
+  })
+
+  it("gathers stuck v1 records on a signed-out foreground event", () => {
+    const base = {
+      game: "mtg",
+      cardId: "ora-sol",
+      printingId: "cmm-410",
+      name: "Sol Ring",
+      setCode: "cmm",
+      collectorNumber: "410",
+      finish: "nonfoil",
+      condition: "NM",
+      language: "en",
+      quantity: 1,
+      createdAt: 100,
+    }
+    const originalSet = storage.set.bind(storage)
+    const originalRemove = storage.remove.bind(storage)
+    const sizes = new Map<string, number>()
+    const usage = () => [...sizes.values()].reduce((sum, size) => sum + size, 0)
+    let limit = Number.MAX_SAFE_INTEGER
+    jest.spyOn(storage, "set").mockImplementation((key, value) => {
+      const size = typeof value === "string" ? value.length : String(value).length
+      const others = usage() - (sizes.get(key) ?? 0)
+      if (others + size > limit) throw new Error("quota exceeded")
+      originalSet(key, value)
+      sizes.set(key, size)
+    })
+    jest.spyOn(storage, "remove").mockImplementation((key) => {
+      originalRemove(key)
+      sizes.delete(key)
+      return true
+    })
+    storage.set("scryve.cardDb.collection.v1.e-stuck", JSON.stringify({ ...base, id: "e-stuck" }))
+    limit = usage()
+
+    const listeners: ((state: AppStateStatus) => void)[] = []
+    const watchSpy = jest.spyOn(AppState, "addEventListener").mockImplementation((_, listener) => {
+      listeners.push(listener)
+      return { remove: () => {} }
+    })
+    const stopWatching = watchForegroundForLegacyClaim()
+    limit = Number.MAX_SAFE_INTEGER
+    listeners.at(-1)?.("active")
+    watchSpy.mockRestore()
+    jest.restoreAllMocks()
+    stopWatching()
+
+    expect(
+      localCardDb.listCollectionEntries({ ownerScope: LOCAL_COLLECTION_SCOPE }).map(({ id }) => id),
+    ).toEqual(["e-stuck"])
+    expect(storage.getString("scryve.cardDb.collection.v1.e-stuck")).toBeUndefined()
   })
 
   it("recovers stuck legacy records through the session's foreground offer", () => {
