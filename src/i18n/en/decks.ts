@@ -48,6 +48,8 @@ const decks = {
     moreChanges: "{{count}} more",
     // A card added or cut between lists, as in "+2 Lightning Bolt". {{change}} is a signed count.
     cardChange: "{{change}} {{card}}",
+    // Same label for a row whose section is shown, as in "+1 Forest, Sideboard".
+    cardChangeInSection: "{{change}} {{card}}, {{section}}",
     notTracked: "Not tracked",
     // fr: French date range: "Du {{first}} au {{last}}".
     dateSpan: "{{first}} to {{last}}",

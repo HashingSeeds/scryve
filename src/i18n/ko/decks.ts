@@ -36,6 +36,7 @@ export default {
     current: "현재",
     moreChanges: "외 {{count}}개",
     cardChange: "{{change}} {{card}}",
+    cardChangeInSection: "{{change}} {{card}}, {{section}}",
     notTracked: "기록 안 됨",
     dateSpan: "{{first}} ~ {{last}}",
     players_other: "플레이어 {{count}}명",

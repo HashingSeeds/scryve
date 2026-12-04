@@ -375,7 +375,6 @@ export async function fetchCardDetails(
     return [...found, ...healed]
   }
   if (items.length === 0) return await retryFailed([])
-  /** why: detailsBatch rejects more than 400 lookups, so two big versions compared at once must split. */
   const chunks = chunked(items, 400).map((batch) => {
     // why: the chunk promise includes the repairs, so callers waiting on it see healed details too.
     const chunkRequest = client
@@ -386,16 +385,17 @@ export async function fetchCardDetails(
       })
       .then((found) => healStale(found))
     for (const item of batch) inFlight.set(item.key, chunkRequest)
-    // why: a chunk that settles early must release only its own keys, so overlapping callers keep waiting on healthy chunks.
     return chunkRequest.finally(() => {
       for (const item of batch)
         if (inFlight.get(item.key) === chunkRequest) inFlight.delete(item.key)
     })
   })
-  // why: the aggregate must wait for every batch to settle, so a fast failure cannot reject before siblings save their details.
   const outcomes = await Promise.allSettled(chunks)
   const failed = outcomes.find((outcome) => outcome.status === "rejected")
-  if (failed) throw failed.reason
+  if (failed) {
+    await Promise.allSettled(waiting)
+    throw failed.reason
+  }
   return await retryFailed(
     outcomes.flatMap((outcome) => (outcome.status === "fulfilled" ? outcome.value : [])),
   )

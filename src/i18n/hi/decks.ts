@@ -39,6 +39,7 @@ export default {
     current: "मौजूदा",
     moreChanges: "{{count}} और",
     cardChange: "{{change}} {{card}}",
+    cardChangeInSection: "{{change}} {{card}}, {{section}}",
     notTracked: "ट्रैक नहीं हुआ",
     dateSpan: "{{first}} से {{last}}",
     players_one: "{{count}} खिलाड़ी",

@@ -356,6 +356,7 @@ describe("card details cache", () => {
 
   it("splits uncached lookups past the server's 400-item batch cap", async () => {
     const store = memoryStore()
+    const action = jest.fn(async () => ({ typeLine: "Artifact" }))
     const query = jest.fn(async (...args: unknown[]) => {
       const input = args[1] as { items: { key: string }[] }
       return input.items.map((item) => ({ key: item.key, details: { ...solRing } })) as never
@@ -365,7 +366,7 @@ describe("card details cache", () => {
       quantity: 1,
       scryfallId: `id-${index}`,
     }))
-    await fetchCardDetails({ query }, "mtg", cards, store)
+    await fetchCardDetails({ query, action }, "mtg", cards, store)
     expect(query).toHaveBeenCalledTimes(2)
     const sizes = query.mock.calls.map(
       ([, input]) => (input as { items: { key: string }[] }).items.length,
@@ -377,6 +378,7 @@ describe("card details cache", () => {
 
   it("keeps overlapping callers waiting on a healthy chunk when a sibling chunk rejects", async () => {
     const store = memoryStore()
+    const action = jest.fn(async () => ({ typeLine: "Artifact" }))
     let release: (found: unknown) => void = () => {}
     const healthy = new Promise((resolve) => {
       release = resolve
@@ -392,16 +394,61 @@ describe("card details cache", () => {
       scryfallId: `id-${index}`,
     }))
 
-    const first = fetchCardDetails({ query }, "mtg", cards, store)
-    await expect(first).rejects.toThrow("fast chunk failure")
+    const first = fetchCardDetails({ query, action }, "mtg", cards, store)
+    let settled = false
+    void first.then(
+      () => {
+        settled = true
+      },
+      () => {
+        settled = true
+      },
+    )
+    for (let ticks = 0; ticks < 10; ticks++) await Promise.resolve()
+    expect(settled).toBe(false)
 
-    // why: a naive fix re-queries healthy-chunk cards here instead of waiting for the first request.
-    const overlapping = fetchCardDetails({ query }, "mtg", [cards[400]], store)
-    await expect(Promise.race([overlapping, Promise.resolve("pending")])).resolves.toBe("pending")
+    const overlapping = fetchCardDetails({ query, action }, "mtg", [cards[400]], store)
     release([{ key: "id-400", details: { ...solRing } }])
     await expect(overlapping).resolves.toBeDefined()
+    await expect(first).rejects.toThrow("fast chunk failure")
     expect(query).toHaveBeenCalledTimes(2)
     expect(readCardDetail("id-400", store)).toMatchObject(solRing)
+  })
+
+  it("saves slow sibling batches before surfacing a fast sibling's failure", async () => {
+    const store = memoryStore()
+    const action = jest.fn(async () => ({ typeLine: "Artifact" }))
+    let release: (found: unknown) => void = () => {}
+    const slow = new Promise((resolve) => {
+      release = resolve
+    })
+    const query = jest.fn(async (...args: unknown[]) => {
+      const input = args[1] as { items: { key: string }[] }
+      if (input.items.length >= 400) return (await slow) as never
+      throw new Error("fast chunk failure")
+    })
+    const cards = Array.from({ length: 401 }, (_, index) => ({
+      name: `Card ${index}`,
+      quantity: 1,
+      scryfallId: `id-${index}`,
+    }))
+
+    const first = fetchCardDetails({ query, action }, "mtg", cards, store)
+    let settled = false
+    void first.then(
+      () => {
+        settled = true
+      },
+      () => {
+        settled = true
+      },
+    )
+    for (let ticks = 0; ticks < 10; ticks++) await Promise.resolve()
+    expect(settled).toBe(false)
+    expect(readCardDetail("id-0", store)).toBeUndefined()
+    release([{ key: "id-0", details: { ...solRing } }])
+    await expect(first).rejects.toThrow("fast chunk failure")
+    expect(readCardDetail("id-0", store)).toMatchObject(solRing)
   })
 
   it("warms both faces and their images for offline detail viewing", async () => {

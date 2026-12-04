@@ -562,10 +562,10 @@ function CardDiffRow({
     <View
       testID={testID}
       accessible
-      accessibilityLabel={translate("decks:stats.cardChange", {
-        change: signedQty,
-        card: row.name,
-      })}
+      accessibilityLabel={translate(
+        section ? "decks:stats.cardChangeInSection" : "decks:stats.cardChange",
+        { change: signedQty, card: row.name, section: section ?? "" },
+      )}
       style={themed($cardRow)}
     >
       <View style={$flex}>

@@ -41,6 +41,7 @@ export default {
     current: "Actuelle",
     moreChanges: "{{count}} de plus",
     cardChange: "{{change}} {{card}}",
+    cardChangeInSection: "{{change}} {{card}}, {{section}}",
     notTracked: "Non suivi",
     dateSpan: "Du {{first}} au {{last}}",
     players_one: "{{count}} joueur",

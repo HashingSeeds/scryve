@@ -36,6 +36,7 @@ export default {
     current: "現在",
     moreChanges: "他{{count}}件",
     cardChange: "{{change}} {{card}}",
+    cardChangeInSection: "{{change}} {{card}}、{{section}}",
     notTracked: "未記録",
     dateSpan: "{{first}}〜{{last}}",
     players_other: "{{count}}人",
