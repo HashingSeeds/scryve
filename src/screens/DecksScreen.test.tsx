@@ -769,7 +769,7 @@ describe("DecksScreen", () => {
     if (label) {
       // why: getByText proves the detailed wording renders in the footer, not just the label.
       expect(view.getByText(label)).toBeTruthy()
-      expect(view.getByTestId("deck-count")).toBeTruthy()
+      expect(view.getByTestId("deck-count").props.accessibilityLabel).toBe(label)
     } else expect(view.queryByTestId("deck-count")).toBeNull()
   })
 
