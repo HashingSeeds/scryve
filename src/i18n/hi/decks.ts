@@ -732,7 +732,6 @@ export default {
     editTitle: "डेक एडिट करें",
     guestTitle: "लोकल डेक",
     details: "डेक का विवरण",
-    notInAccount: "यह डेक आपके खाते में नहीं है।",
     cardCountWithSide: "{{main}} + {{side}}",
     version: "वर्शन {{number}} · {{name}}",
     notLatest: "सबसे नया नहीं",

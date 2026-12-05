@@ -318,33 +318,35 @@ export function DeckView({
           <>
             <View style={themed($title)}>
               <Text text={name} preset="heading" size="xl" />
-              <Text
-                size="xs"
-                tone="dim"
-                text={joinParts([
-                  gameName(game),
-                  formatName(game, format),
-                  cardsUnavailable
-                    ? undefined
-                    : sideCount
-                      ? translate("decks:deckView.cardCountWithSide", {
-                          main: mainCount,
-                          side: sideCount,
-                        })
-                      : cardCountLabel(mainCount),
-                ])}
-              />
-              {syncOffer ? (
-                <View style={themed($syncOffer)}>
-                  <Text size="sm" tone="dim" tx="decks:deckView.notInAccount" style={$offerText} />
+              <View style={themed($metaRow)}>
+                <Text
+                  size="xs"
+                  tone="dim"
+                  text={joinParts([
+                    gameName(game),
+                    formatName(game, format),
+                    cardsUnavailable
+                      ? undefined
+                      : sideCount
+                        ? translate("decks:deckView.cardCountWithSide", {
+                            main: mainCount,
+                            side: sideCount,
+                          })
+                        : cardCountLabel(mainCount),
+                  ])}
+                  style={$metaText}
+                />
+                {syncOffer ? (
                   <TextAction
                     testID="deck-sync-offer"
+                    size="xs"
                     tx={syncOffer.busy ? "decks:localSync.syncing" : "decks:localSync.sync"}
                     disabled={syncOffer.busy}
                     onPress={syncOffer.onSync}
+                    style={themed($offerAction)}
                   />
-                </View>
-              ) : null}
+                ) : null}
+              </View>
               {building && version ? (
                 <View style={$row}>
                   <TextAction
@@ -650,12 +652,14 @@ const NATIVE_LIST_PROPS = Platform.select({
 const $flex: ViewStyle = { flex: 1 }
 const $stretch: ViewStyle = { alignItems: "stretch" }
 const $row: ViewStyle = { flexDirection: "row", alignItems: "center" }
-const $syncOffer: ThemedStyle<ViewStyle> = ({ spacing }) => ({
-  flexDirection: "row",
-  alignItems: "center",
-  gap: spacing.xxs,
+const $metaRow: ViewStyle = { flexDirection: "row", alignItems: "center" }
+const $metaText: TextStyle = { flexShrink: 1 }
+// why: the meta line sets the scale, so the inline action drops TextAction's 44pt tap scaffolding.
+const $offerAction: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  minWidth: 0,
+  minHeight: 0,
+  marginStart: spacing.xs,
 })
-const $offerText: TextStyle = { flexShrink: 1 }
 const $touch: ViewStyle = {
   minWidth: 44,
   minHeight: 44,

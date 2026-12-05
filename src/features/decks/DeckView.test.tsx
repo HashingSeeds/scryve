@@ -82,7 +82,7 @@ it("offers to sync a device deck and hides the offer without one", () => {
     guest: true,
     syncOffer: { onSync },
   })
-  expect(withOffer.getByText("This deck isn't in your account.")).toBeTruthy()
+  expect(withOffer.getByTestId("deck-sync-offer")).toBeTruthy()
   fireEvent.press(withOffer.getByTestId("deck-sync-offer"))
   expect(onSync).toHaveBeenCalledTimes(1)
 
@@ -90,7 +90,7 @@ it("offers to sync a device deck and hides the offer without one", () => {
   expect(busy.getByTestId("deck-sync-offer")).toBeDisabled()
 
   const without = renderDeckView({ guest: true })
-  expect(without.queryByText("This deck isn't in your account.")).toBeNull()
+  expect(without.queryByTestId("deck-sync-offer")).toBeNull()
 })
 
 it.each(["cardsCached", "cardsUnavailable", "editingDisabled", "busy"] as const)(

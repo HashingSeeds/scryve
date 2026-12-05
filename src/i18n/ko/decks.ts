@@ -702,7 +702,6 @@ export default {
     editTitle: "덱 편집",
     guestTitle: "로컬 덱",
     details: "덱 상세 정보",
-    notInAccount: "이 덱은 계정에 없습니다.",
     cardCountWithSide: "{{main}} + {{side}}",
     version: "버전 {{number}} · {{name}}",
     notLatest: "최신 버전 아님",

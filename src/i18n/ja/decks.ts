@@ -709,7 +709,6 @@ export default {
     editTitle: "デッキを編集",
     guestTitle: "ローカルデッキ",
     details: "デッキの詳細",
-    notInAccount: "このデッキはアカウントにありません。",
     cardCountWithSide: "{{main}} + {{side}}",
     version: "バージョン{{number}} · {{name}}",
     notLatest: "最新ではありません",

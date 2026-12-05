@@ -859,7 +859,6 @@ export default {
     editTitle: "تعديل المجموعة",
     guestTitle: "مجموعة محلية",
     details: "تفاصيل المجموعة",
-    notInAccount: "هذه المجموعة ليست في حسابك.",
     cardCountWithSide: "البطاقات: {{main}} + {{side}}",
     version: "الإصدار {{number}} · {{name}}",
     notLatest: "ليس الأحدث",

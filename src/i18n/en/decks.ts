@@ -994,8 +994,6 @@ const decks = {
     editTitle: "Edit deck",
     guestTitle: "Local deck",
     details: "Deck details",
-    // A deck saved only on this device; the Sync button beside it copies it into the player's account.
-    notInAccount: "This deck isn't in your account.",
     // Card count under the deck name when it has a sideboard: main deck count, then sideboard count, as bare numbers, e.g. "60 + 15".
     cardCountWithSide: "{{main}} + {{side}}",
     // The deck version on screen: its number, then the name the player gave it.

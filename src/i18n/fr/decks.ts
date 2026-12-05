@@ -791,7 +791,6 @@ export default {
     editTitle: "Modifier le deck",
     guestTitle: "Deck local",
     details: "Détails du deck",
-    notInAccount: "Ce deck n’est pas dans votre compte.",
     cardCountWithSide: "{{main}} + {{side}}",
     version: "Version {{number}} · {{name}}",
     notLatest: "Pas la dernière",

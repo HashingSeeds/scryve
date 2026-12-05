@@ -784,7 +784,6 @@ export default {
     editTitle: "Editar mazo",
     guestTitle: "Mazo local",
     details: "Detalles del mazo",
-    notInAccount: "Este mazo no está en tu cuenta.",
     cardCountWithSide: "{{main}} + {{side}}",
     version: "Versión {{number}} · {{name}}",
     notLatest: "No es la última",
