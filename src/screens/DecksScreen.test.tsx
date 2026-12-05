@@ -890,6 +890,18 @@ describe("DecksScreen", () => {
     expect(view.getByLabelText("Local, on this device")).toBeTruthy()
   })
 
+  test("keeps a moved deck's glyph as status only", () => {
+    saveGuestDeck(
+      { name: "Kept", format: "commander", game: "mtg", cards: [] },
+      { movedFromAccount: true },
+    )
+    const view = renderShelf({
+      access: { ready: true, loading: false, signedIn: true, ownerId: "owner", request: jest.fn() },
+    })
+    expect(view.queryByLabelText("Sync Kept to your account")).toBeNull()
+    expect(view.getByLabelText("Kept, on this device")).toBeTruthy()
+  })
+
   describe("deck colors", () => {
     const deck = (name: string, identityColors?: string[], commanderNames?: string[]) => ({
       ...standardDeck,

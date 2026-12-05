@@ -420,6 +420,10 @@ function DeckShelf({
     [synced.metadata],
   )
   const pendingDecks = useUnsyncedDecks(serverKeys)
+  const pendingIds = useMemo(
+    () => new Set(pendingDecks.map((deck) => deck.localId)),
+    [pendingDecks],
+  )
   const deviceRows = localRows.filter(
     (row) => !leftovers.localIds.has(guestDeckLocalId(String(row._id)) ?? ""),
   )
@@ -592,7 +596,11 @@ function DeckShelf({
               deck={row.deck}
               showGame={system === ALL_SYSTEMS}
               favoriteSlot
-              onSync={canSyncRows ? () => void syncFromShelf(row.deck) : undefined}
+              onSync={
+                canSyncRows && pendingIds.has(guestDeckLocalId(String(row.deck._id)) ?? "")
+                  ? () => void syncFromShelf(row.deck)
+                  : undefined
+              }
               onPress={() => selectLocalDeck(row.deck, onSelect)}
             />
           ) : (

@@ -8,7 +8,6 @@ import { CheckboxRow } from "@/components/CheckboxRow"
 import { DialogCard } from "@/components/DialogCard"
 import { $sheetScroll, $sheetScrollContent } from "@/components/sheetStyles"
 import { Text } from "@/components/Text"
-import { TextAction } from "@/components/TextAction"
 import type { CloudAccess } from "@/features/auth/CloudScreen"
 import { useRevenueCat } from "@/features/billing/RevenueCatContext"
 import { translate } from "@/i18n/translate"
@@ -54,7 +53,7 @@ export function DeckSyncFooter({
             txOptions={{ count: localDecks.length }}
             style={$flex1}
           />
-          <TextAction
+          <Button
             testID="local-deck-sync-choose"
             tx="decks:localSync.sync"
             disabled={!capacity}
