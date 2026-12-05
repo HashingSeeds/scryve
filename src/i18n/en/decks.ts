@@ -667,6 +667,8 @@ const decks = {
     toBuy: "To buy",
     // Empty state on the To buy tab: nothing has been added yet.
     emptyToBuy: "Nothing here yet. Add cards you want to pick up.",
+    // Dim line under the Catalog search bar while nothing is typed, over cards the player already owns.
+    catalogHint: "Search the catalog to add cards",
     // Trailing action that copies the To buy list as text, ready to paste into a store.
     copyList: "Copy list",
     // Marks a To buy card as bought.

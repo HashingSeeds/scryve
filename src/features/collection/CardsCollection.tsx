@@ -535,7 +535,16 @@ export function CardsCollection({
       ) : null}
       {places.filter((binder) => binder.kind === "deck").map((binder) => placeRow(binder.id))}
     </>
-  ) : null
+  ) : (
+    <View style={themed($catalogLanding)}>
+      <Icon icon="search" size={40} color={theme.colors.textDim} />
+      {entries.length === 0 ? (
+        <Text size="sm" tone="dim" tx="decks:collection.emptyCollection" />
+      ) : (
+        <Text size="sm" tone="dim" tx="decks:collection.catalogHint" />
+      )}
+    </View>
+  )
 
   const filterExtras = (
     <>
@@ -994,6 +1003,12 @@ const $dialogHeader: ViewStyle = {
   justifyContent: "space-between",
 }
 const $placesHeader: ThemedStyle<ViewStyle> = ({ spacing }) => ({ marginTop: spacing.md })
+// why: the Catalog landing is empty by design, so the hint fills it in without a section of its own.
+const $catalogLanding: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  alignItems: "center",
+  gap: spacing.sm,
+  paddingTop: spacing.xxl,
+})
 const $filterSection: ViewStyle = { gap: 8 }
 const $dimText: ThemedStyle<TextStyle> = ({ colors }) => ({ color: colors.textDim })
 const $toBuyRow: ThemedStyle<ViewStyle> = ({ spacing }) => ({
