@@ -480,6 +480,14 @@ export function GuestDeckDetailScreen({
         onModeChange={setMode}
         guest
         name={shown.name}
+        syncOffer={
+          canSync
+            ? {
+                busy: deckSync.busy || Boolean(syncingElsewhere),
+                onSync: deckSync.sync,
+              }
+            : undefined
+        }
         deckKey={deckKey}
         game={game}
         format={shown.format}

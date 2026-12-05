@@ -115,6 +115,7 @@ export function DeckView({
   onDecrement,
   onMove,
   undo,
+  syncOffer,
 }: {
   mode: DeckMode
   onModeChange: (mode: DeckMode) => void
@@ -155,6 +156,7 @@ export function DeckView({
   onDecrement: (card: DeckCard) => void
   onMove?: (card: DeckCard) => void
   undo?: { name: string; restore: () => void }
+  syncOffer?: { busy?: boolean; onSync: () => void }
 }) {
   const { themed, theme } = useAppTheme()
   const [choosingCommander, setChoosingCommander] = useState(false)
@@ -332,6 +334,17 @@ export function DeckView({
                       : cardCountLabel(mainCount),
                 ])}
               />
+              {syncOffer ? (
+                <View style={themed($syncOffer)}>
+                  <Text size="sm" tone="dim" tx="decks:deckView.notInAccount" />
+                  <TextAction
+                    testID="deck-sync-offer"
+                    tx={syncOffer.busy ? "decks:localSync.syncing" : "decks:localSync.sync"}
+                    disabled={syncOffer.busy}
+                    onPress={syncOffer.onSync}
+                  />
+                </View>
+              ) : null}
               {building && version ? (
                 <View style={$row}>
                   <TextAction
@@ -637,6 +650,11 @@ const NATIVE_LIST_PROPS = Platform.select({
 const $flex: ViewStyle = { flex: 1 }
 const $stretch: ViewStyle = { alignItems: "stretch" }
 const $row: ViewStyle = { flexDirection: "row", alignItems: "center" }
+const $syncOffer: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  flexDirection: "row",
+  alignItems: "center",
+  gap: spacing.xxs,
+})
 const $touch: ViewStyle = {
   minWidth: 44,
   minHeight: 44,
