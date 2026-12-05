@@ -688,6 +688,12 @@ export function DecksScreen({
         }
       />
       <View style={themed($content)}>
+        <Tabs
+          testID="collection-filter"
+          tabs={COLLECTIONS.map(({ id, labelTx }) => ({ id, label: translate(labelTx) }))}
+          selectedId={collection}
+          onSelect={setCollection}
+        />
         <View style={themed($searchRow)}>
           <TextField
             testID="deck-search-input"
@@ -705,12 +711,6 @@ export function DecksScreen({
             onPress={() => setFiltersOpen(true)}
           />
         </View>
-        <Tabs
-          testID="collection-filter"
-          tabs={COLLECTIONS.map(({ id, labelTx }) => ({ id, label: translate(labelTx) }))}
-          selectedId={collection}
-          onSelect={setCollection}
-        />
         {guestOnly ? (
           <LocalDeckList
             rows={visibleGuestRows}
@@ -909,6 +909,7 @@ const $searchRow: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   flexDirection: "row",
   alignItems: "center",
   gap: spacing.xs,
+  paddingTop: spacing.xs,
   paddingBottom: spacing.xs,
 })
 const $flex1: ViewStyle = { flex: 1 }
