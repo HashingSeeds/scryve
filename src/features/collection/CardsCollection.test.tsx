@@ -314,9 +314,9 @@ it("narrows owned cards to the picked filters", async () => {
     collectorNumber: "161",
   })
   mockAction.mockResolvedValue([])
-  const view = renderCards().goToPlaces()
-  fireEvent.press(view.getByTestId("collection-place-all"))
-  expect(view.getByText("Sol Ring")).toBeTruthy()
+  const view = renderCards()
+  // why: Catalog hides owned rows idle, so a picked filter must still surface the narrowed owned rows.
+  expect(view.queryByText("Sol Ring")).toBeNull()
 
   fireEvent.press(view.getByTestId("collection-filter-button"))
   await act(async () => {})
