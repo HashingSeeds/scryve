@@ -549,6 +549,7 @@ export default {
     sortByLabel: "Ordenar por",
     toBuy: "Por comprar",
     emptyToBuy: "Aún no hay nada aquí. Añade cartas que quieras conseguir.",
+    catalogHint: "Busca en el catálogo para añadir cartas",
     copyList: "Copiar lista",
     markBought: "Marcar la carta {{card}} como comprada",
     removeFromToBuy: "Quitar {{card}} de «Por comprar»",

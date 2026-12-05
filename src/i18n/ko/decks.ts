@@ -513,6 +513,7 @@ export default {
     sortByLabel: "정렬 기준",
     toBuy: "구매 예정",
     emptyToBuy: "아직 아무것도 없습니다. 구매할 카드를 추가하세요.",
+    catalogHint: "카탈로그를 검색해 카드를 추가하세요",
     copyList: "목록 복사",
     markBought: "{{card}}을(를) 구매 완료로 표시",
     removeFromToBuy: "구매 예정에서 {{card}}을(를) 제거",
