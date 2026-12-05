@@ -5,11 +5,14 @@ import * as Clipboard from "expo-clipboard"
 import { useMMKVString } from "react-native-mmkv"
 
 import { Button } from "@/components/Button"
+import { ChoiceButton } from "@/components/ChoiceButton"
 import { DeckActionsSheet, type DeckAction } from "@/components/DeckActionsSheet"
 import { DialogCard } from "@/components/DialogCard"
 import { HeaderIcon } from "@/components/Header"
 import { Icon, PressableIcon } from "@/components/Icon"
 import { SectionHeader, TrailingNumber } from "@/components/NumberLane"
+import { SelectField } from "@/components/SelectField"
+import { Tabs } from "@/components/Tabs"
 import { Text } from "@/components/Text"
 import { TextAction } from "@/components/TextAction"
 import { TextField } from "@/components/TextField"
@@ -25,7 +28,11 @@ import {
 } from "@/features/decks/CardSearchScreen"
 import { useCardNameIndex } from "@/features/decks/useCardNameIndex"
 import { LocalGameRepository } from "@/features/game/localPersistence"
-import { playSystemShortLabel, type PlaySystemId } from "@/features/game/playSystems"
+import {
+  isPlaySystemId,
+  playSystemShortLabel,
+  type PlaySystemId,
+} from "@/features/game/playSystems"
 import { VISIBLE_SYSTEM_IDS } from "@/features/game/systemVisibility"
 import type { BackAction } from "@/features/game/useBackToBoard"
 import type { TxKeyPath } from "@/i18n"
@@ -85,11 +92,7 @@ const COLLECTION_SYNC_TEXT = {
 } as const satisfies Record<NonNullable<CollectionSyncStatus>, TxKeyPath>
 
 type Opened = { kind: "all" } | { kind: "place"; binderId: string | undefined }
-type Menu =
-  | { kind: "sort" }
-  | { kind: "game" }
-  | { kind: "actions"; openFilters?: () => void }
-  | { kind: "move"; ids: readonly string[] }
+type Menu = { kind: "actions" } | { kind: "move"; ids: readonly string[] }
 type Dialog =
   { kind: "name"; binder?: StoredBinder; moveIds?: readonly string[] } | { kind: "importExport" }
 
@@ -118,6 +121,7 @@ export function CardsCollection({
   const sync = useCatalogSync(game, true)
   const collectionSync = useCollectionSyncStatus()
 
+  const [tab, setTab] = useState<"catalog" | "places">("catalog")
   const [view, setView] = useState<Opened>()
   const [selection, setSelection] = useState<ReadonlySet<string>>()
   const [sort, setSort] = useState<SortMode>("value")
@@ -318,42 +322,7 @@ export function CardsCollection({
     }))
   }
 
-  const sortLabel = translate(SORTS.find((option) => option.id === sort)?.tx ?? SORTS[0].tx)
-  const sortActions: DeckAction[] = SORTS.map((option) => ({
-    id: `sort-${option.id}`,
-    label: translate(option.tx),
-    selected: option.id === sort,
-    onPress: () => {
-      setSort(option.id)
-      closeMenu()
-    },
-  }))
-  const gameActions: DeckAction[] = VISIBLE_SYSTEM_IDS.map((id) => ({
-    id: `game-${id}`,
-    label: playSystemShortLabel(id),
-    selected: id === game,
-    onPress: () => closeMenu(() => onGameChange(id)),
-  }))
-  const collectionActions = (openFilters?: () => void): DeckAction[] => [
-    ...(view
-      ? []
-      : [
-          {
-            id: "game",
-            label: translate("decks:shelf.system"),
-            detail: playSystemShortLabel(game),
-            onPress: () => closeMenu(() => setMenu({ kind: "game" })),
-          },
-        ]),
-    ...(openFilters
-      ? [
-          {
-            id: "filters",
-            label: translate("decks:filters.label"),
-            onPress: () => closeMenu(openFilters),
-          },
-        ]
-      : []),
+  const collectionActions = (): DeckAction[] => [
     {
       id: "import-export",
       label: translate("decks:collection.importExport"),
@@ -413,14 +382,15 @@ export function CardsCollection({
   }
 
   const selected = selection ?? new Set<string>()
-  const summary = view ? (
+  const myCardsHeading = translate("decks:collection.myCards")
+  const entriesSummary = (
     <>
       <View style={themed($summary)}>
         <View style={$flex1}>
           <Text
             preset="subheading"
             numberOfLines={1}
-            text={openPlace ? nameOf(openPlace.binderId) : translate("decks:collection.allCards")}
+            text={openPlace ? nameOf(openPlace.binderId) : myCardsHeading}
           />
           <Text
             testID="collection-summary"
@@ -451,11 +421,16 @@ export function CardsCollection({
         <Text size="sm" tone="dim" tx="decks:collection.emptyCollection" />
       ) : null}
     </>
+  )
+  const summary = view ? (
+    entriesSummary
+  ) : tab === "catalog" ? (
+    entriesSummary
   ) : (
     <>
       <PlaceRow
         testID="collection-place-all"
-        name={translate("decks:collection.allCards")}
+        name={myCardsHeading}
         detail={
           totals.buylistCents > 0 || sync.syncing || collectionSync
             ? joinParts([
@@ -497,9 +472,50 @@ export function CardsCollection({
     </>
   )
 
+  const filterExtras = (
+    <>
+      <SelectField
+        testID="collection-filter-system"
+        label={translate("decks:shelf.system")}
+        field="system"
+        options={VISIBLE_SYSTEM_IDS.map((id) => ({
+          id,
+          label: playSystemShortLabel(id),
+        }))}
+        value={game}
+        onSelect={(value) => {
+          if (isPlaySystemId(value)) onGameChange(value)
+        }}
+      />
+      <View style={$filterSection}>
+        <Text preset="sectionLabel" tx="decks:collection.sortByLabel" />
+        {SORTS.map((option) => (
+          <ChoiceButton
+            key={option.id}
+            text={translate(option.tx)}
+            selected={option.id === sort}
+            onPress={() => setSort(option.id)}
+          />
+        ))}
+      </View>
+    </>
+  )
+
+  const tabs = (
+    <Tabs
+      testID="collection-tabs"
+      tabs={[
+        { id: "catalog", label: translate("decks:collection.catalog") },
+        { id: "places", label: translate("decks:collection.places") },
+      ]}
+      selectedId={tab}
+      onSelect={setTab}
+    />
+  )
+
   const layer: CardSearchCollection = {
     priceOrder: sort === "value" ? "desc" : sort === "valueLow" ? "asc" : undefined,
-    actions: (openFilters) => (
+    actions: (
       <>
         <HeaderIcon
           testID="collection-scan-button"
@@ -511,25 +527,15 @@ export function CardsCollection({
           testID="collection-actions-button"
           icon="more"
           label={translate("decks:collection.actions")}
-          onPress={() => setMenu({ kind: "actions", openFilters })}
+          onPress={() => setMenu({ kind: "actions" })}
         />
       </>
     ),
-    sort: (
-      <TouchableOpacity
-        testID="collection-sort-button"
-        accessibilityRole="button"
-        accessibilityLabel={translate("decks:collection.sortBy", { sort: sortLabel })}
-        style={themed($sortButton)}
-        onPress={() => setMenu({ kind: "sort" })}
-      >
-        <Text size="sm" weight="medium" numberOfLines={1} text={sortLabel} />
-        <Icon icon="chevronDown" size={14} color={theme.colors.textDim} />
-      </TouchableOpacity>
-    ),
+    filterExtras,
+    tabs,
     summary,
     entries,
-    entriesOnSearch: !view,
+    entriesOnSearch: !view && tab === "places",
     rowState: selection,
     renderEntry: ({ entry, retailCents }) => (
       <CollectionEntryRow
@@ -613,15 +619,7 @@ export function CardsCollection({
       <DeckActionsSheet
         testID="collection-menu"
         visible={menu !== undefined}
-        actions={
-          menu?.kind === "sort"
-            ? sortActions
-            : menu?.kind === "game"
-              ? gameActions
-              : menu?.kind === "move"
-                ? moveActions(menu.ids)
-                : collectionActions(menu?.openFilters)
-        }
+        actions={menu?.kind === "move" ? moveActions(menu.ids) : collectionActions()}
         onClose={() => closeMenu()}
         onDismissed={() => {
           const then = afterSheet.current
@@ -844,13 +842,6 @@ function PlaceRow({
 }
 
 const $flex1: ViewStyle = { flex: 1 }
-const $sortButton: ThemedStyle<ViewStyle> = ({ spacing }) => ({
-  minHeight: 44,
-  flexDirection: "row",
-  alignItems: "center",
-  gap: spacing.xxs,
-  paddingStart: spacing.xs,
-})
 const $summary: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   flexDirection: "row",
   alignItems: "center",
@@ -863,6 +854,7 @@ const $dialogHeader: ViewStyle = {
   justifyContent: "space-between",
 }
 const $placesHeader: ThemedStyle<ViewStyle> = ({ spacing }) => ({ marginTop: spacing.md })
+const $filterSection: ViewStyle = { gap: 8 }
 const $placeRow: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
   minHeight: 52,
   flexDirection: "row",

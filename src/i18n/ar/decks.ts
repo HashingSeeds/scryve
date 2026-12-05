@@ -559,7 +559,8 @@ export default {
       keep: "احتفظ بها على الجهاز",
       later: "قرر لاحقًا",
     },
-    allCards: "كل البطاقات",
+    myCards: "بطاقاتي",
+    sortByLabel: "ترتيب حسب",
     places: "الأماكن",
     unsorted: "غير مصنّفة",
     addPlace: "جديد",
@@ -588,7 +589,7 @@ export default {
     exportCopied: "تم نسخ CSV",
     importedSummary: "الصفوف المستوردة: {{imported}} (المتخطاة: {{skipped}}).",
     addCard: "إضافة {{card}}",
-    searchCards: "بحث عن البطاقات",
+    searchCards: "البحث في الكتالوج",
     searchCatalogPlaceholder: "اسم البطاقة المراد إضافتها…",
     emptyCollection:
       "لا توجد بطاقات هنا بعد. امسح بطاقة ضوئيًا أو استورد ملف CSV أو ابحث لإضافة بطاقة.",
