@@ -371,6 +371,18 @@ it("scans into Unsorted once another device deletes the place being scanned into
   expect(listCollectionEntries({ binderId: null })).toHaveLength(1)
 })
 
+it("leaves the drill-in and its adds behind when switching tabs", () => {
+  const binder = createBinder({ kind: "binder", name: "Trade binder", game: "mtg" })
+  addCollectionCard(solRing)
+  const view = renderCards().goToPlaces()
+  fireEvent.press(view.getByTestId(`collection-place-${binder.id}`))
+  expect(view.getByText("Trade binder")).toBeTruthy()
+
+  fireEvent.press(view.getByTestId("collection-tabs-catalog"))
+  expect(view.getByTestId("collection-summary").props.children).toMatch(/^1 card/)
+  expect(view.queryByText("Trade binder")).toBeNull()
+})
+
 it("shows only the open game's places", () => {
   createBinder({ kind: "binder", name: "MTG Box", game: "mtg" })
   createBinder({ kind: "binder", name: "Pokemon Box", game: "pokemon" })
@@ -450,11 +462,4 @@ it("trades copies from any place, only in the picked condition", () => {
   const after = listCollectionEntries({ game: "mtg" })
   expect(after.find((entry) => entry.condition === "LP")?.quantity).toBe(1)
   expect(after.find((entry) => entry.binderId === binder.id)?.quantity).toBe(1)
-})
-it("DEBUG B: press catalog tab (no-op), then binder", () => {
-  const view = renderCards()
-  fireEvent.press(view.getByTestId("collection-tabs-catalog"))
-  const binder = createBinder({ kind: "binder", name: "Trade binder", game: "mtg" })
-  // eslint-disable-next-line no-console
-  console.log("ROW-B", view.queryByTestId(`collection-place-${binder.id}`) ? "FOUND" : "MISSING")
 })

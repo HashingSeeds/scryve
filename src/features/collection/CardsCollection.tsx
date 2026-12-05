@@ -509,7 +509,12 @@ export function CardsCollection({
         { id: "places", label: translate("decks:collection.places") },
       ]}
       selectedId={tab}
-      onSelect={setTab}
+      onSelect={(id) => {
+        // why: a drill-in stays open across a tab switch, so Catalog would keep adding into the binder.
+        openView(undefined)
+        setSelection(undefined)
+        setTab(id)
+      }}
     />
   )
 
