@@ -442,8 +442,9 @@ export function CardFocusDialog({
                 tx="decks:cardFocus.toBuy"
                 onPress={() =>
                   onBuy({
-                    printingId: focusedPrinting?.printingId,
-                    cardId: focusedPrinting?.cardId,
+                    // why: a Magic result whose printings have not published still carries its Scryfall id; Pokemon stays name-only.
+                    printingId: focusedPrinting?.printingId ?? (catalogProvider ? card.cardId : undefined),
+                    cardId: focusedPrinting?.cardId ?? (catalogProvider ? card.cardId : undefined),
                     setCode: focusedPrinting?.setCode,
                     collectorNumber: focusedPrinting?.collectorNumber,
                     priceCents: printingPrice,

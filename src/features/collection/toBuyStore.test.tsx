@@ -60,13 +60,25 @@ describe("toBuyStore", () => {
 })
 
 it("shows the To buy tab with the added card and its price", () => {
-  addToToBuy("mtg", { name: "Sol Ring", printingId: "trc-499", setCode: "trc", quantity: 1 })
+  addToToBuy("mtg", {
+    name: "Sol Ring",
+    printingId: "trc-499",
+    setCode: "trc",
+    quantity: 1,
+    priceCents: 142,
+  })
+  addToToBuy("mtg", {
+    name: "Sol Ring",
+    printingId: "trc-499",
+    setCode: "trc",
+    quantity: 1,
+    priceCents: 142,
+  })
   const view = renderCards()
   fireEvent.press(view.getByTestId("collection-tabs-buy"))
-  expect(view.getByText("Sol Ring")).toBeTruthy()
-  expect(view.getByText("1 card · $0.00")).toBeTruthy()
-  fireEvent.press(view.getAllByText("Sol Ring")[0])
-  expect(view.getByTestId("collection-buy-total").props.children).toMatch(/^1 card/)
+  expect(view.getByText("2× Sol Ring")).toBeTruthy()
+  expect(view.getByText("$2.84")).toBeTruthy()
+  expect(view.getByTestId("collection-buy-total").props.children).toMatch(/^2 cards · \$2\.84/)
 })
 
 it("keeps the To buy list visible while a search is active", () => {
