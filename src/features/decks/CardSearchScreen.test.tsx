@@ -1500,7 +1500,7 @@ describe("Pauper Commander and rarity filters", () => {
     })
   })
 
-  it("offers Keywords and Type in the sheet before the card file loads, so the layout doesn't change when it does", async () => {
+  it("offers Keywords and Type in the sheet before the card file loads", async () => {
     mockAction.mockResolvedValue([])
     const view = render(
       <ThemeProvider initialContext="dark">
