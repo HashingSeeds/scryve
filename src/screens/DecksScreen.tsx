@@ -44,7 +44,7 @@ import {
   versionLimitMessage,
   type LocalDeckSyncResult,
 } from "@/features/decks/localDeckSync"
-import { DeckSyncFooter } from "@/features/decks/LocalDeckSyncHeader"
+import { DeckSyncFooter, useUnsyncedDecks } from "@/features/decks/LocalDeckSyncHeader"
 import { useRecentDecks } from "@/features/decks/recentDecks"
 import { formatName, gameName } from "@/features/game/playSystems"
 import { isSystemVisible } from "@/features/game/systemVisibility"
@@ -419,6 +419,7 @@ function DeckShelf({
       ),
     [synced.metadata],
   )
+  const pendingDecks = useUnsyncedDecks(serverKeys)
   const deviceRows = localRows.filter(
     (row) => !leftovers.localIds.has(guestDeckLocalId(String(row._id)) ?? ""),
   )
@@ -453,6 +454,10 @@ function DeckShelf({
   const [otherAccount, setOtherAccount] =
     useState<Extract<LocalDeckSyncResult, { status: "other_account" }>>()
   const canSyncRows = Boolean(access?.ready && access.ownerId) && !offline && !pickableIds
+  // why: a stale "full" error is noise once there is nothing left to sync.
+  useEffect(() => {
+    if (pendingDecks.length === 0) setSyncError(undefined)
+  }, [pendingDecks.length])
   async function syncFromShelf(deck: ShelfDeck) {
     const localId = guestDeckLocalId(String(deck._id))
     if (!localId) return
@@ -540,21 +545,79 @@ function DeckShelf({
     )
 
   return (
-    <FlatList
-      testID="decks-list"
-      data={rows}
-      extraData={failedDeckIds}
-      keyExtractor={(row) => String(row.deck._id)}
-      contentContainerStyle={themed($listContent)}
-      showsVerticalScrollIndicator={false}
-      keyboardShouldPersistTaps="handled"
-      keyboardDismissMode="on-drag"
-      ListFooterComponent={
-        <View style={themed($shelfFooter)}>
-          <DeckCount access={access} detailed />
-          {!pickableIds && !synced.loading ? (
-            <DeckSyncFooter key={access?.ownerId} access={access} serverKeys={serverKeys} />
-          ) : null}
+    <View style={$flex1}>
+      <FlatList
+        testID="decks-list"
+        data={rows}
+        extraData={failedDeckIds}
+        keyExtractor={(row) => String(row.deck._id)}
+        contentContainerStyle={themed($listContent)}
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+        ListFooterComponent={
+          <View style={themed($shelfFooter)}>
+            <DeckCount access={access} detailed />
+          </View>
+        }
+        ListHeaderComponent={
+          <View>
+            {leftovers.error ? (
+              <View>
+                <Text tx="decks:localSync.failed" />
+                <Button tx="common:retry" onPress={leftovers.retry} />
+              </View>
+            ) : null}
+            {favoriteError ? (
+              <Text size="xs" style={themed($errorText)} text={favoriteError} />
+            ) : null}
+            {writes.capacityBlocked && writes.failures[0] && !pickableIds ? (
+              <View>
+                <Text tx="decks:saveStatus.paused" />
+                <Button
+                  tx="decks:shelf.reviewSavedEdit"
+                  onPress={() => {
+                    const { deckId, name, game, format } = writes.failures[0].action
+                    onSelect({ deckId, name, game, format, reviewChanges: true })
+                  }}
+                />
+              </View>
+            ) : null}
+            {emptyShelf}
+          </View>
+        }
+        renderItem={({ item: row }) =>
+          row.home === "device" ? (
+            <DeckRow
+              deck={row.deck}
+              showGame={system === ALL_SYSTEMS}
+              favoriteSlot
+              onSync={canSyncRows ? () => void syncFromShelf(row.deck) : undefined}
+              onPress={() => selectLocalDeck(row.deck, onSelect)}
+            />
+          ) : (
+            <DeckRow
+              deck={row.deck}
+              showGame={system === ALL_SYSTEMS}
+              needsReview={failedDeckIds.has(String(row.deck._id))}
+              onToggleFavorite={() => void toggleFavorite(row.deck)}
+              onPress={(reviewChanges) => {
+                onSelect({
+                  ...(reviewChanges ? { reviewChanges } : {}),
+                  deckId: row.deck._id,
+                  name: row.deck.name,
+                  game: row.deck.game ?? DEFAULT_DECK_GAME,
+                  format: row.deck.format,
+                  cardQuantity: row.deck.cardQuantity,
+                })
+              }}
+            />
+          )
+        }
+      />
+      {!pickableIds && !synced.loading && (pendingDecks.length > 0 || otherAccount || syncError) ? (
+        <View style={themed($syncOverlay)}>
+          <DeckSyncFooter key={access?.ownerId} access={access} serverKeys={serverKeys} />
           {syncError ? (
             <Text accessibilityRole="alert" size="sm" style={themed($errorText)} text={syncError} />
           ) : null}
@@ -566,62 +629,8 @@ function DeckShelf({
             />
           ) : null}
         </View>
-      }
-      ListHeaderComponent={
-        <View>
-          {leftovers.error ? (
-            <View>
-              <Text tx="decks:localSync.failed" />
-              <Button tx="common:retry" onPress={leftovers.retry} />
-            </View>
-          ) : null}
-          {favoriteError ? (
-            <Text size="xs" style={themed($errorText)} text={favoriteError} />
-          ) : null}
-          {writes.capacityBlocked && writes.failures[0] && !pickableIds ? (
-            <View>
-              <Text tx="decks:saveStatus.paused" />
-              <Button
-                tx="decks:shelf.reviewSavedEdit"
-                onPress={() => {
-                  const { deckId, name, game, format } = writes.failures[0].action
-                  onSelect({ deckId, name, game, format, reviewChanges: true })
-                }}
-              />
-            </View>
-          ) : null}
-          {emptyShelf}
-        </View>
-      }
-      renderItem={({ item: row }) =>
-        row.home === "device" ? (
-          <DeckRow
-            deck={row.deck}
-            showGame={system === ALL_SYSTEMS}
-            favoriteSlot
-            onSync={canSyncRows ? () => void syncFromShelf(row.deck) : undefined}
-            onPress={() => selectLocalDeck(row.deck, onSelect)}
-          />
-        ) : (
-          <DeckRow
-            deck={row.deck}
-            showGame={system === ALL_SYSTEMS}
-            needsReview={failedDeckIds.has(String(row.deck._id))}
-            onToggleFavorite={() => void toggleFavorite(row.deck)}
-            onPress={(reviewChanges) => {
-              onSelect({
-                ...(reviewChanges ? { reviewChanges } : {}),
-                deckId: row.deck._id,
-                name: row.deck.name,
-                game: row.deck.game ?? DEFAULT_DECK_GAME,
-                format: row.deck.format,
-                cardQuantity: row.deck.cardQuantity,
-              })
-            }}
-          />
-        )
-      }
-    />
+      ) : null}
+    </View>
   )
 }
 
@@ -993,6 +1002,18 @@ const $listContent: ThemedStyle<ViewStyle> = ({ spacing }) => ({
 const $shelfFooter: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   paddingTop: spacing.md,
   alignItems: "flex-start",
+})
+const $syncOverlay: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
+  position: "absolute",
+  bottom: 0,
+  start: 0,
+  end: 0,
+  backgroundColor: colors.surface,
+  borderTopWidth: 1,
+  borderTopColor: colors.separator,
+  paddingHorizontal: spacing.md,
+  paddingTop: spacing.xs,
+  paddingBottom: spacing.sm,
 })
 const $row: ThemedStyle<ViewStyle> = ({ colors }) => ({
   minHeight: 72,

@@ -63,7 +63,7 @@ describe("deck sync footer", () => {
   it("offers nothing for a deck that already has a copy in the account", () => {
     const deck = saveGuestDeck({ name: "Elves", format: "commander", cards: [] })
     const view = renderFooter(new Set([deck.localId]))
-    expect(view.queryByTestId("local-deck-sync-footer")).toBeNull()
+    expect(view.queryByTestId("local-deck-sync-choose")).toBeNull()
   })
 
   it("ignores a deck the player moved off their account", () => {

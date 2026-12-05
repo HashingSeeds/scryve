@@ -42,22 +42,26 @@ export function DeckSyncFooter({
   const [picking, setPicking] = useState(false)
   const [makingRoom, setMakingRoom] = useState(false)
   const free = capacity ? capacity.limit - capacity.used : 0
-  if (!ownerId || !localDecks.length) return null
+  if (!ownerId) return null
   return (
-    <View testID="local-deck-sync-footer" style={themed($row)}>
-      <Text
-        size="sm"
-        tone="dim"
-        tx="decks:shelf.onDeviceUnsynced"
-        txOptions={{ count: localDecks.length }}
-        style={$flex1}
-      />
-      <TextAction
-        testID="local-deck-sync-choose"
-        tx="decks:localSync.sync"
-        disabled={!capacity}
-        onPress={() => (free > 0 ? setPicking(true) : setMakingRoom(true))}
-      />
+    <View testID="local-deck-sync-footer">
+      {localDecks.length ? (
+        <View style={themed($row)}>
+          <Text
+            size="sm"
+            tone="dim"
+            tx="decks:shelf.onDeviceUnsynced"
+            txOptions={{ count: localDecks.length }}
+            style={$flex1}
+          />
+          <TextAction
+            testID="local-deck-sync-choose"
+            tx="decks:localSync.sync"
+            disabled={!capacity}
+            onPress={() => (free > 0 ? setPicking(true) : setMakingRoom(true))}
+          />
+        </View>
+      ) : null}
       {makingRoom ? (
         <DeckLimitDialog
           access={access}
