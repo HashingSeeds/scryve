@@ -1,5 +1,4 @@
-import { router } from "expo-router"
-import { act, fireEvent, render, waitFor } from "@testing-library/react-native"
+import { act, fireEvent, render } from "@testing-library/react-native"
 
 import CardsRoute from "@/app/cards"
 import DecksRoute from "@/app/connected/decks"
@@ -31,10 +30,9 @@ it("searches the game picked on the standalone Cards screen", async () => {
       <CardsRoute />
     </ThemeProvider>,
   )
-  fireEvent.press(view.getByTestId("collection-actions-button"))
-  fireEvent.press(view.getByTestId("deck-action-game"))
-  await waitFor(() => expect(view.getByTestId("deck-action-game-pokemon")).toBeTruthy())
-  fireEvent.press(view.getByTestId("deck-action-game-pokemon"))
+  fireEvent.press(view.getByTestId("collection-filter-button"))
+  fireEvent.press(view.getByTestId("collection-filter-system"))
+  fireEvent.press(view.getByTestId("collection-filter-system-option-pokemon"))
   fireEvent.changeText(view.getByTestId("card-search-input"), "pikachu")
   await act(async () => jest.advanceTimersByTime(400))
   jest.useRealTimers()
