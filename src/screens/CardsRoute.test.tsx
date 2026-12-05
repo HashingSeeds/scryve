@@ -1,3 +1,4 @@
+import { router } from "expo-router"
 import { act, fireEvent, render } from "@testing-library/react-native"
 
 import CardsRoute from "@/app/cards"
