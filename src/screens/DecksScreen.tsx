@@ -489,6 +489,11 @@ function DeckShelf({
       showsVerticalScrollIndicator={false}
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode="on-drag"
+      ListFooterComponent={
+        <View style={themed($shelfFooter)}>
+          <DeckCount access={access} detailed />
+        </View>
+      }
       ListHeaderComponent={
         <View>
           {leftovers.error ? (
@@ -673,9 +678,6 @@ export function DecksScreen({
     >
       <Header
         titleTx="decks:shelf.title"
-        titleAccessory={
-          (access?.ready ?? true) && !unavailableMessage ? <DeckCount access={access} /> : undefined
-        }
         LeftActionComponent={<HeaderBack testID="decks-back" {...back} />}
         backgroundColor={theme.colors.surface}
         RightActionComponent={
@@ -909,7 +911,8 @@ const $searchRow: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   flexDirection: "row",
   alignItems: "center",
   gap: spacing.xs,
-  paddingTop: spacing.xs,
+  // why: matches the Cards screen's gap between its tab strip and search row.
+  paddingTop: spacing.sm,
   paddingBottom: spacing.xs,
 })
 const $flex1: ViewStyle = { flex: 1 }
@@ -920,6 +923,7 @@ const $listContent: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   paddingTop: spacing.xs,
   paddingBottom: spacing.md,
 })
+const $shelfFooter: ThemedStyle<ViewStyle> = ({ spacing }) => ({ paddingTop: spacing.md })
 const $row: ThemedStyle<ViewStyle> = ({ colors }) => ({
   minHeight: 72,
   flexDirection: "row",

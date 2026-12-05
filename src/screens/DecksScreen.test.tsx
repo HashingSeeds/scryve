@@ -759,7 +759,7 @@ describe("DecksScreen", () => {
     [{ used: 2, limit: 2, premium: false }, "2 of 2 free synced decks"],
     [{ used: 2, limit: 100, premium: true }, undefined],
     [{ used: 90, limit: 100, premium: true }, "90 of 100 synced decks"],
-  ])("shows the deck count beside the title for %j", (capacity, label) => {
+  ])("shows the deck count in the list footer for %j", (capacity, label) => {
     mockListMine.value = {
       decks: [commanderDeck, standardDeck],
       capacity: { ...capacity, canCreate: capacity.used < capacity.limit },
