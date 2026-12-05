@@ -549,7 +549,8 @@ export default {
       keep: "Conserver sur l’appareil",
       later: "Décider plus tard",
     },
-    allCards: "Toutes les cartes",
+    myCards: "Mes cartes",
+    sortByLabel: "Trier par",
     places: "Emplacements",
     unsorted: "Non classées",
     addPlace: "Nouveau",
@@ -575,7 +576,7 @@ export default {
     exportCopied: "CSV copié",
     importedSummary: "Lignes importées : {{imported}} (ignorées : {{skipped}}).",
     addCard: "Ajouter {{card}}",
-    searchCards: "Rechercher des cartes",
+    searchCards: "Rechercher dans le catalogue",
     searchCatalogPlaceholder: "Nom de la carte à ajouter…",
     emptyCollection:
       "Aucune carte ici pour l’instant. Scannez, importez un CSV ou lancez une recherche pour en ajouter.",

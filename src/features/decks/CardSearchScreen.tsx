@@ -27,7 +27,7 @@ import type { FocusedCardDetails } from "@/components/CardFocusDialog"
 import { CardFocusDialog, cardColorIdentityLabel, colorLabel } from "@/components/CardFocusDialog"
 import { CardImage } from "@/components/CardImage"
 import { DialogCard, $dialogActions, $dialogButton } from "@/components/DialogCard"
-import { FilterPill, FilterGroup } from "@/components/FilterPill"
+import { FilterButton, FilterPill, FilterGroup } from "@/components/FilterPill"
 import { Header, HeaderBack, HeaderIcon } from "@/components/Header"
 import { PressableIcon } from "@/components/Icon"
 import { SectionHeader } from "@/components/NumberLane"
@@ -162,8 +162,11 @@ type ListEntry = GuestDeckPayload["cards"][number]
 type DeckScan = { copyId: string; slot: DeckScanSlot; card: SearchCard; entry?: ListEntry }
 
 export type CardSearchCollection = {
-  actions: (openFilters: (() => void) | undefined) => ReactNode
-  sort: ReactNode
+  actions: ReactNode
+  /** why: System and Sort live in the filter dialog with the filter rules, per the page design. */
+  filterExtras?: ReactNode
+  /** why: the Catalog and Places landing tabs render above the search row. */
+  tabs?: ReactNode
   summary: ReactNode
   entries: readonly OwnedCard[]
   entriesOnSearch?: boolean
@@ -1408,7 +1411,7 @@ export function CardSearch({
           }
           RightActionComponent={
             <View style={$headerActions}>
-              {collection?.actions(filtersCards ? () => setFiltersOpen(true) : undefined)}
+              {collection?.actions}
               {scans ? (
                 <HeaderIcon
                   testID="card-scan-button"
@@ -1430,10 +1433,14 @@ export function CardSearch({
           backgroundColor={theme.colors.surface}
         />
         <View style={[themed($search), choosingCommander ? $searchHeader : undefined]}>
+          {collection ? collection.tabs : null}
           <View style={themed($queryRow)}>
             <View style={$name}>{queryField}</View>
             {collection ? (
-              collection.sort
+              <FilterButton
+                testID="collection-filter-button"
+                onPress={() => setFiltersOpen(true)}
+              />
             ) : (
               <PressableIcon
                 testID="card-view-button"
@@ -1838,6 +1845,7 @@ export function CardSearch({
             // why: the dialog keeps its buttons above the keyboard, so a field scrolls clear of those and of the dialog's gap, padding and margin.
             bottomOffset={SUGGESTIONS_BELOW_FIELD + filterActionsHeight + 3 * theme.spacing.lg}
           >
+            {collection?.filterExtras}
             {filterSectionGroups.some(({ heading }) => heading.id === COLORS_BEFORE)
               ? null
               : colorSection}

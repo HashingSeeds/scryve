@@ -657,7 +657,10 @@ const decks = {
       later: "Decide later",
     },
     // Row that opens every card the player owns, across every binder and box.
-    allCards: "All cards",
+    // The player's whole collection, as a pseudo-place on the Places tab and as the strip atop the Catalog tab.
+    myCards: "My cards",
+    // Section heading in the filter dialog over the value-sort choices.
+    sortByLabel: "Sort by",
     // Heading over the places cards physically sit: each binder and box, and Unsorted.
     places: "Places",
     // The place for owned cards that aren't in any binder or box.
@@ -692,7 +695,7 @@ const decks = {
     importedSummary: "Imported {{imported}} rows ({{skipped}} skipped).",
     // Accessibility label for the + that adds a search result to the open binder or box.
     addCard: "Add {{card}}",
-    searchCards: "Search cards",
+    searchCards: "Search catalog",
     searchCatalogPlaceholder: "Card name to add…",
     emptyCollection: "No cards here yet. Scan, import a CSV, or search to add one.",
     emptySession: "No cards scanned in this session yet.",
