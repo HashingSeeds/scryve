@@ -512,7 +512,6 @@ export function CardsCollection({
       onSelect={(id) => {
         // why: a drill-in stays open across a tab switch, so Catalog would keep adding into the binder.
         openView(undefined)
-        setSelection(undefined)
         setTab(id)
       }}
     />
