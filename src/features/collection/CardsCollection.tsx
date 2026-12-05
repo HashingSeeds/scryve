@@ -459,9 +459,11 @@ export function CardsCollection({
             tone="dim"
             numberOfLines={1}
             text={joinParts([
-            translate("decks:cardCount", { count: toBuyList.reduce((sum, entry) => sum + entry.quantity, 0) }),
-            formatCurrency(toBuyTotal, "USD"),
-          ])}
+              translate("decks:cardCount", {
+                count: toBuyList.reduce((sum, entry) => sum + entry.quantity, 0),
+              }),
+              formatCurrency(toBuyTotal, "USD"),
+            ])}
           />
         </View>
         {toBuyList.length > 0 ? (
@@ -603,6 +605,7 @@ export function CardsCollection({
     ),
     filterExtras,
     tabs,
+    summaryWhileSearching: tab === "buy" && !view,
     summary,
     entries,
     entriesOnSearch: !view && (tab === "places" || tab === "buy"),

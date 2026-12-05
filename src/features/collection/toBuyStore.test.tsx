@@ -3,18 +3,14 @@ import { fireEvent, render } from "@testing-library/react-native"
 import { ThemeProvider } from "@/theme/context"
 import { clear } from "@/utils/storage"
 
+import { CardsCollection } from "./CardsCollection"
+import { addToToBuy, listToBuy, removeFromToBuy, setToBuyDone } from "./toBuyStore"
+
 jest.mock("convex/react", () => ({
-  useConvex: () => jest.fn(),
+  useConvex: () => ({ action: jest.fn().mockResolvedValue([]) }),
   useAction: () => jest.fn(),
   useConvexConnectionState: () => ({ isWebSocketConnected: true }),
 }))
-import { CardsCollection } from "./CardsCollection"
-import {
-  addToToBuy,
-  listToBuy,
-  removeFromToBuy,
-  setToBuyDone,
-} from "./toBuyStore"
 
 beforeEach(() => {
   clear()
@@ -71,4 +67,12 @@ it("shows the To buy tab with the added card and its price", () => {
   expect(view.getByText("1 card · $0.00")).toBeTruthy()
   fireEvent.press(view.getAllByText("Sol Ring")[0])
   expect(view.getByTestId("collection-buy-total").props.children).toMatch(/^1 card/)
+})
+
+it("keeps the To buy list visible while a search is active", () => {
+  addToToBuy("mtg", { name: "Sol Ring", printingId: "trc-499", setCode: "trc", quantity: 1 })
+  const view = renderCards()
+  fireEvent.press(view.getByTestId("collection-tabs-buy"))
+  fireEvent.changeText(view.getByTestId("card-search-input"), "sol")
+  expect(view.getByTestId("collection-buy-total")).toBeTruthy()
 })

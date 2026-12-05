@@ -167,6 +167,8 @@ export type CardSearchCollection = {
   filterExtras?: ReactNode
   /** why: the Catalog and Places landing tabs render above the search row. */
   tabs?: ReactNode
+  /** why: the To buy tab keeps its list visible while a search is active. */
+  summaryWhileSearching?: boolean
   summary: ReactNode
   entries: readonly OwnedCard[]
   entriesOnSearch?: boolean
@@ -1536,7 +1538,9 @@ export function CardSearch({
           estimatedItemSize={grid ? TILE_HEIGHT : RESULT_HEIGHT}
           ListHeaderComponent={
             <ResultSlot edge="above">
-              {collection && !needle ? collection.summary : null}
+              {collection && (!needle || collection.summaryWhileSearching)
+                ? collection.summary
+                : null}
               {inDeckMatches?.length ? (
                 <SectionHeader
                   label={translate("decks:cardSearch.inDeck")}

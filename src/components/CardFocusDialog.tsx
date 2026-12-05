@@ -435,17 +435,17 @@ export function CardFocusDialog({
               />
             </View>
           ) : null}
-          {onBuy && focusedPrinting ? (
+          {onBuy ? (
             <View style={themed($buyAction)}>
               <Button
                 testID="card-focus-buy"
                 tx="decks:cardFocus.toBuy"
                 onPress={() =>
                   onBuy({
-                    printingId: focusedPrinting.printingId,
-                    cardId: focusedPrinting.cardId,
-                    setCode: focusedPrinting.setCode,
-                    collectorNumber: focusedPrinting.collectorNumber,
+                    printingId: focusedPrinting?.printingId,
+                    cardId: focusedPrinting?.cardId,
+                    setCode: focusedPrinting?.setCode,
+                    collectorNumber: focusedPrinting?.collectorNumber,
                     priceCents: printingPrice,
                   })
                 }
