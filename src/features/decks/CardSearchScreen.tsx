@@ -167,6 +167,8 @@ export type CardSearchCollection = {
   filterExtras?: ReactNode
   /** why: the Catalog and Places landing tabs render above the search row. */
   tabs?: ReactNode
+  /** why: the To buy tab keeps its list visible while a search is active. */
+  summaryWhileSearching?: boolean
   summary: ReactNode
   entries: readonly OwnedCard[]
   entriesOnSearch?: boolean
@@ -175,6 +177,17 @@ export type CardSearchCollection = {
   renderEntry: (owned: OwnedCard) => ReactElement
   catalogDetail: (card: SearchCard) => string | undefined
   catalogAction: (card: SearchCard) => ReactNode
+  /** why: the collection's To buy tab adds the printing the player is looking at, with its price. */
+  onBuy?: (
+    card: DeckCard,
+    printing: {
+      printingId?: string
+      cardId?: string
+      setCode?: string
+      collectorNumber?: string
+      priceCents?: number
+    },
+  ) => void
   /** why: the collection's value sort, which catalog results follow when Scryfall can order them. */
   priceOrder?: PriceOrder
 }
@@ -1525,7 +1538,9 @@ export function CardSearch({
           estimatedItemSize={grid ? TILE_HEIGHT : RESULT_HEIGHT}
           ListHeaderComponent={
             <ResultSlot edge="above">
-              {collection && !needle ? collection.summary : null}
+              {collection && (!needle || collection.summaryWhileSearching)
+                ? collection.summary
+                : null}
               {inDeckMatches?.length ? (
                 <SectionHeader
                   label={translate("decks:cardSearch.inDeck")}
@@ -1986,6 +2001,11 @@ export function CardSearch({
           showQuantity={false}
           format={format}
           pricing={collection ? "dim" : "hidden"}
+          onBuy={
+            collection?.onBuy && shownCandidate
+              ? (printing) => collection.onBuy?.(shownCandidate, printing)
+              : undefined
+          }
           onSetCommander={choosingCommander ? setCommander : undefined}
           onAdd={
             tilePick

@@ -90,6 +90,14 @@ export interface CardFocusDialogProps {
   onChangePrinting?: () => void
   /** why: price follows intent — hidden while organizing a deck, dim while browsing the catalog. */
   pricing?: "hidden" | "dim" | "prominent"
+  /** why: the collection's To buy tab adds the printing the player is looking at, with its price. */
+  onBuy?: (printing: {
+    printingId?: string
+    cardId?: string
+    setCode?: string
+    collectorNumber?: string
+    priceCents?: number
+  }) => void
   onOpenRule?: (id: string) => void
   visible: boolean
   onClose: () => void
@@ -161,6 +169,7 @@ export function CardFocusDialog({
   onAdd,
   onChangePrinting,
   pricing = "hidden",
+  onBuy,
   onOpenRule,
   visible,
   onClose,
@@ -426,6 +435,25 @@ export function CardFocusDialog({
               />
             </View>
           ) : null}
+          {onBuy ? (
+            <View style={themed($buyAction)}>
+              <Button
+                testID="card-focus-buy"
+                tx="decks:cardFocus.toBuy"
+                onPress={() =>
+                  onBuy({
+                    // why: a Magic result whose printings have not published still carries its Scryfall id; Pokemon stays name-only.
+                    printingId:
+                      focusedPrinting?.printingId ?? (catalogProvider ? card.cardId : undefined),
+                    cardId: focusedPrinting?.cardId ?? (catalogProvider ? card.cardId : undefined),
+                    setCode: focusedPrinting?.setCode,
+                    collectorNumber: focusedPrinting?.collectorNumber,
+                    priceCents: printingPrice,
+                  })
+                }
+              />
+            </View>
+          ) : null}
           <View style={themed($details)}>
             {visibleDetails?.manaCost ? (
               <CardSymbolText
@@ -666,6 +694,7 @@ const $printingInfo: ThemedStyle<ViewStyle> = () => ({
   alignItems: "center",
   justifyContent: "center",
 })
+const $buyAction: ThemedStyle<ViewStyle> = ({ spacing }) => ({ paddingHorizontal: spacing.sm })
 const $printingsOverlay: ThemedStyle<ViewStyle> = ({ colors }) => ({
   position: "absolute",
   top: 0,
