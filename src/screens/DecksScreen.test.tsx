@@ -766,8 +766,11 @@ describe("DecksScreen", () => {
       analyticsLocked: false,
     }
     const view = renderShelf()
-    if (label) expect(view.getByLabelText(label)).toBeTruthy()
-    else expect(view.queryByTestId("deck-count")).toBeNull()
+    if (label) {
+      // why: getByText proves the detailed wording renders in the footer, not just the label.
+      expect(view.getByText(label)).toBeTruthy()
+      expect(view.getByTestId("deck-count")).toBeTruthy()
+    } else expect(view.queryByTestId("deck-count")).toBeNull()
   })
 
   it("keeps shelf controls mounted and retries a failed deck query", () => {

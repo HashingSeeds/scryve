@@ -923,7 +923,10 @@ const $listContent: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   paddingTop: spacing.xs,
   paddingBottom: spacing.md,
 })
-const $shelfFooter: ThemedStyle<ViewStyle> = ({ spacing }) => ({ paddingTop: spacing.md })
+const $shelfFooter: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  paddingTop: spacing.md,
+  alignItems: "flex-start",
+})
 const $row: ThemedStyle<ViewStyle> = ({ colors }) => ({
   minHeight: 72,
   flexDirection: "row",
