@@ -554,6 +554,7 @@ export default {
     sortByLabel: "Trier par",
     toBuy: "À acheter",
     emptyToBuy: "Rien ici pour l’instant. Ajoutez les cartes que vous voulez acheter.",
+    catalogHint: "Recherchez dans le catalogue pour ajouter des cartes",
     copyList: "Copier la liste",
     markBought: "Marquer {{card}} comme achetée",
     removeFromToBuy: "Retirer {{card}} de « À acheter »",

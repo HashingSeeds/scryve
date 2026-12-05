@@ -659,7 +659,7 @@ const decks = {
       later: "Decide later",
     },
     // Row that opens every card the player owns, across every binder and box.
-    // The player's whole collection, as a pseudo-place on the Places tab and as the strip atop the Catalog tab.
+    // The player's whole collection, as the pseudo-place leading the Places tab.
     myCards: "My cards",
     // Section heading in the filter dialog over the value-sort choices.
     sortByLabel: "Sort by",
@@ -667,6 +667,8 @@ const decks = {
     toBuy: "To buy",
     // Empty state on the To buy tab: nothing has been added yet.
     emptyToBuy: "Nothing here yet. Add cards you want to pick up.",
+    // Dim line under the Catalog search bar while nothing is typed, over cards the player already owns.
+    catalogHint: "Search the catalog to add cards",
     // Trailing action that copies the To buy list as text, ready to paste into a store.
     copyList: "Copy list",
     // Marks a To buy card as bought.

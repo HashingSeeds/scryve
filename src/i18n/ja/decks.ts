@@ -518,6 +518,7 @@ export default {
     sortByLabel: "並び替え",
     toBuy: "購入予定",
     emptyToBuy: "まだ何もありません。買いたいカードを追加してください。",
+    catalogHint: "カタログを検索してカードを追加",
     copyList: "リストをコピー",
     markBought: "{{card}}を購入済みにする",
     removeFromToBuy: "{{card}}を購入予定から削除",

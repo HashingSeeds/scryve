@@ -564,6 +564,7 @@ export default {
     sortByLabel: "ترتيب حسب",
     toBuy: "للشراء",
     emptyToBuy: "لا شيء هنا بعد. أضف بطاقات للشراء.",
+    catalogHint: "ابحث في الفهرس لإضافة بطاقات",
     copyList: "نسخ القائمة",
     markBought: "تمييز البطاقة {{card}} كمشتراة",
     removeFromToBuy: "إزالة البطاقة {{card}} من قائمة الشراء",

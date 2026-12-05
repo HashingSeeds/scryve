@@ -521,6 +521,7 @@ export default {
     sortByLabel: "सॉर्ट करें",
     toBuy: "खरीदना है",
     emptyToBuy: "यहाँ अभी कुछ नहीं है। जो कार्ड खरीदने हैं, उन्हें जोड़ें।",
+    catalogHint: "कार्ड जोड़ने के लिए कैटलॉग सर्च करें",
     copyList: "लिस्ट कॉपी करें",
     markBought: "{{card}} को खरीदा हुआ मार्क करें",
     removeFromToBuy: "{{card}} को “खरीदना है” से हटाएँ",
