@@ -489,11 +489,9 @@ export function CardsCollection({
   )
   const summary = view ? (
     entriesSummary
-  ) : tab === "catalog" ? (
-    entriesSummary
   ) : tab === "buy" ? (
     buySummary
-  ) : (
+  ) : tab === "places" ? (
     <>
       <PlaceRow
         testID="collection-place-all"
@@ -537,7 +535,7 @@ export function CardsCollection({
       ) : null}
       {places.filter((binder) => binder.kind === "deck").map((binder) => placeRow(binder.id))}
     </>
-  )
+  ) : null
 
   const filterExtras = (
     <>
@@ -608,7 +606,8 @@ export function CardsCollection({
     summaryWhileSearching: tab === "buy" && !view,
     summary,
     entries,
-    entriesOnSearch: !view && (tab === "places" || tab === "buy"),
+    // why: Catalog is a search landing; owned rows live in the Places drill-ins until a search matches them.
+    entriesOnSearch: !view,
     onBuy: (card, printing) =>
       addToToBuy(game, {
         name: card.name,

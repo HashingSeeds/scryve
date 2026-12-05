@@ -659,7 +659,7 @@ const decks = {
       later: "Decide later",
     },
     // Row that opens every card the player owns, across every binder and box.
-    // The player's whole collection, as a pseudo-place on the Places tab and as the strip atop the Catalog tab.
+    // The player's whole collection, as the pseudo-place leading the Places tab.
     myCards: "My cards",
     // Section heading in the filter dialog over the value-sort choices.
     sortByLabel: "Sort by",

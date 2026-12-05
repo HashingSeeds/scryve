@@ -379,7 +379,8 @@ it("leaves the drill-in and its adds behind when switching tabs", () => {
   expect(view.getByText("Trade binder")).toBeTruthy()
 
   fireEvent.press(view.getByTestId("collection-tabs-catalog"))
-  expect(view.getByTestId("collection-summary").props.children).toMatch(/^1 card/)
+  expect(view.queryByTestId("collection-summary")).toBeNull()
+  expect(view.queryByText("Sol Ring")).toBeNull()
   expect(view.queryByText("Trade binder")).toBeNull()
 })
 
