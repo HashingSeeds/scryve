@@ -115,7 +115,6 @@ export function DeckView({
   onDecrement,
   onMove,
   undo,
-  syncOffer,
 }: {
   mode: DeckMode
   onModeChange: (mode: DeckMode) => void
@@ -156,7 +155,6 @@ export function DeckView({
   onDecrement: (card: DeckCard) => void
   onMove?: (card: DeckCard) => void
   undo?: { name: string; restore: () => void }
-  syncOffer?: { busy?: boolean; onSync: () => void }
 }) {
   const { themed, theme } = useAppTheme()
   const [choosingCommander, setChoosingCommander] = useState(false)
@@ -318,35 +316,22 @@ export function DeckView({
           <>
             <View style={themed($title)}>
               <Text text={name} preset="heading" size="xl" />
-              <View style={themed($metaRow)}>
-                <Text
-                  size="xs"
-                  tone="dim"
-                  text={joinParts([
-                    gameName(game),
-                    formatName(game, format),
-                    cardsUnavailable
-                      ? undefined
-                      : sideCount
-                        ? translate("decks:deckView.cardCountWithSide", {
-                            main: mainCount,
-                            side: sideCount,
-                          })
-                        : cardCountLabel(mainCount),
-                  ])}
-                  style={$metaText}
-                />
-                {syncOffer ? (
-                  <TextAction
-                    testID="deck-sync-offer"
-                    size="xs"
-                    tx={syncOffer.busy ? "decks:localSync.syncing" : "decks:localSync.sync"}
-                    disabled={syncOffer.busy}
-                    onPress={syncOffer.onSync}
-                    style={themed($offerAction)}
-                  />
-                ) : null}
-              </View>
+              <Text
+                size="xs"
+                tone="dim"
+                text={joinParts([
+                  gameName(game),
+                  formatName(game, format),
+                  cardsUnavailable
+                    ? undefined
+                    : sideCount
+                      ? translate("decks:deckView.cardCountWithSide", {
+                          main: mainCount,
+                          side: sideCount,
+                        })
+                      : cardCountLabel(mainCount),
+                ])}
+              />
               {building && version ? (
                 <View style={$row}>
                   <TextAction
@@ -652,14 +637,6 @@ const NATIVE_LIST_PROPS = Platform.select({
 const $flex: ViewStyle = { flex: 1 }
 const $stretch: ViewStyle = { alignItems: "stretch" }
 const $row: ViewStyle = { flexDirection: "row", alignItems: "center" }
-const $metaRow: ViewStyle = { flexDirection: "row", alignItems: "center" }
-const $metaText: TextStyle = { flexShrink: 1 }
-// why: the meta line sets the scale, so the inline action drops TextAction's 44pt tap scaffolding.
-const $offerAction: ThemedStyle<ViewStyle> = ({ spacing }) => ({
-  minWidth: 0,
-  minHeight: 0,
-  marginStart: spacing.xs,
-})
 const $touch: ViewStyle = {
   minWidth: 44,
   minHeight: 44,

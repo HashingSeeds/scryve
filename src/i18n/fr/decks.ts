@@ -222,16 +222,14 @@ export default {
     addAsNewConfirm: "Ajouter le nouveau deck",
     otherAccount:
       "Ce deck provient d’un autre compte. Ajouter un nouveau deck avec des statistiques vides ? Vous le verrez en double : synchronisé et sur cet appareil.",
-    failed: "Impossible de synchroniser ce deck. Il reste enregistré sur cet appareil.",
-    limit_reached:
-      "Vous avez atteint la limite de decks synchronisés. Le deck reste enregistré sur cet appareil.",
+    failed: "Échec de la synchronisation. Le deck reste sur cet appareil.",
+    limit_reached: "Aucun emplacement de deck libre. Le deck reste sur cet appareil.",
     version_limit:
-      "Ce deck compte plus de versions que votre compte n’en conserve. Supprimez-en sur cet appareil pour synchroniser.",
+      "Plus de versions que votre compte n’en conserve. Supprimez-en pour synchroniser.",
     versionLimit:
       "Ce deck compte {{versions}} versions. Les comptes gratuits en conservent {{limit}}. Supprimez-en {{remove}} pour synchroniser.",
-    conflict: "Ce deck a été modifié sur un autre appareil. Il reste enregistré sur cet appareil.",
-    kept_newer_edits:
-      "Ce deck contient des modifications plus récentes. Il reste enregistré sur cet appareil.",
+    conflict: "Ce deck a été modifié sur un autre appareil. Il reste sur cet appareil.",
+    kept_newer_edits: "Ce deck a des modifications plus récentes. Il reste sur cet appareil.",
   },
   cardDetails: {
     offline: "Vous êtes hors ligne. Affichage des infos de carte enregistrées.",

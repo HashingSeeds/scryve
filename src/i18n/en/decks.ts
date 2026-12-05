@@ -225,15 +225,13 @@ const decks = {
     // A deck moved out of another account stays on this device when the player adds a separate copy.
     otherAccount:
       "This deck came from another account. Add a new deck with empty stats? You'll see it twice: synced and on this device.",
-    failed: "Could not sync this deck. It is still saved on this device.",
-    // fr: "Vous avez atteint la limite de decks synchronisés. Le deck reste enregistré sur cet appareil."
-    limit_reached: "Your synced decks are full. The deck is still saved on this device.",
-    version_limit:
-      "This deck has more versions than your account keeps. Delete some on this device to sync.",
+    failed: "Sync failed. The deck stays on this device.",
+    limit_reached: "No free deck slots. The deck stays on this device.",
+    version_limit: "More versions than your account keeps. Delete some to sync.",
     versionLimit:
       "This deck has {{versions}} versions. Free accounts keep {{limit}}. Delete {{remove}} to sync.",
-    conflict: "This deck changed on another device. It is still saved on this device.",
-    kept_newer_edits: "This deck has newer edits. It is still saved on this device.",
+    conflict: "This deck changed on another device. It stays on this device.",
+    kept_newer_edits: "This deck has newer edits. It stays on this device.",
   },
   cardDetails: {
     offline: "You're offline. Showing saved card info.",

@@ -76,23 +76,6 @@ it("keeps the back action available", () => {
   expect(onBack).toHaveBeenCalledTimes(1)
 })
 
-it("offers to sync a device deck and hides the offer without one", () => {
-  const onSync = jest.fn()
-  const withOffer = renderDeckView({
-    guest: true,
-    syncOffer: { onSync },
-  })
-  expect(withOffer.getByTestId("deck-sync-offer")).toBeTruthy()
-  fireEvent.press(withOffer.getByTestId("deck-sync-offer"))
-  expect(onSync).toHaveBeenCalledTimes(1)
-
-  const busy = renderDeckView({ guest: true, syncOffer: { busy: true, onSync } })
-  expect(busy.getByTestId("deck-sync-offer")).toBeDisabled()
-
-  const without = renderDeckView({ guest: true })
-  expect(without.queryByTestId("deck-sync-offer")).toBeNull()
-})
-
 it.each(["cardsCached", "cardsUnavailable", "editingDisabled", "busy"] as const)(
   "keeps Build card controls disabled for %s while previews remain available",
   (disabledState) => {
