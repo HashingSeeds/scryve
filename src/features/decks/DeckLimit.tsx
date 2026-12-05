@@ -33,15 +33,15 @@ export function deckCountVisible({ premium, used, limit }: DeckCapacity) {
   return !premium || limit - used <= PRO_COUNT_VISIBLE_REMAINING
 }
 
-export function DeckCount({ access }: { access?: CloudAccess }) {
+export function DeckCount({ access, detailed }: { access?: CloudAccess; detailed?: boolean }) {
   return (
     <ConvexQueryBoundary fallback={() => null}>
-      <DeckCountLabel access={access} />
+      <DeckCountLabel access={access} detailed={detailed} />
     </ConvexQueryBoundary>
   )
 }
 
-function DeckCountLabel({ access }: { access?: CloudAccess }) {
+function DeckCountLabel({ access, detailed }: { access?: CloudAccess; detailed?: boolean }) {
   const billing = useRevenueCat()
   const capacity = useQuery(api.decks.capacity, access && !access.ready ? "skip" : {})
   if (!capacity || !deckCountVisible(capacity)) return null
@@ -63,7 +63,14 @@ function DeckCountLabel({ access }: { access?: CloudAccess }) {
         size="md"
         maxFontSizeMultiplier={1.5}
         tone="dim"
-        text={formatRatio(capacity.used, capacity.limit)}
+        text={
+          detailed
+            ? translate(
+                capacity.premium ? "decks:deckLimit.countLabel" : "decks:deckLimit.countLabelFree",
+                { used: capacity.used, limit: capacity.limit },
+              )
+            : formatRatio(capacity.used, capacity.limit)
+        }
       />
     </TouchableOpacity>
   )
