@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useRef, useState } from "react"
 import type { TextStyle, ViewStyle } from "react-native"
-import { TouchableOpacity, View } from "react-native"
+import { Pressable, TouchableOpacity, View } from "react-native"
 import * as Clipboard from "expo-clipboard"
 import { useMMKVString } from "react-native-mmkv"
 
@@ -16,6 +16,14 @@ import { Tabs } from "@/components/Tabs"
 import { Text } from "@/components/Text"
 import { TextAction } from "@/components/TextAction"
 import { TextField } from "@/components/TextField"
+import {
+  addToToBuy,
+  listToBuy,
+  removeFromToBuy,
+  setToBuyDone,
+  useToBuyRevision,
+  type ToBuyEntry,
+} from "@/features/collection/toBuyStore"
 import {
   CardScanner,
   type ScannedPrintingPayload,
@@ -36,7 +44,7 @@ import {
 import { VISIBLE_SYSTEM_IDS } from "@/features/game/systemVisibility"
 import type { BackAction } from "@/features/game/useBackToBoard"
 import type { TxKeyPath } from "@/i18n"
-import { formatCurrency, joinParts } from "@/i18n/format"
+import { formatCopies, formatCurrency, joinParts } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
 import { catalogDb } from "@/storage/catalogDb"
 import { useAppTheme } from "@/theme/context"
@@ -121,7 +129,8 @@ export function CardsCollection({
   const sync = useCatalogSync(game, true)
   const collectionSync = useCollectionSyncStatus()
 
-  const [tab, setTab] = useState<"catalog" | "places">("catalog")
+  const [tab, setTab] = useState<"catalog" | "places" | "buy">("catalog")
+  const toBuyRevision = useToBuyRevision(game)
   const [view, setView] = useState<Opened>()
   const [selection, setSelection] = useState<ReadonlySet<string>>()
   const [sort, setSort] = useState<SortMode>("value")
@@ -422,10 +431,66 @@ export function CardsCollection({
       ) : null}
     </>
   )
+  const toBuyList = listToBuy(game)
+  void toBuyRevision
+  const toBuyTotal = toBuyList.reduce(
+    (sum, entry) => sum + (entry.priceCents ?? 0) * entry.quantity,
+    0,
+  )
+  const copyToBuyList = () => {
+    const lines = toBuyList.map((entry) =>
+      joinParts([
+        entry.quantity > 1 ? `${formatCopies(entry.quantity)} ${entry.name}` : entry.name,
+        entry.setCode ? entry.setCode.toUpperCase() : "",
+        entry.collectorNumber ? `#${entry.collectorNumber}` : "",
+        entry.priceCents ? formatCurrency(entry.priceCents * entry.quantity, "USD") : "",
+      ]),
+    )
+    void Clipboard.setStringAsync(lines.join("\n"))
+  }
+  const buySummary = (
+    <>
+      <View style={themed($summary)}>
+        <View style={$flex1}>
+          <Text preset="subheading" tx="decks:collection.toBuy" />
+          <Text
+            testID="collection-buy-total"
+            size="sm"
+            tone="dim"
+            numberOfLines={1}
+            text={joinParts([
+            translate("decks:cardCount", { count: toBuyList.reduce((sum, entry) => sum + entry.quantity, 0) }),
+            formatCurrency(toBuyTotal, "USD"),
+          ])}
+          />
+        </View>
+        {toBuyList.length > 0 ? (
+          <TextAction
+            testID="collection-copy-list"
+            tx="decks:collection.copyList"
+            onPress={copyToBuyList}
+          />
+        ) : null}
+      </View>
+      {toBuyList.length === 0 ? (
+        <Text size="sm" tone="dim" tx="decks:collection.emptyToBuy" />
+      ) : null}
+      {toBuyList.map((entry) => (
+        <ToBuyRow
+          key={entry.id}
+          entry={entry}
+          onToggle={() => setToBuyDone(game, entry.id, !entry.done)}
+          onRemove={() => removeFromToBuy(game, entry.id)}
+        />
+      ))}
+    </>
+  )
   const summary = view ? (
     entriesSummary
   ) : tab === "catalog" ? (
     entriesSummary
+  ) : tab === "buy" ? (
+    buySummary
   ) : (
     <>
       <PlaceRow
@@ -507,6 +572,7 @@ export function CardsCollection({
       tabs={[
         { id: "catalog", label: translate("decks:collection.catalog") },
         { id: "places", label: translate("decks:collection.places") },
+        { id: "buy", label: translate("decks:collection.toBuy") },
       ]}
       selectedId={tab}
       onSelect={(id) => {
@@ -539,7 +605,17 @@ export function CardsCollection({
     tabs,
     summary,
     entries,
-    entriesOnSearch: !view && tab === "places",
+    entriesOnSearch: !view && (tab === "places" || tab === "buy"),
+    onBuy: (card, printing) =>
+      addToToBuy(game, {
+        name: card.name,
+        printingId: printing.printingId,
+        cardId: printing.cardId,
+        setCode: printing.setCode,
+        collectorNumber: printing.collectorNumber,
+        quantity: 1,
+        priceCents: printing.priceCents,
+      }),
     rowState: selection,
     renderEntry: ({ entry, retailCents }) => (
       <CollectionEntryRow
@@ -811,6 +887,64 @@ export function CardsCollection({
   )
 }
 
+function ToBuyRow({
+  entry,
+  onToggle,
+  onRemove,
+}: {
+  entry: ToBuyEntry
+  onToggle: () => void
+  onRemove: () => void
+}) {
+  const { themed, theme } = useAppTheme()
+  return (
+    <View style={themed($toBuyRow)}>
+      <Pressable
+        testID={`collection-to-buy-check-${entry.id}`}
+        accessibilityRole="checkbox"
+        accessibilityState={{ checked: entry.done }}
+        accessibilityLabel={translate("decks:collection.markBought", { card: entry.name })}
+        style={[themed($toBuyCheck), entry.done ? themed($toBuyCheckDone) : undefined]}
+        onPress={onToggle}
+      >
+        {entry.done ? <Icon icon="check" size={14} color={theme.colors.background} /> : null}
+      </Pressable>
+      <Pressable style={$flex1} onPress={onToggle}>
+        <Text
+          size="sm"
+          weight="medium"
+          numberOfLines={1}
+          style={entry.done ? themed($dimText) : undefined}
+          text={entry.quantity > 1 ? `${formatCopies(entry.quantity)} ${entry.name}` : entry.name}
+        />
+        <Text
+          size="xs"
+          tone="dim"
+          numberOfLines={1}
+          text={joinParts([
+            entry.setCode ? entry.setCode.toUpperCase() : "",
+            entry.collectorNumber ? `#${entry.collectorNumber}` : "",
+          ])}
+        />
+      </Pressable>
+      <Text
+        size="sm"
+        tone={entry.done ? "dim" : undefined}
+        text={formatCurrency((entry.priceCents ?? 0) * entry.quantity, "USD")}
+      />
+      <PressableIcon
+        testID={`collection-to-buy-remove-${entry.id}`}
+        icon="x"
+        size={18}
+        color={theme.colors.textDim}
+        accessibilityRole="button"
+        accessibilityLabel={translate("decks:collection.removeFromToBuy", { card: entry.name })}
+        onPress={onRemove}
+      />
+    </View>
+  )
+}
+
 function PlaceRow({
   name,
   detail,
@@ -859,6 +993,27 @@ const $dialogHeader: ViewStyle = {
 }
 const $placesHeader: ThemedStyle<ViewStyle> = ({ spacing }) => ({ marginTop: spacing.md })
 const $filterSection: ViewStyle = { gap: 8 }
+const $dimText: ThemedStyle<TextStyle> = ({ colors }) => ({ color: colors.textDim })
+const $toBuyRow: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  flexDirection: "row",
+  alignItems: "center",
+  gap: spacing.sm,
+  paddingHorizontal: spacing.sm,
+  paddingVertical: spacing.xs,
+})
+const $toBuyCheck: ThemedStyle<ViewStyle> = ({ colors, radius }) => ({
+  width: 24,
+  height: 24,
+  borderRadius: radius.xs,
+  borderWidth: 1.5,
+  borderColor: colors.border,
+  alignItems: "center",
+  justifyContent: "center",
+})
+const $toBuyCheckDone: ThemedStyle<ViewStyle> = ({ colors }) => ({
+  backgroundColor: colors.tint,
+  borderColor: colors.tint,
+})
 const $placeRow: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
   minHeight: 52,
   flexDirection: "row",

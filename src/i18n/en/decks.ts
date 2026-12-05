@@ -345,6 +345,8 @@ const decks = {
     previousPrinting: "Previous printing",
     // Shows the next printing of this card.
     nextPrinting: "Next printing",
+    // Adds the card the player is looking at to the To buy list.
+    toBuy: "To buy",
     // The front face of a double-faced card.
     front: "Front",
     // The back face of a double-faced card, not navigation.
@@ -661,6 +663,16 @@ const decks = {
     myCards: "My cards",
     // Section heading in the filter dialog over the value-sort choices.
     sortByLabel: "Sort by",
+    // Tab where cards the player wants to pick up collect, next to Catalog and Places.
+    toBuy: "To buy",
+    // Empty state on the To buy tab: nothing has been added yet.
+    emptyToBuy: "Nothing here yet. Add cards you want to pick up.",
+    // Trailing action that copies the To buy list as text, ready to paste into a store.
+    copyList: "Copy list",
+    // Marks a To buy card as bought.
+    markBought: "Mark {{card}} as bought",
+    // Removes a card from the To buy list.
+    removeFromToBuy: "Remove {{card}} from To buy",
     // Heading over the places cards physically sit: each binder and box, and Unsorted.
     places: "Places",
     // The place for owned cards that aren't in any binder or box.

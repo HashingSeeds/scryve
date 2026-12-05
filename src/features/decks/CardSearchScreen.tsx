@@ -175,6 +175,17 @@ export type CardSearchCollection = {
   renderEntry: (owned: OwnedCard) => ReactElement
   catalogDetail: (card: SearchCard) => string | undefined
   catalogAction: (card: SearchCard) => ReactNode
+  /** why: the collection's To buy tab adds the printing the player is looking at, with its price. */
+  onBuy?: (
+    card: DeckCard,
+    printing: {
+      printingId?: string
+      cardId?: string
+      setCode?: string
+      collectorNumber?: string
+      priceCents?: number
+    },
+  ) => void
   /** why: the collection's value sort, which catalog results follow when Scryfall can order them. */
   priceOrder?: PriceOrder
 }
@@ -1986,6 +1997,11 @@ export function CardSearch({
           showQuantity={false}
           format={format}
           pricing={collection ? "dim" : "hidden"}
+          onBuy={
+            collection?.onBuy && shownCandidate
+              ? (printing) => collection.onBuy?.(shownCandidate, printing)
+              : undefined
+          }
           onSetCommander={choosingCommander ? setCommander : undefined}
           onAdd={
             tilePick
