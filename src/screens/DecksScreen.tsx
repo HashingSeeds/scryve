@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react"
 import type { TextStyle, ViewStyle } from "react-native"
 import { ActivityIndicator, FlatList, ScrollView, TouchableOpacity, View } from "react-native"
-import { useMutation, useQuery } from "convex/react"
+import { useConvexConnectionState, useMutation, useQuery } from "convex/react"
 import type { FunctionReturnType } from "convex/server"
 import Svg, { Path } from "react-native-svg"
 
@@ -445,8 +445,10 @@ function DeckShelf({
   const setFavorite = useMutation(api.decks.setFavorite)
   const [favoriteError, setFavoriteError] = useState<string>()
   const { sync: syncLocalDeck } = useLocalDeckSync(access?.ownerId)
+  // why: offline sync queues the mutation and freezes the deck's editing until reconnection.
+  const offline = useConvexConnectionState()?.isWebSocketConnected === false
   const [syncError, setSyncError] = useState<string>()
-  const canSyncRows = Boolean(access?.ownerId) && !pickableIds
+  const canSyncRows = Boolean(access?.ready && access.ownerId) && !offline && !pickableIds
   async function syncFromShelf(deck: ShelfDeck) {
     const localId = guestDeckLocalId(String(deck._id))
     if (!localId) return

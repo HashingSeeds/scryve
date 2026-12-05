@@ -97,6 +97,7 @@ let mockTotals:
     }[]
   | Error
   | undefined = []
+const mockConnection = { value: { isWebSocketConnected: true } }
 jest.mock("convex/react", () => ({
   useConvex: () => mockConvexClient,
   useQuery: (reference: unknown, args?: unknown) => {
@@ -111,6 +112,7 @@ jest.mock("convex/react", () => ({
     return mockListMine.value
   },
   useMutation: () => mockSetFavorite,
+  useConvexConnectionState: () => mockConnection.value,
 }))
 
 jest.mock("../../convex/_generated/api", () => ({
@@ -854,6 +856,16 @@ describe("DecksScreen", () => {
       access: { ready: true, loading: false, signedIn: true, ownerId: "owner", request: jest.fn() },
     })
     expect(view.getByLabelText("Sync Local to your account")).toBeTruthy()
+  })
+
+  test("offers no glyph sync while offline", () => {
+    saveGuestDeck({ name: "Local", format: "commander", game: "mtg", cards: [] })
+    mockConnection.value = { isWebSocketConnected: false }
+    const view = renderShelf({
+      access: { ready: true, loading: false, signedIn: true, ownerId: "owner", request: jest.fn() },
+    })
+    expect(view.queryByLabelText("Sync Local to your account")).toBeNull()
+    expect(view.getByLabelText("Local, on this device")).toBeTruthy()
   })
 
   describe("deck colors", () => {

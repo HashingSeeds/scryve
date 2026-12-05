@@ -305,6 +305,16 @@ test("syncs a device deck from the actions sheet", async () => {
   expect(mockSync).toHaveBeenCalledWith(mockStored.localId)
 })
 
+test("the on-screen sync offer waits for unsaved edits like the sheet entry", () => {
+  const view = renderSignedIn()
+  expect(view.getByTestId("deck-sync-offer")).toBeTruthy()
+  fireEvent.press(view.getByTestId("deck-settings-button"))
+  fireEvent.press(view.getByTestId("deck-action-details"))
+  fireEvent.changeText(view.getByTestId("deck-name-input"), "Renamed")
+  fireEvent.press(view.getByTestId("deck-settings-save"))
+  expect(view.queryByTestId("deck-sync-offer")).toBeNull()
+})
+
 test("a deck from another account asks before adding it as new, after the sheet closes", async () => {
   const addAsNew = jest.fn().mockResolvedValue({ status: "synced", deckId: "deck-10" })
   mockSync.mockResolvedValue({ status: "other_account", addAsNew })

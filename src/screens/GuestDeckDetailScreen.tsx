@@ -407,6 +407,18 @@ export function GuestDeckDetailScreen({
     setSheet("addToCollection")
   }
   const canSync = (access?.signedIn ?? Boolean(access?.ownerId)) && Boolean(onSynced)
+  const syncBlocked =
+    !access?.ready || offline
+      ? (access?.message ?? translate("account:cloud.reconnect"))
+      : dirty
+        ? translate("decks:actions.saveFirst")
+        : entitlements && stored?.versions && versions.length > versionLimit
+          ? versionLimitMessage({
+              versions: versions.length,
+              limit: versionLimit,
+              premium: pro,
+            })
+          : undefined
   const deckActions: DeckAction[] = [
     {
       id: "details",
@@ -428,18 +440,7 @@ export function GuestDeckDetailScreen({
             id: "sync",
             label: translate("decks:actions.sync"),
             detail: deckSync.capacityLabel,
-            blocked:
-              !access?.ready || offline
-                ? (access?.message ?? translate("account:cloud.reconnect"))
-                : dirty
-                  ? translate("decks:actions.saveFirst")
-                  : entitlements && stored?.versions && versions.length > versionLimit
-                    ? versionLimitMessage({
-                        versions: versions.length,
-                        limit: versionLimit,
-                        premium: pro,
-                      })
-                    : undefined,
+            blocked: syncBlocked,
             onPress: () => {
               setSheet(undefined)
               deckSync.sync()
@@ -481,7 +482,7 @@ export function GuestDeckDetailScreen({
         guest
         name={shown.name}
         syncOffer={
-          canSync
+          canSync && !syncBlocked
             ? {
                 busy: deckSync.busy || Boolean(syncingElsewhere),
                 onSync: deckSync.sync,
