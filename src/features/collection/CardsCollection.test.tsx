@@ -463,10 +463,3 @@ it("trades copies from any place, only in the picked condition", () => {
   expect(after.find((entry) => entry.condition === "LP")?.quantity).toBe(1)
   expect(after.find((entry) => entry.binderId === binder.id)?.quantity).toBe(1)
 })
-it("DEBUG B: press catalog tab (no-op), then binder", () => {
-  const view = renderCards()
-  fireEvent.press(view.getByTestId("collection-tabs-catalog"))
-  const binder = createBinder({ kind: "binder", name: "Trade binder", game: "mtg" })
-  // eslint-disable-next-line no-console
-  console.log("ROW-B", view.queryByTestId(`collection-place-${binder.id}`) ? "FOUND" : "MISSING")
-})
