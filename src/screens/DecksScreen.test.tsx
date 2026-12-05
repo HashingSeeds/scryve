@@ -843,11 +843,33 @@ describe("DecksScreen", () => {
   test("offers Sync for decks only on this device under the count line", () => {
     for (let index = 0; index < 3; index++)
       saveGuestDeck({ name: `Local ${index}`, format: "commander", game: "mtg", cards: [] })
+    jest.spyOn(deckSync, "isDeckSyncEnabled").mockReturnValue(true)
+    jest.spyOn(deckSync, "useDeckSync").mockReturnValue({
+      decks: [],
+      metadata: [],
+      loading: false,
+      retry: jest.fn(),
+    })
     const view = renderShelf({
       access: { ready: true, loading: false, signedIn: true, ownerId: "owner", request: jest.fn() },
     })
     expect(view.getByTestId("local-deck-sync-footer")).toBeTruthy()
     expect(view.getByTestId("local-deck-sync-choose")).toBeTruthy()
+  })
+
+  test("waits for account membership to load before offering sync", () => {
+    saveGuestDeck({ name: "Local", format: "commander", game: "mtg", cards: [] })
+    jest.spyOn(deckSync, "isDeckSyncEnabled").mockReturnValue(true)
+    jest.spyOn(deckSync, "useDeckSync").mockReturnValue({
+      decks: [],
+      metadata: [],
+      loading: true,
+      retry: jest.fn(),
+    })
+    const view = renderShelf({
+      access: { ready: true, loading: false, signedIn: true, ownerId: "owner", request: jest.fn() },
+    })
+    expect(view.queryByTestId("local-deck-sync-footer")).toBeNull()
   })
 
   test("marks a device deck's glyph as a sync button and keeps account glyphs inert", () => {

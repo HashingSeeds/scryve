@@ -336,7 +336,7 @@ export function DeckView({
               />
               {syncOffer ? (
                 <View style={themed($syncOffer)}>
-                  <Text size="sm" tone="dim" tx="decks:deckView.notInAccount" />
+                  <Text size="sm" tone="dim" tx="decks:deckView.notInAccount" style={$offerText} />
                   <TextAction
                     testID="deck-sync-offer"
                     tx={syncOffer.busy ? "decks:localSync.syncing" : "decks:localSync.sync"}
@@ -655,6 +655,7 @@ const $syncOffer: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   alignItems: "center",
   gap: spacing.xxs,
 })
+const $offerText: TextStyle = { flexShrink: 1 }
 const $touch: ViewStyle = {
   minWidth: 44,
   minHeight: 44,

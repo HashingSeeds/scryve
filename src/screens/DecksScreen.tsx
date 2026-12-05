@@ -36,11 +36,13 @@ import { isDeckSyncEnabled, useDeckSync, type MineDeck } from "@/features/decks/
 import { useDeckMetadataWrites } from "@/features/decks/decksSyncWrites"
 import { allRecord, keyStatsRecord, type DeckStatsRecord } from "@/features/decks/deckStatLines"
 import { guestDeckLocalId, guestDeckRouteId, useGuestDecks } from "@/features/decks/guestDeck"
+import { LocalDeckAccountDialog } from "@/features/decks/LocalDeckAccountDialog"
 import {
   useLocalDeckLeftovers,
   useLocalDeckSync,
   useLocalDeckSyncing,
   versionLimitMessage,
+  type LocalDeckSyncResult,
 } from "@/features/decks/localDeckSync"
 import { DeckSyncFooter } from "@/features/decks/LocalDeckSyncHeader"
 import { useRecentDecks } from "@/features/decks/recentDecks"
@@ -217,21 +219,21 @@ function DeckRow({
           ) : null}
         </View>
         <View testID={`deck-home-lane-${deck._id}`} style={$homeLane}>
-          {onSync ? (
-            <TouchableOpacity
-              accessibilityRole="button"
-              accessibilityLabel={translate("decks:stats.syncDeckLabel", { name: deck.name })}
-              hitSlop={8}
-              disabled={syncing}
-              onPress={onSync}
-            >
-              {syncing ? <ActivityIndicator size="small" /> : <DeckHomeGlyph home="device" />}
-            </TouchableOpacity>
-          ) : (
-            <DeckHomeGlyph home={local ? "device" : "account"} />
-          )}
+          {onSync ? null : <DeckHomeGlyph home={local ? "device" : "account"} />}
         </View>
       </TouchableOpacity>
+      {onSync ? (
+        <TouchableOpacity
+          accessibilityRole="button"
+          accessibilityLabel={translate("decks:stats.syncDeckLabel", { name: deck.name })}
+          hitSlop={8}
+          disabled={syncing}
+          onPress={onSync}
+          style={$homeLane}
+        >
+          {syncing ? <ActivityIndicator size="small" /> : <DeckHomeGlyph home="device" />}
+        </TouchableOpacity>
+      ) : null}
       {needsReview ? (
         <TouchableOpacity
           testID={`deck-needs-review-${deck._id}`}
@@ -448,6 +450,8 @@ function DeckShelf({
   // why: offline sync queues the mutation and freezes the deck's editing until reconnection.
   const offline = useConvexConnectionState()?.isWebSocketConnected === false
   const [syncError, setSyncError] = useState<string>()
+  const [otherAccount, setOtherAccount] =
+    useState<Extract<LocalDeckSyncResult, { status: "other_account" }>>()
   const canSyncRows = Boolean(access?.ready && access.ownerId) && !offline && !pickableIds
   async function syncFromShelf(deck: ShelfDeck) {
     const localId = guestDeckLocalId(String(deck._id))
@@ -456,12 +460,14 @@ function DeckShelf({
     try {
       const result = await syncLocalDeck(localId)
       if (result.status === "synced") return
+      if (result.status === "other_account") {
+        setOtherAccount(result)
+        return
+      }
       setSyncError(
         result.status === "version_limit"
           ? versionLimitMessage(result)
-          : result.status === "other_account"
-            ? translate("decks:localSync.conflict")
-            : translate(`decks:localSync.${result.status}`),
+          : translate(`decks:localSync.${result.status}`),
       )
     } catch (cause) {
       setSyncError(convexErrorMessage(cause, translate("decks:localSync.failed")))
@@ -546,11 +552,18 @@ function DeckShelf({
       ListFooterComponent={
         <View style={themed($shelfFooter)}>
           <DeckCount access={access} detailed />
-          {!pickableIds ? (
+          {!pickableIds && !synced.loading ? (
             <DeckSyncFooter key={access?.ownerId} access={access} serverKeys={serverKeys} />
           ) : null}
           {syncError ? (
             <Text accessibilityRole="alert" size="sm" style={themed($errorText)} text={syncError} />
+          ) : null}
+          {otherAccount ? (
+            <LocalDeckAccountDialog
+              result={otherAccount}
+              onClose={() => setOtherAccount(undefined)}
+              onSynced={() => setOtherAccount(undefined)}
+            />
           ) : null}
         </View>
       }
