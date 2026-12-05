@@ -763,11 +763,11 @@ export default {
     moveFailed: "Impossible de déplacer ce deck vers cet appareil.",
     moveConflict:
       "Ce deck a été modifié sur un autre appareil, il reste donc synchronisé. Réessayez.",
-    title: "Limite de decks synchronisés atteinte",
+    title: "Decks synchronisés complets",
     proBody:
-      "Les comptes Pro synchronisent {{limit}} decks. Déplacez un deck vers cet appareil pour libérer un emplacement.",
+      "Pro synchronise jusqu’à {{limit}} decks. Déplacez-en un sur cet appareil pour libérer un emplacement.",
     freeBody:
-      "Les comptes gratuits synchronisent {{limit}} decks. Passez à Pro pour {{premiumLimit}}, ou déplacez un deck vers cet appareil pour libérer un emplacement.",
+      "Les comptes gratuits synchronisent {{limit}} decks. Pro en synchronise jusqu’à {{premiumLimit}}.",
     upgrade: "Passer à Pro",
     moveADeck: "Déplacer un deck vers cet appareil",
     notNow: "Plus tard",

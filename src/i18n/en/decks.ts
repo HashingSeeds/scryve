@@ -966,11 +966,9 @@ const decks = {
     moveFailed: "Could not move this deck to this device.",
     // ja: The move did not happen and the deck stays synced: 別のデバイスで変更されたため、このデッキは同期されたままです。 Never まだ同期されています, which reads as syncing in progress.
     moveConflict: "This deck changed on another device, so it is still synced. Try again.",
-    title: "Synced deck limit reached",
-    proBody: "Pro accounts sync {{limit}} decks. Move a deck to this device to make room.",
-    // ko: '무료 계정은 덱을 {{limit}}개까지 동기화합니다. Pro로 업그레이드하면 {{premiumLimit}}개까지 가능합니다. 또는 덱 하나를 이 기기로 옮겨 슬롯을 확보하세요.'
-    freeBody:
-      "Free accounts sync {{limit}} decks. Get Pro for {{premiumLimit}}, or move a deck to this device to make room.",
+    title: "Synced decks are full",
+    proBody: "Pro syncs up to {{limit}} decks. Move one to this device to free a slot.",
+    freeBody: "Free accounts sync {{limit}} decks. Pro syncs up to {{premiumLimit}}.",
     // es: Use "Pásate a Pro", not "Mejorar a Pro".
     upgrade: "Upgrade to Pro",
     moveADeck: "Move a deck to this device",

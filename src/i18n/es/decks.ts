@@ -756,11 +756,11 @@ export default {
     moveFailed: "No se pudo mover este mazo a este dispositivo.",
     moveConflict:
       "Este mazo cambió en otro dispositivo, así que sigue sincronizado. Inténtalo de nuevo.",
-    title: "Límite de mazos sincronizados alcanzado",
+    title: "Mazos sincronizados llenos",
     proBody:
-      "Las cuentas Pro sincronizan {{limit}} mazos. Mueve un mazo a este dispositivo para liberar un espacio.",
+      "Pro sincroniza mazos (hasta {{limit}}). Mueve uno a este dispositivo para liberar un espacio.",
     freeBody:
-      "Las cuentas gratuitas sincronizan {{limit}} mazos. Pásate a Pro para tener {{premiumLimit}}, o mueve un mazo a este dispositivo para liberar un espacio.",
+      "Límite de mazos en cuentas gratuitas: {{limit}}. Pro sincroniza hasta {{premiumLimit}}.",
     upgrade: "Pásate a Pro",
     moveADeck: "Mover un mazo a este dispositivo",
     notNow: "Ahora no",
