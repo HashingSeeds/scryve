@@ -1499,6 +1499,21 @@ describe("Pauper Commander and rarity filters", () => {
       query: "(r:common or r:uncommon)",
     })
   })
+
+  it("offers Keywords and Type in the sheet before the card file loads, so the layout doesn't change when it does", async () => {
+    mockAction.mockResolvedValue([])
+    const view = render(
+      <ThemeProvider initialContext="dark">
+        <CardSearchScreen game="mtg" format="constructed" onAdd={jest.fn()} onClose={jest.fn()} />
+      </ThemeProvider>,
+    )
+    fireEvent.press(view.getByTestId("card-filters-button"))
+    await act(async () => {})
+    expect(view.getByLabelText("Search keywords")).toBeTruthy()
+    for (const option of ["Flying", "First Strike", "Creature"]) {
+      expect(view.getByLabelText(option)).toBeTruthy()
+    }
+  })
 })
 
 describe("per-card prices and owned badges in card search", () => {

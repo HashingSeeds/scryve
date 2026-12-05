@@ -216,7 +216,26 @@ export const MAGIC_CARD_FILTERS = [
   },
   { id: "power", label: "Power", options: "range" },
   { id: "toughness", label: "Toughness", options: "range" },
-  { id: "keyword", label: "Keywords", match: "all", options: "cards" },
+  {
+    id: "keyword",
+    label: "Keywords",
+    match: "all",
+    options: "cards",
+    fallback: [
+      "Flying",
+      "Reach",
+      "Vigilance",
+      "Lifelink",
+      "Deathtouch",
+      "Trample",
+      "Haste",
+      "First Strike",
+      "Menace",
+      "Flash",
+      "Defender",
+      "Ward",
+    ],
+  },
   { id: "price", label: "Price", options: "range", price: true },
 ] as const satisfies readonly CardFilterDefinition[]
 
