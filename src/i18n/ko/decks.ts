@@ -17,6 +17,7 @@ export default {
   stats: {
     title: "덱 통계",
     compare: "비교",
+    syncDeckLabel: "{{name}}을(를) 계정에 동기화",
     smallSample: "결과가 {{count}}개 미만이면 표본이 적습니다.",
     emptyHint: "이 덱으로 게임을 플레이하거나 덱 페이지에서 매치 결과를 추가하세요.",
     ofGames: "{{count}} 중",
@@ -193,15 +194,13 @@ export default {
     addAsNewConfirm: "새 덱 추가",
     otherAccount:
       "이 덱은 다른 계정에서 왔습니다. 전적이 비어 있는 새 덱으로 추가할까요? 동기화된 덱과 이 기기의 덱이 둘 다 표시됩니다.",
-    failed: "이 덱을 동기화하지 못했습니다. 덱은 이 기기에 그대로 저장되어 있습니다.",
-    limit_reached: "동기화된 덱이 가득 찼습니다. 덱은 이 기기에 그대로 저장되어 있습니다.",
-    version_limit:
-      "이 덱의 버전 수가 계정에서 보관할 수 있는 수보다 많습니다. 동기화하려면 이 기기에서 일부를 삭제하세요.",
+    failed: "동기화에 실패했습니다. 덱은 이 기기에 유지됩니다.",
+    limit_reached: "빈 덱 슬롯이 없습니다. 덱은 이 기기에 유지됩니다.",
+    version_limit: "계정에 보관할 수 있는 버전 수를 초과했습니다. 동기화하려면 일부를 삭제하세요.",
     versionLimit:
       "이 덱에는 버전이 {{versions}}개 있습니다. 무료 계정은 {{limit}}개까지 보관합니다. 동기화하려면 {{remove}}개를 삭제하세요.",
-    conflict: "이 덱이 다른 기기에서 변경되었습니다. 덱은 이 기기에 그대로 저장되어 있습니다.",
-    kept_newer_edits:
-      "이 덱에 더 최근 편집 내용이 있습니다. 덱은 이 기기에 그대로 저장되어 있습니다.",
+    conflict: "다른 기기에서 이 덱이 변경되었습니다. 이 기기에 유지됩니다.",
+    kept_newer_edits: "이 덱에 더 최근 편집 내용이 있습니다. 이 기기에 유지됩니다.",
   },
   cardDetails: {
     offline: "오프라인 상태입니다. 저장된 카드 정보를 표시합니다.",
@@ -677,11 +676,11 @@ export default {
     unavailable: "덱 슬롯을 사용할 수 없습니다. 초안은 보관됩니다.",
     moveFailed: "이 덱을 이 기기로 옮기지 못했습니다.",
     moveConflict: "이 덱이 다른 기기에서 변경되어 여전히 동기화 중입니다. 다시 시도하세요.",
-    title: "동기화 덱 한도에 도달했습니다",
+    title: "동기화된 덱 가득 참",
     proBody:
-      "Pro 계정은 덱을 {{limit}}개까지 동기화합니다. 덱 하나를 이 기기로 옮겨 슬롯을 확보하세요.",
+      "Pro는 덱을 최대 {{limit}}개까지 동기화합니다. 덱 하나를 이 기기로 옮겨 슬롯을 비우세요.",
     freeBody:
-      "무료 계정은 덱을 {{limit}}개까지 동기화합니다. Pro로 업그레이드하면 {{premiumLimit}}개까지 가능합니다. 또는 덱 하나를 이 기기로 옮겨 슬롯을 확보하세요.",
+      "무료 계정은 덱 {{limit}}개를 동기화합니다. Pro는 최대 {{premiumLimit}}개까지 동기화합니다.",
     upgrade: "Pro로 업그레이드",
     moveADeck: "덱을 이 기기로 옮기기",
     notNow: "나중에",
@@ -846,7 +845,7 @@ export default {
     clearSearch: "검색 및 필터 지우기",
     allFormats: "모든 포맷",
     search: "덱 검색",
-    onDevice: "이 기기",
+    onDeviceUnsynced_other: "이 기기에 있는 덱 {{count}}개가 계정에 없습니다",
     inAccountLabel: "{{name}}, 내 계정",
     guestEmpty: "이 기기에 덱을 저장하세요. 계정은 필요하지 않습니다.",
     dismissFilters: "필터 닫기",

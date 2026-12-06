@@ -97,6 +97,7 @@ let mockTotals:
     }[]
   | Error
   | undefined = []
+const mockConnection = { value: { isWebSocketConnected: true } }
 jest.mock("convex/react", () => ({
   useConvex: () => mockConvexClient,
   useQuery: (reference: unknown, args?: unknown) => {
@@ -111,6 +112,7 @@ jest.mock("convex/react", () => ({
     return mockListMine.value
   },
   useMutation: () => mockSetFavorite,
+  useConvexConnectionState: () => mockConnection.value,
 }))
 
 jest.mock("../../convex/_generated/api", () => ({
@@ -838,15 +840,66 @@ describe("DecksScreen", () => {
     expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ deckId: commanderDeck._id }))
   })
 
-  test("offers Sync for decks only on this device above the one list", () => {
+  test("offers Sync for decks only on this device under the count line", () => {
     for (let index = 0; index < 3; index++)
       saveGuestDeck({ name: `Local ${index}`, format: "commander", game: "mtg", cards: [] })
+    jest.spyOn(deckSync, "isDeckSyncEnabled").mockReturnValue(true)
+    jest.spyOn(deckSync, "useDeckSync").mockReturnValue({
+      decks: [],
+      metadata: [],
+      loading: false,
+      retry: jest.fn(),
+    })
     const view = renderShelf({
       access: { ready: true, loading: false, signedIn: true, ownerId: "owner", request: jest.fn() },
     })
-    const header = within(view.getByTestId("local-deck-sync-header"))
-    expect(header.getByText("On this device")).toBeTruthy()
-    expect(header.getByTestId("local-deck-sync-choose")).toBeTruthy()
+    expect(view.getByTestId("local-deck-sync-footer")).toBeTruthy()
+    expect(view.getByTestId("local-deck-sync-choose")).toBeTruthy()
+  })
+
+  test("waits for account membership to load before offering sync", () => {
+    saveGuestDeck({ name: "Local", format: "commander", game: "mtg", cards: [] })
+    jest.spyOn(deckSync, "isDeckSyncEnabled").mockReturnValue(true)
+    jest.spyOn(deckSync, "useDeckSync").mockReturnValue({
+      decks: [],
+      metadata: [],
+      loading: true,
+      retry: jest.fn(),
+    })
+    const view = renderShelf({
+      access: { ready: true, loading: false, signedIn: true, ownerId: "owner", request: jest.fn() },
+    })
+    expect(view.queryByTestId("local-deck-sync-footer")).toBeNull()
+  })
+
+  test("marks a device deck's glyph as a sync button and keeps account glyphs inert", () => {
+    saveGuestDeck({ name: "Local", format: "commander", game: "mtg", cards: [] })
+    const view = renderShelf({
+      access: { ready: true, loading: false, signedIn: true, ownerId: "owner", request: jest.fn() },
+    })
+    expect(view.getByLabelText("Sync Local to your account")).toBeTruthy()
+  })
+
+  test("offers no glyph sync while offline", () => {
+    saveGuestDeck({ name: "Local", format: "commander", game: "mtg", cards: [] })
+    mockConnection.value = { isWebSocketConnected: false }
+    const view = renderShelf({
+      access: { ready: true, loading: false, signedIn: true, ownerId: "owner", request: jest.fn() },
+    })
+    expect(view.queryByLabelText("Sync Local to your account")).toBeNull()
+    expect(view.getByLabelText("Local, on this device")).toBeTruthy()
+  })
+
+  test("keeps a moved deck's glyph as status only", () => {
+    saveGuestDeck(
+      { name: "Kept", format: "commander", game: "mtg", cards: [] },
+      { movedFromAccount: true },
+    )
+    const view = renderShelf({
+      access: { ready: true, loading: false, signedIn: true, ownerId: "owner", request: jest.fn() },
+    })
+    expect(view.queryByLabelText("Sync Kept to your account")).toBeNull()
+    expect(view.getByLabelText("Kept, on this device")).toBeTruthy()
   })
 
   describe("deck colors", () => {

@@ -19,6 +19,7 @@ export default {
   stats: {
     title: "Statistiques du deck",
     compare: "Comparer",
+    syncDeckLabel: "Synchroniser {{name}} avec votre compte",
     smallSample: "Moins de {{count}} résultats, c’est un petit échantillon.",
     emptyHint: "Jouez une partie avec ce deck ou ajoutez un résultat de match sur sa page.",
     ofGames: "sur {{count}}",
@@ -221,16 +222,14 @@ export default {
     addAsNewConfirm: "Ajouter le nouveau deck",
     otherAccount:
       "Ce deck provient d’un autre compte. Ajouter un nouveau deck avec des statistiques vides ? Vous le verrez en double : synchronisé et sur cet appareil.",
-    failed: "Impossible de synchroniser ce deck. Il reste enregistré sur cet appareil.",
-    limit_reached:
-      "Vous avez atteint la limite de decks synchronisés. Le deck reste enregistré sur cet appareil.",
+    failed: "Échec de la synchronisation. Le deck reste sur cet appareil.",
+    limit_reached: "Aucun emplacement de deck libre. Le deck reste sur cet appareil.",
     version_limit:
-      "Ce deck compte plus de versions que votre compte n’en conserve. Supprimez-en sur cet appareil pour synchroniser.",
+      "Plus de versions que votre compte n’en conserve. Supprimez-en pour synchroniser.",
     versionLimit:
       "Ce deck compte {{versions}} versions. Les comptes gratuits en conservent {{limit}}. Supprimez-en {{remove}} pour synchroniser.",
-    conflict: "Ce deck a été modifié sur un autre appareil. Il reste enregistré sur cet appareil.",
-    kept_newer_edits:
-      "Ce deck contient des modifications plus récentes. Il reste enregistré sur cet appareil.",
+    conflict: "Ce deck a été modifié sur un autre appareil. Il reste sur cet appareil.",
+    kept_newer_edits: "Ce deck a des modifications plus récentes. Il reste sur cet appareil.",
   },
   cardDetails: {
     offline: "Vous êtes hors ligne. Affichage des infos de carte enregistrées.",
@@ -765,11 +764,11 @@ export default {
     moveFailed: "Impossible de déplacer ce deck vers cet appareil.",
     moveConflict:
       "Ce deck a été modifié sur un autre appareil, il reste donc synchronisé. Réessayez.",
-    title: "Limite de decks synchronisés atteinte",
+    title: "Decks synchronisés complets",
     proBody:
-      "Les comptes Pro synchronisent {{limit}} decks. Déplacez un deck vers cet appareil pour libérer un emplacement.",
+      "Pro synchronise jusqu’à {{limit}} decks. Déplacez-en un sur cet appareil pour libérer un emplacement.",
     freeBody:
-      "Les comptes gratuits synchronisent {{limit}} decks. Passez à Pro pour {{premiumLimit}}, ou déplacez un deck vers cet appareil pour libérer un emplacement.",
+      "Les comptes gratuits synchronisent {{limit}} decks. Pro en synchronise jusqu’à {{premiumLimit}}.",
     upgrade: "Passer à Pro",
     moveADeck: "Déplacer un deck vers cet appareil",
     notNow: "Plus tard",
@@ -940,7 +939,9 @@ export default {
     clearSearch: "Effacer la recherche et les filtres",
     allFormats: "Tous les formats",
     search: "Rechercher des decks",
-    onDevice: "Sur cet appareil",
+    onDeviceUnsynced_one: "{{count}} deck sur cet appareil n’est pas dans votre compte",
+    onDeviceUnsynced_many: "{{count}} de decks sur cet appareil ne sont pas dans votre compte",
+    onDeviceUnsynced_other: "{{count}} decks sur cet appareil ne sont pas dans votre compte",
     inAccountLabel: "{{name}}, dans votre compte",
     guestEmpty: "Enregistrez un deck sur cet appareil. Aucun compte nécessaire.",
     dismissFilters: "Fermer les filtres",

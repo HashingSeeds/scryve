@@ -19,6 +19,7 @@ export default {
   stats: {
     title: "Estadísticas del mazo",
     compare: "Comparar",
+    syncDeckLabel: "Sincronizar {{name}} con tu cuenta",
     smallSample: "Menos de {{count}} resultados es una muestra pequeña.",
     emptyHint: "Juega una partida con este mazo o añade el resultado de un encuentro en su página.",
     ofGames: "de {{count}}",
@@ -216,16 +217,13 @@ export default {
     addAsNewConfirm: "Añadir mazo nuevo",
     otherAccount:
       "Este mazo venía de otra cuenta. ¿Añadir un mazo nuevo con estadísticas vacías? Lo verás dos veces: sincronizado y en este dispositivo.",
-    failed: "No se pudo sincronizar este mazo. Sigue guardado en este dispositivo.",
-    limit_reached:
-      "Tus mazos sincronizados están al límite. El mazo sigue guardado en este dispositivo.",
-    version_limit:
-      "Este mazo tiene más versiones de las que conserva tu cuenta. Elimina algunas en este dispositivo para sincronizar.",
+    failed: "Falló la sincronización. El mazo se queda en este dispositivo.",
+    limit_reached: "Sin espacios libres para mazos. El mazo se queda en este dispositivo.",
+    version_limit: "Más versiones de las que guarda tu cuenta. Elimina algunas para sincronizar.",
     versionLimit:
       "Versiones de este mazo: {{versions}}. Las cuentas gratuitas conservan hasta: {{limit}}. Para sincronizar, elimina: {{remove}}.",
-    conflict: "Este mazo cambió en otro dispositivo. Sigue guardado en este dispositivo.",
-    kept_newer_edits:
-      "Este mazo tiene ediciones más recientes. Sigue guardado en este dispositivo.",
+    conflict: "Este mazo cambió en otro dispositivo. Se queda en este dispositivo.",
+    kept_newer_edits: "Este mazo tiene cambios más recientes. Se queda en este dispositivo.",
   },
   cardDetails: {
     offline: "Sin conexión. Se muestra la información guardada de la carta.",
@@ -759,11 +757,11 @@ export default {
     moveFailed: "No se pudo mover este mazo a este dispositivo.",
     moveConflict:
       "Este mazo cambió en otro dispositivo, así que sigue sincronizado. Inténtalo de nuevo.",
-    title: "Límite de mazos sincronizados alcanzado",
+    title: "Mazos sincronizados llenos",
     proBody:
-      "Las cuentas Pro sincronizan {{limit}} mazos. Mueve un mazo a este dispositivo para liberar un espacio.",
+      "Pro sincroniza mazos (hasta {{limit}}). Mueve uno a este dispositivo para liberar un espacio.",
     freeBody:
-      "Las cuentas gratuitas sincronizan {{limit}} mazos. Pásate a Pro para tener {{premiumLimit}}, o mueve un mazo a este dispositivo para liberar un espacio.",
+      "Límite de mazos en cuentas gratuitas: {{limit}}. Pro sincroniza hasta {{premiumLimit}}.",
     upgrade: "Pásate a Pro",
     moveADeck: "Mover un mazo a este dispositivo",
     notNow: "Ahora no",
@@ -933,7 +931,9 @@ export default {
     clearSearch: "Borrar búsqueda y filtros",
     allFormats: "Todos los formatos",
     search: "Buscar mazos",
-    onDevice: "En este dispositivo",
+    onDeviceUnsynced_one: "{{count}} mazo en este dispositivo no está en tu cuenta",
+    onDeviceUnsynced_many: "{{count}} de mazos en este dispositivo no están en tu cuenta",
+    onDeviceUnsynced_other: "{{count}} mazos en este dispositivo no están en tu cuenta",
     inAccountLabel: "{{name}}, en tu cuenta",
     guestEmpty: "Guarda un mazo en este dispositivo. No necesitas cuenta.",
     dismissFilters: "Cerrar filtros",

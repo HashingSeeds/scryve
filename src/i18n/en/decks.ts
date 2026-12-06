@@ -19,6 +19,8 @@ const decks = {
   stats: {
     title: "Deck stats",
     compare: "Compare",
+    // Accessibility label for the on-device glyph tap that copies a device deck into the account.
+    syncDeckLabel: "Sync {{name}} to your account",
     // hi: “{{count}} से कम नतीजों का सैंपल छोटा होता है।”
     smallSample: "Under {{count}} results is a small sample.",
     emptyHint: "Play a game with this deck, or add a match result on its page.",
@@ -223,15 +225,13 @@ const decks = {
     // A deck moved out of another account stays on this device when the player adds a separate copy.
     otherAccount:
       "This deck came from another account. Add a new deck with empty stats? You'll see it twice: synced and on this device.",
-    failed: "Could not sync this deck. It is still saved on this device.",
-    // fr: "Vous avez atteint la limite de decks synchronisés. Le deck reste enregistré sur cet appareil."
-    limit_reached: "Your synced decks are full. The deck is still saved on this device.",
-    version_limit:
-      "This deck has more versions than your account keeps. Delete some on this device to sync.",
+    failed: "Sync failed. The deck stays on this device.",
+    limit_reached: "No free deck slots. The deck stays on this device.",
+    version_limit: "More versions than your account keeps. Delete some to sync.",
     versionLimit:
       "This deck has {{versions}} versions. Free accounts keep {{limit}}. Delete {{remove}} to sync.",
-    conflict: "This deck changed on another device. It is still saved on this device.",
-    kept_newer_edits: "This deck has newer edits. It is still saved on this device.",
+    conflict: "This deck changed on another device. It stays on this device.",
+    kept_newer_edits: "This deck has newer edits. It stays on this device.",
   },
   cardDetails: {
     offline: "You're offline. Showing saved card info.",
@@ -968,11 +968,9 @@ const decks = {
     moveFailed: "Could not move this deck to this device.",
     // ja: The move did not happen and the deck stays synced: 別のデバイスで変更されたため、このデッキは同期されたままです。 Never まだ同期されています, which reads as syncing in progress.
     moveConflict: "This deck changed on another device, so it is still synced. Try again.",
-    title: "Synced deck limit reached",
-    proBody: "Pro accounts sync {{limit}} decks. Move a deck to this device to make room.",
-    // ko: '무료 계정은 덱을 {{limit}}개까지 동기화합니다. Pro로 업그레이드하면 {{premiumLimit}}개까지 가능합니다. 또는 덱 하나를 이 기기로 옮겨 슬롯을 확보하세요.'
-    freeBody:
-      "Free accounts sync {{limit}} decks. Get Pro for {{premiumLimit}}, or move a deck to this device to make room.",
+    title: "Synced decks are full",
+    proBody: "Pro syncs up to {{limit}} decks. Move one to this device to free a slot.",
+    freeBody: "Free accounts sync {{limit}} decks. Pro syncs up to {{premiumLimit}}.",
     // es: Use "Pásate a Pro", not "Mejorar a Pro".
     upgrade: "Upgrade to Pro",
     moveADeck: "Move a deck to this device",
@@ -1197,7 +1195,9 @@ const decks = {
     clearSearch: "Clear search and filters",
     allFormats: "All formats",
     search: "Search decks",
-    onDevice: "On this device",
+    // Decks saved on this device that were never added to the player's account.
+    onDeviceUnsynced_one: "{{count}} deck on this device isn't in your account",
+    onDeviceUnsynced_other: "{{count}} decks on this device aren't in your account",
     inAccountLabel: "{{name}}, in your account",
     guestEmpty: "Save a deck on this device. No account needed.",
     dismissFilters: "Dismiss filters",

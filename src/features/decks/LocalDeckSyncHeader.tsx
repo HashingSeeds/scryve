@@ -8,6 +8,7 @@ import { CheckboxRow } from "@/components/CheckboxRow"
 import { DialogCard } from "@/components/DialogCard"
 import { $sheetScroll, $sheetScrollContent } from "@/components/sheetStyles"
 import { Text } from "@/components/Text"
+import { TextAction } from "@/components/TextAction"
 import type { CloudAccess } from "@/features/auth/CloudScreen"
 import { useRevenueCat } from "@/features/billing/RevenueCatContext"
 import { translate } from "@/i18n/translate"
@@ -21,35 +22,46 @@ import { useLocalDeckSync } from "./localDeckSync"
 import { api } from "../../../convex/_generated/api"
 import { MAX_PREMIUM_DECKS } from "../../../convex/lib/policy"
 
-function useUnsyncedDecks(excludedLocalIds?: ReadonlySet<string>) {
+export function useUnsyncedDecks(serverKeys?: ReadonlySet<string>) {
   return useGuestDecks().filter(
-    (local) => !local.movedFromAccount && !excludedLocalIds?.has(local.localId),
+    (local) => !local.movedFromAccount && !serverKeys?.has(local.deckKey ?? local.localId),
   )
 }
 
-export function LocalDeckSyncHeader({
+export function DeckSyncFooter({
   access,
-  excludedLocalIds,
+  serverKeys,
 }: {
   access?: CloudAccess
-  excludedLocalIds?: ReadonlySet<string>
+  serverKeys?: ReadonlySet<string>
 }) {
   const { themed } = useAppTheme()
   const ownerId = access?.ownerId
-  const localDecks = useUnsyncedDecks(excludedLocalIds)
+  const localDecks = useUnsyncedDecks(serverKeys)
   const capacity = useQuery(api.decks.capacity, access?.ready && ownerId ? {} : "skip")
   const [picking, setPicking] = useState(false)
   const [makingRoom, setMakingRoom] = useState(false)
   const free = capacity ? capacity.limit - capacity.used : 0
-  if (!ownerId || !capacity || !localDecks.length) return null
+  if (!ownerId) return null
   return (
-    <View testID="local-deck-sync-header" style={themed($row)}>
-      <Text size="xs" tx="decks:shelf.onDevice" style={$flex1} />
-      <Button
-        testID="local-deck-sync-choose"
-        tx="decks:localSync.sync"
-        onPress={() => (free > 0 ? setPicking(true) : setMakingRoom(true))}
-      />
+    <View testID="local-deck-sync-footer">
+      {localDecks.length ? (
+        <View style={themed($row)}>
+          <Text
+            size="sm"
+            tone="dim"
+            tx="decks:shelf.onDeviceUnsynced"
+            txOptions={{ count: localDecks.length }}
+            style={$flex1}
+          />
+          <TextAction
+            testID="local-deck-sync-choose"
+            tx="decks:localSync.sync"
+            disabled={!capacity}
+            onPress={() => (free > 0 ? setPicking(true) : setMakingRoom(true))}
+          />
+        </View>
+      ) : null}
       {makingRoom ? (
         <DeckLimitDialog
           access={access}
@@ -63,9 +75,9 @@ export function LocalDeckSyncHeader({
       {picking && free > 0 ? (
         <LocalDeckSyncPicker
           ownerId={ownerId}
-          excludedLocalIds={excludedLocalIds}
+          serverKeys={serverKeys}
           free={free}
-          premium={capacity.premium}
+          premium={capacity?.premium ?? false}
           onClose={() => setPicking(false)}
         />
       ) : null}
@@ -73,15 +85,15 @@ export function LocalDeckSyncHeader({
   )
 }
 
-function LocalDeckSyncPicker({
+export function LocalDeckSyncPicker({
   ownerId,
-  excludedLocalIds,
+  serverKeys,
   free,
   premium,
   onClose,
 }: {
   ownerId: string
-  excludedLocalIds?: ReadonlySet<string>
+  serverKeys?: ReadonlySet<string>
   free: number
   premium: boolean
   onClose: () => void
@@ -89,7 +101,7 @@ function LocalDeckSyncPicker({
   const { themed } = useAppTheme()
   const billing = useRevenueCat()
   const { sync } = useLocalDeckSync(ownerId)
-  const localDecks = useUnsyncedDecks(excludedLocalIds)
+  const localDecks = useUnsyncedDecks(serverKeys)
   const [selected, setSelected] = useState<string[]>([])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()

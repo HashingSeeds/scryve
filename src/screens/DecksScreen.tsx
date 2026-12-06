@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react"
 import type { TextStyle, ViewStyle } from "react-native"
-import { FlatList, ScrollView, TouchableOpacity, View } from "react-native"
-import { useMutation, useQuery } from "convex/react"
+import { ActivityIndicator, FlatList, ScrollView, TouchableOpacity, View } from "react-native"
+import { useConvexConnectionState, useMutation, useQuery } from "convex/react"
 import type { FunctionReturnType } from "convex/server"
 import Svg, { Path } from "react-native-svg"
 
@@ -36,8 +36,15 @@ import { isDeckSyncEnabled, useDeckSync, type MineDeck } from "@/features/decks/
 import { useDeckMetadataWrites } from "@/features/decks/decksSyncWrites"
 import { allRecord, keyStatsRecord, type DeckStatsRecord } from "@/features/decks/deckStatLines"
 import { guestDeckLocalId, guestDeckRouteId, useGuestDecks } from "@/features/decks/guestDeck"
-import { useLocalDeckLeftovers } from "@/features/decks/localDeckSync"
-import { LocalDeckSyncHeader } from "@/features/decks/LocalDeckSyncHeader"
+import { LocalDeckAccountDialog } from "@/features/decks/LocalDeckAccountDialog"
+import {
+  useLocalDeckLeftovers,
+  useLocalDeckSync,
+  useLocalDeckSyncing,
+  versionLimitMessage,
+  type LocalDeckSyncResult,
+} from "@/features/decks/localDeckSync"
+import { DeckSyncFooter, useUnsyncedDecks } from "@/features/decks/LocalDeckSyncHeader"
 import { useRecentDecks } from "@/features/decks/recentDecks"
 import { formatName, gameName } from "@/features/game/playSystems"
 import { isSystemVisible } from "@/features/game/systemVisibility"
@@ -46,6 +53,7 @@ import { joinParts } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
 import type { Theme, ThemedStyle } from "@/theme/types"
+import { convexErrorMessage } from "@/utils/convexError"
 import { decorativeSvgProps } from "@/utils/decorativeSvgProps"
 
 import { api } from "../../convex/_generated/api"
@@ -130,6 +138,7 @@ function DeckRow({
   showGame,
   needsReview,
   favoriteSlot,
+  onSync,
   onPress,
   onToggleFavorite,
 }: {
@@ -138,12 +147,15 @@ function DeckRow({
   needsReview?: boolean
   /** why: device decks can't be favorites, but in a list with account decks their lane icon still lines up. */
   favoriteSlot?: boolean
+  onSync?: () => void
   onPress: (reviewChanges?: boolean) => void
   onToggleFavorite?: () => void
 }) {
   const { theme, themed } = useAppTheme()
   const game = deck.game ?? DEFAULT_DECK_GAME
-  const local = guestDeckLocalId(String(deck._id)) !== undefined
+  const localId = guestDeckLocalId(String(deck._id))
+  const local = localId !== undefined
+  const syncing = useLocalDeckSyncing(localId ?? "")
   const favorite = deck.favoritedAt !== undefined
   const allResults = deck.keyRecord ?? deck.record
   const rate = tracksResults(game) && allResults ? honestRate(allRecord(allResults)) : undefined
@@ -207,9 +219,21 @@ function DeckRow({
           ) : null}
         </View>
         <View testID={`deck-home-lane-${deck._id}`} style={$homeLane}>
-          <DeckHomeGlyph home={local ? "device" : "account"} />
+          {onSync ? null : <DeckHomeGlyph home={local ? "device" : "account"} />}
         </View>
       </TouchableOpacity>
+      {onSync ? (
+        <TouchableOpacity
+          accessibilityRole="button"
+          accessibilityLabel={translate("decks:stats.syncDeckLabel", { name: deck.name })}
+          hitSlop={8}
+          disabled={syncing}
+          onPress={onSync}
+          style={$homeLane}
+        >
+          {syncing ? <ActivityIndicator size="small" /> : <DeckHomeGlyph home="device" />}
+        </TouchableOpacity>
+      ) : null}
       {needsReview ? (
         <TouchableOpacity
           testID={`deck-needs-review-${deck._id}`}
@@ -386,6 +410,20 @@ function DeckShelf({
   const onlineMine = useQuery(api.decks.listMine, access && !access.ready ? "skip" : {})
   const synced = useDeckSync(syncEnabled, access?.ownerId, access?.ready ?? false, onlineMine)
   const leftovers = useLocalDeckLeftovers(synced, access?.ownerId, access?.ready ?? false)
+  const serverKeys = useMemo(
+    () =>
+      new Set(
+        synced.metadata
+          .filter((deck) => !deck.deleted)
+          .flatMap((deck) => (deck.deckKey === undefined ? [] : [deck.deckKey])),
+      ),
+    [synced.metadata],
+  )
+  const pendingDecks = useUnsyncedDecks(serverKeys)
+  const pendingIds = useMemo(
+    () => new Set(pendingDecks.map((deck) => deck.localId)),
+    [pendingDecks],
+  )
   const deviceRows = localRows.filter(
     (row) => !leftovers.localIds.has(guestDeckLocalId(String(row._id)) ?? ""),
   )
@@ -413,6 +451,37 @@ function DeckShelf({
     : onlineMine
   const setFavorite = useMutation(api.decks.setFavorite)
   const [favoriteError, setFavoriteError] = useState<string>()
+  const { sync: syncLocalDeck } = useLocalDeckSync(access?.ownerId)
+  // why: offline sync queues the mutation and freezes the deck's editing until reconnection.
+  const offline = useConvexConnectionState()?.isWebSocketConnected === false
+  const [syncError, setSyncError] = useState<string>()
+  const [otherAccount, setOtherAccount] =
+    useState<Extract<LocalDeckSyncResult, { status: "other_account" }>>()
+  const canSyncRows = Boolean(access?.ready && access.ownerId) && !offline && !pickableIds
+  // why: a stale "full" error is noise once there is nothing left to sync.
+  useEffect(() => {
+    if (pendingDecks.length === 0) setSyncError(undefined)
+  }, [pendingDecks.length])
+  async function syncFromShelf(deck: ShelfDeck) {
+    const localId = guestDeckLocalId(String(deck._id))
+    if (!localId) return
+    setSyncError(undefined)
+    try {
+      const result = await syncLocalDeck(localId)
+      if (result.status === "synced") return
+      if (result.status === "other_account") {
+        setOtherAccount(result)
+        return
+      }
+      setSyncError(
+        result.status === "version_limit"
+          ? versionLimitMessage(result)
+          : translate(`decks:localSync.${result.status}`),
+      )
+    } catch (cause) {
+      setSyncError(convexErrorMessage(cause, translate("decks:localSync.failed")))
+    }
+  }
   const collectionDecks = useMemo(() => {
     const decks = mine?.decks ?? []
     if (collection === "favorites")
@@ -480,81 +549,96 @@ function DeckShelf({
     )
 
   return (
-    <FlatList
-      testID="decks-list"
-      data={rows}
-      extraData={failedDeckIds}
-      keyExtractor={(row) => String(row.deck._id)}
-      contentContainerStyle={themed($listContent)}
-      showsVerticalScrollIndicator={false}
-      keyboardShouldPersistTaps="handled"
-      keyboardDismissMode="on-drag"
-      ListFooterComponent={
-        <View style={themed($shelfFooter)}>
-          <DeckCount access={access} detailed />
-        </View>
-      }
-      ListHeaderComponent={
-        <View>
-          {leftovers.error ? (
-            <View>
-              <Text tx="decks:localSync.failed" />
-              <Button tx="common:retry" onPress={leftovers.retry} />
-            </View>
+    <View style={$flex1}>
+      <FlatList
+        testID="decks-list"
+        data={rows}
+        extraData={failedDeckIds}
+        keyExtractor={(row) => String(row.deck._id)}
+        contentContainerStyle={themed($listContent)}
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+        ListFooterComponent={
+          <View style={themed($shelfFooter)}>
+            <DeckCount access={access} detailed />
+          </View>
+        }
+        ListHeaderComponent={
+          <View>
+            {leftovers.error ? (
+              <View>
+                <Text tx="decks:localSync.failed" />
+                <Button tx="common:retry" onPress={leftovers.retry} />
+              </View>
+            ) : null}
+            {favoriteError ? (
+              <Text size="xs" style={themed($errorText)} text={favoriteError} />
+            ) : null}
+            {writes.capacityBlocked && writes.failures[0] && !pickableIds ? (
+              <View>
+                <Text tx="decks:saveStatus.paused" />
+                <Button
+                  tx="decks:shelf.reviewSavedEdit"
+                  onPress={() => {
+                    const { deckId, name, game, format } = writes.failures[0].action
+                    onSelect({ deckId, name, game, format, reviewChanges: true })
+                  }}
+                />
+              </View>
+            ) : null}
+            {emptyShelf}
+          </View>
+        }
+        renderItem={({ item: row }) =>
+          row.home === "device" ? (
+            <DeckRow
+              deck={row.deck}
+              showGame={system === ALL_SYSTEMS}
+              favoriteSlot
+              onSync={
+                canSyncRows && pendingIds.has(guestDeckLocalId(String(row.deck._id)) ?? "")
+                  ? () => void syncFromShelf(row.deck)
+                  : undefined
+              }
+              onPress={() => selectLocalDeck(row.deck, onSelect)}
+            />
+          ) : (
+            <DeckRow
+              deck={row.deck}
+              showGame={system === ALL_SYSTEMS}
+              needsReview={failedDeckIds.has(String(row.deck._id))}
+              onToggleFavorite={() => void toggleFavorite(row.deck)}
+              onPress={(reviewChanges) => {
+                onSelect({
+                  ...(reviewChanges ? { reviewChanges } : {}),
+                  deckId: row.deck._id,
+                  name: row.deck.name,
+                  game: row.deck.game ?? DEFAULT_DECK_GAME,
+                  format: row.deck.format,
+                  cardQuantity: row.deck.cardQuantity,
+                })
+              }}
+            />
+          )
+        }
+      />
+      {!pickableIds && !synced.loading && (pendingDecks.length > 0 || otherAccount || syncError) ? (
+        <View style={themed($syncOverlay)}>
+          <DeckSyncFooter key={access?.ownerId} access={access} serverKeys={serverKeys} />
+          {syncError ? (
+            <Text accessibilityRole="alert" size="sm" style={themed($errorText)} text={syncError} />
           ) : null}
-          {favoriteError ? (
-            <Text size="xs" style={themed($errorText)} text={favoriteError} />
-          ) : null}
-          {writes.capacityBlocked && writes.failures[0] && !pickableIds ? (
-            <View>
-              <Text tx="decks:saveStatus.paused" />
-              <Button
-                tx="decks:shelf.reviewSavedEdit"
-                onPress={() => {
-                  const { deckId, name, game, format } = writes.failures[0].action
-                  onSelect({ deckId, name, game, format, reviewChanges: true })
-                }}
-              />
-            </View>
-          ) : null}
-          {deviceRows.length && !pickableIds ? (
-            <LocalDeckSyncHeader
-              key={access?.ownerId}
-              access={access}
-              excludedLocalIds={leftovers.localIds}
+          {otherAccount ? (
+            <LocalDeckAccountDialog
+              result={otherAccount}
+              onClose={() => setOtherAccount(undefined)}
+              onSynced={() => setOtherAccount(undefined)}
             />
           ) : null}
-          {emptyShelf}
         </View>
-      }
-      renderItem={({ item: row }) =>
-        row.home === "device" ? (
-          <DeckRow
-            deck={row.deck}
-            showGame={system === ALL_SYSTEMS}
-            favoriteSlot
-            onPress={() => selectLocalDeck(row.deck, onSelect)}
-          />
-        ) : (
-          <DeckRow
-            deck={row.deck}
-            showGame={system === ALL_SYSTEMS}
-            needsReview={failedDeckIds.has(String(row.deck._id))}
-            onToggleFavorite={() => void toggleFavorite(row.deck)}
-            onPress={(reviewChanges) => {
-              onSelect({
-                ...(reviewChanges ? { reviewChanges } : {}),
-                deckId: row.deck._id,
-                name: row.deck.name,
-                game: row.deck.game ?? DEFAULT_DECK_GAME,
-                format: row.deck.format,
-                cardQuantity: row.deck.cardQuantity,
-              })
-            }}
-          />
-        )
-      }
-    />
+      ) : null}
+    </View>
   )
 }
 
@@ -926,6 +1010,18 @@ const $listContent: ThemedStyle<ViewStyle> = ({ spacing }) => ({
 const $shelfFooter: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   paddingTop: spacing.md,
   alignItems: "flex-start",
+})
+const $syncOverlay: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
+  position: "absolute",
+  bottom: 0,
+  start: 0,
+  end: 0,
+  backgroundColor: colors.surface,
+  borderTopWidth: 1,
+  borderTopColor: colors.separator,
+  paddingHorizontal: spacing.md,
+  paddingTop: spacing.xs,
+  paddingBottom: spacing.sm,
 })
 const $row: ThemedStyle<ViewStyle> = ({ colors }) => ({
   minHeight: 72,
