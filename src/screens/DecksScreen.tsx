@@ -515,7 +515,7 @@ function DeckShelf({
     access?.ready && needsVersionEntitlement ? {} : "skip",
   )
   const versionPremium = entitlements === undefined ? undefined : entitlements.deckVersions === true
-  const capacity = onlineMine ? { canCreate: onlineMine.capacity.canCreate } : undefined
+  const capacity = onlineMine?.capacity ? { canCreate: onlineMine.capacity.canCreate } : undefined
   const setFavorite = useMutation(api.decks.setFavorite)
   const [favoriteError, setFavoriteError] = useState<string>()
   const shelfSync = useLocalDeckSyncAction({ access })
