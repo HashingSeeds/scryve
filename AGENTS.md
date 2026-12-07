@@ -44,6 +44,10 @@ We need to be on the same page with terminology. When communicating, use this la
 - **ruleset** means the underlying rules configuration.
 - **rule** means a specific piece of governance on how the game is played in a system or format.
 
+## Shared rules seam (`convex/lib/`)
+
+Boards, nearby hosts, and Convex mutations share pure game rules through a declared subset of `convex/lib/`, listed in `convex/lib/sharedRulesSeam.json`. Production code under `src/` may deep-import only those paths, not server-only modules such as `billingRateLimits.ts` or `actionCapabilities.ts`. Modules in the seam must not pick up runtime imports of `convex/server`, `convex/react`, or `convex/_generated/api` or `server` (`pnpm deps:check` / dependency-cruiser). Type-only imports from `convex/_generated/dataModel` are fine. `notifications.ts` is outside the pure seam but still listed for the constants `src/` reads.
+
 ## Ways to hurt yourself
 On Linux, an iOS `agent-device` failure does not mean mobile verification is unavailable. Check Android targets with `agent-device devices --platform android` and use an Android emulator when authorized. Check existing QA emulator profiles for the installed development app before concluding it is missing. Respect emulator sessions owned by other worktrees.
 

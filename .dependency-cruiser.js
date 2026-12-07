@@ -1,4 +1,24 @@
 const metroConfig = require("./metro.config.js")
+const {
+  srcAllowedConvexLibImports,
+  sharedRulesSeamExcludeFromPureSeam,
+} = require("./convex/lib/sharedRulesSeam.json")
+
+const CONVEX_SERVER_RUNTIME =
+  "(^convex/server$|^convex/react$|^convex/_generated/(api|server)(/|\\.|$))"
+
+const convexLibPathRegex = (suffixes) => {
+  const paths = suffixes.map((segment) => segment.replace(/\//g, "\\/")).join("|")
+  return `^convex/lib/(${paths})(/index)?\\.tsx?$`
+}
+
+const pureSharedRulesSeam = srcAllowedConvexLibImports.filter(
+  (module) => !sharedRulesSeamExcludeFromPureSeam.includes(module),
+)
+
+const srcProductionPathNot = "\\.(spec|test)\\.(js|mjs|cjs|ts|tsx)$"
+const srcAllowedConvexLib = convexLibPathRegex(srcAllowedConvexLibImports)
+const sharedRulesSeamPath = convexLibPathRegex(pureSharedRulesSeam)
 
 const platforms = ["ios", "android", "web", "native"]
 const extensions = [
@@ -42,6 +62,7 @@ module.exports = {
           "src/app/\\+native-intent\\.tsx$", // Expo Router native-intent entry point
           "src/i18n/en/storefront\\.ts$", // Store and paywall copy, read only by scripts/i18n.cjs and scripts/store.cjs
           "src/i18n/en/permissions\\.ts$", // iOS permission reasons, read only by app.config.ts and scripts/i18n.cjs
+          "convex/lib/sharedRulesSeam\\.json$", // Seam manifest read by .dependency-cruiser.js
         ],
       },
       to: {},
@@ -178,6 +199,37 @@ module.exports = {
         path: "^src/app/.+\\.(spec|test)\\.(js|mjs|cjs|ts|tsx)$",
       },
       to: {},
+    },
+    {
+      name: "src-shared-rules-seam-imports-only",
+      severity: "error",
+      comment:
+        "src/ may deep-import only the declared shared-rules seam under convex/lib/ (see " +
+        "convex/lib/sharedRulesSeam.json). Server-only helpers such as billingRateLimits stay " +
+        "on the Convex side.",
+      from: {
+        path: "^src",
+        pathNot: srcProductionPathNot,
+      },
+      to: {
+        path: "^convex/lib/",
+        pathNot: srcAllowedConvexLib,
+      },
+    },
+    {
+      name: "shared-rules-seam-no-server-runtime",
+      severity: "error",
+      comment:
+        "Modules in the shared rules seam must not take runtime dependencies on Convex server " +
+        "APIs. Type-only imports from convex/_generated/dataModel and type-only convex/server " +
+        "imports are fine (dependency-cruiser: dependencyTypesNot: type-only).",
+      from: {
+        path: sharedRulesSeamPath,
+      },
+      to: {
+        path: CONVEX_SERVER_RUNTIME,
+        dependencyTypesNot: ["type-only"],
+      },
     },
   ],
   options: {
