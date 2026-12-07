@@ -79,7 +79,7 @@ import {
 import { useConnectedGame, type ConnectedGameRuntime } from "@/features/connected/useConnectedGame"
 import { useConvexOnline } from "@/features/connected/useConvexOnline"
 import { isSharedDeckKey } from "@/features/decks/sharedDecks"
-import { CLAIM_CHIP, type DiceSeatChip, type TurnChipState } from "@/features/game/dice"
+import type { DiceSeatChip } from "@/features/game/dice"
 import { asPlayerId, matchContextLabel } from "@/features/game/domain"
 import { GameBoard, useBoardChrome } from "@/features/game/GameBoard"
 import type { BoardSize } from "@/features/game/GameBoardStage"
@@ -109,8 +109,8 @@ import {
   teamValueLabel,
 } from "@/features/game/teams"
 import { TurnDialog, useChessMinutes, useTurnsEnabled } from "@/features/game/TurnDialog"
-import { PASS_UNDO_MS } from "@/features/game/turnTab"
 import type { CommanderSlot, GamePlayer, PlayerId } from "@/features/game/types"
+import { useBoardTurn } from "@/features/game/useBoardTurn"
 import { usePhoneHint } from "@/features/game/usePhoneHint"
 import { useConnectedPregame, type PregameActions } from "@/features/game/usePregame"
 import { modeChipBeside } from "@/features/modes/modeChipBeside"
@@ -137,7 +137,7 @@ import { shownMarkShape } from "../../convex/lib/appearance"
 import type { ActiveSetupPatch } from "../../convex/lib/games/setup"
 import type { SystemId } from "../../convex/lib/systems"
 import { isTeamVariant } from "../../convex/lib/teamVariants"
-import { nextTurnSeat, sharesTurn, turnGroupOf, turnLead } from "../../convex/lib/turns"
+import { turnLead } from "../../convex/lib/turns"
 
 type ConnectedBoardScreenProps = {
   publicId: string
@@ -821,12 +821,6 @@ const ConnectedBoardReady = memo(function ConnectedBoardReady({
   const [chessMinutes] = useChessMinutes(localGameRepository)
   const chessAppliedTo = useRef<string>(undefined)
   const openLog = useCallback(() => setOverlay("log"), [])
-  const [passUndo, setPassUndo] = useState<{ operationId: string; passerId: string }>()
-  useEffect(() => {
-    if (!passUndo) return
-    const expire = setTimeout(() => setPassUndo(undefined), PASS_UNDO_MS)
-    return () => clearTimeout(expire)
-  }, [passUndo])
   const tabOn = turns && turnsEnabled
   const named = game.players.map(({ playerId, displayName }) => ({
     id: playerId,
@@ -1133,28 +1127,22 @@ const ConnectedBoardReady = memo(function ConnectedBoardReady({
       color: player.color,
       shape: shownMarkShape(player),
     }))
-  // why: any device holding a seat in the active group may act for it, and the engine checks the acting seat shares the turn.
-  const actingSeat = turn && turnGroupOf(turnGroups, turn.playerId).find((id) => controlled.has(id))
-  const myTurn = actingSeat !== undefined
-  const undoSeat =
-    turn?.previous &&
-    turnGroupOf(turnGroups, turn.previous.playerId).find((id) => controlled.has(id))
-  function nextPlayerId() {
-    if (!turn) return undefined
-    return nextTurnSeat(
-      turnSeats.map(({ playerId }) => playerId),
-      turn.playerId,
-      (id) => view.out.includes(id),
-      turnGroups,
-    )
-  }
-  function passTo(next: string) {
-    if (!turn || !actingSeat || !table) return
-    const operationId = table.passTurn(actingSeat, next)
-    if (!operationId) return
-    setPassUndo({ operationId, passerId: actingSeat })
-  }
   const turnsOn = tabOn && active && table !== undefined
+  const boardTurn = useBoardTurn({
+    gameId: publicId,
+    enabled: turnsOn,
+    turn,
+    groups: turnGroups,
+    seats: turnSeats,
+    players: named,
+    controlled,
+    orderOf: () => turnSeats.map(({ playerId }) => playerId),
+    isOut: (id) => view.out.includes(id),
+    actions: table,
+    passLabel: localGameRepository,
+    onOpen: () => setOverlay("turn"),
+  })
+  const { actingSeat, undoSeat } = boardTurn
   const boardModes = useBoardModes({
     modes: active ? table?.table.modes : undefined,
     turn: table?.table.turn,
@@ -1164,28 +1152,7 @@ const ConnectedBoardReady = memo(function ConnectedBoardReady({
     act: (action) => table?.modeAction(action) ?? false,
     turnsOn,
   })
-  const dieOnChip = turnsOn && !!turn && !!boardModes.planar
-  const turnChip: TurnChipState | undefined =
-    turnsOn && turn
-      ? {
-          turn,
-          canPress: myTurn,
-          nameOf: (playerId) => teamName(named, turnGroups, playerId),
-          seatOf: (playerId) => turnSeats.find((seat) => seat.playerId === playerId),
-          passLabelShown: localGameRepository.passLabelShown(),
-          onStart: () => actingSeat && table?.startTurn(actingSeat),
-          onPass: (next) => {
-            localGameRepository.notePass()
-            passTo(next)
-          },
-          onPause: () => {
-            if (!actingSeat) return
-            if (turn.priorityPlayerId) table?.setPriority(actingSeat, undefined)
-            else table?.pauseTurn(actingSeat, !turn.paused)
-          },
-          onLongPress: () => setOverlay("turn"),
-        }
-      : undefined
+  const dieOnChip = !!boardTurn.boardTurns && !!boardModes.planar
   const pregameSeat = useConnectedPregame({
     publicId,
     game,
@@ -1205,6 +1172,12 @@ const ConnectedBoardReady = memo(function ConnectedBoardReady({
     autoTurn.current = firstPlayerId
     table?.setTurn(firstPlayerId, firstPlayerId)
   }, [controlled, firstPlayerId, table, turn, turnsOn])
+  const turnChipOptions = {
+    choosingFirst: pregameSeat.choosingFirst,
+    showsFirstChip: pregameSeat.showsFirstChip,
+    beside: (id: string) =>
+      modeChipBeside(boardModes, id, { dieOnChip, plays: (seat) => controlled.has(seat) }),
+  }
   const seatGrid = {
     ...dice.grid,
     bag: bagWithPlane(dice.grid.bag, boardModes),
@@ -1218,60 +1191,11 @@ const ConnectedBoardReady = memo(function ConnectedBoardReady({
       pregameSeat.choose(player.id, order)
     },
     onMulligan: pregameSeat.mulligan,
-    chipsFor: (player: GamePlayer): DiceSeatChip[] => {
-      const chips = dice.grid.chipsFor(player)
-      if (turnChip && sharesTurn(turnGroups, turnChip.turn.playerId, player.id))
-        return [
-          ...chips.filter(({ kind }) => kind === "roll"),
-          {
-            kind: "turn",
-            state: {
-              ...turnChip,
-              beside: modeChipBeside(boardModes, player.id, {
-                dieOnChip,
-                plays: (seat) => controlled.has(seat),
-              }),
-            },
-          },
-        ]
-      if (passUndo && sharesTurn(turnGroups, passUndo.passerId, player.id))
-        return [
-          ...chips,
-          {
-            kind: "undoPass",
-            onUndo: () => {
-              table?.undoTurn(passUndo.passerId, passUndo.operationId)
-              setPassUndo(undefined)
-            },
-          },
-        ]
-      if (turnChip && turn?.bank && !turn.waiting) {
-        const active =
-          !!turn.priorityPlayerId && sharesTurn(turnGroups, turn.priorityPlayerId, player.id)
-        const canPress = controlled.has(player.id) || (active && myTurn)
-        const actor = controlled.has(player.id) ? player.id : actingSeat
-        return [
-          ...chips,
-          {
-            kind: "priority",
-            state: {
-              turn,
-              playerId: turnLead(turnGroups, player.id),
-              active,
-              canPress,
-              onToggle: () => actor && table?.setPriority(actor, active ? undefined : player.id),
-            },
-          },
-        ]
-      }
-      const first: DiceSeatChip[] = pregameSeat.showsFirstChip(player.id) ? [{ kind: "first" }] : []
-      return turnsOn && !turn && !pregameSeat.choosingFirst && controlled.has(player.id)
-        ? [...chips, ...first, CLAIM_CHIP]
-        : [...chips, ...first]
-    },
+    chipsFor: (player: GamePlayer) =>
+      boardTurn.chipsFor(player.id, dice.grid.chipsFor(player), turnChipOptions),
     onPressChip: (player: GamePlayer, chip: DiceSeatChip) => {
       if (chip.kind === "claim") {
-        if (!turn) table?.setTurn(player.id, player.id)
+        boardTurn.claim(player.id)
         return
       }
       if (chip.kind === "first") return
@@ -1318,14 +1242,10 @@ const ConnectedBoardReady = memo(function ConnectedBoardReady({
         testID="connected-game-board"
         chrome={chrome}
         onBoardSizeChange={setBoardSize}
-        turns={
-          turnChip
-            ? { active: turnChip.turn.playerId, groups: turnGroups, nextOf: nextPlayerId }
-            : undefined
-        }
+        turns={boardTurn.boardTurns}
         seam={modeSeamFor(boardModes, {
           dieOnChip,
-          turnChips: turnsOn && !!turn,
+          turnChips: !!boardTurn.boardTurns,
           slotOf: (playerId) => {
             if (teams) return teamSeat(teams, playerId)
             const index = players.findIndex(({ id }) => id === playerId)
@@ -1389,7 +1309,7 @@ const ConnectedBoardReady = memo(function ConnectedBoardReady({
               : undefined
           }
           pick={{
-            canPick: (playerId) => (turn ? myTurn : controlled.has(playerId)),
+            canPick: (playerId) => (turn ? actingSeat !== undefined : controlled.has(playerId)),
             onPick: (playerId) => {
               table.setTurn(actingSeat ?? playerId, playerId)
               close("turn")
@@ -1398,8 +1318,7 @@ const ConnectedBoardReady = memo(function ConnectedBoardReady({
           onUndo={
             turn && undoSeat
               ? () => {
-                  table.undoTurn(undoSeat, turn.operationId)
-                  setPassUndo(undefined)
+                  boardTurn.undo(undoSeat, turn.operationId)
                   close("turn")
                 }
               : undefined
@@ -1424,10 +1343,7 @@ const ConnectedBoardReady = memo(function ConnectedBoardReady({
           counterTable={counterTable}
           turnsShown={tabOn}
           origin={menuDialogOrigin}
-          onUndoTurn={(playerId, operationId) => {
-            table?.undoTurn(playerId, operationId)
-            setPassUndo(undefined)
-          }}
+          onUndoTurn={boardTurn.undo}
           onClose={() => close("log")}
         />
       ) : null}
