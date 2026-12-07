@@ -597,6 +597,12 @@ export default defineSchema({
     .index("by_game_and_kind_and_fetched_at", ["game", "kind", "fetchedAt"])
     .index("by_game_and_format_and_fetched_at", ["game", "format", "fetchedAt"])
     .index("by_game_and_format_and_kind_and_fetched_at", ["game", "format", "kind", "fetchedAt"])
+    .index("by_game_and_format_and_published_at_and_fetched_at", [
+      "game",
+      "format",
+      "publishedAt",
+      "fetchedAt",
+    ])
     .searchIndex("search_name", { searchField: "name", filterFields: ["game", "kind"] })
     .searchIndex("search_name_by_format", {
       searchField: "name",

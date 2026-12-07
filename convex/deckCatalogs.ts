@@ -147,14 +147,20 @@ export const list = query({
     const identity = args.colors?.length
       ? IDENTITY_COLORS.filter((color) => args.colors?.includes(color))
       : undefined
+    if (!term) {
+      const browse = ctx.db
+        .query("deckCatalogs")
+        .withIndex("by_game_and_format_and_published_at_and_fetched_at", (q) =>
+          q.eq("game", game).eq("format", format),
+        )
+        .order("desc")
+      return await (
+        identity ? browse.filter((q) => q.eq(q.field("identityColors"), identity)) : browse
+      ).take(BROWSE_LIMIT)
+    }
     const byName = await catalogQuery(ctx, { game, format, query: term })
       .filter((q) => (identity ? q.eq(q.field("identityColors"), identity) : true))
       .take(BROWSE_LIMIT)
-    if (!term)
-      return [...byName].sort(
-        (left, right) =>
-          (right.publishedAt ?? right.fetchedAt) - (left.publishedAt ?? left.fetchedAt),
-      )
     if (byName.length === BROWSE_LIMIT) return byName
     const byText = await ctx.db
       .query("deckCatalogs")
@@ -209,7 +215,9 @@ export const upsert = internalMutation({
       name: args.name,
       ...(args.format ? { format: args.format } : {}),
       ...(args.sourceUrl ? { sourceUrl: args.sourceUrl } : {}),
-      ...(args.publishedAt === undefined ? {} : { publishedAt: args.publishedAt }),
+      ...(args.publishedAt !== undefined && Number.isFinite(args.publishedAt)
+        ? { publishedAt: args.publishedAt }
+        : {}),
       ...(args.identityColors ? { identityColors: args.identityColors } : {}),
       fetchedAt,
     }
