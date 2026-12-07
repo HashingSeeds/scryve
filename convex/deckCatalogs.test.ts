@@ -1055,4 +1055,117 @@ describe("Browse list", () => {
       jest.useRealTimers()
     }
   })
+
+  it("keeps newest-published decks ahead of more than 100 recently fetched older decks", async () => {
+    const t = makeConvexTest()
+    await t.run(async (ctx) => {
+      for (let index = 0; index < 110; index += 1) {
+        await ctx.db.insert("deckCatalogs", {
+          game: "mtg",
+          source: "mtgjson",
+          externalId: `old-${index}`,
+          kind: "official",
+          name: `Older Deck ${index}`,
+          format: "commander",
+          publishedAt: Date.parse("2020-01-01") + index * 1000,
+          fetchedAt: Date.parse("2026-12-01") + index * 1000,
+        })
+      }
+      for (let index = 0; index < 15; index += 1) {
+        await ctx.db.insert("deckCatalogs", {
+          game: "mtg",
+          source: "mtgjson",
+          externalId: `new-${index}`,
+          kind: "official",
+          name: `Newer Deck ${index}`,
+          format: "commander",
+          publishedAt: Date.parse("2026-01-01") + index * 1000,
+          fetchedAt: Date.parse("2026-01-02") + index * 1000,
+        })
+      }
+    })
+
+    const listed = await t.query(api.deckCatalogs.list, {
+      game: "mtg",
+      format: "commander",
+      query: "",
+    })
+    expect(listed).toHaveLength(100)
+    expect(listed.slice(0, 15).map((deck) => deck.externalId)).toEqual(
+      Array.from({ length: 15 }, (_, index) => `new-${14 - index}`),
+    )
+    expect(listed[15].externalId).toBe("old-109")
+  })
+
+  it("orders dated decks before undated decks even when undated decks were fetched later", async () => {
+    const t = makeConvexTest()
+    await t.run(async (ctx) => {
+      await ctx.db.insert("deckCatalogs", {
+        game: "mtg",
+        source: "mtgjson",
+        externalId: "dated-old",
+        kind: "official",
+        name: "Dated Older",
+        format: "commander",
+        publishedAt: Date.parse("2016-11-11"),
+        fetchedAt: Date.parse("2026-01-01"),
+      })
+      await ctx.db.insert("deckCatalogs", {
+        game: "mtg",
+        source: "mtgjson",
+        externalId: "dated-new",
+        kind: "official",
+        name: "Dated Newer",
+        format: "commander",
+        publishedAt: Date.parse("2025-11-14"),
+        fetchedAt: Date.parse("2026-01-01"),
+      })
+      await ctx.db.insert("deckCatalogs", {
+        game: "mtg",
+        source: "mtgjson",
+        externalId: "undated-older-fetch",
+        kind: "official",
+        name: "Undated Earlier Fetch",
+        format: "commander",
+        fetchedAt: Date.parse("2026-12-01"),
+      })
+      await ctx.db.insert("deckCatalogs", {
+        game: "mtg",
+        source: "mtgjson",
+        externalId: "undated-newer-fetch",
+        kind: "official",
+        name: "Undated Brand-New Fetch",
+        format: "commander",
+        fetchedAt: Date.parse("2026-12-07"),
+      })
+    })
+
+    const listed = await t.query(api.deckCatalogs.list, {
+      game: "mtg",
+      format: "commander",
+      query: "",
+    })
+    expect(listed.map((deck) => deck.externalId)).toEqual([
+      "dated-new",
+      "dated-old",
+      "undated-newer-fetch",
+      "undated-older-fetch",
+    ])
+  })
+
+  it("omits non-finite publishedAt values from upserts", async () => {
+    const t = makeConvexTest()
+    const id = await t.mutation(internal.deckCatalogs.upsert, {
+      game: "mtg",
+      source: "fixture",
+      externalId: "malformed-date",
+      kind: "example",
+      name: "Malformed Date Deck",
+      format: "standard",
+      publishedAt: Number.NaN,
+      entries: [],
+    })
+    const stored = await t.run(async (ctx) => await ctx.db.get(id))
+    expect(stored?.publishedAt).toBeUndefined()
+  })
 })
