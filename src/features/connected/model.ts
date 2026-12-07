@@ -164,7 +164,10 @@ export interface ConnectedProjection {
   treacheryOutcome?: TreacheryOutcome<string>
   rematchPublicId?: string
   match?: ConnectedMatch
+  allDeviceClaimed?: true
+  minSetupPlayers?: number
   eventSequence: number
+  preplayEventCount?: number
   serverUpdatedAt: number
   lastChange?: LastChange
   recentOperationIds: string[]
@@ -428,7 +431,18 @@ export function toConnectedProjection(value: unknown): ConnectedProjection | nul
       ? { rematchPublicId: value.rematchPublicId }
       : {}),
     ...matchOf(value.match),
+    ...(value.allDeviceClaimed === true ? { allDeviceClaimed: true as const } : {}),
+    ...(typeof value.minSetupPlayers === "number" &&
+    Number.isInteger(value.minSetupPlayers) &&
+    value.minSetupPlayers >= 2
+      ? { minSetupPlayers: value.minSetupPlayers }
+      : {}),
     eventSequence: value.eventSequence,
+    ...(typeof value.preplayEventCount === "number" &&
+    Number.isInteger(value.preplayEventCount) &&
+    value.preplayEventCount > 0
+      ? { preplayEventCount: value.preplayEventCount }
+      : {}),
     serverUpdatedAt: value.serverUpdatedAt,
     ...lastChangeOf(value.lastChange),
     recentOperationIds: value.recentOperationIds

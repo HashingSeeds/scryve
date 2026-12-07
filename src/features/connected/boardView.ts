@@ -20,7 +20,7 @@ export type ConnectedBoardSeat = Omit<ConnectedPlayerProjection, "currentLife">
 
 export interface ConnectedBoardView extends Omit<
   ConnectedProjection,
-  "players" | "eventSequence" | "serverUpdatedAt" | "recentOperationIds"
+  "players" | "eventSequence" | "preplayEventCount" | "serverUpdatedAt" | "recentOperationIds"
 > {
   players: ConnectedBoardSeat[]
   finalEventSequence?: number
@@ -31,6 +31,7 @@ export function connectedBoardView(projection: ConnectedDisplayProjection): Conn
   const {
     players,
     eventSequence,
+    preplayEventCount = 0,
     serverUpdatedAt: _serverUpdatedAt,
     recentOperationIds: _recentOperationIds,
     ...game
@@ -41,7 +42,7 @@ export function connectedBoardView(projection: ConnectedDisplayProjection): Conn
       ({ currentLife: _currentLife, pendingDelta: _pendingDelta, ...seat }) => seat,
     ),
     ...(projection.status === "finished" ? { finalEventSequence: eventSequence } : {}),
-    played: eventSequence > turnSetupWrites(game.table?.turn),
+    played: eventSequence > preplayEventCount + turnSetupWrites(game.table?.turn),
   }
 }
 
