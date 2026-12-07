@@ -613,7 +613,7 @@ export default {
   gameSheet: {
     newGame: "Nouvelle partie",
     join: "Rejoindre une partie",
-    host: "Héberger une partie connectée",
+    host: "Héberger une partie",
     nextGame: "Prend effet à la prochaine partie",
     notApplied: "La modification n’a pas été appliquée. Réessayez depuis Partie.",
   },

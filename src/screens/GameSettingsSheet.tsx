@@ -239,29 +239,34 @@ function GameSettingsSheet({
           />
         </ScrollView>
       </BoardState>
-      <Button
-        testID="game-sheet-new-game"
-        tx="board:gameSheet.newGame"
-        disabled={!onNewGame}
-        style={themed($button)}
-        onPress={leaveFor(onNewGame)}
-      />
-      {onJoin ? (
+      <View style={themed($actionRow)}>
         <Button
-          testID="game-sheet-join"
-          tx="board:gameSheet.join"
-          style={themed($button)}
-          onPress={leaveFor(onJoin)}
+          testID="game-sheet-new-game"
+          tx="board:gameSheet.newGame"
+          disabled={!onNewGame}
+          style={themed($actionButton)}
+          textStyle={$actionText}
+          onPress={leaveFor(onNewGame)}
         />
-      ) : null}
-      {onHost ? (
-        <Button
-          testID="game-sheet-host"
-          tx="board:gameSheet.host"
-          style={themed($button)}
-          onPress={leaveFor(onHost)}
-        />
-      ) : null}
+        {onJoin ? (
+          <Button
+            testID="game-sheet-join"
+            tx="board:gameSheet.join"
+            style={themed($actionButton)}
+            textStyle={$actionText}
+            onPress={leaveFor(onJoin)}
+          />
+        ) : null}
+        {onHost ? (
+          <Button
+            testID="game-sheet-host"
+            tx="board:gameSheet.host"
+            style={themed($actionButton)}
+            textStyle={$actionText}
+            onPress={leaveFor(onHost)}
+          />
+        ) : null}
+      </View>
     </Sheet>
   )
 }
@@ -276,4 +281,15 @@ const $titleRow: ThemedStyle<ViewStyle> = ({ spacing }) => ({
 const $dimmed: ViewStyle = { opacity: 0.4 }
 const $tag: ThemedStyle<TextStyle> = ({ colors }) => ({ color: colors.text })
 const $rowTag: ThemedStyle<TextStyle> = () => ({ position: "absolute", top: 0, end: 0 })
-const $button: ThemedStyle<ViewStyle> = () => ({ minHeight: 48 })
+const $actionRow: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  flexDirection: "row",
+  flexWrap: "wrap",
+  gap: spacing.xxs,
+  marginBottom: -spacing.md,
+})
+const $actionButton: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  flexGrow: 1,
+  paddingHorizontal: spacing.xs,
+  minHeight: 48,
+})
+const $actionText: TextStyle = { fontSize: 14, lineHeight: 21 }
