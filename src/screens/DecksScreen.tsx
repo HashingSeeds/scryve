@@ -36,16 +36,10 @@ import { isDeckSyncEnabled, useDeckSync, type MineDeck } from "@/features/decks/
 import { useDeckMetadataWrites } from "@/features/decks/decksSyncWrites"
 import { allRecord, keyStatsRecord, type DeckStatsRecord } from "@/features/decks/deckStatLines"
 import { guestDeckLocalId, guestDeckRouteId, useGuestDecks } from "@/features/decks/guestDeck"
-import { LocalDeckAccountDialog } from "@/features/decks/LocalDeckAccountDialog"
-import {
-  useLocalDeckLeftovers,
-  useLocalDeckSync,
-  useLocalDeckSyncing,
-  versionLimitMessage,
-  type LocalDeckSyncResult,
-} from "@/features/decks/localDeckSync"
+import { useLocalDeckLeftovers, useLocalDeckSyncing } from "@/features/decks/localDeckSync"
 import { DeckSyncFooter, useUnsyncedDecks } from "@/features/decks/LocalDeckSyncHeader"
 import { useRecentDecks } from "@/features/decks/recentDecks"
+import { useLocalDeckSyncAction } from "@/features/decks/useLocalDeckSyncAction"
 import { formatName, gameName } from "@/features/game/playSystems"
 import { isSystemVisible } from "@/features/game/systemVisibility"
 import type { BackAction } from "@/features/game/useBackToBoard"
@@ -53,7 +47,6 @@ import { joinParts } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
 import type { Theme, ThemedStyle } from "@/theme/types"
-import { convexErrorMessage } from "@/utils/convexError"
 import { decorativeSvgProps } from "@/utils/decorativeSvgProps"
 
 import { api } from "../../convex/_generated/api"
@@ -139,6 +132,7 @@ function DeckRow({
   needsReview,
   favoriteSlot,
   onSync,
+  syncDisabled,
   onPress,
   onToggleFavorite,
 }: {
@@ -148,6 +142,7 @@ function DeckRow({
   /** why: device decks can't be favorites, but in a list with account decks their lane icon still lines up. */
   favoriteSlot?: boolean
   onSync?: () => void
+  syncDisabled?: boolean
   onPress: (reviewChanges?: boolean) => void
   onToggleFavorite?: () => void
 }) {
@@ -218,18 +213,21 @@ function DeckRow({
             />
           ) : null}
         </View>
-        <View testID={`deck-home-lane-${deck._id}`} style={$homeLane}>
-          {onSync ? null : <DeckHomeGlyph home={local ? "device" : "account"} />}
-        </View>
+        {onSync ? null : (
+          <View testID={`deck-home-lane-${deck._id}`} style={$homeLane}>
+            <DeckHomeGlyph home={local ? "device" : "account"} />
+          </View>
+        )}
       </TouchableOpacity>
       {onSync ? (
         <TouchableOpacity
+          testID={`deck-home-lane-${deck._id}`}
           accessibilityRole="button"
           accessibilityLabel={translate("decks:stats.syncDeckLabel", { name: deck.name })}
           hitSlop={8}
-          disabled={syncing}
+          disabled={syncing || syncDisabled}
           onPress={onSync}
-          style={$homeLane}
+          style={[themed($syncHomeLane), !syncing && syncDisabled ? $syncDisabled : undefined]}
         >
           {syncing ? <ActivityIndicator size="small" /> : <DeckHomeGlyph home="device" />}
         </TouchableOpacity>
@@ -405,7 +403,7 @@ function DeckShelf({
   access?: CloudAccess
   pickableIds?: ReadonlySet<string>
 }) {
-  const { themed } = useAppTheme()
+  const { theme, themed } = useAppTheme()
   const syncEnabled = useMemo(() => isDeckSyncEnabled(), [])
   const onlineMine = useQuery(api.decks.listMine, access && !access.ready ? "skip" : {})
   const synced = useDeckSync(syncEnabled, access?.ownerId, access?.ready ?? false, onlineMine)
@@ -451,36 +449,19 @@ function DeckShelf({
     : onlineMine
   const setFavorite = useMutation(api.decks.setFavorite)
   const [favoriteError, setFavoriteError] = useState<string>()
-  const { sync: syncLocalDeck } = useLocalDeckSync(access?.ownerId)
+  const shelfSync = useLocalDeckSyncAction({ access })
+  const { clearError: clearShelfSyncError } = shelfSync
   // why: offline sync queues the mutation and freezes the deck's editing until reconnection.
   const offline = useConvexConnectionState()?.isWebSocketConnected === false
-  const [syncError, setSyncError] = useState<string>()
-  const [otherAccount, setOtherAccount] =
-    useState<Extract<LocalDeckSyncResult, { status: "other_account" }>>()
+  const [syncOverlayHeight, setSyncOverlayHeight] = useState(0)
   const canSyncRows = Boolean(access?.ready && access.ownerId) && !offline && !pickableIds
   // why: a stale "full" error is noise once there is nothing left to sync.
   useEffect(() => {
-    if (pendingDecks.length === 0) setSyncError(undefined)
-  }, [pendingDecks.length])
-  async function syncFromShelf(deck: ShelfDeck) {
+    if (pendingDecks.length === 0) clearShelfSyncError()
+  }, [pendingDecks.length, clearShelfSyncError])
+  function syncFromShelf(deck: ShelfDeck) {
     const localId = guestDeckLocalId(String(deck._id))
-    if (!localId) return
-    setSyncError(undefined)
-    try {
-      const result = await syncLocalDeck(localId)
-      if (result.status === "synced") return
-      if (result.status === "other_account") {
-        setOtherAccount(result)
-        return
-      }
-      setSyncError(
-        result.status === "version_limit"
-          ? versionLimitMessage(result)
-          : translate(`decks:localSync.${result.status}`),
-      )
-    } catch (cause) {
-      setSyncError(convexErrorMessage(cause, translate("decks:localSync.failed")))
-    }
+    if (localId) shelfSync.sync(localId)
   }
   const collectionDecks = useMemo(() => {
     const decks = mine?.decks ?? []
@@ -548,14 +529,29 @@ function DeckShelf({
       </View>
     )
 
+  const showsSyncOverlay =
+    !pickableIds &&
+    !synced.loading &&
+    (Boolean(access?.ownerId && pendingDecks.length > 0) || Boolean(shelfSync.error))
+  const listContentStyle = showsSyncOverlay
+    ? [
+        themed($listContent),
+        {
+          paddingBottom:
+            (syncOverlayHeight > 0 ? syncOverlayHeight : SYNC_OVERLAY_MIN_CLEARANCE) +
+            theme.spacing.md,
+        },
+      ]
+    : themed($listContent)
+
   return (
     <View style={$flex1}>
       <FlatList
         testID="decks-list"
         data={rows}
-        extraData={failedDeckIds}
+        extraData={{ failedDeckIds, syncing: shelfSync.busy }}
         keyExtractor={(row) => String(row.deck._id)}
-        contentContainerStyle={themed($listContent)}
+        contentContainerStyle={listContentStyle}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
@@ -601,6 +597,7 @@ function DeckShelf({
                   ? () => void syncFromShelf(row.deck)
                   : undefined
               }
+              syncDisabled={shelfSync.busy}
               onPress={() => selectLocalDeck(row.deck, onSelect)}
             />
           ) : (
@@ -623,21 +620,27 @@ function DeckShelf({
           )
         }
       />
-      {!pickableIds && !synced.loading && (pendingDecks.length > 0 || otherAccount || syncError) ? (
-        <View style={themed($syncOverlay)}>
+      {showsSyncOverlay ? (
+        <View
+          testID="local-deck-sync-overlay"
+          style={themed($syncOverlay)}
+          onLayout={(event) => {
+            const height = Math.ceil(event.nativeEvent.layout.height)
+            setSyncOverlayHeight((current) => (current === height ? current : height))
+          }}
+        >
           <DeckSyncFooter key={access?.ownerId} access={access} serverKeys={serverKeys} />
-          {syncError ? (
-            <Text accessibilityRole="alert" size="sm" style={themed($errorText)} text={syncError} />
-          ) : null}
-          {otherAccount ? (
-            <LocalDeckAccountDialog
-              result={otherAccount}
-              onClose={() => setOtherAccount(undefined)}
-              onSynced={() => setOtherAccount(undefined)}
+          {shelfSync.error ? (
+            <Text
+              accessibilityRole="alert"
+              size="sm"
+              style={themed($errorText)}
+              text={shelfSync.error}
             />
           ) : null}
         </View>
       ) : null}
+      {shelfSync.dialogs}
     </View>
   )
 }
@@ -1090,4 +1093,10 @@ const $empty: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   paddingVertical: spacing.xl,
 })
 
+const SYNC_OVERLAY_MIN_CLEARANCE = 96
 const $homeLane: ViewStyle = { width: 22, alignItems: "center" }
+const $syncHomeLane: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  ...$homeLane,
+  marginStart: spacing.sm,
+})
+const $syncDisabled: ViewStyle = { opacity: 0.4 }

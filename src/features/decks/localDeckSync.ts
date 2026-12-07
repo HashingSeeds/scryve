@@ -172,8 +172,18 @@ export function versionLimitMessage({
     : translate("decks:localSync.versionLimit", { versions, limit, remove: versions - limit })
 }
 
+export function localDeckSyncErrorMessage(
+  result: Exclude<LocalDeckSyncResult, { status: "synced" | "other_account" }>,
+) {
+  return result.status === "version_limit"
+    ? versionLimitMessage(result)
+    : translate(`decks:localSync.${result.status}`)
+}
+
 let syncingLocalIds: ReadonlySet<string> = new Set()
 const syncingListeners = new Set<() => void>()
+// why: double-taps and background reconciliation must share one in-flight import instead of creating duplicate decks.
+const inFlightSyncs = new Map<string, Promise<LocalDeckSyncResult>>()
 
 function setSyncing(localId: string, syncing: boolean) {
   const next = new Set(syncingLocalIds)
@@ -217,8 +227,10 @@ export function useLocalDeckSync(ownerId: string | undefined) {
     [convex, setBringing],
   )
   const sync = useCallback(
-    (localId: string, { automatic = false }: { automatic?: boolean } = {}) =>
-      observeDeckSync<LocalDeckSyncResult>(
+    (localId: string, { automatic = false }: { automatic?: boolean } = {}) => {
+      const existing = inFlightSyncs.get(localId)
+      if (existing) return existing
+      const run = observeDeckSync<LocalDeckSyncResult>(
         "sync",
         async () => {
           const local = loadGuestDeck(localId)
@@ -249,32 +261,44 @@ export function useLocalDeckSync(ownerId: string | undefined) {
               const newId = randomUUID()
               return {
                 status: "other_account",
-                addAsNew: () =>
-                  observeDeckSync<LocalDeckSyncResult>("add_as_new", async () => {
-                    const imported = await importGuest({
-                      name: local.deck.name,
-                      format: local.deck.format,
-                      game: local.deck.game,
-                      note: local.deck.note,
-                      cards: local.deck.cards,
-                      versions: importedVersions(local),
-                      deckKey: newId,
-                      localId: newId,
-                      localUpdatedAt: local.updatedAt,
-                    })
-                    if (imported.status === "limit_reached") return { status: "limit_reached" }
-                    if (imported.status === "version_limit")
-                      return {
-                        status: "version_limit",
-                        versions: imported.capacity.used,
-                        limit: imported.capacity.limit,
-                        premium: imported.capacity.premium,
-                      }
-                    if (imported.status === "other_account") return { status: "conflict" }
-                    // why: a retry would add a second copy, so a failed pick leaves the new deck bringing its latest version.
-                    await carryBringing(imported.deckId, local).catch(() => undefined)
-                    return { status: "synced", deckId: imported.deckId }
-                  }),
+                addAsNew: () => {
+                  const active = inFlightSyncs.get(localId)
+                  if (active) return active
+                  const addRun = observeDeckSync<LocalDeckSyncResult>("add_as_new", async () => {
+                    setSyncing(localId, true)
+                    try {
+                      const imported = await importGuest({
+                        name: local.deck.name,
+                        format: local.deck.format,
+                        game: local.deck.game,
+                        note: local.deck.note,
+                        cards: local.deck.cards,
+                        versions: importedVersions(local),
+                        deckKey: newId,
+                        localId: newId,
+                        localUpdatedAt: local.updatedAt,
+                      })
+                      if (imported.status === "limit_reached") return { status: "limit_reached" }
+                      if (imported.status === "version_limit")
+                        return {
+                          status: "version_limit",
+                          versions: imported.capacity.used,
+                          limit: imported.capacity.limit,
+                          premium: imported.capacity.premium,
+                        }
+                      if (imported.status === "other_account") return { status: "conflict" }
+                      // why: a retry would add a second copy, so a failed pick leaves the new deck bringing its latest version.
+                      await carryBringing(imported.deckId, local).catch(() => undefined)
+                      return { status: "synced", deckId: imported.deckId }
+                    } finally {
+                      setSyncing(localId, false)
+                    }
+                  }).finally(() => {
+                    if (inFlightSyncs.get(localId) === addRun) inFlightSyncs.delete(localId)
+                  })
+                  inFlightSyncs.set(localId, addRun)
+                  return addRun
+                },
               }
             }
             let receipt = response.localUpdatedAt
@@ -304,7 +328,12 @@ export function useLocalDeckSync(ownerId: string | undefined) {
           }
         },
         automatic,
-      ),
+      ).finally(() => {
+        if (inFlightSyncs.get(localId) === run) inFlightSyncs.delete(localId)
+      })
+      inFlightSyncs.set(localId, run)
+      return run
+    },
     [carryBringing, convex, importGuest],
   )
 

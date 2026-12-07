@@ -412,9 +412,11 @@ export function GuestDeckDetailScreen({
     setAddCollectionSource(source)
     setSheet("addToCollection")
   }
+  const syncInFlight = syncing || syncingElsewhere || deckSync.busy
   const canSync = (access?.signedIn ?? Boolean(access?.ownerId)) && Boolean(onSynced)
-  const syncBlocked =
-    !access?.ready || offline
+  const syncBlocked = syncInFlight
+    ? translate("decks:localSync.syncing")
+    : !access?.ready || offline
       ? (access?.message ?? translate("account:cloud.reconnect"))
       : dirty
         ? translate("decks:actions.saveFirst")
@@ -448,6 +450,7 @@ export function GuestDeckDetailScreen({
             detail: deckSync.capacityLabel,
             blocked: syncBlocked,
             onPress: () => {
+              if (syncInFlight) return
               setSheet(undefined)
               deckSync.sync()
             },
@@ -585,7 +588,13 @@ export function GuestDeckDetailScreen({
           <>
             {deckSync.busy ? <Text size="xs" tone="dim" tx="decks:localSync.syncing" /> : null}
             {deckSync.error ? (
-              <Text accessibilityRole="alert" size="xs" text={deckSync.error} />
+              <Text
+                testID="guest-deck-sync-error"
+                accessibilityRole="alert"
+                size="xs"
+                style={themed($error)}
+                text={deckSync.error}
+              />
             ) : null}
             {addedToCollection !== undefined ? (
               <AlertNote

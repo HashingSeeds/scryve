@@ -83,7 +83,10 @@ const solRing = {
   collectorNumber: "410",
 }
 
-function renderCards(game: "mtg" | "pokemon" = "mtg", scan?: boolean) {
+function renderCards(
+  game: "mtg" | "pokemon" | "ygo" | "lorcana" | "fab" | "riftbound" = "mtg",
+  scan?: boolean,
+) {
   const view = render(
     <ThemeProvider initialContext="dark">
       <CardsCollection
@@ -328,6 +331,83 @@ it("narrows owned cards to the picked filters", async () => {
 
   expect(view.getByText("Lightning Bolt")).toBeTruthy()
   expect(view.queryByText("Sol Ring")).toBeNull()
+  // why: active filters hide the idle Catalog landing summary just like typed search text does.
+  expect(view.queryByText("Search the catalog to add cards")).toBeNull()
+  expect(view.getByTestId("collection-filter-button").props.accessibilityLabel).toBe("Filters (1)")
+})
+
+it.each(["pokemon", "ygo", "lorcana", "fab", "riftbound"] as const)(
+  "hides Magic color identity filters for %s",
+  (game) => {
+    const view = renderCards(game)
+    fireEvent.press(view.getByTestId("collection-filter-button"))
+
+    expect(view.getByTestId("collection-filter-system")).toBeTruthy()
+    expect(view.queryByTestId("card-color-W")).toBeNull()
+    expect(view.queryByTestId("card-color-match")).toBeNull()
+    expect(view.queryByText("Color identity")).toBeNull()
+  },
+)
+
+it("hides collection.summary when filters are active and restores it on Clear all", async () => {
+  mockMagicCards = parseMagicCards(
+    JSON.stringify({
+      version: "1",
+      cards: [{ name: "Sol Ring", scryfallId: "sol", colorIdentity: "", typeLine: "Artifact" }],
+    }),
+  )
+  addCollectionCard(solRing)
+  mockAction.mockResolvedValue([])
+  const view = renderCards()
+  expect(view.getByText("Search the catalog to add cards")).toBeTruthy()
+  expect(view.getByTestId("collection-filter-button").props.accessibilityLabel).toBe("Filters")
+
+  fireEvent.press(view.getByTestId("collection-filter-button"))
+  await act(async () => {})
+  fireEvent.press(view.getByTestId("card-color-C"))
+  fireEvent.press(view.getByText("Name"))
+  fireEvent.press(view.getByText("Done"))
+  await act(async () => {})
+
+  expect(view.queryByText("Search the catalog to add cards")).toBeNull()
+  expect(view.getByText("Sol Ring")).toBeTruthy()
+  expect(view.getByTestId("collection-filter-button").props.accessibilityLabel).toBe("Filters (2)")
+
+  fireEvent.press(view.getByTestId("collection-filter-button"))
+  fireEvent.press(view.getByText("Clear all"))
+  fireEvent.press(view.getByText("Done"))
+  await act(async () => {})
+
+  expect(view.getByText("Search the catalog to add cards")).toBeTruthy()
+  expect(view.getByTestId("collection-filter-button").props.accessibilityLabel).toBe("Filters")
+})
+
+it("shows Places cleanly without unmounting tabs, and preserves active query when switching to To buy", async () => {
+  const binder = createBinder({ kind: "binder", name: "Trade binder", game: "mtg" })
+  addCollectionCard({ ...solRing, binderId: binder.id })
+  mockAction.mockResolvedValue([
+    { scryfallId: "cmm-410", oracleId: "ora-sol", name: "Sol Ring", typeLine: "Artifact" },
+  ])
+  jest.useFakeTimers()
+  try {
+    const view = renderCards()
+    const tabsNode = view.getByTestId("collection-tabs")
+    fireEvent.changeText(view.getByTestId("card-search-input"), "sol")
+    await act(async () => jest.advanceTimersByTime(400))
+    expect(view.getByText("Sol Ring")).toBeTruthy()
+
+    fireEvent.press(view.getByTestId("collection-tabs-buy"))
+    expect(view.getByTestId("collection-tabs")).toBe(tabsNode)
+    expect(view.getByText("Sol Ring")).toBeTruthy()
+
+    fireEvent.press(view.getByTestId("collection-tabs-places"))
+    expect(view.getByTestId("collection-tabs")).toBe(tabsNode)
+    expect(view.getByTestId("collection-place-all")).toBeTruthy()
+    expect(view.getByTestId(`collection-place-${binder.id}`)).toBeTruthy()
+    expect(view.queryByText("Sol Ring")).toBeNull()
+  } finally {
+    jest.useRealTimers()
+  }
 })
 
 it("opens straight into the scanner when asked to scan", () => {

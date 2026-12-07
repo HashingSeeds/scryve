@@ -1,7 +1,7 @@
-import { useState } from "react"
-import type { ViewStyle } from "react-native"
-import { ScrollView, View } from "react-native"
-import { useQuery } from "convex/react"
+import { useRef, useState } from "react"
+import type { TextStyle, ViewStyle } from "react-native"
+import { Platform, ScrollView, View } from "react-native"
+import { useConvexConnectionState, useQuery } from "convex/react"
 
 import { Button } from "@/components/Button"
 import { CheckboxRow } from "@/components/CheckboxRow"
@@ -18,9 +18,14 @@ import { convexErrorMessage } from "@/utils/convexError"
 
 import { DeckLimitDialog } from "./DeckLimit"
 import { useGuestDecks } from "./guestDeck"
-import { useLocalDeckSync } from "./localDeckSync"
+import { localDeckSyncErrorMessage, useLocalDeckSync } from "./localDeckSync"
 import { api } from "../../../convex/_generated/api"
 import { MAX_PREMIUM_DECKS } from "../../../convex/lib/policy"
+
+type FooterModal =
+  { kind: "picking"; leavingTo?: "makingRoom" } | { kind: "makingRoom"; leavingTo?: "picking" }
+
+type PaywallState = "closed" | "waitingForDismiss" | "open"
 
 export function useUnsyncedDecks(serverKeys?: ReadonlySet<string>) {
   return useGuestDecks().filter(
@@ -37,48 +42,73 @@ export function DeckSyncFooter({
 }) {
   const { themed } = useAppTheme()
   const ownerId = access?.ownerId
+  const offline = useConvexConnectionState()?.isWebSocketConnected === false
   const localDecks = useUnsyncedDecks(serverKeys)
   const capacity = useQuery(api.decks.capacity, access?.ready && ownerId ? {} : "skip")
-  const [picking, setPicking] = useState(false)
-  const [makingRoom, setMakingRoom] = useState(false)
-  const free = capacity ? capacity.limit - capacity.used : 0
+  const [modal, setModal] = useState<FooterModal>()
+  const free = capacity ? Math.max(0, capacity.limit - capacity.used) : 0
+  const canSync = Boolean(access?.ready) && !offline && Boolean(capacity)
   if (!ownerId) return null
+
+  function transition(next: FooterModal["kind"]) {
+    setModal((current) => {
+      if (!current || current.kind === next) return { kind: next }
+      if (current.leavingTo === next) return current
+      return Platform.OS === "ios"
+        ? current.kind === "picking"
+          ? { kind: "picking", leavingTo: "makingRoom" }
+          : { kind: "makingRoom", leavingTo: "picking" }
+        : { kind: next }
+    })
+  }
+
   return (
     <View testID="local-deck-sync-footer">
       {localDecks.length ? (
         <View style={themed($row)}>
-          <Text
-            size="sm"
-            tone="dim"
-            tx="decks:shelf.onDeviceUnsynced"
-            txOptions={{ count: localDecks.length }}
-            style={$flex1}
-          />
+          <View style={$flex1}>
+            <Text
+              size="sm"
+              tone="dim"
+              tx="decks:shelf.onDeviceUnsynced"
+              txOptions={{ count: localDecks.length }}
+            />
+            {offline ? <Text size="xs" tone="dim" tx="account:cloud.reconnect" /> : null}
+          </View>
           <TextAction
             testID="local-deck-sync-choose"
             tx="decks:localSync.sync"
-            disabled={!capacity}
-            onPress={() => (free > 0 ? setPicking(true) : setMakingRoom(true))}
+            disabled={!canSync}
+            onPress={() => {
+              if (!canSync) return
+              setModal(free > 0 ? { kind: "picking" } : { kind: "makingRoom" })
+            }}
           />
         </View>
       ) : null}
-      {makingRoom ? (
+      {modal?.kind === "makingRoom" ? (
         <DeckLimitDialog
+          visible={!modal.leavingTo}
+          onDismissed={
+            modal.leavingTo === "picking" ? () => setModal({ kind: "picking" }) : undefined
+          }
           access={access}
-          onClose={() => setMakingRoom(false)}
-          onRoomMade={() => {
-            setMakingRoom(false)
-            setPicking(true)
-          }}
+          onClose={() => setModal(undefined)}
+          onRoomMade={() => transition("picking")}
         />
       ) : null}
-      {picking && free > 0 ? (
+      {modal?.kind === "picking" ? (
         <LocalDeckSyncPicker
+          visible={!modal.leavingTo}
+          onDismissed={
+            modal.leavingTo === "makingRoom" ? () => setModal({ kind: "makingRoom" }) : undefined
+          }
           ownerId={ownerId}
           serverKeys={serverKeys}
           free={free}
           premium={capacity?.premium ?? false}
-          onClose={() => setPicking(false)}
+          onLimitReached={() => transition("makingRoom")}
+          onClose={() => setModal(undefined)}
         />
       ) : null}
     </View>
@@ -86,48 +116,78 @@ export function DeckSyncFooter({
 }
 
 export function LocalDeckSyncPicker({
+  visible = true,
+  onDismissed,
   ownerId,
   serverKeys,
   free,
   premium,
+  onLimitReached,
   onClose,
 }: {
+  visible?: boolean
+  onDismissed?: () => void
   ownerId: string
   serverKeys?: ReadonlySet<string>
   free: number
   premium: boolean
+  onLimitReached?: () => void
   onClose: () => void
 }) {
   const { themed } = useAppTheme()
   const billing = useRevenueCat()
+  const offline = useConvexConnectionState()?.isWebSocketConnected === false
   const { sync } = useLocalDeckSync(ownerId)
   const localDecks = useUnsyncedDecks(serverKeys)
   const [selected, setSelected] = useState<string[]>([])
   const [busy, setBusy] = useState(false)
+  const busyRef = useRef(false)
+  const [paywall, setPaywall] = useState<PaywallState>("closed")
   const [error, setError] = useState<string>()
+  const full = free <= 0
+  const activeSelected = selected.filter((id) => localDecks.some((deck) => deck.localId === id))
 
   function toggle(localId: string) {
-    setSelected((current) =>
-      current.includes(localId)
-        ? current.filter((id) => id !== localId)
-        : current.length < free
-          ? [...current, localId]
-          : current,
-    )
+    const liveIds = new Set(localDecks.map((deck) => deck.localId))
+    setSelected((current) => {
+      const active = current.filter((id) => liveIds.has(id))
+      return active.includes(localId)
+        ? active.filter((id) => id !== localId)
+        : active.length < free
+          ? [...active, localId]
+          : active
+    })
+  }
+
+  async function presentPaywall() {
+    setPaywall("open")
+    await billing.presentPaywall({ showsErrorInline: true })
+    setPaywall("closed")
+  }
+
+  function upgrade() {
+    if (Platform.OS === "ios") setPaywall("waitingForDismiss")
+    else void presentPaywall()
   }
 
   async function syncSelected() {
+    if (busyRef.current || offline || full) return
+    busyRef.current = true
     setBusy(true)
     setError(undefined)
     try {
-      for (const localId of selected.slice(0, free)) {
+      for (const localId of activeSelected.slice(0, free)) {
         const result = await sync(localId)
         if (result.status !== "synced") {
-          setError(
-            translate(
-              `decks:localSync.${result.status === "other_account" ? "conflict" : result.status}`,
-            ),
-          )
+          if (result.status === "limit_reached" && onLimitReached) {
+            onLimitReached()
+            return
+          }
+          if (result.status === "other_account") {
+            setError(translate("decks:localSync.conflict"))
+            return
+          }
+          setError(localDeckSyncErrorMessage(result))
           return
         }
         setSelected((current) => current.filter((id) => id !== localId))
@@ -136,13 +196,21 @@ export function LocalDeckSyncPicker({
     } catch (cause) {
       setError(convexErrorMessage(cause, translate("decks:localSync.failed")))
     } finally {
+      busyRef.current = false
       setBusy(false)
     }
   }
 
   return (
     <DialogCard
-      visible
+      visible={visible && paywall === "closed"}
+      onDismissed={
+        paywall === "waitingForDismiss"
+          ? () => void presentPaywall()
+          : !visible
+            ? onDismissed
+            : undefined
+      }
       onClose={onClose}
       closeDisabled={busy}
       backdropAccessibilityLabel={translate("common:close")}
@@ -150,7 +218,12 @@ export function LocalDeckSyncPicker({
       accessibilityViewIsModal
       style={themed($dialog)}
     >
-      <Text preset="subheading" tx="decks:localSync.pickTitle" txOptions={{ count: free }} />
+      {full ? (
+        <Text preset="subheading" tx="decks:deckLimit.title" />
+      ) : (
+        <Text preset="subheading" tx="decks:localSync.pickTitle" txOptions={{ count: free }} />
+      )}
+      {full ? <Text size="sm" tone="dim" tx="decks:localSync.limit_reached" /> : null}
       <ScrollView
         style={themed([$sheetScroll, $choices])}
         contentContainerStyle={themed($sheetScrollContent)}
@@ -159,8 +232,10 @@ export function LocalDeckSyncPicker({
           <CheckboxRow
             key={local.localId}
             testID={`local-deck-sync-choice-${local.localId}`}
-            checked={selected.includes(local.localId)}
-            disabled={busy || (!selected.includes(local.localId) && selected.length >= free)}
+            checked={activeSelected.includes(local.localId)}
+            disabled={
+              busy || (!activeSelected.includes(local.localId) && activeSelected.length >= free)
+            }
             label={local.deck.name}
             onToggle={() => toggle(local.localId)}
           />
@@ -180,21 +255,42 @@ export function LocalDeckSyncPicker({
               testID="local-deck-sync-pro"
               tx="decks:localSync.seePro"
               disabled={busy || billing.isLoading}
-              onPress={() => void billing.presentPaywall()}
+              onPress={upgrade}
             />
           ) : null}
         </View>
       )}
-      {error ? <Text accessibilityRole="alert" size="sm" text={error} /> : null}
+      {offline ? <Text size="xs" tone="dim" tx="account:cloud.reconnect" /> : null}
+      {error || billing.error ? (
+        <Text
+          accessibilityRole="alert"
+          size="sm"
+          style={themed($error)}
+          text={error ?? billing.error ?? ""}
+        />
+      ) : null}
       <View style={themed($row)}>
         <Button tx="common:cancel" style={$flex1} disabled={busy} onPress={onClose} />
         <Button
           testID="local-deck-sync-confirm"
-          tx={busy ? "decks:localSync.syncing" : "decks:localSync.sync"}
+          tx={
+            full && onLimitReached
+              ? "decks:saveTo.freeSlot"
+              : busy
+                ? "decks:localSync.syncing"
+                : "decks:localSync.sync"
+          }
           preset="primary"
           style={$flex1}
-          disabled={busy || !selected.length || selected.length > free}
-          onPress={() => void syncSelected()}
+          disabled={
+            full && onLimitReached
+              ? busy || offline
+              : busy || offline || !activeSelected.length || activeSelected.length > free
+          }
+          onPress={() => {
+            if (full && onLimitReached) onLimitReached()
+            else void syncSelected()
+          }}
         />
       </View>
     </DialogCard>
@@ -209,3 +305,4 @@ const $row: ThemedStyle<ViewStyle> = ({ spacing }) => ({
 })
 const $flex1: ViewStyle = { flex: 1 }
 const $choices: ViewStyle = { maxHeight: 280 }
+const $error: ThemedStyle<TextStyle> = ({ colors }) => ({ color: colors.error })

@@ -1,12 +1,16 @@
-import { fireEvent, render, waitFor, within } from "@testing-library/react-native"
+import { StyleSheet } from "react-native"
+import { act, fireEvent, render, waitFor, within } from "@testing-library/react-native"
 
 import CardsRoute from "@/app/cards"
+import { DeckActionsSheet } from "@/components/DeckActionsSheet"
+import { DialogCard } from "@/components/DialogCard"
 import { clearCardDetails, saveCardDetails } from "@/features/decks/cardDetailsCache"
 import type { GuestDeck } from "@/features/decks/guestDeck"
 import { loadMatchSwaps } from "@/features/decks/matchSideboard"
 import { createLocalGame, createNextMatchGame } from "@/features/game/domain"
 import { LocalGameRepository } from "@/features/game/localPersistence"
 import { saveListSnapshot } from "@/features/stats/listSnapshots"
+import { colors as darkColors } from "@/theme/colorsDark"
 import { ThemeProvider } from "@/theme/context"
 import { clear as clearStorage } from "@/utils/storage"
 
@@ -689,6 +693,105 @@ describe("versions", () => {
       within(sync).getByText("This deck has 3 versions. Free accounts keep 2. Delete 1 to sync."),
     ).toBeTruthy()
   })
+})
+
+test("blocks concurrent sync taps while a sync is already running", async () => {
+  let resolveSync!: (value: unknown) => void
+  mockSync.mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        resolveSync = resolve
+      }),
+  )
+  const view = renderSignedIn()
+
+  fireEvent.press(view.getByTestId("deck-settings-button"))
+  const syncAction = view.getByTestId("deck-action-sync")
+  fireEvent.press(syncAction)
+  fireEvent.press(syncAction)
+  expect(mockSync).toHaveBeenCalledTimes(1)
+  expect(view.getByTestId("deck-settings-button")).toBeDisabled()
+  expect(view.getByText("Syncing…")).toBeTruthy()
+
+  act(() => view.UNSAFE_getByType(DeckActionsSheet).props.onDismissed?.())
+  await act(async () => {
+    resolveSync({ status: "synced", deckId: "deck-1" })
+  })
+  expect(view.onSynced).toHaveBeenCalledWith("deck-1")
+})
+
+test("styles sync errors with the theme error token and handles version_limit and other_account limits", async () => {
+  mockSync.mockResolvedValueOnce({
+    status: "version_limit",
+    versions: 3,
+    limit: 2,
+    premium: false,
+  })
+  const view = renderSignedIn()
+
+  fireEvent.press(view.getByTestId("deck-settings-button"))
+  fireEvent.press(view.getByTestId("deck-action-sync"))
+  act(() => view.UNSAFE_getByType(DeckActionsSheet).props.onDismissed?.())
+
+  const syncError = await view.findByTestId("guest-deck-sync-error")
+  expect(syncError.props.children).toBe(
+    "This deck has 3 versions. Free accounts keep 2. Delete 1 to sync.",
+  )
+  expect(StyleSheet.flatten(syncError.props.style).color).toBe(darkColors.error)
+
+  mockSync.mockResolvedValueOnce({
+    status: "other_account",
+    addAsNew: jest.fn().mockResolvedValue({ status: "limit_reached" }),
+  })
+  fireEvent.press(view.getByTestId("deck-settings-button"))
+  fireEvent.press(view.getByTestId("deck-action-sync"))
+  act(() => view.UNSAFE_getByType(DeckActionsSheet).props.onDismissed?.())
+  fireEvent.press(await view.findByTestId("local-deck-add-as-new"))
+  await waitFor(() =>
+    expect(
+      view
+        .UNSAFE_getAllByType(DialogCard)
+        .some((node) => typeof node.props.onDismissed === "function"),
+    ).toBe(true),
+  )
+  expect(view.queryByTestId("deck-limit-dialog")).toBeNull()
+  await act(async () => {
+    const dismissing = view
+      .UNSAFE_getAllByType(DialogCard)
+      .find((node) => typeof node.props.onDismissed === "function")
+    dismissing?.props.onDismissed()
+  })
+  expect(view.getByTestId("deck-limit-dialog")).toBeTruthy()
+})
+
+test("disables Add new deck and asks to reconnect if the connection drops while the conflict prompt is open", async () => {
+  const addAsNew = jest.fn().mockResolvedValue({ status: "synced", deckId: "deck-11" })
+  mockSync.mockResolvedValueOnce({ status: "other_account", addAsNew })
+  const view = renderSignedIn()
+
+  fireEvent.press(view.getByTestId("deck-settings-button"))
+  fireEvent.press(view.getByTestId("deck-action-sync"))
+  act(() => view.UNSAFE_getByType(DeckActionsSheet).props.onDismissed?.())
+  expect(await view.findByTestId("local-deck-add-as-new")).toBeEnabled()
+
+  mockConnectionState.isWebSocketConnected = false
+  view.rerender(
+    <ThemeProvider initialContext="dark">
+      <GuestDeckDetailScreen
+        localId={mockStored.localId}
+        access={signedIn}
+        onBack={jest.fn()}
+        onSynced={view.onSynced}
+      />
+    </ThemeProvider>,
+  )
+  expect(view.getByTestId("local-deck-add-as-new")).toBeDisabled()
+  expect(view.getByText("Reconnect to continue.")).toBeTruthy()
+  fireEvent.press(view.getByTestId("local-deck-add-as-new"))
+  expect(addAsNew).not.toHaveBeenCalled()
+
+  fireEvent.press(view.getByTestId("local-deck-add-as-new-cancel"))
+  expect(view.queryByTestId("local-deck-add-as-new")).toBeNull()
 })
 
 test("sideboards a device deck between games of its local match", () => {
