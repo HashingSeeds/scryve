@@ -21,6 +21,7 @@ import {
   listToBuy,
   removeFromToBuy,
   setToBuyDone,
+  toBuyQuantity,
   useToBuyRevision,
   type ToBuyEntry,
 } from "@/features/collection/toBuyStore"
@@ -433,6 +434,7 @@ export function CardsCollection({
   )
   const toBuyList = listToBuy(game)
   void toBuyRevision
+  const toBuyCopies = toBuyList.reduce((sum, entry) => sum + entry.quantity, 0)
   const toBuyTotal = toBuyList.reduce(
     (sum, entry) => sum + (entry.priceCents ?? 0) * entry.quantity,
     0,
@@ -459,9 +461,7 @@ export function CardsCollection({
             tone="dim"
             numberOfLines={1}
             text={joinParts([
-              translate("decks:cardCount", {
-                count: toBuyList.reduce((sum, entry) => sum + entry.quantity, 0),
-              }),
+              translate("decks:cardCount", { count: toBuyCopies }),
               formatCurrency(toBuyTotal, "USD"),
             ])}
           />
@@ -581,7 +581,11 @@ export function CardsCollection({
       tabs={[
         { id: "catalog", label: translate("decks:collection.catalog") },
         { id: "places", label: translate("decks:collection.places") },
-        { id: "buy", label: translate("decks:collection.toBuy") },
+        {
+          id: "buy",
+          label: translate("decks:collection.toBuy"),
+          count: toBuyCopies || undefined,
+        },
       ]}
       selectedId={tab}
       onSelect={(id) => {
@@ -627,6 +631,8 @@ export function CardsCollection({
         quantity: 1,
         priceCents: printing.priceCents,
       }),
+    toBuyCount: (card, printing) =>
+      toBuyQuantity(toBuyList, { name: card.name, printingId: printing.printingId }),
     rowState: selection,
     renderEntry: ({ entry, retailCents }) => (
       <CollectionEntryRow

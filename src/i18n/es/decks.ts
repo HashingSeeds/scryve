@@ -323,6 +323,7 @@ export default {
     previousPrinting: "Impresión anterior",
     nextPrinting: "Siguiente impresión",
     toBuy: "Por comprar",
+    inToBuy: "{{count}} en «Por comprar»",
     front: "Anverso",
     back: "Reverso",
     loadingDetails: "Cargando detalles…",

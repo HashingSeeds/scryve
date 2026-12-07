@@ -464,3 +464,29 @@ it("trades copies from any place, only in the picked condition", () => {
   expect(after.find((entry) => entry.condition === "LP")?.quantity).toBe(1)
   expect(after.find((entry) => entry.binderId === binder.id)?.quantity).toBe(1)
 })
+
+it("marks a card on the To buy list with its count and totals the To buy tab", async () => {
+  mockAction.mockResolvedValue([
+    { scryfallId: "cmm-410", oracleId: "ora-sol", name: "Sol Ring", typeLine: "Artifact" },
+  ])
+  jest.useFakeTimers()
+  try {
+    const view = renderCards()
+    expect(within(view.getByTestId("collection-tabs-buy")).queryByText("0")).toBeNull()
+    fireEvent.changeText(view.getByTestId("card-search-input"), "sol")
+    await act(async () => jest.advanceTimersByTime(400))
+    fireEvent.press(view.getByText("Sol Ring"))
+
+    fireEvent.press(await view.findByTestId("card-focus-buy"))
+    expect(view.getByText("1×")).toBeTruthy()
+    fireEvent.press(view.getByTestId("card-focus-buy"))
+    expect(view.getByText("2×")).toBeTruthy()
+    fireEvent.press(view.getByTestId("card-focus-close"))
+
+    expect(within(view.getByTestId("collection-tabs-buy")).getByText("2")).toBeTruthy()
+    fireEvent.press(view.getByTestId("collection-tabs-buy"))
+    expect(view.getByText("2× Sol Ring")).toBeTruthy()
+  } finally {
+    jest.useRealTimers()
+  }
+})

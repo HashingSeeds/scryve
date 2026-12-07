@@ -35,15 +35,29 @@ export function listToBuy(game: PlaySystemId): ToBuyEntry[] {
   return parse(storage.getString(keyFor(game)))
 }
 
+// why: adding the same printing twice just wants another copy, not a second row.
+function findToBuyEntry(
+  list: readonly ToBuyEntry[],
+  card: Pick<ToBuyEntry, "name" | "printingId">,
+): ToBuyEntry | undefined {
+  return card.printingId
+    ? list.find((entry) => entry.printingId === card.printingId)
+    : list.find((entry) => entry.name === card.name && !card.printingId)
+}
+
+export function toBuyQuantity(
+  list: readonly ToBuyEntry[],
+  card: Pick<ToBuyEntry, "name" | "printingId">,
+): number {
+  return findToBuyEntry(list, card)?.quantity ?? 0
+}
+
 export function addToToBuy(
   game: PlaySystemId,
   card: Omit<ToBuyEntry, "id" | "addedAt" | "done">,
 ): void {
   const list = listToBuy(game)
-  // why: adding the same printing twice just wants another copy, not a second row.
-  const existing = card.printingId
-    ? list.find((entry) => entry.printingId === card.printingId)
-    : list.find((entry) => entry.name === card.name && !card.printingId)
+  const existing = findToBuyEntry(list, card)
   const next = existing
     ? list.map((entry) =>
         entry === existing

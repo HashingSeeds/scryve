@@ -1,15 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import type { GestureResponderEvent, TextStyle, ViewStyle } from "react-native"
-import { Pressable, ScrollView, StyleSheet, View } from "react-native"
+import { AccessibilityInfo, Platform, Pressable, ScrollView, StyleSheet, View } from "react-native"
 import { type ImageStyle } from "expo-image"
 import { Gesture, GestureDetector } from "react-native-gesture-handler"
 
 import { AlertNote } from "@/components/AlertNote"
-import { Button } from "@/components/Button"
+import { Button, type ButtonAccessoryProps } from "@/components/Button"
 import { CardImage, type CardImageIdentity } from "@/components/CardImage"
 import { CardRulings } from "@/components/CardRulings"
 import { CardSymbolText, spokenCardText } from "@/components/CardSymbolText"
-import { PressableIcon } from "@/components/Icon"
+import { Icon, PressableIcon } from "@/components/Icon"
 import {
   KEYWORD_GAP,
   KeywordPopover,
@@ -37,12 +37,13 @@ import { formatName } from "@/features/game/playSystems"
 import { gameRules } from "@/features/rules/gameRules"
 import type { KeywordRule } from "@/features/rules/keywords"
 import { loadStoredRules } from "@/features/rules/rulesSource"
-import { formatCurrency, formatList, joinParts } from "@/i18n/format"
+import { formatCopies, formatCurrency, formatList, joinParts } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
 import { catalogDb } from "@/storage/catalogDb"
 import { useAppTheme } from "@/theme/context"
 import type { ThemedStyle } from "@/theme/types"
 import { captureAnalytics } from "@/utils/analytics"
+import { accessibleForeground } from "@/utils/colorContrast"
 
 import { systemDefinition } from "../../convex/lib/systems"
 
@@ -53,6 +54,14 @@ export type FocusedCard = CardImageIdentity & {
   quantity: number
   boardLabel: string
   commanderColor?: CommanderColor
+}
+
+export type BuyPrinting = {
+  printingId?: string
+  cardId?: string
+  setCode?: string
+  collectorNumber?: string
+  priceCents?: number
 }
 
 export type FocusedCardDetails = {
@@ -91,13 +100,9 @@ export interface CardFocusDialogProps {
   /** why: price follows intent — hidden while organizing a deck, dim while browsing the catalog. */
   pricing?: "hidden" | "dim" | "prominent"
   /** why: the collection's To buy tab adds the printing the player is looking at, with its price. */
-  onBuy?: (printing: {
-    printingId?: string
-    cardId?: string
-    setCode?: string
-    collectorNumber?: string
-    priceCents?: number
-  }) => void
+  onBuy?: (printing: BuyPrinting) => void
+  /** why: the To buy button shows the copies already on the list for the printing on screen. */
+  toBuyCount?: (printing: BuyPrinting) => number
   onOpenRule?: (id: string) => void
   visible: boolean
   onClose: () => void
@@ -147,6 +152,18 @@ function capitalized(value: string) {
   return value.charAt(0).toUpperCase() + value.slice(1)
 }
 
+function BoughtCheck({ style }: ButtonAccessoryProps) {
+  const { theme } = useAppTheme()
+  return (
+    <Icon
+      icon="check"
+      size={18}
+      color={accessibleForeground(theme.colors.tint)}
+      containerStyle={style}
+    />
+  )
+}
+
 function printingLine(details: FocusedCardDetails) {
   return joinParts([
     details.setName,
@@ -170,6 +187,7 @@ export function CardFocusDialog({
   onChangePrinting,
   pricing = "hidden",
   onBuy,
+  toBuyCount,
   onOpenRule,
   visible,
   onClose,
@@ -237,6 +255,15 @@ export function CardFocusDialog({
         printingPrice ? formatCurrency(printingPrice) : undefined,
       ])
     : ""
+  const buyPrinting: BuyPrinting = {
+    // why: a Magic result whose printings have not published still carries its Scryfall id; Pokemon stays name-only.
+    printingId: focusedPrinting?.printingId ?? (catalogProvider ? card.cardId : undefined),
+    cardId: focusedPrinting?.cardId ?? (catalogProvider ? card.cardId : undefined),
+    setCode: focusedPrinting?.setCode,
+    collectorNumber: focusedPrinting?.collectorNumber,
+    priceCents: printingPrice,
+  }
+  const bought = onBuy && toBuyCount ? toBuyCount(buyPrinting) : 0
   useEffect(() => {
     const top = keyword?.anchor?.top
     if (top === undefined || popoverHeight === 0) return
@@ -439,18 +466,27 @@ export function CardFocusDialog({
             <View style={themed($buyAction)}>
               <Button
                 testID="card-focus-buy"
-                tx="decks:cardFocus.toBuy"
-                onPress={() =>
-                  onBuy({
-                    // why: a Magic result whose printings have not published still carries its Scryfall id; Pokemon stays name-only.
-                    printingId:
-                      focusedPrinting?.printingId ?? (catalogProvider ? card.cardId : undefined),
-                    cardId: focusedPrinting?.cardId ?? (catalogProvider ? card.cardId : undefined),
-                    setCode: focusedPrinting?.setCode,
-                    collectorNumber: focusedPrinting?.collectorNumber,
-                    priceCents: printingPrice,
-                  })
+                preset={bought ? "primary" : "secondary"}
+                tx={bought ? undefined : "decks:cardFocus.toBuy"}
+                text={bought ? formatCopies(bought) : undefined}
+                LeftAccessory={bought ? BoughtCheck : undefined}
+                accessibilityLabel={
+                  bought && Platform.OS === "web"
+                    ? translate("decks:cardFocus.inToBuy", { count: bought })
+                    : translate("decks:cardFocus.toBuy")
                 }
+                accessibilityValue={
+                  bought
+                    ? { text: translate("decks:cardFocus.inToBuy", { count: bought }) }
+                    : undefined
+                }
+                onPress={() => {
+                  if (Platform.OS !== "web")
+                    AccessibilityInfo.announceForAccessibility(
+                      translate("decks:cardFocus.inToBuy", { count: bought + 1 }),
+                    )
+                  onBuy(buyPrinting)
+                }}
               />
             </View>
           ) : null}
