@@ -351,4 +351,46 @@ describe("planStoreCheckout", () => {
     const { items } = computeDeckOwnership("mtg", [{ name: "Sol Rnig", quantity: 1 }])
     expect(planStoreCheckout("mtg", items, "tcgplayer").url).toBeUndefined()
   })
+
+  it("does not assign lowestStore on single-store rows, tied rows, tied shared totals, or warning lines", () => {
+    catalogDb.setMeta("mtg:mana_pool_priced", "1")
+    catalogDb.replacePrices("mtg", [
+      price("sol-c21", "cardkingdom", 200),
+      price("sol-c21", "tcgplayer", 150),
+      { ...price("bolt-fdn", "cardkingdom", 100), stockQty: 1 },
+      price("bolt-fdn", "manapool", 200),
+      price("bolt-fdn", "tcgplayer", 250),
+      price("tower", "cardkingdom", 100),
+      price("tower", "manapool", 100),
+      price("tower", "tcgplayer", 150),
+    ])
+    catalogDb.setMeta("mtg:ck_out_of_stock", JSON.stringify(["sol-c21"]))
+
+    const { items } = computeDeckOwnership("mtg", [
+      { name: "Sol Ring", oracleId: "ora-sol", scryfallId: "sol-c21", quantity: 1 },
+      { name: "Lightning Bolt", oracleId: "ora-bolt", scryfallId: "bolt-fdn", quantity: 4 },
+      { name: "Command Tower", oracleId: "ora-tower", scryfallId: "tower", quantity: 1 },
+    ])
+
+    const ck = planStoreCheckout("mtg", items, "cardkingdom")
+    const mp = planStoreCheckout("mtg", items, "manapool")
+    const tcg = planStoreCheckout("mtg", items, "tcgplayer")
+    const comparison = compareStoreCheckouts([ck, mp, tcg])
+
+    const solRow = comparison.rows.find((row) => row.item.cardId === "ora-sol")!
+    expect(solRow.lowestLineCents).toBeUndefined()
+    expect(solRow.lowestStore).toBeUndefined()
+
+    const boltRow = comparison.rows.find((row) => row.item.cardId === "ora-bolt")!
+    expect(boltRow.lowestLineCents).toBe(800)
+    expect(boltRow.lowestStore).toBe("manapool")
+
+    const towerRow = comparison.rows.find((row) => row.item.cardId === "ora-tower")!
+    expect(towerRow.lowestLineCents).toBe(100)
+    expect(towerRow.lowestStore).toBeUndefined()
+
+    expect(comparison.sharedLineCount).toBe(1)
+    expect(comparison.lowestSharedCents).toBe(100)
+    expect(comparison.lowestSharedStore).toBeUndefined()
+  })
 })

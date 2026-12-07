@@ -1,6 +1,6 @@
 import { gunzipSync, gzipSync } from "node:zlib"
 
-import { syncMtgPrintingsAndPrices } from "./mtgPrintingsAndPrices"
+import { fetchCardKingdomPrices, syncMtgPrintingsAndPrices } from "./mtgPrintingsAndPrices"
 import { decodeMtgPricesPack, decodeMtgPrintingsPack } from "../../../convex/lib/cardPricing"
 
 describe("MTG printings and prices sync", () => {
@@ -342,6 +342,63 @@ describe("MTG printings and prices sync", () => {
         }),
       ).rejects.toThrow("Refusing to upload 1 prices")
       expect(uploads).toEqual([])
+    })
+  })
+
+  describe("fetchCardKingdomPrices duplicate (scryfall_id, is_foil) rows", () => {
+    const ckFetch = (data: Record<string, unknown>[]): typeof fetch =>
+      jest.fn(async () => Response.json({ data }))
+
+    it("does not latch outOfStock when another row for the same printing and finish is in stock", async () => {
+      const oosFirst = await fetchCardKingdomPrices(
+        ckFetch([
+          { scryfall_id: "p-1", is_foil: "false", price_retail: "2.00", qty_retail: 0 },
+          { scryfall_id: "p-1", is_foil: "false", price_retail: "2.50", qty_retail: 5 },
+          { scryfall_id: "p-1", is_foil: "true", price_retail: "6.00", qty_retail: 0 },
+          { scryfall_id: "p-1", is_foil: "true", price_retail: "7.50", qty_retail: 2 },
+        ]),
+      )
+      expect(oosFirst.get("p-1")).toEqual({
+        retailCents: 250,
+        foilRetailCents: 750,
+        foilQty: 2,
+      })
+
+      const inStockFirst = await fetchCardKingdomPrices(
+        ckFetch([
+          { scryfall_id: "p-1", is_foil: "false", price_retail: "2.50", qty_retail: 5 },
+          { scryfall_id: "p-1", is_foil: "false", price_retail: "2.00", qty_retail: 0 },
+          { scryfall_id: "p-1", is_foil: "true", price_retail: "7.50", qty_retail: 2 },
+          { scryfall_id: "p-1", is_foil: "true", price_retail: "6.00", qty_retail: 0 },
+        ]),
+      )
+      expect(inStockFirst.get("p-1")).toEqual(oosFirst.get("p-1"))
+    })
+
+    it("marks outOfStock only when every retail row for that finish has zero stock, and sums low-stock quantities", async () => {
+      const prices = await fetchCardKingdomPrices(
+        ckFetch([
+          { scryfall_id: "p-oos", is_foil: "false", price_retail: "3.00", qty_retail: 0 },
+          { scryfall_id: "p-oos", is_foil: "false", price_retail: "2.50", qty_retail: 0 },
+          { scryfall_id: "p-sum", is_foil: "false", price_retail: "1.50", qty_retail: 2 },
+          { scryfall_id: "p-sum", is_foil: "false", price_retail: "2.00", qty_retail: 2 },
+        ]),
+      )
+      expect(prices.get("p-oos")).toEqual({ retailCents: 250, outOfStock: true })
+      expect(prices.get("p-sum")).toEqual({ retailCents: 150 })
+    })
+
+    it("ignores $0.00 retail rows so they do not overwrite a positive price or clear outOfStock", async () => {
+      const prices = await fetchCardKingdomPrices(
+        ckFetch([
+          { scryfall_id: "p-in", is_foil: "false", price_retail: "0.00", qty_retail: 5 },
+          { scryfall_id: "p-in", is_foil: "false", price_retail: "2.50", qty_retail: 2 },
+          { scryfall_id: "p-oos", is_foil: "false", price_retail: "0.00", qty_retail: 5 },
+          { scryfall_id: "p-oos", is_foil: "false", price_retail: "3.00", qty_retail: 0 },
+        ]),
+      )
+      expect(prices.get("p-in")).toEqual({ retailCents: 250, qty: 2 })
+      expect(prices.get("p-oos")).toEqual({ retailCents: 300, outOfStock: true })
     })
   })
 })

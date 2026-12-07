@@ -57,21 +57,25 @@ let mockHasPrices = true
 jest.mock("@/storage/catalogDb", () => ({
   catalogDb: {
     hasPrices: () => mockHasPrices,
-    getPrinting: (_game: string, printingId: string) =>
-      mockCatalogPrices.has(printingId)
-        ? {
-            game: "mtg",
-            printingId,
-            cardId: `card-${printingId}`,
-            name: printingId,
-            nameNormalized: printingId,
-            setCode: "tst",
-            collectorNumber: "1",
-            finishes: ["nonfoil"],
-          }
-        : undefined,
-    findPrintingsByCardId: () => [],
-    findPrintingsByName: () => [],
+    getPrintingsBatch: (_game: string, ids: readonly string[]) => {
+      const map = new Map()
+      for (const printingId of ids) {
+        if (!mockCatalogPrices.has(printingId)) continue
+        map.set(printingId, {
+          game: "mtg",
+          printingId,
+          cardId: `card-${printingId}`,
+          name: printingId,
+          nameNormalized: printingId,
+          setCode: "tst",
+          collectorNumber: "1",
+          finishes: ["nonfoil"],
+        })
+      }
+      return map
+    },
+    findPrintingsByCardIdsBatch: () => new Map(),
+    findPrintingsByNamesBatch: () => new Map(),
     getPricesBatch: (_game: string, ids: readonly string[]) => {
       const map = new Map()
       for (const id of ids) {
@@ -292,5 +296,97 @@ describe("DeckVersionCompareSheet", () => {
     expect(view.queryByTestId("version-compare-lands-delta")).toBeNull()
     expect(view.queryByTestId("version-compare-curve")).toBeNull()
     expect(view.getByText("Card details are missing, so stats are not compared.")).toBeTruthy()
+  })
+
+  it("hides empty-version analysis metrics, omits zero summary chips, and matches rounded average mana delta", () => {
+    const emptyView = renderCompare({
+      getCachedCards: () => [],
+      loadCards: async () => [],
+    })
+    expect(emptyView.queryByTestId("version-compare-avg-delta")).toBeNull()
+    expect(emptyView.queryByTestId("version-compare-curve")).toBeNull()
+    emptyView.unmount()
+
+    const cutsOnly = renderCompare({
+      getCachedCards: (id) =>
+        id === "v1"
+          ? [
+              { name: "Sol Ring", quantity: 1, printingId: "p-sol" },
+              { name: "Cancel", quantity: 2, printingId: "p-cancel" },
+            ]
+          : [{ name: "Sol Ring", quantity: 1, printingId: "p-sol" }],
+    })
+    expect(cutsOnly.queryByTestId("version-compare-added-total")).toBeNull()
+    expect(cutsOnly.getByTestId("version-compare-cut-total")).toHaveTextContent("\u22122 cut")
+    cutsOnly.unmount()
+
+    const addsOnly = renderCompare({
+      getCachedCards: (id) =>
+        id === "v1"
+          ? [{ name: "Sol Ring", quantity: 1, printingId: "p-sol" }]
+          : [
+              { name: "Sol Ring", quantity: 1, printingId: "p-sol" },
+              { name: "Arcane Signet", quantity: 1, printingId: "p-signet" },
+            ],
+    })
+    expect(addsOnly.getByTestId("version-compare-added-total")).toHaveTextContent("+1 added")
+    expect(addsOnly.queryByTestId("version-compare-cut-total")).toBeNull()
+    addsOnly.unmount()
+
+    const roundingView = renderCompare({
+      getCachedCards: (id) =>
+        id === "v1"
+          ? [
+              { name: "Arcane Signet", quantity: 333, printingId: "p-signet" },
+              { name: "Cancel", quantity: 167, printingId: "p-cancel" },
+            ]
+          : [
+              { name: "Arcane Signet", quantity: 331, printingId: "p-signet" },
+              { name: "Cancel", quantity: 169, printingId: "p-cancel" },
+            ],
+    })
+    const avgRow = roundingView.getByTestId("version-compare-avg-delta")
+    expect(within(avgRow).getByText("2.33 → 2.34")).toBeTruthy()
+    expect(within(avgRow).getByText("+0.01")).toBeTruthy()
+  })
+
+  it("does not cancel or re-fire loadCards when parent re-renders with new callback identities", async () => {
+    let resolveLoad: (cards: readonly DeckCard[]) => void = () => {}
+    const loadSpy = jest.fn(
+      (_id: string) =>
+        new Promise<readonly DeckCard[]>((resolve) => {
+          resolveLoad = resolve
+        }),
+    )
+
+    const view = renderCompare({
+      getCachedCards: (id) => (id === "v2" ? v2Cards : undefined),
+      loadCards: (id) => loadSpy(id),
+    })
+
+    expect(loadSpy).toHaveBeenCalledTimes(1)
+
+    view.rerender(
+      <ThemeProvider initialContext="light">
+        <DeckVersionCompareSheet
+          visible
+          onClose={jest.fn()}
+          onDismissed={jest.fn()}
+          game="mtg"
+          format="commander"
+          versions={versions}
+          activeId="v2"
+          getCachedCards={(id) => (id === "v2" ? v2Cards : undefined)}
+          loadCards={(id) => loadSpy(id)}
+        />
+      </ThemeProvider>,
+    )
+
+    expect(loadSpy).toHaveBeenCalledTimes(1)
+    resolveLoad(v1Cards)
+    await waitFor(() => {
+      expect(view.getByTestId("version-compare-added-total")).toHaveTextContent("+4 added")
+    })
+    expect(loadSpy).toHaveBeenCalledTimes(1)
   })
 })

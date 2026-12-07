@@ -477,7 +477,7 @@ it("shows only the open game's places", () => {
 
 it("revalues the list when a price sync keeps the same row count", async () => {
   catalogDb.setMeta("mtg:printings_checked_at", String(Date.now()))
-  catalogDb.setMeta("mtg:prices_checked_at", String(Date.now()))
+  catalogDb.setMeta("mtg:prices_stock1_checked_at", String(Date.now()))
   addCollectionCard(solRing)
   const view = renderCards().goToPlaces()
   fireEvent.press(view.getByTestId("collection-place-unsorted"))

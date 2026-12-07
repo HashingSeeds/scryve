@@ -2,7 +2,7 @@ import type { DeckCard } from "@/features/decks/deckCards"
 import { catalogDb } from "@/storage/catalogDb"
 import type { CatalogPrice } from "@/storage/catalogDbTypes"
 
-import { normalizePrintingName, summarizePrintingPrices } from "./catalogSync"
+import { bestRetailPriceCents, normalizePrintingName } from "./catalogSync"
 import { ownedQuantitiesByCardId } from "./collectionStore"
 import type { DeckOwnershipSummary } from "./deckOwnership"
 
@@ -23,24 +23,6 @@ export interface DeckCardRowMeta extends CardRowMeta {
   needed: number
 }
 
-const PRICE_FINISHES = ["nonfoil", "foil", "etched"]
-
-function retailPriceCents(rows: readonly CatalogPrice[] | undefined): number | undefined {
-  if (!rows || rows.length === 0) return undefined
-  for (const finish of PRICE_FINISHES) {
-    const summary = summarizePrintingPrices(rows, finish, "NM")
-    const cents =
-      (summary.retailCents !== undefined && summary.retailCents > 0
-        ? summary.retailCents
-        : undefined) ??
-      (summary.ckRetailCents !== undefined && summary.ckRetailCents > 0
-        ? summary.ckRetailCents
-        : undefined)
-    if (cents !== undefined) return cents
-  }
-  return undefined
-}
-
 function resolveBatchPrices(
   game: string,
   printingIds: readonly (string | undefined)[],
@@ -56,7 +38,7 @@ function resolveBatchPrices(
       : new Map<string, CatalogPrice[]>()
 
   return printingIds.map((printingId) =>
-    printingId ? retailPriceCents(directPrices.get(printingId)) : undefined,
+    printingId ? bestRetailPriceCents(directPrices.get(printingId)) : undefined,
   )
 }
 
@@ -68,33 +50,55 @@ export function resolveCardRowMeta<T extends CardMetaTarget>(
   if (cards.length === 0) return result
 
   const hasPrintings = catalogDb.hasPrintings(game)
-  const cardIdByPrinting = new Map<string, string | undefined>()
-  const cardIdByName = new Map<string, string | undefined>()
-
   const printingIds: (string | undefined)[] = new Array(cards.length)
+  const normalizedNames: string[] = new Array(cards.length)
+  const unresolvedPrintingIds: string[] = []
+
+  for (let i = 0; i < cards.length; i += 1) {
+    const card = cards[i]
+    const printingId = card.scryfallId ?? card.printingId
+    printingIds[i] = printingId
+    normalizedNames[i] = normalizePrintingName(card.name)
+    if (!card.oracleId && !card.cardId && hasPrintings && printingId) {
+      unresolvedPrintingIds.push(printingId)
+    }
+  }
+
+  const printingsById =
+    unresolvedPrintingIds.length > 0
+      ? catalogDb.getPrintingsBatch(game, unresolvedPrintingIds)
+      : new Map()
+
+  const unresolvedNames: string[] = []
+  for (let i = 0; i < cards.length; i += 1) {
+    const card = cards[i]
+    const printingId = printingIds[i]
+    const cardId =
+      card.oracleId ??
+      card.cardId ??
+      (printingId ? printingsById.get(printingId)?.cardId : undefined)
+    if (!cardId && hasPrintings) unresolvedNames.push(normalizedNames[i])
+  }
+
+  const printingsByName =
+    unresolvedNames.length > 0
+      ? catalogDb.findPrintingsByNamesBatch(game, unresolvedNames)
+      : new Map()
+
   const identities: { nameKey: string; cardId: string }[] = new Array(cards.length)
   const queryIds: string[] = []
 
   for (let i = 0; i < cards.length; i += 1) {
     const card = cards[i]
-    const printingId = card.scryfallId ?? card.printingId
-    const normalized = normalizePrintingName(card.name)
+    const printingId = printingIds[i]
+    const normalized = normalizedNames[i]
     const nameKey = `name:${normalized}`
-    let cardId = card.oracleId ?? card.cardId
-    if (!cardId && hasPrintings && printingId) {
-      if (!cardIdByPrinting.has(printingId)) {
-        cardIdByPrinting.set(printingId, catalogDb.getPrinting(game, printingId)?.cardId)
-      }
-      cardId = cardIdByPrinting.get(printingId)
-    }
-    if (!cardId && hasPrintings) {
-      if (!cardIdByName.has(normalized)) {
-        cardIdByName.set(normalized, catalogDb.findPrintingsByName(game, normalized)[0]?.cardId)
-      }
-      cardId = cardIdByName.get(normalized)
-    }
+    const cardId =
+      card.oracleId ??
+      card.cardId ??
+      (printingId ? printingsById.get(printingId)?.cardId : undefined) ??
+      printingsByName.get(normalized)?.[0]?.cardId
     const resolvedCardId = cardId ?? nameKey
-    printingIds[i] = printingId
     identities[i] = { nameKey, cardId: resolvedCardId }
     queryIds.push(resolvedCardId)
     if (resolvedCardId !== nameKey) queryIds.push(nameKey)

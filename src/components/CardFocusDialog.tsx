@@ -23,7 +23,7 @@ import { Sheet } from "@/components/Sheet"
 import { Text } from "@/components/Text"
 import { TextAction } from "@/components/TextAction"
 import {
-  lookupPrintingPrice,
+  bestRetailPriceCents,
   normalizePrintingName,
   useCatalogSync,
 } from "@/features/collection/catalogSync"
@@ -43,6 +43,7 @@ import { formatCopies, formatCurrency, formatList, joinParts } from "@/i18n/form
 import { translate } from "@/i18n/translate"
 import { catalogDb } from "@/storage/catalogDb"
 import { useAppTheme } from "@/theme/context"
+import { towardEnd } from "@/theme/direction"
 import type { ThemedStyle } from "@/theme/types"
 import { captureAnalytics } from "@/utils/analytics"
 import { accessibleForeground } from "@/utils/colorContrast"
@@ -218,10 +219,27 @@ export function CardFocusDialog({
   const printings = useMemo(() => {
     if (!showCycler || !card.game) return []
     void version
-    const byId = card.cardId ? catalogDb.findPrintingsByCardId(card.game, card.cardId) : []
-    if (byId.length > 0) return byId
+    if (card.cardId) {
+      const resolvedCardId = catalogDb.getPrinting(card.game, card.cardId)?.cardId ?? card.cardId
+      const byId = catalogDb.findPrintingsByCardId(card.game, resolvedCardId)
+      if (byId.length > 0) return byId
+    }
     return catalogDb.findPrintingsByName(card.game, normalizePrintingName(card.name))
   }, [showCycler, card.game, card.cardId, card.name, version])
+  const printingPrices = useMemo(() => {
+    const result = new Map<string, number>()
+    if (!showCycler || !card.game || printings.length === 0) return result
+    void version
+    const rowsByPrinting = catalogDb.getPricesBatch(
+      card.game,
+      printings.map((item) => item.printingId),
+    )
+    for (const [printingId, rows] of rowsByPrinting) {
+      const cents = bestRetailPriceCents(rows)
+      if (cents !== undefined) result.set(printingId, cents)
+    }
+    return result
+  }, [showCycler, card.game, printings, version])
   // why: printing tracked by id, not index, so catalog refreshes keep the one on screen; a dropped id falls back to the first.
   const [selectedPrintingId, setSelectedPrintingId] = useState(card.cardId)
   useEffect(() => {
@@ -246,18 +264,17 @@ export function CardFocusDialog({
         .runOnJS(true)
         .activeOffsetX([-12, 12])
         .onEnd((event) => {
-          if (Math.abs(event.translationX) > 24) cycle(event.translationX < 0 ? 1 : -1)
+          if (Math.abs(event.translationX) > 24) {
+            cycle(event.translationX * towardEnd < 0 ? 1 : -1)
+          }
         }),
     [cycle],
   )
-  const printingPrice =
-    focusedPrinting && card.game && pricing !== "hidden"
-      ? lookupPrintingPrice(card.game, focusedPrinting.printingId, "nonfoil", "NM").retailCents
-      : undefined
+  const printingPrice = focusedPrinting ? printingPrices.get(focusedPrinting.printingId) : undefined
   const printingBarText = focusedPrinting
     ? joinParts([
         focusedPrinting.setCode.toUpperCase(),
-        `#${focusedPrinting.collectorNumber}`,
+        focusedPrinting.collectorNumber ? `#${focusedPrinting.collectorNumber}` : undefined,
         translate("decks:cardScan.condition.NM"),
         printingPrice ? formatCurrency(printingPrice) : undefined,
       ])
@@ -456,6 +473,7 @@ export function CardFocusDialog({
                 icon="back"
                 size={18}
                 color={theme.colors.tint}
+                containerStyle={printings.length < 2 ? $dimmed : undefined}
                 accessibilityRole="button"
                 accessibilityLabel={translate("decks:cardFocus.previousPrinting")}
                 disabled={printings.length < 2}
@@ -479,6 +497,7 @@ export function CardFocusDialog({
                 icon="forward"
                 size={18}
                 color={theme.colors.tint}
+                containerStyle={printings.length < 2 ? $dimmed : undefined}
                 accessibilityRole="button"
                 accessibilityLabel={translate("decks:cardFocus.nextPrinting")}
                 disabled={printings.length < 2}
@@ -614,11 +633,7 @@ export function CardFocusDialog({
             game={card.game ?? ""}
             printings={printings}
             selectedPrintingId={focusedPrinting?.printingId}
-            priceCents={(item) =>
-              card.game
-                ? lookupPrintingPrice(card.game, item.printingId, "nonfoil", "NM").retailCents
-                : undefined
-            }
+            priceCents={(item) => printingPrices.get(item.printingId)}
             onPick={(item) => {
               setSelectedPrintingId(item.printingId)
               setPrintingsOpen(false)
@@ -693,6 +708,7 @@ export function CardFocusDialog({
 }
 
 const $scrollBody: ViewStyle = { flex: 1 }
+const $dimmed: ViewStyle = { opacity: 0.4 }
 const $changePrinting: ViewStyle = { alignSelf: "flex-start" }
 // why: blank space under short card text still counts as outside the keyword popover.
 const $grow: ViewStyle = { flexGrow: 1 }

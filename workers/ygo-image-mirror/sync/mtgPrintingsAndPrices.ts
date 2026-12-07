@@ -104,10 +104,70 @@ async function* jsonLines(body: ReadableStream<Uint8Array>) {
   if (buffered.trim()) yield buffered
 }
 
+interface CardKingdomFinishAccumulator {
+  inStockRetailCents?: number
+  anyRetailCents?: number
+  buylistCents?: number
+  hasInStockRetail: boolean
+  hasOutOfStockRetail: boolean
+  hasUnknownOrHighStock: boolean
+  inStockQtySum: number
+}
+
+function emptyCkFinish(): CardKingdomFinishAccumulator {
+  return {
+    hasInStockRetail: false,
+    hasOutOfStockRetail: false,
+    hasUnknownOrHighStock: false,
+    inStockQtySum: 0,
+  }
+}
+
+function mergeCkFinish(
+  state: CardKingdomFinishAccumulator,
+  retail: number | undefined,
+  buylist: number | undefined,
+  rawQty: unknown,
+) {
+  if (buylist !== undefined) state.buylistCents = buylist
+  if (retail === undefined || retail <= 0) return
+  state.anyRetailCents =
+    state.anyRetailCents === undefined ? retail : Math.min(state.anyRetailCents, retail)
+  if (rawQty === 0) {
+    state.hasOutOfStockRetail = true
+    return
+  }
+  state.hasInStockRetail = true
+  state.inStockRetailCents =
+    state.inStockRetailCents === undefined ? retail : Math.min(state.inStockRetailCents, retail)
+  if (typeof rawQty === "number" && Number.isInteger(rawQty) && rawQty > 0) {
+    state.inStockQtySum += rawQty
+    if (rawQty >= LOW_STOCK_LIMIT) state.hasUnknownOrHighStock = true
+  } else {
+    state.hasUnknownOrHighStock = true
+  }
+}
+
+function finalizeCkFinish(state: CardKingdomFinishAccumulator) {
+  const retailCents = state.hasInStockRetail ? state.inStockRetailCents : state.anyRetailCents
+  const outOfStock = !state.hasInStockRetail && state.hasOutOfStockRetail ? true : undefined
+  const qty =
+    state.hasInStockRetail &&
+    !state.hasUnknownOrHighStock &&
+    state.inStockQtySum > 0 &&
+    state.inStockQtySum < LOW_STOCK_LIMIT
+      ? state.inStockQtySum
+      : undefined
+  return { retailCents, buylistCents: state.buylistCents, outOfStock, qty }
+}
+
 export async function fetchCardKingdomPrices(
   fetcher: Fetch = fetch,
 ): Promise<Map<string, CardKingdomEntry>> {
-  const byScryfallId = new Map<string, CardKingdomEntry>()
+  const accumulators = new Map<
+    string,
+    { name?: string; nonfoil: CardKingdomFinishAccumulator; foil: CardKingdomFinishAccumulator }
+  >()
   const response = await fetcher(CARD_KINGDOM_PRICELIST_URL, {
     headers: { "User-Agent": "Scryve/1.0 (https://scryve.app)", "Accept": "application/json" },
     signal: AbortSignal.timeout(60_000),
@@ -128,35 +188,32 @@ export async function fetchCardKingdomPrices(
     const retail = parsePriceCents(record?.price_retail)
     const buylist = parsePriceCents(record?.price_buy)
     if (retail === undefined && buylist === undefined) continue
-    const rawQty = record?.qty_retail
-    const lowStockQty =
-      retail !== undefined &&
-      typeof rawQty === "number" &&
-      Number.isInteger(rawQty) &&
-      rawQty > 0 &&
-      rawQty < LOW_STOCK_LIMIT
-        ? rawQty
-        : undefined
-    const outOfStock = retail !== undefined && rawQty === 0
-    const entry = byScryfallId.get(scryfallId) ?? {}
-    if (retail !== undefined && typeof record?.name === "string") entry.name = record.name
-    if (isFoil) {
-      if (retail !== undefined) entry.foilRetailCents = retail
-      if (buylist !== undefined) entry.foilBuylistCents = buylist
-      if (outOfStock) entry.foilOutOfStock = true
-      if (lowStockQty !== undefined) entry.foilQty = lowStockQty
-      else if (typeof rawQty === "number" && rawQty >= LOW_STOCK_LIMIT) entry.foilQty = undefined
-    } else {
-      if (retail !== undefined) entry.retailCents = retail
-      if (buylist !== undefined) entry.buylistCents = buylist
-      if (outOfStock) entry.outOfStock = true
-      if (lowStockQty !== undefined) entry.qty = lowStockQty
-      else if (typeof rawQty === "number" && rawQty >= LOW_STOCK_LIMIT) entry.qty = undefined
+    const acc = accumulators.get(scryfallId) ?? {
+      nonfoil: emptyCkFinish(),
+      foil: emptyCkFinish(),
     }
-    byScryfallId.set(scryfallId, entry)
+    if (retail !== undefined && typeof record?.name === "string") acc.name = record.name
+    mergeCkFinish(isFoil ? acc.foil : acc.nonfoil, retail, buylist, record?.qty_retail)
+    accumulators.set(scryfallId, acc)
   }
-  if (byScryfallId.size === 0) {
+  if (accumulators.size === 0) {
     throw new Error("Card Kingdom pricelist returned no usable price entries")
+  }
+  const byScryfallId = new Map<string, CardKingdomEntry>()
+  for (const [scryfallId, acc] of accumulators) {
+    const nonfoil = finalizeCkFinish(acc.nonfoil)
+    const foil = finalizeCkFinish(acc.foil)
+    byScryfallId.set(scryfallId, {
+      ...(acc.name !== undefined ? { name: acc.name } : {}),
+      ...(nonfoil.retailCents !== undefined ? { retailCents: nonfoil.retailCents } : {}),
+      ...(foil.retailCents !== undefined ? { foilRetailCents: foil.retailCents } : {}),
+      ...(nonfoil.buylistCents !== undefined ? { buylistCents: nonfoil.buylistCents } : {}),
+      ...(foil.buylistCents !== undefined ? { foilBuylistCents: foil.buylistCents } : {}),
+      ...(nonfoil.outOfStock ? { outOfStock: true } : {}),
+      ...(foil.outOfStock ? { foilOutOfStock: true } : {}),
+      ...(nonfoil.qty !== undefined ? { qty: nonfoil.qty } : {}),
+      ...(foil.qty !== undefined ? { foilQty: foil.qty } : {}),
+    })
   }
   return byScryfallId
 }

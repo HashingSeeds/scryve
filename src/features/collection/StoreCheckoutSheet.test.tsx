@@ -43,7 +43,7 @@ beforeEach(() => {
   catalogDb.clearAll()
   storage.clearAll()
   // why: mark prices checked now so sheet mount does not fire a live network sync during unit tests.
-  catalogDb.setMeta("mtg:prices_checked_at", String(Date.now()))
+  catalogDb.setMeta("mtg:prices_stock1_checked_at", String(Date.now()))
   catalogDb.setMeta("mtg:prices_as_of", String(Date.now() - 2 * 3_600_000))
 })
 
@@ -511,4 +511,97 @@ test("Switch all to cheapest optimizes every available store and Reset restores 
   expect(screen.getByTestId("store-checkout-tcgplayer")).toHaveTextContent(/\$6\.00/)
   expect(screen.getByTestId("store-checkout-manapool")).toHaveTextContent(/\$8\.00/)
   expect(screen.queryByTestId("store-checkout-reset")).toBeNull()
+})
+
+test("Compare tab omits the green Lowest badge for single-store or tied rows and batches printing picker prices", () => {
+  catalogDb.setMeta("mtg:mana_pool_priced", "1")
+  catalogDb.replacePrintings(
+    "mtg",
+    [
+      {
+        game: "mtg",
+        printingId: "sol-cmm",
+        cardId: "ora-sol",
+        name: "Sol Ring",
+        nameNormalized: "sol ring",
+        setCode: "cmm",
+        collectorNumber: "",
+        finishes: ["nonfoil"],
+        tcgplayerId: 101,
+      },
+      {
+        game: "mtg",
+        printingId: "bolt-fdn",
+        cardId: "ora-bolt",
+        name: "Lightning Bolt",
+        nameNormalized: "lightning bolt",
+        setCode: "fdn",
+        collectorNumber: "100",
+        finishes: ["nonfoil"],
+        tcgplayerId: 102,
+      },
+    ],
+    "v1",
+  )
+  catalogDb.replacePrices("mtg", [
+    {
+      game: "mtg",
+      printingId: "sol-cmm",
+      finish: "nonfoil",
+      source: "tcgplayer",
+      currency: "USD",
+      retailCents: 250,
+      updatedAt: "2026-12-03T00:00:00Z",
+    },
+    {
+      game: "mtg",
+      printingId: "bolt-fdn",
+      finish: "nonfoil",
+      source: "cardkingdom",
+      currency: "USD",
+      retailCents: 100,
+      updatedAt: "2026-12-03T00:00:00Z",
+    },
+    {
+      game: "mtg",
+      printingId: "bolt-fdn",
+      finish: "nonfoil",
+      source: "manapool",
+      currency: "USD",
+      retailCents: 100,
+      updatedAt: "2026-12-03T00:00:00Z",
+    },
+    {
+      game: "mtg",
+      printingId: "bolt-fdn",
+      finish: "nonfoil",
+      source: "tcgplayer",
+      currency: "USD",
+      retailCents: 100,
+      updatedAt: "2026-12-03T00:00:00Z",
+    },
+  ])
+
+  const { items } = computeDeckOwnership("mtg", [
+    { name: "Sol Ring", oracleId: "ora-sol", scryfallId: "sol-cmm", quantity: 1 },
+    { name: "Lightning Bolt", oracleId: "ora-bolt", scryfallId: "bolt-fdn", quantity: 1 },
+  ])
+
+  const perRowPriceSpy = jest.spyOn(catalogDb, "getPricesForPrinting")
+  try {
+    const screen = render(<Checkout items={items} />)
+    fireEvent.press(screen.getByTestId("store-checkout-tcgplayer"))
+    expect(screen.getByText("CMM")).toBeTruthy()
+    expect(screen.queryByText(/CMM · #/)).toBeNull()
+
+    fireEvent.press(screen.getByTestId("store-checkout-line-ora-sol"))
+    expect(perRowPriceSpy).not.toHaveBeenCalled()
+    fireEvent.press(screen.getByTestId("store-checkout-back"))
+
+    fireEvent.press(screen.getByTestId("store-checkout-tabs-compare"))
+    expect(screen.queryByText("Lowest")).toBeNull()
+    expect(screen.queryByText("Lowest · est.")).toBeNull()
+  } finally {
+    perRowPriceSpy.mockRestore()
+  }
 })
