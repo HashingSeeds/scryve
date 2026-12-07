@@ -77,7 +77,6 @@ import {
   type FinishBlocker,
 } from "@/features/connected/useConnectedEnding"
 import { useConnectedGame, type ConnectedGameRuntime } from "@/features/connected/useConnectedGame"
-import { useConnectedPregame, type PregameActions } from "@/features/connected/useConnectedPregame"
 import { useConvexOnline } from "@/features/connected/useConvexOnline"
 import { isSharedDeckKey } from "@/features/decks/sharedDecks"
 import { CLAIM_CHIP, type DiceSeatChip, type TurnChipState } from "@/features/game/dice"
@@ -113,6 +112,7 @@ import { TurnDialog, useChessMinutes, useTurnsEnabled } from "@/features/game/Tu
 import { PASS_UNDO_MS } from "@/features/game/turnTab"
 import type { CommanderSlot, GamePlayer, PlayerId } from "@/features/game/types"
 import { usePhoneHint } from "@/features/game/usePhoneHint"
+import { useConnectedPregame, type PregameActions } from "@/features/game/usePregame"
 import { modeChipBeside } from "@/features/modes/modeChipBeside"
 import { modeLogRow } from "@/features/modes/modeLogRow"
 import { ModesDialog } from "@/features/modes/ModesDialog"
@@ -1211,7 +1211,7 @@ const ConnectedBoardReady = memo(function ConnectedBoardReady({
     seatFor: (player: GamePlayer) => dice.grid.seatFor(player) ?? pregameSeat.seatFor(player.id),
     onPressSeat: (player: GamePlayer) => {
       if (!pregameSeat.pressOffer || dice.grid.seatFor(player)) return dice.grid.onPressSeat(player)
-      pregameSeat.pressOffer(player.id)
+      pregameSeat.pressOffer(player)
     },
     onChoose: (player: GamePlayer, order: "first" | "second") => {
       if (!pregameSeat.choose) return dice.grid.onChoose(player, order)
