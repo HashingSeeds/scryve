@@ -766,8 +766,8 @@ const board = {
     newGame: "Start new game",
     // Opens the screen for joining another player's game with its code, or one on this Wi-Fi.
     join: "Join game",
-    // Opens setup for a game other phones join, online or on this Wi-Fi.
-    host: "Host connected game",
+    // Opens setup for a game other phones join, online or on this Wi-Fi. A short button label: one line, a few words at most.
+    host: "Host game",
     // Beside a dimmed setting in the board's Game sheet while a game is in play. Changing it ends this game first. Very short.
     nextGame: "Applies next game",
     // Alert body when a next-game change from the Game sheet can't go ahead because the device refuses to save the game. The board stays as it was; the player can try the change again from the Game sheet.

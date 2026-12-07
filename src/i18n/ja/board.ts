@@ -570,7 +570,7 @@ export default {
   gameSheet: {
     newGame: "新しいゲームを始める",
     join: "ゲームに参加",
-    host: "通信対戦をホスト",
+    host: "ゲームをホスト",
     nextGame: "次のゲームから適用",
     notApplied: "変更を適用できませんでした。「ゲーム」からもう一度お試しください。",
   },

@@ -617,7 +617,7 @@ export default {
   gameSheet: {
     newGame: "Empezar partida nueva",
     join: "Unirse a una partida",
-    host: "Crear partida conectada",
+    host: "Crear partida",
     nextGame: "Se aplica en la próxima partida",
     notApplied: "El cambio no se aplicó. Inténtalo de nuevo desde Partida.",
   },

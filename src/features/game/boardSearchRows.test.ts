@@ -75,7 +75,7 @@ describe("boardSearchRows", () => {
         settings: [],
         screens: [
           { screen: "join", label: "Join game" },
-          { screen: "host", label: "Host connected game" },
+          { screen: "host", label: "Host game" },
         ],
         query,
         tab: "all",
