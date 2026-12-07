@@ -189,6 +189,8 @@ describe("Magic", () => {
       "Crackling Drake",
       1,
       mtg({
+        "typeLine": "Creature — Drake",
+        "rarity": "uncommon",
         "colorIdentity": "UR",
         "legality:commander": "legal",
         "legality:paupercommander": "not_legal",
@@ -240,6 +242,8 @@ describe("Magic", () => {
         "Stone-Throwing Devils",
         1,
         mtg({
+          "typeLine": "Creature — Devil",
+          "rarity": "common",
           "colorIdentity": "B",
           "legality:commander": "banned",
           "legality:paupercommander": "banned",
@@ -253,6 +257,177 @@ describe("Magic", () => {
         name: "Stone-Throwing Devils",
         format: "paupercommander",
         status: "banned",
+      },
+    ])
+  })
+
+  it("Pauper Commander flags illegal commanders and accepts valid Background pairs and uncommon reprints", () => {
+    const abdel = card(
+      "commander",
+      "Abdel Adrian, Gorion's Ward",
+      1,
+      mtg({
+        "typeLine": "Legendary Creature — Human Warrior",
+        "oracleText": "Choose a Background",
+        "rarity": "uncommon",
+        "colorIdentity": "W",
+        "legality:commander": "legal",
+        "legality:paupercommander": "not_legal",
+      }),
+    )
+    const uncommonBg = card(
+      "commander",
+      "Cloakwood Hermit",
+      1,
+      mtg({
+        "typeLine": "Legendary Enchantment — Background",
+        "rarity": "uncommon",
+        "colorIdentity": "G",
+        "legality:commander": "legal",
+        "legality:paupercommander": "not_legal",
+      }),
+    )
+    const commonBg = card(
+      "commander",
+      "Candlekeep Sage",
+      1,
+      mtg({
+        "typeLine": "Legendary Enchantment — Background",
+        "rarity": "common",
+        "colorIdentity": "U",
+        "legality:commander": "legal",
+        "legality:paupercommander": "legal",
+      }),
+    )
+
+    expect(
+      mtgIssues("paupercommander", [
+        card(
+          "commander",
+          "Urza, Lord High Artificer",
+          1,
+          mtg({
+            "typeLine": "Legendary Creature — Human Artificer",
+            "rarity": "mythic",
+            "colorIdentity": "U",
+            "legality:commander": "legal",
+            "legality:paupercommander": "not_legal",
+          }),
+        ),
+        card("main", "Island", 99),
+      ]),
+    ).toEqual([
+      {
+        code: "legality",
+        name: "Urza, Lord High Artificer",
+        format: "paupercommander",
+        status: "not_legal",
+      },
+    ])
+
+    expect(
+      mtgIssues("paupercommander", [
+        card(
+          "commander",
+          "Narset, Parter of Veils",
+          1,
+          mtg({
+            "typeLine": "Legendary Planeswalker — Narset",
+            "rarity": "uncommon",
+            "colorIdentity": "U",
+            "legality:commander": "legal",
+            "legality:paupercommander": "not_legal",
+          }),
+        ),
+        card("main", "Island", 99),
+      ]),
+    ).toEqual([
+      {
+        code: "legality",
+        name: "Narset, Parter of Veils",
+        format: "paupercommander",
+        status: "not_legal",
+      },
+    ])
+
+    expect(mtgIssues("paupercommander", [abdel, commonBg, card("main", "Plains", 98)])).toEqual([
+      {
+        code: "legality",
+        name: "Candlekeep Sage",
+        format: "paupercommander",
+        status: "not_legal",
+      },
+    ])
+
+    expect(mtgIssues("paupercommander", [abdel, uncommonBg, card("main", "Plains", 98)])).toEqual(
+      [],
+    )
+
+    expect(mtgIssues("paupercommander", [uncommonBg, card("main", "Forest", 99)])).toEqual([
+      {
+        code: "legality",
+        name: "Cloakwood Hermit",
+        format: "paupercommander",
+        status: "not_legal",
+      },
+    ])
+
+    expect(
+      mtgIssues("paupercommander", [
+        card(
+          "commander",
+          "Tatyova, Benthic Druid",
+          1,
+          mtg({
+            "typeLine": "Legendary Creature — Merfolk Druid",
+            "rarity": "common",
+            "hasUncommonPrinting": "true",
+            "colorIdentity": "GU",
+            "legality:commander": "legal",
+            "legality:paupercommander": "legal",
+          }),
+        ),
+        card("main", "Island", 99),
+      ]),
+    ).toEqual([])
+
+    expect(
+      mtgIssues("paupercommander", [
+        card(
+          "commander",
+          "Crackling Drake",
+          1,
+          mtg({
+            "typeLine": "Creature — Drake",
+            "oracleText": "Flying",
+            "rarity": "uncommon",
+            "colorIdentity": "UR",
+            "legality:commander": "legal",
+            "legality:paupercommander": "restricted",
+          }),
+        ),
+        card(
+          "commander",
+          "Tatyova, Benthic Druid",
+          1,
+          mtg({
+            "typeLine": "Legendary Creature — Merfolk Druid",
+            "oracleText":
+              "Landfall — Whenever a land you control enters, you gain 1 life and draw a card.",
+            "rarity": "uncommon",
+            "colorIdentity": "GU",
+            "legality:commander": "legal",
+            "legality:paupercommander": "restricted",
+          }),
+        ),
+        card("main", "Island", 98),
+      ]),
+    ).toEqual([
+      {
+        code: "legality",
+        name: "Tatyova, Benthic Druid",
+        format: "paupercommander",
+        status: "not_legal",
       },
     ])
   })

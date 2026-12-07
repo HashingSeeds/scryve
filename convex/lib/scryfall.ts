@@ -226,7 +226,8 @@ export function normalizeScryfallCard(value: unknown): CardReference | null {
   const eligibility = standaloneCommanderEligibility(card, firstFace)
   const legalities = objectRecord(card.legalities)
   const commanderLegality = stringField(legalities, "commander")
-  const pauperCommanderLegality = stringField(legalities, "paupercommander")
+  const pauperCommanderLegality =
+    stringField(legalities, "paupercommander") ?? (legalities ? "not_legal" : undefined)
   const colors = card.color_identity
   const colorIdentity =
     Array.isArray(colors) &&

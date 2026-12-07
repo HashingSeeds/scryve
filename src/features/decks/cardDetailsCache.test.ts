@@ -196,30 +196,38 @@ describe("card details cache", () => {
     expect(keys).not.toContain("card-1")
   })
 
-  it("repairs a stale Magic batch result through byId, paced one card at a time", async () => {
+  it("batch-repairs stale Pauper Commander results through byIds with a deviceId", async () => {
     const store = memoryStore()
     saveCardDetails({ "stale-id": { typeLine: "Enchantment", oracleText: "{T}: Add {U}." } }, store)
     const query = jest.fn(async () => [{ key: "stale-id", details: { typeLine: "Enchantment" } }])
-    const action = jest.fn(async () => ({
-      typeLine: "Enchantment",
-      pauperCommanderLegality: "banned",
-      commanderLegality: "legal",
-      colorIdentity: "U",
-    }))
+    const action = jest.fn(async () => [
+      {
+        scryfallId: "stale-id",
+        details: {
+          typeLine: "Enchantment",
+          pauperCommanderLegality: "banned",
+          commanderLegality: "legal",
+          colorIdentity: "U",
+        },
+      },
+    ])
     const found = await fetchCardDetails(
       { query, action },
       "mtg",
       [{ name: "Rhystic Study", quantity: 1, scryfallId: "stale-id" }],
       store,
+      { format: "paupercommander", deviceId: "device-test-0001" },
     )
     expect(query).toHaveBeenCalledTimes(1)
     expect(action).toHaveBeenCalledTimes(1)
-    expect(action).toHaveBeenCalledWith(expect.anything(), { scryfallId: "stale-id" })
+    expect(action).toHaveBeenCalledWith(expect.anything(), {
+      scryfallIds: ["stale-id"],
+      deviceId: "device-test-0001",
+    })
     expect(readCardDetail("stale-id", store)).toMatchObject({
       pauperCommanderLegality: "banned",
     })
     expect(found).toEqual([
-      { key: "stale-id", details: { typeLine: "Enchantment" } },
       {
         key: "stale-id",
         details: {
@@ -232,53 +240,130 @@ describe("card details cache", () => {
     ])
   })
 
-  it("repairs a stale batch result for a card the device had not cached", async () => {
+  it("fires zero actions when opening a pre-#1257 cached 100-card Commander, Modern, or Standard deck", async () => {
     const store = memoryStore()
-    const query = jest.fn(async () => [{ key: "cold-id", details: { typeLine: "Enchantment" } }])
-    const action = jest.fn(async () => ({
-      typeLine: "Enchantment",
-      pauperCommanderLegality: "banned",
+    const cards = Array.from({ length: 100 }, (_, index) => ({
+      name: `Card ${index}`,
+      quantity: 1,
+      scryfallId: `00000000-0000-0000-0000-${String(index).padStart(12, "0")}`,
     }))
-    const found = await fetchCardDetails(
-      { query, action },
-      "mtg",
-      [{ name: "Rhystic Study", quantity: 1, scryfallId: "cold-id" }],
+    saveCardDetails(
+      Object.fromEntries(
+        cards.map((card) => [
+          card.scryfallId,
+          {
+            typeLine: "Creature",
+            oracleText: "Flying",
+            commanderEligibility: "ineligible",
+            commanderLegality: "legal",
+            commanderRulesUpdatedAt: "2026-01-01T00:00:00.000Z",
+          },
+        ]),
+      ),
       store,
     )
-    expect(action).toHaveBeenCalledTimes(1)
-    expect(readCardDetail("cold-id", store)).toMatchObject({ pauperCommanderLegality: "banned" })
-    expect(found).toEqual([
-      { key: "cold-id", details: { typeLine: "Enchantment" } },
-      { key: "cold-id", details: { typeLine: "Enchantment", pauperCommanderLegality: "banned" } },
-    ])
+    const query = jest.fn(async () => [])
+    const action = jest.fn()
+    for (const format of ["commander", "modern", "standard"]) {
+      await fetchCardDetails({ query, action }, "mtg", cards, store, { format })
+      await prefetchCardDetails(
+        { query, action },
+        { game: "mtg", format, versionId: `v-${format}`, revision: 1, cards },
+        store,
+      )
+    }
+    expect(query).not.toHaveBeenCalled()
+    expect(action).not.toHaveBeenCalled()
+
+    const coldStore = memoryStore()
+    const coldQuery = jest.fn(async () =>
+      cards.map((card) => ({
+        key: card.scryfallId,
+        details: { typeLine: "Creature", oracleText: "Flying" },
+      })),
+    )
+    await fetchCardDetails({ query: coldQuery, action }, "mtg", cards, coldStore, {
+      format: "commander",
+    })
+    expect(coldQuery).toHaveBeenCalledTimes(1)
+    expect(action).not.toHaveBeenCalled()
   })
 
-  it("keeps healed repairs and stops pacing when a repair is refused", async () => {
+  it("chunks 100-card Pauper Commander healing into 75-card byIds batches and does not fail or loop when Scryfall omits legality", async () => {
     const store = memoryStore()
-    const query = jest.fn(async () => [
-      { key: "stale-a", details: { typeLine: "Enchantment" } },
-      { key: "stale-b", details: { typeLine: "Enchantment" } },
-    ])
+    const cards = Array.from({ length: 100 }, (_, index) => ({
+      name: `Pauper Card ${index}`,
+      quantity: 1,
+      scryfallId: `11111111-1111-1111-1111-${String(index).padStart(12, "0")}`,
+    }))
+    const query = jest.fn(async () =>
+      cards.map((card) => ({ key: card.scryfallId, details: { typeLine: "Instant" } })),
+    )
+    const action = jest.fn(async (...callArgs: unknown[]) => {
+      const { scryfallIds } = callArgs[1] as { scryfallIds: string[]; deviceId?: string }
+      return scryfallIds.slice(0, -1).map((scryfallId, index) => ({
+        scryfallId,
+        details:
+          index === 0
+            ? { typeLine: "Instant" }
+            : { typeLine: "Instant", pauperCommanderLegality: "legal" },
+      })) as never
+    })
+    await fetchCardDetails({ query, action }, "mtg", cards, store, {
+      format: "paupercommander",
+      deviceId: "device-pdh-0001",
+    })
+    expect(query).toHaveBeenCalledTimes(1)
+    expect(action).toHaveBeenCalledTimes(2)
+    expect(
+      action.mock.calls.map(([, args]) => (args as { scryfallIds: string[] }).scryfallIds.length),
+    ).toEqual([75, 25])
+    expect(
+      action.mock.calls.every(
+        ([, args]) => (args as { deviceId?: string }).deviceId === "device-pdh-0001",
+      ),
+    ).toBe(true)
+
+    await fetchCardDetails({ query, action }, "mtg", cards, store, {
+      format: "paupercommander",
+      deviceId: "device-pdh-0001",
+    })
+    expect(query).toHaveBeenCalledTimes(1)
+    expect(action).toHaveBeenCalledTimes(2)
+  })
+
+  it("keeps healed Pauper Commander batches and stops when a later batch is refused", async () => {
+    const store = memoryStore()
+    const cards = Array.from({ length: 76 }, (_, index) => ({
+      name: `Card ${index}`,
+      quantity: 1,
+      scryfallId: `22222222-2222-2222-2222-${String(index).padStart(12, "0")}`,
+    }))
+    const query = jest.fn(async () =>
+      cards.map((card) => ({ key: card.scryfallId, details: { typeLine: "Enchantment" } })),
+    )
     const action = jest
       .fn()
-      .mockResolvedValueOnce({ typeLine: "Enchantment", pauperCommanderLegality: "banned" })
+      .mockResolvedValueOnce(
+        cards.slice(0, 75).map((card) => ({
+          scryfallId: card.scryfallId,
+          details: { typeLine: "Enchantment", pauperCommanderLegality: "banned" },
+        })),
+      )
       .mockRejectedValueOnce(new ConvexError({ code: "scryfall_rate_limited" }))
-    const found = await fetchCardDetails(
-      { query, action },
-      "mtg",
-      [
-        { name: "Rhystic Study", quantity: 1, scryfallId: "stale-a" },
-        { name: "Other", quantity: 1, scryfallId: "stale-b" },
-      ],
-      store,
-    )
+    const found = await fetchCardDetails({ query, action }, "mtg", cards, store, {
+      format: "paupercommander",
+      deviceId: "device-test-0002",
+    })
     expect(action).toHaveBeenCalledTimes(2)
-    expect(readCardDetail("stale-a", store)).toMatchObject({ pauperCommanderLegality: "banned" })
-    expect(readCardDetail("stale-b", store)).toMatchObject({ typeLine: "Enchantment" })
-    expect(found).toHaveLength(3)
+    expect(readCardDetail(cards[0].scryfallId, store)).toMatchObject({
+      pauperCommanderLegality: "banned",
+    })
+    expect(readCardDetail(cards[75].scryfallId, store)).toMatchObject({ typeLine: "Enchantment" })
+    expect(found).toHaveLength(76)
   })
 
-  it("raises a refused repair when nothing healed, so the caller can retry", async () => {
+  it("raises a refused Pauper Commander repair when nothing healed, so the caller can retry", async () => {
     const store = memoryStore()
     const query = jest.fn(async () => [{ key: "stale-a", details: { typeLine: "Enchantment" } }])
     const action = jest.fn(async () => {
@@ -290,6 +375,7 @@ describe("card details cache", () => {
         "mtg",
         [{ name: "Rhystic Study", quantity: 1, scryfallId: "stale-a" }],
         store,
+        { format: "paupercommander", deviceId: "device-test-0003" },
       ),
     ).rejects.toMatchObject({ data: { code: "scryfall_rate_limited" } })
   })
@@ -667,5 +753,116 @@ describe("card details cache", () => {
         { key: "lorcana:dodo:", catalogCardId: "dodo" },
       ],
     })
+  })
+
+  it("heals Pauper Commander legality even when a format-less deck fetch started the shared request first", async () => {
+    const store = memoryStore()
+    const card = {
+      name: "Rhystic Study",
+      quantity: 1,
+      scryfallId: "11111111-1111-4111-8111-111111111111",
+    }
+    const staleFromBatch = {
+      typeLine: "Enchantment",
+      oracleText:
+        "Whenever an opponent casts a spell, you may draw a card unless that player pays {1}.",
+      commanderLegality: "legal",
+      rarity: "common",
+    }
+    const healed = {
+      ...staleFromBatch,
+      pauperCommanderLegality: "banned",
+    }
+    let resolveBatch!: (value: { key: string; details: typeof staleFromBatch }[]) => void
+    const query = jest.fn(
+      () =>
+        new Promise<{ key: string; details: typeof staleFromBatch }[]>((resolve) => {
+          resolveBatch = resolve
+        }),
+    )
+    const action = jest.fn(async () => [{ scryfallId: card.scryfallId, details: healed }])
+
+    const analysisLoad = fetchCardDetails({ query, action }, "mtg", [card], store)
+    const pdhLoad = fetchCardDetails({ query, action }, "mtg", [card], store, {
+      format: "paupercommander",
+      deviceId: "device-pdh",
+    })
+    resolveBatch([{ key: card.scryfallId, details: staleFromBatch }])
+    await Promise.all([analysisLoad, pdhLoad])
+
+    expect(action).toHaveBeenCalledTimes(1)
+    expect(action).toHaveBeenCalledWith(expect.anything(), {
+      scryfallIds: [card.scryfallId],
+      deviceId: "device-pdh",
+    })
+    expect(readCardDetail(card.scryfallId, store)?.pauperCommanderLegality).toBe("banned")
+  })
+
+  it("coalesces concurrent Pauper Commander waiters behind a format-less fetch into one byIds repair", async () => {
+    const store = memoryStore()
+    const card = {
+      name: "Rhystic Study",
+      quantity: 1,
+      scryfallId: "22222222-2222-4222-8222-222222222222",
+    }
+    const staleFromBatch = {
+      typeLine: "Enchantment",
+      oracleText:
+        "Whenever an opponent casts a spell, you may draw a card unless that player pays {1}.",
+      commanderLegality: "legal",
+      rarity: "common",
+    }
+    const healed = {
+      ...staleFromBatch,
+      pauperCommanderLegality: "banned",
+    }
+    let resolveBatch!: (value: { key: string; details: typeof staleFromBatch }[]) => void
+    let resolveRepair!: (value: { scryfallId: string; details: typeof healed }[]) => void
+    const query = jest.fn(
+      () =>
+        new Promise<{ key: string; details: typeof staleFromBatch }[]>((resolve) => {
+          resolveBatch = resolve
+        }),
+    )
+    const action = jest.fn(
+      () =>
+        new Promise<{ scryfallId: string; details: typeof healed }[]>((resolve) => {
+          resolveRepair = resolve
+        }),
+    )
+
+    const analysisLoad = fetchCardDetails({ query, action }, "mtg", [card], store)
+    const validationLoad = fetchCardDetails({ query, action }, "mtg", [card], store, {
+      format: "paupercommander",
+      deviceId: "device-pdh",
+    })
+    const prefetchLoad = prefetchCardDetails(
+      { query, action },
+      {
+        game: "mtg",
+        format: "paupercommander",
+        versionId: "v-coalesce",
+        revision: 1,
+        cards: [card],
+        deviceId: "device-pdh",
+      },
+      store,
+    )
+
+    resolveBatch([{ key: card.scryfallId, details: staleFromBatch }])
+    await analysisLoad
+    await Promise.resolve()
+    await Promise.resolve()
+
+    expect(action).toHaveBeenCalledTimes(1)
+    resolveRepair([{ scryfallId: card.scryfallId, details: healed }])
+    await Promise.all([validationLoad, prefetchLoad])
+
+    expect(action).toHaveBeenCalledTimes(1)
+    expect(action).toHaveBeenCalledWith(expect.anything(), {
+      scryfallIds: [card.scryfallId],
+      deviceId: "device-pdh",
+    })
+    expect(readCardDetail(card.scryfallId, store)?.pauperCommanderLegality).toBe("banned")
   })
 })

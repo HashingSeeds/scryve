@@ -4,14 +4,17 @@ import type { ViewStyle } from "react-native"
 
 import type { FocusedCardDetails } from "@/components/CardFocusDialog"
 import { Text } from "@/components/Text"
+import { useCatalogSync } from "@/features/collection/catalogSync"
 import { domainName, formatName } from "@/features/game/playSystems"
 import { formatList, formatSum } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
 import type { ThemedStyle } from "@/theme/types"
 
-import type { DeckCard } from "./deckCards"
+import { cardSection, type DeckCard } from "./deckCards"
 import { useDeckCardDetails } from "./useDeckCardDetails"
+import { cardHasUncommonPrinting } from "./useDeckEditor"
+import { useMagicCards } from "./useMagicCards"
 import {
   deckIssues,
   readsCardDetails,
@@ -41,14 +44,21 @@ function parseFacets(serialized: string | undefined): CardFacets {
 }
 
 /** why: catalog cards send facets, while Magic's Scryfall details carry the same facts as named fields. */
-function readFacets(details: FocusedCardDetails | undefined): CardFacets | undefined {
+function readFacets(
+  details: FocusedCardDetails | undefined,
+  hasUncommonPrinting?: boolean,
+): CardFacets | undefined {
   if (!details) return undefined
   const named = {
     "typeLine": details.typeLine,
     "oracleText": details.oracleText,
+    "keywords": details.keywords,
+    "rarity": details.rarity,
+    "power": details.power,
     "colorIdentity": details.colorIdentity,
     "legality:commander": details.commanderLegality,
     "legality:paupercommander": details.pauperCommanderLegality,
+    ...(hasUncommonPrinting ? { hasUncommonPrinting: "true" } : {}),
   }
   return [
     ...parseFacets(details.facets),
@@ -59,11 +69,22 @@ function readFacets(details: FocusedCardDetails | undefined): CardFacets | undef
 }
 
 export function useDeckIssues(game: string, format: string, cards: readonly DeckCard[]) {
-  const { detailsFor } = useDeckCardDetails(game, cards, readsCardDetails(game, format))
-  return useMemo(
-    () => deckIssues(game, format, cards, (card) => readFacets(detailsFor(card))),
-    [game, format, cards, detailsFor],
-  )
+  const { detailsFor } = useDeckCardDetails(game, cards, readsCardDetails(game, format), format)
+  const pauperCommander = format === "paupercommander"
+  const magicCards = useMagicCards(pauperCommander ? game : "")
+  const { version: catalogVersion } = useCatalogSync(game, pauperCommander)
+  return useMemo(() => {
+    void catalogVersion
+    return deckIssues(game, format, cards, (card) => {
+      const details = detailsFor(card)
+      return readFacets(
+        details,
+        pauperCommander && cardSection(card) === "commander"
+          ? cardHasUncommonPrinting(game, card, details, magicCards)
+          : undefined,
+      )
+    })
+  }, [game, format, pauperCommander, cards, detailsFor, magicCards, catalogVersion])
 }
 
 type IssueLabels = { section: (id: string) => string; format: (id: string) => string }

@@ -210,6 +210,127 @@ describe("card provider caching and health", () => {
     ])
   })
 
+  it("batch-heals a 100-card PDH deck via byIds in two collection requests without exhausting guest quota or failing on omitted PDH legality", async () => {
+    const t = makeConvexTest()
+    const ids = Array.from(
+      { length: 100 },
+      (_, index) => `aaaaaaaa-aaaa-aaaa-aaaa-${String(index).padStart(12, "0")}`,
+    )
+    for (const id of ids) {
+      await t.mutation(internal.cards.cache, {
+        scryfallId: id,
+        oracleId: id,
+        name: `Card ${id}`,
+        setName: "Commander Masters",
+        commanderEligibility: "ineligible",
+        commanderLegality: "legal",
+        colorIdentity: "U",
+        keywords: "",
+      })
+    }
+    const fetchSpy = jest.spyOn(global, "fetch").mockImplementation(async (_url, init) => {
+      const body = JSON.parse(String(init?.body ?? "{}")) as { identifiers: { id: string }[] }
+      return response({
+        object: "list",
+        data: body.identifiers.map(({ id }, index) => ({
+          id,
+          oracle_id: id,
+          name: `Card ${id}`,
+          set_name: "Commander Masters",
+          type_line: "Instant",
+          color_identity: ["U"],
+          legalities:
+            index === 0 ? { commander: "legal" } : { commander: "legal", paupercommander: "legal" },
+          keywords: [],
+        })),
+      })
+    })
+
+    const first = await t.action(api.cards.byIds, {
+      scryfallIds: ids.slice(0, 75),
+      deviceId: "guest-device-0001",
+    })
+    const second = await t.action(api.cards.byIds, {
+      scryfallIds: ids.slice(75),
+      deviceId: "guest-device-0001",
+    })
+    expect(first).toHaveLength(75)
+    expect(second).toHaveLength(25)
+    expect(first[0].details.pauperCommanderLegality).toBe("not_legal")
+    expect(first[1].details.pauperCommanderLegality).toBe("legal")
+    expect(fetchSpy).toHaveBeenCalledTimes(2)
+
+    const cached = await t.action(api.cards.byIds, {
+      scryfallIds: ids.slice(0, 75),
+      deviceId: "guest-device-0002",
+    })
+    expect(cached).toHaveLength(75)
+    expect(fetchSpy).toHaveBeenCalledTimes(2)
+  })
+
+  it("refreshes expired Commander metadata in byIds while keeping fresh cards cached", async () => {
+    const t = makeConvexTest()
+    const expiredId = "bbbbbbbb-bbbb-4bbb-8bbb-000000000001"
+    const freshId = "bbbbbbbb-bbbb-4bbb-8bbb-000000000002"
+    for (const [id, name] of [
+      [expiredId, "Expired Candidate"],
+      [freshId, "Fresh Candidate"],
+    ]) {
+      await t.mutation(internal.cards.cache, {
+        scryfallId: id,
+        oracleId: id,
+        name,
+        setName: "Commander",
+        commanderEligibility: "eligible",
+        commanderLegality: "legal",
+        pauperCommanderLegality: "not_legal",
+        colorIdentity: "U",
+        keywords: "",
+      })
+    }
+    const oldUpdatedAt = Date.now() - 25 * 60 * 60 * 1000
+    await t.run(async (ctx) => {
+      const expired = await ctx.db
+        .query("cardReferences")
+        .withIndex("by_scryfall_id", (q) => q.eq("scryfallId", expiredId))
+        .unique()
+      if (!expired) throw new Error("Missing reference")
+      await ctx.db.patch(expired._id, { updatedAt: oldUpdatedAt })
+    })
+    const fetchSpy = jest.spyOn(global, "fetch").mockImplementation(async (_url, init) => {
+      const body = JSON.parse(String(init?.body ?? "{}")) as { identifiers: { id: string }[] }
+      return response({
+        object: "list",
+        data: body.identifiers.map(({ id }) => ({
+          id,
+          oracle_id: id,
+          name: "Expired Candidate",
+          set_name: "Commander",
+          type_line: "Legendary Creature — Human",
+          color_identity: ["U"],
+          legalities: { commander: "banned", paupercommander: "not_legal" },
+          keywords: [],
+        })),
+      })
+    })
+
+    const results = await t.action(api.cards.byIds, {
+      scryfallIds: [expiredId, freshId],
+      deviceId: "guest-device-0003",
+    })
+    expect(fetchSpy).toHaveBeenCalledTimes(1)
+    expect(results).toEqual([
+      expect.objectContaining({
+        scryfallId: expiredId,
+        details: expect.objectContaining({ commanderLegality: "banned" }),
+      }),
+      expect.objectContaining({
+        scryfallId: freshId,
+        details: expect.objectContaining({ commanderLegality: "legal" }),
+      }),
+    ])
+  })
+
   it("refreshes Commander metadata older than a day and reports its cache timestamp", async () => {
     const id = "11111111-1111-1111-1111-111111111111"
     const t = makeConvexTest()

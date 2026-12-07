@@ -738,6 +738,26 @@ export function ensureCheckoutPricesFresh(
   return pending
 }
 
+export function hasUncommonPrinting(
+  game: string,
+  card: {
+    name: string
+    oracleId?: string
+    cardId?: string
+  },
+): boolean {
+  if (!isScryfallSystem(game)) return false
+  try {
+    const id = card.oracleId ?? card.cardId
+    const byId = id ? catalogDb.findPrintingsByCardId(game, id) : []
+    const printings =
+      byId.length > 0 ? byId : catalogDb.findPrintingsByName(game, normalizePrintingName(card.name))
+    return printings.some((printing) => printing.rarity === "uncommon")
+  } catch {
+    return false
+  }
+}
+
 export function useCatalogSync(game: string, enabled = true) {
   const supported = isScryfallSystem(game)
   // why: passive callers (StoreCheckoutSheet) still observe refreshes; `enabled` only skips starting the general sync.
