@@ -19,7 +19,7 @@ import { useSeatCommanders } from "@/features/decks/seatCommander"
 import { SideboardSwapSheet } from "@/features/decks/SideboardSwapSheet"
 import { RatingAskSheet } from "@/features/feedback/RatingAsk"
 import type { CommanderChange } from "@/features/game/commanderWho"
-import { CLAIM_CHIP, type DiceSeatChip, type TurnChipState } from "@/features/game/dice"
+import { CLAIM_CHIP, type DiceSeatChip } from "@/features/game/dice"
 import {
   canContinueMatch,
   incomingCommanderDamage,
@@ -57,7 +57,7 @@ import {
   useChessMinutes,
   useTurnsEnabled,
 } from "@/features/game/TurnDialog"
-import { PASS_UNDO_MS, type TurnSeat } from "@/features/game/turnTab"
+import type { TurnSeat } from "@/features/game/turnTab"
 import type {
   CommanderSlot,
   GamePlayer,
@@ -66,6 +66,7 @@ import type {
   MatchSeatOutcome,
   PlayerId,
 } from "@/features/game/types"
+import { useBoardTurn } from "@/features/game/useBoardTurn"
 import { useLocalGame } from "@/features/game/useLocalGame"
 import { usePhoneHint } from "@/features/game/usePhoneHint"
 import { usePregame } from "@/features/game/usePregame"
@@ -86,7 +87,6 @@ import { GameSettings } from "./GameSettingsSheet"
 import { localSummaryModel, type GameSummaryModel } from "./gameSummary"
 import { outReason, standingWinners } from "../../convex/lib/outReason"
 import { attachesDecks, type SystemId } from "../../convex/lib/systems"
-import { nextTurnSeat, sharesTurn, turnLead } from "../../convex/lib/turns"
 
 type FinishedSummary = { game: LocalGame; model: GameSummaryModel; expanded: boolean }
 
@@ -175,7 +175,6 @@ export function CurrentGameScreen({
   const [chessMinutes] = useChessMinutes(turnsStore)
   const chessAppliedTo = useRef<string>(undefined)
   const [turnOpen, setTurnOpen] = useState(false)
-  const [passUndo, setPassUndo] = useState<{ operationId: string; passerId: string }>()
   const [logOpen, setLogOpen] = useState(false)
   const [goingBack, setGoingBack] = useState<{ place: number; changes: number }>()
   const openLog = useCallback(() => setLogOpen(true), [])
@@ -389,11 +388,6 @@ export function CurrentGameScreen({
   const turn = runtime.game.turn
   const active = runtime.game.status === "active"
   const turnsOn = turnsEnabled && active
-  useEffect(() => {
-    if (!passUndo) return
-    const expire = setTimeout(() => setPassUndo(undefined), PASS_UNDO_MS)
-    return () => clearTimeout(expire)
-  }, [passUndo])
   const casual = clock?.setup.mode !== "countdown"
   const turnSeats: TurnSeat[] = runtime.game.players.map((player, index) => ({
     playerId: player.id,
@@ -402,7 +396,7 @@ export function CurrentGameScreen({
     color: player.color,
     shape: player.shape,
   }))
-  const { passTurn, setTurn, undoTurn, setBank, startTurn } = runtime
+  const { setTurn, setBank } = runtime
   useEffect(() => {
     if (!chessMinutes || !turn || turn.number !== 1 || turn.bank) return
     if (chessAppliedTo.current === turn.operationId) return
@@ -410,33 +404,25 @@ export function CurrentGameScreen({
     setBank(turn.playerId, chessMinutes * 60_000)
   }, [chessMinutes, turn, setBank])
   const { turnGroups } = runtime.game
-  const nameOf = (playerId: string) => teamName(runtime.game.players, turnGroups, playerId)
-  function nextOf(clockwiseSlots: number[]) {
-    if (!turn) return undefined
-    const { players, seatOrder } = runtime.game
-    const order = clockwiseSlots.flatMap((slot) => {
-      if (teams) return teams[slot] ?? []
-      const player = players[seatOrder?.[slot] ?? slot]
-      return player ? [player.id] : []
-    })
-    return nextTurnSeat(
-      order,
-      turn.playerId,
-      (id) => outReason(outState, id) !== undefined,
-      turnGroups,
-    )
-  }
-  function passTo(next: string) {
-    if (!turn) return
-    const operationId = passTurn(turn.playerId, next)
-    if (!operationId) return
-    setPassUndo({ operationId, passerId: turn.playerId })
-  }
-  function undoPass() {
-    if (!passUndo) return
-    undoTurn(passUndo.passerId, passUndo.operationId)
-    setPassUndo(undefined)
-  }
+  const boardTurn = useBoardTurn({
+    gameId: runtime.game.id,
+    enabled: turnsOn,
+    turn,
+    groups: turnGroups,
+    seats: turnSeats,
+    players: runtime.game.players,
+    orderOf: (slots) =>
+      slots.flatMap((slot) => {
+        if (teams) return teams[slot] ?? []
+        const player = runtime.game.players[runtime.game.seatOrder?.[slot] ?? slot]
+        return player ? [player.id] : []
+      }),
+    isOut: (id) => outReason(outState, id) !== undefined,
+    actions: runtime.tableRuntime,
+    passLabel: turnsStore,
+    onOpen: () => setTurnOpen(true),
+  })
+  const { undoSeat } = boardTurn
   const boardModes = useBoardModes({
     modes: runtime.game.table?.modes,
     turn,
@@ -446,27 +432,7 @@ export function CurrentGameScreen({
     act: runtime.tableRuntime.modeAction,
     turnsOn,
   })
-  const dieOnChip = turnsOn && !!turn && !!boardModes.planar
-  const turnChip: TurnChipState | undefined =
-    turnsOn && turn
-      ? {
-          turn,
-          canPress: true,
-          nameOf,
-          seatOf: (playerId) => turnSeats.find((seat) => seat.playerId === playerId),
-          passLabelShown: turnsStore.passLabelShown(),
-          onStart: () => startTurn(turn.playerId),
-          onPass: (next) => {
-            turnsStore.notePass()
-            passTo(next)
-          },
-          onPause: () => {
-            if (turn.priorityPlayerId) runtime.tableRuntime.setPriority(turn.playerId, undefined)
-            else runtime.tableRuntime.pauseTurn(turn.playerId, !turn.paused)
-          },
-          onLongPress: () => setTurnOpen(true),
-        }
-      : undefined
+  const dieOnChip = !!boardTurn.boardTurns && !!boardModes.planar
   const slotOf = (playerId: string): SeamSeat | undefined => {
     if (teams) return teamSeat(teams, playerId)
     const index = runtime.game.players.findIndex(({ id }) => id === playerId)
@@ -488,7 +454,7 @@ export function CurrentGameScreen({
     },
     pickFirst: (player) => {
       markFirstPlayerUsed()
-      if (turnsOn && !turn) setTurn(player.id, player.id)
+      boardTurn.claim(player.id)
       dice.grid.onPressChip(player, CLAIM_CHIP)
     },
     hand:
@@ -503,7 +469,10 @@ export function CurrentGameScreen({
     mulligansOpen: !finished && !teams && !playBegun && account?.mulligans === undefined,
     onRules,
   })
-  const claiming = turnsOn && !turn && !pregame.pressOffer
+  const turnChipOptions = {
+    choosingFirst: !!pregame.pressOffer,
+    beside: (id: string) => modeChipBeside(boardModes, id, { dieOnChip, plays: () => true }),
+  }
   const seatGrid = {
     ...dice.grid,
     bag: bagWithPlane(dice.grid.bag, boardModes),
@@ -517,48 +486,12 @@ export function CurrentGameScreen({
       markFirstPlayerUsed()
       dice.grid.onChoose(player, order)
     },
-    chipsFor: (player: GamePlayer): DiceSeatChip[] => {
-      const chips = dice.grid.chipsFor(player)
-      if (turnChip && sharesTurn(turnGroups, turnChip.turn.playerId, player.id))
-        return [
-          ...chips.filter(({ kind }) => kind === "roll"),
-          {
-            kind: "turn",
-            state: {
-              ...turnChip,
-              beside: modeChipBeside(boardModes, player.id, {
-                dieOnChip,
-                plays: () => true,
-              }),
-            },
-          },
-        ]
-      if (passUndo && sharesTurn(turnGroups, passUndo.passerId, player.id))
-        return [...chips, { kind: "undoPass", onUndo: undoPass }]
-      if (turnChip && turn?.bank && !turn.waiting) {
-        const active =
-          !!turn.priorityPlayerId && sharesTurn(turnGroups, turn.priorityPlayerId, player.id)
-        return [
-          ...chips,
-          {
-            kind: "priority",
-            state: {
-              turn,
-              playerId: turnLead(turnGroups, player.id),
-              active,
-              canPress: true,
-              onToggle: () =>
-                runtime.tableRuntime.setPriority(player.id, active ? undefined : player.id),
-            },
-          },
-        ]
-      }
-      return claiming ? [...chips, CLAIM_CHIP] : [...chips]
-    },
+    chipsFor: (player: GamePlayer) =>
+      boardTurn.chipsFor(player.id, dice.grid.chipsFor(player), turnChipOptions),
     onPressChip: (player: GamePlayer, chip: DiceSeatChip) => {
       if (chip.kind === "claim") {
         markFirstPlayerUsed()
-        if (turnsOn && !turn) setTurn(player.id, player.id)
+        boardTurn.claim(player.id)
       }
       dice.grid.onPressChip(player, chip)
     },
@@ -574,7 +507,6 @@ export function CurrentGameScreen({
     setEndSource(undefined)
     if (ended.status === "active") return
     setEndFading(DIALOG_FADE_REPORTED)
-    setPassUndo(undefined)
     showSummary(ended, Boolean(ended.match?.result))
     if (ended.match && !ended.match.result) return
     reportTurnsGame({
@@ -691,15 +623,13 @@ export function CurrentGameScreen({
           chrome={chrome}
           onBoardSizeChange={setBoardSize}
           roundClock={clock && active ? { clock, system, onPress: openClock } : undefined}
-          turns={
-            turnChip ? { active: turnChip.turn.playerId, groups: turnGroups, nextOf } : undefined
-          }
+          turns={boardTurn.boardTurns}
           seam={
             finished
               ? undefined
               : modeSeamFor(boardModes, {
                   dieOnChip,
-                  turnChips: turnsOn && !!turn,
+                  turnChips: !!boardTurn.boardTurns,
                   slotOf,
                 })
           }
@@ -835,10 +765,9 @@ export function CurrentGameScreen({
               : undefined
           }
           onUndo={
-            turn?.previous
+            turn && undoSeat
               ? () => {
-                  undoTurn(turn.previous!.playerId, turn.operationId)
-                  setPassUndo(undefined)
+                  boardTurn.undo(undoSeat, turn.operationId)
                   setTurnOpen(false)
                 }
               : undefined
@@ -891,7 +820,7 @@ export function CurrentGameScreen({
           backdropAccessibilityLabel={translate("common:cancel")}
           onConfirm={() => {
             runtime.rollBack(goingBack.place, turnsEnabled)
-            setPassUndo(undefined)
+            boardTurn.clearPassUndo()
             setGoingBack(undefined)
           }}
           onClose={() => {
