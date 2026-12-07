@@ -61,6 +61,7 @@ const retryDelay = (attempt: number) => Math.min(1_000 * 2 ** attempt, 60_000)
 // why: only the head is watched and pulls are one-shot; a watched page re-runs on every write, which made deck sync's cost grow with the collection.
 export function startCollectionSync(client: SyncClient, ownerId: string, scope: string) {
   activateSyncScope(scope)
+  if (!readSyncState(scope)) writeSyncState(scope, { cursor: 0, uploaded: false })
   const expectedOwnerId = ownerId
   let stopped = false
   let head: number | undefined

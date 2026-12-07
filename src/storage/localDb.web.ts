@@ -19,6 +19,7 @@ const LEGACY_BINDER_PREFIX = "scryve.cardDb.binder.v1."
 const LEGACY_COLLECTION_PREFIX = "scryve.cardDb.collection.v1."
 const BINDER_PREFIX = "scryve.cardDb.binder.v2."
 const COLLECTION_PREFIX = "scryve.cardDb.collection.v2."
+const SYNC_KV_PREFIX = "scryve.collectionSync.v1."
 const DETAILS_MAP_KEY = "scryve.cardDb.cardDetails.v1"
 
 const scopePrefix = (prefix: string, ownerScope: string) =>
@@ -225,6 +226,20 @@ export const localCardDb: LocalCardDb = {
     return binders.sort((left, right) => right.updatedAt - left.updatedAt)
   },
 
+  getBinder(id, ownerScope = LOCAL_COLLECTION_SCOPE) {
+    const key = binderKey(ownerScope, id)
+    const raw = storage.getString(key)
+    if (!raw) return undefined
+    try {
+      const parsed = JSON.parse(raw) as StoredBinder
+      const binder = normalizeBinder(parsed)
+      if (binder !== parsed) writeKey(key, JSON.stringify(binder))
+      return binder.archivedAt === undefined ? binder : undefined
+    } catch {
+      return undefined
+    }
+  },
+
   upsertBinder(binder, ownerScope = LOCAL_COLLECTION_SCOPE) {
     writeKey(binderKey(ownerScope, binder.id), JSON.stringify(binder))
   },
@@ -387,7 +402,8 @@ export const localCardDb: LocalCardDb = {
         key.startsWith(BINDER_PREFIX) ||
         key.startsWith(COLLECTION_PREFIX) ||
         key.startsWith(LEGACY_BINDER_PREFIX) ||
-        key.startsWith(LEGACY_COLLECTION_PREFIX)
+        key.startsWith(LEGACY_COLLECTION_PREFIX) ||
+        key.startsWith(SYNC_KV_PREFIX)
       ) {
         deleteKey(key)
       }

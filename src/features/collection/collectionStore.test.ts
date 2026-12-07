@@ -11,12 +11,16 @@ import {
   addDeclinedSyncKeys,
   addMigratedSyncKeys,
   claimRestrictionOf,
+  onSyncRecordsQueued,
   pendingSyncRecords,
   readMigratedSyncKeys,
+  writeSyncState,
 } from "./collectionOutbox"
 import {
   addCardsToDeck,
   addCollectionCard,
+  addCollectionCards,
+  adoptLocalCollection,
   buildDeck,
   createBinder,
   deckPlace,
@@ -281,7 +285,7 @@ describe("collectionStore", () => {
     expect(currentCollectionClaim()).toMatchObject({ scope: "scope-h" })
   })
 
-  it("leaves a binder a tab edits after the offer for a fresh decision", () => {
+  it("leaves a binder a tab edits after the offer intact instead of deleting it", () => {
     setCollectionScope("scope-i")
     const dest = createBinder({ kind: "binder", name: "Account place", game: "mtg", now: 400 })
     setCollectionScope(LOCAL_COLLECTION_SCOPE)
@@ -296,12 +300,13 @@ describe("collectionStore", () => {
       },
       LOCAL_COLLECTION_SCOPE,
     )
+    addCollectionCard({ ...solRing, binderId: dest.id, now: 300 })
     const decided = jest.fn()
     act(() => {
       offerCollectionClaim("scope-i", decided)
     })
     const claim = currentCollectionClaim()
-    expect(claim).not.toBeUndefined()
+    expect(claim).toMatchObject({ scope: "scope-i", cards: 1 })
 
     const originalList = localCardDb.listBinders.bind(localCardDb)
     const lists = jest.spyOn(localCardDb, "listBinders").mockImplementation((kind, ownerScope) => {
@@ -331,7 +336,83 @@ describe("collectionStore", () => {
     expect(localCardDb.listBinders(undefined, LOCAL_COLLECTION_SCOPE)).toMatchObject([
       { id: dest.id, name: "Tab rename" },
     ])
-    expect(currentCollectionClaim()).toMatchObject({ scope: "scope-i" })
+    expect(currentCollectionClaim()).toBeUndefined()
+  })
+
+  it("skips claim restriction KV scans when signed in, hoists them per batch when signed out, and batches outbox notifications", () => {
+    const scope = "scope-perf"
+    writeSyncState(scope, { cursor: 1, uploaded: true })
+    setCollectionScope(scope)
+
+    const kvKeyScans = jest.spyOn(localCardDb, "getAllKvKeys")
+    const entryScans = jest.spyOn(localCardDb, "listCollectionEntries")
+    const queuedScopes: string[] = []
+    const unsub = onSyncRecordsQueued((queuedScope) => queuedScopes.push(queuedScope))
+
+    const batch = [
+      ...Array.from({ length: 50 }, (_, i) => ({
+        ...solRing,
+        cardId: `oracle-batch-${i}`,
+        printingId: `fdn-batch-${i}`,
+        name: `Batch Card ${i}`,
+      })),
+      { ...solRing, cardId: "oracle-batch-0", printingId: "fdn-batch-0", name: "Batch Card 0" },
+    ]
+    addCollectionCards(batch)
+    expect(kvKeyScans).not.toHaveBeenCalled()
+    expect(entryScans).toHaveBeenCalledTimes(1)
+    expect(queuedScopes).toEqual([scope])
+    expect(
+      localCardDb
+        .listCollectionEntries({ cardId: "oracle-batch-0", ownerScope: scope })
+        .map((entry) => entry.quantity),
+    ).toEqual([2])
+
+    queuedScopes.length = 0
+    entryScans.mockClear()
+    addCardsToDeck({ deckKey: "deck-perf", name: "Perf Deck", game: "mtg" }, batch)
+    expect(kvKeyScans).not.toHaveBeenCalled()
+    expect(entryScans).toHaveBeenCalledTimes(1)
+    expect(queuedScopes).toEqual([scope])
+    entryScans.mockRestore()
+
+    const binder = createBinder({ kind: "binder", name: "Target", game: "mtg" })
+    const entryIds = listCollectionEntries({ binderId: null }).map((entry) => entry.id)
+    queuedScopes.length = 0
+    moveCollectionEntries(entryIds, binder.id)
+    expect(kvKeyScans).not.toHaveBeenCalled()
+    expect(queuedScopes).toEqual([scope])
+    unsub()
+
+    setCollectionScope(LOCAL_COLLECTION_SCOPE)
+    addDeclinedSyncKeys(scope, ["collectionEntry:other"])
+    kvKeyScans.mockClear()
+    addCollectionCards(batch)
+    expect(kvKeyScans).toHaveBeenCalledTimes(1)
+
+    const localIds = listCollectionEntries({ binderId: null }).map((entry) => entry.id)
+    const localBinder = createBinder({ kind: "binder", name: "Local Target", game: "mtg" })
+    kvKeyScans.mockClear()
+    moveCollectionEntries(localIds, localBinder.id)
+    expect(kvKeyScans).toHaveBeenCalledTimes(1)
+    kvKeyScans.mockRestore()
+  })
+
+  it("checks adopted local binders via point lookups instead of rescanning listBinders per binder", () => {
+    const binders = Array.from({ length: 10 }, (_, i) =>
+      createBinder({ kind: "binder", name: `Binder ${i}`, game: "mtg", now: 100 + i }),
+    )
+    addCollectionCard({ ...solRing, binderId: binders[0].id, now: 200 })
+
+    const listSpy = jest.spyOn(localCardDb, "listBinders")
+    const offered = binders.map((binder) => ({ type: "binder" as const, ...binder }))
+    adoptLocalCollection("scope-adopt-binders", offered)
+
+    // why: listBinders runs once for localRecordVersions and once for destBinders, never once per binder in the loop.
+    expect(listSpy).toHaveBeenCalledTimes(2)
+    expect(localCardDb.listBinders(undefined, "scope-adopt-binders")).toHaveLength(10)
+    expect(localCardDb.listBinders(undefined, LOCAL_COLLECTION_SCOPE)).toEqual([])
+    listSpy.mockRestore()
   })
   it("keeps the account's newer copy when adoption meets a same-id conflict", () => {
     setCollectionScope("scope-g")

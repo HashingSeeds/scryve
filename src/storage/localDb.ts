@@ -96,6 +96,51 @@ function readLegacySyncInfo(db: SQLiteDatabase): LegacySyncInfo {
   return { stateScopes }
 }
 
+function normalizeLegacyBinder(binder: StoredBinder): StoredBinder {
+  const kind = ((binder.kind as string) === "scan_session" ? "binder" : binder.kind) as BinderKind
+  return {
+    id: binder.id,
+    kind,
+    name: binder.name,
+    ...(binder.game ? { game: binder.game } : {}),
+    ...(binder.defaultSetCode ? { defaultSetCode: binder.defaultSetCode } : {}),
+    createdAt: binder.createdAt,
+    updatedAt: binder.updatedAt,
+    ...(binder.archivedAt !== undefined && binder.archivedAt !== null
+      ? { archivedAt: binder.archivedAt }
+      : {}),
+  }
+}
+
+function normalizeLegacyEntry(entry: StoredCollectionEntry): StoredCollectionEntry {
+  return {
+    id: entry.id,
+    game: entry.game,
+    cardId: entry.cardId,
+    printingId: entry.printingId,
+    name: entry.name,
+    setCode: entry.setCode,
+    collectorNumber: entry.collectorNumber,
+    finish: entry.finish,
+    condition: entry.condition,
+    language: entry.language,
+    ...(entry.edition ? { edition: entry.edition } : {}),
+    quantity: entry.quantity,
+    ...(entry.binderId ? { binderId: entry.binderId } : {}),
+    ...(entry.acquiredCents !== undefined && entry.acquiredCents !== null
+      ? { acquiredCents: entry.acquiredCents }
+      : {}),
+    ...(entry.notes ? { notes: entry.notes } : {}),
+    ...(entry.imageUrl ? { imageUrl: entry.imageUrl } : {}),
+    ...(entry.smallImageUrl ? { smallImageUrl: entry.smallImageUrl } : {}),
+    createdAt: entry.createdAt,
+    updatedAt: entry.updatedAt,
+    ...(entry.deletedAt !== undefined && entry.deletedAt !== null
+      ? { deletedAt: entry.deletedAt }
+      : {}),
+  }
+}
+
 /** why: legacy outbox rows cannot prove which account made the edit, since sign-out left the last scope active, so their records land in the signed-out collection for an explicit decision instead of pushing to that account. */
 function stableJson(value: unknown): string {
   if (value === null || typeof value !== "object") return JSON.stringify(value) ?? "null"
@@ -123,41 +168,43 @@ function applyLegacyOutboxLocally(db: SQLiteDatabase): Set<string> {
       continue
     }
     if (record.type === "collectionEntry") {
+      const { type: _type, ...rawEntry } = record
+      const entry = normalizeLegacyEntry(rawEntry)
+      const normalized = { type: "collectionEntry" as const, ...entry }
       const row = db.getFirstSync<RawCollectionEntryRow>(
         "SELECT * FROM collection_entries WHERE owner_scope = ? AND id = ?",
-        [LOCAL_COLLECTION_SCOPE, record.id],
+        [LOCAL_COLLECTION_SCOPE, entry.id],
       )
       if (!row) {
-        edited.add(`collectionEntry:${record.id}`)
-        const { type: _type, ...entry } = record
+        edited.add(`collectionEntry:${entry.id}`)
         insertCollectionEntryRow(db, LOCAL_COLLECTION_SCOPE, entry)
       } else {
         const retained = { type: "collectionEntry" as const, ...hydrateCollectionEntry(row) }
-        if (retained.updatedAt < record.updatedAt) {
-          edited.add(`collectionEntry:${record.id}`)
-          const { type: _type, ...entry } = record
+        if (retained.updatedAt < entry.updatedAt) {
+          edited.add(`collectionEntry:${entry.id}`)
           insertCollectionEntryRow(db, LOCAL_COLLECTION_SCOPE, entry)
-        } else if (stableJson(retained) === stableJson(record)) {
-          edited.add(`collectionEntry:${record.id}`)
+        } else if (stableJson(retained) === stableJson(normalized)) {
+          edited.add(`collectionEntry:${entry.id}`)
         }
       }
     } else if (record.deletedAt === undefined) {
+      const { type: _type, deletedAt: _deletedAt, ...rawBinder } = record
+      const binder = normalizeLegacyBinder(rawBinder)
+      const normalized = { type: "binder" as const, ...binder }
       const row = db.getFirstSync<RawBinderRow>(
         "SELECT * FROM binders WHERE owner_scope = ? AND id = ?",
-        [LOCAL_COLLECTION_SCOPE, record.id],
+        [LOCAL_COLLECTION_SCOPE, binder.id],
       )
       if (!row) {
-        edited.add(`binder:${record.id}`)
-        const { type: _type, deletedAt: _deletedAt, ...binder } = record
+        edited.add(`binder:${binder.id}`)
         insertBinderRow(db, LOCAL_COLLECTION_SCOPE, binder)
       } else {
         const retained = { type: "binder" as const, ...hydrateBinder(row) }
-        if (retained.updatedAt < record.updatedAt) {
-          edited.add(`binder:${record.id}`)
-          const { type: _type, deletedAt: _deletedAt, ...binder } = record
+        if (retained.updatedAt < binder.updatedAt) {
+          edited.add(`binder:${binder.id}`)
           insertBinderRow(db, LOCAL_COLLECTION_SCOPE, binder)
-        } else if (stableJson(retained) === stableJson(record)) {
-          edited.add(`binder:${record.id}`)
+        } else if (stableJson(retained) === stableJson(normalized)) {
+          edited.add(`binder:${binder.id}`)
         }
       }
     } else {
@@ -184,13 +231,28 @@ function applyLegacyOutboxLocally(db: SQLiteDatabase): Set<string> {
   return edited
 }
 
-// why: resetting affected cursors makes each account re-pull only its own server rows into its scope.
+// why: resetting affected cursors makes each account re-pull only its own server rows into its scope without marking never-synced free accounts as uploaded.
 function resetSyncedScopeCursors(db: SQLiteDatabase, scopes: readonly string[]) {
   const now = Date.now()
   for (const scope of scopes) {
+    const key = `${SYNC_STATE_PREFIX}${scope}`
+    const row = db.getFirstSync<{ value: string }>("SELECT value FROM kv_entries WHERE key = ?", [
+      key,
+    ])
+    let wasSynced = false
+    if (row) {
+      try {
+        const parsed = JSON.parse(row.value) as { cursor?: number; uploaded?: boolean }
+        wasSynced = Boolean(
+          parsed.uploaded || (typeof parsed.cursor === "number" && parsed.cursor > 0),
+        )
+      } catch {
+        wasSynced = false
+      }
+    }
     db.runSync("INSERT OR REPLACE INTO kv_entries (key, value, updated_at) VALUES (?, ?, ?)", [
-      `${SYNC_STATE_PREFIX}${scope}`,
-      JSON.stringify({ cursor: 0, uploaded: true }),
+      key,
+      JSON.stringify({ cursor: 0, uploaded: wasSynced }),
       now,
     ])
   }
@@ -297,9 +359,8 @@ function openNativeDb(): SQLiteDatabase {
         createScopedBindersTable(db)
         const rows = db.getAllSync<RawBinderRow>("SELECT * FROM binders_v3")
         for (const row of rows) {
-          const binder = hydrateBinder(row)
-          if ((binder.kind as string) === "scan_session") binder.kind = "binder"
-          // why: the shared table's rows cannot be attributed to an account, so they all land in the signed-out collection while every synced scope rebuilds from its server data and outbox.
+          const binder = normalizeLegacyBinder(hydrateBinder(row))
+          // why: v3 left active sync state set after sign-out, so shared rows have ambiguous ownership and stay local until an explicit claim.
           insertBinderRow(db, LOCAL_COLLECTION_SCOPE, binder)
           migratedKeys.push(`binder:${binder.id}`)
         }
@@ -329,7 +390,7 @@ function openNativeDb(): SQLiteDatabase {
           const outboxEdited = applyLegacyOutboxLocally(db)
           resetSyncedScopeCursors(db, legacySync.stateScopes)
           const suppressed = migratedKeys.filter((key) => !outboxEdited.has(key))
-          // why: rows migrated beside sync state may already sit on some account's server, so the claim prompt must not offer them; an outbox edit is exactly the unproven case the prompt exists for.
+          // why: rows migrated beside sync state may already sit on some account's server, so the claim prompt must not offer them to active Pro sync; an outbox edit is unproven and stays claimable immediately.
           if (suppressed.length > 0) {
             db.runSync(
               "INSERT OR REPLACE INTO kv_entries (key, value, updated_at) VALUES (?, ?, ?)",
@@ -565,6 +626,14 @@ export const localCardDb: LocalCardDb = {
           [ownerScope],
         )
     return rows.map(hydrateBinder)
+  },
+
+  getBinder(id, ownerScope = LOCAL_COLLECTION_SCOPE) {
+    const row = openNativeDb().getFirstSync<RawBinderRow>(
+      "SELECT * FROM binders WHERE owner_scope = ? AND id = ? AND archived_at IS NULL",
+      [ownerScope, id],
+    )
+    return row ? hydrateBinder(row) : undefined
   },
 
   upsertBinder(binder, ownerScope = LOCAL_COLLECTION_SCOPE) {
