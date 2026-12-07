@@ -283,7 +283,6 @@ type CardSearchProps = {
   deckCards?: DeckCard[]
   presentation?: "modal" | "screen"
   onGameChange?: (game: SystemId) => void
-  onOpenRules?: (options?: { query?: string; rule?: string }) => void
   back?: BackAction
   collection?: CardSearchCollection
   deckKey?: string
@@ -310,7 +309,6 @@ export function CardSearch({
   deckCards,
   presentation = "modal",
   onGameChange,
-  onOpenRules,
   back,
   collection,
   deckKey,
@@ -339,7 +337,6 @@ export function CardSearch({
   const imageCredit = systemDefinition(game)?.integration.rights.imageCredit
   const [candidate, setCandidate] = useState<DeckCard>()
   const candidateSheet = useSheetPresence(candidate)
-  const pendingRuleRef = useRef<string | undefined>(undefined)
   const tilePickRef = useRef<{ card: SearchCard; index: number }>(undefined)
   const [showsImages, setShowsImages] = useMMKVBoolean("cardSearch.grid", storage)
   const shownCandidate = candidateSheet.shown
@@ -1804,16 +1801,7 @@ export function CardSearch({
           ListFooterComponent={
             <ResultSlot edge="below">
               {!busy && catalogResults?.length === 0 && !ownedItems?.length ? (
-                <>
-                  <Text tx="decks:cardSearch.noResults" />
-                  {onOpenRules && text.length >= 2 ? (
-                    <TextAction
-                      testID="card-search-try-rules"
-                      tx="play:rules.search"
-                      onPress={() => onOpenRules({ query: text })}
-                    />
-                  ) : null}
-                </>
+                <Text tx="decks:cardSearch.noResults" />
               ) : null}
               {catalogResults?.length && imageCredit ? (
                 <Text size="xxs" style={{ color: theme.colors.textDim }} text={imageCredit} />
@@ -1975,21 +1963,7 @@ export function CardSearch({
           onRetryDetails={candidateDetails.retryDetails}
           visible={candidateSheet.visible}
           onClose={() => setCandidate(undefined)}
-          onDismissed={() => {
-            candidateSheet.onDismissed()
-            const rule = pendingRuleRef.current
-            if (!rule) return
-            pendingRuleRef.current = undefined
-            onOpenRules?.({ rule })
-          }}
-          onOpenRule={
-            onOpenRules
-              ? (id) => {
-                  pendingRuleRef.current = id
-                  setCandidate(undefined)
-                }
-              : undefined
-          }
+          onDismissed={candidateSheet.onDismissed}
           showQuantity={false}
           format={format}
           pricing={collection ? "dim" : "hidden"}
