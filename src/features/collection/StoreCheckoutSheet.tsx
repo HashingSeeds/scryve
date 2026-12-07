@@ -23,12 +23,8 @@ import { useAppTheme } from "@/theme/context"
 import type { ThemedStyle } from "@/theme/types"
 import { captureAnalytics } from "@/utils/analytics"
 
-import {
-  catalogPricesAsOf,
-  ensureCheckoutPricesFresh,
-  STALE_PRICES_AGE_MS,
-  useCatalogSync,
-} from "./catalogSync"
+import { pricesAreStale } from "./cardPricing"
+import { catalogPricesAsOf, ensureCheckoutPricesFresh, useCatalogSync } from "./catalogSync"
 import type { DeckOwnershipItem } from "./deckOwnership"
 import { PrintingList } from "./PrintingList"
 import {
@@ -60,7 +56,7 @@ const DAY_MS = 86_400_000
 
 function freshnessInfo(asOf: number | undefined, syncing: boolean, now: number) {
   const ageMs = asOf !== undefined ? Math.max(0, now - asOf) : undefined
-  const stale = ageMs !== undefined && ageMs >= STALE_PRICES_AGE_MS
+  const stale = pricesAreStale(asOf, now)
   if (syncing) {
     return { label: translate("decks:checkout.refreshingPrices"), stale }
   }

@@ -2,7 +2,7 @@ import type { DeckCard } from "@/features/decks/deckCards"
 import { catalogDb } from "@/storage/catalogDb"
 import type { CatalogPrinting } from "@/storage/catalogDbTypes"
 
-import { normalizePrintingName } from "./catalogSync"
+import { normalizePrintingName, resolveCardIdentities } from "./cardPricing"
 import {
   listBinders,
   listCollectionEntries,
@@ -54,51 +54,16 @@ function resolveDeckCardIdentities(
   const active = cards.filter((card) => card.quantity > 0)
   if (active.length === 0) return result
 
-  const normalizedNames = active.map((card) => normalizePrintingName(card.name))
-  const needsPrintingIds: string[] = []
-  for (const card of active) {
-    const printingId = card.scryfallId ?? card.printingId
-    if (!card.oracleId && !card.cardId && printingId) needsPrintingIds.push(printingId)
-  }
-
-  const hasPrintings =
-    (needsPrintingIds.length > 0 || active.some((card) => !card.oracleId && !card.cardId)) &&
-    catalogDb.hasPrintings(game)
-
-  const printingsById =
-    hasPrintings && needsPrintingIds.length > 0
-      ? catalogDb.getPrintingsBatch(game, needsPrintingIds)
-      : new Map<string, CatalogPrinting>()
-
-  const needsNames: string[] = []
+  const identities = resolveCardIdentities(game, active)
   for (let i = 0; i < active.length; i += 1) {
-    const card = active[i]
-    const printingId = card.scryfallId ?? card.printingId
-    const cardId =
-      card.oracleId ??
-      card.cardId ??
-      (printingId ? printingsById.get(printingId)?.cardId : undefined)
-    if (!cardId && hasPrintings) needsNames.push(normalizedNames[i])
-  }
-
-  const printingsByName =
-    hasPrintings && needsNames.length > 0
-      ? catalogDb.findPrintingsByNamesBatch(game, needsNames)
-      : new Map<string, CatalogPrinting[]>()
-
-  for (let i = 0; i < active.length; i += 1) {
-    const card = active[i]
-    const printingId = card.scryfallId ?? card.printingId
-    const normalized = normalizedNames[i]
-    const nameKey = `name:${normalized}`
+    const identity = identities[i]
+    const nameKey = `name:${identity.nameKey}`
     // why: collection entries take the catalog's card ID, falling back to the name key, so a deck card without one resolves the same way.
-    const cardId =
-      card.oracleId ??
-      card.cardId ??
-      (printingId ? printingsById.get(printingId)?.cardId : undefined) ??
-      printingsByName.get(normalized)?.[0]?.cardId ??
-      nameKey
-    result.set(card, { cardId, nameKey, printingId })
+    result.set(active[i], {
+      cardId: identity.cardId ?? nameKey,
+      nameKey,
+      printingId: identity.statedId,
+    })
   }
   return result
 }

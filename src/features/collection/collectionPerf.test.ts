@@ -3,8 +3,8 @@ import type { CatalogPrice, CatalogPrinting } from "@/storage/catalogDbTypes"
 import { localCardDb } from "@/storage/localDb"
 import type { StoredCollectionEntry } from "@/storage/localDbTypes"
 
+import { valueCollectionEntries } from "./cardPricing"
 import { resolveCardRowMeta, resolveDeckCardRowMeta } from "./cardRowMeta"
-import { valueCollectionEntries } from "./catalogSync"
 import { computeDeckOwnership } from "./deckOwnership"
 
 describe("collection SQLite scale benchmark (30,000 cards)", () => {

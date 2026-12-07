@@ -4,12 +4,12 @@ import { catalogDb } from "@/storage/catalogDb"
 import type { CatalogPrice, CatalogPrinting } from "@/storage/catalogDbTypes"
 import { storage } from "@/utils/storage"
 
+import { listCardPrintings, listCardPrintingsBatch } from "./cardPricing"
 import {
   catalogCardKingdomNames,
   catalogCardKingdomOutOfStock,
   catalogHasManaPoolPrices,
   catalogSplitCardIds,
-  normalizePrintingName,
 } from "./catalogSync"
 import type { DeckOwnershipItem } from "./deckOwnership"
 import {
@@ -223,12 +223,11 @@ function cheapestPrinting(
 }
 
 export function checkoutPrintings(game: string, item: DeckOwnershipItem) {
-  const byCard = catalogDb.findPrintingsByCardId(game, item.cardId)
-  if (byCard.length > 0) return byCard
-  const byName = catalogDb.findPrintingsByName(game, normalizePrintingName(item.name))
-  if (byName.length > 0) return byName
-  const chosen = item.printingId ? catalogDb.getPrinting(game, item.printingId) : undefined
-  return chosen ? [chosen] : []
+  return listCardPrintings(
+    game,
+    { name: item.name, cardId: item.cardId, printingId: item.printingId },
+    { lonePrinting: true },
+  )
 }
 
 // why: TCGplayer lists a printing it has a product id for, priced or not; the others list what they have in stock, which is what they price.
@@ -270,63 +269,21 @@ export function loadCheckoutCatalog(
     }
   }
 
-  const byCard = catalogDb.findPrintingsByCardIdsBatch(
+  const candidates = listCardPrintingsBatch(
     game,
-    missing.map((item) => item.cardId),
+    missing.map((item) => ({
+      name: item.name,
+      cardId: item.cardId,
+      printingId: item.printingId,
+    })),
+    { lonePrinting: true },
   )
-
-  const unmatchedNames: string[] = []
-  const normalizedByIndex: string[] = new Array(missing.length)
-  for (let i = 0; i < missing.length; i += 1) {
-    const item = missing[i]
-    const matched = byCard.get(item.cardId)
-    if (!matched || matched.length === 0) {
-      const normalized = normalizePrintingName(item.name)
-      normalizedByIndex[i] = normalized
-      unmatchedNames.push(normalized)
-    }
-  }
-
-  const byName =
-    unmatchedNames.length > 0
-      ? catalogDb.findPrintingsByNamesBatch(game, unmatchedNames)
-      : new Map<string, CatalogPrinting[]>()
-
-  const unmatchedPrintingIds: string[] = []
-  for (let i = 0; i < missing.length; i += 1) {
-    const item = missing[i]
-    const matchedByCard = byCard.get(item.cardId)
-    if (matchedByCard && matchedByCard.length > 0) continue
-    const matchedByName = byName.get(normalizedByIndex[i])
-    if (matchedByName && matchedByName.length > 0) continue
-    if (item.printingId) unmatchedPrintingIds.push(item.printingId)
-  }
-
-  const byPrinting =
-    unmatchedPrintingIds.length > 0
-      ? catalogDb.getPrintingsBatch(game, unmatchedPrintingIds)
-      : new Map<string, CatalogPrinting>()
-
   const allPrintingIds: string[] = []
-  const candidates: CatalogPrinting[][] = missing.map((item, i) => {
-    const matchedByCard = byCard.get(item.cardId)
-    if (matchedByCard && matchedByCard.length > 0) {
-      candidatesByCardId.set(item.cardId, matchedByCard)
-      for (const printing of matchedByCard) allPrintingIds.push(printing.printingId)
-      return matchedByCard
-    }
-    const matchedByName = byName.get(normalizedByIndex[i])
-    if (matchedByName && matchedByName.length > 0) {
-      candidatesByCardId.set(item.cardId, matchedByName)
-      for (const printing of matchedByName) allPrintingIds.push(printing.printingId)
-      return matchedByName
-    }
-    const chosen = item.printingId ? byPrinting.get(item.printingId) : undefined
-    const list = chosen ? [chosen] : []
-    candidatesByCardId.set(item.cardId, list)
-    if (chosen) allPrintingIds.push(chosen.printingId)
-    return list
-  })
+  for (let i = 0; i < missing.length; i += 1) {
+    const list = candidates[i]
+    candidatesByCardId.set(missing[i].cardId, list)
+    for (const printing of list) allPrintingIds.push(printing.printingId)
+  }
 
   const prices =
     allPrintingIds.length > 0

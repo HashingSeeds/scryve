@@ -1,4 +1,4 @@
-import { normalizePrintingName } from "@/features/collection/catalogSync"
+import { normalizePrintingName } from "@/features/collection/cardPricing"
 
 import { cardSection, type DeckCard } from "./deckCards"
 
