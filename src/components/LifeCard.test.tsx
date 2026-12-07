@@ -33,7 +33,8 @@ import { lifeControlTestId } from "./LifeControls"
 import { MENU_BUTTON_SIZE, pentagonReach } from "./menuPentagon"
 import { LIFE_TARGET_SIZE } from "./playerCardTypes"
 import { MARK_ART_BOUNDS } from "./PlayerMark"
-import { seatIdentityMetrics } from "./SeatIdentity"
+import { seatIdentityMetrics, seatMarkArt } from "./SeatIdentity"
+import { shapeForSeat } from "../../convex/lib/appearance"
 import { mockHardwareBack } from "../../test/support/hardwareBack"
 
 const commanderIds = [asPlayerId("player-1"), asPlayerId("player-2")]
@@ -622,6 +623,30 @@ describe("LifeCard", () => {
     } finally {
       commanders.mockRestore()
     }
+  })
+
+  it("spaces split partners far enough apart that their grown rings never cross", () => {
+    const onPress = jest.fn()
+    const view = render(
+      <ThemeProvider initialContext="dark">
+        <LifeCard
+          playerName="Ada"
+          seatNumber={1}
+          life={40}
+          color="#41476E"
+          commanderDamage={commanderDamage({
+            players: commanderPlayers,
+            who: { elsewhere: false, idle: false, singleCommander: false, onPress },
+            partners: true,
+          })}
+          onChange={jest.fn()}
+        />
+      </ThemeProvider>,
+    )
+    const art = seatMarkArt(shapeForSeat(1))
+    const { gap } = StyleSheet.flatten(view.getByTestId("commander-marks-seat-1").props.style)
+    const grownRingDiameter = 1.3 * 4 * 0.42 * Math.min(art.width, art.height)
+    expect(Number(gap) + art.width).toBeGreaterThan(grownRingDiameter)
   })
 
   it("lets the name run the whole row when no commander strip holds the far corner", () => {

@@ -64,6 +64,18 @@ const WAKE_MS = 180
 const LABEL_GAP = 6
 const LABEL_MAX = 110
 
+// why: the ring is sized from the mark's box (about 2× the box, centered on it) so its arc clears the mark's corners instead of sitting on its ink.
+const RING_RADIUS = 40
+const RING_STROKE = 4
+const RING_LENGTH = 2 * Math.PI * RING_RADIUS
+const RING_REACH = (WAKE_SCALE * 4 * (RING_RADIUS + RING_STROKE / 2)) / 100
+const RING_CLEARANCE = 1
+
+/** why: a head hugging a card edge or corner needs this much room past its mark's box, or its grown ring is cut off by the card. */
+export function wakeRingOverhang(art: { width: number; height: number }) {
+  return ((RING_REACH - 1) / 2) * Math.min(art.width, art.height) + RING_CLEARANCE
+}
+
 /** why: a commander seat's mark sits above its life. After another seat's −, it wakes so a tap says this seat's commander dealt it. A seat with partners, from its deck or turned on in its seat sheet, splits into two marks, named from the deck when it has them. */
 export function CommanderMarks({
   playerId,
@@ -97,7 +109,15 @@ export function CommanderMarks({
   const split =
     ((!!who && !who.idle && !who.singleCommander) || throwing) && (partners || names.length === 2)
   const slots: readonly CommanderSlot[] = split ? [undefined, PARTNER_COMMANDER] : [undefined]
-  const pairGap = { gap: split ? art.height * (WAKE_SCALE - 1) + LABEL_GAP : 0 }
+  // why: both partners wake at once, so the gap keeps their grown rings from crossing as well as the marks from touching.
+  const pairGap = {
+    gap: split
+      ? Math.max(
+          art.height * (WAKE_SCALE - 1) + LABEL_GAP,
+          RING_REACH * Math.min(art.width, art.height) - art.width + RING_CLEARANCE,
+        )
+      : 0,
+  }
   const fallback = (commander: CommanderSlot) =>
     translate(commander ? "board:commander.unnamedPartner" : "board:commander.unnamed")
   return (
@@ -262,10 +282,6 @@ export function WakingMark({
   )
 }
 
-// why: the ring is sized from the mark's box (about 2× the box, centered on it) so its arc clears the mark's corners instead of sitting on its ink.
-const RING_RADIUS = 40
-const RING_STROKE = 4
-const RING_LENGTH = 2 * Math.PI * RING_RADIUS
 const AnimatedCircle = Animated.createAnimatedComponent(Circle)
 
 /** why: a full ring that loses its arc as the window runs out, starting from the top and shrinking back toward it; progress is a shared value, so the drain runs on the UI thread. */

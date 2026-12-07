@@ -12,6 +12,7 @@ import { ThemeProvider } from "@/theme/context"
 import { spacing } from "@/theme/spacing"
 import { accessibleForeground } from "@/utils/colorContrast"
 
+import { wakeRingOverhang } from "./CommanderMarks"
 import { EdgeTabsShownContext } from "./EdgeTabs"
 import { LifeCard } from "./LifeCard"
 import { lifeControlTestId } from "./LifeControls"
@@ -35,6 +36,8 @@ import {
   PlayerGrid,
 } from "./PlayerGrid"
 import { EDGE_TAB } from "./playerGridLayout"
+import { seatMarkArt } from "./SeatIdentity"
+import { shapeForSeat } from "../../convex/lib/appearance"
 import type { OutState } from "../../convex/lib/outReason"
 import { EMPTY_TABLE, type TableState } from "../../convex/lib/table"
 import { teamTableRules } from "../../convex/lib/twoHeadedGiant"
@@ -142,6 +145,31 @@ describe("PlayerGrid", () => {
     expect(first.left).toBeGreaterThan(0)
     expect(second).toMatchObject({ flexDirection: "row-reverse" })
     expect(second.right).toBeGreaterThan(0)
+  })
+
+  it("sits a commander team's heads far enough in from the card that a grown ring stays on it", () => {
+    const seats = players(4)
+    const ids = seats.map(({ id }) => id)
+    const render2 = (commanderDamage?: typeof idleCommanderDamage) => {
+      const view = render(
+        <ThemeProvider>
+          <PlayerGrid
+            players={seats}
+            teams={[ids.slice(0, 2), ids.slice(2)]}
+            commanderDamage={commanderDamage}
+            onChange={jest.fn()}
+          />
+        </ThemeProvider>,
+      )
+      layoutCards(view)
+      return StyleSheet.flatten(view.getByTestId("team-identity-seat-1").props.style)
+    }
+    const plain = render2()
+    const commander = render2(idleCommanderDamage)
+    const overhang = wakeRingOverhang(seatMarkArt(shapeForSeat(1)))
+    expect(commander.left).toBeGreaterThanOrEqual(overhang)
+    expect(commander.top).toBeGreaterThanOrEqual(overhang)
+    expect(commander.left).toBeGreaterThan(Number(plain.left))
   })
 
   it("wakes the opposing team's heads after a − on a zone and lands the hit on the zone's lead", () => {
