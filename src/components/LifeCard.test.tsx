@@ -649,8 +649,28 @@ describe("LifeCard", () => {
     const row = StyleSheet.flatten(view.getByTestId("commander-marks-seat-1").props.style)
     expect(gap.flexBasis + art.width).toBeGreaterThan(ringDiameter)
     expect(gap.flexShrink).toBe(1)
-    expect(gap.minWidth).toBeLessThan(gap.flexBasis)
+    // why: the pair's old gap, the least a short row can give it back to.
+    expect(gap.minWidth).toBeCloseTo(art.height * 0.3 + 6)
     expect(Number(row.paddingHorizontal) * 2 + art.width).toBeGreaterThanOrEqual(ringDiameter)
+  })
+
+  it("adds no spacer or padding to a seat's single mark row", () => {
+    const view = render(
+      <ThemeProvider initialContext="dark">
+        <LifeCard
+          playerName="Ada"
+          seatNumber={1}
+          life={40}
+          color="#41476E"
+          commanderDamage={commanderDamage({ players: commanderPlayers })}
+          onChange={jest.fn()}
+        />
+      </ThemeProvider>,
+    )
+    expect(view.queryByTestId("commander-marks-seat-1-gap")).toBeNull()
+    expect(
+      StyleSheet.flatten(view.getByTestId("commander-marks-seat-1").props.style),
+    ).toMatchObject({ paddingHorizontal: 0 })
   })
 
   it("lets the name run the whole row when no commander strip holds the far corner", () => {
