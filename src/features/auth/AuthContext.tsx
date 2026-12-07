@@ -105,11 +105,19 @@ export function ConfiguredAuth({
     ? scopedOwnerId(resolvedUserId, convexUrl)
     : LOCAL_COLLECTION_SCOPE
   const accountConfirmed = isLoaded && (!isSignedIn || Boolean(user?.id))
+  const [syncedScope, setSyncedScope] = useState<{ scope: string; generation: number }>()
   useLayoutEffect(() => {
     setCollectionScope(collectionScope)
     // why: a hint only selects the scope to display, and unattributed legacy rows must not join any account without an explicit claim, so they always land in the signed-out collection.
     if (accountConfirmed) claimLegacyIntoLocal()
-  }, [collectionScope, accountConfirmed])
+    setSyncedScope({ scope: collectionScope, generation: accountGeneration })
+  }, [collectionScope, accountConfirmed, accountGeneration])
+  // why: hold children across launch, sign-out, and account switches until useLayoutEffect commits the target scope so no render frame reads the previous account's cards; signing in from local keeps children mounted.
+  const scopeReady =
+    syncedScope !== undefined &&
+    (syncedScope.scope === collectionScope ||
+      (syncedScope.generation === accountGeneration &&
+        syncedScope.scope === LOCAL_COLLECTION_SCOPE))
   // why: anonymous only once Clerk confirms no session, since an anonymous player that later logs in to an account blocks the next anonymous purchase from merging into it.
   const billingUserId =
     user?.id ?? (isLoaded && !isSignedIn && SIGNED_OUT_PURCHASES ? null : undefined)
@@ -170,8 +178,10 @@ export function ConfiguredAuth({
         <AuthAccessContext.Provider value={value}>
           {revenueCat.configured && isLoaded && isSignedIn ? <RevenueCatSyncSession /> : null}
           {/* why: the claim prompt is a local move, so it runs for every signed-in account, even where billing is unconfigured or syncing never will. */}
-          {isLoaded && isSignedIn ? <CollectionSyncSession ownerId={user?.id} /> : null}
-          {children}
+          {scopeReady && isLoaded && isSignedIn ? (
+            <CollectionSyncSession ownerId={user?.id} />
+          ) : null}
+          {scopeReady ? children : null}
           {/* Intentionally always mounted beside app content; visibility alone is toggled. */}
           <ClerkAuthModal visible={visible} onDismiss={() => setVisible(false)} />
         </AuthAccessContext.Provider>
@@ -182,10 +192,12 @@ export function ConfiguredAuth({
 
 export function CloudProviders({ children }: { children: ReactNode }) {
   const config = readPublicCloudConfig()
+  const [localReady, setLocalReady] = useState(config.configured)
   useLayoutEffect(() => {
     if (!config.configured) {
       setCollectionScope(LOCAL_COLLECTION_SCOPE)
       claimLegacyIntoLocal()
+      setLocalReady(true)
     }
   }, [config.configured])
   useEffect(() => watchForegroundForLegacyClaim(), [])
@@ -204,7 +216,7 @@ export function CloudProviders({ children }: { children: ReactNode }) {
           closeAuth: () => undefined,
         }}
       >
-        {children}
+        {localReady ? children : null}
       </AuthAccessContext.Provider>
     )
   }

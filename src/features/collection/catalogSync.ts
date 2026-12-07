@@ -31,8 +31,10 @@ const PRINTINGS_PACK_REVISION = "artist2"
 const PRINTINGS_PACK_PATH = `${MTG_PRINTINGS_PATH}?v=${PRINTINGS_PACK_REVISION}`
 const META_PRINTINGS_ETAG = `printings_${PRINTINGS_PACK_REVISION}_etag`
 const META_PRINTINGS_CHECKED_AT = `printings_${PRINTINGS_PACK_REVISION}_checked_at`
-const META_PRICES_ETAG = "prices_etag"
-const META_PRICES_CHECKED_AT = "prices_checked_at"
+// why: bumping this ignores ETags saved before schema 7's stock columns and Mana Pool below-LP rows so upgraded installs re-parse the pack once.
+const PRICES_PACK_REVISION = "stock1"
+const META_PRICES_ETAG = `prices_${PRICES_PACK_REVISION}_etag`
+const META_PRICES_CHECKED_AT = `prices_${PRICES_PACK_REVISION}_checked_at`
 const META_SPLIT_CARD_IDS = "split_card_ids"
 const META_CK_OUT_OF_STOCK = "ck_out_of_stock"
 const META_PRICES_AS_OF = "prices_as_of"
@@ -93,11 +95,21 @@ async function fetchJsonFromOrigins(
   path: string,
   etag: string | undefined,
   fetcher: typeof fetch,
+  forceBust?: number,
 ): Promise<{ status: "not_modified" } | { status: "ok"; data: unknown; etag?: string }> {
   let lastStatus = 0
+  const forcedPath =
+    forceBust !== undefined ? `${path}${path.includes("?") ? "&" : "?"}t=${forceBust}` : path
   for (let index = 0; index < origins.length; index += 1) {
-    const url = `${origins[index]}${path}`
-    const response = await fetcher(url, etag ? { headers: { "If-None-Match": etag } } : undefined)
+    const url = `${origins[index]}${forcedPath}`
+    const init: RequestInit | undefined =
+      etag || forceBust !== undefined
+        ? {
+            ...(etag ? { headers: { "If-None-Match": etag } } : {}),
+            ...(forceBust !== undefined ? { cache: "reload" } : {}),
+          }
+        : undefined
+    const response = await fetcher(url, init)
     if (response.status === 304) return { status: "not_modified" }
     if (response.ok) {
       return {
@@ -200,7 +212,13 @@ export async function syncCatalogPrintingsAndPrices(
 
   updateCatalogSnapshot(game, { syncing: true, printingsSyncing: printingsStale })
   try {
-    return await fetchStaleCatalog(game, { printingsStale, pricesStale, fetcher, now })
+    return await fetchStaleCatalog(game, {
+      printingsStale,
+      pricesStale,
+      force: Boolean(options.force),
+      fetcher,
+      now,
+    })
   } finally {
     updateCatalogSnapshot(game, { syncing: false, printingsSyncing: false })
   }
@@ -208,7 +226,13 @@ export async function syncCatalogPrintingsAndPrices(
 
 async function fetchStaleCatalog(
   game: string,
-  options: { printingsStale: boolean; pricesStale: boolean; fetcher: typeof fetch; now: number },
+  options: {
+    printingsStale: boolean
+    pricesStale: boolean
+    force: boolean
+    fetcher: typeof fetch
+    now: number
+  },
 ): Promise<{ printingsUpdated: boolean; pricesUpdated: boolean }> {
   const { fetcher, now } = options
   const origins = pricingDatasetOrigins()
@@ -217,10 +241,17 @@ async function fetchStaleCatalog(
 
   if (options.printingsStale) {
     try {
-      const prevEtag = catalogDb.hasPrintings(game)
-        ? catalogDb.getMeta(metaKey(game, META_PRINTINGS_ETAG))
-        : undefined
-      const response = await fetchJsonFromOrigins(origins, PRINTINGS_PACK_PATH, prevEtag, fetcher)
+      const prevEtag =
+        !options.force && catalogDb.hasPrintings(game)
+          ? catalogDb.getMeta(metaKey(game, META_PRINTINGS_ETAG))
+          : undefined
+      const response = await fetchJsonFromOrigins(
+        origins,
+        PRINTINGS_PACK_PATH,
+        prevEtag,
+        fetcher,
+        options.force ? now : undefined,
+      )
       if (response.status === "ok") {
         const pack = decodeMtgPrintingsPack(response.data)
         const rows: CatalogPrinting[] = pack.printings.map((item) => ({
@@ -253,10 +284,17 @@ async function fetchStaleCatalog(
   }
 
   if (options.pricesStale) {
-    const prevEtag = catalogDb.hasPrices(game)
-      ? catalogDb.getMeta(metaKey(game, META_PRICES_ETAG))
-      : undefined
-    const response = await fetchJsonFromOrigins(origins, MTG_PRICES_PATH, prevEtag, fetcher)
+    const prevEtag =
+      !options.force && catalogDb.hasPrices(game)
+        ? catalogDb.getMeta(metaKey(game, META_PRICES_ETAG))
+        : undefined
+    const response = await fetchJsonFromOrigins(
+      origins,
+      MTG_PRICES_PATH,
+      prevEtag,
+      fetcher,
+      options.force ? now : undefined,
+    )
     if (response.status === "ok") {
       const pack = decodeMtgPricesPack(response.data)
       const updatedAt = new Date(pack.asOf).toISOString()
@@ -402,6 +440,8 @@ function normalizeFinish(finish: string): "nonfoil" | "foil" | "etched" {
   return "nonfoil"
 }
 
+const RETAIL_FINISH_ORDER: readonly CardFinish[] = ["nonfoil", "foil", "etched"]
+
 function pickPriceCents(
   rows: readonly CatalogPrice[],
   source: PriceSource,
@@ -410,7 +450,11 @@ function pickPriceCents(
 ): number | undefined {
   const sourceKey = source === "cardkingdom_buylist" ? "cardkingdom" : source
   return rows.find(
-    (row) => row.source === sourceKey && row.finish === finish && row[field] !== undefined,
+    (row) =>
+      row.source === sourceKey &&
+      row.finish === finish &&
+      row[field] !== undefined &&
+      row[field] > 0,
   )?.[field]
 }
 
@@ -423,7 +467,7 @@ export function summarizePrintingPrices(
   const normalizedFinish = normalizeFinish(finish)
   const multiplier = CONDITION_MULTIPLIERS[condition as CardCondition] ?? 1
   const scale = (cents: number | undefined) =>
-    cents !== undefined ? Math.round(cents * multiplier) : undefined
+    cents !== undefined && cents > 0 ? Math.round(cents * multiplier) : undefined
 
   const tcg = pickPriceCents(rows, "tcgplayer", normalizedFinish, "retailCents")
   const ckRetail = pickPriceCents(rows, "cardkingdom", normalizedFinish, "retailCents")
@@ -436,6 +480,18 @@ export function summarizePrintingPrices(
     eurCents: scale(eur),
     updatedAt: rows[0]?.updatedAt,
   }
+}
+
+export function bestRetailPriceCents(
+  rows: readonly CatalogPrice[] | undefined,
+  condition: CardCondition = "NM",
+): number | undefined {
+  if (!rows || rows.length === 0) return undefined
+  for (const finish of RETAIL_FINISH_ORDER) {
+    const cents = summarizePrintingPrices(rows, finish, condition).retailCents
+    if (cents !== undefined && cents > 0) return cents
+  }
+  return undefined
 }
 
 export function lookupPrintingPrice(
@@ -736,6 +792,26 @@ export function ensureCheckoutPricesFresh(
   })
   inFlightCheckoutPriceSyncs.set(game, pending)
   return pending
+}
+
+export function hasUncommonPrinting(
+  game: string,
+  card: {
+    name: string
+    oracleId?: string
+    cardId?: string
+  },
+): boolean {
+  if (!isScryfallSystem(game)) return false
+  try {
+    const id = card.oracleId ?? card.cardId
+    const byId = id ? catalogDb.findPrintingsByCardId(game, id) : []
+    const printings =
+      byId.length > 0 ? byId : catalogDb.findPrintingsByName(game, normalizePrintingName(card.name))
+    return printings.some((printing) => printing.rarity === "uncommon")
+  } catch {
+    return false
+  }
 }
 
 export function useCatalogSync(game: string, enabled = true) {

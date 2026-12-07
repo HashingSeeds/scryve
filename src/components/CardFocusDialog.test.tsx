@@ -2,22 +2,53 @@ import { useState } from "react"
 import { AccessibilityInfo, Platform, View } from "react-native"
 import { act, fireEvent, render } from "@testing-library/react-native"
 
+import { parseMagicCards, type MagicCards } from "@/features/decks/localMagicSearch"
 import { catalogDb } from "@/storage/catalogDb"
 import { ThemeProvider } from "@/theme/context"
 import { captureAnalytics } from "@/utils/analytics"
 
 import { CardFocusDialog } from "./CardFocusDialog"
 
+let mockMagicCards: MagicCards | undefined
+jest.mock("@/features/decks/useMagicCards", () => ({
+  useMagicCards: () => mockMagicCards,
+  loadedMagicCards: () => mockMagicCards,
+}))
+
 jest.mock("@/storage/catalogDb", () => ({
   catalogDb: {
+    getPrinting: jest.fn(() => undefined),
     findPrintingsByCardId: jest.fn(() => []),
     findPrintingsByName: jest.fn(() => []),
     getPricesForPrinting: jest.fn(() => []),
+    getPricesBatch: jest.fn((_game: string, ids: readonly string[]) => {
+      const map = new Map()
+      for (const id of ids) {
+        map.set(id, [
+          {
+            game: "mtg",
+            printingId: id,
+            finish: "nonfoil",
+            source: "tcgplayer",
+            currency: "USD",
+            retailCents: 40,
+            updatedAt: "2026-11-24T00:00:00Z",
+          },
+        ])
+      }
+      return map
+    }),
   },
+}))
+const mockUseCatalogSync = jest.fn((_game: string, _enabled?: boolean) => ({
+  supported: true,
+  syncing: false,
+  printingsSyncing: false,
+  version: 0,
 }))
 jest.mock("@/features/collection/catalogSync", () => ({
   ...jest.requireActual("@/features/collection/catalogSync"),
-  lookupPrintingPrice: jest.fn(() => ({ retailCents: 40, buylistCents: 30 })),
+  useCatalogSync: (game: string, enabled?: boolean) => mockUseCatalogSync(game, enabled),
 }))
 
 const mockAction = jest.fn()
@@ -153,26 +184,99 @@ describe("CardFocusDialog", () => {
     expect(view.getByText("DAR · #168 · NM · $0.40")).toBeTruthy()
   })
 
-  it("opens on the printing the tapped result showed, by id", () => {
-    jest.mocked(catalogDb.findPrintingsByCardId).mockReturnValue(printings as never)
+  it("opens on the printing the tapped result showed, resolving a printingId through getPrinting", () => {
+    jest
+      .mocked(catalogDb.getPrinting)
+      .mockImplementation(
+        (_game, id) => printings.find((printing) => printing.printingId === id) as never,
+      )
+    jest
+      .mocked(catalogDb.findPrintingsByCardId)
+      .mockImplementation((_game, id) => (id === "card-a" ? printings : []) as never)
     const view = renderDialog({
       card: { ...card, game: "mtg", cardId: "print-b" },
       pricing: "dim",
     })
+    expect(catalogDb.getPrinting).toHaveBeenCalledWith("mtg", "print-b")
+    expect(catalogDb.findPrintingsByCardId).toHaveBeenCalledWith("mtg", "card-a")
     expect(view.getByText("M19 · #173 · NM · $0.40")).toBeTruthy()
   })
 
-  it("lists every printing in the modal and switches on pick", () => {
+  it("lists every printing in the modal with batched prices and switches on pick", () => {
+    jest.mocked(catalogDb.getPrinting).mockReturnValue(undefined)
     jest.mocked(catalogDb.findPrintingsByCardId).mockReturnValue(printings as never)
+    jest.mocked(catalogDb.getPricesBatch).mockClear()
+    jest.mocked(catalogDb.getPricesForPrinting).mockClear()
     const view = renderDialog({
       card: { ...card, game: "mtg", cardId: "card-a" },
       pricing: "dim",
     })
     fireEvent.press(view.getByTestId("card-focus-printing-bar"))
     expect(view.getByText("Printings")).toBeTruthy()
+    expect(catalogDb.getPricesBatch).toHaveBeenCalledTimes(1)
+    expect(catalogDb.getPricesForPrinting).not.toHaveBeenCalled()
     fireEvent.press(view.getByTestId("printing-option-print-b"))
     expect(view.queryByText("Printings")).toBeNull()
     expect(view.getByText("M19 · #173 · NM · $0.40")).toBeTruthy()
+  })
+
+  it("hides bare # when collectorNumber is empty, dims disabled arrows for a single printing, and uses unified retail fallback", () => {
+    const singlePrinting = [
+      {
+        game: "mtg",
+        printingId: "print-only",
+        cardId: "card-only",
+        name: "Foil Promo",
+        nameNormalized: "foil promo",
+        setCode: "PRM",
+        setName: "Promos",
+        collectorNumber: "",
+        finishes: ["foil"],
+      },
+    ]
+    jest.mocked(catalogDb.getPrinting).mockReturnValue(undefined)
+    jest.mocked(catalogDb.findPrintingsByCardId).mockReturnValue(singlePrinting as never)
+    jest.mocked(catalogDb.getPricesBatch).mockReturnValueOnce(
+      new Map([
+        [
+          "print-only",
+          [
+            {
+              game: "mtg",
+              printingId: "print-only",
+              finish: "nonfoil",
+              source: "tcgplayer",
+              currency: "USD",
+              retailCents: 0,
+              updatedAt: "2026-11-24T00:00:00Z",
+            },
+            {
+              game: "mtg",
+              printingId: "print-only",
+              finish: "foil",
+              source: "tcgplayer",
+              currency: "USD",
+              retailCents: 650,
+              updatedAt: "2026-11-24T00:00:00Z",
+            },
+          ],
+        ],
+      ]),
+    )
+    const view = renderDialog({
+      card: { ...card, game: "mtg", cardId: "card-only", name: "Foil Promo" },
+      pricing: "dim",
+    })
+    expect(view.getByText("PRM · NM · $6.50")).toBeTruthy()
+    expect(view.queryByText(/#/)).toBeNull()
+    expect(view.getByTestId("card-focus-printing-prev")).toBeDisabled()
+    expect(view.getByTestId("card-focus-printing-next")).toBeDisabled()
+    expect(view.getByTestId("card-focus-printing-prev")).toHaveStyle({ opacity: 0.4 })
+    expect(view.getByTestId("card-focus-printing-next")).toHaveStyle({ opacity: 0.4 })
+
+    fireEvent.press(view.getByTestId("card-focus-printing-bar"))
+    expect(view.getByText("PRM")).toBeTruthy()
+    expect(view.queryByText(/PRM · #/)).toBeNull()
   })
 
   it("keeps Rulings closed when you collapse them before they load", async () => {
@@ -507,5 +611,143 @@ describe("CardFocusDialog", () => {
     })
     expect(banned.getByTestId("set-commander")).toBeDisabled()
     expect(banned.getByText("This card is not legal in Pauper Commander.")).toBeTruthy()
+  })
+
+  it("only enables Set as commander for a Background when allowBackground is true", () => {
+    const backgroundDetails = {
+      ...details,
+      typeLine: "Legendary Enchantment — Background",
+      rarity: "uncommon",
+      commanderEligibility: "ineligible",
+      commanderLegality: "legal",
+      pauperCommanderLegality: "not_legal",
+    }
+    const blocked = renderDialog({
+      card: { ...card, game: "mtg", name: "Cloakwood Hermit" },
+      format: "commander",
+      details: backgroundDetails,
+      onSetCommander: jest.fn(),
+    })
+    expect(blocked.getByTestId("set-commander")).toBeDisabled()
+    blocked.unmount()
+
+    const allowed = renderDialog({
+      card: { ...card, game: "mtg", name: "Cloakwood Hermit" },
+      format: "commander",
+      allowBackground: true,
+      details: backgroundDetails,
+      onSetCommander: jest.fn(),
+    })
+    expect(allowed.getByTestId("set-commander")).toBeEnabled()
+    allowed.unmount()
+
+    const commonPdhBg = renderDialog({
+      card: { ...card, game: "mtg", name: "Candlekeep Sage" },
+      format: "paupercommander",
+      allowBackground: true,
+      details: { ...backgroundDetails, rarity: "common", pauperCommanderLegality: "legal" },
+      onSetCommander: jest.fn(),
+    })
+    expect(commonPdhBg.getByTestId("set-commander")).toBeDisabled()
+    commonPdhBg.unmount()
+  })
+
+  it("enables Set as commander in Pauper Commander for a common reprint when an uncommon printing exists", () => {
+    jest.mocked(catalogDb.findPrintingsByName).mockReturnValue([
+      {
+        game: "mtg",
+        printingId: "dom-tatyova",
+        cardId: "tatyova-oracle",
+        name: "Tatyova, Benthic Druid",
+        nameNormalized: "tatyova, benthic druid",
+        setCode: "dom",
+        collectorNumber: "206",
+        rarity: "uncommon",
+        finishes: ["nonfoil"],
+      },
+    ])
+    try {
+      const view = renderDialog({
+        card: { ...card, game: "mtg", name: "Tatyova, Benthic Druid" },
+        format: "paupercommander",
+        details: {
+          ...details,
+          typeLine: "Legendary Creature — Merfolk Druid",
+          rarity: "common",
+          commanderEligibility: "eligible",
+          commanderLegality: "legal",
+          pauperCommanderLegality: "legal",
+        },
+        onSetCommander: jest.fn(),
+      })
+      expect(view.getByTestId("set-commander")).toBeEnabled()
+    } finally {
+      jest.mocked(catalogDb.findPrintingsByName).mockReturnValue([])
+    }
+  })
+
+  it("syncs printing-wide catalog evidence in Pauper Commander so a common Abundant Maw can be promoted even when Oracle bulk lists common", () => {
+    mockUseCatalogSync.mockClear()
+    jest.mocked(catalogDb.findPrintingsByCardId).mockReturnValue([])
+    jest.mocked(catalogDb.findPrintingsByName).mockReturnValue([
+      {
+        game: "mtg",
+        printingId: "maw-m3c-common",
+        cardId: "maw-oracle",
+        name: "Abundant Maw",
+        nameNormalized: "abundant maw",
+        setCode: "m3c",
+        collectorNumber: "152",
+        rarity: "common",
+        finishes: ["nonfoil"],
+      },
+      {
+        game: "mtg",
+        printingId: "maw-emn-uncommon",
+        cardId: "maw-oracle",
+        name: "Abundant Maw",
+        nameNormalized: "abundant maw",
+        setCode: "emn",
+        collectorNumber: "1",
+        rarity: "uncommon",
+        finishes: ["nonfoil"],
+      },
+    ])
+    mockMagicCards = parseMagicCards(
+      JSON.stringify({
+        version: "1",
+        cards: [
+          {
+            name: "Abundant Maw",
+            scryfallId: "maw-m3c-common",
+            oracleId: "maw-oracle",
+            rarity: "common",
+            typeLine: "Creature — Eldrazi Leech",
+            commanderEligibility: "ineligible",
+          },
+        ],
+      }),
+    )
+    try {
+      const view = renderDialog({
+        card: { ...card, game: "mtg", cardId: "maw-m3c-common", name: "Abundant Maw" },
+        format: "paupercommander",
+        pricing: "hidden",
+        details: {
+          ...details,
+          typeLine: "Creature — Eldrazi Leech",
+          rarity: "common",
+          commanderEligibility: "ineligible",
+          commanderLegality: "legal",
+          pauperCommanderLegality: "legal",
+        },
+        onSetCommander: jest.fn(),
+      })
+      expect(mockUseCatalogSync).toHaveBeenCalledWith("mtg", true)
+      expect(view.getByTestId("set-commander")).toBeEnabled()
+    } finally {
+      mockMagicCards = undefined
+      jest.mocked(catalogDb.findPrintingsByName).mockReturnValue([])
+    }
   })
 })

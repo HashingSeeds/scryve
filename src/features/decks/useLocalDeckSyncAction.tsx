@@ -1,5 +1,6 @@
-import { useState } from "react"
-import { useQuery } from "convex/react"
+import { useCallback, useRef, useState } from "react"
+import { Platform } from "react-native"
+import { useConvexConnectionState, useQuery } from "convex/react"
 
 import type { CloudAccess } from "@/features/auth/CloudScreen"
 import { translate } from "@/i18n/translate"
@@ -7,9 +8,21 @@ import { convexErrorMessage } from "@/utils/convexError"
 
 import { DeckLimitDialog } from "./DeckLimit"
 import { LocalDeckAccountDialog } from "./LocalDeckAccountDialog"
-import { useLocalDeckSync, versionLimitMessage, type LocalDeckSyncResult } from "./localDeckSync"
+import {
+  localDeckSyncErrorMessage,
+  useLocalDeckSync,
+  type LocalDeckSyncResult,
+} from "./localDeckSync"
 import { api } from "../../../convex/_generated/api"
 import type { Id } from "../../../convex/_generated/dataModel"
+
+type SyncDialog =
+  | {
+      kind: "otherAccount"
+      result: Extract<LocalDeckSyncResult, { status: "other_account" }>
+      leavingTo?: "makingRoom"
+    }
+  | { kind: "makingRoom"; leavingTo?: "retry" }
 
 // why: render `dialogs` outside the sheet that starts the sync, or closing the sheet drops them mid-sync.
 export function useLocalDeckSyncAction({
@@ -19,64 +32,109 @@ export function useLocalDeckSyncAction({
   onSyncingChange,
 }: {
   access?: CloudAccess
-  localId: string
-  onSynced: (deckId: Id<"decks">) => void
-  onSyncingChange: (syncing: boolean) => void
+  localId?: string
+  onSynced?: (deckId: Id<"decks">) => void
+  onSyncingChange?: (syncing: boolean) => void
 }) {
   const { sync } = useLocalDeckSync(access?.ownerId)
-  const capacity = useQuery(api.decks.capacity, access?.ready ? {} : "skip")
+  const offline = useConvexConnectionState()?.isWebSocketConnected === false
+  const capacity = useQuery(api.decks.capacity, access?.ready && localId ? {} : "skip")
   const [busy, setBusy] = useState(false)
-  const [otherAccount, setOtherAccount] =
-    useState<Extract<LocalDeckSyncResult, { status: "other_account" }>>()
+  const busyRef = useRef(false)
+  const retryActionRef = useRef<() => Promise<LocalDeckSyncResult>>(undefined)
+  const [dialog, setDialog] = useState<SyncDialog>()
   const [error, setError] = useState<string>()
-  const [makingRoom, setMakingRoom] = useState(false)
 
-  async function syncDeck() {
-    setBusy(true)
-    onSyncingChange(true)
-    setError(undefined)
-    try {
-      const result = await sync(localId)
-      if (result.status === "synced") onSynced(result.deckId)
-      else if (result.status === "other_account") setOtherAccount(result)
-      else if (result.status === "limit_reached") setMakingRoom(true)
-      else if (result.status === "version_limit") setError(versionLimitMessage(result))
-      else setError(translate(`decks:localSync.${result.status}`))
-    } catch (cause) {
-      setError(convexErrorMessage(cause, translate("decks:localSync.failed")))
-    } finally {
-      setBusy(false)
-      onSyncingChange(false)
-    }
-  }
+  const clearError = useCallback(() => setError(undefined), [])
+
+  const runSync = useCallback(
+    async (action: () => Promise<LocalDeckSyncResult>) => {
+      if (busyRef.current || offline || !access?.ready) return
+      retryActionRef.current = action
+      busyRef.current = true
+      setBusy(true)
+      onSyncingChange?.(true)
+      setError(undefined)
+      try {
+        const result = await action()
+        if (result.status === "synced") onSynced?.(result.deckId)
+        else if (result.status === "other_account") setDialog({ kind: "otherAccount", result })
+        else if (result.status === "limit_reached") setDialog({ kind: "makingRoom" })
+        else setError(localDeckSyncErrorMessage(result))
+      } catch (cause) {
+        setError(convexErrorMessage(cause, translate("decks:localSync.failed")))
+      } finally {
+        busyRef.current = false
+        setBusy(false)
+        onSyncingChange?.(false)
+      }
+    },
+    [access?.ready, offline, onSynced, onSyncingChange],
+  )
+
+  const syncDeck = useCallback(
+    (targetLocalId = localId) => {
+      if (!targetLocalId) return
+      void runSync(() => sync(targetLocalId))
+    },
+    [localId, runSync, sync],
+  )
 
   return {
     busy,
     error,
+    clearError,
     capacityLabel: capacity
       ? translate("decks:deckLimit.countLabel", { used: capacity.used, limit: capacity.limit })
       : undefined,
-    sync: () => void syncDeck(),
+    sync: syncDeck,
     dialogs: (
       <>
-        {otherAccount ? (
+        {dialog?.kind === "otherAccount" ? (
           <LocalDeckAccountDialog
-            result={otherAccount}
-            onClose={() => setOtherAccount(undefined)}
+            visible={!dialog.leavingTo}
+            onDismissed={
+              dialog.leavingTo === "makingRoom"
+                ? () => setDialog({ kind: "makingRoom" })
+                : undefined
+            }
+            result={dialog.result}
+            onClose={() => setDialog(undefined)}
             onSynced={(deckId) => {
-              setOtherAccount(undefined)
-              onSynced(deckId)
+              setDialog(undefined)
+              onSynced?.(deckId)
+            }}
+            onLimitReached={() => {
+              retryActionRef.current = dialog.result.addAsNew
+              setDialog(
+                Platform.OS === "ios"
+                  ? { kind: "otherAccount", result: dialog.result, leavingTo: "makingRoom" }
+                  : { kind: "makingRoom" },
+              )
             }}
             onSyncingChange={onSyncingChange}
           />
         ) : null}
-        {makingRoom ? (
+        {dialog?.kind === "makingRoom" ? (
           <DeckLimitDialog
+            visible={!dialog.leavingTo}
+            onDismissed={
+              dialog.leavingTo === "retry"
+                ? () => {
+                    setDialog(undefined)
+                    if (retryActionRef.current) void runSync(retryActionRef.current)
+                  }
+                : undefined
+            }
             access={access}
-            onClose={() => setMakingRoom(false)}
+            onClose={() => setDialog(undefined)}
             onRoomMade={() => {
-              setMakingRoom(false)
-              void syncDeck()
+              if (Platform.OS === "ios") {
+                setDialog({ kind: "makingRoom", leavingTo: "retry" })
+              } else {
+                setDialog(undefined)
+                if (retryActionRef.current) void runSync(retryActionRef.current)
+              }
             }}
           />
         ) : null}

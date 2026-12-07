@@ -567,4 +567,27 @@ describe("web local card database", () => {
     localCardDb.deleteCollectionEntry("entry-1", 2)
     expect(localCardDb.getCollectionEntry("entry-1")).toBeUndefined()
   })
+
+  it("clears collection sync KV keys in clearAll without removing unrelated app storage", () => {
+    localCardDb.setKv("scryve.collectionSync.v1.state.scope-a", '{"cursor":4,"uploaded":true}')
+    localCardDb.setKv("scryve.collectionSync.v1.active", "scope-a")
+    localCardDb.setKv(
+      "scryve.collectionSync.v1.outbox.scope-a/collectionEntry:e1",
+      '{"type":"collectionEntry","id":"e1"}',
+    )
+    localCardDb.setKv("scryve.collectionSync.v1.claimMigrated", '["collectionEntry:e1"]')
+    localCardDb.setKv("scryve.collectionSync.v1.claimDeclined.scope-a", '["collectionEntry:e2"]')
+    storage.set("scryve.app.preference.v1", "dark")
+
+    localCardDb.clearAll()
+
+    expect(localCardDb.getKv("scryve.collectionSync.v1.state.scope-a")).toBeUndefined()
+    expect(localCardDb.getKv("scryve.collectionSync.v1.active")).toBeUndefined()
+    expect(
+      localCardDb.getKv("scryve.collectionSync.v1.outbox.scope-a/collectionEntry:e1"),
+    ).toBeUndefined()
+    expect(localCardDb.getKv("scryve.collectionSync.v1.claimMigrated")).toBeUndefined()
+    expect(localCardDb.getKv("scryve.collectionSync.v1.claimDeclined.scope-a")).toBeUndefined()
+    expect(storage.getString("scryve.app.preference.v1")).toBe("dark")
+  })
 })

@@ -6,10 +6,8 @@ import {
   enqueueSyncRecords,
   localRecordMatches,
   localRecordVersions,
-  readSyncState,
   syncKey,
   unclaimedLocalRecords,
-  writeSyncState,
   type SyncRecord,
 } from "./collectionOutbox"
 import { claimLegacyIntoLocal, adoptLocalCollection } from "./collectionStore"
@@ -20,6 +18,7 @@ export interface CollectionClaim {
   /** why: another tab can change or add signed-out cards between the offer and the decision; the decision follows these versions. */
   records: SyncRecord[]
   onDecided: () => void
+  includeMigrated?: boolean
 }
 
 export type ClaimDecision = "add" | "keep" | "later"
@@ -56,22 +55,26 @@ export function watchForegroundForLegacyClaim(): () => void {
   return () => subscription?.remove()
 }
 
-export function offerCollectionClaim(scope: string, onDecided: () => void): () => void {
+export function offerCollectionClaim(
+  scope: string,
+  onDecided: () => void,
+  options?: { includeMigrated?: boolean },
+): () => void {
   claimLegacyIntoLocal()
   if (deferred.has(scope)) {
     // why: a deferred decision must not stall an already-synced account on a revisit, so its session still starts.
-    if (!readSyncState(scope)) writeSyncState(scope, { cursor: 0, uploaded: false })
     onDecided()
     return () => {}
   }
-  const records = unclaimedLocalRecords(scope)
-  if (records.length === 0) {
-    if (!readSyncState(scope)) writeSyncState(scope, { cursor: 0, uploaded: false })
+  const includeMigrated = Boolean(options?.includeMigrated)
+  const records = unclaimedLocalRecords(scope, { includeMigrated })
+  const cards = offeredCardCount(records)
+  if (cards === 0) {
     onDecided()
     return () => {}
   }
   // why: asked whenever undecided signed-out cards exist, even with sync state, since only this prompt moves them into the account.
-  const claim = { scope, cards: offeredCardCount(records), records, onDecided }
+  const claim = { scope, cards, records, onDecided, includeMigrated }
   setPending(claim)
   // why: a reoffer replaces the pending claim object, so the cleanup must clear whatever this scope has pending, or sign-out would leave a stale prompt that can still adopt.
   return () => {
@@ -88,14 +91,16 @@ const offeredCardCount = (records: readonly SyncRecord[]) =>
 function reoffer(claim: CollectionClaim): void {
   if (deferred.has(claim.scope)) return
   claimLegacyIntoLocal()
-  const records = unclaimedLocalRecords(claim.scope)
-  if (records.length === 0) return
+  const records = unclaimedLocalRecords(claim.scope, { includeMigrated: claim.includeMigrated })
+  const cards = offeredCardCount(records)
+  if (cards === 0) return
   // why: cards that arrived or changed after the offer need their own decision, so the prompt opens again for them.
   setPending({
     scope: claim.scope,
-    cards: offeredCardCount(records),
+    cards,
     records,
     onDecided: claim.onDecided,
+    includeMigrated: claim.includeMigrated,
   })
 }
 
@@ -105,7 +110,6 @@ export function decideCollectionClaim(claim: CollectionClaim, decision: ClaimDec
   if (decision === "later") {
     deferred.add(claim.scope)
     // why: deciding later must not stall an already-synced account, so its session still starts.
-    if (!readSyncState(claim.scope)) writeSyncState(claim.scope, { cursor: 0, uploaded: false })
     claim.onDecided()
     return
   }
@@ -114,18 +118,15 @@ export function decideCollectionClaim(claim: CollectionClaim, decision: ClaimDec
   const applicable = claim.records.filter((record) => localRecordMatches(record, versions))
   if (decision === "keep") {
     addDeclinedSyncKeys(claim.scope, applicable.map(syncKey))
-    if (!readSyncState(claim.scope)) writeSyncState(claim.scope, { cursor: 0, uploaded: false })
     claim.onDecided()
     reoffer(claim)
     return
   }
-  const adopted = readSyncState(claim.scope) !== undefined
   // why: a failed adopt rolls its writes back; leaving the prompt up lets the player retry the Add instead of losing the decision.
   try {
     adoptLocalCollection(claim.scope, applicable, (written) => {
-      // why: an existing sync keeps its cursor; only the records written locally join the outbox.
-      if (adopted) enqueueSyncRecords(claim.scope, written)
-      else writeSyncState(claim.scope, { cursor: 0, uploaded: false })
+      // why: an existing sync keeps its cursor and queues only adopted records; unsynced free and web accounts stay unarmed until Pro sync starts.
+      enqueueSyncRecords(claim.scope, written)
     })
   } catch (error) {
     setPending(claim)

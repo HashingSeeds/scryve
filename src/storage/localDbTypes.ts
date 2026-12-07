@@ -77,6 +77,7 @@ export interface LocalCardDb {
   clearCardDetails(): void
   cardDetailsRevision(): number
   listBinders(kind?: BinderKind, ownerScope?: string): StoredBinder[]
+  getBinder(id: string, ownerScope?: string): StoredBinder | undefined
   upsertBinder(binder: StoredBinder, ownerScope?: string): void
   deleteBinder(id: string, ownerScope?: string): void
   listCollectionEntries(filter?: {

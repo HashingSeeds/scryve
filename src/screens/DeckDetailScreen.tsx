@@ -24,8 +24,10 @@ import { ConvexQueryBoundary } from "@/features/async/ConvexQueryBoundary"
 import type { CloudAccess } from "@/features/auth/CloudScreen"
 import { readPublicCloudConfig } from "@/features/auth/config"
 import { AddDeckToCollectionSheet } from "@/features/collection/AddDeckToCollectionSheet"
+import { useCatalogSync } from "@/features/collection/catalogSync"
 import { deleteBinderKeepingCards } from "@/features/collection/collectionStore"
 import { loadCardDetails, prefetchCardDetails } from "@/features/decks/cardDetailsCache"
+import { choosesBackground } from "@/features/decks/commanderSelection"
 import { countCardChanges } from "@/features/decks/deckBuild"
 import { cardDetailsKey, cardSection, printingKey, type DeckCard } from "@/features/decks/deckCards"
 import {
@@ -77,8 +79,10 @@ import {
 } from "@/features/decks/savedDeckDrafts"
 import { shareUrl } from "@/features/decks/shareLinks"
 import { SideboardSwapSheet } from "@/features/decks/SideboardSwapSheet"
+import { cardHasUncommonPrinting } from "@/features/decks/uncommonPrinting"
 import { useCardDetails } from "@/features/decks/useCardDetails"
 import { useChangePrinting } from "@/features/decks/useChangePrinting"
+import { useMagicCards } from "@/features/decks/useMagicCards"
 import { useFinishCurrentGame } from "@/features/game/FinishCurrentGame"
 import { openSetupWithDeck } from "@/features/game/gameSetup"
 import { LocalGameRepository } from "@/features/game/localPersistence"
@@ -460,10 +464,13 @@ function DeckDetailContent({
       : undefined,
     picksCommander(game, deck?.format),
   )
+  const pauperCommander = deck?.format === "paupercommander"
+  const magicCards = useMagicCards(pauperCommander ? game : "")
+  useCatalogSync(game, pauperCommander)
   const currentCommander = building
     ? cards.find((card) => cardSection(card) === "commander")
     : undefined
-  useCardDetails(
+  const { details: currentCommanderDetails } = useCardDetails(
     currentCommander
       ? {
           ...currentCommander,
@@ -497,6 +504,7 @@ function DeckDetailContent({
     if (!detail || !liveVersion || !client) return
     void prefetchCardDetails(client, {
       game: detail.deck.game,
+      format: detail.deck.format,
       versionId: liveVersion._id,
       revision: liveVersion.syncRevision ?? 0,
       cards: detail.cards,
@@ -1530,6 +1538,16 @@ function DeckDetailContent({
           detailsRetryAfterMs={detailsRetryAfterMs}
           onRetryDetails={retryDetails}
           format={deck.format}
+          allowBackground={choosesBackground(currentCommanderDetails)}
+          hasUncommonPrinting={
+            deck.format === "paupercommander" &&
+            cardHasUncommonPrinting(
+              detail?.deck.game ?? deck.game ?? focusedCard.game ?? "mtg",
+              focusedCard,
+              details,
+              magicCards,
+            )
+          }
           onSetCommander={
             building &&
             view.singleCommander &&

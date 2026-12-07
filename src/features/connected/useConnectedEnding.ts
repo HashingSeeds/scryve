@@ -12,7 +12,10 @@ import { convexErrorMessage } from "@/utils/convexError"
 import type { ActiveSetupPatch } from "../../../convex/lib/games/setup"
 import type { Turn, TurnGroups } from "../../../convex/lib/turns"
 
-export type EndMatch = (seats: { seat: number; outcome: MatchSeatOutcome }[]) => Promise<unknown>
+export type EndMatch = (
+  seats: { seat: number; outcome: MatchSeatOutcome }[],
+  setup?: ActiveSetupPatch,
+) => Promise<unknown>
 
 export const FINISH_BLOCKERS = {
   offline: {
@@ -87,6 +90,7 @@ export function useConnectedEnding({
   const [leaveError, setLeaveError] = useState<string>()
   const [matchEnding, setMatchEnding] = useState<"choosing" | "sending">()
   const [matchEndError, setMatchEndError] = useState<string>()
+  const [pendingMatchSetup, setPendingMatchSetup] = useState<ActiveSetupPatch>()
 
   const terminalStatus = game.status
   const rematchPublicId = game.rematchPublicId
@@ -214,18 +218,24 @@ export function useConnectedEnding({
     shown: matchEnding !== undefined,
     sending: matchEnding === "sending",
     error: matchEndError,
-    open: () => {
+    open: (nextSetup?: ActiveSetupPatch) => {
       close("match")
+      setPendingMatchSetup(nextSetup)
       setMatchEndError(undefined)
       setMatchEnding("choosing")
     },
-    dismiss: () => setMatchEnding(undefined),
+    dismiss: () => {
+      setPendingMatchSetup(undefined)
+      setMatchEnding(undefined)
+    },
     end: async (outcomes: MatchSeatOutcome[]) => {
       if (!onEndMatch) return
       setMatchEnding("sending")
       setMatchEndError(undefined)
       try {
-        await onEndMatch(matchSeats.map(({ seat }, index) => ({ seat, outcome: outcomes[index] })))
+        const seats = matchSeats.map(({ seat }, index) => ({ seat, outcome: outcomes[index] }))
+        await (pendingMatchSetup ? onEndMatch(seats, pendingMatchSetup) : onEndMatch(seats))
+        setPendingMatchSetup(undefined)
         setMatchEnding(undefined)
       } catch (cause) {
         setMatchEndError(convexErrorMessage(cause, translate("board:matchEnd.failed")))

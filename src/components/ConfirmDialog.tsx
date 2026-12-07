@@ -29,6 +29,7 @@ export interface ConfirmDialogProps {
   backdropAccessibilityLabel: string
   onConfirm: () => void
   onClose: () => void
+  onDismissed?: () => void
 }
 
 export function ConfirmDialog({
@@ -49,6 +50,7 @@ export function ConfirmDialog({
   backdropAccessibilityLabel,
   onConfirm,
   onClose,
+  onDismissed,
 }: ConfirmDialogProps) {
   const { themed } = useAppTheme()
   // why: at the largest text sizes the copy outgrows the screen and pushed the buttons off it, and side-by-side buttons broke mid-word.
@@ -57,6 +59,7 @@ export function ConfirmDialog({
     <DialogCard
       visible={visible}
       onClose={onClose}
+      onDismissed={onDismissed}
       closeDisabled={busy}
       origin={origin}
       backdropTestID={backdropTestID}

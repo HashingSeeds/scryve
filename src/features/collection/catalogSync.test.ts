@@ -1,6 +1,8 @@
 import { catalogDb } from "@/storage/catalogDb"
 
 import {
+  artistOnCardBottom,
+  bestRetailPriceCents,
   catalogCardKingdomNames,
   catalogCardKingdomOutOfStock,
   catalogHasManaPoolPrices,
@@ -9,9 +11,9 @@ import {
   ensureCatalogSynced,
   ensureCheckoutPricesFresh,
   lookupPrintingPrice,
-  artistOnCardBottom,
   resolveScannedPrinting,
   scanHintForCard,
+  summarizePrintingPrices,
   syncCatalogPrintingsAndPrices,
 } from "./catalogSync"
 import { encodeFinishes, encodeRarity } from "../../../convex/lib/cardPricing"
@@ -134,10 +136,105 @@ describe("catalogSync", () => {
 
     const second = await syncCatalogPrintingsAndPrices("mtg", {
       fetcher: mockFetch,
+      now: 1000 + 8 * 86_400_000,
+    })
+    expect(second).toEqual({ printingsUpdated: false, pricesUpdated: false })
+  })
+
+  it("versions the prices ETag key and bypasses If-None-Match and HTTP cache when force is true", async () => {
+    const sentUrls: string[] = []
+    const sentEtags: (string | undefined)[] = []
+    const sentCaches: (RequestCache | undefined)[] = []
+    const mockFetch = jest.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      sentUrls.push(typeof input === "string" ? input : input.toString())
+      const etag = (init?.headers as Record<string, string> | undefined)?.["If-None-Match"]
+      sentEtags.push(etag)
+      sentCaches.push(init?.cache)
+      if (etag === '"pr-v2"') return new Response(null, { status: 304 })
+      return new Response(
+        JSON.stringify({
+          version: "2026-12-07",
+          asOf: 1_765_000_000_000,
+          prices: { "scry-sol": [199] },
+        }),
+        { status: 200, headers: { etag: '"pr-v2"' } },
+      )
+    }) as unknown as typeof fetch
+
+    catalogDb.replacePrices("mtg", [
+      {
+        game: "mtg",
+        printingId: "scry-sol",
+        finish: "nonfoil",
+        source: "tcgplayer",
+        currency: "USD",
+        retailCents: 150,
+        updatedAt: "2026-11-24T00:00:00Z",
+      },
+    ])
+    catalogDb.setMeta("mtg:prices_etag", '"stale-old-etag"')
+    catalogDb.setMeta("mtg:prices_checked_at", String(1000))
+
+    const first = await syncCatalogPrintingsAndPrices("mtg", {
+      fetcher: mockFetch,
+      pricesOnly: true,
+      now: 1000,
+    })
+    expect(first).toEqual({ printingsUpdated: false, pricesUpdated: true })
+    expect(sentEtags[0]).toBeUndefined()
+
+    const staleHit = await syncCatalogPrintingsAndPrices("mtg", {
+      fetcher: mockFetch,
+      pricesOnly: true,
+      now: 1000 + 13 * 3_600_000,
+    })
+    expect(staleHit).toEqual({ printingsUpdated: false, pricesUpdated: false })
+    expect(sentEtags[1]).toBe('"pr-v2"')
+
+    const forced = await syncCatalogPrintingsAndPrices("mtg", {
+      fetcher: mockFetch,
+      pricesOnly: true,
       force: true,
       now: 2000,
     })
-    expect(second).toEqual({ printingsUpdated: false, pricesUpdated: false })
+    expect(forced).toEqual({ printingsUpdated: false, pricesUpdated: true })
+    expect(sentEtags[2]).toBeUndefined()
+    expect(sentCaches).toEqual([undefined, undefined, "reload"])
+    expect(sentUrls[0]).toMatch(/\/datasets\/mtg\/prices\.json$/)
+    expect(sentUrls[1]).toMatch(/\/datasets\/mtg\/prices\.json$/)
+    expect(sentUrls[2]).toMatch(/\/datasets\/mtg\/prices\.json\?t=2000$/)
+  })
+
+  it("never treats retailCents 0 as a valid price and falls back across sources and finishes", () => {
+    const row = (finish: string, source: string, retailCents: number) => ({
+      game: "mtg",
+      printingId: "p-1",
+      finish,
+      source,
+      currency: "USD" as const,
+      retailCents,
+      updatedAt: "2026-12-07T00:00:00Z",
+    })
+
+    expect(
+      summarizePrintingPrices([row("nonfoil", "tcgplayer", 0)], "nonfoil", "NM").retailCents,
+    ).toBeUndefined()
+    expect(
+      summarizePrintingPrices(
+        [row("nonfoil", "tcgplayer", 0), row("nonfoil", "cardkingdom", 300)],
+        "nonfoil",
+        "NM",
+      ).retailCents,
+    ).toBe(300)
+    expect(
+      bestRetailPriceCents([row("nonfoil", "tcgplayer", 0), row("foil", "tcgplayer", 450)]),
+    ).toBe(450)
+    expect(
+      bestRetailPriceCents([row("foil", "tcgplayer", 0), row("etched", "cardkingdom", 700)]),
+    ).toBe(700)
+    expect(
+      bestRetailPriceCents([row("nonfoil", "tcgplayer", 0), row("foil", "cardkingdom", 0)]),
+    ).toBeUndefined()
   })
 
   it("falls back to preview origin when prod returns 404 in prerelease builds", async () => {
@@ -519,7 +616,7 @@ describe("catalogSync", () => {
 
   it("still runs the 2-hour checkout price refresh after an in-flight printings sync settles", async () => {
     const now = Date.now()
-    catalogDb.setMeta("mtg:prices_checked_at", String(now - 3 * 3_600_000))
+    catalogDb.setMeta("mtg:prices_stock1_checked_at", String(now - 3 * 3_600_000))
     let finishPrintings = () => {}
     const origFetch = global.fetch
     const mockFetch = jest.fn(async (input: string | URL | Request) => {
@@ -554,7 +651,7 @@ describe("catalogSync", () => {
   it("serializes a general sync behind an in-flight checkout price refresh without double-fetching prices", async () => {
     const now = Date.now()
     catalogDb.setMeta("mtg:printings_artist2_checked_at", String(now))
-    catalogDb.setMeta("mtg:prices_checked_at", String(now - 24 * 3_600_000))
+    catalogDb.setMeta("mtg:prices_stock1_checked_at", String(now - 24 * 3_600_000))
     let finishCheckout = () => {}
     let priceFetches = 0
     const origFetch = global.fetch

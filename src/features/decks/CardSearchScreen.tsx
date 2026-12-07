@@ -119,7 +119,7 @@ import {
   toggleColor,
   type ColorMatch,
 } from "./colorMatch"
-import { isEligibleCommander, choosesBackground } from "./commanderSelection"
+import { isBackground, isEligibleCommander, choosesBackground } from "./commanderSelection"
 import {
   cardDetailsKey,
   cardSection,
@@ -142,6 +142,7 @@ import {
 import { useCardDetails } from "./useCardDetails"
 import { useCardNameIndex } from "./useCardNameIndex"
 import { useCardSearchAnalytics } from "./useCardSearchAnalytics"
+import { cardHasUncommonPrinting } from "./useDeckEditor"
 import { useMagicCards } from "./useMagicCards"
 import { api } from "../../../convex/_generated/api"
 import { cardTypeSection, type SectionCard } from "../../../convex/lib/games/deckSections"
@@ -165,6 +166,11 @@ export type CardSearchCollection = {
   actions: ReactNode
   /** why: System and Sort live in the filter dialog with the filter rules, per the page design. */
   filterExtras?: ReactNode
+  /** why: non-default collection filter choices (such as Sort) count on the Filters chip and clear with Clear all. */
+  extraFilterCount?: number
+  onClearFilters?: () => void
+  /** why: bumping this clears active search state (e.g. entering Places) without unmounting the tabs. */
+  searchReset?: number
   /** why: the Catalog and Places landing tabs render above the search row. */
   tabs?: ReactNode
   /** why: the To buy tab keeps its list visible while a search is active. */
@@ -205,6 +211,7 @@ const NATIVE_RESULTS_PROPS = Platform.select({
   native: { keyboardShouldPersistTaps: "handled", keyboardDismissMode: "on-drag" } as const,
 })
 const NO_CARD_FILTERS: readonly CardFilterDefinition[] = []
+const COMMANDER_REFRESH_BATCH_SIZE = 75
 
 /** why: a `cards` filter lists what the card file holds, and its fallback until the file loads. */
 function filterOptions(
@@ -334,6 +341,7 @@ export function CardSearch({
     )
   const source = cardSource(systemDefinition(game)?.integration.capabilities.cardCatalog.provider)
   const filtersCards = source !== undefined
+  const showsColors = source === SCRYFALL_SOURCE
   const imageCredit = systemDefinition(game)?.integration.rights.imageCredit
   const [candidate, setCandidate] = useState<DeckCard>()
   const candidateSheet = useSheetPresence(candidate)
@@ -362,7 +370,10 @@ export function CardSearch({
   const magicCards = useMagicCards(game)
   const showCardMeta = prereleaseBuild() && !collection
   const collectionRevision = useCollectionRevision(showCardMeta)
-  const catalogSync = useCatalogSync(game, showCardMeta)
+  const catalogSync = useCatalogSync(
+    game,
+    showCardMeta || (choosingCommander && format === "paupercommander"),
+  )
   const [results, setResults] = useState<SearchCard[]>()
   const [nameResults, setNameResults] = useState<SearchCard[]>()
   const [textExcerpts, setTextExcerpts] = useState<ReadonlyMap<string, string>>()
@@ -472,6 +483,26 @@ export function CardSearch({
   const stable = useStableCallbacks()
   // why: iOS keeps a multiline field's height when its text changes from outside, so the bar is rebuilt after the sheet edits it or it is cleared.
   const [bar, setBar] = useState({ build: 0, focused: !choosingCommander && !back })
+  const [lastReset, setLastReset] = useState(collection?.searchReset)
+  if (collection?.searchReset !== lastReset) {
+    setLastReset(collection?.searchReset)
+    if (query !== startingQuery) {
+      setQuery(startingQuery)
+      if (Platform.OS !== "web") setBar(({ build }) => ({ build: build + 1, focused: false }))
+    }
+    setColorMatchPick(startingFilters.colorMatch)
+    setResults(undefined)
+    setNameResults(undefined)
+    setTextExcerpts(undefined)
+    setResultsQuery(undefined)
+    setOfflineResults(undefined)
+    setBusy(false)
+    setMessage(undefined)
+    setSearchError(undefined)
+    setFiltersOpen(false)
+    setCandidate(undefined)
+    setCandidateError(undefined)
+  }
   function closeFilters() {
     setFiltersOpen(false)
     setBar(({ build }) => ({ build: build + 1, focused: false }))
@@ -502,7 +533,7 @@ export function CardSearch({
       ? undefined
       : theme.colors.searchSections[index % theme.colors.searchSections.length]
   }
-  const colorSection = (
+  const colorSection = showsColors ? (
     <View key="colors" style={$filterSection}>
       <FilterGroup
         heading={translate("decks:cardSearch.colorIdentity")}
@@ -530,7 +561,9 @@ export function CardSearch({
         }}
       />
     </View>
-  )
+  ) : null
+  const activeFilterCount =
+    (filtersCards ? pickedFilters + colorFilters.length : 0) + (collection?.extraFilterCount ?? 0)
   const filterSectionGroups = filterGroups(cardFilters)
   const searchRequested =
     !finishing &&
@@ -541,19 +574,42 @@ export function CardSearch({
   const [rulesRetryAfterMs, setRulesRetryAfterMs] = useState<number>()
 
   const pauperCommander = format === "paupercommander"
-  // why: PDH rule 907.7 pairs a Choose a Background commander only with an uncommon Background, so the pairing context unlocks the Background exception in the eligibility check.
-  const backgroundPairing =
-    pauperCommander &&
-    (commanderCards ?? []).some((card) =>
+  // why: Choose a Background commanders unlock Background pairing in both Commander and Pauper Commander (uncommon only in PDH).
+  const backgroundPairing = (commanderCards ?? []).some(
+    (card) =>
+      cardSection(card) === "commander" &&
       choosesBackground(cachedRules[cardDetailsKey(card, game)]),
-    )
+  )
 
-  function eligible(details?: FocusedCardDetails) {
-    return isEligibleCommander(details, format, { allowBackground: backgroundPairing })
+  function hasUncommonCandidatePrinting(
+    card?: {
+      name: string
+      oracleId?: string
+      cardId?: string
+    },
+    details?: FocusedCardDetails,
+  ) {
+    return Boolean(
+      pauperCommander && card && cardHasUncommonPrinting(game, card, details, magicCards),
+    )
+  }
+
+  function eligible(
+    details?: FocusedCardDetails,
+    card?: { name: string; oracleId?: string; cardId?: string },
+  ) {
+    return isEligibleCommander(details, format, {
+      allowBackground: backgroundPairing,
+      hasUncommonPrinting: hasUncommonCandidatePrinting(card, details),
+    })
   }
 
   /** why: cached and fetched details lack mana value, toughness and legality, so the card file answers for them when it has the card. */
-  function matchesFilters(name: string, details?: FocusedCardDetails) {
+  function matchesFilters(
+    name: string,
+    details?: FocusedCardDetails,
+    applyPdhRarityDefault = true,
+  ) {
     const known = magicCards?.byName.get(name)
     const knowsFormats =
       known?.legalFormats !== undefined &&
@@ -562,8 +618,8 @@ export function CardSearch({
     const checked = knowsFormats ? picked : { ...picked, format: [] }
     // why: the file holds one printing's rarity; the card in hand may be another printing, whose rarity decides PDH eligibility.
     const card = known ? { ...known, rarity: details?.rarity ?? known.rarity } : (details ?? {})
-    if (!matchesCardFilters(SCRYFALL_SOURCE, card, cardFilters, pdhCommanderFilters(checked)))
-      return false
+    const activeFilters = applyPdhRarityDefault ? pdhCommanderFilters(checked) : checked
+    if (!matchesCardFilters(SCRYFALL_SOURCE, card, cardFilters, activeFilters)) return false
     return matchesPickedColors(details)
   }
 
@@ -604,7 +660,7 @@ export function CardSearch({
         return Boolean(
           details?.commanderEligibility &&
           details.commanderLegality &&
-          details.pauperCommanderLegality !== undefined &&
+          (!pauperCommander || details.pauperCommanderLegality !== undefined) &&
           details.colorIdentity !== undefined &&
           (!pauperCommander || details.rarity !== undefined) &&
           Date.parse(details.commanderRulesUpdatedAt ?? "") >= Date.now() - 86_400_000 &&
@@ -634,20 +690,39 @@ export function CardSearch({
           saveCardDetails(cached)
           setCachedRules({ ...cached })
         }
-        for (const card of missing) {
-          const key = cardDetailsKey(card, game)
-          if (hasCurrentRules(cached[key]) || !mayLead(cached[key])) continue
-          const id =
-            card.scryfallId ??
-            [card.printingId, card.providerCardId].find(
-              (value) => value && /^[0-9a-f-]{36}$/i.test(value),
-            )
-          if (!id) continue
-          const details = await client.action(api.cards.byId, { scryfallId: id, deviceId })
+        const stale = [
+          ...new Map(
+            missing.flatMap((card) => {
+              const key = cardDetailsKey(card, game)
+              if (hasCurrentRules(cached[key]) || !mayLead(cached[key])) return []
+              const scryfallId =
+                card.scryfallId ??
+                [card.printingId, card.providerCardId].find(
+                  (value) => value && /^[0-9a-f-]{36}$/i.test(value),
+                )
+              return scryfallId ? [[key, { key, scryfallId }] as const] : []
+            }),
+          ).values(),
+        ]
+        for (let index = 0; index < stale.length; index += COMMANDER_REFRESH_BATCH_SIZE) {
+          const batch = stale.slice(index, index + COMMANDER_REFRESH_BATCH_SIZE)
+          const scryfallIds = [...new Set(batch.map((entry) => entry.scryfallId))]
+          const refreshed = await client.action(api.cards.byIds, { scryfallIds, deviceId })
           if (!active) return
-          cached[key] = details
-          saveCardDetails({ [key]: details })
-          setCachedRules({ ...cached })
+          const byId = new Map(
+            refreshed.map((entry) => [entry.scryfallId.toLowerCase(), entry.details]),
+          )
+          const updates: Record<string, FocusedCardDetails> = {}
+          for (const entry of batch) {
+            const details = byId.get(entry.scryfallId.toLowerCase())
+            if (!details) continue
+            cached[entry.key] = details
+            updates[entry.key] = details
+          }
+          if (Object.keys(updates).length > 0) {
+            saveCardDetails(updates)
+            setCachedRules({ ...cached })
+          }
         }
       } catch (cause) {
         if (active) {
@@ -728,7 +803,12 @@ export function CardSearch({
           const rules = cached[cardDetailsKey(entry.card, game)]
           return (
             entry.card.name.toLowerCase().includes(wanted) &&
-            (!choosingCommander || isEligibleCommander(rules, format))
+            (!choosingCommander ||
+              isEligibleCommander(rules, format, {
+                allowBackground: backgroundPairing,
+                hasUncommonPrinting:
+                  pauperCommander && cardHasUncommonPrinting(game, entry.card, rules, magicCards),
+              }))
           )
         }),
       )
@@ -782,7 +862,19 @@ export function CardSearch({
         const byName = new Map(named.map((card) => [card.name, card]))
         setNameResults(names.flatMap((name) => byName.get(name) ?? []))
         setResultsQuery(text)
-        setResults(found)
+        // why: Scryfall's is:paupercommander checks every printing, so non-Background results are proven to have an uncommon printing even when the returned printing is a common reprint.
+        const provesUncommonPrinting =
+          choosingCommander &&
+          pauperCommander &&
+          /(?:^|\s)is:paupercommander(?:\s|$)/.test(remoteQuery)
+        const taggedFound = provesUncommonPrinting
+          ? found.map((card) =>
+              "scryfallId" in card && !isBackground(card)
+                ? { ...card, hasUncommonPrinting: "true" as const }
+                : card,
+            )
+          : found
+        setResults(taggedFound)
       } catch (cause) {
         if (!active) return
         setResults(undefined)
@@ -804,6 +896,7 @@ export function CardSearch({
     game,
     format,
     pauperCommander,
+    backgroundPairing,
     text,
     offline,
     offlineCandidates,
@@ -1144,7 +1237,10 @@ export function CardSearch({
     ? [...rankedResults, ...results.filter((card) => !rankedNames.has(card.name))].filter(
         (card) =>
           !choosingCommander ||
-          ("scryfallId" in card && eligible(card) && matchesPickedColors(card) && !inDeck(card)),
+          ("scryfallId" in card &&
+            eligible(card, card) &&
+            matchesPickedColors(card) &&
+            !inDeck(card)),
       )
     : undefined
   const needle = text.toLocaleLowerCase()
@@ -1206,15 +1302,17 @@ export function CardSearch({
   }
   const eligibleCommanders = useMemo(() => {
     if (!choosingCommander) return undefined
+    void catalogSync.version
     return commanderCards?.filter((card) => {
       const cached = cachedRules[cardDetailsKey(card, game)]
-      return eligible(cached) && matchesFilters(card.name, cached)
+      return eligible(cached, card) && matchesFilters(card.name, cached, false)
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps -- why: the filter helpers are re-created each render, so their reactive inputs are listed instead.
   }, [
     backgroundPairing,
     cachedRules,
     cardFilters,
+    catalogSync.version,
     choosingCommander,
     colorFilters,
     colorMatch,
@@ -1233,7 +1331,7 @@ export function CardSearch({
       (entry) =>
         (!choosingCommander || !inDeck(entry.card)) &&
         (!filtersCards ||
-          matchesFilters(entry.card.name, cachedRules[cardDetailsKey(entry.card, game)])),
+          matchesFilters(entry.card.name, cachedRules[cardDetailsKey(entry.card, game)], false)),
     )
     // eslint-disable-next-line react-hooks/exhaustive-deps -- why: the filter helpers are re-created each render, so their reactive inputs are listed instead.
   }, [
@@ -1441,6 +1539,7 @@ export function CardSearch({
             {collection ? (
               <FilterButton
                 testID="collection-filter-button"
+                count={activeFilterCount}
                 onPress={() => setFiltersOpen(true)}
               />
             ) : (
@@ -1527,7 +1626,7 @@ export function CardSearch({
           estimatedItemSize={grid ? TILE_HEIGHT : RESULT_HEIGHT}
           ListHeaderComponent={
             <ResultSlot edge="above">
-              {collection && (!needle || collection.summaryWhileSearching)
+              {collection && ((!needle && !filtersOwned) || collection.summaryWhileSearching)
                 ? collection.summary
                 : null}
               {inDeckMatches?.length ? (
@@ -1888,6 +1987,7 @@ export function CardSearch({
               tx="decks:cardSearch.clearAll"
               onPress={() => {
                 changeQuery({ filters: startingPicked, colors: [] }, startingFilters.colorMatch)
+                collection?.onClearFilters?.()
               }}
             />
             <Button
@@ -1966,6 +2066,8 @@ export function CardSearch({
           onDismissed={candidateSheet.onDismissed}
           showQuantity={false}
           format={format}
+          allowBackground={backgroundPairing}
+          hasUncommonPrinting={hasUncommonCandidatePrinting(shownCandidate)}
           pricing={collection ? "dim" : "hidden"}
           onBuy={
             collection?.onBuy && shownCandidate

@@ -1,5 +1,5 @@
 import { useState } from "react"
-import type { ViewStyle } from "react-native"
+import type { TextStyle, ViewStyle } from "react-native"
 import { Platform, ScrollView, TouchableOpacity, View } from "react-native"
 import { useQuery } from "convex/react"
 import type { FunctionReturnType } from "convex/server"
@@ -81,6 +81,8 @@ type Step =
 
 type DeckLimitDialogProps = {
   access?: CloudAccess
+  visible?: boolean
+  onDismissed?: () => void
   onClose: () => void
   onRoomMade?: () => void
 }
@@ -88,6 +90,7 @@ type DeckLimitDialogProps = {
 type PaywallState = "closed" | "waitingForDismiss" | "open"
 
 export function DeckLimitDialog(props: DeckLimitDialogProps) {
+  const { visible = true, onDismissed } = props
   const { themed } = useAppTheme()
   const billing = useRevenueCat()
   const [paywall, setPaywall] = useState<PaywallState>("closed")
@@ -106,8 +109,14 @@ export function DeckLimitDialog(props: DeckLimitDialogProps) {
 
   return (
     <DialogCard
-      visible={paywall === "closed"}
-      onDismissed={paywall === "waitingForDismiss" ? () => void presentPaywall() : undefined}
+      visible={visible && paywall === "closed"}
+      onDismissed={
+        paywall === "waitingForDismiss"
+          ? () => void presentPaywall()
+          : !visible
+            ? onDismissed
+            : undefined
+      }
       onClose={props.onClose}
       closeDisabled={busy}
       backdropAccessibilityLabel={translate("decks:deckLimit.close")}
@@ -258,7 +267,12 @@ function DeckLimitOptions({
         </>
       ) : null}
       {error || billing.error ? (
-        <Text accessibilityRole="alert" size="sm" text={error ?? billing.error ?? ""} />
+        <Text
+          accessibilityRole="alert"
+          size="sm"
+          style={themed($error)}
+          text={error ?? billing.error ?? ""}
+        />
       ) : null}
     </>
   )
@@ -322,3 +336,4 @@ const $choice: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
   borderBottomWidth: 1,
   borderBottomColor: colors.separator,
 })
+const $error: ThemedStyle<TextStyle> = ({ colors }) => ({ color: colors.error })

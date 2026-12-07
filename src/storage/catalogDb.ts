@@ -399,6 +399,26 @@ const nativeCatalogDb: CatalogDb = {
     return row ? hydratePrinting(row) : undefined
   },
 
+  getPrintingsBatch(game, printingIds) {
+    const result = new Map<string, CatalogPrinting>()
+    const unique = [...new Set(printingIds)]
+    if (unique.length === 0) return result
+    const db = openCatalogNativeDb()
+    const chunkSize = 400
+    for (let offset = 0; offset < unique.length; offset += chunkSize) {
+      const slice = unique.slice(offset, offset + chunkSize)
+      const placeholders = slice.map(() => "?").join(",")
+      const rows = db.getAllSync<RawPrintingRow>(
+        `SELECT * FROM printings WHERE game = ? AND printing_id IN (${placeholders})`,
+        [game, ...slice],
+      )
+      for (const row of rows) {
+        result.set(row.printing_id, hydratePrinting(row))
+      }
+    }
+    return result
+  },
+
   findPrintingBySetNumber(game, setCode, collectorNumber) {
     const normalizedSet = setCode.trim().toLowerCase()
     const rawNumber = collectorNumber.trim().toLowerCase()
@@ -425,6 +445,28 @@ const nativeCatalogDb: CatalogDb = {
       .map(hydratePrinting)
   },
 
+  findPrintingsByNamesBatch(game, namesNormalized) {
+    const result = new Map<string, CatalogPrinting[]>()
+    const unique = [...new Set(namesNormalized)]
+    if (unique.length === 0) return result
+    const db = openCatalogNativeDb()
+    const chunkSize = 400
+    for (let offset = 0; offset < unique.length; offset += chunkSize) {
+      const slice = unique.slice(offset, offset + chunkSize)
+      const placeholders = slice.map(() => "?").join(",")
+      const rows = db.getAllSync<RawPrintingRow>(
+        `SELECT * FROM printings WHERE game = ? AND name_normalized IN (${placeholders}) ORDER BY set_code ASC, collector_number ASC`,
+        [game, ...slice],
+      )
+      for (const row of rows) {
+        const list = result.get(row.name_normalized) ?? []
+        list.push(hydratePrinting(row))
+        result.set(row.name_normalized, list)
+      }
+    }
+    return result
+  },
+
   findPrintingsByCardId(game, cardId) {
     return openCatalogNativeDb()
       .getAllSync<RawPrintingRow>(
@@ -432,6 +474,28 @@ const nativeCatalogDb: CatalogDb = {
         [game, cardId],
       )
       .map(hydratePrinting)
+  },
+
+  findPrintingsByCardIdsBatch(game, cardIds) {
+    const result = new Map<string, CatalogPrinting[]>()
+    const unique = [...new Set(cardIds)]
+    if (unique.length === 0) return result
+    const db = openCatalogNativeDb()
+    const chunkSize = 400
+    for (let offset = 0; offset < unique.length; offset += chunkSize) {
+      const slice = unique.slice(offset, offset + chunkSize)
+      const placeholders = slice.map(() => "?").join(",")
+      const rows = db.getAllSync<RawPrintingRow>(
+        `SELECT * FROM printings WHERE game = ? AND card_id IN (${placeholders}) ORDER BY set_code ASC, collector_number ASC`,
+        [game, ...slice],
+      )
+      for (const row of rows) {
+        const list = result.get(row.card_id) ?? []
+        list.push(hydratePrinting(row))
+        result.set(row.card_id, list)
+      }
+    }
+    return result
   },
 
   getPricesForPrinting(game, printingId) {

@@ -6,6 +6,7 @@ import { ConvexReactClient } from "convex/react"
 import { Text } from "@/components/Text"
 import {
   addCollectionCard,
+  currentCollectionScope,
   listCollectionEntries,
   LOCAL_COLLECTION_SCOPE,
   setCollectionScope,
@@ -343,6 +344,52 @@ describe("native auth experience", () => {
         { id: "legacy-local", quantity: 1 },
       ])
       expect(localCardDb.listCollectionEntries({ ownerScope: LEGACY_COLLECTION_SCOPE })).toEqual([])
+    })
+
+    it("never renders children with the previous account scope on launch, sign-out, or account switch", () => {
+      const seenScopes: string[] = []
+      const seenCounts: number[] = []
+      function ScopeProbe() {
+        seenScopes.push(currentCollectionScope())
+        seenCounts.push(listCollectionEntries({ game: "mtg" }).length)
+        return null
+      }
+      const probeApp = () => (
+        <ThemeProvider initialContext="light">
+          <CloudProviders>
+            <ScopeProbe />
+          </CloudProviders>
+        </ThemeProvider>
+      )
+
+      mockUseAuth.mockReturnValue({ isLoaded: true, isSignedIn: true })
+      mockUseUser.mockReturnValue({ user: { id: "user_a" } })
+      const view = render(probeApp())
+      expect(seenScopes).toEqual([expect.stringContaining("user_a")])
+
+      act(() => {
+        addCollectionCard({ ...solRing, quantity: 2 })
+      })
+
+      seenScopes.length = 0
+      seenCounts.length = 0
+      mockUseAuth.mockReturnValue({ isLoaded: true, isSignedIn: false })
+      mockUseUser.mockReturnValue({ user: null })
+      view.rerender(probeApp())
+      expect(seenScopes).toEqual([LOCAL_COLLECTION_SCOPE])
+      expect(seenCounts).toEqual([0])
+
+      mockUseAuth.mockReturnValue({ isLoaded: true, isSignedIn: true })
+      mockUseUser.mockReturnValue({ user: { id: "user_a" } })
+      view.rerender(probeApp())
+
+      seenScopes.length = 0
+      seenCounts.length = 0
+      mockUseAuth.mockReturnValue({ isLoaded: true, isSignedIn: true })
+      mockUseUser.mockReturnValue({ user: { id: "user_b" } })
+      view.rerender(probeApp())
+      expect(seenScopes).toEqual([expect.stringContaining("user_b")])
+      expect(seenCounts).toEqual([0])
     })
   })
 })

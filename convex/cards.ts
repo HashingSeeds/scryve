@@ -33,6 +33,7 @@ import {
   officialRulings,
 } from "./lib/scryfall"
 import {
+  fetchScryfallCollection,
   resolveScryfallCards,
   SCRYFALL_COLLECTION_SIZE,
   type ScryfallCardLookup,
@@ -556,6 +557,30 @@ function isCompleteReference(cached: Doc<"cardReferences">) {
   return cached.setName !== undefined
 }
 
+function isFreshCommanderReference(
+  card: Pick<
+    CardReference,
+    | "name"
+    | "commanderEligibility"
+    | "commanderLegality"
+    | "pauperCommanderLegality"
+    | "colorIdentity"
+    | "keywords"
+    | "faceDetails"
+  >,
+  updatedAt: number,
+) {
+  return (
+    card.commanderEligibility !== undefined &&
+    card.commanderLegality !== undefined &&
+    card.pauperCommanderLegality !== undefined &&
+    card.colorIdentity !== undefined &&
+    card.keywords !== undefined &&
+    (!card.name.includes(" // ") || card.faceDetails !== undefined) &&
+    updatedAt >= Date.now() - 24 * 60 * 60 * 1000
+  )
+}
+
 function toCardReference(cached: Doc<"cardReferences">): CardReference {
   const { _id: _, _creationTime: __, updatedAt: ___, ...reference } = cached
   return {
@@ -577,13 +602,7 @@ export const byId = action({
     if (
       cached &&
       isCompleteReference(cached) &&
-      cached.commanderEligibility !== undefined &&
-      cached.commanderLegality !== undefined &&
-      cached.pauperCommanderLegality !== undefined &&
-      cached.colorIdentity !== undefined &&
-      cached.keywords !== undefined &&
-      (!cached.name.includes(" // ") || cached.faceDetails !== undefined) &&
-      cached.updatedAt >= Date.now() - 24 * 60 * 60 * 1000
+      isFreshCommanderReference(cached, cached.updatedAt)
     )
       return toCardReference(cached)
     try {
@@ -671,6 +690,37 @@ const detailsBatchItemValidator = v.object({
   catalogCardId: v.optional(v.string()),
 })
 
+function toCardDetails(reference: CardReference): CardDetails {
+  return {
+    ...(reference.imageUrl !== undefined ? { imageUrl: reference.imageUrl } : {}),
+    ...(reference.smallImageUrl !== undefined ? { smallImageUrl: reference.smallImageUrl } : {}),
+    ...(reference.manaCost !== undefined ? { manaCost: reference.manaCost } : {}),
+    ...(reference.typeLine !== undefined ? { typeLine: reference.typeLine } : {}),
+    ...(reference.oracleText !== undefined ? { oracleText: reference.oracleText } : {}),
+    ...(reference.keywords !== undefined ? { keywords: reference.keywords } : {}),
+    ...(reference.faceDetails !== undefined ? { faceDetails: reference.faceDetails } : {}),
+    ...(reference.setName !== undefined ? { setName: reference.setName } : {}),
+    ...(reference.collectorNumber !== undefined
+      ? { collectorNumber: reference.collectorNumber }
+      : {}),
+    ...(reference.rarity !== undefined ? { rarity: reference.rarity } : {}),
+    ...(reference.power !== undefined ? { power: reference.power } : {}),
+    ...(reference.commanderEligibility !== undefined
+      ? { commanderEligibility: reference.commanderEligibility }
+      : {}),
+    ...(reference.commanderLegality !== undefined
+      ? { commanderLegality: reference.commanderLegality }
+      : {}),
+    ...(reference.pauperCommanderLegality !== undefined
+      ? { pauperCommanderLegality: reference.pauperCommanderLegality }
+      : {}),
+    ...(reference.commanderRulesUpdatedAt !== undefined
+      ? { commanderRulesUpdatedAt: reference.commanderRulesUpdatedAt }
+      : {}),
+    ...(reference.colorIdentity !== undefined ? { colorIdentity: reference.colorIdentity } : {}),
+  }
+}
+
 export const detailsBatch = query({
   args: { game: v.string(), items: v.array(detailsBatchItemValidator) },
   returns: v.array(v.object({ key: v.string(), details: cardDetailsValidator })),
@@ -692,43 +742,9 @@ export const detailsBatch = query({
           .withIndex("by_scryfall_id", (q) => q.eq("scryfallId", scryfallId))
           .unique()
         if (cached && isCompleteReference(cached)) {
-          const reference = toCardReference(cached)
           found.push({
             key: item.key,
-            details: {
-              ...(reference.imageUrl !== undefined ? { imageUrl: reference.imageUrl } : {}),
-              ...(reference.smallImageUrl !== undefined
-                ? { smallImageUrl: reference.smallImageUrl }
-                : {}),
-              ...(reference.manaCost !== undefined ? { manaCost: reference.manaCost } : {}),
-              ...(reference.typeLine !== undefined ? { typeLine: reference.typeLine } : {}),
-              ...(reference.oracleText !== undefined ? { oracleText: reference.oracleText } : {}),
-              ...(reference.keywords !== undefined ? { keywords: reference.keywords } : {}),
-              ...(reference.faceDetails !== undefined
-                ? { faceDetails: reference.faceDetails }
-                : {}),
-              ...(reference.setName !== undefined ? { setName: reference.setName } : {}),
-              ...(reference.collectorNumber !== undefined
-                ? { collectorNumber: reference.collectorNumber }
-                : {}),
-              ...(reference.rarity !== undefined ? { rarity: reference.rarity } : {}),
-              ...(reference.power !== undefined ? { power: reference.power } : {}),
-              ...(reference.commanderEligibility !== undefined
-                ? { commanderEligibility: reference.commanderEligibility }
-                : {}),
-              ...(reference.commanderLegality !== undefined
-                ? { commanderLegality: reference.commanderLegality }
-                : {}),
-              ...(reference.pauperCommanderLegality !== undefined
-                ? { pauperCommanderLegality: reference.pauperCommanderLegality }
-                : {}),
-              ...(reference.commanderRulesUpdatedAt !== undefined
-                ? { commanderRulesUpdatedAt: reference.commanderRulesUpdatedAt }
-                : {}),
-              ...(reference.colorIdentity !== undefined
-                ? { colorIdentity: reference.colorIdentity }
-                : {}),
-            },
+            details: toCardDetails(toCardReference(cached)),
           })
         }
         continue
@@ -973,5 +989,50 @@ export const byNames = action({
     const cards = [...new Map([...found.values()].map((card) => [card.scryfallId, card])).values()]
     if (failure && !cards.length) throw failure
     return { cards, lookupFailed: failure !== undefined }
+  },
+})
+
+export const byIds = action({
+  args: { scryfallIds: v.array(v.string()), deviceId: v.optional(v.string()) },
+  returns: v.array(v.object({ scryfallId: v.string(), details: cardDetailsValidator })),
+  handler: async (ctx, args): Promise<{ scryfallId: string; details: CardDetails }[]> => {
+    const ids = [
+      ...new Set(
+        args.scryfallIds
+          .map((id) => id.trim().toLowerCase())
+          .filter((id) => /^[0-9a-f-]{36}$/i.test(id)),
+      ),
+    ]
+    if (!ids.length) return []
+    if (ids.length > SCRYFALL_COLLECTION_SIZE)
+      throw new ConvexError({ code: "too_many_ids", message: "Look up fewer cards at once." })
+    await requireActionCapability(ctx, "mtg", "cardCatalog")
+    const cached: { key: string; card: CardReference }[] = await ctx.runQuery(
+      internal.cards.cachedLookups,
+      { lookups: ids.map((scryfallId) => ({ name: scryfallId, scryfallId })) },
+    )
+    const freshById = new Map<string, CardReference>()
+    for (const { card } of cached) {
+      if (isFreshCommanderReference(card, Date.parse(card.commanderRulesUpdatedAt ?? ""))) {
+        freshById.set(card.scryfallId.toLowerCase(), card)
+      }
+    }
+    const staleIds = ids.filter((id) => !freshById.has(id))
+    const fetchedById = new Map<string, CardReference>()
+    if (staleIds.length > 0) {
+      await limitCardLookup(ctx, args.deviceId)
+      const fetched = await fetchScryfallCollection(
+        ctx,
+        staleIds.map((scryfallId) => ({ name: scryfallId, scryfallId })),
+      )
+      if (fetched.length > 0) await ctx.runMutation(internal.cards.cacheMany, { cards: fetched })
+      for (const card of fetched) fetchedById.set(card.scryfallId.toLowerCase(), card)
+    }
+    const results: { scryfallId: string; details: CardDetails }[] = []
+    for (const id of ids) {
+      const card = fetchedById.get(id) ?? freshById.get(id)
+      if (card) results.push({ scryfallId: card.scryfallId, details: toCardDetails(card) })
+    }
+    return results
   },
 })

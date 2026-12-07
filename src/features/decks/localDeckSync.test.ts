@@ -473,6 +473,43 @@ test("other_account keeps the copy and offers an import with a fresh key and ali
   expect(mockImportGuest).toHaveBeenLastCalledWith(args)
 })
 
+test("coalesces concurrent sync and addAsNew calls for the same local deck", async () => {
+  const local = saveGuestDeck(deck, { deckKey: "stable-key" })
+  let finishFirst!: (value: unknown) => void
+  mockImportGuest.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finishFirst = resolve
+      }),
+  )
+  const { sync } = renderSync()
+  const first = sync(local.localId)
+  const second = sync(local.localId)
+  expect(mockImportGuest).toHaveBeenCalledTimes(1)
+  finishFirst({ status: "other_account" })
+  const [firstResult, secondResult] = await Promise.all([first, second])
+  expect(firstResult.status).toBe("other_account")
+  expect(secondResult).toBe(firstResult)
+  expect(captureAnalytics).toHaveBeenCalledTimes(1)
+
+  if (firstResult.status !== "other_account") throw new Error("Expected other_account")
+  let finishAdd!: (value: unknown) => void
+  mockImportGuest.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finishAdd = resolve
+      }),
+  )
+  const addFirst = firstResult.addAsNew()
+  const addSecond = firstResult.addAsNew()
+  expect(mockImportGuest).toHaveBeenCalledTimes(2)
+  finishAdd({ status: "imported", deckId, localUpdatedAt: local.updatedAt })
+  await expect(Promise.all([addFirst, addSecond])).resolves.toEqual([
+    { status: "synced", deckId },
+    { status: "synced", deckId },
+  ])
+})
+
 test.each(["sync", "move_to_device", "add_as_new"] as const)(
   "reports an unexpected %s failure once without content",
   async (action) => {

@@ -50,6 +50,7 @@ import { translate } from "@/i18n/translate"
 import { catalogDb } from "@/storage/catalogDb"
 import { useAppTheme } from "@/theme/context"
 import type { ThemedStyle } from "@/theme/types"
+import { accessibleForeground } from "@/utils/colorContrast"
 import { storage } from "@/utils/storage"
 
 import {
@@ -57,6 +58,7 @@ import {
   normalizePrintingName,
   useCatalogSync,
   valueCollectionEntries,
+  type ValuedCollectionEntry,
 } from "./catalogSync"
 import { CollectionClaimPrompt } from "./CollectionClaimPrompt"
 import { CollectionEntryRow, entryDetail } from "./CollectionEntryRow"
@@ -93,6 +95,7 @@ const SORTS = [
 ] as const satisfies readonly { id: SortMode; tx: string }[]
 
 const SCAN_INTO_KEY = "scryve.collection.scanInto.v1"
+const EMPTY_ENTRIES: readonly ValuedCollectionEntry<StoredCollectionEntry>[] = []
 
 const COLLECTION_SYNC_TEXT = {
   syncing: "decks:collection.syncingCollection",
@@ -129,7 +132,9 @@ export function CardsCollection({
   const collectionSync = useCollectionSyncStatus()
 
   const [tab, setTab] = useState<"catalog" | "places" | "buy">("catalog")
+  const [searchReset, setSearchReset] = useState(0)
   const toBuyRevision = useToBuyRevision(game)
+  const [toBuyCopiedAt, setToBuyCopiedAt] = useState<{ game: PlaySystemId; revision: number }>()
   const [view, setView] = useState<Opened>()
   const [selection, setSelection] = useState<ReadonlySet<string>>()
   const [sort, setSort] = useState<SortMode>("value")
@@ -253,6 +258,12 @@ export function CardsCollection({
 
   function openView(next: Opened | undefined) {
     setSelection(undefined)
+    if (
+      next?.kind !== view?.kind ||
+      (next?.kind === "place" && view?.kind === "place" && next.binderId !== view.binderId)
+    ) {
+      setSearchReset((count) => count + 1)
+    }
     setView(next)
   }
 
@@ -313,6 +324,22 @@ export function CardsCollection({
       imageUrl: printing?.imageUrl ?? card.imageUrl,
       smallImageUrl: printing?.smallImageUrl ?? card.smallImageUrl,
     })
+  }
+
+  function catalogBuyCard(card: SearchCard) {
+    const printingId = "scryfallId" in card ? card.scryfallId : card.printingId
+    const printing = printingId ? catalogDb.getPrinting(game, printingId) : undefined
+    const retailCents = printing
+      ? lookupPrintingPrice(game, printing.printingId, "nonfoil", "NM").retailCents
+      : undefined
+    return {
+      name: printing?.name ?? card.name,
+      printingId,
+      cardId: printing?.cardId ?? ("oracleId" in card ? card.oracleId : card.cardId),
+      setCode: printing?.setCode ?? card.setCode,
+      collectorNumber: printing?.collectorNumber ?? card.collectorNumber,
+      priceCents: retailCents && retailCents > 0 ? retailCents : undefined,
+    }
   }
 
   function moveTo(ids: readonly string[], binderId: string | undefined) {
@@ -430,15 +457,19 @@ export function CardsCollection({
       ) : null}
     </>
   )
-  const toBuyList = listToBuy(game)
-  void toBuyRevision
-  const toBuyCopies = toBuyList.reduce((sum, entry) => sum + entry.quantity, 0)
-  const toBuyTotal = toBuyList.reduce(
+  const toBuyList = useMemo(() => {
+    void toBuyRevision
+    return listToBuy(game)
+  }, [game, toBuyRevision])
+  const toBuyRemaining = useMemo(() => toBuyList.filter((entry) => !entry.done), [toBuyList])
+  const toBuyCopies = toBuyRemaining.reduce((sum, entry) => sum + entry.quantity, 0)
+  const toBuyTotal = toBuyRemaining.reduce(
     (sum, entry) => sum + (entry.priceCents ?? 0) * entry.quantity,
     0,
   )
+  const toBuyCopied = toBuyCopiedAt?.game === game && toBuyCopiedAt.revision === toBuyRevision
   const copyToBuyList = () => {
-    const lines = toBuyList.map((entry) =>
+    const lines = toBuyRemaining.map((entry) =>
       joinParts([
         entry.quantity > 1 ? `${formatCopies(entry.quantity)} ${entry.name}` : entry.name,
         entry.setCode ? entry.setCode.toUpperCase() : "",
@@ -446,7 +477,12 @@ export function CardsCollection({
         entry.priceCents ? formatCurrency(entry.priceCents * entry.quantity, "USD") : "",
       ]),
     )
-    void Clipboard.setStringAsync(lines.join("\n"))
+    void Clipboard.setStringAsync(lines.join("\n")).then(
+      (copied) => {
+        if (copied) setToBuyCopiedAt({ game, revision: toBuyRevision })
+      },
+      () => {},
+    )
   }
   const buySummary = (
     <>
@@ -460,14 +496,14 @@ export function CardsCollection({
             numberOfLines={1}
             text={joinParts([
               translate("decks:cardCount", { count: toBuyCopies }),
-              formatCurrency(toBuyTotal, "USD"),
+              toBuyTotal > 0 ? formatCurrency(toBuyTotal, "USD") : "",
             ])}
           />
         </View>
-        {toBuyList.length > 0 ? (
+        {toBuyRemaining.length > 0 ? (
           <TextAction
             testID="collection-copy-list"
-            tx="decks:collection.copyList"
+            tx={toBuyCopied ? "account:settings.copied" : "decks:collection.copyList"}
             onPress={copyToBuyList}
           />
         ) : null}
@@ -589,11 +625,14 @@ export function CardsCollection({
       onSelect={(id) => {
         // why: a drill-in stays open across a tab switch, so Catalog would keep adding into the binder.
         openView(undefined)
+        setToBuyCopiedAt(undefined)
+        if (id === "places") setSearchReset((count) => count + 1)
         setTab(id)
       }}
     />
   )
 
+  const buying = tab === "buy" && !view
   const layer: CardSearchCollection = {
     priceOrder: sort === "value" ? "desc" : sort === "valueLow" ? "asc" : undefined,
     actions: (
@@ -613,10 +652,13 @@ export function CardsCollection({
       </>
     ),
     filterExtras,
+    extraFilterCount: Number(sort !== "value"),
+    onClearFilters: () => setSort("value"),
+    searchReset,
     tabs,
-    summaryWhileSearching: tab === "buy" && !view,
+    summaryWhileSearching: buying,
     summary,
-    entries,
+    entries: buying ? EMPTY_ENTRIES : entries,
     // why: Catalog is a search landing; owned rows live in the Places drill-ins until a search matches them.
     entriesOnSearch: !view,
     onBuy: (card, printing) =>
@@ -627,11 +669,12 @@ export function CardsCollection({
         setCode: printing.setCode,
         collectorNumber: printing.collectorNumber,
         quantity: 1,
-        priceCents: printing.priceCents,
+        priceCents:
+          printing.priceCents && printing.priceCents > 0 ? printing.priceCents : undefined,
       }),
     toBuyCount: (card, printing) =>
       toBuyQuantity(toBuyList, { name: card.name, printingId: printing.printingId }),
-    rowState: selection,
+    rowState: buying ? toBuyRevision : selection,
     renderEntry: ({ entry, retailCents }) => (
       <CollectionEntryRow
         entry={entry}
@@ -661,16 +704,44 @@ export function CardsCollection({
         retailCents ? formatCurrency(retailCents, "USD") : "",
       ])
     },
-    catalogAction: (card) => (
-      <TouchableOpacity
-        accessibilityRole="button"
-        accessibilityLabel={translate("decks:collection.addCard", { card: card.name })}
-        style={themed($addButton)}
-        onPress={() => addFromCatalog(card)}
-      >
-        <Icon icon="plus" size={20} color={theme.colors.tint} />
-      </TouchableOpacity>
-    ),
+    catalogAction: (card) => {
+      if (!buying) {
+        return (
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel={translate("decks:collection.addCard", { card: card.name })}
+            style={themed($addButton)}
+            onPress={() => addFromCatalog(card)}
+          >
+            <Icon icon="plus" size={20} color={theme.colors.tint} />
+          </TouchableOpacity>
+        )
+      }
+      const buyCard = catalogBuyCard(card)
+      const count = toBuyQuantity(toBuyList, buyCard)
+      return (
+        <TouchableOpacity
+          accessibilityRole="button"
+          accessibilityLabel={translate("decks:collection.addCard", { card: card.name })}
+          accessibilityValue={
+            count ? { text: translate("decks:cardFocus.inToBuy", { count }) } : undefined
+          }
+          style={[themed($addButton), count ? themed($addButtonActive) : undefined]}
+          onPress={() => addToToBuy(game, { ...buyCard, quantity: 1 })}
+        >
+          {count ? (
+            <Text
+              size="xs"
+              weight="semiBold"
+              style={themed($addButtonActiveText)}
+              text={formatCopies(count)}
+            />
+          ) : (
+            <Icon icon="plus" size={20} color={theme.colors.tint} />
+          )}
+        </TouchableOpacity>
+      )
+    },
   }
 
   const editingCopies = editingEntry
@@ -681,7 +752,6 @@ export function CardsCollection({
     <View style={$flex1}>
       {active && !scanning ? <CollectionClaimPrompt /> : null}
       <CardSearch
-        key={view ? (openPlace ? `place-${openPlace.binderId ?? ""}` : "all") : "places"}
         game={game}
         format={format}
         presentation="screen"
@@ -911,6 +981,10 @@ function ToBuyRow({
   onRemove: () => void
 }) {
   const { themed, theme } = useAppTheme()
+  const detail = joinParts([
+    entry.setCode ? entry.setCode.toUpperCase() : "",
+    entry.collectorNumber ? `#${entry.collectorNumber}` : "",
+  ])
   return (
     <View style={themed($toBuyRow)}>
       <Pressable
@@ -931,21 +1005,15 @@ function ToBuyRow({
           style={entry.done ? themed($dimText) : undefined}
           text={entry.quantity > 1 ? `${formatCopies(entry.quantity)} ${entry.name}` : entry.name}
         />
-        <Text
-          size="xs"
-          tone="dim"
-          numberOfLines={1}
-          text={joinParts([
-            entry.setCode ? entry.setCode.toUpperCase() : "",
-            entry.collectorNumber ? `#${entry.collectorNumber}` : "",
-          ])}
-        />
+        {detail ? <Text size="xs" tone="dim" numberOfLines={1} text={detail} /> : null}
       </Pressable>
-      <Text
-        size="sm"
-        tone={entry.done ? "dim" : undefined}
-        text={formatCurrency((entry.priceCents ?? 0) * entry.quantity, "USD")}
-      />
+      {entry.priceCents !== undefined && entry.priceCents > 0 ? (
+        <Text
+          size="sm"
+          tone={entry.done ? "dim" : undefined}
+          text={formatCurrency(entry.priceCents * entry.quantity, "USD")}
+        />
+      ) : null}
       <PressableIcon
         testID={`collection-to-buy-remove-${entry.id}`}
         icon="x"
@@ -1055,14 +1123,22 @@ const $selectionBar: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
   borderTopColor: colors.separator,
   backgroundColor: colors.background,
 })
-const $addButton: ThemedStyle<ViewStyle> = ({ colors, radius }) => ({
-  width: 40,
+const $addButton: ThemedStyle<ViewStyle> = ({ colors, radius, spacing }) => ({
+  minWidth: 40,
   height: 40,
+  paddingHorizontal: spacing.xxs,
   alignItems: "center",
   justifyContent: "center",
   borderWidth: 1,
   borderColor: colors.separator,
   borderRadius: radius.sm,
+})
+const $addButtonActive: ThemedStyle<ViewStyle> = ({ colors }) => ({
+  backgroundColor: colors.tint,
+  borderColor: colors.tint,
+})
+const $addButtonActiveText: ThemedStyle<TextStyle> = ({ colors }) => ({
+  color: accessibleForeground(colors.tint),
 })
 const $tint: ThemedStyle<TextStyle> = ({ colors }) => ({ color: colors.tint })
 const $multiline: ViewStyle = { minHeight: 100 }

@@ -21,8 +21,10 @@ import {
   localRecordMatches,
   localRecordVersions,
   pendingSyncRecord,
+  readClaimRestrictions,
   restrictClaimLike,
   syncKey,
+  type ClaimRestrictions,
   type PulledRecord,
   type SyncRecord,
 } from "./collectionOutbox"
@@ -126,9 +128,7 @@ function deleteAdoptedLocal(record: SyncRecord): void {
 
 function liveLocalRowMatches(record: SyncRecord): boolean {
   if (record.type === "binder") {
-    const binder = localCardDb
-      .listBinders(undefined, LOCAL_COLLECTION_SCOPE)
-      .find((candidate) => candidate.id === record.id)
+    const binder = localCardDb.getBinder(record.id, LOCAL_COLLECTION_SCOPE)
     return binder !== undefined && JSON.stringify(binderRecord(binder)) === JSON.stringify(record)
   }
   const entry = localCardDb.getCollectionEntry(record.id, {
@@ -165,40 +165,44 @@ export function listBinders(kind?: BinderKind): StoredBinder[] {
   return localCardDb.listBinders(kind, activeScope)
 }
 
+function queueOrEnqueue(scope: string, record: SyncRecord, queued?: Map<string, SyncRecord>) {
+  if (queued) queued.set(syncKey(record), record)
+  else enqueueSyncRecords(scope, [record])
+}
+
 // why: each write and its queued record commit together, or an interrupted write stays on the device and never syncs.
-function putBinder(binder: StoredBinder) {
+function putBinder(binder: StoredBinder, queued?: Map<string, SyncRecord>) {
   const scope = activeScope
   localCardDb.transaction(() => {
     localCardDb.upsertBinder(binder, scope)
-    enqueueSyncRecords(scope, [binderRecord(binder)])
+    queueOrEnqueue(scope, binderRecord(binder), queued)
   })
 }
 
-function dropBinder(id: string, now: number) {
+function dropBinder(id: string, now: number, queued?: Map<string, SyncRecord>) {
   const scope = activeScope
   localCardDb.transaction(() => {
-    const binder = localCardDb
-      .listBinders(undefined, scope)
-      .find((candidate) => candidate.id === id)
+    const binder = localCardDb.getBinder(id, scope)
     localCardDb.deleteBinder(id, scope)
-    if (binder)
-      enqueueSyncRecords(scope, [{ ...binderRecord(binder), deletedAt: now, updatedAt: now }])
+    if (binder) {
+      queueOrEnqueue(scope, { ...binderRecord(binder), deletedAt: now, updatedAt: now }, queued)
+    }
   })
 }
 
-function putEntry(entry: StoredCollectionEntry) {
+function putEntry(entry: StoredCollectionEntry, queued?: Map<string, SyncRecord>) {
   const scope = activeScope
   localCardDb.transaction(() => {
     localCardDb.upsertCollectionEntry(entry, scope)
-    enqueueSyncRecords(scope, [entryRecord(entry)])
+    queueOrEnqueue(scope, entryRecord(entry), queued)
   })
 }
 
-function dropEntry(entry: StoredCollectionEntry, now: number) {
+function dropEntry(entry: StoredCollectionEntry, now: number, queued?: Map<string, SyncRecord>) {
   const scope = activeScope
   localCardDb.transaction(() => {
     localCardDb.deleteCollectionEntry(entry.id, now, scope)
-    enqueueSyncRecords(scope, [{ ...entryRecord(entry), deletedAt: now, updatedAt: now }])
+    queueOrEnqueue(scope, { ...entryRecord(entry), deletedAt: now, updatedAt: now }, queued)
   })
 }
 
@@ -225,9 +229,7 @@ export function createBinder(input: {
 }
 
 export function renameBinder(id: string, name: string, now = Date.now()): StoredBinder | undefined {
-  const existing = localCardDb
-    .listBinders(undefined, activeScope)
-    .find((binder) => binder.id === id)
+  const existing = localCardDb.getBinder(id, activeScope)
   if (!existing) return undefined
   const updated: StoredBinder = { ...existing, name: name.trim(), updatedAt: now }
   putBinder(updated)
@@ -240,19 +242,23 @@ export function deleteBinderKeepingCards(
   to: string | undefined = undefined,
   now = Date.now(),
 ): void {
+  const scope = activeScope
+  const queued = new Map<string, SyncRecord>()
   localCardDb.transaction(() => {
     const moves = localCardDb
-      .listCollectionEntries({ binderId: id, ownerScope: activeScope })
+      .listCollectionEntries({ binderId: id, ownerScope: scope })
       .map(({ id }) => ({ id }))
-    moveEntries(moves, to, now)
-    dropBinder(id, now)
+    moveEntries(moves, to, now, queued)
+    dropBinder(id, now, queued)
+    enqueueSyncRecords(scope, [...queued.values()])
   })
   notify()
 }
 
 /** why: keyed by deckKey, since moving a deck between this device and the account changes its id and would strand its cards. */
 export function deckPlace(deckKey: string): StoredBinder | undefined {
-  return localCardDb.listBinders("deck", activeScope).find((binder) => binder.id === deckKey)
+  const binder = localCardDb.getBinder(deckKey, activeScope)
+  return binder?.kind === "deck" ? binder : undefined
 }
 
 export function buildDeck(
@@ -260,16 +266,22 @@ export function buildDeck(
   moves: readonly CopyMove[],
   now = Date.now(),
 ): void {
+  const scope = activeScope
+  const queued = new Map<string, SyncRecord>()
   localCardDb.transaction(() => {
-    putBinder({
-      id: deck.deckKey,
-      kind: "deck",
-      name: deck.name.trim(),
-      game: deck.game,
-      createdAt: now,
-      updatedAt: now,
-    })
-    moveEntries(moves, deck.deckKey, now)
+    putBinder(
+      {
+        id: deck.deckKey,
+        kind: "deck",
+        name: deck.name.trim(),
+        game: deck.game,
+        createdAt: now,
+        updatedAt: now,
+      },
+      queued,
+    )
+    moveEntries(moves, deck.deckKey, now, queued)
+    enqueueSyncRecords(scope, [...queued.values()])
   })
   notify()
 }
@@ -280,20 +292,36 @@ export function addCardsToDeck(
   now = Date.now(),
 ): void {
   if (inputs.length === 0) return
+  const scope = activeScope
+  const restrictions = scope === LOCAL_COLLECTION_SCOPE ? readClaimRestrictions() : undefined
+  const queued = new Map<string, SyncRecord>()
   localCardDb.transaction(() => {
+    const existingByKey = indexBatchCopies(
+      localCardDb.listCollectionEntries({ binderId: deck.deckKey, ownerScope: scope }),
+      restrictions,
+    )
     if (!deckPlace(deck.deckKey)) {
-      putBinder({
-        id: deck.deckKey,
-        kind: "deck",
-        name: deck.name.trim(),
-        game: deck.game,
-        createdAt: now,
-        updatedAt: now,
-      })
+      putBinder(
+        {
+          id: deck.deckKey,
+          kind: "deck",
+          name: deck.name.trim(),
+          game: deck.game,
+          createdAt: now,
+          updatedAt: now,
+        },
+        queued,
+      )
     }
     for (const input of inputs) {
-      putCollectionCard({ ...input, binderId: deck.deckKey, now: input.now ?? now })
+      putCollectionCard(
+        { ...input, binderId: deck.deckKey, now: input.now ?? now },
+        restrictions,
+        queued,
+        existingByKey,
+      )
     }
+    enqueueSyncRecords(scope, [...queued.values()])
   })
   notify()
 }
@@ -327,25 +355,38 @@ export function addCollectionCard(input: AddCollectionCardInput): StoredCollecti
 // why: an import of 1,000 lines notified once per line, and each notify re-rendered every collection subscriber.
 export function addCollectionCards(inputs: readonly AddCollectionCardInput[]): void {
   if (inputs.length === 0) return
+  const scope = activeScope
+  const restrictions = scope === LOCAL_COLLECTION_SCOPE ? readClaimRestrictions() : undefined
+  const queued = new Map<string, SyncRecord>()
   localCardDb.transaction(() => {
-    for (const input of inputs) putCollectionCard(input)
+    const existingByKey = indexBatchCopies(
+      localCardDb.listCollectionEntries({ ownerScope: scope }),
+      restrictions,
+    )
+    for (const input of inputs) putCollectionCard(input, restrictions, queued, existingByKey)
+    enqueueSyncRecords(scope, [...queued.values()])
   })
   notify()
 }
 
-function putCollectionCard(input: AddCollectionCardInput): StoredCollectionEntry {
+function putCollectionCard(
+  input: AddCollectionCardInput,
+  restrictions?: ClaimRestrictions,
+  queued?: Map<string, SyncRecord>,
+  existingByKey?: Map<string, StoredCollectionEntry>,
+): StoredCollectionEntry {
   const now = input.now ?? Date.now()
   const finish = input.finish ?? "nonfoil"
   const condition = input.condition ?? "NM"
   const language = input.language ?? "en"
   const qty = Math.max(1, Math.floor(input.quantity ?? 1))
-  const existing = findSameCopy(
-    input.game,
-    input.binderId,
-    input.cardId,
-    { ...input, finish, condition, language },
-    undefined,
-  )
+  const copy = { ...input, finish, condition, language }
+  const lookupKey = existingByKey
+    ? copyIdentity(input.game, input.binderId, input.cardId, copy, undefined)
+    : undefined
+  const existing = existingByKey
+    ? existingByKey.get(lookupKey!)
+    : findSameCopy(input.game, input.binderId, input.cardId, copy, undefined, restrictions)
 
   const entry: StoredCollectionEntry = existing
     ? {
@@ -379,7 +420,8 @@ function putCollectionCard(input: AddCollectionCardInput): StoredCollectionEntry
         updatedAt: now,
       }
 
-  putEntry(entry)
+  putEntry(entry, queued)
+  if (existingByKey && lookupKey) existingByKey.set(lookupKey, entry)
   return entry
 }
 
@@ -438,6 +480,42 @@ type CopyKey = Pick<
   "printingId" | "finish" | "condition" | "language" | "edition" | "acquiredCents" | "notes"
 >
 
+function copyIdentity(
+  game: string,
+  binderId: string | undefined,
+  cardId: string,
+  copy: CopyKey,
+  restricted: string | undefined,
+): string {
+  return JSON.stringify([
+    game,
+    binderId ?? null,
+    cardId,
+    copy.printingId,
+    copy.finish,
+    copy.condition,
+    copy.language,
+    copy.edition ?? "",
+    copy.acquiredCents ?? null,
+    copy.notes ?? "",
+    restricted ?? null,
+  ])
+}
+
+function indexBatchCopies(
+  entries: readonly StoredCollectionEntry[],
+  restrictions: ClaimRestrictions | undefined,
+): Map<string, StoredCollectionEntry> {
+  const byKey = new Map<string, StoredCollectionEntry>()
+  const checkClaim = activeScope === LOCAL_COLLECTION_SCOPE
+  for (const entry of entries) {
+    const restricted = checkClaim ? claimRestrictionOf(entry.id, restrictions) : undefined
+    const key = copyIdentity(entry.game, entry.binderId, entry.cardId, entry, restricted)
+    if (!byKey.has(key)) byKey.set(key, entry)
+  }
+  return byKey
+}
+
 /** why: merging must not cross claim decisions, so a decided stack never absorbs undecided copies and vice versa, and stacks decided by different accounts stay apart. */
 function findSameCopy(
   game: string,
@@ -445,20 +523,28 @@ function findSameCopy(
   cardId: string,
   copy: CopyKey,
   restricted: string | undefined,
+  restrictions?: ClaimRestrictions,
 ): StoredCollectionEntry | undefined {
+  const checkClaim = activeScope === LOCAL_COLLECTION_SCOPE
+  let snapshot = restrictions
   return localCardDb
     .listCollectionEntries({ game, binderId: binderId ?? null, cardId, ownerScope: activeScope })
-    .find(
-      (entry) =>
-        entry.printingId === copy.printingId &&
-        entry.finish === copy.finish &&
-        entry.condition === copy.condition &&
-        entry.language === copy.language &&
-        (entry.edition ?? "") === (copy.edition ?? "") &&
-        (entry.acquiredCents ?? null) === (copy.acquiredCents ?? null) &&
-        (entry.notes ?? "") === (copy.notes ?? "") &&
-        claimRestrictionOf(entry.id) === restricted,
-    )
+    .find((entry) => {
+      if (
+        entry.printingId !== copy.printingId ||
+        entry.finish !== copy.finish ||
+        entry.condition !== copy.condition ||
+        entry.language !== copy.language ||
+        (entry.edition ?? "") !== (copy.edition ?? "") ||
+        (entry.acquiredCents ?? null) !== (copy.acquiredCents ?? null) ||
+        (entry.notes ?? "") !== (copy.notes ?? "")
+      ) {
+        return false
+      }
+      if (!checkClaim) return true
+      snapshot ??= readClaimRestrictions()
+      return claimRestrictionOf(entry.id, snapshot) === restricted
+    })
 }
 
 export function moveCollectionEntries(
@@ -479,27 +565,41 @@ export interface CopyMove {
   quantity?: number
 }
 
-function moveEntries(moves: readonly CopyMove[], binderId: string | undefined, now: number) {
+function moveEntries(
+  moves: readonly CopyMove[],
+  binderId: string | undefined,
+  now: number,
+  sharedQueued?: Map<string, SyncRecord>,
+) {
+  const scope = activeScope
+  const isLocal = scope === LOCAL_COLLECTION_SCOPE
+  const restrictions = isLocal ? readClaimRestrictions() : undefined
+  const queued = sharedQueued ?? new Map<string, SyncRecord>()
   localCardDb.transaction(() => {
     for (const move of moves) {
-      const entry = localCardDb.getCollectionEntry(move.id, { ownerScope: activeScope })
+      const entry = localCardDb.getCollectionEntry(move.id, { ownerScope: scope })
       if (!entry || entry.binderId === binderId) continue
       const quantity = Math.min(move.quantity ?? entry.quantity, entry.quantity)
       if (quantity <= 0) continue
+      const restricted = isLocal ? claimRestrictionOf(entry.id, restrictions) : undefined
       const stack = findSameCopy(
         entry.game,
         binderId,
         entry.cardId,
         entry,
-        claimRestrictionOf(entry.id),
+        restricted,
+        restrictions,
       )
       const rest = entry.quantity - quantity
       if (stack) {
-        putEntry({
-          ...stack,
-          quantity: stack.quantity + quantity,
-          updatedAt: now,
-        })
+        putEntry(
+          {
+            ...stack,
+            quantity: stack.quantity + quantity,
+            updatedAt: now,
+          },
+          queued,
+        )
       } else if (rest > 0) {
         const split: StoredCollectionEntry = {
           ...entry,
@@ -510,15 +610,16 @@ function moveEntries(moves: readonly CopyMove[], binderId: string | undefined, n
           updatedAt: now,
         }
         // why: a split is a copy of the stack it came from, so it inherits its claim decision.
-        restrictClaimLike(entry.id, split.id)
-        putEntry(split)
+        if (isLocal) restrictClaimLike(entry.id, split.id, restrictions)
+        putEntry(split, queued)
       } else {
-        putEntry({ ...entry, binderId, updatedAt: now })
+        putEntry({ ...entry, binderId, updatedAt: now }, queued)
         continue
       }
-      if (rest > 0) putEntry({ ...entry, quantity: rest, updatedAt: now })
-      else dropEntry(entry, now)
+      if (rest > 0) putEntry({ ...entry, quantity: rest, updatedAt: now }, queued)
+      else dropEntry(entry, now, queued)
     }
+    if (!sharedQueued) enqueueSyncRecords(scope, [...queued.values()])
   })
 }
 

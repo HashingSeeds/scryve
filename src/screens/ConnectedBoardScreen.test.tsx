@@ -10,7 +10,9 @@ import {
   waitFor,
   within,
 } from "@testing-library/react-native"
+import * as convexReact from "convex/react"
 
+import { Sheet } from "@/components/Sheet"
 import { connectedBoardView } from "@/features/connected/boardView"
 import {
   ConnectedGameRepository,
@@ -20,6 +22,7 @@ import {
 import { useConnectedGame } from "@/features/connected/useConnectedGame"
 import { useConnectedPregame } from "@/features/connected/useConnectedPregame"
 import * as seatCommander from "@/features/decks/seatCommander"
+import { localGameRepository } from "@/features/game/localPersistence"
 
 import { ConnectedBoardScreen, ConnectedBoardWithRuntime } from "./ConnectedBoardScreen"
 import {
@@ -1408,6 +1411,233 @@ describe("ConnectedBoardScreen", () => {
         expect.objectContaining({ startingLife: 30 }),
       ),
     )
+  })
+
+  it("opens the Game sheet on a nearby board without calling Convex useMutation", () => {
+    const mutationSpy = jest.spyOn(convexReact, "useMutation").mockImplementation(() => {
+      throw new Error("Could not find Convex client!")
+    })
+    function NearbyBoard() {
+      const runtime = useConnectedGame("game-public", "owner")
+      return (
+        <ConnectedBoardWithRuntime
+          publicId="game-public"
+          ownerId="owner"
+          cloud={false}
+          runtime={runtime}
+        />
+      )
+    }
+    try {
+      render(themed(<NearbyBoard />))
+      openConnectedPlayers()
+      expect(screen.getByTestId("connected-game-sheet")).toBeTruthy()
+      expect(screen.getByTestId("connected-game-setup-summary")).toBeTruthy()
+      expect(mutationSpy).not.toHaveBeenCalled()
+    } finally {
+      mutationSpy.mockRestore()
+    }
+  })
+
+  it("prevents dismissing the Game sheet while a moderation request is in flight", async () => {
+    let finishBlock: () => void = () => undefined
+    mockBlockPlayer.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finishBlock = () => resolve({ blocked: true })
+        }),
+    )
+    render(themed(<ConnectedBoardScreen publicId="game-public" />))
+    openConnectedPlayers()
+    expect(screen.UNSAFE_getByType(Sheet).props.dismissible).toBe(true)
+
+    fireEvent.press(screen.getByTestId("block-player-seat-2"))
+    expect(screen.UNSAFE_getByType(Sheet).props.dismissible).toBe(false)
+
+    await act(async () => finishBlock())
+    expect(screen.UNSAFE_getByType(Sheet).props.dismissible).toBe(true)
+  })
+
+  it("applies staged setup atomically on endMatch and preserves it when endMatch fails", async () => {
+    connectedHarness.runtime = {
+      ...connectedHarness.runtime,
+      projection: {
+        ...connectedHarness.runtime.projection,
+        isHost: true,
+        eventSequence: 0,
+        match: {
+          bestOf: 3,
+          gameNumber: 2,
+          canEnd: true,
+          seats: [
+            { seat: 1, gamesWon: 1, gamesDrawn: 0 },
+            { seat: 2, gamesWon: 0, gamesDrawn: 0 },
+          ],
+        },
+      },
+    }
+    mockEndMatch.mockRejectedValueOnce(new Error("Setup rejected"))
+
+    render(themed(<ConnectedBoardScreen publicId="game-public" />))
+    openConnectedPlayers()
+    fireEvent.press(screen.getByTestId("starting-counter-30"))
+    const fadingSheet = screen.UNSAFE_getAllByType(Modal).find((modal) => modal.props.onDismiss)
+    act(() => fadingSheet?.props.onDismiss())
+
+    expect(screen.getByTestId("end-match-dialog")).toBeTruthy()
+    fireEvent.press(screen.getByTestId("confirm-end-match-button"))
+    await waitFor(() =>
+      expect(mockEndMatch).toHaveBeenCalledWith({
+        publicId: "game-public",
+        seats: [
+          { seat: 1, outcome: "win" },
+          { seat: 2, outcome: "loss" },
+        ],
+        setup: expect.objectContaining({ startingLife: 30 }),
+      }),
+    )
+    expect(mockUpdateGameSetup).not.toHaveBeenCalled()
+    expect(screen.getByTestId("end-match-dialog")).toBeTruthy()
+
+    fireEvent.press(screen.getByTestId("confirm-end-match-button"))
+    await waitFor(() => expect(mockEndMatch).toHaveBeenCalledTimes(2))
+    expect(mockEndMatch).toHaveBeenLastCalledWith({
+      publicId: "game-public",
+      seats: [
+        { seat: 1, outcome: "win" },
+        { seat: 2, outcome: "loss" },
+      ],
+      setup: expect.objectContaining({ startingLife: 30 }),
+    })
+    await waitFor(() => expect(screen.queryByTestId("end-match-dialog")).toBeNull())
+  })
+
+  it("matches server allClaimed and minPlayers rules in the Game sheet", () => {
+    const fourPlayers = () =>
+      Array.from({ length: 4 }, (_, index) => {
+        const seat = index + 1
+        return {
+          playerId: `player-${seat}`,
+          seat,
+          displayName: `Player ${seat}`,
+          color: ["#7C3AED", "#2563EB", "#16A34A", "#D97706"][index],
+          currentLife: 40,
+          pendingDelta: 0,
+          controlledByMe: seat === 3,
+        }
+      })
+
+    connectedHarness.runtime = {
+      ...connectedHarness.runtime,
+      projection: {
+        ...connectedHarness.runtime.projection,
+        isHost: true,
+        playerCount: 4,
+        startingLife: 40,
+        allDeviceClaimed: true,
+        invitation: { token: "t".repeat(43), manualCode: "AB12CD", expiresAt: Date.now() + 60_000 },
+        players: fourPlayers(),
+      },
+    }
+    const view = render(themed(<ConnectedBoardScreen publicId="game-public" />))
+    openConnectedPlayers()
+    expect(screen.getByTestId("game-type-treachery")).toBeTruthy()
+    expect(screen.getByTestId("player-count-3").props.accessibilityState.disabled).toBe(true)
+    expect(screen.getByTestId("player-count-4").props.accessibilityState.disabled).toBe(false)
+
+    connectedHarness.runtime = {
+      ...connectedHarness.runtime,
+      projection: {
+        ...connectedHarness.runtime.projection,
+        allDeviceClaimed: undefined,
+        minSetupPlayers: 3,
+        invitation: undefined,
+        players: fourPlayers(),
+      },
+    }
+    view.rerender(themed(<ConnectedBoardScreen publicId="game-public" />))
+    expect(screen.queryByTestId("game-type-treachery")).toBeNull()
+    expect(screen.getByTestId("player-count-2").props.accessibilityState.disabled).toBe(true)
+    expect(screen.getByTestId("player-count-3").props.accessibilityState.disabled).toBe(false)
+
+    connectedHarness.runtime = {
+      ...connectedHarness.runtime,
+      projection: {
+        ...connectedHarness.runtime.projection,
+        minSetupPlayers: 4,
+        players: fourPlayers(),
+      },
+    }
+    view.rerender(themed(<ConnectedBoardScreen publicId="game-public" />))
+    expect(screen.getByTestId("player-count-2").props.accessibilityState.disabled).toBe(true)
+    expect(screen.getByTestId("player-count-3").props.accessibilityState.disabled).toBe(true)
+    expect(screen.getByTestId("player-count-4").props.accessibilityState.disabled).toBe(false)
+  })
+
+  it("re-runs autoTurn when First Player is cleared and the same seat is picked again", () => {
+    localGameRepository.saveTurnsEnabled(true)
+    const setTurn = jest.fn()
+    try {
+      connectedHarness.runtime = {
+        ...connectedHarness.runtime,
+        setTurn,
+        projection: {
+          ...connectedHarness.runtime.projection,
+          status: "active",
+          isHost: true,
+          firstPlayer: { mode: "pick", playerId: "player-1" },
+          table: { designations: {}, players: {} },
+        },
+      }
+      const view = render(themed(<ConnectedBoardScreen publicId="game-public" />))
+      expect(setTurn).toHaveBeenCalledTimes(1)
+      expect(setTurn).toHaveBeenLastCalledWith("player-1", "player-1")
+
+      connectedHarness.runtime = {
+        ...connectedHarness.runtime,
+        setTurn,
+        projection: {
+          ...connectedHarness.runtime.projection,
+          firstPlayer: undefined,
+          table: { designations: {}, players: {} },
+        },
+      }
+      view.rerender(themed(<ConnectedBoardScreen publicId="game-public" />))
+
+      connectedHarness.runtime = {
+        ...connectedHarness.runtime,
+        setTurn,
+        projection: {
+          ...connectedHarness.runtime.projection,
+          firstPlayer: { mode: "pick", playerId: "player-1" },
+          table: { designations: {}, players: {} },
+        },
+      }
+      view.rerender(themed(<ConnectedBoardScreen publicId="game-public" />))
+      expect(setTurn).toHaveBeenCalledTimes(2)
+    } finally {
+      localGameRepository.saveTurnsEnabled(false)
+    }
+  })
+
+  it("treats preplayEventCount as unplayed in connectedBoardView", () => {
+    const base = { ...connectedHarness.runtime.projection, system: "mtg" as const }
+    expect(
+      connectedBoardView({
+        ...base,
+        eventSequence: 1,
+        preplayEventCount: 1,
+        table: { designations: {}, players: {} },
+      }).played,
+    ).toBe(false)
+    expect(
+      connectedBoardView({
+        ...base,
+        eventSequence: 2,
+        preplayEventCount: 1,
+        table: { designations: {}, players: {} },
+      }).played,
+    ).toBe(true)
   })
 
   it("reveals the invite on arrival when asked, so a fresh publish can hand out the code", () => {

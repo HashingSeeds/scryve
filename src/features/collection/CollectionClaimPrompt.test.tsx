@@ -14,6 +14,7 @@ import {
 } from "./collectionOutbox"
 import {
   addCollectionCard,
+  createBinder,
   listCollectionEntries,
   LOCAL_COLLECTION_SCOPE,
   setCollectionScope,
@@ -55,7 +56,8 @@ describe("CollectionClaimPrompt", () => {
     fireEvent.press(screen.getByText("Add 2 cards"))
 
     expect(decided).toHaveBeenCalledTimes(1)
-    expect(readSyncState("scope-a")).toEqual({ cursor: 0, uploaded: false })
+    expect(readSyncState("scope-a")).toBeUndefined()
+    expect(pendingSyncRecords("scope-a", 10)).toEqual([])
     expect(listCollectionEntries({ game: "mtg" })).toMatchObject([
       { name: "Sol Ring", quantity: 2 },
     ])
@@ -80,7 +82,7 @@ describe("CollectionClaimPrompt", () => {
     fireEvent.press(screen.getByTestId("claim-cards-keep"))
 
     expect(decided).toHaveBeenCalledTimes(1)
-    expect(readSyncState("scope-b")).toEqual({ cursor: 0, uploaded: false })
+    expect(readSyncState("scope-b")).toBeUndefined()
     expect(listCollectionEntries({ game: "mtg" })).toEqual([])
     setCollectionScope(LOCAL_COLLECTION_SCOPE)
     expect(listCollectionEntries({ game: "mtg" })).toMatchObject([
@@ -118,7 +120,7 @@ describe("CollectionClaimPrompt", () => {
 
     // why: the second offer proceeds immediately (nothing undecided), so decided fires there too.
     expect(decided).toHaveBeenCalledTimes(3)
-    expect(readSyncState("scope-c")).toEqual({ cursor: 0, uploaded: false })
+    expect(readSyncState("scope-c")).toBeUndefined()
     expect(listCollectionEntries({ game: "mtg" })).toMatchObject([
       { name: "Lightning Bolt", quantity: 1 },
     ])
@@ -146,7 +148,7 @@ describe("CollectionClaimPrompt", () => {
 
     expect(decided).toHaveBeenCalledTimes(1)
     expect(screen.queryByTestId("claim-cards-dialog")).toBeNull()
-    expect(readSyncState("scope-e")).toEqual({ cursor: 0, uploaded: false })
+    expect(readSyncState("scope-e")).toBeUndefined()
     setCollectionScope(LOCAL_COLLECTION_SCOPE)
     expect(listCollectionEntries({ game: "mtg" })).toMatchObject([
       { name: "Sol Ring", quantity: 2 },
@@ -208,5 +210,24 @@ describe("CollectionClaimPrompt", () => {
     expect(pending[0]).toMatchObject({ name: "Sol Ring", quantity: 2 })
     setCollectionScope(LOCAL_COLLECTION_SCOPE)
     expect(listCollectionEntries({ game: "mtg" })).toEqual([])
+  })
+
+  it("does not open an Add 0 cards prompt when only empty signed-out binders exist", () => {
+    createBinder({ kind: "binder", name: "Empty trade binder", game: "mtg" })
+    setCollectionScope("scope-empty")
+    const decided = jest.fn()
+    render(
+      <ThemeProvider initialContext="dark">
+        <CollectionClaimPrompt />
+      </ThemeProvider>,
+    )
+    act(() => {
+      offerCollectionClaim("scope-empty", decided)
+    })
+
+    expect(decided).toHaveBeenCalledTimes(1)
+    expect(currentCollectionClaim()).toBeUndefined()
+    expect(screen.queryByTestId("claim-cards-dialog")).toBeNull()
+    expect(readSyncState("scope-empty")).toBeUndefined()
   })
 })

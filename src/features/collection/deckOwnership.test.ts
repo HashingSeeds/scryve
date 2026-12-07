@@ -2,7 +2,12 @@ import { catalogDb } from "@/storage/catalogDb"
 import { localCardDb } from "@/storage/localDb"
 
 import { addCollectionCard, buildDeck, createBinder } from "./collectionStore"
-import { computeDeckOwnership, planDeckCollectionAdd, planDeckPull } from "./deckOwnership"
+import {
+  computeDeckOwnership,
+  computeDeckOwnershipViews,
+  planDeckCollectionAdd,
+  planDeckPull,
+} from "./deckOwnership"
 
 describe("deckOwnership", () => {
   beforeEach(() => {
@@ -308,5 +313,24 @@ describe("deckOwnership", () => {
       expect.objectContaining({ cardId: "name:arcane signet", quantity: 1 }),
       expect.objectContaining({ cardId: "ora-new", printingId: "tdc-999", quantity: 1 }),
     ])
+  })
+
+  it("collects legacy name-keyed copies from both full and selected groupings when names differ across sections", () => {
+    addCollectionCard({
+      game: "mtg",
+      cardId: "name:wear tear",
+      printingId: "scan:wear-tear",
+      name: "Wear // Tear",
+      setCode: "",
+      collectorNumber: "",
+      quantity: 1,
+    })
+
+    const sideCard = { name: "Wear", oracleId: "ora-wear", quantity: 1, section: "sideboard" }
+    const mainCard = { name: "Wear // Tear", oracleId: "ora-wear", quantity: 1 }
+    const views = computeDeckOwnershipViews("mtg", [sideCard, mainCard], [mainCard])
+
+    expect(views.selected.ownedCards).toBe(1)
+    expect(views.selected.missingCards).toBe(0)
   })
 })
