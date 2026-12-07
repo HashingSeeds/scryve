@@ -299,6 +299,44 @@ describe("printing resolution", () => {
     expect(missing[0]).toEqual({ totalCents: 0, pricedCards: 0, unpricedCards: 4 })
   })
 
+  it("does not match empty normalized names against punctuation-only cards", () => {
+    catalogDb.replacePrintings("mtg", [printing("p-blank", "c-blank", "_____")], "v-blank")
+    catalogDb.replacePrices("mtg", [price("p-blank", 500)])
+
+    expect(estimateListPrices("mtg", [[{ name: "???", quantity: 1 }]])[0]).toEqual({
+      totalCents: 0,
+      pricedCards: 0,
+      unpricedCards: 1,
+    })
+    expect(listCardPrintings("mtg", { name: "???" })).toEqual([])
+    expect(listCardPrintingsBatch("mtg", [{ name: "???" }])).toEqual([[]])
+  })
+
+  it("queries card IDs once when mixing oracle IDs and printing-only siblings", () => {
+    const findPrintingsByCardIdsBatch = jest.fn(
+      catalogDb.findPrintingsByCardIdsBatch.bind(catalogDb),
+    )
+    const groups = listCardPrintingsBatch(
+      "mtg",
+      [
+        { name: "Sol Ring", oracleId: "c-sol" },
+        { name: "Sol Ring", printingId: "p-sol-old" },
+      ],
+      {
+        db: {
+          getPrintingsBatch: catalogDb.getPrintingsBatch.bind(catalogDb),
+          findPrintingsByCardIdsBatch,
+          findPrintingsByNamesBatch: catalogDb.findPrintingsByNamesBatch.bind(catalogDb),
+        },
+      },
+    )
+    expect(findPrintingsByCardIdsBatch).toHaveBeenCalledTimes(1)
+    expect(groups.map((group) => group.map((row) => row.printingId))).toEqual([
+      ["p-sol-new", "p-sol-old"],
+      ["p-sol-new", "p-sol-old"],
+    ])
+  })
+
   it("normalizes a printing name the catalog can index", () => {
     expect(normalizePrintingName("Ángel's Grace")).toBe("angels grace")
   })

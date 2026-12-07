@@ -269,7 +269,7 @@ export function resolveCardPrintings(
   for (let i = 0; i < cards.length; i += 1) {
     const statedId = statedIds[i]
     const found = Boolean(statedId && byId.has(statedId))
-    const fallback = wantsNameFallback(match, statedId, found)
+    const fallback = Boolean(nameKeys[i]) && wantsNameFallback(match, statedId, found)
     needName[i] = fallback
     if (fallback) names.push(nameKeys[i])
   }
@@ -333,7 +333,7 @@ export function resolveCardIdentities(
     const cardId =
       card.oracleId ?? card.cardId ?? (statedId ? printingsById.get(statedId)?.cardId : undefined)
     directIds[i] = cardId
-    if (!cardId && hasPrintings) needsNames.push(nameKeys[i])
+    if (!cardId && hasPrintings && nameKeys[i]) needsNames.push(nameKeys[i])
   }
   const byName =
     hasPrintings && needsNames.length > 0
@@ -342,7 +342,7 @@ export function resolveCardIdentities(
   return cards.map((_, i) => ({
     statedId: statedIds[i],
     nameKey: nameKeys[i],
-    cardId: directIds[i] ?? byName.get(nameKeys[i])?.[0]?.cardId,
+    cardId: directIds[i] ?? (nameKeys[i] ? byName.get(nameKeys[i])?.[0]?.cardId : undefined),
   }))
 }
 
@@ -405,7 +405,8 @@ export function listCardPrintings(
     false,
   )
   if (chosen.length > 0) return chosen
-  const byName = db.findPrintingsByName(game, normalizePrintingName(card.name))
+  const nameKey = normalizePrintingName(card.name)
+  const byName = nameKey ? db.findPrintingsByName(game, nameKey) : undefined
   if (!statedRow && options.lonePrinting && statedId) {
     statedRow = db.getPrinting(game, statedId)
   }
@@ -442,12 +443,6 @@ export function listCardPrintingsBatch(
     if (!options.cardIdMayBePrinting) return id
     return expanded.get(id)?.cardId ?? id
   })
-  const identityToFetch = [...new Set(resolvedIdentity.filter((id): id is string => Boolean(id)))]
-  const byIdentity =
-    identityToFetch.length > 0
-      ? db.findPrintingsByCardIdsBatch(game, identityToFetch)
-      : new Map<string, CatalogPrinting[]>()
-
   const siblingIds: string[] = []
   for (let i = 0; i < cards.length; i += 1) {
     if (identityIds[i]) continue
@@ -458,32 +453,37 @@ export function listCardPrintingsBatch(
   if (siblingIds.length > 0) {
     for (const [id, row] of db.getPrintingsBatch(game, siblingIds)) statedRows.set(id, row)
   }
-  const siblingCardIds = [...new Set([...statedRows.values()].map((row) => row.cardId))]
-  const bySiblingCard =
-    siblingCardIds.length > 0
-      ? db.findPrintingsByCardIdsBatch(game, siblingCardIds)
+  const cardIdsToFetch = [
+    ...new Set([
+      ...resolvedIdentity.filter((id): id is string => Boolean(id)),
+      ...[...statedRows.values()].map((row) => row.cardId),
+    ]),
+  ]
+  const byCardId =
+    cardIdsToFetch.length > 0
+      ? db.findPrintingsByCardIdsBatch(game, cardIdsToFetch)
       : new Map<string, CatalogPrinting[]>()
 
   const names: string[] = []
-  const needName: boolean[] = new Array(cards.length)
+  const unresolved: boolean[] = new Array(cards.length)
   for (let i = 0; i < cards.length; i += 1) {
     const identity = resolvedIdentity[i]
-    const identityList = identity ? byIdentity.get(identity) : undefined
+    const identityList = identity ? byCardId.get(identity) : undefined
     if (identityList && identityList.length > 0) {
-      needName[i] = false
+      unresolved[i] = false
       continue
     }
     if (!identityIds[i]) {
       const statedId = statedIds[i]
       const row = statedId ? statedRows.get(statedId) : undefined
-      const siblings = row ? bySiblingCard.get(row.cardId) : undefined
+      const siblings = row ? byCardId.get(row.cardId) : undefined
       if (siblings && siblings.length > 0) {
-        needName[i] = false
+        unresolved[i] = false
         continue
       }
     }
-    needName[i] = true
-    names.push(nameKeys[i])
+    unresolved[i] = true
+    if (nameKeys[i]) names.push(nameKeys[i])
   }
   const byName =
     names.length > 0
@@ -493,8 +493,8 @@ export function listCardPrintingsBatch(
   if (options.lonePrinting) {
     const loneIds: string[] = []
     for (let i = 0; i < cards.length; i += 1) {
-      if (!needName[i]) continue
-      const named = byName.get(nameKeys[i])
+      if (!unresolved[i]) continue
+      const named = nameKeys[i] ? byName.get(nameKeys[i]) : undefined
       if (named && named.length > 0) continue
       const statedId = statedIds[i]
       if (statedId && !statedRows.has(statedId)) loneIds.push(statedId)
@@ -508,12 +508,12 @@ export function listCardPrintingsBatch(
     const identity = resolvedIdentity[i]
     const statedId = statedIds[i]
     const row = statedId ? statedRows.get(statedId) : undefined
-    const siblings = row ? bySiblingCard.get(row.cardId) : undefined
+    const siblings = row ? byCardId.get(row.cardId) : undefined
     return choosePrintings(
-      identity ? byIdentity.get(identity) : undefined,
+      identity ? byCardId.get(identity) : undefined,
       Boolean(identityIds[i]),
       siblings,
-      needName[i] ? byName.get(nameKeys[i]) : undefined,
+      unresolved[i] && nameKeys[i] ? byName.get(nameKeys[i]) : undefined,
       row,
       Boolean(options.lonePrinting),
     )
