@@ -3,7 +3,7 @@ import { randomUUID } from "expo-crypto"
 import { catalogDb } from "@/storage/catalogDb"
 import type { StoredCollectionEntry } from "@/storage/localDbTypes"
 
-import { normalizePrintingName } from "./catalogSync"
+import { normalizePrintingName } from "./cardPricing"
 import { addCollectionCards, type AddCollectionCardInput } from "./collectionStore"
 
 export interface ParsedCollectionRow {

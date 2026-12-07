@@ -11,7 +11,8 @@ import {
 } from "@/storage/localDbTypes"
 import { onStorageClear } from "@/utils/storage"
 
-import { catalogVersion, valueCollectionEntries, type ValuedCollectionEntry } from "./catalogSync"
+import { valueCollectionEntries, type ValuedCollectionEntry } from "./cardPricing"
+import { catalogVersion } from "./catalogSync"
 import {
   binderRecord,
   claimRestrictionOf,

@@ -22,11 +22,8 @@ import { SelectField } from "@/components/SelectField"
 import { Sheet } from "@/components/Sheet"
 import { Text } from "@/components/Text"
 import { TextAction } from "@/components/TextAction"
-import {
-  bestRetailPriceCents,
-  normalizePrintingName,
-  useCatalogSync,
-} from "@/features/collection/catalogSync"
+import { bestRetailCentsByPrinting, listCardPrintings } from "@/features/collection/cardPricing"
+import { useCatalogSync } from "@/features/collection/catalogSync"
 import { PrintingList } from "@/features/collection/PrintingList"
 import { readCardFaces } from "@/features/decks/cardFaces"
 import { COMMANDER_COLORS } from "@/features/decks/colorMatch"
@@ -41,7 +38,6 @@ import type { KeywordRule } from "@/features/rules/keywords"
 import { loadStoredRules } from "@/features/rules/rulesSource"
 import { formatCopies, formatCurrency, formatList, joinParts } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
-import { catalogDb } from "@/storage/catalogDb"
 import { useAppTheme } from "@/theme/context"
 import { towardEnd } from "@/theme/direction"
 import type { ThemedStyle } from "@/theme/types"
@@ -219,26 +215,19 @@ export function CardFocusDialog({
   const printings = useMemo(() => {
     if (!showCycler || !card.game) return []
     void version
-    if (card.cardId) {
-      const resolvedCardId = catalogDb.getPrinting(card.game, card.cardId)?.cardId ?? card.cardId
-      const byId = catalogDb.findPrintingsByCardId(card.game, resolvedCardId)
-      if (byId.length > 0) return byId
-    }
-    return catalogDb.findPrintingsByName(card.game, normalizePrintingName(card.name))
+    return listCardPrintings(
+      card.game,
+      { name: card.name, cardId: card.cardId },
+      { cardIdMayBePrinting: true },
+    )
   }, [showCycler, card.game, card.cardId, card.name, version])
   const printingPrices = useMemo(() => {
-    const result = new Map<string, number>()
-    if (!showCycler || !card.game || printings.length === 0) return result
+    if (!showCycler || !card.game || printings.length === 0) return new Map<string, number>()
     void version
-    const rowsByPrinting = catalogDb.getPricesBatch(
+    return bestRetailCentsByPrinting(
       card.game,
       printings.map((item) => item.printingId),
     )
-    for (const [printingId, rows] of rowsByPrinting) {
-      const cents = bestRetailPriceCents(rows)
-      if (cents !== undefined) result.set(printingId, cents)
-    }
-    return result
   }, [showCycler, card.game, printings, version])
   // why: printing tracked by id, not index, so catalog refreshes keep the one on screen; a dropped id falls back to the first.
   const [selectedPrintingId, setSelectedPrintingId] = useState(card.cardId)

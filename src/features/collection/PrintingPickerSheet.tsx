@@ -6,12 +6,12 @@ import { AlertNote } from "@/components/AlertNote"
 import { ChoiceButton } from "@/components/ChoiceButton"
 import { Sheet } from "@/components/Sheet"
 import { Text } from "@/components/Text"
-import { catalogDb } from "@/storage/catalogDb"
 import type { CatalogPrinting } from "@/storage/catalogDbTypes"
 import { useAppTheme } from "@/theme/context"
 import type { ThemedStyle } from "@/theme/types"
 
-import { normalizePrintingName, summarizePrintingPrices, useCatalogSync } from "./catalogSync"
+import { listCardPrintings, pricePrintingSummaries } from "./cardPricing"
+import { useCatalogSync } from "./catalogSync"
 import { PrintingList } from "./PrintingList"
 import type { CardCondition, CardFinish } from "../../../convex/lib/cardPricing"
 
@@ -64,26 +64,18 @@ export function PrintingPickerSheet({
   const printings = useMemo(() => {
     if (!visible) return []
     void version
-    if (cardId) {
-      const resolvedCardId = catalogDb.getPrinting(game, cardId)?.cardId ?? cardId
-      const byId = catalogDb.findPrintingsByCardId(game, resolvedCardId)
-      if (byId.length > 0) return byId
-    }
-    return catalogDb.findPrintingsByName(game, normalizePrintingName(cardName))
+    return listCardPrintings(game, { name: cardName, cardId }, { cardIdMayBePrinting: true })
   }, [visible, game, cardId, cardName, version])
 
   const priceSummaries = useMemo(() => {
-    const result = new Map<string, ReturnType<typeof summarizePrintingPrices>>()
-    if (!visible || printings.length === 0) return result
+    if (!visible || printings.length === 0) return new Map()
     void version
-    const rowsByPrinting = catalogDb.getPricesBatch(
+    return pricePrintingSummaries(
       game,
       printings.map((item) => item.printingId),
+      finish,
+      condition,
     )
-    for (const [printingId, rows] of rowsByPrinting) {
-      result.set(printingId, summarizePrintingPrices(rows, finish, condition))
-    }
-    return result
   }, [visible, game, printings, finish, condition, version])
 
   return (

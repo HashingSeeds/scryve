@@ -40,12 +40,12 @@ import { Text } from "@/components/Text"
 import { TextAction } from "@/components/TextAction"
 import { TextField } from "@/components/TextField"
 import { useSheetPresence } from "@/components/useSheetPresence"
-import { resolveCardRowMeta, type CardMetaTarget } from "@/features/collection/cardRowMeta"
 import {
   normalizePrintingName,
-  useCatalogSync,
   type ValuedCollectionEntry,
-} from "@/features/collection/catalogSync"
+} from "@/features/collection/cardPricing"
+import { resolveCardRowMeta, type CardMetaTarget } from "@/features/collection/cardRowMeta"
+import { useCatalogSync } from "@/features/collection/catalogSync"
 import {
   currentCollectionScope,
   deckPlace,

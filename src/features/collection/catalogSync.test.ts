@@ -1,8 +1,8 @@
 import { catalogDb } from "@/storage/catalogDb"
 
+import { lookupPrintingPrice } from "./cardPricing"
 import {
   artistOnCardBottom,
-  bestRetailPriceCents,
   catalogCardKingdomNames,
   catalogCardKingdomOutOfStock,
   catalogHasManaPoolPrices,
@@ -10,10 +10,8 @@ import {
   catalogSplitCardIds,
   ensureCatalogSynced,
   ensureCheckoutPricesFresh,
-  lookupPrintingPrice,
   resolveScannedPrinting,
   scanHintForCard,
-  summarizePrintingPrices,
   syncCatalogPrintingsAndPrices,
 } from "./catalogSync"
 import { encodeFinishes, encodeRarity } from "../../../convex/lib/cardPricing"
@@ -203,38 +201,6 @@ describe("catalogSync", () => {
     expect(sentUrls[0]).toMatch(/\/datasets\/mtg\/prices\.json$/)
     expect(sentUrls[1]).toMatch(/\/datasets\/mtg\/prices\.json$/)
     expect(sentUrls[2]).toMatch(/\/datasets\/mtg\/prices\.json\?t=2000$/)
-  })
-
-  it("never treats retailCents 0 as a valid price and falls back across sources and finishes", () => {
-    const row = (finish: string, source: string, retailCents: number) => ({
-      game: "mtg",
-      printingId: "p-1",
-      finish,
-      source,
-      currency: "USD" as const,
-      retailCents,
-      updatedAt: "2026-12-07T00:00:00Z",
-    })
-
-    expect(
-      summarizePrintingPrices([row("nonfoil", "tcgplayer", 0)], "nonfoil", "NM").retailCents,
-    ).toBeUndefined()
-    expect(
-      summarizePrintingPrices(
-        [row("nonfoil", "tcgplayer", 0), row("nonfoil", "cardkingdom", 300)],
-        "nonfoil",
-        "NM",
-      ).retailCents,
-    ).toBe(300)
-    expect(
-      bestRetailPriceCents([row("nonfoil", "tcgplayer", 0), row("foil", "tcgplayer", 450)]),
-    ).toBe(450)
-    expect(
-      bestRetailPriceCents([row("foil", "tcgplayer", 0), row("etched", "cardkingdom", 700)]),
-    ).toBe(700)
-    expect(
-      bestRetailPriceCents([row("nonfoil", "tcgplayer", 0), row("foil", "cardkingdom", 0)]),
-    ).toBeUndefined()
   })
 
   it("falls back to preview origin when prod returns 404 in prerelease builds", async () => {

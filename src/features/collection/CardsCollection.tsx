@@ -47,7 +47,6 @@ import type { BackAction } from "@/features/game/useBackToBoard"
 import type { TxKeyPath } from "@/i18n"
 import { formatCopies, formatCurrency, joinParts } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
-import { catalogDb } from "@/storage/catalogDb"
 import { useAppTheme } from "@/theme/context"
 import type { ThemedStyle } from "@/theme/types"
 import { accessibleForeground } from "@/utils/colorContrast"
@@ -55,11 +54,12 @@ import { storage } from "@/utils/storage"
 
 import {
   lookupPrintingPrice,
-  normalizePrintingName,
-  useCatalogSync,
+  resolveCardPrinting,
   valueCollectionEntries,
+  type CardPrintingRef,
   type ValuedCollectionEntry,
-} from "./catalogSync"
+} from "./cardPricing"
+import { useCatalogSync } from "./catalogSync"
 import { CollectionClaimPrompt } from "./CollectionClaimPrompt"
 import { CollectionEntryRow, entryDetail } from "./CollectionEntryRow"
 import { exportCollectionCsv, importCollectionText } from "./collectionImportExport"
@@ -299,24 +299,18 @@ export function CardsCollection({
     return Boolean(nextId)
   }
 
-  function catalogPrinting(card: SearchCard) {
-    const printingId = "scryfallId" in card ? card.scryfallId : card.printingId
-    return (
-      (printingId ? catalogDb.getPrinting(game, printingId) : undefined) ??
-      catalogDb.findPrintingsByName(game, normalizePrintingName(card.name))[0]
-    )
+  function searchPrintingRef(card: SearchCard): CardPrintingRef {
+    if ("scryfallId" in card) return { name: card.name, scryfallId: card.scryfallId }
+    return { name: card.name, printingId: card.printingId }
   }
 
   function addFromCatalog(card: SearchCard) {
-    const printing = catalogPrinting(card)
-    const key = normalizePrintingName(card.name)
+    const resolved = resolveCardPrinting(game, searchPrintingRef(card))
+    const printing = resolved.printing
     addCollectionCard({
       game,
       cardId: printing?.cardId ?? ("oracleId" in card ? card.oracleId : card.cardId),
-      printingId:
-        printing?.printingId ??
-        ("scryfallId" in card ? card.scryfallId : card.printingId) ??
-        `name:${key}`,
+      printingId: printing?.printingId ?? resolved.statedId ?? `name:${resolved.nameKey}`,
       name: printing?.name ?? card.name,
       setCode: printing?.setCode ?? card.setCode ?? "",
       collectorNumber: printing?.collectorNumber ?? card.collectorNumber ?? "",
@@ -327,14 +321,14 @@ export function CardsCollection({
   }
 
   function catalogBuyCard(card: SearchCard) {
-    const printingId = "scryfallId" in card ? card.scryfallId : card.printingId
-    const printing = printingId ? catalogDb.getPrinting(game, printingId) : undefined
+    const resolved = resolveCardPrinting(game, searchPrintingRef(card), { match: "statedOnly" })
+    const printing = resolved.printing
     const retailCents = printing
       ? lookupPrintingPrice(game, printing.printingId, "nonfoil", "NM").retailCents
       : undefined
     return {
       name: printing?.name ?? card.name,
-      printingId,
+      printingId: resolved.statedId,
       cardId: printing?.cardId ?? ("oracleId" in card ? card.oracleId : card.cardId),
       setCode: printing?.setCode ?? card.setCode,
       collectorNumber: printing?.collectorNumber ?? card.collectorNumber,
@@ -690,7 +684,7 @@ export function CardsCollection({
       />
     ),
     catalogDetail: (card) => {
-      const printing = catalogPrinting(card)
+      const printing = resolveCardPrinting(game, searchPrintingRef(card)).printing
       if (!printing) return undefined
       const retailCents = lookupPrintingPrice(
         game,

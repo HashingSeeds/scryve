@@ -1,4 +1,4 @@
-import { hasUncommonPrinting } from "@/features/collection/catalogSync"
+import { hasUncommonPrinting } from "@/features/collection/cardPricing"
 
 import type { CommanderSelectionDetails } from "./commanderSelection"
 import type { MagicCards } from "./localMagicSearch"
