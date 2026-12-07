@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import type { TextStyle, ViewStyle } from "react-native"
 import { View } from "react-native"
-import { router, useFocusEffect } from "expo-router"
+import { useFocusEffect } from "expo-router"
 import { useConvexConnectionState, useQuery } from "convex/react"
 
 import { AlertNote } from "@/components/AlertNote"
@@ -480,6 +480,7 @@ export function GuestDeckDetailScreen({
         mode={mode}
         onModeChange={setMode}
         guest
+        access={access}
         name={shown.name}
         deckKey={deckKey}
         game={game}
@@ -536,20 +537,6 @@ export function GuestDeckDetailScreen({
             tracked={tracksResults(game)}
             deckKey={stored && (stored.deckKey ?? stored.localId)}
             ready={Boolean(access?.ready)}
-            onStats={
-              stored
-                ? () =>
-                    router.push({
-                      pathname: "/connected/decks/stats",
-                      params: {
-                        deckKey: stored.deckKey ?? stored.localId,
-                        deckName: savedDeck.name,
-                        game,
-                        format: savedDeck.format,
-                      },
-                    })
-                : undefined
-            }
           />
         }
         onStartGame={

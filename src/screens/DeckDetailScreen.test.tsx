@@ -14,6 +14,7 @@ import { ThemeProvider } from "@/theme/context"
 import { clear as clearStorage } from "@/utils/storage"
 
 import { DeckDetailScreen } from "./DeckDetailScreen"
+import { deckStatsSummary as mockStatsSummary } from "../../test/fixtures/deckStats"
 
 let mockFocused = true
 jest.mock("@/features/library/LibraryTabs", () => ({ LibraryTabs: () => null }))
@@ -151,6 +152,7 @@ const mockPokemonCardByReference = jest.fn(async () => ({
   rarity: "common",
 }))
 const queryArgs: Array<Record<string, unknown>> = []
+const mockStatsSummaryCalls: unknown[] = []
 const mockSetBringingVersion = jest.fn(async () => null)
 let mockGames: { page: Array<Record<string, unknown>> } = { page: [] }
 
@@ -246,7 +248,13 @@ let mockConvexClient: { query: jest.Mock } | undefined
 jest.mock("convex/react", () => ({
   useConvex: () => mockConvexClient,
   useConvexConnectionState: () => mockConnectionState,
+  usePaginatedQuery: () => ({ results: [], status: "Exhausted", loadMore: jest.fn() }),
   useQuery: (reference: string, args: Record<string, unknown> | "skip") => {
+    if (reference === "deckStats.summary") {
+      mockStatsSummaryCalls.push(args)
+      return args === "skip" ? undefined : mockStatsSummary
+    }
+    if (reference === "decks.capacity") return args === "skip" ? undefined : { premium: true }
     if (args === "skip") return undefined
     if (reference === "decks.statsForKey") {
       const record = mockDetail.value?.record as typeof loadedDetail.record | undefined
@@ -306,6 +314,7 @@ jest.mock("../../convex/_generated/api", () => ({
       detail: "decks.detail",
       readVersion: "decks.readVersion",
       statsForKey: "decks.statsForKey",
+      capacity: "decks.capacity",
       saveVersion: "decks.saveVersion",
       createVersion: "decks.createVersion",
       updateVersion: "decks.updateVersion",
@@ -316,7 +325,7 @@ jest.mock("../../convex/_generated/api", () => ({
       share: "decks.share",
       unshare: "decks.unshare",
     },
-    deckStats: { games: "deckStats.games" },
+    deckStats: { games: "deckStats.games", summary: "deckStats.summary" },
     cards: {
       search: "cards.search",
       byId: "cards.byId",
@@ -358,6 +367,7 @@ describe("DeckDetailScreen", () => {
     mockFocused = true
     jest.clearAllMocks()
     queryArgs.length = 0
+    mockStatsSummaryCalls.length = 0
     mockDetail.value = {
       ...loadedDetail,
       version: mainVersion,
@@ -2802,11 +2812,24 @@ describe("DeckDetailScreen", () => {
     view.rerender(screen())
     expect(view.getByTestId("add-match-result")).toBeDisabled()
   })
-  it("opens stats with the same key used for its totals", () => {
-    const view = renderDetail()
-    fireEvent.press(view.getByTestId("open-deck-stats"))
+  it("has no stats link in Play and reads stats only once the Stats tab opens", () => {
+    const view = renderDetail(offlineAccess)
+    expect(view.queryByTestId("open-deck-stats")).toBeNull()
+    expect(mockStatsSummaryCalls.every((args) => args === "skip")).toBe(true)
+
+    fireEvent.press(view.getByTestId("deck-mode-stats"))
+    expect(mockStatsSummaryCalls).toContainEqual({ deckKey: "deck-key" })
+    expect(view.getByTestId("stats-headline")).toHaveTextContent("60%")
+    expect(view.getByText("Existing Deck")).toBeTruthy()
+    expect(view.queryByTestId("deck-play")).toBeNull()
+  })
+
+  it("opens Compare from the Stats tab with the deck's key", () => {
+    const view = renderDetail(offlineAccess)
+    fireEvent.press(view.getByTestId("deck-mode-stats"))
+    fireEvent.press(view.getByTestId("stats-compare"))
     expect(mockStatsPush).toHaveBeenCalledWith({
-      pathname: "/connected/decks/stats",
+      pathname: "/connected/decks/compare",
       params: expect.objectContaining({ deckKey: "deck-key", deckName: "Existing Deck" }),
     })
   })

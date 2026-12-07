@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import type { TextStyle, ViewStyle } from "react-native"
 import { Platform, ScrollView, Share, View } from "react-native"
 import * as Clipboard from "expo-clipboard"
-import { router, useFocusEffect } from "expo-router"
+import { useFocusEffect } from "expo-router"
 import { useConvex, useMutation, useQuery, useConvexConnectionState } from "convex/react"
 
 import { AlertNote } from "@/components/AlertNote"
@@ -222,7 +222,7 @@ function DeckDetailPlaceholder({
               accessibilityText={failure ? statusText : translate("decks:detail.loading")}
             />
           </View>
-          <DeckModeTabs mode={initialMode ?? "play"} disabled />
+          <DeckModeTabs mode={initialMode ?? "play"} disabled game={summary?.game} />
           {access?.message ? (
             <Button text={access.actionLabel ?? access.message} onPress={access.request} />
           ) : null}
@@ -589,7 +589,7 @@ function DeckDetailContent({
   }
 
   function changeMode(next: DeckMode) {
-    if (next === "play" && latestDraft.current.editing && !view.changes.any) discardEdits()
+    if (next !== "build" && latestDraft.current.editing && !view.changes.any) discardEdits()
     setMode(next)
   }
 
@@ -1149,6 +1149,7 @@ function DeckDetailContent({
       <DeckView
         mode={mode}
         onModeChange={changeMode}
+        access={access}
         name={deck.name}
         deckKey={statsDeckKey}
         game={deck.game}
@@ -1218,17 +1219,6 @@ function DeckDetailContent({
                     }
                   : {}),
               }
-            }
-            onStats={() =>
-              router.push({
-                pathname: "/connected/decks/stats",
-                params: {
-                  deckKey: statsDeckKey,
-                  deckName: deck.name,
-                  game: deck.game,
-                  format: deck.format,
-                },
-              })
             }
           />
         }
