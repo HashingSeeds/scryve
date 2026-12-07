@@ -266,5 +266,5 @@ const $imageStyleBase: ImageStyle = {
   resizeMode: "contain",
 }
 
-const MIRRORED_IN_RTL = new Set<IconTypes>(["back", "arrowBack", "caretRight"])
+const MIRRORED_IN_RTL = new Set<IconTypes>(["back", "forward", "arrowBack", "caretRight"])
 const $mirrored: ImageStyle = { transform: [{ scaleX: -1 }] }

@@ -605,3 +605,63 @@ test("Compare tab omits the green Lowest badge for single-store or tied rows and
     perRowPriceSpy.mockRestore()
   }
 })
+
+test("Cart tab uses a plain Compare label until Compare is computed", () => {
+  catalogDb.replacePrintings(
+    "mtg",
+    [
+      {
+        game: "mtg",
+        printingId: "sol-unpriced",
+        cardId: "ora-sol",
+        name: "Sol Ring",
+        nameNormalized: "sol ring",
+        setCode: "sld",
+        collectorNumber: "1",
+        finishes: ["nonfoil"],
+      },
+      {
+        game: "mtg",
+        printingId: "sol-cheap",
+        cardId: "ora-sol",
+        name: "Sol Ring",
+        nameNormalized: "sol ring",
+        setCode: "cmm",
+        collectorNumber: "410",
+        finishes: ["nonfoil"],
+        tcgplayerId: 101,
+      },
+    ],
+    "v1",
+  )
+  catalogDb.replacePrices("mtg", [
+    {
+      game: "mtg",
+      printingId: "sol-cheap",
+      finish: "nonfoil",
+      source: "cardkingdom",
+      currency: "USD",
+      retailCents: 150,
+      updatedAt: "2026-12-03T00:00:00Z",
+    },
+    {
+      game: "mtg",
+      printingId: "sol-cheap",
+      finish: "nonfoil",
+      source: "tcgplayer",
+      currency: "USD",
+      retailCents: 175,
+      updatedAt: "2026-12-03T00:00:00Z",
+    },
+  ])
+
+  const { items } = computeDeckOwnership("mtg", [
+    { name: "Sol Ring", oracleId: "ora-sol", scryfallId: "sol-unpriced", quantity: 1 },
+  ])
+  const screen = render(<Checkout items={items} />)
+  expect(screen.getByTestId("store-checkout-tabs-compare")).toHaveTextContent("Compare")
+  expect(screen.queryByText("Compare (1)")).toBeNull()
+
+  fireEvent.press(screen.getByTestId("store-checkout-tabs-compare"))
+  expect(screen.getByTestId("store-checkout-tabs-compare")).toHaveTextContent("Compare")
+})

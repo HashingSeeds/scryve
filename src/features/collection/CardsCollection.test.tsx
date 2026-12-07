@@ -484,7 +484,7 @@ it("revalues the list when a price sync keeps the same row count", async () => {
   expect(view.getByText("CMM · #410 · $2.50")).toBeTruthy()
 
   const fetcher = jest.fn(async (input: string | URL | Request) =>
-    String(input).endsWith("/datasets/mtg/prices.json")
+    new URL(String(input)).pathname === "/datasets/mtg/prices.json"
       ? new Response(
           JSON.stringify({ version: "v2", asOf: 1_764_000_000_000, prices: { "cmm-410": [300] } }),
           { status: 200 },

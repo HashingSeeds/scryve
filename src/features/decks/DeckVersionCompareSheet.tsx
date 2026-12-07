@@ -80,10 +80,12 @@ export function DeckVersionCompareSheet<Id extends string>({
 
   const [loaded, setLoaded] = useState<LoadedCards>({})
   const [failed, setFailed] = useState(false)
+  const failedRef = useRef(false)
+  failedRef.current = failed
   const [retryCount, setRetryCount] = useState(0)
   const online = useConvexOnline()
 
-  // why: a version read offline stores null and the load effect only retries undefined entries, so reconnect must clear the misses.
+  // why: a version read offline stores null and a rejected load sets failed without changing missing IDs, so reconnect must clear misses and retry failed loads.
   useEffect(() => {
     if (!online) return
     setLoaded((current) => {
@@ -95,6 +97,7 @@ export function DeckVersionCompareSheet<Id extends string>({
       }
       return dropped ? next : current
     })
+    if (failedRef.current) setRetryCount((count) => count + 1)
   }, [online])
 
   const cachedFrom = resolvedFromId ? getCachedCards?.(resolvedFromId) : undefined

@@ -177,23 +177,25 @@ export function computeDeckOwnershipViews(
 ): { full: DeckOwnershipSummary; selected: DeckOwnershipSummary } {
   const identities = resolveDeckCardIdentities(game, allCards)
   const fullNeeds = groupDeckNeeds(allCards, identities)
+  const hasDistinctSelection =
+    selectedCards !== undefined &&
+    selectedCards !== allCards &&
+    selectedCards.length > 0 &&
+    selectedCards.length < allCards.length
+  const selectedNeeds = hasDistinctSelection ? groupDeckNeeds(selectedCards, identities) : undefined
 
   // why: a copy scanned before the catalog knew the card is stored under its name key; a group keyed by that name already counts it.
   const ownedMap = ownedQuantitiesByCardId(game, [
     ...fullNeeds.keys(),
     ...[...fullNeeds.values()].map((info) => info.nameKey),
+    ...(selectedNeeds
+      ? [...selectedNeeds.keys(), ...[...selectedNeeds.values()].map((info) => info.nameKey)]
+      : []),
   ])
 
   const full = summarizeOwnership(fullNeeds, ownedMap)
-  if (
-    !selectedCards ||
-    selectedCards === allCards ||
-    selectedCards.length === 0 ||
-    selectedCards.length === allCards.length
-  ) {
-    return { full, selected: full }
-  }
-  const selected = summarizeOwnership(groupDeckNeeds(selectedCards, identities), ownedMap)
+  if (!selectedNeeds) return { full, selected: full }
+  const selected = summarizeOwnership(selectedNeeds, ownedMap)
   return { full, selected }
 }
 

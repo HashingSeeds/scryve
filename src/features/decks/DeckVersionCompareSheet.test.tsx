@@ -389,4 +389,46 @@ describe("DeckVersionCompareSheet", () => {
     })
     expect(loadSpy).toHaveBeenCalledTimes(1)
   })
+
+  it("retries a rejected load automatically when the connection returns", async () => {
+    mockOnline = false
+    let attempt = 0
+    const loadSpy = jest.fn(async () => {
+      attempt += 1
+      if (attempt === 1) throw new Error("offline")
+      return v1Cards
+    })
+
+    const view = renderCompare({
+      getCachedCards: (id) => (id === "v2" ? v2Cards : undefined),
+      loadCards: loadSpy,
+    })
+
+    await waitFor(() => {
+      expect(view.getByTestId("version-compare-retry")).toBeTruthy()
+    })
+    expect(loadSpy).toHaveBeenCalledTimes(1)
+
+    mockOnline = true
+    view.rerender(
+      <ThemeProvider initialContext="light">
+        <DeckVersionCompareSheet
+          visible
+          onClose={jest.fn()}
+          onDismissed={jest.fn()}
+          game="mtg"
+          format="commander"
+          versions={versions}
+          activeId="v2"
+          getCachedCards={(id) => (id === "v2" ? v2Cards : undefined)}
+          loadCards={loadSpy}
+        />
+      </ThemeProvider>,
+    )
+
+    await waitFor(() => {
+      expect(view.getByTestId("version-compare-added-total")).toHaveTextContent("+4 added")
+    })
+    expect(loadSpy).toHaveBeenCalledTimes(2)
+  })
 })

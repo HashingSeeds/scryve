@@ -138,13 +138,19 @@ function mergeCkFinish(
     return
   }
   state.hasInStockRetail = true
-  state.inStockRetailCents =
-    state.inStockRetailCents === undefined ? retail : Math.min(state.inStockRetailCents, retail)
-  if (typeof rawQty === "number" && Number.isInteger(rawQty) && rawQty > 0) {
-    state.inStockQtySum += rawQty
-    if (rawQty >= LOW_STOCK_LIMIT) state.hasUnknownOrHighStock = true
-  } else {
-    state.hasUnknownOrHighStock = true
+  const qty =
+    typeof rawQty === "number" && Number.isInteger(rawQty) && rawQty > 0 ? rawQty : undefined
+  if (state.inStockRetailCents === undefined || retail < state.inStockRetailCents) {
+    state.inStockRetailCents = retail
+    state.inStockQtySum = qty ?? 0
+    state.hasUnknownOrHighStock = qty === undefined || qty >= LOW_STOCK_LIMIT
+  } else if (retail === state.inStockRetailCents) {
+    if (qty !== undefined) {
+      state.inStockQtySum += qty
+      if (qty >= LOW_STOCK_LIMIT) state.hasUnknownOrHighStock = true
+    } else {
+      state.hasUnknownOrHighStock = true
+    }
   }
 }
 
@@ -219,7 +225,7 @@ export async function fetchCardKingdomPrices(
 }
 
 function lowerCents(current: number | undefined, value: unknown) {
-  if (typeof value !== "number" || !Number.isInteger(value) || value < 0) return current
+  if (typeof value !== "number" || !Number.isInteger(value) || value <= 0) return current
   return current === undefined ? value : Math.min(current, value)
 }
 
@@ -240,16 +246,25 @@ export async function fetchManaPoolPrices(
     const scryfallId = record?.scryfall_id
     if (typeof scryfallId !== "string" || !scryfallId) continue
     const current = byScryfallId.get(scryfallId) ?? {}
-    const cents = lowerCents(current.cents, record?.price_cents_lp_plus)
-    const foilCents = lowerCents(current.foilCents, record?.price_cents_lp_plus_foil)
-    const etchedCents = lowerCents(current.etchedCents, record?.price_cents_lp_plus_etched)
-    let belowLpCents = current.belowLpCents
-    belowLpCents = lowerCents(belowLpCents, record?.price_cents)
-    belowLpCents = lowerCents(belowLpCents, record?.price_cents_foil)
-    belowLpCents = lowerCents(belowLpCents, record?.price_cents_etched)
+    const lp = lowerCents(undefined, record?.price_cents_lp_plus)
+    const lpFoil = lowerCents(undefined, record?.price_cents_lp_plus_foil)
+    const lpEtched = lowerCents(undefined, record?.price_cents_lp_plus_etched)
+    const anyRowPrice = lowerCents(
+      lowerCents(lowerCents(undefined, record?.price_cents), record?.price_cents_foil),
+      record?.price_cents_etched,
+    )
+    const cents = lowerCents(current.cents, lp)
+    const foilCents = lowerCents(current.foilCents, lpFoil)
+    const etchedCents = lowerCents(current.etchedCents, lpEtched)
+    const belowLpCents = lowerCents(current.belowLpCents, anyRowPrice)
+    const rowHasPrice =
+      lp !== undefined ||
+      lpFoil !== undefined ||
+      lpEtched !== undefined ||
+      anyRowPrice !== undefined
     const avail = record?.available_quantity
     const totalQty =
-      typeof avail === "number" && Number.isInteger(avail) && avail > 0
+      rowHasPrice && typeof avail === "number" && Number.isInteger(avail) && avail > 0
         ? (current.totalQty ?? 0) + avail
         : current.totalQty
     if (

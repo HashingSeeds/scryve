@@ -141,11 +141,15 @@ describe("catalogSync", () => {
     expect(second).toEqual({ printingsUpdated: false, pricesUpdated: false })
   })
 
-  it("versions the prices ETag key and bypasses If-None-Match when force is true", async () => {
+  it("versions the prices ETag key and bypasses If-None-Match and HTTP cache when force is true", async () => {
+    const sentUrls: string[] = []
     const sentEtags: (string | undefined)[] = []
-    const mockFetch = jest.fn(async (_input: string | URL | Request, init?: RequestInit) => {
+    const sentCaches: (RequestCache | undefined)[] = []
+    const mockFetch = jest.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      sentUrls.push(typeof input === "string" ? input : input.toString())
       const etag = (init?.headers as Record<string, string> | undefined)?.["If-None-Match"]
       sentEtags.push(etag)
+      sentCaches.push(init?.cache)
       if (etag === '"pr-v2"') return new Response(null, { status: 304 })
       return new Response(
         JSON.stringify({
@@ -195,6 +199,10 @@ describe("catalogSync", () => {
     })
     expect(forced).toEqual({ printingsUpdated: false, pricesUpdated: true })
     expect(sentEtags[2]).toBeUndefined()
+    expect(sentCaches).toEqual([undefined, undefined, "reload"])
+    expect(sentUrls[0]).toMatch(/\/datasets\/mtg\/prices\.json$/)
+    expect(sentUrls[1]).toMatch(/\/datasets\/mtg\/prices\.json$/)
+    expect(sentUrls[2]).toMatch(/\/datasets\/mtg\/prices\.json\?t=2000$/)
   })
 
   it("never treats retailCents 0 as a valid price and falls back across sources and finishes", () => {
