@@ -59,6 +59,10 @@ export async function fetchMagicCards(fetcher: typeof fetch = fetch): Promise<Ma
 let loading: Promise<MagicCards> | undefined
 let loaded: MagicCards | undefined
 
+export function loadedMagicCards(): MagicCards | undefined {
+  return loaded
+}
+
 /** why: the parsed file is tens of MB, so a session keeps one copy and every search screen shares it. */
 function loadMagicCards() {
   loading ??= fetchMagicCards().then(

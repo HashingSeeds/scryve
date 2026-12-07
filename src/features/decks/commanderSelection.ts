@@ -8,6 +8,7 @@ export type CommanderSelectionDetails = {
   commanderEligibility?: string
   commanderLegality?: string
   pauperCommanderLegality?: string
+  hasUncommonPrinting?: boolean | "true"
   colorIdentity?: string
   typeLine?: string
   oracleText?: string
@@ -41,33 +42,54 @@ export function choosesBackground(details?: CommanderSelectionDetails) {
   return pairingAbilities(details).has("choose a background")
 }
 
-export function isPauperCommanderCandidate(details?: CommanderSelectionDetails) {
+function hasUncommonPauperPrinting(
+  details?: CommanderSelectionDetails,
+  options?: { hasUncommonPrinting?: boolean },
+) {
+  return (
+    details?.rarity === "uncommon" ||
+    details?.pauperCommanderLegality === "restricted" ||
+    details?.hasUncommonPrinting === true ||
+    details?.hasUncommonPrinting === "true" ||
+    options?.hasUncommonPrinting === true
+  )
+}
+
+export function isPauperCommanderCandidate(
+  details?: CommanderSelectionDetails,
+  options?: { hasUncommonPrinting?: boolean },
+) {
   const front = details?.typeLine?.split(" // ")[0] ?? ""
-  if (!front || details?.rarity !== "uncommon" || /\bBackground\b/.test(front)) return false
+  if (!front || !hasUncommonPauperPrinting(details, options) || /\bBackground\b/.test(front))
+    return false
   return (
     /\bCreature\b/.test(front) ||
     /\bVehicle\b/.test(front) ||
-    (/\bSpacecraft\b/.test(front) && details.power !== undefined)
+    (/\bSpacecraft\b/.test(front) && details?.power !== undefined)
   )
 }
 
 /** why: PDH rule 907.7 pairs a Choose a Background commander only with an uncommon Background; common Backgrounds stay in the 99. */
-export function isPauperBackground(details?: CommanderSelectionDetails) {
-  return isBackground(details) && details?.rarity === "uncommon"
+export function isPauperBackground(
+  details?: CommanderSelectionDetails,
+  options?: { hasUncommonPrinting?: boolean },
+) {
+  return isBackground(details) && hasUncommonPauperPrinting(details, options)
 }
 
 export function commanderRuleProblem(
   details: CommanderSelectionDetails | undefined,
   format = "commander",
-  options?: { allowBackground?: boolean },
+  options?: { allowBackground?: boolean; hasUncommonPrinting?: boolean },
 ): CommanderRuleProblem | undefined {
   if (format === "paupercommander") {
-    const background = options?.allowBackground === true && isPauperBackground(details)
-    if (details?.typeLine && details.rarity && !background && !isPauperCommanderCandidate(details))
-      return "ineligible"
+    const background = options?.allowBackground === true && isPauperBackground(details, options)
+    const candidate = isPauperCommanderCandidate(details, options)
+    const rarityKnown = Boolean(details?.rarity) || hasUncommonPauperPrinting(details, options)
+    if (details?.typeLine && rarityKnown && !background && !candidate) return "ineligible"
     if (
       !details?.typeLine ||
-      !details.rarity ||
+      !rarityKnown ||
       !details.commanderLegality ||
       !details.pauperCommanderLegality
     )
@@ -95,7 +117,7 @@ export function commanderRuleProblem(
 export function isEligibleCommander(
   details: CommanderSelectionDetails | undefined,
   format = "commander",
-  options?: { allowBackground?: boolean },
+  options?: { allowBackground?: boolean; hasUncommonPrinting?: boolean },
 ) {
   return commanderRuleProblem(details, format, options) === undefined
 }
@@ -114,19 +136,25 @@ function mayPair(details?: CommanderSelectionDetails) {
   )
 }
 
-export function formsCommanderPair(first: CommanderCandidate, second: CommanderCandidate) {
+export function formsCommanderPair(
+  first: CommanderCandidate,
+  second: CommanderCandidate,
+  format = "commander",
+) {
   if (first.name === second.name) return false
   const own = pairingAbilities(first.details)
   const other = pairingAbilities(second.details)
   const doctor = (card: CommanderCandidate) => isDoctor(card.details)
+  const background = (card: CommanderCandidate) =>
+    format === "paupercommander" ? isPauperBackground(card.details) : isBackground(card.details)
   const both = (ability: string) => own.has(ability) && other.has(ability)
   return (
     both("partner") ||
     both("friends forever") ||
     (own.has(`partner with ${second.name.toLowerCase()}`) &&
       other.has(`partner with ${first.name.toLowerCase()}`)) ||
-    (own.has("choose a background") && isBackground(second.details)) ||
-    (other.has("choose a background") && isBackground(first.details)) ||
+    (own.has("choose a background") && background(second)) ||
+    (other.has("choose a background") && background(first)) ||
     (own.has("doctor's companion") && doctor(second)) ||
     (other.has("doctor's companion") && doctor(first))
   )
@@ -144,6 +172,7 @@ export function selectCommander<T extends DeckCard>(
     formsCommanderPair(
       { name: first.name, details: detailsFor(first) },
       { name: second.name, details: secondDetails },
+      format,
     )
   const selected = cards.find((card) => printingKey(card) === selectedKey)
   const commanderCount = commanders.reduce((count, card) => count + card.quantity, 0)

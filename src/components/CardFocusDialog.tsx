@@ -33,7 +33,9 @@ import { COMMANDER_COLORS } from "@/features/decks/colorMatch"
 import { commanderRuleProblem } from "@/features/decks/commanderSelection"
 import type { CommanderColor } from "@/features/decks/deckCards"
 import { commanderNameWarning } from "@/features/decks/deckCopy"
-import { formatName } from "@/features/game/playSystems"
+import { cardHasUncommonPrinting } from "@/features/decks/uncommonPrinting"
+import { useMagicCards } from "@/features/decks/useMagicCards"
+import { cardRarityLabel, formatName } from "@/features/game/playSystems"
 import { gameRules } from "@/features/rules/gameRules"
 import type { KeywordRule } from "@/features/rules/keywords"
 import { loadStoredRules } from "@/features/rules/rulesSource"
@@ -82,6 +84,7 @@ export type FocusedCardDetails = {
   keywords?: string
   commanderRulesUpdatedAt?: string
   power?: string
+  hasUncommonPrinting?: "true"
 }
 
 export interface CardFocusDialogProps {
@@ -95,6 +98,8 @@ export interface CardFocusDialogProps {
   onDecrement?: () => void
   onSetCommander?: (color?: CommanderColor) => void
   format?: string
+  allowBackground?: boolean
+  hasUncommonPrinting?: boolean
   onAdd?: () => string | undefined
   onChangePrinting?: () => void
   /** why: price follows intent — hidden while organizing a deck, dim while browsing the catalog. */
@@ -148,10 +153,6 @@ export function cardColorIdentityLabel(details: FocusedCardDetails | undefined, 
     : translate("decks:colors.identity", { identity })
 }
 
-function capitalized(value: string) {
-  return value.charAt(0).toUpperCase() + value.slice(1)
-}
-
 function BoughtCheck({ style }: ButtonAccessoryProps) {
   const { theme } = useAppTheme()
   return (
@@ -168,7 +169,7 @@ function printingLine(details: FocusedCardDetails) {
   return joinParts([
     details.setName,
     details.collectorNumber ? `#${details.collectorNumber}` : undefined,
-    details.rarity ? capitalized(details.rarity) : undefined,
+    details.rarity ? cardRarityLabel(details.rarity) : undefined,
   ])
 }
 
@@ -183,6 +184,8 @@ export function CardFocusDialog({
   onDecrement,
   onSetCommander,
   format = "commander",
+  allowBackground = false,
+  hasUncommonPrinting: knownUncommonPrinting = false,
   onAdd,
   onChangePrinting,
   pricing = "hidden",
@@ -207,7 +210,11 @@ export function CardFocusDialog({
   const catalogProvider =
     systemDefinition(card.game)?.integration.capabilities.cardCatalog.provider === "scryfall"
   const showCycler = pricing !== "hidden" && catalogProvider && visible && card.game !== undefined
-  const { version } = useCatalogSync(card.game ?? "", showCycler)
+  const syncPrintings =
+    (showCycler || (format === "paupercommander" && visible)) &&
+    catalogProvider &&
+    card.game !== undefined
+  const { version } = useCatalogSync(card.game ?? "", syncPrintings)
   const printings = useMemo(() => {
     if (!showCycler || !card.game) return []
     void version
@@ -298,12 +305,29 @@ export function CardFocusDialog({
       }),
     )
   }
+  const magicCards = useMagicCards(format === "paupercommander" ? (card.game ?? "") : "")
   const faces = readCardFaces(details?.faceDetails)
   const face = faces[faceIndex]
   const visibleDetails = face ?? details
   const visibleName = face?.name ?? card.name
   const needsColor = details?.commanderEligibility === "color-choice"
-  const ruleProblem = commanderRuleProblem(details, format, { allowBackground: true })
+  const hasUncommon =
+    format === "paupercommander" &&
+    (knownUncommonPrinting ||
+      (card.game !== undefined
+        ? cardHasUncommonPrinting(
+            card.game,
+            { name: card.name, cardId: card.cardId },
+            details,
+            magicCards,
+          )
+        : details?.rarity === "uncommon" ||
+          details?.pauperCommanderLegality === "restricted" ||
+          details?.hasUncommonPrinting === "true"))
+  const ruleProblem = commanderRuleProblem(details, format, {
+    allowBackground,
+    hasUncommonPrinting: hasUncommon,
+  })
   const commanderProblem =
     ruleProblem === "unverified"
       ? translate("decks:cardFocus.eligibilityUnverified")

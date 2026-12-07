@@ -2,11 +2,18 @@ import { useState } from "react"
 import { AccessibilityInfo, Platform, View } from "react-native"
 import { act, fireEvent, render } from "@testing-library/react-native"
 
+import { parseMagicCards, type MagicCards } from "@/features/decks/localMagicSearch"
 import { catalogDb } from "@/storage/catalogDb"
 import { ThemeProvider } from "@/theme/context"
 import { captureAnalytics } from "@/utils/analytics"
 
 import { CardFocusDialog } from "./CardFocusDialog"
+
+let mockMagicCards: MagicCards | undefined
+jest.mock("@/features/decks/useMagicCards", () => ({
+  useMagicCards: () => mockMagicCards,
+  loadedMagicCards: () => mockMagicCards,
+}))
 
 jest.mock("@/storage/catalogDb", () => ({
   catalogDb: {
@@ -15,9 +22,16 @@ jest.mock("@/storage/catalogDb", () => ({
     getPricesForPrinting: jest.fn(() => []),
   },
 }))
+const mockUseCatalogSync = jest.fn((_game: string, _enabled?: boolean) => ({
+  supported: true,
+  syncing: false,
+  printingsSyncing: false,
+  version: 0,
+}))
 jest.mock("@/features/collection/catalogSync", () => ({
   ...jest.requireActual("@/features/collection/catalogSync"),
   lookupPrintingPrice: jest.fn(() => ({ retailCents: 40, buylistCents: 30 })),
+  useCatalogSync: (game: string, enabled?: boolean) => mockUseCatalogSync(game, enabled),
 }))
 
 const mockAction = jest.fn()
@@ -507,5 +521,143 @@ describe("CardFocusDialog", () => {
     })
     expect(banned.getByTestId("set-commander")).toBeDisabled()
     expect(banned.getByText("This card is not legal in Pauper Commander.")).toBeTruthy()
+  })
+
+  it("only enables Set as commander for a Background when allowBackground is true", () => {
+    const backgroundDetails = {
+      ...details,
+      typeLine: "Legendary Enchantment — Background",
+      rarity: "uncommon",
+      commanderEligibility: "ineligible",
+      commanderLegality: "legal",
+      pauperCommanderLegality: "not_legal",
+    }
+    const blocked = renderDialog({
+      card: { ...card, game: "mtg", name: "Cloakwood Hermit" },
+      format: "commander",
+      details: backgroundDetails,
+      onSetCommander: jest.fn(),
+    })
+    expect(blocked.getByTestId("set-commander")).toBeDisabled()
+    blocked.unmount()
+
+    const allowed = renderDialog({
+      card: { ...card, game: "mtg", name: "Cloakwood Hermit" },
+      format: "commander",
+      allowBackground: true,
+      details: backgroundDetails,
+      onSetCommander: jest.fn(),
+    })
+    expect(allowed.getByTestId("set-commander")).toBeEnabled()
+    allowed.unmount()
+
+    const commonPdhBg = renderDialog({
+      card: { ...card, game: "mtg", name: "Candlekeep Sage" },
+      format: "paupercommander",
+      allowBackground: true,
+      details: { ...backgroundDetails, rarity: "common", pauperCommanderLegality: "legal" },
+      onSetCommander: jest.fn(),
+    })
+    expect(commonPdhBg.getByTestId("set-commander")).toBeDisabled()
+    commonPdhBg.unmount()
+  })
+
+  it("enables Set as commander in Pauper Commander for a common reprint when an uncommon printing exists", () => {
+    jest.mocked(catalogDb.findPrintingsByName).mockReturnValue([
+      {
+        game: "mtg",
+        printingId: "dom-tatyova",
+        cardId: "tatyova-oracle",
+        name: "Tatyova, Benthic Druid",
+        nameNormalized: "tatyova, benthic druid",
+        setCode: "dom",
+        collectorNumber: "206",
+        rarity: "uncommon",
+        finishes: ["nonfoil"],
+      },
+    ])
+    try {
+      const view = renderDialog({
+        card: { ...card, game: "mtg", name: "Tatyova, Benthic Druid" },
+        format: "paupercommander",
+        details: {
+          ...details,
+          typeLine: "Legendary Creature — Merfolk Druid",
+          rarity: "common",
+          commanderEligibility: "eligible",
+          commanderLegality: "legal",
+          pauperCommanderLegality: "legal",
+        },
+        onSetCommander: jest.fn(),
+      })
+      expect(view.getByTestId("set-commander")).toBeEnabled()
+    } finally {
+      jest.mocked(catalogDb.findPrintingsByName).mockReturnValue([])
+    }
+  })
+
+  it("syncs printing-wide catalog evidence in Pauper Commander so a common Abundant Maw can be promoted even when Oracle bulk lists common", () => {
+    mockUseCatalogSync.mockClear()
+    jest.mocked(catalogDb.findPrintingsByCardId).mockReturnValue([])
+    jest.mocked(catalogDb.findPrintingsByName).mockReturnValue([
+      {
+        game: "mtg",
+        printingId: "maw-m3c-common",
+        cardId: "maw-oracle",
+        name: "Abundant Maw",
+        nameNormalized: "abundant maw",
+        setCode: "m3c",
+        collectorNumber: "152",
+        rarity: "common",
+        finishes: ["nonfoil"],
+      },
+      {
+        game: "mtg",
+        printingId: "maw-emn-uncommon",
+        cardId: "maw-oracle",
+        name: "Abundant Maw",
+        nameNormalized: "abundant maw",
+        setCode: "emn",
+        collectorNumber: "1",
+        rarity: "uncommon",
+        finishes: ["nonfoil"],
+      },
+    ])
+    mockMagicCards = parseMagicCards(
+      JSON.stringify({
+        version: "1",
+        cards: [
+          {
+            name: "Abundant Maw",
+            scryfallId: "maw-m3c-common",
+            oracleId: "maw-oracle",
+            rarity: "common",
+            typeLine: "Creature — Eldrazi Leech",
+            commanderEligibility: "ineligible",
+          },
+        ],
+      }),
+    )
+    try {
+      const view = renderDialog({
+        card: { ...card, game: "mtg", cardId: "maw-m3c-common", name: "Abundant Maw" },
+        format: "paupercommander",
+        pricing: "hidden",
+        details: {
+          ...details,
+          typeLine: "Creature — Eldrazi Leech",
+          rarity: "common",
+          commanderEligibility: "ineligible",
+          commanderLegality: "legal",
+          pauperCommanderLegality: "legal",
+        },
+        onSetCommander: jest.fn(),
+      })
+      expect(mockUseCatalogSync).toHaveBeenCalledWith("mtg", true)
+      expect(view.getByTestId("set-commander")).toBeEnabled()
+    } finally {
+      mockMagicCards = undefined
+      jest.mocked(catalogDb.findPrintingsByName).mockReturnValue([])
+    }
   })
 })

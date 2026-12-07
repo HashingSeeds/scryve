@@ -1,5 +1,6 @@
 import {
   addCommander,
+  formsCommanderPair,
   getCommanderWarnings,
   selectCommander,
   type CommanderSelectionDetails,
@@ -424,6 +425,7 @@ describe("Pauper Commander", () => {
         pauperCommanderLegality: "legal",
         colorIdentity: "U",
         typeLine: "Legendary Enchantment — Background",
+        oracleText: "Commander creatures you own have...",
         rarity: "common",
       },
       "Cloakwood Hermit": {
@@ -432,6 +434,7 @@ describe("Pauper Commander", () => {
         pauperCommanderLegality: "not_legal",
         colorIdentity: "G",
         typeLine: "Legendary Enchantment — Background",
+        oracleText: "Commander creatures you own have...",
         rarity: "uncommon",
       },
       "Raised by Giants": {
@@ -464,5 +467,92 @@ describe("Pauper Commander", () => {
     expect(pick("Raised by Giants", "Raised by Giants")).toEqual({
       error: "This card cannot be a commander.",
     })
+
+    expect(
+      formsCommanderPair(
+        { name: "Candlekeep Sage", details: detailsByName["Candlekeep Sage"] },
+        { name: "Abdel Adrian", details: abdel },
+        "paupercommander",
+      ),
+    ).toBe(false)
+    expect(
+      formsCommanderPair(
+        { name: "Abdel Adrian", details: abdel },
+        { name: "Candlekeep Sage", details: detailsByName["Candlekeep Sage"] },
+        "paupercommander",
+      ),
+    ).toBe(false)
+    expect(
+      formsCommanderPair(
+        { name: "Cloakwood Hermit", details: detailsByName["Cloakwood Hermit"] },
+        { name: "Abdel Adrian", details: abdel },
+        "paupercommander",
+      ),
+    ).toBe(true)
+
+    const reverseCommon = selectCommander(
+      [card("Candlekeep Sage", { board: "commander" }), card("Abdel Adrian")],
+      printingKey(card("Abdel Adrian")),
+      (entry) => detailsByName[entry.name],
+      undefined,
+      "paupercommander",
+    )
+    if ("error" in reverseCommon) throw new Error(reverseCommon.error)
+    expect(
+      reverseCommon.cards
+        .filter((entry) => cardSection(entry) === "commander")
+        .map((entry) => entry.name),
+    ).toEqual(["Abdel Adrian"])
+
+    const reverseUncommon = selectCommander(
+      [card("Cloakwood Hermit", { board: "commander" }), card("Abdel Adrian")],
+      printingKey(card("Abdel Adrian")),
+      (entry) => detailsByName[entry.name],
+      undefined,
+      "paupercommander",
+    )
+    if ("error" in reverseUncommon) throw new Error(reverseUncommon.error)
+    expect(
+      reverseUncommon.cards
+        .filter((entry) => cardSection(entry) === "commander")
+        .map((entry) => entry.name),
+    ).toEqual(["Cloakwood Hermit", "Abdel Adrian"])
+  })
+
+  it("accepts a common or rare reprint of an uncommon Pauper Commander when an uncommon printing is known", () => {
+    const tatyovaCommon: CommanderSelectionDetails = {
+      commanderEligibility: "eligible",
+      commanderLegality: "legal",
+      pauperCommanderLegality: "legal",
+      hasUncommonPrinting: true,
+      colorIdentity: "GU",
+      typeLine: "Legendary Creature — Merfolk Druid",
+      rarity: "common",
+    }
+    const tatyovaRestricted: CommanderSelectionDetails = {
+      commanderEligibility: "eligible",
+      commanderLegality: "legal",
+      pauperCommanderLegality: "restricted",
+      colorIdentity: "GU",
+      typeLine: "Legendary Creature — Merfolk Druid",
+      rarity: "common",
+    }
+    for (const details of [tatyovaCommon, tatyovaRestricted]) {
+      const cards = [card("Tatyova, Benthic Druid"), card("Island")]
+      const result = selectCommander(
+        cards,
+        printingKey(cards[0]),
+        (entry) =>
+          entry.name === "Tatyova, Benthic Druid"
+            ? details
+            : { colorIdentity: "U", typeLine: "Basic Land — Island", rarity: "common" },
+        undefined,
+        "paupercommander",
+      )
+      if ("error" in result) throw new Error(result.error)
+      expect(result.cards.find((entry) => cardSection(entry) === "commander")?.name).toBe(
+        "Tatyova, Benthic Druid",
+      )
+    }
   })
 })

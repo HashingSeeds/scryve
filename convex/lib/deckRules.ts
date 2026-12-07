@@ -136,32 +136,155 @@ function commanderIdentity<Card extends RuleCard>(
   })
 }
 
+function pairingAbilitiesFromFacets(facets: CardFacets) {
+  return new Set(
+    (facetValue(facets, "oracleText") ?? facetValue(facets, "keywords") ?? "")
+      .split("\n")
+      .map((line) =>
+        line
+          .replace(/\s*\(.*$/, "")
+          .replace(/\u2019/g, "'")
+          .trim()
+          .toLowerCase(),
+      ),
+  )
+}
+
+function pairingTextKnown(facets: CardFacets | undefined): facets is CardFacets {
+  return (
+    facets !== undefined &&
+    (facetValue(facets, "oracleText") !== undefined || facetValue(facets, "keywords") !== undefined)
+  )
+}
+
+function isUncommonPauperBackground(facets: CardFacets) {
+  const front = (facetValue(facets, "typeLine") ?? "").split(" // ")[0] ?? ""
+  if (!/\bBackground\b/.test(front)) return false
+  const rarity = facetValue(facets, "rarity")
+  const pdh = facetValue(facets, "legality:paupercommander")
+  const hasUncommon = facetValue(facets, "hasUncommonPrinting") === "true"
+  return rarity === "uncommon" || pdh === "restricted" || hasUncommon
+}
+
+function formsPauperPair(
+  first: { name: string; facets: CardFacets },
+  second: { name: string; facets: CardFacets },
+) {
+  if (normalizeCardName(first.name) === normalizeCardName(second.name)) return false
+  const own = pairingAbilitiesFromFacets(first.facets)
+  const other = pairingAbilitiesFromFacets(second.facets)
+  const isDoctor = (facets: CardFacets) =>
+    /\bTime Lord Doctor\b/.test(facetValue(facets, "typeLine") ?? "")
+  const both = (ability: string) => own.has(ability) && other.has(ability)
+  return (
+    both("partner") ||
+    both("friends forever") ||
+    (own.has(`partner with ${second.name.toLowerCase()}`) &&
+      other.has(`partner with ${first.name.toLowerCase()}`)) ||
+    (own.has("choose a background") && isUncommonPauperBackground(second.facets)) ||
+    (other.has("choose a background") && isUncommonPauperBackground(first.facets)) ||
+    (own.has("doctor's companion") && isDoctor(second.facets)) ||
+    (other.has("doctor's companion") && isDoctor(first.facets))
+  )
+}
+
 function pauperCommander<Card extends RuleCard>(
   cards: readonly Card[],
   facetsFor: FacetsFor<Card>,
 ): DeckIssue[] {
-  return namedCounts(cards.filter((card) => sectionOf(card) === "commander")).flatMap(
-    ({ card }) => {
-      const facets = facetsFor(card)
-      if (!facets) return []
-      const pdh = facetValue(facets, "legality:paupercommander")
-      if (pdh === "banned")
-        return [
-          { code: "legality" as const, name: card.name, format: "paupercommander", status: pdh },
-        ]
-      const commander = facetValue(facets, "legality:commander")
-      if (commander && commander !== "legal")
+  const commanders = namedCounts(cards.filter((card) => sectionOf(card) === "commander")).map(
+    ({ card }) => ({ card, facets: facetsFor(card) }),
+  )
+  const issues = commanders.flatMap(({ card, facets }) => {
+    if (!facets) return []
+    const pdh = facetValue(facets, "legality:paupercommander")
+    if (pdh === "banned")
+      return [
+        { code: "legality" as const, name: card.name, format: "paupercommander", status: pdh },
+      ]
+    const commander = facetValue(facets, "legality:commander")
+    if (commander && commander !== "legal")
+      return [
+        {
+          code: "legality" as const,
+          name: card.name,
+          format: "paupercommander",
+          status: commander === "banned" ? "banned" : "not_legal",
+        },
+      ]
+    const typeLine = facetValue(facets, "typeLine")
+    if (!typeLine) return []
+    const front = typeLine.split(" // ")[0] ?? ""
+    const rarity = facetValue(facets, "rarity")
+    const hasUncommonPrinting = facetValue(facets, "hasUncommonPrinting") === "true"
+    const uncommon = rarity === "uncommon" || pdh === "restricted" || hasUncommonPrinting
+    const rarityKnown = rarity !== undefined || pdh === "restricted" || hasUncommonPrinting
+    if (/\bBackground\b/.test(front)) {
+      if (rarityKnown && !uncommon)
         return [
           {
             code: "legality" as const,
             name: card.name,
             format: "paupercommander",
-            status: commander === "banned" ? "banned" : "not_legal",
+            status: "not_legal",
+          },
+        ]
+      const others = commanders.filter((entry) => entry.card !== card)
+      const otherTextUnknown = others.some((entry) => !pairingTextKnown(entry.facets))
+      const pairedWithChooseBackground = others.some(
+        (entry) =>
+          entry.facets && pairingAbilitiesFromFacets(entry.facets).has("choose a background"),
+      )
+      if (!pairedWithChooseBackground && !otherTextUnknown)
+        return [
+          {
+            code: "legality" as const,
+            name: card.name,
+            format: "paupercommander",
+            status: "not_legal",
           },
         ]
       return []
-    },
-  )
+    }
+    const power = facetValue(facets, "power")
+    const validType =
+      /\bCreature\b/.test(front) ||
+      /\bVehicle\b/.test(front) ||
+      (/\bSpacecraft\b/.test(front) && power !== undefined)
+    if (!validType || (rarityKnown && !uncommon))
+      return [
+        {
+          code: "legality" as const,
+          name: card.name,
+          format: "paupercommander",
+          status: "not_legal",
+        },
+      ]
+    return []
+  })
+  if (issues.length === 0 && commanders.length === 2) {
+    const [first, second] = commanders
+    if (
+      pairingTextKnown(first.facets) &&
+      pairingTextKnown(second.facets) &&
+      facetValue(first.facets, "typeLine") &&
+      facetValue(second.facets, "typeLine") &&
+      !formsPauperPair(
+        { name: first.card.name, facets: first.facets },
+        { name: second.card.name, facets: second.facets },
+      )
+    ) {
+      return [
+        {
+          code: "legality" as const,
+          name: second.card.name,
+          format: "paupercommander",
+          status: "not_legal",
+        },
+      ]
+    }
+  }
+  return issues
 }
 
 const DECK_CHECKS = { riftboundIdentity, commanderIdentity, pauperCommander } satisfies Record<

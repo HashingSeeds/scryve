@@ -17,9 +17,10 @@ import { Text } from "@/components/Text"
 import { useSheetPresence } from "@/components/useSheetPresence"
 import type { CloudAccess } from "@/features/auth/CloudScreen"
 import { AddDeckToCollectionSheet } from "@/features/collection/AddDeckToCollectionSheet"
+import { useCatalogSync } from "@/features/collection/catalogSync"
 import { deleteBinderKeepingCards } from "@/features/collection/collectionStore"
 import { loadCardDetails } from "@/features/decks/cardDetailsCache"
-import { getCommanderWarnings } from "@/features/decks/commanderSelection"
+import { choosesBackground, getCommanderWarnings } from "@/features/decks/commanderSelection"
 import { countCardChanges } from "@/features/decks/deckBuild"
 import { cardDetailsKey, cardSection, printingKey } from "@/features/decks/deckCards"
 import { cardCountLabel, deckVersionLabel, versionTitle } from "@/features/decks/deckCopy"
@@ -56,9 +57,11 @@ import {
   type SavedLocalDraft,
 } from "@/features/decks/savedDeckDrafts"
 import { SideboardSwapSheet } from "@/features/decks/SideboardSwapSheet"
+import { cardHasUncommonPrinting } from "@/features/decks/uncommonPrinting"
 import { useCardDetails } from "@/features/decks/useCardDetails"
 import { useChangePrinting } from "@/features/decks/useChangePrinting"
 import { useLocalDeckSyncAction } from "@/features/decks/useLocalDeckSyncAction"
+import { useMagicCards } from "@/features/decks/useMagicCards"
 import { useFinishCurrentGame } from "@/features/game/FinishCurrentGame"
 import { openSetupWithDeck } from "@/features/game/gameSetup"
 import { LocalGameRepository } from "@/features/game/localPersistence"
@@ -220,7 +223,7 @@ export function GuestDeckDetailScreen({
   const currentCommander = building
     ? (draft ?? stored?.deck)?.cards.find((card) => cardSection(card) === "commander")
     : undefined
-  useCardDetails(
+  const { details: currentCommanderDetails } = useCardDetails(
     currentCommander
       ? {
           ...currentCommander,
@@ -234,6 +237,9 @@ export function GuestDeckDetailScreen({
       : undefined,
     true,
   )
+  const pauperCommander = (draft ?? stored?.deck)?.format === "paupercommander"
+  const magicCards = useMagicCards(pauperCommander ? focusedGame : "")
+  useCatalogSync(focusedGame, pauperCommander)
   const [deleteRevision, setDeleteRevision] = useState<typeof revisionRef.current>()
   useEffect(() => {
     if (stored && saved && sameDraft(draftRef.current, baseRef.current)) {
@@ -740,6 +746,11 @@ export function GuestDeckDetailScreen({
           detailsRetryAfterMs={detailsRetryAfterMs}
           onRetryDetails={retryDetails}
           format={rules.format}
+          allowBackground={choosesBackground(currentCommanderDetails)}
+          hasUncommonPrinting={
+            rules.format === "paupercommander" &&
+            cardHasUncommonPrinting(game, focusedCard, details, magicCards)
+          }
           visible={focus.visible}
           onClose={() => setFocusedKey(undefined)}
           onDismissed={() => {

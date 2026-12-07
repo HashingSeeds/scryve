@@ -172,6 +172,13 @@ export function modeProductName({ id, product }: { id: string; product: string }
     : product
 }
 
+export function cardRarityLabel(rarity: string): string {
+  const normalized = rarity.toLowerCase()
+  return hasOwnKey(systems.cardRarity, normalized)
+    ? translate(`systems:cardRarity.${normalized}`)
+    : rarity.charAt(0).toUpperCase() + rarity.slice(1)
+}
+
 export function cardFilterOptionLabel(game: string, filterId: string, option: string): string {
   if (filterId === "format") return formatName(game, option)
   if (filterId === "rarity")
