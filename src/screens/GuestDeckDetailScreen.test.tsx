@@ -11,6 +11,7 @@ import { ThemeProvider } from "@/theme/context"
 import { clear as clearStorage } from "@/utils/storage"
 
 import { GuestDeckDetailScreen } from "./GuestDeckDetailScreen"
+import { deckStatsSummary } from "../../test/fixtures/deckStats"
 
 const mockStatsQuery = jest.fn((..._args: unknown[]) => ({
   all: {
@@ -23,6 +24,7 @@ const mockStatsQuery = jest.fn((..._args: unknown[]) => ({
   fingerprints: [],
 }))
 const mockGamesQuery = jest.fn((..._args: unknown[]) => ({ page: [] as unknown[] }))
+const mockSummaryQuery = jest.fn((..._args: unknown[]) => deckStatsSummary)
 const mockSearchCards = jest.fn()
 const mockConvex = { action: mockSearchCards }
 const mockConnectionState = { isWebSocketConnected: true }
@@ -30,12 +32,17 @@ jest.mock("@/features/library/LibraryTabs", () => ({ LibraryTabs: () => null }))
 jest.mock("@legendapp/list/react-native", () => require("../../test/support/legendListAsFlatList"))
 jest.mock("convex/react", () => ({
   useConvex: () => mockConvex,
+  usePaginatedQuery: () => ({ results: [], status: "Exhausted", loadMore: jest.fn() }),
   useQuery: (...args: unknown[]) =>
-    JSON.stringify(args[1]) === "{}"
-      ? { used: 1, limit: 2 }
-      : JSON.stringify(args[1]).includes("paginationOpts")
-        ? mockGamesQuery(...args)
-        : mockStatsQuery(...args),
+    require("convex/server").getFunctionName(args[0]) === "deckStats:summary"
+      ? args[1] === "skip"
+        ? undefined
+        : mockSummaryQuery(...args)
+      : JSON.stringify(args[1]) === "{}"
+        ? { used: 1, limit: 2 }
+        : JSON.stringify(args[1]).includes("paginationOpts")
+          ? mockGamesQuery(...args)
+          : mockStatsQuery(...args),
   useConvexConnectionState: () => mockConnectionState,
   useAction: () => mockSearchCards,
 }))
@@ -142,6 +149,7 @@ beforeEach(() => {
   clearStorage()
   clearCardDetails()
   mockStatsQuery.mockClear()
+  mockSummaryQuery.mockClear()
   mockSearchCards.mockReset()
   mockConnectionState.isWebSocketConnected = true
   mockCurrent = mockStored
@@ -509,7 +517,7 @@ test("Play opens setup for a signed-out player without asking them to sign in", 
   })
 })
 
-test("renders signed-in local deck stats by key as one record", () => {
+test("shows signed-in local deck stats in the Stats tab, keyed like its Play totals", () => {
   mockCurrent = { ...mockStored, deckKey: "stable-deck-key" }
   const view = render(
     <ThemeProvider initialContext="dark">
@@ -528,16 +536,35 @@ test("renders signed-in local deck stats by key as one record", () => {
   )
   expect(mockStatsQuery).toHaveBeenCalledWith(expect.anything(), { deckKey: "stable-deck-key" })
   expect(view.getByTestId("deck-play-record")).toHaveTextContent("4-2")
-  fireEvent.press(view.getByTestId("open-deck-stats"))
-  expect(mockStatsPush).toHaveBeenCalledWith({
-    pathname: "/connected/decks/stats",
-    params: {
-      deckKey: "stable-deck-key",
-      deckName: "Offline Commander",
-      game: "mtg",
-      format: "commander",
-    },
-  })
+  expect(view.queryByTestId("open-deck-stats")).toBeNull()
+  expect(mockSummaryQuery).not.toHaveBeenCalled()
+
+  fireEvent.press(view.getByTestId("deck-mode-stats"))
+  expect(mockSummaryQuery).toHaveBeenCalledWith(expect.anything(), { deckKey: "stable-deck-key" })
+  expect(view.getByTestId("stats-headline")).toHaveTextContent("60%")
+})
+
+test("a signed-out guest deck's Stats tab asks to sign in and reads nothing", () => {
+  mockCurrent = { ...mockStored, deckKey: "stable-deck-key" }
+  const view = render(
+    <ThemeProvider initialContext="dark">
+      <GuestDeckDetailScreen
+        localId={mockStored.localId}
+        onBack={jest.fn()}
+        access={{ ready: false, loading: false, signedIn: false, request: jest.fn() }}
+      />
+    </ThemeProvider>,
+  )
+  fireEvent.press(view.getByTestId("deck-mode-stats"))
+  expect(view.getByText("Sign in to see deck stats")).toBeTruthy()
+  expect(mockSummaryQuery).not.toHaveBeenCalled()
+})
+
+test("a guest deck without a configured account says local play remains in Stats", () => {
+  const view = renderScreen()
+  fireEvent.press(view.getByTestId("deck-mode-stats"))
+  expect(view.getByText("Local play remains available.")).toBeTruthy()
+  expect(mockSummaryQuery).not.toHaveBeenCalled()
 })
 
 test("does not query account stats while signed out", () => {

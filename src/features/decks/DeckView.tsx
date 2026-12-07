@@ -12,6 +12,7 @@ import { Tabs } from "@/components/Tabs"
 import { Text } from "@/components/Text"
 import { TextAction } from "@/components/TextAction"
 import { TextField } from "@/components/TextField"
+import type { CloudAccess } from "@/features/auth/CloudScreen"
 import { BuiltDeckSwitch } from "@/features/collection/BuiltDeck"
 import { resolveDeckCardRowMeta } from "@/features/collection/cardRowMeta"
 import { useCatalogSync } from "@/features/collection/catalogSync"
@@ -25,6 +26,7 @@ import {
 } from "@/features/collection/storeCheckout"
 import { StoreCheckoutSheet } from "@/features/collection/StoreCheckoutSheet"
 import { formatName, gameName, localizedDeckSections } from "@/features/game/playSystems"
+import { DeckStats } from "@/features/stats/DeckStats"
 import { prereleaseBuild } from "@/features/updates/appUpdate"
 import { formatCurrency, joinParts } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
@@ -45,11 +47,12 @@ import { DeckIssues, useDeckIssues } from "./DeckIssues"
 import { useHostDeckSearch, type DeckSearchHost } from "./deckSearchHost"
 import { identitySection, tracksResults } from "../../../convex/lib/systems"
 
-export type DeckMode = "play" | "build"
+export type DeckMode = "play" | "build" | "stats"
 
 export const DECK_MODES = [
   { mode: "play", tx: "decks:deckView.play" },
   { mode: "build", tx: "decks:deckView.build" },
+  { mode: "stats", tx: "decks:deckView.stats" },
 ] as const
 
 /** why: the loading screen draws this same bar; a second hand-built copy made the tabs jump when the deck arrived. */
@@ -57,15 +60,20 @@ export function DeckModeTabs({
   mode,
   onModeChange,
   disabled,
+  game,
 }: {
   mode: DeckMode
   onModeChange?: (mode: DeckMode) => void
   disabled?: boolean
+  game?: string
 }) {
+  const modes = tracksResults(game)
+    ? DECK_MODES
+    : DECK_MODES.filter((option) => option.mode !== "stats")
   return (
     <Tabs
       testID="deck-mode"
-      tabs={DECK_MODES.map((option) => ({ id: option.mode, label: translate(option.tx) }))}
+      tabs={modes.map((option) => ({ id: option.mode, label: translate(option.tx) }))}
       selectedId={mode}
       disabled={disabled}
       onSelect={(next) => onModeChange?.(next)}
@@ -88,6 +96,7 @@ export function DeckView({
   changes,
   busy,
   guest,
+  access,
   cardsUnavailable,
   cardsLoading,
   cardsCached,
@@ -128,6 +137,7 @@ export function DeckView({
   changes: number
   busy?: boolean
   guest?: boolean
+  access?: CloudAccess
   cardsUnavailable?: boolean
   cardsLoading?: boolean
   cardsCached?: boolean
@@ -286,6 +296,61 @@ export function DeckView({
     <Text style={themed($notes)} text={addUnavailable} />
   ) : null
   const rowsDisabled = busy || cardsUnavailable || cardsCached || editingDisabled
+  const modeHeader = (
+    <>
+      <View style={themed($title)}>
+        <Text text={name} preset="heading" size="xl" />
+        <Text
+          size="xs"
+          tone="dim"
+          text={joinParts([
+            gameName(game),
+            formatName(game, format),
+            cardsUnavailable
+              ? undefined
+              : sideCount
+                ? translate("decks:deckView.cardCountWithSide", {
+                    main: mainCount,
+                    side: sideCount,
+                  })
+                : cardCountLabel(mainCount),
+          ])}
+        />
+        {building && version ? (
+          <View style={$row}>
+            <TextAction
+              testID="deck-version-button"
+              text={version.label}
+              disabled={changes > 0 || busy || !onVersions}
+              onPress={onVersions}
+            />
+            {version.latest ? null : (
+              <Text
+                size="sm"
+                weight="medium"
+                tone="dim"
+                style={themed($notLatest)}
+                tx="decks:deckView.notLatest"
+              />
+            )}
+          </View>
+        ) : null}
+      </View>
+      {deckKey && prereleaseBuild() ? (
+        <BuiltDeckSwitch
+          deck={{ deckKey, name, game }}
+          cards={savedCards}
+          disabled={busy || cardsUnavailable}
+          onAddToCollection={
+            onAddToCollection && savedCards.length > 0
+              ? () => onAddToCollection("saved")
+              : undefined
+          }
+        />
+      ) : null}
+      <DeckModeTabs mode={mode} onModeChange={onModeChange} game={game} />
+    </>
+  )
   return (
     <>
       <Header
@@ -302,197 +367,160 @@ export function DeckView({
           />
         }
       />
-      <SectionList
-        {...NATIVE_LIST_PROPS}
-        style={$flex}
-        contentContainerStyle={themed($content)}
-        sections={sections}
-        keyExtractor={(card, index) => `${printingKey(card)}:${index}`}
-        stickySectionHeadersEnabled={false}
-        estimatedItemSize={DECK_ROW_HEIGHT}
-        extraData={rowMeta}
-        recycleItems
-        ListHeaderComponent={
-          <>
-            <View style={themed($title)}>
-              <Text text={name} preset="heading" size="xl" />
-              <Text
-                size="xs"
-                tone="dim"
-                text={joinParts([
-                  gameName(game),
-                  formatName(game, format),
-                  cardsUnavailable
-                    ? undefined
-                    : sideCount
-                      ? translate("decks:deckView.cardCountWithSide", {
-                          main: mainCount,
-                          side: sideCount,
-                        })
-                      : cardCountLabel(mainCount),
-                ])}
-              />
-              {building && version ? (
-                <View style={$row}>
-                  <TextAction
-                    testID="deck-version-button"
-                    text={version.label}
-                    disabled={changes > 0 || busy || !onVersions}
-                    onPress={onVersions}
-                  />
-                  {version.latest ? null : (
+      {mode === "stats" ? (
+        <View style={$statsColumn}>
+          <DeckStats
+            access={access}
+            deckKey={deckKey ?? ""}
+            deckName={name}
+            game={game}
+            format={format}
+            header={modeHeader}
+          />
+        </View>
+      ) : (
+        <SectionList
+          {...NATIVE_LIST_PROPS}
+          style={$flex}
+          contentContainerStyle={themed($content)}
+          sections={sections}
+          keyExtractor={(card, index) => `${printingKey(card)}:${index}`}
+          stickySectionHeadersEnabled={false}
+          estimatedItemSize={DECK_ROW_HEIGHT}
+          extraData={rowMeta}
+          recycleItems
+          ListHeaderComponent={
+            <>
+              {modeHeader}
+              {building ? (
+                <DeckBuildTools
+                  analysis={cardsUnavailable || cards.length === 0 ? undefined : analysis?.analysis}
+                  findDisabled={busy || !addsCards}
+                  onFind={() => router.push({ pathname: "/cards", params: { deckId, game } })}
+                  onAnalysis={() => setAnalysisOpen(true)}
+                />
+              ) : (
+                play
+              )}
+              {cardsMessage}
+              {ownership ? (
+                <View testID="deck-ownership-bar" style={themed($ownershipCard)}>
+                  <View style={themed($ownershipSummary)}>
                     <Text
-                      size="sm"
+                      size="xs"
                       weight="medium"
-                      tone="dim"
-                      style={themed($notLatest)}
-                      tx="decks:deckView.notLatest"
+                      text={translate("decks:collection.ownershipSummary", {
+                        owned: ownership.ownedCards,
+                        total: ownership.totalCards,
+                      })}
                     />
-                  )}
+                    <Text
+                      size="xs"
+                      tone="dim"
+                      text={
+                        ownership.missingCards === 0
+                          ? translate("decks:collection.ownershipComplete")
+                          : translate("decks:collection.ownershipMissing", {
+                              missing: ownership.missingCards,
+                              cost: formatCurrency(missingCents, "USD"),
+                            })
+                      }
+                    />
+                  </View>
+                  {(ownership.missingCards > 0 || (buyMissingCount > 0 && catalogReady)) &&
+                  (onAddToCollection || catalogReady) ? (
+                    <View style={themed($ownershipActions)}>
+                      {ownership.missingCards > 0 && onAddToCollection ? (
+                        <Button
+                          testID="deck-add-to-collection"
+                          tx="decks:collection.addToCollection"
+                          style={$ownershipAction}
+                          onPress={() => onAddToCollection("shown")}
+                        />
+                      ) : null}
+                      {buyMissingCount > 0 && catalogReady ? (
+                        <Button
+                          testID="deck-buy-missing"
+                          tx="decks:collection.buyMissing"
+                          style={$ownershipAction}
+                          onPress={() => setCheckoutOpen(true)}
+                        />
+                      ) : null}
+                    </View>
+                  ) : null}
                 </View>
               ) : null}
-            </View>
-            {deckKey && prereleaseBuild() ? (
-              <BuiltDeckSwitch
-                deck={{ deckKey, name, game }}
-                cards={savedCards}
-                disabled={busy || cardsUnavailable}
-                onAddToCollection={
-                  onAddToCollection && savedCards.length > 0
-                    ? () => onAddToCollection("saved")
+              {building && !cardsUnavailable && shownCards.length > 0 ? (
+                <DeckIssues
+                  game={game}
+                  issues={issues}
+                  sectionLabel={(id) => sectionLabel(id) ?? id}
+                />
+              ) : null}
+            </>
+          }
+          renderSectionHeader={({ section }) => (
+            <DeckCardSectionHeader
+              label={section.label}
+              quantity={section.quantity}
+              onChooseCommander={
+                building && section.board === "commander" ? chooseCommander : undefined
+              }
+              disabled={busy || editingDisabled}
+            />
+          )}
+          renderItem={({ item }) => {
+            const to = building && onMove ? moveTarget({ game, format }, item) : undefined
+            const meta = rowMeta?.get(item)
+            return (
+              <DeckCardRow
+                card={item}
+                game={game}
+                format={format}
+                editing={building}
+                subtitle={building ? analysis?.detailsFor(item)?.typeLine : undefined}
+                priceCents={meta?.priceCents}
+                owned={meta?.owned}
+                needed={meta?.needed}
+                disabled={rowsDisabled}
+                onFocus={onFocus}
+                onIncrement={onIncrement}
+                onDecrement={onDecrement}
+                move={
+                  to && onMove
+                    ? {
+                        label: translate("decks:cardRow.move", {
+                          card: item.name,
+                          section: sectionLabel(to) ?? to,
+                        }),
+                        onPress: () => onMove(item),
+                      }
                     : undefined
                 }
               />
-            ) : null}
-            <DeckModeTabs mode={mode} onModeChange={onModeChange} />
-            {building ? (
-              <DeckBuildTools
-                analysis={cardsUnavailable || cards.length === 0 ? undefined : analysis?.analysis}
-                findDisabled={busy || !addsCards}
-                onFind={() => router.push({ pathname: "/cards", params: { deckId, game } })}
-                onAnalysis={() => setAnalysisOpen(true)}
-              />
-            ) : (
-              play
-            )}
-            {cardsMessage}
-            {ownership ? (
-              <View testID="deck-ownership-bar" style={themed($ownershipCard)}>
-                <View style={themed($ownershipSummary)}>
-                  <Text
-                    size="xs"
-                    weight="medium"
-                    text={translate("decks:collection.ownershipSummary", {
-                      owned: ownership.ownedCards,
-                      total: ownership.totalCards,
-                    })}
-                  />
-                  <Text
-                    size="xs"
-                    tone="dim"
-                    text={
-                      ownership.missingCards === 0
-                        ? translate("decks:collection.ownershipComplete")
-                        : translate("decks:collection.ownershipMissing", {
-                            missing: ownership.missingCards,
-                            cost: formatCurrency(missingCents, "USD"),
-                          })
-                    }
-                  />
-                </View>
-                {(ownership.missingCards > 0 || (buyMissingCount > 0 && catalogReady)) &&
-                (onAddToCollection || catalogReady) ? (
-                  <View style={themed($ownershipActions)}>
-                    {ownership.missingCards > 0 && onAddToCollection ? (
-                      <Button
-                        testID="deck-add-to-collection"
-                        tx="decks:collection.addToCollection"
-                        style={$ownershipAction}
-                        onPress={() => onAddToCollection("shown")}
-                      />
-                    ) : null}
-                    {buyMissingCount > 0 && catalogReady ? (
-                      <Button
-                        testID="deck-buy-missing"
-                        tx="decks:collection.buyMissing"
-                        style={$ownershipAction}
-                        onPress={() => setCheckoutOpen(true)}
-                      />
-                    ) : null}
-                  </View>
-                ) : null}
+            )
+          }}
+          ListFooterComponent={
+            building ? (
+              <View style={themed($notes)}>
+                <TextField
+                  testID="deck-note-input"
+                  labelTx="decks:build.notes"
+                  optional
+                  accessibilityLabel={translate("decks:deckView.notesLabel")}
+                  value={note}
+                  onChangeText={onNoteChange}
+                  placeholderTx="decks:deckView.notePlaceholder"
+                  editable={!busy && !editingDisabled}
+                  multiline
+                  maxLength={1000}
+                  style={$noteInput}
+                />
               </View>
-            ) : null}
-            {building && !cardsUnavailable && shownCards.length > 0 ? (
-              <DeckIssues
-                game={game}
-                issues={issues}
-                sectionLabel={(id) => sectionLabel(id) ?? id}
-              />
-            ) : null}
-          </>
-        }
-        renderSectionHeader={({ section }) => (
-          <DeckCardSectionHeader
-            label={section.label}
-            quantity={section.quantity}
-            onChooseCommander={
-              building && section.board === "commander" ? chooseCommander : undefined
-            }
-            disabled={busy || editingDisabled}
-          />
-        )}
-        renderItem={({ item }) => {
-          const to = building && onMove ? moveTarget({ game, format }, item) : undefined
-          const meta = rowMeta?.get(item)
-          return (
-            <DeckCardRow
-              card={item}
-              game={game}
-              format={format}
-              editing={building}
-              subtitle={building ? analysis?.detailsFor(item)?.typeLine : undefined}
-              priceCents={meta?.priceCents}
-              owned={meta?.owned}
-              needed={meta?.needed}
-              disabled={rowsDisabled}
-              onFocus={onFocus}
-              onIncrement={onIncrement}
-              onDecrement={onDecrement}
-              move={
-                to && onMove
-                  ? {
-                      label: translate("decks:cardRow.move", {
-                        card: item.name,
-                        section: sectionLabel(to) ?? to,
-                      }),
-                      onPress: () => onMove(item),
-                    }
-                  : undefined
-              }
-            />
-          )
-        }}
-        ListFooterComponent={
-          building ? (
-            <View style={themed($notes)}>
-              <TextField
-                testID="deck-note-input"
-                labelTx="decks:build.notes"
-                optional
-                accessibilityLabel={translate("decks:deckView.notesLabel")}
-                value={note}
-                onChangeText={onNoteChange}
-                placeholderTx="decks:deckView.notePlaceholder"
-                editable={!busy && !editingDisabled}
-                multiline
-                maxLength={1000}
-                style={$noteInput}
-              />
-            </View>
-          ) : null
-        }
-      />
+            ) : null
+          }
+        />
+      )}
       <BottomActionBar style={themed($bar)}>
         {error}
         {building
@@ -635,6 +663,7 @@ const NATIVE_LIST_PROPS = Platform.select({
   native: { keyboardShouldPersistTaps: "handled" } as const,
 })
 const $flex: ViewStyle = { flex: 1 }
+const $statsColumn: ViewStyle = { flex: 1, width: "100%", maxWidth: 720, alignSelf: "center" }
 const $stretch: ViewStyle = { alignItems: "stretch" }
 const $row: ViewStyle = { flexDirection: "row", alignItems: "center" }
 const $touch: ViewStyle = {

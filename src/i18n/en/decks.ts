@@ -68,7 +68,6 @@ const decks = {
     comparePro: "Compare lists with Scryve Pro.",
     unavailable: "Stats unavailable.",
     signIn: "Sign in to see deck stats",
-    viewStats: "View deck stats",
     onDeviceLabel: "{{name}}, on this device",
     limited: "Breakdowns cover the latest {{count}} results.",
     compareList: "List",
@@ -1004,6 +1003,8 @@ const decks = {
     // The deck screen's two views: using the deck at the table, and changing its list.
     play: "Play",
     build: "Build",
+    // The deck's results and match-ups, as a tab beside Play and Build.
+    stats: "Stats",
     notesLabel: "Deck notes",
     notePlaceholder: "Add a note",
     cardsLoading: "Loading cards…",

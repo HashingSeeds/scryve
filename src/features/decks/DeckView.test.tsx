@@ -1,4 +1,4 @@
-import type { ComponentProps } from "react"
+import type { ComponentProps, ReactNode } from "react"
 import { act, fireEvent, render } from "@testing-library/react-native"
 
 import { Text } from "@/components/Text"
@@ -22,6 +22,18 @@ jest.mock("./CardSearchScreen", () => ({
   CardSearchScreen: ({ initialSection }: { initialSection?: string }) => {
     const { Text: MockText } = jest.requireActual<typeof import("react-native")>("react-native")
     return <MockText testID="card-search">{initialSection ?? "cards"}</MockText>
+  },
+}))
+
+jest.mock("@/features/stats/DeckStats", () => ({
+  DeckStats: ({ deckKey, header }: { deckKey: string; header?: ReactNode }) => {
+    const { Text: MockText } = jest.requireActual<typeof import("react-native")>("react-native")
+    return (
+      <>
+        {header}
+        <MockText testID="deck-stats-body">{deckKey}</MockText>
+      </>
+    )
   },
 }))
 
@@ -108,6 +120,47 @@ it("shows the Play body and no card list in Play", () => {
   expect(view.queryByLabelText("2× Island")).toBeNull()
   expect(view.queryByLabelText("1× Forest")).toBeNull()
   expect(view.queryByTestId("deck-note-input")).toBeNull()
+})
+
+describe("Stats tab", () => {
+  it("sits beside Play and Build and shows the deck's stats in place of its list", () => {
+    const onModeChange = jest.fn()
+    const view = renderDeckView({
+      mode: "stats",
+      deckKey: "deck-key",
+      onModeChange,
+      cards: [forest],
+      savedCards: [island],
+      onStartGame: jest.fn(),
+    })
+
+    expect(view.getByTestId("deck-mode-stats").props.accessibilityState).toMatchObject({
+      selected: true,
+    })
+    expect(view.getByTestId("deck-stats-body")).toHaveTextContent("deck-key")
+    expect(view.getByText("Magic · Commander · 2 cards")).toBeTruthy()
+    expect(view.queryByLabelText("2× Island")).toBeNull()
+    expect(view.getByText("Start a game")).toBeTruthy()
+
+    fireEvent.press(view.getByTestId("deck-mode-build"))
+    expect(onModeChange).toHaveBeenCalledWith("build")
+  })
+
+  it("is absent for a game that keeps no results", () => {
+    const view = renderDeckView({ mode: "play", game: "riftbound", format: "constructed" })
+
+    expect(view.getByTestId("deck-mode-build")).toBeTruthy()
+    expect(view.queryByTestId("deck-mode-stats")).toBeNull()
+  })
+
+  it("does not mount Stats in Play or Build", () => {
+    expect(
+      renderDeckView({ mode: "play", deckKey: "deck-key" }).queryByTestId("deck-stats-body"),
+    ).toBeNull()
+    expect(
+      renderDeckView({ mode: "build", deckKey: "deck-key" }).queryByTestId("deck-stats-body"),
+    ).toBeNull()
+  })
 })
 
 describe("Play bar", () => {
