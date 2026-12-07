@@ -20,9 +20,9 @@ import {
   loadNewestResumeGame,
 } from "@/features/connected/persistence"
 import { useConnectedGame } from "@/features/connected/useConnectedGame"
-import { useConnectedPregame } from "@/features/connected/useConnectedPregame"
 import * as seatCommander from "@/features/decks/seatCommander"
 import { localGameRepository } from "@/features/game/localPersistence"
+import { useConnectedPregame } from "@/features/game/usePregame"
 
 import { ConnectedBoardScreen, ConnectedBoardWithRuntime } from "./ConnectedBoardScreen"
 import {

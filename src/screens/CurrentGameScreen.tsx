@@ -19,15 +19,7 @@ import { useSeatCommanders } from "@/features/decks/seatCommander"
 import { SideboardSwapSheet } from "@/features/decks/SideboardSwapSheet"
 import { RatingAskSheet } from "@/features/feedback/RatingAsk"
 import type { CommanderChange } from "@/features/game/commanderWho"
-import {
-  CLAIM_CHIP,
-  MULLIGAN_RULE,
-  mulliganStep,
-  type DiceSeatChip,
-  type DiceSeatView,
-  type MulliganAction,
-  type TurnChipState,
-} from "@/features/game/dice"
+import { CLAIM_CHIP, type DiceSeatChip, type TurnChipState } from "@/features/game/dice"
 import {
   canContinueMatch,
   incomingCommanderDamage,
@@ -38,7 +30,7 @@ import {
   matchScoreAfter,
 } from "@/features/game/domain"
 import { useFinishCurrentGame } from "@/features/game/FinishCurrentGame"
-import { firstPlayerFlips, useFirstPlayerMode } from "@/features/game/FirstPlayerChoice"
+import { useFirstPlayerMode } from "@/features/game/FirstPlayerChoice"
 import { GameBoard, useBoardChrome } from "@/features/game/GameBoard"
 import type { BoardSize } from "@/features/game/GameBoardStage"
 import { GameLogDialog } from "@/features/game/GameLogDialog"
@@ -76,6 +68,7 @@ import type {
 } from "@/features/game/types"
 import { useLocalGame } from "@/features/game/useLocalGame"
 import { usePhoneHint } from "@/features/game/usePhoneHint"
+import { usePregame } from "@/features/game/usePregame"
 import { useSeatDecks } from "@/features/game/useSeatDecks"
 import { modeChipBeside } from "@/features/modes/modeChipBeside"
 import { modeLogRow } from "@/features/modes/modeLogRow"
@@ -91,7 +84,6 @@ import type { GameEndSource } from "@/utils/analytics"
 import { FinishedGameSheet, type FinishedGameAction } from "./FinishedGameSheet"
 import { GameSettings } from "./GameSettingsSheet"
 import { localSummaryModel, type GameSummaryModel } from "./gameSummary"
-import { maxMulligans, mulliganHandSize } from "../../convex/lib/mulligans"
 import { outReason, standingWinners } from "../../convex/lib/outReason"
 import { attachesDecks, type SystemId } from "../../convex/lib/systems"
 import { nextTurnSeat, sharesTurn, turnLead } from "../../convex/lib/turns"
@@ -183,12 +175,6 @@ export function CurrentGameScreen({
   const [chessMinutes] = useChessMinutes(turnsStore)
   const chessAppliedTo = useRef<string>(undefined)
   const [turnOpen, setTurnOpen] = useState(false)
-  const [mulliganDraft, setMulliganDraft] = useState<{
-    taken: number
-    help: boolean
-    skipped: boolean
-  }>()
-  const [mulliganHand, setMulliganHand] = useState<string>()
   const [passUndo, setPassUndo] = useState<{ operationId: string; passerId: string }>()
   const [logOpen, setLogOpen] = useState(false)
   const [goingBack, setGoingBack] = useState<{ place: number; changes: number }>()
@@ -382,7 +368,7 @@ export function CurrentGameScreen({
   const [firstPlayerMode] = useFirstPlayerMode(turnsStore, system)
   const loserSeat = runtime.game.firstChooserSeat
   const loser = loserSeat === undefined ? undefined : runtime.game.players[loserSeat]
-  const { ask: diceAsk, die, flip: diceFlip, rollOff: diceRollOff } = dice
+  const { ask: diceAsk, flip: diceFlip, rollOff: diceRollOff } = dice
   const playerCount = runtime.game.players.length
   const { events } = runtime.game
   const lifeLog = useMemo(
@@ -400,12 +386,6 @@ export function CurrentGameScreen({
   useEffect(() => {
     if (firstPlayerOff) diceGameStarted()
   }, [diceGameStarted, firstPlayerOff])
-  const firstPlayerOffer: DiceSeatView | undefined =
-    !firstPlayerOpen || loser
-      ? undefined
-      : firstPlayerMode === "pick"
-        ? { kind: "pickOffer" }
-        : { kind: "rollOffer", tool: firstPlayerFlips(system, playerCount) ? "coin" : die }
   const turn = runtime.game.turn
   const active = runtime.game.status === "active"
   const turnsOn = turnsEnabled && active
@@ -495,63 +475,43 @@ export function CurrentGameScreen({
     return { slot: slot === undefined || slot < 0 ? index : slot }
   }
 
-  const handSize = mulliganHandSize(system)
   const { account } = runtime.game
-  // why: another game, seat or deck is a new hand, so a skipped or half-counted mulligan never carries over, even when the deck swaps back.
-  const hand = [
-    runtime.game.id,
-    account?.mePlayerId,
-    account?.deckVersionId ?? account?.deckKey,
-  ].join(" ")
-  if (hand !== mulliganHand) {
-    setMulliganHand(hand)
-    setMulliganDraft(undefined)
-  }
-  const mulligan =
-    hand === mulliganHand && mulliganDraft
-      ? mulliganDraft
-      : { taken: 0, help: false, skipped: false }
-  const mulliganSeat =
-    !finished &&
-    handSize !== undefined &&
-    account?.freeMulligans &&
-    account.mulligans === undefined &&
-    !teams &&
-    !playBegun &&
-    !mulligan.skipped
-      ? account.mePlayerId
-      : undefined
-  const mulliganView: DiceSeatView | undefined =
-    mulliganSeat && handSize !== undefined && account?.freeMulligans
-      ? mulliganStep(mulligan.taken, account.freeMulligans, handSize, mulligan.help)
-      : undefined
-  const claiming = turnsOn && !turn && !firstPlayerOffer
+  const pregame = usePregame({
+    gameId: runtime.game.id,
+    system,
+    playerCount,
+    offerMode: firstPlayerOpen && !loser ? firstPlayerMode : undefined,
+    rollFirst: (tool) => {
+      markFirstPlayerUsed()
+      if (tool === "coin") diceFlip()
+      else diceRollOff()
+    },
+    pickFirst: (player) => {
+      markFirstPlayerUsed()
+      if (turnsOn && !turn) setTurn(player.id, player.id)
+      dice.grid.onPressChip(player, CLAIM_CHIP)
+    },
+    hand:
+      account?.mePlayerId && account.freeMulligans
+        ? {
+            playerId: account.mePlayerId,
+            deck: account.deckVersionId ?? account.deckKey,
+            free: account.freeMulligans,
+            keep: runtime.keepHand,
+          }
+        : undefined,
+    mulligansOpen: !finished && !teams && !playBegun && account?.mulligans === undefined,
+    onRules,
+  })
+  const claiming = turnsOn && !turn && !pregame.pressOffer
   const seatGrid = {
     ...dice.grid,
     bag: bagWithPlane(dice.grid.bag, boardModes),
-    seatFor: (player: GamePlayer) =>
-      dice.grid.seatFor(player) ??
-      firstPlayerOffer ??
-      (player.id === mulliganSeat ? mulliganView : undefined),
-    onMulligan: (action: MulliganAction) => {
-      if (action === "keep") return runtime.keepHand(mulligan.taken)
-      if (action === "rule") return system && onRules?.(system, MULLIGAN_RULE)
-      setMulliganDraft({
-        ...mulligan,
-        ...(action === "mulligan" && handSize !== undefined && account?.freeMulligans
-          ? { taken: Math.min(maxMulligans(account.freeMulligans, handSize), mulligan.taken + 1) }
-          : {}),
-        ...(action === "skip" ? { skipped: true } : {}),
-        ...(action === "help" || action === "close" ? { help: action === "help" } : {}),
-      })
-    },
+    seatFor: (player: GamePlayer) => dice.grid.seatFor(player) ?? pregame.seatFor(player.id),
+    onMulligan: pregame.mulligan,
     onPressSeat: (player: GamePlayer) => {
-      if (!firstPlayerOffer || dice.grid.seatFor(player)) return dice.grid.onPressSeat(player)
-      markFirstPlayerUsed()
-      if (firstPlayerOffer.kind === "rollOffer")
-        return firstPlayerOffer.tool === "coin" ? diceFlip() : diceRollOff()
-      if (turnsOn && !turn) setTurn(player.id, player.id)
-      dice.grid.onPressChip(player, CLAIM_CHIP)
+      if (!pregame.pressOffer || dice.grid.seatFor(player)) return dice.grid.onPressSeat(player)
+      pregame.pressOffer(player)
     },
     onChoose: (player: GamePlayer, order: "first" | "second") => {
       markFirstPlayerUsed()
