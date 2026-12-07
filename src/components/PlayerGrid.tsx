@@ -27,6 +27,7 @@ import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
 import { radius } from "@/theme/radius"
 import type { ThemedStyle } from "@/theme/types"
+import { accessibleForeground } from "@/utils/colorContrast"
 import { useStableCallbacks } from "@/utils/useStableCallbacks"
 import { useTopEdgeBand } from "@/utils/useTopEdgeBand"
 
@@ -481,6 +482,7 @@ export function PlayerGrid({
       elsewhere: !!label && label.from !== attacker.id,
       idle: !asking && !armed,
       singleCommander: !!commanderDamage.singleCommander || !!teams,
+      window: commanderWho.window,
       onPress: stable(`who:${attacker.id}`, (commander: CommanderSlot) =>
         commanderWho.dispatch({
           type: "mark",
@@ -496,6 +498,10 @@ export function PlayerGrid({
   const thrower = flightAttacker ? players.findIndex(({ id }) => id === flightAttacker.from) : -1
   const teamColor = (index: number) =>
     players[teamIndexes.find((team) => team.includes(index))?.[0] ?? index].color
+  // why: an armed attacker's seat ink, which outlines each − it can hit, so the − reads as the mark's target.
+  const armedIndex = armed ? players.findIndex(({ id }) => id === armed.from) : -1
+  const armedInk =
+    commanderDamage && armedIndex >= 0 ? accessibleForeground(teamColor(armedIndex)) : undefined
   const commanderPlayers = players.map(
     ({ id, name, shape, partners }, index): CommanderBoardPlayer => ({
       id,
@@ -627,6 +633,10 @@ export function PlayerGrid({
                 lethal: commanderDamage.lethal,
                 who: teams ? undefined : whoFor(player),
                 asking: asking?.to === player.id || !!armedHits?.some(({ to }) => to === player.id),
+                armedInk:
+                  armed && armedInk && canHit(armed.from, player.id, actor.id)
+                    ? armedInk
+                    : undefined,
                 deck: getSeatDeck?.(player),
                 partners: player.partners,
                 onOpenTable: stable(`table:${player.id}`, (grid: TablePoint) =>

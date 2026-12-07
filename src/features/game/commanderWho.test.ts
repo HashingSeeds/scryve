@@ -1,4 +1,11 @@
-import { reduceWho, type WhoAction, type WhoState } from "./commanderWho"
+import {
+  ARM_IDLE_MS,
+  awakeWindowMs,
+  reduceWho,
+  WHO_MS,
+  type WhoAction,
+  type WhoState,
+} from "./commanderWho"
 import { asPlayerId, commanderDamageKey, PARTNER_COMMANDER } from "./domain"
 import type { CommanderSlot, PlayerId } from "./types"
 
@@ -213,5 +220,30 @@ describe("reduceWho", () => {
     board.run(...minus(grace, 2), mark(grace))
     expect(board.total(grace, grace)).toBe(0)
     expect(board.life(grace)).toBe(38)
+  })
+})
+
+describe("awakeWindowMs", () => {
+  const hit = { to: grace, life: grace, amount: 2 }
+  const label = { from: ada, commander: undefined }
+
+  it("runs nothing while no state waits", () => {
+    expect(awakeWindowMs({})).toBeUndefined()
+  })
+
+  it("lapses an armed attacker with no hit after the idle window", () => {
+    expect(awakeWindowMs({ armed: label })).toBe(ARM_IDLE_MS)
+  })
+
+  it("has no idle window once an armed attacker has a hit", () => {
+    expect(awakeWindowMs({ armed: label, hits: [hit], who: { ...hit, label } })).toBeUndefined()
+  })
+
+  it("lapses a waiting hit after the wake window", () => {
+    expect(awakeWindowMs({ who: hit })).toBe(WHO_MS)
+  })
+
+  it("keeps the arm window longer than the wake window, so players can reach across the board", () => {
+    expect(ARM_IDLE_MS).toBeGreaterThan(WHO_MS)
   })
 })

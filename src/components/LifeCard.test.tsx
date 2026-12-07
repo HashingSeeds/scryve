@@ -33,7 +33,8 @@ import { lifeControlTestId } from "./LifeControls"
 import { MENU_BUTTON_SIZE, pentagonReach } from "./menuPentagon"
 import { LIFE_TARGET_SIZE } from "./playerCardTypes"
 import { MARK_ART_BOUNDS } from "./PlayerMark"
-import { seatIdentityMetrics } from "./SeatIdentity"
+import { seatIdentityMetrics, seatMarkArt } from "./SeatIdentity"
+import { shapeForSeat } from "../../convex/lib/appearance"
 import { mockHardwareBack } from "../../test/support/hardwareBack"
 
 const commanderIds = [asPlayerId("player-1"), asPlayerId("player-2")]
@@ -622,6 +623,54 @@ describe("LifeCard", () => {
     } finally {
       commanders.mockRestore()
     }
+  })
+
+  it("gives split partners room for their grown rings, and gives the gap back when the row is short", () => {
+    const view = render(
+      <ThemeProvider initialContext="dark">
+        <LifeCard
+          playerName="Ada"
+          seatNumber={1}
+          life={40}
+          color="#41476E"
+          commanderDamage={commanderDamage({
+            players: commanderPlayers,
+            who: { elsewhere: false, idle: false, singleCommander: false, onPress: jest.fn() },
+            partners: true,
+          })}
+          onChange={jest.fn()}
+        />
+      </ThemeProvider>,
+    )
+    const art = seatMarkArt(shapeForSeat(1))
+    // why: the ring is a circle of 0.42 of its box's shorter side, the box is twice the mark's, and the mark grows 1.3 times.
+    const ringDiameter = 1.3 * 4 * 0.42 * Math.min(art.width, art.height)
+    const gap = StyleSheet.flatten(view.getByTestId("commander-marks-seat-1-gap").props.style)
+    const row = StyleSheet.flatten(view.getByTestId("commander-marks-seat-1").props.style)
+    expect(gap.flexBasis + art.width).toBeGreaterThan(ringDiameter)
+    expect(gap.flexShrink).toBe(1)
+    // why: the pair's old gap, the least a short row can give it back to.
+    expect(gap.minWidth).toBeCloseTo(art.height * 0.3 + 6)
+    expect(Number(row.paddingHorizontal) * 2 + art.width).toBeGreaterThanOrEqual(ringDiameter)
+  })
+
+  it("adds no spacer or padding to a seat's single mark row", () => {
+    const view = render(
+      <ThemeProvider initialContext="dark">
+        <LifeCard
+          playerName="Ada"
+          seatNumber={1}
+          life={40}
+          color="#41476E"
+          commanderDamage={commanderDamage({ players: commanderPlayers })}
+          onChange={jest.fn()}
+        />
+      </ThemeProvider>,
+    )
+    expect(view.queryByTestId("commander-marks-seat-1-gap")).toBeNull()
+    expect(
+      StyleSheet.flatten(view.getByTestId("commander-marks-seat-1").props.style),
+    ).toMatchObject({ paddingHorizontal: 0 })
   })
 
   it("lets the name run the whole row when no commander strip holds the far corner", () => {

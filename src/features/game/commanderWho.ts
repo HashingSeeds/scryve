@@ -1,5 +1,13 @@
 import type { CommanderSlot, PlayerId } from "./types"
 
+/** why: how long opponents' marks stay awake after a −. */
+export const WHO_MS = 3000
+/** why: how long an armed mark waits before its first − tap, longer than `WHO_MS` so players have time to announce the attack and reach across the board. Once a − lands, the throw's settle and wind-up timers end the attack. */
+export const ARM_IDLE_MS = 4500
+
+/** why: the window an awake mark's ring drains over, set when the board last started its timer; the ring and the timer read the same value, so they can't disagree. */
+export type AwakeWindow = { ms: number; startedAt: number }
+
 export type CommanderChange = { toPlayerId: PlayerId; commander?: CommanderSlot; delta: number }
 
 export type CommanderDamagePort = {
@@ -24,6 +32,12 @@ export type ArmedHit = { to: PlayerId; life: PlayerId; amount: number }
 
 /** why: `armed` is an attacker whose mark was tapped before any −, so each − after it on a seat it can hit lands as its commander damage. */
 export type WhoState = { who?: Who; armed?: Label; hits?: readonly ArmedHit[] }
+
+/** why: how long the board waits on this state before it lapses: an armed attacker with no hit yet, or a waiting hit. Undefined when nothing lapses, so an armed attacker with hits has no idle timer. */
+export function awakeWindowMs({ who, armed, hits }: WhoState): number | undefined {
+  if (armed) return hits?.length ? undefined : ARM_IDLE_MS
+  return who ? WHO_MS : undefined
+}
 
 export type WhoWrite =
   | { kind: "life"; playerId: PlayerId; delta: number }
