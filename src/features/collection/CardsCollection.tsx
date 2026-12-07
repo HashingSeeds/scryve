@@ -132,6 +132,7 @@ export function CardsCollection({
   const collectionSync = useCollectionSyncStatus()
 
   const [tab, setTab] = useState<"catalog" | "places" | "buy">("catalog")
+  const [searchReset, setSearchReset] = useState(0)
   const toBuyRevision = useToBuyRevision(game)
   const [toBuyCopiedAt, setToBuyCopiedAt] = useState<{ game: PlaySystemId; revision: number }>()
   const [view, setView] = useState<Opened>()
@@ -257,6 +258,12 @@ export function CardsCollection({
 
   function openView(next: Opened | undefined) {
     setSelection(undefined)
+    if (
+      next?.kind !== view?.kind ||
+      (next?.kind === "place" && view?.kind === "place" && next.binderId !== view.binderId)
+    ) {
+      setSearchReset((count) => count + 1)
+    }
     setView(next)
   }
 
@@ -619,6 +626,7 @@ export function CardsCollection({
         // why: a drill-in stays open across a tab switch, so Catalog would keep adding into the binder.
         openView(undefined)
         setToBuyCopiedAt(undefined)
+        if (id === "places") setSearchReset((count) => count + 1)
         setTab(id)
       }}
     />
@@ -644,6 +652,9 @@ export function CardsCollection({
       </>
     ),
     filterExtras,
+    extraFilterCount: Number(sort !== "value"),
+    onClearFilters: () => setSort("value"),
+    searchReset,
     tabs,
     summaryWhileSearching: buying,
     summary,
@@ -741,7 +752,6 @@ export function CardsCollection({
     <View style={$flex1}>
       {active && !scanning ? <CollectionClaimPrompt /> : null}
       <CardSearch
-        key={view ? (openPlace ? `place-${openPlace.binderId ?? ""}` : "all") : "places"}
         game={game}
         format={format}
         presentation="screen"

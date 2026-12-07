@@ -166,6 +166,11 @@ export type CardSearchCollection = {
   actions: ReactNode
   /** why: System and Sort live in the filter dialog with the filter rules, per the page design. */
   filterExtras?: ReactNode
+  /** why: non-default collection filter choices (such as Sort) count on the Filters chip and clear with Clear all. */
+  extraFilterCount?: number
+  onClearFilters?: () => void
+  /** why: bumping this clears active search state (e.g. entering Places) without unmounting the tabs. */
+  searchReset?: number
   /** why: the Catalog and Places landing tabs render above the search row. */
   tabs?: ReactNode
   /** why: the To buy tab keeps its list visible while a search is active. */
@@ -336,6 +341,7 @@ export function CardSearch({
     )
   const source = cardSource(systemDefinition(game)?.integration.capabilities.cardCatalog.provider)
   const filtersCards = source !== undefined
+  const showsColors = source === SCRYFALL_SOURCE
   const imageCredit = systemDefinition(game)?.integration.rights.imageCredit
   const [candidate, setCandidate] = useState<DeckCard>()
   const candidateSheet = useSheetPresence(candidate)
@@ -477,6 +483,26 @@ export function CardSearch({
   const stable = useStableCallbacks()
   // why: iOS keeps a multiline field's height when its text changes from outside, so the bar is rebuilt after the sheet edits it or it is cleared.
   const [bar, setBar] = useState({ build: 0, focused: !choosingCommander && !back })
+  const [lastReset, setLastReset] = useState(collection?.searchReset)
+  if (collection?.searchReset !== lastReset) {
+    setLastReset(collection?.searchReset)
+    if (query !== startingQuery) {
+      setQuery(startingQuery)
+      if (Platform.OS !== "web") setBar(({ build }) => ({ build: build + 1, focused: false }))
+    }
+    setColorMatchPick(startingFilters.colorMatch)
+    setResults(undefined)
+    setNameResults(undefined)
+    setTextExcerpts(undefined)
+    setResultsQuery(undefined)
+    setOfflineResults(undefined)
+    setBusy(false)
+    setMessage(undefined)
+    setSearchError(undefined)
+    setFiltersOpen(false)
+    setCandidate(undefined)
+    setCandidateError(undefined)
+  }
   function closeFilters() {
     setFiltersOpen(false)
     setBar(({ build }) => ({ build: build + 1, focused: false }))
@@ -507,7 +533,7 @@ export function CardSearch({
       ? undefined
       : theme.colors.searchSections[index % theme.colors.searchSections.length]
   }
-  const colorSection = (
+  const colorSection = showsColors ? (
     <View key="colors" style={$filterSection}>
       <FilterGroup
         heading={translate("decks:cardSearch.colorIdentity")}
@@ -535,7 +561,9 @@ export function CardSearch({
         }}
       />
     </View>
-  )
+  ) : null
+  const activeFilterCount =
+    (filtersCards ? pickedFilters + colorFilters.length : 0) + (collection?.extraFilterCount ?? 0)
   const filterSectionGroups = filterGroups(cardFilters)
   const searchRequested =
     !finishing &&
@@ -1511,6 +1539,7 @@ export function CardSearch({
             {collection ? (
               <FilterButton
                 testID="collection-filter-button"
+                count={activeFilterCount}
                 onPress={() => setFiltersOpen(true)}
               />
             ) : (
@@ -1597,7 +1626,7 @@ export function CardSearch({
           estimatedItemSize={grid ? TILE_HEIGHT : RESULT_HEIGHT}
           ListHeaderComponent={
             <ResultSlot edge="above">
-              {collection && (!needle || collection.summaryWhileSearching)
+              {collection && ((!needle && !filtersOwned) || collection.summaryWhileSearching)
                 ? collection.summary
                 : null}
               {inDeckMatches?.length ? (
@@ -1958,6 +1987,7 @@ export function CardSearch({
               tx="decks:cardSearch.clearAll"
               onPress={() => {
                 changeQuery({ filters: startingPicked, colors: [] }, startingFilters.colorMatch)
+                collection?.onClearFilters?.()
               }}
             />
             <Button
