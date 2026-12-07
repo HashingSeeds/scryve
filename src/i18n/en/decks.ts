@@ -347,6 +347,8 @@ const decks = {
     nextPrinting: "Next printing",
     // Adds the card the player is looking at to the To buy list.
     toBuy: "To buy",
+    // Read aloud as the To buy button's value once the card is on the list, e.g. "2 in To buy".
+    inToBuy: "{{count}} in To buy",
     // The front face of a double-faced card.
     front: "Front",
     // The back face of a double-faced card, not navigation.

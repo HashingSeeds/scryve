@@ -295,6 +295,7 @@ export default {
     previousPrinting: "이전 판본",
     nextPrinting: "다음 판본",
     toBuy: "구매 예정",
+    inToBuy: "구매 목록에 {{count}}장",
     front: "앞면",
     back: "뒷면",
     loadingDetails: "상세 정보 불러오는 중…",

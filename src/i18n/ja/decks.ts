@@ -302,6 +302,7 @@ export default {
     previousPrinting: "前のバージョン",
     nextPrinting: "次のバージョン",
     toBuy: "購入予定",
+    inToBuy: "購入予定に{{count}}枚",
     front: "表面",
     back: "裏面",
     loadingDetails: "詳細を読み込み中…",
