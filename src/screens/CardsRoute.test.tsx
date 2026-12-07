@@ -43,6 +43,21 @@ it("searches the game picked on the standalone Cards screen", async () => {
   )
 })
 
+it("offers no rules from a card search with no results", async () => {
+  mockAction.mockResolvedValue([])
+  const view = render(
+    <ThemeProvider initialContext="dark">
+      <CardsRoute />
+    </ThemeProvider>,
+  )
+  fireEvent.changeText(view.getByTestId("card-search-input"), "zzqx")
+  for (let waited = 0; !view.queryByText("No cards found.") && waited < 3000; waited += 50) {
+    await new Promise((resolve) => setTimeout(resolve, 50))
+  }
+  expect(view.getByText("No cards found.")).toBeTruthy()
+  expect(view.queryByText("Search rules")).toBeNull()
+})
+
 it("switches to Decks and back in place, keeping the search", () => {
   const view = render(
     <ThemeProvider initialContext="dark">

@@ -109,7 +109,6 @@ export function CardsCollection({
   format,
   back,
   onGameChange,
-  onOpenRules,
   scan,
   active,
 }: {
@@ -117,7 +116,6 @@ export function CardsCollection({
   format: string
   back: BackAction
   onGameChange: (game: PlaySystemId) => void
-  onOpenRules?: (options?: { query?: string; rule?: string }) => void
   /** why: the board search's Scan a card opens the collection straight into the scanner. */
   scan?: boolean
   /** why: the Cards tab stays mounted behind Decks and other screens, and the collection prompt is a native modal that would show over them. */
@@ -691,7 +689,6 @@ export function CardsCollection({
         }
         collection={layer}
         onGameChange={onGameChange}
-        onOpenRules={onOpenRules}
         onClose={back.onPress}
       />
 

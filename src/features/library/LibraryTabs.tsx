@@ -16,7 +16,6 @@ import {
   type PlaySystemId,
 } from "@/features/game/playSystems"
 import type { BackAction } from "@/features/game/useBackToBoard"
-import { gameRules, RULES_TEXT_IN_APP, rulesHref } from "@/features/rules/gameRules"
 import { prereleaseBuild } from "@/features/updates/appUpdate"
 import { captureAnalytics } from "@/utils/analytics"
 
@@ -153,17 +152,11 @@ const CardsTab = memo(function CardsTab({
   scan?: boolean
   onSystemChange: (system: PlaySystemId) => void
 }) {
-  const onOpenRules =
-    RULES_TEXT_IN_APP && gameRules(system)?.kind === "text"
-      ? (options?: { query?: string; rule?: string }) =>
-          router.push(rulesHref(system, options?.rule, options?.query))
-      : undefined
   const shared = {
     game: system,
     format: playSystemFormat(system),
     back,
     onGameChange: onSystemChange,
-    onOpenRules,
   }
   return prereleaseBuild() ? (
     <CardsCollection key={system} {...shared} scan={scan} active={active} />
