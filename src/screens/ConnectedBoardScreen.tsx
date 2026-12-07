@@ -455,13 +455,37 @@ function ConvexConnectedBoard(props: ConnectedBoardRuntimeProps) {
     },
     [currentPlayerCount, online, publicId, updateGameSetup],
   )
+  const onEndMatch = useCallback<EndMatch>(
+    async (seats, setup) => {
+      if (setup && !online)
+        throw new Error(translate("connected:board.gameSheet.reconnectToChange"))
+      const ids =
+        setup?.playerCount !== undefined && setup.playerCount > currentPlayerCount
+          ? await createLobbyIdentifiers()
+          : undefined
+      await endMatch({
+        publicId,
+        seats,
+        ...(setup ? { setup } : {}),
+        ...(ids
+          ? {
+              invite: {
+                token: ids.inviteToken,
+                manualCodeCandidates: ids.manualCodeCandidates,
+              },
+            }
+          : {}),
+      })
+    },
+    [currentPlayerCount, endMatch, online, publicId],
+  )
   return (
     <ConnectedBoardWithRuntime
       {...props}
       runtime={runtime}
       pregame={pregame}
       onRevealRole={onRevealRole}
-      onEndMatch={(seats) => endMatch({ publicId, seats })}
+      onEndMatch={onEndMatch}
       onUpdateSetup={onUpdateSetup}
       roleRevealOnline={online}
       onLeave={onLeave ? leave : undefined}
@@ -964,19 +988,6 @@ const ConnectedBoardReady = memo(function ConnectedBoardReady({
         },
       })
     : undefined
-  const pendingMatchSetup = useRef<ActiveSetupPatch>(undefined)
-  const endMatchAndApply = useMemo<EndMatch | undefined>(
-    () =>
-      onEndMatch
-        ? async (seats) => {
-            await onEndMatch(seats)
-            const staged = pendingMatchSetup.current
-            pendingMatchSetup.current = undefined
-            if (staged && onUpdateSetup) await onUpdateSetup(staged)
-          }
-        : undefined,
-    [onEndMatch, onUpdateSetup],
-  )
   const { finish, leave, matchEnd, abandoned } = useConnectedEnding({
     publicId,
     game,
@@ -991,7 +1002,7 @@ const ConnectedBoardReady = memo(function ConnectedBoardReady({
     onGameAbandoned,
     onBack,
     onLeave,
-    onEndMatch: endMatchAndApply,
+    onEndMatch,
   })
 
   const canEnd = active && game.isHost && !view.finishing
@@ -1185,7 +1196,11 @@ const ConnectedBoardReady = memo(function ConnectedBoardReady({
   const firstPlayerId = game.firstPlayer?.playerId
   const autoTurn = useRef<string>(undefined)
   useEffect(() => {
-    if (!turnsOn || turn || !firstPlayerId || !controlled.has(firstPlayerId)) return
+    if (!firstPlayerId) {
+      autoTurn.current = undefined
+      return
+    }
+    if (!turnsOn || turn || !controlled.has(firstPlayerId)) return
     if (autoTurn.current === firstPlayerId) return
     autoTurn.current = firstPlayerId
     table?.setTurn(firstPlayerId, firstPlayerId)
@@ -1581,9 +1596,8 @@ const ConnectedBoardReady = memo(function ConnectedBoardReady({
         }}
         onUpdateSetup={onUpdateSetup}
         onAskNextGame={(patch) => {
-          if (!game.played && match?.canEnd) {
-            pendingMatchSetup.current = patch
-            matchEnd.open()
+          if (!game.played && match?.canEnd && onEndMatch) {
+            matchEnd.open(patch)
           } else {
             finish.open(patch)
           }
@@ -1638,10 +1652,7 @@ const ConnectedBoardReady = memo(function ConnectedBoardReady({
           }}
           failure={matchEnd.error}
           busy={matchEnd.sending}
-          onClose={() => {
-            pendingMatchSetup.current = undefined
-            matchEnd.dismiss()
-          }}
+          onClose={matchEnd.dismiss}
           onEnd={(outcomes) => void matchEnd.end(outcomes)}
         />
       ) : null}

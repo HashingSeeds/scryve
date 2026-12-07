@@ -55,6 +55,7 @@ import type { Id } from "../../convex/_generated/dataModel"
 import { PLAYER_MARK_SHAPES, shapeForSeat, shownMarkShape } from "../../convex/lib/appearance"
 import type { ActiveSetupPatch } from "../../convex/lib/games/setup"
 import { isTeamVariant } from "../../convex/lib/teamVariants"
+import { isTreacheryPlayerCount } from "../../convex/lib/treachery"
 
 const REPORT_REVIEW_HOURS = 24
 const NOTE_MAX_LENGTH = 500
@@ -67,6 +68,15 @@ const REPORT_REASONS = [
 ] as const satisfies readonly { id: string; labelTx: TxKeyPath }[]
 
 type ReportReason = (typeof REPORT_REASONS)[number]["id"]
+
+type ReportPlayer = (args: {
+  publicId: string
+  playerId: Id<"gamePlayers">
+  reason: ReportReason
+  note?: string
+}) => Promise<unknown>
+
+type BlockPlayer = (args: { publicId: string; playerId: Id<"gamePlayers"> }) => Promise<unknown>
 
 export interface ConnectedGameSettingsProps {
   open: boolean
@@ -166,22 +176,44 @@ export function ConnectedGameSettings({
     afterClose.current = run
     onClose()
   }
-  return presence.shown ? (
-    <ConnectedGameSettingsSheet
-      {...sheet}
-      visible={presence.visible}
-      onClose={onClose}
-      onDismissed={() => {
-        presence.onDismissed()
-        const run = afterClose.current
-        afterClose.current = undefined
-        run?.()
-      }}
-      onAskNextGame={onAskNextGame ? (patch) => defer(() => onAskNextGame(patch)) : undefined}
-      onWatch={onWatch ? () => defer(onWatch) : undefined}
-      onRole={onRole ? () => defer(onRole) : undefined}
-    />
-  ) : null
+  if (!presence.shown) return null
+  const sheetProps = {
+    ...sheet,
+    visible: presence.visible,
+    onClose,
+    onDismissed: () => {
+      presence.onDismissed()
+      const run = afterClose.current
+      afterClose.current = undefined
+      run?.()
+    },
+    onAskNextGame: onAskNextGame
+      ? (patch: ActiveSetupPatch) => defer(() => onAskNextGame(patch))
+      : undefined,
+    onWatch: onWatch ? () => defer(onWatch) : undefined,
+    onRole: onRole ? () => defer(onRole) : undefined,
+  }
+  return sheet.cloud ? (
+    <CloudConnectedGameSettingsSheet {...sheetProps} />
+  ) : (
+    <ConnectedGameSettingsSheet {...sheetProps} />
+  )
+}
+
+type ConnectedGameSettingsSheetProps = Omit<ConnectedGameSettingsProps, "open"> & {
+  visible: boolean
+  onDismissed: () => void
+  onReport?: ReportPlayer
+  onBlock?: BlockPlayer
+}
+
+/** why: nearby games run without a ConvexProvider, so Convex hooks only mount for cloud boards. */
+function CloudConnectedGameSettingsSheet(
+  props: Omit<ConnectedGameSettingsSheetProps, "onReport" | "onBlock">,
+) {
+  const report = useMutation(api.moderation.reportPlayer)
+  const block = useMutation(api.moderation.blockPlayer)
+  return <ConnectedGameSettingsSheet {...props} onReport={report} onBlock={block} />
 }
 
 const BoardState = createContext({ asks: false, finished: false })
@@ -232,14 +264,11 @@ function ConnectedGameSettingsSheet({
   onAskNextGame,
   onWatch,
   onRole,
-}: Omit<ConnectedGameSettingsProps, "open"> & {
-  visible: boolean
-  onDismissed: () => void
-}) {
+  onReport,
+  onBlock,
+}: ConnectedGameSettingsSheetProps) {
   const { themed } = useAppTheme()
   const confirmedFree = useConfirmedFree()
-  const report = useMutation(api.moderation.reportPlayer)
-  const block = useMutation(api.moderation.blockPlayer)
   const [defaults] = useState(() => repository.loadSettings())
   const [recentSetups] = useState(() => repository.loadRecentSetups())
   const [setupError, setSetupError] = useState<string>()
@@ -255,7 +284,10 @@ function ConnectedGameSettingsSheet({
   const finished = !active
   const canEditSetup = cloud && game.isHost && active && onUpdateSetup !== undefined
   const asks = game.played || (game.match?.gameNumber ?? 1) > 1
-  const allClaimed = !game.invitation
+  const allClaimed =
+    game.allDeviceClaimed === true &&
+    isTreacheryPlayerCount(game.players.length) &&
+    game.players.length === game.playerCount
   const connectedTabs = game.variant === "treachery" || allClaimed
   const tabs = useMemo(
     () =>
@@ -276,14 +308,7 @@ function ConnectedGameSettingsSheet({
   const { players: draftSeats } = draftPlayers(draft, seats)
   const boardState = useMemo(() => ({ asks, finished }), [asks, finished])
 
-  const minPlayers = useMemo(
-    () =>
-      Math.max(
-        2,
-        ...game.players.filter((player) => !player.controlledByMe).map((player) => player.seat),
-      ),
-    [game.players],
-  )
+  const minPlayers = Math.max(2, game.minSetupPlayers ?? game.playerCount)
   const matchState = useMemo(
     () =>
       game.match
@@ -363,6 +388,7 @@ function ConnectedGameSettingsSheet({
       visible={visible}
       onClose={onClose}
       onDismissed={onDismissed}
+      dismissible={!moderationBusy}
       testID="connected-game-sheet"
     >
       {moderationDone ? (
@@ -439,10 +465,11 @@ function ConnectedGameSettingsSheet({
               preset="primary"
               disabled={moderationBusy}
               style={themed($compactButton)}
-              onPress={() =>
+              onPress={() => {
+                if (!onReport) return
                 void runModeration(
                   () =>
-                    report({
+                    onReport({
                       publicId,
                       playerId: selected.playerId as Id<"gamePlayers">,
                       reason,
@@ -452,7 +479,7 @@ function ConnectedGameSettingsSheet({
                     name: selected.displayName,
                   }),
                 )
-              }
+              }}
             />
           </View>
         </ScrollView>
@@ -592,7 +619,7 @@ function ConnectedGameSettingsSheet({
               </View>
             ) : null}
 
-            {cloud && opponents.length > 0 ? (
+            {cloud && onReport && onBlock && opponents.length > 0 ? (
               <View style={themed($playersSection)}>
                 <Text
                   tx="connected:playerActions.title"
@@ -638,10 +665,11 @@ function ConnectedGameSettingsSheet({
                         tx="connected:playerActions.block"
                         disabled={moderationBusy}
                         style={themed($inlineButton)}
-                        onPress={() =>
+                        onPress={() => {
+                          if (!onBlock) return
                           void runModeration(
                             () =>
-                              block({
+                              onBlock({
                                 publicId,
                                 playerId: player.playerId as Id<"gamePlayers">,
                               }),
@@ -649,7 +677,7 @@ function ConnectedGameSettingsSheet({
                               name: player.displayName,
                             }),
                           )
-                        }
+                        }}
                       />
                     </View>
                   </View>

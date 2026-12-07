@@ -8,9 +8,11 @@ import { requireHost, requireUser } from "../auth"
 import { pinnedDeck } from "../deckKeys"
 import { deckStartingValue } from "../deckStartingValue"
 import { mutationHandler } from "./handlers"
+import { applyActiveGameSetup, setupInviteValidator } from "./pregame"
 import {
   activeSetupValidator,
   gameSetupOf,
+  hasGamePlayed,
   hasPreplayPatch,
   insertGame,
   resolveActiveSetup,
@@ -57,7 +59,6 @@ import {
   seatLabelFor,
   sharedSeatKey,
   terminalizeGame,
-  totalEventCount,
 } from "./shared"
 
 async function rematchProMark(ctx: MutationCtx, player: Doc<"gamePlayers">) {
@@ -354,10 +355,12 @@ export const endMatch = mutationHandler({
         outcome: v.union(v.literal("win"), v.literal("loss"), v.literal("draw")),
       }),
     ),
+    setup: v.optional(activeSetupValidator.omit("matchBestOf")),
+    invite: v.optional(setupInviteValidator),
   },
   handler: async (ctx, args) => {
     const game = await gameByPublicId(ctx, args.publicId)
-    await requireHost(ctx, game)
+    const host = await requireHost(ctx, game)
     const match = game.mode === "connected" && game.matchId ? await ctx.db.get(game.matchId) : null
     if (match?.source !== "connected")
       throw new ConvexError({ code: "match_not_found", message: "Match not found" })
@@ -367,11 +370,16 @@ export const endMatch = mutationHandler({
         message: "End the match from its latest game",
       })
     if (game.status !== "active") {
+      if (args.setup !== undefined)
+        throw new ConvexError({
+          code: "game_not_active",
+          message: "Only an active game can update setup",
+        })
       await endHostedMatch(ctx, match._id, args.seats)
       return { publicId: game.publicId }
     }
     const players = await playersForGame(ctx, game._id)
-    if (totalEventCount(game, players) > 0)
+    if (hasGamePlayed(game, players))
       throw new ConvexError({
         code: "match_game_in_progress",
         message: "Finish this game before ending the match",
@@ -380,6 +388,10 @@ export const endMatch = mutationHandler({
     await ctx.db.patch(match._id, { gameIds: match.gameIds.slice(0, -1) })
     await endHostedMatch(ctx, match._id, args.seats)
     await openHostedMatch(ctx, game, players, match.bestOf)
+    if (args.setup) {
+      const refreshed = (await ctx.db.get(game._id))!
+      await applyActiveGameSetup(ctx, refreshed, host, args.setup, args.invite)
+    }
     return { publicId: game.publicId }
   },
 })

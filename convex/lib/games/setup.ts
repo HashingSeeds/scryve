@@ -70,7 +70,7 @@ export function hasPreplayPatch(patch: ActiveSetupPatch): boolean {
 /** why: starting turn 1 on the first player is one write before anyone plays, matching boardView's `played`. */
 export function hasGamePlayed(game: Doc<"games">, players: Doc<"gamePlayers">[]): boolean {
   const turnSetupWrites = game.turn?.number === 1 && game.turn.waiting === true ? 1 : 0
-  return totalEventCount(game, players) > turnSetupWrites
+  return totalEventCount(game, players) > (game.preplayEventCount ?? 0) + turnSetupWrites
 }
 
 export function teamGroupsForSeats(

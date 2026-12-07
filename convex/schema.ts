@@ -151,6 +151,8 @@ export default defineSchema({
     // Reserved for a future event stream without enabling connected mutations in Phase 2.
     // Legacy event-count base. New life writes never patch this shared row.
     eventSequence: v.optional(v.number()),
+    // why: pre-play setup writes (like a cleared waiting turn 1) keep eventSequence monotonic without marking the game played.
+    preplayEventCount: v.optional(v.number()),
     designations: v.optional(v.record(v.string(), v.id("gamePlayers"))),
     turn: v.optional(turnValidator),
     turnGroups: v.optional(turnGroupsValidator),

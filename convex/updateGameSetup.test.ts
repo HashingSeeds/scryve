@@ -461,4 +461,299 @@ describe("updateGameSetup and rematch setup overrides", () => {
     expect(finished.rematchPublicId).toBeUndefined()
     expect(before.match?.bestOf).toBe(3)
   })
+
+  it("applies setup atomically on endMatch and rolls back the match end when setup fails", async () => {
+    const t = makeConvexTest()
+    const { host, publicId } = await activeGame(t, {
+      joinGuest: true,
+      playerCount: 2,
+      startingLife: 20,
+      ruleset: "standard",
+      matchBestOf: 3,
+    })
+    const g1 = await host.query(api.games.lobbyProjection, { publicId })
+    const finished = await host.mutation(api.games.finishGame, {
+      publicId,
+      result: { kind: "win", winnerPlayerIds: [g1.players[0].playerId] },
+      rematch: {
+        publicId: "public-endmatch-g2-0001",
+        inviteToken: nextToken,
+        manualCodeCandidates: ["END234"],
+      },
+    })
+    const g2Id = finished.rematchPublicId!
+    const outcomes = [
+      { seat: 1, outcome: "win" as const },
+      { seat: 2, outcome: "loss" as const },
+    ]
+
+    await expect(
+      host.mutation(api.games.endMatch, {
+        publicId: g2Id,
+        seats: outcomes,
+        setup: { variant: "treachery" },
+      }),
+    ).rejects.toThrow("Treachery")
+
+    const afterFailed = await host.query(api.games.lobbyProjection, { publicId: g2Id })
+    expect(afterFailed.match).toMatchObject({
+      bestOf: 3,
+      gameNumber: 2,
+      status: "active",
+      canEnd: true,
+    })
+
+    await host.mutation(api.games.endMatch, {
+      publicId: g2Id,
+      seats: outcomes,
+      setup: {
+        system: "mtg",
+        format: "commander",
+        ruleset: "commander",
+        startingLife: 40,
+        playerCount: 4,
+      },
+      invite: { token: "e".repeat(43), manualCodeCandidates: ["END456"] },
+    })
+
+    const afterApplied = await host.query(api.games.lobbyProjection, { publicId: g2Id })
+    expect(afterApplied.format).toBe("commander")
+    expect(afterApplied.startingLife).toBe(40)
+    expect(afterApplied.playerCount).toBe(4)
+    expect(afterApplied.players).toHaveLength(4)
+    expect(afterApplied.match).toMatchObject({
+      bestOf: 3,
+      gameNumber: 1,
+      status: "active",
+      seats: [
+        { seat: 1, gamesWon: 0 },
+        { seat: 2, gamesWon: 0 },
+        { seat: 3, gamesWon: 0 },
+        { seat: 4, gamesWon: 0 },
+      ],
+    })
+  })
+
+  it("preserves guest deckLabel on pre-play edits until system or format changes", async () => {
+    const t = makeConvexTest()
+    const { host, publicId } = await activeGame(t, {
+      playerCount: 4,
+      startingLife: 40,
+      ruleset: "commander",
+    })
+    await host.mutation(api.games.labelGuestSeatDeck, {
+      publicId,
+      seat: 2,
+      deckLabel: { name: "Atraxa" },
+    })
+
+    await host.mutation(api.games.updateGameSetup, {
+      publicId,
+      setup: { startingLife: 30, playerCount: 3 },
+    })
+    const kept = await host.query(api.games.lobbyProjection, { publicId })
+    expect(kept.players[1].deckLabel).toEqual({ name: "Atraxa" })
+
+    await host.mutation(api.games.updateGameSetup, {
+      publicId,
+      setup: { system: "mtg", format: "standard", ruleset: "standard", startingLife: 20 },
+    })
+    const cleared = await host.query(api.games.lobbyProjection, { publicId })
+    expect(cleared.players[1].deckLabel).toBeUndefined()
+  })
+
+  it("projects host-only minSetupPlayers and allDeviceClaimed matching server rules", async () => {
+    const t = makeConvexTest()
+    const host = await signedIn(t, "claim-host", "Host")
+    const fullId = "public-full-device-lobby"
+    await host.mutation(api.games.createLobby, {
+      publicId: fullId,
+      playerCount: 4,
+      startingLife: 40,
+      ruleset: "commander",
+      inviteToken: token,
+      manualCodeCandidates: ["FUL234"],
+      hostDisplayName: "Host",
+      hostColor: "#7C3AED",
+      deviceId: "device-host-0001",
+    })
+    for (const index of [2, 3, 4]) {
+      const guest = await signedIn(t, `claim-guest-${index}`, `Guest ${index}`)
+      await guest.mutation(api.games.claimSeat, {
+        manualCode: "FUL234",
+        displayName: `Guest ${index}`,
+        color: ["#2563EB", "#16A34A", "#D97706"][index - 2],
+        deviceId: `device-guest-000${index}`,
+      })
+    }
+    await host.mutation(api.games.startGame, { publicId: fullId })
+
+    const fullProjection = await host.query(api.games.lobbyProjection, { publicId: fullId })
+    expect(fullProjection.invitation).not.toBeNull()
+    expect(fullProjection.allDeviceClaimed).toBe(true)
+    expect(fullProjection.minSetupPlayers).toBeUndefined()
+
+    const soloHost = await signedIn(t, "solo-host", "Solo")
+    const soloId = "public-host-seat-3-game"
+    await soloHost.mutation(api.games.publishLocalGame, {
+      operationId: `publish-${soloId}`,
+      publicId: soloId,
+      inviteToken: nextToken,
+      manualCodeCandidates: ["SOL234"],
+      ruleset: "commander",
+      system: "mtg",
+      format: "commander",
+      startingLife: 40,
+      hostLocalId: "local-3",
+      deviceId: "device-host-0001",
+      players: Array.from({ length: 4 }, (_, index) => ({
+        localId: `local-${index + 1}`,
+        seat: index + 1,
+        displayName: `Player ${index + 1}`,
+        color: ["#7C3AED", "#2563EB", "#16A34A", "#D97706"][index],
+        currentLife: 40,
+      })),
+    })
+    await soloHost.mutation(api.games.revokeInvite, { publicId: soloId })
+
+    const soloProjection = await soloHost.query(api.games.lobbyProjection, { publicId: soloId })
+    expect(soloProjection.invitation).toBeNull()
+    expect(soloProjection.allDeviceClaimed).toBeUndefined()
+    expect(soloProjection.minSetupPlayers).toBe(3)
+    await expect(
+      soloHost.mutation(api.games.updateGameSetup, { publicId: soloId, setup: { playerCount: 2 } }),
+    ).rejects.toThrow("Player count cannot remove a joined player")
+    await soloHost.mutation(api.games.updateGameSetup, {
+      publicId: soloId,
+      setup: { playerCount: 3 },
+    })
+    expect(
+      (await soloHost.query(api.games.lobbyProjection, { publicId: soloId })).playerCount,
+    ).toBe(3)
+  })
+
+  it("keeps the game unplayed and eventSequence monotonic after clearing a waiting Turn 1", async () => {
+    const t = makeConvexTest()
+    const { host, publicId } = await activeGame(t, { playerCount: 4, startingLife: 40 })
+    await host.mutation(api.games.updateGameSetup, {
+      publicId,
+      setup: { firstPlayerMode: "pick" },
+    })
+    const initial = await host.query(api.games.lobbyProjection, { publicId, tableVersion: 3 })
+    const seat4Id = initial.players[3].playerId
+    await host.mutation(api.games.chooseFirstPlayer, { publicId, playerId: seat4Id })
+    await host.mutation(api.games.tableAction, {
+      publicId,
+      operationId: "op-waiting-turn-0001",
+      deviceId: "device-host-0001",
+      clientCreatedAt: Date.now(),
+      action: { kind: "turn.set", playerId: seat4Id, toPlayerId: seat4Id },
+    })
+
+    const withWaiting = await host.query(api.games.lobbyProjection, { publicId, tableVersion: 3 })
+    expect(withWaiting.eventSequence).toBe(1)
+    expect(withWaiting.table?.turn).toMatchObject({ number: 1, waiting: true, playerId: seat4Id })
+
+    await host.mutation(api.games.updateGameSetup, {
+      publicId,
+      setup: { firstPlayerMode: null },
+    })
+    const afterClear = await host.query(api.games.lobbyProjection, { publicId, tableVersion: 3 })
+    expect(afterClear.eventSequence).toBe(1)
+    expect(afterClear.preplayEventCount).toBe(1)
+    expect(afterClear.table?.turn).toBeUndefined()
+
+    await host.mutation(api.games.updateGameSetup, {
+      publicId,
+      setup: { startingLife: 30, firstPlayerMode: "pick" },
+    })
+    await host.mutation(api.games.chooseFirstPlayer, { publicId, playerId: seat4Id })
+    await host.mutation(api.games.tableAction, {
+      publicId,
+      operationId: "op-waiting-turn-0002",
+      deviceId: "device-host-0001",
+      clientCreatedAt: Date.now(),
+      action: { kind: "turn.set", playerId: seat4Id, toPlayerId: seat4Id },
+    })
+
+    await host.mutation(api.games.updateGameSetup, {
+      publicId,
+      setup: { playerCount: 2 },
+    })
+    const afterShrink = await host.query(api.games.lobbyProjection, { publicId, tableVersion: 3 })
+    expect(afterShrink.playerCount).toBe(2)
+    expect(afterShrink.eventSequence).toBe(2)
+    expect(afterShrink.preplayEventCount).toBe(2)
+    expect(afterShrink.table?.turn).toBeUndefined()
+
+    await host.mutation(api.games.updateGameSetup, {
+      publicId,
+      setup: { startingLife: 25 },
+    })
+    const afterThirdEdit = await host.query(api.games.lobbyProjection, { publicId })
+    expect(afterThirdEdit.startingLife).toBe(25)
+
+    await host.mutation(api.games.changeLife, {
+      publicId,
+      playerId: afterThirdEdit.players[0].playerId,
+      delta: -1,
+      operationId: "op-first-real-play-01",
+      deviceId: "device-host-0001",
+      clientCreatedAt: Date.now(),
+    })
+    await expect(
+      host.mutation(api.games.updateGameSetup, { publicId, setup: { startingLife: 40 } }),
+    ).rejects.toThrow("Setup changes apply next game once play begins")
+  })
+
+  it("allows ending the match from Game 2 while Turn 1 is waiting", async () => {
+    const t = makeConvexTest()
+    const { host, publicId } = await activeGame(t, {
+      joinGuest: true,
+      playerCount: 2,
+      startingLife: 20,
+      ruleset: "standard",
+      matchBestOf: 3,
+    })
+    const g1 = await host.query(api.games.lobbyProjection, { publicId })
+    const finished = await host.mutation(api.games.finishGame, {
+      publicId,
+      result: { kind: "win", winnerPlayerIds: [g1.players[0].playerId] },
+      rematch: {
+        publicId: "public-endmatch-wait-g2",
+        inviteToken: nextToken,
+        manualCodeCandidates: ["WAI234"],
+      },
+    })
+    const g2Id = finished.rematchPublicId!
+    const g2 = await host.query(api.games.lobbyProjection, { publicId: g2Id, tableVersion: 3 })
+    const seat1Id = g2.players[0].playerId
+    await host.mutation(api.games.tableAction, {
+      publicId: g2Id,
+      operationId: "op-g2-waiting-turn-1",
+      deviceId: "device-host-0001",
+      clientCreatedAt: Date.now(),
+      action: { kind: "turn.set", playerId: seat1Id, toPlayerId: seat1Id },
+    })
+
+    const withWaiting = await host.query(api.games.lobbyProjection, {
+      publicId: g2Id,
+      tableVersion: 3,
+    })
+    expect(withWaiting.eventSequence).toBe(1)
+    expect(withWaiting.table?.turn).toMatchObject({ number: 1, waiting: true })
+    expect(withWaiting.match).toMatchObject({ canEnd: true })
+
+    await host.mutation(api.games.endMatch, {
+      publicId: g2Id,
+      seats: [
+        { seat: 1, outcome: "win" },
+        { seat: 2, outcome: "loss" },
+      ],
+      setup: { startingLife: 25 },
+    })
+    const afterEnd = await host.query(api.games.lobbyProjection, { publicId: g2Id })
+    expect(afterEnd.startingLife).toBe(25)
+    expect(afterEnd.match).toMatchObject({ bestOf: 3, gameNumber: 1, status: "active" })
+  })
 })

@@ -36,6 +36,7 @@ import {
 import { revealedModes } from "../tableModes"
 import { treacheryOutcome } from "../treachery"
 import { queryHandler } from "./handlers"
+import { hasGamePlayed } from "./setup"
 import {
   MAX_COMMANDER_DAMAGE_ROWS,
   NO_SEAT_DECK,
@@ -192,14 +193,13 @@ const connectedOperation = v.union(
 export async function matchProjection(
   ctx: QueryCtx,
   game: Doc<"games">,
-  viewer: { isHost: boolean; eventCount: number },
+  viewer: { isHost: boolean; played: boolean },
 ) {
   const match = game.matchId ? await ctx.db.get(game.matchId) : null
   if (match?.source !== "connected")
     return { bestOf: game.matchBestOf, gameNumber: game.matchGameNumber ?? 1 }
   const hasFinishedGame = game.status === "finished" || (game.matchGameNumber ?? 1) > 1
-  const betweenGames =
-    game.status === "finished" || (game.status === "active" && viewer.eventCount === 0)
+  const betweenGames = game.status === "finished" || (game.status === "active" && !viewer.played)
   return {
     bestOf: match.bestOf,
     gameNumber: game.matchGameNumber ?? 1,
@@ -301,9 +301,33 @@ export const lobbyProjection = queryHandler({
       isHost,
       ...(game.rematchPublicId ? { rematchPublicId: game.rematchPublicId } : {}),
       ...(game.matchBestOf
-        ? { match: await matchProjection(ctx, game, { isHost, eventCount }) }
+        ? {
+            match: await matchProjection(ctx, game, {
+              isHost,
+              played: hasGamePlayed(game, players),
+            }),
+          }
+        : {}),
+      ...(isHost
+        ? (() => {
+            const allDeviceClaimed =
+              players.length === game.playerCount &&
+              players.every((player) => player.userId !== undefined && Boolean(player.deviceId))
+            const minSetupPlayers = Math.max(
+              2,
+              ...players
+                .filter((player) => player.userId !== undefined)
+                .map((player) => player.seat),
+            )
+            return {
+              ...(allDeviceClaimed ? { allDeviceClaimed: true as const } : {}),
+              // why: full lobbies match playerCount, so emitting only when unclaimed seats sit above the highest claimed seat keeps full-game updates at zero extra bytes.
+              ...(minSetupPlayers < game.playerCount ? { minSetupPlayers } : {}),
+            }
+          })()
         : {}),
       eventSequence: eventCount,
+      ...(game.preplayEventCount ? { preplayEventCount: game.preplayEventCount } : {}),
       ...(args.operation
         ? { operationStatus: await statusForOperation(ctx, game, user, eventCount, args.operation) }
         : {}),
