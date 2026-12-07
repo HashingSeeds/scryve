@@ -224,7 +224,7 @@ describe("local SQLite card database", () => {
     expect(localCardDb.getKv("scryve.collectionSync.v1.claimMigrated")).toBeUndefined()
   })
 
-  it("migrates single-account v3 rows into local and rebuilds the synced scope from its outbox", () => {
+  it("keeps single-account v3 rows local so signed-out additions are never silently assigned to a prior Pro account", () => {
     const scopeA = "https%3A%2F%2Fexample.convex.cloud.user_a"
     const raw = openDatabaseSync("scryve-cards.db")
     raw.execSync(`
@@ -263,19 +263,20 @@ describe("local SQLite card database", () => {
         deleted_at INTEGER
       );
       INSERT INTO binders (id, kind, name, game, created_at, updated_at)
-        VALUES ('deck-kept', 'deck', 'Kept Deck', 'mtg', 1, 1);
+        VALUES ('scan-a', 'scan_session', 'Scan Box', 'mtg', 1, 2);
       INSERT INTO collection_entries (
         id, game, card_id, printing_id, name, set_code, collector_number,
-        finish, condition, language, quantity, created_at, updated_at
+        finish, condition, language, quantity, binder_id, created_at, updated_at
       ) VALUES (
         'entry-a', 'mtg', 'ora-sol', 'cmm-410', 'Sol Ring', 'cmm', '410',
-        'nonfoil', 'NM', 'en', 2, 1, 1
+        'nonfoil', 'NM', 'en', 2, 'scan-a', 1, 1
       ), (
-        'entry-kept', 'mtg', 'ora-bolt', '2xm-141', 'Lightning Bolt', '2xm', '141',
-        'nonfoil', 'NM', 'en', 4, 1, 1
+        'entry-signed-out', 'mtg', 'ora-bolt', '2xm-141', 'Lightning Bolt', '2xm', '141',
+        'nonfoil', 'NM', 'en', 4, NULL, 1, 1
       );
       PRAGMA user_version = 3;
     `)
+    // why: v3 left active set after sign-out, so entry-signed-out sits beside entry-a with no owner column.
     raw.runSync("INSERT OR REPLACE INTO kv_entries (key, value, updated_at) VALUES (?, ?, ?)", [
       "scryve.collectionSync.v1.active",
       scopeA,
@@ -286,44 +287,35 @@ describe("local SQLite card database", () => {
       JSON.stringify({ cursor: 12, uploaded: true }),
       1,
     ])
+    const neverProScope = "https%3A%2F%2Fexample.convex.cloud.user_never_pro"
     raw.runSync("INSERT OR REPLACE INTO kv_entries (key, value, updated_at) VALUES (?, ?, ?)", [
-      "scryve.collectionSync.v1.kept.collectionEntry:entry-kept",
-      "1",
-      1,
-    ])
-    raw.runSync("INSERT OR REPLACE INTO kv_entries (key, value, updated_at) VALUES (?, ?, ?)", [
-      "scryve.collectionSync.v1.kept.binder:deck-kept",
-      "1",
+      `scryve.collectionSync.v1.state.${neverProScope}`,
+      JSON.stringify({ cursor: 0, uploaded: false }),
       1,
     ])
     resetLocalCardDbConnection()
 
-    // why: a synced scope identifies the last account that synced, not who wrote every row, so ambiguous rows stay local while the scope rebuilds from server and outbox.
-    expect(localCardDb.listCollectionEntries({ ownerScope: LOCAL_COLLECTION_SCOPE })).toMatchObject(
-      [
-        { id: "entry-a", quantity: 2 },
-        { id: "entry-kept", quantity: 4 },
-      ],
-    )
-    expect(localCardDb.listBinders("deck", LOCAL_COLLECTION_SCOPE)).toMatchObject([
-      { id: "deck-kept", name: "Kept Deck" },
-    ])
     expect(localCardDb.listCollectionEntries({ ownerScope: scopeA })).toEqual([])
-    expect(localCardDb.listBinders("deck", scopeA)).toEqual([])
+    expect(localCardDb.listBinders(undefined, scopeA)).toEqual([])
     expect(
-      localCardDb.getKv("scryve.collectionSync.v1.kept.collectionEntry:entry-kept"),
-    ).toBeUndefined()
-    expect(localCardDb.getKv("scryve.collectionSync.v1.kept.binder:deck-kept")).toBeUndefined()
+      localCardDb
+        .listCollectionEntries({ ownerScope: LOCAL_COLLECTION_SCOPE })
+        .map((entry) => entry.id)
+        .sort(),
+    ).toEqual(["entry-a", "entry-signed-out"])
+    expect(localCardDb.listBinders("binder", LOCAL_COLLECTION_SCOPE)).toMatchObject([
+      { id: "scan-a", kind: "binder", name: "Scan Box" },
+    ])
     expect(JSON.parse(localCardDb.getKv(`scryve.collectionSync.v1.state.${scopeA}`) ?? "")).toEqual(
-      {
-        cursor: 0,
-        uploaded: true,
-      },
+      { cursor: 0, uploaded: true },
     )
+    expect(
+      JSON.parse(localCardDb.getKv(`scryve.collectionSync.v1.state.${neverProScope}`) ?? ""),
+    ).toEqual({ cursor: 0, uploaded: false })
     expect(
       new Set(JSON.parse(localCardDb.getKv("scryve.collectionSync.v1.claimMigrated") ?? "[]")),
     ).toEqual(
-      new Set(["binder:deck-kept", "collectionEntry:entry-a", "collectionEntry:entry-kept"]),
+      new Set(["binder:scan-a", "collectionEntry:entry-a", "collectionEntry:entry-signed-out"]),
     )
   })
 
@@ -873,5 +865,119 @@ describe("local SQLite card database", () => {
         uploaded: true,
       },
     )
+  })
+
+  it("matches cleared notes and legacy scan_session binders during multi-account outbox replay", () => {
+    const scopeA = "https%3A%2F%2Fexample.convex.cloud.user_notes_a"
+    const scopeB = "https%3A%2F%2Fexample.convex.cloud.user_notes_b"
+    const raw = openDatabaseSync("scryve-cards.db")
+    raw.execSync(`
+      DROP TABLE IF EXISTS binders;
+      DROP TABLE IF EXISTS collection_entries;
+      CREATE TABLE binders (
+        id TEXT PRIMARY KEY NOT NULL,
+        kind TEXT NOT NULL,
+        name TEXT NOT NULL,
+        game TEXT,
+        default_set_code TEXT,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        archived_at INTEGER
+      );
+      CREATE TABLE collection_entries (
+        id TEXT PRIMARY KEY NOT NULL,
+        game TEXT NOT NULL,
+        card_id TEXT NOT NULL,
+        printing_id TEXT NOT NULL,
+        name TEXT NOT NULL,
+        set_code TEXT NOT NULL,
+        collector_number TEXT NOT NULL,
+        finish TEXT NOT NULL,
+        condition TEXT NOT NULL,
+        language TEXT NOT NULL,
+        edition TEXT,
+        quantity INTEGER NOT NULL,
+        binder_id TEXT,
+        acquired_cents INTEGER,
+        notes TEXT,
+        image_url TEXT,
+        small_image_url TEXT,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        deleted_at INTEGER
+      );
+      INSERT INTO binders (id, kind, name, game, created_at, updated_at)
+        VALUES ('scan-same', 'scan_session', 'Scan Session', 'mtg', 1, 5);
+      INSERT INTO collection_entries (
+        id, game, card_id, printing_id, name, set_code, collector_number,
+        finish, condition, language, quantity, notes, created_at, updated_at
+      ) VALUES (
+        'entry-cleared-notes', 'mtg', 'ora-sol', 'cmm-410', 'Sol Ring', 'cmm', '410',
+        'nonfoil', 'NM', 'en', 2, '', 1, 5
+      );
+      PRAGMA user_version = 3;
+    `)
+    raw.runSync("INSERT OR REPLACE INTO kv_entries (key, value, updated_at) VALUES (?, ?, ?)", [
+      `scryve.collectionSync.v1.state.${scopeA}`,
+      JSON.stringify({ cursor: 4, uploaded: true }),
+      1,
+    ])
+    raw.runSync("INSERT OR REPLACE INTO kv_entries (key, value, updated_at) VALUES (?, ?, ?)", [
+      `scryve.collectionSync.v1.state.${scopeB}`,
+      JSON.stringify({ cursor: 8, uploaded: true }),
+      1,
+    ])
+    raw.runSync("INSERT OR REPLACE INTO kv_entries (key, value, updated_at) VALUES (?, ?, ?)", [
+      `scryve.collectionSync.v1.outbox.${scopeA}/collectionEntry:entry-cleared-notes`,
+      JSON.stringify({
+        type: "collectionEntry",
+        ...solRing,
+        id: "entry-cleared-notes",
+        notes: "",
+        updatedAt: 5,
+      }),
+      1,
+    ])
+    raw.runSync("INSERT OR REPLACE INTO kv_entries (key, value, updated_at) VALUES (?, ?, ?)", [
+      `scryve.collectionSync.v1.outbox.${scopeA}/binder:scan-same`,
+      JSON.stringify({
+        type: "binder",
+        id: "scan-same",
+        kind: "scan_session",
+        name: "Scan Session",
+        game: "mtg",
+        createdAt: 1,
+        updatedAt: 5,
+      }),
+      1,
+    ])
+    raw.runSync("INSERT OR REPLACE INTO kv_entries (key, value, updated_at) VALUES (?, ?, ?)", [
+      `scryve.collectionSync.v1.outbox.${scopeB}/binder:scan-new`,
+      JSON.stringify({
+        type: "binder",
+        id: "scan-new",
+        kind: "scan_session",
+        name: "New Scan Session",
+        game: "mtg",
+        createdAt: 2,
+        updatedAt: 6,
+      }),
+      1,
+    ])
+    resetLocalCardDbConnection()
+
+    const migratedKeys = new Set(
+      JSON.parse(localCardDb.getKv("scryve.collectionSync.v1.claimMigrated") ?? "[]") as string[],
+    )
+    expect(migratedKeys.has("collectionEntry:entry-cleared-notes")).toBe(false)
+    expect(migratedKeys.has("binder:scan-same")).toBe(false)
+    expect(localCardDb.getBinder("scan-same", LOCAL_COLLECTION_SCOPE)).toMatchObject({
+      kind: "binder",
+      name: "Scan Session",
+    })
+    expect(localCardDb.getBinder("scan-new", LOCAL_COLLECTION_SCOPE)).toMatchObject({
+      kind: "binder",
+      name: "New Scan Session",
+    })
   })
 })

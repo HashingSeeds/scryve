@@ -1,3 +1,4 @@
+import { Platform } from "react-native"
 import type { FunctionArgs, FunctionReturnType } from "convex/server"
 
 import { localCardDb } from "@/storage/localDb"
@@ -67,7 +68,13 @@ const outboxKey = (scope: string, key: string) => `${OUTBOX_PREFIX}${scope}/${ke
 
 /** why: queues only for accounts that sync here, so free and signed-out edits write nothing extra. One row per record keeps only its newest change. Oversized records stay on this device. */
 export function enqueueSyncRecords(scope: string, records: readonly SyncRecord[]): void {
-  if (records.length === 0 || scope === LOCAL_COLLECTION_SCOPE || !readSyncState(scope)) return
+  if (
+    Platform.OS === "web" ||
+    records.length === 0 ||
+    scope === LOCAL_COLLECTION_SCOPE ||
+    !readSyncState(scope)
+  )
+    return
   let queued = false
   localCardDb.transaction(() => {
     for (const record of records) {
@@ -81,6 +88,33 @@ export function enqueueSyncRecords(scope: string, records: readonly SyncRecord[]
     }
   })
   if (queued) for (const listener of listeners) listener(scope)
+}
+
+/** why: earlier builds initialized sync state during claim on web and free mobile accounts, leaving undrained outbox entries; always clear never-uploaded sync state so later free edits stop queueing, while preserving any queued binder deletion in case Pro renews. */
+export function clearLeakedSyncOutbox(scope: string, options?: { force?: boolean }): void {
+  if (scope === LOCAL_COLLECTION_SCOPE) return
+  const state = readSyncState(scope)
+  if (!options?.force && (!state || state.uploaded || state.cursor !== 0)) return
+  const prefix = outboxKey(scope, "")
+  localCardDb.transaction(() => {
+    for (const key of localCardDb.getAllKvKeys()) {
+      if (!key.startsWith(prefix)) continue
+      if (!options?.force) {
+        const raw = localCardDb.getKv(key)
+        if (raw) {
+          try {
+            const parsed = JSON.parse(raw) as { type?: string; deletedAt?: number }
+            if (parsed.type === "binder" && parsed.deletedAt !== undefined) continue
+          } catch {
+            continue
+          }
+        }
+      }
+      localCardDb.deleteKv(key)
+    }
+    localCardDb.deleteKv(`${STATE_PREFIX}${scope}`)
+    if (activeSyncScope() === scope) localCardDb.deleteKv(ACTIVE_KEY)
+  })
 }
 
 export function localCollectionCardCount(): number {
@@ -117,14 +151,17 @@ export function addDeclinedSyncKeys(scope: string, keys: readonly string[]): voi
   localCardDb.setKv(`${CLAIM_DECLINED_PREFIX}${scope}`, JSON.stringify([...declined]))
 }
 
-/** why: adopt moves only cards the player has not decided about; kept cards stay signed out. */
-export function unclaimedLocalRecords(scope: string): SyncRecord[] {
+/** why: adopt moves only cards the player has not decided about; kept cards stay signed out. Lapsed-Pro recovery includes migrated rows explicitly when the account has no rows of its own. */
+export function unclaimedLocalRecords(
+  scope: string,
+  options?: { includeMigrated?: boolean },
+): SyncRecord[] {
   const declined = readDeclinedSyncKeys(scope)
-  const migrated = readMigratedSyncKeys()
+  const migrated = options?.includeMigrated ? undefined : readMigratedSyncKeys()
   return localSyncRecords(LOCAL_COLLECTION_SCOPE).filter(
     (record) =>
       !declined.has(syncKey(record)) &&
-      !migrated.has(syncKey(record)) &&
+      (!migrated || !migrated.has(syncKey(record))) &&
       (record.type === "binder" || record.deletedAt === undefined),
   )
 }
@@ -135,18 +172,30 @@ const declinedScopes = (): string[] =>
     .filter((key) => key.startsWith(CLAIM_DECLINED_PREFIX))
     .map((key) => key.slice(CLAIM_DECLINED_PREFIX.length))
 
-/** why: an identical stack decided by a different set of accounts must not absorb undecided copies; the signature keeps per-account decisions apart. */
-export function claimRestrictedId(id: string): boolean {
-  return claimRestrictionOf(id) !== undefined
+export interface ClaimRestrictions {
+  migrated: Set<string>
+  declined: { scope: string; keys: Set<string> }[]
+}
+
+export function readClaimRestrictions(): ClaimRestrictions {
+  const migrated = readMigratedSyncKeys()
+  const declined = declinedScopes()
+    .sort()
+    .map((scope) => ({ scope, keys: readDeclinedSyncKeys(scope) }))
+  return { migrated, declined }
 }
 
 /** why: stacks decided by different sets of accounts must not merge, or the surviving id drops the accounts that never saw the copies it absorbed. */
-export function claimRestrictionOf(id: string): string | undefined {
+export function claimRestrictionOf(
+  id: string,
+  restrictions?: ClaimRestrictions,
+): string | undefined {
+  const snapshot = restrictions ?? readClaimRestrictions()
   const key = `collectionEntry:${id}`
   const parts: string[] = []
-  if (readMigratedSyncKeys().has(key)) parts.push("migrated")
-  for (const scope of declinedScopes()) {
-    if (readDeclinedSyncKeys(scope).has(key)) parts.push(scope)
+  if (snapshot.migrated.has(key)) parts.push("migrated")
+  for (const { scope, keys } of snapshot.declined) {
+    if (keys.has(key)) parts.push(scope)
   }
   return parts.length === 0 ? undefined : parts.sort().join("\n")
 }
@@ -154,7 +203,9 @@ export function claimRestrictionOf(id: string): string | undefined {
 /** why: callers checking many records build the map once instead of rescanning the signed-out collection per record. */
 export function localRecordVersions(): Map<string, SyncRecord> {
   return new Map(
-    unclaimedLocalRecords(LOCAL_COLLECTION_SCOPE).map((record) => [syncKey(record), record]),
+    localSyncRecords(LOCAL_COLLECTION_SCOPE)
+      .filter((record) => record.type === "binder" || record.deletedAt === undefined)
+      .map((record) => [syncKey(record), record]),
   )
 }
 
@@ -168,12 +219,23 @@ export function localRecordMatches(
 }
 
 /** why: a split of a decided stack is a copy of it, so the split inherits the decision instead of re-opening it. */
-export function restrictClaimLike(sourceId: string, newId: string): void {
+export function restrictClaimLike(
+  sourceId: string,
+  newId: string,
+  restrictions?: ClaimRestrictions,
+): void {
+  const snapshot = restrictions ?? readClaimRestrictions()
   const sourceKey = `collectionEntry:${sourceId}`
   const newKey = `collectionEntry:${newId}`
-  if (readMigratedSyncKeys().has(sourceKey)) addMigratedSyncKeys([newKey])
-  for (const scope of declinedScopes()) {
-    if (readDeclinedSyncKeys(scope).has(sourceKey)) addDeclinedSyncKeys(scope, [newKey])
+  if (snapshot.migrated.has(sourceKey)) {
+    addMigratedSyncKeys([newKey])
+    snapshot.migrated.add(newKey)
+  }
+  for (const { scope, keys } of snapshot.declined) {
+    if (keys.has(sourceKey)) {
+      addDeclinedSyncKeys(scope, [newKey])
+      keys.add(newKey)
+    }
   }
 }
 
