@@ -922,21 +922,22 @@ describe("DecksScreen", () => {
     expect(sync).not.toHaveBeenCalled()
   })
 
-  test("a full account explains itself and opens the limit dialog instead of syncing", async () => {
-    saveGuestDeck({ name: "Local", format: "commander", game: "mtg", cards: [] })
+  test("a full account explains itself and still lets sync resolve or open the limit dialog", async () => {
+    const local = saveGuestDeck({ name: "Local", format: "commander", game: "mtg", cards: [] })
     mockListMine.value = {
       decks: [],
       capacity: { used: 2, limit: 2, premium: false, canCreate: false },
       analyticsLocked: false,
     }
-    const sync = jest.fn()
+    const sync = jest.fn().mockResolvedValue({ status: "limit_reached" })
     jest.spyOn(localDeckSync, "useLocalDeckSync").mockReturnValue({ sync, keepOnDevice: jest.fn() })
     const view = renderShelf({
       access: { ready: true, loading: false, signedIn: true, ownerId: "owner", request: jest.fn() },
     })
     expect(view.getByText("Account full.")).toBeTruthy()
+    expect(view.getByLabelText(/Local.*Account full\./)).toBeTruthy()
     fireEvent.press(view.getByLabelText("Sync Local to your account"))
-    expect(sync).not.toHaveBeenCalled()
+    expect(sync).toHaveBeenCalledWith(local.localId)
     expect(await view.findByTestId("deck-limit-dialog")).toBeTruthy()
   })
 
@@ -968,7 +969,7 @@ describe("DecksScreen", () => {
     })
     mockListMine.value = {
       decks: [commanderDeck],
-      capacity: { used: 2, limit: 2, premium: false, canCreate: true },
+      capacity: { used: 2, limit: 2, premium: false, canCreate: false },
       analyticsLocked: false,
     }
     jest.spyOn(localDeckSync, "useLocalDeckSync").mockReturnValue({

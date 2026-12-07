@@ -332,17 +332,29 @@ test("a deck from another account asks before adding it as new, after the sheet 
   expect(view.queryByTestId("deck-actions-sheet")).toBeNull()
 })
 
-test("a full account explains itself and opens the limit dialog instead of syncing", async () => {
-  mockCloudQuery.value = { used: 2, limit: 2, canCreate: false }
-  const view = renderSignedIn()
-  fireEvent.press(view.getByTestId("deck-settings-button"))
-  const sync = view.getByTestId("deck-action-sync")
-  expect(sync).toBeEnabled()
-  expect(within(sync).getByText("Account full.")).toBeTruthy()
-  fireEvent.press(sync)
-  act(() => view.UNSAFE_getByType(DeckActionsSheet).props.onDismissed?.())
-  expect(mockSync).not.toHaveBeenCalled()
-  expect(await view.findByTestId("deck-limit-dialog")).toBeTruthy()
+test("a full account explains itself and waits for the sheet to dismiss before showing the limit dialog", async () => {
+  const sheets = jest.requireMock<{
+    holdSheetDismissals: () => void
+    finishSheetDismissals: () => void
+    releaseSheetDismissals: () => void
+  }>("@expo/ui/swift-ui")
+  sheets.holdSheetDismissals()
+  try {
+    mockCloudQuery.value = { used: 2, limit: 2, canCreate: false }
+    mockSync.mockResolvedValueOnce({ status: "limit_reached" })
+    const view = renderSignedIn()
+    fireEvent.press(view.getByTestId("deck-settings-button"))
+    const sync = view.getByTestId("deck-action-sync")
+    expect(sync).toBeEnabled()
+    expect(within(sync).getByText("Account full.")).toBeTruthy()
+    await act(async () => fireEvent.press(sync))
+    expect(mockSync).toHaveBeenCalledTimes(1)
+    expect(view.queryByTestId("deck-limit-dialog")).toBeNull()
+    act(() => sheets.finishSheetDismissals())
+    expect(await view.findByTestId("deck-limit-dialog")).toBeTruthy()
+  } finally {
+    sheets.releaseSheetDismissals()
+  }
 })
 
 test("offline, sync stays listed but blocked while rename and delete still work", () => {

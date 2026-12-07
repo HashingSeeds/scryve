@@ -10,10 +10,14 @@ const mockSync = jest.fn<Promise<LocalDeckSyncResult>, [string]>()
 const mockQuery = jest.fn()
 
 jest.mock("@clerk/expo", () => ({ useUser: () => ({ user: { id: "owner" } }) }))
-const mockEntitlements: { value?: { deckVersions: boolean } } = {}
+const mockEntitlements: { value?: { deckVersions: boolean }; error?: Error } = {}
+const mockUseQuery = jest.fn((..._args: unknown[]) => {
+  if (mockEntitlements.error) throw mockEntitlements.error
+  return mockEntitlements.value
+})
 jest.mock("convex/react", () => ({
   useConvex: () => ({ query: mockQuery }),
-  useQuery: () => mockEntitlements.value,
+  useQuery: (...args: unknown[]) => mockUseQuery(...args),
 }))
 jest.mock("../../../convex/_generated/api", () => ({
   api: { decks: { detail: "decks.detail" }, entitlements: { current: "entitlements.current" } },
@@ -64,6 +68,8 @@ function renderSeat({
 beforeEach(() => {
   mockGuestDecks = [angels]
   mockEntitlements.value = undefined
+  mockEntitlements.error = undefined
+  mockUseQuery.mockClear()
   mockSync.mockReset()
   mockQuery.mockReset()
 })
@@ -99,6 +105,22 @@ it("says a deck is over the account's version limit before the tap", () => {
   expect(screen.getByTestId("seat-1-sync-and-use-local-angels")).toBeDisabled()
   fireEvent.press(screen.getByTestId("seat-1-sync-and-use-local-angels"))
   expect(mockSync).not.toHaveBeenCalled()
+})
+
+it("keeps rendering when entitlements fail before the account profile is ready", () => {
+  const spy = jest.spyOn(console, "error").mockImplementation(() => {})
+  mockEntitlements.error = new Error("Unauthorized")
+  mockGuestDecks = [{ ...angels, versions: [{ number: 1 }, { number: 2 }, { number: 3 }] }]
+  renderSeat()
+  expect(screen.getByText("Calling All Angels")).toBeTruthy()
+  expect(screen.getByTestId("seat-1-sync-and-use-local-angels")).toBeEnabled()
+  spy.mockRestore()
+})
+
+it("skips the entitlement subscription when no local deck has versions", () => {
+  mockGuestDecks = [angels]
+  renderSeat()
+  expect(mockUseQuery).not.toHaveBeenCalled()
 })
 
 it("keeps the counts when the server refuses a version limit", async () => {

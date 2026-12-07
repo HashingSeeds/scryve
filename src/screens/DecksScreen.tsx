@@ -175,6 +175,7 @@ function DeckRow({
               ? translate("decks:shelf.needsReview", { name: deck.name })
               : translate("decks:shelf.inAccountLabel", { name: deck.name }),
           identity ? identityLabel(identity) : undefined,
+          syncNote,
         ]
           .filter(Boolean)
           .join(". ")}
@@ -284,7 +285,6 @@ function DeviceDeckRow({
   versionPremium,
   busy,
   onSync,
-  onAccountFull,
   onPress,
 }: {
   deck: ShelfDeck
@@ -298,7 +298,6 @@ function DeviceDeckRow({
   versionPremium?: boolean
   busy: boolean
   onSync: () => void
-  onAccountFull: () => void
   onPress: () => void
 }) {
   const readiness = pending
@@ -320,12 +319,7 @@ function DeviceDeckRow({
       showGame={showGame}
       favoriteSlot
       onSync={
-        showSync
-          ? () => {
-              if (reason === "accountFull") onAccountFull()
-              else if (!readiness) onSync()
-            }
-          : undefined
+        showSync ? () => (!readiness || reason === "accountFull" ? onSync() : undefined) : undefined
       }
       syncDisabled={busy || reason === "versionLimit"}
       syncNote={
@@ -515,7 +509,11 @@ function DeckShelf({
       ? undefined
       : { decks: localDecks }
     : onlineMine
-  const entitlements = useQuery(api.entitlements.current, access?.ready ? {} : "skip")
+  const needsVersionEntitlement = pendingDecks.some((deck) => Boolean(deck.versions?.length))
+  const entitlements = useQuery(
+    api.entitlements.current,
+    access?.ready && needsVersionEntitlement ? {} : "skip",
+  )
   const versionPremium = entitlements === undefined ? undefined : entitlements.deckVersions === true
   const capacity = onlineMine ? { canCreate: onlineMine.capacity.canCreate } : undefined
   const setFavorite = useMutation(api.decks.setFavorite)
@@ -673,9 +671,6 @@ function DeckShelf({
               versionPremium={versionPremium}
               busy={shelfSync.busy}
               onSync={() => void syncFromShelf(row.deck)}
-              onAccountFull={() =>
-                shelfSync.openAccountLimit(guestDeckLocalId(String(row.deck._id)))
-              }
               onPress={() => selectLocalDeck(row.deck, onSelect)}
             />
           ) : (

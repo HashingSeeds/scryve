@@ -1,7 +1,8 @@
-import { useRef, useState, type ReactNode } from "react"
+import { useEffect, useRef, useState, type ReactNode } from "react"
 import { useUser } from "@clerk/expo"
 import { useConvex, useQuery } from "convex/react"
 
+import { ConvexQueryBoundary } from "@/features/async/ConvexQueryBoundary"
 import type { LobbyDeviceDecks } from "@/features/connected/LobbySeatList"
 import { deviceDeckSyncReadiness } from "@/features/decks/deviceDeckSyncReadiness"
 import { useGuestDecks, type GuestDeck } from "@/features/decks/guestDeck"
@@ -37,8 +38,12 @@ export function LobbyDeviceDeckSource({
   const { user } = useUser()
   const locals = useGuestDecks()
   const { sync } = useLocalDeckSync(user?.id)
-  const entitlements = useQuery(api.entitlements.current, online ? {} : "skip")
-  const versionPremium = entitlements === undefined ? undefined : entitlements.deckVersions === true
+  const checkVersionEntitlement =
+    online && Boolean(user?.id) && locals.some((deck) => Boolean(deck.versions?.length))
+  const [versionPremium, setVersionPremium] = useState<boolean>()
+  useEffect(() => {
+    if (!checkVersionEntitlement) setVersionPremium(undefined)
+  }, [checkVersionEntitlement])
   const [syncingLocalId, setSyncingLocalId] = useState<string>()
   const syncingRef = useRef<string>(undefined)
   const [failure, setFailure] = useState<{ localId: string; error: string }>()
@@ -96,6 +101,12 @@ export function LobbyDeviceDeckSource({
 
   return (
     <>
+      {checkVersionEntitlement ? (
+        // why: if the Convex user profile is still being provisioned, Nearby play must still work and the server's version_limit response covers the check.
+        <ConvexQueryBoundary fallback={() => null}>
+          <VersionEntitlementQuery onChange={setVersionPremium} />
+        </ConvexQueryBoundary>
+      ) : null}
       {children({
         decks: locals.map((local) => ({
           localId: local.localId,
@@ -123,4 +134,15 @@ export function LobbyDeviceDeckSource({
       ) : null}
     </>
   )
+}
+
+function VersionEntitlementQuery({
+  onChange,
+}: {
+  onChange: (versionPremium: boolean | undefined) => void
+}) {
+  const entitlements = useQuery(api.entitlements.current)
+  const premium = entitlements === undefined ? undefined : entitlements.deckVersions === true
+  useEffect(() => onChange(premium), [premium, onChange])
+  return null
 }

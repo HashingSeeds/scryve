@@ -183,6 +183,7 @@ export function GuestDeckDetailScreen({
   const deckSync = useLocalDeckSyncAction({
     access,
     localId,
+    modalBlocked: Boolean(sheets.shown),
     onSynced: (deckId) => onSynced?.(deckId),
     onSyncingChange: setSyncing,
   })
@@ -454,8 +455,7 @@ export function GuestDeckDetailScreen({
             onPress: () => {
               if (syncReadiness && syncReadiness.reason !== "accountFull") return
               setSheet(undefined)
-              if (syncReadiness?.reason === "accountFull") deckSync.openAccountLimit()
-              else deckSync.sync()
+              deckSync.sync()
             },
           },
         ]
