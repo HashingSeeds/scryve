@@ -18,6 +18,7 @@ import { useAppTheme } from "@/theme/context"
 import { $appDirection } from "@/theme/direction"
 import type { ThemedStyle } from "@/theme/types"
 
+import { sheetDetents } from "./sheetDetents"
 import type { SheetProps } from "./sheetTypes"
 
 // why: the universal BottomSheet drops SwiftUI's onDismiss, and iOS can't present a Modal before it fires.
@@ -51,7 +52,11 @@ export function Sheet({
       setSheetExpanded(expanded)
     }
   }, [visible, expanded])
-  const fitted = sheetDetents(fit ? (tall ? height : contentHeight) : undefined, height)
+  const fitted = sheetDetents(
+    fit ? (tall ? height : contentHeight) : undefined,
+    height,
+    onExpandedChange !== undefined,
+  )
   const detents: PresentationDetent[] =
     onExpandedChange && !fitted.includes("large") ? [...fitted, "large"] : fitted
   const isExpanded = onExpandedChange ? expanded : sheetExpanded
@@ -145,16 +150,6 @@ export function Sheet({
       </BottomSheet>
     </Host>
   )
-}
-
-// why: like iOS's own tall sheets and Material's partial expand, content taller than half the screen opens at medium.
-function sheetDetents(
-  contentHeight: number | undefined,
-  screenHeight: number,
-): PresentationDetent[] {
-  if (contentHeight === undefined) return ["medium", "large"]
-  if (contentHeight === 0) return ["medium"]
-  return contentHeight > screenHeight / 2 ? ["medium", "large"] : [{ height: contentHeight }]
 }
 
 const FIT_TOP_GAP = 24
