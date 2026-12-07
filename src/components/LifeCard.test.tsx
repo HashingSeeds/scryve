@@ -625,8 +625,7 @@ describe("LifeCard", () => {
     }
   })
 
-  it("spaces split partners far enough apart that their grown rings never cross", () => {
-    const onPress = jest.fn()
+  it("gives split partners room for their grown rings, and gives the gap back when the row is short", () => {
     const view = render(
       <ThemeProvider initialContext="dark">
         <LifeCard
@@ -636,7 +635,7 @@ describe("LifeCard", () => {
           color="#41476E"
           commanderDamage={commanderDamage({
             players: commanderPlayers,
-            who: { elsewhere: false, idle: false, singleCommander: false, onPress },
+            who: { elsewhere: false, idle: false, singleCommander: false, onPress: jest.fn() },
             partners: true,
           })}
           onChange={jest.fn()}
@@ -644,9 +643,14 @@ describe("LifeCard", () => {
       </ThemeProvider>,
     )
     const art = seatMarkArt(shapeForSeat(1))
-    const { gap } = StyleSheet.flatten(view.getByTestId("commander-marks-seat-1").props.style)
-    const grownRingDiameter = 1.3 * 4 * 0.42 * Math.min(art.width, art.height)
-    expect(Number(gap) + art.width).toBeGreaterThan(grownRingDiameter)
+    // why: the ring is a circle of 0.42 of its box's shorter side, the box is twice the mark's, and the mark grows 1.3 times.
+    const ringDiameter = 1.3 * 4 * 0.42 * Math.min(art.width, art.height)
+    const gap = StyleSheet.flatten(view.getByTestId("commander-marks-seat-1-gap").props.style)
+    const row = StyleSheet.flatten(view.getByTestId("commander-marks-seat-1").props.style)
+    expect(gap.flexBasis + art.width).toBeGreaterThan(ringDiameter)
+    expect(gap.flexShrink).toBe(1)
+    expect(gap.minWidth).toBeLessThan(gap.flexBasis)
+    expect(Number(row.paddingHorizontal) * 2 + art.width).toBeGreaterThanOrEqual(ringDiameter)
   })
 
   it("lets the name run the whole row when no commander strip holds the far corner", () => {

@@ -12,7 +12,6 @@ import { ThemeProvider } from "@/theme/context"
 import { spacing } from "@/theme/spacing"
 import { accessibleForeground } from "@/utils/colorContrast"
 
-import { wakeRingOverhang } from "./CommanderMarks"
 import { EdgeTabsShownContext } from "./EdgeTabs"
 import { LifeCard } from "./LifeCard"
 import { lifeControlTestId } from "./LifeControls"
@@ -150,7 +149,7 @@ describe("PlayerGrid", () => {
   it("sits a commander team's heads far enough in from the card that a grown ring stays on it", () => {
     const seats = players(4)
     const ids = seats.map(({ id }) => id)
-    const render2 = (commanderDamage?: typeof idleCommanderDamage) => {
+    const heads = (commanderDamage?: typeof idleCommanderDamage) => {
       const view = render(
         <ThemeProvider>
           <PlayerGrid
@@ -162,14 +161,20 @@ describe("PlayerGrid", () => {
         </ThemeProvider>,
       )
       layoutCards(view)
-      return StyleSheet.flatten(view.getByTestId("team-identity-seat-1").props.style)
+      return [1, 2].map((seat) =>
+        StyleSheet.flatten(view.getByTestId(`team-identity-seat-${seat}`).props.style),
+      )
     }
-    const plain = render2()
-    const commander = render2(idleCommanderDamage)
-    const overhang = wakeRingOverhang(seatMarkArt(shapeForSeat(1)))
-    expect(commander.left).toBeGreaterThanOrEqual(overhang)
-    expect(commander.top).toBeGreaterThanOrEqual(overhang)
-    expect(commander.left).toBeGreaterThan(Number(plain.left))
+    const plain = heads()
+    const commander = heads(idleCommanderDamage)
+    commander.forEach((head, index) => {
+      const art = seatMarkArt(shapeForSeat(index + 1))
+      // why: the grown ring reaches 1.3 × 4 × 0.42 of the mark's shorter side across, centered on the mark.
+      const reach = (1.3 * 4 * 0.42 * Math.min(art.width, art.height) - art.height) / 2
+      expect(head.top).toBeGreaterThanOrEqual(reach)
+      expect(head[index === 0 ? "left" : "right"]).toBeGreaterThanOrEqual(reach)
+      expect(head.top).toBeGreaterThan(Number(plain[index]?.top))
+    })
   })
 
   it("wakes the opposing team's heads after a − on a zone and lands the hit on the zone's lead", () => {

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, type ReactNode } from "react"
+import { Fragment, useEffect, useMemo, type ReactNode } from "react"
 import type { StyleProp, TextStyle, ViewStyle } from "react-native"
 import { View } from "react-native"
 import Animated, {
@@ -109,14 +109,15 @@ export function CommanderMarks({
   const split =
     ((!!who && !who.idle && !who.singleCommander) || throwing) && (partners || names.length === 2)
   const slots: readonly CommanderSlot[] = split ? [undefined, PARTNER_COMMANDER] : [undefined]
-  // why: both partners wake at once, so the gap keeps their grown rings from crossing as well as the marks from touching.
-  const pairGap = {
-    gap: split
-      ? Math.max(
-          art.height * (WAKE_SCALE - 1) + LABEL_GAP,
-          RING_REACH * Math.min(art.width, art.height) - art.width + RING_CLEARANCE,
-        )
-      : 0,
+  const ringDiameter = RING_REACH * Math.min(art.width, art.height)
+  // why: both partners wake at once. Their grown rings need room past the marks and between them, but the pair gives the gap back, down to the marks' own, when the row is too short for both.
+  const pairRoom: ViewStyle = {
+    paddingHorizontal: split ? Math.max(0, (ringDiameter - art.width) / 2) : 0,
+  }
+  const pairGap: ViewStyle = {
+    flexBasis: Math.max(0, ringDiameter - art.width + RING_CLEARANCE),
+    flexShrink: 1,
+    minWidth: art.height * (WAKE_SCALE - 1) + LABEL_GAP,
   }
   const fallback = (commander: CommanderSlot) =>
     translate(commander ? "board:commander.unnamedPartner" : "board:commander.unnamed")
@@ -124,39 +125,43 @@ export function CommanderMarks({
     <View
       testID={`commander-marks-seat-${seatNumber}`}
       pointerEvents="box-none"
-      style={[$row, pairGap, style]}
+      style={[$row, pairRoom, style]}
     >
       {slots.map((commander, index) => {
         const name = split ? (names[index] ?? fallback(commander)) : undefined
         return (
-          <WakingMark
-            key={index}
-            testID={`commander-mark-seat-${seatNumber}${commander ? "-partner" : ""}`}
-            tappable={!!who}
-            asking={isAwake(who, commander)}
-            ring={who?.window}
-            selected={!!who?.chosen && who.chosen.commander === commander}
-            label={name}
-            labelSide={index === 0 && split ? "start" : "end"}
-            accessibilityLabel={translate("board:commander.assignFrom", {
-              identity: name ?? playerName,
-            })}
-            ink={ink}
-            anchorKey={
-              playerId && (split ? flingKey.mark(playerId, !!commander) : flingKey.seat(playerId))
-            }
-            onPress={() => who?.onPress(commander)}
-          >
-            <PlayerMark
-              seatNumber={seatNumber}
-              shape={shape}
-              color={ink}
-              insetSwordColor={swordColor}
-              foil={foil}
-              size={art.size}
-              style={art.trim}
-            />
-          </WakingMark>
+          <Fragment key={index}>
+            {index > 0 ? (
+              <View testID={`commander-marks-seat-${seatNumber}-gap`} style={pairGap} />
+            ) : null}
+            <WakingMark
+              testID={`commander-mark-seat-${seatNumber}${commander ? "-partner" : ""}`}
+              tappable={!!who}
+              asking={isAwake(who, commander)}
+              ring={who?.window}
+              selected={!!who?.chosen && who.chosen.commander === commander}
+              label={name}
+              labelSide={index === 0 && split ? "start" : "end"}
+              accessibilityLabel={translate("board:commander.assignFrom", {
+                identity: name ?? playerName,
+              })}
+              ink={ink}
+              anchorKey={
+                playerId && (split ? flingKey.mark(playerId, !!commander) : flingKey.seat(playerId))
+              }
+              onPress={() => who?.onPress(commander)}
+            >
+              <PlayerMark
+                seatNumber={seatNumber}
+                shape={shape}
+                color={ink}
+                insetSwordColor={swordColor}
+                foil={foil}
+                size={art.size}
+                style={art.trim}
+              />
+            </WakingMark>
+          </Fragment>
         )
       })}
     </View>
