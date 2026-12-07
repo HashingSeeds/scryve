@@ -835,6 +835,7 @@ describe("DecksScreen", () => {
       pickableIds: new Set([commanderDeck._id, guestDeckRouteId(picked.localId)]),
     })
     expect(view.getByText("Picked")).toBeTruthy()
+    expect(view.queryByLabelText("Sync Picked to your account")).toBeNull()
     expect(view.queryByText("Left out")).toBeNull()
     expect(view.queryByText("Mono Red")).toBeNull()
     fireEvent.press(view.getByText("Existing Deck"))
@@ -856,6 +857,35 @@ describe("DecksScreen", () => {
     })
     expect(view.getByLabelText("Sync Local 0 to your account")).toBeTruthy()
     expect(view.queryByTestId("local-deck-sync-overlay")).toBeNull()
+  })
+
+  test("offers no sync on a device deck the account already has", () => {
+    const local = saveGuestDeck({ name: "Local", format: "commander", game: "mtg", cards: [] })
+    jest.spyOn(deckSync, "isDeckSyncEnabled").mockReturnValue(true)
+    jest.spyOn(deckSync, "useDeckSync").mockReturnValue({
+      decks: [],
+      metadata: [
+        {
+          id: standardDeck._id,
+          deckId: standardDeck._id as Id<"decks">,
+          deckKey: local.localId,
+          name: "Local",
+          format: "commander",
+          game: "mtg",
+          note: "",
+          revision: 1,
+          deleted: false,
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      ],
+      loading: false,
+      retry: jest.fn(),
+    })
+    const view = renderShelf({
+      access: { ready: true, loading: false, signedIn: true, ownerId: "owner", request: jest.fn() },
+    })
+    expect(view.queryByLabelText("Sync Local to your account")).toBeNull()
   })
 
   test("marks a device deck's glyph as a sync button and keeps account glyphs inert", () => {

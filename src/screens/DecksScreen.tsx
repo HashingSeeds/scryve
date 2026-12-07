@@ -528,7 +528,7 @@ function DeckShelf({
       </View>
     )
 
-  const showsSyncOverlay = !pickableIds && !synced.loading && Boolean(shelfSync.error)
+  const showsSyncOverlay = !pickableIds && Boolean(shelfSync.error)
   const listContentStyle = showsSyncOverlay
     ? [
         themed($listContent),
