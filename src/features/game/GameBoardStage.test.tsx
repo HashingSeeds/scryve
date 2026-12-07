@@ -1,28 +1,57 @@
-import { StyleSheet, View, type ViewProps } from "react-native"
+import { useContext } from "react"
+import { Dimensions, Pressable, StyleSheet, View } from "react-native"
 import { act, fireEvent, render, screen, within } from "@testing-library/react-native"
 
+import { useBoardCornerRadii } from "@/components/boardCorners"
+import { CounterNameOpenContext } from "@/components/CounterNamePanel"
 import type { GameMenuActions, RadialMenuAction } from "@/components/GameRadialMenu"
 import type { PlayerGridProps } from "@/components/PlayerGrid"
 import { ThemeProvider } from "@/theme/context"
 
 import { GameBoardStage } from "./GameBoardStage"
-import type { ScreenPinnedMetrics } from "../../../modules/screen-pinned-view"
+import type {
+  ScreenPinnedMetrics,
+  ScreenPinnedViewProps,
+} from "../../../modules/screen-pinned-view"
 
-const mockNative: { report?: (metrics: ScreenPinnedMetrics) => void } = {}
+const mockNativeReport = jest.fn<void, [ScreenPinnedMetrics]>()
 
 jest.mock("../../../modules/screen-pinned-view", () => {
   const { View: MockView } = jest.requireActual<typeof import("react-native")>("react-native")
   return {
     SCREEN_PINNING_AVAILABLE: true,
-    ScreenPinnedView: ({
-      onOrientationChange,
-      ...props
-    }: ViewProps & { onOrientationChange: (metrics: ScreenPinnedMetrics) => void }) => {
-      mockNative.report = onOrientationChange
+    ScreenPinnedView: ({ onOrientationChange, ...props }: ScreenPinnedViewProps) => {
+      mockNativeReport.mockImplementation((metrics) => onOrientationChange?.(metrics))
       return <MockView testID="screen-pinned-view" {...props} />
     },
   }
 })
+
+jest.mock("../../../modules/display-corners", () => ({
+  displayCorners: () => ({ frame: "window", radii: [10, 20, 30, 40] }),
+}))
+
+function GridProbe() {
+  const setNaming = useContext(CounterNameOpenContext)
+  const [
+    borderTopLeftRadius,
+    borderTopRightRadius,
+    borderBottomRightRadius,
+    borderBottomLeftRadius,
+  ] = useBoardCornerRadii() ?? []
+  return (
+    <Pressable
+      testID="grid"
+      onPress={() => setNaming?.(true)}
+      style={{
+        borderTopLeftRadius: borderTopLeftRadius ?? undefined,
+        borderTopRightRadius: borderTopRightRadius ?? undefined,
+        borderBottomRightRadius: borderBottomRightRadius ?? undefined,
+        borderBottomLeftRadius: borderBottomLeftRadius ?? undefined,
+      }}
+    />
+  )
+}
 
 function menuActions(
   dice: RadialMenuAction = { kind: "dice", label: "Dice", onPress: jest.fn() },
@@ -54,9 +83,7 @@ describe("GameBoardStage on a pinned screen", () => {
     render(board())
 
     const insets = { top: 47, right: 0, bottom: 34, left: 0 }
-    act(() =>
-      mockNative.report?.({ pinned: true, holderAngle: 90, width: 390, height: 844, insets }),
-    )
+    act(() => mockNativeReport({ pinned: true, holderAngle: 90, width: 390, height: 844, insets }))
     // why: Reanimated's mock reads a shared value only while rendering, so the turn the menu sets after its render shows on the next one.
     screen.rerender(board())
 
@@ -72,6 +99,83 @@ describe("GameBoardStage on a pinned screen", () => {
     expect(StyleSheet.flatten(screen.getByTestId("game-menu-cluster").props.style)).toEqual(
       expect.objectContaining({ transform: [{ rotate: "90deg" }] }),
     )
+  })
+
+  it("keeps the seam on the pinned board and places the toast in the holder's window", () => {
+    const actions = menuActions()
+    const onClose = jest.fn()
+    const renderGrid = jest.fn((_orientation: PlayerGridProps["boardOrientation"]) => <GridProbe />)
+    const board = (open: boolean) => (
+      <ThemeProvider initialContext="dark">
+        <GameBoardStage
+          playerCount={3}
+          layoutVariant="auto"
+          renderGrid={renderGrid}
+          menu={{ open, actions, onToggle: jest.fn(), onClose }}
+          seam={() => <View testID="seam" />}
+          toast={<View testID="toast" />}
+        />
+      </ThemeProvider>
+    )
+    render(board(false))
+
+    const insets = { top: 47, right: 0, bottom: 34, left: 0 }
+    act(() => mockNativeReport({ pinned: true, holderAngle: 90, width: 390, height: 844, insets }))
+
+    const pinned = within(screen.getByTestId("screen-pinned-view"))
+    expect(pinned.getByTestId("seam")).toBeOnTheScreen()
+    expect(StyleSheet.flatten(pinned.getByTestId("grid").props.style)).toMatchObject({
+      borderTopLeftRadius: 40,
+      borderTopRightRadius: 10,
+      borderBottomRightRadius: 20,
+      borderBottomLeftRadius: 30,
+    })
+    const toastSlot = screen.getByTestId("board-toast-slot")
+    expect(pinned.queryByTestId("board-toast-slot")).toBeNull()
+    expect(StyleSheet.flatten(toastSlot.props.style)).toMatchObject({ top: "50%" })
+
+    fireEvent.press(pinned.getByTestId("grid"))
+    expect(pinned.queryByTestId("seam")).toBeNull()
+    expect(pinned.queryByTestId("game-menu-cluster")).toBeNull()
+    expect(screen.getByTestId("board-toast-slot", { includeHiddenElements: true })).toBe(toastSlot)
+    expect(toastSlot.props.accessibilityElementsHidden).toBe(true)
+
+    screen.rerender(board(true))
+    expect(pinned.getByTestId("game-menu-cluster")).toBeOnTheScreen()
+    expect(pinned.queryByTestId("seam")).toBeNull()
+    fireEvent.press(pinned.getByTestId("game-menu-backdrop"))
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it("uses the window size and omits board orientation when the native host unpins", () => {
+    const renderGrid = jest.fn(() => <View />)
+    const onBoardSizeChange = jest.fn()
+    render(
+      <ThemeProvider initialContext="dark">
+        <GameBoardStage
+          playerCount={2}
+          layoutVariant="auto"
+          renderGrid={renderGrid}
+          menu={{ open: false, actions: menuActions(), onToggle: jest.fn(), onClose: jest.fn() }}
+          onBoardSizeChange={onBoardSizeChange}
+        />
+      </ThemeProvider>,
+    )
+
+    act(() =>
+      mockNativeReport({
+        pinned: false,
+        holderAngle: 90,
+        width: 300,
+        height: 500,
+        insets: { top: 0, right: 0, bottom: 0, left: 0 },
+      }),
+    )
+
+    const { width, height } = Dimensions.get("window")
+    expect(renderGrid).toHaveBeenLastCalledWith(undefined)
+    expect(onBoardSizeChange).toHaveBeenLastCalledWith({ width, height })
+    expect(screen.getByTestId("game-menu-cluster")).toBeOnTheScreen()
   })
 
   it("turns the connected sync status with the menu so the holder can read it", () => {
