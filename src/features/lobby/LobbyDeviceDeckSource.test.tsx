@@ -10,9 +10,16 @@ const mockSync = jest.fn<Promise<LocalDeckSyncResult>, [string]>()
 const mockQuery = jest.fn()
 
 jest.mock("@clerk/expo", () => ({ useUser: () => ({ user: { id: "owner" } }) }))
-jest.mock("convex/react", () => ({ useConvex: () => ({ query: mockQuery }) }))
-jest.mock("../../../convex/_generated/api", () => ({ api: { decks: { detail: "decks.detail" } } }))
+const mockEntitlements: { value?: { deckVersions: boolean } } = {}
+jest.mock("convex/react", () => ({
+  useConvex: () => ({ query: mockQuery }),
+  useQuery: () => mockEntitlements.value,
+}))
+jest.mock("../../../convex/_generated/api", () => ({
+  api: { decks: { detail: "decks.detail" }, entitlements: { current: "entitlements.current" } },
+}))
 jest.mock("@/features/decks/localDeckSync", () => ({
+  ...jest.requireActual("@/features/decks/localDeckSync"),
   useLocalDeckSync: () => ({ sync: mockSync }),
 }))
 const angels = {
@@ -24,7 +31,7 @@ const angels = {
     cards: [{ quantity: 1 }, { quantity: 98 }],
   },
 }
-let mockGuestDecks = [angels]
+let mockGuestDecks: Array<typeof angels & { versions?: readonly { number: number }[] }> = [angels]
 jest.mock("@/features/decks/guestDeck", () => ({ useGuestDecks: () => mockGuestDecks }))
 
 function renderSeat({
@@ -56,6 +63,7 @@ function renderSeat({
 
 beforeEach(() => {
   mockGuestDecks = [angels]
+  mockEntitlements.value = undefined
   mockSync.mockReset()
   mockQuery.mockReset()
 })
@@ -79,6 +87,33 @@ it("says why a deck can't sync when offline or when the account is full", () => 
   renderSeat({ canCreate: false })
   expect(screen.getByText("Account full.")).toBeTruthy()
   expect(screen.getByText("Free a slot")).toBeTruthy()
+})
+
+it("says a deck is over the account's version limit before the tap", () => {
+  mockEntitlements.value = { deckVersions: false }
+  mockGuestDecks = [{ ...angels, versions: [{ number: 1 }, { number: 2 }, { number: 3 }] }]
+  renderSeat()
+  expect(
+    screen.getByText("This deck has 3 versions. Free accounts keep 2. Delete 1 to sync."),
+  ).toBeTruthy()
+  expect(screen.getByTestId("seat-1-sync-and-use-local-angels")).toBeDisabled()
+  fireEvent.press(screen.getByTestId("seat-1-sync-and-use-local-angels"))
+  expect(mockSync).not.toHaveBeenCalled()
+})
+
+it("keeps the counts when the server refuses a version limit", async () => {
+  mockSync.mockResolvedValue({
+    status: "version_limit",
+    versions: 3,
+    limit: 2,
+    premium: false,
+  })
+  renderSeat()
+  await act(async () => fireEvent.press(screen.getByTestId("seat-1-sync-and-use-local-angels")))
+  expect(
+    screen.getByText("This deck has 3 versions. Free accounts keep 2. Delete 1 to sync."),
+  ).toBeTruthy()
+  expect(screen.getByText("Calling All Angels")).toBeTruthy()
 })
 
 it("keeps the row and shows the reason when the server refuses at the limit", async () => {

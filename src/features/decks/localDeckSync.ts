@@ -13,6 +13,7 @@ import { storedVersionName } from "./deckCopy"
 import { getDeckSyncController, isDeckSyncEnabled, type DeckSyncSnapshot } from "./decksSync"
 import { useDeckMetadataWrites } from "./decksSyncWrites"
 import { useDeckVersionWrites } from "./decksVersionWrites"
+import { versionLimitSyncMessage } from "./deviceDeckSyncReadiness"
 import {
   acknowledgeGuestDeckImport,
   deleteGuestDeck,
@@ -162,14 +163,10 @@ function importedVersions(local: GuestDeck): ImportGuestArgs["versions"] {
     : undefined
 }
 
-export function versionLimitMessage({
-  versions,
-  limit,
-  premium,
-}: Omit<Extract<LocalDeckSyncResult, { status: "version_limit" }>, "status">) {
-  return premium
-    ? translate("decks:localSync.version_limit")
-    : translate("decks:localSync.versionLimit", { versions, limit, remove: versions - limit })
+export function versionLimitMessage(
+  input: Omit<Extract<LocalDeckSyncResult, { status: "version_limit" }>, "status">,
+) {
+  return versionLimitSyncMessage(input)
 }
 
 export function localDeckSyncErrorMessage(

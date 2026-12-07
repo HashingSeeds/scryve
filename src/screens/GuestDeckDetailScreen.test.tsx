@@ -32,6 +32,9 @@ const mockSummaryQuery = jest.fn((..._args: unknown[]) => deckStatsSummary)
 const mockSearchCards = jest.fn()
 const mockConvex = { action: mockSearchCards }
 const mockConnectionState = { isWebSocketConnected: true }
+const mockCloudQuery: { value: { used: number; limit: number; canCreate?: boolean } } = {
+  value: { used: 1, limit: 2 },
+}
 jest.mock("@/features/library/LibraryTabs", () => ({ LibraryTabs: () => null }))
 jest.mock("@legendapp/list/react-native", () => require("../../test/support/legendListAsFlatList"))
 jest.mock("convex/react", () => ({
@@ -43,7 +46,7 @@ jest.mock("convex/react", () => ({
         ? undefined
         : mockSummaryQuery(...args)
       : JSON.stringify(args[1]) === "{}"
-        ? { used: 1, limit: 2 }
+        ? mockCloudQuery.value
         : JSON.stringify(args[1]).includes("paginationOpts")
           ? mockGamesQuery(...args)
           : mockStatsQuery(...args),
@@ -161,6 +164,7 @@ beforeEach(() => {
   mockSaveGuestDeck.mockClear()
   mockDeleteGuestDeck.mockClear()
   mockSync.mockReset()
+  mockCloudQuery.value = { used: 1, limit: 2 }
 })
 
 test("changes a cached commander offline and saves both sections without changing the card count", async () => {
@@ -326,6 +330,19 @@ test("a deck from another account asks before adding it as new, after the sheet 
   fireEvent.press(await view.findByTestId("local-deck-add-as-new"))
   await waitFor(() => expect(view.onSynced).toHaveBeenCalledWith("deck-10"))
   expect(view.queryByTestId("deck-actions-sheet")).toBeNull()
+})
+
+test("a full account explains itself and opens the limit dialog instead of syncing", async () => {
+  mockCloudQuery.value = { used: 2, limit: 2, canCreate: false }
+  const view = renderSignedIn()
+  fireEvent.press(view.getByTestId("deck-settings-button"))
+  const sync = view.getByTestId("deck-action-sync")
+  expect(sync).toBeEnabled()
+  expect(within(sync).getByText("Account full.")).toBeTruthy()
+  fireEvent.press(sync)
+  act(() => view.UNSAFE_getByType(DeckActionsSheet).props.onDismissed?.())
+  expect(mockSync).not.toHaveBeenCalled()
+  expect(await view.findByTestId("deck-limit-dialog")).toBeTruthy()
 })
 
 test("offline, sync stays listed but blocked while rename and delete still work", () => {

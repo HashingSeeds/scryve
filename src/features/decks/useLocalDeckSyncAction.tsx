@@ -80,6 +80,15 @@ export function useLocalDeckSyncAction({
     [localId, runSync, sync],
   )
 
+  const openAccountLimit = useCallback(
+    (targetLocalId = localId) => {
+      if (busyRef.current || offline || !access?.ready || !targetLocalId) return
+      retryActionRef.current = () => sync(targetLocalId)
+      setDialog({ kind: "makingRoom" })
+    },
+    [access?.ready, localId, offline, sync],
+  )
+
   return {
     busy,
     error,
@@ -87,7 +96,12 @@ export function useLocalDeckSyncAction({
     capacityLabel: capacity
       ? translate("decks:deckLimit.countLabel", { used: capacity.used, limit: capacity.limit })
       : undefined,
+    syncCapacity:
+      capacity && typeof capacity.canCreate === "boolean"
+        ? { canCreate: capacity.canCreate }
+        : undefined,
     sync: syncDeck,
+    openAccountLimit,
     dialogs: (
       <>
         {dialog?.kind === "otherAccount" ? (

@@ -124,6 +124,7 @@ jest.mock("../../convex/_generated/api", () => ({
       listMine: "decks.listMine",
       setFavorite: "decks.setFavorite",
     },
+    entitlements: { current: "entitlements.current" },
   },
 }))
 
@@ -896,6 +897,49 @@ describe("DecksScreen", () => {
     expect(view.getByLabelText("Sync Local to your account")).toBeTruthy()
   })
 
+  test("explains a device deck that has more versions than the account keeps, and does not sync it", () => {
+    const local = saveGuestDeck(
+      { name: "Wide", format: "commander", game: "mtg", cards: [] },
+      {
+        versions: [
+          { name: "Current", cards: [] },
+          { name: "Two", cards: [] },
+          { name: "Three", cards: [] },
+        ],
+      },
+    )
+    const sync = jest.fn()
+    jest.spyOn(localDeckSync, "useLocalDeckSync").mockReturnValue({ sync, keepOnDevice: jest.fn() })
+    const view = renderShelf({
+      access: { ready: true, loading: false, signedIn: true, ownerId: "owner", request: jest.fn() },
+    })
+    expect(
+      view.getByText("This deck has 3 versions. Free accounts keep 2. Delete 1 to sync."),
+    ).toBeTruthy()
+    const lane = view.getByTestId(`deck-home-lane-${guestDeckRouteId(local.localId)}`)
+    expect(lane).toBeDisabled()
+    fireEvent.press(lane)
+    expect(sync).not.toHaveBeenCalled()
+  })
+
+  test("a full account explains itself and opens the limit dialog instead of syncing", async () => {
+    saveGuestDeck({ name: "Local", format: "commander", game: "mtg", cards: [] })
+    mockListMine.value = {
+      decks: [],
+      capacity: { used: 2, limit: 2, premium: false, canCreate: false },
+      analyticsLocked: false,
+    }
+    const sync = jest.fn()
+    jest.spyOn(localDeckSync, "useLocalDeckSync").mockReturnValue({ sync, keepOnDevice: jest.fn() })
+    const view = renderShelf({
+      access: { ready: true, loading: false, signedIn: true, ownerId: "owner", request: jest.fn() },
+    })
+    expect(view.getByText("Account full.")).toBeTruthy()
+    fireEvent.press(view.getByLabelText("Sync Local to your account"))
+    expect(sync).not.toHaveBeenCalled()
+    expect(await view.findByTestId("deck-limit-dialog")).toBeTruthy()
+  })
+
   test("offers no glyph sync while offline", () => {
     saveGuestDeck({ name: "Local", format: "commander", game: "mtg", cards: [] })
     jest.spyOn(deckSync, "isDeckSyncEnabled").mockReturnValue(true)
@@ -924,7 +968,7 @@ describe("DecksScreen", () => {
     })
     mockListMine.value = {
       decks: [commanderDeck],
-      capacity: { used: 2, limit: 2, premium: false, canCreate: false },
+      capacity: { used: 2, limit: 2, premium: false, canCreate: true },
       analyticsLocked: false,
     }
     jest.spyOn(localDeckSync, "useLocalDeckSync").mockReturnValue({
