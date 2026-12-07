@@ -1,24 +1,79 @@
 const metroConfig = require("./metro.config.js")
-const {
-  srcAllowedConvexLibImports,
-  sharedRulesSeamExcludeFromPureSeam,
-} = require("./convex/lib/sharedRulesSeam.json")
 
-const CONVEX_SERVER_RUNTIME =
-  "(^convex/server$|^convex/react$|^convex/_generated/(api|server)(/|\\.|$))"
+const SRC_SHARED_RULES_ENTRIES = [
+  "appearance.ts",
+  "cardPricing.ts",
+  "deckFingerprint.ts",
+  "deckGames.ts",
+  "deckRules.ts",
+  "deckStatsLimits.ts",
+  "deckVersions.ts",
+  "events/commands.ts",
+  "events/model.ts",
+  "events/pairing.ts",
+  "events/rules.ts",
+  "events/standings.ts",
+  "gameEngine.ts",
+  "gameEngineMemory.ts",
+  "gameLog.ts",
+  "gameRecap.ts",
+  "gameRules.ts",
+  "gameWriteErrors.ts",
+  "games/cards.ts",
+  "games/deckSections.ts",
+  "layouts.ts",
+  "localCards.ts",
+  "magicDataset.ts",
+  "matchResults.ts",
+  "modeDecks.ts",
+  "mulligans.ts",
+  "nameFilter.ts",
+  "notifications.ts",
+  "outReason.ts",
+  "pagination.ts",
+  "pastedDeckList.ts",
+  "policy.ts",
+  "seatPass.ts",
+  "syncLimits.ts",
+  "systems/index.ts",
+  "table.ts",
+  "tableModes.ts",
+  "teamVariants.ts",
+  "treachery.ts",
+  "turns.ts",
+  "twoHeadedGiant.ts",
+  "usernameSuggestions.ts",
+  "watchCode.ts",
+]
 
-const convexLibPathRegex = (suffixes) => {
-  const paths = suffixes.map((segment) => segment.replace(/\//g, "\\/")).join("|")
-  return `^convex/lib/(${paths})(/index)?\\.tsx?$`
-}
+const SHARED_RULES_SEAM_INTERNAL = [
+  "events/pods.ts",
+  "integrations.ts",
+  "scryfall.ts",
+  "systems/definitions.ts",
+]
 
-const pureSharedRulesSeam = srcAllowedConvexLibImports.filter(
-  (module) => !sharedRulesSeamExcludeFromPureSeam.includes(module),
+// Grandfathered modules that still import `convex/_generated/api` as a value while `src/` reads constants or helpers from them.
+const SHARED_RULES_SEAM_GENERATED_API = ["notifications.ts", "scryfall.ts"]
+
+const exactConvexLibPath = (files) =>
+  `^convex/lib/(${files.map((file) => file.replace(/[./]/g, "\\$&")).join("|")})$`
+
+const ALL_SHARED_RULES_SEAM = [...SRC_SHARED_RULES_ENTRIES, ...SHARED_RULES_SEAM_INTERNAL]
+const PURE_SHARED_RULES_SEAM = ALL_SHARED_RULES_SEAM.filter(
+  (file) => !SHARED_RULES_SEAM_GENERATED_API.includes(file),
 )
 
 const srcProductionPathNot = "\\.(spec|test)\\.(js|mjs|cjs|ts|tsx)$"
-const srcAllowedConvexLib = convexLibPathRegex(srcAllowedConvexLibImports)
-const sharedRulesSeamPath = convexLibPathRegex(pureSharedRulesSeam)
+const srcAllowedConvexLib = exactConvexLibPath(SRC_SHARED_RULES_ENTRIES)
+const allSharedRulesSeamPath = exactConvexLibPath(ALL_SHARED_RULES_SEAM)
+const pureSharedRulesSeamPath = exactConvexLibPath(PURE_SHARED_RULES_SEAM)
+const generatedApiSeamPath = exactConvexLibPath(SHARED_RULES_SEAM_GENERATED_API)
+const ALLOWED_SEAM_PACKAGES = [
+  "^node_modules/convex/dist/[^/]+/values/",
+  "^node_modules/obscenity/",
+]
+const CONVEX_GENERATED_API = "^convex/_generated/api\\.(?:d\\.ts|js|ts)$"
 
 const platforms = ["ios", "android", "web", "native"]
 const extensions = [
@@ -62,7 +117,6 @@ module.exports = {
           "src/app/\\+native-intent\\.tsx$", // Expo Router native-intent entry point
           "src/i18n/en/storefront\\.ts$", // Store and paywall copy, read only by scripts/i18n.cjs and scripts/store.cjs
           "src/i18n/en/permissions\\.ts$", // iOS permission reasons, read only by app.config.ts and scripts/i18n.cjs
-          "convex/lib/sharedRulesSeam\\.json$", // Seam manifest read by .dependency-cruiser.js
         ],
       },
       to: {},
@@ -204,9 +258,9 @@ module.exports = {
       name: "src-shared-rules-seam-imports-only",
       severity: "error",
       comment:
-        "src/ may deep-import only the declared shared-rules seam under convex/lib/ (see " +
-        "convex/lib/sharedRulesSeam.json). Server-only helpers such as billingRateLimits stay " +
-        "on the Convex side.",
+        "Production src/ code may take runtime imports only from the declared shared-rules seam " +
+        "under convex/lib/ (see SRC_SHARED_RULES_ENTRIES in .dependency-cruiser.js). Type-only " +
+        "imports remain allowed.",
       from: {
         path: "^src",
         pathNot: srcProductionPathNot,
@@ -214,20 +268,36 @@ module.exports = {
       to: {
         path: "^convex/lib/",
         pathNot: srcAllowedConvexLib,
+        dependencyTypesNot: ["type-only"],
       },
     },
     {
       name: "shared-rules-seam-no-server-runtime",
       severity: "error",
       comment:
-        "Modules in the shared rules seam must not take runtime dependencies on Convex server " +
-        "APIs. Type-only imports from convex/_generated/dataModel and type-only convex/server " +
-        "imports are fine (dependency-cruiser: dependencyTypesNot: type-only).",
+        "Pure shared-rules modules under convex/lib/ may take runtime dependencies only on other " +
+        "declared seam modules, convex/values, or obscenity. Convex server/react SDKs, generated " +
+        "API/server modules, and unlisted server-only convex/lib helpers are forbidden.",
       from: {
-        path: sharedRulesSeamPath,
+        path: pureSharedRulesSeamPath,
       },
       to: {
-        path: CONVEX_SERVER_RUNTIME,
+        pathNot: [allSharedRulesSeamPath, ...ALLOWED_SEAM_PACKAGES],
+        dependencyTypesNot: ["type-only"],
+      },
+    },
+    {
+      name: "shared-rules-seam-grandfathered-api-only",
+      severity: "error",
+      comment:
+        "Grandfathered seam modules (notifications.ts, scryfall.ts) may keep their existing " +
+        "convex/_generated/api import, but must not pull in convex/server, convex/react, " +
+        "convex/_generated/server, or unlisted server-only convex/lib helpers.",
+      from: {
+        path: generatedApiSeamPath,
+      },
+      to: {
+        pathNot: [allSharedRulesSeamPath, ...ALLOWED_SEAM_PACKAGES, CONVEX_GENERATED_API],
         dependencyTypesNot: ["type-only"],
       },
     },
