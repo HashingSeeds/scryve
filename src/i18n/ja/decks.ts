@@ -188,10 +188,7 @@ export default {
     invalid: "ゲストデッキのデータが無効です。",
   },
   localSync: {
-    pickTitle_other: "同期するデッキを最大{{count}}個選択",
-    pro: "Proでは最大{{premiumLimit}}個のデッキを同期でき、デッキのバージョンも使えます。",
     seePro: "Proを見る",
-    sync: "同期",
     syncing: "同期中…",
     addAsNew: "新しいデッキとしてアカウントに追加",
     addAsNewConfirm: "新しいデッキを追加",
@@ -858,7 +855,6 @@ export default {
     clearSearch: "検索とフィルターを解除",
     allFormats: "すべてのフォーマット",
     search: "デッキを検索",
-    onDeviceUnsynced_other: "このデバイスの{{count}}個のデッキがアカウントにありません",
     inAccountLabel: "{{name}}、アカウント内",
     guestEmpty: "デッキをこのデバイスに保存できます。アカウントは不要です。",
     dismissFilters: "フィルターを閉じる",

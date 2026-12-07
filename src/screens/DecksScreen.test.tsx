@@ -835,14 +835,13 @@ describe("DecksScreen", () => {
       pickableIds: new Set([commanderDeck._id, guestDeckRouteId(picked.localId)]),
     })
     expect(view.getByText("Picked")).toBeTruthy()
-    expect(view.queryByTestId("local-deck-sync-footer")).toBeNull()
     expect(view.queryByText("Left out")).toBeNull()
     expect(view.queryByText("Mono Red")).toBeNull()
     fireEvent.press(view.getByText("Existing Deck"))
     expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ deckId: commanderDeck._id }))
   })
 
-  test("offers Sync for decks only on this device under the count line", () => {
+  test("offers Sync on each device deck's glyph without a banner", () => {
     for (let index = 0; index < 3; index++)
       saveGuestDeck({ name: `Local ${index}`, format: "commander", game: "mtg", cards: [] })
     jest.spyOn(deckSync, "isDeckSyncEnabled").mockReturnValue(true)
@@ -855,23 +854,8 @@ describe("DecksScreen", () => {
     const view = renderShelf({
       access: { ready: true, loading: false, signedIn: true, ownerId: "owner", request: jest.fn() },
     })
-    expect(view.getByTestId("local-deck-sync-footer")).toBeTruthy()
-    expect(view.getByTestId("local-deck-sync-choose")).toBeTruthy()
-  })
-
-  test("waits for account membership to load before offering sync", () => {
-    saveGuestDeck({ name: "Local", format: "commander", game: "mtg", cards: [] })
-    jest.spyOn(deckSync, "isDeckSyncEnabled").mockReturnValue(true)
-    jest.spyOn(deckSync, "useDeckSync").mockReturnValue({
-      decks: [],
-      metadata: [],
-      loading: true,
-      retry: jest.fn(),
-    })
-    const view = renderShelf({
-      access: { ready: true, loading: false, signedIn: true, ownerId: "owner", request: jest.fn() },
-    })
-    expect(view.queryByTestId("local-deck-sync-footer")).toBeNull()
+    expect(view.getByLabelText("Sync Local 0 to your account")).toBeTruthy()
+    expect(view.queryByTestId("local-deck-sync-overlay")).toBeNull()
   })
 
   test("marks a device deck's glyph as a sync button and keeps account glyphs inert", () => {
@@ -882,7 +866,7 @@ describe("DecksScreen", () => {
     expect(view.getByLabelText("Sync Local to your account")).toBeTruthy()
   })
 
-  test("offers no glyph sync while offline and disables the sync footer action", () => {
+  test("offers no glyph sync while offline", () => {
     saveGuestDeck({ name: "Local", format: "commander", game: "mtg", cards: [] })
     jest.spyOn(deckSync, "isDeckSyncEnabled").mockReturnValue(true)
     jest.spyOn(deckSync, "useDeckSync").mockReturnValue({
@@ -897,11 +881,9 @@ describe("DecksScreen", () => {
     })
     expect(view.queryByLabelText("Sync Local to your account")).toBeNull()
     expect(view.getByLabelText("Local, on this device")).toBeTruthy()
-    expect(view.getByTestId("local-deck-sync-choose")).toBeDisabled()
-    expect(view.getByText("Reconnect to continue.")).toBeTruthy()
   })
 
-  test("keeps one home lane per syncable row and clears DeckCount above the sync overlay", () => {
+  test("keeps one home lane per syncable row and clears DeckCount above a sync error", async () => {
     const local = saveGuestDeck({ name: "Local", format: "commander", game: "mtg", cards: [] })
     jest.spyOn(deckSync, "isDeckSyncEnabled").mockReturnValue(true)
     jest.spyOn(deckSync, "useDeckSync").mockReturnValue({
@@ -915,6 +897,10 @@ describe("DecksScreen", () => {
       capacity: { used: 2, limit: 2, premium: false, canCreate: false },
       analyticsLocked: false,
     }
+    jest.spyOn(localDeckSync, "useLocalDeckSync").mockReturnValue({
+      sync: jest.fn().mockResolvedValue({ status: "conflict" }),
+      keepOnDevice: jest.fn(),
+    })
     const view = renderShelf({
       access: { ready: true, loading: false, signedIn: true, ownerId: "owner", request: jest.fn() },
     })
@@ -923,6 +909,9 @@ describe("DecksScreen", () => {
     expect(
       StyleSheet.flatten(view.getByTestId(`deck-home-lane-${localRouteId}`).props.style),
     ).toMatchObject({ width: 22 })
+
+    fireEvent.press(view.getByLabelText("Sync Local to your account"))
+    expect(await view.findByTestId("local-deck-sync-overlay")).toBeTruthy()
 
     const listBeforeLayout = StyleSheet.flatten(
       view.getByTestId("decks-list").props.contentContainerStyle,

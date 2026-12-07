@@ -37,7 +37,6 @@ import { useDeckMetadataWrites } from "@/features/decks/decksSyncWrites"
 import { allRecord, keyStatsRecord, type DeckStatsRecord } from "@/features/decks/deckStatLines"
 import { guestDeckLocalId, guestDeckRouteId, useGuestDecks } from "@/features/decks/guestDeck"
 import { useLocalDeckLeftovers, useLocalDeckSyncing } from "@/features/decks/localDeckSync"
-import { DeckSyncFooter, useUnsyncedDecks } from "@/features/decks/LocalDeckSyncHeader"
 import { useRecentDecks } from "@/features/decks/recentDecks"
 import { useLocalDeckSyncAction } from "@/features/decks/useLocalDeckSyncAction"
 import { formatName, gameName } from "@/features/game/playSystems"
@@ -529,10 +528,7 @@ function DeckShelf({
       </View>
     )
 
-  const showsSyncOverlay =
-    !pickableIds &&
-    !synced.loading &&
-    (Boolean(access?.ownerId && pendingDecks.length > 0) || Boolean(shelfSync.error))
+  const showsSyncOverlay = !pickableIds && !synced.loading && Boolean(shelfSync.error)
   const listContentStyle = showsSyncOverlay
     ? [
         themed($listContent),
@@ -629,7 +625,6 @@ function DeckShelf({
             setSyncOverlayHeight((current) => (current === height ? current : height))
           }}
         >
-          <DeckSyncFooter key={access?.ownerId} access={access} serverKeys={serverKeys} />
           {shelfSync.error ? (
             <Text
               accessibilityRole="alert"
@@ -1092,6 +1087,12 @@ const $empty: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   gap: spacing.xs,
   paddingVertical: spacing.xl,
 })
+
+function useUnsyncedDecks(serverKeys: ReadonlySet<string>) {
+  return useGuestDecks().filter(
+    (local) => !local.movedFromAccount && !serverKeys.has(local.deckKey ?? local.localId),
+  )
+}
 
 const SYNC_OVERLAY_MIN_CLEARANCE = 96
 const $homeLane: ViewStyle = { width: 22, alignItems: "center" }

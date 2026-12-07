@@ -184,10 +184,7 @@ export default {
     invalid: "게스트 덱 데이터가 올바르지 않습니다.",
   },
   localSync: {
-    pickTitle_other: "동기화할 덱을 최대 {{count}}개까지 선택하세요",
-    pro: "Pro를 사용하면 덱을 최대 {{premiumLimit}}개까지 동기화하고 덱 버전을 추가할 수 있습니다.",
     seePro: "Pro 보기",
-    sync: "동기화",
     syncing: "동기화 중…",
     addAsNew: "새 덱으로 계정에 추가",
     addAsNewConfirm: "새 덱 추가",
@@ -846,7 +843,6 @@ export default {
     clearSearch: "검색 및 필터 지우기",
     allFormats: "모든 포맷",
     search: "덱 검색",
-    onDeviceUnsynced_other: "이 기기에 있는 덱 {{count}}개가 계정에 없습니다",
     inAccountLabel: "{{name}}, 내 계정",
     guestEmpty: "이 기기에 덱을 저장하세요. 계정은 필요하지 않습니다.",
     dismissFilters: "필터 닫기",
