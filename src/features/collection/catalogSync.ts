@@ -95,11 +95,21 @@ async function fetchJsonFromOrigins(
   path: string,
   etag: string | undefined,
   fetcher: typeof fetch,
+  forceBust?: number,
 ): Promise<{ status: "not_modified" } | { status: "ok"; data: unknown; etag?: string }> {
   let lastStatus = 0
+  const forcedPath =
+    forceBust !== undefined ? `${path}${path.includes("?") ? "&" : "?"}t=${forceBust}` : path
   for (let index = 0; index < origins.length; index += 1) {
-    const url = `${origins[index]}${path}`
-    const response = await fetcher(url, etag ? { headers: { "If-None-Match": etag } } : undefined)
+    const url = `${origins[index]}${forcedPath}`
+    const init: RequestInit | undefined =
+      etag || forceBust !== undefined
+        ? {
+            ...(etag ? { headers: { "If-None-Match": etag } } : {}),
+            ...(forceBust !== undefined ? { cache: "reload" } : {}),
+          }
+        : undefined
+    const response = await fetcher(url, init)
     if (response.status === 304) return { status: "not_modified" }
     if (response.ok) {
       return {
@@ -235,7 +245,13 @@ async function fetchStaleCatalog(
         !options.force && catalogDb.hasPrintings(game)
           ? catalogDb.getMeta(metaKey(game, META_PRINTINGS_ETAG))
           : undefined
-      const response = await fetchJsonFromOrigins(origins, PRINTINGS_PACK_PATH, prevEtag, fetcher)
+      const response = await fetchJsonFromOrigins(
+        origins,
+        PRINTINGS_PACK_PATH,
+        prevEtag,
+        fetcher,
+        options.force ? now : undefined,
+      )
       if (response.status === "ok") {
         const pack = decodeMtgPrintingsPack(response.data)
         const rows: CatalogPrinting[] = pack.printings.map((item) => ({
@@ -272,7 +288,13 @@ async function fetchStaleCatalog(
       !options.force && catalogDb.hasPrices(game)
         ? catalogDb.getMeta(metaKey(game, META_PRICES_ETAG))
         : undefined
-    const response = await fetchJsonFromOrigins(origins, MTG_PRICES_PATH, prevEtag, fetcher)
+    const response = await fetchJsonFromOrigins(
+      origins,
+      MTG_PRICES_PATH,
+      prevEtag,
+      fetcher,
+      options.force ? now : undefined,
+    )
     if (response.status === "ok") {
       const pack = decodeMtgPricesPack(response.data)
       const updatedAt = new Date(pack.asOf).toISOString()

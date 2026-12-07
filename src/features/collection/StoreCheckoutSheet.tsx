@@ -322,16 +322,12 @@ export function StoreCheckoutSheet({
     )
   }, [checkoutCatalog, tab, stores, compareCheapest])
 
-  const cartComparison = useMemo(
-    () => compareStoreCheckouts(plans, { includeLowStock: !stale }),
-    [plans, stale],
-  )
   const comparison = useMemo(
     () =>
       tab === "compare"
         ? compareStoreCheckouts(comparePlans, { includeLowStock: !stale })
-        : cartComparison,
-    [tab, comparePlans, stale, cartComparison],
+        : undefined,
+    [tab, comparePlans, stale],
   )
 
   // why: cards the store can't fill come first, then warnings, so issues show without scrolling.
@@ -361,8 +357,9 @@ export function StoreCheckoutSheet({
     : lines.filter((line) => !line.problem && line.availableQty !== undefined)
   const belowConditionLines = lines.filter((line) => !line.problem && line.belowCondition)
 
-  const compareRows =
-    compareFilter === "gaps" && comparison.gapRowCount > 0
+  const compareRows = !comparison
+    ? []
+    : compareFilter === "gaps" && comparison.gapRowCount > 0
       ? comparison.rows.filter((row) => row.hasGapOrWarning)
       : comparison.rows
 
@@ -460,7 +457,7 @@ export function StoreCheckoutSheet({
                 {
                   id: "compare",
                   label:
-                    comparison.gapRowCount > 0
+                    comparison && comparison.gapRowCount > 0
                       ? translate("decks:checkout.compareTabGaps", {
                           count: comparison.gapRowCount,
                         })
@@ -731,7 +728,7 @@ export function StoreCheckoutSheet({
                 </ScrollView>
               ) : null}
             </>
-          ) : (
+          ) : comparison ? (
             <>
               <View style={themed($sharedBox)}>
                 <View style={themed($sharedHeader)}>
@@ -1049,7 +1046,7 @@ export function StoreCheckoutSheet({
                 ))}
               </ScrollView>
             </>
-          )}
+          ) : null}
 
           {tab === "compare" ? (
             <Button
