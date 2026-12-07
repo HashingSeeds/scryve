@@ -183,6 +183,7 @@ function TeamName({
                 testID={`commander-mark-seat-${head.seatNumber}`}
                 tappable={!!who}
                 asking={isAwake(who)}
+                ring={who?.window}
                 selected={!!who?.chosen}
                 accessibilityLabel={translate("board:commander.assignFrom", { identity })}
                 ink={accessibleForeground(head.color)}

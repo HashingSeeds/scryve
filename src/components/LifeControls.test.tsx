@@ -1,11 +1,11 @@
 import { Dimensions, StyleSheet } from "react-native"
-import { fireEvent, render } from "@testing-library/react-native"
+import { fireEvent, render, within } from "@testing-library/react-native"
 
 import { PLAYER_COLORS } from "@/features/game/domain"
 import { ThemeProvider } from "@/theme/context"
 import { accessibleForeground, contrastRatio } from "@/utils/colorContrast"
 
-import { glyphSlide, LifeControls, totalTargetBox } from "./LifeControls"
+import { glyphSlide, LifeControls, lifeControlTestId, totalTargetBox } from "./LifeControls"
 
 describe("LifeControls", () => {
   it("maps taps to one life and delegates long presses to custom amount editing", () => {
@@ -33,6 +33,26 @@ describe("LifeControls", () => {
     }
     expect(onChange.mock.calls.map(([delta]) => delta)).toEqual([-1, 1])
     expect(onOpenEditor).toHaveBeenCalledTimes(2)
+  })
+
+  it("outlines only the − in an armed attacker's ink, and only while it can be tapped", () => {
+    const controls = (props: { targetInk?: string; disabled?: boolean }) => (
+      <ThemeProvider initialContext="light">
+        <LifeControls playerName="Ada" seatNumber={2} onChange={jest.fn()} {...props} />
+      </ThemeProvider>
+    )
+    const view = render(controls({ targetInk: "#FFD60A" }))
+    const minus = view.getByTestId(lifeControlTestId(2, -1))
+    expect(within(minus).getByTestId("life-seat-2-outline")).toBeTruthy()
+    expect(
+      within(view.getByTestId(lifeControlTestId(2, 1))).queryByTestId("life-seat-2-outline"),
+    ).toBeNull()
+
+    view.rerender(controls({}))
+    expect(view.queryByTestId("life-seat-2-outline")).toBeNull()
+
+    view.rerender(controls({ targetInk: "#FFD60A", disabled: true }))
+    expect(view.queryByTestId("life-seat-2-outline")).toBeNull()
   })
 
   it("opens the editor from a tap on the total without changing life", () => {

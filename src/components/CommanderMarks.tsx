@@ -1,16 +1,21 @@
 import { useEffect, useMemo, type ReactNode } from "react"
 import type { StyleProp, TextStyle, ViewStyle } from "react-native"
-import { StyleSheet, View } from "react-native"
+import { View } from "react-native"
 import Animated, {
   cancelAnimation,
   Easing,
+  ReduceMotion,
+  runOnUI,
+  useAnimatedProps,
   useAnimatedStyle,
   useSharedValue,
   withDelay,
-  withRepeat,
   withTiming,
+  type SharedValue,
 } from "react-native-reanimated"
+import Svg, { Circle } from "react-native-svg"
 
+import type { AwakeWindow } from "@/features/game/commanderWho"
 import { PARTNER_COMMANDER } from "@/features/game/domain"
 import type { CommanderSlot } from "@/features/game/types"
 import { translate } from "@/i18n/translate"
@@ -39,10 +44,12 @@ export type LifeCardWho = {
   /** why: nothing waits; a tap arms this seat. */
   idle: boolean
   singleCommander: boolean
+  /** why: the board's timer for this state, which an awake mark's ring drains over. */
+  window?: AwakeWindow
   onPress: (commander: CommanderSlot) => void
 }
 
-/** why: marks grow and pulse while a − waits for a seat; once any seat takes it they all settle, still tappable to move the hit until the wait ends. */
+/** why: marks grow and drain a ring while a − waits for a seat; once any seat takes it they all settle, still tappable to move the hit until the wait ends. */
 export function isAsking(who: LifeCardWho | undefined) {
   return !!who && !who.chosen && !who.elsewhere && !who.idle
 }
@@ -54,7 +61,6 @@ export function isAwake(who: LifeCardWho | undefined, commander?: CommanderSlot)
 
 const WAKE_SCALE = 1.3
 const WAKE_MS = 180
-const PULSE_MS = 1100
 const LABEL_GAP = 6
 const LABEL_MAX = 110
 
@@ -108,6 +114,7 @@ export function CommanderMarks({
             testID={`commander-mark-seat-${seatNumber}${commander ? "-partner" : ""}`}
             tappable={!!who}
             asking={isAwake(who, commander)}
+            ring={who?.window}
             selected={!!who?.chosen && who.chosen.commander === commander}
             label={name}
             labelSide={index === 0 && split ? "start" : "end"}
@@ -141,6 +148,7 @@ export function WakingMark({
   testID,
   tappable,
   asking,
+  ring,
   selected,
   label,
   labelSide = "end",
@@ -153,6 +161,8 @@ export function WakingMark({
   testID: string
   tappable: boolean
   asking: boolean
+  /** why: the timer window of the state this mark is in; only drawn while the mark is `asking`, and it stays full under reduced motion. */
+  ring?: AwakeWindow
   selected: boolean
   label?: string
   labelSide?: "start" | "end"
@@ -167,8 +177,10 @@ export function WakingMark({
   const anchors = useFlingAnchors()
   const { turn, swordStyle } = useThrow(anchorKey)
   const scale = useSharedValue(1)
-  const pulse = useSharedValue(0)
-  const pulsing = asking && reducedMotion === false
+  const drain = useSharedValue(1)
+  const draining = reducedMotion === false
+  // why: only an awake mark drains; the ring belongs to the state its mark is awake for.
+  const drainWindow = asking ? ring : undefined
   useEffect(() => {
     // why: the mark that was tapped throws its sword while still grown, so every mark shrinks back as the sword lets go, easing down with the swing's settle.
     scale.value = asking
@@ -179,23 +191,25 @@ export function WakingMark({
         )
   }, [asking, scale])
   useEffect(() => {
-    if (!pulsing) {
-      cancelAnimation(pulse)
-      pulse.value = 0
-      return
-    }
-    pulse.value = withRepeat(
-      withTiming(1, { duration: PULSE_MS, easing: Easing.out(Easing.quad) }),
-      -1,
-      false,
-    )
-  }, [pulsing, pulse])
+    const awake = draining ? drainWindow : undefined
+    // why: the time left is read and the tween starts in one UI-thread worklet, so the ring ends with the timer even when the JS-to-UI handoff is late.
+    runOnUI(() => {
+      "worklet"
+      cancelAnimation(drain)
+      drain.value = 1
+      if (!awake) return
+      const left = Math.max(0, awake.startedAt + awake.ms - Date.now())
+      drain.value = left / awake.ms
+      // why: ReduceMotion.Never, so the live check above decides whether to tween, not Reanimated's startup setting.
+      drain.value = withTiming(0, {
+        duration: left,
+        easing: Easing.linear,
+        reduceMotion: ReduceMotion.Never,
+      })
+    })()
+  }, [drainWindow, draining, drain])
   const markStyle = useAnimatedStyle(() => ({
     transform: [{ scale: scale.value }, { rotate: `${turn.value}deg` }],
-  }))
-  const ringStyle = useAnimatedStyle(() => ({
-    opacity: 0.8 * (1 - pulse.value),
-    transform: [{ scale: 1 + 0.45 * pulse.value }],
   }))
   const sword = useMemo(
     () =>
@@ -225,12 +239,7 @@ export function WakingMark({
         style={markStyle}
       >
         <InsetSwordContext.Provider value={sword}>{children}</InsetSwordContext.Provider>
-        {pulsing ? (
-          <Animated.View
-            pointerEvents="none"
-            style={[$ring, $pulseRing, { borderColor: ink }, ringStyle]}
-          />
-        ) : null}
+        {drainWindow ? <DrainRing testID={`${testID}-ring`} color={ink} progress={drain} /> : null}
       </Animated.View>
       {label && asking ? (
         <Text
@@ -253,10 +262,61 @@ export function WakingMark({
   )
 }
 
+// why: the ring is sized from the mark's box (about 2× the box, centered on it) so its arc clears the mark's corners instead of sitting on its ink.
+const RING_RADIUS = 40
+const RING_STROKE = 4
+const RING_LENGTH = 2 * Math.PI * RING_RADIUS
+const AnimatedCircle = Animated.createAnimatedComponent(Circle)
+
+/** why: a full ring that loses its arc as the window runs out, starting from the top and shrinking back toward it; progress is a shared value, so the drain runs on the UI thread. */
+function DrainRing({
+  testID,
+  color,
+  progress,
+}: {
+  testID: string
+  color: string
+  progress: SharedValue<number>
+}) {
+  const arc = useAnimatedProps(() => ({ strokeDashoffset: RING_LENGTH * (1 - progress.value) }))
+  return (
+    <View testID={testID} pointerEvents="none" style={$ring}>
+      <Svg width="100%" height="100%" viewBox="0 0 100 100">
+        <Circle
+          cx={50}
+          cy={50}
+          r={RING_RADIUS}
+          fill="none"
+          stroke={color}
+          strokeOpacity={0.25}
+          strokeWidth={RING_STROKE}
+        />
+        <AnimatedCircle
+          cx={50}
+          cy={50}
+          r={RING_RADIUS}
+          fill="none"
+          stroke={color}
+          strokeWidth={RING_STROKE}
+          strokeDasharray={[RING_LENGTH, RING_LENGTH]}
+          rotation={-90}
+          origin="50, 50"
+          animatedProps={arc}
+        />
+      </Svg>
+    </View>
+  )
+}
+
 const $row: ViewStyle = { flexDirection: "row", justifyContent: "center", alignItems: "center" }
 const $mark: ViewStyle = { alignItems: "center", justifyContent: "center" }
-const $ring: ViewStyle = { ...StyleSheet.absoluteFill, margin: -4, borderRadius: 999 }
-const $pulseRing: ViewStyle = { borderWidth: 1.5 }
+const $ring: ViewStyle = {
+  position: "absolute",
+  top: "-50%",
+  bottom: "-50%",
+  left: "-50%",
+  right: "-50%",
+}
 const $label: TextStyle = { position: "absolute" }
 const $labelStart: TextStyle = { right: "100%", marginRight: LABEL_GAP * 2, textAlign: "right" }
 const $labelEnd: TextStyle = { left: "100%", marginLeft: LABEL_GAP * 2, textAlign: "left" }

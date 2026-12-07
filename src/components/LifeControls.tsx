@@ -57,6 +57,8 @@ export interface LifeControlsProps {
   lifeDigits?: number
   obstacle?: { edge: LifeCardEdge; bounds: LayoutRectangle }
   totalInk?: ReadoutInk
+  /** why: an armed attacker's ink; the − takes it as an outline, so it reads as the place to tap. */
+  targetInk?: string
   onChange: (delta: LifeDelta) => void
   onOpenEditor?: () => void
   onPreview?: (pendingDelta: number) => void
@@ -234,6 +236,7 @@ export function LifeControls({
   lifeDigits = 0,
   obstacle,
   totalInk,
+  targetInk,
   onChange,
   onOpenEditor,
   onPreview,
@@ -263,6 +266,7 @@ export function LifeControls({
     : undefined
   const identity = seatIdentityLabel(seatNumber, playerName)
   const sideways = Math.abs(contentRotation) === 90
+  const targetOutlineSize = (compact ? COMPACT_GLYPH_SIZE : GLYPH_SIZE) * 1.1
   const rules = playSystemRules(system)
   const tapStep = rules.counter.tapStep
   const locked = lockedReason !== undefined && !disabled
@@ -337,6 +341,8 @@ export function LifeControls({
                   spacing.xxs,
                 )
               : undefined
+          // why: a delta wider than the glyph would cross the ring, so the ring shows only around the − glyph.
+          const outlined = !!targetInk && direction === -1 && !disabled && !locked && !showingDelta
           const overhang =
             sideways && deltaSize
               ? Math.max((getDeltaTextWidth(feedback, deltaSize, fontScale) - lineHeight) / 2, 0)
@@ -412,25 +418,44 @@ export function LifeControls({
               }}
             >
               <Animated.View style={direction === -1 ? minusBumpStyle : plusBumpStyle}>
-                <Text
-                  text={feedback}
-                  maxFontSizeMultiplier={1.3}
-                  numberOfLines={1}
-                  style={[
-                    themed(compact ? $compactGlyph : $glyph),
-                    deltaSize !== undefined && { fontSize: deltaSize },
-                    overhang
-                      ? {
-                          transform: [
-                            { translateY: pinsToTopEdge ? overhang : -overhang },
-                            { rotate: `${contentRotation}deg` },
-                          ],
-                        }
-                      : contentRotationStyle,
-                    { color: foreground },
-                    locked && $lockedGlyph,
-                  ]}
-                />
+                <View
+                  style={
+                    outlined
+                      ? { width: targetOutlineSize, height: targetOutlineSize, ...$centered }
+                      : undefined
+                  }
+                >
+                  {outlined ? (
+                    <View
+                      testID={`life-seat-${seatNumber}-outline`}
+                      pointerEvents="none"
+                      style={[
+                        StyleSheet.absoluteFill,
+                        $targetOutline,
+                        { borderRadius: targetOutlineSize / 2, borderColor: targetInk },
+                      ]}
+                    />
+                  ) : null}
+                  <Text
+                    text={feedback}
+                    maxFontSizeMultiplier={1.3}
+                    numberOfLines={1}
+                    style={[
+                      themed(compact ? $compactGlyph : $glyph),
+                      deltaSize !== undefined && { fontSize: deltaSize },
+                      overhang
+                        ? {
+                            transform: [
+                              { translateY: pinsToTopEdge ? overhang : -overhang },
+                              { rotate: `${contentRotation}deg` },
+                            ],
+                          }
+                        : contentRotationStyle,
+                      { color: foreground },
+                      locked && $lockedGlyph,
+                    ]}
+                  />
+                </View>
               </Animated.View>
             </BoardPressable>
           )
@@ -509,3 +534,6 @@ const $compactGlyph: ThemedStyle<TextStyle> = () => ({
 })
 
 const $lockedGlyph: TextStyle = { opacity: 0.25 }
+// why: the outline fills a box the glyph is centered in, so it stays round when the glyph turns with the seat.
+const $centered: ViewStyle = { alignItems: "center", justifyContent: "center" }
+const $targetOutline: ViewStyle = { borderWidth: 2 }

@@ -2,14 +2,15 @@ import { AccessibilityInfo, Dimensions, StyleSheet } from "react-native"
 import { act, fireEvent, render, within } from "@testing-library/react-native"
 import { LinearGradient } from "react-native-svg"
 
+import { ARM_IDLE_MS, WHO_MS } from "@/features/game/commanderWho"
 import { asPlayerId } from "@/features/game/domain"
 import { swapSeats } from "@/features/game/playerLayouts"
 import { playSystemRules, playTableRules } from "@/features/game/playSystems"
 import { createTableActions, type TableRuntime } from "@/features/game/tableRuntime"
 import type { GamePlayer } from "@/features/game/types"
-import { WHO_MS } from "@/features/game/useCommanderWho"
 import { ThemeProvider } from "@/theme/context"
 import { spacing } from "@/theme/spacing"
+import { accessibleForeground } from "@/utils/colorContrast"
 
 import { EdgeTabsShownContext } from "./EdgeTabs"
 import { LifeCard } from "./LifeCard"
@@ -613,6 +614,87 @@ describe("PlayerGrid", () => {
     } finally {
       jest.useRealTimers()
     }
+  })
+
+  it("drains each awake mark over the board's timer, and stops the ring once a hit is labeled while armed", () => {
+    jest.useFakeTimers()
+    const seats = players(3)
+    const ids = seats.map(({ id }) => id)
+    const view = render(
+      <ThemeProvider>
+        <PlayerGrid
+          players={seats}
+          commanderDamage={{
+            ...idleCommanderDamage,
+            commit: jest.fn(),
+            canLabel: (id) => id !== ids[2],
+          }}
+          onChange={jest.fn()}
+        />
+      </ThemeProvider>,
+    )
+    const cards = () => view.UNSAFE_getAllByType(LifeCard)
+    const who = (seat: number) => cards()[seat].props.commanderDamage.who
+    try {
+      // why: a defender's − wakes the opposing marks for the wake window, and the ring drains over that window.
+      act(() => cards()[1].props.onChange(-3))
+      const firstStart = who(0).window?.startedAt ?? 0
+      expect(who(0).window).toEqual({ ms: WHO_MS, startedAt: expect.any(Number) })
+      expect(who(1)).toBeUndefined()
+      // why: another − while the mark is still awake restarts its window, so the ring starts over and ends at the new deadline.
+      act(() => jest.advanceTimersByTime(WHO_MS / 2))
+      act(() => cards()[1].props.onChange(-1))
+      expect(who(0).window).toEqual({ ms: WHO_MS, startedAt: firstStart + WHO_MS / 2 })
+      act(() => jest.advanceTimersByTime(WHO_MS / 2))
+      expect(who(0).window).toEqual({ ms: WHO_MS, startedAt: firstStart + WHO_MS / 2 })
+      act(() => jest.advanceTimersByTime(WHO_MS / 2))
+      expect(who(0).window).toBeUndefined()
+
+      // why: an armed mark's ring drains over the idle window until its first − lands.
+      act(() => who(0).onPress(undefined))
+      expect(who(0).window).toEqual({ ms: ARM_IDLE_MS, startedAt: expect.any(Number) })
+      act(() => jest.advanceTimersByTime(ARM_IDLE_MS))
+      expect(who(0).window).toBeUndefined()
+      expect(who(0).chosen).toBeUndefined()
+
+      act(() => who(0).onPress(undefined))
+      act(() => cards()[2].props.onChange(-2))
+      // why: with a hit on board there is no idle timer, so the armed mark has no ring to drain.
+      expect(who(0).window).toBeUndefined()
+      expect(who(0).chosen).toEqual({ commander: undefined, armed: true })
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
+  it("outlines the − of each seat an armed attacker can hit, in the attacker's seat ink, and only while armed", () => {
+    const seats = players(3).map((seat, index) =>
+      index === 0 ? { ...seat, color: "#FFD60A" } : seat,
+    )
+    const ids = seats.map(({ id }) => id)
+    const view = render(
+      <ThemeProvider>
+        <PlayerGrid
+          players={seats}
+          commanderDamage={{
+            ...idleCommanderDamage,
+            commit: jest.fn(),
+            canLabel: (id) => id !== ids[2],
+          }}
+          onChange={jest.fn()}
+        />
+      </ThemeProvider>,
+    )
+    const cards = () => view.UNSAFE_getAllByType(LifeCard)
+    const armedInk = (seat: number) => cards()[seat].props.commanderDamage.armedInk
+    expect(armedInk(1)).toBeUndefined()
+    act(() => cards()[0].props.commanderDamage.who.onPress(undefined))
+    expect(armedInk(0)).toBeUndefined()
+    expect(armedInk(1)).toBe(accessibleForeground("#FFD60A"))
+    expect(armedInk(2)).toBe(accessibleForeground("#FFD60A"))
+    act(() => cards()[0].props.commanderDamage.who.onPress(undefined))
+    expect(armedInk(1)).toBeUndefined()
+    expect(armedInk(2)).toBeUndefined()
   })
 
   it.each([-90, 90])(

@@ -105,6 +105,8 @@ export type LifeCardCommanderDamage = {
   who?: LifeCardWho
   /** why: this seat's own − is the one waiting. */
   asking?: boolean
+  /** why: set while an armed attacker can hit this seat's −; its seat ink outlines the −. */
+  armedInk?: string
   /** why: names a seat's partners from its deck when this device can read it. */
   deck?: SeatDeck
   /** why: the seat sheet turned partners on, for a deck this device can't read. */
@@ -724,6 +726,7 @@ export const LifeCard = memo(function LifeCard({
               totalInk={
                 lifeShift ? { ...readoutInk, y: readoutInk.y + lifeShift / textScale } : readoutInk
               }
+              targetInk={commanderDamage?.armedInk}
               onChange={onChange}
               onPreview={showPreview}
               onOpenEditor={() => setEditorOpen(true)}
