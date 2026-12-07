@@ -1,7 +1,13 @@
-import { useMMKVString } from "react-native-mmkv"
+import { useSyncExternalStore } from "react"
 
 import type { PlaySystemId } from "@/features/game/playSystems"
-import { storage } from "@/utils/storage"
+import { onStorageClear, storage } from "@/utils/storage"
+
+import {
+  currentCollectionScope,
+  LOCAL_COLLECTION_SCOPE,
+  subscribeCollection,
+} from "./collectionStore"
 
 export interface ToBuyEntry {
   id: string
@@ -19,7 +25,43 @@ export interface ToBuyEntry {
 }
 
 const KEY_PREFIX = "scryve.cards.toBuy.v1"
-const keyFor = (game: PlaySystemId) => `${KEY_PREFIX}.${game}`
+const keyFor = (game: PlaySystemId, scope = currentCollectionScope()) =>
+  scope === LOCAL_COLLECTION_SCOPE ? `${KEY_PREFIX}.${game}` : `${KEY_PREFIX}.${scope}.${game}`
+
+const listeners = new Set<() => void>()
+let globalRevision = 0
+const gameRevisions = new Map<string, number>()
+let lastScope = currentCollectionScope()
+
+function notify(game?: string) {
+  if (game) gameRevisions.set(game, (gameRevisions.get(game) ?? 0) + 1)
+  else globalRevision += 1
+  for (const listener of listeners) listener()
+}
+
+subscribeCollection(() => {
+  const scope = currentCollectionScope()
+  if (scope === lastScope) return
+  lastScope = scope
+  notify()
+})
+onStorageClear(() => notify())
+storage.addOnValueChangedListener((key) => {
+  if (!key.startsWith(`${KEY_PREFIX}.`)) return
+  notify(key.slice(key.lastIndexOf(".") + 1))
+})
+if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+  window.addEventListener("storage", (event) => {
+    if (!event.key || event.key.includes(`${KEY_PREFIX}.`)) notify()
+  })
+}
+
+function subscribeToBuy(listener: () => void) {
+  listeners.add(listener)
+  return () => {
+    listeners.delete(listener)
+  }
+}
 
 function parse(raw: string | undefined): ToBuyEntry[] {
   if (!raw) return []
@@ -42,14 +84,15 @@ function findToBuyEntry(
 ): ToBuyEntry | undefined {
   return card.printingId
     ? list.find((entry) => entry.printingId === card.printingId)
-    : list.find((entry) => entry.name === card.name && !card.printingId)
+    : list.find((entry) => entry.name === card.name && !entry.printingId)
 }
 
 export function toBuyQuantity(
   list: readonly ToBuyEntry[],
   card: Pick<ToBuyEntry, "name" | "printingId">,
 ): number {
-  return findToBuyEntry(list, card)?.quantity ?? 0
+  const entry = findToBuyEntry(list, card)
+  return entry && !entry.done ? entry.quantity : 0
 }
 
 export function addToToBuy(
@@ -61,7 +104,9 @@ export function addToToBuy(
   const next = existing
     ? list.map((entry) =>
         entry === existing
-          ? { ...entry, quantity: entry.quantity + card.quantity, done: false }
+          ? existing.done
+            ? { ...entry, ...card, done: false }
+            : { ...entry, quantity: entry.quantity + card.quantity, done: false }
           : entry,
       )
     : [
@@ -87,15 +132,10 @@ export function removeFromToBuy(game: PlaySystemId, id: string): void {
   storage.set(keyFor(game), JSON.stringify(listToBuy(game).filter((entry) => entry.id !== id)))
 }
 
-/** why: row mutations write the whole list, so a counter keyed to the JSON keeps list screens in sync. */
 export function useToBuyRevision(game: PlaySystemId): number {
-  const [raw] = useMMKVString(keyFor(game), storage)
-  let length = 0
-  let doneCount = 0
-  try {
-    const parsed = JSON.parse(raw ?? "[]") as ToBuyEntry[]
-    length = parsed.length
-    doneCount = parsed.filter((entry) => entry.done).length
-  } catch {}
-  return length * 8192 + doneCount
+  return useSyncExternalStore(
+    subscribeToBuy,
+    () => globalRevision + (gameRevisions.get(game) ?? 0),
+    () => globalRevision + (gameRevisions.get(game) ?? 0),
+  )
 }
