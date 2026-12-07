@@ -25,6 +25,7 @@ export function Sheet({
   onDismissed,
   size = "fit",
   expanded = false,
+  onExpandedChange,
   dismissible = true,
   edgeToEdge = false,
   testID,
@@ -80,8 +81,8 @@ export function Sheet({
         ref={sheet}
         onDismissRequest={onClose}
         initialFullyExpanded={expanded}
-        // why: a sheet that can't be dragged must open at full height, or what sits past the partial height is out of reach.
-        skipPartiallyExpanded={!dismissible}
+        // why: a sheet with no parent-owned expanded state has no partial stop, so one swipe down from full height dismisses it.
+        skipPartiallyExpanded={!dismissible || onExpandedChange === undefined}
         sheetGesturesEnabled={dismissible}
         properties={{
           shouldDismissOnBackPress: dismissible,
