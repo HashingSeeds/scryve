@@ -1,11 +1,17 @@
-import { useRef, useState, type ReactNode } from "react"
+import { useEffect, useRef, useState, type ReactNode } from "react"
 import { useUser } from "@clerk/expo"
-import { useConvex } from "convex/react"
+import { useConvex, useQuery } from "convex/react"
 
+import { ConvexQueryBoundary } from "@/features/async/ConvexQueryBoundary"
 import type { LobbyDeviceDecks } from "@/features/connected/LobbySeatList"
-import { useGuestDecks } from "@/features/decks/guestDeck"
+import { deviceDeckSyncReadiness } from "@/features/decks/deviceDeckSyncReadiness"
+import { useGuestDecks, type GuestDeck } from "@/features/decks/guestDeck"
 import { LocalDeckAccountDialog } from "@/features/decks/LocalDeckAccountDialog"
-import { useLocalDeckSync, type LocalDeckSyncResult } from "@/features/decks/localDeckSync"
+import {
+  localDeckSyncErrorMessage,
+  useLocalDeckSync,
+  type LocalDeckSyncResult,
+} from "@/features/decks/localDeckSync"
 import { translate } from "@/i18n/translate"
 import { convexErrorMessage } from "@/utils/convexError"
 
@@ -32,6 +38,12 @@ export function LobbyDeviceDeckSource({
   const { user } = useUser()
   const locals = useGuestDecks()
   const { sync } = useLocalDeckSync(user?.id)
+  const checkVersionEntitlement =
+    online && Boolean(user?.id) && locals.some((deck) => Boolean(deck.versions?.length))
+  const [versionPremium, setVersionPremium] = useState<boolean>()
+  useEffect(() => {
+    if (!checkVersionEntitlement) setVersionPremium(undefined)
+  }, [checkVersionEntitlement])
   const [syncingLocalId, setSyncingLocalId] = useState<string>()
   const syncingRef = useRef<string>(undefined)
   const [failure, setFailure] = useState<{ localId: string; error: string }>()
@@ -47,8 +59,20 @@ export function LobbyDeviceDeckSource({
     if (version) await onUse(seat, version._id)
   }
 
+  function blockFor(local: GuestDeck) {
+    return deviceDeckSyncReadiness({
+      offline: !online,
+      capacity,
+      versions:
+        versionPremium !== undefined && local.versions
+          ? { count: local.versions.length, premium: versionPremium }
+          : undefined,
+    })
+  }
+
   async function syncAndUse(seat: number, localId: string) {
-    if (syncingRef.current) return
+    const local = locals.find((deck) => deck.localId === localId)
+    if (syncingRef.current || (local && blockFor(local))) return
     setSyncing(localId)
     setFailure(undefined)
     try {
@@ -61,8 +85,9 @@ export function LobbyDeviceDeckSource({
           localId,
           error:
             result.status === "limit_reached"
-              ? translate("connected:seats.accountFull")
-              : translate(`decks:localSync.${result.status}`),
+              ? (deviceDeckSyncReadiness({ capacity: { canCreate: false } })?.message ??
+                localDeckSyncErrorMessage(result))
+              : localDeckSyncErrorMessage(result),
         })
     } catch (cause) {
       setFailure({
@@ -74,14 +99,14 @@ export function LobbyDeviceDeckSource({
     }
   }
 
-  const syncBlocked = !online
-    ? "offline"
-    : capacity?.canCreate === false
-      ? "accountFull"
-      : undefined
-
   return (
     <>
+      {checkVersionEntitlement ? (
+        // why: if the Convex user profile is still being provisioned, Nearby play must still work and the server's version_limit response covers the check.
+        <ConvexQueryBoundary fallback={() => null}>
+          <VersionEntitlementQuery onChange={setVersionPremium} />
+        </ConvexQueryBoundary>
+      ) : null}
       {children({
         decks: locals.map((local) => ({
           localId: local.localId,
@@ -90,7 +115,7 @@ export function LobbyDeviceDeckSource({
           format: local.deck.format,
           name: local.deck.name,
           cardQuantity: local.deck.cards.reduce((total, card) => total + card.quantity, 0),
-          syncBlocked,
+          syncBlocked: blockFor(local),
           error: failure?.localId === local.localId ? failure.error : undefined,
         })),
         syncingLocalId,
@@ -109,4 +134,15 @@ export function LobbyDeviceDeckSource({
       ) : null}
     </>
   )
+}
+
+function VersionEntitlementQuery({
+  onChange,
+}: {
+  onChange: (versionPremium: boolean | undefined) => void
+}) {
+  const entitlements = useQuery(api.entitlements.current)
+  const premium = entitlements === undefined ? undefined : entitlements.deckVersions === true
+  useEffect(() => onChange(premium), [premium, onChange])
+  return null
 }

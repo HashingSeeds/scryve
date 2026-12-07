@@ -224,6 +224,11 @@ it("starts a picked deck on the version you bring", () => {
   expect(onSelectVersion).toHaveBeenCalledWith(1, "v1")
 })
 
+const blocked = (reason: "offline" | "accountFull"): LobbyDeviceDeck["syncBlocked"] => ({
+  reason,
+  message: reason === "offline" ? "Reconnect to continue." : "Account full.",
+})
+
 const deviceDeck = (overrides: Partial<LobbyDeviceDeck> = {}): LobbyDeviceDeck => ({
   localId: "local-angels",
   deckKey: "key-angels",
@@ -387,7 +392,7 @@ describe("a seat with more than two decks", () => {
           system="mtg"
           deckState={{ status: "ready", value: decks.slice(0, 2) }}
           deviceDecks={{
-            decks: [deviceDeck({ syncBlocked: "accountFull" })],
+            decks: [deviceDeck({ syncBlocked: blocked("accountFull") })],
             onSyncAndUse: jest.fn(),
           }}
           versionLabel={() => "Current"}
@@ -536,7 +541,7 @@ it("keeps a device deck that can't sync listed, says why, and holds the action",
         system="mtg"
         deckState={{ status: "ready", value: [] }}
         deviceDecks={{
-          decks: [deviceDeck({ syncBlocked: "offline" })],
+          decks: [deviceDeck({ syncBlocked: blocked("offline") })],
           onSyncAndUse,
         }}
         versionLabel={() => "Current"}
@@ -627,7 +632,7 @@ it("offers Free a slot on a device deck when the account is full", () => {
         system="mtg"
         deckState={{ status: "ready", value: [] }}
         deviceDecks={{
-          decks: [deviceDeck({ syncBlocked: "accountFull" })],
+          decks: [deviceDeck({ syncBlocked: blocked("accountFull") })],
           onSyncAndUse: jest.fn(),
         }}
         versionLabel={() => "Current"}
@@ -690,7 +695,7 @@ it("still offers a new deck when the only device deck can't sync", () => {
         system="mtg"
         deckState={{ status: "ready", value: [] }}
         deviceDecks={{
-          decks: [deviceDeck({ syncBlocked: "accountFull" })],
+          decks: [deviceDeck({ syncBlocked: blocked("accountFull") })],
           onSyncAndUse: jest.fn(),
         }}
         versionLabel={() => "Current"}

@@ -33,6 +33,7 @@ import { DeckPlay } from "@/features/decks/DeckPlay"
 import { DeckVersionCompareSheet } from "@/features/decks/DeckVersionCompareSheet"
 import { type DeckVersionRename, DeckVersionsDialogs } from "@/features/decks/DeckVersionsDialogs"
 import { DeckView, type DeckMode } from "@/features/decks/DeckView"
+import { deviceDeckSyncReadiness } from "@/features/decks/deviceDeckSyncReadiness"
 import {
   addGuestDeckVersion,
   deleteGuestDeck,
@@ -48,7 +49,7 @@ import {
   type GuestDeck,
   type GuestDeckPayload,
 } from "@/features/decks/guestDeck"
-import { useLocalDeckSyncing, versionLimitMessage } from "@/features/decks/localDeckSync"
+import { useLocalDeckSyncing } from "@/features/decks/localDeckSync"
 import { useMatchSideboard } from "@/features/decks/matchSideboard"
 import {
   forgetLocalDraft,
@@ -182,6 +183,7 @@ export function GuestDeckDetailScreen({
   const deckSync = useLocalDeckSyncAction({
     access,
     localId,
+    modalBlocked: Boolean(sheets.shown),
     onSynced: (deckId) => onSynced?.(deckId),
     onSyncingChange: setSyncing,
   })
@@ -414,19 +416,17 @@ export function GuestDeckDetailScreen({
   }
   const syncInFlight = syncing || syncingElsewhere || deckSync.busy
   const canSync = (access?.signedIn ?? Boolean(access?.ownerId)) && Boolean(onSynced)
-  const syncBlocked = syncInFlight
-    ? translate("decks:localSync.syncing")
-    : !access?.ready || offline
-      ? (access?.message ?? translate("account:cloud.reconnect"))
-      : dirty
-        ? translate("decks:actions.saveFirst")
-        : entitlements && stored?.versions && versions.length > versionLimit
-          ? versionLimitMessage({
-              versions: versions.length,
-              limit: versionLimit,
-              premium: pro,
-            })
-          : undefined
+  const syncReadiness = deviceDeckSyncReadiness({
+    syncing: syncInFlight,
+    offline,
+    access: access && { ready: access.ready, message: access.message },
+    dirty,
+    capacity: deckSync.syncCapacity,
+    versions:
+      entitlements && stored?.versions ? { count: versions.length, premium: pro } : undefined,
+  })
+  const syncBlocked =
+    syncReadiness && syncReadiness.reason !== "accountFull" ? syncReadiness.message : undefined
   const deckActions: DeckAction[] = [
     {
       id: "details",
@@ -447,10 +447,13 @@ export function GuestDeckDetailScreen({
           {
             id: "sync",
             label: translate("decks:actions.sync"),
-            detail: deckSync.capacityLabel,
+            detail:
+              syncReadiness?.reason === "accountFull"
+                ? syncReadiness.message
+                : deckSync.capacityLabel,
             blocked: syncBlocked,
             onPress: () => {
-              if (syncInFlight) return
+              if (syncReadiness && syncReadiness.reason !== "accountFull") return
               setSheet(undefined)
               deckSync.sync()
             },

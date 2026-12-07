@@ -35,6 +35,7 @@ import { DeckCount } from "@/features/decks/DeckLimit"
 import { isDeckSyncEnabled, useDeckSync, type MineDeck } from "@/features/decks/decksSync"
 import { useDeckMetadataWrites } from "@/features/decks/decksSyncWrites"
 import { allRecord, keyStatsRecord, type DeckStatsRecord } from "@/features/decks/deckStatLines"
+import { deviceDeckSyncReadiness } from "@/features/decks/deviceDeckSyncReadiness"
 import { guestDeckLocalId, guestDeckRouteId, useGuestDecks } from "@/features/decks/guestDeck"
 import { useLocalDeckLeftovers, useLocalDeckSyncing } from "@/features/decks/localDeckSync"
 import { useRecentDecks } from "@/features/decks/recentDecks"
@@ -60,6 +61,7 @@ type ShelfDeck = {
   game?: string
   coverImageUrl?: string
   versionCount?: number
+  storedVersionCount?: number
   cardQuantity?: number
   lastPlayedAt?: number
   favoritedAt?: number
@@ -132,6 +134,7 @@ function DeckRow({
   favoriteSlot,
   onSync,
   syncDisabled,
+  syncNote,
   onPress,
   onToggleFavorite,
 }: {
@@ -142,6 +145,7 @@ function DeckRow({
   favoriteSlot?: boolean
   onSync?: () => void
   syncDisabled?: boolean
+  syncNote?: string
   onPress: (reviewChanges?: boolean) => void
   onToggleFavorite?: () => void
 }) {
@@ -171,6 +175,7 @@ function DeckRow({
               ? translate("decks:shelf.needsReview", { name: deck.name })
               : translate("decks:shelf.inAccountLabel", { name: deck.name }),
           identity ? identityLabel(identity) : undefined,
+          syncNote,
         ]
           .filter(Boolean)
           .join(". ")}
@@ -195,6 +200,7 @@ function DeckRow({
             tone="dim"
             text={deckSubtitle(deck, game, showGame)}
           />
+          {syncNote ? <Text size="meta" tone="dim" text={syncNote} /> : null}
         </View>
         <View testID={`deck-record-lane-${deck._id}`} style={$recordLane}>
           {rate ? (
@@ -264,6 +270,63 @@ function DeckRow({
         <View style={themed($favoriteButton)} />
       ) : null}
     </View>
+  )
+}
+
+function DeviceDeckRow({
+  deck,
+  showGame,
+  pending,
+  pickable,
+  offline,
+  accessReady,
+  accessMessage,
+  capacity,
+  versionPremium,
+  busy,
+  onSync,
+  onPress,
+}: {
+  deck: ShelfDeck
+  showGame: boolean
+  pending: boolean
+  pickable: boolean
+  offline: boolean
+  accessReady: boolean
+  accessMessage?: string
+  capacity?: { canCreate: boolean }
+  versionPremium?: boolean
+  busy: boolean
+  onSync: () => void
+  onPress: () => void
+}) {
+  const readiness = pending
+    ? deviceDeckSyncReadiness({
+        offline,
+        access: { ready: accessReady, message: accessMessage },
+        capacity,
+        versions:
+          versionPremium !== undefined && deck.storedVersionCount !== undefined
+            ? { count: deck.storedVersionCount, premium: versionPremium }
+            : undefined,
+      })
+    : undefined
+  const reason = readiness?.reason
+  const showSync = pending && !pickable && reason !== "auth" && reason !== "offline"
+  return (
+    <DeckRow
+      deck={deck}
+      showGame={showGame}
+      favoriteSlot
+      onSync={
+        showSync ? () => (!readiness || reason === "accountFull" ? onSync() : undefined) : undefined
+      }
+      syncDisabled={busy || reason === "versionLimit"}
+      syncNote={
+        reason === "accountFull" || reason === "versionLimit" ? readiness?.message : undefined
+      }
+      onPress={onPress}
+    />
   )
 }
 
@@ -446,6 +509,13 @@ function DeckShelf({
       ? undefined
       : { decks: localDecks }
     : onlineMine
+  const needsVersionEntitlement = pendingDecks.some((deck) => Boolean(deck.versions?.length))
+  const entitlements = useQuery(
+    api.entitlements.current,
+    access?.ready && needsVersionEntitlement ? {} : "skip",
+  )
+  const versionPremium = entitlements === undefined ? undefined : entitlements.deckVersions === true
+  const capacity = onlineMine?.capacity ? { canCreate: onlineMine.capacity.canCreate } : undefined
   const setFavorite = useMutation(api.decks.setFavorite)
   const [favoriteError, setFavoriteError] = useState<string>()
   const shelfSync = useLocalDeckSyncAction({ access })
@@ -453,7 +523,6 @@ function DeckShelf({
   // why: offline sync queues the mutation and freezes the deck's editing until reconnection.
   const offline = useConvexConnectionState()?.isWebSocketConnected === false
   const [syncOverlayHeight, setSyncOverlayHeight] = useState(0)
-  const canSyncRows = Boolean(access?.ready && access.ownerId) && !offline && !pickableIds
   // why: a stale "full" error is noise once there is nothing left to sync.
   useEffect(() => {
     if (pendingDecks.length === 0) clearShelfSyncError()
@@ -545,7 +614,13 @@ function DeckShelf({
       <FlatList
         testID="decks-list"
         data={rows}
-        extraData={{ failedDeckIds, syncing: shelfSync.busy }}
+        extraData={{
+          failedDeckIds,
+          syncing: shelfSync.busy,
+          offline,
+          canCreate: capacity?.canCreate,
+          versionPremium,
+        }}
         keyExtractor={(row) => String(row.deck._id)}
         contentContainerStyle={listContentStyle}
         showsVerticalScrollIndicator={false}
@@ -584,16 +659,18 @@ function DeckShelf({
         }
         renderItem={({ item: row }) =>
           row.home === "device" ? (
-            <DeckRow
+            <DeviceDeckRow
               deck={row.deck}
               showGame={system === ALL_SYSTEMS}
-              favoriteSlot
-              onSync={
-                canSyncRows && pendingIds.has(guestDeckLocalId(String(row.deck._id)) ?? "")
-                  ? () => void syncFromShelf(row.deck)
-                  : undefined
-              }
-              syncDisabled={shelfSync.busy}
+              pending={pendingIds.has(guestDeckLocalId(String(row.deck._id)) ?? "")}
+              pickable={Boolean(pickableIds)}
+              offline={offline}
+              accessReady={Boolean(access?.ready && access.ownerId)}
+              accessMessage={access?.message}
+              capacity={capacity}
+              versionPremium={versionPremium}
+              busy={shelfSync.busy}
+              onSync={() => void syncFromShelf(row.deck)}
               onPress={() => selectLocalDeck(row.deck, onSelect)}
             />
           ) : (
@@ -712,6 +789,7 @@ export function DecksScreen({
     game: guest.deck.game ?? DEFAULT_DECK_GAME,
     format: guest.deck.format,
     cardQuantity: guest.deck.cards.reduce((total, card) => total + card.quantity, 0),
+    ...(guest.versions ? { storedVersionCount: guest.versions.length } : {}),
     keyRecord: keyTotals.get(guest.deckKey ?? guest.localId),
   }))
   const collectionGuestRows = guestRows.filter(

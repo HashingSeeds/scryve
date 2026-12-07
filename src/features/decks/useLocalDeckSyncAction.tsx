@@ -28,11 +28,13 @@ type SyncDialog =
 export function useLocalDeckSyncAction({
   access,
   localId,
+  modalBlocked = false,
   onSynced,
   onSyncingChange,
 }: {
   access?: CloudAccess
   localId?: string
+  modalBlocked?: boolean
   onSynced?: (deckId: Id<"decks">) => void
   onSyncingChange?: (syncing: boolean) => void
 }) {
@@ -87,12 +89,16 @@ export function useLocalDeckSyncAction({
     capacityLabel: capacity
       ? translate("decks:deckLimit.countLabel", { used: capacity.used, limit: capacity.limit })
       : undefined,
+    syncCapacity:
+      capacity && typeof capacity.canCreate === "boolean"
+        ? { canCreate: capacity.canCreate }
+        : undefined,
     sync: syncDeck,
     dialogs: (
       <>
         {dialog?.kind === "otherAccount" ? (
           <LocalDeckAccountDialog
-            visible={!dialog.leavingTo}
+            visible={!dialog.leavingTo && !modalBlocked}
             onDismissed={
               dialog.leavingTo === "makingRoom"
                 ? () => setDialog({ kind: "makingRoom" })
@@ -117,7 +123,7 @@ export function useLocalDeckSyncAction({
         ) : null}
         {dialog?.kind === "makingRoom" ? (
           <DeckLimitDialog
-            visible={!dialog.leavingTo}
+            visible={!dialog.leavingTo && !modalBlocked}
             onDismissed={
               dialog.leavingTo === "retry"
                 ? () => {
