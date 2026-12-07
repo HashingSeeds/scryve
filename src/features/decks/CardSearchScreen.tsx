@@ -23,7 +23,7 @@ import { KeyboardAwareScrollView } from "react-native-keyboard-controller"
 import { useMMKVBoolean } from "react-native-mmkv"
 
 import { Button } from "@/components/Button"
-import type { FocusedCardDetails } from "@/components/CardFocusDialog"
+import type { BuyPrinting, FocusedCardDetails } from "@/components/CardFocusDialog"
 import { CardFocusDialog, cardColorIdentityLabel, colorLabel } from "@/components/CardFocusDialog"
 import { CardImage } from "@/components/CardImage"
 import { DialogCard, $dialogActions, $dialogButton } from "@/components/DialogCard"
@@ -178,16 +178,8 @@ export type CardSearchCollection = {
   catalogDetail: (card: SearchCard) => string | undefined
   catalogAction: (card: SearchCard) => ReactNode
   /** why: the collection's To buy tab adds the printing the player is looking at, with its price. */
-  onBuy?: (
-    card: DeckCard,
-    printing: {
-      printingId?: string
-      cardId?: string
-      setCode?: string
-      collectorNumber?: string
-      priceCents?: number
-    },
-  ) => void
+  onBuy?: (card: DeckCard, printing: BuyPrinting) => void
+  toBuyCount?: (card: DeckCard, printing: BuyPrinting) => number
   /** why: the collection's value sort, which catalog results follow when Scryfall can order them. */
   priceOrder?: PriceOrder
 }
@@ -2004,6 +1996,11 @@ export function CardSearch({
           onBuy={
             collection?.onBuy && shownCandidate
               ? (printing) => collection.onBuy?.(shownCandidate, printing)
+              : undefined
+          }
+          toBuyCount={
+            collection?.toBuyCount && shownCandidate
+              ? (printing) => collection.toBuyCount?.(shownCandidate, printing) ?? 0
               : undefined
           }
           onSetCommander={choosingCommander ? setCommander : undefined}

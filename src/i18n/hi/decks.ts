@@ -302,6 +302,7 @@ export default {
     previousPrinting: "पिछली प्रिंटिंग",
     nextPrinting: "अगली प्रिंटिंग",
     toBuy: "खरीदना है",
+    inToBuy: "खरीद लिस्ट में {{count}}",
     front: "सामने",
     back: "पीछे",
     loadingDetails: "विवरण लोड हो रहा है…",

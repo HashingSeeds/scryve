@@ -4,7 +4,7 @@ import { ThemeProvider } from "@/theme/context"
 import { clear } from "@/utils/storage"
 
 import { CardsCollection } from "./CardsCollection"
-import { addToToBuy, listToBuy, removeFromToBuy, setToBuyDone } from "./toBuyStore"
+import { addToToBuy, listToBuy, removeFromToBuy, setToBuyDone, toBuyQuantity } from "./toBuyStore"
 
 jest.mock("convex/react", () => ({
   useConvex: () => ({ action: jest.fn().mockResolvedValue([]) }),
@@ -47,6 +47,16 @@ describe("toBuyStore", () => {
     addToToBuy("mtg", { name: "Sol Ring", quantity: 1 })
     addToToBuy("mtg", { name: "Sol Ring", quantity: 1 })
     expect(listToBuy("mtg")).toHaveLength(1)
+  })
+
+  it("counts a card by the row a repeat add bumps", () => {
+    addToToBuy("mtg", { name: "Sol Ring", printingId: "trc-499", quantity: 1 })
+    addToToBuy("mtg", { name: "Sol Ring", printingId: "trc-499", quantity: 1 })
+    addToToBuy("mtg", { name: "Sol Ring", printingId: "cmm-410", quantity: 1 })
+    const list = listToBuy("mtg")
+    expect(toBuyQuantity(list, { name: "Sol Ring", printingId: "trc-499" })).toBe(2)
+    expect(toBuyQuantity(list, { name: "Sol Ring", printingId: "cmm-410" })).toBe(1)
+    expect(toBuyQuantity(list, { name: "Sol Ring", printingId: "mm2-68" })).toBe(0)
   })
 
   it("marks entries bought and removes them", () => {

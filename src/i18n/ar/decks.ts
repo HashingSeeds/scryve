@@ -334,6 +334,7 @@ export default {
     previousPrinting: "الإصدار السابق",
     nextPrinting: "الإصدار التالي",
     toBuy: "للشراء",
+    inToBuy: "في قائمة الشراء: {{count}}",
     front: "الوجه الأمامي",
     back: "الوجه الخلفي",
     loadingDetails: "جارٍ تحميل التفاصيل…",

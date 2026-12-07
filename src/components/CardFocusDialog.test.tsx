@@ -1,4 +1,5 @@
-import { View } from "react-native"
+import { useState } from "react"
+import { AccessibilityInfo, Platform, View } from "react-native"
 import { act, fireEvent, render } from "@testing-library/react-native"
 
 import { catalogDb } from "@/storage/catalogDb"
@@ -82,6 +83,24 @@ function renderDialog(props: Partial<Parameters<typeof CardFocusDialog>[0]> = {}
     </ThemeProvider>,
   )
   return { ...view, ...handlers }
+}
+
+function BuyingDialog({ onBuy }: { onBuy: (printing: unknown) => void }) {
+  const [copies, setCopies] = useState(0)
+  return (
+    <CardFocusDialog
+      visible
+      onClose={jest.fn()}
+      onDismissed={jest.fn()}
+      card={{ ...card, game: "mtg" }}
+      details={details}
+      onBuy={(printing) => {
+        onBuy(printing)
+        setCopies((count) => count + 1)
+      }}
+      toBuyCount={() => copies}
+    />
+  )
 }
 
 describe("CardFocusDialog", () => {
@@ -307,6 +326,51 @@ describe("CardFocusDialog", () => {
     expect(view.onIncrement).toHaveBeenCalledTimes(1)
     expect(view.onDecrement).toHaveBeenCalledTimes(1)
     expect(view.onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it("shows a card's To buy copies on the button, and a repeat tap adds to them", () => {
+    const announce = jest.spyOn(AccessibilityInfo, "announceForAccessibility").mockClear()
+    const onBuy = jest.fn()
+    const view = render(
+      <ThemeProvider initialContext="light">
+        <BuyingDialog onBuy={onBuy} />
+      </ThemeProvider>,
+    )
+    expect(view.queryByText("1×")).toBeNull()
+    expect(view.getByLabelText("To buy").props.accessibilityValue.text).toBeUndefined()
+
+    fireEvent.press(view.getByTestId("card-focus-buy"))
+    expect(view.getByText("1×")).toBeTruthy()
+    expect(view.getByLabelText("To buy").props.accessibilityValue).toEqual({
+      text: "1 in To buy",
+    })
+    expect(announce).toHaveBeenLastCalledWith("1 in To buy")
+
+    fireEvent.press(view.getByTestId("card-focus-buy"))
+    expect(view.getByText("2×")).toBeTruthy()
+    expect(view.getByLabelText("To buy").props.accessibilityValue).toEqual({
+      text: "2 in To buy",
+    })
+    expect(announce).toHaveBeenLastCalledWith("2 in To buy")
+    expect(onBuy).toHaveBeenCalledTimes(2)
+    announce.mockRestore()
+  })
+
+  it("names the To buy button with its count on web, which drops accessibilityValue", () => {
+    const os = Platform.OS
+    Platform.OS = "web"
+    try {
+      const view = render(
+        <ThemeProvider initialContext="light">
+          <BuyingDialog onBuy={jest.fn()} />
+        </ThemeProvider>,
+      )
+      expect(view.getByTestId("card-focus-buy").props.accessibilityLabel).toBe("To buy")
+      fireEvent.press(view.getByTestId("card-focus-buy"))
+      expect(view.getByTestId("card-focus-buy").props.accessibilityLabel).toBe("1 in To buy")
+    } finally {
+      Platform.OS = os
+    }
   })
 
   it("keeps the card usable while details are loading or failed", () => {
