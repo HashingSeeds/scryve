@@ -73,7 +73,7 @@ export function PrintingList({
                 style={{ color: theme.colors.textDim }}
                 text={joinParts([
                   item.setCode.toUpperCase(),
-                  `#${item.collectorNumber}`,
+                  item.collectorNumber ? `#${item.collectorNumber}` : undefined,
                   item.rarity ?? "",
                 ])}
               />

@@ -128,6 +128,10 @@ describe("diffDeckAnalysis", () => {
     expect(diff.curve[2]).toEqual({ bucket: 2, from: 0, to: 3, delta: 3 })
     expect(diff.curve[6]).toEqual({ bucket: 6, from: 4, to: 2, delta: -2 })
   })
+  it("marks hasData false when both versions are empty", () => {
+    const empty = analyzeDeck({ format: "commander", cards: [], details: () => undefined })
+    expect(diffDeckAnalysis(empty, empty).hasData).toBe(false)
+  })
 })
 
 describe("diffDeckPrices", () => {
@@ -137,14 +141,44 @@ describe("diffDeckPrices", () => {
     hasPrices = true,
   ): Pick<
     CatalogDb,
-    "hasPrices" | "getPrinting" | "findPrintingsByCardId" | "findPrintingsByName" | "getPricesBatch"
+    | "hasPrices"
+    | "getPrintingsBatch"
+    | "findPrintingsByCardIdsBatch"
+    | "findPrintingsByNamesBatch"
+    | "getPricesBatch"
   > {
     return {
       hasPrices: () => hasPrices,
-      getPrinting: (_game, id) => printings.find((p) => p.printingId === id),
-      findPrintingsByCardId: (_game, cardId) => printings.filter((p) => p.cardId === cardId),
-      findPrintingsByName: (_game, normalized) =>
-        printings.filter((p) => p.nameNormalized === normalized),
+      getPrintingsBatch: (_game, ids) => {
+        const wanted = new Set(ids)
+        const map = new Map<string, CatalogPrinting>()
+        for (const p of printings) {
+          if (wanted.has(p.printingId)) map.set(p.printingId, p)
+        }
+        return map
+      },
+      findPrintingsByCardIdsBatch: (_game, cardIds) => {
+        const wanted = new Set(cardIds)
+        const map = new Map<string, CatalogPrinting[]>()
+        for (const p of printings) {
+          if (!wanted.has(p.cardId)) continue
+          const list = map.get(p.cardId) ?? []
+          list.push(p)
+          map.set(p.cardId, list)
+        }
+        return map
+      },
+      findPrintingsByNamesBatch: (_game, names) => {
+        const wanted = new Set(names)
+        const map = new Map<string, CatalogPrinting[]>()
+        for (const p of printings) {
+          if (!wanted.has(p.nameNormalized)) continue
+          const list = map.get(p.nameNormalized) ?? []
+          list.push(p)
+          map.set(p.nameNormalized, list)
+        }
+        return map
+      },
       getPricesBatch: (_game, ids) => {
         const wanted = new Set(ids)
         const map = new Map<string, CatalogPrice[]>()
@@ -243,5 +277,87 @@ describe("diffDeckPrices", () => {
     const db = fakeDb([], [], false)
     const diff = diffDeckPrices("mtg", [card("Sol Ring", 1)], [card("Arcane Signet", 1)], db)
     expect(diff.available).toBe(false)
+  })
+
+  it("batches exact rawIds once across both versions, ignores retailCents 0, and skips fallbacks when exact prices exist", () => {
+    const db = fakeDb(
+      [
+        {
+          game: "mtg",
+          printingId: "p-sol",
+          cardId: "c-sol",
+          name: "Sol Ring",
+          nameNormalized: "sol ring",
+          setCode: "cmm",
+          collectorNumber: "1",
+          finishes: ["nonfoil"],
+        },
+        {
+          game: "mtg",
+          printingId: "p-foil",
+          cardId: "c-foil",
+          name: "Foil Promo",
+          nameNormalized: "foil promo",
+          setCode: "prm",
+          collectorNumber: "2",
+          finishes: ["nonfoil", "foil"],
+        },
+      ],
+      [
+        {
+          game: "mtg",
+          printingId: "p-sol",
+          finish: "nonfoil",
+          source: "tcgplayer",
+          currency: "USD",
+          retailCents: 150,
+          updatedAt: "2026-01-01",
+        },
+        {
+          game: "mtg",
+          printingId: "p-foil",
+          finish: "nonfoil",
+          source: "tcgplayer",
+          currency: "USD",
+          retailCents: 0,
+          updatedAt: "2026-01-01",
+        },
+        {
+          game: "mtg",
+          printingId: "p-foil",
+          finish: "foil",
+          source: "tcgplayer",
+          currency: "USD",
+          retailCents: 500,
+          updatedAt: "2026-01-01",
+        },
+      ],
+    )
+    const pricesSpy = jest.spyOn(db, "getPricesBatch")
+    const printingsSpy = jest.spyOn(db, "getPrintingsBatch")
+    const byCardSpy = jest.spyOn(db, "findPrintingsByCardIdsBatch")
+    const byNameSpy = jest.spyOn(db, "findPrintingsByNamesBatch")
+
+    const diff = diffDeckPrices(
+      "mtg",
+      [card("Sol Ring", 1, { scryfallId: "p-sol" })],
+      [
+        card("Sol Ring", 1, { scryfallId: "p-sol" }),
+        card("Foil Promo", 1, { scryfallId: "p-foil" }),
+      ],
+      db,
+    )
+
+    expect(diff).toEqual({
+      available: true,
+      fromCents: 150,
+      toCents: 650,
+      deltaCents: 500,
+      unpricedCards: 0,
+    })
+    expect(pricesSpy).toHaveBeenCalledTimes(1)
+    expect(printingsSpy).not.toHaveBeenCalled()
+    expect(byCardSpy).not.toHaveBeenCalled()
+    expect(byNameSpy).not.toHaveBeenCalled()
   })
 })

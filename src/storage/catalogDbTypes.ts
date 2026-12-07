@@ -49,13 +49,22 @@ export interface CatalogDb {
   ): Promise<void>
   replacePricesAsync(game: string, rows: readonly CatalogPrice[]): Promise<void>
   getPrinting(game: string, printingId: string): CatalogPrinting | undefined
+  getPrintingsBatch(game: string, printingIds: readonly string[]): Map<string, CatalogPrinting>
   findPrintingBySetNumber(
     game: string,
     setCode: string,
     collectorNumber: string,
   ): CatalogPrinting | undefined
   findPrintingsByName(game: string, nameNormalized: string): CatalogPrinting[]
+  findPrintingsByNamesBatch(
+    game: string,
+    namesNormalized: readonly string[],
+  ): Map<string, CatalogPrinting[]>
   findPrintingsByCardId(game: string, cardId: string): CatalogPrinting[]
+  findPrintingsByCardIdsBatch(
+    game: string,
+    cardIds: readonly string[],
+  ): Map<string, CatalogPrinting[]>
   getPricesForPrinting(game: string, printingId: string): CatalogPrice[]
   getPricesBatch(game: string, printingIds: readonly string[]): Map<string, CatalogPrice[]>
   hasPrintings(game: string): boolean

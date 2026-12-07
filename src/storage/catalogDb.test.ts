@@ -52,6 +52,21 @@ describe("local catalog SQLite database", () => {
       "cmm",
       "fdn",
     ])
+    expect(catalogDb.getPrintingsBatch("mtg", ["sol-cmm-412", "sol-fdn-259", "missing"]).size).toBe(
+      2,
+    )
+    expect(
+      catalogDb
+        .findPrintingsByCardIdsBatch("mtg", ["oracle-sol-ring", "missing"])
+        .get("oracle-sol-ring")
+        ?.map((p) => p.setCode),
+    ).toEqual(["cmm", "fdn"])
+    expect(
+      catalogDb
+        .findPrintingsByNamesBatch("mtg", ["sol ring", "missing"])
+        .get("sol ring")
+        ?.map((p) => p.setCode),
+    ).toEqual(["cmm", "fdn"])
   })
 
   it("adds the artist column to a catalog saved before it", async () => {

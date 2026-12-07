@@ -455,7 +455,10 @@ it("excludes Commander sideboard cards from ownership and Buy missing by default
   const ownedMain = renderDeckView({ format: "commander", cards: [sol, considering] })
   expect(ownedMain.getByText("Owned 1 of 1")).toBeTruthy()
   fireEvent.press(ownedMain.getByTestId("deck-buy-missing"))
-  fireEvent(ownedMain.getByTestId("store-checkout-include-sideboard"), "valueChange", true)
+  expect(ownedMain.getByText("Open Card Kingdom with 1 card")).toBeTruthy()
+  expect(
+    ownedMain.getByTestId("store-checkout-include-sideboard").props.accessibilityState,
+  ).toEqual(expect.objectContaining({ checked: true }))
   expect(ownedMain.getByText("1 missing · $40.00")).toBeTruthy()
 
   const onAddToCollection = jest.fn()
@@ -472,6 +475,82 @@ it("excludes Commander sideboard cards from ownership and Buy missing by default
   fireEvent.press(sideOnly.getByTestId("deck-buy-missing"))
   expect(sideOnly.getByText("Open Card Kingdom with 1 card")).toBeTruthy()
   fireEvent(sideOnly.getByTestId("store-checkout-include-sideboard"), "valueChange", true)
+})
+
+it("computes Commander deck ownership once per render even with sideboard cards", () => {
+  localCardDb.clearAll()
+  catalogDb.clearAll()
+  catalogDb.replacePrintings(
+    "mtg",
+    [
+      {
+        game: "mtg",
+        printingId: "sol-cmm",
+        cardId: "ora-sol",
+        name: "Sol Ring",
+        nameNormalized: "sol ring",
+        setCode: "cmm",
+        collectorNumber: "410",
+        finishes: ["nonfoil"],
+      },
+      {
+        game: "mtg",
+        printingId: "rhystic-woe",
+        cardId: "ora-rhystic",
+        name: "Rhystic Study",
+        nameNormalized: "rhystic study",
+        setCode: "woe",
+        collectorNumber: "1",
+        finishes: ["nonfoil"],
+      },
+    ],
+    "v1",
+  )
+  catalogDb.replacePrices("mtg", [
+    {
+      game: "mtg",
+      printingId: "sol-cmm",
+      finish: "nonfoil",
+      source: "cardkingdom",
+      currency: "USD",
+      retailCents: 200,
+      updatedAt: "2026-11-28T00:00:00Z",
+    },
+    {
+      game: "mtg",
+      printingId: "rhystic-woe",
+      finish: "nonfoil",
+      source: "cardkingdom",
+      currency: "USD",
+      retailCents: 4000,
+      updatedAt: "2026-11-28T00:00:00Z",
+    },
+  ])
+  addCollectionCard({
+    game: "mtg",
+    cardId: "ora-sol",
+    printingId: "sol-cmm",
+    name: "Sol Ring",
+    setCode: "cmm",
+    collectorNumber: "410",
+    quantity: 1,
+  })
+  const sol = { name: "Sol Ring", quantity: 1, oracleId: "ora-sol", scryfallId: "sol-cmm" }
+  const considering = {
+    name: "Rhystic Study",
+    quantity: 1,
+    oracleId: "ora-rhystic",
+    scryfallId: "rhystic-woe",
+    section: "sideboard",
+  }
+
+  const ownedSpy = jest.spyOn(localCardDb, "ownedQuantitiesByCardId")
+  try {
+    renderDeckView({ format: "commander", cards: [sol, considering] })
+    expect(ownedSpy).toHaveBeenCalledTimes(1)
+  } finally {
+    ownedSpy.mockRestore()
+  }
 })
 
 it("keeps owned badges and prices on sideboard rows while checkout totals stay sideboard-excluded", () => {

@@ -40,30 +40,88 @@ interface DeckNeed {
   cards: DeckCard[]
 }
 
-function deckNeeds(game: string, cards: readonly DeckCard[]) {
-  const byCardId = new Map<string, DeckNeed>()
-  for (const card of cards) {
-    if (card.quantity <= 0) continue
+interface ResolvedDeckCard {
+  cardId: string
+  nameKey: string
+  printingId?: string
+}
+
+function resolveDeckCardIdentities(
+  game: string,
+  cards: readonly DeckCard[],
+): Map<DeckCard, ResolvedDeckCard> {
+  const result = new Map<DeckCard, ResolvedDeckCard>()
+  const active = cards.filter((card) => card.quantity > 0)
+  if (active.length === 0) return result
+
+  const normalizedNames = active.map((card) => normalizePrintingName(card.name))
+  const needsPrintingIds: string[] = []
+  for (const card of active) {
     const printingId = card.scryfallId ?? card.printingId
-    const normalized = normalizePrintingName(card.name)
+    if (!card.oracleId && !card.cardId && printingId) needsPrintingIds.push(printingId)
+  }
+
+  const hasPrintings =
+    (needsPrintingIds.length > 0 || active.some((card) => !card.oracleId && !card.cardId)) &&
+    catalogDb.hasPrintings(game)
+
+  const printingsById =
+    hasPrintings && needsPrintingIds.length > 0
+      ? catalogDb.getPrintingsBatch(game, needsPrintingIds)
+      : new Map<string, CatalogPrinting>()
+
+  const needsNames: string[] = []
+  for (let i = 0; i < active.length; i += 1) {
+    const card = active[i]
+    const printingId = card.scryfallId ?? card.printingId
+    const cardId =
+      card.oracleId ??
+      card.cardId ??
+      (printingId ? printingsById.get(printingId)?.cardId : undefined)
+    if (!cardId && hasPrintings) needsNames.push(normalizedNames[i])
+  }
+
+  const printingsByName =
+    hasPrintings && needsNames.length > 0
+      ? catalogDb.findPrintingsByNamesBatch(game, needsNames)
+      : new Map<string, CatalogPrinting[]>()
+
+  for (let i = 0; i < active.length; i += 1) {
+    const card = active[i]
+    const printingId = card.scryfallId ?? card.printingId
+    const normalized = normalizedNames[i]
     const nameKey = `name:${normalized}`
     // why: collection entries take the catalog's card ID, falling back to the name key, so a deck card without one resolves the same way.
     const cardId =
       card.oracleId ??
       card.cardId ??
-      (printingId ? catalogDb.getPrinting(game, printingId)?.cardId : undefined) ??
-      catalogDb.findPrintingsByName(game, normalized)[0]?.cardId ??
+      (printingId ? printingsById.get(printingId)?.cardId : undefined) ??
+      printingsByName.get(normalized)?.[0]?.cardId ??
       nameKey
-    const existing = byCardId.get(cardId)
+    result.set(card, { cardId, nameKey, printingId })
+  }
+  return result
+}
+
+function groupDeckNeeds(
+  cards: readonly DeckCard[],
+  identities: ReadonlyMap<DeckCard, ResolvedDeckCard>,
+) {
+  const byCardId = new Map<string, DeckNeed>()
+  for (const card of cards) {
+    if (card.quantity <= 0) continue
+    const resolved = identities.get(card)
+    if (!resolved) continue
+    const existing = byCardId.get(resolved.cardId)
     if (existing) {
       existing.needed += card.quantity
       existing.cards.push(card)
     } else {
-      byCardId.set(cardId, {
+      byCardId.set(resolved.cardId, {
         name: card.name,
-        nameKey,
+        nameKey: resolved.nameKey,
         needed: card.quantity,
-        printingId,
+        printingId: resolved.printingId,
         card,
         cards: [card],
       })
@@ -72,18 +130,14 @@ function deckNeeds(game: string, cards: readonly DeckCard[]) {
   return byCardId
 }
 
-export function computeDeckOwnership(
-  game: string,
-  cards: readonly DeckCard[],
+function deckNeeds(game: string, cards: readonly DeckCard[]) {
+  return groupDeckNeeds(cards, resolveDeckCardIdentities(game, cards))
+}
+
+function summarizeOwnership(
+  byCardId: ReadonlyMap<string, DeckNeed>,
+  ownedMap: ReadonlyMap<string, number>,
 ): DeckOwnershipSummary {
-  const byCardId = deckNeeds(game, cards)
-
-  // why: a copy scanned before the catalog knew the card is stored under its name key; a group keyed by that name already counts it.
-  const ownedMap = ownedQuantitiesByCardId(game, [
-    ...byCardId.keys(),
-    ...[...byCardId.values()].map((info) => info.nameKey),
-  ])
-
   let totalCards = 0
   let ownedCards = 0
   let missingCards = 0
@@ -114,6 +168,40 @@ export function computeDeckOwnership(
   }
 
   return { totalCards, ownedCards, missingCards, items, byCard }
+}
+
+export function computeDeckOwnershipViews(
+  game: string,
+  allCards: readonly DeckCard[],
+  selectedCards?: readonly DeckCard[],
+): { full: DeckOwnershipSummary; selected: DeckOwnershipSummary } {
+  const identities = resolveDeckCardIdentities(game, allCards)
+  const fullNeeds = groupDeckNeeds(allCards, identities)
+
+  // why: a copy scanned before the catalog knew the card is stored under its name key; a group keyed by that name already counts it.
+  const ownedMap = ownedQuantitiesByCardId(game, [
+    ...fullNeeds.keys(),
+    ...[...fullNeeds.values()].map((info) => info.nameKey),
+  ])
+
+  const full = summarizeOwnership(fullNeeds, ownedMap)
+  if (
+    !selectedCards ||
+    selectedCards === allCards ||
+    selectedCards.length === 0 ||
+    selectedCards.length === allCards.length
+  ) {
+    return { full, selected: full }
+  }
+  const selected = summarizeOwnership(groupDeckNeeds(selectedCards, identities), ownedMap)
+  return { full, selected }
+}
+
+export function computeDeckOwnership(
+  game: string,
+  cards: readonly DeckCard[],
+): DeckOwnershipSummary {
+  return computeDeckOwnershipViews(game, cards).full
 }
 
 export interface DeckPullGroup {

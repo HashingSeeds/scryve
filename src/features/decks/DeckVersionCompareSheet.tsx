@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import type { TextStyle, ViewStyle } from "react-native"
 import { ScrollView, TouchableOpacity, View } from "react-native"
 import Svg, { Path } from "react-native-svg"
@@ -115,14 +115,24 @@ export function DeckVersionCompareSheet<Id extends string>({
     setRetryCount((count) => count + 1)
   }
 
+  const loadCardsRef = useRef(loadCards)
+  loadCardsRef.current = loadCards
+
+  const needFromId =
+    resolvedFromId !== undefined && fromEntry === undefined && cachedFrom === undefined
+      ? resolvedFromId
+      : undefined
+  const needToId =
+    resolvedToId !== undefined &&
+    resolvedToId !== needFromId &&
+    toEntry === undefined &&
+    cachedTo === undefined
+      ? resolvedToId
+      : undefined
+
   useEffect(() => {
     if (!visible) return
-    const wanted = [resolvedFromId, resolvedToId].filter(
-      (id, index, list): id is Id => id !== undefined && list.indexOf(id) === index,
-    )
-    const missing = wanted.filter(
-      (id) => loaded[id] === undefined && getCachedCards?.(id) === undefined,
-    )
+    const missing = [needFromId, needToId].filter((id): id is Id => id !== undefined)
     if (missing.length === 0) {
       setFailed(false)
       return
@@ -131,7 +141,7 @@ export function DeckVersionCompareSheet<Id extends string>({
     setFailed(false)
     Promise.all(
       missing.map(async (id) => {
-        const cards = await loadCards(id)
+        const cards = await loadCardsRef.current(id)
         return [id, cards ?? null] as const
       }),
     )
@@ -149,7 +159,7 @@ export function DeckVersionCompareSheet<Id extends string>({
     return () => {
       cancelled = true
     }
-  }, [visible, resolvedFromId, resolvedToId, loaded, getCachedCards, loadCards, retryCount])
+  }, [visible, needFromId, needToId, retryCount])
 
   const sameVersion = resolvedFromId !== undefined && resolvedFromId === resolvedToId
   const bothLoaded = Array.isArray(fromCards) && Array.isArray(toCards)
@@ -184,7 +194,8 @@ export function DeckVersionCompareSheet<Id extends string>({
   }, [analysisEnabled, bothLoaded, fromCards, toCards, format, detailsFor])
 
   // why: missing card details make every metric wrong (a land without details counts as a spell), so deltas wait or hide.
-  const analysisReady = analysisDiff !== undefined && analysisDiff.missing === 0
+  const analysisReady =
+    analysisDiff !== undefined && analysisDiff.hasData && analysisDiff.missing === 0
 
   const priceDiff = useMemo(() => {
     void catalogSync.version
@@ -208,9 +219,10 @@ export function DeckVersionCompareSheet<Id extends string>({
   const fromLabel = ordered.find((v) => v.id === resolvedFromId)?.label ?? ""
   const toLabel = ordered.find((v) => v.id === resolvedToId)?.label ?? ""
 
-  const roundedAvgDelta = analysisDiff
-    ? Math.round(analysisDiff.averageManaValue.delta * 100) / 100
-    : 0
+  const round2 = (value: number) => Math.round(value * 100) / 100 || 0
+  const avgFrom = analysisDiff ? round2(analysisDiff.averageManaValue.from) : 0
+  const avgTo = analysisDiff ? round2(analysisDiff.averageManaValue.to) : 0
+  const roundedAvgDelta = round2(avgTo - avgFrom)
 
   return (
     <Sheet
@@ -303,22 +315,26 @@ export function DeckVersionCompareSheet<Id extends string>({
                 <Text size="sm" tone="dim" tx="decks:versionCompare.noCardChanges" />
               ) : (
                 <View style={themed($summaryChips)}>
-                  <Text
-                    size="sm"
-                    weight="semiBold"
-                    style={[themed($addedText), $tabular]}
-                    tx="decks:versionCompare.summaryAdded"
-                    txOptions={{ count: cardsDiff.addedCount }}
-                    testID="version-compare-added-total"
-                  />
-                  <Text
-                    size="sm"
-                    weight="semiBold"
-                    style={[themed($cutText), $tabular]}
-                    tx="decks:versionCompare.summaryCut"
-                    txOptions={{ count: -cardsDiff.cutCount }}
-                    testID="version-compare-cut-total"
-                  />
+                  {cardsDiff.addedCount > 0 ? (
+                    <Text
+                      size="sm"
+                      weight="semiBold"
+                      style={[themed($addedText), $tabular]}
+                      tx="decks:versionCompare.summaryAdded"
+                      txOptions={{ count: cardsDiff.addedCount }}
+                      testID="version-compare-added-total"
+                    />
+                  ) : null}
+                  {cardsDiff.cutCount > 0 ? (
+                    <Text
+                      size="sm"
+                      weight="semiBold"
+                      style={[themed($cutText), $tabular]}
+                      tx="decks:versionCompare.summaryCut"
+                      txOptions={{ count: -cardsDiff.cutCount }}
+                      testID="version-compare-cut-total"
+                    />
+                  ) : null}
                 </View>
               )}
             </View>
@@ -363,11 +379,11 @@ export function DeckVersionCompareSheet<Id extends string>({
                     testID="version-compare-avg-delta"
                     label={translate("decks:versionCompare.averageMana")}
                     transition={translate("decks:versionCompare.fromTo", {
-                      from: formatNumber(analysisDiff.averageManaValue.from, {
+                      from: formatNumber(avgFrom, {
                         minimumFractionDigits: 2,
                         maximumFractionDigits: 2,
                       }),
-                      to: formatNumber(analysisDiff.averageManaValue.to, {
+                      to: formatNumber(avgTo, {
                         minimumFractionDigits: 2,
                         maximumFractionDigits: 2,
                       }),

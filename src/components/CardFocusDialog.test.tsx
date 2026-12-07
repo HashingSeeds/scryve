@@ -17,9 +17,27 @@ jest.mock("@/features/decks/useMagicCards", () => ({
 
 jest.mock("@/storage/catalogDb", () => ({
   catalogDb: {
+    getPrinting: jest.fn(() => undefined),
     findPrintingsByCardId: jest.fn(() => []),
     findPrintingsByName: jest.fn(() => []),
     getPricesForPrinting: jest.fn(() => []),
+    getPricesBatch: jest.fn((_game: string, ids: readonly string[]) => {
+      const map = new Map()
+      for (const id of ids) {
+        map.set(id, [
+          {
+            game: "mtg",
+            printingId: id,
+            finish: "nonfoil",
+            source: "tcgplayer",
+            currency: "USD",
+            retailCents: 40,
+            updatedAt: "2026-11-24T00:00:00Z",
+          },
+        ])
+      }
+      return map
+    }),
   },
 }))
 const mockUseCatalogSync = jest.fn((_game: string, _enabled?: boolean) => ({
@@ -30,7 +48,6 @@ const mockUseCatalogSync = jest.fn((_game: string, _enabled?: boolean) => ({
 }))
 jest.mock("@/features/collection/catalogSync", () => ({
   ...jest.requireActual("@/features/collection/catalogSync"),
-  lookupPrintingPrice: jest.fn(() => ({ retailCents: 40, buylistCents: 30 })),
   useCatalogSync: (game: string, enabled?: boolean) => mockUseCatalogSync(game, enabled),
 }))
 
@@ -167,26 +184,99 @@ describe("CardFocusDialog", () => {
     expect(view.getByText("DAR · #168 · NM · $0.40")).toBeTruthy()
   })
 
-  it("opens on the printing the tapped result showed, by id", () => {
-    jest.mocked(catalogDb.findPrintingsByCardId).mockReturnValue(printings as never)
+  it("opens on the printing the tapped result showed, resolving a printingId through getPrinting", () => {
+    jest
+      .mocked(catalogDb.getPrinting)
+      .mockImplementation(
+        (_game, id) => printings.find((printing) => printing.printingId === id) as never,
+      )
+    jest
+      .mocked(catalogDb.findPrintingsByCardId)
+      .mockImplementation((_game, id) => (id === "card-a" ? printings : []) as never)
     const view = renderDialog({
       card: { ...card, game: "mtg", cardId: "print-b" },
       pricing: "dim",
     })
+    expect(catalogDb.getPrinting).toHaveBeenCalledWith("mtg", "print-b")
+    expect(catalogDb.findPrintingsByCardId).toHaveBeenCalledWith("mtg", "card-a")
     expect(view.getByText("M19 · #173 · NM · $0.40")).toBeTruthy()
   })
 
-  it("lists every printing in the modal and switches on pick", () => {
+  it("lists every printing in the modal with batched prices and switches on pick", () => {
+    jest.mocked(catalogDb.getPrinting).mockReturnValue(undefined)
     jest.mocked(catalogDb.findPrintingsByCardId).mockReturnValue(printings as never)
+    jest.mocked(catalogDb.getPricesBatch).mockClear()
+    jest.mocked(catalogDb.getPricesForPrinting).mockClear()
     const view = renderDialog({
       card: { ...card, game: "mtg", cardId: "card-a" },
       pricing: "dim",
     })
     fireEvent.press(view.getByTestId("card-focus-printing-bar"))
     expect(view.getByText("Printings")).toBeTruthy()
+    expect(catalogDb.getPricesBatch).toHaveBeenCalledTimes(1)
+    expect(catalogDb.getPricesForPrinting).not.toHaveBeenCalled()
     fireEvent.press(view.getByTestId("printing-option-print-b"))
     expect(view.queryByText("Printings")).toBeNull()
     expect(view.getByText("M19 · #173 · NM · $0.40")).toBeTruthy()
+  })
+
+  it("hides bare # when collectorNumber is empty, dims disabled arrows for a single printing, and uses unified retail fallback", () => {
+    const singlePrinting = [
+      {
+        game: "mtg",
+        printingId: "print-only",
+        cardId: "card-only",
+        name: "Foil Promo",
+        nameNormalized: "foil promo",
+        setCode: "PRM",
+        setName: "Promos",
+        collectorNumber: "",
+        finishes: ["foil"],
+      },
+    ]
+    jest.mocked(catalogDb.getPrinting).mockReturnValue(undefined)
+    jest.mocked(catalogDb.findPrintingsByCardId).mockReturnValue(singlePrinting as never)
+    jest.mocked(catalogDb.getPricesBatch).mockReturnValueOnce(
+      new Map([
+        [
+          "print-only",
+          [
+            {
+              game: "mtg",
+              printingId: "print-only",
+              finish: "nonfoil",
+              source: "tcgplayer",
+              currency: "USD",
+              retailCents: 0,
+              updatedAt: "2026-11-24T00:00:00Z",
+            },
+            {
+              game: "mtg",
+              printingId: "print-only",
+              finish: "foil",
+              source: "tcgplayer",
+              currency: "USD",
+              retailCents: 650,
+              updatedAt: "2026-11-24T00:00:00Z",
+            },
+          ],
+        ],
+      ]),
+    )
+    const view = renderDialog({
+      card: { ...card, game: "mtg", cardId: "card-only", name: "Foil Promo" },
+      pricing: "dim",
+    })
+    expect(view.getByText("PRM · NM · $6.50")).toBeTruthy()
+    expect(view.queryByText(/#/)).toBeNull()
+    expect(view.getByTestId("card-focus-printing-prev")).toBeDisabled()
+    expect(view.getByTestId("card-focus-printing-next")).toBeDisabled()
+    expect(view.getByTestId("card-focus-printing-prev")).toHaveStyle({ opacity: 0.4 })
+    expect(view.getByTestId("card-focus-printing-next")).toHaveStyle({ opacity: 0.4 })
+
+    fireEvent.press(view.getByTestId("card-focus-printing-bar"))
+    expect(view.getByText("PRM")).toBeTruthy()
+    expect(view.queryByText(/PRM · #/)).toBeNull()
   })
 
   it("keeps Rulings closed when you collapse them before they load", async () => {

@@ -17,7 +17,7 @@ import { BuiltDeckSwitch } from "@/features/collection/BuiltDeck"
 import { resolveDeckCardRowMeta } from "@/features/collection/cardRowMeta"
 import { useCatalogSync } from "@/features/collection/catalogSync"
 import { useCollectionRevision } from "@/features/collection/collectionStore"
-import { computeDeckOwnership } from "@/features/collection/deckOwnership"
+import { computeDeckOwnershipViews } from "@/features/collection/deckOwnership"
 import {
   NO_STORE_PICKS,
   planStoreCheckout,
@@ -212,58 +212,32 @@ export function DeckView({
   const showOwnership = prereleaseBuild() && building && !cardsUnavailable && shownCards.length > 0
   const collectionRevision = useCollectionRevision(showOwnership)
   const catalogSync = useCatalogSync(game, showOwnership)
-  const ownership = useMemo(() => {
+  const ownershipViews = useMemo(() => {
     void collectionRevision
     void catalogSync.version
     if (!showOwnership) return undefined
     // why: a Commander deck parked entirely in the sideboard has no main-deck cards to price, so fall back to the whole deck.
-    return computeDeckOwnership(game, ownershipCards.length ? ownershipCards : shownCards)
-  }, [catalogSync.version, collectionRevision, game, ownershipCards, showOwnership, shownCards])
-  // why: with the sideboard excluded, a Commander deck owned outside it counts 0 missing, which would hide the only route to the Include sideboard toggle.
-  const fullOwnership = useMemo(() => {
-    void collectionRevision
-    void catalogSync.version
-    if (
-      !commanderSideboard ||
-      !sideCount ||
-      !ownershipCards.length ||
-      includeSideboard ||
-      !ownership ||
-      ownership.missingCards > 0
-    ) {
-      return undefined
-    }
-    return computeDeckOwnership(game, shownCards)
-  }, [
-    commanderSideboard,
-    sideCount,
-    ownershipCards.length,
-    includeSideboard,
-    ownership,
-    game,
-    shownCards,
-    collectionRevision,
-    catalogSync.version,
-  ])
-  const buyMissingCount = fullOwnership?.missingCards ?? ownership?.missingCards ?? 0
-  const rowOwnership = useMemo(() => {
-    void collectionRevision
-    void catalogSync.version
-    if (!showOwnership) return undefined
-    return commanderSideboard && !includeSideboard && ownershipCards.length
-      ? computeDeckOwnership(game, shownCards)
-      : ownership
+    const selected =
+      commanderSideboard && !includeSideboard && ownershipCards.length > 0
+        ? ownershipCards
+        : shownCards
+    return computeDeckOwnershipViews(game, shownCards, selected)
   }, [
     catalogSync.version,
     collectionRevision,
     commanderSideboard,
-    includeSideboard,
     game,
-    ownership,
-    ownershipCards.length,
+    includeSideboard,
+    ownershipCards,
     showOwnership,
     shownCards,
   ])
+  const ownership = ownershipViews?.selected
+  const rowOwnership = ownershipViews?.full
+  const buyMissingCount =
+    ownership && ownership.missingCards > 0
+      ? ownership.missingCards
+      : (rowOwnership?.missingCards ?? 0)
   const rowMeta = useMemo(() => {
     void catalogSync.version
     if (!rowOwnership) return undefined
@@ -277,7 +251,7 @@ export function DeckView({
   // why: the bar shows what the Buy missing sheet charges at the player's chosen store, so the two totals agree.
   const missingCents = useMemo(
     () =>
-      ownership
+      ownership && ownership.missingCards > 0
         ? planStoreCheckout(game, ownership.items, preferredStore, printingPicks[preferredStore])
             .totalCents
         : 0,
@@ -443,7 +417,17 @@ export function DeckView({
                           testID="deck-buy-missing"
                           tx="decks:collection.buyMissing"
                           style={$ownershipAction}
-                          onPress={() => setCheckoutOpen(true)}
+                          onPress={() => {
+                            if (
+                              commanderSideboard &&
+                              !includeSideboard &&
+                              ownership.missingCards === 0 &&
+                              buyMissingCount > 0
+                            ) {
+                              setIncludeSideboard(true)
+                            }
+                            setCheckoutOpen(true)
+                          }}
                         />
                       ) : null}
                     </View>

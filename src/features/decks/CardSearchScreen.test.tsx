@@ -1625,7 +1625,7 @@ describe("per-card prices and owned badges in card search", () => {
     localCardDb.clearAll()
     catalogDb.clearAll()
     catalogDb.setMeta("mtg:printings_artist2_checked_at", String(Date.now()))
-    catalogDb.setMeta("mtg:prices_checked_at", String(Date.now()))
+    catalogDb.setMeta("mtg:prices_stock1_checked_at", String(Date.now()))
     catalogDb.replacePrintings(
       "mtg",
       [

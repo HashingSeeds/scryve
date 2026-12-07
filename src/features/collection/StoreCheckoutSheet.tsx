@@ -33,15 +33,15 @@ import type { DeckOwnershipItem } from "./deckOwnership"
 import { PrintingList } from "./PrintingList"
 import {
   cheapestPicksForPlan,
-  checkoutPrintings,
   checkoutStores,
   choosesPrinting,
   compareStoreCheckouts,
+  loadCheckoutCatalog,
   NO_PICKS,
   NO_STORE_PICKS,
-  planStoreCheckout,
+  planStoreCheckoutFromCatalog,
   setPreferredCheckoutStore,
-  storePrintingCents,
+  storePrintingCentsFromCatalog,
   STORES,
   storeSells,
   usePreferredCheckoutStore,
@@ -110,7 +110,10 @@ function lineDetail(
 ): { text: string; tone: "dim" | "error" | "warning" } | undefined {
   if (line.problem) return { text: problemText(line.problem, store), tone: "error" }
   const printing = line.printing
-    ? joinParts([line.printing.setCode.toUpperCase(), `#${line.printing.collectorNumber}`])
+    ? joinParts([
+        line.printing.setCode.toUpperCase(),
+        line.printing.collectorNumber ? `#${line.printing.collectorNumber}` : undefined,
+      ])
     : undefined
   const lowStock =
     !stale && line.availableQty !== undefined
@@ -260,12 +263,23 @@ export function StoreCheckoutSheet({
     ensureCheckoutPricesFresh(game).catch(() => {})
   }, [visible, game])
 
-  const plans = useMemo(() => {
+  const stores = useMemo(() => {
     void catalogSync.version
-    return visible
-      ? checkoutStores(game).map((id) => planStoreCheckout(game, items, id, picks[id]))
-      : []
-  }, [visible, game, items, picks, catalogSync.version])
+    return visible ? checkoutStores(game) : []
+  }, [visible, game, catalogSync.version])
+
+  const checkoutCatalog = useMemo(() => {
+    void catalogSync.version
+    if (!visible) return undefined
+    return loadCheckoutCatalog(game, items, {
+      includeCardKingdomMeta: stores.includes("cardkingdom"),
+    })
+  }, [visible, game, items, stores, catalogSync.version])
+
+  const plans = useMemo(() => {
+    if (!checkoutCatalog) return []
+    return stores.map((id) => planStoreCheckoutFromCatalog(checkoutCatalog, id, picks[id]))
+  }, [checkoutCatalog, stores, picks])
 
   // why: a prices sync can drop Mana Pool while it's chosen, so the sheet falls back to the first store shown.
   const plan = plans.find((candidate) => candidate.store === preferredStore) ?? plans[0]
@@ -274,12 +288,19 @@ export function StoreCheckoutSheet({
   const storePicks = picks[store] ?? NO_PICKS
   const setStorePicks = (next: PrintingPicks) =>
     onPicksChange((current) => ({ ...current, [store]: next }))
-  const pickerPrintings = pickingLine ? checkoutPrintings(game, pickingLine.item) : []
-  const pickerCents = new Map(
-    pickerPrintings.map((printing) => [
-      printing.printingId,
-      storePrintingCents(game, printing.printingId, store),
-    ]),
+  const pickerPrintings = useMemo(
+    () =>
+      pickingLine && checkoutCatalog
+        ? (checkoutCatalog.candidatesByCardId.get(pickingLine.item.cardId) ?? [])
+        : [],
+    [checkoutCatalog, pickingLine],
+  )
+  const pickerCents = useMemo(
+    () =>
+      checkoutCatalog && pickerPrintings.length > 0
+        ? storePrintingCentsFromCatalog(checkoutCatalog, pickerPrintings, store)
+        : new Map<string, number | undefined>(),
+    [checkoutCatalog, pickerPrintings, store],
   )
 
   const asOf = useMemo(() => {
@@ -291,19 +312,26 @@ export function StoreCheckoutSheet({
   const stale = freshness?.stale ?? false
 
   const comparePlans = useMemo(() => {
-    void catalogSync.version
-    if (!visible) return []
-    return checkoutStores(game).map((id) => {
-      const deckPlan = planStoreCheckout(game, items, id, NO_PICKS)
-      return compareCheapest && choosesPrinting(id)
-        ? planStoreCheckout(game, items, id, cheapestPicksForPlan(deckPlan))
-        : deckPlan
-    })
-  }, [visible, compareCheapest, game, items, catalogSync.version])
+    if (!checkoutCatalog || tab !== "compare") return []
+    return stores.map((id) =>
+      planStoreCheckoutFromCatalog(
+        checkoutCatalog,
+        id,
+        compareCheapest && choosesPrinting(id) ? "cheapest" : NO_PICKS,
+      ),
+    )
+  }, [checkoutCatalog, tab, stores, compareCheapest])
 
+  const cartComparison = useMemo(
+    () => compareStoreCheckouts(plans, { includeLowStock: !stale }),
+    [plans, stale],
+  )
   const comparison = useMemo(
-    () => compareStoreCheckouts(comparePlans, { includeLowStock: !stale }),
-    [comparePlans, stale],
+    () =>
+      tab === "compare"
+        ? compareStoreCheckouts(comparePlans, { includeLowStock: !stale })
+        : cartComparison,
+    [tab, comparePlans, stale, cartComparison],
   )
 
   // why: cards the store can't fill come first, then warnings, so issues show without scrolling.
@@ -737,8 +765,7 @@ export function StoreCheckoutSheet({
                       comparison.lowestSharedCents !== undefined && sharedTotal !== undefined
                         ? sharedTotal - comparison.lowestSharedCents
                         : undefined
-                    const isLowest =
-                      diff === 0 && comparison.stores.length > 1 && comparison.sharedLineCount > 0
+                    const isLowest = comparison.lowestSharedStore === candidate.store
                     const gapStatus = compareStoreGapStatus(candidate, stale)
                     return (
                       <TouchableOpacity
@@ -946,11 +973,7 @@ export function StoreCheckoutSheet({
                         const isLowStock = !stale && cellLine.availableQty !== undefined
                         const isBelowCond = cellLine.belowCondition === true
                         const isWarn = isLowStock || isBelowCond
-                        const isBest =
-                          !isWarn &&
-                          row.lowestLineCents !== undefined &&
-                          lineCents === row.lowestLineCents &&
-                          comparison.stores.length > 1
+                        const isBest = !isWarn && row.lowestStore === storeId
                         const diff =
                           row.lowestLineCents !== undefined
                             ? lineCents - row.lowestLineCents

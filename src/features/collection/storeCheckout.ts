@@ -113,6 +113,7 @@ export type StoreComparisonRow = {
   item: DeckOwnershipItem
   byStore: Partial<Record<Store, CheckoutLine>>
   lowestLineCents?: number
+  lowestStore?: Store
   hasGapOrWarning: boolean
 }
 
@@ -124,6 +125,7 @@ export type StoreComparison = {
   sharedLineCount: number
   sharedTotals: Partial<Record<Store, number>>
   lowestSharedCents?: number
+  lowestSharedStore?: Store
   gapRowCount: number
 }
 
@@ -142,7 +144,9 @@ function storeOffer(
 ): PrintingStoreOffer {
   const list = rows ?? []
   if (store === "manapool") {
-    const lpPlus = list.filter((row) => row.source === "manapool" && row.retailCents !== undefined)
+    const lpPlus = list.filter(
+      (row) => row.source === "manapool" && row.retailCents !== undefined && row.retailCents > 0,
+    )
     if (lpPlus.length > 0) {
       return {
         cents: Math.min(...lpPlus.map((row) => row.retailCents!)),
@@ -152,7 +156,8 @@ function storeOffer(
       }
     }
     const belowLp = list.filter(
-      (row) => row.source === "manapool_below_lp" && row.retailCents !== undefined,
+      (row) =>
+        row.source === "manapool_below_lp" && row.retailCents !== undefined && row.retailCents > 0,
     )
     if (belowLp.length > 0) {
       return {
@@ -170,7 +175,7 @@ function storeOffer(
   for (const row of list) {
     if (row.source !== store) continue
     if (store === "tcgplayer" && row.finish === "etched") continue
-    if (row.retailCents === undefined) continue
+    if (row.retailCents === undefined || row.retailCents <= 0) continue
     const oosKey = row.finish === "foil" ? `${row.printingId}:foil` : row.printingId
     if (outOfStock.has(oosKey)) {
       carriedButOutOfStock = true
@@ -235,25 +240,147 @@ export function storePrintingCents(game: string, printingId: string, store: Stor
   return storePrice(catalogDb.getPricesForPrinting(game, printingId), store, new Set())
 }
 
-// why: Mass Entry rejects the whole list over one name it doesn't know (new precon cards), but takes TCGplayer product ids, so TCGplayer gets the chosen printing's id. Mana Pool gets its set and number.
-export function planStoreCheckout(
+export interface CheckoutCatalog {
+  game: string
+  missing: DeckOwnershipItem[]
+  candidates: CatalogPrinting[][]
+  candidatesByCardId: Map<string, CatalogPrinting[]>
+  prices: Map<string, CatalogPrice[]>
+  ckMeta?: {
+    outOfStock: ReadonlySet<string>
+    splitCards: ReadonlySet<string>
+    ckNames: ReadonlyMap<string, string>
+  }
+}
+
+export function loadCheckoutCatalog(
   game: string,
   items: readonly DeckOwnershipItem[],
-  store: Store,
-  picks: PrintingPicks = NO_PICKS,
-): StoreCheckout {
+  options: { includeCardKingdomMeta?: boolean } = {},
+): CheckoutCatalog {
   const missing = items.filter((item) => item.missing > 0)
-  const candidates = missing.map((item) => checkoutPrintings(game, item))
-  const prices = catalogDb.getPricesBatch(
+  const candidatesByCardId = new Map<string, CatalogPrinting[]>()
+  if (missing.length === 0 || !catalogDb.hasPrintings(game)) {
+    return {
+      game,
+      missing,
+      candidates: missing.map(() => []),
+      candidatesByCardId,
+      prices: new Map(),
+    }
+  }
+
+  const byCard = catalogDb.findPrintingsByCardIdsBatch(
     game,
-    candidates.flatMap((printings) => printings.map((printing) => printing.printingId)),
+    missing.map((item) => item.cardId),
   )
+
+  const unmatchedNames: string[] = []
+  const normalizedByIndex: string[] = new Array(missing.length)
+  for (let i = 0; i < missing.length; i += 1) {
+    const item = missing[i]
+    const matched = byCard.get(item.cardId)
+    if (!matched || matched.length === 0) {
+      const normalized = normalizePrintingName(item.name)
+      normalizedByIndex[i] = normalized
+      unmatchedNames.push(normalized)
+    }
+  }
+
+  const byName =
+    unmatchedNames.length > 0
+      ? catalogDb.findPrintingsByNamesBatch(game, unmatchedNames)
+      : new Map<string, CatalogPrinting[]>()
+
+  const unmatchedPrintingIds: string[] = []
+  for (let i = 0; i < missing.length; i += 1) {
+    const item = missing[i]
+    const matchedByCard = byCard.get(item.cardId)
+    if (matchedByCard && matchedByCard.length > 0) continue
+    const matchedByName = byName.get(normalizedByIndex[i])
+    if (matchedByName && matchedByName.length > 0) continue
+    if (item.printingId) unmatchedPrintingIds.push(item.printingId)
+  }
+
+  const byPrinting =
+    unmatchedPrintingIds.length > 0
+      ? catalogDb.getPrintingsBatch(game, unmatchedPrintingIds)
+      : new Map<string, CatalogPrinting>()
+
+  const allPrintingIds: string[] = []
+  const candidates: CatalogPrinting[][] = missing.map((item, i) => {
+    const matchedByCard = byCard.get(item.cardId)
+    if (matchedByCard && matchedByCard.length > 0) {
+      candidatesByCardId.set(item.cardId, matchedByCard)
+      for (const printing of matchedByCard) allPrintingIds.push(printing.printingId)
+      return matchedByCard
+    }
+    const matchedByName = byName.get(normalizedByIndex[i])
+    if (matchedByName && matchedByName.length > 0) {
+      candidatesByCardId.set(item.cardId, matchedByName)
+      for (const printing of matchedByName) allPrintingIds.push(printing.printingId)
+      return matchedByName
+    }
+    const chosen = item.printingId ? byPrinting.get(item.printingId) : undefined
+    const list = chosen ? [chosen] : []
+    candidatesByCardId.set(item.cardId, list)
+    if (chosen) allPrintingIds.push(chosen.printingId)
+    return list
+  })
+
+  const prices =
+    allPrintingIds.length > 0
+      ? catalogDb.getPricesBatch(game, allPrintingIds)
+      : new Map<string, CatalogPrice[]>()
+
+  const ckMeta = options.includeCardKingdomMeta
+    ? {
+        outOfStock: catalogCardKingdomOutOfStock(game),
+        splitCards: catalogSplitCardIds(game),
+        ckNames: catalogCardKingdomNames(game),
+      }
+    : undefined
+
+  return { game, missing, candidates, candidatesByCardId, prices, ckMeta }
+}
+
+export function storePrintingCentsFromCatalog(
+  catalog: CheckoutCatalog,
+  printings: readonly CatalogPrinting[],
+  store: Store,
+): Map<string, number | undefined> {
   const outOfStock: ReadonlySet<string> =
-    store === "cardkingdom" ? catalogCardKingdomOutOfStock(game) : new Set()
+    store === "cardkingdom" ? (catalog.ckMeta?.outOfStock ?? new Set()) : new Set()
+  return new Map(
+    printings.map((printing) => [
+      printing.printingId,
+      storePrice(catalog.prices.get(printing.printingId), store, outOfStock),
+    ]),
+  )
+}
+
+// why: Mass Entry rejects the whole list over one name it doesn't know (new precon cards), but takes TCGplayer product ids, so TCGplayer gets the chosen printing's id. Mana Pool gets its set and number.
+export function planStoreCheckoutFromCatalog(
+  catalog: CheckoutCatalog,
+  store: Store,
+  picks: PrintingPicks | "cheapest" = NO_PICKS,
+): StoreCheckout {
+  const { game, missing, candidates, prices } = catalog
+  let ckMeta = catalog.ckMeta
+  if (store === "cardkingdom" && !ckMeta && missing.length > 0) {
+    ckMeta = {
+      outOfStock: catalogCardKingdomOutOfStock(game),
+      splitCards: catalogSplitCardIds(game),
+      ckNames: catalogCardKingdomNames(game),
+    }
+    catalog.ckMeta = ckMeta
+  }
+  const outOfStock: ReadonlySet<string> =
+    store === "cardkingdom" ? (ckMeta?.outOfStock ?? new Set()) : new Set()
   const splitCards: ReadonlySet<string> =
-    store === "cardkingdom" ? catalogSplitCardIds(game) : new Set()
+    store === "cardkingdom" ? (ckMeta?.splitCards ?? new Set()) : new Set()
   const ckNames: ReadonlyMap<string, string> =
-    store === "cardkingdom" ? catalogCardKingdomNames(game) : new Map()
+    store === "cardkingdom" ? (ckMeta?.ckNames ?? new Map()) : new Map()
   const offerCache = new Map<string, PrintingStoreOffer>()
   const offerFor = (printing: CatalogPrinting) => {
     let cached = offerCache.get(printing.printingId)
@@ -295,7 +422,10 @@ export function planStoreCheckout(
     }
     const cardId = listed[0].cardId
     const cheapest = picksPrinting ? cheapestPrinting(listed, offerFor) : undefined
-    const wanted = picks.get(item.cardId) ?? item.printingId
+    const wanted =
+      picks === "cheapest"
+        ? (cheapest?.printingId ?? item.printingId)
+        : (picks.get(item.cardId) ?? item.printingId)
     const printing = picksPrinting
       ? (listed.find((entry) => entry.printingId === wanted) ?? cheapest ?? listed[0])
       : undefined
@@ -365,6 +495,19 @@ export function planStoreCheckout(
   }
 }
 
+export function planStoreCheckout(
+  game: string,
+  items: readonly DeckOwnershipItem[],
+  store: Store,
+  picks: PrintingPicks = NO_PICKS,
+): StoreCheckout {
+  return planStoreCheckoutFromCatalog(
+    loadCheckoutCatalog(game, items, { includeCardKingdomMeta: store === "cardkingdom" }),
+    store,
+    picks,
+  )
+}
+
 export function cheapestPicksForPlan(plan: StoreCheckout): PrintingPicks {
   return new Map(
     plan.lines.flatMap(({ item, cheapestPrintingId }) =>
@@ -393,7 +536,7 @@ export function compareStoreCheckouts(
 
   const rows: StoreComparisonRow[] = firstLines.map(({ item }) => {
     const byStore: Partial<Record<Store, CheckoutLine>> = {}
-    const lineTotals: number[] = []
+    const comparableOffers: { store: Store; cents: number }[] = []
     let allPriced = stores.length > 0
     let hasGapOrWarning = false
 
@@ -405,16 +548,18 @@ export function compareStoreCheckouts(
         continue
       }
       byStore[store] = line
-      if (line.problem || line.unitCents === undefined) {
+      const isWarn = Boolean(
+        line.belowCondition || (includeLowStock && line.availableQty !== undefined),
+      )
+      if (line.problem || line.unitCents === undefined || line.unitCents <= 0) {
+        allPriced = false
+        hasGapOrWarning = true
+      } else if (isWarn) {
+        // why: shared totals and lowest-price badges only compare stores that can fulfill the card at default condition without a known shortage.
         allPriced = false
         hasGapOrWarning = true
       } else {
-        lineTotals.push(line.unitCents * item.missing)
-      }
-      if (line.belowCondition || (includeLowStock && line.availableQty !== undefined)) {
-        // why: shared totals only count cards every store can fulfill at default condition without a known shortage.
-        allPriced = false
-        hasGapOrWarning = true
+        comparableOffers.push({ store, cents: line.unitCents * item.missing })
       }
     }
 
@@ -428,18 +573,34 @@ export function compareStoreCheckouts(
     }
     if (hasGapOrWarning) gapRowCount += 1
 
+    const lowestLineCents =
+      comparableOffers.length >= 2
+        ? Math.min(...comparableOffers.map((offer) => offer.cents))
+        : undefined
+    const lineWinners =
+      lowestLineCents !== undefined
+        ? comparableOffers.filter((offer) => offer.cents === lowestLineCents)
+        : []
+    const lowestStore = lineWinners.length === 1 ? lineWinners[0].store : undefined
+
     return {
       item,
       byStore,
-      lowestLineCents: lineTotals.length > 0 ? Math.min(...lineTotals) : undefined,
+      lowestLineCents,
+      lowestStore,
       hasGapOrWarning,
     }
   })
 
   const lowestSharedCents =
-    sharedLineCount > 0
+    sharedLineCount > 0 && stores.length >= 2
       ? Math.min(...stores.map((store) => sharedTotals[store] ?? Number.POSITIVE_INFINITY))
       : undefined
+  const sharedWinners =
+    lowestSharedCents !== undefined
+      ? stores.filter((store) => sharedTotals[store] === lowestSharedCents)
+      : []
+  const lowestSharedStore = sharedWinners.length === 1 ? sharedWinners[0] : undefined
 
   return {
     stores,
@@ -449,6 +610,7 @@ export function compareStoreCheckouts(
     sharedLineCount,
     sharedTotals,
     lowestSharedCents,
+    lowestSharedStore,
     gapRowCount,
   }
 }
