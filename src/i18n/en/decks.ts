@@ -213,11 +213,7 @@ const decks = {
     invalid: "Guest deck payload is invalid.",
   },
   localSync: {
-    pickTitle_one: "Choose {{count}} deck to sync",
-    pickTitle_other: "Choose up to {{count}} decks to sync",
-    pro: "Pro syncs up to {{premiumLimit}} decks and adds deck versions.",
     seePro: "See Pro",
-    sync: "Sync",
     syncing: "Syncing…",
     addAsNew: "Add to your account as a new deck",
     addAsNewConfirm: "Add new deck",
@@ -1198,9 +1194,6 @@ const decks = {
     clearSearch: "Clear search and filters",
     allFormats: "All formats",
     search: "Search decks",
-    // Decks saved on this device that were never added to the player's account.
-    onDeviceUnsynced_one: "{{count}} deck on this device isn't in your account",
-    onDeviceUnsynced_other: "{{count}} decks on this device aren't in your account",
     inAccountLabel: "{{name}}, in your account",
     guestEmpty: "Save a deck on this device. No account needed.",
     dismissFilters: "Dismiss filters",
