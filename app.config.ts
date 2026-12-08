@@ -9,6 +9,7 @@ import {
   withMainActivity,
   withXcodeProject,
 } from "expo/config-plugins"
+import { execFileSync } from "node:child_process"
 import { cpSync, existsSync, mkdirSync, writeFileSync } from "node:fs"
 import path from "node:path"
 
@@ -19,12 +20,31 @@ import { resources } from "./src/i18n/resources.ts"
 const IS_DEV = process.env.APP_VARIANT === "development"
 const IS_PREVIEW = process.env.APP_VARIANT === "preview"
 
+function readGitRef(args: string[]): string | undefined {
+  try {
+    return (
+      execFileSync("git", args, { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim() ||
+      undefined
+    )
+  } catch {
+    return undefined
+  }
+}
+
 /** why: safe only because fingerprint.config.js skips ExpoConfigExtraSection; otherwise notes change the runtime. The commit lets later updates skip notes this build already has. */
 const RELEASE_NOTES: { notes: string[]; newSince: Record<string, number> } | null = process.env
   .RELEASE_NOTES
   ? JSON.parse(process.env.RELEASE_NOTES)
   : null
 const RELEASE_COMMIT = process.env.EAS_BUILD_GIT_COMMIT_HASH ?? process.env.GITHUB_SHA
+const DEV_GIT_SHA =
+  IS_DEV || IS_PREVIEW
+    ? (process.env.EXPO_PUBLIC_GIT_SHA ?? RELEASE_COMMIT ?? readGitRef(["rev-parse", "HEAD"]))
+    : undefined
+const DEV_GIT_BRANCH =
+  IS_DEV || IS_PREVIEW
+    ? (process.env.EXPO_PUBLIC_GIT_BRANCH ?? readGitRef(["rev-parse", "--abbrev-ref", "HEAD"]))
+    : undefined
 
 function normalizeHttpsOrigin(value: string | undefined): string | null {
   if (!value) return null
@@ -297,6 +317,8 @@ export default ({ config, projectRoot }: ConfigContext): Partial<ExpoConfig> => 
         ? { releaseNotes: RELEASE_NOTES.notes, releaseNotesNewSince: RELEASE_NOTES.newSince }
         : {}),
       ...(RELEASE_COMMIT ? { releaseCommit: RELEASE_COMMIT } : {}),
+      ...(DEV_GIT_SHA ? { devGitSha: DEV_GIT_SHA } : {}),
+      ...(DEV_GIT_BRANCH ? { devGitBranch: DEV_GIT_BRANCH } : {}),
     },
   }
 

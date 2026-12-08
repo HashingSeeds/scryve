@@ -172,6 +172,8 @@ jobs:
         env:
           APP_VARIANT: preview
           EXPO_NO_DOTENV: "1"
+          EXPO_PUBLIC_GIT_SHA: ${{ github.event.pull_request.head.sha }}
+          EXPO_PUBLIC_GIT_BRANCH: ${{ github.head_ref }}
           EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY: ${{ vars.PREVIEW_EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY }}
           EXPO_PUBLIC_CONVEX_URL: ${{ vars.PREVIEW_EXPO_PUBLIC_CONVEX_URL }}
           EXPO_PUBLIC_CONVEX_SITE_URL: ${{ vars.PREVIEW_EXPO_PUBLIC_CONVEX_SITE_URL }}
