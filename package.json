@@ -61,6 +61,8 @@
     "test:maestro": "maestro test -e MAESTRO_APP_ID=com.sowinghope.count --exclude-tags unconfigured .maestro/flows",
     "test:maestro:smoke": "maestro test -e MAESTRO_APP_ID=com.sowinghope.count --include-tags smoke .maestro/flows",
     "test:maestro:check": "jest test/maestroSelectors.test.ts --runInBand",
+    "qa:audit": "node scripts/audit-layout.cjs",
+    "qa:matrix": "node scripts/qa-matrix.cjs",
     "capture:apple-review": "MAESTRO_APP_ID=com.sowinghope.count maestro test .maestro/store-assets/CaptureAppleReview.yaml",
     "adb": "adb reverse tcp:8081 tcp:8081",
     "ios:development:sim": "node scripts/native.cjs ios:development:sim",
