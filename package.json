@@ -26,6 +26,7 @@
     "event-bots": "node scripts/event-bots.cjs",
     "rakazo:bridge": "node scripts/rakazo-bridge.cjs",
     "dev:signin": "node scripts/dev-signin.cjs",
+    "dev:handoff": "node scripts/dev-handoff.cjs",
     "preview:up": "node scripts/preview.cjs up",
     "preview:check": "node scripts/preview.cjs check",
     "prebuild:clean": "expo prebuild --clean",
