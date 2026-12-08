@@ -203,6 +203,20 @@ test("validateHandoff passes and emits verified Tailscale Serve deep link", () =
       metroUrl: "https://macbook.potoroo-tet.ts.net",
     }),
   )
+
+  const buildOnlyPass = validateHandoff({
+    git: { sha: "aaaaaaa1111", branch: "feat/x", dirty: false, pushed: true },
+    variant: "preview",
+    buildOnly: true,
+    requirePushed: true,
+    fileEnv: {
+      EXPO_PUBLIC_CONVEX_URL: "https://preview.convex.cloud",
+      EXPO_PUBLIC_REVENUECAT_IOS_API_KEY: "appl_12345",
+    },
+    convexReachable: true,
+    runtimeIdentity: null,
+  })
+  assert.equal(buildOnlyPass.ok, true)
 })
 
 test("findMetroStateForWorktree rejects stale records whose process identity does not match", () => {

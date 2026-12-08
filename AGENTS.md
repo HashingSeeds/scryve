@@ -59,7 +59,7 @@ On a Revyl iOS simulator, start with `pnpm revyl:dev` instead of `revyl dev`. It
 
 For connected play, bots, or backend changes, run `pnpm convex:local` in the background, then `pnpm start:expo`. It runs a Convex backend of this worktree's own, so it never touches the shared dev deployment or the bill. Use `pnpm preview:up` only for clients that can't reach this machine: PR preview builds, Revyl, and the Mac mini's devices. See README.md.
 
-Development and preview builds log `scryve-identity {...}` on boot (and set `globalThis.__SCRYVE_RUNTIME_IDENTITY__`) with the commit SHA, branch, variant, Convex URL, Clerk domain, and RevenueCat key kind. Before handing a build or Metro link to Matthew, run `pnpm dev:handoff` (pass `--log <path>` from `agent-device logs path` to verify the device matches `HEAD`, or `--local` for unpushed local checks) so stale builds, shell env shadows, dead preview URLs, and raw HTTP IP links fail before handoff.
+Development and preview builds log `scryve-identity {...}` on boot (and set `globalThis.__SCRYVE_RUNTIME_IDENTITY__`) with the commit SHA, branch, variant, Convex URL, Clerk domain, and RevenueCat key kind. Before handing a build or Metro link to Matthew, run `pnpm dev:handoff --log <path>` (using `agent-device logs path` so the runtime identity log proves the device matches `HEAD`) and share the generated HTTPS deep link printed by `pnpm dev:handoff`, not a raw HTTP IP link. Use `--local` only as a pre-launch check for unpushed work (it skips runtime identity verification and does not gate against stale builds), or `--build-only` for non-Metro builds.
 
 ## Verifying
 

@@ -36,14 +36,19 @@ const RELEASE_NOTES: { notes: string[]; newSince: Record<string, number> } | nul
   .RELEASE_NOTES
   ? JSON.parse(process.env.RELEASE_NOTES)
   : null
-const RELEASE_COMMIT = process.env.EAS_BUILD_GIT_COMMIT_HASH ?? process.env.GITHUB_SHA
+const nonEmpty = (value: string | undefined) => value?.trim() || undefined
+const RELEASE_COMMIT =
+  nonEmpty(process.env.EAS_BUILD_GIT_COMMIT_HASH) ?? nonEmpty(process.env.GITHUB_SHA)
 const DEV_GIT_SHA =
   IS_DEV || IS_PREVIEW
-    ? (process.env.EXPO_PUBLIC_GIT_SHA ?? RELEASE_COMMIT ?? readGitRef(["rev-parse", "HEAD"]))
+    ? (nonEmpty(process.env.EXPO_PUBLIC_GIT_SHA) ??
+      RELEASE_COMMIT ??
+      readGitRef(["rev-parse", "HEAD"]))
     : undefined
 const DEV_GIT_BRANCH =
   IS_DEV || IS_PREVIEW
-    ? (process.env.EXPO_PUBLIC_GIT_BRANCH ?? readGitRef(["rev-parse", "--abbrev-ref", "HEAD"]))
+    ? (nonEmpty(process.env.EXPO_PUBLIC_GIT_BRANCH) ??
+      readGitRef(["rev-parse", "--abbrev-ref", "HEAD"]))
     : undefined
 
 function normalizeHttpsOrigin(value: string | undefined): string | null {

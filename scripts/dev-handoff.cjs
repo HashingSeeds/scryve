@@ -266,9 +266,9 @@ function validateHandoff({
     }
   }
 
-  if (requirePushed && !runtimeIdentity) {
+  if (requirePushed && !buildOnly && !runtimeIdentity) {
     errors.push(
-      "Runtime identity log is required for a verified handoff. Pass --log <app-log-path> (or --local for pre-launch local checks).",
+      "Runtime identity log is required for a verified handoff. Pass --log <app-log-path> (or --local for pre-launch local checks, or --build-only for non-Metro builds).",
     )
   }
 
