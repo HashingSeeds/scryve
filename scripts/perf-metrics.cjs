@@ -658,22 +658,23 @@ function main() {
       console.log(JSON.stringify(result, null, 2))
     } else {
       const status = !result.ok ? "FAIL" : "PASS"
+      const formatMs = (value) => (value === null ? "n/a" : `${value}ms`)
       console.log(
         `Perf summary (${result.summary.gitSha?.slice(0, 7) ?? "unknown-rev"}): ${status}`,
       )
       console.log(
-        `- Cold start: median=${result.summary.coldStart.medianMs ?? "n/a"}ms (n=${result.summary.coldStart.samples})`,
+        `- Cold start: median=${formatMs(result.summary.coldStart.medianMs)} (n=${result.summary.coldStart.samples})`,
       )
       console.log(
-        `- Warm start: ${result.summary.warmStart.supported ? `median=${result.summary.warmStart.medianMs ?? "n/a"}ms (n=${result.summary.warmStart.samples})` : "unsupported on web"}`,
+        `- Warm start: ${result.summary.warmStart.supported ? `median=${formatMs(result.summary.warmStart.medianMs)} (n=${result.summary.warmStart.samples})` : "unsupported on web"}`,
       )
       if (result.summary.foregroundResume.samples > 0) {
         console.log(
-          `- Foreground resume callback (native JS): median=${result.summary.foregroundResume.medianMs}ms (n=${result.summary.foregroundResume.samples})`,
+          `- Foreground resume callback (native JS): median=${formatMs(result.summary.foregroundResume.medianMs)} (n=${result.summary.foregroundResume.samples})`,
         )
       }
       console.log(
-        `- Interaction latency: p95=${result.summary.interactions.p95Ms ?? "n/a"}ms max=${result.summary.interactions.maxMs ?? "n/a"}ms (n=${result.summary.interactions.totalSamples})`,
+        `- Interaction latency: p95=${formatMs(result.summary.interactions.p95Ms)} max=${formatMs(result.summary.interactions.maxMs)} (n=${result.summary.interactions.totalSamples})`,
       )
       console.log(
         `- Layout shift: maxSessionCLS=${Number(result.summary.layoutShift.maxSessionCls.toFixed(4))} (observed=${result.summary.layoutShift.observed}, events=${result.summary.layoutShift.events})`,
