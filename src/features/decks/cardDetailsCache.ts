@@ -607,7 +607,11 @@ export async function prefetchCardDetails(
       ),
     ]
     if (urls.length > 0 && typeof Image.prefetch === "function") {
-      await Image.prefetch(urls, "disk")
+      // why: expo-image fans out one SDWebImagePrefetcher call per URL on iOS; chunking avoids spiking memory on large decks.
+      const PREFETCH_BATCH_SIZE = 16
+      for (let i = 0; i < urls.length; i += PREFETCH_BATCH_SIZE) {
+        await Image.prefetch(urls.slice(i, i + PREFETCH_BATCH_SIZE), "disk")
+      }
     }
   } catch {
     warmedVersions.delete(versionKey)

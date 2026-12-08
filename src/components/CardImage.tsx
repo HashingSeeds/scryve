@@ -9,8 +9,11 @@ import { LocalGameRepository } from "@/features/game/localPersistence"
 import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
 import { convexErrorCode, convexErrorRetryAfterMs } from "@/utils/convexError"
+import { configureImageMemoryCache } from "@/utils/memoryPressure"
 
 import { api } from "../../convex/_generated/api"
+
+configureImageMemoryCache()
 
 type Fallback = {
   urls: string[]
@@ -219,7 +222,7 @@ export function CardImage({
   if (imageUrl)
     return (
       <Image
-        key={imageUrl}
+        recyclingKey={imageUrl}
         testID={testID}
         accessibilityLabel={accessibilityLabel}
         source={imageUrl}
