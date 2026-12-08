@@ -100,36 +100,57 @@ function parseArgs(argv) {
   return opts
 }
 
-function runMatrix(opts, plan) {
+function runMatrix(opts, plan, execDevice) {
   const [command, ...prefix] = opts.ad.split(" ").filter(Boolean)
-  const device = (...args) =>
-    execFileSync(command, [...prefix, ...args], {
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "inherit"],
-    })
+  const device =
+    execDevice ??
+    ((...args) =>
+      execFileSync(command, [...prefix, ...args], {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "inherit"],
+      }))
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "scryve-qa-matrix-"))
   const results = []
   try {
     for (const entry of plan) {
       const pngPath = path.join(tempDir, `${entry.id}.png`)
-      device("settings", "appearance", entry.appearance)
-      device("orientation", entry.orientation)
-      device("open", opts.app, entry.seedUrl)
-      device("wait", `id="${entry.seatIdPrefix}-${entry.expectedSeats}"`, "10000")
-      const snapshot = JSON.parse(device("snapshot", "--raw", "--json"))
-      device("screenshot", "--out", pngPath)
-      const png = decodePng(fs.readFileSync(pngPath))
-      const audit = auditLayoutSnapshot({
-        snapshot,
-        png,
-        deviceProfile: opts.profile,
-        expectedSeats: entry.expectedSeats,
-        seatIdPrefix: entry.seatIdPrefix,
-        expectedOrientation: entry.orientation,
-      })
-      results.push({ ...entry, ...audit })
+      try {
+        device("settings", "appearance", entry.appearance)
+        device("orientation", entry.orientation)
+        device("open", opts.app, entry.seedUrl)
+        device("wait", `id="${entry.seatIdPrefix}-${entry.expectedSeats}"`, "10000")
+        const snapshot = JSON.parse(device("snapshot", "--raw", "--json"))
+        device("screenshot", "--out", pngPath)
+        const png = decodePng(fs.readFileSync(pngPath))
+        const audit = auditLayoutSnapshot({
+          snapshot,
+          png,
+          deviceProfile: opts.profile,
+          expectedSeats: entry.expectedSeats,
+          seatIdPrefix: entry.seatIdPrefix,
+          expectedOrientation: entry.orientation,
+        })
+        results.push({ ...entry, ...audit })
+      } catch (error) {
+        results.push({
+          ...entry,
+          ok: false,
+          findings: [
+            {
+              kind: "device-error",
+              id: entry.id,
+              detail: String(error instanceof Error ? error.message : error),
+            },
+          ],
+        })
+      }
     }
   } finally {
+    try {
+      device("orientation", "portrait")
+    } catch {
+      void 0
+    }
     fs.rmSync(tempDir, { recursive: true, force: true })
   }
   return results
@@ -190,5 +211,6 @@ if (require.main === module) {
 module.exports = {
   MATRIX_SCENARIOS,
   buildMatrixPlan,
+  runMatrix,
   seedUrlFor,
 }

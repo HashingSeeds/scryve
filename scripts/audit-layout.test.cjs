@@ -1,9 +1,10 @@
 const assert = require("node:assert/strict")
+const fs = require("node:fs")
 const test = require("node:test")
 
 const { auditLayoutSnapshot } = require("./audit-layout.cjs")
 const { decodePng, encodePng, measureInkOffset } = require("./lib/png.cjs")
-const { buildMatrixPlan } = require("./qa-matrix.cjs")
+const { buildMatrixPlan, runMatrix } = require("./qa-matrix.cjs")
 
 function makeSolidPng(width, height, bg, drawRects = []) {
   const data = new Uint8Array(width * height * 4)
@@ -436,4 +437,47 @@ test("buildMatrixPlan uses agent-device landscape-left and carries expected seat
     "landscape-left",
   )
   assert.equal(plan.find((item) => item.id === "mtg-6p-crowded-light")?.expectedSeats, 6)
+})
+
+test("runMatrix records per-case device errors, continues sweeping, and restores portrait", () => {
+  const pngBytes = encodePng(makeSolidPng(200, 400, [20, 20, 24]))
+  const calls = []
+  const plan = buildMatrixPlan({ scheme: "scryve-dev", appearances: ["dark"] }).slice(0, 2)
+  let openCount = 0
+  const results = runMatrix(
+    { ad: "agent-device", app: "com.sowinghope.count.dev", profile: "none" },
+    plan,
+    (...args) => {
+      calls.push(args)
+      if (args[0] === "open") {
+        openCount++
+        if (openCount === 1) throw new Error("wait timed out")
+      }
+      if (args[0] === "snapshot") {
+        return JSON.stringify({
+          data: {
+            viewport: { width: 200, height: 400 },
+            nodes: Array.from({ length: plan[1].expectedSeats }, (_, i) => ({
+              index: i + 1,
+              parentIndex: 0,
+              id: `${plan[1].seatIdPrefix}-${i + 1}`,
+              kind: "other",
+              label: `Seat ${i + 1}`,
+              rect: { x: 0, y: i * 90, w: 200, h: 80 },
+            })),
+          },
+        })
+      }
+      if (args[0] === "screenshot") {
+        fs.writeFileSync(args[2], pngBytes)
+      }
+      return ""
+    },
+  )
+  assert.equal(results.length, 2)
+  assert.equal(results[0].ok, false)
+  assert.equal(results[0].findings[0].kind, "device-error")
+  assert.match(results[0].findings[0].detail, /wait timed out/)
+  assert.equal(results[1].ok, true)
+  assert.deepEqual(calls.at(-1), ["orientation", "portrait"])
 })
