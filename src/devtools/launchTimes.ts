@@ -3,6 +3,8 @@ import { AppMetrics } from "expo-observe"
 
 import { buildEnvironment } from "@/utils/buildEnvironment"
 
+import { recordColdStart } from "./perfMetrics"
+
 const LAUNCH_METRICS = new Set([
   "coldLaunchTime",
   "warmLaunchTime",
@@ -24,6 +26,19 @@ export function logLaunchTimes() {
             .map(({ name, value }) => [name, value]),
         )
         console.info(`scryve-launch ${JSON.stringify(times)}`)
+        const ms = (value: unknown) =>
+          typeof value === "number" && Number.isFinite(value) ? Math.round(value * 1000) : null
+        const cold = ms(times.coldLaunchTime)
+        const tti = ms(times.timeToInteractive)
+        recordColdStart(
+          {
+            coldLaunchMs: cold,
+            warmLaunchMs: ms(times.warmLaunchTime),
+            firstRenderMs: ms(times.timeToFirstRender),
+            interactiveMs: cold !== null && tti !== null ? cold + tti : cold,
+          },
+          { emitLog: false },
+        )
       })
   }, 1000)
 }

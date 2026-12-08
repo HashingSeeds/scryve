@@ -108,4 +108,28 @@ try {
 } finally {
   rmSync(traces, { recursive: true, force: true })
 }
-writeFileSync(out, `${JSON.stringify({ device: name, app, samples }, null, 2)}\n`)
+function measuredIdentity() {
+  try {
+    const logPath = json("logs", "path").path
+    if (existsSync(logPath)) {
+      const lines = readFileSync(logPath, "utf8").split("\n")
+      for (let i = lines.length - 1; i >= 0; i--) {
+        const text = lines[i]
+        if (text.includes("scryve-identity {")) {
+          const parsed = JSON.parse(text.slice(text.indexOf("{")))
+          if (parsed.gitSha) return { gitSha: parsed.gitSha, branch: parsed.gitBranch ?? null }
+        } else if (text.includes("scryve-perf {") && text.includes('"collector-ready"')) {
+          const parsed = JSON.parse(text.slice(text.indexOf("{")))
+          if (parsed.revision) return { gitSha: parsed.revision, branch: null }
+        }
+      }
+    }
+  } catch {
+    // ignore if logs are unavailable
+  }
+  return { gitSha: process.env.PERF_REVISION ?? null, branch: null }
+}
+writeFileSync(
+  out,
+  `${JSON.stringify({ ...measuredIdentity(), device: name, app, samples }, null, 2)}\n`,
+)

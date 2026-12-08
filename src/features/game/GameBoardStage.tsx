@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useMemo, useState } from "react"
+import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react"
 import { Dimensions, StyleSheet, useWindowDimensions, View, type ViewStyle } from "react-native"
 import Animated from "react-native-reanimated"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
@@ -36,6 +36,11 @@ import { seatIdentityMetrics } from "@/components/SeatIdentity"
 import { teamChipCrowded } from "@/components/teamGridGeometry"
 import { TurnSpotlightContext, type TurnSpotlight } from "@/components/TurnSpotlight"
 import { usePlayerGridLayout } from "@/components/usePlayerGridLayout"
+import {
+  BoardLayoutEpochContext,
+  remeasureAnchors,
+  startInteractionTimer,
+} from "@/devtools/perfMetrics"
 import { $tableDirection } from "@/theme/direction"
 import { useTopEdgeBand } from "@/utils/useTopEdgeBand"
 
@@ -246,8 +251,15 @@ export function GameBoardStage({
     )
   }
   const compact = pentagon.size === COMPACT_MENU_BUTTON_SIZE
+  const onMenuToggle = menu.onToggle
+  const handleMenuToggle = useCallback(() => {
+    const done = startInteractionTimer("board.menuToggle")
+    onMenuToggle()
+    done()
+  }, [onMenuToggle])
+  const boardLayoutKey = `${layoutVariant}:${playerCount}:${Boolean(teamBoard)}:${rotation}`
   const board = (
-    <>
+    <BoardLayoutEpochContext.Provider value={boardLayoutKey}>
       <EdgeTabsShownContext.Provider value={tabsShown}>
         <TurnSpotlightContext.Provider value={spotlight}>
           <CounterNameOpenContext.Provider value={setNaming}>
@@ -281,13 +293,14 @@ export function GameBoardStage({
               compact={compact}
               signal={menu.signal}
               statusLine={menu.statusLine}
-              onToggle={menu.onToggle}
+              onToggle={handleMenuToggle}
             />
           ) : null}
         </>
       ) : overlays ? (
         <GameRadialMenu
           {...menu}
+          onToggle={handleMenuToggle}
           anchor={windowAnchor}
           boardAnchor={rotateGameBoardAnchor(windowAnchor, -rotation)}
           nativeFrame={host.boardOrientation.nativeFrame}
@@ -295,7 +308,7 @@ export function GameBoardStage({
         />
       ) : null}
       {tabsShown && overlays ? <BoardTabs roundClock={roundClock} tabs={tabs} /> : null}
-    </>
+    </BoardLayoutEpochContext.Provider>
   )
   const windowContent = (
     <>
@@ -309,9 +322,13 @@ export function GameBoardStage({
   )
 
   return mode === "pinned" ? (
-    <View testID={testID} dir="ltr" style={$stage}>
+    <View testID={testID} dir="ltr" style={$stage} onLayout={remeasureAnchors}>
       <ScreenPinnedView style={StyleSheet.absoluteFill} onOrientationChange={host.setMetrics}>
-        <View collapsable={false} style={host.pinned ? [$pinnedBoard, { width, height }] : $fill}>
+        <View
+          collapsable={false}
+          onLayout={remeasureAnchors}
+          style={host.pinned ? [$pinnedBoard, { width, height }] : $fill}
+        >
           {board}
         </View>
       </ScreenPinnedView>
@@ -324,6 +341,7 @@ export function GameBoardStage({
       testID={testID}
       dir="ltr"
       style={$stage}
+      onLayout={remeasureAnchors}
     >
       {board}
       {windowContent}

@@ -4,6 +4,7 @@ import { Platform, StyleSheet, useWindowDimensions, View } from "react-native"
 import Animated, { useAnimatedStyle } from "react-native-reanimated"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 
+import { BoardLayoutEpochContext } from "@/devtools/perfMetrics"
 import type { SeatDeck } from "@/features/decks/useSeatDeckCards"
 import type { CommanderDamagePort } from "@/features/game/commanderWho"
 import type { DiceSeatChip, DiceTool, MulliganAction } from "@/features/game/dice"
@@ -883,138 +884,148 @@ export function PlayerGrid({
     )
   }
 
+  const parentLayoutEpoch = useContext(BoardLayoutEpochContext)
+  const seatOrderKey = seatedRows
+    .map((row) => row.map((slot) => (slot === null ? "_" : slot)).join(","))
+    .join(";")
+  const gridLayoutEpoch = `${parentLayoutEpoch}|${seatOrderKey}`
+
   return (
-    <View
-      ref={frame}
-      testID="player-grid-frame"
-      pointerEvents={covered ? "none" : "auto"}
-      aria-hidden={covered}
-      accessibilityElementsHidden={covered}
-      importantForAccessibility={covered ? "no-hide-descendants" : "auto"}
-      style={$frame}
-    >
-      <CommanderFling
-        flight={
-          // why: the attacker can leave the board while its hit still waits, when a synced board replaces the seats.
-          flightAttacker && thrower >= 0
-            ? {
-                attacker: flightAttacker.from,
-                partner: !!flightAttacker.commander,
-                color: teamColor(thrower),
-                targets: armedHits?.length
-                  ? armedHits.map(({ to, amount }) => ({
-                      defender: to,
-                      // why: a 2HG grid shows one cell per opposing team, under whichever head it stands for.
-                      cells: teamOf(flightAttacker.from)?.map((member) => players[member].id) ?? [
-                        flightAttacker.from,
-                      ],
-                      amount,
-                    }))
-                  : asking
-                    ? [
-                        {
-                          defender: asking.to,
-                          cells: teamOf(flightAttacker.from)?.map(
-                            (member) => players[member].id,
-                          ) ?? [flightAttacker.from],
-                          amount: asking.amount,
-                        },
-                      ]
-                    : [],
-                wait: armedHits?.length ? true : asking?.wait,
-              }
-            : undefined
-        }
-        onRelease={armedHits?.length ? commanderWho.clear : undefined}
+    <BoardLayoutEpochContext.Provider value={gridLayoutEpoch}>
+      <View
+        ref={frame}
+        testID="player-grid-frame"
+        pointerEvents={covered ? "none" : "auto"}
+        aria-hidden={covered}
+        accessibilityElementsHidden={covered}
+        importantForAccessibility={covered ? "no-hide-descendants" : "auto"}
+        style={$frame}
       >
-        <Animated.View
-          testID="player-grid"
-          accessibilityLabel={translate(`board:grid.label.${systemId}`, { count: players.length })}
-          onLayout={measureBoard}
-          style={[
-            themed($grid),
-            topEdgeBand ? { paddingTop: topEdgeBand } : null,
-            style,
-            boardOrientation && $fixedGrid,
-            boardOrientation && {
-              width,
-              height,
-              transform: [
-                { translateX: -width / 2 },
-                { translateY: -height / 2 },
-                { rotate: `${boardRotation}deg` },
-              ],
-            },
-            nativeBoardStyle,
-            (cellSize.cellWidth <= 0 || cellSize.cellHeight <= 0) && $unmeasured,
-          ]}
-        >
-          {rows.map((row, rowIndex) => (
-            <View
-              key={rowIndex}
-              testID={`player-grid-row-${rowIndex}`}
-              style={[themed($row), { flex: rowFlexes[rowIndex] }]}
-              onLayout={nameBoard.onRowLayout(rowIndex)}
-            >
-              {row.map((slot, columnIndex) => {
-                if (slot !== null && teams) return renderTeamPanel(slot, rowIndex, columnIndex)
-                const index = seatedRows[rowIndex]?.[columnIndex]
-                const frame = frames[rowIndex]?.[columnIndex]
-                if (!frame || index === null || index === undefined) {
-                  return (
-                    <View
-                      key={`empty-${rowIndex}-${columnIndex}`}
-                      testID={`player-grid-empty-${rowIndex}-${columnIndex}`}
-                      style={themed($cell)}
-                    />
-                  )
+        <CommanderFling
+          flight={
+            // why: the attacker can leave the board while its hit still waits, when a synced board replaces the seats.
+            flightAttacker && thrower >= 0
+              ? {
+                  attacker: flightAttacker.from,
+                  partner: !!flightAttacker.commander,
+                  color: teamColor(thrower),
+                  targets: armedHits?.length
+                    ? armedHits.map(({ to, amount }) => ({
+                        defender: to,
+                        // why: a 2HG grid shows one cell per opposing team, under whichever head it stands for.
+                        cells: teamOf(flightAttacker.from)?.map((member) => players[member].id) ?? [
+                          flightAttacker.from,
+                        ],
+                        amount,
+                      }))
+                    : asking
+                      ? [
+                          {
+                            defender: asking.to,
+                            cells: teamOf(flightAttacker.from)?.map(
+                              (member) => players[member].id,
+                            ) ?? [flightAttacker.from],
+                            amount: asking.amount,
+                          },
+                        ]
+                      : [],
+                  wait: armedHits?.length ? true : asking?.wait,
                 }
-                const player = players[index]
-                const seatNumber = index + 1
-                const {
-                  rotation: contentRotation,
-                  screenEdges,
-                  contentInsets,
-                  menuCorner,
-                  menuEdgeCenter,
-                } = frame
-                const corners = getScreenCornerSquaringStyle({
-                  rows,
-                  rowIndex,
-                  columnIndex,
-                  insets: Platform.OS === "web" ? insets : undefined,
-                  displayRadii,
-                })
-                return (
-                  // why: keyed by seat, not player id, so a rematch reuses cards; remounting every seat kept old native animation memory.
-                  <View
-                    key={table?.tableRules.pokemon ? player.id : `seat-${index}`}
-                    testID={`player-cell-seat-${seatNumber}`}
-                    style={themed($cell)}
-                    onLayout={nameBoard.onCellLayout(`seat-${index}`, rowIndex)}
-                  >
-                    <CounterNameHostContext.Provider value={nameBoard.hostFor(`seat-${index}`)}>
-                      {seatCard(index, {
-                        contentRotation,
-                        screenEdges,
-                        contentInsets,
-                        menuCorner,
-                        menuEdgeCenter,
-                        style: corners,
-                      })}
-                    </CounterNameHostContext.Provider>
-                  </View>
-                )
-              })}
-            </View>
-          ))}
-          {nameBoard.panels}
-          {renderCommanderTable()}
-          {renderSeatPanel()}
-        </Animated.View>
-      </CommanderFling>
-      {covered ? <View pointerEvents="none" style={themed($coverScrim)} /> : null}
-    </View>
+              : undefined
+          }
+          onRelease={armedHits?.length ? commanderWho.clear : undefined}
+        >
+          <Animated.View
+            testID="player-grid"
+            accessibilityLabel={translate(`board:grid.label.${systemId}`, {
+              count: players.length,
+            })}
+            onLayout={measureBoard}
+            style={[
+              themed($grid),
+              topEdgeBand ? { paddingTop: topEdgeBand } : null,
+              style,
+              boardOrientation && $fixedGrid,
+              boardOrientation && {
+                width,
+                height,
+                transform: [
+                  { translateX: -width / 2 },
+                  { translateY: -height / 2 },
+                  { rotate: `${boardRotation}deg` },
+                ],
+              },
+              nativeBoardStyle,
+              (cellSize.cellWidth <= 0 || cellSize.cellHeight <= 0) && $unmeasured,
+            ]}
+          >
+            {rows.map((row, rowIndex) => (
+              <View
+                key={rowIndex}
+                testID={`player-grid-row-${rowIndex}`}
+                style={[themed($row), { flex: rowFlexes[rowIndex] }]}
+                onLayout={nameBoard.onRowLayout(rowIndex)}
+              >
+                {row.map((slot, columnIndex) => {
+                  if (slot !== null && teams) return renderTeamPanel(slot, rowIndex, columnIndex)
+                  const index = seatedRows[rowIndex]?.[columnIndex]
+                  const frame = frames[rowIndex]?.[columnIndex]
+                  if (!frame || index === null || index === undefined) {
+                    return (
+                      <View
+                        key={`empty-${rowIndex}-${columnIndex}`}
+                        testID={`player-grid-empty-${rowIndex}-${columnIndex}`}
+                        style={themed($cell)}
+                      />
+                    )
+                  }
+                  const player = players[index]
+                  const seatNumber = index + 1
+                  const {
+                    rotation: contentRotation,
+                    screenEdges,
+                    contentInsets,
+                    menuCorner,
+                    menuEdgeCenter,
+                  } = frame
+                  const corners = getScreenCornerSquaringStyle({
+                    rows,
+                    rowIndex,
+                    columnIndex,
+                    insets: Platform.OS === "web" ? insets : undefined,
+                    displayRadii,
+                  })
+                  return (
+                    // why: keyed by seat, not player id, so a rematch reuses cards; remounting every seat kept old native animation memory.
+                    <View
+                      key={table?.tableRules.pokemon ? player.id : `seat-${index}`}
+                      testID={`player-cell-seat-${seatNumber}`}
+                      style={themed($cell)}
+                      onLayout={nameBoard.onCellLayout(`seat-${index}`, rowIndex)}
+                    >
+                      <CounterNameHostContext.Provider value={nameBoard.hostFor(`seat-${index}`)}>
+                        {seatCard(index, {
+                          contentRotation,
+                          screenEdges,
+                          contentInsets,
+                          menuCorner,
+                          menuEdgeCenter,
+                          style: corners,
+                        })}
+                      </CounterNameHostContext.Provider>
+                    </View>
+                  )
+                })}
+              </View>
+            ))}
+            {nameBoard.panels}
+            {renderCommanderTable()}
+            {renderSeatPanel()}
+          </Animated.View>
+        </CommanderFling>
+        {covered ? <View pointerEvents="none" style={themed($coverScrim)} /> : null}
+      </View>
+    </BoardLayoutEpochContext.Provider>
   )
 }
 

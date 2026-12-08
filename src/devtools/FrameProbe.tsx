@@ -7,6 +7,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { Text } from "@/components/Text"
 
 import { formatFrameStats, NO_FRAMES, recordFrame, type FrameStats } from "./frameStats"
+import { formatPerfProbeLine } from "./perfMetrics"
 
 // why: the dev client variant keeps the probe out of store, preview, and beta bundles even if an EAS environment sets the flag.
 export const frameProbeEnabled =
@@ -14,7 +15,7 @@ export const frameProbeEnabled =
   Constants.expoConfig?.extra?.appVariant === "development"
 
 function readout(ui: FrameStats, js: FrameStats) {
-  return `${formatFrameStats("ui", ui)}\n${formatFrameStats("js", js)}`
+  return `${formatFrameStats("ui", ui)}\n${formatFrameStats("js", js)}\n${formatPerfProbeLine()}`
 }
 
 /** why: perf agents read these frame counters for the UI and JS threads, readable from an accessibility snapshot or a screenshot. Tap to reset. Mounted only when frameProbeEnabled; see .agents/skills/verify-perf. */
