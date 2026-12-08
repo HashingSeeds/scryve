@@ -2,8 +2,10 @@ const { isEnabled: isExpoDotenvEnabled, parseEnvFiles, parseProjectEnv } = requi
 const { execFileSync, spawnSync } = require("node:child_process")
 const fs = require("node:fs")
 const path = require("node:path")
+const { URL } = require("node:url")
 
 const { liveRecords, processInfo, stateDir: defaultStateDir } = require("./dev-preflight.cjs")
+const { OPEN_PATH } = require("./metro-open-middleware.cjs")
 
 const GUARDED_ENV_KEYS = [
   "EXPO_PUBLIC_CONVEX_URL",
@@ -190,6 +192,63 @@ function buildDevClientDeepLink({ scheme, metroUrl }) {
   return `${scheme}://expo-development-client/?url=${encodeURIComponent(metroUrl)}`
 }
 
+function buildOpenUrl({ scheme, metroUrl }) {
+  const cleanBase = String(metroUrl).replace(/\/$/, "")
+  return scheme === "scryve-dev"
+    ? `${cleanBase}${OPEN_PATH}`
+    : `${cleanBase}${OPEN_PATH}?scheme=${encodeURIComponent(scheme)}`
+}
+
+function parseManifestLaunchOrigin(manifestText, expectedBaseUrl) {
+  let expectedOrigin = null
+  try {
+    expectedOrigin = new URL(expectedBaseUrl).origin
+  } catch {
+    expectedOrigin = null
+  }
+  let parsed = null
+  try {
+    parsed = JSON.parse(manifestText)
+  } catch {
+    return {
+      ok: false,
+      launchAssetUrl: null,
+      launchAssetOrigin: null,
+      expectedOrigin,
+      originMatches: false,
+      reason: "Expo manifest response was not valid JSON",
+    }
+  }
+  const launchAssetUrl =
+    typeof parsed?.launchAsset?.url === "string" ? parsed.launchAsset.url.trim() : null
+  if (!launchAssetUrl) {
+    return {
+      ok: false,
+      launchAssetUrl: null,
+      launchAssetOrigin: null,
+      expectedOrigin,
+      originMatches: false,
+      reason: "Expo manifest is missing launchAsset.url",
+    }
+  }
+  let launchAssetOrigin = null
+  try {
+    launchAssetOrigin = new URL(launchAssetUrl).origin
+  } catch {
+    launchAssetOrigin = null
+  }
+  return {
+    ok: true,
+    launchAssetUrl,
+    launchAssetOrigin,
+    expectedOrigin,
+    originMatches: Boolean(
+      launchAssetOrigin && expectedOrigin && launchAssetOrigin === expectedOrigin,
+    ),
+    reason: null,
+  }
+}
+
 function validateHandoff({
   git,
   variant = "development",
@@ -349,10 +408,27 @@ function validateHandoff({
 
   const scheme = variant === "preview" ? "scryve-preview" : "scryve-dev"
   let metroUrl = null
+  let openUrl = null
   let deepLink = null
   if (!buildOnly && metro?.port && metro.ownerMatches !== false) {
     if (tailscaleServe?.url && tailscaleServe.reachable) {
       metroUrl = tailscaleServe.url
+      if (tailscaleServe.manifest) {
+        if (!tailscaleServe.manifest.ok) {
+          errors.push(
+            `Expo manifest at ${tailscaleServe.url} failed verification (${tailscaleServe.manifest.reason ?? "unreachable"}).`,
+          )
+        } else if (!tailscaleServe.manifest.originMatches) {
+          errors.push(
+            `Expo manifest launchAsset URL (${tailscaleServe.manifest.launchAssetOrigin ?? tailscaleServe.manifest.launchAssetUrl}) does not match Tailscale Serve URL (${tailscaleServe.url}). Serve Tailscale HTTPS on the matching Metro port (tailscale serve --bg --https=${metro.port} http://127.0.0.1:${metro.port}) or set EXPO_PACKAGER_PROXY_URL=${tailscaleServe.url}.`,
+          )
+        }
+      }
+      if (tailscaleServe.openReachable === false) {
+        warnings.push(
+          `Metro ${OPEN_PATH} redirect endpoint is not active on ${tailscaleServe.url}${OPEN_PATH}; restart Metro to pick up metro.config.js or share the raw Metro URL.`,
+        )
+      }
     } else if (tailscaleServe?.url && tailscaleServe.reachable === false) {
       errors.push(
         `Tailscale Serve URL ${tailscaleServe.url} did not return packager-status:running (${tailscaleServe.reason ?? "unreachable"}).`,
@@ -360,11 +436,12 @@ function validateHandoff({
     } else if (allowHttp) {
       metroUrl = `http://127.0.0.1:${metro.port}`
     } else {
-      const message = `No reachable root-mounted Tailscale Serve HTTPS proxy found for port ${metro.port}. Run "tailscale serve --bg --https=443 http://127.0.0.1:${metro.port}" (never raw http://<tailscale-ip>) before handoff, or pass --allow-http for local simulator checks.`
+      const message = `No reachable root-mounted Tailscale Serve HTTPS proxy found for port ${metro.port}. Run "tailscale serve --bg --https=${metro.port} http://127.0.0.1:${metro.port}" (matching Metro's port so launchAsset URLs resolve, never raw http://<tailscale-ip>) before handoff, or pass --allow-http for local simulator checks.`
       if (requirePushed) errors.push(message)
       else warnings.push(message)
     }
     if (metroUrl) {
+      openUrl = buildOpenUrl({ scheme, metroUrl })
       deepLink = buildDevClientDeepLink({ scheme, metroUrl })
     }
   }
@@ -385,6 +462,7 @@ function validateHandoff({
       metroPort: metro?.port ?? null,
       metroRunning: metro?.running ?? null,
       metroUrl,
+      openUrl,
       deepLink,
       runtimeIdentity,
     },
@@ -435,17 +513,32 @@ function readTailscaleServeStatus() {
   }
 }
 
-async function probeUrl(url, timeoutMs = 4000) {
+async function probeUrl(url, timeoutMs = 4000, headers = undefined) {
   try {
     const signal =
       typeof globalThis.AbortSignal?.timeout === "function"
         ? globalThis.AbortSignal.timeout(timeoutMs)
         : undefined
-    const res = await fetch(url, { method: "GET", signal })
+    const res = await fetch(url, { method: "GET", headers, signal })
     return { ok: res.ok, status: res.status, text: await res.text().catch(() => "") }
   } catch (error) {
     return { ok: false, status: 0, text: error instanceof Error ? error.message : String(error) }
   }
+}
+
+async function probeExpoManifest(baseUrl, timeoutMs = 3000) {
+  const response = await probeUrl(baseUrl, timeoutMs, { "expo-platform": "ios" })
+  if (!response.ok) {
+    return {
+      ok: false,
+      launchAssetUrl: null,
+      launchAssetOrigin: null,
+      expectedOrigin: null,
+      originMatches: false,
+      reason: `HTTP ${response.status || response.text}`,
+    }
+  }
+  return parseManifestLaunchOrigin(response.text, baseUrl)
 }
 
 function parseArgs(argv) {
@@ -542,9 +635,22 @@ async function main() {
           const serveUrl = findTailscaleServeUrl(readTailscaleServeStatus(), metroPort)
           if (serveUrl) {
             const serveStatus = await probeUrl(`${serveUrl}/status`, 3000)
+            const reachable = serveStatus.ok && serveStatus.text.includes("packager-status:running")
+            let manifest = null
+            let openReachable = null
+            if (reachable) {
+              const [manifestProbe, openProbe] = await Promise.all([
+                probeExpoManifest(serveUrl, 3000),
+                probeUrl(`${serveUrl}${OPEN_PATH}`, 3000),
+              ])
+              manifest = manifestProbe
+              openReachable = openProbe.ok && openProbe.text.includes("expo-development-client")
+            }
             tailscaleServe = {
               url: serveUrl,
-              reachable: serveStatus.ok && serveStatus.text.includes("packager-status:running"),
+              reachable,
+              manifest,
+              openReachable,
               reason: serveStatus.ok
                 ? serveStatus.text.trim().slice(0, 80)
                 : `HTTP ${serveStatus.status || serveStatus.text}`,
@@ -595,8 +701,14 @@ async function main() {
     if (!s.buildOnly && s.metroPort) {
       console.log(`- Metro: port ${s.metroPort} (running=${s.metroRunning})`)
     }
+    if (s.openUrl) {
+      console.log(`- Open in dev client: ${s.openUrl}`)
+    }
+    if (s.metroUrl) {
+      console.log(`- Raw Metro URL: ${s.metroUrl}`)
+    }
     if (s.deepLink) {
-      console.log(`- Open in dev client: [Open Scryve](${s.deepLink})`)
+      console.log(`- Deep link: ${s.deepLink}`)
     }
     for (const warning of result.warnings) console.log(`- Warning: ${warning}`)
     for (const error of result.errors) console.error(`- Error: ${error}`)
@@ -614,12 +726,14 @@ if (require.main === module) {
 
 module.exports = {
   buildDevClientDeepLink,
+  buildOpenUrl,
   expoModeForVariant,
   findMetroStateForWorktree,
   findShellShadows,
   findTailscaleServeUrl,
   listenerCwdForPort,
   loadWorktreeEnv,
+  parseManifestLaunchOrigin,
   parseRuntimeIdentityFromLog,
   revenueCatKeyKinds,
   validateHandoff,
