@@ -315,3 +315,68 @@ test("computeMaxClsWindow uses session windows within each launch", () => {
   ].join("\n")
   assert.equal(summarizePerfLog(truncatedLaunch, undefined, { revision: "deadbeef" }).ok, true)
 })
+
+test("even-sample launch median, huge web interaction counts, partial native launch records, and identity parsing", async () => {
+  const evenCold = [
+    'info scryve-perf {"kind":"collector-ready","platform":"ios","revision":"deadbeef","collectors":["native-launch","board-interaction"]}',
+    'info scryve-perf {"kind":"layout-anchor-ready","id":"life-card-seat-1"}',
+    'info scryve-launch {"coldLaunchTime":0.5,"warmLaunchTime":0.18,"timeToInteractive":0.3}',
+    'info scryve-perf {"kind":"interaction","name":"board.menuToggle","latencyMs":20}',
+    'info scryve-perf {"kind":"collector-ready","platform":"ios","revision":"deadbeef","collectors":["native-launch","board-interaction"]}',
+    'info scryve-launch {"coldLaunchTime":1.8,"warmLaunchTime":0.22,"timeToInteractive":0.6}',
+  ].join("\n")
+  const evenResult = summarizePerfLog(evenCold)
+  assert.equal(evenResult.summary.coldStart.medianMs, 1600)
+  assert.equal(evenResult.summary.warmStart.medianMs, 200)
+  assert.equal(evenResult.ok, false)
+
+  const hugeCount = [
+    'info scryve-perf {"kind":"collector-ready","platform":"web","revision":"deadbeef","collectors":["web-cold-start","web-layout-shift","web-inp"]}',
+    'info scryve-perf {"kind":"cold-start","interactiveMs":600}',
+    'info scryve-perf {"kind":"interaction","name":"web:click","latencyMs":120,"interactionId":1,"interactionCount":1000000000}',
+  ].join("\n")
+  const hugeResult = summarizePerfLog(hugeCount)
+  assert.equal(hugeResult.ok, true)
+  assert.equal(hugeResult.summary.interactions.totalSamples, 1000000000)
+  assert.equal(hugeResult.summary.interactions.p95Ms, 0)
+  assert.equal(hugeResult.summary.interactions.maxMs, 120)
+
+  const missingTti = [
+    'info scryve-perf {"kind":"collector-ready","platform":"ios","revision":"deadbeef","collectors":["native-launch","board-interaction"]}',
+    'info scryve-perf {"kind":"layout-anchor-ready","id":"life-card-seat-1"}',
+    'info scryve-launch {"coldLaunchTime":0.42,"warmLaunchTime":0.18}',
+    'info scryve-perf {"kind":"interaction","name":"board.menuToggle","latencyMs":20}',
+  ].join("\n")
+  const missingTtiResult = summarizePerfLog(missingTti)
+  assert.equal(missingTtiResult.ok, false)
+  assert.ok(missingTtiResult.missingEvidence.includes("cold-start"))
+  assert.equal(missingTtiResult.summary.warmStart.samples, 1)
+
+  const webTtiOnlyNative = [
+    'info scryve-perf {"kind":"collector-ready","platform":"web","revision":"deadbeef","collectors":["web-cold-start","web-layout-shift","web-inp"]}',
+    'info scryve-perf {"kind":"cold-start","interactiveMs":600}',
+    'info scryve-launch {"timeToInteractive":0.31}',
+    'info scryve-perf {"kind":"web-interaction-count","interactionCount":10}',
+  ].join("\n")
+  const webTtiNativeResult = summarizePerfLog(webTtiOnlyNative)
+  assert.equal(webTtiNativeResult.ok, false)
+  assert.ok(webTtiNativeResult.violations.some((v) => v.includes("Native scryve-launch")))
+
+  const { parseMeasuredIdentity } = await import("../.agents/skills/verify-perf/identity.mjs")
+  const idWithCollectorAndTruncated = [
+    'info scryve-identity {"gitSha":"deadbeef1234","gitBranch":"feat/perf"}',
+    'info scryve-perf {"kind":"collector-ready","revision":"deadbeef1234"}',
+    'info scryve-identity {"gitSha":"broken',
+  ].join("\n")
+  assert.deepEqual(parseMeasuredIdentity(idWithCollectorAndTruncated, "fallback123"), {
+    gitSha: "deadbeef1234",
+    branch: "feat/perf",
+    revisionSource: "device-log",
+  })
+  assert.deepEqual(parseMeasuredIdentity("no stamps here", "fallback123"), {
+    gitSha: null,
+    expectedGitSha: "fallback123",
+    branch: null,
+    revisionSource: "env-fallback",
+  })
+})

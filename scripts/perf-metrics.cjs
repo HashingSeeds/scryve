@@ -53,17 +53,40 @@ const PERF_CATALOG = [
   },
   {
     metric: "JS bundle size",
-    command: "node scripts/bundle-size.cjs",
-    budget: "Within scripts/bundle-size-budget.json",
+    command:
+      "pnpm export:check && node scripts/bundle-size.cjs measure dist-export-check > /tmp/head.json && node scripts/bundle-size.cjs check /tmp/head.json <base.json> /tmp/report.json",
+    budget: "Within scripts/bundle-size-budget.json (automated in .github/workflows/checks.yml)",
     surface: "Expo export",
   },
 ]
+
+function median(values) {
+  if (values.length === 0) return null
+  const sorted = [...values].sort((a, b) => a - b)
+  const mid = Math.floor(sorted.length / 2)
+  return sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2
+}
 
 function percentile(values, p) {
   if (values.length === 0) return null
   const sorted = [...values].sort((a, b) => a - b)
   const index = Math.min(sorted.length - 1, Math.ceil((p / 100) * sorted.length) - 1)
   return sorted[Math.max(0, index)]
+}
+
+function percentileWithZeroPadding(values, zeroCount, p) {
+  const total = values.length + zeroCount
+  if (total === 0) return null
+  const rank = Math.max(0, Math.min(total - 1, Math.ceil((p / 100) * total) - 1))
+  if (rank < zeroCount) return 0
+  const sorted = [...values].sort((a, b) => a - b)
+  return sorted[rank - zeroCount]
+}
+
+function parseSafeCount(value) {
+  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) return null
+  const floored = Math.floor(value)
+  return Number.isSafeInteger(floored) && floored > 0 ? floored : null
 }
 
 function computeMaxClsWindow(shifts) {
@@ -166,6 +189,7 @@ function parsePerfLog(logText) {
       try {
         const raw = JSON.parse(line.slice(launchIdx + "scryve-launch ".length))
         if (!raw || typeof raw !== "object") continue
+        hasNativeLaunch = true
         const cold =
           typeof raw.coldLaunchTime === "number" && Number.isFinite(raw.coldLaunchTime)
             ? Math.round(raw.coldLaunchTime * 1000)
@@ -174,7 +198,12 @@ function parsePerfLog(logText) {
           typeof raw.warmLaunchTime === "number" && Number.isFinite(raw.warmLaunchTime)
             ? Math.round(raw.warmLaunchTime * 1000)
             : null
-        if (cold === null && warm === null) continue
+        const tti =
+          typeof raw.timeToInteractive === "number" && Number.isFinite(raw.timeToInteractive)
+            ? Math.round(raw.timeToInteractive * 1000)
+            : null
+        const hasColdComplete = cold !== null && tti !== null
+        if (!hasColdComplete && warm === null) continue
         if (sessionHasLaunch || (!hasCollectorBoundaries && sessionHasActivity)) {
           session++
           sessionSeenCollector = false
@@ -182,14 +211,9 @@ function parsePerfLog(logText) {
           sessionHasLaunch = false
           lastLaunchSignature = null
         }
-        hasNativeLaunch = true
         sessionHasLaunch = true
-        const tti =
-          typeof raw.timeToInteractive === "number" && Number.isFinite(raw.timeToInteractive)
-            ? Math.round(raw.timeToInteractive * 1000)
-            : null
-        const interactive = cold !== null && tti !== null ? cold + tti : cold
-        if (cold !== null) {
+        if (hasColdComplete) {
+          const interactive = cold + tti
           evidenceSessions.add(session)
           coldStarts.push({
             kind: "cold-start",
@@ -197,7 +221,7 @@ function parsePerfLog(logText) {
             coldLaunchMs: cold,
             warmLaunchMs: warm,
             firstRenderMs:
-              typeof raw.timeToFirstRender === "number"
+              typeof raw.timeToFirstRender === "number" && Number.isFinite(raw.timeToFirstRender)
                 ? Math.round(raw.timeToFirstRender * 1000)
                 : null,
             interactiveMs: interactive,
@@ -275,23 +299,18 @@ function parsePerfLog(logText) {
               typeof entry.interactionId === "number" && entry.interactionId > 0
                 ? entry.interactionId
                 : null,
-            interactionCount:
-              typeof entry.interactionCount === "number" && entry.interactionCount > 0
-                ? entry.interactionCount
-                : null,
+            interactionCount: parseSafeCount(entry.interactionCount),
             session,
           })
-        } else if (
-          entry.kind === "web-interaction-count" &&
-          typeof entry.interactionCount === "number" &&
-          entry.interactionCount > 0
-        ) {
-          sessionHasActivity = true
-          evidenceSessions.add(session)
-          const prevCount = sessionInteractionCounts.get(session) ?? 0
-          const count = Math.floor(entry.interactionCount)
-          if (count > prevCount) {
-            sessionInteractionCounts.set(session, count)
+        } else if (entry.kind === "web-interaction-count") {
+          const count = parseSafeCount(entry.interactionCount)
+          if (count !== null) {
+            sessionHasActivity = true
+            evidenceSessions.add(session)
+            const prevCount = sessionInteractionCounts.get(session) ?? 0
+            if (count > prevCount) {
+              sessionInteractionCounts.set(session, count)
+            }
           }
         } else if (entry.kind === "layout-shift" && typeof entry.cls === "number") {
           sessionHasActivity = true
@@ -343,13 +362,13 @@ function parsePerfLog(logText) {
   }
 
   const browserSessions = new Set([...browserBySession.keys(), ...sessionInteractionCounts.keys()])
-  const paddedBrowserInteractions = []
+  const browserRecorded = []
+  let browserFastCount = 0
   for (const sessionId of browserSessions) {
     const recorded = browserBySession.get(sessionId) ?? []
     const reported = sessionInteractionCounts.get(sessionId) ?? 0
-    const missingFast = Math.max(0, reported - recorded.length)
-    for (let i = 0; i < missingFast; i++) paddedBrowserInteractions.push(0)
-    paddedBrowserInteractions.push(...recorded)
+    browserFastCount += Math.max(0, reported - recorded.length)
+    browserRecorded.push(...recorded)
   }
 
   return {
@@ -367,7 +386,11 @@ function parsePerfLog(logText) {
     warmStarts,
     foregroundResumes,
     interactionsByName,
-    browserInteractions: paddedBrowserInteractions,
+    browserInteractions: {
+      recorded: browserRecorded,
+      fastCount: browserFastCount,
+      totalSamples: browserRecorded.length + browserFastCount,
+    },
     layoutShifts,
   }
 }
@@ -413,7 +436,9 @@ function summarizePerfLog(logText, budgets = DEFAULT_BUDGETS, options = {}) {
     }
   }
 
-  const budgetInteractions = isWeb ? parsed.browserInteractions : allInteractions
+  const budgetInteractionValues = isWeb ? parsed.browserInteractions.recorded : allInteractions
+  const budgetInteractionFastCount = isWeb ? parsed.browserInteractions.fastCount : 0
+  const budgetInteractionTotal = budgetInteractionValues.length + budgetInteractionFastCount
   const budgetShifts = isWeb
     ? parsed.layoutShifts.filter((s) => s.id === "web-cls")
     : parsed.layoutShifts
@@ -431,7 +456,7 @@ function summarizePerfLog(logText, budgets = DEFAULT_BUDGETS, options = {}) {
     parsed.warmStarts.length > 0 ||
     parsed.foregroundResumes.length > 0 ||
     allInteractions.length > 0 ||
-    parsed.browserInteractions.length > 0 ||
+    parsed.browserInteractions.totalSamples > 0 ||
     parsed.layoutShifts.length > 0
 
   const missingEvidence = []
@@ -441,7 +466,7 @@ function summarizePerfLog(logText, budgets = DEFAULT_BUDGETS, options = {}) {
     if (coldInteractive.length === 0) missingEvidence.push("cold-start")
     if (warmStartSupported && parsed.warmStarts.length === 0) missingEvidence.push("warm-start")
     if (isWeb) {
-      if (parsed.browserInteractions.length === 0) missingEvidence.push("web-inp")
+      if (parsed.browserInteractions.totalSamples === 0) missingEvidence.push("web-inp")
     } else if (allInteractions.length === 0) {
       missingEvidence.push("interaction")
     }
@@ -468,25 +493,30 @@ function summarizePerfLog(logText, budgets = DEFAULT_BUDGETS, options = {}) {
     collectors: parsed.collectors,
     coldStart: {
       samples: coldInteractive.length,
-      medianMs: percentile(coldInteractive, 50),
+      medianMs: median(coldInteractive),
       maxMs: coldInteractive.length ? Math.max(...coldInteractive) : null,
     },
     warmStart: {
       supported: warmStartSupported,
       samples: parsed.warmStarts.length,
-      medianMs: percentile(parsed.warmStarts, 50),
+      medianMs: median(parsed.warmStarts),
       maxMs: parsed.warmStarts.length ? Math.max(...parsed.warmStarts) : null,
     },
     foregroundResume: {
       samples: parsed.foregroundResumes.length,
-      medianMs: percentile(parsed.foregroundResumes, 50),
+      medianMs: median(parsed.foregroundResumes),
       maxMs: parsed.foregroundResumes.length ? Math.max(...parsed.foregroundResumes) : null,
     },
     interactions: {
-      totalSamples: budgetInteractions.length,
-      browserSamples: parsed.browserInteractions.length,
-      p95Ms: percentile(budgetInteractions, 95),
-      maxMs: budgetInteractions.length ? Math.max(...budgetInteractions) : null,
+      totalSamples: budgetInteractionTotal,
+      browserSamples: parsed.browserInteractions.totalSamples,
+      p95Ms: percentileWithZeroPadding(budgetInteractionValues, budgetInteractionFastCount, 95),
+      maxMs:
+        budgetInteractionValues.length > 0
+          ? Math.max(...budgetInteractionValues)
+          : budgetInteractionFastCount > 0
+            ? 0
+            : null,
       byName: interactions,
     },
     layoutShift: {

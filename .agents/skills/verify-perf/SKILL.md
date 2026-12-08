@@ -22,7 +22,7 @@ Run `pnpm perf:catalog` anytime for the full list.
 | Convex websocket bytes | `pnpm test convex/lobbyProjection.perf.test.ts` | Within projection byte budget |
 | Android JS/UI CPU & dropped frames | `node .agents/skills/verify-perf/run.mjs <out.json>` | No regression at p <= 0.01 |
 | Android cold & hot native launch | `node .agents/skills/verify-perf/launch.mjs <out.json>` | No regression at p <= 0.01 |
-| JS bundle size | `node scripts/bundle-size.cjs` | Within `scripts/bundle-size-budget.json` |
+| JS bundle size | `pnpm export:check && node scripts/bundle-size.cjs measure dist-export-check > /tmp/head.json && node scripts/bundle-size.cjs check /tmp/head.json <base.json> /tmp/report.json` (also runs in `.github/workflows/checks.yml`) | Within `scripts/bundle-size-budget.json` |
 
 Only Android is proven. `Prepare.yaml` uses Android's back key and answers Android's nearby
 devices prompt, and `run.mjs` reads Perfetto traces, so the iPhone needs both reworked first.

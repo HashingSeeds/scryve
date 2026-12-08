@@ -4,11 +4,12 @@
 // agent-device-mini writes traces to --out paths there. See SKILL.md for setup.
 // Usage: run.mjs <out.json> [runs]
 import { execFileSync } from "node:child_process"
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 
+import { readMeasuredIdentity } from "./identity.mjs"
 import { queryLastRow, traceProcessor } from "./perfetto.mjs"
 
 const [out, runsArg = "10"] = process.argv.slice(2)
@@ -90,24 +91,10 @@ try {
 }
 function measuredIdentity() {
   try {
-    const logPath = json("logs", "path").path
-    if (existsSync(logPath)) {
-      const lines = readFileSync(logPath, "utf8").split("\n")
-      for (let i = lines.length - 1; i >= 0; i--) {
-        const text = lines[i]
-        if (text.includes("scryve-identity {")) {
-          const parsed = JSON.parse(text.slice(text.indexOf("{")))
-          if (parsed.gitSha) return { gitSha: parsed.gitSha, branch: parsed.gitBranch ?? null }
-        } else if (text.includes("scryve-perf {") && text.includes('"collector-ready"')) {
-          const parsed = JSON.parse(text.slice(text.indexOf("{")))
-          if (parsed.revision) return { gitSha: parsed.revision, branch: null }
-        }
-      }
-    }
+    return readMeasuredIdentity(json("logs", "path").path)
   } catch {
-    // ignore if logs are unavailable
+    return readMeasuredIdentity(null)
   }
-  return { gitSha: process.env.PERF_REVISION ?? null, branch: null }
 }
 writeFileSync(
   out,

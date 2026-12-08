@@ -346,6 +346,10 @@ export function recordInteractionLatency(
   if (typeof interactionId === "number" && interactionId > 0) {
     const prev = webInteractionMax.get(interactionId)
     if (prev !== undefined && rounded <= prev) return
+    if (prev === undefined && webInteractionMax.size >= MAX_SAMPLES) {
+      const oldestKey = webInteractionMax.keys().next().value
+      if (oldestKey !== undefined) webInteractionMax.delete(oldestKey)
+    }
     webInteractionMax.set(interactionId, rounded)
     const existing = store.interactions.find((s) => s.interactionId === interactionId)
     if (existing) {
