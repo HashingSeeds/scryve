@@ -427,6 +427,114 @@ test("auditLayoutSnapshot ignores unlabeled ref-only layout wrappers in overlap 
   assert.equal(result.ok, true)
 })
 
+test("auditLayoutSnapshot handles real iOS/Android board trees without false positives", () => {
+  const iosTree = auditLayoutSnapshot({
+    snapshot: {
+      data: {
+        viewport: { width: 320, height: 693 },
+        nodes: [
+          {
+            index: 0,
+            kind: "application",
+            label: "Scryve (Dev)",
+            rect: { x: 0, y: 0, width: 320, height: 693 },
+          },
+          {
+            index: 1,
+            parentIndex: 0,
+            id: "pokemon-card-seat-1",
+            kind: "other",
+            label: "Seat 1, Player 1",
+            rect: { x: 0, y: 0, width: 320, height: 344 },
+          },
+          {
+            index: 2,
+            parentIndex: 1,
+            id: "pokemon-layer-seat-1",
+            kind: "other",
+            label: "Seat 1, Player 1, 6 Prize cards",
+            rect: { x: 0, y: 0, width: 320, height: 344 },
+          },
+          {
+            index: 3,
+            parentIndex: 2,
+            id: "pokemon-bench-wrapper",
+            kind: "other",
+            label: "Seat 1, Player 1, add a bench Pokemon",
+            rect: { x: 240, y: 68, width: 54, height: 56 },
+          },
+          {
+            index: 4,
+            parentIndex: 3,
+            kind: "button",
+            rect: { x: 240, y: 68, width: 54, height: 56 },
+          },
+          {
+            index: 5,
+            parentIndex: 4,
+            id: "pokemon-bench-add-seat-1",
+            kind: "button",
+            rect: { x: 240, y: 68, width: 54, height: 56 },
+          },
+        ],
+      },
+    },
+    deviceProfile: "iphone-notch",
+  })
+  assert.equal(iosTree.ok, true, JSON.stringify(iosTree.findings))
+
+  const androidBoard = auditLayoutSnapshot({
+    snapshot: {
+      data: {
+        viewport: { width: 1080, height: 2400 },
+        androidSnapshot: { pixelDensity: 2.625 },
+        nodes: [
+          {
+            index: 1,
+            parentIndex: 0,
+            id: "player-grid",
+            kind: "group",
+            rect: { x: 0, y: 0, width: 1080, height: 2400 },
+          },
+          {
+            index: 2,
+            parentIndex: 1,
+            id: "life-card-seat-1",
+            kind: "group",
+            rect: { x: 0, y: 0, width: 540, height: 1200 },
+          },
+          {
+            index: 3,
+            parentIndex: 2,
+            id: "life-seat-1--1",
+            kind: "button",
+            label: "Seat 1, subtract 1 life",
+            rect: { x: 0, y: 0, width: 540, height: 600 },
+          },
+          {
+            index: 4,
+            parentIndex: 2,
+            id: "life-total-target-seat-1",
+            kind: "button",
+            label: "Seat 1, more life controls",
+            rect: { x: 100, y: 450, width: 260, height: 260 },
+          },
+          {
+            index: 5,
+            parentIndex: 1,
+            id: "game-menu-button",
+            kind: "button",
+            label: "Game options",
+            rect: { x: 449, y: 1109, width: 184, height: 184 },
+          },
+        ],
+      },
+    },
+    deviceProfile: "pixel-punch-hole",
+  })
+  assert.equal(androidBoard.ok, true, JSON.stringify(androidBoard.findings))
+})
+
 test("buildMatrixPlan uses agent-device landscape-left and carries expected seat counts", () => {
   const plan = buildMatrixPlan({ scheme: "scryve-dev" })
   assert.equal(plan.length, 12)

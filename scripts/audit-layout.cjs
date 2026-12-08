@@ -33,6 +33,12 @@ const RAW_I18N_KEY_RE =
   /\b(?:account|board|common|decks|events|game|rules|settings|store):[a-z][A-Za-z0-9_.]+\b/
 const COMPACT_TARGET_EXEMPT_RE = /frame-probe|pip|dot|close|chip/i
 const INK_CHECK_ROLES = new Set(["button", "textfield", "searchfield"])
+const ROOT_CONTAINER_ROLES = new Set(["application", "window", "toolbar", "scrollarea"])
+const TEXT_ROLES = new Set(["text", "statictext"])
+const CUTOUT_CONTAINER_EXEMPT_RE =
+  /^(?:game-menu-backdrop|game-board|player-grid|player-grid-frame|player-grid-row-\d+|player-cell-seat-\d+|(?:life|pokemon)-(?:card|layer)-seat-\d+|life-seat-\d+--?\d+)$/
+const BOARD_BACKDROP_TAP_RE = /^life-seat-\d+--?\d+$/
+const INK_EXEMPT_RE = /^life-(?:seat-\d+--?\d+|total-target-seat-\d+)$/
 
 function cutoutMasksForProfile(profile, viewport) {
   if (!profile || profile === "none") return []
@@ -69,7 +75,16 @@ function rectContains(outer, inner, tolerance = 1.5) {
     outer.x <= inner.x + tolerance &&
     outer.y <= inner.y + tolerance &&
     outer.x + outer.w >= inner.x + inner.w - tolerance &&
-    outer.y + outer.h >= inner.y + inner.h - tolerance
+    outer.y + outer.h >= inner.h + inner.y - tolerance
+  )
+}
+
+function rectMatches(a, b, tolerance = 2) {
+  return (
+    Math.abs(a.x - b.x) <= tolerance &&
+    Math.abs(a.y - b.y) <= tolerance &&
+    Math.abs(a.w - b.w) <= tolerance &&
+    Math.abs(a.h - b.h) <= tolerance
   )
 }
 
@@ -269,9 +284,72 @@ function auditLayoutSnapshot({
     }
   }
 
+  const nodesByIndex = new Map(nodes.map((node) => [node.index, node]))
+  const childrenByIndex = new Map()
+  for (const node of nodes) {
+    if (node.parentIndex === null) continue
+    const list = childrenByIndex.get(node.parentIndex) ?? []
+    list.push(node)
+    childrenByIndex.set(node.parentIndex, list)
+  }
+
+  const isDuplicateInteractiveWrapper = (node) => {
+    if (!INTERACTIVE_ROLES.has(node.role)) return false
+    const children = childrenByIndex.get(node.index) ?? []
+    return children.some(
+      (child) =>
+        INTERACTIVE_ROLES.has(child.role) &&
+        child.role === node.role &&
+        rectMatches(node.rect, child.rect),
+    )
+  }
+
+  const hasDescendantLabel = (node) => {
+    const stack = [...(childrenByIndex.get(node.index) ?? [])]
+    const seen = new Set()
+    while (stack.length > 0) {
+      const child = stack.pop()
+      if (seen.has(child.index)) continue
+      seen.add(child.index)
+      if (child.label) return true
+      for (const grand of childrenByIndex.get(child.index) ?? []) stack.push(grand)
+    }
+    return false
+  }
+
+  const resolveAccessibleLabel = (node) => {
+    if (node.label) return node.label
+    if (hasDescendantLabel(node)) return "descendant"
+    let cursor = node.parentIndex
+    const seen = new Set()
+    while (cursor !== null && !seen.has(cursor)) {
+      seen.add(cursor)
+      const ancestor = nodesByIndex.get(cursor)
+      if (!ancestor) break
+      if (ancestor.label) {
+        if (ROOT_CONTAINER_ROLES.has(ancestor.role) || ancestor.index === 0) return ""
+        if (
+          ancestor.id &&
+          seatPattern.test(ancestor.id) &&
+          !rectMatches(ancestor.rect, node.rect)
+        ) {
+          return ""
+        }
+        return ancestor.label
+      }
+      cursor = ancestor.parentIndex
+    }
+    return ""
+  }
+
   for (const node of nodes) {
     const { rect } = node
     const interactive = INTERACTIVE_ROLES.has(node.role)
+    const duplicateWrapper = isDuplicateInteractiveWrapper(node)
+    const effectiveLabel = interactive ? resolveAccessibleLabel(node) : node.label
+    const logicalW = rect.w / resolvedDensity
+    const logicalH = rect.h / resolvedDensity
+    const hasChildren = (childrenByIndex.get(node.index)?.length ?? 0) > 0
 
     if (node.id === "game-menu-button") {
       menuButton = node
@@ -286,8 +364,10 @@ function auditLayoutSnapshot({
       seatIds.add(node.id)
     }
 
+    if (duplicateWrapper) continue
+
     if ((interactive || node.label) && (rect.w < 2 || rect.h < 2)) {
-      add("squeezed", node, `Box collapsed to ${Math.round(rect.w)}x${Math.round(rect.h)}pt`)
+      add("squeezed", node, `Box collapsed to ${Math.round(logicalW)}x${Math.round(logicalH)}pt`)
       continue
     }
 
@@ -298,15 +378,17 @@ function auditLayoutSnapshot({
         rect.x + rect.w > resolvedViewport.w + 1 ||
         rect.y + rect.h > resolvedViewport.h + 1)
     ) {
-      add("clipped", node, `Extends past ${resolvedViewport.w}x${resolvedViewport.h}pt viewport`)
+      add(
+        "clipped",
+        node,
+        `Extends past ${Math.round(logicalViewport.w)}x${Math.round(logicalViewport.h)}pt viewport`,
+      )
     }
 
-    if (interactive && !node.label) {
+    if (interactive && !effectiveLabel) {
       add("ax-unnamed", node, `Interactive ${node.role} has no accessible label`)
     }
 
-    const logicalW = rect.w / resolvedDensity
-    const logicalH = rect.h / resolvedDensity
     if (
       interactive &&
       !node.disabled &&
@@ -328,14 +410,25 @@ function auditLayoutSnapshot({
       add("tofu-glyph", node, `Replacement glyph rendered in "${node.label}"`)
     }
 
-    if ((interactive || node.label) && node.id !== "game-menu-backdrop") {
+    const isFullBleedContainer =
+      ROOT_CONTAINER_ROLES.has(node.role) ||
+      Boolean(node.id && CUTOUT_CONTAINER_EXEMPT_RE.test(node.id)) ||
+      (hasChildren &&
+        !interactive &&
+        (logicalW >= logicalViewport.w * 0.85 || logicalH >= logicalViewport.h * 0.4))
+    if (
+      (interactive || TEXT_ROLES.has(node.role) || (node.label && !hasChildren)) &&
+      !isFullBleedContainer
+    ) {
       for (const mask of cutouts) {
         const hit = rectIntersection(rect, mask)
-        if (hit && hit.w >= 2 && hit.h >= 2) {
+        const hitW = hit ? hit.w / resolvedDensity : 0
+        const hitH = hit ? hit.h / resolvedDensity : 0
+        if (hit && hitW >= 2 && hitH >= 2) {
           add(
             "cutout-collision",
             node,
-            `Intersects ${mask.name} by ${Math.round(hit.w)}x${Math.round(hit.h)}pt`,
+            `Intersects ${mask.name} by ${Math.round(hitW)}x${Math.round(hitH)}pt`,
           )
         }
       }
@@ -346,17 +439,20 @@ function auditLayoutSnapshot({
       (node.focused || node.role === "textfield" || node.role === "searchfield")
     ) {
       const hit = rectIntersection(rect, resolvedKeyboard)
-      if (hit && hit.h >= 2) {
-        add("keyboard-covered", node, `Covered by software keyboard by ${Math.round(hit.h)}pt`)
+      const hitH = hit ? hit.h / resolvedDensity : 0
+      if (hit && hitH >= 2) {
+        add("keyboard-covered", node, `Covered by software keyboard by ${Math.round(hitH)}pt`)
       }
     }
 
-    if (
-      png &&
-      (node.checkInk || (node.label && INK_CHECK_ROLES.has(node.role))) &&
-      rect.w >= 16 &&
-      rect.h >= 16
-    ) {
+    const inkEligible =
+      node.checkInk ||
+      (effectiveLabel &&
+        INK_CHECK_ROLES.has(node.role) &&
+        !(node.id && INK_EXEMPT_RE.test(node.id)) &&
+        logicalW <= 220 &&
+        logicalH <= 140)
+    if (png && inkEligible && rect.w >= 16 && rect.h >= 16) {
       const ink = measureInkOffset(png, rect, { scale: resolvedScale })
       if (ink) {
         const offsetXPt = Number((ink.offsetX / resolvedDensity).toFixed(2))
@@ -372,10 +468,13 @@ function auditLayoutSnapshot({
     }
   }
 
-  const nodesByIndex = new Map(nodes.map((node) => [node.index, node]))
   const checkable = nodes.filter(
     (node) =>
-      (INTERACTIVE_ROLES.has(node.role) || Boolean(node.id)) &&
+      !isDuplicateInteractiveWrapper(node) &&
+      !(node.id && BOARD_BACKDROP_TAP_RE.test(node.id)) &&
+      (INTERACTIVE_ROLES.has(node.role) ||
+        Boolean(node.id && GAME_MENU_ACTION_IDS.has(node.id)) ||
+        Boolean(node.id && seatPattern.test(node.id))) &&
       node.rect.w >= 4 &&
       node.rect.h >= 4,
   )
@@ -383,6 +482,12 @@ function auditLayoutSnapshot({
     for (let j = i + 1; j < checkable.length; j++) {
       const a = checkable[i]
       const b = checkable[j]
+      if (
+        (a.id === "game-menu-button" && b.id && seatPattern.test(b.id)) ||
+        (b.id === "game-menu-button" && a.id && seatPattern.test(a.id))
+      ) {
+        continue
+      }
       const bothInteractive = INTERACTIVE_ROLES.has(a.role) && INTERACTIVE_ROLES.has(b.role)
       if (
         !bothInteractive &&
@@ -400,11 +505,13 @@ function auditLayoutSnapshot({
         continue
       }
       const hit = rectIntersection(a.rect, b.rect)
-      if (hit && hit.w >= 3 && hit.h >= 3) {
+      const hitW = hit ? hit.w / resolvedDensity : 0
+      const hitH = hit ? hit.h / resolvedDensity : 0
+      if (hit && hitW >= 3 && hitH >= 3) {
         add(
           "overlap",
           a,
-          `Overlaps ${b.id ?? b.ref ?? b.label ?? b.role} by ${Math.round(hit.w)}x${Math.round(hit.h)}pt`,
+          `Overlaps ${b.id ?? b.ref ?? b.label ?? b.role} by ${Math.round(hitW)}x${Math.round(hitH)}pt`,
         )
       }
     }
