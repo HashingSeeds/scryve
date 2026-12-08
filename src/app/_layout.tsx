@@ -20,6 +20,7 @@ import { initialWindowMetrics, SafeAreaProvider } from "react-native-safe-area-c
 
 import { FrameProbe, frameProbeEnabled } from "@/devtools/FrameProbe"
 import { logLaunchTimes } from "@/devtools/launchTimes"
+import { installPerfObservers, recordWebColdStart } from "@/devtools/perfMetrics"
 import { logRuntimeIdentity } from "@/devtools/runtimeIdentity"
 import { AccountDeletionSessionGuard } from "@/features/auth/AccountDeletionSessionGuard"
 import { CloudProviders } from "@/features/auth/AuthContext"
@@ -73,12 +74,14 @@ function Root() {
   }, [navigationRef])
 
   useEffect(() => {
-    if (ready) {
-      AppMetrics.markInteractive()
-      initAnalytics()
-      logLaunchTimes()
-      logRuntimeIdentity()
-    }
+    if (!ready) return
+    AppMetrics.markInteractive()
+    initAnalytics()
+    logLaunchTimes()
+    logRuntimeIdentity()
+    const stopPerfObservers = installPerfObservers()
+    recordWebColdStart()
+    return stopPerfObservers
   }, [ready])
 
   if (!ready) {

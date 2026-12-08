@@ -10,6 +10,20 @@ phone, then compares a before bundle with an after bundle on the same device and
 Render counts and websocket bytes are already exact in Jest (`test/perf`,
 `convex/lobbyProjection.perf.test.ts`); run those first. This skill is for what Jest can't see.
 
+## User-facing perf metrics at a glance
+
+Run `pnpm perf:catalog` anytime for the full list.
+
+| Metric | Command | Target budget |
+| --- | --- | --- |
+| Cold start / Warm start / INP / CLS | `pnpm perf:summary --log <app-log-path>` | cold <= 1500ms, native warm <= 300ms, INP p95 <= 100ms, CLS <= 0.05 |
+| Live frame hitches + cold/warm/INP/CLS | `EXPO_PUBLIC_FRAME_PROBE=1 pnpm start:expo` (`testID=frame-probe`) | 0 unexpected hitches, max gap < 25ms |
+| Render counts (board & card filters) | `pnpm test test/perf` | Zero budget growth |
+| Convex websocket bytes | `pnpm test convex/lobbyProjection.perf.test.ts` | Within projection byte budget |
+| Android JS/UI CPU & dropped frames | `node .agents/skills/verify-perf/run.mjs <out.json>` | No regression at p <= 0.01 |
+| Android cold & hot native launch | `node .agents/skills/verify-perf/launch.mjs <out.json>` | No regression at p <= 0.01 |
+| JS bundle size | `pnpm export:check && node scripts/bundle-size.cjs measure dist-export-check > /tmp/head.json && node scripts/bundle-size.cjs check /tmp/head.json <base.json> /tmp/report.json` (also runs in `.github/workflows/checks.yml`) | Within `scripts/bundle-size-budget.json` |
+
 Only Android is proven. `Prepare.yaml` uses Android's back key and answers Android's nearby
 devices prompt, and `run.mjs` reads Perfetto traces, so the iPhone needs both reworked first.
 
@@ -50,12 +64,15 @@ emulator drops over 90% of frames on any bundle.
    for both sides:
 
    ```sh
+   BEFORE_SHA=$(git -C <before worktree> rev-parse HEAD)
    agent-device-mini up --app com.sowinghope.count.dev --scheme scryve-dev --serial 25061JEGR08933 --dir <before worktree> -- \
-     sh -c 'set -a && . ./.env.development && . ./.env.local && set +a && APP_VARIANT=development npx expo start --dev-client --scheme scryve-dev --port "$METRO_PORT" --no-dev --minify --clear'
+     sh -c "set -a && . ./.env.development && . ./.env.local && set +a && EXPO_PUBLIC_GIT_SHA=$BEFORE_SHA APP_VARIANT=development npx expo start --dev-client --scheme scryve-dev --port \"\$METRO_PORT\" --no-dev --minify --clear"
    ```
 
-   Source the env files yourself: with `--no-dev`, Expo loads the production env files
-   instead. Without the Convex URL, starting a game crashes into "Something went wrong".
+   Pass `EXPO_PUBLIC_GIT_SHA` from the source worktree because `agent-device-mini up` copies the
+   directory without `.git`. Source the env files yourself: with `--no-dev`, Expo loads the
+   production env files instead. Without the Convex URL, starting a game crashes into "Something
+   went wrong".
 
 3. Run it: `AD="agent-device-mini --serial 25061JEGR08933" node .agents/skills/verify-perf/run.mjs /tmp/before.json`.
    Ten runs take about 13 minutes, so run it in the background.
@@ -81,8 +98,9 @@ It also needs `APP_VARIANT=development`, so store, preview, and beta bundles nev
 even if an EAS environment sets the flag.
 
 ```sh
+HEAD_SHA=$(git rev-parse HEAD)
 agent-device-mini up --app com.sowinghope.count.dev --scheme scryve-dev --udid <simulator> -- \
-  sh -c 'set -a && . ./.env.development && . ./.env.local && set +a && EXPO_PUBLIC_FRAME_PROBE=1 APP_VARIANT=development npx expo start --dev-client --scheme scryve-dev --port "$METRO_PORT" --no-dev --minify --clear'
+  sh -c "set -a && . ./.env.development && . ./.env.local && set +a && EXPO_PUBLIC_GIT_SHA=$HEAD_SHA EXPO_PUBLIC_FRAME_PROBE=1 APP_VARIANT=development npx expo start --dev-client --scheme scryve-dev --port \"\$METRO_PORT\" --no-dev --minify --clear"
 ```
 
 Drop `--no-dev --minify --clear` and the env sourcing for development mode. With the probe on, a

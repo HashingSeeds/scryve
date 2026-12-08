@@ -27,6 +27,8 @@
     "rakazo:bridge": "node scripts/rakazo-bridge.cjs",
     "dev:signin": "node scripts/dev-signin.cjs",
     "dev:handoff": "node scripts/dev-handoff.cjs",
+    "perf:catalog": "node scripts/perf-metrics.cjs catalog",
+    "perf:summary": "node scripts/perf-metrics.cjs summary",
     "preview:up": "node scripts/preview.cjs up",
     "preview:check": "node scripts/preview.cjs check",
     "prebuild:clean": "expo prebuild --clean",

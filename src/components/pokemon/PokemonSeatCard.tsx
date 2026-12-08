@@ -15,6 +15,7 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated"
 
+import { useSeatAnchorTracker } from "@/devtools/perfMetrics"
 import type { SeatDeck } from "@/features/decks/useSeatDeckCards"
 import { counterValueLabel } from "@/features/game/playSystems"
 import type { TableKnockout, TableRuntime } from "@/features/game/tableRuntime"
@@ -342,8 +343,14 @@ export const PokemonSeatCard = memo(function PokemonSeatCard({
     })
   }
 
+  const { viewRef: cardViewRef, onCardLayout } = useSeatAnchorTracker(
+    `pokemon-card-seat-${seatNumber}`,
+  )
+
   function measureCard(event: LayoutChangeEvent) {
-    const { width, height } = event.nativeEvent.layout
+    const { layout } = event.nativeEvent
+    const { width, height } = layout
+    onCardLayout(layout)
     setCardSize((current) =>
       current.width === width && current.height === height ? current : { width, height },
     )
@@ -464,6 +471,7 @@ export const PokemonSeatCard = memo(function PokemonSeatCard({
 
   return (
     <Animated.View
+      ref={cardViewRef}
       testID={`pokemon-card-seat-${seatNumber}`}
       accessibilityLabel={
         ownershipLabel

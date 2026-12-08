@@ -9,6 +9,7 @@ import type {
 import { AccessibilityInfo, Platform, StyleSheet, useWindowDimensions, View } from "react-native"
 import Animated, { FadeIn, FadeOut, LayoutAnimationConfig } from "react-native-reanimated"
 
+import { useSeatAnchorTracker } from "@/devtools/perfMetrics"
 import { useSeatCommanders } from "@/features/decks/seatCommander"
 import type { SeatDeck } from "@/features/decks/useSeatDeckCards"
 import { counterValueLabel, playSystemRules, type PlaySystemId } from "@/features/game/playSystems"
@@ -588,8 +589,21 @@ export const LifeCard = memo(function LifeCard({
     />
   )
 
+  const { viewRef: cardViewRef, onCardLayout } = useSeatAnchorTracker(
+    `life-card-seat-${seatNumber}`,
+  )
+  const setCardRef = useCallback(
+    (node: View | null) => {
+      cardViewRef.current = node
+      if (commanderDamage) anchors?.(flingKey.card(commanderDamage.ownerPlayerId))(node)
+    },
+    [anchors, cardViewRef, commanderDamage],
+  )
+
   function measureCard(event: LayoutChangeEvent) {
-    const { width, height } = event.nativeEvent.layout
+    const { layout } = event.nativeEvent
+    const { width, height } = layout
+    onCardLayout(layout)
     setCardSize((current) =>
       current.width === width && current.height === height ? current : { width, height },
     )
@@ -604,7 +618,7 @@ export const LifeCard = memo(function LifeCard({
           (label, part) => translate("board:counters.seatItem", { identity: label, label: part }),
           identity,
         )}
-      ref={commanderDamage ? anchors?.(flingKey.card(commanderDamage.ownerPlayerId)) : undefined}
+      ref={setCardRef}
       onLayout={measureCard}
       style={[
         themed($card),
