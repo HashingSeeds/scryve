@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react"
 
+import { registerMemoryPressureCleaner } from "@/utils/memoryPressure"
 import { loadString, saveString } from "@/utils/storage"
 
 import { parseMagicCards, type MagicCards } from "./localMagicSearch"
@@ -58,6 +59,13 @@ export async function fetchMagicCards(fetcher: typeof fetch = fetch): Promise<Ma
 
 let loading: Promise<MagicCards> | undefined
 let loaded: MagicCards | undefined
+
+export function clearMagicCardsCache() {
+  loading = undefined
+  loaded = undefined
+}
+
+registerMemoryPressureCleaner(clearMagicCardsCache)
 
 export function loadedMagicCards(): MagicCards | undefined {
   return loaded

@@ -35,6 +35,8 @@ export function PrintingList({
     <FlatList
       data={printings}
       keyExtractor={(item) => item.printingId}
+      windowSize={5}
+      maxToRenderPerBatch={10}
       style={themed($sheetScroll)}
       contentContainerStyle={themed($sheetScrollContent)}
       ListHeaderComponent={header}

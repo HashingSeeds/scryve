@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react"
 import { Platform } from "react-native"
 
+import { registerMemoryPressureCleaner } from "@/utils/memoryPressure"
 import { storage } from "@/utils/storage"
 
 import { prepareSearchIndex, type ComprehensiveRules } from "./comprehensiveRules"
@@ -20,6 +21,10 @@ type Loaded = { url: string; rules: ComprehensiveRules }
 const loaded = new WeakMap<RulesStore, Map<string, Loaded>>()
 const downloads = new WeakMap<RulesStore, Map<string, Promise<ComprehensiveRules>>>()
 const checked = new WeakMap<RulesStore, Map<string, true>>()
+
+registerMemoryPressureCleaner(() => {
+  loaded.delete(storage)
+})
 
 function entries<T>(map: WeakMap<RulesStore, Map<string, T>>, store: RulesStore) {
   const existing = map.get(store)

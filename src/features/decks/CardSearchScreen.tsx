@@ -815,12 +815,13 @@ export function CardSearch({
       return
     }
     setOfflineResults(undefined)
+    const cachedDetails = answered?.text.length ? loadCardDetails() : undefined
     setTextExcerpts(
       answered &&
         new Map(
           answered.text.flatMap(({ card, phrase }) => {
             const oracle =
-              loadCardDetails()[cardDetailsKey({ ...card, quantity: 1 }, game)]?.oracleText
+              cachedDetails?.[cardDetailsKey({ ...card, quantity: 1 }, game)]?.oracleText
             const snippet = oracle ? oracleExcerpt(oracle, phrase) : undefined
             return snippet ? [[card.name, snippet] as const] : []
           }),
@@ -1602,6 +1603,7 @@ export function CardSearch({
         </View>
         <LegendList
           {...NATIVE_RESULTS_PROPS}
+          recycleItems
           key={grid ? "grid" : "list"}
           numColumns={grid ? 2 : 1}
           style={$results}

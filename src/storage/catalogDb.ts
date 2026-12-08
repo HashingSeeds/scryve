@@ -26,7 +26,9 @@ function cacheDirectory(): string | undefined {
 function openCatalogNativeDb(): SQLiteDatabase {
   if (cachedDb) return cachedDb
   const db = openDatabaseSync(CATALOG_DB_NAME, undefined, cacheDirectory())
-  db.execSync("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;")
+  db.execSync(
+    "PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA cache_size = -4000; PRAGMA temp_store = FILE;",
+  )
   const versionRow = db.getFirstSync<{ user_version: number }>("PRAGMA user_version")
   if ((versionRow?.user_version ?? 0) < SCHEMA_VERSION) {
     db.withTransactionSync(() => {
@@ -338,7 +340,7 @@ const nativeCatalogDb: CatalogDb = {
       ])
     })
     try {
-      db.execSync("PRAGMA wal_checkpoint(TRUNCATE);")
+      db.execSync("PRAGMA wal_checkpoint(TRUNCATE); PRAGMA shrink_memory;")
     } catch {}
   },
 
@@ -387,7 +389,7 @@ const nativeCatalogDb: CatalogDb = {
       db.runSync("DELETE FROM prices_staging WHERE game = ?", [game])
     })
     try {
-      db.execSync("PRAGMA wal_checkpoint(TRUNCATE);")
+      db.execSync("PRAGMA wal_checkpoint(TRUNCATE); PRAGMA shrink_memory;")
     } catch {}
   },
 
@@ -572,7 +574,7 @@ const nativeCatalogDb: CatalogDb = {
       ])
     })
     try {
-      db.execSync("PRAGMA wal_checkpoint(TRUNCATE);")
+      db.execSync("PRAGMA wal_checkpoint(TRUNCATE); PRAGMA shrink_memory;")
     } catch {}
   },
 

@@ -239,6 +239,8 @@ async function fetchStaleCatalog(
       )
       if (response.status === "ok") {
         const pack = decodeMtgPrintingsPack(response.data)
+        const version = pack.version
+        const splitCardIds = pack.splitCardIds
         const rows: CatalogPrinting[] = pack.printings.map((item) => ({
           game,
           printingId: item.printingId,
@@ -255,9 +257,11 @@ async function fetchStaleCatalog(
           smallImageUrl: item.smallImageUrl,
           artist: item.artist,
         }))
+        pack.printings.length = 0
         if (rows.length === 0) throw new Error("Catalog printings pack is empty")
-        await catalogDb.replacePrintingsAsync(game, rows, pack.version)
-        catalogDb.setMeta(metaKey(game, META_SPLIT_CARD_IDS), JSON.stringify(pack.splitCardIds))
+        await catalogDb.replacePrintingsAsync(game, rows, version)
+        rows.length = 0
+        catalogDb.setMeta(metaKey(game, META_SPLIT_CARD_IDS), JSON.stringify(splitCardIds))
         if (response.etag) catalogDb.setMeta(metaKey(game, META_PRINTINGS_ETAG), response.etag)
         printingsUpdated = true
         updateCatalogSnapshot(game, { version: catalogVersion(game) + 1 })
@@ -282,8 +286,12 @@ async function fetchStaleCatalog(
     )
     if (response.status === "ok") {
       const pack = decodeMtgPricesPack(response.data)
-      const updatedAt = new Date(pack.asOf).toISOString()
+      const asOf = pack.asOf
+      const ckOutOfStock = pack.ckOutOfStock
+      const ckNames = pack.ckNames
+      const updatedAt = new Date(asOf).toISOString()
       const rows: CatalogPrice[] = []
+      let hasManaPool = false
       for (const entry of pack.prices) {
         if (entry.usdCents !== undefined) {
           rows.push({
@@ -374,6 +382,7 @@ async function fetchStaleCatalog(
         ] as const) {
           if (retailCents === undefined) continue
           hasManaPoolLpPlus = true
+          hasManaPool = true
           rows.push({
             game,
             printingId: entry.printingId,
@@ -386,6 +395,7 @@ async function fetchStaleCatalog(
           })
         }
         if (!hasManaPoolLpPlus && entry.mpBelowLpCents !== undefined) {
+          hasManaPool = true
           rows.push({
             game,
             printingId: entry.printingId,
@@ -398,17 +408,14 @@ async function fetchStaleCatalog(
           })
         }
       }
+      pack.prices.length = 0
       if (rows.length === 0) throw new Error("Catalog prices pack is empty")
       await catalogDb.replacePricesAsync(game, rows)
-      catalogDb.setMeta(metaKey(game, META_CK_OUT_OF_STOCK), JSON.stringify(pack.ckOutOfStock))
-      catalogDb.setMeta(metaKey(game, META_CK_NAMES), JSON.stringify(pack.ckNames))
-      catalogDb.setMeta(
-        metaKey(game, META_MANA_POOL_PRICED),
-        rows.some((row) => row.source === "manapool" || row.source === "manapool_below_lp")
-          ? "1"
-          : "0",
-      )
-      catalogDb.setMeta(metaKey(game, META_PRICES_AS_OF), String(pack.asOf))
+      rows.length = 0
+      catalogDb.setMeta(metaKey(game, META_CK_OUT_OF_STOCK), JSON.stringify(ckOutOfStock))
+      catalogDb.setMeta(metaKey(game, META_CK_NAMES), JSON.stringify(ckNames))
+      catalogDb.setMeta(metaKey(game, META_MANA_POOL_PRICED), hasManaPool ? "1" : "0")
+      catalogDb.setMeta(metaKey(game, META_PRICES_AS_OF), String(asOf))
       if (response.etag) catalogDb.setMeta(metaKey(game, META_PRICES_ETAG), response.etag)
       pricesUpdated = true
       updateCatalogSnapshot(game, { version: catalogVersion(game) + 1 })
