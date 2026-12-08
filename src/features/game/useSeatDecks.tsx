@@ -65,7 +65,7 @@ export function useSeatDecks({
   // why: the board outlives a sign-in change, so a list stays tied to the account it came from.
   const [loaded, setLoaded] = useState<OwnedDecks>()
   const accountDecks = loaded?.ownerId === ownerId ? loaded?.decks : undefined
-  const guestDecks = useGuestDecks()
+  const guestDecks = useGuestDecks(seat !== undefined && Boolean(ownerId))
   const [viewingAll, setViewingAll] = useState(false)
   const picking = useRef<symbol>(undefined)
   // why: a pick still saving when the account changes would attach under the old owner.

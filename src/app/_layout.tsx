@@ -1,6 +1,6 @@
 import "react-native-url-polyfill/auto"
 
-import { useEffect, useMemo } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { LogBox, Platform, type ViewStyle } from "react-native"
 import { AppMetrics, ObserveRoot } from "expo-observe"
 import {
@@ -67,6 +67,7 @@ export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
 
 function Root() {
   const ready = useLaunchReadiness()
+  const [postInteractive, setPostInteractive] = useState(false)
   const navigationRef = useNavigationContainerRef()
 
   useEffect(() => {
@@ -76,6 +77,7 @@ function Root() {
   useEffect(() => {
     if (!ready) return
     AppMetrics.markInteractive()
+    setPostInteractive(true)
     initAnalytics()
     logLaunchTimes()
     logRuntimeIdentity()
@@ -93,13 +95,14 @@ function Root() {
       <ThemeProvider>
         <CloudProviders>
           <SafeAreaProvider initialMetrics={initialWindowMetrics}>
-            <KeyboardProvider>
+            {/* why: preloading the iOS keyboard at boot blocks the main thread 3-4s on launch (SCRYVE-3A) while the initial board has no text inputs. */}
+            <KeyboardProvider preload={false}>
               <AccountDeletionSessionGuard />
               <AccountLegalAcceptance />
-              <PushDeviceSync />
+              {postInteractive ? <PushDeviceSync /> : null}
               <LocalGameClaimPrompt />
               <AppStack />
-              <UpdateReadyToastWithForegroundChecks />
+              {postInteractive ? <UpdateReadyToastWithForegroundChecks /> : null}
               <RestartCurtain />
               {frameProbeEnabled && <FrameProbe />}
             </KeyboardProvider>

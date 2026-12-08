@@ -105,7 +105,10 @@ export function ConfiguredAuth({
     ? scopedOwnerId(resolvedUserId, convexUrl)
     : LOCAL_COLLECTION_SCOPE
   const accountConfirmed = isLoaded && (!isSignedIn || Boolean(user?.id))
-  const [syncedScope, setSyncedScope] = useState<{ scope: string; generation: number }>()
+  const [syncedScope, setSyncedScope] = useState<{ scope: string; generation: number }>(() => {
+    setCollectionScope(collectionScope)
+    return { scope: collectionScope, generation: accountGeneration }
+  })
   useLayoutEffect(() => {
     setCollectionScope(collectionScope)
     // why: a hint only selects the scope to display, and unattributed legacy rows must not join any account without an explicit claim, so they always land in the signed-out collection.
@@ -163,9 +166,9 @@ export function ConfiguredAuth({
 
   return (
     <ConvexProviderWithAuth client={client} useAuth={convexUseAuth}>
-      <DeckSyncSession ownerId={isLoaded && isSignedIn ? user?.id : undefined} />
-      <LocalGamePublishSession ownerId={isLoaded && isSignedIn ? user?.id : undefined} />
-      <ManualMatchSyncSession ownerId={isLoaded && isSignedIn ? user?.id : undefined} />
+      {isLoaded && isSignedIn ? <DeckSyncSession ownerId={user?.id} /> : null}
+      {isLoaded && isSignedIn ? <LocalGamePublishSession ownerId={user?.id} /> : null}
+      {isLoaded && isSignedIn ? <ManualMatchSyncSession ownerId={user?.id} /> : null}
       <ConvexAuthReconnect onReconnect={retryConvexAuth} />
       {/* why: the hinted user counts as the account, so Clerk confirming that user at launch does not remount the app. */}
       <RevenueCatProvider

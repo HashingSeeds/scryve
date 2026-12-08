@@ -356,15 +356,22 @@ function readStored(): GuestDeck[] {
   return store.decks
 }
 
-let snapshot = readStored()
+const EMPTY_GUEST_DECKS: GuestDeck[] = []
+// why: opening scryve-cards.db synchronously at module load stalls Android cold start before the first board frame renders.
+let snapshot: GuestDeck[] | undefined
 const listeners = new Set<() => void>()
+
+function currentSnapshot() {
+  if (snapshot === undefined) snapshot = readStored()
+  return snapshot
+}
 
 function notify() {
   listeners.forEach((listener) => listener())
 }
 
 function writableDecks() {
-  const decks = Platform.OS === "web" ? readStored() : snapshot
+  const decks = Platform.OS === "web" ? readStored() : currentSnapshot()
   if (loadError) throw loadError
   return decks
 }
@@ -433,7 +440,7 @@ export function loadGuestDecks() {
 }
 
 export function loadGuestDeck(localId: string) {
-  return snapshot.find((deck) => deck.localId === localId)
+  return currentSnapshot().find((deck) => deck.localId === localId)
 }
 
 export function saveGuestDeck(
@@ -689,11 +696,15 @@ export function subscribeGuestDecks(listener: () => void) {
   return () => listeners.delete(listener)
 }
 
-export function useGuestDecks() {
+function noopSubscribe() {
+  return () => {}
+}
+
+export function useGuestDecks(enabled = true) {
   return useSyncExternalStore(
-    subscribeGuestDecks,
-    () => snapshot,
-    () => snapshot,
+    enabled ? subscribeGuestDecks : noopSubscribe,
+    () => (enabled ? currentSnapshot() : EMPTY_GUEST_DECKS),
+    () => (enabled ? currentSnapshot() : EMPTY_GUEST_DECKS),
   )
 }
 

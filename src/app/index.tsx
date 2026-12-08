@@ -96,7 +96,8 @@ export default function Index() {
   const [freshGame, setFreshGame] = useState(() => createFreshGame(prepared, settings))
   const [resumingNearbyGame] = useState(() => lanPlayAvailable() && Boolean(savedHostedGame()))
   const [checkedAt, setCheckedAt] = useState(Date.now)
-  const readRevision = useRef<string>(undefined)
+  const readRevision = useRef<string>(`${prepared}:${localGameRepository.boardRevision()}`)
+  const hasMountedFocus = useRef(false)
   const reload = useCallback(
     ({ returning }: { returning: boolean }) => {
       // why: a game goes stale with time, not storage, so a day in the background must still raise the old-game prompt.
@@ -121,6 +122,10 @@ export default function Index() {
   const [boardReturns, setBoardReturns] = useState(0)
   useFocusEffect(
     useCallback(() => {
+      if (!hasMountedFocus.current) {
+        hasMountedFocus.current = true
+        return
+      }
       setBoardReturns((count) => count + 1)
       reload({ returning: true })
     }, [reload]),
