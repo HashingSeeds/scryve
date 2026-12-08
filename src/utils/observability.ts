@@ -29,7 +29,7 @@ export function initObservability() {
     sendDefaultPii: false,
     enableLogs: false,
     replaysSessionSampleRate: 0,
-    replaysOnErrorSampleRate: Platform.OS === "ios" ? 0 : 1,
+    replaysOnErrorSampleRate: Platform.OS === "web" ? 1 : 0,
     tracesSampler:
       Platform.OS === "web"
         ? undefined
@@ -46,13 +46,7 @@ export function initObservability() {
               blockAllMedia: true,
             }),
           ]
-        : [
-            Sentry.mobileReplayIntegration({
-              maskAllText: true,
-              maskAllImages: true,
-              maskAllVectors: true,
-            }),
-          ]),
+        : []),
       // why: request spans would upload request URLs and add trace headers to third-party calls.
       Sentry.reactNativeTracingIntegration({ traceFetch: false, traceXHR: false }),
       navigationTracing,

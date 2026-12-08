@@ -10,7 +10,8 @@ export const LAUNCH_DEADLINE_MS = 8000
 export const LAUNCH_FALLBACK_REVEAL_MS = 700
 
 export function useLaunchReadiness() {
-  const [fontsLoaded, fontError] = useFonts(fontsToLoad)
+  // why: Rubik is embedded natively and CardSymbols is only used on card/deck screens, so load runtime fonts in the background without blocking first board paint.
+  const [, fontError] = useFonts(fontsToLoad)
   const [launchDeadlineReached, setLaunchDeadlineReached] = useState(false)
   const [fallbackRevealReached, setFallbackRevealReached] = useState(false)
   const [languageReady, setLanguageReady] = useState(() => i18n.isInitialized)
@@ -21,15 +22,16 @@ export function useLaunchReadiness() {
   }, [])
 
   useEffect(() => {
+    if (languageReady) return
     const revealTimer = setTimeout(() => setFallbackRevealReached(true), LAUNCH_FALLBACK_REVEAL_MS)
     const deadlineTimer = setTimeout(() => setLaunchDeadlineReached(true), LAUNCH_DEADLINE_MS)
     return () => {
       clearTimeout(revealTimer)
       clearTimeout(deadlineTimer)
     }
-  }, [])
+  }, [languageReady])
 
-  const ready = ((fontsLoaded || !!fontError) && languageReady) || launchDeadlineReached
+  const ready = languageReady || launchDeadlineReached
 
   useEffect(() => {
     if (fontError) reportCrash(fontError)
