@@ -6,15 +6,18 @@ const test = require("node:test")
 
 const {
   buildDevClientDeepLink,
+  buildOpenUrl,
   findMetroStateForWorktree,
   findShellShadows,
   findTailscaleServeUrl,
   loadWorktreeEnv,
+  parseManifestLaunchOrigin,
   parseRuntimeIdentityFromLog,
   revenueCatKeyKinds,
   validateHandoff,
 } = require("./dev-handoff.cjs")
 const { processInfo } = require("./dev-preflight.cjs")
+const { createMetroOpenMiddleware, resolveRequestOrigin } = require("./metro-open-middleware.cjs")
 
 test("parseRuntimeIdentityFromLog returns the last scryve-identity payload", () => {
   const log = [
@@ -238,4 +241,156 @@ test("findMetroStateForWorktree rejects stale records whose process identity doe
   )
   assert.equal(findMetroStateForWorktree(wt, stateDir)?.port, 8086)
   fs.rmSync(dir, { recursive: true, force: true })
+})
+
+test("parseManifestLaunchOrigin and validateHandoff reject port-mismatched Expo manifest launchAsset URLs", () => {
+  const mismatch = parseManifestLaunchOrigin(
+    JSON.stringify({
+      launchAsset: {
+        url: "https://macbook.potoroo-tet.ts.net:8081/node_modules/expo-router/entry.bundle",
+      },
+    }),
+    "https://macbook.potoroo-tet.ts.net:8445",
+  )
+  assert.equal(mismatch.ok, true)
+  assert.equal(mismatch.originMatches, false)
+
+  const match = parseManifestLaunchOrigin(
+    JSON.stringify({
+      launchAsset: {
+        url: "https://macbook.potoroo-tet.ts.net:8081/node_modules/expo-router/entry.bundle",
+      },
+    }),
+    "https://macbook.potoroo-tet.ts.net:8081",
+  )
+  assert.equal(match.ok, true)
+  assert.equal(match.originMatches, true)
+
+  const badJson = parseManifestLaunchOrigin("not-json", "https://macbook.potoroo-tet.ts.net:8081")
+  assert.equal(badJson.ok, false)
+
+  const failed = validateHandoff({
+    git: { sha: "aaaaaaa1111", branch: "feat/x", dirty: false, pushed: true },
+    variant: "development",
+    requirePushed: false,
+    fileEnv: { EXPO_PUBLIC_CONVEX_URL: "https://dev.convex.cloud" },
+    convexReachable: true,
+    metro: { port: 8081, running: true, ownerMatches: true },
+    tailscaleServe: {
+      url: "https://macbook.potoroo-tet.ts.net:8445",
+      reachable: true,
+      manifest: mismatch,
+      openReachable: false,
+    },
+  })
+  assert.equal(failed.ok, false)
+  assert.ok(failed.errors.some((e) => e.includes("--https=8081")))
+  assert.ok(failed.warnings.some((w) => w.includes("/open")))
+
+  const passed = validateHandoff({
+    git: { sha: "aaaaaaa1111", branch: "feat/x", dirty: false, pushed: true },
+    variant: "preview",
+    requirePushed: false,
+    fileEnv: {
+      EXPO_PUBLIC_CONVEX_URL: "https://preview.convex.cloud",
+      EXPO_PUBLIC_REVENUECAT_IOS_API_KEY: "appl_123",
+    },
+    convexReachable: true,
+    metro: { port: 8081, running: true, ownerMatches: true },
+    tailscaleServe: {
+      url: "https://macbook.potoroo-tet.ts.net:8081",
+      reachable: true,
+      manifest: match,
+      openReachable: true,
+    },
+  })
+  assert.equal(passed.ok, true)
+  assert.equal(
+    passed.summary.openUrl,
+    buildOpenUrl({ scheme: "scryve-preview", metroUrl: "https://macbook.potoroo-tet.ts.net:8081" }),
+  )
+})
+
+test("createMetroOpenMiddleware serves /open redirect HTML, allowlists schemes, rejects invalid hosts, and passes through other routes", () => {
+  assert.equal(
+    resolveRequestOrigin({
+      headers: { "x-forwarded-proto": "https", "host": "macbook.potoroo-tet.ts.net:8081" },
+    }),
+    "https://macbook.potoroo-tet.ts.net:8081",
+  )
+  assert.equal(resolveRequestOrigin({ headers: { host: "evil.com/path" } }), null)
+  assert.equal(resolveRequestOrigin({ headers: { host: "user@evil.com" } }), null)
+
+  let passedThrough = false
+  const handler = createMetroOpenMiddleware({ defaultScheme: "scryve-dev" })(() => {
+    passedThrough = true
+  })
+
+  const run = (req) => {
+    let status = 0
+    let headers = {}
+    let body = ""
+    handler(
+      req,
+      {
+        writeHead: (s, h) => {
+          status = s
+          headers = h
+        },
+        end: (chunk = "") => {
+          body += chunk
+        },
+      },
+      () => {},
+    )
+    return { status, headers, body }
+  }
+
+  const ok = run({
+    method: "GET",
+    url: "/open",
+    headers: { "x-forwarded-proto": "https", "host": "macbook.potoroo-tet.ts.net:8081" },
+  })
+  assert.equal(ok.status, 200)
+  assert.match(ok.headers["content-type"], /text\/html/)
+  assert.ok(
+    ok.body.includes(
+      "scryve-dev://expo-development-client/?url=https%3A%2F%2Fmacbook.potoroo-tet.ts.net%3A8081",
+    ),
+  )
+
+  const preview = run({
+    method: "GET",
+    url: "/open?scheme=scryve-preview",
+    headers: { "x-forwarded-proto": "https", "host": "macbook.potoroo-tet.ts.net:8081" },
+  })
+  assert.equal(preview.status, 200)
+  assert.ok(preview.body.includes("scryve-preview://expo-development-client/?url="))
+
+  const rejectedScheme = run({
+    method: "GET",
+    url: "/open?scheme=javascript",
+    headers: { "x-forwarded-proto": "https", "host": "macbook.potoroo-tet.ts.net:8081" },
+  })
+  assert.equal(rejectedScheme.status, 200)
+  assert.ok(rejectedScheme.body.includes("scryve-dev://expo-development-client/?url="))
+  assert.ok(!rejectedScheme.body.includes("javascript:"))
+
+  const head = run({
+    method: "HEAD",
+    url: "/open/",
+    headers: { "x-forwarded-proto": "https", "host": "macbook.potoroo-tet.ts.net:8081" },
+  })
+  assert.equal(head.status, 200)
+  assert.equal(head.body, "")
+
+  const badHost = run({
+    method: "GET",
+    url: "/open",
+    headers: { host: "bad host" },
+  })
+  assert.equal(badHost.status, 400)
+
+  run({ method: "GET", url: "/status", headers: { host: "localhost:8081" } })
+  assert.equal(passedThrough, true)
 })
