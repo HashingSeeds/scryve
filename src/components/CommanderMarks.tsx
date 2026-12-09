@@ -119,6 +119,7 @@ export function CommanderMarks({
     ((!!who && !who.idle && !who.singleCommander) || throwing) && (partners || names.length === 2)
   const slots: readonly CommanderSlot[] = split ? [undefined, PARTNER_COMMANDER] : [undefined]
   const ringDiameter = wakeRingDiameter(art)
+  const labelOffset = wakeRingOverhang(art).x + LABEL_GAP
   // why: both partners wake at once. Their grown rings need room past the marks and between them, but the pair gives the gap back, down to the marks' own, when the row is too short for both.
   const pairRoom: ViewStyle = {
     paddingHorizontal: split ? Math.max(0, (ringDiameter - art.width) / 2) : 0,
@@ -152,6 +153,7 @@ export function CommanderMarks({
               selected={!!who?.chosen && who.chosen.commander === commander}
               label={name}
               labelSide={index === 0 && split ? "start" : "end"}
+              labelOffset={labelOffset}
               accessibilityLabel={translate("board:commander.assignFrom", {
                 identity: name ?? playerName,
               })}
@@ -188,6 +190,7 @@ export function WakingMark({
   selected,
   label,
   labelSide = "end",
+  labelOffset = LABEL_GAP * 2,
   accessibilityLabel,
   ink,
   anchorKey,
@@ -199,10 +202,11 @@ export function WakingMark({
   asking: boolean
   /** why: the timer window of the state this mark is in; only drawn while the mark is `asking`, and it stays full under reduced motion. */
   ring?: AwakeWindow
-  ringSize?: number
+  ringSize: number
   selected: boolean
   label?: string
   labelSide?: "start" | "end"
+  labelOffset?: number
   accessibilityLabel: string
   ink: string
   /** why: the `flingKey` this mark throws its inset sword from. */
@@ -329,7 +333,9 @@ export function WakingMark({
           maxFontSizeMultiplier={1.3}
           style={[
             $label,
-            labelSide === "start" ? $labelStart : $labelEnd,
+            labelSide === "start"
+              ? [$labelStart, { marginRight: labelOffset }]
+              : [$labelEnd, { marginLeft: labelOffset }],
             // why: a set width, since an absolute label is otherwise squeezed to the mark's own width and cut to a letter.
             { color: ink, width: LABEL_MAX },
           ]}
@@ -353,22 +359,19 @@ function DrainRing({
   color: string
   progress: SharedValue<number>
   opacity: SharedValue<number>
-  size?: number
+  size: number
 }) {
   const arc = useAnimatedProps(() => ({ strokeDashoffset: RING_LENGTH * (1 - progress.value) }))
   const fadeStyle = useAnimatedStyle(() => ({ opacity: opacity.value }))
-  const boxStyle: ViewStyle =
-    size !== undefined
-      ? {
-          position: "absolute",
-          left: "50%",
-          top: "50%",
-          width: size,
-          height: size,
-          marginLeft: -size / 2,
-          marginTop: -size / 2,
-        }
-      : $ring
+  const boxStyle: ViewStyle = {
+    position: "absolute",
+    left: "50%",
+    top: "50%",
+    width: size,
+    height: size,
+    marginLeft: -size / 2,
+    marginTop: -size / 2,
+  }
   return (
     <Animated.View testID={testID} pointerEvents="none" style={[boxStyle, fadeStyle]}>
       <Svg width="100%" height="100%" viewBox="0 0 100 100">
@@ -400,13 +403,6 @@ function DrainRing({
 
 const $row: ViewStyle = { flexDirection: "row", justifyContent: "center", alignItems: "center" }
 const $mark: ViewStyle = { alignItems: "center", justifyContent: "center" }
-const $ring: ViewStyle = {
-  position: "absolute",
-  top: "-50%",
-  bottom: "-50%",
-  left: "-50%",
-  right: "-50%",
-}
 const $label: TextStyle = { position: "absolute" }
-const $labelStart: TextStyle = { right: "100%", marginRight: LABEL_GAP * 2, textAlign: "right" }
-const $labelEnd: TextStyle = { left: "100%", marginLeft: LABEL_GAP * 2, textAlign: "left" }
+const $labelStart: TextStyle = { right: "100%", textAlign: "right" }
+const $labelEnd: TextStyle = { left: "100%", textAlign: "left" }
