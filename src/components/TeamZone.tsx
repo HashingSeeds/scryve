@@ -81,23 +81,23 @@ export function TeamCorners({
   const { gap } = seatIdentityMetrics(compact)
   const run = Math.abs(rotation) === 90 ? cardSize.height : cardSize.width
   // why: a head's mark grows a ring while it asks, and the ring must stay inside the card.
-  const room = (head: TeamHead) =>
-    head.commander
-      ? Math.max(
-          gap,
-          wakeRingOverhang(seatMarkArt(head.shape ?? shapeForSeat(head.seatNumber), compact)),
-        )
-      : gap
+  const room = (head: TeamHead) => {
+    if (!head.commander) return { x: gap, y: gap }
+    const overhang = wakeRingOverhang(
+      seatMarkArt(head.shape ?? shapeForSeat(head.seatNumber), compact),
+    )
+    return { x: Math.max(gap, overhang.x), y: Math.max(gap, overhang.y) }
+  }
   const reach = [room(heads[0]), room(heads[1])] as const
   const nameTop = SIDES.map((side, index) =>
-    cornerOffset(reach[index], edges.top, edges[side], contentInsets, screenEdges),
+    cornerOffset(reach[index].y, edges.top, edges[side], contentInsets, screenEdges),
   )
   const inset = (side: Side, end: "top" | "bottom", depth: number, spacing: number = gap) =>
     Math.max(
       cornerOffset(spacing, edges[side], edges[end], contentInsets, screenEdges),
       menuCornerStep(pentagon, menuCorner, edges[end], edges[side], depth),
     )
-  const nameAlong = SIDES.map((side, index) => inset(side, "top", nameTop[index], reach[index]))
+  const nameAlong = SIDES.map((side, index) => inset(side, "top", nameTop[index], reach[index].x))
   // why: a pentagon centered on the top edge stops each name short of the middle by its drawn reach at the name's depth.
   const nameEnd = SIDES.map((side, index) =>
     menuEdgeCenter === edges.top
@@ -174,6 +174,7 @@ function TeamName({
 }) {
   const identity = seatIdentityLabel(head.seatNumber, head.name)
   const who = head.commander?.who
+  const art = seatMarkArt(head.shape ?? shapeForSeat(head.seatNumber), compact)
   const seatIdentity = (
     <SeatIdentity
       seatNumber={head.seatNumber}
@@ -193,6 +194,7 @@ function TeamName({
                 tappable={!!who}
                 asking={isAwake(who)}
                 ring={who?.window}
+                ringSize={art.height * 2}
                 selected={!!who?.chosen}
                 accessibilityLabel={translate("board:commander.assignFrom", { identity })}
                 ink={accessibleForeground(head.color)}

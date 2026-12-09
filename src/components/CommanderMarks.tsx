@@ -1,10 +1,11 @@
-import { Fragment, useEffect, useMemo, type ReactNode } from "react"
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import type { StyleProp, TextStyle, ViewStyle } from "react-native"
 import { View } from "react-native"
 import Animated, {
   cancelAnimation,
   Easing,
   ReduceMotion,
+  runOnJS,
   runOnUI,
   useAnimatedProps,
   useAnimatedStyle,
@@ -59,21 +60,29 @@ export function isAwake(who: LifeCardWho | undefined, commander?: CommanderSlot)
   return isAsking(who) || (!!who?.chosen?.armed && who.chosen.commander === commander)
 }
 
-const WAKE_SCALE = 1.3
+const WAKE_SCALE = 1.15
 const WAKE_MS = 180
 const LABEL_GAP = 6
 const LABEL_MAX = 110
 
-// why: the ring is sized from the mark's box (about 2× the box, centered on it) so its arc clears the mark's corners instead of sitting on its ink.
+// why: the ring is sized from the mark's height (2× height, centered on the mark's trimmed box) so every shape gets the same circular ring that clears its corners instead of squishing on narrow marks.
 const RING_RADIUS = 40
 const RING_STROKE = 4
 const RING_LENGTH = 2 * Math.PI * RING_RADIUS
 const RING_REACH = (WAKE_SCALE * 4 * (RING_RADIUS + RING_STROKE / 2)) / 100
 const RING_CLEARANCE = 1
 
-/** why: a head hugging a card edge or corner needs this much room past its mark's box, or its grown ring is cut off by the card. */
+export function wakeRingDiameter(art: { height: number }) {
+  return RING_REACH * art.height
+}
+
+/** why: how far a mark's grown ring reaches past its resting box on each axis, so card edges, corners, and the life total stay clear of it. */
 export function wakeRingOverhang(art: { width: number; height: number }) {
-  return ((RING_REACH - 1) / 2) * Math.min(art.width, art.height) + RING_CLEARANCE
+  const diameter = wakeRingDiameter(art)
+  return {
+    x: Math.max(0, (diameter - art.width) / 2) + RING_CLEARANCE,
+    y: Math.max(0, (diameter - art.height) / 2) + RING_CLEARANCE,
+  }
 }
 
 /** why: a commander seat's mark sits above its life. After another seat's −, it wakes so a tap says this seat's commander dealt it. A seat with partners, from its deck or turned on in its seat sheet, splits into two marks, named from the deck when it has them. */
@@ -109,7 +118,8 @@ export function CommanderMarks({
   const split =
     ((!!who && !who.idle && !who.singleCommander) || throwing) && (partners || names.length === 2)
   const slots: readonly CommanderSlot[] = split ? [undefined, PARTNER_COMMANDER] : [undefined]
-  const ringDiameter = RING_REACH * Math.min(art.width, art.height)
+  const ringDiameter = wakeRingDiameter(art)
+  const labelOffset = wakeRingOverhang(art).x + LABEL_GAP
   // why: both partners wake at once. Their grown rings need room past the marks and between them, but the pair gives the gap back, down to the marks' own, when the row is too short for both.
   const pairRoom: ViewStyle = {
     paddingHorizontal: split ? Math.max(0, (ringDiameter - art.width) / 2) : 0,
@@ -139,9 +149,11 @@ export function CommanderMarks({
               tappable={!!who}
               asking={isAwake(who, commander)}
               ring={who?.window}
+              ringSize={art.height * 2}
               selected={!!who?.chosen && who.chosen.commander === commander}
               label={name}
               labelSide={index === 0 && split ? "start" : "end"}
+              labelOffset={labelOffset}
               accessibilityLabel={translate("board:commander.assignFrom", {
                 identity: name ?? playerName,
               })}
@@ -174,9 +186,11 @@ export function WakingMark({
   tappable,
   asking,
   ring,
+  ringSize,
   selected,
   label,
   labelSide = "end",
+  labelOffset = LABEL_GAP * 2,
   accessibilityLabel,
   ink,
   anchorKey,
@@ -188,9 +202,11 @@ export function WakingMark({
   asking: boolean
   /** why: the timer window of the state this mark is in; only drawn while the mark is `asking`, and it stays full under reduced motion. */
   ring?: AwakeWindow
+  ringSize: number
   selected: boolean
   label?: string
   labelSide?: "start" | "end"
+  labelOffset?: number
   accessibilityLabel: string
   ink: string
   /** why: the `flingKey` this mark throws its inset sword from. */
@@ -203,9 +219,18 @@ export function WakingMark({
   const { turn, swordStyle } = useThrow(anchorKey)
   const scale = useSharedValue(1)
   const drain = useSharedValue(1)
+  const ringOpacity = useSharedValue(0)
   const draining = reducedMotion === false
   // why: only an awake mark drains; the ring belongs to the state its mark is awake for.
   const drainWindow = asking ? ring : undefined
+  const [ringShown, setRingShown] = useState(false)
+  const activeRing = useRef(false)
+  activeRing.current = !!drainWindow
+  if (drainWindow && !ringShown) setRingShown(true)
+  if (!drainWindow && ringShown && !draining) setRingShown(false)
+  const hideRing = useCallback(() => {
+    if (!activeRing.current) setRingShown(false)
+  }, [])
   useEffect(() => {
     // why: the mark that was tapped throws its sword while still grown, so every mark shrinks back as the sword lets go, easing down with the swing's settle.
     scale.value = asking
@@ -216,13 +241,36 @@ export function WakingMark({
         )
   }, [asking, scale])
   useEffect(() => {
+    if (!ringShown) return
     const awake = draining ? drainWindow : undefined
     // why: the time left is read and the tween starts in one UI-thread worklet, so the ring ends with the timer even when the JS-to-UI handoff is late.
     runOnUI(() => {
       "worklet"
       cancelAnimation(drain)
-      drain.value = 1
-      if (!awake) return
+      cancelAnimation(ringOpacity)
+      if (!drainWindow) {
+        if (draining) {
+          // why: freeze the arc where it was while dissolving out, so choosing a defender or cancelling neither snaps away nor flashes full.
+          ringOpacity.value = withTiming(
+            0,
+            { duration: WAKE_MS, reduceMotion: ReduceMotion.Never },
+            (finished) => {
+              if (finished) runOnJS(hideRing)()
+            },
+          )
+        } else {
+          ringOpacity.value = 0
+          drain.value = 1
+        }
+        return
+      }
+      ringOpacity.value = draining
+        ? withTiming(1, { duration: WAKE_MS, reduceMotion: ReduceMotion.Never })
+        : 1
+      if (!awake) {
+        drain.value = 1
+        return
+      }
       const left = Math.max(0, awake.startedAt + awake.ms - Date.now())
       drain.value = left / awake.ms
       // why: ReduceMotion.Never, so the live check above decides whether to tween, not Reanimated's startup setting.
@@ -232,7 +280,7 @@ export function WakingMark({
         reduceMotion: ReduceMotion.Never,
       })
     })()
-  }, [drainWindow, draining, drain])
+  }, [drainWindow, draining, drain, ringOpacity, ringShown, hideRing])
   const markStyle = useAnimatedStyle(() => ({
     transform: [{ scale: scale.value }, { rotate: `${turn.value}deg` }],
   }))
@@ -264,7 +312,15 @@ export function WakingMark({
         style={markStyle}
       >
         <InsetSwordContext.Provider value={sword}>{children}</InsetSwordContext.Provider>
-        {drainWindow ? <DrainRing testID={`${testID}-ring`} color={ink} progress={drain} /> : null}
+        {ringShown ? (
+          <DrainRing
+            testID={`${testID}-ring`}
+            color={ink}
+            progress={drain}
+            opacity={ringOpacity}
+            size={ringSize}
+          />
+        ) : null}
       </Animated.View>
       {label && asking ? (
         <Text
@@ -277,7 +333,9 @@ export function WakingMark({
           maxFontSizeMultiplier={1.3}
           style={[
             $label,
-            labelSide === "start" ? $labelStart : $labelEnd,
+            labelSide === "start"
+              ? [$labelStart, { marginRight: labelOffset }]
+              : [$labelEnd, { marginLeft: labelOffset }],
             // why: a set width, since an absolute label is otherwise squeezed to the mark's own width and cut to a letter.
             { color: ink, width: LABEL_MAX },
           ]}
@@ -294,14 +352,28 @@ function DrainRing({
   testID,
   color,
   progress,
+  opacity,
+  size,
 }: {
   testID: string
   color: string
   progress: SharedValue<number>
+  opacity: SharedValue<number>
+  size: number
 }) {
   const arc = useAnimatedProps(() => ({ strokeDashoffset: RING_LENGTH * (1 - progress.value) }))
+  const fadeStyle = useAnimatedStyle(() => ({ opacity: opacity.value }))
+  const boxStyle: ViewStyle = {
+    position: "absolute",
+    left: "50%",
+    top: "50%",
+    width: size,
+    height: size,
+    marginLeft: -size / 2,
+    marginTop: -size / 2,
+  }
   return (
-    <View testID={testID} pointerEvents="none" style={$ring}>
+    <Animated.View testID={testID} pointerEvents="none" style={[boxStyle, fadeStyle]}>
       <Svg width="100%" height="100%" viewBox="0 0 100 100">
         <Circle
           cx={50}
@@ -325,19 +397,12 @@ function DrainRing({
           animatedProps={arc}
         />
       </Svg>
-    </View>
+    </Animated.View>
   )
 }
 
 const $row: ViewStyle = { flexDirection: "row", justifyContent: "center", alignItems: "center" }
 const $mark: ViewStyle = { alignItems: "center", justifyContent: "center" }
-const $ring: ViewStyle = {
-  position: "absolute",
-  top: "-50%",
-  bottom: "-50%",
-  left: "-50%",
-  right: "-50%",
-}
 const $label: TextStyle = { position: "absolute" }
-const $labelStart: TextStyle = { right: "100%", marginRight: LABEL_GAP * 2, textAlign: "right" }
-const $labelEnd: TextStyle = { left: "100%", marginLeft: LABEL_GAP * 2, textAlign: "left" }
+const $labelStart: TextStyle = { right: "100%", textAlign: "right" }
+const $labelEnd: TextStyle = { left: "100%", textAlign: "left" }
