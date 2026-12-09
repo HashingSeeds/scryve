@@ -1168,4 +1168,269 @@ describe("Browse list", () => {
     const stored = await t.run(async (ctx) => await ctx.db.get(id))
     expect(stored?.publishedAt).toBeUndefined()
   })
+
+  it("skips resyncing precon rows when a refreshed catalog has no changes", async () => {
+    jest.useFakeTimers()
+    try {
+      const t = makeConvexTest()
+      const decks = [
+        {
+          fileName: "NecronDynasties_40K",
+          name: "Necron Dynasties",
+          code: "40K",
+          setName: "Warhammer 40,000 Commander",
+          type: "Commander Deck",
+          releaseDate: "2022-10-07",
+        },
+      ]
+      jest.setSystemTime(new Date("2026-10-01T00:00:00Z"))
+      await t.mutation(internal.deckImports.storeCatalog, { decks })
+      await t.finishAllScheduledFunctions(() => jest.runAllTimers())
+
+      const initialCatalog = await t.run(
+        async (ctx) => await ctx.db.query("preconCatalogs").first(),
+      )
+      expect(initialCatalog?.rowsSyncedAt).toBe(Date.parse("2026-10-01T00:00:00Z"))
+
+      const scheduledCount = async () =>
+        await t.run(
+          async (ctx) => (await ctx.db.system.query("_scheduled_functions").collect()).length,
+        )
+      const before = await scheduledCount()
+
+      jest.setSystemTime(new Date("2026-10-02T00:00:00Z"))
+      await t.mutation(internal.deckImports.storeCatalog, {
+        decks: decks.map(({ setName: _omitted, ...withoutSetName }) => withoutSetName),
+      })
+
+      expect(await scheduledCount()).toBe(before)
+      const refreshedCatalog = await t.run(
+        async (ctx) => await ctx.db.query("preconCatalogs").first(),
+      )
+      expect(refreshedCatalog?.fetchedAt).toBe(Date.parse("2026-10-02T00:00:00Z"))
+      expect(refreshedCatalog?.rowsSyncedAt).toBe(Date.parse("2026-10-01T00:00:00Z"))
+      expect(refreshedCatalog?.decks[0]?.setName).toBe("Warhammer 40,000 Commander")
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
+  it("skips precon identity scans once complete and re-enables them after failures or new precons", async () => {
+    jest.useFakeTimers()
+    const failOnce = new Set(["Retry_C16.json"])
+    const files: Record<string, unknown> = {
+      "Retry_C16.json": { commander: [{ name: "Atraxa, Praetors' Voice", colorIdentity: ["W"] }] },
+      "BrandNew_FDC.json": { commander: [{ name: "Ghoulcaller Gisa", colorIdentity: ["B"] }] },
+    }
+    const fetchSpy = jest.spyOn(global, "fetch").mockImplementation(async (input) => {
+      const file = String(input).split("/").pop() ?? ""
+      if (failOnce.delete(file)) return new Response("unavailable", { status: 503 })
+      return new Response(JSON.stringify({ data: files[file] }), { status: 200 })
+    })
+    try {
+      const t = makeConvexTest()
+      const firstDeck = {
+        fileName: "Retry_C16",
+        name: "Retry Commander",
+        type: "Commander Deck",
+        releaseDate: "2016-11-11",
+      }
+      jest.setSystemTime(new Date("2026-10-01T00:00:00Z"))
+      await t.mutation(internal.deckImports.storeCatalog, { decks: [firstDeck] })
+      await t.finishAllScheduledFunctions(() => jest.runAllTimers())
+      jest.useRealTimers()
+
+      await t.action(internal.deckImports.fillPreconIdentity, { cursor: null })
+      const afterFailure = await t.run(async (ctx) => await ctx.db.query("preconCatalogs").first())
+      expect(afterFailure?.identityCompleteAt).toBeUndefined()
+      await expect(t.mutation(internal.deckImports.requestCatalogRefresh, {})).resolves.toEqual({
+        identityPending: true,
+      })
+
+      await t.action(internal.deckImports.fillPreconIdentity, { cursor: null })
+      const afterSuccess = await t.run(async (ctx) => await ctx.db.query("preconCatalogs").first())
+      expect(afterSuccess?.identityCompleteAt).toBeDefined()
+      await expect(t.mutation(internal.deckImports.requestCatalogRefresh, {})).resolves.toEqual({
+        identityPending: false,
+      })
+
+      jest.useFakeTimers()
+      await t.mutation(internal.deckImports.storeCatalog, {
+        decks: [
+          firstDeck,
+          {
+            fileName: "BrandNew_FDC",
+            name: "Brand New Commander",
+            type: "Commander Deck",
+            releaseDate: "2026-10-01",
+          },
+        ],
+      })
+      await t.finishAllScheduledFunctions(() => jest.runAllTimers())
+      jest.useRealTimers()
+      await expect(t.mutation(internal.deckImports.requestCatalogRefresh, {})).resolves.toEqual({
+        identityPending: true,
+      })
+
+      await t.action(internal.deckImports.fillPreconIdentity, { cursor: null })
+      await expect(t.mutation(internal.deckImports.requestCatalogRefresh, {})).resolves.toEqual({
+        identityPending: false,
+      })
+      const listed = await t.query(api.deckCatalogs.list, {
+        game: "mtg",
+        format: "commander",
+        query: "",
+        colors: ["B"],
+      })
+      expect(listed.map((deck) => deck.externalId)).toEqual(["BrandNew_FDC"])
+    } finally {
+      fetchSpy.mockRestore()
+      jest.useRealTimers()
+    }
+  })
+
+  it("keeps identity pending on incomplete payloads, rejects stale completion, and lets daily cron force refresh", async () => {
+    const files: Record<string, unknown> = {
+      "Colorless_CMM.json": {
+        commander: [{ name: "Zhulodok, Void Gorger", colorIdentity: [] }],
+      },
+      "Incomplete_C16.json": { mainBoard: [{ name: "Plains", colorIdentity: ["W"] }] },
+    }
+    const fetchSpy = jest.spyOn(global, "fetch").mockImplementation(async (input) => {
+      const file = String(input).split("/").pop() ?? ""
+      return new Response(JSON.stringify({ data: files[file] }), { status: 200 })
+    })
+    try {
+      const t = makeConvexTest()
+      jest.useFakeTimers()
+      jest.setSystemTime(new Date("2026-10-01T00:00:05Z"))
+      await t.mutation(internal.deckImports.storeCatalog, {
+        decks: [
+          {
+            fileName: "Colorless_CMM",
+            name: "Eldrazi Unbound",
+            type: "Commander Deck",
+            releaseDate: "2023-08-04",
+          },
+          {
+            fileName: "Incomplete_C16",
+            name: "Incomplete Commander",
+            type: "Commander Deck",
+            releaseDate: "2016-11-11",
+          },
+        ],
+      })
+      await t.finishAllScheduledFunctions(() => jest.runAllTimers())
+      jest.useRealTimers()
+
+      await t.action(internal.deckImports.fillPreconIdentity, { cursor: null })
+      const afterIncomplete = await t.run(
+        async (ctx) => await ctx.db.query("preconCatalogs").first(),
+      )
+      expect(afterIncomplete?.identityCompleteAt).toBeUndefined()
+
+      files["Incomplete_C16.json"] = {
+        commander: [{ name: "Breya, Etherium Shaper", colorIdentity: ["W", "U", "B", "R"] }],
+      }
+      await t.mutation(internal.deckImports.markPreconIdentityComplete, {
+        expectedRowsSyncedAt: (afterIncomplete?.rowsSyncedAt ?? 0) - 1,
+      })
+      const afterStaleMark = await t.run(
+        async (ctx) => await ctx.db.query("preconCatalogs").first(),
+      )
+      expect(afterStaleMark?.identityCompleteAt).toBeUndefined()
+
+      await t.action(internal.deckImports.fillPreconIdentity, { cursor: null })
+      const afterComplete = await t.run(async (ctx) => await ctx.db.query("preconCatalogs").first())
+      expect(afterComplete?.identityCompleteAt).toBeDefined()
+
+      jest.useFakeTimers()
+      jest.setSystemTime(new Date("2026-10-02T00:00:00Z"))
+      const scheduledCount = async () =>
+        await t.run(
+          async (ctx) => (await ctx.db.system.query("_scheduled_functions").collect()).length,
+        )
+      const before = await scheduledCount()
+      await t.mutation(internal.deckImports.requestCatalogRefresh, {})
+      expect(await scheduledCount()).toBe(before)
+
+      await t.mutation(internal.deckImports.requestCatalogRefresh, { force: true })
+      expect(await scheduledCount()).toBe(before + 1)
+
+      await t.mutation(internal.deckImports.requestCatalogRefresh, { force: true })
+      expect(await scheduledCount()).toBe(before + 1)
+    } finally {
+      fetchSpy.mockRestore()
+      jest.useRealTimers()
+    }
+  })
+
+  it("ignores stale row-sync continuations and immediately scans identities for newly added precons during refresh", async () => {
+    jest.useFakeTimers()
+    const files: Record<string, unknown> = {
+      "Existing_C16.json": {
+        commander: [{ name: "Atraxa, Praetors' Voice", colorIdentity: ["W", "U", "B", "G"] }],
+      },
+      "Added_FDC.json": {
+        commander: [{ name: "Ghoulcaller Gisa", colorIdentity: ["B"] }],
+      },
+    }
+    const fetchSpy = jest.spyOn(global, "fetch").mockImplementation(async (input) => {
+      const file = String(input).split("/").pop() ?? ""
+      return new Response(JSON.stringify({ data: files[file] }), { status: 200 })
+    })
+    try {
+      const t = makeConvexTest()
+      jest.setSystemTime(new Date("2026-10-01T00:00:00Z"))
+      const existingDeck = {
+        fileName: "Existing_C16",
+        name: "Existing Commander",
+        type: "Commander Deck",
+        releaseDate: "2016-11-11",
+      }
+      await t.mutation(internal.deckImports.storeCatalog, { decks: [existingDeck] })
+      await t.finishAllScheduledFunctions(() => jest.runAllTimers())
+      await t.action(internal.deckImports.fillPreconIdentity, { cursor: null })
+
+      const catalog = await t.run(async (ctx) => await ctx.db.query("preconCatalogs").first())
+      expect(catalog?.identityCompleteAt).toBeDefined()
+
+      jest.setSystemTime(new Date("2026-10-02T00:00:00Z"))
+      const addedDeck = {
+        fileName: "Added_FDC",
+        name: "Added Commander",
+        type: "Commander Deck",
+        releaseDate: "2026-10-01",
+      }
+      await t.mutation(internal.deckImports.storeCatalog, {
+        decks: [existingDeck, addedDeck],
+        fillIdentity: true,
+      })
+      const afterStore = await t.run(async (ctx) => await ctx.db.query("preconCatalogs").first())
+      expect(afterStore?.rowsSyncedAt).toBeUndefined()
+
+      await t.mutation(internal.deckImports.syncPreconRows, {
+        offset: 0,
+        fetchedAt: (afterStore?.fetchedAt ?? 0) - 1,
+      })
+      const afterStaleSync = await t.run(
+        async (ctx) => await ctx.db.query("preconCatalogs").first(),
+      )
+      expect(afterStaleSync?.rowsSyncedAt).toBeUndefined()
+
+      await t.finishAllScheduledFunctions(() => jest.runAllTimers())
+      const listed = await t.query(api.deckCatalogs.list, {
+        game: "mtg",
+        format: "commander",
+        query: "",
+        colors: ["B"],
+      })
+      expect(listed.map((deck) => deck.externalId)).toEqual(["Added_FDC"])
+      const finalCatalog = await t.run(async (ctx) => await ctx.db.query("preconCatalogs").first())
+      expect(finalCatalog?.identityCompleteAt).toBeDefined()
+    } finally {
+      fetchSpy.mockRestore()
+      jest.useRealTimers()
+    }
+  })
 })
