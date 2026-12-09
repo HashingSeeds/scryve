@@ -644,8 +644,12 @@ export const refreshScheduled = internalAction({
     if (env.CARD_CATALOG_SYNC === "off") return null
     if (await actionCapabilityEnabled(ctx, "mtg", "exampleDecks")) {
       await ctx.runMutation(internal.deckCatalogs.seedMagicExamples, {})
-      await ctx.runMutation(internal.deckImports.requestCatalogRefresh, {})
-      await ctx.scheduler.runAfter(0, internal.deckImports.fillPreconIdentity, { cursor: null })
+      const { identityPending } = await ctx.runMutation(
+        internal.deckImports.requestCatalogRefresh,
+        { force: true, fillIdentity: true },
+      )
+      if (identityPending)
+        await ctx.scheduler.runAfter(0, internal.deckImports.fillPreconIdentity, { cursor: null })
     }
     for (const game of GAME_SYSTEM_IDS.filter(isProviderGame)) {
       for (const format of GAME_PROVIDERS[game].deckFeed?.formats ?? []) {

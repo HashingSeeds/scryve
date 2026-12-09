@@ -694,28 +694,153 @@ export const catalog = internalQuery({
   handler: async (ctx) => await ctx.db.query("preconCatalogs").first(),
 })
 
+function preconDeckEquals(left: PreconstructedDeck, right: PreconstructedDeck) {
+  return (
+    left.fileName === right.fileName &&
+    left.name === right.name &&
+    left.code === right.code &&
+    left.setName === right.setName &&
+    left.releaseDate === right.releaseDate &&
+    left.type === right.type
+  )
+}
+
+function mergePreservedSetNames(
+  incoming: readonly PreconstructedDeck[],
+  existing?: readonly PreconstructedDeck[],
+): PreconstructedDeck[] {
+  if (!existing?.length) return [...incoming]
+  const setNames = new Map<string, string>()
+  for (const deck of existing) {
+    if (deck.setName) setNames.set(deck.fileName, deck.setName)
+  }
+  return incoming.map((deck) => {
+    if (deck.setName) return deck
+    const preserved = setNames.get(deck.fileName)
+    return preserved ? { ...deck, setName: preserved } : deck
+  })
+}
+
+function sortedByReleaseDate(decks: readonly PreconstructedDeck[]) {
+  // why: rows tie on fetchedAt, so inserting oldest first makes the newest-first index list recent releases first.
+  return [...decks].sort((left, right) =>
+    (left.releaseDate ?? "").localeCompare(right.releaseDate ?? ""),
+  )
+}
+
 export const storeCatalog = internalMutation({
-  args: { decks: v.array(preconDeckValidator) },
+  args: { decks: v.array(preconDeckValidator), fillIdentity: v.optional(v.boolean()) },
   handler: async (ctx, args) => {
     const existing = await ctx.db.query("preconCatalogs").first()
-    const value = { fetchedAt: Date.now(), decks: args.decks }
+    const now = Date.now()
+    const decks = mergePreservedSetNames(args.decks, existing?.decks)
+    const fillIdentity = args.fillIdentity ? { fillIdentity: true } : {}
+    const existingSynced =
+      existing?.rowsSyncedAt !== undefined &&
+      (await ctx.db
+        .query("deckCatalogs")
+        .withIndex("by_game_and_source_and_external_id", (q) =>
+          q.eq("game", "mtg").eq("source", PRECON_SOURCE),
+        )
+        .first()) !== null
+
+    if (existing && existingSynced) {
+      const existingByFile = new Map(existing.decks.map((deck) => [deck.fileName, deck]))
+      const changed = decks.filter((deck) => {
+        const previous = existingByFile.get(deck.fileName)
+        return !previous || !preconDeckEquals(deck, previous)
+      })
+      const sameList =
+        changed.length === 0 &&
+        decks.length === existing.decks.length &&
+        decks.every((deck, index) => preconDeckEquals(deck, existing.decks[index]))
+
+      if (changed.length === 0) {
+        await ctx.db.patch(existing._id, {
+          fetchedAt: now,
+          refreshRequestedAt: undefined,
+          ...(sameList ? {} : { decks }),
+        })
+        return null
+      }
+
+      const needsIdentityReset = changed.some((deck) => {
+        const format = preconstructedFormat(deck.type)
+        return format !== undefined && hasCommandZone(DEFAULT_DECK_GAME, format)
+      })
+      await ctx.db.patch(existing._id, {
+        fetchedAt: now,
+        refreshRequestedAt: undefined,
+        decks,
+        rowsSyncedAt: undefined,
+        ...(needsIdentityReset ? { identityCompleteAt: undefined } : {}),
+      })
+      if (changed.length <= PRECON_ROW_BATCH) {
+        await ctx.scheduler.runAfter(0, internal.deckImports.syncPreconRows, {
+          decks: sortedByReleaseDate(changed),
+          catalogId: existing._id,
+          fetchedAt: now,
+          ...fillIdentity,
+        })
+      } else {
+        await ctx.scheduler.runAfter(0, internal.deckImports.syncPreconRows, {
+          offset: 0,
+          fetchedAt: now,
+          ...fillIdentity,
+        })
+      }
+      return null
+    }
+
+    const value = { fetchedAt: now, decks }
     if (existing) await ctx.db.replace(existing._id, value)
     else await ctx.db.insert("preconCatalogs", value)
-    await ctx.scheduler.runAfter(0, internal.deckImports.syncPreconRows, { offset: 0 })
+    await ctx.scheduler.runAfter(0, internal.deckImports.syncPreconRows, {
+      offset: 0,
+      fetchedAt: now,
+      ...fillIdentity,
+    })
     return null
   },
 })
 
 export const syncPreconRows = internalMutation({
-  args: { offset: v.number() },
-  handler: async (ctx, { offset }) => {
-    const catalog = await ctx.db.query("preconCatalogs").first()
-    if (!catalog) return null
-    // why: rows tie on fetchedAt, so inserting oldest first makes the newest-first index list recent releases first.
-    const decks = [...catalog.decks].sort((left, right) =>
-      (left.releaseDate ?? "").localeCompare(right.releaseDate ?? ""),
-    )
-    for (const deck of decks.slice(offset, offset + PRECON_ROW_BATCH)) {
+  args: {
+    offset: v.optional(v.number()),
+    decks: v.optional(v.array(preconDeckValidator)),
+    catalogId: v.optional(v.id("preconCatalogs")),
+    fetchedAt: v.optional(v.number()),
+    fillIdentity: v.optional(v.boolean()),
+    missingIdentity: v.optional(v.boolean()),
+  },
+  handler: async (ctx, args) => {
+    let batch: PreconstructedDeck[]
+    let fetchedAt: number
+    let catalogId: Id<"preconCatalogs"> | undefined
+    let nextOffset: number | undefined
+
+    if (args.decks) {
+      batch = args.decks
+      fetchedAt = args.fetchedAt ?? Date.now()
+      catalogId = args.catalogId
+      if (catalogId && args.fetchedAt !== undefined) {
+        const current = await ctx.db.get(catalogId)
+        if (!current || current.fetchedAt !== args.fetchedAt) return null
+      }
+    } else {
+      const catalog = await ctx.db.query("preconCatalogs").first()
+      if (!catalog) return null
+      if (args.fetchedAt !== undefined && catalog.fetchedAt !== args.fetchedAt) return null
+      const offset = args.offset ?? 0
+      const decks = sortedByReleaseDate(catalog.decks)
+      batch = decks.slice(offset, offset + PRECON_ROW_BATCH)
+      fetchedAt = catalog.fetchedAt
+      catalogId = catalog._id
+      if (offset + PRECON_ROW_BATCH < decks.length) nextOffset = offset + PRECON_ROW_BATCH
+    }
+
+    let missingIdentity = args.missingIdentity ?? false
+    for (const deck of batch) {
       const publishedAt = deck.releaseDate ? Date.parse(deck.releaseDate) : Number.NaN
       const row = {
         game: "mtg",
@@ -740,21 +865,39 @@ export const syncPreconRows = internalMutation({
         commanderNames: existing?.commanderNames,
       })
       const synced = { ...row, ...(setName ? { setName } : {}), searchText }
-      if (!existing)
-        await ctx.db.insert("deckCatalogs", { ...synced, fetchedAt: catalog.fetchedAt })
-      else if (
+      const needsIdentity =
+        row.format !== undefined &&
+        hasCommandZone(DEFAULT_DECK_GAME, row.format) &&
+        (existing?.identityColors === undefined || existing?.commanderNames === undefined)
+      if (!existing) {
+        await ctx.db.insert("deckCatalogs", { ...synced, fetchedAt })
+        if (needsIdentity) missingIdentity = true
+      } else if (
         existing.name !== row.name ||
         existing.format !== row.format ||
         existing.publishedAt !== row.publishedAt ||
         existing.setName !== setName ||
         existing.searchText !== searchText
-      )
+      ) {
         await ctx.db.patch(existing._id, { ...synced, publishedAt: row.publishedAt })
+        if (needsIdentity) missingIdentity = true
+      }
     }
-    if (offset + PRECON_ROW_BATCH < decks.length)
+    if (nextOffset !== undefined) {
       await ctx.scheduler.runAfter(0, internal.deckImports.syncPreconRows, {
-        offset: offset + PRECON_ROW_BATCH,
+        offset: nextOffset,
+        fetchedAt,
+        ...(args.fillIdentity ? { fillIdentity: true } : {}),
+        ...(missingIdentity ? { missingIdentity: true } : {}),
       })
+    } else if (catalogId) {
+      await ctx.db.patch(catalogId, {
+        rowsSyncedAt: fetchedAt,
+        ...(missingIdentity ? { identityCompleteAt: undefined } : {}),
+      })
+      if (args.fillIdentity && missingIdentity)
+        await ctx.scheduler.runAfter(0, internal.deckImports.fillPreconIdentity, { cursor: null })
+    }
     return null
   },
 })
@@ -762,6 +905,7 @@ export const syncPreconRows = internalMutation({
 export const preconIdentityPage = internalQuery({
   args: { cursor: v.union(v.string(), v.null()) },
   handler: async (ctx, { cursor }) => {
+    const catalog = cursor === null ? await ctx.db.query("preconCatalogs").first() : null
     const page = await ctx.db
       .query("deckCatalogs")
       .withIndex("by_game_and_source_and_external_id", (q) =>
@@ -777,6 +921,7 @@ export const preconIdentityPage = internalQuery({
           : [],
       ),
       cursor: page.isDone ? null : page.continueCursor,
+      rowsSyncedAt: catalog?.rowsSyncedAt,
     }
   },
 })
@@ -795,14 +940,37 @@ export const storePreconIdentity = internalMutation({
   },
 })
 
+export const markPreconIdentityComplete = internalMutation({
+  args: { expectedRowsSyncedAt: v.optional(v.number()) },
+  handler: async (ctx, { expectedRowsSyncedAt }) => {
+    const catalog = await ctx.db.query("preconCatalogs").first()
+    if (
+      !catalog ||
+      catalog.rowsSyncedAt === undefined ||
+      expectedRowsSyncedAt === undefined ||
+      catalog.rowsSyncedAt !== expectedRowsSyncedAt
+    )
+      return null
+    await ctx.db.patch(catalog._id, { identityCompleteAt: Date.now() })
+    return null
+  },
+})
+
 /** why: MTGJSON's deck list has no colors or commanders, so each command-zone precon's file is read once; failed fetches retry on the next refresh. */
 export const fillPreconIdentity = internalAction({
-  args: { cursor: v.union(v.string(), v.null()) },
-  handler: async (ctx, { cursor }): Promise<null> => {
+  args: {
+    cursor: v.union(v.string(), v.null()),
+    hadFailure: v.optional(v.boolean()),
+    expectedRowsSyncedAt: v.optional(v.number()),
+  },
+  handler: async (ctx, { cursor, hadFailure, expectedRowsSyncedAt }): Promise<null> => {
     const page: {
       missing: Array<{ id: Id<"deckCatalogs">; fileName: string; format: string }>
       cursor: string | null
+      rowsSyncedAt?: number
     } = await ctx.runQuery(internal.deckImports.preconIdentityPage, { cursor })
+    const syncRevision = cursor === null ? page.rowsSyncedAt : expectedRowsSyncedAt
+    let anyFailure = hadFailure ?? false
     for (const row of page.missing) {
       const identity = await fetchMtgJsonDeck(ctx, withPreconstructedExtension(row.fileName)).then(
         (payload) => mtgJsonIdentity(row.format, payload),
@@ -810,10 +978,18 @@ export const fillPreconIdentity = internalAction({
       )
       if (identity?.identityColors || identity?.commanderNames)
         await ctx.runMutation(internal.deckImports.storePreconIdentity, { id: row.id, ...identity })
+      if (identity?.identityColors === undefined || identity?.commanderNames === undefined)
+        anyFailure = true
     }
     if (page.cursor !== null)
       await ctx.scheduler.runAfter(0, internal.deckImports.fillPreconIdentity, {
         cursor: page.cursor,
+        ...(anyFailure ? { hadFailure: true } : {}),
+        ...(syncRevision !== undefined ? { expectedRowsSyncedAt: syncRevision } : {}),
+      })
+    else if (!anyFailure && syncRevision !== undefined)
+      await ctx.runMutation(internal.deckImports.markPreconIdentityComplete, {
+        expectedRowsSyncedAt: syncRevision,
       })
     return null
   },
@@ -875,26 +1051,35 @@ async function fetchPreconCatalog() {
 }
 
 export const requestCatalogRefresh = internalMutation({
-  args: {},
-  handler: async (ctx) => {
+  args: { force: v.optional(v.boolean()), fillIdentity: v.optional(v.boolean()) },
+  handler: async (ctx, { force, fillIdentity }) => {
     const cached = await ctx.db.query("preconCatalogs").first()
+    if (!cached) return { identityPending: false }
+    const identityPending = cached.identityCompleteAt === undefined
     const now = Date.now()
     if (
-      !cached ||
-      now - cached.fetchedAt < PRECON_CATALOG_TTL_MS ||
+      (!force && now - cached.fetchedAt < PRECON_CATALOG_TTL_MS) ||
       now - (cached.refreshRequestedAt ?? 0) < 5 * 60 * 1000
     )
-      return
+      return { identityPending }
     await ctx.db.patch(cached._id, { refreshRequestedAt: now })
-    await ctx.scheduler.runAfter(0, internal.deckImports.refreshCatalog, {})
+    await ctx.scheduler.runAfter(
+      0,
+      internal.deckImports.refreshCatalog,
+      fillIdentity ? { fillIdentity: true } : {},
+    )
+    return { identityPending }
   },
 })
 
 export const refreshCatalog = internalAction({
-  args: {},
-  handler: async (ctx) => {
+  args: { fillIdentity: v.optional(v.boolean()) },
+  handler: async (ctx, { fillIdentity }) => {
     const decks = await fetchPreconCatalog()
-    await ctx.runMutation(internal.deckImports.storeCatalog, { decks })
+    await ctx.runMutation(internal.deckImports.storeCatalog, {
+      decks,
+      ...(fillIdentity ? { fillIdentity: true } : {}),
+    })
   },
 })
 
