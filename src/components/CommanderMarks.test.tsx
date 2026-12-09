@@ -1,5 +1,5 @@
 import type { ComponentProps } from "react"
-import { View } from "react-native"
+import { StyleSheet, View } from "react-native"
 import { fireEvent, render } from "@testing-library/react-native"
 import * as Reanimated from "react-native-reanimated"
 
@@ -7,7 +7,8 @@ import { WHO_MS } from "@/features/game/commanderWho"
 import { ThemeProvider } from "@/theme/context"
 import * as reducedMotion from "@/utils/useReducedMotion"
 
-import { WakingMark } from "./CommanderMarks"
+import { CommanderMarks, WakingMark } from "./CommanderMarks"
+import { seatMarkArt } from "./SeatIdentity"
 
 type MarkProps = ComponentProps<typeof WakingMark>
 
@@ -80,5 +81,50 @@ describe("WakingMark ring", () => {
     )
     fireEvent.press(view.getByTestId("mark"))
     expect(onPress).toHaveBeenCalledTimes(1)
+  })
+
+  it("fades the ring out when the timer ends while armed instead of snapping away", () => {
+    jest.spyOn(reducedMotion, "useReducedMotion").mockReturnValue(false)
+    const withTiming = jest.spyOn(Reanimated, "withTiming")
+    const view = render(mark({ asking: true, ring: { ms: WHO_MS, startedAt: Date.now() } }))
+    expect(view.getByTestId("mark-ring")).toBeTruthy()
+
+    withTiming.mockClear()
+    view.rerender(mark({ asking: true, ring: undefined }))
+    const fadeOut = withTiming.mock.calls.find(([toValue]) => toValue === 0)
+    expect(fadeOut?.[1]).toMatchObject({ duration: 180 })
+  })
+
+  it("centers a uniform square ring sized from the mark's height even on narrow shapes", () => {
+    const art = seatMarkArt("hourglass")
+    const view = render(
+      <ThemeProvider initialContext="light">
+        <CommanderMarks
+          seatNumber={1}
+          playerName="Ada"
+          shape="hourglass"
+          ink="#FFFFFF"
+          swordColor="#39755C"
+          names={[]}
+          who={{
+            chosen: { commander: undefined, armed: true },
+            elsewhere: false,
+            idle: false,
+            singleCommander: true,
+            window: { ms: WHO_MS, startedAt: Date.now() },
+            onPress: jest.fn(),
+          }}
+        />
+      </ThemeProvider>,
+    )
+    const ringStyle = StyleSheet.flatten(view.getByTestId("commander-mark-seat-1-ring").props.style)
+    expect(ringStyle).toMatchObject({
+      width: art.height * 2,
+      height: art.height * 2,
+      left: "50%",
+      top: "50%",
+      marginLeft: -art.height,
+      marginTop: -art.height,
+    })
   })
 })

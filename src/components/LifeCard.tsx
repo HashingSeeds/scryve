@@ -36,7 +36,7 @@ import {
   type ReadoutInk,
 } from "./commanderDamageLayout"
 import { flingKey, useFlingAnchors, useHoldingDelta, useStrike } from "./CommanderFling"
-import { CommanderMarks, type LifeCardWho } from "./CommanderMarks"
+import { CommanderMarks, wakeRingOverhang, type LifeCardWho } from "./CommanderMarks"
 import { CommanderStrip } from "./CommanderStrip"
 import {
   CounterChips,
@@ -272,27 +272,29 @@ export const LifeCard = memo(function LifeCard({
   const markArt = seatMarkArt(shape ?? shapeForSeat(seatNumber), compact)
   // why: a commander seat stacks its sword mark above its life and its grid below, centered, so the corners by − and + stay clear. A team zone keeps its heads' marks in its corners.
   const headMark = commanderSeat && !team
+  const ringOverhang = headMark ? wakeRingOverhang(markArt).y : 0
   const headEdges = CONTENT_EDGES[contentRotation]
   const headTop = cornerOffset(
-    identityMetrics.edge,
+    Math.max(identityMetrics.edge, ringOverhang),
     headEdges.top,
     headEdges.right,
     contentInsets,
     screenEdges,
   )
-  // why: the head mark sits on the head edge, below a pentagon centered there.
+  // why: the head mark sits on the head edge, below a pentagon centered there, with room for its grown ring on both sides.
   const headMarkTop =
     menuEdgeCenter === headEdges.top
       ? Math.max(
           headTop,
           menuClearance(contentRotation, menuCorner, menuEdgeCenter, pentagon).top +
-            identityMetrics.gap,
+            Math.max(identityMetrics.gap, ringOverhang),
         )
       : headTop
   const contentHigh = sidewaysContent ? cardSize.width : cardSize.height
   const identityRowHeight = useSeatIdentityRowHeight(compact)
   const trailingButtonSize = seatBagSize(compact)
   const stackGap = identityMetrics.gap + 2
+  const markGap = headMark ? Math.max(stackGap, ringOverhang + RING_LIFE_GAP) : stackGap
   const footMin =
     identityMetrics.edge + (contentInsets?.[CONTENT_BOTTOM_EDGE[contentRotation]] ?? 0)
   // why: a commander seat's foot is one row sharing a bottom, the grid in the corner by −, the name centered, the bag by +, as deep as the deepest of them.
@@ -345,7 +347,7 @@ export const LifeCard = memo(function LifeCard({
   // why: the mark and the total center in the room above what sits under the total, and the total gets whatever the mark and the gaps leave.
   const lifeRoom =
     headMark && cardSize.width > 0
-      ? contentHigh - headMarkTop - footMin - underLife - markArt.height - stackGap * 2
+      ? contentHigh - headMarkTop - footMin - underLife - markArt.height - markGap - stackGap
       : undefined
   // why: the drawn ink grows linearly with the font, plus a fixed line under an out seat's total, so the largest font that fits solves that line.
   const inkPerPoint = (inkAt(200).height - inkAt(100).height) / 100
@@ -401,10 +403,10 @@ export const LifeCard = memo(function LifeCard({
   const markTop = stacked
     ? Math.max(
         headMarkTop,
-        (headMarkTop + pairBottom - (markArt.height + stackGap + drawnInk.height)) / 2,
+        (headMarkTop + pairBottom - (markArt.height + markGap + drawnInk.height)) / 2,
       )
     : headMarkTop
-  const inkTop = markTop + markArt.height + stackGap
+  const inkTop = markTop + markArt.height + markGap
   const lifeShift = stacked ? inkTop - (contentHigh / 2 + drawnInk.y - drawnInk.height / 2) : 0
   // why: the name row is taller than its text, centered on a mark-high box, so that box is what rests on the shared bottom.
   const nameBottom = footMin - (identityRowHeight - markArt.height) / 2
@@ -1116,6 +1118,7 @@ const $chipRow: ViewStyle = { flexDirection: "row", alignItems: "center" }
 const $headChip: ViewStyle = { ...$chipRow, position: "absolute" }
 // why: below this the head corner beside a commander grid can't hold even a stepped-down clock chip.
 const HEAD_CHIP_MIN = 72
+const RING_LIFE_GAP = 2
 const $cornerIdentity: ViewStyle = { flexShrink: 1, minWidth: 0 }
 const $cornerButton: ViewStyle = {
   position: "absolute",

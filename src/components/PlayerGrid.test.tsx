@@ -169,8 +169,8 @@ describe("PlayerGrid", () => {
     const commander = heads(idleCommanderDamage)
     commander.forEach((head, index) => {
       const art = seatMarkArt(shapeForSeat(index + 1))
-      // why: the grown ring reaches 1.3 × 4 × 0.42 of the mark's shorter side across, centered on the mark.
-      const ring = 1.3 * 4 * 0.42 * Math.min(art.width, art.height)
+      // why: the grown ring reaches 1.15 × 4 × 0.42 of the mark's height across, centered on the mark.
+      const ring = 1.15 * 4 * 0.42 * art.height
       expect(head.top).toBeGreaterThanOrEqual((ring - art.height) / 2)
       expect(head[index === 0 ? "left" : "right"]).toBeGreaterThanOrEqual((ring - art.width) / 2)
       expect(head.top).toBeGreaterThan(Number(plain[index]?.top))

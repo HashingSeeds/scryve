@@ -55,6 +55,36 @@ describe("LifeControls", () => {
     expect(view.queryByTestId("life-seat-2-outline")).toBeNull()
   })
 
+  it("lifts the Rubik − glyph in its upright space before turning so it sits centered in the target ring", () => {
+    const upright = render(
+      <ThemeProvider initialContext="light">
+        <LifeControls playerName="Ada" targetInk="#FFFFFF" onChange={jest.fn()} />
+      </ThemeProvider>,
+    )
+    const uprightTransform = StyleSheet.flatten(upright.getByText("−").props.style).transform as {
+      translateY?: number
+    }[]
+    expect(uprightTransform).toEqual([{ translateY: expect.any(Number) }])
+    expect(uprightTransform[0].translateY).toBeLessThan(0)
+
+    const sideways = render(
+      <ThemeProvider initialContext="light">
+        <LifeControls
+          playerName="Ada"
+          contentRotation={90}
+          targetInk="#FFFFFF"
+          onChange={jest.fn()}
+        />
+      </ThemeProvider>,
+    )
+    const sidewaysTransform = StyleSheet.flatten(sideways.getByText("−").props.style).transform as [
+      { rotate: string },
+      { translateY: number },
+    ]
+    expect(sidewaysTransform[0]).toEqual({ rotate: "90deg" })
+    expect(sidewaysTransform[1].translateY).toBeLessThan(0)
+  })
+
   it("opens the editor from a tap on the total without changing life", () => {
     const onChange = jest.fn()
     const onOpenEditor = jest.fn()

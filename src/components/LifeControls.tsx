@@ -7,7 +7,7 @@ import {
   useSyncExternalStore,
 } from "react"
 import type { LayoutRectangle, StyleProp, TextStyle, ViewStyle } from "react-native"
-import { StyleSheet, useWindowDimensions, View } from "react-native"
+import { Platform, StyleSheet, useWindowDimensions, View } from "react-native"
 import * as Haptics from "expo-haptics"
 import Animated, {
   useAnimatedStyle,
@@ -266,7 +266,12 @@ export function LifeControls({
     : undefined
   const identity = seatIdentityLabel(seatNumber, playerName)
   const sideways = Math.abs(contentRotation) === 90
-  const targetOutlineSize = (compact ? COMPACT_GLYPH_SIZE : GLYPH_SIZE) * 1.1
+  const glyphSize = compact ? COMPACT_GLYPH_SIZE : GLYPH_SIZE
+  const glyphScale = Math.min(fontScale, LIFE_MAX_FONT_SCALE)
+  const lineHeight =
+    (compact ? COMPACT_LIFE_GLYPH_LINE_HEIGHT : LIFE_GLYPH_LINE_HEIGHT) * glyphScale
+  // why: matching the glyph's line height keeps the ring even and scaled with system text without shifting sideways controls when it turns on.
+  const targetOutlineSize = Math.round(lineHeight)
   const rules = playSystemRules(system)
   const tapStep = rules.counter.tapStep
   const locked = lockedReason !== undefined && !disabled
@@ -320,7 +325,7 @@ export function LifeControls({
           const deltaSize = showingDelta
             ? getDeltaFontSizeThatFits({
                 text: feedback,
-                baseSize: compact ? COMPACT_GLYPH_SIZE : GLYPH_SIZE,
+                baseSize: glyphSize,
                 run: sideways ? zonesSize.height : zonesSize.width,
                 inset: spacing.xs,
                 lifeFontSize,
@@ -329,15 +334,12 @@ export function LifeControls({
               })
             : undefined
           // why: a sideways glyph turns inside its unturned box, so a delta wider than the line height would reach past the card edge; move it inward by that overhang.
-          const glyphScale = Math.min(fontScale, LIFE_MAX_FONT_SCALE)
-          const lineHeight =
-            (compact ? COMPACT_LIFE_GLYPH_LINE_HEIGHT : LIFE_GLYPH_LINE_HEIGHT) * glyphScale
           const slide =
             obstacle?.edge === zoneEdge
               ? glyphSlide(
                   obstacle,
                   zonesSize,
-                  DIGIT_INK_HEIGHT * (compact ? COMPACT_GLYPH_SIZE : GLYPH_SIZE) * glyphScale,
+                  DIGIT_INK_HEIGHT * glyphSize * glyphScale,
                   spacing.xxs,
                 )
               : undefined
@@ -347,6 +349,7 @@ export function LifeControls({
             sideways && deltaSize
               ? Math.max((getDeltaTextWidth(feedback, deltaSize, fontScale) - lineHeight) / 2, 0)
               : 0
+          const glyphLift = !showingDelta ? -SIGN_INK_DROP * glyphSize * glyphScale : 0
           return (
             <BoardPressable
               key={delta}
@@ -450,7 +453,13 @@ export function LifeControls({
                               { rotate: `${contentRotation}deg` },
                             ],
                           }
-                        : contentRotationStyle,
+                        : glyphLift
+                          ? {
+                              transform: contentRotation
+                                ? [{ rotate: `${contentRotation}deg` }, { translateY: glyphLift }]
+                                : [{ translateY: glyphLift }],
+                            }
+                          : contentRotationStyle,
                       { color: foreground },
                       locked && $lockedGlyph,
                     ]}
@@ -522,6 +531,8 @@ const $zoneSidewaysBottom: ThemedStyle<ViewStyle> = ({ spacing }) => ({
 
 const GLYPH_SIZE = 44
 const COMPACT_GLYPH_SIZE = 30
+// why: Rubik Regular's − and + ink sits below the vertical middle of its line box (measured on iOS, derived from Rubik's metrics elsewhere), so lifting it keeps the glyph centered in its box and target ring.
+const SIGN_INK_DROP = Platform.select({ ios: 0.018, android: 0.018, default: 0.0425 })
 
 const $glyph: ThemedStyle<TextStyle> = () => ({
   fontSize: GLYPH_SIZE,
