@@ -191,11 +191,16 @@ async function archivePricesHistory(env: Env, key: string, bytes: Uint8Array): P
 
 async function putDataset(request: Request, env: Env, key: string): Promise<Response> {
   requireAuthorization(request, env)
-  const declaredLength = Number(request.headers.get("content-length"))
+  const declaredHeader = request.headers.get("content-length")
+  const declaredLength = declaredHeader !== null ? Number(declaredHeader) : Number.NaN
   if (Number.isFinite(declaredLength) && declaredLength > MAX_DATASET_BYTES) {
     throw new RequestFailure(413, "Dataset is too large")
   }
-  const bytes = await readBoundedBody(request.body, MAX_DATASET_BYTES, "Dataset is too large")
+  const bytes =
+    Number.isInteger(declaredLength) && declaredLength >= 0
+      ? new Uint8Array(await request.arrayBuffer())
+      : await readBoundedBody(request.body, MAX_DATASET_BYTES, "Dataset is too large")
+  if (bytes.byteLength > MAX_DATASET_BYTES) throw new RequestFailure(413, "Dataset is too large")
   if (!isGzip(bytes)) throw new RequestFailure(415, "Dataset must be gzip")
 
   const object = await env.YGO_IMAGES.put(key, bytes, {

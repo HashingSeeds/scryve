@@ -73,6 +73,8 @@ describe("Yu-Gi-Oh image mirror validation", () => {
   it("bounds streamed images before buffering them", async () => {
     await expect(readBoundedBody(body([1, 2], [3, 4]), 3)).rejects.toThrow("too large")
     await expect(readBoundedBody(body([1, 2], [3]), 3)).resolves.toEqual(Uint8Array.from([1, 2, 3]))
+    await expect(readBoundedBody(body([1, 2, 3]), 3)).resolves.toEqual(Uint8Array.from([1, 2, 3]))
+    await expect(readBoundedBody(body(), 3)).resolves.toEqual(Uint8Array.from([]))
     await expect(
       readBoundedBody(body([1, 2], [3, 4]), 3, "Request body is too large"),
     ).rejects.toThrow("Request body is too large")
@@ -207,7 +209,10 @@ describe("Yu-Gi-Oh image mirror validation", () => {
     const response = await worker.fetch(
       new Request("https://images.example/datasets/mtg/printings.json", {
         method: "PUT",
-        headers: { authorization: "Bearer test-token" },
+        headers: {
+          "authorization": "Bearer test-token",
+          "content-length": String(gzip.byteLength),
+        },
         body: gzip,
       }),
       { MIRROR_TOKEN: "test-token", YGO_IMAGES: { put } as R2Bucket },

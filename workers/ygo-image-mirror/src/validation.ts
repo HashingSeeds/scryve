@@ -121,7 +121,7 @@ export async function readBoundedBody(
 ): Promise<Uint8Array> {
   if (!body) throw new RequestFailure(502, "Source returned no body")
 
-  const result = new Uint8Array(maximumBytes)
+  const chunks: Uint8Array[] = []
   const reader = body.getReader()
   let length = 0
 
@@ -133,14 +133,21 @@ export async function readBoundedBody(
         await cancelReader(reader)
         throw new RequestFailure(413, tooLargeMessage)
       }
-      result.set(chunk.value, length)
+      chunks.push(chunk.value)
       length += chunk.value.byteLength
     }
   } finally {
     reader.releaseLock()
   }
 
-  return result.slice(0, length)
+  if (chunks.length === 1) return chunks[0]
+  const result = new Uint8Array(length)
+  let offset = 0
+  for (const chunk of chunks) {
+    result.set(chunk, offset)
+    offset += chunk.byteLength
+  }
+  return result
 }
 
 export function isJpeg(bytes: Uint8Array): boolean {
