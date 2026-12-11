@@ -4,6 +4,7 @@ import * as Haptics from "expo-haptics"
 import { useKeepAwake } from "expo-keep-awake"
 import { act, fireEvent, render, waitFor, within } from "@testing-library/react-native"
 
+import { keepSharedDeck } from "@/features/decks/sharedDecks"
 import { WHO_MS } from "@/features/game/commanderWho"
 import { applyLocalTableAction, createLocalGame } from "@/features/game/domain"
 import { LOCAL_KEYS, LocalGameRepository } from "@/features/game/localPersistence"
@@ -11,6 +12,7 @@ import type { LocalGame } from "@/features/game/types"
 import type { DeckChoice } from "@/features/stats/deckChoices"
 import { ThemeProvider } from "@/theme/context"
 import * as crashReporting from "@/utils/crashReporting"
+import { save } from "@/utils/storage"
 
 import { CurrentGameScreen } from "./CurrentGameScreen"
 import { MemoryStorage, refuseWrites } from "../../test/support/memoryStorage"
@@ -1523,6 +1525,42 @@ describe("CurrentGameScreen seat panel", () => {
     expect(
       seatRow("alice", { match: { id: "m1", bestOf: 3, gameNumber: 2, wins: [1, 0], draws: 0 } }),
     ).toEqual({ list: false, row: false })
+  })
+
+  it("keeps a device-owned board's deck row after sign-in", () => {
+    mockAccountDecks.current = []
+    const players = game().players
+    const { view } = freshBoard("user-b", undefined, {
+      players,
+      account: { ownerId: "device_abc", mePlayerId: players[0].id },
+    })
+    fireEvent.press(view.getByTestId("seat-name-seat-1"))
+    expect(view.queryByTestId("seat-panel-deck-1")).not.toBeNull()
+  })
+
+  it("shows every matching shared deck inline past the first two", () => {
+    mockAccountDecks.current = []
+    const keys = ["b", "c", "d"].map((hex) => `shared-${hex.repeat(32)}`)
+    keys.forEach((deckKey, index) =>
+      keepSharedDeck(
+        {
+          deckKey,
+          fingerprint: `v1:${"c".repeat(64)}`,
+          name: `Borrowed ${index}`,
+          game: "mtg",
+          format: "commander",
+          cards: [{ name: "Sol Ring", quantity: 1 }],
+        },
+        "abc".charAt(index).repeat(43),
+      ),
+    )
+    const { view } = freshBoard("owner")
+    fireEvent.press(view.getByTestId("seat-name-seat-1"))
+    fireEvent.press(view.getByTestId("seat-panel-deck-1"))
+    for (const deckKey of keys) {
+      expect(view.getByTestId(`seat-panel-deck-1-${deckKey}`)).toBeTruthy()
+    }
+    save("decks.shared.v1", [])
   })
 
   it("swaps in another version of the attached deck", async () => {
