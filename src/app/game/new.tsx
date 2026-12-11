@@ -150,7 +150,14 @@ export default function NewLocalGameRoute() {
         onSavePlayers={
           blocking
             ? (players, account) => {
-                localGameRepository.updateActivePlayers(activeGame.id, players, account)
+                // why: a setup edit never moves a running game to another owner, so a device-owned game stays device-owned after sign-in.
+                localGameRepository.updateActivePlayers(
+                  activeGame.id,
+                  players,
+                  account && activeGame.account
+                    ? { ...account, ownerId: activeGame.account.ownerId }
+                    : account,
+                )
                 setActiveGame(localGameRepository.loadActiveGame())
               }
             : undefined

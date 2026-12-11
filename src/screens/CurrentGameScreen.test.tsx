@@ -1492,7 +1492,7 @@ describe("CurrentGameScreen seat panel", () => {
     expect(deckRows("owner")).toEqual([true, false])
     expect(deckRows("owner", 1)).toEqual([false, true])
     expect(deckRows("owner", 3)).toEqual([false, false])
-    expect(deckRows()).toEqual([false, false])
+    expect(deckRows()).toEqual([true, false])
   })
 
   it("offers no deck row on a later game of a match, where setup has decks locked", () => {

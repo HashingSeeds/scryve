@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState, type ComponentProps } from "r
 import type { SeatPanelContent } from "@/components/SeatPanel"
 import { guestDeckRouteId, useGuestDecks } from "@/features/decks/guestDeck"
 import type { DeckChoices } from "@/features/decks/LocalDeckChoicesSource"
+import { loadSharedDecks } from "@/features/decks/sharedDecks"
 import type { LobbyDeckPicker } from "@/features/lobby/LobbyDeckPicker"
 import {
   allDeckChoices,
@@ -66,6 +67,7 @@ export function useSeatDecks({
   const [loaded, setLoaded] = useState<OwnedDecks>()
   const accountDecks = loaded?.ownerId === ownerId ? loaded?.decks : undefined
   const guestDecks = useGuestDecks(seat !== undefined && Boolean(ownerId))
+  const [sharedDecks] = useState(loadSharedDecks)
   const [viewingAll, setViewingAll] = useState(false)
   const picking = useRef<symbol>(undefined)
   // why: a pick still saving when the account changes would attach under the old owner.
@@ -77,7 +79,7 @@ export function useSeatDecks({
   const choices = allDeckChoices(
     accountDecks === "unavailable" ? undefined : accountDecks,
     guestDecks,
-    [],
+    sharedDecks,
   )
     .filter((choice) => choice.system === system && choice.format === format)
     .sort((left, right) => (right.lastPlayedAt ?? 0) - (left.lastPlayedAt ?? 0))
@@ -142,7 +144,9 @@ export function useSeatDecks({
 
   const deck: Extract<SeatPanelContent["deck"], { kind: "pick" }> = {
     kind: "pick",
-    decks: accountDecks === undefined ? "loading" : listed.slice(0, SHOWN_DECKS),
+    // why: device decks are already here, so a slow account query never blocks them.
+    decks:
+      accountDecks === undefined && choices.length === 0 ? "loading" : listed.slice(0, SHOWN_DECKS),
     chosenId,
     onPick: choose,
     onViewAll: listed.length > SHOWN_DECKS ? () => setViewingAll(true) : undefined,

@@ -187,12 +187,14 @@ export function CurrentGameScreen({
   const phoneHint = usePhoneHint(runtime.game.id, isFresh && !!onPhoneSeat)
   // why: a game's deck rides on the account's own seat, so a fresh board setup never touched offers it on the seat setup will make yours.
   const freshSetup = isFresh && phase === "setup"
-  // why: a signed-out game keeps a stable device owner so its deck can attach, without handing another account's board to this device.
+  // why: a signed-out board with no account yet still offers device decks under this device, without touching another account's board.
   const deckOwnerId =
     ownerId ??
-    (runtime.game.account && isDeviceGameOwner(runtime.game.account.ownerId)
-      ? runtime.game.account.ownerId
-      : undefined)
+    (runtime.game.account === undefined
+      ? turnsStore.getDeviceId()
+      : isDeviceGameOwner(runtime.game.account.ownerId)
+        ? runtime.game.account.ownerId
+        : undefined)
   const rememberedSeat =
     runtime.game.account || !freshSetup || !deckOwnerId || !system || !attachesDecks(system)
       ? "none"
