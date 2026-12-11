@@ -574,7 +574,10 @@ export function CurrentGameScreen({
       setSummaryHidden(true)
       onSetup?.()
     }
-    if (step === "deckDetails" && deck) onDeckDetails?.(deck)
+    if (step === "deckDetails" && deck) {
+      setSummaryHidden(true)
+      onDeckDetails?.(deck)
+    }
   }
 
   // why: the dialog closes only after the discard, so anything it throws shows in the dialog instead of vanishing.

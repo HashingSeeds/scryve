@@ -1375,7 +1375,7 @@ describe("CurrentGameScreen mulligans", () => {
       account: {
         ownerId: "device_abc",
         meSeat: 0,
-        deckKey: "placeholder:device_abc:Borrowed Rowan:mtg:commander",
+        deckKey: "placeholder:device_abc:mtg:commander:Borrowed Rowan",
         deckName: "Borrowed Rowan",
       },
       now: 1,
