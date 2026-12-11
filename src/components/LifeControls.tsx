@@ -10,12 +10,15 @@ import type { LayoutRectangle, StyleProp, TextStyle, ViewStyle } from "react-nat
 import { Platform, StyleSheet, useWindowDimensions, View } from "react-native"
 import * as Haptics from "expo-haptics"
 import Animated, {
+  Easing,
   useAnimatedStyle,
   useSharedValue,
   withSequence,
+  withSpring,
   withTiming,
   type SharedValue,
 } from "react-native-reanimated"
+import Svg, { Path } from "react-native-svg"
 
 import { LIFE_BURST_MS } from "@/features/game/LifeLog"
 import { localGameRepository } from "@/features/game/localPersistence"
@@ -25,10 +28,12 @@ import { formatSigned } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
 import type { ThemedStyle } from "@/theme/types"
+import { accessibleForeground } from "@/utils/colorContrast"
 import type { ReducedMotionPreference } from "@/utils/useReducedMotion"
 
 import { BoardPressable } from "./BoardPressable"
 import { DIGIT_INK_HEIGHT, type ReadoutInk } from "./commanderDamageLayout"
+import { flingKey, useFlingAnchors } from "./CommanderFling"
 import {
   COMPACT_LIFE_GLYPH_LINE_HEIGHT,
   getDeltaFontSizeThatFits,
@@ -39,9 +44,21 @@ import {
   type LifeCardEdge,
 } from "./playerCardTypes"
 import { seatIdentityLabel } from "./SeatIdentity"
+import { Sword } from "./Sword"
 import { Text } from "./Text"
 
+export type PlantedCommanderAttack = {
+  attackerColor: string
+  /** why: known printed power (> 1) of the attacking commander; defaults to 1 when absent. */
+  power?: number
+  /** why: true while the sword is still flying in from the attacker's mark. */
+  flying: boolean
+  onHit: (amount: number) => void
+  onDismiss: () => void
+}
+
 export interface LifeControlsProps {
+  playerId?: string
   playerName: string
   seatNumber?: number
   disabled?: boolean
@@ -59,6 +76,10 @@ export interface LifeControlsProps {
   totalInk?: ReadoutInk
   /** why: an armed attacker's ink; the − takes it as an outline, so it reads as the place to tap. */
   targetInk?: string
+  /** why: set on the chosen defender when an attacker's sword is flying to or planted at this seat's −. */
+  plantedAttack?: PlantedCommanderAttack
+  /** why: connected unowned defender seat — exposes only the planted commander damage controls and − anchor, keeping ordinary life controls hidden. */
+  plantedOnly?: boolean
   onChange: (delta: LifeDelta) => void
   onOpenEditor?: () => void
   onPreview?: (pendingDelta: number) => void
@@ -221,6 +242,7 @@ export function overlayTint(foreground: string, alpha: number) {
 }
 
 export function LifeControls({
+  playerId,
   playerName,
   seatNumber = 1,
   disabled,
@@ -237,6 +259,8 @@ export function LifeControls({
   obstacle,
   totalInk,
   targetInk,
+  plantedAttack,
+  plantedOnly = false,
   onChange,
   onOpenEditor,
   onPreview,
@@ -246,6 +270,7 @@ export function LifeControls({
     themed,
     theme: { spacing },
   } = useAppTheme()
+  const anchors = useFlingAnchors()
   const { fontScale } = useWindowDimensions()
   const [zonesSize, setZonesSize] = useState({ width: 0, height: 0 })
   const recentDelta =
@@ -277,6 +302,43 @@ export function LifeControls({
   const locked = lockedReason !== undefined && !disabled
   const minusBump = useSharedValue(0)
   const plusBump = useSharedValue(0)
+  const plantPull = useSharedValue(0)
+  const plantStab = useSharedValue(0)
+  const plantedLanded = !!plantedAttack && !plantedAttack.flying
+  const inwardSign = contentRotation === 180 ? -1 : 1
+  useEffect(() => {
+    plantPull.set(
+      reducedMotion === false
+        ? withSpring(plantedLanded ? 1 : 0, PLANT_PULL_SPRING)
+        : plantedLanded
+          ? 1
+          : 0,
+    )
+  }, [plantedLanded, reducedMotion, plantPull])
+  const inwardPull = sideways
+    ? Math.round(Math.min(44, Math.max(20, zonesSize.height * 0.14)))
+    : Math.round(Math.min(56, Math.max(24, zonesSize.width * 0.14)))
+  const plantPullStyle = useAnimatedStyle(() => {
+    const shift = plantPull.value * inwardPull
+    if (contentRotation === 90) return { transform: [{ translateY: shift }] }
+    if (contentRotation === -90) return { transform: [{ translateY: -shift }] }
+    return { transform: [{ translateX: shift }] }
+  }, [contentRotation, inwardPull])
+  const plantStabStyle = useAnimatedStyle(
+    () => ({
+      transform: [{ translateX: inwardSign * plantStab.value * STAB_DISTANCE }],
+    }),
+    [inwardSign],
+  )
+  const triggerStab = useCallback(() => {
+    if (reducedMotion !== false) return
+    plantStab.set(
+      withSequence(
+        withTiming(1, { duration: 55, easing: Easing.out(Easing.quad) }),
+        withSpring(0, { damping: 14, stiffness: 260, mass: 0.6 }),
+      ),
+    )
+  }, [reducedMotion, plantStab])
   const minusBumpStyle = useAnimatedStyle(
     () => bumpStyle(minusBump.value, -1, reducedMotion, contentRotation),
     [reducedMotion, contentRotation],
@@ -350,6 +412,135 @@ export function LifeControls({
               ? Math.max((getDeltaTextWidth(feedback, deltaSize, fontScale) - lineHeight) / 2, 0)
               : 0
           const glyphLift = !showingDelta ? -SIGN_INK_DROP * glyphSize * glyphScale : 0
+          const plantedReserved =
+            direction === -1 && !!plantedAttack && !locked && (plantedOnly || !disabled)
+          const plantedHere = plantedReserved && plantedLanded
+          const primaryPower =
+            plantedAttack?.power && plantedAttack.power > 1 ? plantedAttack.power : 1
+          const hasPowerOption = primaryPower > 1
+          const swordOutline = plantedAttack
+            ? accessibleForeground(plantedAttack.attackerColor)
+            : undefined
+          const zoneBaseStyle = [
+            themed($zone),
+            sideways
+              ? themed(pinsToTopEdge ? $zoneSidewaysTop : $zoneSidewaysBottom)
+              : edge === "left"
+                ? themed($zoneLeft)
+                : themed($zoneRight),
+            slide,
+          ]
+          if (plantedOnly && direction === 1) {
+            return <View key={delta} pointerEvents="none" style={zoneBaseStyle} />
+          }
+          if (plantedHere && plantedAttack) {
+            return (
+              <View
+                key={delta}
+                testID={lifeControlTestId(seatNumber, delta)}
+                pointerEvents="box-none"
+                style={zoneBaseStyle}
+              >
+                <Animated.View style={minusBumpStyle}>
+                  <Animated.View
+                    ref={playerId ? anchors?.(flingKey.minus(playerId)) : undefined}
+                    style={plantPullStyle}
+                  >
+                    <View
+                      testID={`life-seat-${seatNumber}-planted`}
+                      style={[$plantedCluster, contentRotationStyle]}
+                    >
+                      <View style={$plantedSecondaryRow}>
+                        {hasPowerOption ? (
+                          <BoardPressable
+                            testID={`life-seat-${seatNumber}-planted-one`}
+                            accessibilityRole="button"
+                            accessibilityLabel={labelFor(-1)}
+                            hitSlop={6}
+                            onPress={() => {
+                              triggerStab()
+                              plantedAttack.onHit(1)
+                            }}
+                            style={({ pressed }) => [
+                              $plantedSecondaryPill,
+                              pressed && $plantedPressed,
+                            ]}
+                          >
+                            <Text
+                              text={formatSigned(-1)}
+                              size="xs"
+                              weight="bold"
+                              maxFontSizeMultiplier={1.2}
+                              style={$plantedSecondaryText}
+                            />
+                          </BoardPressable>
+                        ) : null}
+                        <BoardPressable
+                          testID={`life-seat-${seatNumber}-planted-dismiss`}
+                          accessibilityRole="button"
+                          accessibilityLabel={translate("common:done")}
+                          hitSlop={8}
+                          onPress={plantedAttack.onDismiss}
+                          style={({ pressed }) => [$plantedDismissPill, pressed && $plantedPressed]}
+                        >
+                          <Svg width={11} height={11} viewBox="0 0 12 12">
+                            <Path
+                              d="M2.5 2.5 L9.5 9.5 M9.5 2.5 L2.5 9.5"
+                              stroke="#FFFFFF"
+                              strokeWidth={2}
+                              strokeLinecap="round"
+                            />
+                          </Svg>
+                        </BoardPressable>
+                      </View>
+                      <Animated.View style={plantStabStyle}>
+                        <BoardPressable
+                          testID={`life-seat-${seatNumber}-planted-primary`}
+                          accessibilityRole="button"
+                          accessibilityLabel={labelFor(-primaryPower)}
+                          onPress={() => {
+                            triggerStab()
+                            plantedAttack.onHit(primaryPower)
+                          }}
+                          style={({ pressed }) => [
+                            $plantedPrimaryPill,
+                            compact && $plantedPrimaryPillCompact,
+                            { borderColor: plantedAttack.attackerColor },
+                            inwardSign < 0 && $plantedRowReverse,
+                            pressed && $plantedPressed,
+                          ]}
+                        >
+                          <Text
+                            text={formatSigned(-primaryPower)}
+                            weight="bold"
+                            maxFontSizeMultiplier={1.2}
+                            style={[$plantedPrimaryText, compact && $plantedPrimaryTextCompact]}
+                          />
+                          <View style={{ transform: [{ rotate: `${inwardSign * 90}deg` }] }}>
+                            <Sword
+                              size={compact ? 16 : 18}
+                              color={plantedAttack.attackerColor}
+                              outline={swordOutline}
+                            />
+                          </View>
+                        </BoardPressable>
+                      </Animated.View>
+                    </View>
+                  </Animated.View>
+                </Animated.View>
+              </View>
+            )
+          }
+          if (plantedOnly) {
+            return (
+              <View key={delta} pointerEvents="none" style={zoneBaseStyle}>
+                <Animated.View
+                  ref={playerId ? anchors?.(flingKey.minus(playerId)) : undefined}
+                  style={plantPullStyle}
+                />
+              </View>
+            )
+          }
           return (
             <BoardPressable
               key={delta}
@@ -358,14 +549,16 @@ export function LifeControls({
               disabled={locked ? undefined : disabled}
               accessibilityRole="button"
               accessibilityState={{ disabled: !!disabled || locked }}
-              accessibilityLabel={labelFor(delta)}
+              accessibilityLabel={plantedReserved ? labelFor(-primaryPower) : labelFor(delta)}
               accessibilityHint={
                 locked
                   ? lockedReason
-                  : translate(`board:lifeControls.hint.${rules.id}`, { identity, delta })
+                  : plantedReserved
+                    ? undefined
+                    : translate(`board:lifeControls.hint.${rules.id}`, { identity, delta })
               }
               accessibilityActions={
-                locked
+                locked || plantedReserved
                   ? undefined
                   : [
                       {
@@ -377,20 +570,14 @@ export function LifeControls({
                     ]
               }
               style={({ pressed }) => [
-                themed($zone),
-                sideways
-                  ? themed(pinsToTopEdge ? $zoneSidewaysTop : $zoneSidewaysBottom)
-                  : edge === "left"
-                    ? themed($zoneLeft)
-                    : themed($zoneRight),
-                slide,
+                ...zoneBaseStyle,
                 pressed &&
                   !disabled &&
                   !locked && { backgroundColor: overlayTint(foreground, 0.14) },
               ]}
               delayLongPress={450}
               onPressIn={() => {
-                if (locked) return
+                if (locked || plantedReserved) return
                 longPressHandled.current = null
                 onPreview?.(delta)
                 clearTimeout(previewTimer.current)
@@ -398,17 +585,23 @@ export function LifeControls({
               }}
               onPressOut={endPreview}
               onLongPress={() => {
-                if (locked) return
+                if (locked || plantedReserved) return
                 longPressHandled.current = direction
                 endPreview()
                 onOpenEditor?.()
               }}
               onAccessibilityAction={({ nativeEvent }) => {
+                if (plantedReserved) return
                 if (nativeEvent.actionName === "longpress") onOpenEditor?.()
               }}
               onPress={() => {
                 if (locked) {
                   bump(direction === -1 ? minusBump : plusBump)
+                  return
+                }
+                if (plantedReserved && plantedAttack) {
+                  triggerStab()
+                  plantedAttack.onHit(primaryPower)
                   return
                 }
                 if (longPressHandled.current === direction) {
@@ -421,56 +614,62 @@ export function LifeControls({
               }}
             >
               <Animated.View style={direction === -1 ? minusBumpStyle : plusBumpStyle}>
-                <View
-                  style={
+                <Animated.View
+                  ref={
+                    direction === -1 && playerId ? anchors?.(flingKey.minus(playerId)) : undefined
+                  }
+                  style={[
                     outlined
                       ? { width: targetOutlineSize, height: targetOutlineSize, ...$centered }
-                      : undefined
-                  }
+                      : undefined,
+                    direction === -1 && plantPullStyle,
+                  ]}
                 >
-                  {outlined ? (
-                    <View
-                      testID={`life-seat-${seatNumber}-outline`}
-                      pointerEvents="none"
+                  <>
+                    {outlined ? (
+                      <View
+                        testID={`life-seat-${seatNumber}-outline`}
+                        pointerEvents="none"
+                        style={[
+                          StyleSheet.absoluteFill,
+                          $targetOutline,
+                          { borderRadius: targetOutlineSize / 2, borderColor: targetInk },
+                        ]}
+                      />
+                    ) : null}
+                    <Text
+                      text={feedback}
+                      maxFontSizeMultiplier={1.3}
+                      numberOfLines={1}
                       style={[
-                        StyleSheet.absoluteFill,
-                        $targetOutline,
-                        { borderRadius: targetOutlineSize / 2, borderColor: targetInk },
+                        themed(compact ? $compactGlyph : $glyph),
+                        deltaSize !== undefined && { fontSize: deltaSize },
+                        overhang
+                          ? {
+                              transform: [
+                                { translateY: pinsToTopEdge ? overhang : -overhang },
+                                { rotate: `${contentRotation}deg` },
+                              ],
+                            }
+                          : glyphLift
+                            ? {
+                                transform: contentRotation
+                                  ? [{ rotate: `${contentRotation}deg` }, { translateY: glyphLift }]
+                                  : [{ translateY: glyphLift }],
+                              }
+                            : contentRotationStyle,
+                        { color: foreground },
+                        locked && $lockedGlyph,
                       ]}
                     />
-                  ) : null}
-                  <Text
-                    text={feedback}
-                    maxFontSizeMultiplier={1.3}
-                    numberOfLines={1}
-                    style={[
-                      themed(compact ? $compactGlyph : $glyph),
-                      deltaSize !== undefined && { fontSize: deltaSize },
-                      overhang
-                        ? {
-                            transform: [
-                              { translateY: pinsToTopEdge ? overhang : -overhang },
-                              { rotate: `${contentRotation}deg` },
-                            ],
-                          }
-                        : glyphLift
-                          ? {
-                              transform: contentRotation
-                                ? [{ rotate: `${contentRotation}deg` }, { translateY: glyphLift }]
-                                : [{ translateY: glyphLift }],
-                            }
-                          : contentRotationStyle,
-                      { color: foreground },
-                      locked && $lockedGlyph,
-                    ]}
-                  />
-                </View>
+                  </>
+                </Animated.View>
               </Animated.View>
             </BoardPressable>
           )
         })}
       </View>
-      {totalInk && onOpenEditor && zonesSize.width > 0 && !disabled && !locked ? (
+      {!plantedOnly && totalInk && onOpenEditor && zonesSize.width > 0 && !disabled && !locked ? (
         // why: the total is the first thing people tap, so it opens the editor instead of landing on the − or + half under it.
         <BoardPressable
           testID={`life-total-target-seat-${seatNumber}`}
@@ -548,3 +747,76 @@ const $lockedGlyph: TextStyle = { opacity: 0.25 }
 // why: the outline fills a box the glyph is centered in, so it stays round when the glyph turns with the seat.
 const $centered: ViewStyle = { alignItems: "center", justifyContent: "center" }
 const $targetOutline: ViewStyle = { borderWidth: 2 }
+
+const STAB_DISTANCE = 10
+const PLANT_PULL_SPRING = { damping: 16, stiffness: 220, mass: 0.75 }
+
+const $plantedCluster: ViewStyle = {
+  alignItems: "center",
+  justifyContent: "center",
+  // why: symmetric top/bottom room keeps the primary pill dead-level with the resting − while keeping the secondary row above it inside the view's hit bounds.
+  paddingVertical: 30,
+}
+const $plantedPrimaryPill: ViewStyle = {
+  flexDirection: "row",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: 5,
+  paddingHorizontal: 10,
+  minHeight: 36,
+  borderRadius: 999,
+  backgroundColor: "rgba(14, 16, 22, 0.88)",
+  borderWidth: 1.5,
+  shadowColor: "#000000",
+  shadowOpacity: 0.3,
+  shadowRadius: 8,
+  shadowOffset: { width: 0, height: 2 },
+  elevation: 5,
+}
+const $plantedPrimaryPillCompact: ViewStyle = {
+  paddingHorizontal: 8,
+  minHeight: 32,
+  gap: 4,
+}
+const $plantedRowReverse: ViewStyle = { flexDirection: "row-reverse" }
+const $plantedPrimaryText: TextStyle = {
+  color: "#FFFFFF",
+  fontSize: 18,
+  lineHeight: 22,
+}
+const $plantedPrimaryTextCompact: TextStyle = {
+  fontSize: 16,
+  lineHeight: 19,
+}
+const $plantedSecondaryRow: ViewStyle = {
+  position: "absolute",
+  top: 0,
+  flexDirection: "row",
+  alignItems: "center",
+  gap: 6,
+}
+const $plantedSecondaryPill: ViewStyle = {
+  paddingHorizontal: 9,
+  height: 24,
+  borderRadius: 999,
+  alignItems: "center",
+  justifyContent: "center",
+  backgroundColor: "rgba(14, 16, 22, 0.78)",
+  borderWidth: 1,
+  borderColor: "rgba(255, 255, 255, 0.28)",
+}
+const $plantedSecondaryText: TextStyle = {
+  color: "#FFFFFF",
+  lineHeight: 14,
+}
+const $plantedDismissPill: ViewStyle = {
+  width: 24,
+  height: 24,
+  borderRadius: 12,
+  alignItems: "center",
+  justifyContent: "center",
+  backgroundColor: "rgba(14, 16, 22, 0.72)",
+  borderWidth: 1,
+  borderColor: "rgba(255, 255, 255, 0.22)",
+}
+const $plantedPressed: ViewStyle = { opacity: 0.75, transform: [{ scale: 0.94 }] }

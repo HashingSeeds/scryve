@@ -357,6 +357,8 @@ export default {
     benchFocusHint: "タップでダメージを数えるか入れ替えます。編集もできます。",
   },
   commander: {
+    targetPlayer: "対象のプレイヤー？",
+    damageCaption: "統率者ダメージ",
     unnamed: "統率者",
     unnamedPartner: "パートナー",
     totalFrom: "{{name}}からの統率者ダメージ{{damage}}",

@@ -406,6 +406,8 @@ export default {
     benchFocusHint: "اضغط لحساب الضرر عليه أو تبديله، أو عدّله.",
   },
   commander: {
+    targetPlayer: "أي لاعب تستهدف؟",
+    damageCaption: "ضرر القائد",
     unnamed: "القائد",
     unnamedPartner: "الشريك",
     totalFrom: "ضرر القائد {{damage}} من {{name}}",

@@ -359,6 +359,8 @@ export default {
     benchFocusHint: "탭하여 데미지를 세거나, 교체하거나, 편집하세요.",
   },
   commander: {
+    targetPlayer: "누가 피해를 받나요?",
+    damageCaption: "커맨더 피해",
     unnamed: "커맨더",
     unnamedPartner: "파트너",
     totalFrom: "{{name}}의 커맨더 피해 {{damage}}점",

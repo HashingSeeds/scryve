@@ -5,6 +5,7 @@ import Animated, { useAnimatedStyle } from "react-native-reanimated"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 
 import { BoardLayoutEpochContext } from "@/devtools/perfMetrics"
+import { useSeatCommanders } from "@/features/decks/seatCommander"
 import type { SeatDeck } from "@/features/decks/useSeatDeckCards"
 import type { CommanderDamagePort } from "@/features/game/commanderWho"
 import type { DiceSeatChip, DiceTool, MulliganAction } from "@/features/game/dice"
@@ -35,7 +36,12 @@ import { useTopEdgeBand } from "@/utils/useTopEdgeBand"
 import { useBoardCornerRadii } from "./boardCorners"
 import { commanderBoardSeats } from "./commanderDamageLayout"
 import { CommanderFling } from "./CommanderFling"
-import type { LifeCardWho } from "./CommanderMarks"
+import {
+  DefenderPickerOverlay,
+  type DefenderPicker,
+  type DefenderPickerSeat,
+  type LifeCardWho,
+} from "./CommanderMarks"
 import { CommanderTable } from "./CommanderTable"
 import type { TablePoint } from "./commanderTableLayout"
 import { counterOutReason, seatTableState } from "./CounterChips"
@@ -47,6 +53,7 @@ import {
 import type { LifeCardDice } from "./DiceSeatOverlay"
 import { EdgeTabsShownContext } from "./EdgeTabs"
 import { LifeCard, type LifeCardOut } from "./LifeCard"
+import type { PlantedCommanderAttack } from "./LifeControls"
 import {
   COMPACT_LIFE_GLYPH_LINE_HEIGHT,
   COMPACT_LIFE_TARGET_SIZE,
@@ -406,13 +413,24 @@ export function PlayerGrid({
     toPhone?: boolean
   }>()
   const [openTable, setOpenTable] = useState<{ playerId: PlayerId; grid: TablePoint }>()
+  const [attack, setAttack] = useState<
+    | { kind: "picking"; attacker: PlayerId; commander: CommanderSlot }
+    | {
+        kind: "planted"
+        attacker: PlayerId
+        commander: CommanderSlot
+        defender: PlayerId
+        throwId: number
+        flying: boolean
+      }
+  >()
   const [pendingOpen, setPendingOpen] = useState(seatPanel?.openWhenReady)
   const reportOpen = useContext(CounterNameOpenContext)
   const openIndex = players.findIndex(({ id }) => id === openPanel?.playerId)
   const openContent = openIndex < 0 ? undefined : seatPanel?.contentFor(players[openIndex])
   if (openPanel && !openContent) setOpenPanel(undefined)
-  // why: an open commander table covers its seat's corner by the menu, so the menu steps aside as it does for the seat panel.
-  const panelOpen = !!openContent || !!openTable
+  // why: an open commander table or target picker can sit over the menu pentagon, so the menu steps aside as it does for the seat panel.
+  const panelOpen = !!openContent || !!openTable || attack?.kind === "picking"
   useEffect(() => {
     if (!panelOpen) return
     reportOpen?.(true)
@@ -459,6 +477,23 @@ export function PlayerGrid({
   const commanderWho = useCommanderWho(onChange, commanderDamage?.commit)
   const asking = commanderDamage ? commanderWho.who : undefined
   const armed = commanderDamage ? commanderWho.armed : undefined
+  const nextPlantId = useRef(0)
+  const attackAttackerIndex = attack ? players.findIndex(({ id }) => id === attack.attacker) : -1
+  const attackAttacker = attackAttackerIndex >= 0 ? players[attackAttackerIndex] : undefined
+  const attackCommanders = useSeatCommanders(attackAttacker && getSeatDeck?.(attackAttacker))
+  const attackPower = attack ? attackCommanders[attack.commander ? 1 : 0]?.power : undefined
+  if (
+    attack &&
+    (!commanderDamage ||
+      teams ||
+      attackAttackerIndex < 0 ||
+      (outState && outReason(outState, attack.attacker)) ||
+      (attack.kind === "planted" &&
+        (!players.some(({ id }) => id === attack.defender) ||
+          (outState && outReason(outState, attack.defender)))))
+  ) {
+    setAttack(undefined)
+  }
   const teamOf = (id: PlayerId) =>
     teamIndexes.find((members) => members.some((member) => players[member]?.id === id))
   /** why: whether `from` can have dealt a change to `to`, whose total is `life`. A connected game writes the hit for the attacker or the defender, either head on a 2HG team, so it counts only when this device holds one of them. */
@@ -469,7 +504,7 @@ export function PlayerGrid({
     const { canLabel } = commanderDamage
     return !canLabel || [from, to, life].some(canLabel)
   }
-  /** why: while a − waits, every opponent who could have dealt it wakes. With nothing waiting, every mark can be tapped to arm its seat; the armed mark stays tappable to drop the arm, and while its hit is plain, any mark can take it. */
+  /** why: while a − waits, every opponent who could have dealt it wakes. With nothing waiting, tapping an attacker's mark opens a defender picker right over that mark; picking a defender throws the sword to their − button. */
   function whoFor(attacker: GamePlayer): LifeCardWho | undefined {
     if (!commanderDamage) return undefined
     if (outState && outReason(outState, attacker.id)) return undefined
@@ -484,14 +519,24 @@ export function PlayerGrid({
       idle: !asking && !armed,
       singleCommander: !!commanderDamage.singleCommander || !!teams,
       window: commanderWho.window,
-      onPress: stable(`who:${attacker.id}`, (commander: CommanderSlot) =>
+      onPress: stable(`who:${attacker.id}`, (commander: CommanderSlot) => {
+        if (!asking && !armed && !teams) {
+          setAttack((current) =>
+            current?.kind === "picking" &&
+            current.attacker === attacker.id &&
+            current.commander === commander
+              ? undefined
+              : { kind: "picking", attacker: attacker.id, commander },
+          )
+          return
+        }
         commanderWho.dispatch({
           type: "mark",
           from: attacker.id,
           commander,
           hits: (to, life) => canHit(attacker.id, to, life),
-        }),
-      ),
+        })
+      }),
     }
   }
   const armedHits = commanderDamage && armed ? commanderWho.hits : undefined
@@ -638,6 +683,27 @@ export function PlayerGrid({
                   armed && armedInk && canHit(armed.from, player.id, actor.id)
                     ? armedInk
                     : undefined,
+                plantedAttack:
+                  !teams &&
+                  attack?.kind === "planted" &&
+                  attack.defender === player.id &&
+                  attackAttackerIndex >= 0
+                    ? ({
+                        attackerColor: teamColor(attackAttackerIndex),
+                        power: attackPower,
+                        flying: attack.flying,
+                        onHit: stable(`plant-hit:${player.id}`, (amount: number) =>
+                          commanderDamage.commit(attack.attacker, [
+                            {
+                              toPlayerId: player.id,
+                              ...(attack.commander ? { commander: attack.commander } : {}),
+                              delta: amount,
+                            },
+                          ]),
+                        ),
+                        onDismiss: stable(`plant-dismiss:${player.id}`, () => setAttack(undefined)),
+                      } satisfies PlantedCommanderAttack)
+                    : undefined,
                 deck: getSeatDeck?.(player),
                 partners: player.partners,
                 onOpenTable: stable(`table:${player.id}`, (grid: TablePoint) =>
@@ -678,17 +744,20 @@ export function PlayerGrid({
         }
         onPhone={panel?.phone?.kind === "held"}
         onPlayStart={onPlayStart && stable("playStart", onPlayStart)}
-        onChange={stable(`change:${player.id}`, (delta: LifeDelta) =>
-          commanderDamage
-            ? commanderWho.dispatch({
-                type: "life",
-                to: player.id,
-                life: actor.id,
-                delta,
-                hits: (from) => canHit(from, player.id, actor.id),
-              })
-            : onChange(actor.id, delta),
-        )}
+        onChange={stable(`change:${player.id}`, (delta: LifeDelta) => {
+          if (attack) setAttack(undefined)
+          if (commanderDamage) {
+            commanderWho.dispatch({
+              type: "life",
+              to: player.id,
+              life: actor.id,
+              delta,
+              hits: (from) => canHit(from, player.id, actor.id),
+            })
+          } else {
+            onChange(actor.id, delta)
+          }
+        })}
         style={place.style}
       />
     )
@@ -770,6 +839,72 @@ export function PlayerGrid({
       setPendingOpen(undefined)
       seatPanel?.onOpen()
     })
+  }
+
+  function renderDefenderPicker() {
+    if (!commanderDamage || teams || attack?.kind !== "picking" || attackAttackerIndex < 0) {
+      return null
+    }
+    const row = seatedRows.findIndex((seats) => seats.includes(attackAttackerIndex))
+    const frame = frames[row]?.[seatedRows[row]?.indexOf(attackAttackerIndex) ?? -1]
+    const attacker = players[attackAttackerIndex]
+    if (!frame || !attacker) return null
+    const { card, rotation } = frame
+    const inset = 24
+    const anchor =
+      rotation === 180
+        ? { x: card.x + card.width / 2, y: card.y + card.height - inset }
+        : rotation === 90
+          ? { x: card.x + card.width - inset, y: card.y + card.height / 2 }
+          : rotation === -90
+            ? { x: card.x + inset, y: card.y + card.height / 2 }
+            : { x: card.x + card.width / 2, y: card.y + inset }
+    const picker: DefenderPicker = {
+      rows: seatedRows.map((seatRow, rowIndex) =>
+        seatRow.flatMap((seatIndex, colIndex): DefenderPickerSeat[] => {
+          if (seatIndex === null) {
+            return [{ kind: "empty", key: `empty-${rowIndex}-${colIndex}` }]
+          }
+          const candidate = players[seatIndex]
+          if (!candidate) return []
+          const isSelf = candidate.id === attacker.id
+          const isOut =
+            !isSelf &&
+            (Boolean(outState && outReason(outState, candidate.id)) ||
+              !canHit(attacker.id, candidate.id, candidate.id))
+          return [
+            {
+              playerId: candidate.id,
+              seatNumber: seatIndex + 1,
+              playerName: candidate.name,
+              color: teamColor(seatIndex),
+              shape: candidate.shape,
+              kind: isSelf ? "self" : isOut ? "out" : "defender",
+            },
+          ]
+        }),
+      ),
+      onPick: (defenderId) => {
+        nextPlantId.current += 1
+        setAttack({
+          kind: "planted",
+          attacker: attacker.id,
+          commander: attack.commander,
+          defender: defenderId,
+          throwId: nextPlantId.current,
+          flying: true,
+        })
+      },
+      onCancel: () => setAttack(undefined),
+    }
+    return (
+      <DefenderPickerOverlay
+        seatNumber={attackAttackerIndex + 1}
+        anchor={anchor}
+        rotation={rotation}
+        picker={picker}
+      />
+    )
   }
 
   function renderSeatPanel() {
@@ -902,6 +1037,24 @@ export function PlayerGrid({
         style={$frame}
       >
         <CommanderFling
+          plant={
+            attack?.kind === "planted" && attackAttackerIndex >= 0
+              ? {
+                  id: attack.throwId,
+                  attacker: attack.attacker,
+                  partner: !!attack.commander,
+                  defender: attack.defender,
+                  color: teamColor(attackAttackerIndex),
+                }
+              : undefined
+          }
+          onPlantLand={stable("plant-land", (id: number) =>
+            setAttack((current) =>
+              current?.kind === "planted" && current.throwId === id && current.flying
+                ? { ...current, flying: false }
+                : current,
+            ),
+          )}
           flight={
             // why: the attacker can leave the board while its hit still waits, when a synced board replaces the seats.
             flightAttacker && thrower >= 0
@@ -1021,6 +1174,7 @@ export function PlayerGrid({
             {nameBoard.panels}
             {renderCommanderTable()}
             {renderSeatPanel()}
+            {renderDefenderPicker()}
           </Animated.View>
         </CommanderFling>
         {covered ? <View pointerEvents="none" style={themed($coverScrim)} /> : null}

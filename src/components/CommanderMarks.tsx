@@ -4,6 +4,8 @@ import { View } from "react-native"
 import Animated, {
   cancelAnimation,
   Easing,
+  FadeIn,
+  FadeOut,
   ReduceMotion,
   runOnJS,
   runOnUI,
@@ -14,12 +16,13 @@ import Animated, {
   withTiming,
   type SharedValue,
 } from "react-native-reanimated"
-import Svg, { Circle } from "react-native-svg"
+import Svg, { Circle, Path } from "react-native-svg"
 
 import type { AwakeWindow } from "@/features/game/commanderWho"
 import { PARTNER_COMMANDER } from "@/features/game/domain"
-import type { CommanderSlot } from "@/features/game/types"
+import type { CommanderSlot, PlayerId } from "@/features/game/types"
 import { translate } from "@/i18n/translate"
+import { accessibleForeground } from "@/utils/colorContrast"
 import { useReducedMotion } from "@/utils/useReducedMotion"
 
 import { BoardPressable } from "./BoardPressable"
@@ -85,6 +88,27 @@ export function wakeRingOverhang(art: { width: number; height: number }) {
   }
 }
 
+export type DefenderPickerSeat =
+  | {
+      playerId: PlayerId
+      seatNumber: number
+      playerName: string
+      color: string
+      shape?: PlayerMarkShape
+      kind: "self" | "defender" | "out"
+    }
+  | {
+      kind: "empty"
+      key: string
+    }
+
+export type DefenderPicker = {
+  /** why: rows in physical board order (matching CommanderStrip / CommanderTable), which DefenderPickerOverlay orients to the attacker's seat rotation. */
+  rows: readonly (readonly DefenderPickerSeat[])[]
+  onPick: (defenderId: PlayerId) => void
+  onCancel: () => void
+}
+
 /** why: a commander seat's mark sits above its life. After another seat's −, it wakes so a tap says this seat's commander dealt it. A seat with partners, from its deck or turned on in its seat sheet, splits into two marks, named from the deck when it has them. */
 export function CommanderMarks({
   playerId,
@@ -115,8 +139,7 @@ export function CommanderMarks({
 }) {
   const art = seatMarkArt(shape ?? shapeForSeat(seatNumber), compact)
   const throwing = useThrowingAttacker(playerId)
-  const split =
-    ((!!who && !who.idle && !who.singleCommander) || throwing) && (partners || names.length === 2)
+  const split = ((!!who && !who.singleCommander) || throwing) && (partners || names.length === 2)
   const slots: readonly CommanderSlot[] = split ? [undefined, PARTNER_COMMANDER] : [undefined]
   const ringDiameter = wakeRingDiameter(art)
   const labelOffset = wakeRingOverhang(art).x + LABEL_GAP
@@ -176,6 +199,141 @@ export function CommanderMarks({
           </Fragment>
         )
       })}
+    </View>
+  )
+}
+
+const PICKER_BOX_W = 320
+const PICKER_BOX_H = 220
+
+const PICKER_GRID_FLOW: Record<
+  number,
+  { outer: ViewStyle["flexDirection"]; inner: ViewStyle["flexDirection"] }
+> = {
+  0: { outer: "column", inner: "row" },
+  180: { outer: "column-reverse", inner: "row-reverse" },
+  90: { outer: "row", inner: "column-reverse" },
+  [-90]: { outer: "row-reverse", inner: "column" },
+}
+
+/** why: floating defender picker rendered at the board level (outside the attacker's card) so it never clips against card seams or rounded corners, with seats mapped spatially like the table and Cancel in the attacker's own seat. */
+export function DefenderPickerOverlay({
+  seatNumber,
+  anchor,
+  rotation,
+  picker,
+}: {
+  seatNumber: number
+  anchor: { x: number; y: number }
+  rotation: number
+  picker: DefenderPicker
+}) {
+  const reducedMotion = useReducedMotion()
+  const flow = PICKER_GRID_FLOW[rotation] ?? PICKER_GRID_FLOW[0]
+  return (
+    <View
+      pointerEvents="box-none"
+      style={[
+        $pickerAnchor,
+        {
+          left: anchor.x - PICKER_BOX_W / 2,
+          top: anchor.y - PICKER_BOX_H / 2,
+          transform: [{ rotate: `${rotation}deg` }],
+        },
+      ]}
+    >
+      <Animated.View
+        testID={`commander-defender-picker-seat-${seatNumber}`}
+        entering={reducedMotion === false ? FadeIn.duration(160) : undefined}
+        exiting={reducedMotion === false ? FadeOut.duration(120) : undefined}
+        style={$pickerCard}
+      >
+        <Text
+          text={translate("board:commander.targetPlayer")}
+          size="xs"
+          weight="semiBold"
+          maxFontSizeMultiplier={1.2}
+          style={$pickerTitle}
+        />
+        <View style={[$pickerGrid, { flexDirection: flow.outer }]}>
+          {picker.rows.map((row, rowIndex) => (
+            <View key={rowIndex} style={[$pickerRow, { flexDirection: flow.inner }]}>
+              {row.map((seat) => {
+                if (seat.kind === "empty") {
+                  return <View key={seat.key} style={$pickerChip} />
+                }
+                if (seat.kind === "self") {
+                  return (
+                    <BoardPressable
+                      key={seat.playerId}
+                      testID={`commander-picker-cancel-seat-${seatNumber}`}
+                      accessibilityRole="button"
+                      accessibilityLabel={translate("common:cancel")}
+                      hitSlop={6}
+                      onPress={picker.onCancel}
+                      style={({ pressed }) => [$pickerCancel, pressed && $pickerPressed]}
+                    >
+                      <Svg width={14} height={14} viewBox="0 0 12 12">
+                        <Path
+                          d="M2.5 2.5 L9.5 9.5 M9.5 2.5 L2.5 9.5"
+                          stroke="#FFFFFF"
+                          strokeWidth={2}
+                          strokeLinecap="round"
+                        />
+                      </Svg>
+                    </BoardPressable>
+                  )
+                }
+                const chipInk = accessibleForeground(seat.color)
+                if (seat.kind === "out") {
+                  return (
+                    <View
+                      key={seat.playerId}
+                      style={[$pickerChip, $pickerChipOut, { backgroundColor: seat.color }]}
+                    >
+                      <PlayerMark
+                        seatNumber={seat.seatNumber}
+                        shape={seat.shape}
+                        color={chipInk}
+                        insetSwordColor={seat.color}
+                        size={18}
+                      />
+                    </View>
+                  )
+                }
+                return (
+                  <BoardPressable
+                    key={seat.playerId}
+                    testID={`commander-pick-defender-${seat.seatNumber}`}
+                    accessibilityRole="button"
+                    accessibilityLabel={seat.playerName}
+                    hitSlop={4}
+                    onPress={() => picker.onPick(seat.playerId)}
+                    style={({ pressed }) => [
+                      $pickerChip,
+                      { backgroundColor: seat.color },
+                      pressed && $pickerPressed,
+                    ]}
+                  >
+                    <PlayerMark
+                      seatNumber={seat.seatNumber}
+                      shape={seat.shape}
+                      color={chipInk}
+                      insetSwordColor={seat.color}
+                      size={20}
+                    />
+                  </BoardPressable>
+                )
+              })}
+            </View>
+          ))}
+        </View>
+        <Text
+          text={translate("board:commander.damageCaption")}
+          maxFontSizeMultiplier={1.2}
+          style={$pickerSubtitle}
+        />
+      </Animated.View>
     </View>
   )
 }
@@ -406,3 +564,70 @@ const $mark: ViewStyle = { alignItems: "center", justifyContent: "center" }
 const $label: TextStyle = { position: "absolute" }
 const $labelStart: TextStyle = { right: "100%", textAlign: "right" }
 const $labelEnd: TextStyle = { left: "100%", textAlign: "left" }
+const $pickerAnchor: ViewStyle = {
+  position: "absolute",
+  zIndex: 30,
+  width: PICKER_BOX_W,
+  height: PICKER_BOX_H,
+  alignItems: "center",
+  justifyContent: "center",
+}
+const $pickerCard: ViewStyle = {
+  alignItems: "center",
+  gap: 6,
+  paddingHorizontal: 12,
+  paddingTop: 8,
+  paddingBottom: 7,
+  borderRadius: 18,
+  backgroundColor: "rgba(14, 16, 22, 0.94)",
+  borderWidth: 1,
+  borderColor: "rgba(255, 255, 255, 0.22)",
+  shadowColor: "#000000",
+  shadowOpacity: 0.4,
+  shadowRadius: 12,
+  shadowOffset: { width: 0, height: 4 },
+  elevation: 8,
+}
+const $pickerTitle: TextStyle = {
+  color: "#FFFFFF",
+  fontSize: 12,
+  lineHeight: 15,
+}
+const $pickerGrid: ViewStyle = {
+  alignItems: "center",
+  justifyContent: "center",
+  gap: 8,
+}
+const $pickerRow: ViewStyle = {
+  alignItems: "center",
+  justifyContent: "center",
+  gap: 8,
+}
+const $pickerSubtitle: TextStyle = {
+  color: "rgba(255, 255, 255, 0.52)",
+  fontSize: 10,
+  lineHeight: 12,
+}
+const $pickerChip: ViewStyle = {
+  width: 36,
+  height: 36,
+  borderRadius: 18,
+  alignItems: "center",
+  justifyContent: "center",
+  borderWidth: 1.5,
+  borderColor: "rgba(255, 255, 255, 0.45)",
+}
+const $pickerChipOut: ViewStyle = {
+  opacity: 0.28,
+}
+const $pickerCancel: ViewStyle = {
+  width: 36,
+  height: 36,
+  borderRadius: 18,
+  alignItems: "center",
+  justifyContent: "center",
+  backgroundColor: "rgba(255, 255, 255, 0.14)",
+  borderWidth: 1,
+  borderColor: "rgba(255, 255, 255, 0.22)",
+}
+const $pickerPressed: ViewStyle = { opacity: 0.72, transform: [{ scale: 0.94 }] }

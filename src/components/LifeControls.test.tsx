@@ -310,6 +310,59 @@ describe("LifeControls", () => {
     expect(style.paddingLeft).toBeUndefined()
     expect(style.paddingRight).toBeUndefined()
   })
+
+  it("reserves − for commander damage while flying, renders planted buttons outside any outer button, and hides ordinary controls when plantedOnly", () => {
+    const onChange = jest.fn()
+    const onHit = jest.fn()
+    const onDismiss = jest.fn()
+    const view = render(
+      <ThemeProvider initialContext="light">
+        <LifeControls
+          playerName="Ada"
+          plantedAttack={{
+            attackerColor: "#E5484D",
+            power: 4,
+            flying: true,
+            onHit,
+            onDismiss,
+          }}
+          onChange={onChange}
+        />
+      </ThemeProvider>,
+    )
+    const minus = view.getByTestId("life-seat-1--1")
+    expect(minus.props.accessibilityActions).toBeUndefined()
+    expect(minus.props.accessibilityLabel).toContain("4")
+    fireEvent.press(minus)
+    expect(onChange).not.toHaveBeenCalled()
+    expect(onHit).toHaveBeenCalledWith(4)
+
+    view.rerender(
+      <ThemeProvider initialContext="light">
+        <LifeControls
+          playerName="Ada"
+          disabled
+          plantedOnly
+          plantedAttack={{
+            attackerColor: "#E5484D",
+            power: 4,
+            flying: false,
+            onHit,
+            onDismiss,
+          }}
+          onChange={onChange}
+        />
+      </ThemeProvider>,
+    )
+    expect(view.getByTestId("life-seat-1--1").props.accessibilityRole).toBeUndefined()
+    expect(view.queryByTestId("life-seat-1-1")).toBeNull()
+    fireEvent.press(view.getByTestId("life-seat-1-planted-primary"))
+    expect(onHit).toHaveBeenLastCalledWith(4)
+    fireEvent.press(view.getByTestId("life-seat-1-planted-one"))
+    expect(onHit).toHaveBeenLastCalledWith(1)
+    fireEvent.press(view.getByTestId("life-seat-1-planted-dismiss"))
+    expect(onDismiss).toHaveBeenCalledTimes(1)
+  })
 })
 
 describe("glyphSlide", () => {
