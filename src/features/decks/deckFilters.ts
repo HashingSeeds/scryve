@@ -4,7 +4,7 @@ import { isSystemVisible } from "@/features/game/systemVisibility"
 import { load, loadString, save, saveString } from "@/utils/storage"
 
 import { isColorMatch, SEARCH_COLORS, type ColorMatch } from "./colorMatch"
-import { DEFAULT_DECK_GAME, defaultDeckFormat } from "../../../convex/lib/deckGames"
+import { DEFAULT_DECK_GAME, deckFormats, defaultDeckFormat } from "../../../convex/lib/deckGames"
 
 export const ALL_FORMATS = "all"
 
@@ -32,11 +32,16 @@ function storedColorMatch() {
   return isColorMatch(saved) ? saved : DEFAULT_COLOR_MATCH
 }
 
-export function useDeckFilters() {
-  const [game, setGameState] = useState(storedGame)
-  const [format, setFormatState] = useState(
-    () => loadString(formatKey(storedGame())) ?? ALL_FORMATS,
+export function useDeckFilters(initial?: { game?: string; format?: string }) {
+  const [game, setGameState] = useState(() =>
+    initial?.game && isSystemVisible(initial.game) ? initial.game : storedGame(),
   )
+  const [format, setFormatState] = useState(() => {
+    const game = initial?.game && isSystemVisible(initial.game) ? initial.game : storedGame()
+    const formats = deckFormats(game).map(({ id }) => id)
+    if (initial?.format && formats.includes(initial.format)) return initial.format
+    return loadString(formatKey(game)) ?? ALL_FORMATS
+  })
 
   const setFormat = useCallback(
     (next: string) => {

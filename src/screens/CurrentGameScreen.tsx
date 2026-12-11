@@ -100,6 +100,12 @@ export interface CurrentGameScreenProps {
   onRules?: (system: SystemId, ruleId?: string) => void
   onSetup?: () => void
   onAddDeck?: () => void
+  onDeckDetails?: (deck: {
+    name: string
+    ownerId: string
+    system?: string
+    format?: string
+  }) => void
   onPhoneSeat?: (game: LocalGame, playerId: PlayerId) => void
   onSettings?: OpenSettings
   onSupport?: () => void
@@ -121,6 +127,7 @@ export function CurrentGameScreen({
   onRules,
   onSetup,
   onAddDeck,
+  onDeckDetails,
   onPhoneSeat,
   onSettings,
   onSupport,
@@ -912,6 +919,38 @@ export function CurrentGameScreen({
         >
           {atGameCap ? (
             <Text size="xs" tone="dim" tx="board:match.limitReached" />
+          ) : summary.game.account?.deckName &&
+            summary.game.account.deckKey?.startsWith("placeholder:") &&
+            onDeckDetails ? (
+            <TouchableOpacity
+              testID="add-deck-details"
+              accessibilityRole="button"
+              style={themed($sideboardFirst)}
+              onPress={() =>
+                onDeckDetails({
+                  name: summary.game.account!.deckName!,
+                  ownerId: summary.game.account!.ownerId,
+                  ...(summary.game.system ? { system: summary.game.system } : {}),
+                  ...(summary.game.format ? { format: summary.game.format } : {}),
+                })
+              }
+            >
+              <View style={$flex}>
+                <Text weight="medium" text={summary.game.account.deckName} />
+                <Text
+                  size="xs"
+                  tone="dim"
+                  numberOfLines={1}
+                  tx="play:newGame.deckPlaceholderDetail"
+                />
+              </View>
+              <Text
+                size="sm"
+                weight="medium"
+                tx="play:newGame.addDeckDetails"
+                style={themed($link)}
+              />
+            </TouchableOpacity>
           ) : sideboardFirst && summaryMidMatch ? (
             <TouchableOpacity
               testID="sideboard-first"

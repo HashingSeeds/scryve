@@ -238,7 +238,7 @@ function NewGameForm({
     { defaults, replaying, initialGame, defaultMeSeat: account?.defaultMeSeat },
     initialGameDraft,
   )
-  const { system, format, startingLife, playerCount, names, appearances, deck } = draft
+  const { system, format, startingLife, playerCount, names, appearances, deck, deckName } = draft
   const set = (patch: GameDraftPatch) => dispatch({ type: "set", patch })
   const connectedMode = mode === "connected"
   const setup = deriveGameSetup(draft, { connected: connectedMode })
@@ -371,13 +371,15 @@ function NewGameForm({
                   deckVersionId: deck.versionId,
                   deckKey: deck.deckKey,
                   deckFingerprint: deck.deckFingerprint,
-                  deckName: deck.name,
+                  deckName: deckName.trim() || deck.name,
                   ...(tracksMulligans ? { freeMulligans } : {}),
                 }
-              : {}),
+              : deckName.trim() && effectiveMeSeat !== undefined
+                ? { deckName: deckName.trim() }
+                : {}),
           }
         : undefined,
-    [account, deck, effectiveMeSeat, freeMulligans, tracksMulligans],
+    [account, deck, deckName, effectiveMeSeat, freeMulligans, tracksMulligans],
   )
   const localReady = validLife && nameValidation.valid && !deckLifeLoading
   const valid = nearbyMode
@@ -483,10 +485,22 @@ function NewGameForm({
     setPinning(true)
     setPlayerSaveError(undefined)
     try {
-      const pinned =
-        deck && accountInput?.meSeat !== undefined
-          ? await pinDeckChoice(deck, accountInput.ownerId)
+      const typedName = deckName.trim()
+      const namedPlaceholder =
+        !deck && typedName ? { name: typedName, system, startingValue: deckLife } : deck
+      const unnamed = namedPlaceholder && !deckChoiceId(namedPlaceholder)
+      // why: an empty placeholder pins a stable key before any deck exists, so the after-game sheet still finds where its list goes.
+      const placeholderName = unnamed ? namedPlaceholder.name : undefined
+      const placeholderKey =
+        placeholderName !== undefined && accountInput?.meSeat !== undefined
+          ? `placeholder:${accountInput.ownerId}:${placeholderName}:${system ?? ""}:${format ?? ""}`
           : undefined
+      const pinned =
+        placeholderKey !== undefined && placeholderName !== undefined
+          ? { deckKey: placeholderKey, deckName: placeholderName }
+          : namedPlaceholder && accountInput?.meSeat !== undefined
+            ? await pinDeckChoice(namedPlaceholder, accountInput.ownerId)
+            : undefined
       if (pinningRef.current !== request || seenOwnerId.current !== accountInput?.ownerId) return
       onStartLocal(
         deckLife === undefined
@@ -887,9 +901,17 @@ function NewGameForm({
                             pinning ||
                             matchBlocks ||
                             (deckList === undefined && deckChoices.length === 0 && !deck),
+                          deckName,
+                          deckNamePlaceholder: translate("play:newGame.newDeckName", {
+                            name: nameValidation.names[effectiveMeSeat] ?? "",
+                          }),
                           onChoose: (id) => {
                             setEdited(true)
                             void chooseDeck(id)
+                          },
+                          onDeckName: (name) => {
+                            setEdited(true)
+                            set({ deckName: name })
                           },
                           onAddDeck,
                         }

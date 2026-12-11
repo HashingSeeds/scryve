@@ -347,6 +347,7 @@ export type AddDeckProps = {
   onPreview: () => void
   onClosePreview: () => void
   access?: CloudAccess
+  initial?: { name?: string; game?: string; format?: string }
 }
 
 const AddDeckContext = createContext<ReturnType<typeof useAddDeck> | undefined>(undefined)
@@ -361,7 +362,14 @@ export function useAddDeckFlow() {
   return flow
 }
 
-function useAddDeck({ onBack, onCreated, onPreview, onClosePreview, access }: AddDeckProps) {
+function useAddDeck({
+  onBack,
+  onCreated,
+  onPreview,
+  onClosePreview,
+  access,
+  initial,
+}: AddDeckProps) {
   const { themed } = useAppTheme()
   // why: read here, above the flow's nested stack, so back names the screen that opened Add deck (Decks or a lobby).
   const backLabel = useBackLabel("connected/decks/index")
@@ -376,15 +384,23 @@ function useAddDeck({ onBack, onCreated, onPreview, onClosePreview, access }: Ad
   const resolveLink = useAction(api.deckImports.resolveLink)
   const cardsByName = useAction(api.cards.byNames)
   const ensureFresh = useAction(api.deckCatalogs.ensureFresh)
-  const { game, format: filterFormat, setGame, setFormat } = useDeckFilters()
+  const {
+    game,
+    format: filterFormat,
+    setGame,
+    setFormat,
+  } = useDeckFilters({
+    ...(initial?.game ? { game: initial.game } : {}),
+    ...(initial?.format ? { format: initial.format } : {}),
+  })
   const [format, setDeckFormat] = useState(() => creationFormat(game, filterFormat))
   const browsable = useCapabilityReleased("exampleDecks")(game)
   const [pickedMode, setMode] = useState<CreationMode>()
   const mode =
     pickedMode === "precon" && !browsable
       ? "paste"
-      : (pickedMode ?? (browsable ? "precon" : "paste"))
-  const [name, setName] = useState("")
+      : (pickedMode ?? (initial ? "blank" : browsable ? "precon" : "paste"))
+  const [name, setName] = useState(initial?.name ?? "")
   const [note, setNote] = useState("")
   const [deckList, setDeckList] = useState("")
   const [importKind, setImportKind] = useState<"text" | "link">("text")

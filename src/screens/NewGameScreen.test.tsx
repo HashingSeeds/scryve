@@ -9,7 +9,7 @@ import {
   ConnectedProfileProvider,
   resetConnectedProfileBootstrapForTests,
 } from "@/features/connected/useConnectedProfile"
-import { clearGuestDecks, saveGuestDeck } from "@/features/decks/guestDeck"
+import { clearGuestDecks, loadGuestDecks, saveGuestDeck } from "@/features/decks/guestDeck"
 import {
   applyGameCommand,
   asDeviceId,
@@ -2107,6 +2107,33 @@ it("offers an add-deck entry when no decks match", () => {
   expect(screen.getByLabelText("Your deck, No matching decks")).toBeTruthy()
   fireEvent.press(screen.getByTestId("me-deck-add"))
   expect(onAddDeck).toHaveBeenCalledTimes(1)
+})
+
+it("starts a named-but-unpicked deck as a placeholder and keeps it unnamed in setup", async () => {
+  clearGuestDecks()
+  const onStartLocal = jest.fn()
+  setup({
+    onStartLocal,
+    account: { ownerId: "device_abc", defaultMeSeat: 0, decks: [] },
+  })
+  fireEvent.press(screen.getByTestId("game-tab-mtg"))
+  fireEvent.press(screen.getByTestId("game-type-commander"))
+  fireEvent.changeText(screen.getByTestId("me-deck-name"), "Borrowed Rowan")
+  await act(async () => fireEvent.press(screen.getByTestId("start-game-button")))
+  expect(onStartLocal).toHaveBeenCalledWith(
+    expect.any(Array),
+    40,
+    expect.objectContaining({
+      account: expect.objectContaining({
+        ownerId: "device_abc",
+        meSeat: 0,
+        deckName: "Borrowed Rowan",
+        deckKey: expect.stringMatching(/^placeholder:/),
+      }),
+    }),
+  )
+  expect(onStartLocal.mock.calls[0][2].account.deckFingerprint).toBeUndefined()
+  expect(loadGuestDecks()).toHaveLength(0)
 })
 
 it("does not wait for synced hero metadata to start with a local deck", async () => {

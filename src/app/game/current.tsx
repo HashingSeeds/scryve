@@ -40,6 +40,16 @@ export default function CurrentLocalGameRoute() {
         onRules={(system, rule) => router.push(rulesHref(system, rule))}
         onSetup={() => router.push("/game/new")}
         onAddDeck={() => router.push("/connected/decks/add")}
+        onDeckDetails={(deck) =>
+          router.push({
+            pathname: "/connected/decks/add",
+            params: {
+              placeholderName: deck.name,
+              placeholderGame: deck.system ?? "",
+              placeholderFormat: deck.format ?? "",
+            },
+          })
+        }
         onSettings={(item) => router.push(settingsHref(item))}
         onSupport={() => router.push("/support")}
         onAccount={account.onAccount}
