@@ -99,7 +99,7 @@ export function prefetchLocalCards(game: string) {
   setTimeout(() => void ensureLocalCards(game).catch(() => {}), BOARD_SETTLE_MS)
 }
 
-export function useLocalCardSearch(game: string, query: string): LocalCard[] {
+export function useLocalCardSearch(game: string, query: string, limit = SEARCH_LIMIT): LocalCard[] {
   const imported = useSyncExternalStore(subscribeToImports, () => imports)
   useEffect(() => {
     if (RULES_TEXT_IN_APP && isLocalCardGame(game)) ensureLocalCards(game).catch(() => {})
@@ -108,7 +108,7 @@ export function useLocalCardSearch(game: string, query: string): LocalCard[] {
     const key = textSearchKey(query)
     const ruleNumber = normalizeRuleNumber(query.trim().toLowerCase())
     if (!RULES_TEXT_IN_APP || !isLocalCardGame(game) || key.length < 2 || ruleNumber) return []
-    return catalogDb.searchLocalCards(game, key, SEARCH_LIMIT)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [game, query, imported])
+    return catalogDb.searchLocalCards(game, key, limit)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- why: imported reruns the search after a download; catalogDb is a module singleton.
+  }, [game, query, imported, limit])
 }
