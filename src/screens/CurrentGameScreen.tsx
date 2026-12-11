@@ -36,6 +36,7 @@ import type { BoardSize } from "@/features/game/GameBoardStage"
 import { GameLogDialog } from "@/features/game/GameLogDialog"
 import { GameToast } from "@/features/game/GameToast"
 import { LifeLogContext, type LifeLogSource } from "@/features/game/LifeLog"
+import { isDeviceGameOwner } from "@/features/game/localGameClaims"
 import { LocalGameEndDialog } from "@/features/game/LocalGameEndDialog"
 import { LocalMatchEndDialog } from "@/features/game/LocalMatchEndDialog"
 import { localGameRepository, type LocalGameRepository } from "@/features/game/localPersistence"
@@ -186,8 +187,14 @@ export function CurrentGameScreen({
   const phoneHint = usePhoneHint(runtime.game.id, isFresh && !!onPhoneSeat)
   // why: a game's deck rides on the account's own seat, so a fresh board setup never touched offers it on the seat setup will make yours.
   const freshSetup = isFresh && phase === "setup"
+  // why: a signed-out game keeps a stable device owner so its deck can attach, without handing another account's board to this device.
+  const deckOwnerId =
+    ownerId ??
+    (runtime.game.account && isDeviceGameOwner(runtime.game.account.ownerId)
+      ? runtime.game.account.ownerId
+      : undefined)
   const rememberedSeat =
-    runtime.game.account || !freshSetup || !ownerId || !system || !attachesDecks(system)
+    runtime.game.account || !freshSetup || !deckOwnerId || !system || !attachesDecks(system)
       ? "none"
       : turnsStore.loadMeSeat()
   const deckSeatId =
@@ -201,11 +208,11 @@ export function CurrentGameScreen({
       system &&
       attachesDecks(system) &&
       // why: a board saved under another account stays theirs, so it never moves to this one from here.
-      (!runtime.game.account || runtime.game.account.ownerId === ownerId) &&
+      (!runtime.game.account || runtime.game.account.ownerId === deckOwnerId) &&
       deckSeat >= 0
         ? deckSeat
         : undefined,
-    ownerId,
+    ownerId: deckOwnerId,
     repository: turnsStore,
     attachDeck: runtime.attachDeck,
     onAddDeck,

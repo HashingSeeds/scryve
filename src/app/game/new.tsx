@@ -69,6 +69,9 @@ export default function NewLocalGameRoute() {
   }>()
   const auth = useAuthAccess()
   const ownerId = auth.configured && auth.isSignedIn ? auth.userId : undefined
+  // why: a signed-out setup still offers device decks, so it keeps a stable device owner instead of no account.
+  const [deviceOwnerId] = useState(() => localGameRepository.getDeviceId())
+  const effectiveOwnerId = ownerId ?? deviceOwnerId
   const [mode, setMode] = useState<NewGameMode>(params.mode === "connected" ? "connected" : "local")
   const [connected, setConnected] = useState<ConnectedHostFeed>()
   const [localConnect, setLocalConnect] = useState<LocalConnectFeed>()
@@ -133,7 +136,8 @@ export default function NewLocalGameRoute() {
         recentSetups={recentSetups}
         localGame={blocking ? activeGame : undefined}
         localMatchEnd={matchEndGame ? { game: matchEndGame, onEnd: endSetupMatch } : undefined}
-        account={ownerId ? { ownerId, defaultMeSeat, decks } : undefined}
+        account={{ ownerId: effectiveOwnerId, defaultMeSeat, decks: ownerId ? decks : [] }}
+        onAddDeck={() => router.push("/connected/decks/add")}
         onResumeLocal={() => goBack("/game/current")}
         finishCurrentThen={(next, keptPlaying) =>
           finishCurrentThen((previous) => {

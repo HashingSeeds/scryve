@@ -12,6 +12,7 @@ import { SelectField } from "@/components/SelectField"
 import { Sheet } from "@/components/Sheet"
 import { $sheetScroll, $sheetScrollContent } from "@/components/sheetStyles"
 import { Text } from "@/components/Text"
+import { TextAction } from "@/components/TextAction"
 import { TextField } from "@/components/TextField"
 import { ValueField } from "@/components/ValueField"
 import type { NextPageState } from "@/features/async/remoteState"
@@ -302,6 +303,7 @@ export function AccountSeat({
     decks: readonly DeckChoice[] | "unavailable" | undefined
     disabled: boolean
     onChoose: (id: string | undefined) => void
+    onAddDeck?: () => void
   }
   mulligans?: MulligansChoice
 }) {
@@ -331,52 +333,58 @@ function DeckPicker({
   decks,
   disabled,
   onChoose,
+  onAddDeck,
 }: NonNullable<ComponentProps<typeof AccountSeat>["deckPicker"]>) {
   return (
-    <SelectField
-      testID="me-deck"
-      label={translate("play:newGame.yourDeck")}
-      field="yourDeck"
-      value={deck ? deckChoiceId(deck) : undefined}
-      placeholder={
-        choices.length === 0 && decks === "unavailable"
-          ? translate("play:newGame.decksUnavailable")
-          : choices.length === 0 && decks === undefined
-            ? translate("play:newGame.loadingDecks")
-            : choices.length === 0
-              ? translate("play:newGame.noMatchingDecks")
-              : translate("play:newGame.noDeck")
-      }
-      clearLabel={translate("play:newGame.noDeck")}
-      disabled={disabled}
-      options={[
-        ...(deck && !choices.some((choice) => deckChoiceId(choice) === deckChoiceId(deck))
-          ? [
-              {
-                id: deckChoiceId(deck)!,
-                label: deck.name,
-                accessory: deck.localId ? <DeviceGlyph /> : undefined,
-                accessibilityLabel: deck.localId
-                  ? translate("decks:stats.onDeviceLabel", { name: deck.name })
-                  : undefined,
-              },
-            ]
-          : []),
-        ...choices.map((choice) => ({
-          id: deckChoiceId(choice)!,
-          label: joinParts([
-            choice.name,
-            choice.versionLabel,
-            choice.sharedToken ? translate("decks:shared.tag") : undefined,
-          ]),
-          accessory: choice.localId ? <DeviceGlyph /> : undefined,
-          accessibilityLabel: choice.localId
-            ? translate("decks:stats.onDeviceLabel", { name: choice.name })
-            : undefined,
-        })),
-      ]}
-      onSelect={onChoose}
-    />
+    <>
+      <SelectField
+        testID="me-deck"
+        label={translate("play:newGame.yourDeck")}
+        field="yourDeck"
+        value={deck ? deckChoiceId(deck) : undefined}
+        placeholder={
+          choices.length === 0 && decks === "unavailable"
+            ? translate("play:newGame.decksUnavailable")
+            : choices.length === 0 && decks === undefined
+              ? translate("play:newGame.loadingDecks")
+              : choices.length === 0
+                ? translate("play:newGame.noMatchingDecks")
+                : translate("play:newGame.noDeck")
+        }
+        clearLabel={translate("play:newGame.noDeck")}
+        disabled={disabled}
+        options={[
+          ...(deck && !choices.some((choice) => deckChoiceId(choice) === deckChoiceId(deck))
+            ? [
+                {
+                  id: deckChoiceId(deck)!,
+                  label: deck.name,
+                  accessory: deck.localId ? <DeviceGlyph /> : undefined,
+                  accessibilityLabel: deck.localId
+                    ? translate("decks:stats.onDeviceLabel", { name: deck.name })
+                    : undefined,
+                },
+              ]
+            : []),
+          ...choices.map((choice) => ({
+            id: deckChoiceId(choice)!,
+            label: joinParts([
+              choice.name,
+              choice.versionLabel,
+              choice.sharedToken ? translate("decks:shared.tag") : undefined,
+            ]),
+            accessory: choice.localId ? <DeviceGlyph /> : undefined,
+            accessibilityLabel: choice.localId
+              ? translate("decks:stats.onDeviceLabel", { name: choice.name })
+              : undefined,
+          })),
+        ]}
+        onSelect={onChoose}
+      />
+      {choices.length === 0 && onAddDeck ? (
+        <TextAction testID="me-deck-add" tx="decks:shelf.addDeck" onPress={onAddDeck} />
+      ) : null}
+    </>
   )
 }
 
