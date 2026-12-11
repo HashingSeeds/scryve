@@ -18,7 +18,10 @@ import { localGameRepository } from "@/features/game/localPersistence"
 import { openCards } from "@/features/library/openCards"
 import {
   type ComprehensiveRules,
+  excerptSegments,
+  normalizeRuleNumber,
   ruleContext,
+  rulePreviewText,
   ruleReferences,
   searchRules,
 } from "@/features/rules/comprehensiveRules"
@@ -130,6 +133,7 @@ export function BoardSearch({
   const prerelease = prereleaseBuild()
 
   const hasQuery = searched.trim() !== ""
+  const needle = searched.trim().toLowerCase()
   // why: told from the handlers rather than an effect, since a report on mount cost the menu's opening a second commit.
   const update = (next: { focused?: boolean; query?: string }) => {
     const nextFocused = next.focused ?? focused
@@ -150,6 +154,7 @@ export function BoardSearch({
       key: `card:${found.cardId}`,
       title: found.name,
       detail: found.typeLine,
+      exact: found.name.toLowerCase() === needle,
       target: { kind: "card", card: found },
     })),
     rules: linkRules ? [] : ruleHits,
@@ -414,8 +419,25 @@ function ResultRow({
           numberOfLines={target ? 1 : undefined}
           style={{ color: accent ? colors.board.accent : colors.board.text }}
         />
-        {row.detail ? (
-          <Text text={row.detail} size="meta" numberOfLines={1} style={themed($muted)} />
+        {row.detailSegments?.length ? (
+          <Text size="meta" numberOfLines={row.tag === "rule" ? 2 : 1} style={themed($muted)}>
+            {row.detailSegments.map((segment, index) => (
+              <Text
+                key={index}
+                size="meta"
+                weight={segment.matched ? "semiBold" : undefined}
+                text={segment.text}
+                style={{ color: segment.matched ? colors.board.text : colors.board.muted }}
+              />
+            ))}
+          </Text>
+        ) : row.detail ? (
+          <Text
+            text={row.detail}
+            size="meta"
+            numberOfLines={row.tag === "rule" ? 2 : 1}
+            style={themed($muted)}
+          />
         ) : null}
       </View>
       {row.value ? (
@@ -500,6 +522,7 @@ function useRuleHits(rules: GameRules | undefined, query: string): BoardSearchHi
   return useMemo(() => {
     if (!loaded || !source || !query) return []
     const needle = query.trim().toLowerCase()
+    const ruleNumber = normalizeRuleNumber(needle)
     const hits = searchRules(loaded, query, 10).flatMap((result): BoardSearchHit[] => {
       if (result.kind === "term") {
         // why: a glossary entry opens at the rule it cites, as it does in Rules; one that cites none has nowhere to go.
@@ -512,17 +535,22 @@ function useRuleHits(rules: GameRules | undefined, query: string): BoardSearchHi
                 key: `term:${result.entry.term}`,
                 title: joinParts([result.entry.term, cited.id]),
                 detail: result.entry.text,
+                detailSegments: excerptSegments(result.entry.text),
+                exact: result.entry.term.toLowerCase() === needle,
                 target: { kind: "rule", ruleId: cited.id },
               },
             ]
           : []
       }
       const context = ruleContext(loaded, result.rule.id)
+      const preview = rulePreviewText(context?.group ?? [result.rule], result.rule)
       return [
         {
           key: `rule:${result.rule.id}`,
           title: joinParts([context?.topic ?? context?.section.title, result.rule.id]),
-          detail: result.rule.text,
+          detail: preview,
+          detailSegments: excerptSegments(preview, result.matched, result.partial),
+          exact: Boolean(ruleNumber),
           target: { kind: "rule", ruleId: result.rule.id },
         },
       ]

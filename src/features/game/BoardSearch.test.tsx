@@ -1,7 +1,8 @@
 // eslint-disable-next-line no-restricted-imports
 import { Dimensions, TextInput } from "react-native"
-import { fireEvent, render, screen } from "@testing-library/react-native"
+import { fireEvent, render, screen, within } from "@testing-library/react-native"
 
+import { Text } from "@/components/Text"
 import { openCards } from "@/features/library/openCards"
 import { ThemeProvider } from "@/theme/context"
 
@@ -19,26 +20,53 @@ jest.mock("@/features/decks/guestDeck", () => ({
   useGuestDecks: () => [{ deck: { name: "Prosper, Tome-Bound" } }],
 }))
 jest.mock("@/features/rules/localCards", () => ({
-  useLocalCardSearch: (_game: string, query: string) =>
-    "sol ring".startsWith(query.toLowerCase()) && query
-      ? [{ cardId: "sol-ring", name: "Sol Ring", typeLine: "Artifact" }]
-      : [],
+  useLocalCardSearch: (_game: string, query: string) => {
+    const needle = query.toLowerCase()
+    if (query && "sol ring".startsWith(needle))
+      return [{ cardId: "sol-ring", name: "Sol Ring", typeLine: "Artifact" }]
+    if (query && "trample".startsWith(needle))
+      return [{ cardId: "trampler", name: "Trampling Beast", typeLine: "Creature" }]
+    return []
+  },
 }))
 jest.mock("@/features/rules/rulesSource", () => ({
   loadStoredRules: () => ({ rules: {} }),
   downloadRules: jest.fn(),
 }))
-jest.mock("@/features/rules/comprehensiveRules", () => ({
-  searchRules: (_rules: unknown, query: string) =>
-    "trample".startsWith(query.toLowerCase())
-      ? [
-          { kind: "rule", rule: { id: "702.19c", text: "Assigning lethal damage", examples: [] } },
-          { kind: "term", entry: { term: "Trample", text: "A keyword ability. See rule 702.19." } },
+jest.mock("@/features/rules/comprehensiveRules", () => {
+  const actual = jest.requireActual<typeof import("@/features/rules/comprehensiveRules")>(
+    "@/features/rules/comprehensiveRules",
+  )
+  const heading = { id: "702.19", text: "Trample", examples: [] as string[] }
+  const defining = {
+    id: "702.19a",
+    text: "Trample is a static ability that modifies the rules for assigning combat damage.",
+    examples: [] as string[],
+  }
+  return {
+    ...actual,
+    searchRules: (_rules: unknown, query: string) => {
+      const needle = query.trim().toLowerCase()
+      if (needle && "trample".startsWith(needle))
+        return [
+          { kind: "rule" as const, rule: heading, matched: new Set(["trampl"]) },
+          {
+            kind: "term" as const,
+            entry: { term: "Trample", text: "A keyword ability. See rule 702.19." },
+          },
         ]
-      : [],
-  ruleContext: () => ({ topic: "Trample" }),
-  ruleReferences: () => ["A keyword ability. See rule ", { id: "702.19" }, "."],
-}))
+      if (actual.normalizeRuleNumber(needle) === "702.19")
+        return [{ kind: "rule" as const, rule: heading }]
+      return []
+    },
+    ruleContext: () => ({
+      topic: "Trample",
+      group: [heading, defining],
+      section: { id: "702", title: "Keyword Abilities", rules: [heading, defining] },
+    }),
+    ruleReferences: () => ["A keyword ability. See rule ", { id: "702.19" }, "."],
+  }
+})
 jest.mock("@/components/CardFocusDialog", () => {
   const { Text: MockText } = jest.requireActual<typeof import("react-native")>("react-native")
   return {
@@ -206,11 +234,41 @@ describe("BoardSearch", () => {
   it("opens a rule in Rules, with a named glossary term first at the rule it cites", () => {
     renderSearch()
     type("trample")
-    expect(rowKeys()).toEqual(["term:Trample", "rule:702.19c"])
+    expect(rowKeys()).toEqual(["term:Trample", "rule:702.19", "card:trampler"])
     fireEvent.press(screen.getByTestId("board-search-row-term:Trample"))
     expect(onRules).toHaveBeenCalledWith("mtg", "702.19")
-    fireEvent.press(screen.getByTestId("board-search-row-rule:702.19c"))
-    expect(onRules).toHaveBeenLastCalledWith("mtg", "702.19c")
+    fireEvent.press(screen.getByTestId("board-search-row-rule:702.19"))
+    expect(onRules).toHaveBeenLastCalledWith("mtg", "702.19")
+  })
+
+  it("previews the defining text of a heading-only rule and highlights the match", () => {
+    renderSearch()
+    type("trample")
+    const row = screen.getByTestId("board-search-row-rule:702.19")
+    expect(row).toHaveTextContent(
+      /Trample is a static ability that modifies the rules for assigning combat damage/,
+    )
+    expect(row).not.toHaveTextContent(/Trample · 702\.19\s*Trample$/)
+    expect(
+      within(row)
+        .UNSAFE_getAllByType(Text)
+        .some((node) => node.props.text === "Trample" && node.props.weight === "semiBold"),
+    ).toBe(true)
+    expect(
+      within(row)
+        .UNSAFE_getAllByType(Text)
+        .some((node) => node.props.numberOfLines === 2),
+    ).toBe(true)
+  })
+
+  it("keeps card details to one line", () => {
+    renderSearch()
+    type("sol")
+    expect(
+      within(screen.getByTestId("board-search-row-card:sol-ring"))
+        .UNSAFE_getAllByType(Text)
+        .some((node) => node.props.text === "Artifact" && node.props.numberOfLines === 1),
+    ).toBe(true)
   })
 
   it("goes to decks, settings and screens by name", () => {
