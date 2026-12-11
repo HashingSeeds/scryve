@@ -501,6 +501,8 @@ const play = {
   logGame: {
     title: "Log a game",
     addPlayer: "Add player",
+    // Asked when logging a past game with a deck name but no deck picked and no seat claimed yet.
+    chooseSeat: "Pick which seat is yours to save the deck name.",
     minutes: "Minutes played",
     save: "Save game",
     error: {

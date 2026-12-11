@@ -167,7 +167,12 @@ export function CurrentGameScreen({
       if (landing.summary) showSummary(landing.game, landing.summary.expanded)
     },
   })
-  const [summaryAside, setSummaryAside] = useState<"endMatch" | "sideboard" | "setup" | "rating">()
+  const [summaryAside, setSummaryAside] = useState<
+    "endMatch" | "sideboard" | "setup" | "rating" | "deckDetails"
+  >()
+  const [pendingDeck, setPendingDeck] = useState<
+    { name: string; ownerId: string; system?: string; format?: string } | undefined
+  >()
   const [endFading, setEndFading] = useState(false)
   const [matchEnding, setMatchEnding] = useState<{ game: LocalGame; open: boolean }>()
   const [matchOpen, setMatchOpen] = useState(false)
@@ -559,7 +564,9 @@ export function CurrentGameScreen({
   // why: iOS can't present a Modal while a sheet is leaving, so the summary steps aside and its next step waits for it to go.
   function afterSummaryLeft() {
     const step = summaryAside
+    const deck = pendingDeck
     setSummaryAside(undefined)
+    setPendingDeck(undefined)
     if (step === "endMatch" && summary) setMatchEnding({ game: summary.game, open: true })
     if (step === "sideboard") setSideboardOpen(true)
     if (step === "rating") setRatingOpen(true)
@@ -567,6 +574,7 @@ export function CurrentGameScreen({
       setSummaryHidden(true)
       onSetup?.()
     }
+    if (step === "deckDetails" && deck) onDeckDetails?.(deck)
   }
 
   // why: the dialog closes only after the discard, so anything it throws shows in the dialog instead of vanishing.
@@ -926,14 +934,17 @@ export function CurrentGameScreen({
               testID="add-deck-details"
               accessibilityRole="button"
               style={themed($sideboardFirst)}
-              onPress={() =>
-                onDeckDetails({
-                  name: summary.game.account!.deckName!,
-                  ownerId: summary.game.account!.ownerId,
+              onPress={() => {
+                const account = summary.game.account
+                if (!account?.deckName) return
+                setPendingDeck({
+                  name: account.deckName,
+                  ownerId: account.ownerId,
                   ...(summary.game.system ? { system: summary.game.system } : {}),
                   ...(summary.game.format ? { format: summary.game.format } : {}),
                 })
-              }
+                setSummaryAside("deckDetails")
+              }}
             >
               <View style={$flex}>
                 <Text weight="medium" text={summary.game.account.deckName} />

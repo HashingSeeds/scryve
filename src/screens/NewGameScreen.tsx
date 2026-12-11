@@ -31,6 +31,7 @@ import { matchContextLabel, validateStartingLife } from "@/features/game/domain"
 import type { FinishCurrentThen } from "@/features/game/FinishCurrentGame"
 import { useFirstPlayerMode, useFreeMulligans } from "@/features/game/FirstPlayerChoice"
 import { gameTypeId, newGameTabs, type GameTab, type GameType } from "@/features/game/gameTypes"
+import { placeholderDeckKey } from "@/features/game/localGameClaims"
 import { LocalMatchEndDialog } from "@/features/game/LocalMatchEndDialog"
 import {
   localGameRepository,
@@ -489,11 +490,17 @@ function NewGameForm({
       const namedPlaceholder =
         !deck && typedName ? { name: typedName, system, startingValue: deckLife } : deck
       const unnamed = namedPlaceholder && !deckChoiceId(namedPlaceholder)
-      // why: an empty placeholder pins a stable key before any deck exists, so the after-game sheet still finds where its list goes.
+      // why: a name-only placeholder never became a deck, so publish keeps the name and drops the server-rejected key.
       const placeholderName = unnamed ? namedPlaceholder.name : undefined
+      if (placeholderName !== undefined && accountInput?.meSeat === undefined) return
       const placeholderKey =
         placeholderName !== undefined && accountInput?.meSeat !== undefined
-          ? `placeholder:${accountInput.ownerId}:${placeholderName}:${system ?? ""}:${format ?? ""}`
+          ? placeholderDeckKey({
+              ownerId: accountInput.ownerId,
+              name: placeholderName,
+              ...(system ? { system } : {}),
+              ...(format ? { format } : {}),
+            })
           : undefined
       const pinned =
         placeholderKey !== undefined && placeholderName !== undefined

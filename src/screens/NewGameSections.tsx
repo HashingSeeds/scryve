@@ -392,7 +392,7 @@ function DeckPicker({
         ]}
         onSelect={onChoose}
       />
-      {(deck && !deck.versionId && !deck.sharedToken) || !deck ? (
+      {!deck ? (
         onDeckName ? (
           <TextField
             testID="me-deck-name"

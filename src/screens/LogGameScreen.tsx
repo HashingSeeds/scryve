@@ -15,6 +15,7 @@ import { useGuestDecks } from "@/features/decks/guestDeck"
 import type { DeckChoices } from "@/features/decks/LocalDeckChoicesSource"
 import { loadSharedDecks } from "@/features/decks/sharedDecks"
 import { MAX_PLAYER_NAME_LENGTH, MAX_PLAYERS, MIN_PLAYERS } from "@/features/game/domain"
+import { placeholderDeckKey } from "@/features/game/localGameClaims"
 import { buildLoggedGame, type LoggedGameDraft } from "@/features/game/loggedGame"
 import {
   isPlaySystemId,
@@ -44,25 +45,16 @@ const ISO_DATE_PLACEHOLDER = "YYYY-MM-DD"
 type LogGameScreenProps = {
   initialDraft: LoggedGameDraft
   account?: { ownerId: string; decks: DeckChoices }
-  deckName?: string
-  onDeckName?: (name: string) => void
   onBack: () => void
   onSave: (game: LocalGame) => void
 }
 
-export function LogGameScreen({
-  initialDraft,
-  account,
-  deckName = "",
-  onDeckName,
-  onBack,
-  onSave,
-}: LogGameScreenProps) {
+export function LogGameScreen({ initialDraft, account, onBack, onSave }: LogGameScreenProps) {
   const { themed, theme } = useAppTheme()
   const [draft, setDraft] = useState(initialDraft)
   const [meSeat, setMeSeat] = useState<number | undefined>(0)
   const [deck, setDeck] = useState<SelectedDeck>()
-  const [unlistedName, setUnlistedName] = useState(deckName)
+  const [unlistedName, setUnlistedName] = useState("")
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
   const mounted = useRef(true)
@@ -112,12 +104,22 @@ export function LogGameScreen({
     setBusy(true)
     try {
       const typedPlaceholder = !deck && unlistedName.trim() ? unlistedName.trim() : undefined
+      if (typedPlaceholder !== undefined && meSeat === undefined) {
+        setError(translate("play:logGame.chooseSeat"))
+        setBusy(false)
+        return
+      }
       const pinned =
         account && showsDecks && deck
           ? await pinDeckChoice(deck, account.ownerId)
           : account && showsDecks && typedPlaceholder
             ? {
-                deckKey: `placeholder:${account.ownerId}:${typedPlaceholder}:${draft.system ?? ""}:${draft.format ?? ""}`,
+                deckKey: placeholderDeckKey({
+                  ownerId: account.ownerId,
+                  name: typedPlaceholder,
+                  ...(draft.system ? { system: draft.system } : {}),
+                  ...(draft.format ? { format: draft.format } : {}),
+                }),
                 deckName: typedPlaceholder,
               }
             : {}
@@ -245,10 +247,7 @@ export function LogGameScreen({
                     }),
                     onChoose: (id) =>
                       setDeck(deckChoices.find((choice) => deckChoiceId(choice) === id)),
-                    onDeckName: (name) => {
-                      setUnlistedName(name)
-                      onDeckName?.(name)
-                    },
+                    onDeckName: setUnlistedName,
                   }
                 : undefined
             }
