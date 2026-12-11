@@ -381,6 +381,8 @@ export default {
     benchFocusHint: "Touchez pour compter les dégâts dessus ou l’échanger, ou modifier.",
   },
   commander: {
+    targetPlayer: "Qui cibler ?",
+    damageCaption: "Blessures de commandant",
     unnamed: "Commandant",
     unnamedPartner: "Partenaire",
     totalFrom: "{{damage}} blessures de commandant infligées par {{name}}",

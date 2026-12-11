@@ -385,6 +385,8 @@ export default {
     benchFocusHint: "Toca para contar daño en él o cambiarlo, o edita.",
   },
   commander: {
+    targetPlayer: "¿Jugador objetivo?",
+    damageCaption: "Daño de comandante",
     unnamed: "Comandante",
     unnamedPartner: "Compañero",
     totalFrom: "{{damage}} de daño de comandante de {{name}}",
