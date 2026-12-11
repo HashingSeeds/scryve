@@ -444,4 +444,159 @@ describe("searchRules ranking", () => {
         .map((r) => r.rule.id),
     ).toEqual(["702.2", "702.3", "702.2a"])
   })
+
+  it("ranks a glossary term while its last word is still being typed", () => {
+    const partial: ComprehensiveRules = {
+      chapters: [
+        {
+          id: "7",
+          title: "Additional Rules",
+          sections: [
+            {
+              id: "702",
+              title: "Keyword Abilities",
+              rules: [rule("702.7", "First strike is a static ability.")],
+            },
+            {
+              id: "707",
+              title: "Copying Objects",
+              rules: [rule("707.14", "One card, Magar of the Magic Strings, notes a name.")],
+            },
+          ],
+        },
+      ],
+      glossary: [{ term: "First Strike", text: "A keyword ability. See rule 702.7." }],
+      notice: [],
+      references: MAGIC_RULE_REFERENCE,
+    }
+    const found = searchRules(partial, "first str").map((result) =>
+      result.kind === "term" ? result.entry.term : result.rule.id,
+    )
+    expect(found[0]).toBe("First Strike")
+    expect(found.indexOf("707.14")).toBeGreaterThan(0)
+  })
+
+  it("ranks the common completion of a prefix above a rarer word it also starts", () => {
+    const walkers: ComprehensiveRules = {
+      chapters: [
+        {
+          id: "3",
+          title: "Card Types",
+          sections: [
+            {
+              id: "306",
+              title: "Planeswalkers",
+              rules: [
+                rule("306.1", "A planeswalker is a permanent."),
+                rule("306.2", "A planeswalker spell resolves onto the battlefield."),
+                rule("306.3", "Planeswalker subtypes are listed after a long dash."),
+              ],
+            },
+            {
+              id: "901",
+              title: "Planechase",
+              rules: [rule("901.11", "A player may planeswalk after the game starts.")],
+            },
+          ],
+        },
+      ],
+      glossary: [
+        { term: "Planeswalker", text: "A card type." },
+        { term: "Planeswalk", text: "To move to the next plane." },
+      ],
+      notice: [],
+    }
+    const found = searchRules(walkers, "planeswal").map((result) =>
+      result.kind === "term" ? result.entry.term : result.rule.id,
+    )
+    expect(found[0]).toBe("Planeswalker")
+    expect(found.indexOf("Planeswalker")).toBeLessThan(found.indexOf("Planeswalk"))
+    expect(found.indexOf("306.1")).toBeLessThan(found.indexOf("901.11"))
+  })
+
+  it("finds the rule a second word is growing into before that word is finished", () => {
+    const combat: ComprehensiveRules = {
+      chapters: [
+        {
+          id: "7",
+          title: "Additional Rules",
+          sections: [
+            {
+              id: "702",
+              title: "Keyword Abilities",
+              rules: [
+                rule("702.2", "Deathtouch"),
+                rule("702.2a", "Deathtouch is a static ability."),
+                rule("702.19", "Trample assigns lethal damage, then excess damage to the player."),
+                rule("702.149", "Training is a triggered ability."),
+                rule("702.71", "Transfigure is an activated ability."),
+              ],
+            },
+            {
+              id: "122",
+              title: "Counters",
+              rules: [
+                rule("122.1", "Keyword counters include deathtouch and trample and vigilance."),
+              ],
+            },
+          ],
+        },
+      ],
+      glossary: [
+        { term: "Deathtouch", text: "A keyword ability. See rule 702.2." },
+        { term: "Trample", text: "A keyword ability. See rule 702.19." },
+        { term: "Training", text: "A keyword ability. See rule 702.149." },
+      ],
+      notice: [],
+      references: MAGIC_RULE_REFERENCE,
+    }
+    const found = searchRules(combat, "deathtouch tra").map((result) =>
+      result.kind === "term" ? result.entry.term : result.rule.id,
+    )
+    const at = (name: string) => {
+      const index = found.indexOf(name)
+      return index < 0 ? found.length : index
+    }
+    const trample = Math.min(at("Trample"), at("702.19"))
+    expect(trample).toBeLessThan(3)
+    expect(trample).toBeLessThan(Math.min(at("Training"), at("702.149")))
+    expect(trample).toBeLessThan(at("702.71"))
+
+    const library: ComprehensiveRules = {
+      chapters: [
+        {
+          id: "7",
+          title: "Additional Rules",
+          sections: [
+            {
+              id: "701",
+              title: "Keyword Actions",
+              rules: [
+                rule("701.22", "Scry"),
+                rule(
+                  "701.22a",
+                  "To scry, look at the top cards, then put any number of them on the bottom of your library.",
+                ),
+                rule(
+                  "615.5",
+                  "The prevention takes place at the time the event would have happened.",
+                ),
+                rule("122.1", "A counter is a marker placed on an object."),
+                rule("608.2", "The effect is taken on both a player and an object they control."),
+              ],
+            },
+          ],
+        },
+      ],
+      glossary: [{ term: "Scry", text: "Look at the top cards. See rule 701.22." }],
+      notice: [],
+      references: MAGIC_RULE_REFERENCE,
+    }
+    const bottom = searchRules(library, "place on bot").map((result) =>
+      result.kind === "term" ? result.entry.term : result.rule.id,
+    )
+    const scry = bottom.findIndex((id) => id === "Scry" || id.startsWith("701.22"))
+    expect(scry).toBeGreaterThanOrEqual(0)
+    expect(scry).toBeLessThan(3)
+  })
 })
