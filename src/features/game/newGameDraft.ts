@@ -99,6 +99,7 @@ export interface GameDraft {
   teamColorDraft: readonly (string | undefined)[]
   meSeat: number | undefined
   deck: SelectedDeck | undefined
+  deckName: string
   matchOn: boolean
   chosenBestOf: MatchBestOf | undefined
   clockMode: ClockMode
@@ -114,6 +115,7 @@ type SettableField =
   | "appearances"
   | "teamColorDraft"
   | "deck"
+  | "deckName"
   | "chosenBestOf"
   | "clockMode"
   | "chosenClockMinutes"
@@ -193,6 +195,7 @@ export function initialGameDraft({
       claimedGame && (claimedAccount || localGamePhase(claimedGame) === "playing")
         ? claimedSeat
         : defaultMeSeat,
+    deckName: "",
     deck:
       claimedGame && claimedAccount && (claimedAccount.deckVersionId || claimedAccount.deckKey)
         ? {
@@ -281,7 +284,9 @@ function chooseGameType(draft: GameDraft, type: GameType, confirmedFree: boolean
       : type.variant === "twoHeadedGiant"
         ? defaultTeamLife(type.format)
         : defaultStartingLife(type.system, type.format, nextCount),
-    ...(systemChanged || type.format !== format ? { format: type.format, deck: undefined } : {}),
+    ...(systemChanged || type.format !== format
+      ? { format: type.format, deck: undefined, deckName: "" }
+      : {}),
     treacheryChosen: nextTreachery,
     archenemyChosen: type.variant === "archenemy",
     teamsChosen: nextTeams,
@@ -332,9 +337,10 @@ export function gameDraftReducer(draft: GameDraft, action: GameDraftAction): Gam
         ...draft,
         meSeat: action.seat,
         deck: action.seat === undefined ? undefined : draft.deck,
+        deckName: action.seat === undefined ? "" : draft.deckName,
       }
     case "changeAccount":
-      return { ...draft, meSeat: action.meSeat, deck: undefined }
+      return { ...draft, meSeat: action.meSeat, deck: undefined, deckName: "" }
     case "toggleMatch":
       return { ...draft, matchOn: action.on, chosenBestOf: undefined }
   }
@@ -469,6 +475,7 @@ export function boardSetupFrom(
   if (!valid) return undefined
   const meSeat = setup.effectiveMeSeat
   const deck = meSeat === undefined ? undefined : draft.deck
+  const deckName = meSeat === undefined ? undefined : draft.deckName
   // why: a seat keeps its own starting value only where it differs from the table's, so a hero at the table's health reads it from the board.
   const deckLife =
     deck && meSeat !== undefined && identitySection(draft.system, draft.format)?.startingValueFacet
@@ -482,7 +489,7 @@ export function boardSetupFrom(
           deckVersionId: deck.versionId,
           deckKey: deck.deckKey,
           deckFingerprint: deck.deckFingerprint,
-          deckName: deck.name,
+          deckName: deckName?.trim() ? deckName.trim() : deck.name,
           ...(board.account.freeMulligans ? { freeMulligans: board.account.freeMulligans } : {}),
         }
       : {}),

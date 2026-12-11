@@ -4,6 +4,9 @@ import {
   claimableLocalGames,
   claimableLocalUnits,
   localGameVisibleTo,
+  parsePlaceholderDeckKey,
+  placeholderDeckKey,
+  placeholderStableKey,
 } from "./localGameClaims"
 import type { LocalGameSummary } from "./types"
 
@@ -149,5 +152,35 @@ describe("localGameVisibleTo", () => {
     expect(localGameVisibleTo(signedOut)).toBe(true)
     expect(localGameVisibleTo(signedOut, "user_xyz")).toBe(true)
     expect(localGameVisibleTo(signedOut, "device_abc")).toBe(true)
+  })
+})
+
+describe("parsePlaceholderDeckKey", () => {
+  it("round-trips a placeholder key, even with colons in the name", () => {
+    const key = placeholderDeckKey({
+      ownerId: "owner-a",
+      name: "Borrowed: Rowan",
+      system: "mtg",
+      format: "commander",
+    })
+    expect(parsePlaceholderDeckKey(key)).toMatchObject({
+      ownerId: "owner-a",
+      name: "Borrowed: Rowan",
+      system: "mtg",
+      format: "commander",
+    })
+  })
+
+  it("rejects keys missing a part", () => {
+    expect(parsePlaceholderDeckKey("placeholder:owner-a:mtg:commander")).toBeUndefined()
+    expect(parsePlaceholderDeckKey("placeholder:")).toBeUndefined()
+    expect(parsePlaceholderDeckKey("local-only")).toBeUndefined()
+  })
+
+  it("gives colliding short names distinct stable keys", () => {
+    expect(
+      placeholderStableKey("owner-a", "Aa", "mtg", "commander") ===
+        placeholderStableKey("owner-a", "BB", "mtg", "commander"),
+    ).toBe(false)
   })
 })

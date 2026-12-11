@@ -4,6 +4,7 @@ import * as Haptics from "expo-haptics"
 import { useKeepAwake } from "expo-keep-awake"
 import { act, fireEvent, render, waitFor, within } from "@testing-library/react-native"
 
+import { clearGuestDecks, saveGuestDeck } from "@/features/decks/guestDeck"
 import { keepSharedDeck } from "@/features/decks/sharedDecks"
 import { WHO_MS } from "@/features/game/commanderWho"
 import { applyLocalTableAction, createLocalGame } from "@/features/game/domain"
@@ -1359,6 +1360,88 @@ describe("CurrentGameScreen mulligans", () => {
     layoutSeats(view)
 
     expect(view.queryByTestId("mulligan-keep")).toBeNull()
+  })
+
+  it("offers Add details on the sheet when the deck was only named in setup", () => {
+    const onDeckDetails = jest.fn()
+    const initial = createLocalGame({
+      players: [
+        { name: "Ada", color: "#41476E" },
+        { name: "Grace", color: "#39755C" },
+      ],
+      startingLife: 40,
+      system: "mtg",
+      format: "commander",
+      account: {
+        ownerId: "device_abc",
+        meSeat: 0,
+        deckKey: "placeholder:device_abc:mtg:commander:Borrowed Rowan",
+        deckName: "Borrowed Rowan",
+      },
+      now: 1,
+    })
+    const view = render(
+      <ThemeProvider initialContext="light">
+        <CurrentGameScreen
+          initialGame={initial}
+          repository={turnsOff()}
+          onDeckDetails={onDeckDetails}
+        />
+      </ThemeProvider>,
+    )
+    fireEvent.press(view.getByTestId("game-menu-button"))
+    fireEvent.press(view.getByTestId("end-game-button"))
+    fireEvent.press(view.getByTestId("end-game-result-draw"))
+    fireEvent.press(view.getByTestId("confirm-end-game-button"))
+    fadeOut(view)
+    fireEvent.press(view.getByTestId("add-deck-details"))
+    expect(onDeckDetails).toHaveBeenCalledWith({
+      name: "Borrowed Rowan",
+      ownerId: "device_abc",
+      system: "mtg",
+      format: "commander",
+    })
+  })
+
+  it("hides Add details once the deck is a real empty list", () => {
+    const saved = saveGuestDeck({
+      name: "Borrowed Rowan",
+      game: "mtg",
+      format: "commander",
+      cards: [],
+    })
+    const initial = createLocalGame({
+      players: [
+        { name: "Ada", color: "#41476E" },
+        { name: "Grace", color: "#39755C" },
+      ],
+      startingLife: 40,
+      system: "mtg",
+      format: "commander",
+      account: {
+        ownerId: "device_abc",
+        meSeat: 0,
+        deckKey: saved.localId,
+        deckName: "Borrowed Rowan",
+      },
+      now: 1,
+    })
+    const view = render(
+      <ThemeProvider initialContext="light">
+        <CurrentGameScreen
+          initialGame={initial}
+          repository={turnsOff()}
+          onDeckDetails={jest.fn()}
+        />
+      </ThemeProvider>,
+    )
+    fireEvent.press(view.getByTestId("game-menu-button"))
+    fireEvent.press(view.getByTestId("end-game-button"))
+    fireEvent.press(view.getByTestId("end-game-result-draw"))
+    fireEvent.press(view.getByTestId("confirm-end-game-button"))
+    fadeOut(view)
+    expect(view.queryByTestId("add-deck-details")).toBeNull()
+    clearGuestDecks()
   })
 
   it("explains the group's rule on the card and opens the full rule", () => {

@@ -100,6 +100,12 @@ export interface CurrentGameScreenProps {
   onRules?: (system: SystemId, ruleId?: string) => void
   onSetup?: () => void
   onAddDeck?: () => void
+  onDeckDetails?: (deck: {
+    name: string
+    ownerId: string
+    system?: string
+    format?: string
+  }) => void
   onPhoneSeat?: (game: LocalGame, playerId: PlayerId) => void
   onSettings?: OpenSettings
   onSupport?: () => void
@@ -121,6 +127,7 @@ export function CurrentGameScreen({
   onRules,
   onSetup,
   onAddDeck,
+  onDeckDetails,
   onPhoneSeat,
   onSettings,
   onSupport,
@@ -160,7 +167,12 @@ export function CurrentGameScreen({
       if (landing.summary) showSummary(landing.game, landing.summary.expanded)
     },
   })
-  const [summaryAside, setSummaryAside] = useState<"endMatch" | "sideboard" | "setup" | "rating">()
+  const [summaryAside, setSummaryAside] = useState<
+    "endMatch" | "sideboard" | "setup" | "rating" | "deckDetails"
+  >()
+  const [pendingDeck, setPendingDeck] = useState<
+    { name: string; ownerId: string; system?: string; format?: string } | undefined
+  >()
   const [endFading, setEndFading] = useState(false)
   const [matchEnding, setMatchEnding] = useState<{ game: LocalGame; open: boolean }>()
   const [matchOpen, setMatchOpen] = useState(false)
@@ -552,13 +564,19 @@ export function CurrentGameScreen({
   // why: iOS can't present a Modal while a sheet is leaving, so the summary steps aside and its next step waits for it to go.
   function afterSummaryLeft() {
     const step = summaryAside
+    const deck = pendingDeck
     setSummaryAside(undefined)
+    setPendingDeck(undefined)
     if (step === "endMatch" && summary) setMatchEnding({ game: summary.game, open: true })
     if (step === "sideboard") setSideboardOpen(true)
     if (step === "rating") setRatingOpen(true)
     if (step === "setup") {
       setSummaryHidden(true)
       onSetup?.()
+    }
+    if (step === "deckDetails" && deck) {
+      setSummaryHidden(true)
+      onDeckDetails?.(deck)
     }
   }
 
@@ -912,6 +930,41 @@ export function CurrentGameScreen({
         >
           {atGameCap ? (
             <Text size="xs" tone="dim" tx="board:match.limitReached" />
+          ) : summary.game.account?.deckName &&
+            summary.game.account.deckKey?.startsWith("placeholder:") &&
+            onDeckDetails ? (
+            <TouchableOpacity
+              testID="add-deck-details"
+              accessibilityRole="button"
+              style={themed($sideboardFirst)}
+              onPress={() => {
+                const account = summary.game.account
+                if (!account?.deckName) return
+                setPendingDeck({
+                  name: account.deckName,
+                  ownerId: account.ownerId,
+                  ...(summary.game.system ? { system: summary.game.system } : {}),
+                  ...(summary.game.format ? { format: summary.game.format } : {}),
+                })
+                setSummaryAside("deckDetails")
+              }}
+            >
+              <View style={$flex}>
+                <Text weight="medium" text={summary.game.account.deckName} />
+                <Text
+                  size="xs"
+                  tone="dim"
+                  numberOfLines={1}
+                  tx="play:newGame.deckPlaceholderDetail"
+                />
+              </View>
+              <Text
+                size="sm"
+                weight="medium"
+                tx="play:newGame.addDeckDetails"
+                style={themed($link)}
+              />
+            </TouchableOpacity>
           ) : sideboardFirst && summaryMidMatch ? (
             <TouchableOpacity
               testID="sideboard-first"

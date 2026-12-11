@@ -6,6 +6,7 @@ import {
   localTableRules,
   matchScoreAfter,
 } from "@/features/game/domain"
+import { parsePlaceholderDeckKey } from "@/features/game/localGameClaims"
 import { NO_PLAY_SYSTEM, supportsCommanderDamage } from "@/features/game/playSystems"
 import type { LocalGame, LocalGameSummary, PlayerId } from "@/features/game/types"
 
@@ -49,6 +50,8 @@ export function buildFinishedLocalGameSnapshot(
     freeMulligans: game.account?.freeMulligans ?? game.nearbyMulligans?.free,
     players: ordered.map((player, index): FinishedGameArgs["players"][number] => {
       const mine = player.id === me
+      // why: a name-only placeholder never became a deck, so publish keeps the name and drops the key the server would reject.
+      const placeholder = mine ? parsePlaceholderDeckKey(game.account?.deckKey) : undefined
       return {
         localId: player.id,
         seat: index + 1,
@@ -58,8 +61,11 @@ export function buildFinishedLocalGameSnapshot(
         currentLife: Math.max(-MAX_SNAPSHOT_LIFE, Math.min(MAX_SNAPSHOT_LIFE, player.life)),
         me: mine || undefined,
         deckVersionId: mine && deckVersionId ? (deckVersionId as Id<"deckVersions">) : undefined,
-        deckKey: (mine && game.account?.deckKey) || undefined,
-        deckFingerprint: (mine && game.account?.deckFingerprint) || undefined,
+        deckKey:
+          (mine && !placeholder && game.account?.deckKey) ||
+          (placeholder ? placeholder.stableKey : undefined) ||
+          undefined,
+        deckFingerprint: (mine && !placeholder && game.account?.deckFingerprint) || undefined,
         deckName: (mine && game.account?.deckName) || undefined,
         mulligans: mine ? game.account?.mulligans : game.nearbyMulligans?.counts[player.id],
         seatPassHash: (!mine && game.seatPassHashes?.[player.id]) || undefined,

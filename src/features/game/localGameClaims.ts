@@ -59,6 +59,52 @@ export function isDeviceGameOwner(ownerId: string): boolean {
   return ownerId.startsWith("device_")
 }
 
+export function placeholderDeckKey({
+  ownerId,
+  name,
+  system,
+  format,
+}: {
+  ownerId: string
+  name: string
+  system?: string
+  format?: string
+}) {
+  return ["placeholder", ownerId, system ?? "", format ?? "", name].join(":")
+}
+
+export function placeholderStableKey(
+  ownerId: string,
+  name: string,
+  system: string,
+  format: string,
+) {
+  const seed = `${ownerId.length}:${ownerId}${name.length}:${name}${system.length}:${system}${format.length}:${format}`
+  let first = 0x811c9dc5
+  let second = 0x01000193
+  for (let index = 0; index < seed.length; index += 1) {
+    const code = seed.charCodeAt(index)
+    first = (first * 0x01000193 + code) >>> 0
+    second = (second + code * (index + 1)) >>> 0
+  }
+  return `placeholder-${first.toString(36)}${second.toString(36)}`
+}
+
+export function parsePlaceholderDeckKey(deckKey: string | undefined) {
+  if (!deckKey?.startsWith("placeholder:")) return undefined
+  const [, ownerId, system, format, ...nameParts] = deckKey.split(":")
+  const name = nameParts.join(":")
+  if (!ownerId || !name || !system || !format) return undefined
+  // why: a name-only placeholder never became a deck, so publish keeps the name and drops the key the server would reject.
+  return {
+    ownerId,
+    name,
+    ...(system ? { system } : {}),
+    ...(format ? { format } : {}),
+    stableKey: placeholderStableKey(ownerId, name, system, format),
+  }
+}
+
 export function applyClaimDecisions(
   games: readonly LocalGameSummary[],
   ownerId: string,
