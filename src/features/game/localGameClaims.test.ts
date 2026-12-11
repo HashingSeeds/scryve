@@ -143,4 +143,11 @@ describe("localGameVisibleTo", () => {
     expect(localGameVisibleTo(skipped, "b")).toBe(true)
     expect(localGameVisibleTo(skipped)).toBe(true)
   })
+
+  it("keeps device-owned games visible on this device, signed in or not", () => {
+    const signedOut = game("signed-out", { account: { ownerId: "device_abc" } })
+    expect(localGameVisibleTo(signedOut)).toBe(true)
+    expect(localGameVisibleTo(signedOut, "user_xyz")).toBe(true)
+    expect(localGameVisibleTo(signedOut, "device_abc")).toBe(true)
+  })
 })

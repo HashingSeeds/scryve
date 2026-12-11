@@ -2067,6 +2067,48 @@ it("keeps local decks selectable while synced decks are unavailable", () => {
   act(() => clearGuestDecks())
 })
 
+it("offers device decks under a device owner and starts the game with it", async () => {
+  clearGuestDecks()
+  const local = saveGuestDeck({ name: "Offline Burn", game: "mtg", format: "commander", cards: [] })
+  const onStartLocal = jest.fn()
+  setup({
+    onStartLocal,
+    account: { ownerId: "device_abc", defaultMeSeat: 0, decks: [] },
+  })
+  fireEvent.press(screen.getByTestId("game-tab-mtg"))
+  fireEvent.press(screen.getByTestId("game-type-commander"))
+  fireEvent.press(screen.getByTestId("me-deck"))
+  fireEvent.press(screen.getByTestId(`me-deck-option-${local.localId}`))
+  await act(async () => fireEvent.press(screen.getByTestId("start-game-button")))
+  expect(onStartLocal).toHaveBeenCalledWith(
+    expect.any(Array),
+    40,
+    expect.objectContaining({
+      account: expect.objectContaining({
+        ownerId: "device_abc",
+        meSeat: 0,
+        deckKey: local.localId,
+        deckName: "Offline Burn",
+      }),
+    }),
+  )
+  act(() => clearGuestDecks())
+})
+
+it("offers an add-deck entry when no decks match", () => {
+  clearGuestDecks()
+  const onAddDeck = jest.fn()
+  setup({
+    account: { ownerId: "device_abc", defaultMeSeat: 0, decks: [] },
+    onAddDeck,
+  })
+  fireEvent.press(screen.getByTestId("game-tab-mtg"))
+  fireEvent.press(screen.getByTestId("game-type-commander"))
+  expect(screen.getByLabelText("Your deck, No matching decks")).toBeTruthy()
+  fireEvent.press(screen.getByTestId("me-deck-add"))
+  expect(onAddDeck).toHaveBeenCalledTimes(1)
+})
+
 it("does not wait for synced hero metadata to start with a local deck", async () => {
   clearGuestDecks()
   const local = saveGuestDeck({ name: "Local Dash", game: "fab", format: "cc", cards: [] })

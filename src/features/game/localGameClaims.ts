@@ -48,8 +48,15 @@ export function claimableLocalUnits(
 }
 
 export function localGameVisibleTo(game: LocalGameSummary, viewerId?: string): boolean {
-  if (game.account) return game.account.ownerId === viewerId
+  // why: a signed-out game keeps a stable device owner so its deck can attach, but it stays visible on this device like an unclaimed game.
+  if (game.account)
+    return game.account.ownerId === viewerId || isDeviceGameOwner(game.account.ownerId)
   return viewerId === undefined || !game.skippedBy?.includes(viewerId)
+}
+
+/** why: device ids are created as `device_<hex>` while account ids come from Clerk, so the prefix tells them apart. */
+export function isDeviceGameOwner(ownerId: string): boolean {
+  return ownerId.startsWith("device_")
 }
 
 export function applyClaimDecisions(

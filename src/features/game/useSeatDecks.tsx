@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState, type ComponentProps } from "r
 import type { SeatPanelContent } from "@/components/SeatPanel"
 import { guestDeckRouteId, useGuestDecks } from "@/features/decks/guestDeck"
 import type { DeckChoices } from "@/features/decks/LocalDeckChoicesSource"
+import { loadSharedDecks } from "@/features/decks/sharedDecks"
 import type { LobbyDeckPicker } from "@/features/lobby/LobbyDeckPicker"
 import {
   allDeckChoices,
@@ -15,6 +16,7 @@ import { translate } from "@/i18n/translate"
 import { ErrorType, reportCrash } from "@/utils/crashReporting"
 
 import { localTeams, validateStartingLife } from "./domain"
+import { isDeviceGameOwner } from "./localGameClaims"
 import type { LocalGameAccountInput, LocalGameRepository } from "./localPersistence"
 import type { LocalGame } from "./types"
 import { mulliganHandSize } from "../../../convex/lib/mulligans"
@@ -64,8 +66,12 @@ export function useSeatDecks({
 }) {
   // why: the board outlives a sign-in change, so a list stays tied to the account it came from.
   const [loaded, setLoaded] = useState<OwnedDecks>()
-  const accountDecks = loaded?.ownerId === ownerId ? loaded?.decks : undefined
+  // why: a device owner has no synced decks, so skipping its query keeps another account's shelf out of this device's cache.
+  const deviceOwned = ownerId !== undefined && isDeviceGameOwner(ownerId)
+  const syncedDecks = loaded?.ownerId === ownerId ? loaded?.decks : undefined
+  const accountDecks = deviceOwned ? "unavailable" : syncedDecks
   const guestDecks = useGuestDecks(seat !== undefined && Boolean(ownerId))
+  const [sharedDecks] = useState(loadSharedDecks)
   const [viewingAll, setViewingAll] = useState(false)
   const picking = useRef<symbol>(undefined)
   // why: a pick still saving when the account changes would attach under the old owner.
@@ -77,10 +83,15 @@ export function useSeatDecks({
   const choices = allDeckChoices(
     accountDecks === "unavailable" ? undefined : accountDecks,
     guestDecks,
-    [],
+    sharedDecks,
   )
     .filter((choice) => choice.system === system && choice.format === format)
     .sort((left, right) => (right.lastPlayedAt ?? 0) - (left.lastPlayedAt ?? 0))
+  const sharedIds = new Set(
+    choices
+      .filter((choice) => choice.sharedToken !== undefined)
+      .map((choice) => deckChoiceId(choice)),
+  )
   // why: only the attached version is picked; another version of the same deck stays a choice, named by its version.
   const attached = (choice: (typeof choices)[number]) =>
     account?.deckVersionId !== undefined
@@ -140,9 +151,17 @@ export function useSeatDecks({
       reportCrash(cause instanceof Error ? cause : new Error(String(cause)), ErrorType.HANDLED),
     )
 
+  // why: View all lists only the deck library, so every matching shared deck stays inline.
+  const shownDecks = listed.slice(0, SHOWN_DECKS)
+  const inlineSharedDecks = listed.slice(SHOWN_DECKS).filter((entry) => sharedIds.has(entry.id))
+
   const deck: Extract<SeatPanelContent["deck"], { kind: "pick" }> = {
     kind: "pick",
-    decks: accountDecks === undefined ? "loading" : listed.slice(0, SHOWN_DECKS),
+    // why: device decks are already here, so a slow account query never blocks them.
+    decks:
+      accountDecks === undefined && choices.length === 0
+        ? "loading"
+        : [...shownDecks, ...inlineSharedDecks],
     chosenId,
     onPick: choose,
     onViewAll: listed.length > SHOWN_DECKS ? () => setViewingAll(true) : undefined,
@@ -150,7 +169,7 @@ export function useSeatDecks({
   }
   const view = (
     <>
-      <AccountDecks ownerId={ownerId} onLoad={setLoaded} />
+      {deviceOwned ? null : <AccountDecks ownerId={ownerId} onLoad={setLoaded} />}
       {viewingAll ? (
         <DeckLibraryPicker
           backLabel={translate("common:appNavigation.game")}

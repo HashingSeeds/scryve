@@ -144,6 +144,7 @@ export interface NewGameScreenProps {
   localConnect?: LocalConnectFeed
   localMatchEnd?: { game: LocalGame; onEnd: (outcomes: MatchSeatOutcome[]) => void }
   initialDeckId?: string
+  onAddDeck?: () => void
 }
 
 export interface LocalConnectFeed {
@@ -215,6 +216,7 @@ function NewGameForm({
   localConnect,
   localMatchEnd,
   initialDeckId,
+  onAddDeck,
 }: NewGameScreenProps & {
   replaying?: RecentSetup
   onReplay: (setup: RecentSetup) => void
@@ -889,6 +891,7 @@ function NewGameForm({
                             setEdited(true)
                             void chooseDeck(id)
                           },
+                          onAddDeck,
                         }
                       : undefined
                   }
