@@ -1361,6 +1361,7 @@ export function CardSearch({
     resultsQuery !== undefined && !busy && shownCards
       ? { query: resultsQuery, results: shownCards.map((card) => card.name) }
       : undefined,
+    { midGame: false, searchSurface: "cards" },
   )
   function pick(card: SearchCard, index: number, to = section) {
     searchPicked(index + 1, card.name)

@@ -64,12 +64,14 @@ export interface BoardChromeOptions {
   statusLine?: GameMenuStatusLine
   accountEntry?: AccountEntry
   ownerId?: string
-  onRules?: (system: SystemId, ruleId?: string) => void
+  onRules?: (system: SystemId, ruleId?: string, midGame?: boolean) => void
   onDecks?: () => void
   onHistory?: () => void
   onSettings?: OpenSettings
   onSupport?: () => void
   onAccount?: () => void
+  /** why: true only while a game is being played, so the menu's search telemetry separates board lookups from setup. */
+  midGame?: boolean
 }
 
 export type BoardChrome = ReturnType<typeof useBoardChrome>
@@ -94,6 +96,7 @@ export function useBoardChrome({
   onSettings,
   onSupport,
   onAccount,
+  midGame,
 }: BoardChromeOptions) {
   useKeepAwake(undefined, { suppressDeactivateWarnings: true })
   const stable = useStableCallbacks()
@@ -231,6 +234,7 @@ export function useBoardChrome({
           system,
           ownerId,
           accountEntry,
+          midGame,
           onRules,
           onSearchingChange: setSearching,
           onLeave: closeMenu,

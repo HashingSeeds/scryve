@@ -1,13 +1,20 @@
 import { useEffect, useRef } from "react"
 
+import type { SearchSurface } from "@/utils/analytics"
 import { captureAnalytics } from "@/utils/analytics"
 
 const SETTLE_MS = 1500
 
 type Search = { query: string; results: readonly string[] }
 
+export type SearchTelemetry = { midGame?: boolean; searchSurface?: SearchSurface }
+
 /** why: search runs per keystroke, so it counts once typing settles, a result opens, or the screen closes (clearing first drops it); opens are numbered so a wrong first pick shows as a second open. */
-export function useRulesSearchAnalytics(system: string, search: Search | undefined) {
+export function useRulesSearchAnalytics(
+  system: string,
+  search: Search | undefined,
+  { midGame = false, searchSurface }: SearchTelemetry = {},
+) {
   const latest = useRef({ system, search })
   latest.current = { system, search }
   const pending = useRef<Search | undefined>(undefined)
@@ -26,6 +33,8 @@ export function useRulesSearchAnalytics(system: string, search: Search | undefin
       result_count: settled.results.length,
       top_results: settled.results.slice(0, 3).join(","),
       query: settled.query,
+      mid_game: midGame,
+      search_surface: searchSurface,
     })
   }).current
 
@@ -47,6 +56,8 @@ export function useRulesSearchAnalytics(system: string, search: Search | undefin
       open_count: opens.current,
       rule,
       query,
+      mid_game: midGame,
+      search_surface: searchSurface,
     })
   }
 }

@@ -51,6 +51,7 @@ import type { SheetDragGesture } from "@/screens/RulesSheet"
 import { useAppTheme } from "@/theme/context"
 import { textEnd } from "@/theme/direction"
 import type { ThemedStyle } from "@/theme/types"
+import { captureAnalytics } from "@/utils/analytics"
 import { openUrl } from "@/utils/openUrl"
 import { useReducedMotion } from "@/utils/useReducedMotion"
 
@@ -90,6 +91,8 @@ export interface RulesScreenProps {
   onOverscrollDismiss?: () => void
   onOpenRule: (id: string) => void
   onCards?: () => void
+  /** why: true only when rules open from a game that's being played, so searches tell board lookups from deck building. */
+  midGame?: boolean
 }
 
 function readerRows(rules: ComprehensiveRules, ruleId: string): Row[] {
@@ -178,6 +181,7 @@ export function RulesScreen({
   onOverscrollDismiss,
   onOpenRule,
   onCards,
+  midGame = false,
 }: RulesScreenProps) {
   const { theme, themed } = useAppTheme()
   const insets = useSafeAreaInsets()
@@ -274,6 +278,7 @@ export function RulesScreen({
   const searchOpened = useRulesSearchAnalytics(
     system,
     searching && rules ? { query, results: searchResults } : undefined,
+    { midGame, searchSurface: "rules" },
   )
   const openResult = (id: string, index: number) => {
     if (searching) searchOpened(index + 1, id)
@@ -388,7 +393,16 @@ export function RulesScreen({
             accessibilityRole="button"
             accessibilityLabel={joinParts([item.card.name, item.card.typeLine])}
             onPress={() => {
-              searchOpened(index + 1, "card")
+              // why: a card row is a pick, not a rule open, so it reports to the card funnel instead of rules_opened, where its name would be dropped for failing the rule id check.
+              captureAnalytics("card_picked", {
+                system,
+                rank: index + 1,
+                pick_count: 1,
+                card: item.card.name,
+                query,
+                mid_game: midGame,
+                search_surface: "rules",
+              })
               Keyboard.dismiss()
               setCard(item.card)
             }}

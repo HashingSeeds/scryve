@@ -113,6 +113,7 @@ function renderRules(
     initialQuery?: string
     backLabel?: string
     onOpenRule?: (id: string) => void
+    midGame?: boolean
   } = {},
 ) {
   return render(
@@ -124,6 +125,7 @@ function renderRules(
         onOpenRule={props.onOpenRule ?? jest.fn()}
         initialQuery={props.initialQuery}
         ruleId={props.ruleId}
+        midGame={props.midGame}
       />
     </ThemeProvider>,
   )
@@ -224,12 +226,74 @@ it("reports a search once, and each result opened from it with its rule and the 
   expect(capture.mock.calls).toEqual([
     [
       "rules_search",
-      { system: "mtg", result_count: 2, top_results: "733.2,509.1", query: "Block" },
+      {
+        system: "mtg",
+        result_count: 2,
+        top_results: "733.2,509.1",
+        query: "Block",
+        mid_game: false,
+        search_surface: "rules",
+      },
     ],
-    ["rules_opened", { system: "mtg", rank: 2, open_count: 1, rule: "509.1", query: "Block" }],
-    ["rules_opened", { system: "mtg", rank: 1, open_count: 2, rule: "733.2", query: "Block" }],
-    ["rules_search", { system: "mtg", result_count: 0, top_results: "", query: "Banding" }],
+    [
+      "rules_opened",
+      {
+        system: "mtg",
+        rank: 2,
+        open_count: 1,
+        rule: "509.1",
+        query: "Block",
+        mid_game: false,
+        search_surface: "rules",
+      },
+    ],
+    [
+      "rules_opened",
+      {
+        system: "mtg",
+        rank: 1,
+        open_count: 2,
+        rule: "733.2",
+        query: "Block",
+        mid_game: false,
+        search_surface: "rules",
+      },
+    ],
+    [
+      "rules_search",
+      {
+        system: "mtg",
+        result_count: 0,
+        top_results: "",
+        query: "Banding",
+        mid_game: false,
+        search_surface: "rules",
+      },
+    ],
   ])
+})
+
+it("reports a card pick from search as card_picked, and card rows no longer drop top results", () => {
+  const capture = jest.mocked(captureAnalytics)
+  capture.mockClear()
+  const view = renderRules({ midGame: true })
+  fireEvent.changeText(view.getByTestId("rules-search"), "illegal")
+  fireEvent.press(view.getByTestId("rules-card-card-1"))
+  expect(capture).toHaveBeenLastCalledWith("card_picked", {
+    system: "mtg",
+    rank: 1,
+    pick_count: 1,
+    card: "Illegal Ruling",
+    query: "illegal",
+    mid_game: true,
+    search_surface: "rules",
+  })
+  view.unmount()
+  const searched = capture.mock.calls.find(
+    ([event]) => event === "rules_search",
+  )?.[1] as { top_results?: string }
+  expect(searched?.top_results).toContain("card")
+  expect(capture.mock.calls.some(([event]) => event === "rules_opened")).toBe(false)
 })
 
 it("reports a search after typing settles, and drops one cleared before then", () => {

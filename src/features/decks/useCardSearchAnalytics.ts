@@ -2,13 +2,19 @@ import { useEffect, useLayoutEffect, useRef } from "react"
 
 import { captureAnalytics } from "@/utils/analytics"
 
+import type { SearchTelemetry } from "../rules/useRulesSearchAnalytics"
+
 const SETTLE_MS = 1500
 
 type Search = { query: string; results: readonly string[] }
 
 const searchKey = (search: Search) => `${search.query}\n${search.results.join("\n")}`
 
-export function useCardSearchAnalytics(system: string, search: Search | undefined) {
+export function useCardSearchAnalytics(
+  system: string,
+  search: Search | undefined,
+  { midGame = false, searchSurface }: SearchTelemetry = {},
+) {
   const latest = useRef({ system, search })
   const shown = useRef(search)
   const pending = useRef<Search | undefined>(undefined)
@@ -28,6 +34,8 @@ export function useCardSearchAnalytics(system: string, search: Search | undefine
       system: latest.current.system,
       result_count: settled.results.length,
       query: settled.query,
+      mid_game: midGame,
+      search_surface: searchSurface,
     })
   }).current
 
@@ -54,6 +62,8 @@ export function useCardSearchAnalytics(system: string, search: Search | undefine
       pick_count: picks.current,
       card,
       query: picked?.query ?? "",
+      mid_game: midGame,
+      search_surface: searchSurface,
     })
   }
 }

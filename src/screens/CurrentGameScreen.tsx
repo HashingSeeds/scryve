@@ -98,7 +98,7 @@ export interface CurrentGameScreenProps {
   initialEndOpen?: boolean
   onDecks?: () => void
   onHistory?: () => void
-  onRules?: (system: SystemId, ruleId?: string) => void
+  onRules?: (system: SystemId, ruleId?: string, midGame?: boolean) => void
   onSetup?: () => void
   onAddDeck?: () => void
   onDeckDetails?: (gameId: string) => void
@@ -310,6 +310,7 @@ export function CurrentGameScreen({
       ),
   }
   const layoutVariant = runtime.game.layout ?? "auto"
+  const midGame = !finished && !isUnplayed(runtime.game)
   const chrome = useBoardChrome({
     gameId: runtime.game.id,
     system,
@@ -365,6 +366,7 @@ export function CurrentGameScreen({
     onSettings,
     onSupport,
     onAccount,
+    midGame,
   })
   const { menuOpen, dice } = chrome
   const { firstPlayerId } = dice

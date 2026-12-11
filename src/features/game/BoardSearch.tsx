@@ -13,6 +13,7 @@ import { TextField, type TextFieldAccessoryProps } from "@/components/TextField"
 import { useSheetPresence } from "@/components/useSheetPresence"
 import { useGuestDecks } from "@/features/decks/guestDeck"
 import type { MyDecks } from "@/features/decks/LocalDeckChoicesSource"
+import { useCardSearchAnalytics } from "@/features/decks/useCardSearchAnalytics"
 import { useEventsEntry } from "@/features/events/openEvents"
 import { localGameRepository } from "@/features/game/localPersistence"
 import { openCards } from "@/features/library/openCards"
@@ -28,6 +29,7 @@ import {
 import { gameRules, type GameRules, openRules, RULES_TEXT_IN_APP } from "@/features/rules/gameRules"
 import { useLocalCardSearch } from "@/features/rules/localCards"
 import { downloadRules, loadStoredRules } from "@/features/rules/rulesSource"
+import { useRulesSearchAnalytics } from "@/features/rules/useRulesSearchAnalytics"
 import {
   type OpenSettings,
   type SettingsItem,
@@ -88,6 +90,7 @@ export function BoardSearch({
   ownerId,
   accountEntry = "account",
   go,
+  midGame = false,
   onRules,
   onLeave,
   onSearchingChange,
@@ -96,7 +99,8 @@ export function BoardSearch({
   ownerId?: string
   accountEntry?: AccountEntry
   go: BoardSearchGo
-  onRules?: (system: SystemId, ruleId?: string) => void
+  midGame?: boolean
+  onRules?: (system: SystemId, ruleId?: string, midGame?: boolean) => void
   /** why: each destination leaves the board, so the menu is shut when the player comes back. */
   onLeave: () => void
   onSearchingChange: (searching: boolean) => void
@@ -167,6 +171,26 @@ export function BoardSearch({
     scan: prerelease,
     collection: prerelease,
   })
+  // why: told only while the box holds a real query, so an idle menu opening adds no capture work.
+  const reportRuleSearch = useRulesSearchAnalytics(
+    system ?? "",
+    typed && rules && !linkRules && wants("rules")
+      ? {
+          query: searched,
+          results: ruleHits.map((hit) =>
+            hit.key.startsWith("term:") ? "glossary" : hit.key.slice("rule:".length),
+          ),
+        }
+      : undefined,
+    { midGame, searchSurface: "board" },
+  )
+  const reportCardSearch = useCardSearchAnalytics(
+    system ?? "",
+    typed && hasCards && wants("cards")
+      ? { query: searched, results: cards.map(({ name }) => name) }
+      : undefined,
+    { midGame, searchSurface: "board" },
+  )
 
   const leave = (run: (() => void) | undefined) => {
     if (!run) return
@@ -177,12 +201,15 @@ export function BoardSearch({
     rules &&
     system &&
     leave(() => (ruleId ? onRules?.(system, ruleId) : openRules(rules, () => onRules?.(system))))
-  const open = (target: BoardSearchTarget) => {
+  const open = (target: BoardSearchTarget, index: number) => {
     switch (target.kind) {
       case "card":
+        reportCardSearch(index + 1, target.card.name)
         Keyboard.dismiss()
         return setCard(target.card)
       case "rule":
+        // why: the menu's rule rows point at one rule or a cited glossary term, so the row reports its own rank.
+        if (target.ruleId) reportRuleSearch(index + 1, target.ruleId)
         return openRule(target.ruleId)
       case "deck":
         return leave(go.decks)
@@ -302,8 +329,8 @@ export function BoardSearch({
               style={{ maxHeight: Math.max(listHeight, 0) }}
               keyboardShouldPersistTaps="handled"
             >
-              {rows.map((row) => (
-                <ResultRow key={row.key} row={row} onOpen={open} />
+              {rows.map((row, index) => (
+                <ResultRow key={row.key} row={row} onOpen={(target) => open(target, index)} />
               ))}
             </ScrollView>
           ) : null}

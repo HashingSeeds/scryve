@@ -5,8 +5,14 @@ import { fireEvent, render, screen, within } from "@testing-library/react-native
 import { Text } from "@/components/Text"
 import { openCards } from "@/features/library/openCards"
 import { ThemeProvider } from "@/theme/context"
+import { captureAnalytics } from "@/utils/analytics"
 
 import { BoardSearch } from "./BoardSearch"
+
+jest.mock("@/utils/analytics", () => ({
+  ...jest.requireActual("@/utils/analytics"),
+  captureAnalytics: jest.fn(),
+}))
 
 const mockEvents = jest.fn()
 const mockKeyboard = { isVisible: false, height: 0 }
@@ -87,12 +93,17 @@ const onRules = jest.fn()
 const onSearchingChange = jest.fn()
 const onLeave = jest.fn()
 
-function renderSearch(system: "mtg" | "pokemon" = "mtg", destinations: Partial<typeof go> = go) {
+function renderSearch(
+  system: "mtg" | "pokemon" = "mtg",
+  destinations: Partial<typeof go> = go,
+  midGame = false,
+) {
   return render(
     <ThemeProvider initialContext="dark">
       <BoardSearch
         system={system}
         go={destinations}
+        midGame={midGame}
         onRules={onRules}
         onLeave={onLeave}
         onSearchingChange={onSearchingChange}
@@ -269,6 +280,79 @@ describe("BoardSearch", () => {
         .UNSAFE_getAllByType(Text)
         .some((node) => node.props.text === "Artifact" && node.props.numberOfLines === 1),
     ).toBe(true)
+  })
+
+  it("logs rule searches and opens with the mid-game split, and stops when the query clears", () => {
+    const capture = jest.mocked(captureAnalytics)
+    const view = renderSearch("mtg", go, true)
+    type("trample")
+    fireEvent.press(screen.getByTestId("board-search-row-rule:702.19c"))
+    fireEvent.changeText(field(), "")
+    view.unmount()
+    expect(capture.mock.calls).toEqual([
+      [
+        "rules_search",
+        {
+          system: "mtg",
+          result_count: 2,
+          top_results: "glossary,702.19c",
+          query: "trample",
+          mid_game: true,
+          search_surface: "board",
+        },
+      ],
+      [
+        "rules_opened",
+        {
+          system: "mtg",
+          rank: 2,
+          open_count: 1,
+          rule: "702.19c",
+          query: "trample",
+          mid_game: true,
+          search_surface: "board",
+        },
+      ],
+    ])
+  })
+
+  it("logs card searches and picks, and reports nothing when the menu closes without a query", () => {
+    const capture = jest.mocked(captureAnalytics)
+    const view = renderSearch()
+    type("sol")
+    fireEvent.press(screen.getByTestId("board-search-row-card:sol-ring"))
+    fireEvent.changeText(field(), "")
+    view.unmount()
+    expect(capture.mock.calls).toEqual([
+      [
+        "card_search",
+        {
+          system: "mtg",
+          result_count: 1,
+          query: "sol",
+          mid_game: false,
+          search_surface: "board",
+        },
+      ],
+      [
+        "card_picked",
+        {
+          system: "mtg",
+          rank: 1,
+          pick_count: 1,
+          card: "Sol Ring",
+          query: "sol",
+          mid_game: false,
+          search_surface: "board",
+        },
+      ],
+    ])
+
+    capture.mockClear()
+    const idle = renderSearch()
+    focus()
+    idle.unmount()
+    expect(capture).not.toHaveBeenCalled()
   })
 
   it("goes to decks, settings and screens by name", () => {

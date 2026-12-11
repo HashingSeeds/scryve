@@ -17,11 +17,12 @@ interface HistoryEntry {
 }
 
 export default function RulesRoute() {
-  const { system, rule, glossary, query } = useLocalSearchParams<{
+  const { system, rule, glossary, query, mid_game } = useLocalSearchParams<{
     system?: string
     rule?: string
     glossary?: string
     query?: string
+    mid_game?: string
   }>()
   const rules = useGameRules(system)
   const dismissBack = useBackToBoard()
@@ -71,6 +72,7 @@ export default function RulesRoute() {
   const source = rules?.kind === "text" ? rules : GAME_RULES.mtg
   const activeSystem = rules && system ? system : "mtg"
   const glossaryOpen = glossary !== undefined
+  const midGame = mid_game === "1"
 
   const layers = useMemo<readonly RulesSheetLayer[]>(
     () =>
@@ -100,11 +102,12 @@ export default function RulesRoute() {
               dragGesture={dragGesture}
               onOverscrollDismiss={onOverscrollDismiss}
               onOpenRule={openRule}
+              midGame={midGame}
             />
           ),
         }
       }),
-    [activeSystem, glossaryOpen, history, openRule, query, requestPop, source],
+    [activeSystem, glossaryOpen, history, midGame, openRule, query, requestPop, source],
   )
 
   if (rules?.kind === "link") return null
@@ -144,6 +147,7 @@ export default function RulesRoute() {
       back={webBack}
       onOpenRule={openRule}
       onCards={() => router.push({ pathname: "/cards", params: { game: activeSystem } })}
+      midGame={midGame}
     />
   )
 }
