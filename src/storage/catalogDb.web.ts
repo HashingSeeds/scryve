@@ -7,6 +7,7 @@ const printingsBySetNum = new Map<string, CatalogPrinting>()
 const printingsBySetNormNum = new Map<string, CatalogPrinting>()
 const printingsByName = new Map<string, CatalogPrinting[]>()
 const printingsByCardId = new Map<string, CatalogPrinting[]>()
+const printingsBySet = new Map<string, CatalogPrinting[]>()
 const pricesByPrinting = new Map<string, CatalogPrice[]>()
 
 function normalizeCollectorNumber(value: string) {
@@ -50,6 +51,9 @@ export const catalogDb: CatalogDb = {
     for (const key of printingsByCardId.keys()) {
       if (key.startsWith(`${game}\u0000`)) printingsByCardId.delete(key)
     }
+    for (const key of printingsBySet.keys()) {
+      if (key.startsWith(`${game}\u0000`)) printingsBySet.delete(key)
+    }
     for (const row of rows) {
       const normalized: CatalogPrinting = {
         ...row,
@@ -75,6 +79,9 @@ export const catalogDb: CatalogDb = {
       const byCard = printingsByCardId.get(groupKey(game, normalized.cardId)) ?? []
       byCard.push(normalized)
       printingsByCardId.set(groupKey(game, normalized.cardId), byCard)
+      const bySet = printingsBySet.get(groupKey(game, normalized.setCode)) ?? []
+      bySet.push(normalized)
+      printingsBySet.set(groupKey(game, normalized.setCode), bySet)
     }
     metaMap.set(`printings:${game}:version`, version)
   },
@@ -135,6 +142,10 @@ export const catalogDb: CatalogDb = {
 
   findPrintingsByCardId(game, cardId) {
     return printingsByCardId.get(groupKey(game, cardId)) ?? []
+  },
+
+  findPrintingsBySet(game, setCode) {
+    return printingsBySet.get(groupKey(game, setCode.trim().toLowerCase())) ?? []
   },
 
   findPrintingsByCardIdsBatch(game, cardIds) {

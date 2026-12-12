@@ -64,6 +64,31 @@ export type MagicSearch = {
   colors: readonly string[]
   colorMatch: ColorMatch
   filters: CardFilterState
+  /** why: `s:`/`e:` set terms answered from the printing catalog arrive as a name allowlist, so the dataset narrows candidates and the catalog decides set membership. */
+  names?: ReadonlySet<string>
+}
+
+/**
+ * why: set terms are the one syntax the bundled card file cannot answer (it holds one printing per
+ * card), so they are split out for the printing catalog, and the remaining text must be syntax-free
+ * for a search to stay on the device. A quoted or parenthesized value stays as typed, and the
+ * leftover syntax characters then keep the whole query off the device.
+ */
+const SET_TERM = /(^|\s)([se]):([^\s"()]+)/gi
+
+export function splitSetTerms(text: string): { text: string; sets: readonly string[] } {
+  const sets: string[] = []
+  const kept: string[] = []
+  let at = 0
+  for (const match of text.matchAll(SET_TERM)) {
+    if (!/^[a-z0-9]+$/i.test(match[3])) return { text, sets: [] }
+    kept.push(text.slice(at, match.index))
+    at = match.index + match[0].length
+    const code = match[3].toLocaleLowerCase()
+    if (!sets.includes(code)) sets.push(code)
+  }
+  kept.push(text.slice(at))
+  return { text: kept.join("").trim(), sets }
 }
 
 function isCard(value: unknown) {
@@ -127,6 +152,7 @@ export function parseMagicCards(text: string): MagicCards {
 }
 
 function matchesSearch(card: MagicDatasetCard, search: MagicSearch) {
+  if (search.names && !search.names.has(card.name)) return false
   const choosesColor = search.commander && card.commanderEligibility === "color-choice"
   return (
     (!search.commander ||
@@ -318,6 +344,7 @@ export function localMagicSearch(
   const filtered =
     search.commander ||
     search.colors.length > 0 ||
+    (search.names?.size ?? 0) > 0 ||
     pickedCount(MAGIC_CARD_FILTERS, search.filters) > 0
   const key = matchKey(search.text)
   const words = key.length >= 2 || !filtered ? key.split(" ").filter(Boolean) : []

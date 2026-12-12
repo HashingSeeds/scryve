@@ -293,6 +293,22 @@ export function resolveCardPrinting(
   return resolveCardPrintings(game, [card], options)[0]
 }
 
+/** why: a set-filtered search narrows candidates on the device, so the set index loads once per query and each result claims its first printing in the set. */
+export function catalogSetIndex(
+  game: string,
+  sets: readonly string[],
+): { names: Set<string>; printingByName: Map<string, string> } | undefined {
+  const rows = sets.flatMap((set) => catalogDb.findPrintingsBySet(game, set))
+  if (rows.length === 0) return undefined
+  const names = new Set<string>()
+  const printingByName = new Map<string, string>()
+  for (const row of rows) {
+    names.add(row.name)
+    if (!printingByName.has(row.name)) printingByName.set(row.name, row.printingId)
+  }
+  return { names, printingByName }
+}
+
 export interface ResolvedCardIdentity {
   statedId?: string
   nameKey: string

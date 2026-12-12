@@ -478,6 +478,15 @@ const nativeCatalogDb: CatalogDb = {
       .map(hydratePrinting)
   },
 
+  findPrintingsBySet(game, setCode) {
+    return openCatalogNativeDb()
+      .getAllSync<RawPrintingRow>(
+        "SELECT * FROM printings WHERE game = ? AND set_code = ? ORDER BY collector_number ASC",
+        [game, setCode.trim().toLocaleLowerCase()],
+      )
+      .map(hydratePrinting)
+  },
+
   findPrintingsByCardIdsBatch(game, cardIds) {
     const result = new Map<string, CatalogPrinting[]>()
     const unique = [...new Set(cardIds)]

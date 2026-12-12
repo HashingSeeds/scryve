@@ -41,11 +41,12 @@ import { TextAction } from "@/components/TextAction"
 import { TextField } from "@/components/TextField"
 import { useSheetPresence } from "@/components/useSheetPresence"
 import {
+  catalogSetIndex,
   normalizePrintingName,
   type ValuedCollectionEntry,
 } from "@/features/collection/cardPricing"
 import { resolveCardRowMeta, type CardMetaTarget } from "@/features/collection/cardRowMeta"
-import { useCatalogSync } from "@/features/collection/catalogSync"
+import { catalogPrintingsAsOf, useCatalogSync } from "@/features/collection/catalogSync"
 import {
   currentCollectionScope,
   deckPlace,
@@ -137,6 +138,7 @@ import {
   oracleExcerpt,
   readsOnDevice,
   SCRYFALL_SYNTAX,
+  splitSetTerms,
   type MagicCards,
 } from "./localMagicSearch"
 import { useCardDetails } from "./useCardDetails"
@@ -380,6 +382,8 @@ export function CardSearch({
   const [resultsQuery, setResultsQuery] = useState<string>()
   const [offlineResults, setOfflineResults] = useState<KnownCardEntry[]>()
   const [busy, setBusy] = useState(false)
+  // why: only a locally answered set query carries the printing catalog's staleness, so its hint shows there and never over a fresh Scryfall answer.
+  const [answeredBySets, setAnsweredBySets] = useState(false)
   const [message, setMessage] = useState<string>()
   const [searchError, setSearchError] = useState<{ message: string; retryAfterMs?: number }>()
   const [searchAttempt, setSearchAttempt] = useState(0)
@@ -457,6 +461,8 @@ export function CardSearch({
   const colorFilters = parsed.colors
   const colorMatch = parsed.colorMatch ?? colorMatchPick
   const text = parsed.rest.trim()
+  // why: `s:`/`e:` set terms are answered from the printing catalog, so they split off before the search and leave the rest syntax-free for the card file.
+  const { text: localText, sets: typedSets } = useMemo(() => splitSetTerms(text), [text])
   // why: suggestions follow the bar's unfinished last word, not its focus, since clicking one on web blurs the bar first.
   const suggestions = source
     ? querySuggestions(source, query, cardFilters, (id) =>
@@ -752,15 +758,17 @@ export function CardSearch({
 
   useEffect(() => {
     // why: looking up rules never adds a card, so offline it can search the card file, which lacks the full details an add needs.
+    const setIndex = typedSets.length ? catalogSetIndex(game, typedSets) : undefined
     const local =
-      searchRequested && (!offline || lookup)
+      searchRequested && (!offline || lookup) && (typedSets.length === 0 || setIndex)
         ? localMagicSearch(magicCards, nameIndex, {
-            text,
+            text: localText,
             commander: choosingCommander,
             commanderFormat: format,
             colors: colorFilters,
             colorMatch,
             filters: picked,
+            names: setIndex?.names,
           })
         : undefined
     const remoteQuery = scryfallQuery({
@@ -785,6 +793,7 @@ export function CardSearch({
     let active = true
     setSearchError(undefined)
     setMessage(undefined)
+    setAnsweredBySets(false)
     setBusy(searchRequested && !offline)
     if (!searchRequested || offline) {
       setResults(undefined)
@@ -828,10 +837,19 @@ export function CardSearch({
         ),
     )
     if (answered) {
-      setNameResults(answered.named)
+      // why: a set-filtered result claims the matching printing, so its row and the card it adds show that set, number and price.
+      const withSetPrinting = (cards: readonly SearchCard[]): SearchCard[] =>
+        setIndex
+          ? cards.map((card) => {
+              const printingId = setIndex.printingByName.get(card.name)
+              return printingId && "scryfallId" in card ? { ...card, scryfallId: printingId } : card
+            })
+          : [...cards]
+      setNameResults(withSetPrinting(answered.named))
       setResultsQuery(text)
-      setResults([...answered.found, ...answered.text.map(({ card }) => card)])
+      setResults(withSetPrinting([...answered.found, ...answered.text.map(({ card }) => card)]))
       setBusy(false)
+      setAnsweredBySets(typedSets.length > 0)
       return
     }
     const timer = setTimeout(async () => {
@@ -899,6 +917,8 @@ export function CardSearch({
     pauperCommander,
     backgroundPairing,
     text,
+    localText,
+    typedSets,
     offline,
     offlineCandidates,
     choosingCommander,
@@ -913,6 +933,7 @@ export function CardSearch({
     nameIndex,
     magicCards,
     lookup,
+    catalogSync.version,
   ])
 
   function landingSection(card: SectionCard, to: string) {
@@ -1244,6 +1265,13 @@ export function CardSearch({
             !inDeck(card)),
       )
     : undefined
+  // why: only a locally answered set query rides on the printing catalog, so its age warns when newer printings may be missing.
+  const catalogStaleDays = useMemo(() => {
+    void catalogSync.version
+    if (!answeredBySets) return undefined
+    const asOf = catalogPrintingsAsOf(game)
+    return asOf === undefined ? undefined : Math.floor((Date.now() - asOf) / 86_400_000)
+  }, [answeredBySets, game, catalogSync.version])
   const needle = text.toLocaleLowerCase()
   const collectionEntries = collection?.entries
   const filtersOwned = pickedFilters > 0 || colorFilters.length > 0
@@ -1906,6 +1934,14 @@ export function CardSearch({
               ) : null}
               {catalogResults?.length && imageCredit ? (
                 <Text size="xxs" style={{ color: theme.colors.textDim }} text={imageCredit} />
+              ) : null}
+              {catalogStaleDays !== undefined && catalogStaleDays >= 2 ? (
+                <Text
+                  size="xxs"
+                  style={{ color: theme.colors.textDim }}
+                  tx="decks:cardSearch.catalogStale"
+                  txOptions={{ count: catalogStaleDays }}
+                />
               ) : null}
               {searchError ? (
                 <RetryableError
