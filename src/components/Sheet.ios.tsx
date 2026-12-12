@@ -154,5 +154,9 @@ export function Sheet({
 
 const FIT_TOP_GAP = 24
 const $host: ViewStyle = { position: "absolute" }
-const $padded: ThemedStyle<ViewStyle> = ({ spacing }) => ({ padding: spacing.lg, gap: spacing.lg })
+const $padded: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  padding: spacing.lg,
+  // why: the sheet already clears the home indicator / nav bar by its own inset, so a padded bottom doubled the gap.
+  paddingBottom: 0,
+})
 const $edgeToEdge: ThemedStyle<ViewStyle> = ({ spacing }) => ({ gap: spacing.sm })
