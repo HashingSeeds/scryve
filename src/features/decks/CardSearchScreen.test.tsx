@@ -1756,6 +1756,37 @@ describe("per-card prices and owned badges in card search", () => {
     )
   })
 
+  it("does not call an offline set answer's terms unanswerable", async () => {
+    mockConnection.isWebSocketConnected = false
+    mockMagicCards = parseMagicCards(
+      JSON.stringify({
+        version: "1",
+        cards: [
+          {
+            name: "Sol Ring",
+            scryfallId: "sol-other-set",
+            oracleId: "ora-sol",
+            typeLine: "Artifact",
+            commanderEligibility: "ineligible",
+          },
+        ],
+      }),
+    )
+    const view = render(
+      <ThemeProvider initialContext="dark">
+        <CardSearch game="mtg" format="commander" onClose={jest.fn()} />
+      </ThemeProvider>,
+    )
+    fireEvent.changeText(view.getByTestId("card-search-input"), "s:cmm sol")
+    await act(async () => {})
+    expect(view.getByText("Sol Ring")).toBeTruthy()
+    expect(view.getByText("You’re offline. Searching the card list on this device.")).toBeTruthy()
+    expect(
+      view.queryByText("You’re offline. Some of these search terms need a connection."),
+    ).toBeNull()
+    mockConnection.isWebSocketConnected = true
+  })
+
   it("warns when a locally answered set search rides on an old catalog", async () => {
     mockMagicCards = parseMagicCards(
       JSON.stringify({
