@@ -3,6 +3,7 @@ import { act, fireEvent, render, waitFor } from "@testing-library/react-native"
 import { ConvexError } from "convex/values"
 import type { ReactTestInstance } from "react-test-renderer"
 
+import { Text } from "@/components/Text"
 import { resolveCardPrinting } from "@/features/collection/cardPricing"
 import { addCollectionCard } from "@/features/collection/collectionStore"
 import { catalogDb } from "@/storage/catalogDb"
@@ -2450,5 +2451,256 @@ describe("per-card prices and owned badges in card search", () => {
     ).toBe(true)
     expect(view.getByLabelText("Preview Candidate 0 as commander")).toBeTruthy()
     expect(view.getByLabelText("Preview Fresh Commander as commander")).toBeTruthy()
+  })
+})
+
+describe("collection catalog Scryfall syntax matching", () => {
+  function ownedEntry(overrides: {
+    id: string
+    printingId: string
+    name?: string
+    setCode: string
+    collectorNumber: string
+    retailCents?: number
+  }) {
+    return {
+      entry: {
+        id: overrides.id,
+        game: "mtg",
+        cardId: "ora-sol",
+        printingId: overrides.printingId,
+        name: overrides.name ?? "Sol Ring",
+        setCode: overrides.setCode,
+        collectorNumber: overrides.collectorNumber,
+        finish: "nonfoil",
+        condition: "NM",
+        language: "en",
+        quantity: 1,
+        createdAt: 0,
+        updatedAt: 0,
+      },
+      retailCents: overrides.retailCents ?? 250,
+      buylistCents: 0,
+    }
+  }
+
+  function catalogCard(overrides: {
+    scryfallId: string
+    name?: string
+    setCode: string
+    collectorNumber: string
+  }) {
+    return {
+      scryfallId: overrides.scryfallId,
+      oracleId: "ora-sol",
+      name: overrides.name ?? "Sol Ring",
+      setCode: overrides.setCode,
+      collectorNumber: overrides.collectorNumber,
+      typeLine: "Artifact",
+    }
+  }
+
+  function renderCollectionSearch(
+    owned: ReturnType<typeof ownedEntry>[],
+    catalog: ReturnType<typeof catalogCard>[],
+  ) {
+    mockAction.mockResolvedValue(catalog)
+    return render(
+      <ThemeProvider initialContext="dark">
+        <CardSearch
+          game="mtg"
+          format="commander"
+          presentation="screen"
+          onClose={jest.fn()}
+          collection={{
+            actions: null,
+            summary: <Text>summary</Text>,
+            entries: owned,
+            renderEntry: ({ entry }) => (
+              <Text>
+                OWNED {entry.name} {entry.setCode} #{entry.collectorNumber}
+              </Text>
+            ),
+            catalogDetail: (card) =>
+              "setCode" in card && card.setCode
+                ? `CATALOG ${card.setCode} #${card.collectorNumber}`
+                : card.name,
+            catalogAction: () => null,
+          }}
+        />
+      </ThemeProvider>,
+    )
+  }
+
+  async function search(view: ReturnType<typeof render>, text: string) {
+    jest.useFakeTimers()
+    try {
+      fireEvent.changeText(view.getByTestId("card-search-input"), text)
+      await act(async () => jest.advanceTimersByTime(400))
+    } finally {
+      jest.useRealTimers()
+    }
+  }
+
+  it("matches an owned TRC printing for sol ring s:trc and hides it from Catalog", async () => {
+    const view = renderCollectionSearch(
+      [
+        ownedEntry({
+          id: "owned-trc",
+          printingId: "trc-499",
+          setCode: "trc",
+          collectorNumber: "499",
+        }),
+      ],
+      [catalogCard({ scryfallId: "trc-499", setCode: "trc", collectorNumber: "499" })],
+    )
+    await search(view, "sol ring s:trc")
+    expect(view.getByText("OWNED Sol Ring trc #499")).toBeTruthy()
+    expect(view.queryByText("CATALOG trc #499")).toBeNull()
+  })
+
+  it("does not match an unrelated owned printing for sol ring s:trc", async () => {
+    const view = renderCollectionSearch(
+      [
+        ownedEntry({
+          id: "owned-cmm",
+          printingId: "cmm-410",
+          setCode: "cmm",
+          collectorNumber: "410",
+        }),
+      ],
+      [catalogCard({ scryfallId: "trc-499", setCode: "trc", collectorNumber: "499" })],
+    )
+    await search(view, "sol ring s:trc")
+    expect(view.queryByText("OWNED Sol Ring cmm #410")).toBeNull()
+    expect(view.getByText("CATALOG trc #499")).toBeTruthy()
+  })
+
+  it("hides only the owned printing when s:40k returns two printings", async () => {
+    const view = renderCollectionSearch(
+      [
+        ownedEntry({
+          id: "owned-249",
+          printingId: "40k-249",
+          setCode: "40k",
+          collectorNumber: "249",
+        }),
+      ],
+      [
+        catalogCard({ scryfallId: "40k-249", setCode: "40k", collectorNumber: "249" }),
+        catalogCard({ scryfallId: "40k-250", setCode: "40k", collectorNumber: "250" }),
+      ],
+    )
+    await search(view, "sol ring s:40k")
+    expect(view.getByText("OWNED Sol Ring 40k #249")).toBeTruthy()
+    expect(view.queryByText("CATALOG 40k #249")).toBeNull()
+    expect(view.getByText("CATALOG 40k #250")).toBeTruthy()
+  })
+
+  it("matches an owned card by name for card-level syntax even with a different catalog printing", async () => {
+    const view = renderCollectionSearch(
+      [
+        ownedEntry({
+          id: "owned-cmm",
+          printingId: "cmm-410",
+          setCode: "cmm",
+          collectorNumber: "410",
+        }),
+      ],
+      [catalogCard({ scryfallId: "lea-1", setCode: "lea", collectorNumber: "1" })],
+    )
+    await search(view, 'sol ring o:"Add {C}{C}"')
+    expect(view.getByText("OWNED Sol Ring cmm #410")).toBeTruthy()
+    expect(view.queryByText("CATALOG lea #1")).toBeNull()
+  })
+
+  it("treats negated and parenthesized set terms, is:fullart, and cn comparisons as printing-scoped", async () => {
+    const owned = [
+      ownedEntry({
+        id: "owned-trc",
+        printingId: "trc-499",
+        setCode: "trc",
+        collectorNumber: "499",
+      }),
+    ]
+    const otherPrinting = [
+      catalogCard({ scryfallId: "cmm-410", setCode: "cmm", collectorNumber: "410" }),
+    ]
+
+    for (const q of ["sol ring -s:trc", "(s:cmm)", "sol ring is:fullart", "sol ring cn<450"]) {
+      const view = renderCollectionSearch(owned, otherPrinting)
+      await search(view, q)
+      expect(view.queryByText("OWNED Sol Ring trc #499")).toBeNull()
+      expect(view.getByText("CATALOG cmm #410")).toBeTruthy()
+      view.unmount()
+    }
+  })
+
+  it("matches a mythic printing returned by r:mythic even when the card file stores uncommon", async () => {
+    mockMagicCards = parseMagicCards(
+      JSON.stringify({
+        version: "1",
+        cards: [{ name: "Sol Ring", scryfallId: "sol", typeLine: "Artifact", rarity: "uncommon" }],
+      }),
+    )
+    const view = renderCollectionSearch(
+      [
+        ownedEntry({
+          id: "owned-v10",
+          printingId: "v10-12",
+          setCode: "v10",
+          collectorNumber: "12",
+        }),
+        ownedEntry({
+          id: "owned-cmm",
+          printingId: "cmm-410",
+          setCode: "cmm",
+          collectorNumber: "410",
+        }),
+      ],
+      [catalogCard({ scryfallId: "v10-12", setCode: "v10", collectorNumber: "12" })],
+    )
+    await search(view, "sol ring r:mythic")
+    expect(view.getByText("OWNED Sol Ring v10 #12")).toBeTruthy()
+    expect(view.queryByText("OWNED Sol Ring cmm #410")).toBeNull()
+    expect(view.queryByText("CATALOG v10 #12")).toBeNull()
+  })
+
+  it("clears previous set owned matches while an edited syntax search is still in flight", async () => {
+    const view = renderCollectionSearch(
+      [
+        ownedEntry({
+          id: "owned-cmm",
+          printingId: "cmm-410",
+          setCode: "cmm",
+          collectorNumber: "410",
+        }),
+      ],
+      [catalogCard({ scryfallId: "cmm-410", setCode: "cmm", collectorNumber: "410" })],
+    )
+    await search(view, "sol ring s:cmm")
+    expect(view.getByText("OWNED Sol Ring cmm #410")).toBeTruthy()
+
+    mockAction.mockReturnValue(new Promise(() => {}))
+    fireEvent.changeText(view.getByTestId("card-search-input"), "sol ring s:trc")
+    expect(view.queryByText("OWNED Sol Ring cmm #410")).toBeNull()
+  })
+
+  it("keeps a cheaper catalog printing when the owned printing costs more than a price filter", async () => {
+    const view = renderCollectionSearch(
+      [
+        ownedEntry({
+          id: "owned-exp",
+          printingId: "exp-1",
+          setCode: "exp",
+          collectorNumber: "1",
+          retailCents: 2000,
+        }),
+      ],
+      [catalogCard({ scryfallId: "cheap-1", setCode: "cheap", collectorNumber: "2" })],
+    )
+    await search(view, "sol ring usd<=5")
+    expect(view.queryByText("OWNED Sol Ring exp #1")).toBeNull()
+    expect(view.getByText("CATALOG cheap #2")).toBeTruthy()
   })
 })

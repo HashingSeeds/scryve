@@ -216,6 +216,42 @@ const NATIVE_RESULTS_PROPS = Platform.select({
 const NO_CARD_FILTERS: readonly CardFilterDefinition[] = []
 const COMMANDER_REFRESH_BATCH_SIZE = 75
 
+const PRINTING_SET_SYNTAX =
+  /(^|[\s(])-?(s|set|e|edition|b|block|a|art|artist|frame|border|stamp|watermark|wm):/i
+const PRINTING_VALUE_SYNTAX = /(^|[\s(])-?(cn|number|r|rarity|usd|eur|tix|year|date)\s*[:<>=]/i
+const PRINTING_IS_SYNTAX =
+  /(^|[\s(])-?is:(foil|nonfoil|etched|full|fullart|borderless|extended|extendedart|showcase|retro|promo|new)\b/i
+const PRINTING_CHEAPEST_SYNTAX = /(^|[\s(])-?cheapest\b/i
+const PRINTING_NEW_SYNTAX = /(^|[\s(])-?new\s*[:<>=]/i
+
+/** why: a set, printing, price, or finish term scopes a search to printings, so an owned row matches only its printing; other terms match by card. */
+function isPrintingScopedSyntax(queryText: string): boolean {
+  return (
+    PRINTING_SET_SYNTAX.test(queryText) ||
+    PRINTING_VALUE_SYNTAX.test(queryText) ||
+    PRINTING_IS_SYNTAX.test(queryText) ||
+    PRINTING_CHEAPEST_SYNTAX.test(queryText) ||
+    PRINTING_NEW_SYNTAX.test(queryText)
+  )
+}
+
+/** why: the same printing reaches the catalog as a Scryfall id or, from local set search, as its set and number. */
+function printingMatchesCatalogCard(
+  card: SearchCard,
+  entry: Pick<StoredCollectionEntry, "name" | "printingId" | "setCode" | "collectorNumber">,
+): boolean {
+  if ("scryfallId" in card && card.scryfallId && card.scryfallId === entry.printingId) return true
+  if ("printingId" in card && card.printingId && card.printingId === entry.printingId) return true
+  const setCode = "setCode" in card ? card.setCode : undefined
+  const collectorNumber = "collectorNumber" in card ? card.collectorNumber : undefined
+  if (!setCode || !collectorNumber || !entry.setCode || !entry.collectorNumber) return false
+  return (
+    card.name.toLowerCase() === entry.name.toLowerCase() &&
+    setCode.toLowerCase() === entry.setCode.toLowerCase() &&
+    collectorNumber.toLowerCase() === entry.collectorNumber.toLowerCase()
+  )
+}
+
 /** why: a `cards` filter lists what the card file holds, and its fallback until the file loads. */
 function filterOptions(
   magicCards: MagicCards | undefined,
@@ -381,6 +417,7 @@ export function CardSearch({
   const [nameResults, setNameResults] = useState<SearchCard[]>()
   const [textExcerpts, setTextExcerpts] = useState<ReadonlyMap<string, string>>()
   const [resultsQuery, setResultsQuery] = useState<string>()
+  const [resultsRemoteQuery, setResultsRemoteQuery] = useState<string>()
   const [offlineResults, setOfflineResults] = useState<KnownCardEntry[]>()
   const [busy, setBusy] = useState(false)
   // why: only a locally answered set query carries the printing catalog's staleness, so its hint shows there and never over a fresh Scryfall answer.
@@ -773,6 +810,16 @@ export function CardSearch({
     deviceId,
   ])
 
+  const remoteQuery = scryfallQuery({
+    text,
+    commander: choosingCommander,
+    commanderFormat: format,
+    colors: colorFilters,
+    colorMatch,
+    filters: picked,
+    priceOrder,
+  })
+
   useEffect(() => {
     // why: looking up rules never adds a card, so offline it can search the card file, which lacks the full details an add needs.
     const local =
@@ -789,15 +836,6 @@ export function CardSearch({
             names: setIndex,
           })
         : undefined
-    const remoteQuery = scryfallQuery({
-      text,
-      commander: choosingCommander,
-      commanderFormat: format,
-      colors: colorFilters,
-      colorMatch,
-      filters: picked,
-      priceOrder,
-    })
     const answered =
       local &&
       (offline ||
@@ -816,6 +854,7 @@ export function CardSearch({
     setBusy(searchRequested && !offline)
     if (!searchRequested || offline) {
       setResults(undefined)
+      setResultsRemoteQuery(undefined)
       setNameResults(undefined)
       setOfflineResults(undefined)
     }
@@ -876,6 +915,7 @@ export function CardSearch({
           : [...cards]
       setNameResults(withSetPrinting(answered.named))
       setResultsQuery(text)
+      setResultsRemoteQuery(remoteQuery)
       setResults(withSetPrinting([...answered.found, ...answered.text.map(({ card }) => card)]))
       setBusy(false)
       setAnsweredBySets(Boolean(setIndex))
@@ -911,6 +951,7 @@ export function CardSearch({
         const byName = new Map(named.map((card) => [card.name, card]))
         setNameResults(names.flatMap((name) => byName.get(name) ?? []))
         setResultsQuery(text)
+        setResultsRemoteQuery(remoteQuery)
         // why: Scryfall's is:paupercommander checks every printing, so non-Background results are proven to have an uncommon printing even when the returned printing is a common reprint.
         const provesUncommonPrinting =
           choosingCommander &&
@@ -951,6 +992,7 @@ export function CardSearch({
     setIndex,
     setComplete,
     setCode,
+    remoteQuery,
     offline,
     offlineCandidates,
     choosingCommander,
@@ -1310,7 +1352,39 @@ export function CardSearch({
   const needle = text.toLocaleLowerCase()
   const collectionEntries = collection?.entries
   const filtersOwned = pickedFilters > 0 || colorFilters.length > 0
+  // why: parseCardQuery moves `r:` into `picked.rarity`, while the card file only holds one printing's rarity; online, rarity searches follow the resolved printings instead.
+  const syntaxSearch = Boolean(
+    collection && (SCRYFALL_SYNTAX.test(text) || (!offline && picked.rarity?.length)),
+  )
+  const printingScoped =
+    syntaxSearch && (isPrintingScopedSyntax(query) || Boolean(picked.rarity?.length))
+  const freshCatalogResults = resultsRemoteQuery === remoteQuery ? catalogResults : undefined
   const ownedItems = useMemo(() => {
+    if (syntaxSearch) {
+      // why: syntax never matches an owned name, and results lag behind an in-flight edit, so owned rows follow only resolved results for the current query.
+      if (!freshCatalogResults) return []
+      const names = new Set(freshCatalogResults.map((card) => card.name.toLowerCase()))
+      const ownedPicked =
+        printingScoped && picked.rarity?.length ? { ...picked, rarity: [] } : picked
+      const matches = collectionEntries?.filter(({ entry, retailCents }) => {
+        if (printingScoped) {
+          if (!freshCatalogResults.some((card) => printingMatchesCatalogCard(card, entry)))
+            return false
+        } else if (!names.has(entry.name.toLowerCase())) return false
+        if (!filtersOwned) return true
+        const known = magicCards?.byName.get(entry.name)
+        return (
+          matchesCardFilters(
+            SCRYFALL_SOURCE,
+            // why: an owned card is priced by its own printing and finish; one without a price matches no price filter.
+            { ...known, usd: retailCents ? retailCents / 100 : undefined },
+            cardFilters,
+            ownedPicked,
+          ) && matchesColors(known?.colorIdentity, colorFilters, colorMatch)
+        )
+      })
+      return matches?.map((owned) => ({ kind: "owned" as const, owned }))
+    }
     const matches =
       needle || filtersOwned
         ? collectionEntries?.filter(({ entry, retailCents }) => {
@@ -1341,13 +1415,20 @@ export function CardSearch({
     picked,
     colorFilters,
     colorMatch,
+    syntaxSearch,
+    printingScoped,
+    freshCatalogResults,
   ])
   // why: an owned row stands in for the card's catalog row only while it matches; an owned $20 printing doesn't hide a $3 one under `usd<=5`.
   const ownedNames = new Set(ownedItems?.map(({ owned }) => owned.entry.name))
   const shownCards = collection
     ? collection.hideSearch
       ? undefined
-      : catalogResults?.filter((card) => !ownedNames.has(card.name))
+      : catalogResults?.filter((card) =>
+          printingScoped
+            ? !ownedItems?.some(({ owned }) => printingMatchesCatalogCard(card, owned.entry))
+            : !ownedNames.has(card.name),
+        )
     : catalogResults
   const listData: readonly ResultItem[] = collection
     ? [
