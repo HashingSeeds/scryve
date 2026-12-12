@@ -427,7 +427,7 @@ export default {
     showImages: "Mostrar imágenes de cartas",
     showList: "Mostrar como lista",
     catalogStale:
-      "Antigüedad de los datos de cartas en este dispositivo: {{count}} días. Es posible que falten ediciones más recientes.",
+      "Datos de cartas en este dispositivo (antigüedad en días: {{count}}): pueden faltar impresiones más recientes.",
   },
   cardScan: {
     title: "Escanear cartas",

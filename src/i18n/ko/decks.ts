@@ -401,7 +401,7 @@ export default {
     showImages: "카드 이미지 보기",
     showList: "목록으로 보기",
     catalogStale:
-      "이 기기의 카드 데이터는 {{count}}일 전 데이터이므로 더 최근에 발매된 카드는 없을 수 있습니다.",
+      "이 기기의 카드 데이터는 {{count}}일 전 기준이므로 최신 판본이 누락되었을 수 있습니다.",
   },
   cardScan: {
     title: "카드 스캔",

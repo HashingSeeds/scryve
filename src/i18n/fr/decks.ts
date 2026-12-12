@@ -433,7 +433,7 @@ export default {
     showImages: "Afficher les images des cartes",
     showList: "Afficher en liste",
     catalogStale:
-      "Les données des cartes sur cet appareil datent de {{count}} jours. Les éditions récentes peuvent donc manquer.",
+      "Les données de cartes sur cet appareil datent de {{count}} jours ; des impressions plus récentes peuvent manquer.",
   },
   cardScan: {
     title: "Scanner des cartes",
