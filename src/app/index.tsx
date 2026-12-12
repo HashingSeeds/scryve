@@ -235,7 +235,9 @@ export default function Index() {
         initialEndOpen={staleChoice === "end"}
         onDecks={() => router.push("/connected/decks")}
         onHistory={() => router.push("/history")}
-        onRules={(system, rule) => router.push(rulesHref(system, rule))}
+        onRules={(system, rule, midGame) =>
+          router.push(rulesHref(system, rule, undefined, midGame))
+        }
         onSetup={() => router.push("/game/new")}
         onAddDeck={() => router.push("/connected/decks/add")}
         onDeckDetails={(gameId) =>

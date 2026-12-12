@@ -622,9 +622,15 @@ const decks = {
 
   collection: {
     pickPrinting: "Choose printing",
+    // Placeholder for the field that filters a long printing list by set name, set code, or collector number.
+    filterPrintings: "Filter by set or number",
     finishLabel: "Finish",
     conditionLabel: "Condition",
     noPrintings: "No printings cached yet.",
+    // Shown in the printing picker when the user's filter matches no printings. Use the same word for "printings" as noPrintings and pickPrinting.
+    // es: Use "ediciones" to match noPrintings.
+    // ko: Use "인쇄본" to match noPrintings.
+    noMatchingPrintings: "No matching printings.",
     retailTotal: "Retail {{total}}",
     buylistTotal: "Buylist {{total}}",
     sortRecent: "Recent",
@@ -729,6 +735,10 @@ const decks = {
     tradeScanReceive: "Scan receive",
     ownershipSummary: "Owned {{owned}} of {{total}}",
     ownershipMissing: "{{missing}} missing · {{cost}}",
+    // Missing line when the preferred store prices only some missing copies, e.g. "99 missing · $116.63 for 97 at Card Kingdom". {{priced}} is the priced copy count, {{store}} the store name.
+    ownershipMissingPartial: "{{missing}} missing · {{cost}} for {{priced}} at {{store}}",
+    // Missing line when no missing copy has a usable price at the preferred store, so no cost is shown.
+    ownershipMissingNoPrice: "{{missing}} missing",
     ownershipComplete: "You own every card in this deck",
     // Short badge on a card row when the player owns the card, or owns every copy the deck needs.
     ownedBadge: "Owned",
@@ -955,6 +965,13 @@ const decks = {
     choosePrinting: "Choose the printing for this order",
     // Toggle in Buy missing for Commander decks: includes sideboard cards in the order and total.
     includeSideboard: "Include sideboard",
+    // Cart action. Saves every missing card, including ones left out of the store cart, to the To buy list on this device.
+    addToBuy: "Add to To buy",
+    // Feedback after Add to To buy. {{count}} is how many copies were saved.
+    addedToBuy_one: "Added {{count}} to To buy",
+    addedToBuy_other: "Added {{count}} to To buy",
+    // Feedback when those copies are already on the To buy list, so nothing new was saved.
+    alreadyOnToBuy: "Already on To buy",
     open_one: "Open {{store}} with {{count}} card",
     open_other: "Open {{store}} with {{count}} cards",
     // Primary button when the selected store cannot include every known missing card, e.g. "Open Card Kingdom with 8 of 9 cards".

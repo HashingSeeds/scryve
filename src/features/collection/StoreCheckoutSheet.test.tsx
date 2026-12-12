@@ -10,6 +10,7 @@ import { storage } from "@/utils/storage"
 import { computeDeckOwnership, type DeckOwnershipItem } from "./deckOwnership"
 import { NO_STORE_PICKS } from "./storeCheckout"
 import { StoreCheckoutSheet } from "./StoreCheckoutSheet"
+import { listToBuy } from "./toBuyStore"
 
 function Checkout({
   visible = true,
@@ -604,6 +605,182 @@ test("Compare tab omits the green Lowest badge for single-store or tied rows and
   } finally {
     perRowPriceSpy.mockRestore()
   }
+})
+
+test("saves every missing line to To buy, including cards the store cannot sell", () => {
+  catalogDb.replacePrintings(
+    "mtg",
+    [
+      {
+        game: "mtg",
+        printingId: "sol-cmm",
+        cardId: "ora-sol",
+        name: "Sol Ring",
+        nameNormalized: "sol ring",
+        setCode: "cmm",
+        collectorNumber: "410",
+        finishes: ["nonfoil"],
+      },
+      {
+        game: "mtg",
+        printingId: "kenessos-j22",
+        cardId: "ora-kenessos",
+        name: "Kenessos, Priest of Thassa",
+        nameNormalized: "kenessos priest of thassa",
+        setCode: "j22",
+        collectorNumber: "13",
+        finishes: ["nonfoil"],
+      },
+      {
+        game: "mtg",
+        printingId: "bolt-fdn",
+        cardId: "ora-bolt",
+        name: "Lightning Bolt",
+        nameNormalized: "lightning bolt",
+        setCode: "fdn",
+        collectorNumber: "100",
+        finishes: ["nonfoil"],
+        tcgplayerId: 102,
+      },
+    ],
+    "v1",
+  )
+  catalogDb.replacePrices("mtg", [
+    {
+      game: "mtg",
+      printingId: "sol-cmm",
+      finish: "nonfoil",
+      source: "cardkingdom",
+      currency: "USD",
+      retailCents: 250,
+      updatedAt: "2026-12-03T00:00:00Z",
+    },
+    {
+      game: "mtg",
+      printingId: "kenessos-j22",
+      finish: "nonfoil",
+      source: "cardkingdom",
+      currency: "USD",
+      retailCents: 3000,
+      updatedAt: "2026-12-03T00:00:00Z",
+    },
+    {
+      game: "mtg",
+      printingId: "bolt-fdn",
+      finish: "nonfoil",
+      source: "tcgplayer",
+      currency: "USD",
+      retailCents: 100,
+      updatedAt: "2026-12-03T00:00:00Z",
+    },
+  ])
+  catalogDb.setMeta("mtg:ck_out_of_stock", JSON.stringify(["kenessos-j22"]))
+
+  const { items } = computeDeckOwnership("mtg", [
+    { name: "Sol Ring", oracleId: "ora-sol", scryfallId: "sol-cmm", quantity: 2 },
+    {
+      name: "Kenessos, Priest of Thassa",
+      oracleId: "ora-kenessos",
+      scryfallId: "kenessos-j22",
+      quantity: 1,
+    },
+    { name: "Lightning Bolt", oracleId: "ora-bolt", scryfallId: "bolt-fdn", quantity: 1 },
+    { name: "Sol Rnig", quantity: 1 },
+  ])
+
+  const screen = render(<Checkout items={items} />)
+  expect(screen.getByText("Out of stock at Card Kingdom · Not included")).toBeTruthy()
+  expect(screen.getByText("Not sold at Card Kingdom · Not included")).toBeTruthy()
+  expect(screen.getByText("No card by this name · Tap to fix")).toBeTruthy()
+
+  fireEvent.press(screen.getByTestId("store-checkout-add-to-buy"))
+  expect(screen.getByText("Added 5 to To buy")).toBeTruthy()
+  const list = listToBuy("mtg")
+  expect(list).toHaveLength(4)
+  expect(list.find((entry) => entry.cardId === "ora-sol")).toMatchObject({
+    name: "Sol Ring",
+    printingId: "sol-cmm",
+    quantity: 2,
+    priceCents: 250,
+    done: false,
+  })
+  const outOfStock = list.find((entry) => entry.cardId === "ora-kenessos")
+  expect(outOfStock).toMatchObject({
+    name: "Kenessos, Priest of Thassa",
+    printingId: "kenessos-j22",
+    quantity: 1,
+    done: false,
+  })
+  expect(outOfStock?.priceCents).toBeUndefined()
+  expect(outOfStock?.setCode).toBeUndefined()
+  expect(list.find((entry) => entry.cardId === "ora-bolt")).toMatchObject({
+    name: "Lightning Bolt",
+    printingId: "bolt-fdn",
+    quantity: 1,
+    done: false,
+  })
+  const unknown = list.find((entry) => entry.name === "Sol Rnig")
+  expect(unknown).toMatchObject({ cardId: "name:sol rnig", quantity: 1, done: false })
+  expect(unknown?.printingId).toBeUndefined()
+  expect(unknown?.priceCents).toBeUndefined()
+
+  fireEvent.press(screen.getByTestId("store-checkout-add-to-buy"))
+  expect(screen.getByText("Already on To buy")).toBeTruthy()
+  expect(screen.queryByText("Added 5 to To buy")).toBeNull()
+  expect(listToBuy("mtg")).toHaveLength(4)
+
+  fireEvent.press(screen.getByTestId("store-checkout-tcgplayer"))
+  expect(screen.queryByText("Already on To buy")).toBeNull()
+})
+
+test("saves the chosen printing's set and collector number with the missing card", () => {
+  catalogDb.replacePrintings(
+    "mtg",
+    [
+      {
+        game: "mtg",
+        printingId: "sol-cmm",
+        cardId: "ora-sol",
+        name: "Sol Ring",
+        nameNormalized: "sol ring",
+        setCode: "cmm",
+        collectorNumber: "410",
+        finishes: ["nonfoil"],
+        tcgplayerId: 101,
+      },
+    ],
+    "v1",
+  )
+  catalogDb.replacePrices("mtg", [
+    {
+      game: "mtg",
+      printingId: "sol-cmm",
+      finish: "nonfoil",
+      source: "tcgplayer",
+      currency: "USD",
+      retailCents: 175,
+      updatedAt: "2026-12-03T00:00:00Z",
+    },
+  ])
+  const { items } = computeDeckOwnership("mtg", [
+    { name: "Sol Ring", oracleId: "ora-sol", scryfallId: "sol-cmm", quantity: 1 },
+  ])
+  const screen = render(<Checkout items={items} />)
+  fireEvent.press(screen.getByTestId("store-checkout-tcgplayer"))
+  fireEvent.press(screen.getByTestId("store-checkout-add-to-buy"))
+  expect(screen.getByText("Added 1 to To buy")).toBeTruthy()
+  expect(listToBuy("mtg")).toEqual([
+    expect.objectContaining({
+      name: "Sol Ring",
+      cardId: "ora-sol",
+      printingId: "sol-cmm",
+      setCode: "cmm",
+      collectorNumber: "410",
+      quantity: 1,
+      priceCents: 175,
+      done: false,
+    }),
+  ])
 })
 
 test("Cart tab uses a plain Compare label until Compare is computed", () => {

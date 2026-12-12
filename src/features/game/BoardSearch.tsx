@@ -13,18 +13,23 @@ import { TextField, type TextFieldAccessoryProps } from "@/components/TextField"
 import { useSheetPresence } from "@/components/useSheetPresence"
 import { useGuestDecks } from "@/features/decks/guestDeck"
 import type { MyDecks } from "@/features/decks/LocalDeckChoicesSource"
+import { useCardSearchAnalytics } from "@/features/decks/useCardSearchAnalytics"
 import { useEventsEntry } from "@/features/events/openEvents"
 import { localGameRepository } from "@/features/game/localPersistence"
 import { openCards } from "@/features/library/openCards"
 import {
   type ComprehensiveRules,
+  excerptSegments,
+  normalizeRuleNumber,
   ruleContext,
+  rulePreviewText,
   ruleReferences,
   searchRules,
 } from "@/features/rules/comprehensiveRules"
 import { gameRules, type GameRules, openRules, RULES_TEXT_IN_APP } from "@/features/rules/gameRules"
 import { useLocalCardSearch } from "@/features/rules/localCards"
 import { downloadRules, loadStoredRules } from "@/features/rules/rulesSource"
+import { useRulesSearchAnalytics } from "@/features/rules/useRulesSearchAnalytics"
 import {
   type OpenSettings,
   type SettingsItem,
@@ -85,6 +90,7 @@ export function BoardSearch({
   ownerId,
   accountEntry = "account",
   go,
+  midGame = false,
   onRules,
   onLeave,
   onSearchingChange,
@@ -93,7 +99,8 @@ export function BoardSearch({
   ownerId?: string
   accountEntry?: AccountEntry
   go: BoardSearchGo
-  onRules?: (system: SystemId, ruleId?: string) => void
+  midGame?: boolean
+  onRules?: (system: SystemId, ruleId?: string, midGame?: boolean) => void
   /** why: each destination leaves the board, so the menu is shut when the player comes back. */
   onLeave: () => void
   onSearchingChange: (searching: boolean) => void
@@ -119,7 +126,11 @@ export function BoardSearch({
   const rules = gameRules(system)
   const hasCards = Boolean(system && RULES_TEXT_IN_APP && isLocalCardGame(system))
   const wants = (source: BoardSearchTab) => tab === "all" || tab === source
-  const cards = useLocalCardSearch(hasCards && system ? system : "", wants("cards") ? searched : "")
+  const cards = useLocalCardSearch(
+    hasCards && system ? system : "",
+    wants("cards") ? searched : "",
+    5,
+  )
   const ruleHits = useRuleHits(rules, wants("rules") && typed ? searched : "")
   const [mine, setMine] = useState<MyDecks>()
   const deckNames = useDeckNames(mine)
@@ -130,6 +141,7 @@ export function BoardSearch({
   const prerelease = prereleaseBuild()
 
   const hasQuery = searched.trim() !== ""
+  const needle = searched.trim().toLowerCase()
   // why: told from the handlers rather than an effect, since a report on mount cost the menu's opening a second commit.
   const update = (next: { focused?: boolean; query?: string }) => {
     const nextFocused = next.focused ?? focused
@@ -150,6 +162,7 @@ export function BoardSearch({
       key: `card:${found.cardId}`,
       title: found.name,
       detail: found.typeLine,
+      exact: found.name.toLowerCase() === needle,
       target: { kind: "card", card: found },
     })),
     rules: linkRules ? [] : ruleHits,
@@ -162,6 +175,26 @@ export function BoardSearch({
     scan: prerelease,
     collection: prerelease,
   })
+  // why: told only while the box holds a real query, so an idle menu opening adds no capture work.
+  const reportRuleSearch = useRulesSearchAnalytics(
+    system ?? "",
+    typed && rules && !linkRules && wants("rules")
+      ? {
+          query: searched,
+          results: ruleHits.map((hit) =>
+            hit.key.startsWith("term:") ? "glossary" : hit.key.slice("rule:".length),
+          ),
+        }
+      : undefined,
+    { midGame, searchSurface: "board" },
+  )
+  const reportCardSearch = useCardSearchAnalytics(
+    system ?? "",
+    typed && hasCards && wants("cards")
+      ? { query: searched, results: cards.map(({ name }) => name) }
+      : undefined,
+    { midGame, searchSurface: "board" },
+  )
 
   const leave = (run: (() => void) | undefined) => {
     if (!run) return
@@ -171,13 +204,20 @@ export function BoardSearch({
   const openRule = (ruleId?: string) =>
     rules &&
     system &&
-    leave(() => (ruleId ? onRules?.(system, ruleId) : openRules(rules, () => onRules?.(system))))
-  const open = (target: BoardSearchTarget) => {
+    leave(() =>
+      ruleId
+        ? onRules?.(system, ruleId, midGame)
+        : openRules(rules, () => onRules?.(system, undefined, midGame)),
+    )
+  const open = (target: BoardSearchTarget, index: number) => {
     switch (target.kind) {
       case "card":
+        reportCardSearch(index + 1, target.card.name)
         Keyboard.dismiss()
         return setCard(target.card)
       case "rule":
+        // why: the menu's rule rows point at one rule or a cited glossary term, so the row reports its own rank.
+        if (target.ruleId) reportRuleSearch.openRule(index + 1, target.ruleId)
         return openRule(target.ruleId)
       case "deck":
         return leave(go.decks)
@@ -297,8 +337,8 @@ export function BoardSearch({
               style={{ maxHeight: Math.max(listHeight, 0) }}
               keyboardShouldPersistTaps="handled"
             >
-              {rows.map((row) => (
-                <ResultRow key={row.key} row={row} onOpen={open} />
+              {rows.map((row, index) => (
+                <ResultRow key={row.key} row={row} onOpen={(target) => open(target, index)} />
               ))}
             </ScrollView>
           ) : null}
@@ -414,8 +454,25 @@ function ResultRow({
           numberOfLines={target ? 1 : undefined}
           style={{ color: accent ? colors.board.accent : colors.board.text }}
         />
-        {row.detail ? (
-          <Text text={row.detail} size="meta" numberOfLines={1} style={themed($muted)} />
+        {row.detailSegments?.length ? (
+          <Text size="meta" numberOfLines={row.tag === "rule" ? 2 : 1} style={themed($muted)}>
+            {row.detailSegments.map((segment, index) => (
+              <Text
+                key={index}
+                size="meta"
+                weight={segment.matched ? "semiBold" : undefined}
+                text={segment.text}
+                style={{ color: segment.matched ? colors.board.text : colors.board.muted }}
+              />
+            ))}
+          </Text>
+        ) : row.detail ? (
+          <Text
+            text={row.detail}
+            size="meta"
+            numberOfLines={row.tag === "rule" ? 2 : 1}
+            style={themed($muted)}
+          />
         ) : null}
       </View>
       {row.value ? (
@@ -500,6 +557,7 @@ function useRuleHits(rules: GameRules | undefined, query: string): BoardSearchHi
   return useMemo(() => {
     if (!loaded || !source || !query) return []
     const needle = query.trim().toLowerCase()
+    const ruleNumber = normalizeRuleNumber(needle)
     const hits = searchRules(loaded, query, 10).flatMap((result): BoardSearchHit[] => {
       if (result.kind === "term") {
         // why: a glossary entry opens at the rule it cites, as it does in Rules; one that cites none has nowhere to go.
@@ -512,17 +570,22 @@ function useRuleHits(rules: GameRules | undefined, query: string): BoardSearchHi
                 key: `term:${result.entry.term}`,
                 title: joinParts([result.entry.term, cited.id]),
                 detail: result.entry.text,
+                detailSegments: excerptSegments(result.entry.text),
+                exact: result.entry.term.toLowerCase() === needle,
                 target: { kind: "rule", ruleId: cited.id },
               },
             ]
           : []
       }
       const context = ruleContext(loaded, result.rule.id)
+      const preview = rulePreviewText(context?.group ?? [result.rule], result.rule)
       return [
         {
           key: `rule:${result.rule.id}`,
           title: joinParts([context?.topic ?? context?.section.title, result.rule.id]),
-          detail: result.rule.text,
+          detail: preview,
+          detailSegments: excerptSegments(preview, result.matched, result.partial),
+          exact: Boolean(ruleNumber),
           target: { kind: "rule", ruleId: result.rule.id },
         },
       ]

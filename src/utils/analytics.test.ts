@@ -454,6 +454,30 @@ it("keeps rule ids and shortened search text from rules lookups", () => {
   ).toEqual(expect.objectContaining({ rank: 2, open_count: 1, rule: "509.1a", query: "block" }))
 })
 
+it("keeps card results in top results, and the mid-game split on search events", () => {
+  const { analyticsProperties }: typeof import("./analytics") = require("./analytics")
+  expect(
+    analyticsProperties("rules_search", {
+      result_count: 2,
+      top_results: "glossary,702.19,card",
+    }),
+  ).toEqual(expect.objectContaining({ top_results: "glossary,702.19,card" }))
+  for (const event of ["rules_search", "rules_opened", "card_search", "card_picked"]) {
+    expect(analyticsProperties(event, { mid_game: true, search_surface: "board" })).toEqual(
+      expect.objectContaining({ mid_game: true, search_surface: "board" }),
+    )
+    expect(analyticsProperties(event, { mid_game: false, search_surface: "rules" })).toEqual(
+      expect.objectContaining({ mid_game: false, search_surface: "rules" }),
+    )
+    expect(
+      analyticsProperties(event, { mid_game: "yes", search_surface: "menu" }),
+    ).not.toHaveProperty("mid_game")
+    expect(
+      analyticsProperties(event, { mid_game: "yes", search_surface: "menu" }),
+    ).not.toHaveProperty("search_surface")
+  }
+})
+
 it("keeps the picked card's name as written and the card search text shortened", () => {
   const { analyticsProperties }: typeof import("./analytics") = require("./analytics")
   expect(

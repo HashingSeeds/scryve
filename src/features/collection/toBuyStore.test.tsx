@@ -7,6 +7,7 @@ import { clear, storage } from "@/utils/storage"
 import { CardsCollection } from "./CardsCollection"
 import { LOCAL_COLLECTION_SCOPE, setCollectionScope } from "./collectionStore"
 import {
+  addMissingToToBuy,
   addToToBuy,
   changeToBuyQuantity,
   listToBuy,
@@ -145,6 +146,165 @@ describe("toBuyStore", () => {
 
     setCollectionScope(LOCAL_COLLECTION_SCOPE)
     expect(listToBuy("mtg")).toEqual([expect.objectContaining({ name: "Arcane Signet" })])
+  })
+
+  it("adds missing cards once, tops up a short row, and leaves bought and unrelated rows", () => {
+    addToToBuy("mtg", {
+      name: "Sol Ring",
+      cardId: "ora-sol",
+      printingId: "sol-cmm",
+      setCode: "cmm",
+      collectorNumber: "410",
+      quantity: 1,
+      priceCents: 100,
+    })
+    addToToBuy("mtg", {
+      name: "Rhystic Study",
+      cardId: "ora-rhystic",
+      printingId: "rhy-wot",
+      setCode: "wot",
+      collectorNumber: "25",
+      quantity: 2,
+      priceCents: 5000,
+    })
+    const bought = listToBuy("mtg").find((entry) => entry.cardId === "ora-rhystic")!
+    setToBuyDone("mtg", bought.id, true)
+    addToToBuy("mtg", {
+      name: "Lightning Bolt",
+      cardId: "ora-bolt",
+      printingId: "bolt-fdn",
+      quantity: 3,
+    })
+
+    const missing = [
+      {
+        name: "Sol Ring",
+        cardId: "ora-sol",
+        printingId: "sol-cmm",
+        setCode: "cmm",
+        collectorNumber: "410",
+        quantity: 4,
+        priceCents: 250,
+      },
+      {
+        name: "Swords to Plowshares",
+        cardId: "ora-swords",
+        printingId: "swords-drc",
+        setCode: "drc",
+        collectorNumber: "37",
+        quantity: 2,
+        priceCents: 0,
+      },
+      {
+        name: "Rhystic Study",
+        cardId: "ora-rhystic",
+        printingId: "rhy-wot",
+        setCode: "wot",
+        collectorNumber: "25",
+        quantity: 1,
+        priceCents: 7999,
+      },
+      { name: "Forest", quantity: 5 },
+      { name: "Skipped", cardId: "ora-skip", quantity: 0 },
+    ]
+    addToToBuy("mtg", { name: "Forest", quantity: 2 })
+
+    const writes = jest.spyOn(storage, "set")
+    writes.mockClear()
+    expect(addMissingToToBuy("mtg", missing)).toBe(9)
+    expect(writes.mock.calls.filter(([key]) => String(key).includes("toBuy"))).toHaveLength(1)
+
+    const list = listToBuy("mtg")
+    expect(list.find((entry) => entry.printingId === "sol-cmm")).toMatchObject({
+      quantity: 4,
+      priceCents: 100,
+      done: false,
+    })
+    expect(list.filter((entry) => entry.cardId === "ora-sol")).toHaveLength(1)
+    const swords = list.find((entry) => entry.printingId === "swords-drc")
+    expect(swords).toMatchObject({
+      name: "Swords to Plowshares",
+      cardId: "ora-swords",
+      setCode: "drc",
+      collectorNumber: "37",
+      quantity: 2,
+      done: false,
+    })
+    expect(swords?.priceCents).toBeUndefined()
+    expect(list.find((entry) => entry.id === bought.id)).toMatchObject({
+      quantity: 2,
+      priceCents: 5000,
+      done: true,
+    })
+    expect(list.find((entry) => entry.cardId === "ora-rhystic" && !entry.done)).toMatchObject({
+      printingId: "rhy-wot",
+      setCode: "wot",
+      collectorNumber: "25",
+      quantity: 1,
+      priceCents: 7999,
+      done: false,
+    })
+    expect(toBuyQuantity(list, { name: "Rhystic Study", printingId: "rhy-wot" })).toBe(1)
+    expect(list.find((entry) => entry.cardId === "ora-bolt")).toMatchObject({
+      quantity: 3,
+      done: false,
+    })
+    expect(list.find((entry) => entry.name === "Forest")).toMatchObject({
+      quantity: 5,
+      done: false,
+    })
+    expect(list.some((entry) => entry.name === "Skipped")).toBe(false)
+
+    const stored = storage.getString("scryve.cards.toBuy.v1.mtg")
+    writes.mockClear()
+    expect(addMissingToToBuy("mtg", missing)).toBe(0)
+    expect(writes).not.toHaveBeenCalled()
+    expect(storage.getString("scryve.cards.toBuy.v1.mtg")).toBe(stored)
+    writes.mockRestore()
+  })
+
+  it("counts outstanding copies across printings of the same card", () => {
+    addToToBuy("mtg", {
+      name: "Sol Ring",
+      cardId: "ora-sol",
+      printingId: "sol-c21",
+      quantity: 1,
+    })
+    expect(
+      addMissingToToBuy("mtg", [
+        {
+          name: "Sol Ring",
+          cardId: "ora-sol",
+          printingId: "sol-cmm",
+          setCode: "cmm",
+          collectorNumber: "410",
+          quantity: 4,
+          priceCents: 250,
+        },
+      ]),
+    ).toBe(3)
+    const list = listToBuy("mtg")
+    expect(list).toHaveLength(2)
+    expect(list[0]).toMatchObject({ printingId: "sol-c21", quantity: 1, done: false })
+    expect(list[1]).toMatchObject({
+      printingId: "sol-cmm",
+      setCode: "cmm",
+      collectorNumber: "410",
+      quantity: 3,
+      priceCents: 250,
+      done: false,
+    })
+    expect(
+      addMissingToToBuy("mtg", [
+        {
+          name: "Sol Ring",
+          cardId: "ora-sol",
+          printingId: "sol-cmm",
+          quantity: 4,
+        },
+      ]),
+    ).toBe(0)
+    expect(listToBuy("mtg")).toHaveLength(2)
   })
 
   it("bumps useToBuyRevision when quantity increments, scope switches, or storage clears", () => {

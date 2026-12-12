@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactElement } from "react"
+import { useEffect, useMemo, useState, type ReactElement } from "react"
 import { View } from "react-native"
 import type { ViewStyle } from "react-native"
 
@@ -6,6 +6,7 @@ import { AlertNote } from "@/components/AlertNote"
 import { ChoiceButton } from "@/components/ChoiceButton"
 import { Sheet } from "@/components/Sheet"
 import { Text } from "@/components/Text"
+import { TextField } from "@/components/TextField"
 import type { CatalogPrinting } from "@/storage/catalogDbTypes"
 import { useAppTheme } from "@/theme/context"
 import type { ThemedStyle } from "@/theme/types"
@@ -17,6 +18,8 @@ import type { CardCondition, CardFinish } from "../../../convex/lib/cardPricing"
 
 const FINISHES: readonly CardFinish[] = ["nonfoil", "foil", "etched"]
 const CONDITIONS: readonly CardCondition[] = ["NM", "LP", "MP", "HP", "DMG"]
+// why: a filter field over three printings is noise; long lists are the ones worth filtering.
+const PRINT_FILTER_THRESHOLD = 10
 
 export interface PrintingPickResult {
   printing: CatalogPrinting
@@ -60,12 +63,36 @@ export function PrintingPickerSheet({
   const { version } = useCatalogSync(game, visible)
   const [finish, setFinish] = useState<CardFinish>(initialFinish)
   const [condition, setCondition] = useState<CardCondition>(initialCondition)
+  const [filter, setFilter] = useState("")
+
+  // why: a query typed for one card must not filter the next card's sheet.
+  useEffect(() => {
+    if (!visible) setFilter("")
+  }, [visible])
 
   const printings = useMemo(() => {
     if (!visible) return []
     void version
     return listCardPrintings(game, { name: cardName, cardId }, { cardIdMayBePrinting: true })
   }, [visible, game, cardId, cardName, version])
+
+  const shownPrintings = useMemo(() => {
+    const raw = filter.trim().toLowerCase()
+    const numberOnly = raw.startsWith("#")
+    const query = numberOnly ? raw.slice(1) : raw
+    const rows = query
+      ? printings.filter((item) =>
+          numberOnly
+            ? item.collectorNumber.toLowerCase() === query
+            : (item.setName ?? item.setCode).toLowerCase().includes(query) ||
+              item.setCode.toLowerCase().includes(query) ||
+              item.collectorNumber.toLowerCase() === query,
+        )
+      : printings
+    const current = rows.find((item) => item.printingId === selectedPrintingId)
+    if (!current) return rows
+    return [current, ...rows.filter((item) => item !== current)]
+  }, [printings, filter, selectedPrintingId])
 
   const priceSummaries = useMemo(() => {
     if (!visible || printings.length === 0) return new Map()
@@ -118,17 +145,38 @@ export function PrintingPickerSheet({
           </>
         ) : null}
 
+        {printings.length > PRINT_FILTER_THRESHOLD ? (
+          <TextField
+            testID="printing-filter-input"
+            placeholderTx="decks:collection.filterPrintings"
+            autoCapitalize="none"
+            autoCorrect={false}
+            returnKeyType="search"
+            clearable
+            value={filter}
+            onChangeText={setFilter}
+          />
+        ) : null}
+
         <PrintingList
           game={game}
-          printings={printings}
+          printings={shownPrintings}
           selectedPrintingId={selectedPrintingId}
           header={children}
           empty={
-            <Text
-              size="sm"
-              style={{ color: theme.colors.textDim }}
-              tx="decks:collection.noPrintings"
-            />
+            filter.trim() && printings.length > 0 ? (
+              <Text
+                size="sm"
+                style={{ color: theme.colors.textDim }}
+                tx="decks:collection.noMatchingPrintings"
+              />
+            ) : (
+              <Text
+                size="sm"
+                style={{ color: theme.colors.textDim }}
+                tx="decks:collection.noPrintings"
+              />
+            )
           }
           disabled={(item) =>
             choosesCopy && item.finishes.length > 0 && !item.finishes.includes(finish)

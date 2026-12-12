@@ -115,4 +115,89 @@ describe("boardSearchRows", () => {
     expect(nothing("all").target).toBeUndefined()
     expect(nothing("rules")).toMatchObject({ key: "nothing", target: { kind: "rule" } })
   })
+
+  it("puts exact rules ahead of cards in All", () => {
+    const rules: BoardSearchHit[] = [
+      { ...hit("rule", "Trample"), exact: true },
+      hit("rule", "702.19a"),
+      hit("rule", "702.19b"),
+    ]
+    const cards = [hit("card", "Trampling Beast"), hit("card", "Trample Magus")]
+    expect(
+      boardSearchRows({ ...sources, cards, rules, query: "trample", tab: "all" }).map(
+        (row) => `${row.tag} ${row.title}`,
+      ),
+    ).toEqual([
+      "rule Trample",
+      "rule 702.19a",
+      "card Trampling Beast",
+      "card Trample Magus",
+      "rule 702.19b",
+    ])
+  })
+
+  it("puts a rule-number hit ahead of cards in All", () => {
+    const rules: BoardSearchHit[] = [
+      { ...hit("rule", "702.19"), exact: true },
+      { ...hit("rule", "702.19a"), exact: true },
+    ]
+    expect(
+      boardSearchRows({
+        ...sources,
+        cards: [hit("card", "702.19")],
+        rules,
+        query: "702.19",
+        tab: "all",
+      }).map((row) => row.tag),
+    ).toEqual(["rule", "rule", "card"])
+  })
+
+  it("puts rules first for a multi-word question with no exact card", () => {
+    expect(
+      search("can a creature trample")
+        .map((row) => row.tag)
+        .slice(0, 4),
+    ).toEqual(["rule", "rule", "card", "card"])
+  })
+
+  it("keeps an exact card ahead of rules in All", () => {
+    expect(
+      boardSearchRows({
+        ...sources,
+        cards: [{ ...hit("card", "Sol Ring"), exact: true }, hit("card", "Solemn Simulacrum")],
+        rules: [{ ...hit("rule", "Sol"), exact: true }, hit("rule", "701.8")],
+        query: "sol ring",
+        tab: "all",
+      })
+        .map((row) => row.tag)
+        .slice(0, 3),
+    ).toEqual(["card", "card", "rule"])
+  })
+
+  it("fills unused All slots from rules up to five when nothing else matches", () => {
+    const rules = ["702.19", "702.19a", "702.19b", "702.19c", "702.19d", "702.19e"].map((id) =>
+      hit("rule", id),
+    )
+    expect(
+      boardSearchRows({ ...sources, cards: [], rules, query: "trample", tab: "all" }).map(
+        (row) => row.key,
+      ),
+    ).toEqual(rules.slice(0, 5).map((row) => row.key))
+  })
+
+  it("fills unused All slots from cards up to five when nothing else matches", () => {
+    const cards = [
+      "Sol Ring",
+      "Solemn Simulacrum",
+      "Soltari",
+      "Soldier",
+      "Soldevi",
+      "Solfatara",
+    ].map((title) => hit("card", title))
+    expect(
+      boardSearchRows({ ...sources, cards, rules: [], query: "sol", tab: "all" }).map(
+        (row) => row.key,
+      ),
+    ).toEqual(cards.slice(0, 5).map((row) => row.key))
+  })
 })

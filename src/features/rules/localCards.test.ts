@@ -55,6 +55,34 @@ it("accepts a card file with only its header", async () => {
   expect(catalogDb.getMeta("localCards:mtg:version")).toBe("v2")
 })
 
+it("honors a custom search limit", async () => {
+  const fetcher = jest.fn().mockResolvedValue(
+    new Response(
+      encodeLocalCards("v1", [
+        { cardId: "bolt", name: "Lightning Bolt", rank: 1, oracleText: "Deal 3 damage." },
+        { cardId: "helix", name: "Lightning Helix", rank: 2, oracleText: "Deal 3 damage." },
+        { cardId: "strike", name: "Lightning Strike", rank: 3, oracleText: "Deal 3 damage." },
+        { cardId: "axe", name: "Lightning Axe", rank: 4, oracleText: "Deal damage." },
+        { cardId: "ball", name: "Ball Lightning", rank: 5, oracleText: "Trample" },
+      ]),
+    ),
+  )
+  await syncLocalCards("mtg", { fetcher, now: Date.now() })
+  const names = (limit?: number) =>
+    renderHook(() => useLocalCardSearch("mtg", "lightning", limit)).result.current.map(
+      (card) => card.name,
+    )
+
+  expect(names()).toEqual(["Lightning Bolt", "Lightning Helix", "Lightning Strike"])
+  expect(names(5)).toEqual([
+    "Lightning Bolt",
+    "Lightning Helix",
+    "Lightning Strike",
+    "Lightning Axe",
+    "Ball Lightning",
+  ])
+})
+
 it("shows cards in an open search once a later download lands", async () => {
   const offline = jest.spyOn(global, "fetch").mockRejectedValue(new Error("offline"))
   const search = renderHook(() => useLocalCardSearch("mtg", "lightning"))

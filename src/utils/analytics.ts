@@ -46,6 +46,7 @@ const values = {
   result: ["win", "draw", "none"],
   store: ["tcgplayer", "manapool", "cardkingdom"],
   step: ["shown", "opened", "rate", "feedback", "later"],
+  search_surface: ["board", "rules", "cards"],
 } as const
 
 const LATENCY_KEYS = [
@@ -86,6 +87,7 @@ const BOOLEAN_KEYS = new Set<string>([
   "commander_damage_used",
   "counters_used",
   "clock_used",
+  "mid_game",
 ])
 const NUMBER_KEYS = new Set<string>([
   "duration_ms",
@@ -105,6 +107,7 @@ const NUMBER_KEYS = new Set<string>([
 
 export type GameEndSource = (typeof values.end_source)[number]
 type SyncTiming = (typeof values.timing)[number]
+export type SearchSurface = (typeof values.search_surface)[number]
 
 type GameProperties = {
   system?: string
@@ -146,11 +149,40 @@ type Events = {
     duration_ms: number
     peak_heat?: (typeof values.peak_heat)[number]
   } & Record<(typeof SCAN_COUNT_KEYS)[number], number>
-  rules_search: { system: string; result_count: number; top_results: string; query?: string }
-  rules_opened: { system: string; rank: number; open_count: number; rule: string; query: string }
+  rules_search: {
+    system: string
+    result_count: number
+    top_results: string
+    query?: string
+    mid_game?: boolean
+    search_surface?: SearchSurface
+  }
+  rules_opened: {
+    system: string
+    rank: number
+    open_count: number
+    rule: string
+    query: string
+    mid_game?: boolean
+    search_surface?: SearchSurface
+  }
   keyword_viewed: { system: string; rule: string }
-  card_search: { system: string; result_count: number; query: string }
-  card_picked: { system: string; rank: number; pick_count: number; card: string; query: string }
+  card_search: {
+    system: string
+    result_count: number
+    query: string
+    mid_game?: boolean
+    search_surface?: SearchSurface
+  }
+  card_picked: {
+    system: string
+    rank: number
+    pick_count: number
+    card: string
+    query: string
+    mid_game?: boolean
+    search_surface?: SearchSurface
+  }
   store_checkout_opened: {
     store: (typeof values.store)[number]
     card_count: number
@@ -191,11 +223,11 @@ const eventKeys: Record<keyof Events, readonly string[]> = {
   deck_browse_empty: ["system", "format", "status"],
   sync_latency: ["transport", "role", "scope", ...LATENCY_KEYS],
   card_scan_completed: ["duration_ms", "peak_heat", ...SCAN_COUNT_KEYS],
-  rules_search: ["system", "result_count", "top_results", "query"],
-  rules_opened: ["system", "rank", "open_count", "rule", "query"],
+  rules_search: ["system", "result_count", "top_results", "query", "mid_game", "search_surface"],
+  rules_opened: ["system", "rank", "open_count", "rule", "query", "mid_game", "search_surface"],
   keyword_viewed: ["system", "rule"],
-  card_search: ["system", "result_count", "query"],
-  card_picked: ["system", "rank", "pick_count", "card", "query"],
+  card_search: ["system", "result_count", "query", "mid_game", "search_surface"],
+  card_picked: ["system", "rank", "pick_count", "card", "query", "mid_game", "search_surface"],
   store_checkout_opened: ["store", "card_count", "problem_count", "estimate_cents", "picked_count"],
   turns_game_ended: ["turns_enabled", "pass_count", "player_count", "mode"],
   recap_share_tapped: [],
@@ -257,7 +289,10 @@ export function analyticsProperties(event: string, properties: Record<string, un
       if (typeof value === "string" && RULE_ID.test(value)) result[key] = value
     } else if (key === "top_results") {
       const ids = typeof value === "string" ? value.split(",").filter(Boolean) : []
-      if (ids.length <= 3 && ids.every((id) => id === "glossary" || RULE_ID.test(id)))
+      if (
+        ids.length <= 3 &&
+        ids.every((id) => id === "glossary" || id === "card" || RULE_ID.test(id))
+      )
         result[key] = ids.join(",")
     } else if (key === "card") {
       if (typeof value === "string" && value) result[key] = value
