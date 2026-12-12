@@ -523,6 +523,8 @@ export default {
     markBought: "{{card}}を購入済みにする",
     removeFromToBuy: "{{card}}を購入予定から削除",
     bought: "購入済み",
+    moveBoughtToCollection: "コレクションに移動",
+    movedToCollection_other: "{{count}}枚をコレクションに移動しました",
     places: "保管場所",
     unsorted: "未整理",
     addPlace: "新規",

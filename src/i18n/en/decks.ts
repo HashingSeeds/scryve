@@ -677,6 +677,11 @@ const decks = {
     removeFromToBuy: "Remove {{card}} from To buy",
     // Section heading over To buy cards the player marked as bought.
     bought: "Bought",
+    // Trailing action beside the Bought heading that moves those cards into the player's collection.
+    moveBoughtToCollection: "Move to collection",
+    // Dim line on the To buy tab after moving the checked-off cards into the collection.
+    movedToCollection_one: "Moved {{count}} copy to your collection",
+    movedToCollection_other: "Moved {{count}} copies to your collection",
     // Heading over the places cards physically sit: each binder and box, and Unsorted.
     places: "Places",
     // The place for owned cards that aren't in any binder or box.

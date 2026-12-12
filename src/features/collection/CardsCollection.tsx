@@ -22,6 +22,7 @@ import {
   addToToBuy,
   changeToBuyQuantity,
   listToBuy,
+  removeToBuyEntries,
   setToBuyDone,
   toBuyQuantity,
   useToBuyRevision,
@@ -57,7 +58,9 @@ import { storage } from "@/utils/storage"
 
 import {
   lookupPrintingPrice,
+  preferredFinish,
   resolveCardPrinting,
+  resolveCardPrintings,
   valueCollectionEntries,
   type CardPrintingRef,
   type ValuedCollectionEntry,
@@ -68,6 +71,7 @@ import { CollectionEntryRow, entryDetail } from "./CollectionEntryRow"
 import { exportCollectionCsv, importCollectionText } from "./collectionImportExport"
 import {
   addCollectionCard,
+  addCollectionCards,
   createBinder,
   currentCollectionScope,
   deleteBinderKeepingCards,
@@ -138,6 +142,8 @@ export function CardsCollection({
   const [searchReset, setSearchReset] = useState(0)
   const toBuyRevision = useToBuyRevision(game)
   const [toBuyCopiedAt, setToBuyCopiedAt] = useState<{ game: PlaySystemId; revision: number }>()
+  const [movedBought, setMovedBought] = useState<{ game: PlaySystemId; copies: number }>()
+  const movedBoughtCopies = movedBought?.game === game ? movedBought.copies : undefined
   const [view, setView] = useState<Opened>()
   const [selection, setSelection] = useState<ReadonlySet<string>>()
   const [sort, setSort] = useState<SortMode>("value")
@@ -468,6 +474,7 @@ export function CardsCollection({
     return listToBuy(game)
   }, [game, toBuyRevision])
   const toBuyRemaining = useMemo(() => toBuyList.filter((entry) => !entry.done), [toBuyList])
+  const boughtEntries = useMemo(() => toBuyList.filter((entry) => entry.done), [toBuyList])
   const toBuyCopies = toBuyRemaining.reduce((sum, entry) => sum + entry.quantity, 0)
   const toBuyTotal = toBuyRemaining.reduce(
     (sum, entry) => sum + (entry.priceCents ?? 0) * entry.quantity,
@@ -498,6 +505,41 @@ export function CardsCollection({
       priceCents: printing.priceCents && printing.priceCents > 0 ? printing.priceCents : undefined,
     })
   }
+  // why: adding and removing are separate transactions so a failed add never loses bought rows.
+  function moveBoughtToCollection() {
+    if (boughtEntries.length === 0) return
+    const resolved = resolveCardPrintings(
+      game,
+      boughtEntries.map((entry) => ({
+        name: entry.name,
+        cardId: entry.cardId,
+        printingId: entry.printingId,
+      })),
+      { match: "keepStated" },
+    )
+    const inputs = boughtEntries.map((entry, index) => {
+      const match = resolved[index]
+      const printing = match.printing
+      return {
+        game,
+        cardId: printing?.cardId ?? entry.cardId ?? `name:${match.nameKey}`,
+        printingId: printing?.printingId ?? match.statedId ?? `name:${match.nameKey}`,
+        name: printing?.name ?? entry.name,
+        setCode: printing?.setCode ?? entry.setCode ?? "",
+        collectorNumber: printing?.collectorNumber ?? entry.collectorNumber ?? "",
+        finish: preferredFinish(printing),
+        quantity: entry.quantity,
+        imageUrl: printing?.imageUrl,
+        smallImageUrl: printing?.smallImageUrl,
+      }
+    })
+    addCollectionCards(inputs)
+    removeToBuyEntries(game, new Set(boughtEntries.map((entry) => entry.id)))
+    setMovedBought({
+      game,
+      copies: inputs.reduce((sum, input) => sum + (input.quantity ?? 1), 0),
+    })
+  }
   function printingCount({ name }: { name: string }, printing: BuyPrinting) {
     return toBuyQuantity(toBuyList, { name, printingId: printing.printingId })
   }
@@ -506,7 +548,10 @@ export function CardsCollection({
       <ToBuyRow
         key={entry.id}
         entry={entry}
-        onToggle={() => setToBuyDone(game, entry.id, !entry.done)}
+        onToggle={() => {
+          setMovedBought(undefined)
+          setToBuyDone(game, entry.id, !entry.done)
+        }}
         onChangeQuantity={(delta) => changeToBuyQuantity(game, entry.id, delta)}
         onShow={() => setBuyFocus(entry)}
       />
@@ -539,15 +584,31 @@ export function CardsCollection({
       {toBuyList.length === 0 ? (
         <Text size="sm" tone="dim" tx="decks:collection.emptyToBuy" />
       ) : null}
-      {toBuyRemaining.map(renderBuyRow)}
-      {toBuyRemaining.length < toBuyList.length ? (
-        <SectionHeader
-          label={translate("decks:collection.bought")}
-          count={toBuyList.length - toBuyRemaining.length}
-          style={themed($placesHeader)}
+      {movedBoughtCopies !== undefined ? (
+        <Text
+          testID="collection-moved-bought"
+          size="sm"
+          tone="dim"
+          tx="decks:collection.movedToCollection"
+          txOptions={{ count: movedBoughtCopies }}
         />
       ) : null}
-      {toBuyList.filter((entry) => entry.done).map(renderBuyRow)}
+      {toBuyRemaining.map(renderBuyRow)}
+      {boughtEntries.length > 0 ? (
+        <SectionHeader
+          label={translate("decks:collection.bought")}
+          count={boughtEntries.length}
+          style={themed($placesHeader)}
+          action={
+            <TextAction
+              testID="collection-move-bought"
+              tx="decks:collection.moveBoughtToCollection"
+              onPress={moveBoughtToCollection}
+            />
+          }
+        />
+      ) : null}
+      {boughtEntries.map(renderBuyRow)}
     </>
   )
   const summary = view ? (
@@ -655,6 +716,7 @@ export function CardsCollection({
         // why: a drill-in stays open across a tab switch, so Catalog would keep adding into the binder.
         openView(undefined)
         setToBuyCopiedAt(undefined)
+        setMovedBought(undefined)
         if (id === "places") setSearchReset((count) => count + 1)
         setTab(id)
       }}

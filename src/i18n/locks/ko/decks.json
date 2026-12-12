@@ -444,6 +444,8 @@
   "collection.markBought": "a4b86cf86aa1.660136e154b8",
   "collection.removeFromToBuy": "2b04966d65c0.5a9a637f16d3",
   "collection.bought": "b62c54b6e582.d1fe98c693c0",
+  "collection.moveBoughtToCollection": "f3ce94a2c5f2.056baf5732f9",
+  "collection.movedToCollection": "e63b62296849.5cf660b87782",
   "collection.places": "e6c8f1de3943.168c5300e17a",
   "collection.unsorted": "ec4959e221fd.147af6fe5451",
   "collection.addPlace": "93fa32a1d62b.adbaaf860315",

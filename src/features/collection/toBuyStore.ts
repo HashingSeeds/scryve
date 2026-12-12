@@ -128,6 +128,14 @@ export function setToBuyDone(game: PlaySystemId, id: string, done: boolean): voi
   )
 }
 
+// why: moving bought copies into the collection drops every moved row in one write, so mid-batch notifies can't show a half-moved list.
+export function removeToBuyEntries(game: PlaySystemId, ids: ReadonlySet<string>): void {
+  const list = listToBuy(game)
+  const next = list.filter((entry) => !ids.has(entry.id))
+  if (next.length === list.length) return
+  storage.set(keyFor(game), JSON.stringify(next))
+}
+
 // why: stepping down to zero is removing, so the list needs no separate remove control.
 export function changeToBuyQuantity(game: PlaySystemId, id: string, delta: number): void {
   storage.set(
