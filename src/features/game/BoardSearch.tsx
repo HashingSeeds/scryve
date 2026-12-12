@@ -217,7 +217,7 @@ export function BoardSearch({
         return setCard(target.card)
       case "rule":
         // why: the menu's rule rows point at one rule or a cited glossary term, so the row reports its own rank.
-        if (target.ruleId) reportRuleSearch(index + 1, target.ruleId)
+        if (target.ruleId) reportRuleSearch.openRule(index + 1, target.ruleId)
         return openRule(target.ruleId)
       case "deck":
         return leave(go.decks)

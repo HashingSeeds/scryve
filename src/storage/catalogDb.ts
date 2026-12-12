@@ -338,7 +338,7 @@ function typoAnchors(word: string) {
   const rest = word.slice(1, 3)
   if (swapped !== prefix) anchors.push(swapped)
   if (rest !== prefix && rest !== swapped) anchors.push(rest)
-  return { anchors, substring: undefined }
+  return { anchors, substring: word.slice(1) }
 }
 
 function typoCandidateClause(words: readonly string[]) {

@@ -273,12 +273,17 @@ it("reports a search once, and each result opened from it with its rule and the 
   ])
 })
 
-it("reports a card pick from search as card_picked, and card rows no longer drop top results", () => {
+it("reports a card pick from search as card_picked, flushes rules_search, and counts successive picks", () => {
   const capture = jest.mocked(captureAnalytics)
   capture.mockClear()
   const view = renderRules({ midGame: true })
-  fireEvent.changeText(view.getByTestId("rules-search"), "illegal")
+  const field = view.getByTestId("rules-search")
+  fireEvent.changeText(field, "illegal")
   fireEvent.press(view.getByTestId("rules-card-card-1"))
+  const searched = capture.mock.calls.find(([event]) => event === "rules_search")?.[1] as {
+    top_results?: string
+  }
+  expect(searched?.top_results).toContain("card")
   expect(capture).toHaveBeenLastCalledWith("card_picked", {
     system: "mtg",
     rank: 1,
@@ -288,11 +293,19 @@ it("reports a card pick from search as card_picked, and card rows no longer drop
     mid_game: true,
     search_surface: "rules",
   })
+  fireEvent.press(view.getByTestId("rules-card-card-1"))
+  expect(capture).toHaveBeenLastCalledWith("card_picked", {
+    system: "mtg",
+    rank: 1,
+    pick_count: 2,
+    card: "Illegal Ruling",
+    query: "illegal",
+    mid_game: true,
+    search_surface: "rules",
+  })
+  fireEvent.changeText(field, "")
   view.unmount()
-  const searched = capture.mock.calls.find(([event]) => event === "rules_search")?.[1] as {
-    top_results?: string
-  }
-  expect(searched?.top_results).toContain("card")
+  expect(capture.mock.calls.filter(([event]) => event === "rules_search")).toHaveLength(1)
   expect(capture.mock.calls.some(([event]) => event === "rules_opened")).toBe(false)
 })
 
