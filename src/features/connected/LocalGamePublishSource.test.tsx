@@ -217,5 +217,35 @@ describe("LocalGamePublishSource", () => {
       source.publish()
     })
     expect(mockPublish.mock.calls[0][0].players[0].partners).toBeUndefined()
+
+    mockQuery.mockResolvedValueOnce({
+      revision: 1,
+      cards: [
+        { name: "Unknown One", scryfallId: "missing-1", quantity: 1, section: "commander" },
+        { name: "Unknown Two", scryfallId: "missing-2", quantity: 1, section: "commander" },
+      ],
+    })
+    mockAction.mockRejectedValue(new Error("detail lookup failed"))
+    const unresolvedBase = createLocalGame({
+      players: [
+        { name: "Ada", color: "#FF0000" },
+        { name: "Grace", color: "#00FF00" },
+      ],
+      startingLife: 40,
+      system: "mtg",
+      format: "commander",
+    })
+    const unresolvedSource = renderSource(jest.fn(), {
+      ...unresolvedBase,
+      account: {
+        ownerId: "user-unresolved",
+        mePlayerId: unresolvedBase.players[0].id,
+        deckVersionId: "deck-version-unresolved",
+      },
+    })
+    await act(async () => {
+      unresolvedSource.publish()
+    })
+    expect(mockPublish.mock.calls[1][0].players[0].partners).toBeUndefined()
   })
 })
