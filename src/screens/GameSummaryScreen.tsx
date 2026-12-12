@@ -54,6 +54,7 @@ export interface GameSummaryScreenProps {
   gameId?: string
   onOpenSupport?: () => void
   onFeedback?: () => void
+  onDeckDetails?: () => void
   moderation?: { publicId: string; viewerPlayerIds: string[] }
 }
 
@@ -200,6 +201,7 @@ export function GameSummaryScreen({
   gameId,
   onOpenSupport,
   onFeedback,
+  onDeckDetails,
   moderation,
 }: GameSummaryScreenProps) {
   const { theme, themed } = useAppTheme()
@@ -307,6 +309,7 @@ export function GameSummaryScreen({
             />
           ))}
         </View>
+        {onDeckDetails ? <Button tx="play:newGame.addDeckDetails" onPress={onDeckDetails} /> : null}
         {shareFailed ? (
           <Text
             size="xxs"

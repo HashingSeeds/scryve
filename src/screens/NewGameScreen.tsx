@@ -57,6 +57,7 @@ import {
   deckChoiceForRoute,
   deckChoiceId,
   pinDeckChoice,
+  pinNamedDeck,
   type DeckChoice,
 } from "@/features/stats/deckChoices"
 import { joinParts } from "@/i18n/format"
@@ -238,7 +239,7 @@ function NewGameForm({
     { defaults, replaying, initialGame, defaultMeSeat: account?.defaultMeSeat },
     initialGameDraft,
   )
-  const { system, format, startingLife, playerCount, names, appearances, deck } = draft
+  const { system, format, startingLife, playerCount, names, appearances, deck, deckName } = draft
   const set = (patch: GameDraftPatch) => dispatch({ type: "set", patch })
   const connectedMode = mode === "connected"
   const setup = deriveGameSetup(draft, { connected: connectedMode })
@@ -484,9 +485,13 @@ function NewGameForm({
     setPlayerSaveError(undefined)
     try {
       const pinned =
-        deck && accountInput?.meSeat !== undefined
-          ? await pinDeckChoice(deck, accountInput.ownerId)
-          : undefined
+        accountInput?.meSeat === undefined
+          ? undefined
+          : deck
+            ? await pinDeckChoice(deck, accountInput.ownerId)
+            : deckName.trim()
+              ? await pinNamedDeck(accountInput.ownerId, deckName.trim(), system, format)
+              : undefined
       if (pinningRef.current !== request || seenOwnerId.current !== accountInput?.ownerId) return
       onStartLocal(
         deckLife === undefined
@@ -608,7 +613,7 @@ function NewGameForm({
       ...choice,
       startingValue: choice.localId || choice.sharedToken ? choice.startingValue : undefined,
     }
-    set({ deck: selected })
+    set({ deck: selected, deckName: "" })
     setPlayerSaveError(undefined)
     try {
       if (!accountInput || !onSavePlayers || !initialGame) return
@@ -883,13 +888,18 @@ function NewGameForm({
                           deck,
                           choices: deckChoices,
                           decks: account.decks,
-                          disabled:
-                            pinning ||
-                            matchBlocks ||
-                            (deckList === undefined && deckChoices.length === 0 && !deck),
+                          disabled: pinning || matchBlocks,
+                          deckName,
+                          deckNamePlaceholder: translate("play:newGame.newDeckName", {
+                            name: nameValidation.names[effectiveMeSeat] ?? "",
+                          }),
                           onChoose: (id) => {
                             setEdited(true)
                             void chooseDeck(id)
+                          },
+                          onDeckName: (name) => {
+                            setEdited(true)
+                            set({ deckName: name })
                           },
                           onAddDeck,
                         }

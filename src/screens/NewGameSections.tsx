@@ -302,7 +302,10 @@ export function AccountSeat({
     choices: readonly DeckChoice[]
     decks: readonly DeckChoice[] | "unavailable" | undefined
     disabled: boolean
+    deckName?: string
+    deckNamePlaceholder?: string
     onChoose: (id: string | undefined) => void
+    onDeckName?: (name: string) => void
     onAddDeck?: () => void
   }
   mulligans?: MulligansChoice
@@ -332,9 +335,13 @@ function DeckPicker({
   choices,
   decks,
   disabled,
+  deckName,
+  deckNamePlaceholder,
   onChoose,
+  onDeckName,
   onAddDeck,
 }: NonNullable<ComponentProps<typeof AccountSeat>["deckPicker"]>) {
+  const { themed } = useAppTheme()
   return (
     <>
       <SelectField
@@ -352,7 +359,7 @@ function DeckPicker({
                 : translate("play:newGame.noDeck")
         }
         clearLabel={translate("play:newGame.noDeck")}
-        disabled={disabled}
+        disabled={disabled || (!deck && !choices.length && !Array.isArray(decks))}
         options={[
           ...(deck && !choices.some((choice) => deckChoiceId(choice) === deckChoiceId(deck))
             ? [
@@ -381,6 +388,18 @@ function DeckPicker({
         ]}
         onSelect={onChoose}
       />
+      {!deck && onDeckName ? (
+        <TextField
+          testID="me-deck-name"
+          value={deckName}
+          editable={!disabled}
+          placeholder={deckNamePlaceholder}
+          accessibilityLabel={translate("play:newGame.deckNameLabel")}
+          maxLength={80}
+          containerStyle={themed($nameField)}
+          onChangeText={onDeckName}
+        />
+      ) : null}
       {choices.length === 0 && onAddDeck ? (
         <TextAction testID="me-deck-add" tx="decks:shelf.addDeck" onPress={onAddDeck} />
       ) : null}

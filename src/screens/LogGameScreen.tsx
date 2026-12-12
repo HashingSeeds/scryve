@@ -28,6 +28,7 @@ import {
   deckChoiceId,
   localDeckChoices,
   pinDeckChoice,
+  pinNamedDeck,
   sharedDeckChoices,
   type SelectedDeck,
 } from "@/features/stats/deckChoices"
@@ -53,6 +54,7 @@ export function LogGameScreen({ initialDraft, account, onBack, onSave }: LogGame
   const [draft, setDraft] = useState(initialDraft)
   const [meSeat, setMeSeat] = useState<number | undefined>(0)
   const [deck, setDeck] = useState<SelectedDeck>()
+  const [unlistedName, setUnlistedName] = useState("")
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
   const mounted = useRef(true)
@@ -71,12 +73,13 @@ export function LogGameScreen({ initialDraft, account, onBack, onSave }: LogGame
     ...localDeckChoices(guestDecks),
     ...sharedDeckChoices(sharedDecks),
   ].filter((choice) => choice.system === draft.system && choice.format === draft.format)
-  const showsDecks = account && meSeat !== undefined && attachesDecks(draft.system)
+  const showsDecks = account && meSeat !== undefined && draft.system && attachesDecks(draft.system)
 
   function chooseSystem(id: string | undefined) {
     const system = isPlaySystemId(id) ? id : undefined
     setDraft({ ...draft, system, format: system ? playSystemFormat(system) : undefined })
     setDeck(undefined)
+    setUnlistedName("")
   }
 
   function rename(seat: number, name: string) {
@@ -101,7 +104,13 @@ export function LogGameScreen({ initialDraft, account, onBack, onSave }: LogGame
     setError(undefined)
     setBusy(true)
     try {
-      const pinned = account && showsDecks && deck ? await pinDeckChoice(deck, account.ownerId) : {}
+      const pinned = !showsDecks
+        ? undefined
+        : deck
+          ? await pinDeckChoice(deck, account.ownerId)
+          : unlistedName.trim()
+            ? await pinNamedDeck(account.ownerId, unlistedName.trim(), draft.system, draft.format)
+            : undefined
       const built = buildLoggedGame(
         {
           ...draft,
@@ -165,6 +174,7 @@ export function LogGameScreen({ initialDraft, account, onBack, onSave }: LogGame
                 onSelect={(format) => {
                   setDraft({ ...draft, format: format ?? playSystemFormat(draft.system) })
                   setDeck(undefined)
+                  setUnlistedName("")
                 }}
               />
             </View>
@@ -211,7 +221,10 @@ export function LogGameScreen({ initialDraft, account, onBack, onSave }: LogGame
             disabled={busy}
             onSeat={(seat) => {
               setMeSeat(seat === undefined ? undefined : Number(seat))
-              if (seat === undefined) setDeck(undefined)
+              if (seat === undefined) {
+                setDeck(undefined)
+                setUnlistedName("")
+              }
             }}
             deckPicker={
               showsDecks
@@ -220,8 +233,15 @@ export function LogGameScreen({ initialDraft, account, onBack, onSave }: LogGame
                     choices: deckChoices,
                     decks,
                     disabled: busy,
-                    onChoose: (id) =>
-                      setDeck(deckChoices.find((choice) => deckChoiceId(choice) === id)),
+                    deckName: unlistedName,
+                    deckNamePlaceholder: translate("play:newGame.newDeckName", {
+                      name: seatNames[meSeat ?? 0] ?? "",
+                    }),
+                    onChoose: (id) => {
+                      setUnlistedName("")
+                      setDeck(deckChoices.find((choice) => deckChoiceId(choice) === id))
+                    },
+                    onDeckName: setUnlistedName,
                   }
                 : undefined
             }

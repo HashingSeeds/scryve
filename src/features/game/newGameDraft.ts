@@ -99,6 +99,7 @@ export interface GameDraft {
   teamColorDraft: readonly (string | undefined)[]
   meSeat: number | undefined
   deck: SelectedDeck | undefined
+  deckName: string
   matchOn: boolean
   chosenBestOf: MatchBestOf | undefined
   clockMode: ClockMode
@@ -114,6 +115,7 @@ type SettableField =
   | "appearances"
   | "teamColorDraft"
   | "deck"
+  | "deckName"
   | "chosenBestOf"
   | "clockMode"
   | "chosenClockMinutes"
@@ -193,6 +195,7 @@ export function initialGameDraft({
       claimedGame && (claimedAccount || localGamePhase(claimedGame) === "playing")
         ? claimedSeat
         : defaultMeSeat,
+    deckName: "",
     deck:
       claimedGame && claimedAccount && (claimedAccount.deckVersionId || claimedAccount.deckKey)
         ? {
@@ -281,7 +284,9 @@ function chooseGameType(draft: GameDraft, type: GameType, confirmedFree: boolean
       : type.variant === "twoHeadedGiant"
         ? defaultTeamLife(type.format)
         : defaultStartingLife(type.system, type.format, nextCount),
-    ...(systemChanged || type.format !== format ? { format: type.format, deck: undefined } : {}),
+    ...(systemChanged || type.format !== format
+      ? { format: type.format, deck: undefined, deckName: "" }
+      : {}),
     treacheryChosen: nextTreachery,
     archenemyChosen: type.variant === "archenemy",
     teamsChosen: nextTeams,
@@ -332,9 +337,10 @@ export function gameDraftReducer(draft: GameDraft, action: GameDraftAction): Gam
         ...draft,
         meSeat: action.seat,
         deck: action.seat === undefined ? undefined : draft.deck,
+        deckName: action.seat === undefined ? "" : draft.deckName,
       }
     case "changeAccount":
-      return { ...draft, meSeat: action.meSeat, deck: undefined }
+      return { ...draft, meSeat: action.meSeat, deck: undefined, deckName: "" }
     case "toggleMatch":
       return { ...draft, matchOn: action.on, chosenBestOf: undefined }
   }

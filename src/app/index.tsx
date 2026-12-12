@@ -238,6 +238,9 @@ export default function Index() {
         onRules={(system, rule) => router.push(rulesHref(system, rule))}
         onSetup={() => router.push("/game/new")}
         onAddDeck={() => router.push("/connected/decks/add")}
+        onDeckDetails={(gameId) =>
+          router.push({ pathname: "/connected/decks/add", params: { gameId } })
+        }
         onSettings={(item) => router.push(settingsHref(item))}
         onSupport={() => router.push("/support")}
         onAccount={account.onAccount}

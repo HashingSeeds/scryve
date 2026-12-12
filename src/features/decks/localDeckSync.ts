@@ -399,8 +399,8 @@ export function useLocalDeckSync(ownerId: string | undefined) {
 export function useSaveNewDeck(ownerId: string | undefined) {
   const { sync } = useLocalDeckSync(ownerId)
   return useCallback(
-    async (payload: GuestDeckPayload, home: DeckHome) => {
-      const { localId } = saveGuestDeck(payload)
+    async (payload: GuestDeckPayload, home: DeckHome, deckKey?: string) => {
+      const { localId } = deckKey ? saveGuestDeck(payload, { deckKey }) : saveGuestDeck(payload)
       if (home === "account" && ownerId) {
         // why: Convex holds a mutation through a dropped connection, so an unbounded wait would freeze the save; the sync keeps running and the device deck screen waits on it.
         const result = await Promise.race([

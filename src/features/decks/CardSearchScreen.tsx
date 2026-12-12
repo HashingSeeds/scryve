@@ -1360,6 +1360,40 @@ export function CardSearch({
     const matches = deckCards.filter((card) => card.name.toLocaleLowerCase().includes(needle))
     return matches.length > 0 ? matches : undefined
   }, [deckCards, needle])
+  const grid = !collection && Boolean(showsImages)
+  // why: a result already in the deck shows its count inline, so the section above lists only deck matches the results don't show; the commander flow's rows exclude in-deck cards, so they all stay here.
+  const deckIndex = useMemo(() => {
+    if (!deckCards?.length || choosingCommander) return undefined
+    const index = new Map<string, DeckCard[]>()
+    for (const card of deckCards) {
+      const key = card.name.toLowerCase()
+      const entries = index.get(key)
+      if (entries) entries.push(card)
+      else index.set(key, [card])
+    }
+    return index
+  }, [choosingCommander, deckCards])
+  const inDeckCounts = (name: string) => {
+    const entries = deckIndex?.get(name.toLowerCase())
+    if (!entries?.length) return undefined
+    // why: one entry per section reads as one line; copies split across sections each get their own count.
+    const bySection = new Map<string, number>()
+    for (const entry of entries) {
+      const section = cardSection(entry)
+      bySection.set(section, (bySection.get(section) ?? 0) + entry.quantity)
+    }
+    return [...bySection].map(([section, count]) => ({ section, count }))
+  }
+  // why: grid tiles can't show the count, so in grid mode no result row stands in for its deck matches.
+  const shownNames =
+    grid || choosingCommander
+      ? new Set<string>()
+      : new Set(
+          [...(shownCards ?? []), ...(cachedCandidates?.map((entry) => entry.card) ?? [])].map(
+            (card) => card.name.toLowerCase(),
+          ),
+        )
+  const strayDeckMatches = inDeckMatches?.filter((card) => !shownNames.has(card.name.toLowerCase()))
 
   const resultsMeta = useMemo(() => {
     void collectionRevision
@@ -1417,7 +1451,6 @@ export function CardSearch({
 
   const tapsRows = choosingCommander || lookup
   const ResultRow = tapsRows ? TouchableOpacity : View
-  const grid = !collection && Boolean(showsImages)
   const tilePick = tapsRows ? undefined : tilePickRef.current
   function openTile(card: SearchCard, index: number) {
     if (tapsRows) {
@@ -1637,13 +1670,13 @@ export function CardSearch({
               {collection && ((!needle && !filtersOwned) || collection.summaryWhileSearching)
                 ? collection.summary
                 : null}
-              {inDeckMatches?.length ? (
+              {strayDeckMatches?.length ? (
                 <SectionHeader
                   label={translate("decks:cardSearch.inDeck")}
-                  count={inDeckMatches.length}
+                  count={strayDeckMatches.length}
                 />
               ) : null}
-              {inDeckMatches?.map((card) => {
+              {strayDeckMatches?.map((card) => {
                 const meta = deckMeta?.get(card)
                 return (
                   <View key={printingKey(card)} style={themed($result)}>
@@ -1763,6 +1796,7 @@ export function CardSearch({
               {cachedCandidates?.map((entry, index) => {
                 const meta = deckMeta?.get(entry.card)
                 const baseLabel = rowLabel(entry.card)
+                const counts = needle && !grid ? inDeckCounts(entry.card.name) : undefined
                 return (
                   <ResultRow
                     key={index}
@@ -1775,12 +1809,23 @@ export function CardSearch({
                   >
                     <View style={$name}>
                       <Text weight="medium" text={entry.card.name} />
-                      <Text
-                        size="meta"
-                        tone="dim"
-                        tx="decks:cardSearch.fromCache"
-                        txOptions={{ game: entry.game ?? game }}
-                      />
+                      {(counts ?? []).map(({ section, count }) => (
+                        <Text
+                          key={section}
+                          size="meta"
+                          tone="dim"
+                          tx="decks:cardSearch.inSection"
+                          txOptions={{ count, section: sectionLabel(section) }}
+                        />
+                      ))}
+                      {!counts ? (
+                        <Text
+                          size="meta"
+                          tone="dim"
+                          tx="decks:cardSearch.fromCache"
+                          txOptions={{ game: entry.game ?? game }}
+                        />
+                      ) : null}
                       <CardMetaStrip priceCents={meta?.priceCents} owned={meta?.owned} />
                       {choosingCommander ? (
                         <Text
@@ -1829,6 +1874,7 @@ export function CardSearch({
             const card = item
             const index = position - cardsStart
             const meta = collection ? undefined : resultsMeta?.get(card)
+            const counts = !collection && needle ? inDeckCounts(card.name) : undefined
             if (grid)
               return (
                 <TouchableOpacity
@@ -1873,12 +1919,23 @@ export function CardSearch({
                 />
                 <View style={$name}>
                   <Text weight="medium" text={card.name} />
-                  <Text
-                    size="meta"
-                    tone="dim"
-                    numberOfLines={detail ? 1 : undefined}
-                    text={detail ?? ("scryfallId" in card ? card.typeLine : card.typeLabel)}
-                  />
+                  {(counts ?? []).map(({ section, count }) => (
+                    <Text
+                      key={section}
+                      size="meta"
+                      tone="dim"
+                      tx="decks:cardSearch.inSection"
+                      txOptions={{ count, section: sectionLabel(section) }}
+                    />
+                  ))}
+                  {!counts ? (
+                    <Text
+                      size="meta"
+                      tone="dim"
+                      numberOfLines={detail ? 1 : undefined}
+                      text={detail ?? ("scryfallId" in card ? card.typeLine : card.typeLabel)}
+                    />
+                  ) : null}
                   <CardMetaStrip priceCents={meta?.priceCents} owned={meta?.owned} />
                   {textExcerpts?.has(card.name) ? (
                     <Text

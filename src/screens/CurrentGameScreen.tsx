@@ -78,6 +78,7 @@ import { ModesDialog } from "@/features/modes/ModesDialog"
 import { bagWithPlane, modeSeamFor, teamSeat, type SeamSeat } from "@/features/modes/modeSeamFor"
 import { useBoardModes } from "@/features/modes/useBoardModes"
 import type { OpenSettings } from "@/features/settings/settingsItems"
+import { namedDeck } from "@/features/stats/deckChoices"
 import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
 import type { ThemedStyle } from "@/theme/types"
@@ -100,6 +101,7 @@ export interface CurrentGameScreenProps {
   onRules?: (system: SystemId, ruleId?: string) => void
   onSetup?: () => void
   onAddDeck?: () => void
+  onDeckDetails?: (gameId: string) => void
   onPhoneSeat?: (game: LocalGame, playerId: PlayerId) => void
   onSettings?: OpenSettings
   onSupport?: () => void
@@ -121,6 +123,7 @@ export function CurrentGameScreen({
   onRules,
   onSetup,
   onAddDeck,
+  onDeckDetails,
   onPhoneSeat,
   onSettings,
   onSupport,
@@ -160,7 +163,9 @@ export function CurrentGameScreen({
       if (landing.summary) showSummary(landing.game, landing.summary.expanded)
     },
   })
-  const [summaryAside, setSummaryAside] = useState<"endMatch" | "sideboard" | "setup" | "rating">()
+  const [summaryAside, setSummaryAside] = useState<
+    "endMatch" | "sideboard" | "setup" | "rating" | "deckDetails"
+  >()
   const [endFading, setEndFading] = useState(false)
   const [matchEnding, setMatchEnding] = useState<{ game: LocalGame; open: boolean }>()
   const [matchOpen, setMatchOpen] = useState(false)
@@ -560,6 +565,10 @@ export function CurrentGameScreen({
       setSummaryHidden(true)
       onSetup?.()
     }
+    if (step === "deckDetails" && summary) {
+      setSummaryHidden(true)
+      onDeckDetails?.(summary.game.id)
+    }
   }
 
   // why: the dialog closes only after the discard, so anything it throws shows in the dialog instead of vanishing.
@@ -581,6 +590,7 @@ export function CurrentGameScreen({
   // why: a match settled from another route leaves its summary behind here, and only storage says its result is still owed.
   if (atGameCap && turnsStore.loadPendingMatchEnd() !== summary?.game.match?.id)
     setSummary(undefined)
+  const placeholder = namedDeck(summary?.game.account)
   const summaryMidMatch = summary ? canContinueMatch(summary.game) : false
   // why: at a match's game cap the result is still owed, so the sheet stays even over a board the route read in.
   const summaryOnBoard = summary !== undefined && (summary.game.id === runtime.game.id || atGameCap)
@@ -912,6 +922,24 @@ export function CurrentGameScreen({
         >
           {atGameCap ? (
             <Text size="xs" tone="dim" tx="board:match.limitReached" />
+          ) : placeholder && onDeckDetails ? (
+            <TouchableOpacity
+              testID="add-deck-details"
+              accessibilityRole="button"
+              style={themed($sideboardFirst)}
+              onPress={() => setSummaryAside("deckDetails")}
+            >
+              <View style={$flex}>
+                <Text weight="medium" text={placeholder.name} />
+                <Text size="xs" tone="dim" tx="play:newGame.deckPlaceholderDetail" />
+              </View>
+              <Text
+                size="sm"
+                weight="medium"
+                tx="play:newGame.addDeckDetails"
+                style={themed($link)}
+              />
+            </TouchableOpacity>
           ) : sideboardFirst && summaryMidMatch ? (
             <TouchableOpacity
               testID="sideboard-first"

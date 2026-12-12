@@ -347,6 +347,8 @@ export type AddDeckProps = {
   onPreview: () => void
   onClosePreview: () => void
   access?: CloudAccess
+  checkingDeck?: boolean
+  initial?: { name: string; deckKey: string; game?: string; format?: string }
 }
 
 const AddDeckContext = createContext<ReturnType<typeof useAddDeck> | undefined>(undefined)
@@ -361,13 +363,22 @@ export function useAddDeckFlow() {
   return flow
 }
 
-function useAddDeck({ onBack, onCreated, onPreview, onClosePreview, access }: AddDeckProps) {
+function useAddDeck({
+  onBack,
+  onCreated,
+  onPreview,
+  onClosePreview,
+  access,
+  initial,
+  checkingDeck,
+}: AddDeckProps) {
   const { themed } = useAppTheme()
   // why: read here, above the flow's nested stack, so back names the screen that opened Add deck (Decks or a lobby).
   const backLabel = useBackLabel("connected/decks/index")
   const destination = useSaveDestination(access)
   const saveNewDeck = useSaveNewDeck(destination.access?.ownerId)
   const [saving, setSaving] = useState(false)
+  const saveDisabled = saving || checkingDeck
   const savingNow = useRef(false)
   const [deviceId] = useState(() => new LocalGameRepository().getDeviceId())
   const previewPreconstructed = useAction(api.deckImports.previewPreconstructed)
@@ -376,15 +387,15 @@ function useAddDeck({ onBack, onCreated, onPreview, onClosePreview, access }: Ad
   const resolveLink = useAction(api.deckImports.resolveLink)
   const cardsByName = useAction(api.cards.byNames)
   const ensureFresh = useAction(api.deckCatalogs.ensureFresh)
-  const { game, format: filterFormat, setGame, setFormat } = useDeckFilters()
+  const { game, format: filterFormat, setGame, setFormat } = useDeckFilters(initial)
   const [format, setDeckFormat] = useState(() => creationFormat(game, filterFormat))
   const browsable = useCapabilityReleased("exampleDecks")(game)
   const [pickedMode, setMode] = useState<CreationMode>()
   const mode =
     pickedMode === "precon" && !browsable
       ? "paste"
-      : (pickedMode ?? (browsable ? "precon" : "paste"))
-  const [name, setName] = useState("")
+      : (pickedMode ?? (initial ? "blank" : browsable ? "precon" : "paste"))
+  const [name, setName] = useState(initial?.name ?? "")
   const [note, setNote] = useState("")
   const [deckList, setDeckList] = useState("")
   const [importKind, setImportKind] = useState<"text" | "link">("text")
@@ -518,11 +529,11 @@ function useAddDeck({ onBack, onCreated, onPreview, onClosePreview, access }: Ad
   }
 
   async function saveGuest(payload: GuestDeckPayload) {
-    if (savingNow.current) return
+    if (checkingDeck || savingNow.current) return
     savingNow.current = true
     setSaving(true)
     try {
-      onCreated(await saveNewDeck(payload, destination.value))
+      onCreated(await saveNewDeck(payload, destination.value, initial?.deckKey))
     } catch (cause) {
       fail(cause, translate("decks:addDeck.saveLocalFailed"))
     } finally {
@@ -1078,7 +1089,7 @@ function useAddDeck({ onBack, onCreated, onPreview, onClosePreview, access }: Ad
           saveTx={saveTx("decks:addDeck.saveDeckOnDevice")}
           saving={saving}
           saveDisabled={
-            saving ||
+            saveDisabled ||
             !importDraft ||
             (buildingPasted && (resolvingPasted || !pastedDraftCurrent)) ||
             importDraft.problems.length > 0 ||
@@ -1149,6 +1160,7 @@ function useAddDeck({ onBack, onCreated, onPreview, onClosePreview, access }: Ad
           <View style={$flex1}>
             <SelectField
               testID="game-picker-options"
+              disabled={Boolean(initial)}
               label={translate("decks:shelf.system")}
               field="system"
               value={game}
@@ -1407,7 +1419,7 @@ function useAddDeck({ onBack, onCreated, onPreview, onClosePreview, access }: Ad
             <Button
               tx="decks:addDeck.createDeck"
               preset="primary"
-              disabled={saving || !name.trim()}
+              disabled={saveDisabled || !name.trim()}
               onPress={createBlank}
             />
           </View>

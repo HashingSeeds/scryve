@@ -2,7 +2,6 @@ import { AccessibilityInfo, Dimensions, StyleSheet } from "react-native"
 import { act, fireEvent, render, within } from "@testing-library/react-native"
 import { LinearGradient } from "react-native-svg"
 
-import { WHO_MS } from "@/features/game/commanderWho"
 import { asPlayerId } from "@/features/game/domain"
 import { swapSeats } from "@/features/game/playerLayouts"
 import { playSystemRules, playTableRules } from "@/features/game/playSystems"
@@ -176,7 +175,7 @@ describe("PlayerGrid", () => {
     })
   })
 
-  it("wakes the opposing team's heads after a − on a zone and lands the hit on the zone's lead", () => {
+  it("keeps a zone's − plain with nothing waiting, and lands an armed head's mark on the zone's lead", () => {
     const seats = players(4)
     const ids = seats.map(({ id }) => id)
     const onChange = jest.fn()
@@ -194,9 +193,12 @@ describe("PlayerGrid", () => {
     const zone = (seat: number) =>
       view.UNSAFE_getAllByType(LifeCard).find(({ props }) => props.seatNumber === seat)!
     act(() => zone(1).props.onChange(-2))
-    expect(zone(1).props.team.heads[0].commander.who).toBeUndefined()
-    act(() => zone(3).props.team.heads[1].commander.who.onPress(undefined, false))
-    expect(onChange).toHaveBeenLastCalledWith(ids[0], 2)
+    expect(onChange).toHaveBeenLastCalledWith(ids[0], -2)
+    expect(commit).not.toHaveBeenCalled()
+    // why: with nothing waiting, a head's mark tap arms its seat, and the next − on a seat it can hit lands as its damage.
+    act(() => zone(3).props.team.heads[1].commander.who.onPress(undefined))
+    act(() => zone(1).props.onChange(-2))
+    expect(onChange).toHaveBeenCalledTimes(1)
     expect(commit).toHaveBeenCalledWith(ids[3], [{ toPlayerId: ids[0], delta: 2 }])
   })
 
@@ -594,8 +596,7 @@ describe("PlayerGrid", () => {
     )
   })
 
-  it("asks whose commander dealt a −, labels it from the tapped mark, stops asking after a pause, and lands − taps after an armed mark as its damage", () => {
-    jest.useFakeTimers()
+  it("keeps a − plain with nothing waiting, and opens the defender picker from a mark tap", () => {
     const seats = players(3)
     const ids = seats.map(({ id }) => id)
     const onChange = jest.fn()
@@ -610,78 +611,21 @@ describe("PlayerGrid", () => {
       </ThemeProvider>,
     )
     const who = (seat: number) => view.UNSAFE_getAllByType(LifeCard)[seat].props.commanderDamage.who
-    try {
-      act(() => view.UNSAFE_getAllByType(LifeCard)[1].props.onChange(-3))
-      expect(onChange).toHaveBeenCalledWith(ids[1], -3)
-      expect(who(1)).toBeUndefined()
-      // why: this device holds the defender, so it may label the hit from any opponent.
-      expect(who(2)).toBeDefined()
-      act(() => who(0).onPress(undefined))
-      expect(onChange).toHaveBeenLastCalledWith(ids[1], 3)
-      expect(commit).toHaveBeenCalledWith(ids[0], [{ toPlayerId: ids[1], delta: 3 }])
-      expect(who(0).chosen).toEqual({ commander: undefined, armed: false })
-      expect(who(2).elsewhere).toBe(true)
+    act(() => view.UNSAFE_getAllByType(LifeCard)[1].props.onChange(-3))
+    expect(onChange).toHaveBeenCalledWith(ids[1], -3)
+    expect(commit).not.toHaveBeenCalled()
+    // why: with nothing waiting, a mark tap opens the defender picker instead of asking or arming.
+    expect(who(0)).toMatchObject({ idle: true })
+    act(() => who(0).onPress(undefined))
+    expect(who(0).chosen).toBeUndefined()
+    expect(view.queryByTestId("commander-defender-picker-seat-1")).not.toBeNull()
 
-      act(() => jest.advanceTimersByTime(WHO_MS))
-      expect(who(0)).toMatchObject({ idle: true })
-
-      // why: with nothing waiting, a mark tap opens the defender picker instead of arming the mark.
-      act(() => who(0).onPress(undefined))
-      expect(who(0).chosen).toBeUndefined()
-      expect(view.queryByTestId("commander-defender-picker-seat-1")).not.toBeNull()
-
-      // why: a − while the picker is open is plain life, and it closes the picker.
-      onChange.mockClear()
-      act(() => view.UNSAFE_getAllByType(LifeCard)[2].props.onChange(-2))
-      expect(onChange).toHaveBeenLastCalledWith(ids[2], -2)
-      expect(commit).toHaveBeenCalledTimes(1)
-      expect(view.queryByTestId("commander-defender-picker-seat-1")).toBeNull()
-    } finally {
-      jest.useRealTimers()
-    }
-  })
-
-  it("drains each awake mark over the board's timer, and gives a mark tap with nothing waiting no ring", () => {
-    jest.useFakeTimers()
-    const seats = players(3)
-    const ids = seats.map(({ id }) => id)
-    const view = render(
-      <ThemeProvider>
-        <PlayerGrid
-          players={seats}
-          commanderDamage={{
-            ...idleCommanderDamage,
-            commit: jest.fn(),
-            canLabel: (id) => id !== ids[2],
-          }}
-          onChange={jest.fn()}
-        />
-      </ThemeProvider>,
-    )
-    const cards = () => view.UNSAFE_getAllByType(LifeCard)
-    const who = (seat: number) => cards()[seat].props.commanderDamage.who
-    try {
-      // why: a defender's − wakes the opposing marks for the wake window, and the ring drains over that window.
-      act(() => cards()[1].props.onChange(-3))
-      const firstStart = who(0).window?.startedAt ?? 0
-      expect(who(0).window).toEqual({ ms: WHO_MS, startedAt: expect.any(Number) })
-      expect(who(1)).toBeUndefined()
-      // why: another − while the mark is still awake restarts its window, so the ring starts over and ends at the new deadline.
-      act(() => jest.advanceTimersByTime(WHO_MS / 2))
-      act(() => cards()[1].props.onChange(-1))
-      expect(who(0).window).toEqual({ ms: WHO_MS, startedAt: firstStart + WHO_MS / 2 })
-      act(() => jest.advanceTimersByTime(WHO_MS / 2))
-      expect(who(0).window).toEqual({ ms: WHO_MS, startedAt: firstStart + WHO_MS / 2 })
-      act(() => jest.advanceTimersByTime(WHO_MS / 2))
-      expect(who(0).window).toBeUndefined()
-
-      // why: with nothing waiting, a mark tap opens the picker, which has no ring to drain.
-      act(() => who(0).onPress(undefined))
-      expect(who(0).window).toBeUndefined()
-      expect(who(0).chosen).toBeUndefined()
-    } finally {
-      jest.useRealTimers()
-    }
+    // why: a − while the picker is open is plain life, and it closes the picker.
+    onChange.mockClear()
+    act(() => view.UNSAFE_getAllByType(LifeCard)[2].props.onChange(-2))
+    expect(onChange).toHaveBeenLastCalledWith(ids[2], -2)
+    expect(commit).not.toHaveBeenCalled()
+    expect(view.queryByTestId("commander-defender-picker-seat-1")).toBeNull()
   })
 
   it.each([-90, 90])(
