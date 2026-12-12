@@ -52,6 +52,7 @@ export const NO_SEAT_DECK = {
   deckKey: undefined,
   deckFingerprint: undefined,
   deckLabel: undefined,
+  deckPartners: undefined,
 }
 
 export async function findGameByPublicId(ctx: QueryCtx, publicId: string) {

@@ -202,20 +202,57 @@ describe("seat panel on the board", () => {
     expect(onWatch).toHaveBeenCalled()
   })
 
-  it("turns partners on from the seat sheet only where the game offers it", () => {
-    const onSave = jest.fn()
-    const edit = (partners?: boolean) => ({
-      name: "Player 1",
-      takenColors: new Set<string>(),
-      partners,
-      onSave,
-    })
-    const { view, rerender } = grid(() => ({ edit: edit() }))
+  it("turns partners on from the seat sheet only where the game offers it, even without seat editing", () => {
+    const onChange = jest.fn()
+    const { view, rerender } = grid(() => ({
+      edit: { name: "Player 1", takenColors: new Set<string>(), onSave: jest.fn() },
+    }))
     fireEvent.press(view.getByTestId("seat-name-seat-1"))
     expect(view.queryByTestId("seat-panel-partners-1")).toBeNull()
-    rerender(() => ({ edit: edit(false) }))
+    rerender(() => ({ partners: { value: false, onChange } }))
     fireEvent.press(view.getByTestId("seat-panel-partners-1"))
-    expect(onSave).toHaveBeenCalledWith({ partners: true })
+    expect(onChange).toHaveBeenCalledWith(true)
+  })
+
+  it("returns from the phone step to the main sheet when the invite disappears while partners keeps the panel open", () => {
+    const onChange = jest.fn()
+    const { view, rerender } = grid(() => ({
+      partners: { value: false, onChange },
+      phone: { kind: "invite", qrPayload: "https://scryve.app/join/x", manualCode: "ABC234" },
+    }))
+    fireEvent.press(view.getByTestId("seat-name-seat-1"))
+    fireEvent.press(view.getByTestId("seat-panel-phone-1"))
+    expect(view.getByTestId("seat-panel-invite-1")).toBeTruthy()
+    rerender(() => ({ partners: { value: false, onChange } }))
+    expect(view.queryByTestId("seat-panel-invite-1")).toBeNull()
+    expect(view.getByTestId("seat-panel-partners-1")).toBeTruthy()
+  })
+
+  it("opens the main sheet instead of a blank phone step when openWhenReady targeted a seat without phone", () => {
+    const onChange = jest.fn()
+    const view = render(
+      <ThemeProvider initialContext="dark">
+        <CounterNameOpenContext.Provider value={jest.fn()}>
+          <PlayerGrid
+            players={seats}
+            onChange={jest.fn()}
+            seatPanel={{
+              hint: "shown",
+              onOpen: jest.fn(),
+              openWhenReady: seats[0].id,
+              contentFor: () => ({ partners: { value: false, onChange } }),
+            }}
+          />
+        </CounterNameOpenContext.Provider>
+      </ThemeProvider>,
+    )
+    fireEvent(view.getByTestId("player-grid"), "layout", {
+      nativeEvent: { layout: { width: 393, height: 852, x: 0, y: 0 } },
+    })
+    expect(view.queryByTestId("seat-panel-1")).toBeNull()
+    fireEvent.press(view.getByTestId("seat-name-seat-1"))
+    expect(view.getByTestId("seat-panel-partners-1")).toBeTruthy()
+    expect(view.queryByTestId("seat-panel-back-1")).toBeNull()
   })
 
   it("leaves a seat with nothing to offer a plain name", () => {

@@ -735,8 +735,8 @@ export function PlayerGrid({
             : undefined
         }
         dice={seatDice}
-        onPressName={panel && openPanelFor(player.id)}
-        pressNameNow={!!panel && pendingOpen === player.id}
+        onPressName={panel && openPanelFor(player.id, !!panel.phone)}
+        pressNameNow={!!panel?.phone && pendingOpen === player.id}
         phoneHint={
           panel && panel.phone?.kind !== "held" && seatPanel?.hint !== "gone"
             ? seatPanel?.hint
@@ -833,9 +833,9 @@ export function PlayerGrid({
     )
   }
 
-  function openPanelFor(playerId: PlayerId) {
+  function openPanelFor(playerId: PlayerId, hasPhone: boolean) {
     return stable(`panel:${playerId}`, (name: SeatNameSpot) => {
-      setOpenPanel({ playerId, name, toPhone: pendingOpen === playerId })
+      setOpenPanel({ playerId, name, toPhone: hasPhone && pendingOpen === playerId })
       setPendingOpen(undefined)
       seatPanel?.onOpen()
     })

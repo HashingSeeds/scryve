@@ -34,6 +34,7 @@ import {
   type TableState,
 } from "../table"
 import { revealedModes } from "../tableModes"
+import { isTeamVariant } from "../teamVariants"
 import { treacheryOutcome } from "../treachery"
 import { queryHandler } from "./handlers"
 import { hasGamePlayed } from "./setup"
@@ -368,6 +369,8 @@ export const lobbyProjection = queryHandler({
               : {}),
             ...(p.editsAnySeat ? { editsAnySeat: true } : {}),
             ...(p.mulligans === undefined ? {} : { mulligans: p.mulligans }),
+            ...(p.partners && !isTeamVariant(game.variant) ? { partners: true } : {}),
+            ...(p.deckPartners && !isTeamVariant(game.variant) ? { deckPartners: true } : {}),
             controlledByMe:
               (p.userId === user._id || (p.userId === undefined && isHost)) &&
               (args.deviceId ? p.deviceId === undefined || p.deviceId === args.deviceId : true),

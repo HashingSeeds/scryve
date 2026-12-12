@@ -6,7 +6,7 @@ import type { MutationCtx } from "../../_generated/server"
 import { isProMarkShape, PLAYER_COLOR_CHOICES, resolveAppearance } from "../appearance"
 import { requireHost, requireUser } from "../auth"
 import { pinnedDeck } from "../deckKeys"
-import { deckStartingValue } from "../deckStartingValue"
+import { deckHasPartners, deckStartingValue } from "../deckStartingValue"
 import { mutationHandler } from "./handlers"
 import { applyActiveGameSetup, setupInviteValidator } from "./pregame"
 import {
@@ -172,6 +172,9 @@ async function startRematch(
       : ((deckVersionId
           ? await deckStartingValue(ctx, deckVersionId, ...gameDeckRules(game))
           : undefined) ?? (keepSeatStartingLife ? player.startingLife : undefined))
+    const deckPartners = deckVersionId
+      ? await deckHasPartners(ctx, deckVersionId, ...gameDeckRules(game))
+      : keepShared && player.deckPartners
     const seatId = await ctx.db.insert("gamePlayers", {
       gameId,
       seat: player.seat,
@@ -194,6 +197,10 @@ async function startRematch(
       resumable: true,
       joinedAt: now,
       ...(player.editsAnySeat ? { editsAnySeat: true } : {}),
+      ...(player.partners && !systemOrFormatChanged && !isTeamVariant(game.variant)
+        ? { partners: true }
+        : {}),
+      ...(deckPartners ? { deckPartners: true } : {}),
       ...roles?.[index],
     })
     seatIds.push(seatId)

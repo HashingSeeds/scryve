@@ -112,6 +112,12 @@ describe("updateGameSetup and rematch setup overrides", () => {
   it("lets the host edit setup in-place before play, and rejects non-hosts", async () => {
     const t = makeConvexTest()
     const { host, guest, publicId } = await activeGame(t, { joinGuest: true })
+    await host.mutation(api.games.setSeatPartners, {
+      publicId,
+      seat: 1,
+      partners: true,
+      deviceId: "device-host-0001",
+    })
 
     await expect(
       guest!.mutation(api.games.updateGameSetup, {
@@ -135,6 +141,7 @@ describe("updateGameSetup and rematch setup overrides", () => {
 
     const projection = await host.query(api.games.lobbyProjection, { publicId })
     expect(projection.format).toBe("standard")
+    expect(projection.players[0].partners).toBeUndefined()
     expect(projection.startingLife).toBe(20)
     expect(projection.playerCount).toBe(4)
     expect(projection.players).toHaveLength(4)
@@ -238,6 +245,12 @@ describe("updateGameSetup and rematch setup overrides", () => {
   it("applies rematch setup overrides on both finishGame and abandonGame", async () => {
     const t = makeConvexTest()
     const { host, guest, publicId } = await activeGame(t, { joinGuest: true })
+    await host.mutation(api.games.setSeatPartners, {
+      publicId,
+      seat: 1,
+      partners: true,
+      deviceId: "device-host-0001",
+    })
     const before = await host.query(api.games.lobbyProjection, { publicId })
 
     await host.mutation(api.games.changeLife, {
@@ -274,6 +287,7 @@ describe("updateGameSetup and rematch setup overrides", () => {
       publicId: "public-rematch-override-1",
     })
     expect(nextProjection.format).toBe("standard")
+    expect(nextProjection.players[0].partners).toBeUndefined()
     expect(nextProjection.startingLife).toBe(20)
     expect(nextProjection.playerCount).toBe(3)
     expect(nextProjection.players).toHaveLength(3)

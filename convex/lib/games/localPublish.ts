@@ -20,10 +20,12 @@ import { limitGameRate } from "../gameRateLimits"
 import { gameRecapValidator } from "../gameRecap"
 import {
   commanderField,
+  commanderLethalDamage,
   isCommanderFormat,
   isCommanderSlot,
   MAX_COMMANDER_DAMAGE,
   MAX_SNAPSHOT_LIFE,
+  PARTNER_COMMANDER,
   type CommanderSlot,
 } from "../gameRules"
 import { mutationHandler } from "./handlers"
@@ -137,6 +139,7 @@ const localSnapshotPlayer = v.object({
   color: v.string(),
   shape: v.optional(v.string()),
   currentLife: v.number(),
+  partners: v.optional(v.boolean()),
 })
 
 async function resolveLocalGameSetup(
@@ -391,6 +394,14 @@ export const publishLocalGame = mutationHandler({
     )
     const mapping: { localId: string; playerId: Id<"gamePlayers">; seat: number }[] = []
     const playerIdsBySeat = new Map<number, Id<"gamePlayers">>()
+    const allowPartners =
+      commanderLethalDamage(gameSystem, format ?? ruleset) !== undefined &&
+      !isTeamVariant(args.variant)
+    const partnerSeats = new Set(
+      (args.commanderTotals ?? [])
+        .filter(({ commander }) => commander === PARTNER_COMMANDER)
+        .map(({ fromSeat }) => fromSeat),
+    )
     for (const player of resolvePlayerAppearances(
       args.players,
       connectedMarkShapes(args.players.length),
@@ -411,6 +422,9 @@ export const publishLocalGame = mutationHandler({
         resumable: true,
         joinedAt: now,
         ...(isHost && args.editsAnySeat ? { editsAnySeat: true } : {}),
+        ...(allowPartners && (player.partners || partnerSeats.has(player.seat))
+          ? { partners: true }
+          : {}),
       })
       mapping.push({ localId: player.localId, playerId, seat: player.seat })
       playerIdsBySeat.set(player.seat, playerId)

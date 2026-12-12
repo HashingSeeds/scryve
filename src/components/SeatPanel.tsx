@@ -29,11 +29,13 @@ export interface SeatPanelContent {
   edit?: {
     name: string
     takenColors: ReadonlySet<string>
-    /** why: set in commander games, where a seat whose deck this device can't read still plays partners. */
-    partners?: boolean
-    onSave: (
-      change: { name: string } | { color: string } | { partners: boolean },
-    ) => string | undefined
+    onSave: (change: { name: string } | { color: string }) => string | undefined
+  }
+  /** why: set in commander games, where a seat whose deck this device can't read still plays partners. */
+  partners?: {
+    value: boolean
+    disabled?: boolean
+    onChange: (partners: boolean) => string | undefined
   }
   deck?:
     | { kind: "setup"; name?: string; onPress: () => void }
@@ -163,12 +165,19 @@ export function SeatPanel({
 }) {
   const { themed, theme } = useAppTheme()
   const layout = seatPanelLayout({ area, safe, seat, rotation, name })
-  const [step, setStep] = useState<Step | undefined>(toPhone ? "phone" : undefined)
+  const { edit, partners, deck, phone } = content
+  const [step, setStep] = useState<Step | undefined>(toPhone && phone ? "phone" : undefined)
+  const activeStep: Step | undefined =
+    step === "phone" && !phone
+      ? undefined
+      : step === "deck" && deck?.kind !== "pick"
+        ? undefined
+        : step
+  if (step !== activeStep) setStep(activeStep)
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(playerName)
   const [error, setError] = useState<string>()
   const field = useRef<ComponentRef<typeof TextField>>(null)
-  const { edit, deck, phone } = content
   const ink = theme.colors.text
   const saveName = () => {
     if (!edit || draft.trim() === edit.name) return true
@@ -195,7 +204,7 @@ export function SeatPanel({
     deck?.kind === "pick" && deck.decks !== "loading"
       ? deck.decks.find(({ id }) => id === deck.chosenId)?.name
       : undefined
-  const stepTitle = step === "deck" ? "board:seat.deck" : "board:seat.playOnPhone"
+  const stepTitle = activeStep === "deck" ? "board:seat.deck" : "board:seat.playOnPhone"
   const onPhone = phone?.kind === "held" && (
     <View testID={`seat-panel-phone-${seatNumber}`} style={themed($row)}>
       <Glyph id="check" size={18} color={ink} />
@@ -242,7 +251,7 @@ export function SeatPanel({
           style={[themed($sheet), layout.sheet]}
         >
           <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={themed($column)}>
-            {step ? (
+            {activeStep ? (
               <>
                 <View style={themed($nameRow)}>
                   <BoardPressable
@@ -263,7 +272,7 @@ export function SeatPanel({
                   </BoardPressable>
                   <Text tx={stepTitle} preset="formLabel" style={$title} />
                 </View>
-                {step === "deck" && deck?.kind === "pick" ? (
+                {activeStep === "deck" && deck?.kind === "pick" ? (
                   <View>
                     {deck.decks === "loading" ? (
                       <Text tx="play:newGame.loadingDecks" size="xs" tone="dim" />
@@ -305,15 +314,15 @@ export function SeatPanel({
                     )}
                   </View>
                 ) : null}
-                {step === "phone" && phone?.kind === "held" ? onPhone : null}
-                {step === "phone" && phone?.kind === "connect" ? (
+                {activeStep === "phone" && phone?.kind === "held" ? onPhone : null}
+                {activeStep === "phone" && phone?.kind === "connect" ? (
                   <Button
                     testID={`seat-panel-connect-${seatNumber}`}
                     tx="board:menu.connect"
                     onPress={phone.onConnect}
                   />
                 ) : null}
-                {step === "phone" && phone?.kind === "invite" ? (
+                {activeStep === "phone" && phone?.kind === "invite" ? (
                   <View testID={`seat-panel-invite-${seatNumber}`}>
                     <InviteCard
                       qrPayload={phone.qrPayload}
@@ -384,14 +393,15 @@ export function SeatPanel({
                         </View>
                       </View>
                     ) : null}
-                    {edit?.partners !== undefined ? (
+                    {partners ? (
                       <View style={themed($row)}>
                         <Text tx="board:seat.partners" size="xs" tone="dim" style={$grow} />
                         <Switch
                           testID={`seat-panel-partners-${seatNumber}`}
                           accessibilityLabel={translate("board:seat.partners")}
-                          value={edit.partners}
-                          onValueChange={(partners) => setError(edit.onSave({ partners }))}
+                          value={partners.value}
+                          disabled={partners.disabled}
+                          onValueChange={(next) => setError(partners.onChange(next))}
                         />
                       </View>
                     ) : null}
