@@ -59,58 +59,13 @@ const mark = (from: PlayerId, commander?: CommanderSlot, hits = () => true): Who
 })
 
 describe("reduceWho", () => {
-  it("turns a plain − into commander damage without moving life twice", () => {
+  it("keeps a plain − plain when nothing waits: life moves once and no state waits", () => {
     const board = table()
-    board.run(...minus(grace, 3), mark(ada))
-    expect(board.life(grace)).toBe(37)
-    expect(board.total(ada, grace)).toBe(3)
-  })
-
-  it("counts more − taps on a labeled seat as that commander's damage", () => {
-    const board = table()
-    board.run(...minus(grace, 3), mark(ada), ...minus(grace, 2))
-    expect(board.life(grace)).toBe(35)
-    expect(board.total(ada, grace)).toBe(5)
-  })
-
-  it("takes a + back off this hit only, leaving earlier commander damage", () => {
-    const board = table()
-    board.run(...minus(grace, 10), mark(ada), ...minus(katherine), ...minus(grace, 3), mark(ada))
-    expect(board.total(ada, grace)).toBe(13)
-    board.run({ type: "life", to: grace, life: grace, delta: 5, hits: () => true })
-    expect(board.total(ada, grace)).toBe(10)
-    expect(board.life(grace)).toBe(32)
-  })
-
-  it("moves the hit to another attacker", () => {
-    const board = table()
-    board.run(...minus(grace, 3), mark(ada), mark(katherine))
+    board.run(...minus(grace, 3))
     expect(board.life(grace)).toBe(37)
     expect(board.total(ada, grace)).toBe(0)
-    expect(board.total(katherine, grace)).toBe(3)
-  })
-
-  it("takes the label off when the same commander is tapped again", () => {
-    const board = table()
-    board.run(...minus(grace, 3), mark(ada), mark(ada))
-    expect(board.total(ada, grace)).toBe(0)
-    expect(board.life(grace)).toBe(37)
-  })
-
-  it("lets a split partner mark take the hit from its commander", () => {
-    const board = table()
-    board.run(...minus(grace, 3), mark(ada), mark(ada, PARTNER_COMMANDER))
-    expect(board.total(ada, grace)).toBe(0)
-    expect(board.total(ada, grace, PARTNER_COMMANDER)).toBe(3)
-    expect(board.life(grace)).toBe(37)
-  })
-
-  it("stops asking when another seat changes or the defender gains it all back", () => {
-    const board = table()
-    board.run(...minus(grace, 2), ...minus(katherine))
-    expect(board.who()).toMatchObject({ to: katherine, amount: 1 })
-    board.run({ type: "life", to: katherine, life: katherine, delta: 1, hits: () => true })
     expect(board.who()).toBeUndefined()
+    expect(board.armed()).toBeUndefined()
   })
 
   it("lands each − after an armed mark as that commander's damage, on every seat it can hit", () => {
@@ -149,11 +104,9 @@ describe("reduceWho", () => {
     })
   })
 
-  it("marks life-driven commander hits as waiting to settle and mark taps as ready right away", () => {
+  it("marks armed − taps as waiting to settle and mark taps as ready right away", () => {
     const board = table()
-    board.run(...minus(grace, 2), mark(ada))
-    expect(board.who()?.wait).toBeUndefined()
-    board.run(...minus(grace))
+    board.run(mark(ada), ...minus(grace, 2))
     expect(board.who()?.wait).toBe(true)
     board.run(mark(katherine))
     expect(board.who()?.wait).toBeUndefined()
@@ -191,7 +144,15 @@ describe("reduceWho", () => {
     expect(board.total(ada, grace)).toBe(0)
     expect(board.life(grace)).toBe(37)
     expect(board.armed()).toBeUndefined()
-    expect(board.who()).toEqual({ to: grace, life: grace, amount: 3 })
+    expect(board.who()).toEqual({ to: grace, life: grace, amount: 2 })
+  })
+
+  it("lets a split partner mark pick up the undone hit from its commander", () => {
+    const board = table()
+    board.run(mark(ada), ...minus(grace, 2), mark(ada), mark(ada, PARTNER_COMMANDER))
+    expect(board.total(ada, grace)).toBe(0)
+    expect(board.total(ada, grace, PARTNER_COMMANDER)).toBe(2)
+    expect(board.life(grace)).toBe(38)
   })
 
   it("moves the arm and its waiting hit to another mark", () => {

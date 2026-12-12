@@ -1,6 +1,6 @@
 import type { CommanderSlot, PlayerId } from "./types"
 
-/** why: how long opponents' marks stay awake after a −. */
+/** why: a waiting hit only ever exists under an armed attacker or the pick-up window after one, never from a plain −: assignment happens before the tap (planted sword), so a − with nothing waiting stays plain life. */
 export const WHO_MS = 3000
 /** why: how long an armed mark waits before its first − tap, longer than `WHO_MS` so players have time to announce the attack and reach across the board. Once a − lands, the throw's settle and wind-up timers end the attack. */
 export const ARM_IDLE_MS = 4500
@@ -17,7 +17,7 @@ export type CommanderDamagePort = {
 
 export type Label = { from: PlayerId; commander: CommanderSlot }
 
-/** why: after a − the board asks whose commander dealt it. `to` takes the commander damage; `life` is the seat whose total moved, which differs on a 2HG zone. */
+/** why: a waiting commander hit tracked so a mark tap can move it between commanders with life netting out, and a + can take it back. `to` takes the commander damage; `life` is the seat whose total moved, which differs on a 2HG zone. */
 export type Who = {
   to: PlayerId
   life: PlayerId
@@ -145,21 +145,13 @@ function reduceArmedLife(
   return { state: { armed, who: step.who, ...(hits ? { hits } : {}) }, writes: step.writes }
 }
 
-/** why: every commander damage write also moves life, so labeling a plain − gives that life back and lands it again as commander damage, and relabeling moves the damage between commanders with life netting out. */
+/** why: every commander damage write also moves life, so relabeling a waiting hit moves the damage between commanders with life netting out. A plain − stays plain; only a waiting labeled hit routes life through a commander. */
 function reduceHit(who: Who | undefined, action: WhoAction): { who?: Who; writes: WhoWrite[] } {
   if (action.type === "life") {
     const { to, life, delta } = action
-    if (who?.to !== to)
-      return {
-        who: delta < 0 ? { to, life, amount: -delta } : undefined,
-        writes: [{ kind: "life", playerId: life, delta }],
-      }
+    if (who?.to !== to || !who.label)
+      return { who, writes: [{ kind: "life", playerId: life, delta }] }
     const amount = who.amount - delta
-    if (!who.label)
-      return {
-        who: amount > 0 ? { ...who, amount } : undefined,
-        writes: [{ kind: "life", playerId: life, delta }],
-      }
     if (delta < 0 && !action.hits(who.label.from))
       return { who, writes: [{ kind: "life", playerId: life, delta }] }
     // why: a + takes back at most this hit's commander damage; the rest is plain life, so damage from before it stays.
