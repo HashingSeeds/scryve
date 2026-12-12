@@ -955,6 +955,13 @@ const decks = {
     choosePrinting: "Choose the printing for this order",
     // Toggle in Buy missing for Commander decks: includes sideboard cards in the order and total.
     includeSideboard: "Include sideboard",
+    // Cart action. Saves every missing card, including ones left out of the store cart, to the To buy list on this device.
+    addToBuy: "Add to To buy",
+    // Feedback after Add to To buy. {{count}} is how many copies were saved.
+    addedToBuy_one: "Added {{count}} to To buy",
+    addedToBuy_other: "Added {{count}} to To buy",
+    // Feedback when those copies are already on the To buy list, so nothing new was saved.
+    alreadyOnToBuy: "Already on To buy",
     open_one: "Open {{store}} with {{count}} card",
     open_other: "Open {{store}} with {{count}} cards",
     // Primary button when the selected store cannot include every known missing card, e.g. "Open Card Kingdom with 8 of 9 cards".

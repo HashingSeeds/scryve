@@ -77,14 +77,17 @@ export function listToBuy(game: PlaySystemId): ToBuyEntry[] {
   return parse(storage.getString(keyFor(game)))
 }
 
-// why: adding the same printing twice just wants another copy, not a second row.
+// why: adding the same printing twice just wants another copy, not a second row; prefer an open row over a bought one with the same printing.
 function findToBuyEntry(
   list: readonly ToBuyEntry[],
   card: Pick<ToBuyEntry, "name" | "printingId">,
 ): ToBuyEntry | undefined {
-  return card.printingId
-    ? list.find((entry) => entry.printingId === card.printingId)
-    : list.find((entry) => entry.name === card.name && !entry.printingId)
+  return (
+    findOpenToBuyEntry(list, card) ??
+    (card.printingId
+      ? list.find((entry) => entry.printingId === card.printingId)
+      : list.find((entry) => entry.name === card.name && !entry.printingId))
+  )
 }
 
 export function toBuyQuantity(
@@ -93,6 +96,62 @@ export function toBuyQuantity(
 ): number {
   const entry = findToBuyEntry(list, card)
   return entry && !entry.done ? entry.quantity : 0
+}
+
+function outstandingCopies(
+  list: readonly ToBuyEntry[],
+  card: Pick<ToBuyEntry, "name" | "cardId">,
+): number {
+  let total = 0
+  for (const entry of list) {
+    if (entry.done) continue
+    const sameCard =
+      card.cardId && entry.cardId ? entry.cardId === card.cardId : entry.name === card.name
+    if (sameCard) total += entry.quantity
+  }
+  return total
+}
+
+function findOpenToBuyEntry(
+  list: readonly ToBuyEntry[],
+  card: Pick<ToBuyEntry, "name" | "printingId">,
+): ToBuyEntry | undefined {
+  return card.printingId
+    ? list.find((entry) => !entry.done && entry.printingId === card.printingId)
+    : list.find((entry) => !entry.done && entry.name === card.name && !entry.printingId)
+}
+
+export function addMissingToToBuy(
+  game: PlaySystemId,
+  cards: readonly Omit<ToBuyEntry, "id" | "addedAt" | "done">[],
+): number {
+  const list = listToBuy(game).slice()
+  let added = 0
+  for (const card of cards) {
+    if (card.quantity <= 0) continue
+    const need = Math.max(0, card.quantity - outstandingCopies(list, card))
+    if (need <= 0) continue
+    added += need
+    const open = findOpenToBuyEntry(list, card)
+    if (open) {
+      list[list.indexOf(open)] = { ...open, quantity: open.quantity + need }
+      continue
+    }
+    const priceCents =
+      card.priceCents !== undefined && card.priceCents > 0 ? card.priceCents : undefined
+    const entry: ToBuyEntry = {
+      ...card,
+      quantity: need,
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      addedAt: Date.now(),
+      done: false,
+    }
+    if (priceCents === undefined) delete entry.priceCents
+    else entry.priceCents = priceCents
+    list.push(entry)
+  }
+  if (added > 0) storage.set(keyFor(game), JSON.stringify(list))
+  return added
 }
 
 export function addToToBuy(
