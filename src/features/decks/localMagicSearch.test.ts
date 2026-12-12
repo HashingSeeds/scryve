@@ -4,6 +4,7 @@ import {
   type MagicSearch,
   oracleExcerpt,
   parseMagicCards,
+  splitSetTerm,
 } from "./localMagicSearch"
 import { compareCardNames, magicTextIndex } from "../../../convex/lib/magicDataset"
 
@@ -406,4 +407,24 @@ test("oracleExcerpt preserves symbols, punctuation, and capitalization from orac
       "elf creatures",
     ),
   ).toBe("{2}{G}{G}{G}: Elf creatures you control get +3/+3 until end of turn.")
+})
+
+test("only a single set with plain text can be answered locally", () => {
+  expect(splitSetTerm("pica s:trk")).toEqual({ text: "pica", setCode: "trk" })
+  expect(splitSetTerm("e:TRK pica")).toEqual({ text: "pica", setCode: "trk" })
+  expect(splitSetTerm("s:trk")).toEqual({ text: "", setCode: "trk" })
+  for (const text of ["pica", "s:cmm sol e:lea", 's:"trk" pica', "s: pica", "s:cmm usd<1"]) {
+    expect(splitSetTerm(text)).toEqual({ text })
+  }
+})
+
+test("a names allowlist narrows candidates, including a set-only search", () => {
+  const names = new Set(["Shivan Dragon"])
+  expect(search("dragon", { names })?.found).toEqual(["Shivan Dragon"])
+  expect(search("shivan dragn", { names })?.named).toEqual(["Shivan Dragon"])
+  expect(search("", { names })?.found).toEqual(["Shivan Dragon"])
+  expect(search("x", { names })?.found).toEqual([])
+  expect(search("dragon", { names: new Set(["Dragon's Hoard"]) })?.found).toEqual([
+    "Dragon's Hoard",
+  ])
 })

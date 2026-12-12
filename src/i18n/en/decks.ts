@@ -504,6 +504,9 @@ const decks = {
     showImages: "Show card images",
     // Button that shows search results as a list of names again.
     showList: "Show as list",
+    // Footer note under set-filtered results answered from the on-device printing catalog, shown when that catalog was synced more than two days ago. {{count}} is its age in days.
+    catalogStale:
+      "Card data on this device is {{count}} days old, so newer printings may be missing.",
   },
   cardScan: {
     title: "Scan cards",

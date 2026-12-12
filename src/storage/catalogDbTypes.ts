@@ -61,6 +61,7 @@ export interface CatalogDb {
     namesNormalized: readonly string[],
   ): Map<string, CatalogPrinting[]>
   findPrintingsByCardId(game: string, cardId: string): CatalogPrinting[]
+  findPrintingsBySet(game: string, setCode: string): CatalogPrinting[]
   findPrintingsByCardIdsBatch(
     game: string,
     cardIds: readonly string[],

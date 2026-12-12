@@ -168,6 +168,11 @@ export function catalogPricesAsOf(game: string): number | undefined {
   return Number.isFinite(asOf) && asOf > 0 ? asOf : undefined
 }
 
+export function catalogPrintingsAsOf(game: string): number | undefined {
+  const asOf = Date.parse(catalogDb.getMeta(`printings:${game}:version`) ?? "")
+  return Number.isFinite(asOf) && asOf > 0 ? asOf : undefined
+}
+
 export function catalogVersion(game: string): number {
   return catalogSnapshot(game).version
 }
