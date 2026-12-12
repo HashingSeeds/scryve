@@ -336,8 +336,8 @@ function typoAnchors(word: string) {
   }
   const swapped = `${prefix[1]}${prefix[0]}`
   const rest = word.slice(1, 3)
-  if (swapped !== prefix) anchors.push(swapped)
-  if (rest !== prefix && rest !== swapped) anchors.push(rest)
+  const skipSecond = `${word[0]}${word[2]}`
+  for (const extra of [swapped, rest, skipSecond]) if (!anchors.includes(extra)) anchors.push(extra)
   return { anchors, substring: word.slice(1) }
 }
 

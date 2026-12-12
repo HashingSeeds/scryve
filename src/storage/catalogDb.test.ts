@@ -330,6 +330,7 @@ describe("local catalog SQLite database", () => {
     expect(names("lightnign bolt")).toEqual(["lightning bolt"])
     expect(names("lighni")).toEqual(["lightning bolt"])
     expect(names("xolt")).toEqual(["lightning bolt"])
+    expect(names("blot")).toEqual(["lightning bolt"])
     expect(names("magb")).toEqual(["mage slayer", "magnus the red"])
     expect(names("zzzzqqq")).toEqual([])
   })
