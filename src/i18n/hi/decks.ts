@@ -762,6 +762,7 @@ export default {
     signatureChampion: "{{card}} किसी और चैंपियन का सिग्नेचर कार्ड है। इसे हटाएँ।",
     banned: "{{card}} {{format}} में बैन है। इसे हटाएँ।",
     notLegal: "{{card}} {{format}} में लीगल नहीं है। इसे हटाएँ।",
+    notLegalGroup: "{{cards}}, {{format}} में लीगल नहीं हैं। इन्हें हटाएँ।",
     colorIdentity:
       "{{card}} {{colors}} है, जो आपके कमांडर की कलर आइडेंटिटी ({{identity}}) से बाहर है। इसे हटाएँ।",
     colorless: "कलरलेस",

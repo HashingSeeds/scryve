@@ -1047,6 +1047,8 @@ const decks = {
     // {{format}} is a format name, e.g. "Mana Crypt is banned in Commander. Remove it."
     banned: "{{card}} is banned in {{format}}. Remove it.",
     notLegal: "{{card}} isn't legal in {{format}}. Remove it.",
+    // Several cards share one not-legal reason, shown as one line, e.g. "Tactical Officer, Free Borg Revolutionaries aren't legal in Commander. Remove them." Only shown for two or more cards, so the plural always holds.
+    notLegalGroup: "{{cards}} aren't legal in {{format}}. Remove them.",
     // Magic color identity as color letters (W, U, B, R, G), e.g. "Lightning Bolt is R, outside your commander's WU. Remove it."
     colorIdentity: "{{card}} is {{colors}}, outside your commander's {{identity}}. Remove it.",
     // Stands in for {{identity}} when the commander has no colors.

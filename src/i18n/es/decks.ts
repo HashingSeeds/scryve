@@ -809,6 +809,7 @@ export default {
     signatureChampion: "{{card}} es una carta Signature de otro campeón. Quítala.",
     banned: "{{card}} está prohibida en {{format}}. Quítala.",
     notLegal: "{{card}} no es legal en {{format}}. Quítala.",
+    notLegalGroup: "{{cards}} no están permitidas en {{format}}. Elimínalas.",
     colorIdentity:
       "{{card}}: {{colors}}, fuera de la identidad de color de tu comandante ({{identity}}). Quítala.",
     colorless: "incolora",

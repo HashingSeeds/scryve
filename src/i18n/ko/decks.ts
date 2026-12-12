@@ -732,6 +732,7 @@ export default {
     signatureChampion: "{{card}}은(는) 다른 챔피언의 시그니처 카드입니다. 제거하세요.",
     banned: "{{card}}은(는) {{format}}에서 금지되었습니다. 제거하세요.",
     notLegal: "{{card}}은(는) {{format}}에서 사용할 수 없습니다. 제거하세요.",
+    notLegalGroup: "{{cards}}은(는) {{format}}에서 사용할 수 없습니다. 삭제하세요.",
     colorIdentity:
       "{{card}}의 색은 {{colors}}로, 커맨더의 {{identity}} 색 정체성을 벗어납니다. 제거하세요.",
     colorless: "무색",
