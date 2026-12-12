@@ -566,6 +566,8 @@ export default {
     tradeScanReceive: "लेने वाले कार्ड स्कैन करें",
     ownershipSummary: "{{total}} में से {{owned}} आपके पास हैं",
     ownershipMissing: "{{missing}} कम हैं · {{cost}}",
+    ownershipMissingPartial: "{{missing}} कम · {{store}} पर {{priced}} के लिए {{cost}}",
+    ownershipMissingNoPrice: "{{missing}} कम",
     ownershipComplete: "इस डेक के सभी कार्ड आपके पास हैं",
     ownedBadge: "आपके पास",
     ownedCount_one: "आपके पास {{count}}",

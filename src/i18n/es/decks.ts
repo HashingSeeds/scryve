@@ -592,6 +592,8 @@ export default {
     tradeScanReceive: "Escanear lo que recibes",
     ownershipSummary: "Tienes {{owned}} de {{total}}",
     ownershipMissing: "Faltan: {{missing}} · {{cost}}",
+    ownershipMissingPartial: "Faltan: {{missing}} · {{cost}} por {{priced}} en {{store}}",
+    ownershipMissingNoPrice: "Faltan: {{missing}}",
     ownershipComplete: "Tienes todas las cartas de este mazo",
     ownedBadge: "En colección",
     ownedCount_one: "{{count}} en colección",

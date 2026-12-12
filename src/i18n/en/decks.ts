@@ -729,6 +729,10 @@ const decks = {
     tradeScanReceive: "Scan receive",
     ownershipSummary: "Owned {{owned}} of {{total}}",
     ownershipMissing: "{{missing}} missing · {{cost}}",
+    // Missing line when the preferred store prices only some missing copies, e.g. "99 missing · $116.63 for 97 at Card Kingdom". {{priced}} is the priced copy count, {{store}} the store name.
+    ownershipMissingPartial: "{{missing}} missing · {{cost}} for {{priced}} at {{store}}",
+    // Missing line when no missing copy has a usable price at the preferred store, so no cost is shown.
+    ownershipMissingNoPrice: "{{missing}} missing",
     ownershipComplete: "You own every card in this deck",
     // Short badge on a card row when the player owns the card, or owns every copy the deck needs.
     ownedBadge: "Owned",

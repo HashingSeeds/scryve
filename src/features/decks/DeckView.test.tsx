@@ -635,6 +635,114 @@ it("keeps owned badges and prices on sideboard rows while checkout totals stay s
   expect(view.getByText("Owned 1 of 1")).toBeTruthy()
 })
 
+describe("missing-cost line coverage", () => {
+  const printings = [
+    {
+      game: "mtg",
+      printingId: "sol-cmm",
+      cardId: "ora-sol",
+      name: "Sol Ring",
+      nameNormalized: "sol ring",
+      setCode: "cmm",
+      collectorNumber: "410",
+      finishes: ["nonfoil"],
+    },
+    {
+      game: "mtg",
+      printingId: "bolt-fdn",
+      cardId: "ora-bolt",
+      name: "Lightning Bolt",
+      nameNormalized: "lightning bolt",
+      setCode: "fdn",
+      collectorNumber: "100",
+      finishes: ["nonfoil"],
+    },
+    {
+      game: "mtg",
+      printingId: "rift-cmm",
+      cardId: "ora-rift",
+      name: "Cyclonic Rift",
+      nameNormalized: "cyclonic rift",
+      setCode: "cmm",
+      collectorNumber: "84",
+      finishes: ["nonfoil"],
+    },
+  ]
+  const cards = [
+    { name: "Sol Ring", quantity: 1, oracleId: "ora-sol", scryfallId: "sol-cmm" },
+    { name: "Lightning Bolt", quantity: 1, oracleId: "ora-bolt", scryfallId: "bolt-fdn" },
+    { name: "Cyclonic Rift", quantity: 1, oracleId: "ora-rift", scryfallId: "rift-cmm" },
+  ]
+  const priced = (cents: number, printingId: string) =>
+    ({
+      game: "mtg",
+      printingId,
+      finish: "nonfoil",
+      source: "cardkingdom",
+      currency: "USD",
+      retailCents: cents,
+      updatedAt: "2026-11-28T00:00:00Z",
+    }) as const
+
+  beforeEach(() => {
+    localCardDb.clearAll()
+    catalogDb.clearAll()
+    catalogDb.replacePrintings("mtg", [...printings], "v1")
+  })
+
+  afterEach(() => {
+    localCardDb.clearAll()
+    catalogDb.clearAll()
+  })
+
+  it("names the priced copies when the preferred store cannot cover every missing copy", () => {
+    catalogDb.replacePrices("mtg", [priced(200, "sol-cmm"), priced(300, "bolt-fdn")])
+
+    const view = renderDeckView({ format: "modern", cards, savedCards: cards })
+
+    expect(view.getByText("Owned 0 of 3")).toBeTruthy()
+    expect(view.getByText("3 missing · $5.00 for 2 at Card Kingdom")).toBeTruthy()
+  })
+
+  it("shows no cost when no missing copy has a usable price, including zero-cent rows", () => {
+    catalogDb.replacePrices("mtg", [{ ...priced(0, "sol-cmm") }])
+
+    const view = renderDeckView({ format: "modern", cards, savedCards: cards })
+
+    expect(view.getByText("Owned 0 of 3")).toBeTruthy()
+    expect(view.getByText("3 missing")).toBeTruthy()
+    expect(view.queryByText("$0.00")).toBeNull()
+  })
+
+  it("keeps the complete line when nothing is missing", () => {
+    catalogDb.replacePrices("mtg", [
+      priced(200, "sol-cmm"),
+      priced(300, "bolt-fdn"),
+      priced(400, "rift-cmm"),
+    ])
+    for (const entry of [
+      { cardId: "ora-sol", printingId: "sol-cmm", name: "Sol Ring" },
+      { cardId: "ora-bolt", printingId: "bolt-fdn", name: "Lightning Bolt" },
+      { cardId: "ora-rift", printingId: "rift-cmm", name: "Cyclonic Rift" },
+    ]) {
+      addCollectionCard({
+        game: "mtg",
+        cardId: entry.cardId,
+        printingId: entry.printingId,
+        name: entry.name,
+        setCode: "cmm",
+        collectorNumber: "1",
+        quantity: 1,
+      })
+    }
+
+    const view = renderDeckView({ format: "modern", cards, savedCards: cards })
+
+    expect(view.getByText("Owned 3 of 3")).toBeTruthy()
+    expect(view.getByText("You own every card in this deck")).toBeTruthy()
+  })
+})
+
 describe("per-card prices and owned badges in Build list", () => {
   beforeEach(() => {
     localCardDb.clearAll()

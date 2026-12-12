@@ -564,6 +564,8 @@ export default {
     tradeScanReceive: "受け取るカードをスキャン",
     ownershipSummary: "{{total}}枚中{{owned}}枚所持",
     ownershipMissing: "不足{{missing}} · {{cost}}",
+    ownershipMissingPartial: "{{missing}}枚不足 · {{store}}で{{priced}}枚分{{cost}}",
+    ownershipMissingNoPrice: "{{missing}}枚不足",
     ownershipComplete: "このデッキのカードをすべて持っています",
     ownedBadge: "所持",
     ownedCount_other: "{{count}}枚所持",
