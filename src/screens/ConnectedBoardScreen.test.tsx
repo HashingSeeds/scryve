@@ -2097,8 +2097,9 @@ describe("ConnectedBoardScreen before play", () => {
       }
       screen.rerender(themed(<ConnectedBoardScreen publicId="game-public" />))
       fireEvent.press(screen.getByTestId("seat-panel-close-2"))
-      fireEvent.press(screen.getByTestId("life-seat-1--1"))
-      expect(screen.getByTestId("commander-mark-seat-2-partner-name")).toHaveTextContent("Partner")
+      expect(screen.getByTestId("commander-mark-seat-2-partner")).toHaveAccessibleName(
+        "Assign commander damage from Partner",
+      )
 
       commanders.mockReturnValue([{ name: "Tymna" }, { name: "Kraum" }])
       connectedHarness.runtime = {
@@ -2146,8 +2147,9 @@ describe("ConnectedBoardScreen before play", () => {
     }
     render(themed(<ConnectedBoardScreen publicId="game-public" />))
     expect(screen.queryByTestId("seat-name-seat-1")).toBeNull()
-    fireEvent.press(screen.getByTestId("life-seat-2--1"))
-    expect(screen.getByTestId("commander-mark-seat-1-partner-name")).toHaveTextContent("Partner")
+    expect(screen.getByTestId("commander-mark-seat-1-partner")).toHaveAccessibleName(
+      "Assign commander damage from Partner",
+    )
 
     fireEvent.press(screen.getByTestId("seat-name-seat-2"))
     expect(screen.getByTestId("seat-panel-partners-2")).toBeDisabled()

@@ -12,7 +12,6 @@ import {
   type PlayerMarkShape,
 } from "../appearance"
 import { requireHost, requireMembership, requireSeatOwner, requireUser } from "../auth"
-import { DEFAULT_DECK_GAME } from "../deckGames"
 import { pinnedDeck } from "../deckKeys"
 import { deckHasPartners, deckStartingValue } from "../deckStartingValue"
 import { limitGameRate } from "../gameRateLimits"
@@ -834,13 +833,7 @@ export const setSeatPartners = mutationHandler({
     const { user } = await requireMembership(ctx, game._id)
     await limitGameRate(ctx, "gameWrite", user._id)
     if (game.status !== "active") throw gameWriteError("game_not_active", "Game is not active")
-    if (
-      commanderLethalDamage(
-        game.system ?? game.game ?? DEFAULT_DECK_GAME,
-        game.format ?? game.ruleset,
-      ) === undefined ||
-      isTeamVariant(game.variant)
-    )
+    if (commanderLethalDamage(...gameDeckRules(game)) === undefined || isTeamVariant(game.variant))
       throw new ConvexError({
         code: "partners_not_supported",
         message: "Partners are only available in non-team commander games",
