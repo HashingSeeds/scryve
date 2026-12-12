@@ -65,3 +65,16 @@ it("pins a typed deck name for a manually logged game", async () => {
     deckName: "Rowan: Fire",
   })
 })
+
+it("logs a No system game without attaching a deck from the previous system", async () => {
+  const { view, onSave } = renderForm({ ownerId: "owner", decks: [] })
+  fireEvent.changeText(view.getByTestId("me-deck-name"), "Rowan")
+  fireEvent.press(view.getByTestId("log-system"))
+  fireEvent.press(view.getByTestId("log-system-option-none"))
+  expect(view.queryByTestId("me-deck-name")).toBeNull()
+  fireEvent.press(view.getByTestId("log-save"))
+  await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1))
+  const [game] = onSave.mock.calls[0]
+  expect(game.system).toBeUndefined()
+  expect(game.account?.deckKey).toBeUndefined()
+})

@@ -73,7 +73,7 @@ export function LogGameScreen({ initialDraft, account, onBack, onSave }: LogGame
     ...localDeckChoices(guestDecks),
     ...sharedDeckChoices(sharedDecks),
   ].filter((choice) => choice.system === draft.system && choice.format === draft.format)
-  const showsDecks = account && meSeat !== undefined && attachesDecks(draft.system)
+  const showsDecks = account && meSeat !== undefined && draft.system && attachesDecks(draft.system)
 
   function chooseSystem(id: string | undefined) {
     const system = isPlaySystemId(id) ? id : undefined
