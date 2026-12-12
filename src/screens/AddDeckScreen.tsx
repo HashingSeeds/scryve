@@ -347,6 +347,7 @@ export type AddDeckProps = {
   onPreview: () => void
   onClosePreview: () => void
   access?: CloudAccess
+  checkingDeck?: boolean
   initial?: { name: string; deckKey: string; game?: string; format?: string }
 }
 
@@ -369,6 +370,7 @@ function useAddDeck({
   onClosePreview,
   access,
   initial,
+  checkingDeck,
 }: AddDeckProps) {
   const { themed } = useAppTheme()
   // why: read here, above the flow's nested stack, so back names the screen that opened Add deck (Decks or a lobby).
@@ -376,6 +378,7 @@ function useAddDeck({
   const destination = useSaveDestination(access)
   const saveNewDeck = useSaveNewDeck(destination.access?.ownerId)
   const [saving, setSaving] = useState(false)
+  const saveDisabled = saving || checkingDeck
   const savingNow = useRef(false)
   const [deviceId] = useState(() => new LocalGameRepository().getDeviceId())
   const previewPreconstructed = useAction(api.deckImports.previewPreconstructed)
@@ -526,7 +529,7 @@ function useAddDeck({
   }
 
   async function saveGuest(payload: GuestDeckPayload) {
-    if (savingNow.current) return
+    if (checkingDeck || savingNow.current) return
     savingNow.current = true
     setSaving(true)
     try {
@@ -1086,7 +1089,7 @@ function useAddDeck({
           saveTx={saveTx("decks:addDeck.saveDeckOnDevice")}
           saving={saving}
           saveDisabled={
-            saving ||
+            saveDisabled ||
             !importDraft ||
             (buildingPasted && (resolvingPasted || !pastedDraftCurrent)) ||
             importDraft.problems.length > 0 ||
@@ -1416,7 +1419,7 @@ function useAddDeck({
             <Button
               tx="decks:addDeck.createDeck"
               preset="primary"
-              disabled={saving || !name.trim()}
+              disabled={saveDisabled || !name.trim()}
               onPress={createBlank}
             />
           </View>

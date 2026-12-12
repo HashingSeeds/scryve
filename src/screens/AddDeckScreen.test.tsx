@@ -142,7 +142,7 @@ const mockSaveDeck = jest.mocked(saveGuestDeck)
 
 const mockShowPreview = jest.fn()
 
-function AddDeckInPlace(props: Pick<AddDeckProps, "onBack" | "onCreated" | "access" | "initial">) {
+function AddDeckInPlace(props: Omit<AddDeckProps, "onPreview" | "onClosePreview">) {
   const leaveRef = useRef<() => void>(undefined)
   return (
     <AddDeckProvider
@@ -1499,17 +1499,27 @@ describe("AddDeckScreen", () => {
       format: "commander",
       deckKey: "placeholder-abc",
     }
-    const view = render(
+    const form = (checkingDeck: boolean) => (
       <ThemeProvider initialContext="light">
-        <AddDeckInPlace onBack={jest.fn()} onCreated={onCreated} initial={initial} />
-      </ThemeProvider>,
+        <AddDeckInPlace
+          onBack={jest.fn()}
+          onCreated={onCreated}
+          initial={initial}
+          checkingDeck={checkingDeck}
+        />
+      </ThemeProvider>
     )
+    const view = render(form(false))
     expect(view.getByTestId("game-picker-options")).toBeDisabled()
+    fireEvent.changeText(view.getByDisplayValue(initial.name), "Edited Rowan")
+    view.rerender(form(true))
+    expect(view.getByText("Create deck")).toBeDisabled()
+    view.rerender(form(false))
     fireEvent.press(view.getByText("Create deck"))
     await waitFor(() => expect(onCreated).toHaveBeenCalled())
     expect(loadGuestDecks()[0]).toMatchObject({
       deckKey: initial.deckKey,
-      deck: { name: initial.name, format: initial.format, game: initial.game },
+      deck: { name: "Edited Rowan", format: initial.format, game: initial.game },
     })
   })
 

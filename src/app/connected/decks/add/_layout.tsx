@@ -1,5 +1,4 @@
 import { useMemo } from "react"
-import { ActivityIndicator } from "react-native"
 import { Redirect, router, Stack, useLocalSearchParams } from "expo-router"
 
 import { CloudScreen, type CloudAccess } from "@/features/auth/CloudScreen"
@@ -49,13 +48,12 @@ function AddDeckStack({ access }: { access: CloudAccess }) {
         }}
       />
     )
-  if (checkAccount && online && (access.loading || (access.ready && sync.loading)))
-    return <ActivityIndicator />
   return (
     <AddDeckProvider
       key={initial?.deckKey}
       access={access}
       initial={initial}
+      checkingDeck={checkAccount && online && (access.loading || (access.ready && sync.loading))}
       onBack={leaveAdd}
       onCreated={(deckId) => {
         captureAnalytics("deck_used", { feature: "saved" })
