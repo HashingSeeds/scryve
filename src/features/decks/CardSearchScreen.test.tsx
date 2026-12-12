@@ -1046,10 +1046,46 @@ describe("with the device's card name list", () => {
     view.unmount()
     const query = "lightnig bolt"
     expect(jest.mocked(captureAnalytics).mock.calls).toEqual([
-      ["card_search", { system: "mtg", result_count: 2, query }],
-      ["card_picked", { system: "mtg", rank: 2, pick_count: 1, card: "Lightning Axe", query }],
-      ["card_picked", { system: "mtg", rank: 1, pick_count: 2, card: "Lightning Bolt", query }],
-      ["card_picked", { system: "mtg", rank: 1, pick_count: 3, card: "Lightning Bolt", query }],
+      [
+        "card_search",
+        { system: "mtg", result_count: 2, query, mid_game: false, search_surface: "cards" },
+      ],
+      [
+        "card_picked",
+        {
+          system: "mtg",
+          rank: 2,
+          pick_count: 1,
+          card: "Lightning Axe",
+          query,
+          mid_game: false,
+          search_surface: "cards",
+        },
+      ],
+      [
+        "card_picked",
+        {
+          system: "mtg",
+          rank: 1,
+          pick_count: 2,
+          card: "Lightning Bolt",
+          query,
+          mid_game: false,
+          search_surface: "cards",
+        },
+      ],
+      [
+        "card_picked",
+        {
+          system: "mtg",
+          rank: 1,
+          pick_count: 3,
+          card: "Lightning Bolt",
+          query,
+          mid_game: false,
+          search_surface: "cards",
+        },
+      ],
     ])
   })
 
@@ -1072,8 +1108,22 @@ describe("with the device's card name list", () => {
     fireEvent.press(view.getByLabelText("Add Lightning Axe to deck"))
     view.unmount()
     expect(jest.mocked(captureAnalytics).mock.calls).toEqual([
-      ["card_search", { system: "mtg", result_count: 2, query: "" }],
-      ["card_picked", { system: "mtg", rank: 1, pick_count: 1, card: "Lightning Axe", query: "" }],
+      [
+        "card_search",
+        { system: "mtg", result_count: 2, query: "", mid_game: false, search_surface: "cards" },
+      ],
+      [
+        "card_picked",
+        {
+          system: "mtg",
+          rank: 1,
+          pick_count: 1,
+          card: "Lightning Axe",
+          query: "",
+          mid_game: false,
+          search_surface: "cards",
+        },
+      ],
     ])
   })
 
@@ -1086,10 +1136,21 @@ describe("with the device's card name list", () => {
     fireEvent.press(view.getByLabelText("Add Lightning Bolt to deck"))
     view.unmount()
     const query = "lightnig bolt"
-    const searched = ["card_search", { system: "mtg", result_count: 3, query }]
+    const searched = [
+      "card_search",
+      { system: "mtg", result_count: 3, query, mid_game: false, search_surface: "cards" },
+    ]
     const picked = [
       "card_picked",
-      { system: "mtg", rank: 1, pick_count: 1, card: "Lightning Bolt", query },
+      {
+        system: "mtg",
+        rank: 1,
+        pick_count: 1,
+        card: "Lightning Bolt",
+        query,
+        mid_game: false,
+        search_surface: "cards",
+      },
     ]
     expect(jest.mocked(captureAnalytics).mock.calls).toEqual([searched, picked, searched, picked])
   })
@@ -1103,8 +1164,22 @@ describe("with the device's card name list", () => {
     view.unmount()
     const query = "lightnig bolt"
     expect(jest.mocked(captureAnalytics).mock.calls).toEqual([
-      ["card_search", { system: "mtg", result_count: 3, query }],
-      ["card_picked", { system: "mtg", rank: 1, pick_count: 1, card: "Lightning Bolt", query }],
+      [
+        "card_search",
+        { system: "mtg", result_count: 3, query, mid_game: false, search_surface: "cards" },
+      ],
+      [
+        "card_picked",
+        {
+          system: "mtg",
+          rank: 1,
+          pick_count: 1,
+          card: "Lightning Bolt",
+          query,
+          mid_game: false,
+          search_surface: "cards",
+        },
+      ],
     ])
   })
 

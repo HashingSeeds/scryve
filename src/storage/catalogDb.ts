@@ -203,6 +203,162 @@ function hydratePrice(row: RawPriceRow): CatalogPrice {
   }
 }
 
+const LOCAL_CARD_PREFIX_END = "\uffff"
+const TYPO_FALLBACK_MIN_LENGTH = 4
+const TYPO_CANDIDATE_LIMIT = 500
+
+interface LocalCardSearchRow {
+  card_id: string
+  name_key: string
+  rank: number | null
+  json: string
+}
+
+function searchWords(nameKey: string) {
+  return nameKey.split(" ").filter((word) => word.length > 0)
+}
+
+function prefixEnd(key: string) {
+  // why: name keys are ASCII, so U+FFFF sorts after every name that starts with the key.
+  return `${key}${LOCAL_CARD_PREFIX_END}`
+}
+
+function wordStartSql(count: number) {
+  return Array.from(
+    { length: count },
+    () => "((name_key >= ? AND name_key < ?) OR instr(' ' || name_key, ?) > 0)",
+  )
+}
+
+function wordStartParams(word: string) {
+  return [word, prefixEnd(word), ` ${word}`]
+}
+
+function damerauAtMostOne(a: string, b: string): 0 | 1 | null {
+  if (a === b) return 0
+  const aLen = a.length
+  const bLen = b.length
+  if (Math.abs(aLen - bLen) > 1) return null
+  if (aLen === bLen) {
+    for (let i = 0; i < aLen; i++) {
+      if (a[i] === b[i]) continue
+      if (
+        i + 1 < aLen &&
+        a[i] === b[i + 1] &&
+        a[i + 1] === b[i] &&
+        a.slice(i + 2) === b.slice(i + 2)
+      )
+        return 1
+      return a.slice(i + 1) === b.slice(i + 1) ? 1 : null
+    }
+    return 0
+  }
+  const [shorter, longer] = aLen < bLen ? [a, b] : [b, a]
+  let skipped = false
+  let j = 0
+  for (let i = 0; i < shorter.length; i++) {
+    if (shorter[i] === longer[j]) {
+      j += 1
+      continue
+    }
+    if (skipped) return null
+    skipped = true
+    j += 1
+    if (shorter[i] !== longer[j]) return null
+    j += 1
+  }
+  return 1
+}
+
+function bestWordEdit(queryWord: string, cardWords: readonly string[]): 0 | 1 | null {
+  let foundOne: 1 | null = null
+  const allowFuzzy = queryWord.length >= TYPO_FALLBACK_MIN_LENGTH
+  for (const cardWord of cardWords) {
+    if (cardWord.startsWith(queryWord)) return 0
+    if (!allowFuzzy) continue
+    const full = damerauAtMostOne(queryWord, cardWord)
+    if (full === 0) return 0
+    if (full === 1) foundOne = 1
+    else if (cardWord.length > queryWord.length) {
+      const sameLen = damerauAtMostOne(queryWord, cardWord.slice(0, queryWord.length))
+      if (sameLen === 0) return 0
+      if (sameLen === 1) foundOne = 1
+      else if (
+        queryWord.length >= 5 &&
+        cardWord[0] === queryWord[0] &&
+        damerauAtMostOne(queryWord, cardWord.slice(0, queryWord.length + 1)) === 1
+      )
+        foundOne = 1
+    }
+  }
+  return foundOne
+}
+
+function typoQuality(query: string, queryWords: readonly string[], nameKey: string): number | null {
+  const whole = damerauAtMostOne(query, nameKey)
+  if (whole !== null) return whole
+  const cardWords = searchWords(nameKey)
+  let edits = 0
+  for (const word of queryWords) {
+    const distance = bestWordEdit(word, cardWords)
+    if (distance === null) return null
+    edits += distance
+  }
+  return 10 + edits
+}
+
+function compareSearchRank(
+  a: { rank: number | null; name_key: string },
+  b: { rank: number | null; name_key: string },
+) {
+  const aNull = a.rank == null ? 1 : 0
+  const bNull = b.rank == null ? 1 : 0
+  if (aNull !== bNull) return aNull - bNull
+  if (a.rank != null && b.rank != null && a.rank !== b.rank) return a.rank - b.rank
+  if (a.name_key < b.name_key) return -1
+  if (a.name_key > b.name_key) return 1
+  return 0
+}
+
+function typoAnchors(word: string) {
+  if (word.length < 2) return undefined
+  if (word.length < TYPO_FALLBACK_MIN_LENGTH) return { anchors: [word], substring: undefined }
+  // why: a 2-char substring matches 10k+ Magic cards and overflows the 500-row candidate cap before unranked staples appear; disjoint 3-char / word-start anchors keep candidates tiny for every 1-edit typo.
+  if (word.length >= 7) return { anchors: [word.slice(0, 3)], substring: word.slice(-3) }
+  const prefix = word.slice(0, 2)
+  const anchors = [prefix]
+  if (word.length >= 5) {
+    if (word.length === 5) {
+      const skipSecond = `${word[0]}${word[2]}`
+      if (skipSecond !== prefix) anchors.push(skipSecond)
+    }
+    return { anchors, substring: word.slice(-3) }
+  }
+  const swapped = `${prefix[1]}${prefix[0]}`
+  const rest = word.slice(1, 3)
+  const skipSecond = `${word[0]}${word[2]}`
+  for (const extra of [swapped, rest, skipSecond]) if (!anchors.includes(extra)) anchors.push(extra)
+  return { anchors, substring: word.slice(1) }
+}
+
+function typoCandidateClause(words: readonly string[]) {
+  const groups: string[] = []
+  const params: string[] = []
+  for (const word of words) {
+    const spec = typoAnchors(word)
+    if (!spec) continue
+    const parts = wordStartSql(spec.anchors.length)
+    params.push(...spec.anchors.flatMap(wordStartParams))
+    if (spec.substring) {
+      parts.push("instr(name_key, ?) > 0")
+      params.push(spec.substring)
+    }
+    groups.push(`(${parts.join(" OR ")})`)
+  }
+  if (groups.length === 0) return undefined
+  return { sql: groups.join(" AND "), params }
+}
+
 export function resetCatalogDbConnection() {
   if (cachedDb) {
     try {
@@ -588,30 +744,62 @@ const nativeCatalogDb: CatalogDb = {
   },
 
   searchLocalCards(game, nameKey, limit) {
-    // why: name keys are ASCII, so U+FFFF sorts after every name that starts with the key.
-    const end = `${nameKey}\uffff`
-    return openCatalogNativeDb()
-      .getAllSync<{ json: string }>(
-        `SELECT json FROM local_cards
-          WHERE game = ? AND ((name_key >= ? AND name_key < ?) OR instr(' ' || name_key, ?) > 0)
-          ORDER BY name_key = ? DESC, instr(' ' || name_key || ' ', ?) > 0 DESC,
-            (instr(' ' || name_key || ' ', ?) = 0 AND name_key >= ? AND name_key < ?) DESC,
-            rank IS NULL, rank, name_key
-          LIMIT ?`,
-        [
-          game,
-          nameKey,
-          end,
-          ` ${nameKey}`,
-          nameKey,
-          ` ${nameKey} `,
-          ` ${nameKey} `,
-          nameKey,
-          end,
-          limit,
-        ],
-      )
-      .map((row): LocalCard => JSON.parse(row.json))
+    const words = searchWords(nameKey)
+    if (words.length === 0 || limit <= 0) return []
+    const db = openCatalogNativeDb()
+    const phraseEnd = prefixEnd(nameKey)
+    const wholeWordClause = "(instr(' ' || name_key || ' ', ?) > 0)"
+    let wholeWordSql = wholeWordClause
+    for (let i = 1; i < words.length; i++) wholeWordSql += ` + ${wholeWordClause}`
+    const primary = db.getAllSync<LocalCardSearchRow>(
+      `SELECT card_id, name_key, rank, json FROM local_cards
+        WHERE game = ? AND ${wordStartSql(words.length).join(" AND ")}
+        ORDER BY name_key = ? DESC, instr(' ' || name_key || ' ', ?) > 0 DESC,
+          (instr(' ' || name_key || ' ', ?) = 0 AND name_key >= ? AND name_key < ?) DESC,
+          instr(' ' || name_key, ?) > 0 DESC, (${wholeWordSql}) DESC,
+          rank IS NULL, rank, (name_key >= ? AND name_key < ?) DESC, name_key
+        LIMIT ?`,
+      [
+        game,
+        ...words.flatMap(wordStartParams),
+        nameKey,
+        ` ${nameKey} `,
+        ` ${nameKey} `,
+        nameKey,
+        phraseEnd,
+        ` ${nameKey}`,
+        ...words.map((word) => ` ${word} `),
+        nameKey,
+        phraseEnd,
+        limit,
+      ],
+    )
+    const cards = primary.map((row): LocalCard => JSON.parse(row.json))
+    if (cards.length >= limit || nameKey.length < TYPO_FALLBACK_MIN_LENGTH) return cards
+    const clause = typoCandidateClause(words)
+    if (!clause) return cards
+    const seen = new Set(primary.map((row) => row.card_id))
+    const excludeIds = [...seen]
+    const exclude =
+      excludeIds.length > 0 ? `AND card_id NOT IN (${excludeIds.map(() => "?").join(",")})` : ""
+    const candidates = db.getAllSync<LocalCardSearchRow>(
+      `SELECT card_id, name_key, rank, json FROM local_cards
+        WHERE game = ? AND ${clause.sql} ${exclude}
+        ORDER BY rank IS NULL, rank
+        LIMIT ?`,
+      [game, ...clause.params, ...seen, TYPO_CANDIDATE_LIMIT],
+    )
+    const scored: { row: LocalCardSearchRow; quality: number }[] = []
+    for (const row of candidates) {
+      const quality = typoQuality(nameKey, words, row.name_key)
+      if (quality !== null) scored.push({ row, quality })
+    }
+    scored.sort((a, b) => a.quality - b.quality || compareSearchRank(a.row, b.row))
+    for (const hit of scored) {
+      if (cards.length >= limit) break
+      cards.push(JSON.parse(hit.row.json))
+    }
+    return cards
   },
 
   clearAll() {

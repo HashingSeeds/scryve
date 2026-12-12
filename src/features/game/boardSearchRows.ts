@@ -1,4 +1,5 @@
 import type { IconTypes } from "@/components/Icon"
+import type { ExcerptSegment } from "@/features/rules/comprehensiveRules"
 import type { SettingsItem, SettingsItemId } from "@/features/settings/settingsItems"
 import { translate } from "@/i18n/translate"
 
@@ -26,16 +27,17 @@ export interface BoardSearchRow {
   tag?: BoardSearchTag
   icon?: IconTypes
   detail?: string
+  detailSegments?: readonly ExcerptSegment[]
   /** why: a setting's row shows what it is set to now. */
   value?: string
   /** why: a "nothing found" row only explains, so it can have nowhere to go. */
   target?: BoardSearchTarget
 }
 
-export type BoardSearchHit = Omit<BoardSearchRow, "tag">
+export type BoardSearchHit = Omit<BoardSearchRow, "tag"> & { exact?: boolean }
 
 const MAX_ROWS = 5
-// why: in All one source could fill every row, so each gets two and the rest can still show.
+// why: in All one source could fill every row, so each gets two first; leftover slots fill from sources that still have hits.
 const PER_SOURCE_IN_ALL = 2
 
 const SCREEN_ICONS = {
@@ -53,6 +55,44 @@ const findsScreen = (screen: BoardScreen, label: string, needle: string) =>
   label.toLowerCase().startsWith(needle) ||
   ((screen === "join" || screen === "host") &&
     ` ${translate(`board:search.words.${screen}`).toLowerCase()}`.includes(` ${needle}`))
+
+const nothingRow = (tab: BoardSearchTab, query: string): BoardSearchRow =>
+  tab === "rules"
+    ? {
+        key: "nothing",
+        title: translate("board:search.nothing", { query }),
+        detail: translate("board:search.openRules"),
+        target: { kind: "rule" },
+      }
+    : { key: "nothing", title: translate("board:search.nothing", { query }) }
+
+function rulesLeadAll(
+  query: string,
+  cards: readonly BoardSearchHit[],
+  rules: readonly BoardSearchHit[],
+) {
+  if (cards.length === 0) return true
+  if (cards[0]?.exact) return false
+  return Boolean(rules[0]?.exact) || query.split(/\s+/).filter(Boolean).length >= 3
+}
+
+function fillAll(
+  fill: readonly (readonly BoardSearchRow[])[],
+  reserved: readonly BoardSearchRow[] = [],
+) {
+  const sources = [...fill, reserved]
+  const rows: BoardSearchRow[] = []
+  const taken = sources.map((source) => {
+    const slice = source.slice(0, PER_SOURCE_IN_ALL)
+    rows.push(...slice)
+    return slice.length
+  })
+  for (let i = 0; i < fill.length && rows.length < MAX_ROWS; i++) {
+    const extra = fill[i].slice(taken[i], taken[i] + (MAX_ROWS - rows.length))
+    rows.push(...extra)
+  }
+  return rows
+}
 
 /** why: the search's sources run as hooks, so they arrive already searched; this decides which show, in what order, and how many. */
 export function boardSearchRows({
@@ -79,8 +119,7 @@ export function boardSearchRows({
   const text = query.trim()
   const needle = text.toLowerCase()
   const want = (source: BoardSearchTab) => tab === "all" || tab === source
-  const take = <T>(items: readonly T[]) =>
-    items.slice(0, tab === "all" ? PER_SOURCE_IN_ALL : MAX_ROWS)
+  const take = <T>(items: readonly T[]) => items.slice(0, MAX_ROWS)
   const screen = (only: BoardScreen) =>
     screens
       .filter((each) => each.screen === only)
@@ -140,48 +179,42 @@ export function boardSearchRows({
     }
   }
 
-  const rows: BoardSearchRow[] = []
-  if (want("cards")) rows.push(...take(cards).map((hit) => ({ ...hit, tag: "card" as const })))
-  if (want("rules")) rows.push(...take(rules).map((hit) => ({ ...hit, tag: "rule" as const })))
-  if (tab === "all")
-    rows.push(
-      ...take(decks.filter((name) => name.toLowerCase().includes(needle))).map(
-        (name): BoardSearchRow => ({
-          key: `deck:${name}`,
-          tag: "deck",
-          title: name,
-          target: { kind: "deck" },
-        }),
-      ),
-    )
-  if (want("settings"))
-    rows.push(
-      ...take(settings.filter((item) => item.title.toLowerCase().includes(needle))).map((item) =>
-        setting(item, tab === "all" ? "setting" : undefined),
-      ),
-    )
-  if (tab === "all")
-    rows.push(
-      ...screens
-        .filter(({ screen, label }) => findsScreen(screen, label, needle))
-        .map(({ screen, label }): BoardSearchRow => ({
-          key: `screen:${screen}`,
-          tag: "goTo",
-          title: label,
-          target: { kind: "screen", screen },
-        })),
-    )
-  // why: in Rules it opens Rules, where a first download that failed here can retry.
-  if (!rows.length)
-    rows.push(
-      tab === "rules"
-        ? {
-            key: "nothing",
-            title: translate("board:search.nothing", { query: text }),
-            detail: translate("board:search.openRules"),
-            target: { kind: "rule" },
-          }
-        : { key: "nothing", title: translate("board:search.nothing", { query: text }) },
-    )
-  return rows
+  if (tab !== "all") {
+    const rows: BoardSearchRow[] = []
+    if (want("cards")) rows.push(...take(cards).map((hit) => ({ ...hit, tag: "card" as const })))
+    if (want("rules")) rows.push(...take(rules).map((hit) => ({ ...hit, tag: "rule" as const })))
+    if (want("settings"))
+      rows.push(
+        ...take(settings.filter((item) => item.title.toLowerCase().includes(needle))).map((item) =>
+          setting(item),
+        ),
+      )
+    return rows.length ? rows : [nothingRow(tab, text)]
+  }
+
+  const cardRows = cards.map((hit) => ({ ...hit, tag: "card" as const }))
+  const ruleRows = rules.map((hit) => ({ ...hit, tag: "rule" as const }))
+  const deckRows = decks
+    .filter((name) => name.toLowerCase().includes(needle))
+    .map((name): BoardSearchRow => ({
+      key: `deck:${name}`,
+      tag: "deck",
+      title: name,
+      target: { kind: "deck" },
+    }))
+  const settingRows = settings
+    .filter((item) => item.title.toLowerCase().includes(needle))
+    .map((item) => setting(item, "setting"))
+  const screenRows = screens
+    .filter(({ screen, label }) => findsScreen(screen, label, needle))
+    .map(({ screen, label }): BoardSearchRow => ({
+      key: `screen:${screen}`,
+      tag: "goTo",
+      title: label,
+      target: { kind: "screen", screen },
+    }))
+  const primary = rulesLeadAll(needle, cards, rules) ? ruleRows : cardRows
+  const secondary = primary === ruleRows ? cardRows : ruleRows
+  const rows = fillAll([primary, secondary, deckRows, settingRows], screenRows)
+  return rows.length ? rows : [nothingRow(tab, text)]
 }

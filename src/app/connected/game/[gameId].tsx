@@ -45,7 +45,9 @@ export default function ConnectedGameRoute() {
         onLeave={() => router.dismissTo({ pathname: "/", params: { destination: "play" } })}
         onBack={() => router.replace("/game/new?mode=connected")}
         onHistory={() => router.push({ pathname: "/history", params: { source: "connected" } })}
-        onRules={(system, rule) => router.push(rulesHref(system, rule))}
+        onRules={(system, rule, midGame) =>
+          router.push(rulesHref(system, rule, undefined, midGame))
+        }
         onDecks={() => router.push("/connected/decks")}
         onSettings={(item) => router.push(settingsHref(item))}
         onSupport={() => router.push("/support")}

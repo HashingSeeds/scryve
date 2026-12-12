@@ -59,7 +59,7 @@ export default function LanGameRoute() {
       onGameAbandoned={leaveGame}
       onLeave={leaveGame}
       onBack={backToLobby}
-      onRules={(system, rule) => router.push(rulesHref(system, rule))}
+      onRules={(system, rule, midGame) => router.push(rulesHref(system, rule, undefined, midGame))}
       onSettings={(item) => router.push(settingsHref(item))}
       onSupport={() => router.push("/support")}
     />

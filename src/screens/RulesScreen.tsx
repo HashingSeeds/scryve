@@ -90,6 +90,8 @@ export interface RulesScreenProps {
   onOverscrollDismiss?: () => void
   onOpenRule: (id: string) => void
   onCards?: () => void
+  /** why: true only when rules open from a game that's being played, so searches tell board lookups from deck building. */
+  midGame?: boolean
 }
 
 function readerRows(rules: ComprehensiveRules, ruleId: string): Row[] {
@@ -178,6 +180,7 @@ export function RulesScreen({
   onOverscrollDismiss,
   onOpenRule,
   onCards,
+  midGame = false,
 }: RulesScreenProps) {
   const { theme, themed } = useAppTheme()
   const insets = useSafeAreaInsets()
@@ -271,12 +274,13 @@ export function RulesScreen({
           ? ["card"]
           : [],
   )
-  const searchOpened = useRulesSearchAnalytics(
+  const searchAnalytics = useRulesSearchAnalytics(
     system,
     searching && rules ? { query, results: searchResults } : undefined,
+    { midGame, searchSurface: "rules" },
   )
   const openResult = (id: string, index: number) => {
-    if (searching) searchOpened(index + 1, id)
+    if (searching) searchAnalytics.openRule(index + 1, id)
     onOpenRule(id)
   }
 
@@ -388,7 +392,8 @@ export function RulesScreen({
             accessibilityRole="button"
             accessibilityLabel={joinParts([item.card.name, item.card.typeLine])}
             onPress={() => {
-              searchOpened(index + 1, "card")
+              // why: a card row is a pick, not a rule open, so it flushes the rules search and reports to the card funnel instead of rules_opened.
+              if (searching) searchAnalytics.pickCard(index + 1, item.card.name)
               Keyboard.dismiss()
               setCard(item.card)
             }}

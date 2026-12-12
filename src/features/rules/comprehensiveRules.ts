@@ -84,6 +84,8 @@ const INHERITED_WEIGHT = 0.5
 const TERM_WEIGHT = 0.4
 // why: a player who has typed a whole word means that word, so longer words it only starts ("block" in "blockers") still match while typing but rank below it.
 const COMPLETION_WEIGHT = 0.3
+// why: naming a glossary term, even with the last word still short, is the term itself, so it stays above ordinary rule text the way a finished name does.
+const NAMED_PREFIX = 40
 const RULE_NUMBER = /^\d+(\.\d*)*[a-z]*$/
 const RULE_NUMBER_PREFIX = /^(?:rules?\s+|§\s*|#\s*)/
 
@@ -297,7 +299,13 @@ function queryWords(query: string) {
   const kept = typed.filter((word) => !STOPWORDS.has(word))
   const chosen = kept.length > 0 ? kept : typed
   const partial = /[a-z0-9]$/i.test(query) ? chosen.at(-1) : undefined
-  return { chosen, stems: [...new Set(chosen.map(stem))], partial }
+  const at = partial === undefined ? -1 : typed.lastIndexOf(partial)
+  return {
+    chosen,
+    stems: [...new Set(chosen.map(stem))],
+    partial,
+    lead: at > 0 ? typed[at - 1] : undefined,
+  }
 }
 
 type Prefix = { partial: string; completions: ReadonlySet<string> }
@@ -315,6 +323,135 @@ function completionsOf(spellings: Map<string, string>, partial: string | undefin
   const completions = new Set<string>()
   for (const [spelling, word] of spellings) if (spelling.startsWith(partial)) completions.add(word)
   return { partial, completions }
+}
+
+function nearlyTyped(partial: string, stem: string, spellings: Map<string, string>) {
+  let shortest = Infinity
+  for (const [spelling, word] of spellings)
+    if (word === stem && spelling.startsWith(partial) && spelling.length < shortest)
+      shortest = spelling.length
+  // why: "multicolor" is multicolored without its suffix, while "str" is not strings. A stem the player has reached counts; a prefix the stemmer happened to collapse does not.
+  return shortest !== Infinity && partial.length + 3 >= shortest
+}
+
+function shareCount(lists: number[][]) {
+  if (lists.some((list) => list.length === 0)) return 0
+  let current = lists[0]
+  for (const next of lists.slice(1)) {
+    const shared: number[] = []
+    let a = 0
+    let b = 0
+    while (a < current.length && b < next.length) {
+      if (current[a] === next[b]) {
+        shared.push(current[a])
+        a++
+        b++
+      } else if (current[a] < next[b]) a++
+      else b++
+    }
+    current = shared
+    if (current.length === 0) return 0
+  }
+  return current.length
+}
+
+function textFollows(text: string, lead: string, partial: string) {
+  const tokens = words(text)
+  for (let i = 0; i < tokens.length - 1; i++) {
+    if (tokens[i] !== lead) continue
+    const end = Math.min(tokens.length, i + 4)
+    for (let j = i + 1; j < end; j++) {
+      if (tokens[j].startsWith(partial)) return true
+      if (!STOPWORDS.has(tokens[j])) break
+    }
+  }
+  return false
+}
+
+function phraseFollows(
+  index: SearchIndex,
+  source: ComprehensiveRules,
+  word: string,
+  lead: string,
+  partial: string,
+) {
+  const list = index.postings.get(word)
+  if (!list) return false
+  for (const at of list.rules) {
+    const rule = index.rules[at]
+    if (textFollows(rule.text, lead, partial)) return true
+    const said = source.phrasings?.[rule.id]
+    if (said) for (const phrase of said) if (textFollows(phrase, lead, partial)) return true
+  }
+  return false
+}
+
+// why: the letters of an unfinished word are not a rare term. A completion the rest of the query points at counts as that word; any other completion counts only in proportion to how common it is.
+function prefixWeights(
+  index: SearchIndex,
+  source: ComprehensiveRules,
+  partial: string,
+  completions: ReadonlySet<string>,
+  otherStems: readonly string[],
+  lead: string | undefined,
+) {
+  const df = new Map<string, number>()
+  let maxDf = 0
+  for (const word of completions) {
+    const count = index.postings.get(word)?.rules.length ?? 0
+    df.set(word, count)
+    if (count > maxDf) maxDf = count
+  }
+  const stopLead = lead !== undefined && STOPWORDS.has(lead)
+  const phrase = new Set<string>()
+  if (stopLead && completions.size <= 40)
+    for (const word of completions)
+      if (phraseFollows(index, source, word, lead, partial)) phrase.add(word)
+  const others = otherStems.map((word) => index.postings.get(word)?.rules ?? [])
+  const share = new Map<string, number>()
+  let maxShare = 0
+  if (
+    !stopLead &&
+    otherStems.length > 0 &&
+    completions.size <= 80 &&
+    others.every((list) => list.length > 0)
+  )
+    for (const word of completions) {
+      const count = shareCount([index.postings.get(word)?.rules ?? [], ...others])
+      share.set(word, count)
+      if (count > maxShare) maxShare = count
+    }
+  const weights = new Map<string, number>()
+  for (const [word, count] of df) {
+    let weight = maxDf > 0 ? COMPLETION_WEIGHT * (count / maxDf) : COMPLETION_WEIGHT
+    if (!stopLead && maxShare > 0) weight = Math.max(weight, (share.get(word) ?? 0) / maxShare)
+    if (word === stem(partial) && nearlyTyped(partial, word, index.spellings))
+      weight = Math.max(weight, 1)
+    if (phrase.has(word)) weight = Math.max(weight, 1)
+    weights.set(word, weight)
+  }
+  const intended = new Set<string>()
+  for (const [word, weight] of weights) if (weight >= 1) intended.add(word)
+  if (intended.size === 0 && maxDf > 0)
+    for (const [word, count] of df) if (count === maxDf) intended.add(word)
+  return { weights, intended }
+}
+
+function termCovered(
+  termWords: readonly string[],
+  asked: ReadonlySet<string>,
+  intended: ReadonlySet<string> | undefined,
+) {
+  let prefixed = false
+  for (const word of termWords) {
+    if (asked.has(word)) continue
+    if (!prefixed && intended?.has(word)) {
+      prefixed = true
+      continue
+    }
+    return false
+  }
+  return termWords.length > 0
 }
 
 function oneEditApart(a: string, b: string) {
@@ -350,15 +487,31 @@ export function searchRules(rules: ComprehensiveRules, query: string, limit = 50
     }
     return matching.slice(0, limit).map((rule): RuleSearchResult => ({ kind: "rule", rule }))
   }
-  const { chosen, stems, partial } = queryWords(needle)
+  const { chosen, stems, partial, lead } = queryWords(needle)
   if (stems.length === 0) return []
   const lastStem = partial === undefined ? undefined : stem(partial)
   const index = searchIndex(rules)
   const completions = completionsOf(index.spellings, partial)
+  const unfinished =
+    partial !== undefined &&
+    !index.spellings.has(partial) &&
+    (completions?.completions.size ?? 0) > 0
+  const prefixes = unfinished
+    ? prefixWeights(
+        index,
+        rules,
+        partial,
+        completions?.completions ?? new Set(),
+        stems.filter((word) => word !== lastStem),
+        lead,
+      )
+    : undefined
   const ranked: { result: RuleSearchResult; score: number; opens?: string }[] = []
   terms: for (const term of index.defined) {
     let score = 0
     let named = term.words.length === stems.length
+    let nameMatch = Boolean(prefixes) && named
+    let prefixDf = 0
     for (const wanted of stems) {
       const word =
         term.words.find((candidate) => candidate === wanted) ??
@@ -366,13 +519,25 @@ export function searchRules(rules: ComprehensiveRules, query: string, limit = 50
           ? term.words.find((candidate) => matchesWord(candidate, wanted, completions))
           : undefined)
       if (word === undefined) continue terms
-      named &&= word === wanted
+      const spelled = word === wanted
+      const meant = Boolean(prefixes?.intended.has(word))
+      named &&= spelled && !prefixes
+      nameMatch &&= spelled
+        ? !prefixes || wanted !== lastStem || meant
+        : wanted === lastStem && meant
+      if (!spelled) prefixDf = index.postings.get(word)?.rules.length ?? 0
+      const affinity = !prefixes || wanted !== lastStem ? 1 : (prefixes.weights.get(word) ?? 0)
       score +=
-        (idf(index, index.postings.get(word)) * Math.min(wanted.length, word.length)) / word.length
+        (idf(index, index.postings.get(word)) * affinity * Math.min(wanted.length, word.length)) /
+        word.length
     }
     ranked.push({
       result: { kind: "term", entry: term.entry },
-      score: named ? Infinity : (score * stems.length) / term.words.length,
+      score: named
+        ? Infinity
+        : nameMatch
+          ? NAMED_PREFIX + prefixDf
+          : (score * stems.length) / term.words.length,
       opens: term.opens,
     })
   }
@@ -403,7 +568,10 @@ export function searchRules(rules: ComprehensiveRules, query: string, limit = 50
     for (const [word, list] of index.postings) {
       if (!(near ? near.has(word) : matchesWord(word, wanted, prefix))) continue
       matched.add(word)
-      const rarity = idf(index, list) * (near || word === wanted ? 1 : COMPLETION_WEIGHT)
+      const finishing = Boolean(prefixes) && wanted === lastStem
+      const exact = word === wanted && !finishing
+      const affinity = finishing ? (prefixes?.weights.get(word) ?? 0) : COMPLETION_WEIGHT
+      const rarity = idf(index, list) * (near || exact ? 1 : affinity)
       list.rules.forEach((at, i) => {
         const count = list.counts[i]
         const norm = BM25_K1 * (1 - BM25_B + (BM25_B * index.lengths[at]) / index.average)
@@ -417,8 +585,9 @@ export function searchRules(rules: ComprehensiveRules, query: string, limit = 50
     }
   }
   const asked = new Set(stems)
+  if (prefixes && lastStem !== undefined) asked.delete(lastStem)
   for (const term of index.defined) {
-    if (term.words.length === 0 || !term.words.every((word) => asked.has(word))) continue
+    if (!termCovered(term.words, asked, prefixes?.intended)) continue
     const bonus =
       TERM_WEIGHT * term.words.reduce((sum, word) => sum + idf(index, index.postings.get(word)), 0)
     for (const at of term.rules) scores.set(at, (scores.get(at) ?? 0) + bonus)

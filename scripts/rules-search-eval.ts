@@ -25,6 +25,7 @@ type Case = {
 
 // why: nobody tunes search against the held-out cases, so their score shows whether a change helps questions it never saw. Reading them to fix a miss turns them into practice cases.
 // why: a player types two or three words and starts over the moment the list is empty or wrong, so the typing cases (held-out questions cut to what a player types, written without seeing results) are scored at every keystroke, and their floor counts searches that survive the whole way.
+// why: search runs on every keystroke, so typed sets also count how many multi-word queries already have the answer in the top 3 once the second word's first three letters are in.
 // why: the typing practice cases are practice questions cut the same way by other models, so search can be tuned for typing without spending the held-out typing cases.
 // why: the held-out questions come from forums where people go after they're stuck, so the easy cases (everyday questions from search autocomplete, also never tuned on) show whether common lookups still work.
 const SETS = {
@@ -86,6 +87,12 @@ function rankOf(screens: Set<string>[], wanted: Case["rules"]) {
     screens.findIndex((screen) => [answer].flat().some((id) => screen.has(id))),
   )
   return ranks.includes(-1) ? -1 : Math.max(...ranks)
+}
+
+function instantQuery(query: string) {
+  const parts = query.trim().split(/\s+/)
+  if (parts.length < 2) return undefined
+  return `${parts[0]} ${parts[1].slice(0, 3)}`
 }
 
 function survivesTyping(
@@ -153,6 +160,8 @@ function evaluate(
   const misses: string[] = []
   let passed = 0
   let survived = 0
+  let early = 0
+  let multiWord = 0
   let inTop = 0
   let empty = 0
   const copied = { passed: 0, total: 0 }
@@ -174,6 +183,18 @@ function evaluate(
     }
     const survives = SETS[set].typed && survivesTyping(rules, source, entry)
     if (survives) survived++
+    const instant = SETS[set].typed ? instantQuery(entry.query) : undefined
+    if (instant) {
+      multiWord++
+      const shown = searchRules(rules, instant, TOP)
+      if (
+        rankOf(
+          shown.map((result) => screenOpenedBy(rules, source, result)),
+          entry.rules,
+        ) >= 0
+      )
+        early++
+    }
     if (hit) passed++
     if (SETS[set].typed ? survives : hit) hits.push(entry.query)
     if (rank >= 0 && rank < TOP) inTop++
@@ -195,7 +216,7 @@ function evaluate(
   const sorted = timings.toSorted((a, b) => a - b)
   const p95 = percentile(sorted, 0.95)
   console.log(
-    `${system} ${set}: ${cases.length} cases · first ${percent(passed, cases.length)}${SETS[set].typed ? ` · survives typing ${percent(survived, cases.length)}` : ""} · top ${TOP} ${percent(inTop, cases.length)} · no results ${empty} · p50 ${percentile(sorted, 0.5).toFixed(2)}ms p95 ${p95.toFixed(2)}ms`,
+    `${system} ${set}: ${cases.length} cases · first ${percent(passed, cases.length)}${SETS[set].typed ? ` · survives typing ${percent(survived, cases.length)} · 3 letters into word 2 ${percent(early, multiWord)}` : ""} · top ${TOP} ${percent(inTop, cases.length)} · no results ${empty} · p50 ${percentile(sorted, 0.5).toFixed(2)}ms p95 ${p95.toFixed(2)}ms`,
   )
   console.log(
     `  ${[...groups].map(([name, tally]) => `${name} ${percent(tally.passed, tally.total)}`).join(" · ")}${copied.total ? ` · same as a shipped phrasing ${percent(copied.passed, copied.total)}` : ""}`,

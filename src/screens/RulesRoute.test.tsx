@@ -18,7 +18,7 @@ const mockRulesScreen = jest.fn((_props: unknown) => null)
 const mockBack = jest.fn()
 const mockPush = jest.fn()
 
-let mockParams: { system?: string; rule?: string } = {}
+let mockParams: { system?: string; rule?: string; mid_game?: string } = {}
 let mockRulesShown = true
 
 jest.mock("expo-router", () => ({
@@ -67,6 +67,17 @@ it("shows Magic rules for a missing or unknown system", () => {
     expect(mockRulesScreen).toHaveBeenLastCalledWith(
       expect.objectContaining({ source: GAME_RULES.mtg }),
     )
+  }
+})
+
+it("passes the mid-game flag from the route to the rules screen", () => {
+  for (const [mid_game, midGame] of [
+    ["1", true],
+    [undefined, false],
+  ] as const) {
+    mockParams = { system: "mtg", ...(mid_game ? { mid_game } : {}) }
+    renderRoute()
+    expect(mockRulesScreen).toHaveBeenLastCalledWith(expect.objectContaining({ midGame }))
   }
 })
 

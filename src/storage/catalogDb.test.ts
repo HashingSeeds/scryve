@@ -225,23 +225,24 @@ describe("local catalog SQLite database", () => {
     expect(catalogDb.searchLocalCards("mtg", "sol", 3)).toHaveLength(1)
   })
 
+  const localRow = (cardId: string, nameKey: string, rank?: number) => ({
+    cardId,
+    nameKey,
+    rank,
+    json: JSON.stringify({ cardId, name: nameKey }),
+  })
+
   it("finds offline cards by exact name, then whole word, then name prefix, then word start, more played first", async () => {
-    const row = (cardId: string, nameKey: string, rank?: number) => ({
-      cardId,
-      nameKey,
-      rank,
-      json: JSON.stringify({ cardId, name: nameKey }),
-    })
     await catalogDb.replaceLocalCardsAsync(
       "mtg",
       [
-        row("bolt-bend", "lightning bolt", 2),
-        row("helix", "lightning helix", 1),
-        row("lightning", "lightning"),
-        row("ball", "ball lightning", 0),
-        row("glint", "glint hawk"),
-        row("wave", "boltwave", 3),
-        row("bend", "bolt bend", 9),
+        localRow("bolt-bend", "lightning bolt", 2),
+        localRow("helix", "lightning helix", 1),
+        localRow("lightning", "lightning"),
+        localRow("ball", "ball lightning", 0),
+        localRow("glint", "glint hawk"),
+        localRow("wave", "boltwave", 3),
+        localRow("bend", "bolt bend", 9),
       ],
       "v1",
     )
@@ -266,5 +267,86 @@ describe("local catalog SQLite database", () => {
     expect(names("ight")).toEqual([])
     expect(catalogDb.searchLocalCards("pokemon", "light", 5)).toEqual([])
     expect(catalogDb.getMeta("localCards:mtg:version")).toBe("v1")
+  })
+
+  it("ranks an exact name above whole-phrase matches by popularity, breaking ties by start of name", async () => {
+    await catalogDb.replaceLocalCardsAsync(
+      "mtg",
+      [
+        localRow("exact", "sol ring", 9),
+        localRow("prefix-popular", "sol ring bearer", 0),
+        localRow("prefix-later", "sol ring aether", 8),
+        localRow("boundary", "my sol ring", 0),
+        localRow("other", "sol", 0),
+      ],
+      "v1",
+    )
+
+    expect(catalogDb.searchLocalCards("mtg", "sol ring", 5).map((card) => card.name)).toEqual([
+      "sol ring",
+      "sol ring bearer",
+      "my sol ring",
+      "sol ring aether",
+    ])
+  })
+
+  it("matches skipped middle words, partial later words, and out-of-order words", async () => {
+    await catalogDb.replaceLocalCardsAsync(
+      "mtg",
+      [
+        localRow("magnus", "magnus the red", 1),
+        localRow("swords", "swords to plowshares", 2),
+        localRow("bolt", "lightning bolt", 0),
+      ],
+      "v1",
+    )
+
+    const names = (key: string) =>
+      catalogDb.searchLocalCards("mtg", key, 3).map((card) => card.name)
+    expect(names("magnus red")).toEqual(["magnus the red"])
+    expect(names("swords plow")).toEqual(["swords to plowshares"])
+    expect(names("magnus re")).toEqual(["magnus the red"])
+    expect(names("swords plo")).toEqual(["swords to plowshares"])
+    expect(names("bolt lightning")).toEqual(["lightning bolt"])
+  })
+
+  it("fills remaining results from a one-edit typo, and ignores gibberish", async () => {
+    await catalogDb.replaceLocalCardsAsync(
+      "mtg",
+      [
+        localRow("goyf", "tarmogoyf", 0),
+        localRow("ring", "sol ring", 1),
+        localRow("bolt", "lightning bolt", 2),
+        localRow("slayer", "mage slayer", 3),
+        localRow("magnus", "magnus the red", 4),
+      ],
+      "v1",
+    )
+
+    const names = (key: string) =>
+      catalogDb.searchLocalCards("mtg", key, 5).map((card) => card.name)
+    expect(names("tarmagoyf")).toEqual(["tarmogoyf"])
+    expect(names("sol rign")).toEqual(["sol ring"])
+    expect(names("lightnign bolt")).toEqual(["lightning bolt"])
+    expect(names("lighni")).toEqual(["lightning bolt"])
+    expect(names("xolt")).toEqual(["lightning bolt"])
+    expect(names("blot")).toEqual(["lightning bolt"])
+    expect(names("magb")).toEqual(["mage slayer", "magnus the red"])
+    expect(names("zzzzqqq")).toEqual([])
+  })
+
+  it("finds a low-rank mistyped card even when 600 popular cards share a 2-letter substring", async () => {
+    const filler = Array.from({ length: 600 }, (_, index) =>
+      localRow(`arcane-${index}`, `arcane ward ${index}`, index),
+    )
+    await catalogDb.replaceLocalCardsAsync(
+      "mtg",
+      [...filler, localRow("goyf", "tarmogoyf", 8000)],
+      "v1",
+    )
+
+    expect(catalogDb.searchLocalCards("mtg", "tarmagoyf", 5).map((card) => card.name)).toEqual([
+      "tarmogoyf",
+    ])
   })
 })

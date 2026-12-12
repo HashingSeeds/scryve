@@ -150,7 +150,7 @@ type ConnectedBoardScreenProps = {
   onLeave?: () => void
   onBack?: () => void
   onHistory?: () => void
-  onRules?: (system: SystemId, ruleId?: string) => void
+  onRules?: (system: SystemId, ruleId?: string, midGame?: boolean) => void
   onDecks?: () => void
   onSettings?: OpenSettings
   onSupport?: () => void
@@ -301,7 +301,7 @@ type ConnectedBoardReadyProps = {
   initialSeatPanel?: number
   onBack?: () => void
   onHistory?: () => void
-  onRules?: (system: SystemId, ruleId?: string) => void
+  onRules?: (system: SystemId, ruleId?: string, midGame?: boolean) => void
   onDecks?: () => void
   onSettings?: OpenSettings
   onSupport?: () => void
@@ -377,7 +377,7 @@ interface ConnectedBoardRuntimeProps {
   onLeave?: () => unknown
   onBack?: () => void
   onHistory?: () => void
-  onRules?: (system: SystemId, ruleId?: string) => void
+  onRules?: (system: SystemId, ruleId?: string, midGame?: boolean) => void
   onDecks?: () => void
   onSettings?: OpenSettings
   onSupport?: () => void
@@ -1104,6 +1104,7 @@ const ConnectedBoardReady = memo(function ConnectedBoardReady({
     onSupport,
     onAccount,
     onLog: logFeed ? openLog : undefined,
+    midGame: active && game.played,
   })
   const { menuOpen, dice, dialogOrigin: menuDialogOrigin } = chrome
   const logSeats = useMemo(
@@ -1258,7 +1259,7 @@ const ConnectedBoardReady = memo(function ConnectedBoardReady({
             boardOrientation={boardOrientation}
             seats={players}
             system={system}
-            onOpenRule={(ruleId) => system && onRules?.(system, ruleId)}
+            onOpenRule={(ruleId) => system && onRules?.(system, ruleId, active && game.played)}
             layoutVariant={layoutVariant}
             seatOrder={seatOrder}
             disabled={!active || overlayOpen}
