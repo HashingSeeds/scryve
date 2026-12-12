@@ -7,6 +7,7 @@ import { translate } from "@/i18n/translate"
 import { convexErrorMessage, convexRetryAfterMs } from "@/utils/convexError"
 
 import {
+  datasetLegalityFreshSince,
   loadCardDetails,
   readCardDetail,
   saveCardDetails,
@@ -102,9 +103,15 @@ export function useCardDetails(card?: CardLookup, requireCommanderRules = false)
         if (active) setFailure({ key: detailKey, message: translate("decks:cardDetails.offline") })
         return
       }
+      const minUpdatedAt =
+        warmed !== undefined ? datasetLegalityFreshSince(game, name, warmed) : undefined
       try {
         const details = magicId
-          ? await byId({ scryfallId: magicId, deviceId })
+          ? await byId({
+              scryfallId: magicId,
+              deviceId,
+              ...(minUpdatedAt !== undefined ? { minUpdatedAt } : {}),
+            })
           : catalogCardId
             ? catalogCardDetails(await byCatalogId({ game, cardId: catalogCardId, deviceId }))
             : catalogProvider === "tcgdex" && originalReference

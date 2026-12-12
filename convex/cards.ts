@@ -557,6 +557,14 @@ function isCompleteReference(cached: Doc<"cardReferences">) {
   return cached.setName !== undefined
 }
 
+function freshCommanderFloor(minUpdatedAt?: number) {
+  const now = Date.now()
+  const base = now - 24 * 60 * 60 * 1000
+  return minUpdatedAt !== undefined && Number.isFinite(minUpdatedAt)
+    ? Math.max(base, Math.min(minUpdatedAt, now))
+    : base
+}
+
 function isFreshCommanderReference(
   card: Pick<
     CardReference,
@@ -569,6 +577,7 @@ function isFreshCommanderReference(
     | "faceDetails"
   >,
   updatedAt: number,
+  minUpdatedAt?: number,
 ) {
   return (
     card.commanderEligibility !== undefined &&
@@ -577,7 +586,7 @@ function isFreshCommanderReference(
     card.colorIdentity !== undefined &&
     card.keywords !== undefined &&
     (!card.name.includes(" // ") || card.faceDetails !== undefined) &&
-    updatedAt >= Date.now() - 24 * 60 * 60 * 1000
+    updatedAt >= freshCommanderFloor(minUpdatedAt)
   )
 }
 
@@ -592,7 +601,11 @@ function toCardReference(cached: Doc<"cardReferences">): CardReference {
 }
 
 export const byId = action({
-  args: { scryfallId: v.string(), deviceId: v.optional(v.string()) },
+  args: {
+    scryfallId: v.string(),
+    deviceId: v.optional(v.string()),
+    minUpdatedAt: v.optional(v.number()),
+  },
   handler: async (ctx, args): Promise<CardReference> => {
     if (!/^[0-9a-f-]{36}$/i.test(args.scryfallId))
       throw new ConvexError({ code: "invalid_card_identifier", message: "Invalid card identifier" })
@@ -602,7 +615,7 @@ export const byId = action({
     if (
       cached &&
       isCompleteReference(cached) &&
-      isFreshCommanderReference(cached, cached.updatedAt)
+      isFreshCommanderReference(cached, cached.updatedAt, args.minUpdatedAt)
     )
       return toCardReference(cached)
     try {
@@ -993,7 +1006,11 @@ export const byNames = action({
 })
 
 export const byIds = action({
-  args: { scryfallIds: v.array(v.string()), deviceId: v.optional(v.string()) },
+  args: {
+    scryfallIds: v.array(v.string()),
+    deviceId: v.optional(v.string()),
+    minUpdatedAt: v.optional(v.number()),
+  },
   returns: v.array(v.object({ scryfallId: v.string(), details: cardDetailsValidator })),
   handler: async (ctx, args): Promise<{ scryfallId: string; details: CardDetails }[]> => {
     const ids = [
@@ -1013,7 +1030,13 @@ export const byIds = action({
     )
     const freshById = new Map<string, CardReference>()
     for (const { card } of cached) {
-      if (isFreshCommanderReference(card, Date.parse(card.commanderRulesUpdatedAt ?? ""))) {
+      if (
+        isFreshCommanderReference(
+          card,
+          Date.parse(card.commanderRulesUpdatedAt ?? ""),
+          args.minUpdatedAt,
+        )
+      ) {
         freshById.set(card.scryfallId.toLowerCase(), card)
       }
     }

@@ -1237,7 +1237,9 @@ describe("with the device's Magic card file", () => {
     expect(mockAction).not.toHaveBeenCalled()
   })
 
-  it("replaces a stale non-legal cached copy and refreshes from Scryfall when added from the device file", async () => {
+  it("preserves cached rules text while refreshing a stale non-legal card from Scryfall when added from the device file", async () => {
+    const refreshedAt = "2026-12-12T23:30:00.000Z"
+    let resolveById!: (value: unknown) => void
     saveCardDetails({
       shivan: {
         ...shivan,
@@ -1246,20 +1248,39 @@ describe("with the device's Magic card file", () => {
         commanderRulesUpdatedAt: "2026-01-01T00:00:00.000Z",
       },
     })
-    mockAction.mockResolvedValue({
-      ...shivan,
-      oracleText: "Flying",
-      commanderLegality: "legal",
-      commanderRulesUpdatedAt: new Date().toISOString(),
-    })
+    mockAction.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveById = resolve
+        }),
+    )
     const { view } = await searchFor("dragon")
     fireEvent.press(view.getByLabelText("Add Shivan Dragon to deck"))
-    expect(loadCardDetails().shivan?.commanderLegality).toBe("legal")
+    expect(loadCardDetails().shivan).toMatchObject({
+      oracleText: "Flying",
+      commanderLegality: "legal",
+    })
     expect(mockAction).toHaveBeenCalledTimes(1)
     expect(mockAction).toHaveBeenCalledWith(expect.anything(), {
       scryfallId: "shivan",
       deviceId: expect.any(String),
     })
+
+    await act(async () => {
+      resolveById({
+        ...shivan,
+        oracleText: "Flying\n{R}: Shivan Dragon gets +1/+0 until end of turn.",
+        commanderLegality: "legal",
+        commanderRulesUpdatedAt: refreshedAt,
+      })
+    })
+    await waitFor(() =>
+      expect(loadCardDetails().shivan).toMatchObject({
+        oracleText: "Flying\n{R}: Shivan Dragon gets +1/+0 until end of turn.",
+        commanderLegality: "legal",
+        commanderRulesUpdatedAt: refreshedAt,
+      }),
+    )
   })
 
   it("suggests how to finish a term while the player types it", async () => {

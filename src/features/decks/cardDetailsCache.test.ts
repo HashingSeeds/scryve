@@ -556,9 +556,81 @@ describe("card details cache", () => {
       items: [{ key: "newly-banned-id", scryfallId: "newly-banned-id" }],
     })
     expect(action).toHaveBeenCalledTimes(1)
+    expect(action).toHaveBeenCalledWith(expect.anything(), {
+      scryfallIds: ["newly-banned-id"],
+      deviceId: "device-banlist",
+      minUpdatedAt: Date.parse("2026-12-07T22:02:02.846+00:00"),
+    })
     expect(readCardDetail("newly-banned-id", store)).toMatchObject({
       commanderLegality: "banned",
     })
+  })
+
+  it("allows a repaired non-legal card to re-verify once its 24-hour freshness window expires", async () => {
+    const store = memoryStore()
+    const start = Date.parse("2026-12-10T12:00:00.000Z")
+    const nowSpy = jest.spyOn(Date, "now").mockReturnValue(start)
+    try {
+      saveCardDetails(
+        {
+          "reverify-later": {
+            typeLine: "Artifact",
+            commanderEligibility: "ineligible",
+            commanderLegality: "not_legal",
+            commanderRulesUpdatedAt: "2026-12-01T00:00:00.000Z",
+          },
+        },
+        store,
+      )
+      const query = jest.fn(async () => [
+        {
+          key: "reverify-later",
+          details: readCardDetail("reverify-later", store)!,
+        },
+      ])
+      const action = jest
+        .fn()
+        .mockResolvedValueOnce([
+          {
+            scryfallId: "reverify-later",
+            details: {
+              typeLine: "Artifact",
+              commanderEligibility: "ineligible",
+              commanderLegality: "not_legal",
+              commanderRulesUpdatedAt: new Date(start).toISOString(),
+            },
+          },
+        ])
+        .mockResolvedValueOnce([
+          {
+            scryfallId: "reverify-later",
+            details: {
+              typeLine: "Artifact",
+              commanderEligibility: "ineligible",
+              commanderLegality: "legal",
+              commanderRulesUpdatedAt: new Date(start + 25 * 60 * 60 * 1000).toISOString(),
+            },
+          },
+        ])
+      const cards = [{ name: "Preview Card", quantity: 1, scryfallId: "reverify-later" }]
+
+      await fetchCardDetails({ query, action }, "mtg", cards, store, {
+        format: "commander",
+        deviceId: "device-ttl",
+      })
+      expect(action).toHaveBeenCalledTimes(1)
+      expect(readCardDetail("reverify-later", store)?.commanderLegality).toBe("not_legal")
+
+      nowSpy.mockReturnValue(start + 25 * 60 * 60 * 1000)
+      await fetchCardDetails({ query, action }, "mtg", cards, store, {
+        format: "commander",
+        deviceId: "device-ttl",
+      })
+      expect(action).toHaveBeenCalledTimes(2)
+      expect(readCardDetail("reverify-later", store)?.commanderLegality).toBe("legal")
+    } finally {
+      nowSpy.mockRestore()
+    }
   })
 
   it("fires zero actions when opening a pre-#1257 cached 100-card Commander, Modern, or Standard deck", async () => {

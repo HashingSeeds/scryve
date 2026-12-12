@@ -331,6 +331,97 @@ describe("card provider caching and health", () => {
     ])
   })
 
+  it("bypasses server cache rows older than minUpdatedAt in byIds and byId while keeping newer rows cached", async () => {
+    const t = makeConvexTest()
+    const olderId = "cccccccc-cccc-4ccc-8ccc-000000000001"
+    const newerId = "cccccccc-cccc-4ccc-8ccc-000000000002"
+    const singleId = "cccccccc-cccc-4ccc-8ccc-000000000003"
+    const now = Date.now()
+    const boundary = now - 2 * 60 * 60 * 1000
+    for (const [id, name, updatedAt] of [
+      [olderId, "Older Cached", now - 4 * 60 * 60 * 1000],
+      [newerId, "Newer Cached", now - 60 * 60 * 1000],
+      [singleId, "Single Cached", now - 4 * 60 * 60 * 1000],
+    ] as const) {
+      await t.mutation(internal.cards.cache, {
+        scryfallId: id,
+        oracleId: id,
+        name,
+        setName: "Commander",
+        commanderEligibility: "ineligible",
+        commanderLegality: "legal",
+        pauperCommanderLegality: "not_legal",
+        colorIdentity: "",
+        keywords: "",
+      })
+      await t.run(async (ctx) => {
+        const row = await ctx.db
+          .query("cardReferences")
+          .withIndex("by_scryfall_id", (q) => q.eq("scryfallId", id))
+          .unique()
+        if (!row) throw new Error("Missing reference")
+        await ctx.db.patch(row._id, { updatedAt })
+      })
+    }
+    const fetchSpy = jest.spyOn(global, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url
+      if (url.endsWith("/cards/collection")) {
+        const body = JSON.parse(String(init?.body ?? "{}")) as { identifiers: { id: string }[] }
+        return response({
+          object: "list",
+          data: body.identifiers.map(({ id }) => ({
+            id,
+            oracle_id: id,
+            name: "Older Cached",
+            set_name: "Commander",
+            type_line: "Artifact",
+            color_identity: [],
+            legalities: { commander: "banned", paupercommander: "not_legal" },
+            keywords: [],
+          })),
+        })
+      }
+      return response({
+        id: singleId,
+        oracle_id: singleId,
+        name: "Single Cached",
+        set_name: "Commander",
+        type_line: "Artifact",
+        color_identity: [],
+        legalities: { commander: "banned", paupercommander: "not_legal" },
+        keywords: [],
+      })
+    })
+
+    const batch = await t.action(api.cards.byIds, {
+      scryfallIds: [olderId, newerId],
+      deviceId: "guest-device-boundary",
+      minUpdatedAt: boundary,
+    })
+    expect(batch).toEqual([
+      expect.objectContaining({
+        scryfallId: olderId,
+        details: expect.objectContaining({ commanderLegality: "banned" }),
+      }),
+      expect.objectContaining({
+        scryfallId: newerId,
+        details: expect.objectContaining({ commanderLegality: "legal" }),
+      }),
+    ])
+    expect(fetchSpy).toHaveBeenCalledTimes(1)
+    expect(JSON.parse(String(fetchSpy.mock.calls[0]?.[1]?.body))).toEqual({
+      identifiers: [{ id: olderId }],
+    })
+
+    const single = await t.action(api.cards.byId, {
+      scryfallId: singleId,
+      deviceId: "guest-device-boundary",
+      minUpdatedAt: boundary,
+    })
+    expect(single.commanderLegality).toBe("banned")
+    expect(fetchSpy).toHaveBeenCalledTimes(2)
+  })
+
   it("refreshes Commander metadata older than a day and reports its cache timestamp", async () => {
     const id = "11111111-1111-1111-1111-111111111111"
     const t = makeConvexTest()

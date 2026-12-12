@@ -79,6 +79,7 @@ import { useStableCallbacks } from "@/utils/useStableCallbacks"
 
 import {
   completeCardDetails,
+  datasetLegalityFreshSince,
   loadCardDetails,
   partialMagicDetails,
   readCardDetail,
@@ -996,20 +997,32 @@ export function CardSearch({
     if (!("scryfallId" in card)) return
     const cached = readCardDetail(card.scryfallId)
     const details =
-      partialMagicDetails(card) &&
-      cached &&
-      !staleCardDetails(game, cached, format, section, card.name)
-        ? cached
+      partialMagicDetails(card) && cached && !partialMagicDetails(cached)
+        ? staleCardDetails(game, cached, format, section, card.name)
+          ? {
+              ...cached,
+              ...(card.commanderLegality !== undefined
+                ? { commanderLegality: card.commanderLegality }
+                : {}),
+              ...(card.commanderEligibility !== undefined
+                ? { commanderEligibility: card.commanderEligibility }
+                : {}),
+            }
+          : cached
         : card
-    if (details === card) saveCardDetails({ [card.scryfallId]: card })
+    if (details !== cached) saveCardDetails({ [card.scryfallId]: details })
     setCachedRules((current) => ({ ...current, [card.scryfallId]: details }))
   }
 
   /** why: a card from the device's Magic file has no rules text, so the deck's analysis and card view need its full details. */
-  function completeDetails(scryfallId: string) {
+  function completeDetails(scryfallId: string, minUpdatedAt?: number) {
     if (!convex) return
     completeCardDetails(scryfallId, () =>
-      convex.action(api.cards.byId, { scryfallId, deviceId }),
+      convex.action(api.cards.byId, {
+        scryfallId,
+        deviceId,
+        ...(minUpdatedAt !== undefined ? { minUpdatedAt } : {}),
+      }),
     ).then(
       (details) => setCachedRules((current) => ({ ...current, [scryfallId]: details })),
       () => {},
@@ -1017,6 +1030,13 @@ export function CardSearch({
   }
 
   function add(card: SearchCard, to = section) {
+    const previous = "scryfallId" in card ? (readCardDetail(card.scryfallId) ?? card) : undefined
+    const needsRefresh =
+      previous !== undefined && staleCardDetails(game, previous, format, to, card.name)
+    const minUpdatedAt =
+      previous !== undefined
+        ? datasetLegalityFreshSince(game, card.name, previous, format, to)
+        : undefined
     remember(card)
     if (choosingCommander || !onAdd) {
       preview({
@@ -1027,12 +1047,8 @@ export function CardSearch({
       return undefined
     }
     const error = onAdd(searchEntry(card, to))
-    if (
-      !error &&
-      "scryfallId" in card &&
-      staleCardDetails(game, readCardDetail(card.scryfallId) ?? card, format, to, card.name)
-    )
-      completeDetails(card.scryfallId)
+    if (!error && "scryfallId" in card && needsRefresh)
+      completeDetails(card.scryfallId, minUpdatedAt)
     setMessage(error ?? translate("decks:cardSearch.added", { card: card.name }))
     return error
   }
