@@ -1,6 +1,6 @@
 import { saveGuestDeck } from "@/features/decks/guestDeck"
 
-import { pinDeckChoice } from "./deckChoices"
+import { namedDeck, pinDeckChoice, pinNamedDeck } from "./deckChoices"
 import { deckFingerprint } from "./deckFingerprint"
 import { canonicalDecklist } from "../../../convex/lib/deckFingerprint"
 import vectors from "../../../convex/lib/fixtures/deckFingerprint.json"
@@ -35,4 +35,16 @@ it("pins a Pokémon deck with missing card games using the server's normalized f
   expect(await pinDeckChoice({ localId: local.localId, name: "Pikachu" }, "owner")).toMatchObject({
     deckFingerprint: serverFingerprint,
   })
+})
+
+it("groups named games until a saved list is pinned to the same key", async () => {
+  const ownerId = "owner"
+  const pin = await pinNamedDeck(ownerId, "Rowan: Fire", "mtg", "commander")
+  expect(pin.deckKey).toMatch(/^placeholder-[a-f0-9]{64}$/)
+  expect(await pinNamedDeck(ownerId, "Rowan: Fire", "mtg", "commander")).toEqual(pin)
+  expect((await pinNamedDeck(ownerId, "Rowan: Fire", "mtg", "modern")).deckKey).not.toBe(
+    pin.deckKey,
+  )
+  expect(namedDeck({ ownerId, ...pin })).toEqual({ name: pin.deckName, deckKey: pin.deckKey })
+  expect(namedDeck({ ownerId, ...pin, deckFingerprint: await deckFingerprint([]) })).toBeUndefined()
 })
