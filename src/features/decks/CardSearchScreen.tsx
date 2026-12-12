@@ -465,9 +465,18 @@ export function CardSearch({
   const colorMatch = parsed.colorMatch ?? colorMatchPick
   const text = parsed.rest.trim()
   const { text: localText, setCode } = splitSetTerm(text)
-  const setIndex = useMemo(() => {
+  const { setIndex, setComplete } = useMemo(() => {
     void catalogSync.version
-    return setCode && magicCards ? catalogSetIndex(game, setCode) : undefined
+    if (!setCode || !magicCards) return { setIndex: undefined, setComplete: false }
+    const index = catalogSetIndex(game, setCode)
+    if (!index) return { setIndex: undefined, setComplete: false }
+    // why: cards.json syncs weekly and drops Un-set, playtest, and meld-result cards, so online searches for sets missing more than a few meld results fall back to Scryfall.
+    let missing = 0
+    for (const name of index.keys()) {
+      if (!magicCards.byName.has(name) && ++missing > 3)
+        return { setIndex: index, setComplete: false }
+    }
+    return { setIndex: index, setComplete: true }
   }, [game, setCode, magicCards, catalogSync.version])
   // why: suggestions follow the bar's unfinished last word, not its focus, since clicking one on web blurs the bar first.
   const suggestions = source
@@ -508,6 +517,8 @@ export function CardSearch({
     setTextExcerpts(undefined)
     setResultsQuery(undefined)
     setOfflineResults(undefined)
+    setAnsweredBySets(false)
+    setAnsweredOffline(false)
     setBusy(false)
     setMessage(undefined)
     setSearchError(undefined)
@@ -765,7 +776,9 @@ export function CardSearch({
   useEffect(() => {
     // why: looking up rules never adds a card, so offline it can search the card file, which lacks the full details an add needs.
     const local =
-      searchRequested && (!offline || lookup) && (!setCode || setIndex)
+      searchRequested &&
+      (!offline || lookup) &&
+      (!setCode || (setIndex && (offline || setComplete)))
         ? localMagicSearch(magicCards, nameIndex, {
             text: localText,
             commander: choosingCommander,
@@ -850,6 +863,7 @@ export function CardSearch({
               if (!printing || !("scryfallId" in card)) return card
               return {
                 ...card,
+                ...(printing.printingId === card.scryfallId ? {} : { faceDetails: undefined }),
                 scryfallId: printing.printingId,
                 setName: printing.setName,
                 setCode: printing.setCode,
@@ -935,6 +949,7 @@ export function CardSearch({
     text,
     localText,
     setIndex,
+    setComplete,
     setCode,
     offline,
     offlineCandidates,

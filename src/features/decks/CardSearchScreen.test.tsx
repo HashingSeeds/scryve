@@ -1892,6 +1892,123 @@ describe("per-card prices and owned badges in card search", () => {
     jest.useRealTimers()
   })
 
+  it("drops stale faceDetails when claiming a different printing of a double-faced card", async () => {
+    catalogDb.replacePrintings(
+      "mtg",
+      [
+        {
+          game: "mtg",
+          printingId: "delver-isd",
+          cardId: "ora-delver",
+          name: "Delver of Secrets // Insectile Aberration",
+          nameNormalized: "delver of secrets // insectile aberration",
+          setCode: "isd",
+          setName: "Innistrad",
+          collectorNumber: "51",
+          finishes: ["nonfoil"],
+          imageUrl: "https://img.example/delver-isd.jpg",
+          smallImageUrl: "https://img.example/delver-isd-sm.jpg",
+        },
+      ],
+      "v1",
+    )
+    mockMagicCards = parseMagicCards(
+      JSON.stringify({
+        version: "1",
+        cards: [
+          {
+            name: "Delver of Secrets // Insectile Aberration",
+            scryfallId: "delver-inr",
+            oracleId: "ora-delver",
+            typeLine: "Creature — Human Wizard // Creature — Human Insect",
+            commanderEligibility: "ineligible",
+            faceDetails: JSON.stringify([
+              { name: "Delver of Secrets", imageUrl: "https://img.example/delver-inr-front.jpg" },
+              { name: "Insectile Aberration", imageUrl: "https://img.example/delver-inr-back.jpg" },
+            ]),
+          },
+        ],
+      }),
+    )
+    const onAdd = jest.fn()
+    const view = render(
+      <ThemeProvider initialContext="dark">
+        <CardSearchScreen game="mtg" format="commander" onAdd={onAdd} onClose={jest.fn()} />
+      </ThemeProvider>,
+    )
+    fireEvent.changeText(view.getByTestId("card-search-input"), "s:isd delver")
+    await act(async () => {})
+    await act(async () => {
+      fireEvent.press(view.getByLabelText("Add Delver of Secrets // Insectile Aberration to deck"))
+    })
+    expect(onAdd).toHaveBeenCalledWith(
+      expect.objectContaining({
+        scryfallId: "delver-isd",
+        imageUrl: "https://img.example/delver-isd.jpg",
+      }),
+    )
+    expect(loadCardDetails()["delver-isd"]).toBeDefined()
+    expect(loadCardDetails()["delver-isd"]?.faceDetails).toBeUndefined()
+  })
+
+  it("falls back to Scryfall online when a set has cards missing from the weekly card file", async () => {
+    jest.useFakeTimers()
+    catalogDb.replacePrintings(
+      "mtg",
+      [
+        {
+          game: "mtg",
+          printingId: "sol-new",
+          cardId: "ora-sol",
+          name: "Sol Ring",
+          nameNormalized: "sol ring",
+          setCode: "new",
+          collectorNumber: "1",
+          finishes: ["nonfoil"],
+        },
+        ...["Alpha", "Beta", "Gamma", "Delta"].map((name, index) => ({
+          game: "mtg",
+          printingId: `new-${index + 2}`,
+          cardId: `ora-new-${index + 2}`,
+          name,
+          nameNormalized: name.toLowerCase(),
+          setCode: "new",
+          collectorNumber: String(index + 2),
+          finishes: ["nonfoil"],
+        })),
+      ],
+      "v1",
+    )
+    mockMagicCards = parseMagicCards(
+      JSON.stringify({
+        version: "1",
+        cards: [
+          {
+            name: "Sol Ring",
+            scryfallId: "sol-other-set",
+            oracleId: "ora-sol",
+            typeLine: "Artifact",
+            commanderEligibility: "ineligible",
+          },
+        ],
+      }),
+    )
+    const view = render(
+      <ThemeProvider initialContext="dark">
+        <CardSearchScreen game="mtg" format="commander" onAdd={jest.fn()} onClose={jest.fn()} />
+      </ThemeProvider>,
+    )
+    fireEvent.changeText(view.getByTestId("card-search-input"), "s:new")
+    await act(async () => {
+      jest.advanceTimersByTime(400)
+    })
+    expect(mockAction).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ query: "s:new" }),
+    )
+    jest.useRealTimers()
+  })
+
   it("shows formatted prices and owned badges in list, grid, and in-deck matches without extra queries on add or keystrokes", async () => {
     addCollectionCard({
       game: "mtg",
