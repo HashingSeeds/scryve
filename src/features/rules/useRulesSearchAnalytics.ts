@@ -15,8 +15,8 @@ export function useRulesSearchAnalytics(
   search: Search | undefined,
   { midGame = false, searchSurface }: SearchTelemetry = {},
 ) {
-  const latest = useRef({ system, search })
-  latest.current = { system, search }
+  const latest = useRef({ system, search, midGame, searchSurface })
+  latest.current = { system, search, midGame, searchSurface }
   const pending = useRef<Search | undefined>(undefined)
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const opens = useRef(0)
@@ -33,8 +33,8 @@ export function useRulesSearchAnalytics(
       result_count: settled.results.length,
       top_results: settled.results.slice(0, 3).join(","),
       query: settled.query,
-      mid_game: midGame,
-      search_surface: searchSurface,
+      mid_game: latest.current.midGame,
+      search_surface: latest.current.searchSurface,
     })
   }).current
 
@@ -56,8 +56,8 @@ export function useRulesSearchAnalytics(
       open_count: opens.current,
       rule,
       query,
-      mid_game: midGame,
-      search_surface: searchSurface,
+      mid_game: latest.current.midGame,
+      search_surface: latest.current.searchSurface,
     })
   }
 }

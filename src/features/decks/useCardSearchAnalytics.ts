@@ -15,7 +15,7 @@ export function useCardSearchAnalytics(
   search: Search | undefined,
   { midGame = false, searchSurface }: SearchTelemetry = {},
 ) {
-  const latest = useRef({ system, search })
+  const latest = useRef({ system, search, midGame, searchSurface })
   const shown = useRef(search)
   const pending = useRef<Search | undefined>(undefined)
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
@@ -34,14 +34,14 @@ export function useCardSearchAnalytics(
       system: latest.current.system,
       result_count: settled.results.length,
       query: settled.query,
-      mid_game: midGame,
-      search_surface: searchSurface,
+      mid_game: latest.current.midGame,
+      search_surface: latest.current.searchSurface,
     })
   }).current
 
   const key = search ? searchKey(search) : ""
   useLayoutEffect(() => {
-    latest.current = { system, search }
+    latest.current = { system, search, midGame, searchSurface }
     if (search) shown.current = search
   })
   useLayoutEffect(() => {
@@ -62,8 +62,8 @@ export function useCardSearchAnalytics(
       pick_count: picks.current,
       card,
       query: picked?.query ?? "",
-      mid_game: midGame,
-      search_surface: searchSurface,
+      mid_game: latest.current.midGame,
+      search_surface: latest.current.searchSurface,
     })
   }
 }

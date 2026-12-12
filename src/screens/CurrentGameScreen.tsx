@@ -687,7 +687,7 @@ export function CurrentGameScreen({
               boardOrientation={boardOrientation}
               players={runtime.game.players}
               system={system}
-              onOpenRule={(ruleId) => system && onRules?.(system, ruleId)}
+              onOpenRule={(ruleId) => system && onRules?.(system, ruleId, midGame)}
               onPlayStart={markFirstPlayerUsed}
               layoutVariant={layoutVariant}
               seatOrder={runtime.game.seatOrder}

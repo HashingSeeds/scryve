@@ -247,9 +247,9 @@ describe("BoardSearch", () => {
     type("trample")
     expect(rowKeys()).toEqual(["term:Trample", "rule:702.19", "card:trampler"])
     fireEvent.press(screen.getByTestId("board-search-row-term:Trample"))
-    expect(onRules).toHaveBeenCalledWith("mtg", "702.19")
+    expect(onRules).toHaveBeenCalledWith("mtg", "702.19", false)
     fireEvent.press(screen.getByTestId("board-search-row-rule:702.19"))
-    expect(onRules).toHaveBeenLastCalledWith("mtg", "702.19")
+    expect(onRules).toHaveBeenLastCalledWith("mtg", "702.19", false)
   })
 
   it("previews the defining text of a heading-only rule and highlights the match", () => {
@@ -286,7 +286,8 @@ describe("BoardSearch", () => {
     const capture = jest.mocked(captureAnalytics)
     const view = renderSearch("mtg", go, true)
     type("trample")
-    fireEvent.press(screen.getByTestId("board-search-row-rule:702.19c"))
+    fireEvent.press(screen.getByTestId("board-search-row-rule:702.19"))
+    expect(onRules).toHaveBeenLastCalledWith("mtg", "702.19", true)
     fireEvent.changeText(field(), "")
     view.unmount()
     expect(capture.mock.calls).toEqual([
@@ -295,7 +296,7 @@ describe("BoardSearch", () => {
         {
           system: "mtg",
           result_count: 2,
-          top_results: "glossary,702.19c",
+          top_results: "glossary,702.19",
           query: "trample",
           mid_game: true,
           search_surface: "board",
@@ -307,7 +308,7 @@ describe("BoardSearch", () => {
           system: "mtg",
           rank: 2,
           open_count: 1,
-          rule: "702.19c",
+          rule: "702.19",
           query: "trample",
           mid_game: true,
           search_surface: "board",

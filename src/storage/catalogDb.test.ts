@@ -232,7 +232,7 @@ describe("local catalog SQLite database", () => {
     json: JSON.stringify({ cardId, name: nameKey }),
   })
 
-  it("finds offline cards by exact name, then prefix, then word start, more played first", async () => {
+  it("finds offline cards by exact name, then whole word, then name prefix, then word start, more played first", async () => {
     await catalogDb.replaceLocalCardsAsync(
       "mtg",
       [
@@ -251,9 +251,9 @@ describe("local catalog SQLite database", () => {
       catalogDb.searchLocalCards("mtg", key, 5).map((card) => card.name)
     expect(names("lightning")).toEqual([
       "lightning",
+      "ball lightning",
       "lightning helix",
       "lightning bolt",
-      "ball lightning",
     ])
     expect(names("light")).toEqual([
       "lightning helix",
@@ -262,14 +262,14 @@ describe("local catalog SQLite database", () => {
       "ball lightning",
     ])
     expect(catalogDb.searchLocalCards("mtg", "bolt", 1).map((card) => card.name)).toEqual([
-      "bolt bend",
+      "lightning bolt",
     ])
     expect(names("ight")).toEqual([])
     expect(catalogDb.searchLocalCards("pokemon", "light", 5)).toEqual([])
     expect(catalogDb.getMeta("localCards:mtg:version")).toBe("v1")
   })
 
-  it("ranks an exact name above a prefix, then a later word, then popularity", async () => {
+  it("ranks an exact name above whole-phrase matches by popularity, breaking ties by start of name", async () => {
     await catalogDb.replaceLocalCardsAsync(
       "mtg",
       [
@@ -285,8 +285,8 @@ describe("local catalog SQLite database", () => {
     expect(catalogDb.searchLocalCards("mtg", "sol ring", 5).map((card) => card.name)).toEqual([
       "sol ring",
       "sol ring bearer",
-      "sol ring aether",
       "my sol ring",
+      "sol ring aether",
     ])
   })
 
@@ -328,6 +328,7 @@ describe("local catalog SQLite database", () => {
     expect(names("tarmagoyf")).toEqual(["tarmogoyf"])
     expect(names("sol rign")).toEqual(["sol ring"])
     expect(names("lightnign bolt")).toEqual(["lightning bolt"])
+    expect(names("lighni")).toEqual(["lightning bolt"])
     expect(names("magb")).toEqual(["mage slayer", "magnus the red"])
     expect(names("zzzzqqq")).toEqual([])
   })

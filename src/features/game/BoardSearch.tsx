@@ -126,7 +126,11 @@ export function BoardSearch({
   const rules = gameRules(system)
   const hasCards = Boolean(system && RULES_TEXT_IN_APP && isLocalCardGame(system))
   const wants = (source: BoardSearchTab) => tab === "all" || tab === source
-  const cards = useLocalCardSearch(hasCards && system ? system : "", wants("cards") ? searched : "")
+  const cards = useLocalCardSearch(
+    hasCards && system ? system : "",
+    wants("cards") ? searched : "",
+    5,
+  )
   const ruleHits = useRuleHits(rules, wants("rules") && typed ? searched : "")
   const [mine, setMine] = useState<MyDecks>()
   const deckNames = useDeckNames(mine)
@@ -200,7 +204,11 @@ export function BoardSearch({
   const openRule = (ruleId?: string) =>
     rules &&
     system &&
-    leave(() => (ruleId ? onRules?.(system, ruleId) : openRules(rules, () => onRules?.(system))))
+    leave(() =>
+      ruleId
+        ? onRules?.(system, ruleId, midGame)
+        : openRules(rules, () => onRules?.(system, undefined, midGame)),
+    )
   const open = (target: BoardSearchTarget, index: number) => {
     switch (target.kind) {
       case "card":

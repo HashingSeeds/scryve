@@ -273,14 +273,23 @@ function damerauAtMostOne(a: string, b: string): 0 | 1 | null {
 
 function bestWordEdit(queryWord: string, cardWords: readonly string[]): 0 | 1 | null {
   let foundOne: 1 | null = null
+  const allowFuzzy = queryWord.length >= TYPO_FALLBACK_MIN_LENGTH
   for (const cardWord of cardWords) {
+    if (cardWord.startsWith(queryWord)) return 0
+    if (!allowFuzzy) continue
     const full = damerauAtMostOne(queryWord, cardWord)
     if (full === 0) return 0
     if (full === 1) foundOne = 1
     else if (cardWord.length > queryWord.length) {
-      const prefix = damerauAtMostOne(queryWord, cardWord.slice(0, queryWord.length))
-      if (prefix === 0) return 0
-      if (prefix === 1) foundOne = 1
+      const sameLen = damerauAtMostOne(queryWord, cardWord.slice(0, queryWord.length))
+      if (sameLen === 0) return 0
+      if (sameLen === 1) foundOne = 1
+      else if (
+        queryWord.length >= 5 &&
+        cardWord[0] === queryWord[0] &&
+        damerauAtMostOne(queryWord, cardWord.slice(0, queryWord.length + 1)) === 1
+      )
+        foundOne = 1
     }
   }
   return foundOne
@@ -736,18 +745,23 @@ const nativeCatalogDb: CatalogDb = {
     const primary = db.getAllSync<LocalCardSearchRow>(
       `SELECT card_id, name_key, rank, json FROM local_cards
         WHERE game = ? AND ${wordStartSql(words.length).join(" AND ")}
-        ORDER BY name_key = ? DESC, (name_key >= ? AND name_key < ?) DESC,
+        ORDER BY name_key = ? DESC, instr(' ' || name_key || ' ', ?) > 0 DESC,
+          (instr(' ' || name_key || ' ', ?) = 0 AND name_key >= ? AND name_key < ?) DESC,
           instr(' ' || name_key, ?) > 0 DESC, (${wholeWordSql}) DESC,
-          rank IS NULL, rank, name_key
+          rank IS NULL, rank, (name_key >= ? AND name_key < ?) DESC, name_key
         LIMIT ?`,
       [
         game,
         ...words.flatMap(wordStartParams),
         nameKey,
+        ` ${nameKey} `,
+        ` ${nameKey} `,
         nameKey,
         phraseEnd,
         ` ${nameKey}`,
         ...words.map((word) => ` ${word} `),
+        nameKey,
+        phraseEnd,
         limit,
       ],
     )

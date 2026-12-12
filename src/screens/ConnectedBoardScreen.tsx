@@ -1259,7 +1259,7 @@ const ConnectedBoardReady = memo(function ConnectedBoardReady({
             boardOrientation={boardOrientation}
             seats={players}
             system={system}
-            onOpenRule={(ruleId) => system && onRules?.(system, ruleId)}
+            onOpenRule={(ruleId) => system && onRules?.(system, ruleId, active)}
             layoutVariant={layoutVariant}
             seatOrder={seatOrder}
             disabled={!active || overlayOpen}

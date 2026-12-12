@@ -289,9 +289,9 @@ it("reports a card pick from search as card_picked, and card rows no longer drop
     search_surface: "rules",
   })
   view.unmount()
-  const searched = capture.mock.calls.find(
-    ([event]) => event === "rules_search",
-  )?.[1] as { top_results?: string }
+  const searched = capture.mock.calls.find(([event]) => event === "rules_search")?.[1] as {
+    top_results?: string
+  }
   expect(searched?.top_results).toContain("card")
   expect(capture.mock.calls.some(([event]) => event === "rules_opened")).toBe(false)
 })
