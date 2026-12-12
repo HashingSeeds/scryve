@@ -579,6 +579,134 @@ it("marks a card on the To buy list with its count and totals the To buy tab", a
   }
 })
 
+it("moves checked-off To buy cards into the collection and drops them from the list", () => {
+  addToToBuy("mtg", {
+    name: "Sol Ring",
+    cardId: "ora-sol",
+    printingId: "cmm-410",
+    setCode: "cmm",
+    collectorNumber: "410",
+    quantity: 2,
+  })
+  addToToBuy("mtg", {
+    name: "Rhystic Study",
+    cardId: "ora-rhys",
+    printingId: "pcy-45",
+    setCode: "pcy",
+    collectorNumber: "45",
+    quantity: 1,
+  })
+  addToToBuy("mtg", { name: "Lightning Bolt", printingId: "lea-161", quantity: 1 })
+  const [sol, rhystic, bolt] = listToBuy("mtg")
+  const view = renderCards()
+  fireEvent.press(view.getByTestId("collection-tabs-buy"))
+
+  expect(view.queryByTestId("collection-move-bought")).toBeNull()
+  fireEvent.press(view.getByTestId(`collection-to-buy-check-${sol.id}`))
+  expect(view.getByTestId("collection-move-bought")).toBeTruthy()
+  fireEvent.press(view.getByTestId(`collection-to-buy-check-${rhystic.id}`))
+
+  fireEvent.press(view.getByTestId("collection-move-bought"))
+
+  expect(listToBuy("mtg")).toEqual([expect.objectContaining({ id: bolt.id, done: false })])
+  const owned = listCollectionEntries({ game: "mtg" })
+  expect(owned).toHaveLength(2)
+  expect(owned.find((entry) => entry.name === "Sol Ring")).toEqual(
+    expect.objectContaining({
+      cardId: "ora-sol",
+      printingId: "cmm-410",
+      setCode: "cmm",
+      collectorNumber: "410",
+      quantity: 2,
+    }),
+  )
+  expect(owned.find((entry) => entry.name === "Rhystic Study")).toEqual(
+    expect.objectContaining({
+      cardId: "ora-rhys",
+      printingId: "pcy-45",
+      quantity: 1,
+    }),
+  )
+  expect(view.getByTestId("collection-moved-bought").props.children).toBe(
+    "Moved 3 copies to your collection",
+  )
+  expect(view.queryByTestId("collection-move-bought")).toBeNull()
+
+  // why: toggling anything else clears the move confirmation.
+  fireEvent.press(view.getByTestId(`collection-to-buy-check-${bolt.id}`))
+  expect(view.queryByTestId("collection-moved-bought")).toBeNull()
+})
+
+it("keeps uncached stated printings and foil-only finishes when moving bought rows to the collection", () => {
+  catalogDb.replacePrintings(
+    "mtg",
+    [
+      {
+        game: "mtg",
+        printingId: "2ed-270",
+        cardId: "ora-sol",
+        name: "Sol Ring",
+        nameNormalized: "sol ring",
+        setCode: "2ed",
+        collectorNumber: "270",
+        finishes: ["nonfoil"],
+      },
+      {
+        game: "mtg",
+        printingId: "v10-12",
+        cardId: "ora-mox",
+        name: "Mox Diamond",
+        nameNormalized: "mox diamond",
+        setCode: "v10",
+        collectorNumber: "12",
+        finishes: ["foil"],
+      },
+    ],
+    "v1",
+  )
+  addToToBuy("mtg", {
+    name: "Sol Ring",
+    printingId: "trc-499",
+    setCode: "trc",
+    collectorNumber: "499",
+    quantity: 1,
+  })
+  addToToBuy("mtg", {
+    name: "Mox Diamond",
+    cardId: "ora-mox",
+    printingId: "v10-12",
+    setCode: "v10",
+    collectorNumber: "12",
+    quantity: 1,
+  })
+  const [sol, mox] = listToBuy("mtg")
+  const view = renderCards()
+  fireEvent.press(view.getByTestId("collection-tabs-buy"))
+  fireEvent.press(view.getByTestId(`collection-to-buy-check-${sol.id}`))
+  fireEvent.press(view.getByTestId(`collection-to-buy-check-${mox.id}`))
+  fireEvent.press(view.getByTestId("collection-move-bought"))
+
+  const owned = listCollectionEntries({ game: "mtg" })
+  expect(owned.find((entry) => entry.name === "Sol Ring")).toEqual(
+    expect.objectContaining({
+      cardId: "name:sol ring",
+      printingId: "trc-499",
+      setCode: "trc",
+      collectorNumber: "499",
+      finish: "nonfoil",
+      quantity: 1,
+    }),
+  )
+  expect(owned.find((entry) => entry.name === "Mox Diamond")).toEqual(
+    expect.objectContaining({
+      cardId: "ora-mox",
+      printingId: "v10-12",
+      finish: "foil",
+      quantity: 1,
+    }),
+  )
+})
+
 it("excludes checked-off cards from remaining totals and copied text, and confirms copy", async () => {
   jest.mocked(Clipboard.setStringAsync).mockClear()
   addToToBuy("mtg", {

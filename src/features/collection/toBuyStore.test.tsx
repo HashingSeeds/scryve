@@ -11,6 +11,7 @@ import {
   addToToBuy,
   changeToBuyQuantity,
   listToBuy,
+  removeToBuyEntries,
   setToBuyDone,
   toBuyQuantity,
   useToBuyRevision,
@@ -121,6 +122,23 @@ describe("toBuyStore", () => {
     const [entry] = listToBuy("mtg")
     setToBuyDone("mtg", entry.id, true)
     expect(listToBuy("mtg")[0].done).toBe(true)
+  })
+
+  it("removes only the specified ids in one write, no-op when none match", () => {
+    addToToBuy("mtg", { name: "Sol Ring", printingId: "trc-499", quantity: 1 })
+    addToToBuy("mtg", { name: "Rhystic Study", printingId: "pcy-45", quantity: 1 })
+    const [sol, rhystic] = listToBuy("mtg")
+    const setSpy = jest.spyOn(storage, "set")
+
+    removeToBuyEntries("mtg", new Set([sol.id]))
+    expect(setSpy).toHaveBeenCalledTimes(1)
+    expect(listToBuy("mtg")).toEqual([expect.objectContaining({ id: rhystic.id })])
+
+    removeToBuyEntries("mtg", new Set(["missing-id"]))
+    expect(setSpy).toHaveBeenCalledTimes(1)
+    expect(listToBuy("mtg")).toEqual([expect.objectContaining({ id: rhystic.id })])
+
+    setSpy.mockRestore()
   })
 
   it("isolates To buy lists per collection scope and preserves legacy local data", () => {
