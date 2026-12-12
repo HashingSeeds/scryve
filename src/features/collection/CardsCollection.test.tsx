@@ -398,6 +398,8 @@ it("shows Places cleanly without unmounting tabs, and preserves active query whe
 
     fireEvent.press(view.getByTestId("collection-tabs-buy"))
     expect(view.getByTestId("collection-tabs")).toBe(tabsNode)
+    expect(view.queryByText("Sol Ring")).toBeNull()
+    fireEvent.press(view.getByTestId("collection-tabs-catalog"))
     expect(view.getByText("Sol Ring")).toBeTruthy()
 
     fireEvent.press(view.getByTestId("collection-tabs-places"))
@@ -567,7 +569,11 @@ it("marks a card on the To buy list with its count and totals the To buy tab", a
 
     expect(within(view.getByTestId("collection-tabs-buy")).getByText("2")).toBeTruthy()
     fireEvent.press(view.getByTestId("collection-tabs-buy"))
-    expect(view.getByText("2× Sol Ring")).toBeTruthy()
+    expect(view.getByText("2×")).toBeTruthy()
+    fireEvent.press(view.getByText("Sol Ring"))
+    expect(await view.findByTestId("card-focus-buy")).toBeTruthy()
+    fireEvent.press(view.getByTestId("card-focus-buy"))
+    expect(listToBuy("mtg")).toMatchObject([{ printingId: "cmm-410", quantity: 3 }])
   } finally {
     jest.useRealTimers()
   }
@@ -614,44 +620,6 @@ it("excludes checked-off cards from remaining totals and copied text, and confir
   expect(view.queryByTestId("collection-copy-list")).toBeNull()
 })
 
-it("adds catalog search results to To buy when searching on the To buy tab", async () => {
-  addCollectionCard(solRing)
-  mockAction.mockResolvedValue([
-    { scryfallId: "cmm-410", oracleId: "ora-sol", name: "Sol Ring", typeLine: "Artifact" },
-  ])
-  jest.useFakeTimers()
-  try {
-    const view = renderCards()
-    fireEvent.press(view.getByTestId("collection-tabs-buy"))
-    fireEvent.changeText(view.getByTestId("card-search-input"), "sol")
-    await act(async () => jest.advanceTimersByTime(400))
-
-    fireEvent.press(view.getByLabelText("Add Sol Ring"))
-    expect(listCollectionEntries({ game: "mtg" })).toEqual([
-      expect.objectContaining({ printingId: "cmm-410", quantity: 1 }),
-    ])
-    expect(listToBuy("mtg")).toEqual([
-      expect.objectContaining({
-        name: "Sol Ring",
-        printingId: "cmm-410",
-        quantity: 1,
-        priceCents: 250,
-      }),
-    ])
-    expect(within(view.getByTestId("collection-tabs-buy")).getByText("1")).toBeTruthy()
-    expect(within(view.getByLabelText("Add Sol Ring")).getByText("1×")).toBeTruthy()
-
-    fireEvent.press(view.getByLabelText("Add Sol Ring"))
-    expect(listToBuy("mtg")).toEqual([
-      expect.objectContaining({ name: "Sol Ring", printingId: "cmm-410", quantity: 2 }),
-    ])
-    expect(within(view.getByTestId("collection-tabs-buy")).getByText("2")).toBeTruthy()
-    expect(within(view.getByLabelText("Add Sol Ring")).getByText("2×")).toBeTruthy()
-  } finally {
-    jest.useRealTimers()
-  }
-})
-
 it("preserves the search result printing id without borrowing an older catalog printing's price", async () => {
   mockAction.mockResolvedValue([
     {
@@ -666,11 +634,11 @@ it("preserves the search result printing id without borrowing an older catalog p
   jest.useFakeTimers()
   try {
     const view = renderCards()
-    fireEvent.press(view.getByTestId("collection-tabs-buy"))
     fireEvent.changeText(view.getByTestId("card-search-input"), "sol")
     await act(async () => jest.advanceTimersByTime(400))
 
-    fireEvent.press(view.getByLabelText("Add Sol Ring"))
+    fireEvent.press(view.getByText("Sol Ring"))
+    fireEvent.press(await view.findByTestId("card-focus-buy"))
     expect(listToBuy("mtg")).toEqual([
       expect.objectContaining({
         name: "Sol Ring",

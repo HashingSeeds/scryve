@@ -53,7 +53,6 @@ import { formatCopies, formatCurrency, joinParts } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
 import type { ThemedStyle } from "@/theme/types"
-import { accessibleForeground } from "@/utils/colorContrast"
 import { storage } from "@/utils/storage"
 
 import {
@@ -174,10 +173,14 @@ export function CardsCollection({
       : undefined,
   )
   const buyFocusPrinting = shownBuyFocus
-    ? resolveCardPrinting(game, {
-        name: shownBuyFocus.name,
-        printingId: shownBuyFocus.printingId,
-      }).printing
+    ? resolveCardPrinting(
+        game,
+        {
+          name: shownBuyFocus.name,
+          printingId: shownBuyFocus.printingId,
+        },
+        { match: "statedOnly" },
+      ).printing
     : undefined
 
   // why: the list stays mounted under the scanner; following each scan's revision re-listed and re-valued the whole collection behind it.
@@ -345,22 +348,6 @@ export function CardsCollection({
     })
   }
 
-  function catalogBuyCard(card: SearchCard) {
-    const resolved = resolveCardPrinting(game, searchPrintingRef(card), { match: "statedOnly" })
-    const printing = resolved.printing
-    const retailCents = printing
-      ? lookupPrintingPrice(game, printing.printingId, "nonfoil", "NM").retailCents
-      : undefined
-    return {
-      name: printing?.name ?? card.name,
-      printingId: resolved.statedId,
-      cardId: printing?.cardId ?? ("oracleId" in card ? card.oracleId : card.cardId),
-      setCode: printing?.setCode ?? card.setCode,
-      collectorNumber: printing?.collectorNumber ?? card.collectorNumber,
-      priceCents: retailCents && retailCents > 0 ? retailCents : undefined,
-    }
-  }
-
   function moveTo(ids: readonly string[], binderId: string | undefined) {
     moveCollectionEntries(ids, binderId)
     setSelection(undefined)
@@ -503,6 +490,28 @@ export function CardsCollection({
       () => {},
     )
   }
+  function addPrintingToBuy({ name }: { name: string }, printing: BuyPrinting) {
+    addToToBuy(game, {
+      ...printing,
+      name,
+      quantity: 1,
+      priceCents: printing.priceCents && printing.priceCents > 0 ? printing.priceCents : undefined,
+    })
+  }
+  function printingCount({ name }: { name: string }, printing: BuyPrinting) {
+    return toBuyQuantity(toBuyList, { name, printingId: printing.printingId })
+  }
+  function renderBuyRow(entry: ToBuyEntry) {
+    return (
+      <ToBuyRow
+        key={entry.id}
+        entry={entry}
+        onToggle={() => setToBuyDone(game, entry.id, !entry.done)}
+        onChangeQuantity={(delta) => changeToBuyQuantity(game, entry.id, delta)}
+        onShow={() => setBuyFocus(entry)}
+      />
+    )
+  }
   const buySummary = (
     <>
       <View style={themed($summary)}>
@@ -530,17 +539,7 @@ export function CardsCollection({
       {toBuyList.length === 0 ? (
         <Text size="sm" tone="dim" tx="decks:collection.emptyToBuy" />
       ) : null}
-      {toBuyList.map((entry) =>
-        entry.done ? null : (
-          <ToBuyRow
-            key={entry.id}
-            entry={entry}
-            onToggle={() => setToBuyDone(game, entry.id, !entry.done)}
-            onChangeQuantity={(delta) => changeToBuyQuantity(game, entry.id, delta)}
-            onShow={() => setBuyFocus(entry)}
-          />
-        ),
-      )}
+      {toBuyRemaining.map(renderBuyRow)}
       {toBuyRemaining.length < toBuyList.length ? (
         <SectionHeader
           label={translate("decks:collection.bought")}
@@ -548,17 +547,7 @@ export function CardsCollection({
           style={themed($placesHeader)}
         />
       ) : null}
-      {toBuyList.map((entry) =>
-        entry.done ? (
-          <ToBuyRow
-            key={entry.id}
-            entry={entry}
-            onToggle={() => setToBuyDone(game, entry.id, !entry.done)}
-            onChangeQuantity={(delta) => changeToBuyQuantity(game, entry.id, delta)}
-            onShow={() => setBuyFocus(entry)}
-          />
-        ) : null,
-      )}
+      {toBuyList.filter((entry) => entry.done).map(renderBuyRow)}
     </>
   )
   const summary = view ? (
@@ -696,26 +685,14 @@ export function CardsCollection({
     onClearFilters: () => setSort("value"),
     searchReset,
     tabs,
-    summaryWhileSearching: buying,
     summary,
     // why: the To buy tab is a plain list; its cards are added from Catalog's card dialog.
     hideSearch: buying,
     entries: buying ? EMPTY_ENTRIES : entries,
     // why: Catalog is a search landing; owned rows live in the Places drill-ins until a search matches them.
     entriesOnSearch: !view,
-    onBuy: (card, printing) =>
-      addToToBuy(game, {
-        name: card.name,
-        printingId: printing.printingId,
-        cardId: printing.cardId,
-        setCode: printing.setCode,
-        collectorNumber: printing.collectorNumber,
-        quantity: 1,
-        priceCents:
-          printing.priceCents && printing.priceCents > 0 ? printing.priceCents : undefined,
-      }),
-    toBuyCount: (card, printing) =>
-      toBuyQuantity(toBuyList, { name: card.name, printingId: printing.printingId }),
+    onBuy: addPrintingToBuy,
+    toBuyCount: printingCount,
     rowState: buying ? toBuyRevision : selection,
     renderEntry: ({ entry, retailCents }) => (
       <CollectionEntryRow
@@ -746,44 +723,16 @@ export function CardsCollection({
         retailCents ? formatCurrency(retailCents, "USD") : "",
       ])
     },
-    catalogAction: (card) => {
-      if (!buying) {
-        return (
-          <TouchableOpacity
-            accessibilityRole="button"
-            accessibilityLabel={translate("decks:collection.addCard", { card: card.name })}
-            style={themed($addButton)}
-            onPress={() => addFromCatalog(card)}
-          >
-            <Icon icon="plus" size={20} color={theme.colors.tint} />
-          </TouchableOpacity>
-        )
-      }
-      const buyCard = catalogBuyCard(card)
-      const count = toBuyQuantity(toBuyList, buyCard)
-      return (
-        <TouchableOpacity
-          accessibilityRole="button"
-          accessibilityLabel={translate("decks:collection.addCard", { card: card.name })}
-          accessibilityValue={
-            count ? { text: translate("decks:cardFocus.inToBuy", { count }) } : undefined
-          }
-          style={[themed($addButton), count ? themed($addButtonActive) : undefined]}
-          onPress={() => addToToBuy(game, { ...buyCard, quantity: 1 })}
-        >
-          {count ? (
-            <Text
-              size="xs"
-              weight="semiBold"
-              style={themed($addButtonActiveText)}
-              text={formatCopies(count)}
-            />
-          ) : (
-            <Icon icon="plus" size={20} color={theme.colors.tint} />
-          )}
-        </TouchableOpacity>
-      )
-    },
+    catalogAction: (card) => (
+      <TouchableOpacity
+        accessibilityRole="button"
+        accessibilityLabel={translate("decks:collection.addCard", { card: card.name })}
+        style={themed($addButton)}
+        onPress={() => addFromCatalog(card)}
+      >
+        <Icon icon="plus" size={20} color={theme.colors.tint} />
+      </TouchableOpacity>
+    ),
   }
 
   const editingCopies = editingEntry
@@ -1014,7 +963,10 @@ export function CardsCollection({
           key={shownBuyFocus.id}
           card={{
             game,
-            cardId: shownBuyFocus.cardId ?? buyFocusPrinting?.cardId ?? shownBuyFocus.printingId,
+            cardId: shownBuyFocus.printingId ?? shownBuyFocus.cardId,
+            printingId: shownBuyFocus.printingId,
+            setCode: shownBuyFocus.setCode,
+            collectorNumber: shownBuyFocus.collectorNumber,
             name: shownBuyFocus.name,
             imageUrl: buyFocusPrinting?.imageUrl,
             smallImageUrl: buyFocusPrinting?.smallImageUrl,
@@ -1031,24 +983,8 @@ export function CardsCollection({
           showQuantity={false}
           format={format}
           pricing="dim"
-          onBuy={(printing: BuyPrinting) =>
-            addToToBuy(game, {
-              name: shownBuyFocus.name,
-              printingId: printing.printingId,
-              cardId: printing.cardId,
-              setCode: printing.setCode,
-              collectorNumber: printing.collectorNumber,
-              quantity: 1,
-              priceCents:
-                printing.priceCents && printing.priceCents > 0 ? printing.priceCents : undefined,
-            })
-          }
-          toBuyCount={(printing: BuyPrinting) =>
-            toBuyQuantity(toBuyList, {
-              name: shownBuyFocus.name,
-              printingId: printing.printingId,
-            })
-          }
+          onBuy={(printing) => addPrintingToBuy(shownBuyFocus, printing)}
+          toBuyCount={(printing) => printingCount(shownBuyFocus, printing)}
         />
       ) : null}
     </View>
@@ -1242,13 +1178,6 @@ const $addButton: ThemedStyle<ViewStyle> = ({ colors, radius, spacing }) => ({
   borderWidth: 1,
   borderColor: colors.separator,
   borderRadius: radius.sm,
-})
-const $addButtonActive: ThemedStyle<ViewStyle> = ({ colors }) => ({
-  backgroundColor: colors.tint,
-  borderColor: colors.tint,
-})
-const $addButtonActiveText: ThemedStyle<TextStyle> = ({ colors }) => ({
-  color: accessibleForeground(colors.tint),
 })
 const $tint: ThemedStyle<TextStyle> = ({ colors }) => ({ color: colors.tint })
 const $multiline: ViewStyle = { minHeight: 100 }

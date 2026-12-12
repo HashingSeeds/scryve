@@ -250,8 +250,10 @@ it("keeps the To buy tab a plain list: no search bar, no catalog results", () =>
 
   // why: the query persists across tabs, so the hidden bar must stay hidden even with a query active.
   fireEvent.press(view.getByTestId("collection-tabs-catalog"))
-  fireEvent.changeText(view.getByTestId("card-search-input"), "sol")
+  fireEvent.changeText(view.getByTestId("card-search-input"), "f:mod")
+  expect(view.getByTestId("card-search-suggestion-f:modern")).toBeTruthy()
   fireEvent.press(view.getByTestId("collection-tabs-buy"))
   expect(view.queryByTestId("card-search-input")).toBeNull()
+  expect(view.queryByTestId("card-search-suggestion-f:modern")).toBeNull()
   expect(view.getByTestId("collection-buy-total")).toBeTruthy()
 })

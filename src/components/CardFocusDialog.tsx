@@ -52,6 +52,9 @@ export type FocusedCard = CardImageIdentity & {
   smallImageUrl?: string
   quantity: number
   boardLabel: string
+  printingId?: string
+  setCode?: string
+  collectorNumber?: string
   commanderColor?: CommanderColor
 }
 
@@ -238,7 +241,9 @@ export function CardFocusDialog({
   const printingIndex = selectedPrintingId
     ? printings.findIndex((candidate) => candidate.printingId === selectedPrintingId)
     : -1
-  const focusedPrinting = printingIndex >= 0 ? printings[printingIndex] : printings[0]
+  // why: a new printing may not be in the local pack yet. Never substitute another set's price or id.
+  const focusedPrinting =
+    printingIndex >= 0 ? printings[printingIndex] : card.printingId ? undefined : printings[0]
   const cycle = useCallback(
     (step: number) => {
       if (printings.length < 2 || !focusedPrinting) return
@@ -272,8 +277,8 @@ export function CardFocusDialog({
     // why: a Magic result whose printings have not published still carries its Scryfall id; Pokemon stays name-only.
     printingId: focusedPrinting?.printingId ?? (catalogProvider ? card.cardId : undefined),
     cardId: focusedPrinting?.cardId ?? (catalogProvider ? card.cardId : undefined),
-    setCode: focusedPrinting?.setCode,
-    collectorNumber: focusedPrinting?.collectorNumber,
+    setCode: focusedPrinting ? focusedPrinting.setCode : card.setCode,
+    collectorNumber: focusedPrinting ? focusedPrinting.collectorNumber : card.collectorNumber,
     priceCents: printingPrice,
   }
   const bought = onBuy && toBuyCount ? toBuyCount(buyPrinting) : 0
