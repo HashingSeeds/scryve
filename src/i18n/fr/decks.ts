@@ -816,6 +816,7 @@ export default {
     signatureChampion: "{{card}} est la carte Signature d’un autre champion. Retirez-la.",
     banned: "{{card}} est bannie en {{format}}. Retirez-la.",
     notLegal: "{{card}} n’est pas légale en {{format}}. Retirez-la.",
+    notLegalGroup: "Ces cartes ne sont pas légales en {{format}} : {{cards}}. Retirez-les.",
     colorIdentity:
       "{{card}} est {{colors}}, hors de l’identité couleur {{identity}} de votre commandant. Retirez-la.",
     colorless: "incolore",

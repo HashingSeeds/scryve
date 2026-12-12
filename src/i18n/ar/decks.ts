@@ -882,6 +882,7 @@ export default {
     signatureChampion: "البطاقة {{card}} هي بطاقة التوقيع لبطل آخر. أزلها.",
     banned: "البطاقة {{card}} محظورة في النمط {{format}}. أزلها.",
     notLegal: "البطاقة {{card}} غير مسموحة في النمط {{format}}. أزلها.",
+    notLegalGroup: "البطاقات {{cards}} غير مسموح بها في نمط {{format}}. أزلها.",
     colorIdentity: "البطاقة {{card}} بألوان {{colors}}، خارج هوية قائدك {{identity}}. أزلها.",
     colorless: "بلا ألوان",
   },
