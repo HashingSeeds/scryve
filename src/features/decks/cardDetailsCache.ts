@@ -136,7 +136,7 @@ const pendingSqliteDetails = new Map<string, FocusedCardDetails>()
 onStorageClear(() => {
   pendingSqliteDetails.clear()
   cachedSqliteDetails = undefined
-  pdhRepairAttempted.clear()
+  repairAttempted.clear()
 })
 
 function sqliteDetailsSnapshot(): Record<string, FocusedCardDetails> {
@@ -268,7 +268,7 @@ export function readCardDetail(
 }
 
 export function clearCardDetails(store?: CardDetailStore): void {
-  pdhRepairAttempted.clear()
+  repairAttempted.clear()
   const blobStore = effectiveStore(store)
   if (blobStore) {
     sessionDetails.delete(blobStore)
@@ -294,6 +294,20 @@ export function partialMagicDetails(details: FocusedCardDetails) {
   return details.commanderEligibility !== undefined && details.commanderRulesUpdatedAt === undefined
 }
 
+const COMMANDER_RULES_TTL_MS = 24 * 60 * 60 * 1000
+
+/**
+ * why: details cached before a set's release or a ban-list change keep flagging cards Scryfall now
+ * calls legal, so a non-legal flag older than the server's freshness window re-verifies once a day.
+ */
+export function staleCommanderLegality(details: FocusedCardDetails) {
+  return (
+    details.commanderLegality !== undefined &&
+    details.commanderLegality !== "legal" &&
+    !(Date.parse(details.commanderRulesUpdatedAt ?? "") >= Date.now() - COMMANDER_RULES_TTL_MS)
+  )
+}
+
 function missingPauperCommanderLegality(
   game: string,
   details: FocusedCardDetails,
@@ -313,6 +327,7 @@ function missingPauperCommanderLegality(
  */
 export function staleCardDetails(game: string, details: FocusedCardDetails, format?: string) {
   if (partialMagicDetails(details)) return true
+  if (staleCommanderLegality(details)) return true
   if (missingPauperCommanderLegality(game, details, format)) return true
   if (game !== "lorcana") return false
   const lines = (details.oracleText ?? "").split("\n")
@@ -336,9 +351,9 @@ export type FetchCardDetailsOptions = {
   deviceId?: string
 }
 
-const PDH_REPAIR_BATCH_SIZE = 75
-const pdhRepairAttempted = new Set<string>()
-const pdhRepairInFlight = new Map<string, Promise<DetailBatch>>()
+const REPAIR_BATCH_SIZE = 75
+const repairAttempted = new Set<string>()
+const repairInFlight = new Map<string, Promise<DetailBatch>>()
 
 function lookupFor(
   card: DeckCard,
@@ -356,7 +371,7 @@ function lookupFor(
   const stale =
     entry !== undefined &&
     staleCardDetails(game, entry, format) &&
-    !(onlyMissingPdh && pdhRepairAttempted.has(key))
+    !(onlyMissingPdh && repairAttempted.has(key))
   // why: only catalog cards send facets; Scryfall details never have them, so asking again would loop.
   if (entry && !stale && (!wantsFacets || card.scryfallId || entry.facets !== undefined))
     return undefined
@@ -394,7 +409,7 @@ async function fetchCardDetailsInternal(
       if (format !== "paupercommander" || waiting.length === 0) return found
       const refreshed = loadCardDetails(store)
       const waitedStale = lookups.flatMap((item) => {
-        if (!item.scryfallId || pdhRepairAttempted.has(item.key)) return []
+        if (!item.scryfallId || repairAttempted.has(item.key)) return []
         const entry = refreshed[item.key]
         return entry && missingPauperCommanderLegality(game, entry, format)
           ? [{ key: item.key, scryfallId: item.scryfallId }]
@@ -408,24 +423,24 @@ async function fetchCardDetailsInternal(
       ...(await fetchCardDetailsInternal(client, game, cards, store, options, false)),
     ]
   }
-  /** why: rows cached before Pauper Commander shipped lack its legality, so PDH decks batch-heal stale server rows through Scryfall's 75-card collection endpoint with a device id instead of burning per-card lookup quota. */
+  /** why: rows cached before Pauper Commander shipped lack its legality, and legality flags predate release and ban-list updates, so decks batch-heal stale server rows through Scryfall's 75-card collection endpoint with a device id instead of burning per-card lookup quota. */
   const healStaleItems = async (
     stale: readonly { key: string; scryfallId: string }[],
   ): Promise<DetailBatch> => {
     if (stale.length === 0) return []
     const wantedKeys = new Set(stale.map((entry) => entry.key))
     const waitingRepairs = [
-      ...new Set(stale.flatMap((entry) => pdhRepairInFlight.get(entry.key) ?? [])),
+      ...new Set(stale.flatMap((entry) => repairInFlight.get(entry.key) ?? [])),
     ]
     const toRepair = stale.filter(
-      (entry) => !pdhRepairInFlight.has(entry.key) && !pdhRepairAttempted.has(entry.key),
+      (entry) => !repairInFlight.has(entry.key) && !repairAttempted.has(entry.key),
     )
     let ownRepair: Promise<DetailBatch> | undefined
     if (toRepair.length > 0) {
       const runRepair = async (): Promise<DetailBatch> => {
         const deviceId = options?.deviceId ?? new LocalGameRepository().getDeviceId()
         const healed: DetailBatch = []
-        for (const batch of chunked(toRepair, PDH_REPAIR_BATCH_SIZE)) {
+        for (const batch of chunked(toRepair, REPAIR_BATCH_SIZE)) {
           try {
             const refreshed = await client.action(api.cards.byIds, {
               scryfallIds: batch.map((entry) => entry.scryfallId),
@@ -435,7 +450,7 @@ async function fetchCardDetailsInternal(
               refreshed.map((entry) => [entry.scryfallId.toLowerCase(), entry.details]),
             )
             for (const entry of batch) {
-              pdhRepairAttempted.add(entry.key)
+              repairAttempted.add(entry.key)
               const details = byId.get(entry.scryfallId.toLowerCase())
               if (details) healed.push({ key: entry.key, details })
             }
@@ -455,12 +470,12 @@ async function fetchCardDetailsInternal(
       // why: register the repair before awaiting byIds so concurrent PDH waiters behind a format-less fetch share one collection request.
       const tracked: Promise<DetailBatch> = runRepair().finally(() => {
         for (const entry of toRepair) {
-          if (pdhRepairInFlight.get(entry.key) === tracked) pdhRepairInFlight.delete(entry.key)
+          if (repairInFlight.get(entry.key) === tracked) repairInFlight.delete(entry.key)
           if (inFlight.get(entry.key) === tracked) inFlight.delete(entry.key)
         }
       })
       for (const entry of toRepair) {
-        pdhRepairInFlight.set(entry.key, tracked)
+        repairInFlight.set(entry.key, tracked)
         if (!inFlight.has(entry.key)) inFlight.set(entry.key, tracked)
       }
       ownRepair = tracked
@@ -480,17 +495,15 @@ async function fetchCardDetailsInternal(
     }
     return healed
   }
+  /** why: detailsBatch serves cached server rows whatever their age, so a batch result still carrying a stale flag is repaired through byIds, which refetches rows older than the freshness window. */
   const healStale = async (found: DetailBatch) => {
-    if (format !== "paupercommander") return found
     const lookupByKey = new Map(lookups.map((item) => [item.key, item]))
     const stale = found.flatMap((entry) => {
       const scryfallId = lookupByKey.get(entry.key)?.scryfallId
-      if (
-        !scryfallId ||
-        pdhRepairAttempted.has(entry.key) ||
-        !missingPauperCommanderLegality(game, entry.details, format)
-      )
-        return []
+      const staleLegality =
+        missingPauperCommanderLegality(game, entry.details, format) ||
+        staleCommanderLegality(entry.details)
+      if (!scryfallId || repairAttempted.has(entry.key) || !staleLegality) return []
       return [{ key: entry.key, scryfallId }]
     })
     const healed = await healStaleItems(stale)
