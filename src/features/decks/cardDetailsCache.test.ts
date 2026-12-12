@@ -240,6 +240,89 @@ describe("card details cache", () => {
     ])
   })
 
+  it("heals a Commander deck card cached with a stale non-legal flag through byIds", async () => {
+    const store = memoryStore()
+    saveCardDetails(
+      {
+        "stale-trk-id": {
+          typeLine: "Creature — Human Officer",
+          commanderEligibility: "ineligible",
+          commanderLegality: "not_legal",
+          commanderRulesUpdatedAt: "2026-01-01T00:00:00.000Z",
+        },
+      },
+      store,
+    )
+    const query = jest.fn(async () => [
+      {
+        key: "stale-trk-id",
+        details: {
+          typeLine: "Creature — Human Officer",
+          commanderEligibility: "ineligible",
+          commanderLegality: "not_legal",
+          commanderRulesUpdatedAt: "2026-01-01T00:00:00.000Z",
+        },
+      },
+    ])
+    const action = jest.fn(async () => [
+      {
+        scryfallId: "stale-trk-id",
+        details: {
+          typeLine: "Creature — Human Officer",
+          commanderEligibility: "ineligible",
+          commanderLegality: "legal",
+          commanderRulesUpdatedAt: new Date().toISOString(),
+        },
+      },
+    ])
+    const found = await fetchCardDetails(
+      { query, action },
+      "mtg",
+      [{ name: "Tactical Officer", quantity: 1, scryfallId: "stale-trk-id" }],
+      store,
+      { format: "commander", deviceId: "device-test-0001" },
+    )
+    expect(query).toHaveBeenCalledTimes(1)
+    expect(action).toHaveBeenCalledTimes(1)
+    expect(action).toHaveBeenCalledWith(expect.anything(), {
+      scryfallIds: ["stale-trk-id"],
+      deviceId: "device-test-0001",
+    })
+    expect(readCardDetail("stale-trk-id", store)).toMatchObject({ commanderLegality: "legal" })
+    expect(found).toEqual([
+      {
+        key: "stale-trk-id",
+        details: expect.objectContaining({ commanderLegality: "legal" }),
+      },
+    ])
+  })
+
+  it("does not re-verify a Commander flag cached within the last day", async () => {
+    const store = memoryStore()
+    saveCardDetails(
+      {
+        "fresh-id": {
+          typeLine: "Artifact",
+          commanderEligibility: "ineligible",
+          commanderLegality: "banned",
+          commanderRulesUpdatedAt: new Date().toISOString(),
+        },
+      },
+      store,
+    )
+    const query = jest.fn(async () => [])
+    const action = jest.fn()
+    await fetchCardDetails(
+      { query, action },
+      "mtg",
+      [{ name: "Mana Crypt", quantity: 1, scryfallId: "fresh-id" }],
+      store,
+      { format: "commander" },
+    )
+    expect(query).not.toHaveBeenCalled()
+    expect(action).not.toHaveBeenCalled()
+  })
+
   it("fires zero actions when opening a pre-#1257 cached 100-card Commander, Modern, or Standard deck", async () => {
     const store = memoryStore()
     const cards = Array.from({ length: 100 }, (_, index) => ({
