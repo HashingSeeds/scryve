@@ -2,6 +2,7 @@ import { useEffect, useState } from "react"
 import { useConvex } from "convex/react"
 import type { FunctionReturnType } from "convex/server"
 
+import { registerMemoryPressureCleaner } from "@/utils/memoryPressure"
 import { loadString, saveString } from "@/utils/storage"
 
 import { cardNameIndex, catalogNameIndex, type CardNameIndex } from "./cardNameMatch"
@@ -14,6 +15,12 @@ const CARD_NAMES_KEY = "scryve.cards.names.v2"
 const CARD_NAMES_MAX_AGE_MS = 7 * 86_400_000
 
 let lastBuilt: { catalog: CardNameCatalog; index: CardNameIndex } | undefined
+
+export function clearCardNameIndexCache() {
+  lastBuilt = undefined
+}
+
+registerMemoryPressureCleaner(clearCardNameIndexCache)
 
 function indexFor(catalog: CardNameCatalog) {
   if (

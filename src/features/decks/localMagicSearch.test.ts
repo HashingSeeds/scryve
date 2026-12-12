@@ -1,5 +1,10 @@
 import { cardNameIndex } from "./cardNameMatch"
-import { localMagicSearch, type MagicSearch, parseMagicCards } from "./localMagicSearch"
+import {
+  localMagicSearch,
+  type MagicSearch,
+  oracleExcerpt,
+  parseMagicCards,
+} from "./localMagicSearch"
 import { compareCardNames, magicTextIndex } from "../../../convex/lib/magicDataset"
 
 const card = (name: string, fields: Record<string, unknown> = {}) => ({
@@ -94,6 +99,7 @@ const typed = parseMagicCards(
     cards: [
       card("Goblin Guide", {
         typeLine: "Creature — Goblin Scout",
+        rarity: "rare",
         manaValue: 1,
         power: "2",
         toughness: "2",
@@ -101,6 +107,7 @@ const typed = parseMagicCards(
       }),
       card("Grave Titan", {
         typeLine: "Creature — Giant",
+        rarity: "mythic",
         manaValue: 6,
         power: "6",
         toughness: "6",
@@ -108,12 +115,18 @@ const typed = parseMagicCards(
       }),
       card("Gisela, Blade of Goldnight", {
         typeLine: "Legendary Creature — Angel",
+        rarity: "mythic",
         manaValue: 7,
         power: "5",
         toughness: "5",
         legalFormats: ["commander"],
       }),
-      card("Gitaxian Probe", { typeLine: "Sorcery", manaValue: 1, legalFormats: ["legacy"] }),
+      card("Gitaxian Probe", {
+        typeLine: "Sorcery",
+        rarity: "common",
+        manaValue: 1,
+        legalFormats: ["legacy"],
+      }),
     ],
   }),
 )
@@ -159,8 +172,24 @@ test.each<[string, Partial<MagicSearch>, string[]]>([
   expect(searchTyped(search)).toEqual(expected)
 })
 
-test("a card file without legal formats leaves a legality search to Scryfall", () => {
+test.each([
+  ["common rarity", { filters: { rarity: ["common"] } }],
+  ["common or rare rarity", { filters: { rarity: ["common", "rare"] } }],
+])("leaves %s to Scryfall", (_name, search) => {
+  // why: the file holds one printing's rarity, so a rarity filter would hide cards whose other printings match.
+  expect(searchTyped(search)).toBeUndefined()
+})
+
+test("a card file without legal formats or a newly added format leaves that format search to Scryfall", () => {
   expect(search("dragon", { filters: { format: ["modern"] } })).toBeUndefined()
+  expect(searchTyped({ filters: { format: ["paupercommander"] } })).toBeUndefined()
+  expect(
+    searchTyped({ text: "goblin", commander: true, commanderFormat: "paupercommander" }),
+  ).toBeUndefined()
+})
+
+test("a rarity filter leaves the search to Scryfall, whose printings carry their own rarities", () => {
+  expect(search("dragon", { filters: { rarity: ["common"] } })).toBeUndefined()
 })
 
 test.each([
@@ -362,4 +391,19 @@ test("a Commander-banned card is not counted as most played among text matches",
   expect(
     searchText("draw a card", magicTextIndex(cards), cards)?.text.map((match) => match.card.name),
   ).toEqual(["Mind Stone", "Library of Alexandria"])
+})
+
+test("oracleExcerpt preserves symbols, punctuation, and capitalization from oracle text", () => {
+  expect(
+    oracleExcerpt(
+      "Put a +1/+1 counter on target creature. {2}{G}{G}{G}: Elf creatures you control get +3/+3 and gain trample until end of turn.",
+      "1 1 counter",
+    ),
+  ).toBe("Put a +1/+1 counter on target creature. {2}{G}{G}{G}: Elf creatures…")
+  expect(
+    oracleExcerpt(
+      "{2}{G}{G}{G}: Elf creatures you control get +3/+3 until end of turn.",
+      "elf creatures",
+    ),
+  ).toBe("{2}{G}{G}{G}: Elf creatures you control get +3/+3 until end of turn.")
 })

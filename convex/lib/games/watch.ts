@@ -149,7 +149,7 @@ async function spectatorBoard(ctx: QueryCtx, game: Doc<"games">, seats: Doc<"gam
     system,
     format: game.format ?? game.ruleset,
     ...(game.matchBestOf
-      ? { match: await matchProjection(ctx, game, { isHost: false, eventCount: 0 }) }
+      ? { match: await matchProjection(ctx, game, { isHost: false, played: false }) }
       : {}),
     players: players.map((player, index) => ({
       playerId: player._id,

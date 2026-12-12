@@ -462,6 +462,12 @@ export default {
       playerOption: "اللاعب {{name}}، {{life}}",
       winnerOption: "اللاعب {{name}}، {{life}}، فوز",
     },
+    gameSheet: {
+      onlyHost: "تغيير إعداد المباراة متاح للمضيف فقط.",
+      nearbyLocked: "في المباريات القريبة، يُحدَّد الإعداد من الغرفة.",
+      reconnectToChange: "أعد الاتصال قبل تغيير إعداد المباراة.",
+      updateFailed: "تعذّر تحديث إعداد المباراة.",
+    },
   },
   lobby: {
     outdatedApps_zero:

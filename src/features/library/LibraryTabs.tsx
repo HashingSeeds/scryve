@@ -16,7 +16,6 @@ import {
   type PlaySystemId,
 } from "@/features/game/playSystems"
 import type { BackAction } from "@/features/game/useBackToBoard"
-import { gameRules, RULES_TEXT_IN_APP, rulesHref } from "@/features/rules/gameRules"
 import { prereleaseBuild } from "@/features/updates/appUpdate"
 import { captureAnalytics } from "@/utils/analytics"
 
@@ -115,14 +114,29 @@ const DecksTab = memo(function DecksTab({
   initialSystem?: string
   onSystemChange: (system: string) => void
 }) {
+  const navigating = useRef(false)
+  useFocusEffect(
+    useCallback(() => {
+      navigating.current = false
+      return () => {
+        navigating.current = false
+      }
+    }, []),
+  )
   return (
     <DeckLibrary
       initialSystem={initialSystem}
       back={back}
-      onAddDeck={() => router.push("/connected/decks/add")}
+      onAddDeck={() => {
+        if (navigating.current) return
+        navigating.current = true
+        router.navigate("/connected/decks/add")
+      }}
       onSystemChange={onSystemChange}
-      onSelect={(deck) =>
-        router.push({
+      onSelect={(deck) => {
+        if (navigating.current) return
+        navigating.current = true
+        router.navigate({
           pathname: "/connected/decks/[deckId]",
           params: {
             deckId: deck.deckId,
@@ -135,7 +149,7 @@ const DecksTab = memo(function DecksTab({
               : {}),
           },
         })
-      }
+      }}
     />
   )
 })
@@ -153,17 +167,11 @@ const CardsTab = memo(function CardsTab({
   scan?: boolean
   onSystemChange: (system: PlaySystemId) => void
 }) {
-  const onOpenRules =
-    RULES_TEXT_IN_APP && gameRules(system)?.kind === "text"
-      ? (options?: { query?: string; rule?: string }) =>
-          router.push(rulesHref(system, options?.rule, options?.query))
-      : undefined
   const shared = {
     game: system,
     format: playSystemFormat(system),
     back,
     onGameChange: onSystemChange,
-    onOpenRules,
   }
   return prereleaseBuild() ? (
     <CardsCollection key={system} {...shared} scan={scan} active={active} />

@@ -357,6 +357,8 @@ export default {
     benchFocusHint: "タップでダメージを数えるか入れ替えます。編集もできます。",
   },
   commander: {
+    targetPlayer: "対象のプレイヤー？",
+    damageCaption: "統率者ダメージ",
     unnamed: "統率者",
     unnamedPartner: "パートナー",
     totalFrom: "{{name}}からの統率者ダメージ{{damage}}",
@@ -570,7 +572,7 @@ export default {
   gameSheet: {
     newGame: "新しいゲームを始める",
     join: "ゲームに参加",
-    host: "通信対戦をホスト",
+    host: "ゲームをホスト",
     nextGame: "次のゲームから適用",
     notApplied: "変更を適用できませんでした。「ゲーム」からもう一度お試しください。",
   },

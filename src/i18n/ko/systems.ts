@@ -64,6 +64,12 @@ export default {
     Land: "대지",
     Battle: "전투",
   },
+  cardRarity: {
+    common: "커먼",
+    uncommon: "언커먼",
+    rare: "레어",
+    mythic: "미식레어",
+  },
   formatName: {
     mtg: {
       commander: "커맨더",
@@ -73,6 +79,7 @@ export default {
       legacy: "레거시",
       vintage: "빈티지",
       pauper: "파우퍼",
+      paupercommander: "파우퍼 커맨더",
       brawl: "난투",
       limited: "리미티드",
       constructed: "구축",
@@ -166,6 +173,7 @@ export default {
   cardFilter: {
     format: "사용 가능 포맷",
     type: "유형",
+    rarity: "희귀도",
     cost: "비용",
     manaValue: "마나 값",
     manaCost: "포함",
@@ -183,6 +191,7 @@ export default {
       legacy: "거의 모든 세트",
       vintage: "제한 목록",
       pauper: "커먼만 사용",
+      paupercommander: "언커먼 커맨더, 커먼 카드",
       brawl: "{{cards}}장, 싱글톤",
       limited: "드래프트와 실드",
       constructed: "그 외 전부",

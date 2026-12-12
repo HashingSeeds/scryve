@@ -12,6 +12,7 @@ import { SelectField } from "@/components/SelectField"
 import { Sheet } from "@/components/Sheet"
 import { $sheetScroll, $sheetScrollContent } from "@/components/sheetStyles"
 import { Text } from "@/components/Text"
+import { TextAction } from "@/components/TextAction"
 import { TextField } from "@/components/TextField"
 import { ValueField } from "@/components/ValueField"
 import type { NextPageState } from "@/features/async/remoteState"
@@ -36,12 +37,12 @@ import { ROUND_CLOCK_MINUTES } from "@/features/game/roundClock"
 import { TurnsChoice } from "@/features/game/TurnsChoice"
 import { ModeSetupFields, type ModeChoices } from "@/features/modes/ModeSetupFields"
 import { deckChoiceId, type DeckChoice, type SelectedDeck } from "@/features/stats/deckChoices"
-import { formatList, formatNumber, joinParts } from "@/i18n/format"
+import { formatList, joinParts } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
 import type { ThemedStyle } from "@/theme/types"
 
-import { MATCH_BEST_OF } from "../../convex/lib/matchResults"
+import { canSetMatchBestOf, MATCH_BEST_OF, type MatchBestOf } from "../../convex/lib/matchResults"
 import { nameFailsGate } from "../../convex/lib/nameFilter"
 import { startingValueRange } from "../../convex/lib/systems"
 import { ARCHENEMY_MIN_SEATS } from "../../convex/lib/tableModes"
@@ -50,7 +51,6 @@ import { isTreacheryPlayerCount } from "../../convex/lib/treachery"
 
 const PLAYER_COUNTS = [2, 3, 4, 5, 6]
 const MORE_PLAYER_COUNTS = [7, 8, 9, 10]
-const LIFE_STEP_OPTIONS = [1, 5, 10, 50, 100, 500, 1000] as const
 
 type MulligansChoice = ComponentProps<typeof FreeMulligansChoice>
 
@@ -81,6 +81,9 @@ export function GameSetupFields({
   seatNames,
   mulligans,
   repository,
+  chessOffered,
+  minPlayers,
+  firstPlayer,
   onChessChange,
   Row = PlainRow,
   pickTypedOnDone,
@@ -99,6 +102,9 @@ export function GameSetupFields({
   seatNames: readonly string[]
   mulligans?: MulligansChoice
   repository?: LocalGameRepository
+  chessOffered?: boolean
+  minPlayers?: number
+  firstPlayer?: Pick<ComponentProps<typeof FirstPlayerChoice>, "value" | "onChange">
   onChessChange?: ComponentProps<typeof TurnsChoice>["onChessChange"]
   Row?: SettingRow
   pickTypedOnDone?: boolean
@@ -138,14 +144,15 @@ export function GameSetupFields({
               options={PLAYER_COUNTS}
               more={treachery ? undefined : MORE_PLAYER_COUNTS}
               value={playerCount}
-              isDisabled={
-                treachery
-                  ? (count) => !isTreacheryPlayerCount(count)
+              isDisabled={(count) =>
+                (minPlayers !== undefined && count < minPlayers) ||
+                (treachery
+                  ? !isTreacheryPlayerCount(count)
                   : archenemy
-                    ? (count) => count < ARCHENEMY_MIN_SEATS
+                    ? count < ARCHENEMY_MIN_SEATS
                     : teamPlay
-                      ? (count) => !isTeamPlayerCount(teamPlay, count)
-                      : undefined
+                      ? !isTeamPlayerCount(teamPlay, count)
+                      : false)
               }
               onSelect={onPlayerCount}
             />
@@ -164,10 +171,19 @@ export function GameSetupFields({
             </Row>
           ) : null}
           <Row setting="turns">
-            <TurnsChoice repository={repository} onChessChange={onChessChange} />
+            <TurnsChoice
+              repository={repository}
+              chessOffered={chessOffered}
+              onChessChange={onChessChange}
+            />
           </Row>
           <Row setting="firstPlayer">
-            <FirstPlayerChoice system={system} playerCount={playerCount} repository={repository} />
+            <FirstPlayerChoice
+              system={system}
+              playerCount={playerCount}
+              repository={repository}
+              {...firstPlayer}
+            />
           </Row>
           {mulligans ? <FreeMulligansChoice {...mulligans} /> : null}
           {planechaseAvailable ? (
@@ -286,7 +302,11 @@ export function AccountSeat({
     choices: readonly DeckChoice[]
     decks: readonly DeckChoice[] | "unavailable" | undefined
     disabled: boolean
+    deckName?: string
+    deckNamePlaceholder?: string
     onChoose: (id: string | undefined) => void
+    onDeckName?: (name: string) => void
+    onAddDeck?: () => void
   }
   mulligans?: MulligansChoice
 }) {
@@ -315,53 +335,75 @@ function DeckPicker({
   choices,
   decks,
   disabled,
+  deckName,
+  deckNamePlaceholder,
   onChoose,
+  onDeckName,
+  onAddDeck,
 }: NonNullable<ComponentProps<typeof AccountSeat>["deckPicker"]>) {
+  const { themed } = useAppTheme()
   return (
-    <SelectField
-      testID="me-deck"
-      label={translate("play:newGame.yourDeck")}
-      field="yourDeck"
-      value={deck ? deckChoiceId(deck) : undefined}
-      placeholder={
-        choices.length === 0 && decks === "unavailable"
-          ? translate("play:newGame.decksUnavailable")
-          : choices.length === 0 && decks === undefined
-            ? translate("play:newGame.loadingDecks")
-            : choices.length === 0
-              ? translate("play:newGame.noMatchingDecks")
-              : translate("play:newGame.noDeck")
-      }
-      clearLabel={translate("play:newGame.noDeck")}
-      disabled={disabled}
-      options={[
-        ...(deck && !choices.some((choice) => deckChoiceId(choice) === deckChoiceId(deck))
-          ? [
-              {
-                id: deckChoiceId(deck)!,
-                label: deck.name,
-                accessory: deck.localId ? <DeviceGlyph /> : undefined,
-                accessibilityLabel: deck.localId
-                  ? translate("decks:stats.onDeviceLabel", { name: deck.name })
-                  : undefined,
-              },
-            ]
-          : []),
-        ...choices.map((choice) => ({
-          id: deckChoiceId(choice)!,
-          label: joinParts([
-            choice.name,
-            choice.versionLabel,
-            choice.sharedToken ? translate("decks:shared.tag") : undefined,
-          ]),
-          accessory: choice.localId ? <DeviceGlyph /> : undefined,
-          accessibilityLabel: choice.localId
-            ? translate("decks:stats.onDeviceLabel", { name: choice.name })
-            : undefined,
-        })),
-      ]}
-      onSelect={onChoose}
-    />
+    <>
+      <SelectField
+        testID="me-deck"
+        label={translate("play:newGame.yourDeck")}
+        field="yourDeck"
+        value={deck ? deckChoiceId(deck) : undefined}
+        placeholder={
+          choices.length === 0 && decks === "unavailable"
+            ? translate("play:newGame.decksUnavailable")
+            : choices.length === 0 && decks === undefined
+              ? translate("play:newGame.loadingDecks")
+              : choices.length === 0
+                ? translate("play:newGame.noMatchingDecks")
+                : translate("play:newGame.noDeck")
+        }
+        clearLabel={translate("play:newGame.noDeck")}
+        disabled={disabled || (!deck && !choices.length && !Array.isArray(decks))}
+        options={[
+          ...(deck && !choices.some((choice) => deckChoiceId(choice) === deckChoiceId(deck))
+            ? [
+                {
+                  id: deckChoiceId(deck)!,
+                  label: deck.name,
+                  accessory: deck.localId ? <DeviceGlyph /> : undefined,
+                  accessibilityLabel: deck.localId
+                    ? translate("decks:stats.onDeviceLabel", { name: deck.name })
+                    : undefined,
+                },
+              ]
+            : []),
+          ...choices.map((choice) => ({
+            id: deckChoiceId(choice)!,
+            label: joinParts([
+              choice.name,
+              choice.versionLabel,
+              choice.sharedToken ? translate("decks:shared.tag") : undefined,
+            ]),
+            accessory: choice.localId ? <DeviceGlyph /> : undefined,
+            accessibilityLabel: choice.localId
+              ? translate("decks:stats.onDeviceLabel", { name: choice.name })
+              : undefined,
+          })),
+        ]}
+        onSelect={onChoose}
+      />
+      {!deck && onDeckName ? (
+        <TextField
+          testID="me-deck-name"
+          value={deckName}
+          editable={!disabled}
+          placeholder={deckNamePlaceholder}
+          accessibilityLabel={translate("play:newGame.deckNameLabel")}
+          maxLength={80}
+          containerStyle={themed($nameField)}
+          onChangeText={onDeckName}
+        />
+      ) : null}
+      {choices.length === 0 && onAddDeck ? (
+        <TextAction testID="me-deck-add" tx="decks:shelf.addDeck" onPress={onAddDeck} />
+      ) : null}
+    </>
   )
 }
 
@@ -371,6 +413,7 @@ type SetupOptionsProps = {
   onChange: (patch: GameDraftPatch, setting: GameSetting) => void
   onToggleMatch: (on: boolean) => void
   matchOffered: boolean
+  matchState?: { bestOf?: MatchBestOf; gameNumber: number; wins: readonly number[] }
   clockOffered: boolean
   Row?: SettingRow
 }
@@ -406,6 +449,7 @@ export function SetupOptionsFields({
   onChange: set,
   onToggleMatch,
   matchOffered,
+  matchState,
   clockOffered,
   Row = PlainRow,
 }: SetupOptionsProps) {
@@ -421,7 +465,11 @@ export function SetupOptionsFields({
               testID="match-mode"
               accessibilityLabel={translate("play:newGame.match")}
               segments={[
-                { id: "off", label: translate("play:newGame.singleGame") },
+                {
+                  id: "off",
+                  label: translate("play:newGame.singleGame"),
+                  disabled: !canSetMatchBestOf(undefined, matchState),
+                },
                 { id: "on", label: translate("play:newGame.bestOf") },
               ]}
               selectedId={matchBestOf ? "on" : "off"}
@@ -434,6 +482,7 @@ export function SetupOptionsFields({
                 segments={MATCH_BEST_OF.map((bestOf) => ({
                   id: String(bestOf),
                   label: translate("play:newGame.bestOfCount", { bestOf }),
+                  disabled: !canSetMatchBestOf(bestOf, matchState),
                 }))}
                 selectedId={String(matchBestOf)}
                 onSelect={(value) =>
@@ -476,25 +525,6 @@ export function SetupOptionsFields({
           </View>
         </Row>
       ) : null}
-
-      <Row setting="lifeStep">
-        <View style={themed($section)}>
-          <SelectField
-            testID="life-step"
-            label={translate("play:newGame.changeBy")}
-            field="changeBy"
-            value={String(draft.lifeStep)}
-            options={LIFE_STEP_OPTIONS.map((step) => ({
-              id: String(step),
-              label: formatNumber(step),
-            }))}
-            onSelect={(value) => {
-              const next = LIFE_STEP_OPTIONS.find((step) => String(step) === value)
-              if (next) set({ lifeStep: next }, "lifeStep")
-            }}
-          />
-        </View>
-      </Row>
 
       <Row setting="layout">
         <View style={themed($section)}>

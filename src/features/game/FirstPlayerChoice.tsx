@@ -8,7 +8,7 @@ import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
 import type { ThemedStyle } from "@/theme/types"
 
-import { FIRST_PLAYER_MODES, systemDice, type FirstPlayerMode } from "./dice"
+import { FIRST_PLAYER_MODES, firstPlayerTool, type FirstPlayerMode } from "./dice"
 import { localGameRepository, type LocalGameRepository } from "./localPersistence"
 import { FREE_MULLIGANS, type FreeMulligans } from "../../../convex/lib/mulligans"
 
@@ -25,22 +25,28 @@ export function useFirstPlayerMode(repository: LocalGameRepository, system: stri
   return [mode, setMode] as const
 }
 
-export const firstPlayerFlips = (system: unknown, playerCount: number) =>
-  systemDice(system).twoPlayerCoinFlip && playerCount === 2
-
 export function FirstPlayerChoice({
   system,
   playerCount,
   repository = localGameRepository,
+  value,
+  onChange,
 }: {
   system: string | undefined
   playerCount: number
   repository?: LocalGameRepository
+  value?: FirstPlayerMode
+  onChange?: (mode: FirstPlayerMode) => void
 }) {
   const { themed } = useAppTheme()
-  const [mode, setMode] = useFirstPlayerMode(repository, system)
+  const [stored, setStored] = useFirstPlayerMode(repository, system)
+  const mode = value ?? stored
+  const choose = (next: FirstPlayerMode) => {
+    setStored(next)
+    onChange?.(next)
+  }
   const label = translate("play:firstPlayerChoice.label")
-  const flips = firstPlayerFlips(system, playerCount)
+  const flips = firstPlayerTool(system, playerCount) === "coin"
   return (
     <View style={themed($section)}>
       <Text text={label} preset="subheading" accessibilityRole="header" />
@@ -59,7 +65,7 @@ export function FirstPlayerChoice({
             accessibilityRole="radio"
             accessibilityState={{ checked: mode === option }}
             style={$choice}
-            onPress={() => setMode(option)}
+            onPress={() => choose(option)}
           />
         ))}
       </View>

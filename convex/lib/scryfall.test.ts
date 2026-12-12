@@ -187,11 +187,12 @@ describe("Commander eligibility", () => {
         ...base,
         type_line: "Legendary Creature — Human",
         color_identity: [],
-        legalities: { commander: "banned" },
+        legalities: { commander: "banned", paupercommander: "not_legal" },
       }),
     ).toMatchObject({
       commanderEligibility: "eligible",
       commanderLegality: "banned",
+      pauperCommanderLegality: "not_legal",
       colorIdentity: "",
     })
     expect(normalizeScryfallCard({ ...base, color_identity: ["purple"] })).not.toHaveProperty(

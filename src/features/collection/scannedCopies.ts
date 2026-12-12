@@ -1,8 +1,7 @@
 import type { ScannedPrintingPayload, ScannedPrintingUpdate } from "@/features/decks/CardScanner"
-import { catalogDb } from "@/storage/catalogDb"
 import { localCardDb } from "@/storage/localDb"
 
-import { normalizePrintingName } from "./catalogSync"
+import { resolveCardPrinting } from "./cardPricing"
 import { addCollectionCard, getCollectionEntry, updateCollectionEntry } from "./collectionStore"
 
 export type ScannedCopy = Pick<
@@ -19,14 +18,16 @@ export type ScannedCopy = Pick<
 >
 
 export function addScannedCopy(game: string, scan: ScannedCopy, binderId: string | undefined) {
-  const printing = scan.printingId
-    ? catalogDb.getPrinting(game, scan.printingId)
-    : catalogDb.findPrintingsByName(game, normalizePrintingName(scan.name))[0]
+  const resolved = resolveCardPrinting(
+    game,
+    { name: scan.name, printingId: scan.printingId, cardId: scan.cardId },
+    { match: "keepStated" },
+  )
+  const printing = resolved.printing
   return addCollectionCard({
     game,
-    cardId: printing?.cardId ?? scan.cardId ?? `name:${normalizePrintingName(scan.name)}`,
-    printingId:
-      printing?.printingId ?? scan.printingId ?? `scan:${normalizePrintingName(scan.name)}`,
+    cardId: printing?.cardId ?? scan.cardId ?? `name:${resolved.nameKey}`,
+    printingId: printing?.printingId ?? resolved.statedId ?? `scan:${resolved.nameKey}`,
     name: printing?.name ?? scan.name,
     setCode: printing?.setCode ?? scan.setCode ?? "",
     collectorNumber: printing?.collectorNumber ?? scan.collectorNumber ?? "",
@@ -47,7 +48,11 @@ export function changeScannedCopy(
 ): string | undefined {
   const current = getCollectionEntry(entryId)
   if (!current) return undefined
-  const printing = catalogDb.getPrinting(game, update.printingId)
+  const printing = resolveCardPrinting(
+    game,
+    { name: update.name, printingId: update.printingId },
+    { match: "statedOnly" },
+  ).printing
   const cardId = printing?.cardId ?? current.cardId
   const imageUrl = update.imageUrl ?? printing?.imageUrl ?? current.imageUrl
   const smallImageUrl = update.smallImageUrl ?? printing?.smallImageUrl ?? current.smallImageUrl

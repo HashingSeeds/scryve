@@ -103,6 +103,15 @@ export const catalogDb: CatalogDb = {
     return printingsByKey.get(printingKey(game, printingId))
   },
 
+  getPrintingsBatch(game, printingIds) {
+    const result = new Map<string, CatalogPrinting>()
+    for (const id of printingIds) {
+      const printing = printingsByKey.get(printingKey(game, id))
+      if (printing) result.set(id, printing)
+    }
+    return result
+  },
+
   findPrintingBySetNumber(game, setCode, collectorNumber) {
     const direct = printingsBySetNum.get(setNumKey(game, setCode.trim(), collectorNumber.trim()))
     if (direct) return direct
@@ -115,8 +124,26 @@ export const catalogDb: CatalogDb = {
     return printingsByName.get(groupKey(game, nameNormalized)) ?? []
   },
 
+  findPrintingsByNamesBatch(game, namesNormalized) {
+    const result = new Map<string, CatalogPrinting[]>()
+    for (const name of namesNormalized) {
+      const list = printingsByName.get(groupKey(game, name))
+      if (list && list.length > 0) result.set(name, list)
+    }
+    return result
+  },
+
   findPrintingsByCardId(game, cardId) {
     return printingsByCardId.get(groupKey(game, cardId)) ?? []
+  },
+
+  findPrintingsByCardIdsBatch(game, cardIds) {
+    const result = new Map<string, CatalogPrinting[]>()
+    for (const cardId of cardIds) {
+      const list = printingsByCardId.get(groupKey(game, cardId))
+      if (list && list.length > 0) result.set(cardId, list)
+    }
+    return result
   },
 
   getPricesForPrinting(game, printingId) {

@@ -439,6 +439,12 @@ export default {
       playerOption: "{{name}}, {{life}}",
       winnerOption: "{{name}}, {{life}}, victoire",
     },
+    gameSheet: {
+      onlyHost: "Seul l’hôte peut modifier la configuration de la partie.",
+      nearbyLocked: "La configuration est définie par le salon dans les parties à proximité.",
+      reconnectToChange: "Reconnectez-vous avant de modifier la configuration de la partie.",
+      updateFailed: "Impossible de mettre à jour la configuration de la partie.",
+    },
   },
   lobby: {
     outdatedApps_one:

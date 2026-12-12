@@ -41,20 +41,20 @@ export function DeckPlay<VersionId extends string>({
   bringingId,
   bringDisabled,
   onBring,
+  onCompareVersions,
   tracked,
   deckKey,
   ready,
-  onStats,
   match,
 }: {
   versions?: readonly PlayVersion<VersionId>[]
   bringingId?: VersionId
   bringDisabled?: boolean
   onBring?: (id: VersionId) => void
+  onCompareVersions?: () => void
   tracked: boolean
   deckKey?: string
   ready: boolean
-  onStats?: () => void
   match?: PlayMatch
 }) {
   const { themed } = useAppTheme()
@@ -63,7 +63,19 @@ export function DeckPlay<VersionId extends string>({
       {match ? <ThisMatch {...match} /> : null}
       {versions?.length ? (
         <View accessibilityRole="radiogroup">
-          <PlaySection tx="decks:play.bringing" />
+          <PlaySection
+            tx="decks:play.bringing"
+            action={
+              versions.length >= 2 && onCompareVersions ? (
+                <TextAction
+                  testID="play-compare-versions"
+                  tx="decks:stats.compare"
+                  size="xs"
+                  onPress={onCompareVersions}
+                />
+              ) : undefined
+            }
+          />
           {versions.map((version, index) => {
             const selected = version.id === bringingId
             return (
@@ -98,11 +110,8 @@ export function DeckPlay<VersionId extends string>({
         </View>
       ) : null}
       {!tracked ? null : deckKey && ready ? (
-        <ConvexQueryBoundary
-          resetKey={deckKey}
-          fallback={() => <Results onStats={onStats} unavailable />}
-        >
-          <LiveResults deckKey={deckKey} onStats={onStats} />
+        <ConvexQueryBoundary resetKey={deckKey} fallback={() => <Results unavailable />}>
+          <LiveResults deckKey={deckKey} />
         </ConvexQueryBoundary>
       ) : (
         <Results results={[]} />
@@ -179,20 +188,13 @@ function ThisMatch({ pool, swaps, onSideboard, onReset }: PlayMatch) {
   )
 }
 
-function LiveResults({ deckKey, onStats }: { deckKey: string; onStats?: () => void }) {
+function LiveResults({ deckKey }: { deckKey: string }) {
   const stats = useDeckKeyStats(deckKey, true)
   const games = useQuery(api.deckStats.games, {
     deckKey,
     paginationOpts: { numItems: RECENT_RESULTS, cursor: null },
   })
-  return (
-    <Results
-      record={stats && allRecord(stats)}
-      results={games?.page}
-      onStats={onStats}
-      loading={!games}
-    />
-  )
+  return <Results record={stats && allRecord(stats)} results={games?.page} loading={!games} />
 }
 
 function Results({
@@ -200,13 +202,11 @@ function Results({
   results,
   loading,
   unavailable,
-  onStats,
 }: {
   record?: DeckRecord
   results?: readonly Result[]
   loading?: boolean
   unavailable?: boolean
-  onStats?: () => void
 }) {
   const { themed } = useAppTheme()
   return (
@@ -215,21 +215,11 @@ function Results({
         tx="decks:play.results"
         action={
           record?.games ? (
-            <>
-              {onStats ? (
-                <TextAction
-                  testID="open-deck-stats"
-                  tx="decks:stats.viewStats"
-                  size="xs"
-                  onPress={onStats}
-                />
-              ) : null}
-              <TrailingNumber
-                testID="deck-play-record"
-                preset="sectionLabel"
-                value={recordText(record)}
-              />
-            </>
+            <TrailingNumber
+              testID="deck-play-record"
+              preset="sectionLabel"
+              value={recordText(record)}
+            />
           ) : undefined
         }
       />

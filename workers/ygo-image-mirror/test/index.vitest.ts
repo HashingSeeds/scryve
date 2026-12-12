@@ -146,7 +146,10 @@ describe("Magic dataset", () => {
   })
 
   it("serves printings and prices datasets under the allowlisted paths", async () => {
-    for (const path of ["/datasets/mtg/printings.json", "/datasets/mtg/prices.json"]) {
+    for (const [path, expectedCache] of [
+      ["/datasets/mtg/printings.json", "public, max-age=86400"],
+      ["/datasets/mtg/prices.json", "public, max-age=1800"],
+    ] as const) {
       const url = `https://images.example${path}`
       const upload = await worker.fetch(
         new Request(url, {
@@ -160,6 +163,7 @@ describe("Magic dataset", () => {
       const fetched = await worker.fetch(new Request(url), env)
       expect(fetched.status).toBe(200)
       expect(fetched.headers.get("content-encoding")).toBe("gzip")
+      expect(fetched.headers.get("cache-control")).toBe(expectedCache)
     }
   })
 

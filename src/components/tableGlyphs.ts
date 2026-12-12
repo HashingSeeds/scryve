@@ -20,6 +20,8 @@ export const TABLE_GLYPHS: Record<string, string> = {
   close: "M6 6l12 12M18 6 6 18",
   phone: "M9 3h6a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2M11 18h2",
   check: "M5 12.5l4.5 4.5L19 7.5",
+  chevronUp: "M6 15l6-6 6 6",
+  chevronDown: "M6 9l6 6 6-6",
 }
 export const RINGED_GLYPHS = new Set(["poison"])
 

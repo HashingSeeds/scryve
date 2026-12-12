@@ -1,5 +1,6 @@
 import {
   addCommander,
+  formsCommanderPair,
   getCommanderWarnings,
   selectCommander,
   type CommanderSelectionDetails,
@@ -336,5 +337,222 @@ describe("commander pairs", () => {
     expect(getCommanderWarnings(deck.slice(1), detailsFor)).toEqual([
       "Outside this commander's color identity: Plain, Acolyte.",
     ])
+  })
+})
+
+describe("Pauper Commander", () => {
+  const drake: CommanderSelectionDetails = {
+    commanderEligibility: "ineligible",
+    commanderLegality: "legal",
+    pauperCommanderLegality: "not_legal",
+    colorIdentity: "UR",
+    typeLine: "Creature — Drake",
+    rarity: "uncommon",
+  }
+
+  it("accepts a non-legendary uncommon creature as commander", () => {
+    const cards = [card("Crackling Drake"), card("Lightning Bolt")]
+    const result = selectCommander(
+      cards,
+      printingKey(cards[0]),
+      (entry) =>
+        entry.name === "Crackling Drake"
+          ? drake
+          : { colorIdentity: "R", typeLine: "Instant", rarity: "common" },
+      undefined,
+      "paupercommander",
+    )
+    if ("error" in result) throw new Error(result.error)
+    expect(result.cards.find((entry) => cardSection(entry) === "commander")?.name).toBe(
+      "Crackling Drake",
+    )
+    expect(result.warnings).toEqual([])
+  })
+
+  it.each([
+    [
+      "a common creature",
+      { ...drake, rarity: "common", pauperCommanderLegality: "legal" },
+      "This card cannot be a commander.",
+    ],
+    [
+      "a rare legendary creature",
+      {
+        ...drake,
+        rarity: "rare",
+        typeLine: "Legendary Creature — Merfolk Wizard",
+        commanderEligibility: "eligible",
+      },
+      "This card cannot be a commander.",
+    ],
+    [
+      "an uncommon artifact",
+      { ...drake, typeLine: "Artifact" },
+      "This card cannot be a commander.",
+    ],
+    [
+      "a banned commander",
+      { ...drake, pauperCommanderLegality: "banned" },
+      "This card is banned in Pauper Commander.",
+    ],
+  ])("rejects %s in Pauper Commander", (_label, details, expectedError) => {
+    const cards = [card("Candidate")]
+    expect(
+      selectCommander(cards, printingKey(cards[0]), () => details, undefined, "paupercommander"),
+    ).toEqual({ error: expectedError })
+  })
+
+  it("rejects details missing Pauper Commander legality as unverified in Pauper Commander", () => {
+    const { pauperCommanderLegality: _, ...stale } = drake
+    const cards = [card("Candidate")]
+    expect(
+      selectCommander(cards, printingKey(cards[0]), () => stale, undefined, "paupercommander"),
+    ).toEqual({ error: "Commander eligibility has not been checked for this card." })
+  })
+
+  it("pairs a Choose a Background commander with an uncommon Background, not a common or rare one", () => {
+    const abdel: CommanderSelectionDetails = {
+      ...drake,
+      typeLine: "Legendary Creature — Human Warrior",
+      oracleText: "Choose a Background",
+      colorIdentity: "W",
+    }
+    const detailsByName: Record<string, CommanderSelectionDetails> = {
+      "Abdel Adrian": abdel,
+      "Candlekeep Sage": {
+        commanderEligibility: "ineligible",
+        commanderLegality: "legal",
+        pauperCommanderLegality: "legal",
+        colorIdentity: "U",
+        typeLine: "Legendary Enchantment — Background",
+        oracleText: "Commander creatures you own have...",
+        rarity: "common",
+      },
+      "Cloakwood Hermit": {
+        commanderEligibility: "ineligible",
+        commanderLegality: "legal",
+        pauperCommanderLegality: "not_legal",
+        colorIdentity: "G",
+        typeLine: "Legendary Enchantment — Background",
+        oracleText: "Commander creatures you own have...",
+        rarity: "uncommon",
+      },
+      "Raised by Giants": {
+        commanderEligibility: "ineligible",
+        commanderLegality: "legal",
+        pauperCommanderLegality: "not_legal",
+        colorIdentity: "G",
+        typeLine: "Legendary Enchantment — Background",
+        rarity: "rare",
+      },
+    }
+    const pick = (name: string, withName: string) => {
+      const cards = [card("Abdel Adrian", { board: "commander" }), card(withName)]
+      return selectCommander(
+        cards,
+        printingKey(cards[1]),
+        (entry) => detailsByName[entry.name],
+        undefined,
+        "paupercommander",
+      )
+    }
+    expect(pick("Candlekeep Sage", "Candlekeep Sage")).toEqual({
+      error: "This card cannot be a commander.",
+    })
+    const paired = pick("Cloakwood Hermit", "Cloakwood Hermit")
+    if ("error" in paired) throw new Error(paired.error)
+    expect(
+      paired.cards.filter((entry) => cardSection(entry) === "commander").map((entry) => entry.name),
+    ).toEqual(["Abdel Adrian", "Cloakwood Hermit"])
+    expect(pick("Raised by Giants", "Raised by Giants")).toEqual({
+      error: "This card cannot be a commander.",
+    })
+
+    expect(
+      formsCommanderPair(
+        { name: "Candlekeep Sage", details: detailsByName["Candlekeep Sage"] },
+        { name: "Abdel Adrian", details: abdel },
+        "paupercommander",
+      ),
+    ).toBe(false)
+    expect(
+      formsCommanderPair(
+        { name: "Abdel Adrian", details: abdel },
+        { name: "Candlekeep Sage", details: detailsByName["Candlekeep Sage"] },
+        "paupercommander",
+      ),
+    ).toBe(false)
+    expect(
+      formsCommanderPair(
+        { name: "Cloakwood Hermit", details: detailsByName["Cloakwood Hermit"] },
+        { name: "Abdel Adrian", details: abdel },
+        "paupercommander",
+      ),
+    ).toBe(true)
+
+    const reverseCommon = selectCommander(
+      [card("Candlekeep Sage", { board: "commander" }), card("Abdel Adrian")],
+      printingKey(card("Abdel Adrian")),
+      (entry) => detailsByName[entry.name],
+      undefined,
+      "paupercommander",
+    )
+    if ("error" in reverseCommon) throw new Error(reverseCommon.error)
+    expect(
+      reverseCommon.cards
+        .filter((entry) => cardSection(entry) === "commander")
+        .map((entry) => entry.name),
+    ).toEqual(["Abdel Adrian"])
+
+    const reverseUncommon = selectCommander(
+      [card("Cloakwood Hermit", { board: "commander" }), card("Abdel Adrian")],
+      printingKey(card("Abdel Adrian")),
+      (entry) => detailsByName[entry.name],
+      undefined,
+      "paupercommander",
+    )
+    if ("error" in reverseUncommon) throw new Error(reverseUncommon.error)
+    expect(
+      reverseUncommon.cards
+        .filter((entry) => cardSection(entry) === "commander")
+        .map((entry) => entry.name),
+    ).toEqual(["Cloakwood Hermit", "Abdel Adrian"])
+  })
+
+  it("accepts a common or rare reprint of an uncommon Pauper Commander when an uncommon printing is known", () => {
+    const tatyovaCommon: CommanderSelectionDetails = {
+      commanderEligibility: "eligible",
+      commanderLegality: "legal",
+      pauperCommanderLegality: "legal",
+      hasUncommonPrinting: true,
+      colorIdentity: "GU",
+      typeLine: "Legendary Creature — Merfolk Druid",
+      rarity: "common",
+    }
+    const tatyovaRestricted: CommanderSelectionDetails = {
+      commanderEligibility: "eligible",
+      commanderLegality: "legal",
+      pauperCommanderLegality: "restricted",
+      colorIdentity: "GU",
+      typeLine: "Legendary Creature — Merfolk Druid",
+      rarity: "common",
+    }
+    for (const details of [tatyovaCommon, tatyovaRestricted]) {
+      const cards = [card("Tatyova, Benthic Druid"), card("Island")]
+      const result = selectCommander(
+        cards,
+        printingKey(cards[0]),
+        (entry) =>
+          entry.name === "Tatyova, Benthic Druid"
+            ? details
+            : { colorIdentity: "U", typeLine: "Basic Land — Island", rarity: "common" },
+        undefined,
+        "paupercommander",
+      )
+      if ("error" in result) throw new Error(result.error)
+      expect(result.cards.find((entry) => cardSection(entry) === "commander")?.name).toBe(
+        "Tatyova, Benthic Druid",
+      )
+    }
   })
 })

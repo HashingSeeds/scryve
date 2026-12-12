@@ -23,23 +23,26 @@ const DEFAULT_CHESS_MINUTES = 20
 export function TurnsChoice({
   repository = localGameRepository,
   style,
+  chessOffered = true,
   onChessChange,
 }: {
   repository?: LocalGameRepository
   style?: StyleProp<ViewStyle>
+  chessOffered?: boolean
   onChessChange?: (minutes: ChessBankMinutes | undefined) => void
 }) {
   const { themed } = useAppTheme()
   const [enabled, setEnabled] = useTurnsEnabled(repository)
   const [minutes, setMinutes] = useChessMinutes(repository)
-  const mode: TurnsMode = !enabled ? "life" : minutes ? "chess" : "turns"
+  const choices = chessOffered ? CHOICES : CHOICES.filter(({ mode }) => mode !== "chess")
+  const mode: TurnsMode = !enabled ? "life" : chessOffered && minutes ? "chess" : "turns"
   const pickMinutes = (next: ChessBankMinutes | undefined) => {
     setMinutes(next)
     onChessChange?.(next)
   }
   const choose = (next: TurnsMode) => {
     setEnabled(next !== "life")
-    pickMinutes(next === "chess" ? (minutes ?? DEFAULT_CHESS_MINUTES) : undefined)
+    if (chessOffered) pickMinutes(next === "chess" ? (minutes ?? DEFAULT_CHESS_MINUTES) : undefined)
   }
   return (
     <View style={[themed($stack), style]}>
@@ -48,7 +51,7 @@ export function TurnsChoice({
         accessibilityLabel={translate("play:turnsChoice.label")}
         style={themed($row)}
       >
-        {CHOICES.map((choice) => (
+        {choices.map((choice) => (
           <ChoiceButton
             key={choice.testID}
             testID={choice.testID}

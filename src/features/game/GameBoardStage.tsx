@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useMemo, useState } from "react"
+import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react"
 import { Dimensions, StyleSheet, useWindowDimensions, View, type ViewStyle } from "react-native"
 import Animated from "react-native-reanimated"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
@@ -36,6 +36,11 @@ import { seatIdentityMetrics } from "@/components/SeatIdentity"
 import { teamChipCrowded } from "@/components/teamGridGeometry"
 import { TurnSpotlightContext, type TurnSpotlight } from "@/components/TurnSpotlight"
 import { usePlayerGridLayout } from "@/components/usePlayerGridLayout"
+import {
+  BoardLayoutEpochContext,
+  remeasureAnchors,
+  startInteractionTimer,
+} from "@/devtools/perfMetrics"
 import { $tableDirection } from "@/theme/direction"
 import { useTopEdgeBand } from "@/utils/useTopEdgeBand"
 
@@ -108,22 +113,7 @@ function useMenuPentagon(playerCount: number, facingAngle: number) {
   return useMemo(() => ({ apex, size }), [apex, size])
 }
 
-export const GameBoardStage = SCREEN_PINNING_AVAILABLE ? PinnedGameBoardStage : LegacyGameBoardStage
-
-function PinnedGameBoardStage({
-  playerCount,
-  teamBoard,
-  layoutVariant,
-  renderGrid,
-  menu,
-  roundClock,
-  turns,
-  seam,
-  windowOverlay,
-  toast,
-  onBoardSizeChange,
-  testID = "game-board",
-}: GameBoardStageProps) {
+function usePinnedStageHost() {
   const window = useWindowDimensions()
   const safeArea = useSafeAreaInsets()
   const [metrics, setMetrics] = useState<ScreenPinnedMetrics>(() => {
@@ -136,37 +126,11 @@ function PinnedGameBoardStage({
       insets: safeArea,
     }
   })
-  const { pinned } = metrics
+  const { pinned, insets } = metrics
   const width = pinned ? metrics.width : window.width
   const height = pinned ? metrics.height : window.height
   const holderAngle = pinned ? metrics.holderAngle : 0
   const fontScale = window.fontScale
-
-  const gridLayout = usePlayerGridLayout({
-    playerCount,
-    width,
-    height,
-    fontScale,
-    layoutVariant,
-    teamBoard,
-  })
-  useEffect(() => onBoardSizeChange?.({ width, height }), [onBoardSizeChange, width, height])
-  const boardAnchor = useMemo(
-    () => getPlayerGridMenuAnchor(playerCount, gridLayout),
-    [playerCount, gridLayout],
-  )
-  const tabs = useMemo(
-    () => edgeTabs(boardAnchor, getPlayerGridFacings(playerCount, gridLayout)),
-    [boardAnchor, playerCount, gridLayout],
-  )
-  const facings = useMemo(
-    () => getPlayerSlotFacings(playerCount, gridLayout),
-    [playerCount, gridLayout],
-  )
-  const holderAnchor = useMemo(
-    () => boardPointToWindowPoint(boardAnchor, { width, height }, holderAngle),
-    [boardAnchor, width, height, holderAngle],
-  )
   const boardOrientation = useMemo(
     () =>
       pinned
@@ -177,18 +141,12 @@ function PinnedGameBoardStage({
             screenHeight: height,
             fontScale,
             rotation: 0,
-            insets: metrics.insets,
+            insets,
             touchRotation: -holderAngle,
           }
         : undefined,
-    [pinned, width, height, fontScale, metrics.insets, holderAngle],
+    [pinned, width, height, fontScale, insets, holderAngle],
   )
-  const tabsShown = !!roundClock && !menu.open
-  const spotlight = useSpotlight(turns, playerCount, gridLayout)
-  const [naming, setNaming] = useState(false)
-  // why: a counter name panel covers the middle of the table, and these draw above the grid.
-  const overlays = !naming || menu.open
-  const pentagon = useMenuPentagon(playerCount, holderAngle)
   const windowWidth = window.width
   // why: Android measures the window's corners, which turn with it, so they are read again whenever the board's frame changes.
   const cornerRadii = useMemo(
@@ -196,63 +154,41 @@ function PinnedGameBoardStage({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [pinned, holderAngle, width, height, windowWidth],
   )
-
-  return (
-    <View testID={testID} dir="ltr" style={$stage}>
-      <ScreenPinnedView style={StyleSheet.absoluteFill} onOrientationChange={setMetrics}>
-        <View collapsable={false} style={pinned ? [$pinnedBoard, { width, height }] : $fill}>
-          <EdgeTabsShownContext.Provider value={tabsShown}>
-            <TurnSpotlightContext.Provider value={spotlight}>
-              <CounterNameOpenContext.Provider value={setNaming}>
-                <BoardCornerRadiiContext.Provider value={cornerRadii}>
-                  <MenuPentagonContext.Provider value={pentagon}>
-                    {renderGrid(boardOrientation)}
-                  </MenuPentagonContext.Provider>
-                </BoardCornerRadiiContext.Provider>
-              </CounterNameOpenContext.Provider>
-            </TurnSpotlightContext.Provider>
-          </EdgeTabsShownContext.Provider>
-          {seam && !menu.open && overlays
-            ? seam({
-                anchor: boardAnchor,
-                facings,
-                edgeTabs: tabsShown,
-                sides: getMenuSeamNeighbors(playerCount, gridLayout),
-                width,
-                menuSize: pentagon.size,
-                ...seamTeams(teamBoard, playerCount, gridLayout),
-              })
-            : null}
-          <GameMenuBackdrop open={menu.open} onClose={menu.onClose} />
-          {overlays ? (
-            <GameMenuCluster
-              open={menu.open}
-              searching={menu.searching}
-              anchor={boardAnchor}
-              holderAnchor={holderAnchor}
-              holderHeight={holderAngle % 180 === 0 ? height : width}
-              facingAngle={holderAngle}
-              actions={menu.actions}
-              compact={pentagon.size === COMPACT_MENU_BUTTON_SIZE}
-              signal={menu.signal}
-              statusLine={menu.statusLine}
-              onToggle={menu.onToggle}
-            />
-          ) : null}
-          {tabsShown && overlays ? <BoardTabs roundClock={roundClock} tabs={tabs} /> : null}
-        </View>
-      </ScreenPinnedView>
-      {toast ? (
-        <BoardToastSlot anchor={holderAnchor} hidden={menu.open || !overlays}>
-          {toast}
-        </BoardToastSlot>
-      ) : null}
-      {windowOverlay}
-    </View>
-  )
+  return {
+    mode: "pinned" as const,
+    width,
+    height,
+    fontScale,
+    rotation: 0,
+    topInset: 0,
+    facingAngle: holderAngle,
+    boardOrientation,
+    cornerRadii,
+    pinned,
+    setMetrics,
+  }
 }
 
-function LegacyGameBoardStage({
+function useLegacyStageHost() {
+  const boardOrientation = useGameBoardOrientation()
+  const { width, height, fontScale, rotation } = boardOrientation
+  const topEdgeBand = useTopEdgeBand()
+  return {
+    mode: "legacy" as const,
+    width,
+    height,
+    fontScale,
+    rotation,
+    topInset: rotation === 0 ? topEdgeBand / height : 0,
+    // why: the board turns under an upright menu, so the pentagon's apex turns the other way on the board.
+    facingAngle: -rotation,
+    boardOrientation,
+  }
+}
+
+const useStageHost = SCREEN_PINNING_AVAILABLE ? usePinnedStageHost : useLegacyStageHost
+
+export function GameBoardStage({
   playerCount,
   teamBoard,
   layoutVariant,
@@ -266,8 +202,8 @@ function LegacyGameBoardStage({
   onBoardSizeChange,
   testID = "game-board",
 }: GameBoardStageProps) {
-  const boardOrientation = useGameBoardOrientation()
-  const { width, height, fontScale, rotation } = boardOrientation
+  const host = useStageHost()
+  const { mode, width, height, fontScale, rotation, topInset, facingAngle, boardOrientation } = host
   const gridLayout = usePlayerGridLayout({
     playerCount,
     width,
@@ -277,15 +213,16 @@ function LegacyGameBoardStage({
     teamBoard,
   })
   useEffect(() => onBoardSizeChange?.({ width, height }), [onBoardSizeChange, width, height])
-  const topEdgeBand = useTopEdgeBand()
   const boardAnchor = useMemo(
-    () =>
-      getPlayerGridMenuAnchor(playerCount, gridLayout, rotation === 0 ? topEdgeBand / height : 0),
-    [playerCount, gridLayout, rotation, topEdgeBand, height],
+    () => getPlayerGridMenuAnchor(playerCount, gridLayout, topInset),
+    [playerCount, gridLayout, topInset],
   )
-  const menuAnchor = useMemo(
-    () => rotateGameBoardAnchor(boardAnchor, rotation),
-    [boardAnchor, rotation],
+  const windowAnchor = useMemo(
+    () =>
+      mode === "pinned"
+        ? boardPointToWindowPoint(boardAnchor, { width, height }, facingAngle)
+        : rotateGameBoardAnchor(boardAnchor, rotation),
+    [mode, boardAnchor, width, height, facingAngle, rotation],
   )
   const tabs = useMemo(
     () => edgeTabs(boardAnchor, getPlayerGridFacings(playerCount, gridLayout), rotation),
@@ -300,23 +237,33 @@ function LegacyGameBoardStage({
   const [naming, setNaming] = useState(false)
   // why: a counter name panel covers the middle of the table, and these draw above the grid.
   const overlays = !naming || menu.open
-  // why: this board turns under a menu drawn upright on the window, so the pentagon's apex turns the other way on the board.
-  const pentagon = useMenuPentagon(playerCount, -rotation)
-
-  return (
-    <Animated.View
-      ref={boardOrientation.frameRef}
-      collapsable={false}
-      testID={testID}
-      dir="ltr"
-      style={$stage}
-    >
+  const pentagon = useMenuPentagon(playerCount, facingAngle)
+  let grid = (
+    <MenuPentagonContext.Provider value={pentagon}>
+      {renderGrid(boardOrientation)}
+    </MenuPentagonContext.Provider>
+  )
+  if (mode === "pinned") {
+    grid = (
+      <BoardCornerRadiiContext.Provider value={host.cornerRadii}>
+        {grid}
+      </BoardCornerRadiiContext.Provider>
+    )
+  }
+  const compact = pentagon.size === COMPACT_MENU_BUTTON_SIZE
+  const onMenuToggle = menu.onToggle
+  const handleMenuToggle = useCallback(() => {
+    const done = startInteractionTimer("board.menuToggle")
+    onMenuToggle()
+    done()
+  }, [onMenuToggle])
+  const boardLayoutKey = `${layoutVariant}:${playerCount}:${Boolean(teamBoard)}:${rotation}`
+  const board = (
+    <BoardLayoutEpochContext.Provider value={boardLayoutKey}>
       <EdgeTabsShownContext.Provider value={tabsShown}>
         <TurnSpotlightContext.Provider value={spotlight}>
           <CounterNameOpenContext.Provider value={setNaming}>
-            <MenuPentagonContext.Provider value={pentagon}>
-              {renderGrid(boardOrientation)}
-            </MenuPentagonContext.Provider>
+            {grid}
           </CounterNameOpenContext.Provider>
         </TurnSpotlightContext.Provider>
       </EdgeTabsShownContext.Provider>
@@ -331,22 +278,73 @@ function LegacyGameBoardStage({
             ...seamTeams(teamBoard, playerCount, gridLayout),
           })
         : null}
-      {overlays ? (
+      {mode === "pinned" ? (
+        <>
+          <GameMenuBackdrop open={menu.open} onClose={menu.onClose} />
+          {overlays ? (
+            <GameMenuCluster
+              open={menu.open}
+              searching={menu.searching}
+              anchor={boardAnchor}
+              holderAnchor={windowAnchor}
+              holderHeight={facingAngle % 180 === 0 ? height : width}
+              facingAngle={facingAngle}
+              actions={menu.actions}
+              compact={compact}
+              signal={menu.signal}
+              statusLine={menu.statusLine}
+              onToggle={handleMenuToggle}
+            />
+          ) : null}
+        </>
+      ) : overlays ? (
         <GameRadialMenu
           {...menu}
-          anchor={menuAnchor}
-          boardAnchor={rotateGameBoardAnchor(menuAnchor, -rotation)}
-          nativeFrame={boardOrientation.nativeFrame}
-          compact={pentagon.size === COMPACT_MENU_BUTTON_SIZE}
+          onToggle={handleMenuToggle}
+          anchor={windowAnchor}
+          boardAnchor={rotateGameBoardAnchor(windowAnchor, -rotation)}
+          nativeFrame={host.boardOrientation.nativeFrame}
+          compact={compact}
         />
       ) : null}
       {tabsShown && overlays ? <BoardTabs roundClock={roundClock} tabs={tabs} /> : null}
+    </BoardLayoutEpochContext.Provider>
+  )
+  const windowContent = (
+    <>
       {toast ? (
-        <BoardToastSlot anchor={menuAnchor} hidden={menu.open || !overlays}>
+        <BoardToastSlot anchor={windowAnchor} hidden={menu.open || !overlays}>
           {toast}
         </BoardToastSlot>
       ) : null}
       {windowOverlay}
+    </>
+  )
+
+  return mode === "pinned" ? (
+    <View testID={testID} dir="ltr" style={$stage} onLayout={remeasureAnchors}>
+      <ScreenPinnedView style={StyleSheet.absoluteFill} onOrientationChange={host.setMetrics}>
+        <View
+          collapsable={false}
+          onLayout={remeasureAnchors}
+          style={host.pinned ? [$pinnedBoard, { width, height }] : $fill}
+        >
+          {board}
+        </View>
+      </ScreenPinnedView>
+      {windowContent}
+    </View>
+  ) : (
+    <Animated.View
+      ref={host.boardOrientation.frameRef}
+      collapsable={false}
+      testID={testID}
+      dir="ltr"
+      style={$stage}
+      onLayout={remeasureAnchors}
+    >
+      {board}
+      {windowContent}
     </Animated.View>
   )
 }

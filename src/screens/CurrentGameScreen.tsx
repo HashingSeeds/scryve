@@ -19,15 +19,7 @@ import { useSeatCommanders } from "@/features/decks/seatCommander"
 import { SideboardSwapSheet } from "@/features/decks/SideboardSwapSheet"
 import { RatingAskSheet } from "@/features/feedback/RatingAsk"
 import type { CommanderChange } from "@/features/game/commanderWho"
-import {
-  CLAIM_CHIP,
-  MULLIGAN_RULE,
-  mulliganStep,
-  type DiceSeatChip,
-  type DiceSeatView,
-  type MulliganAction,
-  type TurnChipState,
-} from "@/features/game/dice"
+import { CLAIM_CHIP, type DiceSeatChip } from "@/features/game/dice"
 import {
   canContinueMatch,
   incomingCommanderDamage,
@@ -38,12 +30,13 @@ import {
   matchScoreAfter,
 } from "@/features/game/domain"
 import { useFinishCurrentGame } from "@/features/game/FinishCurrentGame"
-import { firstPlayerFlips, useFirstPlayerMode } from "@/features/game/FirstPlayerChoice"
+import { useFirstPlayerMode } from "@/features/game/FirstPlayerChoice"
 import { GameBoard, useBoardChrome } from "@/features/game/GameBoard"
 import type { BoardSize } from "@/features/game/GameBoardStage"
 import { GameLogDialog } from "@/features/game/GameLogDialog"
 import { GameToast } from "@/features/game/GameToast"
 import { LifeLogContext, type LifeLogSource } from "@/features/game/LifeLog"
+import { isDeviceGameOwner } from "@/features/game/localGameClaims"
 import { LocalGameEndDialog } from "@/features/game/LocalGameEndDialog"
 import { LocalMatchEndDialog } from "@/features/game/LocalMatchEndDialog"
 import { localGameRepository, type LocalGameRepository } from "@/features/game/localPersistence"
@@ -65,7 +58,7 @@ import {
   useChessMinutes,
   useTurnsEnabled,
 } from "@/features/game/TurnDialog"
-import { PASS_UNDO_MS, type TurnSeat } from "@/features/game/turnTab"
+import type { TurnSeat } from "@/features/game/turnTab"
 import type {
   CommanderSlot,
   GamePlayer,
@@ -74,8 +67,10 @@ import type {
   MatchSeatOutcome,
   PlayerId,
 } from "@/features/game/types"
+import { useBoardTurn } from "@/features/game/useBoardTurn"
 import { useLocalGame } from "@/features/game/useLocalGame"
 import { usePhoneHint } from "@/features/game/usePhoneHint"
+import { usePregame } from "@/features/game/usePregame"
 import { useSeatDecks } from "@/features/game/useSeatDecks"
 import { modeChipBeside } from "@/features/modes/modeChipBeside"
 import { modeLogRow } from "@/features/modes/modeLogRow"
@@ -83,6 +78,7 @@ import { ModesDialog } from "@/features/modes/ModesDialog"
 import { bagWithPlane, modeSeamFor, teamSeat, type SeamSeat } from "@/features/modes/modeSeamFor"
 import { useBoardModes } from "@/features/modes/useBoardModes"
 import type { OpenSettings } from "@/features/settings/settingsItems"
+import { namedDeck } from "@/features/stats/deckChoices"
 import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
 import type { ThemedStyle } from "@/theme/types"
@@ -91,10 +87,8 @@ import type { GameEndSource } from "@/utils/analytics"
 import { FinishedGameSheet, type FinishedGameAction } from "./FinishedGameSheet"
 import { GameSettings } from "./GameSettingsSheet"
 import { localSummaryModel, type GameSummaryModel } from "./gameSummary"
-import { maxMulligans, mulliganHandSize } from "../../convex/lib/mulligans"
 import { outReason, standingWinners } from "../../convex/lib/outReason"
 import { attachesDecks, type SystemId } from "../../convex/lib/systems"
-import { nextTurnSeat, sharesTurn, turnLead } from "../../convex/lib/turns"
 
 type FinishedSummary = { game: LocalGame; model: GameSummaryModel; expanded: boolean }
 
@@ -107,6 +101,7 @@ export interface CurrentGameScreenProps {
   onRules?: (system: SystemId, ruleId?: string) => void
   onSetup?: () => void
   onAddDeck?: () => void
+  onDeckDetails?: (gameId: string) => void
   onPhoneSeat?: (game: LocalGame, playerId: PlayerId) => void
   onSettings?: OpenSettings
   onSupport?: () => void
@@ -128,6 +123,7 @@ export function CurrentGameScreen({
   onRules,
   onSetup,
   onAddDeck,
+  onDeckDetails,
   onPhoneSeat,
   onSettings,
   onSupport,
@@ -167,7 +163,9 @@ export function CurrentGameScreen({
       if (landing.summary) showSummary(landing.game, landing.summary.expanded)
     },
   })
-  const [summaryAside, setSummaryAside] = useState<"endMatch" | "sideboard" | "setup" | "rating">()
+  const [summaryAside, setSummaryAside] = useState<
+    "endMatch" | "sideboard" | "setup" | "rating" | "deckDetails"
+  >()
   const [endFading, setEndFading] = useState(false)
   const [matchEnding, setMatchEnding] = useState<{ game: LocalGame; open: boolean }>()
   const [matchOpen, setMatchOpen] = useState(false)
@@ -183,13 +181,6 @@ export function CurrentGameScreen({
   const [chessMinutes] = useChessMinutes(turnsStore)
   const chessAppliedTo = useRef<string>(undefined)
   const [turnOpen, setTurnOpen] = useState(false)
-  const [mulliganDraft, setMulliganDraft] = useState<{
-    taken: number
-    help: boolean
-    skipped: boolean
-  }>()
-  const [mulliganHand, setMulliganHand] = useState<string>()
-  const [passUndo, setPassUndo] = useState<{ operationId: string; passerId: string }>()
   const [logOpen, setLogOpen] = useState(false)
   const [goingBack, setGoingBack] = useState<{ place: number; changes: number }>()
   const openLog = useCallback(() => setLogOpen(true), [])
@@ -201,8 +192,18 @@ export function CurrentGameScreen({
   const phoneHint = usePhoneHint(runtime.game.id, isFresh && !!onPhoneSeat)
   // why: a game's deck rides on the account's own seat, so a fresh board setup never touched offers it on the seat setup will make yours.
   const freshSetup = isFresh && phase === "setup"
+  // why: a device-owned board keeps its device owner even after sign-in, so its deck never moves to another account.
+  const deviceBoardOwner =
+    runtime.game.account && isDeviceGameOwner(runtime.game.account.ownerId)
+      ? runtime.game.account.ownerId
+      : undefined
+  // why: a signed-out board with no account yet still offers device decks under this device, without touching another account's board.
+  const deckOwnerId =
+    deviceBoardOwner ??
+    ownerId ??
+    (runtime.game.account === undefined ? turnsStore.getDeviceId() : undefined)
   const rememberedSeat =
-    runtime.game.account || !freshSetup || !ownerId || !system || !attachesDecks(system)
+    runtime.game.account || !freshSetup || !deckOwnerId || !system || !attachesDecks(system)
       ? "none"
       : turnsStore.loadMeSeat()
   const deckSeatId =
@@ -216,11 +217,11 @@ export function CurrentGameScreen({
       system &&
       attachesDecks(system) &&
       // why: a board saved under another account stays theirs, so it never moves to this one from here.
-      (!runtime.game.account || runtime.game.account.ownerId === ownerId) &&
+      (!runtime.game.account || runtime.game.account.ownerId === deckOwnerId) &&
       deckSeat >= 0
         ? deckSeat
         : undefined,
-    ownerId,
+    ownerId: deckOwnerId,
     repository: turnsStore,
     attachDeck: runtime.attachDeck,
     onAddDeck,
@@ -387,7 +388,7 @@ export function CurrentGameScreen({
   const [firstPlayerMode] = useFirstPlayerMode(turnsStore, system)
   const loserSeat = runtime.game.firstChooserSeat
   const loser = loserSeat === undefined ? undefined : runtime.game.players[loserSeat]
-  const { ask: diceAsk, die, flip: diceFlip, rollOff: diceRollOff } = dice
+  const { ask: diceAsk, flip: diceFlip, rollOff: diceRollOff } = dice
   const playerCount = runtime.game.players.length
   const { events } = runtime.game
   const lifeLog = useMemo(
@@ -405,20 +406,9 @@ export function CurrentGameScreen({
   useEffect(() => {
     if (firstPlayerOff) diceGameStarted()
   }, [diceGameStarted, firstPlayerOff])
-  const firstPlayerOffer: DiceSeatView | undefined =
-    !firstPlayerOpen || loser
-      ? undefined
-      : firstPlayerMode === "pick"
-        ? { kind: "pickOffer" }
-        : { kind: "rollOffer", tool: firstPlayerFlips(system, playerCount) ? "coin" : die }
   const turn = runtime.game.turn
   const active = runtime.game.status === "active"
   const turnsOn = turnsEnabled && active
-  useEffect(() => {
-    if (!passUndo) return
-    const expire = setTimeout(() => setPassUndo(undefined), PASS_UNDO_MS)
-    return () => clearTimeout(expire)
-  }, [passUndo])
   const casual = clock?.setup.mode !== "countdown"
   const turnSeats: TurnSeat[] = runtime.game.players.map((player, index) => ({
     playerId: player.id,
@@ -427,7 +417,7 @@ export function CurrentGameScreen({
     color: player.color,
     shape: player.shape,
   }))
-  const { passTurn, setTurn, undoTurn, setBank, startTurn } = runtime
+  const { setTurn, setBank } = runtime
   useEffect(() => {
     if (!chessMinutes || !turn || turn.number !== 1 || turn.bank) return
     if (chessAppliedTo.current === turn.operationId) return
@@ -435,33 +425,25 @@ export function CurrentGameScreen({
     setBank(turn.playerId, chessMinutes * 60_000)
   }, [chessMinutes, turn, setBank])
   const { turnGroups } = runtime.game
-  const nameOf = (playerId: string) => teamName(runtime.game.players, turnGroups, playerId)
-  function nextOf(clockwiseSlots: number[]) {
-    if (!turn) return undefined
-    const { players, seatOrder } = runtime.game
-    const order = clockwiseSlots.flatMap((slot) => {
-      if (teams) return teams[slot] ?? []
-      const player = players[seatOrder?.[slot] ?? slot]
-      return player ? [player.id] : []
-    })
-    return nextTurnSeat(
-      order,
-      turn.playerId,
-      (id) => outReason(outState, id) !== undefined,
-      turnGroups,
-    )
-  }
-  function passTo(next: string) {
-    if (!turn) return
-    const operationId = passTurn(turn.playerId, next)
-    if (!operationId) return
-    setPassUndo({ operationId, passerId: turn.playerId })
-  }
-  function undoPass() {
-    if (!passUndo) return
-    undoTurn(passUndo.passerId, passUndo.operationId)
-    setPassUndo(undefined)
-  }
+  const boardTurn = useBoardTurn({
+    gameId: runtime.game.id,
+    enabled: turnsOn,
+    turn,
+    groups: turnGroups,
+    seats: turnSeats,
+    players: runtime.game.players,
+    orderOf: (slots) =>
+      slots.flatMap((slot) => {
+        if (teams) return teams[slot] ?? []
+        const player = runtime.game.players[runtime.game.seatOrder?.[slot] ?? slot]
+        return player ? [player.id] : []
+      }),
+    isOut: (id) => outReason(outState, id) !== undefined,
+    actions: runtime.tableRuntime,
+    passLabel: turnsStore,
+    onOpen: () => setTurnOpen(true),
+  })
+  const { undoSeat } = boardTurn
   const boardModes = useBoardModes({
     modes: runtime.game.table?.modes,
     turn,
@@ -471,27 +453,7 @@ export function CurrentGameScreen({
     act: runtime.tableRuntime.modeAction,
     turnsOn,
   })
-  const dieOnChip = turnsOn && !!turn && !!boardModes.planar
-  const turnChip: TurnChipState | undefined =
-    turnsOn && turn
-      ? {
-          turn,
-          canPress: true,
-          nameOf,
-          seatOf: (playerId) => turnSeats.find((seat) => seat.playerId === playerId),
-          passLabelShown: turnsStore.passLabelShown(),
-          onStart: () => startTurn(turn.playerId),
-          onPass: (next) => {
-            turnsStore.notePass()
-            passTo(next)
-          },
-          onPause: () => {
-            if (turn.priorityPlayerId) runtime.tableRuntime.setPriority(turn.playerId, undefined)
-            else runtime.tableRuntime.pauseTurn(turn.playerId, !turn.paused)
-          },
-          onLongPress: () => setTurnOpen(true),
-        }
-      : undefined
+  const dieOnChip = !!boardTurn.boardTurns && !!boardModes.planar
   const slotOf = (playerId: string): SeamSeat | undefined => {
     if (teams) return teamSeat(teams, playerId)
     const index = runtime.game.players.findIndex(({ id }) => id === playerId)
@@ -500,110 +462,57 @@ export function CurrentGameScreen({
     return { slot: slot === undefined || slot < 0 ? index : slot }
   }
 
-  const handSize = mulliganHandSize(system)
   const { account } = runtime.game
-  // why: another game, seat or deck is a new hand, so a skipped or half-counted mulligan never carries over, even when the deck swaps back.
-  const hand = [
-    runtime.game.id,
-    account?.mePlayerId,
-    account?.deckVersionId ?? account?.deckKey,
-  ].join(" ")
-  if (hand !== mulliganHand) {
-    setMulliganHand(hand)
-    setMulliganDraft(undefined)
+  const pregame = usePregame({
+    gameId: runtime.game.id,
+    system,
+    playerCount,
+    offerMode: firstPlayerOpen && !loser ? firstPlayerMode : undefined,
+    rollFirst: (tool) => {
+      markFirstPlayerUsed()
+      if (tool === "coin") diceFlip()
+      else diceRollOff()
+    },
+    pickFirst: (player) => {
+      markFirstPlayerUsed()
+      boardTurn.claim(player.id)
+      dice.grid.onPressChip(player, CLAIM_CHIP)
+    },
+    hand:
+      account?.mePlayerId && account.freeMulligans
+        ? {
+            playerId: account.mePlayerId,
+            deck: account.deckVersionId ?? account.deckKey,
+            free: account.freeMulligans,
+            keep: runtime.keepHand,
+          }
+        : undefined,
+    mulligansOpen: !finished && !teams && !playBegun && account?.mulligans === undefined,
+    onRules,
+  })
+  const turnChipOptions = {
+    choosingFirst: !!pregame.pressOffer,
+    beside: (id: string) => modeChipBeside(boardModes, id, { dieOnChip, plays: () => true }),
   }
-  const mulligan =
-    hand === mulliganHand && mulliganDraft
-      ? mulliganDraft
-      : { taken: 0, help: false, skipped: false }
-  const mulliganSeat =
-    !finished &&
-    handSize !== undefined &&
-    account?.freeMulligans &&
-    account.mulligans === undefined &&
-    !teams &&
-    !playBegun &&
-    !mulligan.skipped
-      ? account.mePlayerId
-      : undefined
-  const mulliganView: DiceSeatView | undefined =
-    mulliganSeat && handSize !== undefined && account?.freeMulligans
-      ? mulliganStep(mulligan.taken, account.freeMulligans, handSize, mulligan.help)
-      : undefined
-  const claiming = turnsOn && !turn && !firstPlayerOffer
   const seatGrid = {
     ...dice.grid,
     bag: bagWithPlane(dice.grid.bag, boardModes),
-    seatFor: (player: GamePlayer) =>
-      dice.grid.seatFor(player) ??
-      firstPlayerOffer ??
-      (player.id === mulliganSeat ? mulliganView : undefined),
-    onMulligan: (action: MulliganAction) => {
-      if (action === "keep") return runtime.keepHand(mulligan.taken)
-      if (action === "rule") return system && onRules?.(system, MULLIGAN_RULE)
-      setMulliganDraft({
-        ...mulligan,
-        ...(action === "mulligan" && handSize !== undefined && account?.freeMulligans
-          ? { taken: Math.min(maxMulligans(account.freeMulligans, handSize), mulligan.taken + 1) }
-          : {}),
-        ...(action === "skip" ? { skipped: true } : {}),
-        ...(action === "help" || action === "close" ? { help: action === "help" } : {}),
-      })
-    },
+    seatFor: (player: GamePlayer) => dice.grid.seatFor(player) ?? pregame.seatFor(player.id),
+    onMulligan: pregame.mulligan,
     onPressSeat: (player: GamePlayer) => {
-      if (!firstPlayerOffer || dice.grid.seatFor(player)) return dice.grid.onPressSeat(player)
-      markFirstPlayerUsed()
-      if (firstPlayerOffer.kind === "rollOffer")
-        return firstPlayerOffer.tool === "coin" ? diceFlip() : diceRollOff()
-      if (turnsOn && !turn) setTurn(player.id, player.id)
-      dice.grid.onPressChip(player, CLAIM_CHIP)
+      if (!pregame.pressOffer || dice.grid.seatFor(player)) return dice.grid.onPressSeat(player)
+      pregame.pressOffer(player)
     },
     onChoose: (player: GamePlayer, order: "first" | "second") => {
       markFirstPlayerUsed()
       dice.grid.onChoose(player, order)
     },
-    chipsFor: (player: GamePlayer): DiceSeatChip[] => {
-      const chips = dice.grid.chipsFor(player)
-      if (turnChip && sharesTurn(turnGroups, turnChip.turn.playerId, player.id))
-        return [
-          ...chips.filter(({ kind }) => kind === "roll"),
-          {
-            kind: "turn",
-            state: {
-              ...turnChip,
-              beside: modeChipBeside(boardModes, player.id, {
-                dieOnChip,
-                plays: () => true,
-              }),
-            },
-          },
-        ]
-      if (passUndo && sharesTurn(turnGroups, passUndo.passerId, player.id))
-        return [...chips, { kind: "undoPass", onUndo: undoPass }]
-      if (turnChip && turn?.bank && !turn.waiting) {
-        const active =
-          !!turn.priorityPlayerId && sharesTurn(turnGroups, turn.priorityPlayerId, player.id)
-        return [
-          ...chips,
-          {
-            kind: "priority",
-            state: {
-              turn,
-              playerId: turnLead(turnGroups, player.id),
-              active,
-              canPress: true,
-              onToggle: () =>
-                runtime.tableRuntime.setPriority(player.id, active ? undefined : player.id),
-            },
-          },
-        ]
-      }
-      return claiming ? [...chips, CLAIM_CHIP] : [...chips]
-    },
+    chipsFor: (player: GamePlayer) =>
+      boardTurn.chipsFor(player.id, dice.grid.chipsFor(player), turnChipOptions),
     onPressChip: (player: GamePlayer, chip: DiceSeatChip) => {
       if (chip.kind === "claim") {
         markFirstPlayerUsed()
-        if (turnsOn && !turn) setTurn(player.id, player.id)
+        boardTurn.claim(player.id)
       }
       dice.grid.onPressChip(player, chip)
     },
@@ -619,7 +528,6 @@ export function CurrentGameScreen({
     setEndSource(undefined)
     if (ended.status === "active") return
     setEndFading(DIALOG_FADE_REPORTED)
-    setPassUndo(undefined)
     showSummary(ended, Boolean(ended.match?.result))
     if (ended.match && !ended.match.result) return
     reportTurnsGame({
@@ -662,6 +570,10 @@ export function CurrentGameScreen({
       setSummaryHidden(true)
       onSetup?.()
     }
+    if (step === "deckDetails" && summary) {
+      setSummaryHidden(true)
+      onDeckDetails?.(summary.game.id)
+    }
   }
 
   // why: the dialog closes only after the discard, so anything it throws shows in the dialog instead of vanishing.
@@ -683,6 +595,7 @@ export function CurrentGameScreen({
   // why: a match settled from another route leaves its summary behind here, and only storage says its result is still owed.
   if (atGameCap && turnsStore.loadPendingMatchEnd() !== summary?.game.match?.id)
     setSummary(undefined)
+  const placeholder = namedDeck(summary?.game.account)
   const summaryMidMatch = summary ? canContinueMatch(summary.game) : false
   // why: at a match's game cap the result is still owed, so the sheet stays even over a board the route read in.
   const summaryOnBoard = summary !== undefined && (summary.game.id === runtime.game.id || atGameCap)
@@ -736,15 +649,13 @@ export function CurrentGameScreen({
           chrome={chrome}
           onBoardSizeChange={setBoardSize}
           roundClock={clock && active ? { clock, system, onPress: openClock } : undefined}
-          turns={
-            turnChip ? { active: turnChip.turn.playerId, groups: turnGroups, nextOf } : undefined
-          }
+          turns={boardTurn.boardTurns}
           seam={
             finished
               ? undefined
               : modeSeamFor(boardModes, {
                   dieOnChip,
-                  turnChips: turnsOn && !!turn,
+                  turnChips: !!boardTurn.boardTurns,
                   slotOf,
                 })
           }
@@ -779,7 +690,6 @@ export function CurrentGameScreen({
               boardOrientation={boardOrientation}
               players={runtime.game.players}
               system={system}
-              lifeStep={runtime.game.lifeStep}
               onOpenRule={(ruleId) => system && onRules?.(system, ruleId)}
               onPlayStart={markFirstPlayerUsed}
               layoutVariant={layoutVariant}
@@ -822,6 +732,7 @@ export function CurrentGameScreen({
         repository={turnsStore}
         onClose={chrome.gameSheet.onClose}
         onLayout={runtime.changeLayout}
+        onMatch={runtime.changeMatch}
         onStart={(setup) => runtime.startBoard(setup, { pregameFrom: settingsBoard })}
         onAsk={(setup) => {
           if (!runtime.persist()) return
@@ -880,10 +791,9 @@ export function CurrentGameScreen({
               : undefined
           }
           onUndo={
-            turn?.previous
+            turn && undoSeat
               ? () => {
-                  undoTurn(turn.previous!.playerId, turn.operationId)
-                  setPassUndo(undefined)
+                  boardTurn.undo(undoSeat, turn.operationId)
                   setTurnOpen(false)
                 }
               : undefined
@@ -936,7 +846,7 @@ export function CurrentGameScreen({
           backdropAccessibilityLabel={translate("common:cancel")}
           onConfirm={() => {
             runtime.rollBack(goingBack.place, turnsEnabled)
-            setPassUndo(undefined)
+            boardTurn.clearPassUndo()
             setGoingBack(undefined)
           }}
           onClose={() => {
@@ -1017,6 +927,24 @@ export function CurrentGameScreen({
         >
           {atGameCap ? (
             <Text size="xs" tone="dim" tx="board:match.limitReached" />
+          ) : placeholder && onDeckDetails ? (
+            <TouchableOpacity
+              testID="add-deck-details"
+              accessibilityRole="button"
+              style={themed($sideboardFirst)}
+              onPress={() => setSummaryAside("deckDetails")}
+            >
+              <View style={$flex}>
+                <Text weight="medium" text={placeholder.name} />
+                <Text size="xs" tone="dim" tx="play:newGame.deckPlaceholderDetail" />
+              </View>
+              <Text
+                size="sm"
+                weight="medium"
+                tx="play:newGame.addDeckDetails"
+                style={themed($link)}
+              />
+            </TouchableOpacity>
           ) : sideboardFirst && summaryMidMatch ? (
             <TouchableOpacity
               testID="sideboard-first"

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react"
 import type { TextStyle, ViewStyle } from "react-native"
-import { FlatList, ScrollView, TouchableOpacity, View } from "react-native"
-import { useMutation, useQuery } from "convex/react"
+import { ActivityIndicator, FlatList, ScrollView, TouchableOpacity, View } from "react-native"
+import { useConvexConnectionState, useMutation, useQuery } from "convex/react"
 import type { FunctionReturnType } from "convex/server"
 import Svg, { Path } from "react-native-svg"
 
@@ -35,10 +35,11 @@ import { DeckCount } from "@/features/decks/DeckLimit"
 import { isDeckSyncEnabled, useDeckSync, type MineDeck } from "@/features/decks/decksSync"
 import { useDeckMetadataWrites } from "@/features/decks/decksSyncWrites"
 import { allRecord, keyStatsRecord, type DeckStatsRecord } from "@/features/decks/deckStatLines"
+import { deviceDeckSyncReadiness } from "@/features/decks/deviceDeckSyncReadiness"
 import { guestDeckLocalId, guestDeckRouteId, useGuestDecks } from "@/features/decks/guestDeck"
-import { useLocalDeckLeftovers } from "@/features/decks/localDeckSync"
-import { LocalDeckSyncHeader } from "@/features/decks/LocalDeckSyncHeader"
+import { useLocalDeckLeftovers, useLocalDeckSyncing } from "@/features/decks/localDeckSync"
 import { useRecentDecks } from "@/features/decks/recentDecks"
+import { useLocalDeckSyncAction } from "@/features/decks/useLocalDeckSyncAction"
 import { formatName, gameName } from "@/features/game/playSystems"
 import { isSystemVisible } from "@/features/game/systemVisibility"
 import type { BackAction } from "@/features/game/useBackToBoard"
@@ -60,6 +61,7 @@ type ShelfDeck = {
   game?: string
   coverImageUrl?: string
   versionCount?: number
+  storedVersionCount?: number
   cardQuantity?: number
   lastPlayedAt?: number
   favoritedAt?: number
@@ -130,6 +132,9 @@ function DeckRow({
   showGame,
   needsReview,
   favoriteSlot,
+  onSync,
+  syncDisabled,
+  syncNote,
   onPress,
   onToggleFavorite,
 }: {
@@ -138,12 +143,17 @@ function DeckRow({
   needsReview?: boolean
   /** why: device decks can't be favorites, but in a list with account decks their lane icon still lines up. */
   favoriteSlot?: boolean
+  onSync?: () => void
+  syncDisabled?: boolean
+  syncNote?: string
   onPress: (reviewChanges?: boolean) => void
   onToggleFavorite?: () => void
 }) {
   const { theme, themed } = useAppTheme()
   const game = deck.game ?? DEFAULT_DECK_GAME
-  const local = guestDeckLocalId(String(deck._id)) !== undefined
+  const localId = guestDeckLocalId(String(deck._id))
+  const local = localId !== undefined
+  const syncing = useLocalDeckSyncing(localId ?? "")
   const favorite = deck.favoritedAt !== undefined
   const allResults = deck.keyRecord ?? deck.record
   const rate = tracksResults(game) && allResults ? honestRate(allRecord(allResults)) : undefined
@@ -165,6 +175,7 @@ function DeckRow({
               ? translate("decks:shelf.needsReview", { name: deck.name })
               : translate("decks:shelf.inAccountLabel", { name: deck.name }),
           identity ? identityLabel(identity) : undefined,
+          syncNote,
         ]
           .filter(Boolean)
           .join(". ")}
@@ -189,6 +200,7 @@ function DeckRow({
             tone="dim"
             text={deckSubtitle(deck, game, showGame)}
           />
+          {syncNote ? <Text size="meta" tone="dim" text={syncNote} /> : null}
         </View>
         <View testID={`deck-record-lane-${deck._id}`} style={$recordLane}>
           {rate ? (
@@ -206,10 +218,25 @@ function DeckRow({
             />
           ) : null}
         </View>
-        <View testID={`deck-home-lane-${deck._id}`} style={$homeLane}>
-          <DeckHomeGlyph home={local ? "device" : "account"} />
-        </View>
+        {onSync ? null : (
+          <View testID={`deck-home-lane-${deck._id}`} style={$homeLane}>
+            <DeckHomeGlyph home={local ? "device" : "account"} />
+          </View>
+        )}
       </TouchableOpacity>
+      {onSync ? (
+        <TouchableOpacity
+          testID={`deck-home-lane-${deck._id}`}
+          accessibilityRole="button"
+          accessibilityLabel={translate("decks:stats.syncDeckLabel", { name: deck.name })}
+          hitSlop={8}
+          disabled={syncing || syncDisabled}
+          onPress={onSync}
+          style={[themed($syncHomeLane), !syncing && syncDisabled ? $syncDisabled : undefined]}
+        >
+          {syncing ? <ActivityIndicator size="small" /> : <DeckHomeGlyph home="device" />}
+        </TouchableOpacity>
+      ) : null}
       {needsReview ? (
         <TouchableOpacity
           testID={`deck-needs-review-${deck._id}`}
@@ -243,6 +270,63 @@ function DeckRow({
         <View style={themed($favoriteButton)} />
       ) : null}
     </View>
+  )
+}
+
+function DeviceDeckRow({
+  deck,
+  showGame,
+  pending,
+  pickable,
+  offline,
+  accessReady,
+  accessMessage,
+  capacity,
+  versionPremium,
+  busy,
+  onSync,
+  onPress,
+}: {
+  deck: ShelfDeck
+  showGame: boolean
+  pending: boolean
+  pickable: boolean
+  offline: boolean
+  accessReady: boolean
+  accessMessage?: string
+  capacity?: { canCreate: boolean }
+  versionPremium?: boolean
+  busy: boolean
+  onSync: () => void
+  onPress: () => void
+}) {
+  const readiness = pending
+    ? deviceDeckSyncReadiness({
+        offline,
+        access: { ready: accessReady, message: accessMessage },
+        capacity,
+        versions:
+          versionPremium !== undefined && deck.storedVersionCount !== undefined
+            ? { count: deck.storedVersionCount, premium: versionPremium }
+            : undefined,
+      })
+    : undefined
+  const reason = readiness?.reason
+  const showSync = pending && !pickable && reason !== "auth" && reason !== "offline"
+  return (
+    <DeckRow
+      deck={deck}
+      showGame={showGame}
+      favoriteSlot
+      onSync={
+        showSync ? () => (!readiness || reason === "accountFull" ? onSync() : undefined) : undefined
+      }
+      syncDisabled={busy || reason === "versionLimit"}
+      syncNote={
+        reason === "accountFull" || reason === "versionLimit" ? readiness?.message : undefined
+      }
+      onPress={onPress}
+    />
   )
 }
 
@@ -381,11 +465,25 @@ function DeckShelf({
   access?: CloudAccess
   pickableIds?: ReadonlySet<string>
 }) {
-  const { themed } = useAppTheme()
+  const { theme, themed } = useAppTheme()
   const syncEnabled = useMemo(() => isDeckSyncEnabled(), [])
   const onlineMine = useQuery(api.decks.listMine, access && !access.ready ? "skip" : {})
   const synced = useDeckSync(syncEnabled, access?.ownerId, access?.ready ?? false, onlineMine)
   const leftovers = useLocalDeckLeftovers(synced, access?.ownerId, access?.ready ?? false)
+  const serverKeys = useMemo(
+    () =>
+      new Set(
+        synced.metadata
+          .filter((deck) => !deck.deleted)
+          .flatMap((deck) => (deck.deckKey === undefined ? [] : [deck.deckKey])),
+      ),
+    [synced.metadata],
+  )
+  const pendingDecks = useUnsyncedDecks(serverKeys)
+  const pendingIds = useMemo(
+    () => new Set(pendingDecks.map((deck) => deck.localId)),
+    [pendingDecks],
+  )
   const deviceRows = localRows.filter(
     (row) => !leftovers.localIds.has(guestDeckLocalId(String(row._id)) ?? ""),
   )
@@ -411,8 +509,28 @@ function DeckShelf({
       ? undefined
       : { decks: localDecks }
     : onlineMine
+  const needsVersionEntitlement = pendingDecks.some((deck) => Boolean(deck.versions?.length))
+  const entitlements = useQuery(
+    api.entitlements.current,
+    access?.ready && needsVersionEntitlement ? {} : "skip",
+  )
+  const versionPremium = entitlements === undefined ? undefined : entitlements.deckVersions === true
+  const capacity = onlineMine?.capacity ? { canCreate: onlineMine.capacity.canCreate } : undefined
   const setFavorite = useMutation(api.decks.setFavorite)
   const [favoriteError, setFavoriteError] = useState<string>()
+  const shelfSync = useLocalDeckSyncAction({ access })
+  const { clearError: clearShelfSyncError } = shelfSync
+  // why: offline sync queues the mutation and freezes the deck's editing until reconnection.
+  const offline = useConvexConnectionState()?.isWebSocketConnected === false
+  const [syncOverlayHeight, setSyncOverlayHeight] = useState(0)
+  // why: a stale "full" error is noise once there is nothing left to sync.
+  useEffect(() => {
+    if (pendingDecks.length === 0) clearShelfSyncError()
+  }, [pendingDecks.length, clearShelfSyncError])
+  function syncFromShelf(deck: ShelfDeck) {
+    const localId = guestDeckLocalId(String(deck._id))
+    if (localId) shelfSync.sync(localId)
+  }
   const collectionDecks = useMemo(() => {
     const decks = mine?.decks ?? []
     if (collection === "favorites")
@@ -479,77 +597,123 @@ function DeckShelf({
       </View>
     )
 
+  const showsSyncOverlay = !pickableIds && Boolean(shelfSync.error)
+  const listContentStyle = showsSyncOverlay
+    ? [
+        themed($listContent),
+        {
+          paddingBottom:
+            (syncOverlayHeight > 0 ? syncOverlayHeight : SYNC_OVERLAY_MIN_CLEARANCE) +
+            theme.spacing.md,
+        },
+      ]
+    : themed($listContent)
+
   return (
-    <FlatList
-      testID="decks-list"
-      data={rows}
-      extraData={failedDeckIds}
-      keyExtractor={(row) => String(row.deck._id)}
-      contentContainerStyle={themed($listContent)}
-      showsVerticalScrollIndicator={false}
-      keyboardShouldPersistTaps="handled"
-      keyboardDismissMode="on-drag"
-      ListHeaderComponent={
-        <View>
-          {leftovers.error ? (
-            <View>
-              <Text tx="decks:localSync.failed" />
-              <Button tx="common:retry" onPress={leftovers.retry} />
-            </View>
-          ) : null}
-          {favoriteError ? (
-            <Text size="xs" style={themed($errorText)} text={favoriteError} />
-          ) : null}
-          {writes.capacityBlocked && writes.failures[0] && !pickableIds ? (
-            <View>
-              <Text tx="decks:saveStatus.paused" />
-              <Button
-                tx="decks:shelf.reviewSavedEdit"
-                onPress={() => {
-                  const { deckId, name, game, format } = writes.failures[0].action
-                  onSelect({ deckId, name, game, format, reviewChanges: true })
-                }}
-              />
-            </View>
-          ) : null}
-          {deviceRows.length && !pickableIds ? (
-            <LocalDeckSyncHeader
-              key={access?.ownerId}
-              access={access}
-              excludedLocalIds={leftovers.localIds}
+    <View style={$flex1}>
+      <FlatList
+        testID="decks-list"
+        data={rows}
+        extraData={{
+          failedDeckIds,
+          syncing: shelfSync.busy,
+          offline,
+          canCreate: capacity?.canCreate,
+          versionPremium,
+        }}
+        keyExtractor={(row) => String(row.deck._id)}
+        contentContainerStyle={listContentStyle}
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+        ListFooterComponent={
+          <View style={themed($shelfFooter)}>
+            <DeckCount access={access} detailed />
+          </View>
+        }
+        ListHeaderComponent={
+          <View>
+            {leftovers.error ? (
+              <View>
+                <Text tx="decks:localSync.failed" />
+                <Button tx="common:retry" onPress={leftovers.retry} />
+              </View>
+            ) : null}
+            {favoriteError ? (
+              <Text size="xs" style={themed($errorText)} text={favoriteError} />
+            ) : null}
+            {writes.capacityBlocked && writes.failures[0] && !pickableIds ? (
+              <View>
+                <Text tx="decks:saveStatus.paused" />
+                <Button
+                  tx="decks:shelf.reviewSavedEdit"
+                  onPress={() => {
+                    const { deckId, name, game, format } = writes.failures[0].action
+                    onSelect({ deckId, name, game, format, reviewChanges: true })
+                  }}
+                />
+              </View>
+            ) : null}
+            {emptyShelf}
+          </View>
+        }
+        renderItem={({ item: row }) =>
+          row.home === "device" ? (
+            <DeviceDeckRow
+              deck={row.deck}
+              showGame={system === ALL_SYSTEMS}
+              pending={pendingIds.has(guestDeckLocalId(String(row.deck._id)) ?? "")}
+              pickable={Boolean(pickableIds)}
+              offline={offline}
+              accessReady={Boolean(access?.ready && access.ownerId)}
+              accessMessage={access?.message}
+              capacity={capacity}
+              versionPremium={versionPremium}
+              busy={shelfSync.busy}
+              onSync={() => void syncFromShelf(row.deck)}
+              onPress={() => selectLocalDeck(row.deck, onSelect)}
+            />
+          ) : (
+            <DeckRow
+              deck={row.deck}
+              showGame={system === ALL_SYSTEMS}
+              needsReview={failedDeckIds.has(String(row.deck._id))}
+              onToggleFavorite={() => void toggleFavorite(row.deck)}
+              onPress={(reviewChanges) => {
+                onSelect({
+                  ...(reviewChanges ? { reviewChanges } : {}),
+                  deckId: row.deck._id,
+                  name: row.deck.name,
+                  game: row.deck.game ?? DEFAULT_DECK_GAME,
+                  format: row.deck.format,
+                  cardQuantity: row.deck.cardQuantity,
+                })
+              }}
+            />
+          )
+        }
+      />
+      {showsSyncOverlay ? (
+        <View
+          testID="local-deck-sync-overlay"
+          style={themed($syncOverlay)}
+          onLayout={(event) => {
+            const height = Math.ceil(event.nativeEvent.layout.height)
+            setSyncOverlayHeight((current) => (current === height ? current : height))
+          }}
+        >
+          {shelfSync.error ? (
+            <Text
+              accessibilityRole="alert"
+              size="sm"
+              style={themed($errorText)}
+              text={shelfSync.error}
             />
           ) : null}
-          {emptyShelf}
         </View>
-      }
-      renderItem={({ item: row }) =>
-        row.home === "device" ? (
-          <DeckRow
-            deck={row.deck}
-            showGame={system === ALL_SYSTEMS}
-            favoriteSlot
-            onPress={() => selectLocalDeck(row.deck, onSelect)}
-          />
-        ) : (
-          <DeckRow
-            deck={row.deck}
-            showGame={system === ALL_SYSTEMS}
-            needsReview={failedDeckIds.has(String(row.deck._id))}
-            onToggleFavorite={() => void toggleFavorite(row.deck)}
-            onPress={(reviewChanges) => {
-              onSelect({
-                ...(reviewChanges ? { reviewChanges } : {}),
-                deckId: row.deck._id,
-                name: row.deck.name,
-                game: row.deck.game ?? DEFAULT_DECK_GAME,
-                format: row.deck.format,
-                cardQuantity: row.deck.cardQuantity,
-              })
-            }}
-          />
-        )
-      }
-    />
+      ) : null}
+      {shelfSync.dialogs}
+    </View>
   )
 }
 
@@ -625,6 +789,7 @@ export function DecksScreen({
     game: guest.deck.game ?? DEFAULT_DECK_GAME,
     format: guest.deck.format,
     cardQuantity: guest.deck.cards.reduce((total, card) => total + card.quantity, 0),
+    ...(guest.versions ? { storedVersionCount: guest.versions.length } : {}),
     keyRecord: keyTotals.get(guest.deckKey ?? guest.localId),
   }))
   const collectionGuestRows = guestRows.filter(
@@ -673,9 +838,6 @@ export function DecksScreen({
     >
       <Header
         titleTx="decks:shelf.title"
-        titleAccessory={
-          (access?.ready ?? true) && !unavailableMessage ? <DeckCount access={access} /> : undefined
-        }
         LeftActionComponent={<HeaderBack testID="decks-back" {...back} />}
         backgroundColor={theme.colors.surface}
         RightActionComponent={
@@ -688,6 +850,12 @@ export function DecksScreen({
         }
       />
       <View style={themed($content)}>
+        <Tabs
+          testID="collection-filter"
+          tabs={COLLECTIONS.map(({ id, labelTx }) => ({ id, label: translate(labelTx) }))}
+          selectedId={collection}
+          onSelect={setCollection}
+        />
         <View style={themed($searchRow)}>
           <TextField
             testID="deck-search-input"
@@ -705,12 +873,6 @@ export function DecksScreen({
             onPress={() => setFiltersOpen(true)}
           />
         </View>
-        <Tabs
-          testID="collection-filter"
-          tabs={COLLECTIONS.map(({ id, labelTx }) => ({ id, label: translate(labelTx) }))}
-          selectedId={collection}
-          onSelect={setCollection}
-        />
         {guestOnly ? (
           <LocalDeckList
             rows={visibleGuestRows}
@@ -909,6 +1071,8 @@ const $searchRow: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   flexDirection: "row",
   alignItems: "center",
   gap: spacing.xs,
+  // why: matches the Cards screen's gap between its tab strip and search row.
+  paddingTop: spacing.sm,
   paddingBottom: spacing.xs,
 })
 const $flex1: ViewStyle = { flex: 1 }
@@ -918,6 +1082,22 @@ const $dialogBody: ThemedStyle<ViewStyle> = ({ spacing }) => ({ gap: spacing.md 
 const $listContent: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   paddingTop: spacing.xs,
   paddingBottom: spacing.md,
+})
+const $shelfFooter: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  paddingTop: spacing.md,
+  alignItems: "flex-start",
+})
+const $syncOverlay: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
+  position: "absolute",
+  bottom: 0,
+  start: 0,
+  end: 0,
+  backgroundColor: colors.surface,
+  borderTopWidth: 1,
+  borderTopColor: colors.separator,
+  paddingHorizontal: spacing.md,
+  paddingTop: spacing.xs,
+  paddingBottom: spacing.sm,
 })
 const $row: ThemedStyle<ViewStyle> = ({ colors }) => ({
   minHeight: 72,
@@ -986,4 +1166,16 @@ const $empty: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   paddingVertical: spacing.xl,
 })
 
+function useUnsyncedDecks(serverKeys: ReadonlySet<string>) {
+  return useGuestDecks().filter(
+    (local) => !local.movedFromAccount && !serverKeys.has(local.deckKey ?? local.localId),
+  )
+}
+
+const SYNC_OVERLAY_MIN_CLEARANCE = 96
 const $homeLane: ViewStyle = { width: 22, alignItems: "center" }
+const $syncHomeLane: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  ...$homeLane,
+  marginStart: spacing.sm,
+})
+const $syncDisabled: ViewStyle = { opacity: 0.4 }

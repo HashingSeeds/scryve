@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import { Platform } from "react-native"
+import { AppState, Platform } from "react-native"
 import { useConvex } from "convex/react"
 
 import { useRevenueCat } from "@/features/billing/RevenueCatContext"
@@ -10,37 +10,88 @@ import {
 import { scopedOwnerId } from "@/features/decks/decksSync"
 
 import { offerCollectionClaim } from "./collectionClaim"
-import { releaseSyncScope } from "./collectionOutbox"
+import {
+  clearLeakedSyncOutbox,
+  localSyncRecords,
+  readSyncState,
+  releaseSyncScope,
+} from "./collectionOutbox"
 import { startCollectionSync } from "./collectionSync"
 
-function ActiveCollectionSync({ ownerId, scope }: { ownerId: string; scope: string }) {
+function ProCollectionSync({ ownerId, scope }: { ownerId: string; scope: string }) {
   const client = useConvex()
   const profile = useConnectedProfile()
   const ready = profile.status === "ready" && profile.profile.userId === ownerId
-  const [decided, setDecided] = useState<string>()
   useEffect(
-    () => (ready ? offerCollectionClaim(scope, () => setDecided(scope)) : undefined),
-    [ready, scope],
-  )
-  useEffect(
-    () => (decided === scope ? startCollectionSync(client, ownerId, scope) : undefined),
-    [client, ownerId, scope, decided],
+    () => (ready ? startCollectionSync(client, ownerId, scope) : undefined),
+    [client, ownerId, scope, ready],
   )
   return null
 }
 
+function ClaimThenSync({
+  ownerId,
+  scope,
+  isCountPro,
+  confirmedFree,
+}: {
+  ownerId: string
+  scope: string
+  isCountPro: boolean
+  confirmedFree: boolean
+}) {
+  const [decided, setDecided] = useState<string>()
+  useEffect(() => {
+    const syncState = readSyncState(scope)
+    // why: a lapsed-Pro account on an upgraded database cannot pull from Convex, so offer migrated rows explicitly while its own scope is empty.
+    const includeMigrated =
+      Platform.OS !== "web" &&
+      confirmedFree &&
+      Boolean(syncState && (syncState.uploaded || syncState.cursor > 0)) &&
+      localSyncRecords(scope).length === 0
+    let stopOffer = offerCollectionClaim(scope, () => setDecided(scope), { includeMigrated })
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "active") {
+        stopOffer()
+        stopOffer = offerCollectionClaim(scope, () => setDecided(scope), { includeMigrated })
+      }
+    })
+    return () => {
+      subscription?.remove()
+      stopOffer()
+    }
+  }, [scope, confirmedFree])
+  // why: web tabs share localStorage without transactions, so pushes could interleave across tabs; collection sync stays native-only.
+  if (Platform.OS === "web" || !isCountPro || decided !== scope) return null
+  return (
+    <ConnectedProfileProvider>
+      <ProCollectionSync ownerId={ownerId} scope={scope} />
+    </ConnectedProfileProvider>
+  )
+}
+
 export function CollectionSyncSession({ ownerId }: { ownerId?: string }) {
   const client = useConvex()
-  const { isCountPro } = useRevenueCat()
+  const { isCountPro, configured, isLoading, customerInfo } = useRevenueCat()
   const scope = ownerId ? scopedOwnerId(ownerId, client.url) : undefined
+  const confirmedFree =
+    Platform.OS === "web" ||
+    (!isCountPro && !isLoading && (configured === false || Boolean(customerInfo)))
   useEffect(() => {
     if (scope) releaseSyncScope(scope)
   }, [scope])
-  // why: web keeps the collection in localStorage, which tabs share without transactions, so two tabs could interleave a claim or a write and send one account's cards to another.
-  const syncs = Platform.OS !== "web"
-  return ownerId && scope && isCountPro && syncs ? (
-    <ConnectedProfileProvider>
-      <ActiveCollectionSync ownerId={ownerId} scope={scope} />
-    </ConnectedProfileProvider>
-  ) : null
+  useEffect(() => {
+    if (scope && confirmedFree) {
+      clearLeakedSyncOutbox(scope, { force: Platform.OS === "web" })
+    }
+  }, [scope, confirmedFree])
+  if (!ownerId || !scope) return null
+  return (
+    <ClaimThenSync
+      ownerId={ownerId}
+      scope={scope}
+      isCountPro={isCountPro}
+      confirmedFree={confirmedFree}
+    />
+  )
 }

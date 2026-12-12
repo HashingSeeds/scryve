@@ -14,6 +14,7 @@ import { ThemeProvider } from "@/theme/context"
 import { clear as clearStorage } from "@/utils/storage"
 
 import { DeckDetailScreen } from "./DeckDetailScreen"
+import { deckStatsSummary as mockStatsSummary } from "../../test/fixtures/deckStats"
 
 let mockFocused = true
 jest.mock("@/features/library/LibraryTabs", () => ({ LibraryTabs: () => null }))
@@ -56,6 +57,8 @@ jest.mock("@/features/decks/decksSync", () => ({
   }),
 }))
 const mockVersionCacheRefresh = jest.fn()
+const mockVersionCacheReadCards = jest.fn()
+const mockVersionCacheRecord = jest.fn()
 const mockVersionCacheState = {
   versions: [] as Array<Record<string, unknown>>,
   version: undefined as Record<string, unknown> | undefined,
@@ -70,6 +73,8 @@ jest.mock("@/features/decks/deckVersionsCache", () => ({
   useDeckVersionCache: () => ({
     ...mockVersionCacheState,
     refresh: mockVersionCacheRefresh,
+    readCards: mockVersionCacheReadCards,
+    record: mockVersionCacheRecord,
     recordCapacity: jest.fn(),
   }),
 }))
@@ -147,6 +152,7 @@ const mockPokemonCardByReference = jest.fn(async () => ({
   rarity: "common",
 }))
 const queryArgs: Array<Record<string, unknown>> = []
+const mockStatsSummaryCalls: unknown[] = []
 const mockSetBringingVersion = jest.fn(async () => null)
 let mockGames: { page: Array<Record<string, unknown>> } = { page: [] }
 
@@ -238,10 +244,17 @@ const mockConnectionState: {
   connectionRetries?: number
 } = { isWebSocketConnected: true }
 
+let mockConvexClient: { query: jest.Mock } | undefined
 jest.mock("convex/react", () => ({
-  useConvex: () => undefined,
+  useConvex: () => mockConvexClient,
   useConvexConnectionState: () => mockConnectionState,
+  usePaginatedQuery: () => ({ results: [], status: "Exhausted", loadMore: jest.fn() }),
   useQuery: (reference: string, args: Record<string, unknown> | "skip") => {
+    if (reference === "deckStats.summary") {
+      mockStatsSummaryCalls.push(args)
+      return args === "skip" ? undefined : mockStatsSummary
+    }
+    if (reference === "decks.capacity") return args === "skip" ? undefined : { premium: true }
     if (args === "skip") return undefined
     if (reference === "decks.statsForKey") {
       const record = mockDetail.value?.record as typeof loadedDetail.record | undefined
@@ -299,7 +312,9 @@ jest.mock("../../convex/_generated/api", () => ({
   api: {
     decks: {
       detail: "decks.detail",
+      readVersion: "decks.readVersion",
       statsForKey: "decks.statsForKey",
+      capacity: "decks.capacity",
       saveVersion: "decks.saveVersion",
       createVersion: "decks.createVersion",
       updateVersion: "decks.updateVersion",
@@ -310,7 +325,7 @@ jest.mock("../../convex/_generated/api", () => ({
       share: "decks.share",
       unshare: "decks.unshare",
     },
-    deckStats: { games: "deckStats.games" },
+    deckStats: { games: "deckStats.games", summary: "deckStats.summary" },
     cards: {
       search: "cards.search",
       byId: "cards.byId",
@@ -352,6 +367,7 @@ describe("DeckDetailScreen", () => {
     mockFocused = true
     jest.clearAllMocks()
     queryArgs.length = 0
+    mockStatsSummaryCalls.length = 0
     mockDetail.value = {
       ...loadedDetail,
       version: mainVersion,
@@ -378,6 +394,9 @@ describe("DeckDetailScreen", () => {
     mockConnectionState.connectionRetries = undefined
     mockVersionCardUpdate.mockClear()
     mockVersionCacheRefresh.mockClear()
+    mockVersionCacheReadCards.mockReset()
+    mockVersionCacheRecord.mockClear()
+    mockConvexClient = undefined
     mockMappedVersion.mockImplementation((versionId: string) => versionId)
   })
 
@@ -450,6 +469,7 @@ describe("DeckDetailScreen", () => {
       [solRing.scryfallId]: {
         commanderEligibility: "color-choice",
         commanderLegality: "legal",
+        pauperCommanderLegality: "not_legal",
         colorIdentity: "",
         commanderRulesUpdatedAt: new Date().toISOString(),
       },
@@ -1908,6 +1928,17 @@ describe("DeckDetailScreen", () => {
     })
   })
 
+  it("opens on the Build tab when initialMode is build", () => {
+    const view = render(
+      <ThemeProvider>
+        <DeckDetailScreen deckId="deck-1" initialMode="build" onBack={jest.fn()} />
+      </ThemeProvider>,
+    )
+    expect(view.getByTestId("deck-mode-build").props.accessibilityState).toMatchObject({
+      selected: true,
+    })
+  })
+
   it("keeps an unsaved edit after leaving and saves it from the reopened deck", async () => {
     const first = renderDetail()
     fireEvent.press(first.getByTestId("deck-mode-build"))
@@ -2137,6 +2168,32 @@ describe("DeckDetailScreen", () => {
     await waitFor(() =>
       expect(mockDeleteVersion).toHaveBeenCalledWith({ versionId: "version-main" }),
     )
+  })
+
+  it("opens version comparison from Version details and shows cards added and cut", async () => {
+    const mockQuery = jest.fn(async (ref: string) => {
+      if (ref === "decks.readVersion") {
+        return {
+          version: { deckId: "deck-1", versionId: "version-sideboard", revision: 1 },
+          cards: [{ name: "Arcane Signet", quantity: 1, section: "main" }],
+        }
+      }
+      return []
+    })
+    mockConvexClient = { query: mockQuery }
+    const view = renderDetail()
+    fireEvent.press(view.getByTestId("deck-mode-build"))
+    fireEvent.press(view.getByTestId("deck-version-button"))
+    fireEvent.press(view.getByTestId("rename-version-button"))
+    fireEvent.press(view.getByTestId("version-details-compare-button"))
+
+    const sheet = await view.findByTestId("deck-version-compare-sheet")
+    await waitFor(() => {
+      expect(within(sheet).getByTestId("version-compare-added-total")).toHaveTextContent("+1 added")
+    })
+    expect(within(sheet).getByTestId("version-compare-cut-total")).toHaveTextContent("\u22121 cut")
+    expect(within(sheet).getByText("Arcane Signet")).toBeTruthy()
+    expect(within(sheet).getByText("Sol Ring")).toBeTruthy()
   })
 
   it("routes an online rename through the durable version queue with the live revision", async () => {
@@ -2371,6 +2428,7 @@ describe("DeckDetailScreen", () => {
     const sheet = within(view.getByTestId("deck-actions-sheet"))
     expect(sheet.getAllByRole("button").map((row) => row.props.testID)).toEqual([
       "deck-action-details",
+      "deck-action-addToCollection",
       "deck-action-move",
       "deck-action-share",
       "deck-action-delete",
@@ -2447,6 +2505,7 @@ describe("DeckDetailScreen", () => {
     const sheet = within(view.getByTestId("deck-actions-sheet"))
     expect(sheet.getAllByRole("button").map((row) => row.props.testID)).toEqual([
       "deck-action-details",
+      "deck-action-addToCollection",
       "deck-action-move",
       "deck-action-sideboard",
       "deck-action-share",
@@ -2753,11 +2812,24 @@ describe("DeckDetailScreen", () => {
     view.rerender(screen())
     expect(view.getByTestId("add-match-result")).toBeDisabled()
   })
-  it("opens stats with the same key used for its totals", () => {
-    const view = renderDetail()
-    fireEvent.press(view.getByTestId("open-deck-stats"))
+  it("has no stats link in Play and reads stats only once the Stats tab opens", () => {
+    const view = renderDetail(offlineAccess)
+    expect(view.queryByTestId("open-deck-stats")).toBeNull()
+    expect(mockStatsSummaryCalls.every((args) => args === "skip")).toBe(true)
+
+    fireEvent.press(view.getByTestId("deck-mode-stats"))
+    expect(mockStatsSummaryCalls).toContainEqual({ deckKey: "deck-key" })
+    expect(view.getByTestId("stats-headline")).toHaveTextContent("60%")
+    expect(view.getByText("Existing Deck")).toBeTruthy()
+    expect(view.queryByTestId("deck-play")).toBeNull()
+  })
+
+  it("opens Compare from the Stats tab with the deck's key", () => {
+    const view = renderDetail(offlineAccess)
+    fireEvent.press(view.getByTestId("deck-mode-stats"))
+    fireEvent.press(view.getByTestId("stats-compare"))
     expect(mockStatsPush).toHaveBeenCalledWith({
-      pathname: "/connected/decks/stats",
+      pathname: "/connected/decks/compare",
       params: expect.objectContaining({ deckKey: "deck-key", deckName: "Existing Deck" }),
     })
   })

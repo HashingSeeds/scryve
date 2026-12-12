@@ -494,6 +494,13 @@ const connected = {
       playerOption: "{{name}}, {{life}}",
       winnerOption: "{{name}}, {{life}}, winner",
     },
+    // The connected board's Game sheet, opened from the game menu.
+    gameSheet: {
+      onlyHost: "Only the host can change game setup.",
+      nearbyLocked: "Setup is set by the lobby in nearby games.",
+      reconnectToChange: "Reconnect before changing game setup.",
+      updateFailed: "Could not update game setup.",
+    },
   },
   lobby: {
     // {{names}} lists the players, comma separated, whose Scryve is too old to let anyone change any player's seat. Until they update, the game plays the old way: each player changes only their own seat. Starting anyway is fine.

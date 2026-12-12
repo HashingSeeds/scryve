@@ -1,7 +1,7 @@
 import "react-native-url-polyfill/auto"
 
-import { useEffect, useMemo } from "react"
-import { Platform, type ViewStyle } from "react-native"
+import { useEffect, useMemo, useState } from "react"
+import { LogBox, Platform, type ViewStyle } from "react-native"
 import { AppMetrics, ObserveRoot } from "expo-observe"
 import {
   DarkTheme,
@@ -20,6 +20,8 @@ import { initialWindowMetrics, SafeAreaProvider } from "react-native-safe-area-c
 
 import { FrameProbe, frameProbeEnabled } from "@/devtools/FrameProbe"
 import { logLaunchTimes } from "@/devtools/launchTimes"
+import { installPerfObservers, recordWebColdStart } from "@/devtools/perfMetrics"
+import { logRuntimeIdentity } from "@/devtools/runtimeIdentity"
 import { AccountDeletionSessionGuard } from "@/features/auth/AccountDeletionSessionGuard"
 import { CloudProviders } from "@/features/auth/AuthContext"
 import { LocalGameClaimPrompt } from "@/features/game/LocalGameClaimPrompt"
@@ -45,6 +47,7 @@ SplashScreen.preventAutoHideAsync()
 setSplashScreenOptions({ duration: 0 })
 
 if (__DEV__) {
+  LogBox.ignoreLogs(["[CONVEX A(cards:search)]", "scryfall_rate_limited"])
   // Load Reactotron configuration in development. We don't want to
   // include this in our production bundle, so we are using `if (__DEV__)`
   // to only execute this in development.
@@ -64,6 +67,7 @@ export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
 
 function Root() {
   const ready = useLaunchReadiness()
+  const [postInteractive, setPostInteractive] = useState(false)
   const navigationRef = useNavigationContainerRef()
 
   useEffect(() => {
@@ -71,11 +75,15 @@ function Root() {
   }, [navigationRef])
 
   useEffect(() => {
-    if (ready) {
-      AppMetrics.markInteractive()
-      initAnalytics()
-      logLaunchTimes()
-    }
+    if (!ready) return
+    AppMetrics.markInteractive()
+    setPostInteractive(true)
+    initAnalytics()
+    logLaunchTimes()
+    logRuntimeIdentity()
+    const stopPerfObservers = installPerfObservers()
+    recordWebColdStart()
+    return stopPerfObservers
   }, [ready])
 
   if (!ready) {
@@ -87,13 +95,14 @@ function Root() {
       <ThemeProvider>
         <CloudProviders>
           <SafeAreaProvider initialMetrics={initialWindowMetrics}>
-            <KeyboardProvider>
+            {/* why: preloading the iOS keyboard at boot blocks the main thread 3-4s on launch (SCRYVE-3A) while the initial board has no text inputs. */}
+            <KeyboardProvider preload={false}>
               <AccountDeletionSessionGuard />
               <AccountLegalAcceptance />
-              <PushDeviceSync />
+              {postInteractive ? <PushDeviceSync /> : null}
               <LocalGameClaimPrompt />
               <AppStack />
-              <UpdateReadyToastWithForegroundChecks />
+              {postInteractive ? <UpdateReadyToastWithForegroundChecks /> : null}
               <RestartCurtain />
               {frameProbeEnabled && <FrameProbe />}
             </KeyboardProvider>

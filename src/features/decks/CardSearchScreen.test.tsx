@@ -3,6 +3,9 @@ import { act, fireEvent, render, waitFor } from "@testing-library/react-native"
 import { ConvexError } from "convex/values"
 import type { ReactTestInstance } from "react-test-renderer"
 
+import { addCollectionCard } from "@/features/collection/collectionStore"
+import { catalogDb } from "@/storage/catalogDb"
+import { localCardDb } from "@/storage/localDb"
 import { colors as darkColors } from "@/theme/colorsDark"
 import { ThemeProvider } from "@/theme/context"
 import { captureAnalytics } from "@/utils/analytics"
@@ -13,6 +16,7 @@ import { CardSearch, CardSearchScreen, scryfallQuery } from "./CardSearchScreen"
 import type { DeckCard } from "./deckCards"
 import type { KnownCardEntry } from "./deckVersionsCache"
 import { parseMagicCards, type MagicCards } from "./localMagicSearch"
+import { applyDeckEdit } from "./useDeckEditor"
 
 const mockDetailsAction = jest.fn()
 const mockAction = jest.fn()
@@ -47,6 +51,7 @@ jest.mock("./useMagicCards", () => ({ useMagicCards: () => mockMagicCards }))
 const eligible = {
   commanderEligibility: "eligible",
   commanderLegality: "legal",
+  pauperCommanderLegality: "not_legal",
   colorIdentity: "U",
   commanderRulesUpdatedAt: new Date().toISOString(),
 }
@@ -96,11 +101,7 @@ beforeEach(() => {
   })
   mockConnection.isWebSocketConnected = true
   mockQuery.mockResolvedValue([])
-  mockAction.mockResolvedValue({
-    commanderEligibility: "ineligible",
-    commanderLegality: "legal",
-    colorIdentity: "",
-  })
+  mockAction.mockResolvedValue([])
 })
 
 it("hides unknown, ineligible, and banned deck cards and hydrates eligibility", async () => {
@@ -124,12 +125,12 @@ it("hides unknown, ineligible, and banned deck cards and hydrates eligibility", 
 
 it("refreshes old metadata and reveals eligible deck cards without listing unknown cards first", async () => {
   saveCardDetails({ unknown: { typeLine: "Legendary Creature" } })
-  mockAction.mockResolvedValue(eligible)
+  mockAction.mockResolvedValue([{ scryfallId: "unknown", details: eligible }])
   const view = chooser([deck[2]])
   expect(view.queryByLabelText("Preview Unknown as commander")).toBeNull()
   await waitFor(() => expect(view.getByLabelText("Preview Unknown as commander")).toBeTruthy())
   expect(mockAction).toHaveBeenCalledWith(expect.anything(), {
-    scryfallId: "unknown",
+    scryfallIds: ["unknown"],
     deviceId: expect.any(String),
   })
 })
@@ -156,6 +157,229 @@ it("searches Scryfall for legal commanders beyond the cache and removes deck dup
   expect(view.queryByLabelText("Preview Talrand reprint as commander")).toBeNull()
   expect(view.queryByLabelText("Preview Banned as commander")).toBeNull()
   jest.useRealTimers()
+})
+
+it("shows the uncommon printing a common reprint would shadow in Pauper Commander", async () => {
+  jest.useFakeTimers()
+  const maw = {
+    ...searchCard,
+    name: "Abundant Maw",
+    typeLine: "Creature — Nightmare",
+    oracleId: "maw-oracle",
+  }
+  const common = { ...maw, scryfallId: "maw-common", rarity: "common" }
+  const uncommon = { ...maw, scryfallId: "maw-uncommon", rarity: "uncommon" }
+  mockNameIndex = cardNameIndex(["Abundant Maw"])
+  // why: the card file holds the uncommon printing's rarity, so only the result's own rarity can turn the common away.
+  mockMagicCards = parseMagicCards(
+    JSON.stringify({ version: "1", cards: [{ ...uncommon, scryfallId: "maw-dataset" }] }),
+  )
+  mockAction.mockImplementation(async (_action, args: { names?: string[] }) =>
+    args.names ? { cards: [common], lookupFailed: false } : [uncommon],
+  )
+  const view = render(
+    <ThemeProvider initialContext="dark">
+      <CardSearchScreen
+        game="mtg"
+        format="paupercommander"
+        initialSection="commander"
+        commanderCards={[]}
+        onAdd={jest.fn()}
+        onClose={jest.fn()}
+      />
+    </ThemeProvider>,
+  )
+  fireEvent.changeText(view.getByTestId("card-search-input"), "abundant")
+  await act(async () => {
+    jest.advanceTimersByTime(400)
+  })
+  expect(view.getByLabelText("Preview Abundant Maw as commander")).toBeTruthy()
+  expect(mockAction).toHaveBeenCalledWith(expect.anything(), {
+    deviceId: expect.any(String),
+    game: "mtg",
+    query: "(abundant) is:paupercommander r:uncommon",
+  })
+  jest.useRealTimers()
+})
+
+it("previews an in-deck uncommon printing when the card file holds its common reprint", () => {
+  mockMagicCards = parseMagicCards(
+    JSON.stringify({
+      version: "1",
+      cards: [
+        {
+          name: "Abundant Maw",
+          scryfallId: "maw-dataset",
+          oracleId: "maw-oracle",
+          rarity: "common",
+          typeLine: "Creature — Nightmare",
+          commanderEligibility: "ineligible",
+        },
+      ],
+    }),
+  )
+  saveCardDetails({
+    "maw-uncommon": {
+      ...eligible,
+      typeLine: "Creature — Nightmare",
+      rarity: "uncommon",
+    },
+  })
+  const view = render(
+    <ThemeProvider initialContext="dark">
+      <CardSearchScreen
+        game="mtg"
+        format="paupercommander"
+        initialSection="commander"
+        commanderCards={[
+          { name: "Abundant Maw", quantity: 1, scryfallId: "maw-uncommon", oracleId: "maw-oracle" },
+        ]}
+        onAdd={jest.fn()}
+        onClose={jest.fn()}
+      />
+    </ThemeProvider>,
+  )
+  expect(view.getByLabelText("Preview Abundant Maw as commander")).toBeTruthy()
+})
+
+it("pairs only an uncommon Background when a Choose a Background commander leads in Pauper Commander", () => {
+  const abdel = {
+    ...eligible,
+    typeLine: "Legendary Creature — Human Noble",
+    rarity: "uncommon",
+    keywords: "Choose a background (You can have a Background as a second commander.)",
+    colorIdentity: "W",
+  }
+  const sage = {
+    ...eligible,
+    typeLine: "Enchantment — Background",
+    rarity: "common",
+    colorIdentity: "W",
+  }
+  const hermit = {
+    ...eligible,
+    typeLine: "Enchantment — Background",
+    rarity: "uncommon",
+    colorIdentity: "G",
+  }
+  saveCardDetails({ abdel, sage, hermit })
+  const view = render(
+    <ThemeProvider initialContext="dark">
+      <CardSearchScreen
+        game="mtg"
+        format="paupercommander"
+        initialSection="commander"
+        commanderCards={[
+          { name: "Abdel Adrian", quantity: 1, scryfallId: "abdel", section: "commander" },
+          { name: "Candlekeep Sage", quantity: 1, scryfallId: "sage" },
+          { name: "Cloakwood Hermit", quantity: 1, scryfallId: "hermit" },
+          { name: "Squadron Hawk", quantity: 1, scryfallId: "hawk" },
+        ]}
+        onAdd={jest.fn()}
+        onClose={jest.fn()}
+      />
+    </ThemeProvider>,
+  )
+  expect(view.getByLabelText("Preview Cloakwood Hermit as commander")).toBeTruthy()
+  expect(view.queryByLabelText("Preview Candlekeep Sage as commander")).toBeNull()
+  expect(view.queryByLabelText("Preview Squadron Hawk as commander")).toBeNull()
+})
+
+it("does not unlock Backgrounds when a Choose a Background creature is only in the main deck", () => {
+  const abdel = {
+    ...eligible,
+    typeLine: "Legendary Creature — Human Noble",
+    rarity: "uncommon",
+    keywords: "Choose a background (You can have a Background as a second commander.)",
+    colorIdentity: "W",
+  }
+  const hermit = {
+    ...eligible,
+    commanderEligibility: "ineligible",
+    typeLine: "Legendary Enchantment — Background",
+    rarity: "uncommon",
+    colorIdentity: "G",
+  }
+  saveCardDetails({ abdel, hermit })
+  const pdhView = render(
+    <ThemeProvider initialContext="dark">
+      <CardSearchScreen
+        game="mtg"
+        format="paupercommander"
+        initialSection="commander"
+        commanderCards={[
+          { name: "Abdel Adrian", quantity: 1, scryfallId: "abdel", section: "main" },
+          { name: "Cloakwood Hermit", quantity: 1, scryfallId: "hermit", section: "main" },
+        ]}
+        onAdd={jest.fn()}
+        onClose={jest.fn()}
+      />
+    </ThemeProvider>,
+  )
+  expect(pdhView.queryByLabelText("Preview Cloakwood Hermit as commander")).toBeNull()
+  pdhView.unmount()
+
+  const edhView = render(
+    <ThemeProvider initialContext="dark">
+      <CardSearchScreen
+        game="mtg"
+        format="commander"
+        initialSection="commander"
+        commanderCards={[
+          { name: "Abdel Adrian", quantity: 1, scryfallId: "abdel", section: "commander" },
+          { name: "Cloakwood Hermit", quantity: 1, scryfallId: "hermit", section: "main" },
+        ]}
+        onAdd={jest.fn()}
+        onClose={jest.fn()}
+      />
+    </ThemeProvider>,
+  )
+  expect(edhView.getByLabelText("Preview Cloakwood Hermit as commander")).toBeTruthy()
+})
+
+it("includes eligible Backgrounds in offline commander search when a Choose a Background commander leads", () => {
+  mockConnection.isWebSocketConnected = false
+  const abdel = {
+    ...eligible,
+    typeLine: "Legendary Creature — Human Noble",
+    rarity: "uncommon",
+    oracleText: "Choose a Background",
+    colorIdentity: "W",
+  }
+  const hermit = {
+    ...eligible,
+    commanderEligibility: "ineligible",
+    typeLine: "Legendary Enchantment — Background",
+    rarity: "uncommon",
+    colorIdentity: "G",
+  }
+  saveCardDetails({ abdel, hermit })
+  try {
+    const view = render(
+      <ThemeProvider initialContext="dark">
+        <CardSearchScreen
+          game="mtg"
+          format="paupercommander"
+          initialSection="commander"
+          commanderCards={[
+            { name: "Abdel Adrian", quantity: 1, scryfallId: "abdel", section: "commander" },
+          ]}
+          offlineCandidates={[
+            {
+              game: "mtg",
+              card: { name: "Cloakwood Hermit", quantity: 1, scryfallId: "hermit" },
+            },
+          ]}
+          onAdd={jest.fn()}
+          onClose={jest.fn()}
+        />
+      </ThemeProvider>,
+    )
+    fireEvent.changeText(view.getByTestId("card-search-input"), "Cloakwood")
+    expect(view.getByLabelText("Preview Cloakwood Hermit as commander")).toBeTruthy()
+  } finally {
+    mockConnection.isWebSocketConnected = true
+  }
 })
 
 it("uses only cached eligible cards offline without provider requests", () => {
@@ -282,6 +506,43 @@ it("searches within the commander's colors until the player clears them", async 
     game: "mtg",
     query: "(bolt) f:commander",
   })
+})
+
+it("keeps the deck's format and commander color-identity filter when clearing search", async () => {
+  jest.useFakeTimers()
+  saveCardDetails({ talrand: { ...eligible, colorIdentity: "UR" } })
+  mockAction.mockResolvedValue([])
+  const view = render(
+    <ThemeProvider initialContext="dark">
+      <CardSearchScreen
+        game="mtg"
+        format="commander"
+        initialSection="main"
+        commanderCards={[{ ...deck[0], section: "commander" }, deck[1]]}
+        onAdd={jest.fn()}
+        onClose={jest.fn()}
+      />
+    </ThemeProvider>,
+  )
+  expect(barText(view)).toBe("f:commander id<=ur ")
+  expect(view.queryByTestId("card-search-input-clear")).toBeNull()
+  fireEvent.changeText(view.getByTestId("card-search-input"), "f:commander id<=ur bolt")
+  expect(view.getByTestId("card-search-input-clear")).toBeTruthy()
+  fireEvent.press(view.getByTestId("card-search-input-clear"))
+  expect(barText(view)).toBe("f:commander id<=ur ")
+  expect(view.queryByTestId("card-search-input-clear")).toBeNull()
+})
+
+it("keeps the format filter when clearing commander chooser search", async () => {
+  jest.useFakeTimers()
+  mockAction.mockResolvedValue([])
+  const view = chooser()
+  expect(barText(view)).toBe("f:commander ")
+  expect(view.queryByTestId("card-search-input-clear")).toBeNull()
+  fireEvent.changeText(view.getByTestId("card-search-input"), "f:commander baral")
+  fireEvent.press(view.getByTestId("card-search-input-clear"))
+  expect(barText(view)).toBe("f:commander ")
+  expect(view.queryByTestId("card-search-input-clear")).toBeNull()
 })
 
 it("filters cached cards by color identity offline", async () => {
@@ -573,7 +834,7 @@ it("counts down a paused eligibility lookup and hydrates after its retry", async
         retryAfterMs: 3000,
       }),
     )
-    .mockResolvedValue(eligible)
+    .mockResolvedValue([{ scryfallId: "unknown", details: eligible }])
   const view = chooser([deck[2]])
   await act(async () => {})
   expect(view.getByText("Retrying in 3s")).toBeTruthy()
@@ -599,7 +860,12 @@ it.each([
     }
     saveCardDetails({ unknown: expired })
     mockQuery.mockResolvedValue([{ key: "unknown", details: expired }])
-    mockAction.mockResolvedValue({ ...eligible, commanderRulesUpdatedAt: new Date().toISOString() })
+    mockAction.mockResolvedValue([
+      {
+        scryfallId: "unknown",
+        details: { ...eligible, commanderRulesUpdatedAt: new Date().toISOString() },
+      },
+    ])
     const view = chooser([deck[2]])
     expect(view.queryByLabelText("Preview Unknown as commander")).toBeNull()
     await act(async () => {})
@@ -608,7 +874,7 @@ it.each([
       items: [{ key: "unknown", scryfallId: "unknown" }],
     })
     expect(mockAction).toHaveBeenCalledWith(expect.anything(), {
-      scryfallId: "unknown",
+      scryfallIds: ["unknown"],
       deviceId: expect.any(String),
     })
     expect(view.getByLabelText("Preview Unknown as commander")).toBeTruthy()
@@ -625,7 +891,12 @@ it("rechecks only legendary cards once their Commander rules expire", async () =
     talrand: { ...expired, typeLine: "Legendary Creature — Human Wizard" },
     ring: { ...expired, typeLine: "Artifact" },
   })
-  mockAction.mockResolvedValue({ ...eligible, typeLine: "Legendary Creature — Human Wizard" })
+  mockAction.mockResolvedValue([
+    {
+      scryfallId: "talrand",
+      details: { ...eligible, typeLine: "Legendary Creature — Human Wizard" },
+    },
+  ])
   const view = chooser(deck.slice(0, 2))
   await act(async () => {})
   expect(mockQuery).toHaveBeenCalledWith(expect.anything(), {
@@ -634,7 +905,7 @@ it("rechecks only legendary cards once their Commander rules expire", async () =
   })
   expect(mockAction).toHaveBeenCalledTimes(1)
   expect(mockAction).toHaveBeenCalledWith(expect.anything(), {
-    scryfallId: "talrand",
+    scryfallIds: ["talrand"],
     deviceId: expect.any(String),
   })
   expect(view.getByLabelText("Preview Talrand as commander")).toBeTruthy()
@@ -705,6 +976,21 @@ it.each<[string, Partial<typeof filters>, string]>([
     "a price bound, cheapest first",
     { text: "elf", filters: { price: ["<=5"] }, priceOrder: "asc" as const },
     "(elf) usd<=5 order:usd direction:asc",
+  ],
+  [
+    "a Pauper Commander name",
+    { text: "Crackling Drake", commander: true, commanderFormat: "paupercommander" },
+    "(Crackling Drake) is:paupercommander r:uncommon",
+  ],
+  [
+    "Pauper Commander colors without choose-a-color fallback",
+    { commander: true, commanderFormat: "paupercommander", colors: ["U", "R"] },
+    "is:paupercommander r:uncommon id=ur",
+  ],
+  [
+    "rarity filters",
+    { text: "drake", filters: { rarity: ["common", "uncommon"] } },
+    "(drake) (r:common or r:uncommon)",
   ],
 ])("builds the Scryfall query for %s", (_name, input, expected) => {
   expect(scryfallQuery({ ...filters, ...input })).toBe(expected)
@@ -1136,6 +1422,47 @@ describe("adding into a deck's draft", () => {
     ])
   })
 
+  it("shows a result already in the deck once, with its count inline", async () => {
+    mockAction.mockResolvedValue([{ ...searchCard, name: "Isochron Scepter", scryfallId: "iso" }])
+    const scepter = { name: "Isochron Scepter", quantity: 2, scryfallId: "iso", section: "main" }
+    const sideScepter = {
+      name: "Isochron Scepter",
+      quantity: 1,
+      scryfallId: "iso",
+      section: "sideboard",
+    }
+    const { view, onAdd } = await searchDeck({
+      game: "mtg",
+      format: "modern",
+      deckCards: [scepter, sideScepter],
+    })
+
+    expect(view.queryByText("In this deck")).toBeNull()
+    expect(view.getAllByText("Isochron Scepter")).toHaveLength(1)
+    expect(view.getByText("2 in Main deck")).toBeTruthy()
+    expect(view.getByText("1 in Sideboard")).toBeTruthy()
+    fireEvent.press(view.getByLabelText("Add Isochron Scepter to deck"))
+    expect(onAdd).toHaveBeenCalledWith(
+      expect.objectContaining({ name: "Isochron Scepter", quantity: 1 }),
+    )
+  })
+
+  it("keeps the in-deck section in grid mode, where tiles cannot show the count", async () => {
+    mockAction.mockResolvedValue([{ ...searchCard, name: "Isochron Scepter", scryfallId: "iso" }])
+    const scepter = { name: "Isochron Scepter", quantity: 1, scryfallId: "iso", section: "main" }
+    const { view } = await searchDeck({
+      game: "mtg",
+      format: "modern",
+      deckCards: [scepter],
+    })
+
+    expect(view.queryByText("In this deck")).toBeNull()
+    fireEvent.press(view.getByTestId("card-view-button"))
+    expect(view.getByText("In this deck")).toBeTruthy()
+    expect(view.getByText("1 in Main deck")).toBeTruthy()
+    fireEvent.press(view.getByTestId("card-view-button"))
+  })
+
   it("keeps the section picker where Main and Side do not reach every section", async () => {
     mockAction.mockResolvedValue([
       { game: "ygo", cardId: "dragon", name: "Isolde", typeLabel: "Fusion Monster" },
@@ -1197,5 +1524,586 @@ describe("adding into a deck's draft", () => {
     await waitFor(() =>
       expect(view.getByTestId("card-search-section-option-commander")).toBeTruthy(),
     )
+  })
+})
+
+describe("Pauper Commander and rarity filters", () => {
+  const cracklingDrake = {
+    name: "Crackling Drake",
+    scryfallId: "drake",
+    oracleId: "drake-oracle",
+    typeLine: "Creature — Drake",
+    rarity: "uncommon",
+    commanderEligibility: "ineligible",
+    commanderLegality: "legal",
+    pauperCommanderLegality: "not_legal",
+    colorIdentity: "UR",
+    commanderRulesUpdatedAt: new Date().toISOString(),
+  }
+
+  it("finds and sets a non-legendary uncommon creature in Choose commander for Pauper Commander", async () => {
+    jest.useFakeTimers()
+    mockDetailsAction.mockResolvedValue(cracklingDrake)
+    mockAction.mockResolvedValue([cracklingDrake])
+    const onAdd = jest.fn()
+    const view = render(
+      <ThemeProvider initialContext="dark">
+        <CardSearchScreen
+          game="mtg"
+          format="paupercommander"
+          initialSection="commander"
+          commanderCards={[]}
+          onAdd={onAdd}
+          onClose={jest.fn()}
+        />
+      </ThemeProvider>,
+    )
+    expect(barText(view)).toBe("")
+    fireEvent.changeText(view.getByTestId("card-search-input"), "Crackling Drake")
+    await act(async () => jest.advanceTimersByTime(400))
+    jest.useRealTimers()
+    expect(mockAction).toHaveBeenCalledWith(expect.anything(), {
+      deviceId: expect.any(String),
+      game: "mtg",
+      query: "(Crackling Drake) is:paupercommander r:uncommon",
+    })
+    fireEvent.press(view.getByLabelText("Preview Crackling Drake as commander"))
+    await act(async () => {})
+    fireEvent.press(view.getByTestId("set-commander"))
+    expect(onAdd).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: "Crackling Drake",
+        section: "commander",
+        board: "commander",
+      }),
+    )
+  })
+
+  it("hydrates non-legendary creatures already in a Pauper Commander deck for Choose commander", async () => {
+    saveCardDetails({ drake: { typeLine: "Creature — Drake" } })
+    mockAction.mockResolvedValue([{ scryfallId: "drake", details: cracklingDrake }])
+    const view = render(
+      <ThemeProvider initialContext="dark">
+        <CardSearchScreen
+          game="mtg"
+          format="paupercommander"
+          initialSection="commander"
+          commanderCards={[{ name: "Crackling Drake", quantity: 1, scryfallId: "drake" }]}
+          onAdd={jest.fn()}
+          onClose={jest.fn()}
+        />
+      </ThemeProvider>,
+    )
+    await waitFor(() =>
+      expect(view.getByLabelText("Preview Crackling Drake as commander")).toBeTruthy(),
+    )
+  })
+
+  it("prefills f:paupercommander and commander colors when adding cards to the 99", async () => {
+    saveCardDetails({ drake: cracklingDrake })
+    const view = render(
+      <ThemeProvider initialContext="dark">
+        <CardSearchScreen
+          game="mtg"
+          format="paupercommander"
+          initialSection="main"
+          commanderCards={[
+            { name: "Crackling Drake", quantity: 1, scryfallId: "drake", section: "commander" },
+          ]}
+          onAdd={jest.fn()}
+          onClose={jest.fn()}
+        />
+      </ThemeProvider>,
+    )
+    expect(barText(view)).toBe("f:paupercommander id<=ur ")
+  })
+
+  it("offers Common, Uncommon, Rare, and Mythic in the Filters UI and updates the query", async () => {
+    jest.useFakeTimers()
+    mockAction.mockResolvedValue([])
+    const view = render(
+      <ThemeProvider initialContext="dark">
+        <CardSearchScreen game="mtg" format="constructed" onAdd={jest.fn()} onClose={jest.fn()} />
+      </ThemeProvider>,
+    )
+    fireEvent.press(view.getByTestId("card-filters-button"))
+    await act(async () => {})
+    expect(view.getByText("Rarity")).toBeTruthy()
+    for (const label of ["Common", "Uncommon", "Rare", "Mythic"])
+      expect(view.getByLabelText(label)).toBeTruthy()
+    fireEvent.press(view.getByTestId("card-filter-rarity-common"))
+    expect(barText(view)).toBe("r:common ")
+    fireEvent.press(view.getByTestId("card-filter-rarity-uncommon"))
+    expect(barText(view)).toBe("(r:common or r:uncommon) ")
+    fireEvent.press(view.getByText("Done"))
+    await act(async () => jest.advanceTimersByTime(400))
+    jest.useRealTimers()
+    expect(mockAction).toHaveBeenLastCalledWith(expect.anything(), {
+      deviceId: expect.any(String),
+      game: "mtg",
+      query: "(r:common or r:uncommon)",
+    })
+  })
+
+  it("offers Keywords and Type in the sheet before the card file loads", async () => {
+    mockAction.mockResolvedValue([])
+    const view = render(
+      <ThemeProvider initialContext="dark">
+        <CardSearchScreen game="mtg" format="constructed" onAdd={jest.fn()} onClose={jest.fn()} />
+      </ThemeProvider>,
+    )
+    fireEvent.press(view.getByTestId("card-filters-button"))
+    await act(async () => {})
+    expect(view.getByLabelText("Search keywords")).toBeTruthy()
+    for (const option of ["Flying", "First Strike", "Creature"]) {
+      expect(view.getByLabelText(option)).toBeTruthy()
+    }
+  })
+})
+
+describe("per-card prices and owned badges in card search", () => {
+  beforeEach(() => {
+    localCardDb.clearAll()
+    catalogDb.clearAll()
+    catalogDb.setMeta("mtg:printings_artist2_checked_at", String(Date.now()))
+    catalogDb.setMeta("mtg:prices_stock1_checked_at", String(Date.now()))
+    catalogDb.replacePrintings(
+      "mtg",
+      [
+        {
+          game: "mtg",
+          printingId: "sol-cmm",
+          cardId: "ora-sol",
+          name: "Sol Ring",
+          nameNormalized: "sol ring",
+          setCode: "cmm",
+          collectorNumber: "410",
+          finishes: ["nonfoil"],
+        },
+        {
+          game: "mtg",
+          printingId: "bolt-fdn",
+          cardId: "ora-bolt",
+          name: "Lightning Bolt",
+          nameNormalized: "lightning bolt",
+          setCode: "fdn",
+          collectorNumber: "100",
+          finishes: ["nonfoil"],
+        },
+        {
+          game: "mtg",
+          printingId: "rift-cmm",
+          cardId: "ora-rift",
+          name: "Cyclonic Rift",
+          nameNormalized: "cyclonic rift",
+          setCode: "cmm",
+          collectorNumber: "84",
+          finishes: ["nonfoil"],
+        },
+      ],
+      "v1",
+    )
+    catalogDb.replacePrices("mtg", [
+      {
+        game: "mtg",
+        printingId: "sol-cmm",
+        finish: "nonfoil",
+        source: "tcgplayer",
+        currency: "USD",
+        retailCents: 250,
+        updatedAt: "2026-11-24T00:00:00Z",
+      },
+      {
+        game: "mtg",
+        printingId: "bolt-fdn",
+        finish: "nonfoil",
+        source: "tcgplayer",
+        currency: "USD",
+        retailCents: 150,
+        updatedAt: "2026-11-24T00:00:00Z",
+      },
+      {
+        game: "mtg",
+        printingId: "rift-cmm",
+        finish: "nonfoil",
+        source: "tcgplayer",
+        currency: "USD",
+        retailCents: 3499,
+        updatedAt: "2026-11-24T00:00:00Z",
+      },
+    ])
+  })
+
+  afterEach(() => {
+    localCardDb.clearAll()
+    catalogDb.clearAll()
+  })
+
+  it("shows formatted prices and owned badges in list, grid, and in-deck matches without extra queries on add or keystrokes", async () => {
+    addCollectionCard({
+      game: "mtg",
+      cardId: "ora-sol",
+      printingId: "sol-cmm",
+      name: "Sol Ring",
+      setCode: "cmm",
+      collectorNumber: "410",
+      quantity: 1,
+    })
+    addCollectionCard({
+      game: "mtg",
+      cardId: "ora-bolt",
+      printingId: "bolt-fdn",
+      name: "Lightning Bolt",
+      setCode: "fdn",
+      collectorNumber: "100",
+      quantity: 3,
+    })
+
+    mockAction.mockResolvedValue([
+      {
+        ...searchCard,
+        name: "Sol Ring",
+        scryfallId: "sol-cmm",
+        oracleId: "ora-sol",
+        typeLine: "Artifact",
+      },
+      {
+        ...searchCard,
+        name: "Lightning Bolt",
+        scryfallId: "bolt-fdn",
+        oracleId: "ora-bolt",
+        typeLine: "Instant",
+      },
+      {
+        ...searchCard,
+        name: "Cyclonic Rift",
+        scryfallId: "rift-cmm",
+        oracleId: "ora-rift",
+        typeLine: "Instant",
+      },
+    ])
+
+    const deckCards = [
+      {
+        name: "Sol Ring",
+        quantity: 1,
+        oracleId: "ora-sol",
+        scryfallId: "sol-cmm",
+        section: "main",
+      },
+    ]
+    const onAdd = jest.fn()
+    const batchSpy = jest.spyOn(catalogDb, "getPricesBatch")
+    const perRowSpy = jest.spyOn(catalogDb, "getPricesForPrinting")
+    try {
+      const view = render(
+        <ThemeProvider initialContext="dark">
+          <CardSearch
+            game="mtg"
+            format="modern"
+            presentation="screen"
+            deckCards={deckCards}
+            onAdd={onAdd}
+            onClose={jest.fn()}
+          />
+        </ThemeProvider>,
+      )
+
+      jest.useFakeTimers()
+      const input = view.getByTestId("card-search-input")
+      fireEvent.changeText(input, "so")
+      await act(async () => jest.advanceTimersByTime(400))
+
+      expect(view.getAllByText("$2.50")).toHaveLength(1)
+      expect(view.getByText("1 in Main deck")).toBeTruthy()
+      expect(view.getAllByText("Owned")).toHaveLength(1)
+      expect(view.getByText("$1.50")).toBeTruthy()
+      expect(view.getByText("3 owned")).toBeTruthy()
+      expect(view.getByText("$34.99")).toBeTruthy()
+      expect(perRowSpy).not.toHaveBeenCalled()
+
+      expect(batchSpy.mock.calls).toEqual([
+        ["mtg", ["sol-cmm"]],
+        ["mtg", ["sol-cmm", "bolt-fdn", "rift-cmm"]],
+      ])
+      fireEvent.press(view.getByLabelText("Add Cyclonic Rift to deck"))
+      expect(batchSpy).toHaveBeenCalledTimes(2)
+
+      fireEvent.changeText(input, "sol")
+      expect(view.getAllByText("$2.50")).toHaveLength(1)
+      expect(view.getByText("1 in Main deck")).toBeTruthy()
+      expect(batchSpy).toHaveBeenCalledTimes(2)
+
+      fireEvent.changeText(input, "cyc")
+      expect(batchSpy).toHaveBeenCalledTimes(2)
+
+      fireEvent.press(view.getByTestId("card-view-button"))
+      expect(view.getByLabelText("Show Lightning Bolt, $1.50, 3 owned")).toBeTruthy()
+      expect(view.getByText("$1.50")).toBeTruthy()
+      expect(view.getByText("3 owned")).toBeTruthy()
+      expect(view.getByText("$34.99")).toBeTruthy()
+      fireEvent.press(view.getByTestId("card-view-button"))
+    } finally {
+      jest.useRealTimers()
+      batchSpy.mockRestore()
+      perRowSpy.mockRestore()
+    }
+  })
+
+  it("shows prices and owned badges for offline cached search results", () => {
+    mockConnection.isWebSocketConnected = false
+    addCollectionCard({
+      game: "mtg",
+      cardId: "ora-bolt",
+      printingId: "bolt-fdn",
+      name: "Lightning Bolt",
+      setCode: "fdn",
+      collectorNumber: "100",
+      quantity: 2,
+    })
+
+    const batchSpy = jest.spyOn(catalogDb, "getPricesBatch")
+    try {
+      const view = render(
+        <ThemeProvider initialContext="dark">
+          <CardSearchScreen
+            game="mtg"
+            format="modern"
+            initialSection="main"
+            offlineCandidates={[
+              {
+                game: "mtg",
+                card: {
+                  name: "Lightning Bolt",
+                  quantity: 4,
+                  oracleId: "ora-bolt",
+                  scryfallId: "bolt-fdn",
+                },
+              },
+            ]}
+            onAdd={jest.fn()}
+            onClose={jest.fn()}
+          />
+        </ThemeProvider>,
+      )
+
+      fireEvent.changeText(view.getByTestId("card-search-input"), "bolt")
+      expect(view.getByText("$1.50")).toBeTruthy()
+      expect(view.getByText("2 owned")).toBeTruthy()
+      const callsAfterMatch = batchSpy.mock.calls.length
+      fireEvent.press(view.getByLabelText("Add Lightning Bolt to deck"))
+      expect(batchSpy).toHaveBeenCalledTimes(callsAfterMatch)
+    } finally {
+      batchSpy.mockRestore()
+    }
+  })
+
+  it("lets a common reprint returned by is:paupercommander be picked and committed with an empty printing catalog", async () => {
+    const commonMaw = {
+      ...searchCard,
+      name: "Abundant Maw",
+      scryfallId: "maw-m3c-common",
+      oracleId: "ora-maw",
+      typeLine: "Creature — Eldrazi Leech",
+      oracleText: "Emerge {6}{B}",
+      rarity: "common",
+      commanderLegality: "legal",
+      pauperCommanderLegality: "legal",
+      colorIdentity: "B",
+    }
+    mockAction.mockResolvedValue([commonMaw])
+    let draft = { cards: [] as DeckCard[] }
+    const onAdd = jest.fn((card: DeckCard) => {
+      const next = applyDeckEdit(
+        draft,
+        { type: "add", card },
+        { game: "mtg", format: "paupercommander" },
+      )
+      if ("error" in next) return next.error
+      draft = next
+      return undefined
+    })
+
+    jest.useFakeTimers()
+    try {
+      const view = render(
+        <ThemeProvider initialContext="dark">
+          <CardSearchScreen
+            game="mtg"
+            format="paupercommander"
+            initialSection="commander"
+            deckCards={draft.cards}
+            onAdd={onAdd}
+            onClose={jest.fn()}
+          />
+        </ThemeProvider>,
+      )
+      fireEvent.changeText(view.getByTestId("card-search-input"), "abundant maw")
+      await act(async () => jest.advanceTimersByTime(400))
+
+      fireEvent.press(view.getByText("Abundant Maw"))
+      fireEvent.press(view.getByTestId("set-commander"))
+      expect(onAdd).toHaveBeenCalledTimes(1)
+      expect(draft.cards).toEqual([
+        expect.objectContaining({ name: "Abundant Maw", section: "commander" }),
+      ])
+      expect(loadCardDetails()["maw-m3c-common"]?.hasUncommonPrinting).toBe("true")
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
+  it("does not tag common-only main-deck Pauper Commander search results with hasUncommonPrinting", async () => {
+    const squadronHawk = {
+      ...searchCard,
+      name: "Squadron Hawk",
+      scryfallId: "hawk-common",
+      oracleId: "ora-hawk",
+      typeLine: "Creature — Bird",
+      oracleText: "Flying",
+      rarity: "common",
+      commanderEligibility: "ineligible",
+      commanderLegality: "legal",
+      pauperCommanderLegality: "legal",
+      colorIdentity: "W",
+    }
+    mockAction.mockResolvedValue([squadronHawk])
+    let draft = { cards: [] as DeckCard[] }
+    const onAdd = jest.fn((card: DeckCard) => {
+      const next = applyDeckEdit(
+        draft,
+        { type: "add", card },
+        { game: "mtg", format: "paupercommander" },
+      )
+      if ("error" in next) return next.error
+      draft = next
+      return undefined
+    })
+
+    jest.useFakeTimers()
+    try {
+      const view = render(
+        <ThemeProvider initialContext="dark">
+          <CardSearchScreen
+            game="mtg"
+            format="paupercommander"
+            initialSection="main"
+            deckCards={draft.cards}
+            onAdd={onAdd}
+            onClose={jest.fn()}
+          />
+        </ThemeProvider>,
+      )
+      fireEvent.changeText(view.getByTestId("card-search-input"), "f:paupercommander squadron hawk")
+      await act(async () => jest.advanceTimersByTime(400))
+
+      fireEvent.press(view.getByLabelText("Add Squadron Hawk to deck"))
+      expect(onAdd).toHaveBeenCalledTimes(1)
+      expect(loadCardDetails()["hawk-common"]?.hasUncommonPrinting).toBeUndefined()
+      const promoted = applyDeckEdit(
+        draft,
+        { type: "chooseCommander", card: draft.cards[0] },
+        { game: "mtg", format: "paupercommander" },
+      )
+      expect(promoted).toHaveProperty("error")
+    } finally {
+      jest.useRealTimers()
+    }
+  })
+
+  it("batches stale commander candidate refreshes through byIds while skipping fresh and non-leading cards", async () => {
+    const expiredAt = new Date(Date.now() - 25 * 60 * 60 * 1000).toISOString()
+    const freshAt = new Date().toISOString()
+    const staleCards = Array.from({ length: 76 }, (_, index) => ({
+      name: `Candidate ${index}`,
+      quantity: 1,
+      scryfallId: `11111111-1111-4111-8111-${String(index).padStart(12, "0")}`,
+    }))
+    const freshCommander = {
+      name: "Fresh Commander",
+      quantity: 1,
+      scryfallId: "22222222-2222-4222-8222-000000000001",
+    }
+    const staleInstant = {
+      name: "Opt",
+      quantity: 1,
+      scryfallId: "33333333-3333-4333-8333-000000000001",
+    }
+    saveCardDetails({
+      ...Object.fromEntries(
+        staleCards.map((card) => [
+          card.scryfallId,
+          {
+            typeLine: "Creature — Drake",
+            commanderEligibility: "ineligible",
+            commanderLegality: "legal",
+            pauperCommanderLegality: "not_legal",
+            colorIdentity: "U",
+            rarity: "uncommon",
+            commanderRulesUpdatedAt: expiredAt,
+          },
+        ]),
+      ),
+      [freshCommander.scryfallId]: {
+        typeLine: "Creature — Drake",
+        commanderEligibility: "ineligible",
+        commanderLegality: "legal",
+        pauperCommanderLegality: "not_legal",
+        colorIdentity: "U",
+        rarity: "uncommon",
+        commanderRulesUpdatedAt: freshAt,
+      },
+      [staleInstant.scryfallId]: {
+        typeLine: "Instant",
+        commanderEligibility: "ineligible",
+        commanderLegality: "legal",
+        pauperCommanderLegality: "legal",
+        colorIdentity: "U",
+        rarity: "common",
+        commanderRulesUpdatedAt: expiredAt,
+      },
+    })
+    mockAction.mockImplementation(async (_ref, args: { scryfallIds: string[] }) =>
+      args.scryfallIds.map((scryfallId) => ({
+        scryfallId,
+        details: {
+          typeLine: "Creature — Drake",
+          commanderEligibility: "ineligible",
+          commanderLegality: "legal",
+          pauperCommanderLegality: "not_legal",
+          colorIdentity: "U",
+          rarity: "uncommon",
+          commanderRulesUpdatedAt: freshAt,
+        },
+      })),
+    )
+
+    const view = render(
+      <ThemeProvider initialContext="dark">
+        <CardSearchScreen
+          game="mtg"
+          format="paupercommander"
+          initialSection="commander"
+          commanderCards={[...staleCards, freshCommander, staleInstant]}
+          onAdd={jest.fn()}
+          onClose={jest.fn()}
+        />
+      </ThemeProvider>,
+    )
+
+    await waitFor(() => expect(mockAction).toHaveBeenCalledTimes(2))
+    expect(
+      mockAction.mock.calls.map(([, args]) => (args as { scryfallIds: string[] }).scryfallIds),
+    ).toEqual([
+      staleCards.slice(0, 75).map((card) => card.scryfallId),
+      staleCards.slice(75).map((card) => card.scryfallId),
+    ])
+    expect(
+      mockAction.mock.calls.every(
+        ([, args]) => typeof (args as { deviceId?: string }).deviceId === "string",
+      ),
+    ).toBe(true)
+    expect(view.getByLabelText("Preview Candidate 0 as commander")).toBeTruthy()
+    expect(view.getByLabelText("Preview Fresh Commander as commander")).toBeTruthy()
   })
 })

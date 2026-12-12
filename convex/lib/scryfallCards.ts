@@ -55,7 +55,10 @@ function keysFor(card: CardReference, scope: Scope) {
   return card.setCode ? names.map((name) => lookupKey({ name, setCode: card.setCode })) : []
 }
 
-async function fetchCollection(ctx: ActionCtx, lookups: readonly ScryfallCardLookup[]) {
+export async function fetchScryfallCollection(
+  ctx: ActionCtx,
+  lookups: readonly ScryfallCardLookup[],
+) {
   const identifiers = [
     ...new Map(lookups.map(identifier).map((id) => [JSON.stringify(id), id])).values(),
   ]
@@ -122,7 +125,7 @@ export async function resolveScryfallCards(
     await options.beforeFetch?.()
     for (const [scope, group] of misses) {
       for (let offset = 0; offset < group.length; offset += SCRYFALL_COLLECTION_SIZE) {
-        for (const card of await fetchCollection(
+        for (const card of await fetchScryfallCollection(
           ctx,
           group.slice(offset, offset + SCRYFALL_COLLECTION_SIZE),
         )) {

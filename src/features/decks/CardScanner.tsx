@@ -33,8 +33,8 @@ import { Screen } from "@/components/Screen"
 import { Sheet } from "@/components/Sheet"
 import { $sizeStyles, Text } from "@/components/Text"
 import { TextField } from "@/components/TextField"
+import { lookupPrintingPrice } from "@/features/collection/cardPricing"
 import {
-  lookupPrintingPrice,
   resolveScannedPrinting,
   scanHintForCard,
   useCatalogSync,

@@ -20,7 +20,7 @@ import { darkTheme } from "@/theme/theme"
 import { accessibleForeground, contrastRatio, relativeLuminance } from "@/utils/colorContrast"
 import * as reducedMotion from "@/utils/useReducedMotion"
 
-import { commanderBoardSeats } from "./commanderDamageLayout"
+import { commanderBoardSeats, lifeInk } from "./commanderDamageLayout"
 import { mixColorsInLinearLight } from "./GameMenuButtonShape"
 import {
   centeredRow,
@@ -33,7 +33,8 @@ import { lifeControlTestId } from "./LifeControls"
 import { MENU_BUTTON_SIZE, pentagonReach } from "./menuPentagon"
 import { LIFE_TARGET_SIZE } from "./playerCardTypes"
 import { MARK_ART_BOUNDS } from "./PlayerMark"
-import { seatIdentityMetrics } from "./SeatIdentity"
+import { seatIdentityMetrics, seatMarkArt } from "./SeatIdentity"
+import { shapeForSeat } from "../../convex/lib/appearance"
 import { mockHardwareBack } from "../../test/support/hardwareBack"
 
 const commanderIds = [asPlayerId("player-1"), asPlayerId("player-2")]
@@ -576,7 +577,7 @@ describe("LifeCard", () => {
     expect(view.getByTestId("player-name-seat-1")).toBeVisible()
   })
 
-  it("wakes the mark while another seat's − waits, splits partners from the deck or the seat sheet, and says who on a tap", () => {
+  it("wakes the mark while another seat's − waits, splits partners from the deck or the seat sheet, says who on a tap, and arms the seat from one mark when nothing waits", () => {
     const onPress = jest.fn()
     const seat = (who?: LifeCardCommanderDamage["who"], partners?: boolean) => (
       <ThemeProvider initialContext="dark">
@@ -590,7 +591,7 @@ describe("LifeCard", () => {
         />
       </ThemeProvider>
     )
-    const asking = { elsewhere: false, singleCommander: false, onPress }
+    const asking = { elsewhere: false, idle: false, singleCommander: false, onPress }
     const commanders = jest
       .spyOn(seatCommander, "useSeatCommanders")
       .mockReturnValue([{ name: "Tymna" }, { name: "Kraum" }])
@@ -611,11 +612,114 @@ describe("LifeCard", () => {
       fireEvent.press(view.getByTestId("commander-mark-seat-1-partner"))
       expect(onPress).toHaveBeenLastCalledWith(PARTNER_COMMANDER)
 
+      commanders.mockReturnValue([{ name: "Tymna" }, { name: "Kraum" }])
+      view.rerender(seat({ elsewhere: false, idle: true, singleCommander: false, onPress }, true))
+      expect(view.getByTestId("commander-mark-seat-1-partner")).toBeTruthy()
+      fireEvent.press(view.getByTestId("commander-mark-seat-1-partner"))
+      expect(onPress).toHaveBeenLastCalledWith(PARTNER_COMMANDER)
+      fireEvent.press(view.getByTestId("commander-mark-seat-1"))
+      expect(onPress).toHaveBeenLastCalledWith(undefined)
+
       view.rerender(seat())
       expect(view.getByTestId("commander-mark-seat-1")).toBeDisabled()
     } finally {
       commanders.mockRestore()
     }
+  })
+
+  it("gives split partners room for their grown rings, and gives the gap back when the row is short", () => {
+    const view = render(
+      <ThemeProvider initialContext="dark">
+        <LifeCard
+          playerName="Ada"
+          seatNumber={1}
+          life={40}
+          color="#41476E"
+          commanderDamage={commanderDamage({
+            players: commanderPlayers,
+            who: { elsewhere: false, idle: false, singleCommander: false, onPress: jest.fn() },
+            partners: true,
+          })}
+          onChange={jest.fn()}
+        />
+      </ThemeProvider>,
+    )
+    const art = seatMarkArt(shapeForSeat(1))
+    // why: the ring is a circle of 0.42 of a 2× mark-height box, and the mark grows 1.15 times.
+    const ringDiameter = 1.15 * 4 * 0.42 * art.height
+    const gap = StyleSheet.flatten(view.getByTestId("commander-marks-seat-1-gap").props.style)
+    const row = StyleSheet.flatten(view.getByTestId("commander-marks-seat-1").props.style)
+    expect(gap.flexBasis + art.width).toBeGreaterThan(ringDiameter)
+    expect(gap.flexShrink).toBe(1)
+    // why: the pair's old gap, the least a short row can give it back to.
+    expect(gap.minWidth).toBeCloseTo(art.height * 0.15 + 6)
+    expect(Number(row.paddingHorizontal) * 2 + art.width).toBeGreaterThanOrEqual(ringDiameter)
+  })
+
+  it.each([
+    { name: "4-player regular", compact: false, card: { width: 191, height: 418 } },
+    { name: "6-player compact", compact: true, card: { width: 191, height: 277 } },
+  ])(
+    "keeps a commander head mark's grown ring inside the card and clear of the life total ($name)",
+    ({ compact, card }) => {
+      const view = render(
+        <ThemeProvider initialContext="dark">
+          <LifeCard
+            playerName="Player 3"
+            seatNumber={3}
+            shape="banner"
+            life={39}
+            color="#39755C"
+            compact={compact}
+            contentRotation={90}
+            commanderDamage={commanderDamage({ players: commanderPlayers })}
+            onChange={jest.fn()}
+          />
+        </ThemeProvider>,
+      )
+      fireEvent(view.getByTestId("life-card-seat-3"), "layout", {
+        nativeEvent: { layout: { x: 0, y: 0, ...card } },
+      })
+      const art = seatMarkArt("banner", compact)
+      const ringRadius = (1.15 * 4 * 0.42 * art.height) / 2
+      const markTop = Number(
+        StyleSheet.flatten(view.getByTestId("commander-marks-seat-3").props.style).top,
+      )
+      const ringTop = markTop + art.height / 2 - ringRadius
+      const ringBottom = markTop + art.height / 2 + ringRadius
+      expect(ringTop).toBeGreaterThanOrEqual(0)
+
+      const lifeFontSize = Number(
+        StyleSheet.flatten(view.getByTestId("life-total-seat-3").props.style).fontSize,
+      )
+      const readoutTransform = StyleSheet.flatten(
+        view.getByTestId("life-readout-seat-3").props.style,
+      ).transform as { translateX?: number }[]
+      // why: at +90° rotation, shifting life downward in upright space moves the readout toward -X in card space.
+      const lifeShift = -(readoutTransform?.[0]?.translateX ?? 0)
+      const ink = lifeInk(lifeFontSize, 2)
+      const lifeInkTop = card.width / 2 + lifeShift + ink.y - ink.height / 2
+      expect(lifeInkTop).toBeGreaterThan(ringBottom)
+    },
+  )
+
+  it("adds no spacer or padding to a seat's single mark row", () => {
+    const view = render(
+      <ThemeProvider initialContext="dark">
+        <LifeCard
+          playerName="Ada"
+          seatNumber={1}
+          life={40}
+          color="#41476E"
+          commanderDamage={commanderDamage({ players: commanderPlayers })}
+          onChange={jest.fn()}
+        />
+      </ThemeProvider>,
+    )
+    expect(view.queryByTestId("commander-marks-seat-1-gap")).toBeNull()
+    expect(
+      StyleSheet.flatten(view.getByTestId("commander-marks-seat-1").props.style),
+    ).toMatchObject({ paddingHorizontal: 0 })
   })
 
   it("lets the name run the whole row when no commander strip holds the far corner", () => {

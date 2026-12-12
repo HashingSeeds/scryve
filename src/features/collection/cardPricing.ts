@@ -1,0 +1,616 @@
+import { catalogDb } from "@/storage/catalogDb"
+import type { CatalogDb, CatalogPrice, CatalogPrinting } from "@/storage/catalogDbTypes"
+
+import {
+  CONDITION_MULTIPLIERS,
+  type CardCondition,
+  type CardFinish,
+} from "../../../convex/lib/cardPricing"
+import { systemDefinition } from "../../../convex/lib/systems"
+
+export const PRICES_MAX_AGE_MS = 12 * 3_600_000
+export const CHECKOUT_PRICES_MAX_AGE_MS = 2 * 3_600_000
+export const STALE_PRICES_AGE_MS = 24 * 3_600_000
+
+export function pricesAreStale(
+  asOf: number | undefined,
+  now: number,
+  maxAgeMs = STALE_PRICES_AGE_MS,
+): boolean {
+  return asOf !== undefined && now - asOf >= maxAgeMs
+}
+
+export function normalizePrintingName(name: string): string {
+  return name
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/['’]/g, "")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim()
+}
+
+export function normalizeCardFinish(finish: string | undefined): CardFinish {
+  if (finish === "foil" || finish === "etched") return finish
+  return "nonfoil"
+}
+
+export function preferredFinish(
+  printing: { finishes: readonly string[] } | undefined,
+  requested?: string,
+): CardFinish {
+  const finish = normalizeCardFinish(requested)
+  if (!printing || printing.finishes.length === 0 || printing.finishes.includes(finish)) {
+    return finish
+  }
+  if (printing.finishes.includes("nonfoil")) return "nonfoil"
+  const first = printing.finishes[0]
+  return first === "foil" || first === "etched" ? first : "nonfoil"
+}
+
+export interface PrintingPriceSummary {
+  retailCents?: number
+  buylistCents?: number
+  ckRetailCents?: number
+  eurCents?: number
+  updatedAt?: string
+}
+
+const RETAIL_FINISH_ORDER: readonly CardFinish[] = ["nonfoil", "foil", "etched"]
+
+function pickPriceCents(
+  rows: readonly CatalogPrice[],
+  source: "tcgplayer" | "cardkingdom" | "cardkingdom_buylist" | "cardmarket",
+  finish: CardFinish,
+  field: "retailCents" | "buylistCents",
+): number | undefined {
+  const sourceKey = source === "cardkingdom_buylist" ? "cardkingdom" : source
+  return rows.find(
+    (row) =>
+      row.source === sourceKey &&
+      row.finish === finish &&
+      row[field] !== undefined &&
+      row[field] > 0,
+  )?.[field]
+}
+
+export function summarizePrintingPrices(
+  rows: readonly CatalogPrice[],
+  finish = "nonfoil",
+  condition = "NM",
+): PrintingPriceSummary {
+  if (rows.length === 0) return {}
+  const normalizedFinish = normalizeCardFinish(finish)
+  const multiplier = CONDITION_MULTIPLIERS[condition as CardCondition] ?? 1
+  const scale = (cents: number | undefined) =>
+    cents !== undefined && cents > 0 ? Math.round(cents * multiplier) : undefined
+
+  const tcg = pickPriceCents(rows, "tcgplayer", normalizedFinish, "retailCents")
+  const ckRetail = pickPriceCents(rows, "cardkingdom", normalizedFinish, "retailCents")
+  const ckBuylist = pickPriceCents(rows, "cardkingdom_buylist", normalizedFinish, "buylistCents")
+  const eur = pickPriceCents(rows, "cardmarket", normalizedFinish, "retailCents")
+  return {
+    retailCents: scale(tcg ?? ckRetail),
+    buylistCents: scale(ckBuylist),
+    ckRetailCents: scale(ckRetail),
+    eurCents: scale(eur),
+    updatedAt: rows[0]?.updatedAt,
+  }
+}
+
+export function bestRetailPriceCents(
+  rows: readonly CatalogPrice[] | undefined,
+  condition: CardCondition = "NM",
+): number | undefined {
+  if (!rows || rows.length === 0) return undefined
+  for (const finish of RETAIL_FINISH_ORDER) {
+    const cents = summarizePrintingPrices(rows, finish, condition).retailCents
+    if (cents !== undefined && cents > 0) return cents
+  }
+  return undefined
+}
+
+export function lookupPrintingPrice(
+  game: string,
+  printingId: string,
+  finish = "nonfoil",
+  condition = "NM",
+): PrintingPriceSummary {
+  const rows = catalogDb.getPricesForPrinting(game, printingId)
+  return summarizePrintingPrices(rows, finish, condition)
+}
+
+export function pricePrintingSummaries(
+  game: string,
+  printingIds: readonly string[],
+  finish = "nonfoil",
+  condition = "NM",
+): Map<string, PrintingPriceSummary> {
+  const result = new Map<string, PrintingPriceSummary>()
+  if (printingIds.length === 0) return result
+  const rowsByPrinting = catalogDb.getPricesBatch(game, printingIds)
+  for (const [printingId, rows] of rowsByPrinting) {
+    result.set(printingId, summarizePrintingPrices(rows, finish, condition))
+  }
+  return result
+}
+
+export function bestRetailCentsByPrinting(
+  game: string,
+  printingIds: readonly string[],
+): Map<string, number> {
+  const result = new Map<string, number>()
+  if (printingIds.length === 0) return result
+  const rowsByPrinting = catalogDb.getPricesBatch(game, printingIds)
+  for (const [printingId, rows] of rowsByPrinting) {
+    const cents = bestRetailPriceCents(rows)
+    if (cents !== undefined) result.set(printingId, cents)
+  }
+  return result
+}
+
+export function bestRetailCentsForIds(
+  game: string,
+  printingIds: readonly (string | undefined)[],
+): (number | undefined)[] {
+  if (printingIds.length === 0 || !catalogDb.hasPrices(game)) {
+    return new Array<number | undefined>(printingIds.length)
+  }
+  const directIds = printingIds.filter((id): id is string => id !== undefined)
+  const directPrices =
+    directIds.length > 0
+      ? catalogDb.getPricesBatch(game, directIds)
+      : new Map<string, CatalogPrice[]>()
+  return printingIds.map((printingId) =>
+    printingId ? bestRetailPriceCents(directPrices.get(printingId)) : undefined,
+  )
+}
+
+export interface ValuedCollectionEntry<
+  T extends { printingId: string; finish: string; condition: string; quantity: number },
+> {
+  entry: T
+  retailCents: number
+  buylistCents: number
+}
+
+export function valueCollectionEntries<
+  T extends { printingId: string; finish: string; condition: string; quantity: number },
+>(
+  game: string,
+  entries: readonly T[],
+): {
+  items: ValuedCollectionEntry<T>[]
+  totals: { cards: number; retailCents: number; buylistCents: number }
+} {
+  if (entries.length === 0) {
+    return { items: [], totals: { cards: 0, retailCents: 0, buylistCents: 0 } }
+  }
+  const pricesByPrinting = catalogDb.getPricesBatch(
+    game,
+    entries.map((entry) => entry.printingId),
+  )
+  const summaryCache = new Map<string, PrintingPriceSummary>()
+  const items: ValuedCollectionEntry<T>[] = new Array(entries.length)
+  let cards = 0
+  let retailCents = 0
+  let buylistCents = 0
+  for (let i = 0; i < entries.length; i += 1) {
+    const entry = entries[i]
+    const cacheKey = `${entry.printingId}\u0000${entry.finish}\u0000${entry.condition}`
+    let summary = summaryCache.get(cacheKey)
+    if (!summary) {
+      const rows = pricesByPrinting.get(entry.printingId)
+      summary = rows ? summarizePrintingPrices(rows, entry.finish, entry.condition) : {}
+      summaryCache.set(cacheKey, summary)
+    }
+    const unitRetail = summary.retailCents ?? 0
+    const unitBuylist = summary.buylistCents ?? 0
+    items[i] = { entry, retailCents: unitRetail, buylistCents: unitBuylist }
+    cards += entry.quantity
+    retailCents += unitRetail * entry.quantity
+    buylistCents += unitBuylist * entry.quantity
+  }
+  return { items, totals: { cards, retailCents, buylistCents } }
+}
+
+export interface CardPrintingRef {
+  name: string
+  scryfallId?: string
+  printingId?: string
+  oracleId?: string
+  cardId?: string
+}
+
+export function statedPrintingId(card: {
+  scryfallId?: string
+  printingId?: string
+}): string | undefined {
+  return card.scryfallId ?? card.printingId
+}
+
+export type PrintingMatch = "nameWhenMissing" | "keepStated" | "statedOnly"
+
+export interface ResolvedCardPrinting {
+  printing?: CatalogPrinting
+  statedId?: string
+  nameKey: string
+}
+
+type ResolveDb = Pick<CatalogDb, "getPrintingsBatch" | "findPrintingsByNamesBatch">
+
+function wantsNameFallback(
+  match: PrintingMatch,
+  statedId: string | undefined,
+  found: boolean,
+): boolean {
+  if (found) return false
+  if (match === "statedOnly") return false
+  if (match === "keepStated") return !statedId
+  return true
+}
+
+export function resolveCardPrintings(
+  game: string,
+  cards: readonly CardPrintingRef[],
+  options: { match?: PrintingMatch; db?: ResolveDb } = {},
+): ResolvedCardPrinting[] {
+  const match = options.match ?? "nameWhenMissing"
+  const db = options.db ?? catalogDb
+  const statedIds = cards.map((card) => statedPrintingId(card))
+  const nameKeys = cards.map((card) => normalizePrintingName(card.name))
+  const idsToFetch = statedIds.filter((id): id is string => Boolean(id))
+  const byId =
+    idsToFetch.length > 0
+      ? db.getPrintingsBatch(game, idsToFetch)
+      : new Map<string, CatalogPrinting>()
+  const names: string[] = []
+  const needName: boolean[] = new Array(cards.length)
+  for (let i = 0; i < cards.length; i += 1) {
+    const statedId = statedIds[i]
+    const found = Boolean(statedId && byId.has(statedId))
+    const fallback = Boolean(nameKeys[i]) && wantsNameFallback(match, statedId, found)
+    needName[i] = fallback
+    if (fallback) names.push(nameKeys[i])
+  }
+  const byName =
+    names.length > 0
+      ? db.findPrintingsByNamesBatch(game, names)
+      : new Map<string, CatalogPrinting[]>()
+  return cards.map((_, i) => {
+    const statedId = statedIds[i]
+    const fromId = statedId ? byId.get(statedId) : undefined
+    const printing = fromId ?? (needName[i] ? byName.get(nameKeys[i])?.[0] : undefined)
+    return { printing, statedId, nameKey: nameKeys[i] }
+  })
+}
+
+export function resolveCardPrinting(
+  game: string,
+  card: CardPrintingRef,
+  options: { match?: PrintingMatch; db?: ResolveDb } = {},
+): ResolvedCardPrinting {
+  return resolveCardPrintings(game, [card], options)[0]
+}
+
+export interface ResolvedCardIdentity {
+  statedId?: string
+  nameKey: string
+  cardId?: string
+}
+
+type IdentityDb = Pick<
+  CatalogDb,
+  "hasPrintings" | "getPrintingsBatch" | "findPrintingsByNamesBatch"
+>
+
+export function resolveCardIdentities(
+  game: string,
+  cards: readonly CardPrintingRef[],
+  db: IdentityDb = catalogDb,
+): ResolvedCardIdentity[] {
+  const statedIds = cards.map((card) => statedPrintingId(card))
+  const nameKeys = cards.map((card) => normalizePrintingName(card.name))
+  const needsPrintingIds: string[] = []
+  let needsCatalog = false
+  for (let i = 0; i < cards.length; i += 1) {
+    const card = cards[i]
+    if (card.oracleId || card.cardId) continue
+    needsCatalog = true
+    const statedId = statedIds[i]
+    if (statedId) needsPrintingIds.push(statedId)
+  }
+  const hasPrintings = needsCatalog && db.hasPrintings(game)
+  const printingsById =
+    hasPrintings && needsPrintingIds.length > 0
+      ? db.getPrintingsBatch(game, needsPrintingIds)
+      : new Map<string, CatalogPrinting>()
+  const needsNames: string[] = []
+  const directIds: (string | undefined)[] = new Array(cards.length)
+  for (let i = 0; i < cards.length; i += 1) {
+    const card = cards[i]
+    const statedId = statedIds[i]
+    const cardId =
+      card.oracleId ?? card.cardId ?? (statedId ? printingsById.get(statedId)?.cardId : undefined)
+    directIds[i] = cardId
+    if (!cardId && hasPrintings && nameKeys[i]) needsNames.push(nameKeys[i])
+  }
+  const byName =
+    hasPrintings && needsNames.length > 0
+      ? db.findPrintingsByNamesBatch(game, needsNames)
+      : new Map<string, CatalogPrinting[]>()
+  return cards.map((_, i) => ({
+    statedId: statedIds[i],
+    nameKey: nameKeys[i],
+    cardId: directIds[i] ?? (nameKeys[i] ? byName.get(nameKeys[i])?.[0]?.cardId : undefined),
+  }))
+}
+
+type RowLookup = Pick<CatalogDb, "getPrinting" | "findPrintingsByCardId" | "findPrintingsByName">
+
+export type BatchPrintingLookup = Pick<
+  CatalogDb,
+  "getPrintingsBatch" | "findPrintingsByCardIdsBatch" | "findPrintingsByNamesBatch"
+>
+
+export interface ListPrintingsOptions<Db> {
+  cardIdMayBePrinting?: boolean
+  lonePrinting?: boolean
+  db?: Db
+}
+
+function choosePrintings(
+  identityList: readonly CatalogPrinting[] | undefined,
+  hadIdentity: boolean,
+  siblingList: readonly CatalogPrinting[] | undefined,
+  nameList: readonly CatalogPrinting[] | undefined,
+  lone: CatalogPrinting | undefined,
+  lonePrinting: boolean,
+): CatalogPrinting[] {
+  if (identityList && identityList.length > 0) return [...identityList]
+  if (!hadIdentity && siblingList && siblingList.length > 0) return [...siblingList]
+  if (nameList && nameList.length > 0) return [...nameList]
+  if (lonePrinting && lone) return [lone]
+  return []
+}
+
+export function listCardPrintings(
+  game: string,
+  card: CardPrintingRef,
+  options: ListPrintingsOptions<RowLookup> = {},
+): CatalogPrinting[] {
+  const db = options.db ?? catalogDb
+  const statedId = statedPrintingId(card)
+  const identity = card.oracleId ?? card.cardId
+  let identityList: CatalogPrinting[] | undefined
+  if (identity) {
+    const resolved =
+      options.cardIdMayBePrinting && identity
+        ? (db.getPrinting(game, identity)?.cardId ?? identity)
+        : identity
+    identityList = db.findPrintingsByCardId(game, resolved)
+  }
+  let siblingList: CatalogPrinting[] | undefined
+  let statedRow: CatalogPrinting | undefined
+  if (!identity && statedId) {
+    statedRow = db.getPrinting(game, statedId)
+    if (statedRow) siblingList = db.findPrintingsByCardId(game, statedRow.cardId)
+  }
+  const chosen = choosePrintings(
+    identityList,
+    Boolean(identity),
+    siblingList,
+    undefined,
+    undefined,
+    false,
+  )
+  if (chosen.length > 0) return chosen
+  const nameKey = normalizePrintingName(card.name)
+  const byName = nameKey ? db.findPrintingsByName(game, nameKey) : undefined
+  if (!statedRow && options.lonePrinting && statedId) {
+    statedRow = db.getPrinting(game, statedId)
+  }
+  return choosePrintings(
+    undefined,
+    true,
+    undefined,
+    byName,
+    statedRow,
+    Boolean(options.lonePrinting),
+  )
+}
+
+export function listCardPrintingsBatch(
+  game: string,
+  cards: readonly CardPrintingRef[],
+  options: ListPrintingsOptions<BatchPrintingLookup> = {},
+): CatalogPrinting[][] {
+  const db = options.db ?? catalogDb
+  const statedIds = cards.map((card) => statedPrintingId(card))
+  const identityIds = cards.map((card) => card.oracleId ?? card.cardId)
+  const nameKeys = cards.map((card) => normalizePrintingName(card.name))
+
+  const expandIds: string[] = []
+  if (options.cardIdMayBePrinting) {
+    for (const id of identityIds) if (id) expandIds.push(id)
+  }
+  const expanded =
+    expandIds.length > 0
+      ? db.getPrintingsBatch(game, expandIds)
+      : new Map<string, CatalogPrinting>()
+  const resolvedIdentity = identityIds.map((id) => {
+    if (!id) return undefined
+    if (!options.cardIdMayBePrinting) return id
+    return expanded.get(id)?.cardId ?? id
+  })
+  const siblingIds: string[] = []
+  for (let i = 0; i < cards.length; i += 1) {
+    if (identityIds[i]) continue
+    const statedId = statedIds[i]
+    if (statedId) siblingIds.push(statedId)
+  }
+  const statedRows = new Map<string, CatalogPrinting>()
+  if (siblingIds.length > 0) {
+    for (const [id, row] of db.getPrintingsBatch(game, siblingIds)) statedRows.set(id, row)
+  }
+  const cardIdsToFetch = [
+    ...new Set([
+      ...resolvedIdentity.filter((id): id is string => Boolean(id)),
+      ...[...statedRows.values()].map((row) => row.cardId),
+    ]),
+  ]
+  const byCardId =
+    cardIdsToFetch.length > 0
+      ? db.findPrintingsByCardIdsBatch(game, cardIdsToFetch)
+      : new Map<string, CatalogPrinting[]>()
+
+  const names: string[] = []
+  const unresolved: boolean[] = new Array(cards.length)
+  for (let i = 0; i < cards.length; i += 1) {
+    const identity = resolvedIdentity[i]
+    const identityList = identity ? byCardId.get(identity) : undefined
+    if (identityList && identityList.length > 0) {
+      unresolved[i] = false
+      continue
+    }
+    if (!identityIds[i]) {
+      const statedId = statedIds[i]
+      const row = statedId ? statedRows.get(statedId) : undefined
+      const siblings = row ? byCardId.get(row.cardId) : undefined
+      if (siblings && siblings.length > 0) {
+        unresolved[i] = false
+        continue
+      }
+    }
+    unresolved[i] = true
+    if (nameKeys[i]) names.push(nameKeys[i])
+  }
+  const byName =
+    names.length > 0
+      ? db.findPrintingsByNamesBatch(game, names)
+      : new Map<string, CatalogPrinting[]>()
+
+  if (options.lonePrinting) {
+    const loneIds: string[] = []
+    for (let i = 0; i < cards.length; i += 1) {
+      if (!unresolved[i]) continue
+      const named = nameKeys[i] ? byName.get(nameKeys[i]) : undefined
+      if (named && named.length > 0) continue
+      const statedId = statedIds[i]
+      if (statedId && !statedRows.has(statedId)) loneIds.push(statedId)
+    }
+    if (loneIds.length > 0) {
+      for (const [id, row] of db.getPrintingsBatch(game, loneIds)) statedRows.set(id, row)
+    }
+  }
+
+  return cards.map((_, i) => {
+    const identity = resolvedIdentity[i]
+    const statedId = statedIds[i]
+    const row = statedId ? statedRows.get(statedId) : undefined
+    const siblings = row ? byCardId.get(row.cardId) : undefined
+    return choosePrintings(
+      identity ? byCardId.get(identity) : undefined,
+      Boolean(identityIds[i]),
+      siblings,
+      unresolved[i] && nameKeys[i] ? byName.get(nameKeys[i]) : undefined,
+      row,
+      Boolean(options.lonePrinting),
+    )
+  })
+}
+
+export type RetailEstimateDb = BatchPrintingLookup & Pick<CatalogDb, "getPricesBatch">
+
+export function estimateListPrices<T extends CardPrintingRef & { quantity: number }>(
+  game: string,
+  lists: readonly (readonly T[])[],
+  db: RetailEstimateDb = catalogDb,
+): { totalCents: number; pricedCards: number; unpricedCards: number }[] {
+  const activeLists = lists.map((cards) => cards.filter((card) => card.quantity > 0))
+  const allActive = activeLists.flat()
+  if (allActive.length === 0) {
+    return lists.map(() => ({ totalCents: 0, pricedCards: 0, unpricedCards: 0 }))
+  }
+
+  const exactRawIds = new Set<string>()
+  for (const card of allActive) {
+    const rawId = statedPrintingId(card)
+    if (rawId) exactRawIds.add(rawId)
+  }
+  const pricesByPrinting: Map<string, CatalogPrice[]> =
+    exactRawIds.size > 0 ? db.getPricesBatch(game, [...exactRawIds]) : new Map()
+  const exactPriceByRawId = new Map<string, number>()
+  for (const rawId of exactRawIds) {
+    const cents = bestRetailPriceCents(pricesByPrinting.get(rawId))
+    if (cents !== undefined) exactPriceByRawId.set(rawId, cents)
+  }
+
+  const unresolved: T[] = []
+  for (const card of allActive) {
+    const rawId = statedPrintingId(card)
+    if (rawId && exactPriceByRawId.has(rawId)) continue
+    unresolved.push(card)
+  }
+
+  const fallbackPriceByCard = new Map<T, number>()
+  if (unresolved.length > 0) {
+    const groups = listCardPrintingsBatch(game, unresolved, { db })
+    const extraPrintingIds = new Set<string>()
+    for (const group of groups) {
+      for (const printing of group) {
+        if (!pricesByPrinting.has(printing.printingId)) extraPrintingIds.add(printing.printingId)
+      }
+    }
+    if (extraPrintingIds.size > 0) {
+      const extraPrices = db.getPricesBatch(game, [...extraPrintingIds])
+      for (const [id, rows] of extraPrices) pricesByPrinting.set(id, rows)
+    }
+    for (let i = 0; i < unresolved.length; i += 1) {
+      let lowest: number | undefined
+      for (const printing of groups[i]) {
+        const cents = bestRetailPriceCents(pricesByPrinting.get(printing.printingId))
+        if (cents !== undefined && (lowest === undefined || cents < lowest)) lowest = cents
+      }
+      if (lowest !== undefined) fallbackPriceByCard.set(unresolved[i], lowest)
+    }
+  }
+
+  return activeLists.map((active) => {
+    let totalCents = 0
+    let pricedCards = 0
+    let unpricedCards = 0
+    for (const card of active) {
+      const rawId = statedPrintingId(card)
+      const unitCents =
+        (rawId ? exactPriceByRawId.get(rawId) : undefined) ?? fallbackPriceByCard.get(card)
+      if (unitCents !== undefined) {
+        totalCents += unitCents * card.quantity
+        pricedCards += card.quantity
+      } else {
+        unpricedCards += card.quantity
+      }
+    }
+    return { totalCents, pricedCards, unpricedCards }
+  })
+}
+
+function isScryfallSystem(game: string): boolean {
+  return systemDefinition(game)?.integration.capabilities.cardCatalog.provider === "scryfall"
+}
+
+export function hasUncommonPrinting(
+  game: string,
+  card: {
+    name: string
+    oracleId?: string
+    cardId?: string
+  },
+): boolean {
+  if (!isScryfallSystem(game)) return false
+  try {
+    return listCardPrintings(game, card).some((printing) => printing.rarity === "uncommon")
+  } catch {
+    return false
+  }
+}

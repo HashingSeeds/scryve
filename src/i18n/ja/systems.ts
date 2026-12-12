@@ -64,6 +64,12 @@ export default {
     Land: "土地",
     Battle: "バトル",
   },
+  cardRarity: {
+    common: "コモン",
+    uncommon: "アンコモン",
+    rare: "レア",
+    mythic: "神話レア",
+  },
   formatName: {
     mtg: {
       commander: "コマンダー",
@@ -73,6 +79,7 @@ export default {
       legacy: "レガシー",
       vintage: "ヴィンテージ",
       pauper: "パウパー",
+      paupercommander: "パウパー・コマンダー",
       brawl: "ブロール",
       limited: "リミテッド",
       constructed: "構築",
@@ -166,6 +173,7 @@ export default {
   cardFilter: {
     format: "使えるフォーマット",
     type: "タイプ",
+    rarity: "レアリティ",
     cost: "コスト",
     manaValue: "マナ総量",
     manaCost: "含む",
@@ -183,6 +191,7 @@ export default {
       legacy: "ほぼすべてのセット",
       vintage: "制限カードあり",
       pauper: "コモンのみ",
+      paupercommander: "アンコモンの統率者、コモンのみ",
       brawl: "{{cards}}枚、シングルトン",
       limited: "ドラフトとシールド",
       constructed: "その他すべて",

@@ -18,6 +18,7 @@ import { Text } from "./Text"
 export interface Segment {
   id: string
   label: string
+  disabled?: boolean
 }
 
 export interface SegmentedControlProps {
@@ -101,12 +102,16 @@ export function SegmentedControl({
     }
   }
 
+  function isSegmentDisabled(id: string) {
+    return disabled || segments.find((segment) => segment.id === id)?.disabled === true
+  }
+
   function select(id: string) {
-    if (!disabled && id !== selectedId) onSelect(id)
+    if (!isSegmentDisabled(id) && id !== selectedId) onSelect(id)
   }
 
   function tap(id: string) {
-    if (disabled || id === selectedId) return
+    if (isSegmentDisabled(id) || id === selectedId) return
     // why: the spring starts on the UI thread before onSelect, so the thumb moves while JS renders the new tab; the effect alone waited for that commit.
     if (segmentWidth > 0) {
       const target = segmentWidth * segments.findIndex((segment) => segment.id === id)
@@ -198,15 +203,18 @@ export function SegmentedControl({
         {segments.map((segment, index) => {
           const selected = segment.id === selectedId
           const highlighted = index === highlightedIndex
+          const segmentDisabled = disabled || segment.disabled === true
           return (
             <Pressable
               key={segment.id}
               testID={testID ? `${testID}-${segment.id}` : undefined}
               accessibilityRole="tab"
+              accessibilityState={{ selected, disabled: segmentDisabled }}
               aria-selected={selected}
-              disabled={disabled}
+              disabled={segmentDisabled}
               style={[
                 $segment,
+                segment.disabled && !disabled && $dimmed,
                 // why: segments take the measured thumb width, not flex, which sized labels by length so the thumb covered a neighbor's first letter. Wrapped rows use fixed widths, since percentage flexBasis collapsed to slivers on Android at large font scales.
                 wrapped
                   ? { width: Math.floor(trackWidth / columns) }

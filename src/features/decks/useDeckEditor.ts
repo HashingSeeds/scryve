@@ -1,8 +1,12 @@
 import { useCallback, useRef, useState } from "react"
 
 import { loadCardDetails } from "./cardDetailsCache"
+import type { CommanderSelectionDetails } from "./commanderSelection"
 import { cardDetailsKey } from "./deckCards"
 import { editDeck, type DeckEdit, type DeckEdits } from "./deckDraft"
+import { cardHasUncommonPrinting } from "./uncommonPrinting"
+
+export { cardHasUncommonPrinting }
 
 export function applyDeckEdit<Draft extends DeckEdits>(
   current: Draft,
@@ -10,9 +14,21 @@ export function applyDeckEdit<Draft extends DeckEdits>(
   deck: { game: string; format: string },
 ) {
   let cached: ReturnType<typeof loadCardDetails> | undefined
-  return editDeck(current, action, {
+  const enrich = (card: Draft["cards"][number], details: CommanderSelectionDetails | undefined) =>
+    details &&
+    deck.format === "paupercommander" &&
+    details.hasUncommonPrinting === undefined &&
+    cardHasUncommonPrinting(deck.game, card, details)
+      ? { ...details, hasUncommonPrinting: true as const }
+      : details
+  const nextAction =
+    action.type === "chooseCommander" && action.details
+      ? { ...action, details: enrich(action.card, action.details) }
+      : action
+  return editDeck(current, nextAction, {
     ...deck,
-    detailsFor: (card) => (cached ??= loadCardDetails())[cardDetailsKey(card, deck.game)],
+    detailsFor: (card) =>
+      enrich(card, (cached ??= loadCardDetails())[cardDetailsKey(card, deck.game)]),
   })
 }
 

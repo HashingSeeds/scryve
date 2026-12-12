@@ -91,5 +91,37 @@ describe("cardPricing", () => {
     expect(priceCentsForFinish(price, "nonfoil", "NM", "cardmarket")).toBe(150)
     expect(priceCentsForFinish(price, "etched", "NM", "tcgplayer")).toBeUndefined()
     expect(priceCentsForFinish(price, "foil", "NM", "cardmarket")).toBeUndefined()
+
+    const stockPack = decodeMtgPricesPack({
+      version: "2026-12-03",
+      asOf: 1_764_000_000_000,
+      prices: {
+        "scry-low": [
+          100,
+          null,
+          null,
+          null,
+          null,
+          200,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          2,
+          null,
+          1,
+          95,
+        ],
+      },
+    })
+    expect(stockPack.prices[0]).toMatchObject({
+      printingId: "scry-low",
+      ckQty: 2,
+      ckFoilQty: undefined,
+      mpQty: 1,
+      mpBelowLpCents: 95,
+    })
   })
 })

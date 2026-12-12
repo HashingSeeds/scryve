@@ -18,6 +18,17 @@ export function decidedMatchOutcomes(wins: readonly number[], bestOf: MatchBestO
   return wins.map((_, seat) => (seat === winner ? ("win" as const) : ("loss" as const)))
 }
 
+/** why: a match can upgrade mid-series (e.g. single game to Bo3, or Bo3 to Bo5 even after draws), but never downgrade below games already played or a score that would already decide it. */
+export function canSetMatchBestOf(
+  target: MatchBestOf | undefined,
+  current?: { bestOf?: MatchBestOf; gameNumber: number; wins: readonly number[] },
+): boolean {
+  if (!current || current.gameNumber <= 1) return true
+  if (target === undefined) return false
+  if (current.bestOf !== undefined && target >= current.bestOf) return true
+  return target >= current.gameNumber && decidedMatchOutcomes(current.wins, target) === undefined
+}
+
 export function assertGameScores(
   seats: readonly { gamesWon?: number; gamesDrawn?: number; outcome: MatchOutcome }[],
   bestOf: MatchBestOf,

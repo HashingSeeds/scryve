@@ -1,11 +1,11 @@
 import { Dimensions, StyleSheet } from "react-native"
-import { fireEvent, render } from "@testing-library/react-native"
+import { fireEvent, render, within } from "@testing-library/react-native"
 
 import { PLAYER_COLORS } from "@/features/game/domain"
 import { ThemeProvider } from "@/theme/context"
 import { accessibleForeground, contrastRatio } from "@/utils/colorContrast"
 
-import { glyphSlide, LifeControls, totalTargetBox } from "./LifeControls"
+import { glyphSlide, LifeControls, lifeControlTestId, totalTargetBox } from "./LifeControls"
 
 describe("LifeControls", () => {
   it("maps taps to one life and delegates long presses to custom amount editing", () => {
@@ -33,6 +33,56 @@ describe("LifeControls", () => {
     }
     expect(onChange.mock.calls.map(([delta]) => delta)).toEqual([-1, 1])
     expect(onOpenEditor).toHaveBeenCalledTimes(2)
+  })
+
+  it("outlines only the − in an armed attacker's ink, and only while it can be tapped", () => {
+    const controls = (props: { targetInk?: string; disabled?: boolean }) => (
+      <ThemeProvider initialContext="light">
+        <LifeControls playerName="Ada" seatNumber={2} onChange={jest.fn()} {...props} />
+      </ThemeProvider>
+    )
+    const view = render(controls({ targetInk: "#FFD60A" }))
+    const minus = view.getByTestId(lifeControlTestId(2, -1))
+    expect(within(minus).getByTestId("life-seat-2-outline")).toBeTruthy()
+    expect(
+      within(view.getByTestId(lifeControlTestId(2, 1))).queryByTestId("life-seat-2-outline"),
+    ).toBeNull()
+
+    view.rerender(controls({}))
+    expect(view.queryByTestId("life-seat-2-outline")).toBeNull()
+
+    view.rerender(controls({ targetInk: "#FFD60A", disabled: true }))
+    expect(view.queryByTestId("life-seat-2-outline")).toBeNull()
+  })
+
+  it("lifts the Rubik − glyph in its upright space before turning so it sits centered in the target ring", () => {
+    const upright = render(
+      <ThemeProvider initialContext="light">
+        <LifeControls playerName="Ada" targetInk="#FFFFFF" onChange={jest.fn()} />
+      </ThemeProvider>,
+    )
+    const uprightTransform = StyleSheet.flatten(upright.getByText("−").props.style).transform as {
+      translateY?: number
+    }[]
+    expect(uprightTransform).toEqual([{ translateY: expect.any(Number) }])
+    expect(uprightTransform[0].translateY).toBeLessThan(0)
+
+    const sideways = render(
+      <ThemeProvider initialContext="light">
+        <LifeControls
+          playerName="Ada"
+          contentRotation={90}
+          targetInk="#FFFFFF"
+          onChange={jest.fn()}
+        />
+      </ThemeProvider>,
+    )
+    const sidewaysTransform = StyleSheet.flatten(sideways.getByText("−").props.style).transform as [
+      { rotate: string },
+      { translateY: number },
+    ]
+    expect(sidewaysTransform[0]).toEqual({ rotate: "90deg" })
+    expect(sidewaysTransform[1].translateY).toBeLessThan(0)
   })
 
   it("opens the editor from a tap on the total without changing life", () => {
@@ -165,16 +215,16 @@ describe("LifeControls", () => {
     expect(onOpenEditor).toHaveBeenCalledTimes(1)
   })
 
-  it("uses the change amount saved on the game", () => {
+  it("uses the system's tap step", () => {
     const onChange = jest.fn()
     const view = render(
       <ThemeProvider initialContext="dark">
-        <LifeControls playerName="Ada" system="mtg" lifeStep={5} onChange={onChange} />
+        <LifeControls playerName="Seto" system="ygo" onChange={onChange} />
       </ThemeProvider>,
     )
 
-    fireEvent.press(view.getByTestId("life-seat-1-5"))
-    expect(onChange).toHaveBeenCalledWith(5)
+    fireEvent.press(view.getByTestId("life-seat-1-1000"))
+    expect(onChange).toHaveBeenCalledWith(1000)
   })
 
   it("uses Prize card language for Pokémon", () => {
@@ -259,6 +309,59 @@ describe("LifeControls", () => {
     Dimensions.set({ window })
     expect(style.paddingLeft).toBeUndefined()
     expect(style.paddingRight).toBeUndefined()
+  })
+
+  it("reserves − for commander damage while flying, renders planted buttons outside any outer button, and hides ordinary controls when plantedOnly", () => {
+    const onChange = jest.fn()
+    const onHit = jest.fn()
+    const onDismiss = jest.fn()
+    const view = render(
+      <ThemeProvider initialContext="light">
+        <LifeControls
+          playerName="Ada"
+          plantedAttack={{
+            attackerColor: "#E5484D",
+            power: 4,
+            flying: true,
+            onHit,
+            onDismiss,
+          }}
+          onChange={onChange}
+        />
+      </ThemeProvider>,
+    )
+    const minus = view.getByTestId("life-seat-1--1")
+    expect(minus.props.accessibilityActions).toBeUndefined()
+    expect(minus.props.accessibilityLabel).toContain("4")
+    fireEvent.press(minus)
+    expect(onChange).not.toHaveBeenCalled()
+    expect(onHit).toHaveBeenCalledWith(4)
+
+    view.rerender(
+      <ThemeProvider initialContext="light">
+        <LifeControls
+          playerName="Ada"
+          disabled
+          plantedOnly
+          plantedAttack={{
+            attackerColor: "#E5484D",
+            power: 4,
+            flying: false,
+            onHit,
+            onDismiss,
+          }}
+          onChange={onChange}
+        />
+      </ThemeProvider>,
+    )
+    expect(view.getByTestId("life-seat-1--1").props.accessibilityRole).toBeUndefined()
+    expect(view.queryByTestId("life-seat-1-1")).toBeNull()
+    fireEvent.press(view.getByTestId("life-seat-1-planted-primary"))
+    expect(onHit).toHaveBeenLastCalledWith(4)
+    fireEvent.press(view.getByTestId("life-seat-1-planted-one"))
+    expect(onHit).toHaveBeenLastCalledWith(1)
+    fireEvent.press(view.getByTestId("life-seat-1-planted-dismiss"))
+    expect(onDismiss).toHaveBeenCalledTimes(1)
   })
 })
 

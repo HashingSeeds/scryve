@@ -10,6 +10,7 @@ import { TextAction } from "@/components/TextAction"
 import type { RemoteValue } from "@/features/async/remoteState"
 import { CloudGlyph } from "@/features/decks/CloudGlyph"
 import { cardCountLabel } from "@/features/decks/deckCopy"
+import type { DeviceDeckSyncBlock } from "@/features/decks/deviceDeckSyncReadiness"
 import { DeviceGlyph } from "@/features/decks/DeviceGlyph"
 import { guestDeckLocalId, guestDeckRouteId } from "@/features/decks/guestDeck"
 import { NO_PLAY_SYSTEM } from "@/features/game/playSystems"
@@ -56,7 +57,7 @@ export type LobbyDeviceDeck = {
   format?: string
   name: string
   cardQuantity: number
-  syncBlocked?: "offline" | "accountFull"
+  syncBlocked?: DeviceDeckSyncBlock
   error?: string
 }
 
@@ -300,10 +301,10 @@ export function LobbySeatList({
         const shownDecks = rankedDecks.filter(({ _id }) => shownIds.has(_id))
         const shownDeviceDecks = usableDeviceDecks.filter(({ localId }) => shownIds.has(localId))
         const blockedByFullAccount = (deck: LobbyDeviceDeck) =>
-          deck.syncBlocked === "accountFull" && hasCards(deck)
-        const hiddenFullDeck =
-          !shownDeviceDecks.some(blockedByFullAccount) &&
-          usableDeviceDecks.some(blockedByFullAccount)
+          deck.syncBlocked?.reason === "accountFull" && hasCards(deck)
+        const hiddenFullDeck = shownDeviceDecks.some(blockedByFullAccount)
+          ? undefined
+          : usableDeviceDecks.find(blockedByFullAccount)
         const viewAll =
           onViewAllDecks && rankedIds.length > shownIds.size
             ? () =>
@@ -536,18 +537,14 @@ export function LobbySeatList({
                     ) : null}
                     {shownDeviceDecks.map((deck) => {
                       const syncing = deviceDecks?.syncingLocalId === deck.localId
-                      const freeSlot = deck.syncBlocked === "accountFull" && onManageDecks
+                      const freeSlot = deck.syncBlocked?.reason === "accountFull" && onManageDecks
                       return (
                         <DeckOption
                           key={deck.localId}
                           testID={`seat-${seat.seat}-device-deck-${deck.localId}`}
                           name={deck.name}
                           detail={
-                            deck.syncBlocked === "offline"
-                              ? translate("connected:seats.reconnectToSync")
-                              : deck.syncBlocked === "accountFull"
-                                ? translate("connected:seats.accountFull")
-                                : (deck.error ?? cardsLabel(deck.cardQuantity))
+                            deck.syncBlocked?.message ?? deck.error ?? cardsLabel(deck.cardQuantity)
                           }
                           glyph={<DeviceGlyph />}
                           accessibilityLabel={translate("decks:stats.onDeviceLabel", {
@@ -589,7 +586,7 @@ export function LobbySeatList({
                     ) : null}
                     {hiddenFullDeck && onManageDecks ? (
                       <View style={themed($deckMessage)}>
-                        <Text size="xxs" tone="dim" tx="connected:seats.accountFull" />
+                        <Text size="xxs" tone="dim" text={hiddenFullDeck.syncBlocked?.message} />
                         <TextAction
                           testID={`seat-${seat.seat}-free-slot`}
                           tx="connected:seats.freeSlot"

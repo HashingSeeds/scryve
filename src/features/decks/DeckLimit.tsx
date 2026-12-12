@@ -1,5 +1,5 @@
 import { useState } from "react"
-import type { ViewStyle } from "react-native"
+import type { TextStyle, ViewStyle } from "react-native"
 import { Platform, ScrollView, TouchableOpacity, View } from "react-native"
 import { useQuery } from "convex/react"
 import type { FunctionReturnType } from "convex/server"
@@ -33,15 +33,15 @@ export function deckCountVisible({ premium, used, limit }: DeckCapacity) {
   return !premium || limit - used <= PRO_COUNT_VISIBLE_REMAINING
 }
 
-export function DeckCount({ access }: { access?: CloudAccess }) {
+export function DeckCount({ access, detailed }: { access?: CloudAccess; detailed?: boolean }) {
   return (
     <ConvexQueryBoundary fallback={() => null}>
-      <DeckCountLabel access={access} />
+      <DeckCountLabel access={access} detailed={detailed} />
     </ConvexQueryBoundary>
   )
 }
 
-function DeckCountLabel({ access }: { access?: CloudAccess }) {
+function DeckCountLabel({ access, detailed }: { access?: CloudAccess; detailed?: boolean }) {
   const billing = useRevenueCat()
   const capacity = useQuery(api.decks.capacity, access && !access.ready ? "skip" : {})
   if (!capacity || !deckCountVisible(capacity)) return null
@@ -63,7 +63,14 @@ function DeckCountLabel({ access }: { access?: CloudAccess }) {
         size="md"
         maxFontSizeMultiplier={1.5}
         tone="dim"
-        text={formatRatio(capacity.used, capacity.limit)}
+        text={
+          detailed
+            ? translate(
+                capacity.premium ? "decks:deckLimit.countLabel" : "decks:deckLimit.countLabelFree",
+                { used: capacity.used, limit: capacity.limit },
+              )
+            : formatRatio(capacity.used, capacity.limit)
+        }
       />
     </TouchableOpacity>
   )
@@ -74,6 +81,8 @@ type Step =
 
 type DeckLimitDialogProps = {
   access?: CloudAccess
+  visible?: boolean
+  onDismissed?: () => void
   onClose: () => void
   onRoomMade?: () => void
 }
@@ -81,6 +90,7 @@ type DeckLimitDialogProps = {
 type PaywallState = "closed" | "waitingForDismiss" | "open"
 
 export function DeckLimitDialog(props: DeckLimitDialogProps) {
+  const { visible = true, onDismissed } = props
   const { themed } = useAppTheme()
   const billing = useRevenueCat()
   const [paywall, setPaywall] = useState<PaywallState>("closed")
@@ -99,8 +109,14 @@ export function DeckLimitDialog(props: DeckLimitDialogProps) {
 
   return (
     <DialogCard
-      visible={paywall === "closed"}
-      onDismissed={paywall === "waitingForDismiss" ? () => void presentPaywall() : undefined}
+      visible={visible && paywall === "closed"}
+      onDismissed={
+        paywall === "waitingForDismiss"
+          ? () => void presentPaywall()
+          : !visible
+            ? onDismissed
+            : undefined
+      }
       onClose={props.onClose}
       closeDisabled={busy}
       backdropAccessibilityLabel={translate("decks:deckLimit.close")}
@@ -251,7 +267,12 @@ function DeckLimitOptions({
         </>
       ) : null}
       {error || billing.error ? (
-        <Text accessibilityRole="alert" size="sm" text={error ?? billing.error ?? ""} />
+        <Text
+          accessibilityRole="alert"
+          size="sm"
+          style={themed($error)}
+          text={error ?? billing.error ?? ""}
+        />
       ) : null}
     </>
   )
@@ -315,3 +336,4 @@ const $choice: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
   borderBottomWidth: 1,
   borderBottomColor: colors.separator,
 })
+const $error: ThemedStyle<TextStyle> = ({ colors }) => ({ color: colors.error })

@@ -1,5 +1,5 @@
 import { router } from "expo-router"
-import { act, fireEvent, render, waitFor } from "@testing-library/react-native"
+import { act, fireEvent, render } from "@testing-library/react-native"
 
 import CardsRoute from "@/app/cards"
 import DecksRoute from "@/app/connected/decks"
@@ -31,10 +31,9 @@ it("searches the game picked on the standalone Cards screen", async () => {
       <CardsRoute />
     </ThemeProvider>,
   )
-  fireEvent.press(view.getByTestId("collection-actions-button"))
-  fireEvent.press(view.getByTestId("deck-action-game"))
-  await waitFor(() => expect(view.getByTestId("deck-action-game-pokemon")).toBeTruthy())
-  fireEvent.press(view.getByTestId("deck-action-game-pokemon"))
+  fireEvent.press(view.getByTestId("collection-filter-button"))
+  fireEvent.press(view.getByTestId("collection-filter-system"))
+  fireEvent.press(view.getByTestId("collection-filter-system-option-pokemon"))
   fireEvent.changeText(view.getByTestId("card-search-input"), "pikachu")
   await act(async () => jest.advanceTimersByTime(400))
   jest.useRealTimers()
@@ -42,6 +41,21 @@ it("searches the game picked on the standalone Cards screen", async () => {
     expect.anything(),
     expect.objectContaining({ game: "pokemon", query: expect.stringContaining("pikachu") }),
   )
+})
+
+it("offers no rules from a card search with no results", async () => {
+  mockAction.mockResolvedValue([])
+  const view = render(
+    <ThemeProvider initialContext="dark">
+      <CardsRoute />
+    </ThemeProvider>,
+  )
+  fireEvent.changeText(view.getByTestId("card-search-input"), "zzqx")
+  for (let waited = 0; !view.queryByText("No cards found.") && waited < 3000; waited += 50) {
+    await new Promise((resolve) => setTimeout(resolve, 50))
+  }
+  expect(view.getByText("No cards found.")).toBeTruthy()
+  expect(view.queryByText("Search rules")).toBeNull()
 })
 
 it("switches to Decks and back in place, keeping the search", () => {

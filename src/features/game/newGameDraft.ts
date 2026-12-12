@@ -74,9 +74,8 @@ export const SETTING_KINDS = {
   startingLife: "nextGame",
   teams: "nextGame",
   modes: "nextGame",
-  match: "nextGame",
+  match: "board",
   clock: "nextGame",
-  lifeStep: "nextGame",
   layout: "board",
   turns: "preference",
   firstPlayer: "beforePlay",
@@ -88,7 +87,6 @@ export interface GameDraft {
   system: PlaySystemId | undefined
   format: string | undefined
   startingLife: number
-  lifeStep: number
   playerCount: number
   chosenLayout: PlayerGridLayoutVariant | undefined
   names: readonly string[]
@@ -101,6 +99,7 @@ export interface GameDraft {
   teamColorDraft: readonly (string | undefined)[]
   meSeat: number | undefined
   deck: SelectedDeck | undefined
+  deckName: string
   matchOn: boolean
   chosenBestOf: MatchBestOf | undefined
   clockMode: ClockMode
@@ -111,12 +110,12 @@ export interface GameDraft {
 
 type SettableField =
   | "startingLife"
-  | "lifeStep"
   | "chosenLayout"
   | "modeChoices"
   | "appearances"
   | "teamColorDraft"
   | "deck"
+  | "deckName"
   | "chosenBestOf"
   | "clockMode"
   | "chosenClockMinutes"
@@ -172,7 +171,6 @@ export function initialGameDraft({
     system,
     format: seed?.format ?? (system ? playSystemFormat(system, defaults.defaultFormat) : undefined),
     startingLife: seed?.startingLife ?? defaults.defaultStartingLife,
-    lifeStep: seed?.lifeStep ?? playSystemRules(system).counter.tapStep,
     playerCount: lobby?.playerCount ?? seedGame?.players.length ?? defaults.defaultPlayerCount,
     chosenLayout: lobby?.layout ?? seedGame?.layout,
     names: Array.from({ length: MAX_PLAYERS }, (_, index) => seedGame?.players[index]?.name ?? ""),
@@ -197,6 +195,7 @@ export function initialGameDraft({
       claimedGame && (claimedAccount || localGamePhase(claimedGame) === "playing")
         ? claimedSeat
         : defaultMeSeat,
+    deckName: "",
     deck:
       claimedGame && claimedAccount && (claimedAccount.deckVersionId || claimedAccount.deckKey)
         ? {
@@ -285,8 +284,9 @@ function chooseGameType(draft: GameDraft, type: GameType, confirmedFree: boolean
       : type.variant === "twoHeadedGiant"
         ? defaultTeamLife(type.format)
         : defaultStartingLife(type.system, type.format, nextCount),
-    lifeStep: systemChanged ? playSystemRules(type.system).counter.tapStep : draft.lifeStep,
-    ...(systemChanged || type.format !== format ? { format: type.format, deck: undefined } : {}),
+    ...(systemChanged || type.format !== format
+      ? { format: type.format, deck: undefined, deckName: "" }
+      : {}),
     treacheryChosen: nextTreachery,
     archenemyChosen: type.variant === "archenemy",
     teamsChosen: nextTeams,
@@ -337,16 +337,18 @@ export function gameDraftReducer(draft: GameDraft, action: GameDraftAction): Gam
         ...draft,
         meSeat: action.seat,
         deck: action.seat === undefined ? undefined : draft.deck,
+        deckName: action.seat === undefined ? "" : draft.deckName,
       }
     case "changeAccount":
-      return { ...draft, meSeat: action.meSeat, deck: undefined }
+      return { ...draft, meSeat: action.meSeat, deck: undefined, deckName: "" }
     case "toggleMatch":
       return { ...draft, matchOn: action.on, chosenBestOf: undefined }
   }
 }
 
 export function deriveGameSetup(draft: GameDraft, { connected }: { connected: boolean }) {
-  const { system, format, playerCount, lifeStep } = draft
+  const { system, format, playerCount } = draft
+  const lifeStep = playSystemRules(system).counter.tapStep
   const definition = systemDefinition(system)
   const teamPlay = teamPlayOf(draft)
   const teams = teamsOf(draft, teamPlay)

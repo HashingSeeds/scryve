@@ -9,7 +9,7 @@ import {
   ConnectedProfileProvider,
   resetConnectedProfileBootstrapForTests,
 } from "@/features/connected/useConnectedProfile"
-import { clearGuestDecks, saveGuestDeck } from "@/features/decks/guestDeck"
+import { clearGuestDecks, loadGuestDecks, saveGuestDeck } from "@/features/decks/guestDeck"
 import {
   applyGameCommand,
   asDeviceId,
@@ -736,7 +736,7 @@ describe("NewGameScreen", () => {
     expect(new Set(players.map(({ shape }) => shape)).size).toBe(3)
   })
 
-  it("picks a life preset or types one, and saves a per-game change amount", () => {
+  it("picks a life preset or types one, using the system tap step without a picker", () => {
     const onStartLocal = jest.fn()
     const view = setup({ onStartLocal })
 
@@ -744,9 +744,8 @@ describe("NewGameScreen", () => {
     fireEvent.press(view.getByTestId("game-type-mtg-standard"))
     openOptions()
     expect(view.queryByTestId("starting-counter-50")).toBeNull()
+    expect(view.queryByTestId("life-step")).toBeNull()
     fireEvent.press(view.getByTestId("starting-counter-30"))
-    fireEvent.press(view.getByTestId("life-step"))
-    fireEvent.press(view.getByTestId("life-step-option-5"))
     fireEvent.press(view.getByTestId("starting-counter-custom"))
     fireEvent.changeText(view.getByTestId("starting-counter-custom-input"), "2a6")
     fireEvent(view.getByTestId("starting-counter-custom-input"), "blur")
@@ -757,7 +756,7 @@ describe("NewGameScreen", () => {
     expect(onStartLocal).toHaveBeenCalledWith(expect.any(Array), 26, {
       format: "standard",
       layout: "auto",
-      lifeStep: 5,
+      lifeStep: 1,
       system: "mtg",
     })
   })
@@ -2066,6 +2065,76 @@ it("keeps local decks selectable while synced decks are unavailable", () => {
   fireEvent.press(screen.getByTestId("me-deck"))
   expect(screen.getByTestId(`me-deck-option-${local.localId}`)).toBeTruthy()
   act(() => clearGuestDecks())
+})
+
+it("offers device decks under a device owner and starts the game with it", async () => {
+  clearGuestDecks()
+  const local = saveGuestDeck({ name: "Offline Burn", game: "mtg", format: "commander", cards: [] })
+  const onStartLocal = jest.fn()
+  setup({
+    onStartLocal,
+    account: { ownerId: "device_abc", defaultMeSeat: 0, decks: [] },
+  })
+  fireEvent.press(screen.getByTestId("game-tab-mtg"))
+  fireEvent.press(screen.getByTestId("game-type-commander"))
+  fireEvent.press(screen.getByTestId("me-deck"))
+  fireEvent.press(screen.getByTestId(`me-deck-option-${local.localId}`))
+  await act(async () => fireEvent.press(screen.getByTestId("start-game-button")))
+  expect(onStartLocal).toHaveBeenCalledWith(
+    expect.any(Array),
+    40,
+    expect.objectContaining({
+      account: expect.objectContaining({
+        ownerId: "device_abc",
+        meSeat: 0,
+        deckKey: local.localId,
+        deckName: "Offline Burn",
+      }),
+    }),
+  )
+  act(() => clearGuestDecks())
+})
+
+it("offers an add-deck entry when no decks match", () => {
+  clearGuestDecks()
+  const onAddDeck = jest.fn()
+  setup({
+    account: { ownerId: "device_abc", defaultMeSeat: 0, decks: [] },
+    onAddDeck,
+  })
+  fireEvent.press(screen.getByTestId("game-tab-mtg"))
+  fireEvent.press(screen.getByTestId("game-type-commander"))
+  expect(screen.getByLabelText("Your deck, No matching decks")).toBeTruthy()
+  fireEvent.press(screen.getByTestId("me-deck-add"))
+  expect(onAddDeck).toHaveBeenCalledTimes(1)
+})
+
+it("pins a typed deck name without creating an empty deck", async () => {
+  clearGuestDecks()
+  const onStartLocal = jest.fn()
+  setup({
+    onStartLocal,
+    account: { ownerId: "device_abc", defaultMeSeat: 0, decks: "unavailable" },
+  })
+  fireEvent.press(screen.getByTestId("game-tab-mtg"))
+  fireEvent.press(screen.getByTestId("game-type-commander"))
+  expect(screen.getByTestId("me-deck-name")).toBeEnabled()
+  fireEvent.changeText(screen.getByTestId("me-deck-name"), "Borrowed Rowan")
+  await act(async () => fireEvent.press(screen.getByTestId("start-game-button")))
+  expect(onStartLocal).toHaveBeenCalledWith(
+    expect.any(Array),
+    40,
+    expect.objectContaining({
+      account: expect.objectContaining({
+        ownerId: "device_abc",
+        meSeat: 0,
+        deckName: "Borrowed Rowan",
+        deckKey: expect.stringMatching(/^placeholder-/),
+      }),
+    }),
+  )
+  expect(onStartLocal.mock.calls[0][2].account.deckFingerprint).toBeUndefined()
+  expect(loadGuestDecks()).toHaveLength(0)
 })
 
 it("does not wait for synced hero metadata to start with a local deck", async () => {

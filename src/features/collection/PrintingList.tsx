@@ -35,6 +35,8 @@ export function PrintingList({
     <FlatList
       data={printings}
       keyExtractor={(item) => item.printingId}
+      windowSize={5}
+      maxToRenderPerBatch={10}
       style={themed($sheetScroll)}
       contentContainerStyle={themed($sheetScrollContent)}
       ListHeaderComponent={header}
@@ -73,7 +75,7 @@ export function PrintingList({
                 style={{ color: theme.colors.textDim }}
                 text={joinParts([
                   item.setCode.toUpperCase(),
-                  `#${item.collectorNumber}`,
+                  item.collectorNumber ? `#${item.collectorNumber}` : undefined,
                   item.rarity ?? "",
                 ])}
               />

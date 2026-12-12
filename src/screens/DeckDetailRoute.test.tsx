@@ -6,8 +6,11 @@ import { clear, load } from "@/utils/storage"
 import DeckDetailRoute from "../app/connected/decks/[deckId]"
 
 const mockDetailScreen = jest.fn((_props: unknown) => null)
+const mockGuestDetailScreen = jest.fn((_props: unknown) => null)
 
-let mockParams: { deckId?: string; reviewChanges?: string } = { deckId: "deck-from-route" }
+let mockParams: { deckId?: string; reviewChanges?: string; mode?: string } = {
+  deckId: "deck-from-route",
+}
 
 jest.mock("expo-router", () => ({
   Redirect: () => null,
@@ -27,11 +30,16 @@ jest.mock("@/screens/DeckDetailScreen", () => ({
   DeckDetailScreen: (props: unknown) => mockDetailScreen(props),
 }))
 
+jest.mock("@/screens/GuestDeckDetailScreen", () => ({
+  GuestDeckDetailScreen: (props: unknown) => mockGuestDetailScreen(props),
+}))
+
 describe("deck detail route", () => {
   beforeEach(() => {
     clear()
     jest.clearAllMocks()
     mockDetailScreen.mockClear()
+    mockGuestDetailScreen.mockClear()
     mockParams = { deckId: "deck-from-route" }
   })
 
@@ -49,6 +57,27 @@ describe("deck detail route", () => {
     render(<DeckDetailRoute />)
     expect(mockDetailScreen).toHaveBeenLastCalledWith(
       expect.objectContaining({ reviewChanges: true }),
+    )
+  })
+
+  it("passes initialMode build to cloud and local detail screens when requested", () => {
+    mockParams = { deckId: "deck-from-route", mode: "build" }
+    render(<DeckDetailRoute />)
+    expect(mockDetailScreen).toHaveBeenLastCalledWith(
+      expect.objectContaining({ initialMode: "build" }),
+    )
+
+    mockParams = { deckId: "guest-local-1", mode: "build" }
+    render(<DeckDetailRoute />)
+    expect(mockGuestDetailScreen).toHaveBeenLastCalledWith(
+      expect.objectContaining({ localId: "local-1", initialMode: "build" }),
+    )
+  })
+
+  it("leaves initialMode unset when mode is omitted", () => {
+    render(<DeckDetailRoute />)
+    expect(mockDetailScreen).toHaveBeenLastCalledWith(
+      expect.objectContaining({ initialMode: undefined }),
     )
   })
 

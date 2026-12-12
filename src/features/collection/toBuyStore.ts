@@ -1,0 +1,141 @@
+import { useSyncExternalStore } from "react"
+
+import type { PlaySystemId } from "@/features/game/playSystems"
+import { onStorageClear, storage } from "@/utils/storage"
+
+import {
+  currentCollectionScope,
+  LOCAL_COLLECTION_SCOPE,
+  subscribeCollection,
+} from "./collectionStore"
+
+export interface ToBuyEntry {
+  id: string
+  name: string
+  /** why: the printing the player looked at when adding, so the price and art stay meaningful. */
+  printingId?: string
+  cardId?: string
+  setCode?: string
+  collectorNumber?: string
+  quantity: number
+  /** why: the retail price at add time; the list total stays honest even while prices sync. */
+  priceCents?: number
+  addedAt: number
+  done: boolean
+}
+
+const KEY_PREFIX = "scryve.cards.toBuy.v1"
+const keyFor = (game: PlaySystemId, scope = currentCollectionScope()) =>
+  scope === LOCAL_COLLECTION_SCOPE ? `${KEY_PREFIX}.${game}` : `${KEY_PREFIX}.${scope}.${game}`
+
+const listeners = new Set<() => void>()
+let globalRevision = 0
+const gameRevisions = new Map<string, number>()
+let lastScope = currentCollectionScope()
+
+function notify(game?: string) {
+  if (game) gameRevisions.set(game, (gameRevisions.get(game) ?? 0) + 1)
+  else globalRevision += 1
+  for (const listener of listeners) listener()
+}
+
+subscribeCollection(() => {
+  const scope = currentCollectionScope()
+  if (scope === lastScope) return
+  lastScope = scope
+  notify()
+})
+onStorageClear(() => notify())
+storage.addOnValueChangedListener((key) => {
+  if (!key.startsWith(`${KEY_PREFIX}.`)) return
+  notify(key.slice(key.lastIndexOf(".") + 1))
+})
+if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+  window.addEventListener("storage", (event) => {
+    if (!event.key || event.key.includes(`${KEY_PREFIX}.`)) notify()
+  })
+}
+
+function subscribeToBuy(listener: () => void) {
+  listeners.add(listener)
+  return () => {
+    listeners.delete(listener)
+  }
+}
+
+function parse(raw: string | undefined): ToBuyEntry[] {
+  if (!raw) return []
+  try {
+    const parsed = JSON.parse(raw)
+    return Array.isArray(parsed) ? (parsed as ToBuyEntry[]) : []
+  } catch {
+    return []
+  }
+}
+
+export function listToBuy(game: PlaySystemId): ToBuyEntry[] {
+  return parse(storage.getString(keyFor(game)))
+}
+
+// why: adding the same printing twice just wants another copy, not a second row.
+function findToBuyEntry(
+  list: readonly ToBuyEntry[],
+  card: Pick<ToBuyEntry, "name" | "printingId">,
+): ToBuyEntry | undefined {
+  return card.printingId
+    ? list.find((entry) => entry.printingId === card.printingId)
+    : list.find((entry) => entry.name === card.name && !entry.printingId)
+}
+
+export function toBuyQuantity(
+  list: readonly ToBuyEntry[],
+  card: Pick<ToBuyEntry, "name" | "printingId">,
+): number {
+  const entry = findToBuyEntry(list, card)
+  return entry && !entry.done ? entry.quantity : 0
+}
+
+export function addToToBuy(
+  game: PlaySystemId,
+  card: Omit<ToBuyEntry, "id" | "addedAt" | "done">,
+): void {
+  const list = listToBuy(game)
+  const existing = findToBuyEntry(list, card)
+  const next = existing
+    ? list.map((entry) =>
+        entry === existing
+          ? existing.done
+            ? { ...entry, ...card, done: false }
+            : { ...entry, quantity: entry.quantity + card.quantity, done: false }
+          : entry,
+      )
+    : [
+        ...list,
+        {
+          ...card,
+          id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+          addedAt: Date.now(),
+          done: false,
+        },
+      ]
+  storage.set(keyFor(game), JSON.stringify(next))
+}
+
+export function setToBuyDone(game: PlaySystemId, id: string, done: boolean): void {
+  storage.set(
+    keyFor(game),
+    JSON.stringify(listToBuy(game).map((entry) => (entry.id === id ? { ...entry, done } : entry))),
+  )
+}
+
+export function removeFromToBuy(game: PlaySystemId, id: string): void {
+  storage.set(keyFor(game), JSON.stringify(listToBuy(game).filter((entry) => entry.id !== id)))
+}
+
+export function useToBuyRevision(game: PlaySystemId): number {
+  return useSyncExternalStore(
+    subscribeToBuy,
+    () => globalRevision + (gameRevisions.get(game) ?? 0),
+    () => globalRevision + (gameRevisions.get(game) ?? 0),
+  )
+}

@@ -40,6 +40,7 @@ import {
   overlayPendingDeltas,
 } from "./reconciliation"
 import { SyncLatency } from "./syncLatency"
+import type { ActiveSetupPatch } from "../../../convex/lib/games/setup"
 import { flooredLifeDelta } from "../../../convex/lib/systems"
 import type { TableAction } from "../../../convex/lib/table"
 
@@ -69,8 +70,8 @@ export interface OutboxSyncControllerOptions {
   ownerId: string
   deviceId: DeviceId
   send: (action: PendingLifeAction, sent: SentWrite) => Promise<OutboxAcknowledgement>
-  finishGame: (result?: ConnectedGameResult) => Promise<unknown>
-  abandonGame: () => Promise<unknown>
+  finishGame: (result?: ConnectedGameResult, setup?: ActiveSetupPatch) => Promise<unknown>
+  abandonGame: (setup?: ActiveSetupPatch) => Promise<unknown>
   latency?: SyncLatency
   awaitProjectionBarrier?: boolean
   projectionBarrierTimeoutMs?: number
@@ -578,10 +579,11 @@ export class OutboxSyncController {
     }
   }
 
-  finish = async (result?: ConnectedGameResult): Promise<boolean> =>
-    this.endGame("finish", () => this.options.finishGame(result))
+  finish = async (result?: ConnectedGameResult, setup?: ActiveSetupPatch): Promise<boolean> =>
+    this.endGame("finish", () => this.options.finishGame(result, setup))
 
-  abandon = async (): Promise<boolean> => this.endGame("abandon", () => this.options.abandonGame())
+  abandon = async (setup?: ActiveSetupPatch): Promise<boolean> =>
+    this.endGame("abandon", () => this.options.abandonGame(setup))
 
   dismissFailed = (operationId: string): void => {
     const { event } =

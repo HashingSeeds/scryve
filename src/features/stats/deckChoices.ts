@@ -1,3 +1,5 @@
+import { CryptoDigestAlgorithm, digestStringAsync } from "expo-crypto"
+
 import { DeckSyncRepository } from "@/features/decks/decksSync"
 import { newestPendingCardWrite, versionWriteOutbox } from "@/features/decks/decksVersionWrites"
 import { DeckVersionCacheRepository } from "@/features/decks/deckVersionsCache"
@@ -8,6 +10,7 @@ import {
   type GuestDeck,
 } from "@/features/decks/guestDeck"
 import { loadSharedDeck, type SharedDeck } from "@/features/decks/sharedDecks"
+import type { LocalGameAccount } from "@/features/game/types"
 import { translate } from "@/i18n/translate"
 
 import { deckFingerprint } from "./deckFingerprint"
@@ -150,4 +153,26 @@ export async function pinDeckChoice(deck: SelectedDeck, ownerId: string) {
     deckName: deck.name,
     deckFingerprint: fingerprint,
   }
+}
+
+export async function pinNamedDeck(
+  ownerId: string,
+  name: string,
+  system?: string,
+  format?: string,
+) {
+  const seed = JSON.stringify([ownerId, system, format, name])
+  const digest = await digestStringAsync(CryptoDigestAlgorithm.SHA256, seed)
+  return { deckKey: `placeholder-${digest}`, deckName: name }
+}
+
+export function namedDeck(account?: LocalGameAccount) {
+  if (
+    !account?.deckName ||
+    account.deckVersionId ||
+    account.deckFingerprint ||
+    !account.deckKey?.startsWith("placeholder-")
+  )
+    return undefined
+  return { name: account.deckName, deckKey: account.deckKey }
 }

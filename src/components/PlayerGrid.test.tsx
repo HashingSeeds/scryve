@@ -7,7 +7,6 @@ import { swapSeats } from "@/features/game/playerLayouts"
 import { playSystemRules, playTableRules } from "@/features/game/playSystems"
 import { createTableActions, type TableRuntime } from "@/features/game/tableRuntime"
 import type { GamePlayer } from "@/features/game/types"
-import { WHO_MS } from "@/features/game/useCommanderWho"
 import { ThemeProvider } from "@/theme/context"
 import { spacing } from "@/theme/spacing"
 
@@ -34,6 +33,8 @@ import {
   PlayerGrid,
 } from "./PlayerGrid"
 import { EDGE_TAB } from "./playerGridLayout"
+import { seatMarkArt } from "./SeatIdentity"
+import { shapeForSeat } from "../../convex/lib/appearance"
 import type { OutState } from "../../convex/lib/outReason"
 import { EMPTY_TABLE, type TableState } from "../../convex/lib/table"
 import { teamTableRules } from "../../convex/lib/twoHeadedGiant"
@@ -143,7 +144,38 @@ describe("PlayerGrid", () => {
     expect(second.right).toBeGreaterThan(0)
   })
 
-  it("wakes the opposing team's heads after a − on a zone and lands the hit on the zone's lead", () => {
+  it("sits a commander team's heads far enough in from the card that a grown ring stays on it", () => {
+    const seats = players(4)
+    const ids = seats.map(({ id }) => id)
+    const heads = (commanderDamage?: typeof idleCommanderDamage) => {
+      const view = render(
+        <ThemeProvider>
+          <PlayerGrid
+            players={seats}
+            teams={[ids.slice(0, 2), ids.slice(2)]}
+            commanderDamage={commanderDamage}
+            onChange={jest.fn()}
+          />
+        </ThemeProvider>,
+      )
+      layoutCards(view)
+      return [1, 2].map((seat) =>
+        StyleSheet.flatten(view.getByTestId(`team-identity-seat-${seat}`).props.style),
+      )
+    }
+    const plain = heads()
+    const commander = heads(idleCommanderDamage)
+    commander.forEach((head, index) => {
+      const art = seatMarkArt(shapeForSeat(index + 1))
+      // why: the grown ring reaches 1.15 × 4 × 0.42 of the mark's height across, centered on the mark.
+      const ring = 1.15 * 4 * 0.42 * art.height
+      expect(head.top).toBeGreaterThanOrEqual((ring - art.height) / 2)
+      expect(head[index === 0 ? "left" : "right"]).toBeGreaterThanOrEqual((ring - art.width) / 2)
+      expect(head.top).toBeGreaterThan(Number(plain[index]?.top))
+    })
+  })
+
+  it("keeps a zone's − plain with nothing waiting, and lands an armed head's mark on the zone's lead", () => {
     const seats = players(4)
     const ids = seats.map(({ id }) => id)
     const onChange = jest.fn()
@@ -161,9 +193,12 @@ describe("PlayerGrid", () => {
     const zone = (seat: number) =>
       view.UNSAFE_getAllByType(LifeCard).find(({ props }) => props.seatNumber === seat)!
     act(() => zone(1).props.onChange(-2))
-    expect(zone(1).props.team.heads[0].commander.who).toBeUndefined()
-    act(() => zone(3).props.team.heads[1].commander.who.onPress(undefined, false))
-    expect(onChange).toHaveBeenLastCalledWith(ids[0], 2)
+    expect(onChange).toHaveBeenLastCalledWith(ids[0], -2)
+    expect(commit).not.toHaveBeenCalled()
+    // why: with nothing waiting, a head's mark tap arms its seat, and the next − on a seat it can hit lands as its damage.
+    act(() => zone(3).props.team.heads[1].commander.who.onPress(undefined))
+    act(() => zone(1).props.onChange(-2))
+    expect(onChange).toHaveBeenCalledTimes(1)
     expect(commit).toHaveBeenCalledWith(ids[3], [{ toPlayerId: ids[0], delta: 2 }])
   })
 
@@ -213,7 +248,7 @@ describe("PlayerGrid", () => {
       </ThemeProvider>,
     )
     openTable(view, 1)
-    fireEvent.press(view.getByTestId(`commander-table-cell-1-${ids[2]}`))
+    fireEvent.press(view.getByTestId(`commander-table-cell-1-${ids[2]}-add`))
     expect(commit).toHaveBeenCalledWith(ids[2], [{ toPlayerId: ids[0], delta: 1 }])
     fireEvent.press(view.getByTestId("commander-table-close-1"))
     expect(view.queryByTestId("commander-table-1")).toBeNull()
@@ -242,7 +277,7 @@ describe("PlayerGrid", () => {
     const team = view.getByTestId(`commander-table-cell-1-${ids[2]}`)
     expect(team).toHaveTextContent(/^5/)
     expect(view.getByText("Damage to you")).toBeTruthy()
-    fireEvent(team, "longPress")
+    fireEvent.press(view.getByTestId(`commander-table-cell-1-${ids[2]}-subtract`))
     expect(commit).toHaveBeenCalledWith(ids[3], [{ toPlayerId: ids[0], delta: -1 }])
   })
 
@@ -561,8 +596,7 @@ describe("PlayerGrid", () => {
     )
   })
 
-  it("asks whose commander dealt a −, labels it from the tapped mark, and stops asking after a pause", () => {
-    jest.useFakeTimers()
+  it("keeps a − plain with nothing waiting, and opens the defender picker from a mark tap", () => {
     const seats = players(3)
     const ids = seats.map(({ id }) => id)
     const onChange = jest.fn()
@@ -577,23 +611,21 @@ describe("PlayerGrid", () => {
       </ThemeProvider>,
     )
     const who = (seat: number) => view.UNSAFE_getAllByType(LifeCard)[seat].props.commanderDamage.who
-    try {
-      act(() => view.UNSAFE_getAllByType(LifeCard)[1].props.onChange(-3))
-      expect(onChange).toHaveBeenCalledWith(ids[1], -3)
-      expect(who(1)).toBeUndefined()
-      // why: this device holds the defender, so it may label the hit from any opponent.
-      expect(who(2)).toBeDefined()
-      act(() => who(0).onPress(undefined, false))
-      expect(onChange).toHaveBeenLastCalledWith(ids[1], 3)
-      expect(commit).toHaveBeenCalledWith(ids[0], [{ toPlayerId: ids[1], delta: 3 }])
-      expect(who(0).chosen).toEqual({ commander: undefined })
-      expect(who(2).elsewhere).toBe(true)
+    act(() => view.UNSAFE_getAllByType(LifeCard)[1].props.onChange(-3))
+    expect(onChange).toHaveBeenCalledWith(ids[1], -3)
+    expect(commit).not.toHaveBeenCalled()
+    // why: with nothing waiting, a mark tap opens the defender picker instead of asking or arming.
+    expect(who(0)).toMatchObject({ idle: true })
+    act(() => who(0).onPress(undefined))
+    expect(who(0).chosen).toBeUndefined()
+    expect(view.queryByTestId("commander-defender-picker-seat-1")).not.toBeNull()
 
-      act(() => jest.advanceTimersByTime(WHO_MS))
-      expect(who(0)).toBeUndefined()
-    } finally {
-      jest.useRealTimers()
-    }
+    // why: a − while the picker is open is plain life, and it closes the picker.
+    onChange.mockClear()
+    act(() => view.UNSAFE_getAllByType(LifeCard)[2].props.onChange(-2))
+    expect(onChange).toHaveBeenLastCalledWith(ids[2], -2)
+    expect(commit).not.toHaveBeenCalled()
+    expect(view.queryByTestId("commander-defender-picker-seat-1")).toBeNull()
   })
 
   it.each([-90, 90])(

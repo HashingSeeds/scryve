@@ -1,16 +1,21 @@
-import { fireEvent, render, waitFor, within } from "@testing-library/react-native"
+import { StyleSheet } from "react-native"
+import { act, fireEvent, render, waitFor, within } from "@testing-library/react-native"
 
 import CardsRoute from "@/app/cards"
+import { DeckActionsSheet } from "@/components/DeckActionsSheet"
+import { DialogCard } from "@/components/DialogCard"
 import { clearCardDetails, saveCardDetails } from "@/features/decks/cardDetailsCache"
 import type { GuestDeck } from "@/features/decks/guestDeck"
 import { loadMatchSwaps } from "@/features/decks/matchSideboard"
 import { createLocalGame, createNextMatchGame } from "@/features/game/domain"
 import { LocalGameRepository } from "@/features/game/localPersistence"
 import { saveListSnapshot } from "@/features/stats/listSnapshots"
+import { colors as darkColors } from "@/theme/colorsDark"
 import { ThemeProvider } from "@/theme/context"
 import { clear as clearStorage } from "@/utils/storage"
 
 import { GuestDeckDetailScreen } from "./GuestDeckDetailScreen"
+import { deckStatsSummary } from "../../test/fixtures/deckStats"
 
 const mockStatsQuery = jest.fn((..._args: unknown[]) => ({
   all: {
@@ -23,19 +28,28 @@ const mockStatsQuery = jest.fn((..._args: unknown[]) => ({
   fingerprints: [],
 }))
 const mockGamesQuery = jest.fn((..._args: unknown[]) => ({ page: [] as unknown[] }))
+const mockSummaryQuery = jest.fn((..._args: unknown[]) => deckStatsSummary)
 const mockSearchCards = jest.fn()
 const mockConvex = { action: mockSearchCards }
 const mockConnectionState = { isWebSocketConnected: true }
+const mockCloudQuery: { value: { used: number; limit: number; canCreate?: boolean } } = {
+  value: { used: 1, limit: 2 },
+}
 jest.mock("@/features/library/LibraryTabs", () => ({ LibraryTabs: () => null }))
 jest.mock("@legendapp/list/react-native", () => require("../../test/support/legendListAsFlatList"))
 jest.mock("convex/react", () => ({
   useConvex: () => mockConvex,
+  usePaginatedQuery: () => ({ results: [], status: "Exhausted", loadMore: jest.fn() }),
   useQuery: (...args: unknown[]) =>
-    JSON.stringify(args[1]) === "{}"
-      ? { used: 1, limit: 2 }
-      : JSON.stringify(args[1]).includes("paginationOpts")
-        ? mockGamesQuery(...args)
-        : mockStatsQuery(...args),
+    require("convex/server").getFunctionName(args[0]) === "deckStats:summary"
+      ? args[1] === "skip"
+        ? undefined
+        : mockSummaryQuery(...args)
+      : JSON.stringify(args[1]) === "{}"
+        ? mockCloudQuery.value
+        : JSON.stringify(args[1]).includes("paginationOpts")
+          ? mockGamesQuery(...args)
+          : mockStatsQuery(...args),
   useConvexConnectionState: () => mockConnectionState,
   useAction: () => mockSearchCards,
 }))
@@ -142,6 +156,7 @@ beforeEach(() => {
   clearStorage()
   clearCardDetails()
   mockStatsQuery.mockClear()
+  mockSummaryQuery.mockClear()
   mockSearchCards.mockReset()
   mockConnectionState.isWebSocketConnected = true
   mockCurrent = mockStored
@@ -149,6 +164,7 @@ beforeEach(() => {
   mockSaveGuestDeck.mockClear()
   mockDeleteGuestDeck.mockClear()
   mockSync.mockReset()
+  mockCloudQuery.value = { used: 1, limit: 2 }
 })
 
 test("changes a cached commander offline and saves both sections without changing the card count", async () => {
@@ -295,6 +311,7 @@ test("syncs a device deck from the actions sheet", async () => {
   const sheet = within(view.getByTestId("deck-actions-sheet"))
   expect(sheet.getAllByRole("button").map((row) => row.props.testID)).toEqual([
     "deck-action-details",
+    "deck-action-addToCollection",
     "deck-action-sync",
     "deck-action-delete",
   ])
@@ -313,6 +330,31 @@ test("a deck from another account asks before adding it as new, after the sheet 
   fireEvent.press(await view.findByTestId("local-deck-add-as-new"))
   await waitFor(() => expect(view.onSynced).toHaveBeenCalledWith("deck-10"))
   expect(view.queryByTestId("deck-actions-sheet")).toBeNull()
+})
+
+test("a full account explains itself and waits for the sheet to dismiss before showing the limit dialog", async () => {
+  const sheets = jest.requireMock<{
+    holdSheetDismissals: () => void
+    finishSheetDismissals: () => void
+    releaseSheetDismissals: () => void
+  }>("@expo/ui/swift-ui")
+  sheets.holdSheetDismissals()
+  try {
+    mockCloudQuery.value = { used: 2, limit: 2, canCreate: false }
+    mockSync.mockResolvedValueOnce({ status: "limit_reached" })
+    const view = renderSignedIn()
+    fireEvent.press(view.getByTestId("deck-settings-button"))
+    const sync = view.getByTestId("deck-action-sync")
+    expect(sync).toBeEnabled()
+    expect(within(sync).getByText("Account full.")).toBeTruthy()
+    await act(async () => fireEvent.press(sync))
+    expect(mockSync).toHaveBeenCalledTimes(1)
+    expect(view.queryByTestId("deck-limit-dialog")).toBeNull()
+    act(() => sheets.finishSheetDismissals())
+    expect(await view.findByTestId("deck-limit-dialog")).toBeTruthy()
+  } finally {
+    sheets.releaseSheetDismissals()
+  }
 })
 
 test("offline, sync stays listed but blocked while rename and delete still work", () => {
@@ -508,7 +550,7 @@ test("Play opens setup for a signed-out player without asking them to sign in", 
   })
 })
 
-test("renders signed-in local deck stats by key as one record", () => {
+test("shows signed-in local deck stats in the Stats tab, keyed like its Play totals", () => {
   mockCurrent = { ...mockStored, deckKey: "stable-deck-key" }
   const view = render(
     <ThemeProvider initialContext="dark">
@@ -527,16 +569,35 @@ test("renders signed-in local deck stats by key as one record", () => {
   )
   expect(mockStatsQuery).toHaveBeenCalledWith(expect.anything(), { deckKey: "stable-deck-key" })
   expect(view.getByTestId("deck-play-record")).toHaveTextContent("4-2")
-  fireEvent.press(view.getByTestId("open-deck-stats"))
-  expect(mockStatsPush).toHaveBeenCalledWith({
-    pathname: "/connected/decks/stats",
-    params: {
-      deckKey: "stable-deck-key",
-      deckName: "Offline Commander",
-      game: "mtg",
-      format: "commander",
-    },
-  })
+  expect(view.queryByTestId("open-deck-stats")).toBeNull()
+  expect(mockSummaryQuery).not.toHaveBeenCalled()
+
+  fireEvent.press(view.getByTestId("deck-mode-stats"))
+  expect(mockSummaryQuery).toHaveBeenCalledWith(expect.anything(), { deckKey: "stable-deck-key" })
+  expect(view.getByTestId("stats-headline")).toHaveTextContent("60%")
+})
+
+test("a signed-out guest deck's Stats tab asks to sign in and reads nothing", () => {
+  mockCurrent = { ...mockStored, deckKey: "stable-deck-key" }
+  const view = render(
+    <ThemeProvider initialContext="dark">
+      <GuestDeckDetailScreen
+        localId={mockStored.localId}
+        onBack={jest.fn()}
+        access={{ ready: false, loading: false, signedIn: false, request: jest.fn() }}
+      />
+    </ThemeProvider>,
+  )
+  fireEvent.press(view.getByTestId("deck-mode-stats"))
+  expect(view.getByText("Sign in to see deck stats")).toBeTruthy()
+  expect(mockSummaryQuery).not.toHaveBeenCalled()
+})
+
+test("a guest deck without a configured account says local play remains in Stats", () => {
+  const view = renderScreen()
+  fireEvent.press(view.getByTestId("deck-mode-stats"))
+  expect(view.getByText("Local play remains available.")).toBeTruthy()
+  expect(mockSummaryQuery).not.toHaveBeenCalled()
 })
 
 test("does not query account stats while signed out", () => {
@@ -634,6 +695,23 @@ describe("versions", () => {
     ).toBeNull()
   })
 
+  test("compares two versions from Play or the Versions sheet", () => {
+    mockCurrent = versioned(2)
+    const view = renderScreen()
+    fireEvent.press(view.getByTestId("play-compare-versions"))
+    const sheet = view.getByTestId("deck-version-compare-sheet")
+    expect(within(sheet).getByTestId("version-compare-added-total")).toHaveTextContent("+2 added")
+    expect(within(sheet).getByTestId("version-compare-cut-total")).toHaveTextContent("\u22124 cut")
+    expect(within(sheet).getByText("Sol Ring")).toBeTruthy()
+    expect(within(sheet).getByText("Lightning Bolt")).toBeTruthy()
+    fireEvent.press(view.getByTestId("close-version-compare"))
+
+    fireEvent.press(view.getByTestId("deck-mode-build"))
+    fireEvent.press(view.getByTestId("deck-version-button"))
+    fireEvent.press(view.getByTestId("compare-versions-button"))
+    expect(view.getByTestId("deck-version-compare-sheet")).toBeTruthy()
+  })
+
   test("sync explains when the deck has more versions than the account keeps", () => {
     mockCurrent = versioned(3)
     const view = renderSignedIn()
@@ -644,6 +722,105 @@ describe("versions", () => {
       within(sync).getByText("This deck has 3 versions. Free accounts keep 2. Delete 1 to sync."),
     ).toBeTruthy()
   })
+})
+
+test("blocks concurrent sync taps while a sync is already running", async () => {
+  let resolveSync!: (value: unknown) => void
+  mockSync.mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        resolveSync = resolve
+      }),
+  )
+  const view = renderSignedIn()
+
+  fireEvent.press(view.getByTestId("deck-settings-button"))
+  const syncAction = view.getByTestId("deck-action-sync")
+  fireEvent.press(syncAction)
+  fireEvent.press(syncAction)
+  expect(mockSync).toHaveBeenCalledTimes(1)
+  expect(view.getByTestId("deck-settings-button")).toBeDisabled()
+  expect(view.getByText("Syncing…")).toBeTruthy()
+
+  act(() => view.UNSAFE_getByType(DeckActionsSheet).props.onDismissed?.())
+  await act(async () => {
+    resolveSync({ status: "synced", deckId: "deck-1" })
+  })
+  expect(view.onSynced).toHaveBeenCalledWith("deck-1")
+})
+
+test("styles sync errors with the theme error token and handles version_limit and other_account limits", async () => {
+  mockSync.mockResolvedValueOnce({
+    status: "version_limit",
+    versions: 3,
+    limit: 2,
+    premium: false,
+  })
+  const view = renderSignedIn()
+
+  fireEvent.press(view.getByTestId("deck-settings-button"))
+  fireEvent.press(view.getByTestId("deck-action-sync"))
+  act(() => view.UNSAFE_getByType(DeckActionsSheet).props.onDismissed?.())
+
+  const syncError = await view.findByTestId("guest-deck-sync-error")
+  expect(syncError.props.children).toBe(
+    "This deck has 3 versions. Free accounts keep 2. Delete 1 to sync.",
+  )
+  expect(StyleSheet.flatten(syncError.props.style).color).toBe(darkColors.error)
+
+  mockSync.mockResolvedValueOnce({
+    status: "other_account",
+    addAsNew: jest.fn().mockResolvedValue({ status: "limit_reached" }),
+  })
+  fireEvent.press(view.getByTestId("deck-settings-button"))
+  fireEvent.press(view.getByTestId("deck-action-sync"))
+  act(() => view.UNSAFE_getByType(DeckActionsSheet).props.onDismissed?.())
+  fireEvent.press(await view.findByTestId("local-deck-add-as-new"))
+  await waitFor(() =>
+    expect(
+      view
+        .UNSAFE_getAllByType(DialogCard)
+        .some((node) => typeof node.props.onDismissed === "function"),
+    ).toBe(true),
+  )
+  expect(view.queryByTestId("deck-limit-dialog")).toBeNull()
+  await act(async () => {
+    const dismissing = view
+      .UNSAFE_getAllByType(DialogCard)
+      .find((node) => typeof node.props.onDismissed === "function")
+    dismissing?.props.onDismissed()
+  })
+  expect(view.getByTestId("deck-limit-dialog")).toBeTruthy()
+})
+
+test("disables Add new deck and asks to reconnect if the connection drops while the conflict prompt is open", async () => {
+  const addAsNew = jest.fn().mockResolvedValue({ status: "synced", deckId: "deck-11" })
+  mockSync.mockResolvedValueOnce({ status: "other_account", addAsNew })
+  const view = renderSignedIn()
+
+  fireEvent.press(view.getByTestId("deck-settings-button"))
+  fireEvent.press(view.getByTestId("deck-action-sync"))
+  act(() => view.UNSAFE_getByType(DeckActionsSheet).props.onDismissed?.())
+  expect(await view.findByTestId("local-deck-add-as-new")).toBeEnabled()
+
+  mockConnectionState.isWebSocketConnected = false
+  view.rerender(
+    <ThemeProvider initialContext="dark">
+      <GuestDeckDetailScreen
+        localId={mockStored.localId}
+        access={signedIn}
+        onBack={jest.fn()}
+        onSynced={view.onSynced}
+      />
+    </ThemeProvider>,
+  )
+  expect(view.getByTestId("local-deck-add-as-new")).toBeDisabled()
+  expect(view.getByText("Reconnect to continue.")).toBeTruthy()
+  fireEvent.press(view.getByTestId("local-deck-add-as-new"))
+  expect(addAsNew).not.toHaveBeenCalled()
+
+  fireEvent.press(view.getByTestId("local-deck-add-as-new-cancel"))
+  expect(view.queryByTestId("local-deck-add-as-new")).toBeNull()
 })
 
 test("sideboards a device deck between games of its local match", () => {
@@ -688,6 +865,7 @@ test("sideboards a device deck between games of its local match", () => {
       .map((row) => row.props.testID),
   ).toEqual([
     "deck-action-details",
+    "deck-action-addToCollection",
     "deck-action-sync",
     "deck-action-sideboard",
     "deck-action-delete",
@@ -700,4 +878,24 @@ test("sideboards a device deck between games of its local match", () => {
   expect(mockSaveGuestDeck).not.toHaveBeenCalled()
   fireEvent.press(view.getByTestId("sideboard-reset"))
   expect(loadMatchSwaps(first.match?.id)).toEqual({ in: [], out: [] })
+})
+
+test("opens on the Build tab when initialMode is build and Play by default", () => {
+  const defaultView = render(
+    <ThemeProvider>
+      <GuestDeckDetailScreen localId={mockStored.localId} onBack={jest.fn()} />
+    </ThemeProvider>,
+  )
+  expect(defaultView.getByTestId("deck-mode-play").props.accessibilityState).toMatchObject({
+    selected: true,
+  })
+
+  const buildView = render(
+    <ThemeProvider>
+      <GuestDeckDetailScreen localId={mockStored.localId} initialMode="build" onBack={jest.fn()} />
+    </ThemeProvider>,
+  )
+  expect(buildView.getByTestId("deck-mode-build").props.accessibilityState).toMatchObject({
+    selected: true,
+  })
 })

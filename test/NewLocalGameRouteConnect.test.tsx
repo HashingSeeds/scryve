@@ -43,6 +43,7 @@ jest.mock("@/features/game/localPersistence", () => ({
     loadSettings: () => ({}),
     loadMeSeat: () => undefined,
     loadRecentSetups: () => [],
+    getDeviceId: () => "device_test",
   },
 }))
 jest.mock("@/screens/JoinConnectedScreen", () => ({

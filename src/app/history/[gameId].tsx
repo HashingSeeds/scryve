@@ -4,7 +4,9 @@ import { ConvexQueryBoundary } from "@/features/async/ConvexQueryBoundary"
 import { useAuthAccess } from "@/features/auth/AuthContext"
 import { ConnectedGate } from "@/features/connected/ConnectedGate"
 import { ConnectedSummarySource } from "@/features/connected/ConnectedSummarySource"
+import { isDeviceGameOwner } from "@/features/game/localGameClaims"
 import { localGameRepository } from "@/features/game/localPersistence"
+import { namedDeck } from "@/features/stats/deckChoices"
 import { localChanges, localSummaryModel } from "@/screens/gameSummary"
 import { GameSummaryScreen } from "@/screens/GameSummaryScreen"
 
@@ -24,6 +26,7 @@ export default function GameSummaryRoute() {
   const detail =
     stored &&
     (stored.game.account === undefined ||
+      isDeviceGameOwner(stored.game.account.ownerId) ||
       (auth.isSignedIn && stored.game.account.ownerId === auth.userId))
       ? stored
       : null
@@ -86,6 +89,12 @@ export default function GameSummaryRoute() {
           : { status: "unavailable" }
       }
       onBack={onBack}
+      onDeckDetails={
+        detail && namedDeck(detail.game.account)
+          ? () =>
+              router.push({ pathname: "/connected/decks/add", params: { gameId: detail.game.id } })
+          : undefined
+      }
       gameId={typeof gameId === "string" ? gameId : undefined}
       onOpenSupport={() => router.push({ pathname: "/feedback/new", params: { kind: "bug" } })}
       onFeedback={() => router.push("/support")}

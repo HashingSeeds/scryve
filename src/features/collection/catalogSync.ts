@@ -5,14 +5,20 @@ import { catalogDb } from "@/storage/catalogDb"
 import type { CatalogPrice, CatalogPrinting } from "@/storage/catalogDbTypes"
 
 import {
-  CONDITION_MULTIPLIERS,
+  CHECKOUT_PRICES_MAX_AGE_MS,
+  lookupPrintingPrice,
+  normalizeCardFinish,
+  normalizePrintingName,
+  preferredFinish,
+  PRICES_MAX_AGE_MS,
+  type PrintingPriceSummary,
+} from "./cardPricing"
+import {
   decodeMtgPricesPack,
   decodeMtgPrintingsPack,
   MTG_PRICES_PATH,
   MTG_PRINTINGS_PATH,
-  type CardCondition,
   type CardFinish,
-  type PriceSource,
 } from "../../../convex/lib/cardPricing"
 import { systemDefinition } from "../../../convex/lib/systems"
 import { collectorHintFromCardBottom, type CollectorHint } from "../decks/cardScan"
@@ -22,28 +28,21 @@ const PREVIEW_DATASET_ORIGIN =
   "https://scryve-ygo-image-mirror-multigame-preview.mchisolm0.workers.dev"
 
 const PRINTINGS_MAX_AGE_MS = 7 * 86_400_000
-const PRICES_MAX_AGE_MS = 12 * 3_600_000
 
 // why: bumping this downloads the pack again once on every install, past the CDN's day-long copy, for the artist column added in schema 6.
 const PRINTINGS_PACK_REVISION = "artist2"
 const PRINTINGS_PACK_PATH = `${MTG_PRINTINGS_PATH}?v=${PRINTINGS_PACK_REVISION}`
 const META_PRINTINGS_ETAG = `printings_${PRINTINGS_PACK_REVISION}_etag`
 const META_PRINTINGS_CHECKED_AT = `printings_${PRINTINGS_PACK_REVISION}_checked_at`
-const META_PRICES_ETAG = "prices_etag"
-const META_PRICES_CHECKED_AT = "prices_checked_at"
+// why: bumping this ignores ETags saved before schema 7's stock columns and Mana Pool below-LP rows so upgraded installs re-parse the pack once.
+const PRICES_PACK_REVISION = "stock1"
+const META_PRICES_ETAG = `prices_${PRICES_PACK_REVISION}_etag`
+const META_PRICES_CHECKED_AT = `prices_${PRICES_PACK_REVISION}_checked_at`
 const META_SPLIT_CARD_IDS = "split_card_ids"
 const META_CK_OUT_OF_STOCK = "ck_out_of_stock"
 const META_PRICES_AS_OF = "prices_as_of"
 const META_CK_NAMES = "ck_names"
 const META_MANA_POOL_PRICED = "mana_pool_priced"
-
-export interface PrintingPriceSummary {
-  retailCents?: number
-  buylistCents?: number
-  ckRetailCents?: number
-  eurCents?: number
-  updatedAt?: string
-}
 
 export interface ResolvedScanPrinting {
   printing?: CatalogPrinting
@@ -60,16 +59,6 @@ export function pricingDatasetOrigins(): string[] {
 
 export function pricingDatasetOrigin(): string {
   return pricingDatasetOrigins()[0]
-}
-
-export function normalizePrintingName(name: string): string {
-  return name
-    .normalize("NFD")
-    .replace(/\p{M}/gu, "")
-    .toLowerCase()
-    .replace(/['’]/g, "")
-    .replace(/[^a-z0-9]+/g, " ")
-    .trim()
 }
 
 function isScryfallSystem(game: string): boolean {
@@ -91,11 +80,21 @@ async function fetchJsonFromOrigins(
   path: string,
   etag: string | undefined,
   fetcher: typeof fetch,
+  forceBust?: number,
 ): Promise<{ status: "not_modified" } | { status: "ok"; data: unknown; etag?: string }> {
   let lastStatus = 0
+  const forcedPath =
+    forceBust !== undefined ? `${path}${path.includes("?") ? "&" : "?"}t=${forceBust}` : path
   for (let index = 0; index < origins.length; index += 1) {
-    const url = `${origins[index]}${path}`
-    const response = await fetcher(url, etag ? { headers: { "If-None-Match": etag } } : undefined)
+    const url = `${origins[index]}${forcedPath}`
+    const init: RequestInit | undefined =
+      etag || forceBust !== undefined
+        ? {
+            ...(etag ? { headers: { "If-None-Match": etag } } : {}),
+            ...(forceBust !== undefined ? { cache: "reload" } : {}),
+          }
+        : undefined
+    const response = await fetcher(url, init)
     if (response.status === 304) return { status: "not_modified" }
     if (response.ok) {
       return {
@@ -115,10 +114,11 @@ async function fetchJsonFromOrigins(
 // why: memos key on `version`, bumped per committed replace, since a row count misses a price change that keeps the count.
 interface CatalogSnapshot {
   syncing: boolean
+  printingsSyncing: boolean
   version: number
 }
 
-const IDLE_SNAPSHOT: CatalogSnapshot = { syncing: false, version: 0 }
+const IDLE_SNAPSHOT: CatalogSnapshot = { syncing: false, printingsSyncing: false, version: 0 }
 const catalogSnapshots = new Map<string, CatalogSnapshot>()
 const catalogListeners = new Set<() => void>()
 
@@ -174,30 +174,50 @@ export function catalogVersion(game: string): number {
 
 export async function syncCatalogPrintingsAndPrices(
   game: string,
-  options: { fetcher?: typeof fetch; force?: boolean; now?: number } = {},
+  options: {
+    fetcher?: typeof fetch
+    force?: boolean
+    now?: number
+    pricesOnly?: boolean
+    pricesMaxAgeMs?: number
+  } = {},
 ): Promise<{ printingsUpdated: boolean; pricesUpdated: boolean }> {
   if (!isScryfallSystem(game)) return { printingsUpdated: false, pricesUpdated: false }
   const fetcher = options.fetcher ?? fetch
   const now = options.now ?? Date.now()
+  const pricesMaxAgeMs = options.pricesMaxAgeMs ?? PRICES_MAX_AGE_MS
 
   const printingsStale =
-    options.force ||
-    checkIsStale(metaKey(game, META_PRINTINGS_CHECKED_AT), PRINTINGS_MAX_AGE_MS, now)
+    !options.pricesOnly &&
+    (options.force ||
+      checkIsStale(metaKey(game, META_PRINTINGS_CHECKED_AT), PRINTINGS_MAX_AGE_MS, now))
   const pricesStale =
-    options.force || checkIsStale(metaKey(game, META_PRICES_CHECKED_AT), PRICES_MAX_AGE_MS, now)
+    options.force || checkIsStale(metaKey(game, META_PRICES_CHECKED_AT), pricesMaxAgeMs, now)
   if (!printingsStale && !pricesStale) return { printingsUpdated: false, pricesUpdated: false }
 
-  updateCatalogSnapshot(game, { syncing: true })
+  updateCatalogSnapshot(game, { syncing: true, printingsSyncing: printingsStale })
   try {
-    return await fetchStaleCatalog(game, { printingsStale, pricesStale, fetcher, now })
+    return await fetchStaleCatalog(game, {
+      printingsStale,
+      pricesStale,
+      force: Boolean(options.force),
+      fetcher,
+      now,
+    })
   } finally {
-    updateCatalogSnapshot(game, { syncing: false })
+    updateCatalogSnapshot(game, { syncing: false, printingsSyncing: false })
   }
 }
 
 async function fetchStaleCatalog(
   game: string,
-  options: { printingsStale: boolean; pricesStale: boolean; fetcher: typeof fetch; now: number },
+  options: {
+    printingsStale: boolean
+    pricesStale: boolean
+    force: boolean
+    fetcher: typeof fetch
+    now: number
+  },
 ): Promise<{ printingsUpdated: boolean; pricesUpdated: boolean }> {
   const { fetcher, now } = options
   const origins = pricingDatasetOrigins()
@@ -205,47 +225,73 @@ async function fetchStaleCatalog(
   let pricesUpdated = false
 
   if (options.printingsStale) {
-    const prevEtag = catalogDb.hasPrintings(game)
-      ? catalogDb.getMeta(metaKey(game, META_PRINTINGS_ETAG))
-      : undefined
-    const response = await fetchJsonFromOrigins(origins, PRINTINGS_PACK_PATH, prevEtag, fetcher)
-    if (response.status === "ok") {
-      const pack = decodeMtgPrintingsPack(response.data)
-      const rows: CatalogPrinting[] = pack.printings.map((item) => ({
-        game,
-        printingId: item.printingId,
-        cardId: item.cardId,
-        name: item.name,
-        nameNormalized: normalizePrintingName(item.name),
-        setCode: item.setCode,
-        setName: item.setName,
-        collectorNumber: item.collectorNumber,
-        rarity: item.rarity,
-        finishes: item.finishes,
-        tcgplayerId: item.tcgplayerId,
-        imageUrl: item.imageUrl,
-        smallImageUrl: item.smallImageUrl,
-        artist: item.artist,
-      }))
-      if (rows.length === 0) throw new Error("Catalog printings pack is empty")
-      await catalogDb.replacePrintingsAsync(game, rows, pack.version)
-      catalogDb.setMeta(metaKey(game, META_SPLIT_CARD_IDS), JSON.stringify(pack.splitCardIds))
-      if (response.etag) catalogDb.setMeta(metaKey(game, META_PRINTINGS_ETAG), response.etag)
-      printingsUpdated = true
-      updateCatalogSnapshot(game, { version: catalogVersion(game) + 1 })
+    try {
+      const prevEtag =
+        !options.force && catalogDb.hasPrintings(game)
+          ? catalogDb.getMeta(metaKey(game, META_PRINTINGS_ETAG))
+          : undefined
+      const response = await fetchJsonFromOrigins(
+        origins,
+        PRINTINGS_PACK_PATH,
+        prevEtag,
+        fetcher,
+        options.force ? now : undefined,
+      )
+      if (response.status === "ok") {
+        const pack = decodeMtgPrintingsPack(response.data)
+        const version = pack.version
+        const splitCardIds = pack.splitCardIds
+        const rows: CatalogPrinting[] = pack.printings.map((item) => ({
+          game,
+          printingId: item.printingId,
+          cardId: item.cardId,
+          name: item.name,
+          nameNormalized: normalizePrintingName(item.name),
+          setCode: item.setCode,
+          setName: item.setName,
+          collectorNumber: item.collectorNumber,
+          rarity: item.rarity,
+          finishes: item.finishes,
+          tcgplayerId: item.tcgplayerId,
+          imageUrl: item.imageUrl,
+          smallImageUrl: item.smallImageUrl,
+          artist: item.artist,
+        }))
+        pack.printings.length = 0
+        if (rows.length === 0) throw new Error("Catalog printings pack is empty")
+        await catalogDb.replacePrintingsAsync(game, rows, version)
+        rows.length = 0
+        catalogDb.setMeta(metaKey(game, META_SPLIT_CARD_IDS), JSON.stringify(splitCardIds))
+        if (response.etag) catalogDb.setMeta(metaKey(game, META_PRINTINGS_ETAG), response.etag)
+        printingsUpdated = true
+        updateCatalogSnapshot(game, { version: catalogVersion(game) + 1 })
+      }
+      catalogDb.setMeta(metaKey(game, META_PRINTINGS_CHECKED_AT), String(now))
+    } finally {
+      updateCatalogSnapshot(game, { printingsSyncing: false })
     }
-    catalogDb.setMeta(metaKey(game, META_PRINTINGS_CHECKED_AT), String(now))
   }
 
   if (options.pricesStale) {
-    const prevEtag = catalogDb.hasPrices(game)
-      ? catalogDb.getMeta(metaKey(game, META_PRICES_ETAG))
-      : undefined
-    const response = await fetchJsonFromOrigins(origins, MTG_PRICES_PATH, prevEtag, fetcher)
+    const prevEtag =
+      !options.force && catalogDb.hasPrices(game)
+        ? catalogDb.getMeta(metaKey(game, META_PRICES_ETAG))
+        : undefined
+    const response = await fetchJsonFromOrigins(
+      origins,
+      MTG_PRICES_PATH,
+      prevEtag,
+      fetcher,
+      options.force ? now : undefined,
+    )
     if (response.status === "ok") {
       const pack = decodeMtgPricesPack(response.data)
-      const updatedAt = new Date(pack.asOf).toISOString()
+      const asOf = pack.asOf
+      const ckOutOfStock = pack.ckOutOfStock
+      const ckNames = pack.ckNames
+      const updatedAt = new Date(asOf).toISOString()
       const rows: CatalogPrice[] = []
+      let hasManaPool = false
       for (const entry of pack.prices) {
         if (entry.usdCents !== undefined) {
           rows.push({
@@ -289,6 +335,7 @@ async function fetchStaleCatalog(
             currency: "USD",
             retailCents: entry.ckRetailCents,
             buylistCents: entry.ckBuylistCents,
+            ...(entry.ckQty !== undefined ? { stockQty: entry.ckQty } : {}),
             updatedAt,
           })
         }
@@ -301,6 +348,7 @@ async function fetchStaleCatalog(
             currency: "USD",
             retailCents: entry.ckFoilCents,
             buylistCents: entry.ckFoilBuylistCents,
+            ...(entry.ckFoilQty !== undefined ? { stockQty: entry.ckFoilQty } : {}),
             updatedAt,
           })
         }
@@ -326,12 +374,15 @@ async function fetchStaleCatalog(
             updatedAt,
           })
         }
+        let hasManaPoolLpPlus = false
         for (const [finish, retailCents] of [
           ["nonfoil", entry.mpCents],
           ["foil", entry.mpFoilCents],
           ["etched", entry.mpEtchedCents],
         ] as const) {
           if (retailCents === undefined) continue
+          hasManaPoolLpPlus = true
+          hasManaPool = true
           rows.push({
             game,
             printingId: entry.printingId,
@@ -339,19 +390,32 @@ async function fetchStaleCatalog(
             source: "manapool",
             currency: "USD",
             retailCents,
+            ...(entry.mpQty !== undefined ? { stockQty: entry.mpQty } : {}),
+            updatedAt,
+          })
+        }
+        if (!hasManaPoolLpPlus && entry.mpBelowLpCents !== undefined) {
+          hasManaPool = true
+          rows.push({
+            game,
+            printingId: entry.printingId,
+            finish: "nonfoil",
+            source: "manapool_below_lp",
+            currency: "USD",
+            retailCents: entry.mpBelowLpCents,
+            ...(entry.mpQty !== undefined ? { stockQty: entry.mpQty } : {}),
             updatedAt,
           })
         }
       }
+      pack.prices.length = 0
       if (rows.length === 0) throw new Error("Catalog prices pack is empty")
       await catalogDb.replacePricesAsync(game, rows)
-      catalogDb.setMeta(metaKey(game, META_CK_OUT_OF_STOCK), JSON.stringify(pack.ckOutOfStock))
-      catalogDb.setMeta(metaKey(game, META_CK_NAMES), JSON.stringify(pack.ckNames))
-      catalogDb.setMeta(
-        metaKey(game, META_MANA_POOL_PRICED),
-        rows.some((row) => row.source === "manapool") ? "1" : "0",
-      )
-      catalogDb.setMeta(metaKey(game, META_PRICES_AS_OF), String(pack.asOf))
+      rows.length = 0
+      catalogDb.setMeta(metaKey(game, META_CK_OUT_OF_STOCK), JSON.stringify(ckOutOfStock))
+      catalogDb.setMeta(metaKey(game, META_CK_NAMES), JSON.stringify(ckNames))
+      catalogDb.setMeta(metaKey(game, META_MANA_POOL_PRICED), hasManaPool ? "1" : "0")
+      catalogDb.setMeta(metaKey(game, META_PRICES_AS_OF), String(asOf))
       if (response.etag) catalogDb.setMeta(metaKey(game, META_PRICES_ETAG), response.etag)
       pricesUpdated = true
       updateCatalogSnapshot(game, { version: catalogVersion(game) + 1 })
@@ -362,118 +426,8 @@ async function fetchStaleCatalog(
   return { printingsUpdated, pricesUpdated }
 }
 
-function normalizeFinish(finish: string): "nonfoil" | "foil" | "etched" {
-  if (finish === "foil") return "foil"
-  if (finish === "etched") return "etched"
-  return "nonfoil"
-}
-
-function pickPriceCents(
-  rows: readonly CatalogPrice[],
-  source: PriceSource,
-  finish: "nonfoil" | "foil" | "etched",
-  field: "retailCents" | "buylistCents",
-): number | undefined {
-  const sourceKey = source === "cardkingdom_buylist" ? "cardkingdom" : source
-  return rows.find(
-    (row) => row.source === sourceKey && row.finish === finish && row[field] !== undefined,
-  )?.[field]
-}
-
-export function summarizePrintingPrices(
-  rows: readonly CatalogPrice[],
-  finish = "nonfoil",
-  condition = "NM",
-): PrintingPriceSummary {
-  if (rows.length === 0) return {}
-  const normalizedFinish = normalizeFinish(finish)
-  const multiplier = CONDITION_MULTIPLIERS[condition as CardCondition] ?? 1
-  const scale = (cents: number | undefined) =>
-    cents !== undefined ? Math.round(cents * multiplier) : undefined
-
-  const tcg = pickPriceCents(rows, "tcgplayer", normalizedFinish, "retailCents")
-  const ckRetail = pickPriceCents(rows, "cardkingdom", normalizedFinish, "retailCents")
-  const ckBuylist = pickPriceCents(rows, "cardkingdom_buylist", normalizedFinish, "buylistCents")
-  const eur = pickPriceCents(rows, "cardmarket", normalizedFinish, "retailCents")
-  return {
-    retailCents: scale(tcg ?? ckRetail),
-    buylistCents: scale(ckBuylist),
-    ckRetailCents: scale(ckRetail),
-    eurCents: scale(eur),
-    updatedAt: rows[0]?.updatedAt,
-  }
-}
-
-export function lookupPrintingPrice(
-  game: string,
-  printingId: string,
-  finish = "nonfoil",
-  condition = "NM",
-): PrintingPriceSummary {
-  const rows = catalogDb.getPricesForPrinting(game, printingId)
-  return summarizePrintingPrices(rows, finish, condition)
-}
-
 function supportsFinish(printing: CatalogPrinting, finish: CardFinish): boolean {
   return printing.finishes.length === 0 || printing.finishes.includes(finish)
-}
-
-function resolvePrintingFinish(
-  printing: CatalogPrinting | undefined,
-  requested: CardFinish,
-): CardFinish {
-  if (!printing || supportsFinish(printing, requested)) return requested
-  if (printing.finishes.includes("nonfoil")) return "nonfoil"
-  const first = printing.finishes[0]
-  return first === "foil" || first === "etched" ? first : "nonfoil"
-}
-
-export interface ValuedCollectionEntry<
-  T extends { printingId: string; finish: string; condition: string; quantity: number },
-> {
-  entry: T
-  retailCents: number
-  buylistCents: number
-}
-
-export function valueCollectionEntries<
-  T extends { printingId: string; finish: string; condition: string; quantity: number },
->(
-  game: string,
-  entries: readonly T[],
-): {
-  items: ValuedCollectionEntry<T>[]
-  totals: { cards: number; retailCents: number; buylistCents: number }
-} {
-  if (entries.length === 0) {
-    return { items: [], totals: { cards: 0, retailCents: 0, buylistCents: 0 } }
-  }
-  const pricesByPrinting = catalogDb.getPricesBatch(
-    game,
-    entries.map((entry) => entry.printingId),
-  )
-  const summaryCache = new Map<string, PrintingPriceSummary>()
-  const items: ValuedCollectionEntry<T>[] = new Array(entries.length)
-  let cards = 0
-  let retailCents = 0
-  let buylistCents = 0
-  for (let i = 0; i < entries.length; i += 1) {
-    const entry = entries[i]
-    const cacheKey = `${entry.printingId}\u0000${entry.finish}\u0000${entry.condition}`
-    let summary = summaryCache.get(cacheKey)
-    if (!summary) {
-      const rows = pricesByPrinting.get(entry.printingId)
-      summary = rows ? summarizePrintingPrices(rows, entry.finish, entry.condition) : {}
-      summaryCache.set(cacheKey, summary)
-    }
-    const unitRetail = summary.retailCents ?? 0
-    const unitBuylist = summary.buylistCents ?? 0
-    items[i] = { entry, retailCents: unitRetail, buylistCents: unitBuylist }
-    cards += entry.quantity
-    retailCents += unitRetail * entry.quantity
-    buylistCents += unitBuylist * entry.quantity
-  }
-  return { items, totals: { cards, retailCents, buylistCents } }
 }
 
 function isSingleEditAway(a: string, b: string): boolean {
@@ -595,7 +549,9 @@ export function resolveScannedPrinting(
   const candidates = lockedSet
     ? allCandidates.filter((candidate) => candidate.setCode === lockedSet)
     : allCandidates
-  const requestedFinish = normalizeFinish(options.finish ?? (hint.isFoilStar ? "foil" : "nonfoil"))
+  const requestedFinish = normalizeCardFinish(
+    options.finish ?? (hint.isFoilStar ? "foil" : "nonfoil"),
+  )
   const matchedCandidateSet =
     !lockedSet && !hint.setCode && hint.candidateSetCodes?.length
       ? hint.candidateSetCodes.find((code) =>
@@ -638,31 +594,75 @@ export function resolveScannedPrinting(
 
   const printing = pickFrom([...candidates].sort((a, b) => tieOrder(a) - tieOrder(b)))
 
-  const finish = resolvePrintingFinish(printing, requestedFinish)
+  const finish = preferredFinish(printing, requestedFinish)
   const price = printing
     ? lookupPrintingPrice(game, printing.printingId, finish, options.condition ?? "NM")
     : {}
   return { printing, alternates: allCandidates, finish, price }
 }
 
-const inFlightSyncs = new Map<
+const inFlightGeneralSyncs = new Map<
   string,
   Promise<{ printingsUpdated: boolean; pricesUpdated: boolean }>
 >()
+const inFlightCheckoutPriceSyncs = new Map<
+  string,
+  Promise<{ printingsUpdated: boolean; pricesUpdated: boolean }>
+>()
+const syncChains = new Map<string, Promise<unknown>>()
+
+function queueCatalogSync(
+  game: string,
+  run: () => Promise<{ printingsUpdated: boolean; pricesUpdated: boolean }>,
+) {
+  const previous = syncChains.get(game)
+  const task = (previous ? previous.catch(() => undefined).then(run) : run()).finally(() => {
+    if (syncChains.get(game) === task) syncChains.delete(game)
+  })
+  syncChains.set(game, task)
+  return task
+}
 
 export function ensureCatalogSynced(game: string) {
-  let pending = inFlightSyncs.get(game)
+  let pending = inFlightGeneralSyncs.get(game)
   if (!pending) {
-    pending = syncCatalogPrintingsAndPrices(game).finally(() => {
-      inFlightSyncs.delete(game)
+    pending = queueCatalogSync(game, () => syncCatalogPrintingsAndPrices(game)).finally(() => {
+      if (inFlightGeneralSyncs.get(game) === pending) inFlightGeneralSyncs.delete(game)
     })
-    inFlightSyncs.set(game, pending)
+    inFlightGeneralSyncs.set(game, pending)
   }
+  return pending
+}
+
+// why: Buy missing checks prices on a 2-hour cadence (or on demand) without forcing 3.4 MB refreshes during casual deck or collection browsing; both sync entry points serialize per game so neither overlaps or clears syncing early.
+export function ensureCheckoutPricesFresh(
+  game: string,
+  options: boolean | { force?: boolean; fetcher?: typeof fetch; now?: number } = false,
+) {
+  const resolved = typeof options === "boolean" ? { force: options } : options
+  const existingCheckout = inFlightCheckoutPriceSyncs.get(game)
+  if (existingCheckout && !resolved.force) return existingCheckout
+
+  const pending = queueCatalogSync(game, () =>
+    syncCatalogPrintingsAndPrices(game, {
+      pricesOnly: true,
+      pricesMaxAgeMs: CHECKOUT_PRICES_MAX_AGE_MS,
+      force: resolved.force,
+      fetcher: resolved.fetcher,
+      now: resolved.now,
+    }),
+  ).finally(() => {
+    if (inFlightCheckoutPriceSyncs.get(game) === pending) {
+      inFlightCheckoutPriceSyncs.delete(game)
+    }
+  })
+  inFlightCheckoutPriceSyncs.set(game, pending)
   return pending
 }
 
 export function useCatalogSync(game: string, enabled = true) {
   const supported = isScryfallSystem(game)
+  // why: passive callers (StoreCheckoutSheet) still observe refreshes; `enabled` only skips starting the general sync.
   const snapshot = useSyncExternalStore(
     subscribeCatalog,
     () => catalogSnapshot(game),
@@ -677,6 +677,7 @@ export function useCatalogSync(game: string, enabled = true) {
   return {
     supported,
     syncing: supported && snapshot.syncing,
+    printingsSyncing: supported && snapshot.printingsSyncing,
     version: snapshot.version,
   }
 }

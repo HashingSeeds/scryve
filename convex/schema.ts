@@ -151,6 +151,8 @@ export default defineSchema({
     // Reserved for a future event stream without enabling connected mutations in Phase 2.
     // Legacy event-count base. New life writes never patch this shared row.
     eventSequence: v.optional(v.number()),
+    // why: pre-play setup writes (like a cleared waiting turn 1) keep eventSequence monotonic without marking the game played.
+    preplayEventCount: v.optional(v.number()),
     designations: v.optional(v.record(v.string(), v.id("gamePlayers"))),
     turn: v.optional(turnValidator),
     turnGroups: v.optional(turnGroupsValidator),
@@ -599,6 +601,12 @@ export default defineSchema({
     .index("by_game_and_kind_and_fetched_at", ["game", "kind", "fetchedAt"])
     .index("by_game_and_format_and_fetched_at", ["game", "format", "fetchedAt"])
     .index("by_game_and_format_and_kind_and_fetched_at", ["game", "format", "kind", "fetchedAt"])
+    .index("by_game_and_format_and_published_at_and_fetched_at", [
+      "game",
+      "format",
+      "publishedAt",
+      "fetchedAt",
+    ])
     .searchIndex("search_name", { searchField: "name", filterFields: ["game", "kind"] })
     .searchIndex("search_name_by_format", {
       searchField: "name",
@@ -748,6 +756,7 @@ export default defineSchema({
       v.union(v.literal("eligible"), v.literal("ineligible"), v.literal("color-choice")),
     ),
     commanderLegality: v.optional(v.string()),
+    pauperCommanderLegality: v.optional(v.string()),
     colorIdentity: v.optional(v.string()),
     scryfallId: v.string(),
     oracleId: v.string(),
@@ -778,6 +787,8 @@ export default defineSchema({
   preconCatalogs: defineTable({
     fetchedAt: v.number(),
     refreshRequestedAt: v.optional(v.number()),
+    rowsSyncedAt: v.optional(v.number()),
+    identityCompleteAt: v.optional(v.number()),
     decks: v.array(
       v.object({
         fileName: v.string(),

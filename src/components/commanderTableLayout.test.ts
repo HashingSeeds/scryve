@@ -8,6 +8,7 @@ import {
   notchClearance,
   notchedTilePath,
   partnerHalves,
+  pointInTile,
   TABLE_GAP,
   TABLE_PAD,
   tileFace,
@@ -66,7 +67,7 @@ describe("commanderTableReader", () => {
       top: 60,
       width: 200,
       height: 240,
-      close: { x: TABLE_PAD, y: TABLE_PAD, width: 36, height: 36 },
+      close: { x: TABLE_PAD, y: TABLE_PAD, width: 36, height: 36, right: false, bottom: false },
     })
   })
 })
@@ -137,6 +138,34 @@ describe("tileFace", () => {
     expect(cramped.digits).toBeGreaterThan(Math.min(48 * 0.3, 44 * 0.42))
     expect(tileFace({ ...tile, width: 30, height: 30 }).mark).toBeLessThanOrEqual(30)
   })
+
+  it("reserves top and bottom room for stepper chevrons while keeping roomy and partner-split tiles readable", () => {
+    const plain = tileFace({ ...tile, width: 179, height: 86 })
+    const stepped = tileFace({ ...tile, width: 179, height: 86 }, true)
+    expect(plain.chevron).toBe(0)
+    expect(stepped.chevron).toBeGreaterThan(0)
+    expect(stepped.named).toBe(true)
+    expect(stepped.digits).toBeLessThan(plain.digits)
+    expect(
+      stepped.digits * 1.15 + 2 + 21 + 2 * (stepped.chevronHeight + stepped.chevronInset),
+    ).toBeLessThanOrEqual(86)
+
+    const partner = tileFace({ ...tile, width: 86, height: 86 }, true)
+    expect(partner.named).toBe(true)
+    expect(partner.chevron).toBeGreaterThan(0)
+
+    const cramped = tileFace({ ...tile, width: 60, height: 44 }, true)
+    expect(cramped.named).toBe(false)
+    expect(
+      cramped.digits * 1.15 + 2 * (cramped.chevronHeight + cramped.chevronInset),
+    ).toBeLessThanOrEqual(44)
+
+    const notched = tileFace(
+      { ...tile, width: 100, height: 80, notch: { right: true, bottom: false, x: 42, y: 42 } },
+      true,
+    )
+    expect(notched.chevron).toBeLessThanOrEqual((100 - 12 - 42) * 0.32)
+  })
 })
 
 describe("notchedTilePath", () => {
@@ -166,5 +195,28 @@ describe("notchedTilePath", () => {
     const path = notchedTilePath(200, 120, notch, 1)
     expect(path.startsWith("M16 1")).toBe(true)
     expect(path).toContain("V26A17 17 0 0 0 174 43")
+  })
+})
+
+describe("pointInTile", () => {
+  const bottomLeft = {
+    playerId: ids[2],
+    x: 8,
+    y: 93,
+    width: 149,
+    height: 79,
+    notch: { right: false, bottom: true, x: 42, y: 42 },
+  }
+
+  it("rejects points in the blank gap, entrance fillets, and outer rounded corners while accepting points inside the drawn tile", () => {
+    expect(pointInTile(bottomLeft, 39, 62)).toBe(false)
+    expect(pointInTile(bottomLeft, 43, 78)).toBe(false)
+    expect(pointInTile(bottomLeft, 1, 36)).toBe(false)
+    expect(pointInTile(bottomLeft, 148, 78)).toBe(false)
+    expect(pointInTile(bottomLeft, 148, 1)).toBe(false)
+    expect(pointInTile(bottomLeft, 1, 1)).toBe(false)
+    expect(pointInTile(bottomLeft, 40, 40)).toBe(true)
+    expect(pointInTile(bottomLeft, 24, 18)).toBe(true)
+    expect(pointInTile(bottomLeft, 35, 50)).toBe(false)
   })
 })

@@ -69,11 +69,11 @@ crons.interval(
   {},
 )
 
-crons.interval("refresh deck catalogs", { hours: 6 }, internal.deckCatalogs.refreshScheduled, {})
+crons.interval("refresh deck catalogs", { hours: 24 }, internal.deckCatalogs.refreshScheduled, {})
 
 for (const [game, { catalog }] of Object.entries(GAME_PROVIDERS)) {
   if (catalog.bulk)
-    crons.interval(`sync ${game} cards`, { hours: 12 }, internal.cardDatasetSync.syncScheduled, {
+    crons.interval(`sync ${game} cards`, { hours: 24 }, internal.cardDatasetSync.syncScheduled, {
       game,
     })
 }

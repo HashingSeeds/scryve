@@ -1,16 +1,24 @@
 import { useSyncExternalStore } from "react"
+import { AppState } from "react-native"
 
 import {
-  keepLocalRecords,
-  readSyncState,
-  unkeptCardCount,
-  writeSyncState,
+  addDeclinedSyncKeys,
+  enqueueSyncRecords,
+  localRecordMatches,
+  localRecordVersions,
+  syncKey,
+  unclaimedLocalRecords,
+  type SyncRecord,
 } from "./collectionOutbox"
+import { claimLegacyIntoLocal, adoptLocalCollection } from "./collectionStore"
 
 export interface CollectionClaim {
   scope: string
   cards: number
+  /** why: another tab can change or add signed-out cards between the offer and the decision; the decision follows these versions. */
+  records: SyncRecord[]
   onDecided: () => void
+  includeMigrated?: boolean
 }
 
 export type ClaimDecision = "add" | "keep" | "later"
@@ -40,21 +48,60 @@ export function useCollectionClaim(): CollectionClaim | undefined {
   )
 }
 
-export function offerCollectionClaim(scope: string, onDecided: () => void): () => void {
-  if (!readSyncState(scope)) {
-    if (deferred.has(scope)) return () => {}
-    const cards = unkeptCardCount()
-    if (cards > 0) {
-      const claim = { scope, cards, onDecided }
-      setPending(claim)
-      return () => {
-        if (pending === claim) setPending(undefined)
-      }
-    }
-    writeSyncState(scope, { cursor: 0, uploaded: false })
+export function watchForegroundForLegacyClaim(): () => void {
+  const subscription = AppState.addEventListener("change", (state) => {
+    if (state === "active") claimLegacyIntoLocal()
+  })
+  return () => subscription?.remove()
+}
+
+export function offerCollectionClaim(
+  scope: string,
+  onDecided: () => void,
+  options?: { includeMigrated?: boolean },
+): () => void {
+  claimLegacyIntoLocal()
+  if (deferred.has(scope)) {
+    // why: a deferred decision must not stall an already-synced account on a revisit, so its session still starts.
+    onDecided()
+    return () => {}
   }
-  onDecided()
-  return () => {}
+  const includeMigrated = Boolean(options?.includeMigrated)
+  const records = unclaimedLocalRecords(scope, { includeMigrated })
+  const cards = offeredCardCount(records)
+  if (cards === 0) {
+    onDecided()
+    return () => {}
+  }
+  // why: asked whenever undecided signed-out cards exist, even with sync state, since only this prompt moves them into the account.
+  const claim = { scope, cards, records, onDecided, includeMigrated }
+  setPending(claim)
+  // why: a reoffer replaces the pending claim object, so the cleanup must clear whatever this scope has pending, or sign-out would leave a stale prompt that can still adopt.
+  return () => {
+    if (pending?.scope === scope) setPending(undefined)
+  }
+}
+
+const offeredCardCount = (records: readonly SyncRecord[]) =>
+  records.reduce(
+    (sum, record) => sum + (record.type === "collectionEntry" ? record.quantity : 0),
+    0,
+  )
+
+function reoffer(claim: CollectionClaim): void {
+  if (deferred.has(claim.scope)) return
+  claimLegacyIntoLocal()
+  const records = unclaimedLocalRecords(claim.scope, { includeMigrated: claim.includeMigrated })
+  const cards = offeredCardCount(records)
+  if (cards === 0) return
+  // why: cards that arrived or changed after the offer need their own decision, so the prompt opens again for them.
+  setPending({
+    scope: claim.scope,
+    cards,
+    records,
+    onDecided: claim.onDecided,
+    includeMigrated: claim.includeMigrated,
+  })
 }
 
 export function decideCollectionClaim(claim: CollectionClaim, decision: ClaimDecision): void {
@@ -62,9 +109,29 @@ export function decideCollectionClaim(claim: CollectionClaim, decision: ClaimDec
   setPending(undefined)
   if (decision === "later") {
     deferred.add(claim.scope)
+    // why: deciding later must not stall an already-synced account, so its session still starts.
+    claim.onDecided()
     return
   }
-  if (decision === "keep") keepLocalRecords()
-  writeSyncState(claim.scope, { cursor: 0, uploaded: false })
+  // why: a stack another tab changed since the offer needs its own decision, so only offered-and-unchanged records follow the decision.
+  const versions = localRecordVersions()
+  const applicable = claim.records.filter((record) => localRecordMatches(record, versions))
+  if (decision === "keep") {
+    addDeclinedSyncKeys(claim.scope, applicable.map(syncKey))
+    claim.onDecided()
+    reoffer(claim)
+    return
+  }
+  // why: a failed adopt rolls its writes back; leaving the prompt up lets the player retry the Add instead of losing the decision.
+  try {
+    adoptLocalCollection(claim.scope, applicable, (written) => {
+      // why: an existing sync keeps its cursor and queues only adopted records; unsynced free and web accounts stay unarmed until Pro sync starts.
+      enqueueSyncRecords(claim.scope, written)
+    })
+  } catch (error) {
+    setPending(claim)
+    throw error
+  }
   claim.onDecided()
+  reoffer(claim)
 }

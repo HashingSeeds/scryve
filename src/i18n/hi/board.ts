@@ -367,6 +367,8 @@ export default {
     benchFocusHint: "उस पर डैमेज गिनने या उसे स्विच इन करने के लिए टैप करें, या एडिट करें।",
   },
   commander: {
+    targetPlayer: "किस खिलाड़ी को?",
+    damageCaption: "कमांडर डैमेज",
     unnamed: "कमांडर",
     unnamedPartner: "पार्टनर",
     totalFrom: "{{name}} से {{damage}} कमांडर डैमेज",
@@ -590,7 +592,7 @@ export default {
   gameSheet: {
     newGame: "नया गेम शुरू करें",
     join: "गेम में शामिल हों",
-    host: "कनेक्टेड गेम होस्ट करें",
+    host: "गेम होस्ट करें",
     nextGame: "अगले गेम से लागू होगा",
     notApplied: "बदलाव लागू नहीं हुआ। इसे “गेम” से दोबारा करके देखें।",
   },

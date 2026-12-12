@@ -1,5 +1,7 @@
 const { getSentryExpoConfig } = require("@sentry/react-native/metro")
 
+const { createMetroOpenMiddleware } = require("./scripts/metro-open-middleware.cjs")
+
 /** @type {import('expo/metro-config').MetroConfig} */
 const config = getSentryExpoConfig(__dirname)
 
@@ -29,6 +31,18 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
   return SENTRY_DUAL_BUILD.test(moduleName)
     ? resolve({ ...context, isESMImport: true }, moduleName, platform)
     : resolve(context, moduleName, platform)
+}
+
+const defaultScheme = process.env.APP_VARIANT === "preview" ? "scryve-preview" : "scryve-dev"
+const previousEnhanceMiddleware = config.server?.enhanceMiddleware
+config.server = {
+  ...config.server,
+  enhanceMiddleware: (middleware, metroServer) => {
+    const base = previousEnhanceMiddleware
+      ? previousEnhanceMiddleware(middleware, metroServer)
+      : middleware
+    return createMetroOpenMiddleware({ defaultScheme })(base)
+  },
 }
 
 module.exports = config

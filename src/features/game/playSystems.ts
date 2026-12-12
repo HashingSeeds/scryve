@@ -115,7 +115,14 @@ const LIFE_PRESETS: Record<
   PlaySystemId,
   { formats?: Record<string, readonly number[]>; rest: readonly number[] }
 > = {
-  mtg: { formats: { commander: [20, 30, 40, 50], brawl: [25, 30] }, rest: [20, 30] },
+  mtg: {
+    formats: {
+      commander: [20, 30, 40, 50],
+      paupercommander: [20, 30, 40],
+      brawl: [25, 30],
+    },
+    rest: [20, 30],
+  },
   ygo: { rest: [4000, 8000] },
   fab: { rest: [20, 40] },
   pokemon: { rest: [] },
@@ -165,8 +172,19 @@ export function modeProductName({ id, product }: { id: string; product: string }
     : product
 }
 
+export function cardRarityLabel(rarity: string): string {
+  const normalized = rarity.toLowerCase()
+  return hasOwnKey(systems.cardRarity, normalized)
+    ? translate(`systems:cardRarity.${normalized}`)
+    : rarity.charAt(0).toUpperCase() + rarity.slice(1)
+}
+
 export function cardFilterOptionLabel(game: string, filterId: string, option: string): string {
   if (filterId === "format") return formatName(game, option)
+  if (filterId === "rarity")
+    return hasOwnKey(systems.cardRarity, option)
+      ? translate(`systems:cardRarity.${option}`)
+      : option
   return hasOwnKey(systems.cardType, option) ? translate(`systems:cardType.${option}`) : option
 }
 

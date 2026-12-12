@@ -87,9 +87,10 @@ export function formatNumber(value: number, options: Intl.NumberFormatOptions = 
   )
 }
 
-export function formatSigned(value: number) {
-  if (value > 0) return formatNumber(-value).replace(MINUS, "+")
-  return formatNumber(value)
+export function formatSigned(value: number, options: Intl.NumberFormatOptions = {}) {
+  const normalized = withoutNegativeZero(value)
+  if (normalized > 0) return formatNumber(-normalized, options).replace(MINUS, "+")
+  return formatNumber(normalized, options)
 }
 
 export function formatPercent(ratio: number) {
@@ -106,6 +107,12 @@ export function formatCurrency(cents: number, currency: "USD" | "EUR" = "USD") {
       ),
     ),
   )
+}
+
+export function formatSignedCurrency(cents: number, currency: "USD" | "EUR" = "USD") {
+  const normalized = withoutNegativeZero(cents)
+  if (normalized > 0) return formatCurrency(-normalized, currency).replace(MINUS, "+")
+  return formatCurrency(normalized, currency)
 }
 
 /** why: a price step such as $5 reads cleaner without cents; a typed $2.50 keeps them. */

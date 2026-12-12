@@ -7,6 +7,7 @@ import { Sheet } from "./Sheet.android"
 import { Text } from "./Text"
 
 const mockPresented = jest.fn()
+const mockModalProps = jest.fn()
 const mockExpand = jest.fn(() => Promise.resolve())
 
 jest.mock("@expo/ui/jetpack-compose", () => {
@@ -20,9 +21,10 @@ jest.mock("@expo/ui/jetpack-compose", () => {
     RNHostView: Pass,
     // why: the native sheet presents on mount and stays hidden after hide(), so only a remount shows it again.
     ModalBottomSheet: forwardRef(function ModalBottomSheet(
-      { children }: { children?: React.ReactNode },
+      { children, ...props }: { children?: React.ReactNode; skipPartiallyExpanded?: boolean },
       ref,
     ) {
+      mockModalProps(props)
       useImperativeHandle(ref, () => ({ hide: () => Promise.resolve(), expand: mockExpand }))
       useEffect(() => mockPresented(), [])
       return <View>{children}</View>
@@ -63,6 +65,32 @@ it("presents a new native sheet when onDismissed reopens it", async () => {
 
   expect(view.getByText("Systems")).toBeTruthy()
   expect(mockPresented).toHaveBeenCalledTimes(2)
+})
+
+it("skips the partial stop for a sheet the parent does not collapse", () => {
+  render(
+    <ThemeProvider initialContext="dark">
+      <Sheet visible onClose={jest.fn()}>
+        <Text text="Card" />
+      </Sheet>
+    </ThemeProvider>,
+  )
+  expect(mockModalProps).toHaveBeenLastCalledWith(
+    expect.objectContaining({ skipPartiallyExpanded: true }),
+  )
+})
+
+it("keeps the partial stop for a sheet whose parent toggles expanded", () => {
+  render(
+    <ThemeProvider initialContext="dark">
+      <Sheet visible onClose={jest.fn()} onExpandedChange={jest.fn()}>
+        <Text text="Summary" />
+      </Sheet>
+    </ThemeProvider>,
+  )
+  expect(mockModalProps).toHaveBeenLastCalledWith(
+    expect.objectContaining({ skipPartiallyExpanded: false }),
+  )
 })
 
 it("expands an open sheet when asked after it opened", () => {

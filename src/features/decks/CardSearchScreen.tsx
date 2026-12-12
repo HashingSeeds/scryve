@@ -23,11 +23,11 @@ import { KeyboardAwareScrollView } from "react-native-keyboard-controller"
 import { useMMKVBoolean } from "react-native-mmkv"
 
 import { Button } from "@/components/Button"
-import type { FocusedCardDetails } from "@/components/CardFocusDialog"
+import type { BuyPrinting, FocusedCardDetails } from "@/components/CardFocusDialog"
 import { CardFocusDialog, cardColorIdentityLabel, colorLabel } from "@/components/CardFocusDialog"
 import { CardImage } from "@/components/CardImage"
 import { DialogCard, $dialogActions, $dialogButton } from "@/components/DialogCard"
-import { FilterPill, FilterGroup } from "@/components/FilterPill"
+import { FilterButton, FilterPill, FilterGroup } from "@/components/FilterPill"
 import { Header, HeaderBack, HeaderIcon } from "@/components/Header"
 import { PressableIcon } from "@/components/Icon"
 import { SectionHeader } from "@/components/NumberLane"
@@ -43,8 +43,15 @@ import { useSheetPresence } from "@/components/useSheetPresence"
 import {
   normalizePrintingName,
   type ValuedCollectionEntry,
-} from "@/features/collection/catalogSync"
-import { deckPlace, listCollectionEntries } from "@/features/collection/collectionStore"
+} from "@/features/collection/cardPricing"
+import { resolveCardRowMeta, type CardMetaTarget } from "@/features/collection/cardRowMeta"
+import { useCatalogSync } from "@/features/collection/catalogSync"
+import {
+  currentCollectionScope,
+  deckPlace,
+  listCollectionEntries,
+  useCollectionRevision,
+} from "@/features/collection/collectionStore"
 import {
   addScannedCopy,
   changeScannedCopy,
@@ -85,6 +92,7 @@ import {
   pickedCount,
   type CardFilterState,
 } from "./cardFilters"
+import { CardMetaStrip, withCardMetaLabel } from "./CardMetaStrip"
 import { searchCardNames } from "./cardNameMatch"
 import {
   formatCardQuery,
@@ -111,6 +119,7 @@ import {
   toggleColor,
   type ColorMatch,
 } from "./colorMatch"
+import { isBackground, isEligibleCommander, choosesBackground } from "./commanderSelection"
 import {
   cardDetailsKey,
   cardSection,
@@ -125,6 +134,7 @@ import type { GuestDeckPayload } from "./guestDeck"
 import {
   localMagicSearch,
   NAME_MATCHES,
+  oracleExcerpt,
   readsOnDevice,
   SCRYFALL_SYNTAX,
   type MagicCards,
@@ -132,6 +142,7 @@ import {
 import { useCardDetails } from "./useCardDetails"
 import { useCardNameIndex } from "./useCardNameIndex"
 import { useCardSearchAnalytics } from "./useCardSearchAnalytics"
+import { cardHasUncommonPrinting } from "./useDeckEditor"
 import { useMagicCards } from "./useMagicCards"
 import { api } from "../../../convex/_generated/api"
 import { cardTypeSection, type SectionCard } from "../../../convex/lib/games/deckSections"
@@ -152,8 +163,18 @@ type ListEntry = GuestDeckPayload["cards"][number]
 type DeckScan = { copyId: string; slot: DeckScanSlot; card: SearchCard; entry?: ListEntry }
 
 export type CardSearchCollection = {
-  actions: (openFilters: (() => void) | undefined) => ReactNode
-  sort: ReactNode
+  actions: ReactNode
+  /** why: System and Sort live in the filter dialog with the filter rules, per the page design. */
+  filterExtras?: ReactNode
+  /** why: non-default collection filter choices (such as Sort) count on the Filters chip and clear with Clear all. */
+  extraFilterCount?: number
+  onClearFilters?: () => void
+  /** why: bumping this clears active search state (e.g. entering Places) without unmounting the tabs. */
+  searchReset?: number
+  /** why: the Catalog and Places landing tabs render above the search row. */
+  tabs?: ReactNode
+  /** why: the To buy tab keeps its list visible while a search is active. */
+  summaryWhileSearching?: boolean
   summary: ReactNode
   entries: readonly OwnedCard[]
   entriesOnSearch?: boolean
@@ -162,6 +183,9 @@ export type CardSearchCollection = {
   renderEntry: (owned: OwnedCard) => ReactElement
   catalogDetail: (card: SearchCard) => string | undefined
   catalogAction: (card: SearchCard) => ReactNode
+  /** why: the collection's To buy tab adds the printing the player is looking at, with its price. */
+  onBuy?: (card: DeckCard, printing: BuyPrinting) => void
+  toBuyCount?: (card: DeckCard, printing: BuyPrinting) => number
   /** why: the collection's value sort, which catalog results follow when Scryfall can order them. */
   priceOrder?: PriceOrder
 }
@@ -175,7 +199,7 @@ const COLORS_BEFORE = "cost"
 /** why: Text's 24pt line puts the extra room above typed text on iOS, so the bar's parts keep Rubik's own 16pt line, as its placeholder does. */
 const QUERY_LINE_HEIGHT = 19
 /** why: a result row's usual height, which the list uses to place rows before it measures them. */
-const RESULT_HEIGHT = 77
+const RESULT_HEIGHT = 84
 /** why: a grid tile's height on a phone, which the list uses the same way. */
 const TILE_HEIGHT = 240
 /** why: a filter's search field has its row of matches under it, which the keyboard must leave in view. */
@@ -187,6 +211,7 @@ const NATIVE_RESULTS_PROPS = Platform.select({
   native: { keyboardShouldPersistTaps: "handled", keyboardDismissMode: "on-drag" } as const,
 })
 const NO_CARD_FILTERS: readonly CardFilterDefinition[] = []
+const COMMANDER_REFRESH_BATCH_SIZE = 75
 
 /** why: a `cards` filter lists what the card file holds, and its fallback until the file loads. */
 function filterOptions(
@@ -195,7 +220,10 @@ function filterOptions(
   id: string,
   formats: readonly string[] = [],
 ): readonly string[] {
-  if (magicCards) return cardOptions(SCRYFALL_SOURCE, magicCards.cards, id, formats)
+  if (magicCards) {
+    const known = formats.filter((format) => magicCards.knownFormats.has(format))
+    return cardOptions(SCRYFALL_SOURCE, magicCards.cards, id, known)
+  }
   const filter = filters.find((candidate) => candidate.id === id)
   return (filter && "fallback" in filter && filter.fallback) || NO_OPTIONS
 }
@@ -205,6 +233,7 @@ const NO_COLORS: readonly string[] = []
 export function scryfallQuery({
   text,
   commander,
+  commanderFormat = "commander",
   colors,
   colorMatch,
   filters,
@@ -212,17 +241,21 @@ export function scryfallQuery({
 }: {
   text: string
   commander: boolean
+  commanderFormat?: string
   colors: readonly string[]
   colorMatch: ColorMatch
   filters: CardFilterState
   priceOrder?: PriceOrder
 }) {
   const identity = identityTerm(colors, colorMatch)
+  const pauperCommander = commander && commanderFormat === "paupercommander"
   const terms = [
     ...new Set([
-      commander ? "is:commander" : "",
-      commander ? "f:commander" : "",
-      commander && identity && !colors.includes("C")
+      pauperCommander ? "is:paupercommander" : commander ? "is:commander" : "",
+      // why: PDH commanders are uncommon, so the rarity default holds unless the player picked one.
+      pauperCommander && !filters.rarity?.length ? "r:uncommon" : "",
+      commander && !pauperCommander ? "f:commander" : "",
+      commander && !pauperCommander && identity && !colors.includes("C")
         ? `(${identity} or o:"choose a color")`
         : identity,
       ...filterTerms(SCRYFALL_SOURCE, MAGIC_CARD_FILTERS, filters),
@@ -257,7 +290,6 @@ type CardSearchProps = {
   deckCards?: DeckCard[]
   presentation?: "modal" | "screen"
   onGameChange?: (game: SystemId) => void
-  onOpenRules?: (options?: { query?: string; rule?: string }) => void
   back?: BackAction
   collection?: CardSearchCollection
   deckKey?: string
@@ -284,7 +316,6 @@ export function CardSearch({
   deckCards,
   presentation = "modal",
   onGameChange,
-  onOpenRules,
   back,
   collection,
   deckKey,
@@ -310,10 +341,10 @@ export function CardSearch({
     )
   const source = cardSource(systemDefinition(game)?.integration.capabilities.cardCatalog.provider)
   const filtersCards = source !== undefined
+  const showsColors = source === SCRYFALL_SOURCE
   const imageCredit = systemDefinition(game)?.integration.rights.imageCredit
   const [candidate, setCandidate] = useState<DeckCard>()
   const candidateSheet = useSheetPresence(candidate)
-  const pendingRuleRef = useRef<string | undefined>(undefined)
   const tilePickRef = useRef<{ card: SearchCard; index: number }>(undefined)
   const [showsImages, setShowsImages] = useMMKVBoolean("cardSearch.grid", storage)
   const shownCandidate = candidateSheet.shown
@@ -337,6 +368,12 @@ export function CardSearch({
   const [scanDeck, setScanDeck] = useState<{ place: string; extra: string | undefined }>()
   const deckScans = useRef(new Map<number, DeckScan>())
   const magicCards = useMagicCards(game)
+  const showCardMeta = prereleaseBuild() && !collection
+  const collectionRevision = useCollectionRevision(showCardMeta)
+  const catalogSync = useCatalogSync(
+    game,
+    showCardMeta || (choosingCommander && format === "paupercommander"),
+  )
   const [results, setResults] = useState<SearchCard[]>()
   const [nameResults, setNameResults] = useState<SearchCard[]>()
   const [textExcerpts, setTextExcerpts] = useState<ReadonlyMap<string, string>>()
@@ -370,10 +407,11 @@ export function CardSearch({
     return { colors: colors.length ? colors : ["C"], colorMatch: "within" }
   })
   const cardFilters = (filtersCards && systemDefinition(game)?.cardFilters) || NO_CARD_FILTERS
-  // why: a deck's search starts on cards its format allows; looking up rules searches every card.
+  // why: a deck's search starts on cards its format allows; looking up rules searches every card, and Scryfall's `f:paupercommander` matches commons for the 99 rather than uncommon commanders.
   const [startingPicked] = useState<CardFilterState>(() => ({
     format:
       !lookup &&
+      !(choosingCommander && format === "paupercommander") &&
       cardFilters.some(
         (filter) =>
           filter.id === "format" &&
@@ -384,15 +422,25 @@ export function CardSearch({
         : [],
   }))
   const [colorMatchPick, setColorMatchPick] = useState(startingFilters.colorMatch)
-  const [query, setQuery] = useState(() =>
+  const [startingQuery] = useState(() =>
     source
+      ? formatCardQuery(
+          source,
+          { rest: "", filters: startingPicked, colors: startingFilters.colors },
+          startingFilters.colorMatch,
+          cardFilters,
+        )
+      : "",
+  )
+  const [query, setQuery] = useState(() =>
+    source && initialQuery
       ? formatCardQuery(
           source,
           { rest: initialQuery, filters: startingPicked, colors: startingFilters.colors },
           startingFilters.colorMatch,
           cardFilters,
         )
-      : initialQuery,
+      : startingQuery || initialQuery,
   )
   const parsed = useMemo<CardQuery>(
     () =>
@@ -435,6 +483,26 @@ export function CardSearch({
   const stable = useStableCallbacks()
   // why: iOS keeps a multiline field's height when its text changes from outside, so the bar is rebuilt after the sheet edits it or it is cleared.
   const [bar, setBar] = useState({ build: 0, focused: !choosingCommander && !back })
+  const [lastReset, setLastReset] = useState(collection?.searchReset)
+  if (collection?.searchReset !== lastReset) {
+    setLastReset(collection?.searchReset)
+    if (query !== startingQuery) {
+      setQuery(startingQuery)
+      if (Platform.OS !== "web") setBar(({ build }) => ({ build: build + 1, focused: false }))
+    }
+    setColorMatchPick(startingFilters.colorMatch)
+    setResults(undefined)
+    setNameResults(undefined)
+    setTextExcerpts(undefined)
+    setResultsQuery(undefined)
+    setOfflineResults(undefined)
+    setBusy(false)
+    setMessage(undefined)
+    setSearchError(undefined)
+    setFiltersOpen(false)
+    setCandidate(undefined)
+    setCandidateError(undefined)
+  }
   function closeFilters() {
     setFiltersOpen(false)
     setBar(({ build }) => ({ build: build + 1, focused: false }))
@@ -465,7 +533,7 @@ export function CardSearch({
       ? undefined
       : theme.colors.searchSections[index % theme.colors.searchSections.length]
   }
-  const colorSection = (
+  const colorSection = showsColors ? (
     <View key="colors" style={$filterSection}>
       <FilterGroup
         heading={translate("decks:cardSearch.colorIdentity")}
@@ -493,7 +561,9 @@ export function CardSearch({
         }}
       />
     </View>
-  )
+  ) : null
+  const activeFilterCount =
+    (filtersCards ? pickedFilters + colorFilters.length : 0) + (collection?.extraFilterCount ?? 0)
   const filterSectionGroups = filterGroups(cardFilters)
   const searchRequested =
     !finishing &&
@@ -503,22 +573,61 @@ export function CardSearch({
   const [rulesError, setRulesError] = useState<string>()
   const [rulesRetryAfterMs, setRulesRetryAfterMs] = useState<number>()
 
-  function eligible(details?: FocusedCardDetails) {
-    return (
-      (details?.commanderEligibility === "eligible" ||
-        details?.commanderEligibility === "color-choice") &&
-      details.commanderLegality === "legal"
+  const pauperCommander = format === "paupercommander"
+  // why: Choose a Background commanders unlock Background pairing in both Commander and Pauper Commander (uncommon only in PDH).
+  const backgroundPairing = (commanderCards ?? []).some(
+    (card) =>
+      cardSection(card) === "commander" &&
+      choosesBackground(cachedRules[cardDetailsKey(card, game)]),
+  )
+
+  function hasUncommonCandidatePrinting(
+    card?: {
+      name: string
+      oracleId?: string
+      cardId?: string
+    },
+    details?: FocusedCardDetails,
+  ) {
+    return Boolean(
+      pauperCommander && card && cardHasUncommonPrinting(game, card, details, magicCards),
     )
   }
 
+  function eligible(
+    details?: FocusedCardDetails,
+    card?: { name: string; oracleId?: string; cardId?: string },
+  ) {
+    return isEligibleCommander(details, format, {
+      allowBackground: backgroundPairing,
+      hasUncommonPrinting: hasUncommonCandidatePrinting(card, details),
+    })
+  }
+
   /** why: cached and fetched details lack mana value, toughness and legality, so the card file answers for them when it has the card. */
-  function matchesFilters(name: string, details?: FocusedCardDetails) {
+  function matchesFilters(
+    name: string,
+    details?: FocusedCardDetails,
+    applyPdhRarityDefault = true,
+  ) {
     const known = magicCards?.byName.get(name)
-    // why: a card whose legality the device doesn't know stays in; Scryfall checked it, or the card file predates legality.
-    const checked = known?.legalFormats ? picked : { ...picked, format: [] }
-    if (!matchesCardFilters(SCRYFALL_SOURCE, known ?? details ?? {}, cardFilters, checked))
-      return false
+    const knowsFormats =
+      known?.legalFormats !== undefined &&
+      (picked.format ?? []).every((id) => magicCards?.knownFormats.has(id))
+    // why: a card whose legality the device doesn't know stays in; Scryfall checked it, or the card file predates that format.
+    const checked = knowsFormats ? picked : { ...picked, format: [] }
+    // why: the file holds one printing's rarity; the card in hand may be another printing, whose rarity decides PDH eligibility.
+    const card = known ? { ...known, rarity: details?.rarity ?? known.rarity } : (details ?? {})
+    const activeFilters = applyPdhRarityDefault ? pdhCommanderFilters(checked) : checked
+    if (!matchesCardFilters(SCRYFALL_SOURCE, card, cardFilters, activeFilters)) return false
     return matchesPickedColors(details)
+  }
+
+  /** why: PDH commanders are any uncommon creature, so a card's common reprint must not shadow its uncommon printing, which Scryfall's query returns and a name match would hide. */
+  function pdhCommanderFilters<T extends { rarity?: readonly string[] }>(filters: T) {
+    return choosingCommander && pauperCommander && !filters.rarity?.length
+      ? { ...filters, rarity: ["uncommon"] as string[] }
+      : filters
   }
 
   function matchesPickedColors(details?: FocusedCardDetails) {
@@ -551,13 +660,20 @@ export function CardSearch({
         return Boolean(
           details?.commanderEligibility &&
           details.commanderLegality &&
+          (!pauperCommander || details.pauperCommanderLegality !== undefined) &&
           details.colorIdentity !== undefined &&
+          (!pauperCommander || details.rarity !== undefined) &&
           Date.parse(details.commanderRulesUpdatedAt ?? "") >= Date.now() - 86_400_000 &&
           (!needsKeywords || details.keywords !== undefined),
         )
       }
       function mayLead(details?: FocusedCardDetails) {
-        return details?.typeLine === undefined || details.typeLine.includes("Legendary")
+        if (details?.typeLine === undefined) return true
+        if (pauperCommander) {
+          const front = details.typeLine.split(" // ")[0]
+          return /\b(Creature|Vehicle|Spacecraft|Background)\b/.test(front)
+        }
+        return details.typeLine.includes("Legendary")
       }
       const missing = cardsToCheck.filter((card) => {
         const details = cached[cardDetailsKey(card, game)]
@@ -574,20 +690,39 @@ export function CardSearch({
           saveCardDetails(cached)
           setCachedRules({ ...cached })
         }
-        for (const card of missing) {
-          const key = cardDetailsKey(card, game)
-          if (hasCurrentRules(cached[key]) || !mayLead(cached[key])) continue
-          const id =
-            card.scryfallId ??
-            [card.printingId, card.providerCardId].find(
-              (value) => value && /^[0-9a-f-]{36}$/i.test(value),
-            )
-          if (!id) continue
-          const details = await client.action(api.cards.byId, { scryfallId: id, deviceId })
+        const stale = [
+          ...new Map(
+            missing.flatMap((card) => {
+              const key = cardDetailsKey(card, game)
+              if (hasCurrentRules(cached[key]) || !mayLead(cached[key])) return []
+              const scryfallId =
+                card.scryfallId ??
+                [card.printingId, card.providerCardId].find(
+                  (value) => value && /^[0-9a-f-]{36}$/i.test(value),
+                )
+              return scryfallId ? [[key, { key, scryfallId }] as const] : []
+            }),
+          ).values(),
+        ]
+        for (let index = 0; index < stale.length; index += COMMANDER_REFRESH_BATCH_SIZE) {
+          const batch = stale.slice(index, index + COMMANDER_REFRESH_BATCH_SIZE)
+          const scryfallIds = [...new Set(batch.map((entry) => entry.scryfallId))]
+          const refreshed = await client.action(api.cards.byIds, { scryfallIds, deviceId })
           if (!active) return
-          cached[key] = details
-          saveCardDetails({ [key]: details })
-          setCachedRules({ ...cached })
+          const byId = new Map(
+            refreshed.map((entry) => [entry.scryfallId.toLowerCase(), entry.details]),
+          )
+          const updates: Record<string, FocusedCardDetails> = {}
+          for (const entry of batch) {
+            const details = byId.get(entry.scryfallId.toLowerCase())
+            if (!details) continue
+            cached[entry.key] = details
+            updates[entry.key] = details
+          }
+          if (Object.keys(updates).length > 0) {
+            saveCardDetails(updates)
+            setCachedRules({ ...cached })
+          }
         }
       } catch (cause) {
         if (active) {
@@ -605,6 +740,7 @@ export function CardSearch({
   }, [
     convex,
     game,
+    pauperCommander,
     commanderCards,
     choosingCommander,
     offline,
@@ -621,6 +757,7 @@ export function CardSearch({
         ? localMagicSearch(magicCards, nameIndex, {
             text,
             commander: choosingCommander,
+            commanderFormat: format,
             colors: colorFilters,
             colorMatch,
             filters: picked,
@@ -629,6 +766,7 @@ export function CardSearch({
     const remoteQuery = scryfallQuery({
       text,
       commander: choosingCommander,
+      commanderFormat: format,
       colors: colorFilters,
       colorMatch,
       filters: picked,
@@ -666,17 +804,28 @@ export function CardSearch({
           return (
             entry.card.name.toLowerCase().includes(wanted) &&
             (!choosingCommander ||
-              ((rules?.commanderEligibility === "eligible" ||
-                rules?.commanderEligibility === "color-choice") &&
-                rules.commanderLegality === "legal"))
+              isEligibleCommander(rules, format, {
+                allowBackground: backgroundPairing,
+                hasUncommonPrinting:
+                  pauperCommander && cardHasUncommonPrinting(game, entry.card, rules, magicCards),
+              }))
           )
         }),
       )
       return
     }
     setOfflineResults(undefined)
+    const cachedDetails = answered?.text.length ? loadCardDetails() : undefined
     setTextExcerpts(
-      answered && new Map(answered.text.map(({ card, excerpt }) => [card.name, excerpt])),
+      answered &&
+        new Map(
+          answered.text.flatMap(({ card, phrase }) => {
+            const oracle =
+              cachedDetails?.[cardDetailsKey({ ...card, quantity: 1 }, game)]?.oracleText
+            const snippet = oracle ? oracleExcerpt(oracle, phrase) : undefined
+            return snippet ? [[card.name, snippet] as const] : []
+          }),
+        ),
     )
     if (answered) {
       setNameResults(answered.named)
@@ -714,7 +863,19 @@ export function CardSearch({
         const byName = new Map(named.map((card) => [card.name, card]))
         setNameResults(names.flatMap((name) => byName.get(name) ?? []))
         setResultsQuery(text)
-        setResults(found)
+        // why: Scryfall's is:paupercommander checks every printing, so non-Background results are proven to have an uncommon printing even when the returned printing is a common reprint.
+        const provesUncommonPrinting =
+          choosingCommander &&
+          pauperCommander &&
+          /(?:^|\s)is:paupercommander(?:\s|$)/.test(remoteQuery)
+        const taggedFound = provesUncommonPrinting
+          ? found.map((card) =>
+              "scryfallId" in card && !isBackground(card)
+                ? { ...card, hasUncommonPrinting: "true" as const }
+                : card,
+            )
+          : found
+        setResults(taggedFound)
       } catch (cause) {
         if (!active) return
         setResults(undefined)
@@ -734,6 +895,9 @@ export function CardSearch({
   }, [
     convex,
     game,
+    format,
+    pauperCommander,
+    backgroundPairing,
     text,
     offline,
     offlineCandidates,
@@ -917,12 +1081,18 @@ export function CardSearch({
       return resolved.map((item) => item ?? { error: translate("decks:cardScan.addFailed") })
     }
 
+    const startedScope = currentCollectionScope()
     try {
       if (!convex) throw new Error("Card search unavailable")
       const { cards, lookupFailed } = await convex.action(api.cards.byNames, {
         names: missingNames,
         deviceId,
       })
+      if (currentCollectionScope() !== startedScope) {
+        return resolved.map(
+          (item) => item ?? { error: translate("decks:cardScan.addFailed"), retryable: false },
+        )
+      }
       const byName = new Map(cards.map((card) => [card.name, card]))
       missingIndexes.forEach((slot, idx) => {
         const name = missingNames[idx]
@@ -1053,10 +1223,14 @@ export function CardSearch({
   }
 
   // why: name matches skip the Scryfall query, so a card whose legality the device can't confirm stays out; Scryfall lists it if it is legal. Only Scryfall knows a catalog price, so a price search shows its results alone, in its order.
+  const knowsPickedFormats =
+    !picked.format?.length ||
+    (magicCards !== undefined && picked.format.every((id) => magicCards.knownFormats.has(id)))
   const rankedResults = (picked.price?.length ? [] : (nameResults ?? [])).filter(
     (card) =>
       "scryfallId" in card &&
-      (!picked.format?.length || magicCards?.byName.get(card.name)?.legalFormats !== undefined) &&
+      (!picked.format?.length ||
+        (knowsPickedFormats && magicCards?.byName.get(card.name)?.legalFormats !== undefined)) &&
       matchesFilters(card.name, card),
   )
   const rankedNames = new Set(rankedResults.map((card) => card.name))
@@ -1064,7 +1238,10 @@ export function CardSearch({
     ? [...rankedResults, ...results.filter((card) => !rankedNames.has(card.name))].filter(
         (card) =>
           !choosingCommander ||
-          ("scryfallId" in card && eligible(card) && matchesPickedColors(card) && !inDeck(card)),
+          ("scryfallId" in card &&
+            eligible(card, card) &&
+            matchesPickedColors(card) &&
+            !inDeck(card)),
       )
     : undefined
   const needle = text.toLocaleLowerCase()
@@ -1124,22 +1301,121 @@ export function CardSearch({
     searchPicked(index + 1, card.name)
     return add(card, to)
   }
-  const eligibleCommanders = choosingCommander
-    ? commanderCards?.filter((card) => {
-        const cached = cachedRules[cardDetailsKey(card, game)]
-        return eligible(cached) && matchesFilters(card.name, cached)
-      })
-    : undefined
-  const cachedCandidates = offlineResults?.filter(
-    (entry) =>
-      (!choosingCommander || !inDeck(entry.card)) &&
-      (!filtersCards ||
-        matchesFilters(entry.card.name, cachedRules[cardDetailsKey(entry.card, game)])),
-  )
+  const eligibleCommanders = useMemo(() => {
+    if (!choosingCommander) return undefined
+    void catalogSync.version
+    return commanderCards?.filter((card) => {
+      const cached = cachedRules[cardDetailsKey(card, game)]
+      return eligible(cached, card) && matchesFilters(card.name, cached, false)
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- why: the filter helpers are re-created each render, so their reactive inputs are listed instead.
+  }, [
+    backgroundPairing,
+    cachedRules,
+    cardFilters,
+    catalogSync.version,
+    choosingCommander,
+    colorFilters,
+    colorMatch,
+    commanderCards,
+    filtersCards,
+    format,
+    game,
+    magicCards,
+    pauperCommander,
+    picked,
+  ])
 
-  const inDeckMatches = needle
-    ? deckCards?.filter((card) => card.name.toLocaleLowerCase().includes(needle))
-    : undefined
+  const cachedCandidates = useMemo(() => {
+    if (!offlineResults) return undefined
+    return offlineResults.filter(
+      (entry) =>
+        (!choosingCommander || !inDeck(entry.card)) &&
+        (!filtersCards ||
+          matchesFilters(entry.card.name, cachedRules[cardDetailsKey(entry.card, game)], false)),
+    )
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- why: the filter helpers are re-created each render, so their reactive inputs are listed instead.
+  }, [
+    backgroundPairing,
+    cachedRules,
+    cardFilters,
+    choosingCommander,
+    colorFilters,
+    colorMatch,
+    commanderCards,
+    filtersCards,
+    format,
+    game,
+    magicCards,
+    offlineResults,
+    pauperCommander,
+    picked,
+  ])
+  const inDeckMatches = useMemo(() => {
+    if (!needle || !deckCards?.length) return undefined
+    const matches = deckCards.filter((card) => card.name.toLocaleLowerCase().includes(needle))
+    return matches.length > 0 ? matches : undefined
+  }, [deckCards, needle])
+  const grid = !collection && Boolean(showsImages)
+  // why: a result already in the deck shows its count inline, so the section above lists only deck matches the results don't show; the commander flow's rows exclude in-deck cards, so they all stay here.
+  const deckIndex = useMemo(() => {
+    if (!deckCards?.length || choosingCommander) return undefined
+    const index = new Map<string, DeckCard[]>()
+    for (const card of deckCards) {
+      const key = card.name.toLowerCase()
+      const entries = index.get(key)
+      if (entries) entries.push(card)
+      else index.set(key, [card])
+    }
+    return index
+  }, [choosingCommander, deckCards])
+  const inDeckCounts = (name: string) => {
+    const entries = deckIndex?.get(name.toLowerCase())
+    if (!entries?.length) return undefined
+    // why: one entry per section reads as one line; copies split across sections each get their own count.
+    const bySection = new Map<string, number>()
+    for (const entry of entries) {
+      const section = cardSection(entry)
+      bySection.set(section, (bySection.get(section) ?? 0) + entry.quantity)
+    }
+    return [...bySection].map(([section, count]) => ({ section, count }))
+  }
+  // why: grid tiles can't show the count, so in grid mode no result row stands in for its deck matches.
+  const shownNames =
+    grid || choosingCommander
+      ? new Set<string>()
+      : new Set(
+          [...(shownCards ?? []), ...(cachedCandidates?.map((entry) => entry.card) ?? [])].map(
+            (card) => card.name.toLowerCase(),
+          ),
+        )
+  const strayDeckMatches = inDeckMatches?.filter((card) => !shownNames.has(card.name.toLowerCase()))
+
+  const resultsMeta = useMemo(() => {
+    void collectionRevision
+    void catalogSync.version
+    if (!showCardMeta) return undefined
+    const targets: SearchCard[] = [...(results ?? []), ...(nameResults ?? [])]
+    if (targets.length === 0) return undefined
+    return resolveCardRowMeta(game, targets)
+  }, [catalogSync.version, collectionRevision, game, nameResults, results, showCardMeta])
+
+  const headerCards = useMemo(() => {
+    if (!showCardMeta) return undefined
+    const targets: CardMetaTarget[] = [
+      ...(deckCards ?? []),
+      ...(eligibleCommanders ?? []),
+      ...(cachedCandidates?.map((entry) => entry.card) ?? []),
+    ]
+    return targets.length > 0 ? targets : undefined
+  }, [cachedCandidates, deckCards, eligibleCommanders, showCardMeta])
+
+  const deckMeta = useMemo(() => {
+    void collectionRevision
+    void catalogSync.version
+    if (!headerCards) return undefined
+    return resolveCardRowMeta(game, headerCards)
+  }, [catalogSync.version, collectionRevision, game, headerCards])
   const sectionLabel = (id: string) => sections.find((item) => item.id === id)?.label ?? id
   const sideAction = (card: { name: string }, addTo: (section: string) => void) =>
     side ? (
@@ -1159,12 +1435,18 @@ export function CardSearch({
     offline &&
     filtersCards &&
     (SCRYFALL_SYNTAX.test(text) ||
-      (lookup && magicCards !== undefined && !readsOnDevice(magicCards, { text, filters: picked })))
+      (lookup &&
+        magicCards !== undefined &&
+        !readsOnDevice(magicCards, {
+          text,
+          filters: picked,
+          commander: choosingCommander,
+          commanderFormat: format,
+        })))
   const scans = CAN_READ_CARDS && prereleaseBuild() && filtersCards && !choosingCommander && !lookup
 
   const tapsRows = choosingCommander || lookup
   const ResultRow = tapsRows ? TouchableOpacity : View
-  const grid = !collection && Boolean(showsImages)
   const tilePick = tapsRows ? undefined : tilePickRef.current
   function openTile(card: SearchCard, index: number) {
     if (tapsRows) {
@@ -1180,6 +1462,12 @@ export function CardSearch({
       : lookup
         ? translate("decks:cardSearch.showCard", { card: card.name })
         : undefined
+
+  function clearQuery() {
+    setColorMatchPick(startingFilters.colorMatch)
+    setQuery(startingQuery)
+    setBar(({ build }) => ({ build: build + 1, focused: true }))
+  }
 
   const queryField = (
     <TextField
@@ -1197,7 +1485,7 @@ export function CardSearch({
       multiline
       submitBehavior="blurAndSubmit"
       onChangeText={(value) => setQuery(value.replace(/\n/g, " "))}
-      clearable={() => setBar(({ build }) => ({ build: build + 1, focused: true }))}
+      clearable={query.trim() !== startingQuery.trim() ? clearQuery : false}
       inputWrapperStyle={$queryWrapper}
       style={$queryInput}
       textAlignVertical="center"
@@ -1257,7 +1545,7 @@ export function CardSearch({
           }
           RightActionComponent={
             <View style={$headerActions}>
-              {collection?.actions(filtersCards ? () => setFiltersOpen(true) : undefined)}
+              {collection?.actions}
               {scans ? (
                 <HeaderIcon
                   testID="card-scan-button"
@@ -1279,10 +1567,15 @@ export function CardSearch({
           backgroundColor={theme.colors.surface}
         />
         <View style={[themed($search), choosingCommander ? $searchHeader : undefined]}>
+          {collection ? collection.tabs : null}
           <View style={themed($queryRow)}>
             <View style={$name}>{queryField}</View>
             {collection ? (
-              collection.sort
+              <FilterButton
+                testID="collection-filter-button"
+                count={activeFilterCount}
+                onPress={() => setFiltersOpen(true)}
+              />
             ) : (
               <PressableIcon
                 testID="card-view-button"
@@ -1343,11 +1636,12 @@ export function CardSearch({
         </View>
         <LegendList
           {...NATIVE_RESULTS_PROPS}
+          recycleItems
           key={grid ? "grid" : "list"}
           numColumns={grid ? 2 : 1}
           style={$results}
           contentContainerStyle={[
-            themed($search),
+            themed($listContent),
             $resultsContent,
             choosingCommander ? $searchResults : undefined,
             collection ? $collectionResults : undefined,
@@ -1367,46 +1661,52 @@ export function CardSearch({
           estimatedItemSize={grid ? TILE_HEIGHT : RESULT_HEIGHT}
           ListHeaderComponent={
             <ResultSlot edge="above">
-              {collection && !needle ? collection.summary : null}
-              {inDeckMatches?.length ? (
+              {collection && ((!needle && !filtersOwned) || collection.summaryWhileSearching)
+                ? collection.summary
+                : null}
+              {strayDeckMatches?.length ? (
                 <SectionHeader
                   label={translate("decks:cardSearch.inDeck")}
-                  count={inDeckMatches.length}
+                  count={strayDeckMatches.length}
                 />
               ) : null}
-              {inDeckMatches?.map((card) => (
-                <View key={printingKey(card)} style={themed($result)}>
-                  <CardImage
-                    game={game}
-                    source={card.smallImageUrl ?? card.imageUrl}
-                    compact
-                    style={$image}
-                    accessibilityLabel={card.name}
-                  />
-                  <View style={$name}>
-                    <Text weight="medium" text={card.name} />
-                    <Text
-                      size="meta"
-                      tone="dim"
-                      tx="decks:cardSearch.inSection"
-                      txOptions={{
-                        count: card.quantity,
-                        section: sectionLabel(cardSection(card)),
-                      }}
+              {strayDeckMatches?.map((card) => {
+                const meta = deckMeta?.get(card)
+                return (
+                  <View key={printingKey(card)} style={themed($result)}>
+                    <CardImage
+                      game={game}
+                      source={card.smallImageUrl ?? card.imageUrl}
+                      compact
+                      style={$image}
+                      accessibilityLabel={card.name}
                     />
+                    <View style={$name}>
+                      <Text weight="medium" text={card.name} />
+                      <Text
+                        size="meta"
+                        tone="dim"
+                        tx="decks:cardSearch.inSection"
+                        txOptions={{
+                          count: card.quantity,
+                          section: sectionLabel(cardSection(card)),
+                        }}
+                      />
+                      <CardMetaStrip priceCents={meta?.priceCents} owned={meta?.owned} />
+                    </View>
+                    {isCommanderPick({ game, format }, card) ? null : (
+                      <TextAction
+                        style={$add}
+                        accessibilityLabel={translate("decks:cardSearch.addAnother", {
+                          card: card.name,
+                        })}
+                        tx="decks:cardSearch.add"
+                        onPress={() => addCopy(card)}
+                      />
+                    )}
                   </View>
-                  {isCommanderPick({ game, format }, card) ? null : (
-                    <TextAction
-                      style={$add}
-                      accessibilityLabel={translate("decks:cardSearch.addAnother", {
-                        card: card.name,
-                      })}
-                      tx="decks:cardSearch.add"
-                      onPress={() => addCopy(card)}
-                    />
-                  )}
-                </View>
-              ))}
+                )
+              })}
               {choosingCommander ? (
                 <SectionHeader
                   label={translate("decks:cardSearch.inDeck")}
@@ -1425,34 +1725,41 @@ export function CardSearch({
                   }}
                 />
               ) : null}
-              {eligibleCommanders?.map((card) => (
-                <TouchableOpacity
-                  key={printingKey(card)}
-                  accessibilityRole="button"
-                  accessibilityLabel={translate("decks:cardSearch.preview", { card: card.name })}
-                  style={themed($result)}
-                  onPress={() => preview(card)}
-                >
-                  <CardImage
-                    game={game}
-                    source={card.smallImageUrl ?? card.imageUrl}
-                    compact
-                    style={$image}
-                    accessibilityLabel={card.name}
-                  />
-                  <View style={$name}>
-                    <Text weight="medium" text={card.name} />
-                    <Text
-                      size="meta"
-                      tone="dim"
-                      text={cardColorIdentityLabel(
-                        cachedRules[cardDetailsKey(card, game)],
-                        card.name,
-                      )}
+              {eligibleCommanders?.map((card) => {
+                const meta = deckMeta?.get(card)
+                return (
+                  <TouchableOpacity
+                    key={printingKey(card)}
+                    accessibilityRole="button"
+                    accessibilityLabel={withCardMetaLabel(
+                      translate("decks:cardSearch.preview", { card: card.name }),
+                      meta ?? {},
+                    )}
+                    style={themed($result)}
+                    onPress={() => preview(card)}
+                  >
+                    <CardImage
+                      game={game}
+                      source={card.smallImageUrl ?? card.imageUrl}
+                      compact
+                      style={$image}
+                      accessibilityLabel={card.name}
                     />
-                  </View>
-                </TouchableOpacity>
-              ))}
+                    <View style={$name}>
+                      <Text weight="medium" text={card.name} />
+                      <Text
+                        size="meta"
+                        tone="dim"
+                        text={cardColorIdentityLabel(
+                          cachedRules[cardDetailsKey(card, game)],
+                          card.name,
+                        )}
+                      />
+                      <CardMetaStrip priceCents={meta?.priceCents} owned={meta?.owned} />
+                    </View>
+                  </TouchableOpacity>
+                )
+              })}
               {choosingCommander && !checkingDeck && !eligibleCommanders?.length ? (
                 <Text size="sm" tx="decks:cardSearch.noEligible" />
               ) : null}
@@ -1480,52 +1787,71 @@ export function CardSearch({
                   }
                 />
               ) : null}
-              {cachedCandidates?.map((entry, index) => (
-                <ResultRow
-                  key={index}
-                  style={themed($result)}
-                  accessibilityRole={tapsRows ? "button" : undefined}
-                  accessibilityLabel={rowLabel(entry.card)}
-                  onPress={tapsRows ? () => addOffline(entry) : undefined}
-                >
-                  <View style={$name}>
-                    <Text weight="medium" text={entry.card.name} />
-                    <Text
-                      size="meta"
-                      tone="dim"
-                      tx="decks:cardSearch.fromCache"
-                      txOptions={{ game: entry.game ?? game }}
-                    />
-                    {choosingCommander ? (
-                      <Text
-                        size="meta"
-                        tone="dim"
-                        text={cardColorIdentityLabel(
-                          cachedRules[cardDetailsKey(entry.card, game)],
-                          entry.card.name,
-                        )}
+              {cachedCandidates?.map((entry, index) => {
+                const meta = deckMeta?.get(entry.card)
+                const baseLabel = rowLabel(entry.card)
+                const counts = needle && !grid ? inDeckCounts(entry.card.name) : undefined
+                return (
+                  <ResultRow
+                    key={index}
+                    style={themed($result)}
+                    accessibilityRole={tapsRows ? "button" : undefined}
+                    accessibilityLabel={
+                      baseLabel ? withCardMetaLabel(baseLabel, meta ?? {}) : undefined
+                    }
+                    onPress={tapsRows ? () => addOffline(entry) : undefined}
+                  >
+                    <View style={$name}>
+                      <Text weight="medium" text={entry.card.name} />
+                      {(counts ?? []).map(({ section, count }) => (
+                        <Text
+                          key={section}
+                          size="meta"
+                          tone="dim"
+                          tx="decks:cardSearch.inSection"
+                          txOptions={{ count, section: sectionLabel(section) }}
+                        />
+                      ))}
+                      {!counts ? (
+                        <Text
+                          size="meta"
+                          tone="dim"
+                          tx="decks:cardSearch.fromCache"
+                          txOptions={{ game: entry.game ?? game }}
+                        />
+                      ) : null}
+                      <CardMetaStrip priceCents={meta?.priceCents} owned={meta?.owned} />
+                      {choosingCommander ? (
+                        <Text
+                          size="meta"
+                          tone="dim"
+                          text={cardColorIdentityLabel(
+                            cachedRules[cardDetailsKey(entry.card, game)],
+                            entry.card.name,
+                          )}
+                        />
+                      ) : null}
+                    </View>
+                    {!tapsRows ? (
+                      <TextAction
+                        style={$add}
+                        accessibilityLabel={translate("decks:cardSearch.addCard", {
+                          card: entry.card.name,
+                        })}
+                        tx="decks:cardSearch.add"
+                        onPress={() => addOffline(entry)}
                       />
                     ) : null}
-                  </View>
-                  {!tapsRows ? (
-                    <TextAction
-                      style={$add}
-                      accessibilityLabel={translate("decks:cardSearch.addCard", {
-                        card: entry.card.name,
-                      })}
-                      tx="decks:cardSearch.add"
-                      onPress={() => addOffline(entry)}
-                    />
-                  ) : null}
-                  {!tapsRows ? sideAction(entry.card, (to) => addOffline(entry, to)) : null}
-                </ResultRow>
-              ))}
+                    {!tapsRows ? sideAction(entry.card, (to) => addOffline(entry, to)) : null}
+                  </ResultRow>
+                )
+              })}
               {offline && !offlineSyntax && cachedCandidates?.length === 0 ? (
                 <Text tx="decks:cardSearch.noCached" />
               ) : null}
             </ResultSlot>
           }
-          extraData={collection?.rowState}
+          extraData={collection ? collection.rowState : resultsMeta}
           renderItem={({ item, index: position }) => {
             if ("kind" in item) {
               return item.kind === "owned" ? (
@@ -1541,13 +1867,16 @@ export function CardSearch({
             }
             const card = item
             const index = position - cardsStart
+            const meta = collection ? undefined : resultsMeta?.get(card)
+            const counts = !collection && needle ? inDeckCounts(card.name) : undefined
             if (grid)
               return (
                 <TouchableOpacity
                   accessibilityRole="button"
-                  accessibilityLabel={
-                    rowLabel(card) ?? translate("decks:cardSearch.showCard", { card: card.name })
-                  }
+                  accessibilityLabel={withCardMetaLabel(
+                    rowLabel(card) ?? translate("decks:cardSearch.showCard", { card: card.name }),
+                    meta ?? {},
+                  )}
                   onPress={() => openTile(card, index)}
                 >
                   <CardImage
@@ -1561,14 +1890,18 @@ export function CardSearch({
                     accessibilityLabel={card.name}
                     style={$tileImage}
                   />
+                  <CardMetaStrip priceCents={meta?.priceCents} owned={meta?.owned} compact />
                 </TouchableOpacity>
               )
             const detail = collection?.catalogDetail(card)
+            const baseLabel = rowLabel(card)
             return (
               <ResultRow
                 style={themed($result)}
                 accessibilityRole={tapsRows ? "button" : undefined}
-                accessibilityLabel={rowLabel(card)}
+                accessibilityLabel={
+                  baseLabel ? withCardMetaLabel(baseLabel, meta ?? {}) : undefined
+                }
                 onPress={tapsRows ? () => pick(card, index) : undefined}
               >
                 <CardImage
@@ -1580,12 +1913,24 @@ export function CardSearch({
                 />
                 <View style={$name}>
                   <Text weight="medium" text={card.name} />
-                  <Text
-                    size="meta"
-                    tone="dim"
-                    numberOfLines={detail ? 1 : undefined}
-                    text={detail ?? ("scryfallId" in card ? card.typeLine : card.typeLabel)}
-                  />
+                  {(counts ?? []).map(({ section, count }) => (
+                    <Text
+                      key={section}
+                      size="meta"
+                      tone="dim"
+                      tx="decks:cardSearch.inSection"
+                      txOptions={{ count, section: sectionLabel(section) }}
+                    />
+                  ))}
+                  {!counts ? (
+                    <Text
+                      size="meta"
+                      tone="dim"
+                      numberOfLines={detail ? 1 : undefined}
+                      text={detail ?? ("scryfallId" in card ? card.typeLine : card.typeLabel)}
+                    />
+                  ) : null}
+                  <CardMetaStrip priceCents={meta?.priceCents} owned={meta?.owned} />
                   {textExcerpts?.has(card.name) ? (
                     <Text
                       size="meta"
@@ -1614,16 +1959,7 @@ export function CardSearch({
           ListFooterComponent={
             <ResultSlot edge="below">
               {!busy && catalogResults?.length === 0 && !ownedItems?.length ? (
-                <>
-                  <Text tx="decks:cardSearch.noResults" />
-                  {onOpenRules && text.length >= 2 ? (
-                    <TextAction
-                      testID="card-search-try-rules"
-                      tx="play:rules.search"
-                      onPress={() => onOpenRules({ query: text })}
-                    />
-                  ) : null}
-                </>
+                <Text tx="decks:cardSearch.noResults" />
               ) : null}
               {catalogResults?.length && imageCredit ? (
                 <Text size="xxs" style={{ color: theme.colors.textDim }} text={imageCredit} />
@@ -1662,6 +1998,7 @@ export function CardSearch({
             // why: the dialog keeps its buttons above the keyboard, so a field scrolls clear of those and of the dialog's gap, padding and margin.
             bottomOffset={SUGGESTIONS_BELOW_FIELD + filterActionsHeight + 3 * theme.spacing.lg}
           >
+            {collection?.filterExtras}
             {filterSectionGroups.some(({ heading }) => heading.id === COLORS_BEFORE)
               ? null
               : colorSection}
@@ -1709,6 +2046,7 @@ export function CardSearch({
               tx="decks:cardSearch.clearAll"
               onPress={() => {
                 changeQuery({ filters: startingPicked, colors: [] }, startingFilters.colorMatch)
+                collection?.onClearFilters?.()
               }}
             />
             <Button
@@ -1784,22 +2122,22 @@ export function CardSearch({
           onRetryDetails={candidateDetails.retryDetails}
           visible={candidateSheet.visible}
           onClose={() => setCandidate(undefined)}
-          onDismissed={() => {
-            candidateSheet.onDismissed()
-            const rule = pendingRuleRef.current
-            if (!rule) return
-            pendingRuleRef.current = undefined
-            onOpenRules?.({ rule })
-          }}
-          onOpenRule={
-            onOpenRules
-              ? (id) => {
-                  pendingRuleRef.current = id
-                  setCandidate(undefined)
-                }
+          onDismissed={candidateSheet.onDismissed}
+          showQuantity={false}
+          format={format}
+          allowBackground={backgroundPairing}
+          hasUncommonPrinting={hasUncommonCandidatePrinting(shownCandidate)}
+          pricing={collection ? "dim" : "hidden"}
+          onBuy={
+            collection?.onBuy && shownCandidate
+              ? (printing) => collection.onBuy?.(shownCandidate, printing)
               : undefined
           }
-          showQuantity={false}
+          toBuyCount={
+            collection?.toBuyCount && shownCandidate
+              ? (printing) => collection.toBuyCount?.(shownCandidate, printing) ?? 0
+              : undefined
+          }
           onSetCommander={choosingCommander ? setCommander : undefined}
           onAdd={
             tilePick
@@ -1834,7 +2172,7 @@ const $viewToggle: ViewStyle = {
   justifyContent: "center",
 }
 const $tileImage: ImageStyle = { width: "100%", aspectRatio: 488 / 680 }
-const $name: ViewStyle = { flex: 1 }
+const $name: ViewStyle = { flex: 1, minWidth: 0 }
 const $image = { width: 38, height: 53 } as const
 const $add: ViewStyle = {
   minHeight: 44,
@@ -1842,10 +2180,18 @@ const $add: ViewStyle = {
   justifyContent: "center",
   alignItems: "flex-end",
 }
-// why: the results list's web build styles a plain div, where alignSelf can't center it.
+// why: web builds these as plain divs, where alignSelf can't center them.
 const $search: ThemedStyle<ViewStyle> = ({ spacing }) => ({
-  padding: spacing.md,
+  paddingHorizontal: spacing.md,
+  paddingBottom: spacing.md,
   gap: spacing.sm,
+  width: "100%",
+  maxWidth: 720,
+  marginLeft: "auto",
+  marginRight: "auto",
+})
+const $listContent: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  padding: spacing.md,
   width: "100%",
   maxWidth: 720,
   marginLeft: "auto",

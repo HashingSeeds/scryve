@@ -5,6 +5,7 @@ import { act, fireEvent, render, waitFor } from "@testing-library/react-native"
 import { catalogDb } from "@/storage/catalogDb"
 import { localCardDb } from "@/storage/localDb"
 import { ThemeProvider } from "@/theme/context"
+import { storage } from "@/utils/storage"
 
 import { computeDeckOwnership, type DeckOwnershipItem } from "./deckOwnership"
 import { NO_STORE_PICKS } from "./storeCheckout"
@@ -37,9 +38,16 @@ function Checkout({
   )
 }
 
-test("a card the store lacks opens in the deck once the sheet closes, and the cart opens at the chosen store", async () => {
+beforeEach(() => {
   localCardDb.clearAll()
   catalogDb.clearAll()
+  storage.clearAll()
+  // why: mark prices checked now so sheet mount does not fire a live network sync during unit tests.
+  catalogDb.setMeta("mtg:prices_stock1_checked_at", String(Date.now()))
+  catalogDb.setMeta("mtg:prices_as_of", String(Date.now() - 2 * 3_600_000))
+})
+
+test("defaults to Card Kingdom, opens unknown cards in the deck after close, and warns on TCGplayer stock", async () => {
   catalogDb.replacePrintings(
     "mtg",
     [
@@ -76,11 +84,19 @@ test("a card the store lacks opens in the deck once the sheet closes, and the ca
 
   const screen = render(<Checkout items={items} onOpenCard={onOpenCard} onClose={onClose} />)
 
-  expect(screen.getByText("Not available at TCGplayer")).toBeTruthy()
+  expect(screen.getByText("Prices from 2h ago")).toBeTruthy()
+  expect(screen.getByText("Stock not checked")).toBeTruthy()
   expect(
-    screen.getByText("Before shipping · Optimize the TCGplayer cart for this total"),
+    screen.getByText("Before shipping · Card Kingdom picks the cheapest copy in stock"),
   ).toBeTruthy()
-  expect(screen.getByTestId("store-checkout-open")).toBeDisabled()
+  expect(screen.getByText("No card by this name · Tap to fix")).toBeTruthy()
+  expect(screen.getByTestId("store-checkout-excluded-callout")).toBeTruthy()
+
+  fireEvent.press(screen.getByText("Open Card Kingdom with 1 of 2 cards"))
+  await act(async () => {})
+  expect(openURL).toHaveBeenCalledWith(
+    expect.stringContaining("cardkingdom.com/builder?c=1+Sol+Ring"),
+  )
 
   const sheet = (visible: boolean) => (
     <Checkout visible={visible} items={items} onOpenCard={onOpenCard} onClose={onClose} />
@@ -92,21 +108,16 @@ test("a card the store lacks opens in the deck once the sheet closes, and the ca
   await waitFor(() => expect(onOpenCard).toHaveBeenCalledWith(typo))
   screen.rerender(sheet(true))
 
-  fireEvent.press(screen.getByTestId("store-checkout-cardkingdom"))
-  expect(screen.queryByText("Not available at Card Kingdom")).toBeNull()
+  fireEvent.press(screen.getByTestId("store-checkout-tcgplayer"))
+  expect(screen.getByText("Not sold at TCGplayer · Not included")).toBeTruthy()
   expect(
-    screen.getByText("Before shipping · Card Kingdom picks the cheapest copy in stock"),
+    screen.getByText("Before shipping · Optimize the TCGplayer cart for this total"),
   ).toBeTruthy()
-  fireEvent.press(screen.getByText("Open Card Kingdom with 1 card"))
-  await act(async () => {})
-  expect(openURL).toHaveBeenCalledWith(
-    expect.stringContaining("cardkingdom.com/builder?c=1+Sol+Ring"),
-  )
+  expect(screen.getByTestId("store-checkout-warning-callout")).toBeTruthy()
+  expect(screen.getByTestId("store-checkout-open")).toBeDisabled()
 })
 
 test("TCGplayer starts from the deck's printing, and a pick or Switch all to cheapest lasts one opened order", async () => {
-  localCardDb.clearAll()
-  catalogDb.clearAll()
   catalogDb.replacePrintings(
     "mtg",
     [
@@ -151,6 +162,7 @@ test("TCGplayer starts from the deck's printing, and a pick or Switch all to che
     return decodeURIComponent(String(openURL.mock.lastCall?.[0])).split("c=")[1]
   }
   const screen = render(<Checkout items={items} />)
+  fireEvent.press(screen.getByTestId("store-checkout-tcgplayer"))
 
   expect(screen.getByText("CMM · #1")).toBeTruthy()
   expect(screen.getAllByText("$6.00")).toHaveLength(2)
@@ -175,8 +187,6 @@ test("TCGplayer starts from the deck's printing, and a pick or Switch all to che
 })
 
 test("Mana Pool shows once the catalog has its prices, and a pick there leaves the TCGplayer cart alone", async () => {
-  localCardDb.clearAll()
-  catalogDb.clearAll()
   catalogDb.replacePrintings(
     "mtg",
     ["cmm", "c21", "sld"].map((setCode, index) => ({
@@ -247,5 +257,411 @@ test("Mana Pool shows once the catalog has its prices, and a pick there leaves t
   catalogDb.setMeta("mtg:mana_pool_priced", "0")
   screen.rerender(<Checkout visible={false} items={items} />)
   screen.rerender(<Checkout items={items} />)
-  expect(screen.getByText("Open TCGplayer with 2 cards")).toBeTruthy()
+  expect(screen.getByText("Open Card Kingdom with 0 cards")).toBeTruthy()
+})
+
+test("Compare tab shows shared-card totals, filters gaps, and stale prices hide low-stock counts", () => {
+  catalogDb.setMeta("mtg:mana_pool_priced", "1")
+  catalogDb.replacePrintings(
+    "mtg",
+    [
+      {
+        game: "mtg",
+        printingId: "rhystic-wot",
+        cardId: "ora-rhystic",
+        name: "Rhystic Study",
+        nameNormalized: "rhystic study",
+        setCode: "wot",
+        collectorNumber: "25",
+        finishes: ["nonfoil"],
+        tcgplayerId: 101,
+      },
+      {
+        game: "mtg",
+        printingId: "kenessos-j22",
+        cardId: "ora-kenessos",
+        name: "Kenessos, Priest of Thassa",
+        nameNormalized: "kenessos priest of thassa",
+        setCode: "j22",
+        collectorNumber: "13",
+        finishes: ["nonfoil"],
+        tcgplayerId: 102,
+      },
+      {
+        game: "mtg",
+        printingId: "swords-drc",
+        cardId: "ora-swords",
+        name: "Swords to Plowshares",
+        nameNormalized: "swords to plowshares",
+        setCode: "drc",
+        collectorNumber: "37",
+        finishes: ["nonfoil"],
+        tcgplayerId: 103,
+      },
+    ],
+    "v1",
+  )
+  catalogDb.replacePrices("mtg", [
+    {
+      game: "mtg",
+      printingId: "rhystic-wot",
+      finish: "nonfoil",
+      source: "cardkingdom",
+      currency: "USD",
+      retailCents: 7999,
+      updatedAt: "2026-12-03T00:00:00Z",
+    },
+    {
+      game: "mtg",
+      printingId: "rhystic-wot",
+      finish: "nonfoil",
+      source: "manapool",
+      currency: "USD",
+      retailCents: 6620,
+      updatedAt: "2026-12-03T00:00:00Z",
+    },
+    {
+      game: "mtg",
+      printingId: "rhystic-wot",
+      finish: "nonfoil",
+      source: "tcgplayer",
+      currency: "USD",
+      retailCents: 7450,
+      updatedAt: "2026-12-03T00:00:00Z",
+    },
+    {
+      game: "mtg",
+      printingId: "kenessos-j22",
+      finish: "nonfoil",
+      source: "cardkingdom",
+      currency: "USD",
+      retailCents: 3000,
+      updatedAt: "2026-12-03T00:00:00Z",
+    },
+    {
+      game: "mtg",
+      printingId: "kenessos-j22",
+      finish: "nonfoil",
+      source: "manapool",
+      currency: "USD",
+      retailCents: 2845,
+      updatedAt: "2026-12-03T00:00:00Z",
+    },
+    {
+      game: "mtg",
+      printingId: "kenessos-j22",
+      finish: "nonfoil",
+      source: "tcgplayer",
+      currency: "USD",
+      retailCents: 2708,
+      updatedAt: "2026-12-03T00:00:00Z",
+    },
+    {
+      game: "mtg",
+      printingId: "swords-drc",
+      finish: "nonfoil",
+      source: "cardkingdom",
+      currency: "USD",
+      retailCents: 299,
+      stockQty: 2,
+      updatedAt: "2026-12-03T00:00:00Z",
+    },
+    {
+      game: "mtg",
+      printingId: "swords-drc",
+      finish: "nonfoil",
+      source: "manapool",
+      currency: "USD",
+      retailCents: 129,
+      updatedAt: "2026-12-03T00:00:00Z",
+    },
+    {
+      game: "mtg",
+      printingId: "swords-drc",
+      finish: "nonfoil",
+      source: "tcgplayer",
+      currency: "USD",
+      retailCents: 127,
+      updatedAt: "2026-12-03T00:00:00Z",
+    },
+  ])
+  catalogDb.setMeta("mtg:ck_out_of_stock", JSON.stringify(["kenessos-j22"]))
+
+  const { items } = computeDeckOwnership("mtg", [
+    { name: "Rhystic Study", oracleId: "ora-rhystic", quantity: 1 },
+    { name: "Kenessos, Priest of Thassa", oracleId: "ora-kenessos", quantity: 1 },
+    { name: "Swords to Plowshares", oracleId: "ora-swords", quantity: 4 },
+  ])
+
+  const screen = render(<Checkout items={items} />)
+  expect(screen.getByText("1 out of stock not included")).toBeTruthy()
+  expect(screen.getByText("1 low stock")).toBeTruthy()
+  expect(screen.getByText("Only 2 in stock")).toBeTruthy()
+  expect(screen.getByText("Open Card Kingdom with 5 of 6 cards")).toBeTruthy()
+  expect(screen.getByTestId("store-checkout-excluded-callout")).toBeTruthy()
+  expect(screen.getByTestId("store-checkout-warning-callout")).toBeTruthy()
+
+  fireEvent.press(screen.getByTestId("store-checkout-tabs-compare"))
+  expect(screen.getByText("Same 1 card at all stores")).toBeTruthy()
+  expect(screen.getByText("Only 2 left")).toBeTruthy()
+
+  fireEvent.press(screen.getByTestId("store-checkout-filter-gaps"))
+  expect(screen.queryByTestId("store-checkout-compare-row-ora-rhystic")).toBeNull()
+  expect(screen.getByTestId("store-checkout-compare-row-ora-kenessos")).toBeTruthy()
+  expect(screen.getByTestId("store-checkout-compare-row-ora-swords")).toBeTruthy()
+
+  fireEvent.press(screen.getByTestId("store-checkout-compare-store-manapool"))
+  fireEvent.press(screen.getByTestId("store-checkout-review-cart"))
+  expect(screen.getByText("Open Mana Pool with 6 cards")).toBeTruthy()
+
+  fireEvent.press(screen.getByTestId("store-checkout-tabs-compare"))
+  catalogDb.setMeta("mtg:prices_as_of", String(Date.now() - 48 * 3_600_000))
+  screen.rerender(<Checkout visible={false} items={items} />)
+  screen.rerender(<Checkout items={items} />)
+  expect(screen.getByTestId("store-checkout-stale-banner")).toBeTruthy()
+  expect(screen.getByText("Stale stock")).toBeTruthy()
+  expect(screen.queryByText("Only 2 left")).toBeNull()
+
+  fireEvent.press(screen.getByTestId("store-checkout-tabs-cart"))
+  expect(screen.queryByText("All 6 cards in stock")).toBeNull()
+})
+
+test("hides the $0.00 store total when every included cart line is unpriced", () => {
+  catalogDb.replacePrintings(
+    "mtg",
+    [
+      {
+        game: "mtg",
+        printingId: "sol-cmm",
+        cardId: "ora-sol",
+        name: "Sol Ring",
+        nameNormalized: "sol ring",
+        setCode: "cmm",
+        collectorNumber: "410",
+        finishes: ["nonfoil"],
+        tcgplayerId: 501,
+      },
+    ],
+    "v1",
+  )
+
+  const { items } = computeDeckOwnership("mtg", [
+    { name: "Sol Ring", oracleId: "ora-sol", scryfallId: "sol-cmm", quantity: 1 },
+  ])
+
+  const screen = render(<Checkout items={items} />)
+  expect(screen.getByText("1 unpriced")).toBeTruthy()
+  expect(screen.queryByText("$0.00")).toBeNull()
+})
+
+test("Switch all to cheapest optimizes every available store and Reset restores all stores", () => {
+  localCardDb.clearAll()
+  catalogDb.clearAll()
+  catalogDb.replacePrintings(
+    "mtg",
+    [
+      ["sol-cmm", "cmm", 101],
+      ["sol-c21", "c21", 102],
+      ["sol-sld", "sld", 103],
+    ].map(([printingId, setCode, tcgplayerId]) => ({
+      game: "mtg",
+      printingId: String(printingId),
+      cardId: "ora-sol",
+      name: "Sol Ring",
+      nameNormalized: "sol ring",
+      setCode: String(setCode),
+      collectorNumber: "1",
+      finishes: ["nonfoil"],
+      tcgplayerId: Number(tcgplayerId),
+    })),
+    "v1",
+  )
+  catalogDb.replacePrices(
+    "mtg",
+    [
+      ["sol-cmm", "tcgplayer", 300],
+      ["sol-c21", "tcgplayer", 150],
+      ["sol-cmm", "manapool", 400],
+      ["sol-sld", "manapool", 200],
+    ].map(([printingId, source, retailCents]) => ({
+      game: "mtg",
+      printingId: String(printingId),
+      finish: "nonfoil",
+      source: String(source),
+      currency: "USD",
+      retailCents: Number(retailCents),
+      updatedAt: "2026-11-28T00:00:00Z",
+    })),
+  )
+  catalogDb.setMeta("mtg:mana_pool_priced", "1")
+  const { items } = computeDeckOwnership("mtg", [
+    { name: "Sol Ring", oracleId: "ora-sol", scryfallId: "sol-cmm", quantity: 2 },
+  ])
+  const screen = render(<Checkout items={items} />)
+
+  expect(screen.getByTestId("store-checkout-tcgplayer")).toHaveTextContent(/\$6\.00/)
+  expect(screen.getByTestId("store-checkout-manapool")).toHaveTextContent(/\$8\.00/)
+
+  fireEvent.press(screen.getByTestId("store-checkout-all-cheapest"))
+  expect(screen.getByTestId("store-checkout-tcgplayer")).toHaveTextContent(/\$3\.00/)
+  expect(screen.getByTestId("store-checkout-manapool")).toHaveTextContent(/\$4\.00/)
+  expect(screen.queryByTestId("store-checkout-all-cheapest")).toBeNull()
+
+  fireEvent.press(screen.getByTestId("store-checkout-reset"))
+  expect(screen.getByTestId("store-checkout-tcgplayer")).toHaveTextContent(/\$6\.00/)
+  expect(screen.getByTestId("store-checkout-manapool")).toHaveTextContent(/\$8\.00/)
+  expect(screen.queryByTestId("store-checkout-reset")).toBeNull()
+})
+
+test("Compare tab omits the green Lowest badge for single-store or tied rows and batches printing picker prices", () => {
+  catalogDb.setMeta("mtg:mana_pool_priced", "1")
+  catalogDb.replacePrintings(
+    "mtg",
+    [
+      {
+        game: "mtg",
+        printingId: "sol-cmm",
+        cardId: "ora-sol",
+        name: "Sol Ring",
+        nameNormalized: "sol ring",
+        setCode: "cmm",
+        collectorNumber: "",
+        finishes: ["nonfoil"],
+        tcgplayerId: 101,
+      },
+      {
+        game: "mtg",
+        printingId: "bolt-fdn",
+        cardId: "ora-bolt",
+        name: "Lightning Bolt",
+        nameNormalized: "lightning bolt",
+        setCode: "fdn",
+        collectorNumber: "100",
+        finishes: ["nonfoil"],
+        tcgplayerId: 102,
+      },
+    ],
+    "v1",
+  )
+  catalogDb.replacePrices("mtg", [
+    {
+      game: "mtg",
+      printingId: "sol-cmm",
+      finish: "nonfoil",
+      source: "tcgplayer",
+      currency: "USD",
+      retailCents: 250,
+      updatedAt: "2026-12-03T00:00:00Z",
+    },
+    {
+      game: "mtg",
+      printingId: "bolt-fdn",
+      finish: "nonfoil",
+      source: "cardkingdom",
+      currency: "USD",
+      retailCents: 100,
+      updatedAt: "2026-12-03T00:00:00Z",
+    },
+    {
+      game: "mtg",
+      printingId: "bolt-fdn",
+      finish: "nonfoil",
+      source: "manapool",
+      currency: "USD",
+      retailCents: 100,
+      updatedAt: "2026-12-03T00:00:00Z",
+    },
+    {
+      game: "mtg",
+      printingId: "bolt-fdn",
+      finish: "nonfoil",
+      source: "tcgplayer",
+      currency: "USD",
+      retailCents: 100,
+      updatedAt: "2026-12-03T00:00:00Z",
+    },
+  ])
+
+  const { items } = computeDeckOwnership("mtg", [
+    { name: "Sol Ring", oracleId: "ora-sol", scryfallId: "sol-cmm", quantity: 1 },
+    { name: "Lightning Bolt", oracleId: "ora-bolt", scryfallId: "bolt-fdn", quantity: 1 },
+  ])
+
+  const perRowPriceSpy = jest.spyOn(catalogDb, "getPricesForPrinting")
+  try {
+    const screen = render(<Checkout items={items} />)
+    fireEvent.press(screen.getByTestId("store-checkout-tcgplayer"))
+    expect(screen.getByText("CMM")).toBeTruthy()
+    expect(screen.queryByText(/CMM · #/)).toBeNull()
+
+    fireEvent.press(screen.getByTestId("store-checkout-line-ora-sol"))
+    expect(perRowPriceSpy).not.toHaveBeenCalled()
+    fireEvent.press(screen.getByTestId("store-checkout-back"))
+
+    fireEvent.press(screen.getByTestId("store-checkout-tabs-compare"))
+    expect(screen.queryByText("Lowest")).toBeNull()
+    expect(screen.queryByText("Lowest · est.")).toBeNull()
+  } finally {
+    perRowPriceSpy.mockRestore()
+  }
+})
+
+test("Cart tab uses a plain Compare label until Compare is computed", () => {
+  catalogDb.replacePrintings(
+    "mtg",
+    [
+      {
+        game: "mtg",
+        printingId: "sol-unpriced",
+        cardId: "ora-sol",
+        name: "Sol Ring",
+        nameNormalized: "sol ring",
+        setCode: "sld",
+        collectorNumber: "1",
+        finishes: ["nonfoil"],
+      },
+      {
+        game: "mtg",
+        printingId: "sol-cheap",
+        cardId: "ora-sol",
+        name: "Sol Ring",
+        nameNormalized: "sol ring",
+        setCode: "cmm",
+        collectorNumber: "410",
+        finishes: ["nonfoil"],
+        tcgplayerId: 101,
+      },
+    ],
+    "v1",
+  )
+  catalogDb.replacePrices("mtg", [
+    {
+      game: "mtg",
+      printingId: "sol-cheap",
+      finish: "nonfoil",
+      source: "cardkingdom",
+      currency: "USD",
+      retailCents: 150,
+      updatedAt: "2026-12-03T00:00:00Z",
+    },
+    {
+      game: "mtg",
+      printingId: "sol-cheap",
+      finish: "nonfoil",
+      source: "tcgplayer",
+      currency: "USD",
+      retailCents: 175,
+      updatedAt: "2026-12-03T00:00:00Z",
+    },
+  ])
+
+  const { items } = computeDeckOwnership("mtg", [
+    { name: "Sol Ring", oracleId: "ora-sol", scryfallId: "sol-unpriced", quantity: 1 },
+  ])
+  const screen = render(<Checkout items={items} />)
+  expect(screen.getByTestId("store-checkout-tabs-compare")).toHaveTextContent("Compare")
+  expect(screen.queryByText("Compare (1)")).toBeNull()
+
+  fireEvent.press(screen.getByTestId("store-checkout-tabs-compare"))
+  expect(screen.getByTestId("store-checkout-tabs-compare")).toHaveTextContent("Compare")
 })

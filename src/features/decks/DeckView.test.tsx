@@ -1,7 +1,10 @@
-import type { ComponentProps } from "react"
+import type { ComponentProps, ReactNode } from "react"
 import { act, fireEvent, render } from "@testing-library/react-native"
 
 import { Text } from "@/components/Text"
+import { addCollectionCard } from "@/features/collection/collectionStore"
+import { catalogDb } from "@/storage/catalogDb"
+import { localCardDb } from "@/storage/localDb"
 import { ThemeProvider } from "@/theme/context"
 
 import { useDeckSearchHost } from "./deckSearchHost"
@@ -19,6 +22,18 @@ jest.mock("./CardSearchScreen", () => ({
   CardSearchScreen: ({ initialSection }: { initialSection?: string }) => {
     const { Text: MockText } = jest.requireActual<typeof import("react-native")>("react-native")
     return <MockText testID="card-search">{initialSection ?? "cards"}</MockText>
+  },
+}))
+
+jest.mock("@/features/stats/DeckStats", () => ({
+  DeckStats: ({ deckKey, header }: { deckKey: string; header?: ReactNode }) => {
+    const { Text: MockText } = jest.requireActual<typeof import("react-native")>("react-native")
+    return (
+      <>
+        {header}
+        <MockText testID="deck-stats-body">{deckKey}</MockText>
+      </>
+    )
   },
 }))
 
@@ -105,6 +120,47 @@ it("shows the Play body and no card list in Play", () => {
   expect(view.queryByLabelText("2× Island")).toBeNull()
   expect(view.queryByLabelText("1× Forest")).toBeNull()
   expect(view.queryByTestId("deck-note-input")).toBeNull()
+})
+
+describe("Stats tab", () => {
+  it("sits beside Play and Build and shows the deck's stats in place of its list", () => {
+    const onModeChange = jest.fn()
+    const view = renderDeckView({
+      mode: "stats",
+      deckKey: "deck-key",
+      onModeChange,
+      cards: [forest],
+      savedCards: [island],
+      onStartGame: jest.fn(),
+    })
+
+    expect(view.getByTestId("deck-mode-stats").props.accessibilityState).toMatchObject({
+      selected: true,
+    })
+    expect(view.getByTestId("deck-stats-body")).toHaveTextContent("deck-key")
+    expect(view.getByText("Magic · Commander · 2 cards")).toBeTruthy()
+    expect(view.queryByLabelText("2× Island")).toBeNull()
+    expect(view.getByText("Start a game")).toBeTruthy()
+
+    fireEvent.press(view.getByTestId("deck-mode-build"))
+    expect(onModeChange).toHaveBeenCalledWith("build")
+  })
+
+  it("is absent for a game that keeps no results", () => {
+    const view = renderDeckView({ mode: "play", game: "riftbound", format: "constructed" })
+
+    expect(view.getByTestId("deck-mode-build")).toBeTruthy()
+    expect(view.queryByTestId("deck-mode-stats")).toBeNull()
+  })
+
+  it("does not mount Stats in Play or Build", () => {
+    expect(
+      renderDeckView({ mode: "play", deckKey: "deck-key" }).queryByTestId("deck-stats-body"),
+    ).toBeNull()
+    expect(
+      renderDeckView({ mode: "build", deckKey: "deck-key" }).queryByTestId("deck-stats-body"),
+    ).toBeNull()
+  })
 })
 
 describe("Play bar", () => {
@@ -295,4 +351,434 @@ it("lists deck rule warnings with their fix while building, never blocking the s
   expect(view.getByText("Chosen Champion + Main deck: 4 of 40. Add 36.")).toBeTruthy()
   expect(view.getByText("Pouty Poro has 4 copies. Remove 1 to get to 3.")).toBeTruthy()
   expect(view.getByTestId("save-version-button")).toBeEnabled()
+})
+
+it("offers Add to collection from the ownership bar even before catalog prices load", () => {
+  const onAddToCollection = jest.fn()
+  const view = renderDeckView({ deckKey: "deck-1", onAddToCollection })
+
+  expect(view.queryByTestId("deck-buy-missing")).toBeNull()
+  fireEvent.press(view.getByTestId("deck-add-to-collection"))
+  expect(onAddToCollection).toHaveBeenCalledWith("shown")
+
+  fireEvent(view.getByTestId("deck-built-switch"), "valueChange", true)
+  fireEvent.press(view.getByTestId("deck-pull-add-missing"))
+  expect(onAddToCollection).toHaveBeenCalledWith("saved")
+})
+
+it("excludes Commander sideboard cards from ownership and Buy missing by default, with a toggle to include them", () => {
+  localCardDb.clearAll()
+  catalogDb.clearAll()
+  catalogDb.replacePrintings(
+    "mtg",
+    [
+      {
+        game: "mtg",
+        printingId: "sol-cmm",
+        cardId: "ora-sol",
+        name: "Sol Ring",
+        nameNormalized: "sol ring",
+        setCode: "cmm",
+        collectorNumber: "410",
+        tcgplayerId: 101,
+        finishes: ["nonfoil"],
+      },
+      {
+        game: "mtg",
+        printingId: "rhystic-woe",
+        cardId: "ora-rhystic",
+        name: "Rhystic Study",
+        nameNormalized: "rhystic study",
+        setCode: "woe",
+        collectorNumber: "1",
+        tcgplayerId: 102,
+        finishes: ["nonfoil"],
+      },
+    ],
+    "v1",
+  )
+  catalogDb.replacePrices("mtg", [
+    {
+      game: "mtg",
+      printingId: "sol-cmm",
+      finish: "nonfoil",
+      source: "cardkingdom",
+      currency: "USD",
+      retailCents: 200,
+      updatedAt: "2026-11-28T00:00:00Z",
+    },
+    {
+      game: "mtg",
+      printingId: "rhystic-woe",
+      finish: "nonfoil",
+      source: "cardkingdom",
+      currency: "USD",
+      retailCents: 4000,
+      updatedAt: "2026-11-28T00:00:00Z",
+    },
+  ])
+  const sol = { name: "Sol Ring", quantity: 1, oracleId: "ora-sol", scryfallId: "sol-cmm" }
+  const considering = {
+    name: "Rhystic Study",
+    quantity: 1,
+    oracleId: "ora-rhystic",
+    scryfallId: "rhystic-woe",
+    section: "sideboard",
+  }
+
+  const commander = renderDeckView({ format: "commander", cards: [sol, considering] })
+  expect(commander.getByText("Owned 0 of 1")).toBeTruthy()
+  expect(commander.getByText("1 missing · $2.00")).toBeTruthy()
+
+  fireEvent.press(commander.getByTestId("deck-buy-missing"))
+  expect(commander.getByText("Open Card Kingdom with 1 card")).toBeTruthy()
+  fireEvent(commander.getByTestId("store-checkout-include-sideboard"), "valueChange", true)
+  expect(commander.getByText("Owned 0 of 2")).toBeTruthy()
+  expect(commander.getByText("2 missing · $42.00")).toBeTruthy()
+  expect(commander.getByText("Open Card Kingdom with 2 cards")).toBeTruthy()
+
+  const modern = renderDeckView({ format: "modern", cards: [sol, considering] })
+  expect(modern.getByText("Owned 0 of 2")).toBeTruthy()
+  expect(modern.getByText("2 missing · $42.00")).toBeTruthy()
+  fireEvent.press(modern.getByTestId("deck-buy-missing"))
+  expect(modern.queryByTestId("store-checkout-include-sideboard")).toBeNull()
+
+  addCollectionCard({
+    game: "mtg",
+    cardId: "ora-sol",
+    printingId: "sol-cmm",
+    name: "Sol Ring",
+    setCode: "cmm",
+    collectorNumber: "410",
+    quantity: 1,
+  })
+  const ownedMain = renderDeckView({ format: "commander", cards: [sol, considering] })
+  expect(ownedMain.getByText("Owned 1 of 1")).toBeTruthy()
+  fireEvent.press(ownedMain.getByTestId("deck-buy-missing"))
+  expect(ownedMain.getByText("Open Card Kingdom with 1 card")).toBeTruthy()
+  expect(
+    ownedMain.getByTestId("store-checkout-include-sideboard").props.accessibilityState,
+  ).toEqual(expect.objectContaining({ checked: true }))
+  expect(ownedMain.getByText("1 missing · $40.00")).toBeTruthy()
+
+  const onAddToCollection = jest.fn()
+  const ownedMainActions = renderDeckView({
+    format: "commander",
+    cards: [sol, considering],
+    onAddToCollection,
+  })
+  expect(ownedMainActions.queryByTestId("deck-add-to-collection")).toBeNull()
+  expect(ownedMainActions.getByTestId("deck-buy-missing")).toBeTruthy()
+
+  const sideOnly = renderDeckView({ format: "commander", cards: [considering] })
+  expect(sideOnly.getByText("Owned 0 of 1")).toBeTruthy()
+  fireEvent.press(sideOnly.getByTestId("deck-buy-missing"))
+  expect(sideOnly.getByText("Open Card Kingdom with 1 card")).toBeTruthy()
+  fireEvent(sideOnly.getByTestId("store-checkout-include-sideboard"), "valueChange", true)
+})
+
+it("computes Commander deck ownership once per render even with sideboard cards", () => {
+  localCardDb.clearAll()
+  catalogDb.clearAll()
+  catalogDb.replacePrintings(
+    "mtg",
+    [
+      {
+        game: "mtg",
+        printingId: "sol-cmm",
+        cardId: "ora-sol",
+        name: "Sol Ring",
+        nameNormalized: "sol ring",
+        setCode: "cmm",
+        collectorNumber: "410",
+        finishes: ["nonfoil"],
+      },
+      {
+        game: "mtg",
+        printingId: "rhystic-woe",
+        cardId: "ora-rhystic",
+        name: "Rhystic Study",
+        nameNormalized: "rhystic study",
+        setCode: "woe",
+        collectorNumber: "1",
+        finishes: ["nonfoil"],
+      },
+    ],
+    "v1",
+  )
+  catalogDb.replacePrices("mtg", [
+    {
+      game: "mtg",
+      printingId: "sol-cmm",
+      finish: "nonfoil",
+      source: "cardkingdom",
+      currency: "USD",
+      retailCents: 200,
+      updatedAt: "2026-11-28T00:00:00Z",
+    },
+    {
+      game: "mtg",
+      printingId: "rhystic-woe",
+      finish: "nonfoil",
+      source: "cardkingdom",
+      currency: "USD",
+      retailCents: 4000,
+      updatedAt: "2026-11-28T00:00:00Z",
+    },
+  ])
+  addCollectionCard({
+    game: "mtg",
+    cardId: "ora-sol",
+    printingId: "sol-cmm",
+    name: "Sol Ring",
+    setCode: "cmm",
+    collectorNumber: "410",
+    quantity: 1,
+  })
+  const sol = { name: "Sol Ring", quantity: 1, oracleId: "ora-sol", scryfallId: "sol-cmm" }
+  const considering = {
+    name: "Rhystic Study",
+    quantity: 1,
+    oracleId: "ora-rhystic",
+    scryfallId: "rhystic-woe",
+    section: "sideboard",
+  }
+
+  const ownedSpy = jest.spyOn(localCardDb, "ownedQuantitiesByCardId")
+  try {
+    renderDeckView({ format: "commander", cards: [sol, considering] })
+    expect(ownedSpy).toHaveBeenCalledTimes(1)
+  } finally {
+    ownedSpy.mockRestore()
+  }
+})
+
+it("keeps owned badges and prices on sideboard rows while checkout totals stay sideboard-excluded", () => {
+  localCardDb.clearAll()
+  catalogDb.clearAll()
+  catalogDb.replacePrintings(
+    "mtg",
+    [
+      {
+        game: "mtg",
+        printingId: "sol-cmm",
+        cardId: "ora-sol",
+        name: "Sol Ring",
+        nameNormalized: "sol ring",
+        setCode: "cmm",
+        collectorNumber: "410",
+        finishes: ["nonfoil"],
+      },
+      {
+        game: "mtg",
+        printingId: "rhystic-woe",
+        cardId: "ora-rhystic",
+        name: "Rhystic Study",
+        nameNormalized: "rhystic study",
+        setCode: "woe",
+        collectorNumber: "1",
+        finishes: ["nonfoil"],
+      },
+    ],
+    "v1",
+  )
+  catalogDb.replacePrices("mtg", [
+    {
+      game: "mtg",
+      printingId: "sol-cmm",
+      finish: "nonfoil",
+      source: "cardkingdom",
+      currency: "USD",
+      retailCents: 200,
+      updatedAt: "2026-11-28T00:00:00Z",
+    },
+    {
+      game: "mtg",
+      printingId: "rhystic-woe",
+      finish: "nonfoil",
+      source: "cardkingdom",
+      currency: "USD",
+      retailCents: 4000,
+      updatedAt: "2026-11-28T00:00:00Z",
+    },
+  ])
+  addCollectionCard({
+    game: "mtg",
+    cardId: "ora-sol",
+    printingId: "sol-cmm",
+    name: "Sol Ring",
+    setCode: "cmm",
+    collectorNumber: "410",
+    quantity: 1,
+  })
+  addCollectionCard({
+    game: "mtg",
+    cardId: "ora-rhystic",
+    printingId: "rhystic-woe",
+    name: "Rhystic Study",
+    setCode: "woe",
+    collectorNumber: "1",
+    quantity: 1,
+  })
+  const sol = { name: "Sol Ring", quantity: 1, oracleId: "ora-sol", scryfallId: "sol-cmm" }
+  const considering = {
+    name: "Rhystic Study",
+    quantity: 1,
+    oracleId: "ora-rhystic",
+    scryfallId: "rhystic-woe",
+    section: "sideboard",
+  }
+
+  const view = renderDeckView({ format: "commander", cards: [sol, considering] })
+  expect(view.getAllByText("Owned")).toHaveLength(2)
+  expect(view.getByText("$40.00")).toBeTruthy()
+  expect(view.getByText("Owned 1 of 1")).toBeTruthy()
+})
+
+describe("per-card prices and owned badges in Build list", () => {
+  beforeEach(() => {
+    localCardDb.clearAll()
+    catalogDb.clearAll()
+    catalogDb.replacePrintings(
+      "mtg",
+      [
+        {
+          game: "mtg",
+          printingId: "sol-cmm",
+          cardId: "ora-sol",
+          name: "Sol Ring",
+          nameNormalized: "sol ring",
+          setCode: "cmm",
+          collectorNumber: "410",
+          finishes: ["nonfoil"],
+        },
+        {
+          game: "mtg",
+          printingId: "bolt-fdn",
+          cardId: "ora-bolt",
+          name: "Lightning Bolt",
+          nameNormalized: "lightning bolt",
+          setCode: "fdn",
+          collectorNumber: "100",
+          finishes: ["nonfoil"],
+        },
+        {
+          game: "mtg",
+          printingId: "rift-cmm",
+          cardId: "ora-rift",
+          name: "Cyclonic Rift",
+          nameNormalized: "cyclonic rift",
+          setCode: "cmm",
+          collectorNumber: "84",
+          finishes: ["nonfoil"],
+        },
+      ],
+      "v1",
+    )
+    catalogDb.replacePrices("mtg", [
+      {
+        game: "mtg",
+        printingId: "sol-cmm",
+        finish: "nonfoil",
+        source: "tcgplayer",
+        currency: "USD",
+        retailCents: 250,
+        updatedAt: "2026-11-24T00:00:00Z",
+      },
+      {
+        game: "mtg",
+        printingId: "bolt-fdn",
+        finish: "nonfoil",
+        source: "tcgplayer",
+        currency: "USD",
+        retailCents: 150,
+        updatedAt: "2026-11-24T00:00:00Z",
+      },
+      {
+        game: "mtg",
+        printingId: "rift-cmm",
+        finish: "nonfoil",
+        source: "tcgplayer",
+        currency: "USD",
+        retailCents: 3499,
+        updatedAt: "2026-11-24T00:00:00Z",
+      },
+    ])
+  })
+
+  afterEach(() => {
+    localCardDb.clearAll()
+    catalogDb.clearAll()
+  })
+
+  it("shows formatted prices with Owned, partial Owned ratio, and unowned states and updates reactively", () => {
+    addCollectionCard({
+      game: "mtg",
+      cardId: "ora-sol",
+      printingId: "sol-cmm",
+      name: "Sol Ring",
+      setCode: "cmm",
+      collectorNumber: "410",
+      quantity: 1,
+    })
+    addCollectionCard({
+      game: "mtg",
+      cardId: "ora-bolt",
+      printingId: "bolt-fdn",
+      name: "Lightning Bolt",
+      setCode: "fdn",
+      collectorNumber: "100",
+      quantity: 2,
+    })
+
+    const cards = [
+      { name: "Sol Ring", quantity: 1, oracleId: "ora-sol", scryfallId: "sol-cmm" },
+      { name: "Lightning Bolt", quantity: 4, oracleId: "ora-bolt", scryfallId: "bolt-fdn" },
+      { name: "Cyclonic Rift", quantity: 1, oracleId: "ora-rift", scryfallId: "rift-cmm" },
+    ]
+    const perRowSpy = jest.spyOn(catalogDb, "getPricesForPrinting")
+    try {
+      const view = renderDeckView({ format: "modern", cards, savedCards: cards })
+      expect(view.getByText("$2.50")).toBeTruthy()
+      expect(view.getByText("Owned")).toBeTruthy()
+      expect(view.getByLabelText("1× Sol Ring, $2.50, Owned")).toBeTruthy()
+      expect(view.getByText("$1.50")).toBeTruthy()
+      expect(view.getByText("Owned 2/4")).toBeTruthy()
+      expect(view.getByLabelText("4× Lightning Bolt, $1.50, Owned 2/4")).toBeTruthy()
+      expect(view.getByText("$34.99")).toBeTruthy()
+      expect(view.getByLabelText("1× Cyclonic Rift, $34.99")).toBeTruthy()
+      expect(perRowSpy).not.toHaveBeenCalled()
+
+      act(() => {
+        addCollectionCard({
+          game: "mtg",
+          cardId: "ora-rift",
+          printingId: "rift-cmm",
+          name: "Cyclonic Rift",
+          setCode: "cmm",
+          collectorNumber: "84",
+          quantity: 1,
+        })
+      })
+      expect(view.getAllByText("Owned")).toHaveLength(2)
+    } finally {
+      perRowSpy.mockRestore()
+    }
+  })
+
+  it("does not show Build row prices or owned badges in Play mode", () => {
+    addCollectionCard({
+      game: "mtg",
+      cardId: "ora-sol",
+      printingId: "sol-cmm",
+      name: "Sol Ring",
+      setCode: "cmm",
+      collectorNumber: "410",
+      quantity: 1,
+    })
+    const cards = [{ name: "Sol Ring", quantity: 1, oracleId: "ora-sol", scryfallId: "sol-cmm" }]
+    const view = renderDeckView({ mode: "play", cards, savedCards: cards })
+    expect(view.queryByText("$2.50")).toBeNull()
+    expect(view.queryByText("Owned")).toBeNull()
+  })
 })

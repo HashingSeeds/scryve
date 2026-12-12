@@ -144,6 +144,7 @@ const GLYPH_SIZE = 24
 /** why: stroked SVG stays crisp at any size without @2x/@3x assets. Every glyph shares the Svg's one stroke weight. */
 const glyphRegistry = {
   back: () => <Path d="m15 18-6-6 6-6" />,
+  forward: () => <Path d="m9 18 6-6-6-6" />,
   arrowBack: () => <Path d="M19 12H5m7 7-7-7 7-7" />,
   chevronDown: () => <Path d="m6 9 6 6 6-6" />,
   more: () => (
@@ -265,5 +266,5 @@ const $imageStyleBase: ImageStyle = {
   resizeMode: "contain",
 }
 
-const MIRRORED_IN_RTL = new Set<IconTypes>(["back", "arrowBack", "caretRight"])
+const MIRRORED_IN_RTL = new Set<IconTypes>(["back", "forward", "arrowBack", "caretRight"])
 const $mirrored: ImageStyle = { transform: [{ scaleX: -1 }] }

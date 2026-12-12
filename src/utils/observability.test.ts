@@ -75,18 +75,13 @@ describe("observability initialization", () => {
     setTelemetryAdapter()
   })
 
-  const mobileMasking = { maskAllText: true, maskAllImages: true, maskAllVectors: true }
   const browserMasking = { maskAllText: true, maskAllInputs: true, blockAllMedia: true }
 
-  it.each([
-    ["ios", 0, Sentry.mobileReplayIntegration, mobileMasking],
-    ["android", 1, Sentry.mobileReplayIntegration, mobileMasking],
-    ["web", 1, Sentry.browserReplayIntegration, browserMasking],
-  ] as const)("configures replay for %s", (platform, errorReplaySampleRate, replay, masking) => {
+  it.each(["ios", "android"] as const)("disables mobile session replay on %s", (platform) => {
     jest.replaceProperty(Platform, "OS", platform)
     initObservability()
 
-    expect(replay).toHaveBeenCalledWith(masking)
+    expect(Sentry.mobileReplayIntegration).not.toHaveBeenCalled()
     expect(Sentry.reactNativeTracingIntegration).toHaveBeenCalledWith({
       traceFetch: false,
       traceXHR: false,
@@ -97,9 +92,30 @@ describe("observability initialization", () => {
         sendDefaultPii: false,
         enableLogs: false,
         replaysSessionSampleRate: 0,
-        replaysOnErrorSampleRate: errorReplaySampleRate,
+        replaysOnErrorSampleRate: 0,
+        integrations: [{ type: "tracing" }, { type: "navigation" }, { type: "feedback" }],
+      }),
+    )
+  })
+
+  it("configures browser session replay on web", () => {
+    jest.replaceProperty(Platform, "OS", "web")
+    initObservability()
+
+    expect(Sentry.browserReplayIntegration).toHaveBeenCalledWith(browserMasking)
+    expect(Sentry.reactNativeTracingIntegration).toHaveBeenCalledWith({
+      traceFetch: false,
+      traceXHR: false,
+    })
+
+    expect(Sentry.init).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sendDefaultPii: false,
+        enableLogs: false,
+        replaysSessionSampleRate: 0,
+        replaysOnErrorSampleRate: 1,
         integrations: [
-          { type: platform === "web" ? "browserReplay" : "mobileReplay" },
+          { type: "browserReplay" },
           { type: "tracing" },
           { type: "navigation" },
           { type: "feedback" },

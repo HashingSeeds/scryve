@@ -147,10 +147,21 @@ export const list = query({
     const identity = args.colors?.length
       ? IDENTITY_COLORS.filter((color) => args.colors?.includes(color))
       : undefined
+    if (!term) {
+      const browse = ctx.db
+        .query("deckCatalogs")
+        .withIndex("by_game_and_format_and_published_at_and_fetched_at", (q) =>
+          q.eq("game", game).eq("format", format),
+        )
+        .order("desc")
+      return await (
+        identity ? browse.filter((q) => q.eq(q.field("identityColors"), identity)) : browse
+      ).take(BROWSE_LIMIT)
+    }
     const byName = await catalogQuery(ctx, { game, format, query: term })
       .filter((q) => (identity ? q.eq(q.field("identityColors"), identity) : true))
       .take(BROWSE_LIMIT)
-    if (!term || byName.length === BROWSE_LIMIT) return byName
+    if (byName.length === BROWSE_LIMIT) return byName
     const byText = await ctx.db
       .query("deckCatalogs")
       .withSearchIndex("search_text_by_format", (search) =>
@@ -204,7 +215,9 @@ export const upsert = internalMutation({
       name: args.name,
       ...(args.format ? { format: args.format } : {}),
       ...(args.sourceUrl ? { sourceUrl: args.sourceUrl } : {}),
-      ...(args.publishedAt === undefined ? {} : { publishedAt: args.publishedAt }),
+      ...(args.publishedAt !== undefined && Number.isFinite(args.publishedAt)
+        ? { publishedAt: args.publishedAt }
+        : {}),
       ...(args.identityColors ? { identityColors: args.identityColors } : {}),
       fetchedAt,
     }
@@ -631,8 +644,12 @@ export const refreshScheduled = internalAction({
     if (env.CARD_CATALOG_SYNC === "off") return null
     if (await actionCapabilityEnabled(ctx, "mtg", "exampleDecks")) {
       await ctx.runMutation(internal.deckCatalogs.seedMagicExamples, {})
-      await ctx.runMutation(internal.deckImports.requestCatalogRefresh, {})
-      await ctx.scheduler.runAfter(0, internal.deckImports.fillPreconIdentity, { cursor: null })
+      const { identityPending } = await ctx.runMutation(
+        internal.deckImports.requestCatalogRefresh,
+        { force: true, fillIdentity: true },
+      )
+      if (identityPending)
+        await ctx.scheduler.runAfter(0, internal.deckImports.fillPreconIdentity, { cursor: null })
     }
     for (const game of GAME_SYSTEM_IDS.filter(isProviderGame)) {
       for (const format of GAME_PROVIDERS[game].deckFeed?.formats ?? []) {

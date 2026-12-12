@@ -10,7 +10,7 @@ import {
   useState,
 } from "react"
 import type { TextStyle, ViewStyle } from "react-native"
-import { ActivityIndicator, AppState, Platform, ScrollView, Share, View } from "react-native"
+import { ActivityIndicator, AppState, ScrollView, Share, View } from "react-native"
 import { useUser } from "@clerk/expo"
 import { useMutation } from "convex/react"
 
@@ -55,6 +55,7 @@ import {
   ConnectedLogDialog,
   type ConnectedLogFeed,
 } from "@/features/connected/ConnectedLogDialog"
+import { createLobbyIdentifiers } from "@/features/connected/identifiers"
 import { InviteCard } from "@/features/connected/InviteCard"
 import { buildInviteQrPayload, buildInviteUrl } from "@/features/connected/inviteLinks"
 import {
@@ -64,10 +65,7 @@ import {
 } from "@/features/connected/layoutChoice"
 import type { PendingLifeAction } from "@/features/connected/model"
 import { removeResumeEntryEverywhere } from "@/features/connected/persistence"
-import {
-  PlayerActionsDialog,
-  type ReportablePlayer,
-} from "@/features/connected/PlayerActionsDialog"
+import type { ReportablePlayer } from "@/features/connected/PlayerActionsDialog"
 import type { PeerLatency } from "@/features/connected/syncLatency"
 import { SyncStatsOverlay } from "@/features/connected/SyncStatsOverlay"
 import { treacheryRoleLabel, TreacheryRoleDialog } from "@/features/connected/TreacheryRoleDialog"
@@ -79,10 +77,9 @@ import {
   type FinishBlocker,
 } from "@/features/connected/useConnectedEnding"
 import { useConnectedGame, type ConnectedGameRuntime } from "@/features/connected/useConnectedGame"
-import { useConnectedPregame, type PregameActions } from "@/features/connected/useConnectedPregame"
 import { useConvexOnline } from "@/features/connected/useConvexOnline"
 import { isSharedDeckKey } from "@/features/decks/sharedDecks"
-import { CLAIM_CHIP, type DiceSeatChip, type TurnChipState } from "@/features/game/dice"
+import type { DiceSeatChip } from "@/features/game/dice"
 import { asPlayerId, matchContextLabel } from "@/features/game/domain"
 import { GameBoard, useBoardChrome } from "@/features/game/GameBoard"
 import type { BoardSize } from "@/features/game/GameBoardStage"
@@ -112,10 +109,10 @@ import {
   teamValueLabel,
 } from "@/features/game/teams"
 import { TurnDialog, useChessMinutes, useTurnsEnabled } from "@/features/game/TurnDialog"
-import { PASS_UNDO_MS } from "@/features/game/turnTab"
 import type { CommanderSlot, GamePlayer, PlayerId } from "@/features/game/types"
+import { useBoardTurn } from "@/features/game/useBoardTurn"
 import { usePhoneHint } from "@/features/game/usePhoneHint"
-import { NearbyPlayersDialog } from "@/features/lan/NearbyPlayersDialog"
+import { useConnectedPregame, type PregameActions } from "@/features/game/usePregame"
 import { modeChipBeside } from "@/features/modes/modeChipBeside"
 import { modeLogRow } from "@/features/modes/modeLogRow"
 import { ModesDialog } from "@/features/modes/ModesDialog"
@@ -133,12 +130,14 @@ import { useElapsedSince } from "@/utils/useElapsedSince"
 import { usePageBackgroundColor } from "@/utils/usePageBackgroundColor"
 import { useStructurallyStable } from "@/utils/useStructurallyStable"
 
+import { ConnectedGameSettings } from "./ConnectedGameSettingsSheet"
 import { api } from "../../convex/_generated/api"
 import type { Id } from "../../convex/_generated/dataModel"
 import { shownMarkShape } from "../../convex/lib/appearance"
+import type { ActiveSetupPatch } from "../../convex/lib/games/setup"
 import type { SystemId } from "../../convex/lib/systems"
 import { isTeamVariant } from "../../convex/lib/teamVariants"
-import { nextTurnSeat, sharesTurn, turnGroupOf, turnLead } from "../../convex/lib/turns"
+import { turnLead } from "../../convex/lib/turns"
 
 type ConnectedBoardScreenProps = {
   publicId: string
@@ -321,6 +320,7 @@ type ConnectedBoardReadyProps = {
   onRevealRole?: () => Promise<unknown>
   onSetPartners?: (seat: number, partners: boolean) => void
   onEndMatch?: EndMatch
+  onUpdateSetup?: (patch: ActiveSetupPatch) => Promise<void>
   roleRevealOnline: boolean
   partnersOnline: boolean
   turns: boolean
@@ -398,6 +398,7 @@ interface ConnectedBoardRuntimeProps {
   onRevealRole?: () => Promise<unknown>
   onSetPartners?: (seat: number, partners: boolean) => void
   onEndMatch?: EndMatch
+  onUpdateSetup?: (patch: ActiveSetupPatch) => Promise<void>
   roleRevealOnline?: boolean
   pregame?: PregameActions
 }
@@ -407,6 +408,7 @@ function ConvexConnectedBoard(props: ConnectedBoardRuntimeProps) {
   const reveal = useMutation(api.games.revealMyRole)
   const leaveGame = useMutation(api.games.leaveMyGame)
   const endMatch = useMutation(api.games.endMatch)
+  const updateGameSetup = useMutation(api.games.updateGameSetup)
   const rollFirst = useMutation(api.games.rollFirstPlayer)
   const chooseFirst = useMutation(api.games.chooseFirstPlayer)
   const keepHand = useMutation(api.games.keepHand)
@@ -445,6 +447,53 @@ function ConvexConnectedBoard(props: ConnectedBoardRuntimeProps) {
     }),
     [chooseFirst, keepHand, publicId, rollFirst],
   )
+  const currentPlayerCount = runtime.status === "ready" ? runtime.projection.playerCount : 0
+  const onUpdateSetup = useCallback(
+    async (setup: ActiveSetupPatch) => {
+      if (!online) throw new Error(translate("connected:board.gameSheet.reconnectToChange"))
+      const ids =
+        setup.playerCount !== undefined && setup.playerCount > currentPlayerCount
+          ? await createLobbyIdentifiers()
+          : undefined
+      await updateGameSetup({
+        publicId,
+        setup,
+        ...(ids
+          ? {
+              invite: {
+                token: ids.inviteToken,
+                manualCodeCandidates: ids.manualCodeCandidates,
+              },
+            }
+          : {}),
+      })
+    },
+    [currentPlayerCount, online, publicId, updateGameSetup],
+  )
+  const onEndMatch = useCallback<EndMatch>(
+    async (seats, setup) => {
+      if (setup && !online)
+        throw new Error(translate("connected:board.gameSheet.reconnectToChange"))
+      const ids =
+        setup?.playerCount !== undefined && setup.playerCount > currentPlayerCount
+          ? await createLobbyIdentifiers()
+          : undefined
+      await endMatch({
+        publicId,
+        seats,
+        ...(setup ? { setup } : {}),
+        ...(ids
+          ? {
+              invite: {
+                token: ids.inviteToken,
+                manualCodeCandidates: ids.manualCodeCandidates,
+              },
+            }
+          : {}),
+      })
+    },
+    [currentPlayerCount, endMatch, online, publicId],
+  )
   return (
     <ConnectedBoardWithRuntime
       {...props}
@@ -452,7 +501,8 @@ function ConvexConnectedBoard(props: ConnectedBoardRuntimeProps) {
       pregame={pregame}
       onRevealRole={onRevealRole}
       onSetPartners={onSetPartners}
-      onEndMatch={(seats) => endMatch({ publicId, seats })}
+      onEndMatch={onEndMatch}
+      onUpdateSetup={onUpdateSetup}
       roleRevealOnline={online}
       onLeave={onLeave ? leave : undefined}
     />
@@ -503,6 +553,7 @@ export function ConnectedBoardWithRuntime({
   onRevealRole,
   onSetPartners,
   onEndMatch,
+  onUpdateSetup,
   roleRevealOnline = false,
   pregame,
   runtime,
@@ -696,6 +747,7 @@ export function ConnectedBoardWithRuntime({
                 onRevealRole={onRevealRole}
                 onSetPartners={onSetPartners}
                 onEndMatch={onEndMatch}
+                onUpdateSetup={onUpdateSetup}
                 roleRevealOnline={roleRevealOnline}
                 partnersOnline={roleRevealOnline && runtime.connectionStatus !== "offline"}
                 turns={turns}
@@ -712,27 +764,13 @@ export function ConnectedBoardWithRuntime({
 }
 
 type BoardOverlay =
-  | "status"
-  | "match"
-  | "finish"
-  | "leave"
-  | "players"
-  // why: iOS can't present the invite or watch sheet until the player actions Modal has faded out.
-  | "inviteAfterPlayers"
-  | "invite"
-  | "watchAfterPlayers"
-  | "watch"
-  | "role"
-  | "turn"
-  | "log"
+  "status" | "match" | "finish" | "leave" | "players" | "invite" | "watch" | "role" | "turn" | "log"
 
 const GRID_LOCKING_OVERLAYS: ReadonlySet<BoardOverlay> = new Set([
   "status",
   "match",
   "finish",
   "players",
-  "inviteAfterPlayers",
-  "watchAfterPlayers",
   "role",
 ])
 
@@ -761,6 +799,7 @@ const ConnectedBoardReady = memo(function ConnectedBoardReady({
   onRevealRole,
   onSetPartners,
   onEndMatch,
+  onUpdateSetup,
   roleRevealOnline,
   partnersOnline,
   turns,
@@ -803,12 +842,6 @@ const ConnectedBoardReady = memo(function ConnectedBoardReady({
   const [chessMinutes] = useChessMinutes(localGameRepository)
   const chessAppliedTo = useRef<string>(undefined)
   const openLog = useCallback(() => setOverlay("log"), [])
-  const [passUndo, setPassUndo] = useState<{ operationId: string; passerId: string }>()
-  useEffect(() => {
-    if (!passUndo) return
-    const expire = setTimeout(() => setPassUndo(undefined), PASS_UNDO_MS)
-    return () => clearTimeout(expire)
-  }, [passUndo])
   const tabOn = turns && turnsEnabled
   const named = game.players.map(({ playerId, displayName }) => ({
     id: playerId,
@@ -1139,28 +1172,22 @@ const ConnectedBoardReady = memo(function ConnectedBoardReady({
       color: player.color,
       shape: shownMarkShape(player),
     }))
-  // why: any device holding a seat in the active group may act for it, and the engine checks the acting seat shares the turn.
-  const actingSeat = turn && turnGroupOf(turnGroups, turn.playerId).find((id) => controlled.has(id))
-  const myTurn = actingSeat !== undefined
-  const undoSeat =
-    turn?.previous &&
-    turnGroupOf(turnGroups, turn.previous.playerId).find((id) => controlled.has(id))
-  function nextPlayerId() {
-    if (!turn) return undefined
-    return nextTurnSeat(
-      turnSeats.map(({ playerId }) => playerId),
-      turn.playerId,
-      (id) => view.out.includes(id),
-      turnGroups,
-    )
-  }
-  function passTo(next: string) {
-    if (!turn || !actingSeat || !table) return
-    const operationId = table.passTurn(actingSeat, next)
-    if (!operationId) return
-    setPassUndo({ operationId, passerId: actingSeat })
-  }
   const turnsOn = tabOn && active && table !== undefined
+  const boardTurn = useBoardTurn({
+    gameId: publicId,
+    enabled: turnsOn,
+    turn,
+    groups: turnGroups,
+    seats: turnSeats,
+    players: named,
+    controlled,
+    orderOf: () => turnSeats.map(({ playerId }) => playerId),
+    isOut: (id) => view.out.includes(id),
+    actions: table,
+    passLabel: localGameRepository,
+    onOpen: () => setOverlay("turn"),
+  })
+  const { actingSeat, undoSeat } = boardTurn
   const boardModes = useBoardModes({
     modes: active ? table?.table.modes : undefined,
     turn: table?.table.turn,
@@ -1170,28 +1197,7 @@ const ConnectedBoardReady = memo(function ConnectedBoardReady({
     act: (action) => table?.modeAction(action) ?? false,
     turnsOn,
   })
-  const dieOnChip = turnsOn && !!turn && !!boardModes.planar
-  const turnChip: TurnChipState | undefined =
-    turnsOn && turn
-      ? {
-          turn,
-          canPress: myTurn,
-          nameOf: (playerId) => teamName(named, turnGroups, playerId),
-          seatOf: (playerId) => turnSeats.find((seat) => seat.playerId === playerId),
-          passLabelShown: localGameRepository.passLabelShown(),
-          onStart: () => actingSeat && table?.startTurn(actingSeat),
-          onPass: (next) => {
-            localGameRepository.notePass()
-            passTo(next)
-          },
-          onPause: () => {
-            if (!actingSeat) return
-            if (turn.priorityPlayerId) table?.setPriority(actingSeat, undefined)
-            else table?.pauseTurn(actingSeat, !turn.paused)
-          },
-          onLongPress: () => setOverlay("turn"),
-        }
-      : undefined
+  const dieOnChip = !!boardTurn.boardTurns && !!boardModes.planar
   const pregameSeat = useConnectedPregame({
     publicId,
     game,
@@ -1202,78 +1208,39 @@ const ConnectedBoardReady = memo(function ConnectedBoardReady({
   const firstPlayerId = game.firstPlayer?.playerId
   const autoTurn = useRef<string>(undefined)
   useEffect(() => {
-    if (!turnsOn || turn || !firstPlayerId || !controlled.has(firstPlayerId)) return
+    if (!firstPlayerId) {
+      autoTurn.current = undefined
+      return
+    }
+    if (!turnsOn || turn || !controlled.has(firstPlayerId)) return
     if (autoTurn.current === firstPlayerId) return
     autoTurn.current = firstPlayerId
     table?.setTurn(firstPlayerId, firstPlayerId)
   }, [controlled, firstPlayerId, table, turn, turnsOn])
+  const turnChipOptions = {
+    choosingFirst: pregameSeat.choosingFirst,
+    showsFirstChip: pregameSeat.showsFirstChip,
+    beside: (id: string) =>
+      modeChipBeside(boardModes, id, { dieOnChip, plays: (seat) => controlled.has(seat) }),
+  }
   const seatGrid = {
     ...dice.grid,
     bag: bagWithPlane(dice.grid.bag, boardModes),
     seatFor: (player: GamePlayer) => dice.grid.seatFor(player) ?? pregameSeat.seatFor(player.id),
     onPressSeat: (player: GamePlayer) => {
       if (!pregameSeat.pressOffer || dice.grid.seatFor(player)) return dice.grid.onPressSeat(player)
-      pregameSeat.pressOffer(player.id)
+      pregameSeat.pressOffer(player)
     },
     onChoose: (player: GamePlayer, order: "first" | "second") => {
       if (!pregameSeat.choose) return dice.grid.onChoose(player, order)
       pregameSeat.choose(player.id, order)
     },
     onMulligan: pregameSeat.mulligan,
-    chipsFor: (player: GamePlayer): DiceSeatChip[] => {
-      const chips = dice.grid.chipsFor(player)
-      if (turnChip && sharesTurn(turnGroups, turnChip.turn.playerId, player.id))
-        return [
-          ...chips.filter(({ kind }) => kind === "roll"),
-          {
-            kind: "turn",
-            state: {
-              ...turnChip,
-              beside: modeChipBeside(boardModes, player.id, {
-                dieOnChip,
-                plays: (seat) => controlled.has(seat),
-              }),
-            },
-          },
-        ]
-      if (passUndo && sharesTurn(turnGroups, passUndo.passerId, player.id))
-        return [
-          ...chips,
-          {
-            kind: "undoPass",
-            onUndo: () => {
-              table?.undoTurn(passUndo.passerId, passUndo.operationId)
-              setPassUndo(undefined)
-            },
-          },
-        ]
-      if (turnChip && turn?.bank && !turn.waiting) {
-        const active =
-          !!turn.priorityPlayerId && sharesTurn(turnGroups, turn.priorityPlayerId, player.id)
-        const canPress = controlled.has(player.id) || (active && myTurn)
-        const actor = controlled.has(player.id) ? player.id : actingSeat
-        return [
-          ...chips,
-          {
-            kind: "priority",
-            state: {
-              turn,
-              playerId: turnLead(turnGroups, player.id),
-              active,
-              canPress,
-              onToggle: () => actor && table?.setPriority(actor, active ? undefined : player.id),
-            },
-          },
-        ]
-      }
-      const first: DiceSeatChip[] = pregameSeat.showsFirstChip(player.id) ? [{ kind: "first" }] : []
-      return turnsOn && !turn && !pregameSeat.choosingFirst && controlled.has(player.id)
-        ? [...chips, ...first, CLAIM_CHIP]
-        : [...chips, ...first]
-    },
+    chipsFor: (player: GamePlayer) =>
+      boardTurn.chipsFor(player.id, dice.grid.chipsFor(player), turnChipOptions),
     onPressChip: (player: GamePlayer, chip: DiceSeatChip) => {
       if (chip.kind === "claim") {
-        if (!turn) table?.setTurn(player.id, player.id)
+        boardTurn.claim(player.id)
         return
       }
       if (chip.kind === "first") return
@@ -1320,14 +1287,10 @@ const ConnectedBoardReady = memo(function ConnectedBoardReady({
         testID="connected-game-board"
         chrome={chrome}
         onBoardSizeChange={setBoardSize}
-        turns={
-          turnChip
-            ? { active: turnChip.turn.playerId, groups: turnGroups, nextOf: nextPlayerId }
-            : undefined
-        }
+        turns={boardTurn.boardTurns}
         seam={modeSeamFor(boardModes, {
           dieOnChip,
-          turnChips: turnsOn && !!turn,
+          turnChips: !!boardTurn.boardTurns,
           slotOf: (playerId) => {
             if (teams) return teamSeat(teams, playerId)
             const index = players.findIndex(({ id }) => id === playerId)
@@ -1340,7 +1303,6 @@ const ConnectedBoardReady = memo(function ConnectedBoardReady({
             boardOrientation={boardOrientation}
             seats={players}
             system={system}
-            lifeStep={game.lifeStep}
             onOpenRule={(ruleId) => system && onRules?.(system, ruleId)}
             layoutVariant={layoutVariant}
             seatOrder={seatOrder}
@@ -1392,7 +1354,7 @@ const ConnectedBoardReady = memo(function ConnectedBoardReady({
               : undefined
           }
           pick={{
-            canPick: (playerId) => (turn ? myTurn : controlled.has(playerId)),
+            canPick: (playerId) => (turn ? actingSeat !== undefined : controlled.has(playerId)),
             onPick: (playerId) => {
               table.setTurn(actingSeat ?? playerId, playerId)
               close("turn")
@@ -1401,8 +1363,7 @@ const ConnectedBoardReady = memo(function ConnectedBoardReady({
           onUndo={
             turn && undoSeat
               ? () => {
-                  table.undoTurn(undoSeat, turn.operationId)
-                  setPassUndo(undefined)
+                  boardTurn.undo(undoSeat, turn.operationId)
                   close("turn")
                 }
               : undefined
@@ -1427,10 +1388,7 @@ const ConnectedBoardReady = memo(function ConnectedBoardReady({
           counterTable={counterTable}
           turnsShown={tabOn}
           origin={menuDialogOrigin}
-          onUndoTurn={(playerId, operationId) => {
-            table?.undoTurn(playerId, operationId)
-            setPassUndo(undefined)
-          }}
+          onUndoTurn={boardTurn.undo}
           onClose={() => close("log")}
         />
       ) : null}
@@ -1580,60 +1538,34 @@ const ConnectedBoardReady = memo(function ConnectedBoardReady({
         </DialogCard>
       ) : null}
 
-      {overlay === "players" && !cloud ? (
-        <NearbyPlayersDialog
-          players={reportablePlayers}
-          awayPlayerIds={awayPlayerIds}
-          origin={menuDialogOrigin}
-          onClose={() => close("players")}
-          onRole={
-            myRole
-              ? () => {
-                  setOverlay("role")
-                }
-              : undefined
+      <ConnectedGameSettings
+        open={overlay === "players"}
+        publicId={publicId}
+        game={game}
+        cloud={cloud}
+        layout={layoutVariant}
+        layoutCount={cellCount}
+        teams={teams}
+        players={reportablePlayers}
+        awayPlayerIds={awayPlayerIds}
+        onClose={() => close("players")}
+        onLayout={(layout) => chooseLayout({ layout })}
+        onChessChange={(minutes) => {
+          const bankMs = minutes ? minutes * 60_000 : undefined
+          if (hostSeat && table && turn?.number === 1 && turn.bank?.ms !== bankMs)
+            table.setBank(hostSeat, bankMs)
+        }}
+        onUpdateSetup={onUpdateSetup}
+        onAskNextGame={(patch) => {
+          if (!game.played && match?.canEnd && onEndMatch) {
+            matchEnd.open(patch)
+          } else {
+            finish.open(patch)
           }
-        />
-      ) : null}
-
-      {(overlay === "players" ||
-        overlay === "inviteAfterPlayers" ||
-        overlay === "watchAfterPlayers") &&
-      cloud ? (
-        <PlayerActionsDialog
-          visible={overlay === "players"}
-          onDismissed={
-            overlay === "inviteAfterPlayers"
-              ? () => setOverlay("invite")
-              : overlay === "watchAfterPlayers"
-                ? () => setOverlay("watch")
-                : undefined
-          }
-          publicId={publicId}
-          players={reportablePlayers}
-          origin={menuDialogOrigin}
-          onClose={() => close("players")}
-          onRole={
-            myRole
-              ? () => {
-                  setOverlay("role")
-                }
-              : undefined
-          }
-          onInvite={
-            invitation
-              ? () => {
-                  setOverlay(Platform.OS === "ios" ? "inviteAfterPlayers" : "invite")
-                }
-              : undefined
-          }
-          onWatch={
-            canWatch
-              ? () => setOverlay(Platform.OS === "ios" ? "watchAfterPlayers" : "watch")
-              : undefined
-          }
-        />
-      ) : null}
+        }}
+        onRole={myRole ? () => setOverlay("role") : undefined}
+        onWatch={canWatch ? () => setOverlay("watch") : undefined}
+      />
 
       <ModesDialog modes={boardModes} />
       {overlay === "role" && myRole?.role && onRevealRole ? (
@@ -1711,7 +1643,10 @@ const ConnectedBoardReady = memo(function ConnectedBoardReady({
       {overlay === "finish" ? (
         <DialogCard
           visible
-          onClose={() => close("finish")}
+          onClose={() => {
+            finish.clearPendingSetup()
+            close("finish")
+          }}
           closeDisabled={view.finishing}
           origin={menuDialogOrigin}
           backdropTestID="connected-finish-backdrop"
@@ -1761,7 +1696,10 @@ const ConnectedBoardReady = memo(function ConnectedBoardReady({
               tx="common:cancel"
               disabled={view.finishing}
               style={themed($dialogAction)}
-              onPress={() => close("finish")}
+              onPress={() => {
+                finish.clearPendingSetup()
+                close("finish")
+              }}
             />
             <Button
               testID="confirm-connected-finish-button"

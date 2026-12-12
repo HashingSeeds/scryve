@@ -4,14 +4,17 @@ import type { ViewStyle } from "react-native"
 
 import type { FocusedCardDetails } from "@/components/CardFocusDialog"
 import { Text } from "@/components/Text"
+import { useCatalogSync } from "@/features/collection/catalogSync"
 import { domainName, formatName } from "@/features/game/playSystems"
 import { formatList, formatSum } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
 import type { ThemedStyle } from "@/theme/types"
 
-import type { DeckCard } from "./deckCards"
+import { cardSection, type DeckCard } from "./deckCards"
 import { useDeckCardDetails } from "./useDeckCardDetails"
+import { cardHasUncommonPrinting } from "./useDeckEditor"
+import { useMagicCards } from "./useMagicCards"
 import {
   deckIssues,
   readsCardDetails,
@@ -41,13 +44,21 @@ function parseFacets(serialized: string | undefined): CardFacets {
 }
 
 /** why: catalog cards send facets, while Magic's Scryfall details carry the same facts as named fields. */
-function readFacets(details: FocusedCardDetails | undefined): CardFacets | undefined {
+function readFacets(
+  details: FocusedCardDetails | undefined,
+  hasUncommonPrinting?: boolean,
+): CardFacets | undefined {
   if (!details) return undefined
   const named = {
     "typeLine": details.typeLine,
     "oracleText": details.oracleText,
+    "keywords": details.keywords,
+    "rarity": details.rarity,
+    "power": details.power,
     "colorIdentity": details.colorIdentity,
     "legality:commander": details.commanderLegality,
+    "legality:paupercommander": details.pauperCommanderLegality,
+    ...(hasUncommonPrinting ? { hasUncommonPrinting: "true" } : {}),
   }
   return [
     ...parseFacets(details.facets),
@@ -58,14 +69,25 @@ function readFacets(details: FocusedCardDetails | undefined): CardFacets | undef
 }
 
 export function useDeckIssues(game: string, format: string, cards: readonly DeckCard[]) {
-  const { detailsFor } = useDeckCardDetails(game, cards, readsCardDetails(game, format))
-  return useMemo(
-    () => deckIssues(game, format, cards, (card) => readFacets(detailsFor(card))),
-    [game, format, cards, detailsFor],
-  )
+  const { detailsFor } = useDeckCardDetails(game, cards, readsCardDetails(game, format), format)
+  const pauperCommander = format === "paupercommander"
+  const magicCards = useMagicCards(pauperCommander ? game : "")
+  const { version: catalogVersion } = useCatalogSync(game, pauperCommander)
+  return useMemo(() => {
+    void catalogVersion
+    return deckIssues(game, format, cards, (card) => {
+      const details = detailsFor(card)
+      return readFacets(
+        details,
+        pauperCommander && cardSection(card) === "commander"
+          ? cardHasUncommonPrinting(game, card, details, magicCards)
+          : undefined,
+      )
+    })
+  }, [game, format, pauperCommander, cards, detailsFor, magicCards, catalogVersion])
 }
 
-type IssueLabels = { section: (id: string) => string; format: (id: string) => string }
+export type IssueLabels = { section: (id: string) => string; format: (id: string) => string }
 
 export function deckIssueText(issue: DeckIssue, labels: IssueLabels) {
   const sectionLabel = labels.section
@@ -131,6 +153,33 @@ export function deckIssueText(issue: DeckIssue, labels: IssueLabels) {
   }
 }
 
+/** why: cards sharing one not-legal reason share one line; every other issue stands alone. */
+export function deckIssueLines(issues: readonly DeckIssue[], labels: IssueLabels): string[] {
+  const groups: DeckIssue[][] = []
+  const legal = new Map<string, DeckIssue[]>()
+  for (const issue of issues) {
+    const groupable = issue.code === "legality" && issue.status === "not_legal"
+    const group = groupable ? legal.get(issue.format) : undefined
+    if (group) {
+      group.push(issue)
+      continue
+    }
+    const fresh: DeckIssue[] = [issue]
+    if (groupable) legal.set(issue.format, fresh)
+    groups.push(fresh)
+  }
+  return groups.map((group) => {
+    const issue = group[0]
+    if (group.length > 1 && issue.code === "legality") {
+      return translate("decks:issues.notLegalGroup", {
+        cards: formatList(group.flatMap((item) => (item.code === "legality" ? [item.name] : []))),
+        format: labels.format(issue.format),
+      })
+    }
+    return deckIssueText(issue, labels)
+  })
+}
+
 export function DeckIssues({
   game,
   issues,
@@ -148,8 +197,8 @@ export function DeckIssues({
   }
   return (
     <View style={themed($issues)} testID="deck-issues">
-      {issues.map((issue, index) => (
-        <Text key={index} size="xs" text={deckIssueText(issue, labels)} />
+      {deckIssueLines(issues, labels).map((text, index) => (
+        <Text key={index} size="xs" text={text} />
       ))}
     </View>
   )

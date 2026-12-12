@@ -4,6 +4,8 @@ import { Platform, StyleSheet, useWindowDimensions, View } from "react-native"
 import Animated, { useAnimatedStyle } from "react-native-reanimated"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 
+import { BoardLayoutEpochContext } from "@/devtools/perfMetrics"
+import { useSeatCommanders } from "@/features/decks/seatCommander"
 import type { SeatDeck } from "@/features/decks/useSeatDeckCards"
 import type { CommanderDamagePort } from "@/features/game/commanderWho"
 import type { DiceSeatChip, DiceTool, MulliganAction } from "@/features/game/dice"
@@ -27,13 +29,19 @@ import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
 import { radius } from "@/theme/radius"
 import type { ThemedStyle } from "@/theme/types"
+import { accessibleForeground } from "@/utils/colorContrast"
 import { useStableCallbacks } from "@/utils/useStableCallbacks"
 import { useTopEdgeBand } from "@/utils/useTopEdgeBand"
 
 import { useBoardCornerRadii } from "./boardCorners"
 import { commanderBoardSeats } from "./commanderDamageLayout"
 import { CommanderFling } from "./CommanderFling"
-import type { LifeCardWho } from "./CommanderMarks"
+import {
+  DefenderPickerOverlay,
+  type DefenderPicker,
+  type DefenderPickerSeat,
+  type LifeCardWho,
+} from "./CommanderMarks"
 import { CommanderTable } from "./CommanderTable"
 import type { TablePoint } from "./commanderTableLayout"
 import { counterOutReason, seatTableState } from "./CounterChips"
@@ -45,6 +53,7 @@ import {
 import type { LifeCardDice } from "./DiceSeatOverlay"
 import { EdgeTabsShownContext } from "./EdgeTabs"
 import { LifeCard, type LifeCardOut } from "./LifeCard"
+import type { PlantedCommanderAttack } from "./LifeControls"
 import {
   COMPACT_LIFE_GLYPH_LINE_HEIGHT,
   COMPACT_LIFE_TARGET_SIZE,
@@ -247,7 +256,6 @@ export interface PlayerGridProps {
       touchRotation?: number
     }
   system?: PlaySystemId
-  lifeStep?: number
   layoutVariant?: PlayerGridLayoutVariant
   seatOrder?: SeatOrder
   disabled?: boolean
@@ -280,7 +288,6 @@ export function PlayerGrid({
   players,
   boardOrientation,
   system,
-  lifeStep,
   layoutVariant = "auto",
   seatOrder,
   disabled,
@@ -406,13 +413,24 @@ export function PlayerGrid({
     toPhone?: boolean
   }>()
   const [openTable, setOpenTable] = useState<{ playerId: PlayerId; grid: TablePoint }>()
+  const [attack, setAttack] = useState<
+    | { kind: "picking"; attacker: PlayerId; commander: CommanderSlot }
+    | {
+        kind: "planted"
+        attacker: PlayerId
+        commander: CommanderSlot
+        defender: PlayerId
+        throwId: number
+        flying: boolean
+      }
+  >()
   const [pendingOpen, setPendingOpen] = useState(seatPanel?.openWhenReady)
   const reportOpen = useContext(CounterNameOpenContext)
   const openIndex = players.findIndex(({ id }) => id === openPanel?.playerId)
   const openContent = openIndex < 0 ? undefined : seatPanel?.contentFor(players[openIndex])
   if (openPanel && !openContent) setOpenPanel(undefined)
-  // why: an open commander table covers its seat's corner by the menu, so the menu steps aside as it does for the seat panel.
-  const panelOpen = !!openContent || !!openTable
+  // why: an open commander table or target picker can sit over the menu pentagon, so the menu steps aside as it does for the seat panel.
+  const panelOpen = !!openContent || !!openTable || attack?.kind === "picking"
   useEffect(() => {
     if (!panelOpen) return
     reportOpen?.(true)
@@ -458,29 +476,78 @@ export function PlayerGrid({
     : null
   const commanderWho = useCommanderWho(onChange, commanderDamage?.commit)
   const asking = commanderDamage ? commanderWho.who : undefined
+  const armed = commanderDamage ? commanderWho.armed : undefined
+  const nextPlantId = useRef(0)
+  const attackAttackerIndex = attack ? players.findIndex(({ id }) => id === attack.attacker) : -1
+  const attackAttacker = attackAttackerIndex >= 0 ? players[attackAttackerIndex] : undefined
+  const attackCommanders = useSeatCommanders(attackAttacker && getSeatDeck?.(attackAttacker))
+  const attackPower = attack ? attackCommanders[attack.commander ? 1 : 0]?.power : undefined
+  if (
+    attack &&
+    (!commanderDamage ||
+      teams ||
+      attackAttackerIndex < 0 ||
+      (outState && outReason(outState, attack.attacker)) ||
+      (attack.kind === "planted" &&
+        (!players.some(({ id }) => id === attack.defender) ||
+          (outState && outReason(outState, attack.defender)))))
+  ) {
+    setAttack(undefined)
+  }
   const teamOf = (id: PlayerId) =>
     teamIndexes.find((members) => members.some((member) => players[member]?.id === id))
-  /** why: while a − waits, every opponent who could have dealt it wakes. A connected game writes the hit for the attacker or the defender, either head on a 2HG team, so a seat wakes only when this device holds one of them. */
-  function whoFor(attacker: GamePlayer): LifeCardWho | undefined {
-    if (!asking || !commanderDamage) return undefined
-    if (attacker.id === asking.to || attacker.id === asking.life) return undefined
-    if (teams && teamOf(attacker.id) === teamOf(asking.to)) return undefined
-    if (outState && outReason(outState, attacker.id)) return undefined
+  /** why: whether `from` can have dealt a change to `to`, whose total is `life`. A connected game writes the hit for the attacker or the defender, either head on a 2HG team, so it counts only when this device holds one of them. */
+  function canHit(from: PlayerId, to: PlayerId, life: PlayerId) {
+    if (!commanderDamage || from === to || from === life) return false
+    if (teams && teamOf(from) === teamOf(to)) return false
+    if (outState && outReason(outState, from)) return false
     const { canLabel } = commanderDamage
-    if (canLabel && ![attacker.id, asking.to, asking.life].some(canLabel)) return undefined
-    const label = asking.label
+    return !canLabel || [from, to, life].some(canLabel)
+  }
+  /** why: while a − waits, every opponent who could have dealt it wakes. With nothing waiting, tapping an attacker's mark opens a defender picker right over that mark; picking a defender throws the sword to their − button. */
+  function whoFor(attacker: GamePlayer): LifeCardWho | undefined {
+    if (!commanderDamage) return undefined
+    if (outState && outReason(outState, attacker.id)) return undefined
+    const relabels = !!asking && (!armed || !!asking.label) && attacker.id !== armed?.from
+    if (relabels && !canHit(attacker.id, asking.to, asking.life)) return undefined
+    const label = asking?.label ?? armed
     return {
-      ...(label?.from === attacker.id ? { chosen: { commander: label.commander } } : {}),
+      ...(label?.from === attacker.id
+        ? { chosen: { commander: label.commander, armed: armed?.from === attacker.id } }
+        : {}),
       elsewhere: !!label && label.from !== attacker.id,
+      idle: !asking && !armed,
       singleCommander: !!commanderDamage.singleCommander || !!teams,
-      onPress: stable(`who:${attacker.id}`, (commander: CommanderSlot) =>
-        commanderWho.dispatch({ type: "mark", from: attacker.id, commander }),
-      ),
+      window: commanderWho.window,
+      onPress: stable(`who:${attacker.id}`, (commander: CommanderSlot) => {
+        if (!asking && !armed && !teams) {
+          setAttack((current) =>
+            current?.kind === "picking" &&
+            current.attacker === attacker.id &&
+            current.commander === commander
+              ? undefined
+              : { kind: "picking", attacker: attacker.id, commander },
+          )
+          return
+        }
+        commanderWho.dispatch({
+          type: "mark",
+          from: attacker.id,
+          commander,
+          hits: (to, life) => canHit(attacker.id, to, life),
+        })
+      }),
     }
   }
-  const thrower = asking?.label ? players.findIndex(({ id }) => id === asking.label?.from) : -1
+  const armedHits = commanderDamage && armed ? commanderWho.hits : undefined
+  const flightAttacker = armedHits?.length ? armed : asking?.label
+  const thrower = flightAttacker ? players.findIndex(({ id }) => id === flightAttacker.from) : -1
   const teamColor = (index: number) =>
     players[teamIndexes.find((team) => team.includes(index))?.[0] ?? index].color
+  // why: an armed attacker's seat ink, which outlines each − it can hit, so the − reads as the mark's target.
+  const armedIndex = armed ? players.findIndex(({ id }) => id === armed.from) : -1
+  const armedInk =
+    commanderDamage && armedIndex >= 0 ? accessibleForeground(teamColor(armedIndex)) : undefined
   const commanderPlayers = players.map(
     ({ id, name, shape, partners }, index): CommanderBoardPlayer => ({
       id,
@@ -597,7 +664,6 @@ export function PlayerGrid({
         menuEdgeCenter={place.menuEdgeCenter}
         lifeFontSizeFor={place.lifeFontSizeFor ?? lifeFontSizeFor}
         system={system}
-        lifeStep={lifeStep}
         disabled={disabled || playerDisabled}
         ownership={ownership}
         staleSince={staleSince}
@@ -612,7 +678,32 @@ export function PlayerGrid({
                 split: teams ? {} : partnerTotals(firstIncoming, partnerIncoming),
                 lethal: commanderDamage.lethal,
                 who: teams ? undefined : whoFor(player),
-                asking: asking?.to === player.id,
+                asking: asking?.to === player.id || !!armedHits?.some(({ to }) => to === player.id),
+                armedInk:
+                  armed && armedInk && canHit(armed.from, player.id, actor.id)
+                    ? armedInk
+                    : undefined,
+                plantedAttack:
+                  !teams &&
+                  attack?.kind === "planted" &&
+                  attack.defender === player.id &&
+                  attackAttackerIndex >= 0
+                    ? ({
+                        attackerColor: teamColor(attackAttackerIndex),
+                        power: attackPower,
+                        flying: attack.flying,
+                        onHit: stable(`plant-hit:${player.id}`, (amount: number) =>
+                          commanderDamage.commit(attack.attacker, [
+                            {
+                              toPlayerId: player.id,
+                              ...(attack.commander ? { commander: attack.commander } : {}),
+                              delta: amount,
+                            },
+                          ]),
+                        ),
+                        onDismiss: stable(`plant-dismiss:${player.id}`, () => setAttack(undefined)),
+                      } satisfies PlantedCommanderAttack)
+                    : undefined,
                 deck: getSeatDeck?.(player),
                 partners: player.partners,
                 onOpenTable: stable(`table:${player.id}`, (grid: TablePoint) =>
@@ -653,11 +744,20 @@ export function PlayerGrid({
         }
         onPhone={panel?.phone?.kind === "held"}
         onPlayStart={onPlayStart && stable("playStart", onPlayStart)}
-        onChange={stable(`change:${player.id}`, (delta: LifeDelta) =>
-          commanderDamage
-            ? commanderWho.dispatch({ type: "life", to: player.id, life: actor.id, delta })
-            : onChange(actor.id, delta),
-        )}
+        onChange={stable(`change:${player.id}`, (delta: LifeDelta) => {
+          if (attack) setAttack(undefined)
+          if (commanderDamage) {
+            commanderWho.dispatch({
+              type: "life",
+              to: player.id,
+              life: actor.id,
+              delta,
+              hits: (from) => canHit(from, player.id, actor.id),
+            })
+          } else {
+            onChange(actor.id, delta)
+          }
+        })}
         style={place.style}
       />
     )
@@ -739,6 +839,72 @@ export function PlayerGrid({
       setPendingOpen(undefined)
       seatPanel?.onOpen()
     })
+  }
+
+  function renderDefenderPicker() {
+    if (!commanderDamage || teams || attack?.kind !== "picking" || attackAttackerIndex < 0) {
+      return null
+    }
+    const row = seatedRows.findIndex((seats) => seats.includes(attackAttackerIndex))
+    const frame = frames[row]?.[seatedRows[row]?.indexOf(attackAttackerIndex) ?? -1]
+    const attacker = players[attackAttackerIndex]
+    if (!frame || !attacker) return null
+    const { card, rotation } = frame
+    const inset = 24
+    const anchor =
+      rotation === 180
+        ? { x: card.x + card.width / 2, y: card.y + card.height - inset }
+        : rotation === 90
+          ? { x: card.x + card.width - inset, y: card.y + card.height / 2 }
+          : rotation === -90
+            ? { x: card.x + inset, y: card.y + card.height / 2 }
+            : { x: card.x + card.width / 2, y: card.y + inset }
+    const picker: DefenderPicker = {
+      rows: seatedRows.map((seatRow, rowIndex) =>
+        seatRow.flatMap((seatIndex, colIndex): DefenderPickerSeat[] => {
+          if (seatIndex === null) {
+            return [{ kind: "empty", key: `empty-${rowIndex}-${colIndex}` }]
+          }
+          const candidate = players[seatIndex]
+          if (!candidate) return []
+          const isSelf = candidate.id === attacker.id
+          const isOut =
+            !isSelf &&
+            (Boolean(outState && outReason(outState, candidate.id)) ||
+              !canHit(attacker.id, candidate.id, candidate.id))
+          return [
+            {
+              playerId: candidate.id,
+              seatNumber: seatIndex + 1,
+              playerName: candidate.name,
+              color: teamColor(seatIndex),
+              shape: candidate.shape,
+              kind: isSelf ? "self" : isOut ? "out" : "defender",
+            },
+          ]
+        }),
+      ),
+      onPick: (defenderId) => {
+        nextPlantId.current += 1
+        setAttack({
+          kind: "planted",
+          attacker: attacker.id,
+          commander: attack.commander,
+          defender: defenderId,
+          throwId: nextPlantId.current,
+          flying: true,
+        })
+      },
+      onCancel: () => setAttack(undefined),
+    }
+    return (
+      <DefenderPickerOverlay
+        seatNumber={attackAttackerIndex + 1}
+        anchor={anchor}
+        rotation={rotation}
+        picker={picker}
+      />
+    )
   }
 
   function renderSeatPanel() {
@@ -853,121 +1019,167 @@ export function PlayerGrid({
     )
   }
 
+  const parentLayoutEpoch = useContext(BoardLayoutEpochContext)
+  const seatOrderKey = seatedRows
+    .map((row) => row.map((slot) => (slot === null ? "_" : slot)).join(","))
+    .join(";")
+  const gridLayoutEpoch = `${parentLayoutEpoch}|${seatOrderKey}`
+
   return (
-    <View
-      ref={frame}
-      testID="player-grid-frame"
-      pointerEvents={covered ? "none" : "auto"}
-      aria-hidden={covered}
-      accessibilityElementsHidden={covered}
-      importantForAccessibility={covered ? "no-hide-descendants" : "auto"}
-      style={$frame}
-    >
-      <CommanderFling
-        flight={
-          // why: the attacker can leave the board while its hit still waits, when a synced board replaces the seats.
-          asking?.label && thrower >= 0
-            ? {
-                attacker: asking.label.from,
-                partner: !!asking.label.commander,
-                color: teamColor(thrower),
-                defender: asking.to,
-                // why: a 2HG grid shows one cell per opposing team, under whichever head it stands for.
-                cells: teamOf(asking.label.from)?.map((member) => players[member].id) ?? [
-                  asking.label.from,
-                ],
-              }
-            : undefined
-        }
+    <BoardLayoutEpochContext.Provider value={gridLayoutEpoch}>
+      <View
+        ref={frame}
+        testID="player-grid-frame"
+        pointerEvents={covered ? "none" : "auto"}
+        aria-hidden={covered}
+        accessibilityElementsHidden={covered}
+        importantForAccessibility={covered ? "no-hide-descendants" : "auto"}
+        style={$frame}
       >
-        <Animated.View
-          testID="player-grid"
-          accessibilityLabel={translate(`board:grid.label.${systemId}`, { count: players.length })}
-          onLayout={measureBoard}
-          style={[
-            themed($grid),
-            topEdgeBand ? { paddingTop: topEdgeBand } : null,
-            style,
-            boardOrientation && $fixedGrid,
-            boardOrientation && {
-              width,
-              height,
-              transform: [
-                { translateX: -width / 2 },
-                { translateY: -height / 2 },
-                { rotate: `${boardRotation}deg` },
-              ],
-            },
-            nativeBoardStyle,
-            (cellSize.cellWidth <= 0 || cellSize.cellHeight <= 0) && $unmeasured,
-          ]}
-        >
-          {rows.map((row, rowIndex) => (
-            <View
-              key={rowIndex}
-              testID={`player-grid-row-${rowIndex}`}
-              style={[themed($row), { flex: rowFlexes[rowIndex] }]}
-              onLayout={nameBoard.onRowLayout(rowIndex)}
-            >
-              {row.map((slot, columnIndex) => {
-                if (slot !== null && teams) return renderTeamPanel(slot, rowIndex, columnIndex)
-                const index = seatedRows[rowIndex]?.[columnIndex]
-                const frame = frames[rowIndex]?.[columnIndex]
-                if (!frame || index === null || index === undefined) {
-                  return (
-                    <View
-                      key={`empty-${rowIndex}-${columnIndex}`}
-                      testID={`player-grid-empty-${rowIndex}-${columnIndex}`}
-                      style={themed($cell)}
-                    />
-                  )
+        <CommanderFling
+          plant={
+            attack?.kind === "planted" && attackAttackerIndex >= 0
+              ? {
+                  id: attack.throwId,
+                  attacker: attack.attacker,
+                  partner: !!attack.commander,
+                  defender: attack.defender,
+                  color: teamColor(attackAttackerIndex),
                 }
-                const player = players[index]
-                const seatNumber = index + 1
-                const {
-                  rotation: contentRotation,
-                  screenEdges,
-                  contentInsets,
-                  menuCorner,
-                  menuEdgeCenter,
-                } = frame
-                const corners = getScreenCornerSquaringStyle({
-                  rows,
-                  rowIndex,
-                  columnIndex,
-                  insets: Platform.OS === "web" ? insets : undefined,
-                  displayRadii,
-                })
-                return (
-                  // why: keyed by seat, not player id, so a rematch reuses cards; remounting every seat kept old native animation memory.
-                  <View
-                    key={table?.tableRules.pokemon ? player.id : `seat-${index}`}
-                    testID={`player-cell-seat-${seatNumber}`}
-                    style={themed($cell)}
-                    onLayout={nameBoard.onCellLayout(`seat-${index}`, rowIndex)}
-                  >
-                    <CounterNameHostContext.Provider value={nameBoard.hostFor(`seat-${index}`)}>
-                      {seatCard(index, {
-                        contentRotation,
-                        screenEdges,
-                        contentInsets,
-                        menuCorner,
-                        menuEdgeCenter,
-                        style: corners,
-                      })}
-                    </CounterNameHostContext.Provider>
-                  </View>
-                )
-              })}
-            </View>
-          ))}
-          {nameBoard.panels}
-          {renderCommanderTable()}
-          {renderSeatPanel()}
-        </Animated.View>
-      </CommanderFling>
-      {covered ? <View pointerEvents="none" style={themed($coverScrim)} /> : null}
-    </View>
+              : undefined
+          }
+          onPlantLand={stable("plant-land", (id: number) =>
+            setAttack((current) =>
+              current?.kind === "planted" && current.throwId === id && current.flying
+                ? { ...current, flying: false }
+                : current,
+            ),
+          )}
+          flight={
+            // why: the attacker can leave the board while its hit still waits, when a synced board replaces the seats.
+            flightAttacker && thrower >= 0
+              ? {
+                  attacker: flightAttacker.from,
+                  partner: !!flightAttacker.commander,
+                  color: teamColor(thrower),
+                  targets: armedHits?.length
+                    ? armedHits.map(({ to, amount }) => ({
+                        defender: to,
+                        // why: a 2HG grid shows one cell per opposing team, under whichever head it stands for.
+                        cells: teamOf(flightAttacker.from)?.map((member) => players[member].id) ?? [
+                          flightAttacker.from,
+                        ],
+                        amount,
+                      }))
+                    : asking
+                      ? [
+                          {
+                            defender: asking.to,
+                            cells: teamOf(flightAttacker.from)?.map(
+                              (member) => players[member].id,
+                            ) ?? [flightAttacker.from],
+                            amount: asking.amount,
+                          },
+                        ]
+                      : [],
+                  wait: armedHits?.length ? true : asking?.wait,
+                }
+              : undefined
+          }
+          onRelease={armedHits?.length ? commanderWho.clear : undefined}
+        >
+          <Animated.View
+            testID="player-grid"
+            accessibilityLabel={translate(`board:grid.label.${systemId}`, {
+              count: players.length,
+            })}
+            onLayout={measureBoard}
+            style={[
+              themed($grid),
+              topEdgeBand ? { paddingTop: topEdgeBand } : null,
+              style,
+              boardOrientation && $fixedGrid,
+              boardOrientation && {
+                width,
+                height,
+                transform: [
+                  { translateX: -width / 2 },
+                  { translateY: -height / 2 },
+                  { rotate: `${boardRotation}deg` },
+                ],
+              },
+              nativeBoardStyle,
+              (cellSize.cellWidth <= 0 || cellSize.cellHeight <= 0) && $unmeasured,
+            ]}
+          >
+            {rows.map((row, rowIndex) => (
+              <View
+                key={rowIndex}
+                testID={`player-grid-row-${rowIndex}`}
+                style={[themed($row), { flex: rowFlexes[rowIndex] }]}
+                onLayout={nameBoard.onRowLayout(rowIndex)}
+              >
+                {row.map((slot, columnIndex) => {
+                  if (slot !== null && teams) return renderTeamPanel(slot, rowIndex, columnIndex)
+                  const index = seatedRows[rowIndex]?.[columnIndex]
+                  const frame = frames[rowIndex]?.[columnIndex]
+                  if (!frame || index === null || index === undefined) {
+                    return (
+                      <View
+                        key={`empty-${rowIndex}-${columnIndex}`}
+                        testID={`player-grid-empty-${rowIndex}-${columnIndex}`}
+                        style={themed($cell)}
+                      />
+                    )
+                  }
+                  const player = players[index]
+                  const seatNumber = index + 1
+                  const {
+                    rotation: contentRotation,
+                    screenEdges,
+                    contentInsets,
+                    menuCorner,
+                    menuEdgeCenter,
+                  } = frame
+                  const corners = getScreenCornerSquaringStyle({
+                    rows,
+                    rowIndex,
+                    columnIndex,
+                    insets: Platform.OS === "web" ? insets : undefined,
+                    displayRadii,
+                  })
+                  return (
+                    // why: keyed by seat, not player id, so a rematch reuses cards; remounting every seat kept old native animation memory.
+                    <View
+                      key={table?.tableRules.pokemon ? player.id : `seat-${index}`}
+                      testID={`player-cell-seat-${seatNumber}`}
+                      style={themed($cell)}
+                      onLayout={nameBoard.onCellLayout(`seat-${index}`, rowIndex)}
+                    >
+                      <CounterNameHostContext.Provider value={nameBoard.hostFor(`seat-${index}`)}>
+                        {seatCard(index, {
+                          contentRotation,
+                          screenEdges,
+                          contentInsets,
+                          menuCorner,
+                          menuEdgeCenter,
+                          style: corners,
+                        })}
+                      </CounterNameHostContext.Provider>
+                    </View>
+                  )
+                })}
+              </View>
+            ))}
+            {nameBoard.panels}
+            {renderCommanderTable()}
+            {renderSeatPanel()}
+            {renderDefenderPicker()}
+          </Animated.View>
+        </CommanderFling>
+        {covered ? <View pointerEvents="none" style={themed($coverScrim)} /> : null}
+      </View>
+    </BoardLayoutEpochContext.Provider>
   )
 }
 

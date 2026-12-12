@@ -6,7 +6,7 @@ import { translate } from "@/i18n/translate"
 import { accessibleForeground } from "@/utils/colorContrast"
 
 import { flingKey } from "./CommanderFling"
-import { isAsking, WakingMark, type LifeCardWho } from "./CommanderMarks"
+import { isAwake, wakeRingOverhang, WakingMark, type LifeCardWho } from "./CommanderMarks"
 import { contentFrame, CounterChips, DICE_ONLY_SEAT, type SeatTable } from "./CounterChips"
 import type { SeatDiceBag } from "./DiceSeatOverlay"
 import { menuCornerStep, MenuPentagonContext, pentagonReach } from "./menuPentagon"
@@ -19,8 +19,8 @@ import {
   type LifeCardScreenEdges,
 } from "./playerCardTypes"
 import { CONTENT_EDGES } from "./playerGridLayout"
-import { SeatIdentity, seatIdentityLabel, seatIdentityMetrics } from "./SeatIdentity"
-import { isProMarkShape, type PlayerMarkShape } from "../../convex/lib/appearance"
+import { SeatIdentity, seatIdentityLabel, seatIdentityMetrics, seatMarkArt } from "./SeatIdentity"
+import { isProMarkShape, shapeForSeat, type PlayerMarkShape } from "../../convex/lib/appearance"
 
 export interface TeamHead {
   playerId: string
@@ -80,15 +80,24 @@ export function TeamCorners({
   const edges = CONTENT_EDGES[rotation]
   const { gap } = seatIdentityMetrics(compact)
   const run = Math.abs(rotation) === 90 ? cardSize.height : cardSize.width
-  const nameTop = SIDES.map((side) =>
-    cornerOffset(gap, edges.top, edges[side], contentInsets, screenEdges),
+  // why: a head's mark grows a ring while it asks, and the ring must stay inside the card.
+  const room = (head: TeamHead) => {
+    if (!head.commander) return { x: gap, y: gap }
+    const overhang = wakeRingOverhang(
+      seatMarkArt(head.shape ?? shapeForSeat(head.seatNumber), compact),
+    )
+    return { x: Math.max(gap, overhang.x), y: Math.max(gap, overhang.y) }
+  }
+  const reach = [room(heads[0]), room(heads[1])] as const
+  const nameTop = SIDES.map((side, index) =>
+    cornerOffset(reach[index].y, edges.top, edges[side], contentInsets, screenEdges),
   )
-  const inset = (side: Side, end: "top" | "bottom", depth: number) =>
+  const inset = (side: Side, end: "top" | "bottom", depth: number, spacing: number = gap) =>
     Math.max(
-      cornerOffset(gap, edges[side], edges[end], contentInsets, screenEdges),
+      cornerOffset(spacing, edges[side], edges[end], contentInsets, screenEdges),
       menuCornerStep(pentagon, menuCorner, edges[end], edges[side], depth),
     )
-  const nameAlong = SIDES.map((side, index) => inset(side, "top", nameTop[index]))
+  const nameAlong = SIDES.map((side, index) => inset(side, "top", nameTop[index], reach[index].x))
   // why: a pentagon centered on the top edge stops each name short of the middle by its drawn reach at the name's depth.
   const nameEnd = SIDES.map((side, index) =>
     menuEdgeCenter === edges.top
@@ -165,6 +174,7 @@ function TeamName({
 }) {
   const identity = seatIdentityLabel(head.seatNumber, head.name)
   const who = head.commander?.who
+  const art = seatMarkArt(head.shape ?? shapeForSeat(head.seatNumber), compact)
   const seatIdentity = (
     <SeatIdentity
       seatNumber={head.seatNumber}
@@ -182,7 +192,9 @@ function TeamName({
               <WakingMark
                 testID={`commander-mark-seat-${head.seatNumber}`}
                 tappable={!!who}
-                asking={isAsking(who)}
+                asking={isAwake(who)}
+                ring={who?.window}
+                ringSize={art.height * 2}
                 selected={!!who?.chosen}
                 accessibilityLabel={translate("board:commander.assignFrom", { identity })}
                 ink={accessibleForeground(head.color)}

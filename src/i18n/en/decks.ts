@@ -19,6 +19,8 @@ const decks = {
   stats: {
     title: "Deck stats",
     compare: "Compare",
+    // Accessibility label for the on-device glyph tap that copies a device deck into the account.
+    syncDeckLabel: "Sync {{name}} to your account",
     // hi: “{{count}} से कम नतीजों का सैंपल छोटा होता है।”
     smallSample: "Under {{count}} results is a small sample.",
     emptyHint: "Play a game with this deck, or add a match result on its page.",
@@ -48,6 +50,8 @@ const decks = {
     moreChanges: "{{count}} more",
     // A card added or cut between lists, as in "+2 Lightning Bolt". {{change}} is a signed count.
     cardChange: "{{change}} {{card}}",
+    // Same label for a row whose section is shown, as in "+1 Forest, Sideboard".
+    cardChangeInSection: "{{change}} {{card}}, {{section}}",
     notTracked: "Not tracked",
     // fr: French date range: "Du {{first}} au {{last}}".
     dateSpan: "{{first}} to {{last}}",
@@ -64,7 +68,6 @@ const decks = {
     comparePro: "Compare lists with Scryve Pro.",
     unavailable: "Stats unavailable.",
     signIn: "Sign in to see deck stats",
-    viewStats: "View deck stats",
     onDeviceLabel: "{{name}}, on this device",
     limited: "Breakdowns cover the latest {{count}} results.",
     compareList: "List",
@@ -90,7 +93,8 @@ const decks = {
     chooseCardInDeck: "Choose a card already in this deck.",
     ineligible: "This card cannot be a commander.",
     eligibilityUnchecked: "Commander eligibility has not been checked for this card.",
-    banned: "This card is banned in Commander.",
+    // {{format}} is a format name such as Commander or Pauper Commander.
+    banned: "This card is banned in {{format}}.",
     legalityUnconfirmed: "Commander legality has not been confirmed for this card.",
     chooseColor: "Choose a color for this commander.",
     pairUnchecked: "Can't check this pair until your current commander's details load.",
@@ -209,26 +213,20 @@ const decks = {
     invalid: "Guest deck payload is invalid.",
   },
   localSync: {
-    pickTitle_one: "Choose {{count}} deck to sync",
-    pickTitle_other: "Choose up to {{count}} decks to sync",
-    pro: "Pro syncs up to {{premiumLimit}} decks and adds deck versions.",
     seePro: "See Pro",
-    sync: "Sync",
     syncing: "Syncing…",
     addAsNew: "Add to your account as a new deck",
     addAsNewConfirm: "Add new deck",
     // A deck moved out of another account stays on this device when the player adds a separate copy.
     otherAccount:
       "This deck came from another account. Add a new deck with empty stats? You'll see it twice: synced and on this device.",
-    failed: "Could not sync this deck. It is still saved on this device.",
-    // fr: "Vous avez atteint la limite de decks synchronisés. Le deck reste enregistré sur cet appareil."
-    limit_reached: "Your synced decks are full. The deck is still saved on this device.",
-    version_limit:
-      "This deck has more versions than your account keeps. Delete some on this device to sync.",
+    failed: "Sync failed. The deck stays on this device.",
+    limit_reached: "No free deck slots. The deck stays on this device.",
+    version_limit: "More versions than your account keeps. Delete some to sync.",
     versionLimit:
       "This deck has {{versions}} versions. Free accounts keep {{limit}}. Delete {{remove}} to sync.",
-    conflict: "This deck changed on another device. It is still saved on this device.",
-    kept_newer_edits: "This deck has newer edits. It is still saved on this device.",
+    conflict: "This deck changed on another device. It stays on this device.",
+    kept_newer_edits: "This deck has newer edits. It stays on this device.",
   },
   cardDetails: {
     offline: "You're offline. Showing saved card info.",
@@ -269,6 +267,43 @@ const decks = {
     emptyDetail: "Build this version from scratch",
     delete: "Delete version",
   },
+  // Compares two saved versions of the same deck: cards added/cut, mana curve, lands, ramp, and price deltas.
+  versionCompare: {
+    open: "Compare versions",
+    title: "Compare versions",
+    // Label above the starting (base) version picker.
+    from: "From",
+    // Label above the target version picker being compared against From.
+    to: "To",
+    // Accessibility label for the button that swaps the From and To versions.
+    swap: "Swap versions",
+    sameVersion: "Pick two different versions to compare.",
+    unavailable: "One or both versions are not on this device. Reconnect to compare them.",
+    loadFailed: "Could not load these versions. Try again.",
+    noCardChanges: "No card changes between these versions.",
+    // Summary chip for cards added in the target version, e.g. "+4 added".
+    summaryAdded: "{{count, signed}} added",
+    // Summary chip for cards removed from the base version, e.g. "−4 cut".
+    summaryCut: "{{count, signed}} cut",
+    // Section heading over cards added in the target version.
+    added: "Added",
+    // Section heading over cards removed from the base version.
+    cut: "Cut",
+    // Section heading over metric deltas (cards, price, curve, lands, ramp).
+    overview: "Changes",
+    cards: "Cards",
+    averageMana: "Average mana value",
+    price: "Est. price",
+    // Shown under price comparison when some cards in the deck have no catalog price.
+    unpriced_one: "Excludes {{count}} unpriced card.",
+    unpriced_other: "Excludes {{count}} unpriced cards.",
+    // Shows a metric moving from one version's value to another's, e.g. "36 → 38".
+    // ar: Use a left-pointing arrow for right-to-left reading: "{{from}} ← {{to}}".
+    fromTo: "{{from}} → {{to}}",
+    loadingAnalysis: "Loading card stats…",
+    // Shown instead of the metric deltas when some card details never loaded, so the numbers would be wrong.
+    detailsMissing: "Card details are missing, so stats are not compared.",
+  },
   loading: {
     cards: "Cards",
   },
@@ -299,6 +334,16 @@ const decks = {
     close: "Close card details",
     // Opens a list of this card's printings so the player can pick the one they have or want.
     changePrinting: "Change printing",
+    // Header of the list of every printing of this card.
+    printings: "Printings",
+    // Shows the previous printing of this card.
+    previousPrinting: "Previous printing",
+    // Shows the next printing of this card.
+    nextPrinting: "Next printing",
+    // Adds the card the player is looking at to the To buy list.
+    toBuy: "To buy",
+    // Read aloud as the To buy button's value once the card is on the list, e.g. "2 in To buy".
+    inToBuy: "{{count}} in To buy",
     // The front face of a double-faced card.
     front: "Front",
     // The back face of a double-faced card, not navigation.
@@ -323,7 +368,8 @@ const decks = {
     quantityIn: "{{quantity}}× in {{section}}",
     eligibilityUnverified: "Commander eligibility not yet verified.",
     ineligible: "This card cannot be a commander on its own.",
-    notLegal: "This card is not legal in Commander.",
+    // {{format}} is a format name such as Commander or Pauper Commander.
+    notLegal: "This card is not legal in {{format}}.",
   },
   // Screen readers say these in place of the symbol icons in card rules text, e.g. "{T}: Add {G}." is read as "tap: Add green mana."
   cardSymbols: {
@@ -598,18 +644,34 @@ const decks = {
     collectionSyncFailed: "Collection sync failed, retrying",
     // The account holds too many cards to sync more.
     collectionSyncFull: "Collection too large to sync",
-    // Asked once per account on this device, before a Pro account's collection first syncs.
+    // Asked per account while undecided signed-out cards exist, including new ones added later; free accounts adopt them locally.
     claim: {
       title: "Add cards to this account?",
-      // Kept cards never sync to any account; cards added later still sync.
-      body: "These cards are already on this device. Added cards sync with this account. Kept cards stay on this device only.",
+      // Added cards join this account on this device; whether they reach Scryve's servers depends on the plan and platform, so the copy promises only the local move. Kept cards never join any account; cards added later are still asked about.
+      // ko: Use plural phrasing covering all offered cards (e.g. "이 카드들은"), not the singular.
+      body: "These cards are already on this device. Added cards join this account on this device. Kept cards stay on this device only.",
       add_one: "Add {{count}} card",
       add_other: "Add {{count}} cards",
       keep: "Keep on device",
       later: "Decide later",
     },
     // Row that opens every card the player owns, across every binder and box.
-    allCards: "All cards",
+    // The player's whole collection, as the pseudo-place leading the Places tab.
+    myCards: "My cards",
+    // Section heading in the filter dialog over the value-sort choices.
+    sortByLabel: "Sort by",
+    // Tab where cards the player wants to pick up collect, next to Catalog and Places.
+    toBuy: "To buy",
+    // Empty state on the To buy tab: nothing has been added yet.
+    emptyToBuy: "Nothing here yet. Add cards you want to pick up.",
+    // Dim line under the Catalog search bar while nothing is typed, over cards the player already owns.
+    catalogHint: "Search the catalog to add cards",
+    // Trailing action that copies the To buy list as text, ready to paste into a store.
+    copyList: "Copy list",
+    // Marks a To buy card as bought.
+    markBought: "Mark {{card}} as bought",
+    // Removes a card from the To buy list.
+    removeFromToBuy: "Remove {{card}} from To buy",
     // Heading over the places cards physically sit: each binder and box, and Unsorted.
     places: "Places",
     // The place for owned cards that aren't in any binder or box.
@@ -644,7 +706,7 @@ const decks = {
     importedSummary: "Imported {{imported}} rows ({{skipped}} skipped).",
     // Accessibility label for the + that adds a search result to the open binder or box.
     addCard: "Add {{card}}",
-    searchCards: "Search cards",
+    searchCards: "Search catalog",
     searchCatalogPlaceholder: "Card name to add…",
     emptyCollection: "No cards here yet. Scan, import a CSV, or search to add one.",
     emptySession: "No cards scanned in this session yet.",
@@ -663,9 +725,46 @@ const decks = {
     ownershipSummary: "Owned {{owned}} of {{total}}",
     ownershipMissing: "{{missing}} missing · {{cost}}",
     ownershipComplete: "You own every card in this deck",
+    // Short badge on a card row when the player owns the card, or owns every copy the deck needs.
+    ownedBadge: "Owned",
+    // Short badge on a card search result when the player owns multiple copies, e.g. "3 owned".
+    ownedCount_one: "{{count}} owned",
+    ownedCount_other: "{{count}} owned",
+    // Short badge on a deck list row when the player owns some but not all needed copies, e.g. "Owned 2/4". {{ratio}} is formatted like "2/4".
+    ownedPartial: "Owned {{ratio}}",
     buyMissing: "Buy missing",
+    // Action on a deck that adds its cards (or its missing copies) to the player's card collection.
+    addToCollection: "Add to collection",
     // Heading over decks the player keeps assembled. Each one is a place that holds its own cards, like a deck box.
     builtDecks: "Built decks",
+  },
+
+  // Sheet that adds a deck's cards to the player's collection, e.g. after buying a precon or importing a physical deck.
+  addToCollection: {
+    // Sheet title. {{deck}} is the deck name.
+    title: "Add {{deck}} to collection",
+    // Subtitle when the player owns none of the deck's cards yet.
+    summaryAll_one: "Add {{count}} card from this deck.",
+    summaryAll_other: "Add all {{count}} cards from this deck.",
+    // Subtitle when the player already owns every card in the deck and opens this from the deck menu.
+    summaryOwnedAll_one: "You already own this card. Adding creates another copy.",
+    summaryOwnedAll_other: "You already own every card in this deck. Adding creates new copies.",
+    // Heading over the two choices when the player owns some of the deck's cards.
+    whichCards: "Cards to add",
+    // Choice that adds only copies the player does not own yet.
+    missingOnly: "Missing only",
+    // Choice that adds every card in the deck, even copies already owned elsewhere (such as a new precon).
+    allCards: "All cards",
+    // Detail beside the deck's own box when the deck is already marked Built.
+    builtDeck: "Built deck",
+    // Detail beside the deck's own box when the deck is not yet marked Built; picking it marks the deck Built.
+    marksBuilt: "Marks as built",
+    // Button that adds the chosen cards to the collection.
+    confirm_one: "Add {{count}} card",
+    confirm_other: "Add {{count}} cards",
+    // Info banner shown on the deck screen after adding cards to the collection.
+    added_one: "Added {{count}} card to your collection.",
+    added_other: "Added {{count}} cards to your collection.",
   },
 
   // A deck's Built switch. On, the deck is assembled and is a place in the collection holding its cards. Off, the deck is only a list and its cards sit elsewhere.
@@ -701,12 +800,135 @@ const decks = {
 
   // The Buy missing sheet: compares stores for the cards a deck needs, then opens the chosen store's cart.
   checkout: {
+    // Tab that shows one store's cart for checkout.
+    cartTab: "Cart",
+    // Tab that compares all stores side by side.
+    compareTab: "Compare",
+    // Compare tab label when some cards have stock gaps or warnings across stores, e.g. "Compare (3)".
+    compareTabGaps: "Compare ({{count}})",
+    // Freshness badge when store prices were fetched within the last hour.
+    pricesJustNow: "Prices just updated",
+    // Freshness badge showing how many hours old the cached prices are, e.g. "Prices from 5h ago".
+    pricesHoursAgo_one: "Prices from {{count}}h ago",
+    pricesHoursAgo_other: "Prices from {{count}}h ago",
+    // Freshness badge when cached prices are at least a day old and stock counts may be outdated.
+    pricesDaysAgoStale_one: "Prices from {{count}}d ago · Stale",
+    pricesDaysAgoStale_other: "Prices from {{count}}d ago · Stale",
+    // Freshness badge while checking for a newer prices pack.
+    refreshingPrices: "Refreshing prices…",
+    // Accessibility hint on the freshness badge button.
+    refreshPricesHint: "Checks for newer store prices and stock",
+    // Banner shown when cached prices are at least a day old.
+    staleBanner: "Prices and stock are from {{date}}. Stock counts are hidden while stale.",
+    // Warning pill beside TCGplayer: Scryve uses daily Market Price and cannot verify live TCGplayer inventory.
+    stockNotChecked: "Stock not checked",
+    // Shorter warning label under TCGplayer in the 3-column Compare summary.
+    stockUncheckedShort: "Unchecked",
+    // Subtitle on TCGplayer explaining totals are based on Scryfall Market Price.
+    marketEstimate: "Market price est.",
+    // Store subtitle when all known missing cards are included in that store's cart.
+    allCardsCount_one: "All {{count}} card",
+    allCardsCount_other: "All {{count}} cards",
+    // Store subtitle when all known missing cards are in stock at that store.
+    allInStock_one: "All {{count}} card in stock",
+    allInStock_other: "All {{count}} cards in stock",
+    // Short green status under a store column in Compare when every known card is in stock.
+    allInStockShort: "All in stock",
+    // Card count shown under a store's total when some missing cards are excluded, e.g. "8 of 9 cards".
+    cardsOfTotal: "{{count}} of {{total}} cards",
+    // Store subtitle when some cards are out of stock and left out of the store's cart and total.
+    outOfStockExcluded_one: "{{count}} out of stock not included",
+    outOfStockExcluded_other: "{{count}} out of stock not included",
+    // Store subtitle when a store does not carry some cards and leaves them out of the cart and total.
+    notSoldExcluded_one: "{{count}} not sold not included",
+    notSoldExcluded_other: "{{count}} not sold not included",
+    // Store subtitle when some cards are unavailable at a store (out of stock or not sold) and left out.
+    unavailableExcluded_one: "{{count}} unavailable not included",
+    unavailableExcluded_other: "{{count}} unavailable not included",
+    // Store subtitle when some deck entries match no card in the catalog and are left out.
+    unknownExcluded_one: "{{count}} unknown not included",
+    unknownExcluded_other: "{{count}} unknown not included",
+    // Store warning when some cards have fewer copies in stock than the deck needs.
+    lowStockCount_one: "{{count}} low stock",
+    lowStockCount_other: "{{count}} low stock",
+    // Store warning on Mana Pool when some cards are only in stock in Moderately Played (MP) or worse condition.
+    belowConditionCount_one: "{{count}} MP or lower only",
+    belowConditionCount_other: "{{count}} MP or lower only",
+    // Store warning when some cards in the cart have no cached price.
+    unpricedCount_one: "{{count}} unpriced",
+    unpricedCount_other: "{{count}} unpriced",
     // A store's total when some cards have no price at that store: "$42.10 + 3 unpriced".
     totalUnpriced: "{{total}} + {{count}} unpriced",
+    // Beside a card the chosen store has zero copies of in stock. {{store}} is Card Kingdom, Mana Pool or TCGplayer.
+    outOfStock: "Out of stock at {{store}}",
+    // Beside a card the chosen store does not carry. {{store}} is Card Kingdom, Mana Pool or TCGplayer.
+    notSoldAt: "Not sold at {{store}}",
     // Beside a card the chosen store does not list or has none of in stock. {{store}} is TCGplayer, Mana Pool or Card Kingdom.
     notSold: "Not available at {{store}}",
+    // Appended after an out-of-stock or unavailable label to clarify the card is omitted from the cart.
+    notIncluded: "Not included",
     // Beside a card whose name matches no card in the catalog, often a typo from an import.
     unknownCard: "No card by this name",
+    // Appended beside an unknown card to invite tapping it to edit in the deck.
+    tapToFix: "Tap to fix",
+    // Warning under a card row when the store has fewer copies than needed, e.g. "Only 2 in stock".
+    onlyInStock: "Only {{count}} in stock",
+    // Warning under a Mana Pool card row when total inventory across all conditions is below needed copies.
+    atMostInStock: "At most {{count}} in stock",
+    // Short warning inside a 3-column Compare cell when stock is below the needed copies.
+    onlyLeft: "Only {{count}} left",
+    // Short warning inside a Mana Pool Compare cell when total inventory across all conditions is below needed copies.
+    upToLeft: "Up to {{count}} left",
+    // Warning under a Mana Pool card when only Moderately Played (MP) or lower condition is available.
+    belowCondition: "MP or lower only",
+    // Label inside a Compare cell when a store carries a card but has no cached price.
+    unpriced: "Unpriced",
+    // Pre-checkout warning listing cards left out of the selected store's cart.
+    notInCart: "Not in this cart: {{cards}}.",
+    // Pre-checkout warning listing cards with fewer copies in stock than needed.
+    lowStockWarning: "Low stock: {{cards}}.",
+    // One card entry inside lowStockWarning, e.g. "Swords to Plowshares (2 of 4 in stock)".
+    lowStockCard: "{{card}} ({{have}} of {{need}} in stock)",
+    // One Mana Pool entry inside lowStockWarning where feed quantity spans all conditions, e.g. "Alabaster Potion (at most 2 of 4 in stock)".
+    lowStockCardAtMost: "{{card}} (at most {{have}} of {{need}} in stock)",
+    // Pre-checkout warning on Mana Pool when cards are only in MP or lower condition (Mana Pool carts default to LP+).
+    belowConditionWarning:
+      "Condition note: {{cards}} only in MP or lower (Mana Pool defaults to LP+).",
+    // Pre-checkout warning when TCGplayer is selected, reminding the player stock is not verified.
+    stockNotCheckedWarning:
+      "Stock not checked: TCGplayer uses Scryfall Market Price. Check availability in its cart.",
+    // Heading above the apples-to-apples Compare summary covering only cards priced at every store.
+    sameCardsHeader_one: "Same {{count}} card at all stores",
+    sameCardsHeader_other: "Same {{count}} cards at all stores",
+    // Shown in Compare when no single card is priced at all stores.
+    noSharedCards: "No cards are priced at every store.",
+    // Toggle in Compare: compare each store's cheapest in-stock printing.
+    cheapestPrintings: "Cheapest printings",
+    // Toggle in Compare: compare the deck's chosen printings (Card Kingdom always picks cheapest in stock).
+    deckPrintings: "Deck printings",
+    // Filter chip in Compare showing all missing cards.
+    filterAll: "All ({{count}})",
+    // Filter chip in Compare showing only cards with stock gaps, low stock, or condition warnings.
+    filterGaps: "Gaps & warnings ({{count}})",
+    // Label on the cheapest price cell in Compare.
+    lowest: "Lowest",
+    // Label on TCGplayer when it is the lowest price in Compare, noting it is an estimate.
+    lowestEst: "Lowest · est.",
+    // Label on TCGplayer when it is more expensive in Compare, e.g. "+$2.41 · est.".
+    deltaEst: "{{delta}} · est.",
+    // Short status labels inside a 3-column Compare cell.
+    outOfStockShort: "Out of stock",
+    unavailableShort: "Unavailable",
+    notSoldShort: "Not sold",
+    unknownShort: "Unknown",
+    // Short gap counts under a store column in Compare.
+    gapsOutOfStock: "{{count}} OOS",
+    gapsUnavailable: "{{count}} unavail.",
+    gapsNotSold: "{{count}} not sold",
+    // Short warning under a store column in Compare when cached stock is at least a day old.
+    staleShort: "Stale stock",
+    // Primary button on the Compare tab: switches to Cart with the chosen store (and compared printings) so the player reviews before opening the store.
+    reviewCart: "Review {{store}} cart",
     // Accessibility hint on a listed card: tapping it closes the sheet and opens the card in the deck.
     openCard: "Opens the card in the deck",
     // Under the store totals: the totals leave out shipping.
@@ -726,8 +948,12 @@ const decks = {
     resetPrintingsHint: "Goes back to the printings in the deck",
     // Accessibility hint on a card in the list: opens its printings to pick one for this order only.
     choosePrinting: "Choose the printing for this order",
+    // Toggle in Buy missing for Commander decks: includes sideboard cards in the order and total.
+    includeSideboard: "Include sideboard",
     open_one: "Open {{store}} with {{count}} card",
     open_other: "Open {{store}} with {{count}} cards",
+    // Primary button when the selected store cannot include every known missing card, e.g. "Open Card Kingdom with 8 of 9 cards".
+    openPartial: "Open {{store}} with {{count}} of {{total}} cards",
   },
 
   deckLimit: {
@@ -739,11 +965,9 @@ const decks = {
     moveFailed: "Could not move this deck to this device.",
     // ja: The move did not happen and the deck stays synced: 別のデバイスで変更されたため、このデッキは同期されたままです。 Never まだ同期されています, which reads as syncing in progress.
     moveConflict: "This deck changed on another device, so it is still synced. Try again.",
-    title: "Synced deck limit reached",
-    proBody: "Pro accounts sync {{limit}} decks. Move a deck to this device to make room.",
-    // ko: '무료 계정은 덱을 {{limit}}개까지 동기화합니다. Pro로 업그레이드하면 {{premiumLimit}}개까지 가능합니다. 또는 덱 하나를 이 기기로 옮겨 슬롯을 확보하세요.'
-    freeBody:
-      "Free accounts sync {{limit}} decks. Get Pro for {{premiumLimit}}, or move a deck to this device to make room.",
+    title: "Synced decks are full",
+    proBody: "Pro syncs up to {{limit}} decks. Move one to this device to free a slot.",
+    freeBody: "Free accounts sync {{limit}} decks. Pro syncs up to {{premiumLimit}}.",
     // es: Use "Pásate a Pro", not "Mejorar a Pro".
     upgrade: "Upgrade to Pro",
     moveADeck: "Move a deck to this device",
@@ -775,6 +999,8 @@ const decks = {
     // The deck screen's two views: using the deck at the table, and changing its list.
     play: "Play",
     build: "Build",
+    // The deck's results and match-ups, as a tab beside Play and Build.
+    stats: "Stats",
     notesLabel: "Deck notes",
     notePlaceholder: "Add a note",
     cardsLoading: "Loading cards…",
@@ -819,6 +1045,8 @@ const decks = {
     // {{format}} is a format name, e.g. "Mana Crypt is banned in Commander. Remove it."
     banned: "{{card}} is banned in {{format}}. Remove it.",
     notLegal: "{{card}} isn't legal in {{format}}. Remove it.",
+    // Several cards share one not-legal reason, shown as one line, e.g. "Tactical Officer, Free Borg Revolutionaries aren't legal in Commander. Remove them." Only shown for two or more cards, so the plural always holds.
+    notLegalGroup: "{{cards}} aren't legal in {{format}}. Remove them.",
     // Magic color identity as color letters (W, U, B, R, G), e.g. "Lightning Bolt is R, outside your commander's WU. Remove it."
     colorIdentity: "{{card}} is {{colors}}, outside your commander's {{identity}}. Remove it.",
     // Stands in for {{identity}} when the commander has no colors.
@@ -968,7 +1196,6 @@ const decks = {
     clearSearch: "Clear search and filters",
     allFormats: "All formats",
     search: "Search decks",
-    onDevice: "On this device",
     inAccountLabel: "{{name}}, in your account",
     guestEmpty: "Save a deck on this device. No account needed.",
     dismissFilters: "Dismiss filters",

@@ -96,7 +96,34 @@ function fitsPicked({ filter, options }: FilterRead, current: readonly string[])
     return options.every(
       (option) => !current.some((bound) => bound.slice(0, 2) === option.slice(0, 2)),
     )
-  return filter.match !== "count" || current.length === 0
+  return (filter.match !== "count" && filter.match !== "any") || current.length === 0
+}
+
+function readAnyGroup(
+  source: CardSource,
+  part: string,
+  filters: readonly CardFilterDefinition[],
+  cardOptionsFor: (filterId: string) => readonly string[],
+): FilterRead | undefined {
+  const inner = /^\((.+)\)$/.exec(part)?.[1]
+  if (!inner) return undefined
+  const items = tokens(inner)
+  if (items.length < 3 || items.length % 2 === 0) return undefined
+  let filter: CardFilterDefinition | undefined
+  const options: string[] = []
+  for (let index = 0; index < items.length; index++) {
+    if (index % 2 === 1) {
+      if (!/^or$/i.test(items[index])) return undefined
+      continue
+    }
+    const typed = term(items[index])
+    const read = typed ? readFilterTerm(source, filters, typed, cardOptionsFor) : undefined
+    if (!read || read.filter.match !== "any") return undefined
+    if (filter && filter.id !== read.filter.id) return undefined
+    filter = read.filter
+    options.push(...read.options)
+  }
+  return filter ? { filter, options } : undefined
 }
 
 function joinsWithOr(text: string) {
@@ -122,7 +149,9 @@ export function parseCardQuery(
       identity = colors
       continue
     }
-    const read = typed ? readFilterTerm(source, filters, typed, cardOptionsFor) : undefined
+    const read = typed
+      ? readFilterTerm(source, filters, typed, cardOptionsFor)
+      : readAnyGroup(source, part, filters, cardOptionsFor)
     const current = read ? (picked[read.filter.id] ?? []) : []
     if (read && fitsPicked(read, current)) {
       // why: a count filter keeps each copy, so `m>=rr` stays two red.

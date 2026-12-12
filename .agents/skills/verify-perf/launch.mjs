@@ -16,6 +16,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { setTimeout as sleep } from "node:timers/promises"
 
+import { readMeasuredIdentity } from "./identity.mjs"
 import { queryLastRow, traceProcessor } from "./perfetto.mjs"
 
 const [out, runsArg = "10"] = process.argv.slice(2)
@@ -108,4 +109,14 @@ try {
 } finally {
   rmSync(traces, { recursive: true, force: true })
 }
-writeFileSync(out, `${JSON.stringify({ device: name, app, samples }, null, 2)}\n`)
+function measuredIdentity() {
+  try {
+    return readMeasuredIdentity(json("logs", "path").path)
+  } catch {
+    return readMeasuredIdentity(null)
+  }
+}
+writeFileSync(
+  out,
+  `${JSON.stringify({ ...measuredIdentity(), device: name, app, samples }, null, 2)}\n`,
+)

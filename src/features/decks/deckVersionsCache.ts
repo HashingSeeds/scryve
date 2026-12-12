@@ -774,6 +774,15 @@ export class DeckVersionCacheController {
     }
   }
 
+  readCards(deckId: string, versionId: string): StorableVersionCard[] | undefined {
+    const versions = this.repository.loadVersions(deckId)
+    const direct = versions.find((candidate) => candidate.versionId === versionId)
+    const mapped = this.repository.resolveMapped(deckId, versionId)
+    const version = direct?.local ? (mapped ?? direct) : (direct ?? mapped)
+    if (version) return this.renderableCards(version)
+    return this.repository.loadCards(versionId)?.cards
+  }
+
   private renderableCards(version: CachedVersion | undefined) {
     if (!version || version.deleted) return undefined
     const stored = this.repository.loadCards(version.versionId)
@@ -846,7 +855,11 @@ export function useDeckVersionCache(
     () => controller?.ensure(deckId, selectedVersionId),
     [controller, deckId, selectedVersionId],
   )
+  const readCards = useCallback(
+    (versionId: string) => controller?.readCards(deckId, versionId),
+    [controller, deckId],
+  )
   const snapshot = useSelector(() => (controller ? controller.snapshot(deckId) : emptySnapshot))
   const knownCards = useSelector(() => controller?.knownCards() ?? {})
-  return { ...snapshot, knownCards, record, recordCapacity, refresh }
+  return { ...snapshot, knownCards, record, recordCapacity, refresh, readCards }
 }

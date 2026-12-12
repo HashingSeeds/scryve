@@ -148,9 +148,6 @@ const play = {
     clockCountdown: "Countdown",
     clockStopwatch: "Stopwatch",
     minutesLeft: "Minutes left",
-    // Label next to the starting value: how much one tap changes it (1, 5 or 10).
-    // How much one tap on a seat changes its life total.
-    changeBy: "Per tap",
     layout: "Layout",
     // hi: Appearance is the player's color and mark: “{{name}} का रंग और निशान बदलें”.
     changeAppearance: "Change appearance for {{name}}",
@@ -166,6 +163,14 @@ const play = {
     loadingDecks: "Loading decks…",
     noMatchingDecks: "No matching decks",
     noDeck: "No deck",
+    // Text under the named-but-empty deck row on the finished game sheet.
+    deckPlaceholderDetail: "Add the list to keep this game in the deck’s stats.",
+    // Row on the finished game sheet when the played deck was only named in setup: opens it to add the list.
+    addDeckDetails: "Add details",
+    // Label on the name field under Your deck: the deck being played is not saved yet, only named here.
+    deckNameLabel: "Name for this game’s deck",
+    // Placeholder in that field, filled with the owning seat's name.
+    newDeckName: "{{name}}’s deck",
     savePlayersFailed: "Could not save players.",
     gameChanged: "The current game changed. Check it before ending it.",
     gamesInProgress: "Games in progress",

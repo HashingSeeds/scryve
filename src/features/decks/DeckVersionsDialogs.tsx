@@ -39,6 +39,7 @@ export function DeckVersionsDialogs<Id extends string>({
   onNew,
   onCreate,
   onManage,
+  onCompare,
   onRename,
   onDelete,
   onConfirmDelete,
@@ -59,6 +60,7 @@ export function DeckVersionsDialogs<Id extends string>({
   onNew?: () => void
   onCreate: (draft: DeckVersionDraft) => void
   onManage?: () => void
+  onCompare?: () => void
   onRename: (rename: DeckVersionRename) => void
   onDelete?: () => void
   onConfirmDelete: () => void
@@ -67,6 +69,7 @@ export function DeckVersionsDialogs<Id extends string>({
   onDismissed: () => void
 }) {
   const { themed } = useAppTheme()
+  const canCompare = Boolean(onCompare) && rows.length >= 2
   if (dialog === "newVersion" && onNew)
     return (
       <DeckVersionDialog
@@ -92,6 +95,7 @@ export function DeckVersionsDialogs<Id extends string>({
         busy={busy}
         error={error}
         onSubmit={({ name, note }) => onRename(name === rename.name ? { note } : { name, note })}
+        {...(canCompare ? { onCompare } : {})}
         {...(onDelete ? { onDelete } : {})}
         visible={visible}
         onClose={onClose}
@@ -154,6 +158,14 @@ export function DeckVersionsDialogs<Id extends string>({
               </View>
             )
           })}
+          {canCompare ? (
+            <Button
+              testID="compare-versions-button"
+              tx="decks:versionCompare.open"
+              disabled={busy}
+              onPress={onCompare}
+            />
+          ) : null}
           {onNew ? (
             <Button
               testID="version-picker-__new__"

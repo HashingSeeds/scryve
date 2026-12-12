@@ -412,6 +412,12 @@ export default {
       playerOption: "{{name}}, {{life}}",
       winnerOption: "{{name}}, {{life}}, विजेता",
     },
+    gameSheet: {
+      onlyHost: "सिर्फ़ होस्ट ही गेम सेटअप बदल सकते हैं।",
+      nearbyLocked: "आस-पास के गेम में सेटअप लॉबी से तय होता है।",
+      reconnectToChange: "गेम सेटअप बदलने से पहले फिर से कनेक्ट करें।",
+      updateFailed: "गेम सेटअप अपडेट नहीं हो सका।",
+    },
   },
   lobby: {
     outdatedApps_one:

@@ -135,6 +135,7 @@ describe("card provider caching and health", () => {
       setName: "Core Set 2019",
       commanderEligibility: "eligible",
       commanderLegality: "legal",
+      pauperCommanderLegality: "not_legal",
       colorIdentity: "U",
     })
     const fetchSpy = jest.spyOn(global, "fetch").mockImplementation(() =>
@@ -145,7 +146,7 @@ describe("card provider caching and health", () => {
         set_name: "Core Set 2019",
         type_line: "Legendary Creature — Human Artificer",
         color_identity: ["U"],
-        legalities: { commander: "legal" },
+        legalities: { commander: "legal", paupercommander: "not_legal" },
         keywords: ["Flying", "Ward"],
         power: "1",
         toughness: "4",
@@ -154,6 +155,7 @@ describe("card provider caching and health", () => {
     const metadata = {
       commanderEligibility: "eligible",
       commanderLegality: "legal",
+      pauperCommanderLegality: "not_legal",
       colorIdentity: "U",
       keywords: "Flying\nWard",
       power: "1",
@@ -166,6 +168,169 @@ describe("card provider caching and health", () => {
     ).toEqual([{ key: id, details: expect.objectContaining(metadata) }])
   })
 
+  it("refreshes Magic references cached before Pauper Commander legality shipped", async () => {
+    const id = "11111111-1111-1111-1111-111111111111"
+    const t = makeConvexTest()
+    await t.mutation(internal.cards.cache, {
+      scryfallId: id,
+      oracleId: id,
+      name: "Rhystic Study",
+      setName: "Prophecy",
+      commanderEligibility: "eligible",
+      commanderLegality: "legal",
+      colorIdentity: "U",
+      keywords: ["Ward"].join("\n"),
+    })
+    const fetchSpy = jest.spyOn(global, "fetch").mockImplementation(() =>
+      response({
+        id,
+        oracle_id: id,
+        name: "Rhystic Study",
+        set_name: "Prophecy",
+        type_line: "Enchantment",
+        color_identity: ["U"],
+        legalities: { commander: "legal", paupercommander: "banned" },
+        keywords: [],
+      }),
+    )
+    // why: detailsBatch keeps serving rows to older installed clients; the client detects the missing field and repairs through byId.
+    expect(
+      await t.query(api.cards.detailsBatch, { game: "mtg", items: [{ key: id, scryfallId: id }] }),
+    ).toEqual([
+      { key: id, details: expect.not.objectContaining({ pauperCommanderLegality: "banned" }) },
+    ])
+    await expect(t.action(api.cards.byId, { scryfallId: id })).resolves.toMatchObject({
+      pauperCommanderLegality: "banned",
+    })
+    expect(fetchSpy).toHaveBeenCalledTimes(1)
+    expect(
+      await t.query(api.cards.detailsBatch, { game: "mtg", items: [{ key: id, scryfallId: id }] }),
+    ).toEqual([
+      { key: id, details: expect.objectContaining({ pauperCommanderLegality: "banned" }) },
+    ])
+  })
+
+  it("batch-heals a 100-card PDH deck via byIds in two collection requests without exhausting guest quota or failing on omitted PDH legality", async () => {
+    const t = makeConvexTest()
+    const ids = Array.from(
+      { length: 100 },
+      (_, index) => `aaaaaaaa-aaaa-aaaa-aaaa-${String(index).padStart(12, "0")}`,
+    )
+    for (const id of ids) {
+      await t.mutation(internal.cards.cache, {
+        scryfallId: id,
+        oracleId: id,
+        name: `Card ${id}`,
+        setName: "Commander Masters",
+        commanderEligibility: "ineligible",
+        commanderLegality: "legal",
+        colorIdentity: "U",
+        keywords: "",
+      })
+    }
+    const fetchSpy = jest.spyOn(global, "fetch").mockImplementation(async (_url, init) => {
+      const body = JSON.parse(String(init?.body ?? "{}")) as { identifiers: { id: string }[] }
+      return response({
+        object: "list",
+        data: body.identifiers.map(({ id }, index) => ({
+          id,
+          oracle_id: id,
+          name: `Card ${id}`,
+          set_name: "Commander Masters",
+          type_line: "Instant",
+          color_identity: ["U"],
+          legalities:
+            index === 0 ? { commander: "legal" } : { commander: "legal", paupercommander: "legal" },
+          keywords: [],
+        })),
+      })
+    })
+
+    const first = await t.action(api.cards.byIds, {
+      scryfallIds: ids.slice(0, 75),
+      deviceId: "guest-device-0001",
+    })
+    const second = await t.action(api.cards.byIds, {
+      scryfallIds: ids.slice(75),
+      deviceId: "guest-device-0001",
+    })
+    expect(first).toHaveLength(75)
+    expect(second).toHaveLength(25)
+    expect(first[0].details.pauperCommanderLegality).toBe("not_legal")
+    expect(first[1].details.pauperCommanderLegality).toBe("legal")
+    expect(fetchSpy).toHaveBeenCalledTimes(2)
+
+    const cached = await t.action(api.cards.byIds, {
+      scryfallIds: ids.slice(0, 75),
+      deviceId: "guest-device-0002",
+    })
+    expect(cached).toHaveLength(75)
+    expect(fetchSpy).toHaveBeenCalledTimes(2)
+  })
+
+  it("refreshes expired Commander metadata in byIds while keeping fresh cards cached", async () => {
+    const t = makeConvexTest()
+    const expiredId = "bbbbbbbb-bbbb-4bbb-8bbb-000000000001"
+    const freshId = "bbbbbbbb-bbbb-4bbb-8bbb-000000000002"
+    for (const [id, name] of [
+      [expiredId, "Expired Candidate"],
+      [freshId, "Fresh Candidate"],
+    ]) {
+      await t.mutation(internal.cards.cache, {
+        scryfallId: id,
+        oracleId: id,
+        name,
+        setName: "Commander",
+        commanderEligibility: "eligible",
+        commanderLegality: "legal",
+        pauperCommanderLegality: "not_legal",
+        colorIdentity: "U",
+        keywords: "",
+      })
+    }
+    const oldUpdatedAt = Date.now() - 25 * 60 * 60 * 1000
+    await t.run(async (ctx) => {
+      const expired = await ctx.db
+        .query("cardReferences")
+        .withIndex("by_scryfall_id", (q) => q.eq("scryfallId", expiredId))
+        .unique()
+      if (!expired) throw new Error("Missing reference")
+      await ctx.db.patch(expired._id, { updatedAt: oldUpdatedAt })
+    })
+    const fetchSpy = jest.spyOn(global, "fetch").mockImplementation(async (_url, init) => {
+      const body = JSON.parse(String(init?.body ?? "{}")) as { identifiers: { id: string }[] }
+      return response({
+        object: "list",
+        data: body.identifiers.map(({ id }) => ({
+          id,
+          oracle_id: id,
+          name: "Expired Candidate",
+          set_name: "Commander",
+          type_line: "Legendary Creature — Human",
+          color_identity: ["U"],
+          legalities: { commander: "banned", paupercommander: "not_legal" },
+          keywords: [],
+        })),
+      })
+    })
+
+    const results = await t.action(api.cards.byIds, {
+      scryfallIds: [expiredId, freshId],
+      deviceId: "guest-device-0003",
+    })
+    expect(fetchSpy).toHaveBeenCalledTimes(1)
+    expect(results).toEqual([
+      expect.objectContaining({
+        scryfallId: expiredId,
+        details: expect.objectContaining({ commanderLegality: "banned" }),
+      }),
+      expect.objectContaining({
+        scryfallId: freshId,
+        details: expect.objectContaining({ commanderLegality: "legal" }),
+      }),
+    ])
+  })
+
   it("refreshes Commander metadata older than a day and reports its cache timestamp", async () => {
     const id = "11111111-1111-1111-1111-111111111111"
     const t = makeConvexTest()
@@ -176,6 +341,7 @@ describe("card provider caching and health", () => {
       setName: "Commander",
       commanderEligibility: "eligible",
       commanderLegality: "legal",
+      pauperCommanderLegality: "not_legal",
       colorIdentity: "U",
     })
     const oldUpdatedAt = Date.now() - 25 * 60 * 60 * 1000
@@ -200,7 +366,7 @@ describe("card provider caching and health", () => {
         set_name: "Commander",
         type_line: "Legendary Creature — Human",
         color_identity: ["U"],
-        legalities: { commander: "banned" },
+        legalities: { commander: "banned", paupercommander: "not_legal" },
         keywords: [],
       }),
     )
@@ -226,6 +392,7 @@ describe("card provider caching and health", () => {
         imageUrl: "https://cards.scryfall.io/normal/candidate.jpg",
         commanderEligibility: "eligible",
         commanderLegality: "legal",
+        pauperCommanderLegality: "not_legal",
         colorIdentity: "U",
       })
       const oldUpdatedAt = Date.now() - 25 * 60 * 60 * 1000
@@ -694,6 +861,7 @@ it("caps provider lookups per signed-in caller without touching cached cards or 
     setName: "Commander 2021",
     commanderEligibility: "ineligible",
     commanderLegality: "legal",
+    pauperCommanderLegality: "not_legal",
     colorIdentity: "",
     keywords: "",
   })
@@ -810,6 +978,7 @@ describe("card details batch", () => {
       oracleText: "{T}: Add {C}{C}.",
       typeLine: "Artifact",
       setName: "Commander",
+      pauperCommanderLegality: "not_legal",
     })
     const card = { ...rushCards[0], game: "ygo" as const }
     await t.mutation(internal.cardCatalog.cacheMany, { cards: [card] })
@@ -824,7 +993,12 @@ describe("card details batch", () => {
     ).toEqual([
       {
         key: "mtg:sol-ring",
-        details: { oracleText: "{T}: Add {C}{C}.", typeLine: "Artifact", setName: "Commander" },
+        details: {
+          oracleText: "{T}: Add {C}{C}.",
+          typeLine: "Artifact",
+          setName: "Commander",
+          pauperCommanderLegality: "not_legal",
+        },
       },
     ])
     expect(
@@ -1072,6 +1246,7 @@ describe("card lookup by names", () => {
     oracleId: "33333333-3333-3333-3333-333333333333",
     name: "Sol Ring",
     setName: "Commander Masters",
+    pauperCommanderLegality: "not_legal",
   }
 
   it("looks up every uncached name in one Scryfall request", async () => {
@@ -1190,6 +1365,7 @@ describe("cached physical card faces", () => {
     setName: "Test",
     commanderEligibility: "eligible" as const,
     commanderLegality: "legal",
+    pauperCommanderLegality: "not_legal",
     colorIdentity: "U",
     keywords: "",
   }
@@ -1207,7 +1383,7 @@ describe("cached physical card faces", () => {
           set_name: "Test",
           color_identity: ["U"],
           keywords: [],
-          legalities: { commander: "legal" },
+          legalities: { commander: "legal", paupercommander: "not_legal" },
           ...(sharedImage ? { image_uris: { normal: "shared.jpg" } } : {}),
           card_faces: [
             {

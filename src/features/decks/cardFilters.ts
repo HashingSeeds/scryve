@@ -8,6 +8,8 @@ export type RangeMode = "<=" | "=" | ">="
 /** why: one catalog's half of a filter: where a card keeps the value, and the search keys that ask for it. The first key is the one Scryve writes. */
 export type FilterField<Card> = {
   keys: readonly string[]
+  /** why: shorthand typed values like `r:u` map to the filter's canonical option `uncommon`. */
+  aliases?: Readonly<Record<string, string>>
   read: (card: Card) => readonly string[] | number | undefined
 }
 
@@ -66,6 +68,7 @@ export function matchesCardFilters<Card>(
           options.every((option) => occurrences(face, option) >= occurrences(options, option)),
         )
       )
+    if (filter.match === "any") return options.some((option) => matchesOption(value, option))
     return options.every((option) => matchesOption(value, option))
   })
 }
@@ -89,7 +92,10 @@ export function filterTerms(
           ]
         : []
     if (!key) return []
-    if (filter.options !== "range") return options.map((option) => filterTerm(key, option))
+    if (filter.options !== "range") {
+      const terms = options.map((option) => filterTerm(key, option))
+      return filter.match === "any" && terms.length > 1 ? [`(${terms.join(" or ")})`] : terms
+    }
     const range = rangeValue(options)
     return range?.mode === "=" ? [`${key}=${range.value}`] : options.map((o) => `${key}${o}`)
   })
@@ -137,12 +143,15 @@ export function readFilterTerm(
       : undefined
   }
   if (operator !== ":" || !value) return undefined
-  const wanted = value.toLocaleLowerCase()
-  const same = (option: string) => option.toLocaleLowerCase() === wanted
+  const typed = value.toLocaleLowerCase()
   for (const filter of fields) {
-    const option = Array.isArray(filter.options) ? filter.options.find(same) : undefined
+    const wanted = source.get(filter.id)?.aliases?.[typed] ?? typed
+    const option = Array.isArray(filter.options)
+      ? filter.options.find((candidate) => candidate.toLocaleLowerCase() === wanted)
+      : undefined
     if (option) return { filter, options: [option] }
   }
+  const same = (option: string) => option.toLocaleLowerCase() === typed
   const fromCards = fields.find((filter) => filter.options === "cards")
   return fromCards
     ? { filter: fromCards, options: [cardOptionsFor(fromCards.id).find(same) ?? value] }

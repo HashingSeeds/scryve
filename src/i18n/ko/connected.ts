@@ -398,6 +398,12 @@ export default {
       playerOption: "{{name}}, {{life}}",
       winnerOption: "{{name}}, {{life}}, 승자",
     },
+    gameSheet: {
+      onlyHost: "호스트만 게임 설정을 변경할 수 있습니다.",
+      nearbyLocked: "근처 게임에서는 로비에서 설정을 지정합니다.",
+      reconnectToChange: "게임 설정을 변경하기 전에 다시 연결하세요.",
+      updateFailed: "게임 설정을 업데이트하지 못했습니다.",
+    },
   },
   lobby: {
     outdatedApps_other:

@@ -1,6 +1,10 @@
 import type { ReactNode } from "react"
 
-import type { ConnectedGameStatus, ConnectedMatch } from "@/features/connected/model"
+import type {
+  ConnectedFirstPlayer,
+  ConnectedGameStatus,
+  ConnectedMatch,
+} from "@/features/connected/model"
 import { SyncLatency } from "@/features/connected/syncLatency"
 import { createTableActions, type TableRuntime } from "@/features/game/tableRuntime"
 import { ThemeProvider } from "@/theme/context"
@@ -99,8 +103,12 @@ export type MockConnectedRuntime = TableRuntime & {
     lifeEditing?: "anyone"
     layout?: PlayerGridLayoutVariant
     rematchPublicId?: string
+    firstPlayer?: ConnectedFirstPlayer
     match?: ConnectedMatch
+    allDeviceClaimed?: true
+    minSetupPlayers?: number
     eventSequence: number
+    preplayEventCount?: number
     serverUpdatedAt: number
     recentOperationIds: string[]
     commanderDamage?: LobbyProjection["commanderDamage"]
@@ -136,6 +144,7 @@ export const mockLeave = jest.fn(async () => ({ publicId: "game-public", left: t
 export const mockEndMatch = jest.fn(async () => ({ publicId: "game-public" }))
 export const mockAbandon = jest.fn(async () => ({ publicId: "game-public" }))
 export const mockUpdateLobbySettings = jest.fn(async () => undefined)
+export const mockUpdateGameSetup = jest.fn(async () => ({ publicId: "game-public" }))
 export const mockSetAppearance = jest.fn(async () => ({ color: "#41476E", shape: "square" }))
 export const mockSetSeatPartners = jest.fn(async () => null)
 export const mockSelectDeck = jest.fn(async () => undefined)
@@ -269,6 +278,7 @@ export function resetConnectedHarness() {
   mockAbandon.mockReset().mockResolvedValue({ publicId: "game-public" })
   mockEndMatch.mockReset().mockResolvedValue({ publicId: "game-public" })
   mockUpdateLobbySettings.mockReset().mockResolvedValue(undefined)
+  mockUpdateGameSetup.mockReset().mockResolvedValue({ publicId: "game-public" })
   mockSetAppearance.mockReset().mockResolvedValue({ color: "#41476E", shape: "square" })
   mockSetSeatPartners.mockReset().mockResolvedValue(null)
   mockSelectDeck.mockReset().mockResolvedValue(undefined)
@@ -336,6 +346,7 @@ export function createConvexReactMock() {
       if (name.includes("endMatch")) return mockEndMatch
       if (name.includes("abandonGame")) return mockAbandon
       if (name.includes("updateLobbySettings")) return mockUpdateLobbySettings
+      if (name.includes("updateGameSetup")) return mockUpdateGameSetup
       if (name.includes("setMyAppearance")) return mockSetAppearance
       if (name.includes("setSeatPartners")) return mockSetSeatPartners
       if (name.includes("selectForSeat")) return mockSelectDeck
@@ -398,6 +409,7 @@ const connectedApi = {
     endMatch: "games.endMatch",
     abandonGame: "games.abandonGame",
     updateLobbySettings: "games.updateLobbySettings",
+    updateGameSetup: "games.updateGameSetup",
     setMyAppearance: "games.setMyAppearance",
     setSeatPartners: "games.setSeatPartners",
     migrateMyGameMemberships: "games.migrateMyGameMemberships",

@@ -6,12 +6,12 @@ import { AlertNote } from "@/components/AlertNote"
 import { ChoiceButton } from "@/components/ChoiceButton"
 import { Sheet } from "@/components/Sheet"
 import { Text } from "@/components/Text"
-import { catalogDb } from "@/storage/catalogDb"
 import type { CatalogPrinting } from "@/storage/catalogDbTypes"
 import { useAppTheme } from "@/theme/context"
 import type { ThemedStyle } from "@/theme/types"
 
-import { lookupPrintingPrice, normalizePrintingName, useCatalogSync } from "./catalogSync"
+import { listCardPrintings, pricePrintingSummaries } from "./cardPricing"
+import { useCatalogSync } from "./catalogSync"
 import { PrintingList } from "./PrintingList"
 import type { CardCondition, CardFinish } from "../../../convex/lib/cardPricing"
 
@@ -64,10 +64,19 @@ export function PrintingPickerSheet({
   const printings = useMemo(() => {
     if (!visible) return []
     void version
-    const byId = cardId ? catalogDb.findPrintingsByCardId(game, cardId) : []
-    if (byId.length > 0) return byId
-    return catalogDb.findPrintingsByName(game, normalizePrintingName(cardName))
+    return listCardPrintings(game, { name: cardName, cardId }, { cardIdMayBePrinting: true })
   }, [visible, game, cardId, cardName, version])
+
+  const priceSummaries = useMemo(() => {
+    if (!visible || printings.length === 0) return new Map()
+    void version
+    return pricePrintingSummaries(
+      game,
+      printings.map((item) => item.printingId),
+      finish,
+      condition,
+    )
+  }, [visible, game, printings, finish, condition, version])
 
   return (
     <Sheet
@@ -124,11 +133,9 @@ export function PrintingPickerSheet({
           disabled={(item) =>
             choosesCopy && item.finishes.length > 0 && !item.finishes.includes(finish)
           }
-          priceCents={(item) =>
-            lookupPrintingPrice(game, item.printingId, finish, condition).retailCents
-          }
+          priceCents={(item) => priceSummaries.get(item.printingId)?.retailCents}
           onPick={(item) => {
-            const price = lookupPrintingPrice(game, item.printingId, finish, condition)
+            const price = priceSummaries.get(item.printingId) ?? {}
             onPick({
               printing: item,
               finish,

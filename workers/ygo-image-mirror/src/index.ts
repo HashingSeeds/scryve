@@ -19,6 +19,9 @@ const DATASET_KEYS: Record<string, string> = {
   "/datasets/fab/local-cards.jsonl": "datasets/fab/local-cards.jsonl",
 }
 const DATASET_CACHE = "public, max-age=86400"
+// why: prices.json refreshes every 2h to match Card Kingdom's pricelist cadence; a 24h edge cache hid fresh stock for up to a day.
+const PRICES_DATASET_CACHE = "public, max-age=1800"
+const PRICES_DATASET_KEY = "datasets/mtg/prices.json"
 const FETCH_TIMEOUT_MS = 10_000
 const BROWSER_CACHE = "public, max-age=3600"
 const CDN_CACHE = "public, max-age=86400"
@@ -63,12 +66,16 @@ function imageHeaders(object: R2Object) {
   return headers
 }
 
+function datasetCacheControl(key: string) {
+  return key === PRICES_DATASET_KEY ? PRICES_DATASET_CACHE : DATASET_CACHE
+}
+
 function datasetHeaders(object: R2Object) {
   const headers = new Headers(CORS_HEADERS)
   object.writeHttpMetadata(headers)
   headers.set("etag", object.httpEtag)
   headers.set("content-length", String(object.size))
-  headers.set("cache-control", DATASET_CACHE)
+  headers.set("cache-control", datasetCacheControl(object.key))
   return headers
 }
 
@@ -151,23 +158,60 @@ async function serveObject(
   return new Response(object.body, { headers, encodeBody })
 }
 
+/** why: private price history powers the 6h-vs-12h refresh analysis and future price charts; a failed archive must not fail the sync. */
+async function archivePricesHistory(env: Env, key: string, bytes: Uint8Array): Promise<void> {
+  const match = /^datasets\/([^/]+)\/prices\.json$/.exec(key)
+  if (!match) return
+  const system = match[1]
+  const now = new Date().toISOString()
+  const historyKeys = [
+    `history/2h/${system}/prices/${now.slice(0, 13)}Z.json.gz`,
+    // why: every run of the day overwrites the daily object, leaving the last run as the daily close.
+    `history/daily/${system}/prices/${now.slice(0, 10)}.json.gz`,
+  ]
+  await Promise.all(
+    historyKeys.map(async (historyKey) => {
+      try {
+        await env.YGO_IMAGES.put(historyKey, bytes, {
+          httpMetadata: {
+            contentType: "application/json",
+            contentEncoding: "gzip",
+            cacheControl: DATASET_CACHE,
+          },
+        })
+      } catch (error) {
+        log("warn", "price_history_failed", {
+          key: historyKey,
+          error: error instanceof Error ? error.message : "Unknown error",
+        })
+      }
+    }),
+  )
+}
+
 async function putDataset(request: Request, env: Env, key: string): Promise<Response> {
   requireAuthorization(request, env)
-  const declaredLength = Number(request.headers.get("content-length"))
+  const declaredHeader = request.headers.get("content-length")
+  const declaredLength = declaredHeader !== null ? Number(declaredHeader) : Number.NaN
   if (Number.isFinite(declaredLength) && declaredLength > MAX_DATASET_BYTES) {
     throw new RequestFailure(413, "Dataset is too large")
   }
-  const bytes = await readBoundedBody(request.body, MAX_DATASET_BYTES, "Dataset is too large")
+  const bytes =
+    Number.isInteger(declaredLength) && declaredLength >= 0
+      ? new Uint8Array(await request.arrayBuffer())
+      : await readBoundedBody(request.body, MAX_DATASET_BYTES, "Dataset is too large")
+  if (bytes.byteLength > MAX_DATASET_BYTES) throw new RequestFailure(413, "Dataset is too large")
   if (!isGzip(bytes)) throw new RequestFailure(415, "Dataset must be gzip")
 
   const object = await env.YGO_IMAGES.put(key, bytes, {
     httpMetadata: {
       contentType: "application/json",
       contentEncoding: "gzip",
-      cacheControl: DATASET_CACHE,
+      cacheControl: datasetCacheControl(key),
     },
     customMetadata: { uploadedAt: new Date().toISOString() },
   })
+  await archivePricesHistory(env, key, bytes)
   log("info", "dataset_uploaded", { key, bytes: object.size })
   return noStoreJson({ key, bytes: object.size, etag: object.httpEtag })
 }

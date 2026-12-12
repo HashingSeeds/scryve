@@ -9,6 +9,7 @@ import type {
 import { AccessibilityInfo, Platform, StyleSheet, useWindowDimensions, View } from "react-native"
 import Animated, { FadeIn, FadeOut, LayoutAnimationConfig } from "react-native-reanimated"
 
+import { useSeatAnchorTracker } from "@/devtools/perfMetrics"
 import { useSeatCommanders } from "@/features/decks/seatCommander"
 import type { SeatDeck } from "@/features/decks/useSeatDeckCards"
 import { counterValueLabel, playSystemRules, type PlaySystemId } from "@/features/game/playSystems"
@@ -34,8 +35,8 @@ import {
   type CommanderBoardSeat,
   type ReadoutInk,
 } from "./commanderDamageLayout"
-import { flingKey, useFlingAnchors, useStrike } from "./CommanderFling"
-import { CommanderMarks, type LifeCardWho } from "./CommanderMarks"
+import { flingKey, useFlingAnchors, useHoldingDelta, useStrike } from "./CommanderFling"
+import { CommanderMarks, wakeRingOverhang, type LifeCardWho } from "./CommanderMarks"
 import { CommanderStrip } from "./CommanderStrip"
 import {
   CounterChips,
@@ -47,7 +48,7 @@ import {
 import { DiceChips } from "./DiceChips"
 import { diceCoversSeat, DiceSeatOverlay, type LifeCardDice } from "./DiceSeatOverlay"
 import { CalculatorGlyph, LifeCalculator } from "./LifeCalculator"
-import { LifeControls, useRecentDelta } from "./LifeControls"
+import { LifeControls, useRecentDelta, type PlantedCommanderAttack } from "./LifeControls"
 import { LifeEditor } from "./LifeEditor"
 import { menuCornerStep, MenuPentagonContext, pentagonReach } from "./menuPentagon"
 import {
@@ -105,6 +106,10 @@ export type LifeCardCommanderDamage = {
   who?: LifeCardWho
   /** why: this seat's own − is the one waiting. */
   asking?: boolean
+  /** why: set while an armed attacker can hit this seat's −; its seat ink outlines the −. */
+  armedInk?: string
+  /** why: planted sword attack targeting this defender's − zone. */
+  plantedAttack?: PlantedCommanderAttack
   /** why: names a seat's partners from its deck when this device can read it. */
   deck?: SeatDeck
   /** why: the seat sheet turned partners on, for a deck this device can't read. */
@@ -140,7 +145,6 @@ export interface LifeCardProps {
   menuEdgeCenter?: LifeCardMenuEdge
   lifeFontSizeFor?: (digits: number) => number | undefined
   system?: PlaySystemId
-  lifeStep?: number
   disabled?: boolean
   ownership?: "owned" | "unowned" | "disabled"
   staleSince?: number
@@ -177,7 +181,6 @@ export const LifeCard = memo(function LifeCard({
   menuEdgeCenter,
   lifeFontSizeFor,
   system,
-  lifeStep,
   disabled,
   ownership,
   staleSince,
@@ -271,27 +274,29 @@ export const LifeCard = memo(function LifeCard({
   const markArt = seatMarkArt(shape ?? shapeForSeat(seatNumber), compact)
   // why: a commander seat stacks its sword mark above its life and its grid below, centered, so the corners by − and + stay clear. A team zone keeps its heads' marks in its corners.
   const headMark = commanderSeat && !team
+  const ringOverhang = headMark ? wakeRingOverhang(markArt).y : 0
   const headEdges = CONTENT_EDGES[contentRotation]
   const headTop = cornerOffset(
-    identityMetrics.edge,
+    Math.max(identityMetrics.edge, ringOverhang),
     headEdges.top,
     headEdges.right,
     contentInsets,
     screenEdges,
   )
-  // why: the head mark sits on the head edge, below a pentagon centered there.
+  // why: the head mark sits on the head edge, below a pentagon centered there, with room for its grown ring on both sides.
   const headMarkTop =
     menuEdgeCenter === headEdges.top
       ? Math.max(
           headTop,
           menuClearance(contentRotation, menuCorner, menuEdgeCenter, pentagon).top +
-            identityMetrics.gap,
+            Math.max(identityMetrics.gap, ringOverhang),
         )
       : headTop
   const contentHigh = sidewaysContent ? cardSize.width : cardSize.height
   const identityRowHeight = useSeatIdentityRowHeight(compact)
   const trailingButtonSize = seatBagSize(compact)
   const stackGap = identityMetrics.gap + 2
+  const markGap = headMark ? Math.max(stackGap, ringOverhang + RING_LIFE_GAP) : stackGap
   const footMin =
     identityMetrics.edge + (contentInsets?.[CONTENT_BOTTOM_EDGE[contentRotation]] ?? 0)
   // why: a commander seat's foot is one row sharing a bottom, the grid in the corner by −, the name centered, the bag by +, as deep as the deepest of them.
@@ -344,7 +349,7 @@ export const LifeCard = memo(function LifeCard({
   // why: the mark and the total center in the room above what sits under the total, and the total gets whatever the mark and the gaps leave.
   const lifeRoom =
     headMark && cardSize.width > 0
-      ? contentHigh - headMarkTop - footMin - underLife - markArt.height - stackGap * 2
+      ? contentHigh - headMarkTop - footMin - underLife - markArt.height - markGap - stackGap
       : undefined
   // why: the drawn ink grows linearly with the font, plus a fixed line under an out seat's total, so the largest font that fits solves that line.
   const inkPerPoint = (inkAt(200).height - inkAt(100).height) / 100
@@ -377,7 +382,8 @@ export const LifeCard = memo(function LifeCard({
   useEffect(() => {
     if (tableSheetOpen || editorOpen) onPlayStart?.()
   }, [editorOpen, onPlayStart, tableSheetOpen])
-  const recentDelta = useRecentDelta(life, playerId)
+  const holdingDelta = useHoldingDelta(commanderDamage?.ownerPlayerId)
+  const recentDelta = useRecentDelta(life, playerId, holdingDelta, 0)
   const announced = useRef({ life, playerId })
   useEffect(() => {
     const before = announced.current
@@ -399,16 +405,18 @@ export const LifeCard = memo(function LifeCard({
   const markTop = stacked
     ? Math.max(
         headMarkTop,
-        (headMarkTop + pairBottom - (markArt.height + stackGap + drawnInk.height)) / 2,
+        (headMarkTop + pairBottom - (markArt.height + markGap + drawnInk.height)) / 2,
       )
     : headMarkTop
-  const inkTop = markTop + markArt.height + stackGap
+  const inkTop = markTop + markArt.height + markGap
   const lifeShift = stacked ? inkTop - (contentHigh / 2 + drawnInk.y - drawnInk.height / 2) : 0
   // why: the name row is taller than its text, centered on a mark-high box, so that box is what rests on the shared bottom.
   const nameBottom = footMin - (identityRowHeight - markArt.height) / 2
   const trailingBottom = headMark ? footMin : identityCorner.trailing.bottom
   const turnChipShown = !dice?.view && !editorOpen && !tableSheetOpen && !diceCovers
   const lifeControlsShown = !tableSheetOpen && !diceCovers && ownership !== "unowned"
+  const plantedOnly =
+    !tableSheetOpen && !diceCovers && ownership === "unowned" && !!commanderDamage?.plantedAttack
   const calculatorButtonShown = calculator && lifeControlsShown && !editorOpen && !frozen
   // why: a commander seat shows its grid from the first turn.
   const commanderStripShown = commanderSeat && !tableSheetOpen && !diceCovers
@@ -587,8 +595,21 @@ export const LifeCard = memo(function LifeCard({
     />
   )
 
+  const { viewRef: cardViewRef, onCardLayout } = useSeatAnchorTracker(
+    `life-card-seat-${seatNumber}`,
+  )
+  const setCardRef = useCallback(
+    (node: View | null) => {
+      cardViewRef.current = node
+      if (commanderDamage) anchors?.(flingKey.card(commanderDamage.ownerPlayerId))(node)
+    },
+    [anchors, cardViewRef, commanderDamage],
+  )
+
   function measureCard(event: LayoutChangeEvent) {
-    const { width, height } = event.nativeEvent.layout
+    const { layout } = event.nativeEvent
+    const { width, height } = layout
+    onCardLayout(layout)
     setCardSize((current) =>
       current.width === width && current.height === height ? current : { width, height },
     )
@@ -603,7 +624,7 @@ export const LifeCard = memo(function LifeCard({
           (label, part) => translate("board:counters.seatItem", { identity: label, label: part }),
           identity,
         )}
-      ref={commanderDamage ? anchors?.(flingKey.card(commanderDamage.ownerPlayerId)) : undefined}
+      ref={setCardRef}
       onLayout={measureCard}
       style={[
         themed($card),
@@ -693,19 +714,23 @@ export const LifeCard = memo(function LifeCard({
         <View
           testID={`life-eliminated-seat-${seatNumber}`}
           pointerEvents="none"
-          style={[themed($eliminated), locked && $lockedOverlay]}
+          style={[themed($eliminated), locked && !holdingDelta && $lockedOverlay]}
         />
       ) : null}
       {/* why: the − and + fade out as a sheet takes the card and back in after, but not when the board first draws. */}
       <LayoutAnimationConfig skipEntering>
-        {lifeControlsShown ? (
+        {lifeControlsShown || plantedOnly ? (
           <Animated.View
             entering={lifeFadeDuration ? FadeIn.duration(lifeFadeDuration) : undefined}
             exiting={lifeFadeDuration ? FadeOut.duration(lifeFadeDuration) : undefined}
             pointerEvents="box-none"
-            style={[StyleSheet.absoluteFill, out?.cause === "life" && $aboveOutOverlay]}
+            style={[
+              StyleSheet.absoluteFill,
+              (out?.cause === "life" || holdingDelta) && $aboveOutOverlay,
+            ]}
           >
             <LifeControls
+              playerId={commanderDamage?.ownerPlayerId}
               playerName={displayName}
               seatNumber={seatNumber}
               disabled={disabled}
@@ -715,7 +740,6 @@ export const LifeCard = memo(function LifeCard({
               compact={compact}
               contentRotation={contentRotation}
               system={system}
-              lifeStep={lifeStep}
               recentDelta={recentDelta}
               pendingDelta={preview}
               lifeFontSize={resolvedLifeFontSize}
@@ -723,6 +747,9 @@ export const LifeCard = memo(function LifeCard({
               totalInk={
                 lifeShift ? { ...readoutInk, y: readoutInk.y + lifeShift / textScale } : readoutInk
               }
+              targetInk={commanderDamage?.armedInk}
+              plantedAttack={commanderDamage?.plantedAttack}
+              plantedOnly={plantedOnly}
               onChange={onChange}
               onPreview={showPreview}
               onOpenEditor={() => setEditorOpen(true)}
@@ -1098,6 +1125,7 @@ const $chipRow: ViewStyle = { flexDirection: "row", alignItems: "center" }
 const $headChip: ViewStyle = { ...$chipRow, position: "absolute" }
 // why: below this the head corner beside a commander grid can't hold even a stepped-down clock chip.
 const HEAD_CHIP_MIN = 72
+const RING_LIFE_GAP = 2
 const $cornerIdentity: ViewStyle = { flexShrink: 1, minWidth: 0 }
 const $cornerButton: ViewStyle = {
   position: "absolute",

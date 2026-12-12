@@ -4,13 +4,14 @@ import * as Haptics from "expo-haptics"
 import { useKeepAwake } from "expo-keep-awake"
 import { act, fireEvent, render, waitFor, within } from "@testing-library/react-native"
 
+import { keepSharedDeck } from "@/features/decks/sharedDecks"
 import { applyLocalTableAction, createLocalGame } from "@/features/game/domain"
 import { LOCAL_KEYS, LocalGameRepository } from "@/features/game/localPersistence"
 import type { LocalGame } from "@/features/game/types"
-import { WHO_MS } from "@/features/game/useCommanderWho"
 import type { DeckChoice } from "@/features/stats/deckChoices"
 import { ThemeProvider } from "@/theme/context"
 import * as crashReporting from "@/utils/crashReporting"
+import { save } from "@/utils/storage"
 
 import { CurrentGameScreen } from "./CurrentGameScreen"
 import { MemoryStorage, refuseWrites } from "../../test/support/memoryStorage"
@@ -1243,41 +1244,35 @@ describe("CurrentGameScreen", () => {
       expect(view.queryByTestId("commander-mark-seat-1")).toBeNull()
     })
 
-    it("labels a − as the tapped attacker's commander damage, moving life once", () => {
+    it("deals commander damage by picking a defender from the mark's picker, moving life once", () => {
       const view = renderGame()
-      for (let press = 0; press < 3; press += 1) fireEvent.press(view.getByTestId("life-seat-2--1"))
+      fireEvent(view.getByTestId("player-grid"), "layout", {
+        nativeEvent: { layout: { width: 393, height: 852, x: 0, y: 0 } },
+      })
       fireEvent.press(view.getByTestId("commander-mark-seat-1"))
+      fireEvent.press(view.getByTestId("commander-pick-defender-2"))
+      for (let press = 0; press < 3; press += 1)
+        fireEvent.press(view.getByTestId("life-seat-2-planted-primary"))
 
       expect(life(view, 2)).toBe("37")
       expect(view.getByLabelText("Seat 2, Grace, 3 from Ada")).toBeTruthy()
     })
 
-    it("marks 21 from one commander as eliminated, lets + correct it while asking, then locks", () => {
-      jest.useFakeTimers()
-      try {
-        const view = renderGame()
-        for (let press = 0; press < 21; press += 1)
-          fireEvent.press(view.getByTestId("life-seat-2--1"))
-        fireEvent.press(view.getByTestId("commander-mark-seat-1"))
+    it("marks 21 from one commander as eliminated", () => {
+      const view = renderGame()
+      fireEvent(view.getByTestId("player-grid"), "layout", {
+        nativeEvent: { layout: { width: 393, height: 852, x: 0, y: 0 } },
+      })
+      fireEvent.press(view.getByTestId("commander-mark-seat-1"))
+      fireEvent.press(view.getByTestId("commander-pick-defender-2"))
+      for (let press = 0; press < 21; press += 1)
+        fireEvent.press(view.getByTestId("life-seat-2-planted-primary"))
 
-        expect(
-          view.getByTestId("life-eliminated-seat-2", { includeHiddenElements: true }),
-        ).toBeTruthy()
-        expect(view.queryByTestId("life-eliminated-seat-3")).toBeNull()
-        expect(view.getByTestId("game-board")).toBeTruthy()
-
-        fireEvent.press(view.getByTestId("life-seat-2-1"))
-        expect(life(view, 2)).toBe("20")
-        expect(view.getByLabelText("Seat 2, Grace, 20 from Ada")).toBeTruthy()
-        fireEvent.press(view.getByTestId("life-seat-2--1"))
-        expect(life(view, 2)).toBe("19")
-
-        act(() => jest.advanceTimersByTime(WHO_MS))
-        fireEvent.press(view.getByTestId("life-seat-2--1"))
-        expect(life(view, 2)).toBe("19")
-      } finally {
-        jest.useRealTimers()
-      }
+      expect(
+        view.getByTestId("life-eliminated-seat-2", { includeHiddenElements: true }),
+      ).toBeTruthy()
+      expect(view.queryByTestId("life-eliminated-seat-3")).toBeNull()
+      expect(view.getByTestId("game-board")).toBeTruthy()
     })
   })
 })
@@ -1357,6 +1352,42 @@ describe("CurrentGameScreen mulligans", () => {
     layoutSeats(view)
 
     expect(view.queryByTestId("mulligan-keep")).toBeNull()
+  })
+
+  it("offers Add details on the sheet when the deck was only named in setup", () => {
+    const onDeckDetails = jest.fn()
+    const initial = createLocalGame({
+      players: [
+        { name: "Ada", color: "#41476E" },
+        { name: "Grace", color: "#39755C" },
+      ],
+      startingLife: 40,
+      system: "mtg",
+      format: "commander",
+      account: {
+        ownerId: "device_abc",
+        meSeat: 0,
+        deckKey: "placeholder-abc",
+        deckName: "Borrowed Rowan",
+      },
+      now: 1,
+    })
+    const view = render(
+      <ThemeProvider initialContext="light">
+        <CurrentGameScreen
+          initialGame={initial}
+          repository={turnsOff()}
+          onDeckDetails={onDeckDetails}
+        />
+      </ThemeProvider>,
+    )
+    fireEvent.press(view.getByTestId("game-menu-button"))
+    fireEvent.press(view.getByTestId("end-game-button"))
+    fireEvent.press(view.getByTestId("end-game-result-draw"))
+    fireEvent.press(view.getByTestId("confirm-end-game-button"))
+    fadeOut(view)
+    fireEvent.press(view.getByTestId("add-deck-details"))
+    expect(onDeckDetails).toHaveBeenCalledWith(initial.id)
   })
 
   it("explains the group's rule on the card and opens the full rule", () => {
@@ -1492,7 +1523,7 @@ describe("CurrentGameScreen seat panel", () => {
     expect(deckRows("owner")).toEqual([true, false])
     expect(deckRows("owner", 1)).toEqual([false, true])
     expect(deckRows("owner", 3)).toEqual([false, false])
-    expect(deckRows()).toEqual([false, false])
+    expect(deckRows()).toEqual([true, false])
   })
 
   it("offers no deck row on a later game of a match, where setup has decks locked", () => {
@@ -1523,6 +1554,42 @@ describe("CurrentGameScreen seat panel", () => {
     expect(
       seatRow("alice", { match: { id: "m1", bestOf: 3, gameNumber: 2, wins: [1, 0], draws: 0 } }),
     ).toEqual({ list: false, row: false })
+  })
+
+  it("keeps a device-owned board's deck row after sign-in", () => {
+    mockAccountDecks.current = []
+    const players = game().players
+    const { view } = freshBoard("user-b", undefined, {
+      players,
+      account: { ownerId: "device_abc", mePlayerId: players[0].id },
+    })
+    fireEvent.press(view.getByTestId("seat-name-seat-1"))
+    expect(view.queryByTestId("seat-panel-deck-1")).not.toBeNull()
+  })
+
+  it("shows every matching shared deck inline past the first two", () => {
+    mockAccountDecks.current = []
+    const keys = ["b", "c", "d"].map((hex) => `shared-${hex.repeat(32)}`)
+    keys.forEach((deckKey, index) =>
+      keepSharedDeck(
+        {
+          deckKey,
+          fingerprint: `v1:${"c".repeat(64)}`,
+          name: `Borrowed ${index}`,
+          game: "mtg",
+          format: "commander",
+          cards: [{ name: "Sol Ring", quantity: 1 }],
+        },
+        "abc".charAt(index).repeat(43),
+      ),
+    )
+    const { view } = freshBoard("owner")
+    fireEvent.press(view.getByTestId("seat-name-seat-1"))
+    fireEvent.press(view.getByTestId("seat-panel-deck-1"))
+    for (const deckKey of keys) {
+      expect(view.getByTestId(`seat-panel-deck-1-${deckKey}`)).toBeTruthy()
+    }
+    save("decks.shared.v1", [])
   })
 
   it("swaps in another version of the attached deck", async () => {

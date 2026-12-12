@@ -1,18 +1,30 @@
 import { useCallback, useMemo, useRef, useState } from "react"
 import type { TextStyle, ViewStyle } from "react-native"
-import { TouchableOpacity, View } from "react-native"
+import { Pressable, TouchableOpacity, View } from "react-native"
 import * as Clipboard from "expo-clipboard"
 import { useMMKVString } from "react-native-mmkv"
 
 import { Button } from "@/components/Button"
+import { ChoiceButton } from "@/components/ChoiceButton"
 import { DeckActionsSheet, type DeckAction } from "@/components/DeckActionsSheet"
 import { DialogCard } from "@/components/DialogCard"
 import { HeaderIcon } from "@/components/Header"
-import { Icon } from "@/components/Icon"
+import { Icon, PressableIcon } from "@/components/Icon"
 import { SectionHeader, TrailingNumber } from "@/components/NumberLane"
+import { SelectField } from "@/components/SelectField"
+import { Tabs } from "@/components/Tabs"
 import { Text } from "@/components/Text"
 import { TextAction } from "@/components/TextAction"
 import { TextField } from "@/components/TextField"
+import {
+  addToToBuy,
+  listToBuy,
+  removeFromToBuy,
+  setToBuyDone,
+  toBuyQuantity,
+  useToBuyRevision,
+  type ToBuyEntry,
+} from "@/features/collection/toBuyStore"
 import {
   CardScanner,
   type ScannedPrintingPayload,
@@ -25,33 +37,41 @@ import {
 } from "@/features/decks/CardSearchScreen"
 import { useCardNameIndex } from "@/features/decks/useCardNameIndex"
 import { LocalGameRepository } from "@/features/game/localPersistence"
-import { playSystemShortLabel, type PlaySystemId } from "@/features/game/playSystems"
+import {
+  isPlaySystemId,
+  playSystemShortLabel,
+  type PlaySystemId,
+} from "@/features/game/playSystems"
 import { VISIBLE_SYSTEM_IDS } from "@/features/game/systemVisibility"
 import type { BackAction } from "@/features/game/useBackToBoard"
 import type { TxKeyPath } from "@/i18n"
-import { formatCurrency, joinParts } from "@/i18n/format"
+import { formatCopies, formatCurrency, joinParts } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
-import { catalogDb } from "@/storage/catalogDb"
 import { useAppTheme } from "@/theme/context"
 import type { ThemedStyle } from "@/theme/types"
+import { accessibleForeground } from "@/utils/colorContrast"
 import { storage } from "@/utils/storage"
 
 import {
   lookupPrintingPrice,
-  normalizePrintingName,
-  useCatalogSync,
+  resolveCardPrinting,
   valueCollectionEntries,
-} from "./catalogSync"
+  type CardPrintingRef,
+  type ValuedCollectionEntry,
+} from "./cardPricing"
+import { useCatalogSync } from "./catalogSync"
 import { CollectionClaimPrompt } from "./CollectionClaimPrompt"
 import { CollectionEntryRow, entryDetail } from "./CollectionEntryRow"
 import { exportCollectionCsv, importCollectionText } from "./collectionImportExport"
 import {
   addCollectionCard,
   createBinder,
+  currentCollectionScope,
   deleteBinderKeepingCards,
   getCollectionEntry,
   listBinders,
   listCollectionEntries,
+  LOCAL_COLLECTION_SCOPE,
   moveCollectionEntries,
   renameBinder,
   updateCollectionEntry,
@@ -75,6 +95,7 @@ const SORTS = [
 ] as const satisfies readonly { id: SortMode; tx: string }[]
 
 const SCAN_INTO_KEY = "scryve.collection.scanInto.v1"
+const EMPTY_ENTRIES: readonly ValuedCollectionEntry<StoredCollectionEntry>[] = []
 
 const COLLECTION_SYNC_TEXT = {
   syncing: "decks:collection.syncingCollection",
@@ -83,11 +104,7 @@ const COLLECTION_SYNC_TEXT = {
 } as const satisfies Record<NonNullable<CollectionSyncStatus>, TxKeyPath>
 
 type Opened = { kind: "all" } | { kind: "place"; binderId: string | undefined }
-type Menu =
-  | { kind: "sort" }
-  | { kind: "game" }
-  | { kind: "actions"; openFilters?: () => void }
-  | { kind: "move"; ids: readonly string[] }
+type Menu = { kind: "actions" } | { kind: "move"; ids: readonly string[] }
 type Dialog =
   { kind: "name"; binder?: StoredBinder; moveIds?: readonly string[] } | { kind: "importExport" }
 
@@ -96,7 +113,6 @@ export function CardsCollection({
   format,
   back,
   onGameChange,
-  onOpenRules,
   scan,
   active,
 }: {
@@ -104,7 +120,6 @@ export function CardsCollection({
   format: string
   back: BackAction
   onGameChange: (game: PlaySystemId) => void
-  onOpenRules?: (options?: { query?: string; rule?: string }) => void
   /** why: the board search's Scan a card opens the collection straight into the scanner. */
   scan?: boolean
   /** why: the Cards tab stays mounted behind Decks and other screens, and the collection prompt is a native modal that would show over them. */
@@ -116,6 +131,10 @@ export function CardsCollection({
   const sync = useCatalogSync(game, true)
   const collectionSync = useCollectionSyncStatus()
 
+  const [tab, setTab] = useState<"catalog" | "places" | "buy">("catalog")
+  const [searchReset, setSearchReset] = useState(0)
+  const toBuyRevision = useToBuyRevision(game)
+  const [toBuyCopiedAt, setToBuyCopiedAt] = useState<{ game: PlaySystemId; revision: number }>()
   const [view, setView] = useState<Opened>()
   const [selection, setSelection] = useState<ReadonlySet<string>>()
   const [sort, setSort] = useState<SortMode>("value")
@@ -127,7 +146,12 @@ export function CardsCollection({
   const [importMessage, setImportMessage] = useState<string>()
   const [tradeOpen, setTradeOpen] = useState(false)
   const [scanning, setScanning] = useState(Boolean(scan))
-  const [savedInto, setSavedInto] = useMMKVString(SCAN_INTO_KEY, storage)
+  const collectionScope = currentCollectionScope()
+  const scanIntoKey =
+    collectionScope === LOCAL_COLLECTION_SCOPE
+      ? SCAN_INTO_KEY
+      : `${SCAN_INTO_KEY}.${collectionScope}`
+  const [savedInto, setSavedInto] = useMMKVString(scanIntoKey, storage)
   const scanEntryIdByScanId = useRef(new Map<number, string>())
   const [editingEntry, setEditingEntry] = useState<StoredCollectionEntry>()
 
@@ -234,6 +258,12 @@ export function CardsCollection({
 
   function openView(next: Opened | undefined) {
     setSelection(undefined)
+    if (
+      next?.kind !== view?.kind ||
+      (next?.kind === "place" && view?.kind === "place" && next.binderId !== view.binderId)
+    ) {
+      setSearchReset((count) => count + 1)
+    }
     setView(next)
   }
 
@@ -269,24 +299,18 @@ export function CardsCollection({
     return Boolean(nextId)
   }
 
-  function catalogPrinting(card: SearchCard) {
-    const printingId = "scryfallId" in card ? card.scryfallId : card.printingId
-    return (
-      (printingId ? catalogDb.getPrinting(game, printingId) : undefined) ??
-      catalogDb.findPrintingsByName(game, normalizePrintingName(card.name))[0]
-    )
+  function searchPrintingRef(card: SearchCard): CardPrintingRef {
+    if ("scryfallId" in card) return { name: card.name, scryfallId: card.scryfallId }
+    return { name: card.name, printingId: card.printingId }
   }
 
   function addFromCatalog(card: SearchCard) {
-    const printing = catalogPrinting(card)
-    const key = normalizePrintingName(card.name)
+    const resolved = resolveCardPrinting(game, searchPrintingRef(card))
+    const printing = resolved.printing
     addCollectionCard({
       game,
       cardId: printing?.cardId ?? ("oracleId" in card ? card.oracleId : card.cardId),
-      printingId:
-        printing?.printingId ??
-        ("scryfallId" in card ? card.scryfallId : card.printingId) ??
-        `name:${key}`,
+      printingId: printing?.printingId ?? resolved.statedId ?? `name:${resolved.nameKey}`,
       name: printing?.name ?? card.name,
       setCode: printing?.setCode ?? card.setCode ?? "",
       collectorNumber: printing?.collectorNumber ?? card.collectorNumber ?? "",
@@ -294,6 +318,22 @@ export function CardsCollection({
       imageUrl: printing?.imageUrl ?? card.imageUrl,
       smallImageUrl: printing?.smallImageUrl ?? card.smallImageUrl,
     })
+  }
+
+  function catalogBuyCard(card: SearchCard) {
+    const resolved = resolveCardPrinting(game, searchPrintingRef(card), { match: "statedOnly" })
+    const printing = resolved.printing
+    const retailCents = printing
+      ? lookupPrintingPrice(game, printing.printingId, "nonfoil", "NM").retailCents
+      : undefined
+    return {
+      name: printing?.name ?? card.name,
+      printingId: resolved.statedId,
+      cardId: printing?.cardId ?? ("oracleId" in card ? card.oracleId : card.cardId),
+      setCode: printing?.setCode ?? card.setCode,
+      collectorNumber: printing?.collectorNumber ?? card.collectorNumber,
+      priceCents: retailCents && retailCents > 0 ? retailCents : undefined,
+    }
   }
 
   function moveTo(ids: readonly string[], binderId: string | undefined) {
@@ -311,42 +351,7 @@ export function CardsCollection({
     }))
   }
 
-  const sortLabel = translate(SORTS.find((option) => option.id === sort)?.tx ?? SORTS[0].tx)
-  const sortActions: DeckAction[] = SORTS.map((option) => ({
-    id: `sort-${option.id}`,
-    label: translate(option.tx),
-    selected: option.id === sort,
-    onPress: () => {
-      setSort(option.id)
-      closeMenu()
-    },
-  }))
-  const gameActions: DeckAction[] = VISIBLE_SYSTEM_IDS.map((id) => ({
-    id: `game-${id}`,
-    label: playSystemShortLabel(id),
-    selected: id === game,
-    onPress: () => closeMenu(() => onGameChange(id)),
-  }))
-  const collectionActions = (openFilters?: () => void): DeckAction[] => [
-    ...(view
-      ? []
-      : [
-          {
-            id: "game",
-            label: translate("decks:shelf.system"),
-            detail: playSystemShortLabel(game),
-            onPress: () => closeMenu(() => setMenu({ kind: "game" })),
-          },
-        ]),
-    ...(openFilters
-      ? [
-          {
-            id: "filters",
-            label: translate("decks:filters.label"),
-            onPress: () => closeMenu(openFilters),
-          },
-        ]
-      : []),
+  const collectionActions = (): DeckAction[] => [
     {
       id: "import-export",
       label: translate("decks:collection.importExport"),
@@ -406,14 +411,15 @@ export function CardsCollection({
   }
 
   const selected = selection ?? new Set<string>()
-  const summary = view ? (
+  const myCardsHeading = translate("decks:collection.myCards")
+  const entriesSummary = (
     <>
       <View style={themed($summary)}>
         <View style={$flex1}>
           <Text
             preset="subheading"
             numberOfLines={1}
-            text={openPlace ? nameOf(openPlace.binderId) : translate("decks:collection.allCards")}
+            text={openPlace ? nameOf(openPlace.binderId) : myCardsHeading}
           />
           <Text
             testID="collection-summary"
@@ -444,11 +450,80 @@ export function CardsCollection({
         <Text size="sm" tone="dim" tx="decks:collection.emptyCollection" />
       ) : null}
     </>
-  ) : (
+  )
+  const toBuyList = useMemo(() => {
+    void toBuyRevision
+    return listToBuy(game)
+  }, [game, toBuyRevision])
+  const toBuyRemaining = useMemo(() => toBuyList.filter((entry) => !entry.done), [toBuyList])
+  const toBuyCopies = toBuyRemaining.reduce((sum, entry) => sum + entry.quantity, 0)
+  const toBuyTotal = toBuyRemaining.reduce(
+    (sum, entry) => sum + (entry.priceCents ?? 0) * entry.quantity,
+    0,
+  )
+  const toBuyCopied = toBuyCopiedAt?.game === game && toBuyCopiedAt.revision === toBuyRevision
+  const copyToBuyList = () => {
+    const lines = toBuyRemaining.map((entry) =>
+      joinParts([
+        entry.quantity > 1 ? `${formatCopies(entry.quantity)} ${entry.name}` : entry.name,
+        entry.setCode ? entry.setCode.toUpperCase() : "",
+        entry.collectorNumber ? `#${entry.collectorNumber}` : "",
+        entry.priceCents ? formatCurrency(entry.priceCents * entry.quantity, "USD") : "",
+      ]),
+    )
+    void Clipboard.setStringAsync(lines.join("\n")).then(
+      (copied) => {
+        if (copied) setToBuyCopiedAt({ game, revision: toBuyRevision })
+      },
+      () => {},
+    )
+  }
+  const buySummary = (
+    <>
+      <View style={themed($summary)}>
+        <View style={$flex1}>
+          <Text preset="subheading" tx="decks:collection.toBuy" />
+          <Text
+            testID="collection-buy-total"
+            size="sm"
+            tone="dim"
+            numberOfLines={1}
+            text={joinParts([
+              translate("decks:cardCount", { count: toBuyCopies }),
+              toBuyTotal > 0 ? formatCurrency(toBuyTotal, "USD") : "",
+            ])}
+          />
+        </View>
+        {toBuyRemaining.length > 0 ? (
+          <TextAction
+            testID="collection-copy-list"
+            tx={toBuyCopied ? "account:settings.copied" : "decks:collection.copyList"}
+            onPress={copyToBuyList}
+          />
+        ) : null}
+      </View>
+      {toBuyList.length === 0 ? (
+        <Text size="sm" tone="dim" tx="decks:collection.emptyToBuy" />
+      ) : null}
+      {toBuyList.map((entry) => (
+        <ToBuyRow
+          key={entry.id}
+          entry={entry}
+          onToggle={() => setToBuyDone(game, entry.id, !entry.done)}
+          onRemove={() => removeFromToBuy(game, entry.id)}
+        />
+      ))}
+    </>
+  )
+  const summary = view ? (
+    entriesSummary
+  ) : tab === "buy" ? (
+    buySummary
+  ) : tab === "places" ? (
     <>
       <PlaceRow
         testID="collection-place-all"
-        name={translate("decks:collection.allCards")}
+        name={myCardsHeading}
         detail={
           totals.buylistCents > 0 || sync.syncing || collectionSync
             ? joinParts([
@@ -488,11 +563,73 @@ export function CardsCollection({
       ) : null}
       {places.filter((binder) => binder.kind === "deck").map((binder) => placeRow(binder.id))}
     </>
+  ) : (
+    <View style={themed($catalogLanding)}>
+      <Icon icon="search" size={40} color={theme.colors.textDim} />
+      {entries.length === 0 ? (
+        <Text size="sm" tone="dim" tx="decks:collection.emptyCollection" />
+      ) : (
+        <Text size="sm" tone="dim" tx="decks:collection.catalogHint" />
+      )}
+    </View>
   )
 
+  const filterExtras = (
+    <>
+      <SelectField
+        testID="collection-filter-system"
+        label={translate("decks:shelf.system")}
+        field="system"
+        options={VISIBLE_SYSTEM_IDS.map((id) => ({
+          id,
+          label: playSystemShortLabel(id),
+        }))}
+        value={game}
+        onSelect={(value) => {
+          if (isPlaySystemId(value)) onGameChange(value)
+        }}
+      />
+      <View style={$filterSection}>
+        <Text preset="sectionLabel" tx="decks:collection.sortByLabel" />
+        {SORTS.map((option) => (
+          <ChoiceButton
+            key={option.id}
+            text={translate(option.tx)}
+            selected={option.id === sort}
+            onPress={() => setSort(option.id)}
+          />
+        ))}
+      </View>
+    </>
+  )
+
+  const tabs = (
+    <Tabs
+      testID="collection-tabs"
+      tabs={[
+        { id: "catalog", label: translate("decks:collection.catalog") },
+        { id: "places", label: translate("decks:collection.places") },
+        {
+          id: "buy",
+          label: translate("decks:collection.toBuy"),
+          count: toBuyCopies || undefined,
+        },
+      ]}
+      selectedId={tab}
+      onSelect={(id) => {
+        // why: a drill-in stays open across a tab switch, so Catalog would keep adding into the binder.
+        openView(undefined)
+        setToBuyCopiedAt(undefined)
+        if (id === "places") setSearchReset((count) => count + 1)
+        setTab(id)
+      }}
+    />
+  )
+
+  const buying = tab === "buy" && !view
   const layer: CardSearchCollection = {
     priceOrder: sort === "value" ? "desc" : sort === "valueLow" ? "asc" : undefined,
-    actions: (openFilters) => (
+    actions: (
       <>
         <HeaderIcon
           testID="collection-scan-button"
@@ -504,26 +641,34 @@ export function CardsCollection({
           testID="collection-actions-button"
           icon="more"
           label={translate("decks:collection.actions")}
-          onPress={() => setMenu({ kind: "actions", openFilters })}
+          onPress={() => setMenu({ kind: "actions" })}
         />
       </>
     ),
-    sort: (
-      <TouchableOpacity
-        testID="collection-sort-button"
-        accessibilityRole="button"
-        accessibilityLabel={translate("decks:collection.sortBy", { sort: sortLabel })}
-        style={themed($sortButton)}
-        onPress={() => setMenu({ kind: "sort" })}
-      >
-        <Text size="sm" weight="medium" numberOfLines={1} text={sortLabel} />
-        <Icon icon="chevronDown" size={14} color={theme.colors.textDim} />
-      </TouchableOpacity>
-    ),
+    filterExtras,
+    extraFilterCount: Number(sort !== "value"),
+    onClearFilters: () => setSort("value"),
+    searchReset,
+    tabs,
+    summaryWhileSearching: buying,
     summary,
-    entries,
+    entries: buying ? EMPTY_ENTRIES : entries,
+    // why: Catalog is a search landing; owned rows live in the Places drill-ins until a search matches them.
     entriesOnSearch: !view,
-    rowState: selection,
+    onBuy: (card, printing) =>
+      addToToBuy(game, {
+        name: card.name,
+        printingId: printing.printingId,
+        cardId: printing.cardId,
+        setCode: printing.setCode,
+        collectorNumber: printing.collectorNumber,
+        quantity: 1,
+        priceCents:
+          printing.priceCents && printing.priceCents > 0 ? printing.priceCents : undefined,
+      }),
+    toBuyCount: (card, printing) =>
+      toBuyQuantity(toBuyList, { name: card.name, printingId: printing.printingId }),
+    rowState: buying ? toBuyRevision : selection,
     renderEntry: ({ entry, retailCents }) => (
       <CollectionEntryRow
         entry={entry}
@@ -539,7 +684,7 @@ export function CardsCollection({
       />
     ),
     catalogDetail: (card) => {
-      const printing = catalogPrinting(card)
+      const printing = resolveCardPrinting(game, searchPrintingRef(card)).printing
       if (!printing) return undefined
       const retailCents = lookupPrintingPrice(
         game,
@@ -553,16 +698,44 @@ export function CardsCollection({
         retailCents ? formatCurrency(retailCents, "USD") : "",
       ])
     },
-    catalogAction: (card) => (
-      <TouchableOpacity
-        accessibilityRole="button"
-        accessibilityLabel={translate("decks:collection.addCard", { card: card.name })}
-        style={themed($addButton)}
-        onPress={() => addFromCatalog(card)}
-      >
-        <Icon icon="plus" size={20} color={theme.colors.tint} />
-      </TouchableOpacity>
-    ),
+    catalogAction: (card) => {
+      if (!buying) {
+        return (
+          <TouchableOpacity
+            accessibilityRole="button"
+            accessibilityLabel={translate("decks:collection.addCard", { card: card.name })}
+            style={themed($addButton)}
+            onPress={() => addFromCatalog(card)}
+          >
+            <Icon icon="plus" size={20} color={theme.colors.tint} />
+          </TouchableOpacity>
+        )
+      }
+      const buyCard = catalogBuyCard(card)
+      const count = toBuyQuantity(toBuyList, buyCard)
+      return (
+        <TouchableOpacity
+          accessibilityRole="button"
+          accessibilityLabel={translate("decks:collection.addCard", { card: card.name })}
+          accessibilityValue={
+            count ? { text: translate("decks:cardFocus.inToBuy", { count }) } : undefined
+          }
+          style={[themed($addButton), count ? themed($addButtonActive) : undefined]}
+          onPress={() => addToToBuy(game, { ...buyCard, quantity: 1 })}
+        >
+          {count ? (
+            <Text
+              size="xs"
+              weight="semiBold"
+              style={themed($addButtonActiveText)}
+              text={formatCopies(count)}
+            />
+          ) : (
+            <Icon icon="plus" size={20} color={theme.colors.tint} />
+          )}
+        </TouchableOpacity>
+      )
+    },
   }
 
   const editingCopies = editingEntry
@@ -573,7 +746,6 @@ export function CardsCollection({
     <View style={$flex1}>
       {active && !scanning ? <CollectionClaimPrompt /> : null}
       <CardSearch
-        key={view ? (openPlace ? `place-${openPlace.binderId ?? ""}` : "all") : "places"}
         game={game}
         format={format}
         presentation="screen"
@@ -587,7 +759,6 @@ export function CardsCollection({
         }
         collection={layer}
         onGameChange={onGameChange}
-        onOpenRules={onOpenRules}
         onClose={back.onPress}
       />
 
@@ -606,15 +777,7 @@ export function CardsCollection({
       <DeckActionsSheet
         testID="collection-menu"
         visible={menu !== undefined}
-        actions={
-          menu?.kind === "sort"
-            ? sortActions
-            : menu?.kind === "game"
-              ? gameActions
-              : menu?.kind === "move"
-                ? moveActions(menu.ids)
-                : collectionActions(menu?.openFilters)
-        }
+        actions={menu?.kind === "move" ? moveActions(menu.ids) : collectionActions()}
         onClose={() => closeMenu()}
         onDismissed={() => {
           const then = afterSheet.current
@@ -664,7 +827,17 @@ export function CardsCollection({
           onClose={() => setDialog(undefined)}
           backdropAccessibilityLabel={translate("common:close")}
         >
-          <Text preset="subheading" tx="decks:collection.importTitle" />
+          <View style={$dialogHeader}>
+            <Text preset="subheading" tx="decks:collection.importTitle" />
+            <PressableIcon
+              testID="collection-import-close"
+              icon="x"
+              size={24}
+              accessibilityRole="button"
+              accessibilityLabel={translate("common:close")}
+              onPress={() => setDialog(undefined)}
+            />
+          </View>
           <TextField
             testID="collection-import-input"
             value={importText}
@@ -792,6 +965,62 @@ export function CardsCollection({
   )
 }
 
+function ToBuyRow({
+  entry,
+  onToggle,
+  onRemove,
+}: {
+  entry: ToBuyEntry
+  onToggle: () => void
+  onRemove: () => void
+}) {
+  const { themed, theme } = useAppTheme()
+  const detail = joinParts([
+    entry.setCode ? entry.setCode.toUpperCase() : "",
+    entry.collectorNumber ? `#${entry.collectorNumber}` : "",
+  ])
+  return (
+    <View style={themed($toBuyRow)}>
+      <Pressable
+        testID={`collection-to-buy-check-${entry.id}`}
+        accessibilityRole="checkbox"
+        accessibilityState={{ checked: entry.done }}
+        accessibilityLabel={translate("decks:collection.markBought", { card: entry.name })}
+        style={[themed($toBuyCheck), entry.done ? themed($toBuyCheckDone) : undefined]}
+        onPress={onToggle}
+      >
+        {entry.done ? <Icon icon="check" size={14} color={theme.colors.background} /> : null}
+      </Pressable>
+      <Pressable style={$flex1} onPress={onToggle}>
+        <Text
+          size="sm"
+          weight="medium"
+          numberOfLines={1}
+          style={entry.done ? themed($dimText) : undefined}
+          text={entry.quantity > 1 ? `${formatCopies(entry.quantity)} ${entry.name}` : entry.name}
+        />
+        {detail ? <Text size="xs" tone="dim" numberOfLines={1} text={detail} /> : null}
+      </Pressable>
+      {entry.priceCents !== undefined && entry.priceCents > 0 ? (
+        <Text
+          size="sm"
+          tone={entry.done ? "dim" : undefined}
+          text={formatCurrency(entry.priceCents * entry.quantity, "USD")}
+        />
+      ) : null}
+      <PressableIcon
+        testID={`collection-to-buy-remove-${entry.id}`}
+        icon="x"
+        size={18}
+        color={theme.colors.textDim}
+        accessibilityRole="button"
+        accessibilityLabel={translate("decks:collection.removeFromToBuy", { card: entry.name })}
+        onPress={onRemove}
+      />
+    </View>
+  )
+}
+
 function PlaceRow({
   name,
   detail,
@@ -827,20 +1056,46 @@ function PlaceRow({
 }
 
 const $flex1: ViewStyle = { flex: 1 }
-const $sortButton: ThemedStyle<ViewStyle> = ({ spacing }) => ({
-  minHeight: 44,
-  flexDirection: "row",
-  alignItems: "center",
-  gap: spacing.xxs,
-  paddingStart: spacing.xs,
-})
 const $summary: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   flexDirection: "row",
   alignItems: "center",
   gap: spacing.xs,
   minHeight: 44,
 })
+const $dialogHeader: ViewStyle = {
+  flexDirection: "row",
+  alignItems: "center",
+  justifyContent: "space-between",
+}
 const $placesHeader: ThemedStyle<ViewStyle> = ({ spacing }) => ({ marginTop: spacing.md })
+// why: the Catalog landing is empty by design, so the hint fills it in without a section of its own.
+const $catalogLanding: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  alignItems: "center",
+  gap: spacing.sm,
+  paddingTop: spacing.xxl,
+})
+const $filterSection: ViewStyle = { gap: 8 }
+const $dimText: ThemedStyle<TextStyle> = ({ colors }) => ({ color: colors.textDim })
+const $toBuyRow: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  flexDirection: "row",
+  alignItems: "center",
+  gap: spacing.sm,
+  paddingHorizontal: spacing.sm,
+  paddingVertical: spacing.xs,
+})
+const $toBuyCheck: ThemedStyle<ViewStyle> = ({ colors, radius }) => ({
+  width: 24,
+  height: 24,
+  borderRadius: radius.xs,
+  borderWidth: 1.5,
+  borderColor: colors.border,
+  alignItems: "center",
+  justifyContent: "center",
+})
+const $toBuyCheckDone: ThemedStyle<ViewStyle> = ({ colors }) => ({
+  backgroundColor: colors.tint,
+  borderColor: colors.tint,
+})
 const $placeRow: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
   minHeight: 52,
   flexDirection: "row",
@@ -862,14 +1117,22 @@ const $selectionBar: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
   borderTopColor: colors.separator,
   backgroundColor: colors.background,
 })
-const $addButton: ThemedStyle<ViewStyle> = ({ colors, radius }) => ({
-  width: 40,
+const $addButton: ThemedStyle<ViewStyle> = ({ colors, radius, spacing }) => ({
+  minWidth: 40,
   height: 40,
+  paddingHorizontal: spacing.xxs,
   alignItems: "center",
   justifyContent: "center",
   borderWidth: 1,
   borderColor: colors.separator,
   borderRadius: radius.sm,
+})
+const $addButtonActive: ThemedStyle<ViewStyle> = ({ colors }) => ({
+  backgroundColor: colors.tint,
+  borderColor: colors.tint,
+})
+const $addButtonActiveText: ThemedStyle<TextStyle> = ({ colors }) => ({
+  color: accessibleForeground(colors.tint),
 })
 const $tint: ThemedStyle<TextStyle> = ({ colors }) => ({ color: colors.tint })
 const $multiline: ViewStyle = { minHeight: 100 }

@@ -3,6 +3,7 @@ import type { ConvexReactClient } from "convex/react"
 import type { FunctionReturnType } from "convex/server"
 
 import type { FocusedCardDetails } from "@/components/CardFocusDialog"
+import { LocalGameRepository } from "@/features/game/localPersistence"
 import { localCardDb } from "@/storage/localDb"
 import { onStorageClear, storage } from "@/utils/storage"
 
@@ -10,6 +11,7 @@ import { readCardFaces } from "./cardFaces"
 import { cardDetailsKey, type DeckCard } from "./deckCards"
 import { api } from "../../../convex/_generated/api"
 import { readsCardDetails } from "../../../convex/lib/deckRules"
+import { systemDefinition } from "../../../convex/lib/systems"
 
 export interface CardDetailStore {
   getString(key: string): string | undefined
@@ -134,6 +136,7 @@ const pendingSqliteDetails = new Map<string, FocusedCardDetails>()
 onStorageClear(() => {
   pendingSqliteDetails.clear()
   cachedSqliteDetails = undefined
+  repairAttempted.clear()
 })
 
 function sqliteDetailsSnapshot(): Record<string, FocusedCardDetails> {
@@ -179,16 +182,30 @@ export function loadCardDetails(store?: CardDetailStore): Record<string, Focused
   return { ...sqliteDetailsSnapshot() }
 }
 
+function mergePreservedFlags(
+  existing: FocusedCardDetails | undefined,
+  incoming: FocusedCardDetails,
+): FocusedCardDetails {
+  const clean = sanitizeDetails(incoming)
+  if (existing?.hasUncommonPrinting === "true" && clean.hasUncommonPrinting === undefined) {
+    return { ...clean, hasUncommonPrinting: "true" }
+  }
+  return clean
+}
+
 export function saveCardDetails(
   entries: Record<string, FocusedCardDetails>,
   store?: CardDetailStore,
 ): void {
   const blobStore = effectiveStore(store)
   if (!blobStore) {
+    const existing = cachedSqliteDetails
     const combined = new Map(pendingSqliteDetails)
     for (const [key, value] of Object.entries(entries)) {
+      const prior =
+        combined.get(key) ?? existing?.[key] ?? parseDetails(localCardDb.getCardDetail(key))
       combined.delete(key)
-      combined.set(key, sanitizeDetails(value))
+      combined.set(key, mergePreservedFlags(prior, value))
     }
     for (const key of combined.keys()) {
       if (combined.size <= MAX_DETAILS_ENTRIES) break
@@ -213,8 +230,9 @@ export function saveCardDetails(
   }
   const details = detailsFor(blobStore)
   for (const [key, value] of Object.entries(entries)) {
+    const prior = details.get(key)
     details.delete(key)
-    details.set(key, sanitizeDetails(value))
+    details.set(key, mergePreservedFlags(prior, value))
   }
   for (const key of details.keys()) {
     if (details.size <= MAX_DETAILS_ENTRIES) break
@@ -250,6 +268,7 @@ export function readCardDetail(
 }
 
 export function clearCardDetails(store?: CardDetailStore): void {
+  repairAttempted.clear()
   const blobStore = effectiveStore(store)
   if (blobStore) {
     sessionDetails.delete(blobStore)
@@ -275,12 +294,41 @@ export function partialMagicDetails(details: FocusedCardDetails) {
   return details.commanderEligibility !== undefined && details.commanderRulesUpdatedAt === undefined
 }
 
+const COMMANDER_RULES_TTL_MS = 24 * 60 * 60 * 1000
+
+/**
+ * why: details cached before a set's release or a ban-list change keep flagging cards Scryfall now
+ * calls legal, so a non-legal flag older than the server's freshness window re-verifies once a day.
+ */
+export function staleCommanderLegality(details: FocusedCardDetails) {
+  return (
+    details.commanderLegality !== undefined &&
+    details.commanderLegality !== "legal" &&
+    !(Date.parse(details.commanderRulesUpdatedAt ?? "") >= Date.now() - COMMANDER_RULES_TTL_MS)
+  )
+}
+
+function missingPauperCommanderLegality(
+  game: string,
+  details: FocusedCardDetails,
+  format?: string,
+) {
+  return (
+    format === "paupercommander" &&
+    systemDefinition(game)?.integration.capabilities.cardCatalog.provider === "scryfall" &&
+    details.facets === undefined &&
+    details.pauperCommanderLegality === undefined
+  )
+}
+
 /**
  * why: Lorcana text cached before the catalog resynced keeps its printed line wraps. Resynced lines are whole
  * abilities, so a line that runs on into lowercase or a "+1", or a long line cut off mid-sentence, marks the old text.
  */
-export function staleCardDetails(game: string, details: FocusedCardDetails) {
+export function staleCardDetails(game: string, details: FocusedCardDetails, format?: string) {
   if (partialMagicDetails(details)) return true
+  if (staleCommanderLegality(details)) return true
+  if (missingPauperCommanderLegality(game, details, format)) return true
   if (game !== "lorcana") return false
   const lines = (details.oracleText ?? "").split("\n")
   return lines
@@ -298,20 +346,34 @@ type DetailLookup = {
   catalogCardId?: string
 }
 
+export type FetchCardDetailsOptions = {
+  format?: string
+  deviceId?: string
+}
+
+const REPAIR_BATCH_SIZE = 75
+const repairAttempted = new Set<string>()
+const repairInFlight = new Map<string, Promise<DetailBatch>>()
+
 function lookupFor(
   card: DeckCard,
   game: string,
   cached: Record<string, FocusedCardDetails>,
   wantsFacets: boolean,
+  format?: string,
 ): DetailLookup | undefined {
   const key = cardDetailsKey(card, game)
   const entry = cached[key]
-  // why: only catalog cards send facets; Scryfall details never have them, so asking again would loop.
-  if (
-    entry &&
+  const onlyMissingPdh =
+    entry !== undefined &&
     !staleCardDetails(game, entry) &&
-    (!wantsFacets || card.scryfallId || entry.facets !== undefined)
-  )
+    missingPauperCommanderLegality(game, entry, format)
+  const stale =
+    entry !== undefined &&
+    staleCardDetails(game, entry, format) &&
+    !(onlyMissingPdh && repairAttempted.has(key))
+  // why: only catalog cards send facets; Scryfall details never have them, so asking again would loop.
+  if (entry && !stale && (!wantsFacets || card.scryfallId || entry.facets !== undefined))
     return undefined
   if (card.scryfallId) return { key, scryfallId: card.scryfallId }
   const catalogCardId = card.cardId ?? card.printingId ?? card.providerCardId
@@ -319,44 +381,181 @@ function lookupFor(
   return undefined
 }
 
-export async function fetchCardDetails(
-  client: Pick<ConvexReactClient, "query">,
+async function fetchCardDetailsInternal(
+  client: Pick<ConvexReactClient, "query" | "action">,
   game: string,
   cards: readonly DeckCard[],
-  store?: CardDetailStore,
-  retry = true,
+  store: CardDetailStore | undefined,
+  options: FetchCardDetailsOptions | undefined,
+  retry: boolean,
 ): Promise<DetailBatch> {
+  const format = options?.format
   const cached = loadCardDetails(store)
   const wantsFacets = readsCardDetails(game)
   const lookups = [
     ...new Map(
       cards
-        .flatMap((card) => lookupFor(card, game, cached, wantsFacets) ?? [])
+        .flatMap((card) => lookupFor(card, game, cached, wantsFacets, format) ?? [])
         .map((item) => [item.key, item]),
     ).values(),
   ]
   const waiting = lookups.flatMap((item) => inFlight.get(item.key) ?? [])
   const items = lookups.filter((item) => !inFlight.has(item.key))
-  /** why: a failed request another screen started leaves its cards stale, so look them up again once. */
+  /** why: a failed request another screen started leaves its cards stale, and a format-less request started by deck analysis does not heal Pauper Commander legality, so recheck once after waiting settles. */
   const retryFailed = async (found: DetailBatch) => {
     const settled = await Promise.allSettled(waiting)
-    if (!retry || settled.every((result) => result.status === "fulfilled")) return found
-    return [...found, ...(await fetchCardDetails(client, game, cards, store, false))]
+    if (!retry) return found
+    if (settled.every((result) => result.status === "fulfilled")) {
+      if (format !== "paupercommander" || waiting.length === 0) return found
+      const refreshed = loadCardDetails(store)
+      const waitedStale = lookups.flatMap((item) => {
+        if (!item.scryfallId || repairAttempted.has(item.key)) return []
+        const entry = refreshed[item.key]
+        return entry && missingPauperCommanderLegality(game, entry, format)
+          ? [{ key: item.key, scryfallId: item.scryfallId }]
+          : []
+      })
+      if (waitedStale.length === 0) return found
+      return [...found, ...(await healStaleItems(waitedStale))]
+    }
+    return [
+      ...found,
+      ...(await fetchCardDetailsInternal(client, game, cards, store, options, false)),
+    ]
+  }
+  /** why: rows cached before Pauper Commander shipped lack its legality, and legality flags predate release and ban-list updates, so decks batch-heal stale server rows through Scryfall's 75-card collection endpoint with a device id instead of burning per-card lookup quota. */
+  const healStaleItems = async (
+    stale: readonly { key: string; scryfallId: string }[],
+  ): Promise<DetailBatch> => {
+    if (stale.length === 0) return []
+    const wantedKeys = new Set(stale.map((entry) => entry.key))
+    const waitingRepairs = [
+      ...new Set(stale.flatMap((entry) => repairInFlight.get(entry.key) ?? [])),
+    ]
+    const toRepair = stale.filter(
+      (entry) => !repairInFlight.has(entry.key) && !repairAttempted.has(entry.key),
+    )
+    let ownRepair: Promise<DetailBatch> | undefined
+    if (toRepair.length > 0) {
+      const runRepair = async (): Promise<DetailBatch> => {
+        const deviceId = options?.deviceId ?? new LocalGameRepository().getDeviceId()
+        const healed: DetailBatch = []
+        for (const batch of chunked(toRepair, REPAIR_BATCH_SIZE)) {
+          try {
+            const refreshed = await client.action(api.cards.byIds, {
+              scryfallIds: batch.map((entry) => entry.scryfallId),
+              deviceId,
+            })
+            const byId = new Map(
+              refreshed.map((entry) => [entry.scryfallId.toLowerCase(), entry.details]),
+            )
+            for (const entry of batch) {
+              repairAttempted.add(entry.key)
+              const details = byId.get(entry.scryfallId.toLowerCase())
+              if (details) healed.push({ key: entry.key, details })
+            }
+          } catch (error) {
+            if (healed.length > 0) break
+            throw error
+          }
+        }
+        if (healed.length > 0) {
+          saveCardDetails(
+            Object.fromEntries(healed.map((entry) => [entry.key, entry.details])),
+            store,
+          )
+        }
+        return healed
+      }
+      // why: register the repair before awaiting byIds so concurrent PDH waiters behind a format-less fetch share one collection request.
+      const tracked: Promise<DetailBatch> = runRepair().finally(() => {
+        for (const entry of toRepair) {
+          if (repairInFlight.get(entry.key) === tracked) repairInFlight.delete(entry.key)
+          if (inFlight.get(entry.key) === tracked) inFlight.delete(entry.key)
+        }
+      })
+      for (const entry of toRepair) {
+        repairInFlight.set(entry.key, tracked)
+        if (!inFlight.has(entry.key)) inFlight.set(entry.key, tracked)
+      }
+      ownRepair = tracked
+    }
+    const pending = [...waitingRepairs, ...(ownRepair ? [ownRepair] : [])]
+    const outcomes = await Promise.allSettled(pending)
+    const healed: DetailBatch = []
+    for (const outcome of outcomes) {
+      if (outcome.status !== "fulfilled") continue
+      for (const entry of outcome.value) {
+        if (wantedKeys.has(entry.key)) healed.push(entry)
+      }
+    }
+    if (healed.length === 0) {
+      const failed = outcomes.find((outcome) => outcome.status === "rejected")
+      if (failed) throw failed.reason
+    }
+    return healed
+  }
+  /** why: detailsBatch serves cached server rows whatever their age, so a batch result still carrying a stale flag is repaired through byIds, which refetches rows older than the freshness window. */
+  const healStale = async (found: DetailBatch) => {
+    const lookupByKey = new Map(lookups.map((item) => [item.key, item]))
+    const stale = found.flatMap((entry) => {
+      const scryfallId = lookupByKey.get(entry.key)?.scryfallId
+      const staleLegality =
+        missingPauperCommanderLegality(game, entry.details, format) ||
+        staleCommanderLegality(entry.details)
+      if (!scryfallId || repairAttempted.has(entry.key) || !staleLegality) return []
+      return [{ key: entry.key, scryfallId }]
+    })
+    const healed = await healStaleItems(stale)
+    if (healed.length === 0) return found
+    const healedByKey = new Map(healed.map((entry) => [entry.key, entry]))
+    return found.map((entry) => healedByKey.get(entry.key) ?? entry)
   }
   if (items.length === 0) return await retryFailed([])
-  const request = client.query(api.cards.detailsBatch, { game, items }).then((found) => {
-    saveCardDetails(Object.fromEntries(found.map((entry) => [entry.key, entry.details])), store)
-    return found
+  const chunks = chunked(items, 400).map((batch) => {
+    // why: the chunk promise includes the repairs, so callers waiting on it see healed details too.
+    const chunkRequest = client
+      .query(api.cards.detailsBatch, { game, items: batch })
+      .then((found) => {
+        saveCardDetails(Object.fromEntries(found.map((entry) => [entry.key, entry.details])), store)
+        return found
+      })
+      .then((found) => healStale(found))
+    for (const item of batch) inFlight.set(item.key, chunkRequest)
+    return chunkRequest.finally(() => {
+      for (const item of batch)
+        if (inFlight.get(item.key) === chunkRequest) inFlight.delete(item.key)
+    })
   })
-  for (const item of items) inFlight.set(item.key, request)
-  try {
-    return await retryFailed(await request)
-  } finally {
-    for (const item of items) if (inFlight.get(item.key) === request) inFlight.delete(item.key)
+  const outcomes = await Promise.allSettled(chunks)
+  const failed = outcomes.find((outcome) => outcome.status === "rejected")
+  if (failed) {
+    await Promise.allSettled(waiting)
+    throw failed.reason
   }
+  return await retryFailed(
+    outcomes.flatMap((outcome) => (outcome.status === "fulfilled" ? outcome.value : [])),
+  )
+}
+
+export async function fetchCardDetails(
+  client: Pick<ConvexReactClient, "query" | "action">,
+  game: string,
+  cards: readonly DeckCard[],
+  store?: CardDetailStore,
+  options?: FetchCardDetailsOptions,
+): Promise<DetailBatch> {
+  return await fetchCardDetailsInternal(client, game, cards, store, options, true)
 }
 
 type DetailBatch = FunctionReturnType<typeof api.cards.detailsBatch>
+
+function chunked<T>(items: readonly T[], size: number): T[][] {
+  const chunks: T[][] = []
+  for (let index = 0; index < items.length; index += size)
+    chunks.push(items.slice(index, index + size))
+  return chunks
+}
 
 const inFlight = new Map<string, Promise<unknown>>()
 const completing = new Map<string, Promise<FocusedCardDetails>>()
@@ -387,15 +586,25 @@ export function completeCardDetails(
 const warmedVersions = new Set<string>()
 
 export async function prefetchCardDetails(
-  client: Pick<ConvexReactClient, "query">,
-  input: { game: string; versionId: string; revision: number; cards: readonly DeckCard[] },
+  client: Pick<ConvexReactClient, "query" | "action">,
+  input: {
+    game: string
+    format?: string
+    versionId: string
+    revision: number
+    cards: readonly DeckCard[]
+    deviceId?: string
+  },
   store?: CardDetailStore,
 ): Promise<void> {
-  const versionKey = `${input.game}:${input.versionId}:${input.revision}`
+  const versionKey = `${input.game}:${input.format ?? ""}:${input.versionId}:${input.revision}`
   if (warmedVersions.has(versionKey)) return
   warmedVersions.add(versionKey)
   try {
-    const found = await fetchCardDetails(client, input.game, input.cards, store)
+    const found = await fetchCardDetails(client, input.game, input.cards, store, {
+      format: input.format,
+      deviceId: input.deviceId,
+    })
     const urls = [
       ...new Set(
         found
@@ -411,7 +620,11 @@ export async function prefetchCardDetails(
       ),
     ]
     if (urls.length > 0 && typeof Image.prefetch === "function") {
-      await Image.prefetch(urls, "disk")
+      // why: expo-image fans out one SDWebImagePrefetcher call per URL on iOS; chunking avoids spiking memory on large decks.
+      const PREFETCH_BATCH_SIZE = 16
+      for (let i = 0; i < urls.length; i += PREFETCH_BATCH_SIZE) {
+        await Image.prefetch(urls.slice(i, i + PREFETCH_BATCH_SIZE), "disk")
+      }
     }
   } catch {
     warmedVersions.delete(versionKey)

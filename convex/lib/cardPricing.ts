@@ -47,6 +47,8 @@ export type MtgPriceTuple = (number | null)[]
 
 // why: Mana Pool's three prices come after the nine columns installed clients read, so those clients ignore them.
 export const MANA_POOL_PRICE_COLUMN = 9
+// why: low-stock counts (1–3) and Mana Pool MP-or-lower fallback prices trail Mana Pool's LP+ columns for the same reason.
+export const STOCK_METADATA_COLUMN = 12
 
 export interface MtgPricesPack {
   version: string
@@ -87,6 +89,10 @@ export interface DecodedPrice {
   mpCents?: number
   mpFoilCents?: number
   mpEtchedCents?: number
+  ckQty?: number
+  ckFoilQty?: number
+  mpQty?: number
+  mpBelowLpCents?: number
 }
 
 const SCRYFALL_IMAGE_PREFIX = "https://cards.scryfall.io/"
@@ -193,6 +199,10 @@ export function decodePriceTuple(printingId: string, tuple: MtgPriceTuple): Deco
     mpCents: at(MANA_POOL_PRICE_COLUMN),
     mpFoilCents: at(MANA_POOL_PRICE_COLUMN + 1),
     mpEtchedCents: at(MANA_POOL_PRICE_COLUMN + 2),
+    ckQty: at(STOCK_METADATA_COLUMN),
+    ckFoilQty: at(STOCK_METADATA_COLUMN + 1),
+    mpQty: at(STOCK_METADATA_COLUMN + 2),
+    mpBelowLpCents: at(STOCK_METADATA_COLUMN + 3),
   }
 }
 

@@ -40,17 +40,11 @@ describe("useLaunchReadiness", () => {
     jest.useRealTimers()
   })
 
-  it("hands a normal fast launch straight from the native splash to the app", () => {
-    let fontsLoaded = false
-    useFontsMock.mockImplementation(() => [fontsLoaded, null])
+  it("hands a normal fast launch straight from the native splash without blocking on runtime card-symbol fonts", () => {
+    useFontsMock.mockReturnValue([false, null])
 
     const hook = renderHook(() => useLaunchReadiness())
 
-    expect(hook.result.current).toBe(false)
-    expect(hideSplashMock).not.toHaveBeenCalled()
-
-    fontsLoaded = true
-    hook.rerender({})
     expect(hook.result.current).toBe(true)
     expect(hideSplashMock).toHaveBeenCalledTimes(1)
 
@@ -62,7 +56,7 @@ describe("useLaunchReadiness", () => {
     let finishLoading = () => {}
     mockLanguage.i18n = { isInitialized: false }
     mockLanguage.languageLoaded = new Promise<void>((resolve) => (finishLoading = resolve))
-    useFontsMock.mockReturnValue([true, null])
+    useFontsMock.mockReturnValue([false, null])
 
     const hook = renderHook(() => useLaunchReadiness())
     expect(hook.result.current).toBe(false)
@@ -74,7 +68,7 @@ describe("useLaunchReadiness", () => {
     mockLanguage.languageLoaded = Promise.resolve()
   })
 
-  it("uses the system typeface and reports the error when fonts fail", async () => {
+  it("reports the error when runtime fonts fail to load", async () => {
     const fontError = new Error("font unavailable")
     useFontsMock.mockReturnValue([false, fontError])
 
@@ -84,25 +78,32 @@ describe("useLaunchReadiness", () => {
     expect(reportCrashMock).toHaveBeenCalledWith(fontError)
   })
 
-  it("reveals the React launch fallback after 700ms and enters the degraded path at 8000ms", () => {
+  it("reveals the React launch fallback after 700ms and enters the degraded path at 8000ms when language stalls", () => {
     jest.useFakeTimers()
+    mockLanguage.i18n = { isInitialized: false }
+    mockLanguage.languageLoaded = new Promise<void>(() => {})
     useFontsMock.mockReturnValue([false, null])
 
-    const hook = renderHook(() => useLaunchReadiness())
+    try {
+      const hook = renderHook(() => useLaunchReadiness())
 
-    act(() => void jest.advanceTimersByTime(LAUNCH_FALLBACK_REVEAL_MS - 1))
-    expect(hook.result.current).toBe(false)
-    expect(hideSplashMock).not.toHaveBeenCalled()
+      act(() => void jest.advanceTimersByTime(LAUNCH_FALLBACK_REVEAL_MS - 1))
+      expect(hook.result.current).toBe(false)
+      expect(hideSplashMock).not.toHaveBeenCalled()
 
-    act(() => void jest.advanceTimersByTime(1))
-    expect(hook.result.current).toBe(false)
-    expect(hideSplashMock).toHaveBeenCalledTimes(1)
+      act(() => void jest.advanceTimersByTime(1))
+      expect(hook.result.current).toBe(false)
+      expect(hideSplashMock).toHaveBeenCalledTimes(1)
 
-    act(() => void jest.advanceTimersByTime(LAUNCH_DEADLINE_MS - LAUNCH_FALLBACK_REVEAL_MS - 1))
-    expect(hook.result.current).toBe(false)
+      act(() => void jest.advanceTimersByTime(LAUNCH_DEADLINE_MS - LAUNCH_FALLBACK_REVEAL_MS - 1))
+      expect(hook.result.current).toBe(false)
 
-    act(() => void jest.advanceTimersByTime(1))
-    expect(hook.result.current).toBe(true)
-    expect(hideSplashMock).toHaveBeenCalledTimes(1)
+      act(() => void jest.advanceTimersByTime(1))
+      expect(hook.result.current).toBe(true)
+      expect(hideSplashMock).toHaveBeenCalledTimes(1)
+    } finally {
+      mockLanguage.i18n = { isInitialized: true }
+      mockLanguage.languageLoaded = Promise.resolve()
+    }
   })
 })

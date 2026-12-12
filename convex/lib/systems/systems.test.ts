@@ -19,7 +19,17 @@ describe("system definitions", () => {
     expect(hasCommandZone("mtg", "brawl")).toBe(true)
   })
 
-  it("picks an identity card in Commander, Flesh and Blood, and Riftbound, and only Commander runs the Commander picker", () => {
+  it("plays Pauper Commander from the command zone at 30 life and 16 commander damage", () => {
+    expect(formatDefinition("mtg", "paupercommander")).toMatchObject({
+      singleton: true,
+      startingValue: 30,
+      commanderDamage: { lethal: 16 },
+    })
+    expect(hasCommandZone("mtg", "paupercommander")).toBe(true)
+    expect(picksCommander("mtg", "paupercommander")).toBe(true)
+  })
+
+  it("picks an identity card in Commander, Pauper Commander, Flesh and Blood, and Riftbound, and runs the Commander picker for Commander formats", () => {
     const identities = SYSTEM_IDS.flatMap((system) =>
       SYSTEMS[system].formats.flatMap((format) => {
         const section = identitySection(system, format.id)
@@ -28,6 +38,7 @@ describe("system definitions", () => {
     )
     expect(identities).toEqual([
       "mtg:commander:commander",
+      "mtg:paupercommander:commander",
       ...SYSTEMS.fab.formats.map(({ id }) => `fab:${id}:hero`),
       "riftbound:constructed:legend",
     ])
@@ -35,7 +46,7 @@ describe("system definitions", () => {
       SYSTEM_IDS.flatMap((system) =>
         SYSTEMS[system].formats.flatMap(({ id }) => (picksCommander(system, id) ? [id] : [])),
       ),
-    ).toEqual(["commander"])
+    ).toEqual(["commander", "paupercommander"])
   })
 
   it("starts a seat at its identity card's printed life, within the counter's range", () => {
@@ -59,7 +70,10 @@ describe("system definitions", () => {
         "commanderDamage" in format ? [[format.id, format.commanderDamage.lethal]] : [],
       ),
     )
-    expect(formats).toEqual([["commander", 21]])
+    expect(formats).toEqual([
+      ["commander", 21],
+      ["paupercommander", 16],
+    ])
   })
 
   it("knocks a survivor out at 0 and ends a race when anyone reaches the goal", () => {

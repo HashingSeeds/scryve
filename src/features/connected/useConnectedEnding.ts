@@ -9,9 +9,13 @@ import type { TxKeyPath } from "@/i18n"
 import { translate } from "@/i18n/translate"
 import { convexErrorMessage } from "@/utils/convexError"
 
+import type { ActiveSetupPatch } from "../../../convex/lib/games/setup"
 import type { Turn, TurnGroups } from "../../../convex/lib/turns"
 
-export type EndMatch = (seats: { seat: number; outcome: MatchSeatOutcome }[]) => Promise<unknown>
+export type EndMatch = (
+  seats: { seat: number; outcome: MatchSeatOutcome }[],
+  setup?: ActiveSetupPatch,
+) => Promise<unknown>
 
 export const FINISH_BLOCKERS = {
   offline: {
@@ -78,6 +82,7 @@ export function useConnectedEnding({
   const { open, close } = overlay
   const [winnerPlayerIds, setWinnerPlayerIds] = useState<string[]>([])
   const [drawSelected, setDrawSelected] = useState(false)
+  const [pendingSetup, setPendingSetup] = useState<ActiveSetupPatch>()
   const finishSubmitInFlight = useRef(false)
   const navigatedTerminal = useRef(false)
   const [abandonedOpen, setAbandonedOpen] = useState(false)
@@ -85,6 +90,7 @@ export function useConnectedEnding({
   const [leaveError, setLeaveError] = useState<string>()
   const [matchEnding, setMatchEnding] = useState<"choosing" | "sending">()
   const [matchEndError, setMatchEndError] = useState<string>()
+  const [pendingMatchSetup, setPendingMatchSetup] = useState<ActiveSetupPatch>()
 
   const terminalStatus = game.status
   const rematchPublicId = game.rematchPublicId
@@ -105,21 +111,28 @@ export function useConnectedEnding({
       reportTurnsGame({ turnsEnabled, turn: endedTurn.current, playerCount, mode: "connected" })
       leaveFinished()
     } else if (terminalStatus === "abandoned" && !navigatedTerminal.current) {
-      setAbandonedOpen(true)
+      if (rematchPublicId && onRematch) {
+        navigatedTerminal.current = true
+        onRematch(rematchPublicId)
+      } else {
+        setAbandonedOpen(true)
+      }
     }
-  }, [terminalStatus, leaveFinished, turnsEnabled, playerCount])
+  }, [terminalStatus, leaveFinished, onRematch, rematchPublicId, turnsEnabled, playerCount])
 
   const resultSelected = winnerPlayerIds.length > 0 || drawSelected
   const finish = {
     winnerPlayerIds,
     drawSelected,
     resultSelected,
-    open: () => {
+    clearPendingSetup: () => setPendingSetup(undefined),
+    open: (nextSetup?: ActiveSetupPatch) => {
       const runtime = controls.current()
       if (finishBlockerFor(runtime)) return open("status")
       const projection = runtime.status === "ready" ? runtime.projection : undefined
       const outcome = projection?.treacheryOutcome
       const standing = projection && !outcome ? connectedStandingWinners(projection) : undefined
+      setPendingSetup(nextSetup)
       setDrawSelected(outcome?.kind === "draw")
       setWinnerPlayerIds(outcome?.kind === "win" ? outcome.winnerPlayerIds : (standing ?? []))
       open("finish")
@@ -142,16 +155,25 @@ export function useConnectedEnding({
       finishSubmitInFlight.current = true
       try {
         const withResult = resultSelected
+        const setup = pendingSetup
         const ended = withResult
-          ? await controls.finish(
-              winnerPlayerIds.length > 0
-                ? { kind: "win" as const, winnerPlayerIds }
-                : { kind: "draw" as const },
-            )
-          : await controls.abandon()
+          ? await (setup
+              ? controls.finish(
+                  winnerPlayerIds.length > 0
+                    ? { kind: "win" as const, winnerPlayerIds }
+                    : { kind: "draw" as const },
+                  setup,
+                )
+              : controls.finish(
+                  winnerPlayerIds.length > 0
+                    ? { kind: "win" as const, winnerPlayerIds }
+                    : { kind: "draw" as const },
+                ))
+          : await (setup ? controls.abandon(setup) : controls.abandon())
         if (!ended) return
+        setPendingSetup(undefined)
         close("finish")
-        if (withResult && onRematch) return
+        if ((withResult || setup) && onRematch) return
         navigatedTerminal.current = true
         if (withResult) {
           if (onGameEnded) setTimeout(() => onGameEnded(publicId), 0)
@@ -196,18 +218,24 @@ export function useConnectedEnding({
     shown: matchEnding !== undefined,
     sending: matchEnding === "sending",
     error: matchEndError,
-    open: () => {
+    open: (nextSetup?: ActiveSetupPatch) => {
       close("match")
+      setPendingMatchSetup(nextSetup)
       setMatchEndError(undefined)
       setMatchEnding("choosing")
     },
-    dismiss: () => setMatchEnding(undefined),
+    dismiss: () => {
+      setPendingMatchSetup(undefined)
+      setMatchEnding(undefined)
+    },
     end: async (outcomes: MatchSeatOutcome[]) => {
       if (!onEndMatch) return
       setMatchEnding("sending")
       setMatchEndError(undefined)
       try {
-        await onEndMatch(matchSeats.map(({ seat }, index) => ({ seat, outcome: outcomes[index] })))
+        const seats = matchSeats.map(({ seat }, index) => ({ seat, outcome: outcomes[index] }))
+        await (pendingMatchSetup ? onEndMatch(seats, pendingMatchSetup) : onEndMatch(seats))
+        setPendingMatchSetup(undefined)
         setMatchEnding(undefined)
       } catch (cause) {
         setMatchEndError(convexErrorMessage(cause, translate("board:matchEnd.failed")))

@@ -14,13 +14,19 @@ import { useCardNameIndex } from "@/features/decks/useCardNameIndex"
 import { LocalGameRepository } from "@/features/game/localPersistence"
 import { formatCurrency, joinParts } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
-import { catalogDb } from "@/storage/catalogDb"
+import type { CatalogPrinting } from "@/storage/catalogDbTypes"
 import { localCardDb } from "@/storage/localDb"
 import { useAppTheme } from "@/theme/context"
 import { radius } from "@/theme/radius"
 import type { ThemedStyle } from "@/theme/types"
 
-import { lookupPrintingPrice, normalizePrintingName } from "./catalogSync"
+import {
+  listCardPrintings,
+  lookupPrintingPrice,
+  normalizePrintingName,
+  preferredFinish,
+  resolveCardPrinting,
+} from "./cardPricing"
 import {
   addCollectionCard,
   listBinders,
@@ -51,7 +57,6 @@ interface TradeItem {
 }
 
 type TradeItemDraft = Omit<TradeItem, "key" | "quantity">
-type CatalogPrinting = ReturnType<typeof catalogDb.findPrintingsByName>[number]
 const NAME_SUGGESTIONS = 8
 type PrintingUpdate = Parameters<
   NonNullable<ComponentProps<typeof CardScanner>["onUpdatePrinting"]>
@@ -118,7 +123,7 @@ export function TradeCalculatorModal({
   const searchResults = useMemo(() => {
     const key = normalizePrintingName(search)
     if (key.length < 2) return undefined
-    const printings = catalogDb.findPrintingsByName(game, key)
+    const printings = listCardPrintings(game, { name: search })
     if (printings.length) return { printings, names: [] }
     const names = nameIndex ? searchCardNames(nameIndex, search, NAME_SUGGESTIONS) : []
     return { printings, names }
@@ -152,17 +157,19 @@ export function TradeCalculatorModal({
   }
 
   function handleScan(targetSide: TradeSide, scan: ScannedPrintingPayload) {
-    const printing = scan.printingId
-      ? catalogDb.getPrinting(game, scan.printingId)
-      : catalogDb.findPrintingsByName(game, normalizePrintingName(scan.name))[0]
-    const printingId =
-      printing?.printingId ?? scan.printingId ?? `scan:${normalizePrintingName(scan.name)}`
+    const resolved = resolveCardPrinting(
+      game,
+      { name: scan.name, printingId: scan.printingId, cardId: scan.cardId },
+      { match: "keepStated" },
+    )
+    const printing = resolved.printing
+    const printingId = printing?.printingId ?? resolved.statedId ?? `scan:${resolved.nameKey}`
     const price =
       scan.retailCents ??
       lookupPrintingPrice(game, printingId, scan.finish, scan.condition).retailCents ??
       0
     const key = addItem(targetSide, {
-      cardId: printing?.cardId ?? scan.cardId ?? `name:${normalizePrintingName(scan.name)}`,
+      cardId: printing?.cardId ?? scan.cardId ?? `name:${resolved.nameKey}`,
       printingId,
       name: printing?.name ?? scan.name,
       setCode: printing?.setCode ?? scan.setCode ?? "",
@@ -180,9 +187,14 @@ export function TradeCalculatorModal({
   function handleScanUpdate(targetSide: TradeSide, scanId: number, update: PrintingUpdate) {
     const fromKey = scanItemKeys.current.get(scanId)
     if (!fromKey) return false
-    const printing = catalogDb.getPrinting(game, update.printingId)
+    const resolved = resolveCardPrinting(
+      game,
+      { name: update.name, printingId: update.printingId },
+      { match: "statedOnly" },
+    )
+    const printing = resolved.printing
     const next: TradeItemDraft = {
-      cardId: printing?.cardId ?? `name:${normalizePrintingName(update.name)}`,
+      cardId: printing?.cardId ?? `name:${resolved.nameKey}`,
       printingId: update.printingId,
       name: printing?.name ?? update.name,
       setCode: update.setCode,
@@ -267,12 +279,7 @@ export function TradeCalculatorModal({
   const activeItems = side === "give" ? giveItems : receiveItems
 
   const renderPrinting: ListRenderItem<CatalogPrinting> = ({ item: printing }) => {
-    const rowFinish: CardFinish =
-      printing.finishes.length === 0 || printing.finishes.includes(DEFAULT_FINISH)
-        ? DEFAULT_FINISH
-        : printing.finishes[0] === "foil" || printing.finishes[0] === "etched"
-          ? printing.finishes[0]
-          : DEFAULT_FINISH
+    const rowFinish = preferredFinish(printing, DEFAULT_FINISH)
     const price = lookupPrintingPrice(game, printing.printingId, rowFinish, DEFAULT_CONDITION)
     return (
       <TouchableOpacity

@@ -4,6 +4,7 @@ import { act, fireEvent, render, within } from "@testing-library/react-native"
 import * as deckSync from "@/features/decks/decksSync"
 import * as deckWrites from "@/features/decks/decksSyncWrites"
 import { clearGuestDecks, guestDeckRouteId, saveGuestDeck } from "@/features/decks/guestDeck"
+import * as localDeckSync from "@/features/decks/localDeckSync"
 import { recordRecentDeck } from "@/features/decks/recentDecks"
 import { colors } from "@/theme/colors"
 import { colors as darkColors } from "@/theme/colorsDark"
@@ -97,6 +98,7 @@ let mockTotals:
     }[]
   | Error
   | undefined = []
+const mockConnection = { value: { isWebSocketConnected: true } }
 jest.mock("convex/react", () => ({
   useConvex: () => mockConvexClient,
   useQuery: (reference: unknown, args?: unknown) => {
@@ -111,6 +113,7 @@ jest.mock("convex/react", () => ({
     return mockListMine.value
   },
   useMutation: () => mockSetFavorite,
+  useConvexConnectionState: () => mockConnection.value,
 }))
 
 jest.mock("../../convex/_generated/api", () => ({
@@ -121,6 +124,7 @@ jest.mock("../../convex/_generated/api", () => ({
       listMine: "decks.listMine",
       setFavorite: "decks.setFavorite",
     },
+    entitlements: { current: "entitlements.current" },
   },
 }))
 
@@ -443,6 +447,7 @@ describe("DecksScreen", () => {
     })
     clear()
     clearGuestDecks()
+    mockConnection.value = { isWebSocketConnected: true }
     mockListMine.value = {
       decks: [commanderDeck, standardDeck],
       capacity: { used: 2, limit: 100, premium: true, canCreate: true },
@@ -759,15 +764,18 @@ describe("DecksScreen", () => {
     [{ used: 2, limit: 2, premium: false }, "2 of 2 free synced decks"],
     [{ used: 2, limit: 100, premium: true }, undefined],
     [{ used: 90, limit: 100, premium: true }, "90 of 100 synced decks"],
-  ])("shows the deck count beside the title for %j", (capacity, label) => {
+  ])("shows the deck count in the list footer for %j", (capacity, label) => {
     mockListMine.value = {
       decks: [commanderDeck, standardDeck],
       capacity: { ...capacity, canCreate: capacity.used < capacity.limit },
       analyticsLocked: false,
     }
     const view = renderShelf()
-    if (label) expect(view.getByLabelText(label)).toBeTruthy()
-    else expect(view.queryByTestId("deck-count")).toBeNull()
+    if (label) {
+      // why: getByText proves the detailed wording renders in the footer, not just the label.
+      expect(view.getByText(label)).toBeTruthy()
+      expect(view.getByTestId("deck-count").props.accessibilityLabel).toBe(label)
+    } else expect(view.queryByTestId("deck-count")).toBeNull()
   })
 
   it("keeps shelf controls mounted and retries a failed deck query", () => {
@@ -828,22 +836,227 @@ describe("DecksScreen", () => {
       pickableIds: new Set([commanderDeck._id, guestDeckRouteId(picked.localId)]),
     })
     expect(view.getByText("Picked")).toBeTruthy()
-    expect(view.queryByTestId("local-deck-sync-header")).toBeNull()
+    expect(view.queryByLabelText("Sync Picked to your account")).toBeNull()
     expect(view.queryByText("Left out")).toBeNull()
     expect(view.queryByText("Mono Red")).toBeNull()
     fireEvent.press(view.getByText("Existing Deck"))
     expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ deckId: commanderDeck._id }))
   })
 
-  test("offers Sync for decks only on this device above the one list", () => {
+  test("offers Sync on each device deck's glyph without a banner", () => {
     for (let index = 0; index < 3; index++)
       saveGuestDeck({ name: `Local ${index}`, format: "commander", game: "mtg", cards: [] })
+    jest.spyOn(deckSync, "isDeckSyncEnabled").mockReturnValue(true)
+    jest.spyOn(deckSync, "useDeckSync").mockReturnValue({
+      decks: [],
+      metadata: [],
+      loading: false,
+      retry: jest.fn(),
+    })
     const view = renderShelf({
       access: { ready: true, loading: false, signedIn: true, ownerId: "owner", request: jest.fn() },
     })
-    const header = within(view.getByTestId("local-deck-sync-header"))
-    expect(header.getByText("On this device")).toBeTruthy()
-    expect(header.getByTestId("local-deck-sync-choose")).toBeTruthy()
+    expect(view.getByLabelText("Sync Local 0 to your account")).toBeTruthy()
+    expect(view.queryByTestId("local-deck-sync-overlay")).toBeNull()
+  })
+
+  test("offers no sync on a device deck the account already has", () => {
+    const local = saveGuestDeck({ name: "Local", format: "commander", game: "mtg", cards: [] })
+    jest.spyOn(deckSync, "isDeckSyncEnabled").mockReturnValue(true)
+    jest.spyOn(deckSync, "useDeckSync").mockReturnValue({
+      decks: [],
+      metadata: [
+        {
+          id: standardDeck._id,
+          deckId: standardDeck._id as Id<"decks">,
+          deckKey: local.localId,
+          name: "Local",
+          format: "commander",
+          game: "mtg",
+          note: "",
+          revision: 1,
+          deleted: false,
+          createdAt: 1,
+          updatedAt: 1,
+        },
+      ],
+      loading: false,
+      retry: jest.fn(),
+    })
+    const view = renderShelf({
+      access: { ready: true, loading: false, signedIn: true, ownerId: "owner", request: jest.fn() },
+    })
+    expect(view.queryByLabelText("Sync Local to your account")).toBeNull()
+  })
+
+  test("marks a device deck's glyph as a sync button and keeps account glyphs inert", () => {
+    saveGuestDeck({ name: "Local", format: "commander", game: "mtg", cards: [] })
+    const view = renderShelf({
+      access: { ready: true, loading: false, signedIn: true, ownerId: "owner", request: jest.fn() },
+    })
+    expect(view.getByLabelText("Sync Local to your account")).toBeTruthy()
+  })
+
+  test("explains a device deck that has more versions than the account keeps, and does not sync it", () => {
+    const local = saveGuestDeck(
+      { name: "Wide", format: "commander", game: "mtg", cards: [] },
+      {
+        versions: [
+          { name: "Current", cards: [] },
+          { name: "Two", cards: [] },
+          { name: "Three", cards: [] },
+        ],
+      },
+    )
+    const sync = jest.fn()
+    jest.spyOn(localDeckSync, "useLocalDeckSync").mockReturnValue({ sync, keepOnDevice: jest.fn() })
+    const view = renderShelf({
+      access: { ready: true, loading: false, signedIn: true, ownerId: "owner", request: jest.fn() },
+    })
+    expect(
+      view.getByText("This deck has 3 versions. Free accounts keep 2. Delete 1 to sync."),
+    ).toBeTruthy()
+    const lane = view.getByTestId(`deck-home-lane-${guestDeckRouteId(local.localId)}`)
+    expect(lane).toBeDisabled()
+    fireEvent.press(lane)
+    expect(sync).not.toHaveBeenCalled()
+  })
+
+  test("a full account explains itself and still lets sync resolve or open the limit dialog", async () => {
+    const local = saveGuestDeck({ name: "Local", format: "commander", game: "mtg", cards: [] })
+    mockListMine.value = {
+      decks: [],
+      capacity: { used: 2, limit: 2, premium: false, canCreate: false },
+      analyticsLocked: false,
+    }
+    const sync = jest.fn().mockResolvedValue({ status: "limit_reached" })
+    jest.spyOn(localDeckSync, "useLocalDeckSync").mockReturnValue({ sync, keepOnDevice: jest.fn() })
+    const view = renderShelf({
+      access: { ready: true, loading: false, signedIn: true, ownerId: "owner", request: jest.fn() },
+    })
+    expect(view.getByText("Account full.")).toBeTruthy()
+    expect(view.getByLabelText(/Local.*Account full\./)).toBeTruthy()
+    fireEvent.press(view.getByLabelText("Sync Local to your account"))
+    expect(sync).toHaveBeenCalledWith(local.localId)
+    expect(await view.findByTestId("deck-limit-dialog")).toBeTruthy()
+  })
+
+  test("offers no glyph sync while offline", () => {
+    saveGuestDeck({ name: "Local", format: "commander", game: "mtg", cards: [] })
+    jest.spyOn(deckSync, "isDeckSyncEnabled").mockReturnValue(true)
+    jest.spyOn(deckSync, "useDeckSync").mockReturnValue({
+      decks: [],
+      metadata: [],
+      loading: false,
+      retry: jest.fn(),
+    })
+    mockConnection.value = { isWebSocketConnected: false }
+    const view = renderShelf({
+      access: { ready: true, loading: false, signedIn: true, ownerId: "owner", request: jest.fn() },
+    })
+    expect(view.queryByLabelText("Sync Local to your account")).toBeNull()
+    expect(view.getByLabelText("Local, on this device")).toBeTruthy()
+  })
+
+  test("keeps one home lane per syncable row and clears DeckCount above a sync error", async () => {
+    const local = saveGuestDeck({ name: "Local", format: "commander", game: "mtg", cards: [] })
+    jest.spyOn(deckSync, "isDeckSyncEnabled").mockReturnValue(true)
+    jest.spyOn(deckSync, "useDeckSync").mockReturnValue({
+      decks: [standardDeck],
+      metadata: [],
+      loading: false,
+      retry: jest.fn(),
+    })
+    mockListMine.value = {
+      decks: [commanderDeck],
+      capacity: { used: 2, limit: 2, premium: false, canCreate: false },
+      analyticsLocked: false,
+    }
+    jest.spyOn(localDeckSync, "useLocalDeckSync").mockReturnValue({
+      sync: jest.fn().mockResolvedValue({ status: "conflict" }),
+      keepOnDevice: jest.fn(),
+    })
+    const view = renderShelf({
+      access: { ready: true, loading: false, signedIn: true, ownerId: "owner", request: jest.fn() },
+    })
+    const localRouteId = guestDeckRouteId(local.localId)
+    expect(view.getAllByTestId(`deck-home-lane-${localRouteId}`)).toHaveLength(1)
+    expect(
+      StyleSheet.flatten(view.getByTestId(`deck-home-lane-${localRouteId}`).props.style),
+    ).toMatchObject({ width: 22 })
+
+    fireEvent.press(view.getByLabelText("Sync Local to your account"))
+    expect(await view.findByTestId("local-deck-sync-overlay")).toBeTruthy()
+
+    const listBeforeLayout = StyleSheet.flatten(
+      view.getByTestId("decks-list").props.contentContainerStyle,
+    )
+    expect(listBeforeLayout.paddingBottom).toBeGreaterThanOrEqual(96)
+
+    fireEvent(view.getByTestId("local-deck-sync-overlay"), "layout", {
+      nativeEvent: { layout: { width: 390, height: 84, x: 0, y: 0 } },
+    })
+    const listAfterLayout = StyleSheet.flatten(
+      view.getByTestId("decks-list").props.contentContainerStyle,
+    )
+    expect(listAfterLayout.paddingBottom).toBeGreaterThan(84)
+  })
+
+  test("opens DeckLimitDialog when shelf glyph sync hits limit_reached", async () => {
+    saveGuestDeck({ name: "Local", format: "commander", game: "mtg", cards: [] })
+    const sync = jest.fn().mockResolvedValue({ status: "limit_reached" })
+    jest.spyOn(localDeckSync, "useLocalDeckSync").mockReturnValue({ sync, keepOnDevice: jest.fn() })
+    const view = renderShelf({
+      access: { ready: true, loading: false, signedIn: true, ownerId: "owner", request: jest.fn() },
+    })
+
+    fireEvent.press(view.getByLabelText("Sync Local to your account"))
+    expect(await view.findByTestId("deck-limit-dialog")).toBeTruthy()
+  })
+
+  test("disables other device row sync buttons while one row is syncing", async () => {
+    const first = saveGuestDeck({
+      name: "First Local",
+      format: "commander",
+      game: "mtg",
+      cards: [],
+    })
+    saveGuestDeck({ name: "Second Local", format: "commander", game: "mtg", cards: [] })
+    let resolveSync!: (value: localDeckSync.LocalDeckSyncResult) => void
+    const sync = jest.fn(
+      () =>
+        new Promise<localDeckSync.LocalDeckSyncResult>((resolve) => {
+          resolveSync = resolve
+        }),
+    )
+    jest.spyOn(localDeckSync, "useLocalDeckSync").mockReturnValue({ sync, keepOnDevice: jest.fn() })
+    const view = renderShelf({
+      access: { ready: true, loading: false, signedIn: true, ownerId: "owner", request: jest.fn() },
+    })
+
+    fireEvent.press(view.getByLabelText("Sync First Local to your account"))
+    expect(sync).toHaveBeenCalledTimes(1)
+    expect(sync).toHaveBeenCalledWith(first.localId)
+    expect(view.getByLabelText("Sync Second Local to your account")).toBeDisabled()
+    fireEvent.press(view.getByLabelText("Sync Second Local to your account"))
+    expect(sync).toHaveBeenCalledTimes(1)
+
+    await act(async () => {
+      resolveSync({ status: "synced", deckId: "deck-1" as Id<"decks"> })
+    })
+    expect(view.getByLabelText("Sync Second Local to your account")).toBeEnabled()
+  })
+
+  test("keeps a moved deck's glyph as status only", () => {
+    saveGuestDeck(
+      { name: "Kept", format: "commander", game: "mtg", cards: [] },
+      { movedFromAccount: true },
+    )
+    const view = renderShelf({
+      access: { ready: true, loading: false, signedIn: true, ownerId: "owner", request: jest.fn() },
+    })
+    expect(view.queryByLabelText("Sync Kept to your account")).toBeNull()
+    expect(view.getByLabelText("Kept, on this device")).toBeTruthy()
   })
 
   describe("deck colors", () => {

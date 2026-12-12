@@ -64,6 +64,12 @@ export default {
     Land: "Terrain",
     Battle: "Bataille",
   },
+  cardRarity: {
+    common: "Commune",
+    uncommon: "Peu commune",
+    rare: "Rare",
+    mythic: "Mythique",
+  },
   formatName: {
     mtg: {
       commander: "Commander",
@@ -73,6 +79,7 @@ export default {
       legacy: "Legacy",
       vintage: "Vintage",
       pauper: "Pauper",
+      paupercommander: "Pauper Commander",
       brawl: "Brawl",
       limited: "Limité",
       constructed: "Construit",
@@ -168,6 +175,7 @@ export default {
   cardFilter: {
     format: "Légal en",
     type: "Type",
+    rarity: "Rareté",
     cost: "Coût",
     manaValue: "Valeur de mana",
     manaCost: "Contient",
@@ -185,6 +193,7 @@ export default {
       legacy: "Presque toutes les extensions",
       vintage: "Cartes restreintes",
       pauper: "Communes uniquement",
+      paupercommander: "Commandant peu commun, communes",
       brawl: "{{cards}} cartes, singleton",
       limited: "Draft et scellé",
       constructed: "Tout le reste",

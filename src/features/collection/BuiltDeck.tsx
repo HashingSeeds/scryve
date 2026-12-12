@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { ScrollView, View } from "react-native"
 import type { ViewStyle } from "react-native"
 
@@ -37,10 +37,12 @@ export function BuiltDeckSwitch({
   deck,
   cards,
   disabled,
+  onAddToCollection,
 }: {
   deck: Deck
   cards: readonly DeckCard[]
   disabled?: boolean
+  onAddToCollection?: () => void
 }) {
   const { themed } = useAppTheme()
   const revision = useCollectionRevision()
@@ -75,6 +77,7 @@ export function BuiltDeckSwitch({
         deck={deck}
         cards={cards}
         visible={sheet === "pull"}
+        onAddToCollection={onAddToCollection}
         onClose={() => setSheet(undefined)}
       />
     </>
@@ -146,16 +149,20 @@ function DeckPullSheet({
   deck,
   cards,
   visible,
+  onAddToCollection,
   onClose,
 }: {
   deck: Deck
   cards: readonly DeckCard[]
   visible: boolean
+  onAddToCollection?: () => void
   onClose: () => void
 }) {
   const { themed } = useAppTheme()
   const revision = useCollectionRevision()
   const [skipped, setSkipped] = useState<ReadonlySet<string>>(new Set())
+  // why: iOS can't present the add sheet while this one is still dismissing, so it opens once this one is gone.
+  const openAddAfterDismiss = useRef(false)
   if (!visible && skipped.size > 0) setSkipped(new Set())
   const plan = useMemo(() => {
     void revision
@@ -165,7 +172,17 @@ function DeckPullSheet({
   const count = pulled.reduce((sum, group) => sum + group.cards, 0)
 
   return (
-    <Sheet visible={visible} onClose={onClose} expanded testID="deck-pull-sheet">
+    <Sheet
+      visible={visible}
+      onClose={onClose}
+      onDismissed={() => {
+        if (!openAddAfterDismiss.current) return
+        openAddAfterDismiss.current = false
+        onAddToCollection?.()
+      }}
+      expanded
+      testID="deck-pull-sheet"
+    >
       <View style={themed($container)}>
         <View style={themed($header)}>
           <Text
@@ -218,6 +235,18 @@ function DeckPullSheet({
               <SectionHeader
                 label={translate("decks:built.missing")}
                 count={plan.missing.reduce((sum, card) => sum + card.quantity, 0)}
+                action={
+                  onAddToCollection ? (
+                    <TextAction
+                      testID="deck-pull-add-missing"
+                      tx="decks:collection.addToCollection"
+                      onPress={() => {
+                        openAddAfterDismiss.current = true
+                        onClose()
+                      }}
+                    />
+                  ) : undefined
+                }
               />
               <Text size="sm" tone="dim" text={copiesList(plan.missing)} />
             </View>
