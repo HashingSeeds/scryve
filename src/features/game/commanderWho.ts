@@ -149,9 +149,14 @@ function reduceArmedLife(
 function reduceHit(who: Who | undefined, action: WhoAction): { who?: Who; writes: WhoWrite[] } {
   if (action.type === "life") {
     const { to, life, delta } = action
-    if (who?.to !== to || !who.label)
-      return { who, writes: [{ kind: "life", playerId: life, delta }] }
+    // why: a plain − stays plain: with nothing waiting, no wake is minted here — assignment happens before the tap.
+    if (who?.to !== to) return { who, writes: [{ kind: "life", playerId: life, delta }] }
     const amount = who.amount - delta
+    if (!who.label)
+      return {
+        who: amount > 0 ? { ...who, amount } : undefined,
+        writes: [{ kind: "life", playerId: life, delta }],
+      }
     if (delta < 0 && !action.hits(who.label.from))
       return { who, writes: [{ kind: "life", playerId: life, delta }] }
     // why: a + takes back at most this hit's commander damage; the rest is plain life, so damage from before it stays.

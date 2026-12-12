@@ -144,7 +144,7 @@ describe("reduceWho", () => {
     expect(board.total(ada, grace)).toBe(0)
     expect(board.life(grace)).toBe(37)
     expect(board.armed()).toBeUndefined()
-    expect(board.who()).toEqual({ to: grace, life: grace, amount: 2 })
+    expect(board.who()).toEqual({ to: grace, life: grace, amount: 3 })
   })
 
   it("lets a split partner mark pick up the undone hit from its commander", () => {
@@ -153,6 +153,22 @@ describe("reduceWho", () => {
     expect(board.total(ada, grace)).toBe(0)
     expect(board.total(ada, grace, PARTNER_COMMANDER)).toBe(2)
     expect(board.life(grace)).toBe(38)
+  })
+
+  it("cancels the waiting hit when the defender gains it all back, so the next mark arms", () => {
+    const board = table()
+    board.run(mark(ada), ...minus(grace, 2), mark(ada), {
+      type: "life",
+      to: grace,
+      life: grace,
+      delta: 2,
+      hits: () => true,
+    })
+    expect(board.who()).toBeUndefined()
+    expect(board.life(grace)).toBe(40)
+    board.run(mark(ada))
+    expect(board.armed()).toEqual({ from: ada, commander: undefined })
+    expect(board.total(ada, grace)).toBe(0)
   })
 
   it("moves the arm and its waiting hit to another mark", () => {
@@ -178,9 +194,11 @@ describe("reduceWho", () => {
 
   it("ignores the defender's own mark", () => {
     const board = table()
-    board.run(...minus(grace, 2), mark(grace))
+    board.run(mark(ada), ...minus(grace, 2), mark(ada), mark(grace))
     expect(board.total(grace, grace)).toBe(0)
     expect(board.life(grace)).toBe(38)
+    expect(board.armed()).toBeUndefined()
+    expect(board.who()).toEqual({ to: grace, life: grace, amount: 2 })
   })
 })
 
