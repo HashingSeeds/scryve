@@ -10,6 +10,7 @@ import { Text } from "@/components/Text"
 import { TextAction } from "@/components/TextAction"
 import { Switch } from "@/components/Toggle/Switch"
 import type { DeckCard } from "@/features/decks/deckCards"
+import { isPlaySystemId } from "@/features/game/playSystems"
 import {
   formatCopies,
   formatCurrency,
@@ -47,6 +48,7 @@ import {
   type StoreCheckout,
   type StorePicks,
 } from "./storeCheckout"
+import { addMissingToToBuy } from "./toBuyStore"
 
 type CheckoutTab = "cart" | "compare"
 type CompareFilter = "all" | "gaps"
@@ -251,6 +253,7 @@ export function StoreCheckoutSheet({
   const [compareCheapest, setCompareCheapest] = useState(true)
   const [compareFilter, setCompareFilter] = useState<CompareFilter>("all")
   const [picking, setPicking] = useState<{ line: CheckoutLine; store: Store }>()
+  const [toBuyAdded, setToBuyAdded] = useState<number>()
   // why: iOS can't present the card's sheet while this one is still dismissing, so the card opens once this one is gone.
   const cardToOpen = useRef<DeckCard>(undefined)
 
@@ -280,6 +283,10 @@ export function StoreCheckoutSheet({
   // why: a prices sync can drop Mana Pool while it's chosen, so the sheet falls back to the first store shown.
   const plan = plans.find((candidate) => candidate.store === preferredStore) ?? plans[0]
   const store = plan?.store ?? preferredStore
+
+  useEffect(() => {
+    setToBuyAdded(undefined)
+  }, [visible, store, plan])
   const pickingLine = picking?.store === store ? picking.line : undefined
   const storePicks = picks[store] ?? NO_PICKS
   const setStorePicks = (next: PrintingPicks) =>
@@ -597,6 +604,41 @@ export function StoreCheckoutSheet({
                   style={themed($sheetScroll)}
                   contentContainerStyle={themed($sheetScrollContent)}
                 >
+                  {isPlaySystemId(game) ? (
+                    <View style={themed($toBuyRow)}>
+                      <TextAction
+                        testID="store-checkout-add-to-buy"
+                        tx="decks:checkout.addToBuy"
+                        onPress={() => {
+                          const added = addMissingToToBuy(
+                            game,
+                            lines.map(({ item, printing, unitCents }) => ({
+                              name: item.name,
+                              cardId: item.cardId,
+                              printingId: printing?.printingId ?? item.printingId,
+                              setCode: printing?.setCode,
+                              collectorNumber: printing?.collectorNumber,
+                              quantity: item.missing,
+                              priceCents: unitCents && unitCents > 0 ? unitCents : undefined,
+                            })),
+                          )
+                          setToBuyAdded(added)
+                        }}
+                      />
+                      {toBuyAdded === undefined ? null : (
+                        <Text
+                          size="xs"
+                          tone="dim"
+                          tx={
+                            toBuyAdded > 0
+                              ? "decks:checkout.addedToBuy"
+                              : "decks:checkout.alreadyOnToBuy"
+                          }
+                          txOptions={toBuyAdded > 0 ? { count: toBuyAdded } : undefined}
+                        />
+                      )}
+                    </View>
+                  ) : null}
                   {excludedLines.length > 0 ? (
                     <View testID="store-checkout-excluded-callout" style={themed($errorCallout)}>
                       <Text
@@ -1141,6 +1183,11 @@ const $storeNameRow: ThemedStyle<ViewStyle> = ({ spacing }) => ({
 const $storeCardRight: ViewStyle = { alignItems: "flex-end", flexShrink: 0 }
 const $printingActions: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   flexDirection: "row",
+  gap: spacing.md,
+})
+const $toBuyRow: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  flexDirection: "row",
+  alignItems: "center",
   gap: spacing.md,
 })
 const $pickHeader: ThemedStyle<ViewStyle> = ({ spacing }) => ({
