@@ -1,0 +1,174 @@
+import type { ComponentProps } from "react"
+import { fireEvent, render, screen } from "@testing-library/react-native"
+
+import { catalogDb } from "@/storage/catalogDb"
+import type { CatalogPrice, CatalogPrinting } from "@/storage/catalogDbTypes"
+import { ThemeProvider } from "@/theme/context"
+
+import { PrintingPickerSheet } from "./PrintingPickerSheet"
+
+// why: the real hook starts a catalog download while the sheet is open; the component only reads `version`.
+jest.mock("./catalogSync", () => ({
+  useCatalogSync: () => ({ supported: true, syncing: false, version: "v1" }),
+}))
+
+const SET_CODES = [
+  { setCode: "DOM", collectorNumber: "1" },
+  { setCode: "DMU", collectorNumber: "10" },
+  { setCode: "NEO", collectorNumber: "11" },
+  { setCode: "MIR", collectorNumber: "21" },
+  { setCode: "40K", collectorNumber: "100" },
+  { setCode: "CMM", collectorNumber: "410" },
+  { setCode: "M21", collectorNumber: "215" },
+  { setCode: "ZNR", collectorNumber: "250" },
+  { setCode: "IKO", collectorNumber: "260" },
+  { setCode: "THB", collectorNumber: "270" },
+  { setCode: "ELD", collectorNumber: "280" },
+  { setCode: "WAR", collectorNumber: "290" },
+]
+
+function printingRow({
+  setCode,
+  collectorNumber,
+}: {
+  setCode: string
+  collectorNumber: string
+}): CatalogPrinting {
+  return {
+    game: "mtg",
+    printingId: `sol-${setCode.toLowerCase()}-1`,
+    cardId: "ora-sol",
+    name: "Sol Ring",
+    nameNormalized: "sol ring",
+    setCode,
+    setName: `Commander ${setCode}`,
+    collectorNumber,
+    finishes: ["nonfoil", "foil"],
+  }
+}
+
+function price(printingId: string, retailCents: number): CatalogPrice {
+  return {
+    game: "mtg",
+    printingId,
+    finish: "foil",
+    source: "tcgplayer",
+    currency: "USD",
+    retailCents,
+    updatedAt: "2026-12-07T00:00:00Z",
+  }
+}
+
+type PickerProps = ComponentProps<typeof PrintingPickerSheet>
+
+function renderPicker(overrides: Partial<PickerProps> = {}) {
+  const onPick = jest.fn()
+  const view = render(
+    <ThemeProvider initialContext="dark">
+      <PrintingPickerSheet
+        visible
+        game="mtg"
+        cardName="Sol Ring"
+        cardId="ora-sol"
+        selectedPrintingId="sol-dom-1"
+        choosesCopy={false}
+        onPick={onPick}
+        onClose={jest.fn()}
+        {...overrides}
+      />
+    </ThemeProvider>,
+  )
+  return { view, onPick }
+}
+
+function rowIds(view: ReturnType<typeof render>) {
+  return view
+    .queryAllByTestId(/^printing-option-/)
+    .map((row) => row.props.testID.replace("printing-option-", ""))
+}
+
+describe("PrintingPickerSheet", () => {
+  beforeEach(() => {
+    catalogDb.clearAll()
+    catalogDb.replacePrintings("mtg", SET_CODES.map(printingRow), "v1")
+    catalogDb.replacePrices("mtg", [price("sol-dom-1", 300)])
+  })
+
+  afterEach(() => {
+    catalogDb.clearAll()
+  })
+
+  it("pins the current printing first and filters a long list by set or collector number", () => {
+    const { view } = renderPicker()
+    const ids = rowIds(view)
+    expect(ids[0]).toBe("sol-dom-1")
+    expect(view.queryByTestId("printing-filter-input")).toBeTruthy()
+
+    fireEvent.changeText(screen.getByTestId("printing-filter-input"), "commander dmu")
+    expect(rowIds(view)).toEqual(["sol-dmu-1"])
+
+    // why: a collector number typed with its # matches only that exact number, not 10/11/21/100 or set code M21.
+    fireEvent.changeText(screen.getByTestId("printing-filter-input"), "#1")
+    expect(rowIds(view)).toEqual(["sol-dom-1"])
+
+    fireEvent.changeText(screen.getByTestId("printing-filter-input"), "1")
+    expect(rowIds(view)).toEqual(["sol-dom-1", "sol-m21-1"])
+
+    fireEvent.changeText(screen.getByTestId("printing-filter-input"), "zzz")
+    expect(rowIds(view)).toEqual([])
+    expect(view.getByText("No matching printings.")).toBeTruthy()
+  })
+
+  it("resets the filter between opens and keeps the pinned row first", () => {
+    const { view } = renderPicker()
+    fireEvent.changeText(screen.getByTestId("printing-filter-input"), "dmu")
+    expect(view.getByTestId("printing-filter-input").props.value).toBe("dmu")
+
+    view.rerender(
+      <ThemeProvider initialContext="dark">
+        <PrintingPickerSheet
+          visible={false}
+          game="mtg"
+          cardName="Sol Ring"
+          cardId="ora-sol"
+          selectedPrintingId="sol-dom-1"
+          choosesCopy={false}
+          onPick={jest.fn()}
+          onClose={jest.fn()}
+        />
+      </ThemeProvider>,
+    )
+    view.rerender(
+      <ThemeProvider initialContext="dark">
+        <PrintingPickerSheet
+          visible
+          game="mtg"
+          cardName="Sol Ring"
+          cardId="ora-sol"
+          selectedPrintingId="sol-dom-1"
+          choosesCopy={false}
+          onPick={jest.fn()}
+          onClose={jest.fn()}
+        />
+      </ThemeProvider>,
+    )
+
+    expect(view.getByTestId("printing-filter-input").props.value).toBe("")
+    expect(rowIds(view)[0]).toBe("sol-dom-1")
+  })
+
+  it("keeps finish, condition, and price on the picked row", () => {
+    const { onPick } = renderPicker({ choosesCopy: true })
+    fireEvent.press(screen.getByText("Foil"))
+    fireEvent.press(screen.getByTestId("printing-option-sol-dom-1"))
+
+    expect(onPick).toHaveBeenCalledWith(
+      expect.objectContaining({
+        printing: expect.objectContaining({ printingId: "sol-dom-1" }),
+        finish: "foil",
+        condition: "NM",
+        retailCents: 300,
+      }),
+    )
+  })
+})

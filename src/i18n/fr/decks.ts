@@ -520,9 +520,11 @@ export default {
   },
   collection: {
     pickPrinting: "Choisir l’impression",
+    filterPrintings: "Filtrer par extension ou numéro",
     finishLabel: "Finition",
     conditionLabel: "État",
     noPrintings: "Aucune impression en cache.",
+    noMatchingPrintings: "Aucune impression correspondante.",
     retailTotal: "Vente : {{total}}",
     buylistTotal: "Rachat : {{total}}",
     sortRecent: "Récentes",

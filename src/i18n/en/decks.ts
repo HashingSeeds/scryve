@@ -622,9 +622,15 @@ const decks = {
 
   collection: {
     pickPrinting: "Choose printing",
+    // Placeholder for the field that filters a long printing list by set name, set code, or collector number.
+    filterPrintings: "Filter by set or number",
     finishLabel: "Finish",
     conditionLabel: "Condition",
     noPrintings: "No printings cached yet.",
+    // Shown in the printing picker when the user's filter matches no printings. Use the same word for "printings" as noPrintings and pickPrinting.
+    // es: Use "ediciones" to match noPrintings.
+    // ko: Use "인쇄본" to match noPrintings.
+    noMatchingPrintings: "No matching printings.",
     retailTotal: "Retail {{total}}",
     buylistTotal: "Buylist {{total}}",
     sortRecent: "Recent",

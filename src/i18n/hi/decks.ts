@@ -490,9 +490,11 @@ export default {
   },
   collection: {
     pickPrinting: "प्रिंटिंग चुनें",
+    filterPrintings: "सेट या नंबर से फ़िल्टर करें",
     finishLabel: "फ़िनिश",
     conditionLabel: "कंडीशन",
     noPrintings: "अभी तक कोई प्रिंटिंग कैश नहीं हुई।",
+    noMatchingPrintings: "मेल खाने वाली कोई प्रिंटिंग नहीं।",
     retailTotal: "रिटेल {{total}}",
     buylistTotal: "बायलिस्ट {{total}}",
     sortRecent: "सबसे नया",
