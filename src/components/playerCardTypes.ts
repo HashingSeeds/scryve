@@ -1,5 +1,5 @@
 import { Platform } from "react-native"
-import { LinearTransition, ReduceMotion } from "react-native-reanimated"
+import { FadeIn, LinearTransition, ReduceMotion } from "react-native-reanimated"
 
 import { radius } from "@/theme/radius"
 import { useReducedMotion } from "@/utils/useReducedMotion"
@@ -107,6 +107,9 @@ const CORNER_SLIDE = LinearTransition.duration(220).reduceMotion(ReduceMotion.Ne
 export function useCornerSlide() {
   return useReducedMotion() === false && Platform.OS !== "web" ? CORNER_SLIDE : undefined
 }
+
+/** why: a seat turning sideways or upright remounts its corner layer; the fade covers the swap instead of a snap. */
+export const CORNER_LAYER_IN = FadeIn.duration(HANDOFF_MS)
 
 export const LIFE_GLYPH_LINE_HEIGHT = 50
 export const COMPACT_LIFE_GLYPH_LINE_HEIGHT = 34

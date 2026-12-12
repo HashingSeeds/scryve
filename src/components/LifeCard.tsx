@@ -66,6 +66,7 @@ import {
   cornerOffset,
   cornerStep,
   useCornerSlide,
+  CORNER_LAYER_IN,
   CUTOUT_ENDS_INSIDE_INSET,
   HANDOFF_MS,
   NAME_OUT_MS,
@@ -792,6 +793,7 @@ export const LifeCard = memo(function LifeCard({
         // why: switching an old game to another layout turns a mounted seat from sideways to upright, and the reused layer hid the identity on iOS; a fresh layer per rotation does not.
         <Animated.View
           key={contentRotation}
+          entering={CORNER_LAYER_IN}
           testID={`life-corner-layer-seat-${seatNumber}`}
           pointerEvents="box-none"
           style={[
