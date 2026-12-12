@@ -5,6 +5,7 @@ import * as Clipboard from "expo-clipboard"
 import { useMMKVString } from "react-native-mmkv"
 
 import { Button } from "@/components/Button"
+import { CardFocusDialog, type BuyPrinting } from "@/components/CardFocusDialog"
 import { ChoiceButton } from "@/components/ChoiceButton"
 import { DeckActionsSheet, type DeckAction } from "@/components/DeckActionsSheet"
 import { DialogCard } from "@/components/DialogCard"
@@ -16,6 +17,7 @@ import { Tabs } from "@/components/Tabs"
 import { Text } from "@/components/Text"
 import { TextAction } from "@/components/TextAction"
 import { TextField } from "@/components/TextField"
+import { useSheetPresence } from "@/components/useSheetPresence"
 import {
   addToToBuy,
   changeToBuyQuantity,
@@ -35,6 +37,8 @@ import {
   type CardSearchCollection,
   type SearchCard,
 } from "@/features/decks/CardSearchScreen"
+import { cardDetailsKey } from "@/features/decks/deckCards"
+import { useCardDetails } from "@/features/decks/useCardDetails"
 import { useCardNameIndex } from "@/features/decks/useCardNameIndex"
 import { LocalGameRepository } from "@/features/game/localPersistence"
 import {
@@ -154,6 +158,27 @@ export function CardsCollection({
   const [savedInto, setSavedInto] = useMMKVString(scanIntoKey, storage)
   const scanEntryIdByScanId = useRef(new Map<number, string>())
   const [editingEntry, setEditingEntry] = useState<StoredCollectionEntry>()
+  // why: a To buy row names the card; tapping it opens the same dialog Catalog uses, so the player can see what they queued.
+  const [buyFocus, setBuyFocus] = useState<ToBuyEntry>()
+  const buyFocusSheet = useSheetPresence(buyFocus)
+  const shownBuyFocus = buyFocusSheet.shown
+  const buyFocusDetails = useCardDetails(
+    shownBuyFocus
+      ? {
+          detailKey: cardDetailsKey(shownBuyFocus, game),
+          name: shownBuyFocus.name,
+          game,
+          printingId: shownBuyFocus.printingId,
+          catalogCardId: shownBuyFocus.cardId ?? shownBuyFocus.printingId,
+        }
+      : undefined,
+  )
+  const buyFocusPrinting = shownBuyFocus
+    ? resolveCardPrinting(game, {
+        name: shownBuyFocus.name,
+        printingId: shownBuyFocus.printingId,
+      }).printing
+    : undefined
 
   // why: the list stays mounted under the scanner; following each scan's revision re-listed and re-valued the whole collection behind it.
   const [listRevision, setListRevision] = useState(liveRevision)
@@ -512,6 +537,7 @@ export function CardsCollection({
             entry={entry}
             onToggle={() => setToBuyDone(game, entry.id, !entry.done)}
             onChangeQuantity={(delta) => changeToBuyQuantity(game, entry.id, delta)}
+            onShow={() => setBuyFocus(entry)}
           />
         ),
       )}
@@ -529,6 +555,7 @@ export function CardsCollection({
             entry={entry}
             onToggle={() => setToBuyDone(game, entry.id, !entry.done)}
             onChangeQuantity={(delta) => changeToBuyQuantity(game, entry.id, delta)}
+            onShow={() => setBuyFocus(entry)}
           />
         ) : null,
       )}
@@ -982,6 +1009,48 @@ export function CardsCollection({
       ) : null}
 
       <TradeCalculatorModal visible={tradeOpen} game={game} onClose={() => setTradeOpen(false)} />
+      {shownBuyFocus ? (
+        <CardFocusDialog
+          key={shownBuyFocus.id}
+          card={{
+            game,
+            cardId: shownBuyFocus.cardId ?? buyFocusPrinting?.cardId ?? shownBuyFocus.printingId,
+            name: shownBuyFocus.name,
+            imageUrl: buyFocusPrinting?.imageUrl,
+            smallImageUrl: buyFocusPrinting?.smallImageUrl,
+            quantity: 0,
+            boardLabel: translate("decks:collection.toBuy"),
+          }}
+          details={buyFocusDetails.details}
+          detailsError={buyFocusDetails.detailsError}
+          detailsRetryAfterMs={buyFocusDetails.detailsRetryAfterMs}
+          onRetryDetails={buyFocusDetails.retryDetails}
+          visible={buyFocusSheet.visible}
+          onClose={() => setBuyFocus(undefined)}
+          onDismissed={buyFocusSheet.onDismissed}
+          showQuantity={false}
+          format={format}
+          pricing="dim"
+          onBuy={(printing: BuyPrinting) =>
+            addToToBuy(game, {
+              name: shownBuyFocus.name,
+              printingId: printing.printingId,
+              cardId: printing.cardId,
+              setCode: printing.setCode,
+              collectorNumber: printing.collectorNumber,
+              quantity: 1,
+              priceCents:
+                printing.priceCents && printing.priceCents > 0 ? printing.priceCents : undefined,
+            })
+          }
+          toBuyCount={(printing: BuyPrinting) =>
+            toBuyQuantity(toBuyList, {
+              name: shownBuyFocus.name,
+              printingId: printing.printingId,
+            })
+          }
+        />
+      ) : null}
     </View>
   )
 }
@@ -990,10 +1059,12 @@ function ToBuyRow({
   entry,
   onToggle,
   onChangeQuantity,
+  onShow,
 }: {
   entry: ToBuyEntry
   onToggle: () => void
   onChangeQuantity: (delta: number) => void
+  onShow: () => void
 }) {
   const { themed, theme } = useAppTheme()
   const detail = joinParts([
@@ -1012,7 +1083,12 @@ function ToBuyRow({
       >
         {entry.done ? <Icon icon="check" size={14} color={theme.colors.background} /> : null}
       </Pressable>
-      <View style={$flex1}>
+      <Pressable
+        style={$flex1}
+        accessibilityRole="button"
+        accessibilityLabel={translate("decks:cardSearch.showCard", { card: entry.name })}
+        onPress={onShow}
+      >
         <Text
           size="sm"
           weight="medium"
@@ -1021,7 +1097,7 @@ function ToBuyRow({
           text={entry.name}
         />
         {detail ? <Text size="xs" tone="dim" numberOfLines={1} text={detail} /> : null}
-      </View>
+      </Pressable>
       <PressableIcon
         testID={`collection-to-buy-minus-${entry.id}`}
         icon="minus"
