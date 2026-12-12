@@ -25,6 +25,7 @@ import {
   isCommanderSlot,
   MAX_COMMANDER_DAMAGE,
   MAX_SNAPSHOT_LIFE,
+  PARTNER_COMMANDER,
   type CommanderSlot,
 } from "../gameRules"
 import { mutationHandler } from "./handlers"
@@ -399,6 +400,11 @@ export const publishLocalGame = mutationHandler({
     const allowPartners =
       commanderLethalDamage(gameSystem, format ?? ruleset) !== undefined &&
       !isTeamVariant(args.variant)
+    const partnerSeats = new Set(
+      (args.commanderTotals ?? [])
+        .filter(({ commander }) => commander === PARTNER_COMMANDER)
+        .map(({ fromSeat }) => fromSeat),
+    )
     for (const player of resolvePlayerAppearances(
       args.players,
       connectedMarkShapes(args.players.length),
@@ -419,7 +425,9 @@ export const publishLocalGame = mutationHandler({
         resumable: true,
         joinedAt: now,
         ...(isHost && args.editsAnySeat ? { editsAnySeat: true } : {}),
-        ...(allowPartners && player.partners ? { partners: true } : {}),
+        ...(allowPartners && (player.partners || partnerSeats.has(player.seat))
+          ? { partners: true }
+          : {}),
       })
       mapping.push({ localId: player.localId, playerId, seat: player.seat })
       playerIdsBySeat.set(player.seat, playerId)

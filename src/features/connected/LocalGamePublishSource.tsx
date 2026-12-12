@@ -4,6 +4,7 @@ import { useMutation } from "convex/react"
 import { useAuthAccess } from "@/features/auth/AuthContext"
 import { createLobbyIdentifiers } from "@/features/connected/identifiers"
 import { buildLocalGameSnapshot } from "@/features/connected/localGameSnapshot"
+import { useSeatCommanders } from "@/features/decks/seatCommander"
 import { LocalGameRepository } from "@/features/game/localPersistence"
 import type { LocalGame, PlayerId } from "@/features/game/types"
 import { translate } from "@/i18n/translate"
@@ -11,6 +12,8 @@ import type { LocalConnectFeed } from "@/screens/NewGameScreen"
 import { convexErrorMessage } from "@/utils/convexError"
 
 import { api } from "../../../convex/_generated/api"
+import { commanderLethalDamage } from "../../../convex/lib/gameRules"
+import { isTeamVariant } from "../../../convex/lib/teamVariants"
 
 export interface PublishedGame {
   publicId: string
@@ -36,6 +39,24 @@ function ConfiguredPublishSource({ game, onPublished, children }: LocalGamePubli
   const operationId = `publish_${game.id}`
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
+  const account = game.account
+  const accountDeck = useMemo(() => {
+    if (
+      !account ||
+      commanderLethalDamage(game.system, game.format) === undefined ||
+      isTeamVariant(game.variant)
+    )
+      return undefined
+    if (account.deckVersionId) return { ownerId: account.ownerId, versionId: account.deckVersionId }
+    return account.deckKey && account.deckFingerprint
+      ? { deckKey: account.deckKey, fingerprint: account.deckFingerprint }
+      : undefined
+  }, [account, game.format, game.system, game.variant])
+  const accountDeckPartners = useSeatCommanders(accountDeck).length === 2
+  const partnerPlayerIds = useMemo(
+    () => (accountDeckPartners && account?.mePlayerId ? new Set([account.mePlayerId]) : undefined),
+    [account?.mePlayerId, accountDeckPartners],
+  )
 
   const publish = useCallback(
     async (hostPlayerId: PlayerId) => {
@@ -51,6 +72,7 @@ function ConfiguredPublishSource({ game, onPublished, children }: LocalGamePubli
             hostPlayerId,
             operationId,
             deviceId,
+            partnerPlayerIds,
             ...identifiers.current,
           }),
         )
@@ -67,7 +89,7 @@ function ConfiguredPublishSource({ game, onPublished, children }: LocalGamePubli
         setBusy(false)
       }
     },
-    [deviceId, game, onPublished, operationId, publishLocalGame],
+    [deviceId, game, onPublished, operationId, partnerPlayerIds, publishLocalGame],
   )
 
   const feed = useMemo<LocalConnectFeed>(

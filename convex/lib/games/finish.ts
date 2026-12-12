@@ -172,11 +172,9 @@ async function startRematch(
       : ((deckVersionId
           ? await deckStartingValue(ctx, deckVersionId, ...gameDeckRules(game))
           : undefined) ?? (keepSeatStartingLife ? player.startingLife : undefined))
-    const deckPartners =
-      !isTeamVariant(game.variant) &&
-      (deckVersionId
-        ? await deckHasPartners(ctx, deckVersionId, ...gameDeckRules(game))
-        : keepShared && player.deckPartners)
+    const deckPartners = deckVersionId
+      ? await deckHasPartners(ctx, deckVersionId, ...gameDeckRules(game))
+      : keepShared && player.deckPartners
     const seatId = await ctx.db.insert("gamePlayers", {
       gameId,
       seat: player.seat,

@@ -7,7 +7,14 @@ import { LocalGamePublishSource } from "./LocalGamePublishSource"
 
 const mockPublish = jest.fn()
 jest.mock("@/features/auth/AuthContext", () => ({ useAuthAccess: () => ({ configured: true }) }))
-jest.mock("convex/react", () => ({ useMutation: () => mockPublish }))
+jest.mock("convex/react", () => ({
+  useMutation: () => mockPublish,
+  useConvex: () => undefined,
+}))
+const mockSeatCommanders = jest.fn<{ name?: string; power?: number }[], [unknown]>(() => [])
+jest.mock("@/features/decks/seatCommander", () => ({
+  useSeatCommanders: (deck: unknown) => mockSeatCommanders(deck),
+}))
 const mockCreateLobbyIdentifiers = jest.fn()
 jest.mock("./identifiers", () => ({
   createLobbyIdentifiers: (...args: unknown[]) => mockCreateLobbyIdentifiers(...args),
@@ -56,6 +63,7 @@ function renderSource(onPublished: jest.Mock, game = publishableGame()) {
 describe("LocalGamePublishSource", () => {
   beforeEach(() => {
     jest.clearAllMocks()
+    mockSeatCommanders.mockReturnValue([])
     mockCreateLobbyIdentifiers.mockResolvedValue(identifiers)
     mockPublish.mockResolvedValue({ publicId: identifiers.publicId, manualCode: "ABC234" })
   })
@@ -99,5 +107,41 @@ describe("LocalGamePublishSource", () => {
     expect(mockCreateLobbyIdentifiers).toHaveBeenCalledTimes(1)
     expect(mockPublish).toHaveBeenCalledTimes(2)
     expect(onPublished).toHaveBeenCalledTimes(1)
+  })
+
+  it("carries partners onto the account seat when its local commander deck has two attacking commanders", async () => {
+    mockSeatCommanders.mockReturnValue([{ name: "Tymna" }, { name: "Kraum" }])
+    const base = createLocalGame({
+      players: [
+        { name: "Ada", color: "#FF0000" },
+        { name: "Grace", color: "#00FF00" },
+      ],
+      startingLife: 40,
+      system: "mtg",
+      format: "commander",
+    })
+    const game = {
+      ...base,
+      account: {
+        ownerId: "user-1",
+        mePlayerId: base.players[0].id,
+        deckKey: "deck-1",
+        deckFingerprint: "fp-1",
+      },
+    }
+    const onPublished = jest.fn()
+    const source = renderSource(onPublished, game)
+
+    await act(async () => {
+      source.publish()
+    })
+    expect(mockPublish).toHaveBeenCalledWith(
+      expect.objectContaining({
+        players: [
+          expect.objectContaining({ localId: base.players[0].id, partners: true }),
+          expect.not.objectContaining({ partners: true }),
+        ],
+      }),
+    )
   })
 })

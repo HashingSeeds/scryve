@@ -336,6 +336,18 @@ export async function applyActiveGameSetup(
           : deckPlayable && player.deckVersionId
             ? await deckStartingValue(ctx, player.deckVersionId, ...gameDeckRules(nextGameSnapshot))
             : undefined
+      const deckPartners =
+        !decks || (!deckPlayable && !keepSharedDeck)
+          ? undefined
+          : keepSharedDeck
+            ? player.deckPartners
+            : player.deckVersionId
+              ? (await deckHasPartners(
+                  ctx,
+                  player.deckVersionId,
+                  ...gameDeckRules(nextGameSnapshot),
+                )) || undefined
+              : undefined
       const isArchenemy = started?.archenemyId === player._id
       const nextLife = isArchenemy ? ARCHENEMY_LIFE : (deckLife ?? setup.startingLife)
       const nextSeatStarting = isArchenemy ? ARCHENEMY_LIFE : deckLife
@@ -346,7 +358,7 @@ export async function applyActiveGameSetup(
           ? keepDeckLabel
             ? { ...NO_SEAT_DECK, deckLabel: player.deckLabel }
             : NO_SEAT_DECK
-          : {}),
+          : { deckPartners }),
         ...(systemOrFormatChanged || isTeamVariant(setup.variant) ? { partners: undefined } : {}),
         startingLife: nextSeatStarting,
         currentLife: nextLife,
@@ -587,7 +599,7 @@ export const startGame = mutationHandler({
             ? await deckStartingValue(ctx, player.deckVersionId, ...gameDeckRules(game))
             : undefined
       const deckPartners =
-        !decks || isTeamVariant(game.variant) || invalidSinceSelection
+        !decks || invalidSinceSelection
           ? false
           : sharedSeatKey(player)
             ? Boolean(player.deckPartners)

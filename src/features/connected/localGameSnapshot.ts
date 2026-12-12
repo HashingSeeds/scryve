@@ -12,7 +12,7 @@ import type { LocalGame, LocalGameSummary, PlayerId } from "@/features/game/type
 import type { api } from "../../../convex/_generated/api"
 import type { Id } from "../../../convex/_generated/dataModel"
 import type { GameRecap } from "../../../convex/lib/gameRecap"
-import { MAX_SNAPSHOT_LIFE } from "../../../convex/lib/gameRules"
+import { MAX_SNAPSHOT_LIFE, PARTNER_COMMANDER } from "../../../convex/lib/gameRules"
 import { isSystemId } from "../../../convex/lib/systems"
 import { isValidTableSnapshot, type TableState } from "../../../convex/lib/table"
 import { isTeamVariant } from "../../../convex/lib/teamVariants"
@@ -113,6 +113,7 @@ export interface LocalGameSnapshotInput {
   inviteToken: string
   manualCodeCandidates: string[]
   deviceId?: string
+  partnerPlayerIds?: ReadonlySet<PlayerId>
 }
 
 /** Commander totals are only accepted for Commander games, matching the server. */
@@ -147,6 +148,7 @@ export function buildLocalGameSnapshot({
   inviteToken,
   manualCodeCandidates,
   deviceId,
+  partnerPlayerIds,
 }: LocalGameSnapshotInput): LocalGameSnapshot {
   const ordered = [...game.players].sort((left, right) => left.seat - right.seat)
   if (!ordered.some((player) => player.id === hostPlayerId))
@@ -155,6 +157,11 @@ export function buildLocalGameSnapshot({
     ordered.map((player, index) => [player.id, index + 1]),
   )
   const commanderTotals = commanderTotalsFor(game, seatsByPlayerId)
+  const partnerSeats = new Set(
+    (commanderTotals ?? [])
+      .filter(({ commander }) => commander === PARTNER_COMMANDER)
+      .map(({ fromSeat }) => fromSeat),
+  )
   const table = tableFor(game)
   const match = game.match
   return {
@@ -176,7 +183,9 @@ export function buildLocalGameSnapshot({
       color: player.color,
       shape: player.shape || undefined,
       currentLife: player.life,
-      ...(player.partners ? { partners: true } : {}),
+      ...(player.partners || partnerPlayerIds?.has(player.id) || partnerSeats.has(index + 1)
+        ? { partners: true }
+        : {}),
     })),
     commanderTotals,
     table,

@@ -434,4 +434,35 @@ describe("publishing a started local game", () => {
     const projection = await host.query(api.games.lobbyProjection, { publicId: created.publicId })
     expect(projection.players.map(({ partners }) => !!partners)).toEqual([true, false])
   })
+
+  it("marks a published commander seat as partners when partner damage was already dealt or its deck has partners", async () => {
+    const base = createLocalGame({
+      players: [
+        { name: "Ada", color: "#FF0000" },
+        { name: "Grace", color: "#00FF00" },
+      ],
+      startingLife: 40,
+      system: "mtg",
+      format: "commander",
+    })
+    const [ada, grace] = base.players
+    const game: LocalGame = {
+      ...base,
+      commanderDamage: { [commanderDamageKey(grace.id, ada.id, PARTNER_COMMANDER)]: 4 },
+    }
+    const t = makeConvexTest()
+    const host = await signedIn(t, "host-subject-2", "Host")
+
+    const created = await host.mutation(
+      api.games.publishLocalGame,
+      buildLocalGameSnapshot({
+        game,
+        hostPlayerId: ada.id,
+        partnerPlayerIds: new Set([ada.id]),
+        ...identifiers,
+      }),
+    )
+    const projection = await host.query(api.games.lobbyProjection, { publicId: created.publicId })
+    expect(projection.players.map(({ partners }) => !!partners)).toEqual([true, true])
+  })
 })

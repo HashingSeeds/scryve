@@ -4137,4 +4137,158 @@ describe("finished game recap", () => {
       false,
     ])
   })
+
+  it("hides deckPartners in Two-Headed Giant and restores it for owned and shared decks when leaving 2HG", async () => {
+    const t = makeConvexTest()
+    const host = await signedIn(t, "host-subject", "Host")
+    const created = await host.mutation(api.games.createLobby, {
+      publicId: "deck-partners-2hg-0001",
+      playerCount: 4,
+      startingLife: 60,
+      ruleset: "commander",
+      system: "mtg",
+      format: "commander",
+      variant: "twoHeadedGiant",
+      inviteToken: token,
+      manualCodeCandidates: ["DPH234"],
+      hostDisplayName: "Host",
+      hostColor: "#7C3AED",
+      deviceId: "device-host-2hg",
+    })
+    const joiner = await signedIn(t, "partner-2hg-joiner", "Joiner")
+    await joiner.mutation(api.games.claimSeat, {
+      token,
+      displayName: "Joiner",
+      color: "#2563EB",
+      variants: ["twoHeadedGiant"],
+    })
+    for (const [index, color] of ["#16A34A", "#DC2626"].entries()) {
+      const player = await signedIn(t, `partner-2hg-extra-${index}`, `Extra ${index}`)
+      await player.mutation(api.games.claimSeat, {
+        token,
+        displayName: `Extra ${index}`,
+        color,
+        variants: ["twoHeadedGiant"],
+      })
+    }
+    const { partnerVersionId, sharedPartner } = await t.run(async (ctx) => {
+      const hostUser = (await ctx.db
+        .query("users")
+        .withIndex("by_clerk_user", (q) => q.eq("clerkUserId", "host-subject"))
+        .unique())!
+      await ctx.db.insert("cardReferences", {
+        scryfallId: "tymna-2hg",
+        oracleId: "tymna-2hg-oracle",
+        name: "Tymna the Weaver",
+        typeLine: "Legendary Creature — Human Cleric",
+        updatedAt: 1,
+      })
+      await ctx.db.insert("cardReferences", {
+        scryfallId: "kraum-2hg",
+        oracleId: "kraum-2hg-oracle",
+        name: "Kraum, Ludevic's Opus",
+        typeLine: "Legendary Creature — Zombie Horror",
+        updatedAt: 1,
+      })
+      const deckId = await ctx.db.insert("decks", {
+        ownerUserId: hostUser._id,
+        deckKey: "partner-2hg-deck",
+        name: "Tymna Kraum",
+        game: "mtg",
+        format: "commander",
+        createdAt: 1,
+        updatedAt: 1,
+      })
+      const versionId = await ctx.db.insert("deckVersions", {
+        deckId,
+        versionNumber: 1,
+        fingerprint: `v1:${"b".repeat(64)}`,
+        createdAt: 1,
+      })
+      for (const card of [
+        { name: "Tymna the Weaver", scryfallId: "tymna-2hg" },
+        { name: "Kraum, Ludevic's Opus", scryfallId: "kraum-2hg" },
+      ]) {
+        await ctx.db.insert("deckCards", {
+          deckVersionId: versionId,
+          section: "commander",
+          board: "commander",
+          name: card.name,
+          scryfallId: card.scryfallId,
+          quantity: 1,
+        })
+      }
+      const shareToken = "q".repeat(43)
+      await ctx.db.insert("deckShares", {
+        deckId,
+        token: shareToken,
+        createdAt: 1,
+      })
+      return { partnerVersionId: versionId, sharedPartner: shareToken }
+    })
+    const share = await joiner.query(api.decks.shared, { token: sharedPartner })
+    await host.mutation(api.decks.selectForSeat, {
+      publicId: created.publicId,
+      seat: 1,
+      deckVersionId: partnerVersionId,
+    })
+    await joiner.mutation(api.decks.selectForSeat, {
+      publicId: created.publicId,
+      seat: 2,
+      shareToken: sharedPartner,
+      deckFingerprint: share!.fingerprint,
+    })
+    await host.mutation(api.games.startGame, { publicId: created.publicId })
+
+    const in2hg = await host.query(api.games.lobbyProjection, { publicId: created.publicId })
+    expect(in2hg.players.map(({ deckPartners }) => !!deckPartners)).toEqual([
+      false,
+      false,
+      false,
+      false,
+    ])
+
+    await host.mutation(api.games.updateGameSetup, {
+      publicId: created.publicId,
+      setup: { variant: null, startingLife: 40 },
+    })
+    const inFfa = await host.query(api.games.lobbyProjection, { publicId: created.publicId })
+    expect(inFfa.players.map(({ deckPartners }) => !!deckPartners)).toEqual([
+      true,
+      true,
+      false,
+      false,
+    ])
+
+    await host.mutation(api.games.updateGameSetup, {
+      publicId: created.publicId,
+      setup: { variant: "twoHeadedGiant", startingLife: 60 },
+    })
+    const backIn2hg = await host.query(api.games.lobbyProjection, { publicId: created.publicId })
+    expect(backIn2hg.players.map(({ deckPartners }) => !!deckPartners)).toEqual([
+      false,
+      false,
+      false,
+      false,
+    ])
+
+    const rematch = await host.mutation(api.games.abandonGame, {
+      publicId: created.publicId,
+      rematch: {
+        publicId: "deck-partners-2hg-rematch",
+        inviteToken: "r".repeat(43),
+        manualCodeCandidates: ["DPR234"],
+        setup: { variant: null, startingLife: 40 },
+      },
+    })
+    const rematchView = await host.query(api.games.lobbyProjection, {
+      publicId: rematch.rematchPublicId!,
+    })
+    expect(rematchView.players.map(({ deckPartners }) => !!deckPartners)).toEqual([
+      true,
+      true,
+      false,
+      false,
+    ])
+  })
 })
