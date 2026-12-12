@@ -332,4 +332,19 @@ describe("local catalog SQLite database", () => {
     expect(names("magb")).toEqual(["mage slayer", "magnus the red"])
     expect(names("zzzzqqq")).toEqual([])
   })
+
+  it("finds a low-rank mistyped card even when 600 popular cards share a 2-letter substring", async () => {
+    const filler = Array.from({ length: 600 }, (_, index) =>
+      localRow(`arcane-${index}`, `arcane ward ${index}`, index),
+    )
+    await catalogDb.replaceLocalCardsAsync(
+      "mtg",
+      [...filler, localRow("goyf", "tarmogoyf", 8000)],
+      "v1",
+    )
+
+    expect(catalogDb.searchLocalCards("mtg", "tarmagoyf", 5).map((card) => card.name)).toEqual([
+      "tarmogoyf",
+    ])
+  })
 })

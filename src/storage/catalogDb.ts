@@ -206,7 +206,6 @@ function hydratePrice(row: RawPriceRow): CatalogPrice {
 const LOCAL_CARD_PREFIX_END = "\uffff"
 const TYPO_FALLBACK_MIN_LENGTH = 4
 const TYPO_CANDIDATE_LIMIT = 500
-const TYPO_ANCHOR_MIN_LENGTH = 3
 
 interface LocalCardSearchRow {
   card_id: string
@@ -322,14 +321,24 @@ function compareSearchRank(
 }
 
 function typoAnchors(word: string) {
-  if (word.length < TYPO_ANCHOR_MIN_LENGTH) return undefined
+  if (word.length < 2) return undefined
+  if (word.length < TYPO_FALLBACK_MIN_LENGTH) return { anchors: [word], substring: undefined }
+  // why: a 2-char substring matches 10k+ Magic cards and overflows the 500-row candidate cap before unranked staples appear; disjoint 3-char / word-start anchors keep candidates tiny for every 1-edit typo.
+  if (word.length >= 7) return { anchors: [word.slice(0, 3)], substring: word.slice(-3) }
   const prefix = word.slice(0, 2)
+  const anchors = [prefix]
+  if (word.length >= 5) {
+    if (word.length === 5) {
+      const skipSecond = `${word[0]}${word[2]}`
+      if (skipSecond !== prefix) anchors.push(skipSecond)
+    }
+    return { anchors, substring: word.slice(-3) }
+  }
   const swapped = `${prefix[1]}${prefix[0]}`
   const rest = word.slice(1, 3)
-  const anchors = [prefix]
   if (swapped !== prefix) anchors.push(swapped)
-  if (rest.length === 2 && rest !== prefix && rest !== swapped) anchors.push(rest)
-  return { anchors, substring: rest.length === 2 ? rest : undefined }
+  if (rest !== prefix && rest !== swapped) anchors.push(rest)
+  return { anchors, substring: undefined }
 }
 
 function typoCandidateClause(words: readonly string[]) {
