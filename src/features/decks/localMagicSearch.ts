@@ -64,6 +64,17 @@ export type MagicSearch = {
   colors: readonly string[]
   colorMatch: ColorMatch
   filters: CardFilterState
+  /** why: `s:`/`e:` set terms answered from the printing catalog arrive as a name allowlist, so the dataset narrows candidates and the catalog decides set membership. */
+  names?: Pick<ReadonlySet<string>, "has" | "size">
+}
+
+export function splitSetTerm(text: string) {
+  const match = /(?:^|\s)[se]:([a-z0-9]+)(?=\s|$)/i.exec(text)
+  if (!match) return { text }
+  const rest = text.replace(match[0], "").trim()
+  // why: Scryfall applies all terms to one printing. Two sets sharing a name cannot satisfy both.
+  if (SCRYFALL_SYNTAX.test(rest)) return { text }
+  return { text: rest, setCode: match[1].toLowerCase() }
 }
 
 function isCard(value: unknown) {
@@ -127,6 +138,7 @@ export function parseMagicCards(text: string): MagicCards {
 }
 
 function matchesSearch(card: MagicDatasetCard, search: MagicSearch) {
+  if (search.names && !search.names.has(card.name)) return false
   const choosesColor = search.commander && card.commanderEligibility === "color-choice"
   return (
     (!search.commander ||
@@ -318,9 +330,10 @@ export function localMagicSearch(
   const filtered =
     search.commander ||
     search.colors.length > 0 ||
+    (search.names?.size ?? 0) > 0 ||
     pickedCount(MAGIC_CARD_FILTERS, search.filters) > 0
   const key = matchKey(search.text)
-  const words = key.length >= 2 || !filtered ? key.split(" ").filter(Boolean) : []
+  const words = key.length >= 2 || search.names || !filtered ? key.split(" ").filter(Boolean) : []
   if (!words.length && !filtered) return { named: [], found: [], text: [] }
 
   const named = (

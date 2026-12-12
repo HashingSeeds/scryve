@@ -3,6 +3,7 @@ import type { CatalogPrice, CatalogPrinting } from "@/storage/catalogDbTypes"
 
 import {
   bestRetailPriceCents,
+  catalogSetIndex,
   CHECKOUT_PRICES_MAX_AGE_MS,
   estimateListPrices,
   listCardPrintings,
@@ -145,6 +146,25 @@ describe("printing resolution", () => {
       ],
       "v1",
     )
+  })
+
+  it("uses the first collector number in the requested set", () => {
+    catalogDb.replacePrintings(
+      "mtg",
+      [
+        printing("p-cmm-1", "ora-a", "Alpha Card", { setCode: "cmm", collectorNumber: "50" }),
+        printing("p-cmm-2", "ora-b", "Beta Card", { setCode: "cmm", collectorNumber: "350" }),
+        printing("p-cmm-2b", "ora-b", "Beta Card", { setCode: "cmm", collectorNumber: "351" }),
+        printing("p-neo-1", "ora-a", "Alpha Card", { setCode: "neo", collectorNumber: "9" }),
+        printing("p-neo-2", "ora-c", "Gamma Card", { setCode: "neo", collectorNumber: "1" }),
+      ],
+      "v1",
+    )
+    const index = catalogSetIndex("mtg", "cmm")
+    expect(index?.get("Alpha Card")?.printingId).toBe("p-cmm-1")
+    expect(index?.get("Beta Card")?.printingId).toBe("p-cmm-2")
+    expect(index?.has("Gamma Card")).toBe(false)
+    expect(catalogSetIndex("mtg", "nope")).toBeUndefined()
   })
 
   it("prefers the stated printing, then the name, and keeps a missing stated id", () => {

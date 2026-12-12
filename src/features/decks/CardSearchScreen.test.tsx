@@ -3,6 +3,7 @@ import { act, fireEvent, render, waitFor } from "@testing-library/react-native"
 import { ConvexError } from "convex/values"
 import type { ReactTestInstance } from "react-test-renderer"
 
+import { resolveCardPrinting } from "@/features/collection/cardPricing"
 import { addCollectionCard } from "@/features/collection/collectionStore"
 import { catalogDb } from "@/storage/catalogDb"
 import { localCardDb } from "@/storage/localDb"
@@ -1737,6 +1738,275 @@ describe("per-card prices and owned badges in card search", () => {
   afterEach(() => {
     localCardDb.clearAll()
     catalogDb.clearAll()
+  })
+
+  it("answers a set-filtered search from the printing catalog without a network round trip", async () => {
+    mockMagicCards = parseMagicCards(
+      JSON.stringify({
+        version: "1",
+        cards: [
+          {
+            name: "Sol Ring",
+            scryfallId: "sol-other-set",
+            oracleId: "ora-sol",
+            typeLine: "Artifact",
+            commanderEligibility: "ineligible",
+          },
+        ],
+      }),
+    )
+    const onAdd = jest.fn()
+    const view = render(
+      <ThemeProvider initialContext="dark">
+        <CardSearchScreen
+          game="mtg"
+          format="commander"
+          onAdd={onAdd}
+          onClose={jest.fn()}
+          collection={{
+            summary: null,
+            actions: null,
+            entries: [],
+            renderEntry: () => <></>,
+            // why: the real collection resolves the row's printing by the result's scryfall id, so this proves the set answer claims the searched set.
+            catalogDetail: (card) => {
+              const printing = resolveCardPrinting("mtg", {
+                name: card.name,
+                scryfallId: "scryfallId" in card ? card.scryfallId : undefined,
+              }).printing
+              return printing
+                ? `${printing.setCode.toUpperCase()} • #${printing.collectorNumber}`
+                : undefined
+            },
+            catalogAction: () => null,
+          }}
+        />
+      </ThemeProvider>,
+    )
+    const setReads = jest.spyOn(catalogDb, "findPrintingsBySet")
+    fireEvent.changeText(view.getByTestId("card-search-input"), "s:cmm so")
+    fireEvent.changeText(view.getByTestId("card-search-input"), "s:cmm sol")
+    expect(setReads).toHaveBeenCalledTimes(1)
+    setReads.mockRestore()
+    await act(async () => {})
+    expect(view.getByText("Sol Ring")).toBeTruthy()
+    expect(view.getByText("CMM • #410")).toBeTruthy()
+    expect(mockAction).not.toHaveBeenCalled()
+    expect(view.queryByText(/Card data on this device/)).toBeNull()
+    await act(async () => {
+      fireEvent.press(view.getByLabelText("Add Sol Ring to deck"))
+    })
+    expect(onAdd).toHaveBeenCalledWith(
+      expect.objectContaining({ scryfallId: "sol-cmm", oracleId: "ora-sol" }),
+    )
+  })
+
+  it("does not call an offline set answer's terms unanswerable", async () => {
+    mockConnection.isWebSocketConnected = false
+    mockMagicCards = parseMagicCards(
+      JSON.stringify({
+        version: "1",
+        cards: [
+          {
+            name: "Sol Ring",
+            scryfallId: "sol-other-set",
+            oracleId: "ora-sol",
+            typeLine: "Artifact",
+            commanderEligibility: "ineligible",
+          },
+        ],
+      }),
+    )
+    const view = render(
+      <ThemeProvider initialContext="dark">
+        <CardSearch game="mtg" format="commander" onClose={jest.fn()} />
+      </ThemeProvider>,
+    )
+    fireEvent.changeText(view.getByTestId("card-search-input"), "s:cmm sol")
+    await act(async () => {})
+    expect(view.getByText("Sol Ring")).toBeTruthy()
+    expect(view.getByText("You’re offline. Searching the card list on this device.")).toBeTruthy()
+    expect(
+      view.queryByText("You’re offline. Some of these search terms need a connection."),
+    ).toBeNull()
+    mockConnection.isWebSocketConnected = true
+  })
+
+  it("warns when a locally answered set search rides on an old catalog", async () => {
+    mockMagicCards = parseMagicCards(
+      JSON.stringify({
+        version: "1",
+        cards: [
+          {
+            name: "Sol Ring",
+            scryfallId: "sol-other-set",
+            oracleId: "ora-sol",
+            typeLine: "Artifact",
+            commanderEligibility: "ineligible",
+          },
+        ],
+      }),
+    )
+    catalogDb.setMeta("printings:mtg:version", new Date(Date.now() - 3 * 86_400_000).toISOString())
+    const view = render(
+      <ThemeProvider initialContext="dark">
+        <CardSearchScreen game="mtg" format="commander" onAdd={jest.fn()} onClose={jest.fn()} />
+      </ThemeProvider>,
+    )
+    fireEvent.changeText(view.getByTestId("card-search-input"), "s:cmm sol")
+    await act(async () => {})
+    expect(
+      view.getByText("Card data on this device is 3 days old, so newer printings may be missing."),
+    ).toBeTruthy()
+  })
+
+  it("keeps an unknown set on the network", async () => {
+    jest.useFakeTimers()
+    mockMagicCards = parseMagicCards(
+      JSON.stringify({
+        version: "1",
+        cards: [
+          {
+            name: "Sol Ring",
+            scryfallId: "sol-other-set",
+            oracleId: "ora-sol",
+            typeLine: "Artifact",
+            commanderEligibility: "ineligible",
+          },
+        ],
+      }),
+    )
+    const view = render(
+      <ThemeProvider initialContext="dark">
+        <CardSearchScreen game="mtg" format="commander" onAdd={jest.fn()} onClose={jest.fn()} />
+      </ThemeProvider>,
+    )
+    fireEvent.changeText(view.getByTestId("card-search-input"), "s:trk sol")
+    await act(async () => {
+      jest.advanceTimersByTime(400)
+    })
+    expect(mockAction).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ query: "s:trk sol" }),
+    )
+    jest.useRealTimers()
+  })
+
+  it("drops stale faceDetails when claiming a different printing of a double-faced card", async () => {
+    catalogDb.replacePrintings(
+      "mtg",
+      [
+        {
+          game: "mtg",
+          printingId: "delver-isd",
+          cardId: "ora-delver",
+          name: "Delver of Secrets // Insectile Aberration",
+          nameNormalized: "delver of secrets // insectile aberration",
+          setCode: "isd",
+          setName: "Innistrad",
+          collectorNumber: "51",
+          finishes: ["nonfoil"],
+          imageUrl: "https://img.example/delver-isd.jpg",
+          smallImageUrl: "https://img.example/delver-isd-sm.jpg",
+        },
+      ],
+      "v1",
+    )
+    mockMagicCards = parseMagicCards(
+      JSON.stringify({
+        version: "1",
+        cards: [
+          {
+            name: "Delver of Secrets // Insectile Aberration",
+            scryfallId: "delver-inr",
+            oracleId: "ora-delver",
+            typeLine: "Creature — Human Wizard // Creature — Human Insect",
+            commanderEligibility: "ineligible",
+            faceDetails: JSON.stringify([
+              { name: "Delver of Secrets", imageUrl: "https://img.example/delver-inr-front.jpg" },
+              { name: "Insectile Aberration", imageUrl: "https://img.example/delver-inr-back.jpg" },
+            ]),
+          },
+        ],
+      }),
+    )
+    const onAdd = jest.fn()
+    const view = render(
+      <ThemeProvider initialContext="dark">
+        <CardSearchScreen game="mtg" format="commander" onAdd={onAdd} onClose={jest.fn()} />
+      </ThemeProvider>,
+    )
+    fireEvent.changeText(view.getByTestId("card-search-input"), "s:isd delver")
+    await act(async () => {})
+    await act(async () => {
+      fireEvent.press(view.getByLabelText("Add Delver of Secrets // Insectile Aberration to deck"))
+    })
+    expect(onAdd).toHaveBeenCalledWith(
+      expect.objectContaining({
+        scryfallId: "delver-isd",
+        imageUrl: "https://img.example/delver-isd.jpg",
+      }),
+    )
+    expect(loadCardDetails()["delver-isd"]).toBeDefined()
+    expect(loadCardDetails()["delver-isd"]?.faceDetails).toBeUndefined()
+  })
+
+  it("falls back to Scryfall online when a set has cards missing from the weekly card file", async () => {
+    jest.useFakeTimers()
+    catalogDb.replacePrintings(
+      "mtg",
+      [
+        {
+          game: "mtg",
+          printingId: "sol-new",
+          cardId: "ora-sol",
+          name: "Sol Ring",
+          nameNormalized: "sol ring",
+          setCode: "new",
+          collectorNumber: "1",
+          finishes: ["nonfoil"],
+        },
+        ...["Alpha", "Beta", "Gamma", "Delta"].map((name, index) => ({
+          game: "mtg",
+          printingId: `new-${index + 2}`,
+          cardId: `ora-new-${index + 2}`,
+          name,
+          nameNormalized: name.toLowerCase(),
+          setCode: "new",
+          collectorNumber: String(index + 2),
+          finishes: ["nonfoil"],
+        })),
+      ],
+      "v1",
+    )
+    mockMagicCards = parseMagicCards(
+      JSON.stringify({
+        version: "1",
+        cards: [
+          {
+            name: "Sol Ring",
+            scryfallId: "sol-other-set",
+            oracleId: "ora-sol",
+            typeLine: "Artifact",
+            commanderEligibility: "ineligible",
+          },
+        ],
+      }),
+    )
+    const view = render(
+      <ThemeProvider initialContext="dark">
+        <CardSearchScreen game="mtg" format="commander" onAdd={jest.fn()} onClose={jest.fn()} />
+      </ThemeProvider>,
+    )
+    fireEvent.changeText(view.getByTestId("card-search-input"), "s:new")
+    await act(async () => {
+      jest.advanceTimersByTime(400)
+    })
+    expect(mockAction).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ query: "s:new" }),
+    )
+    jest.useRealTimers()
   })
 
   it("shows formatted prices and owned badges in list, grid, and in-deck matches without extra queries on add or keystrokes", async () => {

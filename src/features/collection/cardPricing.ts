@@ -293,6 +293,14 @@ export function resolveCardPrinting(
   return resolveCardPrintings(game, [card], options)[0]
 }
 
+export function catalogSetIndex(game: string, setCode: string) {
+  const byName = new Map<string, CatalogPrinting>()
+  for (const row of catalogDb.findPrintingsBySet(game, setCode)) {
+    if (!byName.has(row.name)) byName.set(row.name, row)
+  }
+  return byName.size ? byName : undefined
+}
+
 export interface ResolvedCardIdentity {
   statedId?: string
   nameKey: string

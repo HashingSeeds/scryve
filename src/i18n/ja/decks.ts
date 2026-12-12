@@ -407,6 +407,8 @@ export default {
     scanLabel: "カメラでカードをスキャン",
     showImages: "カード画像を表示",
     showList: "リストで表示",
+    catalogStale:
+      "このデバイスのカードデータは{{count}}日前のため、新しい収録が含まれていない可能性があります。",
   },
   cardScan: {
     title: "カードをスキャン",
