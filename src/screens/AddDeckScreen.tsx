@@ -347,7 +347,7 @@ export type AddDeckProps = {
   onPreview: () => void
   onClosePreview: () => void
   access?: CloudAccess
-  initial?: { name?: string; game?: string; format?: string }
+  initial?: { name: string; deckKey: string; game?: string; format?: string }
 }
 
 const AddDeckContext = createContext<ReturnType<typeof useAddDeck> | undefined>(undefined)
@@ -384,15 +384,7 @@ function useAddDeck({
   const resolveLink = useAction(api.deckImports.resolveLink)
   const cardsByName = useAction(api.cards.byNames)
   const ensureFresh = useAction(api.deckCatalogs.ensureFresh)
-  const {
-    game,
-    format: filterFormat,
-    setGame,
-    setFormat,
-  } = useDeckFilters({
-    ...(initial?.game ? { game: initial.game } : {}),
-    ...(initial?.format ? { format: initial.format } : {}),
-  })
+  const { game, format: filterFormat, setGame, setFormat } = useDeckFilters(initial)
   const [format, setDeckFormat] = useState(() => creationFormat(game, filterFormat))
   const browsable = useCapabilityReleased("exampleDecks")(game)
   const [pickedMode, setMode] = useState<CreationMode>()
@@ -538,7 +530,7 @@ function useAddDeck({
     savingNow.current = true
     setSaving(true)
     try {
-      onCreated(await saveNewDeck(payload, destination.value))
+      onCreated(await saveNewDeck(payload, destination.value, initial?.deckKey))
     } catch (cause) {
       fail(cause, translate("decks:addDeck.saveLocalFailed"))
     } finally {

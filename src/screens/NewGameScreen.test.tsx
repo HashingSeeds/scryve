@@ -2109,7 +2109,7 @@ it("offers an add-deck entry when no decks match", () => {
   expect(onAddDeck).toHaveBeenCalledTimes(1)
 })
 
-it("starts a named-but-unpicked deck as a placeholder and keeps it unnamed in setup", async () => {
+it("pins a typed deck name without creating an empty deck", async () => {
   clearGuestDecks()
   const onStartLocal = jest.fn()
   setup({
@@ -2128,7 +2128,7 @@ it("starts a named-but-unpicked deck as a placeholder and keeps it unnamed in se
         ownerId: "device_abc",
         meSeat: 0,
         deckName: "Borrowed Rowan",
-        deckKey: expect.stringMatching(/^placeholder:/),
+        deckKey: expect.stringMatching(/^placeholder-/),
       }),
     }),
   )

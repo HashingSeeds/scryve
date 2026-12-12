@@ -475,7 +475,6 @@ export function boardSetupFrom(
   if (!valid) return undefined
   const meSeat = setup.effectiveMeSeat
   const deck = meSeat === undefined ? undefined : draft.deck
-  const deckName = meSeat === undefined ? undefined : draft.deckName
   // why: a seat keeps its own starting value only where it differs from the table's, so a hero at the table's health reads it from the board.
   const deckLife =
     deck && meSeat !== undefined && identitySection(draft.system, draft.format)?.startingValueFacet
@@ -489,7 +488,7 @@ export function boardSetupFrom(
           deckVersionId: deck.versionId,
           deckKey: deck.deckKey,
           deckFingerprint: deck.deckFingerprint,
-          deckName: deckName?.trim() ? deckName.trim() : deck.name,
+          deckName: deck.name,
           ...(board.account.freeMulligans ? { freeMulligans: board.account.freeMulligans } : {}),
         }
       : {}),

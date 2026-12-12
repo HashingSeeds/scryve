@@ -142,7 +142,7 @@ const mockSaveDeck = jest.mocked(saveGuestDeck)
 
 const mockShowPreview = jest.fn()
 
-function AddDeckInPlace(props: Pick<AddDeckProps, "onBack" | "onCreated" | "access">) {
+function AddDeckInPlace(props: Pick<AddDeckProps, "onBack" | "onCreated" | "access" | "initial">) {
   const leaveRef = useRef<() => void>(undefined)
   return (
     <AddDeckProvider
@@ -1489,6 +1489,27 @@ describe("AddDeckScreen", () => {
 
   afterEach(() => {
     jest.useRealTimers()
+  })
+
+  it("keeps the finished game's stats key when adding the list later", async () => {
+    const onCreated = jest.fn()
+    const initial = {
+      name: "Borrowed Rowan",
+      game: "mtg",
+      format: "commander",
+      deckKey: "placeholder-abc",
+    }
+    const view = render(
+      <ThemeProvider initialContext="light">
+        <AddDeckInPlace onBack={jest.fn()} onCreated={onCreated} initial={initial} />
+      </ThemeProvider>,
+    )
+    fireEvent.press(view.getByText("Create deck"))
+    await waitFor(() => expect(onCreated).toHaveBeenCalled())
+    expect(loadGuestDecks()[0]).toMatchObject({
+      deckKey: initial.deckKey,
+      deck: { name: initial.name, format: initial.format, game: initial.game },
+    })
   })
 
   it("saves a guest's second blank deck locally", async () => {

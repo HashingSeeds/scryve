@@ -342,8 +342,6 @@ function DeckPicker({
   onAddDeck,
 }: NonNullable<ComponentProps<typeof AccountSeat>["deckPicker"]>) {
   const { themed } = useAppTheme()
-  const placeholderName =
-    deck && !deckChoiceId(deck) ? deckName?.trim() || deck.name : (deckName ?? "")
   return (
     <>
       <SelectField
@@ -357,9 +355,7 @@ function DeckPicker({
             : choices.length === 0 && decks === undefined
               ? translate("play:newGame.loadingDecks")
               : choices.length === 0
-                ? placeholderName.trim()
-                  ? placeholderName
-                  : translate("play:newGame.noMatchingDecks")
+                ? translate("play:newGame.noMatchingDecks")
                 : translate("play:newGame.noDeck")
         }
         clearLabel={translate("play:newGame.noDeck")}
@@ -392,18 +388,17 @@ function DeckPicker({
         ]}
         onSelect={onChoose}
       />
-      {!deck ? (
-        onDeckName ? (
-          <TextField
-            testID="me-deck-name"
-            value={placeholderName}
-            placeholder={deckNamePlaceholder}
-            accessibilityLabel={translate("play:newGame.deckNameLabel")}
-            maxLength={80}
-            containerStyle={themed($nameField)}
-            onChangeText={onDeckName}
-          />
-        ) : null
+      {!deck && onDeckName ? (
+        <TextField
+          testID="me-deck-name"
+          value={deckName}
+          editable={!disabled}
+          placeholder={deckNamePlaceholder}
+          accessibilityLabel={translate("play:newGame.deckNameLabel")}
+          maxLength={80}
+          containerStyle={themed($nameField)}
+          onChangeText={onDeckName}
+        />
       ) : null}
       {choices.length === 0 && onAddDeck ? (
         <TextAction testID="me-deck-add" tx="decks:shelf.addDeck" onPress={onAddDeck} />

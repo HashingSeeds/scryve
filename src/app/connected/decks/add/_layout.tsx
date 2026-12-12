@@ -1,6 +1,13 @@
-import { router, Stack, useLocalSearchParams } from "expo-router"
+import { useMemo } from "react"
+import { Redirect, router, Stack, useLocalSearchParams } from "expo-router"
+import { useConvex } from "convex/react"
 
-import { CloudScreen } from "@/features/auth/CloudScreen"
+import { CloudScreen, type CloudAccess } from "@/features/auth/CloudScreen"
+import { DeckSyncRepository } from "@/features/decks/decksSync"
+import { guestDeckRouteId, loadGuestDecks } from "@/features/decks/guestDeck"
+import { localGameVisibleTo } from "@/features/game/localGameClaims"
+import { localGameRepository } from "@/features/game/localPersistence"
+import { namedDeck } from "@/features/stats/deckChoices"
 import { AddDeckProvider } from "@/screens/AddDeckScreen"
 import { captureAnalytics } from "@/utils/analytics"
 import { goBack } from "@/utils/navigation"
@@ -8,43 +15,55 @@ import { goBack } from "@/utils/navigation"
 const leaveAdd = () => goBack("/connected/decks")
 
 export default function AddDeckLayout() {
-  const { placeholderName, placeholderGame, placeholderFormat } = useLocalSearchParams<{
-    placeholderName?: string
-    placeholderGame?: string
-    placeholderFormat?: string
-  }>()
-  const initial =
-    typeof placeholderName === "string" && placeholderName.trim()
-      ? {
-          name: placeholderName,
-          ...(typeof placeholderGame === "string" && placeholderGame
-            ? { game: placeholderGame }
-            : {}),
-          ...(typeof placeholderFormat === "string" && placeholderFormat
-            ? { format: placeholderFormat }
-            : {}),
-        }
-      : undefined
+  return <CloudScreen onBack={leaveAdd}>{(access) => <AddDeckStack access={access} />}</CloudScreen>
+}
+
+function AddDeckStack({ access }: { access: CloudAccess }) {
+  const { gameId } = useLocalSearchParams<{ gameId?: string }>()
+  const { ownerId } = access
+  const client = useConvex()
+  const fromGame = useMemo(() => {
+    if (!gameId) return
+    const game = localGameRepository.loadHistory().find((entry) => entry.id === gameId)
+    if (!game || !localGameVisibleTo(game, ownerId)) return
+    const deck = namedDeck(game.account)
+    if (!deck) return
+    const local = loadGuestDecks().find((entry) => entry.deckKey === deck.deckKey)
+    if (local) return { deckId: guestDeckRouteId(local.localId) }
+    const synced =
+      ownerId &&
+      new DeckSyncRepository(ownerId, undefined, client.url)
+        .loadMetadata()
+        .find((entry) => !entry.deleted && entry.deckKey === deck.deckKey)
+    if (synced) return { deckId: synced.deckId }
+    return { initial: { ...deck, game: game.system, format: game.format } }
+  }, [gameId, ownerId, client])
+  if (fromGame?.deckId)
+    return (
+      <Redirect
+        href={{
+          pathname: "/connected/decks/[deckId]",
+          params: { deckId: fromGame.deckId, mode: "build" },
+        }}
+      />
+    )
   return (
-    <CloudScreen onBack={leaveAdd}>
-      {(access) => (
-        <AddDeckProvider
-          access={access}
-          initial={initial}
-          onBack={leaveAdd}
-          onCreated={(deckId) => {
-            captureAnalytics("deck_used", { feature: "saved" })
-            router.replace({
-              pathname: "/connected/decks/[deckId]",
-              params: { deckId, mode: "build" },
-            })
-          }}
-          onPreview={() => router.push("/connected/decks/add/preview")}
-          onClosePreview={() => router.back()}
-        >
-          <Stack screenOptions={{ headerShown: false }} />
-        </AddDeckProvider>
-      )}
-    </CloudScreen>
+    <AddDeckProvider
+      key={fromGame?.initial?.deckKey}
+      access={access}
+      initial={fromGame?.initial}
+      onBack={leaveAdd}
+      onCreated={(deckId) => {
+        captureAnalytics("deck_used", { feature: "saved" })
+        router.replace({
+          pathname: "/connected/decks/[deckId]",
+          params: { deckId, mode: "build" },
+        })
+      }}
+      onPreview={() => router.push("/connected/decks/add/preview")}
+      onClosePreview={() => router.back()}
+    >
+      <Stack screenOptions={{ headerShown: false }} />
+    </AddDeckProvider>
   )
 }

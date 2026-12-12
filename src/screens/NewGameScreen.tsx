@@ -31,7 +31,6 @@ import { matchContextLabel, validateStartingLife } from "@/features/game/domain"
 import type { FinishCurrentThen } from "@/features/game/FinishCurrentGame"
 import { useFirstPlayerMode, useFreeMulligans } from "@/features/game/FirstPlayerChoice"
 import { gameTypeId, newGameTabs, type GameTab, type GameType } from "@/features/game/gameTypes"
-import { placeholderDeckKey } from "@/features/game/localGameClaims"
 import { LocalMatchEndDialog } from "@/features/game/LocalMatchEndDialog"
 import {
   localGameRepository,
@@ -58,6 +57,7 @@ import {
   deckChoiceForRoute,
   deckChoiceId,
   pinDeckChoice,
+  pinNamedDeck,
   type DeckChoice,
 } from "@/features/stats/deckChoices"
 import { joinParts } from "@/i18n/format"
@@ -372,15 +372,13 @@ function NewGameForm({
                   deckVersionId: deck.versionId,
                   deckKey: deck.deckKey,
                   deckFingerprint: deck.deckFingerprint,
-                  deckName: deckName.trim() || deck.name,
+                  deckName: deck.name,
                   ...(tracksMulligans ? { freeMulligans } : {}),
                 }
-              : deckName.trim() && effectiveMeSeat !== undefined
-                ? { deckName: deckName.trim() }
-                : {}),
+              : {}),
           }
         : undefined,
-    [account, deck, deckName, effectiveMeSeat, freeMulligans, tracksMulligans],
+    [account, deck, effectiveMeSeat, freeMulligans, tracksMulligans],
   )
   const localReady = validLife && nameValidation.valid && !deckLifeLoading
   const valid = nearbyMode
@@ -486,28 +484,14 @@ function NewGameForm({
     setPinning(true)
     setPlayerSaveError(undefined)
     try {
-      const typedName = deckName.trim()
-      const namedPlaceholder =
-        !deck && typedName ? { name: typedName, system, startingValue: deckLife } : deck
-      const unnamed = namedPlaceholder && !deckChoiceId(namedPlaceholder)
-      // why: a name-only placeholder never became a deck, so publish keeps the name and drops the server-rejected key.
-      const placeholderName = unnamed ? namedPlaceholder.name : undefined
-      if (placeholderName !== undefined && accountInput?.meSeat === undefined) return
-      const placeholderKey =
-        placeholderName !== undefined && accountInput?.meSeat !== undefined
-          ? placeholderDeckKey({
-              ownerId: accountInput.ownerId,
-              name: placeholderName,
-              ...(system ? { system } : {}),
-              ...(format ? { format } : {}),
-            })
-          : undefined
       const pinned =
-        placeholderKey !== undefined && placeholderName !== undefined
-          ? { deckKey: placeholderKey, deckName: placeholderName }
-          : namedPlaceholder && accountInput?.meSeat !== undefined
-            ? await pinDeckChoice(namedPlaceholder, accountInput.ownerId)
-            : undefined
+        accountInput?.meSeat === undefined
+          ? undefined
+          : deck
+            ? await pinDeckChoice(deck, accountInput.ownerId)
+            : deckName.trim()
+              ? await pinNamedDeck(accountInput.ownerId, deckName.trim(), system, format)
+              : undefined
       if (pinningRef.current !== request || seenOwnerId.current !== accountInput?.ownerId) return
       onStartLocal(
         deckLife === undefined
@@ -629,7 +613,7 @@ function NewGameForm({
       ...choice,
       startingValue: choice.localId || choice.sharedToken ? choice.startingValue : undefined,
     }
-    set({ deck: selected })
+    set({ deck: selected, deckName: "" })
     setPlayerSaveError(undefined)
     try {
       if (!accountInput || !onSavePlayers || !initialGame) return

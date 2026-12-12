@@ -78,6 +78,7 @@ import { ModesDialog } from "@/features/modes/ModesDialog"
 import { bagWithPlane, modeSeamFor, teamSeat, type SeamSeat } from "@/features/modes/modeSeamFor"
 import { useBoardModes } from "@/features/modes/useBoardModes"
 import type { OpenSettings } from "@/features/settings/settingsItems"
+import { namedDeck } from "@/features/stats/deckChoices"
 import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
 import type { ThemedStyle } from "@/theme/types"
@@ -100,12 +101,7 @@ export interface CurrentGameScreenProps {
   onRules?: (system: SystemId, ruleId?: string) => void
   onSetup?: () => void
   onAddDeck?: () => void
-  onDeckDetails?: (deck: {
-    name: string
-    ownerId: string
-    system?: string
-    format?: string
-  }) => void
+  onDeckDetails?: (gameId: string) => void
   onPhoneSeat?: (game: LocalGame, playerId: PlayerId) => void
   onSettings?: OpenSettings
   onSupport?: () => void
@@ -169,9 +165,6 @@ export function CurrentGameScreen({
   })
   const [summaryAside, setSummaryAside] = useState<
     "endMatch" | "sideboard" | "setup" | "rating" | "deckDetails"
-  >()
-  const [pendingDeck, setPendingDeck] = useState<
-    { name: string; ownerId: string; system?: string; format?: string } | undefined
   >()
   const [endFading, setEndFading] = useState(false)
   const [matchEnding, setMatchEnding] = useState<{ game: LocalGame; open: boolean }>()
@@ -564,9 +557,7 @@ export function CurrentGameScreen({
   // why: iOS can't present a Modal while a sheet is leaving, so the summary steps aside and its next step waits for it to go.
   function afterSummaryLeft() {
     const step = summaryAside
-    const deck = pendingDeck
     setSummaryAside(undefined)
-    setPendingDeck(undefined)
     if (step === "endMatch" && summary) setMatchEnding({ game: summary.game, open: true })
     if (step === "sideboard") setSideboardOpen(true)
     if (step === "rating") setRatingOpen(true)
@@ -574,9 +565,9 @@ export function CurrentGameScreen({
       setSummaryHidden(true)
       onSetup?.()
     }
-    if (step === "deckDetails" && deck) {
+    if (step === "deckDetails" && summary) {
       setSummaryHidden(true)
-      onDeckDetails?.(deck)
+      onDeckDetails?.(summary.game.id)
     }
   }
 
@@ -599,6 +590,7 @@ export function CurrentGameScreen({
   // why: a match settled from another route leaves its summary behind here, and only storage says its result is still owed.
   if (atGameCap && turnsStore.loadPendingMatchEnd() !== summary?.game.match?.id)
     setSummary(undefined)
+  const placeholder = namedDeck(summary?.game.account)
   const summaryMidMatch = summary ? canContinueMatch(summary.game) : false
   // why: at a match's game cap the result is still owed, so the sheet stays even over a board the route read in.
   const summaryOnBoard = summary !== undefined && (summary.game.id === runtime.game.id || atGameCap)
@@ -930,33 +922,16 @@ export function CurrentGameScreen({
         >
           {atGameCap ? (
             <Text size="xs" tone="dim" tx="board:match.limitReached" />
-          ) : summary.game.account?.deckName &&
-            summary.game.account.deckKey?.startsWith("placeholder:") &&
-            onDeckDetails ? (
+          ) : placeholder && onDeckDetails ? (
             <TouchableOpacity
               testID="add-deck-details"
               accessibilityRole="button"
               style={themed($sideboardFirst)}
-              onPress={() => {
-                const account = summary.game.account
-                if (!account?.deckName) return
-                setPendingDeck({
-                  name: account.deckName,
-                  ownerId: account.ownerId,
-                  ...(summary.game.system ? { system: summary.game.system } : {}),
-                  ...(summary.game.format ? { format: summary.game.format } : {}),
-                })
-                setSummaryAside("deckDetails")
-              }}
+              onPress={() => setSummaryAside("deckDetails")}
             >
               <View style={$flex}>
-                <Text weight="medium" text={summary.game.account.deckName} />
-                <Text
-                  size="xs"
-                  tone="dim"
-                  numberOfLines={1}
-                  tx="play:newGame.deckPlaceholderDetail"
-                />
+                <Text weight="medium" text={placeholder.name} />
+                <Text size="xs" tone="dim" tx="play:newGame.deckPlaceholderDetail" />
               </View>
               <Text
                 size="sm"

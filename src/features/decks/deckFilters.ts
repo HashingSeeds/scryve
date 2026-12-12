@@ -37,9 +37,8 @@ export function useDeckFilters(initial?: { game?: string; format?: string }) {
     initial?.game && isSystemVisible(initial.game) ? initial.game : storedGame(),
   )
   const [format, setFormatState] = useState(() => {
-    const game = initial?.game && isSystemVisible(initial.game) ? initial.game : storedGame()
-    const formats = deckFormats(game).map(({ id }) => id)
-    if (initial?.format && formats.includes(initial.format)) return initial.format
+    if (initial?.format && deckFormats(game).some(({ id }) => id === initial.format))
+      return initial.format
     return loadString(formatKey(game)) ?? ALL_FORMATS
   })
 
