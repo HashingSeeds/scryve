@@ -118,5 +118,9 @@ const FIT_TOP_GAP = 24
 // why: Material 3's drag handle takes 48dp above the content.
 const DRAG_HANDLE = 48
 const $fill: ViewStyle = { flex: 1 }
-const $padded: ThemedStyle<ViewStyle> = ({ spacing }) => ({ padding: spacing.lg, gap: spacing.lg })
+const $padded: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  padding: spacing.lg,
+  // why: the sheet already clears the nav bar by its own inset, so a padded bottom doubled the gap.
+  paddingBottom: 0,
+})
 const $edgeToEdge: ThemedStyle<ViewStyle> = ({ spacing }) => ({ gap: spacing.sm })
