@@ -464,5 +464,16 @@ describe("publishing a started local game", () => {
     )
     const projection = await host.query(api.games.lobbyProjection, { publicId: created.publicId })
     expect(projection.players.map(({ partners }) => !!partners)).toEqual([true, true])
+
+    const retried = await host.mutation(
+      api.games.publishLocalGame,
+      buildLocalGameSnapshot({
+        game,
+        hostPlayerId: ada.id,
+        ...identifiers,
+      }),
+    )
+    expect(retried.publicId).toBe(created.publicId)
+    expect(retried.manualCode).toBe(created.manualCode)
   })
 })

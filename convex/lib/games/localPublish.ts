@@ -333,9 +333,6 @@ export const publishLocalGame = mutationHandler({
       ...(args.layout ? [args.layout] : []),
       ...(args.variant ? [args.variant] : []),
       ...(args.match ? [canonicalJson(args.match)] : []),
-      ...(args.players.some((player) => player.partners)
-        ? [args.players.map((player) => Boolean(player.partners))]
-        : []),
     ])
     const receipt = await ctx.db
       .query("gamePublishReceipts")

@@ -1,5 +1,6 @@
 import { act, render } from "@testing-library/react-native"
 
+import { clearCardDetails } from "@/features/decks/cardDetailsCache"
 import { createLocalGame } from "@/features/game/domain"
 import type { LocalConnectFeed } from "@/screens/NewGameScreen"
 
@@ -7,16 +8,12 @@ import { LocalGamePublishSource } from "./LocalGamePublishSource"
 
 const mockPublish = jest.fn()
 const mockQuery = jest.fn()
-let mockConvex: { url: string; query: typeof mockQuery } | undefined
+const mockAction = jest.fn()
+let mockConvex: { url: string; query: typeof mockQuery; action: typeof mockAction } | undefined
 jest.mock("@/features/auth/AuthContext", () => ({ useAuthAccess: () => ({ configured: true }) }))
 jest.mock("convex/react", () => ({
   useMutation: () => mockPublish,
   useConvex: () => mockConvex,
-}))
-const mockSeatCommanders = jest.fn<{ name?: string; power?: number }[], [unknown]>(() => [])
-jest.mock("@/features/decks/seatCommander", () => ({
-  ...jest.requireActual("@/features/decks/seatCommander"),
-  useSeatCommanders: (deck: unknown) => mockSeatCommanders(deck),
 }))
 const mockCreateLobbyIdentifiers = jest.fn()
 jest.mock("./identifiers", () => ({
@@ -29,6 +26,7 @@ jest.mock("../../../convex/_generated/api", () => ({
   api: {
     games: { publishLocalGame: "games.publishLocalGame" },
     decks: { versionCards: "decks.versionCards" },
+    cards: { byId: "cards.byId" },
   },
 }))
 
@@ -71,8 +69,8 @@ function renderSource(onPublished: jest.Mock, game = publishableGame()) {
 describe("LocalGamePublishSource", () => {
   beforeEach(() => {
     jest.clearAllMocks()
+    clearCardDetails()
     mockConvex = undefined
-    mockSeatCommanders.mockReturnValue([])
     mockCreateLobbyIdentifiers.mockResolvedValue(identifiers)
     mockPublish.mockResolvedValue({ publicId: identifiers.publicId, manualCode: "ABC234" })
   })
@@ -118,51 +116,24 @@ describe("LocalGamePublishSource", () => {
     expect(onPublished).toHaveBeenCalledTimes(1)
   })
 
-  it("carries partners onto the account seat when its local commander deck has two attacking commanders", async () => {
-    mockSeatCommanders.mockReturnValue([{ name: "Tymna" }, { name: "Kraum" }])
-    const base = createLocalGame({
-      players: [
-        { name: "Ada", color: "#FF0000" },
-        { name: "Grace", color: "#00FF00" },
-      ],
-      startingLife: 40,
-      system: "mtg",
-      format: "commander",
-    })
-    const game = {
-      ...base,
-      account: {
-        ownerId: "user-1",
-        mePlayerId: base.players[0].id,
-        deckKey: "deck-1",
-        deckFingerprint: "fp-1",
-      },
-    }
-    const onPublished = jest.fn()
-    const source = renderSource(onPublished, game)
-
-    await act(async () => {
-      source.publish()
-    })
-    expect(mockPublish).toHaveBeenCalledWith(
-      expect.objectContaining({
-        players: [
-          expect.objectContaining({ localId: base.players[0].id, partners: true }),
-          expect.not.objectContaining({ partners: true }),
-        ],
-      }),
-    )
-  })
-
-  it("loads an uncached account deck version before building the snapshot and keeps the first snapshot on retry", async () => {
-    mockConvex = { url: "https://test.convex.cloud", query: mockQuery }
-    mockQuery.mockResolvedValueOnce({
+  it("resolves an uncached two-commander deck version and card types before publishing, and recovers after an offline failure", async () => {
+    mockConvex = { url: "https://test.convex.cloud", query: mockQuery, action: mockAction }
+    mockQuery.mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce({
       revision: 1,
       cards: [
-        { name: "Tymna the Weaver", quantity: 1, section: "commander" },
-        { name: "Kraum, Ludevic's Opus", quantity: 1, section: "commander" },
+        { name: "Tymna the Weaver", scryfallId: "tymna-1", quantity: 1, section: "commander" },
+        {
+          name: "Kraum, Ludevic's Opus",
+          scryfallId: "kraum-1",
+          quantity: 1,
+          section: "commander",
+        },
       ],
     })
+    mockAction.mockImplementation(async (_ref, { scryfallId }: { scryfallId: string }) => ({
+      scryfallId,
+      typeLine: "Legendary Creature — Human",
+    }))
     const base = createLocalGame({
       players: [
         { name: "Ada", color: "#FF0000" },
@@ -180,24 +151,71 @@ describe("LocalGamePublishSource", () => {
         deckVersionId: "deck-version-1",
       },
     }
-    mockPublish.mockRejectedValueOnce(new Error("network lost"))
+    mockPublish.mockRejectedValueOnce(new Error("offline"))
     const onPublished = jest.fn()
     const source = renderSource(onPublished, game)
 
     await act(async () => {
       source.publish()
     })
-    expect(mockQuery).toHaveBeenCalledWith("decks.versionCards", { versionId: "deck-version-1" })
-    const firstPayload = mockPublish.mock.calls[0][0]
-    expect(firstPayload.players[0]).toMatchObject({ localId: base.players[0].id, partners: true })
+    expect(mockPublish.mock.calls[0][0].players[0].partners).toBeUndefined()
 
-    mockSeatCommanders.mockReturnValue([])
-    source.rerender(game)
     await act(async () => {
       source.publish()
     })
     expect(mockPublish).toHaveBeenCalledTimes(2)
-    expect(mockPublish.mock.calls[1][0]).toEqual(firstPayload)
+    expect(mockPublish.mock.calls[1][0].players[0]).toMatchObject({
+      localId: base.players[0].id,
+      partners: true,
+    })
+    expect(mockPublish.mock.calls[1][0].players[1].partners).toBeUndefined()
     expect(onPublished).toHaveBeenCalledTimes(1)
+  })
+
+  it("does not mark a Choose-a-Background deck or unresolved commander types as partners", async () => {
+    mockConvex = { url: "https://test.convex.cloud", query: mockQuery, action: mockAction }
+    mockQuery.mockResolvedValueOnce({
+      revision: 1,
+      cards: [
+        {
+          name: "Wilson, Refined Grizzly",
+          scryfallId: "wilson-1",
+          quantity: 1,
+          section: "commander",
+        },
+        { name: "Raised by Giants", scryfallId: "bg-1", quantity: 1, section: "commander" },
+      ],
+    })
+    mockAction.mockImplementation(async (_ref, { scryfallId }: { scryfallId: string }) => ({
+      scryfallId,
+      typeLine:
+        scryfallId === "bg-1"
+          ? "Legendary Enchantment — Background"
+          : "Legendary Creature — Bear Warrior",
+    }))
+    const base = createLocalGame({
+      players: [
+        { name: "Ada", color: "#FF0000" },
+        { name: "Grace", color: "#00FF00" },
+      ],
+      startingLife: 40,
+      system: "mtg",
+      format: "commander",
+    })
+    const game = {
+      ...base,
+      account: {
+        ownerId: "user-bg",
+        mePlayerId: base.players[0].id,
+        deckVersionId: "deck-version-bg",
+      },
+    }
+    const onPublished = jest.fn()
+    const source = renderSource(onPublished, game)
+
+    await act(async () => {
+      source.publish()
+    })
+    expect(mockPublish.mock.calls[0][0].players[0].partners).toBeUndefined()
   })
 })

@@ -1,18 +1,16 @@
 import { useCallback, useMemo, useRef, useState, type ReactNode } from "react"
-import { useConvex, useMutation } from "convex/react"
+import { useConvex, useMutation, type ConvexReactClient } from "convex/react"
 
 import { useAuthAccess } from "@/features/auth/AuthContext"
 import { createLobbyIdentifiers } from "@/features/connected/identifiers"
-import {
-  buildLocalGameSnapshot,
-  type LocalGameSnapshot,
-} from "@/features/connected/localGameSnapshot"
-import { readCardDetail } from "@/features/decks/cardDetailsCache"
-import { cardDetailsKey } from "@/features/decks/deckCards"
+import { buildLocalGameSnapshot } from "@/features/connected/localGameSnapshot"
+import { readCardDetail, saveCardDetails } from "@/features/decks/cardDetailsCache"
+import { isBackground } from "@/features/decks/commanderSelection"
+import { cardDetailsKey, cardSection, type DeckCard } from "@/features/decks/deckCards"
 import { DeckVersionCacheRepository } from "@/features/decks/deckVersionsCache"
-import { seatCommanders, useSeatCommanders } from "@/features/decks/seatCommander"
 import { LocalGameRepository } from "@/features/game/localPersistence"
 import type { LocalGame, PlayerId } from "@/features/game/types"
+import { pinnedListCards } from "@/features/stats/listSnapshots"
 import { translate } from "@/i18n/translate"
 import type { LocalConnectFeed } from "@/screens/NewGameScreen"
 import { convexErrorMessage } from "@/utils/convexError"
@@ -33,6 +31,54 @@ interface LocalGamePublishSourceProps {
   children: (feed: LocalConnectFeed) => ReactNode
 }
 
+async function accountDeckHasPartners(
+  game: LocalGame,
+  deviceId: string,
+  convex: ConvexReactClient | undefined,
+): Promise<boolean> {
+  const account = game.account
+  if (
+    !account ||
+    commanderLethalDamage(game.system, game.format) === undefined ||
+    isTeamVariant(game.variant)
+  )
+    return false
+  let cards: readonly DeckCard[] | undefined
+  if (account.deckVersionId) {
+    cards = convex
+      ? new DeckVersionCacheRepository(account.ownerId, undefined, convex.url).loadCards(
+          account.deckVersionId,
+        )?.cards
+      : undefined
+    if (!cards && convex) {
+      cards = (
+        await convex
+          .query(api.decks.versionCards, {
+            versionId: account.deckVersionId as Id<"deckVersions">,
+          })
+          .catch(() => undefined)
+      )?.cards
+    }
+  } else if (account.deckKey && account.deckFingerprint) {
+    cards = pinnedListCards(account.deckKey, account.deckFingerprint)
+  }
+  const commanders = (cards ?? []).filter((card) => cardSection(card) === "commander")
+  if (commanders.length !== 2) return false
+  const resolved = await Promise.all(
+    commanders.map(async (card) => {
+      const cached = readCardDetail(cardDetailsKey(card, "mtg"))
+      if (cached?.typeLine) return cached.typeLine
+      if (!card.scryfallId || !convex) return undefined
+      const fetched = await convex
+        .action(api.cards.byId, { scryfallId: card.scryfallId, deviceId })
+        .catch(() => undefined)
+      if (fetched) saveCardDetails({ [card.scryfallId]: { ...cached, ...fetched } })
+      return fetched?.typeLine
+    }),
+  )
+  return resolved.every((typeLine) => Boolean(typeLine) && !isBackground({ typeLine }))
+}
+
 export function LocalGamePublishSource(props: LocalGamePublishSourceProps) {
   return useAuthAccess().configured ? <ConfiguredPublishSource {...props} /> : null
 }
@@ -42,31 +88,14 @@ function ConfiguredPublishSource({ game, onPublished, children }: LocalGamePubli
   const publishLocalGame = useMutation(api.games.publishLocalGame)
   const repository = useMemo(() => new LocalGameRepository(), [])
   const deviceId = useMemo(() => repository.getDeviceId(), [repository])
-  const identifiers = useRef<Awaited<ReturnType<typeof createLobbyIdentifiers>>>(undefined)
-  // why: a retry after a lost response must send the exact snapshot the first attempt committed, or the receipt rejects it as reused with different data.
-  const pendingSnapshot = useRef<LocalGameSnapshot>(undefined)
+  const identifiers = useRef<{
+    operationId: string
+    value: Awaited<ReturnType<typeof createLobbyIdentifiers>>
+  }>(undefined)
   const inFlight = useRef(false)
   const operationId = `publish_${game.id}`
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
-  const account = game.account
-  const accountDeck = useMemo(() => {
-    if (
-      !account ||
-      commanderLethalDamage(game.system, game.format) === undefined ||
-      isTeamVariant(game.variant)
-    )
-      return undefined
-    if (account.deckVersionId) return { ownerId: account.ownerId, versionId: account.deckVersionId }
-    return account.deckKey && account.deckFingerprint
-      ? { deckKey: account.deckKey, fingerprint: account.deckFingerprint }
-      : undefined
-  }, [account, game.format, game.system, game.variant])
-  const accountDeckPartners = useSeatCommanders(accountDeck).length === 2
-  const partnerPlayerIds = useMemo(
-    () => (accountDeckPartners && account?.mePlayerId ? new Set([account.mePlayerId]) : undefined),
-    [account?.mePlayerId, accountDeckPartners],
-  )
 
   const publish = useCallback(
     async (hostPlayerId: PlayerId) => {
@@ -75,56 +104,22 @@ function ConfiguredPublishSource({ game, onPublished, children }: LocalGamePubli
         inFlight.current = true
         setBusy(true)
         setError(undefined)
-        let snapshot =
-          pendingSnapshot.current?.operationId === operationId &&
-          pendingSnapshot.current.hostLocalId === hostPlayerId
-            ? pendingSnapshot.current
-            : undefined
-        if (!snapshot) {
-          let resolvedPartnerIds = partnerPlayerIds
-          if (
-            !resolvedPartnerIds &&
-            account?.mePlayerId &&
-            accountDeck &&
-            "versionId" in accountDeck &&
-            accountDeck.ownerId &&
-            accountDeck.versionId &&
-            convex
-          ) {
-            const cached = new DeckVersionCacheRepository(
-              accountDeck.ownerId,
-              undefined,
-              convex.url,
-            ).loadCards(accountDeck.versionId)
-            const cards =
-              cached?.cards ??
-              (
-                await convex
-                  .query(api.decks.versionCards, {
-                    versionId: accountDeck.versionId as Id<"deckVersions">,
-                  })
-                  .catch(() => undefined)
-              )?.cards
-            if (
-              cards &&
-              seatCommanders(cards, (card) => readCardDetail(cardDetailsKey(card, "mtg")))
-                .length === 2
-            ) {
-              resolvedPartnerIds = new Set([account.mePlayerId])
-            }
-          }
-          identifiers.current ??= await createLobbyIdentifiers()
-          snapshot = buildLocalGameSnapshot({
+        const hasPartners = await accountDeckHasPartners(game, deviceId, convex)
+        const partnerPlayerIds =
+          hasPartners && game.account?.mePlayerId ? new Set([game.account.mePlayerId]) : undefined
+        if (identifiers.current?.operationId !== operationId) {
+          identifiers.current = { operationId, value: await createLobbyIdentifiers() }
+        }
+        const published = await publishLocalGame(
+          buildLocalGameSnapshot({
             game,
             hostPlayerId,
             operationId,
             deviceId,
-            partnerPlayerIds: resolvedPartnerIds,
-            ...identifiers.current,
-          })
-          pendingSnapshot.current = snapshot
-        }
-        const published = await publishLocalGame(snapshot)
+            partnerPlayerIds,
+            ...identifiers.current.value,
+          }),
+        )
         onPublished({ publicId: published.publicId, manualCode: published.manualCode })
       } catch (cause) {
         setError(
@@ -138,17 +133,7 @@ function ConfiguredPublishSource({ game, onPublished, children }: LocalGamePubli
         setBusy(false)
       }
     },
-    [
-      account?.mePlayerId,
-      accountDeck,
-      convex,
-      deviceId,
-      game,
-      onPublished,
-      operationId,
-      partnerPlayerIds,
-      publishLocalGame,
-    ],
+    [convex, deviceId, game, onPublished, operationId, publishLocalGame],
   )
 
   const feed = useMemo<LocalConnectFeed>(
