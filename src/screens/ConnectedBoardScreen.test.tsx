@@ -253,7 +253,7 @@ describe("ConnectedBoardScreen", () => {
     expect(firstRowCard().playerId).toBe("player-1")
   })
 
-  it("turns a − on your seat into commander damage once you tap the attacker's mark, even while that − syncs", () => {
+  it("keeps a − on your seat plain while it syncs, and a mark tap submits no commander damage", () => {
     connectedHarness.runtime = {
       ...connectedHarness.runtime,
       connectionStatus: "syncing",
@@ -266,12 +266,11 @@ describe("ConnectedBoardScreen", () => {
 
     fireEvent.press(screen.getByTestId("life-seat-2--1"))
     fireEvent.press(screen.getByTestId("life-seat-2--1"))
-    fireEvent.press(screen.getByTestId("commander-mark-seat-1"))
+    expect(mockChangeLife).toHaveBeenLastCalledWith("player-1", -1)
+    expect(mockChangeLife).toHaveBeenCalledTimes(2)
 
-    expect(mockChangeLife).toHaveBeenLastCalledWith("player-1", 2)
-    expect(mockSubmitCommanderDamage).toHaveBeenCalledWith("player-2", [
-      { toPlayerId: "player-1", delta: 2 },
-    ])
+    fireEvent.press(screen.getByTestId("commander-mark-seat-1"))
+    expect(mockSubmitCommanderDamage).not.toHaveBeenCalled()
   })
 
   it("shows pending, connection, and retained failure state accessibly", () => {
@@ -580,7 +579,8 @@ describe("ConnectedBoardScreen", () => {
       expect(screen.queryByTestId("commander-mark-seat-1-partner")).toBeNull()
 
       screen.rerender(themed(<NearbyBoard partners />))
-      expect(screen.getByTestId("commander-mark-seat-1-partner-name")).toHaveTextContent("Kraum")
+      expect(screen.getByTestId("commander-mark-seat-1-partner")).toBeTruthy()
+      expect(screen.queryByTestId("commander-mark-seat-1-partner-name")).toBeNull()
     } finally {
       commanders.mockRestore()
     }
