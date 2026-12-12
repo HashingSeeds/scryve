@@ -6,13 +6,16 @@ import type { LocalConnectFeed } from "@/screens/NewGameScreen"
 import { LocalGamePublishSource } from "./LocalGamePublishSource"
 
 const mockPublish = jest.fn()
+const mockQuery = jest.fn()
+let mockConvex: { url: string; query: typeof mockQuery } | undefined
 jest.mock("@/features/auth/AuthContext", () => ({ useAuthAccess: () => ({ configured: true }) }))
 jest.mock("convex/react", () => ({
   useMutation: () => mockPublish,
-  useConvex: () => undefined,
+  useConvex: () => mockConvex,
 }))
 const mockSeatCommanders = jest.fn<{ name?: string; power?: number }[], [unknown]>(() => [])
 jest.mock("@/features/decks/seatCommander", () => ({
+  ...jest.requireActual("@/features/decks/seatCommander"),
   useSeatCommanders: (deck: unknown) => mockSeatCommanders(deck),
 }))
 const mockCreateLobbyIdentifiers = jest.fn()
@@ -23,7 +26,10 @@ jest.mock("@/features/game/localPersistence", () => ({
   LocalGameRepository: jest.fn(() => ({ getDeviceId: () => "device-1" })),
 }))
 jest.mock("../../../convex/_generated/api", () => ({
-  api: { games: { publishLocalGame: "games.publishLocalGame" } },
+  api: {
+    games: { publishLocalGame: "games.publishLocalGame" },
+    decks: { versionCards: "decks.versionCards" },
+  },
 }))
 
 const identifiers = {
@@ -44,16 +50,18 @@ function publishableGame() {
 
 function renderSource(onPublished: jest.Mock, game = publishableGame()) {
   let feed!: LocalConnectFeed
-  render(
-    <LocalGamePublishSource game={game} onPublished={onPublished}>
+  const ui = (nextGame = game) => (
+    <LocalGamePublishSource game={nextGame} onPublished={onPublished}>
       {(next) => {
         feed = next
         return null
       }}
-    </LocalGamePublishSource>,
+    </LocalGamePublishSource>
   )
+  const view = render(ui())
   return {
     publish: () => feed.publish(game.players[0].id),
+    rerender: (nextGame = game) => view.rerender(ui(nextGame)),
     get feed() {
       return feed
     },
@@ -63,6 +71,7 @@ function renderSource(onPublished: jest.Mock, game = publishableGame()) {
 describe("LocalGamePublishSource", () => {
   beforeEach(() => {
     jest.clearAllMocks()
+    mockConvex = undefined
     mockSeatCommanders.mockReturnValue([])
     mockCreateLobbyIdentifiers.mockResolvedValue(identifiers)
     mockPublish.mockResolvedValue({ publicId: identifiers.publicId, manualCode: "ABC234" })
@@ -143,5 +152,52 @@ describe("LocalGamePublishSource", () => {
         ],
       }),
     )
+  })
+
+  it("loads an uncached account deck version before building the snapshot and keeps the first snapshot on retry", async () => {
+    mockConvex = { url: "https://test.convex.cloud", query: mockQuery }
+    mockQuery.mockResolvedValueOnce({
+      revision: 1,
+      cards: [
+        { name: "Tymna the Weaver", quantity: 1, section: "commander" },
+        { name: "Kraum, Ludevic's Opus", quantity: 1, section: "commander" },
+      ],
+    })
+    const base = createLocalGame({
+      players: [
+        { name: "Ada", color: "#FF0000" },
+        { name: "Grace", color: "#00FF00" },
+      ],
+      startingLife: 40,
+      system: "mtg",
+      format: "commander",
+    })
+    const game = {
+      ...base,
+      account: {
+        ownerId: "user-cold",
+        mePlayerId: base.players[0].id,
+        deckVersionId: "deck-version-1",
+      },
+    }
+    mockPublish.mockRejectedValueOnce(new Error("network lost"))
+    const onPublished = jest.fn()
+    const source = renderSource(onPublished, game)
+
+    await act(async () => {
+      source.publish()
+    })
+    expect(mockQuery).toHaveBeenCalledWith("decks.versionCards", { versionId: "deck-version-1" })
+    const firstPayload = mockPublish.mock.calls[0][0]
+    expect(firstPayload.players[0]).toMatchObject({ localId: base.players[0].id, partners: true })
+
+    mockSeatCommanders.mockReturnValue([])
+    source.rerender(game)
+    await act(async () => {
+      source.publish()
+    })
+    expect(mockPublish).toHaveBeenCalledTimes(2)
+    expect(mockPublish.mock.calls[1][0]).toEqual(firstPayload)
+    expect(onPublished).toHaveBeenCalledTimes(1)
   })
 })
