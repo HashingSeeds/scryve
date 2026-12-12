@@ -132,6 +132,11 @@ export default {
     loadingDecks: "Chargement des decks…",
     noMatchingDecks: "Aucun deck correspondant",
     noDeck: "Aucun deck",
+    deckPlaceholderDetail:
+      "Ajoutez la liste pour inclure cette partie dans les statistiques du deck.",
+    addDeckDetails: "Ajouter les détails",
+    deckNameLabel: "Nom du deck pour cette partie",
+    newDeckName: "Deck de {{name}}",
     savePlayersFailed: "Impossible d’enregistrer les joueurs.",
     gameChanged: "La partie en cours a changé. Vérifiez-la avant de la terminer.",
     gamesInProgress: "Parties en cours",

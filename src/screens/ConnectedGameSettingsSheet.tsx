@@ -135,6 +135,7 @@ function connectedGameDraft(
     teamColorDraft: teamDraft.map(([lead]) => sorted[lead]?.color),
     meSeat: undefined,
     deck: undefined,
+    deckName: "",
     matchOn: Boolean(game.match),
     chosenBestOf: game.match?.bestOf,
     clockMode: "off",

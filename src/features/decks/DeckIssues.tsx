@@ -87,7 +87,7 @@ export function useDeckIssues(game: string, format: string, cards: readonly Deck
   }, [game, format, pauperCommander, cards, detailsFor, magicCards, catalogVersion])
 }
 
-type IssueLabels = { section: (id: string) => string; format: (id: string) => string }
+export type IssueLabels = { section: (id: string) => string; format: (id: string) => string }
 
 export function deckIssueText(issue: DeckIssue, labels: IssueLabels) {
   const sectionLabel = labels.section
@@ -153,6 +153,33 @@ export function deckIssueText(issue: DeckIssue, labels: IssueLabels) {
   }
 }
 
+/** why: cards sharing one not-legal reason share one line; every other issue stands alone. */
+export function deckIssueLines(issues: readonly DeckIssue[], labels: IssueLabels): string[] {
+  const groups: DeckIssue[][] = []
+  const legal = new Map<string, DeckIssue[]>()
+  for (const issue of issues) {
+    const groupable = issue.code === "legality" && issue.status === "not_legal"
+    const group = groupable ? legal.get(issue.format) : undefined
+    if (group) {
+      group.push(issue)
+      continue
+    }
+    const fresh: DeckIssue[] = [issue]
+    if (groupable) legal.set(issue.format, fresh)
+    groups.push(fresh)
+  }
+  return groups.map((group) => {
+    const issue = group[0]
+    if (group.length > 1 && issue.code === "legality") {
+      return translate("decks:issues.notLegalGroup", {
+        cards: formatList(group.flatMap((item) => (item.code === "legality" ? [item.name] : []))),
+        format: labels.format(issue.format),
+      })
+    }
+    return deckIssueText(issue, labels)
+  })
+}
+
 export function DeckIssues({
   game,
   issues,
@@ -170,8 +197,8 @@ export function DeckIssues({
   }
   return (
     <View style={themed($issues)} testID="deck-issues">
-      {issues.map((issue, index) => (
-        <Text key={index} size="xs" text={deckIssueText(issue, labels)} />
+      {deckIssueLines(issues, labels).map((text, index) => (
+        <Text key={index} size="xs" text={text} />
       ))}
     </View>
   )
