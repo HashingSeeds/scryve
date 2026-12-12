@@ -233,11 +233,12 @@ export function CardFocusDialog({
     )
   }, [showCycler, card.game, printings, version])
   // why: printing tracked by id, not index, so catalog refreshes keep the one on screen; a dropped id falls back to the first.
-  const [selectedPrintingId, setSelectedPrintingId] = useState(card.cardId)
+  const initialPrintingId = card.printingId ?? card.cardId
+  const [selectedPrintingId, setSelectedPrintingId] = useState(initialPrintingId)
   useEffect(() => {
-    setSelectedPrintingId(card.cardId)
+    setSelectedPrintingId(initialPrintingId)
     setPrintingsOpen(false)
-  }, [card.cardId, card.name])
+  }, [initialPrintingId, card.name])
   const printingIndex = selectedPrintingId
     ? printings.findIndex((candidate) => candidate.printingId === selectedPrintingId)
     : -1
@@ -274,9 +275,9 @@ export function CardFocusDialog({
       ])
     : ""
   const buyPrinting: BuyPrinting = {
-    // why: a Magic result whose printings have not published still carries its Scryfall id; Pokemon stays name-only.
-    printingId: focusedPrinting?.printingId ?? (catalogProvider ? card.cardId : undefined),
-    cardId: focusedPrinting?.cardId ?? (catalogProvider ? card.cardId : undefined),
+    printingId:
+      focusedPrinting?.printingId ?? card.printingId ?? (catalogProvider ? card.cardId : undefined),
+    cardId: focusedPrinting?.cardId ?? card.cardId,
     setCode: focusedPrinting ? focusedPrinting.setCode : card.setCode,
     collectorNumber: focusedPrinting ? focusedPrinting.collectorNumber : card.collectorNumber,
     priceCents: printingPrice,

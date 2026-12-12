@@ -2119,7 +2119,9 @@ export function CardSearch({
               shownCandidate.cardId ??
               shownCandidate.printingId ??
               shownCandidate.providerCardId,
-            printingId: collection ? shownCandidate.scryfallId : undefined,
+            printingId: collection
+              ? (shownCandidate.scryfallId ?? shownCandidate.printingId)
+              : undefined,
             setCode: shownCandidate.setCode,
             collectorNumber: shownCandidate.collectorNumber,
             name: shownCandidate.name,

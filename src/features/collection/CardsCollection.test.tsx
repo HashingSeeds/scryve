@@ -671,3 +671,18 @@ it("does not show Copied when clipboard write returns false or rejects", async (
   })
   expect(within(view.getByTestId("collection-copy-list")).queryByText("Copied")).toBeNull()
 })
+
+it("adds the same Pokémon printing from Catalog and To buy without splitting the row", async () => {
+  const card = { game: "pokemon", name: "Pikachu", cardId: "pikachu", printingId: "base1-58" }
+  mockAction.mockResolvedValue([card])
+  const view = renderCards("pokemon")
+  fireEvent.changeText(view.getByTestId("card-search-input"), "pika")
+  fireEvent.press(await view.findByText("Pikachu"))
+  fireEvent.press(await view.findByTestId("card-focus-buy"))
+  expect(listToBuy("pokemon")).toMatchObject([{ printingId: card.printingId, quantity: 1 }])
+  fireEvent.press(view.getByTestId("card-focus-close"))
+  fireEvent.press(view.getByTestId("collection-tabs-buy"))
+  fireEvent.press(view.getByText("Pikachu"))
+  fireEvent.press(await view.findByTestId("card-focus-buy"))
+  expect(listToBuy("pokemon")).toMatchObject([{ printingId: card.printingId, quantity: 2 }])
+})

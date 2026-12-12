@@ -963,7 +963,7 @@ export function CardsCollection({
           key={shownBuyFocus.id}
           card={{
             game,
-            cardId: shownBuyFocus.printingId ?? shownBuyFocus.cardId,
+            cardId: shownBuyFocus.cardId ?? shownBuyFocus.printingId,
             printingId: shownBuyFocus.printingId,
             setCode: shownBuyFocus.setCode,
             collectorNumber: shownBuyFocus.collectorNumber,
