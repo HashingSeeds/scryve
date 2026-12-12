@@ -662,8 +662,8 @@ const decks = {
     sortByLabel: "Sort by",
     // Tab where cards the player wants to pick up collect, next to Catalog and Places.
     toBuy: "To buy",
-    // Empty state on the To buy tab: nothing has been added yet.
-    emptyToBuy: "Nothing here yet. Add cards you want to pick up.",
+    // Empty state on the To buy tab: nothing has been added yet. The card dialog's button that adds here is named "To buy".
+    emptyToBuy: "Nothing here yet. Open a card in Catalog and tap To buy.",
     // Dim line under the Catalog search bar while nothing is typed, over cards the player already owns.
     catalogHint: "Search the catalog to add cards",
     // Trailing action that copies the To buy list as text, ready to paste into a store.
@@ -672,6 +672,8 @@ const decks = {
     markBought: "Mark {{card}} as bought",
     // Removes a card from the To buy list.
     removeFromToBuy: "Remove {{card}} from To buy",
+    // Section heading over To buy cards the player marked as bought.
+    bought: "Bought",
     // Heading over the places cards physically sit: each binder and box, and Unsorted.
     places: "Places",
     // The place for owned cards that aren't in any binder or box.

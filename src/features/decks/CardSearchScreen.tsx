@@ -175,6 +175,8 @@ export type CardSearchCollection = {
   tabs?: ReactNode
   /** why: the To buy tab keeps its list visible while a search is active. */
   summaryWhileSearching?: boolean
+  /** why: the To buy tab is a plain list, so it shows no query bar and no catalog results. */
+  hideSearch?: boolean
   summary: ReactNode
   entries: readonly OwnedCard[]
   entriesOnSearch?: boolean
@@ -1282,7 +1284,9 @@ export function CardSearch({
   // why: an owned row stands in for the card's catalog row only while it matches; an owned $20 printing doesn't hide a $3 one under `usd<=5`.
   const ownedNames = new Set(ownedItems?.map(({ owned }) => owned.entry.name))
   const shownCards = collection
-    ? catalogResults?.filter((card) => !ownedNames.has(card.name))
+    ? collection.hideSearch
+      ? undefined
+      : catalogResults?.filter((card) => !ownedNames.has(card.name))
     : catalogResults
   const listData: readonly ResultItem[] = collection
     ? [
@@ -1535,29 +1539,31 @@ export function CardSearch({
         />
         <View style={[themed($search), choosingCommander ? $searchHeader : undefined]}>
           {collection ? collection.tabs : null}
-          <View style={themed($queryRow)}>
-            <View style={$name}>{queryField}</View>
-            {collection ? (
-              <FilterButton
-                testID="collection-filter-button"
-                count={activeFilterCount}
-                onPress={() => setFiltersOpen(true)}
-              />
-            ) : (
-              <PressableIcon
-                testID="card-view-button"
-                icon={grid ? "list" : "grid"}
-                size={24}
-                color={theme.colors.tint}
-                accessibilityRole="button"
-                accessibilityLabel={translate(
-                  grid ? "decks:cardSearch.showList" : "decks:cardSearch.showImages",
-                )}
-                containerStyle={$viewToggle}
-                onPress={() => setShowsImages(!grid)}
-              />
-            )}
-          </View>
+          {!collection?.hideSearch ? (
+            <View style={themed($queryRow)}>
+              <View style={$name}>{queryField}</View>
+              {collection ? (
+                <FilterButton
+                  testID="collection-filter-button"
+                  count={activeFilterCount}
+                  onPress={() => setFiltersOpen(true)}
+                />
+              ) : (
+                <PressableIcon
+                  testID="card-view-button"
+                  icon={grid ? "list" : "grid"}
+                  size={24}
+                  color={theme.colors.tint}
+                  accessibilityRole="button"
+                  accessibilityLabel={translate(
+                    grid ? "decks:cardSearch.showList" : "decks:cardSearch.showImages",
+                  )}
+                  containerStyle={$viewToggle}
+                  onPress={() => setShowsImages(!grid)}
+                />
+              )}
+            </View>
+          ) : null}
           {suggestions.length ? (
             <ScrollView
               horizontal

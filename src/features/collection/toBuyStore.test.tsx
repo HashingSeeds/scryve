@@ -8,8 +8,8 @@ import { CardsCollection } from "./CardsCollection"
 import { LOCAL_COLLECTION_SCOPE, setCollectionScope } from "./collectionStore"
 import {
   addToToBuy,
+  changeToBuyQuantity,
   listToBuy,
-  removeFromToBuy,
   setToBuyDone,
   toBuyQuantity,
   useToBuyRevision,
@@ -104,13 +104,22 @@ describe("toBuyStore", () => {
     expect(toBuyQuantity(list, { name: "Sol Ring", printingId: "mm2-68" })).toBe(0)
   })
 
-  it("marks entries bought and removes them", () => {
+  it("steps quantity down to removal and back up", () => {
+    addToToBuy("mtg", { name: "Cyclonic Rift", printingId: "mm2-68", quantity: 1 })
+    const [entry] = listToBuy("mtg")
+    changeToBuyQuantity("mtg", entry.id, 1)
+    expect(listToBuy("mtg")[0]).toMatchObject({ quantity: 2 })
+    changeToBuyQuantity("mtg", entry.id, -1)
+    expect(listToBuy("mtg")).toHaveLength(1)
+    changeToBuyQuantity("mtg", entry.id, -1)
+    expect(listToBuy("mtg")).toHaveLength(0)
+  })
+
+  it("marks entries bought", () => {
     addToToBuy("mtg", { name: "Cyclonic Rift", printingId: "mm2-68", quantity: 1 })
     const [entry] = listToBuy("mtg")
     setToBuyDone("mtg", entry.id, true)
     expect(listToBuy("mtg")[0].done).toBe(true)
-    removeFromToBuy("mtg", entry.id)
-    expect(listToBuy("mtg")).toHaveLength(0)
   })
 
   it("isolates To buy lists per collection scope and preserves legacy local data", () => {
@@ -185,9 +194,29 @@ it("shows the To buy tab with the added card and its price", () => {
   })
   const view = renderCards()
   fireEvent.press(view.getByTestId("collection-tabs-buy"))
-  expect(view.getByText("2× Sol Ring")).toBeTruthy()
+  expect(view.getByText("Sol Ring")).toBeTruthy()
+  expect(view.getByText("2×")).toBeTruthy()
   expect(view.getByText("$2.84")).toBeTruthy()
   expect(view.getByTestId("collection-buy-total").props.children).toMatch(/^2 cards · \$2\.84/)
+})
+
+it("steps a row's quantity from the To buy tab, removing at one", () => {
+  addToToBuy("mtg", {
+    name: "Sol Ring",
+    printingId: "trc-499",
+    setCode: "trc",
+    quantity: 1,
+    priceCents: 142,
+  })
+  const [entry] = listToBuy("mtg")
+  const view = renderCards()
+  fireEvent.press(view.getByTestId("collection-tabs-buy"))
+  fireEvent.press(view.getByTestId(`collection-to-buy-plus-${entry.id}`))
+  expect(view.getByText("2×")).toBeTruthy()
+  expect(view.getByTestId("collection-buy-total").props.children).toMatch(/^2 cards · \$2\.84/)
+  fireEvent.press(view.getByTestId(`collection-to-buy-minus-${entry.id}`))
+  fireEvent.press(view.getByTestId(`collection-to-buy-minus-${entry.id}`))
+  expect(view.queryByText("Sol Ring")).toBeNull()
 })
 
 it("updates the To buy tab immediately on account switch", () => {
@@ -206,15 +235,23 @@ it("does not show $0.00 for unpriced or non-MTG cards", () => {
   addToToBuy("pokemon", { name: "Pikachu", quantity: 2 })
   const view = renderCards("pokemon")
   fireEvent.press(view.getByTestId("collection-tabs-buy"))
-  expect(view.getByText("2× Pikachu")).toBeTruthy()
+  expect(view.getByText("Pikachu")).toBeTruthy()
+  expect(view.getByText("2×")).toBeTruthy()
   expect(view.getByTestId("collection-buy-total").props.children).toBe("2 cards")
   expect(view.queryByText(/\$0\.00/)).toBeNull()
 })
 
-it("keeps the To buy list visible while a search is active", () => {
+it("keeps the To buy tab a plain list: no search bar, no catalog results", () => {
   addToToBuy("mtg", { name: "Sol Ring", printingId: "trc-499", setCode: "trc", quantity: 1 })
   const view = renderCards()
   fireEvent.press(view.getByTestId("collection-tabs-buy"))
+  expect(view.getByTestId("collection-buy-total")).toBeTruthy()
+  expect(view.queryByTestId("card-search-input")).toBeNull()
+
+  // why: the query persists across tabs, so the hidden bar must stay hidden even with a query active.
+  fireEvent.press(view.getByTestId("collection-tabs-catalog"))
   fireEvent.changeText(view.getByTestId("card-search-input"), "sol")
+  fireEvent.press(view.getByTestId("collection-tabs-buy"))
+  expect(view.queryByTestId("card-search-input")).toBeNull()
   expect(view.getByTestId("collection-buy-total")).toBeTruthy()
 })
