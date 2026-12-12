@@ -524,4 +524,38 @@ describe("collection claim", () => {
       expect(phone.claim.currentCollectionClaim()).toBeUndefined()
     }
   })
+
+  it.each(["source", "destination"])(
+    "keeps both copies when another device edits the %s offline during a move",
+    async (edited) => {
+      const server = await backend()
+      const owner = await server.account("owner-a")
+      const phone = newDevice()
+      const tablet = newDevice()
+      const box = phone.store.createBinder({ kind: "binder", name: "Trade", game: "mtg" })
+      const source = phone.store.addCollectionCard(solRing)
+      const destination = phone.store.addCollectionCard({ ...solRing, binderId: box.id })
+      const connect = (device: Device) =>
+        startSync(device, server.connect(owner.actor, device).client, owner.subject, "scope-a")
+      const stopPhone = connect(phone)
+      await settle()
+      const stopTablet = connect(tablet)
+      await settle()
+      stopPhone()
+      stopTablet()
+
+      phone.store.moveCollectionEntries([source.id], box.id, Date.now() + 10)
+      expect(phone.store.getCollectionEntry(source.id)?.binderId).toBe(box.id)
+      const entry = edited === "source" ? source : destination
+      tablet.store.updateCollectionEntry(entry.id, { condition: "LP" }, Date.now() + 20)
+      connect(phone)
+      await settle()
+      connect(tablet)
+      await settle()
+
+      expect(shelf(phone)).toEqual(shelf(tablet))
+      expect(tablet.store.getCollectionEntry(entry.id)).toMatchObject({ condition: "LP" })
+      expect(shelf(tablet).entries.reduce((sum, copy) => sum + copy.quantity, 0)).toBe(2)
+    },
+  )
 })

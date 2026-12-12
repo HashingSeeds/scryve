@@ -23,6 +23,7 @@ import {
   localRecordVersions,
   pendingSyncRecord,
   readClaimRestrictions,
+  readSyncState,
   restrictClaimLike,
   syncKey,
   type ClaimRestrictions,
@@ -575,6 +576,7 @@ function moveEntries(
   const scope = activeScope
   const isLocal = scope === LOCAL_COLLECTION_SCOPE
   const restrictions = isLocal ? readClaimRestrictions() : undefined
+  const synced = !isLocal && !!readSyncState(scope)
   const queued = sharedQueued ?? new Map<string, SyncRecord>()
   localCardDb.transaction(() => {
     for (const move of moves) {
@@ -582,6 +584,11 @@ function moveEntries(
       if (!entry || entry.binderId === binderId) continue
       const quantity = Math.min(move.quantity ?? entry.quantity, entry.quantity)
       if (quantity <= 0) continue
+      // why: sync resolves conflicts per row. Merging two stacks lets a concurrent edit undo only the deletion or only the quantity increase.
+      if (synced && quantity === entry.quantity) {
+        putEntry({ ...entry, binderId, updatedAt: now }, queued)
+        continue
+      }
       const restricted = isLocal ? claimRestrictionOf(entry.id, restrictions) : undefined
       const stack = findSameCopy(
         entry.game,
