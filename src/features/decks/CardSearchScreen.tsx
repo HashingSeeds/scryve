@@ -384,7 +384,6 @@ export function CardSearch({
   const [busy, setBusy] = useState(false)
   // why: only a locally answered set query carries the printing catalog's staleness, so its hint shows there and never over a fresh Scryfall answer.
   const [answeredBySets, setAnsweredBySets] = useState(false)
-  // why: an offline set answer leaves the device, so the connection-required notice must not call its terms unanswerable.
   const [answeredOffline, setAnsweredOffline] = useState(false)
   const [message, setMessage] = useState<string>()
   const [searchError, setSearchError] = useState<{ message: string; retryAfterMs?: number }>()
@@ -854,7 +853,6 @@ export function CardSearch({
                 setCode: printing.setCode,
                 collectorNumber: printing.collectorNumber,
                 ...(printing.rarity ? { rarity: printing.rarity } : {}),
-                // why: a printing without a thumbnail must clear the card file's, not keep the previous printing's.
                 imageUrl: printing.imageUrl,
                 smallImageUrl: printing.smallImageUrl,
               }
@@ -1440,7 +1438,7 @@ export function CardSearch({
       />
     ) : null
 
-  // why: a search the device can't answer, such as rules text or a format an older card file lacks, needs Scryfall. One the device just answered, set terms and all, does not.
+  // why: a search the device can't answer, such as rules text or a format an older card file lacks, needs Scryfall.
   const offlineSyntax =
     offline &&
     filtersCards &&
