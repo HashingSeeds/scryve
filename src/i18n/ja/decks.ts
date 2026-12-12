@@ -742,6 +742,7 @@ export default {
       "{{card}}は別のチャンピオンのシグネチャーカードです。デッキから外してください。",
     banned: "{{card}}は{{format}}で禁止されています。デッキから外してください。",
     notLegal: "{{card}}は{{format}}で使えません。デッキから外してください。",
+    notLegalGroup: "{{cards}}は{{format}}で使えません。デッキから外してください。",
     colorIdentity:
       "{{card}}は{{colors}}で、統率者の{{identity}}に含まれません。デッキから外してください。",
     colorless: "無色",
