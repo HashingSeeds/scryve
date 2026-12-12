@@ -148,7 +148,7 @@ describe("printing resolution", () => {
     )
   })
 
-  it("answers a set index only when every set is known, and only for their shared names", () => {
+  it("uses the first collector number in the requested set", () => {
     catalogDb.replacePrintings(
       "mtg",
       [
@@ -160,14 +160,11 @@ describe("printing resolution", () => {
       ],
       "v1",
     )
-    const both = catalogSetIndex("mtg", ["cmm", "neo"])
-    expect(both?.names).toEqual(new Set(["Alpha Card"]))
-    // why: the first printing in the set is the claimed one, in collector-number order.
-    expect(both?.printingByName.get("Alpha Card")?.printingId).toBe("p-cmm-1")
-    expect(catalogSetIndex("mtg", ["cmm", "nope"])).toBeUndefined()
-    expect(catalogSetIndex("mtg", ["nope", "alsono"])).toBeUndefined()
-    // why: a name printed twice in one set belongs once; its second row must not count as the second set's membership.
-    expect(catalogSetIndex("mtg", ["cmm"])?.names.has("Beta Card")).toBe(true)
+    const index = catalogSetIndex("mtg", "cmm")
+    expect(index?.get("Alpha Card")?.printingId).toBe("p-cmm-1")
+    expect(index?.get("Beta Card")?.printingId).toBe("p-cmm-2")
+    expect(index?.has("Gamma Card")).toBe(false)
+    expect(catalogSetIndex("mtg", "nope")).toBeUndefined()
   })
 
   it("prefers the stated printing, then the name, and keeps a missing stated id", () => {

@@ -138,7 +138,7 @@ import {
   oracleExcerpt,
   readsOnDevice,
   SCRYFALL_SYNTAX,
-  splitSetTerms,
+  splitSetTerm,
   type MagicCards,
 } from "./localMagicSearch"
 import { useCardDetails } from "./useCardDetails"
@@ -462,8 +462,11 @@ export function CardSearch({
   const colorFilters = parsed.colors
   const colorMatch = parsed.colorMatch ?? colorMatchPick
   const text = parsed.rest.trim()
-  // why: `s:`/`e:` set terms are answered from the printing catalog, so they split off before the search and leave the rest syntax-free for the card file.
-  const { text: localText, sets: typedSets } = useMemo(() => splitSetTerms(text), [text])
+  const { text: localText, setCode } = splitSetTerm(text)
+  const setIndex = useMemo(() => {
+    void catalogSync.version
+    return setCode && magicCards ? catalogSetIndex(game, setCode) : undefined
+  }, [game, setCode, magicCards, catalogSync.version])
   // why: suggestions follow the bar's unfinished last word, not its focus, since clicking one on web blurs the bar first.
   const suggestions = source
     ? querySuggestions(source, query, cardFilters, (id) =>
@@ -759,9 +762,8 @@ export function CardSearch({
 
   useEffect(() => {
     // why: looking up rules never adds a card, so offline it can search the card file, which lacks the full details an add needs.
-    const setIndex = typedSets.length ? catalogSetIndex(game, typedSets) : undefined
     const local =
-      searchRequested && (!offline || lookup) && (typedSets.length === 0 || setIndex)
+      searchRequested && (!offline || lookup) && (!setCode || setIndex)
         ? localMagicSearch(magicCards, nameIndex, {
             text: localText,
             commander: choosingCommander,
@@ -769,7 +771,7 @@ export function CardSearch({
             colors: colorFilters,
             colorMatch,
             filters: picked,
-            names: setIndex?.names,
+            names: setIndex,
           })
         : undefined
     const remoteQuery = scryfallQuery({
@@ -839,20 +841,18 @@ export function CardSearch({
         ),
     )
     if (answered) {
-      // why: a set-filtered result claims the matching printing, so its row and the card it adds show that set, number and price.
-      // why: a set-filtered result claims the matching printing, so its row and the card it adds show that set, number, art and price.
       const withSetPrinting = (cards: readonly SearchCard[]): SearchCard[] =>
         setIndex
           ? cards.map((card) => {
-              const printing = setIndex.printingByName.get(card.name)
+              const printing = setIndex.get(card.name)
               if (!printing || !("scryfallId" in card)) return card
               return {
                 ...card,
                 scryfallId: printing.printingId,
-                ...(printing.setName ? { setName: printing.setName } : {}),
+                setName: printing.setName,
                 setCode: printing.setCode,
                 collectorNumber: printing.collectorNumber,
-                ...(printing.rarity ? { rarity: printing.rarity } : {}),
+                rarity: printing.rarity,
                 imageUrl: printing.imageUrl,
                 smallImageUrl: printing.smallImageUrl,
               }
@@ -862,7 +862,7 @@ export function CardSearch({
       setResultsQuery(text)
       setResults(withSetPrinting([...answered.found, ...answered.text.map(({ card }) => card)]))
       setBusy(false)
-      setAnsweredBySets(typedSets.length > 0)
+      setAnsweredBySets(Boolean(setIndex))
       setAnsweredOffline(Boolean(offline))
       return
     }
@@ -932,7 +932,8 @@ export function CardSearch({
     backgroundPairing,
     text,
     localText,
-    typedSets,
+    setIndex,
+    setCode,
     offline,
     offlineCandidates,
     choosingCommander,
@@ -947,7 +948,6 @@ export function CardSearch({
     nameIndex,
     magicCards,
     lookup,
-    catalogSync.version,
   ])
 
   function landingSection(card: SectionCard, to: string) {

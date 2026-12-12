@@ -426,6 +426,8 @@ export default {
     scanLabel: "Escanear una carta con la cámara",
     showImages: "Mostrar imágenes de cartas",
     showList: "Mostrar como lista",
+    catalogStale:
+      "Antigüedad de los datos de cartas en este dispositivo: {{count}} días. Es posible que falten ediciones más recientes.",
   },
   cardScan: {
     title: "Escanear cartas",

@@ -400,6 +400,8 @@ export default {
     scanLabel: "카메라로 카드 스캔",
     showImages: "카드 이미지 보기",
     showList: "목록으로 보기",
+    catalogStale:
+      "이 기기의 카드 데이터는 {{count}}일 전 데이터이므로 더 최근에 발매된 카드는 없을 수 있습니다.",
   },
   cardScan: {
     title: "카드 스캔",

@@ -1783,7 +1783,11 @@ describe("per-card prices and owned badges in card search", () => {
         />
       </ThemeProvider>,
     )
+    const setReads = jest.spyOn(catalogDb, "findPrintingsBySet")
+    fireEvent.changeText(view.getByTestId("card-search-input"), "s:cmm so")
     fireEvent.changeText(view.getByTestId("card-search-input"), "s:cmm sol")
+    expect(setReads).toHaveBeenCalledTimes(1)
+    setReads.mockRestore()
     await act(async () => {})
     expect(view.getByText("Sol Ring")).toBeTruthy()
     expect(view.getByText("CMM • #410")).toBeTruthy()

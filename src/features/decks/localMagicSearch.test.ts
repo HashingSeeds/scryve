@@ -4,7 +4,7 @@ import {
   type MagicSearch,
   oracleExcerpt,
   parseMagicCards,
-  splitSetTerms,
+  splitSetTerm,
 } from "./localMagicSearch"
 import { compareCardNames, magicTextIndex } from "../../../convex/lib/magicDataset"
 
@@ -409,14 +409,13 @@ test("oracleExcerpt preserves symbols, punctuation, and capitalization from orac
   ).toBe("{2}{G}{G}{G}: Elf creatures you control get +3/+3 until end of turn.")
 })
 
-test("set terms split off the text and leave the rest syntax-free", () => {
-  expect(splitSetTerms("pica s:trk")).toEqual({ text: "pica", sets: ["trk"] })
-  expect(splitSetTerms("s:TRK pica e:neo")).toEqual({ text: "pica", sets: ["trk", "neo"] })
-  expect(splitSetTerms("s:trk")).toEqual({ text: "", sets: ["trk"] })
-  expect(splitSetTerms("pica")).toEqual({ text: "pica", sets: [] })
-  // why: a quoted or unsupported value stays as typed, and its syntax characters keep the query off the device.
-  expect(splitSetTerms('s:"trk" pica')).toEqual({ text: 's:"trk" pica', sets: [] })
-  expect(splitSetTerms("s: pica")).toEqual({ text: "s: pica", sets: [] })
+test("only a single set with plain text can be answered locally", () => {
+  expect(splitSetTerm("pica s:trk")).toEqual({ text: "pica", setCode: "trk" })
+  expect(splitSetTerm("e:TRK pica")).toEqual({ text: "pica", setCode: "trk" })
+  expect(splitSetTerm("s:trk")).toEqual({ text: "", setCode: "trk" })
+  for (const text of ["pica", "s:cmm sol e:lea", 's:"trk" pica', "s: pica", "s:cmm usd<1"]) {
+    expect(splitSetTerm(text)).toEqual({ text })
+  }
 })
 
 test("a names allowlist narrows candidates, including a set-only search", () => {

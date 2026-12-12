@@ -293,31 +293,12 @@ export function resolveCardPrinting(
   return resolveCardPrintings(game, [card], options)[0]
 }
 
-/** why: a set-filtered search narrows candidates on the device, so the set index loads once per query and each result claims its first printing in the set. Scryfall ANDs set terms, so every typed set must have rows and only their shared names answer locally. */
-export function catalogSetIndex(
-  game: string,
-  sets: readonly string[],
-): { names: Set<string>; printingByName: Map<string, CatalogPrinting> } | undefined {
-  if (sets.length === 0) return undefined
-  const lists = sets.map((set) => catalogDb.findPrintingsBySet(game, set))
-  if (lists.some((rows) => rows.length === 0)) return undefined
-  const counts = new Map<string, number>()
-  const printingByName = new Map<string, CatalogPrinting>()
-  for (const rows of lists) {
-    // why: a name printed twice in one set holds two rows, so membership counts once per set, not per row.
-    const seen = new Set<string>()
-    for (const row of rows) {
-      if (seen.has(row.name)) continue
-      seen.add(row.name)
-      counts.set(row.name, (counts.get(row.name) ?? 0) + 1)
-      if (!printingByName.has(row.name)) printingByName.set(row.name, row)
-    }
+export function catalogSetIndex(game: string, setCode: string) {
+  const byName = new Map<string, CatalogPrinting>()
+  for (const row of catalogDb.findPrintingsBySet(game, setCode)) {
+    if (!byName.has(row.name)) byName.set(row.name, row)
   }
-  const names = new Set(
-    [...counts].filter(([, count]) => count === lists.length).map(([name]) => name),
-  )
-  if (names.size === 0) return undefined
-  return { names, printingByName }
+  return byName.size ? byName : undefined
 }
 
 export interface ResolvedCardIdentity {

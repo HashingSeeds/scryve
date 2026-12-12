@@ -432,6 +432,8 @@ export default {
     scanLabel: "Scanner une carte avec l’appareil photo",
     showImages: "Afficher les images des cartes",
     showList: "Afficher en liste",
+    catalogStale:
+      "Les données des cartes sur cet appareil datent de {{count}} jours. Les éditions récentes peuvent donc manquer.",
   },
   cardScan: {
     title: "Scanner des cartes",
