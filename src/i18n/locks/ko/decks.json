@@ -485,6 +485,8 @@
   "collection.tradeScanReceive": "ab2905cd3c85.35dae89974a0",
   "collection.ownershipSummary": "a557eac0dfad.0c71c40020b1",
   "collection.ownershipMissing": "49abba58eb11.153e14c20fc9",
+  "collection.ownershipMissingPartial": "6855506ad44b.0086fe177fde",
+  "collection.ownershipMissingNoPrice": "afa3f107d3d0.1ad44c5dccee",
   "collection.ownershipComplete": "9b5a56d74406.2c779e251c50",
   "collection.ownedBadge": "6e6bb76b5b7b.caa65ecb9c53",
   "collection.ownedCount": "b7960b43ef01.9bc019ac9003",

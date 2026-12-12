@@ -20,6 +20,7 @@ import { useCollectionRevision } from "@/features/collection/collectionStore"
 import { computeDeckOwnershipViews } from "@/features/collection/deckOwnership"
 import {
   NO_STORE_PICKS,
+  STORES,
   planStoreCheckout,
   usePreferredCheckoutStore,
   type StorePicks,
@@ -249,14 +250,38 @@ export function DeckView({
   }, [catalogSync.version, game, showOwnership])
   const preferredStore = usePreferredCheckoutStore(game)
   // why: the bar shows what the Buy missing sheet charges at the player's chosen store, so the two totals agree.
-  const missingCents = useMemo(
+  const checkoutPlan = useMemo(
     () =>
       ownership && ownership.missingCards > 0
         ? planStoreCheckout(game, ownership.items, preferredStore, printingPicks[preferredStore])
-            .totalCents
-        : 0,
+        : undefined,
     [game, ownership, preferredStore, printingPicks],
   )
+  const missingCents = checkoutPlan?.totalCents ?? 0
+  // why: the total only covers copies with a usable price; excluded or unpriced copies must not read as included.
+  const pricedMissingCopies =
+    checkoutPlan?.lines.reduce(
+      (sum, line) => sum + (line.unitCents !== undefined ? line.item.missing : 0),
+      0,
+    ) ?? 0
+  const missingLine =
+    !ownership || ownership.missingCards === 0
+      ? undefined
+      : pricedMissingCopies > 0 && missingCents > 0 && pricedMissingCopies < ownership.missingCards
+        ? translate("decks:collection.ownershipMissingPartial", {
+            missing: ownership.missingCards,
+            cost: formatCurrency(missingCents, "USD"),
+            priced: pricedMissingCopies,
+            store: STORES[preferredStore],
+          })
+        : missingCents > 0 && pricedMissingCopies >= ownership.missingCards
+          ? translate("decks:collection.ownershipMissing", {
+              missing: ownership.missingCards,
+              cost: formatCurrency(missingCents, "USD"),
+            })
+          : translate("decks:collection.ownershipMissingNoPrice", {
+              missing: ownership.missingCards,
+            })
   const issues = useDeckIssues(game, format, shownCards)
   const sectionLabel = (id: string) => deckSections.find((section) => section.id === id)?.label
   const cardsMessage = !building ? null : cardsUnavailable ? (
@@ -394,10 +419,7 @@ export function DeckView({
                       text={
                         ownership.missingCards === 0
                           ? translate("decks:collection.ownershipComplete")
-                          : translate("decks:collection.ownershipMissing", {
-                              missing: ownership.missingCards,
-                              cost: formatCurrency(missingCents, "USD"),
-                            })
+                          : (missingLine ?? "")
                       }
                     />
                   </View>

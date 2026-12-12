@@ -610,6 +610,8 @@ export default {
     tradeScanReceive: "مسح ما تستلمه",
     ownershipSummary: "المملوك: {{owned}} من {{total}}",
     ownershipMissing: "الناقص: {{missing}} · {{cost}}",
+    ownershipMissingPartial: "النسخ الناقصة: {{missing}} · {{cost}} مقابل {{priced}} لدى {{store}}",
+    ownershipMissingNoPrice: "النسخ الناقصة: {{missing}}",
     ownershipComplete: "تملك كل بطاقات هذه المجموعة",
     ownedBadge: "مملوكة",
     ownedCount_zero: "{{count}} نسخة مملوكة",

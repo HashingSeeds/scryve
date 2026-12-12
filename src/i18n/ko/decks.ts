@@ -558,6 +558,8 @@ export default {
     tradeScanReceive: "받는 카드 스캔",
     ownershipSummary: "{{total}}장 중 {{owned}}장 보유",
     ownershipMissing: "{{missing}}장 부족 · {{cost}}",
+    ownershipMissingPartial: "{{missing}}장 부족 · {{store}}에서 {{priced}}장 {{cost}}",
+    ownershipMissingNoPrice: "{{missing}}장 부족",
     ownershipComplete: "이 덱의 카드를 모두 보유하고 있습니다",
     ownedBadge: "보유",
     ownedCount_other: "{{count}}장 보유",
