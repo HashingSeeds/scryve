@@ -8,7 +8,8 @@ import { localCardDb } from "@/storage/localDb"
 import { onStorageClear, storage } from "@/utils/storage"
 
 import { readCardFaces } from "./cardFaces"
-import { cardDetailsKey, type DeckCard } from "./deckCards"
+import { cardDetailsKey, cardSection, type DeckCard } from "./deckCards"
+import { loadedMagicCards } from "./useMagicCards"
 import { api } from "../../../convex/_generated/api"
 import { readsCardDetails } from "../../../convex/lib/deckRules"
 import { systemDefinition } from "../../../convex/lib/systems"
@@ -321,14 +322,85 @@ function missingPauperCommanderLegality(
   )
 }
 
+function stalePauperCommanderLegality(
+  game: string,
+  details: FocusedCardDetails,
+  format?: string,
+  section?: string,
+) {
+  if (
+    format !== "paupercommander" ||
+    systemDefinition(game)?.integration.capabilities.cardCatalog.provider !== "scryfall" ||
+    details.facets !== undefined ||
+    details.pauperCommanderLegality === undefined
+  )
+    return false
+  const flagged =
+    details.pauperCommanderLegality === "banned" ||
+    (section !== "commander" && details.pauperCommanderLegality !== "legal")
+  return (
+    flagged &&
+    !(Date.parse(details.commanderRulesUpdatedAt ?? "") >= Date.now() - COMMANDER_RULES_TTL_MS)
+  )
+}
+
+function datasetDisagreesWithLegality(
+  game: string,
+  cardName: string | undefined,
+  details: FocusedCardDetails,
+  format?: string,
+  section?: string,
+) {
+  if (
+    !cardName ||
+    systemDefinition(game)?.integration.capabilities.cardCatalog.provider !== "scryfall"
+  )
+    return false
+  const dataset = loadedMagicCards?.()
+  if (!dataset || !Number.isFinite(dataset.versionMs)) return false
+  const updatedAt = Date.parse(details.commanderRulesUpdatedAt ?? "")
+  if (Number.isFinite(updatedAt) && updatedAt >= dataset.versionMs) return false
+  const datasetCard = dataset.byName.get(cardName)
+  if (!datasetCard) return false
+  if (
+    details.commanderLegality !== undefined &&
+    datasetCard.commanderLegality !== undefined &&
+    details.commanderLegality !== datasetCard.commanderLegality
+  )
+    return true
+  if (
+    format === "paupercommander" &&
+    section !== "commander" &&
+    details.pauperCommanderLegality !== undefined &&
+    dataset.knownFormats.has("paupercommander")
+  ) {
+    const datasetLegal = datasetCard.legalFormats?.includes("paupercommander") ?? false
+    if ((details.pauperCommanderLegality === "legal") !== datasetLegal) return true
+  }
+  return false
+}
+
+function needsLegalityRepair(
+  game: string,
+  details: FocusedCardDetails,
+  format?: string,
+  section?: string,
+  cardName?: string,
+) {
+  return (
+    missingPauperCommanderLegality(game, details, format) ||
+    staleCommanderLegality(details) ||
+    stalePauperCommanderLegality(game, details, format, section) ||
+    datasetDisagreesWithLegality(game, cardName, details, format, section)
+  )
+}
+
 /**
  * why: Lorcana text cached before the catalog resynced keeps its printed line wraps. Resynced lines are whole
  * abilities, so a line that runs on into lowercase or a "+1", or a long line cut off mid-sentence, marks the old text.
  */
-export function staleCardDetails(game: string, details: FocusedCardDetails, format?: string) {
+function staleNonLegalityDetails(game: string, details: FocusedCardDetails) {
   if (partialMagicDetails(details)) return true
-  if (staleCommanderLegality(details)) return true
-  if (missingPauperCommanderLegality(game, details, format)) return true
   if (game !== "lorcana") return false
   const lines = (details.oracleText ?? "").split("\n")
   return lines
@@ -338,6 +410,19 @@ export function staleCardDetails(game: string, details: FocusedCardDetails, form
         /^([a-z]|\+\d)/.test(next) ||
         (!/[.)!?:"”]$/.test(lines[index]) && lines[index].split(" ").length > 5),
     )
+}
+
+export function staleCardDetails(
+  game: string,
+  details: FocusedCardDetails,
+  format?: string,
+  section?: string,
+  cardName?: string,
+) {
+  return (
+    staleNonLegalityDetails(game, details) ||
+    needsLegalityRepair(game, details, format, section, cardName)
+  )
 }
 
 type DetailLookup = {
@@ -364,14 +449,15 @@ function lookupFor(
 ): DetailLookup | undefined {
   const key = cardDetailsKey(card, game)
   const entry = cached[key]
-  const onlyMissingPdh =
+  const section = cardSection(card)
+  const onlyNeedsLegalityRepair =
     entry !== undefined &&
-    !staleCardDetails(game, entry) &&
-    missingPauperCommanderLegality(game, entry, format)
+    !staleNonLegalityDetails(game, entry) &&
+    needsLegalityRepair(game, entry, format, section, card.name)
   const stale =
     entry !== undefined &&
-    staleCardDetails(game, entry, format) &&
-    !(onlyMissingPdh && repairAttempted.has(key))
+    staleCardDetails(game, entry, format, section, card.name) &&
+    !(onlyNeedsLegalityRepair && repairAttempted.has(key))
   // why: only catalog cards send facets; Scryfall details never have them, so asking again would loop.
   if (entry && !stale && (!wantsFacets || card.scryfallId || entry.facets !== undefined))
     return undefined
@@ -392,6 +478,14 @@ async function fetchCardDetailsInternal(
   const format = options?.format
   const cached = loadCardDetails(store)
   const wantsFacets = readsCardDetails(game)
+  const cardMeta = new Map<string, { name: string; section: string }>()
+  for (const card of cards) {
+    const key = cardDetailsKey(card, game)
+    const section = cardSection(card)
+    const previous = cardMeta.get(key)
+    if (!previous || (previous.section === "commander" && section !== "commander"))
+      cardMeta.set(key, { name: card.name, section })
+  }
   const lookups = [
     ...new Map(
       cards
@@ -406,12 +500,13 @@ async function fetchCardDetailsInternal(
     const settled = await Promise.allSettled(waiting)
     if (!retry) return found
     if (settled.every((result) => result.status === "fulfilled")) {
-      if (format !== "paupercommander" || waiting.length === 0) return found
+      if (waiting.length === 0) return found
       const refreshed = loadCardDetails(store)
       const waitedStale = lookups.flatMap((item) => {
         if (!item.scryfallId || repairAttempted.has(item.key)) return []
         const entry = refreshed[item.key]
-        return entry && missingPauperCommanderLegality(game, entry, format)
+        const meta = cardMeta.get(item.key)
+        return entry && needsLegalityRepair(game, entry, format, meta?.section, meta?.name)
           ? [{ key: item.key, scryfallId: item.scryfallId }]
           : []
       })
@@ -495,21 +590,35 @@ async function fetchCardDetailsInternal(
     }
     return healed
   }
-  /** why: detailsBatch serves cached server rows whatever their age, so a batch result still carrying a stale flag is repaired through byIds, which refetches rows older than the freshness window. */
-  const healStale = async (found: DetailBatch) => {
+  /** why: detailsBatch serves cached server rows whatever their age and omits cards absent from cardReferences, so stale or missing legality rows repair through byIds. */
+  const healStale = async (batch: readonly DetailLookup[], found: DetailBatch) => {
     const lookupByKey = new Map(lookups.map((item) => [item.key, item]))
-    const stale = found.flatMap((entry) => {
+    const foundKeys = new Set(found.map((entry) => entry.key))
+    const staleFromFound = found.flatMap((entry) => {
       const scryfallId = lookupByKey.get(entry.key)?.scryfallId
-      const staleLegality =
-        missingPauperCommanderLegality(game, entry.details, format) ||
-        staleCommanderLegality(entry.details)
-      if (!scryfallId || repairAttempted.has(entry.key) || !staleLegality) return []
+      const meta = cardMeta.get(entry.key)
+      if (
+        !scryfallId ||
+        repairAttempted.has(entry.key) ||
+        !needsLegalityRepair(game, entry.details, format, meta?.section, meta?.name)
+      )
+        return []
       return [{ key: entry.key, scryfallId }]
     })
-    const healed = await healStaleItems(stale)
+    const staleMissing = batch.flatMap((item) => {
+      if (!item.scryfallId || foundKeys.has(item.key) || repairAttempted.has(item.key)) return []
+      const local = cached[item.key]
+      const meta = cardMeta.get(item.key)
+      if (!local || !needsLegalityRepair(game, local, format, meta?.section, meta?.name)) return []
+      return [{ key: item.key, scryfallId: item.scryfallId }]
+    })
+    const healed = await healStaleItems([...staleFromFound, ...staleMissing])
     if (healed.length === 0) return found
     const healedByKey = new Map(healed.map((entry) => [entry.key, entry]))
-    return found.map((entry) => healedByKey.get(entry.key) ?? entry)
+    return [
+      ...found.map((entry) => healedByKey.get(entry.key) ?? entry),
+      ...healed.filter((entry) => !foundKeys.has(entry.key)),
+    ]
   }
   if (items.length === 0) return await retryFailed([])
   const chunks = chunked(items, 400).map((batch) => {
@@ -520,7 +629,7 @@ async function fetchCardDetailsInternal(
         saveCardDetails(Object.fromEntries(found.map((entry) => [entry.key, entry.details])), store)
         return found
       })
-      .then((found) => healStale(found))
+      .then((found) => healStale(batch, found))
     for (const item of batch) inFlight.set(item.key, chunkRequest)
     return chunkRequest.finally(() => {
       for (const item of batch)

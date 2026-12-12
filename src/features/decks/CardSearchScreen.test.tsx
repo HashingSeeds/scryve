@@ -1237,6 +1237,31 @@ describe("with the device's Magic card file", () => {
     expect(mockAction).not.toHaveBeenCalled()
   })
 
+  it("replaces a stale non-legal cached copy and refreshes from Scryfall when added from the device file", async () => {
+    saveCardDetails({
+      shivan: {
+        ...shivan,
+        oracleText: "Flying",
+        commanderLegality: "not_legal",
+        commanderRulesUpdatedAt: "2026-01-01T00:00:00.000Z",
+      },
+    })
+    mockAction.mockResolvedValue({
+      ...shivan,
+      oracleText: "Flying",
+      commanderLegality: "legal",
+      commanderRulesUpdatedAt: new Date().toISOString(),
+    })
+    const { view } = await searchFor("dragon")
+    fireEvent.press(view.getByLabelText("Add Shivan Dragon to deck"))
+    expect(loadCardDetails().shivan?.commanderLegality).toBe("legal")
+    expect(mockAction).toHaveBeenCalledTimes(1)
+    expect(mockAction).toHaveBeenCalledWith(expect.anything(), {
+      scryfallId: "shivan",
+      deviceId: expect.any(String),
+    })
+  })
+
   it("suggests how to finish a term while the player types it", async () => {
     const { view } = await searchFor("")
     const input = view.getByTestId("card-search-input")

@@ -36,6 +36,7 @@ function popularityRank(card: MagicDatasetCard | undefined, knowsPopularity: boo
 }
 
 export type MagicCards = {
+  versionMs: number
   cards: MagicDatasetCard[]
   keys: string[]
   keyText: string
@@ -122,6 +123,9 @@ export function parseMagicCards(text: string): MagicCards {
   const knownFormats = new Set<string>()
   for (const card of cards) for (const format of card.legalFormats ?? []) knownFormats.add(format)
   return {
+    versionMs: /^\d{4}-\d{2}-\d{2}/.test(dataset.version)
+      ? Date.parse(dataset.version)
+      : Number.NaN,
     cards,
     keys,
     keyText: keys.join("\n"),

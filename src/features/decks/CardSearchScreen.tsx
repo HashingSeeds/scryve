@@ -83,6 +83,7 @@ import {
   partialMagicDetails,
   readCardDetail,
   saveCardDetails,
+  staleCardDetails,
 } from "./cardDetailsCache"
 import { CardFilterGroup } from "./CardFilterGroup"
 import {
@@ -995,7 +996,11 @@ export function CardSearch({
     if (!("scryfallId" in card)) return
     const cached = readCardDetail(card.scryfallId)
     const details =
-      partialMagicDetails(card) && cached && !partialMagicDetails(cached) ? cached : card
+      partialMagicDetails(card) &&
+      cached &&
+      !staleCardDetails(game, cached, format, section, card.name)
+        ? cached
+        : card
     if (details === card) saveCardDetails({ [card.scryfallId]: card })
     setCachedRules((current) => ({ ...current, [card.scryfallId]: details }))
   }
@@ -1025,7 +1030,7 @@ export function CardSearch({
     if (
       !error &&
       "scryfallId" in card &&
-      partialMagicDetails(readCardDetail(card.scryfallId) ?? card)
+      staleCardDetails(game, readCardDetail(card.scryfallId) ?? card, format, to, card.name)
     )
       completeDetails(card.scryfallId)
     setMessage(error ?? translate("decks:cardSearch.added", { card: card.name }))

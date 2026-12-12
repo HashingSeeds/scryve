@@ -1316,6 +1316,85 @@ describe("card lookup by names", () => {
       t.action(api.cards.byNames, { names: ["Sol Ring", "Acidic Slime"] }),
     ).resolves.toMatchObject({ cards: [{ name: "Sol Ring" }], lookupFailed: true })
   })
+
+  it("refreshes a cached card whose non-legal Commander status expired and caches the updated legality", async () => {
+    const t = makeConvexTest()
+    const id = "317704a8-a3c2-400c-bbe0-2cbc6fe10710"
+    await t.mutation(internal.cards.cache, {
+      scryfallId: id,
+      oracleId: "1397e7d5-4aa4-4c8d-8957-845579b775f7",
+      name: "Tactical Officer",
+      setName: "Star Trek",
+      commanderEligibility: "ineligible",
+      commanderLegality: "not_legal",
+      pauperCommanderLegality: "not_legal",
+    })
+    await t.run(async (ctx) => {
+      const row = await ctx.db
+        .query("cardReferences")
+        .withIndex("by_scryfall_id", (q) => q.eq("scryfallId", id))
+        .unique()
+      if (!row) throw new Error("Missing reference")
+      await ctx.db.patch(row._id, { updatedAt: Date.now() - 25 * 60 * 60 * 1000 })
+    })
+    const fetchSpy = jest.spyOn(global, "fetch").mockImplementation(() =>
+      response({
+        object: "list",
+        data: [
+          {
+            id,
+            oracle_id: "1397e7d5-4aa4-4c8d-8957-845579b775f7",
+            name: "Tactical Officer",
+            set_name: "Star Trek",
+            type_line: "Creature — Human Officer",
+            color_identity: ["W"],
+            legalities: { commander: "legal", paupercommander: "legal" },
+            keywords: [],
+          },
+        ],
+      }),
+    )
+
+    await expect(
+      t.action(api.cards.byNames, { names: ["Tactical Officer"] }),
+    ).resolves.toMatchObject({
+      cards: [{ scryfallId: id, commanderLegality: "legal", pauperCommanderLegality: "legal" }],
+      lookupFailed: false,
+    })
+    expect(fetchSpy).toHaveBeenCalledTimes(1)
+    expect(
+      await t.query(api.cards.detailsBatch, { game: "mtg", items: [{ key: id, scryfallId: id }] }),
+    ).toEqual([{ key: id, details: expect.objectContaining({ commanderLegality: "legal" }) }])
+  })
+
+  it("falls back to a stale non-legal cached card without failing when Scryfall is unavailable", async () => {
+    const t = makeConvexTest()
+    const id = "6711e910-e5a8-4602-9559-de5374bffff2"
+    await t.mutation(internal.cards.cache, {
+      scryfallId: id,
+      oracleId: "28914782-92f4-407f-beb6-5e290a49000c",
+      name: "Free Borg Revolutionaries",
+      setName: "Star Trek",
+      commanderEligibility: "ineligible",
+      commanderLegality: "not_legal",
+    })
+    await t.run(async (ctx) => {
+      const row = await ctx.db
+        .query("cardReferences")
+        .withIndex("by_scryfall_id", (q) => q.eq("scryfallId", id))
+        .unique()
+      if (!row) throw new Error("Missing reference")
+      await ctx.db.patch(row._id, { updatedAt: Date.now() - 25 * 60 * 60 * 1000 })
+    })
+    jest.spyOn(global, "fetch").mockImplementation(() => response({}, 503))
+
+    await expect(
+      t.action(api.cards.byNames, { names: ["Free Borg Revolutionaries"] }),
+    ).resolves.toMatchObject({
+      cards: [{ scryfallId: id, commanderLegality: "not_legal" }],
+      lookupFailed: false,
+    })
+  })
 })
 
 describe("card search query limits", () => {

@@ -77,7 +77,8 @@ export function useCardDetails(card?: CardLookup, requireCommanderRules = false)
           : undefined)
       const enrichmentKey = `${detailKey}:${attempt}`
       const needsFaces = catalogProvider === "scryfall" && name.includes(" // ")
-      const stale = warmed !== undefined && staleCardDetails(game, warmed)
+      const stale =
+        warmed !== undefined && staleCardDetails(game, warmed, undefined, undefined, name)
       if (
         warmed &&
         (offline ||
