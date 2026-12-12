@@ -483,9 +483,11 @@ export default {
   },
   collection: {
     pickPrinting: "인쇄본 선택",
+    filterPrintings: "세트 또는 번호로 필터링",
     finishLabel: "마감",
     conditionLabel: "상태",
     noPrintings: "저장된 인쇄본이 아직 없습니다.",
+    noMatchingPrintings: "일치하는 인쇄본이 없습니다.",
     retailTotal: "소매가 {{total}}",
     buylistTotal: "매입가 {{total}}",
     sortRecent: "최근",

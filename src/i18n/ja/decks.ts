@@ -490,9 +490,11 @@ export default {
   },
   collection: {
     pickPrinting: "収録版を選択",
+    filterPrintings: "セットや番号で絞り込む",
     finishLabel: "仕上げ",
     conditionLabel: "状態",
     noPrintings: "キャッシュされた収録版はまだありません。",
+    noMatchingPrintings: "一致する収録版がありません。",
     retailTotal: "販売価格 {{total}}",
     buylistTotal: "買取 {{total}}",
     sortRecent: "新しい順",

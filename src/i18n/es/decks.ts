@@ -514,9 +514,11 @@ export default {
   },
   collection: {
     pickPrinting: "Elegir edición",
+    filterPrintings: "Filtrar por colección o número",
     finishLabel: "Acabado",
     conditionLabel: "Estado",
     noPrintings: "Aún no hay ediciones en caché.",
+    noMatchingPrintings: "No hay ediciones que coincidan.",
     retailTotal: "Venta: {{total}}",
     buylistTotal: "Recompra: {{total}}",
     sortRecent: "Recientes",

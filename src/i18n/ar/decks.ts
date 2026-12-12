@@ -525,9 +525,11 @@ export default {
   },
   collection: {
     pickPrinting: "اختر الإصدار",
+    filterPrintings: "تصفية حسب التوسعة أو الرقم",
     finishLabel: "اللمسة النهائية",
     conditionLabel: "الحالة",
     noPrintings: "لا إصدارات محفوظة بعد.",
+    noMatchingPrintings: "لا توجد إصدارات مطابقة.",
     retailTotal: "سعر التجزئة: {{total}}",
     buylistTotal: "قائمة الشراء: {{total}}",
     sortRecent: "الأحدث",
