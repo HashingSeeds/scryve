@@ -1,7 +1,7 @@
 import { useCallback, useContext, useEffect, useRef, useState } from "react"
 import type { LayoutChangeEvent, StyleProp, ViewStyle } from "react-native"
 import { Platform, StyleSheet, useWindowDimensions, View } from "react-native"
-import Animated, { useAnimatedStyle } from "react-native-reanimated"
+import Animated, { FadeIn, FadeOut, useAnimatedStyle } from "react-native-reanimated"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 
 import { BoardLayoutEpochContext } from "@/devtools/perfMetrics"
@@ -1125,9 +1125,11 @@ export function PlayerGrid({
                   const frame = frames[rowIndex]?.[columnIndex]
                   if (!frame || index === null || index === undefined) {
                     return (
-                      <View
+                      <Animated.View
                         key={`empty-${rowIndex}-${columnIndex}`}
                         testID={`player-grid-empty-${rowIndex}-${columnIndex}`}
+                        entering={CELL_IN}
+                        exiting={CELL_OUT}
                         style={themed($cell)}
                       />
                     )
@@ -1150,9 +1152,11 @@ export function PlayerGrid({
                   })
                   return (
                     // why: keyed by seat, not player id, so a rematch reuses cards; remounting every seat kept old native animation memory.
-                    <View
+                    <Animated.View
                       key={table?.tableRules.pokemon ? player.id : `seat-${index}`}
                       testID={`player-cell-seat-${seatNumber}`}
+                      entering={CELL_IN}
+                      exiting={CELL_OUT}
                       style={themed($cell)}
                       onLayout={nameBoard.onCellLayout(`seat-${index}`, rowIndex)}
                     >
@@ -1166,7 +1170,7 @@ export function PlayerGrid({
                           style: corners,
                         })}
                       </CounterNameHostContext.Provider>
-                    </View>
+                    </Animated.View>
                   )
                 })}
               </View>
@@ -1177,7 +1181,17 @@ export function PlayerGrid({
             {renderDefenderPicker()}
           </Animated.View>
         </CommanderFling>
-        {covered ? <View pointerEvents="none" style={themed($coverScrim)} /> : null}
+        {covered ? (
+          // why: FadeIn would drive this layer's own opacity to 1 and hide the board; the dim lives on the child, the fade on the wrapper.
+          <Animated.View
+            pointerEvents="none"
+            entering={SCRIM_IN}
+            exiting={SCRIM_OUT}
+            style={$scrimLayer}
+          >
+            <View style={themed($coverScrim)} />
+          </Animated.View>
+        ) : null}
       </View>
     </BoardLayoutEpochContext.Provider>
   )
@@ -1314,3 +1328,12 @@ const $coverScrim: ThemedStyle<ViewStyle> = ({ colors }) => ({
 })
 
 const $unmeasured: ViewStyle = { opacity: 0 }
+
+// why: the menu cover and game end used to snap the dim on and off; a fade keeps the board's light steady while chrome moves over it.
+const SCRIM_MS = 220
+const SCRIM_IN = FadeIn.duration(SCRIM_MS)
+const SCRIM_OUT = FadeOut.duration(SCRIM_MS)
+const $scrimLayer: ViewStyle = StyleSheet.absoluteFill
+// why: seats joining or leaving the grid fade in place instead of popping; fades never move layout, so the name board's cell measures stay exact.
+const CELL_IN = FadeIn.duration(SCRIM_MS)
+const CELL_OUT = FadeOut.duration(SCRIM_MS)
