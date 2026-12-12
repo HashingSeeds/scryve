@@ -158,6 +158,7 @@ import {
 } from "../../../convex/lib/systems"
 import { canReadCardText } from "../../../modules/card-text-reader"
 
+type PreviewCard = DeckCard & Pick<BuyPrinting, "setCode" | "collectorNumber">
 export type SearchCard = FunctionReturnType<typeof api.cards.search>[number]
 type OwnedCard = ValuedCollectionEntry<StoredCollectionEntry>
 type ListEntry = GuestDeckPayload["cards"][number]
@@ -175,8 +176,8 @@ export type CardSearchCollection = {
   searchReset?: number
   /** why: the Catalog and Places landing tabs render above the search row. */
   tabs?: ReactNode
-  /** why: the To buy tab keeps its list visible while a search is active. */
-  summaryWhileSearching?: boolean
+  /** why: the To buy tab is a plain list, so it shows no query bar and no catalog results. */
+  hideSearch?: boolean
   summary: ReactNode
   entries: readonly OwnedCard[]
   entriesOnSearch?: boolean
@@ -345,7 +346,7 @@ export function CardSearch({
   const filtersCards = source !== undefined
   const showsColors = source === SCRYFALL_SOURCE
   const imageCredit = systemDefinition(game)?.integration.rights.imageCredit
-  const [candidate, setCandidate] = useState<DeckCard>()
+  const [candidate, setCandidate] = useState<PreviewCard>()
   const candidateSheet = useSheetPresence(candidate)
   const tilePickRef = useRef<{ card: SearchCard; index: number }>(undefined)
   const [showsImages, setShowsImages] = useMMKVBoolean("cardSearch.grid", storage)
@@ -437,7 +438,7 @@ export function CardSearch({
         )
       : "",
   )
-  const [query, setQuery] = useState(() =>
+  const [savedQuery, setQuery] = useState(() =>
     source && initialQuery
       ? formatCardQuery(
           source,
@@ -447,6 +448,7 @@ export function CardSearch({
         )
       : startingQuery || initialQuery,
   )
+  const query = collection?.hideSearch ? startingQuery : savedQuery
   const parsed = useMemo<CardQuery>(
     () =>
       source
@@ -496,7 +498,7 @@ export function CardSearch({
   const [lastReset, setLastReset] = useState(collection?.searchReset)
   if (collection?.searchReset !== lastReset) {
     setLastReset(collection?.searchReset)
-    if (query !== startingQuery) {
+    if (savedQuery !== startingQuery) {
       setQuery(startingQuery)
       if (Platform.OS !== "web") setBar(({ build }) => ({ build: build + 1, focused: false }))
     }
@@ -645,7 +647,7 @@ export function CardSearch({
     return matchesColors(details?.colorIdentity, colorFilters, colorMatch, canChooseColor)
   }
 
-  function preview(card: DeckCard) {
+  function preview(card: PreviewCard) {
     setCandidateError(undefined)
     setCandidate(card)
   }
@@ -997,7 +999,11 @@ export function CardSearch({
   function add(card: SearchCard, to = section) {
     remember(card)
     if (choosingCommander || !onAdd) {
-      preview(searchEntry(card))
+      preview({
+        ...searchEntry(card),
+        setCode: card.setCode,
+        collectorNumber: card.collectorNumber,
+      })
       return undefined
     }
     const error = onAdd(searchEntry(card, to))
@@ -1324,7 +1330,9 @@ export function CardSearch({
   // why: an owned row stands in for the card's catalog row only while it matches; an owned $20 printing doesn't hide a $3 one under `usd<=5`.
   const ownedNames = new Set(ownedItems?.map(({ owned }) => owned.entry.name))
   const shownCards = collection
-    ? catalogResults?.filter((card) => !ownedNames.has(card.name))
+    ? collection.hideSearch
+      ? undefined
+      : catalogResults?.filter((card) => !ownedNames.has(card.name))
     : catalogResults
   const listData: readonly ResultItem[] = collection
     ? [
@@ -1611,29 +1619,31 @@ export function CardSearch({
         />
         <View style={[themed($search), choosingCommander ? $searchHeader : undefined]}>
           {collection ? collection.tabs : null}
-          <View style={themed($queryRow)}>
-            <View style={$name}>{queryField}</View>
-            {collection ? (
-              <FilterButton
-                testID="collection-filter-button"
-                count={activeFilterCount}
-                onPress={() => setFiltersOpen(true)}
-              />
-            ) : (
-              <PressableIcon
-                testID="card-view-button"
-                icon={grid ? "list" : "grid"}
-                size={24}
-                color={theme.colors.tint}
-                accessibilityRole="button"
-                accessibilityLabel={translate(
-                  grid ? "decks:cardSearch.showList" : "decks:cardSearch.showImages",
-                )}
-                containerStyle={$viewToggle}
-                onPress={() => setShowsImages(!grid)}
-              />
-            )}
-          </View>
+          {!collection?.hideSearch ? (
+            <View style={themed($queryRow)}>
+              <View style={$name}>{queryField}</View>
+              {collection ? (
+                <FilterButton
+                  testID="collection-filter-button"
+                  count={activeFilterCount}
+                  onPress={() => setFiltersOpen(true)}
+                />
+              ) : (
+                <PressableIcon
+                  testID="card-view-button"
+                  icon={grid ? "list" : "grid"}
+                  size={24}
+                  color={theme.colors.tint}
+                  accessibilityRole="button"
+                  accessibilityLabel={translate(
+                    grid ? "decks:cardSearch.showList" : "decks:cardSearch.showImages",
+                  )}
+                  containerStyle={$viewToggle}
+                  onPress={() => setShowsImages(!grid)}
+                />
+              )}
+            </View>
+          ) : null}
           {suggestions.length ? (
             <ScrollView
               horizontal
@@ -1704,7 +1714,7 @@ export function CardSearch({
           estimatedItemSize={grid ? TILE_HEIGHT : RESULT_HEIGHT}
           ListHeaderComponent={
             <ResultSlot edge="above">
-              {collection && ((!needle && !filtersOwned) || collection.summaryWhileSearching)
+              {collection && ((!needle && !filtersOwned) || collection.hideSearch)
                 ? collection.summary
                 : null}
               {strayDeckMatches?.length ? (
@@ -1818,7 +1828,7 @@ export function CardSearch({
                   tx={offline ? "decks:cardSearch.searchCached" : "decks:cardSearch.searchScryfall"}
                 />
               ) : null}
-              {offline ? (
+              {offline && !collection?.hideSearch ? (
                 <Text
                   size="xxs"
                   tx={
@@ -2160,6 +2170,11 @@ export function CardSearch({
               shownCandidate.cardId ??
               shownCandidate.printingId ??
               shownCandidate.providerCardId,
+            printingId: collection
+              ? (shownCandidate.scryfallId ?? shownCandidate.printingId)
+              : undefined,
+            setCode: shownCandidate.setCode,
+            collectorNumber: shownCandidate.collectorNumber,
             name: shownCandidate.name,
             imageUrl: shownCandidate.imageUrl,
             smallImageUrl: shownCandidate.smallImageUrl,
