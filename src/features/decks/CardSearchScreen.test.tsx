@@ -1425,19 +1425,42 @@ describe("adding into a deck's draft", () => {
   it("shows a result already in the deck once, with its count inline", async () => {
     mockAction.mockResolvedValue([{ ...searchCard, name: "Isochron Scepter", scryfallId: "iso" }])
     const scepter = { name: "Isochron Scepter", quantity: 2, scryfallId: "iso", section: "main" }
+    const sideScepter = {
+      name: "Isochron Scepter",
+      quantity: 1,
+      scryfallId: "iso",
+      section: "sideboard",
+    }
     const { view, onAdd } = await searchDeck({
+      game: "mtg",
+      format: "modern",
+      deckCards: [scepter, sideScepter],
+    })
+
+    expect(view.queryByText("In this deck")).toBeNull()
+    expect(view.getAllByText("Isochron Scepter")).toHaveLength(1)
+    expect(view.getByText("2 in Main deck")).toBeTruthy()
+    expect(view.getByText("1 in Sideboard")).toBeTruthy()
+    fireEvent.press(view.getByLabelText("Add Isochron Scepter to deck"))
+    expect(onAdd).toHaveBeenCalledWith(
+      expect.objectContaining({ name: "Isochron Scepter", quantity: 1 }),
+    )
+  })
+
+  it("keeps the in-deck section in grid mode, where tiles cannot show the count", async () => {
+    mockAction.mockResolvedValue([{ ...searchCard, name: "Isochron Scepter", scryfallId: "iso" }])
+    const scepter = { name: "Isochron Scepter", quantity: 1, scryfallId: "iso", section: "main" }
+    const { view } = await searchDeck({
       game: "mtg",
       format: "modern",
       deckCards: [scepter],
     })
 
     expect(view.queryByText("In this deck")).toBeNull()
-    expect(view.getAllByText("Isochron Scepter")).toHaveLength(1)
-    expect(view.getByText("2 in Main deck")).toBeTruthy()
-    fireEvent.press(view.getByLabelText("Add Isochron Scepter to deck"))
-    expect(onAdd).toHaveBeenCalledWith(
-      expect.objectContaining({ name: "Isochron Scepter", quantity: 1 }),
-    )
+    fireEvent.press(view.getByTestId("card-view-button"))
+    expect(view.getByText("In this deck")).toBeTruthy()
+    expect(view.getByText("1 in Main deck")).toBeTruthy()
+    fireEvent.press(view.getByTestId("card-view-button"))
   })
 
   it("keeps the section picker where Main and Side do not reach every section", async () => {
