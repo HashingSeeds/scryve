@@ -128,8 +128,18 @@ export function setToBuyDone(game: PlaySystemId, id: string, done: boolean): voi
   )
 }
 
-export function removeFromToBuy(game: PlaySystemId, id: string): void {
-  storage.set(keyFor(game), JSON.stringify(listToBuy(game).filter((entry) => entry.id !== id)))
+// why: stepping down to zero is removing, so the list needs no separate remove control.
+export function changeToBuyQuantity(game: PlaySystemId, id: string, delta: number): void {
+  storage.set(
+    keyFor(game),
+    JSON.stringify(
+      listToBuy(game).flatMap((entry) => {
+        if (entry.id !== id) return [entry]
+        const quantity = entry.quantity + delta
+        return quantity > 0 ? [{ ...entry, quantity }] : []
+      }),
+    ),
+  )
 }
 
 export function useToBuyRevision(game: PlaySystemId): number {
