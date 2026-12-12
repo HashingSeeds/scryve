@@ -1422,6 +1422,24 @@ describe("adding into a deck's draft", () => {
     ])
   })
 
+  it("shows a result already in the deck once, with its count inline", async () => {
+    mockAction.mockResolvedValue([{ ...searchCard, name: "Isochron Scepter", scryfallId: "iso" }])
+    const scepter = { name: "Isochron Scepter", quantity: 2, scryfallId: "iso", section: "main" }
+    const { view, onAdd } = await searchDeck({
+      game: "mtg",
+      format: "modern",
+      deckCards: [scepter],
+    })
+
+    expect(view.queryByText("In this deck")).toBeNull()
+    expect(view.getAllByText("Isochron Scepter")).toHaveLength(1)
+    expect(view.getByText("2 in Main deck")).toBeTruthy()
+    fireEvent.press(view.getByLabelText("Add Isochron Scepter to deck"))
+    expect(onAdd).toHaveBeenCalledWith(
+      expect.objectContaining({ name: "Isochron Scepter", quantity: 1 }),
+    )
+  })
+
   it("keeps the section picker where Main and Side do not reach every section", async () => {
     mockAction.mockResolvedValue([
       { game: "ygo", cardId: "dragon", name: "Isolde", typeLabel: "Fusion Monster" },
@@ -1773,8 +1791,9 @@ describe("per-card prices and owned badges in card search", () => {
       fireEvent.changeText(input, "so")
       await act(async () => jest.advanceTimersByTime(400))
 
-      expect(view.getAllByText("$2.50")).toHaveLength(2)
-      expect(view.getAllByText("Owned")).toHaveLength(2)
+      expect(view.getAllByText("$2.50")).toHaveLength(1)
+      expect(view.getByText("1 in Main deck")).toBeTruthy()
+      expect(view.getAllByText("Owned")).toHaveLength(1)
       expect(view.getByText("$1.50")).toBeTruthy()
       expect(view.getByText("3 owned")).toBeTruthy()
       expect(view.getByText("$34.99")).toBeTruthy()
@@ -1788,7 +1807,8 @@ describe("per-card prices and owned badges in card search", () => {
       expect(batchSpy).toHaveBeenCalledTimes(2)
 
       fireEvent.changeText(input, "sol")
-      expect(view.getAllByText("$2.50")).toHaveLength(2)
+      expect(view.getAllByText("$2.50")).toHaveLength(1)
+      expect(view.getByText("1 in Main deck")).toBeTruthy()
       expect(batchSpy).toHaveBeenCalledTimes(2)
 
       fireEvent.changeText(input, "cyc")
