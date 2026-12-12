@@ -293,19 +293,26 @@ export function resolveCardPrinting(
   return resolveCardPrintings(game, [card], options)[0]
 }
 
-/** why: a set-filtered search narrows candidates on the device, so the set index loads once per query and each result claims its first printing in the set. */
+/** why: a set-filtered search narrows candidates on the device, so the set index loads once per query and each result claims its first printing in the set. Scryfall ANDs set terms, so every typed set must have rows and only their shared names answer locally. */
 export function catalogSetIndex(
   game: string,
   sets: readonly string[],
-): { names: Set<string>; printingByName: Map<string, string> } | undefined {
-  const rows = sets.flatMap((set) => catalogDb.findPrintingsBySet(game, set))
-  if (rows.length === 0) return undefined
-  const names = new Set<string>()
-  const printingByName = new Map<string, string>()
-  for (const row of rows) {
-    names.add(row.name)
-    if (!printingByName.has(row.name)) printingByName.set(row.name, row.printingId)
+): { names: Set<string>; printingByName: Map<string, CatalogPrinting> } | undefined {
+  if (sets.length === 0) return undefined
+  const lists = sets.map((set) => catalogDb.findPrintingsBySet(game, set))
+  if (lists.some((rows) => rows.length === 0)) return undefined
+  const counts = new Map<string, number>()
+  const printingByName = new Map<string, CatalogPrinting>()
+  for (const rows of lists) {
+    for (const row of rows) {
+      counts.set(row.name, (counts.get(row.name) ?? 0) + 1)
+      if (!printingByName.has(row.name)) printingByName.set(row.name, row)
+    }
   }
+  const names = new Set(
+    [...counts].filter(([, count]) => count === lists.length).map(([name]) => name),
+  )
+  if (names.size === 0) return undefined
   return { names, printingByName }
 }
 

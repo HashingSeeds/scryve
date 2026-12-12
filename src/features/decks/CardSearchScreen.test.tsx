@@ -3,6 +3,7 @@ import { act, fireEvent, render, waitFor } from "@testing-library/react-native"
 import { ConvexError } from "convex/values"
 import type { ReactTestInstance } from "react-test-renderer"
 
+import { resolveCardPrinting } from "@/features/collection/cardPricing"
 import { addCollectionCard } from "@/features/collection/collectionStore"
 import { catalogDb } from "@/storage/catalogDb"
 import { localCardDb } from "@/storage/localDb"
@@ -1716,18 +1717,43 @@ describe("per-card prices and owned badges in card search", () => {
     const onAdd = jest.fn()
     const view = render(
       <ThemeProvider initialContext="dark">
-        <CardSearchScreen game="mtg" format="commander" onAdd={onAdd} onClose={jest.fn()} />
+        <CardSearchScreen
+          game="mtg"
+          format="commander"
+          onAdd={onAdd}
+          onClose={jest.fn()}
+          collection={{
+            summary: null,
+            actions: null,
+            entries: [],
+            renderEntry: () => <></>,
+            // why: the real collection resolves the row's printing by the result's scryfall id, so this proves the set answer claims the searched set.
+            catalogDetail: (card) => {
+              const printing = resolveCardPrinting("mtg", {
+                name: card.name,
+                scryfallId: "scryfallId" in card ? card.scryfallId : undefined,
+              }).printing
+              return printing
+                ? `${printing.setCode.toUpperCase()} • #${printing.collectorNumber}`
+                : undefined
+            },
+            catalogAction: () => null,
+          }}
+        />
       </ThemeProvider>,
     )
     fireEvent.changeText(view.getByTestId("card-search-input"), "s:cmm sol")
     await act(async () => {})
     expect(view.getByText("Sol Ring")).toBeTruthy()
+    expect(view.getByText("CMM • #410")).toBeTruthy()
     expect(mockAction).not.toHaveBeenCalled()
     expect(view.queryByText(/Card data on this device/)).toBeNull()
     await act(async () => {
       fireEvent.press(view.getByLabelText("Add Sol Ring to deck"))
     })
-    expect(onAdd).toHaveBeenCalledWith(expect.objectContaining({ scryfallId: "sol-cmm" }))
+    expect(onAdd).toHaveBeenCalledWith(
+      expect.objectContaining({ scryfallId: "sol-cmm", oracleId: "ora-sol" }),
+    )
   })
 
   it("warns when a locally answered set search rides on an old catalog", async () => {

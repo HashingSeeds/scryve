@@ -145,7 +145,16 @@ export const catalogDb: CatalogDb = {
   },
 
   findPrintingsBySet(game, setCode) {
-    return printingsBySet.get(groupKey(game, setCode.trim().toLowerCase())) ?? []
+    // why: the same first-printing order as the native query, so both platforms claim the same row.
+    return [...(printingsBySet.get(groupKey(game, setCode.trim().toLowerCase())) ?? [])].sort(
+      (a, b) =>
+        a.collectorNumber.length - b.collectorNumber.length ||
+        (a.collectorNumber === b.collectorNumber
+          ? 0
+          : a.collectorNumber < b.collectorNumber
+            ? -1
+            : 1),
+    )
   },
 
   findPrintingsByCardIdsBatch(game, cardIds) {
@@ -195,6 +204,7 @@ export const catalogDb: CatalogDb = {
     printingsBySetNormNum.clear()
     printingsByName.clear()
     printingsByCardId.clear()
+    printingsBySet.clear()
     pricesByPrinting.clear()
   },
 }

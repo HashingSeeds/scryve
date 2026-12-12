@@ -838,11 +838,22 @@ export function CardSearch({
     )
     if (answered) {
       // why: a set-filtered result claims the matching printing, so its row and the card it adds show that set, number and price.
+      // why: a set-filtered result claims the matching printing, so its row and the card it adds show that set, number, art and price.
       const withSetPrinting = (cards: readonly SearchCard[]): SearchCard[] =>
         setIndex
           ? cards.map((card) => {
-              const printingId = setIndex.printingByName.get(card.name)
-              return printingId && "scryfallId" in card ? { ...card, scryfallId: printingId } : card
+              const printing = setIndex.printingByName.get(card.name)
+              if (!printing || !("scryfallId" in card)) return card
+              return {
+                ...card,
+                scryfallId: printing.printingId,
+                ...(printing.setName ? { setName: printing.setName } : {}),
+                setCode: printing.setCode,
+                collectorNumber: printing.collectorNumber,
+                ...(printing.rarity ? { rarity: printing.rarity } : {}),
+                ...(printing.imageUrl ? { imageUrl: printing.imageUrl } : {}),
+                ...(printing.smallImageUrl ? { smallImageUrl: printing.smallImageUrl } : {}),
+              }
             })
           : [...cards]
       setNameResults(withSetPrinting(answered.named))

@@ -3,6 +3,7 @@ import type { CatalogPrice, CatalogPrinting } from "@/storage/catalogDbTypes"
 
 import {
   bestRetailPriceCents,
+  catalogSetIndex,
   CHECKOUT_PRICES_MAX_AGE_MS,
   estimateListPrices,
   listCardPrintings,
@@ -145,6 +146,25 @@ describe("printing resolution", () => {
       ],
       "v1",
     )
+  })
+
+  it("answers a set index only when every set is known, and only for their shared names", () => {
+    catalogDb.replacePrintings(
+      "mtg",
+      [
+        printing("p-cmm-1", "ora-a", "Alpha Card", { setCode: "cmm", collectorNumber: "50" }),
+        printing("p-cmm-2", "ora-b", "Beta Card", { setCode: "cmm", collectorNumber: "350" }),
+        printing("p-neo-1", "ora-a", "Alpha Card", { setCode: "neo", collectorNumber: "9" }),
+        printing("p-neo-2", "ora-c", "Gamma Card", { setCode: "neo", collectorNumber: "1" }),
+      ],
+      "v1",
+    )
+    const both = catalogSetIndex("mtg", ["cmm", "neo"])
+    expect(both?.names).toEqual(new Set(["Alpha Card"]))
+    // why: the first printing in the set is the claimed one, in collector-number order.
+    expect(both?.printingByName.get("Alpha Card")?.printingId).toBe("p-cmm-1")
+    expect(catalogSetIndex("mtg", ["cmm", "nope"])).toBeUndefined()
+    expect(catalogSetIndex("mtg", ["nope", "alsono"])).toBeUndefined()
   })
 
   it("prefers the stated printing, then the name, and keeps a missing stated id", () => {
