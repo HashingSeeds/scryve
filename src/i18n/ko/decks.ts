@@ -519,6 +519,8 @@ export default {
     markBought: "{{card}}을(를) 구매 완료로 표시",
     removeFromToBuy: "구매 예정에서 {{card}}을(를) 제거",
     bought: "구매 완료",
+    moveBoughtToCollection: "컬렉션으로 이동",
+    movedToCollection_other: "{{count}}장을 컬렉션으로 이동했습니다",
     places: "보관 장소",
     unsorted: "미분류",
     addPlace: "새로 만들기",
