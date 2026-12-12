@@ -37,8 +37,8 @@ export function registerMemoryPressureCleaner(cleaner: () => void) {
 export function configureImageMemoryCache() {
   if (imageCacheConfigured || Platform.OS === "web") return
   imageCacheConfigured = true
-  // why: SDImageCache defaults to maxMemoryCost = 0 (unbounded) on iOS, letting decoded card art push 4 GB phones into Jetsam.
-  if (typeof Image.configureCache === "function") {
+  // why: SDImageCache defaults to maxMemoryCost = 0 (unbounded) on iOS, letting decoded card art push 4 GB phones into Jetsam. Image.configureCache is iOS-only in expo-image; calling it on Android throws because the native module has no configureCache method.
+  if (Platform.OS === "ios" && typeof Image.configureCache === "function") {
     Image.configureCache({
       maxMemoryCost: IMAGE_MEMORY_CACHE_MAX_BYTES,
       maxMemoryCount: IMAGE_MEMORY_CACHE_MAX_COUNT,

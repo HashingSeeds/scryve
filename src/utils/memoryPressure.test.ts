@@ -57,4 +57,36 @@ describe("memoryPressure", () => {
       imageRecord.clearMemoryCache = prevClear
     }
   })
+
+  it("skips iOS-only configureCache on Android while still clearing memory cache on pressure", () => {
+    const configureMock = jest.fn(() => {
+      throw new TypeError("undefined is not a function")
+    })
+    const clearMock = jest.fn(() => Promise.resolve(true))
+
+    jest.isolateModules(() => {
+      const freshRn = require("react-native") as typeof import("react-native")
+      const freshImage = (require("expo-image") as typeof import("expo-image"))
+        .Image as unknown as Record<string, unknown>
+      const originalOs = freshRn.Platform.OS
+      const prevConfigure = freshImage.configureCache
+      const prevClear = freshImage.clearMemoryCache
+
+      Object.defineProperty(freshRn.Platform, "OS", { value: "android", configurable: true })
+      freshImage.configureCache = configureMock
+      freshImage.clearMemoryCache = clearMock
+
+      try {
+        const fresh = require("./memoryPressure") as typeof import("./memoryPressure")
+        expect(() => fresh.configureImageMemoryCache()).not.toThrow()
+        expect(configureMock).not.toHaveBeenCalled()
+        fresh.triggerMemoryPressureCleanup()
+        expect(clearMock).toHaveBeenCalledTimes(1)
+      } finally {
+        Object.defineProperty(freshRn.Platform, "OS", { value: originalOs, configurable: true })
+        freshImage.configureCache = prevConfigure
+        freshImage.clearMemoryCache = prevClear
+      }
+    })
+  })
 })
