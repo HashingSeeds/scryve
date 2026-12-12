@@ -5,7 +5,6 @@ import { useKeepAwake } from "expo-keep-awake"
 import { act, fireEvent, render, waitFor, within } from "@testing-library/react-native"
 
 import { keepSharedDeck } from "@/features/decks/sharedDecks"
-import { WHO_MS } from "@/features/game/commanderWho"
 import { applyLocalTableAction, createLocalGame } from "@/features/game/domain"
 import { LOCAL_KEYS, LocalGameRepository } from "@/features/game/localPersistence"
 import type { LocalGame } from "@/features/game/types"
@@ -1245,41 +1244,35 @@ describe("CurrentGameScreen", () => {
       expect(view.queryByTestId("commander-mark-seat-1")).toBeNull()
     })
 
-    it("labels a − as the tapped attacker's commander damage, moving life once", () => {
+    it("deals commander damage by picking a defender from the mark's picker, moving life once", () => {
       const view = renderGame()
-      for (let press = 0; press < 3; press += 1) fireEvent.press(view.getByTestId("life-seat-2--1"))
+      fireEvent(view.getByTestId("player-grid"), "layout", {
+        nativeEvent: { layout: { width: 393, height: 852, x: 0, y: 0 } },
+      })
       fireEvent.press(view.getByTestId("commander-mark-seat-1"))
+      fireEvent.press(view.getByTestId("commander-pick-defender-2"))
+      for (let press = 0; press < 3; press += 1)
+        fireEvent.press(view.getByTestId("life-seat-2-planted-primary"))
 
       expect(life(view, 2)).toBe("37")
       expect(view.getByLabelText("Seat 2, Grace, 3 from Ada")).toBeTruthy()
     })
 
-    it("marks 21 from one commander as eliminated, lets + correct it while asking, then locks", () => {
-      jest.useFakeTimers()
-      try {
-        const view = renderGame()
-        for (let press = 0; press < 21; press += 1)
-          fireEvent.press(view.getByTestId("life-seat-2--1"))
-        fireEvent.press(view.getByTestId("commander-mark-seat-1"))
+    it("marks 21 from one commander as eliminated", () => {
+      const view = renderGame()
+      fireEvent(view.getByTestId("player-grid"), "layout", {
+        nativeEvent: { layout: { width: 393, height: 852, x: 0, y: 0 } },
+      })
+      fireEvent.press(view.getByTestId("commander-mark-seat-1"))
+      fireEvent.press(view.getByTestId("commander-pick-defender-2"))
+      for (let press = 0; press < 21; press += 1)
+        fireEvent.press(view.getByTestId("life-seat-2-planted-primary"))
 
-        expect(
-          view.getByTestId("life-eliminated-seat-2", { includeHiddenElements: true }),
-        ).toBeTruthy()
-        expect(view.queryByTestId("life-eliminated-seat-3")).toBeNull()
-        expect(view.getByTestId("game-board")).toBeTruthy()
-
-        fireEvent.press(view.getByTestId("life-seat-2-1"))
-        expect(life(view, 2)).toBe("20")
-        expect(view.getByLabelText("Seat 2, Grace, 20 from Ada")).toBeTruthy()
-        fireEvent.press(view.getByTestId("life-seat-2--1"))
-        expect(life(view, 2)).toBe("19")
-
-        act(() => jest.advanceTimersByTime(WHO_MS))
-        fireEvent.press(view.getByTestId("life-seat-2--1"))
-        expect(life(view, 2)).toBe("19")
-      } finally {
-        jest.useRealTimers()
-      }
+      expect(
+        view.getByTestId("life-eliminated-seat-2", { includeHiddenElements: true }),
+      ).toBeTruthy()
+      expect(view.queryByTestId("life-eliminated-seat-3")).toBeNull()
+      expect(view.getByTestId("game-board")).toBeTruthy()
     })
   })
 })
