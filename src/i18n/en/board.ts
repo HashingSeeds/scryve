@@ -453,6 +453,10 @@ const board = {
   },
   // Magic Commander damage: damage a commander card dealt to a player. {{seat}} is a seat number.
   commander: {
+    // Prompt above the defender chips when tapping an attacker's mark to assign commander damage.
+    targetPlayer: "Target player?",
+    // Small caption under the defender chips explaining that choosing a player assigns commander damage.
+    damageCaption: "Commander damage",
     // Shown dimmed in place of the commander's name when the seat has no deck.
     unnamed: "Commander",
     // Shown in place of the second commander's name when the seat has no deck: the partner that can join the attack.

@@ -614,7 +614,9 @@ describe("LifeCard", () => {
 
       commanders.mockReturnValue([{ name: "Tymna" }, { name: "Kraum" }])
       view.rerender(seat({ elsewhere: false, idle: true, singleCommander: false, onPress }, true))
-      expect(view.queryByTestId("commander-mark-seat-1-partner")).toBeNull()
+      expect(view.getByTestId("commander-mark-seat-1-partner")).toBeTruthy()
+      fireEvent.press(view.getByTestId("commander-mark-seat-1-partner"))
+      expect(onPress).toHaveBeenLastCalledWith(PARTNER_COMMANDER)
       fireEvent.press(view.getByTestId("commander-mark-seat-1"))
       expect(onPress).toHaveBeenLastCalledWith(undefined)
 

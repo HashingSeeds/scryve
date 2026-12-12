@@ -48,7 +48,7 @@ import {
 import { DiceChips } from "./DiceChips"
 import { diceCoversSeat, DiceSeatOverlay, type LifeCardDice } from "./DiceSeatOverlay"
 import { CalculatorGlyph, LifeCalculator } from "./LifeCalculator"
-import { LifeControls, useRecentDelta } from "./LifeControls"
+import { LifeControls, useRecentDelta, type PlantedCommanderAttack } from "./LifeControls"
 import { LifeEditor } from "./LifeEditor"
 import { menuCornerStep, MenuPentagonContext, pentagonReach } from "./menuPentagon"
 import {
@@ -108,6 +108,8 @@ export type LifeCardCommanderDamage = {
   asking?: boolean
   /** why: set while an armed attacker can hit this seat's −; its seat ink outlines the −. */
   armedInk?: string
+  /** why: planted sword attack targeting this defender's − zone. */
+  plantedAttack?: PlantedCommanderAttack
   /** why: names a seat's partners from its deck when this device can read it. */
   deck?: SeatDeck
   /** why: the seat sheet turned partners on, for a deck this device can't read. */
@@ -413,6 +415,8 @@ export const LifeCard = memo(function LifeCard({
   const trailingBottom = headMark ? footMin : identityCorner.trailing.bottom
   const turnChipShown = !dice?.view && !editorOpen && !tableSheetOpen && !diceCovers
   const lifeControlsShown = !tableSheetOpen && !diceCovers && ownership !== "unowned"
+  const plantedOnly =
+    !tableSheetOpen && !diceCovers && ownership === "unowned" && !!commanderDamage?.plantedAttack
   const calculatorButtonShown = calculator && lifeControlsShown && !editorOpen && !frozen
   // why: a commander seat shows its grid from the first turn.
   const commanderStripShown = commanderSeat && !tableSheetOpen && !diceCovers
@@ -715,7 +719,7 @@ export const LifeCard = memo(function LifeCard({
       ) : null}
       {/* why: the − and + fade out as a sheet takes the card and back in after, but not when the board first draws. */}
       <LayoutAnimationConfig skipEntering>
-        {lifeControlsShown ? (
+        {lifeControlsShown || plantedOnly ? (
           <Animated.View
             entering={lifeFadeDuration ? FadeIn.duration(lifeFadeDuration) : undefined}
             exiting={lifeFadeDuration ? FadeOut.duration(lifeFadeDuration) : undefined}
@@ -726,6 +730,7 @@ export const LifeCard = memo(function LifeCard({
             ]}
           >
             <LifeControls
+              playerId={commanderDamage?.ownerPlayerId}
               playerName={displayName}
               seatNumber={seatNumber}
               disabled={disabled}
@@ -743,6 +748,8 @@ export const LifeCard = memo(function LifeCard({
                 lifeShift ? { ...readoutInk, y: readoutInk.y + lifeShift / textScale } : readoutInk
               }
               targetInk={commanderDamage?.armedInk}
+              plantedAttack={commanderDamage?.plantedAttack}
+              plantedOnly={plantedOnly}
               onChange={onChange}
               onPreview={showPreview}
               onOpenEditor={() => setEditorOpen(true)}

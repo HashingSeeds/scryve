@@ -367,6 +367,8 @@ export default {
     benchFocusHint: "उस पर डैमेज गिनने या उसे स्विच इन करने के लिए टैप करें, या एडिट करें।",
   },
   commander: {
+    targetPlayer: "किस खिलाड़ी को?",
+    damageCaption: "कमांडर डैमेज",
     unnamed: "कमांडर",
     unnamedPartner: "पार्टनर",
     totalFrom: "{{name}} से {{damage}} कमांडर डैमेज",

@@ -2,7 +2,7 @@ import { AccessibilityInfo, Dimensions, StyleSheet } from "react-native"
 import { act, fireEvent, render, within } from "@testing-library/react-native"
 import { LinearGradient } from "react-native-svg"
 
-import { ARM_IDLE_MS, WHO_MS } from "@/features/game/commanderWho"
+import { WHO_MS } from "@/features/game/commanderWho"
 import { asPlayerId } from "@/features/game/domain"
 import { swapSeats } from "@/features/game/playerLayouts"
 import { playSystemRules, playTableRules } from "@/features/game/playSystems"
@@ -10,7 +10,6 @@ import { createTableActions, type TableRuntime } from "@/features/game/tableRunt
 import type { GamePlayer } from "@/features/game/types"
 import { ThemeProvider } from "@/theme/context"
 import { spacing } from "@/theme/spacing"
-import { accessibleForeground } from "@/utils/colorContrast"
 
 import { EdgeTabsShownContext } from "./EdgeTabs"
 import { LifeCard } from "./LifeCard"
@@ -626,30 +625,23 @@ describe("PlayerGrid", () => {
       act(() => jest.advanceTimersByTime(WHO_MS))
       expect(who(0)).toMatchObject({ idle: true })
 
+      // why: with nothing waiting, a mark tap opens the defender picker instead of arming the mark.
       act(() => who(0).onPress(undefined))
-      expect(who(0).chosen).toEqual({ commander: undefined, armed: true })
+      expect(who(0).chosen).toBeUndefined()
+      expect(view.queryByTestId("commander-defender-picker-seat-1")).not.toBeNull()
+
+      // why: a − while the picker is open is plain life, and it closes the picker.
       onChange.mockClear()
       act(() => view.UNSAFE_getAllByType(LifeCard)[2].props.onChange(-2))
-      expect(onChange).not.toHaveBeenCalled()
-      expect(commit).toHaveBeenLastCalledWith(ids[0], [{ toPlayerId: ids[2], delta: 2 }])
-      // why: the defender of the waiting hit can't take it, so its mark stays asleep until the wait ends.
-      expect(who(2)).toBeUndefined()
-
-      // why: a − on the armed seat itself stays plain, and its mark can still drop the arm.
-      act(() => view.UNSAFE_getAllByType(LifeCard)[0].props.onChange(-1))
-      expect(onChange).toHaveBeenLastCalledWith(ids[0], -1)
-      expect(who(0).chosen).toEqual({ commander: undefined, armed: true })
-      expect(view.UNSAFE_getAllByType(LifeCard)[2].props.commanderDamage.asking).toBe(true)
-
-      act(() => view.UNSAFE_getAllByType(LifeCard)[1].props.onChange(-1))
-      expect(view.UNSAFE_getAllByType(LifeCard)[2].props.commanderDamage.asking).toBe(true)
-      expect(view.UNSAFE_getAllByType(LifeCard)[1].props.commanderDamage.asking).toBe(true)
+      expect(onChange).toHaveBeenLastCalledWith(ids[2], -2)
+      expect(commit).toHaveBeenCalledTimes(1)
+      expect(view.queryByTestId("commander-defender-picker-seat-1")).toBeNull()
     } finally {
       jest.useRealTimers()
     }
   })
 
-  it("drains each awake mark over the board's timer, and stops the ring once a hit is labeled while armed", () => {
+  it("drains each awake mark over the board's timer, and gives a mark tap with nothing waiting no ring", () => {
     jest.useFakeTimers()
     const seats = players(3)
     const ids = seats.map(({ id }) => id)
@@ -683,51 +675,13 @@ describe("PlayerGrid", () => {
       act(() => jest.advanceTimersByTime(WHO_MS / 2))
       expect(who(0).window).toBeUndefined()
 
-      // why: an armed mark's ring drains over the idle window until its first − lands.
+      // why: with nothing waiting, a mark tap opens the picker, which has no ring to drain.
       act(() => who(0).onPress(undefined))
-      expect(who(0).window).toEqual({ ms: ARM_IDLE_MS, startedAt: expect.any(Number) })
-      act(() => jest.advanceTimersByTime(ARM_IDLE_MS))
       expect(who(0).window).toBeUndefined()
       expect(who(0).chosen).toBeUndefined()
-
-      act(() => who(0).onPress(undefined))
-      act(() => cards()[2].props.onChange(-2))
-      // why: with a hit on board there is no idle timer, so the armed mark has no ring to drain.
-      expect(who(0).window).toBeUndefined()
-      expect(who(0).chosen).toEqual({ commander: undefined, armed: true })
     } finally {
       jest.useRealTimers()
     }
-  })
-
-  it("outlines the − of each seat an armed attacker can hit, in the attacker's seat ink, and only while armed", () => {
-    const seats = players(3).map((seat, index) =>
-      index === 0 ? { ...seat, color: "#FFD60A" } : seat,
-    )
-    const ids = seats.map(({ id }) => id)
-    const view = render(
-      <ThemeProvider>
-        <PlayerGrid
-          players={seats}
-          commanderDamage={{
-            ...idleCommanderDamage,
-            commit: jest.fn(),
-            canLabel: (id) => id !== ids[2],
-          }}
-          onChange={jest.fn()}
-        />
-      </ThemeProvider>,
-    )
-    const cards = () => view.UNSAFE_getAllByType(LifeCard)
-    const armedInk = (seat: number) => cards()[seat].props.commanderDamage.armedInk
-    expect(armedInk(1)).toBeUndefined()
-    act(() => cards()[0].props.commanderDamage.who.onPress(undefined))
-    expect(armedInk(0)).toBeUndefined()
-    expect(armedInk(1)).toBe(accessibleForeground("#FFD60A"))
-    expect(armedInk(2)).toBe(accessibleForeground("#FFD60A"))
-    act(() => cards()[0].props.commanderDamage.who.onPress(undefined))
-    expect(armedInk(1)).toBeUndefined()
-    expect(armedInk(2)).toBeUndefined()
   })
 
   it.each([-90, 90])(
