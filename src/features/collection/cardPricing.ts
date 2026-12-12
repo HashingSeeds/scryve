@@ -304,7 +304,11 @@ export function catalogSetIndex(
   const counts = new Map<string, number>()
   const printingByName = new Map<string, CatalogPrinting>()
   for (const rows of lists) {
+    // why: a name printed twice in one set holds two rows, so membership counts once per set, not per row.
+    const seen = new Set<string>()
     for (const row of rows) {
+      if (seen.has(row.name)) continue
+      seen.add(row.name)
       counts.set(row.name, (counts.get(row.name) ?? 0) + 1)
       if (!printingByName.has(row.name)) printingByName.set(row.name, row)
     }

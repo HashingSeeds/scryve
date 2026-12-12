@@ -154,6 +154,7 @@ describe("printing resolution", () => {
       [
         printing("p-cmm-1", "ora-a", "Alpha Card", { setCode: "cmm", collectorNumber: "50" }),
         printing("p-cmm-2", "ora-b", "Beta Card", { setCode: "cmm", collectorNumber: "350" }),
+        printing("p-cmm-2b", "ora-b", "Beta Card", { setCode: "cmm", collectorNumber: "351" }),
         printing("p-neo-1", "ora-a", "Alpha Card", { setCode: "neo", collectorNumber: "9" }),
         printing("p-neo-2", "ora-c", "Gamma Card", { setCode: "neo", collectorNumber: "1" }),
       ],
@@ -165,6 +166,8 @@ describe("printing resolution", () => {
     expect(both?.printingByName.get("Alpha Card")?.printingId).toBe("p-cmm-1")
     expect(catalogSetIndex("mtg", ["cmm", "nope"])).toBeUndefined()
     expect(catalogSetIndex("mtg", ["nope", "alsono"])).toBeUndefined()
+    // why: a name printed twice in one set belongs once; its second row must not count as the second set's membership.
+    expect(catalogSetIndex("mtg", ["cmm"])?.names.has("Beta Card")).toBe(true)
   })
 
   it("prefers the stated printing, then the name, and keeps a missing stated id", () => {
