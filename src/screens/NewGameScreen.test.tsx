@@ -2114,10 +2114,11 @@ it("pins a typed deck name without creating an empty deck", async () => {
   const onStartLocal = jest.fn()
   setup({
     onStartLocal,
-    account: { ownerId: "device_abc", defaultMeSeat: 0, decks: [] },
+    account: { ownerId: "device_abc", defaultMeSeat: 0, decks: "unavailable" },
   })
   fireEvent.press(screen.getByTestId("game-tab-mtg"))
   fireEvent.press(screen.getByTestId("game-type-commander"))
+  expect(screen.getByTestId("me-deck-name")).toBeEnabled()
   fireEvent.changeText(screen.getByTestId("me-deck-name"), "Borrowed Rowan")
   await act(async () => fireEvent.press(screen.getByTestId("start-game-button")))
   expect(onStartLocal).toHaveBeenCalledWith(

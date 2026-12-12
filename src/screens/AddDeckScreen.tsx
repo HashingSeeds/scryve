@@ -1157,6 +1157,7 @@ function useAddDeck({
           <View style={$flex1}>
             <SelectField
               testID="game-picker-options"
+              disabled={Boolean(initial)}
               label={translate("decks:shelf.system")}
               field="system"
               value={game}

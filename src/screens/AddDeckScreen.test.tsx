@@ -1504,6 +1504,7 @@ describe("AddDeckScreen", () => {
         <AddDeckInPlace onBack={jest.fn()} onCreated={onCreated} initial={initial} />
       </ThemeProvider>,
     )
+    expect(view.getByTestId("game-picker-options")).toBeDisabled()
     fireEvent.press(view.getByText("Create deck"))
     await waitFor(() => expect(onCreated).toHaveBeenCalled())
     expect(loadGuestDecks()[0]).toMatchObject({

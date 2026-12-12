@@ -359,7 +359,7 @@ function DeckPicker({
                 : translate("play:newGame.noDeck")
         }
         clearLabel={translate("play:newGame.noDeck")}
-        disabled={disabled}
+        disabled={disabled || (!deck && !choices.length && !Array.isArray(decks))}
         options={[
           ...(deck && !choices.some((choice) => deckChoiceId(choice) === deckChoiceId(deck))
             ? [

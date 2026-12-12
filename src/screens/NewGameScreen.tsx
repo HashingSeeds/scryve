@@ -888,10 +888,7 @@ function NewGameForm({
                           deck,
                           choices: deckChoices,
                           decks: account.decks,
-                          disabled:
-                            pinning ||
-                            matchBlocks ||
-                            (deckList === undefined && deckChoices.length === 0 && !deck),
+                          disabled: pinning || matchBlocks,
                           deckName,
                           deckNamePlaceholder: translate("play:newGame.newDeckName", {
                             name: nameValidation.names[effectiveMeSeat] ?? "",

@@ -1,9 +1,10 @@
 import { useMemo } from "react"
+import { ActivityIndicator } from "react-native"
 import { Redirect, router, Stack, useLocalSearchParams } from "expo-router"
-import { useConvex } from "convex/react"
 
 import { CloudScreen, type CloudAccess } from "@/features/auth/CloudScreen"
-import { DeckSyncRepository } from "@/features/decks/decksSync"
+import { useConvexOnline } from "@/features/connected/useConvexOnline"
+import { useDeckSync } from "@/features/decks/decksSync"
 import { guestDeckRouteId, loadGuestDecks } from "@/features/decks/guestDeck"
 import { localGameVisibleTo } from "@/features/game/localGameClaims"
 import { localGameRepository } from "@/features/game/localPersistence"
@@ -21,7 +22,7 @@ export default function AddDeckLayout() {
 function AddDeckStack({ access }: { access: CloudAccess }) {
   const { gameId } = useLocalSearchParams<{ gameId?: string }>()
   const { ownerId } = access
-  const client = useConvex()
+  const online = useConvexOnline()
   const fromGame = useMemo(() => {
     if (!gameId) return
     const game = localGameRepository.loadHistory().find((entry) => entry.id === gameId)
@@ -30,28 +31,31 @@ function AddDeckStack({ access }: { access: CloudAccess }) {
     if (!deck) return
     const local = loadGuestDecks().find((entry) => entry.deckKey === deck.deckKey)
     if (local) return { deckId: guestDeckRouteId(local.localId) }
-    const synced =
-      ownerId &&
-      new DeckSyncRepository(ownerId, undefined, client.url)
-        .loadMetadata()
-        .find((entry) => !entry.deleted && entry.deckKey === deck.deckKey)
-    if (synced) return { deckId: synced.deckId }
     return { initial: { ...deck, game: game.system, format: game.format } }
-  }, [gameId, ownerId, client])
-  if (fromGame?.deckId)
+  }, [gameId, ownerId])
+  const initial = fromGame?.initial
+  const checkAccount = Boolean(initial && ownerId)
+  const sync = useDeckSync(checkAccount, ownerId, access.ready)
+  const deckId =
+    fromGame?.deckId ??
+    (initial &&
+      sync.metadata.find((entry) => !entry.deleted && entry.deckKey === initial.deckKey)?.deckId)
+  if (deckId)
     return (
       <Redirect
         href={{
           pathname: "/connected/decks/[deckId]",
-          params: { deckId: fromGame.deckId, mode: "build" },
+          params: { deckId, mode: "build" },
         }}
       />
     )
+  if (checkAccount && online && (access.loading || (access.ready && sync.loading)))
+    return <ActivityIndicator />
   return (
     <AddDeckProvider
-      key={fromGame?.initial?.deckKey}
+      key={initial?.deckKey}
       access={access}
-      initial={fromGame?.initial}
+      initial={initial}
       onBack={leaveAdd}
       onCreated={(deckId) => {
         captureAnalytics("deck_used", { feature: "saved" })
