@@ -423,6 +423,7 @@ test("a names allowlist narrows candidates, including a set-only search", () => 
   expect(search("dragon", { names })?.found).toEqual(["Shivan Dragon"])
   expect(search("shivan dragn", { names })?.named).toEqual(["Shivan Dragon"])
   expect(search("", { names })?.found).toEqual(["Shivan Dragon"])
+  expect(search("x", { names })?.found).toEqual([])
   expect(search("dragon", { names: new Set(["Dragon's Hoard"]) })?.found).toEqual([
     "Dragon's Hoard",
   ])

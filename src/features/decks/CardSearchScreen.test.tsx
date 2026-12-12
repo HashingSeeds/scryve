@@ -1847,7 +1847,7 @@ describe("per-card prices and owned badges in card search", () => {
         ],
       }),
     )
-    catalogDb.setMeta("mtg:printings_artist2_checked_at", String(Date.now() - 3 * 86_400_000))
+    catalogDb.setMeta("printings:mtg:version", new Date(Date.now() - 3 * 86_400_000).toISOString())
     const view = render(
       <ThemeProvider initialContext="dark">
         <CardSearchScreen game="mtg" format="commander" onAdd={jest.fn()} onClose={jest.fn()} />

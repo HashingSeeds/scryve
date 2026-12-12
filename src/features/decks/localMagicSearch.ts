@@ -333,7 +333,7 @@ export function localMagicSearch(
     (search.names?.size ?? 0) > 0 ||
     pickedCount(MAGIC_CARD_FILTERS, search.filters) > 0
   const key = matchKey(search.text)
-  const words = key.length >= 2 || !filtered ? key.split(" ").filter(Boolean) : []
+  const words = key.length >= 2 || search.names || !filtered ? key.split(" ").filter(Boolean) : []
   if (!words.length && !filtered) return { named: [], found: [], text: [] }
 
   const named = (
