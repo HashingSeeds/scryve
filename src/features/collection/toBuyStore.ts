@@ -8,6 +8,7 @@ import {
   LOCAL_COLLECTION_SCOPE,
   subscribeCollection,
 } from "./collectionStore"
+import type { CardCondition } from "../../../convex/lib/cardPricing"
 
 export interface ToBuyEntry {
   id: string
@@ -17,6 +18,7 @@ export interface ToBuyEntry {
   cardId?: string
   setCode?: string
   collectorNumber?: string
+  condition?: CardCondition
   quantity: number
   /** why: the retail price at add time; the list total stays honest even while prices sync. */
   priceCents?: number
@@ -148,6 +150,7 @@ export function addMissingToToBuy(
     }
     if (priceCents === undefined) delete entry.priceCents
     else entry.priceCents = priceCents
+    if (card.condition === undefined) delete entry.condition
     list.push(entry)
   }
   if (added > 0) storage.set(keyFor(game), JSON.stringify(list))
@@ -161,23 +164,49 @@ export function addToToBuy(
   const list = listToBuy(game)
   const existing = findToBuyEntry(list, card)
   const next = existing
-    ? list.map((entry) =>
-        entry === existing
-          ? existing.done
-            ? { ...entry, ...card, done: false }
-            : { ...entry, quantity: entry.quantity + card.quantity, done: false }
-          : entry,
-      )
+    ? list.map((entry) => {
+        if (entry !== existing) return entry
+        if (!existing.done)
+          return { ...entry, quantity: entry.quantity + card.quantity, done: false }
+        const reopened: ToBuyEntry = { ...entry, ...card, done: false }
+        if (card.condition === undefined) delete reopened.condition
+        return reopened
+      })
     : [
         ...list,
-        {
-          ...card,
-          id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-          addedAt: Date.now(),
-          done: false,
-        },
+        (() => {
+          const entry: ToBuyEntry = {
+            ...card,
+            id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+            addedAt: Date.now(),
+            done: false,
+          }
+          if (card.condition === undefined) delete entry.condition
+          return entry
+        })(),
       ]
   storage.set(keyFor(game), JSON.stringify(next))
+}
+
+export function setToBuyCondition(
+  game: PlaySystemId,
+  id: string,
+  condition: CardCondition | undefined,
+  priceCents?: number,
+): void {
+  storage.set(
+    keyFor(game),
+    JSON.stringify(
+      listToBuy(game).map((entry) => {
+        if (entry.id !== id) return entry
+        const next: ToBuyEntry = { ...entry }
+        if (condition === undefined) delete next.condition
+        else next.condition = condition
+        if (priceCents !== undefined && priceCents > 0) next.priceCents = priceCents
+        return next
+      }),
+    ),
+  )
 }
 
 export function setToBuyDone(game: PlaySystemId, id: string, done: boolean): void {

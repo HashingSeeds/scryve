@@ -6,6 +6,7 @@ export const MTG_PRINTINGS_URL = `https://ygo-images.scryve.sow.care${MTG_PRINTI
 export const MTG_PRICES_URL = `https://ygo-images.scryve.sow.care${MTG_PRICES_PATH}`
 
 export type CardCondition = "NM" | "LP" | "MP" | "HP" | "DMG"
+export type CheckoutCondition = "NM" | "LP+" | "Any"
 export type CardFinish = "nonfoil" | "foil" | "etched"
 export type PriceSource = "tcgplayer" | "cardkingdom" | "cardkingdom_buylist" | "cardmarket"
 
@@ -49,6 +50,8 @@ export type MtgPriceTuple = (number | null)[]
 export const MANA_POOL_PRICE_COLUMN = 9
 // why: low-stock counts (1–3) and Mana Pool MP-or-lower fallback prices trail Mana Pool's LP+ columns for the same reason.
 export const STOCK_METADATA_COLUMN = 12
+// why: per-store minimum-condition tiers (NM, LP+, Any) trail stock metadata so older clients ignore them.
+export const CONDITION_METADATA_COLUMN = 16
 
 export interface MtgPricesPack {
   version: string
@@ -93,6 +96,14 @@ export interface DecodedPrice {
   ckFoilQty?: number
   mpQty?: number
   mpBelowLpCents?: number
+  ckNmCents?: number
+  ckNmQty?: number
+  ckLpCents?: number
+  ckLpQty?: number
+  ckAnyCents?: number
+  ckAnyQty?: number
+  mpNmCents?: number
+  mpAnyCents?: number
 }
 
 const SCRYFALL_IMAGE_PREFIX = "https://cards.scryfall.io/"
@@ -203,6 +214,14 @@ export function decodePriceTuple(printingId: string, tuple: MtgPriceTuple): Deco
     ckFoilQty: at(STOCK_METADATA_COLUMN + 1),
     mpQty: at(STOCK_METADATA_COLUMN + 2),
     mpBelowLpCents: at(STOCK_METADATA_COLUMN + 3),
+    ckNmCents: at(CONDITION_METADATA_COLUMN),
+    ckNmQty: at(CONDITION_METADATA_COLUMN + 1),
+    ckLpCents: at(CONDITION_METADATA_COLUMN + 2),
+    ckLpQty: at(CONDITION_METADATA_COLUMN + 3),
+    ckAnyCents: at(CONDITION_METADATA_COLUMN + 4),
+    ckAnyQty: at(CONDITION_METADATA_COLUMN + 5),
+    mpNmCents: at(CONDITION_METADATA_COLUMN + 6),
+    mpAnyCents: at(CONDITION_METADATA_COLUMN + 7),
   }
 }
 

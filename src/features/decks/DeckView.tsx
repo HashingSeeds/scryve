@@ -22,6 +22,7 @@ import {
   NO_STORE_PICKS,
   STORES,
   planStoreCheckout,
+  usePreferredCheckoutCondition,
   usePreferredCheckoutStore,
   type StorePicks,
 } from "@/features/collection/storeCheckout"
@@ -249,13 +250,20 @@ export function DeckView({
     return showOwnership && catalogDb.hasPrintings(game) && catalogDb.hasPrices(game)
   }, [catalogSync.version, game, showOwnership])
   const preferredStore = usePreferredCheckoutStore(game)
-  // why: the bar shows what the Buy missing sheet charges at the player's chosen store, so the two totals agree.
+  const preferredCondition = usePreferredCheckoutCondition()
+  // why: the bar shows what the Buy missing sheet charges at the player's chosen store and condition, so the two totals agree.
   const checkoutPlan = useMemo(
     () =>
       ownership && ownership.missingCards > 0
-        ? planStoreCheckout(game, ownership.items, preferredStore, printingPicks[preferredStore])
+        ? planStoreCheckout(
+            game,
+            ownership.items,
+            preferredStore,
+            printingPicks[preferredStore],
+            preferredCondition,
+          )
         : undefined,
-    [game, ownership, preferredStore, printingPicks],
+    [game, ownership, preferredStore, printingPicks, preferredCondition],
   )
   const missingCents = checkoutPlan?.totalCents ?? 0
   // why: the total only covers copies with a usable price; excluded or unpriced copies must not read as included.

@@ -479,7 +479,7 @@ it("shows only the open game's places", () => {
 
 it("revalues the list when a price sync keeps the same row count", async () => {
   catalogDb.setMeta("mtg:printings_checked_at", String(Date.now()))
-  catalogDb.setMeta("mtg:prices_stock1_checked_at", String(Date.now()))
+  catalogDb.setMeta("mtg:prices_cond1_checked_at", String(Date.now()))
   addCollectionCard(solRing)
   const view = renderCards().goToPlaces()
   fireEvent.press(view.getByTestId("collection-place-unsorted"))
@@ -813,4 +813,73 @@ it("adds the same Pokémon printing from Catalog and To buy without splitting th
   fireEvent.press(view.getByText("Pikachu"))
   fireEvent.press(await view.findByTestId("card-focus-buy"))
   expect(listToBuy("pokemon")).toMatchObject([{ printingId: card.printingId, quantity: 2 }])
+})
+
+it("lets players pick a desired condition on To buy rows, includes it in copied text, and carries it when moving to collection", async () => {
+  catalogDb.replacePrintings(
+    "mtg",
+    [
+      {
+        game: "mtg",
+        printingId: "cmm-410",
+        cardId: "ora-sol",
+        name: "Sol Ring",
+        nameNormalized: "sol ring",
+        setCode: "cmm",
+        collectorNumber: "410",
+        finishes: ["nonfoil"],
+      },
+    ],
+    "v1",
+  )
+  catalogDb.replacePrices("mtg", [
+    {
+      game: "mtg",
+      printingId: "cmm-410",
+      finish: "nonfoil",
+      source: "tcgplayer",
+      currency: "USD",
+      retailCents: 200,
+      updatedAt: "2026-12-03T00:00:00Z",
+    },
+  ])
+  addToToBuy("mtg", {
+    name: "Sol Ring",
+    cardId: "ora-sol",
+    printingId: "cmm-410",
+    setCode: "cmm",
+    collectorNumber: "410",
+    quantity: 1,
+    priceCents: 200,
+  })
+  const [entry] = listToBuy("mtg")
+  const view = renderCards()
+  fireEvent.press(view.getByTestId("collection-tabs-buy"))
+
+  const pill = view.getByTestId(`collection-to-buy-condition-${entry.id}`)
+  expect(within(pill).getByText("Any")).toBeTruthy()
+
+  fireEvent.press(pill)
+  fireEvent.press(view.getByTestId("collection-to-buy-condition-option-MP"))
+  expect(listToBuy("mtg")[0]).toMatchObject({ condition: "MP", priceCents: 136 })
+  expect(
+    within(view.getByTestId(`collection-to-buy-condition-${entry.id}`)).getByText("MP"),
+  ).toBeTruthy()
+
+  jest.mocked(Clipboard.setStringAsync).mockClear()
+  await act(async () => {
+    fireEvent.press(view.getByTestId("collection-copy-list"))
+  })
+  expect(Clipboard.setStringAsync).toHaveBeenCalledWith("Sol Ring · CMM · #410 · MP · $1.36")
+
+  fireEvent.press(view.getByTestId(`collection-to-buy-check-${entry.id}`))
+  fireEvent.press(view.getByTestId("collection-move-bought"))
+  const owned = listCollectionEntries({ game: "mtg" })
+  expect(owned.find((row) => row.printingId === "cmm-410")).toEqual(
+    expect.objectContaining({
+      name: "Sol Ring",
+      condition: "MP",
+      quantity: 1,
+    }),
+  )
 })

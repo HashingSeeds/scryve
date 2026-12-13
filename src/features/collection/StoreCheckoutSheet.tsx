@@ -29,6 +29,7 @@ import { catalogPricesAsOf, ensureCheckoutPricesFresh, useCatalogSync } from "./
 import type { DeckOwnershipItem } from "./deckOwnership"
 import { PrintingList } from "./PrintingList"
 import {
+  CHECKOUT_CONDITIONS,
   cheapestPicksForPlan,
   checkoutStores,
   choosesPrinting,
@@ -37,11 +38,15 @@ import {
   NO_PICKS,
   NO_STORE_PICKS,
   planStoreCheckoutFromCatalog,
+  setPreferredCheckoutCondition,
   setPreferredCheckoutStore,
   storePrintingCentsFromCatalog,
   STORES,
   storeSells,
+  toBuyConditionForCheckout,
+  usePreferredCheckoutCondition,
   usePreferredCheckoutStore,
+  type CheckoutCondition,
   type CheckoutLine,
   type PrintingPicks,
   type Store,
@@ -101,9 +106,27 @@ function problemText(problem: NonNullable<CheckoutLine["problem"]>, store: Store
   return joinParts([base, translate("decks:checkout.notIncluded")])
 }
 
+function conditionTx(condition: CheckoutCondition) {
+  if (condition === "NM") return "decks:checkout.condition.nm" as const
+  if (condition === "LP+") return "decks:checkout.condition.lpPlus" as const
+  return "decks:checkout.condition.any" as const
+}
+
+function belowConditionLabel(condition: CheckoutCondition) {
+  return translate(condition === "NM" ? "decks:checkout.belowNm" : "decks:checkout.belowCondition")
+}
+
+function belowConditionCountLabel(condition: CheckoutCondition, count: number) {
+  return translate(
+    condition === "NM" ? "decks:checkout.belowNmCount" : "decks:checkout.belowConditionCount",
+    { count },
+  )
+}
+
 function lineDetail(
   line: CheckoutLine,
   store: Store,
+  condition: CheckoutCondition,
   stale: boolean,
 ): { text: string; tone: "dim" | "error" | "warning" } | undefined {
   if (line.problem) return { text: problemText(line.problem, store), tone: "error" }
@@ -120,9 +143,7 @@ function lineDetail(
           { count: line.availableQty },
         )
       : undefined
-  const belowCondition = line.belowCondition
-    ? translate("decks:checkout.belowCondition")
-    : undefined
+  const belowCondition = line.belowCondition ? belowConditionLabel(condition) : undefined
   const text = joinParts([printing, belowCondition, lowStock])
   if (!text) return undefined
   return { text, tone: lowStock || belowCondition ? "warning" : "dim" }
@@ -153,9 +174,7 @@ function storeSummaryLines(plan: StoreCheckout, stale: boolean) {
     warnings.push(translate("decks:checkout.lowStockCount", { count: plan.lowStockCount }))
   }
   if (plan.belowConditionCount > 0) {
-    warnings.push(
-      translate("decks:checkout.belowConditionCount", { count: plan.belowConditionCount }),
-    )
+    warnings.push(belowConditionCountLabel(plan.condition, plan.belowConditionCount))
   }
   if (plan.unpricedCount > 0) {
     warnings.push(translate("decks:checkout.unpricedCount", { count: plan.unpricedCount }))
@@ -207,9 +226,7 @@ function compareStoreGapStatus(
     warnParts.push(translate("decks:checkout.lowStockCount", { count: plan.lowStockCount }))
   }
   if (plan.belowConditionCount > 0) {
-    warnParts.push(
-      translate("decks:checkout.belowConditionCount", { count: plan.belowConditionCount }),
-    )
+    warnParts.push(belowConditionCountLabel(plan.condition, plan.belowConditionCount))
   }
   if (warnParts.length > 0) return { text: joinParts(warnParts), tone: "warning" }
   if (plan.totalMissingCount > 0 && plan.unknownCount === 0) {
@@ -248,6 +265,7 @@ export function StoreCheckoutSheet({
 }) {
   const { themed, theme } = useAppTheme()
   const preferredStore = usePreferredCheckoutStore(game)
+  const condition = usePreferredCheckoutCondition()
   const catalogSync = useCatalogSync(game, false)
   const [tab, setTab] = useState<CheckoutTab>("cart")
   const [compareCheapest, setCompareCheapest] = useState(true)
@@ -277,8 +295,10 @@ export function StoreCheckoutSheet({
 
   const plans = useMemo(() => {
     if (!checkoutCatalog) return []
-    return stores.map((id) => planStoreCheckoutFromCatalog(checkoutCatalog, id, picks[id]))
-  }, [checkoutCatalog, stores, picks])
+    return stores.map((id) =>
+      planStoreCheckoutFromCatalog(checkoutCatalog, id, picks[id], condition),
+    )
+  }, [checkoutCatalog, stores, picks, condition])
 
   // why: a prices sync can drop Mana Pool while it's chosen, so the sheet falls back to the first store shown.
   const plan = plans.find((candidate) => candidate.store === preferredStore) ?? plans[0]
@@ -301,9 +321,9 @@ export function StoreCheckoutSheet({
   const pickerCents = useMemo(
     () =>
       checkoutCatalog && pickerPrintings.length > 0
-        ? storePrintingCentsFromCatalog(checkoutCatalog, pickerPrintings, store)
+        ? storePrintingCentsFromCatalog(checkoutCatalog, pickerPrintings, store, condition)
         : new Map<string, number | undefined>(),
-    [checkoutCatalog, pickerPrintings, store],
+    [checkoutCatalog, pickerPrintings, store, condition],
   )
 
   const asOf = useMemo(() => {
@@ -321,9 +341,10 @@ export function StoreCheckoutSheet({
         checkoutCatalog,
         id,
         compareCheapest && choosesPrinting(id) ? "cheapest" : NO_PICKS,
+        condition,
       ),
     )
-  }, [checkoutCatalog, tab, stores, compareCheapest])
+  }, [checkoutCatalog, tab, stores, compareCheapest, condition])
 
   const comparison = useMemo(
     () =>
@@ -471,6 +492,35 @@ export function StoreCheckoutSheet({
             />
           ) : null}
 
+          <View style={themed($conditionRow)}>
+            <Text size="xs" tone="dim" tx="decks:checkout.minCondition" />
+            <View style={themed($conditionChoices)}>
+              {CHECKOUT_CONDITIONS.map((option) => {
+                const selected = option === condition
+                return (
+                  <TouchableOpacity
+                    key={option}
+                    testID={`store-checkout-condition-${option}`}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected }}
+                    hitSlop={6}
+                    style={[themed($filterChip), selected && themed($filterChipSelected)]}
+                    onPress={() => setPreferredCheckoutCondition(option)}
+                  >
+                    <Text
+                      size="xs"
+                      weight="semiBold"
+                      style={{
+                        color: selected ? theme.colors.surface : theme.colors.textDim,
+                      }}
+                      tx={conditionTx(option)}
+                    />
+                  </TouchableOpacity>
+                )
+              })}
+            </View>
+          </View>
+
           {stale && asOf !== undefined ? (
             <View testID="store-checkout-stale-banner" style={themed($warningCallout)}>
               <Text
@@ -560,16 +610,28 @@ export function StoreCheckoutSheet({
                 })}
               </View>
 
-              <Text
-                size="xs"
-                tone="dim"
-                text={joinParts([
-                  translate("decks:checkout.beforeShipping"),
-                  choosesPrinting(store)
-                    ? translate("decks:checkout.optimize", { store: STORES[store] })
-                    : translate("decks:checkout.storePicks", { store: STORES[store] }),
-                ])}
-              />
+              <View style={themed($notesStack)}>
+                <Text
+                  size="xs"
+                  tone="dim"
+                  text={joinParts([
+                    translate("decks:checkout.beforeShipping"),
+                    choosesPrinting(store)
+                      ? translate("decks:checkout.optimize", { store: STORES[store] })
+                      : translate("decks:checkout.storePicks", { store: STORES[store] }),
+                  ])}
+                />
+                <Text
+                  testID="store-checkout-condition-note"
+                  size="xs"
+                  tone="dim"
+                  text={
+                    store === "tcgplayer"
+                      ? translate("decks:checkout.conditionTcgNote")
+                      : translate("decks:checkout.conditionCartNote", { store: STORES[store] })
+                  }
+                />
+              </View>
 
               {cheapestPicksByStore.size > 0 || hasAnyPicks ? (
                 <View style={themed($printingActions)}>
@@ -610,6 +672,7 @@ export function StoreCheckoutSheet({
                         testID="store-checkout-add-to-buy"
                         tx="decks:checkout.addToBuy"
                         onPress={() => {
+                          const desiredCondition = toBuyConditionForCheckout(condition)
                           const added = addMissingToToBuy(
                             game,
                             lines.map(({ item, printing, unitCents }) => ({
@@ -619,6 +682,7 @@ export function StoreCheckoutSheet({
                               setCode: printing?.setCode,
                               collectorNumber: printing?.collectorNumber,
                               quantity: item.missing,
+                              ...(desiredCondition ? { condition: desiredCondition } : {}),
                               priceCents: unitCents && unitCents > 0 ? unitCents : undefined,
                             })),
                           )
@@ -688,9 +752,15 @@ export function StoreCheckoutSheet({
                         <Text
                           size="xs"
                           style={{ color: theme.colors.warning }}
-                          text={translate("decks:checkout.belowConditionWarning", {
-                            cards: formatList(belowConditionLines.map((line) => line.item.name)),
-                          })}
+                          text={translate(
+                            condition === "NM"
+                              ? "decks:checkout.belowNmWarning"
+                              : "decks:checkout.belowConditionWarning",
+                            {
+                              cards: formatList(belowConditionLines.map((line) => line.item.name)),
+                              store: STORES[store],
+                            },
+                          )}
                         />
                       ) : null}
                     </View>
@@ -698,7 +768,7 @@ export function StoreCheckoutSheet({
 
                   {lines.map((line) => {
                     const { item, problem, printing, unitCents } = line
-                    const detail = lineDetail(line, store, stale)
+                    const detail = lineDetail(line, store, condition, stale)
                     const row = (
                       <>
                         <Text
@@ -1021,7 +1091,7 @@ export function StoreCheckoutSheet({
                               { count: cellLine.availableQty! },
                             )
                           : isBelowCond
-                            ? translate("decks:checkout.belowCondition")
+                            ? belowConditionLabel(condition)
                             : storeId === "tcgplayer"
                               ? isBest
                                 ? translate("decks:checkout.lowestEst")
@@ -1252,6 +1322,19 @@ const $filterRow: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   flexWrap: "wrap",
   gap: spacing.xs,
 })
+const $conditionRow: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  flexDirection: "row",
+  flexWrap: "wrap",
+  alignItems: "center",
+  justifyContent: "space-between",
+  gap: spacing.sm,
+})
+const $conditionChoices: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  flexDirection: "row",
+  alignItems: "center",
+  gap: spacing.xs,
+})
+const $notesStack: ThemedStyle<ViewStyle> = () => ({ gap: 2 })
 const $filterChip: ThemedStyle<ViewStyle> = ({ colors, radius, spacing }) => ({
   paddingHorizontal: spacing.sm,
   paddingVertical: spacing.xxs,

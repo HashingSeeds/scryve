@@ -23,6 +23,7 @@ import {
   changeToBuyQuantity,
   listToBuy,
   removeToBuyEntries,
+  setToBuyCondition,
   setToBuyDone,
   toBuyQuantity,
   useToBuyRevision,
@@ -165,6 +166,7 @@ export function CardsCollection({
   const [editingEntry, setEditingEntry] = useState<StoredCollectionEntry>()
   // why: a To buy row names the card; tapping it opens the same dialog Catalog uses, so the player can see what they queued.
   const [buyFocus, setBuyFocus] = useState<ToBuyEntry>()
+  const [conditionFocus, setConditionFocus] = useState<ToBuyEntry>()
   const buyFocusSheet = useSheetPresence(buyFocus)
   const shownBuyFocus = buyFocusSheet.shown
   const buyFocusDetails = useCardDetails(
@@ -487,6 +489,7 @@ export function CardsCollection({
         entry.quantity > 1 ? `${formatCopies(entry.quantity)} ${entry.name}` : entry.name,
         entry.setCode ? entry.setCode.toUpperCase() : "",
         entry.collectorNumber ? `#${entry.collectorNumber}` : "",
+        entry.condition ? translate(`decks:cardScan.condition.${entry.condition}`) : "",
         entry.priceCents ? formatCurrency(entry.priceCents * entry.quantity, "USD") : "",
       ]),
     )
@@ -528,6 +531,7 @@ export function CardsCollection({
         setCode: printing?.setCode ?? entry.setCode ?? "",
         collectorNumber: printing?.collectorNumber ?? entry.collectorNumber ?? "",
         finish: preferredFinish(printing),
+        ...(entry.condition ? { condition: entry.condition } : {}),
         quantity: entry.quantity,
         imageUrl: printing?.imageUrl,
         smallImageUrl: printing?.smallImageUrl,
@@ -543,6 +547,25 @@ export function CardsCollection({
   function printingCount({ name }: { name: string }, printing: BuyPrinting) {
     return toBuyQuantity(toBuyList, { name, printingId: printing.printingId })
   }
+  function pickToBuyCondition(entry: ToBuyEntry, nextCondition: CardCondition | undefined) {
+    const printing = entry.printingId
+      ? resolveCardPrinting(game, {
+          name: entry.name,
+          cardId: entry.cardId,
+          printingId: entry.printingId,
+        }).printing
+      : undefined
+    const priceCents = printing
+      ? lookupPrintingPrice(
+          game,
+          printing.printingId,
+          preferredFinish(printing),
+          nextCondition ?? "NM",
+        ).retailCents
+      : undefined
+    setToBuyCondition(game, entry.id, nextCondition, priceCents)
+    setConditionFocus(undefined)
+  }
   function renderBuyRow(entry: ToBuyEntry) {
     return (
       <ToBuyRow
@@ -553,6 +576,7 @@ export function CardsCollection({
           setToBuyDone(game, entry.id, !entry.done)
         }}
         onChangeQuantity={(delta) => changeToBuyQuantity(game, entry.id, delta)}
+        onEditCondition={() => setConditionFocus(entry)}
         onShow={() => setBuyFocus(entry)}
       />
     )
@@ -1049,6 +1073,36 @@ export function CardsCollection({
           toBuyCount={(printing) => printingCount(shownBuyFocus, printing)}
         />
       ) : null}
+      <DialogCard
+        visible={conditionFocus !== undefined}
+        onClose={() => setConditionFocus(undefined)}
+      >
+        {conditionFocus ? (
+          <View testID="collection-to-buy-condition-dialog" style={themed($dialogButtons)}>
+            <Text preset="subheading" tx="decks:collection.conditionLabel" />
+            <Text size="sm" tone="dim" numberOfLines={1} text={conditionFocus.name} />
+            <View style={themed($conditionGrid)}>
+              <ChoiceButton
+                testID="collection-to-buy-condition-option-any"
+                compact
+                tx="decks:collection.anyCondition"
+                selected={conditionFocus.condition === undefined}
+                onPress={() => pickToBuyCondition(conditionFocus, undefined)}
+              />
+              {(["NM", "LP", "MP", "HP", "DMG"] as const).map((option) => (
+                <ChoiceButton
+                  key={option}
+                  testID={`collection-to-buy-condition-option-${option}`}
+                  compact
+                  tx={`decks:cardScan.condition.${option}`}
+                  selected={conditionFocus.condition === option}
+                  onPress={() => pickToBuyCondition(conditionFocus, option)}
+                />
+              ))}
+            </View>
+          </View>
+        ) : null}
+      </DialogCard>
     </View>
   )
 }
@@ -1057,11 +1111,13 @@ function ToBuyRow({
   entry,
   onToggle,
   onChangeQuantity,
+  onEditCondition,
   onShow,
 }: {
   entry: ToBuyEntry
   onToggle: () => void
   onChangeQuantity: (delta: number) => void
+  onEditCondition: () => void
   onShow: () => void
 }) {
   const { themed, theme } = useAppTheme()
@@ -1069,6 +1125,9 @@ function ToBuyRow({
     entry.setCode ? entry.setCode.toUpperCase() : "",
     entry.collectorNumber ? `#${entry.collectorNumber}` : "",
   ])
+  const conditionLabel = entry.condition
+    ? translate(`decks:cardScan.condition.${entry.condition}`)
+    : translate("decks:collection.anyCondition")
   return (
     <View style={themed($toBuyRow)}>
       <Pressable
@@ -1081,21 +1140,47 @@ function ToBuyRow({
       >
         {entry.done ? <Icon icon="check" size={14} color={theme.colors.background} /> : null}
       </Pressable>
-      <Pressable
-        style={$flex1}
-        accessibilityRole="button"
-        accessibilityLabel={translate("decks:cardSearch.showCard", { card: entry.name })}
-        onPress={onShow}
-      >
-        <Text
-          size="sm"
-          weight="medium"
-          numberOfLines={1}
-          style={entry.done ? themed($dimText) : undefined}
-          text={entry.name}
-        />
-        {detail ? <Text size="xs" tone="dim" numberOfLines={1} text={detail} /> : null}
-      </Pressable>
+      <View style={$toBuyInfo}>
+        <Pressable
+          style={$toBuyNameButton}
+          accessibilityRole="button"
+          accessibilityLabel={translate("decks:cardSearch.showCard", { card: entry.name })}
+          onPress={onShow}
+        >
+          <Text
+            size="sm"
+            weight="medium"
+            numberOfLines={1}
+            style={entry.done ? themed($dimText) : undefined}
+            text={entry.name}
+          />
+        </Pressable>
+        <View style={themed($toBuyMetaRow)}>
+          {detail ? (
+            <Text size="xs" tone="dim" numberOfLines={1} style={$shrinkText} text={detail} />
+          ) : null}
+          <TouchableOpacity
+            testID={`collection-to-buy-condition-${entry.id}`}
+            accessibilityRole="button"
+            accessibilityLabel={translate("decks:collection.chooseToBuyCondition", {
+              card: entry.name,
+            })}
+            hitSlop={{ top: 2, bottom: 8, left: 6, right: 6 }}
+            style={[
+              themed($toBuyConditionPill),
+              entry.condition ? themed($toBuyConditionPillActive) : undefined,
+            ]}
+            onPress={onEditCondition}
+          >
+            <Text
+              size="xxs"
+              weight={entry.condition ? "semiBold" : "medium"}
+              tone={entry.condition ? undefined : "dim"}
+              text={conditionLabel}
+            />
+          </TouchableOpacity>
+        </View>
+      </View>
       <PressableIcon
         testID={`collection-to-buy-minus-${entry.id}`}
         icon="minus"
@@ -1209,6 +1294,33 @@ const $toBuyCheck: ThemedStyle<ViewStyle> = ({ colors, radius }) => ({
 const $toBuyCheckDone: ThemedStyle<ViewStyle> = ({ colors }) => ({
   backgroundColor: colors.tint,
   borderColor: colors.tint,
+})
+const $toBuyInfo: ViewStyle = { flex: 1, minWidth: 0, gap: 4 }
+const $toBuyNameButton: ViewStyle = { paddingVertical: 2 }
+const $shrinkText: TextStyle = { flexShrink: 1 }
+const $toBuyMetaRow: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  flexDirection: "row",
+  alignItems: "center",
+  gap: spacing.xs,
+})
+const $toBuyConditionPill: ThemedStyle<ViewStyle> = ({ colors, radius, spacing }) => ({
+  flexShrink: 0,
+  minHeight: 24,
+  justifyContent: "center",
+  paddingHorizontal: spacing.xs,
+  paddingVertical: 1,
+  borderRadius: radius.full,
+  borderWidth: 1,
+  borderColor: colors.border,
+})
+const $toBuyConditionPillActive: ThemedStyle<ViewStyle> = ({ colors }) => ({
+  backgroundColor: colors.surface,
+  borderColor: colors.tint,
+})
+const $conditionGrid: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  flexDirection: "row",
+  flexWrap: "wrap",
+  gap: spacing.xs,
 })
 const $placeRow: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
   minHeight: 52,

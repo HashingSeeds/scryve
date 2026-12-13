@@ -113,6 +113,14 @@ describe("cardPricing", () => {
           null,
           1,
           95,
+          249,
+          1,
+          199,
+          3,
+          149,
+          null,
+          210,
+          95,
         ],
       },
     })
@@ -122,6 +130,14 @@ describe("cardPricing", () => {
       ckFoilQty: undefined,
       mpQty: 1,
       mpBelowLpCents: 95,
+      ckNmCents: 249,
+      ckNmQty: 1,
+      ckLpCents: 199,
+      ckLpQty: 3,
+      ckAnyCents: 149,
+      ckAnyQty: undefined,
+      mpNmCents: 210,
+      mpAnyCents: 95,
     })
   })
 })

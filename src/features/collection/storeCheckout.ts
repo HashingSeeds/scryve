@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react"
 
 import { catalogDb } from "@/storage/catalogDb"
-import type { CatalogPrice, CatalogPrinting } from "@/storage/catalogDbTypes"
+import type { CatalogPrice, CatalogPrinting, CatalogStoreCondition } from "@/storage/catalogDbTypes"
 import { storage } from "@/utils/storage"
 
 import { listCardPrintings, listCardPrintingsBatch } from "./cardPricing"
@@ -18,6 +18,12 @@ import {
   tcgplayerMassEntryUrl,
   type StoreCardInput,
 } from "./storeLinks"
+import type { CardCondition, CheckoutCondition } from "../../../convex/lib/cardPricing"
+
+export type { CheckoutCondition }
+
+export const CHECKOUT_CONDITIONS: readonly CheckoutCondition[] = ["NM", "LP+", "Any"]
+export const DEFAULT_CHECKOUT_CONDITION: CheckoutCondition = "LP+"
 
 export const STORES = {
   cardkingdom: "Card Kingdom",
@@ -27,10 +33,16 @@ export const STORES = {
 export type Store = keyof typeof STORES
 
 const PREFERRED_STORE_KEY = "scryve.checkout.preferredStore.v1"
+const PREFERRED_CONDITION_KEY = "scryve.checkout.preferredCondition.v1"
 const storeListeners = new Set<() => void>()
+const conditionListeners = new Set<() => void>()
 
 function isStore(value: string | undefined): value is Store {
   return value === "cardkingdom" || value === "manapool" || value === "tcgplayer"
+}
+
+function isCheckoutCondition(value: string | undefined): value is CheckoutCondition {
+  return value === "NM" || value === "LP+" || value === "Any"
 }
 
 function subscribePreferredStore(listener: () => void) {
@@ -38,6 +50,37 @@ function subscribePreferredStore(listener: () => void) {
   return () => {
     storeListeners.delete(listener)
   }
+}
+
+function subscribePreferredCondition(listener: () => void) {
+  conditionListeners.add(listener)
+  return () => {
+    conditionListeners.delete(listener)
+  }
+}
+
+export function preferredCheckoutCondition(): CheckoutCondition {
+  const saved = storage.getString(PREFERRED_CONDITION_KEY)
+  return isCheckoutCondition(saved) ? saved : DEFAULT_CHECKOUT_CONDITION
+}
+
+export function setPreferredCheckoutCondition(condition: CheckoutCondition) {
+  storage.set(PREFERRED_CONDITION_KEY, condition)
+  for (const listener of conditionListeners) listener()
+}
+
+export function usePreferredCheckoutCondition(): CheckoutCondition {
+  return useSyncExternalStore(
+    subscribePreferredCondition,
+    preferredCheckoutCondition,
+    preferredCheckoutCondition,
+  )
+}
+
+export function toBuyConditionForCheckout(condition: CheckoutCondition): CardCondition | undefined {
+  if (condition === "NM") return "NM"
+  if (condition === "LP+") return "LP"
+  return undefined
 }
 
 export function preferredCheckoutStore(game: string): Store {
@@ -96,6 +139,7 @@ export const NO_STORE_PICKS: StorePicks = {}
 
 export type StoreCheckout = {
   store: Store
+  condition: CheckoutCondition
   lines: CheckoutLine[]
   cardCount: number
   totalMissingCount: number
@@ -136,17 +180,85 @@ interface PrintingStoreOffer {
   carriedButOutOfStock: boolean
 }
 
+function conditionTierOffer(
+  row: CatalogStoreCondition,
+  condition: CheckoutCondition,
+): { cents?: number; stockQty?: number; belowCondition: boolean } {
+  const primary =
+    condition === "NM"
+      ? { cents: row.nmCents, qty: row.nmQty }
+      : condition === "LP+"
+        ? { cents: row.lpCents, qty: row.lpQty }
+        : { cents: row.anyCents, qty: row.anyQty }
+  if (primary.cents !== undefined && primary.cents > 0) {
+    return { cents: primary.cents, stockQty: primary.qty, belowCondition: false }
+  }
+  const fallback =
+    condition === "NM"
+      ? row.lpCents !== undefined && row.lpCents > 0
+        ? { cents: row.lpCents, qty: row.lpQty }
+        : { cents: row.anyCents, qty: row.anyQty }
+      : condition === "LP+"
+        ? { cents: row.anyCents, qty: row.anyQty }
+        : undefined
+  if (fallback && fallback.cents !== undefined && fallback.cents > 0) {
+    return { cents: fallback.cents, stockQty: fallback.qty, belowCondition: true }
+  }
+  return { belowCondition: false }
+}
+
 // why: a cart line lets the store fill a card with any finish, foil included. TCGplayer sells etched as a separate product the pack has no id for, so its etched price can't be bought here.
 function storeOffer(
   rows: readonly CatalogPrice[] | undefined,
+  conditionRows: readonly CatalogStoreCondition[] | undefined,
   store: Store,
   outOfStock: ReadonlySet<string>,
+  condition: CheckoutCondition,
 ): PrintingStoreOffer {
   const list = rows ?? []
+  const condRow =
+    store === "cardkingdom" || store === "manapool"
+      ? conditionRows?.find((entry) => entry.store === store)
+      : undefined
+  if (condRow) {
+    const tiered = conditionTierOffer(condRow, condition)
+    if (tiered.cents !== undefined) {
+      return {
+        cents: tiered.cents,
+        belowCondition: tiered.belowCondition,
+        stockQty: tiered.stockQty,
+        carriedButOutOfStock: false,
+      }
+    }
+    const carriedButOutOfStock =
+      store === "cardkingdom" &&
+      list.some(
+        (row) =>
+          row.source === "cardkingdom" && row.retailCents !== undefined && row.retailCents > 0,
+      )
+    return { belowCondition: false, carriedButOutOfStock }
+  }
+
   if (store === "manapool") {
     const lpPlus = list.filter(
       (row) => row.source === "manapool" && row.retailCents !== undefined && row.retailCents > 0,
     )
+    const belowLp = list.filter(
+      (row) =>
+        row.source === "manapool_below_lp" && row.retailCents !== undefined && row.retailCents > 0,
+    )
+    if (condition === "Any") {
+      const all = [...lpPlus, ...belowLp]
+      if (all.length > 0) {
+        return {
+          cents: Math.min(...all.map((row) => row.retailCents!)),
+          belowCondition: false,
+          stockQty: all.find((row) => row.stockQty !== undefined)?.stockQty,
+          carriedButOutOfStock: false,
+        }
+      }
+      return { belowCondition: false, carriedButOutOfStock: false }
+    }
     if (lpPlus.length > 0) {
       return {
         cents: Math.min(...lpPlus.map((row) => row.retailCents!)),
@@ -155,10 +267,6 @@ function storeOffer(
         carriedButOutOfStock: false,
       }
     }
-    const belowLp = list.filter(
-      (row) =>
-        row.source === "manapool_below_lp" && row.retailCents !== undefined && row.retailCents > 0,
-    )
     if (belowLp.length > 0) {
       return {
         cents: Math.min(...belowLp.map((row) => row.retailCents!)),
@@ -197,10 +305,12 @@ function storeOffer(
 
 function storePrice(
   rows: readonly CatalogPrice[] | undefined,
+  conditionRows: readonly CatalogStoreCondition[] | undefined,
   store: Store,
   outOfStock: ReadonlySet<string>,
+  condition: CheckoutCondition,
 ) {
-  return storeOffer(rows, store, outOfStock).cents
+  return storeOffer(rows, conditionRows, store, outOfStock, condition).cents
 }
 
 // why: both stores list split and aftermath cards (Fire // Ice) by full name and other multi-face cards by front face, and reject the rest.
@@ -214,7 +324,7 @@ function cheapestPrinting(
 ) {
   const priced = listed.filter((printing) => offer(printing).cents !== undefined)
   if (priced.length === 0) return undefined
-  // why: prefer an in-stock LP+ printing over an MP-or-lower-only printing on Mana Pool when choosing cheapest.
+  // why: prefer a printing that meets the chosen minimum condition over a lower-condition fallback when choosing cheapest.
   const preferred = priced.filter((printing) => !offer(printing).belowCondition)
   const pool = preferred.length > 0 ? preferred : priced
   return pool.reduce((cheapest, printing) =>
@@ -235,8 +345,19 @@ export function storeSells(store: Store, printing: CatalogPrinting, cents: numbe
   return store === "tcgplayer" ? printing.tcgplayerId !== undefined : cents !== undefined
 }
 
-export function storePrintingCents(game: string, printingId: string, store: Store) {
-  return storePrice(catalogDb.getPricesForPrinting(game, printingId), store, new Set())
+export function storePrintingCents(
+  game: string,
+  printingId: string,
+  store: Store,
+  condition: CheckoutCondition = DEFAULT_CHECKOUT_CONDITION,
+) {
+  return storePrice(
+    catalogDb.getPricesForPrinting(game, printingId),
+    catalogDb.getStoreConditionsForPrinting(game, printingId),
+    store,
+    new Set(),
+    condition,
+  )
 }
 
 export interface CheckoutCatalog {
@@ -245,6 +366,7 @@ export interface CheckoutCatalog {
   candidates: CatalogPrinting[][]
   candidatesByCardId: Map<string, CatalogPrinting[]>
   prices: Map<string, CatalogPrice[]>
+  storeConditions: Map<string, CatalogStoreCondition[]>
   ckMeta?: {
     outOfStock: ReadonlySet<string>
     splitCards: ReadonlySet<string>
@@ -266,6 +388,7 @@ export function loadCheckoutCatalog(
       candidates: missing.map(() => []),
       candidatesByCardId,
       prices: new Map(),
+      storeConditions: new Map(),
     }
   }
 
@@ -289,6 +412,10 @@ export function loadCheckoutCatalog(
     allPrintingIds.length > 0
       ? catalogDb.getPricesBatch(game, allPrintingIds)
       : new Map<string, CatalogPrice[]>()
+  const storeConditions =
+    allPrintingIds.length > 0
+      ? catalogDb.getStoreConditionsBatch(game, allPrintingIds)
+      : new Map<string, CatalogStoreCondition[]>()
 
   const ckMeta = options.includeCardKingdomMeta
     ? {
@@ -298,20 +425,27 @@ export function loadCheckoutCatalog(
       }
     : undefined
 
-  return { game, missing, candidates, candidatesByCardId, prices, ckMeta }
+  return { game, missing, candidates, candidatesByCardId, prices, storeConditions, ckMeta }
 }
 
 export function storePrintingCentsFromCatalog(
   catalog: CheckoutCatalog,
   printings: readonly CatalogPrinting[],
   store: Store,
+  condition: CheckoutCondition = DEFAULT_CHECKOUT_CONDITION,
 ): Map<string, number | undefined> {
   const outOfStock: ReadonlySet<string> =
     store === "cardkingdom" ? (catalog.ckMeta?.outOfStock ?? new Set()) : new Set()
   return new Map(
     printings.map((printing) => [
       printing.printingId,
-      storePrice(catalog.prices.get(printing.printingId), store, outOfStock),
+      storePrice(
+        catalog.prices.get(printing.printingId),
+        catalog.storeConditions.get(printing.printingId),
+        store,
+        outOfStock,
+        condition,
+      ),
     ]),
   )
 }
@@ -321,8 +455,9 @@ export function planStoreCheckoutFromCatalog(
   catalog: CheckoutCatalog,
   store: Store,
   picks: PrintingPicks | "cheapest" = NO_PICKS,
+  condition: CheckoutCondition = DEFAULT_CHECKOUT_CONDITION,
 ): StoreCheckout {
-  const { game, missing, candidates, prices } = catalog
+  const { game, missing, candidates, prices, storeConditions } = catalog
   let ckMeta = catalog.ckMeta
   if (store === "cardkingdom" && !ckMeta && missing.length > 0) {
     ckMeta = {
@@ -342,7 +477,13 @@ export function planStoreCheckoutFromCatalog(
   const offerFor = (printing: CatalogPrinting) => {
     let cached = offerCache.get(printing.printingId)
     if (!cached) {
-      cached = storeOffer(prices.get(printing.printingId), store, outOfStock)
+      cached = storeOffer(
+        prices.get(printing.printingId),
+        storeConditions.get(printing.printingId),
+        store,
+        outOfStock,
+        condition,
+      )
       offerCache.set(printing.printingId, cached)
     }
     return cached
@@ -387,15 +528,20 @@ export function planStoreCheckoutFromCatalog(
       ? (listed.find((entry) => entry.printingId === wanted) ?? cheapest ?? listed[0])
       : undefined
     const chosenOffers = (printing ? [printing] : listed).map(offerFor)
-    const priced = chosenOffers.flatMap((entry) => entry.cents ?? [])
+    // why: when a store picks across printings (Card Kingdom), prefer printings that meet the chosen condition over cheaper lower-condition copies.
+    const matchingOffers = !printing
+      ? chosenOffers.filter((entry) => !entry.belowCondition)
+      : chosenOffers
+    const effectiveOffers = matchingOffers.length > 0 ? matchingOffers : chosenOffers
+    const priced = effectiveOffers.flatMap((entry) => entry.cents ?? [])
     const unitCents = priced.length > 0 ? Math.min(...priced) : undefined
     const belowCondition = printing
       ? offerFor(printing).belowCondition
-      : chosenOffers.every((entry) => entry.belowCondition)
+      : effectiveOffers.every((entry) => entry.belowCondition)
     const availableQty = printing
       ? offerFor(printing).stockQty
-      : chosenOffers.every((entry) => entry.stockQty !== undefined)
-        ? chosenOffers.reduce((sum, entry) => sum + (entry.stockQty ?? 0), 0)
+      : effectiveOffers.every((entry) => entry.stockQty !== undefined)
+        ? effectiveOffers.reduce((sum, entry) => sum + (entry.stockQty ?? 0), 0)
         : undefined
     const lowStock = availableQty !== undefined && availableQty < item.missing
     if (lowStock) lowStockCount += 1
@@ -438,6 +584,7 @@ export function planStoreCheckoutFromCatalog(
           : cardKingdomBuilderUrl(cart)
   return {
     store,
+    condition,
     lines,
     cardCount,
     totalMissingCount,
@@ -457,11 +604,13 @@ export function planStoreCheckout(
   items: readonly DeckOwnershipItem[],
   store: Store,
   picks: PrintingPicks = NO_PICKS,
+  condition: CheckoutCondition = DEFAULT_CHECKOUT_CONDITION,
 ): StoreCheckout {
   return planStoreCheckoutFromCatalog(
     loadCheckoutCatalog(game, items, { includeCardKingdomMeta: store === "cardkingdom" }),
     store,
     picks,
+    condition,
   )
 }
 
@@ -512,7 +661,7 @@ export function compareStoreCheckouts(
         allPriced = false
         hasGapOrWarning = true
       } else if (isWarn) {
-        // why: shared totals and lowest-price badges only compare stores that can fulfill the card at default condition without a known shortage.
+        // why: shared totals and lowest-price badges only compare stores that can fulfill the card at the chosen condition without a known shortage.
         allPriced = false
         hasGapOrWarning = true
       } else {
