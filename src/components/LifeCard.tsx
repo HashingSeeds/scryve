@@ -45,7 +45,7 @@ import {
   TableGlyph,
   type SeatTable,
 } from "./CounterChips"
-import { DiceChips } from "./DiceChips"
+import { DiceChips, hasVisibleDiceChips } from "./DiceChips"
 import { diceCoversSeat, DiceSeatOverlay, type LifeCardDice } from "./DiceSeatOverlay"
 import { CalculatorGlyph, LifeCalculator } from "./LifeCalculator"
 import { LifeControls, useRecentDelta, type PlantedCommanderAttack } from "./LifeControls"
@@ -255,8 +255,13 @@ export const LifeCard = memo(function LifeCard({
   // why: a sideways corner layer is sized from the card, so laid out before the card measures, the row's corner slide carries the name across the seat into place.
   const cornerMeasured = !sidewaysContent || cardSize.width > 0
   const [identityRowAt, setIdentityRowAt] = useState<{ x: number; y: number; width: number }>()
-  // why: a centered name row is wider than its name, so counter chips fit against what the row holds.
-  const [nameSpan, setNameSpan] = useState<{ x: number; width: number }>()
+  // why: a centered name row is wider than its name, so counter chips fit against what the row holds; computing from child widths instead of cached x stays accurate on web when a rename shifts sibling chips without resizing them.
+  const [nameWidth, setNameWidth] = useState<number>()
+  const [diceChipsWidth, setDiceChipsWidth] = useState<number>()
+  const [turnChipWidth, setTurnChipWidth] = useState<number>()
+  const handleDiceChipsWidth = useCallback((width: number) => {
+    setDiceChipsWidth((current) => (current === width ? current : width))
+  }, [])
   // why: a measurement belongs to the size it was laid out at, so a step down never judges the smaller chip by the larger one's width.
   const [shownChip, setShownChip] = useState<{ width: number; size: TurnChipSize }>({
     width: 0,
@@ -488,6 +493,16 @@ export const LifeCard = memo(function LifeCard({
   // why: a seat's turn chips take the head corner past its commander mark, stepping past a pentagon there. A team zone's heads hold both head corners, so there, or when even the smallest chip overflows it, the chips ride the identity row.
   const headOverflows = shownChip.size === "pass" && shownChipWidth > headRoom
   const headChip = chipShown && !team && headRoom >= HEAD_CHIP_MIN && !headOverflows
+  const rowTurnChipShown = cornerMeasured && chipShown && !headChip
+  const rowDiceChipsShown =
+    cornerMeasured &&
+    !tableSheetOpen &&
+    hasVisibleDiceChips(diceChips) &&
+    !!dice?.onPressChip &&
+    !dice.view &&
+    !editorOpen
+  if (!rowDiceChipsShown && diceChipsWidth !== undefined) setDiceChipsWidth(undefined)
+  if (!rowTurnChipShown && turnChipWidth !== undefined) setTurnChipWidth(undefined)
   const bagReserve = seatBag ? trailingButtonSize + identityMetrics.gap : 0
   const chipRoom = headChip
     ? headRoom
@@ -727,7 +742,10 @@ export const LifeCard = memo(function LifeCard({
             pointerEvents="box-none"
             style={[
               StyleSheet.absoluteFill,
-              (out?.cause === "life" || holdingDelta) && $aboveOutOverlay,
+              (out?.cause === "life" ||
+                holdingDelta ||
+                (!!commanderDamage?.plantedAttack && !locked)) &&
+                $aboveOutOverlay,
             ]}
           >
             <LifeControls
@@ -853,11 +871,7 @@ export const LifeCard = memo(function LifeCard({
               testID={`life-identity-seat-${seatNumber}`}
               pointerEvents="box-none"
               onLayout={({ nativeEvent: { layout } }) =>
-                setNameSpan((current) =>
-                  current?.x === layout.x && current.width === layout.width
-                    ? current
-                    : { x: layout.x, width: layout.width },
-                )
+                setNameWidth((current) => (current === layout.width ? current : layout.width))
               }
               accessibilityElementsHidden={diceCovers}
               importantForAccessibility={diceCovers ? "no-hide-descendants" : "auto"}
@@ -892,7 +906,7 @@ export const LifeCard = memo(function LifeCard({
                 </View>
               )}
             </View>
-            {diceChips?.length && dice?.onPressChip && !dice.view && !editorOpen ? (
+            {rowDiceChipsShown && diceChips && dice?.onPressChip ? (
               <DiceChips
                 seatNumber={seatNumber}
                 playerName={displayName}
@@ -900,6 +914,7 @@ export const LifeCard = memo(function LifeCard({
                 compact={compact}
                 chips={diceChips}
                 onPress={dice.onPressChip}
+                onWidthChange={handleDiceChipsWidth}
                 bloomCenterInRow={
                   identityRowAt && cardSize.width > 0
                     ? {
@@ -914,14 +929,15 @@ export const LifeCard = memo(function LifeCard({
                 }
               />
             ) : null}
-            {chipShown && !headChip ? (
+            {rowTurnChipShown ? (
               <View
                 ref={chipSlot}
                 testID={`turn-row-chip-seat-${seatNumber}`}
                 pointerEvents="box-none"
-                onLayout={({ nativeEvent: { layout } }) =>
+                onLayout={({ nativeEvent: { layout } }) => {
                   setShownChip({ width: layout.width, size: chipSize })
-                }
+                  setTurnChipWidth((current) => (current === layout.width ? current : layout.width))
+                }}
                 style={$chipRow}
               >
                 {turnChips}
@@ -1000,10 +1016,14 @@ export const LifeCard = memo(function LifeCard({
           nameEnd={
             teamRow
               ? 0
-              : identityRowAt &&
-                (headMark && nameSpan
-                  ? identityRowAt.x + nameSpan.x + nameSpan.width
-                  : identityRowAt.x + identityRowAt.width)
+              : identityRowEnd({
+                  headMark,
+                  gap: identityMetrics.gap,
+                  identityRowAt,
+                  nameWidth,
+                  diceChips: { shown: rowDiceChipsShown, width: diceChipsWidth },
+                  turnChip: { shown: rowTurnChipShown, width: turnChipWidth },
+                })
           }
           bagless={!!team}
           onRowWidth={team ? setSharedRowWidth : undefined}
@@ -1068,6 +1088,34 @@ export const LifeCard = memo(function LifeCard({
     </Animated.View>
   )
 }, structurallyEqual)
+
+export function identityRowEnd(input: {
+  headMark: boolean
+  gap: number
+  identityRowAt?: { x: number; width: number }
+  nameWidth?: number
+  diceChips?: { shown: boolean; width?: number }
+  turnChip?: { shown: boolean; width?: number }
+}): number | undefined {
+  const { headMark, gap, identityRowAt, nameWidth, diceChips, turnChip } = input
+  if (!identityRowAt) return undefined
+  const awaitingMeasure =
+    nameWidth === undefined ||
+    (diceChips?.shown && diceChips.width === undefined) ||
+    (turnChip?.shown && turnChip.width === undefined)
+  if (awaitingMeasure) return identityRowAt.x + identityRowAt.width
+  const widths = [
+    nameWidth,
+    ...(diceChips?.shown && diceChips.width !== undefined ? [diceChips.width] : []),
+    ...(turnChip?.shown && turnChip.width !== undefined ? [turnChip.width] : []),
+  ]
+  const contentWidth =
+    widths.reduce((total, width) => total + width, 0) + gap * Math.max(widths.length - 1, 0)
+  const endInRow = headMark
+    ? (identityRowAt.width + contentWidth) / 2
+    : Math.max(identityRowAt.width, contentWidth)
+  return identityRowAt.x + endInRow
+}
 
 export function centeredRow(run: number, gap: number, widths: readonly number[]) {
   const shown = widths.filter((width) => width > 0)

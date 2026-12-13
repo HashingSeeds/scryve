@@ -38,6 +38,11 @@ export interface DiceChipsProps {
   chips: readonly DiceSeatChip[]
   onPress: (chip: DiceSeatChip) => void
   bloomCenterInRow?: Point
+  onWidthChange?: (width: number) => void
+}
+
+export function hasVisibleDiceChips(chips?: readonly DiceSeatChip[]) {
+  return !!chips?.some(({ kind }) => kind !== "turn" && kind !== "undoPass" && kind !== "priority")
 }
 
 export function DiceChips({
@@ -48,13 +53,14 @@ export function DiceChips({
   chips,
   onPress,
   bloomCenterInRow,
+  onWidthChange,
 }: DiceChipsProps) {
   const { themed } = useAppTheme()
   const reducedMotion = useReducedMotion()
   const [rowOffset, setRowOffset] = useState<Point>()
   const { icon } = seatIdentityMetrics(compact)
   const slop = (CHIP_TARGET - icon) / 2
-  if (!chips.some(({ kind }) => kind !== "turn" && kind !== "undoPass")) return null
+  if (!hasVisibleDiceChips(chips)) return null
   const flight =
     reducedMotion === false && bloomCenterInRow && rowOffset
       ? { x: bloomCenterInRow.x - rowOffset.x, y: bloomCenterInRow.y - rowOffset.y }
@@ -68,13 +74,14 @@ export function DiceChips({
     <View
       testID={`dice-chips-seat-${seatNumber}`}
       pointerEvents="box-none"
-      onLayout={({ nativeEvent: { layout } }) =>
+      onLayout={({ nativeEvent: { layout } }) => {
         setRowOffset((current) =>
           current?.x === layout.x && current.y === layout.y
             ? current
             : { x: layout.x, y: layout.y },
         )
-      }
+        onWidthChange?.(layout.width)
+      }}
       style={themed($row)}
     >
       {chips.map((chip) => {
