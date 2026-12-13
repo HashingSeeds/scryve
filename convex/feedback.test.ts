@@ -408,6 +408,111 @@ describe("feedback", () => {
     }
   })
 
+  it("exposes feedback replies and issue linking over Streamable HTTP MCP for Rakazo", async () => {
+    process.env.RAKAZO_REPLY_TOKEN = "reply-token"
+    try {
+      const t = makeConvexTest()
+      const requestId = await submit(t)
+      const mcp = (body: object, token = "reply-token") =>
+        t.fetch("/rakazo/mcp", {
+          method: "POST",
+          headers: { "authorization": `Bearer ${token}`, "content-type": "application/json" },
+          body: JSON.stringify(body),
+        })
+
+      expect((await mcp({ jsonrpc: "2.0", id: 1, method: "ping" }, "wrong")).status).toBe(401)
+      expect((await mcp({ jsonrpc: "2.0", id: null, method: "ping" })).status).toBe(400)
+      expect((await mcp({ jsonrpc: "2.0", id: 1.5, method: "ping" })).status).toBe(400)
+      expect(
+        (
+          await t.fetch("/rakazo/mcp", {
+            method: "POST",
+            headers: {
+              "authorization": "Bearer reply-token",
+              "content-type": "application/json",
+              "origin": "https://evil.test",
+            },
+            body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" }),
+          })
+        ).status,
+      ).toBe(403)
+      expect(
+        (
+          await mcp({
+            jsonrpc: "2.0",
+            id: 1,
+            method: "initialize",
+            params: { protocolVersion: "2025-03-26" },
+          })
+        ).status,
+      ).toBe(200)
+      expect((await mcp({ jsonrpc: "2.0", method: "notifications/initialized" })).status).toBe(202)
+      expect(
+        await (
+          await mcp([
+            { jsonrpc: "2.0", id: 9, method: "ping" },
+            { jsonrpc: "2.0", method: "notifications/initialized" },
+          ])
+        ).json(),
+      ).toEqual([{ jsonrpc: "2.0", id: 9, result: {} }])
+
+      const listed = await (await mcp({ jsonrpc: "2.0", id: 2, method: "tools/list" })).json()
+      expect(listed.result.tools.map((tool: { name: string }) => tool.name)).toEqual([
+        "reply_to_player_feedback",
+        "link_feedback_issue",
+      ])
+      expect(listed.result.tools[0].inputSchema.properties.body.maxLength).toBe(2000)
+
+      const tooLong = await (
+        await mcp({
+          jsonrpc: "2.0",
+          id: 3,
+          method: "tools/call",
+          params: {
+            name: "reply_to_player_feedback",
+            arguments: { requestId, body: "x".repeat(2001) },
+          },
+        })
+      ).json()
+      expect(tooLong.result.isError).toBe(true)
+
+      const linked = await (
+        await mcp({
+          jsonrpc: "2.0",
+          id: 4,
+          method: "tools/call",
+          params: {
+            name: "link_feedback_issue",
+            arguments: { requestId, issueNumber: "#99" },
+          },
+        })
+      ).json()
+      expect(linked.result.isError).toBeUndefined()
+
+      const replied = await (
+        await mcp({
+          jsonrpc: "2.0",
+          id: 5,
+          method: "tools/call",
+          params: {
+            name: "reply_to_player_feedback",
+            arguments: { requestId, body: "Fix is queued!" },
+          },
+        })
+      ).json()
+      expect(replied.result.isError).toBeUndefined()
+
+      const thread = await t.query(api.feedback.thread, { key: ME, requestId })
+      expect(thread?.messages).toMatchObject([
+        { from: "team", body: "We're tracking this idea. We'll tell you here when it ships." },
+        { from: "team", body: "Fix is queued!" },
+      ])
+      expect(await t.run(async (ctx) => (await ctx.db.get(requestId))?.issue)).toBe(99)
+    } finally {
+      delete process.env.RAKAZO_REPLY_TOKEN
+    }
+  })
+
   it("reopens an archived card when the player replies", async () => {
     process.env.APOLLO_CLOUD_URL = "https://apollo.test"
     process.env.APOLLO_FEEDBACK_TOKEN = "feedback-token"

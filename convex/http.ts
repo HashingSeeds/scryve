@@ -3,6 +3,7 @@ import { Webhook } from "svix"
 
 import { internal } from "./_generated/api"
 import { env, httpAction } from "./_generated/server"
+import { handleFeedbackMcp } from "./lib/rakazoMcp"
 import {
   fetchRevenueCatCustomer,
   fetchRevenueCatSnapshot,
@@ -232,5 +233,21 @@ http.route({
     return new Response(result, { status: { ok: 200, ignored: 422, not_found: 404 }[result] })
   }),
 })
+
+const rakazoMcpHandler = httpAction(async (ctx, request) => {
+  if (!env.RAKAZO_REPLY_TOKEN)
+    return new Response("Rakazo replies are not configured", { status: 503 })
+  if (
+    !(await secretMatches(request.headers.get("authorization"), `Bearer ${env.RAKAZO_REPLY_TOKEN}`))
+  )
+    return new Response("Unauthorized", { status: 401 })
+  return await handleFeedbackMcp(request, (args) =>
+    ctx.runMutation(internal.feedback.answerFromRakazo, args),
+  )
+})
+
+for (const method of ["POST", "DELETE", "GET"] as const) {
+  http.route({ path: "/rakazo/mcp", method, handler: rakazoMcpHandler })
+}
 
 export default http
