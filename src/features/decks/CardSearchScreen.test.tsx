@@ -6,6 +6,7 @@ import type { ReactTestInstance } from "react-test-renderer"
 import { Text } from "@/components/Text"
 import { resolveCardPrinting } from "@/features/collection/cardPricing"
 import { addCollectionCard } from "@/features/collection/collectionStore"
+import { OFFLINE_AFTER_MS } from "@/features/connected/boardSyncSignal"
 import { catalogDb } from "@/storage/catalogDb"
 import { localCardDb } from "@/storage/localDb"
 import { colors as darkColors } from "@/theme/colorsDark"
@@ -1409,23 +1410,36 @@ describe("with the device's Magic card file", () => {
   })
 
   it("looks up rules on the device offline, and says which syntax needs a connection", async () => {
-    mockConnection.isWebSocketConnected = false
-    mockMagicCards = parseMagicCards(JSON.stringify({ version: "1", cards: [shivan] }))
-    const view = render(
-      <ThemeProvider initialContext="dark">
-        <CardSearch game="mtg" format="modern" onClose={jest.fn()} />
-      </ThemeProvider>,
-    )
-    const input = view.getByTestId("card-search-input")
-    fireEvent.changeText(input, "t:dragon")
-    expect(await view.findByLabelText("Show Shivan Dragon")).toBeTruthy()
-    expect(view.getByText("You’re offline. Searching the card list on this device.")).toBeTruthy()
-    fireEvent.changeText(input, "t:dragon o:flying")
-    expect(
-      await view.findByText("You’re offline. Some of these search terms need a connection."),
-    ).toBeTruthy()
-    expect(view.queryByLabelText("Show Shivan Dragon")).toBeNull()
-    expect(mockAction).not.toHaveBeenCalled()
+    jest.useFakeTimers()
+    try {
+      mockConnection.isWebSocketConnected = false
+      mockMagicCards = parseMagicCards(JSON.stringify({ version: "1", cards: [shivan] }))
+      const view = render(
+        <ThemeProvider initialContext="dark">
+          <CardSearch game="mtg" format="modern" onClose={jest.fn()} />
+        </ThemeProvider>,
+      )
+      const input = view.getByTestId("card-search-input")
+      fireEvent.changeText(input, "t:dragon")
+      await act(async () => {})
+      expect(view.getByLabelText("Show Shivan Dragon")).toBeTruthy()
+      expect(view.queryByText("You’re offline. Searching the card list on this device.")).toBeNull()
+      act(() => jest.advanceTimersByTime(OFFLINE_AFTER_MS))
+      expect(view.getByText("You’re offline. Searching the card list on this device.")).toBeTruthy()
+      const texts = view.UNSAFE_getAllByType(Text).map((node) => node.props.text ?? node.props.tx)
+      expect(texts.indexOf("Shivan Dragon")).toBeLessThan(
+        texts.indexOf("decks:cardSearch.offlineCardFile"),
+      )
+      fireEvent.changeText(input, "t:dragon o:flying")
+      await act(async () => {})
+      expect(
+        view.getByText("You’re offline. Some of these search terms need a connection."),
+      ).toBeTruthy()
+      expect(view.queryByLabelText("Show Shivan Dragon")).toBeNull()
+      expect(mockAction).not.toHaveBeenCalled()
+    } finally {
+      jest.useRealTimers()
+    }
   })
 
   it("says a format needs a connection offline when the card file predates legality", async () => {
@@ -1954,34 +1968,40 @@ describe("per-card prices and owned badges in card search", () => {
   })
 
   it("does not call an offline set answer's terms unanswerable", async () => {
-    mockConnection.isWebSocketConnected = false
-    mockMagicCards = parseMagicCards(
-      JSON.stringify({
-        version: "1",
-        cards: [
-          {
-            name: "Sol Ring",
-            scryfallId: "sol-other-set",
-            oracleId: "ora-sol",
-            typeLine: "Artifact",
-            commanderEligibility: "ineligible",
-          },
-        ],
-      }),
-    )
-    const view = render(
-      <ThemeProvider initialContext="dark">
-        <CardSearch game="mtg" format="commander" onClose={jest.fn()} />
-      </ThemeProvider>,
-    )
-    fireEvent.changeText(view.getByTestId("card-search-input"), "s:cmm sol")
-    await act(async () => {})
-    expect(view.getByText("Sol Ring")).toBeTruthy()
-    expect(view.getByText("You’re offline. Searching the card list on this device.")).toBeTruthy()
-    expect(
-      view.queryByText("You’re offline. Some of these search terms need a connection."),
-    ).toBeNull()
-    mockConnection.isWebSocketConnected = true
+    jest.useFakeTimers()
+    try {
+      mockConnection.isWebSocketConnected = false
+      mockMagicCards = parseMagicCards(
+        JSON.stringify({
+          version: "1",
+          cards: [
+            {
+              name: "Sol Ring",
+              scryfallId: "sol-other-set",
+              oracleId: "ora-sol",
+              typeLine: "Artifact",
+              commanderEligibility: "ineligible",
+            },
+          ],
+        }),
+      )
+      const view = render(
+        <ThemeProvider initialContext="dark">
+          <CardSearch game="mtg" format="commander" onClose={jest.fn()} />
+        </ThemeProvider>,
+      )
+      fireEvent.changeText(view.getByTestId("card-search-input"), "s:cmm sol")
+      await act(async () => {})
+      expect(view.getByText("Sol Ring")).toBeTruthy()
+      act(() => jest.advanceTimersByTime(OFFLINE_AFTER_MS))
+      expect(view.getByText("You’re offline. Searching the card list on this device.")).toBeTruthy()
+      expect(
+        view.queryByText("You’re offline. Some of these search terms need a connection."),
+      ).toBeNull()
+    } finally {
+      jest.useRealTimers()
+      mockConnection.isWebSocketConnected = true
+    }
   })
 
   it("warns when a locally answered set search rides on an old catalog", async () => {
