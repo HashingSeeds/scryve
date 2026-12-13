@@ -1,0 +1,844 @@
+{
+  "metadata": {
+    "version": "1.5.21",
+    "updatedAt": "2026-12-07T17:47:35.867883+00:00",
+    "language": "en"
+  },
+  "data": {
+    "game": "riftbound",
+    "version": "1.5.21",
+    "lastUpdated": "2026-12-07T17:46:38.192749+00:00",
+    "sets": [
+      {
+        "id": "OGN",
+        "name": "OGN",
+        "longName": "Origins",
+        "size": 298,
+        "cards": [
+          {
+            "id": "OGN-202a/298",
+            "collectorNumber": 202,
+            "setId": "OGN",
+            "name": "Jinx",
+            "description": "When you discard one or more cards, ready me and give me +1 [S] this turn.",
+            "cardTypeIds": [
+              "unit"
+            ],
+            "recordType": [
+              "Alt Art"
+            ],
+            "colors": [
+              "Chaos"
+            ],
+            "flavorText": "\"Rules are made to be broken. Like buildings! Or people!\"",
+            "altText": "Riftbound Unit: Jinx, Rebel. When you discard one or more cards, ready me and give me +1 [S] this turn.",
+            "tagIds": [
+              "jinx",
+              "zaun"
+            ],
+            "stats": {
+              "energy": 5,
+              "might": 5,
+              "cost": "5C",
+              "power": "C"
+            },
+            "media": [
+              {
+                "type": "image",
+                "url": "media/en/ogn202a298illustration.png",
+                "name": "illustration"
+              },
+              {
+                "type": "image",
+                "url": "media/en/ogn202a298card_image_mockup.png",
+                "name": "card_image_mockup"
+              }
+            ],
+            "domainIds": [
+              "chaos"
+            ],
+            "availableInProductIds": [],
+            "rarityId": "showcase",
+            "superTypeIds": [
+              "champion"
+            ],
+            "illustratorIds": [
+              "leaguesplashteam"
+            ],
+            "orientation": "portrait",
+            "publicCode": "OGN-202a/298",
+            "newUntil": "2025-07-25T16:00:00.000Z",
+            "subtitle": "Rebel",
+            "watcherText": "When you discard one or more cards \u2192 Ready me and give me +1 [M] this turn."
+          },
+          {
+            "id": "OGN-301/298",
+            "collectorNumber": 301,
+            "setId": "OGN",
+            "name": "Loose Cannon",
+            "description": "At start of your Beginning Phase, draw 1 if you have one or fewer cards in your hand.",
+            "cardTypeIds": [
+              "legend"
+            ],
+            "recordType": [
+              "Overnumber"
+            ],
+            "colors": [
+              "Fury",
+              "Chaos"
+            ],
+            "flavorText": "",
+            "altText": "Riftbound Legend: Loose Cannon. At start of your Beginning Phase, draw 1 if you have one or fewer cards in your hand.",
+            "tagIds": [
+              "jinx"
+            ],
+            "stats": {
+              "cost": "",
+              "power": ""
+            },
+            "media": [
+              {
+                "type": "image",
+                "url": "media/en/ogn301298card_image_mockup.png",
+                "name": "card_image_mockup"
+              }
+            ],
+            "domainIds": [
+              "fury",
+              "chaos"
+            ],
+            "availableInProductIds": [],
+            "rarityId": "showcase",
+            "superTypeIds": [],
+            "illustratorIds": [
+              "seanyang"
+            ],
+            "orientation": "portrait",
+            "publicCode": "OGN-301/298",
+            "newUntil": "2025-07-25T16:00:00.000Z",
+            "subtitle": "",
+            "watcherText": "At start of your Beginning Phase \u2192 Draw 1 if you have one or fewer cards in your hand."
+          },
+          {
+            "id": "OGN-007/298",
+            "collectorNumber": 7,
+            "setId": "OGN",
+            "name": "Fury Rune",
+            "description": "",
+            "cardTypeIds": [
+              "rune"
+            ],
+            "recordType": [
+              "Base"
+            ],
+            "colors": [
+              "Fury"
+            ],
+            "flavorText": "",
+            "altText": "Riftbound Rune: Fury Rune. ",
+            "tagIds": [],
+            "stats": {
+              "cost": "",
+              "power": ""
+            },
+            "media": [
+              {
+                "type": "image",
+                "url": "media/en/ogn007298illustration.png",
+                "name": "illustration"
+              },
+              {
+                "type": "image",
+                "url": "media/en/ogn007298card_image_mockup.png",
+                "name": "card_image_mockup"
+              }
+            ],
+            "domainIds": [
+              "fury"
+            ],
+            "availableInProductIds": [],
+            "rarityId": "common",
+            "superTypeIds": [
+              "basic"
+            ],
+            "illustratorIds": [
+              "gregghielmettileahchen"
+            ],
+            "orientation": "portrait",
+            "publicCode": "OGN-007/298",
+            "newUntil": "2025-07-25T16:00:00.000Z",
+            "subtitle": ""
+          },
+          {
+            "id": "OGN-013/298",
+            "collectorNumber": 13,
+            "setId": "OGN",
+            "name": "Pouty Poro",
+            "description": "[Deflect] (Opponents must pay [A] to choose me with a spell or ability.)",
+            "cardTypeIds": [
+              "unit"
+            ],
+            "recordType": [
+              "Base"
+            ],
+            "colors": [
+              "Fury"
+            ],
+            "flavorText": "\"Braum takes medicine too, see?\" \n\u2014Braum",
+            "altText": "Riftbound Unit: Pouty Poro. [Deflect] (Opponents must pay [A] to choose me with a spell or ability.)",
+            "tagIds": [
+              "poro"
+            ],
+            "stats": {
+              "energy": 2,
+              "might": 2,
+              "cost": "2",
+              "power": ""
+            },
+            "media": [
+              {
+                "type": "image",
+                "url": "media/en/ogn013298illustration.png",
+                "name": "illustration"
+              },
+              {
+                "type": "image",
+                "url": "media/en/ogn013298card_image_mockup.png",
+                "name": "card_image_mockup"
+              }
+            ],
+            "domainIds": [
+              "fury"
+            ],
+            "availableInProductIds": [],
+            "rarityId": "common",
+            "superTypeIds": [],
+            "illustratorIds": [
+              "caravanstudio"
+            ],
+            "orientation": "portrait",
+            "publicCode": "OGN-013/298",
+            "newUntil": "2025-07-25T16:00:00.000Z",
+            "subtitle": "",
+            "watcherText": "[Deflect] (Opponents must pay [A] for each time they choose me with a spell or ability.)"
+          },
+          {
+            "id": "OGN-112/298",
+            "collectorNumber": 112,
+            "setId": "OGN",
+            "name": "Kai'Sa",
+            "description": "[Ganking] (I can move from battlefield to battlefield.)\nWhen I conquer, you may play a spell from your trash with Energy cost less than your points without paying its Energy cost. Then recycle it. (You must still pay its Power cost.)",
+            "cardTypeIds": [
+              "unit"
+            ],
+            "recordType": [
+              "Base"
+            ],
+            "colors": [
+              "Mind"
+            ],
+            "flavorText": "",
+            "altText": "Riftbound Unit: Kai'Sa, Evolutionary. [Ganking] (I can move from battlefield to battlefield.)\nWhen I conquer, you may play a spell from your trash with Energy cost less than your points without paying its Energy cost. Then recycle it. (You must still pay its Power cost.)",
+            "tagIds": [
+              "kaisa",
+              "thevoid"
+            ],
+            "stats": {
+              "energy": 6,
+              "might": 6,
+              "cost": "6C",
+              "power": "C"
+            },
+            "media": [
+              {
+                "type": "image",
+                "url": "media/en/ogn112298illustration.png",
+                "name": "illustration"
+              },
+              {
+                "type": "image",
+                "url": "media/en/ogn112298card_image_mockup.png",
+                "name": "card_image_mockup"
+              }
+            ],
+            "domainIds": [
+              "mind"
+            ],
+            "availableInProductIds": [],
+            "rarityId": "rare",
+            "superTypeIds": [
+              "champion"
+            ],
+            "illustratorIds": [
+              "kudosproductions"
+            ],
+            "orientation": "portrait",
+            "publicCode": "OGN-112/298",
+            "newUntil": "2025-07-25T16:00:00.000Z",
+            "subtitle": "Evolutionary",
+            "watcherText": "[Ganking] (I can move from battlefield to battlefield.)\nWhen I conquer, you may \u2192 Play a {spell} from your trash with Energy cost less than your points without paying its Energy cost. Then recycle it. (You must still pay its Power cost.)"
+          },
+          {
+            "id": "OGN-202/298",
+            "collectorNumber": 202,
+            "setId": "OGN",
+            "name": "Jinx",
+            "description": "When you discard one or more cards, ready me and give me +1 [S] this turn.",
+            "cardTypeIds": [
+              "unit"
+            ],
+            "recordType": [
+              "Base"
+            ],
+            "colors": [
+              "Chaos"
+            ],
+            "flavorText": "\"Rules are made to be broken. Like buildings! Or people!\"",
+            "altText": "Riftbound Unit: Jinx, Rebel. When you discard one or more cards, ready me and give me +1 [S] this turn.",
+            "tagIds": [
+              "jinx",
+              "zaun"
+            ],
+            "stats": {
+              "energy": 5,
+              "might": 5,
+              "cost": "5C",
+              "power": "C"
+            },
+            "media": [
+              {
+                "type": "image",
+                "url": "media/en/ogn202298illustration.png",
+                "name": "illustration"
+              },
+              {
+                "type": "image",
+                "url": "media/en/ogn202298card_image_mockup.png",
+                "name": "card_image_mockup"
+              }
+            ],
+            "domainIds": [
+              "chaos"
+            ],
+            "availableInProductIds": [],
+            "rarityId": "epic",
+            "superTypeIds": [
+              "champion"
+            ],
+            "illustratorIds": [
+              "kudosproductions"
+            ],
+            "orientation": "portrait",
+            "publicCode": "OGN-202/298",
+            "newUntil": "2025-07-25T16:00:00.000Z",
+            "subtitle": "Rebel",
+            "watcherText": "When you discard one or more cards \u2192 Ready me and give me +1 [M] this turn."
+          },
+          {
+            "id": "OGN-247/298",
+            "collectorNumber": 247,
+            "setId": "OGN",
+            "name": "Daughter of the Void",
+            "description": "[T]: [Reaction] \u2014 [Add] [C]. Use only to play spells. (Abilities that add resources can't be reacted to.)",
+            "cardTypeIds": [
+              "legend"
+            ],
+            "recordType": [
+              "Base"
+            ],
+            "colors": [
+              "Fury",
+              "Mind"
+            ],
+            "flavorText": "",
+            "altText": "Riftbound Legend: Daughter of the Void. [T]: [Reaction] \u2014 [Add] [C]. Use only to play spells. (Abilities that add resources can't be reacted to.)",
+            "tagIds": [
+              "kaisa"
+            ],
+            "stats": {
+              "cost": "",
+              "power": ""
+            },
+            "media": [
+              {
+                "type": "image",
+                "url": "media/en/ogn247298illustration.png",
+                "name": "illustration"
+              },
+              {
+                "type": "image",
+                "url": "media/en/ogn247298card_image_mockup.png",
+                "name": "card_image_mockup"
+              }
+            ],
+            "domainIds": [
+              "fury",
+              "mind"
+            ],
+            "availableInProductIds": [],
+            "rarityId": "rare",
+            "superTypeIds": [],
+            "illustratorIds": [
+              "kudosproductions"
+            ],
+            "orientation": "portrait",
+            "publicCode": "OGN-247/298",
+            "newUntil": "2025-07-25T16:00:00.000Z",
+            "subtitle": "",
+            "watcherText": "[Reaction][>] [E]: [Add] [A]. Spend this Power only to play spells. (Abilities that add resources can't be reacted to.)"
+          },
+          {
+            "id": "OGN-251/298",
+            "collectorNumber": 251,
+            "setId": "OGN",
+            "name": "Loose Cannon",
+            "description": "At start of your Beginning Phase, draw 1 if you have one or fewer cards in your hand.",
+            "cardTypeIds": [
+              "legend"
+            ],
+            "recordType": [
+              "Base"
+            ],
+            "colors": [
+              "Fury",
+              "Chaos"
+            ],
+            "flavorText": "",
+            "altText": "Riftbound Legend: Loose Cannon. At start of your Beginning Phase, draw 1 if you have one or fewer cards in your hand.",
+            "tagIds": [
+              "jinx"
+            ],
+            "stats": {
+              "cost": "",
+              "power": ""
+            },
+            "media": [
+              {
+                "type": "image",
+                "url": "media/en/ogn251298illustration.png",
+                "name": "illustration"
+              },
+              {
+                "type": "image",
+                "url": "media/en/ogn251298card_image_mockup.png",
+                "name": "card_image_mockup"
+              }
+            ],
+            "domainIds": [
+              "fury",
+              "chaos"
+            ],
+            "availableInProductIds": [],
+            "rarityId": "rare",
+            "superTypeIds": [],
+            "illustratorIds": [
+              "sugarfree"
+            ],
+            "orientation": "portrait",
+            "publicCode": "OGN-251/298",
+            "newUntil": "2025-07-25T16:00:00.000Z",
+            "subtitle": "",
+            "watcherText": "At start of your Beginning Phase \u2192 Draw 1 if you have one or fewer cards in your hand."
+          },
+          {
+            "id": "OGN-281/298",
+            "collectorNumber": 281,
+            "setId": "OGN",
+            "name": "Hallowed Tomb",
+            "description": "When you hold here, you may return your Chosen Champion from your trash to your Champion Zone if it is empty.",
+            "cardTypeIds": [
+              "battlefield"
+            ],
+            "recordType": [
+              "Base"
+            ],
+            "colors": [
+              "Colorless"
+            ],
+            "flavorText": "",
+            "altText": "Riftbound Battlefield: Hallowed Tomb. When you hold here, you may return your Chosen Champion from your trash to your Champion Zone if it is empty.",
+            "tagIds": [],
+            "stats": {
+              "cost": "",
+              "power": ""
+            },
+            "media": [
+              {
+                "type": "image",
+                "url": "media/en/ogn281298illustration.png",
+                "name": "illustration"
+              },
+              {
+                "type": "image",
+                "url": "media/en/ogn281298card_image_mockup.png",
+                "name": "card_image_mockup"
+              }
+            ],
+            "domainIds": [
+              "colorless"
+            ],
+            "availableInProductIds": [],
+            "rarityId": "uncommon",
+            "superTypeIds": [],
+            "illustratorIds": [
+              "kudosproductions"
+            ],
+            "orientation": "landscape",
+            "publicCode": "OGN-281/298",
+            "newUntil": "2025-07-25T16:00:00.000Z",
+            "subtitle": "",
+            "watcherText": "When you hold here, you may \u2192 Return your {Chosen Champion} from your trash to your Champion Zone if it is empty."
+          }
+        ]
+      },
+      {
+        "id": "OGS",
+        "name": "OGS",
+        "longName": "Proving Grounds",
+        "size": 24,
+        "cards": [
+          {
+            "id": "OGS-017/024",
+            "collectorNumber": 17,
+            "setId": "OGS",
+            "name": "Dark Child",
+            "description": "At the end of your turn, ready 2 runes.",
+            "cardTypeIds": [
+              "legend"
+            ],
+            "recordType": [
+              "Base"
+            ],
+            "colors": [
+              "Fury",
+              "Chaos"
+            ],
+            "flavorText": "",
+            "altText": "Riftbound Legend: Dark Child, Starter. At the end of your turn, ready 2 runes.",
+            "tagIds": [
+              "annie"
+            ],
+            "stats": {
+              "cost": "",
+              "power": ""
+            },
+            "media": [
+              {
+                "type": "image",
+                "url": "media/en/ogs017024illustration.png",
+                "name": "illustration"
+              },
+              {
+                "type": "image",
+                "url": "media/en/ogs017024card_image_mockup.png",
+                "name": "card_image_mockup"
+              }
+            ],
+            "domainIds": [
+              "fury",
+              "chaos"
+            ],
+            "availableInProductIds": [],
+            "rarityId": "rare",
+            "superTypeIds": [
+              "champion"
+            ],
+            "illustratorIds": [
+              "sixmorevodka"
+            ],
+            "orientation": "portrait",
+            "publicCode": "OGS-017/024",
+            "newUntil": "2025-07-25T16:00:00.000Z",
+            "subtitle": "Starter",
+            "watcherText": "At the end of your turn \u2192 Ready up to two {runes}."
+          },
+          {
+            "id": "OGS-018/024",
+            "collectorNumber": 18,
+            "setId": "OGS",
+            "name": "Tibbers",
+            "description": "When you play me, deal 3 to all units at battlefields.",
+            "cardTypeIds": [
+              "unit"
+            ],
+            "recordType": [
+              "Base"
+            ],
+            "colors": [
+              "Fury",
+              "Chaos"
+            ],
+            "flavorText": "\"Bear hug!\"\n\u2014Annie",
+            "altText": "Riftbound Unit: Tibbers. When you play me, deal 3 to all units at battlefields.",
+            "tagIds": [
+              "annie"
+            ],
+            "stats": {
+              "energy": 8,
+              "might": 7,
+              "cost": "8CC",
+              "power": "CC"
+            },
+            "media": [
+              {
+                "type": "image",
+                "url": "media/en/ogs018024illustration.png",
+                "name": "illustration"
+              },
+              {
+                "type": "image",
+                "url": "media/en/ogs018024card_image_mockup.png",
+                "name": "card_image_mockup"
+              }
+            ],
+            "domainIds": [
+              "fury",
+              "chaos"
+            ],
+            "availableInProductIds": [],
+            "rarityId": "epic",
+            "superTypeIds": [
+              "signature"
+            ],
+            "illustratorIds": [
+              "polarenginestudio"
+            ],
+            "orientation": "portrait",
+            "publicCode": "OGS-018/024",
+            "newUntil": "2025-07-25T16:00:00.000Z",
+            "subtitle": "Annie",
+            "watcherText": "When I enter \u2192 Deal 3 to all units at battlefields."
+          }
+        ]
+      },
+      {
+        "id": "RAD",
+        "name": "RAD",
+        "longName": "Radiance",
+        "size": 167,
+        "cards": [
+          {
+            "id": "RAD-123/167",
+            "collectorNumber": 123,
+            "setId": "RAD",
+            "name": "Protector's Shield",
+            "description": "[Quick-Draw] (This has [Reaction]. When you play it, attach it to a unit you control.)\n[Equip] [1] ([1]: Attach this to a unit you control.)",
+            "cardTypeIds": [],
+            "recordType": [
+              "Base"
+            ],
+            "colors": [
+              "Order"
+            ],
+            "flavorText": "",
+            "altText": "Riftbound Gear: Protector's Shield. [Quick-Draw] (This has [Reaction]. When you play it, attach it to a unit you control.)\n[Equip] [1] ([1]: Attach this to a unit you control.)",
+            "effect": "[Tank] (I must be assigned combat damage first.)",
+            "tagIds": [],
+            "stats": {
+              "energy": 2,
+              "might": 1,
+              "mightBonus": 1,
+              "cost": "2C",
+              "power": "C"
+            },
+            "media": [
+              {
+                "type": "image",
+                "url": "media/en/rad123167card_image_mockup.png",
+                "name": "card_image_mockup"
+              }
+            ],
+            "domainIds": [],
+            "availableInProductIds": [],
+            "rarityId": "common",
+            "superTypeIds": [],
+            "illustratorIds": [
+              "sixmorevodka"
+            ],
+            "orientation": "portrait",
+            "publicCode": "RAD-123/167",
+            "newUntil": "2026-10-16T00:00:00.000Z",
+            "subtitle": "",
+            "watcherText": "[Quick-Draw] (This has [Reaction]. When this enters \u2192 Attach it to a {unit} you control.)\n[Equip] [1] ([1]: Attach this to a {unit} you control.)",
+            "watcherEffectText": "[Tank] (I must be assigned combat damage first.)"
+          }
+        ]
+      },
+      {
+        "id": "SFD",
+        "name": "SFD",
+        "longName": "Spiritforged",
+        "size": 221,
+        "cards": [
+          {
+            "id": "SFD-T03",
+            "collectorNumber": 3,
+            "setId": "SFD",
+            "name": "Gold",
+            "description": "Kill this, [T]: [Reaction] \u2014 [Add] [A]. (Abilities that add resources can't be reacted to.)",
+            "cardTypeIds": [
+              "gear"
+            ],
+            "recordType": [
+              "Base"
+            ],
+            "colors": [
+              "Colorless"
+            ],
+            "flavorText": "",
+            "altText": "Riftbound Gear: Gold. Kill this, [T]: [Reaction] \u2014 [Add] [A]. (Abilities that add resources can't be reacted to.)",
+            "tagIds": [],
+            "stats": {
+              "cost": "",
+              "power": ""
+            },
+            "media": [
+              {
+                "type": "image",
+                "url": "media/en/sfdt03illustration.png",
+                "name": "illustration"
+              },
+              {
+                "type": "image",
+                "url": "media/en/sfdt03card_image_mockup.png",
+                "name": "card_image_mockup"
+              }
+            ],
+            "domainIds": [
+              "colorless"
+            ],
+            "availableInProductIds": [],
+            "rarityId": "common",
+            "superTypeIds": [
+              "token"
+            ],
+            "illustratorIds": [
+              "kudosproductions"
+            ],
+            "orientation": "portrait",
+            "publicCode": "SFD-T03",
+            "newUntil": "2026-02-20T18:28:00.000Z",
+            "subtitle": "",
+            "watcherText": "[Reaction][>] [E], Kill this: [Add] [A]. (Abilities that add resources can't be reacted to.)"
+          }
+        ]
+      },
+      {
+        "id": "UNL",
+        "name": "UNL",
+        "longName": "Unleashed",
+        "size": 219,
+        "cards": [
+          {
+            "id": "UNL-049/219",
+            "collectorNumber": 49,
+            "setId": "UNL",
+            "name": "Honeyfruit",
+            "description": "This enters exhausted.\n[Reaction][>] [T]: [Add] [A]. (Abilities that add resources can't be reacted to.)\n[Level 6][>] [>>][Reaction][>] [T]: [Add] [1][A]. (Use this ability only while you have 6+ XP.)",
+            "cardTypeIds": [
+              "gear"
+            ],
+            "recordType": [
+              "Base"
+            ],
+            "colors": [
+              "Calm"
+            ],
+            "flavorText": "",
+            "altText": "Riftbound Gear: Honeyfruit. This enters exhausted.\n[Reaction][>] [T]: [Add] [A]. (Abilities that add resources can't be reacted to.)\n[Level 6][>] [>>][Reaction][>] [T]: [Add] [1][A]. (Use this ability only while you have 6+ XP.)",
+            "tagIds": [],
+            "stats": {
+              "energy": 2,
+              "cost": "2",
+              "power": ""
+            },
+            "media": [
+              {
+                "type": "image",
+                "url": "media/en/unl049219illustration.png",
+                "name": "illustration"
+              },
+              {
+                "type": "image",
+                "url": "media/en/unl049219card_image_mockup.png",
+                "name": "card_image_mockup"
+              }
+            ],
+            "domainIds": [
+              "calm"
+            ],
+            "availableInProductIds": [],
+            "rarityId": "rare",
+            "superTypeIds": [],
+            "illustratorIds": [
+              "\u9eef\u8367\u5c9bdarkglow"
+            ],
+            "orientation": "portrait",
+            "publicCode": "UNL-049/219",
+            "newUntil": "2026-05-08T17:26:00.000Z",
+            "subtitle": "",
+            "watcherText": "This enters exhausted.\n[Reaction][>] [E]: [Add] [A]. (Abilities that add resources can't be reacted to.)\n[Level 6][>] [>>][Reaction][>] [E]: [Add] [1][A]. (Play this ability only while you have 6+ XP.)"
+          }
+        ]
+      },
+      {
+        "id": "VEN",
+        "name": "VEN",
+        "longName": "Vendetta",
+        "size": 166,
+        "cards": [
+          {
+            "id": "VEN-015/166",
+            "collectorNumber": 15,
+            "setId": "VEN",
+            "name": "Decree of Rage",
+            "description": "[Action] (Play on your turn or in showdowns.)\nThis can't be countered.\nDeal 4 to an enemy Calm ([G]) unit.",
+            "cardTypeIds": [
+              "spell"
+            ],
+            "recordType": [
+              "Base"
+            ],
+            "colors": [
+              "Fury"
+            ],
+            "flavorText": "Peace is paralysis. Get moving.",
+            "altText": "Riftbound Spell: Decree of Rage. [Action] (Play on your turn or in showdowns.)\nThis can't be countered.\nDeal 4 to an enemy Calm ([G]) unit.",
+            "tagIds": [],
+            "stats": {
+              "energy": 1,
+              "cost": "1C",
+              "power": "C"
+            },
+            "media": [
+              {
+                "type": "image",
+                "url": "media/en/ven015166illustration.png",
+                "name": "illustration"
+              },
+              {
+                "type": "image",
+                "url": "media/en/ven015166card_image_mockup.png",
+                "name": "card_image_mockup"
+              }
+            ],
+            "domainIds": [
+              "fury"
+            ],
+            "availableInProductIds": [],
+            "rarityId": "rare",
+            "superTypeIds": [],
+            "illustratorIds": [
+              "envarstudio"
+            ],
+            "orientation": "portrait",
+            "publicCode": "VEN-015/166",
+            "newUntil": "2026-07-22T16:00:00.000Z",
+            "subtitle": "",
+            "watcherText": "[Action] (Play on your turn or in showdowns.)\nThis can't be countered.\nDeal 4 to an enemy Calm ([G]) {unit}."
+          }
+        ]
+      }
+    ]
+  }
+}

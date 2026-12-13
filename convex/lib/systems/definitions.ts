@@ -726,7 +726,7 @@ export const SYSTEMS = {
   riftbound: {
     label: "Riftbound",
     shortLabel: "Riftbound",
-    release: "alpha",
+    release: "beta",
     defaultFormat: { deck: "constructed", play: "constructed" },
     counter: {
       label: "points",
@@ -772,13 +772,13 @@ export const SYSTEMS = {
       identityNamespace: "riftbound-card",
       capabilities: {
         integration: available("scryve"),
-        cardCatalog: available("rifthunt", "Synced from the RiftHunt bulk export."),
-        deckImport: available("rifthunt"),
+        cardCatalog: available("riot", "Synced from the Riot Games Riftbound Content API."),
+        deckImport: available("riot"),
         exampleDecks: {
           technical: "unavailable",
           release: "disabled",
           provider: "riot",
-          note: "No deck source until Riot approves the API key.",
+          note: "No deck endpoint in the approved Riot Riftbound API.",
         },
         images: available("riot", "Functional card context only."),
         playTracking: available("scryve"),
@@ -791,16 +791,16 @@ export const SYSTEMS = {
           technical: "unavailable",
           release: "permission_required",
           provider: "riot",
-          note: "The Core Rules PDF downloads, but needs a PDF parser and Riot's approval, so Rules links out.",
+          note: "The Core Rules PDF needs a PDF parser, so Rules links out.",
         },
       },
       rights: {
-        review: "permission_pending",
-        basis: "fair_use",
+        review: "reviewed",
+        basis: "publisher_api",
         imageUse: "functional_card_context",
         requiredNotices: [
-          "Riftbound support is a preview, available only in Scryve test builds while Scryve awaits approval from Riot Games. Riftbound card data in this preview comes from RiftHunt.",
-          "Riftbound, card names, card text, card artwork, characters, and related marks are property of Riot Games. Scryve is not affiliated with, endorsed, or sponsored by Riot Games.",
+          'Scryve was created under Riot Games\' "Legal Jibber Jabber" policy using assets owned by Riot Games. Riot Games does not endorse or sponsor this project.',
+          "Riftbound card data and images are provided through the Riot Games API. Riftbound, card names, card text, card artwork, characters, and related marks are property of Riot Games.",
         ],
       },
     },
