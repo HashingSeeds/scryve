@@ -13,6 +13,15 @@ import { internal } from "../_generated/api"
 import type { ActionCtx } from "../_generated/server"
 
 export const SCRYFALL_COLLECTION_SIZE = 75
+const COMMANDER_LEGALITY_TTL_MS = 24 * 60 * 60 * 1000
+
+function staleNonLegalCommander(card: CardReference) {
+  return (
+    card.commanderLegality !== undefined &&
+    card.commanderLegality !== "legal" &&
+    !(Date.parse(card.commanderRulesUpdatedAt ?? "") >= Date.now() - COMMANDER_LEGALITY_TTL_MS)
+  )
+}
 
 export type ScryfallCardLookup = Pick<
   PastedDeckEntry,
@@ -104,12 +113,16 @@ export async function resolveScryfallCards(
     ).values(),
   ]
   const found = new Map<string, CardReference>()
+  const staleFallback = new Map<string, CardReference>()
   for (let offset = 0; offset < unique.length; offset += SCRYFALL_COLLECTION_SIZE) {
     const cached: { key: string; card: CardReference }[] = await ctx.runQuery(
       internal.cards.cachedLookups,
       { lookups: unique.slice(offset, offset + SCRYFALL_COLLECTION_SIZE) },
     )
-    for (const { key, card } of cached) found.set(key, card)
+    for (const { key, card } of cached) {
+      if (staleNonLegalCommander(card)) staleFallback.set(key, card)
+      else found.set(key, card)
+    }
   }
   const misses = new Map<Scope, ScryfallCardLookup[]>()
   for (const lookup of unique) {
@@ -140,5 +153,13 @@ export async function resolveScryfallCards(
   }
   if (fetched.size > 0)
     await ctx.runMutation(internal.cards.cacheMany, { cards: [...fetched.values()] })
-  return failure ? { found, failure } : { found }
+  let allResolved = true
+  for (const lookup of unique) {
+    const key = lookupKey(lookup)
+    if (found.has(key)) continue
+    const fallback = staleFallback.get(key)
+    if (fallback) found.set(key, fallback)
+    else allResolved = false
+  }
+  return failure && !allResolved ? { found, failure } : { found }
 }

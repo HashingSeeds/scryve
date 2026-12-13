@@ -331,6 +331,97 @@ describe("card provider caching and health", () => {
     ])
   })
 
+  it("bypasses server cache rows older than minUpdatedAt in byIds and byId while keeping newer rows cached", async () => {
+    const t = makeConvexTest()
+    const olderId = "cccccccc-cccc-4ccc-8ccc-000000000001"
+    const newerId = "cccccccc-cccc-4ccc-8ccc-000000000002"
+    const singleId = "cccccccc-cccc-4ccc-8ccc-000000000003"
+    const now = Date.now()
+    const boundary = now - 2 * 60 * 60 * 1000
+    for (const [id, name, updatedAt] of [
+      [olderId, "Older Cached", now - 4 * 60 * 60 * 1000],
+      [newerId, "Newer Cached", now - 60 * 60 * 1000],
+      [singleId, "Single Cached", now - 4 * 60 * 60 * 1000],
+    ] as const) {
+      await t.mutation(internal.cards.cache, {
+        scryfallId: id,
+        oracleId: id,
+        name,
+        setName: "Commander",
+        commanderEligibility: "ineligible",
+        commanderLegality: "legal",
+        pauperCommanderLegality: "not_legal",
+        colorIdentity: "",
+        keywords: "",
+      })
+      await t.run(async (ctx) => {
+        const row = await ctx.db
+          .query("cardReferences")
+          .withIndex("by_scryfall_id", (q) => q.eq("scryfallId", id))
+          .unique()
+        if (!row) throw new Error("Missing reference")
+        await ctx.db.patch(row._id, { updatedAt })
+      })
+    }
+    const fetchSpy = jest.spyOn(global, "fetch").mockImplementation(async (input, init) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url
+      if (url.endsWith("/cards/collection")) {
+        const body = JSON.parse(String(init?.body ?? "{}")) as { identifiers: { id: string }[] }
+        return response({
+          object: "list",
+          data: body.identifiers.map(({ id }) => ({
+            id,
+            oracle_id: id,
+            name: "Older Cached",
+            set_name: "Commander",
+            type_line: "Artifact",
+            color_identity: [],
+            legalities: { commander: "banned", paupercommander: "not_legal" },
+            keywords: [],
+          })),
+        })
+      }
+      return response({
+        id: singleId,
+        oracle_id: singleId,
+        name: "Single Cached",
+        set_name: "Commander",
+        type_line: "Artifact",
+        color_identity: [],
+        legalities: { commander: "banned", paupercommander: "not_legal" },
+        keywords: [],
+      })
+    })
+
+    const batch = await t.action(api.cards.byIds, {
+      scryfallIds: [olderId, newerId],
+      deviceId: "guest-device-boundary",
+      minUpdatedAt: boundary,
+    })
+    expect(batch).toEqual([
+      expect.objectContaining({
+        scryfallId: olderId,
+        details: expect.objectContaining({ commanderLegality: "banned" }),
+      }),
+      expect.objectContaining({
+        scryfallId: newerId,
+        details: expect.objectContaining({ commanderLegality: "legal" }),
+      }),
+    ])
+    expect(fetchSpy).toHaveBeenCalledTimes(1)
+    expect(JSON.parse(String(fetchSpy.mock.calls[0]?.[1]?.body))).toEqual({
+      identifiers: [{ id: olderId }],
+    })
+
+    const single = await t.action(api.cards.byId, {
+      scryfallId: singleId,
+      deviceId: "guest-device-boundary",
+      minUpdatedAt: boundary,
+    })
+    expect(single.commanderLegality).toBe("banned")
+    expect(fetchSpy).toHaveBeenCalledTimes(2)
+  })
+
   it("refreshes Commander metadata older than a day and reports its cache timestamp", async () => {
     const id = "11111111-1111-1111-1111-111111111111"
     const t = makeConvexTest()
@@ -1315,6 +1406,85 @@ describe("card lookup by names", () => {
     await expect(
       t.action(api.cards.byNames, { names: ["Sol Ring", "Acidic Slime"] }),
     ).resolves.toMatchObject({ cards: [{ name: "Sol Ring" }], lookupFailed: true })
+  })
+
+  it("refreshes a cached card whose non-legal Commander status expired and caches the updated legality", async () => {
+    const t = makeConvexTest()
+    const id = "317704a8-a3c2-400c-bbe0-2cbc6fe10710"
+    await t.mutation(internal.cards.cache, {
+      scryfallId: id,
+      oracleId: "1397e7d5-4aa4-4c8d-8957-845579b775f7",
+      name: "Tactical Officer",
+      setName: "Star Trek",
+      commanderEligibility: "ineligible",
+      commanderLegality: "not_legal",
+      pauperCommanderLegality: "not_legal",
+    })
+    await t.run(async (ctx) => {
+      const row = await ctx.db
+        .query("cardReferences")
+        .withIndex("by_scryfall_id", (q) => q.eq("scryfallId", id))
+        .unique()
+      if (!row) throw new Error("Missing reference")
+      await ctx.db.patch(row._id, { updatedAt: Date.now() - 25 * 60 * 60 * 1000 })
+    })
+    const fetchSpy = jest.spyOn(global, "fetch").mockImplementation(() =>
+      response({
+        object: "list",
+        data: [
+          {
+            id,
+            oracle_id: "1397e7d5-4aa4-4c8d-8957-845579b775f7",
+            name: "Tactical Officer",
+            set_name: "Star Trek",
+            type_line: "Creature — Human Officer",
+            color_identity: ["W"],
+            legalities: { commander: "legal", paupercommander: "legal" },
+            keywords: [],
+          },
+        ],
+      }),
+    )
+
+    await expect(
+      t.action(api.cards.byNames, { names: ["Tactical Officer"] }),
+    ).resolves.toMatchObject({
+      cards: [{ scryfallId: id, commanderLegality: "legal", pauperCommanderLegality: "legal" }],
+      lookupFailed: false,
+    })
+    expect(fetchSpy).toHaveBeenCalledTimes(1)
+    expect(
+      await t.query(api.cards.detailsBatch, { game: "mtg", items: [{ key: id, scryfallId: id }] }),
+    ).toEqual([{ key: id, details: expect.objectContaining({ commanderLegality: "legal" }) }])
+  })
+
+  it("falls back to a stale non-legal cached card without failing when Scryfall is unavailable", async () => {
+    const t = makeConvexTest()
+    const id = "6711e910-e5a8-4602-9559-de5374bffff2"
+    await t.mutation(internal.cards.cache, {
+      scryfallId: id,
+      oracleId: "28914782-92f4-407f-beb6-5e290a49000c",
+      name: "Free Borg Revolutionaries",
+      setName: "Star Trek",
+      commanderEligibility: "ineligible",
+      commanderLegality: "not_legal",
+    })
+    await t.run(async (ctx) => {
+      const row = await ctx.db
+        .query("cardReferences")
+        .withIndex("by_scryfall_id", (q) => q.eq("scryfallId", id))
+        .unique()
+      if (!row) throw new Error("Missing reference")
+      await ctx.db.patch(row._id, { updatedAt: Date.now() - 25 * 60 * 60 * 1000 })
+    })
+    jest.spyOn(global, "fetch").mockImplementation(() => response({}, 503))
+
+    await expect(
+      t.action(api.cards.byNames, { names: ["Free Borg Revolutionaries"] }),
+    ).resolves.toMatchObject({
+      cards: [{ scryfallId: id, commanderLegality: "not_legal" }],
+      lookupFailed: false,
+    })
   })
 })
 

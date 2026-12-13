@@ -4,6 +4,7 @@ import { localCardDb } from "@/storage/localDb"
 import { clear, storage } from "@/utils/storage"
 
 import {
+  clearCardDetails,
   completeCardDetails,
   fetchCardDetails,
   loadCardDetails,
@@ -12,6 +13,12 @@ import {
   saveCardDetails,
   type CardDetailStore,
 } from "./cardDetailsCache"
+import { parseMagicCards, type MagicCards } from "./localMagicSearch"
+
+let mockLoadedMagicCards: MagicCards | undefined
+jest.mock("./useMagicCards", () => ({
+  loadedMagicCards: () => mockLoadedMagicCards,
+}))
 
 const mockPrefetch = jest.fn(async (_urls: string | string[], _cachePolicy?: string) => true)
 jest.mock("expo-image", () => ({
@@ -42,6 +49,8 @@ const solRing = {
 describe("card details cache", () => {
   beforeEach(() => {
     mockPrefetch.mockClear()
+    mockLoadedMagicCards = undefined
+    clearCardDetails()
     storage.clearAll()
     localCardDb.clearAll()
   })
@@ -321,6 +330,307 @@ describe("card details cache", () => {
     )
     expect(query).not.toHaveBeenCalled()
     expect(action).not.toHaveBeenCalled()
+  })
+
+  it("heals a stale non-legal Pauper Commander main-deck card while leaving an uncommon commander alone", async () => {
+    const store = memoryStore()
+    saveCardDetails(
+      {
+        "pdh-commander": {
+          typeLine: "Legendary Creature — Human Knight",
+          rarity: "uncommon",
+          commanderEligibility: "eligible",
+          commanderLegality: "legal",
+          pauperCommanderLegality: "not_legal",
+          commanderRulesUpdatedAt: "2026-01-01T00:00:00.000Z",
+        },
+        "pdh-downshifted": {
+          typeLine: "Instant",
+          rarity: "common",
+          commanderEligibility: "ineligible",
+          commanderLegality: "legal",
+          pauperCommanderLegality: "not_legal",
+          commanderRulesUpdatedAt: "2026-01-01T00:00:00.000Z",
+        },
+      },
+      store,
+    )
+    const query = jest.fn(async () => [
+      {
+        key: "pdh-downshifted",
+        details: {
+          typeLine: "Instant",
+          rarity: "common",
+          commanderEligibility: "ineligible",
+          commanderLegality: "legal",
+          pauperCommanderLegality: "not_legal",
+          commanderRulesUpdatedAt: "2026-01-01T00:00:00.000Z",
+        },
+      },
+    ])
+    const action = jest.fn(async () => [
+      {
+        scryfallId: "pdh-downshifted",
+        details: {
+          typeLine: "Instant",
+          rarity: "common",
+          commanderEligibility: "ineligible",
+          commanderLegality: "legal",
+          pauperCommanderLegality: "legal",
+          commanderRulesUpdatedAt: new Date().toISOString(),
+        },
+      },
+    ])
+
+    await fetchCardDetails(
+      { query, action },
+      "mtg",
+      [
+        {
+          name: "Syr Konrad, the Grim",
+          quantity: 1,
+          section: "commander",
+          scryfallId: "pdh-commander",
+        },
+        {
+          name: "Downshifted Spell",
+          quantity: 1,
+          section: "main",
+          scryfallId: "pdh-downshifted",
+        },
+      ],
+      store,
+      { format: "paupercommander", deviceId: "device-pdh-stale" },
+    )
+
+    expect(query).toHaveBeenCalledWith(expect.anything(), {
+      game: "mtg",
+      items: [{ key: "pdh-downshifted", scryfallId: "pdh-downshifted" }],
+    })
+    expect(action).toHaveBeenCalledTimes(1)
+    expect(action).toHaveBeenCalledWith(expect.anything(), {
+      scryfallIds: ["pdh-downshifted"],
+      deviceId: "device-pdh-stale",
+    })
+    expect(readCardDetail("pdh-downshifted", store)).toMatchObject({
+      pauperCommanderLegality: "legal",
+    })
+  })
+
+  it("heals a locally cached stale card even when detailsBatch omits it, and does not loop if repair leaves it stale", async () => {
+    const store = memoryStore()
+    saveCardDetails(
+      {
+        "local-only-stale": {
+          typeLine: "Artifact Creature — Borg Rebel",
+          commanderEligibility: "ineligible",
+          commanderLegality: "not_legal",
+          commanderRulesUpdatedAt: "2026-01-01T00:00:00.000Z",
+        },
+        "still-stale": {
+          typeLine: "Artifact",
+          commanderEligibility: "ineligible",
+          commanderLegality: "banned",
+          commanderRulesUpdatedAt: "2026-01-01T00:00:00.000Z",
+        },
+      },
+      store,
+    )
+    const query = jest.fn(async () => [])
+    const action = jest.fn(async () => [
+      {
+        scryfallId: "local-only-stale",
+        details: {
+          typeLine: "Artifact Creature — Borg Rebel",
+          commanderEligibility: "ineligible",
+          commanderLegality: "legal",
+          commanderRulesUpdatedAt: new Date().toISOString(),
+        },
+      },
+    ])
+    const cards = [
+      { name: "Free Borg Revolutionaries", quantity: 1, scryfallId: "local-only-stale" },
+      { name: "Missing From Scryfall", quantity: 1, scryfallId: "still-stale" },
+    ]
+
+    const found = await fetchCardDetails({ query, action }, "mtg", cards, store, {
+      format: "commander",
+      deviceId: "device-missing",
+    })
+
+    expect(action).toHaveBeenCalledTimes(1)
+    expect(readCardDetail("local-only-stale", store)).toMatchObject({ commanderLegality: "legal" })
+    expect(found).toEqual([
+      {
+        key: "local-only-stale",
+        details: expect.objectContaining({ commanderLegality: "legal" }),
+      },
+    ])
+
+    await fetchCardDetails({ query, action }, "mtg", cards, store, {
+      format: "commander",
+      deviceId: "device-missing",
+    })
+    expect(query).toHaveBeenCalledTimes(1)
+    expect(action).toHaveBeenCalledTimes(1)
+  })
+
+  it("re-verifies a cached legal card when a newer loaded Magic dataset disagrees on legality", async () => {
+    const store = memoryStore()
+    mockLoadedMagicCards = parseMagicCards(
+      JSON.stringify({
+        version: "2026-12-07T22:02:02.846+00:00",
+        cards: [
+          {
+            scryfallId: "newly-banned-id",
+            oracleId: "newly-banned-oracle",
+            name: "Mana Crypt",
+            commanderEligibility: "ineligible",
+            commanderLegality: "banned",
+            legalFormats: ["vintage"],
+          },
+          {
+            scryfallId: "fresh-override-id",
+            oracleId: "fresh-override-oracle",
+            name: "Recently Unbanned",
+            commanderEligibility: "ineligible",
+            commanderLegality: "banned",
+            legalFormats: ["vintage"],
+          },
+        ],
+      }),
+    )
+    saveCardDetails(
+      {
+        "newly-banned-id": {
+          typeLine: "Artifact",
+          commanderEligibility: "ineligible",
+          commanderLegality: "legal",
+          commanderRulesUpdatedAt: "2026-01-01T00:00:00.000Z",
+        },
+        "fresh-override-id": {
+          typeLine: "Artifact",
+          commanderEligibility: "ineligible",
+          commanderLegality: "legal",
+          commanderRulesUpdatedAt: "2026-12-10T00:00:00.000Z",
+        },
+      },
+      store,
+    )
+    const query = jest.fn(async () => [
+      {
+        key: "newly-banned-id",
+        details: {
+          typeLine: "Artifact",
+          commanderEligibility: "ineligible",
+          commanderLegality: "legal",
+          commanderRulesUpdatedAt: "2026-01-01T00:00:00.000Z",
+        },
+      },
+    ])
+    const action = jest.fn(async () => [
+      {
+        scryfallId: "newly-banned-id",
+        details: {
+          typeLine: "Artifact",
+          commanderEligibility: "ineligible",
+          commanderLegality: "banned",
+          commanderRulesUpdatedAt: new Date().toISOString(),
+        },
+      },
+    ])
+
+    await fetchCardDetails(
+      { query, action },
+      "mtg",
+      [
+        { name: "Mana Crypt", quantity: 1, scryfallId: "newly-banned-id" },
+        { name: "Recently Unbanned", quantity: 1, scryfallId: "fresh-override-id" },
+      ],
+      store,
+      { format: "commander", deviceId: "device-banlist" },
+    )
+
+    expect(query).toHaveBeenCalledWith(expect.anything(), {
+      game: "mtg",
+      items: [{ key: "newly-banned-id", scryfallId: "newly-banned-id" }],
+    })
+    expect(action).toHaveBeenCalledTimes(1)
+    expect(action).toHaveBeenCalledWith(expect.anything(), {
+      scryfallIds: ["newly-banned-id"],
+      deviceId: "device-banlist",
+      minUpdatedAt: Date.parse("2026-12-07T22:02:02.846+00:00"),
+    })
+    expect(readCardDetail("newly-banned-id", store)).toMatchObject({
+      commanderLegality: "banned",
+    })
+  })
+
+  it("allows a repaired non-legal card to re-verify once its 24-hour freshness window expires", async () => {
+    const store = memoryStore()
+    const start = Date.parse("2026-12-10T12:00:00.000Z")
+    const nowSpy = jest.spyOn(Date, "now").mockReturnValue(start)
+    try {
+      saveCardDetails(
+        {
+          "reverify-later": {
+            typeLine: "Artifact",
+            commanderEligibility: "ineligible",
+            commanderLegality: "not_legal",
+            commanderRulesUpdatedAt: "2026-12-01T00:00:00.000Z",
+          },
+        },
+        store,
+      )
+      const query = jest.fn(async () => [
+        {
+          key: "reverify-later",
+          details: readCardDetail("reverify-later", store)!,
+        },
+      ])
+      const action = jest
+        .fn()
+        .mockResolvedValueOnce([
+          {
+            scryfallId: "reverify-later",
+            details: {
+              typeLine: "Artifact",
+              commanderEligibility: "ineligible",
+              commanderLegality: "not_legal",
+              commanderRulesUpdatedAt: new Date(start).toISOString(),
+            },
+          },
+        ])
+        .mockResolvedValueOnce([
+          {
+            scryfallId: "reverify-later",
+            details: {
+              typeLine: "Artifact",
+              commanderEligibility: "ineligible",
+              commanderLegality: "legal",
+              commanderRulesUpdatedAt: new Date(start + 25 * 60 * 60 * 1000).toISOString(),
+            },
+          },
+        ])
+      const cards = [{ name: "Preview Card", quantity: 1, scryfallId: "reverify-later" }]
+
+      await fetchCardDetails({ query, action }, "mtg", cards, store, {
+        format: "commander",
+        deviceId: "device-ttl",
+      })
+      expect(action).toHaveBeenCalledTimes(1)
+      expect(readCardDetail("reverify-later", store)?.commanderLegality).toBe("not_legal")
+
+      nowSpy.mockReturnValue(start + 25 * 60 * 60 * 1000)
+      await fetchCardDetails({ query, action }, "mtg", cards, store, {
+        format: "commander",
+        deviceId: "device-ttl",
+      })
+      expect(action).toHaveBeenCalledTimes(2)
+      expect(readCardDetail("reverify-later", store)?.commanderLegality).toBe("legal")
+    } finally {
+      nowSpy.mockRestore()
+    }
   })
 
   it("fires zero actions when opening a pre-#1257 cached 100-card Commander, Modern, or Standard deck", async () => {

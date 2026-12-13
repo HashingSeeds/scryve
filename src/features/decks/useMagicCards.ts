@@ -59,10 +59,16 @@ export async function fetchMagicCards(fetcher: typeof fetch = fetch): Promise<Ma
 
 let loading: Promise<MagicCards> | undefined
 let loaded: MagicCards | undefined
+const listeners = new Set<() => void>()
+
+function notifyListeners() {
+  for (const listener of listeners) listener()
+}
 
 export function clearMagicCardsCache() {
   loading = undefined
   loaded = undefined
+  notifyListeners()
 }
 
 registerMemoryPressureCleaner(clearMagicCardsCache)
@@ -71,10 +77,21 @@ export function loadedMagicCards(): MagicCards | undefined {
   return loaded
 }
 
+export function subscribeMagicCards(listener: () => void) {
+  listeners.add(listener)
+  return () => {
+    listeners.delete(listener)
+  }
+}
+
 /** why: the parsed file is tens of MB, so a session keeps one copy and every search screen shares it. */
 function loadMagicCards() {
   loading ??= fetchMagicCards().then(
-    (cards) => (loaded = cards),
+    (cards) => {
+      loaded = cards
+      notifyListeners()
+      return cards
+    },
     (error: unknown) => {
       loading = undefined
       throw error
