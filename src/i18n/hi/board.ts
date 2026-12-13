@@ -40,6 +40,10 @@ export default {
       first: "पहले खेलें",
       second: "बाद में खेलें",
     },
+    goOrderShort: {
+      first: "पहले",
+      second: "बाद में",
+    },
     tie: "टाई",
     flippingForFirst: "पहले कौन खेलेगा, टॉस हो रहा है",
     out: "बाहर",
@@ -97,6 +101,8 @@ export default {
     rollPrompt: "पहला कौन? रोल करें",
     flipPrompt: "पहला कौन? टॉस करें",
     pickPrompt: "पहले कौन खेलेगा?",
+    skip: "स्किप करें",
+    skipLabel: "पहले कौन खेलेगा, यह तय करना स्किप करें",
   },
   mulligan: {
     keepQuestion_one: "{{count}} रखें?",

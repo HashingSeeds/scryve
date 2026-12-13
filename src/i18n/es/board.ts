@@ -40,6 +40,10 @@ export default {
       first: "Jugar primero",
       second: "Jugar segundo",
     },
+    goOrderShort: {
+      first: "Primero",
+      second: "Segundo",
+    },
     tie: "Empate",
     flippingForFirst: "Lanzando moneda para decidir quién juega primero",
     out: "Fuera",
@@ -99,6 +103,8 @@ export default {
     rollPrompt: "Tira para empezar",
     flipPrompt: "Lanza para empezar",
     pickPrompt: "¿Juega primero?",
+    skip: "Omitir",
+    skipLabel: "Omitir decidir quién juega primero",
   },
   mulligan: {
     keepQuestion_one: "¿Te quedas con {{count}}?",

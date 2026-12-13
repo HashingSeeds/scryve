@@ -411,6 +411,7 @@ function ConvexConnectedBoard(props: ConnectedBoardRuntimeProps) {
   const updateGameSetup = useMutation(api.games.updateGameSetup)
   const rollFirst = useMutation(api.games.rollFirstPlayer)
   const chooseFirst = useMutation(api.games.chooseFirstPlayer)
+  const skipFirst = useMutation(api.games.skipFirstPlayer)
   const keepHand = useMutation(api.games.keepHand)
   const setPartners = useMutation(api.games.setSeatPartners)
   const online = useConvexOnline()
@@ -442,10 +443,11 @@ function ConvexConnectedBoard(props: ConnectedBoardRuntimeProps) {
         void chooseFirst({ publicId, playerId: playerId as Id<"gamePlayers"> }).catch(
           () => undefined,
         ),
+      skipFirst: () => void skipFirst({ publicId }).catch(() => undefined),
       keepHand: (seat, mulligans) =>
         void keepHand({ publicId, seat, mulligans }).catch(() => undefined),
     }),
-    [chooseFirst, keepHand, publicId, rollFirst],
+    [chooseFirst, keepHand, publicId, rollFirst, skipFirst],
   )
   const currentPlayerCount = runtime.status === "ready" ? runtime.projection.playerCount : 0
   const onUpdateSetup = useCallback(
@@ -1236,6 +1238,7 @@ const ConnectedBoardReady = memo(function ConnectedBoardReady({
       if (!pregameSeat.choose) return dice.grid.onChoose(player, order)
       pregameSeat.choose(player.id, order)
     },
+    onSkip: pregameSeat.skipFirst,
     onMulligan: pregameSeat.mulligan,
     chipsFor: (player: GamePlayer) =>
       boardTurn.chipsFor(player.id, dice.grid.chipsFor(player), turnChipOptions),

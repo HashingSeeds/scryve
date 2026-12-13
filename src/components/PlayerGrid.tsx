@@ -121,6 +121,7 @@ export interface DiceGridBinding {
   onPressSeat: (player: GamePlayer) => void
   onChoose: (player: GamePlayer, order: "first" | "second") => void
   onPressChip: (player: GamePlayer, chip: DiceSeatChip) => void
+  onSkip?: () => void
   onMulligan?: (action: MulliganAction) => void
   bag?: {
     tools: readonly DiceTool[]
@@ -208,6 +209,7 @@ function seatDiceFor(
     onPressChip: stable(`dice-chip:${player.id}`, (chip: DiceSeatChip) =>
       dice.onPressChip(player, chip),
     ),
+    ...(dice.onSkip ? { onSkip: stable("dice-skip", () => dice.onSkip?.()) } : {}),
     ...(dice.onMulligan
       ? {
           onMulligan: stable(`dice-mulligan:${player.id}`, (action: MulliganAction) =>
@@ -245,6 +247,7 @@ function teamDiceFor(
     onPressChip: stable(`dice-chip:${lead.id}`, (chip: DiceSeatChip) =>
       dice.onPressChip(chip.kind === "roll" && chip.seatId === other.id ? other : actor, chip),
     ),
+    ...(dice.onSkip ? { onSkip: stable("dice-skip", () => dice.onSkip?.()) } : {}),
   }
 }
 

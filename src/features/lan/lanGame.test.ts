@@ -1075,7 +1075,49 @@ describe("first player and mulligans before a nearby round", () => {
     })
     const keep = { type: "pregame", roundId: "game-1", action: { kind: "keep", mulligans: 3 } }
     expect(parseGuestMessage(JSON.stringify(keep))).toEqual(keep)
+    const skip = { type: "pregame", roundId: "game-1", action: { kind: "skip" } }
+    expect(parseGuestMessage(JSON.stringify(skip))).toEqual(skip)
     expect(parseGuestMessage(JSON.stringify({ ...keep, roundId: undefined }))).toBeNull()
     expect(parseGuestMessage(JSON.stringify({ ...keep, action: { kind: "swap" } }))).toBeNull()
+    expect(
+      parseHostMessage(
+        JSON.stringify({
+          type: "welcome",
+          pass: { key: "guest", token: "tok" },
+          skipFirst: true,
+        }),
+      ),
+    ).toMatchObject({ type: "welcome", skipFirst: true })
+  })
+
+  it("persists skip across every nearby device, ignores late rolls or picks, and resets next round", () => {
+    const pokemon: LanSetup = {
+      ...commander,
+      system: "pokemon",
+      format: "standard",
+      firstPlayerMode: "roll",
+    }
+    const game = started(pokemon)
+    const skipped = applyLanPregame(game, "guest", { kind: "skip" }, NOW)
+    expect(lanProjection(skipped, "host").firstPlayer).toBeUndefined()
+    expect(lanProjection(skipped, "host").firstPlayerMode).toBe("roll")
+    expect(lanProjection(skipped, "guest").firstPlayer).toBeUndefined()
+    expect(applyLanPregame(skipped, "host", { kind: "roll" }, NOW)).toBe(skipped)
+    expect(applyLanPregame(skipped, "host", { kind: "choose", playerId: "host" }, NOW)).toBe(
+      skipped,
+    )
+
+    const flipped = applyLanPregame(game, "host", { kind: "roll" }, NOW, rolls(0.7))
+    expect(lanProjection(flipped, "host").firstPlayer?.chooser).toEqual({
+      playerId: "guest",
+      reason: "flip",
+    })
+    expect(applyLanPregame(flipped, "host", { kind: "skip" }, NOW)).toBe(flipped)
+    const chooserSkipped = applyLanPregame(flipped, "guest", { kind: "skip" }, NOW)
+    expect(lanProjection(chooserSkipped, "host").firstPlayer).toBeUndefined()
+    expect(lanProjection(chooserSkipped, "guest").firstPlayer).toBeUndefined()
+
+    const next = startLanRound(endLanRound(chooserSkipped, "finished", NOW), NOW)
+    expect(lanProjection(next, "host").firstPlayer).toEqual({ mode: "roll" })
   })
 })

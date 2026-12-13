@@ -138,7 +138,12 @@ function connectedSetup() {
       freeMulligans: "first",
     },
     controlled: new Set([ada.id]),
-    actions: { rollFirst: jest.fn(), chooseFirst: jest.fn(), keepHand: jest.fn() },
+    actions: {
+      rollFirst: jest.fn(),
+      chooseFirst: jest.fn(),
+      skipFirst: jest.fn(),
+      keepHand: jest.fn(),
+    },
   } satisfies Parameters<typeof useConnectedPregame>[0]
 }
 
@@ -243,5 +248,34 @@ describe("useConnectedPregame", () => {
     expect(result.current.seatFor(ada.id)).toMatchObject(fullHand)
     act(() => result.current.mulligan("keep"))
     expect(setup.actions.keepHand).toHaveBeenCalledWith(ada.seat, 0)
+  })
+
+  it("delegates skip to the round action without locally suppressing an incoming choice", () => {
+    const setup = connectedSetup()
+    const { result, rerender } = renderHook(useConnectedPregame, {
+      initialProps: { ...setup, game: { ...setup.game, firstPlayer: { mode: "roll" } } },
+    })
+    expect(result.current.choosingFirst).toBe(true)
+    expect(result.current.seatFor(grace.id)).toEqual({ kind: "rollOffer", tool: "d20" })
+
+    act(() => result.current.skipFirst?.())
+    expect(setup.actions.skipFirst).toHaveBeenCalledTimes(1)
+    expect(setup.actions.rollFirst).not.toHaveBeenCalled()
+
+    rerender({
+      ...setup,
+      game: {
+        ...setup.game,
+        firstPlayer: { mode: "roll", chooser: { playerId: ada.id, reason: "flip" } },
+      },
+    })
+    expect(result.current.choosingFirst).toBe(true)
+    expect(result.current.seatFor(ada.id)).toEqual({ kind: "choice", reason: "flip" })
+
+    rerender({ ...setup, game: { ...setup.game, firstPlayer: undefined } })
+    expect(result.current.choosingFirst).toBe(false)
+    expect(result.current.pressOffer).toBeUndefined()
+    expect(result.current.seatFor(grace.id)).toBeUndefined()
+    expect(result.current.seatFor(ada.id)).toMatchObject(fullHand)
   })
 })

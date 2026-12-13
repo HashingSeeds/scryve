@@ -162,6 +162,8 @@ export interface ConnectedProjection {
   isHost: boolean
   lifeEditing?: "anyone"
   freeMulligans?: FreeMulligans
+  /** why: once a round skips first player, `firstPlayer` is omitted so older clients hide the prompt while settings still read the configured mode for rematches. */
+  firstPlayerMode?: Infer<typeof firstPlayerModeValidator>
   firstPlayer?: ConnectedFirstPlayer
   treacheryOutcome?: TreacheryOutcome<string>
   rematchPublicId?: string
@@ -426,6 +428,9 @@ export function toConnectedProjection(value: unknown): ConnectedProjection | nul
     ...(value.lifeEditing === "anyone" ? { lifeEditing: "anyone" as const } : {}),
     ...(matchesValidator(freeMulligansValidator, value.freeMulligans)
       ? { freeMulligans: value.freeMulligans }
+      : {}),
+    ...(matchesValidator(firstPlayerModeValidator, value.firstPlayerMode)
+      ? { firstPlayerMode: value.firstPlayerMode }
       : {}),
     ...(matchesValidator(firstPlayerValidator, value.firstPlayer)
       ? { firstPlayer: value.firstPlayer }

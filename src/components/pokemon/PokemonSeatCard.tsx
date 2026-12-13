@@ -904,6 +904,7 @@ export const PokemonSeatCard = memo(function PokemonSeatCard({
         <DiceSeatOverlay
           seatNumber={seatNumber}
           playerName={playerName}
+          shape={shape}
           color={color}
           foreground={ink}
           contentRotation={contentRotation}

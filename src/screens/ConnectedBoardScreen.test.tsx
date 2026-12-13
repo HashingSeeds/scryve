@@ -1900,7 +1900,12 @@ describe("ConnectedBoardScreen before play", () => {
       })
   }
 
-  const actions = () => ({ rollFirst: jest.fn(), chooseFirst: jest.fn(), keepHand: jest.fn() })
+  const actions = () => ({
+    rollFirst: jest.fn(),
+    chooseFirst: jest.fn(),
+    skipFirst: jest.fn(),
+    keepHand: jest.fn(),
+  })
 
   it("rolls on the server from any seat in a roll game, and shows the roll everywhere", () => {
     const pregame = actions()
@@ -1932,6 +1937,23 @@ describe("ConnectedBoardScreen before play", () => {
     layout()
     fireEvent.press(screen.getByTestId("dice-seat-1"))
     expect(pregame.chooseFirst).toHaveBeenCalledWith("player-2")
+  })
+
+  it("lets a player skip deciding first player on an offer and unlocks play when cleared", () => {
+    const pregame = actions()
+    withGame({ firstPlayer: { mode: "roll" } })
+    render(themed(<PregameBoard pregame={pregame} />))
+    layout()
+    fireEvent.press(screen.getByTestId("first-player-skip-1"))
+    expect(pregame.skipFirst).toHaveBeenCalledTimes(1)
+    expect(pregame.rollFirst).not.toHaveBeenCalled()
+
+    withGame({ firstPlayer: undefined })
+    screen.rerender(themed(<PregameBoard pregame={pregame} />))
+    expect(screen.queryByTestId("dice-seat-1")).toBeNull()
+    expect(screen.queryByTestId("dice-seat-2")).toBeNull()
+    fireEvent.press(screen.getByTestId("life-seat-2-1"))
+    expect(mockChangeLife).toHaveBeenCalledWith("player-1", 1)
   })
 
   it("asks only the loser's own device to choose, leaves other seats playable, and going second hands first to the next seat", () => {

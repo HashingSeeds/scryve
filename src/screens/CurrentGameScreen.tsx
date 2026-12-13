@@ -480,6 +480,10 @@ export function CurrentGameScreen({
       boardTurn.claim(player.id)
       dice.grid.onPressChip(player, CLAIM_CHIP)
     },
+    skipFirst: () => {
+      markFirstPlayerUsed()
+      diceGameStarted()
+    },
     hand:
       account?.mePlayerId && account.freeMulligans
         ? {
@@ -501,6 +505,7 @@ export function CurrentGameScreen({
     bag: bagWithPlane(dice.grid.bag, boardModes),
     seatFor: (player: GamePlayer) => dice.grid.seatFor(player) ?? pregame.seatFor(player.id),
     onMulligan: pregame.mulligan,
+    onSkip: pregame.skipFirst,
     onPressSeat: (player: GamePlayer) => {
       if (!pregame.pressOffer || dice.grid.seatFor(player)) return dice.grid.onPressSeat(player)
       pregame.pressOffer(player)

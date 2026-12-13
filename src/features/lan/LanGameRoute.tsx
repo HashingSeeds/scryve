@@ -20,13 +20,27 @@ const nearbyPregame = {
   chooseFirst: (playerId: string) => lanSession.pregame({ kind: "choose", playerId }),
   keepHand: (_seat: number, mulligans: number) => lanSession.pregame({ kind: "keep", mulligans }),
 }
+const nearbyPregameWithSkip = {
+  ...nearbyPregame,
+  skipFirst: () => lanSession.pregame({ kind: "skip" }),
+}
 
 export default function LanGameRoute() {
   // why: resuming before useLanGame reads the session puts the saved game on the first render instead of leaving the route.
   useState(() => lanPlayAvailable() && lanSession.resumeHostedGame())
   const runtime = useLanGame()
-  const { projection, lobby, role, status, error, partners, turns, logs, turnedConditions } =
-    useLanSession()
+  const {
+    projection,
+    lobby,
+    role,
+    status,
+    error,
+    partners,
+    turns,
+    logs,
+    turnedConditions,
+    skipFirst,
+  } = useLanSession()
   // why: with no game and no error, the lobby has nothing to show and would say "Connecting…" forever.
   const gameGone = lanPlayAvailable() && !projection && !error
   useEffect(() => {
@@ -51,7 +65,7 @@ export default function LanGameRoute() {
       logFeed={role === "host" || logs === true ? NearbyLogFeed : undefined}
       awayPlayerIds={awayPlayerIds}
       onRevealRole={lanSession.revealRole}
-      pregame={nearbyPregame}
+      pregame={role === "host" || skipFirst === true ? nearbyPregameWithSkip : nearbyPregame}
       onEndMatch={role === "host" ? lanSession.endMatch : undefined}
       roleRevealOnline={role === "host" || status === "connected"}
       peerLatency={role === "host" ? lanSession.peerLatency : undefined}

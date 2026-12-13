@@ -40,6 +40,10 @@ export default {
       first: "선공",
       second: "후공",
     },
+    goOrderShort: {
+      first: "선공",
+      second: "후공",
+    },
     tie: "동점",
     flippingForFirst: "선공을 정하기 위해 동전 던지는 중",
     out: "탈락",
@@ -96,6 +100,8 @@ export default {
     rollPrompt: "선공 굴리기",
     flipPrompt: "선공 던지기",
     pickPrompt: "선공?",
+    skip: "건너뛰기",
+    skipLabel: "선공 결정 건너뛰기",
   },
   mulligan: {
     keepQuestion_other: "{{count}}장 킵할까요?",

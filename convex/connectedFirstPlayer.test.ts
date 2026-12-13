@@ -122,6 +122,72 @@ describe("first player in a cloud game", () => {
       rollHost.mutation(api.games.chooseFirstPlayer, { publicId, playerId: hostSeat }),
     ).rejects.toThrow()
   })
+
+  it("persists skip across every device, makes late roll or pick a no-op, and keeps mode for rematch", async () => {
+    const t = makeConvexTest()
+    const { host, guest } = await cloudGame(
+      t,
+      { firstPlayerMode: "roll" },
+      { system: "pokemon", ruleset: "standard", startingLife: 6 },
+    )
+    const [hostSeat] = await start(host)
+
+    await guest.mutation(api.games.skipFirstPlayer, { publicId })
+    await host.mutation(api.games.rollFirstPlayer, { publicId })
+    await host.mutation(api.games.chooseFirstPlayer, { publicId, playerId: hostSeat })
+
+    const hostProjection = await host.query(api.games.lobbyProjection, { publicId })
+    const guestProjection = await guest.query(api.games.lobbyProjection, { publicId })
+    expect(hostProjection.firstPlayer).toBeUndefined()
+    expect(guestProjection.firstPlayer).toBeUndefined()
+    expect(hostProjection.firstPlayerMode).toBe("roll")
+
+    const reopened = await guest.query(api.games.lobbyProjection, { publicId })
+    expect(reopened.firstPlayer).toBeUndefined()
+    expect(reopened.firstPlayerMode).toBe("roll")
+
+    await host.mutation(api.games.updateGameSetup, {
+      publicId,
+      setup: { firstPlayerMode: "pick" },
+    })
+    expect((await host.query(api.games.lobbyProjection, { publicId })).firstPlayer).toEqual({
+      mode: "pick",
+    })
+
+    await host.mutation(api.games.skipFirstPlayer, { publicId })
+    await host.mutation(api.games.finishGame, {
+      publicId,
+      result: { kind: "draw" },
+      rematch,
+    })
+    const next = await guest.query(api.games.lobbyProjection, { publicId: rematch.publicId })
+    expect(next.firstPlayer).toEqual({ mode: "pick" })
+  })
+
+  it("lets only the flip chooser skip once a coin flip lands, clearing every device", async () => {
+    const t = makeConvexTest()
+    const { host, guest } = await cloudGame(
+      t,
+      { firstPlayerMode: "roll" },
+      { system: "pokemon", ruleset: "standard", startingLife: 6 },
+    )
+    const [hostSeat, guestSeat] = await start(host)
+    jest.spyOn(Math, "random").mockReturnValue(0.7)
+    await host.mutation(api.games.rollFirstPlayer, { publicId })
+    expect((await guest.query(api.games.lobbyProjection, { publicId })).firstPlayer).toEqual({
+      mode: "roll",
+      chooser: { playerId: guestSeat, reason: "flip" },
+    })
+
+    await expect(host.mutation(api.games.skipFirstPlayer, { publicId })).rejects.toThrow(
+      /chooses who goes first/,
+    )
+
+    await guest.mutation(api.games.skipFirstPlayer, { publicId })
+    await guest.mutation(api.games.chooseFirstPlayer, { publicId, playerId: hostSeat })
+    expect((await host.query(api.games.lobbyProjection, { publicId })).firstPlayer).toBeUndefined()
+    expect((await guest.query(api.games.lobbyProjection, { publicId })).firstPlayer).toBeUndefined()
+  })
 })
 
 describe("mulligans in a cloud game", () => {

@@ -85,7 +85,7 @@ const REEDED_RIM = Array.from({ length: REEDS * 2 }, (_, index) => {
   return `${index === 0 ? "M" : "L"}${(12 + radius * Math.cos(angle)).toFixed(2)} ${(12 + radius * Math.sin(angle)).toFixed(2)}`
 }).join("")
 
-const SHAPES: Record<Exclude<DiceTool, "coin">, string> = {
+export const DIE_SHAPES: Record<Exclude<DiceTool, "coin">, string> = {
   d4: roundedPolygon([
     [12, 2],
     [22.5, 21],
@@ -130,9 +130,9 @@ const SHAPES: Record<Exclude<DiceTool, "coin">, string> = {
 // why: the number and the coin's ring are holes in one even-odd path, so a face reads on any background without knowing its color.
 export const DIE_FACES: Record<DiceTool, string> = {
   ...(Object.fromEntries(
-    Object.entries(SHAPES).map(([tool, shape]) => [
+    Object.entries(DIE_SHAPES).map(([tool, shape]) => [
       tool,
-      `${shape}${NUMBER_PATHS[tool as keyof typeof SHAPES]}`,
+      `${shape}${NUMBER_PATHS[tool as keyof typeof DIE_SHAPES]}`,
     ]),
   ) as Record<Exclude<DiceTool, "coin">, string>),
   coin: `${REEDED_RIM}Z${circle(7.55)}${circle(6.05)}`,

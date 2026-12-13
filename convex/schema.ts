@@ -165,6 +165,7 @@ export default defineSchema({
     firstChooser: v.optional(
       v.object({ playerId: v.id("gamePlayers"), reason: firstChoiceReasonValidator }),
     ),
+    firstPlayerSkipped: v.optional(v.boolean()),
   })
     .index("by_public_id", ["publicId"])
     .index("by_host_status", ["hostUserId", "status"])

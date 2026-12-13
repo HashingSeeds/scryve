@@ -213,6 +213,7 @@ describe("nearby host", () => {
       log: true,
       tableItems: expect.any(Array),
       turnedConditions: true,
+      skipFirst: true,
     })
   })
 
@@ -427,6 +428,7 @@ describe("nearby host", () => {
       log: true,
       tableItems: expect.any(Array),
       turnedConditions: true,
+      skipFirst: true,
     })
     bob.send({ type: "op", event: claim("claim-operation-0001", attacker) })
     void session.writes.send({

@@ -182,11 +182,15 @@ export interface LanGame extends LanLobby {
 
 export interface LanPregame {
   firstPlayer?: ConnectedFirstPlayer
+  firstPlayerSkipped?: true
   mulligans: Readonly<Record<string, number>>
 }
 
 export type LanPregameAction =
-  { kind: "roll" } | { kind: "choose"; playerId: string } | { kind: "keep"; mulligans: number }
+  | { kind: "roll" }
+  | { kind: "choose"; playerId: string }
+  | { kind: "skip" }
+  | { kind: "keep"; mulligans: number }
 
 export interface LanSeatPass {
   key: string
@@ -229,6 +233,8 @@ export type LanHostMessage =
       tableItems?: readonly string[]
       /** why: a host from before Asleep, Confused and Paralyzed rejects them, so guests offer those only when the welcome says so. */
       turnedConditions?: true
+      /** why: a host from before skipping first player drops `{ kind: "skip" }`, so guests offer Skip only when the welcome says so. */
+      skipFirst?: true
     }
   | { type: "rejected"; reason: string }
   | { type: "outdated" }
@@ -631,7 +637,16 @@ export function applyLanPregame(
       updatedAt: now,
     }
   }
-  if (!first?.mode || first.playerId) return game
+  if (pregame.firstPlayerSkipped || !first?.mode || first.playerId) return game
+  if (action.kind === "skip") {
+    if (first.chooser && first.chooser.playerId !== actorKey) return game
+    const { firstPlayer: _skipped, ...rest } = pregame
+    return {
+      ...game,
+      pregame: { ...rest, firstPlayerSkipped: true },
+      updatedAt: now,
+    }
+  }
   if (action.kind === "choose") {
     if (!seats.includes(action.playerId)) return game
     if (first.chooser ? first.chooser.playerId !== actorKey : first.mode !== "pick") return game
@@ -829,7 +844,12 @@ export function lanProjection(
     ...(setup.freeMulligans && mulliganHandSize(setup.system) !== undefined
       ? { freeMulligans: setup.freeMulligans }
       : {}),
-    ...(game.pregame?.firstPlayer ? { firstPlayer: game.pregame.firstPlayer } : {}),
+    ...(game.pregame?.firstPlayerSkipped && setup.firstPlayerMode
+      ? { firstPlayerMode: setup.firstPlayerMode }
+      : {}),
+    ...(!game.pregame?.firstPlayerSkipped && game.pregame?.firstPlayer
+      ? { firstPlayer: game.pregame.firstPlayer }
+      : {}),
     ...matchProjection(game, viewerKey, eventSequence),
     eventSequence,
     serverUpdatedAt: game.updatedAt,
@@ -1100,6 +1120,7 @@ export function parseGuestMessage(line: string): LanGuestMessage | null {
   if (value.type === "pregame" && isId(value.roundId) && isRecord(value.action)) {
     const { action, roundId } = value
     if (action.kind === "roll") return { type: "pregame", roundId, action: { kind: "roll" } }
+    if (action.kind === "skip") return { type: "pregame", roundId, action: { kind: "skip" } }
     if (action.kind === "choose" && isId(action.playerId))
       return { type: "pregame", roundId, action: { kind: "choose", playerId: action.playerId } }
     if (action.kind === "keep" && isCount(action.mulligans))
@@ -1178,6 +1199,7 @@ export function parseHostMessage(line: string): LanHostMessage | null {
           }
         : {}),
       ...(value.turnedConditions === true ? { turnedConditions: true } : {}),
+      ...(value.skipFirst === true ? { skipFirst: true } : {}),
     }
   if (value.type === "game") return { type: "outdated" }
   if (value.type === "state") {

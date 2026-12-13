@@ -509,7 +509,7 @@ function ConnectedGameSettingsSheet({
                   repository={repository}
                   minPlayers={minPlayers}
                   firstPlayer={{
-                    value: game.firstPlayer?.mode ?? "off",
+                    value: game.firstPlayer?.mode ?? game.firstPlayerMode ?? "off",
                     onChange: (mode) =>
                       void applySetup({ firstPlayerMode: mode === "off" ? null : mode }),
                   }}
