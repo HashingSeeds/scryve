@@ -421,6 +421,21 @@ describe("feedback", () => {
         })
 
       expect((await mcp({ jsonrpc: "2.0", id: 1, method: "ping" }, "wrong")).status).toBe(401)
+      expect((await mcp({ jsonrpc: "2.0", id: null, method: "ping" })).status).toBe(400)
+      expect((await mcp({ jsonrpc: "2.0", id: 1.5, method: "ping" })).status).toBe(400)
+      expect(
+        (
+          await t.fetch("/rakazo/mcp", {
+            method: "POST",
+            headers: {
+              "authorization": "Bearer reply-token",
+              "content-type": "application/json",
+              "origin": "https://evil.test",
+            },
+            body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" }),
+          })
+        ).status,
+      ).toBe(403)
       expect(
         (
           await mcp({
@@ -432,6 +447,14 @@ describe("feedback", () => {
         ).status,
       ).toBe(200)
       expect((await mcp({ jsonrpc: "2.0", method: "notifications/initialized" })).status).toBe(202)
+      expect(
+        await (
+          await mcp([
+            { jsonrpc: "2.0", id: 9, method: "ping" },
+            { jsonrpc: "2.0", method: "notifications/initialized" },
+          ])
+        ).json(),
+      ).toEqual([{ jsonrpc: "2.0", id: 9, result: {} }])
 
       const listed = await (await mcp({ jsonrpc: "2.0", id: 2, method: "tools/list" })).json()
       expect(listed.result.tools.map((tool: { name: string }) => tool.name)).toEqual([

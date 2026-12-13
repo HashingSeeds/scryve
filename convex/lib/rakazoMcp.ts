@@ -1,6 +1,12 @@
 import { FEEDBACK_LIMITS } from "./feedback"
 
-const PROTOCOL_VERSION = "2025-03-26"
+const DEFAULT_PROTOCOL_VERSION = "2025-03-26"
+const SUPPORTED_PROTOCOL_VERSIONS = new Set([
+  "2025-11-25",
+  "2025-06-18",
+  "2025-03-26",
+  "2024-11-05",
+])
 
 export const SCRYVE_FEEDBACK_MCP_TOOLS = [
   {
@@ -29,7 +35,7 @@ export const SCRYVE_FEEDBACK_MCP_TOOLS = [
   {
     name: "link_feedback_issue",
     description:
-      "Link a Scryve feedback request to a GitHub issue number (e.g. #123). Scryve notifies the player when the fix ships.",
+      "Link a Scryve feedback request to a GitHub issue number (e.g. #123). On the first link, immediately sends the player a tracking message and push notification; Scryve also notifies them when the fix ships.",
     annotations: { title: "Link Scryve issue", readOnlyHint: false },
     inputSchema: {
       type: "object",
@@ -50,13 +56,29 @@ export const SCRYVE_FEEDBACK_MCP_TOOLS = [
   },
 ] as const
 
-type JsonRpcId = string | number | null
+type JsonRpcId = string | number
+type JsonRpcPayload = {
+  jsonrpc: "2.0"
+  id: JsonRpcId | null
+  result?: unknown
+  error?: { code: number; message: string }
+}
 type AnswerResult = "ok" | "ignored" | "not_found"
 
-const rpcResult = (id: JsonRpcId, result: unknown) => Response.json({ jsonrpc: "2.0", id, result })
+const isValidId = (value: unknown): value is JsonRpcId =>
+  typeof value === "string" || (typeof value === "number" && Number.isInteger(value))
 
-const rpcError = (id: JsonRpcId, code: number, message: string, status = 200) =>
-  Response.json({ jsonrpc: "2.0", id, error: { code, message } }, { status })
+const rpcResult = (id: JsonRpcId, result: unknown): JsonRpcPayload => ({
+  jsonrpc: "2.0",
+  id,
+  result,
+})
+
+const rpcError = (id: JsonRpcId | null, code: number, message: string): JsonRpcPayload => ({
+  jsonrpc: "2.0",
+  id,
+  error: { code, message },
+})
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   return typeof value === "object" && value !== null && !Array.isArray(value)
@@ -64,41 +86,40 @@ function asRecord(value: unknown): Record<string, unknown> | null {
     : null
 }
 
-export async function handleFeedbackMcp(
-  request: Request,
+async function handleOneMessage(
+  raw: unknown,
   runAnswer: (args: {
     requestId: string
     action: "reply" | "link_issue"
     text: string
   }) => Promise<AnswerResult>,
-): Promise<Response> {
-  if (request.method === "DELETE") return new Response(null, { status: 204 })
-  if (request.method !== "POST") {
-    return new Response("Method Not Allowed", { status: 405, headers: { allow: "POST, DELETE" } })
+): Promise<JsonRpcPayload | null> {
+  const message = asRecord(raw)
+  if (!message) return rpcError(null, -32600, "Invalid JSON-RPC request")
+  const hasId = Object.prototype.hasOwnProperty.call(message, "id")
+  if (hasId && !isValidId(message.id)) {
+    return rpcError(null, -32600, "JSON-RPC id must be a string or integer")
   }
+  if (message.jsonrpc !== "2.0" || typeof message.method !== "string") {
+    return rpcError(
+      hasId && isValidId(message.id) ? message.id : null,
+      -32600,
+      "Invalid JSON-RPC request",
+    )
+  }
+  if (!hasId) return null
 
-  let parsed: unknown
-  try {
-    parsed = await request.json()
-  } catch {
-    return rpcError(null, -32700, "Parse error", 400)
-  }
-  const message = asRecord(parsed)
-  if (!message || message.jsonrpc !== "2.0" || typeof message.method !== "string") {
-    const id =
-      typeof message?.id === "string" || typeof message?.id === "number" ? message.id : null
-    return rpcError(id, -32600, "Invalid JSON-RPC request", 400)
-  }
-
-  if (message.id === undefined) return new Response(null, { status: 202 })
-  const id: JsonRpcId =
-    typeof message.id === "string" || typeof message.id === "number" ? message.id : null
+  const id = message.id as JsonRpcId
   const params = asRecord(message.params)
 
   switch (message.method) {
     case "initialize": {
+      const requested =
+        typeof params?.protocolVersion === "string" ? params.protocolVersion : undefined
       const protocolVersion =
-        typeof params?.protocolVersion === "string" ? params.protocolVersion : PROTOCOL_VERSION
+        requested && SUPPORTED_PROTOCOL_VERSIONS.has(requested)
+          ? requested
+          : DEFAULT_PROTOCOL_VERSION
       return rpcResult(id, {
         protocolVersion,
         capabilities: { tools: {} },
@@ -198,4 +219,49 @@ export async function handleFeedbackMcp(
     default:
       return rpcError(id, -32601, `Method not found: ${message.method}`)
   }
+}
+
+export async function handleFeedbackMcp(
+  request: Request,
+  runAnswer: (args: {
+    requestId: string
+    action: "reply" | "link_issue"
+    text: string
+  }) => Promise<AnswerResult>,
+): Promise<Response> {
+  if (request.headers.get("origin")) return new Response("Forbidden", { status: 403 })
+  if (request.method === "DELETE") return new Response(null, { status: 204 })
+  if (request.method !== "POST") {
+    return new Response("Method Not Allowed", { status: 405, headers: { allow: "POST, DELETE" } })
+  }
+
+  const versionHeader = request.headers.get("mcp-protocol-version")
+  if (versionHeader && !SUPPORTED_PROTOCOL_VERSIONS.has(versionHeader)) {
+    return Response.json(
+      rpcError(null, -32600, `Unsupported MCP-Protocol-Version: ${versionHeader}`),
+      { status: 400 },
+    )
+  }
+
+  let parsed: unknown
+  try {
+    parsed = await request.json()
+  } catch {
+    return Response.json(rpcError(null, -32700, "Parse error"), { status: 400 })
+  }
+
+  if (Array.isArray(parsed)) {
+    if (parsed.length === 0)
+      return Response.json(rpcError(null, -32600, "Empty JSON-RPC batch"), { status: 400 })
+    const responses: JsonRpcPayload[] = []
+    for (const item of parsed) {
+      const reply = await handleOneMessage(item, runAnswer)
+      if (reply) responses.push(reply)
+    }
+    return responses.length === 0 ? new Response(null, { status: 202 }) : Response.json(responses)
+  }
+
+  const reply = await handleOneMessage(parsed, runAnswer)
+  if (!reply) return new Response(null, { status: 202 })
+  return Response.json(reply, { status: reply.error?.code === -32600 ? 400 : 200 })
 }
