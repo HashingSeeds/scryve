@@ -1146,8 +1146,8 @@ describe("with the device's Magic card file", () => {
     legalFormats: ["modern"],
   }
 
-  async function searchFor(text: string) {
-    mockMagicCards = parseMagicCards(JSON.stringify({ version: "1", cards: [shivan] }))
+  async function searchFor(text: string, version = "1") {
+    mockMagicCards = parseMagicCards(JSON.stringify({ version, cards: [shivan] }))
     const onAdd = jest.fn()
     const view = render(
       <ThemeProvider initialContext="dark">
@@ -1254,7 +1254,7 @@ describe("with the device's Magic card file", () => {
           resolveById = resolve
         }),
     )
-    const { view } = await searchFor("dragon")
+    const { view } = await searchFor("dragon", "2026-12-07T00:00:00.000Z")
     fireEvent.press(view.getByLabelText("Add Shivan Dragon to deck"))
     expect(loadCardDetails().shivan).toMatchObject({
       oracleText: "Flying",
@@ -1281,6 +1281,36 @@ describe("with the device's Magic card file", () => {
         commanderRulesUpdatedAt: refreshedAt,
       }),
     )
+  })
+
+  it("keeps newer cached legality instead of copying an older device file value", async () => {
+    saveCardDetails({
+      shivan: {
+        ...shivan,
+        oracleText: "Flying",
+        commanderLegality: "banned",
+        commanderRulesUpdatedAt: "2026-12-11T00:00:00.000Z",
+      },
+    })
+    mockMagicCards = parseMagicCards(
+      JSON.stringify({ version: "2026-12-07T00:00:00.000Z", cards: [shivan] }),
+    )
+    const view = render(
+      <ThemeProvider initialContext="dark">
+        <CardSearch game="mtg" format="commander" onClose={jest.fn()} />
+      </ThemeProvider>,
+    )
+    jest.useFakeTimers()
+    fireEvent.changeText(view.getByTestId("card-search-input"), "dragon")
+    await act(async () => jest.advanceTimersByTime(400))
+    jest.useRealTimers()
+    mockAction.mockImplementation(() => new Promise(() => {}))
+    fireEvent.press(view.getByLabelText("Show Shivan Dragon"))
+    expect(loadCardDetails().shivan).toMatchObject({
+      oracleText: "Flying",
+      commanderLegality: "banned",
+      commanderRulesUpdatedAt: "2026-12-11T00:00:00.000Z",
+    })
   })
 
   it("suggests how to finish a term while the player types it", async () => {

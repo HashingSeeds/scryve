@@ -996,9 +996,15 @@ export function CardSearch({
   function remember(card: SearchCard) {
     if (!("scryfallId" in card)) return
     const cached = readCardDetail(card.scryfallId)
+    const cachedAt = cached ? Date.parse(cached.commanderRulesUpdatedAt ?? "") : Number.NaN
+    const datasetVersionMs = magicCards?.versionMs
+    const deviceFileNewer =
+      datasetVersionMs !== undefined &&
+      Number.isFinite(datasetVersionMs) &&
+      (!Number.isFinite(cachedAt) || datasetVersionMs > cachedAt)
     const details =
       partialMagicDetails(card) && cached && !partialMagicDetails(cached)
-        ? staleCardDetails(game, cached, format, section, card.name)
+        ? deviceFileNewer && staleCardDetails(game, cached, format, section, card.name)
           ? {
               ...cached,
               ...(card.commanderLegality !== undefined

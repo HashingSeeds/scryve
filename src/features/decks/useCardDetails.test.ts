@@ -2,7 +2,24 @@ import { act, renderHook, waitFor } from "@testing-library/react-native"
 import { ConvexError } from "convex/values"
 
 import { saveCardDetails } from "./cardDetailsCache"
+import { parseMagicCards, type MagicCards } from "./localMagicSearch"
 import { useCardDetails } from "./useCardDetails"
+
+let mockDataset: MagicCards | undefined
+const mockDatasetListeners = new Set<() => void>()
+function setMockDataset(next: MagicCards | undefined) {
+  mockDataset = next
+  for (const listener of mockDatasetListeners) listener()
+}
+jest.mock("./useMagicCards", () => ({
+  loadedMagicCards: () => mockDataset,
+  subscribeMagicCards: (listener: () => void) => {
+    mockDatasetListeners.add(listener)
+    return () => {
+      mockDatasetListeners.delete(listener)
+    }
+  },
+}))
 
 const mockLookup = jest.fn()
 const mockConnectionState = { isWebSocketConnected: true }
@@ -276,5 +293,77 @@ test.each([
   } else {
     await waitFor(() => expect(result.current.detailsError).toBeTruthy())
     expect(mockLookup).not.toHaveBeenCalled()
+  }
+})
+
+test("re-verifies an already-open card with minUpdatedAt when a newer conflicting dataset loads, even after an earlier enrichment", async () => {
+  const datasetVersion = "2026-12-07T22:02:02.846+00:00"
+  const cachedBeforeDataset = "2026-12-07T08:00:00.000Z"
+  saveCardDetails({
+    "reactive-ban": {
+      oracleText: "Old rules",
+      commanderEligibility: "ineligible",
+      commanderLegality: "not_legal",
+      pauperCommanderLegality: "not_legal",
+      commanderRulesUpdatedAt: "2026-01-01T00:00:00.000Z",
+    },
+  })
+  mockLookup
+    .mockReset()
+    .mockResolvedValueOnce({
+      oracleText: "First refresh",
+      commanderEligibility: "ineligible",
+      commanderLegality: "legal",
+      pauperCommanderLegality: "not_legal",
+      commanderRulesUpdatedAt: cachedBeforeDataset,
+    })
+    .mockResolvedValueOnce({
+      oracleText: "Banlist refresh",
+      commanderEligibility: "ineligible",
+      commanderLegality: "banned",
+      pauperCommanderLegality: "not_legal",
+      commanderRulesUpdatedAt: "2026-12-08T00:00:00.000Z",
+    })
+  const card = { detailKey: "reactive-ban", name: "Mana Crypt", scryfallId: "reactive-ban" }
+  let unmount: (() => void) | undefined
+  try {
+    setMockDataset(undefined)
+    const rendered = renderHook(() => useCardDetails(card))
+    unmount = rendered.unmount
+    const { result } = rendered
+    await waitFor(() => expect(result.current.details?.commanderLegality).toBe("legal"))
+    expect(mockLookup).toHaveBeenCalledTimes(1)
+
+    await act(async () => {
+      setMockDataset(
+        parseMagicCards(
+          JSON.stringify({
+            version: datasetVersion,
+            cards: [
+              {
+                scryfallId: "reactive-ban",
+                oracleId: "reactive-ban-oracle",
+                name: "Mana Crypt",
+                commanderEligibility: "ineligible",
+                commanderLegality: "banned",
+                legalFormats: ["vintage"],
+              },
+            ],
+          }),
+        ),
+      )
+    })
+
+    await waitFor(() => expect(result.current.details?.commanderLegality).toBe("banned"))
+    expect(mockLookup).toHaveBeenCalledTimes(2)
+    expect(mockLookup).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        scryfallId: "reactive-ban",
+        minUpdatedAt: Date.parse(datasetVersion),
+      }),
+    )
+  } finally {
+    unmount?.()
+    setMockDataset(undefined)
   }
 })

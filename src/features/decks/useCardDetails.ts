@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react"
 import { useAction, useConvexConnectionState } from "convex/react"
 
 import type { FocusedCardDetails } from "@/components/CardFocusDialog"
@@ -14,8 +14,12 @@ import {
   staleCardDetails,
 } from "./cardDetailsCache"
 import { catalogCardDetails } from "./cardFocus"
+import { loadedMagicCards, subscribeMagicCards } from "./useMagicCards"
 import { api } from "../../../convex/_generated/api"
 import { systemDefinition } from "../../../convex/lib/systems"
+
+const noopSubscribe = () => () => {}
+const loadedDatasetVersion = () => loadedMagicCards?.()?.versionMs
 
 type CardLookup = {
   detailKey: string
@@ -65,7 +69,14 @@ export function useCardDetails(card?: CardLookup, requireCommanderRules = false)
     setAttempt((current) => current + 1)
   }, [])
 
+  const datasetVersion = useSyncExternalStore(
+    subscribeMagicCards ?? noopSubscribe,
+    loadedDatasetVersion,
+    loadedDatasetVersion,
+  )
+
   useEffect(() => {
+    void datasetVersion
     let active = true
     setFailure((current) => (current?.key === detailKey ? current : undefined))
     async function load() {
@@ -76,7 +87,9 @@ export function useCardDetails(card?: CardLookup, requireCommanderRules = false)
         (legacyDetailKey
           ? (detailsByKey[legacyDetailKey] ?? readCardDetail(legacyDetailKey))
           : undefined)
-      const enrichmentKey = `${detailKey}:${attempt}`
+      const minUpdatedAt =
+        warmed !== undefined ? datasetLegalityFreshSince(game, name, warmed) : undefined
+      const enrichmentKey = `${detailKey}:${attempt}:${minUpdatedAt ?? ""}`
       const needsFaces = catalogProvider === "scryfall" && name.includes(" // ")
       const stale =
         warmed !== undefined && staleCardDetails(game, warmed, undefined, undefined, name)
@@ -103,8 +116,6 @@ export function useCardDetails(card?: CardLookup, requireCommanderRules = false)
         if (active) setFailure({ key: detailKey, message: translate("decks:cardDetails.offline") })
         return
       }
-      const minUpdatedAt =
-        warmed !== undefined ? datasetLegalityFreshSince(game, name, warmed) : undefined
       try {
         const details = magicId
           ? await byId({
@@ -169,6 +180,7 @@ export function useCardDetails(card?: CardLookup, requireCommanderRules = false)
     attempt,
     requireCommanderRules,
     legacyDetailKey,
+    datasetVersion,
   ])
 
   const activeFailure = failure?.key === detailKey ? failure : undefined
