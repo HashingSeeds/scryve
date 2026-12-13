@@ -8,8 +8,11 @@ import {
   checkoutStores,
   compareStoreCheckouts,
   planStoreCheckout,
+  preferredCheckoutCondition,
   preferredCheckoutStore,
+  setPreferredCheckoutCondition,
   setPreferredCheckoutStore,
+  toBuyConditionForCheckout,
   type PrintingPicks,
 } from "./storeCheckout"
 
@@ -392,5 +395,104 @@ describe("planStoreCheckout", () => {
     expect(comparison.sharedLineCount).toBe(1)
     expect(comparison.lowestSharedCents).toBe(100)
     expect(comparison.lowestSharedStore).toBeUndefined()
+  })
+
+  it("prices and flags below-condition stock per store condition tier (NM, LP+, Any)", () => {
+    storage.clearAll()
+    expect(preferredCheckoutCondition()).toBe("LP+")
+    setPreferredCheckoutCondition("NM")
+    expect(preferredCheckoutCondition()).toBe("NM")
+    expect(toBuyConditionForCheckout("NM")).toBe("NM")
+    expect(toBuyConditionForCheckout("LP+")).toBe("LP")
+    expect(toBuyConditionForCheckout("Any")).toBeUndefined()
+
+    catalogDb.setMeta("mtg:mana_pool_priced", "1")
+    catalogDb.replacePrices("mtg", [
+      price("sol-cmm", "cardkingdom", 400),
+      price("sol-c21", "cardkingdom", 250),
+      price("sol-c21", "manapool", 180),
+      price("bolt-fdn", "cardkingdom", 300),
+      price("bolt-fdn", "manapool", 200),
+    ])
+    catalogDb.replaceStoreConditions("mtg", [
+      {
+        game: "mtg",
+        printingId: "sol-cmm",
+        store: "cardkingdom",
+        nmCents: 400,
+        nmQty: 2,
+        lpCents: 320,
+        anyCents: 280,
+      },
+      {
+        game: "mtg",
+        printingId: "sol-c21",
+        store: "cardkingdom",
+        lpCents: 150,
+        anyCents: 120,
+      },
+      {
+        game: "mtg",
+        printingId: "bolt-fdn",
+        store: "cardkingdom",
+        anyCents: 95,
+        anyQty: 2,
+      },
+      {
+        game: "mtg",
+        printingId: "sol-c21",
+        store: "manapool",
+        nmCents: 240,
+        lpCents: 180,
+        anyCents: 110,
+      },
+      {
+        game: "mtg",
+        printingId: "bolt-fdn",
+        store: "manapool",
+        lpCents: 200,
+        anyCents: 100,
+      },
+    ])
+
+    const { items } = computeDeckOwnership("mtg", [
+      { name: "Sol Ring", oracleId: "ora-sol", scryfallId: "sol-c21", quantity: 3 },
+      { name: "Lightning Bolt", oracleId: "ora-bolt", scryfallId: "bolt-fdn", quantity: 1 },
+    ])
+
+    const ckNm = planStoreCheckout("mtg", items, "cardkingdom", undefined, "NM")
+    expect(ckNm.lines[0].unitCents).toBe(400)
+    expect(ckNm.lines[0].belowCondition).toBeUndefined()
+    expect(ckNm.lines[0].availableQty).toBe(2)
+    expect(ckNm.lines[1].unitCents).toBe(95)
+    expect(ckNm.lines[1].belowCondition).toBe(true)
+    expect(ckNm.belowConditionCount).toBe(1)
+
+    const ckLp = planStoreCheckout("mtg", items, "cardkingdom", undefined, "LP+")
+    expect(ckLp.lines[0].unitCents).toBe(150)
+    expect(ckLp.lines[0].belowCondition).toBeUndefined()
+    expect(ckLp.lines[0].availableQty).toBeUndefined()
+    expect(ckLp.lines[1].belowCondition).toBe(true)
+
+    const ckAny = planStoreCheckout("mtg", items, "cardkingdom", undefined, "Any")
+    expect(ckAny.lines[0].unitCents).toBe(120)
+    expect(ckAny.lines[1].unitCents).toBe(95)
+    expect(ckAny.belowConditionCount).toBe(0)
+
+    const mpNm = planStoreCheckout("mtg", items, "manapool", undefined, "NM")
+    expect(mpNm.lines[0].unitCents).toBe(240)
+    expect(mpNm.lines[0].belowCondition).toBeUndefined()
+    expect(mpNm.lines[1].unitCents).toBe(200)
+    expect(mpNm.lines[1].belowCondition).toBe(true)
+
+    const mpLp = planStoreCheckout("mtg", items, "manapool", undefined, "LP+")
+    expect(mpLp.lines[0].unitCents).toBe(180)
+    expect(mpLp.lines[1].unitCents).toBe(200)
+    expect(mpLp.belowConditionCount).toBe(0)
+
+    const mpAny = planStoreCheckout("mtg", items, "manapool", undefined, "Any")
+    expect(mpAny.lines[0].unitCents).toBe(110)
+    expect(mpAny.lines[1].unitCents).toBe(100)
+    expect(mpAny.belowConditionCount).toBe(0)
   })
 })

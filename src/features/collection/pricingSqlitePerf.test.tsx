@@ -95,7 +95,7 @@ function seedCommanderCatalog() {
   catalogDb.replacePrintings("mtg", printings, "stress-v1")
   catalogDb.replacePrices("mtg", prices)
   catalogDb.setMeta("mtg:mana_pool_priced", "1")
-  catalogDb.setMeta("mtg:prices_stock1_checked_at", String(now))
+  catalogDb.setMeta("mtg:prices_cond1_checked_at", String(now))
   catalogDb.setMeta("mtg:prices_as_of", String(now - 60_000))
   catalogDb.setMeta("mtg:printings_artist2_checked_at", String(now))
 }
@@ -150,6 +150,8 @@ function spyCatalogQueries() {
     findPrintingsByNamesBatch: jest.spyOn(catalogDb, "findPrintingsByNamesBatch"),
     getPricesForPrinting: jest.spyOn(catalogDb, "getPricesForPrinting"),
     getPricesBatch: jest.spyOn(catalogDb, "getPricesBatch"),
+    getStoreConditionsForPrinting: jest.spyOn(catalogDb, "getStoreConditionsForPrinting"),
+    getStoreConditionsBatch: jest.spyOn(catalogDb, "getStoreConditionsBatch"),
     ownedQuantitiesByCardId: jest.spyOn(localCardDb, "ownedQuantitiesByCardId"),
   }
 }
@@ -226,14 +228,23 @@ describe("100-card Commander deck with basic lands SQLite query-count stress tes
 
       expect(spies.findPrintingsByCardIdsBatch).toHaveBeenCalledTimes(1)
       expect(spies.getPricesBatch).toHaveBeenCalledTimes(1)
+      expect(spies.getStoreConditionsBatch).toHaveBeenCalledTimes(1)
       expect(spies.getPrinting).not.toHaveBeenCalled()
       expect(spies.findPrintingsByCardId).not.toHaveBeenCalled()
       expect(spies.findPrintingsByName).not.toHaveBeenCalled()
       expect(spies.getPricesForPrinting).not.toHaveBeenCalled()
+      expect(spies.getStoreConditionsForPrinting).not.toHaveBeenCalled()
+
+      fireEvent.press(screen.getByTestId("store-checkout-condition-NM"))
+      fireEvent.press(screen.getByTestId("store-checkout-condition-Any"))
+      expect(spies.getPricesBatch).toHaveBeenCalledTimes(1)
+      expect(spies.getStoreConditionsBatch).toHaveBeenCalledTimes(1)
+      expect(spies.getStoreConditionsForPrinting).not.toHaveBeenCalled()
 
       fireEvent.press(screen.getByTestId("store-checkout-tabs-compare"))
       expect(spies.findPrintingsByCardIdsBatch).toHaveBeenCalledTimes(1)
       expect(spies.getPricesBatch).toHaveBeenCalledTimes(1)
+      expect(spies.getStoreConditionsBatch).toHaveBeenCalledTimes(1)
 
       fireEvent.press(screen.getByTestId("store-checkout-tabs-cart"))
       fireEvent.press(screen.getByTestId("store-checkout-tcgplayer"))
@@ -241,8 +252,10 @@ describe("100-card Commander deck with basic lands SQLite query-count stress tes
 
       expect(spies.findPrintingsByCardId).not.toHaveBeenCalled()
       expect(spies.getPricesForPrinting).not.toHaveBeenCalled()
+      expect(spies.getStoreConditionsForPrinting).not.toHaveBeenCalled()
       expect(spies.findPrintingsByCardIdsBatch).toHaveBeenCalledTimes(1)
       expect(spies.getPricesBatch).toHaveBeenCalledTimes(1)
+      expect(spies.getStoreConditionsBatch).toHaveBeenCalledTimes(1)
     } finally {
       restoreSpies(spies)
     }

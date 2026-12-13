@@ -679,6 +679,10 @@ const decks = {
     copyList: "Copy list",
     // Marks a To buy card as bought.
     markBought: "Mark {{card}} as bought",
+    // Desired condition option on a To buy card when any condition is acceptable.
+    anyCondition: "Any",
+    // Accessibility label on the condition button for a To buy card.
+    chooseToBuyCondition: "Choose condition for {{card}}",
     // Removes a card from the To buy list.
     removeFromToBuy: "Remove {{card}} from To buy",
     // Section heading over To buy cards the player marked as bought.
@@ -871,7 +875,10 @@ const decks = {
     // Store warning when some cards have fewer copies in stock than the deck needs.
     lowStockCount_one: "{{count}} low stock",
     lowStockCount_other: "{{count}} low stock",
-    // Store warning on Mana Pool when some cards are only in stock in Moderately Played (MP) or worse condition.
+    // Store warning when some cards are only in stock in Lightly Played (LP) or worse condition while NM is chosen.
+    belowNmCount_one: "{{count}} LP or lower only",
+    belowNmCount_other: "{{count}} LP or lower only",
+    // Store warning when some cards are only in stock in Moderately Played (MP) or worse condition while LP+ is chosen.
     belowConditionCount_one: "{{count}} MP or lower only",
     belowConditionCount_other: "{{count}} MP or lower only",
     // Store warning when some cards in the cart have no cached price.
@@ -899,7 +906,9 @@ const decks = {
     onlyLeft: "Only {{count}} left",
     // Short warning inside a Mana Pool Compare cell when total inventory across all conditions is below needed copies.
     upToLeft: "Up to {{count}} left",
-    // Warning under a Mana Pool card when only Moderately Played (MP) or lower condition is available.
+    // Warning under a card when only Lightly Played (LP) or lower condition is available while NM is chosen.
+    belowNm: "LP or lower only",
+    // Warning under a card when only Moderately Played (MP) or lower condition is available while LP+ is chosen.
     belowCondition: "MP or lower only",
     // Label inside a Compare cell when a store carries a card but has no cached price.
     unpriced: "Unpriced",
@@ -911,9 +920,10 @@ const decks = {
     lowStockCard: "{{card}} ({{have}} of {{need}} in stock)",
     // One Mana Pool entry inside lowStockWarning where feed quantity spans all conditions, e.g. "Alabaster Potion (at most 2 of 4 in stock)".
     lowStockCardAtMost: "{{card}} (at most {{have}} of {{need}} in stock)",
-    // Pre-checkout warning on Mana Pool when cards are only in MP or lower condition (Mana Pool carts default to LP+).
-    belowConditionWarning:
-      "Condition note: {{cards}} only in MP or lower (Mana Pool defaults to LP+).",
+    // Pre-checkout warning when cards are only in LP or lower condition while NM is chosen. {{store}} is Card Kingdom or Mana Pool.
+    belowNmWarning: "Condition note: {{cards}} only in LP or lower at {{store}}.",
+    // Pre-checkout warning when cards are only in MP or lower condition while LP+ is chosen. {{store}} is Card Kingdom or Mana Pool.
+    belowConditionWarning: "Condition note: {{cards}} only in MP or lower at {{store}}.",
     // Pre-checkout warning when TCGplayer is selected, reminding the player stock is not verified.
     stockNotCheckedWarning:
       "Stock not checked: TCGplayer uses Scryfall Market Price. Check availability in its cart.",
@@ -953,6 +963,19 @@ const decks = {
     openCard: "Opens the card in the deck",
     // Under the store totals: the totals leave out shipping.
     beforeShipping: "Before shipping",
+    // Label next to the minimum card condition picker in Buy missing (NM, LP+, Any).
+    minCondition: "Condition",
+    // Minimum card condition options in Buy missing: Near Mint, Lightly Played or better, Any condition.
+    condition: {
+      nm: "NM",
+      lpPlus: "LP+",
+      any: "Any",
+    },
+    // Note under Buy missing totals reminding the player that the store cart link cannot pre-select card condition. {{store}} is Card Kingdom, Mana Pool, or TCGplayer.
+    conditionCartNote: "Set condition in {{store}}'s cart",
+    // Note under Buy missing totals when TCGplayer is selected, clarifying that Scryfall market estimates do not filter by condition.
+    conditionTcgNote:
+      "Market estimate isn't filtered by condition · Set condition in TCGplayer's cart",
     // Under the store totals: the day the prices were fetched, such as "Prices from Nov 27".
     pricesFrom: "Prices from {{date}}",
     // Shown when TCGplayer or Mana Pool is chosen: its cart matches the total only after the player optimizes it there. {{store}} is TCGplayer or Mana Pool.

@@ -129,6 +129,59 @@ describe("local catalog SQLite database", () => {
     expect(catalogDb.getPricesForPrinting("mtg", "sol-cmm")[0].stockQty).toBe(2)
   })
 
+  it("creates store_conditions when migrating from schema 7 and queries batches", async () => {
+    __resetMockDatabases()
+    resetCatalogDbConnection()
+    openDatabaseSync("scryve-catalog.db", undefined, "/mock/cache/").execSync(`
+      CREATE TABLE prices (
+        game TEXT NOT NULL, printing_id TEXT NOT NULL, finish TEXT NOT NULL, source TEXT NOT NULL,
+        currency TEXT NOT NULL, retail_cents INTEGER, buylist_cents INTEGER, updated_at TEXT NOT NULL,
+        stock_qty INTEGER, PRIMARY KEY (game, printing_id, finish, source)
+      );
+      PRAGMA user_version = 7;
+    `)
+
+    await catalogDb.replaceStoreConditionsAsync("mtg", [
+      {
+        game: "mtg",
+        printingId: "sol-cmm",
+        store: "cardkingdom",
+        nmCents: 249,
+        nmQty: 1,
+        lpCents: 199,
+        lpQty: 3,
+        anyCents: 149,
+      },
+      {
+        game: "mtg",
+        printingId: "sol-cmm",
+        store: "manapool",
+        nmCents: 220,
+        lpCents: 185,
+        anyCents: 130,
+        nmQty: 2,
+        lpQty: 2,
+        anyQty: 2,
+      },
+    ])
+
+    const rows = catalogDb.getStoreConditionsForPrinting("mtg", "sol-cmm")
+    expect(rows).toHaveLength(2)
+    expect(rows.find((row) => row.store === "cardkingdom")).toEqual({
+      game: "mtg",
+      printingId: "sol-cmm",
+      store: "cardkingdom",
+      nmCents: 249,
+      nmQty: 1,
+      lpCents: 199,
+      lpQty: 3,
+      anyCents: 149,
+    })
+    const batch = catalogDb.getStoreConditionsBatch("mtg", ["sol-cmm", "missing"])
+    expect(batch.get("sol-cmm")).toHaveLength(2)
+    expect(batch.get("missing")).toBeUndefined()
+  })
+
   it("stores multi-market retail and buylist prices and generalizes across games", () => {
     catalogDb.replacePrintings(
       "pokemon",

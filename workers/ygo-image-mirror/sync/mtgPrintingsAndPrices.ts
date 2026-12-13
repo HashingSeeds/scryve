@@ -59,6 +59,12 @@ interface CardKingdomEntry {
   foilOutOfStock?: boolean
   qty?: number
   foilQty?: number
+  nmCents?: number
+  nmQty?: number
+  lpCents?: number
+  lpQty?: number
+  anyCents?: number
+  anyQty?: number
 }
 
 interface ManaPoolEntry {
@@ -66,6 +72,8 @@ interface ManaPoolEntry {
   foilCents?: number
   etchedCents?: number
   belowLpCents?: number
+  nmCents?: number
+  anyCents?: number
   qty?: number
 }
 
@@ -167,12 +175,60 @@ function finalizeCkFinish(state: CardKingdomFinishAccumulator) {
   return { retailCents, buylistCents: state.buylistCents, outOfStock, qty }
 }
 
+const CK_CONDITION_GRADES = ["nm", "ex", "vg", "g"] as const
+type CkConditionGrade = (typeof CK_CONDITION_GRADES)[number]
+
+type CkConditionGradesAccumulator = Record<CkConditionGrade, { cents?: number; qty: number }>
+
+function emptyCkConditions(): CkConditionGradesAccumulator {
+  return {
+    nm: { qty: 0 },
+    ex: { qty: 0 },
+    vg: { qty: 0 },
+    g: { qty: 0 },
+  }
+}
+
+function mergeCkConditions(
+  state: CkConditionGradesAccumulator,
+  rawConditions: Record<string, unknown> | null,
+) {
+  if (!rawConditions) return
+  for (const grade of CK_CONDITION_GRADES) {
+    const rawQty = rawConditions[`${grade}_qty`]
+    const qty = typeof rawQty === "number" && Number.isInteger(rawQty) && rawQty > 0 ? rawQty : 0
+    const cents = parsePriceCents(rawConditions[`${grade}_price`])
+    if (qty <= 0 || cents === undefined || cents <= 0) continue
+    const bucket = state[grade]
+    bucket.cents = bucket.cents === undefined ? cents : Math.min(bucket.cents, cents)
+    bucket.qty += qty
+  }
+}
+
+function summarizeCkTier(state: CkConditionGradesAccumulator, grades: readonly CkConditionGrade[]) {
+  let cents: number | undefined
+  let qtySum = 0
+  for (const grade of grades) {
+    const bucket = state[grade]
+    if (bucket.cents === undefined || bucket.qty <= 0) continue
+    cents = cents === undefined ? bucket.cents : Math.min(cents, bucket.cents)
+    qtySum += bucket.qty
+  }
+  const qty = cents !== undefined && qtySum > 0 && qtySum < LOW_STOCK_LIMIT ? qtySum : undefined
+  return { cents, qty }
+}
+
 export async function fetchCardKingdomPrices(
   fetcher: Fetch = fetch,
 ): Promise<Map<string, CardKingdomEntry>> {
   const accumulators = new Map<
     string,
-    { name?: string; nonfoil: CardKingdomFinishAccumulator; foil: CardKingdomFinishAccumulator }
+    {
+      name?: string
+      nonfoil: CardKingdomFinishAccumulator
+      foil: CardKingdomFinishAccumulator
+      conditions: CkConditionGradesAccumulator
+    }
   >()
   const response = await fetcher(CARD_KINGDOM_PRICELIST_URL, {
     headers: { "User-Agent": "Scryve/1.0 (https://scryve.app)", "Accept": "application/json" },
@@ -197,9 +253,11 @@ export async function fetchCardKingdomPrices(
     const acc = accumulators.get(scryfallId) ?? {
       nonfoil: emptyCkFinish(),
       foil: emptyCkFinish(),
+      conditions: emptyCkConditions(),
     }
     if (retail !== undefined && typeof record?.name === "string") acc.name = record.name
     mergeCkFinish(isFoil ? acc.foil : acc.nonfoil, retail, buylist, record?.qty_retail)
+    mergeCkConditions(acc.conditions, objectRecord(record?.condition_values))
     accumulators.set(scryfallId, acc)
   }
   if (accumulators.size === 0) {
@@ -209,6 +267,9 @@ export async function fetchCardKingdomPrices(
   for (const [scryfallId, acc] of accumulators) {
     const nonfoil = finalizeCkFinish(acc.nonfoil)
     const foil = finalizeCkFinish(acc.foil)
+    const nm = summarizeCkTier(acc.conditions, ["nm"])
+    const lp = summarizeCkTier(acc.conditions, ["nm", "ex"])
+    const any = summarizeCkTier(acc.conditions, CK_CONDITION_GRADES)
     byScryfallId.set(scryfallId, {
       ...(acc.name !== undefined ? { name: acc.name } : {}),
       ...(nonfoil.retailCents !== undefined ? { retailCents: nonfoil.retailCents } : {}),
@@ -219,6 +280,12 @@ export async function fetchCardKingdomPrices(
       ...(foil.outOfStock ? { foilOutOfStock: true } : {}),
       ...(nonfoil.qty !== undefined ? { qty: nonfoil.qty } : {}),
       ...(foil.qty !== undefined ? { foilQty: foil.qty } : {}),
+      ...(nm.cents !== undefined ? { nmCents: nm.cents } : {}),
+      ...(nm.qty !== undefined ? { nmQty: nm.qty } : {}),
+      ...(lp.cents !== undefined ? { lpCents: lp.cents } : {}),
+      ...(lp.qty !== undefined ? { lpQty: lp.qty } : {}),
+      ...(any.cents !== undefined ? { anyCents: any.cents } : {}),
+      ...(any.qty !== undefined ? { anyQty: any.qty } : {}),
     })
   }
   return byScryfallId
@@ -246,6 +313,10 @@ export async function fetchManaPoolPrices(
     const scryfallId = record?.scryfall_id
     if (typeof scryfallId !== "string" || !scryfallId) continue
     const current = byScryfallId.get(scryfallId) ?? {}
+    const nm = lowerCents(
+      lowerCents(lowerCents(undefined, record?.price_cents_nm), record?.price_cents_nm_foil),
+      record?.price_cents_nm_etched,
+    )
     const lp = lowerCents(undefined, record?.price_cents_lp_plus)
     const lpFoil = lowerCents(undefined, record?.price_cents_lp_plus_foil)
     const lpEtched = lowerCents(undefined, record?.price_cents_lp_plus_etched)
@@ -256,8 +327,17 @@ export async function fetchManaPoolPrices(
     const cents = lowerCents(current.cents, lp)
     const foilCents = lowerCents(current.foilCents, lpFoil)
     const etchedCents = lowerCents(current.etchedCents, lpEtched)
+    const nmCents = lowerCents(current.nmCents, nm)
     const belowLpCents = lowerCents(current.belowLpCents, anyRowPrice)
+    const anyCents = lowerCents(
+      lowerCents(
+        lowerCents(lowerCents(lowerCents(current.anyCents, anyRowPrice), lp), lpFoil),
+        lpEtched,
+      ),
+      nm,
+    )
     const rowHasPrice =
+      nm !== undefined ||
       lp !== undefined ||
       lpFoil !== undefined ||
       lpEtched !== undefined ||
@@ -271,9 +351,19 @@ export async function fetchManaPoolPrices(
       cents !== undefined ||
       foilCents !== undefined ||
       etchedCents !== undefined ||
-      belowLpCents !== undefined
+      nmCents !== undefined ||
+      belowLpCents !== undefined ||
+      anyCents !== undefined
     ) {
-      byScryfallId.set(scryfallId, { cents, foilCents, etchedCents, belowLpCents, totalQty })
+      byScryfallId.set(scryfallId, {
+        cents,
+        foilCents,
+        etchedCents,
+        nmCents,
+        belowLpCents,
+        anyCents,
+        totalQty,
+      })
     }
   }
   const result = new Map<string, ManaPoolEntry>()
@@ -285,6 +375,8 @@ export async function fetchManaPoolPrices(
       foilCents: entry.foilCents,
       etchedCents: entry.etchedCents,
       belowLpCents: hasLpPlus ? undefined : entry.belowLpCents,
+      nmCents: entry.nmCents,
+      anyCents: entry.anyCents,
       qty:
         entry.totalQty !== undefined && entry.totalQty > 0 && entry.totalQty < LOW_STOCK_LIMIT
           ? entry.totalQty
@@ -420,6 +512,14 @@ export async function buildMtgPrintingsAndPrices(
       ck?.foilQty,
       mp?.qty,
       mp?.belowLpCents,
+      ck?.nmCents,
+      ck?.nmQty,
+      ck?.lpCents,
+      ck?.lpQty,
+      ck?.anyCents,
+      ck?.anyQty,
+      mp?.nmCents,
+      mp?.anyCents,
     ])
     if (tuple) prices[scryfallId] = tuple
     if (ck?.outOfStock) ckOutOfStock.push(scryfallId)

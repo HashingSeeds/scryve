@@ -1,14 +1,20 @@
 import { Paths } from "expo-file-system"
 import { openDatabaseSync, type SQLiteDatabase } from "expo-sqlite"
 
-import type { CatalogDb, CatalogPrice, CatalogPrinting } from "./catalogDbTypes"
+import type {
+  CatalogDb,
+  CatalogPrice,
+  CatalogPrinting,
+  CatalogStoreCondition,
+} from "./catalogDbTypes"
 import type { LocalCard } from "../../convex/lib/localCards"
 
 const CATALOG_DB_NAME = "scryve-catalog.db"
-const SCHEMA_VERSION = 7
+const SCHEMA_VERSION = 8
 const ASYNC_IMPORT_BATCH_SIZE = 2000
 const PRINTING_MULTI_INSERT_ROWS = 70
 const PRICE_MULTI_INSERT_ROWS = 100
+const STORE_CONDITION_MULTI_INSERT_ROWS = 100
 const LOCAL_CARD_MULTI_INSERT_ROWS = 200
 
 let cachedDb: SQLiteDatabase | undefined
@@ -75,6 +81,18 @@ function openCatalogNativeDb(): SQLiteDatabase {
           stock_qty INTEGER,
           PRIMARY KEY (game, printing_id, finish, source)
         );
+        CREATE TABLE IF NOT EXISTS store_conditions (
+          game TEXT NOT NULL,
+          printing_id TEXT NOT NULL,
+          store TEXT NOT NULL,
+          nm_cents INTEGER,
+          nm_qty INTEGER,
+          lp_cents INTEGER,
+          lp_qty INTEGER,
+          any_cents INTEGER,
+          any_qty INTEGER,
+          PRIMARY KEY (game, printing_id, store)
+        );
         DROP INDEX IF EXISTS idx_prices_printing;
         CREATE TABLE IF NOT EXISTS local_cards (
           game TEXT NOT NULL,
@@ -87,6 +105,7 @@ function openCatalogNativeDb(): SQLiteDatabase {
         CREATE INDEX IF NOT EXISTS idx_local_cards_name ON local_cards (game, name_key);
         DROP TABLE IF EXISTS printings_staging;
         DROP TABLE IF EXISTS prices_staging;
+        DROP TABLE IF EXISTS store_conditions_staging;
         DROP TABLE IF EXISTS local_cards_staging;
         CREATE TABLE local_cards_staging (
           game TEXT NOT NULL,
@@ -121,6 +140,17 @@ function openCatalogNativeDb(): SQLiteDatabase {
           buylist_cents INTEGER,
           updated_at TEXT NOT NULL,
           stock_qty INTEGER
+        );
+        CREATE TABLE store_conditions_staging (
+          game TEXT NOT NULL,
+          printing_id TEXT NOT NULL,
+          store TEXT NOT NULL,
+          nm_cents INTEGER,
+          nm_qty INTEGER,
+          lp_cents INTEGER,
+          lp_qty INTEGER,
+          any_cents INTEGER,
+          any_qty INTEGER
         );
       `)
       const printingColumns = db.getAllSync<{ name: string }>("PRAGMA table_info(printings)")
@@ -165,6 +195,18 @@ interface RawPriceRow {
   updated_at: string
 }
 
+interface RawStoreConditionRow {
+  game: string
+  printing_id: string
+  store: "cardkingdom" | "manapool"
+  nm_cents: number | null
+  nm_qty: number | null
+  lp_cents: number | null
+  lp_qty: number | null
+  any_cents: number | null
+  any_qty: number | null
+}
+
 function hydratePrinting(row: RawPrintingRow): CatalogPrinting {
   let finishes: string[] = ["normal"]
   try {
@@ -200,6 +242,20 @@ function hydratePrice(row: RawPriceRow): CatalogPrice {
     ...(row.buylist_cents !== null ? { buylistCents: row.buylist_cents } : {}),
     ...(row.stock_qty !== null ? { stockQty: row.stock_qty } : {}),
     updatedAt: row.updated_at,
+  }
+}
+
+function hydrateStoreCondition(row: RawStoreConditionRow): CatalogStoreCondition {
+  return {
+    game: row.game,
+    printingId: row.printing_id,
+    store: row.store,
+    ...(row.nm_cents !== null ? { nmCents: row.nm_cents } : {}),
+    ...(row.nm_qty !== null ? { nmQty: row.nm_qty } : {}),
+    ...(row.lp_cents !== null ? { lpCents: row.lp_cents } : {}),
+    ...(row.lp_qty !== null ? { lpQty: row.lp_qty } : {}),
+    ...(row.any_cents !== null ? { anyCents: row.any_cents } : {}),
+    ...(row.any_qty !== null ? { anyQty: row.any_qty } : {}),
   }
 }
 
@@ -444,6 +500,31 @@ const nativeCatalogDb: CatalogDb = {
     })
   },
 
+  replaceStoreConditions(game, rows) {
+    const db = openCatalogNativeDb()
+    db.withTransactionSync(() => {
+      db.runSync("DELETE FROM store_conditions WHERE game = ?", [game])
+      for (const row of rows) {
+        db.runSync(
+          `INSERT OR REPLACE INTO store_conditions (
+            game, printing_id, store, nm_cents, nm_qty, lp_cents, lp_qty, any_cents, any_qty
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            row.game,
+            row.printingId,
+            row.store,
+            row.nmCents ?? null,
+            row.nmQty ?? null,
+            row.lpCents ?? null,
+            row.lpQty ?? null,
+            row.anyCents ?? null,
+            row.anyQty ?? null,
+          ],
+        )
+      }
+    })
+  },
+
   async replacePrintingsAsync(game, rows, version) {
     const db = openCatalogNativeDb()
     await db.runAsync("DELETE FROM printings_staging WHERE game = ?", [game])
@@ -543,6 +624,55 @@ const nativeCatalogDb: CatalogDb = {
         [game],
       )
       db.runSync("DELETE FROM prices_staging WHERE game = ?", [game])
+    })
+    try {
+      db.execSync("PRAGMA wal_checkpoint(TRUNCATE); PRAGMA shrink_memory;")
+    } catch {}
+  },
+
+  async replaceStoreConditionsAsync(game, rows) {
+    const db = openCatalogNativeDb()
+    await db.runAsync("DELETE FROM store_conditions_staging WHERE game = ?", [game])
+    for (let offset = 0; offset < rows.length; offset += ASYNC_IMPORT_BATCH_SIZE) {
+      const chunk = rows.slice(offset, offset + ASYNC_IMPORT_BATCH_SIZE)
+      await db.withTransactionAsync(async () => {
+        for (let i = 0; i < chunk.length; i += STORE_CONDITION_MULTI_INSERT_ROWS) {
+          const slice = chunk.slice(i, i + STORE_CONDITION_MULTI_INSERT_ROWS)
+          const placeholders = slice.map(() => "(?,?,?,?,?,?,?,?,?)").join(",")
+          const params: (string | number | null)[] = []
+          for (const row of slice) {
+            params.push(
+              row.game,
+              row.printingId,
+              row.store,
+              row.nmCents ?? null,
+              row.nmQty ?? null,
+              row.lpCents ?? null,
+              row.lpQty ?? null,
+              row.anyCents ?? null,
+              row.anyQty ?? null,
+            )
+          }
+          await db.runAsync(
+            `INSERT INTO store_conditions_staging (
+              game, printing_id, store, nm_cents, nm_qty, lp_cents, lp_qty, any_cents, any_qty
+            ) VALUES ${placeholders}`,
+            params,
+          )
+        }
+      })
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    }
+    db.withTransactionSync(() => {
+      db.runSync("DELETE FROM store_conditions WHERE game = ?", [game])
+      db.runSync(
+        `INSERT OR REPLACE INTO store_conditions (
+          game, printing_id, store, nm_cents, nm_qty, lp_cents, lp_qty, any_cents, any_qty
+        ) SELECT game, printing_id, store, nm_cents, nm_qty, lp_cents, lp_qty, any_cents, any_qty
+          FROM store_conditions_staging WHERE game = ?`,
+        [game],
+      )
+      db.runSync("DELETE FROM store_conditions_staging WHERE game = ?", [game])
     })
     try {
       db.execSync("PRAGMA wal_checkpoint(TRUNCATE); PRAGMA shrink_memory;")
@@ -696,6 +826,37 @@ const nativeCatalogDb: CatalogDb = {
     return result
   },
 
+  getStoreConditionsForPrinting(game, printingId) {
+    return openCatalogNativeDb()
+      .getAllSync<RawStoreConditionRow>(
+        "SELECT * FROM store_conditions WHERE game = ? AND printing_id = ?",
+        [game, printingId],
+      )
+      .map(hydrateStoreCondition)
+  },
+
+  getStoreConditionsBatch(game, printingIds) {
+    const result = new Map<string, CatalogStoreCondition[]>()
+    const unique = [...new Set(printingIds)]
+    if (unique.length === 0) return result
+    const db = openCatalogNativeDb()
+    const chunkSize = 400
+    for (let offset = 0; offset < unique.length; offset += chunkSize) {
+      const slice = unique.slice(offset, offset + chunkSize)
+      const placeholders = slice.map(() => "?").join(",")
+      const rows = db.getAllSync<RawStoreConditionRow>(
+        `SELECT * FROM store_conditions WHERE game = ? AND printing_id IN (${placeholders})`,
+        [game, ...slice],
+      )
+      for (const row of rows) {
+        const list = result.get(row.printing_id) ?? []
+        list.push(hydrateStoreCondition(row))
+        result.set(row.printing_id, list)
+      }
+    }
+    return result
+  },
+
   hasPrintings(game) {
     return Boolean(
       openCatalogNativeDb().getFirstSync("SELECT 1 FROM printings WHERE game = ? LIMIT 1", [game]),
@@ -808,6 +969,7 @@ const nativeCatalogDb: CatalogDb = {
       db.runSync("DELETE FROM catalog_meta")
       db.runSync("DELETE FROM printings")
       db.runSync("DELETE FROM prices")
+      db.runSync("DELETE FROM store_conditions")
       db.runSync("DELETE FROM local_cards")
     })
   },
@@ -825,6 +987,8 @@ export const catalogDb: CatalogDb = {
   ...nativeCatalogDb,
   replacePrintingsAsync: (...args) => queued(() => nativeCatalogDb.replacePrintingsAsync(...args)),
   replacePricesAsync: (...args) => queued(() => nativeCatalogDb.replacePricesAsync(...args)),
+  replaceStoreConditionsAsync: (...args) =>
+    queued(() => nativeCatalogDb.replaceStoreConditionsAsync(...args)),
   replaceLocalCardsAsync: (...args) =>
     queued(() => nativeCatalogDb.replaceLocalCardsAsync(...args)),
 }

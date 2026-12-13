@@ -1,4 +1,9 @@
-import type { CatalogDb, CatalogPrice, CatalogPrinting } from "./catalogDbTypes"
+import type {
+  CatalogDb,
+  CatalogPrice,
+  CatalogPrinting,
+  CatalogStoreCondition,
+} from "./catalogDbTypes"
 
 // why: web keeps catalog printings and daily prices in memory (repopulated via HTTP ETag cache) instead of localStorage or COOP/COEP-gated SQLite WASM.
 const metaMap = new Map<string, string>()
@@ -9,6 +14,7 @@ const printingsByName = new Map<string, CatalogPrinting[]>()
 const printingsByCardId = new Map<string, CatalogPrinting[]>()
 const printingsBySet = new Map<string, CatalogPrinting[]>()
 const pricesByPrinting = new Map<string, CatalogPrice[]>()
+const storeConditionsByPrinting = new Map<string, CatalogStoreCondition[]>()
 
 function normalizeCollectorNumber(value: string) {
   return value.trim().toLowerCase().replace(/^0+/, "") || "0"
@@ -98,12 +104,28 @@ export const catalogDb: CatalogDb = {
     }
   },
 
+  replaceStoreConditions(game, rows) {
+    for (const key of storeConditionsByPrinting.keys()) {
+      if (key.startsWith(`${game}\u0000`)) storeConditionsByPrinting.delete(key)
+    }
+    for (const row of rows) {
+      const key = printingKey(game, row.printingId)
+      const list = storeConditionsByPrinting.get(key) ?? []
+      list.push(row)
+      storeConditionsByPrinting.set(key, list)
+    }
+  },
+
   async replacePrintingsAsync(game, rows, version) {
     this.replacePrintings(game, rows, version)
   },
 
   async replacePricesAsync(game, rows) {
     this.replacePrices(game, rows)
+  },
+
+  async replaceStoreConditionsAsync(game, rows) {
+    this.replaceStoreConditions(game, rows)
   },
 
   getPrinting(game, printingId) {
@@ -179,6 +201,19 @@ export const catalogDb: CatalogDb = {
     return result
   },
 
+  getStoreConditionsForPrinting(game, printingId) {
+    return storeConditionsByPrinting.get(printingKey(game, printingId)) ?? []
+  },
+
+  getStoreConditionsBatch(game, printingIds) {
+    const result = new Map<string, CatalogStoreCondition[]>()
+    for (const id of printingIds) {
+      const list = storeConditionsByPrinting.get(printingKey(game, id))
+      if (list) result.set(id, list)
+    }
+    return result
+  },
+
   hasPrintings(game) {
     for (const entry of printingsByKey.values()) {
       if (entry.game === game) return true
@@ -206,5 +241,6 @@ export const catalogDb: CatalogDb = {
     printingsByCardId.clear()
     printingsBySet.clear()
     pricesByPrinting.clear()
+    storeConditionsByPrinting.clear()
   },
 }

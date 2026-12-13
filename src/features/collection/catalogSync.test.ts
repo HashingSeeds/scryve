@@ -67,7 +67,32 @@ describe("catalogSync", () => {
             version: "2026-11-24",
             asOf: 1_764_000_000_000,
             prices: {
-              "scry-cmm": [199, 550, null, 150, null, 249, 649, 110, 300, 180, null, 900],
+              "scry-cmm": [
+                199,
+                550,
+                null,
+                150,
+                null,
+                249,
+                649,
+                110,
+                300,
+                180,
+                null,
+                900,
+                2,
+                null,
+                3,
+                null,
+                249,
+                1,
+                199,
+                3,
+                169,
+                null,
+                215,
+                120,
+              ],
               "scry-lea": [45000, null, null, null, null, 49999, null, 25000],
             },
             ckOutOfStock: ["scry-lea"],
@@ -96,6 +121,33 @@ describe("catalogSync", () => {
     ).toEqual([
       ["etched", 900],
       ["nonfoil", 180],
+    ])
+    expect(
+      catalogDb
+        .getStoreConditionsForPrinting("mtg", "scry-cmm")
+        .sort((a, b) => a.store.localeCompare(b.store)),
+    ).toEqual([
+      {
+        game: "mtg",
+        printingId: "scry-cmm",
+        store: "cardkingdom",
+        nmCents: 249,
+        nmQty: 1,
+        lpCents: 199,
+        lpQty: 3,
+        anyCents: 169,
+      },
+      {
+        game: "mtg",
+        printingId: "scry-cmm",
+        store: "manapool",
+        nmCents: 215,
+        lpCents: 180,
+        anyCents: 120,
+        nmQty: 3,
+        lpQty: 3,
+        anyQty: 3,
+      },
     ])
 
     const resolvedExact = resolveScannedPrinting("mtg", "Sol Ring", {
@@ -582,7 +634,7 @@ describe("catalogSync", () => {
 
   it("still runs the 2-hour checkout price refresh after an in-flight printings sync settles", async () => {
     const now = Date.now()
-    catalogDb.setMeta("mtg:prices_stock1_checked_at", String(now - 3 * 3_600_000))
+    catalogDb.setMeta("mtg:prices_cond1_checked_at", String(now - 3 * 3_600_000))
     let finishPrintings = () => {}
     const origFetch = global.fetch
     const mockFetch = jest.fn(async (input: string | URL | Request) => {
@@ -617,7 +669,7 @@ describe("catalogSync", () => {
   it("serializes a general sync behind an in-flight checkout price refresh without double-fetching prices", async () => {
     const now = Date.now()
     catalogDb.setMeta("mtg:printings_artist2_checked_at", String(now))
-    catalogDb.setMeta("mtg:prices_stock1_checked_at", String(now - 24 * 3_600_000))
+    catalogDb.setMeta("mtg:prices_cond1_checked_at", String(now - 24 * 3_600_000))
     let finishCheckout = () => {}
     let priceFetches = 0
     const origFetch = global.fetch

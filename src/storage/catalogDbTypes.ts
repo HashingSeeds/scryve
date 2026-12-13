@@ -29,6 +29,18 @@ export interface CatalogPrice {
   updatedAt: string
 }
 
+export interface CatalogStoreCondition {
+  game: string
+  printingId: string
+  store: "cardkingdom" | "manapool"
+  nmCents?: number
+  nmQty?: number
+  lpCents?: number
+  lpQty?: number
+  anyCents?: number
+  anyQty?: number
+}
+
 /** why: the card stays the file's own JSON line, so a weekly import never re-encodes 30k cards. */
 export interface LocalCardRow {
   cardId: string
@@ -42,12 +54,14 @@ export interface CatalogDb {
   setMeta(key: string, value: string): void
   replacePrintings(game: string, rows: readonly CatalogPrinting[], version: string): void
   replacePrices(game: string, rows: readonly CatalogPrice[]): void
+  replaceStoreConditions(game: string, rows: readonly CatalogStoreCondition[]): void
   replacePrintingsAsync(
     game: string,
     rows: readonly CatalogPrinting[],
     version: string,
   ): Promise<void>
   replacePricesAsync(game: string, rows: readonly CatalogPrice[]): Promise<void>
+  replaceStoreConditionsAsync(game: string, rows: readonly CatalogStoreCondition[]): Promise<void>
   getPrinting(game: string, printingId: string): CatalogPrinting | undefined
   getPrintingsBatch(game: string, printingIds: readonly string[]): Map<string, CatalogPrinting>
   findPrintingBySetNumber(
@@ -68,6 +82,11 @@ export interface CatalogDb {
   ): Map<string, CatalogPrinting[]>
   getPricesForPrinting(game: string, printingId: string): CatalogPrice[]
   getPricesBatch(game: string, printingIds: readonly string[]): Map<string, CatalogPrice[]>
+  getStoreConditionsForPrinting(game: string, printingId: string): CatalogStoreCondition[]
+  getStoreConditionsBatch(
+    game: string,
+    printingIds: readonly string[],
+  ): Map<string, CatalogStoreCondition[]>
   hasPrintings(game: string): boolean
   hasPrices(game: string): boolean
   replaceLocalCardsAsync(

@@ -2,7 +2,7 @@ import { useEffect, useSyncExternalStore } from "react"
 
 import { prereleaseBuild } from "@/features/updates/appUpdate"
 import { catalogDb } from "@/storage/catalogDb"
-import type { CatalogPrice, CatalogPrinting } from "@/storage/catalogDbTypes"
+import type { CatalogPrice, CatalogPrinting, CatalogStoreCondition } from "@/storage/catalogDbTypes"
 
 import {
   CHECKOUT_PRICES_MAX_AGE_MS,
@@ -34,8 +34,8 @@ const PRINTINGS_PACK_REVISION = "artist2"
 const PRINTINGS_PACK_PATH = `${MTG_PRINTINGS_PATH}?v=${PRINTINGS_PACK_REVISION}`
 const META_PRINTINGS_ETAG = `printings_${PRINTINGS_PACK_REVISION}_etag`
 const META_PRINTINGS_CHECKED_AT = `printings_${PRINTINGS_PACK_REVISION}_checked_at`
-// why: bumping this ignores ETags saved before schema 7's stock columns and Mana Pool below-LP rows so upgraded installs re-parse the pack once.
-const PRICES_PACK_REVISION = "stock1"
+// why: bumping this ignores ETags saved before schema 8's per-store condition columns so upgraded installs re-parse the pack once.
+const PRICES_PACK_REVISION = "cond1"
 const META_PRICES_ETAG = `prices_${PRICES_PACK_REVISION}_etag`
 const META_PRICES_CHECKED_AT = `prices_${PRICES_PACK_REVISION}_checked_at`
 const META_SPLIT_CARD_IDS = "split_card_ids"
@@ -296,6 +296,7 @@ async function fetchStaleCatalog(
       const ckNames = pack.ckNames
       const updatedAt = new Date(asOf).toISOString()
       const rows: CatalogPrice[] = []
+      const conditionRows: CatalogStoreCondition[] = []
       let hasManaPool = false
       for (const entry of pack.prices) {
         if (entry.usdCents !== undefined) {
@@ -412,11 +413,51 @@ async function fetchStaleCatalog(
             updatedAt,
           })
         }
+        if (
+          entry.ckNmCents !== undefined ||
+          entry.ckLpCents !== undefined ||
+          entry.ckAnyCents !== undefined
+        ) {
+          conditionRows.push({
+            game,
+            printingId: entry.printingId,
+            store: "cardkingdom",
+            ...(entry.ckNmCents !== undefined ? { nmCents: entry.ckNmCents } : {}),
+            ...(entry.ckNmQty !== undefined ? { nmQty: entry.ckNmQty } : {}),
+            ...(entry.ckLpCents !== undefined ? { lpCents: entry.ckLpCents } : {}),
+            ...(entry.ckLpQty !== undefined ? { lpQty: entry.ckLpQty } : {}),
+            ...(entry.ckAnyCents !== undefined ? { anyCents: entry.ckAnyCents } : {}),
+            ...(entry.ckAnyQty !== undefined ? { anyQty: entry.ckAnyQty } : {}),
+          })
+        }
+        if (entry.mpNmCents !== undefined || entry.mpAnyCents !== undefined) {
+          hasManaPool = true
+          const lpCandidates = [
+            entry.mpNmCents,
+            entry.mpCents,
+            entry.mpFoilCents,
+            entry.mpEtchedCents,
+          ].filter((value): value is number => value !== undefined && value > 0)
+          const lpCents = lpCandidates.length > 0 ? Math.min(...lpCandidates) : undefined
+          conditionRows.push({
+            game,
+            printingId: entry.printingId,
+            store: "manapool",
+            ...(entry.mpNmCents !== undefined ? { nmCents: entry.mpNmCents } : {}),
+            ...(lpCents !== undefined ? { lpCents } : {}),
+            ...(entry.mpAnyCents !== undefined ? { anyCents: entry.mpAnyCents } : {}),
+            ...(entry.mpQty !== undefined
+              ? { nmQty: entry.mpQty, lpQty: entry.mpQty, anyQty: entry.mpQty }
+              : {}),
+          })
+        }
       }
       pack.prices.length = 0
       if (rows.length === 0) throw new Error("Catalog prices pack is empty")
       await catalogDb.replacePricesAsync(game, rows)
       rows.length = 0
+      await catalogDb.replaceStoreConditionsAsync(game, conditionRows)
+      conditionRows.length = 0
       catalogDb.setMeta(metaKey(game, META_CK_OUT_OF_STOCK), JSON.stringify(ckOutOfStock))
       catalogDb.setMeta(metaKey(game, META_CK_NAMES), JSON.stringify(ckNames))
       catalogDb.setMeta(metaKey(game, META_MANA_POOL_PRICED), hasManaPool ? "1" : "0")

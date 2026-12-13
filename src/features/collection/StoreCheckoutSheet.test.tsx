@@ -44,7 +44,7 @@ beforeEach(() => {
   catalogDb.clearAll()
   storage.clearAll()
   // why: mark prices checked now so sheet mount does not fire a live network sync during unit tests.
-  catalogDb.setMeta("mtg:prices_stock1_checked_at", String(Date.now()))
+  catalogDb.setMeta("mtg:prices_cond1_checked_at", String(Date.now()))
   catalogDb.setMeta("mtg:prices_as_of", String(Date.now() - 2 * 3_600_000))
 })
 
@@ -841,4 +841,100 @@ test("Cart tab uses a plain Compare label until Compare is computed", () => {
 
   fireEvent.press(screen.getByTestId("store-checkout-tabs-compare"))
   expect(screen.getByTestId("store-checkout-tabs-compare")).toHaveTextContent("Compare")
+})
+
+test("switching minimum condition updates prices, below-condition warnings, cart handoff note, and To buy condition", () => {
+  catalogDb.setMeta("mtg:mana_pool_priced", "1")
+  catalogDb.replacePrintings(
+    "mtg",
+    [
+      {
+        game: "mtg",
+        printingId: "sol-cmm",
+        cardId: "ora-sol",
+        name: "Sol Ring",
+        nameNormalized: "sol ring",
+        setCode: "cmm",
+        collectorNumber: "410",
+        finishes: ["nonfoil"],
+        tcgplayerId: 101,
+      },
+    ],
+    "v1",
+  )
+  catalogDb.replacePrices("mtg", [
+    {
+      game: "mtg",
+      printingId: "sol-cmm",
+      finish: "nonfoil",
+      source: "cardkingdom",
+      currency: "USD",
+      retailCents: 300,
+      updatedAt: "2026-12-03T00:00:00Z",
+    },
+    {
+      game: "mtg",
+      printingId: "sol-cmm",
+      finish: "nonfoil",
+      source: "manapool",
+      currency: "USD",
+      retailCents: 200,
+      updatedAt: "2026-12-03T00:00:00Z",
+    },
+    {
+      game: "mtg",
+      printingId: "sol-cmm",
+      finish: "nonfoil",
+      source: "tcgplayer",
+      currency: "USD",
+      retailCents: 210,
+      updatedAt: "2026-12-03T00:00:00Z",
+    },
+  ])
+  catalogDb.replaceStoreConditions("mtg", [
+    {
+      game: "mtg",
+      printingId: "sol-cmm",
+      store: "cardkingdom",
+      lpCents: 240,
+      anyCents: 150,
+    },
+    {
+      game: "mtg",
+      printingId: "sol-cmm",
+      store: "manapool",
+      nmCents: 260,
+      lpCents: 200,
+      anyCents: 130,
+    },
+  ])
+  const { items } = computeDeckOwnership("mtg", [
+    { name: "Sol Ring", oracleId: "ora-sol", scryfallId: "sol-cmm", quantity: 1 },
+  ])
+
+  const screen = render(<Checkout items={items} />)
+  expect(screen.getAllByText("$2.40").length).toBeGreaterThan(0)
+  expect(screen.getByTestId("store-checkout-condition-note")).toHaveTextContent(
+    "Set condition in Card Kingdom's cart",
+  )
+
+  fireEvent.press(screen.getByTestId("store-checkout-condition-NM"))
+  expect(screen.getByText("1 LP or lower only")).toBeTruthy()
+  expect(
+    screen.getByText("Condition note: Sol Ring only in LP or lower at Card Kingdom."),
+  ).toBeTruthy()
+  expect(screen.getByText("$2.60")).toBeTruthy()
+
+  fireEvent.press(screen.getByTestId("store-checkout-add-to-buy"))
+  expect(listToBuy("mtg")[0].condition).toBe("NM")
+
+  fireEvent.press(screen.getByTestId("store-checkout-condition-Any"))
+  expect(screen.queryByText("1 LP or lower only")).toBeNull()
+  expect(screen.getAllByText("$1.50").length).toBeGreaterThan(0)
+  expect(screen.getByText("$1.30")).toBeTruthy()
+
+  fireEvent.press(screen.getByTestId("store-checkout-tcgplayer"))
+  expect(screen.getByTestId("store-checkout-condition-note")).toHaveTextContent(
+    "Market estimate isn't filtered by condition · Set condition in TCGplayer's cart",
+  )
 })

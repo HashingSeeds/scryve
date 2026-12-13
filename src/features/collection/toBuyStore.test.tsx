@@ -12,6 +12,7 @@ import {
   changeToBuyQuantity,
   listToBuy,
   removeToBuyEntries,
+  setToBuyCondition,
   setToBuyDone,
   toBuyQuantity,
   useToBuyRevision,
@@ -434,4 +435,30 @@ it("keeps the To buy tab a plain list: no search bar, no catalog results", () =>
   expect(view.queryByTestId("card-search-input")).toBeNull()
   expect(view.queryByTestId("card-search-suggestion-f:modern")).toBeNull()
   expect(view.getByTestId("collection-buy-total")).toBeTruthy()
+})
+
+it("stores, updates, and clears desired condition on To buy entries", () => {
+  addToToBuy("mtg", {
+    name: "Sol Ring",
+    printingId: "cmm-410",
+    condition: "LP",
+    quantity: 1,
+    priceCents: 200,
+  })
+  const [entry] = listToBuy("mtg")
+  expect(entry.condition).toBe("LP")
+
+  setToBuyCondition("mtg", entry.id, "MP", 136)
+  expect(listToBuy("mtg")[0]).toMatchObject({ condition: "MP", priceCents: 136 })
+
+  setToBuyCondition("mtg", entry.id, undefined, 200)
+  expect(listToBuy("mtg")[0].condition).toBeUndefined()
+  expect("condition" in listToBuy("mtg")[0]).toBe(false)
+  expect(listToBuy("mtg")[0].priceCents).toBe(200)
+
+  setToBuyCondition("mtg", entry.id, "HP")
+  setToBuyDone("mtg", entry.id, true)
+  addToToBuy("mtg", { name: "Sol Ring", printingId: "cmm-410", quantity: 1 })
+  expect(listToBuy("mtg")[0].done).toBe(false)
+  expect(listToBuy("mtg")[0].condition).toBeUndefined()
 })

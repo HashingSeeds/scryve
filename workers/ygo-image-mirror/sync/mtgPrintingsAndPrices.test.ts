@@ -91,6 +91,16 @@ describe("MTG printings and prices sync", () => {
               price_retail: "2.49",
               price_buy: "1.10",
               qty_retail: 2,
+              condition_values: {
+                nm_price: "2.49",
+                nm_qty: 0,
+                ex_price: "1.99",
+                ex_qty: 1,
+                vg_price: "1.69",
+                vg_qty: 1,
+                g_price: "1.29",
+                g_qty: 0,
+              },
             },
             {
               scryfall_id: "scry-sol-1",
@@ -114,6 +124,7 @@ describe("MTG printings and prices sync", () => {
               available_quantity: 2,
               price_cents: 120,
               price_cents_lp_plus: 189,
+              price_cents_nm: 215,
               price_cents_lp_plus_foil: null,
             },
             {
@@ -196,6 +207,14 @@ describe("MTG printings and prices sync", () => {
         ckFoilQty: undefined,
         mpQty: 3,
         mpBelowLpCents: undefined,
+        ckNmCents: undefined,
+        ckNmQty: undefined,
+        ckLpCents: 199,
+        ckLpQty: 1,
+        ckAnyCents: 169,
+        ckAnyQty: 2,
+        mpNmCents: 215,
+        mpAnyCents: 120,
       },
       {
         printingId: "scry-fire-ice",
@@ -215,6 +234,14 @@ describe("MTG printings and prices sync", () => {
         ckFoilQty: undefined,
         mpQty: 2,
         mpBelowLpCents: 35,
+        ckNmCents: undefined,
+        ckNmQty: undefined,
+        ckLpCents: undefined,
+        ckLpQty: undefined,
+        ckAnyCents: undefined,
+        ckAnyQty: undefined,
+        mpNmCents: undefined,
+        mpAnyCents: 35,
       },
     ])
   })
@@ -449,10 +476,85 @@ describe("MTG printings and prices sync", () => {
         }),
       )
       const prices = await fetchManaPoolPrices(mockFetch)
-      expect(prices.get("mp-dup")).toMatchObject({ cents: 250, qty: 3 })
+      expect(prices.get("mp-dup")).toMatchObject({ cents: 250, anyCents: 250, qty: 3 })
       expect(prices.get("mp-dup")?.belowLpCents).toBeUndefined()
-      expect(prices.get("mp-below")).toMatchObject({ belowLpCents: 90, qty: 2 })
+      expect(prices.get("mp-below")).toMatchObject({ belowLpCents: 90, anyCents: 90, qty: 2 })
       expect(prices.get("mp-below")?.cents).toBeUndefined()
+    })
+
+    it("tracks NM and Any tiers independently of LP+ across finishes", async () => {
+      const mockFetch: typeof fetch = jest.fn(async () =>
+        Response.json({
+          data: [
+            {
+              scryfall_id: "mp-tiers",
+              price_cents: 110,
+              price_cents_lp_plus: 180,
+              price_cents_nm: 240,
+              price_cents_nm_foil: 220,
+              available_quantity: 5,
+            },
+          ],
+        }),
+      )
+      const prices = await fetchManaPoolPrices(mockFetch)
+      expect(prices.get("mp-tiers")).toMatchObject({
+        cents: 180,
+        nmCents: 220,
+        anyCents: 110,
+      })
+    })
+  })
+
+  describe("fetchCardKingdomPrices condition_values", () => {
+    it("aggregates cumulative NM, LP+, and Any prices and low-stock counts across finishes", async () => {
+      const mockFetch: typeof fetch = jest.fn(async () =>
+        Response.json({
+          data: [
+            {
+              scryfall_id: "ck-cond",
+              is_foil: "false",
+              price_retail: "4.00",
+              qty_retail: 5,
+              condition_values: {
+                nm_price: "4.00",
+                nm_qty: 1,
+                ex_price: "3.20",
+                ex_qty: 2,
+                vg_price: "2.50",
+                vg_qty: 2,
+                g_price: "1.80",
+                g_qty: 0,
+              },
+            },
+            {
+              scryfall_id: "ck-cond",
+              is_foil: "true",
+              price_retail: "5.00",
+              qty_retail: 1,
+              condition_values: {
+                nm_price: "5.00",
+                nm_qty: 0,
+                ex_price: "3.00",
+                ex_qty: 1,
+                vg_price: "2.60",
+                vg_qty: 0,
+                g_price: "2.00",
+                g_qty: 0,
+              },
+            },
+          ],
+        }),
+      )
+      const prices = await fetchCardKingdomPrices(mockFetch)
+      expect(prices.get("ck-cond")).toMatchObject({
+        nmCents: 400,
+        nmQty: 1,
+        lpCents: 300,
+        anyCents: 250,
+      })
+      expect(prices.get("ck-cond")?.lpQty).toBeUndefined()
+      expect(prices.get("ck-cond")?.anyQty).toBeUndefined()
     })
   })
 })
