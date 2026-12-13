@@ -1,3 +1,4 @@
+import { applyDevNetworkQuery } from "@/devtools/devNetwork"
 import { normalizeInvitePayload } from "@/features/connected/inviteLinks"
 import { sharedDeckToken } from "@/features/decks/shareLinks"
 import { isPreviewBuild } from "@/features/lan/lanAvailability"
@@ -11,7 +12,7 @@ function isSafeInternalPath(path: string): boolean {
 }
 
 const DEV_LINK =
-  /^(?:(?:scryve|count)(?:-dev|-preview)?:\/\/\/?|\/)dev\/(seed\/[a-z]+|auth)(\?[^#\s\u0000-\u001F\u007F]*)?$/
+  /^(?:(?:scryve|count)(?:-dev|-preview)?:\/\/\/?|\/)dev\/(seed\/[a-z]+|auth|net)(\?[^#\s\u0000-\u001F\u007F]*)?$/
 
 /** why: preview builds open `scryve-preview://preview/pr-123` and the pr-preview QR code, which qr.expo.dev can only encode as a development-client link. */
 const PR_PREVIEW_LINK =
@@ -21,9 +22,21 @@ const PR_PREVIEW_LINK =
 const LAN_TEST_LINK =
   /^(?:(?:scryve|count)-(?:dev|preview):\/\/\/?|\/)(lan(?:\?(?:[A-Za-z0-9=&]|%[0-9A-Fa-f]{2})+)?|events\/nearby)$/
 
-function devPath(path: string): string | null {
+function devPath(path: string): { kind: string; query: string; route: string } | null {
   const match = DEV_LINK.exec(path)
-  return match ? `/dev/${match[1]}${match[2] ?? ""}` : null
+  if (!match) return null
+  const kind = match[1]
+  const query = match[2] ?? ""
+  return { kind, query, route: `/dev/${kind}${query}` }
+}
+
+function resolveDevNetRedirect(query: string, initial: boolean): string | null {
+  applyDevNetworkQuery(query)
+  const search = new URLSearchParams(query.startsWith("?") ? query.slice(1) : query)
+  const to = search.get("to")
+  if (to && isSafeInternalPath(to)) return to
+  // why: returning null on a warm link applies network shaping in place without dismissing active modals or popups.
+  return initial ? "/" : null
 }
 
 export function redirectSystemPath({ path, initial }: { path: string; initial: boolean }) {
@@ -41,7 +54,10 @@ export function redirectSystemPath({ path, initial }: { path: string; initial: b
   const preview = PR_PREVIEW_LINK.exec(path)?.[1]
   if (preview) return `/preview/${preview}`
   const dev = __DEV__ ? devPath(path) : null
-  if (dev) return dev
+  if (dev) {
+    if (dev.kind === "net") return resolveDevNetRedirect(dev.query, initial)
+    return dev.route
+  }
   const lan = __DEV__ || isPreviewBuild() ? LAN_TEST_LINK.exec(path) : null
   if (lan) return `/${lan[1]}`
   // Warm intents may preserve only a deliberately small absolute in-app route grammar.

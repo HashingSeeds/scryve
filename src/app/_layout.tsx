@@ -18,6 +18,7 @@ import { GestureHandlerRootView } from "react-native-gesture-handler"
 import { KeyboardProvider } from "react-native-keyboard-controller"
 import { initialWindowMetrics, SafeAreaProvider } from "react-native-safe-area-context"
 
+import { installDevNetworkFetch } from "@/devtools/devNetwork"
 import { FrameProbe, frameProbeEnabled } from "@/devtools/FrameProbe"
 import { logLaunchTimes } from "@/devtools/launchTimes"
 import { installPerfObservers, recordWebColdStart } from "@/devtools/perfMetrics"
@@ -48,6 +49,7 @@ setSplashScreenOptions({ duration: 0 })
 
 if (__DEV__) {
   LogBox.ignoreLogs(["[CONVEX A(cards:search)]", "scryfall_rate_limited"])
+  installDevNetworkFetch()
   // Load Reactotron configuration in development. We don't want to
   // include this in our production bundle, so we are using `if (__DEV__)`
   // to only execute this in development.

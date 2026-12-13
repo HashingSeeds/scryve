@@ -4,6 +4,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react-native"
 import { ConvexReactClient } from "convex/react"
 
 import { Text } from "@/components/Text"
+import { resetDevNetwork, setDevNetworkOffline } from "@/devtools/devNetwork"
 import {
   addCollectionCard,
   currentCollectionScope,
@@ -12,7 +13,7 @@ import {
   setCollectionScope,
 } from "@/features/collection/collectionStore"
 import { reconnectAfterOutage } from "@/features/connected/convexReconnect"
-import { NearbyOnlyWebSocket, setNearbyOnly } from "@/features/lan/nearbyOnly"
+import { setNearbyOnly } from "@/features/lan/nearbyOnly"
 import { localCardDb } from "@/storage/localDb"
 import { LEGACY_COLLECTION_SCOPE } from "@/storage/localDbTypes"
 import { ThemeProvider } from "@/theme/context"
@@ -112,8 +113,10 @@ describe("native auth experience", () => {
     expect(screen.getByTestId("auth-modal").props.visible).toBe(true)
   })
 
-  it("keeps one Convex client across nearby only, reconnecting it at once when switched off", () => {
+  it("keeps one Convex client across nearby only and dev offline, reconnecting it at once when switched off", () => {
     jest.mocked(ConvexReactClient).mockClear()
+    jest.mocked(reconnectAfterOutage).mockClear()
+    resetDevNetwork()
     render(
       <ThemeProvider initialContext="light">
         <CloudProviders>
@@ -124,7 +127,7 @@ describe("native auth experience", () => {
     expect(ConvexReactClient).toHaveBeenCalledTimes(1)
     expect(ConvexReactClient).toHaveBeenCalledWith("https://example.convex.cloud", {
       initialAuthTokenReuse: true,
-      webSocketConstructor: NearbyOnlyWebSocket,
+      webSocketConstructor: expect.any(Function),
     })
     expect(reconnectAfterOutage).not.toHaveBeenCalled()
 
@@ -134,6 +137,12 @@ describe("native auth experience", () => {
 
     expect(ConvexReactClient).toHaveBeenCalledTimes(1)
     expect(reconnectAfterOutage).toHaveBeenCalledTimes(1)
+
+    act(() => setDevNetworkOffline(true))
+    expect(reconnectAfterOutage).toHaveBeenCalledTimes(1)
+    act(() => setDevNetworkOffline(false))
+    expect(ConvexReactClient).toHaveBeenCalledTimes(1)
+    expect(reconnectAfterOutage).toHaveBeenCalledTimes(2)
   })
 
   it("passes the native Clerk resource cache alongside the token cache", () => {
