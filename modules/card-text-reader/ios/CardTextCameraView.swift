@@ -43,11 +43,18 @@ private struct FoilMatcher {
   let ignoredTokens: Set<String>
 
   static func make(languages: [String]) -> FoilMatcher {
-    let cleaned = Array(Set(
-      languages
-        .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() }
-        .filter { $0.count >= 2 && $0.count <= 4 && $0.allSatisfy { $0.isASCII && ($0.isUppercase || $0.isNumber) } }
-    )).sorted { a, b in a.count != b.count ? a.count > b.count : a < b }
+    var unique: Set<String> = []
+    for raw in languages {
+      let code = raw.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+      let validLength = code.count >= 2 && code.count <= 4
+      let validChars = code.allSatisfy { ch in ch.isASCII && (ch.isUppercase || ch.isNumber) }
+      if validLength && validChars {
+        unique.insert(code)
+      }
+    }
+    let cleaned = unique.sorted { a, b in
+      a.count != b.count ? a.count > b.count : a < b
+    }
     let codes = cleaned.isEmpty ? defaultFoilLanguages : cleaned
     let alternation = codes.joined(separator: "|")
     let pattern = "\\b([A-Z0-9]{3,5})(\\s*[^A-Z0-9\\s]?\\s*)(\(alternation))(?:\\b|(?=[A-Z]))"

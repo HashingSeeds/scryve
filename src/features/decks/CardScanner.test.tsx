@@ -1867,3 +1867,36 @@ test("keeps peeking card cooldown warm and ignores brief 2-frame hand passes", a
     jest.useRealTimers()
   }
 })
+
+test("accepts an outlined second copy after another card and shows the paused same-card pill", async () => {
+  jest.useFakeTimers()
+  try {
+    const { view, addCards } = renderScanner({ singleton: false })
+    const outlined = (text: string) =>
+      act(() =>
+        mockOnText?.({
+          nativeEvent: {
+            width: 960,
+            height: 1280,
+            lines: [{ text, x: 0, y: 0, width: 100, height: 20, angle: 0, confidence: 1 }],
+            cardCorners: [
+              { x: 100, y: 100 },
+              { x: 800, y: 100 },
+              { x: 800, y: 1100 },
+              { x: 100, y: 1100 },
+            ],
+          },
+        }),
+      )
+    outlined("Warp Core")
+    expect(view.getByTestId("card-scan-same-pill")).toBeTruthy()
+    outlined("Isolinear Processor")
+    outlined("Warp Core")
+    expect(addCards.mock.calls.flat(2)).toEqual([])
+    outlined("Warp Core")
+    await finish(view)
+    expect(addCards.mock.calls.flat(2)).toEqual(["Warp Core", "Isolinear Processor", "Warp Core"])
+  } finally {
+    jest.useRealTimers()
+  }
+})

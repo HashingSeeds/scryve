@@ -382,10 +382,12 @@ export function CardScanner({
     from?: ReturnType<typeof outlinedCardInView>
   }>()
   const outlinedCard = useRef<ReturnType<typeof outlinedCardInView>>(undefined)
+  const pausedOnSame = status === "same"
   const flash = useSharedValue(0)
   const tint = theme.colors.tint
+  const baseFrameBorder = pausedOnSame ? "rgba(255,255,255,0.42)" : "#FFFFFF"
   const flashingFrame = useAnimatedStyle(() => ({
-    borderColor: interpolateColor(flash.value, [0, 1], ["#FFFFFF", tint]),
+    borderColor: interpolateColor(flash.value, [0, 1], [baseFrameBorder, tint]),
   }))
 
   useEffect(() => {
@@ -835,7 +837,14 @@ export function CardScanner({
       return
     }
     const lastSeenAt = recentSeenAtByName.current.get(match.name)
-    if (lastSeenAt !== undefined && Date.now() - lastSeenAt < REACCEPT_COOLDOWN_MS) {
+    const withinCooldown =
+      lastSeenAt !== undefined && Date.now() - lastSeenAt < REACCEPT_COOLDOWN_MS
+    // why: a green outline isolates the front card from peeking cards behind the stack, so once another card was scanned, a steady outlined copy can pass the 2-frame vote without waiting out the peeking cooldown.
+    const outlinedNewCard =
+      Boolean(photo.cardCorners) &&
+      nameInFrame.current !== undefined &&
+      nameInFrame.current !== match.name
+    if (withinCooldown && !outlinedNewCard) {
       recentSeenAtByName.current.set(match.name, Date.now())
       maybeUpgradeLastAccepted(match.name, bottomHint, frameHasFoilStar, lockedSet)
       candidateName.current = undefined
@@ -854,8 +863,12 @@ export function CardScanner({
       }
       return
     }
-    // why: one face of a split card is often a common word ("Start"), so only a whole name skips the vote.
-    const fastExact = match.similarity === 1 && !match.matchedOneFace && Boolean(photo.cardCorners)
+    // why: one face of a split card is often a common word ("Start"), and a repeat within cooldown still needs 2 steady frames so a 1-frame flicker can't double-scan.
+    const fastExact =
+      match.similarity === 1 &&
+      !match.matchedOneFace &&
+      Boolean(photo.cardCorners) &&
+      !withinCooldown
     if (!fastExact) {
       recentVotes.current = [...recentVotes.current.slice(-2), match.name]
       const votes = recentVotes.current.filter((entry) => entry === match.name).length
@@ -1441,14 +1454,29 @@ export function CardScanner({
                     )}
                     {last ? <LastCardBar items={barItems(last)} /> : null}
                   </View>
-                  <Text
-                    size="sm"
-                    numberOfLines={2}
-                    style={[$hint, { minHeight: 2 * $sizeStyles.sm.lineHeight * fontScale }]}
-                    accessibilityRole={status === "same" ? "button" : undefined}
-                    onPress={status === "same" ? addAnother : undefined}
-                    text={statusText(status)}
-                  />
+                  <View
+                    style={[$hintSlot, { minHeight: 2 * $sizeStyles.sm.lineHeight * fontScale }]}
+                  >
+                    {pausedOnSame ? (
+                      <TouchableOpacity
+                        testID="card-scan-same-pill"
+                        accessibilityRole="button"
+                        style={[$samePill, { borderColor: theme.colors.tint }]}
+                        onPress={addAnother}
+                      >
+                        <Icon icon="check" size={14} color={theme.colors.tint} />
+                        <Text
+                          size="sm"
+                          weight="medium"
+                          numberOfLines={1}
+                          style={{ color: theme.colors.tint }}
+                          text={statusText(status)}
+                        />
+                      </TouchableOpacity>
+                    ) : (
+                      <Text size="sm" numberOfLines={2} style={$hint} text={statusText(status)} />
+                    )}
+                  </View>
                   <View
                     testID="card-scan-frame-slot"
                     style={[$frameSlot, { height: (screenWidth * FRAME_WIDTH * 88) / 63 }]}
@@ -1459,6 +1487,7 @@ export function CardScanner({
                       <Animated.View
                         style={[
                           $frame,
+                          pausedOnSame && $framePaused,
                           { width: frame.width, height: frame.height },
                           flashingFrame,
                         ]}
@@ -1698,9 +1727,25 @@ const $readoutRow: ViewStyle = {
 const $readoutLine: ViewStyle = { flexDirection: "row", alignItems: "baseline", gap: 8 }
 const $readoutImage: ImageStyle = READOUT_IMAGE
 const $readoutText: ViewStyle = { flex: 1 }
-const $hint: TextStyle = { color: "#FFFFFF", textAlign: "center", paddingHorizontal: 24 }
+const $hintSlot: ViewStyle = {
+  alignItems: "center",
+  justifyContent: "center",
+  paddingHorizontal: 16,
+}
+const $hint: TextStyle = { color: "#FFFFFF", textAlign: "center", paddingHorizontal: 8 }
+const $samePill: ViewStyle = {
+  flexDirection: "row",
+  alignItems: "center",
+  gap: 6,
+  paddingHorizontal: 12,
+  paddingVertical: 6,
+  borderRadius: radius.full,
+  borderWidth: 1,
+  backgroundColor: CAMERA_BACKING,
+}
 const $frameSlot: ViewStyle = { flexShrink: 1, alignItems: "center", justifyContent: "center" }
 const $frame: ViewStyle = { borderWidth: 2, borderColor: "#FFFFFF", borderRadius: radius.xl }
+const $framePaused: ViewStyle = { backgroundColor: "rgba(0,0,0,0.22)" }
 const $permission: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   flex: 1,
   paddingVertical: spacing.lg,
