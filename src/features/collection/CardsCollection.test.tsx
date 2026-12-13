@@ -1,6 +1,7 @@
 import * as Clipboard from "expo-clipboard"
 import { act, fireEvent, render, within } from "@testing-library/react-native"
 
+import { OFFLINE_AFTER_MS } from "@/features/connected/boardSyncSignal"
 import { parseMagicCards, type MagicCards } from "@/features/decks/localMagicSearch"
 import { catalogDb } from "@/storage/catalogDb"
 import { localCardDb } from "@/storage/localDb"
@@ -23,10 +24,11 @@ import { TradeCalculatorModal } from "./TradeCalculatorModal"
 
 const mockAction = jest.fn()
 const mockConvex = { action: mockAction, query: jest.fn().mockResolvedValue([]) }
+const mockConnection = { isWebSocketConnected: true }
 jest.mock("convex/react", () => ({
   useConvex: () => mockConvex,
   useAction: () => mockAction,
-  useConvexConnectionState: () => ({ isWebSocketConnected: true }),
+  useConvexConnectionState: () => mockConnection,
 }))
 jest.mock("@legendapp/list/react-native", () =>
   require("../../../test/support/legendListAsFlatList"),
@@ -116,6 +118,7 @@ function choose(view: ReturnType<typeof renderCards>, action: string) {
 
 beforeEach(() => {
   setCollectionScope(LOCAL_COLLECTION_SCOPE)
+  mockConnection.isWebSocketConnected = true
   mockMagicCards = undefined
   clear()
   mockAction.mockReset()
@@ -882,4 +885,78 @@ it("lets players pick a desired condition on To buy rows, includes it in copied 
       quantity: 1,
     }),
   )
+})
+
+it("keeps places quiet when offline and waits for a lasting drop before noting offline search", async () => {
+  jest.useFakeTimers()
+  try {
+    const binder = createBinder({ kind: "binder", name: "Scan for testing", game: "mtg" })
+    addCollectionCard({ ...solRing, binderId: binder.id })
+    mockMagicCards = parseMagicCards(
+      JSON.stringify({
+        version: "1",
+        cards: [
+          { name: "Sol Ring", scryfallId: "cmm-410", oracleId: "ora-sol", typeLine: "Artifact" },
+        ],
+      }),
+    )
+    mockConnection.isWebSocketConnected = false
+
+    const view = renderCards().goToPlaces()
+    fireEvent.press(view.getByTestId(`collection-place-${binder.id}`))
+    act(() => jest.advanceTimersByTime(OFFLINE_AFTER_MS * 2))
+
+    expect(view.getByTestId("collection-summary")).toBeTruthy()
+    expect(view.queryByText("You’re offline. Searching the card list on this device.")).toBeNull()
+    expect(view.queryByText("You’re offline. Searching cards already in your decks.")).toBeNull()
+
+    fireEvent.changeText(view.getByTestId("card-search-input"), "Sol")
+    await act(async () => {})
+    expect(view.getByText("You’re offline. Searching the card list on this device.")).toBeTruthy()
+
+    fireEvent.changeText(view.getByTestId("card-search-input"), "")
+    await act(async () => {})
+    expect(view.queryByText("You’re offline. Searching the card list on this device.")).toBeNull()
+  } finally {
+    jest.useRealTimers()
+  }
+})
+
+it("does not flash the offline notice during a brief reconnect while searching a collection", async () => {
+  jest.useFakeTimers()
+  try {
+    addCollectionCard(solRing)
+    mockMagicCards = parseMagicCards(
+      JSON.stringify({
+        version: "1",
+        cards: [
+          { name: "Sol Ring", scryfallId: "cmm-410", oracleId: "ora-sol", typeLine: "Artifact" },
+        ],
+      }),
+    )
+    mockConnection.isWebSocketConnected = false
+
+    const view = renderCards()
+    fireEvent.changeText(view.getByTestId("card-search-input"), "Sol")
+    await act(async () => {})
+    act(() => jest.advanceTimersByTime(OFFLINE_AFTER_MS - 1))
+    expect(view.queryByText("You’re offline. Searching the card list on this device.")).toBeNull()
+
+    mockConnection.isWebSocketConnected = true
+    view.rerender(
+      <ThemeProvider initialContext="dark">
+        <CardsCollection
+          active
+          game="mtg"
+          format="commander"
+          back={{ label: "Play", onPress: jest.fn() }}
+          onGameChange={jest.fn()}
+        />
+      </ThemeProvider>,
+    )
+    act(() => jest.advanceTimersByTime(OFFLINE_AFTER_MS))
+    expect(view.queryByText("You’re offline. Searching the card list on this device.")).toBeNull()
+  } finally {
+    jest.useRealTimers()
+  }
 })

@@ -1,14 +1,15 @@
 import { useEffect, useState, useSyncExternalStore } from "react"
 import { AppState } from "react-native"
 
-import { OFFLINE_AFTER_MS } from "@/features/connected/boardSyncSignal"
+import { OFFLINE_AFTER_MS } from "./boardSyncSignal"
 
 function subscribeToAppState(onChange: () => void) {
   const subscription = AppState.addEventListener("change", onChange)
   return () => subscription.remove()
 }
 
-const appActive = () => AppState.currentState === "active"
+const appActive = () =>
+  AppState.currentState !== "background" && AppState.currentState !== "inactive"
 
 export function useLastingOffline(online: boolean) {
   const active = useSyncExternalStore(subscribeToAppState, appActive, () => true)

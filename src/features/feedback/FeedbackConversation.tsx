@@ -6,6 +6,7 @@ import { useMutation, useQuery } from "convex/react"
 
 import { useAuthAccess } from "@/features/auth/AuthContext"
 import { useConvexOnline } from "@/features/connected/useConvexOnline"
+import { useLastingOffline } from "@/features/connected/useLastingOffline"
 import {
   appVersion,
   captureBugReport,
@@ -16,7 +17,6 @@ import {
 import { feedbackErrorMessage } from "@/features/feedback/errors"
 import { useFeedbackKey } from "@/features/feedback/feedbackKey"
 import { leaveFeedback } from "@/features/feedback/navigation"
-import { useLastingOffline } from "@/features/feedback/useLastingOffline"
 import { offerFeedbackReplies } from "@/features/notifications/prefs"
 import { translate } from "@/i18n/translate"
 import { FeedbackConversationScreen, type SuggestKind } from "@/screens/FeedbackConversationScreen"

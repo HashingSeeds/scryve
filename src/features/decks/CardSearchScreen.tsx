@@ -17,7 +17,7 @@ import {
 } from "react-native"
 import type { ImageStyle, TextStyle, ViewStyle } from "react-native"
 import { LegendList } from "@legendapp/list/react-native"
-import { useConvex, useConvexConnectionState } from "convex/react"
+import { useConvex } from "convex/react"
 import type { FunctionReturnType } from "convex/server"
 import { KeyboardAwareScrollView } from "react-native-keyboard-controller"
 import { useMMKVBoolean } from "react-native-mmkv"
@@ -58,6 +58,8 @@ import {
   changeScannedCopy,
   removeScannedCopy,
 } from "@/features/collection/scannedCopies"
+import { useConvexOnline } from "@/features/connected/useConvexOnline"
+import { useLastingOffline } from "@/features/connected/useLastingOffline"
 import { LocalGameRepository } from "@/features/game/localPersistence"
 import {
   cardFilterLabel,
@@ -363,7 +365,8 @@ export function CardSearch({
 }: CardSearchProps) {
   const convex = useConvex()
   const [deviceId] = useState(() => new LocalGameRepository().getDeviceId())
-  const connection = useConvexConnectionState()
+  const online = useConvexOnline()
+  const lastingOffline = useLastingOffline(online)
   const { themed, theme } = useAppTheme()
   const sections = localizedDeckSections(game, format)
   const [section, setSection] = useState(
@@ -429,7 +432,7 @@ export function CardSearch({
   const [searchError, setSearchError] = useState<{ message: string; retryAfterMs?: number }>()
   const [searchAttempt, setSearchAttempt] = useState(0)
 
-  const offline = connection?.isWebSocketConnected === false
+  const offline = !online
   const [cachedRules, setCachedRules] = useState(() => loadCardDetails())
   const [startingFilters] = useState<{ colors: string[]; colorMatch: ColorMatch }>(() => {
     const identities = (commanderCards ?? [])
@@ -1618,6 +1621,9 @@ export function CardSearch({
           commander: choosingCommander,
           commanderFormat: format,
         })))
+  const showOfflineNotice =
+    !collection?.hideSearch &&
+    ((offlineSyntax && searchRequested) || (lastingOffline && (!collection || searchRequested)))
   const scans = CAN_READ_CARDS && prereleaseBuild() && filtersCards && !choosingCommander && !lookup
 
   const tapsRows = choosingCommander || lookup
@@ -1952,18 +1958,6 @@ export function CardSearch({
                   tx={offline ? "decks:cardSearch.searchCached" : "decks:cardSearch.searchScryfall"}
                 />
               ) : null}
-              {offline && !collection?.hideSearch ? (
-                <Text
-                  size="xxs"
-                  tx={
-                    offlineSyntax
-                      ? "decks:cardSearch.offlineSyntax"
-                      : lookup && magicCards
-                        ? "decks:cardSearch.offlineCardFile"
-                        : "decks:cardSearch.offline"
-                  }
-                />
-              ) : null}
               {cachedCandidates?.map((entry, index) => {
                 const meta = deckMeta?.get(entry.card)
                 const baseLabel = rowLabel(entry.card)
@@ -2137,6 +2131,19 @@ export function CardSearch({
             <ResultSlot edge="below">
               {!busy && catalogResults?.length === 0 && !ownedItems?.length ? (
                 <Text tx="decks:cardSearch.noResults" />
+              ) : null}
+              {showOfflineNotice ? (
+                <Text
+                  size="xxs"
+                  tone={offlineSyntax ? undefined : "dim"}
+                  tx={
+                    offlineSyntax
+                      ? "decks:cardSearch.offlineSyntax"
+                      : lookup && magicCards
+                        ? "decks:cardSearch.offlineCardFile"
+                        : "decks:cardSearch.offline"
+                  }
+                />
               ) : null}
               {catalogResults?.length && imageCredit ? (
                 <Text size="xxs" style={{ color: theme.colors.textDim }} text={imageCredit} />

@@ -1,8 +1,7 @@
 import { AppState, type AppStateStatus } from "react-native"
 import { act, renderHook } from "@testing-library/react-native"
 
-import { OFFLINE_AFTER_MS } from "@/features/connected/boardSyncSignal"
-
+import { OFFLINE_AFTER_MS } from "./boardSyncSignal"
 import { useLastingOffline } from "./useLastingOffline"
 
 let appStateListener: ((state: AppStateStatus) => void) | undefined
