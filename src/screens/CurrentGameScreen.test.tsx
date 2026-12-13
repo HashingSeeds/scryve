@@ -281,12 +281,44 @@ describe("CurrentGameScreen", () => {
     const view = renderGame(initial, repository)
     layoutSeats(view)
     expect(view.getByTestId("dice-seat-1").props.accessibilityLabel).toBe("Mark Ada as going first")
-    expect(view.getByTestId("dice-seat-2")).toHaveTextContent("Going first?")
+    expect(view.getByTestId("dice-seat-2")).toHaveTextContent(/Grace.*Going first\?/)
 
     fireEvent.press(view.getByTestId("dice-seat-2"))
     expect(view.queryByTestId("dice-seat-1")).toBeNull()
     expect(view.getByTestId("dice-chip-2-first")).toHaveTextContent("1st")
     expect(repository.loadActiveGame()?.firstPlayerId).toBe(initial.players[1].id)
+  })
+
+  it("lets a player skip deciding first player on an offer or rematch choice, and keeps it dismissed", () => {
+    const repository = firstPlayerBy("roll")
+    const initial = game()
+    repository.saveActiveGame(initial)
+    const view = renderGame(initial, repository)
+    layoutSeats(view)
+    expect(view.getByTestId("first-player-skip-1")).toBeTruthy()
+
+    fireEvent.press(view.getByTestId("first-player-skip-1"))
+    expect(view.queryByTestId("dice-seat-1")).toBeNull()
+    expect(view.queryByTestId("dice-seat-2")).toBeNull()
+    expect(repository.loadActiveGame()?.firstPlayerId).toBeUndefined()
+    expect(repository.loadActiveGame()?.firstPlayerOffered).toBe(true)
+    view.unmount()
+
+    const reopened = renderGame(repository.loadActiveGame()!, repository)
+    layoutSeats(reopened)
+    expect(reopened.queryByTestId("dice-seat-1")).toBeNull()
+    reopened.unmount()
+
+    const rematchGame = { ...game(), firstChooserSeat: 1 }
+    repository.saveActiveGame(rematchGame)
+    const rematch = renderGame(rematchGame, repository)
+    layoutSeats(rematch)
+    expect(rematch.getByTestId("dice-seat-2")).toHaveTextContent(/^Lost the last game/)
+    fireEvent.press(rematch.getByTestId("first-player-skip-2"))
+    expect(rematch.queryByTestId("dice-seat-1")).toBeNull()
+    expect(rematch.queryByTestId("dice-seat-2")).toBeNull()
+    expect(repository.loadActiveGame()?.firstPlayerId).toBeUndefined()
+    expect(repository.loadActiveGame()?.firstPlayerOffered).toBe(true)
   })
 
   it("starts turns on the picked seat when Turns is on", () => {

@@ -421,6 +421,9 @@ export async function applyActiveGameSetup(
           : {}),
       ...(clearedFirst || chooserGone || archenemyChangedFirst ? { firstChooser: undefined } : {}),
       ...(rollsInvalid ? { firstRolls: undefined } : {}),
+      ...(setupPatch.firstPlayerMode !== undefined || archenemyChangedFirst
+        ? { firstPlayerSkipped: undefined }
+        : {}),
       updatedAt: now,
     })
   }
@@ -718,7 +721,7 @@ export const rollFirstPlayer = mutationHandler({
     await limitGameRate(ctx, "gameWrite", user._id)
     if (game.status !== "active" || game.firstPlayerMode !== "roll")
       throw gameWriteError("game_not_active", "This game doesn't roll for first player")
-    if (game.firstPlayerId || game.firstChooser) return
+    if (game.firstPlayerId || game.firstChooser || game.firstPlayerSkipped) return
     const seats = (await playersForGame(ctx, game._id)).map((player) => player._id)
     const rules = systemDefinition(game.system ?? game.game)?.firstPlayer
     if (rules?.twoPlayerCoinFlip && seats.length === 2) {
@@ -759,7 +762,7 @@ export const chooseFirstPlayer = mutationHandler({
     const { user } = await requireMembership(ctx, game._id)
     await limitGameRate(ctx, "gameWrite", user._id)
     if (game.status !== "active") throw gameWriteError("game_not_active", "The game isn't active")
-    if (game.firstPlayerId) return
+    if (game.firstPlayerId || game.firstPlayerSkipped) return
     const players = await playersForGame(ctx, game._id)
     if (!players.some((seat) => seat._id === args.playerId))
       throw new Error("That player isn't in this game")
@@ -775,6 +778,36 @@ export const chooseFirstPlayer = mutationHandler({
     await ctx.db.patch(game._id, {
       firstPlayerId: args.playerId,
       firstChooser: undefined,
+      updatedAt: Date.now(),
+    })
+  },
+})
+
+/** why: every device may tap Skip or Roll at once; persisting Skip on the game stops late rolls or picks from stranding a seat waiting on a chooser. */
+export const skipFirstPlayer = mutationHandler({
+  args: { publicId: v.string() },
+  handler: async (ctx, args) => {
+    const game = await gameByPublicId(ctx, args.publicId)
+    const { user } = await requireMembership(ctx, game._id)
+    await limitGameRate(ctx, "gameWrite", user._id)
+    if (game.status !== "active") throw gameWriteError("game_not_active", "The game isn't active")
+    if (game.firstPlayerId || game.firstPlayerSkipped) return
+    if (game.firstChooser) {
+      const players = await playersForGame(ctx, game._id)
+      const chooser = players.find((seat) => seat._id === game.firstChooser!.playerId)
+      if (chooser) {
+        const decides =
+          chooser.userId === undefined ? game.hostUserId === user._id : chooser.userId === user._id
+        if (!decides)
+          throw gameWriteError("seat_owner_required", "That player chooses who goes first")
+      }
+    } else if (!game.firstPlayerMode) {
+      return
+    }
+    await ctx.db.patch(game._id, {
+      firstPlayerSkipped: true,
+      firstChooser: undefined,
+      firstRolls: undefined,
       updatedAt: Date.now(),
     })
   },

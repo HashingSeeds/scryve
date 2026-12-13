@@ -40,6 +40,10 @@ export default {
       first: "Jouer en premier",
       second: "Jouer en second",
     },
+    goOrderShort: {
+      first: "Premier",
+      second: "Second",
+    },
     tie: "Égalité",
     flippingForFirst: "Pile ou face pour savoir qui commence",
     out: "Hors jeu",
@@ -98,6 +102,8 @@ export default {
     rollPrompt: "Tirer au sort",
     flipPrompt: "Pile ou face",
     pickPrompt: "Qui commence ?",
+    skip: "Passer",
+    skipLabel: "Passer sans choisir qui commence",
   },
   mulligan: {
     keepQuestion_one: "Garder {{count}} ?",

@@ -40,6 +40,10 @@ export default {
       first: "先攻",
       second: "後攻",
     },
+    goOrderShort: {
+      first: "先攻",
+      second: "後攻",
+    },
     tie: "同点",
     flippingForFirst: "コイントスで先攻を決めています",
     out: "脱落",
@@ -96,6 +100,8 @@ export default {
     rollPrompt: "ダイスで先攻決め",
     flipPrompt: "コイントスで先攻決め",
     pickPrompt: "先攻は？",
+    skip: "スキップ",
+    skipLabel: "先攻の決定をスキップ",
   },
   mulligan: {
     keepQuestion_other: "{{count}}枚でキープしますか？",

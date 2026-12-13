@@ -40,6 +40,10 @@ export default {
       first: "العب أولًا",
       second: "العب ثانيًا",
     },
+    goOrderShort: {
+      first: "أولًا",
+      second: "ثانيًا",
+    },
     tie: "تعادل",
     flippingForFirst: "رمي العملة لتحديد البادئ",
     out: "الإقصاء",
@@ -101,6 +105,8 @@ export default {
     rollPrompt: "ارمِ لتحديد البادئ",
     flipPrompt: "اقلب العملة لتحديد البادئ",
     pickPrompt: "من يبدأ؟",
+    skip: "تخطي",
+    skipLabel: "تخطي تحديد البادئ",
   },
   mulligan: {
     keepQuestion_zero: "الاحتفاظ بـ{{count}} بطاقة؟",

@@ -43,6 +43,7 @@ export function usePregame({
   offerMode,
   rollFirst,
   pickFirst,
+  skipFirst,
   hand,
   mulligansOpen,
   onRules,
@@ -53,6 +54,7 @@ export function usePregame({
   offerMode?: FirstPlayerMode
   rollFirst: (tool: Die | "coin") => void
   pickFirst: (player: GamePlayer) => void
+  skipFirst?: () => void
   hand?: MulliganHand
   mulligansOpen: boolean
   onRules?: OpenRules
@@ -84,6 +86,7 @@ export function usePregame({
       ? (player: GamePlayer) =>
           offer.kind === "rollOffer" ? rollFirst(offer.tool) : pickFirst(player)
       : undefined,
+    skipFirst,
     mulligan: (action: MulliganAction) => {
       if (!hand || handSize === undefined || skipped) return
       if (action === "keep") return hand.keep(taken)
@@ -129,6 +132,7 @@ function mulliganStep(
 export interface PregameActions {
   rollFirst: () => void
   chooseFirst: (playerId: string) => void
+  skipFirst?: () => void
   keepHand: (seat: number, mulligans: number) => void
 }
 
@@ -166,6 +170,7 @@ export function useConnectedPregame({
     offerMode: pregameOpen && !firstPlayerId && !chooser ? firstPlayer?.mode : undefined,
     rollFirst: () => actions?.rollFirst(),
     pickFirst: (player) => actions?.chooseFirst(player.id),
+    skipFirst: actions?.skipFirst,
     hand:
       mulliganSeat && freeMulligans
         ? {

@@ -98,6 +98,7 @@ export interface LanSessionState {
   logs?: boolean
   hostTableItems?: readonly string[]
   turnedConditions?: boolean
+  skipFirst?: boolean
   log?: { publicId: string; events: ConnectedLogEvent[]; more: boolean }
   error?: string
 }
@@ -416,6 +417,7 @@ export class LanSession {
             log: true,
             tableItems: lanTableItems(game.setup),
             turnedConditions: true,
+            skipFirst: true,
           })
           return this.publish(admitted.game)
         }
@@ -648,6 +650,7 @@ export class LanSession {
         logs: message.log === true,
         hostTableItems: message.tableItems,
         turnedConditions: message.turnedConditions === true,
+        skipFirst: message.skipFirst === true,
       })
     }
     if (message.type === "log") {

@@ -7,7 +7,9 @@ const NO_GESTURES: never[] = []
 export function BoardPressable(
   props: ComponentProps<typeof Pressable> & {
     /** why: only the web board reads it (see BoardPressable.web.tsx); typed here so shared seats can pass it. */
-    onKeyDown?: (event: { key: string; repeat?: boolean }) => void
+    "onKeyDown"?: (event: { key: string; repeat?: boolean }) => void
+    "tabIndex"?: 0 | -1
+    "aria-hidden"?: boolean
   },
 ) {
   return (

@@ -33,6 +33,10 @@ const board = {
     goesFirstHeadline: "Goes first",
     goesOrder: { first: "{{name}} goes first", second: "{{name}} goes second" },
     goOrder: { first: "Go first", second: "Go second" },
+    // Ultra-compact fallback for the first/second choice buttons on very small seats: one short word ("First" / "Second") that appears verbatim inside goesOrder so voice control matches it. Never use a digit.
+    // fr: Use "Premier" and "Second".
+    // hi: Use "पहले" and "बाद में" so each appears verbatim in goesOrder.
+    goOrderShort: { first: "First", second: "Second" },
     // Tiny label under a tied roll; the tied seats reroll on their own.
     tie: "Tie",
     flippingForFirst: "Flipping for who goes first",
@@ -111,6 +115,10 @@ const board = {
     // Short, on each player's card before the game: tap the card of the player who goes first.
     // ko: Short, on every player's card: '선공?'.
     pickPrompt: "Going first?",
+    // Short button under the first-player prompt: skip deciding who goes first and start playing.
+    skip: "Skip",
+    // Screen reader label for the Skip button under the first-player prompt.
+    skipLabel: "Skip deciding who goes first",
   },
   // Magic only. Before the game, on the card of the player whose deck is tracked: they redraw their opening hand (a "mulligan") until they keep one.
   mulligan: {

@@ -762,6 +762,7 @@ export const LifeCard = memo(function LifeCard({
         <DiceSeatOverlay
           seatNumber={seatNumber}
           playerName={displayName}
+          shape={shape}
           color={color}
           foreground={foreground}
           contentRotation={contentRotation}

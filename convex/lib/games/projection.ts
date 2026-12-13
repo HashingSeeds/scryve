@@ -289,7 +289,11 @@ export const lobbyProjection = queryHandler({
       ...(game.layout ? { layout: game.layout } : {}),
       ...(game.lifeEditing === "anyone" ? { lifeEditing: game.lifeEditing } : {}),
       ...(game.freeMulligans ? { freeMulligans: game.freeMulligans } : {}),
-      ...(game.firstPlayerMode || game.firstPlayerId || game.firstChooser
+      ...(game.firstPlayerSkipped && game.firstPlayerMode
+        ? { firstPlayerMode: game.firstPlayerMode }
+        : {}),
+      ...(!game.firstPlayerSkipped &&
+      (game.firstPlayerMode || game.firstPlayerId || game.firstChooser)
         ? {
             firstPlayer: {
               ...(game.firstPlayerMode ? { mode: game.firstPlayerMode } : {}),
