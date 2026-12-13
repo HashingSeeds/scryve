@@ -124,12 +124,17 @@ export function isCounterOut(
   others: readonly number[],
 ): boolean {
   const { goal } = counter
-  if (goal.kind === "survive") return value <= 0
+  if (goal.kind === "survive") return value <= (goal.lethalAt ?? 0)
   const finish = counterStanding(counter, goal.to)
   return others.some((other) => counterStanding(counter, other) >= finish)
 }
 
 export function flooredLifeDelta(system: unknown, life: number, delta: number): number {
-  if (!systemDefinition(system)?.counter.flooredAtZero) return delta
-  return Math.max(delta, Math.min(0, -life))
+  const counter = systemDefinition(system)?.counter
+  if (counter?.flooredAtZero) return Math.max(delta, Math.min(0, -life))
+  if (counter?.goal.kind === "survive" && counter.goal.lethalAt === -1 && delta < 0) {
+    // why: Bandai rule 7-1-4-1-1 (Double Attack) stops at 0 Life when starting above 0; defeat only occurs when hit starting at 0 Life.
+    return life > 0 ? Math.max(delta, -life) : Math.max(delta, -1 - life)
+  }
+  return delta
 }

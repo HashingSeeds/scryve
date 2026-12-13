@@ -10,6 +10,7 @@ const systems = {
     lorcana: "Lorcana",
     fab: "FaB",
     riftbound: "Riftbound",
+    onepiece: "One Piece",
   },
   // An official Planechase or Archenemy deck's name. Use the name printed on the product in your language; keep the English name if the product was only sold in English.
   modeDeck: {
@@ -119,6 +120,9 @@ const systems = {
     riftbound: {
       constructed: "Constructed",
     },
+    onepiece: {
+      standard: "Standard",
+    },
   },
   counterHeading: {
     none: "Life",
@@ -128,6 +132,7 @@ const systems = {
     lorcana: "Lore",
     fab: "Life",
     riftbound: "Points",
+    onepiece: "Life",
   },
   // Lowercase noun that follows a number in other strings, as in "add 5 life".
   counterLabel: {
@@ -138,6 +143,7 @@ const systems = {
     lorcana: "lore",
     fab: "life",
     riftbound: "points",
+    onepiece: "Life",
   },
   startingValueRange: {
     none: "Starting life must be a whole number from {{min}} to {{max}}.",
@@ -147,6 +153,7 @@ const systems = {
     lorcana: "Starting lore must be a whole number from {{min}} to {{max}}.",
     fab: "Starting life must be a whole number from {{min}} to {{max}}.",
     riftbound: "Starting points must be a whole number from {{min}} to {{max}}.",
+    onepiece: "Starting Life must be a whole number from {{min}} to {{max}}.",
   },
   tableItem: {
     poison: "Poison",
@@ -162,6 +169,8 @@ const systems = {
     initiative: "Initiative",
     // Flesh and Blood: a hero is marked until an opponent's source hits them.
     marked: "Marked",
+    // One Piece Card Game: DON!! resource cards in the cost area. Keep official "DON!!" spelling.
+    don: "DON!!",
   },
   // Shorter name shown where the full name does not fit, such as narrow counter menus.
   tableItemShort: {
@@ -175,6 +184,8 @@ const systems = {
     side: "Side Deck",
     hero: "Hero",
     arena: "Arena",
+    // One Piece Card Game: the deck's Leader card, which sets starting Life and colors.
+    leader: "Leader",
     // Riftbound: the deck's Legend card, which sets its two domains.
     // ar: Riftbound deck section. Write "الأسطورة", the same word the deck warnings use.
     // ko: Riot's Korean term: '전설'.
@@ -195,6 +206,7 @@ const systems = {
       fab: "Deck",
       // ko: Riot's Korean term: '주 덱'.
       riftbound: "Main deck",
+      onepiece: "Deck",
     },
   },
   // Headings in Magic card search filters.
@@ -251,6 +263,10 @@ const systems = {
       // {{copies}} is the most copies of one card.
       constructed: "{{cards}} cards, {{copies}} copies",
     },
+    onepiece: {
+      // One Piece Card Game: 1 Leader plus 50 cards in the deck, up to 4 copies of each card.
+      standard: "Leader + {{cards}} cards, {{copies}} copies",
+    },
   },
   counterValue: {
     none_one: "{{count}} life",
@@ -267,6 +283,8 @@ const systems = {
     fab_other: "{{count}} life",
     riftbound_one: "{{count}} point",
     riftbound_other: "{{count}} points",
+    onepiece_one: "{{count}} Life",
+    onepiece_other: "{{count}} Life",
   },
   counterChange: {
     none_one: "{{count}} life change",
@@ -285,6 +303,8 @@ const systems = {
     // ko: Counts changes, not points: '점수 변경 {{count}}회', like the other games.
     // ja: A count of changes, like the other games: ポイント変動{{count}}回.
     riftbound_other: "{{count}} point changes",
+    onepiece_one: "{{count}} Life change",
+    onepiece_other: "{{count}} Life changes",
   },
 }
 

@@ -100,6 +100,20 @@ export const gameContentNotices = {
       ],
     }),
     ...shownFor("riftbound", { heading: "Riftbound", blocks: requiredNotices("riftbound") }),
+    ...shownFor("onepiece", {
+      heading: "One Piece Card Game",
+      blocks: [
+        ...requiredNotices("onepiece"),
+        {
+          type: "paragraph",
+          text: "Scryve uses these materials for card identification, deck management, play tracking, and reference. Card data is provided through punk-records, and card images load from Bandai. Scryve is not affiliated with or endorsed by punk-records.",
+        },
+        {
+          type: "paragraph",
+          text: "In the iOS and Android apps, the One Piece Card Game Comprehensive Rules PDF is downloaded directly from Bandai to your device when you start a game or open Rules, and extracted locally for offline search. On the web, Rules links to the official page instead. Scryve does not host or distribute the PDF. The official rules are at https://en.onepiece-cardgame.com/rules/.",
+        },
+      ],
+    }),
     {
       heading: "Open source",
       blocks: [

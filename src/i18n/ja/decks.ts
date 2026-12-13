@@ -970,6 +970,8 @@ export default {
     listHelperFab: "Fabraryのカードリストか、「3x Snatch (red)」のような行を貼り付けてください。",
     listHelperRiftbound:
       "Legend、Main Deck、Battlefields、Runesなどの見出しの下に、「3 Pouty Poro」のような行を使ってください。",
+    listHelperOnePiece:
+      "「1xST01-001」「4xOP01-016」のようなコードや、「4 Usopp」のような行を貼り付けてください。",
     returnToDeck: "デッキに戻る",
     loadingDeck: "デッキを読み込み中…",
     reloadSource: "取得元を再読み込み",

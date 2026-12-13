@@ -30,6 +30,7 @@ export type DeckListRules = {
   readonly bareCardId?: (line: string) => string | undefined
   readonly reference?: (reference: string) => DeckListReference | undefined
   readonly lookupKey?: (entry: DeckListEntry) => string
+  readonly rejectAmbiguousName?: true
   readonly prefetch?: (
     ctx: ActionCtx,
     entries: readonly DeckListEntry[],

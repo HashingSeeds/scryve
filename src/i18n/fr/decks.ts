@@ -1059,6 +1059,8 @@ export default {
     listHelperFab: "Collez une liste de cartes Fabrary ou des lignes comme « 3x Snatch (red) ».",
     listHelperRiftbound:
       "Utilisez des lignes comme « 3 Pouty Poro » sous des titres comme Legend, Main Deck, Battlefields et Runes.",
+    listHelperOnePiece:
+      "Collez des codes comme « 1xST01-001 » et « 4xOP01-016 » ou des lignes comme « 4 Usopp ».",
     returnToDeck: "Retourner au deck",
     loadingDeck: "Chargement du deck…",
     reloadSource: "Recharger la source",

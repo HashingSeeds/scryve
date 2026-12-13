@@ -248,6 +248,7 @@ export default {
         lorcana: "ロアの変更を読み込み中",
         fab: "ライフの変更を読み込み中",
         riftbound: "ポイントの変更を読み込み中",
+        onepiece: "ライフ変動を読み込んでいます",
       },
       heading: {
         none: "ライフの変更 · {{changes}}",
@@ -257,6 +258,7 @@ export default {
         lorcana: "ロアの変動 · {{changes}}",
         fab: "ライフの変動 · {{changes}}",
         riftbound: "ポイントの変動 · {{changes}}",
+        onepiece: "ライフ変動 · {{changes}}",
       },
       noChanges: {
         none: "ライフの変動は記録されていません。",
@@ -266,6 +268,7 @@ export default {
         lorcana: "ロアの変動は記録されていません。",
         fab: "ライフの変動は記録されていません。",
         riftbound: "ポイントの変動は記録されていません。",
+        onepiece: "ライフ変動は記録されていません。",
       },
       loadFailed: {
         none: "ライフのログを読み込めませんでした。",
@@ -275,6 +278,7 @@ export default {
         lorcana: "ロアのログを読み込めませんでした。",
         fab: "ライフのログを読み込めませんでした。",
         riftbound: "ポイントのログを読み込めませんでした。",
+        onepiece: "ライフ変動を読み込めませんでした。",
       },
       detailsUnavailable: {
         none: "ライフの変動の詳細は利用できません。",
@@ -284,6 +288,7 @@ export default {
         lorcana: "ロアの変動の詳細は利用できません。",
         fab: "ライフの変動の詳細は利用できません。",
         riftbound: "ポイントの変動の詳細は利用できません。",
+        onepiece: "ライフ変動の詳細は利用できません。",
       },
       noDetails: {
         none: "ライフの変動の詳細が見つかりませんでした。",
@@ -293,6 +298,7 @@ export default {
         lorcana: "ロアの変動の詳細が見つかりませんでした。",
         fab: "ライフの変動の詳細が見つかりませんでした。",
         riftbound: "ポイントの変動の詳細が見つかりませんでした。",
+        onepiece: "ライフ変動の詳細は見つかりませんでした。",
       },
     },
   },

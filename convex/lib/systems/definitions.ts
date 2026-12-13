@@ -7,9 +7,10 @@ export type DeckSection = {
   readonly startingValueFacet?: string
 }
 
-/** why: survive games knock a seat out at 0 or below; race games end when any seat reaches `to`, counting toward it from the default value. */
+/** why: survive games knock a seat out at `lethalAt` (default 0) or below; race games end when any seat reaches `to`, counting toward it from the default value. */
 export type CounterGoal =
-  { readonly kind: "survive" } | { readonly kind: "race"; readonly to: number }
+  | { readonly kind: "survive"; readonly lethalAt?: number }
+  | { readonly kind: "race"; readonly to: number }
 
 export type CounterDefinition = {
   readonly label: string
@@ -313,7 +314,20 @@ const RIFTBOUND_SECTIONS = [
   { id: "sideboard", label: "Sideboard" },
 ] as const
 
-export const SYSTEM_IDS = ["mtg", "ygo", "pokemon", "lorcana", "fab", "riftbound"] as const
+const ONEPIECE_SECTIONS = [
+  { id: "leader", label: "Leader", identity: true, startingValueFacet: "life" },
+  { id: "main", label: "Deck" },
+] as const
+
+export const SYSTEM_IDS = [
+  "mtg",
+  "ygo",
+  "pokemon",
+  "lorcana",
+  "fab",
+  "riftbound",
+  "onepiece",
+] as const
 export type SystemId = (typeof SYSTEM_IDS)[number]
 
 export const SYSTEMS = {
@@ -801,6 +815,76 @@ export const SYSTEMS = {
         requiredNotices: [
           'Scryve was created under Riot Games\' "Legal Jibber Jabber" policy using assets owned by Riot Games. Riot Games does not endorse or sponsor this project.',
           "Riftbound card data and images are provided through the Riot Games API. Riftbound, card names, card text, card artwork, characters, and related marks are property of Riot Games.",
+        ],
+      },
+    },
+  },
+  onepiece: {
+    label: "One Piece Card Game",
+    shortLabel: "One Piece",
+    release: "beta",
+    defaultFormat: { deck: "standard", play: "standard" },
+    counter: {
+      label: "Life",
+      heading: "Life",
+      singular: "Life",
+      plural: "Life",
+      defaultValue: 5,
+      presets: [4, 5],
+      tapStep: 1,
+      quickAdjustments: [2, 1],
+      scrubStep: 1,
+      scrubSteps: 10,
+      goal: { kind: "survive", lethalAt: -1 },
+      maxStartingValue: 99,
+    },
+    formats: [
+      {
+        id: "standard",
+        label: "Standard",
+        blurb: "Leader + 50 cards, 4 copies",
+        ...withDeckRules(ONEPIECE_SECTIONS, [
+          { kind: "size", sections: ["leader"], min: 1, max: 1 },
+          { kind: "size", sections: ["main"], min: 50, max: 50 },
+          { kind: "copies", sections: ["main"], max: 4 },
+        ]),
+      },
+    ],
+    table: {
+      counters: [{ id: "don", label: "DON!!", step: 1, max: 10 }],
+      designations: [],
+    },
+    variants: [],
+    firstPlayer: { die: "d6", winnerChooses: true, twoPlayerCoinFlip: false },
+    roundClock: { minutes: 35, endOfRoundTurns: 3 },
+    deckAnalysis: false,
+    resultTracking: true,
+    integration: {
+      identityNamespace: "onepiece-card",
+      capabilities: {
+        integration: available("scryve"),
+        cardCatalog: available("punk-records", "Synced from the punk-records dataset."),
+        deckImport: available("punk-records"),
+        exampleDecks: {
+          technical: "unavailable",
+          release: "disabled",
+          provider: "limitless",
+          note: "Tournament deck feeds are not wired yet.",
+        },
+        images: available("bandai", "Functional card context only."),
+        playTracking: available("scryve"),
+        aggregateMetagameStats: available("scryve"),
+        rules: available(
+          "bandai",
+          "Comprehensive Rules PDF downloaded and extracted on the device.",
+        ),
+      },
+      rights: {
+        review: "reviewed",
+        basis: "fair_use",
+        imageUse: "functional_card_context",
+        requiredNotices: [
+          "One Piece Card Game, card names, card artwork, characters, and related marks remain property of Eiichiro Oda/Shueisha, Toei Animation, and Bandai. Scryve is not affiliated with or endorsed by Bandai, Shueisha, or Toei Animation.",
         ],
       },
     },

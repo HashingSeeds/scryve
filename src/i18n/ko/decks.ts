@@ -956,6 +956,8 @@ export default {
     listHelperFab: 'Fabrary 카드 리스트 또는 "3x Snatch (red)" 같은 줄을 붙여넣으세요.',
     listHelperRiftbound:
       'Legend, Main Deck, Battlefields, Runes 같은 제목 아래에 "3 Pouty Poro" 같은 줄을 사용하세요.',
+    listHelperOnePiece:
+      '"1xST01-001", "4xOP01-016" 같은 코드 또는 "4 Usopp" 같은 줄을 붙여넣으세요.',
     returnToDeck: "덱으로 돌아가기",
     loadingDeck: "덱 불러오는 중…",
     reloadSource: "출처 다시 불러오기",

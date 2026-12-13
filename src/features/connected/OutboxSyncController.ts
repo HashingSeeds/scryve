@@ -41,7 +41,7 @@ import {
 } from "./reconciliation"
 import { SyncLatency } from "./syncLatency"
 import type { ActiveSetupPatch } from "../../../convex/lib/games/setup"
-import { flooredLifeDelta } from "../../../convex/lib/systems"
+import { flooredLifeDelta, systemDefinition } from "../../../convex/lib/systems"
 import type { TableAction } from "../../../convex/lib/table"
 
 const DEFAULT_PROJECTION_BARRIER_TIMEOUT_MS = 5_000
@@ -304,7 +304,10 @@ export class OutboxSyncController {
         ? flooredLifeDelta(projection.system, life, requested)
         : requested
     if (!isLifeDelta(delta)) return
-    if (this.addToLastQueuedLifeChange(playerId, delta)) return
+    const counter = systemDefinition(projection?.system)?.counter
+    // why: Bandai rule 7-1-4-1-1 clamps a single hit at 0 Life, so coalescing two offline -1 hits at 1 Life into -2 would cancel the defeat on reconnect.
+    const keepsHitsSeparate = counter?.goal.kind === "survive" && counter.goal.lethalAt === -1
+    if (!keepsHitsSeparate && this.addToLastQueuedLifeChange(playerId, delta)) return
     const now = this.now()
     const action: PendingLifeAction = {
       schemaVersion: 1,
@@ -326,7 +329,9 @@ export class OutboxSyncController {
       this.publish()
       return
     }
-    this.lastQueuedLifeChange = { playerId, operationId: action.event.operationId }
+    this.lastQueuedLifeChange = keepsHitsSeparate
+      ? undefined
+      : { playerId, operationId: action.event.operationId }
     this.changeError = undefined
     this.publish()
   }

@@ -1137,6 +1137,7 @@ export default {
     listHelperFab: 'الصق قائمة بطاقات من Fabrary أو أسطرًا مثل "3x Snatch (red)".',
     listHelperRiftbound:
       'استخدم أسطرًا مثل "3 Pouty Poro" تحت عناوين مثل Legend وMain Deck وBattlefields وRunes.',
+    listHelperOnePiece: 'ألصق رموزًا مثل "1xST01-001" و"4xOP01-016" أو أسطرًا مثل "4 Usopp".',
     returnToDeck: "العودة إلى المجموعة",
     loadingDeck: "جارٍ تحميل المجموعة…",
     reloadSource: "إعادة تحميل المصدر",

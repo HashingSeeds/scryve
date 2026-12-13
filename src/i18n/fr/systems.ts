@@ -10,6 +10,7 @@ export default {
     lorcana: "Lorcana",
     fab: "FaB",
     riftbound: "Riftbound",
+    onepiece: "One Piece",
   },
   modeDeck: {
     "pc09-elemental-thunder": "Elemental Thunder",
@@ -109,6 +110,9 @@ export default {
     riftbound: {
       constructed: "Construit",
     },
+    onepiece: {
+      standard: "Standard",
+    },
   },
   counterHeading: {
     none: "Points de vie",
@@ -118,6 +122,7 @@ export default {
     lorcana: "Lore",
     fab: "Points de vie",
     riftbound: "Points",
+    onepiece: "Vie",
   },
   counterLabel: {
     none: "points de vie",
@@ -127,6 +132,7 @@ export default {
     lorcana: "éclats de Lore",
     fab: "points de vie",
     riftbound: "points",
+    onepiece: "Vie",
   },
   startingValueRange: {
     none: "Les points de vie de départ doivent être un nombre entier compris entre {{min}} et {{max}}.",
@@ -138,6 +144,7 @@ export default {
     fab: "Les points de vie de départ doivent être un nombre entier compris entre {{min}} et {{max}}.",
     riftbound:
       "Les points de départ doivent être un nombre entier compris entre {{min}} et {{max}}.",
+    onepiece: "La Vie de départ doit être un nombre entier de {{min}} à {{max}}.",
   },
   tableItem: {
     poison: "Poison",
@@ -148,6 +155,7 @@ export default {
     monarch: "Monarque",
     initiative: "Initiative",
     marked: "Marqué",
+    don: "DON!!",
   },
   tableItemShort: {
     commanderTax: "Taxe",
@@ -159,6 +167,7 @@ export default {
     side: "Side Deck",
     hero: "Héros",
     arena: "Arène",
+    leader: "Leader",
     legend: "Légende",
     champion: "Champion choisi",
     battlefields: "Champs de bataille",
@@ -170,6 +179,7 @@ export default {
       lorcana: "Deck",
       fab: "Deck",
       riftbound: "Deck principal",
+      onepiece: "Deck",
     },
   },
   cardFilter: {
@@ -208,6 +218,9 @@ export default {
     riftbound: {
       constructed: "{{cards}} cartes, {{copies}} exemplaires",
     },
+    onepiece: {
+      standard: "Leader + {{cards}} cartes, {{copies}} exemplaires",
+    },
   },
   counterValue: {
     none_one: "{{count}} point de vie",
@@ -231,6 +244,9 @@ export default {
     riftbound_one: "{{count}} point",
     riftbound_many: "{{count}} de points",
     riftbound_other: "{{count}} points",
+    onepiece_one: "{{count}} Vie",
+    onepiece_many: "{{count}} de Vie",
+    onepiece_other: "{{count}} Vie",
   },
   counterChange: {
     none_one: "{{count}} changement de points de vie",
@@ -254,5 +270,8 @@ export default {
     riftbound_one: "{{count}} changement de points",
     riftbound_many: "{{count}} de changements de points",
     riftbound_other: "{{count}} changements de points",
+    onepiece_one: "{{count}} changement de Vie",
+    onepiece_many: "{{count}} de changements de Vie",
+    onepiece_other: "{{count}} changements de Vie",
   },
 } satisfies LocaleNamespace

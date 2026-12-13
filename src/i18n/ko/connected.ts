@@ -333,6 +333,7 @@ export default {
         lorcana: "로어 {{delta}} 변경을 동기화하지 못했습니다",
         fab: "생명점 {{delta}} 변경을 동기화하지 못했습니다",
         riftbound: "점수 {{delta}} 변경을 동기화하지 못했습니다",
+        onepiece: "라이프 {{delta}} 변경을 동기화하지 못했습니다",
       },
       commanderDamage: "커맨더 피해 {{delta}}점 지정을 동기화하지 못했습니다",
       table: "테이블 변경을 동기화하지 못했습니다",

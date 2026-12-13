@@ -167,6 +167,7 @@ export default {
       lorcana: "लोर बराबर",
       fab: "लाइफ़ बराबर",
       riftbound: "पॉइंट बराबर",
+      onepiece: "लाइफ़ बराबर है",
     },
     leads: {
       none: "लाइफ़ में {{name}} आगे हैं",
@@ -176,6 +177,7 @@ export default {
       lorcana: "लोर में {{name}} आगे हैं",
       fab: "लाइफ़ में {{name}} आगे हैं",
       riftbound: "पॉइंट में {{name}} आगे हैं",
+      onepiece: "{{name}} लाइफ़ में आगे हैं",
     },
   },
   clock: {
@@ -451,6 +453,7 @@ export default {
       lorcana: "लोर",
       fab: "लाइफ़",
       riftbound: "पॉइंट",
+      onepiece: "लाइफ़",
     },
     openCalculator: "{{identity}} के लिए कैलकुलेटर खोलें",
   },
@@ -468,6 +471,8 @@ export default {
       fab: "{{identity}} की लाइफ़ {{delta}} बदलने के लिए टैप करें। और विकल्पों के लिए देर तक दबाएँ।",
       riftbound:
         "{{identity}} के पॉइंट {{delta}} बदलने के लिए टैप करें। और विकल्पों के लिए देर तक दबाएँ।",
+      onepiece:
+        "{{identity}} की लाइफ़ {{delta}} बदलने के लिए टैप करें। और कंट्रोल के लिए देर तक दबाएँ।",
     },
     moreControls: {
       none: "{{identity}}, लाइफ़ के और विकल्प",
@@ -477,6 +482,7 @@ export default {
       lorcana: "{{identity}}, लोर के और विकल्प",
       fab: "{{identity}}, लाइफ़ के और विकल्प",
       riftbound: "{{identity}}, पॉइंट के और विकल्प",
+      onepiece: "{{identity}}, लाइफ़ के और कंट्रोल",
     },
   },
   grid: {
@@ -495,6 +501,8 @@ export default {
       fab_other: "{{count}} खिलाड़ियों की लाइफ़ ग्रिड",
       riftbound_one: "{{count}} खिलाड़ी की पॉइंट ग्रिड",
       riftbound_other: "{{count}} खिलाड़ियों की पॉइंट ग्रिड",
+      onepiece_one: "{{count}} खिलाड़ी की लाइफ़ ग्रिड",
+      onepiece_other: "{{count}} खिलाड़ियों की लाइफ़ ग्रिड",
     },
   },
   pokemonSheet: {
@@ -713,6 +721,7 @@ export default {
       lorcana: "{{name}} की लोर में बदलाव",
       fab: "{{name}} की लाइफ़ में बदलाव",
       riftbound: "{{name}} के पॉइंट में बदलाव",
+      onepiece: "{{name}} की लाइफ़ में बदलाव",
     },
     add: {
       none_one: "{{count}} लाइफ़ जोड़ें",
@@ -729,6 +738,8 @@ export default {
       fab_other: "{{count}} लाइफ़ जोड़ें",
       riftbound_one: "{{count}} पॉइंट जोड़ें",
       riftbound_other: "{{count}} पॉइंट जोड़ें",
+      onepiece_one: "{{count}} लाइफ़ जोड़ें",
+      onepiece_other: "{{count}} लाइफ़ जोड़ें",
     },
     subtract: {
       none_one: "{{count}} लाइफ़ घटाएँ",
@@ -745,6 +756,8 @@ export default {
       fab_other: "{{count}} लाइफ़ घटाएँ",
       riftbound_one: "{{count}} पॉइंट घटाएँ",
       riftbound_other: "{{count}} पॉइंट घटाएँ",
+      onepiece_one: "{{count}} लाइफ़ घटाएँ",
+      onepiece_other: "{{count}} लाइफ़ घटाएँ",
     },
   },
 } satisfies LocaleNamespace

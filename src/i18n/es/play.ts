@@ -266,6 +266,7 @@ export default {
         lorcana: "Cargando cambios de leyenda",
         fab: "Cargando cambios de vidas",
         riftbound: "Cargando cambios de puntos",
+        onepiece: "Cargando cambios de vidas",
       },
       heading: {
         none: "Cambios de vidas · {{changes}}",
@@ -275,6 +276,7 @@ export default {
         lorcana: "Cambios de leyenda · {{changes}}",
         fab: "Cambios de vidas · {{changes}}",
         riftbound: "Cambios de puntos · {{changes}}",
+        onepiece: "Cambios de vidas · {{changes}}",
       },
       noChanges: {
         none: "No se registraron cambios de vidas.",
@@ -284,6 +286,7 @@ export default {
         lorcana: "No se registraron cambios de leyenda.",
         fab: "No se registraron cambios de vidas.",
         riftbound: "No se registraron cambios de puntos.",
+        onepiece: "No se registraron cambios de vidas.",
       },
       loadFailed: {
         none: "No se pudieron cargar los cambios de vidas.",
@@ -293,6 +296,7 @@ export default {
         lorcana: "No se pudieron cargar los cambios de leyenda.",
         fab: "No se pudieron cargar los cambios de vidas.",
         riftbound: "No se pudieron cargar los cambios de puntos.",
+        onepiece: "No se pudieron cargar los cambios de vidas.",
       },
       detailsUnavailable: {
         none: "Los detalles de los cambios de vidas no están disponibles.",
@@ -302,6 +306,7 @@ export default {
         lorcana: "Los detalles de los cambios de leyenda no están disponibles.",
         fab: "Los detalles de los cambios de vidas no están disponibles.",
         riftbound: "Los detalles de los cambios de puntos no están disponibles.",
+        onepiece: "Los detalles de los cambios de vidas no están disponibles.",
       },
       noDetails: {
         none: "No se encontraron detalles de los cambios de vidas.",
@@ -311,6 +316,7 @@ export default {
         lorcana: "No se encontraron detalles de los cambios de leyenda.",
         fab: "No se encontraron detalles de los cambios de vidas.",
         riftbound: "No se encontraron detalles de los cambios de puntos.",
+        onepiece: "No se encontraron detalles de cambios de vidas.",
       },
     },
   },

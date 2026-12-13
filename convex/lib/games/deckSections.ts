@@ -24,6 +24,7 @@ const SECTION_BY_GAME: Partial<Record<string, (card: SectionCard) => string>> = 
       ? "extra"
       : "main",
   riftbound: (card) => RIFTBOUND_SECTION_BY_TYPE[card.category ?? ""] ?? "main",
+  onepiece: (card) => (card.category === "Leader" ? "leader" : "main"),
 }
 
 export function cardTypeSection(game: string, card: SectionCard) {

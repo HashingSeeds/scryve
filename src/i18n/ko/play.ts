@@ -246,6 +246,7 @@ export default {
         lorcana: "로어 변경 내역을 불러오는 중",
         fab: "생명점 변경 내역을 불러오는 중",
         riftbound: "점수 변경 내역을 불러오는 중",
+        onepiece: "라이프 변경 내역 불러오는 중",
       },
       heading: {
         none: "생명점 변경 내역 · {{changes}}",
@@ -255,6 +256,7 @@ export default {
         lorcana: "로어 변경 내역 · {{changes}}",
         fab: "생명점 변경 내역 · {{changes}}",
         riftbound: "점수 변경 내역 · {{changes}}",
+        onepiece: "라이프 변경 내역 · {{changes}}",
       },
       noChanges: {
         none: "기록된 생명점 변경 내역이 없습니다.",
@@ -264,6 +266,7 @@ export default {
         lorcana: "기록된 로어 변경 내역이 없습니다.",
         fab: "기록된 생명점 변경 내역이 없습니다.",
         riftbound: "기록된 점수 변경 내역이 없습니다.",
+        onepiece: "기록된 라이프 변경 내역이 없습니다.",
       },
       loadFailed: {
         none: "생명점 변경 내역을 불러오지 못했습니다.",
@@ -273,6 +276,7 @@ export default {
         lorcana: "로어 변경 내역을 불러오지 못했습니다.",
         fab: "생명점 변경 내역을 불러오지 못했습니다.",
         riftbound: "점수 변경 내역을 불러오지 못했습니다.",
+        onepiece: "라이프 변경 내역을 불러오지 못했습니다.",
       },
       detailsUnavailable: {
         none: "생명점 변경 상세 정보를 확인할 수 없습니다.",
@@ -282,6 +286,7 @@ export default {
         lorcana: "로어 변경 상세 정보를 확인할 수 없습니다.",
         fab: "생명점 변경 상세 정보를 확인할 수 없습니다.",
         riftbound: "점수 변경 상세 정보를 확인할 수 없습니다.",
+        onepiece: "라이프 변경 상세 정보를 이용할 수 없습니다.",
       },
       noDetails: {
         none: "생명점 변경 상세 정보를 찾을 수 없습니다.",
@@ -291,6 +296,7 @@ export default {
         lorcana: "로어 변경 상세 정보를 찾을 수 없습니다.",
         fab: "생명점 변경 상세 정보를 찾을 수 없습니다.",
         riftbound: "점수 변경 상세 정보를 찾을 수 없습니다.",
+        onepiece: "라이프 변경 상세 정보를 찾을 수 없습니다.",
       },
     },
   },

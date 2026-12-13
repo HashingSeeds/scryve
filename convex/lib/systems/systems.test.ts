@@ -1,5 +1,6 @@
 import {
   counterStanding,
+  flooredLifeDelta,
   formatDefinition,
   hasCommandZone,
   identitySection,
@@ -41,6 +42,7 @@ describe("system definitions", () => {
       "mtg:paupercommander:commander",
       ...SYSTEMS.fab.formats.map(({ id }) => `fab:${id}:hero`),
       "riftbound:constructed:legend",
+      "onepiece:standard:leader",
     ])
     expect(
       SYSTEM_IDS.flatMap((system) =>
@@ -56,6 +58,7 @@ describe("system definitions", () => {
     ]
     expect(identityStartingValue("fab", "cc", hero("38"))).toBe(38)
     expect(identityStartingValue("fab", "blitz", hero("20"))).toBe(20)
+    expect(identityStartingValue("onepiece", "standard", [{ key: "life", value: "4" }])).toBe(4)
     expect(identityStartingValue("fab", "cc", hero("*"))).toBeUndefined()
     expect(identityStartingValue("fab", "cc", hero("0"))).toBeUndefined()
     expect(identityStartingValue("fab", "cc", [])).toBeUndefined()
@@ -80,6 +83,13 @@ describe("system definitions", () => {
     const life = SYSTEMS.mtg.counter
     expect(isCounterOut(life, 0, [20])).toBe(true)
     expect(isCounterOut(life, 1, [-3])).toBe(false)
+
+    const onePieceLife = SYSTEMS.onepiece.counter
+    expect(isCounterOut(onePieceLife, 0, [5])).toBe(false)
+    expect(isCounterOut(onePieceLife, -1, [5])).toBe(true)
+    expect(flooredLifeDelta("onepiece", 1, -2)).toBe(-1)
+    expect(flooredLifeDelta("onepiece", 0, -2)).toBe(-1)
+    expect(flooredLifeDelta("onepiece", -1, -1)).toBe(0)
 
     const prizes = SYSTEMS.pokemon.counter
     expect(isCounterOut(prizes, 4, [0])).toBe(true)

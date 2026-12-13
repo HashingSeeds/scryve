@@ -366,6 +366,7 @@ export default {
         lorcana: "No se pudo sincronizar un cambio de leyenda ({{delta}})",
         fab: "No se pudo sincronizar un cambio de vidas ({{delta}})",
         riftbound: "No se pudo sincronizar un cambio de puntos ({{delta}})",
+        onepiece: "No se pudo sincronizar un cambio de vidas ({{delta}})",
       },
       commanderDamage: "No se pudo sincronizar una asignación de daño de comandante ({{delta}})",
       table: "No se pudo sincronizar un cambio en la mesa",

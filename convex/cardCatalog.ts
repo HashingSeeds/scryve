@@ -50,6 +50,7 @@ export const normalizedCardValidator = v.object({
     v.literal("lorcana"),
     v.literal("fab"),
     v.literal("riftbound"),
+    v.literal("onepiece"),
   ),
   identityNamespace: v.string(),
   cardId: v.string(),
@@ -315,6 +316,19 @@ export const cachedByName = internalQuery({
       )
       .first()
     return card ? await projectedCard(ctx, card) : null
+  },
+})
+
+export const cachedAllByName = internalQuery({
+  args: { game: v.string(), name: v.string() },
+  handler: async (ctx, args) => {
+    const cards = await ctx.db
+      .query("gameCards")
+      .withIndex("by_game_and_name_normalized", (query) =>
+        query.eq("game", args.game).eq("nameNormalized", normalizeCardName(args.name)),
+      )
+      .take(20)
+    return await Promise.all(cards.map(async (card) => await projectedCard(ctx, card)))
   },
 })
 

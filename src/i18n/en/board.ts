@@ -200,6 +200,7 @@ const board = {
       fab: "Tied on life",
       // hi: Copy the life wording: “पॉइंट बराबर”.
       riftbound: "Tied on points",
+      onepiece: "Tied on Life",
     },
     leads: {
       none: "{{name}} leads on life",
@@ -209,6 +210,7 @@ const board = {
       lorcana: "{{name}} leads on lore",
       fab: "{{name}} leads on life",
       riftbound: "{{name}} leads on points",
+      onepiece: "{{name}} leads on Life",
     },
   },
   clock: {
@@ -577,6 +579,7 @@ const board = {
       lorcana: "lore",
       fab: "life",
       riftbound: "points",
+      onepiece: "Life",
     },
     openCalculator: "Open calculator for {{identity}}",
   },
@@ -594,6 +597,7 @@ const board = {
       // hi: Copy the life wording: “{{identity}} के पॉइंट {{delta}} बदलने के लिए टैप करें। और विकल्पों के लिए देर तक दबाएँ।”
       // fr: End like every other game: "Appui long pour plus de commandes."
       riftbound: "Tap to change {{identity}}'s points by {{delta}}. Long press for more controls.",
+      onepiece: "Tap to change {{identity}}'s Life by {{delta}}. Long press for more controls.",
     },
     moreControls: {
       none: "{{identity}}, more life controls",
@@ -605,6 +609,7 @@ const board = {
       // hi: Copy the life wording: “{{identity}}, पॉइंट के और विकल्प”.
       // fr: Match the other games: "{{identity}}, plus de commandes de points".
       riftbound: "{{identity}}, more point controls",
+      onepiece: "{{identity}}, more Life controls",
     },
   },
   grid: {
@@ -646,6 +651,11 @@ const board = {
       riftbound_one: "{{count}} player point grid",
       // hi: Copy the life grid wording; ग्रिड is feminine: “{{count}} खिलाड़ियों की पॉइंट ग्रिड”.
       riftbound_other: "{{count}} player point grid",
+      // ar: One player. Drop {{count}} and write للاعب واحد at the end (شبكة نقاط الحياة للاعب واحد). Never للاعب {{count}}, which reads as "for Player 1".
+      // ar: Form zero: Put the number before the noun: لـ {{count}} لاعب (شبكة نقاط الحياة لـ {{count}} لاعب). Never للاعب {{count}}, a seat name.
+      // ar: Form two: Two players. Drop {{count}} and use the dual للاعبَين at the end (شبكة نقاط الحياة للاعبَين). Never للاعبين {{count}}, which reads as "for players 2".
+      onepiece_one: "{{count}} player Life grid",
+      onepiece_other: "{{count}} player Life grid",
     },
   },
   pokemonSheet: {
@@ -958,6 +968,7 @@ const board = {
       fab: "{{name}} life change",
       // hi: Copy the life wording: “{{name}} के पॉइंट में बदलाव”.
       riftbound: "{{name}} point change",
+      onepiece: "{{name}} Life change",
     },
     add: {
       none_one: "Add {{count}} life",
@@ -974,6 +985,8 @@ const board = {
       fab_other: "Add {{count}} life",
       riftbound_one: "Add {{count}} point",
       riftbound_other: "Add {{count}} points",
+      onepiece_one: "Add {{count}} Life",
+      onepiece_other: "Add {{count}} Life",
     },
     subtract: {
       none_one: "Subtract {{count}} life",
@@ -990,6 +1003,8 @@ const board = {
       fab_other: "Subtract {{count}} life",
       riftbound_one: "Subtract {{count}} point",
       riftbound_other: "Subtract {{count}} points",
+      onepiece_one: "Subtract {{count}} Life",
+      onepiece_other: "Subtract {{count}} Life",
     },
   },
 }

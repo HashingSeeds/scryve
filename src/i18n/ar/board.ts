@@ -179,6 +179,7 @@ export default {
       lorcana: "التعادل في نقاط الأسطورة",
       fab: "التعادل في نقاط الحياة",
       riftbound: "التعادل في النقاط",
+      onepiece: "تعادل في نقاط الحياة",
     },
     leads: {
       none: "المتقدّم في نقاط الحياة: {{name}}",
@@ -188,6 +189,7 @@ export default {
       lorcana: "المتقدّم في نقاط الأسطورة: {{name}}",
       fab: "المتقدّم في نقاط الحياة: {{name}}",
       riftbound: "المتقدّم في النقاط: {{name}}",
+      onepiece: "الصدارة في نقاط الحياة: {{name}}",
     },
   },
   clock: {
@@ -494,6 +496,7 @@ export default {
       lorcana: "نقاط الأسطورة",
       fab: "نقاط الحياة",
       riftbound: "النقاط",
+      onepiece: "نقاط الحياة",
     },
     openCalculator: "فتح الحاسبة لـ {{identity}}",
   },
@@ -511,6 +514,8 @@ export default {
       fab: "اضغط لتغيير نقاط الحياة لدى {{identity}} بمقدار {{delta}}. اضغط مطولًا لعرض مزيد من أدوات التحكم.",
       riftbound:
         "اضغط لتغيير النقاط لدى {{identity}} بمقدار {{delta}}. اضغط مطولًا لعرض مزيد من أدوات التحكم.",
+      onepiece:
+        "اضغط لتغيير نقاط حياة {{identity}} بمقدار {{delta}}. اضغط مطولًا لمزيد من أدوات التحكم.",
     },
     moreControls: {
       none: "أدوات تحكم إضافية بنقاط الحياة لدى {{identity}}",
@@ -520,6 +525,7 @@ export default {
       lorcana: "أدوات تحكم إضافية بنقاط الأسطورة لدى {{identity}}",
       fab: "أدوات تحكم إضافية بنقاط الحياة لدى {{identity}}",
       riftbound: "أدوات تحكم إضافية بالنقاط لدى {{identity}}",
+      onepiece: "مزيد من أدوات التحكم بنقاط حياة {{identity}}",
     },
   },
   grid: {
@@ -566,6 +572,12 @@ export default {
       riftbound_few: "شبكة النقاط لـ {{count}} لاعبين",
       riftbound_many: "شبكة النقاط لـ {{count}} لاعبًا",
       riftbound_other: "شبكة النقاط لـ {{count}} لاعب",
+      onepiece_zero: "شبكة نقاط الحياة لـ {{count}} لاعب",
+      onepiece_one: "شبكة نقاط الحياة للاعب واحد",
+      onepiece_two: "شبكة نقاط الحياة للاعبَين",
+      onepiece_few: "شبكة نقاط الحياة لـ {{count}} لاعبين",
+      onepiece_many: "شبكة نقاط الحياة لـ {{count}} لاعبًا",
+      onepiece_other: "شبكة نقاط الحياة لـ {{count}} لاعب",
     },
   },
   pokemonSheet: {
@@ -796,6 +808,7 @@ export default {
       lorcana: "تغيير نقاط أسطورة {{name}}",
       fab: "تغيير نقاط حياة {{name}}",
       riftbound: "تغيير نقاط {{name}}",
+      onepiece: "تغيير نقاط حياة {{name}}",
     },
     add: {
       none_zero: "إضافة {{count}} نقطة حياة",
@@ -840,6 +853,12 @@ export default {
       riftbound_few: "إضافة {{count}} نقاط",
       riftbound_many: "إضافة {{count}} نقطةً",
       riftbound_other: "إضافة {{count}} نقطة",
+      onepiece_zero: "أضف {{count}} نقطة حياة",
+      onepiece_one: "أضف نقطة حياة واحدة",
+      onepiece_two: "أضف نقطتَي حياة",
+      onepiece_few: "أضف {{count}} نقاط حياة",
+      onepiece_many: "أضف {{count}} نقطةَ حياة",
+      onepiece_other: "أضف {{count}} نقطة حياة",
     },
     subtract: {
       none_zero: "خصم {{count}} نقطة حياة",
@@ -884,6 +903,12 @@ export default {
       riftbound_few: "خصم {{count}} نقاط",
       riftbound_many: "خصم {{count}} نقطةً",
       riftbound_other: "خصم {{count}} نقطة",
+      onepiece_zero: "اطرح {{count}} نقطة حياة",
+      onepiece_one: "اطرح نقطة حياة واحدة",
+      onepiece_two: "اطرح نقطتَي حياة",
+      onepiece_few: "اطرح {{count}} نقاط حياة",
+      onepiece_many: "اطرح {{count}} نقطةَ حياة",
+      onepiece_other: "اطرح {{count}} نقطة حياة",
     },
   },
 } satisfies LocaleNamespace

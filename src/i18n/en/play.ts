@@ -338,6 +338,7 @@ const play = {
         lorcana: "Loading lore changes",
         fab: "Loading life changes",
         riftbound: "Loading point changes",
+        onepiece: "Loading Life changes",
       },
       heading: {
         none: "Life changes · {{changes}}",
@@ -347,6 +348,7 @@ const play = {
         lorcana: "Lore changes · {{changes}}",
         fab: "Life changes · {{changes}}",
         riftbound: "Point changes · {{changes}}",
+        onepiece: "Life changes · {{changes}}",
       },
       noChanges: {
         none: "No life changes were recorded.",
@@ -357,6 +359,7 @@ const play = {
         fab: "No life changes were recorded.",
         // hi: Copy the life wording: “कोई पॉइंट बदलाव दर्ज नहीं हुआ।”
         riftbound: "No point changes were recorded.",
+        onepiece: "No Life changes were recorded.",
       },
       loadFailed: {
         none: "Could not load life changes.",
@@ -366,6 +369,7 @@ const play = {
         lorcana: "Could not load lore changes.",
         fab: "Could not load life changes.",
         riftbound: "Could not load point changes.",
+        onepiece: "Could not load Life changes.",
       },
       detailsUnavailable: {
         none: "Life change details are unavailable.",
@@ -375,6 +379,7 @@ const play = {
         lorcana: "Lore change details are unavailable.",
         fab: "Life change details are unavailable.",
         riftbound: "Point change details are unavailable.",
+        onepiece: "Life change details are unavailable.",
       },
       noDetails: {
         none: "No life change details were found.",
@@ -384,6 +389,7 @@ const play = {
         lorcana: "No lore change details were found.",
         fab: "No life change details were found.",
         riftbound: "No point change details were found.",
+        onepiece: "No Life change details were found.",
       },
     },
   },

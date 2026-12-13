@@ -113,6 +113,7 @@ function deckMarkerColor(game: string, { gameMenu: { actions } }: Theme["colors"
     lorcana: actions.status,
     fab: actions.rules,
     riftbound: actions.connect,
+    onepiece: actions.layout,
   } satisfies Record<SystemId, string>
   return markers[isSystemId(game) ? game : DEFAULT_DECK_GAME]
 }

@@ -6,6 +6,7 @@ import { storage } from "@/utils/storage"
 
 import { prepareSearchIndex, type ComprehensiveRules } from "./comprehensiveRules"
 import type { TextRules } from "./gameRules"
+import { extractPdfTextSliced } from "./pdfText"
 import { finish, runInSlices, type Sliced } from "./slices"
 
 type RulesStore = {
@@ -15,7 +16,12 @@ type RulesStore = {
 type Fetcher = (
   url: string,
   init?: { headers: Record<string, string> },
-) => Promise<Pick<Response, "ok" | "status" | "text"> & { headers?: Pick<Headers, "get"> }>
+) => Promise<
+  Pick<Response, "ok" | "status" | "text"> & {
+    arrayBuffer?: () => Promise<ArrayBuffer>
+    headers?: Pick<Headers, "get">
+  }
+>
 type Loaded = { url: string; rules: ComprehensiveRules }
 
 const loaded = new WeakMap<RulesStore, Map<string, Loaded>>()
@@ -98,7 +104,10 @@ async function fetchRules(source: TextRules, store: RulesStore, fetcher: Fetcher
     return stored.rules
   }
   if (!response.ok) throw new Error(`Rules download failed with ${response.status}`)
-  const text = await response.text()
+  const text =
+    source.format === "pdf"
+      ? await runInSlices(extractPdfTextSliced(new Uint8Array(await response.arrayBuffer!())))
+      : await response.text()
   const rules = await runInSlices(source.parse(text))
   if (!rules) throw new Error("Rules download was not the official rules")
   try {

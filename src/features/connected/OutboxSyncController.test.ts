@@ -1252,4 +1252,19 @@ describe("outbox sync controller", () => {
       tapCross: { count: 1, p50: 130 },
     })
   })
+
+  it("keeps offline One Piece hits separate so two -1 hits from 1 Life do not coalesce into a clamped Double Attack", () => {
+    const { controller } = harness()
+    controller.onRemoteProjection({ ...projection(1, 1), system: "onepiece", format: "standard" })
+    controller.setEnvironment({ ...ONLINE, isWebSocketConnected: false })
+
+    controller.changeLife("player-1", -1)
+    controller.changeLife("player-1", -1)
+
+    const { pending, projection: display } = controller.getSnapshot()
+    expect(
+      pending.map((item) => (item.event.type === "life.changed" ? item.event.delta : undefined)),
+    ).toEqual([-1, -1])
+    expect(display?.players[0]?.currentLife).toBe(-1)
+  })
 })
