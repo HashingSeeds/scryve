@@ -8,8 +8,10 @@ const { describe, it } = require("node:test")
 
 const {
   analyzeGrayFrames,
+  assertDistinctOutputPath,
   computeGrid,
   generateFilmstrip,
+  hasFfmpeg,
   parseArgs,
   parseFrameRate,
   resolveDisplayDimensions,
@@ -119,6 +121,30 @@ describe("filmstrip pure analysis", () => {
     )
   })
 
+  it("rejects direct and hard-link aliases to the input path", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "scryve-filmstrip-alias-"))
+    try {
+      const inputPath = path.join(dir, "input.mp4")
+      const hardLinkPath = path.join(dir, "alias.mp4")
+      fs.writeFileSync(inputPath, "stub")
+      fs.linkSync(inputPath, hardLinkPath)
+
+      assert.throws(
+        () => assertDistinctOutputPath(inputPath, inputPath, "--out"),
+        /--out path must differ from input video/,
+      )
+      assert.throws(
+        () => assertDistinctOutputPath(inputPath, hardLinkPath, "--clip"),
+        /--clip path must differ from input video/,
+      )
+      assert.doesNotThrow(() =>
+        assertDistinctOutputPath(inputPath, path.join(dir, "out.png"), "--out"),
+      )
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   it("parses optional path flags for crop, clip, and gif", () => {
     const opts = parseArgs(["demo.mp4", "--crop", "--clip", "out.mp4", "--gif", "--json"])
     assert.equal(opts.input, "demo.mp4")
@@ -129,7 +155,7 @@ describe("filmstrip pure analysis", () => {
   })
 })
 
-describe("filmstrip end-to-end with ffmpeg", () => {
+describe("filmstrip end-to-end with ffmpeg", { skip: !hasFfmpeg() }, () => {
   it("generates contact sheet, cropped strip, compact mp4 clip, and gif from a real video", () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "scryve-filmstrip-test-"))
     try {

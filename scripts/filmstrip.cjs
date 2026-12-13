@@ -1,4 +1,4 @@
-const { execFileSync } = require("node:child_process")
+const { execFileSync, spawnSync } = require("node:child_process")
 const fs = require("node:fs")
 const os = require("node:os")
 const path = require("node:path")
@@ -68,8 +68,19 @@ function resolveDisplayDimensions(stream) {
   }
 }
 
+function runMediaTool(bin, args, options) {
+  try {
+    return execFileSync(bin, args, options)
+  } catch (error) {
+    if (error && error.code === "ENOENT") {
+      throw new Error(`${bin} is required for qa:filmstrip (install ffmpeg)`)
+    }
+    throw error
+  }
+}
+
 function probeVideo(inputPath) {
-  const out = execFileSync(
+  const out = runMediaTool(
     "ffprobe",
     [
       "-v",
@@ -765,8 +776,12 @@ if (require.main === module) {
 
 module.exports = {
   analyzeGrayFrames,
+  assertDistinctOutputPath,
   computeGrid,
   generateFilmstrip,
+  hasFfmpeg: () =>
+    spawnSync("ffmpeg", ["-version"], { stdio: "ignore" }).status === 0 &&
+    spawnSync("ffprobe", ["-version"], { stdio: "ignore" }).status === 0,
   parseArgs,
   parseDisplayRotation,
   parseFrameRate,
