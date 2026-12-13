@@ -66,10 +66,14 @@ export type DatasetCard = Omit<NormalizedCard, "game">
 export const datasetCardKey = (card: Pick<DatasetCard, "identityNamespace" | "cardId">) =>
   JSON.stringify([card.identityNamespace, card.cardId])
 
-export type BulkDataset = {
-  readonly version: () => Promise<string>
-  readonly load: (version: string) => Promise<DatasetCard[]>
-}
+export type BulkDataset =
+  | {
+      readonly version: () => Promise<string | null>
+      readonly load: (version: string) => Promise<DatasetCard[]>
+    }
+  | {
+      readonly fetch: () => Promise<{ version: string; load: () => DatasetCard[] } | null>
+    }
 
 type CatalogSource =
   | {
@@ -169,9 +173,12 @@ export function httpsUrl(value: unknown) {
   return url?.startsWith("https://") ? url : undefined
 }
 
-export async function fetchDatasetJson(url: string): Promise<unknown> {
+export async function fetchDatasetJson(
+  url: string,
+  headers?: Record<string, string>,
+): Promise<unknown> {
   const response = await fetch(url, {
-    headers: { "Accept": "application/json", "User-Agent": SCRYVE_USER_AGENT },
+    headers: { "Accept": "application/json", "User-Agent": SCRYVE_USER_AGENT, ...headers },
     signal: AbortSignal.timeout(DATASET_REQUEST_TIMEOUT_MS),
   })
   if (!response.ok) throw Object.assign(new Error(`Dataset fetch failed: ${url}`), { response })

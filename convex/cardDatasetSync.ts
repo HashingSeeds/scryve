@@ -30,10 +30,22 @@ async function syncDataset(ctx: ActionCtx, game: string): Promise<null> {
   const dataset = catalog.bulk
   if (!dataset) throw new Error(`${game} has no bulk card catalog`)
   const startedAt = Date.now()
-  const version = await dataset.version()
+  let version: string | null
+  let loadCards: () => Promise<DatasetCard[]> | DatasetCard[]
+  if ("fetch" in dataset) {
+    const fetched = await dataset.fetch()
+    if (!fetched) return null
+    version = fetched.version
+    loadCards = fetched.load
+  } else {
+    const nextVersion = await dataset.version()
+    if (nextVersion === null) return null
+    version = nextVersion
+    loadCards = () => dataset.load(nextVersion)
+  }
   const state = await ctx.runQuery(internal.cardCatalog.datasetSync, { game })
   if (state?.version === version) return null
-  const cards = (await dataset.load(version)).sort((a, b) => (a.cardId < b.cardId ? -1 : 1))
+  const cards = (await loadCards()).sort((a, b) => (a.cardId < b.cardId ? -1 : 1))
   if (cards.length === 0) throw new Error(`${game} dataset ${version} has no cards`)
   if (cards.length > MAX_SWEEP_CARD_KEYS)
     throw new Error(`${game} dataset ${version} has more cards than one sweep can check`)

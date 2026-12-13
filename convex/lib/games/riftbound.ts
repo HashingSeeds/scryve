@@ -3,10 +3,8 @@ import {
   facet,
   fetchDatasetJson,
   finiteNumber,
-  httpsUrl,
   normalizeCardName,
   objectRecord,
-  SCRYVE_USER_AGENT,
   stringList,
   stringValue,
   type BulkDataset,
@@ -15,60 +13,155 @@ import {
 import type { DeckListRules } from "./decks"
 import { env } from "../../_generated/server"
 
-const RIFTHUNT_CARDS_URL = "https://api.rifthunt.com/bulk/cards"
+const RIOT_RIFTBOUND_CONTENTS_URL =
+  "https://americas.api.riotgames.com/riftbound/content/v1/contents?locale=en"
+const RIOT_RIFTBOUND_MEDIA_BASE = "https://map.rgpub.io/public/riftbound"
 export const RIFTBOUND_NAMESPACE = "riftbound-card"
 
-const VARIANT_SUFFIX = /\s*\([^)]*\)\s*$/
-/** why: the dataset also links TCGplayer product photos, which are TCGplayer's, not card images we can show. */
-const IMAGE_HOSTS = new Set(["cmsassets.rgpub.io", "rifthunt.com"])
-const ENTITIES: Record<string, string> = { amp: "&", gt: ">", lt: "<", quot: '"', apos: "'" }
+const ALT_TEXT_TYPE = /^Riftbound ([A-Za-z]+):/
+const DOMAIN_LETTERS: Readonly<Record<string, string>> = {
+  R: "fury",
+  G: "calm",
+  B: "mind",
+  O: "body",
+  P: "chaos",
+  Y: "order",
+}
 
-const baseName = (name: string) => name.replace(VARIANT_SUFFIX, "")
+const titleCase = (value: string) => value.charAt(0).toUpperCase() + value.slice(1).toLowerCase()
+const tagSlug = (value: string) => value.toLocaleLowerCase("en").replace(/[^a-z0-9]/g, "")
 
-/** why: a review deployment can show Riot a short demo list. Names are `;` separated since card names hold commas. */
+/** why: a review or test deployment can limit its Riftbound catalog to a short card list. Names are `;` separated since card names hold commas. */
 function cardAllowlist() {
   const names = env.RIFTBOUND_CARDS?.split(";").map((name) => normalizeCardName(name.trim()))
   return names?.some(Boolean) ? new Set(names.filter(Boolean)) : undefined
 }
 
-export function riftboundText(card: Record<string, unknown>) {
-  const rich = stringValue(card.rich)
-  const text = rich
-    ? rich
-        .replace(/<br\s*\/?>|<\/p>\s*<p>|<\/li>/g, "\n")
-        .replace(/<li>/g, "• ")
-        .replace(/<[^>]+>/g, "")
-        .replace(/&(\w+);/g, (entity, name: string) => ENTITIES[name] ?? entity)
-    : stringValue(card.text)
+function cardType(card: Record<string, unknown>) {
+  const fromIds = stringList(card.cardTypeIds)[0]
+  if (fromIds) return titleCase(fromIds)
+  // why: some Riot set entries omit `cardTypeIds`, while `altText` still carries `"Riftbound <Type>:"`.
+  const fromAlt = ALT_TEXT_TYPE.exec(stringValue(card.altText) ?? "")?.[1]
+  return fromAlt ? titleCase(fromAlt) : undefined
+}
+
+function cardSupertype(card: Record<string, unknown>, type: string | undefined) {
+  const raw = stringList(card.superTypeIds)[0]
+  if (!raw) return undefined
+  // why: Riot tags starter legends with `superTypeIds: ["champion"]`, which is not a Champion Unit supertype.
+  if (type === "Legend" && raw.toLowerCase() === "champion") return undefined
+  return titleCase(raw)
+}
+
+function cardDomains(card: Record<string, unknown>) {
+  const raw = stringList(card.domainIds)
+  // why: some Riot set entries omit `domainIds`, while `colors` still carries the domain name.
+  return (raw.length > 0 ? raw : stringList(card.colors)).map(titleCase)
+}
+
+function cardPower(card: Record<string, unknown>) {
+  const stats = objectRecord(card.stats)
+  const raw = stringValue(stats?.power)?.trim()
+  return raw ? raw.length : undefined
+}
+
+function cardImageUrl(card: Record<string, unknown>, contentVersion: string | undefined) {
+  if (!contentVersion || !Array.isArray(card.media)) return undefined
+  for (const entry of card.media) {
+    const media = objectRecord(entry)
+    if (media?.name !== "card_image_mockup") continue
+    const relative = stringValue(media.url)?.replace(/^\/+/, "")
+    if (relative) return `${RIOT_RIFTBOUND_MEDIA_BASE}/${contentVersion}/${relative}`
+  }
+  return undefined
+}
+
+function formatTextBlock(text: string, ownDomain: string) {
   return text
-    ?.replace(/:rb_(?:energy_|rune_)?([a-z0-9]+):/g, "{$1}")
+    .replace(/\r\n?/g, "\n")
+    .replace(/\s*\[>>\]\s*/g, " ")
+    .replace(/\s*\[>\]\s*/g, " — ")
+    .replace(/\[(\d+)\]/g, "{$1}")
+    .replace(/\[[SM]\]/g, "{might}")
+    .replace(/\[[TE]\]/g, "{exhaust}")
+    .replace(/\[A\]/g, "{rainbow}")
+    .replace(/\[C\]/g, `{${ownDomain}}`)
+    .replace(/\[([RGBOPY])\]/g, (_match, letter: string) => `{${DOMAIN_LETTERS[letter]}}`)
     .replace(/\n{2,}/g, "\n")
     .trim()
-    .replace(/^\[NO TEXT\]$/, "")
 }
 
-function imageUrl(value: unknown) {
-  const url = httpsUrl(value)
-  return url && IMAGE_HOSTS.has(new URL(url).hostname) ? url : undefined
+export function riftboundText(card: Record<string, unknown>) {
+  const domains = cardDomains(card)
+    .map((domain) => domain.toLowerCase())
+    .filter((domain) => domain !== "colorless")
+  const ownDomain = domains.length === 1 ? domains[0] : "rainbow"
+  const parts = compact([stringValue(card.description), stringValue(card.effect)])
+    .map((part) => formatTextBlock(part, ownDomain))
+    .filter(Boolean)
+  return parts.length > 0 ? parts.join("\n") : undefined
 }
 
-function riftboundPrinting(card: Record<string, unknown>, printingId: string) {
-  const name = baseName(stringValue(card.name) ?? "")
-  const image = imageUrl(card.imgUrl)
+function championDisplayNames(cards: readonly Record<string, unknown>[]) {
+  const names = new Map<string, string>()
+  for (const card of cards) {
+    const supertypes = stringList(card.superTypeIds).map((id) => id.toLowerCase())
+    const types = stringList(card.cardTypeIds).map((id) => id.toLowerCase())
+    const name = stringValue(card.name)?.trim()
+    const subtitle = stringValue(card.subtitle)?.trim()
+    if (supertypes.includes("champion") && types.includes("unit") && name)
+      names.set(tagSlug(name), name)
+    if (supertypes.includes("signature") && subtitle && !names.has(tagSlug(subtitle)))
+      names.set(tagSlug(subtitle), subtitle)
+  }
+  return names
+}
+
+function displayName(
+  card: Record<string, unknown>,
+  type: string | undefined,
+  supertype: string | undefined,
+  champions: ReadonlyMap<string, string>,
+) {
+  const name = stringValue(card.name)?.trim()
+  if (!name) return undefined
+  const subtitle = stringValue(card.subtitle)?.trim()
+  if (type === "Unit" && supertype === "Champion" && subtitle) return `${name}, ${subtitle}`
+  if (type === "Legend") {
+    const champion = stringList(card.tagIds)
+      .map((tag) => champions.get(tagSlug(tag)))
+      .find((found): found is string => found !== undefined)
+    if (champion && !name.toLocaleLowerCase("en").startsWith(champion.toLocaleLowerCase("en")))
+      return `${champion}, ${name}`
+  }
+  return name
+}
+
+function riotRiftboundPrinting(
+  card: Record<string, unknown>,
+  id: string,
+  name: string,
+  type: string | undefined,
+  supertype: string | undefined,
+  contentVersion: string | undefined,
+) {
+  const stats = objectRecord(card.stats)
+  const image = cardImageUrl(card, contentVersion)
+  const rarity = stringValue(card.rarityId)
   return {
-    provider: "rifthunt",
-    providerCardId: printingId,
-    printingId,
-    setCode: stringValue(card.set),
-    collectorNumber: finiteNumber(card.num)?.toString(),
-    rarity: stringValue(card.rarity),
-    typeLabel: compact([stringValue(card.supertype), stringValue(card.type)]).join(" "),
-    costLabel: finiteNumber(card.energy)?.toString(),
+    provider: "riot",
+    providerCardId: id,
+    printingId: id,
+    setCode: stringValue(card.setId),
+    collectorNumber: finiteNumber(card.collectorNumber)?.toString(),
+    rarity: rarity ? titleCase(rarity) : undefined,
+    typeLabel: compact([supertype, type]).join(" ") || undefined,
+    costLabel: finiteNumber(stats?.energy)?.toString(),
     faces: [
       {
         index: 0,
         name,
-        text: riftboundText(card) || undefined,
+        text: riftboundText(card),
         imageUrl: image,
         smallImageUrl: image,
       },
@@ -76,38 +169,76 @@ function riftboundPrinting(card: Record<string, unknown>, printingId: string) {
   }
 }
 
-export function normalizeRiftHuntCards(value: unknown, only = cardAllowlist()): DatasetCard[] {
-  const dataset = objectRecord(value)
-  const released = new Map(
-    (Array.isArray(dataset?.sets) ? dataset.sets : []).flatMap((raw) => {
-      const set = objectRecord(raw)
-      const id = stringValue(set?.id)
-      return id ? [[id, stringValue(set?.released) ?? ""] as const] : []
-    }),
-  )
-  const groups = new Map<string, Array<{ id: string; card: Record<string, unknown> }>>()
-  for (const raw of Array.isArray(dataset?.cards) ? dataset.cards : []) {
-    const card = objectRecord(raw)
-    const id = stringValue(card?.id)
-    const name = stringValue(card?.name)?.trim()
-    if (!card || !id || !name || card.supertype === "Token") continue
-    const key = normalizeCardName(baseName(name))
-    if (only && !only.has(key)) continue
-    groups.set(key, [...(groups.get(key) ?? []), { id, card }])
+function rawCards(value: unknown) {
+  const root = objectRecord(value)
+  const metadata = objectRecord(root?.metadata)
+  const data = objectRecord(root?.data) ?? root
+  const contentVersion = stringValue(metadata?.version) ?? stringValue(data?.version)
+  const updatedAt = stringValue(metadata?.updatedAt) ?? stringValue(data?.lastUpdated)
+  const sets = Array.isArray(data?.sets) ? data.sets : []
+  const cards: Record<string, unknown>[] = []
+  for (const rawSet of sets) {
+    const set = objectRecord(rawSet)
+    const setCards = Array.isArray(set?.cards) ? set.cards : []
+    for (const rawCard of setCards) {
+      const card = objectRecord(rawCard)
+      if (card) cards.push(card)
+    }
   }
-  const order = ({ card }: { card: Record<string, unknown> }) =>
-    [
-      (imageUrl(card.imgUrl) ? 0 : 2) + (VARIANT_SUFFIX.test(String(card.name)) ? 1 : 0),
-      released.get(String(card.set)) ?? "",
-      finiteNumber(card.num) ?? 0,
+  return { contentVersion, updatedAt, cards }
+}
+
+export function normalizeRiotRiftboundCards(value: unknown, only = cardAllowlist()): DatasetCard[] {
+  const { contentVersion, cards } = rawCards(value)
+  const nonTokens = cards.filter(
+    (card) => !stringList(card.superTypeIds).some((id) => id.toLowerCase() === "token"),
+  )
+  const champions = championDisplayNames(nonTokens)
+  const groups = new Map<
+    string,
+    Array<{
+      id: string
+      name: string
+      type: string | undefined
+      supertype: string | undefined
+      card: Record<string, unknown>
+    }>
+  >()
+  for (const card of nonTokens) {
+    const id = stringValue(card.id)
+    const type = cardType(card)
+    const supertype = cardSupertype(card, type)
+    const name = displayName(card, type, supertype, champions)
+    if (!id || !name) continue
+    const key = normalizeCardName(name)
+    if (only && !only.has(key)) continue
+    groups.set(key, [...(groups.get(key) ?? []), { id, name, type, supertype, card }])
+  }
+  const order = ({ id, card }: { id: string; card: Record<string, unknown> }) => {
+    const isBase = stringList(card.recordType).some((kind) => kind.toLowerCase() === "base")
+    return [
+      (cardImageUrl(card, contentVersion) ? 0 : 2) + (isBase ? 0 : 1),
+      stringValue(card.newUntil) ?? "~",
+      stringValue(card.setId) ?? "",
+      finiteNumber(card.collectorNumber) ?? 0,
+      id,
     ] as const
+  }
   return [...groups.values()].map((printings) => {
     printings.sort((a, b) => {
       const [x, y] = [order(a), order(b)]
-      return x[0] - y[0] || x[1].localeCompare(y[1]) || x[2] - y[2]
+      return (
+        x[0] - y[0] ||
+        x[1].localeCompare(y[1]) ||
+        x[2].localeCompare(y[2]) ||
+        x[3] - y[3] ||
+        x[4].localeCompare(y[4])
+      )
     })
-    const { card } = printings[0]
-    const name = baseName(String(card.name))
+    const { name, type, supertype, card } = printings[0]
+    const stats = objectRecord(card.stats)
+    const domains = cardDomains(card)
+    const tags = stringList(card.tagIds).map((tag) => champions.get(tagSlug(tag)) ?? titleCase(tag))
     return {
       identityNamespace: RIFTBOUND_NAMESPACE,
       cardId: normalizeCardName(name)
@@ -115,34 +246,44 @@ export function normalizeRiftHuntCards(value: unknown, only = cardAllowlist()): 
         .replace(/^-|-$/g, ""),
       name,
       nameNormalized: normalizeCardName(name),
-      category: stringValue(card.type),
+      category: type,
       facets: compact([
-        facet("energy", card.energy),
-        facet("power", card.power),
-        facet("might", card.might),
-        facet("domains", stringList(card.domains).join(", ")),
-        facet("supertype", card.supertype),
-        facet("tags", stringList(card.tags).join(", ")),
+        facet("energy", stats?.energy),
+        facet("power", cardPower(card)),
+        facet("might", stats?.might),
+        facet("domains", domains.join(", ")),
+        facet("supertype", supertype),
+        facet("tags", tags.join(", ")),
       ]),
-      printings: printings.map(({ id, card: printing }) => riftboundPrinting(printing, id)),
+      printings: printings.map((entry) =>
+        riotRiftboundPrinting(
+          entry.card,
+          entry.id,
+          entry.name,
+          entry.type,
+          entry.supertype,
+          contentVersion,
+        ),
+      ),
     }
   })
 }
 
-export const RIFTHUNT_DATASET = {
-  version: async () => {
-    const response = await fetch(RIFTHUNT_CARDS_URL, {
-      method: "HEAD",
-      headers: { "User-Agent": SCRYVE_USER_AGENT },
-      signal: AbortSignal.timeout(10_000),
+export const RIOT_RIFTBOUND_DATASET = {
+  fetch: async () => {
+    const apiKey = env.RIOT_API_KEY?.trim()
+    if (!apiKey) return null
+    const payload = await fetchDatasetJson(RIOT_RIFTBOUND_CONTENTS_URL, {
+      "X-Riot-Token": apiKey,
     })
-    const modified = response.ok ? response.headers.get("last-modified") : null
-    if (!modified) throw new Error(`RiftHunt bulk cards returned ${response.status} without a date`)
+    const { contentVersion, updatedAt } = rawCards(payload)
+    if (!contentVersion) throw new Error("Riot Riftbound contents response missing version")
     // why: changing the allowlist must resync, and the sweep then prunes cards left off it.
     const only = cardAllowlist()
-    return only ? `${modified} cards:${[...only].sort().join(";")}` : modified
+    const baseVersion = updatedAt ? `${contentVersion}:${updatedAt}` : contentVersion
+    const version = only ? `${baseVersion} cards:${[...only].sort().join(";")}` : baseVersion
+    return { version, load: () => normalizeRiotRiftboundCards(payload, only) }
   },
-  load: async () => normalizeRiftHuntCards(await fetchDatasetJson(RIFTHUNT_CARDS_URL)),
 } satisfies BulkDataset
 
 export const RIFTBOUND_DECK_LIST = {
