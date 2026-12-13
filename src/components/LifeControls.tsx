@@ -32,7 +32,7 @@ import { accessibleForeground } from "@/utils/colorContrast"
 import type { ReducedMotionPreference } from "@/utils/useReducedMotion"
 
 import { BoardPressable } from "./BoardPressable"
-import { DIGIT_INK_HEIGHT, type ReadoutInk } from "./commanderDamageLayout"
+import { DIGIT_INK_HEIGHT, lifeInk, type ReadoutInk } from "./commanderDamageLayout"
 import { flingKey, useFlingAnchors } from "./CommanderFling"
 import {
   COMPACT_LIFE_GLYPH_LINE_HEIGHT,
@@ -131,6 +131,7 @@ export function totalTargetBox(
   zones: { width: number; height: number },
   rotation: LifeCardContentRotation,
   fontScale: number,
+  clearStart?: number,
 ) {
   const scale = Math.min(fontScale, LIFE_MAX_FONT_SCALE)
   const upright = {
@@ -142,11 +143,155 @@ export function totalTargetBox(
   const height = sideways ? upright.width : upright.height
   const radians = (rotation * Math.PI) / 180
   const y = ink.y * scale
-  return {
+  const box = {
     left: (zones.width - width) / 2 - y * Math.round(Math.sin(radians)),
     top: (zones.height - height) / 2 + y * Math.round(Math.cos(radians)),
     width,
     height,
+  }
+  if (clearStart === undefined) return box
+  if (rotation === 90) {
+    const top = Math.max(box.top, clearStart)
+    return { ...box, top, height: Math.max(0, box.top + box.height - top) }
+  }
+  if (rotation === -90) {
+    const bottom = Math.min(box.top + box.height, zones.height - clearStart)
+    return { ...box, height: Math.max(0, bottom - box.top) }
+  }
+  const left = Math.max(box.left, clearStart)
+  return { ...box, left, width: Math.max(0, box.left + box.width - left) }
+}
+
+const PLANT_LIFE_GAP = 10
+const PLANT_LIFE_GAP_COMPACT = 8
+const PLANT_TIGHT_EDGE_INSET = 4
+const PLANT_MIN_SCALE = 0.5
+const PLANT_MIN_TARGET = 44
+const PLANT_PRIMARY_EDGE_SLOP_MAX = 6
+const PLANT_STACKED_POWER_TOP_SLOP_MAX = 4
+const MAX_PLANT_PULL = 56
+const MAX_PLANT_PULL_SIDEWAYS = 44
+
+export function shouldStackPlantedPill(input: {
+  run: number
+  edgeInset: number
+  lifeWidth: number
+  horizontalPillWidth: number
+  compact?: boolean
+}) {
+  const { run, edgeInset, lifeWidth, horizontalPillWidth, compact } = input
+  if (!(run > 0) || !(horizontalPillWidth > 0)) return false
+  const lifeStart = Math.max(0, (run - lifeWidth) / 2)
+  const targetEdge = Math.min(edgeInset, PLANT_TIGHT_EDGE_INSET)
+  const tightGap = Math.min(
+    compact ? PLANT_LIFE_GAP_COMPACT : PLANT_LIFE_GAP,
+    PLANT_TIGHT_EDGE_INSET,
+  )
+  return lifeStart - targetEdge - tightGap < horizontalPillWidth
+}
+
+export function plantedPrimaryHitSlop(input: {
+  width: number
+  height: number
+  scale: number
+  topCap?: number
+  maxOuter?: number
+  maxInner?: number
+}): { top: number; bottom: number; outer: number; inner: number } | undefined {
+  const { width, height, scale, topCap = PLANT_PRIMARY_EDGE_SLOP_MAX, maxOuter, maxInner } = input
+  if (!(scale > 0)) return undefined
+  const visualWidth = width * scale
+  const visualHeight = height * scale
+  const idealVertical = Math.ceil(Math.max(0, (PLANT_MIN_TARGET - visualHeight) / 2) / scale)
+  const top = Math.min(idealVertical, topCap)
+  const bottom = Math.ceil(Math.max(0, PLANT_MIN_TARGET - visualHeight - top * scale) / scale)
+  const neededHorizontal = Math.ceil(Math.max(0, PLANT_MIN_TARGET - visualWidth) / scale)
+  const halfHorizontal = Math.ceil(neededHorizontal / 2)
+  const outerCap = maxOuter === undefined ? Infinity : Math.max(0, Math.floor(maxOuter / scale))
+  const innerCap = maxInner === undefined ? Infinity : Math.max(0, Math.floor(maxInner / scale))
+  let outer = Math.min(halfHorizontal, outerCap)
+  const inner = Math.min(Math.max(0, neededHorizontal - outer), innerCap)
+  if (outer + inner < neededHorizontal) {
+    outer = Math.min(neededHorizontal - inner, outerCap)
+  }
+  if (top === 0 && bottom === 0 && outer === 0 && inner === 0) return undefined
+  return { top, bottom, outer, inner }
+}
+
+/** why: a planted pill replaces − on one edge of the card; sizing pull, outer edge, and tight-seat scale against the life readout and cross-axis height keeps the pill clear of the total and inside the card across every size and rotation. */
+export function plantedPlacement(input: {
+  run: number
+  crossRun?: number
+  edgeInset: number
+  lifeWidth: number
+  pillWidth: number
+  clusterHeight: number
+  sideways: boolean
+  compact?: boolean
+}): {
+  pull: number
+  scale: number
+  outerEdge: number
+  innerEdge: number
+  clearance: number
+} {
+  const {
+    run,
+    crossRun = 0,
+    edgeInset,
+    lifeWidth,
+    pillWidth,
+    clusterHeight,
+    sideways,
+    compact,
+  } = input
+  const crossScale =
+    crossRun > 0 && clusterHeight > crossRun
+      ? Math.max(PLANT_MIN_SCALE, crossRun / clusterHeight)
+      : 1
+  if (!(run > 0) || !(pillWidth > 0)) {
+    const visualAlong = pillWidth * crossScale
+    return {
+      pull: 0,
+      scale: crossScale,
+      outerEdge: edgeInset,
+      innerEdge: edgeInset + Math.max(visualAlong, 0),
+      clearance: STAB_DISTANCE,
+    }
+  }
+  const lifeStart = Math.max(0, (run - lifeWidth) / 2)
+  const gap = compact ? PLANT_LIFE_GAP_COMPACT : PLANT_LIFE_GAP
+  const availableRoom = lifeStart - edgeInset
+  if (availableRoom >= pillWidth * crossScale + gap) {
+    const visualAlong = pillWidth * crossScale
+    const slack = availableRoom - visualAlong
+    const maxPull = slack - gap
+    const cap = sideways ? MAX_PLANT_PULL_SIDEWAYS : MAX_PLANT_PULL
+    const pull = Math.max(0, Math.min(cap, Math.floor(maxPull), Math.round(slack / 2)))
+    const outerEdge = edgeInset + pull
+    const innerEdge = outerEdge + visualAlong
+    return {
+      pull,
+      scale: crossScale,
+      outerEdge,
+      innerEdge,
+      clearance: Math.max(0, lifeStart - innerEdge),
+    }
+  }
+  const targetEdge = Math.min(edgeInset, PLANT_TIGHT_EDGE_INSET)
+  const tightGap = Math.min(gap, PLANT_TIGHT_EDGE_INSET)
+  const tightRoom = Math.max(0, lifeStart - targetEdge - tightGap)
+  const alongScale = Math.max(PLANT_MIN_SCALE, Math.min(1, tightRoom / pillWidth))
+  const scale = Math.min(alongScale, crossScale)
+  const visualAlong = pillWidth * scale
+  const desiredEdge = Math.max(targetEdge, Math.min(edgeInset, lifeStart - tightGap - visualAlong))
+  const innerEdge = desiredEdge + visualAlong
+  return {
+    pull: 0,
+    scale,
+    outerEdge: desiredEdge,
+    innerEdge,
+    clearance: Math.max(0, lifeStart - innerEdge),
   }
 }
 
@@ -273,6 +418,15 @@ export function LifeControls({
   const anchors = useFlingAnchors()
   const { fontScale } = useWindowDimensions()
   const [zonesSize, setZonesSize] = useState({ width: 0, height: 0 })
+  const [plantedPrimarySize, setPlantedPrimarySize] = useState<{
+    width: number
+    height: number
+    stacked: boolean
+  }>()
+  const [plantedSecondary, setPlantedSecondary] = useState<{
+    width: number
+    stacked: boolean
+  }>()
   const recentDelta =
     useSyncExternalStore(recentDeltaStore.subscribe, recentDeltaStore.get) + pendingDelta
   const longPressHandled = useRef<LifeDelta | null>(null)
@@ -305,7 +459,89 @@ export function LifeControls({
   const plantPull = useSharedValue(0)
   const plantStab = useSharedValue(0)
   const plantedLanded = !!plantedAttack && !plantedAttack.flying
+  const plantedShown = plantedLanded && !locked && (plantedOnly || !disabled)
+  if (!plantedShown && (plantedPrimarySize !== undefined || plantedSecondary !== undefined)) {
+    setPlantedPrimarySize(undefined)
+    setPlantedSecondary(undefined)
+  }
+  const primaryPower = plantedAttack?.power && plantedAttack.power > 1 ? plantedAttack.power : 1
+  const hasPowerOption = primaryPower > 1
+  const powerExtraDigits = Math.max(0, String(primaryPower).length - 1)
+  const horizontalPillWidth = Math.max(
+    (compact ? 58 : 68) + powerExtraDigits * (compact ? 9 : 10),
+    hasPowerOption ? (compact ? 66 : 72) : 0,
+  )
+  const run = sideways ? zonesSize.height : zonesSize.width
+  const crossRun = sideways ? zonesSize.width : zonesSize.height
+  const lifeWidth = totalInk
+    ? totalInk.width * glyphScale
+    : lifeFontSize > 0 && lifeDigits > 0
+      ? lifeInk(lifeFontSize * glyphScale, lifeDigits).width
+      : 0
+  const plantStacked = shouldStackPlantedPill({
+    run,
+    edgeInset: spacing.xs,
+    lifeWidth,
+    horizontalPillWidth,
+    compact,
+  })
+  const stackedPowerCluster = plantStacked && hasPowerOption
+  const clusterBasePad = stackedPowerCluster ? PLANT_CLUSTER_STACKED_POWER_PAD : PLANT_CLUSTER_PAD
+  const activePrimarySize =
+    plantedPrimarySize?.stacked === plantStacked ? plantedPrimarySize : undefined
+  const activeSecondaryWidth =
+    plantedSecondary?.stacked === plantStacked ? plantedSecondary.width : 0
+  const estimatedPillWidth = plantStacked ? 32 + powerExtraDigits * 8 : horizontalPillWidth
+  const estimatedPrimaryHeight = plantStacked ? 42 : compact ? 32 : 36
+  const primaryWidth = activePrimarySize?.width ?? estimatedPillWidth
+  const primaryHeight = activePrimarySize?.height ?? estimatedPrimaryHeight
+  const clusterWidth = Math.max(primaryWidth, activeSecondaryWidth)
+  const clusterBaseHeight = primaryHeight + clusterBasePad * 2
+  const plantLayout = plantedPlacement({
+    run,
+    crossRun,
+    edgeInset: spacing.xs,
+    lifeWidth,
+    pillWidth: clusterWidth,
+    clusterHeight: clusterBaseHeight,
+    sideways,
+    compact,
+  })
+  const primarySideOffset = Math.max(0, (clusterWidth - primaryWidth) / 2) * plantLayout.scale
+  const primaryOuterEdge = plantLayout.outerEdge + primarySideOffset
+  const primaryInnerEdge = plantLayout.innerEdge - primarySideOffset
+  const primaryClearance = plantLayout.clearance + primarySideOffset
+  const hasEditorTarget =
+    !plantedOnly && !!totalInk && !!onOpenEditor && zonesSize.width > 0 && !disabled && !locked
+  const primaryHitSlop = plantedPrimaryHitSlop({
+    width: primaryWidth,
+    height: primaryHeight,
+    scale: plantLayout.scale,
+    topCap: stackedPowerCluster ? PLANT_STACKED_POWER_TOP_SLOP_MAX : PLANT_PRIMARY_EDGE_SLOP_MAX,
+    maxOuter: run > 0 ? primaryOuterEdge : undefined,
+    maxInner:
+      run > 0 && hasEditorTarget
+        ? Math.max(primaryClearance, run / 2 - primaryInnerEdge)
+        : undefined,
+  })
+  const extraBottomHitRoom = Math.max(0, (primaryHitSlop?.bottom ?? 0) - clusterBasePad)
   const inwardSign = contentRotation === 180 ? -1 : 1
+  const primaryPadLeft = primaryHitSlop
+    ? inwardSign < 0
+      ? primaryHitSlop.inner
+      : primaryHitSlop.outer
+    : 0
+  const primaryPadRight = primaryHitSlop
+    ? inwardSign < 0
+      ? primaryHitSlop.outer
+      : primaryHitSlop.inner
+    : 0
+  const extraSideHitRoom = Math.max(primaryPadLeft, primaryPadRight)
+  const clusterBoxWidth = clusterWidth + 2 * extraSideHitRoom
+  const clusterBoxHeight = clusterBaseHeight + 2 * extraBottomHitRoom
+  const plantedEnvelope = Math.max(clusterBoxWidth, clusterBoxHeight) + 16
+  const plantedBoxWidth = sideways ? plantedEnvelope : clusterBoxWidth + 16
+  const plantedBoxHeight = sideways ? plantedEnvelope : clusterBoxHeight + 16
   useEffect(() => {
     plantPull.set(
       reducedMotion === false
@@ -315,20 +551,18 @@ export function LifeControls({
           : 0,
     )
   }, [plantedLanded, reducedMotion, plantPull])
-  const inwardPull = sideways
-    ? Math.round(Math.min(44, Math.max(20, zonesSize.height * 0.14)))
-    : Math.round(Math.min(56, Math.max(24, zonesSize.width * 0.14)))
   const plantPullStyle = useAnimatedStyle(() => {
-    const shift = plantPull.value * inwardPull
-    if (contentRotation === 90) return { transform: [{ translateY: shift }] }
-    if (contentRotation === -90) return { transform: [{ translateY: -shift }] }
-    return { transform: [{ translateX: shift }] }
-  }, [contentRotation, inwardPull])
+    const remaining = (1 - plantPull.value) * plantLayout.pull
+    if (contentRotation === 90) return { transform: [{ translateY: -remaining }] }
+    if (contentRotation === -90) return { transform: [{ translateY: remaining }] }
+    return { transform: [{ translateX: -remaining }] }
+  }, [contentRotation, plantLayout.pull])
+  const stabDistance = Math.min(STAB_DISTANCE * plantLayout.scale, primaryClearance)
   const plantStabStyle = useAnimatedStyle(
     () => ({
-      transform: [{ translateX: inwardSign * plantStab.value * STAB_DISTANCE }],
+      transform: [{ translateX: inwardSign * plantStab.value * stabDistance }],
     }),
-    [inwardSign],
+    [inwardSign, stabDistance],
   )
   const triggerStab = useCallback(() => {
     if (reducedMotion !== false) return
@@ -362,6 +596,46 @@ export function LifeControls({
     })
   }
 
+  const zonesStyle = themed(
+    contentRotation === 90
+      ? $zonesFacingLeft
+      : contentRotation === -90
+        ? $zonesFacingRight
+        : $zones,
+  )
+  const swordOutline = plantedAttack ? accessibleForeground(plantedAttack.attackerColor) : undefined
+  const plantedLandedAlong = plantLayout.outerEdge + (clusterWidth * plantLayout.scale) / 2
+  const plantedWrapperBox: ViewStyle = {
+    width: plantedBoxWidth,
+    height: plantedBoxHeight,
+    alignItems: "center",
+    justifyContent: "center",
+  }
+  // why: Android clips touch hit-testing to every ancestor's unrotated layout box, so anchoring at the landed center with a box covering the rotated cluster and hit-slop padding keeps × and expanded primary targets tappable on sideways seats.
+  const plantedAnchorStyle: ViewStyle =
+    zonesSize.width > 0 && zonesSize.height > 0
+      ? contentRotation === 90
+        ? {
+            ...plantedWrapperBox,
+            position: "absolute",
+            left: zonesSize.width / 2 - plantedBoxWidth / 2,
+            top: plantedLandedAlong - plantedBoxHeight / 2,
+          }
+        : contentRotation === -90
+          ? {
+              ...plantedWrapperBox,
+              position: "absolute",
+              left: zonesSize.width / 2 - plantedBoxWidth / 2,
+              top: zonesSize.height - plantedLandedAlong - plantedBoxHeight / 2,
+            }
+          : {
+              ...plantedWrapperBox,
+              position: "absolute",
+              left: plantedLandedAlong - plantedBoxWidth / 2,
+              top: zonesSize.height / 2 - plantedBoxHeight / 2,
+            }
+      : { ...plantedWrapperBox, position: "absolute", left: 0, top: 0 }
+
   return (
     <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, style]}>
       <View
@@ -370,13 +644,7 @@ export function LifeControls({
         onLayout={({ nativeEvent: { layout } }) =>
           setZonesSize({ width: layout.width, height: layout.height })
         }
-        style={themed(
-          contentRotation === 90
-            ? $zonesFacingLeft
-            : contentRotation === -90
-              ? $zonesFacingRight
-              : $zones,
-        )}
+        style={zonesStyle}
       >
         {HALF_CARD_ZONES.map(({ direction, glyph, edge }) => {
           const delta = direction * tapStep
@@ -415,12 +683,6 @@ export function LifeControls({
           const plantedReserved =
             direction === -1 && !!plantedAttack && !locked && (plantedOnly || !disabled)
           const plantedHere = plantedReserved && plantedLanded
-          const primaryPower =
-            plantedAttack?.power && plantedAttack.power > 1 ? plantedAttack.power : 1
-          const hasPowerOption = primaryPower > 1
-          const swordOutline = plantedAttack
-            ? accessibleForeground(plantedAttack.attackerColor)
-            : undefined
           const zoneBaseStyle = [
             themed($zone),
             sideways
@@ -430,114 +692,13 @@ export function LifeControls({
                 : themed($zoneRight),
             slide,
           ]
-          if (plantedOnly && direction === 1) {
+          if ((plantedOnly && direction === 1) || (plantedHere && plantedAttack)) {
             return <View key={delta} pointerEvents="none" style={zoneBaseStyle} />
-          }
-          if (plantedHere && plantedAttack) {
-            return (
-              <View
-                key={delta}
-                testID={lifeControlTestId(seatNumber, delta)}
-                pointerEvents="box-none"
-                style={zoneBaseStyle}
-              >
-                <Animated.View style={minusBumpStyle}>
-                  <Animated.View
-                    ref={playerId ? anchors?.(flingKey.minus(playerId)) : undefined}
-                    style={plantPullStyle}
-                  >
-                    <View
-                      testID={`life-seat-${seatNumber}-planted`}
-                      style={[$plantedCluster, contentRotationStyle]}
-                    >
-                      <View style={$plantedSecondaryRow}>
-                        {hasPowerOption ? (
-                          <BoardPressable
-                            testID={`life-seat-${seatNumber}-planted-one`}
-                            accessibilityRole="button"
-                            accessibilityLabel={labelFor(-1)}
-                            hitSlop={6}
-                            onPress={() => {
-                              triggerStab()
-                              plantedAttack.onHit(1)
-                            }}
-                            style={({ pressed }) => [
-                              $plantedSecondaryPill,
-                              pressed && $plantedPressed,
-                            ]}
-                          >
-                            <Text
-                              text={formatSigned(-1)}
-                              size="xs"
-                              weight="bold"
-                              maxFontSizeMultiplier={1.2}
-                              style={$plantedSecondaryText}
-                            />
-                          </BoardPressable>
-                        ) : null}
-                        <BoardPressable
-                          testID={`life-seat-${seatNumber}-planted-dismiss`}
-                          accessibilityRole="button"
-                          accessibilityLabel={translate("common:done")}
-                          hitSlop={8}
-                          onPress={plantedAttack.onDismiss}
-                          style={({ pressed }) => [$plantedDismissPill, pressed && $plantedPressed]}
-                        >
-                          <Svg width={11} height={11} viewBox="0 0 12 12">
-                            <Path
-                              d="M2.5 2.5 L9.5 9.5 M9.5 2.5 L2.5 9.5"
-                              stroke="#FFFFFF"
-                              strokeWidth={2}
-                              strokeLinecap="round"
-                            />
-                          </Svg>
-                        </BoardPressable>
-                      </View>
-                      <Animated.View style={plantStabStyle}>
-                        <BoardPressable
-                          testID={`life-seat-${seatNumber}-planted-primary`}
-                          accessibilityRole="button"
-                          accessibilityLabel={labelFor(-primaryPower)}
-                          onPress={() => {
-                            triggerStab()
-                            plantedAttack.onHit(primaryPower)
-                          }}
-                          style={({ pressed }) => [
-                            $plantedPrimaryPill,
-                            compact && $plantedPrimaryPillCompact,
-                            { borderColor: plantedAttack.attackerColor },
-                            inwardSign < 0 && $plantedRowReverse,
-                            pressed && $plantedPressed,
-                          ]}
-                        >
-                          <Text
-                            text={formatSigned(-primaryPower)}
-                            weight="bold"
-                            maxFontSizeMultiplier={1.2}
-                            style={[$plantedPrimaryText, compact && $plantedPrimaryTextCompact]}
-                          />
-                          <View style={{ transform: [{ rotate: `${inwardSign * 90}deg` }] }}>
-                            <Sword
-                              size={compact ? 16 : 18}
-                              color={plantedAttack.attackerColor}
-                              outline={swordOutline}
-                            />
-                          </View>
-                        </BoardPressable>
-                      </Animated.View>
-                    </View>
-                  </Animated.View>
-                </Animated.View>
-              </View>
-            )
           }
           if (plantedOnly) {
             return (
               <View key={delta} pointerEvents="none" style={zoneBaseStyle}>
-                <Animated.View
-                  ref={playerId ? anchors?.(flingKey.minus(playerId)) : undefined}
-                  style={plantPullStyle}
-                />
+                <View ref={playerId ? anchors?.(flingKey.minus(playerId)) : undefined} />
               </View>
             )
           }
@@ -680,10 +841,187 @@ export function LifeControls({
           onPress={onOpenEditor}
           style={({ pressed }) => [
             themed($totalTarget),
-            totalTargetBox(totalInk, zonesSize, contentRotation, fontScale),
+            totalTargetBox(
+              totalInk,
+              zonesSize,
+              contentRotation,
+              fontScale,
+              plantedShown
+                ? Math.min(
+                    run / 2,
+                    primaryInnerEdge + (primaryHitSlop?.inner ?? 0) * plantLayout.scale,
+                  )
+                : undefined,
+            ),
             pressed && { backgroundColor: overlayTint(foreground, 0.14) },
           ]}
         />
+      ) : null}
+      {plantedShown && plantedAttack ? (
+        // why: positioned on the full card above the life-total editor target so Yoga never constrains the unrotated cluster to the half-card height and planted buttons always win touches over the editor.
+        <View pointerEvents="box-none" style={StyleSheet.absoluteFill}>
+          <View
+            testID={lifeControlTestId(seatNumber, -tapStep)}
+            pointerEvents="box-none"
+            style={plantedAnchorStyle}
+          >
+            <Animated.View pointerEvents="box-none" style={[plantedWrapperBox, minusBumpStyle]}>
+              <Animated.View
+                pointerEvents="box-none"
+                ref={playerId ? anchors?.(flingKey.minus(playerId)) : undefined}
+                style={[plantedWrapperBox, plantPullStyle]}
+              >
+                <View
+                  testID={`life-seat-${seatNumber}-planted`}
+                  pointerEvents="box-none"
+                  style={[
+                    $plantedCluster,
+                    stackedPowerCluster && $plantedClusterStackedPower,
+                    extraSideHitRoom > 0 && { paddingHorizontal: extraSideHitRoom },
+                    extraBottomHitRoom > 0 && {
+                      paddingVertical: clusterBasePad + extraBottomHitRoom,
+                    },
+                    activeSecondaryWidth > 0 && {
+                      minWidth: activeSecondaryWidth + 2 * extraSideHitRoom,
+                    },
+                    plantLayout.scale < 1
+                      ? {
+                          transform: contentRotation
+                            ? [{ rotate: `${contentRotation}deg` }, { scale: plantLayout.scale }]
+                            : [{ scale: plantLayout.scale }],
+                        }
+                      : contentRotationStyle,
+                  ]}
+                >
+                  <BoardPressable
+                    testID={`life-seat-${seatNumber}-planted-primary`}
+                    accessibilityRole="button"
+                    accessibilityLabel={labelFor(-primaryPower)}
+                    onPress={() => {
+                      triggerStab()
+                      plantedAttack.onHit(primaryPower)
+                    }}
+                    style={
+                      primaryHitSlop
+                        ? {
+                            paddingTop: primaryHitSlop.top,
+                            paddingBottom: primaryHitSlop.bottom,
+                            paddingLeft: primaryPadLeft,
+                            paddingRight: primaryPadRight,
+                            marginTop: -primaryHitSlop.top,
+                            marginBottom: -primaryHitSlop.bottom,
+                            marginLeft: -primaryPadLeft,
+                            marginRight: -primaryPadRight,
+                          }
+                        : undefined
+                    }
+                  >
+                    {({ pressed }) => (
+                      <Animated.View pointerEvents="none" style={plantStabStyle}>
+                        <View
+                          testID={`life-seat-${seatNumber}-planted-pill`}
+                          onLayout={({ nativeEvent: { layout } }) =>
+                            setPlantedPrimarySize((current) =>
+                              current?.width === layout.width &&
+                              current.height === layout.height &&
+                              current.stacked === plantStacked
+                                ? current
+                                : {
+                                    width: layout.width,
+                                    height: layout.height,
+                                    stacked: plantStacked,
+                                  },
+                            )
+                          }
+                          style={[
+                            $plantedPrimaryPill,
+                            compact && $plantedPrimaryPillCompact,
+                            plantStacked && $plantedPrimaryPillStacked,
+                            { borderColor: plantedAttack.attackerColor },
+                            !plantStacked && inwardSign < 0 && $plantedRowReverse,
+                            pressed && $plantedPressed,
+                          ]}
+                        >
+                          <Text
+                            text={formatSigned(-primaryPower)}
+                            weight="bold"
+                            maxFontSizeMultiplier={1.2}
+                            style={[
+                              $plantedPrimaryText,
+                              (compact || plantStacked) && $plantedPrimaryTextCompact,
+                            ]}
+                          />
+                          <View style={{ transform: [{ rotate: `${inwardSign * 90}deg` }] }}>
+                            <Sword
+                              size={plantStacked ? 14 : compact ? 16 : 18}
+                              color={plantedAttack.attackerColor}
+                              outline={swordOutline}
+                            />
+                          </View>
+                        </View>
+                      </Animated.View>
+                    )}
+                  </BoardPressable>
+                  <View
+                    testID={`life-seat-${seatNumber}-planted-secondary`}
+                    pointerEvents="box-none"
+                    onLayout={({ nativeEvent: { layout } }) =>
+                      setPlantedSecondary((current) =>
+                        current?.width === layout.width && current.stacked === plantStacked
+                          ? current
+                          : { width: layout.width, stacked: plantStacked },
+                      )
+                    }
+                    style={[
+                      $plantedSecondaryRow,
+                      stackedPowerCluster && $plantedSecondaryRowStacked,
+                      extraBottomHitRoom > 0 && { top: extraBottomHitRoom },
+                    ]}
+                  >
+                    {hasPowerOption ? (
+                      <BoardPressable
+                        testID={`life-seat-${seatNumber}-planted-one`}
+                        accessibilityRole="button"
+                        accessibilityLabel={labelFor(-1)}
+                        hitSlop={{ top: 6, bottom: 0, left: 6, right: 6 }}
+                        onPress={() => {
+                          triggerStab()
+                          plantedAttack.onHit(1)
+                        }}
+                        style={({ pressed }) => [$plantedSecondaryPill, pressed && $plantedPressed]}
+                      >
+                        <Text
+                          text={formatSigned(-1)}
+                          size="xs"
+                          weight="bold"
+                          maxFontSizeMultiplier={1.2}
+                          style={$plantedSecondaryText}
+                        />
+                      </BoardPressable>
+                    ) : null}
+                    <BoardPressable
+                      testID={`life-seat-${seatNumber}-planted-dismiss`}
+                      accessibilityRole="button"
+                      accessibilityLabel={translate("common:done")}
+                      hitSlop={{ top: 8, bottom: 0, left: 8, right: 8 }}
+                      onPress={plantedAttack.onDismiss}
+                      style={({ pressed }) => [$plantedDismissPill, pressed && $plantedPressed]}
+                    >
+                      <Svg width={11} height={11} viewBox="0 0 12 12">
+                        <Path
+                          d="M2.5 2.5 L9.5 9.5 M9.5 2.5 L2.5 9.5"
+                          stroke="#FFFFFF"
+                          strokeWidth={2}
+                          strokeLinecap="round"
+                        />
+                      </Svg>
+                    </BoardPressable>
+                  </View>
+                </View>
+              </Animated.View>
+            </Animated.View>
+          </View>
+        </View>
       ) : null}
     </View>
   )
@@ -749,13 +1087,18 @@ const $centered: ViewStyle = { alignItems: "center", justifyContent: "center" }
 const $targetOutline: ViewStyle = { borderWidth: 2 }
 
 const STAB_DISTANCE = 10
-const PLANT_PULL_SPRING = { damping: 16, stiffness: 220, mass: 0.75 }
+const PLANT_CLUSTER_PAD = 30
+const PLANT_CLUSTER_STACKED_POWER_PAD = 56
+const PLANT_PULL_SPRING = { damping: 18, stiffness: 220, mass: 0.75, overshootClamping: true }
 
 const $plantedCluster: ViewStyle = {
   alignItems: "center",
   justifyContent: "center",
   // why: symmetric top/bottom room keeps the primary pill dead-level with the resting − while keeping the secondary row above it inside the view's hit bounds.
-  paddingVertical: 30,
+  paddingVertical: PLANT_CLUSTER_PAD,
+}
+const $plantedClusterStackedPower: ViewStyle = {
+  paddingVertical: PLANT_CLUSTER_STACKED_POWER_PAD,
 }
 const $plantedPrimaryPill: ViewStyle = {
   flexDirection: "row",
@@ -778,6 +1121,15 @@ const $plantedPrimaryPillCompact: ViewStyle = {
   minHeight: 32,
   gap: 4,
 }
+const $plantedPrimaryPillStacked: ViewStyle = {
+  flexDirection: "column",
+  paddingHorizontal: 5,
+  paddingVertical: 4,
+  minWidth: 32,
+  minHeight: 42,
+  gap: 2,
+  borderRadius: 14,
+}
 const $plantedRowReverse: ViewStyle = { flexDirection: "row-reverse" }
 const $plantedPrimaryText: TextStyle = {
   color: "#FFFFFF",
@@ -794,6 +1146,10 @@ const $plantedSecondaryRow: ViewStyle = {
   flexDirection: "row",
   alignItems: "center",
   gap: 6,
+}
+const $plantedSecondaryRowStacked: ViewStyle = {
+  flexDirection: "column-reverse",
+  gap: 4,
 }
 const $plantedSecondaryPill: ViewStyle = {
   paddingHorizontal: 9,

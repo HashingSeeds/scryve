@@ -24,8 +24,10 @@ import { commanderBoardSeats, lifeInk } from "./commanderDamageLayout"
 import { mixColorsInLinearLight } from "./GameMenuButtonShape"
 import {
   centeredRow,
+  identityRowEnd,
   LifeCard,
   type LifeCardCommanderDamage,
+  type LifeCardProps,
   proWatermarkPlacement,
   seatIdentityPlacement,
 } from "./LifeCard"
@@ -69,6 +71,80 @@ function card(life: number, onChange = jest.fn()) {
 
 const renderCard = (life: number) => render(card(life))
 const rowMiddle = (style: ViewStyle) => Number(style.bottom) + Number(style.height) / 2
+
+describe("identityRowEnd", () => {
+  it("tracks the rightmost edge from child widths on a commander seat even when a rename shifts sibling chips", () => {
+    expect(
+      identityRowEnd({
+        headMark: true,
+        gap: 8,
+        identityRowAt: { x: 60, width: 160 },
+        nameWidth: 80,
+        diceChips: { shown: false },
+      }),
+    ).toBe(180)
+
+    expect(
+      identityRowEnd({
+        headMark: true,
+        gap: 8,
+        identityRowAt: { x: 96, width: 108 },
+        nameWidth: 0,
+        diceChips: { shown: true, width: 86 },
+      }),
+    ).toBe(197)
+
+    expect(
+      identityRowEnd({
+        headMark: true,
+        gap: 8,
+        identityRowAt: { x: 96, width: 108 },
+        nameWidth: 0,
+        diceChips: { shown: true },
+      }),
+    ).toBe(204)
+
+    expect(
+      identityRowEnd({
+        headMark: true,
+        gap: 8,
+        identityRowAt: { x: 60, width: 160 },
+        nameWidth: 60,
+        diceChips: { shown: false },
+        turnChip: { shown: true, width: 52 },
+      }),
+    ).toBe(200)
+
+    const beforeRename = identityRowEnd({
+      headMark: true,
+      gap: 8,
+      identityRowAt: { x: 60, width: 200 },
+      nameWidth: 40,
+      diceChips: { shown: true, width: 86 },
+    })
+    const afterRename = identityRowEnd({
+      headMark: true,
+      gap: 8,
+      identityRowAt: { x: 60, width: 200 },
+      nameWidth: 84,
+      diceChips: { shown: true, width: 86 },
+    })
+    expect(beforeRename).toBe(227)
+    expect(afterRename).toBe(249)
+  })
+
+  it("accounts for overflowing dice chips on non-commander seats too", () => {
+    expect(
+      identityRowEnd({
+        headMark: false,
+        gap: 8,
+        identityRowAt: { x: 16, width: 90 },
+        nameWidth: 20,
+        diceChips: { shown: true, width: 95 },
+      }),
+    ).toBe(139)
+  })
+})
 
 describe("centeredRow", () => {
   it("centers a team zone's bottom row and skips its empty parts", () => {
@@ -1298,5 +1374,207 @@ describe("LifeCard", () => {
     expect(Haptics.notificationAsync).toHaveBeenCalledTimes(2)
     expect(view.getByTestId("life-total-seat-1").props.children).toBe("13")
     motion.mockRestore()
+  })
+
+  it("keeps commander tokens clear of coin-flip and first-player chips, then restores them once dismissed", () => {
+    const seatProps = (chips: NonNullable<LifeCardProps["dice"]>["chips"]) => (
+      <ThemeProvider initialContext="dark">
+        <LifeCard
+          playerId={commanderIds[0]}
+          playerName="Player 1"
+          seatNumber={1}
+          life={41}
+          color="#EC297B"
+          contentRotation={-90}
+          contentInsets={{
+            top: 44,
+            bottom: 0,
+            left: 0,
+            right: 0,
+            cutout: { edge: "top", side: "right", size: 44 },
+          }}
+          commanderDamage={commanderDamage({ players: commanderPlayers })}
+          seatTable={{
+            rules: playTableRules("mtg", "commander"),
+            counters: {},
+            held: ["monarch"],
+            editable: true,
+            adjustCounter: jest.fn(),
+            takeDesignation: jest.fn(),
+            releaseDesignation: jest.fn(),
+          }}
+          dice={{
+            chips,
+            onPress: jest.fn(),
+            onPressChip: jest.fn(),
+            bag: { tools: ["d20", "coin"], rollFor: jest.fn() },
+          }}
+          onChange={jest.fn()}
+        />
+      </ThemeProvider>
+    )
+
+    const view = render(
+      seatProps([
+        { kind: "roll", roll: { tool: "coin", value: "Heads" }, seatId: commanderIds[0] },
+      ]),
+    )
+    fireEvent(view.getByTestId("life-card-seat-1"), "layout", {
+      nativeEvent: { layout: { x: 0, y: 0, width: 200, height: 340 } },
+    })
+    fireEvent(view.getByTestId("life-identity-row-seat-1"), "layout", {
+      nativeEvent: { layout: { x: 121, y: 150, width: 98, height: 32 } },
+    })
+    fireEvent(view.getByTestId("life-identity-seat-1"), "layout", {
+      nativeEvent: { layout: { x: 6, y: 0, width: 0, height: 32 } },
+    })
+    fireEvent(view.getByTestId("dice-chips-seat-1"), "layout", {
+      nativeEvent: { layout: { x: 14, y: 0, width: 86, height: 32 } },
+    })
+
+    expect(view.queryByTestId("designation-chip-1-monarch")).toBeNull()
+
+    view.rerender(seatProps([{ kind: "first" }]))
+    fireEvent(view.getByTestId("dice-chips-seat-1"), "layout", {
+      nativeEvent: { layout: { x: 25, y: 0, width: 56, height: 32 } },
+    })
+    expect(view.queryByTestId("designation-chip-1-monarch")).toBeNull()
+
+    view.rerender(seatProps([]))
+    fireEvent(view.getByTestId("life-identity-seat-1"), "layout", {
+      nativeEvent: { layout: { x: 29, y: 0, width: 40, height: 32 } },
+    })
+    expect(view.getByTestId("designation-chip-1-monarch")).toBeTruthy()
+  })
+
+  it("re-checks token room when a commander seat rename widens the name beside an unresized coin chip", () => {
+    const view = render(
+      <ThemeProvider initialContext="dark">
+        <LifeCard
+          playerId={commanderIds[0]}
+          playerName="Ada"
+          seatNumber={1}
+          life={40}
+          color="#EC297B"
+          contentRotation={-90}
+          commanderDamage={commanderDamage({ players: commanderPlayers })}
+          seatTable={{
+            rules: playTableRules("mtg", "commander"),
+            counters: {},
+            held: ["monarch"],
+            editable: true,
+            adjustCounter: jest.fn(),
+            takeDesignation: jest.fn(),
+            releaseDesignation: jest.fn(),
+          }}
+          dice={{
+            chips: [
+              { kind: "roll", roll: { tool: "coin", value: "Heads" }, seatId: commanderIds[0] },
+            ],
+            onPress: jest.fn(),
+            onPressChip: jest.fn(),
+            bag: { tools: ["d20", "coin"], rollFor: jest.fn() },
+          }}
+          onChange={jest.fn()}
+        />
+      </ThemeProvider>,
+    )
+    fireEvent(view.getByTestId("life-card-seat-1"), "layout", {
+      nativeEvent: { layout: { x: 0, y: 0, width: 200, height: 340 } },
+    })
+    fireEvent(view.getByTestId("life-identity-row-seat-1"), "layout", {
+      nativeEvent: { layout: { x: 70, y: 150, width: 200, height: 32 } },
+    })
+    fireEvent(view.getByTestId("life-identity-seat-1"), "layout", {
+      nativeEvent: { layout: { x: 33, y: 0, width: 40, height: 32 } },
+    })
+    fireEvent(view.getByTestId("dice-chips-seat-1"), "layout", {
+      nativeEvent: { layout: { x: 81, y: 0, width: 86, height: 32 } },
+    })
+    expect(view.getByTestId("designation-chip-1-monarch")).toBeTruthy()
+
+    fireEvent(view.getByTestId("life-identity-seat-1"), "layout", {
+      nativeEvent: { layout: { x: 11, y: 0, width: 84, height: 32 } },
+    })
+    expect(view.queryByTestId("designation-chip-1-monarch")).toBeNull()
+  })
+
+  it("keeps cached dice chip width when a reused seat switches players with an unchanged chip", () => {
+    const seat = (playerId: string) => (
+      <ThemeProvider initialContext="dark">
+        <LifeCard
+          playerId={playerId}
+          playerName="Ada"
+          seatNumber={1}
+          life={40}
+          color="#EC297B"
+          contentRotation={-90}
+          commanderDamage={commanderDamage({ players: commanderPlayers })}
+          seatTable={{
+            rules: playTableRules("mtg", "commander"),
+            counters: {},
+            held: ["monarch"],
+            editable: true,
+            adjustCounter: jest.fn(),
+            takeDesignation: jest.fn(),
+            releaseDesignation: jest.fn(),
+          }}
+          dice={{
+            chips: [{ kind: "first" }],
+            onPress: jest.fn(),
+            onPressChip: jest.fn(),
+            bag: { tools: ["d20", "coin"], rollFor: jest.fn() },
+          }}
+          onChange={jest.fn()}
+        />
+      </ThemeProvider>
+    )
+    const view = render(seat("game-1-seat-1"))
+    fireEvent(view.getByTestId("life-card-seat-1"), "layout", {
+      nativeEvent: { layout: { x: 0, y: 0, width: 200, height: 340 } },
+    })
+    fireEvent(view.getByTestId("life-identity-row-seat-1"), "layout", {
+      nativeEvent: { layout: { x: 70, y: 150, width: 200, height: 32 } },
+    })
+    fireEvent(view.getByTestId("life-identity-seat-1"), "layout", {
+      nativeEvent: { layout: { x: 54, y: 0, width: 40, height: 32 } },
+    })
+    fireEvent(view.getByTestId("dice-chips-seat-1"), "layout", {
+      nativeEvent: { layout: { x: 102, y: 0, width: 44, height: 32 } },
+    })
+    expect(view.getByTestId("designation-chip-1-monarch")).toBeTruthy()
+
+    view.rerender(seat("game-2-seat-1"))
+    expect(view.getByTestId("designation-chip-1-monarch")).toBeTruthy()
+  })
+
+  it("raises life controls above the readout while a commander sword is planted", () => {
+    const view = render(
+      <ThemeProvider initialContext="dark">
+        <LifeCard
+          playerId={commanderIds[0]}
+          playerName="Ada"
+          seatNumber={1}
+          life={40}
+          color="#E5484D"
+          commanderDamage={commanderDamage({
+            players: commanderPlayers,
+            plantedAttack: {
+              attackerColor: "#7F56D9",
+              power: 1,
+              flying: false,
+              onHit: jest.fn(),
+              onDismiss: jest.fn(),
+            },
+          })}
+          onChange={jest.fn()}
+        />
+      </ThemeProvider>,
+    )
+    let node = view.getByTestId("life-control-zones").parent
+    while (node && StyleSheet.flatten(node.props.style)?.zIndex === undefined) {
+      node = node.parent
+    }
+    expect(StyleSheet.flatten(node?.props.style)).toMatchObject({ zIndex: 3 })
   })
 })

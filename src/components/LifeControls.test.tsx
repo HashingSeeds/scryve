@@ -5,7 +5,15 @@ import { PLAYER_COLORS } from "@/features/game/domain"
 import { ThemeProvider } from "@/theme/context"
 import { accessibleForeground, contrastRatio } from "@/utils/colorContrast"
 
-import { glyphSlide, LifeControls, lifeControlTestId, totalTargetBox } from "./LifeControls"
+import {
+  glyphSlide,
+  LifeControls,
+  lifeControlTestId,
+  plantedPlacement,
+  plantedPrimaryHitSlop,
+  shouldStackPlantedPill,
+  totalTargetBox,
+} from "./LifeControls"
 
 describe("LifeControls", () => {
   it("maps taps to one life and delegates long presses to custom amount editing", () => {
@@ -378,5 +386,212 @@ describe("glyphSlide", () => {
   it("leaves the glyph alone when the grid stays in its corner", () => {
     const grid = { x: 8, y: 8, width: 60, height: 70 }
     expect(glyphSlide({ edge: "top", bounds: grid }, sidewaysSeat, 50, 4)).toBeUndefined()
+  })
+})
+
+describe("plantedPlacement", () => {
+  it("pulls inward cleanly on spacious upright and sideways seats without crowding the life total", () => {
+    const upright = plantedPlacement({
+      run: 380,
+      edgeInset: 8,
+      lifeWidth: 154,
+      pillWidth: 68,
+      clusterHeight: 96,
+      sideways: false,
+    })
+    expect(upright).toEqual({
+      pull: 19,
+      scale: 1,
+      outerEdge: 27,
+      innerEdge: 95,
+      clearance: 18,
+    })
+    expect(upright.innerEdge).toBeLessThanOrEqual((380 - 154) / 2 - 10)
+
+    const sideways = plantedPlacement({
+      run: 300,
+      edgeInset: 8,
+      lifeWidth: 96,
+      pillWidth: 68,
+      clusterHeight: 96,
+      sideways: true,
+    })
+    expect(sideways).toEqual({
+      pull: 13,
+      scale: 1,
+      outerEdge: 21,
+      innerEdge: 89,
+      clearance: 13,
+    })
+    expect(sideways.outerEdge).toBe(21)
+    expect(sideways.innerEdge).toBeLessThanOrEqual((300 - 96) / 2 - 10)
+  })
+
+  it("stacks narrow 10-player seats cleanly without overlapping life or clipping short cards", () => {
+    expect(
+      shouldStackPlantedPill({
+        run: 160,
+        edgeInset: 8,
+        lifeWidth: 77,
+        horizontalPillWidth: 58,
+        compact: true,
+      }),
+    ).toBe(true)
+
+    const stacked = plantedPlacement({
+      run: 160,
+      crossRun: 120,
+      edgeInset: 8,
+      lifeWidth: 77,
+      pillWidth: 32,
+      clusterHeight: 102,
+      sideways: true,
+      compact: true,
+    })
+    expect(stacked.pull).toBe(0)
+    expect(stacked.scale).toBe(1)
+    expect(stacked.outerEdge).toBe(5.5)
+    expect(stacked.clearance).toBe(4)
+    expect(stacked.innerEdge).toBe(37.5)
+    expect(stacked.outerEdge).toBeGreaterThanOrEqual(4)
+    expect(stacked.innerEdge).toBeLessThanOrEqual((160 - 77) / 2 - 4)
+
+    const scaledSlop = plantedPrimaryHitSlop({ width: 32, height: 32, scale: 0.72 })
+    expect(scaledSlop).toBeDefined()
+    expect((32 + scaledSlop!.top + scaledSlop!.bottom) * 0.72).toBeGreaterThanOrEqual(44)
+    expect((32 + scaledSlop!.outer + scaledSlop!.inner) * 0.72).toBeGreaterThanOrEqual(44)
+    expect(scaledSlop!.top).toBeLessThanOrEqual(6)
+
+    const shortStackedSlop = plantedPrimaryHitSlop({
+      width: 32,
+      height: 42,
+      scale: 0.5,
+    })
+    expect((42 + shortStackedSlop!.top + shortStackedSlop!.bottom) * 0.5).toBeGreaterThanOrEqual(44)
+
+    const independentPrimarySlop = plantedPrimaryHitSlop({ width: 34, height: 42, scale: 1 })
+    expect(34 + independentPrimarySlop!.outer + independentPrimarySlop!.inner).toBe(44)
+
+    const clipped = totalTargetBox(
+      { width: 77, height: 43, y: -2 },
+      { width: 220, height: 160 },
+      90,
+      1,
+      41.5,
+    )
+    expect(clipped.top).toBe(41.5)
+    expect(clipped.top + clipped.height).toBeCloseTo(160 - 41.5 + 10, 2)
+  })
+
+  it("positions the planted cluster unconstrained on the full card, reaches 44dp on 10-player seats, and maps 180° padding to the inner side", () => {
+    const window = Dimensions.get("window")
+    Dimensions.set({ window: { ...window, fontScale: 1 } })
+    try {
+      const renderSeat = (contentRotation: 0 | 90 | 180, width: number, height: number) => {
+        const view = render(
+          <ThemeProvider initialContext="light">
+            <LifeControls
+              playerName="Ada"
+              compact
+              contentRotation={contentRotation}
+              totalInk={{ width: 87, height: 48, y: -2 }}
+              onOpenEditor={jest.fn()}
+              plantedAttack={{
+                attackerColor: "#E5484D",
+                power: 4,
+                flying: false,
+                onHit: jest.fn(),
+                onDismiss: jest.fn(),
+              }}
+              onChange={jest.fn()}
+            />
+          </ThemeProvider>,
+        )
+        fireEvent(view.getByTestId("life-control-zones"), "layout", {
+          nativeEvent: { layout: { width, height } },
+        })
+        fireEvent(view.getByTestId("life-seat-1-planted-pill"), "layout", {
+          nativeEvent: { layout: { width: 32, height: 42 } },
+        })
+        fireEvent(view.getByTestId("life-seat-1-planted-secondary"), "layout", {
+          nativeEvent: { layout: { width: 34, height: 52 } },
+        })
+        return view
+      }
+
+      const tenPlayer = renderSeat(0, 148.8, 171)
+      const tenPrimary = StyleSheet.flatten(
+        tenPlayer.getByTestId("life-seat-1-planted-primary").props.style,
+      )
+      const tenLayout = plantedPlacement({
+        run: 148.8,
+        crossRun: 171,
+        edgeInset: 8,
+        lifeWidth: 87,
+        pillWidth: 34,
+        clusterHeight: 154,
+        sideways: false,
+        compact: true,
+      })
+      expect(
+        (32 + Number(tenPrimary.paddingLeft) + Number(tenPrimary.paddingRight)) * tenLayout.scale,
+      ).toBeGreaterThanOrEqual(44)
+      expect(
+        (42 + Number(tenPrimary.paddingTop) + Number(tenPrimary.paddingBottom)) * tenLayout.scale,
+      ).toBeGreaterThanOrEqual(44)
+      expect(StyleSheet.flatten(tenPlayer.getByTestId("life-seat-1--1").props.style)).toMatchObject(
+        { position: "absolute" },
+      )
+      const tenCluster = StyleSheet.flatten(
+        tenPlayer.getByTestId("life-seat-1-planted").props.style,
+      )
+      expect(Number(tenCluster.paddingHorizontal)).toBeGreaterThanOrEqual(
+        Math.max(Number(tenPrimary.paddingLeft), Number(tenPrimary.paddingRight)),
+      )
+      tenPlayer.unmount()
+
+      const sideways = renderSeat(90, 120, 170)
+      const sidewaysPrimary = StyleSheet.flatten(
+        sideways.getByTestId("life-seat-1-planted-primary").props.style,
+      )
+      const sidewaysAnchor = StyleSheet.flatten(sideways.getByTestId("life-seat-1--1").props.style)
+      const sidewaysScale = 120 / 154
+      expect(
+        (32 + Number(sidewaysPrimary.paddingLeft) + Number(sidewaysPrimary.paddingRight)) *
+          sidewaysScale,
+      ).toBeGreaterThanOrEqual(44)
+      expect(Number(sidewaysAnchor.width)).toBeGreaterThanOrEqual(154)
+      expect(
+        StyleSheet.flatten(sideways.getByTestId("life-seat-1-planted").props.style),
+      ).toMatchObject({ paddingVertical: 56 })
+      expect(sideways.getByTestId("life-seat-1-planted-dismiss")).toBeTruthy()
+      sideways.unmount()
+
+      const inverted = renderSeat(180, 174, 120)
+      const invertedPrimary = StyleSheet.flatten(
+        inverted.getByTestId("life-seat-1-planted-primary").props.style,
+      )
+      const invertedTarget = StyleSheet.flatten(
+        inverted.getByTestId("life-total-target-seat-1").props.style,
+      )
+      const invertedLayout = plantedPlacement({
+        run: 174,
+        crossRun: 120,
+        edgeInset: 8,
+        lifeWidth: 87,
+        pillWidth: 34,
+        clusterHeight: 154,
+        sideways: false,
+        compact: true,
+      })
+      const primaryInnerEdge = invertedLayout.innerEdge - ((34 - 32) / 2) * invertedLayout.scale
+      const buttonInnerEdge =
+        primaryInnerEdge + Number(invertedPrimary.paddingLeft) * invertedLayout.scale
+      expect(Number(invertedTarget.left)).toBeGreaterThanOrEqual(buttonInnerEdge - 1e-6)
+      expect(Number(invertedTarget.left)).toBeLessThanOrEqual(174 / 2)
+      inverted.unmount()
+    } finally {
+      Dimensions.set({ window })
+    }
   })
 })
