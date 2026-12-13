@@ -1,4 +1,4 @@
-import { cardTextLinesTopFirst, NAME_LINES_FROM_CARD_TOP } from "./cardScan"
+import { cardTitleVariants, NAME_LINES_FROM_CARD_TOP } from "./cardScan"
 
 const SHORTLIST_SIZE = 40
 const MIN_SIMILARITY = 0.85
@@ -287,36 +287,53 @@ function looksLikeTypeLine(line: string) {
  */
 // why: the first rows hold the title, and cleanup drops rows that are no text, so it runs per row.
 function titleRows(rowsFromCardTop: string[][], count: number) {
-  const rows: string[][] = []
+  const rows: { whole: string[]; firstPiece: string[]; rawWhole: string; rawFirst?: string }[] = []
   for (const row of rowsFromCardTop) {
     if (rows.length >= count) break
-    const readings = cardTextLinesTopFirst(row)
-    if (readings.length) rows.push(readings)
+    const [rawWhole = "", rawFirst] = row
+    const whole = cardTitleVariants(rawWhole)
+    const firstPiece = rawFirst ? cardTitleVariants(rawFirst) : []
+    if (whole.length || firstPiece.length) {
+      rows.push({ whole, firstPiece, rawWhole, rawFirst })
+    }
   }
   return rows
 }
 
 /**
  * why: a card peeking out from behind the front one shows its name above the front card's,
- * so the lowest name in the title band wins. The front card's type line ends the band, which
- * keeps rules text like "Vigilance" out.
+ * so the lowest name in the title band wins. Returning the peeking names above it lets the
+ * scanner keep their cooldown warm while they remain visible behind the stack.
  */
-export function nameFromCardTop(index: CardNameIndex, rowsFromCardTop: string[][]) {
+export function namesFromCardTop(index: CardNameIndex, rowsFromCardTop: string[][]) {
   let lowest: CardNameMatch | undefined
-  for (const [whole, firstPiece] of titleRows(rowsFromCardTop, NAME_BAND_LINES)) {
+  const seenNames: string[] = []
+  for (const { whole, firstPiece, rawWhole, rawFirst } of titleRows(
+    rowsFromCardTop,
+    NAME_BAND_LINES,
+  )) {
     // why: OCR can join rules text to the type line ("Vigilance Creature Human Doctor") or a mana cost to a title with a type word in it ("Battle Hymn 1R"), so the text after the first piece tells them apart.
     const afterFirstPiece =
-      firstPiece && whole.startsWith(firstPiece) ? whole.slice(firstPiece.length) : whole
+      rawFirst && rawWhole.startsWith(rawFirst) ? rawWhole.slice(rawFirst.length) : rawWhole
     const name =
-      firstUnambiguousCardName(index, [whole]) ??
-      (firstPiece && !looksLikeTypeLine(afterFirstPiece)
-        ? firstUnambiguousCardName(index, [firstPiece])
+      firstUnambiguousCardName(index, whole) ??
+      (firstPiece.length && !looksLikeTypeLine(afterFirstPiece)
+        ? firstUnambiguousCardName(index, firstPiece)
         : undefined)
-    if (!name && looksLikeTypeLine(whole)) break
-    // why: a card printed under another name shows its real name below it, and the printed name is the one to show.
-    if (name) lowest = name.name === lowest?.name && !name.printedName ? lowest : name
+    const strippedWhole = whole.at(-1) ?? rawWhole
+    if (!name && looksLikeTypeLine(strippedWhole)) break
+    if (name) {
+      if (!seenNames.includes(name.name)) seenNames.push(name.name)
+      // why: a card printed under another name shows its real name below it, and the printed name is the one to show.
+      lowest = name.name === lowest?.name && !name.printedName ? lowest : name
+    }
   }
-  return lowest
+  const peeking = lowest ? seenNames.filter((name) => name !== lowest.name) : []
+  return { match: lowest, peeking }
+}
+
+export function nameFromCardTop(index: CardNameIndex, rowsFromCardTop: string[][]) {
+  return namesFromCardTop(index, rowsFromCardTop).match
 }
 
 export function closestNamesFromCardTop(
@@ -325,9 +342,12 @@ export function closestNamesFromCardTop(
   count: number,
 ): string[] {
   const best = new Map<number, number>()
-  for (const [reading] of titleRows(rowsFromCardTop, NAME_LINES_FROM_CARD_TOP))
+  for (const { whole } of titleRows(rowsFromCardTop, NAME_LINES_FROM_CARD_TOP)) {
+    const reading = whole[0]
+    if (!reading) continue
     for (const { nameIndex, similarity: score } of rankedNames(index, reading))
       if (score > (best.get(nameIndex) ?? -1)) best.set(nameIndex, score)
+  }
   return [...best]
     .sort((a, b) => b[1] - a[1])
     .slice(0, count)

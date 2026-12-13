@@ -1,8 +1,12 @@
 const NAME_CHARACTERS = /[^\p{L}\p{N}\s'’,:!.&-]/gu
+const MANA_COSTS = /\{[^}]*\}/gu
 const MANA_COSTS_AND_NUMBERS = /\{[^}]*\}|(?<![\p{L}\p{N}])\p{N}+(?![\p{L}\p{N}])/gu
+const TRAILING_MANA_NUMBER = /\s+\d{1,2}$/
 const SET_CODE_LINE = /^(?:\p{Lu}{1,3}\s*)+$/u
 // why: denominator needs 2+ digits or a leading zero (e.g. 001/001) so creature power/toughness like 2/3 or 4/4 never parses as a collector ratio.
 const COLLECTOR_RATIO = /\b0*([1-9]\d{0,3}[a-z]?)\s*\/\s*(?:0+[1-9]\d{0,3}|[1-9]\d{1,3})\b/i
+const TOKEN_COLLECTOR_RATIO = /\b0*[1-9]\d{0,3}\s*\/\s*(?:0+[1-9]\d{0,3}|[1-9]\d{1,3})\s+T\b/
+const TOKEN_COLLECTOR_LINE = /^(?:T\s+0*\d{2,4}|0*\d{2,4}\s+T)\b/
 // why: single source of truth for both JS collector-strip parsing and native foil-star detection, so new TCG languages ship via OTA without a native rebuild.
 export const COLLECTOR_LANGUAGES = [
   "EN",
@@ -59,6 +63,7 @@ export type CollectorHint = {
   collectorNumber?: string
   language?: string
   isFoilStar?: boolean
+  isToken?: boolean
   // why: set by scanHintForCard from the card's own printings, since only those say which artist names are real.
   artist?: string
 }
@@ -76,8 +81,10 @@ export function collectorHintFromCardBottom(blocks: readonly string[]): Collecto
   let collectorNumber: string | undefined
   let language: string | undefined
   const isFoilStar = FOIL_STAR.test(joined) || undefined
+  let isToken: true | undefined
 
   for (const line of raw) {
+    if (TOKEN_COLLECTOR_RATIO.test(line) || TOKEN_COLLECTOR_LINE.test(line)) isToken = true
     const ratio = COLLECTOR_RATIO.exec(line)
     if (ratio && !collectorNumber) collectorNumber = ratio[1].toLowerCase()
 
@@ -130,25 +137,51 @@ export function collectorHintFromCardBottom(blocks: readonly string[]): Collecto
     ...(collectorNumber ? { collectorNumber } : {}),
     ...(language ? { language } : {}),
     ...(isFoilStar ? { isFoilStar } : {}),
+    ...(isToken ? { isToken } : {}),
   }
+}
+
+function cleanNameLine(line: string, pattern: RegExp) {
+  return line.replace(pattern, " ").replace(NAME_CHARACTERS, " ").replace(/\s+/g, " ").trim()
+}
+
+function looksLikeTitleText(line: string, minLetterShare: number) {
+  const letters = line.match(/\p{L}/gu)?.length ?? 0
+  if (letters < 3 || letters / line.length < minLetterShare || line.length > 60) return false
+  return !SET_CODE_LINE.test(line)
+}
+
+/**
+ * why: titles like "Earth, Sector 001" contain real digits that stripping mana costs would erase,
+ * so matching tries the digit-preserving reading before the number-stripped fallback.
+ */
+export function cardTitleVariants(line: string): string[] {
+  const seen = new Set<string>()
+  const out: string[] = []
+  const push = (candidate: string, minLetterShare: number) => {
+    const key = candidate.toLowerCase()
+    if (!looksLikeTitleText(candidate, minLetterShare) || seen.has(key)) return
+    seen.add(key)
+    out.push(candidate)
+  }
+  const withDigits = cleanNameLine(line, MANA_COSTS)
+  if (/\d/.test(withDigits)) {
+    push(withDigits, 0.45)
+    const withoutTrailingMana = withDigits.replace(TRAILING_MANA_NUMBER, "").trim()
+    if (withoutTrailingMana !== withDigits) push(withoutTrailingMana, 0.5)
+  }
+  push(cleanNameLine(line, MANA_COSTS_AND_NUMBERS), 0.6)
+  return out
 }
 
 export function cardTextLinesTopFirst(blocks: string[]): string[] {
   const seen = new Set<string>()
   return blocks
     .flatMap((block) => block.split("\n"))
-    .map((line) =>
-      line
-        .replace(MANA_COSTS_AND_NUMBERS, " ")
-        .replace(NAME_CHARACTERS, " ")
-        .replace(/\s+/g, " ")
-        .trim(),
-    )
+    .map((line) => cleanNameLine(line, MANA_COSTS_AND_NUMBERS))
     .filter((line) => {
-      const letters = line.match(/\p{L}/gu)?.length ?? 0
       const key = line.toLowerCase()
-      if (letters < 3 || letters / line.length < 0.6 || line.length > 60) return false
-      if (SET_CODE_LINE.test(line) || seen.has(key)) return false
+      if (!looksLikeTitleText(line, 0.6) || seen.has(key)) return false
       seen.add(key)
       return true
     })

@@ -1,4 +1,4 @@
-import { cardTextLinesTopFirst, collectorHintFromCardBottom } from "./cardScan"
+import { cardTextLinesTopFirst, cardTitleVariants, collectorHintFromCardBottom } from "./cardScan"
 
 describe("cardTextLinesTopFirst", () => {
   it("ranks a Magic card's name first and drops mana, numbers, and repeats", () => {
@@ -123,6 +123,28 @@ describe("collectorHintFromCardBottom", () => {
       language: "qya",
       isFoilStar: true,
     })
+  })
+
+  it("marks token collector lines without flagging normal cards", () => {
+    expect(collectorHintFromCardBottom(["008/023 T", "40K • EN XAVIER RIBEIRO"])).toMatchObject({
+      setCode: "40k",
+      collectorNumber: "8",
+      language: "en",
+      isToken: true,
+    })
+    expect(collectorHintFromCardBottom(["T 0008", "FDN • EN"])).toMatchObject({
+      setCode: "fdn",
+      collectorNumber: "8",
+      isToken: true,
+    })
+    expect(collectorHintFromCardBottom(["L 0281", "TRK • EN"]).isToken).toBeUndefined()
+  })
+
+  it("preserves digits that belong in card titles while offering mana-stripped variants", () => {
+    expect(cardTitleVariants("Earth, Sector 001")).toEqual(["Earth, Sector 001", "Earth, Sector"])
+    expect(cardTitleVariants("Vault 13 3")).toEqual(["Vault 13 3", "Vault 13", "Vault"])
+    expect(cardTitleVariants("Sol Ring 1")).toEqual(["Sol Ring 1", "Sol Ring"])
+    expect(cardTitleVariants("0217 C")).toEqual([])
   })
 
   it("returns empty object for empty or unreadable lines", () => {

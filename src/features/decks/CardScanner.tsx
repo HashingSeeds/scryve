@@ -56,7 +56,7 @@ import { useReducedMotion } from "@/utils/useReducedMotion"
 
 import {
   closestNamesFromCardTop,
-  nameFromCardTop,
+  namesFromCardTop,
   type CardNameIndex,
   type CardNameMatch,
 } from "./cardNameMatch"
@@ -173,6 +173,8 @@ const HIT_THRESHOLD_CENTS = 500
 const BIG_HIT_THRESHOLD_CENTS = 2000
 const REACCEPT_COOLDOWN_MS = 4_500
 const IN_FRAME_UPGRADE_WINDOW_MS = 2_500
+// why: a hand sweeping over a stack to slide a card off blanks 2-3 frames; 4 frames (~480ms) keeps quick hand passes from wiping the cooldown.
+const BLANK_FRAMES_TO_RESET = 4
 // why: a tap meant for the readout or a button just after a card is added should not add it again.
 const ADD_ANOTHER_DEBOUNCE_MS = 350
 
@@ -726,7 +728,36 @@ export function CardScanner({
     const framing = { view: view.current, frame }
     outlinedCard.current = outlinedCardInView(photo, view.current)
     const rowsFromCardTop = framedRowsFromCardTop(photo, framing)
-    const read = nameIndex ? nameFromCardTop(nameIndex, rowsFromCardTop) : undefined
+    const frameBottomLineObjects =
+      photo.bottomLines && photo.bottomLines.length > 0
+        ? photo.bottomLines
+        : framedLineObjectsFromCardBottom(photo, framing)
+    const frameBottomLines = frameBottomLineObjects.map((line) => line.text)
+    const frameBottomHint = collectorHintFromCardBottom(frameBottomLines)
+    const { match: topRead, peeking } = nameIndex
+      ? namesFromCardTop(nameIndex, rowsFromCardTop)
+      : { match: undefined, peeking: [] }
+    const now = Date.now()
+    for (const peekingName of peeking) {
+      if (recentSeenAtByName.current.has(peekingName)) {
+        recentSeenAtByName.current.set(peekingName, now)
+      }
+    }
+    let read: CardNameMatch | undefined = frameBottomHint.isToken ? undefined : topRead
+    if (
+      !read &&
+      !frameBottomHint.isToken &&
+      frameBottomHint.setCode &&
+      frameBottomHint.collectorNumber
+    ) {
+      const bySetNumber = catalogDb.findPrintingBySetNumber(
+        game,
+        frameBottomHint.setCode,
+        frameBottomHint.collectorNumber,
+      )
+      // why: similarity below 1 keeps collector-strip fallback behind the 2-frame vote so a single OCR typo never false-scans.
+      if (bySetNumber) read = { name: bySetNumber.name, similarity: 0.99 }
+    }
     const corrected = correctedInFrame.current
     const match =
       read && corrected?.misread === read.name
@@ -734,20 +765,16 @@ export function CardScanner({
         : read
     const readLastFrame = lastFrameName.current
     lastFrameName.current = match?.name
-    const frameBottomLineObjects =
-      photo.bottomLines && photo.bottomLines.length > 0
-        ? photo.bottomLines
-        : framedLineObjectsFromCardBottom(photo, framing)
     const frameHasFoilStar = primaryFoilStar(frameBottomLineObjects)
     const lockedSet = setLock.trim().toUpperCase()
     if (frameHasFoilStar) noteFoilStar(frameBottomLineObjects, lockedSet)
     if (rowsFromCardTop.length) onRead?.({ rowsFromCardTop, photo, framing }, match?.name)
-    if (!rowsFromCardTop.length) {
+    if (!rowsFromCardTop.length && !read) {
       emptyFrames.current += 1
       const fullyEmpty = photo.lines.length === 0 && (photo.bottomLines?.length ?? 0) === 0
       // why: glare can blank the text while the card is still in view, so only frames with no text and no outlined card unlock immediate repeat scans.
       blankFrames.current = fullyEmpty && !photo.cardCorners ? blankFrames.current + 1 : 0
-      if (blankFrames.current >= 2) {
+      if (blankFrames.current >= BLANK_FRAMES_TO_RESET) {
         if (nameInFrame.current) recentSeenAtByName.current.delete(nameInFrame.current)
         if (correctedInFrame.current)
           recentSeenAtByName.current.delete(correctedInFrame.current.misread)
@@ -768,13 +795,12 @@ export function CardScanner({
     }
     emptyFrames.current = 0
     blankFrames.current = 0
-    if (!nameIndex || !match) {
+    if ((!nameIndex && !read) || !match) {
       recentVotes.current = [...recentVotes.current.slice(-2), undefined]
       // why: glare can hide the name of a card that was already read, and that card is still the one in view.
       if (!nameInFrame.current) setStatus(nameIndex ? "unsure" : "loading")
       return
     }
-    const frameBottomLines = frameBottomLineObjects.map((line) => line.text)
     const combinedBottomLines =
       candidateName.current === match.name
         ? [...candidateBottomLines.current, ...frameBottomLines]
@@ -852,9 +878,11 @@ export function CardScanner({
     recentSeenAtByName.current.set(match.name, Date.now())
     // why: the card counts as in the deck from here, before add() puts it in addedRef.
     setStatus(singleton && !BASIC_LANDS.has(match.name) ? { alreadyInDeck: match.name } : "same")
-    const alternates = closestNamesFromCardTop(nameIndex, rowsFromCardTop, ALTERNATE_COUNT + 1)
-      .filter((name) => name !== match.name)
-      .slice(0, ALTERNATE_COUNT)
+    const alternates = nameIndex
+      ? closestNamesFromCardTop(nameIndex, rowsFromCardTop, ALTERNATE_COUNT + 1)
+          .filter((name) => name !== match.name)
+          .slice(0, ALTERNATE_COUNT)
+      : []
     if (lockedSet && !resolved.printing) {
       rejectedBySetLock.current.add(match.name)
       session.current.skipped += 1
