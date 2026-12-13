@@ -30,11 +30,25 @@ export type CardPhotoText = {
   detection?: { rectangles: CardRectangle[]; thermal?: "nominal" | "fair" | "serious" | "critical" }
 }
 
+export type CardCameraCapabilities = {
+  minZoom: number
+  maxZoom: number
+  zoomPresets: number[]
+  hasTorch: boolean
+  torchLevels: number
+}
+
 type CardTextCameraProps = ViewProps & {
   active: boolean
   guide?: Point & { width: number; height: number }
   torch?: boolean
+  torchLevel?: number
+  zoom?: number
+  foilLanguages?: readonly string[]
+  minCardShare?: number
+  accurateFallback?: boolean
   onText: (event: { nativeEvent: CardPhotoText }) => void
+  onCapabilities?: (event: { nativeEvent: CardCameraCapabilities }) => void
 }
 
 type CardTextReaderModule = {

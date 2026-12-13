@@ -1,30 +1,10 @@
 const NAME_CHARACTERS = /[^\p{L}\p{N}\s'’,:!.&-]/gu
 const MANA_COSTS_AND_NUMBERS = /\{[^}]*\}|(?<![\p{L}\p{N}])\p{N}+(?![\p{L}\p{N}])/gu
 const SET_CODE_LINE = /^(?:\p{Lu}{1,3}\s*)+$/u
-// why: denominator requires 2+ digits so creature power/toughness like 2/3 or 4/4 never parses as a collector ratio.
-const COLLECTOR_RATIO = /\b0*([1-9]\d{0,3}[a-z]?)\s*\/\s*0*[1-9]\d{1,3}\b/i
-const SET_AND_LANG = /\b([A-Z0-9]{3,5})\s*[•·★*.-]?\s*(EN|JA|JP|FR|DE|IT|ES|PT|KO|RU|ZHS|ZHT)\b/
-const SET_AND_GLUED_LANG =
-  /\b([A-Z0-9]{3,5})\s+[•·★*.-]?(EN|JA|JP|FR|DE|IT|ES|PT|KO|RU|ZHS|ZHT)(?=[A-Z])/
-const STANDALONE_SET_TOKEN = /\b([A-Z][A-Z0-9]{2,4})\b/g
-const SET_AND_NUMBER =
-  /\b([A-Z][A-Z0-9]{2,4})\b(?:\s*[•·★*.-]?\s*(?:EN|JA|JP|FR|DE|IT|ES|PT|KO|RU|ZHS|ZHT|[CURMSLTBP]))?\s*[•·★*.#/-]?\s*0*([1-9]\d{0,3}[a-zA-Z]?)\b/
-const COPYRIGHT_TAIL = /[©®].*$/
-const STANDALONE_COLLECTOR = /\b(0\d{2,3}[a-z]?)\b/i
-// why: 2020-2022 cards print an unpadded number ("505") on its own line above the set code.
-const BARE_COLLECTOR_LINE = /^([1-9]\d{0,3}[a-z]?)(?:\s+[CURMSLTBP])?$/i
-const FOIL_STAR = /[★☆]/
-const IGNORED_SET_TOKENS = new Set([
-  "TM",
-  "WOTC",
-  "LLC",
-  "INC",
-  "USA",
-  "CBS",
-  "THE",
-  "AND",
-  "FOR",
-  "ALL",
+// why: denominator needs 2+ digits or a leading zero (e.g. 001/001) so creature power/toughness like 2/3 or 4/4 never parses as a collector ratio.
+const COLLECTOR_RATIO = /\b0*([1-9]\d{0,3}[a-z]?)\s*\/\s*(?:0+[1-9]\d{0,3}|[1-9]\d{1,3})\b/i
+// why: single source of truth for both JS collector-strip parsing and native foil-star detection, so new TCG languages ship via OTA without a native rebuild.
+export const COLLECTOR_LANGUAGES = [
   "EN",
   "JA",
   "JP",
@@ -35,6 +15,41 @@ const IGNORED_SET_TOKENS = new Set([
   "PT",
   "KO",
   "RU",
+  "ZHS",
+  "ZHT",
+  "PH",
+  "QYA",
+  "GRC",
+  "LA",
+  "SA",
+  "HE",
+] as const
+const LANG_PATTERN = [...COLLECTOR_LANGUAGES]
+  .sort((a, b) => b.length - a.length || a.localeCompare(b))
+  .join("|")
+const SET_AND_LANG = new RegExp(`\\b([A-Z0-9]{3,5})\\s*[•·★*.-]?\\s*(${LANG_PATTERN})\\b`)
+const SET_AND_GLUED_LANG = new RegExp(`\\b([A-Z0-9]{3,5})\\s+[•·★*.-]?(${LANG_PATTERN})(?=[A-Z])`)
+const STANDALONE_SET_TOKEN = /\b([A-Z][A-Z0-9]{2,4})\b/g
+const SET_AND_NUMBER = new RegExp(
+  `\\b([A-Z][A-Z0-9]{2,4})\\b(?:\\s*[•·★*.-]?\\s*(?:${LANG_PATTERN}|[CURMSLTBP]))?\\s*[•·★*.#/-]?\\s*0*([1-9]\\d{0,3}[a-zA-Z]?)\\b`,
+)
+const COPYRIGHT_TAIL = /[©®].*$/
+const STANDALONE_COLLECTOR = /\b(0\d{2,3}[a-z]?)\b/i
+// why: 2020-2022 cards print an unpadded number ("505") on its own line above the set code.
+const BARE_COLLECTOR_LINE = /^([1-9]\d{0,3}[a-z]?)(?:\s+[CURMSLTBP])?$/i
+const FOIL_STAR = /[★☆]/
+const IGNORED_SET_TOKENS = new Set<string>([
+  "TM",
+  "WOTC",
+  "LLC",
+  "INC",
+  "USA",
+  "CBS",
+  "THE",
+  "AND",
+  "FOR",
+  "ALL",
+  ...COLLECTOR_LANGUAGES,
 ])
 export const NAME_LINES_FROM_CARD_TOP = 2
 

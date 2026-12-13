@@ -108,6 +108,23 @@ describe("collectorHintFromCardBottom", () => {
     ).toEqual({})
   })
 
+  it("parses fictional language codes and zero-padded promo ratios", () => {
+    expect(
+      collectorHintFromCardBottom(["001/001 P Commander Party", "PRM ★ PH STEPHAN MARTINIERE"]),
+    ).toEqual({
+      setCode: "prm",
+      collectorNumber: "1",
+      language: "ph",
+      isFoilStar: true,
+    })
+    expect(collectorHintFromCardBottom(["0408 R", "LTC ★ QYA"])).toEqual({
+      setCode: "ltc",
+      collectorNumber: "408",
+      language: "qya",
+      isFoilStar: true,
+    })
+  })
+
   it("returns empty object for empty or unreadable lines", () => {
     expect(collectorHintFromCardBottom(["", "Artist Name"])).toEqual({})
   })

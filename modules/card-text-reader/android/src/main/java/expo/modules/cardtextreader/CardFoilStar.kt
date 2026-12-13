@@ -10,13 +10,37 @@ import kotlin.math.roundToInt
 
 private val SET_ELEMENT_REGEX = Regex("^([A-Z0-9]{3,5})[.,•·*★☆-]?$")
 private val SEP_ELEMENT_REGEX = Regex("^[•·*★☆+-]{1,2}$")
-private val LANG_ELEMENT_REGEX =
-  Regex("^([*★☆•·+-]?)(EN|JA|JP|FR|DE|IT|ES|PT|KO|RU)(?:$|[A-Z].*)")
 private val STAR_CHARS = Regex("[*★☆]")
-private val IGNORED_SETS = setOf(
-  "TM", "WOTC", "LLC", "INC", "USA", "CBS", "THE", "AND", "FOR", "ALL",
+private val DEFAULT_FOIL_LANGUAGES = listOf(
   "EN", "JA", "JP", "FR", "DE", "IT", "ES", "PT", "KO", "RU",
+  "ZHS", "ZHT", "PH", "QYA", "GRC", "LA", "SA", "HE",
 )
+private val BASE_IGNORED_SETS = setOf(
+  "TM", "WOTC", "LLC", "INC", "USA", "CBS", "THE", "AND", "FOR", "ALL",
+)
+
+class FoilStarMatcher(
+  val langElementRegex: Regex,
+  val ignoredSets: Set<String>,
+) {
+  companion object {
+    val DEFAULT = fromLanguages(DEFAULT_FOIL_LANGUAGES)
+
+    fun fromLanguages(languages: List<String>?): FoilStarMatcher {
+      val cleaned = languages.orEmpty()
+        .map { it.trim().uppercase() }
+        .filter { it.length in 2..4 && it.all { ch -> ch in 'A'..'Z' || ch in '0'..'9' } }
+        .distinct()
+        .sortedWith(compareByDescending<String> { it.length }.thenBy { it })
+      val codes = if (cleaned.isEmpty()) DEFAULT_FOIL_LANGUAGES else cleaned
+      val alternation = codes.joinToString("|")
+      return FoilStarMatcher(
+        langElementRegex = Regex("^([*★☆•·+-]?)($alternation)(?:\$|[A-Z].*)"),
+        ignoredSets = BASE_IGNORED_SETS + codes,
+      )
+    }
+  }
+}
 
 private data class SetLangBoxes(
   val setCode: String,
@@ -25,20 +49,20 @@ private data class SetLangBoxes(
   val sepIsStar: Boolean,
 )
 
-private fun findSetAndLangBoxes(line: Text.Line): SetLangBoxes? {
+private fun findSetAndLangBoxes(line: Text.Line, matcher: FoilStarMatcher): SetLangBoxes? {
   val elements = line.elements
   if (elements.size < 2) return null
   for (i in 0 until elements.size - 1) {
     val setMatch = SET_ELEMENT_REGEX.matchEntire(elements[i].text.trim()) ?: continue
     val setCode = setMatch.groupValues[1]
-    if (setCode in IGNORED_SETS) continue
+    if (setCode in matcher.ignoredSets) continue
     val setBox = elements[i].boundingBox ?: continue
 
     val nextText = elements[i + 1].text.trim()
     val sepOffset = if (SEP_ELEMENT_REGEX.matches(nextText) && i + 2 < elements.size) 2 else 1
     val langEl = elements[i + sepOffset]
     val langText = langEl.text.trim()
-    val langMatch = LANG_ELEMENT_REGEX.matchEntire(langText) ?: continue
+    val langMatch = matcher.langElementRegex.matchEntire(langText) ?: continue
     val rawLangBox = langEl.boundingBox ?: continue
     val prefix = langMatch.groupValues[1]
     val langCode = langMatch.groupValues[2]
@@ -73,8 +97,9 @@ fun detectFoilStarInLine(
   sensorHeight: Int,
   rotation: Int,
   isCroppedBand: Boolean,
+  matcher: FoilStarMatcher = FoilStarMatcher.DEFAULT,
 ): Boolean {
-  val found = findSetAndLangBoxes(line) ?: return false
+  val found = findSetAndLangBoxes(line, matcher) ?: return false
   val setBox = found.setBox
   val langBox = found.langBox
   val capH = max(1f, setBox.height().toFloat())

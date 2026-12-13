@@ -153,7 +153,12 @@ private class Span(val start: Int, val end: Int) {
  * whose four sides lie on edges.
  */
 object CardDetector {
-  fun detect(luma: Luma, guide: Box?, scratch: CardDetectorScratch? = null): CardDetection {
+  fun detect(
+    luma: Luma,
+    guide: Box?,
+    scratch: CardDetectorScratch? = null,
+    minCardShare: Float = MIN_CARD_SHARE_OF_GUIDE,
+  ): CardDetection {
     val gradients = sobel(luma, scratch)
     val (columns, rows) = searchArea(luma, guide)
     val verticals = findLines(gradients, columns, rows, vertical = true)
@@ -175,7 +180,7 @@ object CardDetector {
     }
     val kept = mutableListOf<Rectangle>()
     val candidates = quads
-      .map { corners -> describe(corners.map { luma.toFrame(it.x, it.y) }, guide) }
+      .map { corners -> describe(corners.map { luma.toFrame(it.x, it.y) }, guide, minCardShare) }
       .sortedByDescending { polygonArea(it.corners) }
     for (candidate in candidates) {
       val rival = kept.indexOfFirst { overlap(it.corners, candidate.corners) > 0.5f }
@@ -199,14 +204,14 @@ object CardDetector {
     return abs(candidate.aspect - CARD_ASPECT) < abs(current.aspect - CARD_ASPECT) - CLEARLY_CLOSER_ASPECT
   }
 
-  private fun describe(corners: List<Point>, guide: Box?): Rectangle {
+  private fun describe(corners: List<Point>, guide: Box?, minCardShare: Float): Rectangle {
     val aspect = widthOverHeight(corners)
     val share = if (guide == null || guide.width <= 0) 0f else polygonArea(corners) / (guide.width * guide.height)
     val rejected = when {
       abs(aspect - CARD_ASPECT) > CARD_ASPECT_TOLERANCE -> Rejection.Shape
       guide == null || guide.width <= 0 -> null
       !grown(guide, 0.1f).contains(midpoint(corners)) -> Rejection.Position
-      share < MIN_CARD_SHARE_OF_GUIDE -> Rejection.Size
+      share < minCardShare -> Rejection.Size
       else -> null
     }
     return Rectangle(corners, aspect, share, rejected)

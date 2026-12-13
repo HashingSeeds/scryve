@@ -12,6 +12,7 @@ import {
 import type { ImageStyle, LayoutRectangle, TextStyle, ViewStyle } from "react-native"
 import { useCameraPermissions } from "expo-camera"
 import * as ScreenOrientation from "expo-screen-orientation"
+import { Gesture, GestureDetector, GestureHandlerRootView } from "react-native-gesture-handler"
 import { useMMKVString } from "react-native-mmkv"
 import Animated, {
   interpolateColor,
@@ -59,7 +60,7 @@ import {
   type CardNameIndex,
   type CardNameMatch,
 } from "./cardNameMatch"
-import { collectorHintFromCardBottom, type CollectorHint } from "./cardScan"
+import { COLLECTOR_LANGUAGES, collectorHintFromCardBottom, type CollectorHint } from "./cardScan"
 import { CardScanStats } from "./CardScanStats"
 import {
   framedLineObjectsFromCardBottom,
@@ -72,11 +73,14 @@ import {
   CAMERA_BACKING,
   CAMERA_WARN,
   $scanSheet,
+  clampZoom,
   LastCardBar,
+  nextTorchLevel,
   type ScanBarItem,
   NewScanDefaults,
   ScanLanguageSheet,
   ScanRail,
+  ScanZoomControl,
   type ScanDeck,
 } from "./ScanControls"
 import { SCAN_FLIGHT_MS, ScanFlight } from "./ScanFlight"
@@ -85,6 +89,7 @@ import {
   CardTextCamera,
   prepareScanHaptics,
   scanHaptic,
+  type CardCameraCapabilities,
   type CardPhotoText,
   type CardTextLine,
 } from "../../../modules/card-text-reader"
@@ -295,7 +300,12 @@ export function CardScanner({
   const [fixing, setFixing] = useState<ScannedCard>()
   const [pickingPrinting, setPickingPrinting] = useState<ScannedCard>()
   const [reviewing, setReviewing] = useState(false)
-  const [torch, setTorch] = useState(false)
+  const [torchLevel, setTorchLevel] = useState(0)
+  const [zoom, setZoom] = useState(1)
+  const [capabilities, setCapabilities] = useState<CardCameraCapabilities>()
+  const zoomRef = useRef(zoom)
+  zoomRef.current = zoom
+  const pinchStartZoom = useRef(1)
   const [finish, setFinish] = useState<CardFinish>("nonfoil")
   const [finishLocked, setFinishLocked] = useState(false)
   const [condition, setCondition] = useState<CardCondition>("NM")
@@ -1251,6 +1261,21 @@ export function CardScanner({
     return items
   }
 
+  const pinchZoom = useMemo(() => {
+    const minZoom = capabilities?.minZoom ?? 1
+    const maxZoom = capabilities?.maxZoom ?? 1
+    const presets = capabilities?.zoomPresets
+    return Gesture.Pinch()
+      .enabled(maxZoom > minZoom)
+      .runOnJS(true)
+      .onStart(() => {
+        pinchStartZoom.current = zoomRef.current
+      })
+      .onUpdate((event) => {
+        setZoom(clampZoom(pinchStartZoom.current * event.scale, minZoom, maxZoom, presets))
+      })
+  }, [capabilities])
+
   const lastSlot = last?.slot
   const lastDetails = last
     ? joinParts([
@@ -1270,209 +1295,247 @@ export function CardScanner({
 
   return (
     <Modal visible animationType="slide" onRequestClose={() => void close()}>
-      <Screen
-        preset="fixed"
-        safeAreaEdges={["bottom"]}
-        backgroundColor={theme.colors.background}
-        contentContainerStyle={$screen}
-      >
-        <Header
-          title={into?.title}
-          titleTx={into ? undefined : "decks:cardScan.title"}
-          titleAccessory={
-            into ? <Icon icon="chevronDown" size={16} color={theme.colors.textDim} /> : undefined
-          }
-          onTitlePress={into ? () => setChoosingInto(true) : undefined}
-          leftTx="common:back"
-          onLeftPress={() => void close()}
-          rightTx="common:done"
-          onRightPress={() => void close()}
+      <GestureHandlerRootView style={$screen}>
+        <Screen
+          preset="fixed"
+          safeAreaEdges={["bottom"]}
           backgroundColor={theme.colors.background}
-        />
-        {permission?.granted ? (
-          <View style={$screen} onLayout={(event) => (view.current = event.nativeEvent.layout)}>
-            <CardTextCamera
-              style={StyleSheet.absoluteFill}
-              active={scanning}
-              guide={frame}
-              torch={torch}
-              onText={(event) => {
-                const photo = event.nativeEvent
-                count(photo)
-                const queued = pendingPhoto.current
-                pendingPhoto.current = photo
-                if (queued) return
-                // why: the timer runs after frames already queued behind this one, so a slow read skips stale frames instead of replaying them.
-                setTimeout(() => {
-                  const next = pendingPhoto.current
-                  pendingPhoto.current = undefined
-                  if (!next) return
-                  readText(next)
-                  if (showStats) setLastPhoto(next)
-                }, 0)
-              }}
-            />
-            <Pressable
-              testID="card-scan-add-another"
-              style={$overlay}
-              accessible={false}
-              onPress={addAnother}
-              accessibilityElementsHidden={reviewing}
-              importantForAccessibility={reviewing ? "no-hide-descendants" : "auto"}
-            >
-              <View style={$spacer} />
-              {/* why: a tap on a disabled bar segment must not fall through and add another copy. */}
-              <View
-                style={$readout}
-                onStartShouldSetResponder={() => true}
-                onLayout={(event) => setReadoutRect(event.nativeEvent.layout)}
-              >
-                {last ? (
-                  <TouchableOpacity
-                    testID="card-scan-review"
-                    accessibilityRole="button"
-                    accessibilityLabel={translate("decks:cardScan.review")}
-                    style={$readoutRow}
-                    onLayout={(event) => setReadoutRowHeight(event.nativeEvent.layout.height)}
-                    onPress={() => setReviewing(true)}
-                  >
-                    <CardImage
-                      game={game}
-                      source={last.imageUrl}
-                      compact
-                      style={$readoutImage}
-                      accessibilityLabel={last.name}
-                    />
-                    <View style={$readoutText}>
-                      <View style={$readoutLine}>
-                        <Text
-                          weight="medium"
-                          numberOfLines={1}
-                          style={[$onCamera, $readoutText]}
-                          text={cardLabel(last)}
-                        />
-                        <Text size="xs" style={$onCameraDim} text={addedSummary} />
-                      </View>
-                      <Text size="xs" numberOfLines={1} style={{ color: theme.colors.tint }}>
-                        {joinParts([lastDetails, slotStatus])}
-                        {lastSlot?.kind === "extra" ? (
-                          <>
-                            {lastDetails ? separator("common:separator") : null}
-                            <Text size="xs" style={$onCameraWarn} tx="decks:cardScan.extra" />
-                          </>
-                        ) : null}
-                      </Text>
-                    </View>
-                  </TouchableOpacity>
-                ) : (
-                  <View
-                    style={$readoutRow}
-                    onLayout={(event) => setReadoutRowHeight(event.nativeEvent.layout.height)}
-                  >
-                    <Text
-                      size="sm"
-                      style={[$onCameraDim, $readoutText]}
-                      tx={onScanPrinting ? "decks:collection.emptySession" : "decks:cardScan.empty"}
-                    />
-                  </View>
-                )}
-                {last ? <LastCardBar items={barItems(last)} /> : null}
-              </View>
-              <Text
-                size="sm"
-                numberOfLines={2}
-                style={[$hint, { minHeight: 2 * $sizeStyles.sm.lineHeight * fontScale }]}
-                accessibilityRole={status === "same" ? "button" : undefined}
-                onPress={status === "same" ? addAnother : undefined}
-                text={statusText(status)}
-              />
-              <View
-                testID="card-scan-frame-slot"
-                style={[$frameSlot, { height: (screenWidth * FRAME_WIDTH * 88) / 63 }]}
-                pointerEvents="none"
-                onLayout={(event) => setFrame(frameIn(event.nativeEvent.layout))}
-              >
-                {frame ? (
-                  <Animated.View
-                    style={[$frame, { width: frame.width, height: frame.height }, flashingFrame]}
-                  />
-                ) : null}
-              </View>
-              <View style={$spacer} />
-            </Pressable>
-            {showPrereleaseHud && frame && !reviewing ? (
-              <ScanRail
-                frame={frame}
-                torch={torch}
-                onTorch={() => setTorch((on) => !on)}
-                onSettings={() => setSettingsSheet("defaults")}
-              />
-            ) : null}
-            {flight && frame && readoutRect ? (
-              <ScanFlight
-                key={flight.id}
-                game={game}
-                name={flight.name}
-                imageUrl={flight.imageUrl}
-                from={flight.from ?? frame}
-                to={{
-                  x: readoutRect.x + READOUT_PADDING,
-                  y: readoutRect.y + (readoutRowHeight - READOUT_IMAGE.height) / 2,
-                  ...READOUT_IMAGE,
+          contentContainerStyle={$screen}
+        >
+          <Header
+            title={into?.title}
+            titleTx={into ? undefined : "decks:cardScan.title"}
+            titleAccessory={
+              into ? <Icon icon="chevronDown" size={16} color={theme.colors.textDim} /> : undefined
+            }
+            onTitlePress={into ? () => setChoosingInto(true) : undefined}
+            leftTx="common:back"
+            onLeftPress={() => void close()}
+            rightTx="common:done"
+            onRightPress={() => void close()}
+            backgroundColor={theme.colors.background}
+          />
+          {permission?.granted ? (
+            <View style={$screen} onLayout={(event) => (view.current = event.nativeEvent.layout)}>
+              <CardTextCamera
+                style={StyleSheet.absoluteFill}
+                active={scanning}
+                guide={frame}
+                torch={torchLevel > 0.001}
+                torchLevel={torchLevel}
+                zoom={zoom}
+                foilLanguages={COLLECTOR_LANGUAGES}
+                onCapabilities={(event) => setCapabilities(event.nativeEvent)}
+                onText={(event) => {
+                  const photo = event.nativeEvent
+                  count(photo)
+                  const queued = pendingPhoto.current
+                  pendingPhoto.current = photo
+                  if (queued) return
+                  // why: the timer runs after frames already queued behind this one, so a slow read skips stale frames instead of replaying them.
+                  setTimeout(() => {
+                    const next = pendingPhoto.current
+                    pendingPhoto.current = undefined
+                    if (!next) return
+                    readText(next)
+                    if (showStats) setLastPhoto(next)
+                  }, 0)
                 }}
               />
-            ) : null}
-            {showStats && lastPhoto ? <CardScanStats photo={lastPhoto} /> : null}
-            {reviewing ? (
-              <View style={[StyleSheet.absoluteFill, themed($review)]}>
-                <FlatList
-                  testID="card-scan-review-list"
-                  data={added}
-                  keyExtractor={(card) => `${card.id}`}
-                  renderItem={({ item }) => (
-                    <View style={themed($reviewRow)}>
-                      <View style={$addedName}>
-                        <Text numberOfLines={1} text={cardLabel(item)} />
-                        {item.state !== "added" ? (
-                          <Text
-                            size="xs"
-                            style={{ color: theme.colors.textDim }}
-                            tx={`decks:cardScan.state.${item.state}`}
-                          />
+              <GestureDetector gesture={pinchZoom}>
+                <Pressable
+                  testID="card-scan-add-another"
+                  style={$overlay}
+                  accessible={false}
+                  onPress={addAnother}
+                  accessibilityElementsHidden={reviewing}
+                  importantForAccessibility={reviewing ? "no-hide-descendants" : "auto"}
+                >
+                  <View style={$spacer} />
+                  {/* why: a tap on a disabled bar segment must not fall through and add another copy. */}
+                  <View
+                    style={$readout}
+                    onStartShouldSetResponder={() => true}
+                    onLayout={(event) => setReadoutRect(event.nativeEvent.layout)}
+                  >
+                    {last ? (
+                      <TouchableOpacity
+                        testID="card-scan-review"
+                        accessibilityRole="button"
+                        accessibilityLabel={translate("decks:cardScan.review")}
+                        style={$readoutRow}
+                        onLayout={(event) => setReadoutRowHeight(event.nativeEvent.layout.height)}
+                        onPress={() => setReviewing(true)}
+                      >
+                        <CardImage
+                          game={game}
+                          source={last.imageUrl}
+                          compact
+                          style={$readoutImage}
+                          accessibilityLabel={last.name}
+                        />
+                        <View style={$readoutText}>
+                          <View style={$readoutLine}>
+                            <Text
+                              weight="medium"
+                              numberOfLines={1}
+                              style={[$onCamera, $readoutText]}
+                              text={cardLabel(last)}
+                            />
+                            <Text size="xs" style={$onCameraDim} text={addedSummary} />
+                          </View>
+                          <Text size="xs" numberOfLines={1} style={{ color: theme.colors.tint }}>
+                            {joinParts([lastDetails, slotStatus])}
+                            {lastSlot?.kind === "extra" ? (
+                              <>
+                                {lastDetails ? separator("common:separator") : null}
+                                <Text size="xs" style={$onCameraWarn} tx="decks:cardScan.extra" />
+                              </>
+                            ) : null}
+                          </Text>
+                        </View>
+                      </TouchableOpacity>
+                    ) : (
+                      <View
+                        style={$readoutRow}
+                        onLayout={(event) => setReadoutRowHeight(event.nativeEvent.layout.height)}
+                      >
+                        <Text
+                          size="sm"
+                          style={[$onCameraDim, $readoutText]}
+                          tx={
+                            onScanPrinting
+                              ? "decks:collection.emptySession"
+                              : "decks:cardScan.empty"
+                          }
+                        />
+                      </View>
+                    )}
+                    {last ? <LastCardBar items={barItems(last)} /> : null}
+                  </View>
+                  <Text
+                    size="sm"
+                    numberOfLines={2}
+                    style={[$hint, { minHeight: 2 * $sizeStyles.sm.lineHeight * fontScale }]}
+                    accessibilityRole={status === "same" ? "button" : undefined}
+                    onPress={status === "same" ? addAnother : undefined}
+                    text={statusText(status)}
+                  />
+                  <View
+                    testID="card-scan-frame-slot"
+                    style={[$frameSlot, { height: (screenWidth * FRAME_WIDTH * 88) / 63 }]}
+                    pointerEvents="none"
+                    onLayout={(event) => setFrame(frameIn(event.nativeEvent.layout))}
+                  >
+                    {frame ? (
+                      <Animated.View
+                        style={[
+                          $frame,
+                          { width: frame.width, height: frame.height },
+                          flashingFrame,
+                        ]}
+                      />
+                    ) : null}
+                  </View>
+                  <View style={$spacer} />
+                </Pressable>
+              </GestureDetector>
+              {showPrereleaseHud && frame && !reviewing ? (
+                <ScanRail
+                  frame={frame}
+                  torchLevel={torchLevel}
+                  torchLevels={capabilities?.torchLevels ?? 1}
+                  hasTorch={capabilities?.hasTorch ?? true}
+                  onTorch={() =>
+                    setTorchLevel((level) => nextTorchLevel(level, capabilities?.torchLevels ?? 1))
+                  }
+                  onSettings={() => setSettingsSheet("defaults")}
+                />
+              ) : null}
+              {frame &&
+              !reviewing &&
+              capabilities &&
+              capabilities.maxZoom > capabilities.minZoom ? (
+                <ScanZoomControl
+                  top={Math.min(
+                    frame.y + frame.height + 16,
+                    (view.current?.height ?? frame.y + frame.height + 68) - 52,
+                  )}
+                  zoom={zoom}
+                  minZoom={capabilities.minZoom}
+                  maxZoom={capabilities.maxZoom}
+                  presets={capabilities.zoomPresets}
+                  onZoom={setZoom}
+                />
+              ) : null}
+              {flight && frame && readoutRect ? (
+                <ScanFlight
+                  key={flight.id}
+                  game={game}
+                  name={flight.name}
+                  imageUrl={flight.imageUrl}
+                  from={flight.from ?? frame}
+                  to={{
+                    x: readoutRect.x + READOUT_PADDING,
+                    y: readoutRect.y + (readoutRowHeight - READOUT_IMAGE.height) / 2,
+                    ...READOUT_IMAGE,
+                  }}
+                />
+              ) : null}
+              {showStats && lastPhoto ? <CardScanStats photo={lastPhoto} /> : null}
+              {reviewing ? (
+                <View style={[StyleSheet.absoluteFill, themed($review)]}>
+                  <FlatList
+                    testID="card-scan-review-list"
+                    data={added}
+                    keyExtractor={(card) => `${card.id}`}
+                    renderItem={({ item }) => (
+                      <View style={themed($reviewRow)}>
+                        <View style={$addedName}>
+                          <Text numberOfLines={1} text={cardLabel(item)} />
+                          {item.state !== "added" ? (
+                            <Text
+                              size="xs"
+                              style={{ color: theme.colors.textDim }}
+                              tx={`decks:cardScan.state.${item.state}`}
+                            />
+                          ) : null}
+                        </View>
+                        {removeCard ? (
+                          <Button tx="decks:cardScan.wrongCard" onPress={() => setFixing(item)} />
                         ) : null}
                       </View>
-                      {removeCard ? (
-                        <Button tx="decks:cardScan.wrongCard" onPress={() => setFixing(item)} />
-                      ) : null}
-                    </View>
-                  )}
+                    )}
+                  />
+                  <Button
+                    testID="card-scan-keep-scanning"
+                    preset="primary"
+                    tx="decks:cardScan.keepScanning"
+                    onPress={() => setReviewing(false)}
+                  />
+                </View>
+              ) : null}
+            </View>
+          ) : (
+            <View style={themed($permission)}>
+              {permission ? (
+                <Text
+                  tx={canAsk ? "decks:cardScan.permission" : "decks:cardScan.permissionDenied"}
                 />
-                <Button
-                  testID="card-scan-keep-scanning"
-                  preset="primary"
-                  tx="decks:cardScan.keepScanning"
-                  onPress={() => setReviewing(false)}
-                />
-              </View>
-            ) : null}
-          </View>
-        ) : (
-          <View style={themed($permission)}>
-            {permission ? (
-              <Text tx={canAsk ? "decks:cardScan.permission" : "decks:cardScan.permissionDenied"} />
-            ) : null}
-          </View>
-        )}
-        {permission && !permission.granted ? (
-          <BottomActionBar>
-            <Button
-              preset="primary"
-              tx={canAsk ? "decks:cardScan.allow" : "decks:cardScan.openSettings"}
-              onPress={() => void (canAsk ? requestPermission() : Linking.openSettings())}
-            />
-          </BottomActionBar>
-        ) : null}
-      </Screen>
+              ) : null}
+            </View>
+          )}
+          {permission && !permission.granted ? (
+            <BottomActionBar>
+              <Button
+                preset="primary"
+                tx={canAsk ? "decks:cardScan.allow" : "decks:cardScan.openSettings"}
+                onPress={() => void (canAsk ? requestPermission() : Linking.openSettings())}
+              />
+            </BottomActionBar>
+          ) : null}
+        </Screen>
+      </GestureHandlerRootView>
       {fixing ? (
         <DialogCard
           visible

@@ -37,6 +37,7 @@ import expo.modules.kotlin.views.ExpoView
 import java.nio.ByteBuffer
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
 // why: reading text is most of the phone's work, so reads slow down as it heats up.
@@ -49,6 +50,8 @@ private fun msBetweenReads(heat: String) = when (heat) {
 private val ANALYSIS_SIZE = Size(1280, 960)
 private const val DETECTION_SHORT_SIDE = 200
 private const val READ_MARGIN = 0.04f
+private const val DEFAULT_MIN_CARD_SHARE = 0.4f
+private const val MAX_DISPLAY_ZOOM = 5.0f
 // why: hiding the outline the first frame the card is missed makes it flicker on a steady card,
 // but reads slow down when the phone is hot, so a count of misses would leave it up too long.
 private const val LOSE_CARD_AFTER_MS = 350L
@@ -57,6 +60,7 @@ private val CAMERA_FPS = Range(12, 15)
 
 class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(context, appContext) {
   private val onText by EventDispatcher()
+  private val onCapabilities by EventDispatcher()
   private val previewView = PreviewView(context).apply {
     scaleType = PreviewView.ScaleType.FILL_CENTER
   }
@@ -77,9 +81,14 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
   private var showingCard = false
   private var pendingSceneChanged = false
   private var focusedGuide = false
+  private var torchCurrentlyOn = false
 
   @Volatile var active = false
   @Volatile var torchEnabled = false
+  @Volatile var explicitTorchLevel: Double? = null
+  @Volatile var zoomRatio = 1.0f
+  @Volatile var minCardShare = DEFAULT_MIN_CARD_SHARE
+  @Volatile var foilMatcher = FoilStarMatcher.DEFAULT
   @Volatile var bulkMode = false
 
   /** why: in view points, as React Native lays it out, not pixels. */
@@ -125,9 +134,87 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
 
   fun setTorch(on: Boolean) {
     torchEnabled = on
-    appContext.mainQueue.launch {
-      camera?.cameraControl?.enableTorch(on && !released)
+    appContext.mainQueue.launch { applyTorch() }
+  }
+
+  fun setTorchLevel(level: Double?) {
+    explicitTorchLevel = level
+    appContext.mainQueue.launch { applyTorch() }
+  }
+
+  fun setZoom(zoom: Double) {
+    if (!zoom.isFinite()) return
+    zoomRatio = zoom.toFloat()
+    appContext.mainQueue.launch { applyZoom() }
+  }
+
+  fun setFoilLanguages(languages: List<String>?) {
+    foilMatcher = FoilStarMatcher.fromLanguages(languages)
+  }
+
+  fun setMinCardShare(share: Double?) {
+    minCardShare = if (share != null && share.isFinite()) {
+      share.toFloat().coerceIn(0.05f, 0.9f)
+    } else {
+      DEFAULT_MIN_CARD_SHARE
     }
+  }
+
+  private fun applyZoom() {
+    val activeCamera = camera ?: return
+    if (released) return
+    val state = activeCamera.cameraInfo.zoomState.value
+    val minZ = (state?.minZoomRatio ?: 1f).coerceAtLeast(0.5f)
+    val maxZ = minOf(state?.maxZoomRatio ?: 1f, MAX_DISPLAY_ZOOM)
+    val clamped = zoomRatio.coerceIn(minZ, maxOf(minZ, maxZ))
+    activeCamera.cameraControl.setZoomRatio(clamped)
+  }
+
+  private fun applyTorch() {
+    val activeCamera = camera ?: return
+    val requested = explicitTorchLevel ?: if (torchEnabled) 1.0 else 0.0
+    val level = if (released) 0.0 else requested
+    if (level <= 0.001) {
+      torchCurrentlyOn = false
+      activeCamera.cameraControl.enableTorch(false)
+      return
+    }
+    if (activeCamera.cameraInfo.isTorchStrengthSupported) {
+      val maxLevel = activeCamera.cameraInfo.maxTorchStrengthLevel
+      if (maxLevel > 1) {
+        val strength = (level * maxLevel).roundToInt().coerceIn(1, maxLevel)
+        activeCamera.cameraControl.setTorchStrengthLevel(strength)
+      }
+    }
+    if (!torchCurrentlyOn) {
+      torchCurrentlyOn = true
+      activeCamera.cameraControl.enableTorch(true)
+    }
+  }
+
+  private fun emitCapabilities(activeCamera: Camera) {
+    val state = activeCamera.cameraInfo.zoomState.value
+    val minZ = ((state?.minZoomRatio ?: 1f).coerceAtLeast(0.5f) * 100f).roundToInt() / 100.0
+    val maxZ = (minOf(state?.maxZoomRatio ?: 1f, MAX_DISPLAY_ZOOM) * 100f).roundToInt() / 100.0
+    val presets = mutableListOf(1.0)
+    if (maxZ >= 2.0) presets += 2.0
+    if (maxZ >= 3.0) presets += 3.0
+    val hasTorch = activeCamera.cameraInfo.hasFlashUnit()
+    val torchLevels = when {
+      !hasTorch -> 0
+      activeCamera.cameraInfo.isTorchStrengthSupported && activeCamera.cameraInfo.maxTorchStrengthLevel > 1 ->
+        activeCamera.cameraInfo.maxTorchStrengthLevel
+      else -> 1
+    }
+    onCapabilities(
+      mapOf(
+        "minZoom" to minZ,
+        "maxZoom" to maxZ,
+        "zoomPresets" to presets,
+        "hasTorch" to hasTorch,
+        "torchLevels" to torchLevels,
+      ),
+    )
   }
 
   fun setScanMode(mode: String) {
@@ -181,10 +268,13 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
       .also { it.setAnalyzer(analysisExecutor, ::analyze) }
     val group = UseCaseGroup.Builder().addUseCase(preview).addUseCase(analysis).build()
     provider.unbindAll()
-    camera = provider.bindToLifecycle(activity, CameraSelector.DEFAULT_BACK_CAMERA, group)
-    camera?.cameraControl?.enableTorch(torchEnabled && !released)
+    val bound = provider.bindToLifecycle(activity, CameraSelector.DEFAULT_BACK_CAMERA, group)
+    camera = bound
     cameraProvider = provider
     useCases = group
+    applyZoom()
+    applyTorch()
+    emitCapabilities(bound)
     applyFocusPoint()
   }
 
@@ -209,6 +299,7 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
     foilWidth: Int = 0,
     foilHeight: Int = 0,
     isCroppedBand: Boolean = false,
+    matcher: FoilStarMatcher = foilMatcher,
   ): List<Map<String, Any>> {
     if (text == null) return emptyList()
     return text.textBlocks.flatMap { block -> block.lines }.mapNotNull { line ->
@@ -233,6 +324,7 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
             foilHeight,
             rotation,
             isCroppedBand,
+            matcher,
           )
       ) {
         item["foilStar"] = true
@@ -366,7 +458,7 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
   private fun findCard(luma: Luma, width: Int, height: Int): CardDetection {
     val cover = cover(width, height)
     val guide = guide?.let { guide -> cover?.toFrame(guide, resources.displayMetrics.density) }
-    val detection = CardDetector.detect(luma, guide, detectorScratch)
+    val detection = CardDetector.detect(luma, guide, detectorScratch, minCardShare)
     val card = detection.card
     if (card != null && cover != null) {
       lastCardAt = SystemClock.elapsedRealtime()
@@ -394,6 +486,8 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
     released = true
     active = false
     torchEnabled = false
+    explicitTorchLevel = null
+    torchCurrentlyOn = false
     pendingSceneChanged = false
     motionGate.reset()
     camera?.cameraControl?.enableTorch(false)

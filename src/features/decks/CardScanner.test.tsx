@@ -10,15 +10,28 @@ import { resetReducedMotionCacheForTests } from "@/utils/useReducedMotion"
 import { cardNameIndex } from "./cardNameMatch"
 import { CardScanner, type ScannedCardAdd } from "./CardScanner"
 import { SCAN_FLIGHT_MS } from "./ScanFlight"
-import { scanHaptic, type CardPhotoText } from "../../../modules/card-text-reader"
+import {
+  scanHaptic,
+  type CardCameraCapabilities,
+  type CardPhotoText,
+} from "../../../modules/card-text-reader"
 
 let mockOnText: ((event: { nativeEvent: CardPhotoText }) => void) | undefined
+let mockOnCapabilities: ((event: { nativeEvent: CardCameraCapabilities }) => void) | undefined
 let mockQueueText: typeof mockOnText
 let mockGuide: unknown
+let mockCameraProps: Record<string, unknown> = {}
 jest.mock("../../../modules/card-text-reader", () => ({
-  CardTextCamera: (props: { onText: NonNullable<typeof mockOnText>; guide?: unknown }) => {
+  CardTextCamera: (props: {
+    onText: NonNullable<typeof mockOnText>
+    onCapabilities?: NonNullable<typeof mockOnCapabilities>
+    guide?: unknown
+    [key: string]: unknown
+  }) => {
+    mockCameraProps = props
     mockGuide = props.guide
     mockQueueText = props.onText
+    mockOnCapabilities = props.onCapabilities
     mockOnText = (event) => {
       const faked = "clock" in setTimeout
       if (!faked) jest.useFakeTimers()
@@ -1676,4 +1689,46 @@ test("fixing an older row to the name in frame leaves the card in frame its own 
   show("Forest")
   await finish(view)
   expect([...addCards.mock.calls.flat(2)].sort()).toEqual(["Arcane Signet", "Forest", "Sol Ring"])
+})
+
+test("passes collector languages to native camera and cycles multi-level torch", () => {
+  const { view } = renderScanner({ singleton: false })
+  expect(mockCameraProps.foilLanguages).toContain("PH")
+  expect(mockCameraProps.foilLanguages).toContain("QYA")
+  expect(view.queryByTestId("card-scan-zoom")).toBeNull()
+
+  fireEvent.press(view.getByTestId("card-scan-torch"))
+  expect(mockCameraProps.torchLevel).toBe(1)
+  expect(mockCameraProps.torch).toBe(true)
+  fireEvent.press(view.getByTestId("card-scan-torch"))
+  expect(mockCameraProps.torchLevel).toBe(0)
+  expect(mockCameraProps.torch).toBe(false)
+
+  act(() =>
+    mockOnCapabilities?.({
+      nativeEvent: {
+        minZoom: 0.5,
+        maxZoom: 5,
+        zoomPresets: [1, 2, 3],
+        hasTorch: true,
+        torchLevels: 4,
+      },
+    }),
+  )
+  fireEvent.press(view.getByTestId("card-scan-torch"))
+  expect(mockCameraProps.torchLevel).toBe(0.2)
+  fireEvent.press(view.getByTestId("card-scan-torch"))
+  expect(mockCameraProps.torchLevel).toBe(0.5)
+  fireEvent.press(view.getByTestId("card-scan-torch"))
+  expect(mockCameraProps.torchLevel).toBe(1)
+  fireEvent.press(view.getByTestId("card-scan-torch"))
+  expect(mockCameraProps.torchLevel).toBe(0)
+
+  expect(view.getByTestId("card-scan-zoom")).toBeTruthy()
+  fireEvent.press(view.getByTestId("card-scan-zoom-2"))
+  expect(mockCameraProps.zoom).toBe(2)
+  fireEvent.press(view.getByTestId("card-scan-zoom-3"))
+  expect(mockCameraProps.zoom).toBe(3)
+  fireEvent.press(view.getByTestId("card-scan-zoom-1"))
+  expect(mockCameraProps.zoom).toBe(1)
 })
