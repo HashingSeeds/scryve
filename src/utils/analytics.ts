@@ -69,7 +69,13 @@ const SCAN_COUNT_KEYS = [
   "failed_count",
   "read_count",
   "outlined_read_count",
+  "printing_edited_count",
+  "finish_edited_count",
+  "collector_fallback_count",
+  "token_skipped_count",
+  "size_rejected_count",
 ] as const
+const SCAN_BOOLEAN_KEYS = ["used_zoom", "used_torch"] as const
 const GAME_SHAPE_NUMBER_KEYS = ["idle_ms", "change_count", "undo_count", "lowest_life_pct"] as const
 const GAME_SHAPE_KEYS = [
   "duration_ms",
@@ -88,6 +94,7 @@ const BOOLEAN_KEYS = new Set<string>([
   "counters_used",
   "clock_used",
   "mid_game",
+  ...SCAN_BOOLEAN_KEYS,
 ])
 const NUMBER_KEYS = new Set<string>([
   "duration_ms",
@@ -148,7 +155,15 @@ type Events = {
   card_scan_completed: {
     duration_ms: number
     peak_heat?: (typeof values.peak_heat)[number]
-  } & Record<(typeof SCAN_COUNT_KEYS)[number], number>
+  } & Partial<Record<(typeof SCAN_COUNT_KEYS)[number], number>> &
+    Partial<Record<(typeof SCAN_BOOLEAN_KEYS)[number], boolean>> & {
+      added_count: number
+      skipped_count: number
+      fixed_count: number
+      failed_count: number
+      read_count: number
+      outlined_read_count: number
+    }
   rules_search: {
     system: string
     result_count: number
@@ -222,7 +237,7 @@ const eventKeys: Record<keyof Events, readonly string[]> = {
   dice_rolled: ["tool", "system"],
   deck_browse_empty: ["system", "format", "status"],
   sync_latency: ["transport", "role", "scope", ...LATENCY_KEYS],
-  card_scan_completed: ["duration_ms", "peak_heat", ...SCAN_COUNT_KEYS],
+  card_scan_completed: ["duration_ms", "peak_heat", ...SCAN_COUNT_KEYS, ...SCAN_BOOLEAN_KEYS],
   rules_search: ["system", "result_count", "top_results", "query", "mid_game", "search_surface"],
   rules_opened: ["system", "rank", "open_count", "rule", "query", "mid_game", "search_surface"],
   keyword_viewed: ["system", "rule"],
@@ -496,6 +511,9 @@ export function initAnalytics() {
   let previous = AppState.currentState
   AppState.addEventListener("change", (state) => {
     if (state === "active" && previous !== "active") captureAnalytics("app_opened", {})
+    // why: a short scan session queues only 1-2 events (below flushAt=20), so backgrounding flushes them before the OS suspends the app.
+    else if (state !== "active" && previous === "active" && enabled && loading)
+      void loading.then((sdk) => (enabled ? sdk.flush().catch(() => undefined) : undefined))
     previous = state
   })
 }

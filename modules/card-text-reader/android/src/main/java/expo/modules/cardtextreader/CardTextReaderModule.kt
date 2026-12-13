@@ -8,7 +8,7 @@ class CardTextReaderModule : Module() {
     Name("CardTextReader")
 
     View(CardTextCameraView::class) {
-      Events("onText")
+      Events("onText", "onCapabilities")
 
       Prop("active") { view: CardTextCameraView, active: Boolean ->
         view.active = active
@@ -24,6 +24,26 @@ class CardTextReaderModule : Module() {
 
       Prop("torch") { view: CardTextCameraView, torch: Boolean? ->
         view.setTorch(torch ?: false)
+      }
+
+      Prop("torchLevel") { view: CardTextCameraView, level: Double? ->
+        view.setTorchLevel(level)
+      }
+
+      Prop("zoom") { view: CardTextCameraView, zoom: Double? ->
+        view.setZoom(zoom ?: 1.0)
+      }
+
+      Prop("foilLanguages") { view: CardTextCameraView, languages: List<String>? ->
+        view.setFoilLanguages(languages)
+      }
+
+      Prop("minCardShare") { view: CardTextCameraView, share: Double? ->
+        view.setMinCardShare(share)
+      }
+
+      Prop("accurateFallback") { _: CardTextCameraView, _: Boolean? ->
+        Unit
       }
 
       Prop("scanMode") { view: CardTextCameraView, mode: String? ->

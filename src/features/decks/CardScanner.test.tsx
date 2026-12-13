@@ -10,15 +10,28 @@ import { resetReducedMotionCacheForTests } from "@/utils/useReducedMotion"
 import { cardNameIndex } from "./cardNameMatch"
 import { CardScanner, type ScannedCardAdd } from "./CardScanner"
 import { SCAN_FLIGHT_MS } from "./ScanFlight"
-import { scanHaptic, type CardPhotoText } from "../../../modules/card-text-reader"
+import {
+  scanHaptic,
+  type CardCameraCapabilities,
+  type CardPhotoText,
+} from "../../../modules/card-text-reader"
 
 let mockOnText: ((event: { nativeEvent: CardPhotoText }) => void) | undefined
+let mockOnCapabilities: ((event: { nativeEvent: CardCameraCapabilities }) => void) | undefined
 let mockQueueText: typeof mockOnText
 let mockGuide: unknown
+let mockCameraProps: Record<string, unknown> = {}
 jest.mock("../../../modules/card-text-reader", () => ({
-  CardTextCamera: (props: { onText: NonNullable<typeof mockOnText>; guide?: unknown }) => {
+  CardTextCamera: (props: {
+    onText: NonNullable<typeof mockOnText>
+    onCapabilities?: NonNullable<typeof mockOnCapabilities>
+    guide?: unknown
+    [key: string]: unknown
+  }) => {
+    mockCameraProps = props
     mockGuide = props.guide
     mockQueueText = props.onText
+    mockOnCapabilities = props.onCapabilities
     mockOnText = (event) => {
       const faked = "clock" in setTimeout
       if (!faked) jest.useFakeTimers()
@@ -43,7 +56,16 @@ jest.mock("expo-camera", () => ({
   useCameraPermissions: () => [{ granted: true, canAskAgain: true }, jest.fn()],
 }))
 
-const nameIndex = cardNameIndex(["Sol Ring", "Arcane Signet", "Forest", "Start // Finish"])
+const nameIndex = cardNameIndex([
+  "Sol Ring",
+  "Arcane Signet",
+  "Forest",
+  "Start // Finish",
+  "Earth, Sector 001",
+  "Sicarian Infiltrator",
+  "Warp Core",
+  "Isolinear Processor",
+])
 
 function renderScanner(props: {
   singleton: boolean
@@ -97,6 +119,8 @@ function show(...texts: string[]) {
 function scan(...lines: string[]) {
   show(...lines)
   show(...lines)
+  show()
+  show()
   show()
   show()
 }
@@ -400,6 +424,8 @@ test("a card whose add failed can be scanned again in a Commander deck", async (
     expect(view.getByText("Same card. Tap to add another.")).toBeTruthy()
     show()
     show()
+    show()
+    show()
     scan("Sol Ring")
     expect(view.queryByText("Sol Ring is already in the deck")).toBeNull()
     await act(async () => jest.advanceTimersByTime(1500))
@@ -491,8 +517,15 @@ test("Done reports how the scan went without naming any card", async () => {
     failed_count: 0,
     skipped_count: 1,
     fixed_count: 0,
-    read_count: 8,
+    read_count: 10,
     outlined_read_count: 1,
+    printing_edited_count: 0,
+    finish_edited_count: 0,
+    collector_fallback_count: 0,
+    token_skipped_count: 0,
+    size_rejected_count: 0,
+    used_zoom: false,
+    used_torch: false,
     peak_heat: "fair",
   })
 })
@@ -1515,6 +1548,8 @@ test("fixing an older card from the review list leaves the held card alone", asy
     show("Arcane Signet", "Sol Ring")
     show()
     show()
+    show()
+    show()
     show("Sol Ring")
     show("Sol Ring")
     fireEvent.press(view.getByTestId("card-scan-review"))
@@ -1635,6 +1670,8 @@ test("a fix still waiting on its add leaves a new card read after a blank frame 
     fireEvent.press(view.getByText("Arcane Signet"))
     show()
     show()
+    show()
+    show()
     show("Forest", "Arcane Signet")
     show("Forest", "Arcane Signet")
     await slow.land()
@@ -1658,6 +1695,8 @@ test("fixing an older row to the name in frame leaves the card in frame its own 
   show("Arcane Signet", "Sol Ring")
   show()
   show()
+  show()
+  show()
   show("Forest", "Arcane Signet")
   show("Forest", "Arcane Signet")
   fireEvent.press(view.getByTestId("card-scan-review"))
@@ -1676,4 +1715,195 @@ test("fixing an older row to the name in frame leaves the card in frame its own 
   show("Forest")
   await finish(view)
   expect([...addCards.mock.calls.flat(2)].sort()).toEqual(["Arcane Signet", "Forest", "Sol Ring"])
+})
+
+test("passes collector languages to native camera and cycles multi-level torch", () => {
+  const { view } = renderScanner({ singleton: false })
+  expect(mockCameraProps.foilLanguages).toContain("PH")
+  expect(mockCameraProps.foilLanguages).toContain("QYA")
+  expect(view.queryByTestId("card-scan-zoom")).toBeNull()
+
+  fireEvent.press(view.getByTestId("card-scan-torch"))
+  expect(mockCameraProps.torchLevel).toBe(1)
+  expect(mockCameraProps.torch).toBe(true)
+  fireEvent.press(view.getByTestId("card-scan-torch"))
+  expect(mockCameraProps.torchLevel).toBe(0)
+  expect(mockCameraProps.torch).toBe(false)
+
+  act(() =>
+    mockOnCapabilities?.({
+      nativeEvent: {
+        minZoom: 0.5,
+        maxZoom: 5,
+        zoomPresets: [1, 2, 3],
+        hasTorch: true,
+        torchLevels: 4,
+      },
+    }),
+  )
+  fireEvent.press(view.getByTestId("card-scan-torch"))
+  expect(mockCameraProps.torchLevel).toBe(0.2)
+  fireEvent.press(view.getByTestId("card-scan-torch"))
+  expect(mockCameraProps.torchLevel).toBe(0.5)
+  fireEvent.press(view.getByTestId("card-scan-torch"))
+  expect(mockCameraProps.torchLevel).toBe(1)
+  fireEvent.press(view.getByTestId("card-scan-torch"))
+  expect(mockCameraProps.torchLevel).toBe(0)
+
+  expect(view.getByTestId("card-scan-zoom")).toBeTruthy()
+  fireEvent.press(view.getByTestId("card-scan-zoom-2"))
+  expect(mockCameraProps.zoom).toBe(2)
+  fireEvent.press(view.getByTestId("card-scan-zoom-3"))
+  expect(mockCameraProps.zoom).toBe(3)
+  fireEvent.press(view.getByTestId("card-scan-zoom-1"))
+  expect(mockCameraProps.zoom).toBe(1)
+})
+
+test("scans cards with numbers in their title like Earth, Sector 001", async () => {
+  const { view, addCards } = renderScanner({ singleton: false })
+  show("Earth, Sector 001")
+  show("Earth, Sector 001")
+  await finish(view)
+  expect(addCards.mock.calls.flat(2)).toEqual(["Earth, Sector 001"])
+})
+
+test("skips tokens whose title matches a real card", async () => {
+  const { view, addCards } = renderScanner({ singleton: false })
+  act(() => {
+    const tokenPhoto = {
+      width: 960,
+      height: 1280,
+      lines: [
+        {
+          text: "Sicarian Infiltrator",
+          x: 0,
+          y: 0,
+          width: 100,
+          height: 20,
+          angle: 0,
+          confidence: 1,
+        },
+      ],
+      bottomLines: [
+        { text: "008/023 T", x: 0, y: 900, width: 100, height: 20, angle: 0, confidence: 1 },
+        {
+          text: "40K • EN XAVIER RIBEIRO",
+          x: 0,
+          y: 920,
+          width: 100,
+          height: 20,
+          angle: 0,
+          confidence: 1,
+        },
+      ],
+    }
+    mockOnText?.({ nativeEvent: tokenPhoto })
+    mockOnText?.({ nativeEvent: tokenPhoto })
+  })
+  await finish(view)
+  expect(addCards).not.toHaveBeenCalled()
+})
+
+test("falls back to set and collector number when the title is non-Latin", async () => {
+  catalogDb.clearAll()
+  catalogDb.replacePrintings(
+    "mtg",
+    [
+      {
+        game: "mtg",
+        printingId: "neo-plains-294",
+        cardId: "ora-plains",
+        name: "Plains",
+        nameNormalized: "plains",
+        setCode: "neo",
+        collectorNumber: "294",
+        finishes: ["nonfoil", "foil"],
+      },
+    ],
+    "v1",
+  )
+  const { view, addCards } = renderScanner({ singleton: false })
+  const jpPlains = {
+    width: 960,
+    height: 1280,
+    lines: [],
+    bottomLines: [
+      { text: "294/302 L", x: 0, y: 900, width: 100, height: 20, angle: 0, confidence: 1 },
+      { text: "NEO • JP TOMOHITO", x: 0, y: 920, width: 100, height: 20, angle: 0, confidence: 1 },
+    ],
+  }
+  act(() => {
+    mockOnText?.({ nativeEvent: jpPlains })
+    mockOnText?.({ nativeEvent: jpPlains })
+  })
+  await finish(view)
+  expect(addCards).toHaveBeenCalledWith(
+    ["Plains"],
+    [
+      expect.objectContaining({
+        printingId: "neo-plains-294",
+        setCode: "neo",
+        collectorNumber: "294",
+        language: "jp",
+      }),
+    ],
+  )
+  catalogDb.clearAll()
+})
+
+test("keeps peeking card cooldown warm and ignores brief 2-frame hand passes", async () => {
+  jest.useFakeTimers()
+  try {
+    const { view, addCards } = renderScanner({ singleton: false })
+    show("Warp Core")
+    show("Warp Core")
+    show()
+    show()
+    show("Warp Core")
+    show("Warp Core")
+    show("Warp Core", "Isolinear Processor")
+    show("Warp Core", "Isolinear Processor")
+    act(() => jest.advanceTimersByTime(3_000))
+    show("Warp Core", "Isolinear Processor")
+    act(() => jest.advanceTimersByTime(3_000))
+    show("Warp Core")
+    show("Warp Core")
+    await finish(view)
+    expect(addCards.mock.calls.flat(2)).toEqual(["Warp Core", "Isolinear Processor"])
+  } finally {
+    jest.useRealTimers()
+  }
+})
+
+test("accepts an outlined second copy after another card and shows the paused same-card pill", async () => {
+  jest.useFakeTimers()
+  try {
+    const { view, addCards } = renderScanner({ singleton: false })
+    const outlined = (text: string) =>
+      act(() =>
+        mockOnText?.({
+          nativeEvent: {
+            width: 960,
+            height: 1280,
+            lines: [{ text, x: 0, y: 0, width: 100, height: 20, angle: 0, confidence: 1 }],
+            cardCorners: [
+              { x: 100, y: 100 },
+              { x: 800, y: 100 },
+              { x: 800, y: 1100 },
+              { x: 100, y: 1100 },
+            ],
+          },
+        }),
+      )
+    outlined("Warp Core")
+    expect(view.getByTestId("card-scan-same-pill")).toBeTruthy()
+    outlined("Isolinear Processor")
+    outlined("Warp Core")
+    expect(addCards.mock.calls.flat(2)).toEqual([])
+    outlined("Warp Core")
+    await finish(view)
+    expect(addCards.mock.calls.flat(2)).toEqual(["Warp Core", "Isolinear Processor", "Warp Core"])
+  } finally {
+    jest.useRealTimers()
+  }
 })

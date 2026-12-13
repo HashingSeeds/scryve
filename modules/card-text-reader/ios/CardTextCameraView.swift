@@ -19,7 +19,8 @@ private let loseCardAfter: TimeInterval = 0.35
 // why: a little room around the outline keeps a name that touches the card's edge whole.
 private let readMargin: CGFloat = 0.03
 // why: rejects the art box, the text box, and cards only partly in view.
-private let minCardShareOfGuide: CGFloat = 0.4
+private let defaultMinCardShareOfGuide: CGFloat = 0.4
+private let maxDisplayZoom: CGFloat = 5.0
 // why: an MTG card is 63x88. The area inside its border and a stack with a card peeking out
 // are also card-like rectangles, but their shapes are further from it than a sleeve's.
 private let cardAspect: CGFloat = 63 / 88
@@ -29,6 +30,40 @@ private let bottomBandShare: CGFloat = 0.20
 private let fastConfidenceFloor: Float = 0.65
 private let sigCols = 16
 private let sigRows = 22
+private let defaultFoilLanguages = [
+  "EN", "JA", "JP", "FR", "DE", "IT", "ES", "PT", "KO", "RU",
+  "ZHS", "ZHT", "PH", "QYA", "GRC", "LA", "SA", "HE",
+]
+private let baseIgnoredSetTokens: Set<String> = [
+  "TM", "WOTC", "LLC", "INC", "USA", "CBS", "THE", "AND", "FOR", "ALL",
+]
+
+private struct FoilMatcher {
+  let regex: NSRegularExpression?
+  let ignoredTokens: Set<String>
+
+  static func make(languages: [String]) -> FoilMatcher {
+    var unique: Set<String> = []
+    for raw in languages {
+      let code = raw.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+      let validLength = code.count >= 2 && code.count <= 4
+      let validChars = code.allSatisfy { ch in ch.isASCII && (ch.isUppercase || ch.isNumber) }
+      if validLength && validChars {
+        unique.insert(code)
+      }
+    }
+    let cleaned = unique.sorted { a, b in
+      a.count != b.count ? a.count > b.count : a < b
+    }
+    let codes = cleaned.isEmpty ? defaultFoilLanguages : cleaned
+    let alternation = codes.joined(separator: "|")
+    let pattern = "\\b([A-Z0-9]{3,5})(\\s*[^A-Z0-9\\s]?\\s*)(\(alternation))(?:\\b|(?=[A-Z]))"
+    return FoilMatcher(
+      regex: try? NSRegularExpression(pattern: pattern),
+      ignoredTokens: baseIgnoredSetTokens.union(codes)
+    )
+  }
+}
 
 private enum Rejection: String {
   case shape, position, size
@@ -36,6 +71,7 @@ private enum Rejection: String {
 
 class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate {
   let onText = EventDispatcher()
+  let onCapabilities = EventDispatcher()
   var active = false
   var guide: CGRect?
 
@@ -45,7 +81,15 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
   private let frames = DispatchQueue(label: "card-text-camera.frames")
   private let reads = DispatchQueue(label: "card-text-camera.reads")
   private var device: AVCaptureDevice?
+  private var windowVisible = false
   private var torchEnabled = false
+  private var explicitTorchLevel: Double?
+  private var displayZoom: CGFloat = 1.0
+  private var baseZoomFactor: CGFloat = 1.0
+  private var lastCapabilities: [String: Any]?
+  private var minCardShare: CGFloat = defaultMinCardShareOfGuide
+  private var accurateFallback = false
+  private var foilMatcher = FoilMatcher.make(languages: defaultFoilLanguages)
   private var bulkMode = false
   private var acceptedToken = 0
   private var waitingForSwap = false
@@ -91,6 +135,46 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
     }
   }
 
+  func setTorchLevel(_ level: Double?) {
+    frames.async { [weak self] in
+      guard let self else { return }
+      self.explicitTorchLevel = level
+      self.applyTorch()
+    }
+  }
+
+  func setZoom(_ zoom: Double) {
+    frames.async { [weak self] in
+      guard let self, zoom.isFinite else { return }
+      self.displayZoom = CGFloat(zoom)
+      self.applyZoom()
+    }
+  }
+
+  func setFoilLanguages(_ languages: [String]?) {
+    let matcher = FoilMatcher.make(languages: languages ?? defaultFoilLanguages)
+    frames.async { [weak self] in
+      self?.foilMatcher = matcher
+    }
+  }
+
+  func setMinCardShare(_ share: Double?) {
+    frames.async { [weak self] in
+      guard let self else { return }
+      if let share, share.isFinite {
+        self.minCardShare = CGFloat(min(0.9, max(0.05, share)))
+      } else {
+        self.minCardShare = defaultMinCardShareOfGuide
+      }
+    }
+  }
+
+  func setAccurateFallback(_ enabled: Bool) {
+    frames.async { [weak self] in
+      self?.accurateFallback = enabled
+    }
+  }
+
   func setScanMode(_ mode: String) {
     frames.async { [weak self] in
       self?.bulkMode = (mode == "bulk")
@@ -126,12 +210,17 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
     let visible = window != nil
     frames.async { [weak self] in
       guard let self else { return }
-      if visible, !self.session.isRunning {
-        self.session.startRunning()
+      self.windowVisible = visible
+      if visible {
+        if !self.session.isRunning {
+          self.session.startRunning()
+        }
+        self.applyZoom()
         self.applyTorch()
-      }
-      if !visible, self.session.isRunning {
-        self.torchEnabled = false
+        if let capabilities = self.lastCapabilities {
+          DispatchQueue.main.async { [weak self] in self?.onCapabilities(capabilities) }
+        }
+      } else if self.session.isRunning {
         self.applyTorch()
         self.session.stopRunning()
       }
@@ -145,12 +234,52 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
       ?? AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back)
   }
 
+  private func clampedRawZoom(for display: CGFloat, camera: AVCaptureDevice) -> CGFloat {
+    let minRaw = max(camera.minAvailableVideoZoomFactor, baseZoomFactor * 0.5)
+    let maxRaw = min(camera.maxAvailableVideoZoomFactor, baseZoomFactor * maxDisplayZoom)
+    return min(maxRaw, max(minRaw, display * baseZoomFactor))
+  }
+
+  private func buildCapabilities(for camera: AVCaptureDevice, hasUltraWide: Bool, switchOvers: [CGFloat]) -> [String: Any] {
+    let minRaw = max(camera.minAvailableVideoZoomFactor, baseZoomFactor * 0.5)
+    let maxRaw = min(camera.maxAvailableVideoZoomFactor, baseZoomFactor * maxDisplayZoom)
+    let minDisplay = (Double(minRaw / baseZoomFactor) * 100).rounded() / 100
+    let maxDisplay = (Double(maxRaw / baseZoomFactor) * 100).rounded() / 100
+    var presets: [Double] = [1.0]
+    if maxDisplay >= 2.0 { presets.append(2.0) }
+    let teleSwitchOvers = hasUltraWide ? Array(switchOvers.dropFirst()) : switchOvers
+    let opticalTele = teleSwitchOvers
+      .map { Double($0 / baseZoomFactor) }
+      .first { $0 >= 2.5 && $0 <= min(4.0, maxDisplay) }
+    if let tele = opticalTele {
+      let rounded = (tele * 2).rounded() / 2
+      if !presets.contains(rounded) { presets.append(rounded) }
+    } else if maxDisplay >= 3.0 {
+      presets.append(3.0)
+    }
+    return [
+      "minZoom": minDisplay,
+      "maxZoom": maxDisplay,
+      "zoomPresets": presets.sorted(),
+      "hasTorch": camera.hasTorch,
+      "torchLevels": camera.hasTorch ? 4 : 0,
+    ]
+  }
+
   private func configure() {
     guard
       let camera = pickBackCamera(),
       let input = try? AVCaptureDeviceInput(device: camera)
     else { return }
     device = camera
+    let hasUltraWide =
+      camera.deviceType == .builtInTripleCamera || camera.deviceType == .builtInDualWideCamera
+    let switchOvers = camera.virtualDeviceSwitchOverVideoZoomFactors.map { CGFloat($0.doubleValue) }
+    // why: triple/dual-wide virtual cameras start at 1.0 = 0.5x ultra-wide; the first switchover is the 1x main wide lens.
+    baseZoomFactor = max(1.0, hasUltraWide ? (switchOvers.first ?? 2.0) : 1.0)
+    let capabilities = buildCapabilities(for: camera, hasUltraWide: hasUltraWide, switchOvers: switchOvers)
+    lastCapabilities = capabilities
+
     let output = AVCaptureVideoDataOutput()
     output.alwaysDiscardsLateVideoFrames = true
     output.setSampleBufferDelegate(self, queue: frames)
@@ -161,6 +290,7 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
     if (try? camera.lockForConfiguration()) != nil {
       camera.activeVideoMinFrameDuration = CMTime(value: 1, timescale: cameraFramesPerSecond)
       camera.activeVideoMaxFrameDuration = CMTime(value: 1, timescale: cameraFramesPerSecond)
+      camera.videoZoomFactor = clampedRawZoom(for: displayZoom, camera: camera)
       if camera.isFocusModeSupported(.continuousAutoFocus) {
         camera.focusMode = .continuousAutoFocus
       }
@@ -171,40 +301,70 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
     }
     session.commitConfiguration()
     applyFocusPoint()
-    if window != nil {
+    DispatchQueue.main.async { [weak self] in self?.onCapabilities(capabilities) }
+    if windowVisible {
       session.startRunning()
+      applyZoom()
       applyTorch()
+    }
+  }
+
+  private func applyZoom() {
+    guard let camera = device else { return }
+    let target = clampedRawZoom(for: displayZoom, camera: camera)
+    if (try? camera.lockForConfiguration()) != nil {
+      camera.videoZoomFactor = target
+      camera.unlockForConfiguration()
     }
   }
 
   private func applyTorch() {
     guard let camera = device, camera.hasTorch else { return }
+    let requested = explicitTorchLevel ?? (torchEnabled ? 1.0 : 0.0)
+    let level = windowVisible ? requested : 0.0
     if (try? camera.lockForConfiguration()) != nil {
-      let desired: AVCaptureDevice.TorchMode = (torchEnabled && window != nil) ? .on : .off
-      if camera.isTorchModeSupported(desired) {
-        camera.torchMode = desired
+      if level <= 0.001 {
+        if camera.isTorchModeSupported(.off) {
+          camera.torchMode = .off
+        }
+      } else {
+        let clamped = min(AVCaptureDevice.maxAvailableTorchLevel, max(0.01, Float(level)))
+        if (try? camera.setTorchModeOn(level: clamped)) == nil, camera.isTorchModeSupported(.on) {
+          camera.torchMode = .on
+        }
       }
       camera.unlockForConfiguration()
     }
   }
 
   private func applyFocusPoint() {
-    guard let camera = device, let guide, viewSize.width > 0, viewSize.height > 0 else { return }
-    let point = CGPoint(x: guide.midY / viewSize.height, y: 1 - guide.midX / viewSize.width)
-    if (try? camera.lockForConfiguration()) != nil {
-      if camera.isFocusPointOfInterestSupported {
-        camera.focusPointOfInterest = point
-        if camera.isFocusModeSupported(.continuousAutoFocus) {
-          camera.focusMode = .continuousAutoFocus
+    guard let guide, viewSize.width > 0, viewSize.height > 0 else { return }
+    let layerPoint = CGPoint(x: guide.midX, y: guide.midY)
+    DispatchQueue.main.async { [weak self] in
+      guard let self, self.previewLayer.bounds.width > 0, self.previewLayer.bounds.height > 0 else { return }
+      let converted = self.previewLayer.captureDevicePointConverted(fromLayerPoint: layerPoint)
+      let point = CGPoint(
+        x: min(1.0, max(0.0, converted.x)),
+        y: min(1.0, max(0.0, converted.y))
+      )
+      self.frames.async { [weak self] in
+        guard let camera = self?.device else { return }
+        if (try? camera.lockForConfiguration()) != nil {
+          if camera.isFocusPointOfInterestSupported {
+            camera.focusPointOfInterest = point
+            if camera.isFocusModeSupported(.continuousAutoFocus) {
+              camera.focusMode = .continuousAutoFocus
+            }
+          }
+          if camera.isExposurePointOfInterestSupported {
+            camera.exposurePointOfInterest = point
+            if camera.isExposureModeSupported(.continuousAutoExposure) {
+              camera.exposureMode = .continuousAutoExposure
+            }
+          }
+          camera.unlockForConfiguration()
         }
       }
-      if camera.isExposurePointOfInterestSupported {
-        camera.exposurePointOfInterest = point
-        if camera.isExposureModeSupported(.continuousAutoExposure) {
-          camera.exposureMode = .continuousAutoExposure
-        }
-      }
-      camera.unlockForConfiguration()
     }
   }
 
@@ -289,11 +449,21 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
     let (card, rectangles) = detect(buffer)
     show(card)
     let size = imageSize
+    let matcher = foilMatcher
+    let useAccurateFallback = accurateFallback
     let detection: [String: Any] = [
       "rectangles": rectangles, "thermal": heat(thermalState),
     ]
     reads.async { [weak self] in
-      self?.read(buffer, size: size, card: card, detection: detection, sceneChanged: sceneChanged)
+      self?.read(
+        buffer,
+        size: size,
+        card: card,
+        detection: detection,
+        sceneChanged: sceneChanged,
+        foilMatcher: matcher,
+        accurateFallback: useAccurateFallback
+      )
       self?.frames.async { self?.reading = false }
     }
   }
@@ -347,7 +517,7 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
     let points = onScreen(corners(quad))
     guard guide.insetBy(dx: -guide.width * 0.1, dy: -guide.height * 0.1).contains(midpoint(points))
     else { return .position }
-    return shareOfGuide(points) < minCardShareOfGuide ? .size : nil
+    return shareOfGuide(points) < minCardShare ? .size : nil
   }
 
   private func shareOfGuide(_ points: [CGPoint]) -> CGFloat {
@@ -409,31 +579,24 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
     }
   }
 
-  private static let foilSetLangRegex = try? NSRegularExpression(
-    pattern: "\\b([A-Z0-9]{3,5})(\\s*[^A-Z0-9\\s]?\\s*)(EN|JA|JP|FR|DE|IT|ES|PT|KO|RU)(?:\\b|(?=[A-Z]))"
-  )
-  private static let ignoredSetTokens: Set<String> = [
-    "TM", "WOTC", "LLC", "INC", "USA", "CBS", "THE", "AND", "FOR", "ALL",
-    "EN", "JA", "JP", "FR", "DE", "IT", "ES", "PT", "KO", "RU",
-  ]
-
   // why: Vision collapses the tiny M15+ foil star (`★`) into `*`/`+`/`•`. Sampling the luma pixels
   // between the recognized set and language boxes separates the taller pointed star from the dot.
   private func detectFoilStar(
     _ buffer: CVPixelBuffer,
     region: CGRect,
     candidate: VNRecognizedText,
-    accurate: Bool
+    accurate: Bool,
+    foilMatcher: FoilMatcher
   ) -> Bool {
     let text = candidate.string
-    guard let regex = Self.foilSetLangRegex else { return false }
+    guard let regex = foilMatcher.regex else { return false }
     let nsRange = NSRange(text.startIndex..<text.endIndex, in: text)
     guard
       let match = regex.firstMatch(in: text, range: nsRange),
       let setRange = Range(match.range(at: 1), in: text),
       let sepRange = Range(match.range(at: 2), in: text),
       let langRange = Range(match.range(at: 3), in: text),
-      !Self.ignoredSetTokens.contains(String(text[setRange])),
+      !foilMatcher.ignoredTokens.contains(String(text[setRange])),
       let setRel = try? candidate.boundingBox(for: setRange)?.boundingBox,
       let langRel = try? candidate.boundingBox(for: langRange)?.boundingBox
     else { return false }
@@ -585,7 +748,8 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
     _ buffer: CVPixelBuffer,
     region: CGRect,
     level: VNRequestTextRecognitionLevel,
-    size: CGSize
+    size: CGSize,
+    foilMatcher: FoilMatcher
   ) -> ([[String: Any]], Float) {
     let width = Double(size.width)
     let height = Double(size.height)
@@ -617,7 +781,13 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
         "angle": atan2(dy, dx) * 180 / .pi,
         "confidence": Double(candidate.confidence),
       ]
-      if detectFoilStar(buffer, region: region, candidate: candidate, accurate: level == .accurate) {
+      if detectFoilStar(
+        buffer,
+        region: region,
+        candidate: candidate,
+        accurate: level == .accurate,
+        foilMatcher: foilMatcher
+      ) {
         item["foilStar"] = true
       }
       return item
@@ -630,7 +800,9 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
     size: CGSize,
     card: VNRectangleObservation?,
     detection: [String: Any],
-    sceneChanged: Bool
+    sceneChanged: Bool,
+    foilMatcher: FoilMatcher,
+    accurateFallback: Bool
   ) {
     let width = Double(size.width)
     let height = Double(size.height)
@@ -670,15 +842,39 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
         bl,
         br,
       ])
-      let (fastLines, bestConf) = recognize(buffer, region: topBand, level: .fast, size: size)
+      let (fastLines, bestConf) = recognize(
+        buffer,
+        region: topBand,
+        level: .fast,
+        size: size,
+        foilMatcher: foilMatcher
+      )
       if fastLines.isEmpty || bestConf < fastConfidenceFloor {
-        topLines = recognize(buffer, region: topBand, level: .accurate, size: size).0
+        topLines = recognize(
+          buffer,
+          region: topBand,
+          level: .accurate,
+          size: size,
+          foilMatcher: foilMatcher
+        ).0
       } else {
         topLines = fastLines
       }
-      bottomLines = recognize(buffer, region: bottomBand, level: .accurate, size: size).0
+      bottomLines = recognize(
+        buffer,
+        region: bottomBand,
+        level: .accurate,
+        size: size,
+        foilMatcher: foilMatcher
+      ).0
     } else {
-      topLines = recognize(buffer, region: CGRect(x: 0, y: 0, width: 1, height: 1), level: .fast, size: size).0
+      topLines = recognize(
+        buffer,
+        region: CGRect(x: 0, y: 0, width: 1, height: 1),
+        level: accurateFallback ? .accurate : .fast,
+        size: size,
+        foilMatcher: foilMatcher
+      ).0
     }
 
     guard active else { return }

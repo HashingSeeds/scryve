@@ -36,7 +36,7 @@ public class CardTextReaderModule: Module {
     }.runOnQueue(.main)
 
     View(CardTextCameraView.self) {
-      Events("onText")
+      Events("onText", "onCapabilities")
 
       Prop("active") { (view: CardTextCameraView, active: Bool) in
         view.active = active
@@ -50,6 +50,26 @@ public class CardTextReaderModule: Module {
 
       Prop("torch") { (view: CardTextCameraView, torch: Bool?) in
         view.setTorch(torch ?? false)
+      }
+
+      Prop("torchLevel") { (view: CardTextCameraView, level: Double?) in
+        view.setTorchLevel(level)
+      }
+
+      Prop("zoom") { (view: CardTextCameraView, zoom: Double?) in
+        view.setZoom(zoom ?? 1.0)
+      }
+
+      Prop("foilLanguages") { (view: CardTextCameraView, languages: [String]?) in
+        view.setFoilLanguages(languages)
+      }
+
+      Prop("minCardShare") { (view: CardTextCameraView, share: Double?) in
+        view.setMinCardShare(share)
+      }
+
+      Prop("accurateFallback") { (view: CardTextCameraView, enabled: Bool?) in
+        view.setAccurateFallback(enabled ?? false)
       }
 
       Prop("scanMode") { (view: CardTextCameraView, mode: String?) in

@@ -12,6 +12,7 @@ import {
 import type { ImageStyle, LayoutRectangle, TextStyle, ViewStyle } from "react-native"
 import { useCameraPermissions } from "expo-camera"
 import * as ScreenOrientation from "expo-screen-orientation"
+import { Gesture, GestureDetector, GestureHandlerRootView } from "react-native-gesture-handler"
 import { useMMKVString } from "react-native-mmkv"
 import Animated, {
   interpolateColor,
@@ -55,11 +56,11 @@ import { useReducedMotion } from "@/utils/useReducedMotion"
 
 import {
   closestNamesFromCardTop,
-  nameFromCardTop,
+  namesFromCardTop,
   type CardNameIndex,
   type CardNameMatch,
 } from "./cardNameMatch"
-import { collectorHintFromCardBottom, type CollectorHint } from "./cardScan"
+import { COLLECTOR_LANGUAGES, collectorHintFromCardBottom, type CollectorHint } from "./cardScan"
 import { CardScanStats } from "./CardScanStats"
 import {
   framedLineObjectsFromCardBottom,
@@ -72,11 +73,14 @@ import {
   CAMERA_BACKING,
   CAMERA_WARN,
   $scanSheet,
+  clampZoom,
   LastCardBar,
+  nextTorchLevel,
   type ScanBarItem,
   NewScanDefaults,
   ScanLanguageSheet,
   ScanRail,
+  ScanZoomControl,
   type ScanDeck,
 } from "./ScanControls"
 import { SCAN_FLIGHT_MS, ScanFlight } from "./ScanFlight"
@@ -85,6 +89,7 @@ import {
   CardTextCamera,
   prepareScanHaptics,
   scanHaptic,
+  type CardCameraCapabilities,
   type CardPhotoText,
   type CardTextLine,
 } from "../../../modules/card-text-reader"
@@ -168,6 +173,8 @@ const HIT_THRESHOLD_CENTS = 500
 const BIG_HIT_THRESHOLD_CENTS = 2000
 const REACCEPT_COOLDOWN_MS = 4_500
 const IN_FRAME_UPGRADE_WINDOW_MS = 2_500
+// why: a hand sweeping over a stack to slide a card off blanks 2-3 frames; 4 frames (~480ms) keeps quick hand passes from wiping the cooldown.
+const BLANK_FRAMES_TO_RESET = 4
 // why: a tap meant for the readout or a button just after a card is added should not add it again.
 const ADD_ANOTHER_DEBOUNCE_MS = 350
 
@@ -295,7 +302,12 @@ export function CardScanner({
   const [fixing, setFixing] = useState<ScannedCard>()
   const [pickingPrinting, setPickingPrinting] = useState<ScannedCard>()
   const [reviewing, setReviewing] = useState(false)
-  const [torch, setTorch] = useState(false)
+  const [torchLevel, setTorchLevel] = useState(0)
+  const [zoom, setZoom] = useState(1)
+  const [capabilities, setCapabilities] = useState<CardCameraCapabilities>()
+  const zoomRef = useRef(zoom)
+  zoomRef.current = zoom
+  const pinchStartZoom = useRef(1)
   const [finish, setFinish] = useState<CardFinish>("nonfoil")
   const [finishLocked, setFinishLocked] = useState(false)
   const [condition, setCondition] = useState<CardCondition>("NM")
@@ -356,8 +368,28 @@ export function CardScanner({
     outlinedReads: number
     skipped: number
     fixed: number
+    printingEdited: number
+    finishEdited: number
+    collectorFallbacks: number
+    tokenSkipped: number
+    sizeRejected: number
+    usedZoom: boolean
+    usedTorch: boolean
     peakHeat?: NonNullable<NonNullable<CardPhotoText["detection"]>["thermal"]>
-  }>({ startedAt: Date.now(), reads: 0, outlinedReads: 0, skipped: 0, fixed: 0 })
+  }>({
+    startedAt: Date.now(),
+    reads: 0,
+    outlinedReads: 0,
+    skipped: 0,
+    fixed: 0,
+    printingEdited: 0,
+    finishEdited: 0,
+    collectorFallbacks: 0,
+    tokenSkipped: 0,
+    sizeRejected: 0,
+    usedZoom: false,
+    usedTorch: false,
+  })
   const { themed, theme } = useAppTheme()
   const { width: screenWidth, fontScale } = useWindowDimensions()
   const reducedMotion = useReducedMotion()
@@ -370,10 +402,12 @@ export function CardScanner({
     from?: ReturnType<typeof outlinedCardInView>
   }>()
   const outlinedCard = useRef<ReturnType<typeof outlinedCardInView>>(undefined)
+  const pausedOnSame = status === "same"
   const flash = useSharedValue(0)
   const tint = theme.colors.tint
+  const baseFrameBorder = pausedOnSame ? "rgba(255,255,255,0.42)" : "#FFFFFF"
   const flashingFrame = useAnimatedStyle(() => ({
-    borderColor: interpolateColor(flash.value, [0, 1], ["#FFFFFF", tint]),
+    borderColor: interpolateColor(flash.value, [0, 1], [baseFrameBorder, tint]),
   }))
 
   useEffect(() => {
@@ -556,6 +590,7 @@ export function CardScanner({
     const scan = session.current
     scan.reads += 1
     if (cardCorners) scan.outlinedReads += 1
+    else if (detection?.rectangles.some((rect) => rect.rejected === "size")) scan.sizeRejected += 1
     const heat = detection?.thermal
     if (heat && HEAT.indexOf(heat) > (scan.peakHeat ? HEAT.indexOf(scan.peakHeat) : -1))
       scan.peakHeat = heat
@@ -716,7 +751,41 @@ export function CardScanner({
     const framing = { view: view.current, frame }
     outlinedCard.current = outlinedCardInView(photo, view.current)
     const rowsFromCardTop = framedRowsFromCardTop(photo, framing)
-    const read = nameIndex ? nameFromCardTop(nameIndex, rowsFromCardTop) : undefined
+    const frameBottomLineObjects =
+      photo.bottomLines && photo.bottomLines.length > 0
+        ? photo.bottomLines
+        : framedLineObjectsFromCardBottom(photo, framing)
+    const frameBottomLines = frameBottomLineObjects.map((line) => line.text)
+    const frameBottomHint = collectorHintFromCardBottom(frameBottomLines)
+    const { match: topRead, peeking } = nameIndex
+      ? namesFromCardTop(nameIndex, rowsFromCardTop)
+      : { match: undefined, peeking: [] }
+    const now = Date.now()
+    for (const peekingName of peeking) {
+      if (recentSeenAtByName.current.has(peekingName)) {
+        recentSeenAtByName.current.set(peekingName, now)
+      }
+    }
+    if (frameBottomHint.isToken) session.current.tokenSkipped += 1
+    let read: CardNameMatch | undefined = frameBottomHint.isToken ? undefined : topRead
+    let usedCollectorFallback = false
+    if (
+      !read &&
+      !frameBottomHint.isToken &&
+      frameBottomHint.setCode &&
+      frameBottomHint.collectorNumber
+    ) {
+      const bySetNumber = catalogDb.findPrintingBySetNumber(
+        game,
+        frameBottomHint.setCode,
+        frameBottomHint.collectorNumber,
+      )
+      // why: similarity below 1 keeps collector-strip fallback behind the 2-frame vote so a single OCR typo never false-scans.
+      if (bySetNumber) {
+        read = { name: bySetNumber.name, similarity: 0.99 }
+        usedCollectorFallback = true
+      }
+    }
     const corrected = correctedInFrame.current
     const match =
       read && corrected?.misread === read.name
@@ -724,20 +793,16 @@ export function CardScanner({
         : read
     const readLastFrame = lastFrameName.current
     lastFrameName.current = match?.name
-    const frameBottomLineObjects =
-      photo.bottomLines && photo.bottomLines.length > 0
-        ? photo.bottomLines
-        : framedLineObjectsFromCardBottom(photo, framing)
     const frameHasFoilStar = primaryFoilStar(frameBottomLineObjects)
     const lockedSet = setLock.trim().toUpperCase()
     if (frameHasFoilStar) noteFoilStar(frameBottomLineObjects, lockedSet)
     if (rowsFromCardTop.length) onRead?.({ rowsFromCardTop, photo, framing }, match?.name)
-    if (!rowsFromCardTop.length) {
+    if (!rowsFromCardTop.length && !read) {
       emptyFrames.current += 1
       const fullyEmpty = photo.lines.length === 0 && (photo.bottomLines?.length ?? 0) === 0
       // why: glare can blank the text while the card is still in view, so only frames with no text and no outlined card unlock immediate repeat scans.
       blankFrames.current = fullyEmpty && !photo.cardCorners ? blankFrames.current + 1 : 0
-      if (blankFrames.current >= 2) {
+      if (blankFrames.current >= BLANK_FRAMES_TO_RESET) {
         if (nameInFrame.current) recentSeenAtByName.current.delete(nameInFrame.current)
         if (correctedInFrame.current)
           recentSeenAtByName.current.delete(correctedInFrame.current.misread)
@@ -758,13 +823,12 @@ export function CardScanner({
     }
     emptyFrames.current = 0
     blankFrames.current = 0
-    if (!nameIndex || !match) {
+    if ((!nameIndex && !read) || !match) {
       recentVotes.current = [...recentVotes.current.slice(-2), undefined]
       // why: glare can hide the name of a card that was already read, and that card is still the one in view.
       if (!nameInFrame.current) setStatus(nameIndex ? "unsure" : "loading")
       return
     }
-    const frameBottomLines = frameBottomLineObjects.map((line) => line.text)
     const combinedBottomLines =
       candidateName.current === match.name
         ? [...candidateBottomLines.current, ...frameBottomLines]
@@ -799,7 +863,14 @@ export function CardScanner({
       return
     }
     const lastSeenAt = recentSeenAtByName.current.get(match.name)
-    if (lastSeenAt !== undefined && Date.now() - lastSeenAt < REACCEPT_COOLDOWN_MS) {
+    const withinCooldown =
+      lastSeenAt !== undefined && Date.now() - lastSeenAt < REACCEPT_COOLDOWN_MS
+    // why: a green outline isolates the front card from peeking cards behind the stack, so once another card was scanned, a steady outlined copy can pass the 2-frame vote without waiting out the peeking cooldown.
+    const outlinedNewCard =
+      Boolean(photo.cardCorners) &&
+      nameInFrame.current !== undefined &&
+      nameInFrame.current !== match.name
+    if (withinCooldown && !outlinedNewCard) {
       recentSeenAtByName.current.set(match.name, Date.now())
       maybeUpgradeLastAccepted(match.name, bottomHint, frameHasFoilStar, lockedSet)
       candidateName.current = undefined
@@ -818,8 +889,12 @@ export function CardScanner({
       }
       return
     }
-    // why: one face of a split card is often a common word ("Start"), so only a whole name skips the vote.
-    const fastExact = match.similarity === 1 && !match.matchedOneFace && Boolean(photo.cardCorners)
+    // why: one face of a split card is often a common word ("Start"), and a repeat within cooldown still needs 2 steady frames so a 1-frame flicker can't double-scan.
+    const fastExact =
+      match.similarity === 1 &&
+      !match.matchedOneFace &&
+      Boolean(photo.cardCorners) &&
+      !withinCooldown
     if (!fastExact) {
       recentVotes.current = [...recentVotes.current.slice(-2), match.name]
       const votes = recentVotes.current.filter((entry) => entry === match.name).length
@@ -842,9 +917,11 @@ export function CardScanner({
     recentSeenAtByName.current.set(match.name, Date.now())
     // why: the card counts as in the deck from here, before add() puts it in addedRef.
     setStatus(singleton && !BASIC_LANDS.has(match.name) ? { alreadyInDeck: match.name } : "same")
-    const alternates = closestNamesFromCardTop(nameIndex, rowsFromCardTop, ALTERNATE_COUNT + 1)
-      .filter((name) => name !== match.name)
-      .slice(0, ALTERNATE_COUNT)
+    const alternates = nameIndex
+      ? closestNamesFromCardTop(nameIndex, rowsFromCardTop, ALTERNATE_COUNT + 1)
+          .filter((name) => name !== match.name)
+          .slice(0, ALTERNATE_COUNT)
+      : []
     if (lockedSet && !resolved.printing) {
       rejectedBySetLock.current.add(match.name)
       session.current.skipped += 1
@@ -855,6 +932,7 @@ export function CardScanner({
       return
     }
     rejectedBySetLock.current.delete(match.name)
+    if (usedCollectorFallback) session.current.collectorFallbacks += 1
     const scanId = accept(
       {
         ...match,
@@ -931,6 +1009,8 @@ export function CardScanner({
     },
   ) {
     const { printing } = edit
+    if (printing.printingId !== target.printingId) session.current.printingEdited += 1
+    if (edit.finish !== target.finish) session.current.finishEdited += 1
     if (lastAcceptedCard.current?.id === target.id) lastAcceptedCard.current = undefined
     const revision = (printingEditRevision.current.get(target.id) ?? 0) + 1
     printingEditRevision.current.set(target.id, revision)
@@ -1129,6 +1209,13 @@ export function CardScanner({
       fixed_count: session.current.fixed,
       read_count: session.current.reads,
       outlined_read_count: session.current.outlinedReads,
+      printing_edited_count: session.current.printingEdited,
+      finish_edited_count: session.current.finishEdited,
+      collector_fallback_count: session.current.collectorFallbacks,
+      token_skipped_count: session.current.tokenSkipped,
+      size_rejected_count: session.current.sizeRejected,
+      used_zoom: session.current.usedZoom,
+      used_torch: session.current.usedTorch,
       ...(session.current.peakHeat && { peak_heat: session.current.peakHeat }),
     })
     onClose()
@@ -1251,6 +1338,23 @@ export function CardScanner({
     return items
   }
 
+  const pinchZoom = useMemo(() => {
+    const minZoom = capabilities?.minZoom ?? 1
+    const maxZoom = capabilities?.maxZoom ?? 1
+    const presets = capabilities?.zoomPresets
+    return Gesture.Pinch()
+      .enabled(maxZoom > minZoom)
+      .runOnJS(true)
+      .onStart(() => {
+        pinchStartZoom.current = zoomRef.current
+      })
+      .onUpdate((event) => {
+        const next = clampZoom(pinchStartZoom.current * event.scale, minZoom, maxZoom, presets)
+        if (Math.abs(next - 1) > 0.05) session.current.usedZoom = true
+        setZoom(next)
+      })
+  }, [capabilities])
+
   const lastSlot = last?.slot
   const lastDetails = last
     ? joinParts([
@@ -1270,209 +1374,270 @@ export function CardScanner({
 
   return (
     <Modal visible animationType="slide" onRequestClose={() => void close()}>
-      <Screen
-        preset="fixed"
-        safeAreaEdges={["bottom"]}
-        backgroundColor={theme.colors.background}
-        contentContainerStyle={$screen}
-      >
-        <Header
-          title={into?.title}
-          titleTx={into ? undefined : "decks:cardScan.title"}
-          titleAccessory={
-            into ? <Icon icon="chevronDown" size={16} color={theme.colors.textDim} /> : undefined
-          }
-          onTitlePress={into ? () => setChoosingInto(true) : undefined}
-          leftTx="common:back"
-          onLeftPress={() => void close()}
-          rightTx="common:done"
-          onRightPress={() => void close()}
+      <GestureHandlerRootView style={$screen}>
+        <Screen
+          preset="fixed"
+          safeAreaEdges={["bottom"]}
           backgroundColor={theme.colors.background}
-        />
-        {permission?.granted ? (
-          <View style={$screen} onLayout={(event) => (view.current = event.nativeEvent.layout)}>
-            <CardTextCamera
-              style={StyleSheet.absoluteFill}
-              active={scanning}
-              guide={frame}
-              torch={torch}
-              onText={(event) => {
-                const photo = event.nativeEvent
-                count(photo)
-                const queued = pendingPhoto.current
-                pendingPhoto.current = photo
-                if (queued) return
-                // why: the timer runs after frames already queued behind this one, so a slow read skips stale frames instead of replaying them.
-                setTimeout(() => {
-                  const next = pendingPhoto.current
-                  pendingPhoto.current = undefined
-                  if (!next) return
-                  readText(next)
-                  if (showStats) setLastPhoto(next)
-                }, 0)
-              }}
-            />
-            <Pressable
-              testID="card-scan-add-another"
-              style={$overlay}
-              accessible={false}
-              onPress={addAnother}
-              accessibilityElementsHidden={reviewing}
-              importantForAccessibility={reviewing ? "no-hide-descendants" : "auto"}
-            >
-              <View style={$spacer} />
-              {/* why: a tap on a disabled bar segment must not fall through and add another copy. */}
-              <View
-                style={$readout}
-                onStartShouldSetResponder={() => true}
-                onLayout={(event) => setReadoutRect(event.nativeEvent.layout)}
-              >
-                {last ? (
-                  <TouchableOpacity
-                    testID="card-scan-review"
-                    accessibilityRole="button"
-                    accessibilityLabel={translate("decks:cardScan.review")}
-                    style={$readoutRow}
-                    onLayout={(event) => setReadoutRowHeight(event.nativeEvent.layout.height)}
-                    onPress={() => setReviewing(true)}
-                  >
-                    <CardImage
-                      game={game}
-                      source={last.imageUrl}
-                      compact
-                      style={$readoutImage}
-                      accessibilityLabel={last.name}
-                    />
-                    <View style={$readoutText}>
-                      <View style={$readoutLine}>
-                        <Text
-                          weight="medium"
-                          numberOfLines={1}
-                          style={[$onCamera, $readoutText]}
-                          text={cardLabel(last)}
-                        />
-                        <Text size="xs" style={$onCameraDim} text={addedSummary} />
-                      </View>
-                      <Text size="xs" numberOfLines={1} style={{ color: theme.colors.tint }}>
-                        {joinParts([lastDetails, slotStatus])}
-                        {lastSlot?.kind === "extra" ? (
-                          <>
-                            {lastDetails ? separator("common:separator") : null}
-                            <Text size="xs" style={$onCameraWarn} tx="decks:cardScan.extra" />
-                          </>
-                        ) : null}
-                      </Text>
-                    </View>
-                  </TouchableOpacity>
-                ) : (
-                  <View
-                    style={$readoutRow}
-                    onLayout={(event) => setReadoutRowHeight(event.nativeEvent.layout.height)}
-                  >
-                    <Text
-                      size="sm"
-                      style={[$onCameraDim, $readoutText]}
-                      tx={onScanPrinting ? "decks:collection.emptySession" : "decks:cardScan.empty"}
-                    />
-                  </View>
-                )}
-                {last ? <LastCardBar items={barItems(last)} /> : null}
-              </View>
-              <Text
-                size="sm"
-                numberOfLines={2}
-                style={[$hint, { minHeight: 2 * $sizeStyles.sm.lineHeight * fontScale }]}
-                accessibilityRole={status === "same" ? "button" : undefined}
-                onPress={status === "same" ? addAnother : undefined}
-                text={statusText(status)}
-              />
-              <View
-                testID="card-scan-frame-slot"
-                style={[$frameSlot, { height: (screenWidth * FRAME_WIDTH * 88) / 63 }]}
-                pointerEvents="none"
-                onLayout={(event) => setFrame(frameIn(event.nativeEvent.layout))}
-              >
-                {frame ? (
-                  <Animated.View
-                    style={[$frame, { width: frame.width, height: frame.height }, flashingFrame]}
-                  />
-                ) : null}
-              </View>
-              <View style={$spacer} />
-            </Pressable>
-            {showPrereleaseHud && frame && !reviewing ? (
-              <ScanRail
-                frame={frame}
-                torch={torch}
-                onTorch={() => setTorch((on) => !on)}
-                onSettings={() => setSettingsSheet("defaults")}
-              />
-            ) : null}
-            {flight && frame && readoutRect ? (
-              <ScanFlight
-                key={flight.id}
-                game={game}
-                name={flight.name}
-                imageUrl={flight.imageUrl}
-                from={flight.from ?? frame}
-                to={{
-                  x: readoutRect.x + READOUT_PADDING,
-                  y: readoutRect.y + (readoutRowHeight - READOUT_IMAGE.height) / 2,
-                  ...READOUT_IMAGE,
+          contentContainerStyle={$screen}
+        >
+          <Header
+            title={into?.title}
+            titleTx={into ? undefined : "decks:cardScan.title"}
+            titleAccessory={
+              into ? <Icon icon="chevronDown" size={16} color={theme.colors.textDim} /> : undefined
+            }
+            onTitlePress={into ? () => setChoosingInto(true) : undefined}
+            leftTx="common:back"
+            onLeftPress={() => void close()}
+            rightTx="common:done"
+            onRightPress={() => void close()}
+            backgroundColor={theme.colors.background}
+          />
+          {permission?.granted ? (
+            <View style={$screen} onLayout={(event) => (view.current = event.nativeEvent.layout)}>
+              <CardTextCamera
+                style={StyleSheet.absoluteFill}
+                active={scanning}
+                guide={frame}
+                torch={torchLevel > 0.001}
+                torchLevel={torchLevel}
+                zoom={zoom}
+                foilLanguages={COLLECTOR_LANGUAGES}
+                onCapabilities={(event) => setCapabilities(event.nativeEvent)}
+                onText={(event) => {
+                  const photo = event.nativeEvent
+                  count(photo)
+                  const queued = pendingPhoto.current
+                  pendingPhoto.current = photo
+                  if (queued) return
+                  // why: the timer runs after frames already queued behind this one, so a slow read skips stale frames instead of replaying them.
+                  setTimeout(() => {
+                    const next = pendingPhoto.current
+                    pendingPhoto.current = undefined
+                    if (!next) return
+                    readText(next)
+                    if (showStats) setLastPhoto(next)
+                  }, 0)
                 }}
               />
-            ) : null}
-            {showStats && lastPhoto ? <CardScanStats photo={lastPhoto} /> : null}
-            {reviewing ? (
-              <View style={[StyleSheet.absoluteFill, themed($review)]}>
-                <FlatList
-                  testID="card-scan-review-list"
-                  data={added}
-                  keyExtractor={(card) => `${card.id}`}
-                  renderItem={({ item }) => (
-                    <View style={themed($reviewRow)}>
-                      <View style={$addedName}>
-                        <Text numberOfLines={1} text={cardLabel(item)} />
-                        {item.state !== "added" ? (
-                          <Text
-                            size="xs"
-                            style={{ color: theme.colors.textDim }}
-                            tx={`decks:cardScan.state.${item.state}`}
-                          />
+              <GestureDetector gesture={pinchZoom}>
+                <Pressable
+                  testID="card-scan-add-another"
+                  style={$overlay}
+                  accessible={false}
+                  onPress={addAnother}
+                  accessibilityElementsHidden={reviewing}
+                  importantForAccessibility={reviewing ? "no-hide-descendants" : "auto"}
+                >
+                  <View style={$spacer} />
+                  {/* why: a tap on a disabled bar segment must not fall through and add another copy. */}
+                  <View
+                    style={$readout}
+                    onStartShouldSetResponder={() => true}
+                    onLayout={(event) => setReadoutRect(event.nativeEvent.layout)}
+                  >
+                    {last ? (
+                      <TouchableOpacity
+                        testID="card-scan-review"
+                        accessibilityRole="button"
+                        accessibilityLabel={translate("decks:cardScan.review")}
+                        style={$readoutRow}
+                        onLayout={(event) => setReadoutRowHeight(event.nativeEvent.layout.height)}
+                        onPress={() => setReviewing(true)}
+                      >
+                        <CardImage
+                          game={game}
+                          source={last.imageUrl}
+                          compact
+                          style={$readoutImage}
+                          accessibilityLabel={last.name}
+                        />
+                        <View style={$readoutText}>
+                          <View style={$readoutLine}>
+                            <Text
+                              weight="medium"
+                              numberOfLines={1}
+                              style={[$onCamera, $readoutText]}
+                              text={cardLabel(last)}
+                            />
+                            <Text size="xs" style={$onCameraDim} text={addedSummary} />
+                          </View>
+                          <Text size="xs" numberOfLines={1} style={{ color: theme.colors.tint }}>
+                            {joinParts([lastDetails, slotStatus])}
+                            {lastSlot?.kind === "extra" ? (
+                              <>
+                                {lastDetails ? separator("common:separator") : null}
+                                <Text size="xs" style={$onCameraWarn} tx="decks:cardScan.extra" />
+                              </>
+                            ) : null}
+                          </Text>
+                        </View>
+                      </TouchableOpacity>
+                    ) : (
+                      <View
+                        style={$readoutRow}
+                        onLayout={(event) => setReadoutRowHeight(event.nativeEvent.layout.height)}
+                      >
+                        <Text
+                          size="sm"
+                          style={[$onCameraDim, $readoutText]}
+                          tx={
+                            onScanPrinting
+                              ? "decks:collection.emptySession"
+                              : "decks:cardScan.empty"
+                          }
+                        />
+                      </View>
+                    )}
+                    {last ? <LastCardBar items={barItems(last)} /> : null}
+                  </View>
+                  <View
+                    style={[$hintSlot, { minHeight: 2 * $sizeStyles.sm.lineHeight * fontScale }]}
+                  >
+                    {pausedOnSame ? (
+                      <TouchableOpacity
+                        testID="card-scan-same-pill"
+                        accessibilityRole="button"
+                        style={[$samePill, { borderColor: theme.colors.tint }]}
+                        onPress={addAnother}
+                      >
+                        <Icon icon="check" size={14} color={theme.colors.tint} />
+                        <Text
+                          size="sm"
+                          weight="medium"
+                          numberOfLines={1}
+                          style={{ color: theme.colors.tint }}
+                          text={statusText(status)}
+                        />
+                      </TouchableOpacity>
+                    ) : (
+                      <Text size="sm" numberOfLines={2} style={$hint} text={statusText(status)} />
+                    )}
+                  </View>
+                  <View
+                    testID="card-scan-frame-slot"
+                    style={[$frameSlot, { height: (screenWidth * FRAME_WIDTH * 88) / 63 }]}
+                    pointerEvents="none"
+                    onLayout={(event) => setFrame(frameIn(event.nativeEvent.layout))}
+                  >
+                    {frame ? (
+                      <Animated.View
+                        style={[
+                          $frame,
+                          pausedOnSame && $framePaused,
+                          { width: frame.width, height: frame.height },
+                          flashingFrame,
+                        ]}
+                      />
+                    ) : null}
+                  </View>
+                  <View style={$spacer} />
+                </Pressable>
+              </GestureDetector>
+              {showPrereleaseHud && frame && !reviewing ? (
+                <ScanRail
+                  frame={frame}
+                  torchLevel={torchLevel}
+                  torchLevels={capabilities?.torchLevels ?? 1}
+                  hasTorch={capabilities?.hasTorch ?? true}
+                  onTorch={() =>
+                    setTorchLevel((level) => {
+                      const next = nextTorchLevel(level, capabilities?.torchLevels ?? 1)
+                      if (next > 0.001) session.current.usedTorch = true
+                      return next
+                    })
+                  }
+                  onSettings={() => setSettingsSheet("defaults")}
+                />
+              ) : null}
+              {frame &&
+              !reviewing &&
+              capabilities &&
+              capabilities.maxZoom > capabilities.minZoom ? (
+                <ScanZoomControl
+                  top={Math.min(
+                    frame.y + frame.height + 16,
+                    (view.current?.height ?? frame.y + frame.height + 68) - 52,
+                  )}
+                  zoom={zoom}
+                  minZoom={capabilities.minZoom}
+                  maxZoom={capabilities.maxZoom}
+                  presets={capabilities.zoomPresets}
+                  onZoom={(next) => {
+                    if (Math.abs(next - 1) > 0.05) session.current.usedZoom = true
+                    setZoom(next)
+                  }}
+                />
+              ) : null}
+              {flight && frame && readoutRect ? (
+                <ScanFlight
+                  key={flight.id}
+                  game={game}
+                  name={flight.name}
+                  imageUrl={flight.imageUrl}
+                  from={flight.from ?? frame}
+                  to={{
+                    x: readoutRect.x + READOUT_PADDING,
+                    y: readoutRect.y + (readoutRowHeight - READOUT_IMAGE.height) / 2,
+                    ...READOUT_IMAGE,
+                  }}
+                />
+              ) : null}
+              {showStats && lastPhoto ? <CardScanStats photo={lastPhoto} /> : null}
+              {reviewing ? (
+                <View style={[StyleSheet.absoluteFill, themed($review)]}>
+                  <FlatList
+                    testID="card-scan-review-list"
+                    data={added}
+                    keyExtractor={(card) => `${card.id}`}
+                    renderItem={({ item }) => (
+                      <View style={themed($reviewRow)}>
+                        <View style={$addedName}>
+                          <Text numberOfLines={1} text={cardLabel(item)} />
+                          {item.state !== "added" ? (
+                            <Text
+                              size="xs"
+                              style={{ color: theme.colors.textDim }}
+                              tx={`decks:cardScan.state.${item.state}`}
+                            />
+                          ) : null}
+                        </View>
+                        {removeCard ? (
+                          <Button tx="decks:cardScan.wrongCard" onPress={() => setFixing(item)} />
                         ) : null}
                       </View>
-                      {removeCard ? (
-                        <Button tx="decks:cardScan.wrongCard" onPress={() => setFixing(item)} />
-                      ) : null}
-                    </View>
-                  )}
+                    )}
+                  />
+                  <Button
+                    testID="card-scan-keep-scanning"
+                    preset="primary"
+                    tx="decks:cardScan.keepScanning"
+                    onPress={() => setReviewing(false)}
+                  />
+                </View>
+              ) : null}
+            </View>
+          ) : (
+            <View style={themed($permission)}>
+              {permission ? (
+                <Text
+                  tx={canAsk ? "decks:cardScan.permission" : "decks:cardScan.permissionDenied"}
                 />
-                <Button
-                  testID="card-scan-keep-scanning"
-                  preset="primary"
-                  tx="decks:cardScan.keepScanning"
-                  onPress={() => setReviewing(false)}
-                />
-              </View>
-            ) : null}
-          </View>
-        ) : (
-          <View style={themed($permission)}>
-            {permission ? (
-              <Text tx={canAsk ? "decks:cardScan.permission" : "decks:cardScan.permissionDenied"} />
-            ) : null}
-          </View>
-        )}
-        {permission && !permission.granted ? (
-          <BottomActionBar>
-            <Button
-              preset="primary"
-              tx={canAsk ? "decks:cardScan.allow" : "decks:cardScan.openSettings"}
-              onPress={() => void (canAsk ? requestPermission() : Linking.openSettings())}
-            />
-          </BottomActionBar>
-        ) : null}
-      </Screen>
+              ) : null}
+            </View>
+          )}
+          {permission && !permission.granted ? (
+            <BottomActionBar>
+              <Button
+                preset="primary"
+                tx={canAsk ? "decks:cardScan.allow" : "decks:cardScan.openSettings"}
+                onPress={() => void (canAsk ? requestPermission() : Linking.openSettings())}
+              />
+            </BottomActionBar>
+          ) : null}
+        </Screen>
+      </GestureHandlerRootView>
       {fixing ? (
         <DialogCard
           visible
@@ -1607,9 +1772,25 @@ const $readoutRow: ViewStyle = {
 const $readoutLine: ViewStyle = { flexDirection: "row", alignItems: "baseline", gap: 8 }
 const $readoutImage: ImageStyle = READOUT_IMAGE
 const $readoutText: ViewStyle = { flex: 1 }
-const $hint: TextStyle = { color: "#FFFFFF", textAlign: "center", paddingHorizontal: 24 }
+const $hintSlot: ViewStyle = {
+  alignItems: "center",
+  justifyContent: "center",
+  paddingHorizontal: 16,
+}
+const $hint: TextStyle = { color: "#FFFFFF", textAlign: "center", paddingHorizontal: 8 }
+const $samePill: ViewStyle = {
+  flexDirection: "row",
+  alignItems: "center",
+  gap: 6,
+  paddingHorizontal: 12,
+  paddingVertical: 6,
+  borderRadius: radius.full,
+  borderWidth: 1,
+  backgroundColor: CAMERA_BACKING,
+}
 const $frameSlot: ViewStyle = { flexShrink: 1, alignItems: "center", justifyContent: "center" }
 const $frame: ViewStyle = { borderWidth: 2, borderColor: "#FFFFFF", borderRadius: radius.xl }
+const $framePaused: ViewStyle = { backgroundColor: "rgba(0,0,0,0.22)" }
 const $permission: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   flex: 1,
   paddingVertical: spacing.lg,

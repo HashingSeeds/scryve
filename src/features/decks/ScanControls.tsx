@@ -1,10 +1,13 @@
+import { useEffect, useMemo, useRef, useState } from "react"
 import { StyleSheet, TouchableOpacity, View } from "react-native"
 import type { TextStyle, ViewStyle } from "react-native"
+import { Gesture, GestureDetector } from "react-native-gesture-handler"
 
 import { ChoiceButton } from "@/components/ChoiceButton"
 import { Icon } from "@/components/Icon"
 import { Sheet } from "@/components/Sheet"
 import { Text } from "@/components/Text"
+import { formatNumber, formatPercent, isolate } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
 import { radius } from "@/theme/radius"
@@ -20,6 +23,10 @@ const ON_CAMERA_DIM = "rgba(255,255,255,0.72)"
 const CAMERA_HAIRLINE = "rgba(255,255,255,0.16)"
 const SCAN_FINISHES: readonly CardFinish[] = ["nonfoil", "foil", "etched"]
 const SCAN_CONDITIONS: readonly CardCondition[] = ["NM", "LP", "MP", "HP", "DMG"]
+export const TORCH_LEVEL_STEPS = [0, 0.2, 0.5, 1] as const
+const ZOOM_DIAL_TICKS = 21
+const ZOOM_DIAL_COLLAPSE_MS = 900
+const ZOOM_DRAG_DOUBLING_PX = 90
 export const SCAN_LANGUAGES = [
   "en",
   "ja",
@@ -32,7 +39,43 @@ export const SCAN_LANGUAGES = [
   "ru",
   "zhs",
   "zht",
+  "ph",
+  "qya",
 ] as const
+
+export function torchStepsFor(torchLevels: number): readonly number[] {
+  return torchLevels > 1 ? TORCH_LEVEL_STEPS : [0, 1]
+}
+
+export function nextTorchLevel(current: number, torchLevels: number): number {
+  const steps = torchStepsFor(torchLevels)
+  const next = steps.find((step) => step > current + 0.01)
+  return next ?? 0
+}
+
+export function clampZoom(
+  value: number,
+  minZoom: number,
+  maxZoom: number,
+  presets?: readonly number[],
+) {
+  const clamped = Math.min(maxZoom, Math.max(minZoom, value))
+  const rounded = Math.round(clamped * 10) / 10
+  if (presets) {
+    const snap = presets.find((preset) => Math.abs(preset - rounded) <= 0.04)
+    if (snap !== undefined) return snap
+  }
+  return rounded
+}
+
+function formatZoomValue(zoom: number, withUnit: boolean) {
+  const rounded = Math.round(zoom * 10) / 10
+  const digits = formatNumber(rounded, {
+    minimumFractionDigits: Number.isInteger(rounded) ? 0 : 1,
+    maximumFractionDigits: 1,
+  })
+  return isolate(withUnit ? `${digits}\u00d7` : digits)
+}
 
 export type ScanDeck = {
   sections: readonly { id: string; label: string }[]
@@ -91,28 +134,56 @@ export function LastCardBar({ items }: { items: readonly ScanBarItem[] }) {
 
 export function ScanRail({
   frame,
-  torch,
+  torchLevel,
+  torchLevels,
+  hasTorch = true,
   onTorch,
   onSettings,
 }: {
   frame: { x: number; y: number }
-  torch: boolean
+  torchLevel: number
+  torchLevels: number
+  hasTorch?: boolean
   onTorch: () => void
   onSettings: () => void
 }) {
   const { theme } = useAppTheme()
+  const steps = torchStepsFor(torchLevels)
+  const lit = torchLevel > 0.001
+  const litStepIndex = lit
+    ? Math.max(
+        1,
+        steps.findIndex((step) => step >= torchLevel - 0.01),
+      )
+    : 0
   return (
     <View style={[$rail, { top: frame.y, end: Math.max(0, (frame.x - RAIL_WIDTH) / 2) }]}>
-      <TouchableOpacity
-        testID="card-scan-torch"
-        accessibilityRole="button"
-        accessibilityLabel={translate("decks:cardScan.torch")}
-        accessibilityState={{ selected: torch }}
-        style={$railButton}
-        onPress={onTorch}
-      >
-        <Icon icon="flash" size={22} color={torch ? theme.colors.tint : ON_CAMERA} />
-      </TouchableOpacity>
+      {hasTorch ? (
+        <TouchableOpacity
+          testID="card-scan-torch"
+          accessibilityRole="button"
+          accessibilityLabel={translate("decks:cardScan.torch")}
+          accessibilityValue={lit ? { text: formatPercent(torchLevel) } : undefined}
+          accessibilityState={{ selected: lit }}
+          style={$railButton}
+          onPress={onTorch}
+        >
+          <Icon icon="flash" size={22} color={lit ? theme.colors.tint : ON_CAMERA} />
+          {steps.length > 2 && lit ? (
+            <View style={$torchDots} pointerEvents="none">
+              {steps.slice(1).map((step, index) => (
+                <View
+                  key={step}
+                  style={[
+                    $torchDot,
+                    index < litStepIndex ? { backgroundColor: theme.colors.tint } : $torchDotDim,
+                  ]}
+                />
+              ))}
+            </View>
+          ) : null}
+        </TouchableOpacity>
+      ) : null}
       <TouchableOpacity
         testID="card-scan-settings"
         accessibilityRole="button"
@@ -122,6 +193,150 @@ export function ScanRail({
       >
         <Icon icon="settings" size={22} color={ON_CAMERA} />
       </TouchableOpacity>
+    </View>
+  )
+}
+
+export function ScanZoomControl({
+  top,
+  zoom,
+  minZoom,
+  maxZoom,
+  presets,
+  onZoom,
+}: {
+  top: number
+  zoom: number
+  minZoom: number
+  maxZoom: number
+  presets: readonly number[]
+  onZoom: (next: number) => void
+}) {
+  const { theme } = useAppTheme()
+  const [dialOpen, setDialOpen] = useState(false)
+  const collapseTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const dragStartZoom = useRef(zoom)
+  const zoomRef = useRef(zoom)
+  zoomRef.current = zoom
+  const onZoomRef = useRef(onZoom)
+  onZoomRef.current = onZoom
+
+  useEffect(() => () => clearTimeout(collapseTimer.current), [])
+
+  const pan = useMemo(
+    () =>
+      Gesture.Pan()
+        .activeOffsetX([-6, 6])
+        .failOffsetY([-18, 18])
+        .runOnJS(true)
+        .onStart(() => {
+          clearTimeout(collapseTimer.current)
+          dragStartZoom.current = zoomRef.current
+          setDialOpen(true)
+        })
+        .onUpdate((event) => {
+          const scaled =
+            dragStartZoom.current * Math.pow(2, event.translationX / ZOOM_DRAG_DOUBLING_PX)
+          onZoomRef.current(clampZoom(scaled, minZoom, maxZoom, presets))
+        })
+        .onFinalize(() => {
+          clearTimeout(collapseTimer.current)
+          collapseTimer.current = setTimeout(() => setDialOpen(false), ZOOM_DIAL_COLLAPSE_MS)
+        }),
+    [maxZoom, minZoom, presets],
+  )
+
+  const activePreset = useMemo(() => {
+    let best = presets[0] ?? 1
+    let bestDiff = Infinity
+    for (const preset of presets) {
+      const diff = Math.abs(Math.log(Math.max(zoom, 0.1) / Math.max(preset, 0.1)))
+      if (diff < bestDiff) {
+        bestDiff = diff
+        best = preset
+      }
+    }
+    return best
+  }, [presets, zoom])
+
+  const logMin = Math.log(Math.max(minZoom, 0.1))
+  const logSpan = Math.max(0.01, Math.log(Math.max(maxZoom, 0.2)) - logMin)
+  const progress = Math.min(1, Math.max(0, (Math.log(Math.max(zoom, 0.1)) - logMin) / logSpan))
+
+  return (
+    <View testID="card-scan-zoom" style={[$zoomWrap, { top }]} pointerEvents="box-none">
+      <GestureDetector gesture={pan}>
+        <View style={$zoomStack} onStartShouldSetResponder={() => true}>
+          {dialOpen ? (
+            <>
+              <View style={$zoomBadge}>
+                <Text
+                  size="xs"
+                  weight="semiBold"
+                  style={{ color: theme.colors.tint }}
+                  text={formatZoomValue(zoom, true)}
+                />
+              </View>
+              <View style={$zoomDial} testID="card-scan-zoom-dial">
+                <View style={$zoomTicks}>
+                  {Array.from({ length: ZOOM_DIAL_TICKS }, (_, index) => {
+                    const major = index % 5 === 0
+                    const position = index / (ZOOM_DIAL_TICKS - 1)
+                    const active = Math.abs(position - progress) < 0.06
+                    return (
+                      <View
+                        key={index}
+                        style={[
+                          $zoomTick,
+                          major ? $zoomTickMajor : $zoomTickMinor,
+                          active ? { backgroundColor: theme.colors.tint } : undefined,
+                        ]}
+                      />
+                    )
+                  })}
+                </View>
+                <View
+                  pointerEvents="none"
+                  style={[
+                    $zoomNeedle,
+                    {
+                      backgroundColor: theme.colors.tint,
+                      start: `${Math.round(progress * 100)}%`,
+                    },
+                  ]}
+                />
+              </View>
+            </>
+          ) : (
+            <View style={$zoomPill}>
+              {presets.map((preset) => {
+                const isActive = preset === activePreset
+                const label = isActive
+                  ? formatZoomValue(zoom, true)
+                  : formatZoomValue(preset, false)
+                return (
+                  <TouchableOpacity
+                    key={preset}
+                    testID={`card-scan-zoom-${preset}`}
+                    accessibilityRole="button"
+                    accessibilityLabel={formatZoomValue(preset, true)}
+                    accessibilityState={{ selected: isActive }}
+                    style={[$zoomChip, isActive && $zoomChipActive]}
+                    onPress={() => onZoom(preset)}
+                  >
+                    <Text
+                      size="xs"
+                      weight={isActive ? "semiBold" : "medium"}
+                      style={{ color: isActive ? theme.colors.tint : ON_CAMERA }}
+                      text={label}
+                    />
+                  </TouchableOpacity>
+                )
+              })}
+            </View>
+          )}
+        </View>
+      </GestureDetector>
     </View>
   )
 }
@@ -269,7 +484,72 @@ const $rail: ViewStyle = {
   borderRadius: radius.lg,
   backgroundColor: CAMERA_BACKING,
 }
-const $railButton: ViewStyle = { height: 48, alignItems: "center", justifyContent: "center" }
+const $railButton: ViewStyle = {
+  height: 48,
+  alignItems: "center",
+  justifyContent: "center",
+  gap: 3,
+}
+const $torchDots: ViewStyle = { flexDirection: "row", gap: 3 }
+const $torchDot: ViewStyle = { width: 4, height: 4, borderRadius: 2 }
+const $torchDotDim: ViewStyle = { backgroundColor: CAMERA_HAIRLINE }
+const $zoomWrap: ViewStyle = {
+  position: "absolute",
+  start: 0,
+  end: 0,
+  alignItems: "center",
+}
+const $zoomStack: ViewStyle = { alignItems: "center", gap: 6 }
+const $zoomPill: ViewStyle = {
+  flexDirection: "row",
+  alignItems: "center",
+  gap: 2,
+  padding: 4,
+  borderRadius: radius.full,
+  backgroundColor: CAMERA_BACKING,
+}
+const $zoomChip: ViewStyle = {
+  minWidth: 36,
+  height: 36,
+  paddingHorizontal: 6,
+  borderRadius: radius.full,
+  alignItems: "center",
+  justifyContent: "center",
+}
+const $zoomChipActive: ViewStyle = { backgroundColor: "rgba(0,0,0,0.45)" }
+const $zoomBadge: ViewStyle = {
+  position: "absolute",
+  bottom: 50,
+  paddingHorizontal: 10,
+  paddingVertical: 3,
+  borderRadius: radius.full,
+  backgroundColor: CAMERA_BACKING,
+}
+const $zoomDial: ViewStyle = {
+  width: 220,
+  height: 44,
+  paddingHorizontal: 14,
+  borderRadius: radius.full,
+  backgroundColor: CAMERA_BACKING,
+  justifyContent: "center",
+  overflow: "hidden",
+}
+const $zoomTicks: ViewStyle = {
+  flexDirection: "row",
+  alignItems: "center",
+  justifyContent: "space-between",
+}
+const $zoomTick: ViewStyle = { width: 1.5, borderRadius: 1, backgroundColor: ON_CAMERA_DIM }
+const $zoomTickMajor: ViewStyle = { height: 16 }
+const $zoomTickMinor: ViewStyle = { height: 9, opacity: 0.55 }
+const $zoomNeedle: ViewStyle = {
+  position: "absolute",
+  top: 8,
+  bottom: 8,
+  width: 2,
+  marginStart: -1,
+  borderRadius: 1,
+}
 export const $scanSheet: ThemedStyle<ViewStyle> = ({ spacing }) => ({ gap: spacing.sm })
 const $choices: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   flexDirection: "row",
