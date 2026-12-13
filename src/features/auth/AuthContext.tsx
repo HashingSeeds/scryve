@@ -13,6 +13,11 @@ import { Platform } from "react-native"
 import { ClerkProvider, useAuth, useUser } from "@clerk/expo"
 import { ConvexProviderWithAuth, ConvexReactClient } from "convex/react"
 
+import {
+  createDevNetworkWebSocket,
+  devNetworkEnabled,
+  useDevNetworkOffline,
+} from "@/devtools/devNetwork"
 import { APP_ROOT_URL, readPublicCloudConfig } from "@/features/auth/config"
 import { readRevenueCatConfig, SIGNED_OUT_PURCHASES } from "@/features/billing/config"
 import { RevenueCatProvider } from "@/features/billing/RevenueCatContext"
@@ -140,21 +145,25 @@ export function ConfiguredAuth({
     }),
     [isLoaded, isSignedIn, user?.id, sessionHint, visible, signingOut, openAuth],
   )
-  const client = useMemo(
-    () =>
-      new ConvexReactClient(convexUrl, {
-        initialAuthTokenReuse: true,
-        ...(Platform.OS === "web" ? {} : { webSocketConstructor: NearbyOnlyWebSocket }),
-      }),
-    [convexUrl],
-  )
+  const client = useMemo(() => {
+    const baseSocket = Platform.OS === "web" ? undefined : NearbyOnlyWebSocket
+    const webSocketConstructor = devNetworkEnabled()
+      ? createDevNetworkWebSocket(baseSocket ?? WebSocket)
+      : baseSocket
+    return new ConvexReactClient(convexUrl, {
+      initialAuthTokenReuse: true,
+      ...(webSocketConstructor ? { webSocketConstructor } : {}),
+    })
+  }, [convexUrl])
   const nearbyOnly = useNearbyOnly()
-  const wasNearbyOnly = useRef(nearbyOnly)
+  const devOffline = useDevNetworkOffline()
+  const forcedOffline = nearbyOnly || devOffline
+  const wasForcedOffline = useRef(forcedOffline)
   useEffect(() => {
-    const switchedOff = wasNearbyOnly.current && !nearbyOnly
-    wasNearbyOnly.current = nearbyOnly
+    const switchedOff = wasForcedOffline.current && !forcedOffline
+    wasForcedOffline.current = forcedOffline
     return switchedOff ? reconnectAfterOutage(client) : undefined
-  }, [client, nearbyOnly])
+  }, [client, forcedOffline])
   useEffect(() => reconnectConvexOnNetworkReturn(client), [client])
   const convexUseAuth = useMemo(
     () => createConvexAuthHook(useAuth, convexAuthRetryKey),

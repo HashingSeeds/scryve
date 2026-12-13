@@ -25,12 +25,20 @@ export interface InteractionSample {
   at: number
 }
 
+export interface LayoutShiftSourceSummary {
+  tag: string | null
+  testId: string | null
+  dx: number
+  dy: number
+}
+
 export interface LayoutShiftSample {
   id: string
   dx: number
   dy: number
   cls: number
   at: number
+  sources?: LayoutShiftSourceSummary[]
 }
 
 export interface AnchorRect {
@@ -102,7 +110,9 @@ function nowMs() {
 }
 
 function publishGlobal() {
-  ;(globalThis as Record<string, unknown>).__SCRYVE_PERF__ = getPerfSnapshot()
+  const globalObj = globalThis as Record<string, unknown>
+  globalObj.__SCRYVE_PERF__ = getPerfSnapshot()
+  globalObj.__SCRYVE_PERF_RESET__ = resetPerfMetrics
 }
 
 function emitPerfEvent(kind: string, payload: Record<string, unknown>) {
@@ -167,6 +177,7 @@ export function resetPerfMetrics() {
   clsWindowStart = 0
   clsPrevAt = null
   clsWindowSum = 0
+  if (perfMetricsEnabled()) publishGlobal()
 }
 
 function recordLiveCls(cls: number, at: number) {
@@ -516,16 +527,47 @@ export function installPerfObservers(): () => void {
               const value = typeof entry.value === "number" ? entry.value : 0
               if (value <= 0) continue
               const at = typeof entry.startTime === "number" ? entry.startTime : nowMs()
+              const rawSources = Array.isArray(entry.sources) ? entry.sources : []
+              const sources: LayoutShiftSourceSummary[] = []
+              for (const src of rawSources.slice(0, 4)) {
+                if (!src || typeof src !== "object") continue
+                const s = src as {
+                  node?: { tagName?: string; getAttribute?: (k: string) => string | null } | null
+                  previousRect?: { x?: number; y?: number }
+                  currentRect?: { x?: number; y?: number }
+                }
+                const prevX = typeof s.previousRect?.x === "number" ? s.previousRect.x : 0
+                const prevY = typeof s.previousRect?.y === "number" ? s.previousRect.y : 0
+                const currX = typeof s.currentRect?.x === "number" ? s.currentRect.x : 0
+                const currY = typeof s.currentRect?.y === "number" ? s.currentRect.y : 0
+                sources.push({
+                  tag: typeof s.node?.tagName === "string" ? s.node.tagName.toLowerCase() : null,
+                  testId:
+                    typeof s.node?.getAttribute === "function"
+                      ? (s.node.getAttribute("data-testid") ?? s.node.getAttribute("id"))
+                      : null,
+                  dx: Math.round(currX - prevX),
+                  dy: Math.round(currY - prevY),
+                })
+              }
               const sample: LayoutShiftSample = {
                 id: "web-cls",
-                dx: 0,
-                dy: 0,
+                dx: sources[0]?.dx ?? 0,
+                dy: sources[0]?.dy ?? 0,
                 cls: value,
                 at,
+                ...(sources.length > 0 ? { sources } : {}),
               }
               pushBounded(store.layoutShifts, sample)
               recordLiveCls(sample.cls, sample.at)
-              emitPerfEvent("layout-shift", { id: "web-cls", dx: 0, dy: 0, cls: sample.cls, at })
+              emitPerfEvent("layout-shift", {
+                id: "web-cls",
+                dx: sample.dx,
+                dy: sample.dy,
+                cls: sample.cls,
+                at,
+                ...(sources.length > 0 ? { sources } : {}),
+              })
             }
           })
           clsObserver.observe({ type: "layout-shift", buffered: true })

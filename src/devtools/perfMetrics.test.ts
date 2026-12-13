@@ -273,6 +273,76 @@ describe("perfMetrics", () => {
     }
   })
 
+  it("captures web layout-shift sources and republishes global snapshot on reset", () => {
+    const originalOs = Platform.OS
+    const originalObserver = (globalThis as Record<string, unknown>).PerformanceObserver
+    const holder: { cb: ((list: { getEntries(): Record<string, unknown>[] }) => void) | null } = {
+      cb: null,
+    }
+    class FakeObserver {
+      static supportedEntryTypes = ["layout-shift"]
+      constructor(cb: (list: { getEntries(): Record<string, unknown>[] }) => void) {
+        holder.cb = cb
+      }
+      observe() {}
+      disconnect() {}
+    }
+    try {
+      ;(Platform as { OS: string }).OS = "web"
+      ;(globalThis as Record<string, unknown>).PerformanceObserver = FakeObserver
+      const stop = installPerfObservers()
+      holder.cb?.({
+        getEntries: () => [
+          {
+            value: 0.09,
+            startTime: 250,
+            hadRecentInput: false,
+            sources: [
+              {
+                node: {
+                  tagName: "DIV",
+                  getAttribute: (k: string) => (k === "data-testid" ? "events-list" : null),
+                },
+                previousRect: { x: 16, y: 120 },
+                currentRect: { x: 16, y: 184 },
+              },
+            ],
+          },
+        ],
+      })
+      const snapshot = (globalThis as Record<string, unknown>).__SCRYVE_PERF__ as {
+        cumulativeCls: number
+        layoutShifts: {
+          dx: number
+          dy: number
+          sources?: { tag: string | null; testId: string | null; dy: number }[]
+        }[]
+      }
+      expect(snapshot.cumulativeCls).toBeCloseTo(0.09, 6)
+      expect(snapshot.layoutShifts[0]).toMatchObject({
+        dx: 0,
+        dy: 64,
+        sources: [{ tag: "div", testId: "events-list", dy: 64 }],
+      })
+
+      resetPerfMetrics()
+      const afterReset = (globalThis as Record<string, unknown>).__SCRYVE_PERF__ as {
+        cumulativeCls: number
+        layoutShifts: unknown[]
+      }
+      expect(afterReset.cumulativeCls).toBe(0)
+      expect(afterReset.layoutShifts).toEqual([])
+      stop()
+    } finally {
+      ;(Platform as { OS: string }).OS = originalOs
+      if (originalObserver === undefined) {
+        delete (globalThis as Record<string, unknown>).PerformanceObserver
+      } else {
+        ;(globalThis as Record<string, unknown>).PerformanceObserver = originalObserver
+      }
+    }
+  })
+
   it("stays silent and records nothing in production", () => {
     mockEnvironment = "production"
     const info = jest.spyOn(console, "info").mockImplementation(() => {})

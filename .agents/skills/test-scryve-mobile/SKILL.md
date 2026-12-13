@@ -230,11 +230,24 @@ pnpm e2e
 and report which passed or failed. If a bug blocks the flow, reproduce it
 minimally and capture evidence — do not fix code during this pass.
 
+## Animations, motion, and network layout shifts
+
+When validating an animation, transition, or network-driven layout shift, do not rely on start/end screenshots alone:
+
+1. **Capture the motion burst:** run `agent-device record start <out.mp4>` before the gesture, perform the interaction, wait for it to settle, then `agent-device record stop`.
+2. **Inspect the in-between frames:** run `pnpm qa:filmstrip <out.mp4> --crop --clip` (add `--gif` if a GIF is preferred). Read the generated timestamped contact sheet PNG (`<out>.filmstrip.png`) and the zoomed motion crop strip (`<out>.crop.png`) so you verify every mid-transition frame (~65–80ms spacing), not just start and end.
+3. **Shareable video:** embed the trimmed `<out>.clip.mp4` in chat for Matt, or upload it to GitHub PRs via `$gh-file-upload` (falling back to the R2 workflow in `$file-upload` if GitHub rejects or mishandles the video upload). Never commit recordings to the repo.
+4. **Trigger real network states (`dev/net`):** development builds accept `scryve-dev://dev/net?...` warm links **in place without navigating or dismissing open modals/popups** (pass `&to=/events` if you also want to navigate):
+   - `delay=1200&stagger=400` — delays and staggers Convex WebSocket transitions and `fetch` calls.
+   - `hold=1` (or `hold=events`, `hold=fetch`, `hold=convex`) — holds matching responses in flight until `release=1` or `release=all`. Capture `agent-device snapshot --raw --json` while held (`before.json`), start recording, open `scryve-dev://dev/net?release=all`, stop recording, capture `after.json`.
+   - `offline=1` / `offline=0` — drops the Convex socket and flips `useConvexOnline()` offline, then reconnects cleanly.
+   - `fail=all` / `fail=<substring>` / `fail=503` — fails matching `fetch` calls.
+   - `reset=1` — clears all overrides and flushes held responses (always reset before finishing).
+5. **Measure layout shifts:** run `pnpm qa:shift --before before.json --after after.json` alongside `pnpm qa:filmstrip` to catch pixel jumps (`dx`/`dy`) and approximate CLS across loading -> settled states.
+
 ## Evidence
 
-Capture before/after screenshots of every meaningful state; record a short
-video for motion or timing changes. Save artifacts outside the worktree —
-never commit PR-only images. Reference them by path in the report.
+Capture before/after screenshots of every meaningful state; for motion, timing, or layout-shift checks, generate a filmstrip contact sheet (`pnpm qa:filmstrip <clip> --crop --clip`) and keep the trimmed `.clip.mp4` to show in chat or attach to PRs (`$gh-file-upload`, or `$file-upload` R2 fallback for videos). Save artifacts outside the worktree — never commit PR-only images or videos. Reference them by path in the report.
 
 ## Verify and clean up
 

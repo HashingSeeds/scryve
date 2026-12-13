@@ -1,4 +1,5 @@
 import { redirectSystemPath } from "../src/app/+native-intent"
+import { getDevNetworkStatus, resetDevNetwork } from "../src/devtools/devNetwork"
 
 describe("connected invite native intent", () => {
   beforeEach(() => {
@@ -107,16 +108,42 @@ describe("connected invite native intent", () => {
     expect(redirectSystemPath({ path, initial: true })).toBe("/"),
   )
 
+  it("applies dev/net links in place on warm intents without navigating, or follows safe to=", () => {
+    resetDevNetwork()
+    try {
+      expect(redirectSystemPath({ path: "scryve-dev://dev/net?hold=events", initial: false })).toBe(
+        null,
+      )
+      expect(getDevNetworkStatus().config).toMatchObject({ hold: true, holdMatch: "events" })
+
+      expect(
+        redirectSystemPath({ path: "scryve-dev://dev/net?delay=900&to=/events", initial: false }),
+      ).toBe("/events")
+      expect(getDevNetworkStatus().config).toMatchObject({ delayMs: 900 })
+
+      expect(redirectSystemPath({ path: "scryve-dev://dev/net?reset=1", initial: true })).toBe("/")
+      expect(getDevNetworkStatus().config).toMatchObject({ delayMs: 0, hold: false })
+    } finally {
+      resetDevNetwork()
+    }
+  })
+
   it("drops dev links outside development builds", () => {
     const development = __DEV__
+    resetDevNetwork()
     Reflect.set(globalThis, "__DEV__", false)
     try {
       expect(redirectSystemPath({ path: "scryve-dev://dev/seed/game", initial: false })).toBe("/")
       expect(redirectSystemPath({ path: "scryve-dev://dev/auth?ticket=abc", initial: true })).toBe(
         "/",
       )
+      expect(redirectSystemPath({ path: "scryve-dev://dev/net?offline=1", initial: false })).toBe(
+        "/",
+      )
+      expect(getDevNetworkStatus().config.offline).toBe(false)
     } finally {
       Reflect.set(globalThis, "__DEV__", development)
+      resetDevNetwork()
     }
   })
 

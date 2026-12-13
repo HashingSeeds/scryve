@@ -154,11 +154,24 @@ but flag anything that fails softly *worse* than documented fallbacks.
 If browser automation cannot complete a step, capture a screenshot of the
 blocked state and report exactly which interaction failed and why.
 
+## Animations, motion, and network layout shifts
+
+When validating an animation, transition, or network-driven layout shift, do not rely on start/end screenshots alone:
+
+1. **Capture the motion burst:** call `preview_recording_start`, perform the interaction, wait for it to settle, then `preview_recording_stop`.
+2. **Inspect the in-between frames:** run `pnpm qa:filmstrip <recording> --crop --clip` (works on both `.webm` and `.mp4`; add `--gif` if needed). Read the timestamped contact sheet PNG (`*.filmstrip.png`) and zoomed motion strip (`*.crop.png`) to inspect every mid-transition frame.
+3. **Shareable video:** embed the trimmed `*.clip.mp4` in chat for Matt, or upload it to GitHub PRs via `$gh-file-upload` (falling back to the R2 workflow in `$file-upload` if GitHub rejects or mishandles the video upload). Never commit recordings to the repo.
+4. **Trigger real network states (`dev/net`):** on development builds, call `window.__SCRYVE_DEV_NET__` via `preview_evaluate` in place without navigating or dismissing open popups (or navigate to `/dev/net?hold=1&to=/events`):
+   - `window.__SCRYVE_DEV_NET__.apply("delay=1200&stagger=400")` — delays and staggers Convex transitions and `fetch` calls.
+   - `window.__SCRYVE_DEV_NET__.apply("hold=1")` (or `"hold=events"`, `"hold=fetch"`, `"hold=convex"`), then `window.__SCRYVE_DEV_NET__.release(1)` or `.release("all")` while recording.
+   - `window.__SCRYVE_DEV_NET__.setOffline(true)` / `.setOffline(false)` — drops the Convex socket and flips `useConvexOnline()`, then reconnects.
+   - `window.__SCRYVE_DEV_NET__.apply("fail=503")` or `"fail=<substring>"` — fails matching `fetch` calls.
+   - `window.__SCRYVE_DEV_NET__.reset()` — clears all overrides and flushes held responses (always reset before finishing).
+5. **Measure web CLS per transition:** call `window.__SCRYVE_PERF_RESET__()` right before releasing held responses, then read `window.__SCRYVE_PERF__.cumulativeCls` and `window.__SCRYVE_PERF__.layoutShifts` (each entry includes shifted element `sources` and `dx`/`dy`).
+
 ## Evidence
 
-Capture before/after screenshots of every meaningful state; record a short
-video for motion or timing changes. Save artifacts outside the worktree —
-never commit PR-only images. Reference them by path in the report.
+Capture before/after screenshots of every meaningful state; for motion, timing, or layout-shift checks, generate a filmstrip contact sheet (`pnpm qa:filmstrip <clip> --crop --clip`) and keep the trimmed `.clip.mp4` to show in chat or attach to PRs (`$gh-file-upload`, or `$file-upload` R2 fallback for videos). Save artifacts outside the worktree — never commit PR-only images or videos. Reference them by path in the report.
 
 ## Verify and clean up
 
