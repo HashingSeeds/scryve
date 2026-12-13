@@ -2,6 +2,7 @@ import { Share } from "react-native"
 import { act, fireEvent, render, waitFor, within } from "@testing-library/react-native"
 
 import CardsRoute from "@/app/cards"
+import { OFFLINE_AFTER_MS } from "@/features/connected/boardSyncSignal"
 import { clearCardDetails, saveCardDetails } from "@/features/decks/cardDetailsCache"
 import { CardSearch } from "@/features/decks/CardSearchScreen"
 import { cardDetailsKey } from "@/features/decks/deckCards"
@@ -1019,39 +1020,45 @@ describe("DeckDetailScreen", () => {
   })
 
   it("offers cached-candidate search on warm disconnect after detail loads", () => {
-    mockDeckSyncState.enabled = true
-    mockDeckSyncState.metadata = [cachedMetadata]
-    mockMetadataWriteState.metadata = [cachedMetadata]
-    mockDetail.value = {
-      ...loadedDetail,
-      version: mainVersion,
-      capacity: { used: 2, limit: 5, premium: true, canCreate: true },
-    }
-    mockConnectionState.isWebSocketConnected = false
-    mockVersionCacheState.knownCards = {
-      "printing-333": {
-        game: "mtg",
-        card: {
-          _id: "card-mindstone",
-          _creationTime: 0,
-          deckVersionId: "version-sideboard",
+    jest.useFakeTimers()
+    try {
+      mockDeckSyncState.enabled = true
+      mockDeckSyncState.metadata = [cachedMetadata]
+      mockMetadataWriteState.metadata = [cachedMetadata]
+      mockDetail.value = {
+        ...loadedDetail,
+        version: mainVersion,
+        capacity: { used: 2, limit: 5, premium: true, canCreate: true },
+      }
+      mockConnectionState.isWebSocketConnected = false
+      mockVersionCacheState.knownCards = {
+        "printing-333": {
           game: "mtg",
-          cardId: "catalog-333",
-          printingId: "printing-333",
-          identityNamespace: "scryfall-oracle",
-          name: "Mind Stone",
-          quantity: 2,
-          section: "sideboard",
+          card: {
+            _id: "card-mindstone",
+            _creationTime: 0,
+            deckVersionId: "version-sideboard",
+            game: "mtg",
+            cardId: "catalog-333",
+            printingId: "printing-333",
+            identityNamespace: "scryfall-oracle",
+            name: "Mind Stone",
+            quantity: 2,
+            section: "sideboard",
+          },
         },
-      },
-    }
-    const view = renderDetailWithCards(offlineAccess)
+      }
+      const view = renderDetailWithCards(offlineAccess)
 
-    fireEvent.press(view.getByTestId("deck-mode-build"))
-    fireEvent.press(view.getByTestId("deck-add-cards"))
-    expect(view.getByText("You’re offline. Searching cards already in your decks.")).toBeTruthy()
-    fireEvent.changeText(view.getByTestId("card-search-input"), "Mind")
-    expect(view.getByLabelText("Add Mind Stone to deck")).toBeTruthy()
+      fireEvent.press(view.getByTestId("deck-mode-build"))
+      fireEvent.press(view.getByTestId("deck-add-cards"))
+      act(() => jest.advanceTimersByTime(OFFLINE_AFTER_MS))
+      expect(view.getByText("You’re offline. Searching cards already in your decks.")).toBeTruthy()
+      fireEvent.changeText(view.getByTestId("card-search-input"), "Mind")
+      expect(view.getByLabelText("Add Mind Stone to deck")).toBeTruthy()
+    } finally {
+      jest.useRealTimers()
+    }
   })
 
   it("keeps a /cards add that lands while a save is in flight as one new change", async () => {
