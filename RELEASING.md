@@ -242,7 +242,7 @@ Browse screen can be told apart from a format that really has no lists.
 `recap_share_tapped` counts taps on a finished game's Share button, and
 `recap_shared` a share the sheet reports as sent, which only iOS and web report. Both
 carry only the common properties, such as `platform`.
-`card_scan_completed` fires when the card scanner closes (prerelease builds only). It carries counts, never card names: cards added (including any later fixed with Wrong card), not added, skipped as already in the deck, fixed, reads, reads where the card was outlined, the session length, and the phone's peak heat (`nominal` to `critical`).
+`card_scan_completed` fires when the card scanner closes (prerelease builds only). It carries counts and booleans, never card names: cards added (including any later fixed with Wrong card), not added, skipped as already in the deck, fixed, printing/finish edits, collector-strip fallbacks, skipped token frames, reads, reads where the card was outlined, size-rejected frames, whether zoom or the torch was used, the session length, and the phone's peak heat (`nominal` to `critical`).
 `store_checkout_opened` fires when Buy missing on a deck hands its cart to a store (prerelease builds only). It names the store (`tcgplayer` or `cardkingdom`) and carries counts, never card names: copies sent, cards left out because the store doesn't list them or no card matches their name, and the estimated total in cents.
 Rules search runs on the device, so these events are the only record of it.
 `rules_search` fires once a search settles (1.5s without typing), when a result is opened, or

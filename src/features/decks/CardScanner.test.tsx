@@ -519,6 +519,13 @@ test("Done reports how the scan went without naming any card", async () => {
     fixed_count: 0,
     read_count: 10,
     outlined_read_count: 1,
+    printing_edited_count: 0,
+    finish_edited_count: 0,
+    collector_fallback_count: 0,
+    token_skipped_count: 0,
+    size_rejected_count: 0,
+    used_zoom: false,
+    used_torch: false,
     peak_heat: "fair",
   })
 })

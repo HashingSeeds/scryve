@@ -368,8 +368,28 @@ export function CardScanner({
     outlinedReads: number
     skipped: number
     fixed: number
+    printingEdited: number
+    finishEdited: number
+    collectorFallbacks: number
+    tokenSkipped: number
+    sizeRejected: number
+    usedZoom: boolean
+    usedTorch: boolean
     peakHeat?: NonNullable<NonNullable<CardPhotoText["detection"]>["thermal"]>
-  }>({ startedAt: Date.now(), reads: 0, outlinedReads: 0, skipped: 0, fixed: 0 })
+  }>({
+    startedAt: Date.now(),
+    reads: 0,
+    outlinedReads: 0,
+    skipped: 0,
+    fixed: 0,
+    printingEdited: 0,
+    finishEdited: 0,
+    collectorFallbacks: 0,
+    tokenSkipped: 0,
+    sizeRejected: 0,
+    usedZoom: false,
+    usedTorch: false,
+  })
   const { themed, theme } = useAppTheme()
   const { width: screenWidth, fontScale } = useWindowDimensions()
   const reducedMotion = useReducedMotion()
@@ -570,6 +590,7 @@ export function CardScanner({
     const scan = session.current
     scan.reads += 1
     if (cardCorners) scan.outlinedReads += 1
+    else if (detection?.rectangles.some((rect) => rect.rejected === "size")) scan.sizeRejected += 1
     const heat = detection?.thermal
     if (heat && HEAT.indexOf(heat) > (scan.peakHeat ? HEAT.indexOf(scan.peakHeat) : -1))
       scan.peakHeat = heat
@@ -745,7 +766,9 @@ export function CardScanner({
         recentSeenAtByName.current.set(peekingName, now)
       }
     }
+    if (frameBottomHint.isToken) session.current.tokenSkipped += 1
     let read: CardNameMatch | undefined = frameBottomHint.isToken ? undefined : topRead
+    let usedCollectorFallback = false
     if (
       !read &&
       !frameBottomHint.isToken &&
@@ -758,7 +781,10 @@ export function CardScanner({
         frameBottomHint.collectorNumber,
       )
       // why: similarity below 1 keeps collector-strip fallback behind the 2-frame vote so a single OCR typo never false-scans.
-      if (bySetNumber) read = { name: bySetNumber.name, similarity: 0.99 }
+      if (bySetNumber) {
+        read = { name: bySetNumber.name, similarity: 0.99 }
+        usedCollectorFallback = true
+      }
     }
     const corrected = correctedInFrame.current
     const match =
@@ -906,6 +932,7 @@ export function CardScanner({
       return
     }
     rejectedBySetLock.current.delete(match.name)
+    if (usedCollectorFallback) session.current.collectorFallbacks += 1
     const scanId = accept(
       {
         ...match,
@@ -982,6 +1009,8 @@ export function CardScanner({
     },
   ) {
     const { printing } = edit
+    if (printing.printingId !== target.printingId) session.current.printingEdited += 1
+    if (edit.finish !== target.finish) session.current.finishEdited += 1
     if (lastAcceptedCard.current?.id === target.id) lastAcceptedCard.current = undefined
     const revision = (printingEditRevision.current.get(target.id) ?? 0) + 1
     printingEditRevision.current.set(target.id, revision)
@@ -1180,6 +1209,13 @@ export function CardScanner({
       fixed_count: session.current.fixed,
       read_count: session.current.reads,
       outlined_read_count: session.current.outlinedReads,
+      printing_edited_count: session.current.printingEdited,
+      finish_edited_count: session.current.finishEdited,
+      collector_fallback_count: session.current.collectorFallbacks,
+      token_skipped_count: session.current.tokenSkipped,
+      size_rejected_count: session.current.sizeRejected,
+      used_zoom: session.current.usedZoom,
+      used_torch: session.current.usedTorch,
       ...(session.current.peakHeat && { peak_heat: session.current.peakHeat }),
     })
     onClose()
@@ -1313,7 +1349,9 @@ export function CardScanner({
         pinchStartZoom.current = zoomRef.current
       })
       .onUpdate((event) => {
-        setZoom(clampZoom(pinchStartZoom.current * event.scale, minZoom, maxZoom, presets))
+        const next = clampZoom(pinchStartZoom.current * event.scale, minZoom, maxZoom, presets)
+        if (Math.abs(next - 1) > 0.05) session.current.usedZoom = true
+        setZoom(next)
       })
   }, [capabilities])
 
@@ -1504,7 +1542,11 @@ export function CardScanner({
                   torchLevels={capabilities?.torchLevels ?? 1}
                   hasTorch={capabilities?.hasTorch ?? true}
                   onTorch={() =>
-                    setTorchLevel((level) => nextTorchLevel(level, capabilities?.torchLevels ?? 1))
+                    setTorchLevel((level) => {
+                      const next = nextTorchLevel(level, capabilities?.torchLevels ?? 1)
+                      if (next > 0.001) session.current.usedTorch = true
+                      return next
+                    })
                   }
                   onSettings={() => setSettingsSheet("defaults")}
                 />
@@ -1522,7 +1564,10 @@ export function CardScanner({
                   minZoom={capabilities.minZoom}
                   maxZoom={capabilities.maxZoom}
                   presets={capabilities.zoomPresets}
-                  onZoom={setZoom}
+                  onZoom={(next) => {
+                    if (Math.abs(next - 1) > 0.05) session.current.usedZoom = true
+                    setZoom(next)
+                  }}
                 />
               ) : null}
               {flight && frame && readoutRect ? (
