@@ -348,3 +348,29 @@ it("lists a card by name above rules but below an exact term, a half-typed one b
   fireEvent.press(view.getByTestId("rules-card-card-1"))
   expect(view.getAllByText("Counter target spell.")).toHaveLength(2)
 })
+
+it("renders rule numbers trailing and unconstrained by fixed widths across Recent, Contents, Search, and Reader", () => {
+  renderRules({ ruleId: "702.19g" }).unmount()
+  const view = renderRules()
+
+  const recentId = view.getByText("702.19g")
+  expect(StyleSheet.flatten(recentId.props.style)).toMatchObject({ flexShrink: 0 })
+  expect(StyleSheet.flatten(recentId.props.style).width).toBeUndefined()
+
+  fireEvent.press(view.getByText("Contents"))
+  const chapterId = view.getByText("5")
+  expect(StyleSheet.flatten(chapterId.props.style).width).toBeUndefined()
+  fireEvent.press(view.getByTestId("rules-chapter-5"))
+  const sectionId = view.getByText("509")
+  expect(StyleSheet.flatten(sectionId.props.style).width).toBeUndefined()
+
+  fireEvent.changeText(view.getByTestId("rules-search"), "trample")
+  const searchId = view.getByText("702.19")
+  expect(StyleSheet.flatten(searchId.props.style)).toMatchObject({ flexShrink: 0 })
+  expect(StyleSheet.flatten(searchId.props.style).width).toBeUndefined()
+  view.unmount()
+
+  const reader = renderRules({ ruleId: "702.19g" })
+  const readerId = reader.getByText("702.19g")
+  expect(StyleSheet.flatten(readerId.props.style).width).toBeUndefined()
+})

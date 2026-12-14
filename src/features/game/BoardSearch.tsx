@@ -464,14 +464,19 @@ function ResultRow({
         />
       ) : null}
       <View style={$rowText}>
-        <Text
-          text={row.title}
-          weight={target ? "semiBold" : "normal"}
-          size="sm"
-          // why: a row with nowhere to go explains, so it wraps instead of cutting off.
-          numberOfLines={target ? 1 : undefined}
-          style={{ color: accent ? colors.board.accent : colors.board.text }}
-        />
+        <View style={themed($titleRow)}>
+          <Text
+            text={row.title}
+            weight={target ? "semiBold" : "normal"}
+            size="sm"
+            // why: a row with nowhere to go explains, so it wraps instead of cutting off.
+            numberOfLines={target ? 1 : undefined}
+            style={[$rowTitle, { color: accent ? colors.board.accent : colors.board.text }]}
+          />
+          {row.value ? (
+            <Text text={row.value} size="xs" numberOfLines={1} style={themed($value)} />
+          ) : null}
+        </View>
         {row.detailSegments?.length ? (
           <Text size="meta" numberOfLines={row.tag === "rule" ? 2 : 1} style={themed($muted)}>
             {row.detailSegments.map((segment, index) => (
@@ -493,9 +498,6 @@ function ResultRow({
           />
         ) : null}
       </View>
-      {row.value ? (
-        <Text text={row.value} size="xs" numberOfLines={1} style={themed($value)} />
-      ) : null}
       {leads ? <Icon icon="caretRight" size={16} color={colors.board.muted} /> : null}
     </>
   )
@@ -588,7 +590,8 @@ function useRuleHits(rules: GameRules | undefined, query: string): BoardSearchHi
           ? [
               {
                 key: `term:${result.entry.term}`,
-                title: joinParts([result.entry.term, citedId]),
+                title: result.entry.term,
+                value: citedId,
                 detail: result.entry.text,
                 detailSegments: excerptSegments(result.entry.text),
                 exact: result.entry.term.toLowerCase() === needle,
@@ -598,11 +601,13 @@ function useRuleHits(rules: GameRules | undefined, query: string): BoardSearchHi
           : []
       }
       const context = ruleContext(loaded, result.rule.id)
+      const heading = context?.topic ?? context?.section.title
       const preview = rulePreviewText(context?.group ?? [result.rule], result.rule)
       return [
         {
           key: `rule:${result.rule.id}`,
-          title: joinParts([context?.topic ?? context?.section.title, result.rule.id]),
+          title: heading ?? result.rule.id,
+          value: heading ? result.rule.id : undefined,
           detail: preview,
           detailSegments: excerptSegments(preview, result.matched, result.partial),
           exact: Boolean(ruleNumber),
@@ -692,10 +697,17 @@ const $resultRow: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
 })
 const $tag: ThemedStyle<TextStyle> = ({ colors }) => ({ width: 50, color: colors.board.muted })
 const $rowText: ViewStyle = { flex: 1, minWidth: 0 }
+const $titleRow: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  flexDirection: "row",
+  alignItems: "baseline",
+  gap: spacing.xs,
+})
+const $rowTitle: TextStyle = { flex: 1 }
 const $muted: ThemedStyle<TextStyle> = ({ colors }) => ({ color: colors.board.muted })
 const $value: ThemedStyle<TextStyle> = ({ colors }) => ({
   flexShrink: 1,
   maxWidth: "45%",
   color: colors.board.muted,
+  fontVariant: ["tabular-nums"],
 })
 const $pressed: ViewStyle = { opacity: 0.72 }

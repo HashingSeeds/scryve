@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from "react"
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentRef,
+  type ReactNode,
+} from "react"
 import { FlatList, Keyboard, Pressable, useWindowDimensions, View } from "react-native"
 import type { TextStyle, ViewStyle } from "react-native"
 import type { ImageStyle } from "expo-image"
@@ -306,8 +314,8 @@ export function RulesScreen({
             style={themed($chapterRow)}
             testID={`rules-chapter-${item.chapter.id}`}
           >
-            <Text size="sm" weight="medium" style={$number} text={item.chapter.id} />
             <Text size="sm" weight="medium" style={$flex} text={item.chapter.title} />
+            <Text size="xs" tone="dim" style={$ruleId} text={item.chapter.id} />
             <Icon
               icon="caretRight"
               size={16}
@@ -324,8 +332,8 @@ export function RulesScreen({
             style={themed($sectionRow)}
             testID={`rules-section-${item.section.id}`}
           >
-            <Text size="sm" tone="dim" style={$number} text={item.section.id} />
             <Text size="sm" style={$flex} text={item.section.title} />
+            <Text size="xs" tone="dim" style={$ruleId} text={item.section.id} />
           </Pressable>
         )
       case "recent":
@@ -336,8 +344,8 @@ export function RulesScreen({
             style={themed($recentRow)}
             testID={`rules-recent-${item.id}`}
           >
-            <Text size="sm" style={[$recentId, themed($link)]} text={item.id} />
             <Text size="sm" numberOfLines={1} style={$flex} text={item.title} />
+            <Text size="xs" tone="dim" style={$ruleId} text={item.id} />
           </Pressable>
         )
       case "all":
@@ -345,7 +353,7 @@ export function RulesScreen({
           <Pressable
             accessibilityRole="link"
             onPress={() => onOpenRule(item.section.id)}
-            style={themed($sectionRow)}
+            style={themed($allRow)}
             testID={`rules-section-${item.section.id}`}
           >
             <Text
@@ -432,7 +440,9 @@ export function RulesScreen({
         const context = rules && ruleContext(rules, item.rule.id)
         const title = context?.section.title
         const topic = context?.topic
-        const showSection = title && title.toLowerCase() !== topic?.toLowerCase()
+        const heading = topic ?? title
+        const sectionSubtitle =
+          topic && title && title.toLowerCase() !== topic.toLowerCase() ? title : undefined
         const segments = excerptSegments(
           rulePreviewText(context?.group ?? [item.rule], item.rule),
           item.matched,
@@ -446,11 +456,19 @@ export function RulesScreen({
             testID={`rule-${item.rule.id}`}
           >
             <View style={themed($resultHeader)}>
-              <Text size="sm" style={themed($link)} text={item.rule.id} />
-              {topic ? <Text size="xs" weight="medium" numberOfLines={1} text={topic} /> : null}
-              {showSection ? (
-                <Text size="xs" tone="dim" numberOfLines={1} style={$flex} text={title} />
+              {heading ? (
+                <Text
+                  size="sm"
+                  weight="medium"
+                  numberOfLines={1}
+                  style={sectionSubtitle ? $shrink : $flex}
+                  text={heading}
+                />
               ) : null}
+              {sectionSubtitle ? (
+                <Text size="xs" tone="dim" numberOfLines={1} style={$flex} text={sectionSubtitle} />
+              ) : null}
+              <Text size="xs" tone="dim" style={$ruleId} text={item.rule.id} />
             </View>
             <Text size="xs" tone="dim" numberOfLines={2}>
               {segments.map((segment, segmentIndex) =>
@@ -468,7 +486,7 @@ export function RulesScreen({
         const peeking = peek?.rule === item.rule.id ? peek.reference : undefined
         return (
           <View
-            style={themed($rule)}
+            style={[themed($rule), item.target && themed($ruleTarget)]}
             testID={`rule-${item.rule.id}`}
             onLayout={
               index < targetIndex
@@ -481,35 +499,36 @@ export function RulesScreen({
                 : undefined
             }
           >
-            <Text
-              size="xs"
-              weight={/\d$/.test(item.rule.id) ? "medium" : undefined}
-              tone={item.target ? undefined : "dim"}
-              style={[$gutter, item.target && themed($link)]}
-              text={item.rule.id}
-            />
-            <View style={themed($ruleBody)}>
-              <RuleText
-                reference={source.references}
-                text={item.rule.text}
-                active={peeking}
-                onPressReference={(reference) => togglePeek(item.rule.id, reference)}
-              />
-              {item.rule.examples.map((example) => (
-                <View key={example} style={themed($example)}>
-                  <RuleText
-                    reference={source.references}
-                    text={example}
-                    active={peeking}
-                    onPressReference={(reference) => togglePeek(item.rule.id, reference)}
-                    dim
+            <RuleText
+              reference={source.references}
+              text={item.rule.text}
+              active={peeking}
+              onPressReference={(reference) => togglePeek(item.rule.id, reference)}
+              prefix={
+                <>
+                  <Text
+                    size="xs"
+                    weight={item.target || /\d$/.test(item.rule.id) ? "medium" : undefined}
+                    tone={item.target ? undefined : "dim"}
+                    style={[$tabular, item.target && themed($link)]}
+                    text={item.rule.id}
                   />
-                </View>
-              ))}
-              {rules && peeking ? (
-                <RulePeek rules={rules} id={peeking} onOpen={onOpenRule} />
-              ) : null}
-            </View>
+                  {"  "}
+                </>
+              }
+            />
+            {item.rule.examples.map((example) => (
+              <View key={example} style={themed($example)}>
+                <RuleText
+                  reference={source.references}
+                  text={example}
+                  active={peeking}
+                  onPressReference={(reference) => togglePeek(item.rule.id, reference)}
+                  dim
+                />
+              </View>
+            ))}
+            {rules && peeking ? <RulePeek rules={rules} id={peeking} onOpen={onOpenRule} /> : null}
           </View>
         )
       }
@@ -847,6 +866,7 @@ function RuleText({
   dim,
   lines,
   size = "sm",
+  prefix,
 }: {
   text: string
   reference: RegExp
@@ -855,10 +875,12 @@ function RuleText({
   dim?: boolean
   lines?: number
   size?: "sm" | "xs"
+  prefix?: ReactNode
 }) {
   const { themed } = useAppTheme()
   return (
     <Text size={size} tone={dim ? "dim" : undefined} numberOfLines={lines}>
+      {prefix}
       {ruleReferences(text, reference).map((part, index) =>
         typeof part === "string" ? (
           part
@@ -878,11 +900,11 @@ function RuleText({
 }
 
 const $flex: ViewStyle = { flex: 1 }
+const $shrink: TextStyle = { flexShrink: 1 }
 const $alignEnd: ViewStyle = { alignItems: "flex-end" }
 const $textEnd: TextStyle = { textAlign: textEnd }
-const $number: TextStyle = { width: 40, fontVariant: ["tabular-nums"] }
-const $recentId: TextStyle = { width: 72, fontVariant: ["tabular-nums"] }
-const $gutter: TextStyle = { width: 60, paddingTop: 2, fontVariant: ["tabular-nums"] }
+const $tabular: TextStyle = { fontVariant: ["tabular-nums"] }
+const $ruleId: TextStyle = { flexShrink: 0, fontVariant: ["tabular-nums"] }
 const $caretOpen = { transform: [{ rotate: "90deg" }] }
 const $active: TextStyle = { textDecorationLine: "underline" }
 const $pressed: ViewStyle = { opacity: 0.7 }
@@ -903,6 +925,7 @@ const $message: ThemedStyle<ViewStyle> = ({ spacing }) => ({
 const $chapterRow: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
   flexDirection: "row",
   alignItems: "center",
+  gap: spacing.xs,
   minHeight: 44,
   paddingVertical: spacing.xs,
   borderTopWidth: 1,
@@ -911,13 +934,20 @@ const $chapterRow: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
 const $sectionRow: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   flexDirection: "row",
   alignItems: "baseline",
+  gap: spacing.sm,
   minHeight: 36,
   paddingVertical: spacing.xxs,
-  paddingStart: 40,
+  paddingStart: spacing.md,
+})
+const $allRow: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  justifyContent: "center",
+  minHeight: 44,
+  paddingVertical: spacing.xs,
 })
 const $recentRow: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
   flexDirection: "row",
   alignItems: "baseline",
+  gap: spacing.sm,
   minHeight: 44,
   paddingVertical: spacing.xs,
   borderBottomWidth: 1,
@@ -947,10 +977,15 @@ const $resultHeader: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   gap: spacing.xs,
 })
 const $rule: ThemedStyle<ViewStyle> = ({ spacing }) => ({
-  flexDirection: "row",
+  gap: spacing.xxs,
   paddingVertical: spacing.xs,
 })
-const $ruleBody: ThemedStyle<ViewStyle> = ({ spacing }) => ({ flex: 1, gap: spacing.xxs })
+const $ruleTarget: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
+  borderStartWidth: 2,
+  borderStartColor: colors.tint,
+  paddingStart: spacing.xs,
+  marginStart: -(spacing.xs + 2),
+})
 const $example: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
   paddingStart: spacing.sm,
   borderStartWidth: 2,
