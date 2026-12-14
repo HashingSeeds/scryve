@@ -171,6 +171,7 @@ export default {
       lorcana: "Empate en leyenda",
       fab: "Empate en vidas",
       riftbound: "Empate en puntos",
+      onepiece: "Empate en vidas",
     },
     leads: {
       none: "{{name}} va en cabeza en vidas",
@@ -180,6 +181,7 @@ export default {
       lorcana: "{{name}} va en cabeza en leyenda",
       fab: "{{name}} va en cabeza en vidas",
       riftbound: "{{name}} va en cabeza en puntos",
+      onepiece: "{{name}} lidera en vidas",
     },
   },
   clock: {
@@ -470,6 +472,7 @@ export default {
       lorcana: "leyenda",
       fab: "vidas",
       riftbound: "puntos",
+      onepiece: "Vidas",
     },
     openCalculator: "Abrir calculadora de {{identity}}",
   },
@@ -487,6 +490,8 @@ export default {
       fab: "Toca para cambiar las vidas de {{identity}} en {{delta}}. Mantén presionado para ver más controles.",
       riftbound:
         "Toca para cambiar los puntos de {{identity}} en {{delta}}. Mantén presionado para ver más controles.",
+      onepiece:
+        "Toca para cambiar las vidas de {{identity}} ({{delta}}). Mantén presionado para más controles.",
     },
     moreControls: {
       none: "{{identity}}, más controles de vidas",
@@ -496,6 +501,7 @@ export default {
       lorcana: "{{identity}}, más controles de leyenda",
       fab: "{{identity}}, más controles de vidas",
       riftbound: "{{identity}}, más controles de puntos",
+      onepiece: "{{identity}}, más controles de vidas",
     },
   },
   grid: {
@@ -521,6 +527,9 @@ export default {
       riftbound_one: "Cuadrícula de puntos de {{count}} jugador",
       riftbound_many: "Cuadrícula de puntos de {{count}} jugadores",
       riftbound_other: "Cuadrícula de puntos de {{count}} jugadores",
+      onepiece_one: "Cuadrícula de vidas de {{count}} jugador",
+      onepiece_many: "Cuadrícula de vidas de {{count}} jugadores",
+      onepiece_other: "Cuadrícula de vidas de {{count}} jugadores",
     },
   },
   pokemonSheet: {
@@ -742,6 +751,7 @@ export default {
       lorcana: "Cambio de leyenda de {{name}}",
       fab: "Cambio de vidas de {{name}}",
       riftbound: "Cambio de puntos de {{name}}",
+      onepiece: "Cambio de vidas de {{name}}",
     },
     add: {
       none_one: "Sumar {{count}} vida",
@@ -765,6 +775,9 @@ export default {
       riftbound_one: "Sumar {{count}} punto",
       riftbound_many: "Sumar {{count}} de puntos",
       riftbound_other: "Sumar {{count}} puntos",
+      onepiece_one: "Sumar {{count}} vida",
+      onepiece_many: "Sumar {{count}} vidas",
+      onepiece_other: "Sumar {{count}} vidas",
     },
     subtract: {
       none_one: "Restar {{count}} vida",
@@ -788,6 +801,9 @@ export default {
       riftbound_one: "Restar {{count}} punto",
       riftbound_many: "Restar {{count}} de puntos",
       riftbound_other: "Restar {{count}} puntos",
+      onepiece_one: "Restar {{count}} vida",
+      onepiece_many: "Restar {{count}} vidas",
+      onepiece_other: "Restar {{count}} vidas",
     },
   },
 } satisfies LocaleNamespace

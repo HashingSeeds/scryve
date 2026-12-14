@@ -1,7 +1,8 @@
 // why: kept free of React Native so Node scripts can load the same rules the app does.
+import { BANDAI_RULE_REFERENCE, parseBandaiRules } from "./bandaiRules"
 import type { ComprehensiveRules } from "./comprehensiveRules"
 import { FAB_RULE_REFERENCE, parseFabRules } from "./fabRules"
-import { fabKeyword, magicKeyword, type KeywordRule } from "./keywords"
+import { fabKeyword, magicKeyword, onePieceKeyword, type KeywordRule } from "./keywords"
 import { MAGIC_RULE_REFERENCE, parseMagicRules } from "./magicRules"
 import { MAGIC_PHRASINGS } from "./phrasings"
 import { FAB_SLANG, MAGIC_SLANG } from "./slang"
@@ -11,9 +12,11 @@ import type { SYSTEMS, SystemId } from "../../../convex/lib/systems"
 type MagicTable = (typeof SYSTEMS)["mtg"]["table"]
 type MagicTableItemId = (MagicTable["counters"] | MagicTable["designations"])[number]["id"]
 type FabTableItemId = (typeof SYSTEMS)["fab"]["table"]["designations"][number]["id"]
+type OnePieceTableItemId = (typeof SYSTEMS)["onepiece"]["table"]["counters"][number]["id"]
 
 export type TextRules = {
   kind: "text"
+  format?: "text" | "pdf"
   url: string
   pageUrl: string
   publisher: string
@@ -76,5 +79,21 @@ export const GAME_RULES = {
   riftbound: {
     kind: "link",
     pageUrl: "https://playriftbound.com/en-us/news/rules-and-releases/",
+  },
+  onepiece: {
+    kind: "text",
+    format: "pdf",
+    url: "https://en.onepiece-cardgame.com/pdf/rule_comprehensive.pdf",
+    pageUrl: "https://en.onepiece-cardgame.com/rules/",
+    publisher: "Bandai",
+    cacheKey: "scryve.rules.onepiece",
+    parse: (text) =>
+      searchable(parseBandaiRules(text), {
+        references: BANDAI_RULE_REFERENCE,
+      }),
+    references: BANDAI_RULE_REFERENCE,
+    revalidate: true,
+    keyword: onePieceKeyword,
+    tableItemRules: { don: "6-4" } satisfies Partial<Record<OnePieceTableItemId, string>>,
   },
 } satisfies Record<SystemId, GameRules>

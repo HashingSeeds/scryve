@@ -276,6 +276,7 @@ export default {
         lorcana: "Chargement des changements de Lore",
         fab: "Chargement des changements de points de vie",
         riftbound: "Chargement des changements de points",
+        onepiece: "Chargement des changements de Vie",
       },
       heading: {
         none: "Changements de points de vie · {{changes}}",
@@ -285,6 +286,7 @@ export default {
         lorcana: "Changements de Lore · {{changes}}",
         fab: "Changements de points de vie · {{changes}}",
         riftbound: "Changements de points · {{changes}}",
+        onepiece: "Changements de Vie · {{changes}}",
       },
       noChanges: {
         none: "Aucun changement de points de vie n’a été enregistré.",
@@ -294,6 +296,7 @@ export default {
         lorcana: "Aucun changement de Lore n’a été enregistré.",
         fab: "Aucun changement de points de vie n’a été enregistré.",
         riftbound: "Aucun changement de points n’a été enregistré.",
+        onepiece: "Aucun changement de Vie n’a été enregistré.",
       },
       loadFailed: {
         none: "Impossible de charger les changements de points de vie.",
@@ -303,6 +306,7 @@ export default {
         lorcana: "Impossible de charger les changements de Lore.",
         fab: "Impossible de charger les changements de points de vie.",
         riftbound: "Impossible de charger les changements de points.",
+        onepiece: "Impossible de charger les changements de Vie.",
       },
       detailsUnavailable: {
         none: "Les détails des changements de points de vie sont indisponibles.",
@@ -312,6 +316,7 @@ export default {
         lorcana: "Les détails des changements de Lore sont indisponibles.",
         fab: "Les détails des changements de points de vie sont indisponibles.",
         riftbound: "Les détails des changements de points sont indisponibles.",
+        onepiece: "Les détails des changements de Vie sont indisponibles.",
       },
       noDetails: {
         none: "Aucun détail des changements de points de vie n’a été trouvé.",
@@ -321,6 +326,7 @@ export default {
         lorcana: "Aucun détail des changements de Lore n’a été trouvé.",
         fab: "Aucun détail des changements de points de vie n’a été trouvé.",
         riftbound: "Aucun détail des changements de points n’a été trouvé.",
+        onepiece: "Aucun détail sur les changements de Vie n’a été trouvé.",
       },
     },
   },

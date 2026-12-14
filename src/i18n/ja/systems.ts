@@ -10,6 +10,7 @@ export default {
     lorcana: "ロルカナ",
     fab: "フレブラ",
     riftbound: "リフトバウンド",
+    onepiece: "ワンピース",
   },
   modeDeck: {
     "pc09-elemental-thunder": "Elemental Thunder",
@@ -109,6 +110,9 @@ export default {
     riftbound: {
       constructed: "構築",
     },
+    onepiece: {
+      standard: "スタンダード",
+    },
   },
   counterHeading: {
     none: "ライフ",
@@ -118,6 +122,7 @@ export default {
     lorcana: "ロア",
     fab: "ライフ",
     riftbound: "ポイント",
+    onepiece: "ライフ",
   },
   counterLabel: {
     none: "ライフ",
@@ -127,6 +132,7 @@ export default {
     lorcana: "ロア",
     fab: "ライフ",
     riftbound: "ポイント",
+    onepiece: "ライフ",
   },
   startingValueRange: {
     none: "初期ライフは{{min}}から{{max}}までの整数にしてください。",
@@ -136,6 +142,7 @@ export default {
     lorcana: "初期ロアは{{min}}から{{max}}までの整数にしてください。",
     fab: "初期ライフは{{min}}から{{max}}までの整数にしてください。",
     riftbound: "初期ポイントは{{min}}から{{max}}までの整数にしてください。",
+    onepiece: "初期ライフは{{min}}〜{{max}}の整数にしてください。",
   },
   tableItem: {
     poison: "毒",
@@ -146,6 +153,7 @@ export default {
     monarch: "統治者",
     initiative: "イニシアチブ",
     marked: "マーク",
+    don: "ドン！！",
   },
   tableItemShort: {
     commanderTax: "税",
@@ -157,6 +165,7 @@ export default {
     side: "サイドデッキ",
     hero: "ヒーロー",
     arena: "闘技場",
+    leader: "リーダー",
     legend: "レジェンド",
     champion: "チョーズンチャンピオン",
     battlefields: "バトルフィールド",
@@ -168,6 +177,7 @@ export default {
       lorcana: "デッキ",
       fab: "デッキ",
       riftbound: "メインデッキ",
+      onepiece: "デッキ",
     },
   },
   cardFilter: {
@@ -206,6 +216,9 @@ export default {
     riftbound: {
       constructed: "{{cards}}枚、同名カード{{copies}}枚まで",
     },
+    onepiece: {
+      standard: "リーダー＋{{cards}}枚、各{{copies}}枚まで",
+    },
   },
   counterValue: {
     none_other: "ライフ{{count}}",
@@ -215,6 +228,7 @@ export default {
     lorcana_other: "{{count}}ロア",
     fab_other: "ライフ{{count}}",
     riftbound_other: "{{count}}ポイント",
+    onepiece_other: "ライフ{{count}}",
   },
   counterChange: {
     none_other: "ライフ変動{{count}}回",
@@ -224,5 +238,6 @@ export default {
     lorcana_other: "ロア変動{{count}}回",
     fab_other: "ライフ変動{{count}}回",
     riftbound_other: "ポイント変動{{count}}回",
+    onepiece_other: "ライフ変動{{count}}回",
   },
 } satisfies LocaleNamespace

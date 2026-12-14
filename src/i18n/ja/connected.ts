@@ -346,6 +346,7 @@ export default {
         lorcana: "{{delta}}ロアの変更を同期できませんでした",
         fab: "ライフ{{delta}}の変更を同期できませんでした",
         riftbound: "{{delta}}ポイントの変更を同期できませんでした",
+        onepiece: "ライフ{{delta}}の変更を同期できませんでした",
       },
       commanderDamage: "統率者ダメージ{{delta}}の記録を同期できませんでした",
       table: "テーブルの変更を同期できませんでした",

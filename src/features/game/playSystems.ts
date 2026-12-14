@@ -45,6 +45,7 @@ const PLAY_SYSTEMS: Record<PlaySystemId, PlaySystemRules> = {
   lorcana: playRulesFor("lorcana"),
   fab: playRulesFor("fab"),
   riftbound: playRulesFor("riftbound"),
+  onepiece: playRulesFor("onepiece"),
 }
 
 const GENERIC_COUNTER: CounterRules = {
@@ -128,6 +129,7 @@ const LIFE_PRESETS: Record<
   pokemon: { rest: [] },
   lorcana: { rest: [] },
   riftbound: { rest: [] },
+  onepiece: { rest: [4, 5] },
 }
 const NO_SYSTEM_LIFE_PRESETS = [20, 30, 40]
 
@@ -272,6 +274,7 @@ const BLURB_VALUES: Partial<Record<string, Record<string, number>>> = {
   "fab.cc": { cards: 60, copies: 3 },
   "fab.blitz": { cards: 40 },
   "riftbound.constructed": { cards: 40, copies: 3 },
+  "onepiece.standard": { cards: 50, copies: 4 },
 }
 
 function formatBlurb(system: PlaySystemId, id: string, blurb: string): string {

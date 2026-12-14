@@ -1050,6 +1050,7 @@ export default {
     listHelperFab: 'Pega una lista de cartas de Fabrary o líneas como "3x Snatch (red)".',
     listHelperRiftbound:
       'Usa líneas como "3 Pouty Poro" bajo encabezados como Legend, Main Deck, Battlefields y Runes.',
+    listHelperOnePiece: 'Pega códigos como "1xST01-001" y "4xOP01-016" o líneas como "4 Usopp".',
     returnToDeck: "Volver al mazo",
     loadingDeck: "Cargando mazo…",
     reloadSource: "Recargar fuente",

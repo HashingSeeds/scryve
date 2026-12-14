@@ -170,6 +170,7 @@ export default {
       lorcana: "Égalité de Lore",
       fab: "Égalité aux points de vie",
       riftbound: "Égalité aux points",
+      onepiece: "Égalité de Vie",
     },
     leads: {
       none: "{{name}} mène aux points de vie",
@@ -179,6 +180,7 @@ export default {
       lorcana: "{{name}} mène au Lore",
       fab: "{{name}} mène aux points de vie",
       riftbound: "{{name}} mène aux points",
+      onepiece: "{{name}} a le plus de Vie",
     },
   },
   clock: {
@@ -466,6 +468,7 @@ export default {
       lorcana: "Lore",
       fab: "points de vie",
       riftbound: "points",
+      onepiece: "Vie",
     },
     openCalculator: "Ouvrir la calculatrice pour {{identity}}",
   },
@@ -483,6 +486,8 @@ export default {
       fab: "Touchez pour changer de {{delta}} les points de vie de {{identity}}. Appui long pour plus de commandes.",
       riftbound:
         "Touchez pour changer de {{delta}} les points de {{identity}}. Appui long pour plus de commandes.",
+      onepiece:
+        "Touchez pour modifier la Vie de {{identity}} de {{delta}}. Appui long pour plus de commandes.",
     },
     moreControls: {
       none: "{{identity}}, plus de commandes de points de vie",
@@ -492,6 +497,7 @@ export default {
       lorcana: "{{identity}}, plus de commandes de Lore",
       fab: "{{identity}}, plus de commandes de points de vie",
       riftbound: "{{identity}}, plus de commandes de points",
+      onepiece: "{{identity}}, plus de commandes de Vie",
     },
   },
   grid: {
@@ -517,6 +523,9 @@ export default {
       riftbound_one: "Grille de points pour {{count}} joueur",
       riftbound_many: "Grille de points pour {{count}} de joueurs",
       riftbound_other: "Grille de points pour {{count}} joueurs",
+      onepiece_one: "Grille de Vie pour {{count}} joueur",
+      onepiece_many: "Grille de Vie pour {{count}} de joueurs",
+      onepiece_other: "Grille de Vie pour {{count}} joueurs",
     },
   },
   pokemonSheet: {
@@ -738,6 +747,7 @@ export default {
       lorcana: "Changement de Lore de {{name}}",
       fab: "Changement des points de vie de {{name}}",
       riftbound: "Changement des points de {{name}}",
+      onepiece: "Modification de la Vie de {{name}}",
     },
     add: {
       none_one: "Ajouter {{count}} point de vie",
@@ -761,6 +771,9 @@ export default {
       riftbound_one: "Ajouter {{count}} point",
       riftbound_many: "Ajouter {{count}} points",
       riftbound_other: "Ajouter {{count}} points",
+      onepiece_one: "Ajouter {{count}} Vie",
+      onepiece_many: "Ajouter {{count}} de Vie",
+      onepiece_other: "Ajouter {{count}} Vie",
     },
     subtract: {
       none_one: "Retirer {{count}} point de vie",
@@ -784,6 +797,9 @@ export default {
       riftbound_one: "Retirer {{count}} point",
       riftbound_many: "Retirer {{count}} points",
       riftbound_other: "Retirer {{count}} points",
+      onepiece_one: "Retirer {{count}} Vie",
+      onepiece_many: "Retirer {{count}} de Vie",
+      onepiece_other: "Retirer {{count}} Vie",
     },
   },
 } satisfies LocaleNamespace

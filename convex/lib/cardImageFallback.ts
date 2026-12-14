@@ -33,6 +33,7 @@ const catalogImageCandidates = {
   "lorcanajson": syncedImageCandidates,
   "fab-cube": syncedImageCandidates,
   "riot": syncedImageCandidates,
+  "punk-records": syncedImageCandidates,
 } satisfies Record<
   CatalogProvider,
   (ctx: ActionCtx, cardId: string, game: SystemId) => Promise<string[]>

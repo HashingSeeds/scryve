@@ -3,7 +3,7 @@ import { finish, runInSlices, type Sliced } from "./slices"
 export type Rule = { id: string; text: string; examples: string[] }
 export type RuleSection = { id: string; title: string; rules: Rule[] }
 export type RuleChapter = { id: string; title: string; sections: RuleSection[] }
-export type GlossaryEntry = { term: string; text: string }
+export type GlossaryEntry = { term: string; text: string; ruleId?: string }
 export type ComprehensiveRules = {
   effectiveDate?: string
   chapters: RuleChapter[]
@@ -22,13 +22,18 @@ export type RuleContext = {
   rule?: Rule
 }
 
+function baseRuleId(id: string) {
+  if (id.includes("-")) return id.split("-").slice(0, 3).join("-")
+  return id.replace(/[a-z]+$/, "")
+}
+
 export function findRules(rules: ComprehensiveRules, id: string) {
   const index = searchIndex(rules)
   const section = index.sectionById.get(id)
   if (section) return { section, rules: section.rules }
   const at = index.ruleIndexById.get(id)
   if (at === undefined) return undefined
-  const baseId = id.replace(/[a-z]+$/, "")
+  const baseId = baseRuleId(id)
   return { section: index.sectionByRule[at], rules: index.groupByBase.get(baseId) ?? [] }
 }
 
@@ -63,7 +68,7 @@ export function ruleContext(rules: ComprehensiveRules, id: string): RuleContext 
   const at = index.ruleIndexById.get(id)
   if (at === undefined) return undefined
   const baseRule = index.baseRuleByRule[at]
-  const baseId = baseRule.id.replace(/[a-z]+$/, "")
+  const baseId = baseRuleId(baseRule.id)
   return {
     section: index.sectionByRule[at],
     baseRule,
@@ -86,7 +91,7 @@ const TERM_WEIGHT = 0.4
 const COMPLETION_WEIGHT = 0.3
 // why: naming a glossary term, even with the last word still short, is the term itself, so it stays above ordinary rule text the way a finished name does.
 const NAMED_PREFIX = 40
-const RULE_NUMBER = /^\d+(\.\d*)*[a-z]*$/
+const RULE_NUMBER = /^\d+([.-]\d*)*[a-z]*$/
 const RULE_NUMBER_PREFIX = /^(?:rules?\s+|§\s*|#\s*)/
 
 export function normalizeRuleNumber(needle: string): string | undefined {
@@ -213,7 +218,7 @@ function* buildSearchIndex(source: ComprehensiveRules): Sliced<SearchIndex> {
     for (const rule of section.rules) {
       const index = lengths.length
       const own = texts.get(rule.id) ?? []
-      const baseId = rule.id.replace(/[a-z]+$/, "")
+      const baseId = baseRuleId(rule.id)
       if (rule.id === baseId) baseRules.set(baseId, rule)
       sectionByRule.push(section)
       baseRuleByRule.push(baseRules.get(baseId) ?? rule)
@@ -254,10 +259,12 @@ function* buildSearchIndex(source: ComprehensiveRules): Sliced<SearchIndex> {
     for (const raw of words(entry.term)) if (!stems.has(raw)) stems.set(raw, stem(raw))
   const defined: SearchIndex["defined"] = []
   for (const entry of source.glossary) {
-    const cited = source.references
-      ? ruleReferences(entry.text, source.references).find((part) => typeof part !== "string")?.id
-      : undefined
-    const opens = cited && known.has(cited) ? cited.replace(/[a-z]+$/, "") : cited
+    const cited =
+      entry.ruleId ??
+      (source.references
+        ? ruleReferences(entry.text, source.references).find((part) => typeof part !== "string")?.id
+        : undefined)
+    const opens = cited && known.has(cited) ? baseRuleId(cited) : cited
     defined.push({
       entry,
       words: words(entry.term)
@@ -597,7 +604,7 @@ export function searchRules(rules: ComprehensiveRules, query: string, limit = 50
     ([a, scoreA], [b, scoreB]) => scoreB - scoreA || a - b,
   )) {
     const rule = index.rules[at]
-    const screen = rule.id.replace(/[a-z]+$/, "")
+    const screen = baseRuleId(rule.id)
     if (screens.has(screen)) continue
     screens.add(screen)
     let representative = rule
@@ -621,7 +628,7 @@ export function searchRules(rules: ComprehensiveRules, query: string, limit = 50
   return ranked
     .sort((a, b) => b.score - a.score)
     .filter(({ result, opens }) => {
-      if (result.kind === "rule") return !covered.has(result.rule.id.replace(/[a-z]+$/, ""))
+      if (result.kind === "rule") return !covered.has(baseRuleId(result.rule.id))
       if (opens) covered.add(opens)
       return true
     })

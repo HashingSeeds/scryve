@@ -10,6 +10,7 @@ export default {
     lorcana: "लोरकाना",
     fab: "फ़्लेश एंड ब्लड",
     riftbound: "रिफ़्टबाउंड",
+    onepiece: "वन पीस",
   },
   modeDeck: {
     "pc09-elemental-thunder": "एलिमेंटल थंडर",
@@ -109,6 +110,9 @@ export default {
     riftbound: {
       constructed: "कंस्ट्रक्टेड",
     },
+    onepiece: {
+      standard: "स्टैंडर्ड",
+    },
   },
   counterHeading: {
     none: "लाइफ़",
@@ -118,6 +122,7 @@ export default {
     lorcana: "लोर",
     fab: "लाइफ़",
     riftbound: "पॉइंट",
+    onepiece: "लाइफ़",
   },
   counterLabel: {
     none: "लाइफ़",
@@ -127,6 +132,7 @@ export default {
     lorcana: "लोर",
     fab: "लाइफ़",
     riftbound: "पॉइंट",
+    onepiece: "लाइफ़",
   },
   startingValueRange: {
     none: "शुरुआती लाइफ़ {{min}} से {{max}} के बीच की पूरी संख्या होनी चाहिए।",
@@ -136,6 +142,7 @@ export default {
     lorcana: "शुरुआती लोर {{min}} से {{max}} के बीच की पूरी संख्या होनी चाहिए।",
     fab: "शुरुआती लाइफ़ {{min}} से {{max}} के बीच की पूरी संख्या होनी चाहिए।",
     riftbound: "शुरुआती पॉइंट {{min}} से {{max}} के बीच की पूरी संख्या होने चाहिए।",
+    onepiece: "शुरुआती लाइफ़ {{min}} से {{max}} तक की पूरी संख्या होनी चाहिए।",
   },
   tableItem: {
     poison: "पॉइज़न",
@@ -146,6 +153,7 @@ export default {
     monarch: "मोनार्क",
     initiative: "इनिशिएटिव",
     marked: "मार्क्ड",
+    don: "डॉन!!",
   },
   tableItemShort: {
     commanderTax: "टैक्स",
@@ -157,6 +165,7 @@ export default {
     side: "साइड डेक",
     hero: "हीरो",
     arena: "एरीना",
+    leader: "लीडर",
     legend: "लेजेंड",
     champion: "चुना हुआ चैंपियन",
     battlefields: "बैटलफ़ील्ड",
@@ -168,6 +177,7 @@ export default {
       lorcana: "डेक",
       fab: "डेक",
       riftbound: "मेन डेक",
+      onepiece: "डेक",
     },
   },
   cardFilter: {
@@ -206,6 +216,9 @@ export default {
     riftbound: {
       constructed: "{{cards}} कार्ड, {{copies}} कॉपी",
     },
+    onepiece: {
+      standard: "लीडर + {{cards}} कार्ड, {{copies}} कॉपी",
+    },
   },
   counterValue: {
     none_one: "{{count}} लाइफ़",
@@ -222,6 +235,8 @@ export default {
     fab_other: "{{count}} लाइफ़",
     riftbound_one: "{{count}} पॉइंट",
     riftbound_other: "{{count}} पॉइंट",
+    onepiece_one: "{{count}} लाइफ़",
+    onepiece_other: "{{count}} लाइफ़",
   },
   counterChange: {
     none_one: "{{count}} लाइफ़ बदलाव",
@@ -238,5 +253,7 @@ export default {
     fab_other: "{{count}} लाइफ़ बदलाव",
     riftbound_one: "{{count}} पॉइंट बदलाव",
     riftbound_other: "{{count}} पॉइंट बदलाव",
+    onepiece_one: "लाइफ़ में {{count}} बदलाव",
+    onepiece_other: "लाइफ़ में {{count}} बदलाव",
   },
 } satisfies LocaleNamespace

@@ -1,4 +1,5 @@
 import { renderHook, waitFor } from "@testing-library/react-native"
+import { zlibSync } from "fflate"
 
 import { storage } from "@/utils/storage"
 
@@ -218,4 +219,50 @@ it("rechecks Flesh and Blood rules once per launch, keeping the stored copy on 3
   }))
   expect(loadStoredRules(FAB, updated)?.rules.chapters[0].sections[0].rules[0].text).toBe("Second.")
   expect(loadStoredRules(MAGIC, updated)).toBeUndefined()
+})
+
+it("downloads a PDF rules document, extracts text on-device, and caches the plain text", async () => {
+  const ONEPIECE = GAME_RULES.onepiece
+  const encode = (text: string) => Uint8Array.from(text, (ch) => ch.charCodeAt(0) & 0xff)
+  const content = zlibSync(
+    encode(
+      [
+        "BT /F1 10 Tf 1 0 0 1 72 740 Tm (1. Game Overview) Tj ET",
+        "BT /F1 10 Tf 1 0 0 1 72 720 Tm (1-2. Ending the Game) Tj ET",
+        "BT /F1 10 Tf 1 0 0 1 72 700 Tm (1-2-1-1-1. Lose at 0 Life when Leader takes damage.) Tj ET",
+      ].join("\n"),
+    ),
+  )
+  const parts = [
+    encode("%PDF-1.7\n"),
+    encode("1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n"),
+    encode("2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n"),
+    encode(
+      "3 0 obj\n<< /Type /Page /Parent 2 0 R /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>\nendobj\n",
+    ),
+    encode("4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n"),
+    encode(`5 0 obj\n<< /Filter /FlateDecode /Length ${content.length} >>\nstream\n`),
+    content,
+    encode("\nendstream\nendobj\n%%EOF\n"),
+  ]
+  const pdf = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0))
+  let offset = 0
+  for (const part of parts) {
+    pdf.set(part, offset)
+    offset += part.length
+  }
+
+  const store = memoryStore()
+  const rules = await downloadRules(ONEPIECE, store, async () => ({
+    ok: true,
+    status: 200,
+    text: async () => "",
+    arrayBuffer: async () => pdf.buffer,
+  }))
+  expect(rules.chapters[0].sections[0].rules[0]).toMatchObject({
+    id: "1-2-1-1-1",
+    text: "Lose at 0 Life when Leader takes damage.",
+  })
+  expect(store.getString(`${ONEPIECE.cacheKey}.text.v1`)).toContain("1-2-1-1-1.")
+  expect(loadStoredRules(ONEPIECE, store)?.rules).toBe(rules)
 })

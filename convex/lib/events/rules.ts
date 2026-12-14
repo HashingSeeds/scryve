@@ -32,6 +32,7 @@ const RULES: Record<SystemId, EventRules> = {
   lorcana: MAGIC,
   fab: MAGIC,
   riftbound: MAGIC,
+  onepiece: MAGIC,
   pokemon: {
     tiebreakers: ["opponentMatchWin", "opponentOpponentMatchWin"],
     winPercent: "winsWithoutByes",

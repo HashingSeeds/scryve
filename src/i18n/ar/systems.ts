@@ -10,6 +10,7 @@ export default {
     lorcana: "لوركانا",
     fab: "فليش آند بلود",
     riftbound: "Riftbound",
+    onepiece: "ون بيس",
   },
   modeDeck: {
     "pc09-elemental-thunder": "رعد العناصر",
@@ -109,6 +110,9 @@ export default {
     riftbound: {
       constructed: "المبني",
     },
+    onepiece: {
+      standard: "القياسي",
+    },
   },
   counterHeading: {
     none: "الحياة",
@@ -118,6 +122,7 @@ export default {
     lorcana: "الأسطورة",
     fab: "الحياة",
     riftbound: "النقاط",
+    onepiece: "الحياة",
   },
   counterLabel: {
     none: "نقاط الحياة",
@@ -127,6 +132,7 @@ export default {
     lorcana: "نقاط الأسطورة",
     fab: "نقاط الحياة",
     riftbound: "النقاط",
+    onepiece: "نقاط الحياة",
   },
   startingValueRange: {
     none: "يجب أن تكون نقاط الحياة الابتدائية عددًا صحيحًا من {{min}} إلى {{max}}.",
@@ -136,6 +142,7 @@ export default {
     lorcana: "يجب أن تكون نقاط الأسطورة الابتدائية عددًا صحيحًا من {{min}} إلى {{max}}.",
     fab: "يجب أن تكون نقاط الحياة الابتدائية عددًا صحيحًا من {{min}} إلى {{max}}.",
     riftbound: "يجب أن تكون النقاط الابتدائية عددًا صحيحًا من {{min}} إلى {{max}}.",
+    onepiece: "يجب أن تكون نقاط الحياة الابتدائية عددًا صحيحًا من {{min}} إلى {{max}}.",
   },
   tableItem: {
     poison: "السم",
@@ -146,6 +153,7 @@ export default {
     monarch: "الملك",
     initiative: "المبادرة",
     marked: "الوسم",
+    don: "بطاقات DON!!",
   },
   tableItemShort: {
     commanderTax: "الضريبة",
@@ -157,6 +165,7 @@ export default {
     side: "المجموعة الجانبية",
     hero: "البطل",
     arena: "الحلبة",
+    leader: "القائد",
     legend: "الأسطورة",
     champion: "البطل المختار",
     battlefields: "ساحات المعارك",
@@ -168,6 +177,7 @@ export default {
       lorcana: "المجموعة",
       fab: "المجموعة",
       riftbound: "المجموعة الرئيسية",
+      onepiece: "المجموعة",
     },
   },
   cardFilter: {
@@ -205,6 +215,9 @@ export default {
     },
     riftbound: {
       constructed: "عدد البطاقات: {{cards}}، أقصى عدد للنسخ: {{copies}}",
+    },
+    onepiece: {
+      standard: "القائد + عدد البطاقات: {{cards}}، عدد النسخ: {{copies}}",
     },
   },
   counterValue: {
@@ -250,6 +263,12 @@ export default {
     riftbound_few: "{{count}} نقاط",
     riftbound_many: "{{count}} نقطةً",
     riftbound_other: "{{count}} نقطة",
+    onepiece_zero: "{{count}} نقطة حياة",
+    onepiece_one: "نقطة حياة واحدة",
+    onepiece_two: "نقطتا حياة",
+    onepiece_few: "{{count}} نقاط حياة",
+    onepiece_many: "{{count}} نقطةَ حياة",
+    onepiece_other: "{{count}} نقطة حياة",
   },
   counterChange: {
     none_zero: "{{count}} تغيير في نقاط الحياة",
@@ -294,5 +313,11 @@ export default {
     riftbound_few: "{{count}} تغييرات في النقاط",
     riftbound_many: "{{count}} تغييرًا في النقاط",
     riftbound_other: "{{count}} تغيير في النقاط",
+    onepiece_zero: "{{count}} تغيير في نقاط الحياة",
+    onepiece_one: "تغيير واحد في نقاط الحياة",
+    onepiece_two: "تغييران في نقاط الحياة",
+    onepiece_few: "{{count}} تغييرات في نقاط الحياة",
+    onepiece_many: "{{count}} تغييرًا في نقاط الحياة",
+    onepiece_other: "{{count}} تغيير في نقاط الحياة",
   },
 } satisfies LocaleNamespace

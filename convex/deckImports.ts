@@ -155,7 +155,9 @@ export function parseGenericDeckList(list: string, game: ProviderGame): ParsedDe
 
     const header = rules.headerCard?.(line)
     const bareCardId = rules.bareCardId?.(line)
-    const quantityMatch = line.match(/^(\d{1,3})\s*x?\s+(.+)$/i)
+    const quantityMatch = line.match(
+      /^(\d{1,3})(?:x(?=[A-Z]{1,4}\d{0,2}-\d{3}(?:[_A-Za-z0-9]*)?$)|\s*x?\s+)(.+)$/i,
+    )
     const quantity = header || bareCardId ? 1 : quantityMatch ? Number(quantityMatch[1]) : 0
     const originalReference = header?.reference ?? bareCardId ?? quantityMatch?.[2]?.trim() ?? ""
     const entrySection = header?.section ?? section
@@ -167,7 +169,11 @@ export function parseGenericDeckList(list: string, game: ProviderGame): ParsedDe
       invalidLines.push(sourceLine)
       continue
     }
-    const key = `${entrySection}:${reference.key}`
+    const explicit = sectionExplicit || header !== undefined
+    const key =
+      rules.rejectAmbiguousName && !reference.providerCardId
+        ? `${entrySection}:${explicit ? "explicit" : "implicit"}:${reference.key}`
+        : `${entrySection}:${reference.key}`
     const current = entries.get(key)
     entries.set(key, {
       name: reference.name,
@@ -175,7 +181,7 @@ export function parseGenericDeckList(list: string, game: ProviderGame): ParsedDe
       section: entrySection,
       originalReference,
       ...(reference.providerCardId ? { providerCardId: reference.providerCardId } : {}),
-      sectionExplicit: sectionExplicit || header !== undefined,
+      sectionExplicit: explicit,
     })
   }
   return { entries: [...entries.values()], invalidLines }
@@ -244,6 +250,14 @@ function unresolvedDeckCard(game: ProviderGame, entry: DeckListEntry) {
   }
 }
 
+function matchesExplicitSection(game: ProviderGame, card: SectionCard, entry: DeckListEntry) {
+  if (!entry.sectionExplicit) return true
+  const expected = cardTypeSection(game, card)
+  if (!expected) return true
+  if (entry.section === "sideboard" || entry.section === "champion") return expected === "main"
+  return expected === entry.section
+}
+
 function cardLookupKey(entry: DeckListEntry) {
   return entry.providerCardId
     ? `reference:${entry.providerCardId.toLocaleLowerCase()}`
@@ -267,7 +281,11 @@ async function resolveGenericEntries(
     })
 
   const { catalog, deckList } = GAME_PROVIDERS[game]
-  const lookupKey = deckList.lookupKey ?? cardLookupKey
+  const baseLookupKey = deckList.lookupKey ?? cardLookupKey
+  const lookupKey = (entry: DeckListEntry) =>
+    catalog.bulk && entry.sectionExplicit && !entry.providerCardId
+      ? `${entry.section}:${baseLookupKey(entry)}`
+      : baseLookupKey(entry)
   const includeImages = await actionCapabilityEnabled(ctx, game, "images")
   const fetchedCards = (await deckList.prefetch?.(ctx, entries, includeImages)) ?? []
   const byIdentity = new Map<string, NormalizedCard>()
@@ -290,12 +308,29 @@ async function resolveGenericEntries(
     }
 
     const lookupPrinting = deckList.printingLookup?.(entry)
-    const named: CatalogCard | null =
-      catalog.bulk && !lookupPrinting
-        ? await ctx.runQuery(internal.cardCatalog.cachedByName, { game, name: entry.name })
-        : null
-    if (named) {
-      resolutions.set(key, { source: "cache", card: named })
+    if (catalog.bulk && !lookupPrinting) {
+      if (entry.providerCardId) {
+        const byId: CatalogCard | null = await ctx.runQuery(internal.cardCatalog.lookupCached, {
+          game,
+          cardId: entry.providerCardId,
+        })
+        resolutions.set(key, byId ? { source: "cache", card: byId } : null)
+        continue
+      }
+      const candidates: CatalogCard[] = await ctx.runQuery(internal.cardCatalog.cachedAllByName, {
+        game,
+        name: entry.name,
+      })
+      const matching = candidates.filter((candidate) =>
+        matchesExplicitSection(game, candidate, entry),
+      )
+      const resolved =
+        matching.length === 1
+          ? matching[0]
+          : matching.length > 1 && !deckList.rejectAmbiguousName
+            ? matching[0]
+            : null
+      resolutions.set(key, resolved ? { source: "cache", card: resolved } : null)
       continue
     }
     const cached: CatalogCard[] = lookupPrinting

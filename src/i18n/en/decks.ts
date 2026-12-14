@@ -1349,6 +1349,8 @@ const decks = {
     // Card names, quoted examples and section headings are parser input; keep them in English exactly.
     listHelperRiftbound:
       'Use lines like "3 Pouty Poro" under headings like Legend, Main Deck, Battlefields, and Runes.',
+    // Card codes and quoted examples are parser input; keep them in English exactly.
+    listHelperOnePiece: 'Paste codes like "1xST01-001" and "4xOP01-016" or lines like "4 Usopp".',
     returnToDeck: "Return to deck",
     loadingDeck: "Loading deck…",
     reloadSource: "Reload source",

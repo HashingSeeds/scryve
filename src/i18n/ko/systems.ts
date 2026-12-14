@@ -10,6 +10,7 @@ export default {
     lorcana: "로카나",
     fab: "FaB",
     riftbound: "리프트바운드",
+    onepiece: "원피스",
   },
   modeDeck: {
     "pc09-elemental-thunder": "엘리멘탈 선더",
@@ -109,6 +110,9 @@ export default {
     riftbound: {
       constructed: "사전 구성",
     },
+    onepiece: {
+      standard: "스탠다드",
+    },
   },
   counterHeading: {
     none: "생명점",
@@ -118,6 +122,7 @@ export default {
     lorcana: "로어",
     fab: "생명점",
     riftbound: "점수",
+    onepiece: "라이프",
   },
   counterLabel: {
     none: "생명점",
@@ -127,6 +132,7 @@ export default {
     lorcana: "로어",
     fab: "생명점",
     riftbound: "점수",
+    onepiece: "라이프",
   },
   startingValueRange: {
     none: "시작 생명점은 정수여야 합니다 (범위: {{min}}~{{max}}).",
@@ -136,6 +142,7 @@ export default {
     lorcana: "시작 로어는 정수여야 합니다 (범위: {{min}}~{{max}}).",
     fab: "시작 생명점은 정수여야 합니다 (범위: {{min}}~{{max}}).",
     riftbound: "시작 점수는 정수여야 합니다 (범위: {{min}}~{{max}}).",
+    onepiece: "시작 라이프는 {{min}}에서 {{max}} 사이의 정수여야 합니다.",
   },
   tableItem: {
     poison: "독",
@@ -146,6 +153,7 @@ export default {
     monarch: "군주",
     initiative: "이니셔티브",
     marked: "표시됨",
+    don: "돈!!",
   },
   tableItemShort: {
     commanderTax: "세금",
@@ -157,6 +165,7 @@ export default {
     side: "사이드 덱",
     hero: "영웅",
     arena: "아레나",
+    leader: "리더",
     legend: "전설",
     champion: "선발 챔피언",
     battlefields: "전장",
@@ -168,6 +177,7 @@ export default {
       lorcana: "덱",
       fab: "덱",
       riftbound: "주 덱",
+      onepiece: "덱",
     },
   },
   cardFilter: {
@@ -206,6 +216,9 @@ export default {
     riftbound: {
       constructed: "{{cards}}장, 동일 카드 {{copies}}장",
     },
+    onepiece: {
+      standard: "리더 + 카드 {{cards}}장, 동일 카드 {{copies}}장",
+    },
   },
   counterValue: {
     none_other: "생명점 {{count}}점",
@@ -215,6 +228,7 @@ export default {
     lorcana_other: "로어 {{count}}점",
     fab_other: "생명점 {{count}}점",
     riftbound_other: "{{count}}점",
+    onepiece_other: "라이프 {{count}}",
   },
   counterChange: {
     none_other: "생명점 변경 {{count}}회",
@@ -224,5 +238,6 @@ export default {
     lorcana_other: "로어 변경 {{count}}회",
     fab_other: "생명점 변경 {{count}}회",
     riftbound_other: "점수 변경 {{count}}회",
+    onepiece_other: "라이프 변경 {{count}}회",
   },
 } satisfies LocaleNamespace
