@@ -106,7 +106,7 @@ export default {
   profile: {
     prepareFailed: "연결 게임을 준비하지 못했습니다",
     signedOut: "로그아웃되었거나 세션이 만료되었습니다.",
-    sessionRejected: "Convex가 로그인된 이 세션을 거부했습니다.",
+    sessionRejected: "세션을 확인하지 못했습니다. 다시 로그인하세요.",
   },
   gate: {
     checkingSession: "세션을 확인하는 중입니다… 로컬 게임은 계속 이용할 수 있습니다.",

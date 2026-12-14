@@ -8,6 +8,7 @@ import { useAppTheme } from "@/theme/context"
 
 import type { AccountProfileProps } from "./accountProfileProps"
 import { getClerkAppearance } from "./clerkAppearance"
+import { writeSessionHint } from "./sessionHint"
 
 export function AccountProfile({
   onBack,
@@ -33,6 +34,7 @@ export function AccountProfile({
     setIsSigningOut(true)
     setError(undefined)
     try {
+      writeSessionHint({ userId: null, signedOutByUser: true })
       clerk.closeUserProfile()
       onSigningOut?.(true)
       await clerk.signOut()

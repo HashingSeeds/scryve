@@ -13,6 +13,7 @@ let mockSocketConnected = true
 let mockConvexAuthenticated = true
 let mockConvexLoading = false
 let mockConvexRefreshing = false
+let mockAuthRecovering = false
 const mockSyncCurrent = jest.fn<
   Promise<string>,
   [{ displayName: string; avatarUrl?: string; username?: string }]
@@ -45,7 +46,11 @@ jest.mock("../../../convex/_generated/api", () => ({
 }))
 
 function wrapper({ children }: { children: ReactNode }) {
-  return <ConnectedProfileProvider>{children}</ConnectedProfileProvider>
+  return (
+    <ConnectedProfileProvider authRecovering={mockAuthRecovering}>
+      {children}
+    </ConnectedProfileProvider>
+  )
 }
 
 describe("useConnectedProfile", () => {
@@ -58,6 +63,7 @@ describe("useConnectedProfile", () => {
     mockConvexAuthenticated = true
     mockConvexLoading = false
     mockConvexRefreshing = false
+    mockAuthRecovering = false
     mockSyncCurrent.mockResolvedValue("convex-user-a")
   })
 
@@ -170,6 +176,22 @@ describe("useConnectedProfile", () => {
     expect(result.current).toMatchObject({
       status: "ready",
       profile: { userId: "user-b" },
+    })
+  })
+
+  it("stays in authentication loading while silent recovery is in flight and uses plain copy when rejected", () => {
+    mockConvexAuthenticated = false
+    mockAuthRecovering = true
+    const { result, rerender } = renderHook(useConnectedProfile, { wrapper })
+
+    expect(result.current).toMatchObject({ status: "loading", reason: "authentication" })
+
+    mockAuthRecovering = false
+    rerender(undefined)
+    expect(result.current).toMatchObject({
+      status: "error",
+      reason: "authentication",
+      message: "Couldn't verify your session. Try signing in again.",
     })
   })
 })

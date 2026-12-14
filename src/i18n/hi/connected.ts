@@ -120,7 +120,7 @@ export default {
   profile: {
     prepareFailed: "कनेक्टेड प्ले तैयार नहीं हो सका",
     signedOut: "आप साइन आउट हैं या आपका सेशन खत्म हो गया।",
-    sessionRejected: "Convex ने इस साइन-इन सेशन को मंज़ूर नहीं किया।",
+    sessionRejected: "आपका सेशन वेरिफ़ाई नहीं हो सका। फिर से साइन इन करके देखें।",
   },
   gate: {
     checkingSession: "आपका सेशन जाँचा जा रहा है… लोकल प्ले चालू है।",

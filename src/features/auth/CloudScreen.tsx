@@ -73,23 +73,30 @@ function CloudSession({
           : profile.status === "error"
             ? profile.message
             : undefined
+  const authRejected = profile.status === "error" && profile.reason === "authentication"
   const kind =
-    !auth.isSignedIn || (profile.status === "error" && profile.reason === "authentication")
+    !auth.isSignedIn || authRejected
       ? ("signIn" as const)
       : missingUsername
         ? ("username" as const)
         : ("retry" as const)
   const active = kind === "signIn" ? auth.authVisible : kind === "username" ? usernameOpen : false
+  const signInOrReauthenticate = authRejected
+    ? (auth.reauthenticate ?? auth.openAuth)
+    : auth.openAuth
   function request(reason?: string | GestureResponderEvent) {
-    if (kind === "signIn") auth.openAuth(typeof reason === "string" ? { reason } : undefined)
+    if (kind === "signIn")
+      signInOrReauthenticate(typeof reason === "string" ? { reason } : undefined)
     else if (missingUsername) setUsernameOpen(true)
     else profile.retry()
   }
   const actionLabel = !auth.isSignedIn
     ? translate("account:signIn")
-    : missingUsername
-      ? translate("account:cloud.chooseUsernameAction")
-      : translate("common:tryAgain")
+    : authRejected
+      ? translate("connected:gate.signInAgain")
+      : missingUsername
+        ? translate("account:cloud.chooseUsernameAction")
+        : translate("common:tryAgain")
   return (
     <>
       {children({
@@ -109,7 +116,7 @@ function CloudSession({
             clerkLoaded={auth.isLoaded}
             clerkSignedIn={auth.isSignedIn}
             onBack={close}
-            onReauthenticate={auth.openAuth}
+            onReauthenticate={auth.reauthenticate ?? auth.openAuth}
           >
             <CloseWhenReady close={close} />
           </BackendGate>
@@ -144,7 +151,7 @@ export function CloudScreen({
     )
   }
   return (
-    <ConnectedProfileProvider>
+    <ConnectedProfileProvider authRecovering={auth.authRecovering}>
       <CloudSession multiplayer={multiplayer}>{children}</CloudSession>
     </ConnectedProfileProvider>
   )

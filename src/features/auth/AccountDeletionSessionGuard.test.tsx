@@ -53,7 +53,7 @@ describe("AccountDeletionSessionGuard", () => {
     expect(mockSaveReceiptToken).toHaveBeenCalledWith("f".repeat(64))
     expect(mockResetAnalyticsId).toHaveBeenCalledTimes(1)
     expect(mockSignOut).toHaveBeenCalledTimes(1)
-    expect(mockWriteSessionHint).toHaveBeenCalledWith({ userId: null })
+    expect(mockWriteSessionHint).toHaveBeenCalledWith({ userId: null, signedOutByUser: true })
   })
 
   it("rotates once when the receipt is already saved", () => {

@@ -204,6 +204,23 @@ const account = {
     signInPrompt: "Sign in before opening your profile.",
     reauthenticate: "Re-authenticate",
   },
+  sessionExpired: {
+    // Shown at the top of the sign-in sheet when the player signs back in after their session expired.
+    authReason: "Your session expired. Sign in again to reconnect your account.",
+    // Shown on a dismissible floating toast over the Play board when a previously signed-in player's session expired.
+    playToast: "Session expired for {{handle}}. Local play still works.",
+    playToastAnonymous: "Your session expired. Local play still works.",
+    // Shown on a quiet inline banner on Decks when a previously signed-in player's session expired.
+    decksBanner: "Session expired for {{handle}}. Sign in to restore your synced decks.",
+    decksBannerAnonymous: "Your session expired. Sign in to restore your synced decks.",
+    // Shown on a quiet inline banner on History when a previously signed-in player's session expired.
+    historyBanner: "Session expired for {{handle}}. Sign in to see your cloud history.",
+    historyBannerAnonymous: "Your session expired. Sign in to see your cloud history.",
+    // Button label on the session-expired toast and banners.
+    signIn: "Sign in",
+    // Dismiss button label on the session-expired toast and banners.
+    dismiss: "Dismiss",
+  },
   deleteAccount: {
     title: "Delete account",
     eyebrow: "ACCOUNT & DATA",

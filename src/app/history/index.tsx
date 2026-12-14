@@ -3,6 +3,7 @@ import { router, useFocusEffect, useLocalSearchParams } from "expo-router"
 
 import { ConvexQueryBoundary } from "@/features/async/ConvexQueryBoundary"
 import { useAuthAccess } from "@/features/auth/AuthContext"
+import { SessionRecoveryBanner } from "@/features/auth/SessionRecoveryNotice"
 import {
   ConnectedHistorySource,
   type ConnectedHistoryFeed,
@@ -71,6 +72,7 @@ export default function HistoryRoute() {
   )
   const [connected, setConnected] = useState<{ ownerId?: string; feed: ConnectedHistoryFeed }>()
   const signedIn = auth.configured && auth.isSignedIn
+  const connectedSignedIn = signedIn && auth.sessionRecovery?.kind !== "rejected"
   const { source } = useLocalSearchParams<{ source?: string }>()
   const [history, setHistory] = useState(() => localGameRepository.loadHistory())
   useEffect(
@@ -105,11 +107,14 @@ export default function HistoryRoute() {
   }
   return (
     <>
-      {signedIn ? <HistoryConnection ownerId={auth.userId} onChange={setConnected} /> : null}
+      {connectedSignedIn ? (
+        <HistoryConnection ownerId={auth.userId} onChange={setConnected} />
+      ) : null}
       <HistoryScreen
         {...shared}
+        headerNotice={auth.configured ? <SessionRecoveryBanner surface="history" /> : undefined}
         connected={
-          signedIn && auth.userId !== undefined && connected?.ownerId === auth.userId
+          connectedSignedIn && auth.userId !== undefined && connected?.ownerId === auth.userId
             ? connected?.feed
             : undefined
         }

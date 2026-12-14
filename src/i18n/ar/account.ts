@@ -191,6 +191,17 @@ export default {
     signInPrompt: "سجّل الدخول قبل فتح ملفك الشخصي.",
     reauthenticate: "إعادة المصادقة",
   },
+  sessionExpired: {
+    authReason: "انتهت جلستك. سجّل الدخول مجددًا لإعادة ربط حسابك.",
+    playToast: "انتهت جلسة {{handle}}. لا يزال اللعب المحلي يعمل.",
+    playToastAnonymous: "انتهت جلستك. لا يزال اللعب المحلي يعمل.",
+    decksBanner: "انتهت جلسة {{handle}}. سجّل الدخول لاستعادة مجموعاتك المتزامنة.",
+    decksBannerAnonymous: "انتهت جلستك. سجّل الدخول لاستعادة مجموعاتك المتزامنة.",
+    historyBanner: "انتهت جلسة {{handle}}. سجّل الدخول لعرض سجلك السحابي.",
+    historyBannerAnonymous: "انتهت جلستك. سجّل الدخول لعرض سجلك السحابي.",
+    signIn: "تسجيل الدخول",
+    dismiss: "تجاهل",
+  },
   deleteAccount: {
     title: "حذف الحساب",
     eyebrow: "الحساب والبيانات",

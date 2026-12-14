@@ -132,7 +132,7 @@ export default {
   profile: {
     prepareFailed: "No se pudo preparar el juego conectado",
     signedOut: "Cerraste sesión o tu sesión caducó.",
-    sessionRejected: "Convex rechazó esta sesión iniciada.",
+    sessionRejected: "No se pudo verificar tu sesión. Intenta iniciar sesión de nuevo.",
   },
   gate: {
     checkingSession: "Comprobando tu sesión… El juego local sigue disponible.",

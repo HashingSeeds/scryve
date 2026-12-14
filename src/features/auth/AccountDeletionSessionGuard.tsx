@@ -37,7 +37,7 @@ function SignedInDeletionGuard() {
       new LocalGameRepository().resetAnalyticsId()
       saveAccountDeletionReceiptToken(deletion.receiptToken)
     }
-    writeSessionHint({ userId: null })
+    writeSessionHint({ userId: null, signedOutByUser: true })
     void clerk.signOut().catch(() => undefined)
   }, [auth.isSignedIn, clerk, deletion])
 

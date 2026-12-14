@@ -505,8 +505,10 @@ function DeckShelf({
       })
       .sort((left, right) => (right.updatedAt ?? 0) - (left.updatedAt ?? 0))
   }, [synced.decks, writes.metadata])
+  const authRejectedWithoutCache =
+    Boolean(access && !access.ready && access.kind === "signIn") && synced.decks.length === 0
   const mine = syncEnabled
-    ? synced.loading && synced.decks.length === 0
+    ? synced.loading && synced.decks.length === 0 && !authRejectedWithoutCache
       ? undefined
       : { decks: localDecks }
     : onlineMine
@@ -726,6 +728,7 @@ export function DecksScreen({
   onSystemChange,
   unavailableMessage,
   access,
+  headerNotice,
   pickableIds,
 }: {
   back: BackAction
@@ -735,6 +738,7 @@ export function DecksScreen({
   onSystemChange?: (system: string) => void
   unavailableMessage?: string
   access?: CloudAccess
+  headerNotice?: ReactNode
   pickableIds?: ReadonlySet<string>
 }) {
   const { theme, themed } = useAppTheme()
@@ -874,6 +878,10 @@ export function DecksScreen({
             onPress={() => setFiltersOpen(true)}
           />
         </View>
+        {headerNotice &&
+        (guestOnly || !access || access.ready || (isDeckSyncEnabled() && Boolean(access.ownerId)))
+          ? headerNotice
+          : null}
         {guestOnly ? (
           <LocalDeckList
             rows={visibleGuestRows}

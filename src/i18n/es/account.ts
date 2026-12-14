@@ -188,6 +188,19 @@ export default {
     signInPrompt: "Inicia sesión antes de abrir tu perfil.",
     reauthenticate: "Volver a autenticarte",
   },
+  sessionExpired: {
+    authReason: "Tu sesión expiró. Inicia sesión de nuevo para reconectar tu cuenta.",
+    playToast: "Expiró la sesión de {{handle}}. El juego local sigue funcionando.",
+    playToastAnonymous: "Tu sesión expiró. El juego local sigue funcionando.",
+    decksBanner:
+      "Expiró la sesión de {{handle}}. Inicia sesión para restaurar tus mazos sincronizados.",
+    decksBannerAnonymous: "Tu sesión expiró. Inicia sesión para restaurar tus mazos sincronizados.",
+    historyBanner:
+      "Expiró la sesión de {{handle}}. Inicia sesión para ver tu historial en la nube.",
+    historyBannerAnonymous: "Tu sesión expiró. Inicia sesión para ver tu historial en la nube.",
+    signIn: "Iniciar sesión",
+    dismiss: "Cerrar",
+  },
   deleteAccount: {
     title: "Eliminar cuenta",
     eyebrow: "CUENTA Y DATOS",

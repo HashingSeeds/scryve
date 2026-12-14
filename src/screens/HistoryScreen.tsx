@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react"
+import { useMemo, useRef, useState, type ReactNode } from "react"
 import type { TextStyle, ViewStyle } from "react-native"
 import { ScrollView, SectionList, TouchableOpacity, View } from "react-native"
 
@@ -64,6 +64,7 @@ export interface HistoryScreenProps {
   onAddPastGames?: () => void
   onLogGame?: () => void
   connected?: ConnectedHistoryFeed
+  headerNotice?: ReactNode
   initialSource?: HistorySource
 }
 
@@ -296,6 +297,7 @@ export function HistoryScreen({
   onAddPastGames,
   onLogGame,
   connected,
+  headerNotice,
   initialSource,
 }: HistoryScreenProps) {
   const { themed } = useAppTheme()
@@ -465,6 +467,7 @@ export function HistoryScreen({
           <View style={themed($headerBlock)}>
             <Text preset="heading" tx="play:history.title" />
             <Text size="xs" tone="dim" text={countLabel} />
+            {headerNotice}
             {pastGamesFailed ? <AlertNote text={translate("board:claim.saveFailed")} /> : null}
             <View style={$chipRow}>
               <ScrollView

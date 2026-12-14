@@ -164,7 +164,7 @@ export default {
   profile: {
     prepareFailed: "تعذّر تجهيز اللعب عبر الأجهزة",
     signedOut: "تم تسجيل خروجك أو انتهت صلاحية الجلسة.",
-    sessionRejected: "رفض Convex جلسة تسجيل الدخول هذه.",
+    sessionRejected: "تعذّر التحقق من جلستك. حاول تسجيل الدخول مجددًا.",
   },
   gate: {
     checkingSession: "جارٍ التحقق من الجلسة… يظل اللعب على جهاز واحد متاحًا.",
