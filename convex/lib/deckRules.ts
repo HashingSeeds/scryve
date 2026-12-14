@@ -73,7 +73,7 @@ const FAB_DECK_TYPES = new Set([
   "mentor",
   "resource",
 ])
-const FAB_ARENA_TYPES = new Set(["equipment", "weapon", "demi-hero"])
+const FAB_ARENA_TYPES = new Set(["equipment", "weapon", "demi-hero", "companion"])
 
 const sectionOf = (card: RuleCard) => card.section ?? card.board ?? "main"
 
@@ -402,6 +402,17 @@ function fabHeroIdentity(facets: CardFacets) {
   return { classes, talents, allowsAnySpecialization }
 }
 
+function heroMatchesSpecialization(heroName: string, specName: string) {
+  const base = heroName.split(",")[0].trim().toLowerCase()
+  const target = specName.trim().toLowerCase()
+  return (
+    base === target ||
+    base.startsWith(`${target} `) ||
+    base.endsWith(` ${target}`) ||
+    base.includes(` ${target} `)
+  )
+}
+
 function fabDeckCheck<Card extends RuleCard>(
   cards: readonly Card[],
   facetsFor: FacetsFor<Card>,
@@ -459,16 +470,25 @@ function fabDeckCheck<Card extends RuleCard>(
       ) {
         const cardClasses = types.filter((type) => FAB_CLASSES.has(type))
         const cardTalents = types.filter((type) => FAB_TALENTS.has(type))
-        const isSpecialization =
-          facets !== undefined &&
-          facetList(facets, "keywords").some((keyword) => /\bspecialization$/i.test(keyword))
+        const specializations =
+          facets !== undefined
+            ? facetList(facets, "keywords").flatMap((keyword) => {
+                const match = /^(.+?)\s+specialization$/i.exec(keyword)
+                return match ? match[1].split(/\s+or\s+/i).map((name) => name.trim()) : []
+              })
+            : []
+        const isSpecialization = specializations.length > 0
+        const specializationOk =
+          !isSpecialization ||
+          heroIdentity.allowsAnySpecialization ||
+          specializations.some((spec) => heroMatchesSpecialization(hero.name, spec))
         const specializedForHero = heroIdentity.allowsAnySpecialization && isSpecialization
         const classOk =
           cardClasses.length === 0 || cardClasses.some((cls) => heroIdentity.classes.has(cls))
         const talentOk =
           cardTalents.length === 0 ||
           cardTalents.every((talent) => heroIdentity.talents.has(talent))
-        if (!specializedForHero && (!classOk || !talentOk)) {
+        if (!specializationOk || (!specializedForHero && (!classOk || !talentOk))) {
           flagOnce({ code: "fabHeroClass", name: card.name, hero: hero.name })
           eligible = false
         }

@@ -760,5 +760,38 @@ describe("Flesh and Blood deck rules", () => {
       { code: "size", sections: ["main"], count: 39, target: 40, exact: false },
       { code: "fabHeroClass", name: "Surging Strike (red)", hero: "Shiyana, Diamond Gemini" },
     ])
+
+    const betsy = card(
+      "hero",
+      "Betsy, Skin in the Game",
+      1,
+      mtg({ "types": "Guardian, Hero", "legality:cc": "legal" }),
+    )
+    const cripplingCrush = card(
+      "main",
+      "Crippling Crush (red)",
+      3,
+      mtg({
+        "types": "Guardian, Action, Attack",
+        "keywords": "Bravo Specialization",
+        "legality:cc": "legal",
+      }),
+    )
+    expect(fabIssues("cc", [adultHero, cripplingCrush, ...deckCards.slice(0, 19)])).toEqual([])
+    expect(fabIssues("cc", [betsy, cripplingCrush, ...deckCards.slice(0, 19)])).toEqual([
+      { code: "size", sections: ["main"], count: 57, target: 60, exact: false },
+      { code: "fabHeroClass", name: "Crippling Crush (red)", hero: "Betsy, Skin in the Game" },
+    ])
+
+    const polly = card(
+      "arena",
+      "Polly Cranka",
+      1,
+      mtg({ "types": "Generic, Companion", "legality:cc": "legal" }),
+    )
+    expect(fabIssues("cc", [adultHero, polly, ...deckCards])).toEqual([])
+    expect(fabIssues("cc", [adultHero, { ...polly, section: "main" }, ...deckCards])).toEqual([
+      { code: "fabSection", name: "Polly Cranka", expected: "arena" },
+    ])
   })
 })
