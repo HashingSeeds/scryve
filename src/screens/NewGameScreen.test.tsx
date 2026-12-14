@@ -1,4 +1,5 @@
 import { Dimensions, StyleSheet } from "react-native"
+import { NetworkStateType, useNetworkState } from "expo-network"
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react-native"
 
 import { Screen } from "@/components/Screen"
@@ -244,19 +245,43 @@ describe("NewGameScreen", () => {
     )
   })
 
-  it("sends a signed-out host to the account gate instead of the seat picker", () => {
+  it("keeps the Connect label and sends a signed-out host to the account gate, continuing to the seat picker after sign-in", () => {
     const publish = jest.fn()
     const request = jest.fn()
-    const view = setup({
-      localGame: runningLocalGame(),
-      localConnect: { publish, access: { label: "Sign in to host", request } },
-    })
+    const localGame = runningLocalGame()
+    const baseProps = {
+      defaults: NO_SYSTEM_SETTINGS,
+      mode: "local" as const,
+      onModeChange: jest.fn(),
+      onBack: jest.fn(),
+      onStartLocal: jest.fn(),
+      localGame,
+    }
+    const view = render(
+      themed(
+        <NewGameScreen
+          {...baseProps}
+          localConnect={{ publish, ready: true, access: { label: "Sign in to host", request } }}
+        />,
+      ),
+    )
 
-    fireEvent.press(view.getByText("Sign in to host"))
+    const button = view.getByTestId("connect-local-button")
+    expect(button).toHaveTextContent("Connect")
+    fireEvent.press(button)
 
-    expect(request).toHaveBeenCalledTimes(1)
+    expect(request).toHaveBeenCalledWith("Sign in to move this game online so others can join.")
     expect(view.queryByTestId("host-seat-dialog")).toBeNull()
     expect(publish).not.toHaveBeenCalled()
+
+    view.rerender(themed(<NewGameScreen {...baseProps} localConnect={{ publish, ready: false }} />))
+    expect(view.queryByTestId("host-seat-dialog")).toBeNull()
+
+    view.rerender(themed(<NewGameScreen {...baseProps} localConnect={undefined} />))
+    expect(view.queryByTestId("host-seat-dialog")).toBeNull()
+
+    view.rerender(themed(<NewGameScreen {...baseProps} localConnect={{ publish, ready: true }} />))
+    expect(view.getByTestId("host-seat-dialog")).toBeTruthy()
   })
 
   it("hides the connect action without a local game to connect", () => {
@@ -2160,4 +2185,72 @@ it("does not wait for synced hero metadata to start with a local deck", async ()
   await act(async () => fireEvent.press(screen.getByTestId("start-game-button")))
   expect(onStartLocal.mock.calls[0][2].account.deckKey).toBe(local.localId)
   act(() => clearGuestDecks())
+})
+
+it("explains Cloud vs Nearby under Run game on using Wi-Fi state", () => {
+  const mockNetwork = jest.mocked(useNetworkState)
+  mockNetwork.mockReturnValue({ isConnected: true, type: NetworkStateType.WIFI })
+  const view = setup({ mode: "connected", onNearby: jest.fn() })
+  expect(view.getByTestId("host-on-hint")).toHaveTextContent(
+    "Play across devices anywhere. Free account required.",
+  )
+  fireEvent.press(view.getByTestId("host-on-nearby"))
+  expect(view.getByTestId("host-on-hint")).toHaveTextContent(
+    "Same Wi-Fi, no account or internet needed.",
+  )
+
+  mockNetwork.mockReturnValue({ isConnected: true, type: NetworkStateType.CELLULAR })
+  view.rerender(
+    themed(
+      <NewGameScreen
+        defaults={NO_SYSTEM_SETTINGS}
+        mode="connected"
+        onModeChange={jest.fn()}
+        onBack={jest.fn()}
+        onStartLocal={jest.fn()}
+        connected={readyHost}
+        onNearby={jest.fn()}
+      />,
+    ),
+  )
+  expect(view.getByTestId("host-on-hint")).toHaveTextContent(
+    "Connect to Wi-Fi to host a nearby game.",
+  )
+  mockNetwork.mockReturnValue({
+    isConnected: true,
+    isInternetReachable: true,
+    type: NetworkStateType.WIFI,
+  })
+})
+
+it("continues hosting automatically once sign-in finishes", () => {
+  const host = jest.fn()
+  const request = jest.fn()
+  const props = {
+    defaults: NO_SYSTEM_SETTINGS,
+    mode: "connected" as const,
+    onModeChange: jest.fn(),
+    onBack: jest.fn(),
+    onStartLocal: jest.fn(),
+  }
+  const view = render(
+    themed(
+      <NewGameScreen
+        {...props}
+        connected={{
+          ...readyHost,
+          ready: false,
+          host,
+          access: { kind: "signIn", label: "Sign in to host", request },
+        }}
+      />,
+    ),
+  )
+
+  fireEvent.press(view.getByTestId("host-connected-button"))
+  expect(request).toHaveBeenCalledWith("Sign in to host an online game. Your setup stays ready.")
+  expect(host).not.toHaveBeenCalled()
+
+  view.rerender(themed(<NewGameScreen {...props} connected={{ ...readyHost, host }} />))
+  expect(host).toHaveBeenCalledTimes(1)
 })

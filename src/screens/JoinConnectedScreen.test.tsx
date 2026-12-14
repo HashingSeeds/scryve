@@ -109,7 +109,7 @@ describe("JoinConnectedScreen", () => {
     expect(screen.getByText("Navigation failed")).toBeTruthy()
   })
 
-  it("keeps code entry and scanning available before sign-in", async () => {
+  it("keeps code entry and scanning available before sign-in and continues joining after sign-in", async () => {
     const request = jest.fn()
     const onScan = jest.fn()
     const onJoined = jest.fn()
@@ -118,20 +118,23 @@ describe("JoinConnectedScreen", () => {
         <JoinConnectedScreen
           onJoined={onJoined}
           onScan={onScan}
-          access={{ ready, loading: false, request }}
+          access={{ ready, loading: false, signedIn: ready, request }}
         />,
       )
     const view = render(form(false))
+    expect(view.getByTestId("join-signed-out-hint")).toHaveTextContent(
+      "Online games need a free account. Nearby games on your Wi-Fi don't.",
+    )
     fireEvent.changeText(view.getByTestId("manual-code-input"), "AB12CD")
     fireEvent.press(view.getByTestId("scan-invite-button"))
     expect(onScan).toHaveBeenCalledTimes(1)
     expect(request).not.toHaveBeenCalled()
     fireEvent.press(view.getByTestId("claim-seat-button"))
-    expect(request).toHaveBeenCalledTimes(1)
+    expect(request).toHaveBeenCalledWith("Sign in to join this online game.")
     expect(mockClaimSeat).not.toHaveBeenCalled()
     view.rerender(form(true))
+    expect(view.queryByTestId("join-signed-out-hint")).toBeNull()
     expect(view.getByTestId("manual-code-input").props.value).toBe("AB12CD")
-    fireEvent.press(view.getByTestId("claim-seat-button"))
     await waitFor(() => expect(onJoined).toHaveBeenCalledWith("game-public"))
   })
 

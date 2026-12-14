@@ -223,6 +223,17 @@ export default {
     signInToHost: "Se connecter pour héberger",
     chooseUsername: "Choisir un nom d’utilisateur",
     unavailable: "Les parties connectées sont indisponibles.",
+    signInReason:
+      "Connectez-vous pour héberger une partie en ligne. Votre configuration reste prête.",
+    connectLocalReason:
+      "Connectez-vous pour connecter cette partie afin que d’autres personnes puissent la rejoindre.",
+  },
+  phoneSeat: {
+    title: "Connecter à un autre appareil",
+    signInPrompt:
+      "Connectez-vous pour connecter cette partie afin que {{name}} puisse jouer depuis son téléphone.",
+    signInReason: "Connectez-vous pour connecter cette place à un autre appareil.",
+    signInAction: "Se connecter",
   },
   host: {
     checkFailed: "Impossible de vérifier s’il existe déjà une partie hébergée.",
@@ -525,6 +536,9 @@ export default {
     pickSeatBody: "Chaque place libre conserve ses propres compteurs de la partie déjà en cours.",
     joining: "Connexion…",
     join: "Rejoindre la partie",
+    signInReason: "Connectez-vous pour rejoindre cette partie en ligne.",
+    signedOutHint:
+      "Les parties en ligne nécessitent un compte gratuit. Les parties à proximité sur votre Wi-Fi, non.",
   },
   treachery: {
     name: "Treachery",

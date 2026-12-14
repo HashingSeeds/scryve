@@ -4,6 +4,10 @@ import type { LocaleNamespace } from "../localeNamespace"
 export default {
   openPlay: "Aller à Jouer",
   signIn: "Se connecter",
+  authModal: {
+    title: "Se connecter ou créer un compte",
+    subtitle: "Utilisez un compte existant ou créez-en un gratuitement.",
+  },
   localGamesStay: "Les parties locales restent sur cet appareil.",
   legal: {
     heading: "Mentions légales",

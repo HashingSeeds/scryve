@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useState } from "react"
-import { Modal } from "react-native"
+import { Modal, type GestureResponderEvent } from "react-native"
 import { useUser } from "@clerk/expo"
 
 import { useAuthAccess } from "@/features/auth/AuthContext"
@@ -34,17 +34,31 @@ function SetupFeed({
   onLobbyCreated: (lobby: CreatedLobby) => void
 }) {
   const auth = useAuthAccess()
+  const { openAuth } = auth
   const { isLoaded, user } = useUser()
   const [choosingUsername, setChoosingUsername] = useState(false)
   const closeUsername = useCallback(() => setChoosingUsername(false), [])
+  const requestSignIn = useCallback(
+    (reason?: string | GestureResponderEvent) =>
+      openAuth(typeof reason === "string" ? { reason } : undefined),
+    [openAuth],
+  )
+  const requestUsername = useCallback(() => setChoosingUsername(true), [])
   const checkingSession = !auth.isLoaded || !isLoaded
   const access =
     !checkingSession && !auth.isSignedIn
-      ? { label: translate("connected:setup.signInToHost"), request: auth.openAuth }
+      ? {
+          kind: "signIn" as const,
+          label: translate("connected:setup.signInToHost"),
+          active: auth.authVisible,
+          request: requestSignIn,
+        }
       : !checkingSession && user?.username === null
         ? {
+            kind: "username" as const,
             label: translate("connected:setup.chooseUsername"),
-            request: () => setChoosingUsername(true),
+            active: choosingUsername,
+            request: requestUsername,
           }
         : undefined
 

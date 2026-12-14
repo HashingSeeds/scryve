@@ -243,6 +243,19 @@ const connected = {
     signInToHost: "Sign in to host",
     chooseUsername: "Choose username",
     unavailable: "Connected play is unavailable.",
+    // Shown at the top of the sign-in sheet when hosting an online game from game setup.
+    signInReason: "Sign in to host an online game. Your setup stays ready.",
+    // Shown at the top of the sign-in sheet when connecting an in-progress local game to the cloud.
+    connectLocalReason: "Sign in to move this game online so others can join.",
+  },
+  phoneSeat: {
+    // Heading on the dialog that moves a player's seat from a shared board onto their own phone.
+    title: "Connect to another device",
+    // {{name}} is the player whose seat is moving to their phone.
+    signInPrompt: "Sign in to move this game online so {{name}} can play from their phone.",
+    // Shown at the top of the sign-in sheet when connecting a player's seat to their phone.
+    signInReason: "Sign in to connect this seat to another device.",
+    signInAction: "Sign in",
   },
   host: {
     checkFailed: "Could not check for an existing hosted game.",
@@ -593,6 +606,10 @@ const connected = {
     // Joining a connected game, not signing in.
     joining: "Joining…",
     join: "Join game",
+    // Shown at the top of the sign-in sheet when joining an online game by code or invite.
+    signInReason: "Sign in to join this online game.",
+    // Shown under the invite code field when signed out, because nearby games on the same Wi-Fi do not need an account.
+    signedOutHint: "Online games need a free account. Nearby games on your Wi-Fi don't.",
   },
   treachery: {
     name: "Treachery",

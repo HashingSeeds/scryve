@@ -11,7 +11,9 @@ export function ClerkAuthModal({
   onDismiss,
 }: {
   visible: boolean
+  reason?: string
   onDismiss: () => void
+  onDismissed?: () => void
 }) {
   const clerk = useClerk()
   const { theme } = useAppTheme()

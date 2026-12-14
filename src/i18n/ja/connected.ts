@@ -191,6 +191,16 @@ export default {
     signInToHost: "ホストするにはサインイン",
     chooseUsername: "ユーザー名を選択",
     unavailable: "通信対戦は利用できません。",
+    signInReason: "オンライン対戦をホストするにはサインインしてください。設定はそのまま残ります。",
+    connectLocalReason:
+      "他のプレイヤーが参加できるよう、このゲームをオンラインに移行するにはサインインしてください。",
+  },
+  phoneSeat: {
+    title: "別のデバイスに接続",
+    signInPrompt:
+      "{{name}}がスマホからプレイできるよう、このゲームをオンラインに移行するにはサインインしてください。",
+    signInReason: "この席を別のデバイスに接続するにはサインインしてください。",
+    signInAction: "サインイン",
   },
   host: {
     checkFailed: "ホスト中のゲームを確認できませんでした。",
@@ -481,6 +491,9 @@ export default {
     pickSeatBody: "空いている各席には、進行中のゲームのカウンターがそれぞれ引き継がれます。",
     joining: "参加中…",
     join: "ゲームに参加",
+    signInReason: "このオンライン対戦に参加するにはサインインしてください。",
+    signedOutHint:
+      "オンライン対戦には無料アカウントが必要です。同じWi-Fi上の近くのデバイスとの対戦には不要です。",
   },
   treachery: {
     name: "トレチャリー",

@@ -401,4 +401,28 @@ describe("BoardSearch", () => {
     focus()
     expect(rowKeys()).toEqual(["rules"])
   })
+
+  it("shows a direct Sign in or Account button in the header until searching starts", () => {
+    render(
+      <ThemeProvider initialContext="dark">
+        <BoardSearch
+          system="mtg"
+          accountEntry="signIn"
+          go={go}
+          onRules={onRules}
+          onLeave={onLeave}
+          onSearchingChange={onSearchingChange}
+        />
+      </ThemeProvider>,
+    )
+    const button = screen.getByTestId("board-search-account")
+    expect(button).toHaveTextContent("Sign in")
+    fireEvent.press(button)
+    expect(onLeave).toHaveBeenCalledTimes(1)
+    expect(go.account).toHaveBeenCalledTimes(1)
+
+    focus()
+    expect(screen.queryByTestId("board-search-account")).toBeNull()
+    expect(screen.getByTestId("board-search-cancel")).toBeTruthy()
+  })
 })

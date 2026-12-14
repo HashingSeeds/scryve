@@ -217,6 +217,16 @@ export default {
     signInToHost: "Inicia sesión para crear la partida",
     chooseUsername: "Elegir nombre de usuario",
     unavailable: "El juego conectado no está disponible.",
+    signInReason: "Inicia sesión para crear una partida en línea. Tu configuración seguirá lista.",
+    connectLocalReason:
+      "Inicia sesión para poner esta partida en línea y que otras personas puedan unirse.",
+  },
+  phoneSeat: {
+    title: "Conectar a otro dispositivo",
+    signInPrompt:
+      "Inicia sesión para poner esta partida en línea y que {{name}} pueda jugar desde su teléfono.",
+    signInReason: "Inicia sesión para conectar este asiento a otro dispositivo.",
+    signInAction: "Iniciar sesión",
   },
   host: {
     checkFailed: "No se pudo comprobar si ya tienes una partida creada.",
@@ -517,6 +527,9 @@ export default {
     pickSeatBody: "Cada asiento libre conserva sus propios contadores de la partida ya en curso.",
     joining: "Uniéndote…",
     join: "Unirse a la partida",
+    signInReason: "Inicia sesión para unirte a esta partida en línea.",
+    signedOutHint:
+      "Las partidas en línea necesitan una cuenta gratuita. Las partidas cercanas en tu red Wi-Fi, no.",
   },
   treachery: {
     name: "Treachery",

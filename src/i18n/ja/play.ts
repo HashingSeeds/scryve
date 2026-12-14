@@ -68,6 +68,7 @@ export default {
       "共有の選択を保存できませんでした。もう一度お試しいただくか、共有をオフにして続けてください。",
     acceptance:
       "プレイすると、<terms>利用規約</terms>と<privacy>プライバシーポリシー</privacy>に同意したものとみなされます。",
+    haveAccount: "すでにアカウントをお持ちですか？サインイン",
   },
   newGame: {
     planechase: "プレインチェイス",
@@ -142,9 +143,13 @@ export default {
     hostLobbyHint: "他のプレイヤーが参加できるロビーを作成します",
     startGameHint: "このデバイスでローカルゲームを開始します",
     cloud: "クラウド",
+    cloudHint: "どこでも複数のデバイスでプレイできます。対戦履歴も同期されます。",
+    cloudHintSignedOut: "どこでも複数のデバイスでプレイできます。無料アカウントが必要です。",
     hostOn: "ゲームの実行場所",
     nearby: "近くのデバイス",
     nearbyHint: "アカウントやクラウドなしで、同じWi-Fiのスマートフォンと対戦します",
+    nearbyHintShort: "同じWi-Fiなら、アカウントもインターネットも不要です。",
+    nearbyNeedsWifi: "近くのデバイスとのゲームをホストするには、Wi-Fiに接続してください。",
     endMatch: "マッチを終了…",
     endMatchHint: "終了済みのゲームまでの結果でマッチを記録します",
     connect: "接続",

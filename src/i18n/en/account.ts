@@ -2,6 +2,11 @@ const account = {
   // Button that goes to the Play tab.
   openPlay: "Go to Play",
   signIn: "Sign in",
+  // Header shown above the sign-in and account-creation sheet.
+  authModal: {
+    title: "Sign in or create an account",
+    subtitle: "Use an existing account or create a free one.",
+  },
   // ja: Stay means they are kept, not deleted: ローカルゲームはこのデバイスに残ります。 Never 保存されます.
   localGamesStay: "Local games stay on this device.",
   legal: {
