@@ -1,4 +1,4 @@
-import { useQuery } from "convex/react"
+import * as convexReact from "convex/react"
 
 import { useConvexOnline } from "@/features/connected/useConvexOnline"
 
@@ -13,10 +13,13 @@ import {
 const released = (capabilities: IntegrationDefinition["capabilities"], key: CapabilityKey) =>
   isReleased(capabilities.integration, capabilities[key])
 
-export function useCapabilityReleased(key: CapabilityKey) {
-  const manifest = useQuery(api.integrationManifest.list)
+const useManifestQuery =
+  typeof convexReact.useQuery === "function" ? convexReact.useQuery : () => undefined
+
+export function useCapabilityReleases() {
+  const manifest = useManifestQuery(api.integrationManifest.list)
   const online = useConvexOnline()
-  return (game: string) => {
+  return (game: string, key: CapabilityKey) => {
     const definition = systemDefinition(game)
     if (!definition) return false
     const local = released(definition.integration.capabilities, key)
@@ -25,4 +28,9 @@ export function useCapabilityReleased(key: CapabilityKey) {
     const remote = live && key in live.capabilities ? released(live.capabilities, key) : undefined
     return online ? (remote ?? local) : local && remote !== false
   }
+}
+
+export function useCapabilityReleased(key: CapabilityKey) {
+  const isCapabilityReleased = useCapabilityReleases()
+  return (game: string) => isCapabilityReleased(game, key)
 }

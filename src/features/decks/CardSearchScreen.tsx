@@ -146,7 +146,7 @@ import {
   splitSetTerm,
   type MagicCards,
 } from "./localMagicSearch"
-import { useCapabilityReleased } from "./useCapabilityReleased"
+import { useCapabilityReleases } from "./useCapabilityReleased"
 import { useCardDetails } from "./useCardDetails"
 import { useCardNameIndex } from "./useCardNameIndex"
 import { useCardSearchAnalytics } from "./useCardSearchAnalytics"
@@ -839,8 +839,9 @@ export function CardSearch({
     priceOrder,
   })
 
-  const catalogReleased = useCapabilityReleased("cardCatalog")(game)
-  const imagesReleased = useCapabilityReleased("images")(game)
+  const capabilityReleased = useCapabilityReleases()
+  const catalogReleased = capabilityReleased(game, "cardCatalog")
+  const imagesReleased = capabilityReleased(game, "images")
   const localCatalog = useLocalCatalogSearch(game, searchRequested ? text : "", 25)
 
   useEffect(() => {
