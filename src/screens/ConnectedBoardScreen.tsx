@@ -55,6 +55,13 @@ import {
   ConnectedLogDialog,
   type ConnectedLogFeed,
 } from "@/features/connected/ConnectedLogDialog"
+import {
+  archiveGuestGameLocally,
+  copyGuestSessionToRematch,
+  loadGuestSession,
+  loadGuestToken,
+  removeGuestSession,
+} from "@/features/connected/guestSession"
 import { createLobbyIdentifiers } from "@/features/connected/identifiers"
 import { InviteCard } from "@/features/connected/InviteCard"
 import { buildInviteQrPayload, buildInviteUrl } from "@/features/connected/inviteLinks"
@@ -242,15 +249,16 @@ export function ConnectedBoardScreen(props: ConnectedBoardScreenProps) {
   usePageBackgroundColor(colors.board.background)
   const { isLoaded, user } = useUser()
   const { sessionHint } = useAuthAccess()
+  const guestSession = loadGuestSession(props.publicId)
   const hintedUserId = isLoaded ? undefined : sessionHint?.userId
-  if (!isLoaded && !hintedUserId)
+  if (!isLoaded && !hintedUserId && !guestSession)
     return (
       <ConnectedBoardShell
         state={{ status: "loading", message: translate("connected:board.checkingSession") }}
         onBack={props.onBack}
       />
     )
-  const ownerId = user?.id ?? hintedUserId
+  const ownerId = guestSession ? "guest" : (user?.id ?? hintedUserId)
   if (!ownerId)
     return (
       <ConnectedBoardShell
@@ -281,7 +289,10 @@ export function ConnectedBoardScreen(props: ConnectedBoardScreenProps) {
             onBack={
               props.onBack
                 ? () => {
-                    if (gone) removeResumeEntryEverywhere(props.publicId)
+                    if (gone) {
+                      removeResumeEntryEverywhere(props.publicId)
+                      removeGuestSession(props.publicId)
+                    }
                     props.onBack?.()
                   }
                 : undefined
@@ -315,6 +326,7 @@ type ConnectedBoardReadyProps = {
   controls: ConnectedBoardControls
   ownerId: string
   cloud: boolean
+  isGuest?: boolean
   partners: boolean
   awayPlayerIds?: readonly string[]
   onRevealRole?: () => Promise<unknown>
@@ -389,6 +401,7 @@ interface ConnectedBoardRuntimeProps {
   ownerId: string
   // why: report, block, and the life log read or write Convex by game and seat id, which a nearby game doesn't have.
   cloud?: boolean
+  isGuest?: boolean
   /** why: a nearby host from before the game log can't send one, so its guests get no Log. */
   logFeed?: ConnectedLogFeed
   partners?: boolean
@@ -416,9 +429,18 @@ function ConvexConnectedBoard(props: ConnectedBoardRuntimeProps) {
   const setPartners = useMutation(api.games.setSeatPartners)
   const online = useConvexOnline()
   const { publicId, onLeave } = props
+  const guestToken = loadGuestToken(publicId)
+  const isGuest = Boolean(guestToken)
+  const guestArg = useMemo(() => (guestToken ? { guestToken } : {}), [guestToken])
+  const projection = runtime.projection
+  useLayoutEffect(() => {
+    if (!guestToken || !projection) return
+    if (projection.status === "finished") archiveGuestGameLocally(projection)
+    if (projection.rematchPublicId) copyGuestSessionToRematch(publicId, projection.rematchPublicId)
+  }, [guestToken, projection, publicId])
   const onRevealRole = useCallback(
-    () => reveal({ publicId, deviceId: localGameRepository.getDeviceId() }),
-    [publicId, reveal],
+    () => reveal({ publicId, deviceId: localGameRepository.getDeviceId(), ...guestArg }),
+    [guestArg, publicId, reveal],
   )
   const onSetPartners = useCallback(
     (seat: number, next: boolean) =>
@@ -427,27 +449,31 @@ function ConvexConnectedBoard(props: ConnectedBoardRuntimeProps) {
         seat,
         partners: next,
         deviceId: localGameRepository.getDeviceId(),
+        ...guestArg,
       }).catch(() => undefined),
-    [publicId, setPartners],
+    [guestArg, publicId, setPartners],
   )
   const leave = useCallback(async () => {
     if (!online) throw new Error(translate("connected:host.reconnectToExit"))
-    await leaveGame({ publicId, deviceId: localGameRepository.getDeviceId() })
+    await leaveGame({ publicId, deviceId: localGameRepository.getDeviceId(), ...guestArg })
     removeResumeEntryEverywhere(publicId)
+    if (guestToken) removeGuestSession(publicId)
     onLeave?.()
-  }, [leaveGame, onLeave, online, publicId])
+  }, [guestArg, guestToken, leaveGame, onLeave, online, publicId])
   const pregame = useMemo(
     (): PregameActions => ({
-      rollFirst: () => void rollFirst({ publicId }).catch(() => undefined),
+      rollFirst: () => void rollFirst({ publicId, ...guestArg }).catch(() => undefined),
       chooseFirst: (playerId) =>
-        void chooseFirst({ publicId, playerId: playerId as Id<"gamePlayers"> }).catch(
-          () => undefined,
-        ),
-      skipFirst: () => void skipFirst({ publicId }).catch(() => undefined),
+        void chooseFirst({
+          publicId,
+          playerId: playerId as Id<"gamePlayers">,
+          ...guestArg,
+        }).catch(() => undefined),
+      skipFirst: () => void skipFirst({ publicId, ...guestArg }).catch(() => undefined),
       keepHand: (seat, mulligans) =>
         void keepHand({ publicId, seat, mulligans }).catch(() => undefined),
     }),
-    [chooseFirst, keepHand, publicId, rollFirst, skipFirst],
+    [chooseFirst, guestArg, keepHand, publicId, rollFirst, skipFirst],
   )
   const currentPlayerCount = runtime.status === "ready" ? runtime.projection.playerCount : 0
   const onUpdateSetup = useCallback(
@@ -460,6 +486,7 @@ function ConvexConnectedBoard(props: ConnectedBoardRuntimeProps) {
       await updateGameSetup({
         publicId,
         setup,
+        ...guestArg,
         ...(ids
           ? {
               invite: {
@@ -470,7 +497,7 @@ function ConvexConnectedBoard(props: ConnectedBoardRuntimeProps) {
           : {}),
       })
     },
-    [currentPlayerCount, online, publicId, updateGameSetup],
+    [currentPlayerCount, guestArg, online, publicId, updateGameSetup],
   )
   const onEndMatch = useCallback<EndMatch>(
     async (seats, setup) => {
@@ -483,6 +510,7 @@ function ConvexConnectedBoard(props: ConnectedBoardRuntimeProps) {
       await endMatch({
         publicId,
         seats,
+        ...guestArg,
         ...(setup ? { setup } : {}),
         ...(ids
           ? {
@@ -494,11 +522,12 @@ function ConvexConnectedBoard(props: ConnectedBoardRuntimeProps) {
           : {}),
       })
     },
-    [currentPlayerCount, endMatch, online, publicId],
+    [currentPlayerCount, endMatch, guestArg, online, publicId],
   )
   return (
     <ConnectedBoardWithRuntime
       {...props}
+      isGuest={isGuest}
       runtime={runtime}
       pregame={pregame}
       onRevealRole={onRevealRole}
@@ -547,6 +576,7 @@ export function ConnectedBoardWithRuntime({
   accountEntry,
   ownerId,
   cloud = true,
+  isGuest = false,
   logFeed = cloud ? CloudLogFeed : undefined,
   partners = cloud,
   turns = cloud,
@@ -744,6 +774,7 @@ export function ConnectedBoardWithRuntime({
                 controls={controls}
                 ownerId={ownerId}
                 cloud={cloud}
+                isGuest={isGuest}
                 partners={partners}
                 awayPlayerIds={awayPlayerIds}
                 onRevealRole={onRevealRole}
@@ -796,6 +827,7 @@ const ConnectedBoardReady = memo(function ConnectedBoardReady({
   controls,
   ownerId,
   cloud,
+  isGuest = false,
   partners,
   awayPlayerIds = [],
   onRevealRole,
@@ -1023,7 +1055,7 @@ const ConnectedBoardReady = memo(function ConnectedBoardReady({
   })
 
   const canEnd = active && game.isHost && !view.finishing
-  const canWatch = cloud && game.isHost && game.status !== "abandoned"
+  const canWatch = cloud && !isGuest && game.isHost && game.status !== "abandoned"
   const phoneHint = usePhoneHint(publicId, !!invitation && !game.played)
   // why: mid-game the server keeps names, colors and decks as the lobby left them, so the host's panel only hands seats to phones, and editable seats in commander games add the Partners switch. An active game serves an invitation only while an imported seat is open, and claimSeat honors the seat in those, so an open seat's QR claims that seat. The host's own seat is the one it publishes with editsAnySeat, and keeps the game-wide QR.
   const seatPanelFor = (player: GamePlayer): SeatPanelContent | undefined => {
@@ -1143,7 +1175,7 @@ const ConnectedBoardReady = memo(function ConnectedBoardReady({
             }
           : undefined,
     accountEntry,
-    ownerId: cloud ? ownerId : undefined,
+    ownerId: cloud && !isGuest ? ownerId : undefined,
     onRules,
     onDecks,
     onHistory,
@@ -1547,6 +1579,7 @@ const ConnectedBoardReady = memo(function ConnectedBoardReady({
         publicId={publicId}
         game={game}
         cloud={cloud}
+        allowModeration={!isGuest}
         layout={layoutVariant}
         layoutCount={cellCount}
         teams={teams}

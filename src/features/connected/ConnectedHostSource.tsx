@@ -1,24 +1,32 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react"
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { useMutation, usePaginatedQuery } from "convex/react"
 
 import { ConvexQueryBoundary } from "@/features/async/ConvexQueryBoundary"
 import { remotePage } from "@/features/async/remoteState"
 import { useAuthAccess } from "@/features/auth/AuthContext"
 import type { ResumableGame } from "@/features/connected/connectedCopy"
+import {
+  listGuestSessions,
+  loadGuestDisplayName,
+  loadGuestToken,
+  removeGuestSession,
+  saveGuestSession,
+} from "@/features/connected/guestSession"
 import { createLobbyIdentifiers } from "@/features/connected/identifiers"
 import { connectedDeploymentScope, ConnectedGameRepository } from "@/features/connected/persistence"
 import {
   useConnectedProfile,
   type ConnectedProfileState,
 } from "@/features/connected/useConnectedProfile"
+import { useConvexOnline } from "@/features/connected/useConvexOnline"
 import { useResumeGames } from "@/features/connected/useResumeGames"
 import { MAX_PLAYERS } from "@/features/game/domain"
 import { LocalGameRepository } from "@/features/game/localPersistence"
 import { NO_PLAY_SYSTEM } from "@/features/game/playSystems"
-import { translate } from "@/i18n/translate"
+import { translate, translateForStorage } from "@/i18n/translate"
 import type { ConnectedHostFeed } from "@/screens/NewGameScreen"
 import { captureAnalytics } from "@/utils/analytics"
-import { convexErrorMessage } from "@/utils/convexError"
+import { convexErrorCode, convexErrorMessage } from "@/utils/convexError"
 
 import { PLAYABLE_VARIANTS } from "./playableVariants"
 import { api } from "../../../convex/_generated/api"
@@ -28,19 +36,22 @@ export interface CreatedLobby {
   publicId: string
   inviteToken: string
   manualCode: string
+  guestToken?: string
 }
 
 export function ConnectedHostSource({
+  guestMode = false,
   onLobbyCreated,
   children,
 }: {
+  guestMode?: boolean
   onLobbyCreated: (lobby: CreatedLobby) => void
   children: (feed: ConnectedHostFeed) => ReactNode
 }) {
   const connectedProfile = useConnectedProfile()
   return (
     <ConvexQueryBoundary
-      resetKey={connectedProfile.profile?.userId}
+      resetKey={guestMode ? "guest" : connectedProfile.profile?.userId}
       fallback={({ retry }) =>
         children({
           ready: false,
@@ -52,7 +63,11 @@ export function ConnectedHostSource({
         })
       }
     >
-      <ConnectedHostQuerySource connectedProfile={connectedProfile} onLobbyCreated={onLobbyCreated}>
+      <ConnectedHostQuerySource
+        guestMode={guestMode}
+        connectedProfile={connectedProfile}
+        onLobbyCreated={onLobbyCreated}
+      >
         {children}
       </ConnectedHostQuerySource>
     </ConvexQueryBoundary>
@@ -60,19 +75,22 @@ export function ConnectedHostSource({
 }
 
 function ConnectedHostQuerySource({
+  guestMode,
   connectedProfile,
   onLobbyCreated,
   children,
 }: {
+  guestMode: boolean
   connectedProfile: ConnectedProfileState
   onLobbyCreated: (lobby: CreatedLobby) => void
   children: (feed: ConnectedHostFeed) => ReactNode
 }) {
   const auth = useAuthAccess()
+  const isWebSocketConnected = useConvexOnline()
   const createLobby = useMutation(api.games.createLobby)
   const localRepository = useMemo(() => new LocalGameRepository(), [])
   const deviceId = useMemo(() => localRepository.getDeviceId(), [localRepository])
-  const connectedUserId = connectedProfile.profile?.userId
+  const connectedUserId = guestMode ? undefined : connectedProfile.profile?.userId
   const resumeRepository = useMemo(
     () =>
       new ConnectedGameRepository(
@@ -91,9 +109,11 @@ function ConnectedHostQuerySource({
   const leaveGame = useMutation(api.games.leaveMyGame)
   const abandonGame = useMutation(api.games.abandonGame)
   const [hostError, setHostError] = useState<string>()
+  const [guestRateLimited, setGuestRateLimited] = useState(false)
   const [exitError, setExitError] = useState<string>()
   const [busy, setBusy] = useState(false)
-  const ready = connectedProfile.status === "ready"
+  const hostingRef = useRef(false)
+  const ready = !guestMode && connectedProfile.status === "ready"
   const activeGames = usePaginatedQuery(
     api.games.activeConnectedGames,
     ready ? { variants: PLAYABLE_VARIANTS, maxSeats: MAX_PLAYERS } : "skip",
@@ -106,14 +126,21 @@ function ConnectedHostQuerySource({
     [ready, activeGames],
   )
   const hasHostedGame =
-    activeGamesState.status === "ready" && activeGamesState.items.some((game) => game.isHost)
-  const preparationStatus =
-    connectedProfile.status === "loading"
+    !guestMode &&
+    activeGamesState.status === "ready" &&
+    activeGamesState.items.some((game) => game.isHost)
+  const preparationStatus = guestMode
+    ? undefined
+    : connectedProfile.status === "loading"
       ? translate("connected:setup.connecting")
       : ready && activeGamesState.status === "loading"
         ? translate("connected:host.checkingGames")
         : undefined
-  const hostReady = ready && activeGamesState.status === "ready"
+  const hostReady = guestMode ? isWebSocketConnected : ready && activeGamesState.status === "ready"
+
+  useEffect(() => {
+    if (!guestMode) setGuestRateLimited(false)
+  }, [guestMode])
 
   useEffect(() => {
     if (!ready || !migrationRepository || migrationRepository.isMembershipMigrationComplete())
@@ -146,8 +173,9 @@ function ConnectedHostQuerySource({
   const cachedResumeGames = useResumeGames(resumeRepository)
 
   async function host(setup: Parameters<ConnectedHostFeed["host"]>[0]) {
+    if (hostingRef.current) return
     captureAnalytics("connection_attempt", { action: "create", stage: "started" })
-    if (connectedProfile.status === "offline") {
+    if (guestMode ? !isWebSocketConnected : connectedProfile.status === "offline") {
       captureAnalytics("connection_attempt", {
         action: "create",
         stage: "failed",
@@ -156,7 +184,7 @@ function ConnectedHostQuerySource({
       setHostError(translate("connected:host.reconnectToHost"))
       return
     }
-    if (connectedProfile.status !== "ready" || !hostReady) {
+    if (!guestMode && (connectedProfile.status !== "ready" || !hostReady)) {
       captureAnalytics("connection_attempt", {
         action: "create",
         stage: "failed",
@@ -169,22 +197,44 @@ function ConnectedHostQuerySource({
       )
       return
     }
+    hostingRef.current = true
     let requestSucceeded = false
     try {
       setBusy(true)
       setHostError(undefined)
+      setGuestRateLimited(false)
       const ids = await createLobbyIdentifiers()
-      const { system, ...lobbySetup } = setup
+      const { system, hostDisplayName: requestedHostName, ...lobbySetup } = setup
+      const hostDisplayName = guestMode
+        ? requestedHostName?.trim() ||
+          loadGuestDisplayName() ||
+          translateForStorage("board:playerNames.default", { number: 1 })
+        : connectedProfile.status === "ready"
+          ? connectedProfile.profile.displayName
+          : translateForStorage("board:playerNames.default", { number: 1 })
+      const previousGuestHostToken = guestMode
+        ? listGuestSessions().find((session) => session.isHost)?.guestToken
+        : undefined
       const lobby = await createLobby({
         ...ids,
         ...lobbySetup,
         system: system ?? NO_PLAY_SYSTEM,
-        hostDisplayName: connectedProfile.profile.displayName,
+        hostDisplayName,
         hostColor: PLAYER_COLOR_CHOICES[0],
         deviceId,
         editsAnySeat: true,
         maxSeats: MAX_PLAYERS,
+        ...(previousGuestHostToken ? { replaceGuestToken: previousGuestHostToken } : {}),
       })
+      if (guestMode && lobby.guestToken) {
+        saveGuestSession({
+          publicId: lobby.publicId,
+          guestToken: lobby.guestToken,
+          seat: 1,
+          isHost: true,
+          displayName: hostDisplayName,
+        })
+      }
       requestSucceeded = true
       captureAnalytics("connection_attempt", { action: "create", stage: "succeeded" })
       localRepository.rememberSetup({ mode: "connected", lobby: setup })
@@ -196,6 +246,10 @@ function ConnectedHostQuerySource({
           stage: "failed",
           reason: "request",
         })
+      if (guestMode && convexErrorCode(cause) === "guest_rate_limited") {
+        setGuestRateLimited(true)
+        return
+      }
       setHostError(
         convexErrorMessage(
           cause,
@@ -203,13 +257,14 @@ function ConnectedHostQuerySource({
         ),
       )
     } finally {
+      hostingRef.current = false
       setBusy(false)
     }
   }
 
   async function exitGame(game: ResumableGame) {
     if (busy) return false
-    if (connectedProfile.status === "offline") {
+    if (guestMode ? !isWebSocketConnected : connectedProfile.status === "offline") {
       setExitError(translate("connected:host.reconnectToExit"))
       return false
     }
@@ -220,9 +275,12 @@ function ConnectedHostQuerySource({
     try {
       setBusy(true)
       setExitError(undefined)
-      if (game.isHost) await abandonGame({ publicId: game.publicId })
-      else await leaveGame({ publicId: game.publicId, deviceId })
+      const guestToken = guestMode ? loadGuestToken(game.publicId) : undefined
+      const guestArg = guestToken ? { guestToken } : {}
+      if (game.isHost) await abandonGame({ publicId: game.publicId, ...guestArg })
+      else await leaveGame({ publicId: game.publicId, deviceId, ...guestArg })
       resumeRepository.removeResumeEntry(game.publicId)
+      if (guestMode) removeGuestSession(game.publicId)
       return true
     } catch (cause) {
       setExitError(
@@ -239,29 +297,39 @@ function ConnectedHostQuerySource({
 
   return children({
     ready: hostReady,
+    guest: guestMode,
+    guestRateLimited,
+    clearGuestLimit: () => setGuestRateLimited(false),
     busy,
     status: preparationStatus,
-    blockedReason:
-      connectedProfile.status === "offline"
+    blockedReason: guestMode
+      ? !isWebSocketConnected
+        ? translate("connected:host.offline")
+        : undefined
+      : connectedProfile.status === "offline"
         ? translate("connected:host.offline")
         : hasHostedGame
           ? translate("connected:host.alreadyHosting")
           : undefined,
-    error:
-      hostError ?? (connectedProfile.status === "error" ? connectedProfile.message : undefined),
+    error: guestMode
+      ? hostError
+      : (hostError ?? (connectedProfile.status === "error" ? connectedProfile.message : undefined)),
     exitError,
-    retry:
-      connectedProfile.status === "error" && connectedProfile.reason !== "sync"
+    retry: guestMode
+      ? undefined
+      : connectedProfile.status === "error" && connectedProfile.reason !== "sync"
         ? auth.openAuth
         : connectedProfile.retry,
-    ...(activeGamesState.status === "ready"
-      ? {
-          activeGames: activeGamesState.items as readonly ResumableGame[],
-          activeGamesNextPage: activeGamesState.nextPage,
-        }
-      : cachedResumeGames.length
-        ? { activeGames: cachedResumeGames }
-        : {}),
+    ...(guestMode
+      ? {}
+      : activeGamesState.status === "ready"
+        ? {
+            activeGames: activeGamesState.items as readonly ResumableGame[],
+            activeGamesNextPage: activeGamesState.nextPage,
+          }
+        : cachedResumeGames.length
+          ? { activeGames: cachedResumeGames }
+          : {}),
     host: (setup) => void host(setup),
     exitGame,
   })

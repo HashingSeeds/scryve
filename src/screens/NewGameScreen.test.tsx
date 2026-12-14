@@ -2192,7 +2192,7 @@ it("explains Cloud vs Nearby under Run game on using Wi-Fi state", () => {
   mockNetwork.mockReturnValue({ isConnected: true, type: NetworkStateType.WIFI })
   const view = setup({ mode: "connected", onNearby: jest.fn() })
   expect(view.getByTestId("host-on-hint")).toHaveTextContent(
-    "Play across devices anywhere. Free account required.",
+    "Play across devices anywhere without an account. Sign in to sync history and use decks.",
   )
   fireEvent.press(view.getByTestId("host-on-nearby"))
   expect(view.getByTestId("host-on-hint")).toHaveTextContent(
@@ -2253,4 +2253,91 @@ it("continues hosting automatically once sign-in finishes", () => {
 
   view.rerender(themed(<NewGameScreen {...props} connected={{ ...readyHost, host }} />))
   expect(host).toHaveBeenCalledTimes(1)
+})
+
+it("hosts a guest Cloud lobby directly and shows the guest limit card only when rate-limited", () => {
+  const host = jest.fn()
+  const request = jest.fn()
+  const clearGuestLimit = jest.fn()
+  const onNearby = jest.fn()
+  const props = {
+    defaults: NO_SYSTEM_SETTINGS,
+    mode: "connected" as const,
+    onModeChange: jest.fn(),
+    onBack: jest.fn(),
+    onStartLocal: jest.fn(),
+    onNearby,
+  }
+  const view = render(
+    themed(
+      <NewGameScreen
+        {...props}
+        connected={{
+          ...readyHost,
+          guest: true,
+          host,
+          clearGuestLimit,
+          signInToHost: request,
+        }}
+      />,
+    ),
+  )
+
+  expect(view.queryByTestId("host-guest-rate-limit-card")).toBeNull()
+  fireEvent.changeText(view.getByTestId("guest-host-name-input"), "Taylor")
+  fireEvent.press(view.getByTestId("host-connected-button"))
+  expect(request).not.toHaveBeenCalled()
+  expect(host).toHaveBeenCalledWith(expect.objectContaining({ hostDisplayName: "Taylor" }))
+
+  view.rerender(
+    themed(
+      <NewGameScreen
+        {...props}
+        connected={{
+          ...readyHost,
+          guest: true,
+          guestRateLimited: true,
+          host,
+          clearGuestLimit,
+          signInToHost: request,
+        }}
+      />,
+    ),
+  )
+
+  expect(view.getByTestId("host-guest-rate-limit-card")).toBeTruthy()
+  fireEvent.press(view.getByTestId("host-guest-limit-sign-in"))
+  expect(request).toHaveBeenCalledWith("Sign in to host an online game. Your setup stays ready.")
+
+  view.rerender(themed(<NewGameScreen {...props} connected={{ ...readyHost, host }} />))
+  expect(host).toHaveBeenCalledTimes(2)
+})
+
+it("switches to Nearby from the guest host limit card on Wi-Fi", () => {
+  const mockNetwork = jest.mocked(useNetworkState)
+  mockNetwork.mockReturnValue({ isConnected: true, type: NetworkStateType.WIFI })
+  const clearGuestLimit = jest.fn()
+  const view = render(
+    themed(
+      <NewGameScreen
+        defaults={NO_SYSTEM_SETTINGS}
+        mode="connected"
+        onModeChange={jest.fn()}
+        onBack={jest.fn()}
+        onStartLocal={jest.fn()}
+        onNearby={jest.fn()}
+        connected={{
+          ...readyHost,
+          guest: true,
+          guestRateLimited: true,
+          clearGuestLimit,
+          access: { kind: "signIn", label: "Sign in to host", request: jest.fn() },
+        }}
+      />,
+    ),
+  )
+
+  fireEvent.press(view.getByTestId("host-guest-limit-nearby"))
+  expect(clearGuestLimit).toHaveBeenCalledTimes(1)
+  expect(view.getByTestId("host-on-nearby").props.accessibilityState.selected).toBe(true)
 })

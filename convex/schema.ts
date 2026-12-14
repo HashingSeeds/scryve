@@ -127,6 +127,8 @@ export default defineSchema({
   games: defineTable({
     publicId: v.string(),
     hostUserId: v.optional(v.id("users")),
+    hostGuestPlayerId: v.optional(v.id("gamePlayers")),
+    hostGuestDeviceId: v.optional(v.string()),
     mode: v.union(v.literal("connected"), v.literal("local")),
     status: v.union(
       v.literal("lobby"),
@@ -176,12 +178,15 @@ export default defineSchema({
   })
     .index("by_public_id", ["publicId"])
     .index("by_host_status", ["hostUserId", "status"])
+    .index("by_host_guest_device_status", ["hostGuestDeviceId", "status"])
     .index("by_status_updated", ["status", "updatedAt"]),
 
   gamePlayers: defineTable({
     gameId: v.id("games"),
     seat: v.number(),
     userId: v.optional(v.id("users")),
+    guestTokenHash: v.optional(v.string()),
+    guestDeviceId: v.optional(v.string()),
     deviceId: v.optional(v.string()),
     displayName: v.string(),
     avatarUrl: v.optional(v.string()),
@@ -207,7 +212,8 @@ export default defineSchema({
     maxSeats: v.optional(v.number()),
     lastWrite: v.optional(
       v.object({
-        actorUserId: v.id("users"),
+        actorUserId: v.optional(v.id("users")),
+        actorPlayerId: v.optional(v.id("gamePlayers")),
         deviceId: v.string(),
         tappedAt: v.optional(v.number()),
       }),
@@ -229,6 +235,7 @@ export default defineSchema({
     .index("by_game", ["gameId"])
     .index("by_game_seat", ["gameId", "seat"])
     .index("by_game_user", ["gameId", "userId"])
+    .index("by_game_guest_token_hash", ["gameId", "guestTokenHash"])
     .index("by_seat_pass_hash", ["seatPassHash"])
     .index("by_user", ["userId"])
     .index("by_user_resumable", ["userId", "resumable"]),
@@ -291,6 +298,7 @@ export default defineSchema({
     commander: v.optional(v.literal(1)),
     claimOperationId: v.optional(v.string()),
     actorUserId: v.optional(v.id("users")),
+    actorPlayerId: v.optional(v.id("gamePlayers")),
     deviceId: v.optional(v.string()),
     clientCreatedAt: v.number(),
     serverCreatedAt: v.number(),
@@ -330,11 +338,13 @@ export default defineSchema({
     delta: v.number(),
     status: v.union(v.literal("pending"), v.literal("confirmed"), v.literal("declined")),
     actorUserId: v.optional(v.id("users")),
+    actorPlayerId: v.optional(v.id("gamePlayers")),
     deviceId: v.optional(v.string()),
     clientCreatedAt: v.number(),
     createdAt: v.number(),
     resolvedAt: v.optional(v.number()),
     resolvedByUserId: v.optional(v.id("users")),
+    resolvedByPlayerId: v.optional(v.id("gamePlayers")),
   })
     .index("by_game_operation", ["gameId", "operationId"])
     .index("by_game_and_status", ["gameId", "status"])

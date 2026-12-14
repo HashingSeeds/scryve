@@ -1,9 +1,9 @@
 import { paginationOptsValidator } from "convex/server"
 import { v } from "convex/values"
 
-import type { Doc } from "../../_generated/dataModel"
+import type { Doc, Id } from "../../_generated/dataModel"
 import type { QueryCtx } from "../../_generated/server"
-import { requireMembership, requireUser } from "../auth"
+import { requireGameActor, requireUser, resolveOptionalUser, type GameActor } from "../auth"
 import { DEFAULT_DECK_GAME } from "../deckGames"
 import { deckStartingValue } from "../deckStartingValue"
 import { hasFeature, PREMIUM_FEATURES } from "../entitlements"
@@ -154,30 +154,41 @@ export const migrateMyGameMemberships = mutationHandler({
 })
 
 // why: a published local game with no seat of the owner's has no membership row, only a host.
-async function requireSummaryAccess(ctx: QueryCtx, game: Doc<"games">) {
-  const user = await requireUser(ctx)
-  if (game.mode === "local" && game.hostUserId === user._id) return
-  await requireMembership(ctx, game._id)
+async function requireSummaryAccess(
+  ctx: QueryCtx,
+  game: Doc<"games">,
+  guestToken?: string,
+): Promise<{ kind: "user"; user: Doc<"users"> } | GameActor> {
+  const user = await resolveOptionalUser(ctx)
+  if (user && game.mode === "local" && game.hostUserId === user._id) return { kind: "user", user }
+  return await requireGameActor(ctx, game._id, guestToken)
 }
 
 export const connectedSummary = queryHandler({
-  args: { publicId: v.string() },
+  args: { publicId: v.string(), guestToken: v.optional(v.string()) },
   handler: async (ctx, args) => {
     const game = await gameByPublicId(ctx, args.publicId)
-    await requireSummaryAccess(ctx, game)
+    const viewer = await requireSummaryAccess(ctx, game, args.guestToken)
     if (game.status !== "finished" && game.status !== "abandoned") return null
     const summary = await ctx.db
       .query("gameSummaries")
       .withIndex("by_game", (q) => q.eq("gameId", game._id))
       .unique()
     if (!summary) return null
-    const viewer = await requireUser(ctx)
-    const blocked = await blockedUserIdsFor(ctx, viewer._id)
+    const blocked =
+      viewer.kind === "user"
+        ? await blockedUserIdsFor(ctx, viewer.user._id)
+        : new Set<Id<"users">>()
     const system = summary.system ?? summary.game ?? DEFAULT_DECK_GAME
     const format = summary.format ?? summary.ruleset
-    const players = maskSummaryPlayersForViewer(summary.players, viewer._id, blocked, {
-      localGame: game.mode === "local",
-    })
+    const players = maskSummaryPlayersForViewer(
+      summary.players,
+      viewer.kind === "user" ? viewer.user._id : undefined,
+      blocked,
+      {
+        localGame: game.mode === "local",
+      },
+    )
     return {
       ...summary,
       ...(game.startedAt !== undefined && game.startedAt < summary.finishedAt
@@ -195,19 +206,26 @@ export const connectedSummary = queryHandler({
           return { ...player, ...(startingLife ? { startingLife } : {}) }
         }),
       ),
-      viewerPlayerIds: summary.players
-        .filter((player) => player.userId === viewer._id)
-        .map((player) => player.playerId),
+      viewerPlayerIds:
+        viewer.kind === "user"
+          ? summary.players
+              .filter((player) => player.userId === viewer.user._id)
+              .map((player) => player.playerId)
+          : [viewer.player._id],
     }
   },
 })
 
 export const connectedEvents = queryHandler({
-  args: { publicId: v.string(), paginationOpts: paginationOptsValidator },
+  args: {
+    publicId: v.string(),
+    paginationOpts: paginationOptsValidator,
+    guestToken: v.optional(v.string()),
+  },
   handler: async (ctx, args) => {
     const game = await gameByPublicId(ctx, args.publicId)
-    await requireSummaryAccess(ctx, game)
-    const viewer = await requireUser(ctx)
+    const viewer = await requireSummaryAccess(ctx, game, args.guestToken)
+    const viewerId = viewer.kind === "user" ? viewer.user._id : viewer.player._id
     const result = await ctx.db
       .query("gameEvents")
       .withIndex("by_game_server_time", (q) => q.eq("gameId", game._id))
@@ -216,7 +234,7 @@ export const connectedEvents = queryHandler({
     return {
       ...result,
       page: result.page.map((event) => ({
-        ...connectedLogEvent(event, viewer._id),
+        ...connectedLogEvent(event, viewerId),
         operationId: event.operationId,
         playerId: event.playerId,
         kind: event.kind,

@@ -2,6 +2,7 @@ import { createContext, useContext, type ReactNode } from "react"
 import { usePaginatedQuery } from "convex/react"
 
 import { ConvexQueryBoundary } from "@/features/async/ConvexQueryBoundary"
+import { loadGuestToken } from "@/features/connected/guestSession"
 import type { PendingLifeAction } from "@/features/connected/model"
 
 import type {
@@ -244,10 +245,11 @@ function ConnectedLifeLog({
   life,
   children,
 }: LifeLogProps & { source: Extract<LifeLogSource, { kind: "connected" }> }) {
+  const guestToken = loadGuestToken(source.publicId)
   // why: one page holds more steps than fit on a line; unsent changes show from the pending queue offline.
   const { results } = usePaginatedQuery(
     api.games.connectedEvents,
-    { publicId: source.publicId },
+    { publicId: source.publicId, ...(guestToken ? { guestToken } : {}) },
     { initialNumItems: CONNECTED_EVENT_PAGE_MAX_ITEMS },
   )
   const confirmed = new Set(results.map(({ operationId }) => operationId))

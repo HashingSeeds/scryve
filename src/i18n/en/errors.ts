@@ -13,11 +13,13 @@ const errors = {
   // Top Decks are decks that placed well in recent tournaments. A feature, not a service name.
   deckProviderUnavailable: "Top Decks are temporarily unavailable",
   deckRequired: "This lobby requires every player to choose a deck",
+  deckRequiredSignIn: "Sign in to join a game that requires decks",
   // ja: Game system means the game: ゲーム未設定のロビーでは、デッキを必須にできません.
   // fr: "System" is the game (Magic, Pokémon…): say jeu, never système (Aucun jeu; salon sans jeu choisi).
   deckRequirementNotSupported: "Decks cannot be required for a system-less lobby",
   deckSelectionNotAllowed: "Decks can only be selected in a lobby",
   detailsBatchTooLarge: "Too many cards requested at once",
+  displayNameNotAllowed: "Choose a different display name",
   emptyDeckList: "No cards were found in this deck list",
   forbidden: "Game unavailable",
   // A lobby is the waiting room where players join before a connected game starts.
@@ -25,7 +27,10 @@ const errors = {
   // hi: “Game membership” means being one of this game's players, not a paid plan; never सदस्यता: “आप इस गेम में शामिल नहीं हैं”.
   gameMembershipRequired: "Game membership required",
   gameNotActive: "Game is not active",
+  gameNotFinished: "Only finished games can be saved to an account",
   gameNotFound: "Game not found",
+  guestDeckRequired: "Sign in to require decks in a hosted game",
+  guestRateLimited: "Guest play limit reached. Sign in to host or join more online games.",
   invalidCardImage: "Card image must be a public HTTPS URL",
   invalidCardName: "Card name is invalid",
   invalidCardQuantity: "Card quantity must be {{min}}–{{max}}",
@@ -34,6 +39,7 @@ const errors = {
   invalidDeckList: "This YDKE link is invalid",
   invalidDeckSection: "Deck section is invalid",
   invalidDeviceId: "Invalid device identifier",
+  invalidGuestToken: "Guest session is no longer valid",
   // An invite link or code to join a connected game.
   invalidInvite: "Invite is invalid, expired, or revoked",
   invalidLifeDelta: "Life delta must be a non-zero whole number from {{min}} to {{max}}",
@@ -41,6 +47,7 @@ const errors = {
   invalidLocalUpdatedAt: "Guest timestamp is invalid",
   invalidSyncId: "Deck ID must be a UUID or deck ID",
   invalidTableAction: "This table change no longer applies",
+  matchSeatHeld: "This match seat belongs to another account",
   invalidVersionUpdate: "Provide a name or note change",
   lastVersion: "A deck needs at least one version",
   limitlessInvalidResponse: "The deck response is too large or empty.",

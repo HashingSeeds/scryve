@@ -15,21 +15,22 @@ import { TextField } from "@/components/TextField"
 import type { CloudAccess } from "@/features/auth/CloudScreen"
 import { usePendingAuthAction } from "@/features/auth/usePendingAuthAction"
 import { onlineOnlyNotice } from "@/features/connected/connectedCopy"
+import {
+  loadGuestDisplayName,
+  loadGuestSession,
+  loadGuestToken,
+  saveGuestDisplayName,
+  saveGuestSession,
+} from "@/features/connected/guestSession"
 import { INVITE_CODE_LENGTH, normalizeManualCode } from "@/features/connected/inviteLinks"
 import { connectedProfileName } from "@/features/connected/useConnectedProfile"
 import { useConvexOnline } from "@/features/connected/useConvexOnline"
 import { MAX_PLAYERS } from "@/features/game/domain"
 import { useFinishCurrentGame } from "@/features/game/FinishCurrentGame"
 import { LocalGameRepository } from "@/features/game/localPersistence"
-import {
-  formatName,
-  PLAY_SYSTEM_IDS,
-  playSystemFormats,
-  storedPlaySystem,
-} from "@/features/game/playSystems"
-import { lanPlayAvailable } from "@/features/lan/lanAvailability"
-import { joinParts } from "@/i18n/format"
-import { translate } from "@/i18n/translate"
+import { PLAY_SYSTEM_IDS } from "@/features/game/playSystems"
+import { LAN_NAME_MAX_LENGTH, lanPlayAvailable } from "@/features/lan/lanAvailability"
+import { translate, translateForStorage } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
 import { $styles } from "@/theme/styles"
 import type { ThemedStyle } from "@/theme/types"
@@ -47,35 +48,6 @@ const PLAYABLE_SYSTEMS = [...PLAY_SYSTEM_IDS]
 
 const MANUAL_CODE_EXAMPLE = "ABC123"
 
-type InvitePreview = {
-  key: string
-  system?: string
-  format: string
-  playerCount: number
-}
-
-function previewGameLabel(preview: Pick<InvitePreview, "system" | "format">) {
-  const system = storedPlaySystem(preview.system)
-  if (!system) return undefined
-  if (!playSystemFormats(system).some((candidate) => candidate.id === preview.format))
-    return undefined
-  return formatName(system, preview.format)
-}
-
-function previewSummary(preview: InvitePreview) {
-  return joinParts([
-    previewGameLabel(preview),
-    translate("connected:seatCount", { count: preview.playerCount }),
-  ])
-}
-
-function signInReasonForPreview(preview: InvitePreview) {
-  const gameLabel = previewGameLabel(preview)
-  return gameLabel
-    ? translate("connected:join.signInReasonGame", { game: gameLabel })
-    : translate("connected:join.signInReason")
-}
-
 function joinErrorText(cause: unknown) {
   return convexErrorMessage(
     cause,
@@ -88,6 +60,7 @@ export function JoinConnectedScreen({
   access,
   onJoined,
   onScan,
+  onUseNearby,
   initialCode = "",
   initialSeat,
   onBack,
@@ -102,6 +75,7 @@ export function JoinConnectedScreen({
   access?: CloudAccess
   onJoined: (publicId: string) => void
   onScan?: () => void
+  onUseNearby?: () => void
   initialCode?: string
   /** why: a seat panel's QR names its seat, so Join claims it without the picker. */
   initialSeat?: number
@@ -117,37 +91,31 @@ export function JoinConnectedScreen({
   const syncUser = useMutation(api.users.syncCurrent)
   const claimSeat = useMutation(api.games.claimSeat)
   const claimableSeats = useMutation(api.games.claimableSeats)
-  const lookupInvite = useMutation(api.games.lookupInvite)
   const deviceId = useState(() => new LocalGameRepository().getDeviceId())[0]
   const { finishCurrentThen, sheet } = useFinishCurrentGame({ ownerId: access?.ownerId })
   const [code, setCode] = useState(initialCode)
+  const [guestName, setGuestName] = useState(loadGuestDisplayName)
   const [scanning, setScanning] = useState(false)
   const [scannedToken, setScannedToken] = useState<string>()
   const [invitedSeat, setInvitedSeat] = useState(initialSeat)
   const token = scannedToken ?? inviteToken
   const pendingSeatRef = useRef<number | undefined>(undefined)
-  const lookupSeqRef = useRef(0)
-  const checkingRef = useRef(false)
-  const mountedRef = useRef(true)
-  useEffect(() => {
-    mountedRef.current = true
-    return () => {
-      mountedRef.current = false
-    }
-  }, [])
+  const inFlightRef = useRef(false)
+  const attemptRef = useRef(0)
   const [error, setError] = useState<string>()
+  const [guestRateLimited, setGuestRateLimited] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [checking, setChecking] = useState(false)
   const [openSeats, setOpenSeats] = useState<number[]>()
-  const [preview, setPreview] = useState<InvitePreview>()
+  const isGuest = access?.signedIn === false
   const profileName = connectedProfileName(user?.username)
   const normalizedCode = token ? undefined : (normalizeManualCode(code) ?? undefined)
   const currentInviteKey = token ?? normalizedCode
   const validInput = Boolean(currentInviteKey)
-  const activePreview =
-    preview && currentInviteKey && preview.key === currentInviteKey ? preview : undefined
   const picking = (openSeats?.length ?? 0) > 1
   const title = translate(token ? "connected:join.invitedTitle" : "connected:join.codeTitle")
+  useEffect(() => {
+    if (!isGuest) setGuestRateLimited(false)
+  }, [isGuest])
   const pendingJoin = usePendingAuthAction({
     ready: Boolean(access?.ready) && validInput,
     stepActive: access?.kind === "username" ? Boolean(access.active) : false,
@@ -162,42 +130,38 @@ export function JoinConnectedScreen({
         setError(onlineOnlyNotice("join"))
         return
       }
-      void joinNow(pendingSeatRef.current)
+      inFlightRef.current = true
+      void joinNow(pendingSeatRef.current, false, ++attemptRef.current)
     },
   })
-  function cancelPreAuthLookup() {
-    lookupSeqRef.current += 1
-    checkingRef.current = false
-    setChecking(false)
-  }
   function changeCode(value: string) {
-    cancelPreAuthLookup()
+    attemptRef.current += 1
+    inFlightRef.current = false
+    setBusy(false)
     pendingJoin.cancel()
     setCode(value)
     setError(undefined)
-    setPreview(undefined)
+    setGuestRateLimited(false)
     setOpenSeats(undefined)
     setInvitedSeat(undefined)
     onCodeChange?.(value)
   }
   function chooseToken(value?: string) {
-    cancelPreAuthLookup()
+    attemptRef.current += 1
+    inFlightRef.current = false
+    setBusy(false)
     pendingJoin.cancel()
     setScannedToken(value)
     setError(undefined)
-    setPreview(undefined)
+    setGuestRateLimited(false)
     setOpenSeats(undefined)
     setInvitedSeat(undefined)
   }
 
   function join(seat?: number) {
-    if (checkingRef.current) return
+    if (busy || inFlightRef.current) return
     captureAnalytics("connection_attempt", { action: "join", stage: "started" })
-    if (access && !access.ready) {
-      if (access.signedIn === false) {
-        void checkCodeBeforeSignIn(seat)
-        return
-      }
+    if (access && !access.ready && access.signedIn !== false) {
       captureAnalytics("connection_attempt", { action: "join", stage: "failed", reason: "access" })
       pendingSeatRef.current = seat
       pendingJoin.start(() => access.request(translate("connected:join.signInReason")), {
@@ -210,118 +174,46 @@ export function JoinConnectedScreen({
       setError(onlineOnlyNotice("join"))
       return
     }
-    void joinNow(seat)
-  }
-
-  async function checkCodeBeforeSignIn(seat?: number) {
-    if (!access || checkingRef.current) return
-    const startedAt = Date.now()
-    if (!isWebSocketConnected) {
-      captureAnalytics("connection_attempt", { action: "join", stage: "failed", reason: "offline" })
-      setError(onlineOnlyNotice("join"))
-      return
-    }
-    if (!currentInviteKey) {
-      captureAnalytics("connection_attempt", { action: "join", stage: "failed", reason: "input" })
-      setError(
-        token
-          ? translate("connected:join.invalidCode")
-          : translate("connected:join.invalidManualCode", { length: INVITE_CODE_LENGTH }),
-      )
-      return
-    }
-    if (activePreview) {
-      captureAnalytics("connection_attempt", { action: "join", stage: "failed", reason: "access" })
-      pendingSeatRef.current = seat
-      pendingJoin.start(() => access.request(signInReasonForPreview(activePreview)))
-      return
-    }
-    const seq = ++lookupSeqRef.current
-    checkingRef.current = true
-    try {
-      setChecking(true)
-      setError(undefined)
-      const result = await lookupInvite({
-        token,
-        manualCode: normalizedCode,
-        deviceId,
-        systems: PLAYABLE_SYSTEMS,
-        variants: [...CLIENT_VARIANTS],
-        maxSeats: MAX_PLAYERS,
-      })
-      if (!mountedRef.current || lookupSeqRef.current !== seq) return
-      if (!result.found) {
-        captureAnalytics("connection_attempt", {
-          action: "join",
-          stage: "failed",
-          reason: "request",
-        })
-        if ("updateRequired" in result && result.updateRequired) {
-          setError(translate("errors:updateRequired"))
-          return
-        }
-        setError(
-          translate(
-            normalizedCode && lanPlayAvailable()
-              ? "connected:join.noGameOnWifi"
-              : "connected:join.invalidInvite",
-          ),
-        )
-        return
-      }
-      const matched: InvitePreview = {
-        key: currentInviteKey,
-        ...(result.system ? { system: result.system } : {}),
-        format: result.format,
-        playerCount: result.playerCount,
-      }
-      setPreview(matched)
-      captureAnalytics("connection_attempt", { action: "join", stage: "failed", reason: "access" })
-      pendingSeatRef.current = seat
-      pendingJoin.start(() => access.request(signInReasonForPreview(matched)))
-    } catch (cause) {
-      if (!mountedRef.current || lookupSeqRef.current !== seq) return
-      if (convexErrorCode(cause) === "rate_limited") {
-        captureAnalytics("connection_attempt", {
-          action: "join",
-          stage: "failed",
-          reason: "access",
-        })
-        pendingSeatRef.current = seat
-        pendingJoin.start(() => access.request(translate("connected:join.signInReason")))
-        return
-      }
-      joinFailed(cause, "request", startedAt)
-    } finally {
-      if (mountedRef.current && lookupSeqRef.current === seq) {
-        checkingRef.current = false
-        setChecking(false)
-      }
-    }
+    inFlightRef.current = true
+    void joinNow(seat, isGuest, ++attemptRef.current)
   }
 
   // why: the invite and seat are settled before the Finish current game question, so a player never ends their local game for a lobby they can't join.
-  async function joinNow(seat?: number) {
+  async function joinNow(seat: number | undefined, asGuest: boolean, attempt: number) {
     const startedAt = Date.now()
-    const found = await lookUpSeat(seat, startedAt)
-    if (found) finishCurrentThen(() => void claim(found.manualCode, seat, startedAt))
+    const found = await lookUpSeat(seat, startedAt, asGuest, attempt)
+    if (attempt === attemptRef.current) inFlightRef.current = false
+    if (found && attempt === attemptRef.current)
+      finishCurrentThen(() => {
+        if (attempt === attemptRef.current)
+          void claim(found.manualCode, found.publicId, seat, startedAt, asGuest, attempt)
+      })
   }
 
-  async function lookUpSeat(seat: number | undefined, startedAt: number) {
-    let failureReason: "profile" | "request" = "profile"
+  async function lookUpSeat(
+    seat: number | undefined,
+    startedAt: number,
+    asGuest: boolean,
+    attempt: number,
+  ) {
+    let failureReason: "profile" | "request" = asGuest ? "request" : "profile"
     try {
       setBusy(true)
       setError(undefined)
+      setGuestRateLimited(false)
       if (!validInput) {
         captureAnalytics("connection_attempt", { action: "join", stage: "failed", reason: "input" })
-        setError(translate("connected:join.invalidCode"))
+        if (attempt === attemptRef.current) setError(translate("connected:join.invalidCode"))
         return undefined
       }
-      await syncUser({
-        displayName: profileName,
-        avatarUrl: user?.imageUrl,
-        username: user?.username ?? "",
-      })
+      if (!asGuest) {
+        await syncUser({
+          displayName: profileName,
+          avatarUrl: user?.imageUrl,
+          username: user?.username ?? "",
+        })
+      }
+      if (attempt !== attemptRef.current) return undefined
       const manualCode = token ? undefined : (normalizeManualCode(code) ?? undefined)
       if (!token && !manualCode) {
         captureAnalytics("connection_attempt", { action: "join", stage: "failed", reason: "input" })
@@ -337,6 +229,7 @@ export function JoinConnectedScreen({
         maxSeats: MAX_PLAYERS,
         deviceId,
       })
+      if (attempt !== attemptRef.current) return undefined
       // why: nearby and online codes share one shape, so a code no online game has may be a nearby game on another Wi-Fi.
       if ("invalid" in lookup)
         throw new Error(
@@ -357,29 +250,74 @@ export function JoinConnectedScreen({
         setError(translate("connected:join.seatTaken"))
         return undefined
       }
-      return { manualCode }
+      return {
+        manualCode,
+        publicId: "publicId" in lookup ? lookup.publicId : undefined,
+      }
     } catch (cause) {
+      if (attempt !== attemptRef.current) return undefined
+      if (asGuest && convexErrorCode(cause) === "guest_rate_limited") {
+        pendingSeatRef.current = seat
+        setGuestRateLimited(true)
+        captureAnalytics("connection_attempt", {
+          action: "join",
+          stage: "failed",
+          reason: "request",
+        })
+        return undefined
+      }
+      if (
+        asGuest &&
+        access?.signedIn === false &&
+        convexErrorCode(cause) === "deck_required_sign_in"
+      ) {
+        pendingSeatRef.current = seat
+        pendingJoin.start(() => access.request(translate("connected:join.signInReason")))
+        captureAnalytics("connection_attempt", {
+          action: "join",
+          stage: "failed",
+          reason: "access",
+        })
+        return undefined
+      }
       joinFailed(cause, failureReason, startedAt)
       return undefined
     } finally {
-      setBusy(false)
+      if (attempt === attemptRef.current) {
+        inFlightRef.current = false
+        setBusy(false)
+      }
     }
   }
 
   async function claim(
     manualCode: string | undefined,
+    publicId: string | undefined,
     seat: number | undefined,
     startedAt: number,
+    asGuest: boolean,
+    attempt: number,
   ) {
     let requestSucceeded = false
+    inFlightRef.current = true
     try {
       setBusy(true)
       setError(undefined)
+      setGuestRateLimited(false)
+      const resolvedGuestName =
+        (showGuestNameField ? guestName.trim() : loadGuestDisplayName()) ||
+        translateForStorage("board:playerNames.default", { number: 2 })
+      const displayName = asGuest ? resolvedGuestName : profileName
+      const existingGuestSession = asGuest && publicId ? loadGuestSession(publicId) : undefined
+      const existingGuestToken =
+        existingGuestSession?.guestToken ??
+        (asGuest && publicId ? loadGuestToken(publicId) : undefined)
       const result = await claimSeat({
         token,
         manualCode,
         ...(seat === undefined ? {} : { seat }),
-        displayName: profileName,
+        ...(existingGuestToken ? { guestToken: existingGuestToken } : {}),
+        displayName,
         color: PLAYER_COLOR_CHOICES[0],
         deviceId,
         systems: PLAYABLE_SYSTEMS,
@@ -388,15 +326,53 @@ export function JoinConnectedScreen({
         maxSeats: MAX_PLAYERS,
       })
       if (!result) throw new Error(translate("connected:join.invalidInvite"))
+      if (asGuest && "guestToken" in result && typeof result.guestToken === "string") {
+        const currentSession = loadGuestSession(result.publicId)
+        saveGuestSession({
+          publicId: result.publicId,
+          guestToken: result.guestToken,
+          seat: result.seat,
+          isHost: currentSession?.isHost ?? false,
+          displayName,
+        })
+      }
       requestSucceeded = true
       emitTelemetry("join.completed", { durationMs: Date.now() - startedAt, outcome: "success" })
       captureAnalytics("connection_attempt", { action: "join", stage: "succeeded" })
       onJoined(result.publicId)
     } catch (cause) {
+      if (attempt !== attemptRef.current) return
+      if (asGuest && convexErrorCode(cause) === "guest_rate_limited") {
+        pendingSeatRef.current = seat
+        setGuestRateLimited(true)
+        captureAnalytics("connection_attempt", {
+          action: "join",
+          stage: "failed",
+          reason: "request",
+        })
+        return
+      }
+      if (
+        asGuest &&
+        access?.signedIn === false &&
+        convexErrorCode(cause) === "deck_required_sign_in"
+      ) {
+        pendingSeatRef.current = seat
+        pendingJoin.start(() => access.request(translate("connected:join.signInReason")))
+        captureAnalytics("connection_attempt", {
+          action: "join",
+          stage: "failed",
+          reason: "access",
+        })
+        return
+      }
       if (requestSucceeded) setError(joinErrorText(cause))
       else joinFailed(cause, "request", startedAt)
     } finally {
-      setBusy(false)
+      if (attempt === attemptRef.current) {
+        inFlightRef.current = false
+        setBusy(false)
+      }
     }
   }
 
@@ -407,6 +383,7 @@ export function JoinConnectedScreen({
   }
 
   const joinOfflineNotice = onlineOnlyNotice("join")
+  const showGuestNameField = isGuest && (!nearby || !lanPlayAvailable())
 
   if (scanning)
     return (
@@ -459,6 +436,22 @@ export function JoinConnectedScreen({
             txOptions={{ length: INVITE_CODE_LENGTH }}
           />
         </View>
+        {showGuestNameField ? (
+          <View style={themed($section)}>
+            <TextField
+              testID="guest-join-name-input"
+              labelTx="connected:guest.nameLabel"
+              placeholderTx="connected:guest.namePlaceholder"
+              value={guestName}
+              maxLength={LAN_NAME_MAX_LENGTH}
+              autoCorrect={false}
+              onChangeText={(next) => {
+                setGuestName(next)
+                saveGuestDisplayName(next)
+              }}
+            />
+          </View>
+        ) : null}
         {!token ? (
           <View style={themed($section)}>
             <TextField
@@ -486,7 +479,9 @@ export function JoinConnectedScreen({
                 tx="connected:join.scan"
                 style={themed($secondaryAction)}
                 onPress={() => {
-                  cancelPreAuthLookup()
+                  attemptRef.current += 1
+                  inFlightRef.current = false
+                  setBusy(false)
                   pendingJoin.cancel()
                   if (onScan) onScan()
                   else setScanning(true)
@@ -524,10 +519,29 @@ export function JoinConnectedScreen({
             ))}
           </View>
         ) : null}
-        {activePreview && access?.signedIn === false ? (
-          <View testID="join-game-preview" style={themed($previewCard)}>
-            <Text size="xs" weight="medium" tx="connected:join.previewFound" />
-            <Text size="sm" tone="dim" text={previewSummary(activePreview)} />
+        {guestRateLimited && access?.signedIn === false ? (
+          <View testID="join-guest-rate-limit-card" style={themed($previewCard)}>
+            <Text size="sm" weight="medium" tx="connected:guest.limitTitle" />
+            <Text size="xs" tone="dim" tx="connected:guest.limitBody" />
+            <View style={themed($limitActions)}>
+              <Button
+                testID="join-guest-limit-sign-in"
+                preset="primary"
+                tx="connected:guest.signInAction"
+                style={$styles.flex1}
+                onPress={() => {
+                  pendingJoin.start(() => access.request(translate("connected:join.signInReason")))
+                }}
+              />
+              {onUseNearby && lanPlayAvailable() ? (
+                <Button
+                  testID="join-guest-limit-nearby"
+                  tx="connected:guest.useNearbyAction"
+                  style={$styles.flex1}
+                  onPress={onUseNearby}
+                />
+              ) : null}
+            </View>
           </View>
         ) : null}
         {access?.message ? <Text size="xs" text={access.message} /> : null}
@@ -542,20 +556,17 @@ export function JoinConnectedScreen({
             testID="claim-seat-button"
             disabled={
               busy ||
-              checking ||
               picking ||
               Boolean(access?.loading) ||
               (!access && !isWebSocketConnected) ||
               !validInput
             }
             text={
-              checking
-                ? translate("connected:join.checkingCode")
-                : busy
-                  ? translate("connected:join.joining")
-                  : access && !access.ready && !access.loading
-                    ? (access.actionLabel ?? translate("connected:join.join"))
-                    : translate("connected:join.join")
+              busy
+                ? translate("connected:join.joining")
+                : access && !access.ready && !access.loading && access.signedIn !== false
+                  ? (access.actionLabel ?? translate("connected:join.join"))
+                  : translate("connected:join.join")
             }
             preset="primary"
             style={embedded ? undefined : themed($primaryAction)}
@@ -580,12 +591,17 @@ const $content: ThemedStyle<ViewStyle> = ({ spacing }) => ({
 const $hero: ThemedStyle<ViewStyle> = ({ spacing }) => ({ gap: spacing.xxs })
 const $section: ThemedStyle<ViewStyle> = ({ spacing }) => ({ gap: spacing.xs })
 const $previewCard: ThemedStyle<ViewStyle> = ({ colors, spacing, radius }) => ({
-  gap: spacing.xxs,
+  gap: spacing.xs,
   padding: spacing.sm,
   borderRadius: radius.md,
   borderWidth: 1,
   borderColor: colors.separator,
   backgroundColor: colors.surface,
+})
+const $limitActions: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  flexDirection: "row",
+  gap: spacing.xs,
+  marginTop: spacing.xxs,
 })
 const $codeInput: ThemedStyle<TextStyle> = () => ({ letterSpacing: 4 })
 const $primaryAction: ThemedStyle<ViewStyle> = () => ({ minHeight: 52 })

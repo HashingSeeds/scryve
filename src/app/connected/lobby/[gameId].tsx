@@ -7,6 +7,7 @@ export default function LobbyRoute() {
   const params = useLocalSearchParams<{ gameId: string }>()
   return (
     <ConnectedGate
+      guestGameId={params.gameId}
       onBack={() => router.dismissTo({ pathname: "/", params: { destination: "play" } })}
     >
       <ConnectedLobbyScreen

@@ -33,22 +33,32 @@ export const lifeEditingValidator = v.union(v.literal("anyone"), v.literal("owne
 export type LifeEditing = Infer<typeof lifeEditingValidator>
 
 export interface SeatOwner {
+  id?: string
   userId?: string
+  guestTokenHash?: string
   deviceId?: string
 }
 
 export interface SeatActor {
-  userId: string
+  userId?: string
+  playerId?: string
   deviceId: string
   isHost: boolean
 }
 
-export const controlsSeat = (seat: SeatOwner, actor: SeatActor) =>
-  (seat.userId === undefined ? actor.isHost : seat.userId === actor.userId) &&
-  (seat.deviceId === undefined || seat.deviceId === actor.deviceId)
+export const controlsSeat = (seat: SeatOwner, actor: SeatActor) => {
+  const ownsSeat =
+    seat.userId !== undefined
+      ? actor.userId === seat.userId
+      : seat.guestTokenHash !== undefined
+        ? actor.playerId !== undefined && seat.id === actor.playerId
+        : actor.isHost
+  return ownsSeat && (seat.deviceId === undefined || seat.deviceId === actor.deviceId)
+}
 
 export interface SeatWrite {
-  actorUserId: string
+  actorUserId?: string
+  actorPlayerId?: string
   deviceId: string
   tappedAt?: number
 }
@@ -60,20 +70,32 @@ export interface LastChange {
 
 export function lastChangeFor(
   seat: (SeatOwner & { lastWrite?: SeatWrite }) | undefined,
-  viewer: { userId: string; deviceId?: string },
+  viewer: { userId?: string; playerId?: string; deviceId?: string },
   hostUserId: string | undefined,
+  hostGuestPlayerId?: string,
 ): LastChange | undefined {
   if (!seat?.lastWrite) return undefined
-  const { actorUserId, deviceId, tappedAt } = seat.lastWrite
+  const { actorUserId, actorPlayerId, deviceId, tappedAt } = seat.lastWrite
   if (tappedAt === undefined) return undefined
-  if (actorUserId === viewer.userId && (viewer.deviceId ?? deviceId) === deviceId) return undefined
-  const actor = { userId: actorUserId, deviceId, isHost: actorUserId === hostUserId }
+  const sameActor =
+    (actorUserId !== undefined && actorUserId === viewer.userId) ||
+    (actorPlayerId !== undefined && actorPlayerId === viewer.playerId)
+  if (sameActor && (viewer.deviceId ?? deviceId) === deviceId) return undefined
+  const actor: SeatActor = {
+    userId: actorUserId,
+    playerId: actorPlayerId,
+    deviceId,
+    isHost:
+      (actorUserId !== undefined && actorUserId === hostUserId) ||
+      (actorPlayerId !== undefined && actorPlayerId === hostGuestPlayerId),
+  }
   return { tappedAt, crossSeat: !controlsSeat(seat, actor) }
 }
 
 export interface LifeChangeRequest {
   playerId: string
-  actorUserId: string
+  actorUserId?: string
+  actorPlayerId?: string
   delta: number
   deviceId: string
   clientCreatedAt: number
@@ -85,6 +107,7 @@ export const isSameLifeChange = (
 ) =>
   recorded.playerId === request.playerId &&
   recorded.actorUserId === request.actorUserId &&
+  recorded.actorPlayerId === request.actorPlayerId &&
   recorded.delta === request.delta &&
   recorded.deviceId === request.deviceId &&
   recorded.clientCreatedAt === request.clientCreatedAt
@@ -129,7 +152,8 @@ export interface CommanderClaimRequest {
   toPlayerId: string
   commander?: number
   delta: number
-  actorUserId: string
+  actorUserId?: string
+  actorPlayerId?: string
   deviceId: string
   clientCreatedAt: number
 }
@@ -144,5 +168,6 @@ export const isSameCommanderClaim = (
   recorded.commander === request.commander &&
   recorded.delta === request.delta &&
   recorded.actorUserId === request.actorUserId &&
+  recorded.actorPlayerId === request.actorPlayerId &&
   recorded.deviceId === request.deviceId &&
   recorded.clientCreatedAt === request.clientCreatedAt

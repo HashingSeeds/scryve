@@ -142,7 +142,8 @@ export default {
     startGameHint: "현재 기기에서 이 로컬 게임을 시작합니다",
     cloud: "클라우드",
     cloudHint: "어디서나 여러 기기에서 플레이합니다. 게임 기록이 동기화됩니다.",
-    cloudHintSignedOut: "어디서나 여러 기기에서 플레이합니다. 무료 계정이 필요합니다.",
+    cloudHintSignedOut:
+      "계정 없이 어디서나 여러 기기에서 플레이할 수 있습니다. 기록을 동기화하고 덱을 사용하려면 로그인하세요.",
     hostOn: "게임 실행 위치",
     nearby: "근처",
     nearbyHint: "계정이나 클라우드 없이 같은 Wi-Fi의 휴대폰과 플레이합니다",

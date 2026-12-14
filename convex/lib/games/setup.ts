@@ -122,6 +122,9 @@ export async function resolveActiveSetup(
         ? assertRuleset(nextFormat ?? "custom")
         : base.ruleset
 
+  const isClaimed = (player: Pick<Doc<"gamePlayers">, "userId" | "guestTokenHash">) =>
+    player.userId !== undefined || player.guestTokenHash !== undefined
+
   const nextPlayerCount = patch.playerCount ?? game.playerCount
   if (patch.playerCount !== undefined) {
     try {
@@ -133,7 +136,7 @@ export async function resolveActiveSetup(
       })
     }
     const maxOccupiedSeat = players.reduce(
-      (highest, player) => (player.userId !== undefined ? Math.max(highest, player.seat) : highest),
+      (highest, player) => (isClaimed(player) ? Math.max(highest, player.seat) : highest),
       0,
     )
     if (nextPlayerCount < maxOccupiedSeat)
@@ -143,8 +146,7 @@ export async function resolveActiveSetup(
       })
     if (
       players.some(
-        (player) =>
-          player.userId !== undefined && !clientSeesSeats(nextPlayerCount, player.maxSeats),
+        (player) => isClaimed(player) && !clientSeesSeats(nextPlayerCount, player.maxSeats),
       )
     )
       throw new ConvexError({
@@ -179,7 +181,7 @@ export async function resolveActiveSetup(
     if (
       nextVariant === "treachery" &&
       (nextPlayerCount !== players.length ||
-        players.some((player) => player.userId === undefined || !player.deviceId))
+        players.some((player) => !isClaimed(player) || !player.deviceId))
     )
       throw new ConvexError({
         code: "treachery_requires_devices",

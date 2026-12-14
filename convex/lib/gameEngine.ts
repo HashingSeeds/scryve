@@ -131,6 +131,7 @@ export interface GameEventRecord {
   commander?: CommanderSlot
   claimOperationId?: string
   actorUserId?: string
+  actorPlayerId?: string
   deviceId?: string
   clientCreatedAt: number
   serverCreatedAt: number
@@ -146,11 +147,13 @@ export interface CommanderClaimRecord extends CommanderPair {
   delta: number
   status: ClaimStatus
   actorUserId?: string
+  actorPlayerId?: string
   deviceId?: string
   clientCreatedAt: number
   createdAt: number
   resolvedAt?: number
   resolvedByUserId?: string
+  resolvedByPlayerId?: string
 }
 
 export interface SeatPatch {
@@ -173,7 +176,11 @@ export type GameChange =
       patch: Partial<
         Pick<
           CommanderClaimRecord,
-          "status" | "resolutionOperationId" | "resolvedAt" | "resolvedByUserId"
+          | "status"
+          | "resolutionOperationId"
+          | "resolvedAt"
+          | "resolvedByUserId"
+          | "resolvedByPlayerId"
         >
       >
     }
@@ -366,7 +373,8 @@ export function* writeGame(
   if (invalid) return failed(invalid)
   const actor = { ...identity, deviceId: write.deviceId }
   const lastWrite = withLastWrite(store, {
-    actorUserId: actor.userId,
+    ...(actor.userId === undefined ? {} : { actorUserId: actor.userId }),
+    ...(actor.playerId === undefined ? {} : { actorPlayerId: actor.playerId }),
     deviceId: actor.deviceId,
     ...(isTapTime(write.tappedAt) ? { tappedAt: write.tappedAt } : {}),
   })
@@ -429,7 +437,8 @@ export function changeLife(
         ...(delta === 0 ? {} : { delta }),
         ...(delta === request.delta ? {} : { actionIdentity: String(request.delta) }),
         ...(request.undoOf === undefined ? {} : { undoOfOperationId: request.undoOf }),
-        actorUserId: request.actorUserId,
+        ...(request.actorUserId === undefined ? {} : { actorUserId: request.actorUserId }),
+        ...(request.actorPlayerId === undefined ? {} : { actorPlayerId: request.actorPlayerId }),
         deviceId: request.deviceId,
         clientCreatedAt: request.clientCreatedAt,
         serverCreatedAt: now,
@@ -453,7 +462,12 @@ function* writeLife(
   const seat = yield* editableSeat(store, write.playerId, actor)
   if (isEngineError(seat)) return failed(seat)
   const { operationId } = write
-  const request = { ...write, playerId: seat.id, actorUserId: actor.userId }
+  const request = {
+    ...write,
+    playerId: seat.id,
+    actorUserId: actor.userId,
+    actorPlayerId: actor.playerId,
+  }
   const retry = matchLifeRetry(yield* read(store.event(operationId)), request)
   if (retry === "duplicate")
     return acknowledged({ operationId, deduplicated: true, currentLife: seat.currentLife })
@@ -478,12 +492,13 @@ function* writeLife(
 
 const isOwnChange = (
   event: GameEventRecord | undefined,
-  request: { kind: string; playerId: string; actorUserId: string },
+  request: { kind: string; playerId: string; actorUserId?: string; actorPlayerId?: string },
 ) =>
   event?.kind === request.kind &&
   event.undoOfOperationId === undefined &&
   event.playerId === request.playerId &&
-  event.actorUserId === request.actorUserId
+  event.actorUserId === request.actorUserId &&
+  event.actorPlayerId === request.actorPlayerId
 
 const appliedCounterDelta = (
   before: PlayerTable | undefined,
@@ -530,7 +545,8 @@ export function gatedTableState(table: TableState): TableState {
 }
 
 export interface TableActionRequest extends WriteRequest {
-  actorUserId: string
+  actorUserId?: string
+  actorPlayerId?: string
   action: TableAction
   actionIdentity: string
   undoOf?: string
@@ -546,6 +562,7 @@ export function matchTableRetry(
     previous.playerId === playerId &&
     previous.actionIdentity === request.actionIdentity &&
     previous.actorUserId === request.actorUserId &&
+    previous.actorPlayerId === request.actorPlayerId &&
     previous.deviceId === request.deviceId &&
     previous.clientCreatedAt === request.clientCreatedAt
     ? "duplicate"
@@ -638,7 +655,8 @@ export function changeTable(
         : request.undoOf === undefined
           ? {}
           : { undoOfOperationId: request.undoOf }),
-      actorUserId: request.actorUserId,
+      ...(request.actorUserId === undefined ? {} : { actorUserId: request.actorUserId }),
+      ...(request.actorPlayerId === undefined ? {} : { actorPlayerId: request.actorPlayerId }),
       deviceId: request.deviceId,
       clientCreatedAt: request.clientCreatedAt,
       serverCreatedAt: now,
@@ -687,6 +705,7 @@ function* writeTable(
     ...write,
     action,
     actorUserId: actor.userId,
+    actorPlayerId: actor.playerId,
     actionIdentity: tableActionIdentity(sent),
   }
   const retry = matchTableRetry(yield* read(store.event(operationId)), seat.id, request)
@@ -694,7 +713,14 @@ function* writeTable(
   if (retry !== "new") return failed(retry)
   if (write.undoOf !== undefined) {
     const undone = yield* read(store.event(write.undoOf))
-    if (!isOwnChange(undone, { kind: action.kind, playerId: seat.id, actorUserId: actor.userId }))
+    if (
+      !isOwnChange(undone, {
+        kind: action.kind,
+        playerId: seat.id,
+        actorUserId: actor.userId,
+        actorPlayerId: actor.playerId,
+      })
+    )
       return failed(writeError("invalid_undo", "Only your own change can be taken back"))
     if (yield* read(store.undoneBy(write.undoOf)))
       return failed(writeError("invalid_undo", "This change was already taken back"))
@@ -825,7 +851,8 @@ export function submitClaim(
         ...commanderField(pair.commander),
         delta: request.delta,
         status,
-        actorUserId: request.actorUserId,
+        ...(request.actorUserId === undefined ? {} : { actorUserId: request.actorUserId }),
+        ...(request.actorPlayerId === undefined ? {} : { actorPlayerId: request.actorPlayerId }),
         deviceId: request.deviceId,
         clientCreatedAt: request.clientCreatedAt,
         createdAt: now,
@@ -838,7 +865,8 @@ export function submitClaim(
         ...event,
         operationId: request.operationId,
         kind: "commanderDamage.claimed",
-        actorUserId: request.actorUserId,
+        ...(request.actorUserId === undefined ? {} : { actorUserId: request.actorUserId }),
+        ...(request.actorPlayerId === undefined ? {} : { actorPlayerId: request.actorPlayerId }),
         deviceId: request.deviceId,
         // why: a declined undo moved nothing, so the change it named can still be taken back.
         ...(undoOf === undefined || declined ? {} : { undoOfOperationId: undoOf }),
@@ -885,7 +913,12 @@ function* writeClaim(
   if (isEngineError(source)) return failed(source)
   const { operationId } = write
   const commander = write.commander === PARTNER_COMMANDER ? PARTNER_COMMANDER : undefined
-  const request = { ...write, commander, actorUserId: actor.userId }
+  const request = {
+    ...write,
+    commander,
+    actorUserId: actor.userId,
+    actorPlayerId: actor.playerId,
+  }
   const existing = yield* read(store.claim(operationId))
   if (existing)
     return isSameCommanderClaim(existing, request)
@@ -900,6 +933,7 @@ function* writeClaim(
       undone?.status !== "confirmed" ||
       !isSamePair(undone, pair) ||
       undone.actorUserId !== actor.userId ||
+      undone.actorPlayerId !== actor.playerId ||
       undone.delta !== -write.delta ||
       claimed?.undoOfOperationId !== undefined
     )
@@ -962,7 +996,8 @@ function confirmAtOnce(
 }
 
 export interface ResolutionRequest extends WriteRequest {
-  actorUserId: string
+  actorUserId?: string
+  actorPlayerId?: string
   resolutionOperationId?: string
 }
 
@@ -983,7 +1018,8 @@ export function resolveClaim(
     toPlayerId: claim.toPlayerId,
     ...commanderField(claim.commander),
     claimOperationId: claim.operationId,
-    actorUserId: request.actorUserId,
+    ...(request.actorUserId === undefined ? {} : { actorUserId: request.actorUserId }),
+    ...(request.actorPlayerId === undefined ? {} : { actorPlayerId: request.actorPlayerId }),
     deviceId: request.deviceId,
     clientCreatedAt: request.clientCreatedAt,
     serverCreatedAt: now,
@@ -997,7 +1033,8 @@ export function resolveClaim(
         ? { resolutionOperationId: request.resolutionOperationId }
         : {}),
       resolvedAt: now,
-      resolvedByUserId: request.actorUserId,
+      ...(request.actorUserId === undefined ? {} : { resolvedByUserId: request.actorUserId }),
+      ...(request.actorPlayerId === undefined ? {} : { resolvedByPlayerId: request.actorPlayerId }),
     },
   }
   const eventCount = (target.eventCount ?? 0) + 1
@@ -1064,7 +1101,7 @@ function* writeResolution(
     const total = yield* read(store.pairTotal(claim))
     return acknowledged({ ...replayed, total, currentLife: target.currentLife })
   }
-  const request = { ...write, actorUserId: actor.userId }
+  const request = { ...write, actorUserId: actor.userId, actorPlayerId: actor.playerId }
   if (resolutionOperationId && (yield* read(store.event(resolutionOperationId))))
     return failed(MISMATCH)
   yield* admitNewWrite(store)

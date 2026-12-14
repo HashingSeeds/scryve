@@ -222,6 +222,20 @@ export default {
     connectLocalReason:
       "Inicia sesión para poner esta partida en línea y que otras personas puedan unirse.",
   },
+  guest: {
+    nameLabel: "Tu nombre",
+    namePlaceholder: "Visible para la mesa",
+    limitTitle: "Inicia sesión para seguir jugando en línea",
+    limitBody:
+      "Las partidas en línea de invitado están limitadas temporalmente en este dispositivo. Inicia sesión para continuar de inmediato.",
+    signInAction: "Iniciar sesión",
+    useNearbyAction: "Usar partidas cercanas",
+    summaryTitle: "Partida de invitado",
+    summaryBody:
+      "Se guardó en este dispositivo. Inicia sesión para añadir esta partida a tu cuenta y sincronizar tu historial.",
+    summarySignIn: "Iniciar sesión para guardar",
+    summarySaved: "Se guardó en tu cuenta.",
+  },
   phoneSeat: {
     title: "Conectar a otro dispositivo",
     signInPrompt:
@@ -534,7 +548,7 @@ export default {
     signInReason: "Inicia sesión para unirte a esta partida en línea.",
     signInReasonGame: "Inicia sesión para unirte a esta partida de {{game}}.",
     signedOutHint:
-      "Las partidas en línea necesitan una cuenta gratuita. Las partidas cercanas en tu red Wi-Fi, no.",
+      "Juega en línea sin cuenta. Inicia sesión para sincronizar el historial y usar mazos.",
   },
   treachery: {
     name: "Treachery",

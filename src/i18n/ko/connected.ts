@@ -195,6 +195,20 @@ export default {
     connectLocalReason:
       "다른 플레이어가 참가할 수 있도록 이 게임을 온라인으로 옮기려면 로그인하세요.",
   },
+  guest: {
+    nameLabel: "내 이름",
+    namePlaceholder: "테이블에 표시되는 이름",
+    limitTitle: "온라인 플레이를 계속하려면 로그인",
+    limitBody:
+      "이 기기에서는 게스트 온라인 게임이 일시적으로 제한됩니다. 바로 계속하려면 로그인하세요.",
+    signInAction: "로그인",
+    useNearbyAction: "대신 근처 플레이 사용",
+    summaryTitle: "게스트로 플레이",
+    summaryBody:
+      "이 기기에 저장되었습니다. 이 게임을 계정에 추가하고 기록을 동기화하려면 로그인하세요.",
+    summarySignIn: "로그인하여 저장",
+    summarySaved: "계정에 저장되었습니다.",
+  },
   phoneSeat: {
     title: "다른 기기에 연결",
     signInPrompt:
@@ -494,7 +508,7 @@ export default {
     signInReason: "이 온라인 게임에 참가하려면 로그인하세요.",
     signInReasonGame: "이 {{game}} 게임에 참가하려면 로그인하세요.",
     signedOutHint:
-      "온라인 게임에는 무료 계정이 필요합니다. 같은 Wi-Fi의 근처 게임에는 필요하지 않습니다.",
+      "계정 없이도 온라인으로 플레이할 수 있습니다. 기록을 동기화하고 덱을 사용하려면 로그인하세요.",
   },
   treachery: {
     name: "트레처리",

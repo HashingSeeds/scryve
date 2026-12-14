@@ -6,6 +6,7 @@ import { Screen } from "@/components/Screen"
 import { Text } from "@/components/Text"
 import { CloudScreen } from "@/features/auth/CloudScreen"
 import { INVITE_CODE_LENGTH, isInviteToken } from "@/features/connected/inviteLinks"
+import { lanPlayAvailable } from "@/features/lan/lanAvailability"
 import { JoinConnectedScreen } from "@/screens/JoinConnectedScreen"
 
 export default function InviteRoute() {
@@ -35,11 +36,16 @@ export default function InviteRoute() {
     <CloudScreen multiplayer onBack={() => router.dismissTo("/")}>
       {(access) => (
         <JoinConnectedScreen
-          access={access}
+          access={
+            access.signedIn ? access : { ...access, message: undefined, actionLabel: undefined }
+          }
           key={`${token}:${seat}`}
           inviteToken={token}
           initialSeat={seat ? Number(seat) : undefined}
           onBack={() => router.dismissTo("/")}
+          onUseNearby={
+            lanPlayAvailable() ? () => router.push("/connected/join?nearby=1") : undefined
+          }
           onJoined={(id) =>
             router.replace({ pathname: "/connected/lobby/[gameId]", params: { gameId: id } })
           }

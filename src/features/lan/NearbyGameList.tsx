@@ -7,6 +7,7 @@ import { AlertNote } from "@/components/AlertNote"
 import { Button } from "@/components/Button"
 import { Text } from "@/components/Text"
 import { TextField } from "@/components/TextField"
+import { saveGuestDisplayName } from "@/features/connected/guestSession"
 import { normalizeManualCode } from "@/features/connected/inviteLinks"
 import { useFinishCurrentGame } from "@/features/game/FinishCurrentGame"
 import { translate } from "@/i18n/translate"
@@ -88,6 +89,7 @@ function NearbyGames({ code, findsCode, ownerId, onJoin }: NearbyGameListProps) 
         onChangeText={(next) => {
           setName(next)
           saveLanName(next)
+          saveGuestDisplayName(next)
         }}
       />
       {findsCode && wanted && !match ? (

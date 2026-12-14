@@ -2,7 +2,7 @@ import { ConvexError, v, type Infer } from "convex/values"
 
 import type { Doc, Id } from "../../_generated/dataModel"
 import type { QueryCtx } from "../../_generated/server"
-import { requireUser } from "../auth"
+import { hashGuestToken, isGameHost, resolveOptionalUser, type GameActor } from "../auth"
 import { DEFAULT_DECK_GAME } from "../deckGames"
 import {
   checkClientCreatedAt,
@@ -84,12 +84,17 @@ export function displayNameForViewer(
 
 async function displayNamesForViewer(
   ctx: QueryCtx,
-  viewer: { user: Doc<"users">; isHost: boolean },
+  viewer: { actor: GameActor; isHost: boolean },
   players: Doc<"gamePlayers">[],
 ) {
-  const blocked = await blockedUserIdsFor(ctx, viewer.user._id)
+  const blocked =
+    viewer.actor.kind === "user"
+      ? await blockedUserIdsFor(ctx, viewer.actor.user._id)
+      : new Set<Id<"users">>()
   const names = new Map<Id<"gamePlayers">, string>()
-  const users = new Map([[viewer.user._id, viewer.user]])
+  const users = new Map<Id<"users">, Doc<"users">>(
+    viewer.actor.kind === "user" ? [[viewer.actor.user._id, viewer.actor.user]] : [],
+  )
   for (const player of players) {
     const user = player.userId
       ? (users.get(player.userId) ?? (await ctx.db.get(player.userId)))
@@ -109,7 +114,7 @@ async function displayNamesForViewer(
 async function commanderDamageProjection(
   ctx: QueryCtx,
   game: Doc<"games">,
-  user: Doc<"users">,
+  actor: GameActor,
   players: Doc<"gamePlayers">[],
 ) {
   const lethal = gameCommanderLethal(game)
@@ -125,7 +130,9 @@ async function commanderDamageProjection(
   if (pending.length > MAX_PENDING_COMMANDER_CLAIMS)
     throw new Error("Too many pending commander damage claims")
   const ownedPlayerIds = new Set(
-    players.filter((player) => player.userId === user._id).map((player) => player._id),
+    actor.kind === "user"
+      ? players.filter((player) => player.userId === actor.user._id).map((player) => player._id)
+      : [actor.player._id],
   )
   const eliminatedPlayerIds = new Set<Id<"gamePlayers">>()
   for (const total of totals) {
@@ -221,6 +228,30 @@ export async function matchProjection(
   }
 }
 
+async function resolveProjectionActor(
+  ctx: QueryCtx,
+  players: readonly Doc<"gamePlayers">[],
+  guestToken?: string,
+): Promise<GameActor> {
+  const user = await resolveOptionalUser(ctx)
+  if (user) {
+    const player = players.find((seat) => seat.userId === user._id)
+    if (player) return { kind: "user", user, player, rateLimitKey: user._id }
+  }
+  if (guestToken) {
+    const hash = await hashGuestToken(guestToken)
+    if (hash) {
+      const guest = players.find(
+        (seat) => seat.userId === undefined && seat.guestTokenHash === hash,
+      )
+      if (guest) return { kind: "guest", player: guest, rateLimitKey: `guest:${guest._id}` }
+    }
+  }
+  if (!user && !guestToken)
+    throw new ConvexError({ code: "unauthenticated", message: "Authentication required" })
+  throw gameUnavailable()
+}
+
 export const lobbyProjection = queryHandler({
   args: {
     publicId: v.string(),
@@ -228,19 +259,34 @@ export const lobbyProjection = queryHandler({
     includeRecentOperationIds: v.optional(v.boolean()),
     operation: v.optional(connectedOperation),
     tableVersion: v.optional(v.number()),
+    guestToken: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     assertPublicId(args.publicId)
     if (args.deviceId) assertDeviceId(args.deviceId)
-    const user = await requireUser(ctx)
+    const user = await resolveOptionalUser(ctx)
+    if (!user && !args.guestToken)
+      throw new ConvexError({ code: "unauthenticated", message: "Authentication required" })
     const game = await ctx.db
       .query("games")
       .withIndex("by_public_id", (q) => q.eq("publicId", args.publicId))
       .unique()
     if (!game) throw gameUnavailable()
     const players = await playersForGame(ctx, game._id)
-    if (!players.some((player) => player.userId === user._id)) throw gameUnavailable()
-    const isHost = game.hostUserId === user._id
+    let actor: GameActor | undefined
+    if (user) {
+      const player = players.find((seat) => seat.userId === user._id)
+      if (player) actor = { kind: "user", user, player, rateLimitKey: user._id }
+    }
+    if (!actor && args.guestToken) {
+      const hash = await hashGuestToken(args.guestToken)
+      const guest = hash
+        ? players.find((seat) => seat.userId === undefined && seat.guestTokenHash === hash)
+        : undefined
+      if (guest) actor = { kind: "guest", player: guest, rateLimitKey: `guest:${guest._id}` }
+    }
+    if (!actor) throw gameUnavailable()
+    const isHost = isGameHost(game, actor)
     const decks = attachesDecks(gameDeckRules(game)[0])
     const recentEvents =
       args.includeRecentOperationIds !== false && game.status === "active"
@@ -251,8 +297,8 @@ export const lobbyProjection = queryHandler({
             .take(100)
         : []
     const invite = isHost ? await currentUsableInvite(ctx, game, Date.now()) : null
-    const displayNames = await displayNamesForViewer(ctx, { user, isHost }, players)
-    const commanderDamage = await commanderDamageProjection(ctx, game, user, players)
+    const displayNames = await displayNamesForViewer(ctx, { actor, isHost }, players)
+    const commanderDamage = await commanderDamageProjection(ctx, game, actor, players)
     const eliminatedPlayerIds = new Set(commanderDamage?.eliminatedPlayerIds ?? [])
     const decidedOutcome =
       isHost && game.status === "active" && game.variant === "treachery"
@@ -270,7 +316,14 @@ export const lobbyProjection = queryHandler({
     )
     const lastChange =
       game.status === "active"
-        ? lastChangeFor(lastChanged, { userId: user._id, deviceId: args.deviceId }, game.hostUserId)
+        ? lastChangeFor(
+            lastChanged ? { ...lastChanged, id: lastChanged._id } : undefined,
+            actor.kind === "user"
+              ? { userId: actor.user._id, deviceId: args.deviceId }
+              : { playerId: actor.player._id, deviceId: args.deviceId },
+            game.hostUserId,
+            game.hostGuestPlayerId,
+          )
         : undefined
     return {
       schemaVersion: 1 as const,
@@ -317,11 +370,17 @@ export const lobbyProjection = queryHandler({
         ? (() => {
             const allDeviceClaimed =
               players.length === game.playerCount &&
-              players.every((player) => player.userId !== undefined && Boolean(player.deviceId))
+              players.every(
+                (player) =>
+                  (player.userId !== undefined || player.guestTokenHash !== undefined) &&
+                  Boolean(player.deviceId),
+              )
             const minSetupPlayers = Math.max(
               2,
               ...players
-                .filter((player) => player.userId !== undefined)
+                .filter(
+                  (player) => player.userId !== undefined || player.guestTokenHash !== undefined,
+                )
                 .map((player) => player.seat),
             )
             return {
@@ -334,7 +393,9 @@ export const lobbyProjection = queryHandler({
       eventSequence: eventCount,
       ...(game.preplayEventCount ? { preplayEventCount: game.preplayEventCount } : {}),
       ...(args.operation
-        ? { operationStatus: await statusForOperation(ctx, game, user, eventCount, args.operation) }
+        ? {
+            operationStatus: await statusForOperation(ctx, game, actor, eventCount, args.operation),
+          }
         : {}),
       serverUpdatedAt,
       ...(lastChange ? { lastChange } : {}),
@@ -376,9 +437,10 @@ export const lobbyProjection = queryHandler({
             ...(p.partners && !isTeamVariant(game.variant) ? { partners: true } : {}),
             ...(p.deckPartners && !isTeamVariant(game.variant) ? { deckPartners: true } : {}),
             controlledByMe:
-              (p.userId === user._id || (p.userId === undefined && isHost)) &&
+              ((actor.kind === "user" ? p.userId === actor.user._id : p._id === actor.player._id) ||
+                (p.userId === undefined && p.guestTokenHash === undefined && isHost)) &&
               (args.deviceId ? p.deviceId === undefined || p.deviceId === args.deviceId : true),
-            ...roleForViewer(game, p, user._id, args.deviceId),
+            ...roleForViewer(game, p, actor, args.deviceId),
           })),
       ),
       ...(commanderDamage ? { commanderDamage } : {}),
@@ -395,12 +457,17 @@ export const lobbyProjection = queryHandler({
 function roleForViewer(
   game: Doc<"games">,
   player: Doc<"gamePlayers">,
-  viewerId: Id<"users">,
+  actor: GameActor,
   deviceId?: string,
 ) {
   if (player.role === undefined) return {}
   const roleRevealed = player.roleRevealed === true
-  return roleRevealed || holdsSeatOnDevice(player, viewerId, deviceId) || game.status !== "active"
+  const ownsSeatOnDevice =
+    actor.kind === "user"
+      ? holdsSeatOnDevice(player, actor.user._id, deviceId)
+      : player._id === actor.player._id &&
+        (deviceId === undefined || player.deviceId === undefined || player.deviceId === deviceId)
+  return roleRevealed || ownsSeatOnDevice || game.status !== "active"
     ? { role: player.role, roleRevealed }
     : { roleRevealed }
 }
@@ -440,23 +507,26 @@ function tableProjection(game: Doc<"games">, players: Doc<"gamePlayers">[]): Tab
 }
 
 export const connectedOperationStatus = queryHandler({
-  args: { publicId: v.string(), operation: connectedOperation },
+  args: {
+    publicId: v.string(),
+    operation: connectedOperation,
+    guestToken: v.optional(v.string()),
+  },
   handler: async (ctx, args) => {
     assertPublicId(args.publicId)
 
     const game = await gameByPublicId(ctx, args.publicId)
-    const user = await requireUser(ctx)
     const players = await playersForGame(ctx, game._id)
-    if (!players.some((player) => player.userId === user._id)) throw gameUnavailable()
+    const actor = await resolveProjectionActor(ctx, players, args.guestToken)
     const projectionEventSequence = totalEventCount(game, players)
-    return await statusForOperation(ctx, game, user, projectionEventSequence, args.operation)
+    return await statusForOperation(ctx, game, actor, projectionEventSequence, args.operation)
   },
 })
 
 async function statusForOperation(
   ctx: QueryCtx,
   game: Doc<"games">,
-  user: Doc<"users">,
+  actor: GameActor,
   projectionEventSequence: number,
   operation: Infer<typeof connectedOperation>,
 ) {
@@ -507,7 +577,12 @@ async function statusForOperation(
     )
     .unique()
   if (!event) return notFound()
-  const request = { ...operation, actorUserId: user._id }
+  const request = {
+    ...operation,
+    ...(actor.kind === "user"
+      ? { actorUserId: actor.user._id }
+      : { actorPlayerId: actor.player._id }),
+  }
   const matches =
     request.kind === "life.changed"
       ? matchLifeRetry(event, request) === "duplicate"

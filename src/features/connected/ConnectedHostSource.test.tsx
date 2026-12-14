@@ -1,10 +1,12 @@
 import { useEffect } from "react"
 import { act, render, waitFor } from "@testing-library/react-native"
+import { ConvexError } from "convex/values"
 
 import type { ConnectedHostFeed } from "@/screens/NewGameScreen"
 
 import type { ResumableGame } from "./connectedCopy"
 import { ConnectedHostSource, type CreatedLobby } from "./ConnectedHostSource"
+import { loadGuestSession } from "./guestSession"
 import { connectedDeploymentScope, ConnectedGameRepository } from "./persistence"
 
 process.env.EXPO_PUBLIC_CONVEX_URL = "https://test-deployment-123.convex.cloud"
@@ -12,6 +14,11 @@ const DEPLOYMENT = connectedDeploymentScope()
 
 const mockStorageValues = new Map<string, string>()
 jest.mock("@/utils/storage", () => ({
+  loadString: (key: string) => mockStorageValues.get(key) ?? null,
+  saveString: (key: string, value: string) => {
+    mockStorageValues.set(key, value)
+    return true
+  },
   storage: {
     getString: (key: string) => mockStorageValues.get(key),
     set: (key: string, value: string) => {
@@ -24,11 +31,20 @@ jest.mock("@/utils/storage", () => ({
   },
 }))
 
-const mockCreateLobby = jest.fn(async () => ({
-  publicId: "game-new",
-  inviteToken: "t",
-  manualCode: "c",
-}))
+const mockCreateLobby = jest.fn(
+  async (
+    _args?: Record<string, unknown>,
+  ): Promise<{
+    publicId: string
+    inviteToken: string
+    manualCode: string
+    guestToken?: string
+  }> => ({
+    publicId: "game-new",
+    inviteToken: "t",
+    manualCode: "c",
+  }),
+)
 const mockLeave = jest.fn(async () => undefined)
 const mockAbandon = jest.fn(async () => undefined)
 const mockMigrate = jest.fn(async () => ({ isDone: true, continueCursor: "done" }))
@@ -50,9 +66,11 @@ jest.mock("../../../convex/_generated/api", () => ({
 jest.mock("@/features/game/localPersistence", () => ({
   LocalGameRepository: jest.fn(() => ({
     getDeviceId: () => "device-test-0001",
+    rememberSetup: jest.fn(),
   })),
 }))
 jest.mock("convex/react", () => ({
+  useConvexConnectionState: () => ({ isWebSocketConnected: true }),
   useMutation: (reference: unknown) => {
     const name = String(reference)
     if (name.includes("createLobby")) return mockCreateLobby
@@ -242,5 +260,74 @@ describe("ConnectedHostSource durable resume discovery", () => {
     expect(new ConnectedGameRepository(undefined, OWNER, {}, DEPLOYMENT).loadResumeIndex()).toEqual(
       [expect.objectContaining({ publicId: "game-keep" })],
     )
+  })
+
+  it("hosts a guest lobby, stores the guest session, and surfaces guest_rate_limited without generic error text", async () => {
+    const onLobbyCreated = jest.fn()
+    mockCreateLobby.mockResolvedValueOnce({
+      publicId: "guest-game-1",
+      inviteToken: "tok",
+      manualCode: "ABC123",
+      guestToken: "guest-secret-token-1234567890",
+    })
+    committedFeeds.length = 0
+    render(
+      <ConnectedHostSource guestMode onLobbyCreated={onLobbyCreated}>
+        {(feed) => <FeedCommitProbe feed={feed} />}
+      </ConnectedHostSource>,
+    )
+    await waitFor(() => expect(committedFeeds[committedFeeds.length - 1]?.ready).toBe(true))
+    expect(committedFeeds[committedFeeds.length - 1]?.guest).toBe(true)
+
+    await act(async () => {
+      committedFeeds[committedFeeds.length - 1]?.host({
+        playerCount: 2,
+        startingLife: 20,
+        ruleset: "standard",
+        layout: "auto",
+        lifeStep: 1,
+        hostDisplayName: "Alex",
+      })
+    })
+    expect(mockCreateLobby).toHaveBeenCalledWith(
+      expect.objectContaining({
+        deviceId: "device-test-0001",
+        hostDisplayName: "Alex",
+      }),
+    )
+    expect(onLobbyCreated).toHaveBeenCalledWith(
+      expect.objectContaining({
+        publicId: "guest-game-1",
+        guestToken: "guest-secret-token-1234567890",
+      }),
+    )
+    expect(loadGuestSession("guest-game-1")).toMatchObject({
+      publicId: "guest-game-1",
+      guestToken: "guest-secret-token-1234567890",
+      seat: 1,
+      isHost: true,
+      displayName: "Alex",
+    })
+
+    mockCreateLobby.mockRejectedValueOnce(
+      new ConvexError({
+        code: "guest_rate_limited",
+        message: "Guest play limit reached",
+        retryAfterMs: 30_000,
+      }),
+    )
+    await act(async () => {
+      committedFeeds[committedFeeds.length - 1]?.host({
+        playerCount: 2,
+        startingLife: 20,
+        ruleset: "standard",
+        layout: "auto",
+        lifeStep: 1,
+        hostDisplayName: "Alex",
+      })
+    })
+    const latest = committedFeeds[committedFeeds.length - 1]
+    expect(latest?.guestRateLimited).toBe(true)
+    expect(latest?.error).toBeUndefined()
   })
 })

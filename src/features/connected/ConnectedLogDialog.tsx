@@ -15,6 +15,7 @@ import {
   logPositions,
   type CounterTable,
 } from "./connectedLog"
+import { loadGuestToken } from "./guestSession"
 import type { PendingLifeAction } from "./model"
 import type { ConnectedGameRuntime } from "./useConnectedRuntime"
 import { api } from "../../../convex/_generated/api"
@@ -53,9 +54,10 @@ export const CloudLogFeed: ConnectedLogFeed = ({ publicId, children }) => (
 )
 
 const CloudLogPages: ConnectedLogFeed = ({ publicId, children }) => {
+  const guestToken = loadGuestToken(publicId)
   const { results, status, loadMore } = usePaginatedQuery(
     api.games.connectedEvents,
-    { publicId },
+    { publicId, ...(guestToken ? { guestToken } : {}) },
     { initialNumItems: CONNECTED_EVENT_PAGE_MAX_ITEMS },
   )
   const events = useMemo(() => [...results].reverse(), [results])

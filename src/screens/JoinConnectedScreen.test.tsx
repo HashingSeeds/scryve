@@ -2,6 +2,11 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-
 import { ConvexError } from "convex/values"
 
 import {
+  clearGuestSessions,
+  loadGuestSession,
+  saveGuestSession,
+} from "@/features/connected/guestSession"
+import {
   applyGameCommand,
   asActorId,
   asDeviceId,
@@ -16,7 +21,6 @@ import {
   connectedHarness,
   mockClaimableSeats,
   mockClaimSeat,
-  mockLookupInvite,
   resetConnectedHarness,
   themed,
 } from "../../test/support/connectedHarness"
@@ -50,7 +54,10 @@ jest.mock("@/utils/analytics", () => ({
 }))
 
 describe("JoinConnectedScreen", () => {
-  beforeEach(resetConnectedHarness)
+  beforeEach(() => {
+    resetConnectedHarness()
+    clearGuestSessions()
+  })
 
   it.each([
     { kind: "code" as const, code: "AB12CD" },
@@ -111,52 +118,99 @@ describe("JoinConnectedScreen", () => {
     expect(screen.getByText("Navigation failed")).toBeTruthy()
   })
 
-  it("checks a live code before sign-in, previews the game, and continues joining after sign-in", async () => {
+  it("joins a Cloud lobby directly while signed out without opening Clerk and stores the guest session", async () => {
+    mockClaimSeat.mockResolvedValueOnce({
+      publicId: "game-public",
+      seat: 2,
+      guestToken: "guest-token-join-1234567890",
+    })
     const request = jest.fn()
     const onScan = jest.fn()
     const onJoined = jest.fn()
-    const form = (ready: boolean) =>
+    const view = render(
       themed(
         <JoinConnectedScreen
           onJoined={onJoined}
           onScan={onScan}
-          access={{ ready, loading: false, signedIn: ready, request }}
+          access={{ ready: false, loading: false, signedIn: false, request }}
         />,
-      )
-    const view = render(form(false))
-    expect(view.getByTestId("join-signed-out-hint")).toHaveTextContent(
-      "Online games need a free account. Nearby games on your Wi-Fi don't.",
+      ),
     )
+    expect(view.getByTestId("join-signed-out-hint")).toHaveTextContent(
+      "Play online without an account. Sign in to sync history and use decks.",
+    )
+    fireEvent.changeText(view.getByTestId("guest-join-name-input"), "Sam")
     fireEvent.changeText(view.getByTestId("manual-code-input"), "AB12CD")
     fireEvent.press(view.getByTestId("scan-invite-button"))
     expect(onScan).toHaveBeenCalledTimes(1)
     expect(request).not.toHaveBeenCalled()
+
     await act(async () => {
       fireEvent.press(view.getByTestId("claim-seat-button"))
     })
-    expect(mockLookupInvite).toHaveBeenCalledWith(
+
+    expect(request).not.toHaveBeenCalled()
+    expect(mockClaimableSeats).toHaveBeenCalledWith(
       expect.objectContaining({ manualCode: "AB12CD", deviceId: expect.any(String) }),
     )
-    expect(view.getByTestId("join-game-preview")).toHaveTextContent(/Online game found/)
-    expect(view.getByTestId("join-game-preview")).toHaveTextContent(/Commander · 4 seats/)
-    expect(request).toHaveBeenCalledWith("Sign in to join this Commander game.")
-    expect(mockClaimSeat).not.toHaveBeenCalled()
-
-    await act(async () => {
-      fireEvent.press(view.getByTestId("claim-seat-button"))
+    expect(mockClaimSeat).toHaveBeenCalledWith(
+      expect.objectContaining({
+        manualCode: "AB12CD",
+        displayName: "Sam",
+        deviceId: expect.any(String),
+      }),
+    )
+    expect(loadGuestSession("game-public")).toMatchObject({
+      publicId: "game-public",
+      guestToken: "guest-token-join-1234567890",
+      seat: 2,
+      isHost: false,
+      displayName: "Sam",
     })
-    expect(mockLookupInvite).toHaveBeenCalledTimes(1)
-    expect(request).toHaveBeenCalledTimes(2)
-
-    view.rerender(form(true))
-    expect(view.queryByTestId("join-signed-out-hint")).toBeNull()
-    expect(view.queryByTestId("join-game-preview")).toBeNull()
-    expect(view.getByTestId("manual-code-input").props.value).toBe("AB12CD")
-    await waitFor(() => expect(onJoined).toHaveBeenCalledWith("game-public"))
+    expect(onJoined).toHaveBeenCalledWith("game-public")
   })
 
-  it("shows a missing-code error before sign-in without ambushing the player with Clerk", async () => {
-    mockLookupInvite.mockResolvedValueOnce({ found: false })
+  it("reuses a saved guest token when re-joining the same Cloud lobby", async () => {
+    saveGuestSession({
+      publicId: "game-public",
+      guestToken: "existing-guest-token-999999",
+      seat: 2,
+      isHost: false,
+      displayName: "Sam",
+    })
+    mockClaimableSeats.mockResolvedValueOnce({
+      publicId: "game-public",
+      mode: "connected",
+      seats: [],
+    })
+    mockClaimSeat.mockResolvedValueOnce({
+      publicId: "game-public",
+      seat: 2,
+      guestToken: "existing-guest-token-999999",
+    })
+    const onJoined = jest.fn()
+    render(
+      themed(
+        <JoinConnectedScreen
+          initialCode="AB12CD"
+          onJoined={onJoined}
+          access={{ ready: false, loading: false, signedIn: false, request: jest.fn() }}
+        />,
+      ),
+    )
+
+    await act(async () => {
+      fireEvent.press(screen.getByTestId("claim-seat-button"))
+    })
+
+    expect(mockClaimSeat).toHaveBeenCalledWith(
+      expect.objectContaining({ guestToken: "existing-guest-token-999999" }),
+    )
+    expect(onJoined).toHaveBeenCalledWith("game-public")
+  })
+
+  it("shows a missing-code error while signed out without opening Clerk", async () => {
+    mockClaimableSeats.mockResolvedValueOnce({ invalid: true, seats: [] })
     const request = jest.fn()
     render(
       themed(
@@ -174,116 +228,56 @@ describe("JoinConnectedScreen", () => {
     expect(screen.getByTestId("join-error")).toHaveTextContent(
       "No game has that code. For a nearby game, join the host's Wi-Fi.",
     )
-    expect(screen.queryByTestId("join-game-preview")).toBeNull()
+    expect(screen.queryByTestId("join-guest-rate-limit-card")).toBeNull()
     expect(request).not.toHaveBeenCalled()
     expect(mockClaimSeat).not.toHaveBeenCalled()
   })
 
-  it("ignores stale pre-auth lookup results and lets the player check the updated code", async () => {
-    let resolveLookup!: (value: {
-      found: true
-      system: string
-      format: string
-      playerCount: number
-    }) => void
-    mockLookupInvite.mockImplementationOnce(
+  it("ignores stale join lookup results when the invite code changes mid-flight", async () => {
+    let resolveFirst!: (value: { publicId: string; mode: string; seats: number[] }) => void
+    mockClaimableSeats.mockImplementationOnce(
       () =>
         new Promise((resolve) => {
-          resolveLookup = resolve
+          resolveFirst = resolve
         }),
     )
-    const request = jest.fn()
+    const onJoined = jest.fn()
     render(
       themed(
         <JoinConnectedScreen
-          onJoined={jest.fn()}
-          access={{ ready: false, loading: false, signedIn: false, request }}
+          onJoined={onJoined}
+          access={{ ready: false, loading: false, signedIn: false, request: jest.fn() }}
         />,
       ),
     )
     fireEvent.changeText(screen.getByTestId("manual-code-input"), "AB12CD")
     fireEvent.press(screen.getByTestId("claim-seat-button"))
-    expect(screen.getByTestId("claim-seat-button").props.accessibilityState.disabled).toBe(true)
 
     fireEvent.changeText(screen.getByTestId("manual-code-input"), "XY34ZW")
-    expect(screen.getByTestId("claim-seat-button").props.accessibilityState.disabled).toBe(false)
-
     await act(async () => {
-      resolveLookup({ found: true, system: "mtg", format: "commander", playerCount: 4 })
+      resolveFirst({ publicId: "stale-game", mode: "connected", seats: [] })
       await Promise.resolve()
     })
 
-    expect(screen.queryByTestId("join-game-preview")).toBeNull()
-    expect(request).not.toHaveBeenCalled()
-
-    await act(async () => {
-      fireEvent.press(screen.getByTestId("claim-seat-button"))
-    })
-    expect(mockLookupInvite).toHaveBeenLastCalledWith(
-      expect.objectContaining({ manualCode: "XY34ZW" }),
-    )
-    expect(screen.getByTestId("join-game-preview")).toHaveTextContent(/Commander · 4 seats/)
-    expect(request).toHaveBeenCalledWith("Sign in to join this Commander game.")
+    expect(mockClaimSeat).not.toHaveBeenCalled()
+    expect(onJoined).not.toHaveBeenCalled()
+    expect(screen.getByTestId("claim-seat-button")).toBeEnabled()
   })
 
-  it("cancels an in-flight pre-auth lookup when opening the scanner", async () => {
-    let resolveLookup!: (value: {
-      found: true
-      system: string
-      format: string
-      playerCount: number
-    }) => void
-    mockLookupInvite.mockImplementationOnce(
+  it("deduplicates synchronous double-taps while a join lookup is running", async () => {
+    let resolveLookup!: (value: { publicId: string; mode: string; seats: number[] }) => void
+    mockClaimableSeats.mockImplementationOnce(
       () =>
         new Promise((resolve) => {
           resolveLookup = resolve
         }),
     )
-    const request = jest.fn()
-    const onScan = jest.fn()
+    const onJoined = jest.fn()
     render(
       themed(
         <JoinConnectedScreen
-          onJoined={jest.fn()}
-          onScan={onScan}
-          access={{ ready: false, loading: false, signedIn: false, request }}
-        />,
-      ),
-    )
-    fireEvent.changeText(screen.getByTestId("manual-code-input"), "AB12CD")
-    fireEvent.press(screen.getByTestId("claim-seat-button"))
-    fireEvent.press(screen.getByTestId("scan-invite-button"))
-    expect(onScan).toHaveBeenCalledTimes(1)
-    expect(screen.getByTestId("claim-seat-button").props.accessibilityState.disabled).toBe(false)
-
-    await act(async () => {
-      resolveLookup({ found: true, system: "mtg", format: "commander", playerCount: 4 })
-      await Promise.resolve()
-    })
-
-    expect(screen.queryByTestId("join-game-preview")).toBeNull()
-    expect(request).not.toHaveBeenCalled()
-  })
-
-  it("deduplicates synchronous double-taps while a pre-auth lookup is running", async () => {
-    let resolveLookup!: (value: {
-      found: true
-      system: string
-      format: string
-      playerCount: number
-    }) => void
-    mockLookupInvite.mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          resolveLookup = resolve
-        }),
-    )
-    const request = jest.fn()
-    render(
-      themed(
-        <JoinConnectedScreen
-          onJoined={jest.fn()}
-          access={{ ready: false, loading: false, signedIn: false, request }}
+          onJoined={onJoined}
+          access={{ ready: false, loading: false, signedIn: false, request: jest.fn() }}
         />,
       ),
     )
@@ -292,50 +286,19 @@ describe("JoinConnectedScreen", () => {
     fireEvent.press(button)
     fireEvent.press(button)
 
-    expect(mockLookupInvite).toHaveBeenCalledTimes(1)
+    expect(mockClaimableSeats).toHaveBeenCalledTimes(1)
 
     await act(async () => {
-      resolveLookup({ found: true, system: "mtg", format: "commander", playerCount: 4 })
+      resolveLookup({ publicId: "game-public", mode: "connected", seats: [] })
       await Promise.resolve()
     })
-    expect(request).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(onJoined).toHaveBeenCalledWith("game-public"))
   })
 
-  it.each([
-    { system: "none", format: "custom", playerCount: 3 },
-    { system: "mtg", format: "untrusted_custom_ruleset", playerCount: 4 },
-  ])(
-    "falls back to generic preview and sign-in copy for system=$system format=$format",
-    async (lookupResult) => {
-      mockLookupInvite.mockResolvedValueOnce({ found: true, ...lookupResult })
-      const request = jest.fn()
-      render(
-        themed(
-          <JoinConnectedScreen
-            onJoined={jest.fn()}
-            access={{ ready: false, loading: false, signedIn: false, request }}
-          />,
-        ),
-      )
-      fireEvent.changeText(screen.getByTestId("manual-code-input"), "AB12CD")
-      await act(async () => {
-        fireEvent.press(screen.getByTestId("claim-seat-button"))
-      })
-
-      expect(screen.getByTestId("join-game-preview")).toHaveTextContent(
-        new RegExp(`${lookupResult.playerCount} seats`),
-      )
-      expect(screen.getByTestId("join-game-preview")).not.toHaveTextContent(lookupResult.format)
-      expect(request).toHaveBeenCalledWith("Sign in to join this online game.")
-    },
-  )
-
-  it("shows localized update-required feedback before sign-in without opening Clerk", async () => {
-    mockLookupInvite.mockResolvedValueOnce({
-      found: false,
-      updateRequired: true,
-      message: "Raw server message",
-    })
+  it("shows localized update-required feedback while signed out without opening Clerk", async () => {
+    mockClaimableSeats.mockRejectedValueOnce(
+      new ConvexError({ code: "update_required", message: "Update Scryve to join this game" }),
+    )
     const request = jest.fn()
     render(
       themed(
@@ -351,12 +314,11 @@ describe("JoinConnectedScreen", () => {
     })
 
     expect(screen.getByTestId("join-error")).toHaveTextContent("Update Scryve to join this game")
-    expect(screen.queryByTestId("join-game-preview")).toBeNull()
     expect(request).not.toHaveBeenCalled()
   })
 
-  it("shows the invalid-invite error for a dead invite token before sign-in", async () => {
-    mockLookupInvite.mockResolvedValueOnce({ found: false })
+  it("shows the invalid-invite error for a dead invite token while signed out", async () => {
+    mockClaimableSeats.mockResolvedValueOnce({ invalid: true, seats: [] })
     const request = jest.fn()
     render(
       themed(
@@ -398,16 +360,54 @@ describe("JoinConnectedScreen", () => {
         "Reconnect to claim a seat. Seat claims are online-only and are never queued.",
       ),
     ).toHaveLength(1)
-    expect(mockLookupInvite).not.toHaveBeenCalled()
+    expect(mockClaimableSeats).not.toHaveBeenCalled()
     expect(request).not.toHaveBeenCalled()
   })
 
-  it("falls through to generic sign-in when pre-auth lookup is rate limited", async () => {
-    mockLookupInvite.mockRejectedValueOnce(
+  it("surfaces the guest limit card only on guest_rate_limited, lets sign-in auto-continue, and offers Nearby", async () => {
+    mockClaimSeat.mockRejectedValueOnce(
       new ConvexError({
-        code: "rate_limited",
-        message: "Too many requests at once. Try again in 30 seconds.",
+        code: "guest_rate_limited",
+        message: "Guest play limit reached",
         retryAfterMs: 30_000,
+      }),
+    )
+    const request = jest.fn()
+    const onUseNearby = jest.fn()
+    const onJoined = jest.fn()
+    const form = (ready: boolean) =>
+      themed(
+        <JoinConnectedScreen
+          onJoined={onJoined}
+          onUseNearby={onUseNearby}
+          access={{ ready, loading: false, signedIn: ready, request }}
+        />,
+      )
+    const view = render(form(false))
+    fireEvent.changeText(view.getByTestId("manual-code-input"), "AB12CD")
+    await act(async () => {
+      fireEvent.press(view.getByTestId("claim-seat-button"))
+    })
+
+    expect(view.queryByTestId("join-error")).toBeNull()
+    expect(view.getByTestId("join-guest-rate-limit-card")).toBeTruthy()
+    expect(request).not.toHaveBeenCalled()
+
+    fireEvent.press(view.getByTestId("join-guest-limit-nearby"))
+    expect(onUseNearby).toHaveBeenCalledTimes(1)
+
+    fireEvent.press(view.getByTestId("join-guest-limit-sign-in"))
+    expect(request).toHaveBeenCalledWith("Sign in to join this online game.")
+
+    view.rerender(form(true))
+    await waitFor(() => expect(onJoined).toHaveBeenCalledWith("game-public"))
+  })
+
+  it("opens sign-in and auto-continues when a guest joins a lobby that requires decks", async () => {
+    mockClaimableSeats.mockRejectedValueOnce(
+      new ConvexError({
+        code: "deck_required_sign_in",
+        message: "Sign in to join a game that requires decks",
       }),
     )
     const request = jest.fn()
@@ -425,16 +425,15 @@ describe("JoinConnectedScreen", () => {
       fireEvent.press(view.getByTestId("claim-seat-button"))
     })
 
-    expect(view.queryByTestId("join-error")).toBeNull()
-    expect(view.queryByTestId("join-game-preview")).toBeNull()
     expect(request).toHaveBeenCalledWith("Sign in to join this online game.")
+    expect(view.queryByTestId("join-guest-rate-limit-card")).toBeNull()
 
     view.rerender(form(true))
     await waitFor(() => expect(onJoined).toHaveBeenCalledWith("game-public"))
   })
 
-  it("keeps too_many_join_attempts blocked before sign-in", async () => {
-    mockLookupInvite.mockRejectedValueOnce(
+  it("keeps too_many_join_attempts blocked while signed out without opening Clerk", async () => {
+    mockClaimableSeats.mockRejectedValueOnce(
       new ConvexError({
         code: "too_many_join_attempts",
         message: "Too many join attempts; wait a minute and try again",

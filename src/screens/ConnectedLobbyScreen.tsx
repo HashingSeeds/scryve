@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react"
 import { Share } from "react-native"
-import { useConvex, useMutation, useQuery } from "convex/react"
+import { useConvex, useConvexAuth, useMutation, useQuery } from "convex/react"
 import type { FunctionArgs } from "convex/server"
 
 import { ConvexQueryBoundary } from "@/features/async/ConvexQueryBoundary"
@@ -8,6 +8,7 @@ import { remoteValue } from "@/features/async/remoteState"
 import { readPublicCloudConfig } from "@/features/auth/config"
 import { useRevenueCat } from "@/features/billing/RevenueCatContext"
 import { onlineOnlyNotice, type LobbyExitAction } from "@/features/connected/connectedCopy"
+import { loadGuestToken, removeGuestSession } from "@/features/connected/guestSession"
 import { buildInviteQrPayload, buildInviteUrl } from "@/features/connected/inviteLinks"
 import type { LobbyDeckState, LobbyDeviceDecks } from "@/features/connected/LobbySeatList"
 import { removeResumeEntryEverywhere } from "@/features/connected/persistence"
@@ -64,7 +65,10 @@ export function ConnectedLobbyScreen({
             onBack={
               onBack
                 ? () => {
-                    if (gone) removeResumeEntryEverywhere(publicId)
+                    if (gone) {
+                      removeResumeEntryEverywhere(publicId)
+                      removeGuestSession(publicId)
+                    }
                     onBack()
                   }
                 : undefined
@@ -101,10 +105,15 @@ function ConnectedLobbyContent({
   onAddDeck?: () => void
 }) {
   const deviceId = useRef(new LocalGameRepository().getDeviceId()).current
+  const { isAuthenticated } = useConvexAuth()
+  const guestToken = loadGuestToken(publicId)
+  const guestArg = guestToken ? { guestToken } : {}
+  const isGuest = !isAuthenticated && Boolean(guestToken)
   const lobby = useQuery(api.games.lobbyProjection, {
     publicId,
     deviceId,
     includeRecentOperationIds: false,
+    ...guestArg,
   })
   const isWebSocketConnected = useConvexOnline()
   const updateSettings = useMutation(api.games.updateLobbySettings)
@@ -118,8 +127,12 @@ function ConnectedLobbyContent({
     lobby.players.some((player) => player.controlledByMe && !player.editsAnySeat)
   useEffect(() => {
     if (unmarkedSeat && isWebSocketConnected)
-      noteAnySeatSupport({ publicId, deviceId }).catch(() => undefined)
-  }, [deviceId, isWebSocketConnected, noteAnySeatSupport, publicId, unmarkedSeat])
+      noteAnySeatSupport({
+        publicId,
+        deviceId,
+        ...(guestToken ? { guestToken } : {}),
+      }).catch(() => undefined)
+  }, [deviceId, guestToken, isWebSocketConnected, noteAnySeatSupport, publicId, unmarkedSeat])
   const leave = useMutation(api.games.leaveMyGame)
   const abandon = useMutation(api.games.abandonGame)
   const convex = useConvex()
@@ -223,8 +236,8 @@ function ConnectedLobbyContent({
     setSavingSettings(true)
     try {
       setActionError(undefined)
-      if ("swap" in settings) await swapSeats({ publicId, ...settings.swap })
-      else await updateSettings({ publicId, ...settings })
+      if ("swap" in settings) await swapSeats({ publicId, ...settings.swap, ...guestArg })
+      else await updateSettings({ publicId, ...settings, ...guestArg })
     } catch (cause) {
       setActionError(convexErrorMessage(cause, translate("connected:lobby.errors.updateSettings")))
     } finally {
@@ -244,7 +257,7 @@ function ConnectedLobbyContent({
     setStarting(true)
     try {
       setActionError(undefined)
-      await start({ publicId })
+      await start({ publicId, ...guestArg })
     } catch (cause) {
       setActionError(
         convexErrorMessage(
@@ -291,6 +304,7 @@ function ConnectedLobbyContent({
         shape: !pro ? draft.shape : isPlayerMarkShape(freeShape) ? freeShape : shapeForSeat(seat),
         proShape: pro ? draft.shape : null,
         ...(keepColor ? { keepColor } : {}),
+        ...guestArg,
       })
       return true
     } catch (cause) {
@@ -309,8 +323,9 @@ function ConnectedLobbyContent({
     try {
       setLeaving(true)
       setActionError(undefined)
-      if (action === "abandon") await abandon({ publicId })
-      else await leave({ publicId, deviceId })
+      if (action === "abandon") await abandon({ publicId, ...guestArg })
+      else await leave({ publicId, deviceId, ...guestArg })
+      if (isGuest) removeGuestSession(publicId)
       onLeft?.()
       return true
     } catch (cause) {
@@ -354,7 +369,9 @@ function ConnectedLobbyContent({
       onExit={confirmExit}
       onBack={onBack}
       onChangePlayerCount={(playerCount) => void changeSettings({ playerCount })}
-      onChangeDeckRequired={(deckRequired) => void changeSettings({ deckRequired })}
+      onChangeDeckRequired={
+        isGuest ? undefined : (deckRequired) => void changeSettings({ deckRequired })
+      }
       onSwapSeats={
         lobby.isHost && isTeamVariant(lobby.variant)
           ? (first, second) => void changeSettings({ swap: { first, second } })
@@ -365,45 +382,52 @@ function ConnectedLobbyContent({
         manualCode,
         onShare: inviteUrl || manualCode ? shareInvite : undefined,
         // why: same rule as the board's canWatch; this screen is always cloud and has already ruled out abandoned games.
-        ...(lobby.isHost
+        ...(lobby.isHost && !isGuest
           ? { watch: (sheet) => <WatchSheet publicId={publicId} {...sheet} /> }
           : {}),
       }}
-      decks={{
-        source: (render) => (
-          <LobbyDeckSource online={isWebSocketConnected} onUse={chooseVersion}>
-            {render}
-          </LobbyDeckSource>
-        ),
-        selectingSeats: selectingDeckSeats,
-        onSelect: (seat, deckVersionId) => void chooseVersion(seat, deckVersionId),
-        shared: {
-          decks: sharedDecks.map(lobbySharedDeck),
-          onUse: (seat, deckKey) => void seatSharedDeck(seat, deckKey),
-        },
-        onManage: onManageDecks ? () => onManageDecks(lobby.system) : undefined,
-        onAddDeck,
-      }}
+      decks={
+        isGuest
+          ? undefined
+          : {
+              source: (render) => (
+                <LobbyDeckSource online={isWebSocketConnected} onUse={chooseVersion}>
+                  {render}
+                </LobbyDeckSource>
+              ),
+              selectingSeats: selectingDeckSeats,
+              onSelect: (seat, deckVersionId) => void chooseVersion(seat, deckVersionId),
+              shared: {
+                decks: sharedDecks.map(lobbySharedDeck),
+                onUse: (seat, deckKey) => void seatSharedDeck(seat, deckKey),
+              },
+              onManage: onManageDecks ? () => onManageDecks(lobby.system) : undefined,
+              onAddDeck,
+            }
+      }
       appearance={{
         saving: savingAppearance,
-        proLocked: !billing.isCountPro,
-        foil: billing.isFoil,
+        proLocked: isGuest || !billing.isCountPro,
+        foil: !isGuest && billing.isFoil,
         save: saveAppearance,
         presentPaywall: async () => {
           await billing.presentPaywall()
         },
       }}
-      onReport={(seat) =>
-        seat.playerId
-          ? setPlayerToReport({
-              playerId: seat.playerId,
-              seat: seat.seat,
-              displayName: seat.displayName,
-              color: seat.color,
-              ...(shownMarkShape(seat) ? { shape: shownMarkShape(seat) } : {}),
-              controlledByMe: false,
-            })
-          : undefined
+      onReport={
+        isGuest
+          ? undefined
+          : (seat) =>
+              seat.playerId
+                ? setPlayerToReport({
+                    playerId: seat.playerId,
+                    seat: seat.seat,
+                    displayName: seat.displayName,
+                    color: seat.color,
+                    ...(shownMarkShape(seat) ? { shape: shownMarkShape(seat) } : {}),
+                    controlledByMe: false,
+                  })
+                : undefined
       }
     >
       {playerToReport ? (

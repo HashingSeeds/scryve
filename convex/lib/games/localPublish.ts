@@ -9,14 +9,14 @@ import {
   publishedMatchValidator,
 } from "../../matches"
 import { resolvePlayerAppearances } from "../appearance"
-import { requireUser } from "../auth"
+import { findGuestPlayer, requireUser, resolveOptionalUser } from "../auth"
 import { assertDeckGameFormat, DEFAULT_DECK_GAME } from "../deckGames"
 import { assertDeckKey, assertDeckFingerprint, pinnedDeck } from "../deckKeys"
 import { limitResultRate } from "../deckRateLimits"
 import { sharedSeatDeck, type SharedSeatDeck } from "../deckShares"
 import { gatedTableState } from "../gameEngine"
 import { storedDesignations } from "../gameEngineConvex"
-import { limitGameRate } from "../gameRateLimits"
+import { limitGameLookup, limitGameRate } from "../gameRateLimits"
 import { gameRecapValidator } from "../gameRecap"
 import {
   commanderField,
@@ -967,15 +967,31 @@ export const claimNearbySeat = mutationHandler({
  * without a device (installed clients) exempts any seat of theirs, so it never refuses a
  * claim that would succeed.
  */
+function isSeatClaimed(player: Pick<Doc<"gamePlayers">, "userId" | "guestTokenHash">) {
+  return player.userId !== undefined || player.guestTokenHash !== undefined
+}
+
 function isFullFor(
   game: Doc<"games">,
   players: readonly Doc<"gamePlayers">[],
-  userId: Id<"users">,
+  userId: Id<"users"> | undefined,
+  guestPlayerId: Id<"gamePlayers"> | undefined,
   deviceId: string | undefined,
 ) {
-  const mine = players.filter((player) => player.userId === userId)
-  if (game.status === "active")
-    return mine.length === 0 && players.every((player) => player.userId !== undefined)
+  const mine =
+    userId !== undefined
+      ? players.filter((player) => player.userId === userId)
+      : guestPlayerId !== undefined
+        ? players.filter((player) => player._id === guestPlayerId)
+        : deviceId !== undefined
+          ? players.filter(
+              (player) =>
+                player.userId === undefined &&
+                player.guestTokenHash !== undefined &&
+                player.guestDeviceId === deviceId,
+            )
+          : []
+  if (game.status === "active") return mine.length === 0 && players.every(isSeatClaimed)
   if (mine.some((player) => deviceId === undefined || player.deviceId === deviceId)) return false
   const occupied = new Set(players.map((player) => player.seat))
   return Array.from({ length: game.playerCount }, (_, index) => index + 1).every((seat) =>
@@ -991,46 +1007,62 @@ export const claimableSeats = mutationHandler({
     variants: v.optional(v.array(v.string())),
     maxSeats: v.optional(v.number()),
     deviceId: v.optional(v.string()),
+    guestToken: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    const user = await requireUser(ctx)
-    const clerkUserId = String(user.clerkUserId)
-    if (args.deviceId) assertDeviceId(args.deviceId)
-    /* why: lookups reveal whether a code is live, so they stop once wrong codes or claims spent the join budget. */
-    const joins = await joinAttemptsFor(ctx, clerkUserId)
-    if (
-      joins &&
-      Date.now() - joins.windowStartedAt < JOIN_ATTEMPT_WINDOW_MS &&
-      joins.attempts >= MAX_JOIN_ATTEMPTS
-    )
-      throw tooManyJoinAttempts()
-    await consumeJoinAttempt(ctx, clerkUserId, "seatLookup")
+    const user = await resolveOptionalUser(ctx)
+    if (args.deviceId !== undefined) assertDeviceId(args.deviceId)
+    if (user) {
+      const clerkUserId = String(user.clerkUserId)
+      /* why: lookups reveal whether a code is live, so they stop once wrong codes or claims spent the join budget. */
+      const joins = await joinAttemptsFor(ctx, clerkUserId)
+      if (
+        joins &&
+        Date.now() - joins.windowStartedAt < JOIN_ATTEMPT_WINDOW_MS &&
+        joins.attempts >= MAX_JOIN_ATTEMPTS
+      )
+        throw tooManyJoinAttempts()
+      await consumeJoinAttempt(ctx, clerkUserId, "seatLookup")
+    } else {
+      if (!args.deviceId)
+        throw new ConvexError({ code: "unauthenticated", message: "Authentication required" })
+      await limitGameLookup(ctx, args.deviceId)
+    }
     await assertInviteGuessesOpen(ctx, args)
     const game = await joinableInviteGame(ctx, args)
     if (!game) {
-      await recordFailedInvite(ctx, clerkUserId, args)
+      if (user) await recordFailedInvite(ctx, String(user.clerkUserId), args)
+      else await countMissedCode(ctx, args)
       // why: clients that predate `invalid` see no seats and fall through to claimSeat, which throws.
       return { invalid: true as const, seats: [] }
     }
     assertClientPlaysGame(game, args)
     assertClientSeesSeats(game, args)
+    if (!user && game.deckRequired === true)
+      throw new ConvexError({
+        code: "deck_required_sign_in",
+        message: "Sign in to join a game that requires decks",
+      })
     const players = await playersForGame(ctx, game._id)
-    for (const seated of players) {
-      if (!seated.userId || seated.userId === user._id) continue
-      if (await isBlockedBetween(ctx, user._id, seated.userId))
-        throw new ConvexError({
-          code: "blocked_player",
-          message: "You cannot join a game with a player you blocked or who blocked you",
-        })
+    if (user) {
+      for (const seated of players) {
+        if (!seated.userId || seated.userId === user._id) continue
+        if (await isBlockedBetween(ctx, user._id, seated.userId))
+          throw new ConvexError({
+            code: "blocked_player",
+            message: "You cannot join a game with a player you blocked or who blocked you",
+          })
+      }
     }
+    const guestPlayer = !user ? await findGuestPlayer(ctx, game._id, args.guestToken) : null
     /* why: a full game says so before the client asks to finish its local game, with the error claimSeat throws, which installed clients already show. */
-    if (isFullFor(game, players, user._id, args.deviceId))
+    if (isFullFor(game, players, user?._id, guestPlayer?._id, args.deviceId))
       throw new ConvexError({ code: "game_full", message: "Lobby is full" })
     return {
       publicId: game.publicId,
       mode: game.mode,
       seats: players
-        .filter((player) => player.userId === undefined)
+        .filter((player) => !isSeatClaimed(player))
         .map((player) => player.seat)
         .sort((left, right) => left - right),
     }

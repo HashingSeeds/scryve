@@ -1,9 +1,12 @@
+import { useEffect, useState } from "react"
 import { router, useLocalSearchParams } from "expo-router"
 
 import { ConvexQueryBoundary } from "@/features/async/ConvexQueryBoundary"
 import { useAuthAccess } from "@/features/auth/AuthContext"
 import { ConnectedGate } from "@/features/connected/ConnectedGate"
 import { ConnectedSummarySource } from "@/features/connected/ConnectedSummarySource"
+import { loadGuestSession } from "@/features/connected/guestSession"
+import { GuestSummarySavePrompt } from "@/features/connected/GuestSummarySavePrompt"
 import { isDeviceGameOwner } from "@/features/game/localGameClaims"
 import { localGameRepository } from "@/features/game/localPersistence"
 import { namedDeck } from "@/features/stats/deckChoices"
@@ -34,10 +37,19 @@ export default function GameSummaryRoute() {
     typeof gameId === "string" && (source === "connected" || (!detail && auth.isSignedIn))
       ? gameId
       : undefined
+  const routeGameId = typeof gameId === "string" ? gameId : undefined
+  const [guestPromptToken, setGuestPromptToken] = useState<string | undefined>(() =>
+    routeGameId ? loadGuestSession(routeGameId)?.guestToken : undefined,
+  )
+  useEffect(() => {
+    setGuestPromptToken(routeGameId ? loadGuestSession(routeGameId)?.guestToken : undefined)
+  }, [routeGameId])
+  const liveGuestToken = routeGameId ? loadGuestSession(routeGameId)?.guestToken : undefined
+  const guestToken = liveGuestToken ?? guestPromptToken
 
   if (connectedId) {
     return (
-      <ConnectedGate onBack={onBack}>
+      <ConnectedGate guestGameId={connectedId} onBack={onBack}>
         <ConvexQueryBoundary
           resetKey={connectedId}
           fallback={({ retry }) => (
@@ -52,7 +64,7 @@ export default function GameSummaryRoute() {
             />
           )}
         >
-          <ConnectedSummarySource publicId={connectedId}>
+          <ConnectedSummarySource publicId={connectedId} guestToken={guestToken}>
             {({ summary, timeline, viewerPlayerIds }) => (
               <GameSummaryScreen
                 summary={summary}
@@ -63,7 +75,14 @@ export default function GameSummaryRoute() {
                   router.push({ pathname: "/feedback/new", params: { kind: "bug" } })
                 }
                 onFeedback={() => router.push("/support")}
-                moderation={{ publicId: connectedId, viewerPlayerIds }}
+                moderation={
+                  auth.isSignedIn ? { publicId: connectedId, viewerPlayerIds } : undefined
+                }
+                headerNotice={
+                  guestToken ? (
+                    <GuestSummarySavePrompt publicId={connectedId} guestToken={guestToken} />
+                  ) : undefined
+                }
               />
             )}
           </ConnectedSummarySource>
@@ -95,7 +114,12 @@ export default function GameSummaryRoute() {
               router.push({ pathname: "/connected/decks/add", params: { gameId: detail.game.id } })
           : undefined
       }
-      gameId={typeof gameId === "string" ? gameId : undefined}
+      gameId={routeGameId}
+      headerNotice={
+        auth.configured && routeGameId && guestToken ? (
+          <GuestSummarySavePrompt publicId={routeGameId} guestToken={guestToken} />
+        ) : undefined
+      }
       onOpenSupport={() => router.push({ pathname: "/feedback/new", params: { kind: "bug" } })}
       onFeedback={() => router.push("/support")}
     />

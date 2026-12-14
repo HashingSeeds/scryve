@@ -11,14 +11,23 @@ import {
   resolvePlayerAppearances,
   type PlayerMarkShape,
 } from "../appearance"
-import { requireHost, requireMembership, requireSeatOwner, requireUser } from "../auth"
+import {
+  isGameHost,
+  requireGameActor,
+  requireGameHost,
+  requireGameSeatOwner,
+  requireHost,
+  requireSeatOwner,
+  type GameHostActor,
+} from "../auth"
 import { pinnedDeck } from "../deckKeys"
 import { deckHasPartners, deckStartingValue } from "../deckStartingValue"
-import { limitGameRate } from "../gameRateLimits"
+import { limitGameRate, limitGameWriteForActor } from "../gameRateLimits"
 import { commanderLethalDamage, controlsSeat } from "../gameRules"
 import { gameWriteError } from "../gameWriteErrors"
 import { canSetMatchBestOf } from "../matchResults"
 import { isMulliganCount, mulliganHandSize } from "../mulligans"
+import { nameFailsGate } from "../nameFilter"
 import { assertDeckLabel, deckLabelValidator } from "../opponentDecks"
 import {
   assertAllowedColor,
@@ -96,6 +105,7 @@ export const setMyAppearance = mutationHandler({
     // why: installed clients omit it, which must leave the seat's Pro mark as it is.
     proShape: v.optional(v.union(v.string(), v.null())),
     keepColor: v.optional(v.boolean()),
+    guestToken: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     assertAllowedColor(args.color)
@@ -106,8 +116,9 @@ export const setMyAppearance = mutationHandler({
         code: "game_not_lobby",
         message: "Appearance can only change in a lobby",
       })
-    const { user, player } = await requireSeatOwner(ctx, game._id, args.seat)
-    await limitGameRate(ctx, "gameWrite", user._id)
+    const actor = await requireGameSeatOwner(ctx, game._id, args.seat, args.guestToken)
+    const { player } = actor
+    await limitGameWriteForActor(ctx, actor)
     const players = await playersForGame(ctx, game._id)
     const requested = {
       color: (args.keepColor ? player.color : args.color).toUpperCase(),
@@ -118,7 +129,11 @@ export const setMyAppearance = mutationHandler({
       throw appearanceTaken()
     const proMark =
       typeof args.proShape === "string"
-        ? { foil: undefined, ...(await requireProMark(ctx, user, args.proShape)) }
+        ? actor.kind === "user"
+          ? { foil: undefined, ...(await requireProMark(ctx, actor.user, args.proShape)) }
+          : (() => {
+              throw new ConvexError({ code: "pro_required", message: "Pro marks need Scryve Pro" })
+            })()
         : args.proShape === null
           ? { proShape: undefined, foil: undefined }
           : {}
@@ -140,19 +155,21 @@ export const updateLobbySettings = mutationHandler({
     publicId: v.string(),
     playerCount: v.optional(v.number()),
     deckRequired: v.optional(v.boolean()),
+    guestToken: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     const game = await gameByPublicId(ctx, args.publicId)
-    const host = await requireHost(ctx, game)
-    await limitGameRate(ctx, "gameWrite", host._id)
+    const host = await requireGameHost(ctx, game, args.guestToken)
+    await limitGameWriteForActor(ctx, host)
     if (game.status !== "lobby")
       throw new ConvexError({
         code: "lobby_settings_not_allowed",
         message: "Lobby settings can only change in a lobby",
       })
     const system = gameDeckRules(game)[0]
-    assertDeckRequirementSupported(system, args.deckRequired)
-    const deckRequired = attachesDecks(system) ? args.deckRequired : undefined
+    const requestedDeckRequired = host.kind === "guest" ? false : args.deckRequired
+    assertDeckRequirementSupported(system, requestedDeckRequired)
+    const deckRequired = attachesDecks(system) ? requestedDeckRequired : undefined
     if (args.playerCount !== undefined) {
       try {
         assertPlayerCount(args.playerCount)
@@ -205,11 +222,11 @@ export const setupInviteValidator = v.object({
 export async function applyActiveGameSetup(
   ctx: MutationCtx,
   game: Doc<"games">,
-  host: Doc<"users">,
+  host: GameHostActor,
   setupPatch: ActiveSetupPatch,
   invite?: Infer<typeof setupInviteValidator>,
 ) {
-  await limitGameRate(ctx, "gameWrite", host._id)
+  await limitGameWriteForActor(ctx, host)
   if (game.status !== "active")
     throw new ConvexError({
       code: "game_not_active",
@@ -467,21 +484,27 @@ export const updateGameSetup = mutationHandler({
     publicId: v.string(),
     setup: activeSetupValidator,
     invite: v.optional(setupInviteValidator),
+    guestToken: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     const game = await gameByPublicId(ctx, args.publicId)
-    const host = await requireHost(ctx, game)
+    const host = await requireGameHost(ctx, game, args.guestToken)
     await applyActiveGameSetup(ctx, game, host, args.setup, args.invite)
     return { publicId: game.publicId }
   },
 })
 
 export const swapLobbySeats = mutationHandler({
-  args: { publicId: v.string(), first: v.number(), second: v.number() },
+  args: {
+    publicId: v.string(),
+    first: v.number(),
+    second: v.number(),
+    guestToken: v.optional(v.string()),
+  },
   handler: async (ctx, args) => {
     const game = await gameByPublicId(ctx, args.publicId)
-    const host = await requireHost(ctx, game)
-    await limitGameRate(ctx, "gameWrite", host._id)
+    const host = await requireGameHost(ctx, game, args.guestToken)
+    await limitGameWriteForActor(ctx, host)
     if (game.status !== "lobby")
       throw new ConvexError({
         code: "lobby_settings_not_allowed",
@@ -533,10 +556,10 @@ async function keepTeamColors(
 }
 
 export const startGame = mutationHandler({
-  args: { publicId: v.string() },
+  args: { publicId: v.string(), guestToken: v.optional(v.string()) },
   handler: async (ctx, args) => {
     const game = await gameByPublicId(ctx, args.publicId)
-    await requireHost(ctx, game)
+    await requireGameHost(ctx, game, args.guestToken)
     if (game.status !== "lobby")
       throw new ConvexError({ code: "game_not_lobby", message: "Only a lobby can be started" })
     const players = await playersForGame(ctx, game._id)
@@ -638,22 +661,29 @@ export const startGame = mutationHandler({
 })
 
 export const revealMyRole = mutationHandler({
-  args: { publicId: v.string(), deviceId: v.string() },
+  args: { publicId: v.string(), deviceId: v.string(), guestToken: v.optional(v.string()) },
   handler: async (ctx, args) => {
     assertDeviceId(args.deviceId)
     const game = await gameByPublicId(ctx, args.publicId)
-    const user = await requireUser(ctx)
-    const player = (
-      await ctx.db
-        .query("gamePlayers")
-        .withIndex("by_game_user", (q) => q.eq("gameId", game._id).eq("userId", user._id))
-        .take(MAX_PLAYERS_PER_GAME_READ)
-    ).find((seat) => holdsSeatOnDevice(seat, user._id, args.deviceId))
+    const actor = await requireGameActor(ctx, game._id, args.guestToken)
+    const player =
+      actor.kind === "user"
+        ? (
+            await ctx.db
+              .query("gamePlayers")
+              .withIndex("by_game_user", (q) =>
+                q.eq("gameId", game._id).eq("userId", actor.user._id),
+              )
+              .take(MAX_PLAYERS_PER_GAME_READ)
+          ).find((seat) => holdsSeatOnDevice(seat, actor.user._id, args.deviceId))
+        : actor.player.deviceId === undefined || actor.player.deviceId === args.deviceId
+          ? actor.player
+          : undefined
     if (!player) throw gameWriteError("game_membership_required", "Game membership required")
     if (player.role === undefined)
       throw new ConvexError({ code: "no_hidden_roles", message: "This game has no hidden roles" })
     if (player.roleRevealed !== true) {
-      await limitGameRate(ctx, "gameWrite", user._id)
+      await limitGameWriteForActor(ctx, actor)
       if (game.status !== "active") throw gameWriteError("game_not_active", "Game is not active")
       await ctx.db.patch(player._id, { roleRevealed: true })
     }
@@ -662,22 +692,29 @@ export const revealMyRole = mutationHandler({
 })
 
 export const noteAnySeatSupport = mutationHandler({
-  args: { publicId: v.string(), deviceId: v.optional(v.string()) },
+  args: {
+    publicId: v.string(),
+    deviceId: v.optional(v.string()),
+    guestToken: v.optional(v.string()),
+  },
   handler: async (ctx, args) => {
     if (args.deviceId) assertDeviceId(args.deviceId)
     const game = await gameByPublicId(ctx, args.publicId)
     if (game.status !== "lobby") return
-    const user = await requireUser(ctx)
-    const seats = await ctx.db
-      .query("gamePlayers")
-      .withIndex("by_game_user", (q) => q.eq("gameId", game._id).eq("userId", user._id))
-      .take(MAX_PLAYERS_PER_GAME_READ)
+    const actor = await requireGameActor(ctx, game._id, args.guestToken)
+    const seats =
+      actor.kind === "user"
+        ? await ctx.db
+            .query("gamePlayers")
+            .withIndex("by_game_user", (q) => q.eq("gameId", game._id).eq("userId", actor.user._id))
+            .take(MAX_PLAYERS_PER_GAME_READ)
+        : [actor.player]
     const behind = seats.filter(
       (seat) =>
         !seat.editsAnySeat && (seat.deviceId === undefined || seat.deviceId === args.deviceId),
     )
     if (behind.length === 0) return
-    await limitGameRate(ctx, "gameWrite", user._id)
+    await limitGameWriteForActor(ctx, actor)
     for (const seat of behind) await ctx.db.patch(seat._id, { editsAnySeat: true })
     await ctx.db.patch(game._id, { updatedAt: Date.now() })
   },
@@ -689,6 +726,7 @@ export const updateMySeat = mutationHandler({
     seat: v.number(),
     displayName: v.string(),
     color: v.string(),
+    guestToken: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     const game = await gameByPublicId(ctx, args.publicId)
@@ -697,9 +735,15 @@ export const updateMySeat = mutationHandler({
         code: "game_not_lobby",
         message: "Seat metadata can only change in the lobby",
       })
-    const { user, player } = await requireSeatOwner(ctx, game._id, args.seat)
-    await limitGameRate(ctx, "gameWrite", user._id)
+    const actor = await requireGameSeatOwner(ctx, game._id, args.seat, args.guestToken)
+    const { player } = actor
+    await limitGameWriteForActor(ctx, actor)
     const displayName = assertDisplayName(args.displayName)
+    if (actor.kind === "guest" && nameFailsGate(displayName))
+      throw new ConvexError({
+        code: "display_name_not_allowed",
+        message: "Choose a different display name",
+      })
     assertAllowedColor(args.color)
     const color = args.color.toUpperCase()
     if (color !== player.color.toUpperCase()) {
@@ -714,11 +758,11 @@ export const updateMySeat = mutationHandler({
 
 /** why: every device may tap at once, so the first call decides and later ones return what it decided. */
 export const rollFirstPlayer = mutationHandler({
-  args: { publicId: v.string() },
+  args: { publicId: v.string(), guestToken: v.optional(v.string()) },
   handler: async (ctx, args) => {
     const game = await gameByPublicId(ctx, args.publicId)
-    const { user } = await requireMembership(ctx, game._id)
-    await limitGameRate(ctx, "gameWrite", user._id)
+    const actor = await requireGameActor(ctx, game._id, args.guestToken)
+    await limitGameWriteForActor(ctx, actor)
     if (game.status !== "active" || game.firstPlayerMode !== "roll")
       throw gameWriteError("game_not_active", "This game doesn't roll for first player")
     if (game.firstPlayerId || game.firstChooser || game.firstPlayerSkipped) return
@@ -756,11 +800,15 @@ function rollOff(seats: readonly Id<"gamePlayers">[], sides: number) {
 }
 
 export const chooseFirstPlayer = mutationHandler({
-  args: { publicId: v.string(), playerId: v.id("gamePlayers") },
+  args: {
+    publicId: v.string(),
+    playerId: v.id("gamePlayers"),
+    guestToken: v.optional(v.string()),
+  },
   handler: async (ctx, args) => {
     const game = await gameByPublicId(ctx, args.publicId)
-    const { user } = await requireMembership(ctx, game._id)
-    await limitGameRate(ctx, "gameWrite", user._id)
+    const actor = await requireGameActor(ctx, game._id, args.guestToken)
+    await limitGameWriteForActor(ctx, actor)
     if (game.status !== "active") throw gameWriteError("game_not_active", "The game isn't active")
     if (game.firstPlayerId || game.firstPlayerSkipped) return
     const players = await playersForGame(ctx, game._id)
@@ -770,7 +818,11 @@ export const chooseFirstPlayer = mutationHandler({
       game.firstChooser && players.find((seat) => seat._id === game.firstChooser!.playerId)
     if (chooser) {
       const decides =
-        chooser.userId === undefined ? game.hostUserId === user._id : chooser.userId === user._id
+        chooser.userId !== undefined
+          ? actor.kind === "user" && chooser.userId === actor.user._id
+          : chooser.guestTokenHash !== undefined
+            ? actor.kind === "guest" && chooser._id === actor.player._id
+            : isGameHost(game, actor)
       if (!decides)
         throw gameWriteError("seat_owner_required", "That player chooses who goes first")
     } else if (game.firstPlayerMode !== "pick")
@@ -785,11 +837,11 @@ export const chooseFirstPlayer = mutationHandler({
 
 /** why: every device may tap Skip or Roll at once; persisting Skip on the game stops late rolls or picks from stranding a seat waiting on a chooser. */
 export const skipFirstPlayer = mutationHandler({
-  args: { publicId: v.string() },
+  args: { publicId: v.string(), guestToken: v.optional(v.string()) },
   handler: async (ctx, args) => {
     const game = await gameByPublicId(ctx, args.publicId)
-    const { user } = await requireMembership(ctx, game._id)
-    await limitGameRate(ctx, "gameWrite", user._id)
+    const actor = await requireGameActor(ctx, game._id, args.guestToken)
+    await limitGameWriteForActor(ctx, actor)
     if (game.status !== "active") throw gameWriteError("game_not_active", "The game isn't active")
     if (game.firstPlayerId || game.firstPlayerSkipped) return
     if (game.firstChooser) {
@@ -797,7 +849,11 @@ export const skipFirstPlayer = mutationHandler({
       const chooser = players.find((seat) => seat._id === game.firstChooser!.playerId)
       if (chooser) {
         const decides =
-          chooser.userId === undefined ? game.hostUserId === user._id : chooser.userId === user._id
+          chooser.userId !== undefined
+            ? actor.kind === "user" && chooser.userId === actor.user._id
+            : chooser.guestTokenHash !== undefined
+              ? actor.kind === "guest" && chooser._id === actor.player._id
+              : isGameHost(game, actor)
         if (!decides)
           throw gameWriteError("seat_owner_required", "That player chooses who goes first")
       }
@@ -871,12 +927,13 @@ export const setSeatPartners = mutationHandler({
     seat: v.number(),
     partners: v.boolean(),
     deviceId: v.string(),
+    guestToken: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     assertDeviceId(args.deviceId)
     const game = await gameByPublicId(ctx, args.publicId)
-    const { user } = await requireMembership(ctx, game._id)
-    await limitGameRate(ctx, "gameWrite", user._id)
+    const actor = await requireGameActor(ctx, game._id, args.guestToken)
+    await limitGameWriteForActor(ctx, actor)
     if (game.status !== "active") throw gameWriteError("game_not_active", "Game is not active")
     if (commanderLethalDamage(...gameDeckRules(game)) === undefined || isTeamVariant(game.variant))
       throw new ConvexError({
@@ -885,11 +942,15 @@ export const setSeatPartners = mutationHandler({
       })
     const player = (await playersForGame(ctx, game._id)).find((seat) => seat.seat === args.seat)
     if (!player) throw gameWriteError("seat_owner_required", "Seat-owner permission required")
-    const controls = controlsSeat(player, {
-      userId: user._id,
-      deviceId: args.deviceId,
-      isHost: game.hostUserId === user._id,
-    })
+    const controls = controlsSeat(
+      { ...player, id: player._id },
+      {
+        userId: actor.kind === "user" ? actor.user._id : undefined,
+        playerId: actor.kind === "guest" ? actor.player._id : undefined,
+        deviceId: args.deviceId,
+        isHost: isGameHost(game, actor),
+      },
+    )
     if (!controls && game.lifeEditing !== "anyone")
       throw gameWriteError("seat_owner_required", "Seat-owner permission required")
     if (player.deckPartners) return null

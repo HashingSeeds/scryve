@@ -4,6 +4,7 @@ import type { FunctionArgs } from "convex/server"
 
 import type { OutboxAcknowledgement } from "@/features/sync/outbox"
 
+import { copyGuestSessionToRematch, loadGuestToken } from "./guestSession"
 import { createLobbyIdentifiers } from "./identifiers"
 import type { ConnectedActionEvent, PendingLifeAction, SentWrite } from "./model"
 import { connectedDeploymentScope } from "./persistence"
@@ -84,7 +85,9 @@ export function sendQueuedAction(
   publicId: string,
   { event }: PendingLifeAction,
   sent: SentWrite = {},
+  guestToken?: string,
 ): Promise<OutboxAcknowledgement> {
+  const guest = guestToken ? { guestToken } : {}
   if (event.type === "life.changed")
     return mutations.changeLife({
       publicId,
@@ -95,6 +98,7 @@ export function sendQueuedAction(
       clientCreatedAt: event.clientCreatedAt,
       ...(event.compensatesOperationId ? { undoOf: event.compensatesOperationId } : {}),
       ...sent,
+      ...guest,
     })
   if (event.type === "table.action")
     return mutations.tableAction({
@@ -105,6 +109,7 @@ export function sendQueuedAction(
       ...sent,
       action: event.action,
       ...(event.undoOf ? { undoOf: event.undoOf } : {}),
+      ...guest,
     })
   if (event.type === "commanderDamage.submitted")
     return mutations.submitCommanderDamage({
@@ -119,6 +124,7 @@ export function sendQueuedAction(
       deviceId: event.deviceId,
       clientCreatedAt: event.clientCreatedAt,
       ...sent,
+      ...guest,
     })
   const resolve = event.accepted
     ? mutations.confirmCommanderDamage
@@ -130,6 +136,7 @@ export function sendQueuedAction(
     deviceId: event.deviceId,
     clientCreatedAt: event.clientCreatedAt,
     ...sent,
+    ...guest,
   }).then((claimAcknowledgement) =>
     acknowledgementForQueuedResolution(claimAcknowledgement, event.operationId),
   )
@@ -139,6 +146,8 @@ export function useConnectedGame(publicId: string, ownerId = "anonymous") {
   const { isAuthenticated, isLoading, isRefreshing } = useConvexAuth()
   const isWebSocketConnected = useConvexOnline()
   const scope = useMemo(() => connectedDeploymentScope(), [])
+  const guestToken = loadGuestToken(publicId, scope)
+  const canAccess = isAuthenticated || Boolean(guestToken)
   const changeLife = useMutation(api.games.changeLife)
   const tableAction = useMutation(api.games.tableAction)
   const submitCommanderDamage = useMutation(api.games.submitCommanderDamage)
@@ -159,11 +168,13 @@ export function useConnectedGame(publicId: string, ownerId = "anonymous") {
         publicId,
         action,
         sent,
+        guestToken,
       ),
-    finish: async (result, setup) =>
-      finishMutation({
+    finish: async (result, setup) => {
+      const ack = await finishMutation({
         publicId,
         rematch: { ...(await createLobbyIdentifiers()), ...(setup ? { setup } : {}) },
+        ...(guestToken ? { guestToken } : {}),
         ...(result
           ? {
               result:
@@ -175,12 +186,21 @@ export function useConnectedGame(publicId: string, ownerId = "anonymous") {
                   : result,
             }
           : {}),
-      }),
-    abandon: async (setup) =>
-      abandonMutation({
+      })
+      if (guestToken && ack?.rematchPublicId)
+        copyGuestSessionToRematch(publicId, ack.rematchPublicId, scope)
+      return ack
+    },
+    abandon: async (setup) => {
+      const ack = await abandonMutation({
         publicId,
+        ...(guestToken ? { guestToken } : {}),
         ...(setup ? { rematch: { ...(await createLobbyIdentifiers()), setup } } : {}),
-      }),
+      })
+      if (guestToken && ack?.rematchPublicId)
+        copyGuestSessionToRematch(publicId, ack.rematchPublicId, scope)
+      return ack
+    },
   }
   const session = useConnectedSession({
     publicId,
@@ -192,20 +212,27 @@ export function useConnectedGame(publicId: string, ownerId = "anonymous") {
   const { head, deviceId } = session
   const remote = useQuery(
     api.games.lobbyProjection,
-    isAuthenticated
+    canAccess
       ? {
           publicId,
           deviceId,
           includeRecentOperationIds: false,
           tableVersion: TABLE_VERSION,
+          ...(guestToken ? { guestToken } : {}),
           ...(head ? { operation: operationCheckFor(head) } : {}),
         }
       : "skip",
   )
-  const remoteReady = useRemoteReady(publicId, isAuthenticated, remote)
+  const remoteReady = useRemoteReady(publicId, canAccess, remote)
   return useConnectedRuntime(session, {
     remote,
     operationStatus: remote?.operationStatus,
-    environment: { isAuthenticated, isLoading, isRefreshing, isWebSocketConnected, remoteReady },
+    environment: {
+      isAuthenticated: canAccess,
+      isLoading: guestToken ? false : isLoading,
+      isRefreshing: guestToken ? false : isRefreshing,
+      isWebSocketConnected,
+      remoteReady,
+    },
   })
 }

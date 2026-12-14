@@ -250,6 +250,24 @@ const connected = {
     // Shown at the top of the sign-in sheet when connecting an in-progress local game to the cloud.
     connectLocalReason: "Sign in to move this game online so others can join.",
   },
+  guest: {
+    // Label above the display-name field for a player hosting or joining an online game without an account.
+    nameLabel: "Your name",
+    namePlaceholder: "Shown to the table",
+    // Heading on the card shown only when a signed-out device hits the temporary guest cloud limit.
+    limitTitle: "Sign in to keep playing online",
+    limitBody:
+      "Guest online games are temporarily limited on this device. Sign in to continue right away.",
+    signInAction: "Sign in",
+    // Action on the guest limit card offering local Wi-Fi Nearby play instead of Cloud.
+    useNearbyAction: "Use Nearby instead",
+    // Post-game summary card shown to a signed-out player who played an online game as a guest.
+    summaryTitle: "Played as a guest",
+    summaryBody:
+      "Saved on this device. Sign in to add this game to your account and sync your history.",
+    summarySignIn: "Sign in to save",
+    summarySaved: "Saved to your account.",
+  },
   phoneSeat: {
     // Heading on the dialog that moves a player's seat from a shared board onto their own phone.
     title: "Connect to another device",
@@ -618,7 +636,7 @@ const connected = {
     // Shown at the top of the sign-in sheet after a pre-auth invite lookup matches a live online game. {{game}} is the game format, such as "Commander".
     signInReasonGame: "Sign in to join this {{game}} game.",
     // Shown under the invite code field when signed out, because nearby games on the same Wi-Fi do not need an account.
-    signedOutHint: "Online games need a free account. Nearby games on your Wi-Fi don't.",
+    signedOutHint: "Play online without an account. Sign in to sync history and use decks.",
   },
   treachery: {
     name: "Treachery",

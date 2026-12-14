@@ -46,7 +46,9 @@ export function connectedLogEvent(event: GameEventRecord, viewer: string): Conne
     clientCreatedAt: event.clientCreatedAt,
     ...(action ? { action } : {}),
     ...(event.undoOfOperationId === undefined ? {} : { undoOf: event.undoOfOperationId }),
-    ...(event.actorUserId === viewer ? { mine: true as const } : {}),
+    ...(event.actorUserId === viewer || event.actorPlayerId === viewer
+      ? { mine: true as const }
+      : {}),
   }
 }
 
