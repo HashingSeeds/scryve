@@ -402,6 +402,64 @@ describe("JoinConnectedScreen", () => {
     expect(request).not.toHaveBeenCalled()
   })
 
+  it("falls through to generic sign-in when pre-auth lookup is rate limited", async () => {
+    mockLookupInvite.mockRejectedValueOnce(
+      new ConvexError({
+        code: "rate_limited",
+        message: "Too many requests at once. Try again in 30 seconds.",
+        retryAfterMs: 30_000,
+      }),
+    )
+    const request = jest.fn()
+    const onJoined = jest.fn()
+    const form = (ready: boolean) =>
+      themed(
+        <JoinConnectedScreen
+          onJoined={onJoined}
+          access={{ ready, loading: false, signedIn: ready, request }}
+        />,
+      )
+    const view = render(form(false))
+    fireEvent.changeText(view.getByTestId("manual-code-input"), "AB12CD")
+    await act(async () => {
+      fireEvent.press(view.getByTestId("claim-seat-button"))
+    })
+
+    expect(view.queryByTestId("join-error")).toBeNull()
+    expect(view.queryByTestId("join-game-preview")).toBeNull()
+    expect(request).toHaveBeenCalledWith("Sign in to join this online game.")
+
+    view.rerender(form(true))
+    await waitFor(() => expect(onJoined).toHaveBeenCalledWith("game-public"))
+  })
+
+  it("keeps too_many_join_attempts blocked before sign-in", async () => {
+    mockLookupInvite.mockRejectedValueOnce(
+      new ConvexError({
+        code: "too_many_join_attempts",
+        message: "Too many join attempts; wait a minute and try again",
+      }),
+    )
+    const request = jest.fn()
+    render(
+      themed(
+        <JoinConnectedScreen
+          onJoined={jest.fn()}
+          access={{ ready: false, loading: false, signedIn: false, request }}
+        />,
+      ),
+    )
+    fireEvent.changeText(screen.getByTestId("manual-code-input"), "AB12CD")
+    await act(async () => {
+      fireEvent.press(screen.getByTestId("claim-seat-button"))
+    })
+
+    expect(screen.getByTestId("join-error")).toHaveTextContent(
+      "Too many join attempts; wait a minute and try again",
+    )
+    expect(request).not.toHaveBeenCalled()
+  })
+
   it("claims a seat from a manual code using the profile name and a default appearance", async () => {
     const onJoined = jest.fn()
     render(themed(<JoinConnectedScreen onJoined={onJoined} />))

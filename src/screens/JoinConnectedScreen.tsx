@@ -34,7 +34,7 @@ import { useAppTheme } from "@/theme/context"
 import { $styles } from "@/theme/styles"
 import type { ThemedStyle } from "@/theme/types"
 import { captureAnalytics } from "@/utils/analytics"
-import { convexErrorMessage } from "@/utils/convexError"
+import { convexErrorCode, convexErrorMessage } from "@/utils/convexError"
 import { emitTelemetry } from "@/utils/telemetry"
 
 import { InviteScannerScreen } from "./InviteScannerScreen"
@@ -281,6 +281,16 @@ export function JoinConnectedScreen({
       pendingJoin.start(() => access.request(signInReasonForPreview(matched)))
     } catch (cause) {
       if (!mountedRef.current || lookupSeqRef.current !== seq) return
+      if (convexErrorCode(cause) === "rate_limited") {
+        captureAnalytics("connection_attempt", {
+          action: "join",
+          stage: "failed",
+          reason: "access",
+        })
+        pendingSeatRef.current = seat
+        pendingJoin.start(() => access.request(translate("connected:join.signInReason")))
+        return
+      }
       joinFailed(cause, "request", startedAt)
     } finally {
       if (mountedRef.current && lookupSeqRef.current === seq) {

@@ -250,7 +250,6 @@ export const resolveInvite = mutationHandler({
   },
 })
 
-// why: lets signed-out players verify a join code before signing in without exposing game ids, host identity, or player names.
 export const lookupInvite = mutationHandler({
   args: {
     token: v.optional(v.string()),
@@ -273,7 +272,6 @@ export const lookupInvite = mutationHandler({
       assertClientPlaysGame(game, args)
       assertClientSeesSeats(game, args)
     } catch (cause) {
-      // why: returning instead of throwing keeps the spent lookup rate-limit tokens committed.
       if (
         cause instanceof ConvexError &&
         typeof cause.data === "object" &&
