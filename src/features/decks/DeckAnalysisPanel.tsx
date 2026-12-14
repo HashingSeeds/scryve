@@ -1,9 +1,11 @@
-import { useMemo, useRef } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { ScrollView, View } from "react-native"
 import type { TextStyle, ViewStyle } from "react-native"
 
+import type { FocusedCardDetails } from "@/components/CardFocusDialog"
 import { SectionHeader } from "@/components/NumberLane"
 import { Sheet } from "@/components/Sheet"
+import { Tabs } from "@/components/Tabs"
 import { Text } from "@/components/Text"
 import { TextAction } from "@/components/TextAction"
 import { translate } from "@/i18n/translate"
@@ -24,6 +26,7 @@ import {
   type DeckAnalysisReport,
 } from "./analysis"
 import type { DeckCard } from "./deckCards"
+import { SampleHandPanel } from "./SampleHandPanel"
 import { useDeckCardDetails } from "./useDeckCardDetails"
 import { systemDefinition } from "../../../convex/lib/systems"
 
@@ -42,20 +45,42 @@ export function useDeckAnalysis(game: string, format: string, cards: DeckCard[])
   }, [config, game, cards, format, detailsFor, detailsPending])
 }
 
+type SheetTab = "overview" | "hand"
+
 export function DeckAnalysisSheet({
   visible,
   analysis,
+  cards,
+  detailsFor,
   onClose,
   onChooseCommander,
 }: {
   visible: boolean
   analysis: DeckAnalysisReport
+  cards?: readonly DeckCard[]
+  detailsFor?: (card: DeckCard) => FocusedCardDetails | undefined
   onClose: () => void
   onChooseCommander?: () => void
 }) {
   const { themed } = useAppTheme()
+  const [tab, setTab] = useState<SheetTab>("overview")
+  const [handMounted, setHandMounted] = useState(false)
   // why: card search is a Modal, which iOS refuses to present while this sheet is still leaving.
   const afterClose = useRef<(() => void) | undefined>(undefined)
+
+  useEffect(() => {
+    if (!visible) {
+      setTab("overview")
+      setHandMounted(false)
+    }
+  }, [visible])
+
+  const selectTab = (next: SheetTab) => {
+    if (next === "hand") setHandMounted(true)
+    setTab(next)
+  }
+
+  const canSampleHand = cards !== undefined && detailsFor !== undefined
 
   return (
     <Sheet
@@ -74,17 +99,42 @@ export function DeckAnalysisSheet({
         <Text preset="subheading" tx="decks:build.analysis" />
         <TextAction testID="close-deck-analysis" tx="common:close" onPress={onClose} />
       </View>
+      {canSampleHand ? (
+        <View style={themed($sheetTabs)}>
+          <Tabs
+            testID="deck-analysis-tabs"
+            tabs={[
+              { id: "overview", label: translate("decks:analysis.overview") },
+              { id: "hand", label: translate("decks:analysis.sampleHand") },
+            ]}
+            selectedId={tab}
+            onSelect={selectTab}
+          />
+        </View>
+      ) : null}
       <ScrollView nestedScrollEnabled contentContainerStyle={themed($sheetContent)}>
-        <DeckAnalysisPanel
-          analysis={analysis}
-          onChooseCommander={
-            onChooseCommander &&
-            (() => {
-              afterClose.current = onChooseCommander
-              onClose()
-            })
-          }
-        />
+        {visible && handMounted && canSampleHand ? (
+          <View style={tab === "hand" ? undefined : $hiddenTab}>
+            <SampleHandPanel
+              game={analysis.game}
+              format={analysis.format}
+              cards={cards}
+              detailsFor={detailsFor}
+            />
+          </View>
+        ) : null}
+        {tab === "overview" || !canSampleHand ? (
+          <DeckAnalysisPanel
+            analysis={analysis}
+            onChooseCommander={
+              onChooseCommander &&
+              (() => {
+                afterClose.current = onChooseCommander
+                onClose()
+              })
+            }
+          />
+        ) : null}
       </ScrollView>
     </Sheet>
   )
@@ -455,7 +505,11 @@ const $sheetHeader: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
   borderBottomWidth: 1,
   borderBottomColor: colors.separator,
 })
+const $sheetTabs: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  paddingHorizontal: spacing.lg,
+})
 const $sheetContent: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   paddingHorizontal: spacing.lg,
   paddingBottom: spacing.xl,
 })
+const $hiddenTab: ViewStyle = { display: "none" }

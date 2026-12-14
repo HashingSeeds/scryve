@@ -261,6 +261,12 @@ export type OpeningHandRule = {
   readonly extraDraw?: boolean
 }
 
+export type SampleHandRule = {
+  readonly mulligan: "full" | "pokemonBasic" | "selective" | "none"
+  readonly maxMulligans?: number
+  readonly sidePile?: "prizes" | "life"
+}
+
 export type DeckAnalysisDefinition = {
   readonly model: DeckAnalysisModel
   readonly groupByType?: true
@@ -268,6 +274,7 @@ export type DeckAnalysisDefinition = {
   readonly opening: OpeningHandRule
   readonly formatOpening?: Readonly<Record<string, Partial<OpeningHandRule>>>
   readonly formatMinMain?: Readonly<Record<string, number>>
+  readonly sampleHand: SampleHandRule
 }
 
 export type SystemDefinition = {
@@ -490,6 +497,7 @@ export const SYSTEMS = {
       groupByType: true,
       versionDiff: true,
       opening: { handSize: 7 },
+      sampleHand: { mulligan: "full" },
     },
     resultTracking: true,
     cardFilters: MAGIC_CARD_FILTERS,
@@ -555,6 +563,7 @@ export const SYSTEMS = {
         rush: { handSize: 4, extraDraw: false },
       },
       formatMinMain: { speed: 20 },
+      sampleHand: { mulligan: "none" },
     },
     resultTracking: true,
     integration: {
@@ -613,6 +622,7 @@ export const SYSTEMS = {
     deckAnalysis: {
       model: "pokemon",
       opening: { handSize: 7 },
+      sampleHand: { mulligan: "pokemonBasic", sidePile: "prizes" },
     },
     resultTracking: true,
     integration: {
@@ -689,6 +699,7 @@ export const SYSTEMS = {
     deckAnalysis: {
       model: "lorcana",
       opening: { handSize: 7 },
+      sampleHand: { mulligan: "selective", maxMulligans: 1 },
     },
     resultTracking: true,
     integration: {
@@ -813,6 +824,7 @@ export const SYSTEMS = {
     deckAnalysis: {
       model: "fab",
       opening: { handSize: 4 },
+      sampleHand: { mulligan: "none" },
     },
     resultTracking: true,
     integration: {
@@ -962,6 +974,7 @@ export const SYSTEMS = {
     deckAnalysis: {
       model: "onepiece",
       opening: { handSize: 5 },
+      sampleHand: { mulligan: "full", maxMulligans: 1, sidePile: "life" },
     },
     resultTracking: true,
     integration: {
