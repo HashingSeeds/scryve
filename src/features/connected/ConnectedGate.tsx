@@ -108,6 +108,7 @@ export function BackendGate({
   clerkSignedIn,
   hintedUserId,
   onBack,
+  onSignIn,
   onReauthenticate,
 }: {
   children: ReactNode
@@ -118,9 +119,10 @@ export function BackendGate({
   clerkSignedIn: boolean
   hintedUserId?: string
   onBack?: () => void
+  onSignIn?: () => void
   onReauthenticate: () => void
 }) {
-  const { isAuthenticated, isLoading } = useConvexAuth()
+  const { isAuthenticated, isLoading, isRefreshing } = useConvexAuth()
   const { isLoaded: isUserLoaded, user } = useUser()
   const convex = useConvex()
   const isWebSocketConnected = useConvexOnline()
@@ -128,6 +130,8 @@ export function BackendGate({
   const autoAssign = useAutoAssignUsername(
     clerkSignedIn &&
       isAuthenticated &&
+      !isLoading &&
+      !isRefreshing &&
       isWebSocketConnected &&
       connectedProfile.status !== "offline",
   )
@@ -185,7 +189,11 @@ export function BackendGate({
     return (
       <GateScreen>
         <Text accessibilityRole="alert" tx="connected:gate.signInPrompt" />
-        <Button tx="connected:gate.signIn" preset="primary" onPress={onReauthenticate} />
+        <Button
+          tx="connected:gate.signIn"
+          preset="primary"
+          onPress={onSignIn ?? onReauthenticate}
+        />
         {onBack ? <Button tx="connected:gate.backToLocalPlay" onPress={onBack} /> : null}
       </GateScreen>
     )
@@ -372,7 +380,7 @@ export function ConnectedGate({
     )
   return (
     <ConnectedErrorBoundary onBack={onBack}>
-      <ConnectedProfileProvider>
+      <ConnectedProfileProvider authRecovering={auth.authRecovering}>
         <BackendGate
           allowPendingProfile={allowPendingProfile}
           allowOfflineBootstrap={allowOfflineBootstrap}
@@ -381,7 +389,8 @@ export function ConnectedGate({
           clerkSignedIn={auth.isSignedIn}
           hintedUserId={auth.sessionHint?.userId ?? undefined}
           onBack={onBack}
-          onReauthenticate={auth.openAuth}
+          onSignIn={auth.sessionRecovery ? (auth.reauthenticate ?? auth.openAuth) : auth.openAuth}
+          onReauthenticate={auth.reauthenticate ?? auth.openAuth}
         >
           {children}
         </BackendGate>

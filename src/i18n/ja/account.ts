@@ -185,6 +185,23 @@ export default {
     signInPrompt: "プロフィールを開く前にサインインしてください。",
     reauthenticate: "再認証",
   },
+  sessionExpired: {
+    authReason:
+      "セッションの有効期限が切れました。アカウントに再接続するには、もう一度サインインしてください。",
+    playToast:
+      "{{handle}}のセッションの有効期限が切れました。ローカルプレイは引き続き利用できます。",
+    playToastAnonymous: "セッションの有効期限が切れました。ローカルプレイは引き続き利用できます。",
+    decksBanner:
+      "{{handle}}のセッションの有効期限が切れました。同期されたデッキを復元するにはサインインしてください。",
+    decksBannerAnonymous:
+      "セッションの有効期限が切れました。同期されたデッキを復元するにはサインインしてください。",
+    historyBanner:
+      "{{handle}}のセッションの有効期限が切れました。クラウド履歴を表示するにはサインインしてください。",
+    historyBannerAnonymous:
+      "セッションの有効期限が切れました。クラウド履歴を表示するにはサインインしてください。",
+    signIn: "サインイン",
+    dismiss: "閉じる",
+  },
   deleteAccount: {
     title: "アカウントを削除",
     eyebrow: "アカウントとデータ",

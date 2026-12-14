@@ -186,6 +186,17 @@ export default {
     signInPrompt: "프로필을 열려면 먼저 로그인하세요.",
     reauthenticate: "다시 인증",
   },
+  sessionExpired: {
+    authReason: "세션이 만료되었습니다. 계정을 다시 연결하려면 다시 로그인하세요.",
+    playToast: "{{handle}}님의 세션이 만료되었습니다. 로컬 플레이는 계속 가능합니다.",
+    playToastAnonymous: "세션이 만료되었습니다. 로컬 플레이는 계속 가능합니다.",
+    decksBanner: "{{handle}}님의 세션이 만료되었습니다. 동기화된 덱을 복원하려면 로그인하세요.",
+    decksBannerAnonymous: "세션이 만료되었습니다. 동기화된 덱을 복원하려면 로그인하세요.",
+    historyBanner: "{{handle}}님의 세션이 만료되었습니다. 클라우드 기록을 보려면 로그인하세요.",
+    historyBannerAnonymous: "세션이 만료되었습니다. 클라우드 기록을 보려면 로그인하세요.",
+    signIn: "로그인",
+    dismiss: "닫기",
+  },
   deleteAccount: {
     title: "계정 삭제",
     eyebrow: "계정 및 데이터",

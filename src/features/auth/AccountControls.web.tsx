@@ -8,6 +8,7 @@ import { useAppTheme } from "@/theme/context"
 
 import type { AccountProfileProps } from "./accountProfileProps"
 import { getClerkAppearance } from "./clerkAppearance"
+import { writeSessionHint } from "./sessionHint"
 
 export function AccountProfile({
   onBack,
@@ -24,15 +25,16 @@ export function AccountProfile({
   const [isSigningOut, setIsSigningOut] = useState(false)
   const [error, setError] = useState<string>()
 
-  const manageProfile = useCallback(
-    () => clerk.openUserProfile({ appearance: getClerkAppearance(theme) }),
-    [clerk, theme],
-  )
+  const manageProfile = useCallback(() => {
+    writeSessionHint({ userId: null, signedOutByUser: true })
+    clerk.openUserProfile({ appearance: getClerkAppearance(theme) })
+  }, [clerk, theme])
 
   const signOut = useCallback(async () => {
     setIsSigningOut(true)
     setError(undefined)
     try {
+      writeSessionHint({ userId: null, signedOutByUser: true })
       clerk.closeUserProfile()
       onSigningOut?.(true)
       await clerk.signOut()

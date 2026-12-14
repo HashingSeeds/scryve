@@ -156,7 +156,7 @@ function AuthenticatedDeleteAccountRoute({ onReceipt }: { onReceipt: (token: str
     try {
       const result = await requestDeletion({ confirmation: "DELETE" })
       onReceipt(result.receiptToken)
-      writeSessionHint({ userId: null })
+      writeSessionHint({ userId: null, signedOutByUser: true })
       await clerk.signOut()
     } catch (cause) {
       setError(

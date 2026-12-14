@@ -6,6 +6,7 @@ import { Button } from "@/components/Button"
 import { Screen } from "@/components/Screen"
 import { Text } from "@/components/Text"
 import { useAuthAccess } from "@/features/auth/AuthContext"
+import { SessionRecoveryToast } from "@/features/auth/SessionRecoveryNotice"
 import { useAccountEntry } from "@/features/auth/useAccountEntry"
 import type { ResumableGame } from "@/features/connected/connectedCopy"
 import { useLocalPhoneSeat } from "@/features/connected/LocalPhoneSeatDialog"
@@ -252,6 +253,7 @@ export default function Index() {
         onPhoneSeat={onPhoneSeat}
       />
       {phoneSeatDialog}
+      <SessionRecoveryToast />
     </>
   )
 }

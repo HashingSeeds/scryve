@@ -102,7 +102,7 @@ function SetupFeed({
             clerkLoaded={auth.isLoaded}
             clerkSignedIn={auth.isSignedIn}
             onBack={closeUsername}
-            onReauthenticate={auth.openAuth}
+            onReauthenticate={auth.reauthenticate ?? auth.openAuth}
           >
             <ProfileReady onReady={closeUsername} />
           </BackendGate>
@@ -134,7 +134,7 @@ export const ConnectedSetupSource = memo(function ConnectedSetupSource({
       />
     )
   return (
-    <ConnectedProfileProvider>
+    <ConnectedProfileProvider authRecovering={auth.authRecovering}>
       <SetupFeed onChange={onChange} onLobbyCreated={onLobbyCreated} />
     </ConnectedProfileProvider>
   )

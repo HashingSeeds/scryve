@@ -70,7 +70,7 @@ describe("AccountControls", () => {
     )
 
     fireEvent.press(view.getByTestId("manage-profile-item"))
-    expect(mockWriteSessionHint).toHaveBeenLastCalledWith({ userId: null })
+    expect(mockWriteSessionHint).toHaveBeenLastCalledWith({ userId: null, signedOutByUser: true })
 
     fireEvent(view.getByTestId("native-user-profile"), "dismiss")
     expect(mockWriteSessionHint).toHaveBeenCalledTimes(1)
@@ -91,7 +91,7 @@ describe("AccountControls", () => {
     expect(onSigningOut.mock.invocationCallOrder[0]).toBeLessThan(
       mockSignOut.mock.invocationCallOrder[0],
     )
-    expect(mockWriteSessionHint).toHaveBeenCalledWith({ userId: null })
+    expect(mockWriteSessionHint).toHaveBeenCalledWith({ userId: null, signedOutByUser: true })
     expect(mockWriteSessionHint.mock.invocationCallOrder[0]).toBeLessThan(
       mockSignOut.mock.invocationCallOrder[0],
     )

@@ -190,6 +190,21 @@ export default {
     signInPrompt: "Connectez-vous avant d’ouvrir votre profil.",
     reauthenticate: "Se reconnecter",
   },
+  sessionExpired: {
+    authReason: "Votre session a expiré. Connectez-vous à nouveau pour reconnecter votre compte.",
+    playToast: "Session expirée pour {{handle}}. Le jeu en local fonctionne toujours.",
+    playToastAnonymous: "Votre session a expiré. Le jeu en local fonctionne toujours.",
+    decksBanner:
+      "Session expirée pour {{handle}}. Connectez-vous pour restaurer vos decks synchronisés.",
+    decksBannerAnonymous:
+      "Votre session a expiré. Connectez-vous pour restaurer vos decks synchronisés.",
+    historyBanner:
+      "Session expirée pour {{handle}}. Connectez-vous pour voir votre historique cloud.",
+    historyBannerAnonymous:
+      "Votre session a expiré. Connectez-vous pour voir votre historique cloud.",
+    signIn: "Se connecter",
+    dismiss: "Fermer",
+  },
   deleteAccount: {
     title: "Supprimer le compte",
     eyebrow: "COMPTE ET DONNÉES",

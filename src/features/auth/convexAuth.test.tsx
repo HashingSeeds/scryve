@@ -4,19 +4,24 @@ import type { ConvexReactClient } from "convex/react"
 
 import { ErrorType, reportCrash } from "@/utils/crashReporting"
 
-import { ConvexAuthReconnect, createConvexAuthHook } from "./convexAuth"
+import { ConvexAuthReconnect, ConvexAuthSessionRecovery, createConvexAuthHook } from "./convexAuth"
 
 type TokenOptions = { template?: "convex"; skipCache?: boolean }
 
 const mockUseConvexAuth = jest.fn(() => ({
   isAuthenticated: false,
   isLoading: false,
+  isRefreshing: false,
 }))
 const mockUseConvexConnectionState = jest.fn(() => ({ isWebSocketConnected: false }))
+const mockUseConvexOnline = jest.fn(() => false)
 
 jest.mock("convex/react", () => ({
   useConvexAuth: () => mockUseConvexAuth(),
   useConvexConnectionState: () => mockUseConvexConnectionState(),
+}))
+jest.mock("@/features/connected/useConvexOnline", () => ({
+  useConvexOnline: () => mockUseConvexOnline(),
 }))
 jest.mock("@/utils/crashReporting", () => ({
   ErrorType: { HANDLED: "Handled" },
@@ -120,6 +125,19 @@ describe("createConvexAuthHook", () => {
     expect(committedGetToken).toHaveBeenCalledWith()
     expect(discardedGetToken).not.toHaveBeenCalled()
   })
+
+  it("forces a single uncached token fetch when forceFreshToken is enabled for a retry attempt", async () => {
+    const getToken = jest.fn<Promise<string | null>, [options?: TokenOptions]>()
+    getToken.mockResolvedValue("fresh-token")
+    const useConvexAuth = createConvexAuthHook(() => clerkAuth(getToken), 1, true)
+    const { result } = renderHook(useConvexAuth)
+
+    await result.current.fetchAccessToken({ forceRefreshToken: false })
+    await result.current.fetchAccessToken({ forceRefreshToken: false })
+
+    expect(getToken).toHaveBeenNthCalledWith(1, { skipCache: true })
+    expect(getToken).toHaveBeenNthCalledWith(2)
+  })
 })
 
 describe("createConvexAuthHook with Convex's auth provider", () => {
@@ -151,7 +169,11 @@ describe("createConvexAuthHook with Convex's auth provider", () => {
 
 describe("ConvexAuthReconnect", () => {
   beforeEach(() => {
-    mockUseConvexAuth.mockReturnValue({ isAuthenticated: false, isLoading: false })
+    mockUseConvexAuth.mockReturnValue({
+      isAuthenticated: false,
+      isLoading: false,
+      isRefreshing: false,
+    })
     mockUseConvexConnectionState.mockReturnValue({ isWebSocketConnected: false })
   })
 
@@ -170,21 +192,138 @@ describe("ConvexAuthReconnect", () => {
     const onReconnect = jest.fn()
     const view = renderHook(() => ConvexAuthReconnect({ onReconnect }))
 
-    mockUseConvexAuth.mockReturnValue({ isAuthenticated: true, isLoading: false })
+    mockUseConvexAuth.mockReturnValue({
+      isAuthenticated: true,
+      isLoading: false,
+      isRefreshing: false,
+    })
     mockUseConvexConnectionState.mockReturnValue({ isWebSocketConnected: true })
     act(() => view.rerender(undefined))
     expect(onReconnect).not.toHaveBeenCalled()
 
     mockUseConvexConnectionState.mockReturnValue({ isWebSocketConnected: false })
     act(() => view.rerender(undefined))
-    mockUseConvexAuth.mockReturnValue({ isAuthenticated: false, isLoading: true })
+    mockUseConvexAuth.mockReturnValue({
+      isAuthenticated: false,
+      isLoading: true,
+      isRefreshing: false,
+    })
     mockUseConvexConnectionState.mockReturnValue({ isWebSocketConnected: true })
     act(() => view.rerender(undefined))
     expect(onReconnect).not.toHaveBeenCalled()
 
-    mockUseConvexAuth.mockReturnValue({ isAuthenticated: false, isLoading: false })
+    mockUseConvexAuth.mockReturnValue({
+      isAuthenticated: false,
+      isLoading: false,
+      isRefreshing: false,
+    })
     act(() => view.rerender(undefined))
     expect(onReconnect).toHaveBeenCalledTimes(1)
     view.unmount()
+  })
+})
+
+describe("ConvexAuthSessionRecovery", () => {
+  beforeEach(() => {
+    mockUseConvexAuth.mockReturnValue({
+      isAuthenticated: false,
+      isLoading: false,
+      isRefreshing: false,
+    })
+    mockUseConvexOnline.mockReturnValue(true)
+  })
+
+  it("silently retries once with a fresh token before reporting auth rejection", () => {
+    const onSilentRetry = jest.fn()
+    const onStatusChange = jest.fn()
+    const view = renderHook(() =>
+      ConvexAuthSessionRecovery({
+        isSignedIn: true,
+        sessionId: "sess-1",
+        onSilentRetry,
+        onStatusChange,
+      }),
+    )
+
+    expect(onSilentRetry).toHaveBeenCalledTimes(1)
+    expect(onStatusChange).toHaveBeenLastCalledWith({
+      recovering: true,
+      rejected: false,
+      authenticated: false,
+    })
+
+    mockUseConvexAuth.mockReturnValue({
+      isAuthenticated: false,
+      isLoading: true,
+      isRefreshing: false,
+    })
+    act(() => view.rerender(undefined))
+    expect(onStatusChange).toHaveBeenLastCalledWith({
+      recovering: false,
+      rejected: false,
+      authenticated: false,
+    })
+
+    mockUseConvexAuth.mockReturnValue({
+      isAuthenticated: false,
+      isLoading: false,
+      isRefreshing: false,
+    })
+    act(() => view.rerender(undefined))
+    expect(onSilentRetry).toHaveBeenCalledTimes(1)
+    expect(onStatusChange).toHaveBeenLastCalledWith({
+      recovering: false,
+      rejected: true,
+      authenticated: false,
+    })
+  })
+
+  it("resets retry state while offline or on token network failure and clears on authentication", () => {
+    const onSilentRetry = jest.fn()
+    const onStatusChange = jest.fn()
+    mockUseConvexOnline.mockReturnValue(false)
+    let tokenNetworkFailed = false
+    const view = renderHook(() =>
+      ConvexAuthSessionRecovery({
+        isSignedIn: true,
+        sessionId: "sess-2",
+        tokenNetworkFailed,
+        onSilentRetry,
+        onStatusChange,
+      }),
+    )
+    expect(onSilentRetry).not.toHaveBeenCalled()
+    expect(onStatusChange).toHaveBeenLastCalledWith({
+      recovering: false,
+      rejected: false,
+      authenticated: false,
+    })
+
+    mockUseConvexOnline.mockReturnValue(true)
+    tokenNetworkFailed = true
+    act(() => view.rerender(undefined))
+    expect(onSilentRetry).not.toHaveBeenCalled()
+
+    tokenNetworkFailed = false
+    act(() => view.rerender(undefined))
+    expect(onSilentRetry).toHaveBeenCalledTimes(1)
+
+    mockUseConvexOnline.mockReturnValue(false)
+    act(() => view.rerender(undefined))
+    mockUseConvexOnline.mockReturnValue(true)
+    act(() => view.rerender(undefined))
+    expect(onSilentRetry).toHaveBeenCalledTimes(2)
+
+    mockUseConvexAuth.mockReturnValue({
+      isAuthenticated: true,
+      isLoading: false,
+      isRefreshing: false,
+    })
+    act(() => view.rerender(undefined))
+    expect(onStatusChange).toHaveBeenLastCalledWith({
+      recovering: false,
+      rejected: false,
+      authenticated: true,
+    })
   })
 })

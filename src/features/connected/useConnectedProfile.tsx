@@ -104,7 +104,13 @@ export function resetConnectedProfileBootstrapForTests() {
   inFlightSync = undefined
 }
 
-export function ConnectedProfileProvider({ children }: { children: ReactNode }) {
+export function ConnectedProfileProvider({
+  children,
+  authRecovering = false,
+}: {
+  children: ReactNode
+  authRecovering?: boolean
+}) {
   const { isLoaded: isUserLoaded, user } = useUser()
   const {
     isAuthenticated,
@@ -134,6 +140,7 @@ export function ConnectedProfileProvider({ children }: { children: ReactNode }) 
       !isUserLoaded ||
       !isAuthenticated ||
       isAuthenticationRefreshing ||
+      authRecovering ||
       !isWebSocketConnected ||
       !profile
     )
@@ -162,6 +169,7 @@ export function ConnectedProfileProvider({ children }: { children: ReactNode }) 
       cancelled = true
     }
   }, [
+    authRecovering,
     isAuthenticated,
     isAuthenticationRefreshing,
     isUserLoaded,
@@ -191,7 +199,7 @@ export function ConnectedProfileProvider({ children }: { children: ReactNode }) 
       message: translate("connected:profile.signedOut"),
       retry,
     }
-  } else if (isAuthenticationLoading || isAuthenticationRefreshing) {
+  } else if (isAuthenticationLoading || isAuthenticationRefreshing || authRecovering) {
     state = { status: "loading", reason: "authentication", profile, retry }
   } else if (isAuthenticated && readyUserId === profile.userId) {
     state = { status: "ready", profile, retry }

@@ -130,7 +130,7 @@ const connected = {
   profile: {
     prepareFailed: "Could not prepare connected play",
     signedOut: "You are signed out or your session expired.",
-    sessionRejected: "Convex rejected this signed-in session.",
+    sessionRejected: "Your session expired. Sign in again to reconnect.",
   },
   gate: {
     checkingSession: "Checking your session… Local play remains available.",

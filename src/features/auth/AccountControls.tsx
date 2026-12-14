@@ -28,7 +28,7 @@ export function AccountProfile({
 
   // why: Clerk's profile sheet can sign out on its own and reports it to JS late, so the hint stays cleared until Clerk next confirms a session.
   function openProfile() {
-    writeSessionHint({ userId: null })
+    writeSessionHint({ userId: null, signedOutByUser: true })
     setProfileOpen(true)
   }
 
@@ -36,7 +36,7 @@ export function AccountProfile({
     try {
       setError(undefined)
       setIsSigningOut(true)
-      writeSessionHint({ userId: null })
+      writeSessionHint({ userId: null, signedOutByUser: true })
       onSigningOut?.(true)
       await clerk.signOut()
     } catch (cause) {

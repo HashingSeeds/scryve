@@ -22,8 +22,17 @@ import { remove } from "@/utils/storage"
 import { CloudProviders, useAuthAccess } from "./AuthContext"
 import { writeSessionHint } from "./sessionHint"
 
-const mockUseAuth = jest.fn((_options?: unknown) => ({ isLoaded: true, isSignedIn: false }))
-const mockUseUser = jest.fn((): { user: { id: string } | null } => ({ user: { id: "user_test" } }))
+const mockUseAuth = jest.fn(
+  (_options?: unknown): { isLoaded: boolean; isSignedIn: boolean; sessionId?: string | null } => ({
+    isLoaded: true,
+    isSignedIn: false,
+    sessionId: null,
+  }),
+)
+const mockUseUser = jest.fn((): { user: { id: string; username?: string | null } | null } => ({
+  user: { id: "user_test", username: "ada" },
+}))
+const mockClerkSignOut = jest.fn<Promise<void>, []>(async () => undefined)
 const mockClerkProvider = jest.fn(({ children }: { children: ReactNode }) => children)
 const mockConvexClient = { url: "https://example.convex.cloud" }
 jest.mock("react-native/Libraries/Modal/Modal", () => {
@@ -37,6 +46,7 @@ jest.mock("expo-router", () => ({ router: { push: jest.fn() } }))
 jest.mock("@clerk/expo", () => ({
   ClerkProvider: (props: { children: ReactNode }) => mockClerkProvider(props),
   useAuth: (options: unknown) => mockUseAuth(options),
+  useClerk: () => ({ signOut: mockClerkSignOut }),
   useUser: () => mockUseUser(),
 }))
 jest.mock("./tokenCache", () => ({ tokenCache: {} }))
@@ -103,6 +113,23 @@ function Harness() {
       </Pressable>
       <Pressable testID="close-auth" onPress={auth.closeAuth}>
         <Text text="Close" />
+      </Pressable>
+      <Pressable testID="reauthenticate" onPress={() => auth.reauthenticate?.()}>
+        <Text text="Reauthenticate" />
+      </Pressable>
+      <Text
+        testID="session-recovery-state"
+        text={
+          auth.sessionRecovery
+            ? `${auth.sessionRecovery.kind}:${auth.sessionRecovery.handle ?? ""}:${String(auth.sessionRecoveryToastVisible)}:${String(auth.sessionRecoveryBannerVisible)}`
+            : "none"
+        }
+      />
+      <Pressable testID="dismiss-play" onPress={() => auth.dismissSessionRecovery?.("play")}>
+        <Text text="Dismiss play" />
+      </Pressable>
+      <Pressable testID="dismiss-banner" onPress={() => auth.dismissSessionRecovery?.("banner")}>
+        <Text text="Dismiss banner" />
       </Pressable>
     </>
   )
@@ -422,6 +449,108 @@ describe("native auth experience", () => {
       view.rerender(probeApp())
       expect(seenScopes).toEqual([expect.stringContaining("user_b")])
       expect(seenCounts).toEqual([0])
+    })
+  })
+
+  describe("session recovery and reauthentication", () => {
+    beforeEach(() => {
+      mockClerkSignOut.mockClear()
+      remove("count.auth.session-hint.v1")
+      remove("count.auth.session-recovery-dismissed.v1")
+    })
+
+    afterEach(() => {
+      mockUseAuth
+        .mockReset()
+        .mockReturnValue({ isLoaded: true, isSignedIn: false, sessionId: null })
+      mockUseUser.mockReset().mockReturnValue({ user: { id: "user_test", username: "ada" } })
+    })
+
+    it("surfaces silent expiry with separate toast cooldown and banner dismissal", () => {
+      writeSessionHint({
+        userId: "user_ada",
+        lastUserId: "user_ada",
+        lastHandle: "@ada",
+        signedOutByUser: false,
+      })
+      mockUseAuth.mockReturnValue({ isLoaded: true, isSignedIn: false, sessionId: null })
+      mockUseUser.mockReturnValue({ user: null })
+
+      render(
+        <ThemeProvider initialContext="light">
+          <CloudProviders>
+            <Harness />
+          </CloudProviders>
+        </ThemeProvider>,
+      )
+
+      expect(screen.getByTestId("session-recovery-state")).toHaveTextContent(
+        "expired:@ada:true:true",
+      )
+
+      fireEvent.press(screen.getByTestId("dismiss-play"))
+      expect(screen.getByTestId("session-recovery-state")).toHaveTextContent(
+        "expired:@ada:false:true",
+      )
+
+      fireEvent.press(screen.getByTestId("dismiss-banner"))
+      expect(screen.getByTestId("session-recovery-state")).toHaveTextContent(
+        "expired:@ada:false:false",
+      )
+    })
+
+    it("clears a stale signed-in Clerk session before opening auth on reauthenticate", async () => {
+      let resolveSignOut!: () => void
+      mockClerkSignOut.mockImplementationOnce(
+        () =>
+          new Promise<void>((resolve) => {
+            resolveSignOut = resolve
+          }),
+      )
+      mockUseAuth.mockReturnValue({ isLoaded: true, isSignedIn: true, sessionId: "sess-stale" })
+      mockUseUser.mockReturnValue({ user: { id: "user_ada", username: "ada" } })
+
+      render(
+        <ThemeProvider initialContext="light">
+          <CloudProviders>
+            <Harness />
+          </CloudProviders>
+        </ThemeProvider>,
+      )
+
+      fireEvent.press(screen.getByTestId("reauthenticate"))
+      expect(mockClerkSignOut).toHaveBeenCalledTimes(1)
+      expect(screen.getByTestId("auth-modal").props.visible).toBe(false)
+
+      await act(async () => {
+        resolveSignOut()
+        await Promise.resolve()
+      })
+      expect(screen.getByTestId("auth-modal").props.visible).toBe(true)
+      expect(screen.getByTestId("auth-modal-reason")).toHaveTextContent(
+        "Your session expired. Sign in again to reconnect your account.",
+      )
+    })
+
+    it("does not open the auth modal when clearing the stale Clerk session fails", async () => {
+      mockClerkSignOut.mockRejectedValueOnce(new Error("Sign out failed"))
+      mockUseAuth.mockReturnValue({ isLoaded: true, isSignedIn: true, sessionId: "sess-stale" })
+      mockUseUser.mockReturnValue({ user: { id: "user_ada", username: "ada" } })
+
+      render(
+        <ThemeProvider initialContext="light">
+          <CloudProviders>
+            <Harness />
+          </CloudProviders>
+        </ThemeProvider>,
+      )
+
+      fireEvent.press(screen.getByTestId("reauthenticate"))
+      await act(async () => {
+        await Promise.resolve()
+      })
+      expect(mockClerkSignOut).toHaveBeenCalledTimes(1)
+      expect(screen.getByTestId("auth-modal").props.visible).toBe(false)
     })
   })
 })
