@@ -128,7 +128,9 @@ function tableAfter(game: LocalGame, memory: MemoryGame): TableState | undefined
     const same =
       was?.counters === seat.counters &&
       was?.customCounters === seat.customCounters &&
-      was?.pokemon === seat.pokemon
+      was?.pokemon === seat.pokemon &&
+      was?.roll === seat.roll &&
+      was?.rollHistory === seat.rollHistory
     if (!same) changed = true
     const now = same ? was : seatTable(seat)
     if (now) players[seat.id] = now

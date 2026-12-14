@@ -664,6 +664,8 @@ export function ConnectedBoardWithRuntime({
     pauseTurn,
     setPriority,
     modeAction,
+    recordRoll,
+    clearRoll,
   } = runtime
   const table = useMemo(
     (): TableRuntime => ({
@@ -690,6 +692,8 @@ export function ConnectedBoardWithRuntime({
       pauseTurn,
       setPriority,
       modeAction,
+      recordRoll,
+      clearRoll,
     }),
     [
       tableState,
@@ -715,6 +719,8 @@ export function ConnectedBoardWithRuntime({
       pauseTurn,
       setPriority,
       modeAction,
+      recordRoll,
+      clearRoll,
     ],
   )
   const latest = useRef(runtime)
@@ -1117,11 +1123,11 @@ const ConnectedBoardReady = memo(function ConnectedBoardReady({
     saveLayoutChoice(publicId, choice)
   }
   const chrome = useBoardChrome({
-    // why: dice stay on this device; other seats never see these rolls.
     gameId: publicId,
     system,
     players,
     teams,
+    rollSync: table,
     layout: {
       value: layoutVariant,
       onChange: (layout) => chooseLayout({ layout }),
@@ -1241,6 +1247,8 @@ const ConnectedBoardReady = memo(function ConnectedBoardReady({
     onRules,
   })
   const firstPlayerId = game.firstPlayer?.playerId
+  const firstBadgeKey = firstPlayerId ? `${publicId}:${firstPlayerId}` : undefined
+  const [dismissedFirst, setDismissedFirst] = useState<string>()
   const autoTurn = useRef<string>(undefined)
   useEffect(() => {
     if (!firstPlayerId) {
@@ -1254,7 +1262,8 @@ const ConnectedBoardReady = memo(function ConnectedBoardReady({
   }, [controlled, firstPlayerId, table, turn, turnsOn])
   const turnChipOptions = {
     choosingFirst: pregameSeat.choosingFirst,
-    showsFirstChip: pregameSeat.showsFirstChip,
+    showsFirstChip: (playerId: string) =>
+      dismissedFirst !== firstBadgeKey && pregameSeat.showsFirstChip(playerId),
     beside: (id: string) =>
       modeChipBeside(boardModes, id, { dieOnChip, plays: (seat) => controlled.has(seat) }),
   }
@@ -1279,7 +1288,10 @@ const ConnectedBoardReady = memo(function ConnectedBoardReady({
         boardTurn.claim(player.id)
         return
       }
-      if (chip.kind === "first") return
+      if (chip.kind === "first") {
+        setDismissedFirst(firstBadgeKey)
+        return
+      }
       dice.grid.onPressChip(player, chip)
     },
   }

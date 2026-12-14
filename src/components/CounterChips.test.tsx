@@ -4,7 +4,14 @@ import { act, fireEvent, render, within } from "@testing-library/react-native"
 import { playTableRules } from "@/features/game/playSystems"
 import { ThemeProvider } from "@/theme/context"
 
-import { CounterChips, fitChips, type CounterChipsProps, type SeatTable } from "./CounterChips"
+import {
+  CounterChips,
+  fitChips,
+  fitChipsWithRoll,
+  type CounterChipsProps,
+  type SeatRoll,
+  type SeatTable,
+} from "./CounterChips"
 import { LifeCard } from "./LifeCard"
 import { customCounterId } from "../../convex/lib/table"
 
@@ -481,5 +488,120 @@ describe("CounterChips", () => {
 
     fireEvent.press(view.getByTestId("counter-close-1"))
     expect(view.getByTestId("life-seat-1-1")).toBeTruthy()
+  })
+
+  it("steps down a coin chip from full to short to icon before collapsing into +N", () => {
+    const rollWidths = { full: 90, short: 48, icon: 32 }
+    expect(
+      fitChipsWithRoll({
+        widths: [32, 90],
+        rollIndex: 1,
+        rollWidths,
+        room: 140,
+        gap: 4,
+        overflowWidth: 44,
+      }),
+    ).toEqual({ shown: 2, overflow: 0, rollSize: "full" })
+
+    expect(
+      fitChipsWithRoll({
+        widths: [32, 90],
+        rollIndex: 1,
+        rollWidths,
+        room: 90,
+        gap: 4,
+        overflowWidth: 44,
+      }),
+    ).toEqual({ shown: 2, overflow: 0, rollSize: "short" })
+
+    expect(
+      fitChipsWithRoll({
+        widths: [32, 90],
+        rollIndex: 1,
+        rollWidths,
+        room: 70,
+        gap: 4,
+        overflowWidth: 44,
+      }),
+    ).toEqual({ shown: 2, overflow: 0, rollSize: "icon" })
+
+    expect(
+      fitChipsWithRoll({
+        widths: [32, 48, 90],
+        rollIndex: 2,
+        rollWidths,
+        room: 84,
+        gap: 4,
+        overflowWidth: 44,
+      }),
+    ).toEqual({ shown: 1, overflow: 2, rollSize: "full" })
+  })
+
+  it("rerolls a coin chip on tap and opens its history and remove sheet on long press", () => {
+    const roll: SeatRoll = {
+      roll: { tool: "coin", value: "Heads" },
+      history: [
+        { tool: "coin", value: "Heads" },
+        { tool: "coin", value: "Tails" },
+      ],
+      editable: true,
+      onReroll: jest.fn(),
+      onClear: jest.fn(),
+    }
+    const view = chips(seat({ held: ["monarch"] }), { roll })
+
+    fireEvent.press(view.getByTestId("dice-chip-1-coin"))
+    expect(roll.onReroll).toHaveBeenCalledWith("coin")
+
+    fireEvent(view.getByTestId("dice-chip-1-coin"), "longPress")
+    expect(view.getByTestId("roll-sheet-value-1")).toHaveTextContent("Heads")
+    expect(view.getByTestId("roll-history-item-1-0")).toHaveTextContent("Heads")
+    expect(view.getByTestId("roll-history-item-1-1")).toHaveTextContent("Tails")
+
+    fireEvent.press(view.getByTestId("roll-sheet-reroll-1"))
+    expect(roll.onReroll).toHaveBeenLastCalledWith("coin", { immediate: true })
+    expect(view.getByTestId("counter-sheet-seat-1")).toBeTruthy()
+
+    fireEvent.press(view.getByTestId("roll-remove-1"))
+    expect(roll.onClear).toHaveBeenCalledTimes(1)
+    expect(view.queryByTestId("counter-sheet-seat-1")).toBeNull()
+  })
+
+  it("reaches an overflowed roll chip through the bag sheet", () => {
+    const roll: SeatRoll = {
+      roll: { tool: "d20", value: 17 },
+      history: [{ tool: "d20", value: 17 }],
+      editable: true,
+      onReroll: jest.fn(),
+      onClear: jest.fn(),
+    }
+    const view = chips(seat({ counters: { poison: 2, energy: 3, commanderTax: 2 } }), {
+      roll,
+      nameEnd: 220,
+    })
+
+    fireEvent.press(view.getByTestId("seat-bag-seat-1"))
+    expect(view.getByTestId("counter-option-1-roll")).toHaveTextContent(/17/)
+    fireEvent.press(view.getByTestId("counter-option-1-roll"))
+    expect(view.getByTestId("roll-sheet-value-1")).toHaveTextContent("17")
+  })
+
+  it("opens a read-only roll history sheet when tapping another player's synced roll chip", () => {
+    const roll: SeatRoll = {
+      roll: { tool: "coin", value: "Tails" },
+      history: [
+        { tool: "coin", value: "Tails" },
+        { tool: "coin", value: "Heads" },
+      ],
+      editable: false,
+    }
+    const view = chips(seat({ editable: false }), { roll })
+
+    fireEvent.press(view.getByTestId("dice-chip-1-coin"))
+    expect(view.getByTestId("roll-sheet-value-1")).toHaveTextContent("Tails")
+    expect(view.getByTestId("roll-history-item-1-0")).toHaveTextContent("Tails")
+    expect(view.getByTestId("roll-history-item-1-1")).toHaveTextContent("Heads")
+    expect(view.queryByTestId("roll-sheet-reroll-1")).toBeNull()
+    expect(view.queryByTestId("roll-remove-1")).toBeNull()
   })
 })

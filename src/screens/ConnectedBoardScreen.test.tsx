@@ -1934,6 +1934,9 @@ describe("ConnectedBoardScreen before play", () => {
 
     act(() => jest.advanceTimersByTime(2500))
     expect(screen.getByTestId("dice-chip-1-first")).toBeTruthy()
+
+    fireEvent.press(screen.getByTestId("dice-chip-1-first"))
+    expect(screen.queryByTestId("dice-chip-1-first")).toBeNull()
   })
 
   it("picks the tapped seat in a pick game", () => {

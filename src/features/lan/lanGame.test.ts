@@ -1120,4 +1120,37 @@ describe("first player and mulligans before a nearby round", () => {
     const next = startLanRound(endLanRound(chooserSkipped, "finished", NOW), NOW)
     expect(lanProjection(next, "host").firstPlayer).toEqual({ mode: "roll" })
   })
+
+  it("syncs seat rolls and history across nearby peers and strips them for older table versions", () => {
+    const game = started(commander)
+    const flipped = write(
+      game,
+      "host",
+      op({
+        type: "table.action",
+        operationId: "lan-roll-op-000001",
+        action: { kind: "roll.recorded", playerId: "host", roll: { tool: "coin", value: "Heads" } },
+      }),
+    )
+    expect(flipped.result.ok).toBe(true)
+    expect(lanProjection(flipped.next, "guest").table?.players.host).toEqual({
+      roll: { tool: "coin", value: "Heads" },
+      rollHistory: [{ tool: "coin", value: "Heads" }],
+    })
+    expect(lanProjection(flipped.next, "guest", 6).table?.players.host).toEqual({})
+
+    const cleared = write(
+      flipped.next,
+      "host",
+      op({
+        type: "table.action",
+        operationId: "lan-roll-op-000002",
+        action: { kind: "roll.cleared", playerId: "host" },
+      }),
+    )
+    expect(cleared.result.ok).toBe(true)
+    expect(lanProjection(cleared.next, "guest").table?.players.host).toEqual({
+      rollHistory: [{ tool: "coin", value: "Heads" }],
+    })
+  })
 })

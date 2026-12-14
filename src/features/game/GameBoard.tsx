@@ -32,7 +32,7 @@ import type { DiceTool } from "./dice"
 import { GameBoardStage, type GameBoardStageProps } from "./GameBoardStage"
 import { getPlayerGridLayoutOptions, type PlayerGridLayoutVariant } from "./playerLayouts"
 import type { GamePlayer } from "./types"
-import { useDice } from "./useDice"
+import { useDice, type DiceRollSync } from "./useDice"
 import type { SystemId } from "../../../convex/lib/systems"
 
 export type BoardPetal = Pick<
@@ -57,6 +57,7 @@ export interface BoardChromeOptions {
     locked?: boolean
   }
   teams?: readonly (readonly string[])[]
+  rollSync?: DiceRollSync
   game: BoardPetal | GameSheetOptions
   end: BoardPetal
   onDiceTool?: () => void
@@ -85,6 +86,7 @@ export function useBoardChrome({
   game,
   end,
   teams,
+  rollSync,
   onDiceTool,
   onLog,
   signal,
@@ -111,12 +113,16 @@ export function useBoardChrome({
     gameId,
     system,
     teams?.map(([lead]) => lead),
+    rollSync,
   )
   // why: rolling by hand means the players skipped the first-player offer.
-  const rollFor = stable("bagRoll", (player: GamePlayer, tool: DiceTool) => {
-    onDiceTool?.()
-    seatDice.grid.bag.rollFor(player, tool)
-  })
+  const rollFor = stable(
+    "bagRoll",
+    (player: GamePlayer, tool: DiceTool, options?: { immediate?: boolean }) => {
+      onDiceTool?.()
+      seatDice.grid.bag.rollFor(player, tool, options)
+    },
+  )
   const dice = {
     ...seatDice,
     grid: { ...seatDice.grid, bag: { ...seatDice.grid.bag, rollFor } },

@@ -28,11 +28,19 @@ import {
   startRollOff,
   systemDice,
   type ChoiceReason,
+  type DiceRoll,
   type DiceSeatChip,
   type DiceState,
   type DiceTool,
 } from "./dice"
 import type { GamePlayer, PlayerId } from "./types"
+import { playerTableOf, type TableState } from "../../../convex/lib/table"
+
+export interface DiceRollSync {
+  table: TableState
+  recordRoll: (playerId: string, roll: DiceRoll) => void
+  clearRoll: (playerId: string) => void
+}
 
 const BLOOM_MS = { roll: 2300, first: 2500, flip: 1100, tie: 1600 } as const
 const FIRST_HOLD = "first"
@@ -44,6 +52,7 @@ export function useDice(
   gameId: string,
   system: unknown,
   rollers?: readonly string[],
+  sync?: DiceRollSync,
 ) {
   const rules = systemDice(system)
   const { die } = rules
@@ -150,12 +159,31 @@ export function useDice(
     set(clearFirst(dice))
   })
 
-  const rollFor = stable("rollFor", (player: GamePlayer, tool: DiceTool) => {
-    const rolled = rollForSeat(dice, player.id, tool)
-    announce(rollLabel(player.name, rolled.roll))
-    captureAnalytics("dice_rolled", { tool: rolled.roll.tool, system: systemId })
-    const settle = (next: DiceState) => settleResult(next, player.id)
-    set(hold(player.id, BLOOM_MS.roll, settle)(rolled.state))
+  const rollFor = stable(
+    "rollFor",
+    (player: GamePlayer, tool: DiceTool, options?: { immediate?: boolean }) => {
+      if (options?.immediate) {
+        dropHold(player.id)
+        const rolled = rollForSeat(dice, player.id, tool, Math.random, { settle: true })
+        announce(rollLabel(player.name, rolled.roll))
+        captureAnalytics("dice_rolled", { tool: rolled.roll.tool, system: systemId })
+        sync?.recordRoll(player.id, rolled.roll)
+        set(rolled.state)
+        return
+      }
+      const rolled = rollForSeat(dice, player.id, tool)
+      announce(rollLabel(player.name, rolled.roll))
+      captureAnalytics("dice_rolled", { tool: rolled.roll.tool, system: systemId })
+      sync?.recordRoll(player.id, rolled.roll)
+      const settle = (next: DiceState) => settleResult(next, player.id)
+      set(hold(player.id, BLOOM_MS.roll, settle)(rolled.state))
+    },
+  )
+
+  const clearRoll = stable("clearRoll", (player: GamePlayer) => {
+    dropHold(player.id)
+    sync?.clearRoll(player.id)
+    set(clearResult(dice, player.id))
   })
 
   const pressSeat = stable("pressSeat", (player: GamePlayer) => {
@@ -186,8 +214,27 @@ export function useDice(
 
   const pressChip = stable("pressChip", (player: GamePlayer, chip: DiceSeatChip) => {
     if (chip.kind === "claim") return claim(player)
-    set(chip.kind === "first" ? clearFirst(dice) : clearResult(dice, player.id))
+    if (chip.kind === "first") return set(clearFirst(dice))
+    if (chip.kind === "roll") rollFor(player, chip.roll.tool)
   })
+
+  const chipsFor = (player: GamePlayer): DiceSeatChip[] => {
+    const local = diceSeatChips(dice, player.id)
+    if (!sync) return local
+    const blooming = diceSeatView(dice, player.id)?.kind === "roll"
+    const withoutRoll = local.filter((chip) => chip.kind !== "roll")
+    if (blooming) return withoutRoll
+    const synced = playerTableOf(sync.table, player.id)
+    if (!synced.roll) return withoutRoll
+    return [
+      ...withoutRoll,
+      {
+        kind: "roll",
+        roll: synced.roll,
+        history: synced.rollHistory?.length ? synced.rollHistory : [synced.roll],
+      },
+    ]
+  }
 
   return {
     firstPlayerId: firstPlayerSeat(dice),
@@ -200,10 +247,11 @@ export function useDice(
     grid: {
       bag: { tools: DICE_TOOLS, rollFor },
       seatFor: (player: GamePlayer) => diceSeatView(dice, player.id),
-      chipsFor: (player: GamePlayer) => diceSeatChips(dice, player.id),
+      chipsFor,
       onPressSeat: pressSeat,
       onChoose: choose,
       onPressChip: pressChip,
+      onClearRoll: clearRoll,
     },
   }
 }

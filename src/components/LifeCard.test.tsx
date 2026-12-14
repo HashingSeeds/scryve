@@ -73,14 +73,13 @@ const renderCard = (life: number) => render(card(life))
 const rowMiddle = (style: ViewStyle) => Number(style.bottom) + Number(style.height) / 2
 
 describe("identityRowEnd", () => {
-  it("tracks the rightmost edge from child widths on a commander seat even when a rename shifts sibling chips", () => {
+  it("tracks the rightmost edge from child widths on a commander seat even when a rename shifts a sibling turn chip", () => {
     expect(
       identityRowEnd({
         headMark: true,
         gap: 8,
         identityRowAt: { x: 60, width: 160 },
         nameWidth: 80,
-        diceChips: { shown: false },
       }),
     ).toBe(180)
 
@@ -90,7 +89,7 @@ describe("identityRowEnd", () => {
         gap: 8,
         identityRowAt: { x: 96, width: 108 },
         nameWidth: 0,
-        diceChips: { shown: true, width: 86 },
+        turnChip: { shown: true, width: 86 },
       }),
     ).toBe(197)
 
@@ -100,7 +99,7 @@ describe("identityRowEnd", () => {
         gap: 8,
         identityRowAt: { x: 96, width: 108 },
         nameWidth: 0,
-        diceChips: { shown: true },
+        turnChip: { shown: true },
       }),
     ).toBe(204)
 
@@ -110,7 +109,6 @@ describe("identityRowEnd", () => {
         gap: 8,
         identityRowAt: { x: 60, width: 160 },
         nameWidth: 60,
-        diceChips: { shown: false },
         turnChip: { shown: true, width: 52 },
       }),
     ).toBe(200)
@@ -120,27 +118,27 @@ describe("identityRowEnd", () => {
       gap: 8,
       identityRowAt: { x: 60, width: 200 },
       nameWidth: 40,
-      diceChips: { shown: true, width: 86 },
+      turnChip: { shown: true, width: 86 },
     })
     const afterRename = identityRowEnd({
       headMark: true,
       gap: 8,
       identityRowAt: { x: 60, width: 200 },
       nameWidth: 84,
-      diceChips: { shown: true, width: 86 },
+      turnChip: { shown: true, width: 86 },
     })
     expect(beforeRename).toBe(227)
     expect(afterRename).toBe(249)
   })
 
-  it("accounts for overflowing dice chips on non-commander seats too", () => {
+  it("accounts for an overflowing turn chip on non-commander seats too", () => {
     expect(
       identityRowEnd({
         headMark: false,
         gap: 8,
         identityRowAt: { x: 16, width: 90 },
         nameWidth: 20,
-        diceChips: { shown: true, width: 95 },
+        turnChip: { shown: true, width: 95 },
       }),
     ).toBe(139)
   })
@@ -1417,6 +1415,7 @@ describe("LifeCard", () => {
     const view = render(
       seatProps([
         { kind: "roll", roll: { tool: "coin", value: "Heads" }, seatId: commanderIds[0] },
+        { kind: "first" },
       ]),
     )
     fireEvent(view.getByTestId("life-card-seat-1"), "layout", {
@@ -1426,28 +1425,21 @@ describe("LifeCard", () => {
       nativeEvent: { layout: { x: 121, y: 150, width: 98, height: 32 } },
     })
     fireEvent(view.getByTestId("life-identity-seat-1"), "layout", {
-      nativeEvent: { layout: { x: 6, y: 0, width: 0, height: 32 } },
-    })
-    fireEvent(view.getByTestId("dice-chips-seat-1"), "layout", {
-      nativeEvent: { layout: { x: 14, y: 0, width: 86, height: 32 } },
+      nativeEvent: { layout: { x: 6, y: 0, width: 40, height: 32 } },
     })
 
-    expect(view.queryByTestId("designation-chip-1-monarch")).toBeNull()
+    expect(view.getByTestId("first-player-slot-seat-1")).toBeTruthy()
+    expect(view.getByTestId("dice-chip-1-first")).toHaveTextContent("1st")
+    expect(view.getByTestId("dice-chip-1-first-dismiss")).toBeTruthy()
+    expect(view.getByTestId("counter-overflow-seat-1")).toHaveTextContent("+2")
 
     view.rerender(seatProps([{ kind: "first" }]))
-    fireEvent(view.getByTestId("dice-chips-seat-1"), "layout", {
-      nativeEvent: { layout: { x: 25, y: 0, width: 56, height: 32 } },
-    })
-    expect(view.queryByTestId("designation-chip-1-monarch")).toBeNull()
-
-    view.rerender(seatProps([]))
-    fireEvent(view.getByTestId("life-identity-seat-1"), "layout", {
-      nativeEvent: { layout: { x: 29, y: 0, width: 40, height: 32 } },
-    })
+    expect(view.getByTestId("dice-chip-1-first")).toHaveTextContent("1st")
     expect(view.getByTestId("designation-chip-1-monarch")).toBeTruthy()
+    expect(view.queryByTestId("counter-overflow-seat-1")).toBeNull()
   })
 
-  it("re-checks token room when a commander seat rename widens the name beside an unresized coin chip", () => {
+  it("places a coin chip in the counter row so it steps down from Heads to H to icon to +2 as room narrows", () => {
     const view = render(
       <ThemeProvider initialContext="dark">
         <LifeCard
@@ -1480,26 +1472,46 @@ describe("LifeCard", () => {
       </ThemeProvider>,
     )
     fireEvent(view.getByTestId("life-card-seat-1"), "layout", {
-      nativeEvent: { layout: { x: 0, y: 0, width: 200, height: 340 } },
+      nativeEvent: { layout: { x: 0, y: 0, width: 200, height: 420 } },
     })
     fireEvent(view.getByTestId("life-identity-row-seat-1"), "layout", {
-      nativeEvent: { layout: { x: 70, y: 150, width: 200, height: 32 } },
+      nativeEvent: { layout: { x: 110, y: 150, width: 200, height: 32 } },
     })
+    fireEvent(view.getByTestId("roll-measure-full-1", { includeHiddenElements: true }), "layout", {
+      nativeEvent: { layout: { x: 0, y: 0, width: 90, height: 32 } },
+    })
+    fireEvent(view.getByTestId("roll-measure-short-1", { includeHiddenElements: true }), "layout", {
+      nativeEvent: { layout: { x: 0, y: 0, width: 48, height: 32 } },
+    })
+    fireEvent(view.getByTestId("roll-measure-icon-1", { includeHiddenElements: true }), "layout", {
+      nativeEvent: { layout: { x: 0, y: 0, width: 32, height: 32 } },
+    })
+
     fireEvent(view.getByTestId("life-identity-seat-1"), "layout", {
-      nativeEvent: { layout: { x: 33, y: 0, width: 40, height: 32 } },
-    })
-    fireEvent(view.getByTestId("dice-chips-seat-1"), "layout", {
-      nativeEvent: { layout: { x: 81, y: 0, width: 86, height: 32 } },
+      nativeEvent: { layout: { x: 0, y: 0, width: 0, height: 32 } },
     })
     expect(view.getByTestId("designation-chip-1-monarch")).toBeTruthy()
+    expect(view.getByTestId("dice-chip-1-coin")).toHaveTextContent("Heads")
 
     fireEvent(view.getByTestId("life-identity-seat-1"), "layout", {
-      nativeEvent: { layout: { x: 11, y: 0, width: 84, height: 32 } },
+      nativeEvent: { layout: { x: 0, y: 0, width: 80, height: 32 } },
     })
-    expect(view.queryByTestId("designation-chip-1-monarch")).toBeNull()
+    expect(view.getByTestId("designation-chip-1-monarch")).toBeTruthy()
+    expect(view.getByTestId("dice-chip-1-coin")).toHaveTextContent("H")
+
+    fireEvent(view.getByTestId("life-identity-seat-1"), "layout", {
+      nativeEvent: { layout: { x: 0, y: 0, width: 120, height: 32 } },
+    })
+    expect(view.getByTestId("designation-chip-1-monarch")).toBeTruthy()
+    expect(view.getByTestId("dice-chip-1-coin")).toHaveTextContent("")
+
+    fireEvent(view.getByTestId("life-identity-seat-1"), "layout", {
+      nativeEvent: { layout: { x: 0, y: 0, width: 180, height: 32 } },
+    })
+    expect(view.getByTestId("counter-overflow-seat-1")).toHaveTextContent("+2")
   })
 
-  it("keeps cached dice chip width when a reused seat switches players with an unchanged chip", () => {
+  it("keeps the first-player badge clear of the counter row when a reused seat switches players", () => {
     const seat = (playerId: string) => (
       <ThemeProvider initialContext="dark">
         <LifeCard
@@ -1539,12 +1551,11 @@ describe("LifeCard", () => {
     fireEvent(view.getByTestId("life-identity-seat-1"), "layout", {
       nativeEvent: { layout: { x: 54, y: 0, width: 40, height: 32 } },
     })
-    fireEvent(view.getByTestId("dice-chips-seat-1"), "layout", {
-      nativeEvent: { layout: { x: 102, y: 0, width: 44, height: 32 } },
-    })
+    expect(view.getByTestId("dice-chip-1-first")).toBeTruthy()
     expect(view.getByTestId("designation-chip-1-monarch")).toBeTruthy()
 
     view.rerender(seat("game-2-seat-1"))
+    expect(view.getByTestId("dice-chip-1-first")).toBeTruthy()
     expect(view.getByTestId("designation-chip-1-monarch")).toBeTruthy()
   })
 

@@ -9,14 +9,14 @@ import Animated, {
   ZoomIn,
 } from "react-native-reanimated"
 
-import { rollLabel, rollValueLabel, type DiceSeatChip } from "@/features/game/dice"
+import { type DiceSeatChip } from "@/features/game/dice"
 import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
 import type { ThemedStyle } from "@/theme/types"
 import { useReducedMotion } from "@/utils/useReducedMotion"
 
 import { BoardPressable } from "./BoardPressable"
-import { DieFace } from "./DiceGlyph"
+import { TableGlyph } from "./CounterChips"
 import { overlayTint } from "./LifeControls"
 import { seatIdentityMetrics } from "./SeatIdentity"
 import { Text } from "./Text"
@@ -42,7 +42,7 @@ export interface DiceChipsProps {
 }
 
 export function hasVisibleDiceChips(chips?: readonly DiceSeatChip[]) {
-  return !!chips?.some(({ kind }) => kind !== "turn" && kind !== "undoPass" && kind !== "priority")
+  return !!chips?.some(({ kind }) => kind === "first" || kind === "claim")
 }
 
 export function DiceChips({
@@ -85,20 +85,16 @@ export function DiceChips({
       style={themed($row)}
     >
       {chips.map((chip) => {
-        if (chip.kind === "turn" || chip.kind === "undoPass" || chip.kind === "priority")
-          return null
-        const key = chipKey(chip)
+        if (chip.kind !== "first" && chip.kind !== "claim") return null
+        const key = chip.kind
         const claim = chip.kind === "claim"
-        const label =
-          chip.kind === "claim"
-            ? translate("board:firstPlayer.claim", { name: playerName })
-            : chip.kind === "first"
-              ? translate("board:dice.goesFirst", { name: playerName })
-              : rollLabel(playerName, chip.roll)
+        const label = claim
+          ? translate("board:firstPlayer.claim", { name: playerName })
+          : translate("board:dice.goesFirst", { name: playerName })
         return (
           // why: a claim and the 1st it becomes share a slot, so tapping fills the chip in place instead of flying a new one in from the seat's center.
           <ChipFlight
-            key={chip.kind === "roll" ? key : "first"}
+            key="first"
             entering={entering}
             from={claim ? undefined : flight}
             awaiting={!claim && !!bloomCenterInRow && reducedMotion === false}
@@ -108,34 +104,44 @@ export function DiceChips({
               accessibilityRole="button"
               accessibilityLabel={label}
               accessibilityHint={claim ? undefined : translate("board:dice.clearsResult")}
-              hitSlop={{ top: slop, bottom: slop }}
+              hitSlop={{ top: slop, bottom: slop, left: 6, right: 6 }}
               onPress={() => onPress(chip)}
               style={({ pressed }) => [
                 themed(compact ? $compactChip : $chip),
-                { height: icon, minWidth: icon, borderColor: foreground },
-                claim && {
-                  borderStyle: "dashed",
-                  borderColor: overlayTint(foreground, CLAIM_BORDER),
-                },
+                { height: icon, minWidth: icon },
+                claim
+                  ? {
+                      borderStyle: "dashed",
+                      borderColor: overlayTint(foreground, CLAIM_BORDER),
+                    }
+                  : {
+                      backgroundColor: overlayTint(foreground, FIRST_FILL),
+                      borderColor: overlayTint(foreground, FIRST_BORDER),
+                    },
                 pressed && $pressed,
               ]}
             >
-              {chip.kind !== "roll" ? (
-                <Text
-                  tx="board:dice.firstShort"
-                  weight="bold"
-                  maxFontSizeMultiplier={1.2}
-                  style={[themed(compact ? $compactValue : $value), { color: foreground }]}
-                />
-              ) : (
+              <Text
+                tx="board:dice.firstShort"
+                weight="bold"
+                maxFontSizeMultiplier={1.2}
+                style={[themed(compact ? $compactValue : $value), { color: foreground }]}
+              />
+              {claim ? null : (
                 <>
-                  <DieFace tool={chip.roll.tool} size={compact ? 15 : 18} color={foreground} />
-                  <Text
-                    text={rollValueLabel(chip.roll)}
-                    weight="bold"
-                    maxFontSizeMultiplier={1.2}
-                    style={[themed(compact ? $compactValue : $value), { color: foreground }]}
+                  <View
+                    style={[
+                      compact ? $compactDivider : $divider,
+                      { backgroundColor: overlayTint(foreground, FIRST_DIVIDER) },
+                    ]}
                   />
+                  <View
+                    testID={`dice-chip-${seatNumber}-first-dismiss`}
+                    style={$dismissGlyph}
+                    pointerEvents="none"
+                  >
+                    <TableGlyph id="close" size={compact ? 9 : 10} color={foreground} />
+                  </View>
                 </>
               )}
             </BoardPressable>
@@ -198,12 +204,6 @@ function ChipFlight({
   )
 }
 
-function chipKey(chip: Exclude<DiceSeatChip, { kind: "turn" | "undoPass" }>) {
-  return chip.kind === "roll"
-    ? `${chip.seatId ? `${chip.seatId}-` : ""}${chip.roll.tool}`
-    : chip.kind
-}
-
 const $row: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   flexDirection: "row",
   alignItems: "center",
@@ -216,7 +216,7 @@ const $chip: ThemedStyle<ViewStyle> = ({ spacing, radius }) => ({
   justifyContent: "center",
   gap: spacing.xxs,
   paddingHorizontal: spacing.xs,
-  borderRadius: radius.md,
+  borderRadius: radius.full,
   borderWidth: 1.5,
 })
 const $compactChip: ThemedStyle<ViewStyle> = ({ spacing, radius }) => ({
@@ -225,11 +225,17 @@ const $compactChip: ThemedStyle<ViewStyle> = ({ spacing, radius }) => ({
   justifyContent: "center",
   gap: spacing.xxxs,
   paddingHorizontal: spacing.xxs,
-  borderRadius: radius.md,
+  borderRadius: radius.full,
   borderWidth: 1.5,
 })
-const $value: ThemedStyle<TextStyle> = () => ({ fontSize: 15, lineHeight: 18 })
-const $compactValue: ThemedStyle<TextStyle> = () => ({ fontSize: 13, lineHeight: 16 })
+const $divider: ViewStyle = { width: 1, height: 12 }
+const $compactDivider: ViewStyle = { width: 1, height: 10 }
+const $dismissGlyph: ViewStyle = { alignItems: "center", justifyContent: "center", opacity: 0.85 }
+const $value: ThemedStyle<TextStyle> = () => ({ fontSize: 14, lineHeight: 17 })
+const $compactValue: ThemedStyle<TextStyle> = () => ({ fontSize: 12, lineHeight: 15 })
 // why: an empty, dashed 1st reads as the slot the badge lands in, so tapping it fills it; only the dashes dim so the label stays readable.
 const CLAIM_BORDER = 0.6
+const FIRST_FILL = 0.14
+const FIRST_BORDER = 0.45
+const FIRST_DIVIDER = 0.32
 const $pressed: ViewStyle = { opacity: 0.72 }

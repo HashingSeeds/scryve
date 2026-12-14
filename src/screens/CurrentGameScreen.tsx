@@ -321,6 +321,7 @@ export function CurrentGameScreen({
     system,
     players: runtime.game.players,
     teams,
+    rollSync: runtime.tableRuntime,
     layout: {
       locked: finished,
       value: layoutVariant,

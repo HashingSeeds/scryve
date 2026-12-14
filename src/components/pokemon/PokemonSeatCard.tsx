@@ -1,4 +1,4 @@
-import { memo, useContext, useEffect, useLayoutEffect, useRef, useState } from "react"
+import { memo, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react"
 import type {
   LayoutChangeEvent,
   LayoutRectangle,
@@ -17,6 +17,7 @@ import Animated, {
 
 import { useSeatAnchorTracker } from "@/devtools/perfMetrics"
 import type { SeatDeck } from "@/features/decks/useSeatDeckCards"
+import type { DiceSeatChip } from "@/features/game/dice"
 import { counterValueLabel } from "@/features/game/playSystems"
 import type { TableKnockout, TableRuntime } from "@/features/game/tableRuntime"
 import type { LifeDelta } from "@/features/game/types"
@@ -55,8 +56,8 @@ import {
   type PokemonSlot,
 } from "../../../convex/lib/table"
 import { BoardPressable } from "../BoardPressable"
-import { CounterChips, DICE_ONLY_SEAT, seatBagSize } from "../CounterChips"
-import { DiceChips } from "../DiceChips"
+import { CounterChips, DICE_ONLY_SEAT, seatBagSize, type SeatRoll } from "../CounterChips"
+import { DiceChips, hasVisibleDiceChips } from "../DiceChips"
 import { diceCoversSeat, DiceSeatOverlay, type LifeCardDice } from "../DiceSeatOverlay"
 import { overlayTint, useRecentDelta } from "../LifeControls"
 import { MenuPentagonContext } from "../menuPentagon"
@@ -183,6 +184,23 @@ export const PokemonSeatCard = memo(function PokemonSeatCard({
   const diceChips = dice?.chips
   const turnChip = diceChips?.flatMap((chip) => (chip.kind === "turn" ? [chip.state] : []))[0]
   const undoPass = diceChips?.flatMap((chip) => (chip.kind === "undoPass" ? [chip.onUndo] : []))[0]
+  const rollChip = diceChips?.find(
+    (chip): chip is Extract<DiceSeatChip, { kind: "roll" }> => chip.kind === "roll",
+  )
+  const onPressRollFallback = useCallback(() => {
+    if (rollChip) dice?.onPressChip?.(rollChip)
+  }, [dice, rollChip])
+  const seatRoll: SeatRoll | undefined = rollChip
+    ? {
+        roll: rollChip.roll,
+        history: rollChip.history?.length ? rollChip.history : [rollChip.roll],
+        editable: canEdit && (!!dice?.bag || !!dice?.onPressChip),
+        onReroll: dice?.bag ? dice.bag.rollFor : onPressRollFallback,
+        onClear: dice?.onClearRoll ?? onPressRollFallback,
+      }
+    : undefined
+  const firstChipShown =
+    hasVisibleDiceChips(diceChips) && !!dice?.onPressChip && !dice.view && !diceCovers
   const fillStyle = useSeatFill(color, playerId)
   const [cardSize, setCardSize] = useState({ width: 0, height: 0 })
   const layer = sideways
@@ -194,13 +212,13 @@ export const PokemonSeatCard = memo(function PokemonSeatCard({
   const identityMetrics = seatIdentityMetrics(cramped)
   const prizeRowHeight = seatMarkArt(shape ?? shapeForSeat(seatNumber), cramped).height
   const edges = CONTENT_EDGES[contentRotation]
-  // why: boards hide the status bar and a cutout ends at least 11pt above its inset, so a full-width row rises until its name line meets that line. Dice chips and the stale line are taller than the name, so they keep it put.
+  // why: boards hide the status bar and a cutout ends at least 11pt above its inset, so a full-width row rises until its name line meets that line. A roll chip and the stale line are taller than the name, so they keep it put.
   const besideCutout =
     edges.bottom !== "bottom" &&
     insets.bottom > 0 &&
     !!screenEdges?.[edges.left] &&
     !!screenEdges[edges.right] &&
-    !diceChips?.length &&
+    !seatRoll &&
     staleSince === undefined
   const nameLine = NAME_LINE_HEIGHT * Math.min(fontScale, NAME_MAX_FONT_SCALE)
   const bottomRowLift = besideCutout
@@ -248,6 +266,7 @@ export const PokemonSeatCard = memo(function PokemonSeatCard({
   const asking = takerAsk ? findPokemon(board, takerAsk.pokemonId)?.pokemon : undefined
   const controlsLive = canEdit && !sheetMode
   const [bottomRowAt, setBottomRowAt] = useState<LayoutRectangle>()
+  const [identityAt, setIdentityAt] = useState<LayoutRectangle>()
   const [prizesAt, setPrizesAt] = useState<LayoutRectangle>()
   const bagSize = seatBagSize(cramped)
   const bagAt =
@@ -256,7 +275,14 @@ export const PokemonSeatCard = memo(function PokemonSeatCard({
           right: layer.width - (bottomRowAt.x + prizesAt.x) + padding,
           bottom: layer.height - bottomRowAt.y - bottomRowAt.height / 2 - bagSize / 2,
         }
-      : undefined
+      : seatRoll && layer.width > 0
+        ? {
+            right: identityMetrics.edge + cornerChromeStep("right"),
+            bottom: padding + insets.bottom + bottomRowLift,
+          }
+        : undefined
+  const nameEnd =
+    bottomRowAt && identityAt ? bottomRowAt.x + identityAt.x + identityAt.width : undefined
 
   useEffect(() => {
     if (!canEdit) {
@@ -689,6 +715,7 @@ export const PokemonSeatCard = memo(function PokemonSeatCard({
         >
           <Animated.View
             testID={`pokemon-identity-slot-seat-${seatNumber}`}
+            onLayout={({ nativeEvent }) => setIdentityAt(nativeEvent.layout)}
             layout={cornerSlide}
             style={[
               $identity,
@@ -706,16 +733,6 @@ export const PokemonSeatCard = memo(function PokemonSeatCard({
               style={$identity}
             />
           </Animated.View>
-          {diceChips?.length && dice?.onPressChip && !dice.view && !sheetMode ? (
-            <DiceChips
-              seatNumber={seatNumber}
-              playerName={playerName}
-              foreground={ink}
-              compact={cramped}
-              chips={diceChips}
-              onPress={dice.onPressChip}
-            />
-          ) : null}
           <Animated.View
             testID={`pokemon-prizes-slot-seat-${seatNumber}`}
             onLayout={({ nativeEvent }) => setPrizesAt(nativeEvent.layout)}
@@ -863,11 +880,13 @@ export const PokemonSeatCard = memo(function PokemonSeatCard({
         ) : null}
       </View>
 
-      {dice?.bag && bagAt && controlsLive && !diceCovers ? (
+      {((dice?.bag && controlsLive) || seatRoll) && bagAt && !sheetMode && !diceCovers ? (
         <CounterChips
           seat={DICE_ONLY_SEAT}
-          dice={dice.bag}
+          dice={controlsLive ? dice?.bag : undefined}
+          roll={seatRoll}
           bagAt={bagAt}
+          nameEnd={nameEnd}
           seatNumber={seatNumber}
           identity={identity}
           color={color}
@@ -879,7 +898,7 @@ export const PokemonSeatCard = memo(function PokemonSeatCard({
           cardSize={cardSize}
         />
       ) : null}
-      {(turnChip || undoPass) && !dice?.view && !sheetMode && !diceCovers ? (
+      {(turnChip || undoPass || firstChipShown) && !dice?.view && !sheetMode && !diceCovers ? (
         <TurnChipLayer
           seatNumber={seatNumber}
           rotation={contentRotation}
@@ -896,6 +915,15 @@ export const PokemonSeatCard = memo(function PokemonSeatCard({
               foreground={ink}
               compact={cramped}
               onUndo={undoPass}
+            />
+          ) : diceChips && dice?.onPressChip ? (
+            <DiceChips
+              seatNumber={seatNumber}
+              playerName={playerName}
+              foreground={ink}
+              compact={cramped}
+              chips={diceChips}
+              onPress={dice.onPressChip}
             />
           ) : null}
         </TurnChipLayer>

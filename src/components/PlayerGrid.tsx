@@ -44,7 +44,7 @@ import {
 } from "./CommanderMarks"
 import { CommanderTable } from "./CommanderTable"
 import type { TablePoint } from "./commanderTableLayout"
-import { counterOutReason, seatTableState } from "./CounterChips"
+import { counterOutReason, seatTableState, type SeatRoll } from "./CounterChips"
 import {
   CounterNameHostContext,
   CounterNameOpenContext,
@@ -121,11 +121,12 @@ export interface DiceGridBinding {
   onPressSeat: (player: GamePlayer) => void
   onChoose: (player: GamePlayer, order: "first" | "second") => void
   onPressChip: (player: GamePlayer, chip: DiceSeatChip) => void
+  onClearRoll?: (player: GamePlayer) => void
   onSkip?: () => void
   onMulligan?: (action: MulliganAction) => void
   bag?: {
     tools: readonly DiceTool[]
-    rollFor: (player: GamePlayer, tool: DiceTool) => void
+    rollFor: (player: GamePlayer, tool: DiceTool, options?: { immediate?: boolean }) => void
     openPlane?: (player: GamePlayer) => void
   }
 }
@@ -198,7 +199,10 @@ function seatDiceFor(
     onPress: stable(`dice:${player.id}`, () => dice.onPressSeat(player)),
     bag: bag && {
       tools: bag.tools,
-      rollFor: stable(`dice-roll:${player.id}`, (tool: DiceTool) => bag.rollFor(player, tool)),
+      rollFor: stable(
+        `dice-roll:${player.id}`,
+        (tool: DiceTool, options?: { immediate?: boolean }) => bag.rollFor(player, tool, options),
+      ),
       ...(bag.openPlane
         ? { openPlane: stable(`open-plane:${player.id}`, () => bag.openPlane?.(player)) }
         : {}),
@@ -209,6 +213,9 @@ function seatDiceFor(
     onPressChip: stable(`dice-chip:${player.id}`, (chip: DiceSeatChip) =>
       dice.onPressChip(player, chip),
     ),
+    ...(dice.onClearRoll
+      ? { onClearRoll: stable(`dice-clear:${player.id}`, () => dice.onClearRoll?.(player)) }
+      : {}),
     ...(dice.onSkip ? { onSkip: stable("dice-skip", () => dice.onSkip?.()) } : {}),
     ...(dice.onMulligan
       ? {
@@ -234,20 +241,44 @@ function teamDiceFor(
   const actor = !acts(lead) && acts(teammate) ? teammate : lead
   const other = actor === lead ? teammate : lead
   const viewer = dice.seatFor(actor) === undefined && dice.seatFor(other) ? other : actor
-  const rolls = dice
-    .chipsFor(other)
-    .flatMap((chip) => (chip.kind === "roll" ? [{ ...chip, seatId: other.id }] : []))
   return {
     view: dice.seatFor(viewer),
-    chips: [...dice.chipsFor(actor), ...rolls],
+    chips: dice.chipsFor(actor).filter((chip) => chip.kind !== "roll"),
     onPress: stable(`dice:${viewer.id}`, () => dice.onPressSeat(viewer)),
     onChoose: stable(`dice-choose:${viewer.id}`, (order: "first" | "second") =>
       dice.onChoose(viewer, order),
     ),
     onPressChip: stable(`dice-chip:${lead.id}`, (chip: DiceSeatChip) =>
-      dice.onPressChip(chip.kind === "roll" && chip.seatId === other.id ? other : actor, chip),
+      dice.onPressChip(actor, chip),
     ),
     ...(dice.onSkip ? { onSkip: stable("dice-skip", () => dice.onSkip?.()) } : {}),
+  }
+}
+
+function teamHeadRollFor(
+  dice: DiceGridBinding | undefined,
+  player: GamePlayer,
+  editable: boolean,
+  stable: ReturnType<typeof useStableCallbacks>,
+): SeatRoll | undefined {
+  if (!dice) return undefined
+  const rollChip = dice
+    .chipsFor(player)
+    .find((chip): chip is Extract<DiceSeatChip, { kind: "roll" }> => chip.kind === "roll")
+  if (!rollChip) return undefined
+  const { bag } = dice
+  return {
+    roll: rollChip.roll,
+    history: rollChip.history?.length ? rollChip.history : [rollChip.roll],
+    editable,
+    onReroll: bag
+      ? stable(`dice-roll:${player.id}`, (tool: DiceTool, options?: { immediate?: boolean }) =>
+          bag.rollFor(player, tool, options),
+        )
+      : stable(`dice-roll-chip:${player.id}`, () => dice.onPressChip(player, rollChip)),
+    onClear: dice.onClearRoll
+      ? stable(`dice-clear:${player.id}`, () => dice.onClearRoll?.(player))
+      : stable(`dice-clear-chip:${player.id}`, () => dice.onPressChip(player, rollChip)),
   }
 }
 
@@ -976,11 +1007,16 @@ export function PlayerGrid({
             : undefined,
         bag: bag && {
           tools: bag.tools,
-          rollFor: stable(`dice-roll:${player.id}`, (tool: DiceTool) => bag.rollFor(player, tool)),
+          rollFor: stable(
+            `dice-roll:${player.id}`,
+            (tool: DiceTool, options?: { immediate?: boolean }) =>
+              bag.rollFor(player, tool, options),
+          ),
           ...(bag.openPlane
             ? { openPlane: stable(`open-plane:${player.id}`, () => bag.openPlane?.(player)) }
             : {}),
         },
+        roll: teamHeadRollFor(dice, player, !playerDisabled, stable),
         ...(commanderDamage ? { commander: { who: whoFor(player) } } : {}),
       }
     }

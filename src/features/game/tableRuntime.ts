@@ -10,6 +10,7 @@ import {
   type PokemonKnockout,
   type PokemonSlot,
   type TableAction,
+  type TableRoll,
   type TableState,
 } from "../../../convex/lib/table"
 import type { ModeAction } from "../../../convex/lib/tableModes"
@@ -52,6 +53,8 @@ export interface TableActions {
   pauseTurn: (playerId: string, paused: boolean) => string | null
   setPriority: (playerId: string, toPlayerId?: string) => string | null
   modeAction: (action: ModeAction) => boolean
+  recordRoll: (playerId: string, roll: TableRoll) => void
+  clearRoll: (playerId: string) => void
 }
 
 export interface TableRuntime extends TableActions {
@@ -171,5 +174,11 @@ export function createTableActions(
     setBank: (playerId, bankMs) =>
       run({ kind: "turn.clock", playerId, ...(bankMs === undefined ? {} : { bankMs }) })
         ?.operationId ?? null,
+    recordRoll: (playerId, roll) => {
+      run({ kind: "roll.recorded", playerId, roll })
+    },
+    clearRoll: (playerId) => {
+      run({ kind: "roll.cleared", playerId })
+    },
   }
 }

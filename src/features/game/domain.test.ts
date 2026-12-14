@@ -705,4 +705,37 @@ describe("counter log", () => {
       { name: "Rad", value: 3 },
     ])
   })
+
+  it("persists recorded and cleared seat rolls through the local table engine", () => {
+    const game = makeGame()
+    const playerId = game.players[0].id
+    const flipped = applyLocalTableAction(
+      game,
+      { kind: "roll.recorded", playerId, roll: { tool: "coin", value: "Heads" } },
+      at,
+    )
+    const rerolled = applyLocalTableAction(
+      flipped,
+      { kind: "roll.recorded", playerId, roll: { tool: "d20", value: 18 } },
+      { operationId: "operation-roll-0002", now: 600 },
+    )
+    expect(rerolled.table?.players[playerId]).toEqual({
+      roll: { tool: "d20", value: 18 },
+      rollHistory: [
+        { tool: "d20", value: 18 },
+        { tool: "coin", value: "Heads" },
+      ],
+    })
+    const cleared = applyLocalTableAction(
+      rerolled,
+      { kind: "roll.cleared", playerId },
+      { operationId: "operation-roll-0003", now: 700 },
+    )
+    expect(cleared.table?.players[playerId]).toEqual({
+      rollHistory: [
+        { tool: "d20", value: 18 },
+        { tool: "coin", value: "Heads" },
+      ],
+    })
+  })
 })

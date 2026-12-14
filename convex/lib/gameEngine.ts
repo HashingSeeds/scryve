@@ -164,6 +164,8 @@ export interface SeatPatch {
   counters?: PlayerTable["counters"]
   customCounters?: PlayerTable["customCounters"]
   pokemon?: PlayerTable["pokemon"]
+  roll?: PlayerTable["roll"]
+  rollHistory?: PlayerTable["rollHistory"]
 }
 
 export type GameChange =
@@ -615,6 +617,8 @@ export function changeTable(
               counters: after?.counters,
               customCounters: after?.customCounters,
               pokemon: after?.pokemon,
+              roll: after?.roll,
+              rollHistory: after?.rollHistory,
             }),
         ...(lifeDelta === 0 ? {} : { currentLife: row.currentLife + lifeDelta }),
         ...(isActor ? { eventCount: (row.eventCount ?? 0) + 1 } : {}),

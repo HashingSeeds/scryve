@@ -40,6 +40,7 @@ export type FirstPlayer =
 
 export interface DiceState {
   results: Partial<Record<PlayerId, SeatResult>>
+  history?: Partial<Record<PlayerId, readonly DiceRoll[]>>
   first: FirstPlayer | null
 }
 
@@ -92,7 +93,7 @@ export interface PriorityChipState {
 }
 
 export type DiceSeatChip =
-  | { kind: "roll"; roll: DiceRoll; seatId?: string }
+  | { kind: "roll"; roll: DiceRoll; history?: readonly DiceRoll[]; seatId?: string }
   | { kind: "first" }
   | { kind: "claim" }
   | { kind: "turn"; state: TurnChipState }
@@ -104,7 +105,10 @@ export const CLAIM_CHIP: DiceSeatChip = { kind: "claim" }
 export const FIRST_PLAYER_MODES = ["off", "roll", "pick"] as const
 export type FirstPlayerMode = (typeof FIRST_PLAYER_MODES)[number]
 
-export const EMPTY_DICE: DiceState = { results: {}, first: null }
+export const MAX_ROLL_HISTORY = 20
+const EMPTY_HISTORY: readonly DiceRoll[] = []
+
+export const EMPTY_DICE: DiceState = { results: {}, history: {}, first: null }
 export const DIE_SIDES: Record<BagDie, number> = {
   d4: 4,
   d6: 6,
@@ -155,6 +159,12 @@ export function rollValueLabel(roll: DiceRoll) {
     : formatNumber(roll.value)
 }
 
+export function rollValueShortLabel(roll: DiceRoll) {
+  return roll.tool === "coin"
+    ? translate(`board:dice.coinFaceShort.${roll.value}`)
+    : formatNumber(roll.value)
+}
+
 export function rollLabel(playerName: string, roll: DiceRoll) {
   return translate("board:dice.rollResult", {
     name: playerName,
@@ -170,18 +180,28 @@ export function dicePlayerName(
   return players.find(({ id }) => id === seatId)?.name ?? translate("board:dice.unnamedPlayer")
 }
 
+export function rollHistoryForSeat(state: DiceState, seatId: PlayerId): readonly DiceRoll[] {
+  return state.history?.[seatId] ?? EMPTY_HISTORY
+}
+
 export function rollForSeat(
   state: DiceState,
   seatId: PlayerId,
   tool: DiceTool,
   random = Math.random,
+  options?: { settle?: boolean },
 ): { state: DiceState; roll: DiceRoll } {
   const result = roll(tool, random)
   const attempt = (state.results[seatId]?.attempt ?? 0) + 1
+  const history = [result, ...rollHistoryForSeat(state, seatId)].slice(0, MAX_ROLL_HISTORY)
   return {
     state: {
       ...state,
-      results: { ...state.results, [seatId]: { roll: result, phase: "bloom", attempt } },
+      results: {
+        ...state.results,
+        [seatId]: { roll: result, phase: options?.settle ? "chip" : "bloom", attempt },
+      },
+      history: { ...state.history, [seatId]: history },
     },
     roll: result,
   }
@@ -360,6 +380,7 @@ export function diceSeatChips(state: DiceState, seatId: PlayerId): DiceSeatChip[
   if (first?.kind === "picked" && first.phase === "chip" && first.seatId === seatId)
     chips.push({ kind: "first" })
   const result = state.results[seatId]
-  if (result?.phase === "chip") chips.push({ kind: "roll", roll: result.roll })
+  if (result?.phase === "chip")
+    chips.push({ kind: "roll", roll: result.roll, history: rollHistoryForSeat(state, seatId) })
   return chips
 }

@@ -15,6 +15,8 @@ const board = {
     // {{identity}} is the seat, such as "Seat 2, Ana".
     openBag: "{{identity}}, dice and counters",
     coinFace: { Heads: "Heads", Tails: "Tails" },
+    // Single letter or shortest possible abbreviation for Heads and Tails on a cramped coin chip.
+    coinFaceShort: { Heads: "H", Tails: "T" },
     unnamedPlayer: "Player",
     rollResult: "{{name}}, {{tool}}, {{value}}",
     rolledGoFirstOrSecond: "{{name}} rolled {{value}}. Go first or second",
@@ -24,6 +26,20 @@ const board = {
     goFirstOrSecond: "{{name}}, go first or second",
     choseSecond: "{{name}} chose second",
     clearsResult: "Clears this result",
+    // Screen reader hint on a coin flip chip on a player's card.
+    coinChipHint: "Tap to flip again. Long press for history or to remove.",
+    // Screen reader hint on a die roll chip on a player's card.
+    rollChipHint: "Tap to roll again. Long press for history or to remove.",
+    // Screen reader action on a roll chip to open its history and remove options.
+    rollDetails: "History and options",
+    // Button in the coin sheet that flips the coin again.
+    flipAgain: "Flip again",
+    // Button in the die sheet that rolls the die again.
+    rollAgain: "Roll again",
+    // Heading above a player's recent coin flips or die rolls inside the roll sheet.
+    rollHistory: "History",
+    // Screen reader label for removing a seat's coin or die result chip from the card.
+    removeRoll: "Remove {{tool}}",
     // Tiny badge on the player who goes first: the ordinal "first", as short as your language allows. Where the region writes its own digits, use a word, never a digit.
     // ar: An ordinal badge: "الأول". Never the adverb أولًا.
     // es: Spanish writes Latin digits, so use "1.º".

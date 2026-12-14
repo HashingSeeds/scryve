@@ -2604,6 +2604,62 @@ describe("Convex game write rate limits", () => {
     expect(await seat(3)).toEqual({})
   })
 
+  it("syncs a player's coin flips and dice rolls to other seats and hides them from older table versions", async () => {
+    const t = makeConvexTest()
+    const game = await activeGame(t)
+    await game.host.mutation(api.games.tableAction, {
+      publicId: game.publicId,
+      operationId: "seat-roll-op-000001",
+      deviceId: "device-host-0001",
+      clientCreatedAt: 1_700_000_000_000,
+      action: {
+        kind: "roll.recorded",
+        playerId: game.hostPlayerId,
+        roll: { tool: "coin", value: "Heads" },
+      },
+    })
+    await game.host.mutation(api.games.tableAction, {
+      publicId: game.publicId,
+      operationId: "seat-roll-op-000002",
+      deviceId: "device-host-0001",
+      clientCreatedAt: 1_700_000_000_100,
+      action: {
+        kind: "roll.recorded",
+        playerId: game.hostPlayerId,
+        roll: { tool: "coin", value: "Tails" },
+      },
+    })
+    const seat = async (tableVersion?: number) =>
+      (
+        await game.joiner.query(api.games.lobbyProjection, {
+          publicId: game.publicId,
+          ...(tableVersion === undefined ? {} : { tableVersion }),
+        })
+      ).table?.players[game.hostPlayerId]
+    expect(await seat(TABLE_VERSION)).toEqual({
+      roll: { tool: "coin", value: "Tails" },
+      rollHistory: [
+        { tool: "coin", value: "Tails" },
+        { tool: "coin", value: "Heads" },
+      ],
+    })
+    expect(await seat(6)).toEqual({})
+
+    await game.host.mutation(api.games.tableAction, {
+      publicId: game.publicId,
+      operationId: "seat-roll-op-000003",
+      deviceId: "device-host-0001",
+      clientCreatedAt: 1_700_000_000_200,
+      action: { kind: "roll.cleared", playerId: game.hostPlayerId },
+    })
+    expect(await seat(TABLE_VERSION)).toEqual({
+      rollHistory: [
+        { tool: "coin", value: "Tails" },
+        { tool: "coin", value: "Heads" },
+      ],
+    })
+  })
+
   it("stores a padded counter name as the name it shows, never the padding", async () => {
     const t = makeConvexTest()
     const game = await activeGame(t)
