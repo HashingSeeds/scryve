@@ -83,6 +83,7 @@ export interface ConnectedGameSettingsProps {
   publicId: string
   game: ConnectedBoardView
   cloud: boolean
+  allowModeration?: boolean
   layout: PlayerGridLayoutVariant
   layoutCount: number
   teams?: readonly (readonly string[])[]
@@ -194,7 +195,7 @@ export function ConnectedGameSettings({
     onWatch: onWatch ? () => defer(onWatch) : undefined,
     onRole: onRole ? () => defer(onRole) : undefined,
   }
-  return sheet.cloud ? (
+  return sheet.cloud && sheet.allowModeration !== false ? (
     <CloudConnectedGameSettingsSheet {...sheetProps} />
   ) : (
     <ConnectedGameSettingsSheet {...sheetProps} />

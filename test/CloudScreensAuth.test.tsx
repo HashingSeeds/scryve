@@ -1,7 +1,9 @@
 import { createContext, type ReactNode } from "react"
 import { fireEvent, render, waitFor } from "@testing-library/react-native"
+import { ConvexError } from "convex/values"
 
 import { resetAutoAssignUsernameForTests } from "@/features/connected/autoAssignUsername"
+import { clearGuestSessions } from "@/features/connected/guestSession"
 import { resetConnectedProfileBootstrapForTests } from "@/features/connected/useConnectedProfile"
 import { localGameRepository } from "@/features/game/localPersistence"
 
@@ -111,6 +113,7 @@ function app(child: ReactNode, signedIn: boolean) {
 
 beforeEach(() => {
   resetConnectedHarness()
+  clearGuestSessions()
   resetAutoAssignUsernameForTests()
   resetConnectedProfileBootstrapForTests()
   localGameRepository.clearActiveGame()
@@ -134,7 +137,7 @@ beforeEach(() => {
   mockSearchParams = {}
 })
 
-it("opens Join without asking for sign-in until a code is joined, then auto-assigns a username and claims", async () => {
+it("lets a signed-out player join a Cloud game as a guest without sign-in", async () => {
   mockConnectedHarness.userId = undefined
   mockConnectedHarness.convexAuthenticated = false
   const view = render(app(<JoinRoute />, false))
@@ -143,8 +146,24 @@ it("opens Join without asking for sign-in until a code is joined, then auto-assi
   expect(view.queryByText("Sign in to continue.")).toBeNull()
   expect(view.getByTestId("claim-seat-button")).toHaveTextContent("Join game")
   fireEvent.press(view.getByTestId("claim-seat-button"))
-  await waitFor(() => expect(mockOpenAuth).toHaveBeenCalledTimes(1))
-  expect(mockClaimSeat).not.toHaveBeenCalled()
+  await waitFor(() => expect(mockClaimSeat).toHaveBeenCalledTimes(1))
+  expect(mockOpenAuth).not.toHaveBeenCalled()
+})
+
+it("opens sign-in from the guest limit card, then auto-assigns a username and claims", async () => {
+  mockClaimSeat.mockRejectedValueOnce(
+    new ConvexError({ code: "guest_rate_limited", message: "Guest play limit reached" }),
+  )
+  mockConnectedHarness.userId = undefined
+  mockConnectedHarness.convexAuthenticated = false
+  const view = render(app(<JoinRoute />, false))
+  fireEvent.changeText(view.getByTestId("manual-code-input"), "AB12CD")
+  fireEvent.press(view.getByTestId("claim-seat-button"))
+  await waitFor(() => expect(view.getByTestId("join-guest-rate-limit-card")).toBeTruthy())
+  expect(mockOpenAuth).not.toHaveBeenCalled()
+
+  fireEvent.press(view.getByTestId("join-guest-limit-sign-in"))
+  expect(mockOpenAuth).toHaveBeenCalledTimes(1)
 
   mockConnectedHarness.userId = "user-a"
   mockConnectedHarness.convexAuthenticated = true
@@ -157,21 +176,17 @@ it("opens Join without asking for sign-in until a code is joined, then auto-assi
   expect(view.queryByText("Choose your player username")).toBeNull()
 
   view.rerender(app(<JoinRoute />, true))
-  await waitFor(() => expect(mockClaimSeat).toHaveBeenCalledTimes(1))
+  await waitFor(() => expect(mockClaimSeat).toHaveBeenCalledTimes(2))
 })
 
 it("falls back to manual username setup on Join when auto-assignment fails and stays gated until Clerk publishes a username", async () => {
   mockConvexAction.mockResolvedValueOnce({ status: "failed" } as never)
-  mockConnectedHarness.userId = undefined
-  mockConnectedHarness.convexAuthenticated = false
-  const view = render(app(<JoinRoute />, false))
-  fireEvent.changeText(view.getByTestId("manual-code-input"), "AB12CD")
-  fireEvent.press(view.getByTestId("claim-seat-button"))
-  await waitFor(() => expect(mockOpenAuth).toHaveBeenCalledTimes(1))
-
   mockConnectedHarness.userId = "user-a"
   mockConnectedHarness.convexAuthenticated = true
-  view.rerender(app(<JoinRoute />, true))
+  const view = render(app(<JoinRoute />, true))
+  fireEvent.changeText(view.getByTestId("manual-code-input"), "AB12CD")
+  await waitFor(() => expect(view.getByTestId("claim-seat-button")).toBeEnabled())
+  fireEvent.press(view.getByTestId("claim-seat-button"))
   await waitFor(() => expect(view.getByText("Choose your player username")).toBeTruthy())
 
   mockConvexAction.mockResolvedValueOnce({ status: "taken" } as never)
@@ -187,16 +202,12 @@ it("falls back to manual username setup on Join when auto-assignment fails and s
 
 it("keeps error visible and lets the player retry or explicitly continue when a generated handle arrives during a rejected manual save", async () => {
   mockConvexAction.mockResolvedValueOnce({ status: "failed" } as never)
-  mockConnectedHarness.userId = undefined
-  mockConnectedHarness.convexAuthenticated = false
-  const view = render(app(<JoinRoute />, false))
-  fireEvent.changeText(view.getByTestId("manual-code-input"), "AB12CD")
-  fireEvent.press(view.getByTestId("claim-seat-button"))
-  await waitFor(() => expect(mockOpenAuth).toHaveBeenCalledTimes(1))
-
   mockConnectedHarness.userId = "user-a"
   mockConnectedHarness.convexAuthenticated = true
-  view.rerender(app(<JoinRoute />, true))
+  const view = render(app(<JoinRoute />, true))
+  fireEvent.changeText(view.getByTestId("manual-code-input"), "AB12CD")
+  await waitFor(() => expect(view.getByTestId("claim-seat-button")).toBeEnabled())
+  fireEvent.press(view.getByTestId("claim-seat-button"))
   await waitFor(() => expect(view.getByText("Choose your player username")).toBeTruthy())
 
   let resolveManual!: (value: unknown) => void
@@ -231,16 +242,12 @@ it("keeps error visible and lets the player retry or explicitly continue when a 
 
 it("keeps Join gated when a generated handle arrives after a manual save is already rejected", async () => {
   mockConvexAction.mockResolvedValueOnce({ status: "failed" } as never)
-  mockConnectedHarness.userId = undefined
-  mockConnectedHarness.convexAuthenticated = false
-  const view = render(app(<JoinRoute />, false))
-  fireEvent.changeText(view.getByTestId("manual-code-input"), "AB12CD")
-  fireEvent.press(view.getByTestId("claim-seat-button"))
-  await waitFor(() => expect(mockOpenAuth).toHaveBeenCalledTimes(1))
-
   mockConnectedHarness.userId = "user-a"
   mockConnectedHarness.convexAuthenticated = true
-  view.rerender(app(<JoinRoute />, true))
+  const view = render(app(<JoinRoute />, true))
+  fireEvent.changeText(view.getByTestId("manual-code-input"), "AB12CD")
+  await waitFor(() => expect(view.getByTestId("claim-seat-button")).toBeEnabled())
+  fireEvent.press(view.getByTestId("claim-seat-button"))
   await waitFor(() => expect(view.getByText("Choose your player username")).toBeTruthy())
 
   mockConvexAction.mockResolvedValueOnce({ status: "not_allowed" } as never)

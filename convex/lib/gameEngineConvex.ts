@@ -1,3 +1,4 @@
+import type { GameHostActor } from "./auth"
 import {
   engineGameOf,
   runAsync,
@@ -10,7 +11,7 @@ import {
   type GameStore,
   type GameWrite,
 } from "./gameEngine"
-import { limitGameRate } from "./gameRateLimits"
+import { limitGameWriteForActor } from "./gameRateLimits"
 import { commanderField } from "./gameRules"
 import { gameWriteError } from "./gameWriteErrors"
 import { MAX_PLAYERS } from "./policy"
@@ -50,7 +51,7 @@ function cached<Key, Value>(
 export async function writeCloudGame(
   ctx: MutationCtx,
   game: Doc<"games">,
-  user: Doc<"users">,
+  actor: GameHostActor,
   write: GameWrite,
   seatsRead: readonly Doc<"gamePlayers">[] = [],
 ) {
@@ -103,6 +104,7 @@ export async function writeCloudGame(
     fromPlayerId,
     toPlayerId,
     actorUserId,
+    actorPlayerId,
     ...event
   }: GameEventRecord) => ({
     ...event,
@@ -111,13 +113,16 @@ export async function writeCloudGame(
     ...(fromPlayerId === undefined ? {} : { fromPlayerId: seatId(fromPlayerId) }),
     ...(toPlayerId === undefined ? {} : { toPlayerId: seatId(toPlayerId) }),
     ...(actorUserId === undefined ? {} : { actorUserId: userId(actorUserId) }),
+    ...(actorPlayerId === undefined ? {} : { actorPlayerId: seatId(actorPlayerId) }),
   })
 
   const claimRow = ({
     fromPlayerId,
     toPlayerId,
     actorUserId,
+    actorPlayerId,
     resolvedByUserId,
+    resolvedByPlayerId,
     ...claim
   }: CommanderClaimRecord) => ({
     ...claim,
@@ -125,7 +130,9 @@ export async function writeCloudGame(
     fromPlayerId: seatId(fromPlayerId),
     toPlayerId: seatId(toPlayerId),
     ...(actorUserId === undefined ? {} : { actorUserId: userId(actorUserId) }),
+    ...(actorPlayerId === undefined ? {} : { actorPlayerId: seatId(actorPlayerId) }),
     ...(resolvedByUserId === undefined ? {} : { resolvedByUserId: userId(resolvedByUserId) }),
+    ...(resolvedByPlayerId === undefined ? {} : { resolvedByPlayerId: seatId(resolvedByPlayerId) }),
   })
 
   async function applyChange(change: GameChange) {
@@ -134,7 +141,18 @@ export async function writeCloudGame(
       await ctx.db.patch(seatId(change.seatId), {
         ...patch,
         ...(lastWrite
-          ? { lastWrite: { ...lastWrite, actorUserId: userId(lastWrite.actorUserId) } }
+          ? {
+              lastWrite: {
+                deviceId: lastWrite.deviceId,
+                ...(lastWrite.tappedAt === undefined ? {} : { tappedAt: lastWrite.tappedAt }),
+                ...(lastWrite.actorUserId === undefined
+                  ? {}
+                  : { actorUserId: userId(lastWrite.actorUserId) }),
+                ...(lastWrite.actorPlayerId === undefined
+                  ? {}
+                  : { actorPlayerId: seatId(lastWrite.actorPlayerId) }),
+              },
+            }
           : {}),
       })
     } else if (change.kind === "event.insert") {
@@ -146,11 +164,14 @@ export async function writeCloudGame(
     } else if (change.kind === "claim.patch") {
       const claimId =
         insertedClaims.get(change.operationId) ?? (await claimDoc(change.operationId))?._id
-      const { resolvedByUserId, ...patch } = change.patch
+      const { resolvedByUserId, resolvedByPlayerId, ...patch } = change.patch
       if (claimId)
         await ctx.db.patch(claimId, {
           ...patch,
           ...(resolvedByUserId === undefined ? {} : { resolvedByUserId: userId(resolvedByUserId) }),
+          ...(resolvedByPlayerId === undefined
+            ? {}
+            : { resolvedByPlayerId: seatId(resolvedByPlayerId) }),
         })
     } else if (change.kind === "pair.put") {
       const pair = await pairDoc(change)
@@ -215,21 +236,26 @@ export async function writeCloudGame(
         total,
       })),
     isMember: async () => {
+      if (actor.kind === "guest")
+        return actor.player.gameId === game._id && actor.player.resumable !== false
       const seat =
-        seatsRead.find((row) => row.userId === user._id) ??
+        seatsRead.find((row) => row.userId === actor.user._id) ??
         (await ctx.db
           .query("gamePlayers")
-          .withIndex("by_game_user", (q) => q.eq("gameId", game._id).eq("userId", user._id))
+          .withIndex("by_game_user", (q) => q.eq("gameId", game._id).eq("userId", actor.user._id))
           .first())
       return seat !== null && seat.resumable !== false
     },
-    beforeNewWrite: () => limitGameRate(ctx, "gameWrite", user._id),
+    beforeNewWrite: () => limitGameWriteForActor(ctx, actor),
     async apply(changes) {
       for (const change of changes) await applyChange(change)
     },
   }
 
-  const identity = { userId: user._id, isHost: game.hostUserId === user._id }
+  const identity =
+    actor.kind === "user"
+      ? { userId: actor.user._id, isHost: game.hostUserId === actor.user._id }
+      : { playerId: actor.player._id, isHost: game.hostGuestPlayerId === actor.player._id }
   const result = await runAsync(writeGame(store, identity, write, Date.now()))
   if (!result.ok) throw rejection(result.error)
   return {

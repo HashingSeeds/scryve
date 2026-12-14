@@ -28,6 +28,7 @@ import {
   saveManualUsername,
   useAutoAssignUsername,
 } from "./autoAssignUsername"
+import { loadGuestSession } from "./guestSession"
 import { ConnectedGameRepository } from "./persistence"
 import { ConnectedProfileProvider, useConnectedProfile } from "./useConnectedProfile"
 import { useConvexOnline } from "./useConvexOnline"
@@ -355,12 +356,14 @@ export function ConnectedGate({
   allowOfflineBootstrap,
   allowPendingProfile,
   offlineGameId,
+  guestGameId,
 }: {
   children: ReactNode
   onBack?: () => void
   allowPendingProfile?: boolean
   allowOfflineBootstrap?: boolean
   offlineGameId?: string
+  guestGameId?: string
 }) {
   const auth = useAuthAccess()
   if (!auth.configured)
@@ -370,6 +373,8 @@ export function ConnectedGate({
         {onBack ? <Button tx="connected:gate.backToLocalPlay" onPress={onBack} /> : null}
       </GateScreen>
     )
+  if (!auth.isSignedIn && guestGameId && loadGuestSession(guestGameId))
+    return <ConnectedErrorBoundary onBack={onBack}>{children}</ConnectedErrorBoundary>
   return (
     <ConnectedErrorBoundary onBack={onBack}>
       <ConnectedProfileProvider>

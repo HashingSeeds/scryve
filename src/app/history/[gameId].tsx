@@ -1,14 +1,102 @@
+import { useCallback, useEffect, useRef, useState } from "react"
+import type { ViewStyle } from "react-native"
+import { View } from "react-native"
 import { router, useLocalSearchParams } from "expo-router"
+import { useConvexAuth, useMutation } from "convex/react"
 
+import { AlertNote } from "@/components/AlertNote"
+import { Button } from "@/components/Button"
+import { Text } from "@/components/Text"
 import { ConvexQueryBoundary } from "@/features/async/ConvexQueryBoundary"
 import { useAuthAccess } from "@/features/auth/AuthContext"
 import { ConnectedGate } from "@/features/connected/ConnectedGate"
 import { ConnectedSummarySource } from "@/features/connected/ConnectedSummarySource"
+import { loadGuestSession, removeGuestSession } from "@/features/connected/guestSession"
 import { isDeviceGameOwner } from "@/features/game/localGameClaims"
 import { localGameRepository } from "@/features/game/localPersistence"
 import { namedDeck } from "@/features/stats/deckChoices"
+import { translate } from "@/i18n/translate"
 import { localChanges, localSummaryModel } from "@/screens/gameSummary"
 import { GameSummaryScreen } from "@/screens/GameSummaryScreen"
+import { useAppTheme } from "@/theme/context"
+import type { ThemedStyle } from "@/theme/types"
+import { convexErrorMessage } from "@/utils/convexError"
+
+import { api } from "../../../convex/_generated/api"
+
+function GuestSummarySavePrompt({
+  publicId,
+  guestToken,
+}: {
+  publicId: string
+  guestToken: string
+}) {
+  const { themed } = useAppTheme()
+  const auth = useAuthAccess()
+  const { isAuthenticated } = useConvexAuth()
+  const claimGuestSeat = useMutation(api.games.claimGuestSeat)
+  const [status, setStatus] = useState<"prompt" | "saving" | "saved">("prompt")
+  const [error, setError] = useState<string>()
+  const attemptedRef = useRef(false)
+
+  const claimNow = useCallback(() => {
+    setStatus("saving")
+    setError(undefined)
+    void claimGuestSeat({ publicId, guestToken })
+      .then(() => {
+        removeGuestSession(publicId)
+        setStatus("saved")
+      })
+      .catch((cause) => {
+        setStatus("prompt")
+        setError(
+          convexErrorMessage(
+            cause,
+            cause instanceof Error ? cause.message : translate("connected:join.failed"),
+          ),
+        )
+      })
+  }, [claimGuestSeat, guestToken, publicId])
+
+  useEffect(() => {
+    if (!isAuthenticated || attemptedRef.current) return
+    attemptedRef.current = true
+    claimNow()
+  }, [claimNow, isAuthenticated])
+
+  if (status === "saved") {
+    return (
+      <View testID="guest-summary-saved" style={themed($guestPrompt)}>
+        <Text size="xs" weight="medium" tx="connected:guest.summarySaved" />
+      </View>
+    )
+  }
+
+  return (
+    <View testID="guest-summary-prompt" style={themed($guestPrompt)}>
+      <Text size="sm" weight="medium" tx="connected:guest.summaryTitle" />
+      <Text size="xs" tone="dim" tx="connected:guest.summaryBody" />
+      {error ? <AlertNote testID="guest-summary-error" text={error} /> : null}
+      {!auth.isSignedIn ? (
+        <Button
+          testID="guest-summary-sign-in"
+          tx="connected:guest.summarySignIn"
+          preset="primary"
+          disabled={status === "saving"}
+          onPress={() => auth.openAuth()}
+        />
+      ) : error ? (
+        <Button
+          testID="guest-summary-retry"
+          tx="common:tryAgain"
+          preset="primary"
+          disabled={status === "saving"}
+          onPress={claimNow}
+        />
+      ) : null}
+    </View>
+  )
+}
 
 export default function GameSummaryRoute() {
   const { gameId, source } = useLocalSearchParams<{ gameId?: string; source?: string }>()
@@ -34,10 +122,18 @@ export default function GameSummaryRoute() {
     typeof gameId === "string" && (source === "connected" || (!detail && auth.isSignedIn))
       ? gameId
       : undefined
+  const [guestPromptToken, setGuestPromptToken] = useState<string | undefined>(() =>
+    connectedId ? loadGuestSession(connectedId)?.guestToken : undefined,
+  )
+  useEffect(() => {
+    setGuestPromptToken(connectedId ? loadGuestSession(connectedId)?.guestToken : undefined)
+  }, [connectedId])
+  const liveGuestToken = connectedId ? loadGuestSession(connectedId)?.guestToken : undefined
+  const guestToken = liveGuestToken ?? guestPromptToken
 
   if (connectedId) {
     return (
-      <ConnectedGate onBack={onBack}>
+      <ConnectedGate guestGameId={connectedId} onBack={onBack}>
         <ConvexQueryBoundary
           resetKey={connectedId}
           fallback={({ retry }) => (
@@ -52,7 +148,7 @@ export default function GameSummaryRoute() {
             />
           )}
         >
-          <ConnectedSummarySource publicId={connectedId}>
+          <ConnectedSummarySource publicId={connectedId} guestToken={guestToken}>
             {({ summary, timeline, viewerPlayerIds }) => (
               <GameSummaryScreen
                 summary={summary}
@@ -63,7 +159,14 @@ export default function GameSummaryRoute() {
                   router.push({ pathname: "/feedback/new", params: { kind: "bug" } })
                 }
                 onFeedback={() => router.push("/support")}
-                moderation={{ publicId: connectedId, viewerPlayerIds }}
+                moderation={
+                  auth.isSignedIn ? { publicId: connectedId, viewerPlayerIds } : undefined
+                }
+                headerNotice={
+                  guestToken ? (
+                    <GuestSummarySavePrompt publicId={connectedId} guestToken={guestToken} />
+                  ) : undefined
+                }
               />
             )}
           </ConnectedSummarySource>
@@ -101,3 +204,13 @@ export default function GameSummaryRoute() {
     />
   )
 }
+
+const $guestPrompt: ThemedStyle<ViewStyle> = ({ colors, radius, spacing }) => ({
+  gap: spacing.xs,
+  padding: spacing.sm,
+  borderRadius: radius.md,
+  borderWidth: 1,
+  borderColor: colors.separator,
+  backgroundColor: colors.surface,
+  marginBottom: spacing.sm,
+})

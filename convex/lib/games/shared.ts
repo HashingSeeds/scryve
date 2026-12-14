@@ -233,19 +233,21 @@ export function summaryIdentitySnapshotFor(
   if (player.deletedAt || localGame) return { displayName: player.displayName }
   if (player.usernameAtJoin)
     return { displayName: player.usernameAtJoin, usernameAtFinish: player.usernameAtJoin }
+  if (player.guestTokenHash !== undefined && !nameFailsGate(player.displayName))
+    return { displayName: player.displayName }
   return { displayName: seatLabelFor(player) }
 }
 
 export function maskSummaryPlayersForViewer(
   players: Doc<"gameSummaries">["players"],
-  viewerUserId: Id<"users">,
+  viewerUserId: Id<"users"> | undefined,
   blocked: Set<Id<"users">>,
   options: { localGame?: boolean } = {},
 ) {
   return players.map((rawPlayer) => {
     const { deckNameAtFinish, deckLabel } = rawPlayer
     const player =
-      rawPlayer.userId === viewerUserId
+      viewerUserId !== undefined && rawPlayer.userId === viewerUserId
         ? rawPlayer
         : {
             ...rawPlayer,
@@ -264,7 +266,11 @@ export function maskSummaryPlayersForViewer(
       ...player,
       displayName:
         player.usernameAtFinish ??
-        (player.deletedAt || options.localGame ? player.displayName : seatLabelFor(player)),
+        (player.deletedAt ||
+        options.localGame ||
+        (player.userId === undefined && !nameFailsGate(player.displayName))
+          ? player.displayName
+          : seatLabelFor(player)),
     }
   })
 }
@@ -338,9 +344,12 @@ export function sharedSeatKey(player: Pick<Doc<"gamePlayers">, "deckVersionId" |
 
 /** why: unclaimed seats belong to the host, so only apps holding a seat decide whether editing opens. */
 export function lifeEditingFor(
-  players: readonly Pick<Doc<"gamePlayers">, "userId" | "editsAnySeat">[],
+  players: readonly Pick<Doc<"gamePlayers">, "userId" | "guestTokenHash" | "editsAnySeat">[],
 ) {
-  return players.every((player) => player.userId === undefined || player.editsAnySeat)
+  return players.every(
+    (player) =>
+      (player.userId === undefined && player.guestTokenHash === undefined) || player.editsAnySeat,
+  )
     ? { lifeEditing: "anyone" as const }
     : {}
 }
@@ -374,6 +383,20 @@ export async function clearWayToHost(ctx: MutationCtx, hostUserId: Id<"users">) 
       code: "already_hosting",
       message: "You already host a lobby or active game; resume it before hosting another",
     })
+  }
+}
+
+export async function clearWayToHostForGuest(ctx: MutationCtx, deviceId: string) {
+  for (const status of ["lobby", "active"] as const) {
+    const existingHostedGames = await ctx.db
+      .query("games")
+      .withIndex("by_host_guest_device_status", (q) =>
+        q.eq("hostGuestDeviceId", deviceId).eq("status", status),
+      )
+      .take(5)
+    for (const existingHostedGame of existingHostedGames) {
+      await terminalizeGame(ctx, existingHostedGame, "abandoned", "host_abandoned")
+    }
   }
 }
 

@@ -21,6 +21,7 @@ import {
 } from "@/features/game/localSession"
 import type { LocalGame, MatchSeatOutcome } from "@/features/game/types"
 import { lanPlayAvailable } from "@/features/lan/lanAvailability"
+import { translate } from "@/i18n/translate"
 import {
   NewGameScreen,
   type ConnectedHostFeed,
@@ -181,8 +182,22 @@ export default function NewLocalGameRoute() {
           connectableGame && localConnect && connectAllowed
             ? {
                 ...localConnect,
-                ...(connected?.access ? { access: connected.access } : {}),
-                ready: Boolean(connected?.ready || connected?.access),
+                ...(connected?.access
+                  ? { access: connected.access }
+                  : connected?.guest && connected.signInToHost
+                    ? {
+                        access: {
+                          kind: "signIn" as const,
+                          label: translate("connected:setup.signInToHost"),
+                          request: connected.signInToHost,
+                        },
+                      }
+                    : {}),
+                ready: Boolean(
+                  (connected?.ready && !connected?.guest) ||
+                  connected?.access ||
+                  (connected?.guest && connected.signInToHost),
+                ),
               }
             : undefined
         }

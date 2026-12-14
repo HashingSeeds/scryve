@@ -4,7 +4,13 @@ import { internal } from "../../_generated/api"
 import type { Doc, Id } from "../../_generated/dataModel"
 import type { MutationCtx } from "../../_generated/server"
 import { isProMarkShape, PLAYER_COLOR_CHOICES, resolveAppearance } from "../appearance"
-import { requireHost, requireUser } from "../auth"
+import {
+  isGameHost,
+  requireGameActor,
+  requireGameHost,
+  requireHost,
+  type GameHostActor,
+} from "../auth"
 import { pinnedDeck } from "../deckKeys"
 import { deckHasPartners, deckStartingValue } from "../deckStartingValue"
 import { mutationHandler } from "./handlers"
@@ -78,7 +84,7 @@ const rematchRequest = v.object({
 async function startRematch(
   ctx: MutationCtx,
   finished: Doc<"games">,
-  hostUserId: Id<"users">,
+  host: GameHostActor,
   request: Infer<typeof rematchRequest>,
   loserSeat?: number,
 ) {
@@ -98,11 +104,25 @@ async function startRematch(
       if (await isBlockedBetween(ctx, userId, otherUserId)) return null
     }
   }
+  const hostGuestDeviceId =
+    host.kind === "guest" ? (finished.hostGuestDeviceId ?? host.player.guestDeviceId) : undefined
   for (const status of ["lobby", "active"] as const) {
-    const hosted = await ctx.db
-      .query("games")
-      .withIndex("by_host_status", (q) => q.eq("hostUserId", hostUserId).eq("status", status))
-      .first()
+    const hosted =
+      host.kind === "user"
+        ? await ctx.db
+            .query("games")
+            .withIndex("by_host_status", (q) =>
+              q.eq("hostUserId", host.user._id).eq("status", status),
+            )
+            .first()
+        : hostGuestDeviceId
+          ? await ctx.db
+              .query("games")
+              .withIndex("by_host_guest_device_status", (q) =>
+                q.eq("hostGuestDeviceId", hostGuestDeviceId).eq("status", status),
+              )
+              .first()
+          : null
     if (hosted) return null
   }
   if (
@@ -135,7 +155,11 @@ async function startRematch(
     { ...setup, lifeEditing: lifeEditingFor(keptPlayers).lifeEditing },
     {
       publicId: request.publicId,
-      hostUserId,
+      ...(host.kind === "user"
+        ? { hostUserId: host.user._id }
+        : hostGuestDeviceId
+          ? { hostGuestDeviceId }
+          : {}),
       mode: "connected",
       status: "active",
       playerCount,
@@ -155,6 +179,7 @@ async function startRematch(
     setup.ruleset !== finished.ruleset
   const seatIds: Id<"gamePlayers">[] = []
   const newPlayers: Doc<"gamePlayers">[] = []
+  let rematchedHostGuestPlayerId: Id<"gamePlayers"> | undefined
   for (const [index, player] of keptPlayers
     .map((seat) => (decks ? seat : { ...seat, ...NO_SEAT_DECK }))
     .entries()) {
@@ -179,6 +204,8 @@ async function startRematch(
       gameId,
       seat: player.seat,
       ...(player.userId ? { userId: player.userId } : {}),
+      ...(player.guestTokenHash ? { guestTokenHash: player.guestTokenHash } : {}),
+      ...(player.guestDeviceId ? { guestDeviceId: player.guestDeviceId } : {}),
       ...(player.deviceId ? { deviceId: player.deviceId } : {}),
       displayName: player.displayName,
       ...(player.avatarUrl ? { avatarUrl: player.avatarUrl } : {}),
@@ -203,11 +230,14 @@ async function startRematch(
       ...(deckPartners ? { deckPartners: true } : {}),
       ...roles?.[index],
     })
+    if (host.kind === "guest" && player._id === host.player._id) rematchedHostGuestPlayerId = seatId
     seatIds.push(seatId)
     newPlayers.push((await ctx.db.get(seatId))!)
     if (!hasPreplayChanges && setup.firstPlayerMode && player.seat === loserSeat)
       await ctx.db.patch(gameId, { firstChooser: { playerId: seatId, reason: "loss" } })
   }
+  if (rematchedHostGuestPlayerId)
+    await ctx.db.patch(gameId, { hostGuestPlayerId: rematchedHostGuestPlayerId })
   if (playerCount > keptPlayers.length) {
     const shapes = connectedMarkShapes(playerCount)
     const taken = newPlayers.map(appearanceOf)
@@ -282,7 +312,9 @@ async function startRematch(
   if (hasPreplayChanges) await settleHostedMatch(ctx, finished)
   if (setup.matchBestOf && (hasPreplayChanges || !(await continueHostedMatch(ctx, finished, game))))
     await openHostedMatch(ctx, game, newPlayers, setup.matchBestOf)
-  if (newPlayers.some((player) => player.userId === undefined)) {
+  if (
+    newPlayers.some((player) => player.userId === undefined && player.guestTokenHash === undefined)
+  ) {
     const manualCode = await allocateInvite(ctx, request.inviteToken, request.manualCodeCandidates)
     const invitationId = await ctx.db.insert("invitations", {
       gameId,
@@ -323,14 +355,22 @@ export const finishGame = mutationHandler({
       ),
     ),
     rematch: v.optional(rematchRequest),
+    guestToken: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     const game = await gameByPublicId(ctx, args.publicId)
-    const user = await requireHost(ctx, game)
+    const host = await requireGameHost(ctx, game, args.guestToken)
     if (game.status !== "active")
       throw gameWriteError("game_not_active", "Only an active game can be finished")
     const result = args.result ?? { kind: "unknown" as const }
-    const summary = await terminalizeGame(ctx, game, "finished", "host_finished", user._id, result)
+    const summary = await terminalizeGame(
+      ctx,
+      game,
+      "finished",
+      "host_finished",
+      host.kind === "user" ? host.user._id : undefined,
+      result,
+    )
     const losers =
       result.kind === "win"
         ? summary.players.filter((player) => !result.winnerPlayerIds.includes(player.playerId))
@@ -339,7 +379,7 @@ export const finishGame = mutationHandler({
       ? await startRematch(
           ctx,
           game,
-          user._id,
+          host,
           args.rematch,
           losers.length === 1 ? losers[0].seat : undefined,
         )
@@ -364,10 +404,11 @@ export const endMatch = mutationHandler({
     ),
     setup: v.optional(activeSetupValidator.omit("matchBestOf")),
     invite: v.optional(setupInviteValidator),
+    guestToken: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     const game = await gameByPublicId(ctx, args.publicId)
-    const host = await requireHost(ctx, game)
+    const host = await requireGameHost(ctx, game, args.guestToken)
     const match = game.mode === "connected" && game.matchId ? await ctx.db.get(game.matchId) : null
     if (match?.source !== "connected")
       throw new ConvexError({ code: "match_not_found", message: "Match not found" })
@@ -511,25 +552,34 @@ export const abandonGameWithOperation = mutationHandler({
 })
 
 export const leaveMyGame = mutationHandler({
-  args: { publicId: v.string(), deviceId: v.optional(v.string()) },
+  args: {
+    publicId: v.string(),
+    deviceId: v.optional(v.string()),
+    guestToken: v.optional(v.string()),
+  },
   handler: async (ctx, args) => {
     const game = await gameByPublicId(ctx, args.publicId)
     if (args.deviceId) assertDeviceId(args.deviceId)
-    const user = await requireUser(ctx)
-    if (game.hostUserId === user._id && (game.status === "lobby" || game.status === "active"))
+    const actor = await requireGameActor(ctx, game._id, args.guestToken)
+    if (isGameHost(game, actor) && (game.status === "lobby" || game.status === "active"))
       throw new ConvexError({
         code: "host_cannot_leave",
         message: "Hosts must finish or abandon an unfinished game instead of leaving it",
       })
-    const userPlayers = await ctx.db
-      .query("gamePlayers")
-      .withIndex("by_game_user", (q) => q.eq("gameId", game._id).eq("userId", user._id))
-      .take(MAX_PLAYERS_PER_GAME_READ)
-    const player = args.deviceId
-      ? userPlayers.find(
-          (candidate) => candidate.deviceId === args.deviceId || candidate.deviceId === undefined,
-        )
-      : userPlayers[0]
+    let player: Doc<"gamePlayers"> | undefined
+    if (actor.kind === "guest") {
+      player = actor.player
+    } else {
+      const userPlayers = await ctx.db
+        .query("gamePlayers")
+        .withIndex("by_game_user", (q) => q.eq("gameId", game._id).eq("userId", actor.user._id))
+        .take(MAX_PLAYERS_PER_GAME_READ)
+      player = args.deviceId
+        ? userPlayers.find(
+            (candidate) => candidate.deviceId === args.deviceId || candidate.deviceId === undefined,
+          )
+        : userPlayers[0]
+    }
     if (!player) throw gameWriteError("game_membership_required", "Game membership required")
     if (game.status === "lobby") {
       await ctx.db.delete(player._id)
@@ -540,19 +590,29 @@ export const leaveMyGame = mutationHandler({
 })
 
 export const abandonGame = mutationHandler({
-  args: { publicId: v.string(), rematch: v.optional(rematchRequest) },
+  args: {
+    publicId: v.string(),
+    rematch: v.optional(rematchRequest),
+    guestToken: v.optional(v.string()),
+  },
   handler: async (ctx, args) => {
     const game = await gameByPublicId(ctx, args.publicId)
-    const user = await requireHost(ctx, game)
+    const host = await requireGameHost(ctx, game, args.guestToken)
     if (game.status !== "lobby" && game.status !== "active" && game.status !== "abandoned")
       throw new ConvexError({
         code: "game_ended",
         message: "Only a lobby or active game can be abandoned",
       })
     const wasActive = game.status === "active"
-    const summary = await terminalizeGame(ctx, game, "abandoned", "host_abandoned", user._id)
+    const summary = await terminalizeGame(
+      ctx,
+      game,
+      "abandoned",
+      "host_abandoned",
+      host.kind === "user" ? host.user._id : undefined,
+    )
     const rematchPublicId =
-      wasActive && args.rematch ? await startRematch(ctx, game, user._id, args.rematch) : null
+      wasActive && args.rematch ? await startRematch(ctx, game, host, args.rematch) : null
     return {
       publicId: game.publicId,
       summaryId: summary._id,

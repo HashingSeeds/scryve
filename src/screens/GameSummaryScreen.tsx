@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useRef, useState, type ReactNode } from "react"
 import type { TextStyle, ViewStyle } from "react-native"
 import { ScrollView, TouchableOpacity, View } from "react-native"
 
@@ -56,6 +56,7 @@ export interface GameSummaryScreenProps {
   onFeedback?: () => void
   onDeckDetails?: () => void
   moderation?: { publicId: string; viewerPlayerIds: string[] }
+  headerNotice?: ReactNode
 }
 
 type CounterSystemId = ReturnType<typeof playSystemRules>["id"]
@@ -203,6 +204,7 @@ export function GameSummaryScreen({
   onFeedback,
   onDeckDetails,
   moderation,
+  headerNotice,
 }: GameSummaryScreenProps) {
   const { theme, themed } = useAppTheme()
   const { titleVisible, onScroll } = useCollapsingTitle()
@@ -297,6 +299,7 @@ export function GameSummaryScreen({
           <Text size="xs" tone="dim" text={metaLine(model)} />
           {model.terminalReason ? <Text size="xs" tone="dim" text={model.terminalReason} /> : null}
         </View>
+        {headerNotice}
 
         <View role="list">
           {rows.map((player) => (

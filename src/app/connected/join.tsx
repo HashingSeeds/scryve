@@ -54,6 +54,9 @@ function Join({ code, seat, nearby }: { code?: string; seat?: number; nearby: bo
           nearby={<NearbyGameList code={typed} ownerId={access.ownerId} onJoin={openNearbyLobby} />}
           onBack={() => router.back()}
           onScan={() => router.push("/connected/scan")}
+          onUseNearby={
+            lanPlayAvailable() ? () => router.push("/connected/join?nearby=1") : undefined
+          }
           onJoined={(id) =>
             router.replace({ pathname: "/connected/lobby/[gameId]", params: { gameId: id } })
           }

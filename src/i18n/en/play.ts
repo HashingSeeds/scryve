@@ -192,7 +192,8 @@ const play = {
     // Short caption under the "Run game on" Cloud/Nearby toggle when Cloud is selected.
     cloudHint: "Play across devices anywhere. Syncs game history.",
     // Short caption under the "Run game on" Cloud/Nearby toggle when Cloud is selected while signed out.
-    cloudHintSignedOut: "Play across devices anywhere. Free account required.",
+    cloudHintSignedOut:
+      "Play across devices anywhere without an account. Sign in to sync history and use decks.",
     // Heading above a choice of Cloud or Nearby: where the connected game runs.
     // hi: Heading over a choice, not a button: “गेम कहाँ चलेगा”.
     // es: Heading above Nube / Cercana. Use "Dónde se juega", never ejecutar.

@@ -132,7 +132,16 @@ export type MockConnectedRuntime = TableRuntime & {
   latency: SyncLatency
 }
 
-export const mockClaimSeat = jest.fn(async () => ({ publicId: "game-public", seat: 2 }))
+export const mockClaimSeat = jest.fn(
+  async (): Promise<{ publicId: string; seat: number; guestToken?: string } | null> => ({
+    publicId: "game-public",
+    seat: 2,
+  }),
+)
+export const mockClaimGuestSeat = jest.fn(async () => ({
+  publicId: "game-public",
+  status: "claimed" as const,
+}))
 export const mockClaimableSeats = jest.fn(
   async (): Promise<
     { publicId: string; mode: string; seats: number[] } | { invalid: true; seats: number[] }
@@ -275,6 +284,7 @@ export const mockUseConnectedGame = jest.fn(
 export function resetConnectedHarness() {
   jest.clearAllMocks()
   mockClaimSeat.mockReset().mockResolvedValue({ publicId: "game-public", seat: 2 })
+  mockClaimGuestSeat.mockReset().mockResolvedValue({ publicId: "game-public", status: "claimed" })
   mockClaimableSeats
     .mockReset()
     .mockResolvedValue({ publicId: "game-public", mode: "connected", seats: [] })
@@ -350,6 +360,7 @@ export function createConvexReactMock() {
       const name = String(reference)
       if (name.includes("claimableSeats")) return mockClaimableSeats
       if (name.includes("lookupInvite")) return mockLookupInvite
+      if (name.includes("claimGuestSeat")) return mockClaimGuestSeat
       if (name.includes("claimSeat")) return mockClaimSeat
       if (name.includes("startGame")) return mockStart
       if (name.includes("leaveMyGame")) return mockLeave
@@ -417,6 +428,7 @@ const connectedApi = {
   },
   games: {
     claimSeat: "games.claimSeat",
+    claimGuestSeat: "games.claimGuestSeat",
     claimableSeats: "games.claimableSeats",
     lookupInvite: "games.lookupInvite",
     startGame: "games.startGame",

@@ -196,6 +196,20 @@ export default {
     connectLocalReason:
       "他のプレイヤーが参加できるよう、このゲームをオンラインに移行するにはサインインしてください。",
   },
+  guest: {
+    nameLabel: "名前",
+    namePlaceholder: "テーブルに表示されます",
+    limitTitle: "サインインしてオンラインプレイを続ける",
+    limitBody:
+      "このデバイスではゲストのオンラインゲームが一時的に制限されています。サインインするとすぐに続けられます。",
+    signInAction: "サインイン",
+    useNearbyAction: "近くのデバイスを使う",
+    summaryTitle: "ゲストとしてプレイ",
+    summaryBody:
+      "このデバイスに保存されました。サインインすると、このゲームをアカウントに追加して履歴を同期できます。",
+    summarySignIn: "サインインして保存",
+    summarySaved: "アカウントに保存されました。",
+  },
   phoneSeat: {
     title: "別のデバイスに接続",
     signInPrompt:
@@ -497,7 +511,7 @@ export default {
     signInReason: "このオンライン対戦に参加するにはサインインしてください。",
     signInReasonGame: "この{{game}}のゲームに参加するにはサインインしてください。",
     signedOutHint:
-      "オンライン対戦には無料アカウントが必要です。同じWi-Fi上の近くのデバイスとの対戦には不要です。",
+      "アカウントなしでオンラインプレイができます。サインインすると、履歴の同期やデッキの使用ができます。",
   },
   treachery: {
     name: "トレチャリー",

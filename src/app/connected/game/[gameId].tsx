@@ -3,6 +3,7 @@ import { router, useLocalSearchParams } from "expo-router"
 
 import { useAccountEntry } from "@/features/auth/useAccountEntry"
 import { ConnectedGate } from "@/features/connected/ConnectedGate"
+import { copyGuestSessionToRematch } from "@/features/connected/guestSession"
 import { GameToast } from "@/features/game/GameToast"
 import { rulesHref } from "@/features/rules/gameRules"
 import { settingsHref } from "@/features/settings/settingsItems"
@@ -23,6 +24,7 @@ export default function ConnectedGameRoute() {
     <ConnectedGate
       allowOfflineBootstrap
       offlineGameId={gameId}
+      guestGameId={gameId}
       onBack={() => router.dismissTo({ pathname: "/", params: { destination: "play" } })}
     >
       <ConnectedBoardScreen
@@ -35,12 +37,13 @@ export default function ConnectedGameRoute() {
             params: { gameId: publicId, source: "connected" },
           })
         }
-        onRematch={(rematchPublicId) =>
+        onRematch={(rematchPublicId) => {
+          copyGuestSessionToRematch(gameId, rematchPublicId)
           router.replace({
             pathname: "/connected/game/[gameId]",
             params: { gameId: rematchPublicId, savedGameId: gameId },
           })
-        }
+        }}
         onGameAbandoned={() => router.replace("/game/new?mode=connected")}
         onLeave={() => router.dismissTo({ pathname: "/", params: { destination: "play" } })}
         onBack={() => router.replace("/game/new?mode=connected")}

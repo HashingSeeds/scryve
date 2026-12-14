@@ -18,6 +18,7 @@ import { Screen } from "@/components/Screen"
 import { SegmentedControl } from "@/components/SegmentedControl"
 import { TeamPicker } from "@/components/TeamPicker"
 import { Text } from "@/components/Text"
+import { TextField } from "@/components/TextField"
 import type { NextPageState } from "@/features/async/remoteState"
 import { useAuthAccess } from "@/features/auth/AuthContext"
 import { usePendingAuthAction } from "@/features/auth/usePendingAuthAction"
@@ -26,6 +27,7 @@ import { useRevenueCat } from "@/features/billing/RevenueCatContext"
 import { useConfirmedFree } from "@/features/billing/useConfirmedFree"
 import { AppearancePicker } from "@/features/connected/AppearancePicker"
 import type { ResumableGame } from "@/features/connected/connectedCopy"
+import { loadGuestDisplayName, saveGuestDisplayName } from "@/features/connected/guestSession"
 import { useGuestDecks } from "@/features/decks/guestDeck"
 import { loadSharedDecks } from "@/features/decks/sharedDecks"
 import { matchContextLabel, validateStartingLife } from "@/features/game/domain"
@@ -52,6 +54,7 @@ import { counterValueLabel, NO_PLAY_SYSTEM, type PlaySystemId } from "@/features
 import type { ConnectedSetup, RecentSetup } from "@/features/game/recentSetups"
 import { type RoundClockSetup } from "@/features/game/roundClock"
 import type { LocalGame, MatchSeatOutcome, NewPlayerInput, PlayerId } from "@/features/game/types"
+import { LAN_NAME_MAX_LENGTH, lanPlayAvailable } from "@/features/lan/lanAvailability"
 import type { LanSetup } from "@/features/lan/lanGame"
 import { useWifiConnected } from "@/features/lan/useWifiConnected"
 import {
@@ -98,6 +101,10 @@ export interface SetupAccess {
 
 export interface ConnectedHostFeed {
   ready: boolean
+  guest?: boolean
+  guestRateLimited?: boolean
+  signInToHost?: (reason?: string | GestureResponderEvent) => void
+  clearGuestLimit?: () => void
   access?: SetupAccess
   busy: boolean
   status?: string
@@ -107,7 +114,7 @@ export interface ConnectedHostFeed {
   retry?: () => void
   activeGames?: readonly ResumableGame[]
   activeGamesNextPage?: NextPageState
-  host: (setup: ConnectedSetup) => void
+  host: (setup: ConnectedSetup & { hostDisplayName?: string }) => void
   exitGame: (game: ResumableGame) => Promise<boolean>
 }
 
@@ -450,11 +457,14 @@ function NewGameForm({
           ? translate("play:newGame.gamesInProgress")
           : ""
 
+  const [guestName, setGuestName] = useState(loadGuestDisplayName)
   const pendingHost = usePendingAuthAction({
     ready:
       cloudMode &&
       validLife &&
       Boolean(connected?.ready) &&
+      !connected?.guest &&
+      !connected?.guestRateLimited &&
       !connected?.access &&
       !connected?.blockedReason &&
       !connected?.error &&
@@ -526,6 +536,7 @@ function NewGameForm({
         ...gameSetup,
         ...(matchBestOf ? { matchBestOf } : {}),
         ...pregameSetup,
+        ...(connected.guest && guestName.trim() ? { hostDisplayName: guestName.trim() } : {}),
       })
     else void startLocal()
   }
@@ -873,6 +884,55 @@ function NewGameForm({
                       : "play:newGame.cloudHintSignedOut"
                 }
               />
+            </View>
+          ) : null}
+          {cloudMode && connected?.guest ? (
+            <View style={themed($section)}>
+              <TextField
+                testID="guest-host-name-input"
+                labelTx="connected:guest.nameLabel"
+                placeholderTx="connected:guest.namePlaceholder"
+                value={guestName}
+                maxLength={LAN_NAME_MAX_LENGTH}
+                autoCorrect={false}
+                onChangeText={(next) => {
+                  setGuestName(next)
+                  saveGuestDisplayName(next)
+                }}
+              />
+            </View>
+          ) : null}
+          {cloudMode && connected?.guestRateLimited ? (
+            <View testID="host-guest-rate-limit-card" style={themed($guestLimitCard)}>
+              <Text size="sm" weight="medium" tx="connected:guest.limitTitle" />
+              <Text size="xs" tone="dim" tx="connected:guest.limitBody" />
+              <View style={themed($guestLimitActions)}>
+                {connected.signInToHost ? (
+                  <Button
+                    testID="host-guest-limit-sign-in"
+                    preset="primary"
+                    tx="connected:guest.signInAction"
+                    style={$styles.flex1}
+                    onPress={() => {
+                      pendingHost.start(() =>
+                        connected.signInToHost?.(translate("connected:setup.signInReason")),
+                      )
+                    }}
+                  />
+                ) : null}
+                {onNearby && lanPlayAvailable() ? (
+                  <Button
+                    testID="host-guest-limit-nearby"
+                    tx="connected:guest.useNearbyAction"
+                    style={$styles.flex1}
+                    onPress={() => {
+                      connected.clearGuestLimit?.()
+                      pendingHost.cancel()
+                      set({ hostOn: "nearby" })
+                    }}
+                  />
+                ) : null}
+              </View>
             </View>
           ) : null}
           <GameSetupFields
@@ -1349,4 +1409,17 @@ const $setupHeader: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   paddingHorizontal: spacing.md,
   paddingBottom: spacing.md,
   gap: spacing.md,
+})
+const $guestLimitCard: ThemedStyle<ViewStyle> = ({ colors, radius, spacing }) => ({
+  gap: spacing.xs,
+  padding: spacing.sm,
+  borderRadius: radius.md,
+  borderWidth: 1,
+  borderColor: colors.separator,
+  backgroundColor: colors.background,
+})
+const $guestLimitActions: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  flexDirection: "row",
+  gap: spacing.xs,
+  marginTop: spacing.xxs,
 })

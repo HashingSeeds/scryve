@@ -56,27 +56,22 @@ function SetupFeed({
   const needsUsername =
     auth.isSignedIn && isLoaded && (user?.username === null || autoAssign.pendingManual)
   const missingUsername = needsUsername && !profileBlocked && !authPending && !autoAssign.assigning
-  const checkingSession = !auth.isLoaded || !isLoaded || authPending || autoAssign.assigning
+  const checkingSession =
+    !auth.isLoaded || !isLoaded || (auth.isSignedIn && (authPending || autoAssign.assigning))
+  const guestMode = !checkingSession && !auth.isSignedIn
   const access =
-    !checkingSession && !auth.isSignedIn
+    !checkingSession && missingUsername
       ? {
-          kind: "signIn" as const,
-          label: translate("connected:setup.signInToHost"),
-          active: auth.authVisible,
-          request: requestSignIn,
+          kind: "username" as const,
+          label: translate("connected:setup.chooseUsername"),
+          active: choosingUsername,
+          request: requestUsername,
         }
-      : !checkingSession && missingUsername
-        ? {
-            kind: "username" as const,
-            label: translate("connected:setup.chooseUsername"),
-            active: choosingUsername,
-            request: requestUsername,
-          }
-        : undefined
+      : undefined
 
   return (
     <>
-      <ConnectedHostSource onLobbyCreated={onLobbyCreated}>
+      <ConnectedHostSource guestMode={guestMode} onLobbyCreated={onLobbyCreated}>
         {(feed) => (
           <ReportFeed
             onChange={onChange}
@@ -84,6 +79,7 @@ function SetupFeed({
               ...feed,
               ready: feed.ready && !checkingSession && !access && !needsUsername,
               access,
+              signInToHost: requestSignIn,
               status: checkingSession
                 ? translate("connected:setup.connecting")
                 : access

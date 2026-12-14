@@ -154,7 +154,8 @@ export default {
     startGameHint: "Lance cette partie locale sur cet appareil",
     cloud: "Cloud",
     cloudHint: "Jouez partout sur plusieurs appareils. Synchronise l’historique des parties.",
-    cloudHintSignedOut: "Jouez partout sur plusieurs appareils. Compte gratuit requis.",
+    cloudHintSignedOut:
+      "Jouez sur plusieurs appareils, n’importe où, sans compte. Connectez-vous pour synchroniser l’historique et utiliser des decks.",
     hostOn: "Lancer la partie sur",
     nearby: "À proximité",
     nearbyHint: "Jouez avec les téléphones sur ce Wi-Fi, sans compte ni cloud",

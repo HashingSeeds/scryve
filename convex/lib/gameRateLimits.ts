@@ -8,7 +8,12 @@ import type { MutationCtx } from "../_generated/server"
 
 export const gameRateLimiter = new RateLimiter(components.rateLimiter, {
   gameWrite: { kind: "token bucket", rate: 5 * 60, period: MINUTE, capacity: 60 },
+  guestGameWrite: { kind: "token bucket", rate: 5 * 60, period: MINUTE, capacity: 60 },
   lobbyCreate: { kind: "token bucket", rate: 20, period: HOUR, capacity: 5 },
+  guestLobbyCreate: { kind: "token bucket", rate: 5, period: HOUR, capacity: 3 },
+  guestLobbyCreateGlobal: { kind: "token bucket", rate: 120, period: HOUR, capacity: 30 },
+  guestSeatClaim: { kind: "token bucket", rate: 15, period: HOUR, capacity: 5 },
+  guestSeatClaimGlobal: { kind: "token bucket", rate: 400, period: HOUR, capacity: 60 },
   gameLookup: { kind: "token bucket", rate: 30, period: MINUTE, capacity: 10 },
   guestGameLookup: { kind: "token bucket", rate: 60, period: MINUTE, capacity: 30 },
   eventCreate: { kind: "token bucket", rate: 10, period: HOUR, capacity: 10 },
@@ -28,6 +33,14 @@ function rateLimited(retryAfter: number) {
   })
 }
 
+function guestRateLimited(retryAfter: number) {
+  return new ConvexError({
+    code: "guest_rate_limited",
+    message: "Guest play limit reached. Sign in to host or join more online games.",
+    retryAfterMs: retryAfter,
+  })
+}
+
 /** why: `rate_limited` is not a permanent write code, so installed clients' outboxes retry with backoff instead of dropping the change. */
 export async function limitGameRate(
   ctx: MutationCtx,
@@ -36,6 +49,40 @@ export async function limitGameRate(
 ) {
   const result = await gameRateLimiter.limit(ctx, name, { key: userId })
   if (!result.ok) throw rateLimited(result.retryAfter)
+}
+
+export async function limitGameWriteForActor(
+  ctx: MutationCtx,
+  actor:
+    | { kind: "user"; user: { _id: Id<"users"> } }
+    | { kind: "guest"; player: { _id: Id<"gamePlayers"> } },
+) {
+  if (actor.kind === "user") {
+    await limitGameRate(ctx, "gameWrite", actor.user._id)
+    return
+  }
+  const result = await gameRateLimiter.limit(ctx, "guestGameWrite", { key: actor.player._id })
+  if (!result.ok) throw rateLimited(result.retryAfter)
+}
+
+export async function limitGuestLobbyCreate(ctx: MutationCtx, deviceId: string) {
+  const key = guestDeviceKey(deviceId)
+  if (key) {
+    const own = await gameRateLimiter.limit(ctx, "guestLobbyCreate", { key })
+    if (!own.ok) throw guestRateLimited(own.retryAfter)
+  }
+  const shared = await gameRateLimiter.limit(ctx, "guestLobbyCreateGlobal")
+  if (!shared.ok) throw guestRateLimited(shared.retryAfter)
+}
+
+export async function limitGuestSeatClaim(ctx: MutationCtx, deviceId?: string) {
+  const key = guestDeviceKey(deviceId)
+  if (key) {
+    const own = await gameRateLimiter.limit(ctx, "guestSeatClaim", { key })
+    if (!own.ok) throw guestRateLimited(own.retryAfter)
+  }
+  const shared = await gameRateLimiter.limit(ctx, "guestSeatClaimGlobal")
+  if (!shared.ok) throw guestRateLimited(shared.retryAfter)
 }
 
 export async function limitGameLookup(ctx: MutationCtx, deviceId?: string) {

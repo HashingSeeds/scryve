@@ -229,6 +229,20 @@ export default {
     connectLocalReason:
       "Connectez-vous pour connecter cette partie afin que d’autres personnes puissent la rejoindre.",
   },
+  guest: {
+    nameLabel: "Votre nom",
+    namePlaceholder: "Affiché à la table",
+    limitTitle: "Connectez-vous pour continuer à jouer en ligne",
+    limitBody:
+      "Les parties en ligne en tant qu’invité sont temporairement limitées sur cet appareil. Connectez-vous pour continuer tout de suite.",
+    signInAction: "Se connecter",
+    useNearbyAction: "Utiliser plutôt À proximité",
+    summaryTitle: "Partie jouée en tant qu’invité",
+    summaryBody:
+      "Enregistrée sur cet appareil. Connectez-vous pour ajouter cette partie à votre compte et synchroniser votre historique.",
+    summarySignIn: "Se connecter pour enregistrer",
+    summarySaved: "Enregistrée sur votre compte.",
+  },
   phoneSeat: {
     title: "Connecter à un autre appareil",
     signInPrompt:
@@ -542,7 +556,7 @@ export default {
     signInReason: "Connectez-vous pour rejoindre cette partie en ligne.",
     signInReasonGame: "Connectez-vous pour rejoindre cette partie en {{game}}.",
     signedOutHint:
-      "Les parties en ligne nécessitent un compte gratuit. Les parties à proximité sur votre Wi-Fi, non.",
+      "Jouez en ligne sans compte. Connectez-vous pour synchroniser votre historique et utiliser vos decks.",
   },
   treachery: {
     name: "Treachery",

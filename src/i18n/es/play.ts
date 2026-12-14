@@ -150,7 +150,8 @@ export default {
     startGameHint: "Iniciará esta partida local en el dispositivo actual",
     cloud: "Nube",
     cloudHint: "Juega entre dispositivos en cualquier lugar. Sincroniza el historial de partidas.",
-    cloudHintSignedOut: "Juega entre dispositivos en cualquier lugar. Requiere cuenta gratuita.",
+    cloudHintSignedOut:
+      "Juega en varios dispositivos desde cualquier lugar sin cuenta. Inicia sesión para sincronizar el historial y usar mazos.",
     hostOn: "Dónde se juega",
     nearby: "Cercana",
     nearbyHint: "Se juega con teléfonos en esta red Wi-Fi, sin cuentas ni la nube",

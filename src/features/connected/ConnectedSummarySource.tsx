@@ -18,18 +18,24 @@ interface ConnectedSummaryState {
 
 function ConnectedTimelineSource({
   publicId,
+  guestToken,
   enabled,
   request,
   children,
 }: {
   publicId: string
+  guestToken?: string
   enabled: boolean
   request: () => void
   children: (timeline: SummaryTimelineState) => ReactNode
 }) {
-  const events = usePaginatedQuery(api.games.connectedEvents, enabled ? { publicId } : "skip", {
-    initialNumItems: EVENT_PAGE_SIZE,
-  })
+  const events = usePaginatedQuery(
+    api.games.connectedEvents,
+    enabled ? { publicId, ...(guestToken ? { guestToken } : {}) } : "skip",
+    {
+      initialNumItems: EVENT_PAGE_SIZE,
+    },
+  )
   if (!enabled) return children({ status: "idle", request })
   const page = remotePage(events, EVENT_PAGE_SIZE)
   return children(
@@ -39,15 +45,21 @@ function ConnectedTimelineSource({
 
 export function ConnectedSummarySource({
   publicId,
+  guestToken,
   children,
 }: {
   publicId: string
+  guestToken?: string
   children: (state: ConnectedSummaryState) => ReactNode
 }) {
   const { isAuthenticated } = useConvexAuth()
   const [timelineRequested, setTimelineRequested] = useState(false)
   const requestTimeline = useCallback(() => setTimelineRequested(true), [])
-  const summary = useQuery(api.games.connectedSummary, isAuthenticated ? { publicId } : "skip")
+  const canAccess = isAuthenticated || Boolean(guestToken)
+  const summary = useQuery(
+    api.games.connectedSummary,
+    canAccess ? { publicId, ...(guestToken ? { guestToken } : {}) } : "skip",
+  )
   const remoteSummary = remoteValue(summary)
   const state: Omit<ConnectedSummaryState, "timeline"> = {
     summary:
@@ -67,7 +79,8 @@ export function ConnectedSummarySource({
     >
       <ConnectedTimelineSource
         publicId={publicId}
-        enabled={timelineRequested}
+        guestToken={guestToken}
+        enabled={timelineRequested && canAccess}
         request={requestTimeline}
       >
         {(timeline) => children({ ...state, timeline })}
