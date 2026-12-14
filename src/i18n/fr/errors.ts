@@ -45,6 +45,7 @@ export default {
   invalidLocalUpdatedAt: "L’horodatage de l’invité n’est pas valide",
   invalidSyncId: "L’identifiant du deck doit être un UUID ou un identifiant de deck",
   invalidTableAction: "Ce changement de table ne s’applique plus",
+  matchSeatHeld: "Cette place du match appartient à un autre compte",
   invalidVersionUpdate: "Indiquez une modification du nom ou de la note",
   lastVersion: "Un deck doit avoir au moins une version",
   limitlessInvalidResponse: "La réponse du deck est trop volumineuse ou vide.",

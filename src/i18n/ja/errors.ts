@@ -43,6 +43,7 @@ export default {
   invalidLocalUpdatedAt: "ゲストのタイムスタンプが正しくありません",
   invalidSyncId: "デッキIDはUUIDまたはデッキIDにしてください",
   invalidTableAction: "このテーブルの変更は、もう適用できません",
+  matchSeatHeld: "このマッチの席は別のアカウントに属しています",
   invalidVersionUpdate: "名前またはメモの変更を指定してください",
   lastVersion: "デッキには少なくとも1つのバージョンが必要です",
   limitlessInvalidResponse: "デッキの応答が大きすぎるか、空です。",

@@ -6,6 +6,7 @@ import { remotePage } from "@/features/async/remoteState"
 import { useAuthAccess } from "@/features/auth/AuthContext"
 import type { ResumableGame } from "@/features/connected/connectedCopy"
 import {
+  listGuestSessions,
   loadGuestDisplayName,
   loadGuestToken,
   removeGuestSession,
@@ -211,6 +212,9 @@ function ConnectedHostQuerySource({
         : connectedProfile.status === "ready"
           ? connectedProfile.profile.displayName
           : translateForStorage("board:playerNames.default", { number: 1 })
+      const previousGuestHostToken = guestMode
+        ? listGuestSessions().find((session) => session.isHost)?.guestToken
+        : undefined
       const lobby = await createLobby({
         ...ids,
         ...lobbySetup,
@@ -220,6 +224,7 @@ function ConnectedHostQuerySource({
         deviceId,
         editsAnySeat: true,
         maxSeats: MAX_PLAYERS,
+        ...(previousGuestHostToken ? { replaceGuestToken: previousGuestHostToken } : {}),
       })
       if (guestMode && lobby.guestToken) {
         saveGuestSession({

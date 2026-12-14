@@ -12,6 +12,8 @@ export const gameRateLimiter = new RateLimiter(components.rateLimiter, {
   lobbyCreate: { kind: "token bucket", rate: 20, period: HOUR, capacity: 5 },
   guestLobbyCreate: { kind: "token bucket", rate: 5, period: HOUR, capacity: 3 },
   guestLobbyCreateGlobal: { kind: "token bucket", rate: 120, period: HOUR, capacity: 30 },
+  guestRematchCreate: { kind: "token bucket", rate: 12, period: HOUR, capacity: 6 },
+  guestRematchCreateGlobal: { kind: "token bucket", rate: 200, period: HOUR, capacity: 40 },
   guestSeatClaim: { kind: "token bucket", rate: 15, period: HOUR, capacity: 5 },
   guestSeatClaimGlobal: { kind: "token bucket", rate: 400, period: HOUR, capacity: 60 },
   gameLookup: { kind: "token bucket", rate: 30, period: MINUTE, capacity: 10 },
@@ -72,6 +74,13 @@ export async function limitGuestLobbyCreate(ctx: MutationCtx, deviceId: string) 
     if (!own.ok) throw guestRateLimited(own.retryAfter)
   }
   const shared = await gameRateLimiter.limit(ctx, "guestLobbyCreateGlobal")
+  if (!shared.ok) throw guestRateLimited(shared.retryAfter)
+}
+
+export async function limitGuestRematchCreate(ctx: MutationCtx, stableKey: string) {
+  const own = await gameRateLimiter.limit(ctx, "guestRematchCreate", { key: stableKey })
+  if (!own.ok) throw guestRateLimited(own.retryAfter)
+  const shared = await gameRateLimiter.limit(ctx, "guestRematchCreateGlobal")
   if (!shared.ok) throw guestRateLimited(shared.retryAfter)
 }
 

@@ -43,6 +43,7 @@ export default {
   invalidLocalUpdatedAt: "La marca de tiempo de invitado no es válida",
   invalidSyncId: "El ID del mazo debe ser un UUID o un ID de mazo",
   invalidTableAction: "Este cambio en la mesa ya no se aplica",
+  matchSeatHeld: "Este asiento del encuentro pertenece a otra cuenta",
   invalidVersionUpdate: "Indica un cambio de nombre o de nota",
   lastVersion: "Un mazo necesita al menos una versión",
   limitlessInvalidResponse: "La respuesta del mazo es demasiado grande o está vacía.",

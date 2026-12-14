@@ -233,6 +233,37 @@ describe("JoinConnectedScreen", () => {
     expect(mockClaimSeat).not.toHaveBeenCalled()
   })
 
+  it("ignores stale join lookup results when the invite code changes mid-flight", async () => {
+    let resolveFirst!: (value: { publicId: string; mode: string; seats: number[] }) => void
+    mockClaimableSeats.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveFirst = resolve
+        }),
+    )
+    const onJoined = jest.fn()
+    render(
+      themed(
+        <JoinConnectedScreen
+          onJoined={onJoined}
+          access={{ ready: false, loading: false, signedIn: false, request: jest.fn() }}
+        />,
+      ),
+    )
+    fireEvent.changeText(screen.getByTestId("manual-code-input"), "AB12CD")
+    fireEvent.press(screen.getByTestId("claim-seat-button"))
+
+    fireEvent.changeText(screen.getByTestId("manual-code-input"), "XY34ZW")
+    await act(async () => {
+      resolveFirst({ publicId: "stale-game", mode: "connected", seats: [] })
+      await Promise.resolve()
+    })
+
+    expect(mockClaimSeat).not.toHaveBeenCalled()
+    expect(onJoined).not.toHaveBeenCalled()
+    expect(screen.getByTestId("claim-seat-button")).toBeEnabled()
+  })
+
   it("deduplicates synchronous double-taps while a join lookup is running", async () => {
     let resolveLookup!: (value: { publicId: string; mode: string; seats: number[] }) => void
     mockClaimableSeats.mockImplementationOnce(

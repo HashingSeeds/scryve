@@ -101,6 +101,7 @@ export function JoinConnectedScreen({
   const token = scannedToken ?? inviteToken
   const pendingSeatRef = useRef<number | undefined>(undefined)
   const inFlightRef = useRef(false)
+  const attemptRef = useRef(0)
   const [error, setError] = useState<string>()
   const [guestRateLimited, setGuestRateLimited] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -129,10 +130,14 @@ export function JoinConnectedScreen({
         setError(onlineOnlyNotice("join"))
         return
       }
-      void joinNow(pendingSeatRef.current, false)
+      inFlightRef.current = true
+      void joinNow(pendingSeatRef.current, false, ++attemptRef.current)
     },
   })
   function changeCode(value: string) {
+    attemptRef.current += 1
+    inFlightRef.current = false
+    setBusy(false)
     pendingJoin.cancel()
     setCode(value)
     setError(undefined)
@@ -142,6 +147,9 @@ export function JoinConnectedScreen({
     onCodeChange?.(value)
   }
   function chooseToken(value?: string) {
+    attemptRef.current += 1
+    inFlightRef.current = false
+    setBusy(false)
     pendingJoin.cancel()
     setScannedToken(value)
     setError(undefined)
@@ -167,21 +175,27 @@ export function JoinConnectedScreen({
       return
     }
     inFlightRef.current = true
-    void joinNow(seat, isGuest)
+    void joinNow(seat, isGuest, ++attemptRef.current)
   }
 
   // why: the invite and seat are settled before the Finish current game question, so a player never ends their local game for a lobby they can't join.
-  async function joinNow(seat: number | undefined, asGuest: boolean) {
+  async function joinNow(seat: number | undefined, asGuest: boolean, attempt: number) {
     const startedAt = Date.now()
-    const found = await lookUpSeat(seat, startedAt, asGuest)
-    inFlightRef.current = false
-    if (found)
-      finishCurrentThen(
-        () => void claim(found.manualCode, found.publicId, seat, startedAt, asGuest),
-      )
+    const found = await lookUpSeat(seat, startedAt, asGuest, attempt)
+    if (attempt === attemptRef.current) inFlightRef.current = false
+    if (found && attempt === attemptRef.current)
+      finishCurrentThen(() => {
+        if (attempt === attemptRef.current)
+          void claim(found.manualCode, found.publicId, seat, startedAt, asGuest, attempt)
+      })
   }
 
-  async function lookUpSeat(seat: number | undefined, startedAt: number, asGuest: boolean) {
+  async function lookUpSeat(
+    seat: number | undefined,
+    startedAt: number,
+    asGuest: boolean,
+    attempt: number,
+  ) {
     let failureReason: "profile" | "request" = asGuest ? "request" : "profile"
     try {
       setBusy(true)
@@ -189,7 +203,7 @@ export function JoinConnectedScreen({
       setGuestRateLimited(false)
       if (!validInput) {
         captureAnalytics("connection_attempt", { action: "join", stage: "failed", reason: "input" })
-        setError(translate("connected:join.invalidCode"))
+        if (attempt === attemptRef.current) setError(translate("connected:join.invalidCode"))
         return undefined
       }
       if (!asGuest) {
@@ -199,6 +213,7 @@ export function JoinConnectedScreen({
           username: user?.username ?? "",
         })
       }
+      if (attempt !== attemptRef.current) return undefined
       const manualCode = token ? undefined : (normalizeManualCode(code) ?? undefined)
       if (!token && !manualCode) {
         captureAnalytics("connection_attempt", { action: "join", stage: "failed", reason: "input" })
@@ -214,6 +229,7 @@ export function JoinConnectedScreen({
         maxSeats: MAX_PLAYERS,
         deviceId,
       })
+      if (attempt !== attemptRef.current) return undefined
       // why: nearby and online codes share one shape, so a code no online game has may be a nearby game on another Wi-Fi.
       if ("invalid" in lookup)
         throw new Error(
@@ -239,6 +255,7 @@ export function JoinConnectedScreen({
         publicId: "publicId" in lookup ? lookup.publicId : undefined,
       }
     } catch (cause) {
+      if (attempt !== attemptRef.current) return undefined
       if (asGuest && convexErrorCode(cause) === "guest_rate_limited") {
         pendingSeatRef.current = seat
         setGuestRateLimited(true)
@@ -266,7 +283,10 @@ export function JoinConnectedScreen({
       joinFailed(cause, failureReason, startedAt)
       return undefined
     } finally {
-      setBusy(false)
+      if (attempt === attemptRef.current) {
+        inFlightRef.current = false
+        setBusy(false)
+      }
     }
   }
 
@@ -276,6 +296,7 @@ export function JoinConnectedScreen({
     seat: number | undefined,
     startedAt: number,
     asGuest: boolean,
+    attempt: number,
   ) {
     let requestSucceeded = false
     inFlightRef.current = true
@@ -320,6 +341,7 @@ export function JoinConnectedScreen({
       captureAnalytics("connection_attempt", { action: "join", stage: "succeeded" })
       onJoined(result.publicId)
     } catch (cause) {
+      if (attempt !== attemptRef.current) return
       if (asGuest && convexErrorCode(cause) === "guest_rate_limited") {
         pendingSeatRef.current = seat
         setGuestRateLimited(true)
@@ -347,8 +369,10 @@ export function JoinConnectedScreen({
       if (requestSucceeded) setError(joinErrorText(cause))
       else joinFailed(cause, "request", startedAt)
     } finally {
-      inFlightRef.current = false
-      setBusy(false)
+      if (attempt === attemptRef.current) {
+        inFlightRef.current = false
+        setBusy(false)
+      }
     }
   }
 
@@ -451,6 +475,9 @@ export function JoinConnectedScreen({
                 tx="connected:join.scan"
                 style={themed($secondaryAction)}
                 onPress={() => {
+                  attemptRef.current += 1
+                  inFlightRef.current = false
+                  setBusy(false)
                   pendingJoin.cancel()
                   if (onScan) onScan()
                   else setScanning(true)

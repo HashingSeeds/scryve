@@ -122,13 +122,14 @@ export default function GameSummaryRoute() {
     typeof gameId === "string" && (source === "connected" || (!detail && auth.isSignedIn))
       ? gameId
       : undefined
+  const routeGameId = typeof gameId === "string" ? gameId : undefined
   const [guestPromptToken, setGuestPromptToken] = useState<string | undefined>(() =>
-    connectedId ? loadGuestSession(connectedId)?.guestToken : undefined,
+    routeGameId ? loadGuestSession(routeGameId)?.guestToken : undefined,
   )
   useEffect(() => {
-    setGuestPromptToken(connectedId ? loadGuestSession(connectedId)?.guestToken : undefined)
-  }, [connectedId])
-  const liveGuestToken = connectedId ? loadGuestSession(connectedId)?.guestToken : undefined
+    setGuestPromptToken(routeGameId ? loadGuestSession(routeGameId)?.guestToken : undefined)
+  }, [routeGameId])
+  const liveGuestToken = routeGameId ? loadGuestSession(routeGameId)?.guestToken : undefined
   const guestToken = liveGuestToken ?? guestPromptToken
 
   if (connectedId) {
@@ -198,7 +199,12 @@ export default function GameSummaryRoute() {
               router.push({ pathname: "/connected/decks/add", params: { gameId: detail.game.id } })
           : undefined
       }
-      gameId={typeof gameId === "string" ? gameId : undefined}
+      gameId={routeGameId}
+      headerNotice={
+        auth.configured && routeGameId && guestToken ? (
+          <GuestSummarySavePrompt publicId={routeGameId} guestToken={guestToken} />
+        ) : undefined
+      }
       onOpenSupport={() => router.push({ pathname: "/feedback/new", params: { kind: "bug" } })}
       onFeedback={() => router.push("/support")}
     />

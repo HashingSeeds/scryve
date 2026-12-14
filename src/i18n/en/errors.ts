@@ -46,6 +46,7 @@ const errors = {
   invalidLocalUpdatedAt: "Guest timestamp is invalid",
   invalidSyncId: "Deck ID must be a UUID or deck ID",
   invalidTableAction: "This table change no longer applies",
+  matchSeatHeld: "This match seat belongs to another account",
   invalidVersionUpdate: "Provide a name or note change",
   lastVersion: "A deck needs at least one version",
   limitlessInvalidResponse: "The deck response is too large or empty.",

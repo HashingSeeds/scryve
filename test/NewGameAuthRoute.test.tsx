@@ -1,7 +1,9 @@
 import { createContext } from "react"
 import { router } from "expo-router"
 import { fireEvent, render, waitFor } from "@testing-library/react-native"
+import { ConvexError } from "convex/values"
 
+import { clearGuestSessions } from "@/features/connected/guestSession"
 import { resetConnectedProfileBootstrapForTests } from "@/features/connected/useConnectedProfile"
 import { localGameRepository } from "@/features/game/localPersistence"
 
@@ -66,6 +68,7 @@ function route(isLoaded: boolean, isSignedIn: boolean, configured = true) {
 
 beforeEach(() => {
   resetConnectedHarness()
+  clearGuestSessions()
   resetConnectedProfileBootstrapForTests()
   localGameRepository.clearActiveGame()
   mockUsername = "alex"
@@ -85,7 +88,13 @@ it("keeps the draft through session loading, sign-in, query recovery, and reconn
   mockConnectedHarness.userLoaded = true
   mockConnectedHarness.userId = undefined
   view.rerender(route(true, false))
+  mockCreateLobby.mockRejectedValueOnce(
+    new ConvexError({ code: "guest_rate_limited", message: "Guest play limit reached" }),
+  )
   fireEvent.press(view.getByTestId("host-connected-button"))
+  await waitFor(() => expect(view.getByTestId("host-guest-rate-limit-card")).toBeTruthy())
+  expect(mockOpenAuth).not.toHaveBeenCalled()
+  fireEvent.press(view.getByTestId("host-guest-limit-sign-in"))
   expect(mockOpenAuth).toHaveBeenCalledTimes(1)
   fireEvent.press(view.getByTestId("join-with-code-button"))
   expect(mockOpenAuth).toHaveBeenCalledTimes(1)

@@ -45,6 +45,7 @@ export default {
   invalidLocalUpdatedAt: "गेस्ट का टाइमस्टैम्प मान्य नहीं है",
   invalidSyncId: "डेक ID UUID या डेक ID होनी चाहिए",
   invalidTableAction: "टेबल का यह बदलाव अब लागू नहीं होता",
+  matchSeatHeld: "इस मैच की सीट किसी दूसरे खाते की है",
   invalidVersionUpdate: "नाम या नोट में बदलाव दें",
   lastVersion: "डेक में कम से कम एक वर्शन होना ज़रूरी है",
   limitlessInvalidResponse: "डेक का जवाब बहुत बड़ा है या खाली है।",

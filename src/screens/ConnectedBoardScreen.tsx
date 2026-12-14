@@ -12,7 +12,7 @@ import {
 import type { TextStyle, ViewStyle } from "react-native"
 import { ActivityIndicator, AppState, ScrollView, Share, View } from "react-native"
 import { useUser } from "@clerk/expo"
-import { useConvexAuth, useMutation } from "convex/react"
+import { useMutation } from "convex/react"
 
 import { AlertNote } from "@/components/AlertNote"
 import type { AccountEntry } from "@/components/AppUtilityMenu"
@@ -258,7 +258,7 @@ export function ConnectedBoardScreen(props: ConnectedBoardScreenProps) {
         onBack={props.onBack}
       />
     )
-  const ownerId = user?.id ?? hintedUserId ?? (guestSession ? "guest" : undefined)
+  const ownerId = guestSession ? "guest" : (user?.id ?? hintedUserId)
   if (!ownerId)
     return (
       <ConnectedBoardShell
@@ -417,7 +417,6 @@ interface ConnectedBoardRuntimeProps {
 }
 
 function ConvexConnectedBoard(props: ConnectedBoardRuntimeProps) {
-  const { isAuthenticated } = useConvexAuth()
   const runtime = useConnectedGame(props.publicId, props.ownerId)
   const reveal = useMutation(api.games.revealMyRole)
   const leaveGame = useMutation(api.games.leaveMyGame)
@@ -431,7 +430,7 @@ function ConvexConnectedBoard(props: ConnectedBoardRuntimeProps) {
   const online = useConvexOnline()
   const { publicId, onLeave } = props
   const guestToken = loadGuestToken(publicId)
-  const isGuest = !isAuthenticated && Boolean(guestToken)
+  const isGuest = Boolean(guestToken)
   const guestArg = useMemo(() => (guestToken ? { guestToken } : {}), [guestToken])
   const projection = runtime.projection
   useLayoutEffect(() => {
@@ -1176,7 +1175,7 @@ const ConnectedBoardReady = memo(function ConnectedBoardReady({
             }
           : undefined,
     accountEntry,
-    ownerId: cloud ? ownerId : undefined,
+    ownerId: cloud && !isGuest ? ownerId : undefined,
     onRules,
     onDecks,
     onHistory,

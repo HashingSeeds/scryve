@@ -528,4 +528,143 @@ describe("guest Cloud games", () => {
       retryAfterMs: expect.any(Number),
     })
   })
+
+  it("requires replaceGuestToken to replace an existing guest-hosted game, rate-limits guest rematches, and blocks conflicting match-seat claims", async () => {
+    jest.useFakeTimers()
+    jest.setSystemTime(new Date("2026-01-01T00:00:00Z"))
+    const t = makeConvexTest()
+
+    const first = await t.mutation(
+      api.games.createLobby,
+      lobbyArgs({
+        publicId: "guest-sec-host-game-01",
+        deviceId: "device-guest-sec-01",
+        inviteToken: "1".repeat(43),
+        manualCodeCandidates: ["SEC001", "SEC002"],
+      }),
+    )
+
+    await expect(
+      t.mutation(
+        api.games.createLobby,
+        lobbyArgs({
+          publicId: "guest-sec-hijack-game-02",
+          deviceId: "device-guest-sec-01",
+          inviteToken: "2".repeat(43),
+          manualCodeCandidates: ["SEC003", "SEC004"],
+        }),
+      ),
+    ).rejects.toThrow("You already host a lobby or active game")
+
+    const replaced = await t.mutation(
+      api.games.createLobby,
+      lobbyArgs({
+        publicId: "guest-sec-replace-game-03",
+        deviceId: "device-guest-sec-01",
+        inviteToken: "3".repeat(43),
+        manualCodeCandidates: ["SEC005", "SEC006"],
+        matchBestOf: 3,
+        replaceGuestToken: first.guestToken!,
+      }),
+    )
+    const hostToken = replaced.guestToken!
+
+    await t.mutation(api.games.claimSeat, {
+      manualCode: replaced.manualCode,
+      displayName: "Sam",
+      deviceId: "device-guest-sec-02",
+      systems: ["mtg"],
+      editsAnySeat: true,
+      maxSeats: 6,
+    })
+    await t.mutation(api.games.startGame, {
+      publicId: replaced.publicId,
+      guestToken: hostToken,
+    })
+
+    const g1View = await t.query(api.games.lobbyProjection, {
+      publicId: replaced.publicId,
+      guestToken: hostToken,
+    })
+    const g1HostSeat = g1View.players.find((p) => p.seat === 1)!
+    await t.mutation(api.games.finishGame, {
+      publicId: replaced.publicId,
+      result: { kind: "win", winnerPlayerIds: [g1HostSeat.playerId] },
+      guestToken: hostToken,
+      rematch: {
+        publicId: "guest-sec-match-game-02",
+        inviteToken: "4".repeat(43),
+        manualCodeCandidates: ["MTC001", "MTC002"],
+      },
+    })
+
+    const userA = await signedIn(t, "match-claim-user-a", "user_a")
+    const userB = await signedIn(t, "match-claim-user-b", "user_b")
+    await expect(
+      userA.mutation(api.games.claimGuestSeat, {
+        publicId: replaced.publicId,
+        guestToken: hostToken,
+      }),
+    ).resolves.toEqual({ status: "claimed", seat: 1 })
+    await expect(
+      userB.mutation(api.games.claimGuestSeat, {
+        publicId: "guest-sec-match-game-02",
+        guestToken: hostToken,
+      }),
+    ).rejects.toThrow("This match seat belongs to another account")
+
+    const rematchLobby = await t.mutation(
+      api.games.createLobby,
+      lobbyArgs({
+        publicId: "guest-rematch-rl-game-00",
+        deviceId: "device-guest-rematch-rl",
+        inviteToken: "5".repeat(43),
+        manualCodeCandidates: ["RMR000", "RMR100"],
+      }),
+    )
+    const rlHostToken = rematchLobby.guestToken!
+    await t.mutation(api.games.claimSeat, {
+      manualCode: rematchLobby.manualCode,
+      displayName: "Opponent",
+      deviceId: "device-guest-rematch-opp",
+      systems: ["mtg"],
+      editsAnySeat: true,
+      maxSeats: 6,
+    })
+    await t.mutation(api.games.startGame, {
+      publicId: rematchLobby.publicId,
+      guestToken: rlHostToken,
+    })
+
+    let currentPublicId = rematchLobby.publicId
+    for (let i = 1; i <= 6; i += 1) {
+      const nextPublicId = `guest-rematch-rl-game-0${i}`
+      await t.mutation(api.games.finishGame, {
+        publicId: currentPublicId,
+        guestToken: rlHostToken,
+        rematch: {
+          publicId: nextPublicId,
+          inviteToken: `${i}z`.repeat(22).slice(0, 43),
+          manualCodeCandidates: [`RM${i}111`, `RM${i}222`],
+        },
+      })
+      currentPublicId = nextPublicId
+    }
+
+    let rematchErr: unknown
+    try {
+      await t.mutation(api.games.finishGame, {
+        publicId: currentPublicId,
+        guestToken: rlHostToken,
+        rematch: {
+          publicId: "guest-rematch-rl-blocked",
+          inviteToken: "9x".repeat(22).slice(0, 43),
+          manualCodeCandidates: ["RM9111", "RM9222"],
+        },
+      })
+    } catch (err) {
+      rematchErr = err
+    }
+    expect((rematchErr as { data?: { code?: string } }).data?.code).toBe("guest_rate_limited")
+  })
 })

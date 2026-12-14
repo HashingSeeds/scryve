@@ -12,6 +12,7 @@ import {
   type ProMarkShape,
   type TakenAppearance,
 } from "../appearance"
+import { findGuestPlayer } from "../auth"
 import { DEFAULT_DECK_GAME } from "../deckGames"
 import { canonicalResultId } from "../deckResults"
 import { isSharedDeckKey } from "../deckShares"
@@ -386,7 +387,11 @@ export async function clearWayToHost(ctx: MutationCtx, hostUserId: Id<"users">) 
   }
 }
 
-export async function clearWayToHostForGuest(ctx: MutationCtx, deviceId: string) {
+export async function clearWayToHostForGuest(
+  ctx: MutationCtx,
+  deviceId: string,
+  replaceGuestToken?: string,
+) {
   for (const status of ["lobby", "active"] as const) {
     const existingHostedGames = await ctx.db
       .query("games")
@@ -395,7 +400,17 @@ export async function clearWayToHostForGuest(ctx: MutationCtx, deviceId: string)
       )
       .take(5)
     for (const existingHostedGame of existingHostedGames) {
-      await terminalizeGame(ctx, existingHostedGame, "abandoned", "host_abandoned")
+      const verifiedHost = replaceGuestToken
+        ? await findGuestPlayer(ctx, existingHostedGame._id, replaceGuestToken)
+        : null
+      if (verifiedHost && verifiedHost._id === existingHostedGame.hostGuestPlayerId) {
+        await terminalizeGame(ctx, existingHostedGame, "abandoned", "host_abandoned")
+        continue
+      }
+      throw new ConvexError({
+        code: "already_hosting",
+        message: "You already host a lobby or active game; resume it before hosting another",
+      })
     }
   }
 }

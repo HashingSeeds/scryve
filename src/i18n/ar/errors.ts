@@ -42,6 +42,7 @@ export default {
   invalidLocalUpdatedAt: "الطابع الزمني للضيف غير صالح",
   invalidSyncId: "يجب أن يكون معرّف المجموعة بصيغة UUID أو معرّف مجموعة",
   invalidTableAction: "لم يعد تغيير الطاولة هذا مناسبًا",
+  matchSeatHeld: "مقعد المواجهة هذا يخص حسابًا آخر",
   invalidVersionUpdate: "أدخل تغييرًا في الاسم أو الملاحظة",
   lastVersion: "تحتاج المجموعة إلى إصدار واحد على الأقل",
   limitlessInvalidResponse: "استجابة المجموعة كبيرة جدًا أو فارغة.",

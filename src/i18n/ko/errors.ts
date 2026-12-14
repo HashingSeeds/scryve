@@ -42,6 +42,7 @@ export default {
   invalidLocalUpdatedAt: "게스트 타임스탬프가 올바르지 않습니다",
   invalidSyncId: "덱 ID는 UUID 또는 덱 ID여야 합니다",
   invalidTableAction: "이 테이블 변경은 더 이상 적용할 수 없습니다",
+  matchSeatHeld: "이 매치 자리는 다른 계정 소유입니다",
   invalidVersionUpdate: "이름 또는 메모 변경 내용을 입력하세요",
   lastVersion: "덱에는 버전이 하나 이상 필요합니다",
   limitlessInvalidResponse: "덱 응답이 너무 크거나 비어 있습니다.",

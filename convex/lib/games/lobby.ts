@@ -120,6 +120,7 @@ export const createLobby = mutationHandler({
     hostShape: v.optional(v.string()),
     deviceId: v.optional(v.string()),
     maxSeats: v.optional(v.number()),
+    replaceGuestToken: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     const user = await resolveOptionalUser(ctx)
@@ -190,7 +191,7 @@ export const createLobby = mutationHandler({
       })
     assertPublicId(args.publicId)
     if (user) await clearWayToHost(ctx, user._id)
-    else await clearWayToHostForGuest(ctx, args.deviceId!)
+    else await clearWayToHostForGuest(ctx, args.deviceId!, args.replaceGuestToken)
     if (
       await ctx.db
         .query("games")
@@ -627,6 +628,15 @@ export const claimGuestSeat = mutationHandler({
           message: "You cannot claim a seat in a game with a blocked player",
         })
     }
+    const connectedMatch = game.matchId ? await ctx.db.get(game.matchId) : null
+    if (connectedMatch && connectedMatch.source === "connected") {
+      const matchSeat = connectedMatch.seats.find((entry) => entry.seat === seat.seat)
+      if (matchSeat?.userId !== undefined && matchSeat.userId !== user._id)
+        throw new ConvexError({
+          code: "match_seat_held",
+          message: "This match seat belongs to another account",
+        })
+    }
     await ctx.db.patch(seat._id, {
       userId: user._id,
       usernameAtJoin: user.username,
@@ -676,23 +686,21 @@ export const claimGuestSeat = mutationHandler({
         })
       }
     }
-    if (game.matchId) {
-      const match = await ctx.db.get(game.matchId)
-      if (match && match.source === "connected") {
-        const nextSeats = match.seats.map((entry) =>
-          entry.seat === seat.seat ? { ...entry, userId: user._id } : entry,
-        )
-        const transferOwner = game.hostGuestPlayerId === seat._id && match.ownerUserId === undefined
-        await ctx.db.patch(match._id, {
-          seats: nextSeats,
-          ...(transferOwner ? { ownerUserId: user._id } : {}),
-          updatedAt: Date.now(),
-        })
-        if (match.status === "finished") {
-          const updatedMatch = (await ctx.db.get(match._id))!
-          await recordMatchResult(ctx, updatedMatch)
-          await refreshMatchOpponents(ctx, updatedMatch)
-        }
+    if (connectedMatch && connectedMatch.source === "connected") {
+      const nextSeats = connectedMatch.seats.map((entry) =>
+        entry.seat === seat.seat ? { ...entry, userId: user._id } : entry,
+      )
+      const transferOwner =
+        game.hostGuestPlayerId === seat._id && connectedMatch.ownerUserId === undefined
+      await ctx.db.patch(connectedMatch._id, {
+        seats: nextSeats,
+        ...(transferOwner ? { ownerUserId: user._id } : {}),
+        updatedAt: Date.now(),
+      })
+      if (connectedMatch.status === "finished") {
+        const updatedMatch = (await ctx.db.get(connectedMatch._id))!
+        await recordMatchResult(ctx, updatedMatch)
+        await refreshMatchOpponents(ctx, updatedMatch)
       }
     }
     return { status: "claimed" as const, seat: seat.seat }
