@@ -150,7 +150,10 @@ export function assignSuggestedUsername(
         expectedClerkUserId: user.id,
       })
       if (result.status === "wrong_account") {
-        if (stillAllowed()) setRecord(user.id, { status: "idle", generation })
+        if (stillAllowed()) {
+          const nextStatus: AutoAssignStatus = options?.isCurrentUser?.() ? "failed" : "idle"
+          setRecord(user.id, { status: nextStatus, generation })
+        }
         return { ok: false, reason: "cancelled" }
       }
       if (result.status === "assigned") {
@@ -393,7 +396,7 @@ export function useAutoAssignUsername(enabled = true) {
 
 export function AutoAssignUsernameSession({ signedIn = true }: { signedIn?: boolean } = {}) {
   const online = useConvexOnline()
-  const { isAuthenticated } = useConvexAuth()
-  useAutoAssignUsername(signedIn && online && isAuthenticated)
+  const { isAuthenticated, isRefreshing } = useConvexAuth()
+  useAutoAssignUsername(signedIn && online && isAuthenticated && !isRefreshing)
   return null
 }

@@ -230,6 +230,7 @@ export function BackendGate({
         <UsernameChecklist username={username} />
         <Button
           tx="connected:gate.username.suggest"
+          disabled={savingUsername}
           onPress={() => {
             setUsername(suggestUsername())
             setUsernameError(undefined)
