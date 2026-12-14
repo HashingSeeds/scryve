@@ -354,7 +354,7 @@ export const YGO_QUICK_REFERENCE = buildQuickReference({
           id: "2.1",
           title: "Draw & Standby Phases",
           points: [
-            "Draw 1 card during your Draw Phase. The player going first skips their Draw Phase on turn 1.",
+            "Draw 1 card during your Draw Phase. The player going first does not draw during their first Draw Phase; later turns draw normally.",
             "During the Standby Phase, resolve effects that trigger or require maintenance costs in the Standby Phase.",
           ],
         },
@@ -403,7 +403,7 @@ export const YGO_QUICK_REFERENCE = buildQuickReference({
           points: [
             "Attack vs Attack: the lower-ATK monster is destroyed and its controller takes the difference as battle damage. Equal ATK destroys both (unless both have 0 ATK, in which case neither is destroyed).",
             "Attack vs Defense: if ATK exceeds DEF, the defender is destroyed with no battle damage unless the attacker deals piercing damage. If DEF exceeds ATK, the attacker's controller takes the difference and neither monster is destroyed.",
-            "During the Damage Step, only Counter Traps, ATK/DEF modifiers (before Damage Calculation), mandatory effects, and cards that negate activations may be activated.",
+            "During the Damage Step, most cards cannot be activated; common exceptions include Counter Traps, ATK/DEF modifiers (before Damage Calculation), cards that negate activations, mandatory effects, and eligible Trigger or FLIP effects whose timing meets the Damage Step.",
           ],
         },
       ],
@@ -444,7 +444,7 @@ export const YGO_QUICK_REFERENCE = buildQuickReference({
     {
       term: "Banish",
       text: "Move a card out of play to the banishment zone instead of the Graveyard.",
-      ruleId: "4.2",
+      ruleId: "1.1",
     },
     {
       term: "Chain",
