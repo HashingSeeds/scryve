@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react"
-import { Modal } from "react-native"
+import { Modal, type GestureResponderEvent } from "react-native"
 import { useUser } from "@clerk/expo"
 
 import { EmptyState } from "@/components/EmptyState"
@@ -17,10 +17,12 @@ export interface CloudAccess {
   ready: boolean
   loading: boolean
   signedIn?: boolean
+  kind?: "signIn" | "username" | "retry"
+  active?: boolean
   ownerId?: string
   actionLabel?: string
   message?: string
-  request: () => void
+  request: (reason?: string | GestureResponderEvent) => void
 }
 
 function CloseWhenReady({ close }: { close: () => void }) {
@@ -54,9 +56,15 @@ function CloudSession({
           : profile.status === "error"
             ? profile.message
             : undefined
-  function request() {
-    if (!auth.isSignedIn || (profile.status === "error" && profile.reason === "authentication"))
-      auth.openAuth()
+  const kind =
+    !auth.isSignedIn || (profile.status === "error" && profile.reason === "authentication")
+      ? ("signIn" as const)
+      : missingUsername
+        ? ("username" as const)
+        : ("retry" as const)
+  const active = kind === "signIn" ? auth.authVisible : kind === "username" ? usernameOpen : false
+  function request(reason?: string | GestureResponderEvent) {
+    if (kind === "signIn") auth.openAuth(typeof reason === "string" ? { reason } : undefined)
     else if (missingUsername) setUsernameOpen(true)
     else profile.retry()
   }
@@ -71,6 +79,8 @@ function CloudSession({
         ready,
         loading,
         signedIn: auth.isSignedIn,
+        kind,
+        active,
         ownerId: auth.isSignedIn ? user?.id : undefined,
         message,
         request,

@@ -72,6 +72,7 @@ export default {
       "Impossible d’enregistrer votre choix de partage. Réessayez ou désactivez le partage pour continuer.",
     acceptance:
       "En jouant, vous acceptez les <terms>conditions d’utilisation</terms> et la <privacy>politique de confidentialité</privacy>.",
+    haveAccount: "Déjà un compte ? Se connecter",
   },
   newGame: {
     planechase: "Planechase",
@@ -152,9 +153,13 @@ export default {
     hostLobbyHint: "Crée un salon que d’autres peuvent rejoindre",
     startGameHint: "Lance cette partie locale sur cet appareil",
     cloud: "Cloud",
+    cloudHint: "Jouez partout sur plusieurs appareils. Synchronise l’historique des parties.",
+    cloudHintSignedOut: "Jouez partout sur plusieurs appareils. Compte gratuit requis.",
     hostOn: "Lancer la partie sur",
     nearby: "À proximité",
     nearbyHint: "Jouez avec les téléphones sur ce Wi-Fi, sans compte ni cloud",
+    nearbyHintShort: "Même Wi-Fi, sans compte ni Internet.",
+    nearbyNeedsWifi: "Connectez-vous au Wi-Fi pour héberger une partie à proximité.",
     endMatch: "Terminer le match…",
     endMatchHint: "Enregistre le résultat du match d’après sa dernière partie terminée",
     connect: "Connecter",

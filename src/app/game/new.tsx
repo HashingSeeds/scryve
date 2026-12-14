@@ -117,7 +117,10 @@ export default function NewLocalGameRoute() {
   }
 
   const connectableGame = phase === "playing" && mode === "local" ? activeGame : null
-  const connectAllowed = Boolean(connected?.access ?? connected?.ready)
+  // why: keep Connect mounted while the account loads after sign-in so pending continuation survives the profile/games fetch, without blocking on lobby-only hosted-game notices.
+  const connectAllowed = Boolean(
+    connected?.access || connected?.ready || (auth.configured && auth.isSignedIn),
+  )
 
   return (
     <>

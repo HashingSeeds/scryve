@@ -8,7 +8,9 @@ import { BottomActionBar } from "@/components/BottomActionBar"
 import { Button } from "@/components/Button"
 import { Screen } from "@/components/Screen"
 import { Text } from "@/components/Text"
+import { TextAction } from "@/components/TextAction"
 import { Switch } from "@/components/Toggle/Switch"
+import { useAuthAccess } from "@/features/auth/AuthContext"
 import { GameTypeList } from "@/features/game/GameTypeList"
 import {
   FEATURED_GAME_TYPES,
@@ -41,6 +43,7 @@ export interface WhatYouPlayScreenProps {
 
 export function WhatYouPlayScreen({ onChoose }: WhatYouPlayScreenProps) {
   const { themed } = useAppTheme()
+  const auth = useAuthAccess()
   const [chosen, setChosen] = useState<GameType>()
   const { configured, sharing, setSharing, saveFailed, saveSharing } = useFirstUseSharing()
 
@@ -112,6 +115,15 @@ export function WhatYouPlayScreen({ onChoose }: WhatYouPlayScreenProps) {
               onChoose(chosen)
             }}
           />
+          {auth.configured && !auth.isSignedIn ? (
+            <TextAction
+              testID="what-you-play-sign-in"
+              tx="play:whatYouPlay.haveAccount"
+              size="xs"
+              style={$signInAction}
+              onPress={() => auth.openAuth()}
+            />
+          ) : null}
         </View>
       </BottomActionBar>
     </Screen>
@@ -144,3 +156,4 @@ const $link: ThemedStyle<TextStyle> = ({ colors }) => ({
   color: colors.tint,
   textDecorationLine: "underline",
 })
+const $signInAction: ViewStyle = { alignSelf: "center" }

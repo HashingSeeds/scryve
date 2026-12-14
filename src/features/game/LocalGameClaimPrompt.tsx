@@ -328,12 +328,15 @@ function useClaimsReopened(repository: LocalGameRepository) {
   return count
 }
 
+const CLAIM_PROMPT_ROUTES = new Set(["/", "/history"])
+
 export function LocalGameClaimPrompt({
   repository = localGameRepository,
 }: {
   repository?: LocalGameRepository
 }) {
   const auth = useAuthAccess()
+  const pathname = usePathname()
   const running = useLocalGameRunning(repository)
   const reopened = useClaimsReopened(repository)
   const ownerId = auth.configured && auth.isLoaded && auth.isSignedIn ? auth.userId : undefined
@@ -343,7 +346,14 @@ export function LocalGameClaimPrompt({
       repository.repairClaimedDetails(ownerId)
     } catch {}
   }, [ownerId, repository])
-  if (!ownerId || auth.authVisible || running) return null
+  if (
+    !ownerId ||
+    auth.authVisible ||
+    auth.authDismissing ||
+    running ||
+    !CLAIM_PROMPT_ROUTES.has(pathname)
+  )
+    return null
   return <ClaimPicker key={`${ownerId}:${reopened}`} ownerId={ownerId} repository={repository} />
 }
 

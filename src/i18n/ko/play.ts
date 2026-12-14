@@ -65,6 +65,7 @@ export default {
     sharingSaveFailed: "공유 설정을 저장하지 못했습니다. 다시 시도하거나 공유를 끄고 계속하세요.",
     acceptance:
       "플레이하면 <terms>이용약관</terms>과 <privacy>개인정보 처리방침</privacy>에 동의하게 됩니다.",
+    haveAccount: "이미 계정이 있나요? 로그인",
   },
   newGame: {
     planechase: "플레인체이스",
@@ -140,9 +141,13 @@ export default {
     hostLobbyHint: "다른 사람이 참가할 수 있는 로비를 만듭니다",
     startGameHint: "현재 기기에서 이 로컬 게임을 시작합니다",
     cloud: "클라우드",
+    cloudHint: "어디서나 여러 기기에서 플레이합니다. 게임 기록이 동기화됩니다.",
+    cloudHintSignedOut: "어디서나 여러 기기에서 플레이합니다. 무료 계정이 필요합니다.",
     hostOn: "게임 실행 위치",
     nearby: "근처",
     nearbyHint: "계정이나 클라우드 없이 같은 Wi-Fi의 휴대폰과 플레이합니다",
+    nearbyHintShort: "같은 Wi-Fi를 사용하면 계정이나 인터넷이 필요하지 않습니다.",
+    nearbyNeedsWifi: "근처 게임을 만들려면 Wi-Fi에 연결하세요.",
     endMatch: "매치 종료…",
     endMatchHint: "마지막으로 끝난 게임을 기준으로 매치 결과를 기록합니다",
     connect: "연결",

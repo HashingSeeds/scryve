@@ -15,9 +15,14 @@ import { MemoryStorage } from "../../../test/support/memoryStorage"
 
 let mockAuth: { configured: boolean; isLoaded: boolean; isSignedIn: boolean; userId?: string }
 let mockAuthVisible = false
+let mockAuthDismissing = false
 let mockPathname = "/"
 jest.mock("@/features/auth/AuthContext", () => ({
-  useAuthAccess: () => ({ ...mockAuth, authVisible: mockAuthVisible }),
+  useAuthAccess: () => ({
+    ...mockAuth,
+    authVisible: mockAuthVisible,
+    authDismissing: mockAuthDismissing,
+  }),
 }))
 jest.mock("expo-router", () => ({ usePathname: () => mockPathname }))
 
@@ -46,6 +51,7 @@ describe("LocalGameClaimPrompt", () => {
   beforeEach(() => {
     mockAuth = { configured: true, isLoaded: true, isSignedIn: true, userId: "owner-a" }
     mockAuthVisible = false
+    mockAuthDismissing = false
     mockPathname = "/"
   })
 
@@ -60,6 +66,9 @@ describe("LocalGameClaimPrompt", () => {
     mockAuthVisible = true
     expect(setup(repository).queryByTestId("claim-games-dialog")).toBeNull()
     mockAuthVisible = false
+    mockAuthDismissing = true
+    expect(setup(repository).queryByTestId("claim-games-dialog")).toBeNull()
+    mockAuthDismissing = false
     mockAuth = { configured: true, isLoaded: true, isSignedIn: false }
     expect(setup(repository).queryByTestId("claim-games-dialog")).toBeNull()
 
@@ -267,6 +276,30 @@ describe("LocalGameClaimPrompt", () => {
     act(() => repository.reopenClaims("owner-b"))
     expect(view.queryByTestId("claim-games-dialog")).toBeNull()
     act(() => repository.reopenClaims("owner-a"))
+    expect(view.getByTestId("claim-games-dialog")).toBeTruthy()
+  })
+
+  it("defers the prompt on setup, join, and lobby routes until returning to Play or History", () => {
+    const repository = new LocalGameRepository(new MemoryStorage())
+    repository.archiveGame(finishedGame(1))
+    mockPathname = "/game/new"
+    const view = setup(repository)
+    expect(view.queryByTestId("claim-games-dialog")).toBeNull()
+
+    mockPathname = "/connected/join"
+    view.rerender(
+      <ThemeProvider initialContext="dark">
+        <LocalGameClaimPrompt repository={repository} />
+      </ThemeProvider>,
+    )
+    expect(view.queryByTestId("claim-games-dialog")).toBeNull()
+
+    mockPathname = "/"
+    view.rerender(
+      <ThemeProvider initialContext="dark">
+        <LocalGameClaimPrompt repository={repository} />
+      </ThemeProvider>,
+    )
     expect(view.getByTestId("claim-games-dialog")).toBeTruthy()
   })
 })

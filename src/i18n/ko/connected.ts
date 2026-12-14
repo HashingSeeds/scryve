@@ -190,6 +190,16 @@ export default {
     signInToHost: "로그인하고 게임 만들기",
     chooseUsername: "사용자 이름 선택",
     unavailable: "연결 게임을 사용할 수 없습니다.",
+    signInReason: "온라인 게임을 만들려면 로그인하세요. 설정은 그대로 유지됩니다.",
+    connectLocalReason:
+      "다른 플레이어가 참가할 수 있도록 이 게임을 온라인으로 옮기려면 로그인하세요.",
+  },
+  phoneSeat: {
+    title: "다른 기기에 연결",
+    signInPrompt:
+      "{{name}}님이 휴대폰으로 플레이할 수 있도록 이 게임을 온라인으로 옮기려면 로그인하세요.",
+    signInReason: "이 자리를 다른 기기에 연결하려면 로그인하세요.",
+    signInAction: "로그인",
   },
   host: {
     checkFailed: "기존에 만든 게임이 있는지 확인하지 못했습니다.",
@@ -477,6 +487,9 @@ export default {
     pickSeatBody: "비어 있는 각 자리에는 이미 진행 중인 게임의 카운터가 그대로 있습니다.",
     joining: "참가 중…",
     join: "게임 참가",
+    signInReason: "이 온라인 게임에 참가하려면 로그인하세요.",
+    signedOutHint:
+      "온라인 게임에는 무료 계정이 필요합니다. 같은 Wi-Fi의 근처 게임에는 필요하지 않습니다.",
   },
   treachery: {
     name: "트레처리",

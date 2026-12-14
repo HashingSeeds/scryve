@@ -316,6 +316,23 @@ export function BoardSearch({
                     style={{ color: colors.board.accent }}
                   />
                 </Pressable>
+              ) : go.account ? (
+                <Pressable
+                  testID="board-search-account"
+                  accessibilityRole="button"
+                  accessibilityLabel={screenLabels.account}
+                  style={({ pressed }) => [themed($cancel), pressed && $pressed]}
+                  onPress={() => leave(go.account)}
+                >
+                  <Text
+                    text={screenLabels.account}
+                    size="sm"
+                    weight="semiBold"
+                    style={{
+                      color: accountEntry === "signIn" ? colors.board.accent : colors.board.text,
+                    }}
+                  />
+                </Pressable>
               ) : null}
             </View>
             <View style={themed($tabs)}>

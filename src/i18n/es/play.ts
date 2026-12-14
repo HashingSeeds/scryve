@@ -69,6 +69,7 @@ export default {
       "No se pudo guardar tu elección sobre compartir. Inténtalo de nuevo o desactiva compartir para continuar.",
     acceptance:
       "Al jugar, aceptas los <terms>Términos de uso</terms> y la <privacy>Política de privacidad</privacy>.",
+    haveAccount: "¿Ya tienes cuenta? Inicia sesión",
   },
   newGame: {
     planechase: "Planechase",
@@ -148,9 +149,13 @@ export default {
     hostLobbyHint: "Creará una sala a la que otras personas podrán unirse",
     startGameHint: "Iniciará esta partida local en el dispositivo actual",
     cloud: "Nube",
+    cloudHint: "Juega entre dispositivos en cualquier lugar. Sincroniza el historial de partidas.",
+    cloudHintSignedOut: "Juega entre dispositivos en cualquier lugar. Requiere cuenta gratuita.",
     hostOn: "Dónde se juega",
     nearby: "Cercana",
     nearbyHint: "Se juega con teléfonos en esta red Wi-Fi, sin cuentas ni la nube",
+    nearbyHintShort: "Misma red Wi-Fi, sin cuenta ni internet.",
+    nearbyNeedsWifi: "Conéctate a una red Wi-Fi para crear una partida cercana.",
     endMatch: "Terminar encuentro…",
     endMatchHint: "Registrará el resultado del encuentro a partir de su última partida terminada",
     connect: "Conectar",

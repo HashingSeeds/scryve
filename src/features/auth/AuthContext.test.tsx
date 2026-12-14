@@ -91,9 +91,20 @@ jest.mock("@/features/billing/RevenueCatSyncSession", () => ({
 function Harness() {
   const auth = useAuthAccess()
   return (
-    <Pressable testID="open-auth" onPress={auth.openAuth}>
-      <Text text="Open" />
-    </Pressable>
+    <>
+      <Pressable testID="open-auth" onPress={auth.openAuth}>
+        <Text text="Open" />
+      </Pressable>
+      <Pressable
+        testID="open-auth-with-reason"
+        onPress={() => auth.openAuth({ reason: "Sign in to host an online game." })}
+      >
+        <Text text="Open with reason" />
+      </Pressable>
+      <Pressable testID="close-auth" onPress={auth.closeAuth}>
+        <Text text="Close" />
+      </Pressable>
+    </>
   )
 }
 
@@ -109,8 +120,20 @@ describe("native auth experience", () => {
     expect(screen.getByTestId("native-auth-view")).toBeTruthy()
     expect(screen.getByTestId("auth-modal").props.visible).toBe(false)
     expect(mockUseAuth).toHaveBeenCalledWith({ treatPendingAsSignedOut: false })
-    fireEvent.press(screen.getByTestId("open-auth"))
+    fireEvent.press(screen.getByTestId("open-auth"), { nativeEvent: { pageX: 10, pageY: 20 } })
     expect(screen.getByTestId("auth-modal").props.visible).toBe(true)
+    expect(screen.getByTestId("auth-modal-reason")).toHaveTextContent(
+      "Use an existing account or create a free one.",
+    )
+    fireEvent.press(screen.getByTestId("open-auth-with-reason"))
+    expect(screen.getByTestId("auth-modal-reason")).toHaveTextContent(
+      "Sign in to host an online game.",
+    )
+    fireEvent.press(screen.getByTestId("close-auth"))
+    expect(screen.getByTestId("auth-modal").props.visible).toBe(false)
+    expect(screen.getByTestId("auth-modal-reason")).toHaveTextContent(
+      "Use an existing account or create a free one.",
+    )
   })
 
   it("keeps one Convex client across nearby only and dev offline, reconnecting it at once when switched off", () => {

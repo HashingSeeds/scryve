@@ -20,6 +20,7 @@ import { TeamPicker } from "@/components/TeamPicker"
 import { Text } from "@/components/Text"
 import type { NextPageState } from "@/features/async/remoteState"
 import { useAuthAccess } from "@/features/auth/AuthContext"
+import { usePendingAuthAction } from "@/features/auth/usePendingAuthAction"
 import { ProSignInNote, useProSignIn } from "@/features/billing/ProSignIn"
 import { useRevenueCat } from "@/features/billing/RevenueCatContext"
 import { useConfirmedFree } from "@/features/billing/useConfirmedFree"
@@ -52,6 +53,7 @@ import type { ConnectedSetup, RecentSetup } from "@/features/game/recentSetups"
 import { type RoundClockSetup } from "@/features/game/roundClock"
 import type { LocalGame, MatchSeatOutcome, NewPlayerInput, PlayerId } from "@/features/game/types"
 import type { LanSetup } from "@/features/lan/lanGame"
+import { useWifiConnected } from "@/features/lan/useWifiConnected"
 import {
   allDeckChoices,
   deckChoiceForRoute,
@@ -87,9 +89,16 @@ import { type ModeSetup } from "../../convex/lib/tableModes"
 
 export type NewGameMode = "local" | "connected"
 
+export interface SetupAccess {
+  kind?: "signIn" | "username"
+  label: string
+  active?: boolean
+  request: (reason?: string | GestureResponderEvent) => void
+}
+
 export interface ConnectedHostFeed {
   ready: boolean
-  access?: { label: string; request: () => void }
+  access?: SetupAccess
   busy: boolean
   status?: string
   blockedReason?: string
@@ -150,7 +159,7 @@ export interface NewGameScreenProps {
 
 export interface LocalConnectFeed {
   /** Set when the account gate has to be cleared first, mirroring `ConnectedHostFeed`. */
-  access?: { label: string; request: () => void }
+  access?: SetupAccess
   ready?: boolean
   busy?: boolean
   error?: string
@@ -233,6 +242,7 @@ function NewGameForm({
     Math.max(inset - (width - Math.min(width, CONTENT_MAX_WIDTH)) / 2 - spacing.md, 0)
   const billing = useRevenueCat()
   const auth = useAuthAccess()
+  const wifiConnected = useWifiConnected()
   const confirmedFree = useConfirmedFree({ signedOut: auth.isLoaded && !auth.isSignedIn })
   const [draft, dispatch] = useReducer(
     gameDraftReducer,
@@ -440,10 +450,53 @@ function NewGameForm({
           ? translate("play:newGame.gamesInProgress")
           : ""
 
+  const pendingHost = usePendingAuthAction({
+    ready:
+      cloudMode &&
+      validLife &&
+      Boolean(connected?.ready) &&
+      !connected?.access &&
+      !connected?.blockedReason &&
+      !connected?.error &&
+      !hostedGame &&
+      !connected?.busy,
+    stepActive: connected?.access?.kind === "username" ? Boolean(connected.access.active) : false,
+    onNextStep:
+      connected?.access?.kind === "username" ? () => connected.access?.request() : undefined,
+    onContinue: () => finishCurrentThen(startNew),
+  })
+  const pendingConnect = usePendingAuthAction({
+    ready:
+      canConnectLocal &&
+      Boolean(localConnect?.ready) &&
+      !localConnect?.access &&
+      !localConnect?.busy,
+    stepActive:
+      localConnect?.access?.kind === "username" ? Boolean(localConnect.access.active) : false,
+    onNextStep:
+      localConnect?.access?.kind === "username" ? () => localConnect.access?.request() : undefined,
+    onContinue: () => setPickingHostSeat(true),
+  })
+  const { cancel: cancelPendingHost } = pendingHost
+  const { cancel: cancelPendingConnect } = pendingConnect
+  useEffect(() => {
+    if (!cloudMode || hostedGame || connected?.blockedReason || connected?.error) {
+      cancelPendingHost()
+    }
+  }, [cloudMode, hostedGame, connected?.blockedReason, connected?.error, cancelPendingHost])
+  useEffect(() => {
+    if (connectedMode || !localGame || connected?.error) {
+      cancelPendingConnect()
+    }
+  }, [connectedMode, localGame, connected?.error, cancelPendingConnect])
+
   function submit() {
     if (!valid || busy || pinningRef.current) return
     if (cloudMode && connected?.access) {
-      connected.access.request()
+      const access = connected.access
+      pendingHost.start(() => access.request(translate("connected:setup.signInReason")), {
+        skipNextStep: access.kind === "username",
+      })
       return
     }
     // why: nearby hosting asks on the lobby screen once local network access is known, so a player who denied it never loses their game for a lobby that can't open.
@@ -555,6 +608,8 @@ function NewGameForm({
   }
 
   function changeMode(next: NewGameMode) {
+    pendingHost.cancel()
+    pendingConnect.cancel()
     onModeChange(next)
     const nextRecent = newestRecent({ localGame, recentSetups, mode: next })
     if (nextRecent && !draft.formatPicked) onReplay(nextRecent)
@@ -799,7 +854,24 @@ function NewGameForm({
                   { id: "nearby", label: translate("play:newGame.nearby") },
                 ]}
                 selectedId={draft.hostOn}
-                onSelect={(value) => set({ hostOn: value === "nearby" ? "nearby" : "cloud" })}
+                onSelect={(value) => {
+                  pendingHost.cancel()
+                  set({ hostOn: value === "nearby" ? "nearby" : "cloud" })
+                }}
+              />
+              <Text
+                testID="host-on-hint"
+                size="xs"
+                tone="dim"
+                tx={
+                  nearbyMode
+                    ? wifiConnected === false
+                      ? "play:newGame.nearbyNeedsWifi"
+                      : "play:newGame.nearbyHintShort"
+                    : auth.isSignedIn
+                      ? "play:newGame.cloudHint"
+                      : "play:newGame.cloudHintSignedOut"
+                }
               />
             </View>
           ) : null}
@@ -1011,14 +1083,22 @@ function NewGameForm({
               {canConnectLocal ? (
                 <Button
                   testID="connect-local-button"
-                  text={localConnect?.access?.label ?? translate("play:newGame.connect")}
+                  tx="play:newGame.connect"
                   TextProps={$footerButtonText}
                   style={footerRow ? themed($footerAction) : undefined}
                   disabled={localConnect?.busy || localConnect?.ready === false}
                   accessibilityHint={translate("play:newGame.connectHint")}
-                  onPress={() =>
-                    localConnect?.access ? localConnect.access.request() : setPickingHostSeat(true)
-                  }
+                  onPress={() => {
+                    if (localConnect?.access) {
+                      const access = localConnect.access
+                      pendingConnect.start(
+                        () => access.request(translate("connected:setup.connectLocalReason")),
+                        { skipNextStep: access.kind === "username" },
+                      )
+                    } else {
+                      setPickingHostSeat(true)
+                    }
+                  }}
                 />
               ) : null}
             </View>

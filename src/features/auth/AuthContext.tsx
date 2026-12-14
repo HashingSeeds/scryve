@@ -9,7 +9,7 @@ import {
   useRef,
   useState,
 } from "react"
-import { Platform } from "react-native"
+import { Platform, type GestureResponderEvent } from "react-native"
 import { ClerkProvider, useAuth, useUser } from "@clerk/expo"
 import { ConvexProviderWithAuth, ConvexReactClient } from "convex/react"
 
@@ -45,6 +45,10 @@ import { resourceCache } from "./resourceCache"
 import { type SessionHint, useSessionHint } from "./sessionHint"
 import { tokenCache } from "./tokenCache"
 
+export interface AuthPromptOptions {
+  reason?: string
+}
+
 interface AuthAccess {
   configured: boolean
   configurationMessage?: string
@@ -53,9 +57,11 @@ interface AuthAccess {
   userId?: string
   sessionHint?: SessionHint
   authVisible: boolean
+  authDismissing?: boolean
+  authAttempt?: number
   signingOut: boolean
   setSigningOut: (signingOut: boolean) => void
-  openAuth: () => void
+  openAuth: (options?: AuthPromptOptions | GestureResponderEvent) => void
   closeAuth: () => void
 }
 
@@ -64,6 +70,8 @@ const AuthAccessContext = createContext<AuthAccess>({
   isLoaded: true,
   isSignedIn: false,
   authVisible: false,
+  authDismissing: false,
+  authAttempt: 0,
   signingOut: false,
   setSigningOut: () => undefined,
   openAuth: () => undefined,
@@ -95,6 +103,9 @@ export function ConfiguredAuth({
   const { user } = useUser()
   const revenueCat = readRevenueCatConfig()
   const [visible, setVisible] = useState(false)
+  const [authDismissing, setAuthDismissing] = useState(false)
+  const [authAttempt, setAuthAttempt] = useState(0)
+  const [authReason, setAuthReason] = useState<string>()
   // why: lives above the keyed app tree, which remounts on sign out, so the remounted account route knows to leave instead of prompting sign in.
   const [signingOut, setSigningOut] = useState(false)
   const [convexAuthRetryKey, setConvexAuthRetryKey] = useState(0)
@@ -129,7 +140,30 @@ export function ConfiguredAuth({
   // why: anonymous only once Clerk confirms no session, since an anonymous player that later logs in to an account blocks the next anonymous purchase from merging into it.
   const billingUserId =
     user?.id ?? (isLoaded && !isSignedIn && SIGNED_OUT_PURCHASES ? null : undefined)
-  const openAuth = useCallback(() => setVisible(true), [])
+  const openAuth = useCallback((options?: AuthPromptOptions | GestureResponderEvent) => {
+    const reason =
+      options && "reason" in options && typeof options.reason === "string"
+        ? options.reason
+        : undefined
+    setAuthReason(reason)
+    setAuthDismissing(false)
+    setAuthAttempt((attempt) => attempt + 1)
+    setVisible(true)
+  }, [])
+  const closeAuth = useCallback(() => {
+    setVisible((wasVisible) => {
+      if (wasVisible && Platform.OS === "ios") setAuthDismissing(true)
+      return false
+    })
+    setAuthReason(undefined)
+  }, [])
+  const finishAuthDismiss = useCallback(() => setAuthDismissing(false), [])
+  useEffect(() => {
+    if (!authDismissing) return
+    // why: iOS Modal.onDismiss may not fire in tests or non-animated closes, so clear the dismissing flag after the sheet transition window.
+    const timer = setTimeout(() => setAuthDismissing(false), 600)
+    return () => clearTimeout(timer)
+  }, [authDismissing])
   const value = useMemo<AuthAccess>(
     () => ({
       configured: true,
@@ -138,12 +172,25 @@ export function ConfiguredAuth({
       userId: user?.id,
       sessionHint,
       authVisible: visible,
+      authDismissing,
+      authAttempt,
       signingOut,
       setSigningOut,
       openAuth,
-      closeAuth: () => setVisible(false),
+      closeAuth,
     }),
-    [isLoaded, isSignedIn, user?.id, sessionHint, visible, signingOut, openAuth],
+    [
+      isLoaded,
+      isSignedIn,
+      user?.id,
+      sessionHint,
+      visible,
+      authDismissing,
+      authAttempt,
+      signingOut,
+      openAuth,
+      closeAuth,
+    ],
   )
   const client = useMemo(() => {
     const baseSocket = Platform.OS === "web" ? undefined : NearbyOnlyWebSocket
@@ -195,7 +242,12 @@ export function ConfiguredAuth({
           ) : null}
           {scopeReady ? children : null}
           {/* Intentionally always mounted beside app content; visibility alone is toggled. */}
-          <ClerkAuthModal visible={visible} onDismiss={() => setVisible(false)} />
+          <ClerkAuthModal
+            visible={visible}
+            reason={authReason}
+            onDismiss={closeAuth}
+            onDismissed={finishAuthDismiss}
+          />
         </AuthAccessContext.Provider>
       </RevenueCatProvider>
     </ConvexProviderWithAuth>
@@ -222,6 +274,8 @@ export function CloudProviders({ children }: { children: ReactNode }) {
           isLoaded: true,
           isSignedIn: false,
           authVisible: false,
+          authDismissing: false,
+          authAttempt: 0,
           signingOut: false,
           setSigningOut: () => undefined,
           openAuth: () => undefined,

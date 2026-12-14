@@ -4,6 +4,10 @@ import type { LocaleNamespace } from "../localeNamespace"
 export default {
   openPlay: "プレイへ移動",
   signIn: "サインイン",
+  authModal: {
+    title: "サインインまたはアカウント作成",
+    subtitle: "既存のアカウントを使うか、無料で作成してください。",
+  },
   localGamesStay: "ローカルゲームはこのデバイスに残ります。",
   legal: {
     heading: "法的情報",

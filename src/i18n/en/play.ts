@@ -80,6 +80,8 @@ const play = {
       "Could not save your sharing choice. Try again or turn sharing off to continue.",
     acceptance:
       "By playing, you agree to the <terms>Terms of Use</terms> and <privacy>Privacy Policy</privacy>.",
+    // Link on the first-run screen for returning players who already have an account.
+    haveAccount: "Already have an account? Sign in",
   },
   newGame: {
     // Setup for Planechase, an add-on to any Magic game that uses a deck of plane cards. Use your language's official names for Planechase and the planar deck.
@@ -187,12 +189,20 @@ const play = {
     hostLobbyHint: "Creates a lobby others can join",
     startGameHint: "Starts this local game on the current device",
     cloud: "Cloud",
+    // Short caption under the "Run game on" Cloud/Nearby toggle when Cloud is selected.
+    cloudHint: "Play across devices anywhere. Syncs game history.",
+    // Short caption under the "Run game on" Cloud/Nearby toggle when Cloud is selected while signed out.
+    cloudHintSignedOut: "Play across devices anywhere. Free account required.",
     // Heading above a choice of Cloud or Nearby: where the connected game runs.
     // hi: Heading over a choice, not a button: “गेम कहाँ चलेगा”.
     // es: Heading above Nube / Cercana. Use "Dónde se juega", never ejecutar.
     hostOn: "Run game on",
     nearby: "Nearby",
     nearbyHint: "Plays with phones on this Wi-Fi, without accounts or the cloud",
+    // Short caption under the "Run game on" Cloud/Nearby toggle when Nearby is selected on Wi-Fi.
+    nearbyHintShort: "Same Wi-Fi, no account or internet needed.",
+    // Short caption under the "Run game on" Cloud/Nearby toggle when Nearby is selected without Wi-Fi.
+    nearbyNeedsWifi: "Connect to Wi-Fi to host a nearby game.",
     endMatch: "End match…",
     // ja: Records the match from the games finished so far: 終了済みのゲームまでの結果でマッチを記録します.
     endMatchHint: "Records the match result from its last finished game",

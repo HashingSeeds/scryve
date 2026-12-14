@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react"
+import { useRef, useState, type ReactNode } from "react"
 import type { TextStyle, ViewStyle } from "react-native"
 import { ScrollView, View } from "react-native"
 import { useUser } from "@clerk/expo"
@@ -13,6 +13,7 @@ import { Screen } from "@/components/Screen"
 import { Text } from "@/components/Text"
 import { TextField } from "@/components/TextField"
 import type { CloudAccess } from "@/features/auth/CloudScreen"
+import { usePendingAuthAction } from "@/features/auth/usePendingAuthAction"
 import { onlineOnlyNotice } from "@/features/connected/connectedCopy"
 import { INVITE_CODE_LENGTH, normalizeManualCode } from "@/features/connected/inviteLinks"
 import { connectedProfileName } from "@/features/connected/useConnectedProfile"
@@ -88,17 +89,7 @@ export function JoinConnectedScreen({
   const [scannedToken, setScannedToken] = useState<string>()
   const [invitedSeat, setInvitedSeat] = useState(initialSeat)
   const token = scannedToken ?? inviteToken
-  function changeCode(value: string) {
-    setCode(value)
-    setOpenSeats(undefined)
-    setInvitedSeat(undefined)
-    onCodeChange?.(value)
-  }
-  function chooseToken(value?: string) {
-    setScannedToken(value)
-    setOpenSeats(undefined)
-    setInvitedSeat(undefined)
-  }
+  const pendingSeatRef = useRef<number | undefined>(undefined)
   const [error, setError] = useState<string>()
   const [busy, setBusy] = useState(false)
   const [openSeats, setOpenSeats] = useState<number[]>()
@@ -106,12 +97,45 @@ export function JoinConnectedScreen({
   const validInput = Boolean(token || normalizeManualCode(code))
   const picking = (openSeats?.length ?? 0) > 1
   const title = translate(token ? "connected:join.invitedTitle" : "connected:join.codeTitle")
+  const pendingJoin = usePendingAuthAction({
+    ready: Boolean(access?.ready) && validInput,
+    stepActive: access?.kind === "username" ? Boolean(access.active) : false,
+    onNextStep: access?.kind === "username" ? () => access.request() : undefined,
+    onContinue: () => {
+      if (!isWebSocketConnected) {
+        captureAnalytics("connection_attempt", {
+          action: "join",
+          stage: "failed",
+          reason: "offline",
+        })
+        setError(onlineOnlyNotice("join"))
+        return
+      }
+      void joinNow(pendingSeatRef.current)
+    },
+  })
+  function changeCode(value: string) {
+    pendingJoin.cancel()
+    setCode(value)
+    setOpenSeats(undefined)
+    setInvitedSeat(undefined)
+    onCodeChange?.(value)
+  }
+  function chooseToken(value?: string) {
+    pendingJoin.cancel()
+    setScannedToken(value)
+    setOpenSeats(undefined)
+    setInvitedSeat(undefined)
+  }
 
   function join(seat?: number) {
     captureAnalytics("connection_attempt", { action: "join", stage: "started" })
     if (access && !access.ready) {
       captureAnalytics("connection_attempt", { action: "join", stage: "failed", reason: "access" })
-      access.request()
+      pendingSeatRef.current = seat
+      pendingJoin.start(() => access.request(translate("connected:join.signInReason")), {
+        skipNextStep: access.kind === "username",
+      })
       return
     }
     if (!isWebSocketConnected) {
@@ -290,12 +314,24 @@ export function JoinConnectedScreen({
               onChangeText={changeCode}
               style={themed($codeInput)}
             />
+            {access && !access.loading && access.signedIn === false ? (
+              <Text
+                testID="join-signed-out-hint"
+                size="xs"
+                tone="dim"
+                tx="connected:join.signedOutHint"
+              />
+            ) : null}
             {onScan || embedded ? (
               <Button
                 testID="scan-invite-button"
                 tx="connected:join.scan"
                 style={themed($secondaryAction)}
-                onPress={onScan ?? (() => setScanning(true))}
+                onPress={() => {
+                  pendingJoin.cancel()
+                  if (onScan) onScan()
+                  else setScanning(true)
+                }}
               />
             ) : null}
           </View>
