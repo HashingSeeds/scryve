@@ -648,3 +648,84 @@ it("excludes blocked opponents and filtered deck names from matchup rollups and 
   })
   expect(blockedGames.page).toEqual([])
 })
+
+it("preserves populated multiplayer matchups even when 50 newer duel matchups exist", async () => {
+  const t = makeConvexTest()
+  const actor = await signedIn(t, "owner")
+  await t.run(async (ctx) => {
+    const userId = (await ctx.db.query("users").first())!._id
+    await addDeckResult(ctx, {
+      userId,
+      resultId: "game:pod:1",
+      deckKey: "burn",
+      kind: "game",
+      source: "local",
+      outcome: "win",
+      podSize: 4,
+      finishedAt: T,
+      opponents: [
+        { displayName: "A", deck: { identity: atraxa } },
+        { displayName: "B", deck: { identity: krenko } },
+        { displayName: "C", deck: { name: "Dimir Control" } },
+      ],
+      deltas: { games: { total: 1, wins: 1, losses: 0, draws: 0, unknown: 0 } },
+    })
+    for (let index = 0; index < 50; index++) {
+      await addDeckResult(ctx, {
+        userId,
+        resultId: `game:duel:${index}:1`,
+        deckKey: "burn",
+        kind: "game",
+        source: "local",
+        outcome: "win",
+        podSize: 2,
+        finishedAt: T + 1_000 + index,
+        opponents: [{ displayName: "Rival", deck: { name: `Duel Deck ${index}` } }],
+        deltas: { games: { total: 1, wins: 1, losses: 0, draws: 0, unknown: 0 } },
+      })
+    }
+  })
+
+  const summary = await actor.query(api.deckStats.summary, { deckKey: "burn" })
+  const multiplayerKeys = summary.matchups
+    .filter((row) => row.multiplayer.games > 0)
+    .map((row) => row.key)
+  expect(multiplayerKeys).toEqual(
+    expect.arrayContaining(["id:atraxa", "id:krenko", "name:dimir control"]),
+  )
+  expect(summary.matchups.filter((row) => row.duel.games > 0)).toHaveLength(50)
+})
+
+it("continues matchup pagination stably when a newer matching game is inserted between pages", async () => {
+  const t = makeConvexTest()
+  const actor = await signedIn(t, "owner")
+
+  for (const [id, finishedAt] of [
+    ["matchup-cursor-00001", T + 1_000],
+    ["matchup-cursor-00002", T + 2_000],
+  ] as const) {
+    const args = game(id, { win: true, finishedAt })
+    args.players[1] = { ...args.players[1], deckLabel: { identity: atraxa } }
+    await actor.mutation(api.games.publishFinishedLocalGame, args)
+  }
+
+  const page1 = await actor.query(api.deckStats.games, {
+    deckKey: "burn",
+    matchupKey: "id:atraxa",
+    paginationOpts: { numItems: 1, cursor: null },
+  })
+  expect(page1.page.map((row) => row.gamePublicId)).toEqual(["matchup-cursor-00002"])
+  expect(page1.isDone).toBe(false)
+
+  const newer = game("matchup-cursor-00003", { win: false, finishedAt: T + 3_000 })
+  newer.players[1] = { ...newer.players[1], deckLabel: { identity: atraxa } }
+  await actor.mutation(api.games.publishFinishedLocalGame, newer)
+
+  const page2 = await actor.query(api.deckStats.games, {
+    deckKey: "burn",
+    matchupKey: "id:atraxa",
+    paginationOpts: { numItems: 1, cursor: page1.continueCursor },
+  })
+  expect(page2.page.map((row) => row.gamePublicId)).toEqual(["matchup-cursor-00001"])
+  expect(page2.isDone).toBe(true)
+})

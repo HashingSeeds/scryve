@@ -75,10 +75,73 @@ function resultMatchups(result: Result, blocked: Set<Id<"users">>) {
   return [...unique.values()]
 }
 
-function parseOffsetCursor(cursor: string | null) {
-  if (!cursor) return 0
-  const parsed = Number.parseInt(cursor, 10)
-  return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : 0
+type MatchupCursor = { finishedAt: number; creationTime: number; id: string }
+
+function encodeMatchupCursor(result: Result) {
+  return JSON.stringify({
+    finishedAt: result.finishedAt,
+    creationTime: result._creationTime,
+    id: result._id,
+  })
+}
+
+function parseMatchupCursor(cursor: string | null): MatchupCursor | undefined {
+  if (!cursor) return undefined
+  try {
+    const parsed: unknown = JSON.parse(cursor)
+    if (
+      typeof parsed === "object" &&
+      parsed !== null &&
+      "finishedAt" in parsed &&
+      "creationTime" in parsed &&
+      "id" in parsed &&
+      typeof parsed.finishedAt === "number" &&
+      typeof parsed.creationTime === "number" &&
+      typeof parsed.id === "string"
+    ) {
+      return {
+        finishedAt: parsed.finishedAt,
+        creationTime: parsed.creationTime,
+        id: parsed.id,
+      }
+    }
+  } catch {}
+  return undefined
+}
+
+function isAfterMatchupCursor(result: Result, cursor: MatchupCursor) {
+  if (result.finishedAt !== cursor.finishedAt) return result.finishedAt < cursor.finishedAt
+  if (result._creationTime !== cursor.creationTime)
+    return result._creationTime < cursor.creationTime
+  return result._id < cursor.id
+}
+
+function selectBoundedMatchups<
+  Row extends { key: string; duel: MatchupCounts; multiplayer: MatchupCounts; lastAt: number },
+>(rows: readonly Row[]) {
+  const byGames = (countOf: (row: Row) => number) => (left: Row, right: Row) => {
+    const rightGames = countOf(right)
+    const leftGames = countOf(left)
+    if (rightGames !== leftGames) return rightGames - leftGames
+    if (right.lastAt !== left.lastAt) return right.lastAt - left.lastAt
+    return left.key.localeCompare(right.key)
+  }
+  const combined = (row: Row) => row.duel.games + row.multiplayer.games
+  const keep = new Map<string, Row>()
+  for (const subset of [
+    [...rows].sort(byGames(combined)).slice(0, MAX_MATCHUPS),
+    rows
+      .filter((row) => row.duel.games > 0)
+      .sort(byGames((row) => row.duel.games))
+      .slice(0, MAX_MATCHUPS),
+    rows
+      .filter((row) => row.multiplayer.games > 0)
+      .sort(byGames((row) => row.multiplayer.games))
+      .slice(0, MAX_MATCHUPS),
+  ]) {
+    for (const row of subset) keep.set(row.key, row)
+  }
+  return [...keep.values()].sort(byGames(combined))
 }
 
 async function callerKey(ctx: QueryCtx, deckKey: string) {
@@ -209,15 +272,7 @@ export const summary = query({
           .unique(),
       ),
     )
-    const matchups = [...matchupMap.values()]
-      .sort((left, right) => {
-        const rightGames = right.duel.games + right.multiplayer.games
-        const leftGames = left.duel.games + left.multiplayer.games
-        if (rightGames !== leftGames) return rightGames - leftGames
-        if (right.lastAt !== left.lastAt) return right.lastAt - left.lastAt
-        return left.key.localeCompare(right.key)
-      })
-      .slice(0, MAX_MATCHUPS)
+    const matchups = selectBoundedMatchups([...matchupMap.values()])
     return {
       all: totals[0],
       lists: totals.slice(1).filter((row) => row !== null),
@@ -319,16 +374,19 @@ export const games = query({
           return false
         return resultMatchups(result, blocked).some((entry) => entry.key === args.matchupKey)
       })
-      const offset = parseOffsetCursor(opts.cursor)
-      const slice = matched.slice(offset, offset + opts.numItems)
-      const nextOffset = offset + slice.length
-      const isDone = nextOffset >= matched.length
+      const cursor = parseMatchupCursor(opts.cursor)
+      const remaining = cursor
+        ? matched.filter((result) => isAfterMatchupCursor(result, cursor))
+        : matched
+      const slice = remaining.slice(0, opts.numItems)
+      const isDone = remaining.length <= opts.numItems
       return {
         page: await Promise.all(
           slice.map((result) => hydrateGameRow(ctx, key.userId, blocked, result)),
         ),
         isDone,
-        continueCursor: isDone ? "" : String(nextOffset),
+        continueCursor:
+          isDone || slice.length === 0 ? "" : encodeMatchupCursor(slice[slice.length - 1]),
       }
     }
     const page = await resultsFor(ctx, key)
