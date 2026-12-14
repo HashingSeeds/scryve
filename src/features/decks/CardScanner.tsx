@@ -41,8 +41,13 @@ import {
   useCatalogSync,
 } from "@/features/collection/catalogSync"
 import { PrintingPickerSheet } from "@/features/collection/PrintingPickerSheet"
-import { systemCommerceCapabilities } from "@/features/collection/systemCapabilities"
+import {
+  supportsCardScanning,
+  systemCommerceCapabilities,
+} from "@/features/collection/systemCapabilities"
 import { LOCAL_KEYS, syncStatsEnabled } from "@/features/game/localPersistence"
+import { playSystemShortLabel, type PlaySystemId } from "@/features/game/playSystems"
+import { VISIBLE_SYSTEM_IDS } from "@/features/game/systemVisibility"
 import { prereleaseBuild } from "@/features/updates/appUpdate"
 import { formatCurrency, joinParts, separator } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
@@ -355,6 +360,7 @@ function cardLabel(card: CardNameMatch) {
 
 export function CardScanner({
   game,
+  onGameChange,
   nameIndex,
   singleton,
   copiesInDeck,
@@ -372,6 +378,7 @@ export function CardScanner({
   onClose,
 }: {
   game: string
+  onGameChange?: (game: PlaySystemId) => void
   nameIndex: CardNameIndex | undefined
   singleton: boolean
   copiesInDeck: (name: string) => number
@@ -423,6 +430,13 @@ export function CardScanner({
   const [settingsSheet, setSettingsSheet] = useState<"defaults" | "setLock">()
   const [pickingLanguage, setPickingLanguage] = useState<ScannedCard>()
   const [choosingInto, setChoosingInto] = useState(false)
+  const [choosingGame, setChoosingGame] = useState(false)
+  const pendingGame = useRef<PlaySystemId>(undefined)
+  const systemLabel = playSystemShortLabel(game)
+  const scannableSystems = useMemo(
+    () => VISIBLE_SYSTEM_IDS.filter((id) => supportsCardScanning(id)),
+    [],
+  )
   const [setLockDraft, setSetLockDraft] = useState(initialSetLock?.toUpperCase() ?? "")
   const candidateName = useRef<string>(undefined)
   const candidateBottomLines = useRef<string[]>([])
@@ -1376,6 +1390,7 @@ export function CardScanner({
     !pickingLanguage &&
     !settingsSheet &&
     !choosingInto &&
+    !choosingGame &&
     !closing &&
     !reviewing
 
@@ -1565,6 +1580,27 @@ export function CardScanner({
                   importantForAccessibility={reviewing ? "no-hide-descendants" : "auto"}
                 >
                   <View style={$spacer} />
+                  <View style={$systemBadgeSlot} onStartShouldSetResponder={() => true}>
+                    {onGameChange && scannableSystems.length > 1 ? (
+                      <TouchableOpacity
+                        testID="card-scan-system"
+                        accessibilityRole="button"
+                        accessibilityLabel={joinParts([
+                          translate("decks:shelf.system"),
+                          systemLabel,
+                        ])}
+                        style={$systemPill}
+                        onPress={() => setChoosingGame(true)}
+                      >
+                        <Text size="xs" weight="medium" style={$onCamera} text={systemLabel} />
+                        <Icon icon="chevronDown" size={14} color={theme.colors.tint} />
+                      </TouchableOpacity>
+                    ) : (
+                      <View testID="card-scan-system" style={$systemPill}>
+                        <Text size="xs" weight="medium" style={$onCamera} text={systemLabel} />
+                      </View>
+                    )}
+                  </View>
                   {/* why: a tap on a disabled bar segment must not fall through and add another copy. */}
                   <View
                     style={$readout}
@@ -1805,6 +1841,27 @@ export function CardScanner({
           onClose={() => setPickingPrinting(undefined)}
         />
       ) : null}
+      {onGameChange && scannableSystems.length > 1 ? (
+        <DeckActionsSheet
+          testID="card-scan-system-sheet"
+          visible={choosingGame}
+          actions={scannableSystems.map((id) => ({
+            id: `scan-system-${id}`,
+            label: playSystemShortLabel(id),
+            selected: id === game,
+            onPress: () => {
+              if (id !== game) pendingGame.current = id
+              setChoosingGame(false)
+            },
+          }))}
+          onClose={() => setChoosingGame(false)}
+          onDismissed={() => {
+            const next = pendingGame.current
+            pendingGame.current = undefined
+            if (next) onGameChange(next)
+          }}
+        />
+      ) : null}
       {into ? (
         <DeckActionsSheet
           testID="card-scan-into-sheet"
@@ -1890,6 +1947,16 @@ const $onCameraDim: TextStyle = { color: "rgba(255,255,255,0.72)" }
 const $onCameraWarn: TextStyle = { color: CAMERA_WARN }
 const $overlay: ViewStyle = { ...StyleSheet.absoluteFill, gap: 8 }
 const $spacer: ViewStyle = { flex: 1 }
+const $systemBadgeSlot: ViewStyle = { alignItems: "center" }
+const $systemPill: ViewStyle = {
+  flexDirection: "row",
+  alignItems: "center",
+  gap: 4,
+  paddingHorizontal: 12,
+  paddingVertical: 5,
+  borderRadius: radius.full,
+  backgroundColor: CAMERA_BACKING,
+}
 const $readout: ViewStyle = {
   marginHorizontal: 12,
   borderRadius: radius.lg,

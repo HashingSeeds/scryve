@@ -50,12 +50,15 @@ export function LibraryTabs({
   const [cardsSystem, setCardsSystem] = useState(() =>
     playSystemId(cardsGame ?? localGameRepository.loadActiveGame()?.system),
   )
-  // why: the scanner opens with the first collection only; switching games remounts it, which must not scan again.
-  const [scanFirst, setScanFirst] = useState(scan)
-  const chooseCardsSystem = useCallback((system: PlaySystemId) => {
-    setScanFirst(false)
-    setCardsSystem(system)
-  }, [])
+  // why: the scanner opens with the first collection only unless the user switched games from inside the scanner.
+  const [scanFirst, setScanFirst] = useState<boolean | "switch" | undefined>(scan)
+  const chooseCardsSystem = useCallback(
+    (system: PlaySystemId, options?: { keepScanning?: boolean }) => {
+      setScanFirst(options?.keepScanning ? "switch" : false)
+      setCardsSystem(system)
+    },
+    [],
+  )
   const shelfSystem = useRef<string>(undefined)
   const rememberShelfSystem = useCallback((system: string) => {
     shelfSystem.current = system
@@ -169,8 +172,8 @@ const CardsTab = memo(function CardsTab({
   active: boolean
   back: BackAction
   system: PlaySystemId
-  scan?: boolean
-  onSystemChange: (system: PlaySystemId) => void
+  scan?: boolean | "switch"
+  onSystemChange: (system: PlaySystemId, options?: { keepScanning?: boolean }) => void
 }) {
   const shared = {
     game: system,
@@ -181,7 +184,13 @@ const CardsTab = memo(function CardsTab({
   return prereleaseBuild() ? (
     <CardsCollection key={system} {...shared} scan={scan} active={active} />
   ) : (
-    <CardSearch key={system} {...shared} presentation="screen" onClose={back.onPress} />
+    <CardSearch
+      key={system}
+      {...shared}
+      onGameChange={(next) => onSystemChange(next)}
+      presentation="screen"
+      onClose={back.onPress}
+    />
   )
 })
 
