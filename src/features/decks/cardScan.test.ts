@@ -206,10 +206,17 @@ describe("collectorHintFromCardBottom", () => {
       collectorNumber: "198",
       language: "en",
     })
-    expect(collectorHintFromCardBottom(["F O60/189"], "pokemon_tcg")).toMatchObject({
+    expect(collectorHintFromCardBottom(["svp", "198 •4"], "pokemon_tcg")).toEqual({
+      setCode: "svp",
+      collectorNumber: "198",
+    })
+    expect(collectorHintFromCardBottom(["RULES", "F O60/189"], "pokemon_tcg")).toMatchObject({
       collectorNumber: "60",
       collectorDenominator: "189",
     })
+    expect(
+      collectorHintFromCardBottom(["RULES", "F O60/189"], "pokemon_tcg").language,
+    ).toBeUndefined()
     expect(cardTitleVariants("STAGE 2 Charizard ex HP 330", "pokemon_tcg")).toContain(
       "Charizard ex",
     )

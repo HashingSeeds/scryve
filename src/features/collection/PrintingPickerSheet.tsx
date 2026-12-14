@@ -61,7 +61,8 @@ export function PrintingPickerSheet({
 }) {
   const { themed, theme } = useAppTheme()
   const { version } = useCatalogSync(game, visible)
-  const finishes = systemCommerceCapabilities(game).finishes
+  const systemCaps = systemCommerceCapabilities(game)
+  const finishes = systemCaps.finishes
   const [finish, setFinish] = useState<CardFinish>(initialFinish)
   const [condition, setCondition] = useState<CardCondition>(initialCondition)
   const [filter, setFilter] = useState("")
@@ -74,8 +75,13 @@ export function PrintingPickerSheet({
   const printings = useMemo(() => {
     if (!visible) return []
     void version
-    return listCardPrintings(game, { name: cardName, cardId }, { cardIdMayBePrinting: true })
-  }, [visible, game, cardId, cardName, version])
+    // why: on printing-level games (Pokémon) cardId identifies a single printing, so listing by name lets the user switch across every set printing of that Pokémon.
+    return listCardPrintings(
+      game,
+      systemCaps.printingLevelIdentity ? { name: cardName } : { name: cardName, cardId },
+      { cardIdMayBePrinting: true },
+    )
+  }, [visible, game, cardId, cardName, systemCaps.printingLevelIdentity, version])
 
   const shownPrintings = useMemo(() => {
     const raw = filter.trim().toLowerCase()
@@ -84,10 +90,10 @@ export function PrintingPickerSheet({
     const rows = query
       ? printings.filter((item) =>
           numberOnly
-            ? item.collectorNumber.toLowerCase() === query
+            ? item.collectorNumber.toLowerCase().includes(query)
             : (item.setName ?? item.setCode).toLowerCase().includes(query) ||
               item.setCode.toLowerCase().includes(query) ||
-              item.collectorNumber.toLowerCase() === query,
+              item.collectorNumber.toLowerCase().includes(query),
         )
       : printings
     const current = rows.find((item) => item.printingId === selectedPrintingId)

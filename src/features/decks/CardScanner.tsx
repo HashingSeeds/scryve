@@ -281,12 +281,19 @@ export function reconcileReadWithHint(
       if (!topHasMatch) {
         const matches = candidatePrintings()
         const topKey = matchKey(topRead.name)
+        const topFirstWord = topKey.split(" ")[0]
+        const exactSetMatch = Boolean(hint.setCode && hint.collectorNumber)
         const nameRelated = [
           ...new Map(
             matches
               .filter((printing) => {
                 const key = matchKey(printing.name)
-                return Boolean(topKey) && (key.includes(topKey) || topKey.includes(key))
+                if (!topKey) return false
+                if (key.includes(topKey) || topKey.includes(key)) return true
+                // why: glare can misread "Zacian ex" as "Zacian V"; when set+number is exact (e.g. "svp 198"), sharing the leading Pokémon name confirms the right variant.
+                return Boolean(
+                  exactSetMatch && topFirstWord.length >= 4 && key.split(" ")[0] === topFirstWord,
+                )
               })
               .map((printing) => [printing.name, printing]),
           ).values(),
@@ -415,6 +422,7 @@ export function CardScanner({
   const addedRef = useRef(added)
   const [status, setStatus] = useState<ScanStatus>("looking")
   const [fixing, setFixing] = useState<ScannedCard>()
+  const [previewing, setPreviewing] = useState<ScannedCard>()
   const [pickingPrinting, setPickingPrinting] = useState<ScannedCard>()
   const [reviewing, setReviewing] = useState(false)
   const [torchLevel, setTorchLevel] = useState(0)
@@ -432,6 +440,7 @@ export function CardScanner({
   const [choosingInto, setChoosingInto] = useState(false)
   const [choosingGame, setChoosingGame] = useState(false)
   const pendingGame = useRef<PlaySystemId>(undefined)
+  const afterSheet = useRef<() => void>(undefined)
   const systemLabel = playSystemShortLabel(game)
   const scannableSystems = useMemo(
     () => VISIBLE_SYSTEM_IDS.filter((id) => supportsCardScanning(id)),
@@ -1386,6 +1395,7 @@ export function CardScanner({
   const scanning =
     Boolean(permission?.granted) &&
     !fixing &&
+    !previewing &&
     !pickingPrinting &&
     !pickingLanguage &&
     !settingsSheet &&
@@ -1537,8 +1547,6 @@ export function CardScanner({
               into ? <Icon icon="chevronDown" size={16} color={theme.colors.textDim} /> : undefined
             }
             onTitlePress={into ? () => setChoosingInto(true) : undefined}
-            leftTx="common:back"
-            onLeftPress={() => void close()}
             rightTx="common:done"
             onRightPress={() => void close()}
             backgroundColor={theme.colors.background}
@@ -1608,42 +1616,53 @@ export function CardScanner({
                     onLayout={(event) => setReadoutRect(event.nativeEvent.layout)}
                   >
                     {last ? (
-                      <TouchableOpacity
-                        testID="card-scan-review"
-                        accessibilityRole="button"
-                        accessibilityLabel={translate("decks:cardScan.review")}
+                      <View
                         style={$readoutRow}
                         onLayout={(event) => setReadoutRowHeight(event.nativeEvent.layout.height)}
-                        onPress={() => setReviewing(true)}
                       >
-                        <CardImage
-                          game={game}
-                          source={last.imageUrl}
-                          compact
-                          style={$readoutImage}
-                          accessibilityLabel={last.name}
-                        />
-                        <View style={$readoutText}>
-                          <View style={$readoutLine}>
+                        <TouchableOpacity
+                          testID="card-scan-preview"
+                          accessibilityRole="button"
+                          accessibilityLabel={cardLabel(last)}
+                          style={$readoutCardButton}
+                          onPress={() => setPreviewing(last)}
+                        >
+                          <CardImage
+                            game={game}
+                            source={last.imageUrl}
+                            compact
+                            style={$readoutImage}
+                            accessibilityLabel={last.name}
+                          />
+                          <View style={$readoutText}>
                             <Text
                               weight="medium"
                               numberOfLines={1}
-                              style={[$onCamera, $readoutText]}
+                              style={$onCamera}
                               text={cardLabel(last)}
                             />
-                            <Text size="xs" style={$onCameraDim} text={addedSummary} />
+                            <Text size="xs" numberOfLines={1} style={{ color: theme.colors.tint }}>
+                              {joinParts([lastDetails, slotStatus])}
+                              {lastSlot?.kind === "extra" ? (
+                                <>
+                                  {lastDetails ? separator("common:separator") : null}
+                                  <Text size="xs" style={$onCameraWarn} tx="decks:cardScan.extra" />
+                                </>
+                              ) : null}
+                            </Text>
                           </View>
-                          <Text size="xs" numberOfLines={1} style={{ color: theme.colors.tint }}>
-                            {joinParts([lastDetails, slotStatus])}
-                            {lastSlot?.kind === "extra" ? (
-                              <>
-                                {lastDetails ? separator("common:separator") : null}
-                                <Text size="xs" style={$onCameraWarn} tx="decks:cardScan.extra" />
-                              </>
-                            ) : null}
-                          </Text>
-                        </View>
-                      </TouchableOpacity>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          testID="card-scan-review"
+                          accessibilityRole="button"
+                          accessibilityLabel={translate("decks:cardScan.review")}
+                          style={$logPill}
+                          onPress={() => setReviewing(true)}
+                        >
+                          <Icon icon="list" size={14} color={theme.colors.tint} />
+                          <Text size="xs" weight="medium" style={$onCamera} text={addedSummary} />
+                        </TouchableOpacity>
+                      </View>
                     ) : (
                       <View
                         style={$readoutRow}
@@ -1755,38 +1774,6 @@ export function CardScanner({
                 />
               ) : null}
               {showStats && lastPhoto ? <CardScanStats photo={lastPhoto} /> : null}
-              {reviewing ? (
-                <View style={[StyleSheet.absoluteFill, themed($review)]}>
-                  <FlatList
-                    testID="card-scan-review-list"
-                    data={added}
-                    keyExtractor={(card) => `${card.id}`}
-                    renderItem={({ item }) => (
-                      <View style={themed($reviewRow)}>
-                        <View style={$addedName}>
-                          <Text numberOfLines={1} text={cardLabel(item)} />
-                          {item.state !== "added" ? (
-                            <Text
-                              size="xs"
-                              style={{ color: theme.colors.textDim }}
-                              tx={`decks:cardScan.state.${item.state}`}
-                            />
-                          ) : null}
-                        </View>
-                        {removeCard ? (
-                          <Button tx="decks:cardScan.wrongCard" onPress={() => setFixing(item)} />
-                        ) : null}
-                      </View>
-                    )}
-                  />
-                  <Button
-                    testID="card-scan-keep-scanning"
-                    preset="primary"
-                    tx="decks:cardScan.keepScanning"
-                    onPress={() => setReviewing(false)}
-                  />
-                </View>
-              ) : null}
             </View>
           ) : (
             <View style={themed($permission)}>
@@ -1808,6 +1795,146 @@ export function CardScanner({
           ) : null}
         </Screen>
       </GestureHandlerRootView>
+      {previewing ? (
+        <Sheet
+          visible
+          testID="card-scan-preview-sheet"
+          onClose={() => setPreviewing(undefined)}
+          onDismissed={() => {
+            const then = afterSheet.current
+            afterSheet.current = undefined
+            then?.()
+          }}
+        >
+          <View style={themed($previewSheet)}>
+            <CardImage
+              game={game}
+              source={
+                (previewing.printingId
+                  ? catalogDb.getPrinting(game, previewing.printingId)?.imageUrl
+                  : undefined) ?? previewing.imageUrl
+              }
+              style={$previewImage}
+              accessibilityLabel={previewing.name}
+            />
+            <View style={$previewMeta}>
+              <Text preset="subheading" text={cardLabel(previewing)} />
+              <Text
+                size="sm"
+                tone="dim"
+                text={joinParts([
+                  previewing.setCode ? previewing.setCode.toUpperCase() : "",
+                  previewing.collectorNumber ? `#${previewing.collectorNumber}` : "",
+                  translate(`decks:cardScan.finish.${previewing.finish}`),
+                  previewing.condition,
+                  previewing.language.toUpperCase(),
+                  previewing.retailCents !== undefined
+                    ? formatCurrency(previewing.retailCents, "USD")
+                    : "",
+                ])}
+              />
+            </View>
+            <View style={$previewActions}>
+              {showPrereleaseHud && (onUpdatePrinting || previewing.state !== "added") ? (
+                <Button
+                  testID="card-scan-preview-change-printing"
+                  tx="decks:cardScan.changePrinting"
+                  onPress={() => {
+                    const target = previewing
+                    afterSheet.current = () => setPickingPrinting(target)
+                    setPreviewing(undefined)
+                  }}
+                />
+              ) : null}
+              <Button
+                preset="primary"
+                tx="decks:cardScan.keepScanning"
+                onPress={() => setPreviewing(undefined)}
+              />
+            </View>
+          </View>
+        </Sheet>
+      ) : null}
+      {reviewing ? (
+        <Sheet
+          visible
+          size="full"
+          testID="card-scan-review-sheet"
+          onClose={() => setReviewing(false)}
+          onDismissed={() => {
+            const then = afterSheet.current
+            afterSheet.current = undefined
+            then?.()
+          }}
+        >
+          <View style={themed($reviewSheet)}>
+            <View style={$reviewHeader}>
+              <Text preset="subheading" tx="decks:cardScan.review" />
+              <Text size="sm" tone="dim" text={addedSummary} />
+            </View>
+            <FlatList
+              testID="card-scan-review-list"
+              style={$screen}
+              data={added}
+              keyExtractor={(card) => `${card.id}`}
+              renderItem={({ item }) => (
+                <View style={themed($reviewRow)}>
+                  <TouchableOpacity
+                    style={$reviewCardTap}
+                    accessibilityRole="button"
+                    accessibilityLabel={cardLabel(item)}
+                    onPress={() => {
+                      afterSheet.current = () => setPreviewing(item)
+                      setReviewing(false)
+                    }}
+                  >
+                    <CardImage
+                      game={game}
+                      source={item.imageUrl}
+                      compact
+                      style={$readoutImage}
+                      accessibilityLabel={item.name}
+                    />
+                    <View style={$addedName}>
+                      <Text weight="medium" numberOfLines={1} text={cardLabel(item)} />
+                      <Text
+                        size="xs"
+                        tone="dim"
+                        numberOfLines={1}
+                        text={joinParts([
+                          item.setCode ? item.setCode.toUpperCase() : "",
+                          item.collectorNumber ? `#${item.collectorNumber}` : "",
+                          translate(`decks:cardScan.finish.${item.finish}`),
+                          editsLanguage ? item.language.toUpperCase() : "",
+                        ])}
+                      />
+                      {item.state !== "added" ? (
+                        <Text size="xs" tone="dim" tx={`decks:cardScan.state.${item.state}`} />
+                      ) : null}
+                    </View>
+                    {item.retailCents !== undefined ? (
+                      <Text
+                        size="sm"
+                        weight="medium"
+                        text={formatCurrency(item.retailCents, "USD")}
+                      />
+                    ) : null}
+                  </TouchableOpacity>
+                  {removeCard ? (
+                    <Button tx="decks:cardScan.wrongCard" onPress={() => setFixing(item)} />
+                  ) : null}
+                </View>
+              )}
+            />
+            <Button
+              testID="card-scan-keep-scanning"
+              preset="primary"
+              tx="decks:cardScan.keepScanning"
+              onPress={() => setReviewing(false)}
+            />
+          </View>
+        </Sheet>
+      ) : null}
       {fixing ? (
         <DialogCard
           visible
@@ -1971,9 +2098,25 @@ const $readoutRow: ViewStyle = {
   paddingVertical: 6,
   paddingHorizontal: READOUT_PADDING,
 }
-const $readoutLine: ViewStyle = { flexDirection: "row", alignItems: "baseline", gap: 8 }
+const $readoutCardButton: ViewStyle = {
+  flex: 1,
+  flexDirection: "row",
+  alignItems: "center",
+  gap: 8,
+  minWidth: 0,
+}
+const $logPill: ViewStyle = {
+  flexDirection: "row",
+  alignItems: "center",
+  gap: 4,
+  paddingHorizontal: 10,
+  paddingVertical: 6,
+  borderRadius: radius.full,
+  backgroundColor: "rgba(255,255,255,0.14)",
+  flexShrink: 0,
+}
 const $readoutImage: ImageStyle = READOUT_IMAGE
-const $readoutText: ViewStyle = { flex: 1 }
+const $readoutText: ViewStyle = { flex: 1, minWidth: 0 }
 const $hintSlot: ViewStyle = {
   alignItems: "center",
   justifyContent: "center",
@@ -1998,16 +2141,45 @@ const $permission: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   paddingVertical: spacing.lg,
   paddingHorizontal: spacing.md,
 })
-const $review: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
-  backgroundColor: colors.background,
-  padding: spacing.md,
+const $reviewSheet: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  flex: 1,
   gap: spacing.sm,
 })
+const $reviewHeader: ViewStyle = {
+  flexDirection: "row",
+  alignItems: "baseline",
+  justifyContent: "space-between",
+  gap: 8,
+}
 const $reviewRow: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   flexDirection: "row",
   alignItems: "center",
   gap: spacing.sm,
   paddingVertical: spacing.xs,
 })
-const $addedName: ViewStyle = { flex: 1 }
+const $reviewCardTap: ViewStyle = {
+  flex: 1,
+  flexDirection: "row",
+  alignItems: "center",
+  gap: 10,
+  minWidth: 0,
+}
+const $previewSheet: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  alignItems: "center",
+  gap: spacing.md,
+})
+const $previewImage: ImageStyle = {
+  width: 220,
+  aspectRatio: 63 / 88,
+  borderRadius: radius.lg,
+}
+const $previewMeta: ViewStyle = {
+  alignItems: "center",
+  gap: 4,
+}
+const $previewActions: ViewStyle = {
+  width: "100%",
+  gap: 8,
+}
+const $addedName: ViewStyle = { flex: 1, minWidth: 0 }
 const $alternates: ViewStyle = { gap: 8 }

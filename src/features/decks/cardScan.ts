@@ -51,10 +51,17 @@ export const COLLECTOR_LANGUAGES = [
 const LANG_PATTERN = [...COLLECTOR_LANGUAGES]
   .sort((a, b) => b.length - a.length || a.localeCompare(b))
   .join("|")
-const SET_AND_LANG = new RegExp(`\\b([A-Z0-9]{3,5})\\s*[•·★*.-]?\\s*(${LANG_PATTERN})\\b`)
+const SET_AND_LANG = new RegExp(
+  `\\b([A-Z0-9]{3,5})(?:\\s+[•·★*.-]?\\s*|\\s*[•·★*.-]\\s*)(${LANG_PATTERN})\\b`,
+)
 const SET_AND_GLUED_LANG = new RegExp(`\\b([A-Z0-9]{3,5})\\s+[•·★*.-]?(${LANG_PATTERN})(?=[A-Z])`)
-// why: Pokémon SV set boxes ("SVP EN", "PAF EN") can glue into "SVPEN" or "PAFEN" when OCR misses the 1px divider.
-const POKEMON_GLUED_SET_LANG = new RegExp(`\\b([A-Z][A-Z0-9]{1,3})(${LANG_PATTERN})\\b`)
+// why: Pokémon SV set boxes ("SVP EN", "PAF EN") can glue into "SVPEN 198" or "PAFEN 025/091" when OCR misses the 1px divider; requiring a 3-char set prefix and a following number (or standalone EN) prevents matching uppercase words like "RULES" as "RUL"+"ES".
+const POKEMON_GLUED_SET_LANG = new RegExp(
+  `\\b([A-Z][A-Z0-9]{2})(?:(EN)(?=\\s+\\d|$)|(${LANG_PATTERN})(?=\\s+\\d))`,
+)
+// why: white-on-black promo pills like "SVP" often OCR in lowercase on their own line ("svp" followed by "198 •4").
+const POKEMON_PROMO_SET_LINE = /^(?:svp|mep|swsh|sm|xy|bw|dp|hgss)$/i
+const POKEMON_BARE_PROMO_NUMBER = /^0*([1-9]\d{0,3})(?:\s*[★☆*•·+.,-].*|\s+[CURMSLTBP])?$/i
 const STANDALONE_SET_TOKEN = /\b([A-Z][A-Z0-9]{2,4})\b/g
 const SET_AND_NUMBER = new RegExp(
   `\\b([A-Z][A-Z0-9]{2,4})\\b(?:\\s*[•·★*.-]?\\s*(?:${LANG_PATTERN}|[CURMSLTBP]))?\\s*[•·★*.#/-]?\\s*0*([1-9]\\d{0,3}[a-zA-Z]?)\\b`,
@@ -273,13 +280,21 @@ function extractPokemonHint(raw: readonly string[]): CollectorHint {
       collectorDenominator = ratio[2].replace(/^[0oO]+/, "").toLowerCase()
     }
     const setLang = SET_AND_LANG.exec(cleaned) ?? POKEMON_GLUED_SET_LANG.exec(cleaned)
-    if (setLang && !IGNORED_SET_TOKENS.has(setLang[1])) {
+    const setLangCode = setLang?.[2] ?? setLang?.[3]
+    if (setLang && setLangCode && !IGNORED_SET_TOKENS.has(setLang[1])) {
       setCode ??= setLang[1].toLowerCase()
-      language ??= setLang[2].toLowerCase()
+      language ??= setLangCode.toLowerCase()
+    }
+    if (!setCode) {
+      const promoSet = POKEMON_PROMO_SET_LINE.exec(cleaned)
+      if (promoSet) setCode = promoSet[0].toLowerCase()
     }
     if (!collectorNumber) {
       // why: Scarlet & Violet Black Star Promos print "SVP EN 198" (or glued "SVPEN 198") without a denominator.
-      const normalized = cleaned.replace(POKEMON_GLUED_SET_LANG, "$1 $2")
+      const normalized = cleaned.replace(
+        POKEMON_GLUED_SET_LANG,
+        (_, set, en, other) => `${set} ${en ?? other}`,
+      )
       const pair = SET_AND_NUMBER.exec(normalized)
       if (pair && !IGNORED_SET_TOKENS.has(pair[1])) {
         setCode ??= pair[1].toLowerCase()
@@ -297,7 +312,7 @@ function extractPokemonHint(raw: readonly string[]): CollectorHint {
   if (!collectorNumber && setCode) {
     for (const line of raw) {
       const cleaned = line.replace(COPYRIGHT_TAIL, "").replace(POKEMON_COPYRIGHT_NOISE, "").trim()
-      const bare = BARE_COLLECTOR_LINE.exec(cleaned)
+      const bare = BARE_COLLECTOR_LINE.exec(cleaned) ?? POKEMON_BARE_PROMO_NUMBER.exec(cleaned)
       if (bare) {
         collectorNumber = bare[1].replace(/^0+/, "").toLowerCase()
         break
