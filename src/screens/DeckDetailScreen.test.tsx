@@ -2004,7 +2004,7 @@ describe("DeckDetailScreen", () => {
       cardId: "14558127",
       deviceId: expect.any(String),
     })
-    expect(view.getByText("Effect Monster")).toBeTruthy()
+    expect(within(view.getByTestId("card-focus-dialog")).getByText("Effect Monster")).toBeTruthy()
   })
 
   it("resolves a saved Pokemon card from its original set reference", async () => {
@@ -2029,7 +2029,11 @@ describe("DeckDetailScreen", () => {
 
     fireEvent.press(view.getByLabelText("3× Riolu"))
 
-    await waitFor(() => expect(view.getByText("Pokemon · Basic · Fighting")).toBeTruthy())
+    await waitFor(() =>
+      expect(
+        within(view.getByTestId("card-focus-dialog")).getByText("Pokemon · Basic · Fighting"),
+      ).toBeTruthy(),
+    )
     expect(mockPokemonCardByReference).toHaveBeenCalledWith({
       name: "Riolu",
       originalReference: "MEG 76",

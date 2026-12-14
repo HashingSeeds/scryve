@@ -36,6 +36,15 @@ describe("TCGdex Pokemon cards", () => {
     })
   })
 
+  it("stores trainerType and energyType as facets for deck analysis", () => {
+    const [trainer, energy] = normalizePokemonCards([
+      { id: "sv1-1", name: "Iono", category: "Trainer", trainerType: "Supporter" },
+      { id: "sv1-2", name: "Luminous Energy", category: "Energy", energyType: "Special" },
+    ])
+    expect(trainer?.facets).toContainEqual({ key: "trainerType", value: "Supporter" })
+    expect(energy?.facets).toContainEqual({ key: "energyType", value: "Special" })
+  })
+
   it("resolves a Limitless set and number reference before loading full details", async () => {
     const fetchMock = jest
       .spyOn(globalThis, "fetch")

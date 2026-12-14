@@ -173,7 +173,8 @@ export function DeckVersionCompareSheet<Id extends string>({
       (resolvedToId !== undefined && toCards === undefined))
   const unavailable = !sameVersion && (fromCards === null || toCards === null)
 
-  const analysisEnabled = systemDefinition(game)?.deckAnalysis === true
+  const analysisConfig = systemDefinition(game)?.deckAnalysis
+  const analysisEnabled = Boolean(analysisConfig && analysisConfig.versionDiff)
   const combinedCards = useMemo(
     () => (bothLoaded ? [...fromCards, ...toCards] : []),
     [bothLoaded, fromCards, toCards],

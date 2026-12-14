@@ -4,16 +4,18 @@ import Svg, { Circle, Path } from "react-native-svg"
 
 import { Text } from "@/components/Text"
 import { TextAction } from "@/components/TextAction"
-import { formatList, formatNumber } from "@/i18n/format"
+import { formatList } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
+import { radius } from "@/theme/radius"
 import type { ThemedStyle } from "@/theme/types"
 import { decorativeSvgProps } from "@/utils/decorativeSvgProps"
 
-import { CURVE_BUCKETS, type DeckAnalysis } from "./deckAnalysis"
+import { analysisToneColor, type DeckAnalysisReport, type StripVisual } from "./analysis"
+import { CURVE_BUCKETS } from "./deckAnalysis"
 
 const CURVE_HEIGHT = 30
-const PENDING_CURVE = Array.from({ length: CURVE_BUCKETS }, () => 0)
+const PENDING_BARS = Array.from({ length: CURVE_BUCKETS }, () => ({ segments: [] }))
 
 export function DeckBuildTools({
   analysis,
@@ -22,40 +24,32 @@ export function DeckBuildTools({
   onFind,
   onAnalysis,
 }: {
-  analysis?: DeckAnalysis
+  analysis?: DeckAnalysisReport
   analysisPending?: boolean
   findDisabled?: boolean
   onFind: () => void
   onAnalysis: () => void
 }) {
   const { themed, theme } = useAppTheme()
-  const stats = analysis && analysis.detailed >= analysis.missing ? analysis : undefined
-  const tallest = Math.max(1, ...(stats?.curve ?? []))
+  const ready = analysis && analysis.detailed >= analysis.missing ? analysis : undefined
+  const stats = ready
+    ? ready.strip.stats
+    : (analysis?.strip.stats.map(({ label }) => ({ label, value: undefined })) ?? [
+        { label: translate("decks:build.average"), value: undefined },
+        { label: translate("decks:analysis.lands"), value: undefined },
+        { label: translate("decks:analysis.ramp"), value: undefined },
+      ])
+  const visual: StripVisual = ready ? ready.strip.visual : { kind: "bars", bars: PENDING_BARS }
+
   return (
     <View style={themed($tools)}>
       {analysis || analysisPending ? (
         <View style={themed($summary)} testID="deck-curve-strip">
-          <View style={themed($curve)}>
-            {(stats?.curve ?? PENDING_CURVE).map((count, value) => (
-              <View
-                key={value}
-                style={[themed($bar), { height: Math.max(2, (count / tallest) * CURVE_HEIGHT) }]}
-              />
-            ))}
-          </View>
+          {visual.kind === "bars" ? <MiniBars visual={visual} /> : <MiniRatio visual={visual} />}
           <View style={themed($stats)}>
-            <Stat
-              label={translate("decks:build.average")}
-              value={
-                stats &&
-                formatNumber(stats.averageManaValue, {
-                  minimumFractionDigits: 1,
-                  maximumFractionDigits: 1,
-                })
-              }
-            />
-            <Stat label={translate("decks:analysis.lands")} value={stats?.lands} />
-            <Stat label={translate("decks:analysis.ramp")} value={stats?.ramp} />
+            {stats.map(({ label, value }) => (
+              <Stat key={label} label={label} value={value} />
+            ))}
           </View>
           <TextAction
             testID="open-deck-analysis"
@@ -94,6 +88,57 @@ export function DeckBuildTools({
   )
 }
 
+function MiniBars({ visual }: { visual: Extract<StripVisual, { kind: "bars" }> }) {
+  const { themed, theme } = useAppTheme()
+  const totals = visual.bars.map((bar) =>
+    bar.segments.reduce((sum, segment) => sum + segment.count, 0),
+  )
+  const tallest = Math.max(1, ...totals)
+  return (
+    <View style={themed($curve)}>
+      {visual.bars.map((bar, index) => {
+        const total = totals[index] ?? 0
+        if (total <= 0) {
+          return <View key={index} style={themed($barEmpty)} />
+        }
+        const barHeight = Math.max(3, Math.round((total / tallest) * CURVE_HEIGHT))
+        const nonZero = bar.segments.filter((segment) => segment.count > 0)
+        return (
+          <View key={index} style={[$barStack, { height: barHeight }]}>
+            {[...nonZero].reverse().map((segment, segIndex) => (
+              <View
+                key={`${segment.tone}-${segIndex}`}
+                style={{
+                  flex: segment.count,
+                  backgroundColor: analysisToneColor(theme, segment.tone),
+                }}
+              />
+            ))}
+          </View>
+        )
+      })}
+    </View>
+  )
+}
+
+function MiniRatio({ visual }: { visual: Extract<StripVisual, { kind: "ratio" }> }) {
+  const { themed, theme } = useAppTheme()
+  const nonZero = visual.segments.filter((segment) => segment.count > 0)
+  return (
+    <View style={themed($ratioTrack)}>
+      {nonZero.map((segment, index) => (
+        <View
+          key={`${segment.tone}-${index}`}
+          style={{
+            flex: segment.count,
+            backgroundColor: analysisToneColor(theme, segment.tone),
+          }}
+        />
+      ))}
+    </View>
+  )
+}
+
 function Stat({ label, value = "–" }: { label: string; value?: string | number }) {
   return (
     <View style={$stat} accessible accessibilityLabel={formatList([label, value])}>
@@ -107,18 +152,24 @@ const $disabled: ViewStyle = { opacity: 0.4 }
 const $tabular: TextStyle = { fontVariant: ["tabular-nums"] }
 const $touch: ViewStyle = { minHeight: 44, justifyContent: "center" }
 const $stat: ViewStyle = { flexDirection: "row", alignItems: "baseline", gap: 4 }
+const $barStack: ViewStyle = {
+  width: 6,
+  borderTopStartRadius: radius.xxs,
+  borderTopEndRadius: radius.xxs,
+  overflow: "hidden",
+}
 const $tools: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   gap: spacing.xs,
   paddingTop: spacing.sm,
 })
-const $find: ThemedStyle<ViewStyle> = ({ colors, radius, spacing }) => ({
+const $find: ThemedStyle<ViewStyle> = ({ colors, radius: r, spacing }) => ({
   minHeight: 44,
   flexDirection: "row",
   alignItems: "center",
   gap: spacing.xs,
   paddingHorizontal: spacing.sm,
   borderWidth: 1,
-  borderRadius: radius.lg,
+  borderRadius: r.lg,
   borderColor: colors.border,
   backgroundColor: colors.field,
 })
@@ -139,9 +190,18 @@ const $curve: ThemedStyle<ViewStyle> = () => ({
   alignItems: "flex-end",
   gap: 2,
 })
-const $bar: ThemedStyle<ViewStyle> = ({ colors, radius }) => ({
+const $barEmpty: ThemedStyle<ViewStyle> = ({ colors, radius: r }) => ({
   width: 6,
+  height: 2,
   backgroundColor: colors.border,
-  borderTopStartRadius: radius.xxs,
-  borderTopEndRadius: radius.xxs,
+  borderTopStartRadius: r.xxs,
+  borderTopEndRadius: r.xxs,
+})
+const $ratioTrack: ThemedStyle<ViewStyle> = ({ colors, radius: r }) => ({
+  width: 48,
+  height: 8,
+  borderRadius: r.full,
+  backgroundColor: colors.separator,
+  flexDirection: "row",
+  overflow: "hidden",
 })

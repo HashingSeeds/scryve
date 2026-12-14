@@ -6,7 +6,6 @@ import { SectionHeader } from "@/components/NumberLane"
 import { Sheet } from "@/components/Sheet"
 import { Text } from "@/components/Text"
 import { TextAction } from "@/components/TextAction"
-import { formatNumber, formatOrMore, formatPercent } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
 import { textEnd } from "@/theme/direction"
@@ -14,41 +13,33 @@ import { radius } from "@/theme/radius"
 import type { ThemedStyle } from "@/theme/types"
 
 import {
-  analyzeDeck,
-  CURVE_BUCKETS,
-  KEEPABLE_LANDS,
-  OPENING_HAND,
-  type DeckAnalysis,
-  type ManaColor,
-} from "./deckAnalysis"
+  analysisToneColor,
+  analyzeSystemDeck,
+  type AnalysisCompositionBlock,
+  type AnalysisCurveBlock,
+  type AnalysisLine,
+  type AnalysisLinesBlock,
+  type AnalysisOddsBlock,
+  type AnalysisTableBlock,
+  type DeckAnalysisReport,
+} from "./analysis"
 import type { DeckCard } from "./deckCards"
 import { useDeckCardDetails } from "./useDeckCardDetails"
 import { systemDefinition } from "../../../convex/lib/systems"
 
-const MANA_DOT: Record<ManaColor, string> = {
-  W: "#D9C98C",
-  U: "#5AA7E0",
-  B: "#9C8C99",
-  R: "#E2624B",
-  G: "#4FB477",
-}
-
 const CURVE_HEIGHT = 72
 
 export function useDeckAnalysis(game: string, format: string, cards: DeckCard[]) {
-  const enabled = systemDefinition(game)?.deckAnalysis === true
-  const { detailsFor, detailsPending } = useDeckCardDetails(game, cards, enabled)
-  return useMemo(
-    () =>
-      enabled
-        ? {
-            detailsFor,
-            detailsPending,
-            analysis: analyzeDeck({ cards, format, details: detailsFor }),
-          }
-        : undefined,
-    [enabled, cards, format, detailsFor, detailsPending],
-  )
+  const config = systemDefinition(game)?.deckAnalysis
+  const enabled = Boolean(config)
+  const { detailsFor, detailsPending } = useDeckCardDetails(game, cards, enabled, format)
+  return useMemo(() => {
+    if (!config) return undefined
+    const analysis = analyzeSystemDeck({ game, format, cards, details: detailsFor })
+    return analysis
+      ? { detailsFor, detailsPending, groupByType: Boolean(config.groupByType), analysis }
+      : undefined
+  }, [config, game, cards, format, detailsFor, detailsPending])
 }
 
 export function DeckAnalysisSheet({
@@ -58,13 +49,14 @@ export function DeckAnalysisSheet({
   onChooseCommander,
 }: {
   visible: boolean
-  analysis: DeckAnalysis
+  analysis: DeckAnalysisReport
   onClose: () => void
   onChooseCommander?: () => void
 }) {
   const { themed } = useAppTheme()
   // why: card search is a Modal, which iOS refuses to present while this sheet is still leaving.
   const afterClose = useRef<(() => void) | undefined>(undefined)
+
   return (
     <Sheet
       visible={visible}
@@ -102,11 +94,10 @@ export function DeckAnalysisPanel({
   analysis,
   onChooseCommander,
 }: {
-  analysis: DeckAnalysis
+  analysis: DeckAnalysisReport
   onChooseCommander?: () => void
 }) {
   const { themed } = useAppTheme()
-  const tallest = Math.max(1, ...analysis.curve)
 
   return (
     <View testID="deck-analysis" style={themed($panel)}>
@@ -144,134 +135,20 @@ export function DeckAnalysisPanel({
         </View>
       ) : null}
 
-      <View style={themed($group)}>
-        <SectionHeader
-          label={translate("decks:analysis.curve")}
-          action={
-            <Text
-              size="meta"
-              tone="dim"
-              style={$tabular}
-              tx="decks:analysis.average"
-              txOptions={{
-                value: formatNumber(analysis.averageManaValue, {
-                  minimumFractionDigits: 2,
-                  maximumFractionDigits: 2,
-                }),
-              }}
-            />
-          }
-        />
-        <View style={themed($curve)} testID="deck-analysis-curve">
-          {analysis.curve.map((count, value) => (
-            <View key={value} style={themed($column)}>
-              <Text size="xxs" tone="dim" style={$tabular} text={count > 0 ? count : ""} />
-              <View
-                style={[
-                  themed($bar),
-                  { height: Math.max(count > 0 ? 2 : 0, (count / tallest) * CURVE_HEIGHT) },
-                ]}
-              />
-              <Text
-                size="xxs"
-                tone="dim"
-                style={$tabular}
-                text={value === CURVE_BUCKETS - 1 ? formatOrMore(value) : value}
-              />
-            </View>
-          ))}
-        </View>
-      </View>
-
-      <View style={themed($group)}>
-        <Line
-          label={translate("decks:analysis.lands")}
-          value={
-            analysis.modalLands > 0
-              ? translate("decks:analysis.landsWithModal", {
-                  lands: analysis.lands,
-                  modal: analysis.modalLands,
-                })
-              : formatNumber(analysis.lands)
-          }
-          testID="deck-analysis-lands"
-        />
-        {analysis.suggestedLands ? (
-          <Line
-            label={translate("decks:analysis.suggested")}
-            value={translate("decks:analysis.range", analysis.suggestedLands)}
-            testID="deck-analysis-suggested"
-          />
-        ) : null}
-        <Line
-          label={translate("decks:analysis.ramp")}
-          value={formatNumber(analysis.ramp)}
-          testID="deck-analysis-ramp"
-        />
-        <Line
-          label={translate("decks:analysis.cheapDraw")}
-          value={formatNumber(analysis.cheapDraw)}
-          testID="deck-analysis-cheap-draw"
-        />
-      </View>
-
-      {analysis.colors.length > 0 ? (
-        <View style={themed($group)} testID="deck-analysis-colors">
-          <View style={$colorRow}>
-            <Text preset="sectionLabel" tx="decks:analysis.colors" style={$flex} />
-            <Text preset="sectionLabel" style={$cell} tx="decks:analysis.pips" />
-            <Text preset="sectionLabel" style={$cell} tx="decks:analysis.sources" />
-          </View>
-          {analysis.colors.map(({ color, pips, sources }) => (
-            <View key={color} style={$colorRow} testID={`deck-analysis-color-${color}`}>
-              <View style={[$flex, $row]}>
-                <View style={[$dot, { backgroundColor: MANA_DOT[color] }]} />
-                <Text size="sm" tx={`decks:analysis.color.${color}`} />
-              </View>
-              <Text size="sm" style={[$cell, $tabular]} text={pips} />
-              <Text size="sm" style={[$cell, $tabular]} text={sources} />
-            </View>
-          ))}
-        </View>
-      ) : null}
-
-      {analysis.landDrops.length > 0 ? (
-        <View style={themed($group)} testID="deck-analysis-land-drops">
-          <SectionHeader
-            label={translate(
-              analysis.onThePlay ? "decks:analysis.landDropsOnPlay" : "decks:analysis.landDrops",
-            )}
-          />
-          <Odds
-            cells={analysis.landDrops.map(({ turn, chance }) => ({
-              label: translate("decks:analysis.turn", { turn }),
-              chance,
-            }))}
-          />
-        </View>
-      ) : null}
-
-      {analysis.mulligans ? (
-        <View style={themed($group)} testID="deck-analysis-mulligans">
-          <SectionHeader label={translate("decks:analysis.openingHand", KEEPABLE_LANDS)} />
-          <Odds
-            cells={[
-              {
-                label: translate("decks:analysis.keepHand", { cards: OPENING_HAND }),
-                chance: analysis.mulligans.keep,
-              },
-              { label: translate("decks:analysis.mulligan"), chance: analysis.mulligans.once },
-              {
-                label: translate("decks:analysis.mulliganTwice"),
-                chance: analysis.mulligans.twice,
-              },
-            ]}
-          />
-          {analysis.freeMulligan ? (
-            <Text size="xs" tone="dim" tx="decks:analysis.freeMulligan" />
-          ) : null}
-        </View>
-      ) : null}
+      {analysis.blocks.map((block, index) => {
+        switch (block.kind) {
+          case "curve":
+            return <CurveBlock key={`curve-${index}`} block={block} />
+          case "composition":
+            return <CompositionBlock key={`comp-${index}`} block={block} />
+          case "table":
+            return <TableBlock key={`table-${index}`} block={block} />
+          case "lines":
+            return <LinesBlock key={`lines-${index}`} block={block} />
+          case "odds":
+            return <OddsBlock key={`odds-${index}`} block={block} />
+        }
+      })}
 
       {analysis.missing > 0 ? (
         <Text
@@ -282,47 +159,237 @@ export function DeckAnalysisPanel({
           testID="deck-analysis-missing"
         />
       ) : null}
-      {analysis.suggestedLands ? <Text size="xxs" tone="dim" tx="decks:analysis.credit" /> : null}
+      {analysis.credit ? <Text size="xxs" tone="dim" text={analysis.credit} /> : null}
     </View>
   )
 }
 
-function Odds({ cells }: { cells: { label: string; chance: number }[] }) {
+function CurveBlock({ block }: { block: AnalysisCurveBlock }) {
+  const { themed, theme } = useAppTheme()
+  const totals = block.buckets.map((bucket) =>
+    bucket.segments.reduce((sum, segment) => sum + segment.count, 0),
+  )
+  const tallest = Math.max(1, ...totals)
+
   return (
-    <View style={$row}>
-      {cells.map(({ label, chance }) => (
-        <View key={label} style={$flex}>
-          <Text size="xxs" tone="dim" text={label} />
-          <Text size="sm" weight="medium" style={$tabular} text={formatPercent(chance)} />
+    <View style={themed($group)}>
+      <SectionHeader
+        label={block.title}
+        action={
+          block.meta ? (
+            <Text size="meta" tone="dim" style={$tabular} text={block.meta} />
+          ) : undefined
+        }
+      />
+      <View style={themed($curve)} testID={block.testID}>
+        {block.buckets.map((bucket, index) => {
+          const total = totals[index] ?? 0
+          const nonZero = bucket.segments.filter((segment) => segment.count > 0)
+          const barHeight =
+            total > 0 ? Math.max(3, Math.round((total / tallest) * CURVE_HEIGHT)) : 0
+          return (
+            <View key={`${bucket.label}-${index}`} style={themed($column)}>
+              <Text size="xxs" tone="dim" style={$tabular} text={total > 0 ? total : ""} />
+              {total > 0 ? (
+                <View style={[$barStack, { height: barHeight }]}>
+                  {[...nonZero].reverse().map((segment, segIndex) => (
+                    <View
+                      key={`${segment.tone}-${segIndex}`}
+                      style={{
+                        flex: segment.count,
+                        backgroundColor: analysisToneColor(theme, segment.tone),
+                      }}
+                    />
+                  ))}
+                </View>
+              ) : (
+                <View style={themed($barEmpty)} />
+              )}
+              <Text size="xxs" tone="dim" style={$tabular} text={bucket.label} />
+            </View>
+          )
+        })}
+      </View>
+      {block.legend.length > 0 ? (
+        <View style={themed($legend)}>
+          {block.legend.map((entry) => (
+            <View key={entry.label} style={$legendItem}>
+              <View style={[$swatch, { backgroundColor: analysisToneColor(theme, entry.tone) }]} />
+              <Text size="xxs" tone="dim" style={$tabular} text={entry.label} />
+            </View>
+          ))}
         </View>
+      ) : null}
+    </View>
+  )
+}
+
+function CompositionBlock({ block }: { block: AnalysisCompositionBlock }) {
+  const { themed, theme } = useAppTheme()
+  const nonZero = block.items.filter((item) => item.count > 0)
+  const hasDetails = block.items.some((item) => Boolean(item.detail))
+
+  return (
+    <View style={themed($group)} testID={block.testID}>
+      <SectionHeader
+        label={block.title}
+        action={
+          block.meta ? (
+            <Text size="meta" tone="dim" style={$tabular} text={block.meta} />
+          ) : undefined
+        }
+      />
+      {nonZero.length > 0 ? (
+        <View style={themed($segBar)}>
+          {nonZero.map((item) => (
+            <View
+              key={item.label}
+              style={{
+                flex: item.count,
+                backgroundColor: analysisToneColor(theme, item.tone),
+              }}
+            />
+          ))}
+        </View>
+      ) : null}
+      <View style={hasDetails ? themed($compList) : themed($compGrid)}>
+        {block.items.map((item) => (
+          <View key={item.label} style={hasDetails ? $between : $compCell}>
+            <View style={[$flex, $row]}>
+              <View style={[$dot, { backgroundColor: analysisToneColor(theme, item.tone) }]} />
+              <View style={$flex}>
+                <Text size="sm" numberOfLines={1} text={item.label} />
+                {item.detail ? (
+                  <Text size="xxs" tone="dim" numberOfLines={1} text={item.detail} />
+                ) : null}
+              </View>
+            </View>
+            <Text size="sm" weight="medium" style={$tabular} text={item.count} />
+          </View>
+        ))}
+      </View>
+    </View>
+  )
+}
+
+function TableBlock({ block }: { block: AnalysisTableBlock }) {
+  const { themed, theme } = useAppTheme()
+  return (
+    <View style={themed($group)} testID={block.testID}>
+      <View style={$colorRow}>
+        <Text preset="sectionLabel" text={block.columns[0]} style={$flex} />
+        <Text preset="sectionLabel" style={$cell} text={block.columns[1]} />
+        <Text preset="sectionLabel" style={$cell} text={block.columns[2]} />
+      </View>
+      {block.rows.map((row) => (
+        <View key={row.label} style={$colorRow} testID={row.testID}>
+          <View style={[$flex, $row]}>
+            {row.tone ? (
+              <View style={[$dot, { backgroundColor: analysisToneColor(theme, row.tone) }]} />
+            ) : null}
+            <Text size="sm" text={row.label} />
+          </View>
+          <Text size="sm" style={[$cell, $tabular]} text={row.values[0]} />
+          <Text size="sm" style={[$cell, $tabular]} text={row.values[1]} />
+        </View>
+      ))}
+      {block.lines?.length ? (
+        <View style={themed($subLines)}>
+          {block.lines.map((line) => (
+            <Line key={line.label} line={line} />
+          ))}
+        </View>
+      ) : null}
+    </View>
+  )
+}
+
+function LinesBlock({ block }: { block: AnalysisLinesBlock }) {
+  const { themed } = useAppTheme()
+  return (
+    <View style={themed($group)} testID={block.testID}>
+      {block.title ? <SectionHeader label={block.title} /> : null}
+      {block.lines.map((line) => (
+        <Line key={line.label} line={line} />
       ))}
     </View>
   )
 }
 
-function Line({ label, value, testID }: { label: string; value: string; testID: string }) {
+function OddsBlock({ block }: { block: AnalysisOddsBlock }) {
+  const { themed } = useAppTheme()
+  const rows: AnalysisOddsBlock["cells"][number][][] = []
+  const perRow = block.cells.length <= 5 ? block.cells.length : 3
+  for (let index = 0; index < block.cells.length; index += perRow) {
+    rows.push(block.cells.slice(index, index + perRow))
+  }
   return (
-    <View style={$between} testID={testID}>
-      <Text size="sm" tone="dim" text={label} />
-      <Text size="sm" weight="medium" style={$tabular} text={value} />
+    <View style={themed($group)} testID={block.testID}>
+      <SectionHeader label={block.title} />
+      <View style={themed($oddsRows)}>
+        {rows.map((cells, rowIndex) => (
+          <View key={rowIndex} style={$oddsRow}>
+            {cells.map(({ label, value }) => (
+              <View key={label} style={$flex}>
+                <Text size="xxs" tone="dim" text={label} />
+                <Text size="sm" weight="medium" style={$tabular} text={value} />
+              </View>
+            ))}
+          </View>
+        ))}
+      </View>
+      {block.note ? <Text size="xs" tone="dim" text={block.note} /> : null}
     </View>
   )
 }
 
-const $flex: ViewStyle = { flex: 1 }
+function Line({ line }: { line: AnalysisLine }) {
+  const { themed } = useAppTheme()
+  return (
+    <View style={$between} testID={line.testID}>
+      <Text size="sm" tone="dim" text={line.label} style={$flex} />
+      <Text
+        size="sm"
+        weight="medium"
+        style={[
+          $tabular,
+          line.tone === "good" ? themed($good) : line.tone === "warn" ? themed($warn) : undefined,
+        ]}
+        text={line.value}
+      />
+    </View>
+  )
+}
+
+const $flex: ViewStyle = { flex: 1, minWidth: 0 }
 const $row: ViewStyle = { flexDirection: "row", alignItems: "center", gap: 6 }
+const $oddsRow: ViewStyle = { flexDirection: "row", alignItems: "flex-start", gap: 8 }
 const $between: ViewStyle = {
   flexDirection: "row",
   justifyContent: "space-between",
   alignItems: "baseline",
+  gap: 8,
 }
 const $tabular: TextStyle = { fontVariant: ["tabular-nums"] }
-const $dot: ViewStyle = { width: 10, height: 10, borderRadius: radius.full }
+const $dot: ViewStyle = { width: 8, height: 8, borderRadius: radius.full, flexShrink: 0 }
+const $swatch: ViewStyle = { width: 8, height: 8, borderRadius: radius.xxs, flexShrink: 0 }
+const $legendItem: ViewStyle = { flexDirection: "row", alignItems: "center", gap: 5 }
+const $barStack: ViewStyle = {
+  alignSelf: "stretch",
+  borderTopStartRadius: radius.xxs,
+  borderTopEndRadius: radius.xxs,
+  overflow: "hidden",
+}
 const $panel: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   paddingVertical: spacing.md,
   gap: spacing.lg,
 })
 const $group: ThemedStyle<ViewStyle> = ({ spacing }) => ({ gap: spacing.xs })
+const $subLines: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  paddingTop: spacing.xs,
+  gap: spacing.xs,
+})
+const $oddsRows: ThemedStyle<ViewStyle> = ({ spacing }) => ({ gap: spacing.sm })
 const $choose: ViewStyle = {
   minWidth: 44,
   minHeight: 44,
@@ -341,13 +408,45 @@ const $column: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   gap: spacing.xxxs,
   minHeight: CURVE_HEIGHT + 32,
 })
-const $bar: ThemedStyle<ViewStyle> = ({ colors, radius }) => ({
+const $barEmpty: ThemedStyle<ViewStyle> = ({ colors, radius: r }) => ({
   alignSelf: "stretch",
-  backgroundColor: colors.tint,
-  borderRadius: radius.xxs,
+  height: 2,
+  backgroundColor: colors.separator,
+  borderTopStartRadius: r.xxs,
+  borderTopEndRadius: r.xxs,
 })
+const $legend: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  flexDirection: "row",
+  flexWrap: "wrap",
+  gap: spacing.md,
+  paddingTop: spacing.xxxs,
+})
+const $segBar: ThemedStyle<ViewStyle> = ({ colors, radius: r }) => ({
+  height: 6,
+  borderRadius: r.full,
+  backgroundColor: colors.separator,
+  flexDirection: "row",
+  overflow: "hidden",
+  gap: 1.5,
+})
+const $compList: ThemedStyle<ViewStyle> = ({ spacing }) => ({ gap: spacing.xs })
+const $compGrid: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  flexDirection: "row",
+  flexWrap: "wrap",
+  columnGap: spacing.md,
+  rowGap: spacing.xs,
+})
+const $compCell: ViewStyle = {
+  width: "46%",
+  flexDirection: "row",
+  justifyContent: "space-between",
+  alignItems: "center",
+  gap: 6,
+}
 const $colorRow: ViewStyle = { flexDirection: "row", alignItems: "center" }
 const $cell: TextStyle = { width: 64, textAlign: textEnd }
+const $good: ThemedStyle<TextStyle> = ({ colors }) => ({ color: colors.success })
+const $warn: ThemedStyle<TextStyle> = ({ colors }) => ({ color: colors.warning })
 const $sheetHeader: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
   marginHorizontal: spacing.lg,
   flexDirection: "row",
