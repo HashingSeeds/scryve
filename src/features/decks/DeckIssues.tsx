@@ -5,6 +5,7 @@ import type { TextStyle, ViewStyle } from "react-native"
 import type { FocusedCardDetails } from "@/components/CardFocusDialog"
 import { SectionHeader } from "@/components/NumberLane"
 import { Sheet } from "@/components/Sheet"
+import { $sheetScroll, $sheetScrollContent } from "@/components/sheetStyles"
 import { Text } from "@/components/Text"
 import { TextAction } from "@/components/TextAction"
 import { useCatalogSync } from "@/features/collection/catalogSync"
@@ -479,13 +480,7 @@ export function DeckIssues({
         </View>
       ) : null}
       {summary.hasMore ? (
-        <Sheet
-          visible={sheetOpen}
-          onClose={() => setSheetOpen(false)}
-          size="full"
-          edgeToEdge
-          testID="deck-issues-sheet"
-        >
+        <Sheet visible={sheetOpen} onClose={() => setSheetOpen(false)} testID="deck-issues-sheet">
           <View style={themed($sheetHeader)}>
             <Text preset="subheading" tx="decks:issues.sheetTitle" />
             <TextAction
@@ -494,7 +489,11 @@ export function DeckIssues({
               onPress={() => setSheetOpen(false)}
             />
           </View>
-          <ScrollView nestedScrollEnabled contentContainerStyle={themed($sheetContent)}>
+          <ScrollView
+            nestedScrollEnabled
+            style={themed($sheetScroll)}
+            contentContainerStyle={themed([$sheetScrollContent, $sheetContent])}
+          >
             {summary.groups.map((group) => (
               <View key={group.key} style={themed($sheetGroup)}>
                 <SectionHeader label={group.title} count={formatNumber(group.count)} />
@@ -523,15 +522,14 @@ const $viewAllRow: ViewStyle = { alignItems: "flex-start" }
 const $flex: ViewStyle = { flex: 1 }
 const $detail: TextStyle = { textAlign: textEnd, fontVariant: ["tabular-nums"] }
 const $sheetHeader: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
-  marginHorizontal: spacing.lg,
   flexDirection: "row",
   alignItems: "center",
   justifyContent: "space-between",
+  marginBottom: spacing.sm,
   borderBottomWidth: 1,
   borderBottomColor: colors.separator,
 })
 const $sheetContent: ThemedStyle<ViewStyle> = ({ spacing }) => ({
-  paddingHorizontal: spacing.lg,
   paddingBottom: spacing.xl,
   gap: spacing.md,
 })
