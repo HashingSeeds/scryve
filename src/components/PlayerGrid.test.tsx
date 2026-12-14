@@ -32,7 +32,7 @@ import {
   getScreenCornerSquaringStyle,
   PlayerGrid,
 } from "./PlayerGrid"
-import { EDGE_TAB } from "./playerGridLayout"
+import { EDGE_TAB, seatFrames } from "./playerGridLayout"
 import { seatMarkArt } from "./SeatIdentity"
 import { shapeForSeat } from "../../convex/lib/appearance"
 import type { OutState } from "../../convex/lib/outReason"
@@ -831,6 +831,31 @@ describe("PlayerGrid", () => {
   ])("reads a portrait side inset as a corner camera hole", ({ insets, cutout }) => {
     expect(getCornerCutout(insets, { width: 466, height: 678 })).toEqual(cutout)
     expect(getCornerCutout(insets, { width: 678, height: 466 })).toBeUndefined()
+  })
+
+  it("preserves the closed Duo 84pt corner cutout while applying the 21pt home inset on the same edge", () => {
+    const board = { width: 466, height: 678 }
+    const layout = getPlayerGridLayout({ playerCount: 4, ...board })
+    const grid = seatFrames({
+      playerCount: 4,
+      layout,
+      boardSize: board,
+      measuredGrid: board,
+      topEdgeBand: 0,
+      gap: 4,
+      insets: { top: 0, right: 84, bottom: 0, left: 0 },
+      homeEdge: "right",
+      homeInset: 21,
+      tabsShown: false,
+    })
+    expect(grid.cutout).toEqual({ edge: "right", size: 84 })
+    expect(grid.insets).toEqual({ top: 0, right: 21, bottom: 0, left: 0 })
+    const topRight = grid.rows[0]?.[1]
+    const bottomRight = grid.rows[1]?.[1]
+    expect(topRight?.contentInsets.right).toBe(21)
+    expect(topRight?.contentInsets.cutout).toEqual({ edge: "top", side: "right", size: 84 })
+    expect(bottomRight?.contentInsets.right).toBe(21)
+    expect(bottomRight?.contentInsets.cutout).toBeUndefined()
   })
 
   it("steps a seat's mark past the first-player tab beside it while the tabs show", () => {

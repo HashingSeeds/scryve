@@ -203,4 +203,62 @@ describe("GameBoardStage on a pinned screen", () => {
     fireEvent.press(statusLine)
     expect(onPress).toHaveBeenCalled()
   })
+
+  it("reports homeEdge and lifts the round clock tab sitting on the active home-bar edge", () => {
+    const renderGrid = jest.fn((_orientation: PlayerGridProps["boardOrientation"]) => (
+      <View testID="grid" />
+    ))
+    render(
+      <ThemeProvider initialContext="dark">
+        <GameBoardStage
+          playerCount={2}
+          layoutVariant="auto"
+          renderGrid={renderGrid}
+          roundClock={{
+            clock: { setup: { mode: "countdown", minutes: 50 }, startedAt: Date.now() },
+            system: "mtg",
+            onPress: jest.fn(),
+          }}
+          menu={{ open: false, actions: menuActions(), onToggle: jest.fn(), onClose: jest.fn() }}
+        />
+      </ThemeProvider>,
+    )
+
+    const insets = { top: 0, right: 84, bottom: 0, left: 0 }
+    act(() =>
+      mockNativeReport({
+        pinned: true,
+        holderAngle: -90,
+        width: 466,
+        height: 678,
+        insets,
+        homeInset: 21,
+      }),
+    )
+
+    expect(renderGrid).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        insets,
+        homeEdge: "right",
+        homeInset: 21,
+      }),
+    )
+    const positionedStyle = (node: ReturnType<typeof screen.getByTestId>) => {
+      let current = node.parent
+      while (current) {
+        const style = StyleSheet.flatten(current.props.style)
+        if (style?.position === "absolute") return style
+        current = current.parent
+      }
+      return undefined
+    }
+    const leftTab = positionedStyle(screen.getByTestId("round-clock-tab"))
+    const rightTab = positionedStyle(
+      screen.getByTestId("round-clock-tab-mirror", { includeHiddenElements: true }),
+    )
+    expect(leftTab).toMatchObject({ left: 0, width: 40, borderLeftWidth: 0 })
+    // why: closed Duo has an 84pt corner camera hole on right, while the active home bar is 21pt — the floating capsule uses homeInset (21) and adds one border width (44) to preserve the 36pt inner readout width.
+    expect(rightTab).toMatchObject({ right: 21, width: 44, borderRadius: 22 })
+    expect(rightTab?.borderRightWidth).toBeUndefined()
+  })
 })

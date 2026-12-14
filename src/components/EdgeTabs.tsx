@@ -1,6 +1,6 @@
 import { createContext } from "react"
 import type { ViewStyle } from "react-native"
-import { Easing, Keyframe, ReduceMotion } from "react-native-reanimated"
+import { Easing, FadeIn, FadeOut, Keyframe, ReduceMotion } from "react-native-reanimated"
 
 import { EDGE_TAB } from "./playerGridLayout"
 
@@ -10,9 +10,11 @@ export interface EdgeTab {
   edge: BoardEdge
   at: number
   facing: number
+  /** why: lifts a tab riding the active home-bar edge into a floating capsule clear of the indicator. */
+  inset?: number
 }
 
-const { depth: TAB_DEPTH } = EDGE_TAB
+const { depth: TAB_DEPTH, border: TAB_BORDER } = EDGE_TAB
 /** why: seats beside a tab step their corner chrome past it only while the tabs show, then slide back. */
 export const EdgeTabsShownContext = createContext(false)
 const TAB_ENTER_DELAY_MS = 260
@@ -45,56 +47,83 @@ export const EDGE_SLIDES = {
   bottom: edgeSlides("bottom"),
 } satisfies Record<BoardEdge, ReturnType<typeof edgeSlides>>
 
+/** why: a floating capsule would slide across the home-bar band if tucked outward by TAB_DEPTH, so fade it in place. */
+export const FLOATING_TAB_FADE = {
+  entering: FadeIn.delay(TAB_ENTER_DELAY_MS)
+    .duration(TAB_SLIDE_MS)
+    .reduceMotion(ReduceMotion.Never),
+  exiting: FadeOut.duration(TAB_SLIDE_MS).reduceMotion(ReduceMotion.Never),
+}
+
+export function edgeTabMotion(tab: Pick<EdgeTab, "edge" | "inset">) {
+  return (tab.inset ?? 0) > 0 ? FLOATING_TAB_FADE : EDGE_SLIDES[tab.edge]
+}
+
 export function edgeStyle(
-  { edge, at }: EdgeTab,
-  { length: TAB_LENGTH, depth: TAB_DEPTH }: { length: number; depth: number },
+  { edge, at, inset = 0 }: EdgeTab,
+  {
+    length: tabLength,
+    depth: tabDepth,
+    border = TAB_BORDER,
+  }: { length: number; depth: number; border?: number },
 ): ViewStyle {
-  const RADIUS = TAB_DEPTH / 2
+  // why: floating capsules draw borders on both sides of their depth, so add one border width to keep the inner readout width identical to an attached tab (36pt fits "50:00" on one line).
+  const depth = inset > 0 ? tabDepth + border : tabDepth
+  const radius = depth / 2
   const along = `${at * 100}%` as const
+  const pill = inset > 0 ? { borderRadius: radius } : undefined
   switch (edge) {
     case "left":
       return {
-        left: 0,
+        left: inset,
         top: along,
-        marginTop: -TAB_LENGTH / 2,
-        width: TAB_DEPTH,
-        height: TAB_LENGTH,
-        borderLeftWidth: 0,
-        borderTopRightRadius: RADIUS,
-        borderBottomRightRadius: RADIUS,
+        marginTop: -tabLength / 2,
+        width: depth,
+        height: tabLength,
+        ...(pill ?? {
+          borderLeftWidth: 0,
+          borderTopRightRadius: radius,
+          borderBottomRightRadius: radius,
+        }),
       }
     case "right":
       return {
-        right: 0,
+        right: inset,
         top: along,
-        marginTop: -TAB_LENGTH / 2,
-        width: TAB_DEPTH,
-        height: TAB_LENGTH,
-        borderRightWidth: 0,
-        borderTopLeftRadius: RADIUS,
-        borderBottomLeftRadius: RADIUS,
+        marginTop: -tabLength / 2,
+        width: depth,
+        height: tabLength,
+        ...(pill ?? {
+          borderRightWidth: 0,
+          borderTopLeftRadius: radius,
+          borderBottomLeftRadius: radius,
+        }),
       }
     case "top":
       return {
-        top: 0,
+        top: inset,
         left: along,
-        marginLeft: -TAB_LENGTH / 2,
-        width: TAB_LENGTH,
-        height: TAB_DEPTH,
-        borderTopWidth: 0,
-        borderBottomLeftRadius: RADIUS,
-        borderBottomRightRadius: RADIUS,
+        marginLeft: -tabLength / 2,
+        width: tabLength,
+        height: depth,
+        ...(pill ?? {
+          borderTopWidth: 0,
+          borderBottomLeftRadius: radius,
+          borderBottomRightRadius: radius,
+        }),
       }
     case "bottom":
       return {
-        bottom: 0,
+        bottom: inset,
         left: along,
-        marginLeft: -TAB_LENGTH / 2,
-        width: TAB_LENGTH,
-        height: TAB_DEPTH,
-        borderBottomWidth: 0,
-        borderTopLeftRadius: RADIUS,
-        borderTopRightRadius: RADIUS,
+        marginLeft: -tabLength / 2,
+        width: tabLength,
+        height: depth,
+        ...(pill ?? {
+          borderBottomWidth: 0,
+          borderTopLeftRadius: radius,
+          borderTopRightRadius: radius,
+        }),
       }
   }
 }

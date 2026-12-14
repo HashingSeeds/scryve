@@ -13,11 +13,11 @@ import { useAppTheme } from "@/theme/context"
 import { useReducedMotion } from "@/utils/useReducedMotion"
 
 import { BoardPressable } from "./BoardPressable"
-import { EDGE_SLIDES, edgeStyle, type EdgeTab } from "./EdgeTabs"
+import { edgeStyle, edgeTabMotion, type EdgeTab } from "./EdgeTabs"
 import { EDGE_TAB } from "./playerGridLayout"
 import { Text } from "./Text"
 
-const BORDER = 4
+const BORDER = EDGE_TAB.border
 const WARN_MS = 5 * 60_000
 
 /** why: every copy opens the same controls, so screen readers and keyboards get only the first. */
@@ -71,11 +71,12 @@ export const RoundClockTabs = memo(function RoundClockTabs({
           ? { width: EDGE_TAB.depth - BORDER, height: EDGE_TAB.length - 2 * BORDER }
           : { width: EDGE_TAB.length - 2 * BORDER, height: EDGE_TAB.depth - BORDER }
         const face = tab.facing % 180 === 0 ? press : { width: press.height, height: press.width }
+        const motion = edgeTabMotion(tab)
         return (
           <Animated.View
             key={`${tab.edge}:${tab.at}`}
-            entering={animateFully ? EDGE_SLIDES[tab.edge].entering : undefined}
-            exiting={animateFully ? EDGE_SLIDES[tab.edge].exiting : undefined}
+            entering={animateFully ? motion.entering : undefined}
+            exiting={animateFully ? motion.exiting : undefined}
             aria-hidden={!primary}
             accessibilityElementsHidden={!primary}
             importantForAccessibility={primary ? "auto" : "no-hide-descendants"}
