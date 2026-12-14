@@ -3,7 +3,7 @@ import { finish, runInSlices, type Sliced } from "./slices"
 export type Rule = { id: string; text: string; examples: string[] }
 export type RuleSection = { id: string; title: string; rules: Rule[] }
 export type RuleChapter = { id: string; title: string; sections: RuleSection[] }
-export type GlossaryEntry = { term: string; text: string }
+export type GlossaryEntry = { term: string; text: string; ruleId?: string }
 export type ComprehensiveRules = {
   effectiveDate?: string
   chapters: RuleChapter[]
@@ -259,9 +259,11 @@ function* buildSearchIndex(source: ComprehensiveRules): Sliced<SearchIndex> {
     for (const raw of words(entry.term)) if (!stems.has(raw)) stems.set(raw, stem(raw))
   const defined: SearchIndex["defined"] = []
   for (const entry of source.glossary) {
-    const cited = source.references
-      ? ruleReferences(entry.text, source.references).find((part) => typeof part !== "string")?.id
-      : undefined
+    const cited =
+      entry.ruleId ??
+      (source.references
+        ? ruleReferences(entry.text, source.references).find((part) => typeof part !== "string")?.id
+        : undefined)
     const opens = cited && known.has(cited) ? baseRuleId(cited) : cited
     defined.push({
       entry,
@@ -602,7 +604,7 @@ export function searchRules(rules: ComprehensiveRules, query: string, limit = 50
     ([a, scoreA], [b, scoreB]) => scoreB - scoreA || a - b,
   )) {
     const rule = index.rules[at]
-    const screen = rule.id.replace(/[a-z]+$/, "")
+    const screen = baseRuleId(rule.id)
     if (screens.has(screen)) continue
     screens.add(screen)
     let representative = rule
@@ -626,7 +628,7 @@ export function searchRules(rules: ComprehensiveRules, query: string, limit = 50
   return ranked
     .sort((a, b) => b.score - a.score)
     .filter(({ result, opens }) => {
-      if (result.kind === "rule") return !covered.has(result.rule.id.replace(/[a-z]+$/, ""))
+      if (result.kind === "rule") return !covered.has(baseRuleId(result.rule.id))
       if (opens) covered.add(opens)
       return true
     })

@@ -359,30 +359,36 @@ function indexTopLevelObjects(data: Uint8Array): Map<number, PdfValue> {
   let pos = 0
 
   while (pos < len) {
-    const objIdx = indexOfAscii(data, " obj", pos)
+    const objIdx = indexOfAscii(data, "obj", pos)
     if (objIdx === -1) break
-    const afterObj = objIdx + 4
-    if (afterObj < len && !isWhitespace(data[afterObj]) && !isDelimiter(data[afterObj])) {
+    const afterObj = objIdx + 3
+    if (
+      objIdx === 0 ||
+      !isWhitespace(data[objIdx - 1]) ||
+      (afterObj < len && !isWhitespace(data[afterObj]) && !isDelimiter(data[afterObj]))
+    ) {
       pos = afterObj
       continue
     }
 
     let back = objIdx - 1
+    while (back >= 0 && isWhitespace(data[back])) back--
+    const genEnd = back + 1
     while (back >= 0 && data[back] >= 0x30 && data[back] <= 0x39) back--
-    if (back === objIdx - 1 || back < 0 || data[back] !== 0x20) {
+    const genStart = back + 1
+    if (genStart === genEnd || back < 0 || !isWhitespace(data[back])) {
       pos = afterObj
       continue
     }
-    const genEnd = objIdx
-    const genStart = back + 1
-    back--
+    while (back >= 0 && isWhitespace(data[back])) back--
+    const numEnd = back + 1
     while (back >= 0 && data[back] >= 0x30 && data[back] <= 0x39) back--
     const numStart = back + 1
-    if (numStart >= genStart - 1 || !isObjectHeaderBoundary(data, numStart)) {
+    if (numStart === numEnd || !isObjectHeaderBoundary(data, numStart)) {
       pos = afterObj
       continue
     }
-    const num = Number(bytesToLatin1(data, numStart, genStart - 1))
+    const num = Number(bytesToLatin1(data, numStart, numEnd))
     const gen = Number(bytesToLatin1(data, genStart, genEnd))
     if (!Number.isInteger(num) || !Number.isInteger(gen)) {
       pos = afterObj
@@ -677,12 +683,13 @@ function pageContentBytes(
     const stream = asStream(resolve(objects, entry))
     if (!stream) continue
     const decoded = decodeStream(stream)
-    if (decoded) chunks.push(decoded)
+    if (!decoded) throw new Error("Rules PDF page content stream cannot be decoded")
+    chunks.push(decoded)
   }
   return chunks
 }
 
-type TextSpan = { x: number; y: number; text: string }
+type TextSpan = { x: number; y: number; size: number; text: string }
 
 function extractPageText(streams: readonly Uint8Array[], fonts: FontMap): string {
   const spans: TextSpan[] = []
@@ -796,7 +803,7 @@ function extractPageText(streams: readonly Uint8Array[], fonts: FontMap): string
           const arg = operands[operands.length - 1]
           if (arg && typeof arg === "object" && !Array.isArray(arg) && arg.kind === "str") {
             const text = decodeTextBytes(arg.bytes, currentFont)
-            if (text) spans.push({ x: tx, y: ty, text })
+            if (text) spans.push({ x: tx, y: ty, size: fontSize, text })
           }
           break
         }
@@ -818,7 +825,7 @@ function extractPageText(streams: readonly Uint8Array[], fonts: FontMap): string
               text += decodeTextBytes(item.bytes, currentFont)
             }
           }
-          if (text) spans.push({ x: tx, y: ty, text })
+          if (text) spans.push({ x: tx, y: ty, size: fontSize, text })
           break
         }
       }
@@ -827,19 +834,22 @@ function extractPageText(streams: readonly Uint8Array[], fonts: FontMap): string
   }
 
   if (spans.length === 0) return ""
-  const lineTolerance = Math.max(2, fontSize * 0.35)
   const lines: string[] = []
   let currentLine = ""
   let lastY: number | undefined
+  let lineSize = 0
 
   for (const span of spans) {
+    const lineTolerance = Math.max(2, Math.min(lineSize, span.size) * 0.35)
     const newLine = lastY !== undefined && Math.abs(span.y - lastY) > lineTolerance
     if (newLine) {
       const trimmed = currentLine.trim()
       if (trimmed) lines.push(trimmed)
       currentLine = span.text
+      lineSize = span.size
     } else {
       currentLine += span.text
+      lineSize = lastY === undefined ? span.size : Math.min(lineSize, span.size)
     }
     lastY = span.y
   }

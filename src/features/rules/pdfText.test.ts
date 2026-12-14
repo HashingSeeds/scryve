@@ -96,4 +96,52 @@ describe("extractPdfText", () => {
   it("rejects non-PDF input", () => {
     expect(() => extractPdfText(ascii("<html>not a pdf</html>"))).toThrow(/not a PDF/i)
   })
+
+  it("indexes object headers separated by arbitrary PDF whitespace", () => {
+    const content = "BT /F1 10 Tf 1 0 0 1 72 720 Tm (Whitespace OK) Tj ET"
+    const compressed = zlibSync(ascii(content))
+    const pdf = buildPdf([
+      ascii("1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n"),
+      ascii("2  0\tobj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n"),
+      ascii(
+        "3\n0 obj\n<< /Type /Page /Parent 2 0 R /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>\nendobj\n",
+      ),
+      ascii("4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n"),
+      concat(
+        ascii(`5  0 obj\n<< /Filter /FlateDecode /Length ${compressed.length} >>\nstream\n`),
+        compressed,
+        ascii("\nendstream\nendobj\n"),
+      ),
+    ])
+
+    expect(extractPdfText(pdf)).toBe("Whitespace OK")
+  })
+
+  it("throws when a page content stream cannot be decoded", () => {
+    const pdf = buildPdf([
+      ascii("1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n"),
+      ascii("2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n"),
+      ascii("3 0 obj\n<< /Type /Page /Parent 2 0 R /Contents 4 0 R >>\nendobj\n"),
+      streamObj(4, "/Filter /ASCII85Decode", ascii("not-flate")),
+    ])
+
+    expect(() => extractPdfText(pdf)).toThrow(/cannot be decoded/i)
+  })
+
+  it("derives line grouping tolerance from the spans on the line rather than the final font size", () => {
+    const content = [
+      "BT /F1 10 Tf 1 0 0 1 72 720 Tm (1-1-1. First rule) Tj ET",
+      "BT /F1 10 Tf 1 0 0 1 72 708 Tm (1-1-2. Second rule) Tj ET",
+      "BT /F1 60 Tf 1 0 0 1 72 600 Tm (BIG TITLE) Tj ET",
+    ].join("\n")
+
+    const pdf = buildPdf([
+      ascii("1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n"),
+      ascii("2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n"),
+      ascii("3 0 obj\n<< /Type /Page /Parent 2 0 R /Contents 4 0 R >>\nendobj\n"),
+      streamObj(4, "/Filter /FlateDecode", zlibSync(ascii(content))),
+    ])
+
+    expect(extractPdfText(pdf)).toBe("1-1-1. First rule\n1-1-2. Second rule\nBIG TITLE")
+  })
 })

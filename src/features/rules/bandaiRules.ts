@@ -102,7 +102,11 @@ export function* parseBandaiRules(source: string): Sliced<ComprehensiveRules | u
         const child = section.rules[i + 1]
         if (!child || !child.id.startsWith(`${candidate.id}-`)) continue
         seenTerms.add(key)
-        glossary.push({ term, text: `${child.text} (See rule ${candidate.id}.)` })
+        glossary.push({
+          term,
+          text: `${child.text} (See rule ${candidate.id}.)`,
+          ruleId: candidate.id,
+        })
       }
     }
   }

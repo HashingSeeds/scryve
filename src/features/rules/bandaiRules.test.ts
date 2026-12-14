@@ -37,6 +37,8 @@ const SAMPLE_ONE_PIECE_RULES = [
   "10-2-11-1. [On K.O.] triggers when a Character is K.O.’d.",
   "10-2-12. [On Your Opponent’s Attack]",
   "10-2-12-1. [On Your Opponent’s Attack] triggers when the opponent attacks.",
+  "10-2-15. [On Block]",
+  "10-2-15-1. [On Block] triggers during the Block Step (see 1-2-1-1-1).",
 ].join("\n")
 
 describe("parseBandaiRules", () => {
@@ -81,7 +83,9 @@ describe("parseBandaiRules", () => {
       "K.O.",
       "On K.O.",
       "On Your Opponent’s Attack",
+      "On Block",
     ])
+    expect(rules.glossary.find((entry) => entry.term === "On Block")?.ruleId).toBe("10-2-15")
     expect(onePieceKeyword(rules, "Blocker")).toMatchObject({ id: "10-1-4" })
     expect(onePieceKeyword(rules, "[On K.O.]")).toMatchObject({ id: "10-2-11" })
     expect(onePieceKeyword(rules, "K.O.")).toMatchObject({ id: "10-2-1" })
@@ -89,5 +93,17 @@ describe("parseBandaiRules", () => {
       id: "10-2-12",
       definition: "[On Your Opponent’s Attack] triggers when the opponent attacks.",
     })
+    const label = (result: ReturnType<typeof searchRules>[number]) =>
+      result.kind === "term" ? result.entry.term : result.rule.id
+    const rushResults = searchRules({ ...rules, references: BANDAI_RULE_REFERENCE }, "Rush")
+    expect(rushResults.map(label)).toEqual(["Rush"])
+    const onBlockResults = searchRules({ ...rules, references: BANDAI_RULE_REFERENCE }, "On Block")
+    expect(onBlockResults[0]).toMatchObject({
+      kind: "term",
+      entry: { term: "On Block", ruleId: "10-2-15" },
+    })
+    expect(onBlockResults.filter((result) => result.kind === "rule")).toEqual([])
+    const defeatResults = searchRules({ ...rules, references: BANDAI_RULE_REFERENCE }, "defeat")
+    expect(defeatResults.filter((result) => result.kind === "rule")).toHaveLength(1)
   })
 })
