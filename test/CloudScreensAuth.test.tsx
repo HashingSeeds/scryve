@@ -96,7 +96,7 @@ beforeEach(() => {
   mockSearchParams = {}
 })
 
-it("opens Join without asking for sign-in until a code is joined, and a username only then", async () => {
+it("opens Join without asking for sign-in until a code is joined, then continues into username setup", async () => {
   mockConnectedHarness.userId = undefined
   mockConnectedHarness.convexAuthenticated = false
   const view = render(app(<JoinRoute />, false))
@@ -110,10 +110,7 @@ it("opens Join without asking for sign-in until a code is joined, and a username
   mockConnectedHarness.userId = "user-a"
   mockConnectedHarness.convexAuthenticated = true
   view.rerender(app(<JoinRoute />, true))
-  await waitFor(() => expect(view.getByTestId("claim-seat-button")).toBeEnabled())
-  expect(view.queryByText("Choose your player username")).toBeNull()
-  fireEvent.press(view.getByTestId("claim-seat-button"))
-  expect(view.getByText("Choose your player username")).toBeTruthy()
+  await waitFor(() => expect(view.getByText("Choose your player username")).toBeTruthy())
   fireEvent.press(view.getByText("Back to local play"))
   expect(view.getByTestId("manual-code-input").props.value).toBe("AB12CD")
 })
