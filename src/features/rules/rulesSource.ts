@@ -7,6 +7,7 @@ import { storage } from "@/utils/storage"
 import { prepareSearchIndex, type ComprehensiveRules } from "./comprehensiveRules"
 import type { TextRules } from "./gameRules"
 import { extractPdfTextSliced } from "./pdfText"
+import type { RemoteTextRules } from "./rulesCatalog"
 import { finish, runInSlices, type Sliced } from "./slices"
 
 type RulesStore = {
@@ -48,18 +49,18 @@ function read(store: RulesStore, key: string) {
   }
 }
 
-function storedUrl(source: TextRules, store: RulesStore) {
+function storedUrl(source: RemoteTextRules, store: RulesStore) {
   return read(store, `${source.cacheKey}.url.v1`)
 }
 
-function isCurrent(source: TextRules, store: RulesStore) {
+function isCurrent(source: RemoteTextRules, store: RulesStore) {
   return (
     storedUrl(source, store) === source.url &&
     (!source.revalidate || entries(checked, store).has(source.cacheKey))
   )
 }
 
-function* storedRules(source: TextRules, store: RulesStore): Sliced<Loaded | undefined> {
+function* storedRules(source: RemoteTextRules, store: RulesStore): Sliced<Loaded | undefined> {
   const url = storedUrl(source, store)
   const cache = entries(loaded, store)
   const cached = cache.get(source.cacheKey)
@@ -80,10 +81,11 @@ function* storedRules(source: TextRules, store: RulesStore): Sliced<Loaded | und
 }
 
 export function loadStoredRules(source: TextRules, store: RulesStore = storage) {
+  if (source.format === "bundled") return { url: source.pageUrl, rules: source.bundled() }
   return finish(storedRules(source, store))
 }
 
-function validators(source: TextRules, store: RulesStore) {
+function validators(source: RemoteTextRules, store: RulesStore) {
   const etag = read(store, `${source.cacheKey}.etag.v1`)
   const modified = read(store, `${source.cacheKey}.modified.v1`)
   if (!etag && !modified) return undefined
@@ -95,7 +97,7 @@ function validators(source: TextRules, store: RulesStore) {
   }
 }
 
-async function fetchRules(source: TextRules, store: RulesStore, fetcher: Fetcher) {
+async function fetchRules(source: RemoteTextRules, store: RulesStore, fetcher: Fetcher) {
   const stored = source.revalidate ? await runInSlices(storedRules(source, store)) : undefined
   const conditional = stored?.url === source.url ? validators(source, store) : undefined
   const response = await (conditional ? fetcher(source.url, conditional) : fetcher(source.url))
@@ -130,6 +132,7 @@ export function downloadRules(
   store: RulesStore = storage,
   fetcher: Fetcher = fetch,
 ) {
+  if (source.format === "bundled") return Promise.resolve(source.bundled())
   const pending = entries(downloads, store)
   const existing = pending.get(source.cacheKey)
   if (existing) return existing
@@ -148,7 +151,7 @@ export function prefetchRules(
   store: RulesStore = storage,
   fetcher: Fetcher = fetch,
 ) {
-  if (!canDownload) return
+  if (source.format === "bundled" || !canDownload) return
   setTimeout(() => {
     const stored = () => runInSlices(storedRules(source, store)).then((loaded) => loaded?.rules)
     const rules = isCurrent(source, store)
@@ -163,6 +166,11 @@ export function useComprehensiveRules(source: TextRules) {
   const [failed, setFailed] = useState(false)
   const [attempt, setAttempt] = useState(0)
   useEffect(() => {
+    if (source.format === "bundled") {
+      setRules(source.bundled())
+      setFailed(false)
+      return
+    }
     if (!canDownload) return
     const stored = isCurrent(source, storage) ? loadStoredRules(source)?.rules : undefined
     if (stored) {

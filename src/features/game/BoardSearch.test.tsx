@@ -94,7 +94,7 @@ const onSearchingChange = jest.fn()
 const onLeave = jest.fn()
 
 function renderSearch(
-  system: "mtg" | "pokemon" = "mtg",
+  system: "mtg" | "pokemon" | "ygo" | "lorcana" | "riftbound" = "mtg",
   destinations: Partial<typeof go> = go,
   midGame = false,
 ) {
@@ -395,7 +395,7 @@ describe("BoardSearch", () => {
   })
 
   it("offers no Cards tab and a rules row for a game without offline rules", () => {
-    renderSearch("pokemon")
+    renderSearch("riftbound")
     expect(screen.queryByTestId("board-search-tab-cards")).toBeNull()
     fireEvent.press(screen.getByTestId("board-search-tab-rules"))
     focus()
@@ -424,5 +424,12 @@ describe("BoardSearch", () => {
     focus()
     expect(screen.queryByTestId("board-search-account")).toBeNull()
     expect(screen.getByTestId("board-search-cancel")).toBeTruthy()
+  })
+
+  it("searches bundled quick-reference rules for Pokemon, Yu-Gi-Oh!, and Lorcana", () => {
+    renderSearch("pokemon")
+    fireEvent.press(screen.getByTestId("board-search-tab-rules"))
+    type("trample")
+    expect(rowKeys()).toContain("rule:702.19")
   })
 })

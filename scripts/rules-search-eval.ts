@@ -11,7 +11,11 @@ import {
   type ComprehensiveRules,
   type RuleSearchResult,
 } from "../src/features/rules/comprehensiveRules"
-import { GAME_RULES, type TextRules } from "../src/features/rules/rulesCatalog"
+import {
+  GAME_RULES,
+  type RemoteTextRules,
+  type TextRules,
+} from "../src/features/rules/rulesCatalog"
 import { finish } from "../src/features/rules/slices"
 
 type Source = "app" | "web" | "written"
@@ -59,7 +63,7 @@ const before: Record<string, string[]> = values.against
   : {}
 const answered: Record<string, string[]> = {}
 
-async function rulesText(source: TextRules) {
+async function rulesText(source: RemoteTextRules) {
   const dir = path.join(tmpdir(), "scryve-rules-search-eval")
   const file = path.join(dir, encodeURIComponent(source.url))
   if (existsSync(file) && Date.now() - statSync(file).mtimeMs < CACHE_HOURS * 3_600_000)
@@ -132,7 +136,7 @@ function evaluate(
   system: System,
   set: CaseSet,
   file: string,
-  source: TextRules,
+  source: RemoteTextRules,
   rules: ComprehensiveRules,
 ) {
   const cases: Case[] = JSON.parse(readFileSync(file, "utf8"))
