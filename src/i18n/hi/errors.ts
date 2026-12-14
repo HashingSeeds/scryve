@@ -25,6 +25,7 @@ export default {
   gameFull: "लॉबी भरी हुई है",
   gameMembershipRequired: "आप इस गेम में शामिल नहीं हैं",
   gameNotActive: "यह गेम चालू नहीं है",
+  gameNotFinished: "सिर्फ़ खत्म हुए गेम ही खाते में सेव किए जा सकते हैं",
   gameNotFound: "गेम नहीं मिला",
   guestDeckRequired: "होस्ट किए गए गेम में डेक ज़रूरी करने के लिए साइन इन करें",
   guestRateLimited:

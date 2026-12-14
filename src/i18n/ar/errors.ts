@@ -23,6 +23,7 @@ export default {
   gameFull: "الغرفة ممتلئة",
   gameMembershipRequired: "العضوية في المباراة مطلوبة",
   gameNotActive: "المباراة غير نشطة",
+  gameNotFinished: "يمكن حفظ المباريات المنتهية فقط في الحساب",
   gameNotFound: "المباراة غير موجودة",
   guestDeckRequired: "سجّل الدخول لاشتراط مجموعات أوراق في مباراة تستضيفها",
   guestRateLimited:

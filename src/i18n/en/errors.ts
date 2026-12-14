@@ -27,6 +27,7 @@ const errors = {
   // hi: “Game membership” means being one of this game's players, not a paid plan; never सदस्यता: “आप इस गेम में शामिल नहीं हैं”.
   gameMembershipRequired: "Game membership required",
   gameNotActive: "Game is not active",
+  gameNotFinished: "Only finished games can be saved to an account",
   gameNotFound: "Game not found",
   guestDeckRequired: "Sign in to require decks in a hosted game",
   guestRateLimited: "Guest play limit reached. Sign in to host or join more online games.",

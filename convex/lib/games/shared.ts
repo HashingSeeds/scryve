@@ -404,8 +404,13 @@ export async function clearWayToHostForGuest(
         ? await findGuestPlayer(ctx, existingHostedGame._id, replaceGuestToken)
         : null
       if (verifiedHost && verifiedHost._id === existingHostedGame.hostGuestPlayerId) {
-        await terminalizeGame(ctx, existingHostedGame, "abandoned", "host_abandoned")
-        continue
+        if (
+          status === "lobby" ||
+          isUntouchedRematch(existingHostedGame, await playersForGame(ctx, existingHostedGame._id))
+        ) {
+          await terminalizeGame(ctx, existingHostedGame, "abandoned", "host_abandoned")
+          continue
+        }
       }
       throw new ConvexError({
         code: "already_hosting",

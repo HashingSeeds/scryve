@@ -77,11 +77,11 @@ export async function limitGuestLobbyCreate(ctx: MutationCtx, deviceId: string) 
   if (!shared.ok) throw guestRateLimited(shared.retryAfter)
 }
 
-export async function limitGuestRematchCreate(ctx: MutationCtx, stableKey: string) {
+export async function tryLimitGuestRematchCreate(ctx: MutationCtx, stableKey: string) {
   const own = await gameRateLimiter.limit(ctx, "guestRematchCreate", { key: stableKey })
-  if (!own.ok) throw guestRateLimited(own.retryAfter)
+  if (!own.ok) return false
   const shared = await gameRateLimiter.limit(ctx, "guestRematchCreateGlobal")
-  if (!shared.ok) throw guestRateLimited(shared.retryAfter)
+  return shared.ok
 }
 
 export async function limitGuestSeatClaim(ctx: MutationCtx, deviceId?: string) {

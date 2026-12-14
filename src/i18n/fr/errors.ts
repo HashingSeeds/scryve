@@ -25,6 +25,7 @@ export default {
   gameFull: "Le salon est plein",
   gameMembershipRequired: "Vous devez faire partie de la partie",
   gameNotActive: "La partie n’est pas en cours",
+  gameNotFinished: "Seules les parties terminées peuvent être enregistrées sur un compte",
   gameNotFound: "Partie introuvable",
   guestDeckRequired: "Connectez-vous pour exiger des decks dans une partie hébergée",
   guestRateLimited:

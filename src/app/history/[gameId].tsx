@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import type { ViewStyle } from "react-native"
 import { View } from "react-native"
 import { router, useLocalSearchParams } from "expo-router"
+import { useUser } from "@clerk/expo"
 import { useConvexAuth, useMutation } from "convex/react"
 
 import { AlertNote } from "@/components/AlertNote"
@@ -12,6 +13,7 @@ import { useAuthAccess } from "@/features/auth/AuthContext"
 import { ConnectedGate } from "@/features/connected/ConnectedGate"
 import { ConnectedSummarySource } from "@/features/connected/ConnectedSummarySource"
 import { loadGuestSession, removeGuestSession } from "@/features/connected/guestSession"
+import { connectedProfileName } from "@/features/connected/useConnectedProfile"
 import { isDeviceGameOwner } from "@/features/game/localGameClaims"
 import { localGameRepository } from "@/features/game/localPersistence"
 import { namedDeck } from "@/features/stats/deckChoices"
@@ -33,7 +35,9 @@ function GuestSummarySavePrompt({
 }) {
   const { themed } = useAppTheme()
   const auth = useAuthAccess()
+  const { isLoaded: isUserLoaded, user } = useUser()
   const { isAuthenticated } = useConvexAuth()
+  const syncUser = useMutation(api.users.syncCurrent)
   const claimGuestSeat = useMutation(api.games.claimGuestSeat)
   const [status, setStatus] = useState<"prompt" | "saving" | "saved">("prompt")
   const [error, setError] = useState<string>()
@@ -42,27 +46,31 @@ function GuestSummarySavePrompt({
   const claimNow = useCallback(() => {
     setStatus("saving")
     setError(undefined)
-    void claimGuestSeat({ publicId, guestToken })
-      .then(() => {
-        removeGuestSession(publicId)
-        setStatus("saved")
+    void (async () => {
+      await syncUser({
+        displayName: connectedProfileName(user?.username),
+        avatarUrl: user?.imageUrl,
+        username: user?.username ?? "",
       })
-      .catch((cause) => {
-        setStatus("prompt")
-        setError(
-          convexErrorMessage(
-            cause,
-            cause instanceof Error ? cause.message : translate("connected:join.failed"),
-          ),
-        )
-      })
-  }, [claimGuestSeat, guestToken, publicId])
+      await claimGuestSeat({ publicId, guestToken })
+      removeGuestSession(publicId)
+      setStatus("saved")
+    })().catch((cause) => {
+      setStatus("prompt")
+      setError(
+        convexErrorMessage(
+          cause,
+          cause instanceof Error ? cause.message : translate("connected:join.failed"),
+        ),
+      )
+    })
+  }, [claimGuestSeat, guestToken, publicId, syncUser, user?.imageUrl, user?.username])
 
   useEffect(() => {
-    if (!isAuthenticated || attemptedRef.current) return
+    if (!isAuthenticated || !isUserLoaded || attemptedRef.current) return
     attemptedRef.current = true
     claimNow()
-  }, [claimNow, isAuthenticated])
+  }, [claimNow, isAuthenticated, isUserLoaded])
 
   if (status === "saved") {
     return (

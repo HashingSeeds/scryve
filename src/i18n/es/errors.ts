@@ -23,6 +23,7 @@ export default {
   gameFull: "La sala está llena",
   gameMembershipRequired: "Debes formar parte de la partida",
   gameNotActive: "La partida no está activa",
+  gameNotFinished: "Solo se pueden guardar partidas terminadas en una cuenta",
   gameNotFound: "No se encontró la partida",
   guestDeckRequired: "Inicia sesión para requerir mazos al crear una partida",
   guestRateLimited:

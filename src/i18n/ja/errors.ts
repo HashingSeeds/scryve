@@ -24,6 +24,7 @@ export default {
   gameFull: "ロビーは満員です",
   gameMembershipRequired: "ゲームの参加者である必要があります",
   gameNotActive: "ゲームは進行中ではありません",
+  gameNotFinished: "終了したゲームのみアカウントに保存できます",
   gameNotFound: "ゲームが見つかりません",
   guestDeckRequired: "ホストするゲームでデッキを必須にするにはサインインしてください",
   guestRateLimited:

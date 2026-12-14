@@ -601,6 +601,45 @@ describe("guest Cloud games", () => {
     const userA = await signedIn(t, "match-claim-user-a", "user_a")
     const userB = await signedIn(t, "match-claim-user-b", "user_b")
     await expect(
+      userB.mutation(api.games.claimGuestSeat, {
+        publicId: "guest-sec-match-game-02",
+        guestToken: hostToken,
+      }),
+    ).rejects.toThrow("Only finished games can be saved to an account")
+
+    const g2View = await t.query(api.games.lobbyProjection, {
+      publicId: "guest-sec-match-game-02",
+      guestToken: hostToken,
+    })
+    const g2HostSeat = g2View.players.find((p) => p.seat === 1)!
+    await t.mutation(api.games.changeLife, {
+      publicId: "guest-sec-match-game-02",
+      playerId: g2HostSeat.playerId,
+      operationId: "op-guest-sec-active-01",
+      delta: -2,
+      deviceId: "device-guest-sec-01",
+      clientCreatedAt: Date.now(),
+      guestToken: hostToken,
+    })
+    await expect(
+      t.mutation(
+        api.games.createLobby,
+        lobbyArgs({
+          publicId: "guest-sec-active-block-04",
+          deviceId: "device-guest-sec-01",
+          inviteToken: "6".repeat(43),
+          manualCodeCandidates: ["SEC007", "SEC008"],
+          replaceGuestToken: hostToken,
+        }),
+      ),
+    ).rejects.toThrow("You already host a lobby or active game")
+
+    await t.mutation(api.games.finishGame, {
+      publicId: "guest-sec-match-game-02",
+      result: { kind: "win", winnerPlayerIds: [g2HostSeat.playerId] },
+      guestToken: hostToken,
+    })
+    await expect(
       userA.mutation(api.games.claimGuestSeat, {
         publicId: replaced.publicId,
         guestToken: hostToken,
@@ -651,20 +690,26 @@ describe("guest Cloud games", () => {
       currentPublicId = nextPublicId
     }
 
-    let rematchErr: unknown
-    try {
-      await t.mutation(api.games.finishGame, {
-        publicId: currentPublicId,
+    const throttledFinish = await t.mutation(api.games.finishGame, {
+      publicId: currentPublicId,
+      guestToken: rlHostToken,
+      rematch: {
+        publicId: "guest-rematch-rl-blocked",
+        inviteToken: "9x".repeat(22).slice(0, 43),
+        manualCodeCandidates: ["RM9111", "RM9222"],
+      },
+    })
+    expect(throttledFinish.rematchPublicId).toBeUndefined()
+    const finishedLast = await t.query(api.games.lobbyProjection, {
+      publicId: currentPublicId,
+      guestToken: rlHostToken,
+    })
+    expect(finishedLast.status).toBe("finished")
+    await expect(
+      t.query(api.games.lobbyProjection, {
+        publicId: "guest-rematch-rl-blocked",
         guestToken: rlHostToken,
-        rematch: {
-          publicId: "guest-rematch-rl-blocked",
-          inviteToken: "9x".repeat(22).slice(0, 43),
-          manualCodeCandidates: ["RM9111", "RM9222"],
-        },
-      })
-    } catch (err) {
-      rematchErr = err
-    }
-    expect((rematchErr as { data?: { code?: string } }).data?.code).toBe("guest_rate_limited")
+      }),
+    ).rejects.toThrow("Game unavailable")
   })
 })

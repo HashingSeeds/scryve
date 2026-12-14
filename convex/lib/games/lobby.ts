@@ -602,6 +602,11 @@ export const claimGuestSeat = mutationHandler({
   handler: async (ctx, args) => {
     const user = await requireUser(ctx)
     const game = await gameByPublicId(ctx, args.publicId)
+    if (game.status !== "finished")
+      throw new ConvexError({
+        code: "game_not_finished",
+        message: "Only finished games can be saved to an account",
+      })
     const seat = await findGuestPlayer(ctx, game._id, args.guestToken)
     if (!seat) {
       const existing = await ctx.db
@@ -628,8 +633,12 @@ export const claimGuestSeat = mutationHandler({
           message: "You cannot claim a seat in a game with a blocked player",
         })
     }
-    const connectedMatch = game.matchId ? await ctx.db.get(game.matchId) : null
-    if (connectedMatch && connectedMatch.source === "connected") {
+    const rawMatch = game.matchId ? await ctx.db.get(game.matchId) : null
+    const connectedMatch =
+      rawMatch && rawMatch.source === "connected" && rawMatch.gameIds.includes(game._id)
+        ? rawMatch
+        : null
+    if (connectedMatch) {
       const matchSeat = connectedMatch.seats.find((entry) => entry.seat === seat.seat)
       if (matchSeat?.userId !== undefined && matchSeat.userId !== user._id)
         throw new ConvexError({

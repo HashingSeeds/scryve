@@ -13,7 +13,7 @@ import {
 } from "../auth"
 import { pinnedDeck } from "../deckKeys"
 import { deckHasPartners, deckStartingValue } from "../deckStartingValue"
-import { limitGuestRematchCreate } from "../gameRateLimits"
+import { tryLimitGuestRematchCreate } from "../gameRateLimits"
 import { mutationHandler } from "./handlers"
 import { applyActiveGameSetup, setupInviteValidator } from "./pregame"
 import {
@@ -109,7 +109,7 @@ async function startRematch(
     host.kind === "guest" ? (finished.hostGuestDeviceId ?? host.player.guestDeviceId) : undefined
   if (host.kind === "guest") {
     const stableKey = hostGuestDeviceId ?? host.player.guestTokenHash ?? String(host.player._id)
-    await limitGuestRematchCreate(ctx, stableKey)
+    if (!(await tryLimitGuestRematchCreate(ctx, stableKey))) return null
   }
   for (const status of ["lobby", "active"] as const) {
     const hosted =

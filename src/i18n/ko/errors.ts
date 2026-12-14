@@ -23,6 +23,7 @@ export default {
   gameFull: "로비가 가득 찼습니다",
   gameMembershipRequired: "게임 참가자만 사용할 수 있습니다",
   gameNotActive: "진행 중인 게임이 아닙니다",
+  gameNotFinished: "종료된 게임만 계정에 저장할 수 있습니다",
   gameNotFound: "게임을 찾을 수 없습니다",
   guestDeckRequired: "내가 만든 게임에서 덱을 필수로 설정하려면 로그인하세요",
   guestRateLimited:
