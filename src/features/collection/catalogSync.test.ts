@@ -699,4 +699,47 @@ describe("catalogSync", () => {
       global.fetch = origFetch
     }
   })
+
+  it("disambiguates Pokémon printings by collector ratio denominator when no set code is read", () => {
+    catalogDb.replacePrintings(
+      "pokemon",
+      [
+        {
+          game: "pokemon",
+          printingId: "base1-58",
+          cardId: "base1-58",
+          name: "Pikachu",
+          nameNormalized: "pikachu",
+          setCode: "base1",
+          setName: "Base Set",
+          collectorNumber: "58/102",
+          finishes: ["nonfoil"],
+        },
+        {
+          game: "pokemon",
+          printingId: "sv02-58",
+          cardId: "sv02-58",
+          name: "Pikachu",
+          nameNormalized: "pikachu",
+          setCode: "pal",
+          setName: "Paldea Evolved",
+          collectorNumber: "58/193",
+          finishes: ["nonfoil", "reverse_holo"],
+        },
+      ],
+      "v1",
+    )
+
+    const basePick = resolveScannedPrinting("pokemon", "Pikachu", {
+      collectorNumber: "58",
+      collectorDenominator: "102",
+    })
+    expect(basePick.printing?.printingId).toBe("base1-58")
+
+    const palPick = resolveScannedPrinting("pokemon", "Pikachu", {
+      collectorNumber: "58",
+      collectorDenominator: "193",
+    })
+    expect(palPick.printing?.printingId).toBe("sv02-58")
+  })
 })

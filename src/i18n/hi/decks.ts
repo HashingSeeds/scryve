@@ -466,6 +466,8 @@ export default {
       nonfoil: "नॉनफ़ॉइल",
       foil: "Foil",
       etched: "एचेड",
+      reverse_holo: "रिवर्स होलो",
+      first_ed: "फ़र्स्ट एडिशन",
     },
     condition: {
       NM: "NM",

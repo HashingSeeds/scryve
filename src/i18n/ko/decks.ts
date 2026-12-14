@@ -459,6 +459,8 @@ export default {
       nonfoil: "논포일",
       foil: "포일",
       etched: "에칭",
+      reverse_holo: "리버스 홀로",
+      first_ed: "초판",
     },
     condition: {
       NM: "NM",

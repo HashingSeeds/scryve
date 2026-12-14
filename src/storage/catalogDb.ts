@@ -724,7 +724,7 @@ const nativeCatalogDb: CatalogDb = {
   findPrintingBySetNumber(game, setCode, collectorNumber) {
     const normalizedSet = setCode.trim().toLowerCase()
     const rawNumber = collectorNumber.trim().toLowerCase()
-    const normalizedNumber = rawNumber.replace(/^0+/, "") || "0"
+    const numerator = rawNumber.split("/")[0]?.replace(/^0+/, "") || "0"
     const db = openCatalogNativeDb()
     const exact = db.getFirstSync<RawPrintingRow>(
       "SELECT * FROM printings WHERE game = ? AND set_code = ? AND collector_number = ?",
@@ -732,8 +732,13 @@ const nativeCatalogDb: CatalogDb = {
     )
     if (exact) return hydratePrinting(exact)
     const fallback = db.getFirstSync<RawPrintingRow>(
-      "SELECT * FROM printings WHERE game = ? AND set_code = ? AND COALESCE(NULLIF(LTRIM(collector_number, '0'), ''), '0') = ?",
-      [game, normalizedSet, normalizedNumber],
+      `SELECT * FROM printings WHERE game = ? AND set_code = ? AND COALESCE(NULLIF(LTRIM(
+        CASE WHEN INSTR(collector_number, '/') > 0
+          THEN SUBSTR(collector_number, 1, INSTR(collector_number, '/') - 1)
+          ELSE collector_number
+        END,
+        '0'), ''), '0') = ?`,
+      [game, normalizedSet, numerator],
     )
     return fallback ? hydratePrinting(fallback) : undefined
   },
@@ -807,6 +812,12 @@ const nativeCatalogDb: CatalogDb = {
       }
     }
     return result
+  },
+
+  listPrintingNames(game) {
+    return openCatalogNativeDb()
+      .getAllSync<{ name: string }>("SELECT DISTINCT name FROM printings WHERE game = ?", [game])
+      .map((row) => row.name)
   },
 
   getPricesForPrinting(game, printingId) {

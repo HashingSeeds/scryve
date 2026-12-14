@@ -4,7 +4,13 @@ const MANA_COSTS_AND_NUMBERS = /\{[^}]*\}|(?<![\p{L}\p{N}])\p{N}+(?![\p{L}\p{N}]
 const TRAILING_MANA_NUMBER = /\s+\d{1,2}$/
 const SET_CODE_LINE = /^(?:\p{Lu}{1,3}\s*)+$/u
 // why: denominator needs 2+ digits or a leading zero (e.g. 001/001) so creature power/toughness like 2/3 or 4/4 never parses as a collector ratio.
-const COLLECTOR_RATIO = /\b0*([1-9]\d{0,3}[a-z]?)\s*\/\s*(?:0+[1-9]\d{0,3}|[1-9]\d{1,3})\b/i
+const COLLECTOR_RATIO = /\b0*([1-9]\d{0,3}[a-z]?)\s*\/\s*(0+[1-9]\d{0,3}|[1-9]\d{1,3})\b/i
+// why: Pokémon Trainer/Galarian Gallery & Shiny Vault subsets print alphanumeric ratios like TG01/TG30, GG01/GG70, SV001/SV122.
+const POKEMON_SUBSET_RATIO = /\b((?:TG|GG|SV|SH|RC)\d{1,3})\s*\/\s*(?:TG|GG|SV|SH|RC)?(\d{2,3})\b/i
+const POKEMON_PROMO_NUMBER = /\b((?:SWSH|SVP|SM|XY|BW|DP|HGSS)\s*\d{2,4})\b/i
+const POKEMON_STAGE_PREFIX =
+  /^(?:BASIC|STAGE\s*[12]|RESTORED|VMAX|VSTAR|TRAINER|ITEM|SUPPORTER|STADIUM|POK[EÉ]MON\s+TOOL|ACE\s+SPEC|TECHNICAL\s+MACHINE|SPECIAL\s+ENERGY|BASIC\s+ENERGY)\b\s*/i
+const POKEMON_HP_NOISE = /\b(?:HP\s*\d{2,3}|\d{2,3}\s*HP)\b/gi
 const TOKEN_COLLECTOR_RATIO = /\b0*[1-9]\d{0,3}\s*\/\s*(?:0+[1-9]\d{0,3}|[1-9]\d{1,3})\s+T\b/
 const TOKEN_COLLECTOR_LINE = /^(?:T\s+0*\d{2,4}|0*\d{2,4}\s+T)\b/
 // why: single source of truth for both JS collector-strip parsing and native foil-star detection, so new TCG languages ship via OTA without a native rebuild.
@@ -61,6 +67,7 @@ export type CollectorHint = {
   setCode?: string
   candidateSetCodes?: string[]
   collectorNumber?: string
+  collectorDenominator?: string
   language?: string
   isFoilStar?: boolean
   isToken?: boolean
@@ -68,7 +75,12 @@ export type CollectorHint = {
   artist?: string
 }
 
-export function collectorHintFromCardBottom(blocks: readonly string[]): CollectorHint {
+export type CollectorScanProfile = "magic" | "pokemon_tcg" | "yugioh"
+
+export function collectorHintFromCardBottom(
+  blocks: readonly string[],
+  profile: CollectorScanProfile = "magic",
+): CollectorHint {
   const raw = blocks
     .flatMap((block) => block.split("\n"))
     .map((line) => line.trim())
@@ -79,14 +91,34 @@ export function collectorHintFromCardBottom(blocks: readonly string[]): Collecto
   let setCode: string | undefined
   const candidateSetCodes = new Set<string>()
   let collectorNumber: string | undefined
+  let collectorDenominator: string | undefined
   let language: string | undefined
-  const isFoilStar = FOIL_STAR.test(joined) || undefined
+  const isFoilStar = profile === "magic" ? FOIL_STAR.test(joined) || undefined : undefined
   let isToken: true | undefined
 
   for (const line of raw) {
-    if (TOKEN_COLLECTOR_RATIO.test(line) || TOKEN_COLLECTOR_LINE.test(line)) isToken = true
+    if (
+      profile === "magic" &&
+      (TOKEN_COLLECTOR_RATIO.test(line) || TOKEN_COLLECTOR_LINE.test(line))
+    ) {
+      isToken = true
+    }
+    if (profile === "pokemon_tcg" && !collectorNumber) {
+      const subset = POKEMON_SUBSET_RATIO.exec(line)
+      if (subset) {
+        collectorNumber = subset[1].toLowerCase()
+        collectorDenominator = subset[2].replace(/^0+/, "").toLowerCase()
+      } else {
+        const promo = POKEMON_PROMO_NUMBER.exec(line)
+        if (promo) collectorNumber = promo[1].replace(/\s+/g, "").toLowerCase()
+      }
+    }
     const ratio = COLLECTOR_RATIO.exec(line)
-    if (ratio && !collectorNumber) collectorNumber = ratio[1].toLowerCase()
+    if (ratio && !collectorNumber) {
+      collectorNumber = ratio[1].toLowerCase()
+      if (profile === "pokemon_tcg")
+        collectorDenominator = ratio[2].replace(/^0+/, "").toLowerCase()
+    }
 
     // why: matching original uppercase avoids treating lowercase English rules text ("will defend", "stop it", "cards from") as set/language codes.
     const setLang = SET_AND_LANG.exec(line) ?? SET_AND_GLUED_LANG.exec(line)
@@ -135,6 +167,7 @@ export function collectorHintFromCardBottom(blocks: readonly string[]): Collecto
       ? { candidateSetCodes: Array.from(candidateSetCodes) }
       : {}),
     ...(collectorNumber ? { collectorNumber } : {}),
+    ...(collectorDenominator ? { collectorDenominator } : {}),
     ...(language ? { language } : {}),
     ...(isFoilStar ? { isFoilStar } : {}),
     ...(isToken ? { isToken } : {}),
@@ -151,11 +184,22 @@ function looksLikeTitleText(line: string, minLetterShare: number) {
   return !SET_CODE_LINE.test(line)
 }
 
+function stripPokemonTitleNoise(line: string): string {
+  let cleaned = line.replace(POKEMON_HP_NOISE, " ").trim()
+  // why: Pokémon cards print a stage/trainer badge ("BASIC", "STAGE 2", "TRAINER", "SUPPORTER") to the left of or above the card name, while keeping suffixes like "ex", "V", "VSTAR", "VMAX", "GX" inside the name.
+  let previous = ""
+  while (cleaned !== previous) {
+    previous = cleaned
+    cleaned = cleaned.replace(POKEMON_STAGE_PREFIX, "").trim()
+  }
+  return cleaned
+}
+
 /**
  * why: titles like "Earth, Sector 001" contain real digits that stripping mana costs would erase,
  * so matching tries the digit-preserving reading before the number-stripped fallback.
  */
-export function cardTitleVariants(line: string): string[] {
+export function cardTitleVariants(line: string, profile: CollectorScanProfile = "magic"): string[] {
   const seen = new Set<string>()
   const out: string[] = []
   const push = (candidate: string, minLetterShare: number) => {
@@ -163,6 +207,14 @@ export function cardTitleVariants(line: string): string[] {
     if (!looksLikeTitleText(candidate, minLetterShare) || seen.has(key)) return
     seen.add(key)
     out.push(candidate)
+  }
+  if (profile === "pokemon_tcg") {
+    const pokemonClean = cleanNameLine(stripPokemonTitleNoise(line), MANA_COSTS)
+    if (pokemonClean) {
+      push(pokemonClean, 0.45)
+      const withoutTrailing = pokemonClean.replace(/\s+\d{1,3}$/, "").trim()
+      if (withoutTrailing !== pokemonClean) push(withoutTrailing, 0.5)
+    }
   }
   const withDigits = cleanNameLine(line, MANA_COSTS)
   if (/\d/.test(withDigits)) {

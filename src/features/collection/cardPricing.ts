@@ -31,7 +31,14 @@ export function normalizePrintingName(name: string): string {
 }
 
 export function normalizeCardFinish(finish: string | undefined): CardFinish {
-  if (finish === "foil" || finish === "etched") return finish
+  if (
+    finish === "foil" ||
+    finish === "etched" ||
+    finish === "reverse_holo" ||
+    finish === "first_ed"
+  ) {
+    return finish
+  }
   return "nonfoil"
 }
 
@@ -45,7 +52,7 @@ export function preferredFinish(
   }
   if (printing.finishes.includes("nonfoil")) return "nonfoil"
   const first = printing.finishes[0]
-  return first === "foil" || first === "etched" ? first : "nonfoil"
+  return normalizeCardFinish(first)
 }
 
 export interface PrintingPriceSummary {
@@ -56,7 +63,13 @@ export interface PrintingPriceSummary {
   updatedAt?: string
 }
 
-const RETAIL_FINISH_ORDER: readonly CardFinish[] = ["nonfoil", "foil", "etched"]
+const RETAIL_FINISH_ORDER: readonly CardFinish[] = [
+  "nonfoil",
+  "foil",
+  "reverse_holo",
+  "first_ed",
+  "etched",
+]
 
 function pickPriceCents(
   rows: readonly CatalogPrice[],

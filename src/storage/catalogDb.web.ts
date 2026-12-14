@@ -17,7 +17,8 @@ const pricesByPrinting = new Map<string, CatalogPrice[]>()
 const storeConditionsByPrinting = new Map<string, CatalogStoreCondition[]>()
 
 function normalizeCollectorNumber(value: string) {
-  return value.trim().toLowerCase().replace(/^0+/, "") || "0"
+  const numerator = value.trim().toLowerCase().split("/")[0] ?? ""
+  return numerator.replace(/^0+/, "") || "0"
 }
 
 function printingKey(game: string, printingId: string) {
@@ -186,6 +187,14 @@ export const catalogDb: CatalogDb = {
       if (list && list.length > 0) result.set(cardId, list)
     }
     return result
+  },
+
+  listPrintingNames(game) {
+    const names = new Set<string>()
+    for (const entry of printingsByKey.values()) {
+      if (entry.game === game) names.add(entry.name)
+    }
+    return [...names]
   },
 
   getPricesForPrinting(game, printingId) {

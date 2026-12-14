@@ -2,6 +2,9 @@ import { useEffect, useState } from "react"
 import { useConvex } from "convex/react"
 import type { FunctionReturnType } from "convex/server"
 
+import { useCatalogSync } from "@/features/collection/catalogSync"
+import { supportsCardScanning } from "@/features/collection/systemCapabilities"
+import { catalogDb } from "@/storage/catalogDb"
 import { registerMemoryPressureCleaner } from "@/utils/memoryPressure"
 import { loadString, saveString } from "@/utils/storage"
 
@@ -15,9 +18,11 @@ const CARD_NAMES_KEY = "scryve.cards.names.v2"
 const CARD_NAMES_MAX_AGE_MS = 7 * 86_400_000
 
 let lastBuilt: { catalog: CardNameCatalog; index: CardNameIndex } | undefined
+const localNameIndexes = new Map<string, { version: number; index: CardNameIndex }>()
 
 export function clearCardNameIndexCache() {
   lastBuilt = undefined
+  localNameIndexes.clear()
 }
 
 registerMemoryPressureCleaner(clearCardNameIndexCache)
@@ -30,6 +35,16 @@ function indexFor(catalog: CardNameCatalog) {
     lastBuilt = { catalog, index: catalogNameIndex(catalog) }
   }
   return lastBuilt.index
+}
+
+function localIndexFor(game: string, version: number): CardNameIndex | undefined {
+  const cached = localNameIndexes.get(game)
+  if (cached && cached.version === version) return cached.index
+  const names = catalogDb.listPrintingNames(game)
+  if (names.length === 0) return undefined
+  const index = cardNameIndex(names)
+  localNameIndexes.set(game, { version, index })
+  return index
 }
 
 function cachedCatalog() {
@@ -52,12 +67,22 @@ function cachedCatalog() {
 
 export function useCardNameIndex(game: string, deviceId: string, wanted: boolean) {
   const convex = useConvex()
+  const scryfallCatalog =
+    systemDefinition(game)?.integration.capabilities.cardCatalog.provider === "scryfall"
+  const localCatalog = !scryfallCatalog && supportsCardScanning(game)
+  const catalogSync = useCatalogSync(game, wanted && localCatalog)
   const [index, setIndex] = useState<CardNameIndex>()
 
   useEffect(() => {
-    const scryfallCatalog =
-      systemDefinition(game)?.integration.capabilities.cardCatalog.provider === "scryfall"
-    if (!wanted || !scryfallCatalog) return
+    if (!wanted) return
+    if (localCatalog) {
+      setIndex(localIndexFor(game, catalogSync.version))
+      return
+    }
+    if (!scryfallCatalog) {
+      setIndex(undefined)
+      return
+    }
     let active = true
     const cached = cachedCatalog()
     if (cached) setIndex(indexFor(cached))
@@ -75,7 +100,7 @@ export function useCardNameIndex(game: string, deviceId: string, wanted: boolean
     return () => {
       active = false
     }
-  }, [convex, deviceId, game, wanted])
+  }, [catalogSync.version, convex, deviceId, game, localCatalog, scryfallCatalog, wanted])
 
   return index
 }

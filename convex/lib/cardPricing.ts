@@ -5,9 +5,17 @@ export const MTG_PRICES_PATH = "/datasets/mtg/prices.json"
 export const MTG_PRINTINGS_URL = `https://ygo-images.scryve.sow.care${MTG_PRINTINGS_PATH}`
 export const MTG_PRICES_URL = `https://ygo-images.scryve.sow.care${MTG_PRICES_PATH}`
 
+export function printingsPackPath(game: string): string {
+  return `/datasets/${game}/printings.json`
+}
+
+export function pricesPackPath(game: string): string {
+  return `/datasets/${game}/prices.json`
+}
+
 export type CardCondition = "NM" | "LP" | "MP" | "HP" | "DMG"
 export type CheckoutCondition = "NM" | "LP+" | "Any"
-export type CardFinish = "nonfoil" | "foil" | "etched"
+export type CardFinish = "nonfoil" | "foil" | "etched" | "reverse_holo" | "first_ed"
 export type PriceSource = "tcgplayer" | "cardkingdom" | "cardkingdom_buylist" | "cardmarket"
 
 export const CONDITION_MULTIPLIERS: Record<CardCondition, number> = {
@@ -21,6 +29,8 @@ export const CONDITION_MULTIPLIERS: Record<CardCondition, number> = {
 export const FINISH_BIT_NONFOIL = 1
 export const FINISH_BIT_FOIL = 2
 export const FINISH_BIT_ETCHED = 4
+export const FINISH_BIT_REVERSE_HOLO = 8
+export const FINISH_BIT_FIRST_ED = 16
 
 export type MtgPrintingTuple = [
   scryfallId: string,
@@ -52,6 +62,8 @@ export const MANA_POOL_PRICE_COLUMN = 9
 export const STOCK_METADATA_COLUMN = 12
 // why: per-store minimum-condition tiers (NM, LP+, Any) trail stock metadata so older clients ignore them.
 export const CONDITION_METADATA_COLUMN = 16
+// why: non-MTG finish prices (Pokémon Reverse Holo, Yu-Gi-Oh! 1st Edition) trail MTG's columns so MTG packs stay unchanged.
+export const EXTRA_FINISH_PRICE_COLUMN = 24
 
 export interface MtgPricesPack {
   version: string
@@ -104,6 +116,8 @@ export interface DecodedPrice {
   ckAnyQty?: number
   mpNmCents?: number
   mpAnyCents?: number
+  usdReverseHoloCents?: number
+  usdFirstEdCents?: number
 }
 
 const SCRYFALL_IMAGE_PREFIX = "https://cards.scryfall.io/"
@@ -130,6 +144,8 @@ export function encodeFinishes(finishes: readonly string[]): number {
     if (finish === "nonfoil") mask |= FINISH_BIT_NONFOIL
     else if (finish === "foil") mask |= FINISH_BIT_FOIL
     else if (finish === "etched") mask |= FINISH_BIT_ETCHED
+    else if (finish === "reverse_holo") mask |= FINISH_BIT_REVERSE_HOLO
+    else if (finish === "first_ed") mask |= FINISH_BIT_FIRST_ED
   }
   return mask || FINISH_BIT_NONFOIL
 }
@@ -139,12 +155,16 @@ export function decodeFinishes(mask: number): CardFinish[] {
   if (mask & FINISH_BIT_NONFOIL) finishes.push("nonfoil")
   if (mask & FINISH_BIT_FOIL) finishes.push("foil")
   if (mask & FINISH_BIT_ETCHED) finishes.push("etched")
+  if (mask & FINISH_BIT_REVERSE_HOLO) finishes.push("reverse_holo")
+  if (mask & FINISH_BIT_FIRST_ED) finishes.push("first_ed")
   return finishes.length > 0 ? finishes : ["nonfoil"]
 }
 
 export function encodeRarity(rarity: string | undefined): string {
   if (!rarity) return "c"
-  return RARITY_CODES[rarity.toLowerCase()] ?? rarity.slice(0, 1).toLowerCase()
+  const trimmed = rarity.trim()
+  if (!trimmed) return "c"
+  return RARITY_CODES[trimmed.toLowerCase()] ?? trimmed
 }
 
 export function decodeRarity(code: string): string {
@@ -166,7 +186,10 @@ export function expandScryfallImageUrls(imagePath: string): {
 } {
   if (!imagePath) return {}
   if (imagePath.startsWith("http://") || imagePath.startsWith("https://")) {
-    return { imageUrl: imagePath, smallImageUrl: imagePath }
+    const smallImageUrl = imagePath.endsWith("/high.webp")
+      ? `${imagePath.slice(0, -"/high.webp".length)}/low.webp`
+      : imagePath
+    return { imageUrl: imagePath, smallImageUrl }
   }
   return {
     imageUrl: `${SCRYFALL_IMAGE_PREFIX}normal/${imagePath}`,
@@ -222,6 +245,8 @@ export function decodePriceTuple(printingId: string, tuple: MtgPriceTuple): Deco
     ckAnyQty: at(CONDITION_METADATA_COLUMN + 5),
     mpNmCents: at(CONDITION_METADATA_COLUMN + 6),
     mpAnyCents: at(CONDITION_METADATA_COLUMN + 7),
+    usdReverseHoloCents: at(EXTRA_FINISH_PRICE_COLUMN),
+    usdFirstEdCents: at(EXTRA_FINISH_PRICE_COLUMN + 1),
   }
 }
 
@@ -361,11 +386,15 @@ export function priceCentsForFinish(
     base =
       normalized === "etched"
         ? price.usdEtchedCents
-        : normalized === "foil"
-          ? price.usdFoilCents
-          : normalized === "nonfoil"
-            ? price.usdCents
-            : undefined
+        : normalized === "reverse_holo"
+          ? price.usdReverseHoloCents
+          : normalized === "first_ed"
+            ? price.usdFirstEdCents
+            : normalized === "foil"
+              ? price.usdFoilCents
+              : normalized === "nonfoil"
+                ? price.usdCents
+                : undefined
   }
   if (base === undefined) return undefined
   const multiplier = CONDITION_MULTIPLIERS[condition as CardCondition] ?? 1

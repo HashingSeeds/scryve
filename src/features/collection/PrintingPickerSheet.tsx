@@ -14,9 +14,9 @@ import type { ThemedStyle } from "@/theme/types"
 import { listCardPrintings, pricePrintingSummaries } from "./cardPricing"
 import { useCatalogSync } from "./catalogSync"
 import { PrintingList } from "./PrintingList"
+import { systemCommerceCapabilities } from "./systemCapabilities"
 import type { CardCondition, CardFinish } from "../../../convex/lib/cardPricing"
 
-const FINISHES: readonly CardFinish[] = ["nonfoil", "foil", "etched"]
 const CONDITIONS: readonly CardCondition[] = ["NM", "LP", "MP", "HP", "DMG"]
 // why: a filter field over three printings is noise; long lists are the ones worth filtering.
 const PRINT_FILTER_THRESHOLD = 10
@@ -61,6 +61,7 @@ export function PrintingPickerSheet({
 }) {
   const { themed, theme } = useAppTheme()
   const { version } = useCatalogSync(game, visible)
+  const finishes = systemCommerceCapabilities(game).finishes
   const [finish, setFinish] = useState<CardFinish>(initialFinish)
   const [condition, setCondition] = useState<CardCondition>(initialCondition)
   const [filter, setFilter] = useState("")
@@ -120,7 +121,7 @@ export function PrintingPickerSheet({
         {choosesCopy ? (
           <>
             <View style={themed($pillRow)}>
-              {FINISHES.map((option) => (
+              {finishes.map((option) => (
                 <ChoiceButton
                   key={option}
                   compact

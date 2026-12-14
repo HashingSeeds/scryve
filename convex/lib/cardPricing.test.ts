@@ -140,4 +140,48 @@ describe("cardPricing", () => {
       mpAnyCents: 95,
     })
   })
+
+  it("supports reverse_holo and first_ed finishes, full rarity labels, and TCGdex image expansion", () => {
+    const mask = encodeFinishes(["nonfoil", "foil", "reverse_holo", "first_ed"])
+    expect(decodeFinishes(mask)).toEqual(["nonfoil", "foil", "reverse_holo", "first_ed"])
+    expect(expandScryfallImageUrls("https://assets.tcgdex.net/en/sv/sv03/125/high.webp")).toEqual({
+      imageUrl: "https://assets.tcgdex.net/en/sv/sv03/125/high.webp",
+      smallImageUrl: "https://assets.tcgdex.net/en/sv/sv03/125/low.webp",
+    })
+    const decoded = decodeMtgPrintingsPack({
+      version: "2026-12-14",
+      sets: { obf: "Obsidian Flames" },
+      rows: [
+        [
+          "sv03-125",
+          "sv03-125",
+          "Charizard ex",
+          "obf",
+          "125/197",
+          encodeRarity("Double Rare"),
+          encodeFinishes(["foil", "reverse_holo"]),
+          509879,
+          "https://assets.tcgdex.net/en/sv/sv03/125/high.webp",
+          "",
+        ],
+      ],
+    })
+    expect(decoded.printings[0].rarity).toBe("Double Rare")
+    expect(decoded.printings[0].smallImageUrl).toBe(
+      "https://assets.tcgdex.net/en/sv/sv03/125/low.webp",
+    )
+
+    const values = new Array<number | undefined>(26)
+    values[0] = 100
+    values[24] = 250
+    values[25] = 400
+    const pack = decodeMtgPricesPack({
+      version: "2026-12-14",
+      asOf: 1_765_000_000_000,
+      prices: { "sv03-125": trimPriceTuple(values)! },
+    })
+    expect(priceCentsForFinish(pack.prices[0], "nonfoil")).toBe(100)
+    expect(priceCentsForFinish(pack.prices[0], "reverse_holo")).toBe(250)
+    expect(priceCentsForFinish(pack.prices[0], "first_ed")).toBe(400)
+  })
 })

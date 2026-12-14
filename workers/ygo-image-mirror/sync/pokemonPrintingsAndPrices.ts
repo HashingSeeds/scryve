@@ -1,0 +1,465 @@
+import { pathToFileURL } from "node:url"
+import { gzipSync } from "node:zlib"
+
+import {
+  extendedDataValue,
+  fetchJsonWithRetry,
+  fetchTcgcsvGroupPrices,
+  fetchTcgcsvGroupProducts,
+  fetchTcgcsvGroups,
+  mapConcurrent,
+  uploadDatasetPack,
+  type Fetch,
+  type TcgcsvGroup,
+  type TcgcsvPrice,
+  type TcgcsvProduct,
+} from "./tcgcsv"
+import {
+  encodeFinishes,
+  encodeRarity,
+  EXTRA_FINISH_PRICE_COLUMN,
+  type MtgPricesPack,
+  type MtgPriceTuple,
+  type MtgPrintingsPack,
+  type MtgPrintingTuple,
+  parsePriceCents,
+  pricesPackPath,
+  printingsPackPath,
+  trimPriceTuple,
+} from "../../../convex/lib/cardPricing"
+import { objectRecord } from "../../../convex/lib/scryfall"
+
+import { mirrorOrigin } from "./index"
+
+const TCGDEX_BASE_URL = "https://api.tcgdex.net/v2/en"
+const TCGCSV_POKEMON_CATEGORY_ID = 3
+const CONCURRENCY = 12
+const MIN_PRINTINGS = 12_000
+const MIN_PRICES = 8_000
+const POKEMON_PRINTINGS_PATH = printingsPackPath("pokemon")
+const POKEMON_PRICES_PATH = pricesPackPath("pokemon")
+
+type SyncOptions = {
+  mirrorBaseUrl: string
+  mirrorToken: string
+  dryRun?: boolean
+  minPrintings?: number
+  minPrices?: number
+  fetch?: Fetch
+  report?: (entry: Record<string, unknown>) => void
+}
+
+interface TcgdexSetCard {
+  id: string
+  localId: string
+  name: string
+  image?: string
+}
+
+interface TcgdexSetDetail {
+  id: string
+  name: string
+  officialCode?: string
+  tcgOnline?: string
+  officialCount?: number
+  cards: TcgdexSetCard[]
+}
+
+interface MatchedProduct {
+  productId: number
+  rarity?: string
+  imageUrl?: string
+  normalCents?: number
+  foilCents?: number
+  reverseHoloCents?: number
+  finishes: string[]
+}
+
+function stringValue(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim() !== "" ? value.trim() : undefined
+}
+
+function finiteNumber(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) ? value : undefined
+}
+
+function normalizeName(name: string): string {
+  return name
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/['’]/g, "")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim()
+}
+
+function normalizeSetTitle(name: string): string {
+  // why: TCGCSV prefixes Pokémon groups with era codes ("SV03: Obsidian Flames", "SWSH12: Silver Tempest") that TCGdex omits.
+  const stripped = name
+    .replace(/^(?:sv|swsh|sm|xy|bw|me|m|ex|dp|pl|hgss|ecard|pop)[a-z0-9.-]*\s*[:\-–]\s*/i, "")
+    .replace(/^(?:scarlet\s*&\s*violet|sword\s*&\s*shield|sun\s*&\s*moon)\s*[:\-–]\s*/i, "")
+  return normalizeName(stripped)
+}
+
+function collectorNumerator(value: string): string {
+  const part = value.trim().split("/")[0] ?? ""
+  return part.toLowerCase().replace(/^0+/, "") || "0"
+}
+
+function isPocketSet(setId: string, name: string): boolean {
+  const lowerId = setId.toLowerCase()
+  const lowerName = name.toLowerCase()
+  return (
+    lowerId.startsWith("tcgp") ||
+    lowerId === "a1" ||
+    /^a\d[a-z]?$/.test(lowerId) ||
+    lowerName.includes("tcg pocket")
+  )
+}
+
+async function fetchTcgdexSets(fetcher: Fetch): Promise<TcgdexSetDetail[]> {
+  const rawList = await fetchJsonWithRetry(`${TCGDEX_BASE_URL}/sets`, fetcher)
+  if (!Array.isArray(rawList)) throw new Error("TCGdex sets list is not an array")
+  const setIds: string[] = []
+  for (const item of rawList) {
+    const record = objectRecord(item)
+    const id = stringValue(record?.id)
+    const name = stringValue(record?.name) ?? ""
+    if (!id || isPocketSet(id, name)) continue
+    setIds.push(id)
+  }
+
+  const details = await mapConcurrent(setIds, CONCURRENCY, async (id) => {
+    const payload = objectRecord(
+      await fetchJsonWithRetry(`${TCGDEX_BASE_URL}/sets/${encodeURIComponent(id)}`, fetcher),
+    )
+    if (!payload) return undefined
+    const name = stringValue(payload.name)
+    const rawCards = Array.isArray(payload.cards) ? payload.cards : []
+    if (!name || rawCards.length === 0) return undefined
+    const abbrev = objectRecord(payload.abbreviation)
+    const cardCount = objectRecord(payload.cardCount)
+    const cards: TcgdexSetCard[] = []
+    for (const rawCard of rawCards) {
+      const card = objectRecord(rawCard)
+      const cardId = stringValue(card?.id)
+      const localId = stringValue(card?.localId)
+      const cardName = stringValue(card?.name)
+      const image = stringValue(card?.image)
+      if (!cardId || !localId || !cardName) continue
+      if (image?.includes("/tcgp/")) continue
+      cards.push({ id: cardId, localId, name: cardName, ...(image ? { image } : {}) })
+    }
+    if (cards.length === 0) return undefined
+    return {
+      id,
+      name,
+      officialCode: stringValue(abbrev?.official),
+      tcgOnline: stringValue(payload.tcgOnline),
+      officialCount: finiteNumber(cardCount?.official),
+      cards,
+    } satisfies TcgdexSetDetail
+  })
+
+  return details.filter((set): set is TcgdexSetDetail => set !== undefined)
+}
+
+function summarizeProductPrices(rows: readonly TcgcsvPrice[]): {
+  normalCents?: number
+  foilCents?: number
+  reverseHoloCents?: number
+  finishes: string[]
+} {
+  let normalCents: number | undefined
+  let foilCents: number | undefined
+  let reverseHoloCents: number | undefined
+  const finishes = new Set<string>()
+  const pickMin = (current: number | undefined, candidate: number | undefined) => {
+    if (candidate === undefined || candidate <= 0) return current
+    return current === undefined ? candidate : Math.min(current, candidate)
+  }
+
+  for (const row of rows) {
+    const cents =
+      parsePriceCents(row.marketPrice) ??
+      parsePriceCents(row.midPrice) ??
+      parsePriceCents(row.lowPrice)
+    const sub = row.subTypeName.toLowerCase()
+    if (sub.includes("reverse")) {
+      finishes.add("reverse_holo")
+      reverseHoloCents = pickMin(reverseHoloCents, cents)
+    } else if (sub.includes("holo") || sub.includes("foil")) {
+      finishes.add("foil")
+      foilCents = pickMin(foilCents, cents)
+    } else {
+      finishes.add("nonfoil")
+      normalCents = pickMin(normalCents, cents)
+    }
+  }
+  return {
+    normalCents,
+    foilCents,
+    reverseHoloCents,
+    finishes: finishes.size > 0 ? [...finishes] : ["nonfoil"],
+  }
+}
+
+function buildGroupMatcher(groups: readonly TcgcsvGroup[]) {
+  const byAbbrev = new Map<string, TcgcsvGroup[]>()
+  const byTitle = new Map<string, TcgcsvGroup[]>()
+  for (const group of groups) {
+    if (group.abbreviation) {
+      const key = group.abbreviation.toLowerCase()
+      byAbbrev.set(key, [...(byAbbrev.get(key) ?? []), group])
+    }
+    const title = normalizeSetTitle(group.name)
+    if (title) byTitle.set(title, [...(byTitle.get(title) ?? []), group])
+  }
+
+  return (set: TcgdexSetDetail): TcgcsvGroup | undefined => {
+    const title = normalizeSetTitle(set.name)
+    const titleHits = byTitle.get(title)
+    if (titleHits?.length === 1) return titleHits[0]
+    for (const code of [set.officialCode, set.tcgOnline, set.id]) {
+      if (!code) continue
+      const primary = code.split(":")[0]?.toLowerCase()
+      if (!primary) continue
+      const abbrevHits = byAbbrev.get(primary)
+      if (abbrevHits?.length === 1) return abbrevHits[0]
+      if (abbrevHits && titleHits) {
+        const both = abbrevHits.find((group) => titleHits.some((t) => t.groupId === group.groupId))
+        if (both) return both
+      }
+    }
+    return titleHits?.[0]
+  }
+}
+
+function indexGroupProducts(
+  products: readonly TcgcsvProduct[],
+  prices: readonly TcgcsvPrice[],
+): {
+  byNumberAndName: Map<string, MatchedProduct>
+  byNumber: Map<string, MatchedProduct[]>
+  byName: Map<string, MatchedProduct[]>
+} {
+  const pricesByProduct = new Map<number, TcgcsvPrice[]>()
+  for (const price of prices) {
+    const list = pricesByProduct.get(price.productId) ?? []
+    list.push(price)
+    pricesByProduct.set(price.productId, list)
+  }
+
+  const byNumberAndName = new Map<string, MatchedProduct>()
+  const byNumber = new Map<string, MatchedProduct[]>()
+  const byName = new Map<string, MatchedProduct[]>()
+
+  for (const product of products) {
+    const number = extendedDataValue(product, "Number")
+    if (!number) continue
+    const summary = summarizeProductPrices(pricesByProduct.get(product.productId) ?? [])
+    const matched: MatchedProduct = {
+      productId: product.productId,
+      rarity: extendedDataValue(product, "Rarity"),
+      imageUrl: product.imageUrl,
+      ...summary,
+    }
+    const numKey = collectorNumerator(number)
+    const nameKey = normalizeName(product.cleanName ?? product.name)
+    const pairKey = `${numKey}\u0000${nameKey}`
+    if (!byNumberAndName.has(pairKey)) byNumberAndName.set(pairKey, matched)
+    const numList = byNumber.get(numKey) ?? []
+    numList.push(matched)
+    byNumber.set(numKey, numList)
+    const nameList = byName.get(nameKey) ?? []
+    nameList.push(matched)
+    byName.set(nameKey, nameList)
+  }
+
+  return { byNumberAndName, byNumber, byName }
+}
+
+function pickProductForCard(
+  index: ReturnType<typeof indexGroupProducts>,
+  localId: string,
+  name: string,
+): MatchedProduct | undefined {
+  const numKey = collectorNumerator(localId)
+  const nameKey = normalizeName(name)
+  const exact = index.byNumberAndName.get(`${numKey}\u0000${nameKey}`)
+  if (exact) return exact
+  const sameNumber = index.byNumber.get(numKey)
+  if (sameNumber?.length === 1) return sameNumber[0]
+  if (sameNumber && sameNumber.length > 1) {
+    // why: TCGplayer sometimes appends card numbers or art labels ("Charizard ex - 125/197") to the product name.
+    const prefixMatch = sameNumber.find((candidate) => candidate.productId > 0)
+    if (prefixMatch) return prefixMatch
+  }
+  const sameName = index.byName.get(nameKey)
+  return sameName?.length === 1 ? sameName[0] : undefined
+}
+
+export async function buildPokemonPrintingsAndPrices(
+  fetcher: Fetch = fetch,
+  report: (entry: Record<string, unknown>) => void = () => {},
+): Promise<{
+  printingsPack: MtgPrintingsPack
+  pricesPack: MtgPricesPack
+}> {
+  const [tcgdexSets, tcgcsvGroups] = await Promise.all([
+    fetchTcgdexSets(fetcher),
+    fetchTcgcsvGroups(TCGCSV_POKEMON_CATEGORY_ID, fetcher),
+  ])
+
+  const matchGroup = buildGroupMatcher(tcgcsvGroups)
+  const matchedGroupIds = new Set<number>()
+  const setToGroup = new Map<string, TcgcsvGroup>()
+  for (const set of tcgdexSets) {
+    const group = matchGroup(set)
+    if (group) {
+      setToGroup.set(set.id, group)
+      matchedGroupIds.add(group.groupId)
+    }
+  }
+
+  const groupIndexes = new Map<number, ReturnType<typeof indexGroupProducts>>()
+  await mapConcurrent([...matchedGroupIds], CONCURRENCY, async (groupId) => {
+    const [products, prices] = await Promise.all([
+      fetchTcgcsvGroupProducts(TCGCSV_POKEMON_CATEGORY_ID, groupId, fetcher),
+      fetchTcgcsvGroupPrices(TCGCSV_POKEMON_CATEGORY_ID, groupId, fetcher),
+    ])
+    groupIndexes.set(groupId, indexGroupProducts(products, prices))
+  })
+
+  const sets: Record<string, string> = {}
+  const rows: MtgPrintingTuple[] = []
+  const prices: Record<string, MtgPriceTuple> = {}
+  let matchedCount = 0
+
+  for (const set of tcgdexSets) {
+    const setCode = (set.officialCode?.split(":")[0] ?? set.tcgOnline ?? set.id).toLowerCase()
+    if (!sets[setCode]) sets[setCode] = set.name
+    const group = setToGroup.get(set.id)
+    const groupIndex = group ? groupIndexes.get(group.groupId) : undefined
+
+    for (const card of set.cards) {
+      const matched = groupIndex
+        ? pickProductForCard(groupIndex, card.localId, card.name)
+        : undefined
+      if (matched) matchedCount += 1
+      const collectorNumber =
+        set.officialCount && set.officialCount > 0 && /^\d+[a-z]?$/i.test(card.localId)
+          ? `${card.localId}/${set.officialCount}`
+          : card.localId
+      const imagePath = card.image ? `${card.image}/high.webp` : (matched?.imageUrl ?? "")
+      const finishes = matched?.finishes ?? ["nonfoil"]
+      rows.push([
+        card.id,
+        card.id,
+        card.name,
+        setCode,
+        collectorNumber,
+        encodeRarity(matched?.rarity),
+        encodeFinishes(finishes),
+        matched?.productId ?? 0,
+        imagePath,
+        "",
+      ])
+
+      if (matched) {
+        const values = new Array<number | undefined>(EXTRA_FINISH_PRICE_COLUMN + 1)
+        values[0] = matched.normalCents
+        values[1] = matched.foilCents
+        values[EXTRA_FINISH_PRICE_COLUMN] = matched.reverseHoloCents
+        const tuple = trimPriceTuple(values)
+        if (tuple) prices[card.id] = tuple
+      }
+    }
+  }
+
+  report({
+    event: "pokemon_catalog_joined",
+    tcgdexSets: tcgdexSets.length,
+    matchedSets: setToGroup.size,
+    totalCards: rows.length,
+    matchedProducts: matchedCount,
+    pricedCards: Object.keys(prices).length,
+  })
+
+  const version = new Date().toISOString()
+  return {
+    printingsPack: { version, sets, rows },
+    pricesPack: { version, asOf: Date.now(), prices },
+  }
+}
+
+export async function syncPokemonPrintingsAndPrices(options: SyncOptions) {
+  const fetcher = options.fetch ?? fetch
+  const report = options.report ?? ((entry) => console.log(JSON.stringify(entry)))
+  const minPrintings = options.minPrintings ?? MIN_PRINTINGS
+  const minPrices = options.minPrices ?? MIN_PRICES
+
+  const { printingsPack, pricesPack } = await buildPokemonPrintingsAndPrices(fetcher, report)
+  const printingsJson = JSON.stringify(printingsPack)
+  const pricesJson = JSON.stringify(pricesPack)
+  const printingsGzip = gzipSync(printingsJson, { level: 9 })
+  const pricesGzip = gzipSync(pricesJson, { level: 9 })
+  const priceCount = Object.keys(pricesPack.prices).length
+
+  const result = {
+    version: printingsPack.version,
+    printings: printingsPack.rows.length,
+    prices: priceCount,
+    printingsRawBytes: Buffer.byteLength(printingsJson),
+    printingsGzipBytes: printingsGzip.byteLength,
+    pricesRawBytes: Buffer.byteLength(pricesJson),
+    pricesGzipBytes: pricesGzip.byteLength,
+  }
+  report({ event: "pokemon_pricing_packs_built", ...result })
+
+  if (printingsPack.rows.length < minPrintings) {
+    throw new Error(
+      `Refusing to upload ${printingsPack.rows.length} Pokémon printings; expected at least ${minPrintings}`,
+    )
+  }
+  if (priceCount < minPrices) {
+    throw new Error(
+      `Refusing to upload ${priceCount} Pokémon prices; expected at least ${minPrices}`,
+    )
+  }
+  if (options.dryRun) return result
+
+  const origin = mirrorOrigin(options.mirrorBaseUrl)
+  if (!options.mirrorToken) throw new Error("YGO_MIRROR_TOKEN is required")
+
+  await uploadDatasetPack(
+    fetcher,
+    origin,
+    options.mirrorToken,
+    POKEMON_PRINTINGS_PATH,
+    printingsGzip,
+  )
+  await uploadDatasetPack(fetcher, origin, options.mirrorToken, POKEMON_PRICES_PATH, pricesGzip)
+  report({ event: "pokemon_pricing_packs_uploaded", ...result })
+  return result
+}
+
+async function main() {
+  await syncPokemonPrintingsAndPrices({
+    mirrorBaseUrl: process.env.YGO_MIRROR_BASE_URL ?? "",
+    mirrorToken: process.env.YGO_MIRROR_TOKEN ?? "",
+    dryRun: process.argv.includes("--dry-run"),
+  })
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  void main().catch((error: unknown) => {
+    console.error(
+      JSON.stringify({
+        event: "sync_failed",
+        error: error instanceof Error ? error.message : "Unknown error",
+      }),
+    )
+    process.exitCode = 1
+  })
+}
