@@ -92,17 +92,33 @@ describe("autoAssignUsername", () => {
     expect(reload).toHaveBeenCalledTimes(1)
   })
 
-  it("stops retrying with failed when wrong_account happens while still mounted for the same active user", async () => {
-    mockAction.mockResolvedValue({ status: "wrong_account" })
+  it("stops retrying on wrong_account during the same session and resets when a new session starts", async () => {
+    mockAction.mockResolvedValueOnce({ status: "wrong_account" })
+    mockAction.mockResolvedValueOnce({ status: "assigned", username: "fresh-otter-09" })
+    const reload = jest.fn(async () => undefined)
     mockUser = {
       id: "user-mismatch",
       username: null,
-      reload: jest.fn(async () => undefined),
+      reload,
       update: jest.fn(async () => undefined),
     }
     const hook = renderHook(() => useAutoAssignUsername(true))
     await waitFor(() => expect(hook.result.current.failed).toBe(true))
     expect(mockAction).toHaveBeenCalledTimes(1)
+
+    mockUser = null
+    hook.rerender(undefined)
+
+    mockUser = {
+      id: "user-mismatch",
+      username: null,
+      reload,
+      update: jest.fn(async () => undefined),
+    }
+    hook.rerender(undefined)
+    await waitFor(() => expect(hook.result.current.status).toBe("assigned"))
+    expect(mockAction).toHaveBeenCalledTimes(2)
+    expect(reload).toHaveBeenCalledTimes(1)
   })
 
   it("deduplicates concurrent auto-assign calls for the same user", async () => {

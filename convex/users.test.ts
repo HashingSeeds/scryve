@@ -600,6 +600,7 @@ describe("users.ensureUsername and users.setUsername", () => {
         user_c: "handle-c",
       }
       let userAGets = 0
+      let userBGets = 0
       let userCGets = 0
       jest.spyOn(global, "fetch").mockImplementation(async (input, init) => {
         const clerkUserId = decodeURIComponent(String(input).split("/").pop() ?? "")
@@ -615,6 +616,10 @@ describe("users.ensureUsername and users.setUsername", () => {
           userAGets += 1
           return new Response("service unavailable", { status: 503 })
         }
+        if (clerkUserId === "user_b" && userBGets === 0) {
+          userBGets += 1
+          return new Response("service unavailable", { status: 503 })
+        }
         if (clerkUserId === "user_c" && userCGets === 0) {
           userCGets += 1
           return new Response("{truncated", {
@@ -623,6 +628,7 @@ describe("users.ensureUsername and users.setUsername", () => {
           })
         }
         userAGets += clerkUserId === "user_a" ? 1 : 0
+        userBGets += clerkUserId === "user_b" ? 1 : 0
         userCGets += clerkUserId === "user_c" ? 1 : 0
         return new Response(
           JSON.stringify({

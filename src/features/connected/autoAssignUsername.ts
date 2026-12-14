@@ -38,6 +38,7 @@ interface PendingManualState {
 interface UserAutoAssignRecord {
   status: AutoAssignStatus
   error?: string
+  mismatch?: boolean
   manualClaimed?: boolean
   pendingManual?: PendingManualState
   generation: number
@@ -88,6 +89,17 @@ export function resetAutoAssignUsernameForTests() {
   recordsByUserId.clear()
   inFlightByUserId.clear()
   emitChange()
+}
+
+function clearMismatchFailures() {
+  let changed = false
+  for (const [id, record] of recordsByUserId) {
+    if (record.mismatch) {
+      recordsByUserId.set(id, { status: "idle", generation: record.generation + 1 })
+      changed = true
+    }
+  }
+  if (changed) emitChange()
 }
 
 export function beginManualUsernameSave(userId: string, username: string) {
@@ -151,8 +163,11 @@ export function assignSuggestedUsername(
       })
       if (result.status === "wrong_account") {
         if (stillAllowed()) {
-          const nextStatus: AutoAssignStatus = options?.isCurrentUser?.() ? "failed" : "idle"
-          setRecord(user.id, { status: nextStatus, generation })
+          if (options?.isCurrentUser?.()) {
+            setRecord(user.id, { status: "failed", mismatch: true, generation })
+          } else {
+            setRecord(user.id, { status: "idle", generation })
+          }
         }
         return { ok: false, reason: "cancelled" }
       }
@@ -322,6 +337,14 @@ export function useAutoAssignUsername(enabled = true) {
     () => getRecord(userId),
     () => DEFAULT_RECORD,
   )
+
+  const previousUserIdRef = useRef<string | undefined>(userId)
+  useEffect(() => {
+    if (previousUserIdRef.current !== userId) {
+      previousUserIdRef.current = userId
+      clearMismatchFailures()
+    }
+  }, [userId])
 
   const pendingManual = Boolean(
     record.pendingManual &&

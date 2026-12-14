@@ -235,23 +235,26 @@ export const refreshUsernameFromClerk = internalAction({
     clerkUserId: v.string(),
     followUpClerkUserId: v.optional(v.string()),
     followUpQueue: v.optional(v.array(v.string())),
+    retryOnFailure: v.optional(v.boolean()),
     attempt: v.optional(v.number()),
     remainingHops: v.optional(v.number()),
   },
   handler: async (
     ctx,
-    { clerkUserId, followUpClerkUserId, followUpQueue, attempt = 0, remainingHops },
+    { clerkUserId, followUpClerkUserId, followUpQueue, retryOnFailure, attempt = 0, remainingHops },
   ) => {
     if (!env.CLERK_SECRET_KEY) return null
     const queue = followUpQueue ?? (followUpClerkUserId ? [followUpClerkUserId] : [])
+    const shouldRetry = Boolean(retryOnFailure) || queue.length > 0
     const scheduleRetry = async () => {
-      if (queue.length === 0 || attempt >= MAX_REFRESH_RETRIES) return
+      if (!shouldRetry || attempt >= MAX_REFRESH_RETRIES) return
       await ctx.scheduler.runAfter(
         REFRESH_RETRY_BASE_MS * 3 ** attempt,
         internal.users.refreshUsernameFromClerk,
         {
           clerkUserId,
-          followUpQueue: queue,
+          ...(queue.length > 0 ? { followUpQueue: queue } : {}),
+          retryOnFailure: true,
           attempt: attempt + 1,
           ...(remainingHops !== undefined ? { remainingHops } : {}),
         },
@@ -299,6 +302,7 @@ export const refreshUsernameFromClerk = internalAction({
         await ctx.scheduler.runAfter(0, internal.users.refreshUsernameFromClerk, {
           clerkUserId: nextClerkUserId,
           ...(restQueue.length > 0 ? { followUpQueue: restQueue } : {}),
+          retryOnFailure: true,
           remainingHops: Math.max(0, (remainingHops ?? DEFAULT_CONFLICT_HOPS) - 1),
         })
       }
