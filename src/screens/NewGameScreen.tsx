@@ -31,7 +31,13 @@ import { loadSharedDecks } from "@/features/decks/sharedDecks"
 import { matchContextLabel, validateStartingLife } from "@/features/game/domain"
 import type { FinishCurrentThen } from "@/features/game/FinishCurrentGame"
 import { useFirstPlayerMode, useFreeMulligans } from "@/features/game/FirstPlayerChoice"
-import { gameTypeId, newGameTabs, type GameTab, type GameType } from "@/features/game/gameTypes"
+import {
+  gameTypeId,
+  newGameTabs,
+  recentGameTypes,
+  type GameTab,
+  type GameType,
+} from "@/features/game/gameTypes"
 import { LocalMatchEndDialog } from "@/features/game/LocalMatchEndDialog"
 import {
   localGameRepository,
@@ -318,18 +324,25 @@ function NewGameForm({
     [names, playerCount, seatAppearances],
   )
   const matchOffered = connectedMode || !localGame
+  const recentPlayed = useMemo(
+    () =>
+      (recentSetups ?? []).map((recent) => (recent.mode === "local" ? recent.game : recent.lobby)),
+    [recentSetups],
+  )
   const gameTabs = useMemo(
     () =>
       newGameTabs({
         chosen: defaults.defaultSystem
           ? { system: defaults.defaultSystem, format: defaults.defaultFormat }
           : undefined,
-        recent: (recentSetups ?? []).map((recent) =>
-          recent.mode === "local" ? recent.game : recent.lobby,
-        ),
+        recent: recentPlayed,
         connected: connectedMode,
       }),
-    [connectedMode, defaults.defaultFormat, defaults.defaultSystem, recentSetups],
+    [connectedMode, defaults.defaultFormat, defaults.defaultSystem, recentPlayed],
+  )
+  const recentTypes = useMemo(
+    () => recentGameTypes({ tabs: gameTabs, recent: recentPlayed }),
+    [gameTabs, recentPlayed],
   )
   const optionParts = [
     ...(matchOffered && matchBestOf
@@ -610,7 +623,7 @@ function NewGameForm({
   function pickGameType(type: GameType) {
     if (type.id === selectedTypeId) return
     chooseGameType(type)
-    if (changeEndsGame) setStartingOver({})
+    if (changeEndsGame) setStartingOver({ afterSheet: Platform.OS === "ios" })
     else setEdited(true)
   }
 
@@ -897,7 +910,13 @@ function NewGameForm({
             draft={draft}
             setup={setup}
             tabs={matchBlocks ? tabsLockedTo(gameTabs, selectedTypeId) : gameTabs}
+            recentTypes={matchBlocks ? undefined : recentTypes}
             connected={connectedMode}
+            onGamePickerDismissed={() =>
+              setStartingOver((current) =>
+                current?.afterSheet ? { ...current, afterSheet: false } : current,
+              )
+            }
             lockedSummary={matchBlocks ? setupSummary : undefined}
             optionsSummary={optionsSummary}
             seatNames={nameValidation.names}

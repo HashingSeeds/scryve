@@ -146,9 +146,9 @@ describe("new local game route", () => {
       </ThemeProvider>,
     )
 
-    expect(view.getByTestId("game-type-commander").props.accessibilityState.selected).toBe(true)
+    expect(view.getByTestId("game-picker-title").props.children).toBe("Commander")
     fireEvent.press(view.getByTestId("mode-connected"))
-    expect(view.getByTestId("game-type-treachery").props.accessibilityState.selected).toBe(true)
+    expect(view.getByTestId("game-picker-title").props.children).toBe("Treachery")
     expectSetup(view, 5, 40)
     fireEvent.press(view.getByTestId("mode-local"))
     fireEvent.press(view.getByTestId("start-game-button"))
@@ -190,7 +190,7 @@ describe("new local game route", () => {
         <NewLocalGameRoute />
       </ThemeProvider>,
     )
-    expect(view.getByTestId("game-type-commander").props.accessibilityState.selected).toBe(true)
+    expect(view.getByTestId("game-picker-title").props.children).toBe("Commander")
 
     mockSearchParams = { mode: "connected" }
     view.rerender(
@@ -198,7 +198,7 @@ describe("new local game route", () => {
         <NewLocalGameRoute />
       </ThemeProvider>,
     )
-    expect(view.getByTestId("game-type-treachery").props.accessibilityState.selected).toBe(true)
+    expect(view.getByTestId("game-picker-title").props.children).toBe("Treachery")
     expectSetup(view, 5, 40)
   })
 
@@ -224,9 +224,11 @@ describe("new local game route", () => {
       </ThemeProvider>,
     )
 
+    fireEvent.press(view.getByTestId("game-picker-trigger"))
     fireEvent.press(view.getByTestId("game-tab-ygo"))
+    fireEvent.press(view.getByTestId("game-type-ygo-advanced"))
     fireEvent.press(view.getByTestId("mode-connected"))
-    expect(view.getByTestId("game-type-ygo-advanced").props.accessibilityState.selected).toBe(true)
+    expect(view.getByTestId("game-picker-title").props.children).toBe("Advanced")
     expectSetup(view, 2, 8000)
   })
 
@@ -812,6 +814,7 @@ describe("new local game route while signed in", () => {
         <NewLocalGameRoute />
       </ThemeProvider>,
     )
+    fireEvent.press(view.getByTestId("game-picker-trigger"))
     fireEvent.press(view.getByTestId("game-tab-mtg"))
     fireEvent.press(view.getByTestId("game-type-commander"))
     fireEvent.press(view.getByTestId("me-seat"))

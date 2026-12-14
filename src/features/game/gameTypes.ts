@@ -145,6 +145,33 @@ export function newGameTabs({
   ]
 }
 
+export function recentGameTypes({
+  tabs,
+  recent,
+  limit = 3,
+}: {
+  tabs: readonly GameTab[]
+  recent: readonly Played[]
+  limit?: number
+}): GameType[] {
+  const byId = new Map<string, GameType>()
+  for (const tab of tabs) {
+    for (const type of tab.types) byId.set(type.id, type)
+  }
+  const seen = new Set<string>()
+  const result: GameType[] = []
+  for (const played of recent) {
+    const id = gameTypeId(played.system, played.format, played.variant)
+    if (seen.has(id)) continue
+    const type = byId.get(id)
+    if (!type) continue
+    seen.add(id)
+    result.push(type)
+    if (result.length >= limit) break
+  }
+  return result
+}
+
 export function gameTypeLabel(type: GameType) {
   if (type.variant === "treachery") return translate("connected:treachery.name")
   if (type.variant === "archenemy") return translate("board:scheme.title")
@@ -159,12 +186,16 @@ export function gameTypeLabel(type: GameType) {
   return playFormatLabel(type.system, type.format)
 }
 
-export function gameTypeDetail(type: GameType, seats: number) {
-  const life = counterValueLabel(
+export function gameTypeCounterDetail(type: GameType, seats: number) {
+  return counterValueLabel(
     type.system,
     type.variant === "twoHeadedGiant"
       ? defaultTeamLife(type.format)
       : defaultStartingLife(type.system, type.format, seats),
   )
+}
+
+export function gameTypeDetail(type: GameType, seats: number) {
+  const life = gameTypeCounterDetail(type, seats)
   return type.system ? joinParts([playSystemShortLabel(type.system), life]) : life
 }

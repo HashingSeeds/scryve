@@ -1542,9 +1542,12 @@ describe("ConnectedBoardScreen", () => {
     }
     const view = render(themed(<ConnectedBoardScreen publicId="game-public" />))
     openConnectedPlayers()
-    expect(screen.getByTestId("game-type-treachery")).toBeTruthy()
     expect(screen.getByTestId("player-count-3").props.accessibilityState.disabled).toBe(true)
     expect(screen.getByTestId("player-count-4").props.accessibilityState.disabled).toBe(false)
+    fireEvent.press(screen.getByTestId("game-picker-trigger"))
+    fireEvent.press(screen.getByTestId("game-tab-mtg"))
+    expect(screen.getByTestId("game-type-treachery")).toBeTruthy()
+    fireEvent.press(screen.getByTestId("game-picker-close"))
 
     connectedHarness.runtime = {
       ...connectedHarness.runtime,
@@ -1557,9 +1560,12 @@ describe("ConnectedBoardScreen", () => {
       },
     }
     view.rerender(themed(<ConnectedBoardScreen publicId="game-public" />))
-    expect(screen.queryByTestId("game-type-treachery")).toBeNull()
     expect(screen.getByTestId("player-count-2").props.accessibilityState.disabled).toBe(true)
     expect(screen.getByTestId("player-count-3").props.accessibilityState.disabled).toBe(false)
+    fireEvent.press(screen.getByTestId("game-picker-trigger"))
+    fireEvent.press(screen.getByTestId("game-tab-mtg"))
+    expect(screen.queryByTestId("game-type-treachery")).toBeNull()
+    fireEvent.press(screen.getByTestId("game-picker-close"))
 
     connectedHarness.runtime = {
       ...connectedHarness.runtime,

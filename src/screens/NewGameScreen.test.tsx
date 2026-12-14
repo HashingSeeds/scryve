@@ -101,6 +101,12 @@ function closeOptions() {
   fireEvent.press(screen.getByTestId("setup-options-done"))
 }
 
+function pickGame(view: Pick<typeof screen, "getByTestId">, system: string, typeId?: string) {
+  fireEvent.press(view.getByTestId("game-picker-trigger"))
+  fireEvent.press(view.getByTestId(`game-tab-${system}`))
+  if (typeId) fireEvent.press(view.getByTestId(`game-type-${typeId}`))
+}
+
 function expectSetup(
   view: Pick<ReturnType<typeof within>, "getByTestId" | "queryByTestId">,
   players: number,
@@ -177,7 +183,7 @@ describe("NewGameScreen", () => {
       defaults: { ...NO_SYSTEM_SETTINGS, defaultSystem: "mtg", defaultFormat: "commander" },
       onStartLocal,
     })
-    fireEvent.press(view.getByTestId("game-type-2hg-commander"))
+    pickGame(view, "mtg", "2hg-commander")
     fireEvent.press(view.getByTestId("team-color-1"))
     expect(view.getByTestId("team-colors-1-39755c")).toBeDisabled()
     fireEvent.press(view.getByTestId("team-color-2"))
@@ -583,7 +589,7 @@ describe("NewGameScreen", () => {
       },
     })
 
-    expect(view.getByTestId("game-type-ygo-advanced").props.accessibilityState.selected).toBe(true)
+    expect(view.getByTestId("game-picker-title").props.children).toBe("Advanced")
     expectSetup(view, 2, 8000)
     fireEvent.press(view.getByTestId("start-game-button"))
 
@@ -608,7 +614,7 @@ describe("NewGameScreen", () => {
       defaults: { ...NO_SYSTEM_SETTINGS, defaultSystem: "mtg", defaultFormat: "commander" },
     })
 
-    expect(view.getByTestId("game-type-none").props.accessibilityState.selected).toBe(true)
+    expect(view.getByTestId("game-picker-title").props.children).toBe("No system")
     expectSetup(view, 2, 40)
   })
 
@@ -765,8 +771,7 @@ describe("NewGameScreen", () => {
     const onStartLocal = jest.fn()
     const view = setup({ onStartLocal })
 
-    fireEvent.press(view.getByTestId("game-tab-mtg"))
-    fireEvent.press(view.getByTestId("game-type-mtg-standard"))
+    pickGame(view, "mtg", "mtg-standard")
     openOptions()
     expect(view.queryByTestId("starting-counter-50")).toBeNull()
     expect(view.queryByTestId("life-step")).toBeNull()
@@ -788,14 +793,12 @@ describe("NewGameScreen", () => {
 
   it("shows no life row for a game with one fixed start", () => {
     const view = setup()
-    fireEvent.press(view.getByTestId("game-tab-mtg"))
-    fireEvent.press(view.getByTestId("game-type-commander"))
+    pickGame(view, "mtg", "commander")
     openOptions()
     expect(view.getByTestId("starting-counter-40").props.accessibilityState.selected).toBe(true)
     expect(view.getByTestId("starting-counter-50")).toBeTruthy()
     closeOptions()
-    fireEvent.press(view.getByTestId("game-tab-pokemon"))
-    fireEvent.press(view.getByTestId("game-type-pokemon-standard"))
+    pickGame(view, "pokemon", "pokemon-standard")
     openOptions()
     expect(view.queryByTestId("starting-counter")).toBeNull()
   })
@@ -803,13 +806,11 @@ describe("NewGameScreen", () => {
   it("preserves custom life when changing formats", () => {
     const onStartLocal = jest.fn()
     const view = setup({ onStartLocal })
-    fireEvent.press(view.getByTestId("game-tab-mtg"))
-    fireEvent.press(view.getByTestId("game-type-mtg-standard"))
+    pickGame(view, "mtg", "mtg-standard")
     openOptions()
     fireEvent.press(view.getByTestId("starting-counter-30"))
     closeOptions()
-    fireEvent.press(view.getByTestId("game-tab-mtg"))
-    fireEvent.press(view.getByTestId("game-type-commander"))
+    pickGame(view, "mtg", "commander")
     fireEvent.press(view.getByTestId("start-game-button"))
     expect(onStartLocal).toHaveBeenCalledWith(
       expect.any(Array),
@@ -818,19 +819,17 @@ describe("NewGameScreen", () => {
     )
   })
 
-  it("returns each game to its last format and follows Brawl's life from two players to multiplayer", () => {
+  it("browses systems without changing the pick and follows Brawl's life from two players to multiplayer", () => {
     const onStartLocal = jest.fn()
     const view = setup({ onStartLocal })
-    expect(view.queryByTestId("game-type-mtg-brawl")).toBeNull()
+    fireEvent.press(view.getByTestId("game-picker-trigger"))
+    fireEvent.press(view.getByTestId("game-tab-ygo"))
+    expect(view.getByTestId("game-type-ygo-advanced")).toBeTruthy()
+    fireEvent.press(view.getByTestId("game-picker-back"))
     fireEvent.press(view.getByTestId("game-tab-mtg"))
-    expect(view.getByTestId("game-type-commander").props.accessibilityState.selected).toBe(true)
     expect(view.queryByTestId("game-type-ygo-speed")).toBeNull()
     fireEvent.press(view.getByTestId("game-type-mtg-brawl"))
-    fireEvent.press(view.getByTestId("game-tab-ygo"))
-    expect(view.queryByTestId("game-type-mtg-brawl")).toBeNull()
-    expect(view.getByTestId("game-type-ygo-advanced").props.accessibilityState.selected).toBe(true)
-    fireEvent.press(view.getByTestId("game-tab-mtg"))
-    expect(view.getByTestId("game-type-mtg-brawl").props.accessibilityState.selected).toBe(true)
+    expect(view.getByTestId("game-picker-title").props.children).toBe("Brawl")
     expectSetup(view, 2, 25)
     openOptions()
     fireEvent.press(view.getByTestId("player-count-4"))
@@ -886,8 +885,7 @@ describe("NewGameScreen", () => {
       onNearby,
     })
 
-    fireEvent.press(connected.getByTestId("game-tab-mtg"))
-    fireEvent.press(connected.getByTestId("game-type-commander"))
+    pickGame(connected, "mtg", "commander")
     fireEvent.press(connected.getByTestId("host-on-nearby"))
     fireEvent.press(connected.getByTestId("host-connected-button"))
     expect(onNearby).toHaveBeenCalledWith({
@@ -900,8 +898,7 @@ describe("NewGameScreen", () => {
       layout: "auto",
       freeMulligans: "first",
     })
-    fireEvent.press(connected.getByTestId("game-tab-mtg"))
-    fireEvent.press(connected.getByTestId("game-type-treachery"))
+    pickGame(connected, "mtg", "treachery")
     fireEvent.press(connected.getByTestId("host-connected-button"))
     expect(onNearby).toHaveBeenLastCalledWith(
       expect.objectContaining({ playerCount: 4, variant: "treachery" }),
@@ -916,13 +913,11 @@ describe("NewGameScreen", () => {
     const view = setup({ mode: "connected", connected: { ...readyHost, host } })
 
     expect(view.queryByTestId("player-name-1")).toBeNull()
-    fireEvent.press(view.getByTestId("game-tab-mtg"))
-    fireEvent.press(view.getByTestId("game-type-mtg-standard"))
+    pickGame(view, "mtg", "mtg-standard")
     openOptions()
     fireEvent.press(view.getByTestId("player-count-4"))
     closeOptions()
-    fireEvent.press(view.getByTestId("game-tab-mtg"))
-    fireEvent.press(view.getByTestId("game-type-commander"))
+    pickGame(view, "mtg", "commander")
     fireEvent.press(view.getByTestId("host-connected-button"))
 
     expect(host).toHaveBeenCalledWith({
@@ -939,8 +934,7 @@ describe("NewGameScreen", () => {
 
   it("rolls the archenemy again once its chosen seat is gone", () => {
     const view = setup()
-    fireEvent.press(view.getByTestId("game-tab-mtg"))
-    fireEvent.press(view.getByTestId("game-type-archenemy"))
+    pickGame(view, "mtg", "archenemy")
     openOptions()
     fireEvent.press(view.getByTestId("player-count-4"))
     fireEvent.press(view.getByTestId("archenemy-seat"))
@@ -968,9 +962,8 @@ describe("NewGameScreen", () => {
         </ThemeProvider>,
       )
 
-    fireEvent.press(view.getByTestId("game-tab-mtg"))
-    fireEvent.press(view.getByTestId("game-type-treachery"))
-    expect(view.getByTestId("game-type-treachery").props.accessibilityState.selected).toBe(true)
+    pickGame(view, "mtg", "treachery")
+    expect(view.getByTestId("game-picker-title").props.children).toBe("Treachery")
     expectSetup(view, 4, 40)
     fireEvent.press(view.getByTestId("host-connected-button"))
     expect(host).toHaveBeenLastCalledWith(
@@ -989,7 +982,7 @@ describe("NewGameScreen", () => {
     fireEvent.press(view.getByTestId("player-count-3"))
     closeOptions()
     rerender("connected")
-    expect(view.getByTestId("game-type-commander").props.accessibilityState.selected).toBe(true)
+    expect(view.getByTestId("game-picker-title").props.children).toBe("Commander")
     fireEvent.press(view.getByTestId("host-connected-button"))
     expect(host).toHaveBeenLastCalledWith(expect.not.objectContaining({ variant: "treachery" }))
   })
@@ -1105,9 +1098,9 @@ describe("NewGameScreen", () => {
       finishCurrentThen: (next) => asked.push(next),
       onStartLocal,
     })
-    fireEvent.press(view.getByTestId("game-type-mtg-standard"))
+    pickGame(view, "mtg", "mtg-standard")
     expect(asked).toHaveLength(1)
-    expect(view.getByTestId("game-type-mtg-standard").props.accessibilityState.selected).toBe(true)
+    expect(view.getByTestId("game-picker-title").props.children).toBe("Standard")
     expect(onStartLocal).not.toHaveBeenCalled()
 
     fireEvent.press(view.getByTestId("start-game-button"))
@@ -1130,7 +1123,7 @@ describe("NewGameScreen", () => {
       finishCurrentThen,
     })
     fireEvent.changeText(view.getByTestId("player-name-2"), "Ada")
-    fireEvent.press(view.getByTestId("game-type-mtg-standard"))
+    pickGame(view, "mtg", "mtg-standard")
     expect(view.getByTestId("start-game-button")).toBeDisabled()
     fireEvent.press(view.getByTestId("start-game-button"))
     expect(finishCurrentThen).not.toHaveBeenCalled()
@@ -1286,8 +1279,7 @@ describe("NewGameScreen", () => {
     render(hostSetup(onLobbyCreated))
     await waitFor(() => expect(screen.getByTestId("host-connected-button")).toBeEnabled())
     expect(mockSyncUser).toHaveBeenCalledTimes(1)
-    fireEvent.press(screen.getByTestId("game-tab-mtg"))
-    fireEvent.press(screen.getByTestId("game-type-mtg-standard"))
+    pickGame(screen, "mtg", "mtg-standard")
     openOptions()
     fireEvent.press(screen.getByTestId("player-count-4"))
     fireEvent.press(screen.getByTestId("starting-counter-30"))
@@ -1390,8 +1382,7 @@ describe("NewGameScreen", () => {
     expect(screen.getByLabelText("This is me, Player 2")).toBeTruthy()
     expect(screen.queryByTestId("me-deck")).toBeNull()
 
-    fireEvent.press(screen.getByTestId("game-tab-mtg"))
-    fireEvent.press(screen.getByTestId("game-type-commander"))
+    pickGame(screen, "mtg", "commander")
     fireEvent.press(screen.getByTestId("me-deck"))
     expect(screen.queryByTestId("me-deck-option-v-standard")).toBeNull()
     fireEvent.press(screen.getByTestId("me-deck-option-v-commander"))
@@ -1479,8 +1470,7 @@ describe("NewGameScreen", () => {
         />
       </ThemeProvider>,
     )
-    fireEvent.press(screen.getByTestId("game-tab-mtg"))
-    fireEvent.press(screen.getByTestId("game-type-mtg-standard"))
+    pickGame(screen, "mtg", "mtg-standard")
     fireEvent.press(screen.getByTestId("me-deck"))
     fireEvent.press(screen.getByTestId("me-deck-option-v-standard"))
     expect(screen.getByLabelText("Your deck, Mono Red")).toBeTruthy()
@@ -1753,8 +1743,7 @@ describe("NewGameScreen", () => {
 
     fireEvent.press(screen.getByTestId("match-mode-off"))
     closeOptions()
-    fireEvent.press(screen.getByTestId("game-tab-mtg"))
-    fireEvent.press(screen.getByTestId("game-type-commander"))
+    pickGame(screen, "mtg", "commander")
     openOptions()
     fireEvent.press(screen.getByTestId("match-mode-on"))
     expect(screen.getByTestId("match-best-of-1").props.accessibilityState.selected).toBe(true)
@@ -1879,14 +1868,16 @@ describe("NewGameScreen", () => {
 
   it("keeps Treachery and Join with code on the Connected tab", () => {
     setup({ onJoin: jest.fn() })
+    expect(screen.queryByTestId("join-with-code-button")).toBeNull()
+    fireEvent.press(screen.getByTestId("game-picker-trigger"))
     fireEvent.press(screen.getByTestId("game-tab-mtg"))
     expect(screen.queryByTestId("game-type-treachery")).toBeNull()
-    expect(screen.queryByTestId("join-with-code-button")).toBeNull()
 
     setup({ mode: "connected", connected: readyHost, onJoin: jest.fn() })
+    expect(screen.getByTestId("join-with-code-button")).toBeTruthy()
+    fireEvent.press(screen.getByTestId("game-picker-trigger"))
     fireEvent.press(screen.getByTestId("game-tab-mtg"))
     expect(screen.getByTestId("game-type-treachery")).toBeEnabled()
-    expect(screen.getByTestId("join-with-code-button")).toBeTruthy()
   })
 
   it("opens on the recent setup and hosts it unchanged", () => {
@@ -1906,7 +1897,7 @@ describe("NewGameScreen", () => {
       connected: { ...readyHost, host },
       recentSetups: [{ savedAt: 1, mode: "connected", lobby }],
     })
-    expect(screen.getByTestId("game-type-treachery").props.accessibilityState.selected).toBe(true)
+    expect(screen.getByTestId("game-picker-title").props.children).toBe("Treachery")
     expectSetup(screen, 5, 40)
     fireEvent.press(screen.getByTestId("host-connected-button"))
     expect(host).toHaveBeenCalledWith({ ...lobby, freeMulligans: "first" })
@@ -2000,7 +1991,7 @@ describe("NewGameScreen", () => {
     const view = render(themed(<NewGameScreen {...props} localGame={game} />))
     view.rerender(themed(<NewGameScreen {...props} />))
 
-    expect(view.getByTestId("game-type-commander").props.accessibilityState.selected).toBe(true)
+    expect(view.getByTestId("game-picker-title").props.children).toBe("Commander")
     fireEvent.press(view.getByTestId("start-game-button"))
     expect(props.onStartLocal).toHaveBeenCalledWith(
       [expect.objectContaining({ name: "Ada" }), expect.objectContaining({ name: "Grace" })],
@@ -2011,8 +2002,7 @@ describe("NewGameScreen", () => {
 
   it("summarizes the options and closes their sheet with Done", () => {
     setup({ mode: "connected", connected: readyHost })
-    fireEvent.press(screen.getByTestId("game-tab-mtg"))
-    fireEvent.press(screen.getByTestId("game-type-commander"))
+    pickGame(screen, "mtg", "commander")
     openOptions()
     closeOptions()
     expect(screen.queryByTestId("setup-options-dialog")).toBeNull()
@@ -2051,8 +2041,7 @@ it("offers matching local decks alongside synced decks and hashes only the chose
       ],
     },
   })
-  fireEvent.press(screen.getByTestId("game-tab-mtg"))
-  fireEvent.press(screen.getByTestId("game-type-commander"))
+  pickGame(screen, "mtg", "commander")
   fireEvent.press(screen.getByTestId("me-deck"))
   expect(screen.getByTestId("me-deck-option-synced")).toBeTruthy()
   expect(
@@ -2085,8 +2074,7 @@ it("keeps local decks selectable while synced decks are unavailable", () => {
   clearGuestDecks()
   const local = saveGuestDeck({ name: "Offline Burn", game: "mtg", format: "commander", cards: [] })
   setup({ account: { ownerId: "owner-a", defaultMeSeat: 0, decks: "unavailable" } })
-  fireEvent.press(screen.getByTestId("game-tab-mtg"))
-  fireEvent.press(screen.getByTestId("game-type-commander"))
+  pickGame(screen, "mtg", "commander")
   fireEvent.press(screen.getByTestId("me-deck"))
   expect(screen.getByTestId(`me-deck-option-${local.localId}`)).toBeTruthy()
   act(() => clearGuestDecks())
@@ -2100,8 +2088,7 @@ it("offers device decks under a device owner and starts the game with it", async
     onStartLocal,
     account: { ownerId: "device_abc", defaultMeSeat: 0, decks: [] },
   })
-  fireEvent.press(screen.getByTestId("game-tab-mtg"))
-  fireEvent.press(screen.getByTestId("game-type-commander"))
+  pickGame(screen, "mtg", "commander")
   fireEvent.press(screen.getByTestId("me-deck"))
   fireEvent.press(screen.getByTestId(`me-deck-option-${local.localId}`))
   await act(async () => fireEvent.press(screen.getByTestId("start-game-button")))
@@ -2127,8 +2114,7 @@ it("offers an add-deck entry when no decks match", () => {
     account: { ownerId: "device_abc", defaultMeSeat: 0, decks: [] },
     onAddDeck,
   })
-  fireEvent.press(screen.getByTestId("game-tab-mtg"))
-  fireEvent.press(screen.getByTestId("game-type-commander"))
+  pickGame(screen, "mtg", "commander")
   expect(screen.getByLabelText("Your deck, No matching decks")).toBeTruthy()
   fireEvent.press(screen.getByTestId("me-deck-add"))
   expect(onAddDeck).toHaveBeenCalledTimes(1)
@@ -2141,8 +2127,7 @@ it("pins a typed deck name without creating an empty deck", async () => {
     onStartLocal,
     account: { ownerId: "device_abc", defaultMeSeat: 0, decks: "unavailable" },
   })
-  fireEvent.press(screen.getByTestId("game-tab-mtg"))
-  fireEvent.press(screen.getByTestId("game-type-commander"))
+  pickGame(screen, "mtg", "commander")
   expect(screen.getByTestId("me-deck-name")).toBeEnabled()
   fireEvent.changeText(screen.getByTestId("me-deck-name"), "Borrowed Rowan")
   await act(async () => fireEvent.press(screen.getByTestId("start-game-button")))

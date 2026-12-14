@@ -1,4 +1,4 @@
-import { newGameTabs, newGameTypes } from "./gameTypes"
+import { gameTypeCounterDetail, newGameTabs, newGameTypes, recentGameTypes } from "./gameTypes"
 
 const ids = (types: readonly { id: string }[]) => types.map((type) => type.id)
 const moreIds = (more: ReturnType<typeof newGameTypes>["more"]) =>
@@ -109,5 +109,26 @@ describe("newGameTabs", () => {
       "treachery",
     )
     expect(formatIds(newGameTabs({ recent: [], connected: true }), "mtg")).toContain("treachery")
+  })
+})
+
+describe("recentGameTypes", () => {
+  it("deduplicates recent plays, drops unavailable variants, and respects limit", () => {
+    const tabs = newGameTabs({ recent: [], connected: false })
+    const recents = recentGameTypes({
+      tabs,
+      recent: [
+        { system: "mtg", format: "commander", variant: "treachery" },
+        { system: "mtg", format: "commander" },
+        { system: "onepiece", format: "standard" },
+        { system: "mtg", format: "commander" },
+        { system: "lorcana", format: "core" },
+        { system: "ygo", format: "speed" },
+      ],
+      limit: 3,
+    })
+
+    expect(ids(recents)).toEqual(["commander", "onepiece-standard", "lorcana-core"])
+    expect(gameTypeCounterDetail(recents[1], 2)).toBe("5 Life")
   })
 })
