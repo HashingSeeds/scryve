@@ -101,3 +101,37 @@ it("ends a pending join when the player leaves", async () => {
   nearbyEventClient.leave()
   await expect(joining).resolves.toBe("unreachable")
 })
+
+it("ignores a superseded connection failure after joining another event", async () => {
+  let rejectFirst!: (error: Error) => void
+  let secondHost: LanPeerHandlers<NearbyHostMessage> | undefined
+  const secondConnection: LanConnection<unknown> = {
+    send: jest.fn(),
+    sendAndClose: jest.fn(),
+    close: jest.fn(),
+  }
+  jest
+    .mocked(connectLan)
+    .mockReset()
+    .mockReturnValueOnce(
+      new Promise((_resolve, reject) => {
+        rejectFirst = reject
+      }),
+    )
+    .mockImplementationOnce(async (_service, _parse, handlers) => {
+      secondHost = handlers as LanPeerHandlers<NearbyHostMessage>
+      return secondConnection
+    })
+
+  const first = nearbyEventClient.join(service, CODE, "Ada")
+  const second = nearbyEventClient.join({ ...service, name: "event-DEF456 Draft" }, "DEF456", "Ada")
+  await expect(first).resolves.toBe("unreachable")
+  await new Promise(setImmediate)
+  secondHost!.onMessage({ t: "welcome", playerId: "p2" })
+  await expect(second).resolves.toBe("joined")
+
+  rejectFirst(new Error("timed out"))
+  await new Promise(setImmediate)
+  expect(nearbyEventClient.getState()).toMatchObject({ code: "DEF456", status: "connected" })
+  nearbyEventClient.leave()
+})

@@ -135,6 +135,7 @@ class NearbyEventClient {
         patches: true,
       })
     } catch {
+      if (this.target !== target) return
       this.lost(undefined)
     }
   }

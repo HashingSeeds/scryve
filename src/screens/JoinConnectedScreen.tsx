@@ -415,12 +415,16 @@ export function JoinConnectedScreen({
         onCancel={() => setScanning(false)}
         onInvite={(invite) => {
           setError(undefined)
-          if (invite.kind === "token") chooseToken(invite.token)
-          else {
+          if (invite.kind === "token") {
+            chooseToken(invite.token)
+            setInvitedSeat(invite.seat)
+          } else if (invite.kind === "code") {
             chooseToken(undefined)
             changeCode(invite.code)
+            setInvitedSeat(invite.seat)
+          } else {
+            setError(translate("connected:scanner.untrusted"))
           }
-          setInvitedSeat(invite.seat)
           setScanning(false)
         }}
       />

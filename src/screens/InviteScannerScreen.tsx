@@ -44,6 +44,7 @@ export function InviteScannerScreen({
   const accepted = useRef(false)
   const processing = useRef(false)
   const autoLaunched = useRef(false)
+  const mounted = useRef(true)
   const reducedMotion = useReducedMotion()
   const config = readPublicCloudConfig()
   const inviteOrigin = config.configured ? config.value.inviteOrigin : undefined
@@ -64,6 +65,7 @@ export function InviteScannerScreen({
           )
         }
         await CameraView.dismissScanner().catch(() => undefined)
+        if (!mounted.current) return
         setError(translate("connected:scanner.untrusted"))
         processing.current = false
         return
@@ -77,6 +79,7 @@ export function InviteScannerScreen({
         await delay(SCAN_CONFIRMATION_MS)
       }
       await CameraView.dismissScanner().catch(() => undefined)
+      if (!mounted.current) return
       onInvite(invite)
     },
     [inviteOrigin, onInvite, reducedMotion],
@@ -115,6 +118,7 @@ export function InviteScannerScreen({
 
   useEffect(
     () => () => {
+      mounted.current = false
       if (autoLaunched.current) void CameraView.dismissScanner().catch(() => undefined)
     },
     [],

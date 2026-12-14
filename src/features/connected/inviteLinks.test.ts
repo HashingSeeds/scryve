@@ -1,7 +1,9 @@
 import {
+  buildEventQrPayload,
   buildInviteQrPayload,
   buildNearbyQrPayload,
   buildInviteUrl,
+  invitePath,
   normalizeInvitePayload,
   normalizeManualCode,
 } from "./inviteLinks"
@@ -33,7 +35,7 @@ describe("invite links", () => {
   it("normalizes safe manual codes and rejects ambiguous payloads", () => {
     expect(normalizeManualCode(" ab-12cd ")).toBe("AB12CD")
     expect(normalizeManualCode("AB12C")).toBeNull()
-    expect(normalizeInvitePayload("AB12CD")).toEqual({ kind: "code", code: "AB12CD" })
+    expect(normalizeInvitePayload("AB12CD")).toEqual({ kind: "code", code: "AB12CD", bare: true })
   })
 
   it("builds an HTTPS invite without accepting malformed origins", () => {
@@ -83,5 +85,54 @@ describe("invite links", () => {
       "https://play.example/join/AB12CD?nearby",
     ])
       expect(normalizeInvitePayload(link, "https://play.example")).toBeNull()
+  })
+
+  it("identifies cloud and nearby event QRs and rejects extra queries", () => {
+    const cloud = buildEventQrPayload("ab-12cd")
+    expect(cloud).toBe("scryve://event/AB12CD")
+    expect(normalizeInvitePayload(cloud!)).toEqual({ kind: "event", code: "AB12CD" })
+
+    const nearby = buildEventQrPayload("AB12CD", true)
+    expect(nearby).toBe("scryve://event/AB12CD?nearby")
+    expect(normalizeInvitePayload(nearby!)).toEqual({
+      kind: "event",
+      code: "AB12CD",
+      nearby: true,
+    })
+
+    expect(buildEventQrPayload("short")).toBeNull()
+    for (const link of [
+      "scryve://event/AB12CD?seat=1",
+      "scryve://event/AB12CD?nearby=1",
+      "scryve://event/SHORT",
+      "https://play.example/event/AB12CD",
+    ])
+      expect(normalizeInvitePayload(link, "https://play.example")).toBeNull()
+  })
+
+  it("identifies Watch QRs from the trusted origin only", () => {
+    expect(
+      normalizeInvitePayload("https://play.example/watch/k7qxm2pd", "https://play.example"),
+    ).toEqual({ kind: "watch", code: "K7QXM2PD" })
+    expect(
+      normalizeInvitePayload("https://foreign.example/watch/K7QXM2PD", "https://play.example"),
+    ).toBeNull()
+  })
+
+  it("builds route paths for every QR payload kind", () => {
+    expect(invitePath({ kind: "token", token })).toBe(`/join/${token}`)
+    expect(invitePath({ kind: "token", token, seat: 2 })).toBe(`/join/${token}?seat=2`)
+    expect(invitePath({ kind: "code", code: "AB12CD" })).toBe("/connected/join?code=AB12CD")
+    expect(invitePath({ kind: "code", code: "AB12CD", seat: 3 })).toBe(
+      "/connected/join?code=AB12CD&seat=3",
+    )
+    expect(invitePath({ kind: "code", code: "AB12CD", nearby: true })).toBe(
+      "/connected/join?code=AB12CD&nearby=1",
+    )
+    expect(invitePath({ kind: "event", code: "AB12CD" })).toBe("/events/join?code=AB12CD")
+    expect(invitePath({ kind: "event", code: "AB12CD", nearby: true })).toBe(
+      "/events/nearby?code=AB12CD",
+    )
+    expect(invitePath({ kind: "watch", code: "K7QXM2PD" })).toBe("/watch/K7QXM2PD")
   })
 })

@@ -30,6 +30,7 @@ export default function NearbyHostRoute() {
       onBack={leave}
       onRemoved={() => router.replace("/events/nearby")}
       onStartMatch={(view, table, previous) => startEventMatch(view, table, undefined, previous)}
+      nearby
       showStoreScreen={false}
     />
   )
