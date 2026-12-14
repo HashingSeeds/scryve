@@ -609,6 +609,8 @@ function NewGameForm({
 
   const previousMode = useRef(mode)
   function applyModeChange(next: NewGameMode) {
+    pinningRef.current = undefined
+    setPinning(false)
     pendingHost.cancel()
     pendingConnect.cancel()
     const nextRecent = newestRecent({ localGame, recentSetups, mode: next })
