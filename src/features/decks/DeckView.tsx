@@ -682,6 +682,8 @@ export function DeckView({
         <DeckAnalysisSheet
           visible={analysisOpen}
           analysis={analysis.analysis}
+          cards={shownCards}
+          detailsFor={analysis.detailsFor}
           onClose={() => setAnalysisOpen(false)}
           onChooseCommander={chooseCommander}
         />
