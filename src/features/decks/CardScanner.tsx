@@ -621,11 +621,13 @@ export function CardScanner({
       const ms = Date.now() - lastAcceptedAt.current
       console.log(
         `SCANACCEPT ${JSON.stringify({
+          game,
           name: card.name,
           ms,
           set: card.setCode,
           num: card.collectorNumber,
           finish: card.finish,
+          lang: card.language,
           retailCents: card.retailCents,
         })}`,
       )
@@ -774,6 +776,18 @@ export function CardScanner({
     if (!finishChanged && !printingChanged) {
       lastAcceptedCard.current = { ...last, evidence: nextEvidence }
       return
+    }
+    if (__DEV__) {
+      console.log(
+        `SCANUPGRADE ${JSON.stringify({
+          game,
+          name: matchName,
+          set: nextPrinting?.setCode ?? last.setCode,
+          num: nextPrinting?.collectorNumber ?? last.collectorNumber,
+          finish: nextFinish,
+          evidence: nextEvidence,
+        })}`,
+      )
     }
     lastAcceptedCard.current = {
       ...last,

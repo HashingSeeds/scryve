@@ -175,6 +175,32 @@ describe("collectorHintFromCardBottom", () => {
     expect(collectorHintFromCardBottom(["SWSH001"], "pokemon_tcg")).toMatchObject({
       collectorNumber: "swsh001",
     })
+    expect(
+      collectorHintFromCardBottom(
+        [
+          "Illus. PLANETA Mochizuki",
+          "H SVP EN 198 ★",
+          "©2025 Pokémon / Nintendo / Creatures / GAME FREAK",
+        ],
+        "pokemon_tcg",
+      ),
+    ).toEqual({
+      setCode: "svp",
+      collectorNumber: "198",
+      language: "en",
+      copyrightYear: 2025,
+      artist: "PLANETA Mochizuki",
+    })
+    expect(
+      collectorHintFromCardBottom(
+        ["Illus. Hataya", "F 060/189", "2022 Pokémon / Nintendo / Creatures / GAME FREAK"],
+        "pokemon_tcg",
+      ),
+    ).toEqual({
+      collectorNumber: "60",
+      collectorDenominator: "189",
+      artist: "Hataya",
+    })
     expect(cardTitleVariants("STAGE 2 Charizard ex HP 330", "pokemon_tcg")).toContain(
       "Charizard ex",
     )

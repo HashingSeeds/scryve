@@ -55,6 +55,8 @@ const SET_AND_NUMBER = new RegExp(
   `\\b([A-Z][A-Z0-9]{2,4})\\b(?:\\s*[•·★*.-]?\\s*(?:${LANG_PATTERN}|[CURMSLTBP]))?\\s*[•·★*.#/-]?\\s*0*([1-9]\\d{0,3}[a-zA-Z]?)\\b`,
 )
 const COPYRIGHT_TAIL = /[©®].*$/
+const POKEMON_COPYRIGHT_NOISE =
+  /\b(?:(?:19|20)\d{2}\s+)?(?:pok[eé]mon|nintendo|creatures|game\s+freak)\b.*$/i
 const STANDALONE_COLLECTOR = /\b(0\d{2,3}[a-z]?)\b/i
 // why: 2020-2022 cards print an unpadded number ("505") on its own line above the set code.
 const BARE_COLLECTOR_LINE = /^([1-9]\d{0,3}[a-z]?)(?:\s+[CURMSLTBP])?$/i
@@ -70,6 +72,9 @@ const IGNORED_SET_TOKENS = new Set<string>([
   "AND",
   "FOR",
   "ALL",
+  "GAME",
+  "FREAK",
+  "ILLUS",
   ...COLLECTOR_LANGUAGES,
 ])
 export const NAME_LINES_FROM_CARD_TOP = 2
@@ -176,13 +181,13 @@ function extractMagicHint(raw: readonly string[]): CollectorHint {
     if (ratio && !collectorNumber) {
       collectorNumber = ratio[1].toLowerCase()
     }
-    // why: matching original uppercase avoids treating lowercase English rules text ("will defend", "stop it", "cards from") as set/language codes.
-    const setLang = SET_AND_LANG.exec(line) ?? SET_AND_GLUED_LANG.exec(line)
+    // why: matching original uppercase avoids treating lowercase English rules text ("will defend", "stop it", "cards from") as set/language codes; stripping copyright prevents matching "©... GAME FREAK" or "©... WOTC".
+    const cleanedForTokens = line.replace(COPYRIGHT_TAIL, "").trim()
+    const setLang = SET_AND_LANG.exec(cleanedForTokens) ?? SET_AND_GLUED_LANG.exec(cleanedForTokens)
     if (setLang && !IGNORED_SET_TOKENS.has(setLang[1])) {
       setCode ??= setLang[1].toLowerCase()
       language ??= setLang[2].toLowerCase()
     }
-    const cleanedForTokens = line.replace(COPYRIGHT_TAIL, "").trim()
     for (const tokenMatch of cleanedForTokens.matchAll(STANDALONE_SET_TOKEN)) {
       const token = tokenMatch[1]
       if (!IGNORED_SET_TOKENS.has(token)) {
@@ -245,28 +250,37 @@ function extractPokemonHint(raw: readonly string[]): CollectorHint {
       const illus = POKEMON_ILLUSTRATOR.exec(line)
       if (illus) artist = illus[1].trim()
     }
+    const cleaned = line.replace(COPYRIGHT_TAIL, "").replace(POKEMON_COPYRIGHT_NOISE, "").trim()
+    if (!cleaned) continue
     if (!collectorNumber) {
-      const subset = POKEMON_SUBSET_RATIO.exec(line)
+      const subset = POKEMON_SUBSET_RATIO.exec(cleaned)
       if (subset) {
         collectorNumber = subset[1].toLowerCase()
         collectorDenominator = subset[2].replace(/^0+/, "").toLowerCase()
       } else {
-        const promo = POKEMON_PROMO_NUMBER.exec(line)
+        const promo = POKEMON_PROMO_NUMBER.exec(cleaned)
         if (promo) collectorNumber = promo[1].replace(/\s+/g, "").toLowerCase()
       }
     }
-    const ratio = COLLECTOR_RATIO.exec(line)
+    const ratio = COLLECTOR_RATIO.exec(cleaned)
     if (ratio && !collectorNumber) {
       collectorNumber = ratio[1].toLowerCase()
       collectorDenominator = ratio[2].replace(/^0+/, "").toLowerCase()
     }
-    const setLang = SET_AND_LANG.exec(line) ?? SET_AND_GLUED_LANG.exec(line)
+    const setLang = SET_AND_LANG.exec(cleaned)
     if (setLang && !IGNORED_SET_TOKENS.has(setLang[1])) {
       setCode ??= setLang[1].toLowerCase()
       language ??= setLang[2].toLowerCase()
     }
-    const cleanedForTokens = line.replace(COPYRIGHT_TAIL, "").trim()
-    for (const tokenMatch of cleanedForTokens.matchAll(STANDALONE_SET_TOKEN)) {
+    if (!setCode || !collectorNumber) {
+      // why: Scarlet & Violet Black Star Promos print "SVP EN 198" without a denominator.
+      const pair = SET_AND_NUMBER.exec(cleaned)
+      if (pair && !IGNORED_SET_TOKENS.has(pair[1])) {
+        setCode ??= pair[1].toLowerCase()
+        collectorNumber ??= pair[2].toLowerCase()
+      }
+    }
+    for (const tokenMatch of cleaned.matchAll(STANDALONE_SET_TOKEN)) {
       const token = tokenMatch[1]
       if (!IGNORED_SET_TOKENS.has(token)) {
         candidateSetCodes.add(token.toLowerCase())
