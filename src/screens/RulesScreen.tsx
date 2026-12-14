@@ -357,9 +357,11 @@ export function RulesScreen({
           </Pressable>
         )
       case "term": {
-        const firstCitedRule = ruleReferences(item.entry.text, source.references).find(
-          (part) => typeof part !== "string",
-        )
+        const citedRule =
+          item.entry.ruleId ??
+          ruleReferences(item.entry.text, source.references).find(
+            (part) => typeof part !== "string",
+          )?.id
         const body = (
           <>
             <Text size="sm" weight="medium" numberOfLines={1} text={item.entry.term} />
@@ -373,10 +375,10 @@ export function RulesScreen({
             />
           </>
         )
-        return firstCitedRule ? (
+        return citedRule ? (
           <Pressable
             accessibilityRole="link"
-            onPress={() => openResult(firstCitedRule.id, index)}
+            onPress={() => openResult(citedRule, index)}
             style={({ pressed }) => [themed($entry), resultRow, pressed && $pressed]}
             testID={`rules-term-${item.entry.term}`}
           >
