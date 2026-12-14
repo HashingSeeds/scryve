@@ -11,11 +11,26 @@ import {
 } from "../../../convex/lib/magicDataset"
 
 const MAX_AGE_MS = 7 * 86_400_000
+const SNAPSHOT_SKEW_MS = 60 * 60 * 1000
 const PARSE_SLICE_LINES = 2000
 
 const VERSION_KEY = "cardRulings:mtg:version"
+const LOCAL_CARDS_VERSION_KEY = "localCards:mtg:version"
 const ETAG_KEY = "cardRulings:mtg:etag"
 const CHECKED_AT_KEY = "cardRulings:mtg:checkedAt"
+
+function rulingsCoverLocalCards(
+  rulingsVersion: string | undefined,
+  localCardsVersion: string | undefined,
+) {
+  if (!rulingsVersion || !localCardsVersion) return false
+  if (rulingsVersion === localCardsVersion) return true
+  const rulingsMs = Date.parse(rulingsVersion)
+  const localMs = Date.parse(localCardsVersion)
+  return Number.isFinite(rulingsMs) && Number.isFinite(localMs)
+    ? rulingsMs + SNAPSHOT_SKEW_MS >= localMs
+    : false
+}
 
 const nextSlice = () => new Promise((resolve) => setTimeout(resolve, 0))
 
@@ -93,7 +108,15 @@ export function lookupOfflineMagicRulings({
   if (!resolvedOracleId) return undefined
   const stored = catalogDb.getCardRulings("mtg", resolvedOracleId)
   if (stored !== undefined) return stored
-  // why: only return [] offline when local_cards proves this card existed in the synced catalog, so newly spoiled cards still fall back to Convex.
-  if (localCard && (!localCard.oracleId || localCard.oracleId === resolvedOracleId)) return []
+  // why: only return [] offline when the rulings snapshot is at least as fresh as local_cards, so a newly synced card never masks rulings from Convex.
+  if (
+    localCard &&
+    (!localCard.oracleId || localCard.oracleId === resolvedOracleId) &&
+    rulingsCoverLocalCards(
+      catalogDb.getMeta(VERSION_KEY),
+      catalogDb.getMeta(LOCAL_CARDS_VERSION_KEY),
+    )
+  )
+    return []
   return undefined
 }

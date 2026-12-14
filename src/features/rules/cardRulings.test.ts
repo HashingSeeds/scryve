@@ -7,14 +7,14 @@ import { encodeMagicRulings } from "../../../convex/lib/magicDataset"
 
 const DAY = 86_400_000
 
-const rulingsFile = encodeMagicRulings("r1", [
+const rulingsFile = encodeMagicRulings("2026-12-14T10:00:32.772+00:00", [
   {
     oracleId: "oracle-blood-moon",
     rulings: [{ publishedAt: "2020-08-07", comment: "Nonbasic lands become Mountains." }],
   },
 ])
 
-const cardsFile = encodeLocalCards("c1", [
+const cardsFile = encodeLocalCards("2026-12-14T10:01:59.718+00:00", [
   {
     cardId: "print-blood-moon",
     oracleId: "oracle-blood-moon",
@@ -115,6 +115,45 @@ it("resolves offline rulings by oracleId, local_cards id/name, or printings, and
       scryfallId: "brand-new-print",
       oracleId: "brand-new-oracle",
       name: "Brand New Spoiler",
+    }),
+  ).toBeUndefined()
+})
+
+it("falls back instead of returning [] when local_cards is newer than the rulings snapshot", async () => {
+  await syncMagicRulings({
+    fetcher: jest.fn().mockResolvedValue(
+      new Response(
+        encodeMagicRulings("2026-12-07T10:00:32.000+00:00", [
+          {
+            oracleId: "oracle-blood-moon",
+            rulings: [{ publishedAt: "2020-08-07", comment: "Nonbasic lands become Mountains." }],
+          },
+        ]),
+      ),
+    ),
+    now: 0,
+  })
+  await syncLocalCards("mtg", {
+    fetcher: jest.fn().mockResolvedValue(
+      new Response(
+        encodeLocalCards("2026-12-14T10:01:59.000+00:00", [
+          {
+            cardId: "print-new-card",
+            oracleId: "oracle-new-card",
+            name: "New Release Card",
+            oracleText: "Draw a card.",
+          },
+        ]),
+      ),
+    ),
+    now: 0,
+  })
+
+  expect(
+    lookupOfflineMagicRulings({
+      scryfallId: "print-new-card",
+      oracleId: "oracle-new-card",
+      name: "New Release Card",
     }),
   ).toBeUndefined()
 })
