@@ -1,0 +1,10 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": {
+    "modules": ["QuickActionsModule"],
+    "appDelegateSubscribers": ["QuickActionsAppDelegate"]
+  },
+  "android": {
+    "modules": ["expo.modules.scryvequickactions.QuickActionsModule"]
+  }
+}

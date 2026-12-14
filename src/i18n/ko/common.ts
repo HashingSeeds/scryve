@@ -45,6 +45,12 @@ export default {
     lobby: "로비",
     rules: "규칙",
   },
+  quickActions: {
+    newGame: "새 게임",
+    hostGame: "게임 만들기",
+    scanToJoin: "스캔하여 참가",
+    searchCards: "카드 검색",
+  },
   openUrl: {
     failed: "이 링크를 열 수 없습니다",
     noMailApp: "메일 앱을 찾을 수 없습니다",

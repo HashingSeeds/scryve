@@ -183,6 +183,46 @@ function withAndroidBackupRules(config: ExpoConfig): ExpoConfig {
   })
 }
 
+const ANDROID_QUICK_ACTION_ICONS: Record<string, string> = {
+  ic_quick_action_new_game:
+    "M12,2C6.48,2 2,6.48 2,12s4.48,10 10,10 10,-4.48 10,-10S17.52,2 12,2zM17,13h-4v4h-2v-4H7v-2h4V7h2v4h4v2z",
+  ic_quick_action_host_game:
+    "M16,11c1.66,0 2.99,-1.34 2.99,-3S17.66,5 16,5s-3,1.34 -3,3 1.34,3 3,3zM8,11c1.66,0 2.99,-1.34 2.99,-3S9.66,5 8,5 5,6.34 5,8s1.34,3 3,3zM8,13c-2.33,0 -7,1.17 -7,3.5V19h14v-2.5c0,-2.33 -4.67,-3.5 -7,-3.5zM16,13c-0.29,0 -0.62,0.02 -0.97,0.05 1.16,0.84 1.97,1.97 1.97,3.45V19h6v-2.5c0,-2.33 -4.67,-3.5 -7,-3.5z",
+  ic_quick_action_scan:
+    "M3,11h8V3H3V11zM5,5h4v4H5V5zM3,21h8v-8H3V21zM5,15h4v4H5V15zM13,3v8h8V3H13zM19,9h-4V5h4V9zM19,19h2v2h-2V19zM13,13h2v2h-2V13zM15,15h2v2h-2V15zM13,17h2v2h-2V17zM15,19h2v2h-2V19zM17,17h2v2h-2V17zM17,13h2v2h-2V13zM19,15h2v2h-2V15z",
+  ic_quick_action_search_cards:
+    "M15.5,14h-0.79l-0.28,-0.27C15.41,12.59 16,11.11 16,9.5 16,5.91 13.09,3 9.5,3S3,5.91 3,9.5 5.91,16 9.5,16c1.61,0 3.09,-0.59 4.23,-1.57l0.27,0.28v0.79l5,4.99L20.49,19l-4.99,-5zM9.5,14C7.01,14 5,11.99 5,9.5S7.01,5 9.5,5 14,7.01 14,9.5 11.99,14 9.5,14z",
+}
+
+function withAndroidQuickActionIcons(config: ExpoConfig): ExpoConfig {
+  return withDangerousMod(config, [
+    "android",
+    (config) => {
+      const drawableDir = path.join(
+        config.modRequest.platformProjectRoot,
+        "app/src/main/res/drawable",
+      )
+      const rawDir = path.join(config.modRequest.platformProjectRoot, "app/src/main/res/raw")
+      mkdirSync(drawableDir, { recursive: true })
+      mkdirSync(rawDir, { recursive: true })
+      const keepRefs: string[] = []
+      for (const [name, pathData] of Object.entries(ANDROID_QUICK_ACTION_ICONS)) {
+        keepRefs.push(`@drawable/${name}`)
+        writeFileSync(
+          path.join(drawableDir, `${name}.xml`),
+          `<?xml version="1.0" encoding="utf-8"?>\n<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="48dp" android:height="48dp" android:viewportWidth="48" android:viewportHeight="48"><path android:fillColor="#FFF3F4F6" android:pathData="M24,0A24,24 0 1,1 24,48A24,24 0 1,1 24,0Z"/><group android:translateX="12" android:translateY="12"><path android:fillColor="#FF111827" android:pathData="${pathData}"/></group></vector>\n`,
+        )
+      }
+      // why: shortcut drawables are resolved at runtime via getIdentifier(), so release resource shrinking would strip them without an explicit keep rule.
+      writeFileSync(
+        path.join(rawDir, "keep_quick_actions.xml"),
+        `<?xml version="1.0" encoding="utf-8"?>\n<resources xmlns:tools="http://schemas.android.com/tools" tools:keep="${keepRefs.join(",")}" />\n`,
+      )
+      return config
+    },
+  ])
+}
+
 const permissionPrompts = (text: typeof permissions) => ({
   NSCameraUsageDescription: text.camera,
   NSPhotoLibraryUsageDescription: text.photos,
@@ -328,7 +368,7 @@ export default ({ config, projectRoot }: ConfigContext): Partial<ExpoConfig> => 
   }
 
   const withGlassIcons = withLiquidGlassAlternateIcons(
-    withAndroidBackupRules(expoConfig),
+    withAndroidQuickActionIcons(withAndroidBackupRules(expoConfig)),
     projectRoot,
   )
   const withRotation = withMainActivity(withGlassIcons, (config) => {

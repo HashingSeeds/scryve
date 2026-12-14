@@ -48,6 +48,13 @@ const common = {
     lobby: "Lobby",
     rules: "Rules",
   },
+  // Home screen app-icon long-press menu shortcuts. Keep each label short (2–3 words).
+  quickActions: {
+    newGame: "New Game",
+    hostGame: "Host Game",
+    scanToJoin: "Scan to Join",
+    searchCards: "Search Cards",
+  },
   openUrl: {
     failed: "Couldn't open this link",
     noMailApp: "No mail app found",

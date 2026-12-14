@@ -1,4 +1,4 @@
-import { Activity, memo, useCallback, useRef, useState } from "react"
+import { Activity, memo, useCallback, useEffect, useRef, useState } from "react"
 import type { ViewStyle } from "react-native"
 import { View } from "react-native"
 import { router, useFocusEffect } from "expo-router"
@@ -21,18 +21,23 @@ import { captureAnalytics } from "@/utils/analytics"
 
 export function LibraryTabs({
   initial,
+  focus,
   back,
   decksSystem,
   cardsGame,
   scan,
 }: {
   initial: AppTab
+  focus?: string
   back: BackAction
   decksSystem?: string
   cardsGame?: string
   scan?: boolean
 }) {
   const [tab, setTab] = useState(initial)
+  useEffect(() => {
+    if (focus) setTab(initial)
+  }, [focus, initial])
   const [focused, setFocused] = useState(true)
   useFocusEffect(
     useCallback(() => {

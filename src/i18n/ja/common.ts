@@ -45,6 +45,12 @@ export default {
     lobby: "ロビー",
     rules: "ルール",
   },
+  quickActions: {
+    newGame: "新規ゲーム",
+    hostGame: "ゲームをホスト",
+    scanToJoin: "スキャンして参加",
+    searchCards: "カード検索",
+  },
   openUrl: {
     failed: "このリンクを開けませんでした",
     noMailApp: "メールアプリが見つかりません",

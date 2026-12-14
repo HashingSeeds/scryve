@@ -6,7 +6,7 @@ import DecksRoute from "@/app/connected/decks"
 import { ThemeProvider } from "@/theme/context"
 
 const mockAction = jest.fn()
-let mockParams: { system?: string } = {}
+let mockParams: { system?: string; focus?: string } = {}
 jest.mock("convex/react", () => ({
   useConvex: () => ({ action: mockAction, query: jest.fn().mockResolvedValue([]) }),
   useAction: () => jest.fn(),
@@ -73,6 +73,26 @@ it("switches to Decks and back in place, keeping the search", () => {
   expect(view.queryByTestId("deck-search-input")).toBeNull()
   expect(router.push).not.toHaveBeenCalled()
   expect(router.replace).not.toHaveBeenCalled()
+})
+
+it("returns to the Cards tab when a new focus param arrives from a quick action", () => {
+  mockParams = {}
+  const view = render(
+    <ThemeProvider initialContext="dark">
+      <CardsRoute />
+    </ThemeProvider>,
+  )
+  fireEvent.press(view.getByTestId("app-tab-decks"))
+  expect(view.queryByTestId("card-search-input")).toBeNull()
+
+  mockParams = { focus: "1" }
+  view.rerender(
+    <ThemeProvider initialContext="dark">
+      <CardsRoute />
+    </ThemeProvider>,
+  )
+  expect(view.getByTestId("card-search-input")).toBeTruthy()
+  mockParams = {}
 })
 
 it("opens Cards on the game the deck shelf is filtered to", async () => {

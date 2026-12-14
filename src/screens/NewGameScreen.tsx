@@ -607,12 +607,24 @@ function NewGameForm({
     else setEdited(true)
   }
 
-  function changeMode(next: NewGameMode) {
+  const previousMode = useRef(mode)
+  function applyModeChange(next: NewGameMode) {
     pendingHost.cancel()
     pendingConnect.cancel()
-    onModeChange(next)
     const nextRecent = newestRecent({ localGame, recentSetups, mode: next })
     if (nextRecent && !draft.formatPicked) onReplay(nextRecent)
+  }
+  const onExternalModeChange = useEffectEvent(applyModeChange)
+  useEffect(() => {
+    if (previousMode.current === mode) return
+    previousMode.current = mode
+    onExternalModeChange(mode)
+  }, [mode])
+
+  function changeMode(next: NewGameMode) {
+    previousMode.current = next
+    onModeChange(next)
+    applyModeChange(next)
   }
 
   function chooseGameType(type: GameType) {

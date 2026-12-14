@@ -45,6 +45,12 @@ export default {
     lobby: "Sala",
     rules: "Reglas",
   },
+  quickActions: {
+    newGame: "Nueva partida",
+    hostGame: "Crear partida",
+    scanToJoin: "Escanear para unirse",
+    searchCards: "Buscar cartas",
+  },
   openUrl: {
     failed: "No se pudo abrir este enlace",
     noMailApp: "No se encontró ninguna app de correo",

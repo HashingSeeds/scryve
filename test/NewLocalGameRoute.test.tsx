@@ -156,6 +156,52 @@ describe("new local game route", () => {
     expect(localGameRepository.loadRecentSetups()[0]).toMatchObject({ mode: "local", game })
   })
 
+  it("loads the target tab's recent setup when a warm quick action switches mode", () => {
+    const game = {
+      players: [
+        { name: "Ada", color: "#B85636" },
+        { name: "Grace", color: "#41476E" },
+      ],
+      startingLife: 40,
+      system: "mtg" as const,
+      format: "commander",
+      layout: "auto" as const,
+      lifeStep: 1,
+    }
+    localGameRepository.rememberSetup({ mode: "local", game }, 1)
+    localGameRepository.rememberSetup(
+      {
+        mode: "connected",
+        lobby: {
+          playerCount: 5,
+          startingLife: 40,
+          ruleset: "commander",
+          system: "mtg",
+          format: "commander",
+          variant: "treachery",
+          layout: "auto",
+          lifeStep: 1,
+        },
+      },
+      2,
+    )
+    const view = render(
+      <ThemeProvider initialContext="dark">
+        <NewLocalGameRoute />
+      </ThemeProvider>,
+    )
+    expect(view.getByTestId("game-type-commander").props.accessibilityState.selected).toBe(true)
+
+    mockSearchParams = { mode: "connected" }
+    view.rerender(
+      <ThemeProvider initialContext="dark">
+        <NewLocalGameRoute />
+      </ThemeProvider>,
+    )
+    expect(view.getByTestId("game-type-treachery").props.accessibilityState.selected).toBe(true)
+    expectSetup(view, 5, 40)
+  })
+
   it("keeps a picked format instead of the other tab's setup when switching tabs", () => {
     localGameRepository.rememberSetup(
       {
