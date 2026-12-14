@@ -19,6 +19,7 @@ import {
   drawSampleCard,
   mulliganSampleHand,
   redrawSelectedCards,
+  refreshSampleHandDetails,
   summarizeSampleHand,
   toggleSampleSelection,
   type SampleHandState,
@@ -72,12 +73,21 @@ export function SampleHandPanel({
   useEffect(() => {
     const previous = prevDetailsCountRef.current
     prevDetailsCountRef.current = resolvedDetailsCount
-    if (resolvedDetailsCount > previous && !interactedRef.current) {
-      setHandState(
-        dealSampleHand({ game, format, cards: cardsRef.current, details: detailsRef.current }),
+    if (resolvedDetailsCount <= previous) return
+    if (interactedRef.current) {
+      setHandState((current) =>
+        refreshSampleHandDetails({
+          state: current,
+          cards: cardsRef.current,
+          details: detailsRef.current,
+        }),
       )
-      setShowSidePile(false)
+      return
     }
+    setHandState(
+      dealSampleHand({ game, format, cards: cardsRef.current, details: detailsRef.current }),
+    )
+    setShowSidePile(false)
   }, [resolvedDetailsCount, game, format])
 
   if (handState.hand.length === 0) {
@@ -179,7 +189,10 @@ export function SampleHandPanel({
             }
             size="xs"
             style={$touch}
-            onPress={() => setShowSidePile((visible) => !visible)}
+            onPress={() => {
+              interactedRef.current = true
+              setShowSidePile((visible) => !visible)
+            }}
           />
         ) : null}
       </View>
@@ -226,7 +239,10 @@ export function SampleHandPanel({
                   card: card.name,
                 })}
                 style={[themed($row), isSelected && themed($selectedRow)]}
-                onPress={() => setHandState((current) => toggleSampleSelection(current, index))}
+                onPress={() => {
+                  interactedRef.current = true
+                  setHandState((current) => toggleSampleSelection(current, index))
+                }}
               >
                 {rowContent}
               </TouchableOpacity>
