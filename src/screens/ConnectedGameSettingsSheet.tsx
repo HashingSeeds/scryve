@@ -18,13 +18,20 @@ import { useConfirmedFree } from "@/features/billing/useConfirmedFree"
 import type { ConnectedBoardView } from "@/features/connected/boardView"
 import type { ReportablePlayer } from "@/features/connected/PlayerActionsDialog"
 import { MAX_PLAYERS, PLAYER_COLORS } from "@/features/game/domain"
-import { newGameTabs } from "@/features/game/gameTypes"
+import { GamePickerBody } from "@/features/game/GamePicker"
+import {
+  gameTypeCounterDetail,
+  newGameTabs,
+  recentGameTypes,
+  type GameType,
+} from "@/features/game/gameTypes"
 import { localGameRepository, type LocalGameRepository } from "@/features/game/localPersistence"
 import {
   deriveGameSetup,
   draftPlayers,
   gameDraftReducer,
   SETTING_KINDS,
+  VARIANT_MIN_SEATS,
   withTeamColors,
   type GameDraft,
   type GameDraftAction,
@@ -281,6 +288,7 @@ function ConnectedGameSettingsSheet({
   const [moderationBusy, setModerationBusy] = useState(false)
   const [moderationError, setModerationError] = useState<string>()
   const [moderationDone, setModerationDone] = useState<string>()
+  const [pickingGame, setPickingGame] = useState(false)
 
   const active = game.status === "active"
   const finished = !active
@@ -291,18 +299,24 @@ function ConnectedGameSettingsSheet({
     isTreacheryPlayerCount(game.players.length) &&
     game.players.length === game.playerCount
   const connectedTabs = game.variant === "treachery" || allClaimed
+  const recentPlayed = useMemo(
+    () => recentSetups.map((recent) => (recent.mode === "local" ? recent.game : recent.lobby)),
+    [recentSetups],
+  )
   const tabs = useMemo(
     () =>
       newGameTabs({
         chosen: defaults.defaultSystem
           ? { system: defaults.defaultSystem, format: defaults.defaultFormat }
           : undefined,
-        recent: recentSetups.map((recent) =>
-          recent.mode === "local" ? recent.game : recent.lobby,
-        ),
+        recent: recentPlayed,
         connected: connectedTabs,
       }),
-    [connectedTabs, defaults, recentSetups],
+    [connectedTabs, defaults, recentPlayed],
+  )
+  const recentTypes = useMemo(
+    () => recentGameTypes({ tabs, recent: recentPlayed }),
+    [tabs, recentPlayed],
   )
   const draft = useMemo(() => connectedGameDraft(game, layout, teams), [game, layout, teams])
   const setup = deriveGameSetup(draft, { connected: connectedTabs })
@@ -354,6 +368,13 @@ function ConnectedGameSettingsSheet({
       return
     }
     void applySetup(patch)
+  }
+
+  function chooseGameType(gameType: GameType) {
+    setPickingGame(false)
+    if (gameType.id !== setup.typeId) {
+      change("gameType", { type: "chooseGameType", gameType, confirmedFree })
+    }
   }
 
   async function runModeration(action: () => Promise<unknown>, confirmation: string) {
@@ -485,6 +506,20 @@ function ConnectedGameSettingsSheet({
             />
           </View>
         </ScrollView>
+      ) : pickingGame && canEditSetup ? (
+        <GamePickerBody
+          tabs={tabs}
+          recentTypes={recentTypes}
+          selectedId={setup.typeId}
+          counterDetail={(type) =>
+            gameTypeCounterDetail(
+              type,
+              type.variant ? Math.max(draft.playerCount, VARIANT_MIN_SEATS) : draft.playerCount,
+            )
+          }
+          onClose={() => setPickingGame(false)}
+          onChoose={chooseGameType}
+        />
       ) : (
         <BoardState value={boardState}>
           <ScrollView
@@ -505,6 +540,7 @@ function ConnectedGameSettingsSheet({
                   draft={draft}
                   setup={setup}
                   tabs={tabs}
+                  recentTypes={recentTypes}
                   connected
                   seatNames={draftSeats.map(({ name }) => name)}
                   repository={repository}
@@ -517,10 +553,8 @@ function ConnectedGameSettingsSheet({
                   onChessChange={onChessChange}
                   Row={BoardRow}
                   pickTypedOnDone
-                  onChooseType={(gameType) =>
-                    gameType.id !== setup.typeId &&
-                    change("gameType", { type: "chooseGameType", gameType, confirmedFree })
-                  }
+                  onChooseType={chooseGameType}
+                  onOpenGamePicker={() => setPickingGame(true)}
                   onPlayerCount={(count) =>
                     count !== draft.playerCount &&
                     change("players", { type: "choosePlayerCount", count, confirmedFree })

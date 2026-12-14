@@ -909,4 +909,28 @@ describe("Game settings sheet", () => {
       expect(view4.getByTestId("match-best-of-5").props.accessibilityState.disabled).toBe(false)
     })
   })
+
+  it("lets players browse game systems mid-game in place without prompting until a format is picked", () => {
+    const repository = new LocalGameRepository(new MemoryStorage())
+    const { view, played } = playing(repository)
+    openSheet(view)
+
+    fireEvent.press(view.getByTestId("game-picker-trigger"))
+    expect(view.getByTestId("game-picker-games")).toBeTruthy()
+    fireEvent.press(view.getByTestId("game-tab-ygo"))
+    expect(view.getByTestId("game-picker-formats")).toBeTruthy()
+    expect(view.queryByTestId("end-game-dialog")).toBeNull()
+    expect(repository.loadActiveGame()).toEqual(played)
+
+    fireEvent.press(view.getByTestId("game-picker-back"))
+    fireEvent.press(view.getByTestId("game-picker-close"))
+    expect(view.getByTestId("game-picker-trigger")).toBeTruthy()
+    expect(view.queryByTestId("end-game-dialog")).toBeNull()
+
+    fireEvent.press(view.getByTestId("game-picker-trigger"))
+    fireEvent.press(view.getByTestId("game-tab-ygo"))
+    fireEvent.press(view.getByTestId("game-type-ygo-advanced"))
+    expect(view.queryByTestId("game-sheet")).toBeNull()
+    expect(view.getByTestId("end-game-dialog")).toBeTruthy()
+  })
 })

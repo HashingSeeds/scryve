@@ -10,7 +10,13 @@ import { TeamPicker } from "@/components/TeamPicker"
 import { Text } from "@/components/Text"
 import { useSheetPresence } from "@/components/useSheetPresence"
 import { useConfirmedFree } from "@/features/billing/useConfirmedFree"
-import { newGameTabs } from "@/features/game/gameTypes"
+import { GamePickerBody } from "@/features/game/GamePicker"
+import {
+  gameTypeCounterDetail,
+  newGameTabs,
+  recentGameTypes,
+  type GameType,
+} from "@/features/game/gameTypes"
 import type { LocalGameAccountInput, LocalGameRepository } from "@/features/game/localPersistence"
 import {
   boardSetupFrom,
@@ -19,6 +25,7 @@ import {
   gameDraftReducer,
   initialGameDraft,
   SETTING_KINDS,
+  VARIANT_MIN_SEATS,
   withTeamColors,
   type GameDraftAction,
   type GameSetting,
@@ -130,18 +137,24 @@ function GameSettingsSheet({
   const confirmedFree = useConfirmedFree()
   const [defaults] = useState(() => repository.loadSettings())
   const [recentSetups] = useState(() => repository.loadRecentSetups())
+  const recentPlayed = useMemo(
+    () => recentSetups.map((recent) => (recent.mode === "local" ? recent.game : recent.lobby)),
+    [recentSetups],
+  )
   const tabs = useMemo(
     () =>
       newGameTabs({
         chosen: defaults.defaultSystem
           ? { system: defaults.defaultSystem, format: defaults.defaultFormat }
           : undefined,
-        recent: recentSetups.map((recent) =>
-          recent.mode === "local" ? recent.game : recent.lobby,
-        ),
+        recent: recentPlayed,
         connected: false,
       }),
-    [defaults, recentSetups],
+    [defaults, recentPlayed],
+  )
+  const recentTypes = useMemo(
+    () => recentGameTypes({ tabs, recent: recentPlayed }),
+    [tabs, recentPlayed],
   )
   // why: the board is the draft, so Keep playing, or a refused start, leaves every row as the board shows it.
   const draft = useMemo(() => initialGameDraft({ defaults, initialGame: board }), [defaults, board])
@@ -150,6 +163,14 @@ function GameSettingsSheet({
   const { players } = draftPlayers(draft, seats)
   const boardState = useMemo(() => ({ asks, finished }), [asks, finished])
   const [startError, setStartError] = useState<string>()
+  const [pickingGame, setPickingGame] = useState(false)
+
+  function chooseGameType(gameType: GameType) {
+    setPickingGame(false)
+    if (gameType.id !== setup.typeId) {
+      change("gameType", { type: "chooseGameType", gameType, confirmedFree })
+    }
+  }
 
   function change(setting: GameSetting, action: GameDraftAction) {
     const next = gameDraftReducer(draft, action)
@@ -175,98 +196,115 @@ function GameSettingsSheet({
 
   return (
     <Sheet visible={visible} onClose={onClose} onDismissed={onDismissed} testID="game-sheet">
-      <BoardState value={boardState}>
-        <ScrollView
-          style={themed($sheetScroll)}
-          contentContainerStyle={themed([$sheetScrollContent, $sections])}
-        >
-          <View style={themed($titleRow)}>
-            <Text tx="board:menu.game" preset="subheading" accessibilityRole="header" />
-            {asks ? <NextGameTag /> : null}
-          </View>
-          {startError ? <AlertNote text={startError} /> : null}
-          <GameSetupFields
-            draft={draft}
-            setup={setup}
-            tabs={tabs}
-            connected={false}
-            seatNames={players.map(({ name }) => name)}
-            repository={repository}
-            onChessChange={onChessChange}
-            Row={BoardRow}
-            pickTypedOnDone
-            onChooseType={(gameType) =>
-              gameType.id !== setup.typeId &&
-              change("gameType", { type: "chooseGameType", gameType, confirmedFree })
-            }
-            onPlayerCount={(count) =>
-              count !== draft.playerCount &&
-              change("players", { type: "choosePlayerCount", count, confirmedFree })
-            }
-            onStartingLife={(startingLife) =>
-              startingLife !== draft.startingLife &&
-              change("startingLife", { type: "set", patch: { startingLife } })
-            }
-            onModeChoices={(modeChoices) =>
-              change("modes", { type: "set", patch: { modeChoices } })
-            }
-          />
-          {setup.teams ? (
-            <BoardRow setting="teams">
-              <TeamPicker
-                players={players}
-                teams={setup.teams}
-                onSwap={(first, second) =>
-                  change("teams", {
-                    type: "swapSeats",
-                    first,
-                    second,
-                    teamColors: setup.teams?.map(([lead]) => seats[lead].color) ?? [],
-                  })
+      {pickingGame ? (
+        <GamePickerBody
+          tabs={tabs}
+          recentTypes={recentTypes}
+          selectedId={setup.typeId}
+          counterDetail={(type) =>
+            gameTypeCounterDetail(
+              type,
+              type.variant ? Math.max(draft.playerCount, VARIANT_MIN_SEATS) : draft.playerCount,
+            )
+          }
+          onClose={() => setPickingGame(false)}
+          onChoose={chooseGameType}
+        />
+      ) : (
+        <>
+          <BoardState value={boardState}>
+            <ScrollView
+              style={themed($sheetScroll)}
+              contentContainerStyle={themed([$sheetScrollContent, $sections])}
+            >
+              <View style={themed($titleRow)}>
+                <Text tx="board:menu.game" preset="subheading" accessibilityRole="header" />
+                {asks ? <NextGameTag /> : null}
+              </View>
+              {startError ? <AlertNote text={startError} /> : null}
+              <GameSetupFields
+                draft={draft}
+                setup={setup}
+                tabs={tabs}
+                recentTypes={recentTypes}
+                connected={false}
+                seatNames={players.map(({ name }) => name)}
+                repository={repository}
+                onChessChange={onChessChange}
+                Row={BoardRow}
+                pickTypedOnDone
+                onChooseType={chooseGameType}
+                onOpenGamePicker={() => setPickingGame(true)}
+                onPlayerCount={(count) =>
+                  count !== draft.playerCount &&
+                  change("players", { type: "choosePlayerCount", count, confirmedFree })
+                }
+                onStartingLife={(startingLife) =>
+                  startingLife !== draft.startingLife &&
+                  change("startingLife", { type: "set", patch: { startingLife } })
+                }
+                onModeChoices={(modeChoices) =>
+                  change("modes", { type: "set", patch: { modeChoices } })
                 }
               />
-            </BoardRow>
-          ) : null}
-          <SetupOptionsFields
-            draft={draft}
-            setup={setup}
-            matchOffered
-            matchState={board.match}
-            clockOffered
-            Row={BoardRow}
-            onChange={(patch, setting) => change(setting, { type: "set", patch })}
-            onToggleMatch={(on) => change("match", { type: "toggleMatch", on })}
-          />
-        </ScrollView>
-      </BoardState>
-      <View style={themed($actionRow)}>
-        <Button
-          testID="game-sheet-new-game"
-          tx="board:gameSheet.newGame"
-          disabled={!onNewGame}
-          style={themed($actionButton)}
-          textStyle={$actionText}
-          onPress={leaveFor(onNewGame)}
-        />
-        {onJoin ? (
-          <Button
-            testID="game-sheet-join"
-            tx="board:gameSheet.join"
-            style={themed($actionButton)}
-            textStyle={$actionText}
-            onPress={leaveFor(onJoin)}
-          />
-        ) : null}
-        {onHost ? (
-          <Button
-            testID="game-sheet-host"
-            tx="board:gameSheet.host"
-            style={themed($actionButton)}
-            textStyle={$actionText}
-            onPress={leaveFor(onHost)}
-          />
-        ) : null}
-      </View>
+              {setup.teams ? (
+                <BoardRow setting="teams">
+                  <TeamPicker
+                    players={players}
+                    teams={setup.teams}
+                    onSwap={(first, second) =>
+                      change("teams", {
+                        type: "swapSeats",
+                        first,
+                        second,
+                        teamColors: setup.teams?.map(([lead]) => seats[lead].color) ?? [],
+                      })
+                    }
+                  />
+                </BoardRow>
+              ) : null}
+              <SetupOptionsFields
+                draft={draft}
+                setup={setup}
+                matchOffered
+                matchState={board.match}
+                clockOffered
+                Row={BoardRow}
+                onChange={(patch, setting) => change(setting, { type: "set", patch })}
+                onToggleMatch={(on) => change("match", { type: "toggleMatch", on })}
+              />
+            </ScrollView>
+          </BoardState>
+          <View style={themed($actionRow)}>
+            <Button
+              testID="game-sheet-new-game"
+              tx="board:gameSheet.newGame"
+              disabled={!onNewGame}
+              style={themed($actionButton)}
+              textStyle={$actionText}
+              onPress={leaveFor(onNewGame)}
+            />
+            {onJoin ? (
+              <Button
+                testID="game-sheet-join"
+                tx="board:gameSheet.join"
+                style={themed($actionButton)}
+                textStyle={$actionText}
+                onPress={leaveFor(onJoin)}
+              />
+            ) : null}
+            {onHost ? (
+              <Button
+                testID="game-sheet-host"
+                tx="board:gameSheet.host"
+                style={themed($actionButton)}
+                textStyle={$actionText}
+                onPress={leaveFor(onHost)}
+              />
+            ) : null}
+          </View>
+        </>
+      )}
     </Sheet>
   )
 }

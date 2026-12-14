@@ -21,8 +21,13 @@ import { ConnectedGameRow } from "@/features/connected/ConnectedGameRow"
 import { DeviceGlyph } from "@/features/decks/DeviceGlyph"
 import { MAX_PLAYER_NAME_LENGTH } from "@/features/game/domain"
 import { FirstPlayerChoice, FreeMulligansChoice } from "@/features/game/FirstPlayerChoice"
-import { GameTabs } from "@/features/game/GameTabs"
-import { gameTypeDetail, type GameTab, type GameType } from "@/features/game/gameTypes"
+import { GamePicker } from "@/features/game/GamePicker"
+import {
+  gameTypeCounterDetail,
+  gameTypeDetail,
+  type GameTab,
+  type GameType,
+} from "@/features/game/gameTypes"
 import type { LocalGameRepository } from "@/features/game/localPersistence"
 import {
   CLOCK_MODES,
@@ -75,6 +80,7 @@ export function GameSetupFields({
     planechaseAvailable,
   },
   tabs,
+  recentTypes,
   connected,
   lockedSummary,
   optionsSummary,
@@ -88,6 +94,8 @@ export function GameSetupFields({
   Row = PlainRow,
   pickTypedOnDone,
   onChooseType,
+  onOpenGamePicker,
+  onGamePickerDismissed,
   onPlayerCount,
   onStartingLife,
   onModeChoices,
@@ -96,6 +104,7 @@ export function GameSetupFields({
   draft: GameDraft
   setup: GameSetupView
   tabs: readonly GameTab[]
+  recentTypes?: readonly GameType[]
   connected: boolean
   lockedSummary?: string
   optionsSummary?: string
@@ -109,25 +118,28 @@ export function GameSetupFields({
   Row?: SettingRow
   pickTypedOnDone?: boolean
   onChooseType: (type: GameType) => void
+  onOpenGamePicker?: () => void
+  onGamePickerDismissed?: () => void
   onPlayerCount: (count: number) => void
   onStartingLife: (life: number) => void
   onModeChoices: (choices: ModeChoices) => void
   onOpenOptions?: () => void
 }) {
   const { themed } = useAppTheme()
+  const seatsFor = (type: GameType) =>
+    type.variant ? Math.max(playerCount, VARIANT_MIN_SEATS) : playerCount
   return (
     <>
       <Row setting="gameType">
-        <GameTabs
+        <GamePicker
           tabs={tabs}
+          recentTypes={recentTypes}
           selectedId={typeId}
-          detail={(type) =>
-            gameTypeDetail(
-              type,
-              type.variant ? Math.max(playerCount, VARIANT_MIN_SEATS) : playerCount,
-            )
-          }
+          detail={(type) => gameTypeDetail(type, seatsFor(type))}
+          counterDetail={(type) => gameTypeCounterDetail(type, seatsFor(type))}
           onChoose={onChooseType}
+          onOpenPicker={onOpenGamePicker}
+          onPickerDismissed={onGamePickerDismissed}
         />
       </Row>
 

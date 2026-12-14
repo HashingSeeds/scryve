@@ -129,6 +129,19 @@ const play = {
     // ar: Write "اثنان ضد اثنين" despite the note to keep 2v2.
     twoVsTwo: "2v2",
     formatLabel: "Format",
+    // Short button label on the chosen game summary card that opens the game picker.
+    changeGame: "Change",
+    // Heading of the picker where the player selects a game system and format.
+    chooseGame: "Choose game",
+    // Section heading above recently played game setups inside the game picker.
+    recentSetups: "Recent",
+    // Section heading above the grid of all supported games inside the game picker.
+    allGames: "All games",
+    // Back button label returning from a game's format list to the grid of all games.
+    gamesBack: "Games",
+    // Subtitle under a game tile in the game picker showing how many formats that game has, e.g. "14 formats".
+    formatCount_one: "{{count}} format",
+    formatCount_other: "{{count}} formats",
     joinWithCode: "Join with code",
     resumeHostedGame: "Resume hosted game",
     moreFormats_one: "{{count}} more",
