@@ -1,4 +1,14 @@
-import { magicDatasetCard, magicLocalCard, magicTextIndex, textIndexCards } from "./magicDataset"
+import {
+  addOfficialBulkRuling,
+  decodeMagicRulingsEntry,
+  encodeMagicRulings,
+  finalizeMagicRulings,
+  magicDatasetCard,
+  magicLocalCard,
+  magicRulingsVersion,
+  magicTextIndex,
+  textIndexCards,
+} from "./magicDataset"
 
 const card = {
   id: "22222222-2222-2222-2222-222222222222",
@@ -136,8 +146,9 @@ describe("magicTextIndex", () => {
 })
 
 describe("magicLocalCard", () => {
-  it("keeps the text of both faces that the deck file drops", () => {
+  it("keeps the text of both faces that the deck file drops, plus oracleId", () => {
     const local = magicLocalCard(card)
+    expect(local?.oracleId).toBe(card.oracle_id)
     expect(local?.oracleText).toContain("look at the top card")
     expect(local?.oracleText).toContain("Flying")
     expect(local?.faceDetails).toContain("Flying")
@@ -148,5 +159,68 @@ describe("magicLocalCard", () => {
     const melded = { ...card, all_parts: [{ component: "meld_result", name: card.name }] }
     expect(magicLocalCard(melded)?.name).toBe(card.name)
     expect(magicDatasetCard(melded)).toBeNull()
+  })
+})
+
+describe("Magic bulk rulings", () => {
+  it("groups official wotc rulings by oracleId, sorts by date, deduplicates, and round-trips JSONL", () => {
+    const byOracle = new Map()
+    expect(
+      addOfficialBulkRuling(byOracle, {
+        oracle_id: "oracle-b",
+        source: "wotc",
+        published_at: "2024-06-01",
+        comment: "Later ruling.",
+      }),
+    ).toBe(true)
+    expect(
+      addOfficialBulkRuling(byOracle, {
+        oracle_id: "oracle-b",
+        source: "wotc",
+        published_at: "2020-01-15",
+        comment: "Earlier ruling.",
+      }),
+    ).toBe(true)
+    expect(
+      addOfficialBulkRuling(byOracle, {
+        oracle_id: "oracle-b",
+        source: "wotc",
+        published_at: "2020-01-15",
+        comment: "Earlier ruling.",
+      }),
+    ).toBe(true)
+    expect(
+      addOfficialBulkRuling(byOracle, {
+        oracle_id: "oracle-b",
+        source: "scryfall",
+        published_at: "2025-01-01",
+        comment: "Non-official note.",
+      }),
+    ).toBe(false)
+    expect(
+      addOfficialBulkRuling(byOracle, {
+        oracle_id: "oracle-a",
+        source: "wotc",
+        published_at: "2021-03-01",
+        comment: "Card A ruling.",
+      }),
+    ).toBe(true)
+
+    const entries = finalizeMagicRulings(byOracle)
+    expect(entries).toEqual([
+      { oracleId: "oracle-a", rulings: [{ publishedAt: "2021-03-01", comment: "Card A ruling." }] },
+      {
+        oracleId: "oracle-b",
+        rulings: [
+          { publishedAt: "2020-01-15", comment: "Earlier ruling." },
+          { publishedAt: "2024-06-01", comment: "Later ruling." },
+        ],
+      },
+    ])
+
+    const encoded = encodeMagicRulings("2026-12-14", entries)
+    const [header, ...lines] = encoded.split("\n")
+    expect(magicRulingsVersion(header)).toBe("2026-12-14")
+    expect(lines.map(decodeMagicRulingsEntry)).toEqual(entries)
   })
 })

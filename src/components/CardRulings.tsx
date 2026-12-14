@@ -7,6 +7,7 @@ import { Icon } from "@/components/Icon"
 import { RetryableError } from "@/components/RetryableError"
 import { Text } from "@/components/Text"
 import { localGameRepository } from "@/features/game/localPersistence"
+import { ensureMagicRulings, lookupOfflineMagicRulings } from "@/features/rules/cardRulings"
 import { formatDate } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
@@ -40,7 +41,15 @@ function cachedRulings(scryfallId: string): Ruling[] | undefined {
 const formatRulingDate = (isoDate: string) =>
   formatDate(new Date(`${isoDate}T00:00:00Z`), { dateStyle: "medium", timeZone: "UTC" })
 
-export function CardRulings({ scryfallId }: { scryfallId: string }) {
+export function CardRulings({
+  scryfallId,
+  oracleId,
+  name,
+}: {
+  scryfallId: string
+  oracleId?: string
+  name?: string
+}) {
   const { theme, themed } = useAppTheme()
   const client = useConvex()
   const [state, setState] = useState<Rulings>({ kind: "closed" })
@@ -50,6 +59,9 @@ export function CardRulings({ scryfallId }: { scryfallId: string }) {
     setState((current) => (current.kind === "closed" ? current : next))
 
   function fetchRulings() {
+    const offline = lookupOfflineMagicRulings({ scryfallId, oracleId, name })
+    if (offline !== undefined) return setState({ kind: "loaded", rulings: offline })
+    void ensureMagicRulings().catch(() => {})
     const cached = cachedRulings(scryfallId)
     if (cached) return setState({ kind: "loaded", rulings: cached })
     setState({ kind: "loading" })

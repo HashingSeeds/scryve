@@ -1,4 +1,5 @@
 import type { LocalCard } from "../../convex/lib/localCards"
+import type { MagicCardRuling } from "../../convex/lib/magicDataset"
 
 export interface CatalogPrinting {
   game: string
@@ -49,6 +50,12 @@ export interface LocalCardRow {
   json: string
 }
 
+/** why: each card's rulings stay as the file's own JSON line, avoiding re-encoding during import. */
+export interface CardRulingsRow {
+  oracleId: string
+  json: string
+}
+
 export interface CatalogDb {
   getMeta(key: string): string | undefined
   setMeta(key: string, value: string): void
@@ -94,6 +101,15 @@ export interface CatalogDb {
     rows: readonly LocalCardRow[],
     version: string,
   ): Promise<void>
+  getLocalCard(game: string, cardId: string): LocalCard | undefined
+  findLocalCardByName(game: string, nameKey: string): LocalCard | undefined
   searchLocalCards(game: string, nameKey: string, limit: number): LocalCard[]
+  replaceCardRulingsAsync(
+    game: string,
+    rows: readonly CardRulingsRow[],
+    version: string,
+  ): Promise<void>
+  getCardRulings(game: string, oracleId: string): MagicCardRuling[] | undefined
+  hasCardRulings(game: string): boolean
   clearAll(): void
 }

@@ -120,6 +120,7 @@ describe("Magic dataset", () => {
     await env.YGO_IMAGES.delete("datasets/mtg/cards.json")
     await env.YGO_IMAGES.delete("datasets/mtg/printings.json")
     await env.YGO_IMAGES.delete("datasets/mtg/prices.json")
+    await env.YGO_IMAGES.delete("datasets/mtg/rulings.jsonl")
   })
 
   it("serves an uploaded dataset gzip-encoded with CORS and a daily cache", async () => {
@@ -145,10 +146,11 @@ describe("Magic dataset", () => {
     expect(missing.headers.get("cache-control")).toBe("no-store")
   })
 
-  it("serves printings and prices datasets under the allowlisted paths", async () => {
+  it("serves printings, prices, and rulings datasets under the allowlisted paths", async () => {
     for (const [path, expectedCache] of [
       ["/datasets/mtg/printings.json", "public, max-age=86400"],
       ["/datasets/mtg/prices.json", "public, max-age=1800"],
+      ["/datasets/mtg/rulings.jsonl", "public, max-age=86400"],
     ] as const) {
       const url = `https://images.example${path}`
       const upload = await worker.fetch(

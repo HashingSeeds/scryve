@@ -8,14 +8,16 @@ import type {
   CatalogStoreCondition,
 } from "./catalogDbTypes"
 import type { LocalCard } from "../../convex/lib/localCards"
+import { decodeMagicRulingsEntry } from "../../convex/lib/magicDataset"
 
 const CATALOG_DB_NAME = "scryve-catalog.db"
-const SCHEMA_VERSION = 8
+const SCHEMA_VERSION = 9
 const ASYNC_IMPORT_BATCH_SIZE = 2000
 const PRINTING_MULTI_INSERT_ROWS = 70
 const PRICE_MULTI_INSERT_ROWS = 100
 const STORE_CONDITION_MULTI_INSERT_ROWS = 100
 const LOCAL_CARD_MULTI_INSERT_ROWS = 200
+const CARD_RULINGS_MULTI_INSERT_ROWS = 200
 
 let cachedDb: SQLiteDatabase | undefined
 
@@ -103,15 +105,27 @@ function openCatalogNativeDb(): SQLiteDatabase {
           PRIMARY KEY (game, card_id)
         );
         CREATE INDEX IF NOT EXISTS idx_local_cards_name ON local_cards (game, name_key);
+        CREATE TABLE IF NOT EXISTS card_rulings (
+          game TEXT NOT NULL,
+          oracle_id TEXT NOT NULL,
+          json TEXT NOT NULL,
+          PRIMARY KEY (game, oracle_id)
+        );
         DROP TABLE IF EXISTS printings_staging;
         DROP TABLE IF EXISTS prices_staging;
         DROP TABLE IF EXISTS store_conditions_staging;
         DROP TABLE IF EXISTS local_cards_staging;
+        DROP TABLE IF EXISTS card_rulings_staging;
         CREATE TABLE local_cards_staging (
           game TEXT NOT NULL,
           card_id TEXT NOT NULL,
           name_key TEXT NOT NULL,
           rank INTEGER,
+          json TEXT NOT NULL
+        );
+        CREATE TABLE card_rulings_staging (
+          game TEXT NOT NULL,
+          oracle_id TEXT NOT NULL,
           json TEXT NOT NULL
         );
         CREATE TABLE printings_staging (
@@ -904,6 +918,22 @@ const nativeCatalogDb: CatalogDb = {
     } catch {}
   },
 
+  getLocalCard(game, cardId) {
+    const row = openCatalogNativeDb().getFirstSync<{ json: string }>(
+      "SELECT json FROM local_cards WHERE game = ? AND card_id = ?",
+      [game, cardId],
+    )
+    return row ? (JSON.parse(row.json) as LocalCard) : undefined
+  },
+
+  findLocalCardByName(game, nameKey) {
+    const row = openCatalogNativeDb().getFirstSync<{ json: string }>(
+      "SELECT json FROM local_cards WHERE game = ? AND name_key = ? LIMIT 1",
+      [game, nameKey],
+    )
+    return row ? (JSON.parse(row.json) as LocalCard) : undefined
+  },
+
   searchLocalCards(game, nameKey, limit) {
     const words = searchWords(nameKey)
     if (words.length === 0 || limit <= 0) return []
@@ -963,6 +993,58 @@ const nativeCatalogDb: CatalogDb = {
     return cards
   },
 
+  async replaceCardRulingsAsync(game, rows, version) {
+    const db = openCatalogNativeDb()
+    await db.runAsync("DELETE FROM card_rulings_staging WHERE game = ?", [game])
+    for (let offset = 0; offset < rows.length; offset += ASYNC_IMPORT_BATCH_SIZE) {
+      const chunk = rows.slice(offset, offset + ASYNC_IMPORT_BATCH_SIZE)
+      await db.withTransactionAsync(async () => {
+        for (let i = 0; i < chunk.length; i += CARD_RULINGS_MULTI_INSERT_ROWS) {
+          const slice = chunk.slice(i, i + CARD_RULINGS_MULTI_INSERT_ROWS)
+          await db.runAsync(
+            `INSERT INTO card_rulings_staging (game, oracle_id, json) VALUES ${slice
+              .map(() => "(?,?,?)")
+              .join(",")}`,
+            slice.flatMap((row) => [game, row.oracleId, row.json]),
+          )
+        }
+      })
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    }
+    db.withTransactionSync(() => {
+      db.runSync("DELETE FROM card_rulings WHERE game = ?", [game])
+      db.runSync(
+        "INSERT OR REPLACE INTO card_rulings SELECT * FROM card_rulings_staging WHERE game = ?",
+        [game],
+      )
+      db.runSync("DELETE FROM card_rulings_staging WHERE game = ?", [game])
+      db.runSync("INSERT OR REPLACE INTO catalog_meta (key, value) VALUES (?, ?)", [
+        `cardRulings:${game}:version`,
+        version,
+      ])
+    })
+    try {
+      db.execSync("PRAGMA wal_checkpoint(TRUNCATE); PRAGMA shrink_memory;")
+    } catch {}
+  },
+
+  getCardRulings(game, oracleId) {
+    const row = openCatalogNativeDb().getFirstSync<{ json: string }>(
+      "SELECT json FROM card_rulings WHERE game = ? AND oracle_id = ?",
+      [game, oracleId],
+    )
+    return row ? decodeMagicRulingsEntry(row.json)?.rulings : undefined
+  },
+
+  hasCardRulings(game) {
+    return (
+      openCatalogNativeDb().getFirstSync<{ value: string }>(
+        "SELECT value FROM catalog_meta WHERE key = ?",
+        [`cardRulings:${game}:version`],
+      ) !== null
+    )
+  },
+
   clearAll() {
     const db = openCatalogNativeDb()
     db.withTransactionSync(() => {
@@ -971,6 +1053,7 @@ const nativeCatalogDb: CatalogDb = {
       db.runSync("DELETE FROM prices")
       db.runSync("DELETE FROM store_conditions")
       db.runSync("DELETE FROM local_cards")
+      db.runSync("DELETE FROM card_rulings")
     })
   },
 }
@@ -991,4 +1074,6 @@ export const catalogDb: CatalogDb = {
     queued(() => nativeCatalogDb.replaceStoreConditionsAsync(...args)),
   replaceLocalCardsAsync: (...args) =>
     queued(() => nativeCatalogDb.replaceLocalCardsAsync(...args)),
+  replaceCardRulingsAsync: (...args) =>
+    queued(() => nativeCatalogDb.replaceCardRulingsAsync(...args)),
 }

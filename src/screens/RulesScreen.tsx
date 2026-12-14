@@ -701,6 +701,7 @@ export function RulesScreen({
       card={{
         game: system,
         cardId: shownCard.cardId,
+        oracleId: shownCard.oracleId,
         name: shownCard.name,
         imageUrl: shownCard.imageUrl,
         smallImageUrl: shownCard.smallImageUrl,

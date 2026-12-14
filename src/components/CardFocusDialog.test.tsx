@@ -17,9 +17,15 @@ jest.mock("@/features/decks/useMagicCards", () => ({
 
 jest.mock("@/storage/catalogDb", () => ({
   catalogDb: {
+    getMeta: jest.fn(() => undefined),
+    setMeta: jest.fn(),
     getPrinting: jest.fn(() => undefined),
     findPrintingsByCardId: jest.fn(() => []),
     findPrintingsByName: jest.fn(() => []),
+    getLocalCard: jest.fn(() => undefined),
+    findLocalCardByName: jest.fn(() => undefined),
+    hasCardRulings: jest.fn(() => false),
+    getCardRulings: jest.fn(() => undefined),
     getPricesForPrinting: jest.fn(() => []),
     getPricesBatch: jest.fn((_game: string, ids: readonly string[]) => {
       const map = new Map()
@@ -303,6 +309,25 @@ describe("CardFocusDialog", () => {
       scryfallId: "4bd3014b-94bb-4a9f-92cf-239a2dcc7e97",
       deviceId: expect.any(String),
     })
+  })
+
+  it("reads offline Magic rulings from catalogDb without calling Convex", () => {
+    mockAction.mockClear()
+    jest.mocked(catalogDb.hasCardRulings).mockReturnValueOnce(true)
+    jest
+      .mocked(catalogDb.getCardRulings)
+      .mockReturnValueOnce([{ publishedAt: "2024-02-02", comment: "Instant offline ruling." }])
+    const view = renderDialog({
+      card: {
+        ...card,
+        game: "mtg",
+        cardId: "5bd3014b-94bb-4a9f-92cf-239a2dcc7e97",
+        oracleId: "oracle-offline-test",
+      },
+    })
+    fireEvent.press(view.getByTestId("card-rulings"))
+    expect(view.getByText("Instant offline ruling.")).toBeTruthy()
+    expect(mockAction).not.toHaveBeenCalled()
   })
 
   it("defines a Magic keyword when you tap it, with its rules collapsed", () => {

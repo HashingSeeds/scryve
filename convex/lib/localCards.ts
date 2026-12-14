@@ -4,6 +4,7 @@ import type { SystemId } from "./systems"
 
 export type LocalCard = {
   cardId: string
+  oracleId?: string
   name: string
   rank?: number
   imageUrl?: string
