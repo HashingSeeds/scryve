@@ -496,6 +496,8 @@ export default {
       nonfoil: "Non foil",
       foil: "Foil",
       etched: "Gravée",
+      reverse_holo: "Holo inversée",
+      first_ed: "1re éd.",
     },
     condition: {
       NM: "NM",

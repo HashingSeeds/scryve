@@ -150,4 +150,29 @@ describe("collectorHintFromCardBottom", () => {
   it("returns empty object for empty or unreadable lines", () => {
     expect(collectorHintFromCardBottom(["", "Artist Name"])).toEqual({})
   })
+
+  it("parses Pokémon collector ratios with denominator, SV set codes, subset numbers, and strips stage/HP noise", () => {
+    expect(
+      collectorHintFromCardBottom(["OBF EN 125/197", "Illus. 5ban Graphics"], "pokemon_tcg"),
+    ).toEqual({
+      setCode: "obf",
+      collectorNumber: "125",
+      collectorDenominator: "197",
+      language: "en",
+    })
+    expect(
+      collectorHintFromCardBottom(["TG01/TG30", "Illus. HYOGONOSUKE"], "pokemon_tcg"),
+    ).toMatchObject({
+      collectorNumber: "tg01",
+      collectorDenominator: "30",
+    })
+    expect(collectorHintFromCardBottom(["SWSH001"], "pokemon_tcg")).toMatchObject({
+      collectorNumber: "swsh001",
+    })
+    expect(cardTitleVariants("STAGE 2 Charizard ex HP 330", "pokemon_tcg")).toContain(
+      "Charizard ex",
+    )
+    expect(cardTitleVariants("BASIC Pikachu 60 HP", "pokemon_tcg")).toContain("Pikachu")
+    expect(cardTitleVariants("TRAINER SUPPORTER Iono", "pokemon_tcg")).toContain("Iono")
+  })
 })

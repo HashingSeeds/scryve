@@ -466,6 +466,8 @@ export default {
       nonfoil: "非Foil",
       foil: "Foil",
       etched: "エッチング",
+      reverse_holo: "リバースホロ",
+      first_ed: "初版",
     },
     condition: {
       NM: "NM",

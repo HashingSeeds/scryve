@@ -344,6 +344,7 @@ export function ScanZoomControl({
 export function NewScanDefaults({
   choosesCopy,
   deck,
+  finishes = SCAN_FINISHES,
   finish,
   condition,
   setLock,
@@ -353,6 +354,7 @@ export function NewScanDefaults({
 }: {
   choosesCopy: boolean
   deck?: Pick<ScanDeck, "sections" | "extras" | "extra" | "onExtra">
+  finishes?: readonly CardFinish[]
   finish: CardFinish
   condition: CardCondition
   setLock: string
@@ -367,7 +369,7 @@ export function NewScanDefaults({
       {choosesCopy ? (
         <>
           <View style={themed($choices)}>
-            {SCAN_FINISHES.map((option) => (
+            {finishes.map((option) => (
               <ChoiceButton
                 key={option}
                 testID={`card-scan-finish-${option}`}

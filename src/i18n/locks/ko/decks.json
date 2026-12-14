@@ -396,6 +396,8 @@
   "cardScan.finish.nonfoil": "711e4ea97229.8255322718cc",
   "cardScan.finish.foil": "27ade069d61d.5a1c4eaf94d9",
   "cardScan.finish.etched": "1f5f13125228.9d493a5e8ffc",
+  "cardScan.finish.reverse_holo": "5ec73ba9b54b.c5cd542b10bd",
+  "cardScan.finish.first_ed": "d415d81fe509.94ceb7bb0a76",
   "cardScan.condition.NM": "3a924fcb86d5.90020d0ecc6a",
   "cardScan.condition.LP": "cf637f6768aa.7ba21c2330d7",
   "cardScan.condition.MP": "15326cb84291.c68174863898",

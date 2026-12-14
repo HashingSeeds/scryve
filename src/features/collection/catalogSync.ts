@@ -13,12 +13,12 @@ import {
   PRICES_MAX_AGE_MS,
   type PrintingPriceSummary,
 } from "./cardPricing"
-import { supportsCardPricing } from "./systemCapabilities"
+import { supportsCardPricing, systemCommerceCapabilities } from "./systemCapabilities"
 import {
   decodeMtgPricesPack,
   decodeMtgPrintingsPack,
-  MTG_PRICES_PATH,
-  MTG_PRINTINGS_PATH,
+  pricesPackPath,
+  printingsPackPath,
   type CardFinish,
 } from "../../../convex/lib/cardPricing"
 import { collectorHintFromCardBottom, type CollectorHint } from "../decks/cardScan"
@@ -31,7 +31,6 @@ const PRINTINGS_MAX_AGE_MS = 7 * 86_400_000
 
 // why: bumping this downloads the pack again once on every install, past the CDN's day-long copy, for the artist column added in schema 6.
 const PRINTINGS_PACK_REVISION = "artist2"
-const PRINTINGS_PACK_PATH = `${MTG_PRINTINGS_PATH}?v=${PRINTINGS_PACK_REVISION}`
 const META_PRINTINGS_ETAG = `printings_${PRINTINGS_PACK_REVISION}_etag`
 const META_PRINTINGS_CHECKED_AT = `printings_${PRINTINGS_PACK_REVISION}_checked_at`
 // why: bumping this ignores ETags saved before schema 8's per-store condition columns so upgraded installs re-parse the pack once.
@@ -231,9 +230,13 @@ async function fetchStaleCatalog(
         !options.force && catalogDb.hasPrintings(game)
           ? catalogDb.getMeta(metaKey(game, META_PRINTINGS_ETAG))
           : undefined
+      const revision = systemCommerceCapabilities(game).printingsPackRevision
+      const packPath = revision
+        ? `${printingsPackPath(game)}?v=${revision}`
+        : printingsPackPath(game)
       const response = await fetchJsonFromOrigins(
         origins,
-        PRINTINGS_PACK_PATH,
+        packPath,
         prevEtag,
         fetcher,
         options.force ? now : undefined,
@@ -280,7 +283,7 @@ async function fetchStaleCatalog(
         : undefined
     const response = await fetchJsonFromOrigins(
       origins,
-      MTG_PRICES_PATH,
+      pricesPackPath(game),
       prevEtag,
       fetcher,
       options.force ? now : undefined,
@@ -325,6 +328,28 @@ async function fetchStaleCatalog(
             source: "tcgplayer",
             currency: "USD",
             retailCents: entry.usdEtchedCents,
+            updatedAt,
+          })
+        }
+        if (entry.usdReverseHoloCents !== undefined) {
+          rows.push({
+            game,
+            printingId: entry.printingId,
+            finish: "reverse_holo",
+            source: "tcgplayer",
+            currency: "USD",
+            retailCents: entry.usdReverseHoloCents,
+            updatedAt,
+          })
+        }
+        if (entry.usdFirstEdCents !== undefined) {
+          rows.push({
+            game,
+            printingId: entry.printingId,
+            finish: "first_ed",
+            source: "tcgplayer",
+            currency: "USD",
+            retailCents: entry.usdFirstEdCents,
             updatedAt,
           })
         }
@@ -570,7 +595,7 @@ export function artistOnCardBottom(
 }
 
 export function scanHintForCard(game: string, name: string, lines: readonly string[]) {
-  const hint = collectorHintFromCardBottom(lines)
+  const hint = collectorHintFromCardBottom(lines, systemCommerceCapabilities(game).scanProfile)
   if (hint.setCode) return hint
   const artist = artistOnCardBottom(
     catalogDb.findPrintingsByName(game, normalizePrintingName(name)),
@@ -607,11 +632,23 @@ export function resolveScannedPrinting(
       ? rawSet
       : uniqueFuzzySetMatch(rawSet, candidates))
   const numberKey = (number: string) =>
-    number.toLowerCase().replace("★", "").replace(/^0+/, "") || "0"
+    number.toLowerCase().split("/")[0]?.replace("★", "").replace(/^0+/, "") || "0"
+  const denominatorKey = (number: string) => {
+    const parts = number.toLowerCase().split("/")
+    return parts.length > 1 ? parts[1].replace(/^0+/, "") || undefined : undefined
+  }
   const collector = hint.collectorNumber && numberKey(hint.collectorNumber)
+  const hintDenominator =
+    hint.collectorDenominator?.toLowerCase().replace(/^0+/, "") ||
+    (hint.collectorNumber ? denominatorKey(hint.collectorNumber) : undefined)
   // why: Scryfall lists some foils as "64★" while the card prints 64, so the finish picks between them.
   const sameNumber = (candidate: CatalogPrinting) =>
     numberKey(candidate.collectorNumber) === collector
+  const sameRatio = (candidate: CatalogPrinting) => {
+    if (!collector || !hintDenominator) return false
+    const candDenom = denominatorKey(candidate.collectorNumber)
+    return sameNumber(candidate) && candDenom === hintDenominator
+  }
 
   // why: what the card reads (set, number, then artist) outranks the finish setting, which only breaks ties.
   const tieOrder = (candidate: CatalogPrinting) =>
@@ -620,7 +657,12 @@ export function resolveScannedPrinting(
   const pickFrom = (pool: readonly CatalogPrinting[]) => {
     let found: CatalogPrinting | undefined
     if (preferredSet && collector) {
-      found = pool.find((candidate) => candidate.setCode === preferredSet && sameNumber(candidate))
+      found =
+        pool.find((candidate) => candidate.setCode === preferredSet && sameRatio(candidate)) ??
+        pool.find((candidate) => candidate.setCode === preferredSet && sameNumber(candidate))
+    }
+    if (!found && hintDenominator && collector) {
+      found = pool.find(sameRatio)
     }
     if (!found && preferredSet) {
       found = pool.find((candidate) => candidate.setCode === preferredSet)

@@ -498,6 +498,50 @@ describe("planStoreCheckout", () => {
 
   it("returns no checkout stores for game systems without checkout support", () => {
     expect(checkoutStores("mtg")).toEqual(["cardkingdom", "tcgplayer"])
+    expect(checkoutStores("pokemon")).toEqual(["tcgplayer"])
     expect(checkoutStores("riftbound")).toEqual([])
+  })
+
+  it("plans a TCGplayer Pokémon checkout with Pokemon productline and product ids", () => {
+    catalogDb.replacePrintings(
+      "pokemon",
+      [
+        {
+          game: "pokemon",
+          printingId: "sv03-125",
+          cardId: "sv03-125",
+          name: "Charizard ex",
+          nameNormalized: "charizard ex",
+          setCode: "obf",
+          setName: "Obsidian Flames",
+          collectorNumber: "125/197",
+          rarity: "Double Rare",
+          finishes: ["foil"],
+          tcgplayerId: 509879,
+        },
+      ],
+      "v1",
+    )
+    catalogDb.replacePrices("pokemon", [
+      {
+        game: "pokemon",
+        printingId: "sv03-125",
+        finish: "foil",
+        source: "tcgplayer",
+        currency: "USD",
+        retailCents: 452,
+        updatedAt: "2026-12-14T00:00:00Z",
+      },
+    ])
+
+    const { items } = computeDeckOwnership("pokemon", [
+      { name: "Charizard ex", cardId: "sv03-125", printingId: "sv03-125", quantity: 2 },
+    ])
+    const plan = planStoreCheckout("pokemon", items, "tcgplayer")
+    expect(plan.cardCount).toBe(2)
+    expect(plan.totalCents).toBe(904)
+    expect(plan.url).toBe(
+      `https://www.tcgplayer.com/massentry?productline=Pokemon&c=${encodeURIComponent("2-509879")}`,
+    )
   })
 })

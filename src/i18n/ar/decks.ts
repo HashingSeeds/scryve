@@ -501,6 +501,8 @@ export default {
       nonfoil: "عادية",
       foil: "لامعة",
       etched: "محفورة",
+      reverse_holo: "لامع معكوس",
+      first_ed: "الطبعة الأولى",
     },
     condition: {
       NM: "شبه جديدة",

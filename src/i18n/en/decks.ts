@@ -590,6 +590,10 @@ const decks = {
       nonfoil: "Nonfoil",
       foil: "Foil",
       etched: "Etched",
+      // Pokémon TCG reverse-holo card finish where the card body is foil instead of the artwork.
+      reverse_holo: "Reverse Holo",
+      // Yu-Gi-Oh! 1st Edition printing.
+      first_ed: "1st Ed",
     },
     condition: {
       NM: "NM",

@@ -60,6 +60,7 @@ import { storage } from "@/utils/storage"
 
 import {
   lookupPrintingPrice,
+  normalizeCardFinish,
   normalizePrintingName,
   preferredFinish,
   resolveCardPrinting,
@@ -1036,11 +1037,7 @@ export function CardsCollection({
           cardName={editingEntry.name}
           cardId={editingEntry.cardId}
           selectedPrintingId={editingEntry.printingId}
-          initialFinish={
-            editingEntry.finish === "foil" || editingEntry.finish === "etched"
-              ? editingEntry.finish
-              : "nonfoil"
-          }
+          initialFinish={normalizeCardFinish(editingEntry.finish)}
           initialCondition={editingEntry.condition as CardCondition}
           onPick={({ printing, finish, condition }) => {
             updateCollectionEntry(editingEntry.id, {

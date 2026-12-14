@@ -490,6 +490,8 @@ export default {
       nonfoil: "Normal",
       foil: "Foil",
       etched: "Grabada",
+      reverse_holo: "Holo inversa",
+      first_ed: "1.ª ed.",
     },
     condition: {
       NM: "NM",

@@ -41,6 +41,7 @@ import {
   useCatalogSync,
 } from "@/features/collection/catalogSync"
 import { PrintingPickerSheet } from "@/features/collection/PrintingPickerSheet"
+import { systemCommerceCapabilities } from "@/features/collection/systemCapabilities"
 import { LOCAL_KEYS, syncStatsEnabled } from "@/features/game/localPersistence"
 import { prereleaseBuild } from "@/features/updates/appUpdate"
 import { formatCurrency, joinParts, separator } from "@/i18n/format"
@@ -182,7 +183,12 @@ const PRINTING_EVIDENCE_RANK = { none: 0, artist: 1, setOrNumber: 2, setAndNumbe
 type PrintingEvidence = keyof typeof PRINTING_EVIDENCE_RANK
 
 const collectorKey = (collectorNumber: string) =>
-  collectorNumber.toLowerCase().replace("★", "").replace(/^0+/, "") || "0"
+  collectorNumber.toLowerCase().split("/")[0]?.replace("★", "").replace(/^0+/, "") || "0"
+
+const collectorDenominatorKey = (collectorNumber: string) => {
+  const parts = collectorNumber.toLowerCase().split("/")
+  return parts.length > 1 ? parts[1].replace(/^0+/, "") || undefined : undefined
+}
 
 // why: a misread can fall back to another printing, so a read only counts once the resolved printing carries it; until then later frames can still refine.
 function printingEvidence(
@@ -196,12 +202,18 @@ function printingEvidence(
   const numberRead = Boolean(
     number && (!printing || collectorKey(printing.collectorNumber) === collectorKey(number)),
   )
+  const denominatorRead = Boolean(
+    hint.collectorDenominator &&
+    (!printing ||
+      collectorDenominatorKey(printing.collectorNumber) ===
+        hint.collectorDenominator.toLowerCase().replace(/^0+/, "")),
+  )
   // why: a set lock alone reads nothing off the card, so a later artist read can still refine it.
   if (numberRead && setCode && (!printing || printing.setCode === setCode)) return "setAndNumber"
+  if (numberRead && denominatorRead) return "setAndNumber"
   if (setRead || numberRead) return "setOrNumber"
   return hint.artist && (!printing || printing.artist === hint.artist) ? "artist" : "none"
 }
-const FINISH_CYCLE: readonly CardFinish[] = ["nonfoil", "foil", "etched"]
 // why: Scryfall pauses lookups for 30 seconds after a 429, so the last waits outlast a pause.
 const RETRY_DELAYS_MS = [2_000, 5_000, 15_000, 30_000]
 const BASIC_LANDS = new Set([
@@ -292,6 +304,11 @@ export function CardScanner({
   const [settings] = useMMKVString(LOCAL_KEYS.settings, storage)
   const showStats = syncStatsEnabled(settings)
   const showPrereleaseHud = prereleaseBuild()
+  const systemCaps = systemCommerceCapabilities(game)
+  const gameFinishes = systemCaps.finishes
+  const scanProfile = systemCaps.scanProfile ?? "magic"
+  const usesMtgFoilStar = Boolean(systemCaps.foilStarDetection)
+  const printingLevelIdentity = Boolean(systemCaps.printingLevelIdentity)
   useCatalogSync(game, showPrereleaseHud)
   const [lastPhoto, setLastPhoto] = useState<CardPhotoText>()
   const view = useRef<LayoutRectangle>(undefined)
@@ -597,8 +614,9 @@ export function CardScanner({
   }
 
   function primaryFoilStar(lines: readonly CardTextLine[]): boolean {
+    if (!usesMtgFoilStar) return false
     const collectorLines = lines.filter((line) => {
-      const parsed = collectorHintFromCardBottom([line.text])
+      const parsed = collectorHintFromCardBottom([line.text], scanProfile)
       return Boolean(parsed.setCode || parsed.language || parsed.isFoilStar || line.foilStar)
     })
     if (collectorLines.length === 0) return false
@@ -607,7 +625,9 @@ export function CardScanner({
     for (let i = 1; i < collectorLines.length; i += 1) {
       if (collectorLines[i].y > primary.y) primary = collectorLines[i]
     }
-    return Boolean(primary.foilStar || collectorHintFromCardBottom([primary.text]).isFoilStar)
+    return Boolean(
+      primary.foilStar || collectorHintFromCardBottom([primary.text], scanProfile).isFoilStar,
+    )
   }
 
   function maybeUpgradeLastAccepted(
@@ -733,7 +753,11 @@ export function CardScanner({
 
   // why: the star often shows only when the card tilts and its name leaves the frame, so the set and collector number on the starred strip identify the card instead.
   function noteFoilStar(lines: readonly CardTextLine[], lockedSet: string) {
-    const hint = collectorHintFromCardBottom(lines.map((line) => line.text))
+    if (!usesMtgFoilStar) return
+    const hint = collectorHintFromCardBottom(
+      lines.map((line) => line.text),
+      scanProfile,
+    )
     const setCode = (hint.setCode || lockedSet).toLowerCase()
     if (!setCode || !hint.collectorNumber) return
     starSeen.current = {
@@ -756,9 +780,9 @@ export function CardScanner({
         ? photo.bottomLines
         : framedLineObjectsFromCardBottom(photo, framing)
     const frameBottomLines = frameBottomLineObjects.map((line) => line.text)
-    const frameBottomHint = collectorHintFromCardBottom(frameBottomLines)
+    const frameBottomHint = collectorHintFromCardBottom(frameBottomLines, scanProfile)
     const { match: topRead, peeking } = nameIndex
-      ? namesFromCardTop(nameIndex, rowsFromCardTop)
+      ? namesFromCardTop(nameIndex, rowsFromCardTop, scanProfile)
       : { match: undefined, peeking: [] }
     const now = Date.now()
     for (const peekingName of peeking) {
@@ -851,9 +875,15 @@ export function CardScanner({
           condition,
         })
       : firstResolved
-    if (match.name === nameInFrame.current) {
+    const evidence = printingEvidence(bottomHint, lockedSet, resolved.printing)
+    // why: Pokémon cards share names across distinct sets/mechanics ("Pikachu", "Charizard ex"), so a distinct printing with set/number evidence counts as a different card in frame.
+    const frameKey =
+      printingLevelIdentity && resolved.printing && evidence !== "none"
+        ? resolved.printing.printingId
+        : match.name
+    if (frameKey === nameInFrame.current) {
       // why: the cooldown counts from the last sighting, so a card that stays peeking behind the next one never re-adds.
-      recentSeenAtByName.current.set(match.name, Date.now())
+      recentSeenAtByName.current.set(frameKey, Date.now())
       maybeUpgradeLastAccepted(match.name, bottomHint, frameHasFoilStar, lockedSet)
       candidateName.current = undefined
       candidateBottomLines.current = []
@@ -862,16 +892,16 @@ export function CardScanner({
       showSameCard(match.name)
       return
     }
-    const lastSeenAt = recentSeenAtByName.current.get(match.name)
+    const lastSeenAt = recentSeenAtByName.current.get(frameKey)
     const withinCooldown =
       lastSeenAt !== undefined && Date.now() - lastSeenAt < REACCEPT_COOLDOWN_MS
     // why: a green outline isolates the front card from peeking cards behind the stack, so once another card was scanned, a steady outlined copy can pass the 2-frame vote without waiting out the peeking cooldown.
     const outlinedNewCard =
       Boolean(photo.cardCorners) &&
       nameInFrame.current !== undefined &&
-      nameInFrame.current !== match.name
+      nameInFrame.current !== frameKey
     if (withinCooldown && !outlinedNewCard) {
-      recentSeenAtByName.current.set(match.name, Date.now())
+      recentSeenAtByName.current.set(frameKey, Date.now())
       maybeUpgradeLastAccepted(match.name, bottomHint, frameHasFoilStar, lockedSet)
       candidateName.current = undefined
       candidateBottomLines.current = []
@@ -879,11 +909,11 @@ export function CardScanner({
       recentVotes.current = []
       // why: one frame of a card peeking behind the front one must not move the tap target to it.
       if (readLastFrame === match.name) {
-        const cardChanged = nameInFrame.current !== match.name
+        const cardChanged = nameInFrame.current !== frameKey
         if (cardChanged && correctedInFrame.current?.name !== match.name)
           correctedInFrame.current = undefined
-        if (cardChanged) heldScanId.current = cameraScanIdByName.current.get(match.name)
-        nameInFrame.current = match.name
+        if (cardChanged) heldScanId.current = cameraScanIdByName.current.get(frameKey)
+        nameInFrame.current = frameKey
         if (cardChanged) setStatus(heldCardStatus(match.name))
         else showSameCard(match.name)
       }
@@ -896,8 +926,8 @@ export function CardScanner({
       Boolean(photo.cardCorners) &&
       !withinCooldown
     if (!fastExact) {
-      recentVotes.current = [...recentVotes.current.slice(-2), match.name]
-      const votes = recentVotes.current.filter((entry) => entry === match.name).length
+      recentVotes.current = [...recentVotes.current.slice(-2), frameKey]
+      const votes = recentVotes.current.filter((entry) => entry === frameKey).length
       if (votes < 2) {
         candidateName.current = match.name
         candidateBottomLines.current = combinedBottomLines.slice(-12)
@@ -913,12 +943,12 @@ export function CardScanner({
     candidateFoilStar.current = false
     recentVotes.current = []
     if (correctedInFrame.current?.name !== match.name) correctedInFrame.current = undefined
-    nameInFrame.current = match.name
-    recentSeenAtByName.current.set(match.name, Date.now())
+    nameInFrame.current = frameKey
+    recentSeenAtByName.current.set(frameKey, Date.now())
     // why: the card counts as in the deck from here, before add() puts it in addedRef.
     setStatus(singleton && !BASIC_LANDS.has(match.name) ? { alreadyInDeck: match.name } : "same")
     const alternates = nameIndex
-      ? closestNamesFromCardTop(nameIndex, rowsFromCardTop, ALTERNATE_COUNT + 1)
+      ? closestNamesFromCardTop(nameIndex, rowsFromCardTop, ALTERNATE_COUNT + 1, scanProfile)
           .filter((name) => name !== match.name)
           .slice(0, ALTERNATE_COUNT)
       : []
@@ -948,10 +978,10 @@ export function CardScanner({
         retailCents: resolved.price.retailCents,
         buylistCents: resolved.price.buylistCents,
       },
-      printingEvidence(bottomHint, lockedSet, resolved.printing),
+      evidence,
     )
     heldScanId.current = scanId
-    if (scanId !== undefined) cameraScanIdByName.current.set(match.name, scanId)
+    if (scanId !== undefined) cameraScanIdByName.current.set(frameKey, scanId)
   }
 
   function inDeckAlready(name: string) {
@@ -1288,7 +1318,7 @@ export function CardScanner({
 
   function barItems(card: ScannedCard): ScanBarItem[] {
     const editsCopy = Boolean((onScanPrinting || deck) && onUpdatePrinting && lastPrinting)
-    const finishes = FINISH_CYCLE.filter((option) => lastPrinting?.finishes.includes(option))
+    const finishes = gameFinishes.filter((option) => lastPrinting?.finishes.includes(option))
     const items: ScanBarItem[] = []
     if (editsCopy)
       items.push({
@@ -1403,7 +1433,7 @@ export function CardScanner({
                 torch={torchLevel > 0.001}
                 torchLevel={torchLevel}
                 zoom={zoom}
-                foilLanguages={COLLECTOR_LANGUAGES}
+                foilLanguages={usesMtgFoilStar ? COLLECTOR_LANGUAGES : undefined}
                 onCapabilities={(event) => setCapabilities(event.nativeEvent)}
                 onText={(event) => {
                   const photo = event.nativeEvent
@@ -1717,6 +1747,7 @@ export function CardScanner({
             <NewScanDefaults
               choosesCopy={Boolean(onScanPrinting || deck)}
               deck={deck}
+              finishes={gameFinishes}
               finish={finish}
               condition={condition}
               setLock={setLock}
