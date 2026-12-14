@@ -36,9 +36,11 @@ async function rateScryve() {
 export function RatingAskRow({
   onOpen,
   onLayout,
+  separated = false,
 }: {
   onOpen: () => void
   onLayout?: ViewProps["onLayout"]
+  separated?: boolean
 }) {
   const { theme, themed } = useAppTheme()
   const [due, setDue] = useState(() => canAskForRating())
@@ -47,7 +49,7 @@ export function RatingAskRow({
   }, [due])
   if (!due) return null
   return (
-    <View style={themed($row)} onLayout={onLayout}>
+    <View style={[$row, separated && themed($separatedRow)]} onLayout={onLayout}>
       <Pressable
         testID="rating-ask-row"
         accessibilityRole="button"
@@ -170,9 +172,11 @@ const $dismiss: ViewStyle = {
   alignItems: "center",
   justifyContent: "center",
 }
-const $row: ThemedStyle<ViewStyle> = ({ colors }) => ({
+const $row: ViewStyle = {
   flexDirection: "row",
   alignItems: "center",
+}
+const $separatedRow: ThemedStyle<ViewStyle> = ({ colors }) => ({
   borderTopWidth: 1,
   borderTopColor: colors.separator,
 })

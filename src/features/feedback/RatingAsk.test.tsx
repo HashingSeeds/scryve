@@ -1,5 +1,5 @@
 import type { ReactElement } from "react"
-import { Linking } from "react-native"
+import { Linking, StyleSheet } from "react-native"
 import * as StoreReview from "expo-store-review"
 import { act, fireEvent, render } from "@testing-library/react-native"
 
@@ -45,6 +45,20 @@ it("shows no row before the player is due an ask", () => {
   storage.clearAll()
   const view = show(<RatingAskRow onOpen={jest.fn()} />)
   expect(view.queryByTestId("rating-ask-row")).toBeNull()
+})
+
+it("only adds a top separator when separated is enabled", () => {
+  const rootStyle = (view: ReturnType<typeof show>) => {
+    const tree = view.toJSON()
+    if (!tree || Array.isArray(tree)) throw new Error("expected a single root view")
+    return StyleSheet.flatten(tree.props.style)
+  }
+  const plain = show(<RatingAskRow onOpen={jest.fn()} />)
+  expect(rootStyle(plain)?.borderTopWidth).toBeUndefined()
+  plain.unmount()
+
+  const separated = show(<RatingAskRow separated onOpen={jest.fn()} />)
+  expect(rootStyle(separated)?.borderTopWidth).toBe(1)
 })
 
 it("rates with the native prompt, or the store page when there is none", async () => {
