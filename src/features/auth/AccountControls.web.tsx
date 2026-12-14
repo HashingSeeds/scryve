@@ -25,10 +25,10 @@ export function AccountProfile({
   const [isSigningOut, setIsSigningOut] = useState(false)
   const [error, setError] = useState<string>()
 
-  const manageProfile = useCallback(() => {
-    writeSessionHint({ userId: null, signedOutByUser: true })
-    clerk.openUserProfile({ appearance: getClerkAppearance(theme) })
-  }, [clerk, theme])
+  const manageProfile = useCallback(
+    () => clerk.openUserProfile({ appearance: getClerkAppearance(theme) }),
+    [clerk, theme],
+  )
 
   const signOut = useCallback(async () => {
     setIsSigningOut(true)

@@ -62,7 +62,7 @@ describe("AccountControls", () => {
     expect(view.getByTestId("native-user-profile").props.isDismissible).toBeUndefined()
   })
 
-  it("clears the session hint before opening Clerk's profile sheet, which can sign out on its own", () => {
+  it("clears the launch hint before opening Clerk's profile sheet without marking an actual sign-out", () => {
     const view = render(
       <ThemeProvider initialContext="light">
         <AccountProfile onBack={jest.fn()} {...legalProps} />
@@ -70,7 +70,12 @@ describe("AccountControls", () => {
     )
 
     fireEvent.press(view.getByTestId("manage-profile-item"))
-    expect(mockWriteSessionHint).toHaveBeenLastCalledWith({ userId: null, signedOutByUser: true })
+    expect(mockWriteSessionHint).toHaveBeenLastCalledWith({
+      userId: null,
+      lastUserId: "user_ada",
+      lastHandle: "@ada",
+      signedOutByUser: false,
+    })
 
     fireEvent(view.getByTestId("native-user-profile"), "dismiss")
     expect(mockWriteSessionHint).toHaveBeenCalledTimes(1)

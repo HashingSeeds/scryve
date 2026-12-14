@@ -106,7 +106,7 @@ export default {
   profile: {
     prepareFailed: "通信対戦を準備できませんでした",
     signedOut: "サインアウトしたか、セッションの有効期限が切れました。",
-    sessionRejected: "セッションの有効期限が切れました。再接続するには再度サインインしてください。",
+    sessionRejected: "セッションを確認できませんでした。もう一度サインインしてみてください。",
   },
   gate: {
     checkingSession: "セッションを確認しています… ローカルゲームは引き続き利用できます。",

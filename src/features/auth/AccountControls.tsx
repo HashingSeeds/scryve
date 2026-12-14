@@ -26,9 +26,17 @@ export function AccountProfile({
   const [isSigningOut, setIsSigningOut] = useState(false)
   const [error, setError] = useState<string>()
 
-  // why: Clerk's profile sheet can sign out on its own and reports it to JS late, so the hint stays cleared until Clerk next confirms a session.
+  // why: Clerk's profile sheet can sign out on its own and reports it to JS late, so clear the launch hint without recording a completed sign-out.
   function openProfile() {
-    writeSessionHint({ userId: null, signedOutByUser: true })
+    const handle = user?.username
+      ? `@${user.username}`
+      : user?.primaryEmailAddress?.emailAddress || undefined
+    writeSessionHint({
+      userId: null,
+      ...(user?.id ? { lastUserId: user.id } : {}),
+      ...(handle ? { lastHandle: handle } : {}),
+      signedOutByUser: false,
+    })
     setProfileOpen(true)
   }
 

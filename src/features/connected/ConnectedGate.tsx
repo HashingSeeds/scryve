@@ -205,6 +205,26 @@ export function BackendGate({
       </GateScreen>
     )
   if (
+    allowPendingProfile &&
+    clerkSignedIn &&
+    isUserLoaded &&
+    user?.id &&
+    user.username !== null &&
+    !autoAssign.pendingManual
+  )
+    return showChildren(user.id)
+  if (
+    isLoading ||
+    isRefreshing ||
+    (connectedProfile.status === "loading" && connectedProfile.reason === "authentication")
+  )
+    return (
+      <GateScreen busy>
+        <Text tx="connected:gate.connecting" />
+        {onBack ? <Button tx="connected:gate.backToLocalPlay" onPress={onBack} /> : null}
+      </GateScreen>
+    )
+  if (
     isAuthenticated &&
     isUserLoaded &&
     user?.id &&
@@ -303,15 +323,6 @@ export function BackendGate({
     )
   }
   if (
-    allowPendingProfile &&
-    clerkSignedIn &&
-    isUserLoaded &&
-    user?.id &&
-    user.username !== null &&
-    !autoAssign.pendingManual
-  )
-    return showChildren(user.id)
-  if (
     isAuthenticated &&
     isUserLoaded &&
     user?.id &&
@@ -319,16 +330,6 @@ export function BackendGate({
     connectedProfile.profile.userId === user.id
   )
     return showChildren(user.id)
-  if (
-    isLoading ||
-    (connectedProfile.status === "loading" && connectedProfile.reason === "authentication")
-  )
-    return (
-      <GateScreen busy>
-        <Text tx="connected:gate.connecting" />
-        {onBack ? <Button tx="connected:gate.backToLocalPlay" onPress={onBack} /> : null}
-      </GateScreen>
-    )
   if (
     !isAuthenticated ||
     (connectedProfile.status === "error" && connectedProfile.reason === "authentication")

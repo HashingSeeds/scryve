@@ -191,7 +191,7 @@ describe("useConnectedProfile", () => {
     expect(result.current).toMatchObject({
       status: "error",
       reason: "authentication",
-      message: "Your session expired. Sign in again to reconnect.",
+      message: "Couldn't verify your session. Try signing in again.",
     })
   })
 })

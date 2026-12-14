@@ -13,6 +13,7 @@ import { resetConnectedProfileBootstrapForTests } from "./useConnectedProfile"
 let mockSocketConnected = true
 let mockConvexAuthenticated = true
 let mockConvexLoading = false
+let mockConvexRefreshing = false
 let mockClerkLoaded = true
 let mockClerkSignedIn = true
 let mockUserLoaded = true
@@ -60,6 +61,7 @@ jest.mock("convex/react", () => ({
   useConvexAuth: () => ({
     isAuthenticated: mockConvexAuthenticated,
     isLoading: mockConvexLoading,
+    isRefreshing: mockConvexRefreshing,
   }),
   useConvexConnectionState: () => ({ isWebSocketConnected: mockSocketConnected }),
   useMutation: () => mockSyncCurrent,
@@ -107,6 +109,7 @@ describe("connected cold-offline and authentication gate", () => {
     mockSocketConnected = true
     mockConvexAuthenticated = true
     mockConvexLoading = false
+    mockConvexRefreshing = false
     mockClerkLoaded = true
     mockClerkSignedIn = true
     mockUserLoaded = true
@@ -416,6 +419,14 @@ describe("connected cold-offline and authentication gate", () => {
       expect(
         screen.getByText("Connected play is offline. Local play remains available."),
       ).toBeTruthy()
+      expect(mockConvexAction).not.toHaveBeenCalled()
+    })
+
+    it("keeps username setup pending while Convex auth is refreshing", () => {
+      mockUsername = null
+      mockConvexRefreshing = true
+      render(gate(<Button testID="board" text="board" onPress={jest.fn()} />))
+      expect(screen.queryByText("Choose your player username")).toBeNull()
       expect(mockConvexAction).not.toHaveBeenCalled()
     })
   })
