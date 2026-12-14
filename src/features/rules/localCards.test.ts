@@ -96,9 +96,11 @@ it("shows cards in an open search once a later download lands", async () => {
 })
 
 it("returns full CatalogCard results from SQLite once a rich non-Magic pack lands", async () => {
+  const now = Date.now()
+  const fetchSpy = jest.spyOn(globalThis, "fetch").mockRejectedValue(new Error("offline"))
   const legacyFile = encodeLocalCards("v1", [{ cardId: "old", name: "Usopp" }])
   const legacyFetch = jest.fn().mockResolvedValue(new Response(legacyFile))
-  await syncLocalCards("onepiece", { fetcher: legacyFetch, now: 0 })
+  await syncLocalCards("onepiece", { fetcher: legacyFetch, now })
 
   const legacyHook = renderHook(() => useLocalCatalogSearch("onepiece", "usopp"))
   expect(legacyHook.result.current).toEqual({ ready: false, cards: [] })
@@ -121,8 +123,10 @@ it("returns full CatalogCard results from SQLite once a rich non-Magic pack land
     },
   ])
   const richFetch = jest.fn().mockResolvedValue(new Response(richFile))
-  await act(() => syncLocalCards("onepiece", { fetcher: richFetch, now: 8 * DAY }))
+  await act(() => syncLocalCards("onepiece", { fetcher: richFetch, now: now + 8 * DAY }))
 
+  expect(fetchSpy).not.toHaveBeenCalled()
+  fetchSpy.mockRestore()
   expect(legacyHook.result.current.ready).toBe(true)
   expect(legacyHook.result.current.cards).toMatchObject([
     {
