@@ -732,13 +732,16 @@ const nativeCatalogDb: CatalogDb = {
     )
     if (exact) return hydratePrinting(exact)
     const fallback = db.getFirstSync<RawPrintingRow>(
-      `SELECT * FROM printings WHERE game = ? AND set_code = ? AND COALESCE(NULLIF(LTRIM(
-        CASE WHEN INSTR(collector_number, '/') > 0
-          THEN SUBSTR(collector_number, 1, INSTR(collector_number, '/') - 1)
-          ELSE collector_number
-        END,
-        '0'), ''), '0') = ?`,
-      [game, normalizedSet, numerator],
+      `SELECT * FROM printings WHERE game = ? AND set_code = ? AND (
+        LOWER(collector_number) = ? OR
+        COALESCE(NULLIF(LTRIM(
+          LOWER(CASE WHEN INSTR(collector_number, '/') > 0
+            THEN SUBSTR(collector_number, 1, INSTR(collector_number, '/') - 1)
+            ELSE collector_number
+          END),
+          '0'), ''), '0') = ?
+      )`,
+      [game, normalizedSet, rawNumber, numerator],
     )
     return fallback ? hydratePrinting(fallback) : undefined
   },

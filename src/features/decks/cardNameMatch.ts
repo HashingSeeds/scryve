@@ -270,6 +270,17 @@ const TYPE_LINE_WORDS = [
 ]
 
 const POKEMON_STOP_WORDS = ["evolves", "weakness", "resistance", "retreat", "ability"]
+const YUGIOH_STOP_WORDS = [
+  "monster",
+  "spell",
+  "trap",
+  "effect",
+  "tuner",
+  "synchro",
+  "fusion",
+  "ritual",
+  "pendulum",
+]
 
 function looksLikeTypeLine(line: string, profile: CollectorScanProfile = "magic") {
   const words = matchKey(line).split(" ")
@@ -278,6 +289,13 @@ function looksLikeTypeLine(line: string, profile: CollectorScanProfile = "magic"
       (word) =>
         word.length >= 6 &&
         POKEMON_STOP_WORDS.some((stop) => similarity(word.slice(0, stop.length), stop) >= 0.8),
+    )
+  }
+  if (profile === "yugioh") {
+    return words.some(
+      (word) =>
+        word.length >= 4 &&
+        YUGIOH_STOP_WORDS.some((stop) => similarity(word.slice(0, stop.length), stop) >= 0.8),
     )
   }
   return words.some(

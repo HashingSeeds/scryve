@@ -66,10 +66,11 @@ export const SYSTEM_COMMERCE_CAPABILITIES: Readonly<Record<SystemId, SystemComme
       },
     },
     ygo: {
-      printingsAndPrices: false,
-      scanning: false,
-      finishes: ["nonfoil"],
-      stores: [],
+      printingsAndPrices: true,
+      scanning: true,
+      scanProfile: "yugioh",
+      finishes: ["nonfoil", "first_ed"],
+      stores: ["tcgplayer"],
       tcgplayer: {
         productLine: "YuGiOh",
         searchSlug: "yugioh",

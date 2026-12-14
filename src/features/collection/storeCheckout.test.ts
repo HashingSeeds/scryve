@@ -499,6 +499,7 @@ describe("planStoreCheckout", () => {
   it("returns no checkout stores for game systems without checkout support", () => {
     expect(checkoutStores("mtg")).toEqual(["cardkingdom", "tcgplayer"])
     expect(checkoutStores("pokemon")).toEqual(["tcgplayer"])
+    expect(checkoutStores("ygo")).toEqual(["tcgplayer"])
     expect(checkoutStores("riftbound")).toEqual([])
   })
 
@@ -542,6 +543,54 @@ describe("planStoreCheckout", () => {
     expect(plan.totalCents).toBe(904)
     expect(plan.url).toBe(
       `https://www.tcgplayer.com/massentry?productline=Pokemon&c=${encodeURIComponent("2-509879")}`,
+    )
+  })
+
+  it("plans a TCGplayer Yu-Gi-Oh! checkout with YuGiOh productline and 1st Edition pricing", () => {
+    catalogDb.replacePrintings(
+      "ygo",
+      [
+        {
+          game: "ygo",
+          printingId: "tcg:522101",
+          cardId: "14558127",
+          name: "Ash Blossom & Joyous Spring",
+          nameNormalized: "ash blossom & joyous spring",
+          setCode: "ra01",
+          setName: "25th Anniversary Rarity Collection",
+          collectorNumber: "RA01-EN008",
+          rarity: "Super Rare",
+          finishes: ["first_ed"],
+          tcgplayerId: 522101,
+        },
+      ],
+      "v1",
+    )
+    catalogDb.replacePrices("ygo", [
+      {
+        game: "ygo",
+        printingId: "tcg:522101",
+        finish: "first_ed",
+        source: "tcgplayer",
+        currency: "USD",
+        retailCents: 345,
+        updatedAt: "2026-12-14T00:00:00Z",
+      },
+    ])
+
+    const { items } = computeDeckOwnership("ygo", [
+      {
+        name: "Ash Blossom & Joyous Spring",
+        cardId: "14558127",
+        printingId: "tcg:522101",
+        quantity: 3,
+      },
+    ])
+    const plan = planStoreCheckout("ygo", items, "tcgplayer")
+    expect(plan.cardCount).toBe(3)
+    expect(plan.totalCents).toBe(1035)
+    expect(plan.url).toBe(
+      `https://www.tcgplayer.com/massentry?productline=YuGiOh&c=${encodeURIComponent("3-522101")}`,
     )
   })
 })

@@ -175,4 +175,31 @@ describe("collectorHintFromCardBottom", () => {
     expect(cardTitleVariants("BASIC Pikachu 60 HP", "pokemon_tcg")).toContain("Pikachu")
     expect(cardTitleVariants("TRAINER SUPPORTER Iono", "pokemon_tcg")).toContain("Iono")
   })
+
+  it("parses Yu-Gi-Oh! set codes, 8-digit passcodes, and 1st Edition markers without matching stats or copyright", () => {
+    expect(
+      collectorHintFromCardBottom(
+        ["RA01-EN008", "1st Edition", "14558127 ©2020 Studio Dice/SHUEISHA, TV TOKYO, KONAMI"],
+        "yugioh",
+      ),
+    ).toEqual({
+      setCode: "ra01",
+      collectorNumber: "ra01-en008",
+      passcode: "14558127",
+      isFirstEdition: true,
+    })
+    expect(
+      collectorHintFromCardBottom(["LOB-001", "01234567", "ATK/3000 DEF/2500"], "yugioh"),
+    ).toEqual({
+      setCode: "lob",
+      collectorNumber: "lob-001",
+      passcode: "1234567",
+    })
+    expect(
+      collectorHintFromCardBottom(
+        ["ATK/3000 DEF/2500", "1996-2020 ©1996 KAZUKI TAKAHASHI"],
+        "yugioh",
+      ),
+    ).toEqual({})
+  })
 })

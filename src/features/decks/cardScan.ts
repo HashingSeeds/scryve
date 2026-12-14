@@ -11,6 +11,11 @@ const POKEMON_PROMO_NUMBER = /\b((?:SWSH|SVP|SM|XY|BW|DP|HGSS)\s*\d{2,4})\b/i
 const POKEMON_STAGE_PREFIX =
   /^(?:BASIC|STAGE\s*[12]|RESTORED|VMAX|VSTAR|TRAINER|ITEM|SUPPORTER|STADIUM|POK[EÉ]MON\s+TOOL|ACE\s+SPEC|TECHNICAL\s+MACHINE|SPECIAL\s+ENERGY|BASIC\s+ENERGY)\b\s*/i
 const POKEMON_HP_NOISE = /\b(?:HP\s*\d{2,3}|\d{2,3}\s*HP)\b/gi
+// why: Yu-Gi-Oh! set codes pair a set prefix containing at least one letter with an optional region infix and card number (e.g. RA01-EN008, LOB-001, 25TH-EN001); requiring a letter in the prefix prevents matching copyright years like 1996-2020.
+const YGO_SET_CODE =
+  /\b((?=[A-Z0-9]*[A-Z])[A-Z0-9]{2,5})-((?:EN|E|DE|FR|IT|PT|SP|JP|KR|AE|TC)?[A-Z]{0,2}\d{2,4}[A-Z]?)\b/
+const YGO_PASSCODE = /\b(\d{8})\b/
+const YGO_FIRST_EDITION = /\b1ST\s+EDITION\b/i
 const TOKEN_COLLECTOR_RATIO = /\b0*[1-9]\d{0,3}\s*\/\s*(?:0+[1-9]\d{0,3}|[1-9]\d{1,3})\s+T\b/
 const TOKEN_COLLECTOR_LINE = /^(?:T\s+0*\d{2,4}|0*\d{2,4}\s+T)\b/
 // why: single source of truth for both JS collector-strip parsing and native foil-star detection, so new TCG languages ship via OTA without a native rebuild.
@@ -68,8 +73,10 @@ export type CollectorHint = {
   candidateSetCodes?: string[]
   collectorNumber?: string
   collectorDenominator?: string
+  passcode?: string
   language?: string
   isFoilStar?: boolean
+  isFirstEdition?: boolean
   isToken?: boolean
   // why: set by scanHintForCard from the card's own printings, since only those say which artist names are real.
   artist?: string
@@ -88,6 +95,33 @@ export function collectorHintFromCardBottom(
   if (raw.length === 0) return {}
 
   const joined = raw.join("\n")
+  if (profile === "yugioh") {
+    let setCode: string | undefined
+    let collectorNumber: string | undefined
+    let passcode: string | undefined
+    const isFirstEdition = YGO_FIRST_EDITION.test(joined) || undefined
+    for (const line of raw) {
+      const cleaned = line.replace(COPYRIGHT_TAIL, "").trim()
+      if (!cleaned) continue
+      if (!setCode) {
+        const ygoSet = YGO_SET_CODE.exec(cleaned)
+        if (ygoSet) {
+          setCode = ygoSet[1].toLowerCase()
+          collectorNumber = ygoSet[0].toLowerCase()
+        }
+      }
+      if (!passcode) {
+        const code = YGO_PASSCODE.exec(cleaned)
+        if (code) passcode = code[1].replace(/^0+/, "") || "0"
+      }
+    }
+    return {
+      ...(setCode ? { setCode } : {}),
+      ...(collectorNumber ? { collectorNumber } : {}),
+      ...(passcode ? { passcode } : {}),
+      ...(isFirstEdition ? { isFirstEdition } : {}),
+    }
+  }
   let setCode: string | undefined
   const candidateSetCodes = new Set<string>()
   let collectorNumber: string | undefined

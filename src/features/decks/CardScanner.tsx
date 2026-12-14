@@ -640,11 +640,20 @@ export function CardScanner({
     if (!last || last.name !== matchName) return
     if (Date.now() - last.acceptedAt > IN_FRAME_UPGRADE_WINDOW_MS) return
     const wantsFoilUpgrade = last.finish === "nonfoil" && !finishLocked && frameHasFoilStar
+    const wantsFirstEdUpgrade =
+      last.finish === "nonfoil" &&
+      !finishLocked &&
+      Boolean(bottomHint.isFirstEdition) &&
+      gameFinishes.includes("first_ed")
     const evidence = printingEvidence(bottomHint, lockedSet)
     const wantsPrintingRefine =
       PRINTING_EVIDENCE_RANK[evidence] > PRINTING_EVIDENCE_RANK[last.evidence]
-    if (!wantsFoilUpgrade && !wantsPrintingRefine) return
-    const targetFinish: CardFinish = wantsFoilUpgrade ? "foil" : last.finish
+    if (!wantsFoilUpgrade && !wantsFirstEdUpgrade && !wantsPrintingRefine) return
+    const targetFinish: CardFinish = wantsFoilUpgrade
+      ? "foil"
+      : wantsFirstEdUpgrade
+        ? "first_ed"
+        : last.finish
     // why: a foil star alone says nothing about the printing, so keep the accepted one and only reprice it.
     // why: a later frame that reads only the number still holds the card whose artist an earlier frame read.
     const earlierArtist =
@@ -810,6 +819,13 @@ export function CardScanner({
         usedCollectorFallback = true
       }
     }
+    if (!read && !frameBottomHint.isToken && frameBottomHint.passcode) {
+      const byPasscode = catalogDb.findPrintingsByCardId(game, frameBottomHint.passcode)[0]
+      if (byPasscode) {
+        read = { name: byPasscode.name, similarity: 0.99 }
+        usedCollectorFallback = true
+      }
+    }
     const corrected = correctedInFrame.current
     const match =
       read && corrected?.misread === read.name
@@ -860,7 +876,13 @@ export function CardScanner({
     const bottomHint = scanHintForCard(game, match.name, combinedBottomLines)
     const detectedFoilStar =
       frameHasFoilStar || (candidateName.current === match.name && candidateFoilStar.current)
-    const effectiveFinish: CardFinish = finishLocked ? finish : detectedFoilStar ? "foil" : finish
+    const effectiveFinish: CardFinish = finishLocked
+      ? finish
+      : detectedFoilStar
+        ? "foil"
+        : bottomHint.isFirstEdition && finish === "nonfoil" && gameFinishes.includes("first_ed")
+          ? "first_ed"
+          : finish
     const firstResolved = resolveScannedPrinting(game, match.name, bottomHint, {
       setLock: lockedSet || undefined,
       finish: effectiveFinish,
