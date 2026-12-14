@@ -158,5 +158,6 @@ const $padded: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   padding: spacing.lg,
   // why: the sheet already clears the home indicator / nav bar by its own inset, so a padded bottom doubled the gap.
   paddingBottom: 0,
+  gap: spacing.lg,
 })
 const $edgeToEdge: ThemedStyle<ViewStyle> = ({ spacing }) => ({ gap: spacing.sm })

@@ -1,7 +1,9 @@
 import { useState } from "react"
+import { StyleSheet } from "react-native"
 import { act, render } from "@testing-library/react-native"
 
 import { ThemeProvider } from "@/theme/context"
+import { spacing } from "@/theme/spacing"
 
 import { Sheet } from "./Sheet.android"
 import { Text } from "./Text"
@@ -105,4 +107,18 @@ it("expands an open sheet when asked after it opened", () => {
   expect(mockExpand).not.toHaveBeenCalled()
   view.rerender(sheet(true))
   expect(mockExpand).toHaveBeenCalledTimes(1)
+})
+
+it("keeps section spacing in padded sheets without adding bottom padding", () => {
+  const view = render(
+    <ThemeProvider initialContext="dark">
+      <Sheet visible testID="padded-sheet" onClose={jest.fn()}>
+        <Text text="Summary" />
+      </Sheet>
+    </ThemeProvider>,
+  )
+  const style = StyleSheet.flatten(view.getByTestId("padded-sheet").props.style)
+  expect(style.gap).toBe(spacing.lg)
+  expect(style.padding).toBe(spacing.lg)
+  expect(style.paddingBottom).toBe(0)
 })
