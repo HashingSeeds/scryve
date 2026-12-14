@@ -7,7 +7,7 @@ import { bestOfValidator } from "../../matches"
 import { MANY_SEAT_MARK_SHAPES, resolveAppearance, type PlayerMarkShape } from "../appearance"
 import { requireHost, requireUser } from "../auth"
 import { assertDeckGameFormat, DEFAULT_DECK_GAME } from "../deckGames"
-import { limitGameRate } from "../gameRateLimits"
+import { limitGameLookup, limitGameRate } from "../gameRateLimits"
 import { insertGame } from "./setup"
 import { assertGameSystem, requireReleasedCapability } from "../integrations"
 import { playerGridLayoutValidator } from "../layouts"
@@ -247,6 +247,52 @@ export const resolveInvite = mutationHandler({
     }
     const players = await playersForGame(ctx, game._id)
     return { valid: players.length < game.playerCount }
+  },
+})
+
+export const lookupInvite = mutationHandler({
+  args: {
+    token: v.optional(v.string()),
+    manualCode: v.optional(v.string()),
+    deviceId: v.optional(v.string()),
+    systems: v.optional(v.array(v.string())),
+    variants: v.optional(v.array(v.string())),
+    maxSeats: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    if (args.deviceId !== undefined) assertDeviceId(args.deviceId)
+    await limitGameLookup(ctx, args.deviceId)
+    await assertInviteGuessesOpen(ctx, args)
+    const game = await joinableInviteGame(ctx, args)
+    if (!game) {
+      await countMissedCode(ctx, args)
+      return { found: false as const }
+    }
+    try {
+      assertClientPlaysGame(game, args)
+      assertClientSeesSeats(game, args)
+    } catch (cause) {
+      if (
+        cause instanceof ConvexError &&
+        typeof cause.data === "object" &&
+        cause.data !== null &&
+        (cause.data as { code?: unknown }).code === "update_required"
+      ) {
+        const message =
+          typeof (cause.data as { message?: unknown }).message === "string"
+            ? (cause.data as { message: string }).message
+            : "Update Scryve to join this game"
+        return { found: false as const, updateRequired: true as const, message }
+      }
+      throw cause
+    }
+    const system = game.system ?? game.game
+    return {
+      found: true as const,
+      ...(system ? { system } : {}),
+      format: game.format ?? game.ruleset,
+      playerCount: game.playerCount,
+    }
   },
 })
 

@@ -9,6 +9,8 @@ import type { MutationCtx } from "../_generated/server"
 export const gameRateLimiter = new RateLimiter(components.rateLimiter, {
   gameWrite: { kind: "token bucket", rate: 5 * 60, period: MINUTE, capacity: 60 },
   lobbyCreate: { kind: "token bucket", rate: 20, period: HOUR, capacity: 5 },
+  gameLookup: { kind: "token bucket", rate: 30, period: MINUTE, capacity: 10 },
+  guestGameLookup: { kind: "token bucket", rate: 60, period: MINUTE, capacity: 30 },
   eventCreate: { kind: "token bucket", rate: 10, period: HOUR, capacity: 10 },
   eventJoin: { kind: "token bucket", rate: 30, period: MINUTE, capacity: 10 },
   eventLookup: { kind: "token bucket", rate: 30, period: MINUTE, capacity: 10 },
@@ -34,6 +36,18 @@ export async function limitGameRate(
 ) {
   const result = await gameRateLimiter.limit(ctx, name, { key: userId })
   if (!result.ok) throw rateLimited(result.retryAfter)
+}
+
+export async function limitGameLookup(ctx: MutationCtx, deviceId?: string) {
+  const identity = await ctx.auth.getUserIdentity()
+  const key = identity ? `user:${identity.tokenIdentifier}` : guestDeviceKey(deviceId)
+  if (key) {
+    const own = await gameRateLimiter.limit(ctx, "gameLookup", { key })
+    if (!own.ok) throw rateLimited(own.retryAfter)
+  }
+  if (identity) return
+  const shared = await gameRateLimiter.limit(ctx, "guestGameLookup")
+  if (!shared.ok) throw rateLimited(shared.retryAfter)
 }
 
 export async function limitEventLookup(ctx: MutationCtx, deviceId?: string) {

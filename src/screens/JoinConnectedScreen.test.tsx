@@ -13,8 +13,10 @@ import { localGameRepository } from "@/features/game/localPersistence"
 import { InviteScannerScreen } from "./InviteScannerScreen"
 import { JoinConnectedScreen } from "./JoinConnectedScreen"
 import {
+  connectedHarness,
   mockClaimableSeats,
   mockClaimSeat,
+  mockLookupInvite,
   resetConnectedHarness,
   themed,
 } from "../../test/support/connectedHarness"
@@ -109,7 +111,7 @@ describe("JoinConnectedScreen", () => {
     expect(screen.getByText("Navigation failed")).toBeTruthy()
   })
 
-  it("keeps code entry and scanning available before sign-in and continues joining after sign-in", async () => {
+  it("checks a live code before sign-in, previews the game, and continues joining after sign-in", async () => {
     const request = jest.fn()
     const onScan = jest.fn()
     const onJoined = jest.fn()
@@ -129,13 +131,333 @@ describe("JoinConnectedScreen", () => {
     fireEvent.press(view.getByTestId("scan-invite-button"))
     expect(onScan).toHaveBeenCalledTimes(1)
     expect(request).not.toHaveBeenCalled()
-    fireEvent.press(view.getByTestId("claim-seat-button"))
-    expect(request).toHaveBeenCalledWith("Sign in to join this online game.")
+    await act(async () => {
+      fireEvent.press(view.getByTestId("claim-seat-button"))
+    })
+    expect(mockLookupInvite).toHaveBeenCalledWith(
+      expect.objectContaining({ manualCode: "AB12CD", deviceId: expect.any(String) }),
+    )
+    expect(view.getByTestId("join-game-preview")).toHaveTextContent(/Online game found/)
+    expect(view.getByTestId("join-game-preview")).toHaveTextContent(/Commander · 4 seats/)
+    expect(request).toHaveBeenCalledWith("Sign in to join this Commander game.")
     expect(mockClaimSeat).not.toHaveBeenCalled()
+
+    await act(async () => {
+      fireEvent.press(view.getByTestId("claim-seat-button"))
+    })
+    expect(mockLookupInvite).toHaveBeenCalledTimes(1)
+    expect(request).toHaveBeenCalledTimes(2)
+
     view.rerender(form(true))
     expect(view.queryByTestId("join-signed-out-hint")).toBeNull()
+    expect(view.queryByTestId("join-game-preview")).toBeNull()
     expect(view.getByTestId("manual-code-input").props.value).toBe("AB12CD")
     await waitFor(() => expect(onJoined).toHaveBeenCalledWith("game-public"))
+  })
+
+  it("shows a missing-code error before sign-in without ambushing the player with Clerk", async () => {
+    mockLookupInvite.mockResolvedValueOnce({ found: false })
+    const request = jest.fn()
+    render(
+      themed(
+        <JoinConnectedScreen
+          onJoined={jest.fn()}
+          access={{ ready: false, loading: false, signedIn: false, request }}
+        />,
+      ),
+    )
+    fireEvent.changeText(screen.getByTestId("manual-code-input"), "TYPO99")
+    await act(async () => {
+      fireEvent.press(screen.getByTestId("claim-seat-button"))
+    })
+
+    expect(screen.getByTestId("join-error")).toHaveTextContent(
+      "No game has that code. For a nearby game, join the host's Wi-Fi.",
+    )
+    expect(screen.queryByTestId("join-game-preview")).toBeNull()
+    expect(request).not.toHaveBeenCalled()
+    expect(mockClaimSeat).not.toHaveBeenCalled()
+  })
+
+  it("ignores stale pre-auth lookup results and lets the player check the updated code", async () => {
+    let resolveLookup!: (value: {
+      found: true
+      system: string
+      format: string
+      playerCount: number
+    }) => void
+    mockLookupInvite.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveLookup = resolve
+        }),
+    )
+    const request = jest.fn()
+    render(
+      themed(
+        <JoinConnectedScreen
+          onJoined={jest.fn()}
+          access={{ ready: false, loading: false, signedIn: false, request }}
+        />,
+      ),
+    )
+    fireEvent.changeText(screen.getByTestId("manual-code-input"), "AB12CD")
+    fireEvent.press(screen.getByTestId("claim-seat-button"))
+    expect(screen.getByTestId("claim-seat-button").props.accessibilityState.disabled).toBe(true)
+
+    fireEvent.changeText(screen.getByTestId("manual-code-input"), "XY34ZW")
+    expect(screen.getByTestId("claim-seat-button").props.accessibilityState.disabled).toBe(false)
+
+    await act(async () => {
+      resolveLookup({ found: true, system: "mtg", format: "commander", playerCount: 4 })
+      await Promise.resolve()
+    })
+
+    expect(screen.queryByTestId("join-game-preview")).toBeNull()
+    expect(request).not.toHaveBeenCalled()
+
+    await act(async () => {
+      fireEvent.press(screen.getByTestId("claim-seat-button"))
+    })
+    expect(mockLookupInvite).toHaveBeenLastCalledWith(
+      expect.objectContaining({ manualCode: "XY34ZW" }),
+    )
+    expect(screen.getByTestId("join-game-preview")).toHaveTextContent(/Commander · 4 seats/)
+    expect(request).toHaveBeenCalledWith("Sign in to join this Commander game.")
+  })
+
+  it("cancels an in-flight pre-auth lookup when opening the scanner", async () => {
+    let resolveLookup!: (value: {
+      found: true
+      system: string
+      format: string
+      playerCount: number
+    }) => void
+    mockLookupInvite.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveLookup = resolve
+        }),
+    )
+    const request = jest.fn()
+    const onScan = jest.fn()
+    render(
+      themed(
+        <JoinConnectedScreen
+          onJoined={jest.fn()}
+          onScan={onScan}
+          access={{ ready: false, loading: false, signedIn: false, request }}
+        />,
+      ),
+    )
+    fireEvent.changeText(screen.getByTestId("manual-code-input"), "AB12CD")
+    fireEvent.press(screen.getByTestId("claim-seat-button"))
+    fireEvent.press(screen.getByTestId("scan-invite-button"))
+    expect(onScan).toHaveBeenCalledTimes(1)
+    expect(screen.getByTestId("claim-seat-button").props.accessibilityState.disabled).toBe(false)
+
+    await act(async () => {
+      resolveLookup({ found: true, system: "mtg", format: "commander", playerCount: 4 })
+      await Promise.resolve()
+    })
+
+    expect(screen.queryByTestId("join-game-preview")).toBeNull()
+    expect(request).not.toHaveBeenCalled()
+  })
+
+  it("deduplicates synchronous double-taps while a pre-auth lookup is running", async () => {
+    let resolveLookup!: (value: {
+      found: true
+      system: string
+      format: string
+      playerCount: number
+    }) => void
+    mockLookupInvite.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveLookup = resolve
+        }),
+    )
+    const request = jest.fn()
+    render(
+      themed(
+        <JoinConnectedScreen
+          onJoined={jest.fn()}
+          access={{ ready: false, loading: false, signedIn: false, request }}
+        />,
+      ),
+    )
+    fireEvent.changeText(screen.getByTestId("manual-code-input"), "AB12CD")
+    const button = screen.getByTestId("claim-seat-button")
+    fireEvent.press(button)
+    fireEvent.press(button)
+
+    expect(mockLookupInvite).toHaveBeenCalledTimes(1)
+
+    await act(async () => {
+      resolveLookup({ found: true, system: "mtg", format: "commander", playerCount: 4 })
+      await Promise.resolve()
+    })
+    expect(request).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    { system: "none", format: "custom", playerCount: 3 },
+    { system: "mtg", format: "untrusted_custom_ruleset", playerCount: 4 },
+  ])(
+    "falls back to generic preview and sign-in copy for system=$system format=$format",
+    async (lookupResult) => {
+      mockLookupInvite.mockResolvedValueOnce({ found: true, ...lookupResult })
+      const request = jest.fn()
+      render(
+        themed(
+          <JoinConnectedScreen
+            onJoined={jest.fn()}
+            access={{ ready: false, loading: false, signedIn: false, request }}
+          />,
+        ),
+      )
+      fireEvent.changeText(screen.getByTestId("manual-code-input"), "AB12CD")
+      await act(async () => {
+        fireEvent.press(screen.getByTestId("claim-seat-button"))
+      })
+
+      expect(screen.getByTestId("join-game-preview")).toHaveTextContent(
+        new RegExp(`${lookupResult.playerCount} seats`),
+      )
+      expect(screen.getByTestId("join-game-preview")).not.toHaveTextContent(lookupResult.format)
+      expect(request).toHaveBeenCalledWith("Sign in to join this online game.")
+    },
+  )
+
+  it("shows localized update-required feedback before sign-in without opening Clerk", async () => {
+    mockLookupInvite.mockResolvedValueOnce({
+      found: false,
+      updateRequired: true,
+      message: "Raw server message",
+    })
+    const request = jest.fn()
+    render(
+      themed(
+        <JoinConnectedScreen
+          onJoined={jest.fn()}
+          access={{ ready: false, loading: false, signedIn: false, request }}
+        />,
+      ),
+    )
+    fireEvent.changeText(screen.getByTestId("manual-code-input"), "AB12CD")
+    await act(async () => {
+      fireEvent.press(screen.getByTestId("claim-seat-button"))
+    })
+
+    expect(screen.getByTestId("join-error")).toHaveTextContent("Update Scryve to join this game")
+    expect(screen.queryByTestId("join-game-preview")).toBeNull()
+    expect(request).not.toHaveBeenCalled()
+  })
+
+  it("shows the invalid-invite error for a dead invite token before sign-in", async () => {
+    mockLookupInvite.mockResolvedValueOnce({ found: false })
+    const request = jest.fn()
+    render(
+      themed(
+        <JoinConnectedScreen
+          inviteToken={"t".repeat(43)}
+          onJoined={jest.fn()}
+          access={{ ready: false, loading: false, signedIn: false, request }}
+        />,
+      ),
+    )
+    await act(async () => {
+      fireEvent.press(screen.getByTestId("claim-seat-button"))
+    })
+
+    expect(screen.getByTestId("join-error")).toHaveTextContent(
+      "Invite is invalid, expired, or revoked",
+    )
+    expect(request).not.toHaveBeenCalled()
+  })
+
+  it("shows a single offline notice when tapping join while signed out and offline", async () => {
+    connectedHarness.socketConnected = false
+    const request = jest.fn()
+    render(
+      themed(
+        <JoinConnectedScreen
+          onJoined={jest.fn()}
+          access={{ ready: false, loading: false, signedIn: false, request }}
+        />,
+      ),
+    )
+    fireEvent.changeText(screen.getByTestId("manual-code-input"), "AB12CD")
+    await act(async () => {
+      fireEvent.press(screen.getByTestId("claim-seat-button"))
+    })
+
+    expect(
+      screen.getAllByText(
+        "Reconnect to claim a seat. Seat claims are online-only and are never queued.",
+      ),
+    ).toHaveLength(1)
+    expect(mockLookupInvite).not.toHaveBeenCalled()
+    expect(request).not.toHaveBeenCalled()
+  })
+
+  it("falls through to generic sign-in when pre-auth lookup is rate limited", async () => {
+    mockLookupInvite.mockRejectedValueOnce(
+      new ConvexError({
+        code: "rate_limited",
+        message: "Too many requests at once. Try again in 30 seconds.",
+        retryAfterMs: 30_000,
+      }),
+    )
+    const request = jest.fn()
+    const onJoined = jest.fn()
+    const form = (ready: boolean) =>
+      themed(
+        <JoinConnectedScreen
+          onJoined={onJoined}
+          access={{ ready, loading: false, signedIn: ready, request }}
+        />,
+      )
+    const view = render(form(false))
+    fireEvent.changeText(view.getByTestId("manual-code-input"), "AB12CD")
+    await act(async () => {
+      fireEvent.press(view.getByTestId("claim-seat-button"))
+    })
+
+    expect(view.queryByTestId("join-error")).toBeNull()
+    expect(view.queryByTestId("join-game-preview")).toBeNull()
+    expect(request).toHaveBeenCalledWith("Sign in to join this online game.")
+
+    view.rerender(form(true))
+    await waitFor(() => expect(onJoined).toHaveBeenCalledWith("game-public"))
+  })
+
+  it("keeps too_many_join_attempts blocked before sign-in", async () => {
+    mockLookupInvite.mockRejectedValueOnce(
+      new ConvexError({
+        code: "too_many_join_attempts",
+        message: "Too many join attempts; wait a minute and try again",
+      }),
+    )
+    const request = jest.fn()
+    render(
+      themed(
+        <JoinConnectedScreen
+          onJoined={jest.fn()}
+          access={{ ready: false, loading: false, signedIn: false, request }}
+        />,
+      ),
+    )
+    fireEvent.changeText(screen.getByTestId("manual-code-input"), "AB12CD")
+    await act(async () => {
+      fireEvent.press(screen.getByTestId("claim-seat-button"))
+    })
+
+    expect(screen.getByTestId("join-error")).toHaveTextContent(
+      "Too many join attempts; wait a minute and try again",
+    )
+    expect(request).not.toHaveBeenCalled()
   })
 
   it("claims a seat from a manual code using the profile name and a default appearance", async () => {

@@ -487,8 +487,11 @@ export default {
     pickSeat: "자리 선택",
     pickSeatBody: "비어 있는 각 자리에는 이미 진행 중인 게임의 카운터가 그대로 있습니다.",
     joining: "참가 중…",
+    checkingCode: "코드 확인 중…",
     join: "게임 참가",
+    previewFound: "온라인 게임 발견됨",
     signInReason: "이 온라인 게임에 참가하려면 로그인하세요.",
+    signInReasonGame: "이 {{game}} 게임에 참가하려면 로그인하세요.",
     signedOutHint:
       "온라인 게임에는 무료 계정이 필요합니다. 같은 Wi-Fi의 근처 게임에는 필요하지 않습니다.",
   },

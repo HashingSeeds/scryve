@@ -143,7 +143,7 @@ it("opens Join without asking for sign-in until a code is joined, then auto-assi
   expect(view.queryByText("Sign in to continue.")).toBeNull()
   expect(view.getByTestId("claim-seat-button")).toHaveTextContent("Join game")
   fireEvent.press(view.getByTestId("claim-seat-button"))
-  expect(mockOpenAuth).toHaveBeenCalledTimes(1)
+  await waitFor(() => expect(mockOpenAuth).toHaveBeenCalledTimes(1))
   expect(mockClaimSeat).not.toHaveBeenCalled()
 
   mockConnectedHarness.userId = "user-a"
@@ -167,6 +167,7 @@ it("falls back to manual username setup on Join when auto-assignment fails and s
   const view = render(app(<JoinRoute />, false))
   fireEvent.changeText(view.getByTestId("manual-code-input"), "AB12CD")
   fireEvent.press(view.getByTestId("claim-seat-button"))
+  await waitFor(() => expect(mockOpenAuth).toHaveBeenCalledTimes(1))
 
   mockConnectedHarness.userId = "user-a"
   mockConnectedHarness.convexAuthenticated = true
@@ -191,6 +192,7 @@ it("keeps error visible and lets the player retry or explicitly continue when a 
   const view = render(app(<JoinRoute />, false))
   fireEvent.changeText(view.getByTestId("manual-code-input"), "AB12CD")
   fireEvent.press(view.getByTestId("claim-seat-button"))
+  await waitFor(() => expect(mockOpenAuth).toHaveBeenCalledTimes(1))
 
   mockConnectedHarness.userId = "user-a"
   mockConnectedHarness.convexAuthenticated = true
@@ -234,6 +236,7 @@ it("keeps Join gated when a generated handle arrives after a manual save is alre
   const view = render(app(<JoinRoute />, false))
   fireEvent.changeText(view.getByTestId("manual-code-input"), "AB12CD")
   fireEvent.press(view.getByTestId("claim-seat-button"))
+  await waitFor(() => expect(mockOpenAuth).toHaveBeenCalledTimes(1))
 
   mockConnectedHarness.userId = "user-a"
   mockConnectedHarness.convexAuthenticated = true
