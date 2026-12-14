@@ -1,4 +1,8 @@
 const assert = require("node:assert/strict")
+const { execFileSync } = require("node:child_process")
+const fs = require("node:fs")
+const os = require("node:os")
+const path = require("node:path")
 const { test } = require("node:test")
 
 const {
@@ -9,9 +13,11 @@ const {
   nativeArea,
   parseCommitLog,
   parsePlayerChange,
+  parseTagArgs,
   planOffMainVersion,
   planTag,
   planVersion,
+  tagCommit,
 } = require("./release-native.cjs")
 
 test("the commit that built a version reuses it for the other platform", () => {
@@ -64,16 +70,75 @@ test("planTag tags an untagged version, accepts a matching commit, and rejects a
   )
 })
 
+test("parseTagArgs defaults preview to HEAD and requires an explicit commit with --yes", () => {
+  assert.deepEqual(parseTagArgs([]), { ref: "HEAD", yes: false })
+  assert.deepEqual(parseTagArgs(["abc1234"]), { ref: "abc1234", yes: false })
+  assert.deepEqual(parseTagArgs(["abc1234", "--yes"]), { ref: "abc1234", yes: true })
+  assert.throws(() => parseTagArgs(["--yes"]), /Pass the exact commit that was built/)
+  assert.throws(() => parseTagArgs(["a", "b"]), /Usage:/)
+})
+
+test("tagCommit dereferences lightweight and annotated tags and feeds planTag checks", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "scryve-tag-test-"))
+  const git = (...args) =>
+    execFileSync("git", args, {
+      cwd: dir,
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        GIT_AUTHOR_NAME: "Test",
+        GIT_AUTHOR_EMAIL: "test@example.com",
+        GIT_COMMITTER_NAME: "Test",
+        GIT_COMMITTER_EMAIL: "test@example.com",
+      },
+    }).trim()
+  try {
+    git("init", "-q")
+    fs.writeFileSync(path.join(dir, "a.txt"), "one\n")
+    git("add", "a.txt")
+    git("commit", "-q", "-m", "first")
+    const first = git("rev-parse", "HEAD")
+    git("tag", "v0.1.0", first)
+    git("tag", "-a", "v0.1.1", "-m", "v0.1.1", first)
+
+    fs.writeFileSync(path.join(dir, "a.txt"), "two\n")
+    git("add", "a.txt")
+    git("commit", "-q", "-m", "second")
+    const second = git("rev-parse", "HEAD")
+
+    assert.equal(tagCommit("v0.1.0", dir), first)
+    assert.equal(tagCommit("v0.1.1", dir), first)
+    assert.equal(tagCommit("v9.9.9", dir), null)
+    assert.deepEqual(
+      planTag({ version: "0.1.1", taggedCommit: tagCommit("v0.1.1", dir), commit: first }),
+      { action: "exists", tag: "v0.1.1", version: "0.1.1" },
+    )
+    assert.throws(
+      () => planTag({ version: "0.1.1", taggedCommit: tagCommit("v0.1.1", dir), commit: second }),
+      new RegExp(`v0\\.1\\.1 already tags ${first.slice(0, 8)}`),
+    )
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 test("isNativePath and nativeArea match fingerprint-affecting paths", () => {
   assert.equal(nativeArea("package.json"), "deps")
   assert.equal(nativeArea("pnpm-lock.yaml"), "deps")
   assert.equal(nativeArea("app.json"), "config")
   assert.equal(nativeArea("app.config.ts"), "config")
   assert.equal(nativeArea("eas.json"), "config")
+  assert.equal(nativeArea("src/i18n/en/permissions.ts"), "config")
+  assert.equal(nativeArea("src/i18n/ja/permissions.ts"), "config")
+  assert.equal(nativeArea("src/features/appIcon/appIconVariants.ts"), "config")
   assert.equal(nativeArea("patches/react-native.patch"), "patches")
   assert.equal(nativeArea("assets/images/icon.png"), "assets")
   assert.equal(nativeArea("modules/local-scanner/ios/Scanner.swift"), "modules")
   assert.equal(isNativePath("app.config.ts"), true)
+  assert.equal(isNativePath("src/i18n/en/permissions.ts"), true)
+  assert.equal(isNativePath("src/features/appIcon/appIconVariants.ts"), true)
+  assert.equal(isNativePath("src/i18n/en/account.ts"), false)
+  assert.equal(isNativePath("src/features/appIcon/AppIconSheet.tsx"), false)
   assert.equal(isNativePath("src/screens/GameBoard.tsx"), false)
   assert.equal(isNativePath("convex/games.ts"), false)
   assert.equal(isNativePath("scripts/release-native.cjs"), false)

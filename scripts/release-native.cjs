@@ -10,13 +10,15 @@ const easCli = `eas-cli@${require(packageJsonPath).config.easCli}`
 const MAIN = "origin/main"
 const REPO = "HashingSeeds/scryve"
 const INTERNAL_SCOPES = new Set(["ci", "deps", "docs", "repo", "scripts", "test", "tooling"])
-const NATIVE_ROOT_FILES = new Map([
+const NATIVE_FILES = new Map([
   ["package.json", "deps"],
   ["pnpm-lock.yaml", "deps"],
   ["app.json", "config"],
   ["app.config.ts", "config"],
   ["eas.json", "config"],
+  ["src/features/appIcon/appIconVariants.ts", "config"],
 ])
+const NATIVE_PERMISSION_FILE = /^src\/i18n\/[^/]+\/permissions\.ts$/
 const NATIVE_DIR_AREAS = [
   ["patches/", "patches"],
   ["assets/", "assets"],
@@ -60,8 +62,9 @@ function planTag({ version, taggedCommit, commit }) {
 const planOffMainVersion = ({ version, tagged }) => (tagged ? bumpPatch(version) : version)
 
 function nativeArea(filePath) {
-  const rootArea = NATIVE_ROOT_FILES.get(filePath)
-  if (rootArea) return rootArea
+  const fileArea = NATIVE_FILES.get(filePath)
+  if (fileArea) return fileArea
+  if (NATIVE_PERMISSION_FILE.test(filePath)) return "config"
   for (const [prefix, area] of NATIVE_DIR_AREAS) {
     if (filePath.startsWith(prefix)) return area
   }
@@ -194,9 +197,13 @@ function resolveCommit(ref) {
   }
 }
 
-function tagCommit(tag) {
+function tagCommit(tag, cwd = root) {
   try {
-    return git("rev-parse", "--verify", "--quiet", `refs/tags/${tag}^{commit}`)
+    return execFileSync("git", ["rev-parse", "--verify", "--quiet", `refs/tags/${tag}^{commit}`], {
+      cwd,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "inherit"],
+    }).trim()
   } catch {
     return null
   }
@@ -326,7 +333,7 @@ function settleVersion() {
 
   if (plan.action === "reuse") {
     console.log(
-      `Using untagged version ${plan.version}. Tag it with \`pnpm release:tag\` once a build is ready for the stores.`,
+      `Using untagged version ${plan.version}. Tag the shipped commit with \`pnpm release:tag <commit> --yes\` once a build is ready for the stores.`,
     )
     return plan.version
   }
@@ -334,12 +341,12 @@ function settleVersion() {
   if (tagCommit(tag)) throw new Error(`${tag} already exists. Set package.json past it on main.`)
   mergeBump(tag, head)
   console.log(
-    `Bumped package.json to ${plan.version} (untagged). Tag it with \`pnpm release:tag\` once a build is ready for the stores.`,
+    `Bumped package.json to ${plan.version} (untagged). Tag the shipped commit with \`pnpm release:tag <commit> --yes\` once a build is ready for the stores.`,
   )
   return plan.version
 }
 
-function tagRelease(args) {
+function parseTagArgs(args) {
   const { positionals, values } = util.parseArgs({
     args,
     allowPositionals: true,
@@ -347,11 +354,19 @@ function tagRelease(args) {
       yes: { type: "boolean", default: false },
     },
   })
-  if (positionals.length > 1) throw new Error("Usage: release-native.cjs tag [commit] [--yes]")
+  if (positionals.length > 1)
+    throw new Error("Usage: release-native.cjs tag [commit] | tag <commit> --yes")
+  if (values.yes && positionals.length === 0)
+    throw new Error("Pass the exact commit that was built: pnpm release:tag <commit> --yes")
+  return { ref: positionals[0] ?? "HEAD", yes: values.yes }
+}
+
+function tagRelease(args) {
+  const { ref, yes } = parseTagArgs(args)
 
   // why: origin owns release tags; a stale local tag would otherwise make every fetch fail.
   git("fetch", "--quiet", "--force", "--tags", "origin", "main")
-  const commit = resolveCommit(positionals[0] ?? "HEAD")
+  const commit = resolveCommit(ref)
   if (!isAncestor(commit, MAIN))
     throw new Error(
       `${commit.slice(0, 8)} is not on ${MAIN}. Only commits on ${MAIN} can be tagged.`,
@@ -366,9 +381,9 @@ function tagRelease(args) {
     console.log(`${plan.tag} already tags ${shortSha} (${subject}).`)
     return
   }
-  if (!values.yes) {
+  if (!yes) {
     console.log(
-      `Would tag ${shortSha} (${subject}) as ${plan.tag}. Run again with --yes to push the tag.`,
+      `Would tag ${shortSha} (${subject}) as ${plan.tag}. Run again with \`pnpm release:tag ${shortSha} --yes\` to push the tag.`,
     )
     return
   }
@@ -532,7 +547,7 @@ function main() {
     return
   }
   throw new Error(
-    "Usage: release-native.cjs version | cloud | tag [commit] [--yes] | brief [--since <ref>] [--to <ref>] [--json] | live [version] [android|ios] [--yes]",
+    "Usage: release-native.cjs version | cloud | tag [commit] | tag <commit> --yes | brief [--since <ref>] [--to <ref>] [--json] | live [version] [android|ios] [--yes]",
   )
 }
 
@@ -570,9 +585,11 @@ module.exports = {
   nativeArea,
   parseCommitLog,
   parsePlayerChange,
+  parseTagArgs,
   planOffMainVersion,
   planTag,
   planVersion,
   settleOffMainVersion,
   settleVersion,
+  tagCommit,
 }
