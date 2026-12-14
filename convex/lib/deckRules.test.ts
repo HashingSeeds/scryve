@@ -643,5 +643,122 @@ describe("Flesh and Blood deck rules", () => {
       ),
     ]
     expect(fabIssues("silverAge", silverAgeDeck)).toEqual([])
+
+    const starvo = card(
+      "hero",
+      "Bravo, Star of the Show",
+      1,
+      mtg({
+        "types": "Elemental, Guardian, Hero",
+        "keywords": "Essence of Earth, Ice, and Lightning",
+        "legality:ll": "legal",
+      }),
+    )
+    expect(
+      fabIssues("ll", [
+        starvo,
+        ...Array.from({ length: 10 }, (_, i) =>
+          card(
+            "main",
+            `Ice Action ${i} (blue)`,
+            3,
+            mtg({ "types": "Ice, Guardian, Action", "legality:ll": "legal" }),
+          ),
+        ),
+        ...Array.from({ length: 10 }, (_, i) =>
+          card(
+            "main",
+            `Lightning Action ${i} (red)`,
+            3,
+            mtg({ "types": "Lightning, Action", "legality:ll": "legal" }),
+          ),
+        ),
+      ]),
+    ).toEqual([])
+
+    const dash = card(
+      "hero",
+      "Dash I/O",
+      1,
+      mtg({ "types": "Mechanologist, Hero", "legality:cc": "legal" }),
+    )
+    const evo = card(
+      "main",
+      "Evo Steel Soul Memory (blue)",
+      3,
+      mtg({ "types": "Mechanologist, Action, Equipment, Head", "legality:cc": "legal" }),
+    )
+    const mechDeck = Array.from({ length: 19 }, (_, i) =>
+      card(
+        "main",
+        `Boost ${i} (red)`,
+        3,
+        mtg({ "types": "Mechanologist, Action, Attack", "legality:cc": "legal" }),
+      ),
+    )
+    expect(fabIssues("cc", [dash, evo, ...mechDeck])).toEqual([])
+    expect(
+      fabIssues("cc", [
+        dash,
+        { ...evo, section: "arena", quantity: 1 },
+        ...mechDeck,
+        card(
+          "main",
+          "Filler (red)",
+          3,
+          mtg({ "types": "Generic, Action", "legality:cc": "legal" }),
+        ),
+      ]),
+    ).toEqual([{ code: "fabSection", name: "Evo Steel Soul Memory (blue)", expected: "main" }])
+
+    const shiyana = card(
+      "hero",
+      "Shiyana, Diamond Gemini",
+      1,
+      mtg({
+        "types": "Shapeshifter, Hero, Young",
+        "oracleText": "You may have specialization cards of any hero in your deck.",
+        "legality:blitz": "legal",
+      }),
+    )
+    const shiyanaBase = Array.from({ length: 39 }, (_, i) =>
+      card(
+        "main",
+        `Generic ${i} (red)`,
+        1,
+        mtg({ "types": "Generic, Action", "legality:blitz": "legal" }),
+      ),
+    )
+    expect(
+      fabIssues("blitz", [
+        shiyana,
+        card(
+          "main",
+          "Crippling Crush (red)",
+          1,
+          mtg({
+            "types": "Guardian, Action, Attack",
+            "keywords": "Bravo Specialization",
+            "legality:blitz": "legal",
+          }),
+        ),
+        ...shiyanaBase,
+      ]),
+    ).toEqual([])
+    expect(
+      fabIssues("blitz", [
+        shiyana,
+        card(
+          "main",
+          "Surging Strike (red)",
+          1,
+          mtg({ "types": "Ninja, Action, Attack", "legality:blitz": "legal" }),
+        ),
+        ...shiyanaBase,
+      ]),
+    ).toEqual([
+      { code: "size", sections: ["main"], count: 39, target: 40, exact: false },
+      { code: "fabHeroClass", name: "Surging Strike (red)", hero: "Shiyana, Diamond Gemini" },
+    ])
   })
 })

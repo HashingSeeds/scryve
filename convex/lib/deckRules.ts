@@ -379,19 +379,27 @@ function lorcanaInkColors<Card extends RuleCard>(
     : []
 }
 
+const TALENT_PATTERN = [...FAB_TALENTS].sort((a, b) => b.length - a.length).join("|")
+const ESSENCE_RE = new RegExp(
+  `\\bessence of ((?:${TALENT_PATTERN})\\b(?:(?:\\s*,\\s*(?:and\\s+)?|\\s+and\\s+)(?:${TALENT_PATTERN})\\b)*)`,
+  "gi",
+)
+
 function fabHeroIdentity(facets: CardFacets) {
   const types = facetList(facets, "types").map((type) => type.toLowerCase())
   const classes = new Set(types.filter((type) => FAB_CLASSES.has(type)))
   const talents = new Set(types.filter((type) => FAB_TALENTS.has(type)))
-  for (const keyword of facetList(facets, "keywords")) {
-    const match = /^essence of (.+)$/i.exec(keyword)
-    if (!match) continue
+  const rawKeywords = facetValue(facets, "keywords") ?? ""
+  for (const match of rawKeywords.matchAll(ESSENCE_RE)) {
     for (const part of match[1].split(/\s*(?:,|and)\s*/i)) {
       const talent = part.trim().toLowerCase()
       if (FAB_TALENTS.has(talent)) talents.add(talent)
     }
   }
-  return { classes, talents }
+  const allowsAnySpecialization = /specialization cards of any hero in your deck/i.test(
+    facetValue(facets, "oracleText") ?? "",
+  )
+  return { classes, talents, allowsAnySpecialization }
 }
 
 function fabDeckCheck<Card extends RuleCard>(
@@ -439,7 +447,7 @@ function fabDeckCheck<Card extends RuleCard>(
         else if (types.includes("hero"))
           flagOnce({ code: "fabSection", name: card.name, expected: "hero" })
         eligible = false
-      } else if (section === "arena" && !isArena) {
+      } else if (section === "arena" && (isDeck || !isArena)) {
         if (isDeck) flagOnce({ code: "fabSection", name: card.name, expected: "main" })
         else if (types.includes("hero"))
           flagOnce({ code: "fabSection", name: card.name, expected: "hero" })
@@ -451,12 +459,16 @@ function fabDeckCheck<Card extends RuleCard>(
       ) {
         const cardClasses = types.filter((type) => FAB_CLASSES.has(type))
         const cardTalents = types.filter((type) => FAB_TALENTS.has(type))
+        const isSpecialization =
+          facets !== undefined &&
+          facetList(facets, "keywords").some((keyword) => /\bspecialization$/i.test(keyword))
+        const specializedForHero = heroIdentity.allowsAnySpecialization && isSpecialization
         const classOk =
           cardClasses.length === 0 || cardClasses.some((cls) => heroIdentity.classes.has(cls))
         const talentOk =
           cardTalents.length === 0 ||
           cardTalents.every((talent) => heroIdentity.talents.has(talent))
-        if (!classOk || !talentOk) {
+        if (!specializedForHero && (!classOk || !talentOk)) {
           flagOnce({ code: "fabHeroClass", name: card.name, hero: hero.name })
           eligible = false
         }
