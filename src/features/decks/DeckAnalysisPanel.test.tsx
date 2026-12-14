@@ -148,4 +148,60 @@ describe("DeckAnalysisSheet", () => {
     )
     expect(view.getAllByTestId(/^sample-hand-card-\d+$/)).toHaveLength(8)
   })
+
+  it("re-deals a Pokémon sample hand once delayed card details arrive", () => {
+    const cards: DeckCard[] = [
+      { name: "Dreepy", quantity: 10, section: "main" },
+      { name: "Iono", quantity: 10, section: "main" },
+    ]
+    const emptyDetails = (): FocusedCardDetails | undefined => undefined
+    const loadedDetails = (card: DeckCard): FocusedCardDetails =>
+      card.name === "Dreepy"
+        ? { typeLine: "Pokemon · Basic", facets: facets({ stage: "Basic" }) }
+        : { typeLine: "Trainer · Supporter", facets: facets({ trainerType: "Supporter" }) }
+    const initialAnalysis = analyzeSystemDeck({
+      game: "pokemon",
+      format: "standard",
+      cards,
+      details: emptyDetails,
+    })
+    const loadedAnalysis = analyzeSystemDeck({
+      game: "pokemon",
+      format: "standard",
+      cards,
+      details: loadedDetails,
+    })
+    if (!initialAnalysis || !loadedAnalysis) throw new Error("expected Pokémon analysis")
+
+    const view = render(
+      <ThemeProvider initialContext="dark">
+        <DeckAnalysisSheet
+          visible
+          analysis={initialAnalysis}
+          cards={cards}
+          detailsFor={emptyDetails}
+          onClose={jest.fn()}
+        />
+      </ThemeProvider>,
+    )
+
+    fireEvent.press(view.getByText("Sample hand"))
+    expect(view.getByTestId("sample-hand-setup-issue")).toBeTruthy()
+    expect(view.queryByTestId("sample-hand-side-pile-toggle")).toBeNull()
+
+    view.rerender(
+      <ThemeProvider initialContext="dark">
+        <DeckAnalysisSheet
+          visible
+          analysis={loadedAnalysis}
+          cards={cards}
+          detailsFor={loadedDetails}
+          onClose={jest.fn()}
+        />
+      </ThemeProvider>,
+    )
+
+    expect(view.queryByTestId("sample-hand-setup-issue")).toBeNull()
+    expect(view.getByTestId("sample-hand-side-pile-toggle")).toBeTruthy()
+  })
 })

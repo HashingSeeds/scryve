@@ -269,6 +269,13 @@ describe("analyzeSystemDeck", () => {
       "3-of",
       "6-of",
     ])
+    const ygoSpeedComplete = analyzeSystemDeck({
+      game: "ygo",
+      format: "speed",
+      cards: [{ name: "Monster", quantity: 20, section: "main" }],
+      details: () => ({ typeLine: "Effect Monster", facets: facets({ level: "4" }) }),
+    })
+    expect(ygoSpeedComplete?.incomplete).toBeUndefined()
 
     const lorcanaUnknown = analyzeSystemDeck({
       game: "lorcana",

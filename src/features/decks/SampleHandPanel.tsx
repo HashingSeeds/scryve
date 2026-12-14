@@ -45,22 +45,40 @@ export function SampleHandPanel({
       cards.map((card) => `${cardSection(card)}:${printingKey(card)}:${card.quantity}`).join("|"),
     [cards],
   )
+  const resolvedDetailsCount = cards.reduce((count, card) => count + (detailsFor(card) ? 1 : 0), 0)
   const [handState, setHandState] = useState<SampleHandState>(() =>
     dealSampleHand({ game, format, cards, details: detailsFor }),
   )
   const [showSidePile, setShowSidePile] = useState(false)
   const didMount = useRef(false)
+  const interactedRef = useRef(false)
+  const prevDetailsCountRef = useRef(resolvedDetailsCount)
 
   useEffect(() => {
     if (!didMount.current) {
       didMount.current = true
       return
     }
+    interactedRef.current = false
+    prevDetailsCountRef.current = resolvedDetailsCount
     setHandState(
       dealSampleHand({ game, format, cards: cardsRef.current, details: detailsRef.current }),
     )
     setShowSidePile(false)
+    // why: details arriving later are handled separately so detailsFor identity churn never resets an active hand.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [game, format, deckSignature])
+
+  useEffect(() => {
+    const previous = prevDetailsCountRef.current
+    prevDetailsCountRef.current = resolvedDetailsCount
+    if (resolvedDetailsCount > previous && !interactedRef.current) {
+      setHandState(
+        dealSampleHand({ game, format, cards: cardsRef.current, details: detailsRef.current }),
+      )
+      setShowSidePile(false)
+    }
+  }, [resolvedDetailsCount, game, format])
 
   if (handState.hand.length === 0) {
     return (
@@ -88,6 +106,7 @@ export function SampleHandPanel({
             size="sm"
             style={$touch}
             onPress={() => {
+              interactedRef.current = true
               setHandState(
                 dealSampleHand({ game, format, cards, details: detailsFor, mulligans: 0 }),
               )
@@ -103,7 +122,10 @@ export function SampleHandPanel({
               size="sm"
               disabled={!canSelectForRedraw || handState.selectedIndices.length === 0}
               style={$touch}
-              onPress={() => setHandState((current) => redrawSelectedCards(current))}
+              onPress={() => {
+                interactedRef.current = true
+                setHandState((current) => redrawSelectedCards(current))
+              }}
             />
           ) : canFullMulligan ? (
             <TextAction
@@ -112,7 +134,8 @@ export function SampleHandPanel({
               size="sm"
               disabled={!canMulligan}
               style={$touch}
-              onPress={() =>
+              onPress={() => {
+                interactedRef.current = true
                 setHandState((current) =>
                   mulliganSampleHand({
                     state: current,
@@ -122,7 +145,7 @@ export function SampleHandPanel({
                     details: detailsFor,
                   }),
                 )
-              }
+              }}
             />
           ) : null}
           <TextAction
@@ -131,7 +154,10 @@ export function SampleHandPanel({
             size="sm"
             disabled={!canDraw}
             style={$touch}
-            onPress={() => setHandState((current) => drawSampleCard(current))}
+            onPress={() => {
+              interactedRef.current = true
+              setHandState((current) => drawSampleCard(current))
+            }}
           />
         </View>
         {handState.sidePile.length > 0 && handState.sidePileKind ? (

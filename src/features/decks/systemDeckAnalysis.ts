@@ -165,6 +165,9 @@ export function resolveSampleHandDefinition(
 }
 
 function formatMinSize(game: string, format: string): number | undefined {
+  const analysisConfig = systemDefinition(game)?.deckAnalysis
+  const override = analysisConfig ? analysisConfig.formatMinMain?.[format] : undefined
+  if (override !== undefined) return override
   const rules = formatDefinition(game, format)?.rules
   if (!rules) return undefined
   for (const rule of rules) {
@@ -829,11 +832,12 @@ function analyzeYgoReport({
     })
   }
 
+  const minMainSize = formatMinSize("ygo", format) ?? 40
   return {
     game: "ygo",
     detailed,
     missing,
-    ...(mainTotal < 40 ? { incomplete: { count: mainTotal, size: 40 } } : {}),
+    ...(mainTotal < minMainSize ? { incomplete: { count: mainTotal, size: minMainSize } } : {}),
     needsCommander: false,
     strip: {
       visual: {

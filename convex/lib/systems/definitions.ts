@@ -270,6 +270,7 @@ export type DeckAnalysisDefinition = {
   readonly versionDiff?: true
   readonly sampleHand: SampleHandDefinition
   readonly formatSampleHand?: Readonly<Record<string, Partial<SampleHandDefinition>>>
+  readonly formatMinMain?: Readonly<Record<string, number>>
 }
 
 export type SystemDefinition = {
@@ -556,6 +557,7 @@ export const SYSTEMS = {
         speed: { handSize: 4, extraDraw: false },
         rush: { handSize: 4, extraDraw: false },
       },
+      formatMinMain: { speed: 20 },
     },
     resultTracking: true,
     integration: {
