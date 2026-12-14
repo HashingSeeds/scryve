@@ -764,6 +764,23 @@ const decks = {
     // Short badge on a deck list row when the player owns some but not all needed copies, e.g. "Owned 2/4". {{ratio}} is formatted like "2/4".
     ownedPartial: "Owned {{ratio}}",
     buyMissing: "Buy missing",
+    // Action on the To buy tab that opens store checkout for the cards on the list.
+    buyCards: "Buy cards",
+    // Dialog title when the player taps Scan in a game system that does not support camera scanning yet.
+    scanUnavailableTitle: "Card scanning isn’t available",
+    // Dialog body when camera scanning is not supported for the selected game system. {{game}} is the game system name (e.g. Pokémon).
+    scanUnavailableBody:
+      "Card scanning isn’t available for {{game}} yet. You can still search by name to add cards.",
+    // Short notice when a game system does not have live card pricing yet. {{game}} is the game system name.
+    pricingUnavailable: "Pricing isn’t available for {{game}} yet.",
+    // Short notice on a deck when store checkout is not available for that game system yet. {{game}} is the game system name.
+    checkoutUnavailable: "Store checkout isn’t available for {{game}} yet.",
+    // Short notice on the To buy tab when store checkout is not available for that game system yet. {{game}} is the game system name.
+    toBuyCheckoutUnavailable:
+      "Store checkout isn’t available for {{game}} yet. Copy your list to order.",
+    // Notice in the Trade calculator when card pricing is not available for the selected game system yet. {{game}} is the game system name.
+    tradeUnavailable:
+      "Card pricing isn’t available for {{game}} yet, so trade totals can’t be calculated.",
     // Action on a deck that adds its cards (or its missing copies) to the player's card collection.
     addToCollection: "Add to collection",
     // Heading over decks the player keeps assembled. Each one is a place that holds its own cards, like a deck box.

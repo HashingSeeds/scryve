@@ -1,5 +1,7 @@
 import { storage } from "@/utils/storage"
 
+import { systemCommerceCapabilities } from "./systemCapabilities"
+
 const AFFILIATE_PREF_KEY = "scryve.storeLinks.affiliate.v1"
 
 export interface StoreCardInput {
@@ -45,12 +47,14 @@ function wrapAffiliateUrl(
 
 export function tcgplayerCardUrl(
   card: StoreCardInput,
-  options: { affiliate?: boolean } = {},
+  options: { affiliate?: boolean; game?: string } = {},
 ): string {
   const useAffiliate = options.affiliate ?? affiliateLinksEnabled()
+  const searchSlug =
+    systemCommerceCapabilities(options.game ?? "mtg").tcgplayer?.searchSlug ?? "magic"
   const direct = card.tcgplayerId
     ? `https://www.tcgplayer.com/product/${card.tcgplayerId}`
-    : `https://www.tcgplayer.com/search/magic/product?productLineName=magic&q=${encodeURIComponent(
+    : `https://www.tcgplayer.com/search/${searchSlug}/product?productLineName=${encodeURIComponent(searchSlug)}&q=${encodeURIComponent(
         [card.name, card.setName ?? card.setCode].filter(Boolean).join(" "),
       )}`
   return wrapAffiliateUrl(direct, tcgplayerAffiliateUrl(), useAffiliate)
@@ -70,10 +74,12 @@ function listLines(cards: readonly StoreCardInput[], productIds: boolean) {
 
 export function tcgplayerMassEntryUrl(
   cards: readonly StoreCardInput[],
-  options: { affiliate?: boolean } = {},
+  options: { affiliate?: boolean; game?: string } = {},
 ): string {
   const useAffiliate = options.affiliate ?? affiliateLinksEnabled()
-  const direct = `https://www.tcgplayer.com/massentry?productline=Magic&c=${encodeURIComponent(listLines(cards, true).join("||"))}`
+  const productLine =
+    systemCommerceCapabilities(options.game ?? "mtg").tcgplayer?.productLine ?? "Magic"
+  const direct = `https://www.tcgplayer.com/massentry?productline=${encodeURIComponent(productLine)}&c=${encodeURIComponent(listLines(cards, true).join("||"))}`
   return wrapAffiliateUrl(direct, tcgplayerAffiliateUrl(), useAffiliate)
 }
 

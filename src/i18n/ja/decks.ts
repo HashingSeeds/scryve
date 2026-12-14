@@ -582,6 +582,16 @@ export default {
     ownedCount_other: "{{count}}枚所持",
     ownedPartial: "所持{{ratio}}",
     buyMissing: "不足分を購入",
+    buyCards: "カードを購入",
+    scanUnavailableTitle: "カードスキャンは利用できません",
+    scanUnavailableBody:
+      "{{game}}のカードスキャンはまだ利用できません。名前で検索してカードを追加できます。",
+    pricingUnavailable: "{{game}}の価格情報はまだ利用できません。",
+    checkoutUnavailable: "{{game}}のストアでの購入はまだ利用できません。",
+    toBuyCheckoutUnavailable:
+      "{{game}}のストアでの購入はまだ利用できません。リストをコピーして注文してください。",
+    tradeUnavailable:
+      "{{game}}のカード価格情報はまだ利用できないため、トレード合計を計算できません。",
     addToCollection: "コレクションに追加",
     builtDecks: "組み上げ済みデッキ",
   },

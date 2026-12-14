@@ -105,4 +105,37 @@ describe("store links", () => {
       )}`,
     )
   })
+
+  it("uses each game's TCGplayer product line and search slug", () => {
+    expect(
+      tcgplayerMassEntryUrl([{ name: "Charizard ex", tcgplayerId: 509879, quantity: 2 }], {
+        game: "pokemon",
+      }),
+    ).toBe(
+      `https://www.tcgplayer.com/massentry?productline=Pokemon&c=${encodeURIComponent("2-509879")}`,
+    )
+    expect(
+      tcgplayerMassEntryUrl(
+        [{ name: "Ash Blossom & Joyous Spring", tcgplayerId: 524424, quantity: 3 }],
+        {
+          game: "ygo",
+        },
+      ),
+    ).toBe(
+      `https://www.tcgplayer.com/massentry?productline=YuGiOh&c=${encodeURIComponent("3-524424")}`,
+    )
+    expect(
+      tcgplayerMassEntryUrl([{ name: "Monkey.D.Luffy", tcgplayerId: 541053, quantity: 1 }], {
+        game: "onepiece",
+      }),
+    ).toBe(
+      `https://www.tcgplayer.com/massentry?productline=${encodeURIComponent("One Piece Card Game")}&c=${encodeURIComponent("1-541053")}`,
+    )
+    expect(tcgplayerCardUrl({ name: "Charizard ex" }, { game: "pokemon" })).toContain(
+      "https://www.tcgplayer.com/search/pokemon/product?productLineName=pokemon&q=",
+    )
+    expect(tcgplayerCardUrl({ name: "Dark Magician" }, { game: "ygo" })).toContain(
+      "https://www.tcgplayer.com/search/yugioh/product?productLineName=yugioh&q=",
+    )
+  })
 })

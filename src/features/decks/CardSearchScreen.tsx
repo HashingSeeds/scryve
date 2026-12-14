@@ -58,6 +58,7 @@ import {
   changeScannedCopy,
   removeScannedCopy,
 } from "@/features/collection/scannedCopies"
+import { supportsCardScanning } from "@/features/collection/systemCapabilities"
 import { useConvexOnline } from "@/features/connected/useConvexOnline"
 import { useLastingOffline } from "@/features/connected/useLastingOffline"
 import { LocalGameRepository } from "@/features/game/localPersistence"
@@ -1705,7 +1706,12 @@ export function CardSearch({
   const showOfflineNotice =
     !collection?.hideSearch &&
     ((offlineSyntax && searchRequested) || (lastingOffline && (!collection || searchRequested)))
-  const scans = CAN_READ_CARDS && prereleaseBuild() && filtersCards && !choosingCommander && !lookup
+  const scans =
+    CAN_READ_CARDS &&
+    prereleaseBuild() &&
+    supportsCardScanning(game) &&
+    !choosingCommander &&
+    !lookup
 
   const tapsRows = choosingCommander || lookup
   const ResultRow = tapsRows ? TouchableOpacity : View

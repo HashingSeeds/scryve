@@ -2,8 +2,7 @@ import { useRef, useState } from "react"
 
 import { useSheetPresence } from "@/components/useSheetPresence"
 import { PrintingPickerSheet } from "@/features/collection/PrintingPickerSheet"
-
-import { systemDefinition } from "../../../convex/lib/systems"
+import { supportsCardPricing } from "@/features/collection/systemCapabilities"
 
 type PrintedCard = {
   name: string
@@ -27,8 +26,7 @@ export function useChangePrinting<Card extends PrintedCard>(game: string) {
   const shown = presence.shown
 
   return {
-    // why: the printing list comes from the local catalog, which only Scryfall games have.
-    available: systemDefinition(game)?.integration.capabilities.cardCatalog.provider === "scryfall",
+    available: supportsCardPricing(game),
     start(focused: Card, closeFocus: () => void) {
       afterFocus.current = focused
       closeFocus()

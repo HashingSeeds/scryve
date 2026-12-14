@@ -638,6 +638,15 @@ export default {
     ownedCount_other: "{{count}} نسخة مملوكة",
     ownedPartial: "مملوكة {{ratio}}",
     buyMissing: "شراء الناقص",
+    buyCards: "شراء البطاقات",
+    scanUnavailableTitle: "مسح البطاقات غير متاح",
+    scanUnavailableBody:
+      "مسح البطاقات غير متاح للعبة {{game}} بعد. لا يزال بإمكانك البحث بالاسم لإضافة بطاقات.",
+    pricingUnavailable: "الأسعار غير متاحة للعبة {{game}} بعد.",
+    checkoutUnavailable: "الشراء من المتجر غير متاح للعبة {{game}} بعد.",
+    toBuyCheckoutUnavailable: "الشراء من المتجر غير متاح للعبة {{game}} بعد. انسخ قائمتك للطلب.",
+    tradeUnavailable:
+      "أسعار البطاقات غير متاحة للعبة {{game}} بعد، لذا لا يمكن حساب إجماليات التبادل.",
     addToCollection: "إضافة إلى المجموعة المقتناة",
     builtDecks: "المجموعات المُجمَّعة",
   },

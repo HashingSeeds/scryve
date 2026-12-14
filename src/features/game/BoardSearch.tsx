@@ -11,6 +11,7 @@ import { Icon } from "@/components/Icon"
 import { Text } from "@/components/Text"
 import { TextField, type TextFieldAccessoryProps } from "@/components/TextField"
 import { useSheetPresence } from "@/components/useSheetPresence"
+import { supportsCardScanning } from "@/features/collection/systemCapabilities"
 import { useGuestDecks } from "@/features/decks/guestDeck"
 import type { MyDecks } from "@/features/decks/LocalDeckChoicesSource"
 import { useCardSearchAnalytics } from "@/features/decks/useCardSearchAnalytics"
@@ -172,7 +173,7 @@ export function BoardSearch({
       label: screenLabels[screen],
     })),
     settings: listsSettings ? settings : [],
-    scan: prerelease,
+    scan: prerelease && (!system || supportsCardScanning(system)),
     collection: prerelease,
   })
   // why: told only while the box holds a real query, so an idle menu opening adds no capture work.

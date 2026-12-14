@@ -11,6 +11,7 @@ import { TextAction } from "@/components/TextAction"
 import { Switch } from "@/components/Toggle/Switch"
 import type { DeckCard } from "@/features/decks/deckCards"
 import { isPlaySystemId } from "@/features/game/playSystems"
+import type { TxKeyPath } from "@/i18n"
 import {
   formatCopies,
   formatCurrency,
@@ -249,6 +250,8 @@ export function StoreCheckoutSheet({
   onPicksChange,
   includeSideboard,
   onIncludeSideboardChange,
+  titleTx = "decks:collection.buyMissing",
+  showAddToBuy = true,
   onOpenCard,
   onClose,
 }: {
@@ -260,6 +263,8 @@ export function StoreCheckoutSheet({
   onPicksChange: (update: (picks: StorePicks) => StorePicks) => void
   includeSideboard?: boolean
   onIncludeSideboardChange?: (include: boolean) => void
+  titleTx?: TxKeyPath
+  showAddToBuy?: boolean
   onOpenCard: (card: DeckCard) => void
   onClose: () => void
 }) {
@@ -439,7 +444,7 @@ export function StoreCheckoutSheet({
       ) : (
         <View style={themed($container)}>
           <View style={themed($headerRow)}>
-            <Text preset="subheading" tx="decks:collection.buyMissing" style={$headerTitle} />
+            <Text preset="subheading" tx={titleTx} style={$headerTitle} />
             {freshness ? (
               <TouchableOpacity
                 testID="store-checkout-freshness"
@@ -666,7 +671,7 @@ export function StoreCheckoutSheet({
                   style={themed($sheetScroll)}
                   contentContainerStyle={themed($sheetScrollContent)}
                 >
-                  {isPlaySystemId(game) ? (
+                  {showAddToBuy && isPlaySystemId(game) ? (
                     <View style={themed($toBuyRow)}>
                       <TextAction
                         testID="store-checkout-add-to-buy"

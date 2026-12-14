@@ -53,12 +53,14 @@ import type { BackAction } from "@/features/game/useBackToBoard"
 import type { TxKeyPath } from "@/i18n"
 import { formatCopies, formatCurrency, joinParts } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
+import { catalogDb } from "@/storage/catalogDb"
 import { useAppTheme } from "@/theme/context"
 import type { ThemedStyle } from "@/theme/types"
 import { storage } from "@/utils/storage"
 
 import {
   lookupPrintingPrice,
+  normalizePrintingName,
   preferredFinish,
   resolveCardPrinting,
   resolveCardPrintings,
@@ -89,8 +91,12 @@ import {
   type StoredCollectionEntry,
 } from "./collectionStore"
 import { type CollectionSyncStatus, useCollectionSyncStatus } from "./collectionSync"
+import type { DeckOwnershipItem } from "./deckOwnership"
 import { PrintingPickerSheet } from "./PrintingPickerSheet"
 import { addScannedCopy, changeScannedCopy } from "./scannedCopies"
+import { NO_STORE_PICKS, type StorePicks } from "./storeCheckout"
+import { StoreCheckoutSheet } from "./StoreCheckoutSheet"
+import { systemCommerceCapabilities } from "./systemCapabilities"
 import { TradeCalculatorModal } from "./TradeCalculatorModal"
 import type { CardCondition } from "../../../convex/lib/cardPricing"
 
@@ -154,8 +160,13 @@ export function CardsCollection({
   const [placeName, setPlaceName] = useState("")
   const [importText, setImportText] = useState("")
   const [importMessage, setImportMessage] = useState<string>()
+  const capabilities = systemCommerceCapabilities(game)
+  const systemLabel = playSystemShortLabel(game)
   const [tradeOpen, setTradeOpen] = useState(false)
-  const [scanning, setScanning] = useState(Boolean(scan))
+  const [scanning, setScanning] = useState(Boolean(scan && capabilities.scanning))
+  const [scanUnavailableOpen, setScanUnavailableOpen] = useState(false)
+  const [buyCheckoutOpen, setBuyCheckoutOpen] = useState(false)
+  const [buyPicks, setBuyPicks] = useState<StorePicks>(NO_STORE_PICKS)
   const collectionScope = currentCollectionScope()
   const scanIntoKey =
     collectionScope === LOCAL_COLLECTION_SCOPE
@@ -315,6 +326,10 @@ export function CardsCollection({
   }
 
   function startScanning() {
+    if (!capabilities.scanning) {
+      setScanUnavailableOpen(true)
+      return
+    }
     if (openPlace) setSavedInto(openPlace.binderId)
     setScanning(true)
   }
@@ -425,6 +440,7 @@ export function CardsCollection({
         name={nameOf(binderId)}
         cards={total?.cards ?? 0}
         retailCents={total?.retailCents ?? 0}
+        showValue={capabilities.printingsAndPrices}
         onPress={() => openView({ kind: "place", binderId })}
       />
     )
@@ -448,11 +464,14 @@ export function CardsCollection({
             numberOfLines={1}
             text={joinParts([
               translate("decks:cardCount", { count: totals.cards }),
-              formatCurrency(totals.retailCents, "USD"),
-              totals.buylistCents > 0
+              capabilities.printingsAndPrices ? formatCurrency(totals.retailCents, "USD") : "",
+              capabilities.printingsAndPrices && totals.buylistCents > 0
                 ? translate("decks:collection.buylistTotal", {
                     total: formatCurrency(totals.buylistCents, "USD"),
                   })
+                : "",
+              !capabilities.printingsAndPrices
+                ? translate("decks:collection.pricingUnavailable", { game: systemLabel })
                 : "",
               sync.syncing ? translate("decks:collection.syncingPrices") : "",
             ])}
@@ -581,6 +600,32 @@ export function CardsCollection({
       />
     )
   }
+  const toBuyCheckoutItems = useMemo<DeckOwnershipItem[]>(
+    () =>
+      toBuyRemaining.map((entry) => ({
+        name: entry.name,
+        cardId: entry.cardId ?? `name:${normalizePrintingName(entry.name)}`,
+        printingId: entry.printingId,
+        card: {
+          name: entry.name,
+          quantity: entry.quantity,
+          ...(entry.cardId ? { cardId: entry.cardId } : {}),
+          ...(entry.printingId ? { printingId: entry.printingId } : {}),
+          ...(entry.setCode ? { setCode: entry.setCode } : {}),
+          ...(entry.collectorNumber ? { collectorNumber: entry.collectorNumber } : {}),
+        },
+        needed: entry.quantity,
+        owned: 0,
+        missing: entry.quantity,
+      })),
+    [toBuyRemaining],
+  )
+  const canCheckoutToBuy = useMemo(() => {
+    void sync.version
+    return (
+      capabilities.stores.length > 0 && catalogDb.hasPrintings(game) && catalogDb.hasPrices(game)
+    )
+  }, [capabilities.stores.length, game, sync.version])
   const buySummary = (
     <>
       <View style={themed($summary)}>
@@ -605,6 +650,22 @@ export function CardsCollection({
           />
         ) : null}
       </View>
+      {toBuyRemaining.length > 0 && canCheckoutToBuy ? (
+        <Button
+          testID="collection-buy-checkout"
+          preset="primary"
+          tx="decks:collection.buyCards"
+          onPress={() => setBuyCheckoutOpen(true)}
+        />
+      ) : null}
+      {capabilities.stores.length === 0 ? (
+        <Text
+          testID="collection-to-buy-checkout-unavailable"
+          size="xs"
+          tone="dim"
+          text={translate("decks:collection.toBuyCheckoutUnavailable", { game: systemLabel })}
+        />
+      ) : null}
       {toBuyList.length === 0 ? (
         <Text size="sm" tone="dim" tx="decks:collection.emptyToBuy" />
       ) : null}
@@ -645,9 +706,15 @@ export function CardsCollection({
         testID="collection-place-all"
         name={myCardsHeading}
         detail={
-          totals.buylistCents > 0 || sync.syncing || collectionSync
+          !capabilities.printingsAndPrices ||
+          totals.buylistCents > 0 ||
+          sync.syncing ||
+          collectionSync
             ? joinParts([
-                totals.buylistCents > 0
+                !capabilities.printingsAndPrices
+                  ? translate("decks:collection.pricingUnavailable", { game: systemLabel })
+                  : "",
+                capabilities.printingsAndPrices && totals.buylistCents > 0
                   ? translate("decks:collection.buylistTotal", {
                       total: formatCurrency(totals.buylistCents, "USD"),
                     })
@@ -659,6 +726,7 @@ export function CardsCollection({
         }
         cards={totals.cards}
         retailCents={totals.retailCents}
+        showValue={capabilities.printingsAndPrices}
         onPress={() => openView({ kind: "all" })}
       />
       <SectionHeader
@@ -1044,6 +1112,46 @@ export function CardsCollection({
       ) : null}
 
       <TradeCalculatorModal visible={tradeOpen} game={game} onClose={() => setTradeOpen(false)} />
+      {toBuyCheckoutItems.length > 0 ? (
+        <StoreCheckoutSheet
+          visible={buyCheckoutOpen}
+          game={game}
+          items={toBuyCheckoutItems}
+          picks={buyPicks}
+          onPicksChange={setBuyPicks}
+          titleTx="decks:collection.buyCards"
+          showAddToBuy={false}
+          onOpenCard={(card) => {
+            const found = toBuyRemaining.find(
+              (entry) =>
+                (entry.printingId && entry.printingId === card.printingId) ||
+                entry.name === card.name,
+            )
+            if (found) setBuyFocus(found)
+          }}
+          onClose={() => setBuyCheckoutOpen(false)}
+        />
+      ) : null}
+      <DialogCard
+        visible={scanUnavailableOpen}
+        onClose={() => setScanUnavailableOpen(false)}
+        backdropAccessibilityLabel={translate("common:close")}
+      >
+        <View testID="collection-scan-unavailable-dialog" style={themed($dialogButtons)}>
+          <Text preset="subheading" tx="decks:collection.scanUnavailableTitle" />
+          <Text
+            size="sm"
+            tone="dim"
+            text={translate("decks:collection.scanUnavailableBody", { game: systemLabel })}
+          />
+          <Button
+            testID="collection-scan-unavailable-close"
+            preset="primary"
+            tx="common:close"
+            onPress={() => setScanUnavailableOpen(false)}
+          />
+        </View>
+      </DialogCard>
       {shownBuyFocus ? (
         <CardFocusDialog
           key={shownBuyFocus.id}
@@ -1225,6 +1333,7 @@ function PlaceRow({
   detail,
   cards,
   retailCents,
+  showValue = true,
   onPress,
   testID,
 }: {
@@ -1232,6 +1341,7 @@ function PlaceRow({
   detail?: string
   cards: number
   retailCents: number
+  showValue?: boolean
   onPress: () => void
   testID: string
 }) {
@@ -1248,7 +1358,9 @@ function PlaceRow({
         {detail ? <Text size="meta" tone="dim" numberOfLines={1} text={detail} /> : null}
       </View>
       <TrailingNumber size="sm" value={cards} />
-      <TrailingNumber size="sm" value={formatCurrency(retailCents, "USD")} style={$placeValue} />
+      {showValue ? (
+        <TrailingNumber size="sm" value={formatCurrency(retailCents, "USD")} style={$placeValue} />
+      ) : null}
       <Icon icon="caretRight" size={14} color={theme.colors.textDim} />
     </TouchableOpacity>
   )

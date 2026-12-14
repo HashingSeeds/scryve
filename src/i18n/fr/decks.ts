@@ -621,6 +621,16 @@ export default {
     ownedCount_other: "{{count}} possédées",
     ownedPartial: "Possédées {{ratio}}",
     buyMissing: "Acheter les manquantes",
+    buyCards: "Acheter des cartes",
+    scanUnavailableTitle: "Scan de cartes indisponible",
+    scanUnavailableBody:
+      "Le scan de cartes n’est pas encore disponible pour {{game}}. Vous pouvez toujours rechercher par nom pour ajouter des cartes.",
+    pricingUnavailable: "Les prix ne sont pas encore disponibles pour {{game}}.",
+    checkoutUnavailable: "L’achat en boutique n’est pas encore disponible pour {{game}}.",
+    toBuyCheckoutUnavailable:
+      "L’achat en boutique n’est pas encore disponible pour {{game}}. Copiez votre liste pour commander.",
+    tradeUnavailable:
+      "Les prix des cartes ne sont pas encore disponibles pour {{game}} ; impossible de calculer les totaux d’échange.",
     addToCollection: "Ajouter à la collection",
     builtDecks: "Decks montés",
   },
