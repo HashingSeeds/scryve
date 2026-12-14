@@ -141,6 +141,7 @@ it("explains small samples once and dims their rows instead of repeating too few
     all: { ...rated, fingerprint: "all" },
     lists: [rated],
     slices: [{ ...deckStatsSummary.slices[0], games: 20, wins: 10, losses: 10 }],
+    matchups: [],
   }
   view.rerender(screen())
   expect(within(view.getByTestId("stats-list-current")).getByText("of 20")).toBeTruthy()
@@ -234,11 +235,11 @@ it("handles loading, empty, and disconnected states without inventing rates", ()
   mockSummary = undefined
   const view = render(screen())
   expect(view.getByText("Loading stats…")).toBeTruthy()
-  mockSummary = { all: null, lists: [], slices: [], scannedAll: true }
+  mockSummary = { all: null, lists: [], slices: [], matchups: [], scannedAll: true }
   view.rerender(screen())
   expect(view.getByText("No results yet")).toBeTruthy()
   expect(view.getByText(/Play a game with this deck/)).toBeTruthy()
-  for (const header of ["Lists", "Pod size", "Games", "Source"])
+  for (const header of ["Lists", "Matchups", "Pod size", "Games", "Source"])
     expect(view.queryByText(header)).toBeNull()
   expect(view.queryByTestId("stats-headline")).toBeNull()
 })
@@ -354,4 +355,74 @@ it("captures deck_stats once per open, including returning to a mounted screen",
   mockFocused = true
   view.rerender(screen())
   expect(captureAnalytics).toHaveBeenCalledTimes(2)
+})
+
+it("shows matchups with All, 2P, and 3+P scope switching and filters games by matchup and scope", () => {
+  const view = render(screen())
+  expect(view.getByText("Matchups")).toBeTruthy()
+  expect(view.getByTestId("stats-matchup-scope")).toBeTruthy()
+  expect(within(view.getByTestId("stats-matchup-name:boros energy")).getByText("67%")).toBeTruthy()
+  expect(within(view.getByTestId("stats-matchup-id:atraxa")).getByText("3-3")).toBeTruthy()
+  expect(within(view.getByTestId("stats-matchup-id:krenko")).getByText("2-4")).toBeTruthy()
+
+  fireEvent.press(view.getByTestId("stats-matchup-scope-duel"))
+  expect(view.getByTestId("stats-matchup-name:boros energy")).toBeTruthy()
+  expect(within(view.getByTestId("stats-matchup-id:atraxa")).getByText("1-1")).toBeTruthy()
+  expect(view.queryByTestId("stats-matchup-id:krenko")).toBeNull()
+
+  fireEvent.press(view.getByTestId("stats-matchup-id:atraxa"))
+  expect(mockPagination).toHaveBeenLastCalledWith(
+    "games",
+    { deckKey: "key", matchupKey: "id:atraxa", podScope: "duel" },
+    { initialNumItems: 20 },
+  )
+
+  fireEvent.press(view.getByText("All"))
+  fireEvent.press(view.getByTestId("stats-matchup-scope-multiplayer"))
+  expect(view.queryByTestId("stats-matchup-name:boros energy")).toBeNull()
+  expect(within(view.getByTestId("stats-matchup-id:atraxa")).getByText("2-2")).toBeTruthy()
+  expect(within(view.getByTestId("stats-matchup-id:krenko")).getByText("2-4")).toBeTruthy()
+
+  fireEvent.press(view.getByTestId("stats-matchup-id:krenko"))
+  expect(mockPagination).toHaveBeenLastCalledWith(
+    "games",
+    { deckKey: "key", matchupKey: "id:krenko", podScope: "multiplayer" },
+    { initialNumItems: 20 },
+  )
+})
+
+it("hides the matchup scope toggle when a deck only has one pod scope", () => {
+  mockSummary = {
+    ...deckStatsSummary,
+    matchups: [deckStatsSummary.matchups[0]],
+  }
+  const view = render(screen())
+  expect(view.getByTestId("stats-matchup-name:boros energy")).toBeTruthy()
+  expect(view.queryByTestId("stats-matchup-scope")).toBeNull()
+  fireEvent.press(view.getByTestId("stats-matchup-name:boros energy"))
+  expect(mockPagination).toHaveBeenLastCalledWith(
+    "games",
+    { deckKey: "key", matchupKey: "name:boros energy" },
+    { initialNumItems: 20 },
+  )
+})
+
+it("collapses long matchup lists after eight rows and expands on demand", () => {
+  mockSummary = {
+    ...deckStatsSummary,
+    matchups: Array.from({ length: 10 }, (_, index) => ({
+      key: `name:deck-${index}`,
+      names: [`Deck ${index}`],
+      duel: { games: 10 - index, wins: 5, losses: Math.max(0, 5 - index), draws: 0 },
+      multiplayer: { games: 0, wins: 0, losses: 0, draws: 0 },
+      lastAt: 100 - index,
+    })),
+  }
+  const view = render(screen())
+  expect(view.getByTestId("stats-matchup-name:deck-7")).toBeTruthy()
+  expect(view.queryByTestId("stats-matchup-name:deck-8")).toBeNull()
+  expect(view.getByTestId("stats-matchups-more")).toHaveTextContent("Show all 10")
+  fireEvent.press(view.getByTestId("stats-matchups-more"))
+  expect(view.getByTestId("stats-matchup-name:deck-9")).toBeTruthy()
+  expect(view.getByTestId("stats-matchups-more")).toHaveTextContent("Show fewer")
 })

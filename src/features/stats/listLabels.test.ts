@@ -20,6 +20,7 @@ const summary = (...slices: StatsSlice[]): DeckSummary => ({
   all: null,
   lists: [],
   slices,
+  matchups: [],
   scannedAll: true,
 })
 

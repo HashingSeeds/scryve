@@ -52,6 +52,15 @@ describe(`deck stats in the ${PSEUDO_LOCALE} pseudo-locale`, () => {
       </ThemeProvider>,
     )
 
-    expect(localeProblems(view, ["Burn", "Alex", "Elves"])).toEqual([])
+    expect(
+      localeProblems(view, [
+        "Burn",
+        "Alex",
+        "Elves",
+        "Boros Energy",
+        "Atraxa, Praetors' Voice",
+        "Krenko, Mob Boss",
+      ]),
+    ).toEqual([])
   })
 })

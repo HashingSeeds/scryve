@@ -68,6 +68,29 @@ export const deckStatsSummary: DeckSummary = {
       lastAt: 6,
     },
   ],
+  matchups: [
+    {
+      key: "name:boros energy",
+      names: ["Boros Energy"],
+      duel: { games: 12, wins: 8, losses: 4, draws: 0 },
+      multiplayer: { games: 0, wins: 0, losses: 0, draws: 0 },
+      lastAt: 30,
+    },
+    {
+      key: "id:atraxa",
+      names: ["Atraxa, Praetors' Voice"],
+      duel: { games: 2, wins: 1, losses: 1, draws: 0 },
+      multiplayer: { games: 4, wins: 2, losses: 2, draws: 0 },
+      lastAt: 25,
+    },
+    {
+      key: "id:krenko",
+      names: ["Krenko, Mob Boss"],
+      duel: { games: 0, wins: 0, losses: 0, draws: 0 },
+      multiplayer: { games: 6, wins: 2, losses: 4, draws: 0 },
+      lastAt: 20,
+    },
+  ],
   scannedAll: false,
 }
 export const deckStatsAccess = {
