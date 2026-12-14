@@ -1000,6 +1000,7 @@ export default {
       otherCards: "Autres / tech",
       archetypeValue: "{{count}} ({{share, percent}})",
       oddsTitle: "Main de départ ({{first}} en premier / {{second}} en second)",
+      oddsSingleTitle: "Probabilités en main de départ ({{count}} cartes)",
       copiesLabel: "{{copies}} ex.",
       pairChance: "{{first, percent}} / {{second, percent}}",
       levelLabel: "Niv. {{level}}",
@@ -1034,6 +1035,9 @@ export default {
       minInkables: "Encrables : {{count, orMore}}",
       turnInk: "Encre au tour {{turn}}",
       lowUninkable: "Non encrables : {{count}} max.",
+      inkwellUnknown_one: "Encrabilité manquante pour {{count}} carte.",
+      inkwellUnknown_many: "Encrabilité manquante pour {{count}} de cartes.",
+      inkwellUnknown_other: "Encrabilité manquante pour {{count}} cartes.",
     },
     fab: {
       pitch: "Pitch",
@@ -1118,6 +1122,11 @@ export default {
       spellsShort: "Magies : {{count}}",
       trapsCount: "Pièges : {{count}}",
       toggleMulliganCard: "Sélectionner {{card}} pour le mulligan",
+      noBasicInDeck:
+        "Aucun Pokémon de base dans ce deck. Ajoutez-en un pour distribuer une main légale et des cartes Récompense.",
+      missedBasic:
+        "Aucun Pokémon de base trouvé après {{count}} mulligans. Touchez « Nouvelle main » pour réessayer.",
+      mulliganUsed: "Mulligan utilisé",
     },
   },
   shelf: {

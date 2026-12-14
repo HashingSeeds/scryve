@@ -1079,6 +1079,7 @@ export default {
       otherCards: "أخرى / تقنية",
       archetypeValue: "العدد: {{count}} ({{share, percent}})",
       oddsTitle: "احتمالات البداية (أولًا: {{first}} / ثانيًا: {{second}})",
+      oddsSingleTitle: "احتمالات اليد الافتتاحية (عدد البطاقات: {{count}})",
       copiesLabel: "نسخ: {{copies}}",
       pairChance: "أولًا: {{first, percent}} / ثانيًا: {{second, percent}}",
       levelLabel: "المستوى {{level}}",
@@ -1114,6 +1115,12 @@ export default {
       minInkables: "بطاقات قابلة للتحبير: {{count, orMore}}",
       turnInk: "حبر الدور {{turn}}",
       lowUninkable: "غير قابل للتحبير بحد أقصى: {{count}}",
+      inkwellUnknown_zero: "قابلية التحبير مفقودة في {{count}} بطاقة.",
+      inkwellUnknown_one: "قابلية التحبير مفقودة في بطاقة واحدة.",
+      inkwellUnknown_two: "قابلية التحبير مفقودة في بطاقتين.",
+      inkwellUnknown_few: "قابلية التحبير مفقودة في {{count}} بطاقات.",
+      inkwellUnknown_many: "قابلية التحبير مفقودة في {{count}} بطاقةً.",
+      inkwellUnknown_other: "قابلية التحبير مفقودة في {{count}} بطاقة.",
     },
     fab: {
       pitch: "الطرح",
@@ -1213,6 +1220,11 @@ export default {
       spellsShort: "السحر: {{count}}",
       trapsCount: "الفخاخ: {{count}}",
       toggleMulliganCard: "اختر البطاقة {{card}} لإعادة السحب",
+      noBasicInDeck:
+        "لا يوجد بوكيمون أساسي في هذه المجموعة. أضف واحدًا لتوزيع يد قانونية وبطاقات الجائزة.",
+      missedBasic:
+        "لم يُعثر على بوكيمون أساسي بعد إعادة السحب (عدد المرات: {{count}}). اضغط على يد جديدة للمحاولة مجددًا.",
+      mulliganUsed: "تم استخدام إعادة السحب",
     },
   },
   shelf: {

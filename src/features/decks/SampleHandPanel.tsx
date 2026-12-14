@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useEffect, useMemo, useRef, useState } from "react"
 import { TouchableOpacity, View } from "react-native"
 import type { TextStyle, ViewStyle } from "react-native"
 
@@ -12,10 +12,12 @@ import { radius } from "@/theme/radius"
 import type { ThemedStyle } from "@/theme/types"
 
 import { analysisToneColor } from "./analysisPalette"
-import type { DeckCard } from "./deckCards"
+import { cardSection, printingKey, type DeckCard } from "./deckCards"
 import {
+  canMulliganSampleHand,
   dealSampleHand,
   drawSampleCard,
+  mulliganSampleHand,
   redrawSelectedCards,
   summarizeSampleHand,
   toggleSampleSelection,
@@ -24,23 +26,41 @@ import {
 
 export function SampleHandPanel({
   game,
+  format,
   cards,
   detailsFor,
 }: {
   game: string
+  format?: string
   cards: readonly DeckCard[]
   detailsFor: (card: DeckCard) => FocusedCardDetails | undefined
 }) {
   const { themed, theme } = useAppTheme()
+  const detailsRef = useRef(detailsFor)
+  detailsRef.current = detailsFor
+  const cardsRef = useRef(cards)
+  cardsRef.current = cards
+  const deckSignature = useMemo(
+    () =>
+      cards.map((card) => `${cardSection(card)}:${printingKey(card)}:${card.quantity}`).join("|"),
+    [cards],
+  )
   const [handState, setHandState] = useState<SampleHandState>(() =>
-    dealSampleHand({ game, cards, details: detailsFor }),
+    dealSampleHand({ game, format, cards, details: detailsFor }),
   )
   const [showSidePile, setShowSidePile] = useState(false)
+  const didMount = useRef(false)
 
   useEffect(() => {
-    setHandState(dealSampleHand({ game, cards, details: detailsFor }))
+    if (!didMount.current) {
+      didMount.current = true
+      return
+    }
+    setHandState(
+      dealSampleHand({ game, format, cards: cardsRef.current, details: detailsRef.current }),
+    )
     setShowSidePile(false)
-  }, [game, cards, detailsFor])
+  }, [game, format, deckSignature])
 
   if (handState.hand.length === 0) {
     return (
@@ -52,8 +72,11 @@ export function SampleHandPanel({
 
   const summary = summarizeSampleHand(handState)
   const selected = new Set(handState.selectedIndices)
+  const canMulligan = canMulliganSampleHand(handState)
   const selectiveMulligan = handState.mulliganMode === "selective"
+  const canSelectForRedraw = selectiveMulligan && canMulligan && handState.deck.length > 0
   const canFullMulligan = handState.mulliganMode === "full"
+  const canDraw = handState.deck.length > 0 || handState.extraDraw !== undefined
 
   return (
     <View testID="sample-hand" style={themed($panel)}>
@@ -65,7 +88,9 @@ export function SampleHandPanel({
             size="sm"
             style={$touch}
             onPress={() => {
-              setHandState(dealSampleHand({ game, cards, details: detailsFor, mulligans: 0 }))
+              setHandState(
+                dealSampleHand({ game, format, cards, details: detailsFor, mulligans: 0 }),
+              )
               setShowSidePile(false)
             }}
           />
@@ -76,7 +101,7 @@ export function SampleHandPanel({
                 count: handState.selectedIndices.length,
               })}
               size="sm"
-              disabled={handState.selectedIndices.length === 0}
+              disabled={!canSelectForRedraw || handState.selectedIndices.length === 0}
               style={$touch}
               onPress={() => setHandState((current) => redrawSelectedCards(current))}
             />
@@ -85,14 +110,16 @@ export function SampleHandPanel({
               testID="sample-hand-mulligan"
               tx="decks:analysis.hand.mulligan"
               size="sm"
+              disabled={!canMulligan}
               style={$touch}
               onPress={() =>
                 setHandState((current) =>
-                  dealSampleHand({
+                  mulliganSampleHand({
+                    state: current,
                     game,
+                    format,
                     cards,
                     details: detailsFor,
-                    mulligans: current.mulligans + 1,
                   }),
                 )
               }
@@ -102,7 +129,7 @@ export function SampleHandPanel({
             testID="sample-hand-draw"
             text={translate("decks:analysis.hand.drawOne", { count: 1 })}
             size="sm"
-            disabled={handState.deck.length === 0}
+            disabled={!canDraw}
             style={$touch}
             onPress={() => setHandState((current) => drawSampleCard(current))}
           />
@@ -136,6 +163,19 @@ export function SampleHandPanel({
         <Text size="xs" tone="dim" style={$tabular} text={summary.right} />
       </View>
 
+      {handState.setupIssue ? (
+        <Text
+          testID="sample-hand-setup-issue"
+          size="xs"
+          tone="dim"
+          text={
+            handState.setupIssue === "noBasic"
+              ? translate("decks:analysis.hand.noBasicInDeck")
+              : translate("decks:analysis.hand.missedBasic", { count: handState.mulligans })
+          }
+        />
+      ) : null}
+
       <View testID="sample-hand-cards">
         {handState.hand.map((card, index) => {
           const isSelected = selected.has(index)
@@ -149,7 +189,7 @@ export function SampleHandPanel({
             </>
           )
 
-          if (selectiveMulligan) {
+          if (canSelectForRedraw) {
             return (
               <TouchableOpacity
                 key={card.id}

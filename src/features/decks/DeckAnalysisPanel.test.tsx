@@ -94,4 +94,58 @@ describe("DeckAnalysisSheet", () => {
     expect(view.getByTestId("sample-hand-side-pile")).toBeTruthy()
     expect(view.getAllByTestId(/^sample-hand-side-\d+$/)).toHaveLength(6)
   })
+
+  it("preserves the active sample hand across tab switches and detailsFor identity changes", () => {
+    const cards: DeckCard[] = [
+      { name: "Island", quantity: 10, section: "main" },
+      { name: "Delver", quantity: 10, section: "main" },
+    ]
+    const makeDetails =
+      () =>
+      (card: DeckCard): FocusedCardDetails =>
+        card.name === "Island"
+          ? { typeLine: "Basic Land — Island", manaCost: "" }
+          : { typeLine: "Creature — Human Wizard", manaCost: "{U}" }
+    const detailsFor = makeDetails()
+    const analysis = analyzeSystemDeck({
+      game: "mtg",
+      format: "pauper",
+      cards,
+      details: detailsFor,
+    })
+    if (!analysis) throw new Error("expected MTG analysis")
+
+    const view = render(
+      <ThemeProvider initialContext="dark">
+        <DeckAnalysisSheet
+          visible
+          analysis={analysis}
+          cards={cards}
+          detailsFor={detailsFor}
+          onClose={jest.fn()}
+        />
+      </ThemeProvider>,
+    )
+
+    fireEvent.press(view.getByText("Sample hand"))
+    fireEvent.press(view.getByTestId("sample-hand-draw"))
+    expect(view.getAllByTestId(/^sample-hand-card-\d+$/)).toHaveLength(8)
+
+    fireEvent.press(view.getByText("Overview"))
+    fireEvent.press(view.getByText("Sample hand"))
+    expect(view.getAllByTestId(/^sample-hand-card-\d+$/)).toHaveLength(8)
+
+    view.rerender(
+      <ThemeProvider initialContext="dark">
+        <DeckAnalysisSheet
+          visible
+          analysis={analysis}
+          cards={cards}
+          detailsFor={makeDetails()}
+          onClose={jest.fn()}
+        />
+      </ThemeProvider>,
+    )
+    expect(view.getAllByTestId(/^sample-hand-card-\d+$/)).toHaveLength(8)
+  })
 })

@@ -12,10 +12,12 @@ import {
   type ManaColor,
 } from "./deckAnalysis"
 import { cardSection, type DeckCard } from "./deckCards"
+import { cardCountLabel } from "./deckCopy"
 import {
   formatDefinition,
   systemDefinition,
   type DeckAnalysisModel,
+  type SampleHandDefinition,
 } from "../../../convex/lib/systems"
 
 export type AnalysisTone =
@@ -101,6 +103,7 @@ export type DeckAnalysisBlock =
 
 export type DeckAnalysisReport = {
   game: string
+  format?: string
   detailed: number
   missing: number
   incomplete?: { count: number; size: number }
@@ -148,14 +151,30 @@ function decimal(value: number, digits = 2) {
   return formatNumber(value, { minimumFractionDigits: digits, maximumFractionDigits: digits })
 }
 
+export function resolveSampleHandDefinition(
+  game: string,
+  format?: string,
+): { model: DeckAnalysisModel; sampleHand: SampleHandDefinition } | undefined {
+  const config = systemDefinition(game)?.deckAnalysis
+  if (!config) return undefined
+  const override = format ? config.formatSampleHand?.[format] : undefined
+  return {
+    model: config.model,
+    sampleHand: override ? { ...config.sampleHand, ...override } : config.sampleHand,
+  }
+}
+
 function formatMinSize(game: string, format: string): number | undefined {
-  const rule = formatDefinition(game, format)?.rules?.find(
-    (candidate) =>
-      candidate.kind === "size" &&
-      candidate.sections.includes("main") &&
-      candidate.min !== undefined,
-  )
-  return rule && rule.kind === "size" ? rule.min : undefined
+  const rules = formatDefinition(game, format)?.rules
+  if (!rules) return undefined
+  for (const rule of rules) {
+    if (rule.kind === "size" && rule.sections.includes("main") && rule.min !== undefined) {
+      return rule.min
+    }
+    if (rule.kind === "check" && rule.check === "fabYoungDeck40") return 40
+    if (rule.kind === "check" && rule.check === "fabAdultDeck60") return 60
+  }
+  return undefined
 }
 
 const MAGIC_TYPE_TONE: Record<MagicCardType, AnalysisTone> = {
@@ -181,7 +200,8 @@ function analyzeMagicReport({
   const analysis = analyzeDeck({ cards, format, details })
   const creaturesTotal = analysis.creatureCurve.reduce((sum, count) => sum + count, 0)
   const nonCreaturesTotal = analysis.nonCreatureCurve.reduce((sum, count) => sum + count, 0)
-  const mainCount = analysis.cardTypes.reduce((sum, item) => sum + item.count, 0)
+  const typeTotal = analysis.cardTypes.reduce((sum, item) => sum + item.count, 0)
+  const hasCommander = cards.some((card) => cardSection(card) === "commander" && card.quantity > 0)
 
   const blocks: DeckAnalysisBlock[] = [
     {
@@ -213,7 +233,9 @@ function analyzeMagicReport({
     blocks.push({
       kind: "composition",
       title: translate("decks:analysis.cardTypes"),
-      meta: translate("decks:analysis.mainCount", { count: mainCount }),
+      meta: hasCommander
+        ? cardCountLabel(typeTotal)
+        : translate("decks:analysis.mainCount", { count: typeTotal }),
       items: analysis.cardTypes.map(({ type, count }) => ({
         label: translate(`decks:analysis.type.${type}`),
         count,
@@ -376,7 +398,9 @@ export function classifyPokemonCard(info: FocusedCardDetails, facets: FacetMap) 
       ? "stage2"
       : stageRaw.includes("stage1") || stageRaw.includes("stage 1")
         ? "stage1"
-        : "basic"
+        : /\bbasic\b/.test(stageRaw)
+          ? "basic"
+          : "other"
   return { category: "pokemon" as const, stage }
 }
 
@@ -416,7 +440,7 @@ function analyzePokemonReport({
       pokemon += card.quantity
       if (parsed.stage === "basic") basicPokemon += card.quantity
       else if (parsed.stage === "stage1") stage1 += card.quantity
-      else stage2 += card.quantity
+      else if (parsed.stage === "stage2") stage2 += card.quantity
     } else if (parsed.category === "trainer") {
       trainers += card.quantity
       if (parsed.subtype === "supporter") supporters += card.quantity
@@ -521,10 +545,14 @@ function analyzePokemonReport({
           label: translate("decks:analysis.pokemon.minBasics", { count: 2 }),
           value: formatPercent(twoBasicsChance),
         },
-        {
-          label: translate("decks:analysis.pokemon.supporterInCards", { count: 8 }),
-          value: formatPercent(supporterIn8),
-        },
+        ...(totalCards >= 8
+          ? [
+              {
+                label: translate("decks:analysis.pokemon.supporterInCards", { count: 8 }),
+                value: formatPercent(supporterIn8),
+              },
+            ]
+          : []),
         {
           label: translate("decks:analysis.pokemon.allPrized", { copies: 1 }),
           value: formatPercent(prize1),
@@ -598,9 +626,11 @@ export function classifyYgoCard(info: FocusedCardDetails, facets: FacetMap) {
 
 function analyzeYgoReport({
   cards,
+  format,
   details,
 }: {
   cards: readonly DeckCard[]
+  format: string
   details: (card: DeckCard) => FocusedCardDetails | undefined
 }): DeckAnalysisReport {
   const mainCards = cards.filter((card) => cardSection(card) === "main")
@@ -772,18 +802,28 @@ function analyzeYgoReport({
     })
   }
 
-  const threeOfFive = mainTotal >= 5 ? hypergeometric(mainTotal, 3, 5, 1) : 0
-  if (mainTotal >= 6) {
-    const copyTiers = [1, 2, 3, 6, 9, 12]
+  const sampleConfig = resolveSampleHandDefinition("ygo", format)?.sampleHand
+  const openingSize = sampleConfig?.handSize ?? 5
+  const hasGoingSecondDraw = Boolean(sampleConfig?.extraDraw)
+  const secondSize = openingSize + 1
+  const threeOfOpening =
+    mainTotal >= openingSize && mainTotal >= 3 ? hypergeometric(mainTotal, 3, openingSize, 1) : 0
+  const minOddsCards = hasGoingSecondDraw ? secondSize : openingSize
+  if (mainTotal >= minOddsCards) {
+    const copyTiers = [1, 2, 3, 6, 9, 12].filter((copies) => copies <= mainTotal)
     blocks.push({
       kind: "odds",
-      title: translate("decks:analysis.ygo.oddsTitle", { first: 5, second: 6 }),
+      title: hasGoingSecondDraw
+        ? translate("decks:analysis.ygo.oddsTitle", { first: openingSize, second: secondSize })
+        : translate("decks:analysis.ygo.oddsSingleTitle", { count: openingSize }),
       cells: copyTiers.map((copies) => ({
         label: translate("decks:analysis.ygo.copiesLabel", { copies }),
-        value: translate("decks:analysis.ygo.pairChance", {
-          first: hypergeometric(mainTotal, copies, 5, 1),
-          second: hypergeometric(mainTotal, copies, 6, 1),
-        }),
+        value: hasGoingSecondDraw
+          ? translate("decks:analysis.ygo.pairChance", {
+              first: hypergeometric(mainTotal, copies, openingSize, 1),
+              second: hypergeometric(mainTotal, copies, secondSize, 1),
+            })
+          : formatPercent(hypergeometric(mainTotal, copies, openingSize, 1)),
       })),
       testID: "deck-analysis-ygo-odds",
     })
@@ -808,7 +848,7 @@ function analyzeYgoReport({
         { label: translate("decks:analysis.ygo.main"), value: mainTotal },
         {
           label: translate("decks:analysis.ygo.threeOfShort", { copies: 3 }),
-          value: formatPercent(threeOfFive),
+          value: formatPercent(threeOfOpening),
         },
         { label: translate("decks:analysis.ygo.extra"), value: extraTotal },
       ],
@@ -834,6 +874,7 @@ function analyzeLorcanaReport({
   let missing = 0
   let inkable = 0
   let uninkable = 0
+  let inkUnknown = 0
   let totalCost = 0
   let costed = 0
   let characters = 0
@@ -845,6 +886,7 @@ function analyzeLorcanaReport({
   let earlyPlays = 0
   const inkableCurve = Array.from({ length: LORCANA_CURVE_MAX }, () => 0)
   const uninkableCurve = Array.from({ length: LORCANA_CURVE_MAX }, () => 0)
+  const unknownInkCurve = Array.from({ length: LORCANA_CURVE_MAX }, () => 0)
   const inks = new Map<string, number>()
 
   for (const card of mainCards) {
@@ -855,9 +897,12 @@ function analyzeLorcanaReport({
     }
     detailed += card.quantity
     const facets = parseCardFacets(info.facets)
-    const isInkable = facets.get("inkwell") === "true"
-    if (isInkable) inkable += card.quantity
-    else uninkable += card.quantity
+    const rawInkwell = facets.get("inkwell")
+    const inkStatus =
+      rawInkwell === "true" ? "inkable" : rawInkwell === "false" ? "uninkable" : "unknown"
+    if (inkStatus === "inkable") inkable += card.quantity
+    else if (inkStatus === "uninkable") uninkable += card.quantity
+    else inkUnknown += card.quantity
 
     const cost = numericFacet(facets, "cost")
     if (cost !== undefined) {
@@ -865,8 +910,9 @@ function analyzeLorcanaReport({
       costed += card.quantity
       if (cost <= 2) earlyPlays += card.quantity
       const bucket = Math.max(0, Math.min(Math.floor(cost) - 1, LORCANA_CURVE_MAX - 1))
-      if (isInkable) inkableCurve[bucket] += card.quantity
-      else uninkableCurve[bucket] += card.quantity
+      if (inkStatus === "inkable") inkableCurve[bucket] += card.quantity
+      else if (inkStatus === "uninkable") uninkableCurve[bucket] += card.quantity
+      else unknownInkCurve[bucket] += card.quantity
     }
 
     const type = (info.typeLine ?? "").toLowerCase()
@@ -893,7 +939,9 @@ function analyzeLorcanaReport({
   }
 
   const avgCost = costed > 0 ? totalCost / costed : 0
-  const uninkShare = detailed > 0 ? uninkable / detailed : 0
+  const inkKnown = inkable + uninkable
+  const inkComplete = inkUnknown === 0 && inkKnown > 0
+  const uninkShare = inkKnown > 0 ? uninkable / inkKnown : 0
   const inkMeta = joinParts(
     [...inks.entries()]
       .sort((a, b) => b[1] - a[1])
@@ -922,6 +970,9 @@ function analyzeLorcanaReport({
           segments: [
             { count: inkableCurve[index] ?? 0, tone: "green" },
             { count: uninkableCurve[index] ?? 0, tone: "accent" },
+            ...(unknownInkCurve[index]
+              ? [{ count: unknownInkCurve[index], tone: "neutral" as const }]
+              : []),
           ],
         }
       }),
@@ -950,15 +1001,27 @@ function analyzeLorcanaReport({
       kind: "lines",
       title: translate("decks:analysis.lorcana.profile"),
       lines: [
-        {
-          label: translate("decks:analysis.lorcana.inkableRatio"),
-          value: translate("decks:analysis.lorcana.inkableRatioValue", {
-            inkable,
-            uninkable,
-            share: uninkShare,
-          }),
-          tone: uninkShare > 0.25 ? "warn" : "good",
-        },
+        ...(inkKnown > 0
+          ? [
+              {
+                label: translate("decks:analysis.lorcana.inkableRatio"),
+                value: translate("decks:analysis.lorcana.inkableRatioValue", {
+                  inkable,
+                  uninkable,
+                  share: uninkShare,
+                }),
+                tone: (uninkShare > 0.25 ? "warn" : "good") as "warn" | "good",
+              },
+            ]
+          : []),
+        ...(inkUnknown > 0
+          ? [
+              {
+                label: translate("decks:analysis.lorcana.inkwellUnknown", { count: inkUnknown }),
+                value: "",
+              },
+            ]
+          : []),
         {
           label: translate("decks:analysis.lorcana.highLore", { lore: 2 }),
           value: formatNumber(highLore),
@@ -979,22 +1042,26 @@ function analyzeLorcanaReport({
           label: translate("decks:analysis.lorcana.earlyPlay", { cost: 2 }),
           value: formatPercent(hypergeometric(totalCards, earlyPlays, 7, 1)),
         },
-        {
-          label: translate("decks:analysis.lorcana.minInkables", { count: 4 }),
-          value: formatPercent(hypergeometric(totalCards, inkable, 7, 4)),
-        },
-        {
-          label: translate("decks:analysis.lorcana.turnInk", { turn: 3 }),
-          value: formatPercent(hypergeometric(totalCards, inkable, 9, 3)),
-        },
-        {
-          label: translate("decks:analysis.lorcana.turnInk", { turn: 5 }),
-          value: formatPercent(hypergeometric(totalCards, inkable, 11, 5)),
-        },
-        {
-          label: translate("decks:analysis.lorcana.lowUninkable", { count: 1 }),
-          value: formatPercent(hypergeometric(totalCards, uninkable, 7, 0, 1)),
-        },
+        ...(inkComplete
+          ? [
+              {
+                label: translate("decks:analysis.lorcana.minInkables", { count: 4 }),
+                value: formatPercent(hypergeometric(totalCards, inkable, 7, 4)),
+              },
+              {
+                label: translate("decks:analysis.lorcana.turnInk", { turn: 3 }),
+                value: formatPercent(hypergeometric(totalCards, inkable, 9, 3)),
+              },
+              {
+                label: translate("decks:analysis.lorcana.turnInk", { turn: 5 }),
+                value: formatPercent(hypergeometric(totalCards, inkable, 11, 5)),
+              },
+              {
+                label: translate("decks:analysis.lorcana.lowUninkable", { count: 1 }),
+                value: formatPercent(hypergeometric(totalCards, uninkable, 7, 0, 1)),
+              },
+            ]
+          : []),
       ],
       testID: "deck-analysis-lorcana-odds",
     })
@@ -1014,12 +1081,18 @@ function analyzeLorcanaReport({
           segments: [
             { count: inkableCurve[index] ?? 0, tone: "green" },
             { count: uninkableCurve[index] ?? 0, tone: "accent" },
+            ...(unknownInkCurve[index]
+              ? [{ count: unknownInkCurve[index], tone: "neutral" as const }]
+              : []),
           ],
         })),
       },
       stats: [
         { label: translate("decks:build.average"), value: decimal(avgCost, 1) },
-        { label: translate("decks:analysis.lorcana.uninkable"), value: uninkable },
+        {
+          label: translate("decks:analysis.lorcana.uninkable"),
+          value: inkComplete ? uninkable : undefined,
+        },
         { label: translate("decks:analysis.lorcana.characters"), value: characters },
       ],
     },
@@ -1200,7 +1273,7 @@ function analyzeFabReport({
     })
   }
 
-  const minSize = formatMinSize("fab", format) ?? (format === "blitz" ? 40 : 60)
+  const minSize = formatMinSize("fab", format) ?? 60
   return {
     game: "fab",
     detailed,
@@ -1447,5 +1520,5 @@ export function analyzeSystemDeck({
 }: AnalyzerInput & { game: string }): DeckAnalysisReport | undefined {
   const config = systemDefinition(game)?.deckAnalysis
   if (!config) return undefined
-  return SYSTEM_ANALYZERS[config.model]({ format, cards, details })
+  return { ...SYSTEM_ANALYZERS[config.model]({ format, cards, details }), format }
 }

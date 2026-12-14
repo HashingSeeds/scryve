@@ -236,4 +236,69 @@ describe("analyzeSystemDeck", () => {
       36, 0, 14,
     ])
   })
+
+  it("handles evolved Pokémon stages, 7-card Pokémon odds, YGO small/Speed Duel odds, unknown Lorcana inkwell, and FaB 40-card formats", () => {
+    const poke = analyzeSystemDeck({
+      game: "pokemon",
+      format: "standard",
+      cards: [
+        { name: "Arceus VSTAR", quantity: 3, section: "main" },
+        { name: "Iono", quantity: 4, section: "main" },
+      ],
+      details: (card) =>
+        card.name === "Arceus VSTAR"
+          ? { typeLine: "Pokemon · VSTAR", facets: facets({ stage: "VSTAR" }) }
+          : { typeLine: "Trainer · Supporter", facets: facets({ trainerType: "Supporter" }) },
+    })
+    expect(poke?.strip.stats[0].value).toBe(0)
+    const pokeOdds = poke?.blocks.find((block) => block.kind === "odds")
+    expect(pokeOdds?.kind === "odds" && pokeOdds.cells.some((c) => c.label.includes("8"))).toBe(
+      false,
+    )
+
+    const ygoSmall = analyzeSystemDeck({
+      game: "ygo",
+      format: "speed",
+      cards: [{ name: "Monster", quantity: 6, section: "main" }],
+      details: () => ({ typeLine: "Effect Monster", facets: facets({ level: "4" }) }),
+    })
+    const ygoOdds = ygoSmall?.blocks.find((block) => block.kind === "odds")
+    expect(ygoOdds?.kind === "odds" && ygoOdds.cells.map((c) => c.label)).toEqual([
+      "1-of",
+      "2-of",
+      "3-of",
+      "6-of",
+    ])
+
+    const lorcanaUnknown = analyzeSystemDeck({
+      game: "lorcana",
+      format: "core",
+      cards: [{ name: "Mystery", quantity: 10, section: "main" }],
+      details: () => ({ typeLine: "Character", facets: facets({ cost: "2" }) }),
+    })
+    expect(lorcanaUnknown?.strip.stats[1].value).toBeUndefined()
+    const lorcanaOdds = lorcanaUnknown?.blocks.find((block) => block.kind === "odds")
+    expect(lorcanaOdds?.kind === "odds" && lorcanaOdds.cells).toHaveLength(1)
+
+    const fabSilver = analyzeSystemDeck({
+      game: "fab",
+      format: "silverAge",
+      cards: [{ name: "Attack", quantity: 40, section: "main" }],
+      details: () => ({
+        typeLine: "Action",
+        facets: facets({ pitch: "1", cost: "1", defense: "3" }),
+      }),
+    })
+    expect(fabSilver?.incomplete).toBeUndefined()
+    const fabUpf = analyzeSystemDeck({
+      game: "fab",
+      format: "upf",
+      cards: [{ name: "Attack", quantity: 40, section: "main" }],
+      details: () => ({
+        typeLine: "Action",
+        facets: facets({ pitch: "1", cost: "1", defense: "3" }),
+      }),
+    })
+    expect(fabUpf?.incomplete).toBeUndefined()
+  })
 })

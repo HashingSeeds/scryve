@@ -916,6 +916,7 @@ export default {
       otherCards: "その他 / 汎用",
       archetypeValue: "{{count}}枚（{{share, percent}}）",
       oddsTitle: "初手確率（先攻{{first}}枚 / 後攻{{second}}枚）",
+      oddsSingleTitle: "初手確率（{{count}}枚）",
       copiesLabel: "{{copies}}枚採用",
       pairChance: "{{first, percent}} / {{second, percent}}",
       levelLabel: "レベル{{level}}",
@@ -950,6 +951,7 @@ export default {
       minInkables: "インク可能{{count, orMore}}",
       turnInk: "ターン{{turn}}のインク",
       lowUninkable: "インク不可{{count}}枚以下",
+      inkwellUnknown_other: "{{count}}枚のカードのインクウェル情報がありません。",
     },
     fab: {
       pitch: "ピッチ",
@@ -1024,6 +1026,11 @@ export default {
       spellsShort: "魔法{{count}}枚",
       trapsCount: "罠{{count}}枚",
       toggleMulliganCard: "{{card}}をマリガン対象に選択",
+      noBasicInDeck:
+        "このデッキにたねポケモンが入っていません。正規の手札とサイドを配るには追加してください。",
+      missedBasic:
+        "{{count}}回マリガンしてもたねポケモンが見つかりませんでした。「新しい手札」をタップしてやり直してください。",
+      mulliganUsed: "マリガン使用済み",
     },
   },
   shelf: {

@@ -33,13 +33,16 @@ import { systemDefinition } from "../../../convex/lib/systems"
 const CURVE_HEIGHT = 72
 
 export function useDeckAnalysis(game: string, format: string, cards: DeckCard[]) {
-  const enabled = Boolean(systemDefinition(game)?.deckAnalysis)
+  const config = systemDefinition(game)?.deckAnalysis
+  const enabled = Boolean(config)
   const { detailsFor, detailsPending } = useDeckCardDetails(game, cards, enabled, format)
   return useMemo(() => {
-    if (!enabled) return undefined
+    if (!config) return undefined
     const analysis = analyzeSystemDeck({ game, format, cards, details: detailsFor })
-    return analysis ? { detailsFor, detailsPending, analysis } : undefined
-  }, [enabled, game, cards, format, detailsFor, detailsPending])
+    return analysis
+      ? { detailsFor, detailsPending, groupByType: Boolean(config.groupByType), analysis }
+      : undefined
+  }, [config, game, cards, format, detailsFor, detailsPending])
 }
 
 type SheetTab = "overview" | "hand"
@@ -61,12 +64,21 @@ export function DeckAnalysisSheet({
 }) {
   const { themed } = useAppTheme()
   const [tab, setTab] = useState<SheetTab>("overview")
+  const [handMounted, setHandMounted] = useState(false)
   // why: card search is a Modal, which iOS refuses to present while this sheet is still leaving.
   const afterClose = useRef<(() => void) | undefined>(undefined)
 
   useEffect(() => {
-    if (!visible) setTab("overview")
+    if (!visible) {
+      setTab("overview")
+      setHandMounted(false)
+    }
   }, [visible])
+
+  const selectTab = (next: SheetTab) => {
+    if (next === "hand") setHandMounted(true)
+    setTab(next)
+  }
 
   const canSampleHand = cards !== undefined && detailsFor !== undefined
 
@@ -96,14 +108,22 @@ export function DeckAnalysisSheet({
               { id: "hand", label: translate("decks:analysis.sampleHand") },
             ]}
             selectedId={tab}
-            onSelect={setTab}
+            onSelect={selectTab}
           />
         </View>
       ) : null}
       <ScrollView nestedScrollEnabled contentContainerStyle={themed($sheetContent)}>
-        {tab === "hand" && canSampleHand ? (
-          <SampleHandPanel game={analysis.game} cards={cards} detailsFor={detailsFor} />
-        ) : (
+        {visible && handMounted && canSampleHand ? (
+          <View style={tab === "hand" ? undefined : $hiddenTab}>
+            <SampleHandPanel
+              game={analysis.game}
+              format={analysis.format}
+              cards={cards}
+              detailsFor={detailsFor}
+            />
+          </View>
+        ) : null}
+        {tab === "overview" || !canSampleHand ? (
           <DeckAnalysisPanel
             analysis={analysis}
             onChooseCommander={
@@ -114,7 +134,7 @@ export function DeckAnalysisSheet({
               })
             }
           />
-        )}
+        ) : null}
       </ScrollView>
     </Sheet>
   )
@@ -492,3 +512,4 @@ const $sheetContent: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   paddingHorizontal: spacing.lg,
   paddingBottom: spacing.xl,
 })
+const $hiddenTab: ViewStyle = { display: "none" }

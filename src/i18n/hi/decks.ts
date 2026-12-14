@@ -940,6 +940,7 @@ export default {
       otherCards: "अन्य / टेक",
       archetypeValue: "{{count}} ({{share, percent}})",
       oddsTitle: "शुरुआती संभावना ({{first}} पहले / {{second}} बाद में)",
+      oddsSingleTitle: "शुरुआती संभावना ({{count}} कार्ड)",
       copiesLabel: "{{copies}}-कॉपी",
       pairChance: "{{first, percent}} / {{second, percent}}",
       levelLabel: "लेवल {{level}}",
@@ -974,6 +975,8 @@ export default {
       minInkables: "{{count, orMore}} इंकेबल",
       turnInk: "टर्न {{turn}} इंक",
       lowUninkable: "ज़्यादा से ज़्यादा {{count}} अनइंकेबल",
+      inkwellUnknown_one: "{{count}} कार्ड की इंकेबिलिटी की जानकारी नहीं है।",
+      inkwellUnknown_other: "{{count}} कार्ड की इंकेबिलिटी की जानकारी नहीं है।",
     },
     fab: {
       pitch: "पिच",
@@ -1053,6 +1056,11 @@ export default {
       spellsShort: "{{count}} स्पेल",
       trapsCount: "{{count}} ट्रैप",
       toggleMulliganCard: "मुलिगन करने के लिए {{card}} चुनें",
+      noBasicInDeck:
+        "इस डेक में कोई बेसिक पोकेमॉन नहीं है। लीगल हैंड और प्राइज़ कार्ड डील करने के लिए एक जोड़ें।",
+      missedBasic:
+        "{{count}} मुलिगन के बाद भी कोई बेसिक पोकेमॉन नहीं मिला। फिर से कोशिश करने के लिए “नया हैंड” पर टैप करें।",
+      mulliganUsed: "मुलिगन इस्तेमाल किया गया",
     },
   },
   shelf: {

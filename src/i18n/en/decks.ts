@@ -1297,6 +1297,8 @@ const decks = {
       archetypeValue: "{{count}} ({{share, percent}})",
       // Odds of drawing at least one copy in a 5-card hand (going first) or 6-card hand (going second).
       oddsTitle: "Opening odds ({{first}} first / {{second}} second)",
+      // Odds of drawing at least one copy in a single opening hand size (e.g. 4 cards in Speed Duel or Rush Duel).
+      oddsSingleTitle: "Opening odds ({{count}} cards)",
       copiesLabel: "{{copies}}-of",
       pairChance: "{{first, percent}} / {{second, percent}}",
       levelLabel: "Lv {{level}}",
@@ -1332,6 +1334,9 @@ const decks = {
       minInkables: "{{count, orMore}} inkables",
       turnInk: "Turn {{turn}} ink",
       lowUninkable: "At most {{count}} uninkable",
+      // Shown when some Lorcana cards do not have inkwell metadata yet.
+      inkwellUnknown_one: "Inkability missing for {{count}} card.",
+      inkwellUnknown_other: "Inkability missing for {{count}} cards.",
     },
     // Flesh and Blood deck analysis labels.
     fab: {
@@ -1415,6 +1420,12 @@ const decks = {
       trapsCount: "{{count}} Traps",
       // Accessibility label for toggling a Lorcana card for selective mulligan.
       toggleMulliganCard: "Select {{card}} to mulligan",
+      // Shown when a Pokémon deck has no Basic Pokémon, so a legal hand and Prize cards cannot be dealt.
+      noBasicInDeck: "No Basic Pokémon in this deck. Add one to deal a legal hand and Prize cards.",
+      // Shown when repeated Pokémon mulligans still did not find a Basic Pokémon.
+      missedBasic: "No Basic Pokémon found after {{count}} mulligans. Tap New hand to try again.",
+      // Shown on a sample hand after the game's one allowed mulligan has been used.
+      mulliganUsed: "Mulligan used",
     },
   },
   shelf: {

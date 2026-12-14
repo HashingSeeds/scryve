@@ -1,8 +1,10 @@
 import type { FocusedCardDetails } from "@/components/CardFocusDialog"
 
+import type { DeckCard } from "./deckCards"
 import {
   dealSampleHand,
   drawSampleCard,
+  mulliganSampleHand,
   redrawSelectedCards,
   summarizeSampleHand,
   toggleSampleSelection,
@@ -106,6 +108,122 @@ describe("sampleHand", () => {
     expect(redrawn.deck).toHaveLength(5)
     expect(redrawn.selectedIndices).toEqual([])
     expect(redrawn.mulligans).toBe(1)
+
+    const secondSelect = toggleSampleSelection(redrawn, 0)
+    expect(secondSelect.selectedIndices).toEqual([])
+    expect(redrawSelectedCards(redrawn, fixedRng)).toBe(redrawn)
+  })
+
+  it("keeps hand size when Lorcana deck has fewer remaining cards than selected, and rejects redraw on an empty library", () => {
+    const eightCards = dealSampleHand({
+      game: "lorcana",
+      cards: [{ name: "Mickey", quantity: 8, section: "main" }],
+      details: () => ({ typeLine: "Character", facets: facets({ cost: "2", inkwell: "true" }) }),
+      rng: fixedRng,
+    })
+    const pickedTwo = toggleSampleSelection(toggleSampleSelection(eightCards, 0), 1)
+    const redrawn = redrawSelectedCards(pickedTwo, fixedRng)
+    expect(redrawn.hand).toHaveLength(7)
+    expect(redrawn.deck).toHaveLength(1)
+
+    const sevenCards = dealSampleHand({
+      game: "lorcana",
+      cards: [{ name: "Mickey", quantity: 7, section: "main" }],
+      details: () => ({ typeLine: "Character", facets: facets({ cost: "2", inkwell: "true" }) }),
+      rng: fixedRng,
+    })
+    const pickedAll = toggleSampleSelection(sevenCards, 0)
+    expect(redrawSelectedCards(pickedAll, fixedRng)).toBe(pickedAll)
+  })
+
+  it("uses format-specific Yu-Gi-Oh! opening rules and draws the held extraDraw card first", () => {
+    const cards: DeckCard[] = [{ name: "Monster", quantity: 10, section: "main" }]
+    const details = () => ({ typeLine: "Effect Monster", facets: facets({ level: "4" }) })
+
+    const advanced = dealSampleHand({
+      game: "ygo",
+      format: "advanced",
+      cards,
+      details,
+      rng: fixedRng,
+    })
+    expect(advanced.hand).toHaveLength(5)
+    expect(advanced.extraDraw).toBeDefined()
+    const heldId = advanced.extraDraw?.id
+    const afterDraw = drawSampleCard(advanced)
+    expect(afterDraw.extraDraw).toBeUndefined()
+    expect(afterDraw.hand[5].id).toBe(heldId)
+
+    const speed = dealSampleHand({ game: "ygo", format: "speed", cards, details, rng: fixedRng })
+    expect(speed.hand).toHaveLength(4)
+    expect(speed.extraDraw).toBeUndefined()
+  })
+
+  it("gives same-name printings distinct ids, limits One Piece to one mulligan, and skips Prizes when no Basic is dealt", () => {
+    const duplicatePrintings = dealSampleHand({
+      game: "mtg",
+      cards: [
+        { name: "Island", quantity: 4, section: "main", printingId: "a" },
+        { name: "Island", quantity: 4, section: "main", printingId: "b" },
+      ],
+      details: () => ({ typeLine: "Basic Land — Island" }),
+      rng: fixedRng,
+    })
+    const ids = [...duplicatePrintings.hand, ...duplicatePrintings.deck].map((card) => card.id)
+    expect(new Set(ids).size).toBe(8)
+
+    const op = dealSampleHand({
+      game: "onepiece",
+      cards: [
+        { name: "Leader", quantity: 1, section: "leader" },
+        { name: "Character", quantity: 12, section: "main" },
+      ],
+      details: (card) =>
+        card.name === "Leader"
+          ? { typeLine: "Leader", facets: facets({ life: "4" }) }
+          : { typeLine: "Character", facets: facets({ cost: "2", counter: "2000" }) },
+      rng: fixedRng,
+    })
+    const firstMulligan = mulliganSampleHand({
+      state: op,
+      game: "onepiece",
+      cards: [
+        { name: "Leader", quantity: 1, section: "leader" },
+        { name: "Character", quantity: 12, section: "main" },
+      ],
+      details: (card) =>
+        card.name === "Leader"
+          ? { typeLine: "Leader", facets: facets({ life: "4" }) }
+          : { typeLine: "Character", facets: facets({ cost: "2", counter: "2000" }) },
+      rng: fixedRng,
+    })
+    expect(firstMulligan.mulligans).toBe(1)
+    const secondMulligan = mulliganSampleHand({
+      state: firstMulligan,
+      game: "onepiece",
+      cards: [
+        { name: "Leader", quantity: 1, section: "leader" },
+        { name: "Character", quantity: 12, section: "main" },
+      ],
+      details: () => ({ typeLine: "Character", facets: facets({ cost: "2", counter: "2000" }) }),
+      rng: fixedRng,
+    })
+    expect(secondMulligan).toBe(firstMulligan)
+
+    const noBasicPokemon = dealSampleHand({
+      game: "pokemon",
+      cards: [
+        { name: "Arceus VSTAR", quantity: 4, section: "main" },
+        { name: "Iono", quantity: 16, section: "main" },
+      ],
+      details: (card) =>
+        card.name === "Arceus VSTAR"
+          ? { typeLine: "Pokemon · VSTAR", facets: facets({ stage: "VSTAR" }) }
+          : { typeLine: "Trainer · Supporter", facets: facets({ trainerType: "Supporter" }) },
+      rng: fixedRng,
+    })
+    expect(noBasicPokemon.sidePile).toEqual([])
+    expect(noBasicPokemon.setupIssue).toBe("noBasic")
   })
 
   it("uses Hero intellect for Flesh and Blood and Leader life for One Piece", () => {

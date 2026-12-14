@@ -259,14 +259,17 @@ export type DeckAnalysisModel = "mtg" | "pokemon" | "ygo" | "lorcana" | "fab" | 
 export type SampleHandDefinition = {
   readonly handSize: number
   readonly mulligan: "full" | "pokemonBasic" | "selective" | "none"
-  readonly extraDraw?: true
+  readonly maxMulligans?: number
+  readonly extraDraw?: boolean
   readonly sidePile?: "prizes" | "life"
 }
 
 export type DeckAnalysisDefinition = {
   readonly model: DeckAnalysisModel
+  readonly groupByType?: true
   readonly versionDiff?: true
   readonly sampleHand: SampleHandDefinition
+  readonly formatSampleHand?: Readonly<Record<string, Partial<SampleHandDefinition>>>
 }
 
 export type SystemDefinition = {
@@ -486,6 +489,7 @@ export const SYSTEMS = {
     roundClock: { minutes: 50, endOfRoundTurns: 5, slowPlayTurns: 2 },
     deckAnalysis: {
       model: "mtg",
+      groupByType: true,
       versionDiff: true,
       sampleHand: { handSize: 7, mulligan: "full" },
     },
@@ -548,6 +552,10 @@ export const SYSTEMS = {
     deckAnalysis: {
       model: "ygo",
       sampleHand: { handSize: 5, mulligan: "none", extraDraw: true },
+      formatSampleHand: {
+        speed: { handSize: 4, extraDraw: false },
+        rush: { handSize: 4, extraDraw: false },
+      },
     },
     resultTracking: true,
     integration: {
@@ -681,7 +689,7 @@ export const SYSTEMS = {
     roundClock: { minutes: 50, endOfRoundTurns: 5 },
     deckAnalysis: {
       model: "lorcana",
-      sampleHand: { handSize: 7, mulligan: "selective" },
+      sampleHand: { handSize: 7, mulligan: "selective", maxMulligans: 1 },
     },
     resultTracking: true,
     integration: {
@@ -954,7 +962,7 @@ export const SYSTEMS = {
     roundClock: { minutes: 35, endOfRoundTurns: 3 },
     deckAnalysis: {
       model: "onepiece",
-      sampleHand: { handSize: 5, mulligan: "full", sidePile: "life" },
+      sampleHand: { handSize: 5, mulligan: "full", maxMulligans: 1, sidePile: "life" },
     },
     resultTracking: true,
     integration: {

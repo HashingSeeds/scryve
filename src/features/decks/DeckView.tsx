@@ -188,7 +188,7 @@ export function DeckView({
     ? buildSections(
         cards,
         deckSections,
-        analysis && ((card) => analysis.detailsFor(card)?.typeLine),
+        analysis?.groupByType ? (card) => analysis.detailsFor(card)?.typeLine : undefined,
       )
     : []
   if (building && chooseCommander && !sections.some((section) => section.board === "commander")) {

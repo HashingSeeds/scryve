@@ -992,6 +992,7 @@ export default {
       otherCards: "Otras / tech",
       archetypeValue: "{{count}} ({{share, percent}})",
       oddsTitle: "Probabilidad inicial ({{first}} jugando primero / {{second}} jugando segundo)",
+      oddsSingleTitle: "Probabilidad inicial (cartas: {{count}})",
       copiesLabel: "x{{copies}}",
       pairChance: "{{first, percent}} / {{second, percent}}",
       levelLabel: "Niv. {{level}}",
@@ -1026,6 +1027,9 @@ export default {
       minInkables: "Entintables: {{count, orMore}}",
       turnInk: "Tinta en turno {{turn}}",
       lowUninkable: "Máx. de no entintables: {{count}}",
+      inkwellUnknown_one: "Falta el dato de tintero para {{count}} carta.",
+      inkwellUnknown_many: "Falta el dato de tintero para {{count}} cartas.",
+      inkwellUnknown_other: "Falta el dato de tintero para {{count}} cartas.",
     },
     fab: {
       pitch: "Pitch",
@@ -1110,6 +1114,11 @@ export default {
       spellsShort: "Mágicas: {{count}}",
       trapsCount: "Trampas: {{count}}",
       toggleMulliganCard: "Seleccionar {{card}} para hacer mulligan",
+      noBasicInDeck:
+        "No hay ningún Pokémon Básico en esta baraja. Añade uno para repartir una mano legal y cartas de Premio.",
+      missedBasic:
+        "No se encontró ningún Pokémon Básico (mulligans: {{count}}). Toca «Nueva mano» para intentarlo de nuevo.",
+      mulliganUsed: "Mulligan usado",
     },
   },
   shelf: {

@@ -107,7 +107,8 @@ export function ImportBuild({
   const analysis = useDeckAnalysis(game, format, editable ? shown : [])
   const issues = useDeckIssues(game, format, editable ? shown : [])
   const [listFinal, setListFinal] = useState(false)
-  if (!listFinal && cards && editable && !analysis?.detailsPending) setListFinal(true)
+  const waitDetails = Boolean(analysis?.groupByType && analysis.detailsPending)
+  if (!listFinal && cards && editable && !waitDetails) setListFinal(true)
   const nameIndex = useCardNameIndex(
     game,
     deviceId,
@@ -134,7 +135,7 @@ export function ImportBuild({
   const sections = buildSections(
     listFinal ? shown : [],
     deckSections,
-    analysis && ((card) => analysis.detailsFor(card)?.typeLine),
+    analysis?.groupByType ? (card) => analysis.detailsFor(card)?.typeLine : undefined,
   )
   if (listFinal && chooseCommander && !sections.some((section) => section.board === "commander")) {
     sections.unshift({

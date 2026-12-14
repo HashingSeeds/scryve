@@ -905,6 +905,7 @@ export default {
       otherCards: "기타 / 범용",
       archetypeValue: "{{count}}장 ({{share, percent}})",
       oddsTitle: "시작 핸드 확률 (선공 {{first}}장 / 후공 {{second}}장)",
+      oddsSingleTitle: "시작 핸드 확률 ({{count}}장)",
       copiesLabel: "{{copies}}장 투입",
       pairChance: "{{first, percent}} / {{second, percent}}",
       levelLabel: "레벨 {{level}}",
@@ -939,6 +940,7 @@ export default {
       minInkables: "잉크 가능 {{count, orMore}}장",
       turnInk: "{{turn}}턴 잉크",
       lowUninkable: "잉크 불가 최대 {{count}}장",
+      inkwellUnknown_other: "카드 {{count}}장의 잉크 가능 여부 정보가 없습니다.",
     },
     fab: {
       pitch: "피치",
@@ -1013,6 +1015,11 @@ export default {
       spellsShort: "마법 {{count}}장",
       trapsCount: "함정 {{count}}장",
       toggleMulliganCard: "멀리건할 {{card}} 선택",
+      noBasicInDeck:
+        "이 덱에 기본 포켓몬이 없습니다. 규칙에 맞는 핸드와 프라이즈를 배치하려면 기본 포켓몬을 추가하세요.",
+      missedBasic:
+        "멀리건 {{count}}회 후에도 기본 포켓몬을 찾지 못했습니다. 새 핸드를 탭하여 다시 시도하세요.",
+      mulliganUsed: "멀리건 사용됨",
     },
   },
   shelf: {
