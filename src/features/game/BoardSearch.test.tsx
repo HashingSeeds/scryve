@@ -444,7 +444,7 @@ describe("BoardSearch", () => {
   it.each([
     ["pokemon", "checkup", "rule:2.3a"],
     ["ygo", "segoc", "rule:4.3a"],
-    ["lorcana", "ward", "rule:4.11a"],
+    ["lorcana", "ward", "term:Ward"],
   ] as const)(
     "searches real bundled quick-reference rules for %s",
     (system, query, expectedRow) => {

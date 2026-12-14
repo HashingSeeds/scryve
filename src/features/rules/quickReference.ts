@@ -403,7 +403,7 @@ export const YGO_QUICK_REFERENCE = buildQuickReference({
           points: [
             "Attack vs Attack: the lower-ATK monster is destroyed and its controller takes the difference as battle damage. Equal ATK destroys both (unless both have 0 ATK, in which case neither is destroyed).",
             "Attack vs Defense: if ATK exceeds DEF, the defender is destroyed with no battle damage unless the attacker deals piercing damage. If DEF exceeds ATK, the attacker's controller takes the difference and neither monster is destroyed.",
-            "During the Damage Step, most cards cannot be activated; common exceptions include Counter Traps, ATK/DEF modifiers (before Damage Calculation), cards that negate activations, mandatory effects, and eligible Trigger or FLIP effects whose timing meets the Damage Step.",
+            "During the Damage Step, most cards cannot be activated; common exceptions include Counter Traps, ATK/DEF modifiers (before Damage Calculation, or during Damage Calculation if specifically stated), cards that negate activations, mandatory effects, and eligible Trigger or FLIP effects whose timing meets the Damage Step.",
           ],
         },
       ],

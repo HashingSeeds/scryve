@@ -578,18 +578,20 @@ function useRuleHits(rules: GameRules | undefined, query: string): BoardSearchHi
     const hits = searchRules(loaded, query, 10).flatMap((result): BoardSearchHit[] => {
       if (result.kind === "term") {
         // why: a glossary entry opens at the rule it cites, as it does in Rules; one that cites none has nowhere to go.
-        const cited = ruleReferences(result.entry.text, source.references).find(
-          (part) => typeof part !== "string",
-        )
-        return cited
+        const citedId =
+          result.entry.ruleId ??
+          ruleReferences(result.entry.text, source.references).find(
+            (part) => typeof part !== "string",
+          )?.id
+        return citedId
           ? [
               {
                 key: `term:${result.entry.term}`,
-                title: joinParts([result.entry.term, cited.id]),
+                title: joinParts([result.entry.term, citedId]),
                 detail: result.entry.text,
                 detailSegments: excerptSegments(result.entry.text),
                 exact: result.entry.term.toLowerCase() === needle,
-                target: { kind: "rule", ruleId: cited.id },
+                target: { kind: "rule", ruleId: citedId },
               },
             ]
           : []
