@@ -2,6 +2,7 @@ import { gunzipSync } from "node:zlib"
 
 import { syncLocalCards } from "./localCards"
 import fabCube from "../../../convex/lib/games/fixtures/fabCube.json"
+import punkRecords from "../../../convex/lib/games/fixtures/punkRecords.json"
 
 afterEach(() => jest.restoreAllMocks())
 
@@ -33,4 +34,31 @@ it("refuses a release with fewer cards than Flesh and Blood has", async () => {
 
   await expect(syncLocalCards({ ...options, fetch: upload })).rejects.toThrow("Refusing to upload")
   expect(upload).not.toHaveBeenCalled()
+})
+
+it("uploads One Piece's card file built from punk-records", async () => {
+  jest.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+    const url = String(input)
+    if (url.endsWith("/manifest.json")) return Response.json({ generated_at: 1796991181 })
+    if (url.endsWith("/packs.json")) return Response.json({ "569001": { id: "569001" } })
+    return Response.json(punkRecords)
+  })
+  const upload = jest.fn().mockResolvedValue(Response.json({ ok: true }))
+
+  await syncLocalCards({ ...options, game: "onepiece", minCards: 1, fetch: upload })
+
+  const [url] = upload.mock.calls[0]
+  expect(url).toBe("https://images.example/datasets/onepiece/local-cards.jsonl")
+  const [header, ...lines] = gunzipSync(upload.mock.calls[0][1].body).toString().split("\n")
+  expect(JSON.parse(header).version).toBe("1796991181 v1")
+  const parsed = lines.map((line) => JSON.parse(line))
+  expect(parsed).toContainEqual(
+    expect.objectContaining({
+      cardId: "ST01-002",
+      name: "Usopp",
+      identityNamespace: "onepiece-card",
+      category: "Character",
+      printingId: "ST01-002",
+    }),
+  )
 })

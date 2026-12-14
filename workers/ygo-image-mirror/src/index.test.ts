@@ -7,6 +7,7 @@ import {
   sourceUrlForKey,
   validateMirrorInput,
 } from "./validation"
+import { LOCAL_CARD_GAMES, localCardsPath } from "../../../convex/lib/localCards"
 
 import worker from "./index"
 
@@ -295,5 +296,28 @@ describe("Yu-Gi-Oh image mirror validation", () => {
   it("checks JPEG magic bytes", () => {
     expect(isJpeg(Uint8Array.from([0xff, 0xd8, 0xff, 0x00]))).toBe(true)
     expect(isJpeg(Uint8Array.from([0x89, 0x50, 0x4e, 0x47]))).toBe(false)
+  })
+
+  it.each(LOCAL_CARD_GAMES)("accepts dataset uploads for %s", async (game) => {
+    const put = jest.fn().mockResolvedValue({})
+    const gzip = Uint8Array.from([0x1f, 0x8b, 0x08, 0x00])
+    const response = await worker.fetch(
+      new Request(`https://images.example${localCardsPath(game)}`, {
+        method: "PUT",
+        headers: {
+          "authorization": "Bearer test-token",
+          "content-encoding": "gzip",
+          "content-type": "application/x-ndjson",
+        },
+        body: gzip,
+      }),
+      {
+        MIRROR_TOKEN: "test-token",
+        YGO_IMAGES: { put } as unknown as R2Bucket,
+      },
+    )
+
+    expect(response.status).toBe(200)
+    expect(put).toHaveBeenCalledWith(`datasets/${game}/local-cards.jsonl`, gzip, expect.anything())
   })
 })

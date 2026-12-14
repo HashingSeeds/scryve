@@ -69,6 +69,7 @@ import {
 } from "@/features/game/playSystems"
 import { VISIBLE_SYSTEM_IDS } from "@/features/game/systemVisibility"
 import type { BackAction } from "@/features/game/useBackToBoard"
+import { useLocalCatalogSearch } from "@/features/rules/localCards"
 import { prereleaseBuild } from "@/features/updates/appUpdate"
 import { translate } from "@/i18n/translate"
 import { catalogDb } from "@/storage/catalogDb"
@@ -825,9 +826,13 @@ export function CardSearch({
     priceOrder,
   })
 
+  const localCatalog = useLocalCatalogSearch(game, searchRequested ? text : "", 25)
+
   useEffect(() => {
+    const answeredByLocalCatalog = Boolean(searchRequested && localCatalog.ready)
     // why: looking up rules never adds a card, so offline it can search the card file, which lacks the full details an add needs.
     const local =
+      !answeredByLocalCatalog &&
       searchRequested &&
       (!offline || lookup) &&
       (!setCode || (setIndex && (offline || setComplete)))
@@ -850,13 +855,13 @@ export function CardSearch({
         remoteQuery.length < 2)
         ? local
         : undefined
-    if (searchError?.retryAfterMs && !offline && !answered) return
+    if (searchError?.retryAfterMs && !offline && !answered && !answeredByLocalCatalog) return
     let active = true
     setSearchError(undefined)
     setMessage(undefined)
     setAnsweredBySets(false)
     setAnsweredOffline(false)
-    setBusy(searchRequested && !offline)
+    setBusy(searchRequested && !offline && !answeredByLocalCatalog)
     if (!searchRequested || offline) {
       setResults(undefined)
       setResultsRemoteQuery(undefined)
@@ -864,6 +869,17 @@ export function CardSearch({
       setOfflineResults(undefined)
     }
     if (!searchRequested) return
+    if (answeredByLocalCatalog) {
+      setOfflineResults(undefined)
+      setTextExcerpts(undefined)
+      setNameResults([])
+      setResultsQuery(text)
+      setResultsRemoteQuery(remoteQuery)
+      setResults(localCatalog.cards)
+      setBusy(false)
+      setAnsweredOffline(Boolean(offline))
+      return
+    }
     if (offline && !answered) {
       const wanted = (
         choosingCommander ? text.slice(0, 80).replace(/[()"]/g, " ").trim() : text
@@ -1011,6 +1027,8 @@ export function CardSearch({
     priceOrder,
     nameIndex,
     magicCards,
+    localCatalog.ready,
+    localCatalog.cards,
     lookup,
   ])
 
@@ -1039,7 +1057,24 @@ export function CardSearch({
   }
 
   function remember(card: SearchCard) {
-    if (!("scryfallId" in card)) return
+    if (!("scryfallId" in card)) {
+      const key = cardDetailsKey(searchEntry(card), game)
+      const previous = readCardDetail(key)
+      const details: FocusedCardDetails = {
+        ...previous,
+        ...(card.imageUrl ? { imageUrl: card.imageUrl } : {}),
+        ...(card.smallImageUrl ? { smallImageUrl: card.smallImageUrl } : {}),
+        ...(card.typeLabel ? { typeLine: card.typeLabel } : {}),
+        ...(card.text ? { oracleText: card.text } : {}),
+        ...(card.setCode ? { setName: card.setCode } : {}),
+        ...(card.rarity ? { rarity: card.rarity } : {}),
+        ...(card.collectorNumber ? { collectorNumber: card.collectorNumber } : {}),
+        ...(card.facets?.length ? { facets: JSON.stringify(card.facets) } : {}),
+      }
+      saveCardDetails({ [key]: details })
+      setCachedRules((current) => ({ ...current, [key]: details }))
+      return
+    }
     const cached = readCardDetail(card.scryfallId)
     const cachedAt = cached ? Date.parse(cached.commanderRulesUpdatedAt ?? "") : Number.NaN
     const datasetVersionMs = magicCards?.versionMs
@@ -1634,6 +1669,7 @@ export function CardSearch({
       pick(card, index)
       return
     }
+    remember(card)
     tilePickRef.current = { card, index }
     preview(searchEntry(card))
   }
@@ -2139,7 +2175,7 @@ export function CardSearch({
                   tx={
                     offlineSyntax
                       ? "decks:cardSearch.offlineSyntax"
-                      : lookup && magicCards
+                      : (lookup && magicCards) || localCatalog.ready
                         ? "decks:cardSearch.offlineCardFile"
                         : "decks:cardSearch.offline"
                   }

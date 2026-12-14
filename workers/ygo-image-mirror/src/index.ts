@@ -17,6 +17,8 @@ const DATASET_KEYS: Record<string, string> = {
   "/datasets/mtg/prices.json": "datasets/mtg/prices.json",
   "/datasets/mtg/local-cards.jsonl": "datasets/mtg/local-cards.jsonl",
   "/datasets/fab/local-cards.jsonl": "datasets/fab/local-cards.jsonl",
+  "/datasets/lorcana/local-cards.jsonl": "datasets/lorcana/local-cards.jsonl",
+  "/datasets/onepiece/local-cards.jsonl": "datasets/onepiece/local-cards.jsonl",
 }
 const DATASET_CACHE = "public, max-age=86400"
 // why: prices.json refreshes every 2h to match Card Kingdom's pricelist cadence; a 24h edge cache hid fresh stock for up to a day.

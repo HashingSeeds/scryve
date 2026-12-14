@@ -88,6 +88,7 @@ import { openSetupWithDeck } from "@/features/game/gameSetup"
 import { LocalGameRepository } from "@/features/game/localPersistence"
 import { formatName, gameName, localizedDeckSections } from "@/features/game/playSystems"
 import type { LocalGame } from "@/features/game/types"
+import { hasRichLocalCatalog, useLocalCatalogReady } from "@/features/rules/localCards"
 import { statsDate } from "@/features/stats/DeckStatsParts"
 import { prereleaseBuild } from "@/features/updates/appUpdate"
 import { formatList, joinParts } from "@/i18n/format"
@@ -414,6 +415,7 @@ function DeckDetailContent({
     () => Object.values(versionCache.knownCards).filter((entry) => entry.game === game),
     [versionCache.knownCards, game],
   )
+  const localCatalogReady = useLocalCatalogReady(game)
   const reviewRequested = useRef(reviewChanges)
   useEffect(() => {
     if (reviewRequested.current && (failedEdit || failedCardEdit)) {
@@ -669,7 +671,17 @@ function DeckDetailContent({
    */
   function offlineCardEntry(card: DeckCard): KnownCardEntry | undefined {
     const entry = versionCache.knownCards[cachedCardIdentity(card)]
-    return entry !== undefined && entry.game === game ? entry : undefined
+    if (entry !== undefined && entry.game === game) return entry
+    if (
+      hasRichLocalCatalog(game) &&
+      card.game === game &&
+      card.cardId &&
+      card.printingId &&
+      card.identityNamespace
+    ) {
+      return { card, game }
+    }
+    return undefined
   }
 
   function removeCard(card: DeckCard) {
@@ -1171,7 +1183,7 @@ function DeckDetailContent({
         cardsLoading={detailQueryActive ? !offline || firstConnectionPending : access?.loading}
         cardsCached={editableCached}
         addUnavailable={
-          offline && !detail && offlineCandidates.length === 0
+          offline && !detail && offlineCandidates.length === 0 && !localCatalogReady
             ? translate("decks:detail.noOfflineCards")
             : undefined
         }

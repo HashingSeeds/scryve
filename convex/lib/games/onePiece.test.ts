@@ -61,9 +61,16 @@ describe("punk-records normalizer", () => {
   })
 
   it("projects local offline cards with keywords and image URLs", () => {
-    expect(onePieceLocalCard(byId("ST01-002"))).toEqual({
+    expect(onePieceLocalCard(byId("ST01-002"))).toMatchObject({
       cardId: "ST01-002",
       name: "Usopp",
+      identityNamespace: "onepiece-card",
+      category: "Character",
+      printingId: "ST01-002",
+      providerCardId: "ST01-002",
+      setCode: "ST01",
+      collectorNumber: "ST01-002",
+      rarity: "Common",
       imageUrl: "https://en.onepiece-cardgame.com/images/cardlist/card/ST01-002.png",
       smallImageUrl: "https://en.onepiece-cardgame.com/images/cardlist/card/ST01-002.png",
       manaCost: "2",

@@ -2,7 +2,7 @@ import { act, renderHook } from "@testing-library/react-native"
 
 import { catalogDb } from "@/storage/catalogDb"
 
-import { syncLocalCards, useLocalCardSearch } from "./localCards"
+import { syncLocalCards, useLocalCardSearch, useLocalCatalogSearch } from "./localCards"
 import { encodeLocalCards } from "../../../convex/lib/localCards"
 
 const DAY = 86_400_000
@@ -93,4 +93,46 @@ it("shows cards in an open search once a later download lands", async () => {
   const fetcher = jest.fn().mockResolvedValue(new Response(file))
   await act(() => syncLocalCards("mtg", { fetcher }))
   expect(search.result.current.map((card) => card.name)).toEqual(["Lightning Bolt"])
+})
+
+it("returns full CatalogCard results from SQLite once a rich non-Magic pack lands", async () => {
+  const legacyFile = encodeLocalCards("v1", [{ cardId: "old", name: "Usopp" }])
+  const legacyFetch = jest.fn().mockResolvedValue(new Response(legacyFile))
+  await syncLocalCards("onepiece", { fetcher: legacyFetch, now: 0 })
+
+  const legacyHook = renderHook(() => useLocalCatalogSearch("onepiece", "usopp"))
+  expect(legacyHook.result.current).toEqual({ ready: false, cards: [] })
+
+  const richFile = encodeLocalCards("v2", [
+    {
+      cardId: "ST01-002",
+      name: "Usopp",
+      identityNamespace: "onepiece-card",
+      category: "Character",
+      printingId: "ST01-002",
+      providerCardId: "ST01-002",
+      setCode: "ST01",
+      collectorNumber: "ST01-002",
+      rarity: "Common",
+      typeLine: "Character - Straw Hat Crew",
+      oracleText:
+        "[DON!! x2] [When Attacking] Your opponent cannot activate a [Blocker] Character.",
+      facets: JSON.stringify([{ key: "power", value: "2000" }]),
+    },
+  ])
+  const richFetch = jest.fn().mockResolvedValue(new Response(richFile))
+  await act(() => syncLocalCards("onepiece", { fetcher: richFetch, now: 8 * DAY }))
+
+  expect(legacyHook.result.current.ready).toBe(true)
+  expect(legacyHook.result.current.cards).toMatchObject([
+    {
+      game: "onepiece",
+      identityNamespace: "onepiece-card",
+      cardId: "ST01-002",
+      category: "Character",
+      name: "Usopp",
+      typeLabel: "Character - Straw Hat Crew",
+      facets: [{ key: "power", value: "2000" }],
+    },
+  ])
 })

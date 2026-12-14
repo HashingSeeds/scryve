@@ -7,6 +7,7 @@ import { Text } from "@/components/Text"
 import { resolveCardPrinting } from "@/features/collection/cardPricing"
 import { addCollectionCard } from "@/features/collection/collectionStore"
 import { OFFLINE_AFTER_MS } from "@/features/connected/boardSyncSignal"
+import { syncLocalCards } from "@/features/rules/localCards"
 import { catalogDb } from "@/storage/catalogDb"
 import { localCardDb } from "@/storage/localDb"
 import { colors as darkColors } from "@/theme/colorsDark"
@@ -20,6 +21,7 @@ import type { DeckCard } from "./deckCards"
 import type { KnownCardEntry } from "./deckVersionsCache"
 import { parseMagicCards, type MagicCards } from "./localMagicSearch"
 import { applyDeckEdit } from "./useDeckEditor"
+import { encodeLocalCards } from "../../../convex/lib/localCards"
 
 const mockDetailsAction = jest.fn()
 const mockAction = jest.fn()
@@ -2798,5 +2800,68 @@ describe("collection catalog Scryfall syntax matching", () => {
     await search(view, "sol ring usd<=5")
     expect(view.queryByText("OWNED Sol Ring exp #1")).toBeNull()
     expect(view.getByText("CATALOG cheap #2")).toBeTruthy()
+  })
+})
+
+describe("local non-Magic card packs", () => {
+  beforeEach(() => {
+    catalogDb.clearAll()
+  })
+
+  it("answers One Piece searches offline and online from SQLite without Convex and caches details", async () => {
+    const pack = encodeLocalCards("1796991181 v1", [
+      {
+        cardId: "ST01-002",
+        name: "Usopp",
+        identityNamespace: "onepiece-card",
+        category: "Character",
+        printingId: "ST01-002",
+        providerCardId: "ST01-002",
+        setCode: "ST01",
+        collectorNumber: "ST01-002",
+        rarity: "Common",
+        typeLine: "Character - Straw Hat Crew",
+        oracleText: "[DON!! x2] [When Attacking] Your opponent cannot activate a [Blocker].",
+        facets: JSON.stringify([{ key: "power", value: "2000" }]),
+      },
+    ])
+    await syncLocalCards("onepiece", {
+      fetcher: jest.fn().mockResolvedValue(new Response(pack)),
+      now: Date.now(),
+    })
+
+    mockConnection.isWebSocketConnected = false
+    const onAdd = jest.fn()
+    const view = render(
+      <ThemeProvider initialContext="dark">
+        <CardSearchScreen game="onepiece" format="constructed" onAdd={onAdd} onClose={jest.fn()} />
+      </ThemeProvider>,
+    )
+
+    fireEvent.changeText(view.getByTestId("card-search-input"), "usopp")
+    await waitFor(() => expect(view.getByText("Usopp")).toBeTruthy())
+    expect(mockAction).not.toHaveBeenCalled()
+
+    fireEvent.press(view.getByLabelText("Add Usopp to deck"))
+    expect(onAdd).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: "Usopp",
+        game: "onepiece",
+        cardId: "ST01-002",
+        printingId: "ST01-002",
+        identityNamespace: "onepiece-card",
+        category: "Character",
+      }),
+    )
+    const cached = Object.values(loadCardDetails())
+    expect(cached).toContainEqual(
+      expect.objectContaining({
+        typeLine: "Character - Straw Hat Crew",
+        oracleText: "[DON!! x2] [When Attacking] Your opponent cannot activate a [Blocker].",
+        setName: "ST01",
+        rarity: "Common",
+        facets: JSON.stringify([{ key: "power", value: "2000" }]),
+      }),
+    )
   })
 })
