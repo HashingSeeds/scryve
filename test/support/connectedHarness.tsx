@@ -138,6 +138,12 @@ export const mockClaimableSeats = jest.fn(
     { publicId: string; mode: string; seats: number[] } | { invalid: true; seats: number[] }
   > => ({ publicId: "game-public", mode: "connected", seats: [] }),
 )
+export const mockLookupInvite = jest.fn(
+  async (): Promise<
+    | { found: true; system?: string; format: string; playerCount: number }
+    | { found: false; updateRequired?: true; message?: string }
+  > => ({ found: true, system: "mtg", format: "commander", playerCount: 4 }),
+)
 export const mockSyncUser = jest.fn(async () => "user")
 export const mockStart = jest.fn(async () => ({ publicId: "game-public" }))
 export const mockLeave = jest.fn(async () => ({ publicId: "game-public", left: true }))
@@ -272,6 +278,9 @@ export function resetConnectedHarness() {
   mockClaimableSeats
     .mockReset()
     .mockResolvedValue({ publicId: "game-public", mode: "connected", seats: [] })
+  mockLookupInvite
+    .mockReset()
+    .mockResolvedValue({ found: true, system: "mtg", format: "commander", playerCount: 4 })
   mockSyncUser.mockReset().mockResolvedValue("user")
   mockStart.mockReset().mockResolvedValue({ publicId: "game-public" })
   mockLeave.mockReset().mockResolvedValue({ publicId: "game-public", left: true })
@@ -340,6 +349,7 @@ export function createConvexReactMock() {
     useMutation: (reference: unknown) => {
       const name = String(reference)
       if (name.includes("claimableSeats")) return mockClaimableSeats
+      if (name.includes("lookupInvite")) return mockLookupInvite
       if (name.includes("claimSeat")) return mockClaimSeat
       if (name.includes("startGame")) return mockStart
       if (name.includes("leaveMyGame")) return mockLeave
@@ -408,6 +418,7 @@ const connectedApi = {
   games: {
     claimSeat: "games.claimSeat",
     claimableSeats: "games.claimableSeats",
+    lookupInvite: "games.lookupInvite",
     startGame: "games.startGame",
     leaveMyGame: "games.leaveMyGame",
     endMatch: "games.endMatch",

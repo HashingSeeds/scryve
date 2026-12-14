@@ -607,9 +607,15 @@ const connected = {
     pickSeatBody: "Each open seat carries its own counters from the game already in progress.",
     // Joining a connected game, not signing in.
     joining: "Joining…",
+    // Shown on the Join button while checking whether a typed invite code matches a live online game before prompting sign-in.
+    checkingCode: "Checking code…",
     join: "Join game",
+    // Heading on the card shown after a pre-auth code lookup matches a live online game.
+    previewFound: "Online game found",
     // Shown at the top of the sign-in sheet when joining an online game by code or invite.
     signInReason: "Sign in to join this online game.",
+    // Shown at the top of the sign-in sheet after a pre-auth invite lookup matches a live online game. {{game}} is the game format, such as "Commander".
+    signInReasonGame: "Sign in to join this {{game}} game.",
     // Shown under the invite code field when signed out, because nearby games on the same Wi-Fi do not need an account.
     signedOutHint: "Online games need a free account. Nearby games on your Wi-Fi don't.",
   },

@@ -536,8 +536,11 @@ export default {
     pickSeat: "Choisissez votre place",
     pickSeatBody: "Chaque place libre conserve ses propres compteurs de la partie déjà en cours.",
     joining: "Connexion…",
+    checkingCode: "Vérification du code…",
     join: "Rejoindre la partie",
+    previewFound: "Partie en ligne trouvée",
     signInReason: "Connectez-vous pour rejoindre cette partie en ligne.",
+    signInReasonGame: "Connectez-vous pour rejoindre cette partie en {{game}}.",
     signedOutHint:
       "Les parties en ligne nécessitent un compte gratuit. Les parties à proximité sur votre Wi-Fi, non.",
   },

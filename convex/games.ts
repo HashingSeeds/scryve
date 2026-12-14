@@ -13,6 +13,7 @@ export { maskSummaryPlayersForViewer, terminalizeGameForAccountDeletion } from "
 // why: installed clients call these as `games:*`, so each one stays registered from this file.
 export const createLobby = mutation(lobby.createLobby)
 export const resolveInvite = mutation(lobby.resolveInvite)
+export const lookupInvite = mutation(lobby.lookupInvite)
 export const claimSeat = mutation(lobby.claimSeat)
 export const publishLocalGame = mutation(localPublish.publishLocalGame)
 export const publishFinishedLocalGame = mutation(localPublish.publishFinishedLocalGame)

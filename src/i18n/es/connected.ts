@@ -527,8 +527,11 @@ export default {
     pickSeat: "Elige tu asiento",
     pickSeatBody: "Cada asiento libre conserva sus propios contadores de la partida ya en curso.",
     joining: "Uniéndote…",
+    checkingCode: "Comprobando código…",
     join: "Unirse a la partida",
+    previewFound: "Partida en línea encontrada",
     signInReason: "Inicia sesión para unirte a esta partida en línea.",
+    signInReasonGame: "Inicia sesión para unirte a esta partida de {{game}}.",
     signedOutHint:
       "Las partidas en línea necesitan una cuenta gratuita. Las partidas cercanas en tu red Wi-Fi, no.",
   },

@@ -491,8 +491,11 @@ export default {
     pickSeat: "席を選ぶ",
     pickSeatBody: "空いている各席には、進行中のゲームのカウンターがそれぞれ引き継がれます。",
     joining: "参加中…",
+    checkingCode: "コードを確認中…",
     join: "ゲームに参加",
+    previewFound: "オンラインゲームが見つかりました",
     signInReason: "このオンライン対戦に参加するにはサインインしてください。",
+    signInReasonGame: "この{{game}}のゲームに参加するにはサインインしてください。",
     signedOutHint:
       "オンライン対戦には無料アカウントが必要です。同じWi-Fi上の近くのデバイスとの対戦には不要です。",
   },
