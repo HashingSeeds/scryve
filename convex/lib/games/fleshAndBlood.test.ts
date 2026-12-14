@@ -94,9 +94,12 @@ describe("the-fab-cube normalizer", () => {
 })
 
 it("keeps what the rules sheet shows offline, one keyword per line", () => {
-  expect(fabLocalCard(card("Ball Lightning (red)"))).toEqual({
+  expect(fabLocalCard(card("Ball Lightning (red)"))).toMatchObject({
     cardId: card("Ball Lightning (red)").cardId,
     name: "Ball Lightning (red)",
+    identityNamespace: "fab-cube-card",
+    printingId: expect.any(String),
+    providerCardId: card("Ball Lightning (red)").cardId,
     imageUrl: expect.stringMatching(/^https:/),
     smallImageUrl: expect.stringMatching(/^https:/),
     typeLine: expect.stringContaining("Action"),

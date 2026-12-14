@@ -17,6 +17,7 @@ import {
 import { FEED_REQUEST_TIMEOUT_MS, type DeckFeed, type DeckListRules } from "./decks"
 import { internal } from "../../_generated/api"
 import type { ActionCtx } from "../../_generated/server"
+import { datasetLocalCard } from "../localCards"
 
 const LORCANA_JSON_URL = "https://lorcanajson.org/files/current/en"
 export const LORCANA_JSON_NAMESPACE = "lorcanajson-card"
@@ -108,6 +109,8 @@ export function normalizeLorcanaJsonCards(value: unknown): DatasetCard[] {
     }
   })
 }
+
+export const lorcanaLocalCard = datasetLocalCard
 
 // why: changing how cards are normalized must resync cards that LorcanaJSON has not republished.
 const NORMALIZED = "text:unwrapped"

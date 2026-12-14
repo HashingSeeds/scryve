@@ -18,6 +18,7 @@ const mockConnection = { isWebSocketConnected: true }
 jest.mock("convex/react", () => ({
   useConvex: () => mockClient,
   useAction: () => jest.fn(),
+  useQuery: () => undefined,
   useConvexConnectionState: () => mockConnection,
 }))
 jest.mock("../../../modules/card-text-reader", () => ({ canReadCardText: true }))

@@ -1,3 +1,4 @@
+import type { CatalogCard, DatasetCard } from "./games/cards"
 import { objectRecord } from "./scryfall"
 import type { SystemId } from "./systems"
 
@@ -13,9 +14,97 @@ export type LocalCard = {
   faceDetails?: string
   keywords?: string
   colorIdentity?: string
+  identityNamespace?: string
+  category?: string
+  printingId?: string
+  providerCardId?: string
+  setCode?: string
+  collectorNumber?: string
+  rarity?: string
+  facets?: string
 }
 
-export const LOCAL_CARD_GAMES = ["mtg", "fab"] as const satisfies readonly SystemId[]
+export function datasetLocalCard(card: DatasetCard): LocalCard {
+  const printing =
+    card.printings.find((candidate) => candidate.faces[0]?.imageUrl) ?? card.printings[0]
+  const face = printing?.faces[0]
+  const keywords = card.facets
+    .find((candidate) => candidate.key === "keywords")
+    ?.value.split(", ")
+    .join("\n")
+  return {
+    cardId: card.cardId,
+    name: card.name,
+    identityNamespace: card.identityNamespace,
+    ...(card.category ? { category: card.category } : {}),
+    ...(printing?.printingId ? { printingId: printing.printingId } : {}),
+    ...(printing?.providerCardId ? { providerCardId: printing.providerCardId } : {}),
+    ...(printing?.setCode ? { setCode: printing.setCode } : {}),
+    ...(printing?.collectorNumber ? { collectorNumber: printing.collectorNumber } : {}),
+    ...(printing?.rarity ? { rarity: printing.rarity } : {}),
+    ...(face?.imageUrl ? { imageUrl: face.imageUrl } : {}),
+    ...(face?.smallImageUrl ? { smallImageUrl: face.smallImageUrl } : {}),
+    ...(printing?.costLabel ? { manaCost: printing.costLabel } : {}),
+    ...(printing?.typeLabel ? { typeLine: printing.typeLabel } : {}),
+    ...(face?.text ? { oracleText: face.text } : {}),
+    ...(keywords ? { keywords } : {}),
+    ...(card.facets.length > 0 ? { facets: JSON.stringify(card.facets) } : {}),
+  }
+}
+
+function parseLocalFacets(serialized: string | undefined): Array<{ key: string; value: string }> {
+  if (!serialized) return []
+  try {
+    const parsed: unknown = JSON.parse(serialized)
+    return Array.isArray(parsed)
+      ? parsed.filter(
+          (entry): entry is { key: string; value: string } =>
+            typeof entry === "object" &&
+            entry !== null &&
+            typeof (entry as { key?: unknown }).key === "string" &&
+            typeof (entry as { value?: unknown }).value === "string",
+        )
+      : []
+  } catch {
+    return []
+  }
+}
+
+export function localCardToCatalogCard(game: LocalCardGame, card: LocalCard): CatalogCard {
+  return {
+    game,
+    identityNamespace: card.identityNamespace ?? `${game}-card`,
+    cardId: card.cardId,
+    name: card.name,
+    ...(card.category ? { category: card.category } : {}),
+    facets: parseLocalFacets(card.facets),
+    providerCardId: card.providerCardId ?? card.cardId,
+    printingId: card.printingId ?? card.cardId,
+    ...(card.setCode ? { setCode: card.setCode } : {}),
+    ...(card.collectorNumber ? { collectorNumber: card.collectorNumber } : {}),
+    ...(card.rarity ? { rarity: card.rarity } : {}),
+    ...(card.typeLine ? { typeLabel: card.typeLine } : {}),
+    ...(card.oracleText ? { text: card.oracleText } : {}),
+    ...(card.imageUrl ? { imageUrl: card.imageUrl } : {}),
+    ...(card.smallImageUrl ? { smallImageUrl: card.smallImageUrl } : {}),
+    faces: [
+      {
+        index: 0,
+        name: card.name,
+        ...(card.oracleText ? { text: card.oracleText } : {}),
+        ...(card.imageUrl ? { imageUrl: card.imageUrl } : {}),
+        ...(card.smallImageUrl ? { smallImageUrl: card.smallImageUrl } : {}),
+      },
+    ],
+  }
+}
+
+export const LOCAL_CARD_GAMES = [
+  "mtg",
+  "fab",
+  "lorcana",
+  "onepiece",
+] as const satisfies readonly SystemId[]
 export type LocalCardGame = (typeof LOCAL_CARD_GAMES)[number]
 
 export function isLocalCardGame(game: string): game is LocalCardGame {

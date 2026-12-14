@@ -18,6 +18,7 @@ import { ResultLiveRegion } from "@/components/ResultAnnouncer"
 import { $sheetScroll, $sheetScrollContent } from "@/components/sheetStyles"
 import { Text } from "@/components/Text"
 import { gameRules } from "@/features/rules/gameRules"
+import { prefetchLocalCards } from "@/features/rules/localCards"
 import { prefetchRules } from "@/features/rules/rulesSource"
 import type { OpenSettings } from "@/features/settings/settingsItems"
 import { translate } from "@/i18n/translate"
@@ -123,7 +124,8 @@ export function useBoardChrome({
   const rules = gameRules(system)
   useEffect(() => {
     if (rules?.kind === "text") prefetchRules(rules)
-  }, [rules])
+    return system ? prefetchLocalCards(system) : undefined
+  }, [rules, system])
   const playerCount = teams?.length ?? players.length
   const canPickLayout =
     !layout.locked && (getPlayerGridLayoutOptions(playerCount).length > 1 || Boolean(layout.seats))

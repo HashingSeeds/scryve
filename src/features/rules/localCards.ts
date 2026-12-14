@@ -5,6 +5,7 @@ import type { LocalCardRow } from "@/storage/catalogDbTypes"
 
 import { normalizeRuleNumber } from "./comprehensiveRules"
 import { RULES_TEXT_IN_APP } from "./gameRules"
+import type { CatalogCard } from "../../../convex/lib/games/cards"
 import {
   decodeLocalCard,
   isLocalCardGame,
@@ -12,8 +13,10 @@ import {
   type LocalCardGame,
   localCardsUrl,
   localCardsVersion,
+  localCardToCatalogCard,
 } from "../../../convex/lib/localCards"
 import { textSearchKey } from "../../../convex/lib/magicDataset"
+import { systemDefinition } from "../../../convex/lib/systems"
 
 const MAX_AGE_MS = 7 * 86_400_000
 const PARSE_SLICE_LINES = 2000
@@ -23,6 +26,7 @@ const SEARCH_LIMIT = 3
 const versionKey = (game: string) => `localCards:${game}:version`
 const etagKey = (game: string) => `localCards:${game}:etag`
 const checkedAtKey = (game: string) => `localCards:${game}:checkedAt`
+const richKey = (game: string) => `localCards:${game}:rich`
 
 const nextSlice = () => new Promise((resolve) => setTimeout(resolve, 0))
 
@@ -31,18 +35,21 @@ async function localCardRows(text: string) {
   let start = text.indexOf("\n")
   const version = localCardsVersion(start === -1 ? text : text.slice(0, start))
   const rows: LocalCardRow[] = []
+  let allRich = true
   while (start !== -1) {
     for (let read = 0; read < PARSE_SLICE_LINES && start !== -1; read += 1) {
       const end = text.indexOf("\n", start + 1)
       const json = text.slice(start + 1, end === -1 ? undefined : end)
       const card = json && decodeLocalCard(json)
-      if (card)
+      if (card) {
+        if (!card.identityNamespace) allRich = false
         rows.push({ cardId: card.cardId, nameKey: textSearchKey(card.name), rank: card.rank, json })
+      }
       start = end
     }
     await nextSlice()
   }
-  return { version, rows }
+  return { version, rows, rich: rows.length > 0 && allRich }
 }
 
 let imports = 0
@@ -72,8 +79,9 @@ export async function syncLocalCards(
   }
   const updated = response.status !== 304
   if (updated) {
-    const { version, rows } = await localCardRows(await response.text())
+    const { version, rows, rich } = await localCardRows(await response.text())
     await catalogDb.replaceLocalCardsAsync(game, rows, version)
+    catalogDb.setMeta(richKey(game), rich ? "1" : "0")
     const nextEtag = response.headers.get("etag")
     if (nextEtag) catalogDb.setMeta(etagKey(game), nextEtag)
     imports += 1
@@ -95,8 +103,9 @@ function ensureLocalCards(game: LocalCardGame) {
 }
 
 export function prefetchLocalCards(game: string) {
-  if (!RULES_TEXT_IN_APP || !isLocalCardGame(game)) return
-  setTimeout(() => void ensureLocalCards(game).catch(() => {}), BOARD_SETTLE_MS)
+  if (!RULES_TEXT_IN_APP || !isLocalCardGame(game)) return undefined
+  const timer = setTimeout(() => void ensureLocalCards(game).catch(() => {}), BOARD_SETTLE_MS)
+  return () => clearTimeout(timer)
 }
 
 export function useLocalCardSearch(game: string, query: string, limit = SEARCH_LIMIT): LocalCard[] {
@@ -111,4 +120,53 @@ export function useLocalCardSearch(game: string, query: string, limit = SEARCH_L
     return catalogDb.searchLocalCards(game, key, limit)
     // eslint-disable-next-line react-hooks/exhaustive-deps -- why: imported reruns the search after a download; catalogDb is a module singleton.
   }, [game, query, imported, limit])
+}
+
+function supportsLocalCatalog(game: string): game is LocalCardGame {
+  return (
+    RULES_TEXT_IN_APP &&
+    isLocalCardGame(game) &&
+    systemDefinition(game)?.integration.capabilities.cardCatalog.provider !== "scryfall"
+  )
+}
+
+export function hasRichLocalCatalog(game: string): boolean {
+  return supportsLocalCatalog(game) && catalogDb.getMeta(richKey(game)) === "1"
+}
+
+export function useLocalCatalogReady(game: string): boolean {
+  const imported = useSyncExternalStore(subscribeToImports, () => imports)
+  const supported = supportsLocalCatalog(game)
+  useEffect(() => {
+    if (supported) ensureLocalCards(game).catch(() => {})
+  }, [supported, game])
+  return useMemo(() => {
+    void imported
+    return supported && catalogDb.getMeta(richKey(game)) === "1"
+  }, [supported, game, imported])
+}
+
+export function useLocalCatalogSearch(
+  game: string,
+  query: string,
+  limit = 25,
+): { ready: boolean; cards: CatalogCard[] } {
+  const imported = useSyncExternalStore(subscribeToImports, () => imports)
+  const supported = supportsLocalCatalog(game)
+  useEffect(() => {
+    if (supported) ensureLocalCards(game).catch(() => {})
+  }, [supported, game])
+  return useMemo(() => {
+    if (!supported) return { ready: false, cards: [] }
+    const ready = catalogDb.getMeta(richKey(game)) === "1"
+    const key = textSearchKey(query)
+    if (!ready || key.length < 2) return { ready, cards: [] }
+    return {
+      ready: true,
+      cards: catalogDb
+        .searchLocalCards(game, key, limit)
+        .map((card) => localCardToCatalogCard(game, card)),
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- why: imported reruns after a download; catalogDb is a module singleton.
+  }, [supported, game, query, imported, limit])
 }

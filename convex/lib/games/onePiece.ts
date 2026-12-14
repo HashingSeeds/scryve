@@ -1,7 +1,6 @@
 import {
   compact,
   facet,
-  facetKeywords,
   fetchDatasetJson,
   finiteNumber,
   httpsUrl,
@@ -13,7 +12,7 @@ import {
   type DatasetCard,
 } from "./cards"
 import type { DeckListRules } from "./decks"
-import type { LocalCard } from "../localCards"
+import { datasetLocalCard } from "../localCards"
 
 const PUNK_RECORDS_BASE = "https://raw.githubusercontent.com/buhbbl/punk-records/main/english"
 export const ONEPIECE_NAMESPACE = "onepiece-card"
@@ -170,21 +169,7 @@ export function normalizePunkRecordsCards(value: unknown): DatasetCard[] {
   })
 }
 
-export function onePieceLocalCard(card: DatasetCard): LocalCard {
-  const printing =
-    card.printings.find((candidate) => candidate.faces[0]?.imageUrl) ?? card.printings[0]
-  const face = printing?.faces[0]
-  return {
-    cardId: card.cardId,
-    name: card.name,
-    imageUrl: face?.imageUrl,
-    smallImageUrl: face?.smallImageUrl,
-    manaCost: printing?.costLabel,
-    typeLine: printing?.typeLabel,
-    oracleText: face?.text,
-    keywords: facetKeywords(card.facets),
-  }
-}
+export const onePieceLocalCard = datasetLocalCard
 
 const NORMALIZED = "v1"
 

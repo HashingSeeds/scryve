@@ -10,14 +10,17 @@ import { loadMatchSwaps } from "@/features/decks/matchSideboard"
 import { loadAccountDraft } from "@/features/decks/savedDeckDrafts"
 import { createLocalGame, createNextMatchGame } from "@/features/game/domain"
 import { LocalGameRepository } from "@/features/game/localPersistence"
+import { syncLocalCards } from "@/features/rules/localCards"
 import { catalogDb } from "@/storage/catalogDb"
 import { ThemeProvider } from "@/theme/context"
 import { clear as clearStorage } from "@/utils/storage"
 
 import { DeckDetailScreen } from "./DeckDetailScreen"
+import { encodeLocalCards } from "../../convex/lib/localCards"
 import { deckStatsSummary as mockStatsSummary } from "../../test/fixtures/deckStats"
 
 let mockFocused = true
+jest.mock("@legendapp/list/react-native", () => require("../../test/support/legendListAsFlatList"))
 jest.mock("@/features/library/LibraryTabs", () => ({ LibraryTabs: () => null }))
 jest.mock("@/features/decks/useSeatDeckCards", () => ({
   useSeatDeckCards: (deck: unknown) =>
@@ -255,6 +258,7 @@ jest.mock("convex/react", () => ({
       mockStatsSummaryCalls.push(args)
       return args === "skip" ? undefined : mockStatsSummary
     }
+    if (reference === "integrationManifest.list") return undefined
     if (reference === "decks.capacity") return args === "skip" ? undefined : { premium: true }
     if (args === "skip") return undefined
     if (reference === "decks.statsForKey") {
@@ -327,6 +331,7 @@ jest.mock("../../convex/_generated/api", () => ({
       unshare: "decks.unshare",
     },
     deckStats: { games: "deckStats.games", summary: "deckStats.summary" },
+    integrationManifest: { list: "integrationManifest.list" },
     cards: {
       search: "cards.search",
       byId: "cards.byId",
@@ -2839,5 +2844,82 @@ describe("DeckDetailScreen", () => {
       pathname: "/connected/decks/compare",
       params: expect.objectContaining({ deckKey: "deck-key", deckName: "Existing Deck" }),
     })
+  })
+
+  it("allows offline adds from a rich local card pack even with no cached deck cards", async () => {
+    catalogDb.clearAll()
+    const pack = encodeLocalCards("1796991181 v1", [
+      {
+        cardId: "ST01-002",
+        name: "Usopp",
+        identityNamespace: "onepiece-card",
+        category: "Character",
+        printingId: "ST01-002",
+        providerCardId: "ST01-002",
+        setCode: "ST01",
+        collectorNumber: "ST01-002",
+        rarity: "Common",
+      },
+    ])
+    await syncLocalCards("onepiece", {
+      fetcher: jest.fn().mockResolvedValue(new Response(pack)),
+      now: Date.now(),
+    })
+
+    const opMeta = {
+      ...cachedMetadata,
+      deckId: "deck-1",
+      name: "Straw Hats",
+      game: "onepiece",
+      format: "constructed",
+    }
+    mockDeckSyncState.enabled = true
+    mockDeckSyncState.metadata = [opMeta]
+    mockMetadataWriteState.metadata = [opMeta]
+    mockDetail.value = undefined
+    mockConnectionState.isWebSocketConnected = false
+    mockVersionCacheState.version = {
+      deckId: "deck-1",
+      versionId: "version-main",
+      revision: 1,
+      versionNumber: 1,
+      name: "Main",
+      note: "",
+      fingerprint: "f1",
+      cardCount: 1,
+      cardQuantity: 1,
+      deleted: false,
+      updatedAt: 1,
+    }
+    mockVersionCacheState.versions = [mockVersionCacheState.version]
+    mockVersionCacheState.cards = [
+      {
+        _id: "card-leader",
+        _creationTime: 0,
+        deckVersionId: "version-main",
+        name: "Monkey.D.Luffy",
+        quantity: 1,
+        section: "leader",
+        game: "onepiece",
+        cardId: "ST01-001",
+        printingId: "ST01-001",
+        identityNamespace: "onepiece-card",
+      },
+    ]
+    mockVersionCacheState.knownCards = {}
+
+    const view = renderDetailWithCards(offlineAccess)
+    fireEvent.press(view.getByTestId("deck-mode-build"))
+    expect(view.getByTestId("deck-add-cards")).toBeEnabled()
+    expect(
+      view.queryByText("No offline cards yet. Open cards online and they'll be available here."),
+    ).toBeNull()
+
+    fireEvent.press(view.getByTestId("deck-add-cards"))
+    fireEvent.changeText(view.getByTestId("card-search-input"), "usopp")
+    await waitFor(() => expect(view.getByText("Usopp")).toBeTruthy())
+    fireEvent.press(view.getByLabelText("Add Usopp to deck"))
+    expect(view.queryByText("You’re offline. Cards already in your decks can be added.")).toBeNull()
+    expect(view.getByText("Added Usopp.")).toBeTruthy()
   })
 })
