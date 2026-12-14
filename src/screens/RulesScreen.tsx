@@ -674,7 +674,9 @@ export function RulesScreen({
         />
       }
       ListFooterComponent={
-        home && !searching && tab === "contents" ? (
+        home &&
+        !searching &&
+        (tab === "contents" || (source.format === "bundled" && tab === "glossary")) ? (
           <View style={themed($footer)}>
             {rules.effectiveDate ? (
               <Text

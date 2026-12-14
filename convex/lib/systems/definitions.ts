@@ -538,11 +538,10 @@ export const SYSTEMS = {
         images: available("cloudflare-r2", "Functional card context through Scryve's mirror."),
         playTracking: available("scryve"),
         aggregateMetagameStats: available("scryve"),
-        rules: {
-          technical: "unavailable",
-          release: "disabled",
-          note: "The rulebook PDF has no numbered rules, so Rules links out.",
-        },
+        rules: available(
+          "scryve",
+          "Original Scryve quick reference and glossary with link to the official rules.",
+        ),
       },
       rights: {
         review: "reviewed",
@@ -594,11 +593,10 @@ export const SYSTEMS = {
         images: available("tcgdex", "Functional card context only."),
         playTracking: available("scryve"),
         aggregateMetagameStats: available("scryve"),
-        rules: {
-          technical: "unavailable",
-          release: "disabled",
-          note: "The rulebook PDF has no numbered rules and blocks app downloads, so Rules links out.",
-        },
+        rules: available(
+          "scryve",
+          "Original Scryve quick reference and glossary with link to the official rules.",
+        ),
       },
       rights: {
         review: "reviewed",
@@ -668,12 +666,10 @@ export const SYSTEMS = {
         images: available("ravensburger", "Functional card context only."),
         playTracking: available("scryve"),
         aggregateMetagameStats: available("scryve"),
-        rules: {
-          technical: "unavailable",
-          release: "permission_required",
-          provider: "ravensburger",
-          note: "Cloudflare blocks app downloads and Ravensburger's legal notice bars displaying site content, so Rules links out.",
-        },
+        rules: available(
+          "scryve",
+          "Original Scryve quick reference and glossary with link to the official rules.",
+        ),
       },
       rights: {
         review: "reviewed",

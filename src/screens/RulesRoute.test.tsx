@@ -53,11 +53,21 @@ beforeEach(() => {
 
 it("opens a link-only system's page instead of showing Magic rules", () => {
   const openURL = jest.spyOn(Linking, "openURL").mockResolvedValue(true)
-  mockParams = { system: "pokemon" }
+  mockParams = { system: "riftbound" }
   renderRoute()
-  expect(openURL).toHaveBeenCalledWith(GAME_RULES.pokemon.pageUrl)
+  expect(openURL).toHaveBeenCalledWith(GAME_RULES.riftbound.pageUrl)
   expect(mockRulesScreen).not.toHaveBeenCalled()
   expect(mockBack).toHaveBeenCalledTimes(1)
+})
+
+it("opens bundled quick-reference rules in-app for Pokemon, Yu-Gi-Oh!, and Lorcana", () => {
+  for (const system of ["pokemon", "ygo", "lorcana"] as const) {
+    mockParams = { system }
+    renderRoute()
+    expect(mockRulesScreen).toHaveBeenLastCalledWith(
+      expect.objectContaining({ source: GAME_RULES[system], system }),
+    )
+  }
 })
 
 it("shows Magic rules for a missing or unknown system", () => {

@@ -35,10 +35,16 @@ jest.mock("@/features/rules/localCards", () => ({
     return []
   },
 }))
-jest.mock("@/features/rules/rulesSource", () => ({
-  loadStoredRules: () => ({ rules: {} }),
-  downloadRules: jest.fn(),
-}))
+jest.mock("@/features/rules/rulesSource", () => {
+  const actual = jest.requireActual<typeof import("@/features/rules/rulesSource")>(
+    "@/features/rules/rulesSource",
+  )
+  return {
+    loadStoredRules: (source: Parameters<typeof actual.loadStoredRules>[0]) =>
+      source?.format === "bundled" ? actual.loadStoredRules(source) : { rules: {} },
+    downloadRules: jest.fn(),
+  }
+})
 jest.mock("@/features/rules/comprehensiveRules", () => {
   const actual = jest.requireActual<typeof import("@/features/rules/comprehensiveRules")>(
     "@/features/rules/comprehensiveRules",
@@ -49,9 +55,12 @@ jest.mock("@/features/rules/comprehensiveRules", () => {
     text: "Trample is a static ability that modifies the rules for assigning combat damage.",
     examples: [] as string[],
   }
+  const hasChapters = (rules: unknown): rules is Parameters<typeof actual.searchRules>[0] =>
+    Boolean(rules && typeof rules === "object" && "chapters" in rules)
   return {
     ...actual,
-    searchRules: (_rules: unknown, query: string) => {
+    searchRules: (rules: unknown, query: string, limit?: number) => {
+      if (hasChapters(rules)) return actual.searchRules(rules, query, limit)
       const needle = query.trim().toLowerCase()
       if (needle && "trample".startsWith(needle))
         return [
@@ -65,12 +74,18 @@ jest.mock("@/features/rules/comprehensiveRules", () => {
         return [{ kind: "rule" as const, rule: heading }]
       return []
     },
-    ruleContext: () => ({
-      topic: "Trample",
-      group: [heading, defining],
-      section: { id: "702", title: "Keyword Abilities", rules: [heading, defining] },
-    }),
-    ruleReferences: () => ["A keyword ability. See rule ", { id: "702.19" }, "."],
+    ruleContext: (rules: unknown, id: string) =>
+      hasChapters(rules)
+        ? actual.ruleContext(rules, id)
+        : {
+            topic: "Trample",
+            group: [heading, defining],
+            section: { id: "702", title: "Keyword Abilities", rules: [heading, defining] },
+          },
+    ruleReferences: (text: string, reference: RegExp) =>
+      text === "A keyword ability. See rule 702.19."
+        ? ["A keyword ability. See rule ", { id: "702.19" }, "."]
+        : actual.ruleReferences(text, reference),
   }
 })
 jest.mock("@/components/CardFocusDialog", () => {
@@ -94,7 +109,7 @@ const onSearchingChange = jest.fn()
 const onLeave = jest.fn()
 
 function renderSearch(
-  system: "mtg" | "pokemon" = "mtg",
+  system: "mtg" | "pokemon" | "ygo" | "lorcana" | "riftbound" = "mtg",
   destinations: Partial<typeof go> = go,
   midGame = false,
 ) {
@@ -395,7 +410,7 @@ describe("BoardSearch", () => {
   })
 
   it("offers no Cards tab and a rules row for a game without offline rules", () => {
-    renderSearch("pokemon")
+    renderSearch("riftbound")
     expect(screen.queryByTestId("board-search-tab-cards")).toBeNull()
     fireEvent.press(screen.getByTestId("board-search-tab-rules"))
     focus()
@@ -425,4 +440,19 @@ describe("BoardSearch", () => {
     expect(screen.queryByTestId("board-search-account")).toBeNull()
     expect(screen.getByTestId("board-search-cancel")).toBeTruthy()
   })
+
+  it.each([
+    ["pokemon", "checkup", "rule:2.3a"],
+    ["ygo", "segoc", "rule:4.3a"],
+    ["lorcana", "ward", "term:Ward"],
+  ] as const)(
+    "searches real bundled quick-reference rules for %s",
+    (system, query, expectedRow) => {
+      const view = renderSearch(system)
+      fireEvent.press(screen.getByTestId("board-search-tab-rules"))
+      type(query)
+      expect(rowKeys()).toContain(expectedRow)
+      view.unmount()
+    },
+  )
 })

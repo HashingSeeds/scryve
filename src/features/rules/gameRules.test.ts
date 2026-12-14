@@ -6,8 +6,8 @@ import { SYSTEMS } from "../../../convex/lib/systems"
 it("openRules opens a link game's page and shows text rules in the app", () => {
   const openURL = jest.spyOn(Linking, "openURL").mockResolvedValue(true)
   const showText = jest.fn()
-  openRules(GAME_RULES.pokemon, showText)
-  expect(openURL).toHaveBeenCalledWith(GAME_RULES.pokemon.pageUrl)
+  openRules(GAME_RULES.riftbound, showText)
+  expect(openURL).toHaveBeenCalledWith(GAME_RULES.riftbound.pageUrl)
   expect(showText).not.toHaveBeenCalled()
   openRules(GAME_RULES.mtg, showText)
   expect(showText).toHaveBeenCalledTimes(1)
@@ -17,9 +17,9 @@ it("openRules opens a link game's page and shows text rules in the app", () => {
 it("openRules tells the player when the official page can't open", async () => {
   jest.spyOn(Linking, "openURL").mockRejectedValue(new Error("no browser"))
   const alert = jest.spyOn(Alert, "alert").mockImplementation(() => undefined)
-  openRules(GAME_RULES.ygo)
+  openRules(GAME_RULES.riftbound)
   await new Promise(process.nextTick)
-  expect(alert).toHaveBeenCalledWith(expect.any(String), GAME_RULES.ygo.pageUrl)
+  expect(alert).toHaveBeenCalledWith(expect.any(String), GAME_RULES.riftbound.pageUrl)
 })
 
 it("Magic table item rules name real counters or designations and rule numbers", () => {

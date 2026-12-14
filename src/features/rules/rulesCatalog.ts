@@ -5,6 +5,13 @@ import { FAB_RULE_REFERENCE, parseFabRules } from "./fabRules"
 import { fabKeyword, magicKeyword, onePieceKeyword, type KeywordRule } from "./keywords"
 import { MAGIC_RULE_REFERENCE, parseMagicRules } from "./magicRules"
 import { MAGIC_PHRASINGS } from "./phrasings"
+import {
+  LORCANA_QUICK_REFERENCE,
+  POKEMON_QUICK_REFERENCE,
+  QUICK_REFERENCE_RULE,
+  quickReferenceKeyword,
+  YGO_QUICK_REFERENCE,
+} from "./quickReference"
 import { FAB_SLANG, MAGIC_SLANG } from "./slang"
 import type { Sliced } from "./slices"
 import type { SYSTEMS, SystemId } from "../../../convex/lib/systems"
@@ -14,19 +21,29 @@ type MagicTableItemId = (MagicTable["counters"] | MagicTable["designations"])[nu
 type FabTableItemId = (typeof SYSTEMS)["fab"]["table"]["designations"][number]["id"]
 type OnePieceTableItemId = (typeof SYSTEMS)["onepiece"]["table"]["counters"][number]["id"]
 
-export type TextRules = {
+type BaseTextRules = {
   kind: "text"
-  format?: "text" | "pdf"
-  url: string
   pageUrl: string
   publisher: string
   cacheKey: string
-  parse: (text: string) => Sliced<ComprehensiveRules | undefined>
   references: RegExp
-  revalidate?: true
   keyword?: (rules: ComprehensiveRules, name: string) => KeywordRule | undefined
   tableItemRules: Readonly<Partial<Record<string, string>>>
 }
+
+export type RemoteTextRules = BaseTextRules & {
+  format?: "text" | "pdf"
+  url: string
+  parse: (text: string) => Sliced<ComprehensiveRules | undefined>
+  revalidate?: true
+}
+
+export type BundledTextRules = BaseTextRules & {
+  format: "bundled"
+  bundled: () => ComprehensiveRules
+}
+
+export type TextRules = RemoteTextRules | BundledTextRules
 export type GameRules = TextRules | { kind: "link"; pageUrl: string }
 
 function* searchable(
@@ -60,9 +77,39 @@ export const GAME_RULES = {
       initiative: "726",
     } satisfies Partial<Record<MagicTableItemId, string>>,
   },
-  pokemon: { kind: "link", pageUrl: "https://www.pokemon.com/us/pokemon-tcg/rules" },
-  ygo: { kind: "link", pageUrl: "https://www.yugioh-card.com/en/rulebook/" },
-  lorcana: { kind: "link", pageUrl: "https://www.disneylorcana.com/en-US/resources" },
+  pokemon: {
+    kind: "text",
+    format: "bundled",
+    pageUrl: "https://www.pokemon.com/us/pokemon-tcg/rules",
+    publisher: "Pokémon",
+    cacheKey: "scryve.rules.pokemon",
+    bundled: () => POKEMON_QUICK_REFERENCE,
+    references: QUICK_REFERENCE_RULE,
+    keyword: quickReferenceKeyword,
+    tableItemRules: {},
+  },
+  ygo: {
+    kind: "text",
+    format: "bundled",
+    pageUrl: "https://www.yugioh-card.com/en/rulebook/",
+    publisher: "Konami",
+    cacheKey: "scryve.rules.ygo",
+    bundled: () => YGO_QUICK_REFERENCE,
+    references: QUICK_REFERENCE_RULE,
+    keyword: quickReferenceKeyword,
+    tableItemRules: {},
+  },
+  lorcana: {
+    kind: "text",
+    format: "bundled",
+    pageUrl: "https://www.disneylorcana.com/en-US/resources",
+    publisher: "Ravensburger",
+    cacheKey: "scryve.rules.lorcana",
+    bundled: () => LORCANA_QUICK_REFERENCE,
+    references: QUICK_REFERENCE_RULE,
+    keyword: quickReferenceKeyword,
+    tableItemRules: {},
+  },
   fab: {
     kind: "text",
     url: "https://rules.fabtcg.com/txt/latest/en-fab-cr.txt",
