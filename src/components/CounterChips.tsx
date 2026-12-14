@@ -4,7 +4,14 @@ import { AccessibilityInfo, Platform, ScrollView, StyleSheet, View } from "react
 import Animated, { FadeIn, FadeOut } from "react-native-reanimated"
 import Svg, { Circle, Path } from "react-native-svg"
 
-import { toolLabel, type DiceTool } from "@/features/game/dice"
+import {
+  rollLabel,
+  rollValueLabel,
+  rollValueShortLabel,
+  toolLabel,
+  type DiceRoll,
+  type DiceTool,
+} from "@/features/game/dice"
 import { tableItemLabel, tableItemShortLabel, type TableRules } from "@/features/game/playSystems"
 import { rememberCounterName, suggestedCounterNames } from "@/features/game/recentCounterNames"
 import type { TableRuntime } from "@/features/game/tableRuntime"
@@ -203,9 +210,19 @@ const RULE_LINK_WIDTH = 28
 /** why: a column narrower than this gives its label the room instead, and a long press on the option opens its rule. */
 const RULE_BUTTON_COLUMN = 132
 
-type Sheet = { kind: "edit"; counterId: string } | { kind: "add" } | { kind: "name" }
+type Sheet =
+  { kind: "edit"; counterId: string } | { kind: "roll" } | { kind: "add" } | { kind: "name" }
 
 const ADD_TRIGGER = "add"
+const ROLL_TRIGGER = "\u0000roll"
+const ROLL_FULL_KEY = "\u0000roll-full"
+const ROLL_SHORT_KEY = "\u0000roll-short"
+const ROLL_ICON_KEY = "\u0000roll-icon"
+const ROLL_MEASURES = [
+  { size: "full", key: ROLL_FULL_KEY, coinOnly: false },
+  { size: "short", key: ROLL_SHORT_KEY, coinOnly: true },
+  { size: "icon", key: ROLL_ICON_KEY, coinOnly: false },
+] as const
 const LIVE_REGION_REISSUE_MS = 100
 
 function moveFocus(target: View | null | undefined) {
@@ -214,9 +231,18 @@ function moveFocus(target: View | null | undefined) {
   else AccessibilityInfo.sendAccessibilityEvent(target, "focus")
 }
 
+export interface SeatRoll {
+  roll: DiceRoll
+  history: readonly DiceRoll[]
+  editable: boolean
+  onReroll?: (tool: DiceTool, options?: { immediate?: boolean }) => void
+  onClear?: () => void
+}
+
 export interface CounterChipsProps {
   seat: SeatTable
   dice?: SeatDiceBag
+  roll?: SeatRoll
   bagAt: ({ right: number } | { left: number }) & { bottom: number }
   seatNumber: number
   identity: string
@@ -243,6 +269,9 @@ type ChipItem =
       value: number
       lethal: boolean
     }
+  | { kind: "roll"; key: string; roll: DiceRoll }
+
+export type RollChipSize = "full" | "short" | "icon"
 
 const OVERFLOW_KEY = "\u0000overflow"
 
@@ -263,6 +292,42 @@ export function fitChips(
     shown += 1
   }
   return { shown, overflow: widths.length - shown }
+}
+
+export function fitChipsWithRoll(input: {
+  widths: readonly number[]
+  rollIndex: number
+  rollWidths: { full: number; short?: number; icon: number }
+  room: number
+  gap: number
+  overflowWidth: number
+}): { shown: number; overflow: number; rollSize: RollChipSize } {
+  const { widths, rollIndex, rollWidths, room, gap, overflowWidth } = input
+  const variants: readonly RollChipSize[] =
+    rollWidths.short !== undefined ? ["full", "short", "icon"] : ["full", "icon"]
+  const widthFor = (size: RollChipSize) =>
+    size === "full"
+      ? rollWidths.full
+      : size === "short"
+        ? (rollWidths.short ?? rollWidths.full)
+        : rollWidths.icon
+  const withRoll = (size: RollChipSize) =>
+    widths.map((width, index) => (index === rollIndex ? widthFor(size) : width))
+
+  for (const size of variants) {
+    const fit = fitChips(withRoll(size), room, gap, overflowWidth)
+    if (fit.overflow === 0 && fit.shown === widths.length) return { ...fit, rollSize: size }
+  }
+
+  let best = {
+    ...fitChips(withRoll(variants[0]), room, gap, overflowWidth),
+    rollSize: variants[0],
+  }
+  for (const size of variants.slice(1)) {
+    const candidate = fitChips(withRoll(size), room, gap, overflowWidth)
+    if (candidate.shown > best.shown) best = { ...candidate, rollSize: size }
+  }
+  return best
 }
 
 export function chipRowOrigin(input: {
@@ -299,6 +364,7 @@ export const CounterChips = memo(function CounterChips({
   onRowWidth,
   bagless,
   dice,
+  roll,
   bagAt,
   onSheetOpenChange,
 }: CounterChipsProps) {
@@ -340,6 +406,7 @@ export const CounterChips = memo(function CounterChips({
           ]
         : []
     }),
+    ...(roll ? [{ kind: "roll" as const, key: ROLL_TRIGGER, roll: roll.roll }] : []),
   ]
   const [widths, setWidths] = useState<Readonly<Record<string, number>>>({})
   const measure = (key: string, width: number) =>
@@ -351,12 +418,17 @@ export const CounterChips = memo(function CounterChips({
     onRowWidth?.(shownRowWidth)
   }, [onRowWidth, shownRowWidth])
   const sheetOpen = sheet !== null
+  const canOpenSheet = editable || !!dice || !!roll
 
   useEffect(() => {
-    if (editable) return
+    if (canOpenSheet) return
     returnFocusTo.current = null
     setSheet(null)
-  }, [editable])
+  }, [canOpenSheet])
+
+  useEffect(() => {
+    if (sheet?.kind === "roll" && !roll) setSheet(null)
+  }, [roll, sheet?.kind])
 
   useEffect(() => {
     if (sheetOpen || returnFocusTo.current === null) return
@@ -409,23 +481,61 @@ export const CounterChips = memo(function CounterChips({
     ),
   )
   const unmeasured = compact ? COMPACT_CHIP_WIDTH : CHIP_SIZE
-  const fit = fitChips(
-    items.map((item) => widths[item.key] ?? unmeasured),
-    room,
-    chipGap,
-    widths[OVERFLOW_KEY] ?? unmeasured,
-  )
+  const rollIndex = items.findIndex((item) => item.kind === "roll")
+  const fit =
+    rollIndex >= 0 && roll
+      ? fitChipsWithRoll({
+          widths: items.map((item) => widths[item.key] ?? unmeasured),
+          rollIndex,
+          rollWidths: {
+            full: widths[ROLL_FULL_KEY] ?? unmeasured,
+            ...(roll.roll.tool === "coin"
+              ? { short: widths[ROLL_SHORT_KEY] ?? unmeasured }
+              : undefined),
+            icon: widths[ROLL_ICON_KEY] ?? unmeasured,
+          },
+          room,
+          gap: chipGap,
+          overflowWidth: widths[OVERFLOW_KEY] ?? unmeasured,
+        })
+      : {
+          ...fitChips(
+            items.map((item) => widths[item.key] ?? unmeasured),
+            room,
+            chipGap,
+            widths[OVERFLOW_KEY] ?? unmeasured,
+          ),
+          rollSize: "full" as const,
+        }
   const chipBox = themed(compact ? $compactChip : $chip)
   // why: the overflow chip opens the sheet only when the bag is shown; otherwise it is a plain label.
   const overflowBox = [chipBox, bagShown && $tappableChip]
+  const rollChipStyle = (size: RollChipSize) => [
+    chipBox,
+    roll?.editable && size !== "icon" && $tappableChip,
+  ]
   const chipStyleOf = (item: ChipItem) => [
     chipBox,
     editable && item.kind === "counter" && $tappableChip,
     item.kind === "counter" && item.lethal && { borderColor: foreground },
   ]
+  const rollFace = (value: DiceRoll, size: RollChipSize) => (
+    <>
+      <DieFace tool={value.tool} size={glyphSize} color={foreground} />
+      {size === "icon" ? null : (
+        <Text
+          text={size === "short" ? rollValueShortLabel(value) : rollValueLabel(value)}
+          weight="medium"
+          maxFontSizeMultiplier={1.2}
+          style={[themed(compact ? $compactValue : $value), { color: foreground }]}
+        />
+      )}
+    </>
+  )
   const chipFace = (item: ChipItem) => {
     if (item.kind === "designation")
       return <TableGlyph id={item.designation.id} size={glyphSize} color={foreground} />
+    if (item.kind === "roll") return rollFace(item.roll, fit.rollSize)
     const customName = customCounterNameOf(item.counter.id)
     return (
       <>
@@ -481,15 +591,31 @@ export const CounterChips = memo(function CounterChips({
             importantForAccessibility="no-hide-descendants"
             style={[$measureRow, { gap: chipGap }]}
           >
-            {items.map((item) => (
-              <View
-                key={item.key}
-                onLayout={({ nativeEvent }) => measure(item.key, nativeEvent.layout.width)}
-                style={chipStyleOf(item)}
-              >
-                {chipFace(item)}
-              </View>
-            ))}
+            {items.map((item) =>
+              item.kind === "roll" ? null : (
+                <View
+                  key={item.key}
+                  onLayout={({ nativeEvent }) => measure(item.key, nativeEvent.layout.width)}
+                  style={chipStyleOf(item)}
+                >
+                  {chipFace(item)}
+                </View>
+              ),
+            )}
+            {roll
+              ? ROLL_MEASURES.map(({ size, key, coinOnly }) =>
+                  coinOnly && roll.roll.tool !== "coin" ? null : (
+                    <View
+                      key={key}
+                      testID={`roll-measure-${size}-${seatNumber}`}
+                      onLayout={({ nativeEvent }) => measure(key, nativeEvent.layout.width)}
+                      style={rollChipStyle(size)}
+                    >
+                      {rollFace(roll.roll, size)}
+                    </View>
+                  ),
+                )
+              : null}
             <View
               onLayout={({ nativeEvent }) => measure(OVERFLOW_KEY, nativeEvent.layout.width)}
               style={overflowBox}
@@ -524,6 +650,72 @@ export const CounterChips = memo(function CounterChips({
                     {chipFace(item)}
                   </View>
                 )
+              if (item.kind === "roll") {
+                const label = rollLabel(identity, item.roll)
+                const rStyle = rollChipStyle(fit.rollSize)
+                if (!roll?.editable)
+                  return (
+                    <BoardPressable
+                      key={item.key}
+                      ref={trigger(ROLL_TRIGGER)}
+                      testID={`dice-chip-${seatNumber}-${item.roll.tool}`}
+                      accessibilityRole="button"
+                      accessibilityLabel={label}
+                      accessibilityHint={translate("board:dice.rollDetails")}
+                      hitSlop={{ top: 6, bottom: 6 }}
+                      onPress={() => openSheet({ kind: "roll" }, ROLL_TRIGGER)}
+                      style={({ pressed }) => [
+                        rStyle,
+                        pressed && { backgroundColor: overlayTint(foreground, 0.14) },
+                      ]}
+                    >
+                      {rollFace(item.roll, fit.rollSize)}
+                    </BoardPressable>
+                  )
+                return (
+                  <BoardPressable
+                    key={item.key}
+                    ref={trigger(ROLL_TRIGGER)}
+                    testID={`dice-chip-${seatNumber}-${item.roll.tool}`}
+                    accessibilityRole="button"
+                    accessibilityLabel={label}
+                    accessibilityHint={translate(
+                      item.roll.tool === "coin"
+                        ? "board:dice.coinChipHint"
+                        : "board:dice.rollChipHint",
+                    )}
+                    accessibilityActions={[
+                      { name: "activate" },
+                      { name: "longpress", label: translate("board:dice.rollDetails") },
+                    ]}
+                    onAccessibilityAction={({ nativeEvent }) => {
+                      if (nativeEvent.actionName === "longpress")
+                        openSheet({ kind: "roll" }, ROLL_TRIGGER)
+                      else if (nativeEvent.actionName === "activate")
+                        roll.onReroll?.(item.roll.tool)
+                    }}
+                    hitSlop={{ top: 6, bottom: 6 }}
+                    delayLongPress={450}
+                    onPressIn={() => {
+                      longPressed.current = false
+                    }}
+                    onLongPress={() => {
+                      longPressed.current = true
+                      openSheet({ kind: "roll" }, ROLL_TRIGGER)
+                    }}
+                    onPress={() => {
+                      if (longPressed.current) return
+                      roll.onReroll?.(item.roll.tool)
+                    }}
+                    style={({ pressed }) => [
+                      rStyle,
+                      pressed && { backgroundColor: overlayTint(foreground, 0.14) },
+                    ]}
+                  >
+                    {rollFace(item.roll, fit.rollSize)}
+                  </BoardPressable>
+                )
+              }
               const { counter, value } = item
               const counterLabel = tableItemLabel(counter)
               const label = translate("board:counters.seatItem", { identity, label: counterLabel })
@@ -681,6 +873,7 @@ export const CounterChips = memo(function CounterChips({
           compact={compact}
           frame={frame}
           width={frameWidth}
+          height={frameHeight}
           contentRotation={contentRotation}
           contentInsets={contentInsets}
           closeSlop={bagSlop}
@@ -691,7 +884,9 @@ export const CounterChips = memo(function CounterChips({
           }}
           topClearance={top}
           dice={dice}
+          roll={roll}
           onEdit={(counterId) => setSheet({ kind: "edit", counterId })}
+          onOpenRoll={() => setSheet({ kind: "roll" })}
           onName={() => setSheet({ kind: "name" })}
           onClose={() => setSheet(null)}
         />
@@ -747,13 +942,16 @@ function CounterSheet({
   compact,
   frame,
   width,
+  height,
   contentRotation,
   contentInsets,
   closeButton,
   closeSlop,
   topClearance,
   dice,
+  roll,
   onEdit,
+  onOpenRoll,
   onName,
   onClose,
 }: {
@@ -765,6 +963,7 @@ function CounterSheet({
   compact?: boolean
   frame: ViewStyle
   width: number
+  height: number
   contentRotation: LifeCardContentRotation
   contentInsets?: LifeCardContentInsets
   /** why: Close sits exactly where the bag was, so the same tap opens and closes the sheet. */
@@ -772,7 +971,9 @@ function CounterSheet({
   closeSlop: Insets
   topClearance: number
   dice?: SeatDiceBag
+  roll?: SeatRoll
   onEdit: (counterId: string) => void
+  onOpenRoll: () => void
   onName: () => void
   onClose: () => void
 }) {
@@ -921,6 +1122,19 @@ function CounterSheet({
               />
             </View>
           </>
+        ) : sheet.kind === "roll" && roll ? (
+          <RollSheetBody
+            seatNumber={seatNumber}
+            roll={roll}
+            ink={ink}
+            compact={compact}
+            short={height < SHORT_ROLL_SHEET_HEIGHT}
+            firstControl={firstControl}
+            onRemove={() => {
+              roll.onClear?.()
+              onClose()
+            }}
+          />
         ) : sheet.kind === "name" ? (
           <View style={[$fill, KEYBOARD_CLEAR_HALF[contentRotation]]}>
             <NameCounter
@@ -1029,6 +1243,22 @@ function CounterSheet({
                         />
                       )
                     })}
+                    {roll ? (
+                      <ActiveRollOption
+                        seatNumber={seatNumber}
+                        roll={roll.roll}
+                        ink={ink}
+                        oneColumn={oneColumn}
+                        stacked={strip}
+                        iconOnly={iconOnly}
+                        slide={slide}
+                        fade={fade}
+                        onPress={() => {
+                          if (split && allDice) return setAllDice(false)
+                          onOpenRoll()
+                        }}
+                      />
+                    ) : null}
                     {offersCustom ? (
                       <SheetOption
                         ref={
@@ -1082,6 +1312,7 @@ function CounterSheet({
                   <DiceSection
                     seatNumber={seatNumber}
                     dice={dice}
+                    roll={!showTrackers ? roll : undefined}
                     ink={ink}
                     compact={compact}
                     narrow={split}
@@ -1090,6 +1321,7 @@ function CounterSheet({
                     slide={slide}
                     fade={fade}
                     onAllDice={() => setAllDice((open) => !open)}
+                    onOpenRoll={onOpenRoll}
                     onRolled={onClose}
                   />
                 </Animated.View>
@@ -1118,6 +1350,227 @@ function CounterSheet({
           <TableGlyph id="close" size={compact ? 13 : 15} color={ink} />
         </BoardPressable>
       </View>
+    </Animated.View>
+  )
+}
+
+function RollSheetBody({
+  seatNumber,
+  roll,
+  ink,
+  compact,
+  short,
+  firstControl,
+  onRemove,
+}: {
+  seatNumber: number
+  roll: SeatRoll
+  ink: string
+  compact?: boolean
+  short: boolean
+  firstControl: Ref<View>
+  onRemove: () => void
+}) {
+  const { themed } = useAppTheme()
+  const isCoin = roll.roll.tool === "coin"
+  const actionLabel = translate(isCoin ? "board:dice.flipAgain" : "board:dice.rollAgain")
+  const history = roll.history.length > 0 ? roll.history : [roll.roll]
+  const tightHero = Boolean(compact) || short
+  const rerollContent = (
+    <View pointerEvents="none" style={$rollHeroInner}>
+      <View style={themed($rollHeroRow)}>
+        <DieFace tool={roll.roll.tool} size={tightHero ? 20 : 28} color={ink} />
+        <Text
+          testID={`roll-sheet-value-${seatNumber}`}
+          text={rollValueLabel(roll.roll)}
+          weight="bold"
+          accessible={false}
+          numberOfLines={1}
+          maxFontSizeMultiplier={1.2}
+          style={[themed(tightHero ? $compactRollHeroValue : $rollHeroValue), { color: ink }]}
+        />
+      </View>
+      {roll.editable ? (
+        <Text
+          text={actionLabel}
+          weight="semiBold"
+          size="xxs"
+          accessible={false}
+          numberOfLines={1}
+          maxFontSizeMultiplier={1.2}
+          style={[{ color: ink }, $muted]}
+        />
+      ) : null}
+    </View>
+  )
+  return (
+    <>
+      <View pointerEvents="none" style={themed($sheetHeader)}>
+        <DieFace tool={roll.roll.tool} size={15} color={ink} />
+        <Text
+          text={toolLabel(roll.roll.tool)}
+          weight="bold"
+          size="xs"
+          numberOfLines={1}
+          style={[$shrink, { color: ink }]}
+        />
+      </View>
+      <View style={[themed($rollSheetBody), short && themed($shortRollSheetBody)]}>
+        {roll.editable ? (
+          <BoardPressable
+            ref={firstControl}
+            testID={`roll-sheet-reroll-${seatNumber}`}
+            accessibilityRole="button"
+            accessibilityLabel={actionLabel}
+            onPress={() => roll.onReroll?.(roll.roll.tool, { immediate: true })}
+            style={({ pressed }) => [
+              themed(tightHero ? $compactRollHeroButton : $rollHeroButton),
+              {
+                backgroundColor: overlayTint(ink, pressed ? 0.22 : 0.12),
+                borderColor: overlayTint(ink, 0.32),
+              },
+            ]}
+          >
+            {rerollContent}
+          </BoardPressable>
+        ) : (
+          <View
+            style={[
+              themed(tightHero ? $compactRollHeroButton : $rollHeroButton),
+              {
+                backgroundColor: overlayTint(ink, 0.1),
+                borderColor: overlayTint(ink, 0.24),
+              },
+            ]}
+          >
+            {rerollContent}
+          </View>
+        )}
+        <View style={[themed($rollHistorySection), short && $shortRollHistorySection]}>
+          <Text
+            tx="board:dice.rollHistory"
+            weight="semiBold"
+            size="xxs"
+            maxFontSizeMultiplier={1.2}
+            style={[{ color: ink }, $muted]}
+          />
+          <ScrollView
+            testID={`roll-sheet-history-${seatNumber}`}
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={themed($rollHistoryRow)}
+          >
+            {history.map((entry, index) => (
+              <View
+                key={`${index}-${entry.tool}-${entry.value}`}
+                testID={`roll-history-item-${seatNumber}-${index}`}
+                style={[
+                  themed($rollHistoryChip),
+                  {
+                    backgroundColor: overlayTint(ink, index === 0 ? 0.18 : 0.08),
+                    borderColor: overlayTint(ink, index === 0 ? 0.45 : 0.2),
+                  },
+                ]}
+              >
+                <DieFace tool={entry.tool} size={12} color={ink} />
+                <Text
+                  text={rollValueLabel(entry)}
+                  size="xxs"
+                  weight={index === 0 ? "bold" : "medium"}
+                  maxFontSizeMultiplier={1.2}
+                  style={{ color: ink }}
+                />
+              </View>
+            ))}
+          </ScrollView>
+        </View>
+      </View>
+      {roll.editable ? (
+        <View pointerEvents="box-none" style={themed($sheetFooter)}>
+          <SheetTextButton
+            testID={`roll-remove-${seatNumber}`}
+            text={translate("common:remove")}
+            accessibilityLabel={translate("board:dice.removeRoll", {
+              tool: toolLabel(roll.roll.tool),
+            })}
+            ink={ink}
+            onPress={onRemove}
+          />
+        </View>
+      ) : null}
+    </>
+  )
+}
+
+function ActiveRollOption({
+  seatNumber,
+  roll,
+  ink,
+  iconOnly,
+  stacked,
+  oneColumn,
+  slide,
+  fade,
+  onPress,
+}: {
+  seatNumber: number
+  roll: DiceRoll
+  ink: string
+  iconOnly?: boolean
+  stacked?: boolean
+  oneColumn?: boolean
+  slide?: ReturnType<typeof useCornerSlide>
+  fade?: boolean
+  onPress: () => void
+}) {
+  const { themed } = useAppTheme()
+  const fadeIn = fade ? FadeIn.duration(SHEET_FADE_MS) : undefined
+  const fadeOut = fade ? FadeOut.duration(SHEET_FADE_MS) : undefined
+  const label = toolLabel(roll.tool)
+  const value = rollValueLabel(roll)
+  return (
+    <Animated.View layout={slide} style={[$optionCell, oneColumn && !iconOnly && $oneColumnCell]}>
+      <BoardPressable
+        testID={`counter-option-${seatNumber}-roll`}
+        accessibilityRole="button"
+        accessibilityLabel={translate("board:counters.seatItem", { identity: label, label: value })}
+        onPress={onPress}
+        style={({ pressed }) => [
+          themed($option),
+          stacked && $stackedOption,
+          $optionFill,
+          pressed && { backgroundColor: overlayTint(ink, 0.14) },
+        ]}
+      >
+        <Animated.View layout={slide}>
+          <DieFace tool={roll.tool} size={16} color={ink} />
+        </Animated.View>
+        {iconOnly ? (
+          <Text
+            text={rollValueShortLabel(roll)}
+            weight="bold"
+            size="xs"
+            style={[themed($optionValue), { color: ink }]}
+          />
+        ) : (
+          <Animated.View entering={fadeIn} exiting={fadeOut} style={themed($optionWords)}>
+            <Text
+              text={value}
+              weight="bold"
+              size="xs"
+              numberOfLines={1}
+              style={[themed($optionValue), { color: ink }]}
+            />
+            <Text
+              text={label}
+              weight="medium"
+              size="xxs"
+              numberOfLines={1}
+              style={[themed($optionLabel), { color: ink }, $muted]}
+            />
+          </Animated.View>
+        )}
+      </BoardPressable>
     </Animated.View>
   )
 }
@@ -1208,6 +1661,7 @@ const QUICK_DICE: readonly DiceTool[] = ["d20", "d6", "coin"]
 function DiceSection({
   seatNumber,
   dice,
+  roll,
   ink,
   compact,
   narrow,
@@ -1216,10 +1670,12 @@ function DiceSection({
   slide,
   fade,
   onAllDice,
+  onOpenRoll,
   onRolled,
 }: {
   seatNumber: number
   dice: SheetDice
+  roll?: SeatRoll
   ink: string
   compact?: boolean
   narrow: boolean
@@ -1228,6 +1684,7 @@ function DiceSection({
   slide?: ReturnType<typeof useCornerSlide>
   fade: boolean
   onAllDice: () => void
+  onOpenRoll: () => void
   onRolled: () => void
 }) {
   const { themed } = useAppTheme()
@@ -1237,6 +1694,33 @@ function DiceSection({
   const toolStyle = [themed($diceTool), slim && $slimDiceTool]
   return (
     <View style={themed($diceTools)}>
+      {roll ? (
+        <BoardPressable
+          testID={`counter-option-${seatNumber}-roll`}
+          accessibilityRole="button"
+          accessibilityLabel={translate("board:counters.seatItem", {
+            identity: toolLabel(roll.roll.tool),
+            label: rollValueLabel(roll.roll),
+          })}
+          onPress={onOpenRoll}
+          style={({ pressed }) => [
+            themed($diceActiveRollPill),
+            {
+              backgroundColor: overlayTint(ink, pressed ? 0.22 : 0.12),
+              borderColor: overlayTint(ink, 0.35),
+            },
+          ]}
+        >
+          <DieFace tool={roll.roll.tool} size={15} color={ink} />
+          <Text
+            text={rollValueLabel(roll.roll)}
+            weight="bold"
+            size="xs"
+            numberOfLines={1}
+            style={{ color: ink }}
+          />
+        </BoardPressable>
+      ) : null}
       {openPlane ? (
         <Animated.View layout={slide}>
           <BoardPressable
@@ -1771,4 +2255,105 @@ const $selectedDot: ThemedStyle<ViewStyle> = () => ({
   height: 6,
   borderRadius: radius.full,
   marginLeft: "auto",
+})
+
+const SHORT_ROLL_SHEET_HEIGHT = 240
+
+const $rollSheetBody: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  flex: 1,
+  alignItems: "center",
+  justifyContent: "center",
+  gap: spacing.xs,
+  paddingVertical: spacing.xxs,
+})
+
+const $shortRollSheetBody: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  flexDirection: "row",
+  alignItems: "center",
+  justifyContent: "flex-start",
+  gap: spacing.sm,
+  paddingVertical: spacing.xxxs,
+})
+
+const $rollHeroInner: ViewStyle = { alignItems: "center", justifyContent: "center" }
+
+const $rollHeroButton: ThemedStyle<ViewStyle> = ({ spacing, radius }) => ({
+  alignItems: "center",
+  justifyContent: "center",
+  gap: spacing.xxxs,
+  minWidth: 132,
+  paddingHorizontal: spacing.md,
+  paddingVertical: spacing.xs,
+  borderRadius: radius.lg,
+  borderWidth: 1,
+})
+
+const $compactRollHeroButton: ThemedStyle<ViewStyle> = ({ spacing, radius }) => ({
+  alignItems: "center",
+  justifyContent: "center",
+  gap: spacing.xxxs,
+  minWidth: 108,
+  paddingHorizontal: spacing.sm,
+  paddingVertical: spacing.xxs,
+  borderRadius: radius.md,
+  borderWidth: 1,
+})
+
+const $rollHeroRow: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  flexDirection: "row",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: spacing.xs,
+})
+
+const $rollHeroValue: ThemedStyle<TextStyle> = () => ({
+  fontSize: 28,
+  lineHeight: 34,
+  fontVariant: ["tabular-nums"],
+})
+
+const $compactRollHeroValue: ThemedStyle<TextStyle> = () => ({
+  fontSize: 20,
+  lineHeight: 24,
+  fontVariant: ["tabular-nums"],
+})
+
+const $rollHistorySection: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  width: "100%",
+  alignItems: "center",
+  gap: spacing.xxxs,
+})
+
+const $shortRollHistorySection: ViewStyle = {
+  flex: 1,
+  width: undefined,
+  alignItems: "flex-start",
+  minWidth: 0,
+}
+
+const $rollHistoryRow: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  flexDirection: "row",
+  alignItems: "center",
+  gap: spacing.xxs,
+  paddingHorizontal: spacing.xxs,
+})
+
+const $rollHistoryChip: ThemedStyle<ViewStyle> = ({ spacing, radius }) => ({
+  flexDirection: "row",
+  alignItems: "center",
+  gap: spacing.xxxs,
+  paddingHorizontal: spacing.xs,
+  paddingVertical: spacing.xxxs,
+  borderRadius: radius.full,
+  borderWidth: 1,
+})
+
+const $diceActiveRollPill: ThemedStyle<ViewStyle> = ({ spacing, radius }) => ({
+  flexDirection: "row",
+  alignItems: "center",
+  gap: spacing.xxs,
+  paddingHorizontal: spacing.xs,
+  minHeight: 32,
+  borderRadius: radius.full,
+  borderWidth: 1,
 })

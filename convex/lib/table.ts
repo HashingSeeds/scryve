@@ -27,10 +27,12 @@ export const POKEMON_HP_FACET = "hp"
 export const POISON_CHECKUP_DAMAGE = 10
 export const BURN_CHECKUP_DAMAGE = 20
 /** why: an older install's strict parser drops a table with any field it does not know, so each client gets only the fields of the version it sends. */
-export const TABLE_VERSION = 6
+export const TABLE_VERSION = 7
 export const TURN_TABLE_VERSION = 3
 export const CUSTOM_COUNTER_TABLE_VERSION = 4
 export const MODES_TABLE_VERSION = 5
+export const ROLL_TABLE_VERSION = 7
+export const MAX_TABLE_ROLL_HISTORY = 20
 export const CUSTOM_COUNTER_PREFIX = "custom:"
 export const MAX_CUSTOM_COUNTERS = 4
 export const MAX_CUSTOM_COUNTER_NAME_LENGTH = 20
@@ -85,10 +87,41 @@ export const pokemonBoardValidator = v.object({
 
 export const customCounterValidator = v.object({ name: v.string(), value: v.number() })
 
+export const SEAT_DIE_SIDES = {
+  d4: 4,
+  d6: 6,
+  d8: 8,
+  d10: 10,
+  d12: 12,
+  d20: 20,
+  d100: 100,
+} as const
+
+export const seatBagDieValidator = v.union(
+  v.literal("d4"),
+  v.literal("d6"),
+  v.literal("d8"),
+  v.literal("d10"),
+  v.literal("d12"),
+  v.literal("d20"),
+  v.literal("d100"),
+)
+
+export const seatCoinFaceValidator = v.union(v.literal("Heads"), v.literal("Tails"))
+
+export const seatRollValidator = v.union(
+  v.object({ tool: seatBagDieValidator, value: v.number() }),
+  v.object({ tool: v.literal("coin"), value: seatCoinFaceValidator }),
+)
+
+export type TableRoll = Infer<typeof seatRollValidator>
+
 export const playerTableValidator = v.object({
   counters: v.optional(v.record(v.string(), v.number())),
   customCounters: v.optional(v.array(customCounterValidator)),
   pokemon: v.optional(pokemonBoardValidator),
+  roll: v.optional(seatRollValidator),
+  rollHistory: v.optional(v.array(seatRollValidator)),
 })
 
 export const tableStateValidator = v.object({
@@ -172,6 +205,15 @@ export const tableActionValidator = v.union(
     pokemonId: v.string(),
     coin: v.optional(coinValidator),
     takerPlayerId: v.optional(v.string()),
+  }),
+  v.object({
+    kind: v.literal("roll.recorded"),
+    playerId: v.string(),
+    roll: seatRollValidator,
+  }),
+  v.object({
+    kind: v.literal("roll.cleared"),
+    playerId: v.string(),
   }),
   ...turnActionValidators,
   ...modeActionValidators,
@@ -273,6 +315,8 @@ export function seatTable(seat: PlayerTable): PlayerTable {
     ...(seat.counters ? { counters: seat.counters } : {}),
     ...(seat.customCounters?.length ? { customCounters: seat.customCounters } : {}),
     ...(seat.pokemon ? { pokemon: seat.pokemon } : {}),
+    ...(seat.roll ? { roll: seat.roll } : {}),
+    ...(seat.rollHistory?.length ? { rollHistory: seat.rollHistory } : {}),
   }
 }
 
@@ -523,6 +567,33 @@ export function applyTableAction(
     })
     if (modes === null) return null
     return modes === table.modes ? unchanged : { table: { ...table, modes }, life: [] }
+  }
+
+  if (action.kind === "roll.recorded") {
+    if (!isValidSeatRoll(action.roll)) return null
+    const player = playerTableOf(table, action.playerId)
+    const rollHistory = [action.roll, ...(player.rollHistory ?? [])].slice(
+      0,
+      MAX_TABLE_ROLL_HISTORY,
+    )
+    return {
+      table: withPlayer(table, action.playerId, {
+        ...player,
+        roll: action.roll,
+        rollHistory,
+      }),
+      life: [],
+    }
+  }
+
+  if (action.kind === "roll.cleared") {
+    const player = playerTableOf(table, action.playerId)
+    if (player.roll === undefined) return unchanged
+    const { roll: _cleared, ...rest } = player
+    return {
+      table: withPlayer(table, action.playerId, rest),
+      life: [],
+    }
   }
 
   if (action.kind === "counter.changed") {
@@ -810,11 +881,20 @@ export function isValidTableSnapshot(
           )
         }) &&
         isValidCustomCounters(player.customCounters, rules) &&
+        (player.roll === undefined || isValidSeatRoll(player.roll)) &&
+        (player.rollHistory === undefined ||
+          (player.rollHistory.length <= MAX_TABLE_ROLL_HISTORY &&
+            player.rollHistory.every(isValidSeatRoll))) &&
         (player.pokemon === undefined ||
           (rules.pokemon !== undefined &&
             isValidBoard(player.pokemon, playerId, rules.pokemon, playerIds))),
     )
   )
+}
+
+function isValidSeatRoll(roll: TableRoll): boolean {
+  if (roll.tool === "coin") return roll.value === "Heads" || roll.value === "Tails"
+  return isWholeNumber(roll.value, 1, SEAT_DIE_SIDES[roll.tool])
 }
 
 function isValidCustomCounters(
@@ -870,6 +950,7 @@ export function tableForVersion(table: TableState, tableVersion = 1): TableState
   const { modes, turn, turnGroups, ...beforeTurns } = table
   const turns = tableVersion >= TURN_TABLE_VERSION
   const counters = tableVersion >= CUSTOM_COUNTER_TABLE_VERSION
+  const rolls = tableVersion >= ROLL_TABLE_VERSION
   const conditions = tableVersion >= 2 ? (["poisoned", "burned"] as const) : []
   return {
     ...(turn && turns ? { turn } : {}),
@@ -877,25 +958,32 @@ export function tableForVersion(table: TableState, tableVersion = 1): TableState
     ...(modes && tableVersion >= MODES_TABLE_VERSION ? { modes } : {}),
     ...beforeTurns,
     players: Object.fromEntries(
-      Object.entries(table.players).map(([playerId, { customCounters, ...older }]) => {
-        const player = counters && customCounters ? { ...older, customCounters } : older
-        const board = player.pokemon
-        if (!board) return [playerId, player]
-        const { active, lastKnockout, ...rest } = board
-        const pokemon: PokemonBoard = {
-          ...rest,
-          ...(active ? { active: withConditions(active, active, conditions) } : {}),
-          ...(lastKnockout
-            ? {
-                lastKnockout: {
-                  ...lastKnockout,
-                  pokemon: withConditions(lastKnockout.pokemon, lastKnockout.pokemon, conditions),
-                },
-              }
-            : {}),
-        }
-        return [playerId, { ...player, pokemon }]
-      }),
+      Object.entries(table.players).map(
+        ([playerId, { customCounters, roll, rollHistory, ...older }]) => {
+          const player: PlayerTable = {
+            ...older,
+            ...(counters && customCounters ? { customCounters } : {}),
+            ...(rolls && roll ? { roll } : {}),
+            ...(rolls && rollHistory ? { rollHistory } : {}),
+          }
+          const board = player.pokemon
+          if (!board) return [playerId, player]
+          const { active, lastKnockout, ...rest } = board
+          const pokemon: PokemonBoard = {
+            ...rest,
+            ...(active ? { active: withConditions(active, active, conditions) } : {}),
+            ...(lastKnockout
+              ? {
+                  lastKnockout: {
+                    ...lastKnockout,
+                    pokemon: withConditions(lastKnockout.pokemon, lastKnockout.pokemon, conditions),
+                  },
+                }
+              : {}),
+          }
+          return [playerId, { ...player, pokemon }]
+        },
+      ),
     ),
   }
 }

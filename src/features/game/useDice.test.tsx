@@ -1,6 +1,7 @@
 import { AccessibilityInfo, Platform, Pressable, View } from "react-native"
 import { act, fireEvent, render, renderHook } from "@testing-library/react-native"
 
+import { CounterChips, DICE_ONLY_SEAT, type SeatRoll } from "@/components/CounterChips"
 import { DiceChips } from "@/components/DiceChips"
 import { diceCoversSeat, DiceSeatOverlay } from "@/components/DiceSeatOverlay"
 import { ResultLiveRegion } from "@/components/ResultAnnouncer"
@@ -27,9 +28,20 @@ function Table({ gameId = "game-1", system = "mtg" }: { gameId?: string; system?
       <Pressable testID="dice-flip" onPress={dice.flip} />
       <Pressable testID="game-started" onPress={dice.gameStarted} />
       {players.map((player, index) => {
+        const seatChips = grid.chipsFor(player)
+        const rollChip = seatChips.find((chip) => chip.kind === "roll")
+        const seatRoll: SeatRoll | undefined = rollChip
+          ? {
+              roll: rollChip.roll,
+              history: rollChip.history ?? [rollChip.roll],
+              editable: true,
+              onReroll: (tool, options) => grid.bag.rollFor(player, tool, options),
+              onClear: () => grid.onClearRoll(player),
+            }
+          : undefined
         const seat = {
           view: grid.seatFor(player),
-          chips: grid.chipsFor(player),
+          chips: seatChips,
           onPress: () => grid.onPressSeat(player),
           onChoose: (order: "first" | "second") => grid.onChoose(player, order),
           onPressChip: (chip: Parameters<typeof grid.onPressChip>[1]) =>
@@ -61,6 +73,20 @@ function Table({ gameId = "game-1", system = "mtg" }: { gameId?: string; system?
               chips={seat.chips}
               onPress={seat.onPressChip}
             />
+            {seatRoll ? (
+              <CounterChips
+                seat={DICE_ONLY_SEAT}
+                roll={seatRoll}
+                bagless
+                bagAt={{ right: 16, bottom: 16 }}
+                seatNumber={index + 1}
+                identity={`Seat ${index + 1}, ${player.name}`}
+                color={player.color}
+                foreground="#FFFFFF"
+                contentRotation={0}
+                cardSize={{ width: 320, height: 400 }}
+              />
+            ) : null}
           </View>
         )
       })}
@@ -137,15 +163,28 @@ describe("useDice", () => {
     expect(view.getByTestId("dice-seat-1")).toHaveTextContent("CoinTails")
   })
 
-  it("settles a bloom at once under reduced motion, and a tap clears the chip", () => {
+  it("settles a bloom at once under reduced motion, tap rerolls, and long-press sheet shows history and removes the chip", () => {
     jest.spyOn(reducedMotion, "useReducedMotion").mockReturnValue(true)
-    jest.spyOn(Math, "random").mockReturnValue(0.5)
+    const rolls = [0.5, 0.9, 0.1]
+    jest.spyOn(Math, "random").mockImplementation(() => rolls.shift() ?? 0)
     const view = renderTable()
 
     fireEvent.press(view.getByTestId("bag-d6-1"))
     expect(view.getByTestId("dice-chip-1-d6")).toHaveTextContent("4")
 
     fireEvent.press(view.getByTestId("dice-chip-1-d6"))
+    expect(view.getByTestId("dice-chip-1-d6")).toHaveTextContent("6")
+
+    fireEvent(view.getByTestId("dice-chip-1-d6"), "longPress")
+    expect(view.getByTestId("roll-sheet-value-1")).toHaveTextContent("6")
+    expect(view.getByTestId("roll-history-item-1-0")).toHaveTextContent("6")
+    expect(view.getByTestId("roll-history-item-1-1")).toHaveTextContent("4")
+
+    fireEvent.press(view.getByTestId("roll-sheet-reroll-1"))
+    expect(view.getByTestId("roll-sheet-value-1")).toHaveTextContent("1")
+    expect(view.getByTestId("roll-history-item-1-0")).toHaveTextContent("1")
+
+    fireEvent.press(view.getByTestId("roll-remove-1"))
     expect(view.queryByTestId("dice-chip-1-d6")).toBeNull()
   })
 

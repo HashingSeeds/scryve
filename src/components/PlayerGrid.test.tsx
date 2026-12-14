@@ -423,13 +423,10 @@ describe("PlayerGrid", () => {
 
     fireEvent.press(view.getByTestId("dice-chip-1-claim"))
     expect(onPressChip).toHaveBeenLastCalledWith(seats[1], claim)
-    fireEvent.press(view.getByTestId("dice-chip-1-d20"))
+    fireEvent.press(view.getByTestId("dice-chip-2-d20"))
     expect(onPressChip).toHaveBeenLastCalledWith(seats[1], roll)
-    fireEvent.press(view.getByTestId(`dice-chip-1-${seats[0].id}-d20`))
-    expect(onPressChip).toHaveBeenLastCalledWith(
-      seats[0],
-      expect.objectContaining({ kind: "roll", seatId: seats[0].id }),
-    )
+    fireEvent.press(view.getByTestId("dice-chip-1-d20"))
+    expect(onPressChip).toHaveBeenLastCalledWith(seats[0], roll)
   })
 
   it("draws a foil player's Pro mark in foil on a Pokémon seat, and leaves a free mark flat", () => {

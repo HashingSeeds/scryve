@@ -27,6 +27,7 @@ import { attachesDecks, hasTable, systemDefinition, tableRules } from "../system
 import {
   seatTable,
   MODES_TABLE_VERSION,
+  ROLL_TABLE_VERSION,
   TURN_TABLE_VERSION,
   tableActionIdentity,
   tableForVersion,
@@ -385,7 +386,11 @@ export const lobbyProjection = queryHandler({
       ...(decidedOutcome ? { treacheryOutcome: decidedOutcome } : {}),
       ...(hasTable(gameTableRules(game)) ||
       ((game.turn || game.turnGroups) && (args.tableVersion ?? 1) >= TURN_TABLE_VERSION) ||
-      (game.modes && (args.tableVersion ?? 1) >= MODES_TABLE_VERSION)
+      (game.modes && (args.tableVersion ?? 1) >= MODES_TABLE_VERSION) ||
+      (players.some(
+        (player) => player.roll !== undefined || (player.rollHistory?.length ?? 0) > 0,
+      ) &&
+        (args.tableVersion ?? 1) >= ROLL_TABLE_VERSION)
         ? { table: tableForVersion(tableProjection(game, players), args.tableVersion) }
         : {}),
     }

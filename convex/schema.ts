@@ -14,7 +14,7 @@ import {
 } from "./lib/mulligans"
 import { deckLabelValidator, resultOpponentValidator } from "./lib/opponentDecks"
 import { storedSyncRecordValidator } from "./lib/sync"
-import { customCounterValidator, pokemonBoardValidator } from "./lib/table"
+import { customCounterValidator, pokemonBoardValidator, seatRollValidator } from "./lib/table"
 import { modeSetupValidator, tableModesValidator } from "./lib/tableModes"
 import { gameVariantValidator, treacheryRoleValidator } from "./lib/treachery"
 import { turnGroupsValidator, turnValidator } from "./lib/turns"
@@ -218,6 +218,8 @@ export default defineSchema({
     counters: v.optional(v.record(v.string(), v.number())),
     customCounters: v.optional(v.array(customCounterValidator)),
     pokemon: v.optional(pokemonBoardValidator),
+    roll: v.optional(seatRollValidator),
+    rollHistory: v.optional(v.array(seatRollValidator)),
     // why: other seats must not see a role until it is revealed or the game ends; only roleForViewer projects it.
     role: v.optional(treacheryRoleValidator),
     roleRevealed: v.optional(v.boolean()),

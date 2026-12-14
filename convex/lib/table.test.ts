@@ -182,6 +182,30 @@ describe("custom counters", () => {
     expect(tableForVersion(table, 3).players.me).toEqual({})
     expect(tableForVersion(table, 4)).toEqual(table)
   })
+
+  it("records bounded seat rolls, clears the active chip while keeping history, and hides them before table version 7", () => {
+    const rolled = apply(
+      { kind: "roll.recorded", playerId: "me", roll: { tool: "coin", value: "Heads" } },
+      { kind: "roll.recorded", playerId: "me", roll: { tool: "d20", value: 17 } },
+    )!
+    expect(rolled.players.me).toEqual({
+      roll: { tool: "d20", value: 17 },
+      rollHistory: [
+        { tool: "d20", value: 17 },
+        { tool: "coin", value: "Heads" },
+      ],
+    })
+    expect(isValidTableSnapshot(rolled, commander, new Set(["me", "them"]))).toBe(true)
+    expect(
+      run(EMPTY_TABLE, { kind: "roll.recorded", playerId: "me", roll: { tool: "d6", value: 7 } }),
+    ).toBeNull()
+    expect(tableForVersion(rolled, 6).players.me).toEqual({})
+    expect(tableForVersion(rolled, 7)).toEqual(rolled)
+
+    const cleared = run(rolled, { kind: "roll.cleared", playerId: "me" })!.table
+    expect(cleared.players.me.roll).toBeUndefined()
+    expect(cleared.players.me.rollHistory).toHaveLength(2)
+  })
 })
 
 describe("Pokémon board", () => {

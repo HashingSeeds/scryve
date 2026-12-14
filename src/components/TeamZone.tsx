@@ -7,7 +7,13 @@ import { accessibleForeground } from "@/utils/colorContrast"
 
 import { flingKey } from "./CommanderFling"
 import { isAwake, wakeRingOverhang, WakingMark, type LifeCardWho } from "./CommanderMarks"
-import { contentFrame, CounterChips, DICE_ONLY_SEAT, type SeatTable } from "./CounterChips"
+import {
+  contentFrame,
+  CounterChips,
+  DICE_ONLY_SEAT,
+  type SeatRoll,
+  type SeatTable,
+} from "./CounterChips"
 import type { SeatDiceBag } from "./DiceSeatOverlay"
 import { menuCornerStep, MenuPentagonContext, pentagonReach } from "./menuPentagon"
 import {
@@ -33,6 +39,7 @@ export interface TeamHead {
   ownership?: "owned" | "unowned" | "disabled"
   seat?: SeatTable
   bag?: SeatDiceBag
+  roll?: SeatRoll
   /** why: a commander game's head mark carries a sword, and wakes while another seat's − waits to be told whose commander dealt it. */
   commander?: { who?: LifeCardWho }
 }
@@ -131,11 +138,13 @@ export function TeamCorners({
       </View>
       {countersShown
         ? heads.map((head, index) =>
-            (head.seat || head.bag) && (sheetOwner === undefined || sheetOwner === index) ? (
+            (head.seat || head.bag || head.roll) &&
+            (sheetOwner === undefined || sheetOwner === index) ? (
               <CounterChips
                 key={head.seatNumber}
                 seat={head.seat ?? DICE_ONLY_SEAT}
                 dice={head.bag}
+                roll={head.roll}
                 bagAt={
                   index === 0
                     ? { left: inset("left", "bottom", row.bottom), bottom: row.bottom }

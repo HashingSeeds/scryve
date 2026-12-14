@@ -6,11 +6,14 @@ import {
   diceSeatView,
   EMPTY_DICE,
   firstPlayerSeat,
+  MAX_ROLL_HISTORY,
   offerChoice,
   pickFirst,
   rerollTies,
   rollForSeat,
+  rollHistoryForSeat,
   rollOffAnnouncement,
+  rollValueShortLabel,
   settleFirst,
   settleResult,
   startFlip,
@@ -147,7 +150,11 @@ describe("dice per seat", () => {
     const chipped = settleResult(rolled, grace)
     expect(diceSeatView(chipped, grace)).toBeUndefined()
     expect(diceSeatChips(chipped, grace)).toEqual([
-      { kind: "roll", roll: { tool: "coin", value: "Tails" } },
+      {
+        kind: "roll",
+        roll: { tool: "coin", value: "Tails" },
+        history: [{ tool: "coin", value: "Tails" }],
+      },
     ])
     expect(settleResult(chipped, grace)).toBe(chipped)
 
@@ -157,6 +164,10 @@ describe("dice per seat", () => {
       roll: { tool: "coin", value: "Heads" },
       attempt: 2,
     })
+    expect(rollHistoryForSeat(again, grace)).toEqual([
+      { tool: "coin", value: "Heads" },
+      { tool: "coin", value: "Tails" },
+    ])
     expect(diceSeatChips(again, grace)).toEqual([])
     expect(diceSeatChips(clearResult(chipped, grace), grace)).toEqual([])
   })
@@ -166,7 +177,22 @@ describe("dice per seat", () => {
     const rolled = settleResult(rollForSeat(first, ada, "d20", d20s(9)).state, ada)
     expect(diceSeatChips(rolled, ada)).toEqual([
       { kind: "first" },
-      { kind: "roll", roll: { tool: "d20", value: 9 } },
+      { kind: "roll", roll: { tool: "d20", value: 9 }, history: [{ tool: "d20", value: 9 }] },
     ])
+  })
+
+  it("caps per-seat roll history, supports immediate settle, and formats short coin labels", () => {
+    let state = EMPTY_DICE
+    for (let i = 0; i < MAX_ROLL_HISTORY + 5; i += 1) {
+      state = rollForSeat(state, ada, "coin", () => (i % 2 === 0 ? 0.1 : 0.9), {
+        settle: true,
+      }).state
+    }
+    expect(diceSeatView(state, ada)).toBeUndefined()
+    expect(rollHistoryForSeat(state, ada)).toHaveLength(MAX_ROLL_HISTORY)
+    expect(rollHistoryForSeat(state, ada)[0]).toEqual({ tool: "coin", value: "Heads" })
+    expect(rollValueShortLabel({ tool: "coin", value: "Heads" })).toBe("H")
+    expect(rollValueShortLabel({ tool: "coin", value: "Tails" })).toBe("T")
+    expect(rollValueShortLabel({ tool: "d20", value: 17 })).toBe("17")
   })
 })

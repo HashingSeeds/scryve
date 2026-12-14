@@ -56,6 +56,7 @@ import {
   matchesValidator,
   TABLE_VERSION,
   MODES_TABLE_VERSION,
+  ROLL_TABLE_VERSION,
   TURN_TABLE_VERSION,
   tableActionValidator,
   tableForVersion,
@@ -782,6 +783,8 @@ const playerTableOf = (seat: PlayerTable): PlayerTable => ({
   ...(seat.counters ? { counters: seat.counters } : {}),
   ...(seat.customCounters ? { customCounters: seat.customCounters } : {}),
   ...(seat.pokemon ? { pokemon: seat.pokemon } : {}),
+  ...(seat.roll ? { roll: seat.roll } : {}),
+  ...(seat.rollHistory?.length ? { rollHistory: seat.rollHistory } : {}),
 })
 
 function commanderProjection(memory: MemoryGame, viewerKey: string, lethal: number) {
@@ -876,7 +879,9 @@ export function lanProjection(
     ...(memory &&
     (hasTable(rules) ||
       ((memory.turn || memory.turnGroups) && tableVersion >= TURN_TABLE_VERSION) ||
-      (memory.modes && tableVersion >= MODES_TABLE_VERSION))
+      (memory.modes && tableVersion >= MODES_TABLE_VERSION) ||
+      (seatsOf.some((seat) => seat.roll !== undefined || (seat.rollHistory?.length ?? 0) > 0) &&
+        tableVersion >= ROLL_TABLE_VERSION))
       ? {
           table: tableForVersion(
             {

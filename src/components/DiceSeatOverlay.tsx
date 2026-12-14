@@ -48,13 +48,14 @@ export interface LifeCardDice {
   bag?: SeatDiceBag
   onChoose?: (order: "first" | "second") => void
   onPressChip?: (chip: DiceSeatChip) => void
+  onClearRoll?: () => void
   onSkip?: () => void
   onMulligan?: (action: MulliganAction) => void
 }
 
 export interface SeatDiceBag {
   tools: readonly DiceTool[]
-  rollFor: (tool: DiceTool) => void
+  rollFor: (tool: DiceTool, options?: { immediate?: boolean }) => void
   openPlane?: () => void
 }
 

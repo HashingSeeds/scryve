@@ -81,7 +81,7 @@ git log --oneline "$(git log -1 --format=%H -- .agents/skills/verify-nearby-sync
 
 ## Coverage
 
-Last checked against the covered code on 2026-11-16.
+Last checked against the covered code on 2026-12-14.
 
 | File | What the model stands for |
 | --- | --- |
