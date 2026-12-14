@@ -309,4 +309,57 @@ describe("analyzeSystemDeck", () => {
     })
     expect(fabUpf?.incomplete).toBeUndefined()
   })
+
+  it("excludes pitch-less FaB cards from red curve, excludes Lorcana locations from high-lore characters, requires full details for ink completeness, and hides tiny-deck opening strip percentages", () => {
+    const fabNoPitch = analyzeSystemDeck({
+      game: "fab",
+      format: "cc",
+      cards: [{ name: "Burn Bare", quantity: 3, section: "main" }],
+      details: () => ({ typeLine: "Action", facets: facets({ cost: "3", defense: "3" }) }),
+    })
+    const fabCurve = fabNoPitch?.blocks.find((block) => block.kind === "curve")
+    expect(fabCurve?.kind === "curve" && fabCurve.buckets[3].segments).toEqual([
+      { count: 0, tone: "red" },
+      { count: 0, tone: "amber" },
+      { count: 0, tone: "blue" },
+      { count: 3, tone: "neutral" },
+    ])
+
+    const lorcanaPartial = analyzeSystemDeck({
+      game: "lorcana",
+      format: "core",
+      cards: [
+        { name: "Motunui", quantity: 4, section: "main" },
+        { name: "Unknown Card", quantity: 6, section: "main" },
+      ],
+      details: (card) =>
+        card.name === "Motunui"
+          ? { typeLine: "Location", facets: facets({ cost: "2", inkwell: "true", lore: "2" }) }
+          : undefined,
+    })
+    expect(lorcanaPartial?.strip.stats[1].value).toBeUndefined()
+    const lorcanaProfile = lorcanaPartial?.blocks.find((block) => block.kind === "lines")
+    expect(
+      lorcanaProfile?.kind === "lines" &&
+        lorcanaProfile.lines.find((line) => line.label.includes("lore"))?.value,
+    ).toBe("0")
+    const lorcanaOdds = lorcanaPartial?.blocks.find((block) => block.kind === "odds")
+    expect(lorcanaOdds?.kind === "odds" && lorcanaOdds.cells).toHaveLength(1)
+
+    const tinyPoke = analyzeSystemDeck({
+      game: "pokemon",
+      format: "standard",
+      cards: [{ name: "Dreepy", quantity: 4, section: "main" }],
+      details: () => ({ typeLine: "Pokemon · Basic", facets: facets({ stage: "Basic" }) }),
+    })
+    expect(tinyPoke?.strip.stats[1].value).toBeUndefined()
+
+    const tinyYgo = analyzeSystemDeck({
+      game: "ygo",
+      format: "advanced",
+      cards: [{ name: "Sage", quantity: 2, section: "main" }],
+      details: () => ({ typeLine: "Effect Monster", facets: facets({ level: "1" }) }),
+    })
+    expect(tinyYgo?.strip.stats[1].value).toBeUndefined()
+  })
 })

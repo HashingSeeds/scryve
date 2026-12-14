@@ -72,7 +72,8 @@ export function analyzeLorcanaReport({
     }
 
     const type = (info.typeLine ?? "").toLowerCase()
-    if (type.includes("character")) characters += card.quantity
+    const isCharacter = type.includes("character")
+    if (isCharacter) characters += card.quantity
     else if (type.includes("location")) locations += card.quantity
     else if (type.includes("item")) items += card.quantity
     else actions += card.quantity
@@ -81,7 +82,7 @@ export function analyzeLorcanaReport({
       songs += card.quantity
     }
     const lore = numericFacet(facets, "lore")
-    if (lore !== undefined && lore >= 2) highLore += card.quantity
+    if (isCharacter && lore !== undefined && lore >= 2) highLore += card.quantity
 
     const color = facets.get("color")
     if (color) {
@@ -96,7 +97,7 @@ export function analyzeLorcanaReport({
 
   const avgCost = costed > 0 ? totalCost / costed : 0
   const inkKnown = inkable + uninkable
-  const inkComplete = inkUnknown === 0 && inkKnown > 0
+  const inkComplete = missing === 0 && inkUnknown === 0 && inkKnown > 0
   const uninkShare = inkKnown > 0 ? uninkable / inkKnown : 0
   const inkMeta = joinParts(
     [...inks.entries()]

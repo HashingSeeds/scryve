@@ -253,7 +253,8 @@ export function analyzeYgoReport({ cards, format, details }: AnalyzerInput): Dec
         { label: translate("decks:analysis.ygo.main"), value: mainTotal },
         {
           label: translate("decks:analysis.ygo.threeOfShort", { copies: 3 }),
-          value: formatPercent(threeOfOpening),
+          value:
+            mainTotal >= openingSize && mainTotal >= 3 ? formatPercent(threeOfOpening) : undefined,
         },
         { label: translate("decks:analysis.ygo.extra"), value: extraTotal },
       ],

@@ -213,7 +213,10 @@ export function analyzePokemonReport({ cards, details }: AnalyzerInput): DeckAna
       },
       stats: [
         { label: translate("decks:analysis.pokemon.basics"), value: basicPokemon },
-        { label: translate("decks:analysis.mulligan"), value: formatPercent(mulliganChance) },
+        {
+          label: translate("decks:analysis.mulligan"),
+          value: totalCards >= 7 ? formatPercent(mulliganChance) : undefined,
+        },
         { label: translate("decks:analysis.pokemon.supporters"), value: supporters },
       ],
     },

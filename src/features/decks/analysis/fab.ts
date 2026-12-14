@@ -53,6 +53,7 @@ export function analyzeFabReport({ cards, format, details }: AnalyzerInput): Dec
   const redCurve = makeBuckets(FAB_COST_BUCKETS)
   const yellowCurve = makeBuckets(FAB_COST_BUCKETS)
   const blueCurve = makeBuckets(FAB_COST_BUCKETS)
+  const noPitchCurve = makeBuckets(FAB_COST_BUCKETS)
 
   for (const card of mainCards) {
     const info = details(card)
@@ -80,7 +81,8 @@ export function analyzeFabReport({ cards, format, details }: AnalyzerInput): Dec
       const bucket = Math.max(0, Math.min(Math.floor(cost), FAB_COST_BUCKETS - 1))
       if (pitch === 3) blueCurve[bucket] += card.quantity
       else if (pitch === 2) yellowCurve[bucket] += card.quantity
-      else redCurve[bucket] += card.quantity
+      else if (pitch === 1) redCurve[bucket] += card.quantity
+      else noPitchCurve[bucket] += card.quantity
     }
 
     if (defense !== undefined && defense >= 3) {
@@ -102,6 +104,7 @@ export function analyzeFabReport({ cards, format, details }: AnalyzerInput): Dec
     { counts: redCurve, tone: "red" },
     { counts: yellowCurve, tone: "amber" },
     { counts: blueCurve, tone: "blue" },
+    { counts: noPitchCurve, tone: "neutral", omitZero: true },
   ])
 
   const blocks: DeckAnalysisBlock[] = [
