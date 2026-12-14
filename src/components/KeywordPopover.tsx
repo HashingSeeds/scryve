@@ -74,8 +74,8 @@ export function KeywordPopover({
         <View style={[themed($arrow), { start: startFromLeft(arrowLeft, ARROW, width) }]} />
       ) : null}
       <View style={themed($header)}>
-        <Text size="sm" weight="medium" style={$shrink} text={name} />
-        <Text size="xs" tone="dim" style={$flex} text={rule.id} />
+        <Text size="sm" weight="medium" numberOfLines={1} style={$flex} text={name} />
+        <Text size="xs" tone="dim" style={$ruleId} text={rule.id} />
         <PressableIcon
           icon="x"
           size={18}
@@ -89,10 +89,11 @@ export function KeywordPopover({
       {definition ? <Text size="xs" text={definition} /> : null}
       {expanded
         ? rules.map((sub) => (
-            <View key={sub.id} style={$rule}>
-              <Text size="xs" style={$ruleId} text={sub.id} />
-              <Text size="xs" tone="dim" style={$flex} text={sub.text} />
-            </View>
+            <Text key={sub.id} size="xs" tone="dim">
+              <Text size="xs" weight="medium" tone="dim" style={$tabular} text={sub.id} />
+              {"  "}
+              <Text size="xs" tone="dim" text={sub.text} />
+            </Text>
           ))
         : null}
       {rules.length > 0 || onOpenRule ? (
@@ -130,9 +131,8 @@ export function KeywordPopover({
 
 const $flex: TextStyle = { flex: 1 }
 const $anchored: ViewStyle = { position: "absolute" }
-const $shrink: TextStyle = { flexShrink: 1 }
-const $rule: ViewStyle = { flexDirection: "row" }
-const $ruleId: TextStyle = { width: 80, fontVariant: ["tabular-nums"] }
+const $tabular: TextStyle = { fontVariant: ["tabular-nums"] }
+const $ruleId: TextStyle = { flexShrink: 0, fontVariant: ["tabular-nums"] }
 const $toggle: ViewStyle = { alignSelf: "flex-start", minHeight: 36, justifyContent: "center" }
 const $openLink: ViewStyle = {
   flexDirection: "row",

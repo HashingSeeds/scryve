@@ -283,6 +283,11 @@ describe("BoardSearch", () => {
     expect(
       within(row)
         .UNSAFE_getAllByType(Text)
+        .some((node) => node.props.text === "702.19" && node.props.size === "xs"),
+    ).toBe(true)
+    expect(
+      within(row)
+        .UNSAFE_getAllByType(Text)
         .some((node) => node.props.numberOfLines === 2),
     ).toBe(true)
   })

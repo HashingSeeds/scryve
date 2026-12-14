@@ -28,7 +28,7 @@ export interface BoardSearchRow {
   icon?: IconTypes
   detail?: string
   detailSegments?: readonly ExcerptSegment[]
-  /** why: a setting's row shows what it is set to now. */
+  /** why: a setting's current value or a rule's number, shown trailing and muted. */
   value?: string
   /** why: a "nothing found" row only explains, so it can have nowhere to go. */
   target?: BoardSearchTarget
