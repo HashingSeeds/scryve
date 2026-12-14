@@ -199,7 +199,40 @@ describe("collectorHintFromCardBottom", () => {
     ).toEqual({
       collectorNumber: "60",
       collectorDenominator: "189",
+      copyrightYear: 2022,
       artist: "Hataya",
+    })
+    expect(
+      collectorHintFromCardBottom(
+        ["Froco/189", "B2022 Pokémon / Nintendo / Creatures / GAME FREAX"],
+        "pokemon_tcg",
+      ),
+    ).toEqual({
+      collectorDenominator: "189",
+      copyrightYear: 2022,
+    })
+    expect(
+      collectorHintFromCardBottom(
+        ["Zacian", "Po*•nMex rul6", "liiy> PiANETA", "198 *4"],
+        "pokemon_tcg",
+      ),
+    ).toMatchObject({
+      ruleBoxSuffix: "ex",
+    })
+    expect(
+      collectorHintFromCardBottom(["Pokemonexrule'", "SVPY4", "196 •V4"], "pokemon_tcg"),
+    ).toMatchObject({
+      ruleBoxSuffix: "ex",
+      candidateSetCodes: expect.arrayContaining(["svp"]),
+    })
+    expect(
+      collectorHintFromCardBottom(
+        ["VSTAR rule", "When your Pokémon VSTAR is Knocked Out", "02022 Poke"],
+        "pokemon_tcg",
+      ),
+    ).toMatchObject({
+      ruleBoxSuffix: "vstar",
+      copyrightYear: 2022,
     })
     expect(collectorHintFromCardBottom(["H SVPEN", "198"], "pokemon_tcg")).toEqual({
       setCode: "svp",
@@ -247,6 +280,10 @@ describe("collectorHintFromCardBottom", () => {
       setCode: "lehd",
       collectorNumber: "lehd-ena15",
       passcode: "1234567",
+    })
+    expect(collectorHintFromCardBottom(["O1234567", "lst Edition"], "yugioh")).toEqual({
+      passcode: "1234567",
+      isFirstEdition: true,
     })
     expect(
       collectorHintFromCardBottom(

@@ -742,4 +742,72 @@ describe("catalogSync", () => {
     })
     expect(palPick.printing?.printingId).toBe("sv02-58")
   })
+
+  it("uses Pokémon denominator-only hints, copyright year, and priced printings when the numerator is obscured", () => {
+    catalogDb.replacePrintings(
+      "pokemon",
+      [
+        {
+          game: "pokemon",
+          printingId: "xy7-52",
+          cardId: "xy7-52",
+          name: "Ralts",
+          nameNormalized: "ralts",
+          setCode: "aor",
+          setName: "Ancient Origins",
+          collectorNumber: "52/98",
+          tcgplayerId: 1001,
+          finishes: ["nonfoil", "reverse_holo"],
+        },
+        {
+          game: "pokemon",
+          printingId: "swsh10-060",
+          cardId: "swsh10-060",
+          name: "Ralts",
+          nameNormalized: "ralts",
+          setCode: "asr",
+          setName: "Astral Radiance",
+          collectorNumber: "060/189",
+          tcgplayerId: 272261,
+          finishes: ["nonfoil", "reverse_holo"],
+        },
+        {
+          game: "pokemon",
+          printingId: "30th-c-023",
+          cardId: "30th-c-023",
+          name: "M Gardevoir EX",
+          nameNormalized: "m gardevoir ex",
+          setCode: "30c",
+          setName: "30th Classic Collection",
+          collectorNumber: "023/30",
+          finishes: ["nonfoil"],
+        },
+        {
+          game: "pokemon",
+          printingId: "xy11-112",
+          cardId: "xy11-112",
+          name: "M Gardevoir EX",
+          nameNormalized: "m gardevoir ex",
+          setCode: "sts",
+          setName: "Steam Siege",
+          collectorNumber: "112/114",
+          tcgplayerId: 121236,
+          finishes: ["foil"],
+        },
+      ],
+      "v1",
+    )
+    catalogDb.setMeta("pokemon:set_years", JSON.stringify({ aor: 2015, asr: 2022 }))
+
+    expect(
+      resolveScannedPrinting("pokemon", "Ralts", { collectorDenominator: "189" }).printing
+        ?.printingId,
+    ).toBe("swsh10-060")
+    expect(
+      resolveScannedPrinting("pokemon", "Ralts", { copyrightYear: 2022 }).printing?.printingId,
+    ).toBe("swsh10-060")
+    expect(resolveScannedPrinting("pokemon", "M Gardevoir EX", {}).printing?.printingId).toBe(
+      "xy11-112",
+    )
+  })
 })

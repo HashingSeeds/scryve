@@ -62,6 +62,7 @@ interface TcgdexSetDetail {
   officialCode?: string
   tcgOnline?: string
   officialCount?: number
+  releaseYear?: number
   cards: TcgdexSetCard[]
 }
 
@@ -151,12 +152,16 @@ async function fetchTcgdexSets(fetcher: Fetch): Promise<TcgdexSetDetail[]> {
       cards.push({ id: cardId, localId, name: cardName, ...(image ? { image } : {}) })
     }
     if (cards.length === 0) return undefined
+    const releaseDate = stringValue(payload.releaseDate)
+    const yearMatch = releaseDate ? /^((?:19|20)\d{2})\b/.exec(releaseDate) : null
+    const releaseYear = yearMatch ? Number(yearMatch[1]) : undefined
     return {
       id,
       name,
       officialCode: stringValue(abbrev?.official),
       tcgOnline: stringValue(payload.tcgOnline),
       officialCount: finiteNumber(cardCount?.official),
+      ...(releaseYear ? { releaseYear } : {}),
       cards,
     } satisfies TcgdexSetDetail
   })
@@ -332,13 +337,23 @@ export async function buildPokemonPrintingsAndPrices(
   })
 
   const sets: Record<string, string> = {}
+  const setYears: Record<string, number> = {}
+  const setCardCounts = new Map<string, number>()
   const rows: MtgPrintingTuple[] = []
   const prices: Record<string, MtgPriceTuple> = {}
   let matchedCount = 0
 
   for (const set of tcgdexSets) {
     const setCode = (set.officialCode?.split(":")[0] ?? set.tcgOnline ?? set.id).toLowerCase()
-    if (!sets[setCode]) sets[setCode] = set.name
+    const prevCount = setCardCounts.get(setCode) ?? -1
+    // why: sub-sets like Trainer Gallery share the parent set's official code (e.g. "sit"); keeping the larger set preserves the main set name and release year.
+    if (set.cards.length > prevCount) {
+      sets[setCode] = set.name
+      setCardCounts.set(setCode, set.cards.length)
+      if (set.releaseYear) setYears[setCode] = set.releaseYear
+    } else if (set.releaseYear && !setYears[setCode]) {
+      setYears[setCode] = set.releaseYear
+    }
     const group = setToGroup.get(set.id)
     const groupIndex = group ? groupIndexes.get(group.groupId) : undefined
 
@@ -388,7 +403,12 @@ export async function buildPokemonPrintingsAndPrices(
 
   const version = new Date().toISOString()
   return {
-    printingsPack: { version, sets, rows },
+    printingsPack: {
+      version,
+      sets,
+      ...(Object.keys(setYears).length > 0 ? { setYears } : {}),
+      rows,
+    },
     pricesPack: { version, asOf: Date.now(), prices },
   }
 }

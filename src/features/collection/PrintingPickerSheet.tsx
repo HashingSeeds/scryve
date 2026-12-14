@@ -21,6 +21,25 @@ const CONDITIONS: readonly CardCondition[] = ["NM", "LP", "MP", "HP", "DMG"]
 // why: a filter field over three printings is noise; long lists are the ones worth filtering.
 const PRINT_FILTER_THRESHOLD = 10
 
+function collectorSegmentKey(segment: string): string {
+  return segment.trim().toLowerCase().replace(/^0+/, "") || "0"
+}
+
+function matchesExactCollectorQuery(collectorNumber: string, query: string): boolean {
+  const normalized = collectorNumber.trim().toLowerCase()
+  if (normalized === query) return true
+  const [itemNum = "", itemDenom] = normalized.split("/")
+  if (query.includes("/")) {
+    const [queryNum = "", queryDenom = ""] = query.split("/")
+    return (
+      Boolean(itemDenom) &&
+      collectorSegmentKey(itemNum) === collectorSegmentKey(queryNum) &&
+      collectorSegmentKey(itemDenom) === collectorSegmentKey(queryDenom)
+    )
+  }
+  return collectorSegmentKey(itemNum) === collectorSegmentKey(query)
+}
+
 export interface PrintingPickResult {
   printing: CatalogPrinting
   finish: CardFinish
@@ -90,10 +109,10 @@ export function PrintingPickerSheet({
     const rows = query
       ? printings.filter((item) =>
           numberOnly
-            ? item.collectorNumber.toLowerCase().includes(query)
+            ? matchesExactCollectorQuery(item.collectorNumber, query)
             : (item.setName ?? item.setCode).toLowerCase().includes(query) ||
               item.setCode.toLowerCase().includes(query) ||
-              item.collectorNumber.toLowerCase().includes(query),
+              matchesExactCollectorQuery(item.collectorNumber, query),
         )
       : printings
     const current = rows.find((item) => item.printingId === selectedPrintingId)

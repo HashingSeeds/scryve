@@ -171,4 +171,61 @@ describe("PrintingPickerSheet", () => {
       }),
     )
   })
+
+  it("lists all Pokémon printings by name and matches unpadded #collector filters", () => {
+    const sets = [
+      ["aor", "52/98"],
+      ["asr", "060/189"],
+      ["bkt", "68/162"],
+      ["bus", "91/147"],
+      ["cec", "80/236"],
+      ["cre", "59/198"],
+      ["df", "60/101"],
+      ["em", "61/106"],
+      ["lot", "139/214"],
+      ["paf", "160/91"],
+      ["sit", "067/195"],
+    ] as const
+    catalogDb.replacePrintings(
+      "pokemon",
+      sets.map(([setCode, collectorNumber]) => ({
+        game: "pokemon",
+        printingId: `ralts-${setCode}`,
+        cardId: `ralts-${setCode}`,
+        name: "Ralts",
+        nameNormalized: "ralts",
+        setCode,
+        setName: setCode.toUpperCase(),
+        collectorNumber,
+        rarity: "common",
+        finishes: ["nonfoil", "reverse_holo"],
+      })),
+      "v1",
+    )
+
+    const view = render(
+      <ThemeProvider initialContext="dark">
+        <PrintingPickerSheet
+          visible
+          game="pokemon"
+          cardName="Ralts"
+          cardId="ralts-aor"
+          selectedPrintingId="ralts-aor"
+          choosesCopy
+          onPick={jest.fn()}
+          onClose={jest.fn()}
+        />
+      </ThemeProvider>,
+    )
+
+    expect(rowIds(view)).toHaveLength(10)
+    fireEvent.changeText(screen.getByTestId("printing-filter-input"), "sit")
+    expect(rowIds(view)).toEqual(["ralts-sit"])
+
+    fireEvent.changeText(screen.getByTestId("printing-filter-input"), "#60")
+    expect(rowIds(view)).toEqual(["ralts-asr", "ralts-df"])
+
+    fireEvent.changeText(screen.getByTestId("printing-filter-input"), "#60/189")
+    expect(rowIds(view)).toEqual(["ralts-asr"])
+  })
 })

@@ -49,6 +49,7 @@ export type MtgPrintingTuple = [
 export interface MtgPrintingsPack {
   version: string
   sets: Record<string, string>
+  setYears?: Record<string, number>
   rows: MtgPrintingTuple[]
   // why: stores list split and aftermath cards (Fire // Ice) by full name and every other multi-face card by front face, and the rows carry no layout.
   splitCardIds?: string[]
@@ -262,10 +263,20 @@ function stringRecord(value: unknown): Record<string, string> {
   )
 }
 
+function numberRecord(value: unknown): Record<string, number> {
+  return Object.fromEntries(
+    Object.entries(objectRecord(value) ?? {}).filter(
+      (entry): entry is [string, number] =>
+        typeof entry[1] === "number" && Number.isFinite(entry[1]),
+    ),
+  )
+}
+
 export function decodeMtgPrintingsPack(value: unknown): {
   version: string
   printings: DecodedPrinting[]
   splitCardIds: string[]
+  setYears: Record<string, number>
 } {
   const record = objectRecord(value)
   if (!record || typeof record.version !== "string" || !Array.isArray(record.rows)) {
@@ -318,7 +329,12 @@ export function decodeMtgPrintingsPack(value: unknown): {
       ...(typeof artist === "string" && artist ? { artist } : {}),
     })
   }
-  return { version: record.version, printings, splitCardIds: stringList(record.splitCardIds) }
+  return {
+    version: record.version,
+    printings,
+    splitCardIds: stringList(record.splitCardIds),
+    setYears: numberRecord(record.setYears),
+  }
 }
 
 export function decodeMtgPricesPack(value: unknown): {

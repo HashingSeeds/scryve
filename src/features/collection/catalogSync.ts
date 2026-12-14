@@ -31,17 +31,21 @@ const PRINTINGS_MAX_AGE_MS = 7 * 86_400_000
 
 // why: bumping this downloads the pack again once on every install, past the CDN's day-long copy, for the artist column added in schema 6.
 const PRINTINGS_PACK_REVISION = "artist2"
-const META_PRINTINGS_ETAG = `printings_${PRINTINGS_PACK_REVISION}_etag`
-const META_PRINTINGS_CHECKED_AT = `printings_${PRINTINGS_PACK_REVISION}_checked_at`
 // why: bumping this ignores ETags saved before schema 8's per-store condition columns so upgraded installs re-parse the pack once.
 const PRICES_PACK_REVISION = "cond1"
 const META_PRICES_ETAG = `prices_${PRICES_PACK_REVISION}_etag`
 const META_PRICES_CHECKED_AT = `prices_${PRICES_PACK_REVISION}_checked_at`
 const META_SPLIT_CARD_IDS = "split_card_ids"
+const META_SET_YEARS = "set_years"
 const META_CK_OUT_OF_STOCK = "ck_out_of_stock"
 const META_PRICES_AS_OF = "prices_as_of"
 const META_CK_NAMES = "ck_names"
 const META_MANA_POOL_PRICED = "mana_pool_priced"
+
+function printingsMetaSuffix(game: string, field: "etag" | "checked_at"): string {
+  const revision = systemCommerceCapabilities(game).printingsPackRevision ?? PRINTINGS_PACK_REVISION
+  return `printings_${revision}_${field}`
+}
 
 export interface ResolvedScanPrinting {
   printing?: CatalogPrinting
@@ -143,6 +147,29 @@ export function catalogSplitCardIds(game: string): Set<string> {
   return metaList(game, META_SPLIT_CARD_IDS)
 }
 
+const setYearsCache = new Map<string, { raw: string | undefined; map: Map<string, number> }>()
+
+export function catalogSetYears(game: string): Map<string, number> {
+  const raw = catalogDb.getMeta(metaKey(game, META_SET_YEARS))
+  const cached = setYearsCache.get(game)
+  if (cached && cached.raw === raw) return cached.map
+  const map = new Map<string, number>()
+  if (raw) {
+    try {
+      const parsed = JSON.parse(raw) as Record<string, unknown>
+      for (const [code, year] of Object.entries(parsed)) {
+        if (typeof year === "number" && Number.isFinite(year)) {
+          map.set(code.toLowerCase(), year)
+        }
+      }
+    } catch {
+      map.clear()
+    }
+  }
+  setYearsCache.set(game, { raw, map })
+  return map
+}
+
 // why: printing ids Card Kingdom prices but has none of, with ":foil" for the foil finish.
 export function catalogCardKingdomOutOfStock(game: string): Set<string> {
   return metaList(game, META_CK_OUT_OF_STOCK)
@@ -190,7 +217,11 @@ export async function syncCatalogPrintingsAndPrices(
   const printingsStale =
     !options.pricesOnly &&
     (options.force ||
-      checkIsStale(metaKey(game, META_PRINTINGS_CHECKED_AT), PRINTINGS_MAX_AGE_MS, now))
+      checkIsStale(
+        metaKey(game, printingsMetaSuffix(game, "checked_at")),
+        PRINTINGS_MAX_AGE_MS,
+        now,
+      ))
   const pricesStale =
     options.force || checkIsStale(metaKey(game, META_PRICES_CHECKED_AT), pricesMaxAgeMs, now)
   if (!printingsStale && !pricesStale) return { printingsUpdated: false, pricesUpdated: false }
@@ -228,7 +259,7 @@ async function fetchStaleCatalog(
     try {
       const prevEtag =
         !options.force && catalogDb.hasPrintings(game)
-          ? catalogDb.getMeta(metaKey(game, META_PRINTINGS_ETAG))
+          ? catalogDb.getMeta(metaKey(game, printingsMetaSuffix(game, "etag")))
           : undefined
       const revision = systemCommerceCapabilities(game).printingsPackRevision
       const packPath = revision
@@ -245,6 +276,7 @@ async function fetchStaleCatalog(
         const pack = decodeMtgPrintingsPack(response.data)
         const version = pack.version
         const splitCardIds = pack.splitCardIds
+        const setYears = pack.setYears
         const rows: CatalogPrinting[] = pack.printings.map((item) => ({
           game,
           printingId: item.printingId,
@@ -266,11 +298,14 @@ async function fetchStaleCatalog(
         await catalogDb.replacePrintingsAsync(game, rows, version)
         rows.length = 0
         catalogDb.setMeta(metaKey(game, META_SPLIT_CARD_IDS), JSON.stringify(splitCardIds))
-        if (response.etag) catalogDb.setMeta(metaKey(game, META_PRINTINGS_ETAG), response.etag)
+        catalogDb.setMeta(metaKey(game, META_SET_YEARS), JSON.stringify(setYears))
+        if (response.etag) {
+          catalogDb.setMeta(metaKey(game, printingsMetaSuffix(game, "etag")), response.etag)
+        }
         printingsUpdated = true
         updateCatalogSnapshot(game, { version: catalogVersion(game) + 1 })
       }
-      catalogDb.setMeta(metaKey(game, META_PRINTINGS_CHECKED_AT), String(now))
+      catalogDb.setMeta(metaKey(game, printingsMetaSuffix(game, "checked_at")), String(now))
     } finally {
       updateCatalogSnapshot(game, { printingsSyncing: false })
     }
@@ -644,15 +679,17 @@ export function resolveScannedPrinting(
   // why: Scryfall lists some foils as "64★" while the card prints 64, so the finish picks between them.
   const sameNumber = (candidate: CatalogPrinting) =>
     numberKey(candidate.collectorNumber) === collector
-  const sameRatio = (candidate: CatalogPrinting) => {
-    if (!collector || !hintDenominator) return false
-    const candDenom = denominatorKey(candidate.collectorNumber)
-    return sameNumber(candidate) && candDenom === hintDenominator
-  }
+  const sameDenominator = (candidate: CatalogPrinting) =>
+    Boolean(hintDenominator && denominatorKey(candidate.collectorNumber) === hintDenominator)
+  const sameRatio = (candidate: CatalogPrinting) =>
+    Boolean(collector && hintDenominator && sameNumber(candidate) && sameDenominator(candidate))
+  const setYears = hint.copyrightYear ? catalogSetYears(game) : undefined
 
-  // why: what the card reads (set, number, then artist) outranks the finish setting, which only breaks ties.
+  // why: what the card reads (artist, copyright year) outranks priced-set preference and finish, which only break ties.
   const tieOrder = (candidate: CatalogPrinting) =>
-    (hint.artist && candidate.artist === hint.artist ? 0 : 2) +
+    (hint.artist && candidate.artist === hint.artist ? 0 : 8) +
+    (hint.copyrightYear && setYears?.get(candidate.setCode) === hint.copyrightYear ? 0 : 4) +
+    (candidate.tcgplayerId ? 0 : 2) +
     (supportsFinish(candidate, requestedFinish) ? 0 : 1)
   const pickFrom = (pool: readonly CatalogPrinting[]) => {
     let found: CatalogPrinting | undefined
@@ -669,6 +706,9 @@ export function resolveScannedPrinting(
     }
     if (!found && collector) {
       found = pool.find(sameNumber)
+    }
+    if (!found && hintDenominator) {
+      found = pool.find(sameDenominator)
     }
     if (!found && !lockedSet) {
       found = pool[0]

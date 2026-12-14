@@ -1953,6 +1953,26 @@ test("reconcileReadWithHint promotes foil-dropped base names via collector ratio
         collectorNumber: "025/91",
         finishes: ["nonfoil"],
       },
+      {
+        game: "pokemon",
+        printingId: "swsh2-139",
+        cardId: "swsh2-139",
+        name: "Zacian",
+        nameNormalized: "zacian",
+        setCode: "rcl",
+        collectorNumber: "139/192",
+        finishes: ["nonfoil", "reverse_holo"],
+      },
+      {
+        game: "pokemon",
+        printingId: "svp-198",
+        cardId: "svp-198",
+        name: "Zacian ex",
+        nameNormalized: "zacian ex",
+        setCode: "svp",
+        collectorNumber: "198/225",
+        finishes: ["foil"],
+      },
     ],
     "v1",
   )
@@ -1992,6 +2012,12 @@ test("reconcileReadWithHint promotes foil-dropped base names via collector ratio
     read: { name: "Natu", similarity: 0.99 },
     usedCollectorFallback: true,
   })
+  expect(
+    reconcileReadWithHint("pokemon", { name: "Zacian", similarity: 1 }, { ruleBoxSuffix: "ex" }),
+  ).toEqual({
+    read: { name: "Zacian ex", similarity: 0.99 },
+    usedCollectorFallback: true,
+  })
   expect(reconcileReadWithHint("ygo", undefined, { passcode: "66975205" })).toEqual({
     read: { name: "Yummyusment☆Mignon", similarity: 0.99 },
     usedCollectorFallback: true,
@@ -2023,6 +2049,26 @@ test("holding a Pokémon card while bottom-strip OCR flickers on and off upgrade
         setCode: "paf",
         collectorNumber: "025/91",
         finishes: ["nonfoil"],
+      },
+      {
+        game: "pokemon",
+        printingId: "swsh2-139",
+        cardId: "swsh2-139",
+        name: "Zacian",
+        nameNormalized: "zacian",
+        setCode: "rcl",
+        collectorNumber: "139/192",
+        finishes: ["nonfoil", "reverse_holo"],
+      },
+      {
+        game: "pokemon",
+        printingId: "svp-198",
+        cardId: "svp-198",
+        name: "Zacian ex",
+        nameNormalized: "zacian ex",
+        setCode: "svp",
+        collectorNumber: "198/225",
+        finishes: ["foil"],
       },
     ],
     "v1",

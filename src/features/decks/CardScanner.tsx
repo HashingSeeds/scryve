@@ -36,6 +36,7 @@ import { $sizeStyles, Text } from "@/components/Text"
 import { TextField } from "@/components/TextField"
 import { lookupPrintingPrice, normalizePrintingName } from "@/features/collection/cardPricing"
 import {
+  catalogSetYears,
   resolveScannedPrinting,
   scanHintForCard,
   useCatalogSync,
@@ -198,6 +199,7 @@ const collectorDenominatorKey = (collectorNumber: string) => {
 
 // why: a misread can fall back to another printing, so a read only counts once the resolved printing carries it; until then later frames can still refine.
 function printingEvidence(
+  game: string,
   hint: CollectorHint,
   lockedSet: string,
   printing?: Pick<CatalogPrinting, "setCode" | "collectorNumber" | "artist">,
@@ -217,8 +219,15 @@ function printingEvidence(
   // why: a set lock alone reads nothing off the card, so a later artist read can still refine it.
   if (numberRead && setCode && (!printing || printing.setCode === setCode)) return "setAndNumber"
   if (numberRead && denominatorRead) return "setAndNumber"
-  if (setRead || numberRead) return "setOrNumber"
-  return hint.artist && (!printing || printing.artist === hint.artist) ? "artist" : "none"
+  if (setRead || numberRead || denominatorRead) return "setOrNumber"
+  if (hint.artist && (!printing || printing.artist === hint.artist)) return "artist"
+  if (
+    hint.copyrightYear &&
+    (!printing || catalogSetYears(game).get(printing.setCode) === hint.copyrightYear)
+  ) {
+    return "artist"
+  }
+  return "none"
 }
 
 export function reconcileReadWithHint(
@@ -301,6 +310,22 @@ export function reconcileReadWithHint(
         if (nameRelated.length === 1) {
           return {
             read: { name: nameRelated[0].name, similarity: 0.99 },
+            usedCollectorFallback: true,
+          }
+        }
+      }
+    }
+    if (hint.ruleBoxSuffix) {
+      const suffix = hint.ruleBoxSuffix.toLowerCase()
+      const topKey = matchKey(topRead.name)
+      if (!topKey.endsWith(` ${suffix}`)) {
+        const suffixed = catalogDb.findPrintingsByName(
+          game,
+          normalizePrintingName(`${topRead.name} ${suffix}`),
+        )
+        if (suffixed.length > 0) {
+          return {
+            read: { name: suffixed[0].name, similarity: 0.99 },
             usedCollectorFallback: true,
           }
         }
@@ -764,7 +789,7 @@ export function CardScanner({
       !finishLocked &&
       Boolean(bottomHint.isFirstEdition) &&
       gameFinishes.includes("first_ed")
-    const evidence = printingEvidence(bottomHint, lockedSet)
+    const evidence = printingEvidence(game, bottomHint, lockedSet)
     const wantsPrintingRefine =
       PRINTING_EVIDENCE_RANK[evidence] > PRINTING_EVIDENCE_RANK[last.evidence]
     if (!wantsFoilUpgrade && !wantsFirstEdUpgrade && !wantsPrintingRefine) return
@@ -797,7 +822,7 @@ export function CardScanner({
     )
     const nextEvidence =
       wantsPrintingRefine && nextPrinting
-        ? printingEvidence(hint, lockedSet, nextPrinting)
+        ? printingEvidence(game, hint, lockedSet, nextPrinting)
         : last.evidence
     if (!finishChanged && !printingChanged) {
       lastAcceptedCard.current = { ...last, evidence: nextEvidence }
@@ -1003,7 +1028,7 @@ export function CardScanner({
           condition,
         })
       : firstResolved
-    const evidence = printingEvidence(bottomHint, lockedSet, resolved.printing)
+    const evidence = printingEvidence(game, bottomHint, lockedSet, resolved.printing)
     const frameKey = match.name
     if (frameKey === nameInFrame.current) {
       // why: the cooldown counts from the last sighting, so a card that stays peeking behind the next one never re-adds.
@@ -1049,7 +1074,8 @@ export function CardScanner({
       !match.matchedOneFace &&
       Boolean(photo.cardCorners) &&
       !withinCooldown &&
-      (!printingLevelIdentity || evidence !== "none")
+      (!printingLevelIdentity ||
+        PRINTING_EVIDENCE_RANK[evidence] >= PRINTING_EVIDENCE_RANK.setOrNumber)
     if (!fastExact) {
       recentVotes.current = [...recentVotes.current.slice(-2), frameKey]
       const votes = recentVotes.current.filter((entry) => entry === frameKey).length

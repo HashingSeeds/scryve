@@ -8,9 +8,12 @@ const COLLECTOR_RATIO = /\b0*([1-9]\d{0,3}[a-z]?)\s*\/\s*(0+[1-9]\d{0,3}|[1-9]\d
 // why: on dark/foil Pokémon cards Vision often reads leading "0" as "O" (e.g. "O60/189", "O25/091").
 const POKEMON_COLLECTOR_RATIO =
   /\b[0oO]*([1-9]\d{0,3}[a-z]?)\s*\/\s*([0oO]+[1-9]\d{0,3}|[1-9]\d{1,3})\b/i
+// why: when foil glare garbles the numerator ("Froco/189") the set total after "/" still narrows the printing.
+const POKEMON_DENOMINATOR_ONLY = /\/\s*([0oO]*[1-9]\d{1,2})\b/
 // why: Pokémon Trainer/Galarian Gallery & Shiny Vault subsets print alphanumeric ratios like TG01/TG30, GG01/GG70, SV001/SV122.
 const POKEMON_SUBSET_RATIO = /\b((?:TG|GG|SV|SH|RC)\d{1,3})\s*\/\s*(?:TG|GG|SV|SH|RC)?(\d{2,3})\b/i
 const POKEMON_PROMO_NUMBER = /\b((?:SWSH|SVP|SM|XY|BW|DP|HGSS)\s*\d{2,4})\b/i
+const POKEMON_NOISY_PROMO_SET = /\b(SVP|MEP)(?=[A-Z0-9]{1,3}\b)/
 const POKEMON_STAGE_PREFIX =
   /^(?:BASIC|STAGE\s*[12]|RESTORED|VMAX|VSTAR|TRAINER|ITEM|SUPPORTER|STADIUM|POK[EÉ]MON\s+TOOL|ACE\s+SPEC|TECHNICAL\s+MACHINE|SPECIAL\s+ENERGY|BASIC\s+ENERGY)\b\s*/i
 const POKEMON_MEGA_PREFIX = /^MEGA\s+(?=M\s*[A-Z])/i
@@ -20,11 +23,27 @@ const POKEMON_GLUED_SUFFIX = /([a-z])(VMAX|VSTAR|EX|GX|V)\b/g
 const POKEMON_HP_NOISE = /\b(?:HP\s*\d{2,3}|\d{2,3}\s*HP)\b/gi
 const POKEMON_ILLUSTRATOR = /\bIllus\.?\s+([A-Za-z0-9][A-Za-z0-9 .'-]{1,40})/i
 const COPYRIGHT_YEAR = /[©®]\s*((?:19|20)\d{2})\b/
+// why: Vision often reads "©" as "0", "O", "C", or "B" before Pokémon's bottom copyright line ("02022 Poke", "B2022 Pokémon").
+const POKEMON_COPYRIGHT_YEAR =
+  /(?:[©®0oObBcC]\s*)?((?:19|20)\d{2})\s+(?:pok[eé]|nintendo|creatures|game\s+freak)/i
+const POKEMON_RULE_BOX_PATTERNS: readonly [
+  suffix: "ex" | "v" | "vmax" | "vstar" | "gx",
+  pattern: RegExp,
+][] = [
+  ["vstar", /\bvstar\s+rul|\bpok[eé]mon\s+vstar\s+is\s+knocked/i],
+  ["vmax", /\bvmax\s+rul|\bpok[eé]mon\s+vmax\s+is\s+knocked/i],
+  ["gx", /\bpok[eé]mon[\s-]*gx\s+rul|when\s+(?:a|your)\s+pok[eé]mon[\s-]*gx\b/i],
+  [
+    "ex",
+    /pok[eé]mon[\s.:-]*ex\s*rul|p[a-z0-9*•-]{2,8}ex\s*rul[e61l]|when\s+(?:a|your)\s+pok[eé]mon[\s.:-]*ex\b/i,
+  ],
+  ["v", /\bpok[eé]mon\s+v\s+rul|when\s+your\s+pok[eé]mon\s+v\s+is\s+knocked/i],
+]
 // why: Yu-Gi-Oh! set codes pair a set prefix containing at least one letter with an optional region infix and card number (e.g. RA01-EN008, LOB-001, 25TH-EN001); requiring a letter in the prefix prevents matching copyright years like 1996-2020.
 const YGO_SET_CODE =
   /\b((?=[A-Z0-9]*[A-Z])[A-Z0-9]{2,5})-((?:EN|E|DE|FR|IT|PT|SP|JP|KR|AE|TC)?[A-Z]{0,2}\d{2,4}[A-Z]?)\b/
-const YGO_PASSCODE = /\b(\d{8})\b/
-const YGO_FIRST_EDITION = /\b1ST\s+EDITION\b/i
+const YGO_PASSCODE = /\b([0-9oO]{8})\b/
+const YGO_FIRST_EDITION = /\b[1lI]ST\s*EDITION\b/i
 const TOKEN_COLLECTOR_RATIO = /\b0*[1-9]\d{0,3}\s*\/\s*(?:0+[1-9]\d{0,3}|[1-9]\d{1,3})\s+T\b/
 const TOKEN_COLLECTOR_LINE = /^(?:T\s+0*\d{2,4}|0*\d{2,4}\s+T)\b/
 // why: single source of truth for both JS collector-strip parsing and native foil-star detection, so new TCG languages ship via OTA without a native rebuild.
@@ -68,7 +87,7 @@ const SET_AND_NUMBER = new RegExp(
 )
 const COPYRIGHT_TAIL = /[©®].*$/
 const POKEMON_COPYRIGHT_NOISE =
-  /\b(?:(?:19|20)\d{2}\s+)?(?:pok[eé]mon|nintendo|creatures|game\s+freak)\b.*$/i
+  /\b(?:[©®0oObBcC]?(?:19|20)\d{2}\s+)?(?:pok[eé]mon|nintendo|creatures|game\s+freak)\b.*$/i
 const STANDALONE_COLLECTOR = /\b(0\d{2,3}[a-z]?)\b/i
 // why: 2020-2022 cards print an unpadded number ("505") on its own line above the set code.
 const BARE_COLLECTOR_LINE = /^([1-9]\d{0,3}[a-z]?)(?:\s+[CURMSLTBP])?$/i
@@ -99,6 +118,7 @@ export type CollectorHint = {
   passcode?: string
   language?: string
   copyrightYear?: number
+  ruleBoxSuffix?: "ex" | "v" | "vmax" | "vstar" | "gx"
   isFoilStar?: boolean
   isFirstEdition?: boolean
   isToken?: boolean
@@ -246,6 +266,13 @@ function extractMagicHint(raw: readonly string[]): CollectorHint {
   }
 }
 
+function extractPokemonRuleBoxSuffix(joined: string): CollectorHint["ruleBoxSuffix"] {
+  for (const [suffix, pattern] of POKEMON_RULE_BOX_PATTERNS) {
+    if (pattern.test(joined)) return suffix
+  }
+  return undefined
+}
+
 function extractPokemonHint(raw: readonly string[]): CollectorHint {
   const joined = raw.join("\n")
   let setCode: string | undefined
@@ -254,8 +281,9 @@ function extractPokemonHint(raw: readonly string[]): CollectorHint {
   let collectorDenominator: string | undefined
   let language: string | undefined
   let artist: string | undefined
-  const yearMatch = COPYRIGHT_YEAR.exec(joined)
+  const yearMatch = COPYRIGHT_YEAR.exec(joined) ?? POKEMON_COPYRIGHT_YEAR.exec(joined)
   const copyrightYear = yearMatch ? Number(yearMatch[1]) : undefined
+  const ruleBoxSuffix = extractPokemonRuleBoxSuffix(joined)
 
   for (const line of raw) {
     if (!artist) {
@@ -278,6 +306,13 @@ function extractPokemonHint(raw: readonly string[]): CollectorHint {
     if (ratio && !collectorNumber) {
       collectorNumber = ratio[1].toLowerCase()
       collectorDenominator = ratio[2].replace(/^[0oO]+/, "").toLowerCase()
+    } else if (!collectorDenominator) {
+      const denomOnly = POKEMON_DENOMINATOR_ONLY.exec(cleaned)
+      const denomValue = denomOnly?.[1].replace(/^[0oO]+/, "")
+      const denomNum = denomValue ? Number(denomValue) : 0
+      if (denomValue && denomNum >= 10 && denomNum <= 500) {
+        collectorDenominator = denomValue.toLowerCase()
+      }
     }
     const setLang = SET_AND_LANG.exec(cleaned) ?? POKEMON_GLUED_SET_LANG.exec(cleaned)
     const setLangCode = setLang?.[2] ?? setLang?.[3]
@@ -288,6 +323,10 @@ function extractPokemonHint(raw: readonly string[]): CollectorHint {
     if (!setCode) {
       const promoSet = POKEMON_PROMO_SET_LINE.exec(cleaned)
       if (promoSet) setCode = promoSet[0].toLowerCase()
+    }
+    if (!setCode) {
+      const noisyPromo = POKEMON_NOISY_PROMO_SET.exec(cleaned)
+      if (noisyPromo) candidateSetCodes.add(noisyPromo[1].toLowerCase())
     }
     if (!collectorNumber) {
       // why: Scarlet & Violet Black Star Promos print "SVP EN 198" (or glued "SVPEN 198") without a denominator.
@@ -329,6 +368,7 @@ function extractPokemonHint(raw: readonly string[]): CollectorHint {
     ...(collectorDenominator ? { collectorDenominator } : {}),
     ...(language ? { language } : {}),
     ...(copyrightYear ? { copyrightYear } : {}),
+    ...(ruleBoxSuffix ? { ruleBoxSuffix } : {}),
     ...(artist ? { artist } : {}),
   }
 }
@@ -354,7 +394,9 @@ function extractYugiohHint(raw: readonly string[]): CollectorHint {
     }
     if (!passcode) {
       const code = YGO_PASSCODE.exec(cleaned)
-      if (code) passcode = code[1].replace(/^0+/, "") || "0"
+      if (code && (code[1].match(/\d/g)?.length ?? 0) >= 6) {
+        passcode = code[1].replace(/[oO]/g, "0").replace(/^0+/, "") || "0"
+      }
     }
   }
 
