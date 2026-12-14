@@ -489,6 +489,7 @@ function NewGameForm({
       cancelPendingConnect()
     }
   }, [connectedMode, localGame, connected?.error, cancelPendingConnect])
+  const currentMode = useRef(mode)
 
   function submit() {
     if (!valid || busy || pinningRef.current) return
@@ -545,7 +546,12 @@ function NewGameForm({
             : deckName.trim()
               ? await pinNamedDeck(accountInput.ownerId, deckName.trim(), system, format)
               : undefined
-      if (pinningRef.current !== request || seenOwnerId.current !== accountInput?.ownerId) return
+      if (
+        pinningRef.current !== request ||
+        seenOwnerId.current !== accountInput?.ownerId ||
+        currentMode.current !== "local"
+      )
+        return
       onStartLocal(
         deckLife === undefined
           ? players
@@ -576,6 +582,7 @@ function NewGameForm({
   function startOver() {
     if (!localReady) return
     finishCurrentThen(() => {
+      if (currentMode.current !== "local") return
       setEdited(true)
       void startLocal()
     })
@@ -607,12 +614,23 @@ function NewGameForm({
     else setEdited(true)
   }
 
-  function changeMode(next: NewGameMode) {
+  function applyModeChange(next: NewGameMode) {
     pendingHost.cancel()
     pendingConnect.cancel()
-    onModeChange(next)
     const nextRecent = newestRecent({ localGame, recentSetups, mode: next })
     if (nextRecent && !draft.formatPicked) onReplay(nextRecent)
+  }
+  const onExternalModeChange = useEffectEvent(applyModeChange)
+  useEffect(() => {
+    if (currentMode.current === mode) return
+    currentMode.current = mode
+    onExternalModeChange(mode)
+  }, [mode])
+
+  function changeMode(next: NewGameMode) {
+    currentMode.current = next
+    onModeChange(next)
+    applyModeChange(next)
   }
 
   function chooseGameType(type: GameType) {

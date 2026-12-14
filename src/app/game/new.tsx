@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { Platform } from "react-native"
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router"
 
 import { useAuthAccess } from "@/features/auth/AuthContext"
@@ -73,6 +74,12 @@ export default function NewLocalGameRoute() {
   const [deviceOwnerId] = useState(() => localGameRepository.getDeviceId())
   const effectiveOwnerId = ownerId ?? deviceOwnerId
   const [mode, setMode] = useState<NewGameMode>(params.mode === "connected" ? "connected" : "local")
+  useEffect(() => {
+    if (params.mode !== "connected" && params.mode !== "local") return
+    setMode(params.mode)
+    // why: clearing mode on native lets a repeated home-screen quick action switch back after a manual tab toggle.
+    if (Platform.OS !== "web") router.setParams({ mode: undefined })
+  }, [params.mode])
   const [connected, setConnected] = useState<ConnectedHostFeed>()
   const [localConnect, setLocalConnect] = useState<LocalConnectFeed>()
   const [decks, setDecks] = useState<DeckChoices>()

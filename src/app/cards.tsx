@@ -9,15 +9,24 @@ import { LibraryTabs } from "@/features/library/LibraryTabs"
 const leave = () => (router.canGoBack() ? router.back() : router.replace("/"))
 
 export default function CardsRoute() {
-  const { game, deckId, scan } = useLocalSearchParams<{
+  const { game, deckId, scan, focus } = useLocalSearchParams<{
     game?: string
     deckId?: string
     scan?: "scan"
+    focus?: string
   }>()
   const host = useDeckSearchHost(deckId)
   const back = useBackToBoard()
   if (host) return <DeckCardsRoute key={host.game} host={host} />
-  return <LibraryTabs initial="cards" back={back} cardsGame={game} scan={scan === "scan"} />
+  return (
+    <LibraryTabs
+      initial="cards"
+      focus={focus}
+      back={back}
+      cardsGame={game}
+      scan={scan === "scan"}
+    />
+  )
 }
 
 function DeckCardsRoute({ host }: { host: DeckSearchHost }) {

@@ -45,6 +45,12 @@ export default {
     lobby: "लॉबी",
     rules: "रूल्स",
   },
+  quickActions: {
+    newGame: "नया गेम",
+    hostGame: "गेम होस्ट करें",
+    scanToJoin: "स्कैन करके शामिल हों",
+    searchCards: "कार्ड खोजें",
+  },
   openUrl: {
     failed: "यह लिंक नहीं खुल सका",
     noMailApp: "कोई मेल ऐप नहीं मिला",

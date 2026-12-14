@@ -45,6 +45,12 @@ export default {
     lobby: "الغرفة",
     rules: "القواعد",
   },
+  quickActions: {
+    newGame: "مباراة جديدة",
+    hostGame: "استضافة مباراة",
+    scanToJoin: "امسح للانضمام",
+    searchCards: "البحث عن بطاقات",
+  },
   openUrl: {
     failed: "تعذّر فتح هذا الرابط",
     noMailApp: "لم يتم العثور على تطبيق بريد",
