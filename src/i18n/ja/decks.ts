@@ -1050,9 +1050,9 @@ export default {
       blockTotal: "ブロック{{value}}",
       counterTotal: "カウンター{{value, signed}}",
       noCounterCount: "カウンターなし{{count}}枚",
-      monstersCount: "モンスター{{count}}枚",
-      spellsShort: "魔法{{count}}枚",
-      trapsCount: "罠{{count}}枚",
+      monstersCount_other: "モンスター{{count}}枚",
+      spellsShort_other: "魔法{{count}}枚",
+      trapsCount_other: "罠{{count}}枚",
       toggleMulliganCard: "{{card}}をマリガン対象に選択",
       noBasicInDeck:
         "このデッキにたねポケモンがありません。正規の初手とサイドを配るには、たねポケモンを追加してください。",

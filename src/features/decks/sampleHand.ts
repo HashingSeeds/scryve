@@ -488,6 +488,34 @@ const HAND_SUMMARIES = {
   },
 } satisfies Record<DeckAnalysisModel, (state: SampleHandState) => { left: string; right: string }>
 
+export function refreshSampleHandDetails({
+  state,
+  cards,
+  details,
+}: {
+  state: SampleHandState
+  cards: readonly DeckCard[]
+  details: (card: DeckCard) => FocusedCardDetails | undefined
+}): SampleHandState {
+  if (!state.model) return state
+  const byId = new Map(buildMainPool(state.model, cards, details).map((card) => [card.id, card]))
+  const update = (card: SampleCard) => byId.get(card.id) ?? card
+  const hand = state.hand.map(update)
+  const deck = state.deck.map(update)
+  const sidePile = state.sidePile.map(update)
+  const extraDraw = state.extraDraw ? update(state.extraDraw) : undefined
+  let setupIssue = state.setupIssue
+  if (state.mulliganMode === "pokemonBasic") {
+    const hasBasicInHand = hand.some((card) => card.flags.basicPokemon)
+    const hasAnyBasic =
+      hasBasicInHand ||
+      deck.some((card) => card.flags.basicPokemon) ||
+      sidePile.some((card) => card.flags.basicPokemon)
+    setupIssue = hasBasicInHand ? undefined : hasAnyBasic ? "missedBasic" : "noBasic"
+  }
+  return { ...state, hand, deck, sidePile, extraDraw, setupIssue }
+}
+
 export function summarizeSampleHand(state: SampleHandState): { left: string; right: string } {
   if (!state.model) {
     return {

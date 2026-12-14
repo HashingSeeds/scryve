@@ -1039,9 +1039,9 @@ export default {
       blockTotal: "블록 {{value}}",
       counterTotal: "카운터 {{value, signed}}",
       noCounterCount: "카운터 없음 {{count}}장",
-      monstersCount: "몬스터 {{count}}장",
-      spellsShort: "마법 {{count}}장",
-      trapsCount: "함정 {{count}}장",
+      monstersCount_other: "몬스터 {{count}}장",
+      spellsShort_other: "마법 {{count}}장",
+      trapsCount_other: "함정 {{count}}장",
       toggleMulliganCard: "{{card}}을(를) 멀리건으로 선택",
       noBasicInDeck:
         "이 덱에 기본 포켓몬이 없습니다. 규칙에 맞는 핸드와 프라이즈를 배치하려면 기본 포켓몬을 추가하세요.",

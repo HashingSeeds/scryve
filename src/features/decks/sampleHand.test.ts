@@ -6,6 +6,7 @@ import {
   drawSampleCard,
   mulliganSampleHand,
   redrawSelectedCards,
+  refreshSampleHandDetails,
   summarizeSampleHand,
   toggleSampleSelection,
 } from "./sampleHand"
@@ -257,5 +258,48 @@ describe("sampleHand", () => {
     expect(op.hand).toHaveLength(5)
     expect(op.sidePile).toHaveLength(4)
     expect(op.sidePileKind).toBe("life")
+  })
+
+  it("uses singular Yu-Gi-Oh! counts and refreshes loaded metadata in place", () => {
+    const ygo = dealSampleHand({
+      game: "ygo",
+      format: "speed",
+      cards: [
+        { name: "Sage", quantity: 1, section: "main" },
+        { name: "Wishes", quantity: 1, section: "main" },
+        { name: "Impermanence", quantity: 1, section: "main" },
+      ],
+      details: (card) =>
+        card.name === "Sage"
+          ? { typeLine: "Effect Monster", facets: facets({ frameType: "effect", level: "1" }) }
+          : card.name === "Wishes"
+            ? { typeLine: "Normal Spell", facets: facets({ frameType: "spell" }) }
+            : { typeLine: "Normal Trap", facets: facets({ frameType: "trap" }) },
+      rng: fixedRng,
+    })
+    expect(summarizeSampleHand(ygo).left).toBe("1 Monster · 1 Spell · 1 Trap")
+
+    const pokeCards: DeckCard[] = [
+      { name: "Dreepy", quantity: 5, section: "main" },
+      { name: "Iono", quantity: 5, section: "main" },
+    ]
+    const initial = dealSampleHand({
+      game: "pokemon",
+      cards: pokeCards,
+      details: () => undefined,
+      rng: fixedRng,
+    })
+    expect(initial.setupIssue).toBe("noBasic")
+    const refreshed = refreshSampleHandDetails({
+      state: initial,
+      cards: pokeCards,
+      details: (card) =>
+        card.name === "Dreepy"
+          ? { typeLine: "Pokemon · Basic", facets: facets({ stage: "Basic" }) }
+          : { typeLine: "Trainer · Supporter", facets: facets({ trainerType: "Supporter" }) },
+    })
+    expect(refreshed.hand.map((card) => card.id)).toEqual(initial.hand.map((card) => card.id))
+    expect(refreshed.setupIssue).toBeUndefined()
+    expect(refreshed.hand.some((card) => card.flags.basicPokemon)).toBe(true)
   })
 })

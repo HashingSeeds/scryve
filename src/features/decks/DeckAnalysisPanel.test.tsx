@@ -294,4 +294,109 @@ describe("DeckAnalysisSheet", () => {
     expect(view.queryByTestId("sample-hand-setup-issue")).toBeNull()
     expect(view.getByTestId("sample-hand-side-pile-toggle")).toBeTruthy()
   })
+
+  it("refreshes metadata without replacing an interacted hand, preserving Lorcana selection and One Piece pile visibility", () => {
+    const lorcanaCards: DeckCard[] = [
+      { name: "Cinderella", quantity: 5, section: "main" },
+      { name: "Grab Your Sword", quantity: 5, section: "main" },
+    ]
+    const partialLorcana = (card: DeckCard): FocusedCardDetails | undefined =>
+      card.name === "Cinderella"
+        ? { typeLine: "Character", facets: facets({ cost: "1", inkwell: "true" }) }
+        : undefined
+    const fullLorcana = (card: DeckCard): FocusedCardDetails =>
+      card.name === "Cinderella"
+        ? { typeLine: "Character", facets: facets({ cost: "1", inkwell: "true" }) }
+        : { typeLine: "Action", facets: facets({ cost: "5", inkwell: "false" }) }
+    const lorcanaAnalysis = analyzeSystemDeck({
+      game: "lorcana",
+      format: "core",
+      cards: lorcanaCards,
+      details: partialLorcana,
+    })
+    if (!lorcanaAnalysis) throw new Error("expected Lorcana analysis")
+
+    const lorcanaView = render(
+      <ThemeProvider initialContext="dark">
+        <DeckAnalysisSheet
+          visible
+          analysis={lorcanaAnalysis}
+          cards={lorcanaCards}
+          detailsFor={partialLorcana}
+          onClose={jest.fn()}
+        />
+      </ThemeProvider>,
+    )
+    fireEvent.press(lorcanaView.getByText("Sample hand"))
+    fireEvent.press(lorcanaView.getByTestId("sample-hand-card-0"))
+    expect(lorcanaView.getByTestId("sample-hand-card-0").props.accessibilityState).toEqual({
+      checked: true,
+    })
+
+    lorcanaView.rerender(
+      <ThemeProvider initialContext="dark">
+        <DeckAnalysisSheet
+          visible
+          analysis={lorcanaAnalysis}
+          cards={lorcanaCards}
+          detailsFor={fullLorcana}
+          onClose={jest.fn()}
+        />
+      </ThemeProvider>,
+    )
+    expect(lorcanaView.getByTestId("sample-hand-card-0").props.accessibilityState).toEqual({
+      checked: true,
+    })
+
+    const opCards: DeckCard[] = [
+      { name: "Leader", quantity: 1, section: "leader" },
+      { name: "Luffy", quantity: 6, section: "main" },
+      { name: "Zoro", quantity: 6, section: "main" },
+    ]
+    const partialOp = (card: DeckCard): FocusedCardDetails | undefined =>
+      card.name === "Leader"
+        ? { typeLine: "Leader", facets: facets({ life: "4" }) }
+        : card.name === "Luffy"
+          ? { typeLine: "Character", facets: facets({ cost: "2", counter: "2000" }) }
+          : undefined
+    const fullOp = (card: DeckCard): FocusedCardDetails =>
+      card.name === "Leader"
+        ? { typeLine: "Leader", facets: facets({ life: "4" }) }
+        : { typeLine: "Character", facets: facets({ cost: "2", counter: "2000" }) }
+    const opAnalysis = analyzeSystemDeck({
+      game: "onepiece",
+      format: "standard",
+      cards: opCards,
+      details: partialOp,
+    })
+    if (!opAnalysis) throw new Error("expected One Piece analysis")
+
+    const opView = render(
+      <ThemeProvider initialContext="dark">
+        <DeckAnalysisSheet
+          visible
+          analysis={opAnalysis}
+          cards={opCards}
+          detailsFor={partialOp}
+          onClose={jest.fn()}
+        />
+      </ThemeProvider>,
+    )
+    fireEvent.press(opView.getByText("Sample hand"))
+    fireEvent.press(opView.getByTestId("sample-hand-side-pile-toggle"))
+    expect(opView.getByTestId("sample-hand-side-pile")).toBeTruthy()
+
+    opView.rerender(
+      <ThemeProvider initialContext="dark">
+        <DeckAnalysisSheet
+          visible
+          analysis={opAnalysis}
+          cards={opCards}
+          detailsFor={fullOp}
+          onClose={jest.fn()}
+        />
+      </ThemeProvider>,
+    )
+    expect(opView.getByTestId("sample-hand-side-pile")).toBeTruthy()
+  })
 })

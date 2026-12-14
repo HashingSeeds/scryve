@@ -1452,9 +1452,12 @@ const decks = {
       blockTotal: "Block {{value}}",
       counterTotal: "Counter {{value, signed}}",
       noCounterCount: "{{count}} no counter",
-      monstersCount: "{{count}} Monsters",
-      spellsShort: "{{count}} Spells",
-      trapsCount: "{{count}} Traps",
+      monstersCount_one: "{{count}} Monster",
+      monstersCount_other: "{{count}} Monsters",
+      spellsShort_one: "{{count}} Spell",
+      spellsShort_other: "{{count}} Spells",
+      trapsCount_one: "{{count}} Trap",
+      trapsCount_other: "{{count}} Traps",
       // Accessibility label for toggling a Lorcana card for selective mulligan.
       toggleMulliganCard: "Select {{card}} to mulligan",
       // Shown when a Pokémon deck has no Basic Pokémon, so a legal hand and Prize cards cannot be dealt.
