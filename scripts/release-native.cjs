@@ -16,6 +16,8 @@ const NATIVE_FILES = new Map([
   ["app.json", "config"],
   ["app.config.ts", "config"],
   ["eas.json", "config"],
+  ["fingerprint.config.js", "config"],
+  [".fingerprintignore", "config"],
   ["src/features/appIcon/appIconVariants.ts", "config"],
 ])
 const NATIVE_PERMISSION_FILE = /^src\/i18n\/[^/]+\/permissions\.ts$/
@@ -209,6 +211,33 @@ function tagCommit(tag, cwd = root) {
   }
 }
 
+function parseLsRemoteTag(output, tag) {
+  let direct = null
+  const ref = `refs/tags/${tag}`
+  const peeled = `${ref}^{}`
+  for (const line of output.split("\n")) {
+    const [sha, name] = line.trim().split(/\s+/)
+    if (!sha || !name) continue
+    if (name === peeled) return sha
+    if (name === ref) direct = sha
+  }
+  return direct
+}
+
+// why: git fetch does not delete a stray local-only tag left by an interrupted run, so release checks read origin directly.
+function remoteTagCommit(tag, { cwd = root, remote = "origin" } = {}) {
+  const output = execFileSync(
+    "git",
+    ["ls-remote", "--tags", remote, `refs/tags/${tag}`, `refs/tags/${tag}^{}`],
+    {
+      cwd,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "inherit"],
+    },
+  )
+  return parseLsRemoteTag(output, tag)
+}
+
 function isAncestor(commit, ref) {
   try {
     git("merge-base", "--is-ancestor", commit, ref)
@@ -315,7 +344,7 @@ function settleVersion() {
 
   const head = git("rev-parse", "HEAD")
   const current = readVersion()
-  const taggedCommit = tagCommit(`v${current}`)
+  const taggedCommit = remoteTagCommit(`v${current}`)
   const plan = planVersion({ version: current, taggedCommit, head })
   const tag = `v${plan.version}`
 
@@ -338,7 +367,8 @@ function settleVersion() {
     return plan.version
   }
 
-  if (tagCommit(tag)) throw new Error(`${tag} already exists. Set package.json past it on main.`)
+  if (remoteTagCommit(tag))
+    throw new Error(`${tag} already exists on origin. Set package.json past it on main.`)
   mergeBump(tag, head)
   console.log(
     `Bumped package.json to ${plan.version} (untagged). Tag the shipped commit with \`pnpm release:tag <commit> --yes\` once a build is ready for the stores.`,
@@ -373,12 +403,12 @@ function tagRelease(args) {
     )
 
   const version = readVersionAt(commit)
-  const plan = planTag({ version, taggedCommit: tagCommit(`v${version}`), commit })
+  const plan = planTag({ version, taggedCommit: remoteTagCommit(`v${version}`), commit })
   const shortSha = commit.slice(0, 8)
   const subject = git("show", "-s", "--format=%s", commit)
 
   if (plan.action === "exists") {
-    console.log(`${plan.tag} already tags ${shortSha} (${subject}).`)
+    console.log(`${plan.tag} already tags ${shortSha} (${subject}) on origin.`)
     return
   }
   if (!yes) {
@@ -388,11 +418,12 @@ function tagRelease(args) {
     return
   }
 
-  git("tag", "-a", plan.tag, "-m", plan.tag, commit)
+  // why: origin has no tag for this version (checked above), so -f replaces any stray local-only tag left by an interrupted run.
+  git("tag", "-f", "-a", plan.tag, "-m", plan.tag, commit)
   try {
     git("push", "--quiet", "origin", `refs/tags/${plan.tag}`)
   } catch (error) {
-    // why: a local tag left behind would make the rerun think origin already has it.
+    // why: a local tag left behind would leave the repo inconsistent with origin after a failed push.
     git("tag", "-d", plan.tag)
     throw new Error(`Could not push ${plan.tag}; git says why above.`, { cause: error })
   }
@@ -571,7 +602,7 @@ function settleOffMainVersion() {
   const current = readVersion()
   const version = planOffMainVersion({
     version: current,
-    tagged: tagCommit(`v${current}`) !== null,
+    tagged: remoteTagCommit(`v${current}`) !== null,
   })
   console.log(`Building ${head.slice(0, 8)} off main as ${version}, without a tag.`)
   return version
@@ -584,11 +615,13 @@ module.exports = {
   isNativePath,
   nativeArea,
   parseCommitLog,
+  parseLsRemoteTag,
   parsePlayerChange,
   parseTagArgs,
   planOffMainVersion,
   planTag,
   planVersion,
+  remoteTagCommit,
   settleOffMainVersion,
   settleVersion,
   tagCommit,

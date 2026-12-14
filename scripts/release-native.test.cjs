@@ -12,11 +12,13 @@ const {
   isNativePath,
   nativeArea,
   parseCommitLog,
+  parseLsRemoteTag,
   parsePlayerChange,
   parseTagArgs,
   planOffMainVersion,
   planTag,
   planVersion,
+  remoteTagCommit,
   tagCommit,
 } = require("./release-native.cjs")
 
@@ -122,12 +124,61 @@ test("tagCommit dereferences lightweight and annotated tags and feeds planTag ch
   }
 })
 
+test("remoteTagCommit reads origin as authoritative and ignores unpushed local-only tags", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "scryve-remote-tag-test-"))
+  const bare = path.join(dir, "origin.git")
+  const work = path.join(dir, "work")
+  const git = (cwd, ...args) =>
+    execFileSync("git", args, {
+      cwd,
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        GIT_AUTHOR_NAME: "Test",
+        GIT_AUTHOR_EMAIL: "test@example.com",
+        GIT_COMMITTER_NAME: "Test",
+        GIT_COMMITTER_EMAIL: "test@example.com",
+      },
+    }).trim()
+  try {
+    fs.mkdirSync(bare)
+    fs.mkdirSync(work)
+    git(bare, "init", "--bare", "-q")
+    git(work, "init", "-q")
+    git(work, "remote", "add", "origin", bare)
+    fs.writeFileSync(path.join(work, "a.txt"), "one\n")
+    git(work, "add", "a.txt")
+    git(work, "commit", "-q", "-m", "first")
+    const first = git(work, "rev-parse", "HEAD")
+
+    git(work, "tag", "v0.1.0", first)
+    git(work, "tag", "-a", "v0.1.1", "-m", "v0.1.1", first)
+    git(work, "tag", "-a", "v0.1.2", "-m", "v0.1.2", first)
+    git(work, "push", "-q", "origin", "refs/tags/v0.1.0", "refs/tags/v0.1.1")
+
+    assert.equal(remoteTagCommit("v0.1.0", { cwd: work }), first)
+    assert.equal(remoteTagCommit("v0.1.1", { cwd: work }), first)
+    assert.equal(remoteTagCommit("v0.1.2", { cwd: work }), null)
+    assert.equal(
+      parseLsRemoteTag(
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\trefs/tags/v1.0.0\nbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\trefs/tags/v1.0.0^{}\n",
+        "v1.0.0",
+      ),
+      "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    )
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 test("isNativePath and nativeArea match fingerprint-affecting paths", () => {
   assert.equal(nativeArea("package.json"), "deps")
   assert.equal(nativeArea("pnpm-lock.yaml"), "deps")
   assert.equal(nativeArea("app.json"), "config")
   assert.equal(nativeArea("app.config.ts"), "config")
   assert.equal(nativeArea("eas.json"), "config")
+  assert.equal(nativeArea("fingerprint.config.js"), "config")
+  assert.equal(nativeArea(".fingerprintignore"), "config")
   assert.equal(nativeArea("src/i18n/en/permissions.ts"), "config")
   assert.equal(nativeArea("src/i18n/ja/permissions.ts"), "config")
   assert.equal(nativeArea("src/features/appIcon/appIconVariants.ts"), "config")
