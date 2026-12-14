@@ -1,4 +1,5 @@
 import type { ReactNode } from "react"
+import { AppState, type AppStateStatus } from "react-native"
 import { act, renderHook } from "@testing-library/react-native"
 import type { ConvexReactClient } from "convex/react"
 
@@ -283,13 +284,20 @@ describe("ConvexAuthSessionRecovery", () => {
     })
   })
 
-  it("retries with bounded backoff after a token network failure without requiring a socket reconnect", () => {
+  it("backs off 3s -> 10s -> 30s on token network failures, stops when exhausted, and recovers on app foreground", () => {
     jest.useFakeTimers()
+    let onAppStateChange: ((state: AppStateStatus) => void) | undefined
+    const appStateSpy = jest
+      .spyOn(AppState, "addEventListener")
+      .mockImplementation((_type, listener) => {
+        onAppStateChange = listener
+        return { remove: jest.fn() }
+      })
     try {
       const onSilentRetry = jest.fn()
       const onStatusChange = jest.fn()
-      mockUseConvexOnline.mockReturnValue(false)
-      let tokenNetworkFailed = false
+      mockUseConvexOnline.mockReturnValue(true)
+      let tokenNetworkFailed = true
       const view = renderHook(() =>
         ConvexAuthSessionRecovery({
           isSignedIn: true,
@@ -299,25 +307,52 @@ describe("ConvexAuthSessionRecovery", () => {
           onStatusChange,
         }),
       )
+
+      const finishRetryCycle = () => {
+        mockUseConvexAuth.mockReturnValue({
+          isAuthenticated: false,
+          isLoading: true,
+          isRefreshing: false,
+        })
+        act(() => view.rerender(undefined))
+        mockUseConvexAuth.mockReturnValue({
+          isAuthenticated: false,
+          isLoading: false,
+          isRefreshing: false,
+        })
+        act(() => view.rerender(undefined))
+      }
+
       expect(onSilentRetry).not.toHaveBeenCalled()
+      act(() => jest.advanceTimersByTime(TOKEN_NETWORK_RETRY_DELAYS_MS[0] - 1))
+      expect(onSilentRetry).not.toHaveBeenCalled()
+      act(() => jest.advanceTimersByTime(1))
+      expect(onSilentRetry).toHaveBeenCalledTimes(1)
+
+      finishRetryCycle()
+      act(() => jest.advanceTimersByTime(TOKEN_NETWORK_RETRY_DELAYS_MS[1] - 1))
+      expect(onSilentRetry).toHaveBeenCalledTimes(1)
+      act(() => jest.advanceTimersByTime(1))
+      expect(onSilentRetry).toHaveBeenCalledTimes(2)
+
+      finishRetryCycle()
+      act(() => jest.advanceTimersByTime(TOKEN_NETWORK_RETRY_DELAYS_MS[2] - 1))
+      expect(onSilentRetry).toHaveBeenCalledTimes(2)
+      act(() => jest.advanceTimersByTime(1))
+      expect(onSilentRetry).toHaveBeenCalledTimes(3)
+
+      finishRetryCycle()
+      act(() => jest.advanceTimersByTime(120_000))
+      expect(onSilentRetry).toHaveBeenCalledTimes(3)
       expect(onStatusChange).toHaveBeenLastCalledWith({
         recovering: false,
         rejected: false,
         authenticated: false,
       })
 
-      mockUseConvexOnline.mockReturnValue(true)
-      tokenNetworkFailed = true
-      act(() => view.rerender(undefined))
-      expect(onSilentRetry).not.toHaveBeenCalled()
-      expect(onStatusChange).toHaveBeenLastCalledWith({
-        recovering: true,
-        rejected: false,
-        authenticated: false,
-      })
-
+      act(() => onAppStateChange?.("active"))
       act(() => jest.advanceTimersByTime(TOKEN_NETWORK_RETRY_DELAYS_MS[0]))
-      expect(onSilentRetry).toHaveBeenCalledTimes(1)
+      expect(onSilentRetry).toHaveBeenCalledTimes(4)
 
       tokenNetworkFailed = false
       mockUseConvexAuth.mockReturnValue({
@@ -332,6 +367,7 @@ describe("ConvexAuthSessionRecovery", () => {
         authenticated: true,
       })
     } finally {
+      appStateSpy.mockRestore()
       jest.useRealTimers()
     }
   })

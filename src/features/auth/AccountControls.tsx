@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { Modal, View } from "react-native"
 import { isClerkAPIResponseError, useClerk, useUser } from "@clerk/expo"
 import { UserProfileView } from "@clerk/expo/native-components"
@@ -25,19 +25,44 @@ export function AccountProfile({
   const [usernameOpen, setUsernameOpen] = useState(false)
   const [isSigningOut, setIsSigningOut] = useState(false)
   const [error, setError] = useState<string>()
+  const mountedRef = useRef(true)
+  const latestUserRef = useRef(user)
+  useEffect(() => {
+    latestUserRef.current = user
+  }, [user])
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
 
-  // why: Clerk's profile sheet can sign out on its own and reports it to JS late, so clear the launch hint without recording a completed sign-out.
+  // why: Clerk's profile sheet can sign out on its own and reports it to JS late, so mark signed-out while open and restore the hint on dismiss only if reloading confirms the session is still active.
   function openProfile() {
-    const handle = user?.username
-      ? `@${user.username}`
-      : user?.primaryEmailAddress?.emailAddress || undefined
-    writeSessionHint({
-      userId: null,
-      ...(user?.id ? { lastUserId: user.id } : {}),
-      ...(handle ? { lastHandle: handle } : {}),
-      signedOutByUser: false,
-    })
+    writeSessionHint({ userId: null, signedOutByUser: true })
     setProfileOpen(true)
+  }
+
+  function closeProfile() {
+    setProfileOpen(false)
+    const currentUser = latestUserRef.current
+    if (!currentUser?.id) return
+    void Promise.resolve(currentUser.reload?.()).then(
+      () => {
+        const activeUser = latestUserRef.current
+        if (!mountedRef.current || !activeUser?.id) return
+        const handle = activeUser.username
+          ? `@${activeUser.username}`
+          : activeUser.primaryEmailAddress?.emailAddress || undefined
+        writeSessionHint({
+          userId: activeUser.id,
+          lastUserId: activeUser.id,
+          ...(handle ? { lastHandle: handle } : {}),
+          signedOutByUser: false,
+        })
+      },
+      () => undefined,
+    )
   }
 
   async function signOut() {
@@ -90,9 +115,9 @@ export function AccountProfile({
         visible={profileOpen}
         animationType="slide"
         presentationStyle="pageSheet"
-        onRequestClose={() => setProfileOpen(false)}
+        onRequestClose={closeProfile}
       >
-        <UserProfileView style={$fill} onDismiss={() => setProfileOpen(false)} />
+        <UserProfileView style={$fill} onDismiss={closeProfile} />
       </Modal>
     </View>
   )

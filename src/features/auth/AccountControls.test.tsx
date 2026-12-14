@@ -5,6 +5,7 @@ import { ThemeProvider } from "@/theme/context"
 import { AccountProfile } from "./AccountControls"
 
 const mockSignOut = jest.fn<Promise<void>, []>(async () => undefined)
+const mockUserReload = jest.fn<Promise<void>, []>(async () => undefined)
 const mockReportCrash = jest.fn()
 jest.mock("@/utils/crashReporting", () => ({
   ErrorType: { HANDLED: "Handled" },
@@ -25,6 +26,7 @@ jest.mock("@clerk/expo", () => ({
       username: "ada",
       imageUrl: "https://example.com/ada.png",
       primaryEmailAddress: { emailAddress: "ada@example.com" },
+      reload: mockUserReload,
     },
   }),
 }))
@@ -62,7 +64,7 @@ describe("AccountControls", () => {
     expect(view.getByTestId("native-user-profile").props.isDismissible).toBeUndefined()
   })
 
-  it("clears the launch hint before opening Clerk's profile sheet without marking an actual sign-out", () => {
+  it("marks signed-out while Clerk's profile sheet is open and restores the hint on dismiss when the session is still active", async () => {
     const view = render(
       <ThemeProvider initialContext="light">
         <AccountProfile onBack={jest.fn()} {...legalProps} />
@@ -70,14 +72,33 @@ describe("AccountControls", () => {
     )
 
     fireEvent.press(view.getByTestId("manage-profile-item"))
-    expect(mockWriteSessionHint).toHaveBeenLastCalledWith({
-      userId: null,
-      lastUserId: "user_ada",
-      lastHandle: "@ada",
-      signedOutByUser: false,
-    })
+    expect(mockWriteSessionHint).toHaveBeenLastCalledWith({ userId: null, signedOutByUser: true })
 
     fireEvent(view.getByTestId("native-user-profile"), "dismiss")
+    await waitFor(() =>
+      expect(mockWriteSessionHint).toHaveBeenLastCalledWith({
+        userId: "user_ada",
+        lastUserId: "user_ada",
+        lastHandle: "@ada",
+        signedOutByUser: false,
+      }),
+    )
+    expect(mockUserReload).toHaveBeenCalledTimes(1)
+  })
+
+  it("keeps signedOutByUser true when signing out inside Clerk's profile sheet", async () => {
+    mockUserReload.mockRejectedValueOnce(new Error("Signed out"))
+    const view = render(
+      <ThemeProvider initialContext="light">
+        <AccountProfile onBack={jest.fn()} {...legalProps} />
+      </ThemeProvider>,
+    )
+
+    fireEvent.press(view.getByTestId("manage-profile-item"))
+    expect(mockWriteSessionHint).toHaveBeenLastCalledWith({ userId: null, signedOutByUser: true })
+
+    fireEvent(view.getByTestId("native-user-profile"), "dismiss")
+    await waitFor(() => expect(mockUserReload).toHaveBeenCalledTimes(1))
     expect(mockWriteSessionHint).toHaveBeenCalledTimes(1)
   })
 

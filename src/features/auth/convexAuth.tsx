@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { AppState } from "react-native"
 import { useConvexAuth, useConvexConnectionState } from "convex/react"
 
 import { useConvexOnline } from "@/features/connected/useConvexOnline"
@@ -114,38 +115,55 @@ export function ConvexAuthSessionRecovery({
   const { isAuthenticated, isLoading, isRefreshing } = useConvexAuth()
   const isOnline = useConvexOnline()
   const retriedSessionRef = useRef<string | undefined>(undefined)
+  const networkRetrySessionRef = useRef<string | undefined>(undefined)
   const networkRetryCountRef = useRef(0)
+  const [foregroundTick, setForegroundTick] = useState(0)
   const sessionKey = isSignedIn ? (sessionId ?? "signed-in") : undefined
+
+  useEffect(() => {
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "active") {
+        networkRetryCountRef.current = 0
+        setForegroundTick((tick) => tick + 1)
+      }
+    })
+    return () => subscription.remove()
+  }, [])
 
   useEffect(() => {
     if (!isSignedIn || !sessionKey) {
       retriedSessionRef.current = undefined
+      networkRetrySessionRef.current = undefined
       networkRetryCountRef.current = 0
       onStatusChange({ recovering: false, rejected: false, authenticated: false })
-      return
+      return undefined
+    }
+    if (networkRetrySessionRef.current !== sessionKey) {
+      networkRetrySessionRef.current = sessionKey
+      networkRetryCountRef.current = 0
     }
     if (isAuthenticated) {
       retriedSessionRef.current = undefined
       networkRetryCountRef.current = 0
       onStatusChange({ recovering: false, rejected: false, authenticated: true })
-      return
+      return undefined
     }
     if (!isOnline) {
       retriedSessionRef.current = undefined
       networkRetryCountRef.current = 0
       onStatusChange({ recovering: false, rejected: false, authenticated: false })
-      return
+      return undefined
     }
     if (isLoading || isRefreshing) {
       onStatusChange({ recovering: false, rejected: false, authenticated: false })
-      return
+      return undefined
     }
     if (tokenNetworkFailed) {
       retriedSessionRef.current = undefined
       const delay = TOKEN_NETWORK_RETRY_DELAYS_MS[networkRetryCountRef.current]
       if (delay === undefined) {
         onStatusChange({ recovering: false, rejected: false, authenticated: false })
-        return
+        return undefined
       }
       onStatusChange({ recovering: true, rejected: false, authenticated: false })
       const timer = setTimeout(() => {
@@ -154,16 +172,16 @@ export function ConvexAuthSessionRecovery({
       }, delay)
       return () => clearTimeout(timer)
     }
-    networkRetryCountRef.current = 0
     if (retriedSessionRef.current !== sessionKey) {
       retriedSessionRef.current = sessionKey
       onStatusChange({ recovering: true, rejected: false, authenticated: false })
       onSilentRetry()
-      return
+      return undefined
     }
     onStatusChange({ recovering: false, rejected: true, authenticated: false })
     return undefined
   }, [
+    foregroundTick,
     isAuthenticated,
     isLoading,
     isOnline,

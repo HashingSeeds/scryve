@@ -416,7 +416,6 @@ export function ConfiguredAuth({
     setConvexAuthRetry((current) => ({ attempt: current.attempt + 1, forceFresh: false }))
   }, [])
   const silentRetryConvexAuth = useCallback(() => {
-    setTokenNetworkFailed(false)
     setConvexAuthRetry((current) => ({ attempt: current.attempt + 1, forceFresh: true }))
   }, [])
   const updateConvexRecovery = useCallback(
