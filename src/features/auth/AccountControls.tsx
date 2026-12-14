@@ -26,6 +26,7 @@ export function AccountProfile({
   const [isSigningOut, setIsSigningOut] = useState(false)
   const [error, setError] = useState<string>()
   const mountedRef = useRef(true)
+  const profileHintSeqRef = useRef(0)
   const latestUserRef = useRef(user)
   useEffect(() => {
     latestUserRef.current = user
@@ -39,6 +40,7 @@ export function AccountProfile({
 
   // why: Clerk's profile sheet can sign out on its own and reports it to JS late, so mark signed-out while open and restore the hint on dismiss only if reloading confirms the session is still active.
   function openProfile() {
+    profileHintSeqRef.current += 1
     writeSessionHint({ userId: null, signedOutByUser: true })
     setProfileOpen(true)
   }
@@ -46,14 +48,15 @@ export function AccountProfile({
   function closeProfile() {
     setProfileOpen(false)
     const currentUser = latestUserRef.current
-    if (!currentUser?.id) return
+    if (!currentUser?.id || isSigningOut) return
+    const seq = ++profileHintSeqRef.current
     void Promise.resolve(currentUser.reload?.()).then(
       () => {
         const activeUser = latestUserRef.current
-        if (!mountedRef.current || !activeUser?.id) return
-        const handle = activeUser.username
-          ? `@${activeUser.username}`
-          : activeUser.primaryEmailAddress?.emailAddress || undefined
+        if (profileHintSeqRef.current !== seq || !mountedRef.current || !activeUser?.id) return
+        const username = activeUser.username?.trim()
+        const email = activeUser.primaryEmailAddress?.emailAddress?.trim()
+        const handle = username ? `@${username}` : email || undefined
         writeSessionHint({
           userId: activeUser.id,
           lastUserId: activeUser.id,
@@ -67,6 +70,7 @@ export function AccountProfile({
 
   async function signOut() {
     try {
+      profileHintSeqRef.current += 1
       setError(undefined)
       setIsSigningOut(true)
       writeSessionHint({ userId: null, signedOutByUser: true })

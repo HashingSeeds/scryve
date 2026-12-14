@@ -102,6 +102,35 @@ describe("AccountControls", () => {
     expect(mockWriteSessionHint).toHaveBeenCalledTimes(1)
   })
 
+  it("ignores a stale profile-dismiss reload if sign out starts before reload finishes", async () => {
+    let resolveReload!: () => void
+    mockUserReload.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveReload = resolve
+        }),
+    )
+    const view = render(
+      <ThemeProvider initialContext="light">
+        <AccountProfile onBack={jest.fn()} {...legalProps} />
+      </ThemeProvider>,
+    )
+
+    fireEvent.press(view.getByTestId("manage-profile-item"))
+    fireEvent(view.getByTestId("native-user-profile"), "dismiss")
+    fireEvent.press(view.getByTestId("sign-out-button"))
+    await waitFor(() => expect(mockSignOut).toHaveBeenCalledTimes(1))
+
+    resolveReload()
+    await Promise.resolve()
+    expect(mockWriteSessionHint).toHaveBeenLastCalledWith({ userId: null, signedOutByUser: true })
+    expect(
+      mockWriteSessionHint.mock.calls.some(
+        ([hint]) => (hint as { signedOutByUser?: boolean }).signedOutByUser === false,
+      ),
+    ).toBe(false)
+  })
+
   it("tells the route a sign out is in flight before Clerk drops the session", async () => {
     const onSigningOut = jest.fn()
     const view = render(
