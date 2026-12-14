@@ -32,6 +32,7 @@ export type AutoAssignStatus = "idle" | "assigning" | "assigned" | "failed" | "d
 
 interface PendingManualState {
   target?: string
+  saving?: boolean
 }
 
 interface UserAutoAssignRecord {
@@ -94,7 +95,7 @@ export function beginManualUsernameSave(userId: string, username: string) {
   setRecord(userId, {
     status: "idle",
     manualClaimed: true,
-    pendingManual: { target: username.trim() },
+    pendingManual: { target: username.trim(), saving: true },
     generation: current.generation + 1,
   })
 }
@@ -104,7 +105,7 @@ export function holdManualUsernameForm(userId: string) {
   setRecord(userId, {
     ...current,
     manualClaimed: true,
-    pendingManual: {},
+    pendingManual: { saving: false },
   })
 }
 
@@ -149,15 +150,14 @@ export function assignSuggestedUsername(
         expectedClerkUserId: user.id,
       })
       if (result.status === "wrong_account") {
+        if (stillAllowed()) setRecord(user.id, { status: "idle", generation })
         return { ok: false, reason: "cancelled" }
       }
       if (result.status === "assigned") {
         const current = getRecord(user.id)
-        const activeWithoutManual =
-          !current.manualClaimed &&
-          !current.pendingManual &&
-          (!options?.isCurrentUser || options.isCurrentUser())
-        if (activeWithoutManual) {
+        const shouldReload =
+          !current.pendingManual?.saving && (!options?.isCurrentUser || options.isCurrentUser())
+        if (shouldReload) {
           await user.reload?.().catch(() => undefined)
         }
         if (!stillAllowed()) return { ok: false, reason: "cancelled" }
@@ -364,7 +364,6 @@ export function useAutoAssignUsername(enabled = true) {
     ) {
       return
     }
-    // why: if the server call stalls or Clerk does not propagate the username to JS, fall back to the manual form instead of waiting forever.
     const timer = setTimeout(() => {
       const current = getRecord(userId)
       if (

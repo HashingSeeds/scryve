@@ -49,11 +49,14 @@ function SetupFeed({
   const profileBlocked =
     profile.status === "offline" ||
     (profile.status === "error" && profile.reason === "authentication")
-  const autoAssign = useAutoAssignUsername(auth.isSignedIn && !profileBlocked)
+  const authPending =
+    profile.status === "loading" &&
+    (profile.reason === "session" || profile.reason === "authentication")
+  const autoAssign = useAutoAssignUsername(auth.isSignedIn && !profileBlocked && !authPending)
   const needsUsername =
     auth.isSignedIn && isLoaded && (user?.username === null || autoAssign.pendingManual)
-  const missingUsername = needsUsername && !profileBlocked && !autoAssign.assigning
-  const checkingSession = !auth.isLoaded || !isLoaded || autoAssign.assigning
+  const missingUsername = needsUsername && !profileBlocked && !authPending && !autoAssign.assigning
+  const checkingSession = !auth.isLoaded || !isLoaded || authPending || autoAssign.assigning
   const access =
     !checkingSession && !auth.isSignedIn
       ? {

@@ -28,6 +28,9 @@ const MANUAL_LOCK_WAIT_MS = 5_000
 const LOCK_POLL_MS = 200
 const MAX_AUTO_USERNAME_ATTEMPTS = 5
 const MAX_CANDIDATE_ROLLS = 20
+const MAX_REFRESH_RETRIES = 3
+const REFRESH_RETRY_BASE_MS = 5_000
+const DEFAULT_CONFLICT_HOPS = 2
 
 /**
  * The username that reaches Convex comes from Clerk, so the filter has to run here rather than in
@@ -228,33 +231,75 @@ export const syncCurrent = mutation({
 })
 
 export const refreshUsernameFromClerk = internalAction({
-  args: { clerkUserId: v.string(), followUpClerkUserId: v.optional(v.string()) },
-  handler: async (ctx, { clerkUserId, followUpClerkUserId }) => {
+  args: {
+    clerkUserId: v.string(),
+    followUpClerkUserId: v.optional(v.string()),
+    attempt: v.optional(v.number()),
+    remainingHops: v.optional(v.number()),
+  },
+  handler: async (ctx, { clerkUserId, followUpClerkUserId, attempt = 0, remainingHops }) => {
     if (!env.CLERK_SECRET_KEY) return null
     const fetchStartedAt = Date.now()
-    const response = await fetch(
-      `https://api.clerk.com/v1/users/${encodeURIComponent(clerkUserId)}`,
-      {
+    let response: Response
+    try {
+      response = await fetch(`https://api.clerk.com/v1/users/${encodeURIComponent(clerkUserId)}`, {
         headers: { Authorization: `Bearer ${env.CLERK_SECRET_KEY}` },
         signal: AbortSignal.timeout(USERNAME_FETCH_TIMEOUT_MS),
-      },
-    )
+      })
+    } catch (cause) {
+      console.error("Clerk username refresh threw", cause)
+      if (followUpClerkUserId && attempt < MAX_REFRESH_RETRIES) {
+        await ctx.scheduler.runAfter(
+          REFRESH_RETRY_BASE_MS * 3 ** attempt,
+          internal.users.refreshUsernameFromClerk,
+          {
+            clerkUserId,
+            followUpClerkUserId,
+            attempt: attempt + 1,
+            ...(remainingHops !== undefined ? { remainingHops } : {}),
+          },
+        )
+      }
+      return null
+    }
     if (!response.ok) {
       console.error(`Clerk username refresh failed with status ${response.status}`)
+      if (followUpClerkUserId && attempt < MAX_REFRESH_RETRIES) {
+        await ctx.scheduler.runAfter(
+          REFRESH_RETRY_BASE_MS * 3 ** attempt,
+          internal.users.refreshUsernameFromClerk,
+          {
+            clerkUserId,
+            followUpClerkUserId,
+            attempt: attempt + 1,
+            ...(remainingHops !== undefined ? { remainingHops } : {}),
+          },
+        )
+      }
       return null
     }
     const clerkUser: unknown = await response.json()
     const username = extractClerkUsername(clerkUser) ?? ""
     const clerkUpdatedAt = extractClerkUpdatedAt(clerkUser)
-    await ctx.runMutation(internal.users.applyClerkUsername, {
-      clerkUserId,
-      username,
-      fetchStartedAt,
-      ...(clerkUpdatedAt !== undefined ? { clerkUpdatedAt } : {}),
-    })
-    if (followUpClerkUserId && followUpClerkUserId !== clerkUserId) {
+    const applied: "applied" | "retrying_conflict" | "ignored" = await ctx.runMutation(
+      internal.users.applyClerkUsername,
+      {
+        clerkUserId,
+        username,
+        fetchStartedAt,
+        ...(clerkUpdatedAt !== undefined ? { clerkUpdatedAt } : {}),
+        ...(remainingHops !== undefined ? { remainingHops } : {}),
+        ...(followUpClerkUserId ? { followUpClerkUserId } : {}),
+      },
+    )
+    if (
+      applied !== "retrying_conflict" &&
+      followUpClerkUserId &&
+      followUpClerkUserId !== clerkUserId
+    ) {
       await ctx.scheduler.runAfter(0, internal.users.refreshUsernameFromClerk, {
         clerkUserId: followUpClerkUserId,
+        remainingHops: Math.max(0, (remainingHops ?? DEFAULT_CONFLICT_HOPS) - 1),
       })
     }
     return null
@@ -268,29 +313,53 @@ export const applyClerkUsername = internalMutation({
     username: v.string(),
     fetchStartedAt: v.optional(v.number()),
     clerkUpdatedAt: v.optional(v.number()),
+    remainingHops: v.optional(v.number()),
+    followUpClerkUserId: v.optional(v.string()),
   },
-  handler: async (ctx, args) => {
-    if (await hasAccountDeletion(ctx, args.clerkUserId)) return null
+  handler: async (ctx, args): Promise<"applied" | "retrying_conflict" | "ignored"> => {
+    if (await hasAccountDeletion(ctx, args.clerkUserId)) return "ignored"
     const user = await ctx.db
       .query("users")
       .withIndex("by_clerk_user", (q) => q.eq("clerkUserId", args.clerkUserId))
       .unique()
-    if (!user) return null
-    // why: a webhook or sync that landed during the fetch is newer than this response, so it wins.
-    if (args.fetchStartedAt !== undefined && user.updatedAt > args.fetchStartedAt) return null
-    if (
-      args.clerkUpdatedAt !== undefined &&
-      user.clerkUpdatedAt !== undefined &&
-      args.clerkUpdatedAt < user.clerkUpdatedAt
-    ) {
-      return null
+    if (!user) return "ignored"
+    const hasComparableClerkTimestamps =
+      args.clerkUpdatedAt !== undefined && user.clerkUpdatedAt !== undefined
+    if (hasComparableClerkTimestamps && args.clerkUpdatedAt! < user.clerkUpdatedAt!) {
+      return "ignored"
     }
+    // why: a display-name or avatar sync updates `updatedAt` without changing `username`, so only block on `updatedAt` when Clerk timestamps cannot prove this fetch is newer.
+    const provenNewerByClerk =
+      hasComparableClerkTimestamps && args.clerkUpdatedAt! > user.clerkUpdatedAt!
+    if (
+      !provenNewerByClerk &&
+      args.fetchStartedAt !== undefined &&
+      user.updatedAt > args.fetchStartedAt
+    )
+      return "ignored"
     const clerkUpdatedAtPatch =
       args.clerkUpdatedAt !== undefined
         ? { clerkUpdatedAt: Math.max(user.clerkUpdatedAt ?? 0, args.clerkUpdatedAt) }
         : {}
     const sync = await usernameForSync(ctx, args.username, args.clerkUserId)
-    if (sync.action === "keep") return null
+    if (sync.action === "keep") {
+      const hopsLeft = args.remainingHops ?? DEFAULT_CONFLICT_HOPS
+      if (sync.heldBy && sync.heldBy !== args.clerkUserId && hopsLeft > 0) {
+        await ctx.scheduler.runAfter(0, internal.users.refreshUsernameFromClerk, {
+          clerkUserId: sync.heldBy,
+          followUpClerkUserId: args.clerkUserId,
+          remainingHops: hopsLeft - 1,
+        })
+        if (args.followUpClerkUserId && args.followUpClerkUserId !== args.clerkUserId) {
+          await ctx.scheduler.runAfter(1_000, internal.users.refreshUsernameFromClerk, {
+            clerkUserId: args.followUpClerkUserId,
+            remainingHops: Math.max(0, hopsLeft - 1),
+          })
+        }
+        return "retrying_conflict"
+      }
+      return "ignored"
+    }
     if (sync.action === "clear") {
       await ctx.db.patch(user._id, {
         username: undefined,
@@ -298,7 +367,7 @@ export const applyClerkUsername = internalMutation({
         ...clerkUpdatedAtPatch,
         updatedAt: Date.now(),
       })
-      return null
+      return "applied"
     }
     await ctx.db.patch(user._id, {
       username: sync.username,
@@ -307,7 +376,7 @@ export const applyClerkUsername = internalMutation({
       updatedAt: Date.now(),
     })
     await enforceUsernameFilter(ctx, user._id, sync.username)
-    return null
+    return "applied"
   },
 })
 
@@ -385,6 +454,10 @@ export const finishUsernameWrite = internalMutation({
     const now = Date.now()
     const ownsToken = user.usernameWriteLock?.token === args.token
     if (!ownsToken) return false
+    if (await hasAccountDeletion(ctx, args.clerkUserId)) {
+      await ctx.db.patch(user._id, { usernameWriteLock: undefined })
+      return false
+    }
     const lockStillValid = user.usernameWriteLock!.expiresAt > now
     if (!args.username || !lockStillValid) {
       await ctx.db.patch(user._id, { usernameWriteLock: undefined })
@@ -406,13 +479,16 @@ export const finishUsernameWrite = internalMutation({
         user.displayName === "Player" || user.displayName === user.username
           ? clampDisplayName(sync.username) || user.displayName
           : user.displayName
-      const nextClerkUpdatedAt = Math.max(user.clerkUpdatedAt ?? 0, args.clerkUpdatedAt ?? now)
+      const clerkUpdatedAtPatch =
+        args.clerkUpdatedAt !== undefined
+          ? { clerkUpdatedAt: Math.max(user.clerkUpdatedAt ?? 0, args.clerkUpdatedAt) }
+          : {}
       await ctx.db.patch(user._id, {
         usernameWriteLock: undefined,
         username: sync.username,
         usernameNormalized: normalizeUsername(sync.username),
         displayName: nextDisplayName,
-        clerkUpdatedAt: nextClerkUpdatedAt,
+        ...clerkUpdatedAtPatch,
         updatedAt: now,
       })
       await enforceUsernameFilter(ctx, user._id, sync.username)

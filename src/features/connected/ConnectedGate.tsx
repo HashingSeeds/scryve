@@ -220,6 +220,7 @@ export function BackendGate({
           accessibilityLabel={translate("connected:gate.username.label")}
           autoCapitalize="none"
           autoCorrect={false}
+          editable={!savingUsername}
           value={username}
           onChangeText={(next) => {
             setUsername(next)

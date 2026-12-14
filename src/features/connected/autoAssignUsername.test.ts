@@ -72,6 +72,26 @@ describe("autoAssignUsername", () => {
     if (!result.ok) expect(result.reason).toBe("disabled")
   })
 
+  it("resets status to idle after wrong_account so re-signing into the same account retries cleanly", async () => {
+    mockAction.mockResolvedValueOnce({ status: "wrong_account" })
+    mockAction.mockResolvedValueOnce({ status: "assigned", username: "clever-otter-42" })
+    const reload = jest.fn(async () => undefined)
+    await expect(
+      assignSuggestedUsername(mockClient, { id: "user-switch", reload }),
+    ).resolves.toEqual({ ok: false, reason: "cancelled" })
+    expect(reload).not.toHaveBeenCalled()
+
+    mockUser = {
+      id: "user-switch",
+      username: null,
+      reload,
+      update: jest.fn(async () => undefined),
+    }
+    const hook = renderHook(() => useAutoAssignUsername(true))
+    await waitFor(() => expect(hook.result.current.status).toBe("assigned"))
+    expect(reload).toHaveBeenCalledTimes(1)
+  })
+
   it("deduplicates concurrent auto-assign calls for the same user", async () => {
     let resolveAction!: (value: unknown) => void
     mockAction.mockImplementationOnce(
@@ -170,6 +190,29 @@ describe("autoAssignUsername", () => {
         await Promise.resolve()
       })
       expect(stalledReload).toHaveBeenCalledTimes(1)
+
+      let resolveAfterReject!: (value: unknown) => void
+      mockAction.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveAfterReject = resolve
+          }),
+      )
+      const afterRejectReload = jest.fn(async () => undefined)
+      mockUser = {
+        id: "user-after-reject",
+        username: null,
+        reload: afterRejectReload,
+        update: jest.fn(async () => undefined),
+      }
+      const afterRejectHook = renderHook(() => useAutoAssignUsername(true))
+      act(() => holdManualUsernameForm("user-after-reject"))
+      await act(async () => {
+        resolveAfterReject({ status: "assigned", username: "late-otter-22" })
+        await Promise.resolve()
+      })
+      expect(afterRejectReload).toHaveBeenCalledTimes(1)
+      expect(afterRejectHook.result.current.pendingManual).toBe(true)
     } finally {
       jest.useRealTimers()
     }

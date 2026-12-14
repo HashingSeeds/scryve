@@ -46,13 +46,18 @@ function CloudSession({
   const profileBlocked =
     profile.status === "offline" ||
     (profile.status === "error" && profile.reason === "authentication")
-  const autoAssign = useAutoAssignUsername(multiplayer && auth.isSignedIn && !profileBlocked)
+  const authPending =
+    profile.status === "loading" &&
+    (profile.reason === "session" || profile.reason === "authentication")
+  const autoAssign = useAutoAssignUsername(
+    multiplayer && auth.isSignedIn && !profileBlocked && !authPending,
+  )
   const needsUsername =
     multiplayer &&
     auth.isSignedIn &&
     isLoaded &&
     (user?.username === null || autoAssign.pendingManual)
-  const missingUsername = needsUsername && !profileBlocked && !autoAssign.assigning
+  const missingUsername = needsUsername && !profileBlocked && !authPending && !autoAssign.assigning
   const loading =
     !auth.isLoaded || !isLoaded || profile.status === "loading" || autoAssign.assigning
   const ready =

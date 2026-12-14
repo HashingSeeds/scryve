@@ -89,6 +89,7 @@ export function ChangeUsernameDialog({ onClose }: { onClose: () => void }) {
         accessibilityLabel={translate("connected:gate.username.label")}
         autoCapitalize="none"
         autoCorrect={false}
+        editable={!saving}
         value={value}
         onChangeText={(next) => {
           setValue(next)

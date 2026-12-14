@@ -1,4 +1,7 @@
+import { ConvexError } from "convex/values"
+
 import { translate } from "@/i18n/translate"
+import { convexErrorMessage } from "@/utils/convexError"
 
 import { suggestUsername } from "../../../convex/lib/usernameSuggestions"
 
@@ -80,8 +83,12 @@ export function describeUsernameFailure(cause: unknown): string {
   if (isUsernameCollisionError(cause)) return translate("connected:username.errors.taken")
   const explanation = failure?.longMessage ?? failure?.message
   if (explanation) return explanation
-  if (cause instanceof Error && cause.message) return cause.message
-  return translate("connected:username.errors.saveFailed")
+  const fallback = translate("connected:username.errors.saveFailed")
+  if (cause instanceof ConvexError) return convexErrorMessage(cause, fallback)
+  if (cause instanceof Error && cause.message && !cause.message.includes("[CONVEX")) {
+    return cause.message
+  }
+  return fallback
 }
 
 function firstClerkError(cause: unknown): ClerkFieldError | undefined {

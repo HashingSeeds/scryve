@@ -147,6 +147,7 @@ describe("ChangeUsernameDialog", () => {
     )
     fireEvent.changeText(screen.getByTestId("change-username-input"), "lucky-griffin-07")
     fireEvent.press(screen.getByTestId("change-username-save"))
+    expect(screen.getByTestId("change-username-input").props.editable).toBe(false)
     fireEvent.press(screen.getByText("Cancel"))
     expect(onClose).toHaveBeenCalledTimes(1)
 

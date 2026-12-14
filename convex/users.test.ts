@@ -378,6 +378,7 @@ describe("users.ensureUsername and users.setUsername", () => {
     const autoPromise = clientA.action(api.users.ensureUsername, {})
     await autoPatchStarted
     const manualPromise = clientB.action(api.users.setUsername, { username: "chosen-by-b" })
+    await new Promise((resolve) => setTimeout(resolve, 40))
     expect(writeOrder).toHaveLength(1)
 
     releaseAutoPatch()
@@ -574,6 +575,98 @@ describe("users.ensureUsername and users.setUsername", () => {
       jest.clearAllTimers()
       jest.useRealTimers()
     }
+  })
+
+  it("retries former-holder refresh after a transient 503 and reconciles chained conflicts", async () => {
+    jest.useFakeTimers()
+    try {
+      const t = makeConvexTest()
+      await t.mutation(internal.users.syncFromClerk, {
+        clerkUserId: "user_a",
+        displayName: "handle-a",
+        username: "handle-a",
+        clerkUpdatedAt: 1_000,
+      })
+      await t.mutation(internal.users.syncFromClerk, {
+        clerkUserId: "user_c",
+        displayName: "handle-b",
+        username: "handle-b",
+        clerkUpdatedAt: 1_000,
+      })
+
+      const clerkProfiles: Record<string, string> = {
+        user_a: "handle-b",
+        user_b: "handle-a",
+        user_c: "handle-c",
+      }
+      let userAGets = 0
+      jest.spyOn(global, "fetch").mockImplementation(async (input, init) => {
+        const clerkUserId = decodeURIComponent(String(input).split("/").pop() ?? "")
+        if (init?.method === "PATCH") {
+          const body = JSON.parse(String(init.body)) as { username: string }
+          clerkProfiles[clerkUserId] = body.username
+          return new Response(
+            JSON.stringify({ id: clerkUserId, username: body.username, updated_at: 3_000 }),
+            { status: 200, headers: { "Content-Type": "application/json" } },
+          )
+        }
+        if (clerkUserId === "user_a" && userAGets === 0) {
+          userAGets += 1
+          return new Response("service unavailable", { status: 503 })
+        }
+        userAGets += clerkUserId === "user_a" ? 1 : 0
+        return new Response(
+          JSON.stringify({
+            id: clerkUserId,
+            username: clerkProfiles[clerkUserId] ?? null,
+            updated_at: 3_000,
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        )
+      })
+
+      const actorB = t.withIdentity({ subject: "user_b" })
+      await expect(
+        actorB.action(api.users.setUsername, {
+          username: "handle-a",
+          expectedClerkUserId: "user_b",
+        }),
+      ).resolves.toEqual({ status: "saved", username: "handle-a" })
+
+      await settle(t)
+      expect(await storedUser(t, "user_c")).toMatchObject({ username: "handle-c" })
+      expect(await storedUser(t, "user_a")).toMatchObject({ username: "handle-b" })
+      expect(await storedUser(t, "user_b")).toMatchObject({ username: "handle-a" })
+    } finally {
+      jest.clearAllTimers()
+      jest.useRealTimers()
+    }
+  })
+
+  it("applies a newer Clerk timestamp even if a display-name sync updated updatedAt mid-fetch", async () => {
+    const t = makeConvexTest()
+    await t.mutation(internal.users.syncFromClerk, {
+      clerkUserId: "display_sync_user",
+      displayName: "Old Name",
+      username: "old-handle",
+      clerkUpdatedAt: 1_000,
+    })
+    const fetchStartedAt = Date.now()
+    const actor = t.withIdentity({ subject: "display_sync_user" })
+    await actor.mutation(api.users.syncCurrent, { displayName: "New Display Name" })
+    const afterDisplaySync = await storedUser(t, "display_sync_user")
+    expect(afterDisplaySync!.updatedAt).toBeGreaterThanOrEqual(fetchStartedAt)
+
+    await t.mutation(internal.users.applyClerkUsername, {
+      clerkUserId: "display_sync_user",
+      username: "new-handle",
+      fetchStartedAt: fetchStartedAt - 1,
+      clerkUpdatedAt: 2_000,
+    })
+    expect(await storedUser(t, "display_sync_user")).toMatchObject({
+      username: "new-handle",
+      clerkUpdatedAt: 2_000,
+    })
   })
 
   it("re-checks Clerk before collision retries so a handle chosen during a collision is preserved", async () => {
