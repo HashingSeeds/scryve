@@ -3,6 +3,7 @@ import { Modal, View } from "react-native"
 import { isClerkAPIResponseError, useClerk, useUser } from "@clerk/expo"
 import { UserProfileView } from "@clerk/expo/native-components"
 
+import { ChangeUsernameDialog } from "@/features/connected/ChangeUsernameDialog"
 import { translate } from "@/i18n/translate"
 import { AccountScreen } from "@/screens/AccountScreen"
 import { ErrorType, reportCrash } from "@/utils/crashReporting"
@@ -21,6 +22,7 @@ export function AccountProfile({
   const clerk = useClerk()
   const { user } = useUser()
   const [profileOpen, setProfileOpen] = useState(false)
+  const [usernameOpen, setUsernameOpen] = useState(false)
   const [isSigningOut, setIsSigningOut] = useState(false)
   const [error, setError] = useState<string>()
 
@@ -61,18 +63,21 @@ export function AccountProfile({
     <View style={$fill}>
       <AccountScreen
         name={user?.fullName || user?.username || undefined}
+        username={user?.username ?? undefined}
         email={user?.primaryEmailAddress?.emailAddress}
         avatarUrl={user?.imageUrl}
         isSigningOut={isSigningOut}
         error={error}
         accountControls={accountControls}
         onBack={onBack}
+        onChangeUsername={() => setUsernameOpen(true)}
         onManageProfile={openProfile}
         onOpenTerms={onOpenTerms}
         onOpenPrivacy={onOpenPrivacy}
         onOpenGameContentNotices={onOpenGameContentNotices}
         onSignOut={() => void signOut()}
       />
+      {usernameOpen ? <ChangeUsernameDialog onClose={() => setUsernameOpen(false)} /> : null}
       <Modal
         visible={profileOpen}
         animationType="slide"

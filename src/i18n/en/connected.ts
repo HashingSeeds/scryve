@@ -147,6 +147,8 @@ const connected = {
       label: "Username",
       suggest: "Suggest a username",
       save: "Save username",
+      // Shown in the manual username fallback if an auto-generated handle became available while the player was editing a custom one.
+      continueAs: "Continue as @{{username}}",
       notAllowed:
         "That username is not allowed. Other players will see this name, so please choose another.",
     },

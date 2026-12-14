@@ -121,6 +121,7 @@ export default {
       label: "사용자 이름",
       suggest: "사용자 이름 추천",
       save: "사용자 이름 저장",
+      continueAs: "@{{username}}(으)로 계속하기",
       notAllowed:
         "사용할 수 없는 사용자 이름입니다. 다른 플레이어에게 표시되는 이름이므로 다른 이름을 선택하세요.",
     },

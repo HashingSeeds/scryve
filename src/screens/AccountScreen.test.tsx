@@ -57,4 +57,13 @@ describe("AccountScreen", () => {
     expect(onOpenPrivacy).toHaveBeenCalledTimes(1)
     expect(onOpenGameContentNotices).toHaveBeenCalledTimes(1)
   })
+
+  it("shows the current username and opens the username editor when tapped", () => {
+    const onChangeUsername = jest.fn()
+    const view = renderScreen({ username: "clever-otter-42", onChangeUsername })
+
+    expect(view.getByText("@clever-otter-42")).toBeTruthy()
+    fireEvent.press(view.getByTestId("change-username-item"))
+    expect(onChangeUsername).toHaveBeenCalledTimes(1)
+  })
 })

@@ -29,6 +29,7 @@ import {
   setCollectionScope,
 } from "@/features/collection/collectionStore"
 import { CollectionSyncSession } from "@/features/collection/CollectionSyncSession"
+import { AutoAssignUsernameSession } from "@/features/connected/autoAssignUsername"
 import {
   reconnectAfterOutage,
   reconnectConvexOnNetworkReturn,
@@ -222,6 +223,7 @@ export function ConfiguredAuth({
 
   return (
     <ConvexProviderWithAuth client={client} useAuth={convexUseAuth}>
+      <AutoAssignUsernameSession signedIn={Boolean(isLoaded && isSignedIn && !signingOut)} />
       {isLoaded && isSignedIn ? <DeckSyncSession ownerId={user?.id} /> : null}
       {isLoaded && isSignedIn ? <LocalGamePublishSession ownerId={user?.id} /> : null}
       {isLoaded && isSignedIn ? <ManualMatchSyncSession ownerId={user?.id} /> : null}

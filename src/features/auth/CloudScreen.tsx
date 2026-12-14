@@ -4,6 +4,7 @@ import { useUser } from "@clerk/expo"
 
 import { EmptyState } from "@/components/EmptyState"
 import { Screen } from "@/components/Screen"
+import { useAutoAssignUsername } from "@/features/connected/autoAssignUsername"
 import { BackendGate } from "@/features/connected/ConnectedGate"
 import {
   ConnectedProfileProvider,
@@ -42,9 +43,20 @@ function CloudSession({
   const { user, isLoaded } = useUser()
   const [usernameOpen, setUsernameOpen] = useState(false)
   const close = useCallback(() => setUsernameOpen(false), [])
-  const missingUsername = multiplayer && user?.username === null
-  const loading = !auth.isLoaded || !isLoaded || profile.status === "loading"
-  const ready = auth.isSignedIn && profile.status === "ready" && !missingUsername
+  const profileBlocked =
+    profile.status === "offline" ||
+    (profile.status === "error" && profile.reason === "authentication")
+  const autoAssign = useAutoAssignUsername(multiplayer && auth.isSignedIn && !profileBlocked)
+  const needsUsername =
+    multiplayer &&
+    auth.isSignedIn &&
+    isLoaded &&
+    (user?.username === null || autoAssign.pendingManual)
+  const missingUsername = needsUsername && !profileBlocked && !autoAssign.assigning
+  const loading =
+    !auth.isLoaded || !isLoaded || profile.status === "loading" || autoAssign.assigning
+  const ready =
+    auth.isSignedIn && profile.status === "ready" && !needsUsername && !autoAssign.assigning
   const message = loading
     ? undefined
     : !auth.isSignedIn

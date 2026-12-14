@@ -153,6 +153,7 @@ export default {
       label: "Nom d’utilisateur",
       suggest: "Suggérer un nom d’utilisateur",
       save: "Enregistrer le nom d’utilisateur",
+      continueAs: "Continuer en tant que @{{username}}",
       notAllowed:
         "Ce nom d’utilisateur n’est pas autorisé. Les autres joueurs verront ce nom, choisissez-en un autre.",
     },

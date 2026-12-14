@@ -7,18 +7,21 @@ import { Button } from "@/components/Button"
 import { Header } from "@/components/Header"
 import { ListItem } from "@/components/ListItem"
 import { Text } from "@/components/Text"
+import { joinParts } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
 import type { ThemedStyle } from "@/theme/types"
 
 export interface AccountScreenProps {
   name?: string
+  username?: string
   email?: string
   avatarUrl?: string
   isSigningOut?: boolean
   error?: string
   accountControls?: ReactNode
   onBack?: () => void
+  onChangeUsername?: () => void
   onManageProfile: () => void
   onOpenTerms: () => void
   onOpenPrivacy: () => void
@@ -28,12 +31,14 @@ export interface AccountScreenProps {
 
 export function AccountScreen({
   name,
+  username,
   email,
   avatarUrl,
   isSigningOut,
   error,
   accountControls,
   onBack,
+  onChangeUsername,
   onManageProfile,
   onOpenTerms,
   onOpenPrivacy,
@@ -44,6 +49,9 @@ export function AccountScreen({
   const primaryLabel = name || email || translate("account:profile.signedIn")
   const profileLabel = translate("account:profile.profileAndSecurity")
   const profileHint = translate("account:profile.profileHint")
+  const usernameLabel = translate("account:profile.username")
+  const usernameHint = translate("account:profile.usernameHint")
+  const usernameDetail = username ? `@${username}` : translate("account:profile.chooseUsername")
 
   return (
     <View style={$fill}>
@@ -61,6 +69,20 @@ export function AccountScreen({
 
         <View style={themed($section)}>
           <Text tx="account:profile.yourAccount" preset="formLabel" accessibilityRole="header" />
+          {onChangeUsername ? (
+            <ListItem
+              testID="change-username-item"
+              accessibilityLabel={joinParts([usernameLabel, usernameDetail])}
+              accessibilityHint={usernameHint}
+              rightIcon="caretRight"
+              topSeparator
+              onPress={onChangeUsername}
+            >
+              <Text tx="account:profile.username" />
+              {"\n"}
+              <Text text={usernameDetail} size="xxs" tone="dim" />
+            </ListItem>
+          ) : null}
           <ListItem
             testID="manage-profile-item"
             accessibilityLabel={profileLabel}

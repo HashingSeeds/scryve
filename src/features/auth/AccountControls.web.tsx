@@ -1,6 +1,7 @@
 import { useCallback, useState } from "react"
 import { useClerk, useUser } from "@clerk/expo"
 
+import { ChangeUsernameDialog } from "@/features/connected/ChangeUsernameDialog"
 import { translate } from "@/i18n/translate"
 import { AccountScreen } from "@/screens/AccountScreen"
 import { useAppTheme } from "@/theme/context"
@@ -19,6 +20,7 @@ export function AccountProfile({
   const clerk = useClerk()
   const { user } = useUser()
   const { theme } = useAppTheme()
+  const [usernameOpen, setUsernameOpen] = useState(false)
   const [isSigningOut, setIsSigningOut] = useState(false)
   const [error, setError] = useState<string>()
 
@@ -45,19 +47,24 @@ export function AccountProfile({
   }, [clerk, onSigningOut])
 
   return (
-    <AccountScreen
-      name={user?.fullName || user?.username || undefined}
-      email={user?.primaryEmailAddress?.emailAddress}
-      avatarUrl={user?.hasImage ? user.imageUrl : undefined}
-      isSigningOut={isSigningOut}
-      error={error}
-      accountControls={accountControls}
-      onBack={onBack}
-      onManageProfile={manageProfile}
-      onOpenTerms={onOpenTerms}
-      onOpenPrivacy={onOpenPrivacy}
-      onOpenGameContentNotices={onOpenGameContentNotices}
-      onSignOut={() => void signOut()}
-    />
+    <>
+      <AccountScreen
+        name={user?.fullName || user?.username || undefined}
+        username={user?.username ?? undefined}
+        email={user?.primaryEmailAddress?.emailAddress}
+        avatarUrl={user?.hasImage ? user.imageUrl : undefined}
+        isSigningOut={isSigningOut}
+        error={error}
+        accountControls={accountControls}
+        onBack={onBack}
+        onChangeUsername={() => setUsernameOpen(true)}
+        onManageProfile={manageProfile}
+        onOpenTerms={onOpenTerms}
+        onOpenPrivacy={onOpenPrivacy}
+        onOpenGameContentNotices={onOpenGameContentNotices}
+        onSignOut={() => void signOut()}
+      />
+      {usernameOpen ? <ChangeUsernameDialog onClose={() => setUsernameOpen(false)} /> : null}
+    </>
   )
 }

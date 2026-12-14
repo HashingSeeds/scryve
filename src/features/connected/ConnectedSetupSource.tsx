@@ -6,9 +6,10 @@ import { useAuthAccess } from "@/features/auth/AuthContext"
 import { translate } from "@/i18n/translate"
 import type { ConnectedHostFeed } from "@/screens/NewGameScreen"
 
+import { useAutoAssignUsername } from "./autoAssignUsername"
 import { BackendGate } from "./ConnectedGate"
 import { ConnectedHostSource, type CreatedLobby } from "./ConnectedHostSource"
-import { ConnectedProfileProvider } from "./useConnectedProfile"
+import { ConnectedProfileProvider, useConnectedProfile } from "./useConnectedProfile"
 
 function ReportFeed({
   feed,
@@ -35,6 +36,7 @@ function SetupFeed({
 }) {
   const auth = useAuthAccess()
   const { openAuth } = auth
+  const profile = useConnectedProfile()
   const { isLoaded, user } = useUser()
   const [choosingUsername, setChoosingUsername] = useState(false)
   const closeUsername = useCallback(() => setChoosingUsername(false), [])
@@ -44,7 +46,14 @@ function SetupFeed({
     [openAuth],
   )
   const requestUsername = useCallback(() => setChoosingUsername(true), [])
-  const checkingSession = !auth.isLoaded || !isLoaded
+  const profileBlocked =
+    profile.status === "offline" ||
+    (profile.status === "error" && profile.reason === "authentication")
+  const autoAssign = useAutoAssignUsername(auth.isSignedIn && !profileBlocked)
+  const needsUsername =
+    auth.isSignedIn && isLoaded && (user?.username === null || autoAssign.pendingManual)
+  const missingUsername = needsUsername && !profileBlocked && !autoAssign.assigning
+  const checkingSession = !auth.isLoaded || !isLoaded || autoAssign.assigning
   const access =
     !checkingSession && !auth.isSignedIn
       ? {
@@ -53,7 +62,7 @@ function SetupFeed({
           active: auth.authVisible,
           request: requestSignIn,
         }
-      : !checkingSession && user?.username === null
+      : !checkingSession && missingUsername
         ? {
             kind: "username" as const,
             label: translate("connected:setup.chooseUsername"),
@@ -70,7 +79,7 @@ function SetupFeed({
             onChange={onChange}
             feed={{
               ...feed,
-              ready: feed.ready && !checkingSession && !access,
+              ready: feed.ready && !checkingSession && !access && !needsUsername,
               access,
               status: checkingSession
                 ? translate("connected:setup.connecting")

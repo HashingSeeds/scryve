@@ -177,6 +177,7 @@ http.route({
         username,
         displayName,
         ...(typeof data.image_url === "string" ? { avatarUrl: data.image_url } : {}),
+        ...(typeof data.updated_at === "number" ? { clerkUpdatedAt: data.updated_at } : {}),
       })
     }
     return new Response("ok", { status: 200 })
