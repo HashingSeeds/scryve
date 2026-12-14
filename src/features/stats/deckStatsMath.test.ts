@@ -4,10 +4,14 @@ import {
   honestRate,
   likelyRange,
   listStats,
+  matchupRecord,
+  matchupRows,
+  matchupScopes,
   mulligansPerGame,
   recordText,
   sumSlices,
   type DeckSummary,
+  type MatchupSummary,
   type StatsSlice,
 } from "./deckStatsMath"
 
@@ -118,6 +122,7 @@ it("orders lists by last played, untracked results included", () => {
   const summary: DeckSummary = {
     all: null,
     lists: [],
+    matchups: [],
     scannedAll: true,
     slices: [
       slice({ fingerprint: "old", lastAt: 10 }),
@@ -167,4 +172,58 @@ it("averages mulligans over the games that tracked them and splits by kept hand"
     losses: 1,
     draws: 0,
   })
+})
+
+it("splits matchups across combined, 2-player, and 3+ player scopes", () => {
+  const matchups: MatchupSummary[] = [
+    {
+      key: "name:boros",
+      names: ["Boros Energy"],
+      duel: { games: 10, wins: 7, losses: 3, draws: 0 },
+      multiplayer: { games: 0, wins: 0, losses: 0, draws: 0 },
+      lastAt: 10,
+    },
+    {
+      key: "id:atraxa",
+      names: ["Atraxa, Praetors' Voice"],
+      duel: { games: 2, wins: 1, losses: 1, draws: 0 },
+      multiplayer: { games: 4, wins: 2, losses: 2, draws: 0 },
+      lastAt: 30,
+    },
+    {
+      key: "id:krenko",
+      names: ["Krenko, Mob Boss"],
+      duel: { games: 0, wins: 0, losses: 0, draws: 0 },
+      multiplayer: { games: 6, wins: 3, losses: 3, draws: 0 },
+      lastAt: 20,
+    },
+  ]
+  expect(matchupScopes(matchups)).toEqual({
+    hasDuel: true,
+    hasMultiplayer: true,
+    showToggle: true,
+  })
+  expect(matchupScopes([matchups[0]])).toEqual({
+    hasDuel: true,
+    hasMultiplayer: false,
+    showToggle: false,
+  })
+  expect(matchupRecord(matchups[1], "all")).toEqual({ games: 6, wins: 3, losses: 3, draws: 0 })
+  expect(matchupRecord(matchups[1], "duel")).toEqual({ games: 2, wins: 1, losses: 1, draws: 0 })
+  expect(matchupRecord(matchups[1], "multiplayer")).toEqual({
+    games: 4,
+    wins: 2,
+    losses: 2,
+    draws: 0,
+  })
+  expect(matchupRows(matchups, "all").map((row) => row.key)).toEqual([
+    "name:boros",
+    "id:atraxa",
+    "id:krenko",
+  ])
+  expect(matchupRows(matchups, "duel").map((row) => row.key)).toEqual(["name:boros", "id:atraxa"])
+  expect(matchupRows(matchups, "multiplayer").map((row) => row.key)).toEqual([
+    "id:krenko",
+    "id:atraxa",
+  ])
 })

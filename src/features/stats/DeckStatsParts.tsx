@@ -16,7 +16,13 @@ import { textEnd } from "@/theme/direction"
 import type { ThemedStyle } from "@/theme/types"
 
 import { formatCardChange } from "./cardChanges"
-import { honestRate, recordText, type listStats, type RecordCounts } from "./deckStatsMath"
+import {
+  honestRate,
+  recordText,
+  type listStats,
+  type MatchupScope,
+  type RecordCounts,
+} from "./deckStatsMath"
 import type { LabeledList } from "./listLabels"
 
 export type DeckStatsParams = { deckKey: string; deckName: string; game: string; format: string }
@@ -155,6 +161,110 @@ export function StatsRow({
   )
 }
 
+export function MatchupScopeToggle({
+  scope,
+  onSelect,
+}: {
+  scope: MatchupScope
+  onSelect: (scope: MatchupScope) => void
+}) {
+  const { themed } = useAppTheme()
+  const options: { id: MatchupScope; label: string }[] = [
+    { id: "all", label: translate("decks:stats.all") },
+    { id: "duel", label: translate("decks:stats.scopeDuel", { count: 2 }) },
+    { id: "multiplayer", label: translate("decks:stats.scopeMultiplayer", { count: 3 }) },
+  ]
+  return (
+    <View accessibilityRole="tablist" testID="stats-matchup-scope" style={themed($scopeRow)}>
+      {options.map((option) => {
+        const active = option.id === scope
+        return (
+          <TouchableOpacity
+            key={option.id}
+            testID={`stats-matchup-scope-${option.id}`}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: active }}
+            style={themed($scopeOption)}
+            onPress={() => onSelect(option.id)}
+          >
+            <View style={[themed($scopeLabel), active && themed($scopeLabelActive)]}>
+              <Text
+                size="xs"
+                weight={active ? "medium" : "normal"}
+                tone={active ? undefined : "dim"}
+                text={option.label}
+                style={$numbers}
+              />
+            </View>
+          </TouchableOpacity>
+        )
+      })}
+    </View>
+  )
+}
+
+export function MatchupRow({
+  label,
+  record,
+  scope,
+  onPress,
+  testID,
+}: {
+  label: string
+  record: RecordCounts
+  scope: MatchupScope
+  onPress?: () => void
+  testID?: string
+}) {
+  const { themed, theme } = useAppTheme()
+  const rate = honestRate(record)
+  const ratio = rate.games > 0 ? record.wins / rate.games : 0
+  const fillColor =
+    scope === "duel" && !rate.tooFew
+      ? ratio > 0.5
+        ? theme.colors.success
+        : ratio < 0.5
+          ? theme.colors.error
+          : theme.colors.tint
+      : theme.colors.tint
+  const contents = (
+    <>
+      <View style={themed($matchupMain)}>
+        <Text text={label} size="sm" weight="medium" numberOfLines={2} />
+        {rate.games > 0 ? (
+          <View
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
+            style={[themed($matchupTrack), rate.tooFew && $fewRate]}
+          >
+            <View
+              style={[
+                $matchupFill,
+                { width: `${Math.round(ratio * 100)}%`, backgroundColor: fillColor },
+              ]}
+            />
+            {scope === "duel" ? <View style={themed($matchupMidpoint)} /> : null}
+          </View>
+        ) : null}
+      </View>
+      <HonestRate record={record} />
+      <ChevronSlot shown={Boolean(onPress)} />
+    </>
+  )
+  return onPress ? (
+    <TouchableOpacity
+      accessibilityRole="button"
+      testID={testID}
+      style={themed($statsRow)}
+      onPress={onPress}
+    >
+      {contents}
+    </TouchableOpacity>
+  ) : (
+    <View style={themed($statsRow)}>{contents}</View>
+  )
+}
+
 export type ComparePreviewLists = readonly [LabeledList, LabeledList]
 
 export function DeckComparePrompt({
@@ -236,4 +346,47 @@ const $previewBar: ThemedStyle<ViewStyle> = ({ colors, radius }) => ({
   height: 10,
   borderRadius: radius.full,
   backgroundColor: colors.separator,
+})
+const $scopeRow: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  flexDirection: "row",
+  alignItems: "center",
+  gap: spacing.xs,
+})
+const $scopeOption: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  minHeight: 44,
+  minWidth: 44,
+  paddingHorizontal: spacing.xxs,
+  justifyContent: "center",
+  alignItems: "center",
+})
+const $scopeLabel: ThemedStyle<ViewStyle> = ({ colors }) => ({
+  paddingVertical: 2,
+  borderBottomWidth: 2,
+  borderBottomColor: colors.transparent,
+})
+const $scopeLabelActive: ThemedStyle<ViewStyle> = ({ colors }) => ({
+  borderBottomColor: colors.tint,
+})
+const $matchupMain: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  flex: 1,
+  gap: spacing.xs,
+})
+const $matchupTrack: ThemedStyle<ViewStyle> = ({ colors, radius }) => ({
+  height: 3,
+  width: "100%",
+  borderRadius: radius.full,
+  backgroundColor: colors.separator,
+  overflow: "hidden",
+})
+const $matchupFill: ViewStyle = {
+  height: "100%",
+}
+const $matchupMidpoint: ThemedStyle<ViewStyle> = ({ colors }) => ({
+  position: "absolute",
+  top: 0,
+  bottom: 0,
+  start: "50%",
+  width: 1,
+  backgroundColor: colors.textDim,
+  opacity: 0.45,
 })

@@ -20,9 +20,12 @@ import {
   honestRate,
   likelyRange,
   listStats,
+  matchupRows,
+  matchupScopes,
   recordText,
   mulligansPerGame,
   sumSlices,
+  type MatchupScope,
 } from "@/features/stats/deckStatsMath"
 import {
   $content,
@@ -35,13 +38,15 @@ import {
   DeckComparePrompt,
   listDetail,
   listLabel,
+  MatchupRow,
+  MatchupScopeToggle,
   statsDate,
   StatsRow,
   type DeckStatsParams,
 } from "@/features/stats/DeckStatsParts"
 import { fingerprintsToRead, labelLists } from "@/features/stats/listLabels"
 import { useListCards } from "@/features/stats/useListCards"
-import { formatList, formatNumber, formatRecord, joinParts } from "@/i18n/format"
+import { formatList, formatNumber, formatRecord, formatSum, joinParts } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
 import type { ThemedStyle } from "@/theme/types"
@@ -89,6 +94,8 @@ export function DeckStats({ access, header, ...params }: DeckStatsProps) {
   )
 }
 
+const INITIAL_MATCHUPS = 8
+
 type ContentProps = DeckStatsParams & { access: CloudAccess; header?: ReactNode }
 
 function DeckStatsContent({ access, deckKey, deckName, game, format, header }: ContentProps) {
@@ -96,10 +103,14 @@ function DeckStatsContent({ access, deckKey, deckName, game, format, header }: C
   const ready = access.ready && Boolean(deckKey)
   const summary = useQuery(api.deckStats.summary, ready ? { deckKey } : "skip")
   const capacity = useQuery(api.decks.capacity, ready ? {} : "skip")
+  const [matchupScope, setMatchupScope] = useState<MatchupScope>("all")
+  const [showAllMatchups, setShowAllMatchups] = useState(false)
   const [filter, setFilter] = useState<{
     source?: "scryve" | "manual"
     fingerprint?: string | null
     podSize?: number
+    podScope?: "duel" | "multiplayer"
+    matchupKey?: string
     wentFirst?: boolean | null
     keptHand?: number
     label: string
@@ -113,6 +124,8 @@ function DeckStatsContent({ access, deckKey, deckName, game, format, header }: C
           ...(filter?.source ? { source: filter.source } : {}),
           ...(filter?.fingerprint !== undefined ? { fingerprint: filter.fingerprint } : {}),
           ...(filter?.podSize !== undefined ? { podSize: filter.podSize } : {}),
+          ...(filter?.podScope !== undefined ? { podScope: filter.podScope } : {}),
+          ...(filter?.matchupKey !== undefined ? { matchupKey: filter.matchupKey } : {}),
           ...(filter?.wentFirst !== undefined ? { wentFirst: filter.wentFirst } : {}),
           ...(filter?.keptHand !== undefined ? { keptHand: filter.keptHand } : {}),
         }
@@ -160,6 +173,15 @@ function DeckStatsContent({ access, deckKey, deckName, game, format, header }: C
   const range = likelyRange(record)
   const chance = chanceRate(summary.slices)
   const lists = labelLists(listRows, listContext)
+  const rawMatchups = summary.matchups ?? []
+  const scopes = matchupScopes(rawMatchups)
+  const activeMatchupScope: MatchupScope = scopes.showToggle
+    ? matchupScope
+    : scopes.hasDuel
+      ? "duel"
+      : "multiplayer"
+  const matchupList = matchupRows(rawMatchups, activeMatchupScope)
+  const shownMatchups = showAllMatchups ? matchupList : matchupList.slice(0, INITIAL_MATCHUPS)
   const podRows = [...new Set(summary.slices.map((slice) => slice.podSize))]
     .sort((a, b) => (b ?? 0) - (a ?? 0))
     .map((podSize) => ({ podSize, record: sumSlices(summary.slices, "all", { podSize }) }))
@@ -189,6 +211,7 @@ function DeckStatsContent({ access, deckKey, deckName, game, format, header }: C
   const smallSample = [
     record,
     ...lists.map((list) => list.record),
+    ...matchupList.map((row) => row.record),
     ...podRows.map((row) => row.record),
     ...turnOrderRows.map((row) => row.record),
     ...handRows.map((row) => row.record),
@@ -310,6 +333,66 @@ function DeckStatsContent({ access, deckKey, deckName, game, format, header }: C
                         }
                       />
                     ))}
+                  </>
+                ) : null}
+                {matchupList.length ? (
+                  <>
+                    <SectionHeader
+                      testID="stats-matchups-header"
+                      label={translate("decks:stats.matchups")}
+                      style={themed($section)}
+                      action={
+                        scopes.showToggle ? (
+                          <MatchupScopeToggle
+                            scope={activeMatchupScope}
+                            onSelect={setMatchupScope}
+                          />
+                        ) : undefined
+                      }
+                    />
+                    {shownMatchups.map((row) => {
+                      const label = formatSum(row.names)
+                      const scopedFilter = scopes.showToggle && activeMatchupScope !== "all"
+                      const filterLabel = scopedFilter
+                        ? joinParts([
+                            label,
+                            activeMatchupScope === "duel"
+                              ? translate("decks:stats.scopeDuel", { count: 2 })
+                              : translate("decks:stats.scopeMultiplayer", { count: 3 }),
+                          ])
+                        : label
+                      return (
+                        <MatchupRow
+                          key={row.key}
+                          testID={`stats-matchup-${row.key}`}
+                          label={label}
+                          record={row.record}
+                          scope={activeMatchupScope}
+                          onPress={() =>
+                            showGames({
+                              matchupKey: row.key,
+                              ...(scopedFilter ? { podScope: activeMatchupScope } : {}),
+                              label: filterLabel,
+                            })
+                          }
+                        />
+                      )
+                    })}
+                    {matchupList.length > INITIAL_MATCHUPS ? (
+                      <View style={themed($matchupToggleRow)}>
+                        <TextAction
+                          testID="stats-matchups-more"
+                          text={
+                            showAllMatchups
+                              ? translate("decks:stats.showFewerMatchups")
+                              : translate("decks:stats.showAllMatchups", {
+                                  count: matchupList.length,
+                                })
+                          }
+                          onPress={() => setShowAllMatchups((current) => !current)}
+                        />
+                      </View>
+                    ) : null}
                   </>
                 ) : null}
                 {podRows.length ? (
@@ -510,7 +593,13 @@ function DeckStatsContent({ access, deckKey, deckName, game, format, header }: C
                     item.opponents.length
                       ? formatList(
                           item.opponents.map((opponent) =>
-                            joinParts([opponent.name, opponent.deckName]),
+                            joinParts([
+                              opponent.name,
+                              opponent.deckName ??
+                                (opponent.identity?.length
+                                  ? formatSum(opponent.identity.map((card) => card.name))
+                                  : undefined),
+                            ]),
                           ),
                         )
                       : translate("decks:stats.opponentsMissing")
@@ -542,5 +631,9 @@ function DeckStatsContent({ access, deckKey, deckName, game, format, header }: C
 const $hero: ViewStyle = { paddingVertical: 24, gap: 4 }
 const $headline: TextStyle = { fontSize: 64, lineHeight: 76, fontWeight: "700" }
 const $laneAction: ViewStyle = { alignItems: "flex-end" }
+const $matchupToggleRow: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  paddingTop: spacing.xs,
+  alignItems: "flex-start",
+})
 const $win: ThemedStyle<TextStyle> = ({ colors }) => ({ color: colors.success })
 const $loss: ThemedStyle<TextStyle> = ({ colors }) => ({ color: colors.error })

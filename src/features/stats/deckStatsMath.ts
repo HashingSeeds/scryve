@@ -7,6 +7,8 @@ import type { api } from "../../../convex/_generated/api"
 
 export type DeckSummary = FunctionReturnType<typeof api.deckStats.summary>
 export type StatsSlice = DeckSummary["slices"][number]
+export type MatchupSummary = DeckSummary["matchups"][number]
+export type MatchupScope = "all" | "duel" | "multiplayer"
 export type RecordCounts = Pick<StatsSlice, "games" | "wins" | "losses" | "draws">
 
 export function sumSlices(
@@ -107,4 +109,37 @@ export function listStats(summary: DeckSummary, source: StatsSource = "all") {
     }
   })
   return rows.sort((a, b) => b.sortAt - a.sortAt)
+}
+
+export function matchupScopes(matchups: readonly MatchupSummary[]) {
+  const hasDuel = matchups.some((row) => row.duel.games > 0)
+  const hasMultiplayer = matchups.some((row) => row.multiplayer.games > 0)
+  return { hasDuel, hasMultiplayer, showToggle: hasDuel && hasMultiplayer }
+}
+
+export function matchupRecord(row: MatchupSummary, scope: MatchupScope): RecordCounts {
+  if (scope === "duel") return row.duel
+  if (scope === "multiplayer") return row.multiplayer
+  return {
+    games: row.duel.games + row.multiplayer.games,
+    wins: row.duel.wins + row.multiplayer.wins,
+    losses: row.duel.losses + row.multiplayer.losses,
+    draws: row.duel.draws + row.multiplayer.draws,
+  }
+}
+
+export function matchupRows(matchups: readonly MatchupSummary[], scope: MatchupScope) {
+  return matchups
+    .map((row) => ({
+      key: row.key,
+      names: row.names,
+      record: matchupRecord(row, scope),
+      lastAt: row.lastAt,
+    }))
+    .filter((row) => row.record.games > 0)
+    .sort((left, right) => {
+      if (right.record.games !== left.record.games) return right.record.games - left.record.games
+      if (right.lastAt !== left.lastAt) return right.lastAt - left.lastAt
+      return left.key.localeCompare(right.key)
+    })
 }

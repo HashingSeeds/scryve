@@ -87,7 +87,7 @@ it("gates direct access for non-Pro players without looking up cards", () => {
 })
 
 it("renders an empty history", async () => {
-  mockSummary = { all: null, lists: [], slices: [], scannedAll: true }
+  mockSummary = { all: null, lists: [], slices: [], matchups: [], scannedAll: true }
   const view = render(screen())
   await waitFor(() => expect(view.getByText("No results yet")).toBeTruthy())
 })

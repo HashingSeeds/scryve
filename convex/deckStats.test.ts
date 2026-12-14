@@ -505,3 +505,146 @@ it("splits slices by kept hand and mulligans, and filters games by kept hand", a
     expect(page.page.map((row) => row.gamePublicId)).toEqual([`mulligan-game-00000${index}`])
   }
 })
+
+it("rolls up opponent matchups across 2-player and 3+ player pods without double-counting duplicates", async () => {
+  const t = makeConvexTest()
+  const actor = await signedIn(t, "owner")
+
+  const duelAtraxaWin = game("matchup-game-000001", { win: true, finishedAt: T + 1_000 })
+  duelAtraxaWin.players[1] = { ...duelAtraxaWin.players[1], deckLabel: { identity: atraxa } }
+  await actor.mutation(api.games.publishFinishedLocalGame, duelAtraxaWin)
+
+  const podAtraxaLoss = game("matchup-game-000002", {
+    win: false,
+    players: 4,
+    finishedAt: T + 2_000,
+  })
+  podAtraxaLoss.players[1] = { ...podAtraxaLoss.players[1], deckLabel: { identity: atraxa } }
+  podAtraxaLoss.players[2] = { ...podAtraxaLoss.players[2], deckLabel: { identity: atraxa } }
+  podAtraxaLoss.players[3] = { ...podAtraxaLoss.players[3], deckLabel: { identity: krenko } }
+  await actor.mutation(api.games.publishFinishedLocalGame, podAtraxaLoss)
+
+  const namedDuelWin = game("matchup-game-000003", { win: true, finishedAt: T + 3_000 })
+  namedDuelWin.players[1] = { ...namedDuelWin.players[1], deckLabel: { name: "Boros Energy" } }
+  await actor.mutation(api.games.publishFinishedLocalGame, namedDuelWin)
+
+  const namedDuelLoss = game("matchup-game-000004", { win: false, finishedAt: T + 4_000 })
+  namedDuelLoss.players[1] = {
+    ...namedDuelLoss.players[1],
+    deckLabel: { name: "  boros   energy " },
+  }
+  await actor.mutation(api.games.publishFinishedLocalGame, namedDuelLoss)
+
+  const summary = await actor.query(api.deckStats.summary, { deckKey: "burn" })
+  expect(summary.matchups).toEqual([
+    {
+      key: "name:boros energy",
+      names: ["boros energy"],
+      duel: { games: 2, wins: 1, losses: 1, draws: 0 },
+      multiplayer: { games: 0, wins: 0, losses: 0, draws: 0 },
+      lastAt: T + 4_000,
+    },
+    {
+      key: "id:atraxa",
+      names: ["Atraxa, Praetors' Voice"],
+      duel: { games: 1, wins: 1, losses: 0, draws: 0 },
+      multiplayer: { games: 1, wins: 0, losses: 1, draws: 0 },
+      lastAt: T + 2_000,
+    },
+    {
+      key: "id:krenko",
+      names: ["Krenko, Mob Boss"],
+      duel: { games: 0, wins: 0, losses: 0, draws: 0 },
+      multiplayer: { games: 1, wins: 0, losses: 1, draws: 0 },
+      lastAt: T + 2_000,
+    },
+  ])
+
+  const allAtraxa = await actor.query(api.deckStats.games, {
+    deckKey: "burn",
+    matchupKey: "id:atraxa",
+    paginationOpts: { numItems: 1, cursor: null },
+  })
+  expect(allAtraxa.page.map((row) => row.gamePublicId)).toEqual(["matchup-game-000002"])
+  expect(allAtraxa.isDone).toBe(false)
+
+  const allAtraxaPage2 = await actor.query(api.deckStats.games, {
+    deckKey: "burn",
+    matchupKey: "id:atraxa",
+    paginationOpts: { numItems: 1, cursor: allAtraxa.continueCursor },
+  })
+  expect(allAtraxaPage2.page.map((row) => row.gamePublicId)).toEqual(["matchup-game-000001"])
+  expect(allAtraxaPage2.isDone).toBe(true)
+
+  const duelOnly = await actor.query(api.deckStats.games, {
+    deckKey: "burn",
+    matchupKey: "id:atraxa",
+    podScope: "duel",
+    paginationOpts: { numItems: 10, cursor: null },
+  })
+  expect(duelOnly.page.map((row) => row.gamePublicId)).toEqual(["matchup-game-000001"])
+
+  const multiplayerOnly = await actor.query(api.deckStats.games, {
+    deckKey: "burn",
+    matchupKey: "id:atraxa",
+    podScope: "multiplayer",
+    paginationOpts: { numItems: 10, cursor: null },
+  })
+  expect(multiplayerOnly.page.map((row) => row.gamePublicId)).toEqual(["matchup-game-000002"])
+})
+
+it("excludes blocked opponents and filtered deck names from matchup rollups and filters", async () => {
+  const t = makeConvexTest()
+  const actor = await signedIn(t, "owner")
+  const deckId = await actor.mutation(api.decks.create, { name: "Burn", format: "commander" })
+  const deckVersionId = await actor.mutation(api.decks.saveVersion, { deckId, cards: [] })
+  await actor.mutation(api.matches.recordManualMatch, {
+    publicId: "manual-matchup-filter-1",
+    bestOf: 1,
+    finishedAt: T + 1_000,
+    me: { seat: 1, deckVersionId, outcome: "win" },
+    opponents: [
+      { seat: 2, displayName: "Ana", deckLabel: { identity: krenko }, outcome: "loss" },
+      {
+        seat: 3,
+        displayName: "Cy",
+        deckName: "Shitty Dragons",
+        deckLabel: { identity: atraxa },
+        outcome: "loss",
+      },
+    ],
+  })
+  const { deckKey } = (await actor.query(api.decks.listMine)).decks[0]
+  const summaryBeforeBlock = await actor.query(api.deckStats.summary, { deckKey })
+  expect(summaryBeforeBlock.matchups.map((row) => row.key)).toEqual(["id:krenko"])
+
+  await t.run(async (ctx) => {
+    const owner = (await ctx.db.query("users").first())!
+    const rival = await ctx.db.insert("users", {
+      clerkUserId: "rival",
+      displayName: "rival",
+      createdAt: T,
+      updatedAt: T,
+    })
+    const result = (await ctx.db.query("deckResults").first())!
+    await ctx.db.patch(result._id, {
+      opponents: (result.opponents ?? []).map((opponent) =>
+        opponent.displayName === "Ana" ? { ...opponent, userId: rival } : opponent,
+      ),
+    })
+    await ctx.db.insert("userBlocks", {
+      blockerUserId: owner._id,
+      blockedUserId: rival,
+      createdAt: T,
+    })
+  })
+
+  const summaryAfterBlock = await actor.query(api.deckStats.summary, { deckKey })
+  expect(summaryAfterBlock.matchups).toEqual([])
+  const blockedGames = await actor.query(api.deckStats.games, {
+    deckKey,
+    matchupKey: "id:krenko",
+    paginationOpts: { numItems: 10, cursor: null },
+  })
+  expect(blockedGames.page).toEqual([])
+})

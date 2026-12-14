@@ -9,15 +9,77 @@ import { assertDeckKey } from "./lib/deckKeys"
 import { BREAKDOWN_SCAN } from "./lib/deckStatsLimits"
 import { blockedUserIdsFor } from "./lib/moderation"
 import { nameFailsGate } from "./lib/nameFilter"
-import { publicIdentity, summarySeats, type DeckLabel } from "./lib/opponentDecks"
+import {
+  publicIdentity,
+  summarySeats,
+  type DeckLabel,
+  type ResultOpponent,
+} from "./lib/opponentDecks"
 import { boundedPaginationOptions } from "./lib/pagination"
 import { resultDeckKey } from "./lib/results"
 
 const MAX_LISTS = 50
+const MAX_MATCHUPS = 50
 const MAX_DECK_TOTALS = 1000
 const GAMES_PAGE_ROWS = 100
 
 type Result = Doc<"deckResults">
+type MatchupPodScope = "duel" | "multiplayer"
+type MatchupCounts = { games: number; wins: number; losses: number; draws: number }
+
+const emptyCounts = (): MatchupCounts => ({ games: 0, wins: 0, losses: 0, draws: 0 })
+
+function addOutcome(counts: MatchupCounts, outcome: Result["outcome"]): MatchupCounts {
+  return {
+    games: counts.games + 1,
+    wins: counts.wins + (outcome === "win" ? 1 : 0),
+    losses: counts.losses + (outcome === "loss" ? 1 : 0),
+    draws: counts.draws + (outcome === "draw" ? 1 : 0),
+  }
+}
+
+function matchupPodScope(result: Result, opponentsCount: number): MatchupPodScope {
+  const podSize = result.podSize ?? (opponentsCount > 0 ? opponentsCount + 1 : 2)
+  return podSize >= 3 ? "multiplayer" : "duel"
+}
+
+function opponentMatchup(
+  opponent: ResultOpponent,
+  blocked: Set<Id<"users">>,
+): { key: string; names: string[] } | undefined {
+  if (opponent.userId && blocked.has(opponent.userId)) return undefined
+  const deck = opponent.deck
+  if (!deck) return undefined
+  const rawName = deck.name?.trim()
+  if (rawName && nameFailsGate(rawName)) return undefined
+  if (deck.identity?.length) {
+    const identity = publicIdentity(deck.identity)
+    if (identity.some((card) => card.cardId !== "hidden")) {
+      return {
+        key: `id:${identity.map((card) => encodeURIComponent(card.cardId)).join("+")}`,
+        names: identity.map((card) => card.name),
+      }
+    }
+  }
+  if (!rawName) return undefined
+  const cleaned = rawName.replace(/\s+/g, " ")
+  return { key: `name:${cleaned.toLowerCase()}`, names: [cleaned] }
+}
+
+function resultMatchups(result: Result, blocked: Set<Id<"users">>) {
+  const unique = new Map<string, { key: string; names: string[] }>()
+  for (const opponent of result.opponents ?? []) {
+    const entry = opponentMatchup(opponent, blocked)
+    if (entry && !unique.has(entry.key)) unique.set(entry.key, entry)
+  }
+  return [...unique.values()]
+}
+
+function parseOffsetCursor(cursor: string | null) {
+  if (!cursor) return 0
+  const parsed = Number.parseInt(cursor, 10)
+  return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : 0
+}
 
 async function callerKey(ctx: QueryCtx, deckKey: string) {
   const user = await requireUser(ctx)
@@ -44,7 +106,10 @@ export const summary = query({
   args: { deckKey: v.string() },
   handler: async (ctx, args) => {
     const key = await callerKey(ctx, args.deckKey)
-    const scanned = await resultsFor(ctx, key).take(BREAKDOWN_SCAN + 1)
+    const [scanned, blocked] = await Promise.all([
+      resultsFor(ctx, key).take(BREAKDOWN_SCAN + 1),
+      blockedUserIdsFor(ctx, key.userId),
+    ])
     const slices = new Map<
       string,
       {
@@ -59,6 +124,16 @@ export const summary = query({
         losses: number
         draws: number
         firstAt: number
+        lastAt: number
+      }
+    >()
+    const matchupMap = new Map<
+      string,
+      {
+        key: string
+        names: string[]
+        duel: MatchupCounts
+        multiplayer: MatchupCounts
         lastAt: number
       }
     >()
@@ -90,6 +165,28 @@ export const summary = query({
         firstAt: Math.min(current.firstAt, result.finishedAt),
         lastAt: Math.max(current.lastAt, result.finishedAt),
       })
+      const entries = resultMatchups(result, blocked)
+      if (entries.length) {
+        const scope = matchupPodScope(result, result.opponents?.length ?? 0)
+        for (const entry of entries) {
+          const existing = matchupMap.get(entry.key) ?? {
+            key: entry.key,
+            names: entry.names,
+            duel: emptyCounts(),
+            multiplayer: emptyCounts(),
+            lastAt: result.finishedAt,
+          }
+          matchupMap.set(entry.key, {
+            ...existing,
+            duel: scope === "duel" ? addOutcome(existing.duel, result.outcome) : existing.duel,
+            multiplayer:
+              scope === "multiplayer"
+                ? addOutcome(existing.multiplayer, result.outcome)
+                : existing.multiplayer,
+            lastAt: Math.max(existing.lastAt, result.finishedAt),
+          })
+        }
+      }
     }
     const lastPlayed = new Map<string, number>()
     for (const slice of slices.values())
@@ -112,10 +209,20 @@ export const summary = query({
           .unique(),
       ),
     )
+    const matchups = [...matchupMap.values()]
+      .sort((left, right) => {
+        const rightGames = right.duel.games + right.multiplayer.games
+        const leftGames = left.duel.games + left.multiplayer.games
+        if (rightGames !== leftGames) return rightGames - leftGames
+        if (right.lastAt !== left.lastAt) return right.lastAt - left.lastAt
+        return left.key.localeCompare(right.key)
+      })
+      .slice(0, MAX_MATCHUPS)
     return {
       all: totals[0],
       lists: totals.slice(1).filter((row) => row !== null),
       slices: [...slices.values()],
+      matchups,
       scannedAll: scanned.length <= BREAKDOWN_SCAN,
     }
   },
@@ -132,18 +239,98 @@ function shownIdentity(
   return identity && publicIdentity(identity)
 }
 
+async function hydrateGameRow(
+  ctx: QueryCtx,
+  userId: Id<"users">,
+  blocked: Set<Id<"users">>,
+  result: Result,
+) {
+  const summary = result.summaryId ? await ctx.db.get(result.summaryId) : null
+  const match = !summary && result.matchId ? await ctx.db.get(result.matchId) : null
+  const seats = summary ? summarySeats(summary.players) : []
+  const opponents = summary
+    ? maskSummaryPlayersForViewer(summary.players, userId, blocked, {
+        localGame: result.source === "local",
+      }).flatMap((player, index) =>
+        player.userId === userId
+          ? []
+          : [
+              {
+                name: player.displayName,
+                deckName: player.deckNameAtFinish,
+                identity: shownIdentity(seats[index], blocked),
+              },
+            ],
+      )
+    : (match?.seats ?? [])
+        .filter((seat) => seat.userId !== userId)
+        .map((seat) => ({
+          name: seat.displayName,
+          deckName: seat.deckName,
+          identity: shownIdentity(seat, blocked),
+        }))
+  return {
+    resultId: result.resultId,
+    kind: result.kind,
+    source: result.source,
+    outcome: result.outcome,
+    finishedAt: result.finishedAt,
+    podSize: result.podSize ?? null,
+    fingerprint: result.fingerprint ?? null,
+    gamePublicId: summary?.publicId ?? null,
+    matchPublicId: match?.publicId ?? null,
+    opponents,
+  }
+}
+
 export const games = query({
   args: {
     deckKey: v.string(),
     fingerprint: v.optional(v.union(v.string(), v.null())),
     podSize: v.optional(v.number()),
+    podScope: v.optional(v.union(v.literal("duel"), v.literal("multiplayer"))),
     wentFirst: v.optional(v.union(v.boolean(), v.null())),
     keptHand: v.optional(v.union(v.number(), v.null())),
     source: v.optional(v.union(v.literal("scryve"), v.literal("manual"))),
+    matchupKey: v.optional(v.string()),
     paginationOpts: paginationOptsValidator,
   },
   handler: async (ctx, args) => {
     const key = await callerKey(ctx, args.deckKey)
+    const opts = boundedPaginationOptions(args.paginationOpts, GAMES_PAGE_ROWS)
+    if (args.matchupKey !== undefined) {
+      const [scanned, blocked] = await Promise.all([
+        resultsFor(ctx, key).take(BREAKDOWN_SCAN),
+        blockedUserIdsFor(ctx, key.userId),
+      ])
+      const matched = scanned.filter((result) => {
+        if (!countsOnce(result)) return false
+        if (args.fingerprint !== undefined && (result.fingerprint ?? null) !== args.fingerprint)
+          return false
+        if (args.podSize !== undefined && result.podSize !== args.podSize) return false
+        if (args.wentFirst !== undefined && (result.wentFirst ?? null) !== args.wentFirst)
+          return false
+        if (args.keptHand !== undefined && (result.keptHand ?? null) !== args.keptHand) return false
+        if (args.source !== undefined && sourceGroup(result) !== args.source) return false
+        if (
+          args.podScope !== undefined &&
+          matchupPodScope(result, result.opponents?.length ?? 0) !== args.podScope
+        )
+          return false
+        return resultMatchups(result, blocked).some((entry) => entry.key === args.matchupKey)
+      })
+      const offset = parseOffsetCursor(opts.cursor)
+      const slice = matched.slice(offset, offset + opts.numItems)
+      const nextOffset = offset + slice.length
+      const isDone = nextOffset >= matched.length
+      return {
+        page: await Promise.all(
+          slice.map((result) => hydrateGameRow(ctx, key.userId, blocked, result)),
+        ),
+        isDone,
+        continueCursor: isDone ? "" : String(nextOffset),
+      }
+    }
     const page = await resultsFor(ctx, key)
       .filter((q) =>
         q.and(
@@ -152,6 +339,11 @@ export const games = query({
             ? true
             : q.eq(q.field("fingerprint"), args.fingerprint ?? undefined),
           args.podSize === undefined ? true : q.eq(q.field("podSize"), args.podSize),
+          args.podScope === undefined
+            ? true
+            : args.podScope === "duel"
+              ? q.eq(q.field("podSize"), 2)
+              : q.gte(q.field("podSize"), 3),
           args.wentFirst === undefined
             ? true
             : q.eq(q.field("wentFirst"), args.wentFirst ?? undefined),
@@ -165,49 +357,12 @@ export const games = query({
               : q.neq(q.field("source"), "manual"),
         ),
       )
-      .paginate(boundedPaginationOptions(args.paginationOpts, GAMES_PAGE_ROWS))
+      .paginate(opts)
     const blocked = await blockedUserIdsFor(ctx, key.userId)
     return {
       ...page,
       page: await Promise.all(
-        page.page.map(async (result) => {
-          const summary = result.summaryId ? await ctx.db.get(result.summaryId) : null
-          const match = !summary && result.matchId ? await ctx.db.get(result.matchId) : null
-          const seats = summary ? summarySeats(summary.players) : []
-          const opponents = summary
-            ? maskSummaryPlayersForViewer(summary.players, key.userId, blocked, {
-                localGame: result.source === "local",
-              }).flatMap((player, index) =>
-                player.userId === key.userId
-                  ? []
-                  : [
-                      {
-                        name: player.displayName,
-                        deckName: player.deckNameAtFinish,
-                        identity: shownIdentity(seats[index], blocked),
-                      },
-                    ],
-              )
-            : (match?.seats ?? [])
-                .filter((seat) => seat.userId !== key.userId)
-                .map((seat) => ({
-                  name: seat.displayName,
-                  deckName: seat.deckName,
-                  identity: shownIdentity(seat, blocked),
-                }))
-          return {
-            resultId: result.resultId,
-            kind: result.kind,
-            source: result.source,
-            outcome: result.outcome,
-            finishedAt: result.finishedAt,
-            podSize: result.podSize ?? null,
-            fingerprint: result.fingerprint ?? null,
-            gamePublicId: summary?.publicId ?? null,
-            matchPublicId: match?.publicId ?? null,
-            opponents,
-          }
-        }),
+        page.page.map((result) => hydrateGameRow(ctx, key.userId, blocked, result)),
       ),
     }
   },

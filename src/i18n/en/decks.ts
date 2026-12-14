@@ -34,6 +34,13 @@ const decks = {
     // ja: A confidence range, not a forecast: 推定{{low, percent}}〜{{high, percent}}. Never 予想.
     likely: "Likely {{low, percent}} to {{high, percent}}",
     lists: "Lists",
+    matchups: "Matchups",
+    // Compact toggle in the Matchups header for 2-player games, e.g. "2P".
+    scopeDuel: "{{count}}P",
+    // Compact toggle in the Matchups header for 3 or more player pods, e.g. "3+P".
+    scopeMultiplayer: "{{count, orMore}}P",
+    showAllMatchups: "Show all {{count}}",
+    showFewerMatchups: "Show fewer",
     turnOrder: "Turn order",
     wentFirst: "Went first",
     notFirst: "Not first",
