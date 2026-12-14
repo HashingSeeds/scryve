@@ -374,7 +374,8 @@ export function deriveGameSetup(draft: GameDraft, { connected }: { connected: bo
   const matchBestOf = draft.matchOn
     ? (draft.chosenBestOf ?? (isCommanderFormat(system, format) || playerCount > 2 ? 1 : 3))
     : undefined
-  const clockMinutes = draft.chosenClockMinutes ?? defaultRoundClockMinutes(system, matchBestOf)
+  const clockMinutes =
+    draft.chosenClockMinutes ?? defaultRoundClockMinutes(system, matchBestOf, format)
   const clock: RoundClockSetup | undefined =
     draft.clockMode === "off"
       ? undefined

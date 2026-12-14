@@ -1101,6 +1101,16 @@ const decks = {
     colorIdentity: "{{card}} is {{colors}}, outside your commander's {{identity}}. Remove it.",
     // Stands in for {{identity}} when the commander has no colors.
     colorless: "colorless",
+    // Disney Lorcana: a deck may include at most 2 ink colors, e.g. "3 ink colors (Amber, Ruby, Steel), at most 2."
+    inkColors: "{{have}} ink colors ({{inks}}), at most {{max}}.",
+    // Flesh and Blood: Blitz, Silver Age, and UPF require a young hero, e.g. "Bravo, Showstopper isn't a young hero. Choose one that is."
+    youngHero: "{{card}} isn't a young hero. Choose one that is.",
+    // Flesh and Blood: Classic Constructed and Living Legend require an adult hero, e.g. "Bravo isn't an adult hero. Choose one that is."
+    adultHero: "{{card}} isn't an adult hero. Choose one that is.",
+    // Flesh and Blood: card class or talent does not match the deck's hero, e.g. "Surging Strike doesn't match Bravo, Showstopper. Remove it."
+    fabHeroClass: "{{card}} doesn't match {{hero}}. Remove it.",
+    // Flesh and Blood: an equipment/weapon in Deck or an action in Arena, e.g. "Crown of Providence belongs in Arena. Move it there."
+    fabSection: "{{card}} belongs in {{section}}. Move it there.",
   },
   play: {
     // Heading over the deck's versions. The player picks the one they bring to their next games.

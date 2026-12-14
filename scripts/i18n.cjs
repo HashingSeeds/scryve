@@ -721,10 +721,16 @@ function chooseTransport({ env = {}, readPoolKey, readConsoleKey }) {
     }
   }
 
+  const isAnthropicHost =
+    Boolean(anthropicBaseUrl) && new URL(anthropicBaseUrl).host === ANTHROPIC_API_HOST
+  const gatewayToken =
+    anthropicBaseUrl && !isAnthropicHost ? env.ANTHROPIC_AUTH_TOKEN : undefined
+  const hasAnthropicCred = Boolean(env.ANTHROPIC_API_KEY || gatewayToken)
   return {
     kind: "anthropic",
-    baseUrl: anthropicBaseUrl,
-    apiKey: env.ANTHROPIC_API_KEY || readConsoleKey(),
+    baseUrl: hasAnthropicCred || isAnthropicHost ? anthropicBaseUrl : undefined,
+    apiKey: hasAnthropicCred ? env.ANTHROPIC_API_KEY : readConsoleKey(),
+    ...(gatewayToken ? { authToken: gatewayToken } : {}),
     model: env.I18N_MODEL || MODEL,
   }
 }
@@ -805,11 +811,12 @@ function createOpenAiTranslator({ baseUrl, apiKey, model, fetchImpl = fetch }) {
   }
 }
 
-function createAnthropicTranslator({ apiKey, baseUrl, model }) {
+function createAnthropicTranslator({ apiKey, authToken, baseUrl, model }) {
   const { default: Anthropic } = require("@anthropic-ai/sdk")
   const client = new Anthropic({
     ...(apiKey ? { apiKey } : {}),
-    ...(baseUrl ? { baseURL: baseUrl } : {}),
+    authToken: authToken ?? null,
+    baseURL: baseUrl ?? `https://${ANTHROPIC_API_HOST}`,
   })
   return {
     async request({ system, user, locale, namespace }) {

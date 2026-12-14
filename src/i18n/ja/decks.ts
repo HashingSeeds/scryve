@@ -771,6 +771,11 @@ export default {
     colorIdentity:
       "{{card}}は{{colors}}で、統率者の{{identity}}に含まれません。デッキから外してください。",
     colorless: "無色",
+    inkColors: "インクカラーが{{have}}色（{{inks}}）あります。{{max}}色までです。",
+    youngHero: "{{card}}はヤングヒーローではありません。ヤングヒーローを選んでください。",
+    adultHero: "{{card}}はアダルトヒーローではありません。アダルトヒーローを選んでください。",
+    fabHeroClass: "{{card}}は{{hero}}に合いません。外してください。",
+    fabSection: "{{card}}は{{section}}に入れるカードです。移動してください。",
   },
   play: {
     bringing: "使うバージョン",

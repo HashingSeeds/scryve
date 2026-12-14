@@ -99,7 +99,7 @@ export function normalizeLorcanaJsonCards(value: unknown): DatasetCard[] {
         facet("moveCost", card.moveCost),
         facet("subtypes", card.subtypesText),
         facet("keywords", stringList(card.keywordAbilities).join(", ")),
-        facet("maxCopies", card.maxCopiesInDeck),
+        facet("maxCopies", card.maxCopiesInDeck === null ? "unlimited" : card.maxCopiesInDeck),
         facet("legality:core", lorcanaLegality(formats?.Core)),
         facet("legality:infinity", lorcanaLegality(formats?.Infinity)),
         facet("legalUntil:core", objectRecord(formats?.Core)?.allowedUntilDate),

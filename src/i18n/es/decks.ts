@@ -843,6 +843,11 @@ export default {
     colorIdentity:
       "{{card}}: {{colors}}, fuera de la identidad de color de tu comandante ({{identity}}). Quítala.",
     colorless: "incolora",
+    inkColors: "Colores de tinta: {{have}} ({{inks}}), máximo {{max}}.",
+    youngHero: "{{card}} no es un héroe joven. Elige uno que sí lo sea.",
+    adultHero: "{{card}} no es un héroe adulto. Elige uno que sí lo sea.",
+    fabHeroClass: "{{card}} no coincide con {{hero}}. Quita esta carta.",
+    fabSection: "{{card}} va en {{section}}. Mueve esta carta allí.",
   },
   play: {
     bringing: "Se jugará a continuación",

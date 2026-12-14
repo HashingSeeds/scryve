@@ -3,7 +3,7 @@ import { translate } from "@/i18n/translate"
 import { formatElapsed } from "@/utils/useElapsedSince"
 
 import type { PlaySystemId } from "./playSystems"
-import { systemDefinition } from "../../../convex/lib/systems"
+import { formatDefinition, systemDefinition } from "../../../convex/lib/systems"
 import type { TableAction } from "../../../convex/lib/table"
 
 /** why: a judge keeps the official time, so a countdown starts from the minutes left on the venue clock. */
@@ -32,8 +32,14 @@ export const ROUND_CLOCK_MINUTES = { min: 1, max: 180, step: 5 } as const
 
 const MINUTE_MS = 60_000
 
-export function defaultRoundClockMinutes(system: PlaySystemId | undefined, bestOf?: number) {
-  const rules = systemDefinition(system)?.roundClock
+export function defaultRoundClockMinutes(
+  system: PlaySystemId | undefined,
+  bestOf?: number,
+  format?: string,
+) {
+  const systemClock = systemDefinition(system)?.roundClock
+  const formatClock = format ? formatDefinition(system, format)?.roundClock : undefined
+  const rules = systemClock && formatClock ? { ...systemClock, ...formatClock } : systemClock
   return ((bestOf ?? 1) === 1 ? rules?.bestOfOneMinutes : undefined) ?? rules?.minutes ?? 50
 }
 

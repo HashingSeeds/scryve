@@ -81,6 +81,7 @@ export type FocusedCardDetails = {
   colorIdentity?: string
   faceDetails?: string
   facets?: string
+  facetsUpdatedAt?: string
   keywords?: string
   commanderRulesUpdatedAt?: string
   power?: string

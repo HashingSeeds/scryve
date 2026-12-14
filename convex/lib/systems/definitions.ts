@@ -31,7 +31,13 @@ export type CounterDefinition = {
   readonly flooredAtZero?: true
 }
 
-export type DeckCheckId = "riftboundIdentity" | "commanderIdentity" | "pauperCommander"
+export type DeckCheckId =
+  | "riftboundIdentity"
+  | "commanderIdentity"
+  | "pauperCommander"
+  | "lorcanaInkColors"
+  | "fabAdultDeck60"
+  | "fabYoungDeck40"
 
 export type DeckRule<Section extends string = string> =
   | {
@@ -44,10 +50,15 @@ export type DeckRule<Section extends string = string> =
       readonly kind: "copies"
       readonly sections: readonly Section[]
       readonly max: number
-      readonly allowance?: "mtgCardText"
+      readonly allowance?: "mtgCardText" | "lorcanaCardLimit" | "fabCardLimit"
     }
   | { readonly kind: "unique"; readonly section: Section }
-  | { readonly kind: "legal"; readonly format: string; readonly sections?: readonly Section[] }
+  | {
+      readonly kind: "legal"
+      readonly format: string
+      readonly sections?: readonly Section[]
+      readonly allowRestricted?: true
+    }
   | { readonly kind: "check"; readonly check: DeckCheckId }
 
 export type FormatDefinition = {
@@ -60,6 +71,7 @@ export type FormatDefinition = {
   readonly multiplayerStartingValue?: number
   readonly commanderDamage?: { readonly lethal: number }
   readonly singleton?: boolean
+  readonly roundClock?: Partial<RoundClockDefinition>
 }
 
 /** why: `satisfies SystemDefinition` cannot see which sections a format has, so a rule naming a missing section would type-check without this. */
@@ -619,8 +631,26 @@ export const SYSTEMS = {
       flooredAtZero: true,
     },
     formats: [
-      { id: "core", label: "Core Constructed", sections: LORCANA_SECTIONS },
-      { id: "infinity", label: "Infinity Constructed", sections: LORCANA_SECTIONS },
+      {
+        id: "core",
+        label: "Core Constructed",
+        ...withDeckRules(LORCANA_SECTIONS, [
+          { kind: "size", sections: ["main"], min: 60 },
+          { kind: "copies", sections: ["main"], max: 4, allowance: "lorcanaCardLimit" },
+          { kind: "legal", format: "core" },
+          { kind: "check", check: "lorcanaInkColors" },
+        ]),
+      },
+      {
+        id: "infinity",
+        label: "Infinity Constructed",
+        ...withDeckRules(LORCANA_SECTIONS, [
+          { kind: "size", sections: ["main"], min: 60 },
+          { kind: "copies", sections: ["main"], max: 4, allowance: "lorcanaCardLimit" },
+          { kind: "legal", format: "infinity" },
+          { kind: "check", check: "lorcanaInkColors" },
+        ]),
+      },
     ],
     table: { counters: [], designations: [] },
     variants: [],
@@ -680,28 +710,65 @@ export const SYSTEMS = {
         id: "cc",
         label: "Classic Constructed",
         blurb: "60+ cards, 3 copies",
-        sections: FAB_SECTIONS,
+        ...withDeckRules(FAB_SECTIONS, [
+          { kind: "size", sections: ["hero"], min: 1, max: 1 },
+          { kind: "size", sections: ["arena", "main"], max: 80 },
+          { kind: "copies", sections: ["arena", "main"], max: 3, allowance: "fabCardLimit" },
+          { kind: "legal", format: "cc" },
+          { kind: "check", check: "fabAdultDeck60" },
+        ]),
       },
       {
         id: "blitz",
         label: "Blitz",
         blurb: "Young hero, 40 cards",
-        sections: FAB_SECTIONS,
+        ...withDeckRules(FAB_SECTIONS, [
+          { kind: "size", sections: ["hero"], min: 1, max: 1 },
+          { kind: "size", sections: ["arena", "main"], max: 52 },
+          { kind: "copies", sections: ["arena", "main"], max: 1, allowance: "fabCardLimit" },
+          { kind: "legal", format: "blitz" },
+          { kind: "check", check: "fabYoungDeck40" },
+        ]),
         startingValue: 20,
+        roundClock: { bestOfOneMinutes: 35 },
       },
       {
         id: "silverAge",
         label: "Silver Age",
         blurb: "Commons and rares",
-        sections: FAB_SECTIONS,
+        ...withDeckRules(FAB_SECTIONS, [
+          { kind: "size", sections: ["hero"], min: 1, max: 1 },
+          { kind: "size", sections: ["arena", "main"], max: 55 },
+          { kind: "copies", sections: ["arena", "main"], max: 2, allowance: "fabCardLimit" },
+          { kind: "legal", format: "silverAge" },
+          { kind: "check", check: "fabYoungDeck40" },
+        ]),
         startingValue: 20,
+        roundClock: { bestOfOneMinutes: 35 },
       },
-      { id: "ll", label: "Living Legend", blurb: "Legends allowed", sections: FAB_SECTIONS },
+      {
+        id: "ll",
+        label: "Living Legend",
+        blurb: "Legends allowed",
+        ...withDeckRules(FAB_SECTIONS, [
+          { kind: "size", sections: ["hero"], min: 1, max: 1 },
+          { kind: "size", sections: ["arena", "main"], max: 80 },
+          { kind: "copies", sections: ["arena", "main"], max: 3, allowance: "fabCardLimit" },
+          { kind: "legal", format: "ll", allowRestricted: true },
+          { kind: "check", check: "fabAdultDeck60" },
+        ]),
+      },
       {
         id: "upf",
         label: "Ultimate Pit Fight",
         blurb: "Multiplayer",
-        sections: FAB_SECTIONS,
+        ...withDeckRules(FAB_SECTIONS, [
+          { kind: "size", sections: ["hero"], min: 1, max: 1 },
+          { kind: "size", sections: ["arena", "main"], max: 52 },
+          { kind: "copies", sections: ["arena", "main"], max: 2, allowance: "fabCardLimit" },
+          { kind: "legal", format: "upf" },
+          { kind: "check", check: "fabYoungDeck40" },
+        ]),
         startingValue: 20,
       },
     ],

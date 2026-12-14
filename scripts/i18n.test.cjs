@@ -592,6 +592,52 @@ test("routes ai-pool and OpenAI-compatible endpoints to /v1/chat/completions wit
       model: "claude-sonnet-5-5",
     },
   )
+
+  assert.deepEqual(
+    chooseTransport({
+      env: { ANTHROPIC_BASE_URL: "http://127.0.0.1:4141" },
+      readPoolKey: unreadable,
+      readConsoleKey: keys.readConsoleKey,
+    }),
+    {
+      kind: "anthropic",
+      baseUrl: undefined,
+      apiKey: "console-key",
+      model: "claude-sonnet-5-5",
+    },
+  )
+
+  assert.deepEqual(
+    chooseTransport({
+      env: {
+        ANTHROPIC_BASE_URL: "https://gateway.example",
+        ANTHROPIC_AUTH_TOKEN: "gw-token",
+      },
+      readPoolKey: unreadable,
+      readConsoleKey: unreadable,
+    }),
+    {
+      kind: "anthropic",
+      baseUrl: "https://gateway.example",
+      apiKey: undefined,
+      authToken: "gw-token",
+      model: "claude-sonnet-5-5",
+    },
+  )
+
+  assert.deepEqual(
+    chooseTransport({
+      env: { ANTHROPIC_AUTH_TOKEN: "stale-token" },
+      readPoolKey: unreadable,
+      readConsoleKey: keys.readConsoleKey,
+    }),
+    {
+      kind: "anthropic",
+      baseUrl: undefined,
+      apiKey: "console-key",
+      model: "claude-sonnet-5-5",
+    },
+  )
 })
 
 test("OpenAI-compatible translator sends strict json_schema and checks refusal and truncation", async () => {

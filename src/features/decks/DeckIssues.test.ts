@@ -46,3 +46,27 @@ it("keeps a single card on the per-card line, and other reasons on their own", (
 it("leaves size and other issues one per line", () => {
   expect(deckIssueLines([size], labels)).toEqual(["commander + maindeck: 99 of 100. Add 1."])
 })
+
+it("formats Lorcana ink limits, FaB hero checks, and groups hyphenated not-legal cards", () => {
+  expect(
+    deckIssueLines(
+      [
+        { code: "inkColors", inks: ["Amber", "Ruby", "Steel"], max: 2 },
+        { code: "fabHero", name: "Bravo", expected: "adult" },
+        { code: "fabHero", name: "Bravo, Showstopper", expected: "young" },
+        { code: "fabHeroClass", name: "Surging Strike (red)", hero: "Bravo, Showstopper" },
+        { code: "fabSection", name: "Crown of Providence", expected: "arena" },
+        { code: "legality", name: "Card A", format: "core", status: "not-legal" },
+        { code: "legality", name: "Card B", format: "core", status: "not-legal" },
+      ],
+      { section: (id) => (id === "arena" ? "Arena" : id), format: () => "Core Constructed" },
+    ),
+  ).toEqual([
+    "3 ink colors (Amber, Ruby, Steel), at most 2.",
+    "Bravo isn't an adult hero. Choose one that is.",
+    "Bravo, Showstopper isn't a young hero. Choose one that is.",
+    "Surging Strike (red) doesn't match Bravo, Showstopper. Remove it.",
+    "Crown of Providence belongs in Arena. Move it there.",
+    "Card A, Card B aren't legal in Core Constructed. Remove them.",
+  ])
+})

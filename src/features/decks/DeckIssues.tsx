@@ -150,6 +150,24 @@ export function deckIssueText(issue: DeckIssue, labels: IssueLabels) {
         colors: issue.colors,
         identity: issue.identity || translate("decks:issues.colorless"),
       })
+    case "inkColors":
+      return translate("decks:issues.inkColors", {
+        have: issue.inks.length,
+        inks: formatList(issue.inks),
+        max: issue.max,
+      })
+    case "fabHero":
+      return translate(
+        issue.expected === "young" ? "decks:issues.youngHero" : "decks:issues.adultHero",
+        { card: issue.name },
+      )
+    case "fabHeroClass":
+      return translate("decks:issues.fabHeroClass", { card: issue.name, hero: issue.hero })
+    case "fabSection":
+      return translate("decks:issues.fabSection", {
+        card: issue.name,
+        section: sectionLabel(issue.expected),
+      })
   }
 }
 
@@ -158,7 +176,8 @@ export function deckIssueLines(issues: readonly DeckIssue[], labels: IssueLabels
   const groups: DeckIssue[][] = []
   const legal = new Map<string, DeckIssue[]>()
   for (const issue of issues) {
-    const groupable = issue.code === "legality" && issue.status === "not_legal"
+    const groupable =
+      issue.code === "legality" && (issue.status === "not_legal" || issue.status === "not-legal")
     const group = groupable ? legal.get(issue.format) : undefined
     if (group) {
       group.push(issue)

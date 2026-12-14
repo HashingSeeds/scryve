@@ -23,8 +23,57 @@ export type DeckIssue =
   | { code: "signatureCount"; count: number; max: number }
   | { code: "signatureChampion"; name: string; champion: string[] }
   | { code: "colorIdentity"; name: string; colors: string; identity: string }
+  | { code: "inkColors"; inks: string[]; max: number }
+  | { code: "fabHero"; name: string; expected: "adult" | "young" }
+  | { code: "fabHeroClass"; name: string; hero: string }
+  | { code: "fabSection"; name: string; expected: "arena" | "main" | "hero" }
 
 const SIGNATURE_LIMIT = 3
+const LORCANA_MAX_INKS = 2
+const FAB_CLASSES = new Set([
+  "adjudicator",
+  "assassin",
+  "bard",
+  "brute",
+  "guardian",
+  "illusionist",
+  "mechanologist",
+  "merchant",
+  "necromancer",
+  "ninja",
+  "pirate",
+  "ranger",
+  "runeblade",
+  "shapeshifter",
+  "thief",
+  "warrior",
+  "wizard",
+])
+const FAB_TALENTS = new Set([
+  "chaos",
+  "demon",
+  "draconic",
+  "earth",
+  "elemental",
+  "ice",
+  "light",
+  "lightning",
+  "mystic",
+  "revered",
+  "reviled",
+  "royal",
+  "shadow",
+])
+const FAB_DECK_TYPES = new Set([
+  "action",
+  "attack reaction",
+  "block",
+  "defense reaction",
+  "instant",
+  "mentor",
+  "resource",
+])
+const FAB_ARENA_TYPES = new Set(["equipment", "weapon", "demi-hero", "companion"])
 
 const sectionOf = (card: RuleCard) => card.section ?? card.board ?? "main"
 
@@ -287,7 +336,197 @@ function pauperCommander<Card extends RuleCard>(
   return issues
 }
 
-const DECK_CHECKS = { riftboundIdentity, commanderIdentity, pauperCommander } satisfies Record<
+function lorcanaCopyLimit(facets: CardFacets | undefined, max: number) {
+  if (!facets) return undefined
+  const limit = facetValue(facets, "maxCopies")
+  if (limit === "unlimited") return Infinity
+  if (limit !== undefined) {
+    const parsed = Number(limit)
+    if (Number.isInteger(parsed) && parsed > 0) return parsed
+  }
+  const text = facetValue(facets, "oracleText") ?? ""
+  if (/any number of cards named/i.test(text)) return Infinity
+  return max
+}
+
+function fabCopyLimit(facets: CardFacets | undefined, max: number, format: string) {
+  if (!facets) return max
+  const keywords = new Set(facetList(facets, "keywords").map((keyword) => keyword.toLowerCase()))
+  if (keywords.has("unlimited")) return Infinity
+  if (keywords.has("legendary")) return 1
+  if (facetValue(facets, `legality:${format}`) === "restricted") return 1
+  return max
+}
+
+function lorcanaInkColors<Card extends RuleCard>(
+  cards: readonly Card[],
+  facetsFor: FacetsFor<Card>,
+): DeckIssue[] {
+  const inks = new Set<string>()
+  for (const card of cards) {
+    if (sectionOf(card) !== "main") continue
+    const facets = facetsFor(card)
+    const color = facets && facetValue(facets, "color")
+    if (!color) continue
+    for (const part of color.split(/[-,]/)) {
+      const ink = part.trim()
+      if (ink) inks.add(ink)
+    }
+  }
+  const list = [...inks]
+  return list.length > LORCANA_MAX_INKS
+    ? [{ code: "inkColors", inks: list, max: LORCANA_MAX_INKS }]
+    : []
+}
+
+const TALENT_PATTERN = [...FAB_TALENTS].sort((a, b) => b.length - a.length).join("|")
+const ESSENCE_RE = new RegExp(
+  `\\bessence of ((?:${TALENT_PATTERN})\\b(?:(?:\\s*,\\s*(?:and\\s+)?|\\s+and\\s+)(?:${TALENT_PATTERN})\\b)*)`,
+  "gi",
+)
+
+function fabHeroIdentity(facets: CardFacets) {
+  const types = facetList(facets, "types").map((type) => type.toLowerCase())
+  const classes = new Set(types.filter((type) => FAB_CLASSES.has(type)))
+  const talents = new Set(types.filter((type) => FAB_TALENTS.has(type)))
+  const rawKeywords = facetValue(facets, "keywords") ?? ""
+  for (const match of rawKeywords.matchAll(ESSENCE_RE)) {
+    for (const part of match[1].split(/\s*(?:,|and)\s*/i)) {
+      const talent = part.trim().toLowerCase()
+      if (FAB_TALENTS.has(talent)) talents.add(talent)
+    }
+  }
+  const allowsAnySpecialization = /specialization cards of any hero in your deck/i.test(
+    facetValue(facets, "oracleText") ?? "",
+  )
+  return { classes, talents, allowsAnySpecialization }
+}
+
+function heroMatchesSpecialization(heroName: string, specName: string) {
+  const base = heroName.split(",")[0].trim().toLowerCase()
+  const target = specName.trim().toLowerCase()
+  return (
+    base === target ||
+    base.startsWith(`${target} `) ||
+    base.endsWith(` ${target}`) ||
+    base.includes(` ${target} `)
+  )
+}
+
+function fabDeckCheck<Card extends RuleCard>(
+  cards: readonly Card[],
+  facetsFor: FacetsFor<Card>,
+  { expected, minDeck }: { expected: "adult" | "young"; minDeck: number },
+): DeckIssue[] {
+  const issues: DeckIssue[] = []
+  const heroes = cards.filter((card) => sectionOf(card) === "hero")
+  for (const { card } of namedCounts(heroes)) {
+    const facets = facetsFor(card)
+    if (!facets) continue
+    const types = new Set(facetList(facets, "types").map((type) => type.toLowerCase()))
+    if (types.size === 0) continue
+    const isHero = types.has("hero")
+    const isYoung = types.has("young")
+    const isPitFighter = types.has("pit-fighter")
+    const valid = isHero && (expected === "young" ? isYoung : !isYoung && !isPitFighter)
+    if (!valid) issues.push({ code: "fabHero", name: card.name, expected })
+  }
+
+  const hero = heroes.length === 1 ? heroes[0] : undefined
+  const heroFacets = hero && facetsFor(hero)
+  const heroIdentity = heroFacets ? fabHeroIdentity(heroFacets) : undefined
+  const flagged = new Set<string>()
+  const flagOnce = (issue: Extract<DeckIssue, { name: string }>) => {
+    const key = `${issue.code}:${normalizeCardName(issue.name)}`
+    if (flagged.has(key)) return
+    flagged.add(key)
+    issues.push(issue)
+  }
+
+  let eligibleMain = 0
+  for (const card of cards) {
+    const section = sectionOf(card)
+    if (section !== "main" && section !== "arena") continue
+    const facets = facetsFor(card)
+    const types = facets ? facetList(facets, "types").map((type) => type.toLowerCase()) : []
+    let eligible = true
+    if (types.length > 0) {
+      const isDeck = types.some((type) => FAB_DECK_TYPES.has(type))
+      const isArena = types.some((type) => FAB_ARENA_TYPES.has(type))
+      if (section === "main" && !isDeck) {
+        if (isArena) flagOnce({ code: "fabSection", name: card.name, expected: "arena" })
+        else if (types.includes("hero"))
+          flagOnce({ code: "fabSection", name: card.name, expected: "hero" })
+        eligible = false
+      } else if (section === "arena" && (isDeck || !isArena)) {
+        if (isDeck) flagOnce({ code: "fabSection", name: card.name, expected: "main" })
+        else if (types.includes("hero"))
+          flagOnce({ code: "fabSection", name: card.name, expected: "hero" })
+      }
+      if (
+        hero &&
+        heroIdentity &&
+        (heroIdentity.classes.size > 0 || heroIdentity.talents.size > 0)
+      ) {
+        const cardClasses = types.filter((type) => FAB_CLASSES.has(type))
+        const cardTalents = types.filter((type) => FAB_TALENTS.has(type))
+        const specializations =
+          facets !== undefined
+            ? facetList(facets, "keywords").flatMap((keyword) => {
+                const match = /^(.+?)\s+specialization$/i.exec(keyword)
+                return match ? match[1].split(/\s+or\s+/i).map((name) => name.trim()) : []
+              })
+            : []
+        const isSpecialization = specializations.length > 0
+        const specializationOk =
+          !isSpecialization ||
+          heroIdentity.allowsAnySpecialization ||
+          specializations.some((spec) => heroMatchesSpecialization(hero.name, spec))
+        const specializedForHero = heroIdentity.allowsAnySpecialization && isSpecialization
+        const classOk =
+          cardClasses.length === 0 || cardClasses.some((cls) => heroIdentity.classes.has(cls))
+        const talentOk =
+          cardTalents.length === 0 ||
+          cardTalents.every((talent) => heroIdentity.talents.has(talent))
+        if (!specializationOk || (!specializedForHero && (!classOk || !talentOk))) {
+          flagOnce({ code: "fabHeroClass", name: card.name, hero: hero.name })
+          eligible = false
+        }
+      }
+    }
+    if (section === "main" && eligible) eligibleMain += card.quantity
+  }
+
+  if (eligibleMain < minDeck) {
+    issues.unshift({
+      code: "size",
+      sections: ["main"],
+      count: eligibleMain,
+      target: minDeck,
+      exact: false,
+    })
+  }
+  return issues
+}
+
+const fabAdultDeck60 = <Card extends RuleCard>(
+  cards: readonly Card[],
+  facetsFor: FacetsFor<Card>,
+) => fabDeckCheck(cards, facetsFor, { expected: "adult", minDeck: 60 })
+
+const fabYoungDeck40 = <Card extends RuleCard>(
+  cards: readonly Card[],
+  facetsFor: FacetsFor<Card>,
+) => fabDeckCheck(cards, facetsFor, { expected: "young", minDeck: 40 })
+
+const DECK_CHECKS = {
+  riftboundIdentity,
+  commanderIdentity,
+  pauperCommander,
+  lorcanaInkColors,
+  fabAdultDeck60,
+  fabYoungDeck40,
+} satisfies Record<
   DeckCheckId,
   <Card extends RuleCard>(cards: readonly Card[], facetsFor: FacetsFor<Card>) => DeckIssue[]
 >
@@ -296,6 +535,7 @@ function ruleIssues<Card extends RuleCard>(
   rule: DeckRule,
   cards: readonly Card[],
   facetsFor: FacetsFor<Card>,
+  format: string,
 ): DeckIssue[] {
   switch (rule.kind) {
     case "size": {
@@ -313,7 +553,14 @@ function ruleIssues<Card extends RuleCard>(
     case "copies":
       return namedCounts(cards.filter((card) => rule.sections.includes(sectionOf(card)))).flatMap(
         ({ card, count }) => {
-          const max = rule.allowance ? mtgCopyLimit(card.name, facetsFor(card), rule.max) : rule.max
+          const max =
+            rule.allowance === "mtgCardText"
+              ? mtgCopyLimit(card.name, facetsFor(card), rule.max)
+              : rule.allowance === "lorcanaCardLimit"
+                ? lorcanaCopyLimit(facetsFor(card), rule.max)
+                : rule.allowance === "fabCardLimit"
+                  ? fabCopyLimit(facetsFor(card), rule.max, format)
+                  : rule.max
           return max !== undefined && count > max
             ? [{ code: "copies" as const, name: card.name, count, max }]
             : []
@@ -335,7 +582,7 @@ function ruleIssues<Card extends RuleCard>(
       return namedCounts(checked).flatMap(({ card }) => {
         const facets = facetsFor(card)
         const status = facets && facetValue(facets, `legality:${rule.format}`)
-        return status && status !== "legal"
+        return status && status !== "legal" && !(rule.allowRestricted && status === "restricted")
           ? [{ code: "legality" as const, name: card.name, format: rule.format, status }]
           : []
       })
@@ -352,7 +599,7 @@ export function deckIssues<Card extends RuleCard>(
   facetsFor: FacetsFor<Card>,
 ): DeckIssue[] {
   return (formatDefinition(game, format)?.rules ?? []).flatMap((rule) =>
-    ruleIssues(rule, cards, facetsFor),
+    ruleIssues(rule, cards, facetsFor, format),
   )
 }
 

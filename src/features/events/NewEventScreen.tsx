@@ -71,7 +71,7 @@ export function NewEventScreen({
   const bestOf = structure === "swiss" ? chosenBestOf : 1
   const [plannedRounds, setPlannedRounds] = useState(DEFAULT_ROUNDS)
   const [chosenMinutes, setMinutes] = useState<number>()
-  const roundMinutes = chosenMinutes ?? defaultRoundClockMinutes(knownSystem, bestOf)
+  const roundMinutes = chosenMinutes ?? defaultRoundClockMinutes(knownSystem, bestOf, format)
   const [joinAsPlayer, setJoinAsPlayer] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
