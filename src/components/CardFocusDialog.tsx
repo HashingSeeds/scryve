@@ -47,6 +47,7 @@ import { accessibleForeground } from "@/utils/colorContrast"
 import { systemDefinition } from "../../convex/lib/systems"
 
 export type FocusedCard = CardImageIdentity & {
+  oracleId?: string
   name: string
   imageUrl?: string
   smallImageUrl?: string
@@ -561,7 +562,14 @@ export function CardFocusDialog({
                 onOpenRule={onOpenRule}
               />
             ) : null}
-            {rulingsId ? <CardRulings scryfallId={rulingsId} /> : null}
+            {rulingsId ? (
+              <CardRulings
+                key={rulingsId}
+                scryfallId={rulingsId}
+                oracleId={card.oracleId}
+                name={card.name}
+              />
+            ) : null}
             {printing && !focusedPrinting ? <Text size="xs" tone="dim" text={printing} /> : null}
             {onChangePrinting ? (
               <TextAction

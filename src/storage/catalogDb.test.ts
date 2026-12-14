@@ -402,4 +402,50 @@ describe("local catalog SQLite database", () => {
       "tarmogoyf",
     ])
   })
+
+  it("stores and retrieves local cards by id or exact name and Magic rulings by oracleId", async () => {
+    expect(catalogDb.hasCardRulings("mtg")).toBe(false)
+    await catalogDb.replaceLocalCardsAsync(
+      "mtg",
+      [
+        {
+          cardId: "bolt-id",
+          nameKey: "lightning bolt",
+          rank: 1,
+          json: JSON.stringify({
+            cardId: "bolt-id",
+            oracleId: "bolt-oracle",
+            name: "Lightning Bolt",
+          }),
+        },
+      ],
+      "v1",
+    )
+    expect(catalogDb.getLocalCard("mtg", "bolt-id")).toMatchObject({ oracleId: "bolt-oracle" })
+    expect(catalogDb.findLocalCardByName("mtg", "lightning bolt")).toMatchObject({
+      cardId: "bolt-id",
+      oracleId: "bolt-oracle",
+    })
+    expect(catalogDb.findLocalCardByName("mtg", "lightning")).toBeUndefined()
+
+    const rulingLine = JSON.stringify({
+      oracleId: "bolt-oracle",
+      rulings: [{ publishedAt: "2020-01-01", comment: "Deals 3 damage." }],
+    })
+    await catalogDb.replaceCardRulingsAsync(
+      "mtg",
+      [{ oracleId: "bolt-oracle", json: rulingLine }],
+      "r-v1",
+    )
+    expect(catalogDb.hasCardRulings("mtg")).toBe(true)
+    expect(catalogDb.getMeta("cardRulings:mtg:version")).toBe("r-v1")
+    expect(catalogDb.getCardRulings("mtg", "bolt-oracle")).toEqual([
+      { publishedAt: "2020-01-01", comment: "Deals 3 damage." },
+    ])
+    expect(catalogDb.getCardRulings("mtg", "missing-oracle")).toBeUndefined()
+
+    catalogDb.clearAll()
+    expect(catalogDb.hasCardRulings("mtg")).toBe(false)
+    expect(catalogDb.getCardRulings("mtg", "bolt-oracle")).toBeUndefined()
+  })
 })

@@ -320,4 +320,26 @@ describe("Yu-Gi-Oh image mirror validation", () => {
     expect(response.status).toBe(200)
     expect(put).toHaveBeenCalledWith(`datasets/${game}/local-cards.jsonl`, gzip, expect.anything())
   })
+
+  it("accepts Magic rulings dataset uploads", async () => {
+    const put = jest.fn().mockResolvedValue({})
+    const gzip = Uint8Array.from([0x1f, 0x8b, 0x08, 0x00])
+    const response = await worker.fetch(
+      new Request("https://images.example/datasets/mtg/rulings.jsonl", {
+        method: "PUT",
+        headers: {
+          "authorization": "Bearer test-token",
+          "content-type": "application/gzip",
+        },
+        body: gzip,
+      }),
+      {
+        MIRROR_TOKEN: "test-token",
+        YGO_IMAGES: { put } as unknown as R2Bucket,
+      },
+    )
+
+    expect(response.status).toBe(200)
+    expect(put).toHaveBeenCalledWith("datasets/mtg/rulings.jsonl", gzip, expect.anything())
+  })
 })

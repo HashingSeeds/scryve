@@ -3,7 +3,13 @@ import { gzipSync } from "node:zlib"
 
 import { encodeLocalCards, type LocalCard, localCardsPath } from "../../../convex/lib/localCards"
 import {
+  addOfficialBulkRuling,
   compareCardNames,
+  encodeMagicRulings,
+  finalizeMagicRulings,
+  MAGIC_RULINGS_PATH,
+  type MagicCardRuling,
+  type MagicCardRulingsEntry,
   type MagicDataset,
   type MagicDatasetCard,
   magicDatasetCard,
@@ -16,7 +22,9 @@ import { mirrorOrigin } from "./index"
 
 export const DATASET_PATH = "/datasets/mtg/cards.json"
 const BULK_DATA_URL = `${SCRYFALL_BASE_URL}/bulk-data/oracle-cards`
+const BULK_RULINGS_URL = `${SCRYFALL_BASE_URL}/bulk-data/rulings`
 const MIN_CARDS = 30_000
+const MIN_RULING_CARDS = 15_000
 
 type Fetch = typeof fetch
 
@@ -25,12 +33,13 @@ type SyncOptions = {
   mirrorToken: string
   dryRun?: boolean
   minCards?: number
+  minRulingCards?: number
   fetch?: Fetch
   report?: (entry: Record<string, unknown>) => void
 }
 
-async function bulkFile(fetcher: Fetch) {
-  const response = await fetcher(BULK_DATA_URL, {
+async function bulkFile(fetcher: Fetch, url = BULK_DATA_URL) {
+  const response = await fetcher(url, {
     headers: SCRYFALL_HEADERS,
     signal: AbortSignal.timeout(30_000),
   })
@@ -85,6 +94,27 @@ export async function buildMagicDataset(
   return { dataset: { version, cards, textIndex: magicTextIndex(cards) }, localCards }
 }
 
+export async function buildMagicRulings(
+  fetcher: Fetch = fetch,
+): Promise<{ version: string; entries: MagicCardRulingsEntry[]; rulingCount: number }> {
+  const { version, downloadUrl } = await bulkFile(fetcher, BULK_RULINGS_URL)
+  const response = await fetcher(downloadUrl, {
+    headers: SCRYFALL_HEADERS,
+    signal: AbortSignal.timeout(10 * 60_000),
+  })
+  if (!response.ok || !response.body) {
+    throw new Error(`Scryfall bulk rulings download failed with status ${response.status}`)
+  }
+
+  const byOracle = new Map<string, MagicCardRuling[]>()
+  for await (const line of jsonLines(response.body)) {
+    addOfficialBulkRuling(byOracle, JSON.parse(line))
+  }
+  const entries = finalizeMagicRulings(byOracle)
+  const rulingCount = entries.reduce((sum, entry) => sum + entry.rulings.length, 0)
+  return { version, entries, rulingCount }
+}
+
 export async function upload(
   fetcher: Fetch,
   { origin, token, path, gzip }: { origin: string; token: string; path: string; gzip: Buffer },
@@ -106,12 +136,16 @@ export async function syncMagicDataset(options: SyncOptions) {
   const fetcher = options.fetch ?? fetch
   const report = options.report ?? ((entry) => console.log(JSON.stringify(entry)))
   const minCards = options.minCards ?? MIN_CARDS
+  const minRulingCards = options.minRulingCards ?? MIN_RULING_CARDS
 
   const { dataset, localCards } = await buildMagicDataset(fetcher)
+  const rulings = await buildMagicRulings(fetcher)
   const json = JSON.stringify(dataset)
   const gzip = gzipSync(json, { level: 9 })
   const localJson = encodeLocalCards(dataset.version, localCards)
   const localGzip = gzipSync(localJson, { level: 9 })
+  const rulingsJson = encodeMagicRulings(rulings.version, rulings.entries)
+  const rulingsGzip = gzipSync(rulingsJson, { level: 9 })
   const result = {
     version: dataset.version,
     cards: dataset.cards.length,
@@ -120,12 +154,22 @@ export async function syncMagicDataset(options: SyncOptions) {
     localCards: localCards.length,
     localRawBytes: Buffer.byteLength(localJson),
     localGzipBytes: localGzip.byteLength,
+    rulingsVersion: rulings.version,
+    rulingCards: rulings.entries.length,
+    rulings: rulings.rulingCount,
+    rulingsRawBytes: Buffer.byteLength(rulingsJson),
+    rulingsGzipBytes: rulingsGzip.byteLength,
   }
   report({ event: "dataset_built", ...result })
 
   const fewest = Math.min(dataset.cards.length, localCards.length)
   if (fewest < minCards) {
     throw new Error(`Refusing to upload ${fewest} cards; expected at least ${minCards}`)
+  }
+  if (rulings.entries.length < minRulingCards) {
+    throw new Error(
+      `Refusing to upload rulings for ${rulings.entries.length} cards; expected at least ${minRulingCards}`,
+    )
   }
   if (options.dryRun) return result
   const origin = mirrorOrigin(options.mirrorBaseUrl)
@@ -134,6 +178,7 @@ export async function syncMagicDataset(options: SyncOptions) {
   const token = options.mirrorToken
   await upload(fetcher, { origin, token, path: DATASET_PATH, gzip })
   await upload(fetcher, { origin, token, path: localCardsPath("mtg"), gzip: localGzip })
+  await upload(fetcher, { origin, token, path: MAGIC_RULINGS_PATH, gzip: rulingsGzip })
   report({ event: "dataset_uploaded", ...result })
   return result
 }

@@ -3,6 +3,7 @@ import { useEffect, useMemo, useSyncExternalStore } from "react"
 import { catalogDb } from "@/storage/catalogDb"
 import type { LocalCardRow } from "@/storage/catalogDbTypes"
 
+import { ensureMagicRulings } from "./cardRulings"
 import { normalizeRuleNumber } from "./comprehensiveRules"
 import { RULES_TEXT_IN_APP } from "./gameRules"
 import type { CatalogCard } from "../../../convex/lib/games/cards"
@@ -104,8 +105,22 @@ function ensureLocalCards(game: LocalCardGame) {
 
 export function prefetchLocalCards(game: string) {
   if (!RULES_TEXT_IN_APP || !isLocalCardGame(game)) return undefined
-  const timer = setTimeout(() => void ensureLocalCards(game).catch(() => {}), BOARD_SETTLE_MS)
-  return () => clearTimeout(timer)
+  let cancelled = false
+  const timer = setTimeout(() => {
+    void ensureLocalCards(game)
+      .catch(() => {})
+      .finally(() => {
+        if (
+          !cancelled &&
+          systemDefinition(game)?.integration.capabilities.cardCatalog.provider === "scryfall"
+        )
+          void ensureMagicRulings().catch(() => {})
+      })
+  }, BOARD_SETTLE_MS)
+  return () => {
+    cancelled = true
+    clearTimeout(timer)
+  }
 }
 
 export function useLocalCardSearch(game: string, query: string, limit = SEARCH_LIMIT): LocalCard[] {

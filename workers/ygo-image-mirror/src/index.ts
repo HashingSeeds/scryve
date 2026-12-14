@@ -16,6 +16,7 @@ const DATASET_KEYS: Record<string, string> = {
   "/datasets/mtg/printings.json": "datasets/mtg/printings.json",
   "/datasets/mtg/prices.json": "datasets/mtg/prices.json",
   "/datasets/mtg/local-cards.jsonl": "datasets/mtg/local-cards.jsonl",
+  "/datasets/mtg/rulings.jsonl": "datasets/mtg/rulings.jsonl",
   "/datasets/fab/local-cards.jsonl": "datasets/fab/local-cards.jsonl",
   "/datasets/lorcana/local-cards.jsonl": "datasets/lorcana/local-cards.jsonl",
   "/datasets/onepiece/local-cards.jsonl": "datasets/onepiece/local-cards.jsonl",

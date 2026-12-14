@@ -228,9 +228,14 @@ export const catalogDb: CatalogDb = {
     return false
   },
 
-  // why: web never shows the rules sheet (RULES_TEXT_IN_APP), so it keeps no offline cards.
+  // why: web never shows the rules sheet (RULES_TEXT_IN_APP), so it keeps no offline cards or bulk rulings.
   async replaceLocalCardsAsync() {},
+  getLocalCard: () => undefined,
+  findLocalCardByName: () => undefined,
   searchLocalCards: () => [],
+  async replaceCardRulingsAsync() {},
+  getCardRulings: () => undefined,
+  hasCardRulings: () => false,
 
   clearAll() {
     metaMap.clear()

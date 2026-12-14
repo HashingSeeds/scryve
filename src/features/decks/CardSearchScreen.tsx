@@ -2386,6 +2386,7 @@ export function CardSearch({
               shownCandidate.cardId ??
               shownCandidate.printingId ??
               shownCandidate.providerCardId,
+            oracleId: shownCandidate.oracleId,
             printingId: collection
               ? (shownCandidate.scryfallId ?? shownCandidate.printingId)
               : undefined,

@@ -746,6 +746,7 @@ export function GuestDeckDetailScreen({
               focusedCard.cardId ??
               focusedCard.printingId ??
               focusedCard.providerCardId,
+            oracleId: focusedCard.oracleId,
             name: focusedCard.name,
             imageUrl: focusedCard.imageUrl,
             smallImageUrl: focusedCard.smallImageUrl,

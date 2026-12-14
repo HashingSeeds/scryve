@@ -3,6 +3,85 @@ import { type CardReference, normalizeScryfallCard, objectRecord } from "./scryf
 import { LEGALITY_FORMATS } from "./systems"
 
 export const MAGIC_DATASET_URL = "https://ygo-images.scryve.sow.care/datasets/mtg/cards.json"
+export const MAGIC_RULINGS_PATH = "/datasets/mtg/rulings.jsonl"
+export const MAGIC_RULINGS_URL = `https://ygo-images.scryve.sow.care${MAGIC_RULINGS_PATH}`
+
+export type MagicCardRuling = { publishedAt: string; comment: string }
+export type MagicCardRulingsEntry = { oracleId: string; rulings: MagicCardRuling[] }
+
+const MAX_RULINGS_PER_CARD = 100
+
+function nonEmptyString(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim().length > 0 ? value.trim() : undefined
+}
+
+export function addOfficialBulkRuling(
+  byOracle: Map<string, MagicCardRuling[]>,
+  value: unknown,
+): boolean {
+  const ruling = objectRecord(value)
+  if (!ruling || ruling.source !== "wotc") return false
+  const oracleId = nonEmptyString(ruling.oracle_id)
+  const publishedAt = nonEmptyString(ruling.published_at)
+  const comment = nonEmptyString(ruling.comment)
+  if (!oracleId || !publishedAt || !comment) return false
+  const list = byOracle.get(oracleId) ?? []
+  list.push({ publishedAt, comment })
+  byOracle.set(oracleId, list)
+  return true
+}
+
+export function finalizeMagicRulings(
+  byOracle: ReadonlyMap<string, readonly MagicCardRuling[]>,
+): MagicCardRulingsEntry[] {
+  const oracleIds = [...byOracle.keys()].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+  const entries: MagicCardRulingsEntry[] = []
+  for (const oracleId of oracleIds) {
+    const sorted = [...(byOracle.get(oracleId) ?? [])].sort((a, b) =>
+      a.publishedAt < b.publishedAt ? -1 : a.publishedAt > b.publishedAt ? 1 : 0,
+    )
+    const seen = new Set<string>()
+    const unique: MagicCardRuling[] = []
+    for (const ruling of sorted) {
+      const key = `${ruling.publishedAt}\u0000${ruling.comment}`
+      if (seen.has(key)) continue
+      seen.add(key)
+      unique.push(ruling)
+      if (unique.length >= MAX_RULINGS_PER_CARD) break
+    }
+    if (unique.length > 0) entries.push({ oracleId, rulings: unique })
+  }
+  return entries
+}
+
+export function encodeMagicRulings(version: string, entries: readonly MagicCardRulingsEntry[]) {
+  return [JSON.stringify({ version }), ...entries.map((entry) => JSON.stringify(entry))].join("\n")
+}
+
+export function magicRulingsVersion(header: string): string {
+  const version = objectRecord(JSON.parse(header))?.version
+  if (typeof version !== "string") throw new Error("Magic rulings file is missing its version")
+  return version
+}
+
+export function decodeMagicRulingsEntry(line: string): MagicCardRulingsEntry | undefined {
+  const entry = objectRecord(JSON.parse(line))
+  if (
+    !entry ||
+    typeof entry.oracleId !== "string" ||
+    !entry.oracleId ||
+    !Array.isArray(entry.rulings)
+  )
+    return undefined
+  const rulings: MagicCardRuling[] = []
+  for (const item of entry.rulings) {
+    const ruling = objectRecord(item)
+    if (typeof ruling?.publishedAt === "string" && typeof ruling.comment === "string") {
+      rulings.push({ publishedAt: ruling.publishedAt, comment: ruling.comment })
+    }
+  }
+  return rulings.length > 0 ? { oracleId: entry.oracleId, rulings } : undefined
+}
 
 /** why: the filter fields live only in the dataset, so Convex's stored card shape is unchanged. */
 export type MagicDatasetCard = Omit<
@@ -145,6 +224,7 @@ export function magicLocalCard(value: unknown): LocalCard | null {
   const { raw, card } = found
   return {
     cardId: card.scryfallId,
+    oracleId: card.oracleId,
     name: card.name,
     ...(typeof raw.edhrec_rank === "number" ? { rank: raw.edhrec_rank } : {}),
     imageUrl: card.imageUrl,
