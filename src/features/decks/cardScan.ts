@@ -5,6 +5,9 @@ const TRAILING_MANA_NUMBER = /\s+\d{1,2}$/
 const SET_CODE_LINE = /^(?:\p{Lu}{1,3}\s*)+$/u
 // why: denominator needs 2+ digits or a leading zero (e.g. 001/001) so creature power/toughness like 2/3 or 4/4 never parses as a collector ratio.
 const COLLECTOR_RATIO = /\b0*([1-9]\d{0,3}[a-z]?)\s*\/\s*(0+[1-9]\d{0,3}|[1-9]\d{1,3})\b/i
+// why: on dark/foil Pokémon cards Vision often reads leading "0" as "O" (e.g. "O60/189", "O25/091").
+const POKEMON_COLLECTOR_RATIO =
+  /\b[0oO]*([1-9]\d{0,3}[a-z]?)\s*\/\s*([0oO]+[1-9]\d{0,3}|[1-9]\d{1,3})\b/i
 // why: Pokémon Trainer/Galarian Gallery & Shiny Vault subsets print alphanumeric ratios like TG01/TG30, GG01/GG70, SV001/SV122.
 const POKEMON_SUBSET_RATIO = /\b((?:TG|GG|SV|SH|RC)\d{1,3})\s*\/\s*(?:TG|GG|SV|SH|RC)?(\d{2,3})\b/i
 const POKEMON_PROMO_NUMBER = /\b((?:SWSH|SVP|SM|XY|BW|DP|HGSS)\s*\d{2,4})\b/i
@@ -50,6 +53,8 @@ const LANG_PATTERN = [...COLLECTOR_LANGUAGES]
   .join("|")
 const SET_AND_LANG = new RegExp(`\\b([A-Z0-9]{3,5})\\s*[•·★*.-]?\\s*(${LANG_PATTERN})\\b`)
 const SET_AND_GLUED_LANG = new RegExp(`\\b([A-Z0-9]{3,5})\\s+[•·★*.-]?(${LANG_PATTERN})(?=[A-Z])`)
+// why: Pokémon SV set boxes ("SVP EN", "PAF EN") can glue into "SVPEN" or "PAFEN" when OCR misses the 1px divider.
+const POKEMON_GLUED_SET_LANG = new RegExp(`\\b([A-Z][A-Z0-9]{1,3})(${LANG_PATTERN})\\b`)
 const STANDALONE_SET_TOKEN = /\b([A-Z][A-Z0-9]{2,4})\b/g
 const SET_AND_NUMBER = new RegExp(
   `\\b([A-Z][A-Z0-9]{2,4})\\b(?:\\s*[•·★*.-]?\\s*(?:${LANG_PATTERN}|[CURMSLTBP]))?\\s*[•·★*.#/-]?\\s*0*([1-9]\\d{0,3}[a-zA-Z]?)\\b`,
@@ -262,28 +267,40 @@ function extractPokemonHint(raw: readonly string[]): CollectorHint {
         if (promo) collectorNumber = promo[1].replace(/\s+/g, "").toLowerCase()
       }
     }
-    const ratio = COLLECTOR_RATIO.exec(cleaned)
+    const ratio = POKEMON_COLLECTOR_RATIO.exec(cleaned)
     if (ratio && !collectorNumber) {
       collectorNumber = ratio[1].toLowerCase()
-      collectorDenominator = ratio[2].replace(/^0+/, "").toLowerCase()
+      collectorDenominator = ratio[2].replace(/^[0oO]+/, "").toLowerCase()
     }
-    const setLang = SET_AND_LANG.exec(cleaned)
+    const setLang = SET_AND_LANG.exec(cleaned) ?? POKEMON_GLUED_SET_LANG.exec(cleaned)
     if (setLang && !IGNORED_SET_TOKENS.has(setLang[1])) {
       setCode ??= setLang[1].toLowerCase()
       language ??= setLang[2].toLowerCase()
     }
-    if (!setCode || !collectorNumber) {
-      // why: Scarlet & Violet Black Star Promos print "SVP EN 198" without a denominator.
-      const pair = SET_AND_NUMBER.exec(cleaned)
+    if (!collectorNumber) {
+      // why: Scarlet & Violet Black Star Promos print "SVP EN 198" (or glued "SVPEN 198") without a denominator.
+      const normalized = cleaned.replace(POKEMON_GLUED_SET_LANG, "$1 $2")
+      const pair = SET_AND_NUMBER.exec(normalized)
       if (pair && !IGNORED_SET_TOKENS.has(pair[1])) {
         setCode ??= pair[1].toLowerCase()
-        collectorNumber ??= pair[2].toLowerCase()
+        collectorNumber = pair[2].toLowerCase()
       }
     }
     for (const tokenMatch of cleaned.matchAll(STANDALONE_SET_TOKEN)) {
       const token = tokenMatch[1]
       if (!IGNORED_SET_TOKENS.has(token)) {
         candidateSetCodes.add(token.toLowerCase())
+      }
+    }
+  }
+
+  if (!collectorNumber && setCode) {
+    for (const line of raw) {
+      const cleaned = line.replace(COPYRIGHT_TAIL, "").replace(POKEMON_COPYRIGHT_NOISE, "").trim()
+      const bare = BARE_COLLECTOR_LINE.exec(cleaned)
+      if (bare) {
+        collectorNumber = bare[1].replace(/^0+/, "").toLowerCase()
+        break
       }
     }
   }

@@ -201,6 +201,15 @@ describe("collectorHintFromCardBottom", () => {
       collectorDenominator: "189",
       artist: "Hataya",
     })
+    expect(collectorHintFromCardBottom(["H SVPEN", "198"], "pokemon_tcg")).toEqual({
+      setCode: "svp",
+      collectorNumber: "198",
+      language: "en",
+    })
+    expect(collectorHintFromCardBottom(["F O60/189"], "pokemon_tcg")).toMatchObject({
+      collectorNumber: "60",
+      collectorDenominator: "189",
+    })
     expect(cardTitleVariants("STAGE 2 Charizard ex HP 330", "pokemon_tcg")).toContain(
       "Charizard ex",
     )

@@ -602,6 +602,7 @@ export function CardScanner({
   function add(
     card: Omit<ScannedCard, "id" | "state">,
     evidence: PrintingEvidence = "setAndNumber",
+    bottomLines?: readonly string[],
   ) {
     const id = nextId.current++
     const scanned: ScannedCard = {
@@ -619,6 +620,7 @@ export function CardScanner({
     )
     if (__DEV__) {
       const ms = Date.now() - lastAcceptedAt.current
+      const bottom = bottomLines?.length ? [...new Set(bottomLines)].slice(-6) : undefined
       console.log(
         `SCANACCEPT ${JSON.stringify({
           game,
@@ -629,6 +631,7 @@ export function CardScanner({
           finish: card.finish,
           lang: card.language,
           retailCents: card.retailCents,
+          ...(bottom ? { bottom } : {}),
         })}`,
       )
     }
@@ -1078,6 +1081,7 @@ export function CardScanner({
         buylistCents: resolved.price.buylistCents,
       },
       evidence,
+      combinedBottomLines,
     )
     heldScanId.current = scanId
     if (scanId !== undefined) cameraScanIdByName.current.set(frameKey, scanId)
@@ -1239,12 +1243,13 @@ export function CardScanner({
   function accept(
     card: Omit<ScannedCard, "id" | "state">,
     evidence: PrintingEvidence = "setAndNumber",
+    bottomLines?: readonly string[],
   ) {
     if (inDeckAlready(card.name)) {
       skip(card.name)
       return undefined
     }
-    return add(card, evidence)
+    return add(card, evidence, bottomLines)
   }
 
   function correct(wrong: ScannedCard, name?: string) {
