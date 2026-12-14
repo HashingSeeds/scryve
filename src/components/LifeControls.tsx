@@ -775,56 +775,53 @@ export function LifeControls({
               }}
             >
               <Animated.View style={direction === -1 ? minusBumpStyle : plusBumpStyle}>
-                <Animated.View
+                <View
                   ref={
                     direction === -1 && playerId ? anchors?.(flingKey.minus(playerId)) : undefined
                   }
-                  style={[
+                  style={
                     outlined
                       ? { width: targetOutlineSize, height: targetOutlineSize, ...$centered }
-                      : undefined,
-                    direction === -1 && plantPullStyle,
-                  ]}
+                      : undefined
+                  }
                 >
-                  <>
-                    {outlined ? (
-                      <View
-                        testID={`life-seat-${seatNumber}-outline`}
-                        pointerEvents="none"
-                        style={[
-                          StyleSheet.absoluteFill,
-                          $targetOutline,
-                          { borderRadius: targetOutlineSize / 2, borderColor: targetInk },
-                        ]}
-                      />
-                    ) : null}
-                    <Text
-                      text={feedback}
-                      maxFontSizeMultiplier={1.3}
-                      numberOfLines={1}
+                  {outlined ? (
+                    <View
+                      testID={`life-seat-${seatNumber}-outline`}
+                      pointerEvents="none"
                       style={[
-                        themed(compact ? $compactGlyph : $glyph),
-                        deltaSize !== undefined && { fontSize: deltaSize },
-                        overhang
-                          ? {
-                              transform: [
-                                { translateY: pinsToTopEdge ? overhang : -overhang },
-                                { rotate: `${contentRotation}deg` },
-                              ],
-                            }
-                          : glyphLift
-                            ? {
-                                transform: contentRotation
-                                  ? [{ rotate: `${contentRotation}deg` }, { translateY: glyphLift }]
-                                  : [{ translateY: glyphLift }],
-                              }
-                            : contentRotationStyle,
-                        { color: foreground },
-                        locked && $lockedGlyph,
+                        StyleSheet.absoluteFill,
+                        $targetOutline,
+                        { borderRadius: targetOutlineSize / 2, borderColor: targetInk },
                       ]}
                     />
-                  </>
-                </Animated.View>
+                  ) : null}
+                  <Text
+                    text={feedback}
+                    maxFontSizeMultiplier={1.3}
+                    numberOfLines={1}
+                    style={[
+                      themed(compact ? $compactGlyph : $glyph),
+                      deltaSize !== undefined && { fontSize: deltaSize },
+                      overhang
+                        ? {
+                            transform: [
+                              { translateY: pinsToTopEdge ? overhang : -overhang },
+                              { rotate: `${contentRotation}deg` },
+                            ],
+                          }
+                        : glyphLift
+                          ? {
+                              transform: contentRotation
+                                ? [{ rotate: `${contentRotation}deg` }, { translateY: glyphLift }]
+                                : [{ translateY: glyphLift }],
+                            }
+                          : contentRotationStyle,
+                      { color: foreground },
+                      locked && $lockedGlyph,
+                    ]}
+                  />
+                </View>
               </Animated.View>
             </BoardPressable>
           )
