@@ -41,15 +41,17 @@ jest.mock("convex/react", () => ({
   useConvex: () => mockConvex,
   usePaginatedQuery: () => ({ results: [], status: "Exhausted", loadMore: jest.fn() }),
   useQuery: (...args: unknown[]) =>
-    require("convex/server").getFunctionName(args[0]) === "deckStats:summary"
-      ? args[1] === "skip"
-        ? undefined
-        : mockSummaryQuery(...args)
-      : JSON.stringify(args[1]) === "{}"
-        ? mockCloudQuery.value
-        : JSON.stringify(args[1]).includes("paginationOpts")
-          ? mockGamesQuery(...args)
-          : mockStatsQuery(...args),
+    require("convex/server").getFunctionName(args[0]) === "integrationManifest:list"
+      ? undefined
+      : require("convex/server").getFunctionName(args[0]) === "deckStats:summary"
+        ? args[1] === "skip"
+          ? undefined
+          : mockSummaryQuery(...args)
+        : JSON.stringify(args[1]) === "{}"
+          ? mockCloudQuery.value
+          : JSON.stringify(args[1]).includes("paginationOpts")
+            ? mockGamesQuery(...args)
+            : mockStatsQuery(...args),
   useConvexConnectionState: () => mockConnectionState,
   useAction: () => mockSearchCards,
 }))
