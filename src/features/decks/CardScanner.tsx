@@ -34,7 +34,7 @@ import { Screen } from "@/components/Screen"
 import { Sheet } from "@/components/Sheet"
 import { $sizeStyles, Text } from "@/components/Text"
 import { TextField } from "@/components/TextField"
-import { lookupPrintingPrice } from "@/features/collection/cardPricing"
+import { lookupPrintingPrice, normalizePrintingName } from "@/features/collection/cardPricing"
 import {
   resolveScannedPrinting,
   scanHintForCard,
@@ -57,6 +57,7 @@ import { useReducedMotion } from "@/utils/useReducedMotion"
 
 import {
   closestNamesFromCardTop,
+  matchKey,
   namesFromCardTop,
   type CardNameIndex,
   type CardNameMatch,
@@ -213,6 +214,96 @@ function printingEvidence(
   if (numberRead && denominatorRead) return "setAndNumber"
   if (setRead || numberRead) return "setOrNumber"
   return hint.artist && (!printing || printing.artist === hint.artist) ? "artist" : "none"
+}
+
+export function reconcileReadWithHint(
+  game: string,
+  topRead: CardNameMatch | undefined,
+  hint: CollectorHint,
+): { read: CardNameMatch | undefined; usedCollectorFallback: boolean } {
+  if (hint.isToken) return { read: undefined, usedCollectorFallback: false }
+
+  const candidatePrintings = (): CatalogPrinting[] => {
+    if (hint.setCode && hint.collectorNumber) {
+      const exact = catalogDb.findPrintingBySetNumber(game, hint.setCode, hint.collectorNumber)
+      if (exact) return [exact]
+    }
+    if (hint.collectorNumber && hint.collectorDenominator) {
+      const byRatio = catalogDb.findPrintingsByCollectorRatio(
+        game,
+        hint.collectorNumber,
+        hint.collectorDenominator,
+      )
+      if (byRatio.length > 0) return byRatio
+    }
+    if (hint.passcode) {
+      const byPasscode = catalogDb.findPrintingsByCardId(game, hint.passcode)
+      if (byPasscode.length > 0) return byPasscode
+    }
+    return []
+  }
+
+  if (topRead) {
+    // why: metallic suffixes ("M Gardevoir EX", "Charizard V") often drop under glare, leaving the base name ("Gardevoir") to match at 1.0; cross-checking against the collector strip corrects the card identity when the base name has no matching printing.
+    const hasConcreteIdentifier = Boolean(
+      (hint.setCode && hint.collectorNumber) ||
+      (hint.collectorNumber && hint.collectorDenominator) ||
+      hint.passcode,
+    )
+    if (hasConcreteIdentifier) {
+      const printings = catalogDb.findPrintingsByName(game, normalizePrintingName(topRead.name))
+      const topHasMatch = printings.some((printing) => {
+        if (hint.passcode && printing.cardId === hint.passcode) return true
+        if (
+          hint.setCode &&
+          hint.collectorNumber &&
+          printing.setCode === hint.setCode.toLowerCase() &&
+          collectorKey(printing.collectorNumber) === collectorKey(hint.collectorNumber)
+        ) {
+          return true
+        }
+        if (
+          hint.collectorNumber &&
+          hint.collectorDenominator &&
+          collectorKey(printing.collectorNumber) === collectorKey(hint.collectorNumber) &&
+          collectorDenominatorKey(printing.collectorNumber) ===
+            hint.collectorDenominator.toLowerCase().replace(/^0+/, "")
+        ) {
+          return true
+        }
+        return false
+      })
+      if (!topHasMatch) {
+        const matches = candidatePrintings()
+        const topKey = matchKey(topRead.name)
+        const nameRelated = [
+          ...new Map(
+            matches
+              .filter((printing) => {
+                const key = matchKey(printing.name)
+                return Boolean(topKey) && (key.includes(topKey) || topKey.includes(key))
+              })
+              .map((printing) => [printing.name, printing]),
+          ).values(),
+        ]
+        if (nameRelated.length === 1) {
+          return {
+            read: { name: nameRelated[0].name, similarity: 0.99 },
+            usedCollectorFallback: true,
+          }
+        }
+      }
+    }
+    return { read: topRead, usedCollectorFallback: false }
+  }
+
+  const matches = candidatePrintings()
+  const uniqueNames = [...new Set(matches.map((printing) => printing.name))]
+  // why: similarity below 1 keeps collector-strip fallback behind the 2-frame vote so a single OCR typo never false-scans.
+  if (uniqueNames.length === 1) {
+    return { read: { name: uniqueNames[0], similarity: 0.99 }, usedCollectorFallback: true }
+  }
+  return { read: undefined, usedCollectorFallback: false }
 }
 // why: Scryfall pauses lookups for 30 seconds after a 429, so the last waits outlast a pause.
 const RETRY_DELAYS_MS = [2_000, 5_000, 15_000, 30_000]
@@ -800,32 +891,7 @@ export function CardScanner({
       }
     }
     if (frameBottomHint.isToken) session.current.tokenSkipped += 1
-    let read: CardNameMatch | undefined = frameBottomHint.isToken ? undefined : topRead
-    let usedCollectorFallback = false
-    if (
-      !read &&
-      !frameBottomHint.isToken &&
-      frameBottomHint.setCode &&
-      frameBottomHint.collectorNumber
-    ) {
-      const bySetNumber = catalogDb.findPrintingBySetNumber(
-        game,
-        frameBottomHint.setCode,
-        frameBottomHint.collectorNumber,
-      )
-      // why: similarity below 1 keeps collector-strip fallback behind the 2-frame vote so a single OCR typo never false-scans.
-      if (bySetNumber) {
-        read = { name: bySetNumber.name, similarity: 0.99 }
-        usedCollectorFallback = true
-      }
-    }
-    if (!read && !frameBottomHint.isToken && frameBottomHint.passcode) {
-      const byPasscode = catalogDb.findPrintingsByCardId(game, frameBottomHint.passcode)[0]
-      if (byPasscode) {
-        read = { name: byPasscode.name, similarity: 0.99 }
-        usedCollectorFallback = true
-      }
-    }
+    const { read, usedCollectorFallback } = reconcileReadWithHint(game, topRead, frameBottomHint)
     const corrected = correctedInFrame.current
     const match =
       read && corrected?.misread === read.name
@@ -898,11 +964,7 @@ export function CardScanner({
         })
       : firstResolved
     const evidence = printingEvidence(bottomHint, lockedSet, resolved.printing)
-    // why: Pokémon cards share names across distinct sets/mechanics ("Pikachu", "Charizard ex"), so a distinct printing with set/number evidence counts as a different card in frame.
-    const frameKey =
-      printingLevelIdentity && resolved.printing && evidence !== "none"
-        ? resolved.printing.printingId
-        : match.name
+    const frameKey = match.name
     if (frameKey === nameInFrame.current) {
       // why: the cooldown counts from the last sighting, so a card that stays peeking behind the next one never re-adds.
       recentSeenAtByName.current.set(frameKey, Date.now())
@@ -941,12 +1003,13 @@ export function CardScanner({
       }
       return
     }
-    // why: one face of a split card is often a common word ("Start"), and a repeat within cooldown still needs 2 steady frames so a 1-frame flicker can't double-scan.
+    // why: one face of a split card is often a common word ("Start"), a repeat within cooldown needs 2 steady frames, and games where many distinct cards share a base name (Pokémon) wait for 2 frames when no collector evidence is read yet so the bottom strip can lock in first.
     const fastExact =
       match.similarity === 1 &&
       !match.matchedOneFace &&
       Boolean(photo.cardCorners) &&
-      !withinCooldown
+      !withinCooldown &&
+      (!printingLevelIdentity || evidence !== "none")
     if (!fastExact) {
       recentVotes.current = [...recentVotes.current.slice(-2), frameKey]
       const votes = recentVotes.current.filter((entry) => entry === frameKey).length

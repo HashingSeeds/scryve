@@ -1,4 +1,9 @@
-import { cardTitleVariants, NAME_LINES_FROM_CARD_TOP, type CollectorScanProfile } from "./cardScan"
+import {
+  cardScanSpec,
+  cardTitleVariants,
+  NAME_LINES_FROM_CARD_TOP,
+  type CollectorScanProfile,
+} from "./cardScan"
 
 const SHORTLIST_SIZE = 40
 const MIN_SIMILARITY = 0.85
@@ -256,53 +261,16 @@ export function firstUnambiguousCardName(
   return undefined
 }
 
-const TYPE_LINE_WORDS = [
-  "artifact",
-  "battle",
-  "creature",
-  "enchantment",
-  "instant",
-  "kindred",
-  "legendary",
-  "planeswalker",
-  "sorcery",
-  "tribal",
-]
-
-const POKEMON_STOP_WORDS = ["evolves", "weakness", "resistance", "retreat", "ability"]
-const YUGIOH_STOP_WORDS = [
-  "monster",
-  "spell",
-  "trap",
-  "effect",
-  "tuner",
-  "synchro",
-  "fusion",
-  "ritual",
-  "pendulum",
-]
-
 function looksLikeTypeLine(line: string, profile: CollectorScanProfile = "magic") {
+  const spec = cardScanSpec(profile)
   const words = matchKey(line).split(" ")
-  if (profile === "pokemon_tcg") {
-    return words.some(
-      (word) =>
-        word.length >= 6 &&
-        POKEMON_STOP_WORDS.some((stop) => similarity(word.slice(0, stop.length), stop) >= 0.8),
-    )
-  }
-  if (profile === "yugioh") {
-    return words.some(
-      (word) =>
-        word.length >= 4 &&
-        YUGIOH_STOP_WORDS.some((stop) => similarity(word.slice(0, stop.length), stop) >= 0.8),
-    )
-  }
   return words.some(
     (word) =>
-      word === "land" ||
-      (word.length >= 5 &&
-        TYPE_LINE_WORDS.some((type) => similarity(word.slice(0, type.length), type) >= 0.75)),
+      spec.exactStopWords?.includes(word) ||
+      (word.length >= spec.stopWordMinLength &&
+        spec.stopWords.some(
+          (stop) => similarity(word.slice(0, stop.length), stop) >= spec.stopWordSimilarity,
+        )),
   )
 }
 

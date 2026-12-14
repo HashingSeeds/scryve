@@ -151,20 +151,26 @@ describe("collectorHintFromCardBottom", () => {
     expect(collectorHintFromCardBottom(["", "Artist Name"])).toEqual({})
   })
 
-  it("parses Pokémon collector ratios with denominator, SV set codes, subset numbers, and strips stage/HP noise", () => {
+  it("parses Pokémon collector ratios with denominator, SV set codes, subset numbers, illustrator, copyright year, and strips stage/HP/Mega noise", () => {
     expect(
-      collectorHintFromCardBottom(["OBF EN 125/197", "Illus. 5ban Graphics"], "pokemon_tcg"),
+      collectorHintFromCardBottom(
+        ["OBF EN 125/197", "Illus. 5ban Graphics", "©2023 Pokémon"],
+        "pokemon_tcg",
+      ),
     ).toEqual({
       setCode: "obf",
       collectorNumber: "125",
       collectorDenominator: "197",
       language: "en",
+      copyrightYear: 2023,
+      artist: "5ban Graphics",
     })
     expect(
       collectorHintFromCardBottom(["TG01/TG30", "Illus. HYOGONOSUKE"], "pokemon_tcg"),
     ).toMatchObject({
       collectorNumber: "tg01",
       collectorDenominator: "30",
+      artist: "HYOGONOSUKE",
     })
     expect(collectorHintFromCardBottom(["SWSH001"], "pokemon_tcg")).toMatchObject({
       collectorNumber: "swsh001",
@@ -174,9 +180,13 @@ describe("collectorHintFromCardBottom", () => {
     )
     expect(cardTitleVariants("BASIC Pikachu 60 HP", "pokemon_tcg")).toContain("Pikachu")
     expect(cardTitleVariants("TRAINER SUPPORTER Iono", "pokemon_tcg")).toContain("Iono")
+    expect(cardTitleVariants("MEGA MGardevoirEX HP 210", "pokemon_tcg")).toContain("M Gardevoir EX")
+    expect(cardTitleVariants("Mega Gardevoir ex HP 340", "pokemon_tcg")).toContain(
+      "Mega Gardevoir ex",
+    )
   })
 
-  it("parses Yu-Gi-Oh! set codes, 8-digit passcodes, and 1st Edition markers without matching stats or copyright", () => {
+  it("parses Yu-Gi-Oh! set codes, 8-digit passcodes, copyright year, and 1st Edition markers without matching stats", () => {
     expect(
       collectorHintFromCardBottom(
         ["RA01-EN008", "1st Edition", "14558127 ©2020 Studio Dice/SHUEISHA, TV TOKYO, KONAMI"],
@@ -186,13 +196,14 @@ describe("collectorHintFromCardBottom", () => {
       setCode: "ra01",
       collectorNumber: "ra01-en008",
       passcode: "14558127",
+      copyrightYear: 2020,
       isFirstEdition: true,
     })
     expect(
-      collectorHintFromCardBottom(["LOB-001", "01234567", "ATK/3000 DEF/2500"], "yugioh"),
+      collectorHintFromCardBottom(["LEHD-ENA15", "01234567", "ATK/3000 DEF/2500"], "yugioh"),
     ).toEqual({
-      setCode: "lob",
-      collectorNumber: "lob-001",
+      setCode: "lehd",
+      collectorNumber: "lehd-ena15",
       passcode: "1234567",
     })
     expect(
@@ -200,6 +211,8 @@ describe("collectorHintFromCardBottom", () => {
         ["ATK/3000 DEF/2500", "1996-2020 ©1996 KAZUKI TAKAHASHI"],
         "yugioh",
       ),
-    ).toEqual({})
+    ).toEqual({
+      copyrightYear: 1996,
+    })
   })
 })

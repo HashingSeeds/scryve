@@ -11,7 +11,7 @@ import type { LocalCard } from "../../convex/lib/localCards"
 import { decodeMagicRulingsEntry } from "../../convex/lib/magicDataset"
 
 const CATALOG_DB_NAME = "scryve-catalog.db"
-const SCHEMA_VERSION = 9
+const SCHEMA_VERSION = 10
 const ASYNC_IMPORT_BATCH_SIZE = 2000
 const PRINTING_MULTI_INSERT_ROWS = 70
 const PRICE_MULTI_INSERT_ROWS = 100
@@ -71,6 +71,8 @@ function openCatalogNativeDb(): SQLiteDatabase {
           ON printings (game, card_id, set_code, collector_number);
         CREATE INDEX IF NOT EXISTS idx_printings_name_order
           ON printings (game, name_normalized, set_code, collector_number);
+        CREATE INDEX IF NOT EXISTS idx_printings_collector_num
+          ON printings (game, collector_number COLLATE NOCASE);
         CREATE TABLE IF NOT EXISTS prices (
           game TEXT NOT NULL,
           printing_id TEXT NOT NULL,
@@ -744,6 +746,28 @@ const nativeCatalogDb: CatalogDb = {
       [game, normalizedSet, rawNumber, numerator],
     )
     return fallback ? hydratePrinting(fallback) : undefined
+  },
+
+  findPrintingsByCollectorRatio(game, numerator, denominator) {
+    const normNum = numerator.trim().toLowerCase().replace(/^0+/, "") || "0"
+    const normDen = denominator.trim().toLowerCase().replace(/^0+/, "") || "0"
+    const numVariants = /^\d+$/.test(normNum)
+      ? [...new Set([normNum, normNum.padStart(2, "0"), normNum.padStart(3, "0")])]
+      : [normNum]
+    const denVariants = /^\d+$/.test(normDen)
+      ? [...new Set([normDen, normDen.padStart(2, "0"), normDen.padStart(3, "0")])]
+      : [normDen]
+    const candidates: string[] = []
+    for (const num of numVariants) {
+      for (const den of denVariants) candidates.push(`${num}/${den}`)
+    }
+    const placeholders = candidates.map(() => "?").join(",")
+    return openCatalogNativeDb()
+      .getAllSync<RawPrintingRow>(
+        `SELECT * FROM printings WHERE game = ? AND collector_number COLLATE NOCASE IN (${placeholders}) ORDER BY set_code ASC`,
+        [game, ...candidates],
+      )
+      .map(hydratePrinting)
   },
 
   findPrintingsByName(game, nameNormalized) {
