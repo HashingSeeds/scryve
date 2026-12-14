@@ -258,6 +258,7 @@ jest.mock("convex/react", () => ({
       mockStatsSummaryCalls.push(args)
       return args === "skip" ? undefined : mockStatsSummary
     }
+    if (reference === "integrationManifest.list") return undefined
     if (reference === "decks.capacity") return args === "skip" ? undefined : { premium: true }
     if (args === "skip") return undefined
     if (reference === "decks.statsForKey") {
@@ -330,6 +331,7 @@ jest.mock("../../convex/_generated/api", () => ({
       unshare: "decks.unshare",
     },
     deckStats: { games: "deckStats.games", summary: "deckStats.summary" },
+    integrationManifest: { list: "integrationManifest.list" },
     cards: {
       search: "cards.search",
       byId: "cards.byId",

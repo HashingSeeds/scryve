@@ -80,6 +80,7 @@ import {
 import { shareUrl } from "@/features/decks/shareLinks"
 import { SideboardSwapSheet } from "@/features/decks/SideboardSwapSheet"
 import { cardHasUncommonPrinting } from "@/features/decks/uncommonPrinting"
+import { useCapabilityReleased } from "@/features/decks/useCapabilityReleased"
 import { useCardDetails } from "@/features/decks/useCardDetails"
 import { useChangePrinting } from "@/features/decks/useChangePrinting"
 import { useMagicCards } from "@/features/decks/useMagicCards"
@@ -415,7 +416,9 @@ function DeckDetailContent({
     () => Object.values(versionCache.knownCards).filter((entry) => entry.game === game),
     [versionCache.knownCards, game],
   )
-  const localCatalogReady = useLocalCatalogReady(game)
+  const catalogReleased = useCapabilityReleased("cardCatalog")(game)
+  const localCatalogAvailable = useLocalCatalogReady(game)
+  const localCatalogReady = catalogReleased && localCatalogAvailable
   const reviewRequested = useRef(reviewChanges)
   useEffect(() => {
     if (reviewRequested.current && (failedEdit || failedCardEdit)) {
@@ -673,6 +676,7 @@ function DeckDetailContent({
     const entry = versionCache.knownCards[cachedCardIdentity(card)]
     if (entry !== undefined && entry.game === game) return entry
     if (
+      catalogReleased &&
       hasRichLocalCatalog(game) &&
       card.game === game &&
       card.cardId &&

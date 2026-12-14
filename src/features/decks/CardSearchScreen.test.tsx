@@ -28,12 +28,19 @@ const mockAction = jest.fn()
 const mockQuery = jest.fn()
 const mockClient = { action: mockAction, query: mockQuery }
 const mockConnection = { isWebSocketConnected: true }
+let mockManifest:
+  | Array<{
+      id: string
+      capabilities: Record<string, { technical: string; release: string }>
+    }>
+  | undefined
 jest.mock("@legendapp/list/react-native", () =>
   require("../../../test/support/legendListAsFlatList"),
 )
 jest.mock("convex/react", () => ({
   useConvex: () => mockClient,
   useAction: () => mockDetailsAction,
+  useQuery: () => mockManifest,
   useConvexConnectionState: () => mockConnection,
 }))
 
@@ -99,6 +106,7 @@ beforeEach(() => {
   jest.clearAllMocks()
   mockNameIndex = undefined
   mockMagicCards = undefined
+  mockManifest = undefined
   clearCardDetails()
   mockDetailsAction.mockResolvedValue({
     ...eligible,
@@ -2822,7 +2830,10 @@ describe("local non-Magic card packs", () => {
         rarity: "Common",
         typeLine: "Character - Straw Hat Crew",
         oracleText: "[DON!! x2] [When Attacking] Your opponent cannot activate a [Blocker].",
-        facets: JSON.stringify([{ key: "power", value: "2000" }]),
+        facets: JSON.stringify([
+          { key: "power", value: "2000" },
+          { key: "keywords", value: "Blocker, Rush" },
+        ]),
       },
     ])
     await syncLocalCards("onepiece", {
@@ -2860,7 +2871,148 @@ describe("local non-Magic card packs", () => {
         oracleText: "[DON!! x2] [When Attacking] Your opponent cannot activate a [Blocker].",
         setName: "ST01",
         rarity: "Common",
-        facets: JSON.stringify([{ key: "power", value: "2000" }]),
+        keywords: "Blocker\nRush",
+        facets: JSON.stringify([
+          { key: "power", value: "2000" },
+          { key: "keywords", value: "Blocker, Rush" },
+        ]),
+      }),
+    )
+  })
+
+  it("honors manifest cardCatalog and images controls and falls back online for missing cards", async () => {
+    const pack = encodeLocalCards("v1", [
+      {
+        cardId: "lorcana-1",
+        name: "Elsa - Snow Queen",
+        identityNamespace: "lorcanajson-card",
+        category: "Character",
+        printingId: "lorcana-1-base",
+        providerCardId: "lorcana-1",
+        imageUrl: "https://example.com/elsa.jpg",
+        smallImageUrl: "https://example.com/elsa-small.jpg",
+      },
+    ])
+    await syncLocalCards("lorcana", {
+      fetcher: jest.fn().mockResolvedValue(new Response(pack)),
+      now: Date.now(),
+    })
+
+    mockManifest = [
+      {
+        id: "lorcana",
+        capabilities: {
+          integration: { technical: "available", release: "enabled" },
+          cardCatalog: { technical: "available", release: "enabled" },
+          images: { technical: "available", release: "disabled" },
+        },
+      },
+    ]
+    const onAdd = jest.fn()
+    const view = render(
+      <ThemeProvider initialContext="dark">
+        <CardSearchScreen game="lorcana" format="core" onAdd={onAdd} onClose={jest.fn()} />
+      </ThemeProvider>,
+    )
+
+    fireEvent.changeText(view.getByTestId("card-search-input"), "elsa")
+    await waitFor(() => expect(view.getByText("Elsa - Snow Queen")).toBeTruthy())
+    fireEvent.press(view.getByLabelText("Add Elsa - Snow Queen to deck"))
+    expect(onAdd).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: "Elsa - Snow Queen",
+        imageUrl: undefined,
+        smallImageUrl: undefined,
+      }),
+    )
+
+    mockAction.mockResolvedValueOnce([
+      {
+        game: "lorcana",
+        identityNamespace: "lorcanajson-card",
+        cardId: "lorcana-2",
+        name: "Mickey Mouse - Brave Little Tailor",
+        facets: [],
+        faces: [],
+      },
+    ])
+    fireEvent.changeText(view.getByTestId("card-search-input"), "mickey")
+    await waitFor(() => expect(mockAction).toHaveBeenCalled())
+    await waitFor(() => expect(view.getByText("Mickey Mouse - Brave Little Tailor")).toBeTruthy())
+    view.unmount()
+
+    mockAction.mockClear()
+    mockAction.mockResolvedValueOnce([])
+    mockManifest = [
+      {
+        id: "lorcana",
+        capabilities: {
+          integration: { technical: "available", release: "enabled" },
+          cardCatalog: { technical: "available", release: "disabled" },
+          images: { technical: "available", release: "enabled" },
+        },
+      },
+    ]
+    const disabledView = render(
+      <ThemeProvider initialContext="dark">
+        <CardSearchScreen game="lorcana" format="core" onAdd={jest.fn()} onClose={jest.fn()} />
+      </ThemeProvider>,
+    )
+    fireEvent.changeText(disabledView.getByTestId("card-search-input"), "elsa")
+    await waitFor(() => expect(mockAction).toHaveBeenCalled())
+    expect(disabledView.queryByText("Elsa - Snow Queen")).toBeNull()
+  })
+
+  it("keeps cached alternate printings visible offline alongside the local pack printing", async () => {
+    const pack = encodeLocalCards("v1", [
+      {
+        cardId: "lorcana-1",
+        name: "Elsa - Snow Queen",
+        identityNamespace: "lorcanajson-card",
+        category: "Character",
+        printingId: "lorcana-1-base",
+        providerCardId: "lorcana-1",
+      },
+    ])
+    await syncLocalCards("lorcana", {
+      fetcher: jest.fn().mockResolvedValue(new Response(pack)),
+      now: Date.now(),
+    })
+
+    mockConnection.isWebSocketConnected = false
+    const onAdd = jest.fn()
+    const view = render(
+      <ThemeProvider initialContext="dark">
+        <CardSearchScreen
+          game="lorcana"
+          format="core"
+          onAdd={onAdd}
+          onClose={jest.fn()}
+          offlineCandidates={[
+            {
+              game: "lorcana",
+              card: {
+                name: "Elsa - Snow Queen",
+                quantity: 1,
+                game: "lorcana",
+                cardId: "lorcana-1",
+                printingId: "lorcana-1-enchanted",
+                identityNamespace: "lorcanajson-card",
+              },
+            },
+          ]}
+        />
+      </ThemeProvider>,
+    )
+
+    fireEvent.changeText(view.getByTestId("card-search-input"), "elsa")
+    await waitFor(() =>
+      expect(view.getAllByLabelText("Add Elsa - Snow Queen to deck")).toHaveLength(2),
+    )
+    fireEvent.press(view.getAllByLabelText("Add Elsa - Snow Queen to deck")[0])
+    expect(onAdd).toHaveBeenCalledWith(
+      expect.objectContaining({
+        printingId: "lorcana-1-enchanted",
       }),
     )
   })

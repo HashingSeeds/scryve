@@ -146,12 +146,14 @@ import {
   splitSetTerm,
   type MagicCards,
 } from "./localMagicSearch"
+import { useCapabilityReleased } from "./useCapabilityReleased"
 import { useCardDetails } from "./useCardDetails"
 import { useCardNameIndex } from "./useCardNameIndex"
 import { useCardSearchAnalytics } from "./useCardSearchAnalytics"
 import { cardHasUncommonPrinting } from "./useDeckEditor"
 import { useMagicCards } from "./useMagicCards"
 import { api } from "../../../convex/_generated/api"
+import type { CatalogCard } from "../../../convex/lib/games/cards"
 import { cardTypeSection, type SectionCard } from "../../../convex/lib/games/deckSections"
 import {
   isSystemId,
@@ -344,6 +346,17 @@ const GAME_OPTIONS = VISIBLE_SYSTEM_IDS.map((id) => ({ id, label: playSystemShor
 // why: DeckView and ImportBuild type their search props from this component and always add cards.
 export function CardSearchScreen(props: CardSearchProps & { onAdd: AddCard }) {
   return <CardSearch {...props} />
+}
+
+function withoutCardImages(card: CatalogCard): CatalogCard {
+  const { imageUrl: _imageUrl, smallImageUrl: _smallImageUrl, ...rest } = card
+  return {
+    ...rest,
+    faces: card.faces.map((face) => {
+      const { imageUrl: _faceImage, smallImageUrl: _faceSmallImage, ...faceRest } = face
+      return faceRest
+    }),
+  }
 }
 
 export function CardSearch({
@@ -826,10 +839,17 @@ export function CardSearch({
     priceOrder,
   })
 
+  const catalogReleased = useCapabilityReleased("cardCatalog")(game)
+  const imagesReleased = useCapabilityReleased("images")(game)
   const localCatalog = useLocalCatalogSearch(game, searchRequested ? text : "", 25)
 
   useEffect(() => {
-    const answeredByLocalCatalog = Boolean(searchRequested && localCatalog.ready)
+    const answeredByLocalCatalog = Boolean(
+      searchRequested &&
+      catalogReleased &&
+      localCatalog.ready &&
+      (offline || localCatalog.cards.length > 0 || text.length < 2),
+    )
     // why: looking up rules never adds a card, so offline it can search the card file, which lacks the full details an add needs.
     const local =
       !answeredByLocalCatalog &&
@@ -870,12 +890,30 @@ export function CardSearch({
     }
     if (!searchRequested) return
     if (answeredByLocalCatalog) {
-      setOfflineResults(undefined)
+      const localCards = imagesReleased
+        ? localCatalog.cards
+        : localCatalog.cards.map(withoutCardImages)
+      const localPrintings = new Set(
+        localCards.map((card) => card.printingId ?? card.providerCardId ?? card.cardId),
+      )
+      const wanted = text.toLowerCase()
+      const extraCached =
+        offline && offlineCandidates?.length
+          ? offlineCandidates.filter((entry) => {
+              const printing =
+                entry.card.printingId ?? entry.card.providerCardId ?? entry.card.cardId
+              return (
+                entry.card.name.toLowerCase().includes(wanted) &&
+                (!printing || !localPrintings.has(printing))
+              )
+            })
+          : []
+      setOfflineResults(extraCached.length ? extraCached : undefined)
       setTextExcerpts(undefined)
       setNameResults([])
       setResultsQuery(text)
       setResultsRemoteQuery(remoteQuery)
-      setResults(localCatalog.cards)
+      setResults(localCards)
       setBusy(false)
       setAnsweredOffline(Boolean(offline))
       return
@@ -1027,6 +1065,8 @@ export function CardSearch({
     priceOrder,
     nameIndex,
     magicCards,
+    catalogReleased,
+    imagesReleased,
     localCatalog.ready,
     localCatalog.cards,
     lookup,
@@ -1060,6 +1100,10 @@ export function CardSearch({
     if (!("scryfallId" in card)) {
       const key = cardDetailsKey(searchEntry(card), game)
       const previous = readCardDetail(key)
+      const keywords = card.facets
+        ?.find((candidate) => candidate.key === "keywords")
+        ?.value.split(", ")
+        .join("\n")
       const details: FocusedCardDetails = {
         ...previous,
         ...(card.imageUrl ? { imageUrl: card.imageUrl } : {}),
@@ -1069,6 +1113,7 @@ export function CardSearch({
         ...(card.setCode ? { setName: card.setCode } : {}),
         ...(card.rarity ? { rarity: card.rarity } : {}),
         ...(card.collectorNumber ? { collectorNumber: card.collectorNumber } : {}),
+        ...(keywords ? { keywords } : {}),
         ...(card.facets?.length ? { facets: JSON.stringify(card.facets) } : {}),
       }
       saveCardDetails({ [key]: details })
@@ -2165,7 +2210,10 @@ export function CardSearch({
           }}
           ListFooterComponent={
             <ResultSlot edge="below">
-              {!busy && catalogResults?.length === 0 && !ownedItems?.length ? (
+              {!busy &&
+              catalogResults?.length === 0 &&
+              !ownedItems?.length &&
+              !cachedCandidates?.length ? (
                 <Text tx="decks:cardSearch.noResults" />
               ) : null}
               {showOfflineNotice ? (
@@ -2175,7 +2223,7 @@ export function CardSearch({
                   tx={
                     offlineSyntax
                       ? "decks:cardSearch.offlineSyntax"
-                      : (lookup && magicCards) || localCatalog.ready
+                      : (lookup && magicCards) || (catalogReleased && localCatalog.ready)
                         ? "decks:cardSearch.offlineCardFile"
                         : "decks:cardSearch.offline"
                   }
