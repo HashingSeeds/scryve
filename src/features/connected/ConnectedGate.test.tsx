@@ -6,6 +6,7 @@ import { Button } from "@/components/Button"
 import { Screen } from "@/components/Screen"
 import { ThemeProvider } from "@/theme/context"
 
+import { resetAutoAssignUsernameForTests } from "./autoAssignUsername"
 import { ConnectedGate } from "./ConnectedGate"
 import { resetConnectedProfileBootstrapForTests } from "./useConnectedProfile"
 
@@ -17,7 +18,13 @@ let mockClerkSignedIn = true
 let mockUserLoaded = true
 let mockUserId: string | undefined = "user-a"
 let mockUsername: string | null = "existing-handle"
-const mockUserUpdate = jest.fn(async () => undefined)
+const mockUserUpdate = jest.fn(async (_params: { username: string }) => undefined)
+const mockUserReload = jest.fn(async () => undefined)
+const mockConvexAction = jest.fn(async (ref: unknown, args?: { username?: string }) =>
+  ref === "ensureUsername"
+    ? { status: "assigned", username: "clever-otter-42" }
+    : { status: "saved", username: args?.username ?? "clever-otter-01" },
+)
 const mockOpenAuth = jest.fn()
 const mockSyncCurrent = jest.fn(async () => "user")
 const mockUsernameCheck = jest.fn(async () => ({ acceptable: true }))
@@ -43,6 +50,7 @@ jest.mock("@clerk/expo", () => ({
           fullName: "Ada",
           imageUrl: undefined,
           username: mockUsername,
+          reload: mockUserReload,
           update: mockUserUpdate,
         }
       : null,
@@ -55,7 +63,7 @@ jest.mock("convex/react", () => ({
   }),
   useConvexConnectionState: () => ({ isWebSocketConnected: mockSocketConnected }),
   useMutation: () => mockSyncCurrent,
-  useConvex: () => ({ query: mockUsernameCheck }),
+  useConvex: () => ({ action: mockConvexAction, query: mockUsernameCheck }),
 }))
 jest.mock("./persistence", () => ({
   ConnectedGameRepository: jest.fn((_storage, ownerId: string) => ({
@@ -67,7 +75,11 @@ jest.mock("./persistence", () => ({
 }))
 jest.mock("../../../convex/_generated/api", () => ({
   api: {
-    users: { syncCurrent: "syncCurrent" },
+    users: {
+      syncCurrent: "syncCurrent",
+      ensureUsername: "ensureUsername",
+      setUsername: "setUsername",
+    },
     moderation: { usernameIsAcceptable: "usernameIsAcceptable" },
   },
 }))
@@ -87,6 +99,7 @@ function gate(children: ReactNode, onBack = jest.fn()) {
 describe("connected cold-offline and authentication gate", () => {
   beforeEach(() => {
     jest.clearAllMocks()
+    resetAutoAssignUsernameForTests()
     resetConnectedProfileBootstrapForTests()
     mockCachedGames.clear()
     mockCachedProjectionPublicId = undefined
@@ -100,6 +113,11 @@ describe("connected cold-offline and authentication gate", () => {
     mockUserId = "user-a"
     mockUsername = "existing-handle"
     mockUsernameCheck.mockResolvedValue({ acceptable: true })
+    mockConvexAction.mockImplementation(async (ref: unknown, args?: { username?: string }) =>
+      ref === "ensureUsername"
+        ? { status: "assigned", username: "clever-otter-42" }
+        : { status: "saved", username: args?.username ?? "clever-otter-01" },
+    )
   })
 
   it("keeps editable setup mounted through connection checks and disconnects", async () => {
@@ -332,32 +350,73 @@ describe("connected cold-offline and authentication gate", () => {
     }
   })
 
-  describe("choosing a username", () => {
-    async function chooseUsername(value: string) {
+  describe("auto-assigned username and manual fallback", () => {
+    it("auto-assigns a suggested username via Convex without showing a blocking prompt", async () => {
       mockUsername = null
+      mockUserReload.mockImplementationOnce(async () => {
+        mockUsername = "clever-otter-42"
+      })
+      const view = render(gate(<Button testID="board" text="board" onPress={jest.fn()} />))
+      await waitFor(() =>
+        expect(mockConvexAction).toHaveBeenCalledWith("ensureUsername", {
+          expectedClerkUserId: "user-a",
+        }),
+      )
+      expect(mockUserReload).toHaveBeenCalledTimes(1)
+      expect(screen.queryByText("Choose your player username")).toBeNull()
+
+      view.rerender(gate(<Button testID="board" text="board" onPress={jest.fn()} />))
+      await waitFor(() => expect(screen.getByTestId("board")).toBeTruthy())
+    })
+
+    async function openFallbackAndSubmit(value: string) {
+      mockUsername = null
+      mockConvexAction.mockResolvedValueOnce({ status: "failed" } as never)
       render(gate(<Button testID="board" text="board" onPress={jest.fn()} />))
+      await waitFor(() => expect(screen.getByLabelText("Username")).toBeTruthy())
+      mockConvexAction.mockClear()
       fireEvent.changeText(screen.getByLabelText("Username"), value)
       await act(async () => {
         fireEvent.press(screen.getByText("Save username"))
       })
     }
 
-    it("refuses a username the moderation filter rejects, without writing it to Clerk", async () => {
-      mockUsernameCheck.mockResolvedValue({ acceptable: false })
-      await chooseUsername("sh1t-lord")
-
-      expect(mockUsernameCheck).toHaveBeenCalledWith("usernameIsAcceptable", {
-        username: "sh1t-lord",
+    it("falls back to manual entry on failure and refuses a username the moderation filter rejects", async () => {
+      mockConvexAction.mockResolvedValueOnce({ status: "failed" } as never)
+      mockConvexAction.mockResolvedValueOnce({ status: "not_allowed" } as never)
+      mockUsername = null
+      render(gate(<Button testID="board" text="board" onPress={jest.fn()} />))
+      await waitFor(() => expect(screen.getByLabelText("Username")).toBeTruthy())
+      fireEvent.changeText(screen.getByLabelText("Username"), "sh1t-lord")
+      await act(async () => {
+        fireEvent.press(screen.getByText("Save username"))
       })
-      expect(mockUserUpdate).not.toHaveBeenCalled()
+
+      expect(mockConvexAction).toHaveBeenCalledWith("setUsername", {
+        username: "sh1t-lord",
+        expectedClerkUserId: "user-a",
+      })
       expect(screen.getByText(/not allowed/)).toBeTruthy()
     })
 
-    it("saves a username the filter accepts", async () => {
-      await chooseUsername("clever-otter-01")
+    it("saves a username the filter accepts in the manual fallback", async () => {
+      await openFallbackAndSubmit("clever-otter-01")
 
-      expect(mockUserUpdate).toHaveBeenCalledWith({ username: "clever-otter-01" })
+      expect(mockConvexAction).toHaveBeenCalledWith("setUsername", {
+        username: "clever-otter-01",
+        expectedClerkUserId: "user-a",
+      })
       expect(screen.queryByText(/not allowed/)).toBeNull()
+    })
+
+    it("shows the offline screen instead of username setup when offline with a null username", () => {
+      mockUsername = null
+      mockSocketConnected = false
+      render(gate(<Button testID="board" text="board" onPress={jest.fn()} />))
+      expect(
+        screen.getByText("Connected play is offline. Local play remains available."),
+      ).toBeTruthy()
+      expect(mockConvexAction).not.toHaveBeenCalled()
     })
   })
 

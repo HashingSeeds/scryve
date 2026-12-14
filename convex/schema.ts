@@ -111,6 +111,13 @@ export default defineSchema({
     membershipMigrationCursor: v.optional(v.string()),
     historyMigrationVersion: v.optional(v.number()),
     historyMigrationCursor: v.optional(v.string()),
+    usernameWriteLock: v.optional(
+      v.object({
+        token: v.string(),
+        expiresAt: v.number(),
+      }),
+    ),
+    clerkUpdatedAt: v.optional(v.number()),
     createdAt: v.number(),
     updatedAt: v.number(),
   })

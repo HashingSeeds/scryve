@@ -1,4 +1,7 @@
+import { ConvexError } from "convex/values"
+
 import { translate } from "@/i18n/translate"
+import { convexErrorMessage } from "@/utils/convexError"
 
 import { suggestUsername } from "../../../convex/lib/usernameSuggestions"
 
@@ -63,19 +66,29 @@ interface ClerkFieldError {
   longMessage?: string
 }
 
+function isUsernameDisabledError(cause: unknown): boolean {
+  const failure = firstClerkError(cause)
+  return (
+    failure?.code === "form_param_unknown" || /not a valid parameter/i.test(failure?.message ?? "")
+  )
+}
+
+function isUsernameCollisionError(cause: unknown): boolean {
+  return firstClerkError(cause)?.code === "form_identifier_exists"
+}
+
 export function describeUsernameFailure(cause: unknown): string {
   const failure = firstClerkError(cause)
-  if (
-    failure?.code === "form_param_unknown" ||
-    /not a valid parameter/i.test(failure?.message ?? "")
-  )
-    return translate("connected:username.errors.disabled")
-  if (failure?.code === "form_identifier_exists")
-    return translate("connected:username.errors.taken")
+  if (isUsernameDisabledError(cause)) return translate("connected:username.errors.disabled")
+  if (isUsernameCollisionError(cause)) return translate("connected:username.errors.taken")
   const explanation = failure?.longMessage ?? failure?.message
   if (explanation) return explanation
-  if (cause instanceof Error && cause.message) return cause.message
-  return translate("connected:username.errors.saveFailed")
+  const fallback = translate("connected:username.errors.saveFailed")
+  if (cause instanceof ConvexError) return convexErrorMessage(cause, fallback)
+  if (cause instanceof Error && cause.message && !cause.message.includes("[CONVEX")) {
+    return cause.message
+  }
+  return fallback
 }
 
 function firstClerkError(cause: unknown): ClerkFieldError | undefined {

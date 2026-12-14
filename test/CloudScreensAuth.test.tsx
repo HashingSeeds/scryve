@@ -1,6 +1,7 @@
 import { createContext, type ReactNode } from "react"
 import { fireEvent, render, waitFor } from "@testing-library/react-native"
 
+import { resetAutoAssignUsernameForTests } from "@/features/connected/autoAssignUsername"
 import { resetConnectedProfileBootstrapForTests } from "@/features/connected/useConnectedProfile"
 import { localGameRepository } from "@/features/game/localPersistence"
 
@@ -23,9 +24,24 @@ const mockAuthContext = createContext({
   userId: undefined as string | undefined,
 })
 let mockUsername: string | null = "alex"
+const mockUserUpdate = jest.fn(async ({ username }: { username: string }) => {
+  mockUsername = username
+  return { username }
+})
+const mockUserReload = jest.fn(async () => undefined)
+const mockConvexAction = jest.fn(async (ref: string, args?: { username?: string }) => {
+  if (ref === "users.ensureUsername") {
+    mockUsername = "clever-otter-42"
+    return { status: "assigned", username: "clever-otter-42" }
+  }
+  const next = args?.username ?? "swift-falcon-09"
+  mockUsername = next
+  return { status: "saved", username: next }
+})
 let mockSearchParams: Record<string, string> = {}
 const mockConvexClient = {
   url: "https://example.convex.cloud",
+  action: mockConvexAction,
   query: jest.fn(async () => ({
     ownerId: mockConnectedHarness.userId,
     page: [],
@@ -56,7 +72,12 @@ jest.mock("@clerk/expo", () => ({
   useUser: () => ({
     isLoaded: mockConnectedHarness.userLoaded,
     user: mockConnectedHarness.userId
-      ? { id: mockConnectedHarness.userId, username: mockUsername }
+      ? {
+          id: mockConnectedHarness.userId,
+          username: mockUsername,
+          reload: mockUserReload,
+          update: mockUserUpdate,
+        }
       : null,
   }),
 }))
@@ -90,13 +111,30 @@ function app(child: ReactNode, signedIn: boolean) {
 
 beforeEach(() => {
   resetConnectedHarness()
+  resetAutoAssignUsernameForTests()
   resetConnectedProfileBootstrapForTests()
   localGameRepository.clearActiveGame()
+  mockUserReload.mockReset().mockResolvedValue(undefined)
+  mockUserUpdate.mockReset().mockImplementation(async ({ username }: { username: string }) => {
+    mockUsername = username
+    return { username }
+  })
+  mockConvexAction
+    .mockReset()
+    .mockImplementation(async (ref: string, args?: { username?: string }) => {
+      if (ref === "users.ensureUsername") {
+        mockUsername = "clever-otter-42"
+        return { status: "assigned", username: "clever-otter-42" }
+      }
+      const next = args?.username ?? "swift-falcon-09"
+      mockUsername = next
+      return { status: "saved", username: next }
+    })
   mockUsername = null
   mockSearchParams = {}
 })
 
-it("opens Join without asking for sign-in until a code is joined, then continues into username setup", async () => {
+it("opens Join without asking for sign-in until a code is joined, then auto-assigns a username and claims", async () => {
   mockConnectedHarness.userId = undefined
   mockConnectedHarness.convexAuthenticated = false
   const view = render(app(<JoinRoute />, false))
@@ -107,12 +145,111 @@ it("opens Join without asking for sign-in until a code is joined, then continues
   fireEvent.press(view.getByTestId("claim-seat-button"))
   expect(mockOpenAuth).toHaveBeenCalledTimes(1)
   expect(mockClaimSeat).not.toHaveBeenCalled()
+
+  mockConnectedHarness.userId = "user-a"
+  mockConnectedHarness.convexAuthenticated = true
+  view.rerender(app(<JoinRoute />, true))
+  await waitFor(() =>
+    expect(mockConvexAction).toHaveBeenCalledWith("users.ensureUsername", {
+      expectedClerkUserId: "user-a",
+    }),
+  )
+  expect(view.queryByText("Choose your player username")).toBeNull()
+
+  view.rerender(app(<JoinRoute />, true))
+  await waitFor(() => expect(mockClaimSeat).toHaveBeenCalledTimes(1))
+})
+
+it("falls back to manual username setup on Join when auto-assignment fails and stays gated until Clerk publishes a username", async () => {
+  mockConvexAction.mockResolvedValueOnce({ status: "failed" } as never)
+  mockConnectedHarness.userId = undefined
+  mockConnectedHarness.convexAuthenticated = false
+  const view = render(app(<JoinRoute />, false))
+  fireEvent.changeText(view.getByTestId("manual-code-input"), "AB12CD")
+  fireEvent.press(view.getByTestId("claim-seat-button"))
+
   mockConnectedHarness.userId = "user-a"
   mockConnectedHarness.convexAuthenticated = true
   view.rerender(app(<JoinRoute />, true))
   await waitFor(() => expect(view.getByText("Choose your player username")).toBeTruthy())
+
+  mockConvexAction.mockResolvedValueOnce({ status: "taken" } as never)
+  fireEvent.changeText(view.getByLabelText("Username"), "swift-falcon-09")
+  fireEvent.press(view.getByText("Save username"))
+  await waitFor(() => expect(view.getByText(/already taken/)).toBeTruthy())
+  expect(mockClaimSeat).not.toHaveBeenCalled()
+
   fireEvent.press(view.getByText("Back to local play"))
   expect(view.getByTestId("manual-code-input").props.value).toBe("AB12CD")
+  expect(mockClaimSeat).not.toHaveBeenCalled()
+})
+
+it("keeps error visible and lets the player retry or explicitly continue when a generated handle arrives during a rejected manual save", async () => {
+  mockConvexAction.mockResolvedValueOnce({ status: "failed" } as never)
+  mockConnectedHarness.userId = undefined
+  mockConnectedHarness.convexAuthenticated = false
+  const view = render(app(<JoinRoute />, false))
+  fireEvent.changeText(view.getByTestId("manual-code-input"), "AB12CD")
+  fireEvent.press(view.getByTestId("claim-seat-button"))
+
+  mockConnectedHarness.userId = "user-a"
+  mockConnectedHarness.convexAuthenticated = true
+  view.rerender(app(<JoinRoute />, true))
+  await waitFor(() => expect(view.getByText("Choose your player username")).toBeTruthy())
+
+  let resolveManual!: (value: unknown) => void
+  mockConvexAction.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        resolveManual = resolve
+      }) as never,
+  )
+  fireEvent.changeText(view.getByLabelText("Username"), "sh1t-lord")
+  fireEvent.press(view.getByText("Save username"))
+
+  mockUsername = "auto-otter-01"
+  view.rerender(app(<JoinRoute />, true))
+  expect(view.getByText("Choose your player username")).toBeTruthy()
+  expect(view.queryByText("Continue as @auto-otter-01")).toBeNull()
+  expect(mockClaimSeat).not.toHaveBeenCalled()
+
+  resolveManual({ status: "not_allowed" })
+  await waitFor(() => expect(view.getByText(/not allowed/)).toBeTruthy())
+  expect(view.getByText("Continue as @auto-otter-01")).toBeTruthy()
+  expect(mockClaimSeat).not.toHaveBeenCalled()
+
+  fireEvent.press(view.getByText("Continue as @auto-otter-01"))
+  view.rerender(app(<JoinRoute />, true))
+  await waitFor(() =>
+    expect(mockClaimSeat).toHaveBeenCalledWith(
+      expect.objectContaining({ displayName: "auto-otter-01" }),
+    ),
+  )
+})
+
+it("keeps Join gated when a generated handle arrives after a manual save is already rejected", async () => {
+  mockConvexAction.mockResolvedValueOnce({ status: "failed" } as never)
+  mockConnectedHarness.userId = undefined
+  mockConnectedHarness.convexAuthenticated = false
+  const view = render(app(<JoinRoute />, false))
+  fireEvent.changeText(view.getByTestId("manual-code-input"), "AB12CD")
+  fireEvent.press(view.getByTestId("claim-seat-button"))
+
+  mockConnectedHarness.userId = "user-a"
+  mockConnectedHarness.convexAuthenticated = true
+  view.rerender(app(<JoinRoute />, true))
+  await waitFor(() => expect(view.getByText("Choose your player username")).toBeTruthy())
+
+  mockConvexAction.mockResolvedValueOnce({ status: "not_allowed" } as never)
+  fireEvent.changeText(view.getByLabelText("Username"), "sh1t-lord")
+  fireEvent.press(view.getByText("Save username"))
+  await waitFor(() => expect(view.getByText(/not allowed/)).toBeTruthy())
+
+  mockUsername = "late-auto-02"
+  view.rerender(app(<JoinRoute />, true))
+  expect(view.getByText(/not allowed/)).toBeTruthy()
+  expect(view.getByText("Continue as @late-auto-02")).toBeTruthy()
+  expect(mockClaimSeat).not.toHaveBeenCalled()
 })
 
 it("sends a nearby QR straight to nearby games, with no code form or sign-in", () => {
@@ -124,11 +261,23 @@ it("sends a nearby QR straight to nearby games, with no code form or sign-in", (
   expect(mockOpenAuth).not.toHaveBeenCalled()
 })
 
-it("loads the deck shelf without requiring a multiplayer username", async () => {
+it("loads the deck shelf without waiting on multiplayer username assignment", async () => {
+  mockConvexAction.mockImplementation(() => new Promise<never>(() => undefined))
   const view = render(app(<DecksRoute />, true))
   await waitFor(() => expect(view.getByText("No decks yet")).toBeTruthy())
   expect(view.queryByText("Choose your player username")).toBeNull()
   expect(mockOpenAuth).not.toHaveBeenCalled()
+  expect(mockConvexAction).not.toHaveBeenCalled()
+})
+
+it("keeps Join reauthentication enabled when Convex rejects the session with a null username", async () => {
+  mockConnectedHarness.userId = "user-a"
+  mockConnectedHarness.convexAuthenticated = false
+  const view = render(app(<JoinRoute />, true))
+  fireEvent.changeText(view.getByTestId("manual-code-input"), "AB12CD")
+  await waitFor(() => expect(view.getByTestId("claim-seat-button")).toBeEnabled())
+  fireEvent.press(view.getByTestId("claim-seat-button"))
+  expect(mockOpenAuth).toHaveBeenCalledTimes(1)
 })
 
 it("keeps History filters open and selected through sign-in and sign-out", async () => {

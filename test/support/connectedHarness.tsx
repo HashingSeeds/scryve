@@ -400,7 +400,11 @@ export function createAuthConfigMock() {
 }
 
 const connectedApi = {
-  users: { syncCurrent: "users.syncCurrent" },
+  users: {
+    syncCurrent: "users.syncCurrent",
+    ensureUsername: "users.ensureUsername",
+    setUsername: "users.setUsername",
+  },
   games: {
     claimSeat: "games.claimSeat",
     claimableSeats: "games.claimableSeats",

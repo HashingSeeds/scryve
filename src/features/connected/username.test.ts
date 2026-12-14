@@ -1,3 +1,5 @@
+import { ConvexError } from "convex/values"
+
 import {
   describeUsernameFailure,
   isUsernameValid,
@@ -80,8 +82,18 @@ describe("describeUsernameFailure", () => {
     expect(describeUsernameFailure(cause)).toBe("the long reason")
   })
 
-  it("falls back to the error message, then to a default", () => {
+  it("falls back to the error message, sanitizes Convex internals, then falls back to a default", () => {
     expect(describeUsernameFailure(new Error("network down"))).toBe("network down")
+    expect(
+      describeUsernameFailure(
+        new ConvexError({ code: "unauthenticated", message: "Authentication required" }),
+      ),
+    ).toBe("Authentication required")
+    expect(
+      describeUsernameFailure(
+        new Error("[CONVEX A(users:setUsername)] [Request ID: abc] Server Error"),
+      ),
+    ).toBe("Could not save username")
     expect(describeUsernameFailure(undefined)).toBe("Could not save username")
   })
 })

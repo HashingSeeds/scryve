@@ -121,6 +121,7 @@ export default {
       label: "ユーザー名",
       suggest: "ユーザー名を提案",
       save: "ユーザー名を保存",
+      continueAs: "@{{username}}として続行",
       notAllowed:
         "そのユーザー名は使用できません。この名前はほかのプレイヤーに表示されるため、別のユーザー名を選んでください。",
     },

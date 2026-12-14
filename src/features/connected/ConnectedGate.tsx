@@ -21,11 +21,18 @@ import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
 import type { ThemedStyle } from "@/theme/types"
 
+import {
+  beginManualUsernameSave,
+  clearManualUsernameSave,
+  holdManualUsernameForm,
+  saveManualUsername,
+  useAutoAssignUsername,
+} from "./autoAssignUsername"
 import { ConnectedGameRepository } from "./persistence"
 import { ConnectedProfileProvider, useConnectedProfile } from "./useConnectedProfile"
+import { useConvexOnline } from "./useConvexOnline"
 import { describeUsernameFailure, isUsernameValid, suggestUsername } from "./username"
 import { UsernameChecklist } from "./UsernameChecklist"
-import { api } from "../../../convex/_generated/api"
 
 const LOADING_REVEAL_DELAY_MS = 200
 const LOADING_FADE_DURATION_MS = 150
@@ -116,10 +123,29 @@ export function BackendGate({
   const { isAuthenticated, isLoading } = useConvexAuth()
   const { isLoaded: isUserLoaded, user } = useUser()
   const convex = useConvex()
+  const isWebSocketConnected = useConvexOnline()
   const connectedProfile = useConnectedProfile()
+  const autoAssign = useAutoAssignUsername(
+    clerkSignedIn &&
+      isAuthenticated &&
+      isWebSocketConnected &&
+      connectedProfile.status !== "offline",
+  )
   const [username, setUsername] = useState("")
   const [usernameError, setUsernameError] = useState<string>()
   const [savingUsername, setSavingUsername] = useState(false)
+  const activeRef = useRef(true)
+  const pendingManualOwnerRef = useRef<string | undefined>(undefined)
+  useEffect(
+    () => () => {
+      activeRef.current = false
+      if (pendingManualOwnerRef.current) {
+        clearManualUsernameSave(pendingManualOwnerRef.current)
+        pendingManualOwnerRef.current = undefined
+      }
+    },
+    [],
+  )
   const offlineProfile =
     connectedProfile.status === "offline" ? connectedProfile.profile : undefined
   const restoringUserId = clerkLoaded ? undefined : hintedUserId
@@ -163,7 +189,28 @@ export function BackendGate({
         {onBack ? <Button tx="connected:gate.backToLocalPlay" onPress={onBack} /> : null}
       </GateScreen>
     )
-  if (isAuthenticated && isUserLoaded && user?.id && user.username === null)
+  if (connectedProfile.status === "offline")
+    return (
+      <GateScreen>
+        <Text accessibilityRole="alert" tx="connected:gate.offline" />
+        {onBack ? <Button tx="connected:gate.backToLocalPlay" onPress={onBack} /> : null}
+      </GateScreen>
+    )
+  if (
+    isAuthenticated &&
+    isUserLoaded &&
+    user?.id &&
+    (user.username === null || autoAssign.pendingManual)
+  ) {
+    if (autoAssign.assigning && !autoAssign.pendingManual)
+      return (
+        <GateScreen busy>
+          <Text tx="connected:gate.preparingProfile" />
+          {onBack ? <Button tx="connected:gate.backToLocalPlay" onPress={onBack} /> : null}
+        </GateScreen>
+      )
+    const shownError =
+      usernameError ?? (autoAssign.status === "disabled" ? autoAssign.error : undefined)
     return (
       <GateScreen>
         <Text preset="heading" tx="connected:gate.username.title" />
@@ -173,6 +220,7 @@ export function BackendGate({
           accessibilityLabel={translate("connected:gate.username.label")}
           autoCapitalize="none"
           autoCorrect={false}
+          editable={!savingUsername}
           value={username}
           onChangeText={(next) => {
             setUsername(next)
@@ -182,39 +230,78 @@ export function BackendGate({
         <UsernameChecklist username={username} />
         <Button
           tx="connected:gate.username.suggest"
+          disabled={savingUsername}
           onPress={() => {
             setUsername(suggestUsername())
             setUsernameError(undefined)
           }}
         />
-        {usernameError ? <Text accessibilityRole="alert" text={usernameError} /> : null}
+        {shownError ? <Text accessibilityRole="alert" text={shownError} /> : null}
         <Button
           tx={savingUsername ? "connected:saving" : "connected:gate.username.save"}
           preset="primary"
           disabled={savingUsername || !isUsernameValid(username)}
           onPress={async () => {
+            if (!isWebSocketConnected) {
+              setUsernameError(translate("account:cloud.reconnect"))
+              return
+            }
+            const trimmed = username.trim()
+            pendingManualOwnerRef.current = user.id
+            beginManualUsernameSave(user.id, trimmed)
             try {
               setSavingUsername(true)
               setUsernameError(undefined)
-              const { acceptable } = await convex.query(api.moderation.usernameIsAcceptable, {
-                username: username.trim(),
+              const result = await saveManualUsername(convex, user, trimmed, {
+                shouldProceed: () => activeRef.current,
               })
-              if (!acceptable) {
-                setUsernameError(translate("connected:gate.username.notAllowed"))
-                return
+              if (!activeRef.current) return
+              if (!result.ok) {
+                holdManualUsernameForm(user.id)
+                if (result.reason === "failed") {
+                  setUsernameError(result.message)
+                }
               }
-              await user.update({ username: username.trim() })
             } catch (cause) {
+              if (!activeRef.current) return
+              holdManualUsernameForm(user.id)
               setUsernameError(describeUsernameFailure(cause))
             } finally {
-              setSavingUsername(false)
+              if (activeRef.current) setSavingUsername(false)
             }
           }}
         />
-        {onBack ? <Button tx="connected:gate.backToLocalPlay" onPress={onBack} /> : null}
+        {user.username && !savingUsername ? (
+          <Button
+            tx="connected:gate.username.continueAs"
+            txOptions={{ username: user.username }}
+            onPress={() => {
+              clearManualUsernameSave(user.id)
+              pendingManualOwnerRef.current = undefined
+            }}
+          />
+        ) : null}
+        {onBack ? (
+          <Button
+            tx="connected:gate.backToLocalPlay"
+            onPress={() => {
+              clearManualUsernameSave(user.id)
+              pendingManualOwnerRef.current = undefined
+              onBack()
+            }}
+          />
+        ) : null}
       </GateScreen>
     )
-  if (allowPendingProfile && clerkSignedIn && isUserLoaded && user?.id && user.username !== null)
+  }
+  if (
+    allowPendingProfile &&
+    clerkSignedIn &&
+    isUserLoaded &&
+    user?.id &&
+    user.username !== null &&
+    !autoAssign.pendingManual
+  )
     return showChildren(user.id)
   if (
     isAuthenticated &&
@@ -224,13 +311,6 @@ export function BackendGate({
     connectedProfile.profile.userId === user.id
   )
     return showChildren(user.id)
-  if (connectedProfile.status === "offline")
-    return (
-      <GateScreen>
-        <Text accessibilityRole="alert" tx="connected:gate.offline" />
-        {onBack ? <Button tx="connected:gate.backToLocalPlay" onPress={onBack} /> : null}
-      </GateScreen>
-    )
   if (
     isLoading ||
     (connectedProfile.status === "loading" && connectedProfile.reason === "authentication")

@@ -173,6 +173,10 @@ export default {
     title: "Compte",
     signedIn: "Session ouverte",
     yourAccount: "Votre compte",
+    username: "Nom d’utilisateur",
+    usernameHint: "Ouvre une boîte de dialogue pour changer de nom d’utilisateur",
+    changeUsernameTitle: "Changer de nom d’utilisateur",
+    chooseUsername: "Choisir un nom d’utilisateur",
     profileAndSecurity: "Profil et sécurité",
     profileHint:
       "Ouvre la gestion du profil pour modifier votre nom, vos adresses e-mail et votre mot de passe",
