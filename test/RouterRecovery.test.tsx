@@ -28,6 +28,9 @@ jest.mock("@/features/connected/ConnectedGate", () => ({ ConnectedGate: () => nu
 jest.mock("@/features/connected/ConnectedSummarySource", () => ({
   ConnectedSummarySource: () => null,
 }))
+jest.mock("@/features/connected/GuestSummarySavePrompt", () => ({
+  GuestSummarySavePrompt: () => null,
+}))
 jest.mock("@/features/game/localPersistence", () => ({
   localGameRepository: {
     loadActiveGame: () => undefined,
