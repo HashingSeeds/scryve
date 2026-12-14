@@ -1111,6 +1111,36 @@ const decks = {
     fabHeroClass: "{{card}} doesn't match {{hero}}. Remove it.",
     // Flesh and Blood: an equipment/weapon in Deck or an action in Arena, e.g. "Crown of Providence belongs in Arena. Move it there."
     fabSection: "{{card}} belongs in {{section}}. Move it there.",
+    // Summary lines shown inline when 2 or more cards violate the same rule (the full per-card list opens in the Deck issues sheet).
+    copiesGroup: "{{count}} cards exceed the {{max}}-copy limit.",
+    uniqueGroup: "{{count}} duplicate cards in {{section}}.",
+    bannedGroup: "{{count}} cards are banned in {{format}}.",
+    notLegalCount: "{{count}} cards aren't legal in {{format}}.",
+    colorIdentityGroup: "{{count}} cards are outside your commander's {{identity}}.",
+    // ar: Riftbound. Legend is الأسطورة.
+    // hi: Legend is लेजेंड.
+    domainGroup: "{{count}} cards are outside your Legend's {{identity}}.",
+    championGroup: "{{count}} cards aren't eligible Champion units.",
+    // ar: Riftbound Signature cards are بطاقات التوقيع.
+    signatureChampionGroup: "{{count}} Signature cards belong to another champion.",
+    fabHeroClassGroup: "{{count}} cards don't match {{hero}}.",
+    fabSectionGroup: "{{count}} cards belong in {{section}}.",
+    // Button below the compact inline issue summary that opens a sheet with every issue.
+    viewAll: "View all {{count}} issues",
+    // Title of the sheet listing every deck issue grouped by rule.
+    sheetTitle: "Deck issues",
+    // Section headings inside the Deck issues sheet.
+    groupDeck: "Deck",
+    groupCopies: "Too many copies",
+    groupUnique: "Duplicates",
+    groupBanned: "Banned in {{format}}",
+    groupNotLegal: "Not legal in {{format}}",
+    groupColorIdentity: "Outside color identity",
+    groupDomain: "Outside domain",
+    groupChampion: "Champion unit",
+    groupSignatureChampion: "Signature cards",
+    groupFabHeroClass: "Hero class",
+    groupFabSection: "Wrong section",
   },
   play: {
     // Heading over the deck's versions. The player picks the one they bring to their next games.

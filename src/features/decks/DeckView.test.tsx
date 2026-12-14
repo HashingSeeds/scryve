@@ -1,5 +1,5 @@
 import type { ComponentProps, ReactNode } from "react"
-import { act, fireEvent, render } from "@testing-library/react-native"
+import { act, fireEvent, render, within } from "@testing-library/react-native"
 
 import { Text } from "@/components/Text"
 import { addCollectionCard } from "@/features/collection/collectionStore"
@@ -349,7 +349,10 @@ it("lists deck rule warnings with their fix while building, never blocking the s
   })
 
   expect(view.getByText("Chosen Champion + Main deck: 4 of 40. Add 36.")).toBeTruthy()
-  expect(view.getByText("Pouty Poro has 4 copies. Remove 1 to get to 3.")).toBeTruthy()
+  fireEvent.press(view.getByTestId("deck-issues-view-all"))
+  const sheet = view.getByTestId("deck-issues-sheet")
+  expect(within(sheet).getByText("Pouty Poro")).toBeTruthy()
+  expect(within(sheet).getByText("4 → 3")).toBeTruthy()
   expect(view.getByTestId("save-version-button")).toBeEnabled()
 })
 
