@@ -5,7 +5,11 @@ import { AlertNote } from "@/components/AlertNote"
 import { Button } from "@/components/Button"
 import { TextField } from "@/components/TextField"
 import type { CloudAccess } from "@/features/auth/CloudScreen"
-import { INVITE_CODE_LENGTH, normalizeManualCode } from "@/features/connected/inviteLinks"
+import {
+  INVITE_CODE_LENGTH,
+  type InvitePayload,
+  normalizeManualCode,
+} from "@/features/connected/inviteLinks"
 import { translate } from "@/i18n/translate"
 import { InviteScannerScreen } from "@/screens/InviteScannerScreen"
 import { useAppTheme } from "@/theme/context"
@@ -23,11 +27,13 @@ export function JoinEventScreen({
   initialCode = "",
   onBack,
   onJoin,
+  onOtherInvite,
 }: {
   access: CloudAccess
   initialCode?: string
   onBack: () => void
   onJoin: (code: string) => Promise<JoinOutcome>
+  onOtherInvite?: (invite: InvitePayload) => void
 }) {
   const { themed } = useAppTheme()
   const [code, setCode] = useState(initialCode)
@@ -59,12 +65,19 @@ export function JoinEventScreen({
         onCancel={() => setScanning(false)}
         onInvite={(invite) => {
           setScanning(false)
-          if (invite.kind !== "code") {
-            setError(translate("events:join.notFound"))
+          if (
+            (invite.kind === "event" && !invite.nearby) ||
+            (invite.kind === "code" && invite.bare === true)
+          ) {
+            setCode(invite.code)
+            void join(invite.code)
             return
           }
-          setCode(invite.code)
-          void join(invite.code)
+          if (onOtherInvite) {
+            onOtherInvite(invite)
+            return
+          }
+          setError(translate("events:join.notFound"))
         }}
       />
     )
@@ -101,7 +114,12 @@ export function JoinEventScreen({
         }}
         style={themed($codeInput)}
       />
-      <Button testID="scan-event-button" tx="events:join.scan" onPress={() => setScanning(true)} />
+      <Button
+        testID="scan-event-button"
+        tx="events:join.scan"
+        disabled={busy}
+        onPress={() => setScanning(true)}
+      />
     </EventFrame>
   )
 }

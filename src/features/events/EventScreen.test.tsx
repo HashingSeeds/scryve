@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react-native"
 
+import { InviteCard } from "@/features/connected/InviteCard"
 import {
   applyGameCommand,
   asDeviceId,
@@ -470,5 +471,15 @@ describe("EventScreen", () => {
         expect.objectContaining({ how: "discarded" }),
       )
     })
+  })
+
+  it("tags cloud and nearby event QR payloads so one scanner can route both", () => {
+    const organizer = source(view({ isOrganizer: true, status: "registration", round: 0 }))
+    const cloud = renderEvent(organizer)
+    expect(cloud.UNSAFE_getByType(InviteCard).props.qrPayload).toBe("scryve://event/ABC123")
+    cloud.unmount()
+
+    const nearby = renderEvent(organizer, { nearby: true, showStoreScreen: false })
+    expect(nearby.UNSAFE_getByType(InviteCard).props.qrPayload).toBe("scryve://event/ABC123?nearby")
   })
 })

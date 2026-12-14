@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { TouchableOpacity, View } from "react-native"
 import type { Service } from "react-native-zeroconf"
 
@@ -9,6 +9,7 @@ import { SectionHeader } from "@/components/NumberLane"
 import { Text } from "@/components/Text"
 import { TextAction } from "@/components/TextAction"
 import { TextField } from "@/components/TextField"
+import { normalizeManualCode } from "@/features/connected/inviteLinks"
 import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
 
@@ -18,6 +19,9 @@ import { $grow, $row, $section, EventFrame } from "../EventFrame"
 import { eventErrorText } from "../eventLogic"
 
 export function NearbyEventsScreen({
+  initialCode,
+  focused = true,
+  savedName,
   hosted,
   events,
   denied,
@@ -29,6 +33,9 @@ export function NearbyEventsScreen({
   onOpenHosted,
   onJoin,
 }: {
+  initialCode?: string
+  focused?: boolean
+  savedName?: string
   hosted: { name: string; detail: string; running: boolean; unsaved: boolean } | null
   events: readonly Service[]
   denied: boolean
@@ -44,19 +51,41 @@ export function NearbyEventsScreen({
   const [joining, setJoining] = useState<string>()
   const [error, setError] = useState<string>()
   const [replacing, setReplacing] = useState(false)
+  const persistedName = (savedName ?? name).trim()
+  // why: only auto-join a scanned nearby event when the saved name is still intact; never submit an unsaved or half-typed draft.
+  const canAutoJoin = useRef(!askName || Boolean(persistedName && name.trim() === persistedName))
 
-  async function join(service: Service) {
-    setJoining(service.name)
-    setError(undefined)
-    try {
-      const outcome = await onJoin(service)
-      if (outcome !== "joined") setError(translate(`events:nearby.rejected.${outcome}`))
-    } catch (cause) {
-      setError(eventErrorText(cause))
-    } finally {
-      setJoining(undefined)
-    }
-  }
+  const join = useCallback(
+    async (service: Service) => {
+      canAutoJoin.current = false
+      setJoining(service.name)
+      setError(undefined)
+      try {
+        const outcome = await onJoin(service)
+        if (outcome !== "joined") setError(translate(`events:nearby.rejected.${outcome}`))
+      } catch (cause) {
+        setError(eventErrorText(cause))
+      } finally {
+        setJoining(undefined)
+      }
+    },
+    [onJoin],
+  )
+
+  const wanted = initialCode ? normalizeManualCode(initialCode) : null
+  const match = wanted
+    ? events.find((service) => nearbyEventCode(service.name) === wanted)
+    : undefined
+  useEffect(() => {
+    if (
+      !focused ||
+      !canAutoJoin.current ||
+      (askName && (!persistedName || name.trim() !== persistedName)) ||
+      !match
+    )
+      return
+    void join(match)
+  }, [askName, focused, name, persistedName, match, join])
 
   return (
     <EventFrame

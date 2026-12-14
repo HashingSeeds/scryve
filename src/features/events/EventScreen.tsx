@@ -18,6 +18,7 @@ import { ValueField } from "@/components/ValueField"
 import type { CloudAccess } from "@/features/auth/CloudScreen"
 import { readPublicCloudConfig } from "@/features/auth/config"
 import { InviteCard } from "@/features/connected/InviteCard"
+import { buildEventQrPayload } from "@/features/connected/inviteLinks"
 import { eventDisplayUrl } from "@/features/eventDisplay/display"
 import { useFinishCurrentGame } from "@/features/game/FinishCurrentGame"
 import type { PreviousGame } from "@/features/game/localSession"
@@ -135,6 +136,7 @@ export function EventScreen({
   onRemoved,
   onStartMatch,
   notice,
+  nearby = false,
   showStoreScreen = true,
   onOpenPage,
 }: {
@@ -147,6 +149,7 @@ export function EventScreen({
   /** why: called once any local game in play has been settled. */
   onStartMatch?: (view: EventView, table: EventTableView, previous?: PreviousGame) => boolean
   notice?: string
+  nearby?: boolean
   showStoreScreen?: boolean
   onOpenPage?: () => void
 }) {
@@ -374,6 +377,7 @@ export function EventScreen({
               source={source}
               busy={command.busy}
               run={command.run}
+              nearby={nearby}
               showStoreScreen={showStoreScreen}
               onOpenPage={onOpenPage}
             />
@@ -599,6 +603,7 @@ function PlayersHeader({
   source,
   busy,
   run,
+  nearby,
   showStoreScreen,
   onOpenPage,
 }: {
@@ -606,6 +611,7 @@ function PlayersHeader({
   source: EventSource
   busy: boolean
   run: (command: () => Promise<void>) => Promise<boolean>
+  nearby: boolean
   showStoreScreen: boolean
   onOpenPage?: () => void
 }) {
@@ -630,7 +636,7 @@ function PlayersHeader({
     <>
       {managing ? (
         <>
-          <InviteCard qrPayload={view.code} manualCode={view.code} />
+          <InviteCard qrPayload={buildEventQrPayload(view.code, nearby)} manualCode={view.code} />
           {onOpenPage ? (
             <Button testID="event-page-button" tx="events:page.open" onPress={onOpenPage} />
           ) : null}

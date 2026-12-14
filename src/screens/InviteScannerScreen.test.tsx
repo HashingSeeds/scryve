@@ -144,4 +144,37 @@ describe("InviteScannerScreen", () => {
     fireEvent.press(screen.getByText("Cancel and enter code"))
     expect(onCancel).toHaveBeenCalledTimes(1)
   })
+
+  it("recognizes nearby event and Watch QRs in the scanner", async () => {
+    const first = scanner()
+    await waitFor(() => expect(mockModernScannerListener).toBeDefined())
+    mockModernScannerListener?.({ data: "scryve://event/AB12CD?nearby", type: "qr" })
+    await waitFor(() =>
+      expect(first.onInvite).toHaveBeenCalledWith({
+        kind: "event",
+        code: "AB12CD",
+        nearby: true,
+      }),
+    )
+    first.view.unmount()
+
+    const prevOrigin = process.env.EXPO_PUBLIC_INVITE_ORIGIN
+    const prevConvex = process.env.EXPO_PUBLIC_CONVEX_URL
+    const prevClerk = process.env.EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY
+    process.env.EXPO_PUBLIC_INVITE_ORIGIN = "https://scryve.app"
+    process.env.EXPO_PUBLIC_CONVEX_URL = "https://demo.convex.cloud"
+    process.env.EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY = `pk_test_${Buffer.from("clerk.scryve.app$").toString("base64")}`
+    try {
+      const second = scanner()
+      await waitFor(() => expect(mockModernScannerListener).toBeDefined())
+      mockModernScannerListener?.({ data: "https://scryve.app/watch/k7qxm2pd", type: "qr" })
+      await waitFor(() =>
+        expect(second.onInvite).toHaveBeenCalledWith({ kind: "watch", code: "K7QXM2PD" }),
+      )
+    } finally {
+      process.env.EXPO_PUBLIC_INVITE_ORIGIN = prevOrigin
+      process.env.EXPO_PUBLIC_CONVEX_URL = prevConvex
+      process.env.EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY = prevClerk
+    }
+  })
 })
