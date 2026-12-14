@@ -2,6 +2,7 @@ import {
   addRoundBonusTurns,
   adjustRoundClock,
   callRoundTime,
+  defaultRoundClockMinutes,
   isRoundClockSetup,
   pauseRoundClock,
   resumeRoundClock,
@@ -82,5 +83,13 @@ describe("round clock", () => {
     expect(isRoundClockSetup({ mode: "stopwatch" })).toBe(true)
     expect(isRoundClockSetup({ mode: "countdown", minutes: 0 })).toBe(false)
     expect(isRoundClockSetup({ mode: "countdown", minutes: "50" })).toBe(false)
+  })
+
+  it("uses per-format round lengths for Flesh and Blood", () => {
+    expect(defaultRoundClockMinutes("fab", 1, "cc")).toBe(55)
+    expect(defaultRoundClockMinutes("fab", 1, "ll")).toBe(55)
+    expect(defaultRoundClockMinutes("fab", 1, "blitz")).toBe(35)
+    expect(defaultRoundClockMinutes("fab", 1, "silverAge")).toBe(35)
+    expect(defaultRoundClockMinutes("fab", 3, "blitz")).toBe(55)
   })
 })

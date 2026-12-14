@@ -760,6 +760,11 @@ export default {
     colorIdentity:
       "{{card}}의 색은 {{colors}}로, 커맨더의 {{identity}} 색 정체성을 벗어납니다. 제거하세요.",
     colorless: "무색",
+    inkColors: "잉크 색상이 {{have}}가지({{inks}})입니다. 최대 {{max}}가지입니다.",
+    youngHero: "{{card}}은(는) 젊은 영웅이 아닙니다. 젊은 영웅을 선택하세요.",
+    adultHero: "{{card}}은(는) 성인 영웅이 아닙니다. 성인 영웅을 선택하세요.",
+    fabHeroClass: "{{card}}은(는) {{hero}}과(와) 맞지 않습니다. 제거하세요.",
+    fabSection: "{{card}}은(는) {{section}}에 들어가야 합니다. 그곳으로 옮기세요.",
   },
   play: {
     bringing: "다음 사용 버전",

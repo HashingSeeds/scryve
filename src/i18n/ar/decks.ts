@@ -924,6 +924,11 @@ export default {
     notLegalGroup: "البطاقات {{cards}} غير مسموح بها في نمط {{format}}. أزلها.",
     colorIdentity: "البطاقة {{card}} بألوان {{colors}}، خارج هوية قائدك {{identity}}. أزلها.",
     colorless: "بلا ألوان",
+    inkColors: "عدد ألوان الحبر: {{have}} ({{inks}})، بحد أقصى {{max}}.",
+    youngHero: "البطاقة {{card}} ليست بطلًا شابًا. اختر بطلًا شابًا.",
+    adultHero: "البطاقة {{card}} ليست بطلًا بالغًا. اختر بطلًا بالغًا.",
+    fabHeroClass: "البطاقة {{card}} لا تتطابق مع البطل {{hero}}. أزلها.",
+    fabSection: "البطاقة {{card}} مكانها في {{section}}. انقلها إلى هناك.",
   },
   play: {
     bringing: "الإصدار الذي ستلعب به",

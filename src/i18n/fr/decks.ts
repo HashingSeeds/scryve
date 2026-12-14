@@ -851,6 +851,11 @@ export default {
     colorIdentity:
       "{{card}} est {{colors}}, hors de l’identité couleur {{identity}} de votre commandant. Retirez-la.",
     colorless: "incolore",
+    inkColors: "Couleurs d’encre : {{have}} ({{inks}}), {{max}} au maximum.",
+    youngHero: "{{card}} n’est pas un héros jeune. Choisissez-en un.",
+    adultHero: "{{card}} n’est pas un héros adulte. Choisissez-en un.",
+    fabHeroClass: "{{card}} ne correspond pas à {{hero}}. Retirez-la.",
+    fabSection: "{{card}} doit être dans {{section}}. Déplacez-la.",
   },
   play: {
     bringing: "À jouer ensuite",

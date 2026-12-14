@@ -793,6 +793,11 @@ export default {
     colorIdentity:
       "{{card}} {{colors}} है, जो आपके कमांडर की कलर आइडेंटिटी ({{identity}}) से बाहर है। इसे हटाएँ।",
     colorless: "कलरलेस",
+    inkColors: "{{have}} इंक कलर ({{inks}}), ज़्यादा से ज़्यादा {{max}}।",
+    youngHero: "{{card}} यंग हीरो नहीं है। कोई यंग हीरो चुनें।",
+    adultHero: "{{card}} एडल्ट हीरो नहीं है। कोई एडल्ट हीरो चुनें।",
+    fabHeroClass: "{{card}} {{hero}} से मेल नहीं खाता। इसे हटाएँ।",
+    fabSection: "{{card}} को {{section}} में होना चाहिए। इसे वहाँ ले जाएँ।",
   },
   play: {
     bringing: "अगले गेम में",

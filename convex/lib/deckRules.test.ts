@@ -432,3 +432,216 @@ describe("Magic", () => {
     ])
   })
 })
+
+describe("Disney Lorcana deck rules", () => {
+  const lorcanaIssues = (format: "core" | "infinity", cards: Card[]) =>
+    deckIssues("lorcana", format, cards, (c) => c.facets)
+
+  it("checks minimum 60 cards, copy limits (including exceptions), ink colors (including dual-ink), and format legality", () => {
+    const amber = (name: string, quantity: number, extra: Record<string, string> = {}) =>
+      card("main", name, quantity, mtg({ "color": "Amber", "legality:core": "legal", ...extra }))
+    const legalDeck = [
+      ...Array.from({ length: 14 }, (_, i) => amber(`Amber Card ${i}`, 4)),
+      card("main", "Dual Ink Card", 4, mtg({ "color": "Amber-Steel", "legality:core": "legal" })),
+    ]
+    expect(lorcanaIssues("core", legalDeck)).toEqual([])
+
+    expect(
+      lorcanaIssues("core", [
+        amber("Dalmatian Puppy - Tail Wagger", 50, { maxCopies: "99" }),
+        amber("Microbots", 10, { maxCopies: "unlimited" }),
+      ]),
+    ).toEqual([])
+
+    expect(lorcanaIssues("infinity", [card("main", "Microbots", 60)])).toEqual([])
+
+    expect(
+      lorcanaIssues("core", [
+        amber("The Glass Slipper", 3, { maxCopies: "2" }),
+        amber("Too Many Copies", 5),
+        card("main", "Ruby Splash", 4, mtg({ "color": "Ruby", "legality:core": "banned" })),
+        card(
+          "main",
+          "Dual Extra",
+          4,
+          mtg({ "color": "Amethyst-Steel", "legality:core": "not-legal" }),
+        ),
+      ]),
+    ).toEqual([
+      { code: "size", sections: ["main"], count: 16, target: 60, exact: false },
+      { code: "copies", name: "The Glass Slipper", count: 3, max: 2 },
+      { code: "copies", name: "Too Many Copies", count: 5, max: 4 },
+      { code: "legality", name: "Ruby Splash", format: "core", status: "banned" },
+      { code: "legality", name: "Dual Extra", format: "core", status: "not-legal" },
+      { code: "inkColors", inks: ["Amber", "Ruby", "Amethyst", "Steel"], max: 2 },
+    ])
+  })
+})
+
+describe("Flesh and Blood deck rules", () => {
+  const fabIssues = (format: "cc" | "blitz" | "silverAge" | "ll" | "upf", cards: Card[]) =>
+    deckIssues("fab", format, cards, (c) => c.facets)
+
+  it("checks hero age, deck and card-pool sizes, copy limits, Legendary, and format legality", () => {
+    const adultHero = card(
+      "hero",
+      "Bravo, Showstopper",
+      1,
+      mtg({ "types": "Guardian, Hero", "legality:cc": "legal", "legality:ll": "legal" }),
+    )
+    const youngHero = card(
+      "hero",
+      "Bravo",
+      1,
+      mtg({
+        "types": "Guardian, Hero, Young",
+        "legality:blitz": "legal",
+        "legality:silverAge": "legal",
+      }),
+    )
+    const deckCards = Array.from({ length: 20 }, (_, i) =>
+      card(
+        "main",
+        `Strike ${i} (red)`,
+        3,
+        mtg({
+          "types": "Guardian, Action, Attack",
+          "legality:cc": "legal",
+          "legality:ll": "legal",
+        }),
+      ),
+    )
+    const equip = card(
+      "arena",
+      "Tectonic Plating",
+      1,
+      mtg({
+        "types": "Guardian, Equipment, Chest",
+        "keywords": "Legendary",
+        "legality:cc": "legal",
+        "legality:ll": "legal",
+      }),
+    )
+
+    expect(fabIssues("cc", [adultHero, equip, ...deckCards])).toEqual([])
+
+    expect(
+      fabIssues("cc", [
+        adultHero,
+        ...deckCards.slice(0, 19),
+        card(
+          "main",
+          "Surging Strike (red)",
+          2,
+          mtg({ "types": "Ninja, Action, Attack", "legality:cc": "legal" }),
+        ),
+        card(
+          "main",
+          "Crown of Providence",
+          1,
+          mtg({ "types": "Generic, Equipment, Head", "legality:cc": "legal" }),
+        ),
+        card(
+          "main",
+          "Betsy, Skin in the Game",
+          1,
+          mtg({ "types": "Guardian, Hero", "legality:cc": "legal" }),
+        ),
+      ]),
+    ).toEqual([
+      { code: "size", sections: ["main"], count: 57, target: 60, exact: false },
+      { code: "fabHeroClass", name: "Surging Strike (red)", hero: "Bravo, Showstopper" },
+      { code: "fabSection", name: "Crown of Providence", expected: "arena" },
+      { code: "fabSection", name: "Betsy, Skin in the Game", expected: "hero" },
+    ])
+
+    const briar = card(
+      "hero",
+      "Briar",
+      1,
+      mtg({
+        "types": "Elemental, Runeblade, Hero, Young",
+        "keywords": "Essence of Earth and Lightning",
+        "legality:silverAge": "legal",
+      }),
+    )
+    expect(
+      fabIssues("silverAge", [
+        briar,
+        ...Array.from({ length: 19 }, (_, i) =>
+          card(
+            "main",
+            `Lightning Strike ${i} (red)`,
+            2,
+            mtg({ "types": "Lightning, Runeblade, Action, Attack", "legality:silverAge": "legal" }),
+          ),
+        ),
+        card(
+          "main",
+          "Hybrid Blade (red)",
+          2,
+          mtg({ "types": "Runeblade, Warrior, Action, Attack", "legality:silverAge": "legal" }),
+        ),
+      ]),
+    ).toEqual([])
+
+    expect(
+      fabIssues("cc", [
+        youngHero,
+        card(
+          "arena",
+          "Tectonic Plating",
+          2,
+          mtg({ "keywords": "Legendary", "legality:cc": "legal" }),
+        ),
+        ...deckCards.slice(0, 19),
+        card("main", "Banned Action (red)", 4, mtg({ "legality:cc": "banned" })),
+      ]),
+    ).toEqual([
+      { code: "copies", name: "Tectonic Plating", count: 2, max: 1 },
+      { code: "copies", name: "Banned Action (red)", count: 4, max: 3 },
+      { code: "legality", name: "Banned Action (red)", format: "cc", status: "banned" },
+      { code: "fabHero", name: "Bravo", expected: "adult" },
+    ])
+
+    expect(
+      fabIssues("ll", [
+        adultHero,
+        ...deckCards.slice(0, 19),
+        card("main", "Restricted Card (red)", 1, mtg({ "legality:ll": "restricted" })),
+        card("main", "Filler (blue)", 2, mtg({ "legality:ll": "legal" })),
+      ]),
+    ).toEqual([])
+
+    expect(
+      fabIssues("ll", [
+        adultHero,
+        ...deckCards.slice(0, 19),
+        card("main", "Restricted Card (red)", 2, mtg({ "legality:ll": "restricted" })),
+        card("main", "Filler (blue)", 1, mtg({ "legality:ll": "legal" })),
+      ]),
+    ).toEqual([{ code: "copies", name: "Restricted Card (red)", count: 2, max: 1 }])
+
+    const blitzDeck = [
+      youngHero,
+      ...Array.from({ length: 40 }, (_, i) =>
+        card("main", `Blitz Card ${i} (red)`, 1, mtg({ "legality:blitz": "legal" })),
+      ),
+    ]
+    expect(fabIssues("blitz", blitzDeck)).toEqual([])
+    expect(fabIssues("blitz", [adultHero, ...blitzDeck.slice(1)])).toEqual([
+      { code: "fabHero", name: "Bravo, Showstopper", expected: "young" },
+    ])
+
+    const silverAgeDeck = [
+      youngHero,
+      ...Array.from({ length: 20 }, (_, i) =>
+        card("main", `Silver Card ${i} (red)`, 2, mtg({ "legality:silverAge": "legal" })),
+      ),
+      ...Array.from({ length: 15 }, (_, i) =>
+        card("arena", `Gear ${i}`, 1, mtg({ "legality:silverAge": "legal" })),
+      ),
+    ]
+    expect(fabIssues("silverAge", silverAgeDeck)).toEqual([])
+  })
+})

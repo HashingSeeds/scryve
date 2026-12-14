@@ -399,8 +399,15 @@ function needsLegalityRepair(
  * why: Lorcana text cached before the catalog resynced keeps its printed line wraps. Resynced lines are whole
  * abilities, so a line that runs on into lowercase or a "+1", or a long line cut off mid-sentence, marks the old text.
  */
-function staleNonLegalityDetails(game: string, details: FocusedCardDetails) {
+function staleCatalogFacets(game: string, details: FocusedCardDetails, format?: string) {
+  if (details.facets === undefined || !readsCardDetails(game, format)) return false
+  const updatedAt = Date.parse(details.facetsUpdatedAt ?? "")
+  return !Number.isFinite(updatedAt) || updatedAt < Date.now() - COMMANDER_RULES_TTL_MS
+}
+
+function staleNonLegalityDetails(game: string, details: FocusedCardDetails, format?: string) {
   if (partialMagicDetails(details)) return true
+  if (staleCatalogFacets(game, details, format)) return true
   if (game !== "lorcana") return false
   const lines = (details.oracleText ?? "").split("\n")
   return lines
@@ -420,7 +427,7 @@ export function staleCardDetails(
   cardName?: string,
 ) {
   return (
-    staleNonLegalityDetails(game, details) ||
+    staleNonLegalityDetails(game, details, format) ||
     needsLegalityRepair(game, details, format, section, cardName)
   )
 }
@@ -466,7 +473,7 @@ function lookupFor(
       : undefined
   const onlyNeedsLegalityRepair =
     entry !== undefined &&
-    !staleNonLegalityDetails(game, entry) &&
+    !staleNonLegalityDetails(game, entry, format) &&
     needsLegalityRepair(game, entry, format, section, card.name)
   const stale =
     entry !== undefined &&
@@ -693,7 +700,18 @@ async function fetchCardDetailsInternal(
     const chunkRequest = client
       .query(api.cards.detailsBatch, { game, items: batch })
       .then((found) => {
-        saveCardDetails(Object.fromEntries(found.map((entry) => [entry.key, entry.details])), store)
+        const fetchedAt = new Date().toISOString()
+        saveCardDetails(
+          Object.fromEntries(
+            found.map((entry) => [
+              entry.key,
+              entry.details.facets !== undefined
+                ? { ...entry.details, facetsUpdatedAt: fetchedAt }
+                : entry.details,
+            ]),
+          ),
+          store,
+        )
         return found
       })
       .then((found) => healStale(batch, found))

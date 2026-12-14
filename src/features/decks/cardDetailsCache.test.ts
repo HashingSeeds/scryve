@@ -1090,17 +1090,28 @@ describe("card details cache", () => {
     const necklace = { name: "Ursula's Shell Necklace", quantity: 1, cardId: "necklace" }
     const dodo = { name: "The Dodo", quantity: 1, cardId: "dodo" }
     const tamatoa = { name: "Tamatoa", quantity: 1, cardId: "tamatoa" }
+    const fresh = new Date().toISOString()
     saveCardDetails(
       {
-        "lorcana:fish-hook:": { oracleText: "Gets +3 ¤ until the start of your next\nturn." },
+        "lorcana:fish-hook:": {
+          oracleText: "Gets +3 ¤ until the start of your next\nturn.",
+          facets: "[]",
+          facetsUpdatedAt: fresh,
+        },
         "lorcana:necklace:": {
           oracleText: "NOW, SING! Whenever you play a song, you may pay\n1 ⬡ to draw a card.",
+          facets: "[]",
+          facetsUpdatedAt: fresh,
         },
         "lorcana:dodo:": {
           oracleText: "EXTRAORDINARY SITUATION This character gets\n+1 ¤ for each 1 damage on him.",
+          facets: "[]",
+          facetsUpdatedAt: fresh,
         },
         "lorcana:tamatoa:": {
           oracleText: "Shift 4\nGRABBY When you play this character, draw a card.",
+          facets: "[]",
+          facetsUpdatedAt: fresh,
         },
       },
       store,
@@ -1108,18 +1119,20 @@ describe("card details cache", () => {
     const query = jest.fn(async () => [
       {
         key: "lorcana:fish-hook:",
-        details: { oracleText: "Gets +3 ¤ until the start of your next turn." },
+        details: { oracleText: "Gets +3 ¤ until the start of your next turn.", facets: "[]" },
       },
       {
         key: "lorcana:necklace:",
         details: {
           oracleText: "NOW, SING! Whenever you play a song, you may pay 1 ⬡ to draw a card.",
+          facets: "[]",
         },
       },
       {
         key: "lorcana:dodo:",
         details: {
           oracleText: "EXTRAORDINARY SITUATION This character gets +1 ¤ for each 1 damage on him.",
+          facets: "[]",
         },
       },
     ])
@@ -1146,6 +1159,36 @@ describe("card details cache", () => {
         { key: "lorcana:dodo:", catalogCardId: "dodo" },
       ],
     })
+  })
+
+  it("refreshes cached catalog legality facets after 24 hours so ban updates take effect", async () => {
+    const store = memoryStore()
+    const card = { name: "My Adventure Book", quantity: 1, cardId: "book-1" }
+    saveCardDetails(
+      {
+        "lorcana:book-1:": {
+          facets: JSON.stringify([{ key: "legality:core", value: "legal" }]),
+          facetsUpdatedAt: new Date(Date.now() - 25 * 3_600_000).toISOString(),
+        },
+      },
+      store,
+    )
+    const query = jest.fn(async () => [
+      {
+        key: "lorcana:book-1:",
+        details: { facets: JSON.stringify([{ key: "legality:core", value: "banned" }]) },
+      },
+    ])
+
+    await fetchCardDetails({ query, action: jest.fn() }, "lorcana", [card], store, {
+      format: "core",
+    })
+    await fetchCardDetails({ query, action: jest.fn() }, "lorcana", [card], store, {
+      format: "core",
+    })
+
+    expect(query).toHaveBeenCalledTimes(1)
+    expect(readCardDetail("lorcana:book-1:", store)?.facets).toContain("banned")
   })
 
   it("heals Pauper Commander legality even when a format-less deck fetch started the shared request first", async () => {
