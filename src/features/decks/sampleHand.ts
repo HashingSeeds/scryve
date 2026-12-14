@@ -501,8 +501,8 @@ export function refreshSampleHandDetails({
   const byId = new Map(buildMainPool(state.model, cards, details).map((card) => [card.id, card]))
   const update = (card: SampleCard) => byId.get(card.id) ?? card
   const hand = state.hand.map(update)
-  const deck = state.deck.map(update)
-  const sidePile = state.sidePile.map(update)
+  let deck = state.deck.map(update)
+  let sidePile = state.sidePile.map(update)
   const extraDraw = state.extraDraw ? update(state.extraDraw) : undefined
   let setupIssue = state.setupIssue
   if (state.mulliganMode === "pokemonBasic") {
@@ -511,7 +511,16 @@ export function refreshSampleHandDetails({
       hasBasicInHand ||
       deck.some((card) => card.flags.basicPokemon) ||
       sidePile.some((card) => card.flags.basicPokemon)
-    setupIssue = hasBasicInHand ? undefined : hasAnyBasic ? "missedBasic" : "noBasic"
+    if (hasBasicInHand) {
+      if (state.sidePileKind === "prizes" && sidePile.length === 0 && deck.length > 0) {
+        const nextDeck = [...deck]
+        sidePile = nextDeck.splice(0, Math.min(6, nextDeck.length))
+        deck = nextDeck
+      }
+      setupIssue = undefined
+    } else {
+      setupIssue = hasAnyBasic ? "missedBasic" : "noBasic"
+    }
   }
   return { ...state, hand, deck, sidePile, extraDraw, setupIssue }
 }

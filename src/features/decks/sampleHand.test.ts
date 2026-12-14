@@ -280,8 +280,8 @@ describe("sampleHand", () => {
     expect(summarizeSampleHand(ygo).left).toBe("1 Monster · 1 Spell · 1 Trap")
 
     const pokeCards: DeckCard[] = [
-      { name: "Dreepy", quantity: 5, section: "main" },
-      { name: "Iono", quantity: 5, section: "main" },
+      { name: "Dreepy", quantity: 10, section: "main" },
+      { name: "Iono", quantity: 10, section: "main" },
     ]
     const initial = dealSampleHand({
       game: "pokemon",
@@ -290,6 +290,7 @@ describe("sampleHand", () => {
       rng: fixedRng,
     })
     expect(initial.setupIssue).toBe("noBasic")
+    expect(initial.sidePile).toEqual([])
     const refreshed = refreshSampleHandDetails({
       state: initial,
       cards: pokeCards,
@@ -300,6 +301,20 @@ describe("sampleHand", () => {
     })
     expect(refreshed.hand.map((card) => card.id)).toEqual(initial.hand.map((card) => card.id))
     expect(refreshed.setupIssue).toBeUndefined()
+    expect(refreshed.sidePile).toHaveLength(6)
+    expect(refreshed.deck).toHaveLength(initial.deck.length - 6)
     expect(refreshed.hand.some((card) => card.flags.basicPokemon)).toBe(true)
+
+    const refreshedAgain = refreshSampleHandDetails({
+      state: refreshed,
+      cards: pokeCards,
+      details: (card) =>
+        card.name === "Dreepy"
+          ? { typeLine: "Pokemon · Basic", facets: facets({ stage: "Basic" }) }
+          : { typeLine: "Trainer · Supporter", facets: facets({ trainerType: "Supporter" }) },
+    })
+    expect(refreshedAgain.sidePile.map((card) => card.id)).toEqual(
+      refreshed.sidePile.map((card) => card.id),
+    )
   })
 })
