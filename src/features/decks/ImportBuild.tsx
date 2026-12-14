@@ -399,6 +399,8 @@ export function ImportBuild({
         <DeckAnalysisSheet
           visible={analysisOpen}
           analysis={analysis.analysis}
+          cards={shown}
+          detailsFor={analysis.detailsFor}
           onClose={() => setAnalysisOpen(false)}
           onChooseCommander={chooseCommander}
         />

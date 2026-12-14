@@ -1,0 +1,411 @@
+import type { FocusedCardDetails } from "@/components/CardFocusDialog"
+import { formatNumber, joinParts } from "@/i18n/format"
+import { translate } from "@/i18n/translate"
+
+import { isLand, magicPrimaryCardType, manaValue } from "./deckAnalysis"
+import { cardSection, type DeckCard } from "./deckCards"
+import {
+  classifyPokemonCard,
+  classifyYgoCard,
+  fabHeroIntellect,
+  onePieceLeaderLife,
+  parseCardFacets,
+  type AnalysisTone,
+} from "./systemDeckAnalysis"
+import {
+  systemDefinition,
+  type DeckAnalysisModel,
+  type SampleHandDefinition,
+} from "../../../convex/lib/systems"
+
+export type SampleCard = {
+  id: string
+  name: string
+  meta?: string
+  tone: AnalysisTone
+  flags: {
+    land?: boolean
+    basicPokemon?: boolean
+    supporter?: boolean
+    inkable?: boolean
+    ygoKind?: "monster" | "spell" | "trap"
+    pitch?: number
+    block?: number
+    counter?: number
+  }
+}
+
+export type SampleHandState = {
+  model?: DeckAnalysisModel
+  handSize: number
+  mulliganMode: SampleHandDefinition["mulligan"]
+  hand: SampleCard[]
+  deck: SampleCard[]
+  extraDraw?: SampleCard
+  sidePile: SampleCard[]
+  sidePileKind?: SampleHandDefinition["sidePile"]
+  mulligans: number
+  selectedIndices: number[]
+}
+
+const MAX_POKEMON_AUTO_MULLIGANS = 20
+
+function shuffle<T>(items: readonly T[], rng: () => number): T[] {
+  const copy = [...items]
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1))
+    ;[copy[i], copy[j]] = [copy[j], copy[i]]
+  }
+  return copy
+}
+
+type CardBuilder = (id: string, name: string, info: FocusedCardDetails) => SampleCard
+
+const CARD_BUILDERS = {
+  mtg: (id, name, info) => {
+    const land = isLand(info)
+    const primary = magicPrimaryCardType(info)
+    const mv = land ? undefined : manaValue(info)
+    const typeText = primary ? translate(`decks:analysis.type.${primary}`) : undefined
+    const meta = joinParts([mv !== undefined ? formatNumber(mv) : undefined, typeText])
+    const tone: AnalysisTone = land
+      ? "green"
+      : primary === "creature"
+        ? "accent"
+        : primary === "sorcery"
+          ? "purple"
+          : primary === "artifact"
+            ? "amber"
+            : primary === "enchantment"
+              ? "rose"
+              : "blue"
+    return { id, name, meta: meta || undefined, tone, flags: { land } }
+  },
+  pokemon: (id, name, info) => {
+    const parsed = classifyPokemonCard(info, parseCardFacets(info.facets))
+    const tone: AnalysisTone =
+      parsed.category === "pokemon" ? "accent" : parsed.category === "trainer" ? "blue" : "amber"
+    return {
+      id,
+      name,
+      meta: info.typeLine,
+      tone,
+      flags: {
+        basicPokemon: parsed.category === "pokemon" && parsed.stage === "basic",
+        supporter: parsed.category === "trainer" && parsed.subtype === "supporter",
+      },
+    }
+  },
+  ygo: (id, name, info) => {
+    const parsed = classifyYgoCard(info, parseCardFacets(info.facets))
+    const tone: AnalysisTone =
+      parsed.kind === "spell"
+        ? "green"
+        : parsed.kind === "trap"
+          ? "rose"
+          : parsed.isTuner
+            ? "blue"
+            : "amber"
+    return { id, name, meta: info.typeLine, tone, flags: { ygoKind: parsed.kind } }
+  },
+  lorcana: (id, name, info) => {
+    const facets = parseCardFacets(info.facets)
+    const inkable = facets.get("inkwell") === "true"
+    const cost = facets.get("cost")
+    const formattedCost =
+      cost !== undefined && Number.isFinite(Number(cost)) ? formatNumber(Number(cost)) : undefined
+    const meta = joinParts([
+      formattedCost,
+      inkable
+        ? translate("decks:analysis.lorcana.inkable")
+        : translate("decks:analysis.lorcana.uninkable"),
+    ])
+    return {
+      id,
+      name,
+      meta: meta || info.typeLine,
+      tone: inkable ? "green" : "accent",
+      flags: { inkable },
+    }
+  },
+  fab: (id, name, info) => {
+    const facets = parseCardFacets(info.facets)
+    const pitch = Number(facets.get("pitch"))
+    const defense = Number(facets.get("defense"))
+    const validPitch = Number.isFinite(pitch) ? pitch : undefined
+    const validDef = Number.isFinite(defense) ? defense : undefined
+    const tone: AnalysisTone =
+      validPitch === 3 ? "blue" : validPitch === 2 ? "amber" : validPitch === 1 ? "red" : "neutral"
+    const pitchLabel =
+      validPitch !== undefined
+        ? translate("decks:analysis.hand.pitchTotal", { value: validPitch })
+        : undefined
+    const blockLabel =
+      validDef !== undefined
+        ? translate("decks:analysis.hand.blockTotal", { value: validDef })
+        : undefined
+    return {
+      id,
+      name,
+      meta: joinParts([pitchLabel, blockLabel]),
+      tone,
+      flags: { pitch: validPitch, block: validDef },
+    }
+  },
+  onepiece: (id, name, info) => {
+    const facets = parseCardFacets(info.facets)
+    const counter = Number(facets.get("counter"))
+    const validCounter = Number.isFinite(counter) ? counter : 0
+    const cost = facets.get("cost")
+    const formattedCost =
+      cost !== undefined && Number.isFinite(Number(cost)) ? formatNumber(Number(cost)) : undefined
+    return {
+      id,
+      name,
+      meta: joinParts([
+        formattedCost,
+        validCounter > 0
+          ? translate("decks:analysis.onepiece.counterPlus", { value: validCounter })
+          : translate("decks:analysis.onepiece.noCounter"),
+      ]),
+      tone: validCounter >= 2000 ? "green" : validCounter >= 1000 ? "blue" : "accent",
+      flags: { counter: validCounter },
+    }
+  },
+} satisfies Record<DeckAnalysisModel, CardBuilder>
+
+function buildMainPool(
+  model: DeckAnalysisModel,
+  cards: readonly DeckCard[],
+  details: (card: DeckCard) => FocusedCardDetails | undefined,
+): SampleCard[] {
+  const builder = CARD_BUILDERS[model]
+  const pool: SampleCard[] = []
+  for (const card of cards) {
+    if (cardSection(card) !== "main" || card.quantity <= 0) continue
+    const info = details(card)
+    for (let copy = 0; copy < card.quantity; copy++) {
+      const id = `${card.name}:${copy}`
+      pool.push(
+        info ? builder(id, card.name, info) : { id, name: card.name, tone: "neutral", flags: {} },
+      )
+    }
+  }
+  return pool
+}
+
+export function dealSampleHand({
+  game,
+  cards,
+  details,
+  mulligans = 0,
+  rng = Math.random,
+}: {
+  game: string
+  cards: readonly DeckCard[]
+  details: (card: DeckCard) => FocusedCardDetails | undefined
+  mulligans?: number
+  rng?: () => number
+}): SampleHandState {
+  const analysis = systemDefinition(game)?.deckAnalysis
+  if (!analysis) {
+    return {
+      handSize: 7,
+      mulliganMode: "none",
+      hand: [],
+      deck: [],
+      sidePile: [],
+      mulligans: 0,
+      selectedIndices: [],
+    }
+  }
+  const { model, sampleHand } = analysis
+  const handSize = model === "fab" ? fabHeroIntellect(cards, details) : sampleHand.handSize
+  const pool = buildMainPool(model, cards, details)
+
+  if (pool.length === 0) {
+    return {
+      model,
+      handSize,
+      mulliganMode: sampleHand.mulligan,
+      hand: [],
+      deck: [],
+      sidePile: [],
+      sidePileKind: sampleHand.sidePile,
+      mulligans: 0,
+      selectedIndices: [],
+    }
+  }
+
+  let deck = shuffle(pool, rng)
+  let hand = deck.splice(0, Math.min(handSize, deck.length))
+  let actualMulligans = mulligans
+
+  if (sampleHand.mulligan === "pokemonBasic") {
+    const hasAnyBasic = pool.some((card) => card.flags.basicPokemon)
+    let forced = 0
+    while (
+      hasAnyBasic &&
+      !hand.some((card) => card.flags.basicPokemon) &&
+      forced < MAX_POKEMON_AUTO_MULLIGANS
+    ) {
+      forced++
+      deck = shuffle(pool, rng)
+      hand = deck.splice(0, Math.min(handSize, deck.length))
+    }
+    actualMulligans = forced
+  }
+
+  const extraDraw = sampleHand.extraDraw ? deck.shift() : undefined
+  const sidePileCount =
+    sampleHand.sidePile === "prizes"
+      ? 6
+      : sampleHand.sidePile === "life"
+        ? onePieceLeaderLife(cards, details)
+        : 0
+  const sidePile = sidePileCount > 0 ? deck.splice(0, Math.min(sidePileCount, deck.length)) : []
+
+  return {
+    model,
+    handSize,
+    mulliganMode: sampleHand.mulligan,
+    hand,
+    deck,
+    extraDraw,
+    sidePile,
+    sidePileKind: sampleHand.sidePile,
+    mulligans: actualMulligans,
+    selectedIndices: [],
+  }
+}
+
+export function drawSampleCard(state: SampleHandState): SampleHandState {
+  if (state.deck.length === 0) return state
+  const [next, ...rest] = state.deck
+  return { ...state, hand: [...state.hand, next], deck: rest }
+}
+
+export function toggleSampleSelection(state: SampleHandState, index: number): SampleHandState {
+  if (state.mulliganMode !== "selective" || index < 0 || index >= state.hand.length) return state
+  const selected = new Set(state.selectedIndices)
+  if (selected.has(index)) selected.delete(index)
+  else selected.add(index)
+  return { ...state, selectedIndices: [...selected].sort((a, b) => a - b) }
+}
+
+export function redrawSelectedCards(
+  state: SampleHandState,
+  rng: () => number = Math.random,
+): SampleHandState {
+  if (state.mulliganMode !== "selective" || state.selectedIndices.length === 0) return state
+  const chosen = new Set(state.selectedIndices)
+  const kept: SampleCard[] = []
+  const returned: SampleCard[] = []
+  state.hand.forEach((card, index) => {
+    if (chosen.has(index)) returned.push(card)
+    else kept.push(card)
+  })
+  const deck = [...state.deck]
+  const drawn = deck.splice(0, Math.min(returned.length, deck.length))
+  const reshuffled = shuffle([...deck, ...returned], rng)
+  return {
+    ...state,
+    hand: [...kept, ...drawn],
+    deck: reshuffled,
+    mulligans: state.mulligans + 1,
+    selectedIndices: [],
+  }
+}
+
+const HAND_SUMMARIES = {
+  mtg: ({ hand, mulligans, handSize }) => {
+    const lands = hand.filter((card) => card.flags.land).length
+    const spells = hand.length - lands
+    return {
+      left: joinParts([
+        translate("decks:analysis.hand.landsCount", { count: lands }),
+        translate("decks:analysis.hand.spellsCount", { count: spells }),
+      ]),
+      right:
+        mulligans > 0
+          ? translate("decks:analysis.hand.mulliganNumber", { count: mulligans })
+          : translate("decks:analysis.hand.openingCount", { count: handSize }),
+    }
+  },
+  pokemon: ({ hand, mulligans }) => {
+    const basics = hand.filter((card) => card.flags.basicPokemon).length
+    const supporters = hand.filter((card) => card.flags.supporter).length
+    return {
+      left: joinParts([
+        translate("decks:analysis.hand.basicsCount", { count: basics }),
+        translate("decks:analysis.hand.supportersCount", { count: supporters }),
+      ]),
+      right:
+        mulligans > 0
+          ? translate("decks:analysis.hand.forcedMulligans", { count: mulligans })
+          : translate("decks:analysis.hand.noMulligans"),
+    }
+  },
+  ygo: ({ hand, deck }) => {
+    const monsters = hand.filter((card) => card.flags.ygoKind === "monster").length
+    const spells = hand.filter((card) => card.flags.ygoKind === "spell").length
+    const traps = hand.filter((card) => card.flags.ygoKind === "trap").length
+    return {
+      left: joinParts([
+        translate("decks:analysis.hand.monstersCount", { count: monsters }),
+        translate("decks:analysis.hand.spellsShort", { count: spells }),
+        translate("decks:analysis.hand.trapsCount", { count: traps }),
+      ]),
+      right: translate("decks:analysis.hand.deckLeft", { count: deck.length }),
+    }
+  },
+  lorcana: ({ hand, selectedIndices }) => {
+    const inkable = hand.filter((card) => card.flags.inkable).length
+    const uninkable = hand.length - inkable
+    return {
+      left: joinParts([
+        translate("decks:analysis.hand.inkableCount", { count: inkable }),
+        translate("decks:analysis.hand.uninkableCount", { count: uninkable }),
+      ]),
+      right:
+        selectedIndices.length > 0
+          ? translate("decks:analysis.hand.selectedCount", { count: selectedIndices.length })
+          : translate("decks:analysis.hand.tapToMulligan"),
+    }
+  },
+  fab: ({ hand, handSize }) => {
+    const pitch = hand.reduce((sum, card) => sum + (card.flags.pitch ?? 0), 0)
+    const block = hand.reduce((sum, card) => sum + (card.flags.block ?? 0), 0)
+    return {
+      left: joinParts([
+        translate("decks:analysis.hand.pitchTotal", { value: pitch }),
+        translate("decks:analysis.hand.blockTotal", { value: block }),
+      ]),
+      right: translate("decks:analysis.hand.openingCount", { count: handSize }),
+    }
+  },
+  onepiece: ({ hand, mulligans, handSize }) => {
+    const counter = hand.reduce((sum, card) => sum + (card.flags.counter ?? 0), 0)
+    const bricks = hand.filter((card) => (card.flags.counter ?? 0) === 0).length
+    return {
+      left: joinParts([
+        translate("decks:analysis.hand.counterTotal", { value: counter }),
+        translate("decks:analysis.hand.noCounterCount", { count: bricks }),
+      ]),
+      right:
+        mulligans > 0
+          ? translate("decks:analysis.hand.mulliganNumber", { count: mulligans })
+          : translate("decks:analysis.hand.openingCount", { count: handSize }),
+    }
+  },
+} satisfies Record<DeckAnalysisModel, (state: SampleHandState) => { left: string; right: string }>
+
+export function summarizeSampleHand(state: SampleHandState): { left: string; right: string } {
+  if (!state.model) {
+    return {
+      left: translate("decks:cardCount", { count: state.hand.length }),
+      right: translate("decks:analysis.hand.deckLeft", { count: state.deck.length }),
+    }
+  }
+  return HAND_SUMMARIES[state.model](state)
+}

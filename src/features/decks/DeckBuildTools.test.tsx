@@ -2,8 +2,8 @@ import { render } from "@testing-library/react-native"
 
 import { ThemeProvider } from "@/theme/context"
 
-import { analyzeDeck } from "./deckAnalysis"
 import { DeckBuildTools } from "./DeckBuildTools"
+import { analyzeSystemDeck } from "./systemDeckAnalysis"
 
 const cards = [
   { name: "Grizzly Bears", quantity: 3, board: "main" as const },
@@ -11,9 +11,10 @@ const cards = [
 ]
 
 function renderTools(typeLines: Record<string, string>) {
-  const analysis = analyzeDeck({
-    cards,
+  const analysis = analyzeSystemDeck({
+    game: "mtg",
     format: "commander",
+    cards,
     details: (card) =>
       typeLines[card.name] ? { typeLine: typeLines[card.name], manaCost: "{1}{G}" } : undefined,
   })
@@ -37,5 +38,30 @@ describe("DeckBuildTools", () => {
       "Forest": "Basic Land — Forest",
     })
     expect(view.getByLabelText("Lands, 1")).toBeTruthy()
+  })
+
+  it("renders non-Magic ratio summaries for Pokémon decks", () => {
+    const analysis = analyzeSystemDeck({
+      game: "pokemon",
+      format: "standard",
+      cards: [
+        { name: "Dreepy", quantity: 4, section: "main" },
+        { name: "Iono", quantity: 4, section: "main" },
+        { name: "Fire Energy", quantity: 2, section: "main" },
+      ],
+      details: (card) =>
+        card.name === "Dreepy"
+          ? { typeLine: "Pokemon · Basic · Dragon" }
+          : card.name === "Iono"
+            ? { typeLine: "Trainer · Supporter" }
+            : { typeLine: "Energy · Normal" },
+    })
+    const view = render(
+      <ThemeProvider initialContext="light">
+        <DeckBuildTools analysis={analysis} onFind={jest.fn()} onAnalysis={jest.fn()} />
+      </ThemeProvider>,
+    )
+    expect(view.getByLabelText("Basics, 4")).toBeTruthy()
+    expect(view.getByLabelText("Supporters, 4")).toBeTruthy()
   })
 })

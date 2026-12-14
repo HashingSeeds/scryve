@@ -72,6 +72,8 @@ function normalizePokemonCard(value: unknown, includeImages: boolean): Normalize
     facets: compact([
       facet(POKEMON_HP_FACET, card.hp),
       facet("stage", card.stage),
+      facet("trainerType", card.trainerType),
+      facet("energyType", card.energyType),
       facet("types", types.join(", ")),
       facet(
         "standardLegal",

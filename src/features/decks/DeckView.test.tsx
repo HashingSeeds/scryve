@@ -350,6 +350,7 @@ it("lists deck rule warnings with their fix while building, never blocking the s
 
   expect(view.getByText("Chosen Champion + Main deck: 4 of 40. Add 36.")).toBeTruthy()
   expect(view.getByText("Pouty Poro has 4 copies. Remove 1 to get to 3.")).toBeTruthy()
+  expect(view.queryByTestId("deck-curve-strip")).toBeNull()
   expect(view.getByTestId("save-version-button")).toBeEnabled()
 })
 
