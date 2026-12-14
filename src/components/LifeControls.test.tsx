@@ -319,6 +319,45 @@ describe("LifeControls", () => {
     expect(style.paddingRight).toBeUndefined()
   })
 
+  it.each([0, 90, -90, 180] as const)(
+    "keeps the resting − unshifted on a %i° seat when no commander attack is planted",
+    (contentRotation) => {
+      const view = render(
+        <ThemeProvider initialContext="light">
+          <LifeControls
+            playerName="Ada"
+            contentRotation={contentRotation}
+            lifeFontSize={64}
+            lifeDigits={2}
+            onChange={jest.fn()}
+          />
+        </ThemeProvider>,
+      )
+      const layout =
+        Math.abs(contentRotation) === 90 ? { width: 190, height: 420 } : { width: 380, height: 220 }
+      fireEvent(view.getByTestId("life-control-zones"), "layout", {
+        nativeEvent: { layout },
+      })
+      const minusZone = view.getByTestId("life-seat-1--1")
+      let node = view.getByText("−").parent
+      let checkedWrapper = false
+      while (node && node !== minusZone) {
+        if (String(node.type) === "View") {
+          checkedWrapper = true
+          const flat = StyleSheet.flatten(node.props?.style)
+          if (Array.isArray(flat?.transform)) {
+            for (const entry of flat.transform) {
+              if ("translateX" in entry) expect(entry.translateX).toBe(0)
+              if ("translateY" in entry) expect(entry.translateY).toBe(0)
+            }
+          }
+        }
+        node = node.parent
+      }
+      expect(checkedWrapper).toBe(true)
+    },
+  )
+
   it("reserves − for commander damage while flying, renders planted buttons outside any outer button, and hides ordinary controls when plantedOnly", () => {
     const onChange = jest.fn()
     const onHit = jest.fn()
