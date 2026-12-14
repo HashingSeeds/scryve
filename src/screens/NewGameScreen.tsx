@@ -489,6 +489,7 @@ function NewGameForm({
       cancelPendingConnect()
     }
   }, [connectedMode, localGame, connected?.error, cancelPendingConnect])
+  const currentMode = useRef(mode)
 
   function submit() {
     if (!valid || busy || pinningRef.current) return
@@ -545,7 +546,12 @@ function NewGameForm({
             : deckName.trim()
               ? await pinNamedDeck(accountInput.ownerId, deckName.trim(), system, format)
               : undefined
-      if (pinningRef.current !== request || seenOwnerId.current !== accountInput?.ownerId) return
+      if (
+        pinningRef.current !== request ||
+        seenOwnerId.current !== accountInput?.ownerId ||
+        currentMode.current !== "local"
+      )
+        return
       onStartLocal(
         deckLife === undefined
           ? players
@@ -576,6 +582,7 @@ function NewGameForm({
   function startOver() {
     if (!localReady) return
     finishCurrentThen(() => {
+      if (currentMode.current !== "local") return
       setEdited(true)
       void startLocal()
     })
@@ -607,10 +614,7 @@ function NewGameForm({
     else setEdited(true)
   }
 
-  const previousMode = useRef(mode)
   function applyModeChange(next: NewGameMode) {
-    pinningRef.current = undefined
-    setPinning(false)
     pendingHost.cancel()
     pendingConnect.cancel()
     const nextRecent = newestRecent({ localGame, recentSetups, mode: next })
@@ -618,13 +622,13 @@ function NewGameForm({
   }
   const onExternalModeChange = useEffectEvent(applyModeChange)
   useEffect(() => {
-    if (previousMode.current === mode) return
-    previousMode.current = mode
+    if (currentMode.current === mode) return
+    currentMode.current = mode
     onExternalModeChange(mode)
   }, [mode])
 
   function changeMode(next: NewGameMode) {
-    previousMode.current = next
+    currentMode.current = next
     onModeChange(next)
     applyModeChange(next)
   }
