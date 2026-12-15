@@ -240,6 +240,79 @@ function buildGroupMatcher(groups: readonly TcgcsvGroup[]) {
   }
 }
 
+const SUPPLEMENTAL_GROUP_RULES: readonly {
+  match: RegExp
+  setCode: string
+  defaultVariant?: string
+  prefixVariant?: string
+}[] = [
+  { match: /^blister exclusives$/i, setCode: "ble" },
+  { match: /^miscellaneous cards & products$/i, setCode: "mcap" },
+  {
+    match: /^prize pack series cards$/i,
+    setCode: "prz",
+    defaultVariant: "Prize Pack",
+    prefixVariant: "Prize Pack",
+  },
+  { match: /^deck exclusives$/i, setCode: "dke", defaultVariant: "Deck Exclusive" },
+  { match: /^world championship decks$/i, setCode: "wcd", defaultVariant: "World Championship" },
+  {
+    match: /^league & championship cards$/i,
+    setCode: "lgc",
+    defaultVariant: "League Promo",
+  },
+  { match: /^alternate art promos$/i, setCode: "aap", defaultVariant: "Alternate Art Promo" },
+]
+
+function normalizeVariantTag(tag: string): string {
+  const trimmed = tag.trim()
+  if (/^cosmos\s+holo(?:foil)?$/i.test(trimmed)) return "Cosmos Holo"
+  if (/^cracked\s+ice\s+holo(?:foil)?$/i.test(trimmed)) return "Cracked Ice Holo"
+  if (/^water\s+web\s+holo(?:foil)?$/i.test(trimmed)) return "Water Web Holo"
+  if (/^confetti\s+holo(?:foil)?$/i.test(trimmed)) return "Confetti Holo"
+  if (/^reverse\s+holo(?:foil)?$/i.test(trimmed)) return "Reverse Holo"
+  return trimmed
+}
+
+export function parseSupplementalPokemonProduct(
+  rawName: string,
+  rule: { defaultVariant?: string; prefixVariant?: string },
+): { baseName: string; variant?: string } {
+  let working = rawName.trim()
+  const tags: string[] = []
+  let previous = ""
+  while (working !== previous) {
+    previous = working
+    const bracket = /\s+\[(Staff|Prerelease|Promo|Stamped)\]\s*$/i.exec(working)
+    if (bracket) {
+      tags.unshift(bracket[1].trim())
+      working = working.slice(0, bracket.index).trim()
+      continue
+    }
+    const paren = /\s+\(([^()]+)\)\s*$/.exec(working)
+    if (paren) {
+      tags.unshift(normalizeVariantTag(paren[1]))
+      working = working.slice(0, paren.index).trim()
+      continue
+    }
+  }
+  const yearDash = /\s+-\s+((?:19|20)\d{2})\s*$/.exec(working)
+  if (yearDash) {
+    tags.unshift(yearDash[1])
+    working = working.slice(0, yearDash.index).trim()
+  }
+  // why: TCGplayer appends " - 050/088" or " 094/165" to promo/variant titles; stripping it groups the variant under the base Pokémon name.
+  working = working
+    .replace(/\s+-\s+[a-z]{0,4}\d{1,4}[a-z]?(?:\/[a-z]{0,4}\d{1,4})?\s*$/i, "")
+    .replace(/\s+\d{1,4}[a-z]?\/\d{2,4}\s*$/i, "")
+    .trim()
+  if (rule.prefixVariant && tags.length > 0 && !tags[0].toLowerCase().includes("prize pack")) {
+    tags.unshift(rule.prefixVariant)
+  }
+  const variant = tags.length > 0 ? tags.join(" · ") : rule.defaultVariant
+  return { baseName: working || rawName.trim(), ...(variant ? { variant } : {}) }
+}
+
 function indexGroupProducts(
   products: readonly TcgcsvProduct[],
   prices: readonly TcgcsvPrice[],
@@ -328,20 +401,41 @@ export async function buildPokemonPrintingsAndPrices(
   }
 
   const groupIndexes = new Map<number, ReturnType<typeof indexGroupProducts>>()
-  await mapConcurrent([...matchedGroupIds], CONCURRENCY, async (groupId) => {
-    const [products, prices] = await Promise.all([
-      fetchTcgcsvGroupProducts(TCGCSV_POKEMON_CATEGORY_ID, groupId, fetcher),
-      fetchTcgcsvGroupPrices(TCGCSV_POKEMON_CATEGORY_ID, groupId, fetcher),
-    ])
-    groupIndexes.set(groupId, indexGroupProducts(products, prices))
-  })
+  const supplementalGroups = tcgcsvGroups
+    .filter((group) => !matchedGroupIds.has(group.groupId))
+    .flatMap((group) => {
+      const rule = SUPPLEMENTAL_GROUP_RULES.find((candidate) => candidate.match.test(group.name))
+      return rule ? [{ group, rule }] : []
+    })
+  const supplementalPayloads = new Map<
+    number,
+    { products: TcgcsvProduct[]; prices: TcgcsvPrice[] }
+  >()
+
+  await mapConcurrent(
+    [...matchedGroupIds, ...supplementalGroups.map(({ group }) => group.groupId)],
+    CONCURRENCY,
+    async (groupId) => {
+      const [products, prices] = await Promise.all([
+        fetchTcgcsvGroupProducts(TCGCSV_POKEMON_CATEGORY_ID, groupId, fetcher),
+        fetchTcgcsvGroupPrices(TCGCSV_POKEMON_CATEGORY_ID, groupId, fetcher),
+      ])
+      if (matchedGroupIds.has(groupId)) {
+        groupIndexes.set(groupId, indexGroupProducts(products, prices))
+      } else {
+        supplementalPayloads.set(groupId, { products, prices })
+      }
+    },
+  )
 
   const sets: Record<string, string> = {}
   const setYears: Record<string, number> = {}
   const setCardCounts = new Map<string, number>()
   const rows: MtgPrintingTuple[] = []
   const prices: Record<string, MtgPriceTuple> = {}
+  const emittedProductIds = new Set<number>()
   let matchedCount = 0
+  let supplementalCount = 0
 
   for (const set of tcgdexSets) {
     const setCode = (set.officialCode?.split(":")[0] ?? set.tcgOnline ?? set.id).toLowerCase()
@@ -361,7 +455,10 @@ export async function buildPokemonPrintingsAndPrices(
       const matched = groupIndex
         ? pickProductForCard(groupIndex, card.localId, card.name)
         : undefined
-      if (matched) matchedCount += 1
+      if (matched) {
+        matchedCount += 1
+        emittedProductIds.add(matched.productId)
+      }
       const collectorNumber =
         set.officialCount && set.officialCount > 0 && /^\d+[a-z]?$/i.test(card.localId)
           ? `${card.localId}/${set.officialCount}`
@@ -392,10 +489,56 @@ export async function buildPokemonPrintingsAndPrices(
     }
   }
 
+  for (const { group, rule } of supplementalGroups) {
+    const payload = supplementalPayloads.get(group.groupId)
+    if (!payload) continue
+    const pricesByProduct = new Map<number, TcgcsvPrice[]>()
+    for (const price of payload.prices) {
+      const list = pricesByProduct.get(price.productId) ?? []
+      list.push(price)
+      pricesByProduct.set(price.productId, list)
+    }
+    const setCode = rule.setCode
+    if (!sets[setCode]) sets[setCode] = group.name
+    for (const product of payload.products) {
+      if (emittedProductIds.has(product.productId)) continue
+      const collectorNumber = extendedDataValue(product, "Number")
+      if (!collectorNumber) continue
+      const { baseName, variant } = parseSupplementalPokemonProduct(product.name, rule)
+      if (!baseName) continue
+      const summary = summarizeProductPrices(pricesByProduct.get(product.productId) ?? [])
+      const printingId = `tcg:${product.productId}`
+      emittedProductIds.add(product.productId)
+      supplementalCount += 1
+      const row: MtgPrintingTuple = [
+        printingId,
+        printingId,
+        baseName,
+        setCode,
+        collectorNumber,
+        encodeRarity(extendedDataValue(product, "Rarity")),
+        encodeFinishes(summary.finishes),
+        product.productId,
+        product.imageUrl ?? "",
+        "",
+      ]
+      if (variant) row.push(variant)
+      rows.push(row)
+      const values = new Array<number | undefined>(EXTRA_FINISH_PRICE_COLUMN + 1)
+      values[0] = summary.normalCents
+      values[1] = summary.foilCents
+      values[EXTRA_FINISH_PRICE_COLUMN] = summary.reverseHoloCents
+      const tuple = trimPriceTuple(values)
+      if (tuple) prices[printingId] = tuple
+    }
+  }
+
   report({
     event: "pokemon_catalog_joined",
     tcgdexSets: tcgdexSets.length,
     matchedSets: setToGroup.size,
+    supplementalGroups: supplementalGroups.length,
+    supplementalCards: supplementalCount,
     totalCards: rows.length,
     matchedProducts: matchedCount,
     pricedCards: Object.keys(prices).length,

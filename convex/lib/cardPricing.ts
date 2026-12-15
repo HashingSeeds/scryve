@@ -44,6 +44,7 @@ export type MtgPrintingTuple = [
   imagePath: string,
   // why: the artist line is what reads on pre-2015 frames, which print no set code and a collector number too small to read.
   artist: string,
+  variant?: string,
 ]
 
 export interface MtgPrintingsPack {
@@ -89,6 +90,7 @@ export interface DecodedPrinting {
   imageUrl?: string
   smallImageUrl?: string
   artist?: string
+  variant?: string
 }
 
 export interface DecodedPrice {
@@ -297,6 +299,7 @@ export function decodeMtgPrintingsPack(value: unknown): {
       tcgplayerId,
       imagePath,
       artist,
+      variant,
     ] = row
     if (
       typeof printingId !== "string" ||
@@ -327,6 +330,7 @@ export function decodeMtgPrintingsPack(value: unknown): {
       ...(imageUrl ? { imageUrl } : {}),
       ...(smallImageUrl ? { smallImageUrl } : {}),
       ...(typeof artist === "string" && artist ? { artist } : {}),
+      ...(typeof variant === "string" && variant ? { variant } : {}),
     })
   }
   return {

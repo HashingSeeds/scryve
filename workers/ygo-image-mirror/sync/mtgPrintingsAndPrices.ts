@@ -387,6 +387,40 @@ export async function fetchManaPoolPrices(
   return result
 }
 
+const SCRYFALL_VARIANT_LABELS: Readonly<Record<string, string>> = {
+  galaxyfoil: "Galaxy Foil",
+  surgefoil: "Surge Foil",
+  textured: "Textured Foil",
+  confettifoil: "Confetti Foil",
+  halofoil: "Halo Foil",
+  raisedfoil: "Raised Foil",
+  oilslick: "Oil Slick Foil",
+  stepandcompleat: "Step-and-Compleat Foil",
+  fracturefoil: "Fracture Foil",
+  ripplefoil: "Ripple Foil",
+  gilded: "Gilded Foil",
+  doublerainbow: "Double Rainbow Foil",
+  rainbowfoil: "Rainbow Foil",
+  silverfoil: "Silver Foil",
+  firstplacefoil: "First-Place Foil",
+  singularityfoil: "Singularity Foil",
+  cosmicfoil: "Cosmic Foil",
+  neonink: "Neon Ink Foil",
+  manafoil: "Mana Foil",
+  dragonscalefoil: "Dragonscale Foil",
+  serialized: "Serialized",
+}
+
+function printingVariant(raw: Record<string, unknown>): string | undefined {
+  if (!Array.isArray(raw.promo_types)) return undefined
+  for (const entry of raw.promo_types) {
+    if (typeof entry !== "string") continue
+    const label = SCRYFALL_VARIANT_LABELS[entry.toLowerCase()]
+    if (label) return label
+  }
+  return undefined
+}
+
 function printingImagePath(raw: Record<string, unknown>): string {
   const imageUris = objectRecord(raw.image_uris)
   const face = Array.isArray(raw.card_faces) ? objectRecord(raw.card_faces[0]) : null
@@ -479,7 +513,8 @@ export async function buildMtgPrintingsAndPrices(
         ? raw.tcgplayer_id
         : 0
 
-    rows.push([
+    const variant = printingVariant(raw)
+    const row: MtgPrintingTuple = [
       scryfallId,
       oracleId,
       name,
@@ -490,7 +525,9 @@ export async function buildMtgPrintingsAndPrices(
       tcgplayerId,
       printingImagePath(raw),
       printingArtist(raw),
-    ])
+    ]
+    if (variant) row.push(variant)
+    rows.push(row)
 
     const rawPrices = objectRecord(raw.prices)
     const ck = ckPrices.get(scryfallId)

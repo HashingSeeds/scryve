@@ -68,7 +68,7 @@ export function PrintingList({
               <Text
                 weight="medium"
                 numberOfLines={1}
-                text={item.setName ?? item.setCode.toUpperCase()}
+                text={joinParts([item.setName ?? item.setCode.toUpperCase(), item.variant])}
               />
               <Text
                 size="xs"

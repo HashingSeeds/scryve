@@ -2,6 +2,7 @@ import { gunzipSync } from "node:zlib"
 
 import {
   buildPokemonPrintingsAndPrices,
+  parseSupplementalPokemonProduct,
   syncPokemonPrintingsAndPrices,
 } from "./pokemonPrintingsAndPrices"
 import {
@@ -148,5 +149,53 @@ describe("pokemonPrintingsAndPrices", () => {
       "https://ygo-images.scryve.sow.care/datasets/pokemon/printings.json",
       "https://ygo-images.scryve.sow.care/datasets/pokemon/prices.json",
     ])
+  })
+
+  it("parses supplemental Pokémon variant titles into clean base names and variant labels", () => {
+    expect(parseSupplementalPokemonProduct("Gengar - 050/088 (Cosmos Holo)", {})).toEqual({
+      baseName: "Gengar",
+      variant: "Cosmos Holo",
+    })
+    expect(
+      parseSupplementalPokemonProduct("Gengar (Cosmos Holo) (Gamestop Exclusive)", {}),
+    ).toEqual({
+      baseName: "Gengar",
+      variant: "Cosmos Holo · Gamestop Exclusive",
+    })
+    expect(
+      parseSupplementalPokemonProduct("Hisuian Decidueye VSTAR - 2022 (Ondrej Skubal)", {
+        defaultVariant: "World Championship",
+      }),
+    ).toEqual({
+      baseName: "Hisuian Decidueye VSTAR",
+      variant: "2022 · Ondrej Skubal",
+    })
+    expect(
+      parseSupplementalPokemonProduct("Zeraora - 078/182 (Cosmos Holo)", {
+        defaultVariant: "Prize Pack",
+        prefixVariant: "Prize Pack",
+      }),
+    ).toEqual({
+      baseName: "Zeraora",
+      variant: "Prize Pack · Cosmos Holo",
+    })
+    expect(
+      parseSupplementalPokemonProduct("Gengar - 050/088", {
+        defaultVariant: "Prize Pack",
+        prefixVariant: "Prize Pack",
+      }),
+    ).toEqual({
+      baseName: "Gengar",
+      variant: "Prize Pack",
+    })
+    expect(
+      parseSupplementalPokemonProduct(
+        "Quick Ball - 237/264 (North America Championships) [Staff]",
+        { defaultVariant: "League Promo" },
+      ),
+    ).toEqual({
+      baseName: "Quick Ball",
+      variant: "North America Championships · Staff",
+    })
   })
 })

@@ -292,6 +292,7 @@ async function fetchStaleCatalog(
           imageUrl: item.imageUrl,
           smallImageUrl: item.smallImageUrl,
           artist: item.artist,
+          variant: item.variant,
         }))
         pack.printings.length = 0
         if (rows.length === 0) throw new Error("Catalog printings pack is empty")
@@ -685,10 +686,11 @@ export function resolveScannedPrinting(
     Boolean(collector && hintDenominator && sameNumber(candidate) && sameDenominator(candidate))
   const setYears = hint.copyrightYear ? catalogSetYears(game) : undefined
 
-  // why: what the card reads (artist, copyright year) outranks priced-set preference and finish, which only break ties.
+  // why: what the card reads (artist, copyright year) outranks base-set, priced-set, and finish preferences, which only break ties.
   const tieOrder = (candidate: CatalogPrinting) =>
-    (hint.artist && candidate.artist === hint.artist ? 0 : 8) +
-    (hint.copyrightYear && setYears?.get(candidate.setCode) === hint.copyrightYear ? 0 : 4) +
+    (hint.artist && candidate.artist === hint.artist ? 0 : 16) +
+    (hint.copyrightYear && setYears?.get(candidate.setCode) === hint.copyrightYear ? 0 : 8) +
+    (candidate.variant ? 4 : 0) +
     (candidate.tcgplayerId ? 0 : 2) +
     (supportsFinish(candidate, requestedFinish) ? 0 : 1)
   const pickFrom = (pool: readonly CatalogPrinting[]) => {

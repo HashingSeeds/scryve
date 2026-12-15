@@ -34,13 +34,21 @@ import { Screen } from "@/components/Screen"
 import { Sheet } from "@/components/Sheet"
 import { $sizeStyles, Text } from "@/components/Text"
 import { TextField } from "@/components/TextField"
-import { lookupPrintingPrice, normalizePrintingName } from "@/features/collection/cardPricing"
+import {
+  listCardPrintings,
+  lookupPrintingPrice,
+  normalizePrintingName,
+} from "@/features/collection/cardPricing"
 import {
   catalogSetYears,
   resolveScannedPrinting,
   scanHintForCard,
   useCatalogSync,
 } from "@/features/collection/catalogSync"
+import {
+  finishChoicesForPrinting,
+  isFoilTreatmentVariant,
+} from "@/features/collection/printingFinishes"
 import { PrintingPickerSheet } from "@/features/collection/PrintingPickerSheet"
 import {
   supportsCardScanning,
@@ -1437,6 +1445,17 @@ export function CardScanner({
         : undefined,
     [showPrereleaseHud, game, last?.printingId],
   )
+  const lastFinishChoices = useMemo(() => {
+    if (!lastPrinting) return []
+    const siblings = listCardPrintings(
+      game,
+      printingLevelIdentity
+        ? { name: lastPrinting.name }
+        : { name: lastPrinting.name, cardId: lastPrinting.cardId },
+      { cardIdMayBePrinting: true },
+    )
+    return finishChoicesForPrinting(game, lastPrinting, siblings, gameFinishes)
+  }, [game, lastPrinting, printingLevelIdentity, gameFinishes])
 
   function sectionLabel(id: string) {
     return deck?.sections.find((section) => section.id === id)?.label ?? id
@@ -1473,21 +1492,46 @@ export function CardScanner({
 
   function barItems(card: ScannedCard): ScanBarItem[] {
     const editsCopy = Boolean((onScanPrinting || deck) && onUpdatePrinting && lastPrinting)
-    const finishes = gameFinishes.filter((option) => lastPrinting?.finishes.includes(option))
+    const activeFoilVariant =
+      lastPrinting?.variant && isFoilTreatmentVariant(lastPrinting.variant)
+        ? lastPrinting.variant
+        : undefined
     const items: ScanBarItem[] = []
-    if (editsCopy)
+    if (editsCopy && lastPrinting) {
+      const currentChoiceIndex = lastFinishChoices.findIndex(
+        (choice) =>
+          choice.printing.printingId === lastPrinting.printingId && choice.finish === card.finish,
+      )
       items.push({
         key: "finish",
-        label: translate(`decks:cardScan.finish.${card.finish}`),
-        tone: card.finish === "nonfoil" ? "dim" : "tint",
+        label: activeFoilVariant ?? translate(`decks:cardScan.finish.${card.finish}`),
+        tone: card.finish === "nonfoil" && !activeFoilVariant ? "dim" : "tint",
         onPress:
-          finishes.length > 1
-            ? () =>
-                editCopy(card, {
-                  finish: finishes[(finishes.indexOf(card.finish) + 1) % finishes.length],
+          lastFinishChoices.length > 1
+            ? () => {
+                const next =
+                  lastFinishChoices[
+                    ((currentChoiceIndex >= 0 ? currentChoiceIndex : 0) + 1) %
+                      lastFinishChoices.length
+                  ]
+                const price = lookupPrintingPrice(
+                  game,
+                  next.printing.printingId,
+                  next.finish,
+                  card.condition,
+                )
+                editCard(card, {
+                  printing: next.printing,
+                  finish: next.finish,
+                  condition: card.condition,
+                  language: card.language,
+                  retailCents: price.retailCents,
+                  buylistCents: price.buylistCents,
                 })
+              }
             : undefined,
       })
+    }
     if (showPrereleaseHud && (onUpdatePrinting || card.state !== "added"))
       items.push({
         key: "printing",

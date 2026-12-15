@@ -54,7 +54,7 @@ export const SYSTEM_COMMERCE_CAPABILITIES: Readonly<Record<SystemId, SystemComme
     },
     pokemon: {
       printingsAndPrices: true,
-      printingsPackRevision: "years1",
+      printingsPackRevision: "variants1",
       scanning: true,
       scanProfile: "pokemon_tcg",
       printingLevelIdentity: true,
