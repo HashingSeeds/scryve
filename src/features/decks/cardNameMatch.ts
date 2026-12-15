@@ -296,8 +296,8 @@ function looksLikeTypeLine(line: string, profile: CollectorScanProfile = "magic"
   const spec = cardScanSpec(profile)
   const words = matchKey(line).split(" ")
   return words.some((word) => {
-    // why: a cost can lead the type line ("7LEADER"), so the digits come off before matching stop words.
-    const bare = word.replace(/^[^a-z]+/, "")
+    // why: a cost can lead a stacked type line ("7LEADER"), so the digits come off before matching stop words; games without a stacked band keep their exact parsing.
+    const bare = spec.titleAfterTypeLine ? word.replace(/^[^a-z]+/, "") : word
     return (
       spec.exactStopWords?.includes(bare) ||
       (bare.length >= spec.stopWordMinLength &&
@@ -343,6 +343,7 @@ export function namesFromCardTop(
   profile: CollectorScanProfile = "magic",
 ) {
   let lowest: CardNameMatch | undefined
+  let lowestBeforeType: CardNameMatch | undefined
   const seenNames: string[] = []
   const afterTypeLine = cardScanSpec(profile).titleAfterTypeLine
   let sawTypeLine = false
@@ -371,9 +372,12 @@ export function namesFromCardTop(
         break
       }
       // why: a card printed under another name shows its real name below it, and the printed name is the one to show.
+      if (!lowestBeforeType && afterTypeLine) lowestBeforeType = name
       if (!(name.name === lowest?.name && !name.printedName)) lowest = name
     }
   }
+  // why: a stacked profile that saw its category line but read no name after it cannot trust a name matched above the category line - that row belongs to a peeking card or the art.
+  if (afterTypeLine && sawTypeLine && lowest && lowest === lowestBeforeType) lowest = undefined
   const peeking = lowest ? seenNames.filter((name) => name !== lowest.name) : []
   // why: a stacked-subline profile never prints the card's name as the last band row, so a last-row match there is a subline unless a later frame corrects it.
   const sublineSuspect = Boolean(lowest && afterTypeLine && matchedLastRow)

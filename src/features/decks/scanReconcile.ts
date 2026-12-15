@@ -75,23 +75,20 @@ export function fastExactGate(input: {
   )
 }
 
-// why: two steady frames of the same misleading read can still add the wrong card, so games whose printing is part of identity need code evidence whenever another name in the band (a peeking card or a stacked subline) could claim the frame, when the only match sits where a subline prints, when the collector code also appeared in the title band (wrong layout), or when the frame's art is too far from the code's reference art (a different card sharing the code namespace).
+// why: two steady frames of the same misleading read can still add the wrong card; the checks apply only to stacked-title profiles, and a collector read there is necessary but never sufficient, because a wrong-layout or art-refuted code still names the wrong card.
 export function safeVoteAdd(input: {
   printingLevelIdentity: boolean
+  stackedTitleLayout?: boolean
   collectorNumber?: string
   conflictingNames: number
   sublineSuspect?: boolean
   codeInTitleBand?: boolean
   artRefuted?: boolean
 }): boolean {
-  return (
-    !input.printingLevelIdentity ||
-    Boolean(input.collectorNumber) ||
-    (input.conflictingNames === 0 &&
-      !input.sublineSuspect &&
-      !input.codeInTitleBand &&
-      !input.artRefuted)
-  )
+  if (!input.printingLevelIdentity) return true
+  if (!input.stackedTitleLayout) return true
+  if (input.codeInTitleBand || input.artRefuted) return false
+  return Boolean(input.collectorNumber) || (input.conflictingNames === 0 && !input.sublineSuspect)
 }
 
 // why: a shared code namespace (One Piece and Gundam both print STxx-xxx) makes a code-only read ambiguous across games; the frame's own art hash refutes the code's card when no reference is within the same tolerance art selection uses.

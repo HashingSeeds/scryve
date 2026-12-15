@@ -992,10 +992,21 @@ export function CardScanner({
       }
       return
     }
+    // why: the layout and art suspects are computed once per frame so the fast path and the vote gate cannot disagree; a code the frame's real bottom band read is the card's own even when a tilted duplicate also lands in the title band, but the fallback lowest-card lines are not a bottom band.
+    const stackedTitleLayout = Boolean(cardScanSpec(scanProfile).titleAfterTypeLine)
+    const layoutSuspect = codeInTitleBand(
+      frameBottomHint,
+      rowsFromCardTop,
+      scanProfile,
+      Boolean(photo.bottomLines?.length && frameBottomHint.collectorNumber),
+    )
+    const artRefuted = artRefutesCode({
+      artHash: frameArtHash.current,
+      printing: resolved.printing,
+    })
     // why: one face of a split card is often a common word ("Start"), a repeat within cooldown needs 2 steady frames, and games where many distinct cards share a base name (Pokémon) wait for 2 frames when no collector evidence is read yet so the bottom strip can lock in first.
     const fastExact =
-      !codeInTitleBand(frameBottomHint, rowsFromCardTop, scanProfile) &&
-      !artRefutesCode({ artHash: frameArtHash.current, printing: resolved.printing }) &&
+      (!stackedTitleLayout || (!layoutSuspect && !artRefuted)) &&
       fastExactGate({
         similarity: match.similarity,
         matchedOneFace: match.matchedOneFace,
@@ -1016,23 +1027,16 @@ export function CardScanner({
         if (!nameInFrame.current) setStatus("steady")
         return
       }
-      // why: two steady frames of the same misleading read can still add the wrong card, so a name-only vote needs an unambiguous, non-subline read for printing-level-identity games, and a code-only vote needs the layout and the frame's art to agree with the code's card.
+      // why: two steady frames of the same misleading read can still add the wrong card, so a stacked-title profile needs an unambiguous read or collector evidence whose layout and art agree with the code's card.
       if (
         !safeVoteAdd({
           printingLevelIdentity,
+          stackedTitleLayout,
           collectorNumber: bottomHint.collectorNumber,
           conflictingNames: peeking.length,
           sublineSuspect,
-          codeInTitleBand: codeInTitleBand(
-            frameBottomHint,
-            rowsFromCardTop,
-            scanProfile,
-            Boolean(frameBottomHint.collectorNumber),
-          ),
-          artRefuted: artRefutesCode({
-            artHash: frameArtHash.current,
-            printing: resolved.printing,
-          }),
+          codeInTitleBand: layoutSuspect,
+          artRefuted,
         })
       ) {
         candidateName.current = frameKey

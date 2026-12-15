@@ -9,6 +9,11 @@ describe("One Piece title-band name selection", () => {
     expect(namesFromCardTop(index, rows, "onepiece").match?.name).toBe("Portgas.D.Ace")
   })
 
+  it("drops a name matched above the category line when no name follows it", () => {
+    const rows = [["Whitebeard Pirates"], ["7LEADER"]]
+    expect(namesFromCardTop(index, rows, "onepiece").match).toBeUndefined()
+  })
+
   it("falls back to the lowest match when the category line is missed", () => {
     const rows = [["Portgas.D.Ace"], ["Whitebeard Pirates"]]
     expect(namesFromCardTop(index, rows, "onepiece").match?.name).toBe("Whitebeard Pirates")
