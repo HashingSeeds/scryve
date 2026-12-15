@@ -13,15 +13,13 @@ onFlowStart:
 - tapOn:
     id: "setup-button"
 - tapOn:
-    id: "game-sheet-new-game"
-- assertVisible: "New game"
-- tapOn:
     id: "player-count-6"
 - assertVisible:
     id: "player-count-6"
     selected: true
-- tapOn:
-    id: "start-game-button"
+# The sheet edits this unplayed board in place, so a relaunch is what clears it.
+- stopApp
+- launchApp
 - assertVisible:
     id: "life-seat-6-1"
 - tapOn:

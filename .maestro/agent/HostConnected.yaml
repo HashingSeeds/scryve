@@ -27,9 +27,7 @@ env:
       - tapOn:
           id: "setup-button"
       - tapOn:
-          id: "game-sheet-new-game"
-      - tapOn:
-          id: "mode-connected"
+          id: "game-sheet-host"
       - runFlow:
           when:
             visible:
