@@ -294,6 +294,7 @@ async function fetchStaleCatalog(
           smallImageUrl: item.smallImageUrl,
           artist: item.artist,
           variant: item.variant,
+          artHash: item.artHash,
         }))
         pack.printings.length = 0
         if (rows.length === 0) throw new Error("Catalog printings pack is empty")

@@ -965,24 +965,30 @@ function solRingPrintings(
     number: string
     finishes?: string[]
     artist?: string
+    artHash?: string
+    tcgplayerId?: number
   }[]
 ) {
   catalogDb.clearAll()
   catalogDb.replacePrintings(
     "mtg",
-    printings.map(({ id, set, number, finishes = ["nonfoil", "foil"], artist }) => ({
-      game: "mtg",
-      printingId: id,
-      cardId: "ora-sol",
-      name: "Sol Ring",
-      nameNormalized: "sol ring",
-      setCode: set,
-      setName: set,
-      collectorNumber: number,
-      rarity: "uncommon",
-      finishes,
-      artist,
-    })),
+    printings.map(
+      ({ id, set, number, finishes = ["nonfoil", "foil"], artist, artHash, tcgplayerId }) => ({
+        game: "mtg",
+        printingId: id,
+        cardId: "ora-sol",
+        name: "Sol Ring",
+        nameNormalized: "sol ring",
+        setCode: set,
+        setName: set,
+        collectorNumber: number,
+        rarity: "uncommon",
+        finishes,
+        artist,
+        artHash,
+        tcgplayerId,
+      }),
+    ),
     "v1",
   )
 }
@@ -1445,6 +1451,27 @@ test("a foil star seen while the name is out of frame upgrades the card its coll
   expect(onUpdatePrinting).toHaveBeenLastCalledWith(
     expect.any(Number),
     expect.objectContaining({ printingId: "tmc-sol", finish: "foil" }),
+  )
+  catalogDb.clearAll()
+})
+
+test("a later art hash replaces the same-code printing accepted first", async () => {
+  solRingPrintings(
+    { id: "tmc-base", set: "tmc", number: "100", artHash: "0808080808080808", tcgplayerId: 1 },
+    { id: "tmc-alt", set: "tmc", number: "100", artHash: "ffffffffffffffff" },
+  )
+  const { onScanPrinting, onUpdatePrinting } = renderPrintingScanner()
+  collectorFrame("100/350 U TMC • EN")
+  collectorFrame("100/350 U TMC • EN")
+  expect(onScanPrinting).toHaveBeenLastCalledWith(
+    expect.objectContaining({ printingId: "tmc-base" }),
+  )
+
+  collectorFrame("100/350 U TMC • EN", { artHash: "fffffffffffffff0" })
+  await act(async () => {})
+  expect(onUpdatePrinting).toHaveBeenLastCalledWith(
+    expect.any(Number),
+    expect.objectContaining({ printingId: "tmc-alt" }),
   )
   catalogDb.clearAll()
 })

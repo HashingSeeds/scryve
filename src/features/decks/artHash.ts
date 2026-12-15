@@ -60,6 +60,18 @@ export function artHashDistance(left: string, right: string): number | undefined
   return distance
 }
 
+export function artHashRefinesPrinting(
+  lastPrintingId: string | undefined,
+  next: { printingId: string; artHash?: string } | undefined,
+  scanned: string | undefined,
+): boolean {
+  if (!scanned || !next?.artHash || !lastPrintingId || next.printingId === lastPrintingId) {
+    return false
+  }
+  const distance = artHashDistance(scanned, next.artHash)
+  return distance !== undefined && distance <= ART_HASH_MATCH_DISTANCE
+}
+
 export function pickClosestArtHash<T extends { artHash?: string }>(
   printings: readonly T[],
   scanned: string | undefined,

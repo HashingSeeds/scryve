@@ -91,6 +91,7 @@ export interface DecodedPrinting {
   smallImageUrl?: string
   artist?: string
   variant?: string
+  artHash?: string
 }
 
 export interface DecodedPrice {
@@ -331,6 +332,10 @@ export function decodeMtgPrintingsPack(value: unknown): {
       ...(smallImageUrl ? { smallImageUrl } : {}),
       ...(typeof artist === "string" && artist ? { artist } : {}),
       ...(typeof variant === "string" && variant ? { variant } : {}),
+      // why: the hash is a later column, so packs written before it existed still decode.
+      ...(typeof row[11] === "string" && /^[0-9a-f]{16}$/.test(row[11])
+        ? { artHash: row[11] }
+        : {}),
     })
   }
   return {

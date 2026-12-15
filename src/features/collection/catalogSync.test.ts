@@ -811,48 +811,73 @@ describe("catalogSync", () => {
     )
   })
 
-  it("uses the art hash to choose between printings that share a set and number", () => {
-    catalogDb.replacePrintings(
-      "onepiece",
-      [
-        {
-          game: "onepiece",
-          printingId: "op01-001",
-          cardId: "zoro",
-          name: "Roronoa Zoro",
-          nameNormalized: "roronoa zoro",
-          setCode: "OP01",
-          collectorNumber: "001",
-          finishes: ["nonfoil"],
-          artHash: "0808080808080808",
-        },
-        {
-          game: "onepiece",
-          printingId: "op01-001-alt",
-          cardId: "zoro",
-          name: "Roronoa Zoro",
-          nameNormalized: "roronoa zoro",
-          setCode: "OP01",
-          collectorNumber: "001",
-          finishes: ["nonfoil"],
-          artHash: "ffffffffffffffff",
-        },
-      ],
-      "v1",
-    )
+  it("keeps an art hash from a synced pack and uses it instead of the stored fallback", async () => {
+    const mockFetch = jest.fn(async (input: string | URL | Request) => {
+      const url = typeof input === "string" ? input : input.toString()
+      if (url.includes("/datasets/mtg/printings.json")) {
+        return new Response(
+          JSON.stringify({
+            version: "2026-12-15",
+            sets: { cmm: "Commander Masters" },
+            rows: [
+              [
+                "sol-base",
+                "ora-sol",
+                "Sol Ring",
+                "cmm",
+                "410",
+                encodeRarity("uncommon"),
+                encodeFinishes(["nonfoil"]),
+                504123,
+                "front/1/2/base.jpg",
+                "",
+                "",
+                "0808080808080808",
+              ],
+              [
+                "sol-alt",
+                "ora-sol",
+                "Sol Ring",
+                "cmm",
+                "410",
+                encodeRarity("uncommon"),
+                encodeFinishes(["nonfoil"]),
+                0,
+                "front/1/2/alt.jpg",
+                "",
+                "",
+                "ffffffffffffffff",
+              ],
+            ],
+          }),
+          { status: 200 },
+        )
+      }
+      if (url.includes("/datasets/mtg/prices.json")) {
+        return new Response(
+          JSON.stringify({ version: "2026-12-15", asOf: 1, prices: { "sol-base": [100] } }),
+          {
+            status: 200,
+          },
+        )
+      }
+      throw new Error(`Unexpected url: ${url}`)
+    }) as unknown as typeof fetch
 
+    await syncCatalogPrintingsAndPrices("mtg", { fetcher: mockFetch, now: 1000 })
+
+    expect(catalogDb.getPrinting("mtg", "sol-alt")?.artHash).toBe("ffffffffffffffff")
+    expect(
+      resolveScannedPrinting("mtg", "Sol Ring", { setCode: "cmm", collectorNumber: "410" }).printing
+        ?.printingId,
+    ).toBe("sol-base")
     expect(
       resolveScannedPrinting(
-        "onepiece",
-        "Roronoa Zoro",
-        { setCode: "op01", collectorNumber: "001" },
-        { artHash: "0808080808080809" },
+        "mtg",
+        "Sol Ring",
+        { setCode: "cmm", collectorNumber: "410" },
+        { artHash: "fffffffffffffff0" },
       ).printing?.printingId,
-    ).toBe("op01-001")
-    expect(
-      catalogDb
-        .findPrintingsBySetNumber("onepiece", "OP01", "1")
-        .map((printing) => printing.printingId),
-    ).toEqual(["op01-001", "op01-001-alt"])
+    ).toBe("sol-alt")
   })
 })

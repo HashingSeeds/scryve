@@ -78,11 +78,6 @@ export interface CatalogDb {
     setCode: string,
     collectorNumber: string,
   ): CatalogPrinting | undefined
-  findPrintingsBySetNumber(
-    game: string,
-    setCode: string,
-    collectorNumber: string,
-  ): CatalogPrinting[]
   findPrintingsByCollectorRatio(
     game: string,
     numerator: string,

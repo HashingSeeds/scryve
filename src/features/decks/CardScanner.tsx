@@ -70,6 +70,7 @@ import { captureAnalytics } from "@/utils/analytics"
 import { storage } from "@/utils/storage"
 import { useReducedMotion } from "@/utils/useReducedMotion"
 
+import { artHashRefinesPrinting } from "./artHash"
 import {
   closestNamesFromCardTop,
   matchKey,
@@ -829,7 +830,9 @@ export function CardScanner({
     const evidence = printingEvidence(game, bottomHint, lockedSet)
     const wantsPrintingRefine =
       PRINTING_EVIDENCE_RANK[evidence] > PRINTING_EVIDENCE_RANK[last.evidence]
-    if (!wantsFoilUpgrade && !wantsFirstEdUpgrade && !wantsPrintingRefine) return
+    // why: set and number already count as the top evidence rank, so a hash that arrives on the next frame would never replace the first stored printing.
+    const wantsArtRefine = Boolean(frameArtHash.current && last.printingId)
+    if (!wantsFoilUpgrade && !wantsFirstEdUpgrade && !wantsPrintingRefine && !wantsArtRefine) return
     const targetFinish: CardFinish = wantsFoilUpgrade
       ? "foil"
       : wantsFirstEdUpgrade
@@ -854,9 +857,10 @@ export function CardScanner({
     const finishChanged = nextFinish !== last.finish
     const nextPrinting = refined.printing
     const printingChanged = Boolean(
-      wantsPrintingRefine &&
-      nextPrinting?.printingId &&
-      nextPrinting.printingId !== last.printingId,
+      (wantsPrintingRefine &&
+        nextPrinting?.printingId &&
+        nextPrinting.printingId !== last.printingId) ||
+      artHashRefinesPrinting(last.printingId, nextPrinting, frameArtHash.current),
     )
     const nextEvidence =
       wantsPrintingRefine && nextPrinting

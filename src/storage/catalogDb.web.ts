@@ -11,8 +11,6 @@ const printingsByKey = new Map<string, CatalogPrinting>()
 const printingsBySetNum = new Map<string, CatalogPrinting>()
 const printingsBySetNormNum = new Map<string, CatalogPrinting>()
 const printingsBySetPlainNum = new Map<string, CatalogPrinting>()
-const printingsBySetNumAll = new Map<string, CatalogPrinting[]>()
-const printingsBySetNormNumAll = new Map<string, CatalogPrinting[]>()
 const printingsByRatio = new Map<string, CatalogPrinting[]>()
 const printingsByName = new Map<string, CatalogPrinting[]>()
 const printingsByCardId = new Map<string, CatalogPrinting[]>()
@@ -71,12 +69,6 @@ export const catalogDb: CatalogDb = {
     for (const [key, entry] of printingsBySetPlainNum) {
       if (entry.game === game) printingsBySetPlainNum.delete(key)
     }
-    for (const key of printingsBySetNumAll.keys()) {
-      if (key.startsWith(`${game}\u0000`)) printingsBySetNumAll.delete(key)
-    }
-    for (const key of printingsBySetNormNumAll.keys()) {
-      if (key.startsWith(`${game}\u0000`)) printingsBySetNormNumAll.delete(key)
-    }
     for (const key of printingsByRatio.keys()) {
       if (key.startsWith(`${game}\u0000`)) printingsByRatio.delete(key)
     }
@@ -96,11 +88,10 @@ export const catalogDb: CatalogDb = {
         collectorNumber: row.collectorNumber.toLowerCase(),
       }
       printingsByKey.set(printingKey(game, normalized.printingId), normalized)
-      const exactKey = setNumKey(game, normalized.setCode, normalized.collectorNumber)
-      printingsBySetNum.set(exactKey, normalized)
-      const exactAll = printingsBySetNumAll.get(exactKey) ?? []
-      exactAll.push(normalized)
-      printingsBySetNumAll.set(exactKey, exactAll)
+      printingsBySetNum.set(
+        setNumKey(game, normalized.setCode, normalized.collectorNumber),
+        normalized,
+      )
       const normKey = setNumKey(
         game,
         normalized.setCode,
@@ -117,9 +108,6 @@ export const catalogDb: CatalogDb = {
       if (!printingsBySetPlainNum.has(plainKey)) {
         printingsBySetPlainNum.set(plainKey, normalized)
       }
-      const normAll = printingsBySetNormNumAll.get(normKey) ?? []
-      normAll.push(normalized)
-      printingsBySetNormNumAll.set(normKey, normAll)
       const ratioKey = collectorRatioKey(game, normalized.collectorNumber)
       if (ratioKey) {
         const byRatio = printingsByRatio.get(ratioKey) ?? []
@@ -197,16 +185,6 @@ export const catalogDb: CatalogDb = {
     if (normalized) return normalized
     return printingsBySetPlainNum.get(
       setNumKey(game, setCode.trim(), normalizeCollectorNumberPlain(collectorNumber)),
-    )
-  },
-
-  findPrintingsBySetNumber(game, setCode, collectorNumber) {
-    const direct = printingsBySetNumAll.get(setNumKey(game, setCode.trim(), collectorNumber.trim()))
-    if (direct && direct.length > 0) return direct
-    return (
-      printingsBySetNormNumAll.get(
-        setNumKey(game, setCode.trim(), normalizeCollectorNumber(collectorNumber)),
-      ) ?? []
     )
   },
 
@@ -319,8 +297,6 @@ export const catalogDb: CatalogDb = {
     printingsBySetNum.clear()
     printingsBySetNormNum.clear()
     printingsBySetPlainNum.clear()
-    printingsBySetNumAll.clear()
-    printingsBySetNormNumAll.clear()
     printingsByRatio.clear()
     printingsByName.clear()
     printingsByCardId.clear()

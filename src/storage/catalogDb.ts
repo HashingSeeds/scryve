@@ -780,32 +780,6 @@ const nativeCatalogDb: CatalogDb = {
     return fallback ? hydratePrinting(fallback) : undefined
   },
 
-  findPrintingsBySetNumber(game, setCode, collectorNumber) {
-    const normalizedSet = setCode.trim().toLowerCase()
-    const rawNumber = collectorNumber.trim().toLowerCase()
-    const numerator = rawNumber.split("/")[0]?.replace(/^0+/, "") || "0"
-    const db = openCatalogNativeDb()
-    const exact = db.getAllSync<RawPrintingRow>(
-      "SELECT * FROM printings WHERE game = ? AND set_code = ? AND collector_number = ?",
-      [game, normalizedSet, rawNumber],
-    )
-    if (exact.length > 0) return exact.map(hydratePrinting)
-    return db
-      .getAllSync<RawPrintingRow>(
-        `SELECT * FROM printings WHERE game = ? AND set_code = ? AND (
-          LOWER(collector_number) = ? OR
-          COALESCE(NULLIF(LTRIM(
-            LOWER(CASE WHEN INSTR(collector_number, '/') > 0
-              THEN SUBSTR(collector_number, 1, INSTR(collector_number, '/') - 1)
-              ELSE collector_number
-            END),
-            '0'), ''), '0') = ?
-        )`,
-        [game, normalizedSet, rawNumber, numerator],
-      )
-      .map(hydratePrinting)
-  },
-
   findPrintingsByCollectorRatio(game, numerator, denominator) {
     const normNum = numerator.trim().toLowerCase().replace(/^0+/, "") || "0"
     const normDen = denominator.trim().toLowerCase().replace(/^0+/, "") || "0"
