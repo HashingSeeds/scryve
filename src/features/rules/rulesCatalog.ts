@@ -73,8 +73,8 @@ export const GAME_RULES = {
       poison: "104.3d",
       energy: "107.14",
       commanderTax: "903.8",
-      monarch: "725",
-      initiative: "726",
+      monarch: "726",
+      initiative: "727",
     } satisfies Partial<Record<MagicTableItemId, string>>,
   },
   pokemon: {
