@@ -254,6 +254,22 @@ export const MAGIC_CARD_FILTERS = [
 
 export type MagicCardFilterId = (typeof MAGIC_CARD_FILTERS)[number]["id"]
 
+export type DeckAnalysisModel = "mtg" | "pokemon" | "ygo" | "lorcana" | "fab" | "onepiece"
+
+export type OpeningHandRule = {
+  readonly handSize: number
+  readonly extraDraw?: boolean
+}
+
+export type DeckAnalysisDefinition = {
+  readonly model: DeckAnalysisModel
+  readonly groupByType?: true
+  readonly versionDiff?: true
+  readonly opening: OpeningHandRule
+  readonly formatOpening?: Readonly<Record<string, Partial<OpeningHandRule>>>
+  readonly formatMinMain?: Readonly<Record<string, number>>
+}
+
 export type SystemDefinition = {
   readonly label: string
   readonly shortLabel: string
@@ -269,7 +285,7 @@ export type SystemDefinition = {
   readonly firstPlayer: FirstPlayerDefinition
   readonly mulligan?: { readonly handSize: number }
   readonly roundClock: RoundClockDefinition
-  readonly deckAnalysis: boolean
+  readonly deckAnalysis: false | DeckAnalysisDefinition
   readonly resultTracking: boolean
   readonly integration: IntegrationDefinition
   readonly cardFilters?: readonly CardFilterDefinition[]
@@ -469,7 +485,12 @@ export const SYSTEMS = {
     firstPlayer: { die: "d20", winnerChooses: false, twoPlayerCoinFlip: false },
     mulligan: { handSize: 7 },
     roundClock: { minutes: 50, endOfRoundTurns: 5, slowPlayTurns: 2 },
-    deckAnalysis: true,
+    deckAnalysis: {
+      model: "mtg",
+      groupByType: true,
+      versionDiff: true,
+      opening: { handSize: 7 },
+    },
     resultTracking: true,
     cardFilters: MAGIC_CARD_FILTERS,
     integration: {
@@ -526,7 +547,15 @@ export const SYSTEMS = {
     variants: [],
     firstPlayer: { die: "d6", winnerChooses: true, twoPlayerCoinFlip: true },
     roundClock: { minutes: 50, endOfRoundTurns: 0 },
-    deckAnalysis: false,
+    deckAnalysis: {
+      model: "ygo",
+      opening: { handSize: 5, extraDraw: true },
+      formatOpening: {
+        speed: { handSize: 4, extraDraw: false },
+        rush: { handSize: 4, extraDraw: false },
+      },
+      formatMinMain: { speed: 20 },
+    },
     resultTracking: true,
     integration: {
       identityNamespace: "ygoprodeck-card",
@@ -581,7 +610,10 @@ export const SYSTEMS = {
     variants: [],
     firstPlayer: { die: "d20", winnerChooses: false, twoPlayerCoinFlip: true },
     roundClock: { minutes: 50, bestOfOneMinutes: 30, endOfRoundTurns: 3, overtimeMinutes: 15 },
-    deckAnalysis: false,
+    deckAnalysis: {
+      model: "pokemon",
+      opening: { handSize: 7 },
+    },
     resultTracking: true,
     integration: {
       identityNamespace: "tcgdex-card",
@@ -654,7 +686,10 @@ export const SYSTEMS = {
     variants: [],
     firstPlayer: { die: "d6", winnerChooses: true, twoPlayerCoinFlip: false },
     roundClock: { minutes: 50, endOfRoundTurns: 5 },
-    deckAnalysis: false,
+    deckAnalysis: {
+      model: "lorcana",
+      opening: { handSize: 7 },
+    },
     resultTracking: true,
     integration: {
       identityNamespace: "lorcanajson-card",
@@ -775,7 +810,10 @@ export const SYSTEMS = {
     variants: [],
     firstPlayer: { die: "d6", winnerChooses: true, twoPlayerCoinFlip: false },
     roundClock: { minutes: 55, endOfRoundTurns: 1 },
-    deckAnalysis: false,
+    deckAnalysis: {
+      model: "fab",
+      opening: { handSize: 4 },
+    },
     resultTracking: true,
     integration: {
       identityNamespace: "fab-cube-card",
@@ -843,6 +881,7 @@ export const SYSTEMS = {
     variantGoals: { twoVsTwo: { kind: "race", to: 11 } },
     firstPlayer: { die: "d6", winnerChooses: true, twoPlayerCoinFlip: false },
     roundClock: { minutes: 50, endOfRoundTurns: 3 },
+    // why: Riot's Riftbound policy prohibits publishing or retaining metagame-defining statistics.
     deckAnalysis: false,
     resultTracking: false,
     integration: {
@@ -920,7 +959,10 @@ export const SYSTEMS = {
     variants: [],
     firstPlayer: { die: "d6", winnerChooses: true, twoPlayerCoinFlip: false },
     roundClock: { minutes: 35, endOfRoundTurns: 3 },
-    deckAnalysis: false,
+    deckAnalysis: {
+      model: "onepiece",
+      opening: { handSize: 5 },
+    },
     resultTracking: true,
     integration: {
       identityNamespace: "onepiece-card",

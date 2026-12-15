@@ -147,6 +147,24 @@ function choose(n: number, k: number) {
   return result
 }
 
+export function hypergeometric(
+  population: number,
+  successes: number,
+  draws: number,
+  atLeast: number,
+  atMost = draws,
+) {
+  if (population <= 0 || draws <= 0) return 0
+  const seen = Math.min(draws, population)
+  let chance = 0
+  for (let hit = Math.max(0, atLeast); hit <= Math.min(successes, seen, atMost); hit++) {
+    chance +=
+      (choose(successes, hit) * choose(population - successes, seen - hit)) /
+      choose(population, seen)
+  }
+  return Math.min(1, chance)
+}
+
 export function chanceOfLands(
   library: number,
   lands: number,
@@ -154,11 +172,7 @@ export function chanceOfLands(
   atLeast: number,
   atMost = seen,
 ) {
-  const draws = Math.min(seen, library)
-  let chance = 0
-  for (let hit = atLeast; hit <= Math.min(lands, draws, atMost); hit++)
-    chance += (choose(lands, hit) * choose(library - lands, draws - hit)) / choose(library, draws)
-  return Math.min(1, chance)
+  return hypergeometric(library, lands, seen, atLeast, atMost)
 }
 
 function formatDeckSize(format: string) {
@@ -168,12 +182,41 @@ function formatDeckSize(format: string) {
   return 60
 }
 
+export const MAGIC_CARD_TYPES = [
+  "creature",
+  "instant",
+  "sorcery",
+  "artifact",
+  "enchantment",
+  "planeswalker",
+  "battle",
+  "land",
+] as const
+export type MagicCardType = (typeof MAGIC_CARD_TYPES)[number]
+
+export function magicPrimaryCardType(details: AnalysisDetails): MagicCardType | undefined {
+  const front = details.typeLine?.split(" // ")[0] ?? ""
+  if (!front) return undefined
+  if (/\bLand\b/.test(front)) return "land"
+  if (/\bCreature\b/.test(front)) return "creature"
+  if (/\bPlaneswalker\b/.test(front)) return "planeswalker"
+  if (/\bBattle\b/.test(front)) return "battle"
+  if (/\bInstant\b/.test(front)) return "instant"
+  if (/\bSorcery\b/.test(front)) return "sorcery"
+  if (/\bArtifact\b/.test(front)) return "artifact"
+  if (/\bEnchantment\b/.test(front)) return "enchantment"
+  return undefined
+}
+
 export type DeckAnalysis = {
   incomplete?: { count: number; size: number }
   needsCommander: boolean
   missing: number
   detailed: number
   curve: number[]
+  creatureCurve: number[]
+  nonCreatureCurve: number[]
+  cardTypes: { type: MagicCardType; count: number }[]
   averageManaValue: number
   lands: number
   modalLands: number
@@ -211,6 +254,9 @@ export function analyzeDeck({
   )
 
   const curve = Array.from({ length: CURVE_BUCKETS }, () => 0)
+  const creatureCurve = Array.from({ length: CURVE_BUCKETS }, () => 0)
+  const nonCreatureCurve = Array.from({ length: CURVE_BUCKETS }, () => 0)
+  const typeCounts = new Map<MagicCardType, number>()
   const pips = new Map<ManaColor, number>()
   let spells = 0
   let totalValue = 0
@@ -223,15 +269,20 @@ export function analyzeDeck({
     for (const symbol of symbols(info.manaCost ?? ""))
       for (const color of colorsIn(`{${symbol}}`))
         pips.set(color, (pips.get(color) ?? 0) + quantity)
+    const primaryType = magicPrimaryCardType(info)
+    if (primaryType) typeCounts.set(primaryType, (typeCounts.get(primaryType) ?? 0) + quantity)
     if (isLand(info)) {
       lands += quantity
       continue
     }
     if (isModalLand(info)) modalLands += quantity
     const value = manaValue(info)
+    const bucket = Math.min(Math.floor(value), CURVE_BUCKETS - 1)
     spells += quantity
     totalValue += value * quantity
-    curve[Math.min(Math.floor(value), CURVE_BUCKETS - 1)] += quantity
+    curve[bucket] += quantity
+    if (primaryType === "creature") creatureCurve[bucket] += quantity
+    else nonCreatureCurve[bucket] += quantity
     if (isRamp(info)) ramp += quantity
     const cheap = karstenCheapSpell(info)
     if (cheap) cheapSpells += quantity
@@ -290,6 +341,12 @@ export function analyzeDeck({
     missing,
     detailed: known.reduce((total, entry) => total + entry.quantity, 0),
     curve,
+    creatureCurve,
+    nonCreatureCurve,
+    cardTypes: MAGIC_CARD_TYPES.flatMap((type) => {
+      const count = typeCounts.get(type) ?? 0
+      return count > 0 ? [{ type, count }] : []
+    }),
     averageManaValue,
     lands,
     modalLands,

@@ -498,7 +498,7 @@ async function fetchCardDetailsInternal(
 ): Promise<DetailBatch> {
   const format = options?.format
   const cached = loadCardDetails(store)
-  const wantsFacets = readsCardDetails(game)
+  const wantsFacets = readsCardDetails(game) || Boolean(systemDefinition(game)?.deckAnalysis)
   const cardMeta = new Map<string, { name: string; section: string }>()
   for (const card of cards) {
     const key = cardDetailsKey(card, game)

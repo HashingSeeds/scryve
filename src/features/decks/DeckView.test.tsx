@@ -353,6 +353,7 @@ it("lists deck rule warnings with their fix while building, never blocking the s
   const sheet = view.getByTestId("deck-issues-sheet")
   expect(within(sheet).getByText("Pouty Poro")).toBeTruthy()
   expect(within(sheet).getByText("4 → 3")).toBeTruthy()
+  expect(view.queryByTestId("deck-curve-strip")).toBeNull()
   expect(view.getByTestId("save-version-button")).toBeEnabled()
 })
 

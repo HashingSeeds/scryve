@@ -1044,7 +1044,11 @@ describe("AddDeckScreen", () => {
     await waitFor(() => expect(view.getByTestId("import-card-main-0")).toBeTruthy())
     expect(mockCatalogCardById).not.toHaveBeenCalled()
     fireEvent.press(view.getByTestId("import-card-main-0"))
-    await waitFor(() => expect(view.getByText("Effect Monster")).toBeTruthy())
+    await waitFor(() =>
+      expect(
+        within(view.getByTestId("card-focus-dialog")).getByText("Effect Monster"),
+      ).toBeTruthy(),
+    )
     expect(mockCatalogCardById).toHaveBeenCalledWith({
       game: "ygo",
       cardId: "14558127",
@@ -1075,7 +1079,11 @@ describe("AddDeckScreen", () => {
     await waitFor(() => expect(view.getByTestId("import-card-main-0")).toBeTruthy())
     expect(mockPokemonCardByReference).not.toHaveBeenCalled()
     fireEvent.press(view.getByTestId("import-card-main-0"))
-    await waitFor(() => expect(view.getByText("Pokemon · Basic · Fighting")).toBeTruthy())
+    await waitFor(() =>
+      expect(
+        within(view.getByTestId("card-focus-dialog")).getByText("Pokemon · Basic · Fighting"),
+      ).toBeTruthy(),
+    )
     expect(mockPokemonCardByReference).toHaveBeenCalledWith({
       name: "Riolu",
       originalReference: "MEG 76",
@@ -1801,7 +1809,11 @@ describe("AddDeckScreen", () => {
     expect(
       within(view.getByTestId("card-focus-dialog")).getByText("Ash Blossom & Joyous Spring"),
     ).toBeTruthy()
-    await waitFor(() => expect(view.getByText("Effect Monster")).toBeTruthy())
+    await waitFor(() =>
+      expect(
+        within(view.getByTestId("card-focus-dialog")).getByText("Effect Monster"),
+      ).toBeTruthy(),
+    )
     expect(mockCatalogCardById).toHaveBeenCalledWith({
       game: "ygo",
       cardId: "14558127",
@@ -1861,7 +1873,11 @@ describe("AddDeckScreen", () => {
     fireEvent.press(view.getByText("Lucario Hariyama"))
     fireEvent.press(view.getByTestId("import-card-main-0"))
 
-    await waitFor(() => expect(view.getByText("Pokemon · Basic · Fighting")).toBeTruthy())
+    await waitFor(() =>
+      expect(
+        within(view.getByTestId("card-focus-dialog")).getByText("Pokemon · Basic · Fighting"),
+      ).toBeTruthy(),
+    )
     expect(view.getByTestId("card-focus-image")).toBeTruthy()
     expect(mockPokemonCardByReference).toHaveBeenCalledWith({
       name: "Riolu",
