@@ -120,14 +120,50 @@ export function localCardsUrl(game: LocalCardGame) {
   return `https://ygo-images.scryve.sow.care${localCardsPath(game)}`
 }
 
-export function encodeLocalCards(version: string, cards: readonly LocalCard[]) {
-  return [JSON.stringify({ version }), ...cards.map((card) => JSON.stringify(card))].join("\n")
+export type KeywordReminder = {
+  text: string
+  cardName: string
+}
+
+export type KeywordReminderMap = Record<string, KeywordReminder>
+
+export function encodeLocalCards(
+  version: string,
+  cards: readonly LocalCard[],
+  keywordReminders?: KeywordReminderMap,
+) {
+  const header =
+    keywordReminders && Object.keys(keywordReminders).length > 0
+      ? { version, keywordReminders }
+      : { version }
+  return [JSON.stringify(header), ...cards.map((card) => JSON.stringify(card))].join("\n")
 }
 
 export function localCardsVersion(header: string): string {
   const version = objectRecord(JSON.parse(header))?.version
   if (typeof version !== "string") throw new Error("Local card file is missing its version")
   return version
+}
+
+export function localCardsKeywordReminders(header: string): KeywordReminderMap | undefined {
+  const raw = objectRecord(objectRecord(JSON.parse(header))?.keywordReminders)
+  if (!raw) return undefined
+  const entries: KeywordReminderMap = {}
+  let count = 0
+  for (const [key, value] of Object.entries(raw)) {
+    const entry = objectRecord(value)
+    if (
+      key.trim() &&
+      typeof entry?.text === "string" &&
+      entry.text.trim() &&
+      typeof entry.cardName === "string" &&
+      entry.cardName.trim()
+    ) {
+      entries[key] = { text: entry.text, cardName: entry.cardName }
+      count += 1
+    }
+  }
+  return count > 0 ? entries : undefined
 }
 
 export function decodeLocalCard(line: string): LocalCard | undefined {

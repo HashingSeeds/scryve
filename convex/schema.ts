@@ -1093,4 +1093,18 @@ export default defineSchema({
     reportedBy: v.optional(v.id("eventPlayers")),
     updatedAt: v.number(),
   }).index("by_event_and_round", ["eventId", "round"]),
+
+  rulesSources: defineTable({
+    game: v.string(),
+    url: v.string(),
+    version: v.string(),
+    updatedAt: v.number(),
+  }).index("by_game", ["game"]),
+
+  // why: kept separate from rulesSources so hourly no-op checks never invalidate every client's live rules subscription.
+  rulesSourceChecks: defineTable({
+    game: v.string(),
+    pageEtag: v.optional(v.string()),
+    checkedAt: v.number(),
+  }).index("by_game", ["game"]),
 })

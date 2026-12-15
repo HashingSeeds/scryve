@@ -70,6 +70,7 @@ crons.interval(
 )
 
 crons.interval("refresh deck catalogs", { hours: 24 }, internal.deckCatalogs.refreshScheduled, {})
+crons.interval("check rules updates", { hours: 1 }, internal.rulesSources.checkScheduled, {})
 
 for (const [game, { catalog }] of Object.entries(GAME_PROVIDERS)) {
   if (catalog.bulk)

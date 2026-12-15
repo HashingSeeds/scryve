@@ -335,6 +335,8 @@ export default {
     back: "الوجه الخلفي",
     loadingDetails: "جارٍ تحميل التفاصيل…",
     defineKeyword: "عرض تعريف {{keyword}}",
+    reminderText: "نص تذكيري",
+    fromCard: "من البطاقة {{card}}",
     showRules: "عرض القواعد",
     hideRules: "إخفاء القواعد",
     closeKeyword: "إغلاق التعريف",

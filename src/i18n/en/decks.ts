@@ -358,6 +358,10 @@ const decks = {
     loadingDetails: "Loading details…",
     // Screen reader action that shows what a card's keyword ability (such as Flying) means.
     defineKeyword: "Define {{keyword}}",
+    // Label shown when a keyword's explanation comes from card reminder text instead of a Comprehensive Rules entry.
+    reminderText: "Reminder text",
+    // Attribution naming the card whose reminder text explains a mechanic, e.g. "From The Borg Queen".
+    fromCard: "From {{card}}",
     // Expands a keyword's definition to list its numbered Comprehensive Rules entries.
     showRules: "Show rules",
     // Hides a keyword's numbered Comprehensive Rules entries again.

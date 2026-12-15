@@ -1,7 +1,9 @@
 import {
   addOfficialBulkRuling,
+  buildMagicKeywordReminders,
   decodeMagicRulingsEntry,
   encodeMagicRulings,
+  extractKeywordReminder,
   finalizeMagicRulings,
   magicDatasetCard,
   magicLocalCard,
@@ -222,5 +224,81 @@ describe("Magic bulk rulings", () => {
     const [header, ...lines] = encoded.split("\n")
     expect(magicRulingsVersion(header)).toBe("2026-12-14")
     expect(lines.map(decodeMagicRulingsEntry)).toEqual(entries)
+  })
+})
+
+describe("Magic keyword reminder extraction", () => {
+  it("extracts keyword action and keyword ability reminder text without grabbing flavor words", () => {
+    expect(
+      extractKeywordReminder(
+        "Assimilate that card. They put the rest on the bottom in a random order. (To assimilate a card, put it onto the battlefield under your control with a +1/+1 counter. It's a Borg artifact creature and loses all other creature types.)",
+        "Assimilate",
+      ),
+    ).toBe(
+      "To assimilate a card, put it onto the battlefield under your control with a +1/+1 counter. It's a Borg artifact creature and loses all other creature types.",
+    )
+    expect(
+      extractKeywordReminder(
+        "Beam me up {2}{W} (You may cast this card from your graveyard for {2}{W} if you also return a creature you control to its owner's hand. Then exile this spell.)",
+        "Beam me up",
+      ),
+    ).toBe(
+      "You may cast this card from your graveyard for {2}{W} if you also return a creature you control to its owner's hand. Then exile this spell.",
+    )
+    expect(
+      extractKeywordReminder(
+        "Machina — Equip {4} ({4}: Attach to target creature you control. Equip only as a sorcery.)",
+        "Machina",
+      ),
+    ).toBeUndefined()
+    expect(
+      extractKeywordReminder(
+        "Partner with Chakram Slinger (When this creature enters, target player may put Chakram Slinger into their hand from their library, then shuffle.)",
+        "Partner",
+      ),
+    ).toBeUndefined()
+    expect(
+      extractKeywordReminder(
+        "Partner with Chakram Slinger (When this creature enters, target player may put Chakram Slinger into their hand from their library, then shuffle.)",
+        "Partner with",
+      ),
+    ).toBe(
+      "When this creature enters, target player may put Chakram Slinger into their hand from their library, then shuffle.",
+    )
+  })
+
+  it("picks the most common wording across cards for each keyword", () => {
+    const reminders = buildMagicKeywordReminders([
+      {
+        name: "The Borg Queen",
+        keywords: "Assimilate",
+        oracleText:
+          "Assimilate that card. (To assimilate a card, put it onto the battlefield under your control with a +1/+1 counter.)",
+      },
+      {
+        name: "Borg Cube",
+        keywords: "Assimilate",
+        oracleText:
+          "Assimilate that card. (To assimilate a card, put it onto the battlefield under your control with a +1/+1 counter.)",
+      },
+      {
+        name: "Variant Card",
+        keywords: "Assimilate",
+        oracleText:
+          "Assimilate target creature. (To assimilate a permanent, gain control of it with a +1/+1 counter.)",
+      },
+      {
+        name: "Knight of Grace",
+        keywords: "Hexproof from",
+        oracleText:
+          "Hexproof from black (This creature can't be the target of black spells or abilities your opponents control.)",
+      },
+    ])
+    expect(reminders).toEqual({
+      Assimilate: {
+        text: "To assimilate a card, put it onto the battlefield under your control with a +1/+1 counter.",
+        cardName: "The Borg Queen",
+      },
+    })
   })
 })

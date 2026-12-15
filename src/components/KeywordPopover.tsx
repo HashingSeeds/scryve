@@ -54,6 +54,10 @@ export function KeywordPopover({
   const [lead, ...rest] = rule.rules
   const definition = rule.definition ?? lead?.text
   const rules = rule.definition ? rule.rules : rest
+  const ruleId = rule.id
+  const badge =
+    ruleId ??
+    translate(rule.source === "reminder" ? "decks:cardFocus.reminderText" : "play:rules.glossary")
   const inset = theme.spacing.sm
   const arrowLeft = anchor
     ? Math.min(Math.max(anchor.left - inset - ARROW / 2, ARROW), Math.max(ARROW, width - ARROW * 2))
@@ -75,7 +79,7 @@ export function KeywordPopover({
       ) : null}
       <View style={themed($header)}>
         <Text size="sm" weight="medium" numberOfLines={1} style={$flex} text={name} />
-        <Text size="xs" tone="dim" style={$ruleId} text={rule.id} />
+        <Text size="xs" tone="dim" style={$ruleId} text={badge} />
         <PressableIcon
           icon="x"
           size={18}
@@ -87,6 +91,14 @@ export function KeywordPopover({
         />
       </View>
       {definition ? <Text size="xs" text={definition} /> : null}
+      {!ruleId && rule.source === "reminder" && rule.sourceCard ? (
+        <Text
+          size="xxs"
+          tone="dim"
+          tx="decks:cardFocus.fromCard"
+          txOptions={{ card: rule.sourceCard }}
+        />
+      ) : null}
       {expanded
         ? rules.map((sub) => (
             <Text key={sub.id} size="xs" tone="dim">
@@ -96,7 +108,7 @@ export function KeywordPopover({
             </Text>
           ))
         : null}
-      {rules.length > 0 || onOpenRule ? (
+      {rules.length > 0 || (ruleId && onOpenRule) ? (
         <View style={themed($actions)}>
           {rules.length > 0 ? (
             <Pressable
@@ -112,11 +124,11 @@ export function KeywordPopover({
               />
             </Pressable>
           ) : null}
-          {onOpenRule ? (
+          {ruleId && onOpenRule ? (
             <Pressable
               testID="card-focus-keyword-open-rules"
               accessibilityRole="link"
-              onPress={() => onOpenRule(rule.id)}
+              onPress={() => onOpenRule(ruleId)}
               style={$openLink}
             >
               <Text size="xs" style={themed($link)} tx="play:rules.title" />

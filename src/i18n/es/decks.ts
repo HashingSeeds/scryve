@@ -327,6 +327,8 @@ export default {
     back: "Reverso",
     loadingDetails: "Cargando detalles…",
     defineKeyword: "Definir {{keyword}}",
+    reminderText: "Texto recordatorio",
+    fromCard: "De {{card}}",
     showRules: "Mostrar reglas",
     hideRules: "Ocultar reglas",
     closeKeyword: "Cerrar definición",

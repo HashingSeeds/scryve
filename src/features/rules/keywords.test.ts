@@ -141,3 +141,98 @@ it("explains a Flesh and Blood keyword with its rule text when the glossary has 
   expect(fabKeyword(fab, "Ward 10")?.id).toBe("8.3.20")
   expect(fabKeyword(fab, "Pairs")?.definition).toBe("Play it with CARD.")
 })
+
+it("resolves Magic keyword variants through glossary citations and See aliases", () => {
+  const expanded: ComprehensiveRules = {
+    chapters: [
+      {
+        id: "7",
+        title: "Additional Rules",
+        sections: [
+          {
+            id: "702",
+            title: "Keyword Abilities",
+            rules: [
+              { id: "702.11", text: "Hexproof", examples: [] },
+              {
+                id: "702.11a",
+                text: "Hexproof is a static ability.",
+                examples: [],
+              },
+              { id: "702.14", text: "Landwalk", examples: [] },
+              {
+                id: "702.14a",
+                text: "Landwalk is a generic term for abilities like swampwalk.",
+                examples: [],
+              },
+              { id: "702.124", text: "Partner", examples: [] },
+              { id: "702.124a", text: "Partner lets you have two commanders.", examples: [] },
+              { id: "702.145", text: "Daybound and Nightbound", examples: [] },
+              {
+                id: "702.145a",
+                text: "Daybound is found on the front faces of some double-faced cards.",
+                examples: [],
+              },
+            ],
+          },
+        ],
+      },
+    ],
+    glossary: [
+      {
+        term: "Hexproof",
+        text: "A keyword ability that precludes a permanent from being targeted. See rule 702.11, “Hexproof.”",
+      },
+      {
+        term: "Daybound",
+        text: "An ability on front faces. See rule 702.145, “Daybound and Nightbound.”",
+      },
+      {
+        term: "Forestwalk",
+        text: "See Landwalk.",
+      },
+      {
+        term: "Landwalk",
+        text: "A generic term for evasion abilities. See rule 702.14, “Landwalk.”",
+      },
+      {
+        term: "Partner, “Partner—[text],” “Partner with [name]”",
+        text: "A keyword ability that lets two legendary cards be your commander. See rule 702.124, “Partner.”",
+      },
+      {
+        term: "Doctor’s Companion",
+        text: "A partner ability that allows a player to play with two legendary creature cards as their commander if one of them has Doctor’s companion.",
+      },
+    ],
+    notice: [],
+  }
+
+  expect(magicKeyword(expanded, "Daybound")).toEqual({
+    id: "702.145",
+    source: "rules",
+    definition: "An ability on front faces.",
+    rules: [expanded.chapters[0].sections[0].rules[7]],
+  })
+  expect(magicKeyword(expanded, "Forestwalk")).toEqual({
+    id: "702.14",
+    source: "rules",
+    definition: "A generic term for evasion abilities.",
+    rules: [expanded.chapters[0].sections[0].rules[3]],
+  })
+  expect(magicKeyword(expanded, "Hexproof from")).toEqual({
+    id: "702.11",
+    definition: "A keyword ability that precludes a permanent from being targeted.",
+    rules: [expanded.chapters[0].sections[0].rules[1]],
+  })
+  expect(magicKeyword(expanded, "Partner with")).toEqual({
+    id: "702.124",
+    definition: "A keyword ability that lets two legendary cards be your commander.",
+    rules: [expanded.chapters[0].sections[0].rules[5]],
+  })
+  expect(magicKeyword(expanded, "Doctor's companion")).toEqual({
+    source: "glossary",
+    definition:
+      "A partner ability that allows a player to play with two legendary creature cards as their commander if one of them has Doctor’s companion.",
+    rules: [],
+  })
+})

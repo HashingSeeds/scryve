@@ -2,7 +2,7 @@ name: sync Magic dataset
 
 on:
   schedule:
-    - cron: "41 11 * * 1"
+    - cron: "41 11 * * *"
   workflow_dispatch:
     inputs:
       dry_run:

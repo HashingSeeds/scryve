@@ -5,7 +5,14 @@ import { storage } from "@/utils/storage"
 
 import * as comprehensiveRules from "./comprehensiveRules"
 import { GAME_RULES } from "./gameRules"
-import { downloadRules, loadStoredRules, prefetchRules, useComprehensiveRules } from "./rulesSource"
+import {
+  applyLiveRulesPointers,
+  clearLiveRulesPointers,
+  downloadRules,
+  loadStoredRules,
+  prefetchRules,
+  useComprehensiveRules,
+} from "./rulesSource"
 
 const MAGIC = GAME_RULES.mtg
 
@@ -265,4 +272,236 @@ it("downloads a PDF rules document, extracts text on-device, and caches the plai
   })
   expect(store.getString(`${ONEPIECE.cacheKey}.text.v1`)).toContain("1-2-1-1-1.")
   expect(loadStoredRules(ONEPIECE, store)?.rules).toBe(rules)
+})
+
+describe("applyLiveRulesPointers", () => {
+  afterEach(() => clearLiveRulesPointers())
+
+  it("refreshes cached rules when Convex pushes a newer URL and skips uncached games", async () => {
+    const store = memoryStore()
+    store.set("scryve.rules.url.v1", MAGIC.url)
+    store.set("scryve.rules.text.v1", SOURCE)
+    const newerUrl = "https://media.wizards.com/2026/downloads/MagicCompRules%2020261218.txt"
+    const newerSource = SOURCE.replace("September 25, 2026", "December 18, 2026")
+    const fetcher = jest.fn(async () => ({ ok: true, status: 200, text: async () => newerSource }))
+
+    applyLiveRulesPointers(
+      [
+        { source: MAGIC, pointer: { url: newerUrl, version: "20261218" } },
+        { source: GAME_RULES.fab, pointer: { url: GAME_RULES.fab.url, version: '"fab-v2"' } },
+      ],
+      store,
+      fetcher,
+    )
+
+    await waitFor(() =>
+      expect(loadStoredRules(MAGIC, store)?.rules.effectiveDate).toBe("December 18, 2026"),
+    )
+    expect(fetcher).toHaveBeenCalledTimes(1)
+    expect(fetcher).toHaveBeenCalledWith(newerUrl)
+    expect(store.getString("scryve.rules.url.v1")).toBe(newerUrl)
+    expect(store.getString("scryve.rules.version.v1")).toBe("20261218")
+  })
+
+  it("skips conditional revalidation on revalidate games once Convex's version matches stored version", async () => {
+    const FAB = GAME_RULES.fab
+    const fabText = [
+      "1 Game Concepts",
+      "1.0 General",
+      "1.0.1 First.",
+      "1 Glossary",
+      "1.-1.3 Ability",
+      "Text.",
+    ].join("\n")
+    const store = memoryStore()
+    store.set("scryve.rules.fab.url.v1", FAB.url)
+    store.set("scryve.rules.fab.text.v1", fabText)
+    store.set("scryve.rules.fab.version.v1", '"fab-v1"')
+    const fetcher = jest.fn(async () => ({ ok: true, status: 200, text: async () => fabText }))
+
+    applyLiveRulesPointers(
+      [{ source: FAB, pointer: { url: FAB.url, version: '"fab-v1"' } }],
+      store,
+      fetcher,
+    )
+    jest.useFakeTimers()
+    prefetchRules(FAB, store, fetcher)
+    await jest.runAllTimersAsync()
+    jest.useRealTimers()
+    expect(fetcher).not.toHaveBeenCalled()
+  })
+
+  it("starts a new fetch when a live update lands mid-download and ignores stale completion", async () => {
+    const store = memoryStore()
+    const olderUrl = MAGIC.url
+    const newerUrl = "https://media.wizards.com/2026/downloads/MagicCompRules%2020261218.txt"
+    const newerSource = SOURCE.replace("September 25, 2026", "December 18, 2026")
+    let resolveOld!: (value: { ok: true; status: 200; text: () => Promise<string> }) => void
+    const oldPromise = new Promise<{ ok: true; status: 200; text: () => Promise<string> }>(
+      (resolve) => {
+        resolveOld = resolve
+      },
+    )
+    const fetcher = jest.fn(async (url: string) =>
+      url === olderUrl
+        ? await oldPromise
+        : { ok: true as const, status: 200 as const, text: async () => newerSource },
+    )
+
+    store.set("scryve.rules.url.v1", olderUrl)
+    store.set("scryve.rules.text.v1", SOURCE)
+    const inFlight = downloadRules(MAGIC, store, fetcher)
+
+    applyLiveRulesPointers(
+      [{ source: MAGIC, pointer: { url: newerUrl, version: "20261218" } }],
+      store,
+      fetcher,
+    )
+    await waitFor(() =>
+      expect(loadStoredRules(MAGIC, store)?.rules.effectiveDate).toBe("December 18, 2026"),
+    )
+
+    resolveOld({ ok: true, status: 200, text: async () => SOURCE })
+    await inFlight
+    expect(loadStoredRules(MAGIC, store)?.rules.effectiveDate).toBe("December 18, 2026")
+    expect(store.getString("scryve.rules.url.v1")).toBe(newerUrl)
+  })
+
+  it("keeps a persisted newer live pointer on relaunch before Convex responds", async () => {
+    const store = memoryStore()
+    const newerUrl = "https://media.wizards.com/2026/downloads/MagicCompRules%2020261218.txt"
+    const newerSource = SOURCE.replace("September 25, 2026", "December 18, 2026")
+    store.set("scryve.rules.url.v1", MAGIC.url)
+    store.set("scryve.rules.text.v1", SOURCE)
+    const fetcher = jest.fn(async () => ({ ok: true, status: 200, text: async () => newerSource }))
+
+    applyLiveRulesPointers(
+      [{ source: MAGIC, pointer: { url: newerUrl, version: "20261218" } }],
+      store,
+      fetcher,
+    )
+    await waitFor(() =>
+      expect(loadStoredRules(MAGIC, store)?.rules.effectiveDate).toBe("December 18, 2026"),
+    )
+
+    clearLiveRulesPointers()
+    fetcher.mockClear()
+    jest.useFakeTimers()
+    prefetchRules(MAGIC, store, fetcher)
+    await jest.runAllTimersAsync()
+    jest.useRealTimers()
+    expect(fetcher).not.toHaveBeenCalled()
+    expect(loadStoredRules(MAGIC, store)?.rules.effectiveDate).toBe("December 18, 2026")
+  })
+
+  it("fetches unconditionally when Convex announces a new version and records the response validator", async () => {
+    const FAB = GAME_RULES.fab
+    const fabText = (rule: string) =>
+      [
+        "1 Game Concepts",
+        "1.0 General",
+        `1.0.1 ${rule}`,
+        "1 Glossary",
+        "1.-1.3 Ability",
+        "Text.",
+      ].join("\n")
+    const store = memoryStore()
+    store.set("scryve.rules.fab.url.v1", FAB.url)
+    store.set("scryve.rules.fab.text.v1", fabText("Old."))
+    store.set("scryve.rules.fab.etag.v1", '"fab-v1"')
+    store.set("scryve.rules.fab.version.v1", '"fab-v1"')
+
+    const fetcher = jest.fn(async () => ({
+      ok: true,
+      status: 200,
+      headers: new Headers({ ETag: '"fab-v1"' }),
+      text: async () => fabText("Still old from lagging edge."),
+    }))
+    applyLiveRulesPointers(
+      [{ source: FAB, pointer: { url: FAB.url, version: '"fab-v2"' } }],
+      store,
+      fetcher,
+    )
+    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1))
+    expect(fetcher).toHaveBeenCalledWith(FAB.url)
+    expect(store.getString("scryve.rules.fab.version.v1")).toBe('"fab-v1"')
+  })
+
+  it("refreshes a fresh install when a live update arrives during its first in-flight download", async () => {
+    const store = memoryStore()
+    const newerUrl = "https://media.wizards.com/2026/downloads/MagicCompRules%2020261218.txt"
+    const newerSource = SOURCE.replace("September 25, 2026", "December 18, 2026")
+    let resolveOld!: (value: { ok: true; status: 200; text: () => Promise<string> }) => void
+    const oldPromise = new Promise<{ ok: true; status: 200; text: () => Promise<string> }>(
+      (resolve) => {
+        resolveOld = resolve
+      },
+    )
+    const fetcher = jest.fn(async (url: string) =>
+      url === MAGIC.url
+        ? await oldPromise
+        : { ok: true as const, status: 200 as const, text: async () => newerSource },
+    )
+
+    const initial = downloadRules(MAGIC, store, fetcher)
+    applyLiveRulesPointers(
+      [{ source: MAGIC, pointer: { url: newerUrl, version: "20261218" } }],
+      store,
+      fetcher,
+    )
+    await waitFor(() =>
+      expect(loadStoredRules(MAGIC, store)?.rules.effectiveDate).toBe("December 18, 2026"),
+    )
+    resolveOld({ ok: true, status: 200, text: async () => SOURCE })
+    await initial
+    expect(loadStoredRules(MAGIC, store)?.rules.effectiveDate).toBe("December 18, 2026")
+  })
+
+  it("ignores a live pointer dated older than the bundled Magic rules URL", async () => {
+    const store = memoryStore()
+    const bundledSource = SOURCE.replace("September 25, 2026", "November 6, 2026")
+    store.set("scryve.rules.url.v1", MAGIC.url)
+    store.set("scryve.rules.text.v1", bundledSource)
+    const olderUrl = "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt"
+    const fetcher = jest.fn(async () => ({ ok: true, status: 200, text: async () => SOURCE }))
+
+    applyLiveRulesPointers(
+      [{ source: MAGIC, pointer: { url: olderUrl, version: "20260925" } }],
+      store,
+      fetcher,
+    )
+    expect(fetcher).not.toHaveBeenCalled()
+    expect(store.getString("scryve.rules.url.v1")).toBe(MAGIC.url)
+    expect(store.getString("scryve.rules.liveUrl.v1")).toBeUndefined()
+  })
+
+  it("does not stamp Convex's version on a revalidated 200 response lacking HTTP validators", async () => {
+    const FAB = GAME_RULES.fab
+    const fabText = [
+      "1 Game Concepts",
+      "1.0 General",
+      "1.0.1 First.",
+      "1 Glossary",
+      "1.-1.3 Ability",
+      "Text.",
+    ].join("\n")
+    const store = memoryStore()
+    store.set("scryve.rules.fab.url.v1", FAB.url)
+    store.set("scryve.rules.fab.text.v1", fabText)
+    store.set("scryve.rules.fab.version.v1", '"fab-v1"')
+
+    const fetcher = jest.fn(async () => ({
+      ok: true,
+      status: 200,
+      headers: new Headers(),
+      text: async () => fabText,
+    }))
+    applyLiveRulesPointers(
+      [{ source: FAB, pointer: { url: FAB.url, version: '"fab-v2"' } }],
+      store,
+      fetcher,
+    )
+    await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1))
+    expect(store.getString("scryve.rules.fab.version.v1")).toBe('"fab-v1"')
+  })
 })
