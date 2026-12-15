@@ -584,6 +584,24 @@ export function cardScanSpec(profile: CollectorScanProfile = "magic"): CardScanS
   return CARD_SCAN_SPECS[profile]
 }
 
+// why: a code namespace can be shared between games (One Piece and Gundam both print STxx-xxx), so a collector code that also appears in the title band marks a wrong-layout read that must not vote a fallback in.
+export function codeInTitleBand(
+  hint: CollectorHint,
+  titleRows: readonly (readonly string[])[],
+  profile: CollectorScanProfile,
+): boolean {
+  const code = hint.collectorNumber?.trim().toUpperCase()
+  if (!code) return false
+  const extract = cardScanSpec(profile).extractHint
+  return titleRows.flat().some((line) => {
+    const found = extract([line])
+    return (
+      found.collectorNumber?.trim().toUpperCase() === code &&
+      (!hint.setCode || found.setCode?.toUpperCase() === hint.setCode.toUpperCase())
+    )
+  })
+}
+
 export function scanOcrBands(spec: CardScanSpec, platform: string): readonly CardScanOcrBand[] {
   if (platform === "android" && spec.androidOcrBands) return spec.androidOcrBands
   return spec.ocrBands

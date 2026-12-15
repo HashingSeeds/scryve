@@ -2,6 +2,7 @@ import { normalizePrintingName } from "@/features/collection/cardPricing"
 import { catalogDb } from "@/storage/catalogDb"
 import type { CatalogPrinting } from "@/storage/catalogDbTypes"
 
+import { ART_HASH_MATCH_DISTANCE, artHashDistance } from "./artHash"
 import { matchKey, type CardNameMatch } from "./cardNameMatch"
 import type { CollectorHint } from "./cardScan"
 import { catalogSetYears } from "../collection/catalogSync"
@@ -74,18 +75,33 @@ export function fastExactGate(input: {
   )
 }
 
-// why: two steady frames of the same misleading read can still add the wrong card, so games whose printing is part of identity need code evidence whenever another name in the band (a peeking card or a stacked subline) could claim the frame, or when the only match sits where a subline prints.
+// why: two steady frames of the same misleading read can still add the wrong card, so games whose printing is part of identity need code evidence whenever another name in the band (a peeking card or a stacked subline) could claim the frame, when the only match sits where a subline prints, when the collector code also appeared in the title band (wrong layout), or when the frame's art is too far from the code's reference art (a different card sharing the code namespace).
 export function safeVoteAdd(input: {
   printingLevelIdentity: boolean
   collectorNumber?: string
   conflictingNames: number
   sublineSuspect?: boolean
+  codeInTitleBand?: boolean
+  artRefuted?: boolean
 }): boolean {
   return (
     !input.printingLevelIdentity ||
     Boolean(input.collectorNumber) ||
-    (input.conflictingNames === 0 && !input.sublineSuspect)
+    (input.conflictingNames === 0 &&
+      !input.sublineSuspect &&
+      !input.codeInTitleBand &&
+      !input.artRefuted)
   )
+}
+
+// why: a shared code namespace (One Piece and Gundam both print STxx-xxx) makes a code-only read ambiguous across games; the frame's own art hash refutes the code's card when no reference is within the same tolerance art selection uses.
+export function artRefutesCode(input: {
+  artHash?: string
+  printing?: Pick<{ artHash?: string }, "artHash">
+}): boolean {
+  if (!input.artHash || !input.printing?.artHash) return false
+  const distance = artHashDistance(input.artHash, input.printing.artHash)
+  return distance !== undefined && distance > ART_HASH_MATCH_DISTANCE
 }
 
 export function reconcileReadWithHint(

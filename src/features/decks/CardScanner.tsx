@@ -79,6 +79,7 @@ import {
 import {
   COLLECTOR_LANGUAGES,
   cardScanSpec,
+  codeInTitleBand,
   collectorHintFromCardBottom,
   sameScanFrame,
   scanFrameKey,
@@ -110,6 +111,7 @@ import {
 } from "./ScanControls"
 import { SCAN_FLIGHT_MS, ScanFlight } from "./ScanFlight"
 import {
+  artRefutesCode,
   collectorKey,
   fastExactGate,
   printingEvidence,
@@ -836,7 +838,11 @@ export function CardScanner({
         : framedLineObjectsFromCardBottom(photo, framing)
     const frameBottomLines = frameBottomLineObjects.map((line) => line.text)
     const frameBottomHint = collectorHintFromCardBottom(frameBottomLines, scanProfile)
-    const { match: topRead, peeking, sublineSuspect } = nameIndex
+    const {
+      match: topRead,
+      peeking,
+      sublineSuspect,
+    } = nameIndex
       ? namesFromCardTop(nameIndex, rowsFromCardTop, scanProfile)
       : { match: undefined, peeking: [], sublineSuspect: false }
     const now = Date.now()
@@ -987,14 +993,17 @@ export function CardScanner({
       return
     }
     // why: one face of a split card is often a common word ("Start"), a repeat within cooldown needs 2 steady frames, and games where many distinct cards share a base name (Pokémon) wait for 2 frames when no collector evidence is read yet so the bottom strip can lock in first.
-    const fastExact = fastExactGate({
-      similarity: match.similarity,
-      matchedOneFace: match.matchedOneFace,
-      detected: Boolean(photo.cardCorners),
-      withinCooldown,
-      printingLevelIdentity,
-      evidence,
-    })
+    const fastExact =
+      !codeInTitleBand(frameBottomHint, rowsFromCardTop, scanProfile) &&
+      !artRefutesCode({ artHash: frameArtHash.current, printing: resolved.printing }) &&
+      fastExactGate({
+        similarity: match.similarity,
+        matchedOneFace: match.matchedOneFace,
+        detected: Boolean(photo.cardCorners),
+        withinCooldown,
+        printingLevelIdentity,
+        evidence,
+      })
     if (!fastExact) {
       recentVotes.current = [...recentVotes.current.slice(-2), frameKey]
       const votes = recentVotes.current.filter((entry) => entry === frameKey).length
@@ -1007,13 +1016,18 @@ export function CardScanner({
         if (!nameInFrame.current) setStatus("steady")
         return
       }
-      // why: two steady frames of the same misleading read can still add the wrong card, so a name-only vote needs an unambiguous, non-subline read for printing-level-identity games.
+      // why: two steady frames of the same misleading read can still add the wrong card, so a name-only vote needs an unambiguous, non-subline read for printing-level-identity games, and a code-only vote needs the layout and the frame's art to agree with the code's card.
       if (
         !safeVoteAdd({
           printingLevelIdentity,
           collectorNumber: bottomHint.collectorNumber,
           conflictingNames: peeking.length,
           sublineSuspect,
+          codeInTitleBand: codeInTitleBand(frameBottomHint, rowsFromCardTop, scanProfile),
+          artRefuted: artRefutesCode({
+            artHash: frameArtHash.current,
+            printing: resolved.printing,
+          }),
         })
       ) {
         candidateName.current = frameKey
