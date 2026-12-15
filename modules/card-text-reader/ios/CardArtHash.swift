@@ -39,24 +39,25 @@ func ocrBandRegion(
   margin: CGFloat
 ) -> CGRect {
   func lerp(_ a: CGPoint, _ b: CGPoint, _ t: CGFloat) -> CGPoint {
-    CGPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t)
+    let x = a.x + (b.x - a.x) * t
+    let y = a.y + (b.y - a.y) * t
+    return CGPoint(x: x, y: y)
   }
-  let points = [
-    lerp(topLeft, bottomLeft, band.top),
-    lerp(topRight, bottomRight, band.top),
-    lerp(topLeft, bottomLeft, band.bottom),
-    lerp(topRight, bottomRight, band.bottom),
-  ]
-  let minX = points.map(\.x).min() ?? 0
-  let maxX = points.map(\.x).max() ?? 1
-  let minY = points.map(\.y).min() ?? 0
-  let maxY = points.map(\.y).max() ?? 1
-  return CGRect(
-    x: minX - margin,
-    y: minY - margin,
-    width: (maxX - minX) + margin * 2,
-    height: (maxY - minY) + margin * 2
-  ).intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
+  let topEdgeLeft = lerp(topLeft, bottomLeft, band.top)
+  let topEdgeRight = lerp(topRight, bottomRight, band.top)
+  let bottomEdgeLeft = lerp(topLeft, bottomLeft, band.bottom)
+  let bottomEdgeRight = lerp(topRight, bottomRight, band.bottom)
+  let minX = min(min(topEdgeLeft.x, topEdgeRight.x), min(bottomEdgeLeft.x, bottomEdgeRight.x))
+  let maxX = max(max(topEdgeLeft.x, topEdgeRight.x), max(bottomEdgeLeft.x, bottomEdgeRight.x))
+  let minY = min(min(topEdgeLeft.y, topEdgeRight.y), min(bottomEdgeLeft.y, bottomEdgeRight.y))
+  let maxY = max(max(topEdgeLeft.y, topEdgeRight.y), max(bottomEdgeLeft.y, bottomEdgeRight.y))
+  let originX = minX - margin
+  let originY = minY - margin
+  let width = (maxX - minX) + (margin * 2)
+  let height = (maxY - minY) + (margin * 2)
+  let raw = CGRect(x: originX, y: originY, width: width, height: height)
+  let unit = CGRect(x: 0, y: 0, width: 1, height: 1)
+  return raw.intersection(unit)
 }
 
 func parseArtBand(_ raw: [String: Double]?) -> OcrBand? {
