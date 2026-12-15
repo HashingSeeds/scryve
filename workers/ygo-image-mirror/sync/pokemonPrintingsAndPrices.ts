@@ -271,6 +271,8 @@ function normalizeVariantTag(tag: string): string {
   if (/^water\s+web\s+holo(?:foil)?$/i.test(trimmed)) return "Water Web Holo"
   if (/^confetti\s+holo(?:foil)?$/i.test(trimmed)) return "Confetti Holo"
   if (/^reverse\s+holo(?:foil)?$/i.test(trimmed)) return "Reverse Holo"
+  if (/^poke ball pattern$/i.test(trimmed)) return "Poké Ball Pattern"
+  if (/^master ball pattern$/i.test(trimmed)) return "Master Ball Pattern"
   return trimmed
 }
 
@@ -392,15 +394,21 @@ export async function buildPokemonPrintingsAndPrices(
   const matchGroup = buildGroupMatcher(tcgcsvGroups)
   const matchedGroupIds = new Set<number>()
   const setToGroup = new Map<string, TcgcsvGroup>()
+  const groupSetCodeByGroup = new Map<number, string>()
   for (const set of tcgdexSets) {
     const group = matchGroup(set)
     if (group) {
       setToGroup.set(set.id, group)
       matchedGroupIds.add(group.groupId)
+      groupSetCodeByGroup.set(
+        group.groupId,
+        (set.officialCode?.split(":")[0] ?? set.tcgOnline ?? set.id).toLowerCase(),
+      )
     }
   }
 
   const groupIndexes = new Map<number, ReturnType<typeof indexGroupProducts>>()
+  const groupPayloads = new Map<number, { products: TcgcsvProduct[]; prices: TcgcsvPrice[] }>()
   const supplementalGroups = tcgcsvGroups
     .filter((group) => !matchedGroupIds.has(group.groupId))
     .flatMap((group) => {
@@ -421,6 +429,8 @@ export async function buildPokemonPrintingsAndPrices(
         fetchTcgcsvGroupPrices(TCGCSV_POKEMON_CATEGORY_ID, groupId, fetcher),
       ])
       if (matchedGroupIds.has(groupId)) {
+        const setCode = groupSetCodeByGroup.get(groupId)
+        if (setCode) groupPayloads.set(groupId, { products, prices })
         groupIndexes.set(groupId, indexGroupProducts(products, prices))
       } else {
         supplementalPayloads.set(groupId, { products, prices })
@@ -436,6 +446,7 @@ export async function buildPokemonPrintingsAndPrices(
   const emittedProductIds = new Set<number>()
   let matchedCount = 0
   let supplementalCount = 0
+  let mainSetVariantCount = 0
 
   for (const set of tcgdexSets) {
     const setCode = (set.officialCode?.split(":")[0] ?? set.tcgOnline ?? set.id).toLowerCase()
@@ -533,12 +544,56 @@ export async function buildPokemonPrintingsAndPrices(
     }
   }
 
+  for (const [groupId, payload] of groupPayloads) {
+    const setCode = groupSetCodeByGroup.get(groupId)
+    if (!setCode) continue
+    const pricesByProduct = new Map<number, TcgcsvPrice[]>()
+    for (const price of payload.prices) {
+      const list = pricesByProduct.get(price.productId) ?? []
+      list.push(price)
+      pricesByProduct.set(price.productId, list)
+    }
+    for (const product of payload.products) {
+      if (emittedProductIds.has(product.productId)) continue
+      const collectorNumber = extendedDataValue(product, "Number")
+      if (!collectorNumber) continue
+      const { baseName, variant } = parseSupplementalPokemonProduct(product.name, {})
+      // why: only explicit pattern variants; unnumbered sealed products are filtered by Number above.
+      if (!variant || !/ pattern$/i.test(variant) || !baseName) continue
+      const summary = summarizeProductPrices(pricesByProduct.get(product.productId) ?? [])
+      const printingId = `tcg:${product.productId}`
+      emittedProductIds.add(product.productId)
+      mainSetVariantCount += 1
+      const row: MtgPrintingTuple = [
+        printingId,
+        printingId,
+        baseName,
+        setCode,
+        collectorNumber,
+        encodeRarity(extendedDataValue(product, "Rarity")),
+        encodeFinishes(summary.finishes),
+        product.productId,
+        product.imageUrl ?? "",
+        "",
+      ]
+      row.push(variant)
+      rows.push(row)
+      const values = new Array<number | undefined>(EXTRA_FINISH_PRICE_COLUMN + 1)
+      values[0] = summary.normalCents
+      values[1] = summary.foilCents
+      values[EXTRA_FINISH_PRICE_COLUMN] = summary.reverseHoloCents
+      const tuple = trimPriceTuple(values)
+      if (tuple) prices[printingId] = tuple
+    }
+  }
+
   report({
     event: "pokemon_catalog_joined",
     tcgdexSets: tcgdexSets.length,
     matchedSets: setToGroup.size,
     supplementalGroups: supplementalGroups.length,
     supplementalCards: supplementalCount,
+    mainSetVariants: mainSetVariantCount,
     totalCards: rows.length,
     matchedProducts: matchedCount,
     pricedCards: Object.keys(prices).length,

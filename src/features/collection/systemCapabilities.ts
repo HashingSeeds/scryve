@@ -54,7 +54,8 @@ export const SYSTEM_COMMERCE_CAPABILITIES: Readonly<Record<SystemId, SystemComme
     },
     pokemon: {
       printingsAndPrices: true,
-      printingsPackRevision: "variants1",
+      // why: bumping this downloads the Pokémon pack again once on every install, past the CDN's day-long copy, for the Poké Ball / Master Ball pattern variant rows.
+      printingsPackRevision: "variants2",
       scanning: true,
       scanProfile: "pokemon_tcg",
       printingLevelIdentity: true,
