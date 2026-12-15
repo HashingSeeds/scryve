@@ -589,7 +589,10 @@ export function codeInTitleBand(
   hint: CollectorHint,
   titleRows: readonly (readonly string[])[],
   profile: CollectorScanProfile,
+  codeInBottomBand?: boolean,
 ): boolean {
+  // why: the bottom band is where the profile prints its code, so a code read there is the card's own code, and a tilted duplicate in the title band is not a wrong-layout marker.
+  if (codeInBottomBand) return false
   const code = hint.collectorNumber?.trim().toUpperCase()
   if (!code) return false
   const extract = cardScanSpec(profile).extractHint

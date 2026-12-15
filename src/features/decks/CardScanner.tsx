@@ -1023,7 +1023,12 @@ export function CardScanner({
           collectorNumber: bottomHint.collectorNumber,
           conflictingNames: peeking.length,
           sublineSuspect,
-          codeInTitleBand: codeInTitleBand(frameBottomHint, rowsFromCardTop, scanProfile),
+          codeInTitleBand: codeInTitleBand(
+            frameBottomHint,
+            rowsFromCardTop,
+            scanProfile,
+            Boolean(frameBottomHint.collectorNumber),
+          ),
           artRefuted: artRefutesCode({
             artHash: frameArtHash.current,
             printing: resolved.printing,

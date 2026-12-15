@@ -80,6 +80,7 @@ test("shared ST code: wrong-layout reads never add; the genuine card adds", () =
         copiesInDeck={() => 0}
         addCards={async (names) => names.map(() => ({}))}
         onScanPrinting={onScanPrinting}
+        onClose={jest.fn()}
       />
     </ThemeProvider>,
   )
