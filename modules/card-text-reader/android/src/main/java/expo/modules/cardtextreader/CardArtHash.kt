@@ -27,32 +27,6 @@ fun differenceHash(cells: IntArray): String {
   return bits.toULong().toString(16).padStart(16, '0')
 }
 
-fun artCellsFromUpright(
-  width: Int,
-  height: Int,
-  lumaAt: (Int, Int) -> Int,
-): IntArray {
-  val cells = IntArray(ART_HASH_COLS * ART_HASH_ROWS)
-  if (width < 2 || height < 2) return cells
-  for (row in 0 until ART_HASH_ROWS) {
-    for (col in 0 until ART_HASH_COLS) {
-      var sum = 0
-      for (j in 0 until ART_HASH_SAMPLES) {
-        for (i in 0 until ART_HASH_SAMPLES) {
-          val u = (col + (i + 0.5f) / ART_HASH_SAMPLES) / ART_HASH_COLS
-          val v = (row + (j + 0.5f) / ART_HASH_SAMPLES) / ART_HASH_ROWS
-          val x = (u * (width - 1)).roundToInt().coerceIn(0, width - 1)
-          val y = (v * (height - 1)).roundToInt().coerceIn(0, height - 1)
-          sum += lumaAt(x, y)
-        }
-      }
-      cells[row * ART_HASH_COLS + col] = (sum + ART_HASH_SAMPLES * ART_HASH_SAMPLES / 2) /
-        (ART_HASH_SAMPLES * ART_HASH_SAMPLES)
-    }
-  }
-  return cells
-}
-
 /** why: CameraX's `rotation` is clockwise, matching `cropRect`, so a hash of the upright card matches a stored render. */
 internal fun sensorPoint(
   uprightX: Float,

@@ -244,9 +244,16 @@ class CardArtHashTest {
       for (ux in left.toInt()..right.toInt()) {
         val u = (ux - left) / (right - left)
         val bright = u < 5f / 9f
-        val (sx, sy) = sensorPoint(ux.toFloat(), uy.toFloat(), sensorWidth, sensorHeight, rotation)
-        val x = sx.toInt().coerceIn(0, sensorWidth - 1)
-        val y = sy.toInt().coerceIn(0, sensorHeight - 1)
+        // why: written out from cropRect's 90° case, not from sensorPoint, so a bad transform fails this test.
+        val x: Int
+        val y: Int
+        if (rotation == 90) {
+          x = uy.coerceIn(0, sensorWidth - 1)
+          y = (sensorHeight - ux).coerceIn(0, sensorHeight - 1)
+        } else {
+          x = ux.coerceIn(0, sensorWidth - 1)
+          y = uy.coerceIn(0, sensorHeight - 1)
+        }
         plane[y * stride + x] = if (bright) 255.toByte() else 0
       }
     }
