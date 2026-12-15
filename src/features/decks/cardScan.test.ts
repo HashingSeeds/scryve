@@ -1,4 +1,10 @@
-import { cardTextLinesTopFirst, cardTitleVariants, collectorHintFromCardBottom } from "./cardScan"
+import {
+  cardScanSpec,
+  cardTextLinesTopFirst,
+  cardTitleVariants,
+  collectorHintFromCardBottom,
+  scanOcrBands,
+} from "./cardScan"
 
 describe("cardTextLinesTopFirst", () => {
   it("ranks a Magic card's name first and drops mana, numbers, and repeats", () => {
@@ -345,5 +351,23 @@ describe("collectorHintFromCardBottom", () => {
       language: "en",
       isFoilStar: true,
     })
+  })
+})
+
+describe("scanOcrBands", () => {
+  it("keeps Android's wider Magic crop and sends Yu-Gi-Oh!'s three bands to both platforms", () => {
+    const magic = cardScanSpec("magic")
+    expect(scanOcrBands(magic, "ios")).toEqual([
+      { top: 0, bottom: 0.24 },
+      { top: 0.8, bottom: 1 },
+    ])
+    expect(scanOcrBands(magic, "android")).toEqual([
+      { top: 0, bottom: 0.3 },
+      { top: 0.78, bottom: 1 },
+    ])
+    expect(scanOcrBands(cardScanSpec("yugioh"), "android")).toHaveLength(3)
+    expect(scanOcrBands(cardScanSpec("yugioh"), "ios")).toEqual(
+      scanOcrBands(cardScanSpec("yugioh"), "android"),
+    )
   })
 })

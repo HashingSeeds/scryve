@@ -74,9 +74,9 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
   private var lastFrameAt = 0L
   private var released = false
   private var plane = ByteArray(0)
+  private var planeRowStride = 0
   private val detectorScratch = CardDetectorScratch()
-  private var topNv21Buffer: ByteArray? = null
-  private var bottomNv21Buffer: ByteArray? = null
+  private var bandBuffers = arrayOfNulls<ByteArray>(4)
   private var lastCardAt = 0L
   private var showingCard = false
   private var pendingSceneChanged = false
@@ -90,6 +90,9 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
   @Volatile var minCardShare = DEFAULT_MIN_CARD_SHARE
   @Volatile var foilMatcher = FoilStarMatcher.DEFAULT
   @Volatile var bulkMode = false
+  @Volatile var cardAspect = CARD_ASPECT
+  @Volatile var configuredOcrBands: List<ScanBand> = DEFAULT_SCAN_BANDS
+  @Volatile var artBand: ScanBand? = null
 
   /** why: in view points, as React Native lays it out, not pixels. */
   @Volatile var guide: Box? = null
@@ -160,6 +163,22 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
     }
   }
 
+  fun setCardAspect(aspect: Double?) {
+    cardAspect = if (aspect != null && aspect.isFinite() && aspect in 0.5..1.0) {
+      aspect.toFloat()
+    } else {
+      CARD_ASPECT
+    }
+  }
+
+  fun setOcrBands(raw: List<Map<String, Double>>?) {
+    configuredOcrBands = parseScanBands(raw) ?: DEFAULT_SCAN_BANDS
+  }
+
+  fun setArtBand(raw: Map<String, Double>?) {
+    artBand = if (raw == null) null else parseScanBands(listOf(raw))?.singleOrNull()
+  }
+
   private fun applyZoom() {
     val activeCamera = camera ?: return
     if (released) return
@@ -213,6 +232,7 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
         "zoomPresets" to presets,
         "hasTorch" to hasTorch,
         "torchLevels" to torchLevels,
+        "nativeScan" to 2,
       ),
     )
   }
@@ -358,49 +378,60 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
     val detection = findCard(luma, width, height)
     val card = detection.card
     if (card != null) {
-      val (topCrop, bottomCrop) = cropCardBands(card.corners, frame.width, frame.height, rotation, READ_MARGIN)
-      val topBytes = nv21(image, topCrop, topNv21Buffer).also { topNv21Buffer = it }
-      val bottomBytes = nv21(image, bottomCrop, bottomNv21Buffer).also { bottomNv21Buffer = it }
-      val topInput = InputImage.fromByteBuffer(
-        ByteBuffer.wrap(topBytes, 0, topCrop.width * topCrop.height * 3 / 2),
-        topCrop.width,
-        topCrop.height,
-        rotation,
-        InputImage.IMAGE_FORMAT_NV21,
-      )
-      val bottomInput = InputImage.fromByteBuffer(
-        ByteBuffer.wrap(bottomBytes, 0, bottomCrop.width * bottomCrop.height * 3 / 2),
-        bottomCrop.width,
-        bottomCrop.height,
-        rotation,
-        InputImage.IMAGE_FORMAT_NV21,
-      )
-      val topTask = recognizer.process(topInput)
-      val bottomTask = recognizer.process(bottomInput)
-      Tasks.whenAllComplete(topTask, bottomTask)
+      val bands = configuredOcrBands
+      val crops = cropCardBands(card.corners, frame.width, frame.height, rotation, READ_MARGIN, bands)
+      val jobs = crops.mapIndexed { index, crop ->
+        val bytes = nv21(image, crop, bandBuffers.getOrNull(index)).also { bandBuffers[index] = it }
+        val input = InputImage.fromByteBuffer(
+          ByteBuffer.wrap(bytes, 0, crop.width * crop.height * 3 / 2),
+          crop.width,
+          crop.height,
+          rotation,
+          InputImage.IMAGE_FORMAT_NV21,
+        )
+        Triple(crop, bytes, recognizer.process(input))
+      }
+      val artHash = artBand?.let { band ->
+        artHashForCard(
+          plane,
+          planeRowStride,
+          frame.width,
+          frame.height,
+          rotation,
+          card.corners,
+          band,
+        )
+      }
+      Tasks.whenAllComplete(jobs.map { it.third })
         .addOnCompleteListener {
           try {
             if (!active) return@addOnCompleteListener
-            val topText = if (topTask.isSuccessful) topTask.result else null
-            val bottomText = if (bottomTask.isSuccessful) bottomTask.result else null
+            val bandLines = jobs.mapIndexed { index, (crop, bytes, task) ->
+              val text = if (task.isSuccessful) task.result else null
+              val last = index == jobs.lastIndex
+              serializeLines(
+                text,
+                crop.uprightX,
+                crop.uprightY,
+                rotation,
+                foilBytes = if (last) bytes else null,
+                foilRowStride = if (last) crop.width else 0,
+                foilWidth = if (last) crop.width else 0,
+                foilHeight = if (last) crop.height else 0,
+                isCroppedBand = last,
+              )
+            }
             val photo = mutableMapOf<String, Any>(
               "width" to width,
               "height" to height,
-              "lines" to serializeLines(topText, topCrop.uprightX, topCrop.uprightY, rotation),
-              "bottomLines" to serializeLines(
-                bottomText,
-                bottomCrop.uprightX,
-                bottomCrop.uprightY,
-                rotation,
-                foilBytes = bottomBytes,
-                foilRowStride = bottomCrop.width,
-                foilWidth = bottomCrop.width,
-                foilHeight = bottomCrop.height,
-                isCroppedBand = true,
-              ),
+              "lines" to (bandLines.firstOrNull() ?: emptyList()),
+              "bottomLines" to if (bandLines.size > 1) bandLines.drop(1).flatten() else emptyList(),
+              "bandLines" to bandLines,
+              "nativeScan" to 2,
               "detection" to mapOf("rectangles" to detection.rectangles.map(::describe), "thermal" to heat),
               "cardCorners" to card.corners.map { mapOf("x" to it.x, "y" to it.y) },
             )
+            if (artHash != null) photo["artHash"] = artHash
             if (pendingSceneChanged) {
               photo["sceneChanged"] = true
               pendingSceneChanged = false
@@ -434,6 +465,7 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
               isCroppedBand = false,
             ),
             "bottomLines" to emptyList<Map<String, Any>>(),
+            "nativeScan" to 2,
             "detection" to mapOf("rectangles" to detection.rectangles.map(::describe), "thermal" to heat),
           )
           if (pendingSceneChanged) {
@@ -451,6 +483,7 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
     val buffer = y.buffer.duplicate().apply { rewind() }
     if (plane.size < buffer.remaining()) plane = ByteArray(buffer.remaining())
     buffer.get(plane, 0, buffer.remaining())
+    planeRowStride = y.rowStride
     val step = maxOf(1, minOf(frame.width, frame.height) / DETECTION_SHORT_SIDE)
     return lumaFromPlane(plane, y.rowStride, frame.width, frame.height, rotation, step, detectorScratch)
   }
@@ -458,7 +491,7 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
   private fun findCard(luma: Luma, width: Int, height: Int): CardDetection {
     val cover = cover(width, height)
     val guide = guide?.let { guide -> cover?.toFrame(guide, resources.displayMetrics.density) }
-    val detection = CardDetector.detect(luma, guide, detectorScratch, minCardShare)
+    val detection = CardDetector.detect(luma, guide, detectorScratch, minCardShare, cardAspect)
     val card = detection.card
     if (card != null && cover != null) {
       lastCardAt = SystemClock.elapsedRealtime()

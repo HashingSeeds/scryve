@@ -141,6 +141,8 @@ export interface CardScanSpec {
   readonly profile: CollectorScanProfile
   readonly cardAspect: number
   readonly ocrBands: readonly CardScanOcrBand[]
+  readonly androidOcrBands?: readonly CardScanOcrBand[]
+  readonly artBand?: CardScanOcrBand
   readonly stopWords: readonly string[]
   readonly exactStopWords?: readonly string[]
   readonly stopWordMinLength: number
@@ -427,6 +429,10 @@ export const CARD_SCAN_SPECS: Readonly<Record<CollectorScanProfile, CardScanSpec
       { top: 0, bottom: 0.24 },
       { top: 0.8, bottom: 1 },
     ],
+    androidOcrBands: [
+      { top: 0, bottom: 0.3 },
+      { top: 0.78, bottom: 1 },
+    ],
     stopWords: [
       "artifact",
       "battle",
@@ -451,6 +457,10 @@ export const CARD_SCAN_SPECS: Readonly<Record<CollectorScanProfile, CardScanSpec
     ocrBands: [
       { top: 0, bottom: 0.24 },
       { top: 0.8, bottom: 1 },
+    ],
+    androidOcrBands: [
+      { top: 0, bottom: 0.3 },
+      { top: 0.78, bottom: 1 },
     ],
     stopWords: ["evolves", "weakness", "resistance", "retreat", "ability"],
     stopWordMinLength: 6,
@@ -495,6 +505,11 @@ export const CARD_SCAN_SPECS: Readonly<Record<CollectorScanProfile, CardScanSpec
 
 export function cardScanSpec(profile: CollectorScanProfile = "magic"): CardScanSpec {
   return CARD_SCAN_SPECS[profile]
+}
+
+export function scanOcrBands(spec: CardScanSpec, platform: string): readonly CardScanOcrBand[] {
+  if (platform === "android" && spec.androidOcrBands) return spec.androidOcrBands
+  return spec.ocrBands
 }
 
 export function collectorHintFromCardBottom(

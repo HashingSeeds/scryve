@@ -3,6 +3,7 @@ import {
   FlatList,
   Linking,
   Modal,
+  Platform,
   Pressable,
   StyleSheet,
   TouchableOpacity,
@@ -76,7 +77,13 @@ import {
   type CardNameIndex,
   type CardNameMatch,
 } from "./cardNameMatch"
-import { COLLECTOR_LANGUAGES, collectorHintFromCardBottom, type CollectorHint } from "./cardScan"
+import {
+  COLLECTOR_LANGUAGES,
+  cardScanSpec,
+  collectorHintFromCardBottom,
+  scanOcrBands,
+  type CollectorHint,
+} from "./cardScan"
 import { CardScanStats } from "./CardScanStats"
 import {
   framedLineObjectsFromCardBottom,
@@ -465,6 +472,7 @@ export function CardScanner({
   const systemCaps = systemCommerceCapabilities(game)
   const gameFinishes = systemCaps.finishes
   const scanProfile = systemCaps.scanProfile ?? "magic"
+  const scanSpec = cardScanSpec(scanProfile)
   const usesMtgFoilStar = Boolean(systemCaps.foilStarDetection)
   const printingLevelIdentity = Boolean(systemCaps.printingLevelIdentity)
   useCatalogSync(game, showPrereleaseHud)
@@ -1651,6 +1659,9 @@ export function CardScanner({
                 torchLevel={torchLevel}
                 zoom={zoom}
                 foilLanguages={usesMtgFoilStar ? COLLECTOR_LANGUAGES : undefined}
+                ocrBands={scanOcrBands(scanSpec, Platform.OS)}
+                cardAspect={scanSpec.cardAspect}
+                artBand={scanSpec.artBand}
                 onCapabilities={(event) => setCapabilities(event.nativeEvent)}
                 onText={(event) => {
                   const photo = event.nativeEvent

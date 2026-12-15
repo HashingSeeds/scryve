@@ -17,8 +17,26 @@ data class SensorCrop(
   val uprightY: Int,
 )
 
-private const val TOP_BAND_SHARE = 0.30f
-private const val BOTTOM_BAND_SHARE = 0.22f
+data class ScanBand(val top: Float, val bottom: Float)
+
+internal val DEFAULT_SCAN_BANDS = listOf(
+  ScanBand(0f, 0.30f),
+  ScanBand(0.78f, 1f),
+)
+
+internal fun parseScanBands(raw: List<Map<String, Double>>?): List<ScanBand>? {
+  if (raw.isNullOrEmpty() || raw.size > 4) return null
+  val bands = ArrayList<ScanBand>(raw.size)
+  for (item in raw) {
+    val top = item["top"] ?: return null
+    val bottom = item["bottom"] ?: return null
+    if (!top.isFinite() || !bottom.isFinite() || top < 0.0 || bottom > 1.0 || bottom - top < 0.02) {
+      return null
+    }
+    bands += ScanBand(top.toFloat(), bottom.toFloat())
+  }
+  return bands
+}
 
 private fun cropRect(
   ux0: Float,
@@ -69,7 +87,7 @@ fun cropAround(corners: List<Point>, sensorWidth: Int, sensorHeight: Int, rotati
   return cropRect(ux0, uy0, ux1, uy1, sensorWidth, sensorHeight, rotation)
 }
 
-private fun lerpPoint(a: Point, b: Point, t: Float) =
+internal fun lerpPoint(a: Point, b: Point, t: Float) =
   Point(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t)
 
 private fun cropAroundPoints(
@@ -91,33 +109,34 @@ private fun cropAroundPoints(
   return cropRect(ux0, uy0, ux1, uy1, sensorWidth, sensorHeight, rotation)
 }
 
-/** why: cropping only the title band and bottom collector-number band cuts ML Kit pixels ~60% and avoids rules text. */
 fun cropCardBands(
   corners: List<Point>,
   sensorWidth: Int,
   sensorHeight: Int,
   rotation: Int,
   margin: Float,
-): Pair<SensorCrop, SensorCrop> {
+  bands: List<ScanBand> = DEFAULT_SCAN_BANDS,
+): List<SensorCrop> {
+  val shares = bands.ifEmpty { DEFAULT_SCAN_BANDS }
   if (corners.size >= 4) {
     val tl = corners[0]
     val tr = corners[1]
     val br = corners[2]
     val bl = corners[3]
-    val topPoints = listOf(
-      tl,
-      tr,
-      lerpPoint(tl, bl, TOP_BAND_SHARE),
-      lerpPoint(tr, br, TOP_BAND_SHARE),
-    )
-    val bottomPoints = listOf(
-      lerpPoint(tl, bl, 1f - BOTTOM_BAND_SHARE),
-      lerpPoint(tr, br, 1f - BOTTOM_BAND_SHARE),
-      bl,
-      br,
-    )
-    return cropAroundPoints(topPoints, sensorWidth, sensorHeight, rotation, margin) to
-      cropAroundPoints(bottomPoints, sensorWidth, sensorHeight, rotation, margin)
+    return shares.map { band ->
+      cropAroundPoints(
+        listOf(
+          lerpPoint(tl, bl, band.top),
+          lerpPoint(tr, br, band.top),
+          lerpPoint(tl, bl, band.bottom),
+          lerpPoint(tr, br, band.bottom),
+        ),
+        sensorWidth,
+        sensorHeight,
+        rotation,
+        margin,
+      )
+    }
   }
   val sideways = rotation == 90 || rotation == 270
   val uprightWidth = if (sideways) sensorHeight else sensorWidth
@@ -129,9 +148,17 @@ fun cropCardBands(
   val uy0 = (corners.minOf { it.y } - padY).coerceIn(0f, uprightHeight.toFloat())
   val uy1 = (corners.maxOf { it.y } + padY).coerceIn(0f, uprightHeight.toFloat())
   val cardHeight = maxOf(4f, uy1 - uy0)
-  val topCrop = cropRect(ux0, uy0, ux1, minOf(uy1, uy0 + cardHeight * TOP_BAND_SHARE), sensorWidth, sensorHeight, rotation)
-  val bottomCrop = cropRect(ux0, maxOf(uy0, uy1 - cardHeight * BOTTOM_BAND_SHARE), ux1, uy1, sensorWidth, sensorHeight, rotation)
-  return topCrop to bottomCrop
+  return shares.map { band ->
+    cropRect(
+      ux0,
+      (uy0 + cardHeight * band.top).coerceIn(uy0, uy1),
+      ux1,
+      (uy0 + cardHeight * band.bottom).coerceIn(uy0, uy1),
+      sensorWidth,
+      sensorHeight,
+      rotation,
+    )
+  }
 }
 
 private fun even(value: Int, limit: Int) = (value.coerceIn(0, limit) / 2) * 2
