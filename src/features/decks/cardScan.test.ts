@@ -319,6 +319,12 @@ describe("collectorHintFromCardBottom", () => {
       language: "en",
       isFoilStar: true,
     })
+    expect(collectorHintFromCardBottom(["r 2030", "SLD ★ EN"], "magic")).toEqual({
+      setCode: "sld",
+      collectorNumber: "2030",
+      language: "en",
+      isFoilStar: true,
+    })
     expect(
       collectorHintFromCardBottom(["M 0127 EOE Special Guest", "SPG ★ EN WARREN MAHY"], "magic"),
     ).toEqual({
@@ -330,6 +336,11 @@ describe("collectorHintFromCardBottom", () => {
     expect(
       collectorHintFromCardBottom(["SLD ★ EN", "C 2025 Wizards of the Coast"], "magic"),
     ).toEqual({
+      setCode: "sld",
+      language: "en",
+      isFoilStar: true,
+    })
+    expect(collectorHintFromCardBottom(["SLD ★ EN", "C 2025 WOTC"], "magic")).toEqual({
       setCode: "sld",
       language: "en",
       isFoilStar: true,

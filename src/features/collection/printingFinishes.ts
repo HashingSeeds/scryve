@@ -216,7 +216,8 @@ export function groupPrintingsByFinish(
   for (const printing of printings) {
     const matchesActive = activeVariantKey
       ? printing.variant?.toLowerCase() === activeVariantKey
-      : printing.finishes.length === 0 || printing.finishes.includes(activeFinish)
+      : (printing.finishes.length === 0 || printing.finishes.includes(activeFinish)) &&
+        !(activeFinish === "foil" && printing.variant && isFoilTreatmentVariant(printing.variant))
     if (matchesActive) {
       activeGroup.printings.push(printing)
       continue

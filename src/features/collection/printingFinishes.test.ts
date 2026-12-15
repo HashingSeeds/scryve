@@ -217,6 +217,18 @@ describe("printingFinishes", () => {
     ])
 
     expect(
+      groupPrintingsByFinish([regular, nonfoilOnly, surge], "foil", undefined, [
+        "nonfoil",
+        "foil",
+        "etched",
+      ]).map((g) => [g.key, g.isActive, g.printings.map((p) => p.printingId)]),
+    ).toEqual([
+      ["foil", true, ["ltr-158"]],
+      ["nonfoil", false, ["ltr-363"]],
+      ["variant:surge foil", false, ["ltr-774"]],
+    ])
+
+    expect(
       groupPrintingsByFinish([regular, nonfoilOnly, surge], "foil", "Surge Foil", [
         "nonfoil",
         "foil",

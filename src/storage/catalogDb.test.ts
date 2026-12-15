@@ -258,6 +258,28 @@ describe("local catalog SQLite database", () => {
           collectorNumber: "1★",
           finishes: ["foil"],
         },
+        {
+          game: "mtg",
+          printingId: "bolt-tsr-64",
+          cardId: "ora-bolt",
+          name: "Lightning Bolt",
+          nameNormalized: "lightning bolt",
+          setCode: "tsr",
+          setName: "Time Spiral Remastered",
+          collectorNumber: "64",
+          finishes: ["nonfoil"],
+        },
+        {
+          game: "mtg",
+          printingId: "bolt-tsr-64star",
+          cardId: "ora-bolt",
+          name: "Lightning Bolt",
+          nameNormalized: "lightning bolt",
+          setCode: "tsr",
+          setName: "Time Spiral Remastered",
+          collectorNumber: "64★",
+          finishes: ["foil"],
+        },
       ],
       "v2",
     )
@@ -267,6 +289,10 @@ describe("local catalog SQLite database", () => {
     expect(catalogDb.findPrintingBySetNumber("mtg", "pdmu", "0001")?.printingId).toBe(
       "llanowar-pdmu-1star",
     )
+    expect(catalogDb.findPrintingBySetNumber("mtg", "tsr", "0064★")?.printingId).toBe(
+      "bolt-tsr-64star",
+    )
+    expect(catalogDb.findPrintingBySetNumber("mtg", "tsr", "0064")?.printingId).toBe("bolt-tsr-64")
     const batch = catalogDb.getPricesBatch("mtg", ["sol-cmm-412", "missing"])
     expect(batch.get("sol-cmm-412")).toHaveLength(2)
     expect(batch.get("missing")).toBeUndefined()

@@ -320,11 +320,13 @@ describe("PrintingPickerSheet", () => {
       </ThemeProvider>,
     )
 
-    expect(rowIds(view)).toEqual(["me03-050", "tcg:709697", "tcg:685555", "base3-5"])
+    expect(rowIds(view)).toEqual(["me03-050", "tcg:685555", "base3-5", "tcg:709697"])
+    expect(view.getByTestId("printing-section-foil")).toBeTruthy()
+    expect(view.getByTestId("printing-section-variant:cosmos holo")).toBeTruthy()
     expect(screen.queryByText("Nonfoil")).toBeNull()
-    expect(screen.getByText("Cosmos Holo")).toBeTruthy()
+    expect(screen.getAllByText("Cosmos Holo").length).toBeGreaterThan(0)
 
-    fireEvent.press(screen.getByText("Cosmos Holo"))
+    fireEvent.press(screen.getAllByText("Cosmos Holo")[0])
     expect(rowIds(view)[0]).toBe("tcg:709697")
     fireEvent.press(screen.getByTestId("printing-option-tcg:709697"))
     expect(onPick).toHaveBeenCalledWith(
