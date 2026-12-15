@@ -70,6 +70,8 @@ const nameIndex = cardNameIndex([
 
 function renderScanner(props: {
   singleton: boolean
+  game?: string
+  nameIndex?: ReturnType<typeof cardNameIndex>
   inDeck?: Record<string, number>
   addCards?: (names: string[]) => Promise<ScannedCardAdd[]>
 }) {
@@ -81,8 +83,8 @@ function renderScanner(props: {
   const scanner = (adding: typeof addCards) => (
     <ThemeProvider initialContext="dark">
       <CardScanner
-        game="mtg"
-        nameIndex={nameIndex}
+        game={props.game ?? "mtg"}
+        nameIndex={props.nameIndex ?? nameIndex}
         singleton={props.singleton}
         copiesInDeck={(name) => props.inDeck?.[name] ?? 0}
         addCards={adding}
@@ -125,6 +127,53 @@ function scan(...lines: string[]) {
   show()
   show()
 }
+
+test("adds a foil-title Yu-Gi-Oh card from its exact effect limit after two frames", async () => {
+  const name = "Yummyusment☆Mignon"
+  const { addCards, view } = renderScanner({
+    singleton: false,
+    game: "ygo",
+    nameIndex: cardNameIndex([name, "Yummy☆Surprise"]),
+  })
+  const frame = (...bottom: string[]) =>
+    act(() =>
+      mockOnText?.({
+        nativeEvent: {
+          width: 960,
+          height: 1280,
+          lines: [],
+          bottomLines: bottom.map((text, i) => ({
+            text,
+            x: 100,
+            y: 1050 + i * 20,
+            width: 500,
+            height: 20,
+            angle: 0,
+            confidence: 1,
+          })),
+          cardCorners: [
+            { x: 100, y: 100 },
+            { x: 860, y: 100 },
+            { x: 860, y: 1180 },
+            { x: 100, y: 1180 },
+          ],
+        },
+      }),
+    )
+  frame('Add 1 "Yummy☆Surprise" from your Deck to your hand.')
+  frame('Add 1 "Yummy☆Surprise" from your Deck to your hand.')
+  expect(addCards).not.toHaveBeenCalled()
+
+  const effect = [
+    "monster on the field. You can only use each of the following effects",
+    'of "Yummyusment * Mignon" once per turn. If you control a Link-1',
+  ]
+  frame(...effect)
+  expect(addCards).not.toHaveBeenCalled()
+  frame(...effect)
+  await finish(view)
+  expect(addCards.mock.calls[0]?.[0]).toEqual([name])
+})
 
 function slowAdds() {
   let land: () => void = () => undefined

@@ -75,6 +75,7 @@ import {
   closestNamesFromCardTop,
   matchKey,
   namesFromCardTop,
+  nameFromYugiohEffect,
   type CardNameIndex,
   type CardNameMatch,
 } from "./cardNameMatch"
@@ -1007,7 +1008,16 @@ export function CardScanner({
       }
     }
     if (frameBottomHint.isToken) session.current.tokenSkipped += 1
-    const { read, usedCollectorFallback } = reconcileReadWithHint(game, topRead, frameBottomHint)
+    const { read: identified, usedCollectorFallback } = reconcileReadWithHint(
+      game,
+      topRead,
+      frameBottomHint,
+    )
+    const read =
+      identified ??
+      (scanProfile === "yugioh" && nameIndex
+        ? nameFromYugiohEffect(nameIndex, frameBottomLines)
+        : undefined)
     const corrected = correctedInFrame.current
     const match =
       read && corrected?.misread === read.name
