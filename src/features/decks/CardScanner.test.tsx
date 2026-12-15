@@ -1480,6 +1480,27 @@ test("a later art hash replaces the same-code printing accepted first", async ()
     expect.any(Number),
     expect.objectContaining({ printingId: "tmc-alt" }),
   )
+
+  collectorFrame("100/350 U TMC • EN", {
+    artHash: "0000000000000001",
+    bottomLines: [
+      {
+        text: "100/350 U TMC * EN",
+        x: 0,
+        y: 1100,
+        width: 100,
+        height: 20,
+        angle: 0,
+        confidence: 1,
+        foilStar: true,
+      },
+    ],
+  })
+  await act(async () => {})
+  expect(onUpdatePrinting).toHaveBeenLastCalledWith(
+    expect.any(Number),
+    expect.objectContaining({ printingId: "tmc-alt", finish: "foil" }),
+  )
   catalogDb.clearAll()
 })
 

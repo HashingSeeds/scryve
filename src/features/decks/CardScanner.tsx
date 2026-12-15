@@ -868,13 +868,22 @@ export function CardScanner({
       lastAcceptedCard.current = { ...last, evidence: nextEvidence }
       return
     }
+    // why: a finish change still resolves a printing, and a tied hash makes that the default row. Keep the accepted printing unless this frame actually chose a new one.
+    const committed = printingChanged
+      ? nextPrinting
+      : last.printingId
+        ? catalogDb.getPrinting(game, last.printingId)
+        : undefined
+    const committedPrice = committed
+      ? lookupPrintingPrice(game, committed.printingId, nextFinish, last.condition)
+      : refined.price
     if (__DEV__) {
       console.log(
         `SCANUPGRADE ${JSON.stringify({
           game,
           name: matchName,
-          set: nextPrinting?.setCode ?? last.setCode,
-          num: nextPrinting?.collectorNumber ?? last.collectorNumber,
+          set: committed?.setCode ?? last.setCode,
+          num: committed?.collectorNumber ?? last.collectorNumber,
           finish: nextFinish,
           evidence: nextEvidence,
         })}`,
@@ -883,24 +892,24 @@ export function CardScanner({
     lastAcceptedCard.current = {
       ...last,
       finish: nextFinish,
-      printingId: nextPrinting?.printingId ?? last.printingId,
-      setCode: nextPrinting?.setCode ?? last.setCode,
-      collectorNumber: nextPrinting?.collectorNumber ?? last.collectorNumber,
+      printingId: committed?.printingId ?? last.printingId,
+      setCode: committed?.setCode ?? last.setCode,
+      collectorNumber: committed?.collectorNumber ?? last.collectorNumber,
       evidence: nextEvidence,
     }
     const scannerUpdate = {
       finish: nextFinish,
-      ...(nextPrinting
+      ...(committed
         ? {
-            cardId: nextPrinting.cardId,
-            printingId: nextPrinting.printingId,
-            setCode: nextPrinting.setCode,
-            collectorNumber: nextPrinting.collectorNumber,
-            imageUrl: nextPrinting.smallImageUrl ?? nextPrinting.imageUrl,
+            cardId: committed.cardId,
+            printingId: committed.printingId,
+            setCode: committed.setCode,
+            collectorNumber: committed.collectorNumber,
+            imageUrl: committed.smallImageUrl ?? committed.imageUrl,
           }
         : {}),
-      retailCents: refined.price.retailCents,
-      buylistCents: refined.price.buylistCents,
+      retailCents: committedPrice.retailCents,
+      buylistCents: committedPrice.buylistCents,
     }
     const revision = (printingEditRevision.current.get(last.id) ?? 0) + 1
     printingEditRevision.current.set(last.id, revision)
@@ -910,22 +919,22 @@ export function CardScanner({
       updateCard(last.id, scannerUpdate)
       return
     }
-    if (!onUpdatePrinting || !nextPrinting) return
+    if (!onUpdatePrinting || !committed) return
     // why: an add already sent to the deck has no scan ID there until it settles, so wait for it like a manual correction does.
     const apply = async () => {
       await lookups.current.get(last.id)
       if (printingEditRevision.current.get(last.id) !== revision) return
       const accepted = onUpdatePrinting(last.id, {
         name: matchName,
-        printingId: nextPrinting.printingId,
-        setCode: nextPrinting.setCode,
-        collectorNumber: nextPrinting.collectorNumber,
+        printingId: committed.printingId,
+        setCode: committed.setCode,
+        collectorNumber: committed.collectorNumber,
         finish: nextFinish,
         condition: last.condition,
-        imageUrl: nextPrinting.imageUrl,
-        smallImageUrl: nextPrinting.smallImageUrl,
-        retailCents: refined.price.retailCents,
-        buylistCents: refined.price.buylistCents,
+        imageUrl: committed.imageUrl,
+        smallImageUrl: committed.smallImageUrl,
+        retailCents: committedPrice.retailCents,
+        buylistCents: committedPrice.buylistCents,
       })
       if (accepted !== false) return updateCard(last.id, scannerUpdate)
       if (lastAcceptedCard.current?.id !== last.id) return
