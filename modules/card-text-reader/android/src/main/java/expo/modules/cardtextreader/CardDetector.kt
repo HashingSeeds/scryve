@@ -11,7 +11,7 @@ import kotlin.math.tan
 
 // why: an MTG card is 63x88. The area inside its border and a stack with a card peeking out
 // are also card-like rectangles, but their shapes are further from it than a sleeve's.
-private const val CARD_ASPECT = 63f / 88f
+internal const val CARD_ASPECT = 63f / 88f
 private const val CARD_ASPECT_TOLERANCE = 0.07f
 // why: rejects the art box, the text box, and cards only partly in view.
 private const val MIN_CARD_SHARE_OF_GUIDE = 0.4f
@@ -158,6 +158,7 @@ object CardDetector {
     guide: Box?,
     scratch: CardDetectorScratch? = null,
     minCardShare: Float = MIN_CARD_SHARE_OF_GUIDE,
+    cardAspect: Float = CARD_ASPECT,
   ): CardDetection {
     val gradients = sobel(luma, scratch)
     val (columns, rows) = searchArea(luma, guide)
@@ -180,7 +181,7 @@ object CardDetector {
     }
     val kept = mutableListOf<Rectangle>()
     val candidates = quads
-      .map { corners -> describe(corners.map { luma.toFrame(it.x, it.y) }, guide, minCardShare) }
+      .map { corners -> describe(corners.map { luma.toFrame(it.x, it.y) }, guide, minCardShare, cardAspect) }
       .sortedByDescending { polygonArea(it.corners) }
     for (candidate in candidates) {
       val rival = kept.indexOfFirst { overlap(it.corners, candidate.corners) > 0.5f }
@@ -189,26 +190,26 @@ object CardDetector {
       // shape is further from a card's, so a clearly closer shape replaces it.
       if (rival < 0) {
         if (kept.size < MAX_RECTANGLES) kept += candidate
-      } else if (fitsCardBetter(candidate, kept[rival])) {
+      } else if (fitsCardBetter(candidate, kept[rival], cardAspect)) {
         kept[rival] = candidate
       }
     }
     val rectangles = kept.toList()
-    val card = rectangles.filter { it.rejected == null }.minByOrNull { abs(it.aspect - CARD_ASPECT) }
+    val card = rectangles.filter { it.rejected == null }.minByOrNull { abs(it.aspect - cardAspect) }
     return CardDetection(card, rectangles)
   }
 
-  private fun fitsCardBetter(candidate: Rectangle, current: Rectangle): Boolean {
+  private fun fitsCardBetter(candidate: Rectangle, current: Rectangle, cardAspect: Float): Boolean {
     if (candidate.rejected == Rejection.Shape) return false
     if (current.rejected == Rejection.Shape) return true
-    return abs(candidate.aspect - CARD_ASPECT) < abs(current.aspect - CARD_ASPECT) - CLEARLY_CLOSER_ASPECT
+    return abs(candidate.aspect - cardAspect) < abs(current.aspect - cardAspect) - CLEARLY_CLOSER_ASPECT
   }
 
-  private fun describe(corners: List<Point>, guide: Box?, minCardShare: Float): Rectangle {
+  private fun describe(corners: List<Point>, guide: Box?, minCardShare: Float, cardAspect: Float): Rectangle {
     val aspect = widthOverHeight(corners)
     val share = if (guide == null || guide.width <= 0) 0f else polygonArea(corners) / (guide.width * guide.height)
     val rejected = when {
-      abs(aspect - CARD_ASPECT) > CARD_ASPECT_TOLERANCE -> Rejection.Shape
+      abs(aspect - cardAspect) > CARD_ASPECT_TOLERANCE -> Rejection.Shape
       guide == null || guide.width <= 0 -> null
       !grown(guide, 0.1f).contains(midpoint(corners)) -> Rejection.Position
       share < minCardShare -> Rejection.Size

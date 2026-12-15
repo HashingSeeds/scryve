@@ -21,11 +21,17 @@ export type CardRectangle = {
   rejected?: "shape" | "position" | "size"
 }
 
+export type CardScanBand = { top: number; bottom: number }
+
 export type CardPhotoText = {
   width: number
   height: number
   lines: CardTextLine[]
   bottomLines?: CardTextLine[]
+  bandLines?: CardTextLine[][]
+  artHash?: string
+  // why: binaries from before configurable crops omit this, so a custom band is not treated as read.
+  nativeScan?: number
   cardCorners?: Point[]
   detection?: { rectangles: CardRectangle[]; thermal?: "nominal" | "fair" | "serious" | "critical" }
 }
@@ -36,6 +42,7 @@ export type CardCameraCapabilities = {
   zoomPresets: number[]
   hasTorch: boolean
   torchLevels: number
+  nativeScan?: number
 }
 
 type CardTextCameraProps = ViewProps & {
@@ -47,6 +54,9 @@ type CardTextCameraProps = ViewProps & {
   foilLanguages?: readonly string[]
   minCardShare?: number
   accurateFallback?: boolean
+  ocrBands?: readonly CardScanBand[]
+  cardAspect?: number
+  artBand?: CardScanBand
   onText: (event: { nativeEvent: CardPhotoText }) => void
   onCapabilities?: (event: { nativeEvent: CardCameraCapabilities }) => void
 }

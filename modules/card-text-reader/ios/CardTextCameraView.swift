@@ -23,10 +23,7 @@ private let defaultMinCardShareOfGuide: CGFloat = 0.4
 private let maxDisplayZoom: CGFloat = 5.0
 // why: an MTG card is 63x88. The area inside its border and a stack with a card peeking out
 // are also card-like rectangles, but their shapes are further from it than a sleeve's.
-private let cardAspect: CGFloat = 63 / 88
 private let cardAspectTolerance: CGFloat = 0.07
-private let topBandShare: CGFloat = 0.24
-private let bottomBandShare: CGFloat = 0.20
 private let fastConfidenceFloor: Float = 0.65
 private let sigCols = 16
 private let sigRows = 22
@@ -88,6 +85,9 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
   private var baseZoomFactor: CGFloat = 1.0
   private var lastCapabilities: [String: Any]?
   private var minCardShare: CGFloat = defaultMinCardShareOfGuide
+  private var cardAspect: CGFloat = defaultCardAspect
+  private var ocrBands: [OcrBand] = defaultOcrBands
+  private var artBand: OcrBand?
   private var accurateFallback = false
   private var foilMatcher = FoilMatcher.make(languages: defaultFoilLanguages)
   private var bulkMode = false
@@ -166,6 +166,31 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
       } else {
         self.minCardShare = defaultMinCardShareOfGuide
       }
+    }
+  }
+
+  func setCardAspect(_ aspect: Double?) {
+    frames.async { [weak self] in
+      guard let self else { return }
+      if let aspect, aspect.isFinite, aspect >= 0.5, aspect <= 1 {
+        self.cardAspect = CGFloat(aspect)
+      } else {
+        self.cardAspect = defaultCardAspect
+      }
+    }
+  }
+
+  func setOcrBands(_ raw: [[String: Double]]?) {
+    let bands = parseOcrBands(raw) ?? defaultOcrBands
+    frames.async { [weak self] in
+      self?.ocrBands = bands
+    }
+  }
+
+  func setArtBand(_ raw: [String: Double]?) {
+    let band = parseArtBand(raw)
+    frames.async { [weak self] in
+      self?.artBand = band
     }
   }
 
@@ -263,6 +288,7 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
       "zoomPresets": presets.sorted(),
       "hasTorch": camera.hasTorch,
       "torchLevels": camera.hasTorch ? 4 : 0,
+      "nativeScan": 2,
     ]
   }
 
@@ -445,8 +471,11 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
     reading = true
     let sceneChanged = pendingSceneChanged
     pendingSceneChanged = false
+    let aspect = cardAspect
+    let bands = ocrBands
+    let hashedBand = artBand
     // why: looking for the card only on the frames that are read keeps the phone from heating up.
-    let (card, rectangles) = detect(buffer)
+    let (card, rectangles) = detect(buffer, aspect: aspect)
     show(card)
     let size = imageSize
     let matcher = foilMatcher
@@ -462,7 +491,9 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
         detection: detection,
         sceneChanged: sceneChanged,
         foilMatcher: matcher,
-        accurateFallback: useAccurateFallback
+        accurateFallback: useAccurateFallback,
+        bands: bands,
+        artBand: hashedBand
       )
       self?.frames.async { self?.reading = false }
     }
@@ -494,7 +525,7 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
     return out
   }
 
-  private func detect(_ buffer: CVPixelBuffer) -> (VNRectangleObservation?, [[String: Any]]) {
+  private func detect(_ buffer: CVPixelBuffer, aspect: CGFloat) -> (VNRectangleObservation?, [[String: Any]]) {
     let request = VNDetectRectanglesRequest()
     // why: MTG cards are 63x88 (0.716); the range allows for the card being tilted.
     request.minimumAspectRatio = 0.55
@@ -505,14 +536,14 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
     request.maximumObservations = 6
     try? VNImageRequestHandler(cvPixelBuffer: buffer, orientation: .right).perform([request])
     let results = request.results ?? []
-    let found = results.filter { rejection($0) == nil }.min {
-      abs(widthOverHeight($0) - cardAspect) < abs(widthOverHeight($1) - cardAspect)
+    let found = results.filter { rejection($0, aspect: aspect) == nil }.min {
+      abs(widthOverHeight($0) - aspect) < abs(widthOverHeight($1) - aspect)
     }
-    return (found, results.map(describe))
+    return (found, results.map { describe($0, aspect: aspect) })
   }
 
-  private func rejection(_ quad: VNRectangleObservation) -> Rejection? {
-    guard abs(widthOverHeight(quad) - cardAspect) <= cardAspectTolerance else { return .shape }
+  private func rejection(_ quad: VNRectangleObservation, aspect: CGFloat) -> Rejection? {
+    guard abs(widthOverHeight(quad) - aspect) <= cardAspectTolerance else { return .shape }
     guard let guide, guide.width > 0 else { return nil }
     let points = onScreen(corners(quad))
     guard guide.insetBy(dx: -guide.width * 0.1, dy: -guide.height * 0.1).contains(midpoint(points))
@@ -525,12 +556,12 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
     return polygonArea(points) / (guide.width * guide.height)
   }
 
-  private func describe(_ quad: VNRectangleObservation) -> [String: Any] {
+  private func describe(_ quad: VNRectangleObservation, aspect: CGFloat) -> [String: Any] {
     var description: [String: Any] = [
       "aspect": Double(widthOverHeight(quad)),
       "share": Double(shareOfGuide(onScreen(corners(quad)))),
     ]
-    if let rejected = rejection(quad) { description["rejected"] = rejected.rawValue }
+    if let rejected = rejection(quad, aspect: aspect) { description["rejected"] = rejected.rawValue }
     return description
   }
 
@@ -802,71 +833,45 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
     detection: [String: Any],
     sceneChanged: Bool,
     foilMatcher: FoilMatcher,
-    accurateFallback: Bool
+    accurateFallback: Bool,
+    bands: [OcrBand],
+    artBand: OcrBand?
   ) {
     let width = Double(size.width)
     let height = Double(size.height)
     var topLines: [[String: Any]]
     var bottomLines: [[String: Any]] = []
+    var bandLines: [[[String: Any]]] = []
 
     if let card {
-      // why: derive title and collector bands along the card's oriented edges so tilted cards stay unclipped.
-      let tl = card.topLeft
-      let tr = card.topRight
-      let bl = card.bottomLeft
-      let br = card.bottomRight
-      let lerp: (CGPoint, CGPoint, CGFloat) -> CGPoint = { a, b, t in
-        CGPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t)
-      }
-      let boundingBand: ([CGPoint]) -> CGRect = { points in
-        let minX = points.map(\.x).min() ?? 0
-        let maxX = points.map(\.x).max() ?? 1
-        let minY = points.map(\.y).min() ?? 0
-        let maxY = points.map(\.y).max() ?? 1
-        return CGRect(
-          x: minX - readMargin,
-          y: minY - readMargin,
-          width: (maxX - minX) + readMargin * 2,
-          height: (maxY - minY) + readMargin * 2
-        ).intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
-      }
-      let topBand = boundingBand([
-        tl,
-        tr,
-        lerp(tl, bl, topBandShare),
-        lerp(tr, br, topBandShare),
-      ])
-      let bottomBand = boundingBand([
-        lerp(tl, bl, 1 - bottomBandShare),
-        lerp(tr, br, 1 - bottomBandShare),
-        bl,
-        br,
-      ])
-      let (fastLines, bestConf) = recognize(
-        buffer,
-        region: topBand,
-        level: .fast,
-        size: size,
-        foilMatcher: foilMatcher
-      )
-      if fastLines.isEmpty || bestConf < fastConfidenceFloor {
-        topLines = recognize(
+      // why: derive each band along the card's oriented edges so a tilted card stays unclipped.
+      let regions = bands.map { bandRegion(card, band: $0) }
+      for (index, region) in regions.enumerated() {
+        let (fastLines, bestConf) = recognize(
           buffer,
-          region: topBand,
-          level: .accurate,
+          region: region,
+          level: index == 0 ? .fast : .accurate,
           size: size,
           foilMatcher: foilMatcher
-        ).0
-      } else {
-        topLines = fastLines
+        )
+        let lines: [[String: Any]]
+        if index == 0 && (fastLines.isEmpty || bestConf < fastConfidenceFloor) {
+          lines = recognize(
+            buffer,
+            region: region,
+            level: .accurate,
+            size: size,
+            foilMatcher: foilMatcher
+          ).0
+        } else {
+          lines = fastLines
+        }
+        bandLines.append(lines)
       }
-      bottomLines = recognize(
-        buffer,
-        region: bottomBand,
-        level: .accurate,
-        size: size,
-        foilMatcher: foilMatcher
-      ).0
+      topLines = bandLines.first ?? []
+      if bandLines.count > 1 {
+        bottomLines = bandLines.dropFirst().flatMap { $0 }
+      }
     } else {
       topLines = recognize(
         buffer,
@@ -883,13 +888,68 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
       "height": height,
       "lines": topLines,
       "bottomLines": bottomLines,
+      "nativeScan": 2,
       "detection": detection,
     ]
+    if !bandLines.isEmpty { photo["bandLines"] = bandLines }
     if sceneChanged { photo["sceneChanged"] = true }
     if let card {
       photo["cardCorners"] = corners(card).map { ["x": $0.x * width, "y": (1 - $0.y) * height] }
+      if let artBand, let hash = hashArt(buffer, card: card, band: artBand) {
+        photo["artHash"] = hash
+      }
     }
     onText(photo)
+  }
+
+  private func bandRegion(_ card: VNRectangleObservation, band: OcrBand) -> CGRect {
+    let tl = card.topLeft
+    let tr = card.topRight
+    let bl = card.bottomLeft
+    let br = card.bottomRight
+    let lerp: (CGPoint, CGPoint, CGFloat) -> CGPoint = { a, b, t in
+      CGPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t)
+    }
+    let points = [
+      lerp(tl, bl, band.top),
+      lerp(tr, br, band.top),
+      lerp(tl, bl, band.bottom),
+      lerp(tr, br, band.bottom),
+    ]
+    let minX = points.map(\.x).min() ?? 0
+    let maxX = points.map(\.x).max() ?? 1
+    let minY = points.map(\.y).min() ?? 0
+    let maxY = points.map(\.y).max() ?? 1
+    return CGRect(
+      x: minX - readMargin,
+      y: minY - readMargin,
+      width: (maxX - minX) + readMargin * 2,
+      height: (maxY - minY) + readMargin * 2
+    ).intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
+  }
+
+  private func hashArt(_ buffer: CVPixelBuffer, card: VNRectangleObservation, band: OcrBand) -> String? {
+    guard CVPixelBufferGetPlaneCount(buffer) > 0 else { return nil }
+    CVPixelBufferLockBaseAddress(buffer, .readOnly)
+    defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
+    guard let base = CVPixelBufferGetBaseAddressOfPlane(buffer, 0) else { return nil }
+    let bytes = base.assumingMemoryBound(to: UInt8.self)
+    let rowStride = CVPixelBufferGetBytesPerRowOfPlane(buffer, 0)
+    let bufW = CVPixelBufferGetWidthOfPlane(buffer, 0)
+    let bufH = CVPixelBufferGetHeightOfPlane(buffer, 0)
+    let lumaAt: (CGFloat, CGFloat) -> Int = { vx, vy in
+      let bx = max(0, min(bufW - 1, Int(((1 - vy) * CGFloat(bufW - 1)).rounded())))
+      let by = max(0, min(bufH - 1, Int(((1 - vx) * CGFloat(bufH - 1)).rounded())))
+      return Int(bytes[by * rowStride + bx])
+    }
+    return artHash(
+      band: band,
+      topLeft: card.topLeft,
+      topRight: card.topRight,
+      bottomLeft: card.bottomLeft,
+      bottomRight: card.bottomRight,
+      lumaAt: lumaAt
+    )
   }
 }
 

@@ -1,4 +1,4 @@
-import { AccessibilityInfo, View } from "react-native"
+import { AccessibilityInfo, Platform, View } from "react-native"
 import { act, fireEvent, render, within } from "@testing-library/react-native"
 
 import { DEFAULT_LOCAL_SETTINGS, localGameRepository } from "@/features/game/localPersistence"
@@ -8,6 +8,7 @@ import { captureAnalytics } from "@/utils/analytics"
 import { resetReducedMotionCacheForTests } from "@/utils/useReducedMotion"
 
 import { cardNameIndex } from "./cardNameMatch"
+import { cardScanSpec, scanOcrBands } from "./cardScan"
 import { CardScanner, reconcileReadWithHint, type ScannedCardAdd } from "./CardScanner"
 import { SCAN_FLIGHT_MS } from "./ScanFlight"
 import {
@@ -1721,6 +1722,8 @@ test("passes collector languages to native camera and cycles multi-level torch",
   const { view } = renderScanner({ singleton: false })
   expect(mockCameraProps.foilLanguages).toContain("PH")
   expect(mockCameraProps.foilLanguages).toContain("QYA")
+  expect(mockCameraProps.ocrBands).toEqual(scanOcrBands(cardScanSpec("magic"), Platform.OS))
+  expect(mockCameraProps.cardAspect).toBeCloseTo(63 / 88)
   expect(view.queryByTestId("card-scan-zoom")).toBeNull()
 
   fireEvent.press(view.getByTestId("card-scan-torch"))

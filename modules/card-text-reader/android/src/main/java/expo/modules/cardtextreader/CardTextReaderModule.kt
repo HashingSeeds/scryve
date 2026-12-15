@@ -54,6 +54,18 @@ class CardTextReaderModule : Module() {
         view.setAcceptedToken(token ?: 0)
       }
 
+      Prop("ocrBands") { view: CardTextCameraView, bands: List<Map<String, Double>>? ->
+        view.setOcrBands(bands)
+      }
+
+      Prop("cardAspect") { view: CardTextCameraView, aspect: Double? ->
+        view.setCardAspect(aspect)
+      }
+
+      Prop("artBand") { view: CardTextCameraView, band: Map<String, Double>? ->
+        view.setArtBand(band)
+      }
+
       OnViewDestroys { view -> view.release() }
     }
   }
