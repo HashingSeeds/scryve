@@ -72,6 +72,7 @@ import {
   CUTOUT_ENDS_INSIDE_INSET,
   HANDOFF_MS,
   NAME_OUT_MS,
+  SCREEN_CORNER_CLEARANCE,
   type LifeCardContentInsets,
   type LifeCardContentRotation,
   type LifeCardScreenEdges,
@@ -200,7 +201,10 @@ export const LifeCard = memo(function LifeCard({
   onChange,
   style,
 }: LifeCardProps) {
-  const { themed } = useAppTheme()
+  const {
+    themed,
+    theme: { spacing },
+  } = useAppTheme()
   const pentagon = useContext(MenuPentagonContext)
   const fillStyle = useSeatFill(color, playerId)
   const strike = useStrike(commanderDamage?.ownerPlayerId)
@@ -301,8 +305,9 @@ export const LifeCard = memo(function LifeCard({
   const trailingButtonSize = seatBagSize(compact)
   const stackGap = identityMetrics.gap + 2
   const markGap = headMark ? Math.max(stackGap, ringOverhang + RING_LIFE_GAP) : stackGap
-  const footMin =
-    identityMetrics.edge + (contentInsets?.[CONTENT_BOTTOM_EDGE[contentRotation]] ?? 0)
+  const bottomInset = contentInsets?.[CONTENT_BOTTOM_EDGE[contentRotation]] ?? 0
+  // why: CommanderStrip sits at `footMin - pad` (spacing.xxs below its cells), so flooring at `bottomInset + pad` clears the home bar without doubling the default edge gap.
+  const footMin = Math.max(identityMetrics.edge, bottomInset > 0 ? bottomInset + spacing.xxs : 0)
   // why: a commander seat's foot is one row sharing a bottom, the grid in the corner by −, the name centered, the bag by +, as deep as the deepest of them.
   const gridDepth = stripBounds ? (sidewaysContent ? stripBounds.width : stripBounds.height) : 0
   const footRow = Math.max(gridDepth, identityRowHeight, trailingButtonSize)
@@ -465,9 +470,14 @@ export const LifeCard = memo(function LifeCard({
         ? Math.max(identityCorner.rowMaxWidth - trailingButtonSize - identityMetrics.gap, 0)
         : identityCorner.rowMaxWidth
   const [sharedRowWidth, setSharedRowWidth] = useState(0)
-  const bottomInset = contentInsets?.[CONTENT_BOTTOM_EDGE[contentRotation]] ?? 0
-  const teamRowBottom = seatIdentityBottomGap(identityMetrics.edge, bottomInset) + bottomInset
-  const teamBagBottom = teamRowBottom + (markArt.height - trailingButtonSize) / 2
+  const teamRowBottom =
+    bottomInset > 0
+      ? footMin
+      : seatIdentityBottomGap(identityMetrics.edge, bottomInset) + bottomInset
+  const teamBagBottom = Math.max(
+    bottomInset,
+    teamRowBottom + (markArt.height - trailingButtonSize) / 2,
+  )
   const chipTurn = !!turnChip && turnChipShown
   const chipUndo = !!undoPass && turnChipShown
   const chipPriority = !!priorityChip && turnChipShown && !chipTurn && !chipUndo
@@ -836,7 +846,7 @@ export const LifeCard = memo(function LifeCard({
           contentInsets={contentInsets}
           compact={compact}
           from={team ? teamRow?.starts[1] : Number(identityCorner.position.left ?? 0)}
-          lift={headMark ? footMin : undefined}
+          lift={headMark || bottomInset > 0 ? footMin : undefined}
           onBoundsChange={setStripBounds}
           onPress={commanderDamage.onOpenTable}
         />
@@ -1302,15 +1312,18 @@ export function seatIdentityPlacement({
   const sideways = Math.abs(rotation) === 90
   const bottomEdge = CONTENT_BOTTOM_EDGE[rotation]
   const leftEdge = CONTENT_LEFT_EDGE[rotation]
-  const spansScreenEdge = !!screenEdges?.[leftEdge] && !!screenEdges[CONTENT_RIGHT_EDGE[rotation]]
+  const rightEdge = CONTENT_RIGHT_EDGE[rotation]
+  const spansScreenEdge = !!screenEdges?.[leftEdge] && !!screenEdges[rightEdge]
+  const reachesMidEdge =
+    !!screenEdges?.[bottomEdge] && (!screenEdges[leftEdge] || !screenEdges[rightEdge])
   const inset = insets?.[bottomEdge] ?? 0
   const contentHeight = sideways ? width : height
   const raised = seatIdentityBottomGap(gap, inset) + inset
   // why: a mid-edge notch or home indicator truncates the name, so the pair rises past it; on a short card that lands the mark on the − and + glyphs, so it tucks instead.
   const roomAboveCutout = raised + markHeight <= contentHeight / 2 - LIFE_GLYPH_LINE_HEIGHT / 2
   const underCutout = spansScreenEdge && inset > 0
-  const cutoutAtMiddle = underCutout && roomAboveCutout
-  const rightEdge = CONTENT_RIGHT_EDGE[rotation]
+  const cutoutAtMiddle =
+    (underCutout || (reachesMidEdge && inset > SCREEN_CORNER_CLEARANCE)) && roomAboveCutout
   const left = cornerOffset(gap, leftEdge, bottomEdge, insets, screenEdges)
   const bottom = cutoutAtMiddle
     ? raised

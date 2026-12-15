@@ -13,6 +13,7 @@ export interface ScreenPinnedMetrics {
   width: number
   height: number
   insets: ScreenPinnedInsets
+  homeInset?: number
 }
 
 export interface ScreenPinnedViewProps extends ViewProps {

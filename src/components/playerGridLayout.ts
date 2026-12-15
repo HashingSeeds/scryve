@@ -12,7 +12,7 @@ import type {
   LifeCardMenuEdge,
 } from "./playerCardTypes"
 
-export const EDGE_TAB = { length: 52, depth: 40 } as const
+export const EDGE_TAB = { length: 52, depth: 40, border: 4 } as const
 
 export const CONTENT_EDGES: Record<LifeCardContentRotation, Record<LifeCardEdge, LifeCardEdge>> = {
   0: { top: "top", right: "right", bottom: "bottom", left: "left" },
@@ -324,6 +324,12 @@ export function boardInsetsFor(
   return screenInsets
 }
 
+/** why: maps a pinned board's holderAngle (or negated legacy boardRotation) to the board edge facing the physical bottom of the screen. */
+export function homeEdgeFor(holderAngle: number): LifeCardEdge {
+  const turns = (((-holderAngle / 90) % 4) + 4) % 4
+  return (["bottom", "right", "top", "left"] as const)[turns]
+}
+
 export function seatFrames(input: {
   playerCount: number
   layout: PlayerGridLayout
@@ -332,11 +338,29 @@ export function seatFrames(input: {
   topEdgeBand: number
   gap: number
   insets: Record<LifeCardEdge, number>
+  homeEdge?: LifeCardEdge
+  homeInset?: number
   tabsShown: boolean
 }) {
   const { playerCount, layout, measuredGrid: board, gap } = input
-  const cutout = getCornerCutout(input.insets, input.boardSize)
-  const insets = cutout ? { ...input.insets, [cutout.edge]: 0 } : input.insets
+  // why: when homeInset is reported separately (pinned iOS), input.insets holds pure hardware insets so the closed Duo's 84pt camera hole stays detectable even when that edge sits at physical bottom.
+  const cutout = getCornerCutout(
+    input.insets,
+    input.boardSize,
+    input.homeInset === undefined ? input.homeEdge : undefined,
+  )
+  const hardwareInsets = cutout ? { ...input.insets, [cutout.edge]: 0 } : input.insets
+  const insets =
+    input.homeEdge && (input.homeInset ?? 0) > 0
+      ? {
+          ...hardwareInsets,
+          [input.homeEdge]: Math.max(hardwareInsets[input.homeEdge], input.homeInset!),
+        }
+      : hardwareInsets
+  const homeTabInset =
+    input.homeEdge && (input.homeInset ?? insets[input.homeEdge]) > 0
+      ? { edge: input.homeEdge, size: input.homeInset ?? insets[input.homeEdge] }
+      : undefined
   const rows = getPlayerGridRows(playerCount, layout)
   const rowFlexes = rows.map((row) => getPlayerGridRowFlex(row, layout))
   const totalFlex = rowFlexes.reduce((sum, flex) => sum + flex, 0)
@@ -390,7 +414,7 @@ export function seatFrames(input: {
             left: screenEdges.left ? insets.left : 0,
             right: screenEdges.right ? insets.right : 0,
             cutout: seatCutout(cutout, rotation, screenEdges),
-            tabCorners: seatTabCorners(tabRow, rowIndex, rotation, screenEdges),
+            tabCorners: seatTabCorners(tabRow, rowIndex, rotation, screenEdges, homeTabInset),
           } satisfies LifeCardContentInsets,
           menuCorner: menuCornerAt(menuJunction, rowIndex, columnIndex) ?? fallbackMenu?.corner,
           menuEdgeCenter: fallbackMenu?.edgeCenter,
@@ -404,12 +428,13 @@ export function seatFrames(input: {
 export function getCornerCutout(
   insets: Record<LifeCardEdge, number>,
   board: { width: number; height: number },
+  homeEdge?: LifeCardEdge,
 ) {
   if (board.height <= board.width) return undefined
   const edge =
-    insets.right > insets.top
+    homeEdge !== "right" && insets.right > insets.top
       ? ("right" as const)
-      : insets.left > insets.top
+      : homeEdge !== "left" && insets.left > insets.top
         ? ("left" as const)
         : undefined
   return edge && { edge, size: insets[edge] }
@@ -433,6 +458,7 @@ function seatTabCorners(
   rowIndex: number,
   rotation: LifeCardContentRotation,
   screenEdges: Record<LifeCardEdge, boolean>,
+  homeTabInset?: { edge: LifeCardEdge; size: number },
 ): LifeCardCorner[] | undefined {
   if (tabRow === null) return undefined
   const seam = rowIndex === tabRow ? "top" : rowIndex === tabRow - 1 ? "bottom" : null
@@ -440,15 +466,17 @@ function seatTabCorners(
   const { top, bottom } = CONTENT_EDGES[rotation]
   return (["left", "right"] as const)
     .filter((side) => screenEdges[side])
-    .flatMap((side) =>
-      [bottom, top].flatMap((rowEdge): LifeCardCorner[] =>
+    .flatMap((side) => {
+      const floating = homeTabInset?.edge === side ? homeTabInset.size : 0
+      const depth = floating > 0 ? floating + EDGE_TAB.depth + EDGE_TAB.border : EDGE_TAB.depth
+      return [bottom, top].flatMap((rowEdge): LifeCardCorner[] =>
         rowEdge === seam
-          ? [{ edge: side, side: seam, size: EDGE_TAB.depth }]
+          ? [{ edge: side, side: seam, size: depth }]
           : rowEdge === side
             ? [{ edge: seam, side, size: EDGE_TAB.length / 2 }]
             : [],
-      ),
-    )
+      )
+    })
 }
 
 function menuCornerAt(

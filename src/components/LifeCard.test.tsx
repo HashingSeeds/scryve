@@ -587,6 +587,55 @@ describe("LifeCard", () => {
     expect((bag.bottom as number) + (bag.height as number) / 2).toBe(34 + 16)
   })
 
+  it("uses a light home-bar floor on a sideways commander seat instead of doubling the edge gap", () => {
+    const [p1, p2] = commanderIds
+    const view = render(
+      <ThemeProvider initialContext="dark">
+        <LifeCard
+          playerId={p2}
+          playerName="Player 2"
+          seatNumber={2}
+          life={40}
+          color="#41476E"
+          contentRotation={-90}
+          contentInsets={{ top: 0, right: 20, bottom: 0, left: 0 }}
+          screenEdges={{ top: false, left: false, right: true, bottom: true }}
+          commanderDamage={{
+            ownerPlayerId: p2,
+            players: [
+              { id: p1, name: "Player 1", color: "#A24F32" },
+              { id: p2, name: "Player 2", color: "#41476E" },
+            ],
+            seats: [
+              { playerId: p1, row: 0, column: 0 },
+              { playerId: p2, row: 0, column: 1 },
+            ],
+            incoming: {},
+            lethal: 21,
+          }}
+          seatTable={{
+            rules: playTableRules("mtg", "commander"),
+            counters: {},
+            held: [],
+            editable: true,
+            adjustCounter: jest.fn(),
+            takeDesignation: jest.fn(),
+            releaseDesignation: jest.fn(),
+          }}
+          onChange={jest.fn()}
+        />
+      </ThemeProvider>,
+    )
+    fireEvent(view.getByTestId("life-card-seat-2"), "layout", {
+      nativeEvent: { layout: { x: 0, y: 0, width: 332, height: 473 } },
+    })
+
+    const strip = StyleSheet.flatten(view.getByTestId("commander-strip-seat-2").props.style)
+    const bag = StyleSheet.flatten(view.getByTestId("seat-bag-seat-2").props.style)
+    expect(strip.right).toBe(20)
+    expect(bag.bottom).toBe(24)
+  })
+
   it("swaps the identity layer's sides before turning a sideways card", () => {
     const view = render(
       <ThemeProvider initialContext="light">

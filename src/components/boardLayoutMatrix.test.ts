@@ -18,6 +18,7 @@ import {
   EDGE_TAB,
   getPlayerGridLayout,
   getPlayerGridMenuAnchor,
+  homeEdgeFor,
   seatFrames,
 } from "./playerGridLayout"
 import { contentInsetsFor, menuClearance } from "./pokemon/pokemonCardLayout"
@@ -69,7 +70,23 @@ const DEVICES = [
     upright: safeArea(132 / 2.625, 0, 0, 0),
     sideways: safeArea(0, 132 / 2.625, 0, 0),
   },
-  { name: "iPhone Duo closed", width: 466, height: 678, upright: safeArea(0, 84, 34, 0) },
+  {
+    name: "iPhone Duo closed",
+    width: 466,
+    height: 678,
+    upright: safeArea(0, 84, 34, 0),
+    // why: on the closed Duo rotated with the camera edge down (holderAngle = -90), ScreenPinnedView keeps the 84pt corner camera cutout in upright insets (bottom cleared) and reports the 21pt home bar separately.
+    pinnedSideways: { insets: safeArea(0, 84, 0, 0), homeInset: 21 },
+  },
+  // why: measured on the iPhone Duo simulator (iOS 27.1): the open panel is 669x951 and defaults to landscape where ScreenPinnedView caps the rotated home-bar inset at 21pt.
+  {
+    name: "iPhone Duo open",
+    width: 669,
+    height: 951,
+    spansHinge: true,
+    upright: safeArea(0, 0, 34, 0),
+    pinnedSideways: { insets: safeArea(0, 0, 0, 0), homeInset: 21 },
+  },
   // why: no fold was measured; this takes the Pixel 6a's board inset on a book fold's open screen.
   {
     name: "book fold",
@@ -85,13 +102,17 @@ const DEVICES = [
   spansHinge?: boolean
   upright: Insets
   sideways?: Insets
+  pinnedSideways?: { insets: Insets; homeInset: number }
 }[]
 
 const CASES = DEVICES.flatMap((device) =>
   [2, 3, 4, 5, 6].flatMap((playerCount) =>
     getPlayerGridLayoutOptions(playerCount).flatMap(({ variant }) =>
       ([0, 90] as const)
-        .filter((boardRotation) => boardRotation === 0 || "sideways" in device)
+        .filter(
+          (boardRotation) =>
+            boardRotation === 0 || "sideways" in device || "pinnedSideways" in device,
+        )
         .flatMap((boardRotation) =>
           [false, true].map((tabsShown) => ({
             device,
@@ -195,15 +216,20 @@ function boardObstacles(
       : []),
     ...(tabsAt === null
       ? []
-      : [0, board.width - EDGE_TAB.depth].map((x) => ({
-          what: "first-player tab",
-          rect: {
-            x,
-            y: tabsAt - EDGE_TAB.length / 2,
-            width: EDGE_TAB.depth,
-            height: EDGE_TAB.length,
-          },
-        }))),
+      : (["left", "right"] as const).map((edge) => {
+          const inset = grid.insets[edge]
+          const depth = inset > 0 ? EDGE_TAB.depth + EDGE_TAB.border : EDGE_TAB.depth
+          const x = edge === "left" ? inset : board.width - depth - inset
+          return {
+            what: "first-player tab",
+            rect: {
+              x,
+              y: tabsAt - EDGE_TAB.length / 2,
+              width: depth,
+              height: EDGE_TAB.length,
+            },
+          }
+        })),
     {
       what: "menu",
       rect: {
@@ -231,6 +257,8 @@ function boardSeats({
     layoutVariant: variant,
     spansHinge: "spansHinge" in device,
   })
+  const pinnedSideways =
+    boardRotation === 90 && "pinnedSideways" in device ? device.pinnedSideways : undefined
   const grid = seatFrames({
     playerCount,
     layout,
@@ -238,10 +266,13 @@ function boardSeats({
     measuredGrid: board,
     topEdgeBand: 0,
     gap: spacing.xxs,
-    insets:
-      boardRotation === 90 && "sideways" in device
+    insets: pinnedSideways
+      ? pinnedSideways.insets
+      : boardRotation === 90 && "sideways" in device
         ? boardInsetsFor(device.sideways, boardRotation)
         : device.upright,
+    homeEdge: homeEdgeFor(-boardRotation),
+    homeInset: pinnedSideways?.homeInset,
     tabsShown,
   })
   const anchor = getPlayerGridMenuAnchor(playerCount, layout)

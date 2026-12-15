@@ -43,7 +43,7 @@ import {
   type LifeCardWho,
 } from "./CommanderMarks"
 import { CommanderTable } from "./CommanderTable"
-import type { TablePoint } from "./commanderTableLayout"
+import { TABLE_PAD, type TablePoint } from "./commanderTableLayout"
 import { counterOutReason, seatTableState, type SeatRoll } from "./CounterChips"
 import {
   CounterNameHostContext,
@@ -75,6 +75,7 @@ import {
   getPlayerGridLayout,
   getPlayerGridRowFlex,
   getPlayerGridRows,
+  homeEdgeFor,
   seatFrames,
 } from "./playerGridLayout"
 import { PokemonSeatCard } from "./pokemon/PokemonSeatCard"
@@ -287,6 +288,8 @@ export interface PlayerGridProps {
   boardOrientation?: Omit<ReturnType<typeof useGameBoardOrientation>, "frameRef" | "nativeFrame"> &
     Partial<Pick<ReturnType<typeof useGameBoardOrientation>, "nativeFrame">> & {
       insets?: LifeCardContentInsets
+      homeEdge?: LifeCardEdge
+      homeInset?: number
       touchRotation?: number
     }
   system?: PlaySystemId
@@ -421,6 +424,7 @@ export function PlayerGrid({
   }
 
   const tabsShown = useContext(EdgeTabsShownContext)
+  const homeEdge = boardOrientation?.homeEdge ?? homeEdgeFor(-boardRotation)
   const { insets, rows: frames } = seatFrames({
     playerCount: cellCount,
     layout,
@@ -429,6 +433,8 @@ export function PlayerGrid({
     topEdgeBand,
     gap: spacing.xxs,
     insets: boardOrientation?.insets ?? boardInsetsFor(screenInsets, boardRotation),
+    homeEdge,
+    homeInset: boardOrientation?.homeInset,
     tabsShown,
   })
   const rows = getPlayerGridRows(cellCount, layout)
@@ -834,10 +840,19 @@ export function PlayerGrid({
     const members = team?.map((member) => players[member])
     const view = commanderView(player, members)
     if (!view.seats) return null
+    // why: CommanderTable pads its tiles by TABLE_PAD on every side, so subtract TABLE_PAD from the home-bar edge before applying a larger corner cutout.
+    const tableBaseInsets =
+      frame.contentInsets[homeEdge] > 0
+        ? {
+            ...frame.contentInsets,
+            [homeEdge]: Math.max(frame.contentInsets[homeEdge] - TABLE_PAD, 0),
+          }
+        : frame.contentInsets
+    const resolvedTableInsets = clearOfCutout(tableBaseInsets)
     return (
       <CommanderTable
         seat={frame.card}
-        insets={clearOfCutout(frame.contentInsets)}
+        insets={resolvedTableInsets}
         grid={openTable.grid}
         rotation={frame.rotation}
         seatNumber={lead + 1}

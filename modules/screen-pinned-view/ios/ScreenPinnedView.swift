@@ -154,15 +154,26 @@ final class ScreenPinnedView: ExpoView {
   private func reportMetrics(window: UIWindow, pinned: Bool) {
     let steps = pinned ? quarterTurns(rotorAngle) : 0
     let insets: UIEdgeInsets
+    let homeInset: CGFloat
     if !pinned {
       insets = window.safeAreaInsets
+      homeInset = window.safeAreaInsets.bottom
     } else if steps == 0 {
       insets = window.safeAreaInsets
+      homeInset = insets.bottom
       UprightInsets.remember(insets, screen: rotor.bounds.size)
     } else {
-      insets =
+      var resolved =
         UprightInsets.recall(screen: rotor.bounds.size)
         ?? UprightInsets.estimate(turned: window.safeAreaInsets)
+      // why: the home indicator follows the window's bottom edge when rotated, so drop the portrait
+      // bottom inset and report the active bottom inset separately (capped at 21pt, landscape iPhone
+      // height: the unfolded Duo reports 34pt even though its bar ends at 13pt and bottom gestures
+      // are already deferred). Keeping it separate from `insets` preserves the closed Duo's 84pt
+      // corner camera hole when that edge sits at physical bottom.
+      resolved.bottom = 0
+      insets = resolved
+      homeInset = min(window.safeAreaInsets.bottom, 21)
     }
     let holderAngle = pinned ? -steps * 90 : 0
     let metrics: [String: Any] = [
@@ -176,6 +187,7 @@ final class ScreenPinnedView: ExpoView {
         "bottom": insets.bottom,
         "left": insets.left,
       ],
+      "homeInset": homeInset,
     ]
     if lastMetrics?.isEqual(to: metrics) == true { return }
     lastMetrics = metrics as NSDictionary
@@ -204,14 +216,17 @@ final class ScreenPinnedView: ExpoView {
       return
     }
     if transitionObserver.parent === parent { return }
+    ScreenPinnedEdgeDeferral.install()
     detachTransitionObserver()
     parent.addChild(transitionObserver)
     addSubview(transitionObserver.view)
     transitionObserver.didMove(toParent: parent)
+    transitionObserver.activateDeferral()
   }
 
   private func detachTransitionObserver() {
     guard transitionObserver.parent != nil else { return }
+    transitionObserver.deactivateDeferral()
     transitionObserver.willMove(toParent: nil)
     transitionObserver.view.removeFromSuperview()
     transitionObserver.removeFromParent()
@@ -269,10 +284,16 @@ private final class ScreenPinnedRotorView: UIView {
   }
 }
 
-/// Invisible child view controller whose only job is to receive the window's size transition,
-/// which UIKit forwards from the root controller down through child controllers.
+/// Invisible child view controller whose jobs are receiving the window's size transition (forwarded
+/// from the root controller) and deferring bottom-edge system gestures while the board is active.
 private final class ScreenPinnedTransitionObserver: UIViewController {
   weak var host: ScreenPinnedView?
+  fileprivate private(set) var defersBottomEdge = false
+  private weak var lastRootViewController: UIViewController?
+
+  override var preferredScreenEdgesDeferringSystemGestures: UIRectEdge {
+    defersBottomEdge ? .bottom : []
+  }
 
   override func loadView() {
     let placeholder = UIView(frame: .zero)
@@ -281,10 +302,140 @@ private final class ScreenPinnedTransitionObserver: UIViewController {
     view = placeholder
   }
 
+  override func viewDidAppear(_ animated: Bool) {
+    super.viewDidAppear(animated)
+    activateDeferral()
+  }
+
+  override func viewWillDisappear(_ animated: Bool) {
+    super.viewWillDisappear(animated)
+    deactivateDeferral()
+  }
+
+  func activateDeferral() {
+    defersBottomEdge = true
+    if let root = view.window?.rootViewController {
+      lastRootViewController = root
+    }
+    ScreenPinnedEdgeDeferral.register(self)
+    notifyEdgeDeferralChanged()
+  }
+
+  func deactivateDeferral() {
+    defersBottomEdge = false
+    ScreenPinnedEdgeDeferral.unregister(self)
+    notifyEdgeDeferralChanged()
+    lastRootViewController = nil
+  }
+
+  private func notifyEdgeDeferralChanged() {
+    setNeedsUpdateOfScreenEdgesDeferringSystemGestures()
+    (view.window?.rootViewController ?? lastRootViewController)?
+      .setNeedsUpdateOfScreenEdgesDeferringSystemGestures()
+  }
+
   override func viewWillTransition(
     to size: CGSize, with coordinator: UIViewControllerTransitionCoordinator
   ) {
     super.viewWillTransition(to: size, with: coordinator)
     host?.windowWillTransition(with: coordinator)
+  }
+}
+
+/// Routes UIKit's `childForScreenEdgesDeferringSystemGestures` walk through Expo / react-native-screens
+/// containers down to an active board's `ScreenPinnedTransitionObserver` in the same window.
+@MainActor
+private enum ScreenPinnedEdgeDeferral {
+  private static let observers = NSHashTable<ScreenPinnedTransitionObserver>.weakObjects()
+
+  private static let installed: Void = {
+    let cls: AnyClass = UIViewController.self
+    guard
+      let original = class_getInstanceMethod(
+        cls, #selector(getter: UIViewController.childForScreenEdgesDeferringSystemGestures)
+      ),
+      let swizzled = class_getInstanceMethod(
+        cls, #selector(UIViewController.scryve_childForScreenEdgesDeferringSystemGestures)
+      )
+    else { return }
+    method_exchangeImplementations(original, swizzled)
+  }()
+
+  static func install() {
+    _ = installed
+  }
+
+  static func register(_ observer: ScreenPinnedTransitionObserver) {
+    observers.add(observer)
+  }
+
+  static func unregister(_ observer: ScreenPinnedTransitionObserver) {
+    observers.remove(observer)
+  }
+
+  static func activeChildObserver(of container: UIViewController) -> ScreenPinnedTransitionObserver? {
+    guard let window = container.viewIfLoaded?.window else { return nil }
+    return observers.allObjects.first {
+      $0.defersBottomEdge && $0.parent === container && $0.viewIfLoaded?.window === window
+    }
+  }
+
+  static func hasActiveObserver(in subtree: UIViewController, window: UIWindow) -> Bool {
+    for observer in observers.allObjects where observer.defersBottomEdge {
+      guard observer.viewIfLoaded?.window === window else { continue }
+      if observer === subtree || isAncestor(subtree, of: observer) {
+        return true
+      }
+    }
+    return false
+  }
+
+  static func isAncestor(_ candidate: UIViewController, of target: UIViewController) -> Bool {
+    var current: UIViewController? = target.parent
+    while let vc = current {
+      if vc === candidate { return true }
+      current = vc.parent
+    }
+    return false
+  }
+}
+
+private extension UIViewController {
+  @objc func scryve_childForScreenEdgesDeferringSystemGestures() -> UIViewController? {
+    if let presented = presentedViewController, !presented.isBeingDismissed {
+      return scryve_childForScreenEdgesDeferringSystemGestures()
+    }
+    guard let window = viewIfLoaded?.window else {
+      return scryve_childForScreenEdgesDeferringSystemGestures()
+    }
+    if let direct = ScreenPinnedEdgeDeferral.activeChildObserver(of: self) {
+      return direct
+    }
+    if let nav = self as? UINavigationController {
+      if let top = nav.topViewController,
+        ScreenPinnedEdgeDeferral.hasActiveObserver(in: top, window: window)
+      {
+        return top
+      }
+      return scryve_childForScreenEdgesDeferringSystemGestures()
+    }
+    if let tab = self as? UITabBarController {
+      if let selected = tab.selectedViewController,
+        ScreenPinnedEdgeDeferral.hasActiveObserver(in: selected, window: window)
+      {
+        return selected
+      }
+      return scryve_childForScreenEdgesDeferringSystemGestures()
+    }
+    let existing = scryve_childForScreenEdgesDeferringSystemGestures()
+    if let existing, ScreenPinnedEdgeDeferral.hasActiveObserver(in: existing, window: window) {
+      return existing
+    }
+    if let child = children.first(where: {
+      ScreenPinnedEdgeDeferral.hasActiveObserver(in: $0, window: window)
+    }) {
+      return child
+    }
+    return existing
   }
 }
