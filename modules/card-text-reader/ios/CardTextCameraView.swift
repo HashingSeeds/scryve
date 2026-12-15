@@ -902,29 +902,14 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
   }
 
   private func bandRegion(_ card: VNRectangleObservation, band: OcrBand) -> CGRect {
-    let tl = card.topLeft
-    let tr = card.topRight
-    let bl = card.bottomLeft
-    let br = card.bottomRight
-    let lerp: (CGPoint, CGPoint, CGFloat) -> CGPoint = { a, b, t in
-      CGPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t)
-    }
-    let points = [
-      lerp(tl, bl, band.top),
-      lerp(tr, br, band.top),
-      lerp(tl, bl, band.bottom),
-      lerp(tr, br, band.bottom),
-    ]
-    let minX = points.map(\.x).min() ?? 0
-    let maxX = points.map(\.x).max() ?? 1
-    let minY = points.map(\.y).min() ?? 0
-    let maxY = points.map(\.y).max() ?? 1
-    return CGRect(
-      x: minX - readMargin,
-      y: minY - readMargin,
-      width: (maxX - minX) + readMargin * 2,
-      height: (maxY - minY) + readMargin * 2
-    ).intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
+    ocrBandRegion(
+      topLeft: card.topLeft,
+      topRight: card.topRight,
+      bottomLeft: card.bottomLeft,
+      bottomRight: card.bottomRight,
+      band: band,
+      margin: readMargin
+    )
   }
 
   private func hashArt(_ buffer: CVPixelBuffer, card: VNRectangleObservation, band: OcrBand) -> String? {

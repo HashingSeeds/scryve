@@ -91,7 +91,7 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
   @Volatile var foilMatcher = FoilStarMatcher.DEFAULT
   @Volatile var bulkMode = false
   @Volatile var cardAspect = CARD_ASPECT
-  @Volatile var ocrBands: List<ScanBand> = DEFAULT_SCAN_BANDS
+  @Volatile var configuredOcrBands: List<ScanBand> = DEFAULT_SCAN_BANDS
   @Volatile var artBand: ScanBand? = null
 
   /** why: in view points, as React Native lays it out, not pixels. */
@@ -172,7 +172,7 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
   }
 
   fun setOcrBands(raw: List<Map<String, Double>>?) {
-    ocrBands = parseScanBands(raw) ?: DEFAULT_SCAN_BANDS
+    configuredOcrBands = parseScanBands(raw) ?: DEFAULT_SCAN_BANDS
   }
 
   fun setArtBand(raw: Map<String, Double>?) {
@@ -378,7 +378,7 @@ class CardTextCameraView(context: Context, appContext: AppContext) : ExpoView(co
     val detection = findCard(luma, width, height)
     val card = detection.card
     if (card != null) {
-      val bands = ocrBands
+      val bands = configuredOcrBands
       val crops = cropCardBands(card.corners, frame.width, frame.height, rotation, READ_MARGIN, bands)
       val jobs = crops.mapIndexed { index, crop ->
         val bytes = nv21(image, crop, bandBuffers.getOrNull(index)).also { bandBuffers[index] = it }
