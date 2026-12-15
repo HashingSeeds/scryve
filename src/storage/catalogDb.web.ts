@@ -294,6 +294,7 @@ export const catalogDb: CatalogDb = {
     printingsByKey.clear()
     printingsBySetNum.clear()
     printingsBySetNormNum.clear()
+    printingsBySetPlainNum.clear()
     printingsByRatio.clear()
     printingsByName.clear()
     printingsByCardId.clear()
