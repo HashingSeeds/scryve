@@ -735,14 +735,15 @@ const nativeCatalogDb: CatalogDb = {
   findPrintingBySetNumber(game, setCode, collectorNumber) {
     const normalizedSet = setCode.trim().toLowerCase()
     const rawNumber = collectorNumber.trim().toLowerCase()
-    const numerator = rawNumber.split("/")[0]?.replace(/^0+/, "") || "0"
+    const numeratorWithStar = rawNumber.split("/")[0]?.replace(/^0+/, "") || "0"
+    const numeratorPlain = numeratorWithStar.replace("★", "") || "0"
     const db = openCatalogNativeDb()
     const exact = db.getFirstSync<RawPrintingRow>(
       "SELECT * FROM printings WHERE game = ? AND set_code = ? AND collector_number = ?",
       [game, normalizedSet, rawNumber],
     )
     if (exact) return hydratePrinting(exact)
-    const fallback = db.getFirstSync<RawPrintingRow>(
+    const normalized = db.getFirstSync<RawPrintingRow>(
       `SELECT * FROM printings WHERE game = ? AND set_code = ? AND (
         LOWER(collector_number) = ? OR
         COALESCE(NULLIF(LTRIM(
@@ -752,7 +753,21 @@ const nativeCatalogDb: CatalogDb = {
           END),
           '0'), ''), '0') = ?
       )`,
-      [game, normalizedSet, rawNumber, numerator],
+      [game, normalizedSet, rawNumber, numeratorWithStar],
+    )
+    if (normalized) return hydratePrinting(normalized)
+    const fallback = db.getFirstSync<RawPrintingRow>(
+      `SELECT * FROM printings WHERE game = ? AND set_code = ? AND
+        COALESCE(NULLIF(LTRIM(
+          REPLACE(
+            LOWER(CASE WHEN INSTR(collector_number, '/') > 0
+              THEN SUBSTR(collector_number, 1, INSTR(collector_number, '/') - 1)
+              ELSE collector_number
+            END),
+            '★', ''
+          ),
+          '0'), ''), '0') = ?`,
+      [game, normalizedSet, numeratorPlain],
     )
     return fallback ? hydratePrinting(fallback) : undefined
   },

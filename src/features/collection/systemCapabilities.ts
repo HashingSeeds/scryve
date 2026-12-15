@@ -39,8 +39,8 @@ export const SYSTEM_COMMERCE_CAPABILITIES: Readonly<Record<SystemId, SystemComme
   {
     mtg: {
       printingsAndPrices: true,
-      // why: bumping this downloads the MTG pack again once on every install, past the CDN's day-long copy, for the artist column added in schema 6.
-      printingsPackRevision: "artist2",
+      // why: bumping this downloads the MTG pack again once on every install, past the CDN's day-long copy, for the foil-treatment variant column added in schema 11.
+      printingsPackRevision: "variants1",
       scanning: true,
       scanProfile: "magic",
       foilStarDetection: true,

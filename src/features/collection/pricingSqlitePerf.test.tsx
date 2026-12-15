@@ -97,7 +97,7 @@ function seedCommanderCatalog() {
   catalogDb.setMeta("mtg:mana_pool_priced", "1")
   catalogDb.setMeta("mtg:prices_cond1_checked_at", String(now))
   catalogDb.setMeta("mtg:prices_as_of", String(now - 60_000))
-  catalogDb.setMeta("mtg:printings_artist2_checked_at", String(now))
+  catalogDb.setMeta("mtg:printings_variants1_checked_at", String(now))
 }
 
 function buildCommanderDeck(): DeckCard[] {

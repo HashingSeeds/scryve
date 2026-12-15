@@ -668,7 +668,7 @@ describe("catalogSync", () => {
 
   it("serializes a general sync behind an in-flight checkout price refresh without double-fetching prices", async () => {
     const now = Date.now()
-    catalogDb.setMeta("mtg:printings_artist2_checked_at", String(now))
+    catalogDb.setMeta("mtg:printings_variants1_checked_at", String(now))
     catalogDb.setMeta("mtg:prices_cond1_checked_at", String(now - 24 * 3_600_000))
     let finishCheckout = () => {}
     let priceFetches = 0

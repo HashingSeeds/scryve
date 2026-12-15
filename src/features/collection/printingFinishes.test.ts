@@ -2,6 +2,7 @@ import type { CatalogPrinting } from "@/storage/catalogDbTypes"
 
 import {
   finishChoicesForPrinting,
+  groupPrintingsByFinish,
   isFoilTreatmentVariant,
   pickerFinishOptions,
   sortPrintingsForPicker,
@@ -154,6 +155,89 @@ describe("printingFinishes", () => {
       "nonfoil",
       "foil",
       "variant:galaxy foil",
+    ])
+  })
+
+  it("groups printings with the active finish first and separates foil-only and foil-treatment printings below", () => {
+    const dom = mtgRow({
+      printingId: "dom-168",
+      name: "Llanowar Elves",
+      setCode: "dom",
+      collectorNumber: "168",
+      finishes: ["nonfoil", "foil"],
+    })
+    const pdmu = mtgRow({
+      printingId: "pdmu-1star",
+      name: "Llanowar Elves",
+      setCode: "pdmu",
+      collectorNumber: "1★",
+      finishes: ["foil"],
+    })
+    const surge = mtgRow({
+      printingId: "ltr-774",
+      name: "Delighted Halfling",
+      setCode: "ltr",
+      collectorNumber: "774",
+      finishes: ["foil"],
+      variant: "Surge Foil",
+    })
+    const regular = mtgRow({
+      printingId: "ltr-158",
+      name: "Delighted Halfling",
+      setCode: "ltr",
+      collectorNumber: "158",
+      finishes: ["nonfoil", "foil"],
+    })
+    const nonfoilOnly = mtgRow({
+      printingId: "ltr-363",
+      name: "Delighted Halfling",
+      setCode: "ltr",
+      collectorNumber: "363",
+      finishes: ["nonfoil"],
+    })
+
+    expect(
+      groupPrintingsByFinish([dom, pdmu], "nonfoil", undefined, ["nonfoil", "foil", "etched"]).map(
+        (g) => [g.key, g.isActive, g.printings.map((p) => p.printingId)],
+      ),
+    ).toEqual([
+      ["nonfoil", true, ["dom-168"]],
+      ["foil", false, ["pdmu-1star"]],
+    ])
+
+    expect(
+      groupPrintingsByFinish([regular, nonfoilOnly, surge], "nonfoil", undefined, [
+        "nonfoil",
+        "foil",
+        "etched",
+      ]).map((g) => [g.key, g.isActive, g.variant, g.printings.map((p) => p.printingId)]),
+    ).toEqual([
+      ["nonfoil", true, undefined, ["ltr-158", "ltr-363"]],
+      ["variant:surge foil", false, "Surge Foil", ["ltr-774"]],
+    ])
+
+    expect(
+      groupPrintingsByFinish([regular, nonfoilOnly, surge], "foil", undefined, [
+        "nonfoil",
+        "foil",
+        "etched",
+      ]).map((g) => [g.key, g.isActive, g.printings.map((p) => p.printingId)]),
+    ).toEqual([
+      ["foil", true, ["ltr-158"]],
+      ["nonfoil", false, ["ltr-363"]],
+      ["variant:surge foil", false, ["ltr-774"]],
+    ])
+
+    expect(
+      groupPrintingsByFinish([regular, nonfoilOnly, surge], "foil", "Surge Foil", [
+        "nonfoil",
+        "foil",
+        "etched",
+      ]).map((g) => [g.key, g.isActive, g.printings.map((p) => p.printingId)]),
+    ).toEqual([
+      ["variant:surge foil", true, ["ltr-774"]],
+      ["nonfoil", false, ["ltr-363"]],
+      ["foil", false, ["ltr-158"]],
     ])
   })
 })

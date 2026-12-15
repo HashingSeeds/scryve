@@ -1,4 +1,4 @@
-import type { ReactElement } from "react"
+import { useMemo, type ReactElement } from "react"
 import { FlatList, TouchableOpacity, View } from "react-native"
 import type { ImageStyle, TextStyle, ViewStyle } from "react-native"
 
@@ -11,9 +11,28 @@ import { useAppTheme } from "@/theme/context"
 import { radius } from "@/theme/radius"
 import type { ThemedStyle } from "@/theme/types"
 
+export interface PrintingListSection {
+  key: string
+  title?: string
+  finishLabel?: string
+  muted?: boolean
+  printings: readonly CatalogPrinting[]
+}
+
+type PrintingListRow =
+  | { kind: "header"; key: string; title: string; divider: boolean }
+  | {
+      kind: "printing"
+      key: string
+      printing: CatalogPrinting
+      finishLabel?: string
+      muted?: boolean
+    }
+
 export function PrintingList({
   game,
   printings,
+  sections,
   selectedPrintingId,
   priceCents,
   disabled,
@@ -22,7 +41,8 @@ export function PrintingList({
   empty,
 }: {
   game: string
-  printings: readonly CatalogPrinting[]
+  printings?: readonly CatalogPrinting[]
+  sections?: readonly PrintingListSection[]
   selectedPrintingId?: string
   priceCents: (printing: CatalogPrinting) => number | undefined
   disabled?: (printing: CatalogPrinting) => boolean
@@ -31,17 +51,67 @@ export function PrintingList({
   empty?: ReactElement
 }) {
   const { themed, theme } = useAppTheme()
+  const rows = useMemo<PrintingListRow[]>(() => {
+    if (sections) {
+      const out: PrintingListRow[] = []
+      let renderedAny = false
+      for (const section of sections) {
+        if (section.printings.length === 0) continue
+        if (section.title) {
+          out.push({
+            kind: "header",
+            key: section.key,
+            title: section.title,
+            divider: renderedAny,
+          })
+        }
+        for (const printing of section.printings) {
+          out.push({
+            kind: "printing",
+            key: printing.printingId,
+            printing,
+            finishLabel: section.finishLabel,
+            muted: section.muted,
+          })
+        }
+        renderedAny = true
+      }
+      return out
+    }
+    return (printings ?? []).map((printing) => ({
+      kind: "printing",
+      key: printing.printingId,
+      printing,
+    }))
+  }, [sections, printings])
+
   return (
     <FlatList
-      data={printings}
-      keyExtractor={(item) => item.printingId}
+      data={rows}
+      keyExtractor={(row) => (row.kind === "header" ? `header:${row.key}` : row.key)}
       windowSize={5}
       maxToRenderPerBatch={10}
       style={themed($sheetScroll)}
       contentContainerStyle={themed($sheetScrollContent)}
       ListHeaderComponent={header}
       ListEmptyComponent={empty}
-      renderItem={({ item }) => {
+      renderItem={({ item: row }) => {
+        if (row.kind === "header") {
+          return (
+            <View
+              testID={`printing-section-${row.key}`}
+              style={[themed($sectionHeader), row.divider && themed($sectionDivider)]}
+            >
+              <Text
+                size="xs"
+                weight="semiBold"
+                style={{ color: theme.colors.textDim }}
+                text={row.title}
+              />
+            </View>
+          )
+        }
+        const item = row.printing
         const off = disabled?.(item) ?? false
         const cents = off ? undefined : priceCents(item)
         return (
@@ -54,6 +124,7 @@ export function PrintingList({
               themed($row),
               item.printingId === selectedPrintingId && themed($selectedRow),
               off && $disabledRow,
+              !off && row.muted && $otherFinishRow,
             ]}
             onPress={() => onPick(item)}
           >
@@ -80,8 +151,20 @@ export function PrintingList({
                 ])}
               />
             </View>
-            {cents !== undefined ? (
-              <Text weight="medium" style={$price} text={formatCurrency(cents, "USD")} />
+            {cents !== undefined || row.finishLabel ? (
+              <View style={$trailing}>
+                {cents !== undefined ? (
+                  <Text weight="medium" style={$price} text={formatCurrency(cents, "USD")} />
+                ) : null}
+                {row.finishLabel ? (
+                  <Text
+                    size="xxs"
+                    weight="semiBold"
+                    style={{ color: theme.colors.tint }}
+                    text={row.finishLabel}
+                  />
+                ) : null}
+              </View>
             ) : null}
           </TouchableOpacity>
         )
@@ -90,6 +173,16 @@ export function PrintingList({
   )
 }
 
+const $sectionHeader: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  paddingTop: spacing.xxs,
+  paddingBottom: spacing.xxs,
+})
+const $sectionDivider: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
+  marginTop: spacing.xs,
+  paddingTop: spacing.xs,
+  borderTopWidth: 1,
+  borderTopColor: colors.border,
+})
 const $row: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
   flexDirection: "row",
   alignItems: "center",
@@ -104,7 +197,9 @@ const $selectedRow: ThemedStyle<ViewStyle> = ({ colors }) => ({
   borderWidth: 1.5,
 })
 const $disabledRow: ViewStyle = { opacity: 0.45 }
+const $otherFinishRow: ViewStyle = { opacity: 0.82 }
 const $thumb: ImageStyle = { width: 38, height: 53 }
 // why: `flex: 1` alone sized this column to its text, pushing large prices past the row edge.
 const $meta: ViewStyle = { flexGrow: 1, flexShrink: 1, flexBasis: 0, minWidth: 0 }
+const $trailing: ViewStyle = { alignItems: "flex-end", flexShrink: 0, gap: 2 }
 const $price: TextStyle = { flexShrink: 0 }

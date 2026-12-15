@@ -320,11 +320,13 @@ describe("PrintingPickerSheet", () => {
       </ThemeProvider>,
     )
 
-    expect(rowIds(view)).toEqual(["me03-050", "tcg:709697", "tcg:685555", "base3-5"])
+    expect(rowIds(view)).toEqual(["me03-050", "tcg:685555", "base3-5", "tcg:709697"])
+    expect(view.getByTestId("printing-section-foil")).toBeTruthy()
+    expect(view.getByTestId("printing-section-variant:cosmos holo")).toBeTruthy()
     expect(screen.queryByText("Nonfoil")).toBeNull()
-    expect(screen.getByText("Cosmos Holo")).toBeTruthy()
+    expect(screen.getAllByText("Cosmos Holo").length).toBeGreaterThan(0)
 
-    fireEvent.press(screen.getByText("Cosmos Holo"))
+    fireEvent.press(screen.getAllByText("Cosmos Holo")[0])
     expect(rowIds(view)[0]).toBe("tcg:709697")
     fireEvent.press(screen.getByTestId("printing-option-tcg:709697"))
     expect(onPick).toHaveBeenCalledWith(
@@ -332,6 +334,111 @@ describe("PrintingPickerSheet", () => {
         printing: expect.objectContaining({ printingId: "tcg:709697", variant: "Cosmos Holo" }),
         finish: "foil",
         retailCents: 740,
+      }),
+    )
+  })
+
+  it("groups other-finish printings below the selected finish and lets foil-only printings be picked in one tap", () => {
+    catalogDb.replacePrintings(
+      "mtg",
+      [
+        {
+          game: "mtg",
+          printingId: "llanowar-dom",
+          cardId: "ora-llanowar",
+          name: "Llanowar Elves",
+          nameNormalized: "llanowar elves",
+          setCode: "dom",
+          setName: "Dominaria",
+          collectorNumber: "168",
+          finishes: ["nonfoil", "foil"],
+        },
+        {
+          game: "mtg",
+          printingId: "llanowar-pdmu",
+          cardId: "ora-llanowar",
+          name: "Llanowar Elves",
+          nameNormalized: "llanowar elves",
+          setCode: "pdmu",
+          setName: "Dominaria United Promos",
+          collectorNumber: "1★",
+          finishes: ["foil"],
+        },
+        {
+          game: "mtg",
+          printingId: "llanowar-surge",
+          cardId: "ora-llanowar",
+          name: "Llanowar Elves",
+          nameNormalized: "llanowar elves",
+          setCode: "ltr",
+          setName: "Middle-earth Promo",
+          collectorNumber: "774",
+          finishes: ["foil"],
+          variant: "Surge Foil",
+        },
+      ],
+      "v1",
+    )
+    catalogDb.replacePrices("mtg", [
+      {
+        game: "mtg",
+        printingId: "llanowar-dom",
+        finish: "nonfoil",
+        source: "tcgplayer",
+        currency: "USD",
+        retailCents: 36,
+        updatedAt: "2026-12-14T00:00:00Z",
+      },
+      {
+        game: "mtg",
+        printingId: "llanowar-pdmu",
+        finish: "foil",
+        source: "tcgplayer",
+        currency: "USD",
+        retailCents: 240,
+        updatedAt: "2026-12-14T00:00:00Z",
+      },
+      {
+        game: "mtg",
+        printingId: "llanowar-surge",
+        finish: "foil",
+        source: "tcgplayer",
+        currency: "USD",
+        retailCents: 3320,
+        updatedAt: "2026-12-14T00:00:00Z",
+      },
+    ])
+
+    const onPick = jest.fn()
+    const view = render(
+      <ThemeProvider initialContext="dark">
+        <PrintingPickerSheet
+          visible
+          game="mtg"
+          cardName="Llanowar Elves"
+          cardId="ora-llanowar"
+          selectedPrintingId="llanowar-dom"
+          initialFinish="nonfoil"
+          choosesCopy
+          onPick={onPick}
+          onClose={jest.fn()}
+        />
+      </ThemeProvider>,
+    )
+
+    expect(view.getByTestId("printing-section-nonfoil")).toBeTruthy()
+    expect(view.getByTestId("printing-section-foil")).toBeTruthy()
+    expect(view.getByTestId("printing-section-variant:surge foil")).toBeTruthy()
+    expect(rowIds(view)).toEqual(["llanowar-dom", "llanowar-pdmu", "llanowar-surge"])
+    expect(view.getByText("$2.40")).toBeTruthy()
+    expect(view.getByText("$33.20")).toBeTruthy()
+
+    fireEvent.press(view.getByTestId("printing-option-llanowar-pdmu"))
+    expect(onPick).toHaveBeenCalledWith(
+      expect.objectContaining({
+        printing: expect.objectContaining({ printingId: "llanowar-pdmu" }),
+        finish: "foil",
+        retailCents: 240,
       }),
     )
   })
