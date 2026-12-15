@@ -385,7 +385,7 @@ function extractPokemonHint(raw: readonly string[]): CollectorHint {
   }
 }
 
-const ONE_PIECE_CODE = /\b([A-Z0-9]{1,6})\s*[-–—]\s*([0-9O]{3})\b/gi
+const ONE_PIECE_CODE = /\b([A-Z0-9]{1,6})\s*[-–—]\s*([0-9O]{3})(?![0-9O])/gi
 
 function onePieceIdentity(
   prefix: string,
@@ -446,6 +446,8 @@ function extractYugiohHint(raw: readonly string[]): CollectorHint {
     ...(isFirstEdition ? { isFirstEdition } : {}),
   }
 }
+
+export const ONE_PIECE_ART_BAND = { top: 0.12, bottom: 0.45 } as const
 
 export const CARD_SCAN_SPECS: Readonly<Record<CollectorScanProfile, CardScanSpec>> = {
   magic: {
@@ -530,17 +532,43 @@ export const CARD_SCAN_SPECS: Readonly<Record<CollectorScanProfile, CardScanSpec
   onepiece: {
     profile: "onepiece",
     cardAspect: 63 / 88,
+    // why: on the official OP01-002 image the name is at 0.85–0.92 and the code at 0.94, so the first band is that footer.
     ocrBands: [
-      { top: 0, bottom: 0.2 },
-      { top: 0.86, bottom: 1 },
+      { top: 0.82, bottom: 0.93 },
+      { top: 0.93, bottom: 1 },
     ],
-    artBand: { top: 0.18, bottom: 0.55 },
-    stopWords: ["character", "leader", "event", "stage", "blocker", "trigger", "rush"],
+    artBand: ONE_PIECE_ART_BAND,
+    stopWords: [],
     stopWordMinLength: 4,
     stopWordSimilarity: 0.8,
     extractHint: extractOnePieceHint,
     titleVariants: (line) => defaultTitleVariants(line),
   },
+}
+
+export function scanFrameKey(
+  profile: CollectorScanProfile,
+  name: string,
+  hint: CollectorHint,
+): string {
+  if (profile !== "onepiece" || !hint.collectorNumber) return name
+  return `${name}\u0000${hint.collectorNumber.toLowerCase()}`
+}
+
+export function scanFrameName(frameKey: string | undefined): string | undefined {
+  return frameKey?.split("\u0000")[0]
+}
+
+export function sameScanFrame(
+  profile: CollectorScanProfile,
+  held: string | undefined,
+  next: string,
+): boolean {
+  if (held === next) return true
+  if (profile !== "onepiece" || !held) return false
+  const [heldName, heldCode] = held.split("\u0000")
+  const [nextName, nextCode] = next.split("\u0000")
+  return heldName === nextName && (!heldCode || !nextCode)
 }
 
 export function cardScanSpec(profile: CollectorScanProfile = "magic"): CardScanSpec {

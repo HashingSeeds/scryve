@@ -3,6 +3,8 @@ import {
   cardTextLinesTopFirst,
   cardTitleVariants,
   collectorHintFromCardBottom,
+  sameScanFrame,
+  scanFrameKey,
   scanOcrBands,
 } from "./cardScan"
 
@@ -373,13 +375,31 @@ describe("scanOcrBands", () => {
 
   it("reads an One Piece card code from the bottom and hashes the art", () => {
     const spec = cardScanSpec("onepiece")
-    expect(spec.artBand).toEqual({ top: 0.18, bottom: 0.55 })
+    expect(spec.ocrBands[0]).toEqual({ top: 0.82, bottom: 0.93 })
+    expect(spec.artBand).toEqual({ top: 0.12, bottom: 0.45 })
     expect(scanOcrBands(spec, "ios")).toEqual(scanOcrBands(spec, "android"))
+    expect(scanFrameKey("onepiece", "Monkey.D.Luffy", { collectorNumber: "OP01-003" })).not.toBe(
+      scanFrameKey("onepiece", "Monkey.D.Luffy", { collectorNumber: "OP01-024" }),
+    )
+    expect(
+      sameScanFrame(
+        "onepiece",
+        "Monkey.D.Luffy",
+        scanFrameKey("onepiece", "Monkey.D.Luffy", { collectorNumber: "OP01-024" }),
+      ),
+    ).toBe(true)
+    expect(
+      sameScanFrame(
+        "onepiece",
+        scanFrameKey("onepiece", "Monkey.D.Luffy", { collectorNumber: "OP01-003" }),
+        scanFrameKey("onepiece", "Monkey.D.Luffy", { collectorNumber: "OP01-024" }),
+      ),
+    ).toBe(false)
     expect(collectorHintFromCardBottom(["OP01-002"], "onepiece")).toEqual({
       setCode: "op01",
       collectorNumber: "OP01-002",
     })
-    expect(collectorHintFromCardBottom(["0PO1-OO2"], "onepiece")).toEqual({
+    expect(collectorHintFromCardBottom(["0PO1-OO2L"], "onepiece")).toEqual({
       setCode: "op01",
       collectorNumber: "OP01-002",
     })

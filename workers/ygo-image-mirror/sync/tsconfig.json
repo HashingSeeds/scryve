@@ -17,6 +17,8 @@
     "mtgDataset.ts",
     "mtgDataset.test.ts",
     "mtgPrintingsAndPrices.ts",
-    "mtgPrintingsAndPrices.test.ts"
+    "mtgPrintingsAndPrices.test.ts",
+    "onePiecePrintingsAndPrices.ts",
+    "onePiecePrintingsAndPrices.test.ts"
   ]
 }

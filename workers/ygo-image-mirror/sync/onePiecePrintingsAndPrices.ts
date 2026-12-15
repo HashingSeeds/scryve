@@ -1,6 +1,7 @@
 import { pathToFileURL } from "node:url"
 import { gzipSync } from "node:zlib"
 
+import { referenceArtHash } from "./referenceArtHash"
 import {
   extendedDataValue,
   fetchTcgcsvGroupPrices,
@@ -24,6 +25,7 @@ import {
   printingsPackPath,
   trimPriceTuple,
 } from "../../../convex/lib/cardPricing"
+import { ONE_PIECE_ART_BAND } from "../../../src/features/decks/cardScan"
 
 import { mirrorOrigin } from "./index"
 
@@ -73,6 +75,12 @@ function variantLabel(name: string): string | undefined {
   return tags.length > 0 ? tags.join(" ") : undefined
 }
 
+function printingVariant(productName: string, groupName: string): string | undefined {
+  const reprint = /revision|reprint/i.test(groupName) ? "Revision" : undefined
+  const tags = [variantLabel(productName), reprint].filter((tag): tag is string => Boolean(tag))
+  return tags.length > 0 ? tags.join(" ") : undefined
+}
+
 function cardCode(number: string): { setCode: string; collectorNumber: string } | undefined {
   const match = number
     .trim()
@@ -117,23 +125,24 @@ function summarizePrices(rows: readonly TcgcsvPrice[]): {
 export async function buildOnePiecePrintingsAndPrices(
   fetcher: Fetch,
   report: (entry: Record<string, unknown>) => void = () => {},
+  readArtHash?: (imageUrl: string) => Promise<string | undefined>,
 ): Promise<{ printingsPack: MtgPrintingsPack; pricesPack: MtgPricesPack }> {
   const groups = await fetchTcgcsvGroups(TCGCSV_ONE_PIECE_CATEGORY_ID, fetcher)
-  const cards: OnePieceCard[] = []
-  await mapConcurrent(groups, CONCURRENCY, async (group) => {
-    const [products, prices] = await Promise.all([
-      fetchTcgcsvGroupProducts(TCGCSV_ONE_PIECE_CATEGORY_ID, group.groupId, fetcher),
-      fetchTcgcsvGroupPrices(TCGCSV_ONE_PIECE_CATEGORY_ID, group.groupId, fetcher),
-    ])
-    const pricesByProduct = new Map<number, TcgcsvPrice[]>()
-    for (const row of prices) {
-      const list = pricesByProduct.get(row.productId) ?? []
-      list.push(row)
-      pricesByProduct.set(row.productId, list)
-    }
-    for (const product of products)
-      cards.push(...cardsFromProduct(product, group.name, pricesByProduct))
-  })
+  const cards = (
+    await mapConcurrent(groups, CONCURRENCY, async (group) => {
+      const [products, prices] = await Promise.all([
+        fetchTcgcsvGroupProducts(TCGCSV_ONE_PIECE_CATEGORY_ID, group.groupId, fetcher),
+        fetchTcgcsvGroupPrices(TCGCSV_ONE_PIECE_CATEGORY_ID, group.groupId, fetcher),
+      ])
+      const pricesByProduct = new Map<number, TcgcsvPrice[]>()
+      for (const row of prices) {
+        const list = pricesByProduct.get(row.productId) ?? []
+        list.push(row)
+        pricesByProduct.set(row.productId, list)
+      }
+      return products.flatMap((product) => cardsFromProduct(product, group.name, pricesByProduct))
+    })
+  ).flat()
 
   const sets: Record<string, string> = {}
   const rows: MtgPrintingTuple[] = []
@@ -165,11 +174,34 @@ export async function buildOnePiecePrintingsAndPrices(
   }
   rows.sort((left, right) => left[0].localeCompare(right[0]))
 
+  let hashedPrintings = 0
+  if (readArtHash) {
+    const byCode = new Map<string, MtgPrintingTuple[]>()
+    for (const row of rows) {
+      const related = byCode.get(row[4]) ?? []
+      related.push(row)
+      byCode.set(row[4], related)
+    }
+    const groupsWithParallels = [...byCode.values()].filter((related) => related.length > 1)
+    await mapConcurrent(groupsWithParallels, CONCURRENCY, async (related) => {
+      const hashes: (string | undefined)[] = []
+      for (const row of related) hashes.push(row[8] ? await readArtHash(row[8]) : undefined)
+      // why: a missing parallel image would let the closest available hash select the wrong printing.
+      if (hashes.some((hash) => !hash)) return
+      related.forEach((row, i) => {
+        row[10] ??= ""
+        row[11] = hashes[i] || undefined
+      })
+      hashedPrintings += related.length
+    })
+  }
+
   report({
     event: "onepiece_catalog_built",
     groups: groups.length,
     printings: rows.length,
     pricedPrintings: Object.keys(prices).length,
+    hashedPrintings,
   })
 
   const version = new Date().toISOString()
@@ -192,7 +224,7 @@ function cardsFromProduct(
     {
       productId: product.productId,
       name: printedName(product.name),
-      variant: variantLabel(product.name),
+      variant: printingVariant(product.name, setName),
       setCode: code.setCode,
       collectorNumber: code.collectorNumber,
       setName,
@@ -210,7 +242,21 @@ export async function syncOnePiecePrintingsAndPrices(options: SyncOptions) {
   const report = options.report ?? ((entry) => console.log(JSON.stringify(entry)))
   const minPrintings = options.minPrintings ?? MIN_PRINTINGS
   const minPrices = options.minPrices ?? MIN_PRICES
-  const { printingsPack, pricesPack } = await buildOnePiecePrintingsAndPrices(fetcher, report)
+  const { printingsPack, pricesPack } = await buildOnePiecePrintingsAndPrices(
+    fetcher,
+    report,
+    async (imageUrl) => {
+      try {
+        const response = await fetcher(imageUrl, { signal: AbortSignal.timeout(15_000) })
+        if (response.ok) {
+          return referenceArtHash(Buffer.from(await response.arrayBuffer()), ONE_PIECE_ART_BAND)
+        }
+      } catch {
+        return undefined
+      }
+      return undefined
+    },
+  )
   const printingsJson = JSON.stringify(printingsPack)
   const pricesJson = JSON.stringify(pricesPack)
   const printingsGzip = gzipSync(printingsJson, { level: 9 })

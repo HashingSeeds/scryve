@@ -18,7 +18,11 @@ describe("onePiecePrintingsAndPrices", () => {
       const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url
       if (url.endsWith("/68/groups")) {
         return jsonResponse({
-          results: [{ groupId: 3188, name: "OP01: Romance Dawn", abbreviation: "OP01" }],
+          results: [
+            { groupId: 3188, name: "OP01: Romance Dawn", abbreviation: "OP01" },
+            { groupId: 3170, name: "ST01: Revision Pack", abbreviation: "ST01" },
+            { groupId: 3169, name: "ST01: Straw Hat Crew", abbreviation: "ST01" },
+          ],
         })
       }
       if (url.endsWith("/68/3188/products")) {
@@ -48,6 +52,31 @@ describe("onePiecePrintingsAndPrices", () => {
           ],
         })
       }
+      if (url.endsWith("/68/3169/products") || url.endsWith("/68/3170/products")) {
+        const revision = url.includes("/3170/")
+        return jsonResponse({
+          results: [
+            {
+              productId: revision ? 9002 : 9001,
+              name: "Monkey.D.Luffy (001)",
+              imageUrl: `https://tcgplayer-cdn.tcgplayer.com/product/${revision ? 9002 : 9001}_200w.jpg`,
+              extendedData: [{ name: "Number", value: "ST01-001" }],
+            },
+          ],
+        })
+      }
+      if (url.endsWith("/68/3169/prices") || url.endsWith("/68/3170/prices")) {
+        const revision = url.includes("/3170/")
+        return jsonResponse({
+          results: [
+            {
+              productId: revision ? 9002 : 9001,
+              subTypeName: revision ? "Normal" : "Foil",
+              marketPrice: revision ? 0.5 : 12,
+            },
+          ],
+        })
+      }
       if (url.endsWith("/68/3188/prices")) {
         return jsonResponse({
           results: [
@@ -59,9 +88,18 @@ describe("onePiecePrintingsAndPrices", () => {
       return new Response("Not found", { status: 404 })
     }) as unknown as typeof fetch
 
-    const { printingsPack, pricesPack } = await buildOnePiecePrintingsAndPrices(fetcher)
+    const readArtHash = jest.fn(async (url: string) =>
+      url.endsWith("/9001_200w.jpg") ? "0c0c88b024267650" : "a7834d4dd263670d",
+    )
+    const { printingsPack, pricesPack } = await buildOnePiecePrintingsAndPrices(
+      fetcher,
+      undefined,
+      readArtHash,
+    )
     const decoded = decodeMtgPrintingsPack(printingsPack)
     expect(decoded.printings.map((printing) => printing.name).sort()).toEqual([
+      "Monkey.D.Luffy",
+      "Monkey.D.Luffy",
       "Monkey.D.Luffy",
       "Trafalgar Law",
     ])
@@ -71,9 +109,18 @@ describe("onePiecePrintingsAndPrices", () => {
       collectorNumber: "OP01-002",
       setName: "OP01: Romance Dawn",
     })
+    expect(law?.artHash).toBeUndefined()
     const luffy = decoded.printings.find((printing) => printing.printingId === "tcg:453599")
     expect(luffy?.variant).toBe("Parallel")
     expect(luffy?.collectorNumber).toBe("OP01-024")
+    const original = decoded.printings.find((printing) => printing.printingId === "tcg:9001")
+    const revision = decoded.printings.find((printing) => printing.printingId === "tcg:9002")
+    expect(original?.variant).toBeUndefined()
+    expect(original?.artHash).toBe("0c0c88b024267650")
+    expect(revision?.variant).toBe("Revision")
+    expect(revision?.artHash).toBe("a7834d4dd263670d")
+    expect(readArtHash).toHaveBeenCalledTimes(2)
+    expect(original?.collectorNumber).toBe("ST01-001")
     const prices = decodeMtgPricesPack(pricesPack)
     expect(
       priceCentsForFinish(

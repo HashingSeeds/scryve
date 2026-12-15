@@ -223,6 +223,22 @@ describe("Yu-Gi-Oh image mirror validation", () => {
     expect(put).toHaveBeenCalledTimes(1)
   })
 
+  it("accepts One Piece printings and prices uploads", async () => {
+    const gzip = Uint8Array.from([0x1f, 0x8b, 0x08, 0x00])
+    const put = jest.fn().mockResolvedValue({})
+    for (const path of ["/datasets/onepiece/printings.json", "/datasets/onepiece/prices.json"]) {
+      const response = await worker.fetch(
+        new Request(`https://images.example${path}`, {
+          method: "PUT",
+          headers: { authorization: "Bearer test-token" },
+          body: gzip,
+        }),
+        { MIRROR_TOKEN: "test-token", YGO_IMAGES: { put } as R2Bucket },
+      )
+      expect(response.status).toBe(200)
+    }
+  })
+
   it("returns failure details when the source image fails", async () => {
     const fetchSpy = jest
       .spyOn(globalThis, "fetch")

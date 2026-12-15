@@ -358,7 +358,12 @@ export function CardsCollection({
 
   function searchPrintingRef(card: SearchCard): CardPrintingRef {
     if ("scryfallId" in card) return { name: card.name, scryfallId: card.scryfallId }
-    return { name: card.name, printingId: card.printingId }
+    return {
+      name: card.name,
+      printingId: card.printingId,
+      setCode: card.setCode,
+      collectorNumber: card.collectorNumber,
+    }
   }
 
   function addFromCatalog(card: SearchCard) {

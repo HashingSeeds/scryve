@@ -15,6 +15,7 @@ import {
   syncCatalogPrintingsAndPrices,
 } from "./catalogSync"
 import { encodeFinishes, encodeRarity } from "../../../convex/lib/cardPricing"
+import { cardTypeSection } from "../../../convex/lib/games/deckSections"
 
 describe("catalogSync", () => {
   beforeEach(() => {
@@ -891,74 +892,60 @@ describe("catalogSync", () => {
     expect(tied.artHashSelected).toBe(false)
   })
 
-  it("resolves an One Piece card code to the base printing until one art hash wins", async () => {
+  it("resolves a One Piece pack by card code and files a leader by its local category", async () => {
+    const printingsPack = {
+      version: "v1",
+      sets: { op01: "OP01: Romance Dawn" },
+      rows: [
+        [
+          "tcg:453505",
+          "OP01-002",
+          "Trafalgar Law",
+          "op01",
+          "OP01-002",
+          encodeRarity("L"),
+          encodeFinishes(["nonfoil"]),
+          453505,
+          "https://tcgplayer-cdn.tcgplayer.com/product/453505_200w.jpg",
+          "",
+        ],
+      ],
+    }
+    const pricesPack = { version: "v1", asOf: 1000, prices: { "tcg:453505": [125] } }
     const mockFetch = jest.fn(async (input: string | URL | Request) => {
       const url = typeof input === "string" ? input : input.toString()
       if (url.includes("/datasets/onepiece/printings.json")) {
-        return new Response(
-          JSON.stringify({
-            version: "2026-12-15",
-            sets: { op01: "OP01: Romance Dawn" },
-            rows: [
-              [
-                "tcg:1",
-                "OP01-024",
-                "Monkey.D.Luffy",
-                "op01",
-                "OP01-024",
-                encodeRarity("c"),
-                encodeFinishes(["nonfoil"]),
-                1,
-                "https://tcgplayer-cdn.tcgplayer.com/product/1_200w.jpg",
-              ],
-              [
-                "tcg:2",
-                "OP01-024",
-                "Monkey.D.Luffy",
-                "op01",
-                "OP01-024",
-                encodeRarity("c"),
-                encodeFinishes(["foil"]),
-                2,
-                "https://tcgplayer-cdn.tcgplayer.com/product/2_200w.jpg",
-                "",
-                "Parallel",
-                "0000000000000003",
-              ],
-            ],
-          }),
-          { status: 200 },
-        )
+        return new Response(JSON.stringify(printingsPack), { status: 200 })
       }
       if (url.includes("/datasets/onepiece/prices.json")) {
-        return new Response(
-          JSON.stringify({
-            version: "2026-12-15",
-            asOf: 1,
-            prices: { "tcg:1": [100], "tcg:2": [null, 450] },
-          }),
-          { status: 200 },
-        )
+        return new Response(JSON.stringify(pricesPack), { status: 200 })
       }
       throw new Error(`Unexpected url: ${url}`)
     }) as unknown as typeof fetch
 
     await syncCatalogPrintingsAndPrices("onepiece", { fetcher: mockFetch, now: 1000 })
-
-    const base = resolveScannedPrinting("onepiece", "Monkey.D.Luffy", {
-      setCode: "op01",
-      collectorNumber: "OP01-024",
-    })
-    expect(base.printing?.printingId).toBe("tcg:1")
-    expect(base.artHashSelected).toBe(false)
-    const parallel = resolveScannedPrinting(
+    await catalogDb.replaceLocalCardsAsync(
       "onepiece",
-      "Monkey.D.Luffy",
-      { setCode: "op01", collectorNumber: "OP01-024" },
-      { artHash: "0000000000000003" },
+      [
+        {
+          cardId: "OP01-002",
+          nameKey: "trafalgar law",
+          json: JSON.stringify({
+            cardId: "OP01-002",
+            name: "Trafalgar Law",
+            category: "Leader",
+          }),
+        },
+      ],
+      "v1",
     )
-    expect(parallel.printing?.printingId).toBe("tcg:2")
-    expect(parallel.artHashSelected).toBe(true)
-    expect(parallel.finish).toBe("foil")
+
+    const law = resolveScannedPrinting("onepiece", "Trafalgar Law", {
+      setCode: "op01",
+      collectorNumber: "OP01-002",
+    })
+    expect(law.printing?.printingId).toBe("tcg:453505")
+    expect(catalogDb.getLocalCard("onepiece", "OP01-002")?.category).toBe("Leader")
+    expect(cardTypeSection("onepiece", { category: "Leader" })).toBe("leader")
   })
 })

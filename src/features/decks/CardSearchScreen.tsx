@@ -1300,6 +1300,8 @@ export function CardSearch({
         if (!printing) {
           return { error: translate("decks:cardScan.notFound", { card: name }) }
         }
+        const local =
+          game === "onepiece" ? catalogDb.getLocalCard(game, printing.collectorNumber) : undefined
         const catalogCard: SearchCard = {
           game: system,
           identityNamespace,
@@ -1309,6 +1311,7 @@ export function CardSearch({
           name: printing.name,
           setCode: printing.setCode,
           collectorNumber: printing.collectorNumber,
+          ...(local?.category ? { category: local.category } : {}),
           rarity: printing.rarity,
           imageUrl: printing.imageUrl,
           smallImageUrl: printing.smallImageUrl,

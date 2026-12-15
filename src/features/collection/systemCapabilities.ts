@@ -105,6 +105,7 @@ export const SYSTEM_COMMERCE_CAPABILITIES: Readonly<Record<SystemId, SystemComme
       printingsAndPrices: true,
       scanning: true,
       scanProfile: "onepiece",
+      printingLevelIdentity: true,
       finishes: ["nonfoil", "foil"],
       stores: ["tcgplayer"],
       tcgplayer: {

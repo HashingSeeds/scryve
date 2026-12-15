@@ -233,6 +233,8 @@ export interface CardPrintingRef {
   printingId?: string
   oracleId?: string
   cardId?: string
+  setCode?: string
+  collectorNumber?: string
 }
 
 export function statedPrintingId(card: {
@@ -293,7 +295,16 @@ export function resolveCardPrintings(
   return cards.map((_, i) => {
     const statedId = statedIds[i]
     const fromId = statedId ? byId.get(statedId) : undefined
-    const printing = fromId ?? (needName[i] ? byName.get(nameKeys[i])?.[0] : undefined)
+    const named = needName[i] ? (byName.get(nameKeys[i]) ?? []) : []
+    const code = cards[i]?.collectorNumber?.trim().toLowerCase()
+    const setCode = cards[i]?.setCode?.trim().toLowerCase()
+    const coded = code
+      ? named.filter(
+          (row) =>
+            row.collectorNumber.toLowerCase() === code && (!setCode || row.setCode === setCode),
+        )
+      : []
+    const printing = fromId ?? coded.find((row) => !row.variant) ?? coded[0] ?? named[0]
     return { printing, statedId, nameKey: nameKeys[i] }
   })
 }

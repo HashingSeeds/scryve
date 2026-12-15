@@ -83,6 +83,9 @@ import {
   COLLECTOR_LANGUAGES,
   cardScanSpec,
   collectorHintFromCardBottom,
+  sameScanFrame,
+  scanFrameKey,
+  scanFrameName,
   scanOcrBands,
   type CollectorHint,
 } from "./cardScan"
@@ -638,7 +641,7 @@ export function CardScanner({
     if (!("error" in result)) return updateCard(card.id, { ...result, state: "added" })
     recentSeenAtByName.current.delete(card.name)
     updateCard(card.id, { state: "failed" })
-    if (nameInFrame.current === card.name) keepErrorOr("same")
+    if (scanFrameName(nameInFrame.current) === card.name) keepErrorOr("same")
   }
 
   async function addWaitingCards() {
@@ -1024,7 +1027,7 @@ export function CardScanner({
         ? { ...read, name: corrected.name, printedName: undefined }
         : read
     const readLastFrame = lastFrameName.current
-    lastFrameName.current = match?.name
+    lastFrameName.current = match && scanFrameKey(scanProfile, match.name, frameBottomHint)
     const frameHasFoilStar = primaryFoilStar(frameBottomLineObjects)
     const lockedSet = setLock.trim().toUpperCase()
     if (frameHasFoilStar) noteFoilStar(frameBottomLineObjects, lockedSet)
@@ -1061,13 +1064,13 @@ export function CardScanner({
       if (!nameInFrame.current) setStatus(nameIndex ? "unsure" : "loading")
       return
     }
-    const combinedBottomLines =
-      candidateName.current === match.name
-        ? [...candidateBottomLines.current, ...frameBottomLines]
-        : frameBottomLines
+    const observedKey = scanFrameKey(scanProfile, match.name, frameBottomHint)
+    const sameCandidate = sameScanFrame(scanProfile, candidateName.current, observedKey)
+    const combinedBottomLines = sameCandidate
+      ? [...candidateBottomLines.current, ...frameBottomLines]
+      : frameBottomLines
     const bottomHint = scanHintForCard(game, match.name, combinedBottomLines)
-    const detectedFoilStar =
-      frameHasFoilStar || (candidateName.current === match.name && candidateFoilStar.current)
+    const detectedFoilStar = frameHasFoilStar || (sameCandidate && candidateFoilStar.current)
     const effectiveFinish: CardFinish = finishLocked
       ? finish
       : detectedFoilStar
@@ -1092,10 +1095,21 @@ export function CardScanner({
         })
       : firstResolved
     const evidence = printingEvidence(game, bottomHint, lockedSet, resolved.printing)
-    const frameKey = match.name
-    if (frameKey === nameInFrame.current) {
+    const frameKey = scanFrameKey(scanProfile, match.name, bottomHint)
+    const held = nameInFrame.current
+    if (held && sameScanFrame(scanProfile, held, frameKey)) {
+      const refinedFrameKey = frameKey === match.name ? held : frameKey
+      if (held !== refinedFrameKey) {
+        recentSeenAtByName.current.delete(held)
+        const scanId = cameraScanIdByName.current.get(held)
+        if (scanId !== undefined) {
+          cameraScanIdByName.current.delete(held)
+          cameraScanIdByName.current.set(refinedFrameKey, scanId)
+        }
+        nameInFrame.current = refinedFrameKey
+      }
       // why: the cooldown counts from the last sighting, so a card that stays peeking behind the next one never re-adds.
-      recentSeenAtByName.current.set(frameKey, Date.now())
+      recentSeenAtByName.current.set(refinedFrameKey, Date.now())
       maybeUpgradeLastAccepted(match.name, bottomHint, frameHasFoilStar, lockedSet)
       candidateName.current = undefined
       candidateBottomLines.current = []
@@ -1114,13 +1128,15 @@ export function CardScanner({
       nameInFrame.current !== frameKey
     if (withinCooldown && !outlinedNewCard) {
       recentSeenAtByName.current.set(frameKey, Date.now())
-      maybeUpgradeLastAccepted(match.name, bottomHint, frameHasFoilStar, lockedSet)
+      if (sameScanFrame(scanProfile, held, frameKey)) {
+        maybeUpgradeLastAccepted(match.name, bottomHint, frameHasFoilStar, lockedSet)
+      }
       candidateName.current = undefined
       candidateBottomLines.current = []
       candidateFoilStar.current = false
       recentVotes.current = []
       // why: one frame of a card peeking behind the front one must not move the tap target to it.
-      if (readLastFrame === match.name) {
+      if (readLastFrame === frameKey) {
         const cardChanged = nameInFrame.current !== frameKey
         if (cardChanged && correctedInFrame.current?.name !== match.name)
           correctedInFrame.current = undefined
@@ -1143,7 +1159,7 @@ export function CardScanner({
       recentVotes.current = [...recentVotes.current.slice(-2), frameKey]
       const votes = recentVotes.current.filter((entry) => entry === frameKey).length
       if (votes < 2) {
-        candidateName.current = match.name
+        candidateName.current = frameKey
         candidateBottomLines.current = combinedBottomLines.slice(-12)
         candidateFoilStar.current = detectedFoilStar
         prepareScanHaptics()
@@ -1334,7 +1350,8 @@ export function CardScanner({
   function applySetLock(next: string) {
     setSetLock(next)
     setSetLockDraft(next)
-    if (rejectedBySetLock.current.has(nameInFrame.current ?? "")) {
+    const heldName = scanFrameName(nameInFrame.current)
+    if (heldName && rejectedBySetLock.current.has(heldName)) {
       if (nameInFrame.current) recentSeenAtByName.current.delete(nameInFrame.current)
       nameInFrame.current = undefined
       candidateName.current = undefined
@@ -1372,7 +1389,8 @@ export function CardScanner({
 
   async function replace(wrong: ScannedCard, name?: string) {
     setFixing(undefined)
-    const held = wrong.name === nameInFrame.current && wrong.id === heldScanId.current
+    const held =
+      wrong.id === heldScanId.current && wrong.name === scanFrameName(nameInFrame.current)
     const lockedSet = setLock.trim().toUpperCase()
     const replacement = name
       ? resolveScannedPrinting(
@@ -1539,7 +1557,8 @@ export function CardScanner({
               if (!moved) return
               if ("error" in moved) return setStatus(moved)
               updateCard(card.id, { slot: moved })
-              setStatus(nameInFrame.current ? heldCardStatus(nameInFrame.current) : "looking")
+              const heldName = scanFrameName(nameInFrame.current)
+              setStatus(heldName ? heldCardStatus(heldName) : "looking")
             }
           : undefined,
     }
