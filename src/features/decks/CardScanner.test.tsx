@@ -1457,8 +1457,8 @@ test("a foil star seen while the name is out of frame upgrades the card its coll
 
 test("a later art hash replaces the same-code printing accepted first", async () => {
   solRingPrintings(
-    { id: "tmc-base", set: "tmc", number: "100", artHash: "0808080808080808", tcgplayerId: 1 },
-    { id: "tmc-alt", set: "tmc", number: "100", artHash: "ffffffffffffffff" },
+    { id: "tmc-base", set: "tmc", number: "100", artHash: "0000000000000000", tcgplayerId: 1 },
+    { id: "tmc-alt", set: "tmc", number: "100", artHash: "0000000000000003" },
   )
   const { onScanPrinting, onUpdatePrinting } = renderPrintingScanner()
   collectorFrame("100/350 U TMC • EN")
@@ -1467,7 +1467,14 @@ test("a later art hash replaces the same-code printing accepted first", async ()
     expect.objectContaining({ printingId: "tmc-base" }),
   )
 
-  collectorFrame("100/350 U TMC • EN", { artHash: "fffffffffffffff0" })
+  collectorFrame("100/350 U TMC • EN", { artHash: "0000000000000003" })
+  await act(async () => {})
+  expect(onUpdatePrinting).toHaveBeenLastCalledWith(
+    expect.any(Number),
+    expect.objectContaining({ printingId: "tmc-alt" }),
+  )
+
+  collectorFrame("100/350 U TMC • EN", { artHash: "0000000000000001" })
   await act(async () => {})
   expect(onUpdatePrinting).toHaveBeenLastCalledWith(
     expect.any(Number),

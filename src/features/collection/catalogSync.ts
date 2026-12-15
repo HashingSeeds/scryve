@@ -53,6 +53,7 @@ export interface ResolvedScanPrinting {
   alternates: CatalogPrinting[]
   finish: CardFinish
   price: PrintingPriceSummary
+  artHashSelected?: boolean
 }
 
 export function pricingDatasetOrigins(): string[] {
@@ -695,14 +696,20 @@ export function resolveScannedPrinting(
     (candidate.variant ? 4 : 0) +
     (candidate.tcgplayerId ? 0 : 2) +
     (supportsFinish(candidate, requestedFinish) ? 0 : 1)
+  let artHashSelected = false
   const pickFrom = (pool: readonly CatalogPrinting[]) => {
     let found: CatalogPrinting | undefined
     if (preferredSet && collector) {
       const numbered = pool.filter(
         (candidate) => candidate.setCode === preferredSet && sameNumber(candidate),
       )
-      found =
-        pickClosestArtHash(numbered, options.artHash) ?? numbered.find(sameRatio) ?? numbered[0]
+      const byArt = pickClosestArtHash(numbered, options.artHash)
+      if (byArt) {
+        found = byArt
+        artHashSelected = true
+      } else {
+        found = numbered.find(sameRatio) ?? numbered[0]
+      }
     }
     if (!found && hintDenominator && collector) {
       found = pool.find(sameRatio)
@@ -728,7 +735,7 @@ export function resolveScannedPrinting(
   const price = printing
     ? lookupPrintingPrice(game, printing.printingId, finish, options.condition ?? "NM")
     : {}
-  return { printing, alternates: allCandidates, finish, price }
+  return { printing, alternates: allCandidates, finish, price, artHashSelected }
 }
 
 const inFlightGeneralSyncs = new Map<

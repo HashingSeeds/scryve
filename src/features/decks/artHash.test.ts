@@ -1,10 +1,4 @@
-import {
-  artHashDistance,
-  artHashFromLuma,
-  artHashRefinesPrinting,
-  differenceHash,
-  pickClosestArtHash,
-} from "./artHash"
+import { artHashDistance, artHashFromLuma, differenceHash, pickClosestArtHash } from "./artHash"
 
 const brightThenDark = Array.from({ length: 8 }, () => [1, 0, 1, 0, 1, 0, 1, 0, 1]).flat()
 
@@ -30,19 +24,11 @@ describe("pickClosestArtHash", () => {
     )
     expect(pickClosestArtHash([base, { ...base }], "0808080808080808")).toBeUndefined()
     expect(
-      artHashRefinesPrinting(
-        "base",
-        { printingId: "alt", artHash: "ffffffffffffffff" },
-        "fffffffffffffff0",
+      pickClosestArtHash(
+        [{ artHash: "0000000000000000" }, { artHash: "0000000000000003" }],
+        "0000000000000001",
       ),
-    ).toBe(true)
-    expect(
-      artHashRefinesPrinting(
-        "base",
-        { printingId: "base", artHash: "0808080808080808" },
-        "0808080808080809",
-      ),
-    ).toBe(false)
+    ).toBeUndefined()
     expect(pickClosestArtHash([other], "0808080808080808")).toBeUndefined()
   })
 })

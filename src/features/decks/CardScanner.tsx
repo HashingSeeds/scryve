@@ -70,7 +70,6 @@ import { captureAnalytics } from "@/utils/analytics"
 import { storage } from "@/utils/storage"
 import { useReducedMotion } from "@/utils/useReducedMotion"
 
-import { artHashRefinesPrinting } from "./artHash"
 import {
   closestNamesFromCardTop,
   matchKey,
@@ -857,10 +856,9 @@ export function CardScanner({
     const finishChanged = nextFinish !== last.finish
     const nextPrinting = refined.printing
     const printingChanged = Boolean(
-      (wantsPrintingRefine &&
-        nextPrinting?.printingId &&
-        nextPrinting.printingId !== last.printingId) ||
-      artHashRefinesPrinting(last.printingId, nextPrinting, frameArtHash.current),
+      nextPrinting?.printingId &&
+      nextPrinting.printingId !== last.printingId &&
+      (wantsPrintingRefine || refined.artHashSelected),
     )
     const nextEvidence =
       wantsPrintingRefine && nextPrinting

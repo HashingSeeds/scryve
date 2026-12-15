@@ -832,7 +832,7 @@ describe("catalogSync", () => {
                 "front/1/2/base.jpg",
                 "",
                 "",
-                "0808080808080808",
+                "0000000000000000",
               ],
               [
                 "sol-alt",
@@ -846,7 +846,7 @@ describe("catalogSync", () => {
                 "front/1/2/alt.jpg",
                 "",
                 "",
-                "ffffffffffffffff",
+                "0000000000000003",
               ],
             ],
           }),
@@ -866,18 +866,28 @@ describe("catalogSync", () => {
 
     await syncCatalogPrintingsAndPrices("mtg", { fetcher: mockFetch, now: 1000 })
 
-    expect(catalogDb.getPrinting("mtg", "sol-alt")?.artHash).toBe("ffffffffffffffff")
-    expect(
-      resolveScannedPrinting("mtg", "Sol Ring", { setCode: "cmm", collectorNumber: "410" }).printing
-        ?.printingId,
-    ).toBe("sol-base")
-    expect(
-      resolveScannedPrinting(
-        "mtg",
-        "Sol Ring",
-        { setCode: "cmm", collectorNumber: "410" },
-        { artHash: "fffffffffffffff0" },
-      ).printing?.printingId,
-    ).toBe("sol-alt")
+    expect(catalogDb.getPrinting("mtg", "sol-alt")?.artHash).toBe("0000000000000003")
+    const fallback = resolveScannedPrinting("mtg", "Sol Ring", {
+      setCode: "cmm",
+      collectorNumber: "410",
+    })
+    expect(fallback.printing?.printingId).toBe("sol-base")
+    expect(fallback.artHashSelected).toBe(false)
+    const picked = resolveScannedPrinting(
+      "mtg",
+      "Sol Ring",
+      { setCode: "cmm", collectorNumber: "410" },
+      { artHash: "0000000000000003" },
+    )
+    expect(picked.printing?.printingId).toBe("sol-alt")
+    expect(picked.artHashSelected).toBe(true)
+    const tied = resolveScannedPrinting(
+      "mtg",
+      "Sol Ring",
+      { setCode: "cmm", collectorNumber: "410" },
+      { artHash: "0000000000000001" },
+    )
+    expect(tied.printing?.printingId).toBe("sol-base")
+    expect(tied.artHashSelected).toBe(false)
   })
 })
