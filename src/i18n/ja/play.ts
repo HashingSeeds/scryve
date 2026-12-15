@@ -468,6 +468,8 @@ export default {
     failed: "ルールをダウンロードできませんでした。",
     webOnly: "総合ルールは{{publisher}}のサイトにあります。",
     allOf: "{{section}}のすべて",
+    ruling: "ルーリング",
+    rulingsCount_other: "ルーリング{{count}}件",
     noResults: "一致するルールはありません。",
     notFound: "このルールは、このバージョンのルールにはありません。",
   },

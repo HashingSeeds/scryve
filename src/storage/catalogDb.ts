@@ -7,8 +7,8 @@ import type {
   CatalogPrinting,
   CatalogStoreCondition,
 } from "./catalogDbTypes"
+import { decodeCardRulingsEntry } from "../../convex/lib/cardRulings"
 import type { LocalCard } from "../../convex/lib/localCards"
-import { decodeMagicRulingsEntry } from "../../convex/lib/magicDataset"
 
 const CATALOG_DB_NAME = "scryve-catalog.db"
 const SCHEMA_VERSION = 11
@@ -981,6 +981,30 @@ const nativeCatalogDb: CatalogDb = {
     return row ? (JSON.parse(row.json) as LocalCard) : undefined
   },
 
+  findLocalCardsByNames(game, nameKeys) {
+    const unique = [...new Set(nameKeys.filter(Boolean))]
+    if (unique.length === 0) return []
+    const rows = openCatalogNativeDb().getAllSync<{ json: string }>(
+      `SELECT json FROM local_cards
+        WHERE game = ? AND name_key IN (${unique.map(() => "?").join(",")})
+        ORDER BY rank IS NULL, rank, name_key`,
+      [game, ...unique],
+    )
+    return rows.map((row) => JSON.parse(row.json) as LocalCard)
+  },
+
+  findLocalCardsByNamePrefix(game, prefix, limit) {
+    if (!prefix || limit <= 0) return []
+    const rows = openCatalogNativeDb().getAllSync<{ json: string }>(
+      `SELECT json FROM local_cards
+        WHERE game = ? AND name_key >= ? AND name_key < ?
+        ORDER BY rank IS NULL, rank, name_key
+        LIMIT ?`,
+      [game, prefix, prefixEnd(prefix), limit],
+    )
+    return rows.map((row) => JSON.parse(row.json) as LocalCard)
+  },
+
   searchLocalCards(game, nameKey, limit) {
     const words = searchWords(nameKey)
     if (words.length === 0 || limit <= 0) return []
@@ -1052,7 +1076,7 @@ const nativeCatalogDb: CatalogDb = {
             `INSERT INTO card_rulings_staging (game, oracle_id, json) VALUES ${slice
               .map(() => "(?,?,?)")
               .join(",")}`,
-            slice.flatMap((row) => [game, row.oracleId, row.json]),
+            slice.flatMap((row) => [game, row.cardId, row.json]),
           )
         }
       })
@@ -1075,12 +1099,12 @@ const nativeCatalogDb: CatalogDb = {
     } catch {}
   },
 
-  getCardRulings(game, oracleId) {
+  getCardRulings(game, cardId) {
     const row = openCatalogNativeDb().getFirstSync<{ json: string }>(
       "SELECT json FROM card_rulings WHERE game = ? AND oracle_id = ?",
-      [game, oracleId],
+      [game, cardId],
     )
-    return row ? decodeMagicRulingsEntry(row.json)?.rulings : undefined
+    return row ? decodeCardRulingsEntry(row.json)?.rulings : undefined
   },
 
   hasCardRulings(game) {

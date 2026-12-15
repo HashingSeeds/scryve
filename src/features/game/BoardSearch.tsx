@@ -18,6 +18,7 @@ import { useCardSearchAnalytics } from "@/features/decks/useCardSearchAnalytics"
 import { useEventsEntry } from "@/features/events/openEvents"
 import { localGameRepository } from "@/features/game/localPersistence"
 import { openCards } from "@/features/library/openCards"
+import { useCardRulingsSearch } from "@/features/rules/cardRulings"
 import {
   type ComprehensiveRules,
   excerptSegments,
@@ -118,9 +119,14 @@ export function BoardSearch({
   const [query, setQuery] = useState("")
   const [tab, setTab] = useState<BoardSearchTab>("all")
   const [focused, setFocused] = useState(false)
-  const [card, setCard] = useState<LocalCard>()
-  const cardSheet = useSheetPresence(card)
-  const shownCard = cardSheet.shown
+  const [focusedCard, setFocusedCard] = useState<{
+    card: LocalCard
+    openRulings?: boolean
+    focusRulingKey?: string
+  }>()
+  const cardSheet = useSheetPresence(focusedCard)
+  const shownSelection = cardSheet.shown
+  const shownCard = shownSelection?.card
   const searched = useDeferredValue(query)
   const typed = searched.trim().length >= MIN_QUERY
   // why: not useGameRules, which needs Convex; a rule row opens Rules, and that route still links out a game whose in-app rules are not released.
@@ -132,7 +138,7 @@ export function BoardSearch({
     wants("cards") ? searched : "",
     5,
   )
-  const ruleHits = useRuleHits(rules, wants("rules") && typed ? searched : "")
+  const ruleHits = useRuleHits(system, rules, wants("rules") && typed ? searched : "")
   const [mine, setMine] = useState<MyDecks>()
   const deckNames = useDeckNames(mine)
   const events = useEventsEntry()
@@ -183,7 +189,11 @@ export function BoardSearch({
       ? {
           query: searched,
           results: ruleHits.map((hit) =>
-            hit.key.startsWith("term:") ? "glossary" : hit.key.slice("rule:".length),
+            hit.key.startsWith("term:")
+              ? "glossary"
+              : hit.key.startsWith("ruling:")
+                ? "ruling"
+                : hit.key.slice("rule:".length),
           ),
         }
       : undefined,
@@ -215,7 +225,15 @@ export function BoardSearch({
       case "card":
         reportCardSearch(index + 1, target.card.name)
         Keyboard.dismiss()
-        return setCard(target.card)
+        return setFocusedCard({ card: target.card })
+      case "ruling":
+        reportRuleSearch.pickCard(index + 1, target.card.name)
+        Keyboard.dismiss()
+        return setFocusedCard({
+          card: target.card,
+          openRulings: true,
+          focusRulingKey: target.rulingKey,
+        })
       case "rule":
         // why: the menu's rule rows point at one rule or a cited glossary term, so the row reports its own rank.
         if (target.ruleId) reportRuleSearch.openRule(index + 1, target.ruleId)
@@ -375,11 +393,13 @@ export function BoardSearch({
             }}
             details={shownCard}
             showQuantity={false}
+            initialRulingsOpen={shownSelection?.openRulings}
+            focusRulingKey={shownSelection?.focusRulingKey}
             visible={cardSheet.visible}
-            onClose={() => setCard(undefined)}
+            onClose={() => setFocusedCard(undefined)}
             onDismissed={cardSheet.onDismissed}
             onOpenRule={(ruleId) => {
-              setCard(undefined)
+              setFocusedCard(undefined)
               openRule(ruleId)
             }}
           />
@@ -479,7 +499,11 @@ function ResultRow({
           ) : null}
         </View>
         {row.detailSegments?.length ? (
-          <Text size="meta" numberOfLines={row.tag === "rule" ? 2 : 1} style={themed($muted)}>
+          <Text
+            size="meta"
+            numberOfLines={row.tag === "rule" || row.tag === "ruling" ? 2 : 1}
+            style={themed($muted)}
+          >
             {row.detailSegments.map((segment, index) => (
               <Text
                 key={index}
@@ -494,7 +518,7 @@ function ResultRow({
           <Text
             text={row.detail}
             size="meta"
-            numberOfLines={row.tag === "rule" ? 2 : 1}
+            numberOfLines={row.tag === "rule" || row.tag === "ruling" ? 2 : 1}
             style={themed($muted)}
           />
         ) : null}
@@ -559,7 +583,11 @@ function screenLabelsFor(accountEntry: AccountEntry): Record<BoardScreen, string
 }
 
 /** why: the board prefetched these rules, so they usually load from memory; a first search downloads them like Rules would. */
-function useRuleHits(rules: GameRules | undefined, query: string): BoardSearchHit[] {
+function useRuleHits(
+  system: SystemId | undefined,
+  rules: GameRules | undefined,
+  query: string,
+): BoardSearchHit[] {
   const source = RULES_TEXT_IN_APP && rules?.kind === "text" ? rules : undefined
   const [loaded, setLoaded] = useState<ComprehensiveRules>()
   const needed = Boolean(source && query)
@@ -575,50 +603,79 @@ function useRuleHits(rules: GameRules | undefined, query: string): BoardSearchHi
       active = false
     }
   }, [loaded, needed, source])
+  const glossaryTerms = useMemo(
+    () => new Set(loaded?.glossary?.map((entry) => entry.term.toLowerCase()) ?? []),
+    [loaded],
+  )
+  const rulingHits = useCardRulingsSearch(system ?? "", source ? query : "", {
+    glossaryTerms,
+    limit: 2,
+  })
   return useMemo(() => {
-    if (!loaded || !source || !query) return []
+    if (!source || !query) return []
     const needle = query.trim().toLowerCase()
     const ruleNumber = normalizeRuleNumber(needle)
-    const hits = searchRules(loaded, query, 10).flatMap((result): BoardSearchHit[] => {
-      if (result.kind === "term") {
-        // why: a glossary entry opens at the rule it cites, as it does in Rules; one that cites none has nowhere to go.
-        const citedId =
-          result.entry.ruleId ??
-          ruleReferences(result.entry.text, source.references).find(
-            (part) => typeof part !== "string",
-          )?.id
-        return citedId
-          ? [
-              {
-                key: `term:${result.entry.term}`,
-                title: result.entry.term,
-                value: citedId,
-                detail: result.entry.text,
-                detailSegments: excerptSegments(result.entry.text),
-                exact: result.entry.term.toLowerCase() === needle,
-                target: { kind: "rule", ruleId: citedId },
-              },
-            ]
-          : []
-      }
-      const context = ruleContext(loaded, result.rule.id)
-      const heading = context?.topic ?? context?.section.title
-      const preview = rulePreviewText(context?.group ?? [result.rule], result.rule)
-      return [
-        {
-          key: `rule:${result.rule.id}`,
-          title: heading ?? result.rule.id,
-          value: heading ? result.rule.id : undefined,
-          detail: preview,
-          detailSegments: excerptSegments(preview, result.matched, result.partial),
-          exact: Boolean(ruleNumber),
-          target: { kind: "rule", ruleId: result.rule.id },
-        },
-      ]
+    const ruleRows = loaded
+      ? searchRules(loaded, query, 10).flatMap((result): BoardSearchHit[] => {
+          if (result.kind === "term") {
+            // why: a glossary entry opens at the rule it cites, as it does in Rules; one that cites none has nowhere to go.
+            const citedId =
+              result.entry.ruleId ??
+              ruleReferences(result.entry.text, source.references).find(
+                (part) => typeof part !== "string",
+              )?.id
+            return citedId
+              ? [
+                  {
+                    key: `term:${result.entry.term}`,
+                    title: result.entry.term,
+                    value: citedId,
+                    detail: result.entry.text,
+                    detailSegments: excerptSegments(result.entry.text),
+                    exact: result.entry.term.toLowerCase() === needle,
+                    target: { kind: "rule", ruleId: citedId },
+                  },
+                ]
+              : []
+          }
+          const context = ruleContext(loaded, result.rule.id)
+          const heading = context?.topic ?? context?.section.title
+          const preview = rulePreviewText(context?.group ?? [result.rule], result.rule)
+          return [
+            {
+              key: `rule:${result.rule.id}`,
+              title: heading ?? result.rule.id,
+              value: heading ? result.rule.id : undefined,
+              detail: preview,
+              detailSegments: excerptSegments(preview, result.matched, result.partial),
+              exact: Boolean(ruleNumber),
+              target: { kind: "rule", ruleId: result.rule.id },
+            },
+          ]
+        })
+      : []
+    const exact = ruleRows.findIndex((hit) => hit.key.toLowerCase() === `term:${needle}`)
+    const orderedRules =
+      exact > 0 ? [ruleRows[exact], ...ruleRows.filter((_, index) => index !== exact)] : ruleRows
+    const toBoardRuling = (hit: (typeof rulingHits)[number]): BoardSearchHit => ({
+      key: `ruling:${hit.card.cardId}:${hit.rulingKey}`,
+      tag: "ruling",
+      title: hit.card.name,
+      value: hit.cardQualifier,
+      detail: hit.previewText,
+      detailSegments: excerptSegments(hit.previewText, hit.matched, hit.partial),
+      exact: hit.complete,
+      target: { kind: "ruling", card: hit.card, rulingKey: hit.rulingKey },
     })
-    const exact = hits.findIndex((hit) => hit.key.toLowerCase() === `term:${needle}`)
-    return exact > 0 ? [hits[exact], ...hits.filter((_, index) => index !== exact)] : hits
-  }, [loaded, query, source])
+    const strongRulings = rulingHits.filter((hit) => hit.complete).map(toBoardRuling)
+    const otherRulings = rulingHits.filter((hit) => !hit.complete).map(toBoardRuling)
+    return [
+      ...(exact >= 0 ? [orderedRules[0]] : []),
+      ...strongRulings,
+      ...(exact >= 0 ? orderedRules.slice(1) : orderedRules),
+      ...otherRulings,
+    ]
+  }, [loaded, query, source, rulingHits])
 }
 
 function useDeckNames(mine: MyDecks): string[] {

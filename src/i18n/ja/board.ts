@@ -575,6 +575,7 @@ export default {
     tag: {
       card: "カード",
       rule: "ルール",
+      ruling: "ルーリング",
       deck: "デッキ",
       setting: "設定",
       goTo: "移動",

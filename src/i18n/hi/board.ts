@@ -596,6 +596,7 @@ export default {
     tag: {
       card: "कार्ड",
       rule: "रूल",
+      ruling: "रूलिंग",
       deck: "डेक",
       setting: "सेटिंग",
       goTo: "यहाँ जाएँ",

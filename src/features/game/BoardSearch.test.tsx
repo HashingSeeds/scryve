@@ -4,6 +4,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react-native
 
 import { Text } from "@/components/Text"
 import { openCards } from "@/features/library/openCards"
+import { catalogDb } from "@/storage/catalogDb"
 import { ThemeProvider } from "@/theme/context"
 import { captureAnalytics } from "@/utils/analytics"
 
@@ -91,8 +92,18 @@ jest.mock("@/features/rules/comprehensiveRules", () => {
 jest.mock("@/components/CardFocusDialog", () => {
   const { Text: MockText } = jest.requireActual<typeof import("react-native")>("react-native")
   return {
-    CardFocusDialog: ({ card }: { card: { name: string } }) => (
-      <MockText testID="card-focus">{card.name}</MockText>
+    CardFocusDialog: ({
+      card,
+      initialRulingsOpen,
+      focusRulingKey,
+    }: {
+      card: { name: string }
+      initialRulingsOpen?: boolean
+      focusRulingKey?: string
+    }) => (
+      <MockText testID="card-focus">
+        {`${card.name}${initialRulingsOpen ? ":rulings" : ""}${focusRulingKey ? ":target" : ""}`}
+      </MockText>
     ),
   }
 })
@@ -138,6 +149,7 @@ const rowKeys = () =>
 
 beforeEach(() => {
   jest.clearAllMocks()
+  catalogDb.clearAll()
   Object.assign(mockKeyboard, { isVisible: false, height: 0 })
 })
 
@@ -460,4 +472,50 @@ describe("BoardSearch", () => {
       view.unmount()
     },
   )
+
+  it("surfaces matching card rulings in BoardSearch and opens the card focused on that ruling", async () => {
+    const doubling = {
+      cardId: "11111111-2222-3333-4444-555555555555",
+      oracleId: "oracle-doubling",
+      name: "Doubling Season",
+      typeLine: "Enchantment",
+    }
+    await catalogDb.replaceLocalCardsAsync(
+      "mtg",
+      [
+        {
+          cardId: doubling.cardId,
+          nameKey: "doubling season",
+          rank: 10,
+          json: JSON.stringify(doubling),
+        },
+      ],
+      "2026-12-15T00:00:00Z",
+    )
+    await catalogDb.replaceCardRulingsAsync(
+      "mtg",
+      [
+        {
+          cardId: "oracle-doubling",
+          json: JSON.stringify({
+            oracleId: "oracle-doubling",
+            rulings: [
+              {
+                publishedAt: "2020-08-07",
+                comment: "Planeswalkers enter with double loyalty counters.",
+              },
+            ],
+          }),
+        },
+      ],
+      "2026-12-15T00:00:00Z",
+    )
+
+    renderSearch("mtg")
+    type("doubling season planeswalker")
+    const rulingRowKey = rowKeys().find((key) => key.startsWith(`ruling:${doubling.cardId}:`))
+    expect(rulingRowKey).toBeDefined()
+    fireEvent.press(screen.getByTestId(`board-search-row-${rulingRowKey}`))
+    expect(screen.getByTestId("card-focus")).toHaveTextContent("Doubling Season:rulings:target")
+  })
 })

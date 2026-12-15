@@ -35,6 +35,12 @@ import { TextField } from "@/components/TextField"
 import { useSheetPresence } from "@/components/useSheetPresence"
 import type { BackAction } from "@/features/game/useBackToBoard"
 import {
+  offlineCardRulingCount,
+  useCardRulingsRevision,
+  useCardRulingsSearch,
+  type CardRulingSearchHit,
+} from "@/features/rules/cardRulings"
+import {
   adjacentSections,
   excerptSegments,
   findRules,
@@ -79,10 +85,17 @@ type Row =
   | { kind: "recent"; key: string; id: string; title: string }
   | { kind: "term"; key: string; entry: GlossaryEntry }
   | { kind: "card"; key: string; card: LocalCard }
+  | { kind: "ruling"; key: string; hit: CardRulingSearchHit }
   | { kind: "result"; key: string; rule: Rule; matched?: ReadonlySet<string>; partial?: string }
   | { kind: "rule"; key: string; rule: Rule; target: boolean }
   | { kind: "all"; key: string; section: RuleSection }
   | { kind: "nav"; key: string; previous?: RuleSection; next?: RuleSection }
+
+type FocusedCardSelection = {
+  card: LocalCard
+  openRulings?: boolean
+  focusRulingKey?: string
+}
 
 export interface RulesScreenProps {
   source: TextRules
@@ -128,12 +141,14 @@ function homeRows(
     open,
     recent,
     cards,
+    rulings,
   }: {
     tab: Tab
     query: string
     open: ReadonlySet<string>
     recent: string[]
     cards: readonly LocalCard[]
+    rulings: readonly CardRulingSearchHit[]
   },
 ): Row[] {
   if (query.trim()) {
@@ -155,7 +170,22 @@ function homeRows(
       cards
         .filter((card) => named === isNamed(card))
         .map((card): Row => ({ kind: "card", key: `card-${card.cardId}`, card }))
-    return [...(exact ? [exact] : []), ...cardRows(true), ...rest, ...cardRows(false)]
+    const rulingRow = (hit: CardRulingSearchHit): Row => ({
+      kind: "ruling",
+      key: `ruling-${hit.card.cardId}-${hit.rulingKey}`,
+      hit,
+    })
+    const strongRulings = rulings.filter((hit) => hit.complete).map(rulingRow)
+    const otherRulings = rulings.filter((hit) => !hit.complete).map(rulingRow)
+    return [
+      ...(exact ? [exact] : []),
+      ...cardRows(true),
+      ...strongRulings,
+      ...rest.slice(0, 2),
+      ...otherRulings,
+      ...rest.slice(2),
+      ...cardRows(false),
+    ]
   }
   if (tab === "glossary")
     return rules.glossary.map((entry) => ({ kind: "term", key: entry.term, entry }))
@@ -205,11 +235,18 @@ export function RulesScreen({
   )
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set())
   const [peek, setPeek] = useState<Peek>()
-  const [card, setCard] = useState<LocalCard>()
-  const cardSheet = useSheetPresence(card)
-  const shownCard = cardSheet.shown
+  const [focusedCard, setFocusedCard] = useState<FocusedCardSelection>()
+  const cardSheet = useSheetPresence(focusedCard)
+  const shownSelection = cardSheet.shown
+  const shownCard = shownSelection?.card
   const pendingRule = useRef<string | undefined>(undefined)
+  const glossaryTerms = useMemo(
+    () => new Set(rules?.glossary.map((entry) => entry.term.toLowerCase()) ?? []),
+    [rules],
+  )
   const cards = useLocalCardSearch(system, ruleId ? "" : query)
+  const rulings = useCardRulingsSearch(system, ruleId ? "" : query, { glossaryTerms })
+  const rulingsRevision = useCardRulingsRevision()
   useFocusEffect(useCallback(() => setRecent(recentRules(source.cacheKey)), [source.cacheKey]))
   const rows = useMemo(
     () =>
@@ -217,8 +254,8 @@ export function RulesScreen({
         ? []
         : ruleId
           ? readerRows(rules, ruleId)
-          : homeRows(rules, { tab, query, open, recent, cards }),
-    [rules, ruleId, tab, query, open, recent, cards],
+          : homeRows(rules, { tab, query, open, recent, cards, rulings }),
+    [rules, ruleId, tab, query, open, recent, cards, rulings],
   )
   const targetIndex = rows.findIndex((row) => row.kind === "rule" && row.target)
   const [viewportHeight, setViewportHeight] = useState(0)
@@ -278,9 +315,11 @@ export function RulesScreen({
       ? [row.rule.id]
       : row.kind === "term"
         ? ["glossary"]
-        : row.kind === "card"
-          ? ["card"]
-          : [],
+        : row.kind === "ruling"
+          ? ["ruling"]
+          : row.kind === "card"
+            ? ["card"]
+            : [],
   )
   const searchAnalytics = useRulesSearchAnalytics(
     system,
@@ -396,16 +435,23 @@ export function RulesScreen({
           <View style={[themed($entry), resultRow]}>{body}</View>
         )
       }
-      case "card":
+      case "card": {
+        const rulingCount = offlineCardRulingCount(system, item.card)
         return (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={joinParts([item.card.name, item.card.typeLine])}
+            accessibilityLabel={joinParts([
+              item.card.name,
+              item.card.typeLine,
+              rulingCount > 0
+                ? translate("play:rules.rulingsCount", { count: rulingCount })
+                : undefined,
+            ])}
             onPress={() => {
               // why: a card row is a pick, not a rule open, so it flushes the rules search and reports to the card funnel instead of rules_opened.
               if (searching) searchAnalytics.pickCard(index + 1, item.card.name)
               Keyboard.dismiss()
-              setCard(item.card)
+              setFocusedCard({ card: item.card, openRulings: true })
             }}
             style={({ pressed }) => [themed($cardRow), resultRow, pressed && $pressed]}
             testID={`rules-card-${item.card.cardId}`}
@@ -419,7 +465,24 @@ export function RulesScreen({
               accessibilityLabel={item.card.name}
             />
             <View style={$flex}>
-              <Text size="sm" weight="medium" numberOfLines={1} text={item.card.name} />
+              <View style={themed($resultHeader)}>
+                <Text
+                  size="sm"
+                  weight="medium"
+                  numberOfLines={1}
+                  style={$flex}
+                  text={item.card.name}
+                />
+                {rulingCount > 0 ? (
+                  <Text
+                    size="xs"
+                    tone="dim"
+                    style={$ruleId}
+                    tx="play:rules.rulingsCount"
+                    txOptions={{ count: rulingCount }}
+                  />
+                ) : null}
+              </View>
               {item.card.typeLine ? (
                 <Text size="xs" tone="dim" numberOfLines={1} text={item.card.typeLine} />
               ) : null}
@@ -435,6 +498,61 @@ export function RulesScreen({
             </View>
           </Pressable>
         )
+      }
+      case "ruling": {
+        const segments = excerptSegments(item.hit.previewText, item.hit.matched, item.hit.partial)
+        return (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={joinParts([
+              item.hit.card.name,
+              item.hit.cardQualifier,
+              translate("play:rules.ruling"),
+              item.hit.previewText,
+            ])}
+            onPress={() => {
+              if (searching) searchAnalytics.pickCard(index + 1, item.hit.card.name)
+              Keyboard.dismiss()
+              setFocusedCard({
+                card: item.hit.card,
+                openRulings: true,
+                focusRulingKey: item.hit.rulingKey,
+              })
+            }}
+            style={({ pressed }) => [themed($entry), resultRow, pressed && $pressed]}
+            testID={`rules-ruling-${item.hit.card.cardId}`}
+          >
+            <View style={themed($resultHeader)}>
+              <Text
+                size="sm"
+                weight="medium"
+                numberOfLines={1}
+                style={item.hit.cardQualifier ? $shrink : $flex}
+                text={item.hit.card.name}
+              />
+              {item.hit.cardQualifier ? (
+                <Text
+                  size="xs"
+                  tone="dim"
+                  numberOfLines={1}
+                  style={$flex}
+                  text={item.hit.cardQualifier}
+                />
+              ) : null}
+              <Text size="xs" tone="dim" style={$ruleId} tx="play:rules.ruling" />
+            </View>
+            <Text size="xs" tone="dim" numberOfLines={2}>
+              {segments.map((segment, segmentIndex) =>
+                segment.matched ? (
+                  <Text key={segmentIndex} size="xs" weight="medium" text={segment.text} />
+                ) : (
+                  segment.text
+                ),
+              )}
+            </Text>
+          </Pressable>
+        )
+      }
       case "result": {
         // why: a search lists up to 50 results, so each excerpt is built only when its row renders.
         const context = rules && ruleContext(rules, item.rule.id)
@@ -654,7 +772,7 @@ export function RulesScreen({
       testID="rules-list"
       style={$flex}
       data={rows}
-      extraData={peek}
+      extraData={peek ?? rulingsRevision}
       initialNumToRender={Math.max(10, targetIndex + 1)}
       // why: the default window spans all 50 results, so every keystroke re-rendered every one.
       windowSize={searching ? 3 : undefined}
@@ -729,8 +847,10 @@ export function RulesScreen({
       }}
       details={shownCard}
       showQuantity={false}
+      initialRulingsOpen={shownSelection?.openRulings}
+      focusRulingKey={shownSelection?.focusRulingKey}
       visible={cardSheet.visible}
-      onClose={() => setCard(undefined)}
+      onClose={() => setFocusedCard(undefined)}
       onDismissed={() => {
         cardSheet.onDismissed()
         const rule = pendingRule.current
@@ -739,7 +859,7 @@ export function RulesScreen({
       }}
       onOpenRule={(id) => {
         pendingRule.current = id
-        setCard(undefined)
+        setFocusedCard(undefined)
       }}
     />
   ) : null

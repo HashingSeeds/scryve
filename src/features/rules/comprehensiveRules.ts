@@ -99,13 +99,14 @@ export function normalizeRuleNumber(needle: string): string | undefined {
   return RULE_NUMBER.test(stripped) ? stripped : undefined
 }
 const WORD = /[+-]?[\d*x]+\/[+-]?[\d*x]+|[a-z0-9][a-z0-9’']*/gi
-const STOPWORDS = new Set(
+export const RULES_STOPWORDS: ReadonlySet<string> = new Set(
   "a an and are as at be but by can could do does did doing for from had has have how i if in into is it its me my of on or our so than that the their them then there these they this to us vs was we were what when where which while who why will with would you your".split(
     " ",
   ),
 )
+const STOPWORDS = RULES_STOPWORDS
 
-function stem(word: string) {
+export function stemRuleWord(word: string) {
   let base = word
   if (/^.ie[sd]$/.test(base)) base = base.slice(0, -1)
   else if (base.length > 4 && /ie[sd]$/.test(base)) base = `${base.slice(0, -3)}y`
@@ -120,14 +121,16 @@ function stem(word: string) {
   if (base.length > 3 && base.endsWith("e")) base = base.slice(0, -1)
   return base.length > 3 && /([b-df-hj-np-tv-z])\1$/.test(base) ? base.slice(0, -1) : base
 }
+const stem = stemRuleWord
 
 function normalized(word: string) {
   return word.toLowerCase().replace(/[’']/g, "")
 }
 
-function words(text: string) {
+export function ruleWords(text: string) {
   return (text.match(WORD) ?? []).map(normalized)
 }
+const words = ruleWords
 
 type Postings = { rules: number[]; counts: number[] }
 type SearchIndex = {

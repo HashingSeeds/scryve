@@ -11,6 +11,7 @@ export type BoardScreen =
 
 export type BoardSearchTarget =
   | { kind: "card"; card: LocalCard }
+  | { kind: "ruling"; card: LocalCard; rulingKey: string }
   | { kind: "rule"; ruleId?: string }
   | { kind: "deck" }
   | { kind: "screen"; screen: BoardScreen }
@@ -18,7 +19,7 @@ export type BoardSearchTarget =
   | { kind: "scan" }
   | { kind: "collection" }
 
-export type BoardSearchTag = "card" | "rule" | "deck" | "setting" | "goTo"
+export type BoardSearchTag = "card" | "rule" | "ruling" | "deck" | "setting" | "goTo"
 
 export interface BoardSearchRow {
   key: string
@@ -34,7 +35,10 @@ export interface BoardSearchRow {
   target?: BoardSearchTarget
 }
 
-export type BoardSearchHit = Omit<BoardSearchRow, "tag"> & { exact?: boolean }
+export type BoardSearchHit = Omit<BoardSearchRow, "tag"> & {
+  tag?: "rule" | "ruling"
+  exact?: boolean
+}
 
 const MAX_ROWS = 5
 // why: in All one source could fill every row, so each gets two first; leftover slots fill from sources that still have hits.
@@ -182,7 +186,8 @@ export function boardSearchRows({
   if (tab !== "all") {
     const rows: BoardSearchRow[] = []
     if (want("cards")) rows.push(...take(cards).map((hit) => ({ ...hit, tag: "card" as const })))
-    if (want("rules")) rows.push(...take(rules).map((hit) => ({ ...hit, tag: "rule" as const })))
+    if (want("rules"))
+      rows.push(...take(rules).map((hit) => ({ ...hit, tag: hit.tag ?? ("rule" as const) })))
     if (want("settings"))
       rows.push(
         ...take(settings.filter((item) => item.title.toLowerCase().includes(needle))).map((item) =>
@@ -193,7 +198,7 @@ export function boardSearchRows({
   }
 
   const cardRows = cards.map((hit) => ({ ...hit, tag: "card" as const }))
-  const ruleRows = rules.map((hit) => ({ ...hit, tag: "rule" as const }))
+  const ruleRows = rules.map((hit) => ({ ...hit, tag: hit.tag ?? ("rule" as const) }))
   const deckRows = decks
     .filter((name) => name.toLowerCase().includes(needle))
     .map((name): BoardSearchRow => ({

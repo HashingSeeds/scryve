@@ -620,6 +620,7 @@ export default {
     tag: {
       card: "Carte",
       rule: "Règle",
+      ruling: "Clarification",
       deck: "Deck",
       setting: "Réglage",
       goTo: "Aller à",
