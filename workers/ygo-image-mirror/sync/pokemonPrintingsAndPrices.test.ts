@@ -128,6 +128,168 @@ describe("pokemonPrintingsAndPrices", () => {
     expect(priceCentsForFinish(dratini, "reverse_holo")).toBe(25)
   })
 
+  it("emits main-set Poké Ball and Master Ball pattern products as variant rows", async () => {
+    const patternRoutes: Record<string, unknown> = {
+      "https://api.tcgdex.net/v2/en/sets": [
+        { id: "sv08.5", name: "Prismatic Evolutions", cardCount: { official: 131, total: 180 } },
+      ],
+      "https://api.tcgdex.net/v2/en/sets/sv08.5": {
+        id: "sv08.5",
+        name: "Prismatic Evolutions",
+        abbreviation: { official: "PRE" },
+        cardCount: { official: 131, total: 180 },
+        cards: [
+          {
+            id: "sv08.5-1",
+            localId: "001",
+            name: "Exeggcute",
+            image: "https://assets.tcgdex.net/en/sv/sv08.5/1",
+          },
+          {
+            id: "sv08.5-2",
+            localId: "002",
+            name: "Exeggutor",
+            image: "https://assets.tcgdex.net/en/sv/sv08.5/2",
+          },
+        ],
+      },
+      "https://tcgcsv.com/tcgplayer/3/groups": {
+        results: [{ groupId: 23821, name: "SV: Prismatic Evolutions", abbreviation: "PRE" }],
+      },
+      "https://tcgcsv.com/tcgplayer/3/23821/products": {
+        results: [
+          {
+            productId: 610356,
+            name: "Exeggcute",
+            cleanName: "Exeggcute",
+            groupId: 23821,
+            extendedData: [
+              { name: "Number", value: "001/131" },
+              { name: "Rarity", value: "Common" },
+            ],
+          },
+          {
+            productId: 610536,
+            name: "Exeggcute (Poke Ball Pattern)",
+            cleanName: "Exeggcute Poke Ball Pattern",
+            groupId: 23821,
+            extendedData: [
+              { name: "Number", value: "001/131" },
+              { name: "Rarity", value: "Common" },
+            ],
+          },
+          {
+            productId: 610537,
+            name: "Exeggcute (Master Ball Pattern)",
+            cleanName: "Exeggcute Master Ball Pattern",
+            groupId: 23821,
+            extendedData: [
+              { name: "Number", value: "001/131" },
+              { name: "Rarity", value: "Common" },
+            ],
+          },
+          {
+            productId: 610538,
+            name: "Exeggcute (Misprint)",
+            cleanName: "Exeggcute Misprint",
+            groupId: 23821,
+            extendedData: [
+              { name: "Number", value: "001/131" },
+              { name: "Rarity", value: "Common" },
+            ],
+          },
+          {
+            productId: 610539,
+            name: "Prismatic Evolutions Booster Pack",
+            cleanName: "Prismatic Evolutions Booster Pack",
+            groupId: 23821,
+            extendedData: [],
+          },
+          {
+            productId: 610540,
+            name: "Exeggutor (Master Ball Pattern)",
+            cleanName: "Exeggutor Master Ball Pattern",
+            groupId: 23821,
+            extendedData: [
+              { name: "Number", value: "002/131" },
+              { name: "Rarity", value: "Uncommon" },
+            ],
+          },
+        ],
+      },
+      "https://tcgcsv.com/tcgplayer/3/23821/prices": {
+        results: [
+          { productId: 610356, subTypeName: "Normal", marketPrice: 0.08 },
+          { productId: 610356, subTypeName: "Reverse Holofoil", marketPrice: 0.25 },
+          { productId: 610536, subTypeName: "Holofoil", marketPrice: 1.4 },
+          { productId: 610537, subTypeName: "Holofoil", marketPrice: 12.75 },
+          { productId: 610540, subTypeName: "Holofoil", marketPrice: 9.2 },
+        ],
+      },
+    }
+    const entries: Record<string, unknown>[] = []
+    const fetcher = mockFetcher(patternRoutes)
+    const { printingsPack, pricesPack } = await buildPokemonPrintingsAndPrices(fetcher, (entry) =>
+      entries.push(entry),
+    )
+
+    const decodedPrintings = decodeMtgPrintingsPack(printingsPack)
+    const patternRows = decodedPrintings.printings.filter((printing) =>
+      printing.printingId.startsWith("tcg:"),
+    )
+    expect(patternRows).toHaveLength(3)
+    expect(patternRows).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          printingId: "tcg:610536",
+          name: "Exeggcute",
+          setCode: "pre",
+          collectorNumber: "001/131",
+          rarity: "common",
+          finishes: ["foil"],
+          variant: "Poké Ball Pattern",
+        }),
+        expect.objectContaining({
+          printingId: "tcg:610537",
+          variant: "Master Ball Pattern",
+          finishes: ["foil"],
+        }),
+        expect.objectContaining({
+          printingId: "tcg:610540",
+          name: "Exeggutor",
+          collectorNumber: "002/131",
+          variant: "Master Ball Pattern",
+          finishes: ["foil"],
+        }),
+      ]),
+    )
+    expect(
+      decodedPrintings.printings.filter((printing) =>
+        ["tcg:610538", "tcg:610539"].includes(printing.printingId),
+      ),
+    ).toHaveLength(0)
+    const baseRow = decodedPrintings.printings.find(
+      (printing) => printing.printingId === "sv08.5-1",
+    )
+    expect(baseRow).toMatchObject({ finishes: ["nonfoil", "reverse_holo"], tcgplayerId: 610356 })
+    const unmatchedRow = decodedPrintings.printings.find(
+      (printing) => printing.printingId === "sv08.5-2",
+    )
+    expect(unmatchedRow).toMatchObject({ name: "Exeggutor", finishes: ["nonfoil"] })
+
+    const decodedPrices = decodeMtgPricesPack(pricesPack)
+    expect(
+      priceCentsForFinish(
+        decodedPrices.prices.find((e) => e.printingId === "tcg:610537"),
+        "foil",
+      ),
+    ).toBe(1275)
+    expect(entries.find((e) => e.event === "pokemon_catalog_joined")).toMatchObject({
+      mainSetVariants: 3,
+      totalCards: 5,
+    })
+  })
+
   it("uploads gzipped Pokémon printings and prices packs to R2", async () => {
     const uploaded = new Map<string, unknown>()
     const fetcher = mockFetcher(routes, (url, body) => {
@@ -155,6 +317,14 @@ describe("pokemonPrintingsAndPrices", () => {
     expect(parseSupplementalPokemonProduct("Gengar - 050/088 (Cosmos Holo)", {})).toEqual({
       baseName: "Gengar",
       variant: "Cosmos Holo",
+    })
+    expect(parseSupplementalPokemonProduct("Eevee ex (Poke Ball Pattern)", {})).toEqual({
+      baseName: "Eevee ex",
+      variant: "Poké Ball Pattern",
+    })
+    expect(parseSupplementalPokemonProduct("Eevee ex (Master Ball Pattern)", {})).toEqual({
+      baseName: "Eevee ex",
+      variant: "Master Ball Pattern",
     })
     expect(
       parseSupplementalPokemonProduct("Gengar (Cosmos Holo) (Gamestop Exclusive)", {}),
