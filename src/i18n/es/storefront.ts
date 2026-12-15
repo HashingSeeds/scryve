@@ -58,6 +58,6 @@ export default {
       privacy: "Política de privacidad: {{url}}",
     },
     whatsNew:
-      "• Termina una partida local para ver su resumen y elegir qué jugar después.\n• Vuelve a un cambio anterior en el registro de una partida local.\n• Registra partidas jugadas fuera de la app y comparte resúmenes.\n• ¿Eres anfitrión de una partida en la nube? Comparte un enlace de Watch para mostrarla en vivo en un navegador.\n\nAdemás, muchas correcciones.",
+      "• Crea partidas en la nube y únete a ellas sin iniciar sesión.\n• Daño de comandante más rápido y Camaradas sincronizados.\n• Cambia los ajustes de la partida desde el tablero o ponle nombre a un mazo ahora y añade cartas después.\n• Formato Pauper Commander y estadísticas de enfrentamientos del mazo.\n• Mantén presionado el icono de la app para acceder a acciones rápidas.\n\nAdemás, inicio más rápido, muchas correcciones y las bases para lo que viene.",
   },
 } satisfies LocaleNamespace

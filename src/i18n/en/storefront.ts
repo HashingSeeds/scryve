@@ -93,9 +93,9 @@ const storefront = {
       terms: "Terms of Service: {{url}}",
       privacy: "Privacy Policy: {{url}}",
     },
-    // The App Store's release notes for this version. Keep the • bullets and the line breaks. "Your language" means whichever language the player's phone uses, so don't name a language.
+    // The App Store and Google Play release notes for this version. Keep the • bullets and the line breaks. No emoji (App Store Connect rejects them). At most 500 characters.
     whatsNew:
-      "• Finish a local game to see its summary and choose what to play next.\n• Go back to an earlier entry in a local game's log.\n• Log games played outside the app and share recaps.\n• Hosting a cloud game? Share a Watch link to show it live in a browser.\n\nPlus many fixes.",
+      "• Host and join cloud games without signing in.\n• Faster commander damage and synced Partners.\n• Change game settings from the board, or name a deck now and add cards later.\n• Pauper Commander format and deck matchup stats.\n• Hold the app icon for quick actions.\n\nPlus faster startup, many fixes, and groundwork for what's next.",
   },
 }
 

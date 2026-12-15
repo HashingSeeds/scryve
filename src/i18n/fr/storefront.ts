@@ -58,6 +58,6 @@ export default {
       privacy: "Politique de confidentialité : {{url}}",
     },
     whatsNew:
-      "• Terminez une partie locale pour voir son résumé et choisir la suite.\n• Revenez à une entrée précédente du journal d’une partie locale.\n• Enregistrez les parties jouées hors de l’application et partagez des récapitulatifs.\n• Vous hébergez une partie dans le cloud ? Partagez un lien Watch pour l’afficher en direct dans un navigateur.\n\nEt de nombreuses corrections.",
+      "• Hébergez et rejoignez des parties cloud sans vous connecter.\n• Blessures de commandant plus rapides et Partenaires synchronisés.\n• Modifiez les paramètres de partie depuis le plateau, ou nommez un deck maintenant et ajoutez des cartes plus tard.\n• Format Pauper Commander et statistiques d’affrontements par deck.\n• Appui long sur l’icône de l’app pour accéder aux actions rapides.\n\nAvec en plus un démarrage plus rapide, de nombreux correctifs et les bases de la suite.",
   },
 } satisfies LocaleNamespace
