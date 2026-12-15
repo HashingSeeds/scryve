@@ -2,12 +2,15 @@ const NAME_CHARACTERS = /[^\p{L}\p{N}\s'’,:!.&-]/gu
 const MANA_COSTS = /\{[^}]*\}/gu
 const MANA_COSTS_AND_NUMBERS = /\{[^}]*\}|(?<![\p{L}\p{N}])\p{N}+(?![\p{L}\p{N}])/gu
 const TRAILING_MANA_NUMBER = /\s+\d{1,2}$/
-const SET_CODE_LINE = /^(?:\p{Lu}{1,3}\s*)+$/u
+// why: requires whitespace between short uppercase tokens ("FDN EN", "CMM") so all-caps card titles ("ELEMENTAL HERO DARKBRIGHT", "TOON DARK MAGICIAN GIRL") are not rejected.
+const SET_CODE_LINE = /^\p{Lu}{1,3}(?:\s+\p{Lu}{1,3})*$/u
 // why: denominator needs 2+ digits or a leading zero (e.g. 001/001) so creature power/toughness like 2/3 or 4/4 never parses as a collector ratio.
 const COLLECTOR_RATIO = /\b0*([1-9]\d{0,3}[a-z]?)\s*\/\s*(0+[1-9]\d{0,3}|[1-9]\d{1,3})\b/i
 // why: on dark/foil Pokémon cards Vision often reads leading "0" as "O" (e.g. "O60/189", "O25/091").
 const POKEMON_COLLECTOR_RATIO =
   /\b[0oO]*([1-9]\d{0,3}[a-z]?)\s*\/\s*([0oO]+[1-9]\d{0,3}|[1-9]\d{1,3})\b/i
+// why: when foil glare collapses the denominator into zeros ("112/00" for "112/114"), the 2-4 digit numerator still identifies the printing.
+const POKEMON_NUMERATOR_ZERO_DENOM = /\b[0oO]*([1-9]\d{1,3}[a-z]?)\s*\/\s*[0oO]{2,3}\b/i
 // why: when foil glare garbles the numerator ("Froco/189") the set total after "/" still narrows the printing.
 const POKEMON_DENOMINATOR_ONLY = /\/\s*([0oO]*[1-9]\d{1,2})\b/
 // why: Pokémon Trainer/Galarian Gallery & Shiny Vault subsets print alphanumeric ratios like TG01/TG30, GG01/GG70, SV001/SV122.
@@ -43,7 +46,7 @@ const POKEMON_RULE_BOX_PATTERNS: readonly [
 const YGO_SET_CODE =
   /\b((?=[A-Z0-9]*[A-Z])[A-Z0-9]{2,5})-((?:EN|E|DE|FR|IT|PT|SP|JP|KR|AE|TC)?[A-Z]{0,2}\d{2,4}[A-Z]?)\b/
 const YGO_PASSCODE = /\b([0-9oO]{8})\b/
-const YGO_FIRST_EDITION = /\b[1lI]ST\s*EDITION\b/i
+const YGO_FIRST_EDITION = /\b[1lI](?:ST|\*)\s*EDITION\b/i
 const TOKEN_COLLECTOR_RATIO = /\b0*[1-9]\d{0,3}\s*\/\s*(?:0+[1-9]\d{0,3}|[1-9]\d{1,3})\s+T\b/
 const TOKEN_COLLECTOR_LINE = /^(?:T\s+0*\d{2,4}|0*\d{2,4}\s+T)\b/
 // why: single source of truth for both JS collector-strip parsing and native foil-star detection, so new TCG languages ship via OTA without a native rebuild.
@@ -306,12 +309,17 @@ function extractPokemonHint(raw: readonly string[]): CollectorHint {
     if (ratio && !collectorNumber) {
       collectorNumber = ratio[1].toLowerCase()
       collectorDenominator = ratio[2].replace(/^[0oO]+/, "").toLowerCase()
-    } else if (!collectorDenominator) {
-      const denomOnly = POKEMON_DENOMINATOR_ONLY.exec(cleaned)
-      const denomValue = denomOnly?.[1].replace(/^[0oO]+/, "")
-      const denomNum = denomValue ? Number(denomValue) : 0
-      if (denomValue && denomNum >= 10 && denomNum <= 500) {
-        collectorDenominator = denomValue.toLowerCase()
+    } else if (!collectorNumber) {
+      const zeroDenom = POKEMON_NUMERATOR_ZERO_DENOM.exec(cleaned)
+      if (zeroDenom) {
+        collectorNumber = zeroDenom[1].toLowerCase()
+      } else if (!collectorDenominator) {
+        const denomOnly = POKEMON_DENOMINATOR_ONLY.exec(cleaned)
+        const denomValue = denomOnly?.[1].replace(/^[0oO]+/, "")
+        const denomNum = denomValue ? Number(denomValue) : 0
+        if (denomValue && denomNum >= 10 && denomNum <= 500) {
+          collectorDenominator = denomValue.toLowerCase()
+        }
       }
     }
     const setLang = SET_AND_LANG.exec(cleaned) ?? POKEMON_GLUED_SET_LANG.exec(cleaned)

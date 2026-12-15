@@ -270,7 +270,8 @@ export function reconcileReadWithHint(
     const hasConcreteIdentifier = Boolean(
       (hint.setCode && hint.collectorNumber) ||
       (hint.collectorNumber && hint.collectorDenominator) ||
-      hint.passcode,
+      hint.passcode ||
+      hint.setCode,
     )
     if (hasConcreteIdentifier) {
       const printings = catalogDb.findPrintingsByName(game, normalizePrintingName(topRead.name))
@@ -293,10 +294,24 @@ export function reconcileReadWithHint(
         ) {
           return true
         }
+        if (
+          hint.setCode &&
+          !hint.collectorNumber &&
+          !hint.collectorDenominator &&
+          printing.setCode === hint.setCode.toLowerCase()
+        ) {
+          return true
+        }
         return false
       })
       if (!topHasMatch) {
-        const matches = candidatePrintings()
+        const directMatches = candidatePrintings()
+        const matches =
+          directMatches.length > 0
+            ? directMatches
+            : hint.setCode
+              ? catalogDb.findPrintingsBySet(game, hint.setCode)
+              : []
         const topKey = matchKey(topRead.name)
         const topFirstWord = topKey.split(" ")[0]
         const exactSetMatch = Boolean(hint.setCode && hint.collectorNumber)
@@ -315,9 +330,14 @@ export function reconcileReadWithHint(
               .map((printing) => [printing.name, printing]),
           ).values(),
         ]
-        if (nameRelated.length === 1) {
+        const prefixRelated =
+          nameRelated.length > 1
+            ? nameRelated.filter((printing) => matchKey(printing.name).startsWith(`${topKey} `))
+            : nameRelated
+        const narrowed = prefixRelated.length === 1 ? prefixRelated : nameRelated
+        if (narrowed.length === 1) {
           return {
-            read: { name: nameRelated[0].name, similarity: 0.99 },
+            read: { name: narrowed[0].name, similarity: 0.99 },
             usedCollectorFallback: true,
           }
         }

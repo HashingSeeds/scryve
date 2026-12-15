@@ -1965,6 +1965,16 @@ test("reconcileReadWithHint promotes foil-dropped base names via collector ratio
       },
       {
         game: "pokemon",
+        printingId: "svp-193",
+        cardId: "svp-193",
+        name: "Hop's Zacian ex",
+        nameNormalized: "hops zacian ex",
+        setCode: "svp",
+        collectorNumber: "193/225",
+        finishes: ["foil"],
+      },
+      {
+        game: "pokemon",
         printingId: "svp-198",
         cardId: "svp-198",
         name: "Zacian ex",
@@ -2018,6 +2028,12 @@ test("reconcileReadWithHint promotes foil-dropped base names via collector ratio
     read: { name: "Zacian ex", similarity: 0.99 },
     usedCollectorFallback: true,
   })
+  expect(
+    reconcileReadWithHint("pokemon", { name: "Zacian", similarity: 1 }, { setCode: "svp" }),
+  ).toEqual({
+    read: { name: "Zacian ex", similarity: 0.99 },
+    usedCollectorFallback: true,
+  })
   expect(reconcileReadWithHint("ygo", undefined, { passcode: "66975205" })).toEqual({
     read: { name: "Yummyusment☆Mignon", similarity: 0.99 },
     usedCollectorFallback: true,
@@ -2059,6 +2075,16 @@ test("holding a Pokémon card while bottom-strip OCR flickers on and off upgrade
         setCode: "rcl",
         collectorNumber: "139/192",
         finishes: ["nonfoil", "reverse_holo"],
+      },
+      {
+        game: "pokemon",
+        printingId: "svp-193",
+        cardId: "svp-193",
+        name: "Hop's Zacian ex",
+        nameNormalized: "hops zacian ex",
+        setCode: "svp",
+        collectorNumber: "193/225",
+        finishes: ["foil"],
       },
       {
         game: "pokemon",

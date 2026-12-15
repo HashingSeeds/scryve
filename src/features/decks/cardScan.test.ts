@@ -145,6 +145,13 @@ describe("collectorHintFromCardBottom", () => {
     expect(cardTitleVariants("Vault 13 3")).toEqual(["Vault 13 3", "Vault 13", "Vault"])
     expect(cardTitleVariants("Sol Ring 1")).toEqual(["Sol Ring 1", "Sol Ring"])
     expect(cardTitleVariants("0217 C")).toEqual([])
+    expect(cardTitleVariants("FDN EN")).toEqual([])
+    expect(cardTitleVariants("ELEMENTAL HERO DARKBRIGHT", "yugioh")).toEqual([
+      "ELEMENTAL HERO DARKBRIGHT",
+    ])
+    expect(cardTitleVariants("TOON DARK MAGICIAN GIRL", "yugioh")).toEqual([
+      "TOON DARK MAGICIAN GIRL",
+    ])
   })
 
   it("returns empty object for empty or unreadable lines", () => {
@@ -234,6 +241,12 @@ describe("collectorHintFromCardBottom", () => {
       ruleBoxSuffix: "vstar",
       copyrightYear: 2022,
     })
+    expect(
+      collectorHintFromCardBottom(["Illus. 5ban Grophic:", "112/00+ %"], "pokemon_tcg"),
+    ).toMatchObject({
+      collectorNumber: "112",
+      artist: "5ban Grophic",
+    })
     expect(collectorHintFromCardBottom(["H SVPEN", "198"], "pokemon_tcg")).toEqual({
       setCode: "svp",
       collectorNumber: "198",
@@ -283,6 +296,10 @@ describe("collectorHintFromCardBottom", () => {
     })
     expect(collectorHintFromCardBottom(["O1234567", "lst Edition"], "yugioh")).toEqual({
       passcode: "1234567",
+      isFirstEdition: true,
+    })
+    expect(collectorHintFromCardBottom(["64182380 1* Edition"], "yugioh")).toEqual({
+      passcode: "64182380",
       isFirstEdition: true,
     })
     expect(
