@@ -3,6 +3,7 @@ import {
   closestNamesFromCardTop,
   firstUnambiguousCardName,
   nameFromCardTop,
+  nameFromYugiohEffect,
   searchCardNames,
 } from "./cardNameMatch"
 
@@ -27,6 +28,43 @@ const index = cardNameIndex(
   ],
   [["Marauding Mutagen", "Acidic Slime"]],
 )
+
+describe("nameFromYugiohEffect", () => {
+  const cards = cardNameIndex([
+    "Ash Blossom & Joyous Spring",
+    "Pot of Prosperity",
+    "Rescue-ACE Air Lifter",
+    'K9-17 "Ripper"',
+    "Cyber Dragon Herz",
+    "Ame no Habakiri no Mitsurugi",
+    "Yummyusment☆Mignon",
+    "Example★Name",
+    "Example☆Name",
+  ])
+
+  it.each([
+    ['use this effect of "Ash Blossom & Joyous Spring" once', "Ash Blossom & Joyous Spring"],
+    ['activate 1 "Pot of Prosperity"', "Pot of Prosperity"],
+    ['use 1 "Rescue-ACE Air Lifter" effect', "Rescue-ACE Air Lifter"],
+    ['use each effect of "K9-17 "Ripper"" once', 'K9-17 "Ripper"'],
+    ['use 1 of the following effects of "Cyber Dragon Herz"', "Cyber Dragon Herz"],
+    ['use each effect of "Yummyusment * Mignom" once', undefined],
+    ['activate 1 "Example Name"', undefined],
+  ])("reads a once-per-turn limit to %s", (limit, name) => {
+    expect(nameFromYugiohEffect(cards, [`You can only ${limit} per turn.`])?.name).toBe(name)
+  })
+
+  it("finds a per-turn limit after an earlier per-Duel limit", () => {
+    const name = "Ame no Habakiri no Mitsurugi"
+    expect(
+      nameFromYugiohEffect(cards, [
+        `You can only use this effect of "${name}" once per Duel.`,
+        `If this card is Tributed: You can add 1 "Mitsurugi" card from your Deck to your hand, except "${name}", then you can Special Summon this card.`,
+        `You can only use this effect of "${name}" once per turn.`,
+      ])?.name,
+    ).toBe(name)
+  })
+})
 
 describe("firstUnambiguousCardName", () => {
   it.each([

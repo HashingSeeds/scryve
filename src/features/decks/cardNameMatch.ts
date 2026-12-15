@@ -36,6 +36,37 @@ export type CardNameMatch = {
   matchedOneFace?: true
 }
 
+export function nameFromYugiohEffect(
+  index: CardNameIndex,
+  lines: readonly string[],
+): CardNameMatch | undefined {
+  const text = lines.join(" ").replace(/[“”]/g, '"').replace(/\s+/g, " ")
+  let name: string | undefined
+  for (const clause of text.split(/\byou can only /i).slice(1)) {
+    const limit = clause.match(
+      /^(?:use (?:each of the following effects|each effect|this effect|the effect) of "(.+?)" once|(?:activate 1|use 1 of the following effects of) "(.+?)"|use 1 "(.+?)" effect) per turn\b/i,
+    )
+    if (!limit) continue
+    const [, effect, activation, sharedEffect] = limit
+    const key = matchKey(effect ?? activation ?? sharedEffect)
+    if (key.length < 3) continue
+    const faceIndex = index.exactByKey?.get(key)
+    if (faceIndex === undefined) continue
+    const face = index.faces[faceIndex]
+    if (!face.wholeName) continue
+    const ambiguous = index.facesByTrigram.get(`  ${key[0]}`)?.some((otherIndex) => {
+      const other = index.faces[otherIndex]
+      return other.wholeName && other.key === key && other.nameIndex !== face.nameIndex
+    })
+    if (ambiguous) return undefined
+    const candidate = index.names[face.nameIndex]
+    if (name && candidate !== name) return undefined
+    name = candidate
+  }
+  // why: rules text has less authority than a title, so it needs two frames to add the card.
+  return name ? { name, similarity: 0.99 } : undefined
+}
+
 const NON_ASCII = /[^\x00-\x7f]/
 
 function foldAccents(text: string) {
