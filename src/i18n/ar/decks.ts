@@ -613,6 +613,7 @@ export default {
     searchCatalogPlaceholder: "اسم البطاقة المراد إضافتها…",
     emptyCollection:
       "لا توجد بطاقات هنا بعد. امسح بطاقة ضوئيًا أو استورد ملف CSV أو ابحث لإضافة بطاقة.",
+    emptyCollectionNoScan: "لا توجد بطاقات هنا بعد. استورد ملف CSV أو ابحث لإضافة بطاقة.",
     emptySession: "لم تُمسح بطاقات في هذه الجلسة بعد.",
     tradeTitle: "حاسبة المبادلة",
     tradeGive: "ما تعطيه",

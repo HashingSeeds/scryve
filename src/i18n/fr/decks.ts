@@ -599,6 +599,8 @@ export default {
     searchCatalogPlaceholder: "Nom de la carte à ajouter…",
     emptyCollection:
       "Aucune carte ici pour l’instant. Scannez, importez un CSV ou lancez une recherche pour en ajouter.",
+    emptyCollectionNoScan:
+      "Aucune carte ici pour l’instant. Importez un CSV ou faites une recherche pour en ajouter une.",
     emptySession: "Aucune carte scannée dans cette session.",
     tradeTitle: "Calculateur d’échange",
     tradeGive: "Vous donnez",

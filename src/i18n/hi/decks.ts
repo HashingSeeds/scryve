@@ -565,6 +565,7 @@ export default {
     searchCards: "कैटलॉग में खोजें",
     searchCatalogPlaceholder: "जोड़ने के लिए कार्ड का नाम…",
     emptyCollection: "यहाँ अभी कोई कार्ड नहीं है। स्कैन करें, CSV इंपोर्ट करें या खोजकर जोड़ें।",
+    emptyCollectionNoScan: "यहाँ अभी कोई कार्ड नहीं है। जोड़ने के लिए CSV इंपोर्ट करें या खोजें।",
     emptySession: "इस सेशन में अभी तक कोई कार्ड स्कैन नहीं हुआ।",
     tradeTitle: "ट्रेड कैलकुलेटर",
     tradeGive: "आप देते हैं",

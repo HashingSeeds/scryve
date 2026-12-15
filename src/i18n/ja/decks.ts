@@ -562,6 +562,8 @@ export default {
     searchCards: "カタログを検索",
     searchCatalogPlaceholder: "追加するカード名…",
     emptyCollection: "まだカードがありません。スキャン、CSVのインポート、検索で追加できます。",
+    emptyCollectionNoScan:
+      "まだカードがありません。CSVをインポートするか、検索して追加してください。",
     emptySession: "このセッションでスキャンしたカードはまだありません。",
     tradeTitle: "トレード計算機",
     tradeGive: "渡すカード",

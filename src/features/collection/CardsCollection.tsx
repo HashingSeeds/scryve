@@ -492,7 +492,15 @@ export function CardsCollection({
         ) : null}
       </View>
       {entries.length === 0 ? (
-        <Text size="sm" tone="dim" tx="decks:collection.emptyCollection" />
+        <Text
+          size="sm"
+          tone="dim"
+          tx={
+            capabilities.scanning
+              ? "decks:collection.emptyCollection"
+              : "decks:collection.emptyCollectionNoScan"
+          }
+        />
       ) : null}
     </>
   )
@@ -761,7 +769,15 @@ export function CardsCollection({
     <View style={themed($catalogLanding)}>
       <Icon icon="search" size={40} color={theme.colors.textDim} />
       {entries.length === 0 ? (
-        <Text size="sm" tone="dim" tx="decks:collection.emptyCollection" />
+        <Text
+          size="sm"
+          tone="dim"
+          tx={
+            capabilities.scanning
+              ? "decks:collection.emptyCollection"
+              : "decks:collection.emptyCollectionNoScan"
+          }
+        />
       ) : (
         <Text size="sm" tone="dim" tx="decks:collection.catalogHint" />
       )}
