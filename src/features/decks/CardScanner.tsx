@@ -38,11 +38,9 @@ import { TextField } from "@/components/TextField"
 import {
   listCardPrintings,
   lookupPrintingPrice,
-  normalizePrintingName,
   preferredFinish,
 } from "@/features/collection/cardPricing"
 import {
-  catalogSetYears,
   resolveScannedPrinting,
   scanHintForCard,
   useCatalogSync,
@@ -73,7 +71,6 @@ import { useReducedMotion } from "@/utils/useReducedMotion"
 
 import {
   closestNamesFromCardTop,
-  matchKey,
   namesFromCardTop,
   nameFromYugiohEffect,
   type CardNameIndex,
@@ -112,6 +109,13 @@ import {
   type ScanDeck,
 } from "./ScanControls"
 import { SCAN_FLIGHT_MS, ScanFlight } from "./ScanFlight"
+import {
+  collectorKey,
+  printingEvidence,
+  PRINTING_EVIDENCE_RANK,
+  reconcileReadWithHint,
+  type PrintingEvidence,
+} from "./scanReconcile"
 import type { CardCondition, CardFinish } from "../../../convex/lib/cardPricing"
 import {
   CardTextCamera,
@@ -206,182 +210,6 @@ const BLANK_FRAMES_TO_RESET = 4
 // why: a tap meant for the readout or a button just after a card is added should not add it again.
 const ADD_ANOTHER_DEBOUNCE_MS = 350
 
-const PRINTING_EVIDENCE_RANK = { none: 0, artist: 1, setOrNumber: 2, setAndNumber: 3 } as const
-type PrintingEvidence = keyof typeof PRINTING_EVIDENCE_RANK
-
-const collectorKey = (collectorNumber: string) =>
-  collectorNumber.toLowerCase().split("/")[0]?.replace("★", "").replace(/^0+/, "") || "0"
-
-const collectorDenominatorKey = (collectorNumber: string) => {
-  const parts = collectorNumber.toLowerCase().split("/")
-  return parts.length > 1 ? parts[1].replace(/^0+/, "") || undefined : undefined
-}
-
-// why: a misread can fall back to another printing, so a read only counts once the resolved printing carries it; until then later frames can still refine.
-function printingEvidence(
-  game: string,
-  hint: CollectorHint,
-  lockedSet: string,
-  printing?: Pick<CatalogPrinting, "setCode" | "collectorNumber" | "artist">,
-): PrintingEvidence {
-  const setCode = (hint.setCode || lockedSet).toLowerCase()
-  const number = hint.collectorNumber
-  const setRead = Boolean(hint.setCode) && (!printing || printing.setCode === setCode)
-  const numberRead = Boolean(
-    number && (!printing || collectorKey(printing.collectorNumber) === collectorKey(number)),
-  )
-  const denominatorRead = Boolean(
-    hint.collectorDenominator &&
-    (!printing ||
-      collectorDenominatorKey(printing.collectorNumber) ===
-        hint.collectorDenominator.toLowerCase().replace(/^0+/, "")),
-  )
-  // why: a set lock alone reads nothing off the card, so a later artist read can still refine it.
-  if (numberRead && setCode && (!printing || printing.setCode === setCode)) return "setAndNumber"
-  if (numberRead && denominatorRead) return "setAndNumber"
-  if (setRead || numberRead || denominatorRead) return "setOrNumber"
-  if (hint.artist && (!printing || printing.artist === hint.artist)) return "artist"
-  if (
-    hint.copyrightYear &&
-    (!printing || catalogSetYears(game).get(printing.setCode) === hint.copyrightYear)
-  ) {
-    return "artist"
-  }
-  return "none"
-}
-
-export function reconcileReadWithHint(
-  game: string,
-  topRead: CardNameMatch | undefined,
-  hint: CollectorHint,
-): { read: CardNameMatch | undefined; usedCollectorFallback: boolean } {
-  if (hint.isToken) return { read: undefined, usedCollectorFallback: false }
-
-  const candidatePrintings = (): CatalogPrinting[] => {
-    if (hint.setCode && hint.collectorNumber) {
-      const exact = catalogDb.findPrintingBySetNumber(game, hint.setCode, hint.collectorNumber)
-      if (exact) return [exact]
-    }
-    if (hint.collectorNumber && hint.collectorDenominator) {
-      const byRatio = catalogDb.findPrintingsByCollectorRatio(
-        game,
-        hint.collectorNumber,
-        hint.collectorDenominator,
-      )
-      if (byRatio.length > 0) return byRatio
-    }
-    if (hint.passcode) {
-      const byPasscode = catalogDb.findPrintingsByCardId(game, hint.passcode)
-      if (byPasscode.length > 0) return byPasscode
-    }
-    return []
-  }
-
-  if (topRead) {
-    // why: metallic suffixes ("M Gardevoir EX", "Charizard V") often drop under glare, leaving the base name ("Gardevoir") to match at 1.0; cross-checking against the collector strip corrects the card identity when the base name has no matching printing.
-    const hasConcreteIdentifier = Boolean(
-      (hint.setCode && hint.collectorNumber) ||
-      (hint.collectorNumber && hint.collectorDenominator) ||
-      hint.passcode ||
-      hint.setCode,
-    )
-    if (hasConcreteIdentifier) {
-      const printings = catalogDb.findPrintingsByName(game, normalizePrintingName(topRead.name))
-      const topHasMatch = printings.some((printing) => {
-        if (hint.passcode && printing.cardId === hint.passcode) return true
-        if (
-          hint.setCode &&
-          hint.collectorNumber &&
-          printing.setCode === hint.setCode.toLowerCase() &&
-          collectorKey(printing.collectorNumber) === collectorKey(hint.collectorNumber)
-        ) {
-          return true
-        }
-        if (
-          hint.collectorNumber &&
-          hint.collectorDenominator &&
-          collectorKey(printing.collectorNumber) === collectorKey(hint.collectorNumber) &&
-          collectorDenominatorKey(printing.collectorNumber) ===
-            hint.collectorDenominator.toLowerCase().replace(/^0+/, "")
-        ) {
-          return true
-        }
-        if (
-          hint.setCode &&
-          !hint.collectorNumber &&
-          !hint.collectorDenominator &&
-          printing.setCode === hint.setCode.toLowerCase()
-        ) {
-          return true
-        }
-        return false
-      })
-      if (!topHasMatch) {
-        const directMatches = candidatePrintings()
-        const matches =
-          directMatches.length > 0
-            ? directMatches
-            : hint.setCode
-              ? catalogDb.findPrintingsBySet(game, hint.setCode)
-              : []
-        const topKey = matchKey(topRead.name)
-        const topFirstWord = topKey.split(" ")[0]
-        const exactSetMatch = Boolean(hint.setCode && hint.collectorNumber)
-        const nameRelated = [
-          ...new Map(
-            matches
-              .filter((printing) => {
-                const key = matchKey(printing.name)
-                if (!topKey) return false
-                if (key.includes(topKey) || topKey.includes(key)) return true
-                // why: glare can misread "Zacian ex" as "Zacian V"; when set+number is exact (e.g. "svp 198"), sharing the leading Pokémon name confirms the right variant.
-                return Boolean(
-                  exactSetMatch && topFirstWord.length >= 4 && key.split(" ")[0] === topFirstWord,
-                )
-              })
-              .map((printing) => [printing.name, printing]),
-          ).values(),
-        ]
-        const prefixRelated =
-          nameRelated.length > 1
-            ? nameRelated.filter((printing) => matchKey(printing.name).startsWith(`${topKey} `))
-            : nameRelated
-        const narrowed = prefixRelated.length === 1 ? prefixRelated : nameRelated
-        if (narrowed.length === 1) {
-          return {
-            read: { name: narrowed[0].name, similarity: 0.99 },
-            usedCollectorFallback: true,
-          }
-        }
-      }
-    }
-    if (hint.ruleBoxSuffix) {
-      const suffix = hint.ruleBoxSuffix.toLowerCase()
-      const topKey = matchKey(topRead.name)
-      if (!topKey.endsWith(` ${suffix}`)) {
-        const suffixed = catalogDb.findPrintingsByName(
-          game,
-          normalizePrintingName(`${topRead.name} ${suffix}`),
-        )
-        if (suffixed.length > 0) {
-          return {
-            read: { name: suffixed[0].name, similarity: 0.99 },
-            usedCollectorFallback: true,
-          }
-        }
-      }
-    }
-    return { read: topRead, usedCollectorFallback: false }
-  }
-
-  const matches = candidatePrintings()
-  const uniqueNames = [...new Set(matches.map((printing) => printing.name))]
-  // why: similarity below 1 keeps collector-strip fallback behind the 2-frame vote so a single OCR typo never false-scans.
-  if (uniqueNames.length === 1) {
-    return { read: { name: uniqueNames[0], similarity: 0.99 }, usedCollectorFallback: true }
-  }
-  return { read: undefined, usedCollectorFallback: false }
-}
 // why: Scryfall pauses lookups for 30 seconds after a 429, so the last waits outlast a pause.
 const RETRY_DELAYS_MS = [2_000, 5_000, 15_000, 30_000]
 const BASIC_LANDS = new Set([
@@ -1013,8 +841,7 @@ export function CardScanner({
     for (const peekingName of peeking) {
       for (const key of recentSeenAtByName.current.keys()) {
         // why: One Piece keys recent sightings by name plus code, so a peeking card refreshes by its name part.
-        if (scanFrameName(key) === peekingName)
-          recentSeenAtByName.current.set(key, now)
+        if (scanFrameName(key) === peekingName) recentSeenAtByName.current.set(key, now)
       }
     }
     if (frameBottomHint.isToken) session.current.tokenSkipped += 1

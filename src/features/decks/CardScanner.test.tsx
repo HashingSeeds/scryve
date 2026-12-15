@@ -9,8 +9,9 @@ import { resetReducedMotionCacheForTests } from "@/utils/useReducedMotion"
 
 import { cardNameIndex } from "./cardNameMatch"
 import { cardScanSpec, scanOcrBands } from "./cardScan"
-import { CardScanner, reconcileReadWithHint, type ScannedCardAdd } from "./CardScanner"
+import { CardScanner, type ScannedCardAdd } from "./CardScanner"
 import { SCAN_FLIGHT_MS } from "./ScanFlight"
+import { reconcileReadWithHint } from "./scanReconcile"
 import {
   scanHaptic,
   type CardCameraCapabilities,
