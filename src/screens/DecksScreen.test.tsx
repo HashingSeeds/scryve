@@ -465,7 +465,7 @@ describe("DecksScreen", () => {
     expect(onPress).toHaveBeenCalledTimes(1)
   })
 
-  it("renders mixed-system decks as quiet ledger rows instead of card artwork", () => {
+  it("renders mixed-system decks with cover art instead of a system color bar", () => {
     const onSelect = jest.fn()
     mockListMine.value = {
       decks: [
@@ -480,6 +480,10 @@ describe("DecksScreen", () => {
       analyticsLocked: false,
     }
     const view = renderShelf({ onSelect })
+    expect(view.getByTestId("deck-cover-existing-deck").props.source).toEqual([
+      { uri: "https://cards.scryfall.io/small/example.jpg" },
+    ])
+    expect(view.queryByTestId("deck-system-marker-existing-deck")).toBeNull()
     expect(view.getByText("Magic · Commander · 100 cards · 3 versions")).toBeTruthy()
     expect(view.getByText("3-2")).toBeTruthy()
     expect(view.getByText("Pokémon · Standard · 60 cards")).toBeTruthy()
@@ -590,10 +594,10 @@ describe("DecksScreen", () => {
     expect(view.getByLabelText("Loading decks")).toBeTruthy()
     expect(view.getAllByTestId("deck-skeleton-row")).toHaveLength(4)
     expect(
-      StyleSheet.flatten(view.getAllByTestId("deck-skeleton-marker")[0].props.style),
+      StyleSheet.flatten(view.getAllByTestId("deck-skeleton-cover")[0].props.style),
     ).toMatchObject({
-      width: 6,
-      height: 34,
+      width: 32,
+      height: 45,
       backgroundColor: colors.separator,
     })
     expect(view.queryByText("No decks yet")).toBeNull()
@@ -922,8 +926,9 @@ describe("DecksScreen", () => {
     expect(sync).not.toHaveBeenCalled()
   })
 
-  test("a full account explains itself and still lets sync resolve or open the limit dialog", async () => {
+  test("a full account reports once in the footer instead of repeating on every local deck row", async () => {
     const local = saveGuestDeck({ name: "Local", format: "commander", game: "mtg", cards: [] })
+    saveGuestDeck({ name: "Another", format: "commander", game: "mtg", cards: [] })
     mockListMine.value = {
       decks: [],
       capacity: { used: 2, limit: 2, premium: false, canCreate: false },
@@ -934,7 +939,8 @@ describe("DecksScreen", () => {
     const view = renderShelf({
       access: { ready: true, loading: false, signedIn: true, ownerId: "owner", request: jest.fn() },
     })
-    expect(view.getByText("Account full.")).toBeTruthy()
+    expect(view.getAllByText("Account full.")).toHaveLength(1)
+    expect(view.getByTestId("deck-account-full-note")).toBeTruthy()
     expect(view.getByLabelText(/Local.*Account full\./)).toBeTruthy()
     fireEvent.press(view.getByLabelText("Sync Local to your account"))
     expect(sync).toHaveBeenCalledWith(local.localId)

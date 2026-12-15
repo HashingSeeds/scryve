@@ -219,7 +219,10 @@ jest.mock("expo-network", () => ({
   useNetworkState: jest.fn(() => ({})),
 }))
 
-jest.mock("@/features/decks/useMagicCards", () => ({ useMagicCards: () => undefined }))
+jest.mock("@/features/decks/useMagicCards", () => ({
+  useMagicCards: () => undefined,
+  loadedMagicCards: () => undefined,
+}))
 
 declare global {
   let __TEST__: boolean
