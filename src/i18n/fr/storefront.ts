@@ -58,6 +58,6 @@ export default {
       privacy: "Politique de confidentialité : {{url}}",
     },
     whatsNew:
-      "• Hébergez et rejoignez des parties cloud sans vous connecter.\n• Blessures de commandant plus rapides et Partenaires synchronisés.\n• Modifiez les paramètres de partie depuis le plateau, ou nommez un deck maintenant et ajoutez des cartes plus tard.\n• Format Pauper Commander et statistiques de matchup des decks.\n• Appui long sur l’icône de l’app pour des actions rapides.\n\nEt aussi : démarrage plus rapide, nombreux correctifs et les bases pour la suite 👀",
+      "• Hébergez et rejoignez des parties cloud sans vous connecter.\n• Blessures de commandant plus rapides et Partenaires synchronisés.\n• Modifiez les paramètres de partie depuis le plateau, ou nommez un deck maintenant et ajoutez des cartes plus tard.\n• Format Pauper Commander et statistiques d’affrontements par deck.\n• Appui long sur l’icône de l’app pour accéder aux actions rapides.\n\nAvec en plus un démarrage plus rapide, de nombreux correctifs et les bases de la suite.",
   },
 } satisfies LocaleNamespace

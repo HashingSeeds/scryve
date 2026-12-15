@@ -58,6 +58,6 @@ export default {
       privacy: "Política de privacidad: {{url}}",
     },
     whatsNew:
-      "• Crea partidas en la nube y únete sin iniciar sesión.\n• Daño de comandante más rápido y Camaradas sincronizados.\n• Cambia los ajustes de la partida desde el tablero, o ponle nombre a un mazo ahora y añade cartas después.\n• Formato Pauper Commander y estadísticas de enfrentamientos de mazos.\n• Mantén presionado el icono de la app para ver acciones rápidas.\n\nAdemás, inicio más rápido, muchas correcciones y la base para lo que está por venir 👀",
+      "• Crea partidas en la nube y únete a ellas sin iniciar sesión.\n• Daño de comandante más rápido y Camaradas sincronizados.\n• Cambia los ajustes de la partida desde el tablero o ponle nombre a un mazo ahora y añade cartas después.\n• Formato Pauper Commander y estadísticas de enfrentamientos del mazo.\n• Mantén presionado el icono de la app para acceder a acciones rápidas.\n\nAdemás, inicio más rápido, muchas correcciones y las bases para lo que viene.",
   },
 } satisfies LocaleNamespace

@@ -93,9 +93,9 @@ const storefront = {
       terms: "Terms of Service: {{url}}",
       privacy: "Privacy Policy: {{url}}",
     },
-    // The App Store and Google Play release notes for this version. Keep the • bullets, the line breaks, and the 👀 emoji. At most 500 characters.
+    // The App Store and Google Play release notes for this version. Keep the • bullets and the line breaks. No emoji (App Store Connect rejects them). At most 500 characters.
     whatsNew:
-      "• Host and join cloud games without signing in.\n• Faster commander damage and synced Partners.\n• Change game settings from the board, or name a deck now and add cards later.\n• Pauper Commander format and deck matchup stats.\n• Hold the app icon for quick actions.\n\nPlus faster startup, many fixes, and groundwork for what's next 👀",
+      "• Host and join cloud games without signing in.\n• Faster commander damage and synced Partners.\n• Change game settings from the board, or name a deck now and add cards later.\n• Pauper Commander format and deck matchup stats.\n• Hold the app icon for quick actions.\n\nPlus faster startup, many fixes, and groundwork for what's next.",
   },
 }
 
