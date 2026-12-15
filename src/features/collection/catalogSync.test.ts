@@ -810,4 +810,49 @@ describe("catalogSync", () => {
       "xy11-112",
     )
   })
+
+  it("uses the art hash to choose between printings that share a set and number", () => {
+    catalogDb.replacePrintings(
+      "onepiece",
+      [
+        {
+          game: "onepiece",
+          printingId: "op01-001",
+          cardId: "zoro",
+          name: "Roronoa Zoro",
+          nameNormalized: "roronoa zoro",
+          setCode: "OP01",
+          collectorNumber: "001",
+          finishes: ["nonfoil"],
+          artHash: "0808080808080808",
+        },
+        {
+          game: "onepiece",
+          printingId: "op01-001-alt",
+          cardId: "zoro",
+          name: "Roronoa Zoro",
+          nameNormalized: "roronoa zoro",
+          setCode: "OP01",
+          collectorNumber: "001",
+          finishes: ["nonfoil"],
+          artHash: "ffffffffffffffff",
+        },
+      ],
+      "v1",
+    )
+
+    expect(
+      resolveScannedPrinting(
+        "onepiece",
+        "Roronoa Zoro",
+        { setCode: "op01", collectorNumber: "001" },
+        { artHash: "0808080808080809" },
+      ).printing?.printingId,
+    ).toBe("op01-001")
+    expect(
+      catalogDb
+        .findPrintingsBySetNumber("onepiece", "OP01", "1")
+        .map((printing) => printing.printingId),
+    ).toEqual(["op01-001", "op01-001-alt"])
+  })
 })

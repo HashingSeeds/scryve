@@ -523,6 +523,7 @@ export function CardScanner({
   // why: a card back in frame is its camera scan, not a newer +1 copy of it.
   const cameraScanIdByName = useRef(new Map<string, number>())
   const lastFrameName = useRef<string>(undefined)
+  const frameArtHash = useRef<string>(undefined)
   const recentSeenAtByName = useRef(new Map<string, number>())
   const lastAcceptedCard = useRef<{
     id: number
@@ -847,6 +848,7 @@ export function CardScanner({
       setLock: lockedSet || undefined,
       finish: targetFinish,
       condition: last.condition,
+      artHash: frameArtHash.current,
     })
     const nextFinish = refined.finish
     const finishChanged = nextFinish !== last.finish
@@ -973,6 +975,7 @@ export function CardScanner({
 
   function readText(photo: CardPhotoText) {
     if (closingRef.current || !view.current || !frame) return
+    frameArtHash.current = photo.artHash
     const framing = { view: view.current, frame }
     outlinedCard.current = outlinedCardInView(photo, view.current)
     const rowsFromCardTop = framedRowsFromCardTop(photo, framing)
@@ -1054,6 +1057,7 @@ export function CardScanner({
       setLock: lockedSet || undefined,
       finish: effectiveFinish,
       condition,
+      artHash: frameArtHash.current,
     })
     const starredJustBefore =
       !finishLocked && effectiveFinish !== "foil" && starMatches(firstResolved.printing)
@@ -1062,6 +1066,7 @@ export function CardScanner({
           setLock: lockedSet || undefined,
           finish: "foil",
           condition,
+          artHash: frameArtHash.current,
         })
       : firstResolved
     const evidence = printingEvidence(game, bottomHint, lockedSet, resolved.printing)

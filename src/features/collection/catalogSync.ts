@@ -21,6 +21,7 @@ import {
   printingsPackPath,
   type CardFinish,
 } from "../../../convex/lib/cardPricing"
+import { pickClosestArtHash } from "../decks/artHash"
 import { collectorHintFromCardBottom, type CollectorHint } from "../decks/cardScan"
 
 const PROD_DATASET_ORIGIN = "https://ygo-images.scryve.sow.care"
@@ -644,7 +645,7 @@ export function resolveScannedPrinting(
   game: string,
   name: string,
   hint: CollectorHint = {},
-  options: { setLock?: string; finish?: string; condition?: string } = {},
+  options: { setLock?: string; finish?: string; condition?: string; artHash?: string } = {},
 ): ResolvedScanPrinting {
   const normalized = normalizePrintingName(name)
   const allCandidates = catalogDb.findPrintingsByName(game, normalized)
@@ -696,9 +697,11 @@ export function resolveScannedPrinting(
   const pickFrom = (pool: readonly CatalogPrinting[]) => {
     let found: CatalogPrinting | undefined
     if (preferredSet && collector) {
+      const numbered = pool.filter(
+        (candidate) => candidate.setCode === preferredSet && sameNumber(candidate),
+      )
       found =
-        pool.find((candidate) => candidate.setCode === preferredSet && sameRatio(candidate)) ??
-        pool.find((candidate) => candidate.setCode === preferredSet && sameNumber(candidate))
+        pickClosestArtHash(numbered, options.artHash) ?? numbered.find(sameRatio) ?? numbered[0]
     }
     if (!found && hintDenominator && collector) {
       found = pool.find(sameRatio)
