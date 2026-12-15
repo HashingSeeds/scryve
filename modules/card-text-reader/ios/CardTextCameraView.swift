@@ -844,7 +844,6 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
     var bandLines: [[[String: Any]]] = []
 
     if let card {
-      // why: derive each band along the card's oriented edges so a tilted card stays unclipped.
       let regions = bands.map { bandRegion(card, band: $0) }
       for (index, region) in regions.enumerated() {
         let (fastLines, bestConf) = recognize(

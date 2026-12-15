@@ -141,7 +141,6 @@ export interface CardScanSpec {
   readonly profile: CollectorScanProfile
   readonly cardAspect: number
   readonly ocrBands: readonly CardScanOcrBand[]
-  // why: Android's ML Kit crop was tuned wider than Vision. Sending the iOS bands would shrink Magic reads.
   readonly androidOcrBands?: readonly CardScanOcrBand[]
   readonly artBand?: CardScanOcrBand
   readonly stopWords: readonly string[]

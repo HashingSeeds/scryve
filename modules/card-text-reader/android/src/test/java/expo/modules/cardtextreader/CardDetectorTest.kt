@@ -244,7 +244,6 @@ class CardArtHashTest {
       for (ux in left.toInt()..right.toInt()) {
         val u = (ux - left) / (right - left)
         val bright = u < 5f / 9f
-        // why: written out from cropRect's 90° case, not from sensorPoint, so a bad transform fails this test.
         val x: Int
         val y: Int
         if (rotation == 90) {

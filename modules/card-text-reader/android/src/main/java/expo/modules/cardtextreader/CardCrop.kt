@@ -19,7 +19,6 @@ data class SensorCrop(
 
 data class ScanBand(val top: Float, val bottom: Float)
 
-// why: these match the crops Android already used, so a binary that is not told otherwise keeps Magic reads.
 internal val DEFAULT_SCAN_BANDS = listOf(
   ScanBand(0f, 0.30f),
   ScanBand(0.78f, 1f),
@@ -110,7 +109,6 @@ private fun cropAroundPoints(
   return cropRect(ux0, uy0, ux1, uy1, sensorWidth, sensorHeight, rotation)
 }
 
-/** why: cropping only the bands a game prints on cuts ML Kit pixels and skips rules text. */
 fun cropCardBands(
   corners: List<Point>,
   sensorWidth: Int,
