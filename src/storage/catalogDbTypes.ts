@@ -17,6 +17,7 @@ export interface CatalogPrinting {
   smallImageUrl?: string
   artist?: string
   variant?: string
+  artHash?: string
 }
 
 export interface CatalogPrice {

@@ -39,6 +39,7 @@ import {
   listCardPrintings,
   lookupPrintingPrice,
   normalizePrintingName,
+  preferredFinish,
 } from "@/features/collection/cardPricing"
 import {
   catalogSetYears,
@@ -523,6 +524,7 @@ export function CardScanner({
   // why: a card back in frame is its camera scan, not a newer +1 copy of it.
   const cameraScanIdByName = useRef(new Map<string, number>())
   const lastFrameName = useRef<string>(undefined)
+  const frameArtHash = useRef<string>(undefined)
   const recentSeenAtByName = useRef(new Map<string, number>())
   const lastAcceptedCard = useRef<{
     id: number
@@ -828,7 +830,9 @@ export function CardScanner({
     const evidence = printingEvidence(game, bottomHint, lockedSet)
     const wantsPrintingRefine =
       PRINTING_EVIDENCE_RANK[evidence] > PRINTING_EVIDENCE_RANK[last.evidence]
-    if (!wantsFoilUpgrade && !wantsFirstEdUpgrade && !wantsPrintingRefine) return
+    // why: set and number already count as the top evidence rank, so a hash that arrives on the next frame would never replace the first stored printing.
+    const wantsArtRefine = Boolean(frameArtHash.current && last.printingId)
+    if (!wantsFoilUpgrade && !wantsFirstEdUpgrade && !wantsPrintingRefine && !wantsArtRefine) return
     const targetFinish: CardFinish = wantsFoilUpgrade
       ? "foil"
       : wantsFirstEdUpgrade
@@ -847,15 +851,22 @@ export function CardScanner({
       setLock: lockedSet || undefined,
       finish: targetFinish,
       condition: last.condition,
+      artHash: frameArtHash.current,
     })
-    const nextFinish = refined.finish
-    const finishChanged = nextFinish !== last.finish
     const nextPrinting = refined.printing
     const printingChanged = Boolean(
-      wantsPrintingRefine &&
       nextPrinting?.printingId &&
-      nextPrinting.printingId !== last.printingId,
+      nextPrinting.printingId !== last.printingId &&
+      (wantsPrintingRefine || refined.artHashSelected),
     )
+    // why: a tied hash resolves the default printing, which may not support the finish the accepted one does.
+    const committed = printingChanged
+      ? nextPrinting
+      : last.printingId
+        ? catalogDb.getPrinting(game, last.printingId)
+        : undefined
+    const nextFinish = preferredFinish(committed, targetFinish)
+    const finishChanged = nextFinish !== last.finish
     const nextEvidence =
       wantsPrintingRefine && nextPrinting
         ? printingEvidence(game, hint, lockedSet, nextPrinting)
@@ -864,13 +875,16 @@ export function CardScanner({
       lastAcceptedCard.current = { ...last, evidence: nextEvidence }
       return
     }
+    const committedPrice = committed
+      ? lookupPrintingPrice(game, committed.printingId, nextFinish, last.condition)
+      : refined.price
     if (__DEV__) {
       console.log(
         `SCANUPGRADE ${JSON.stringify({
           game,
           name: matchName,
-          set: nextPrinting?.setCode ?? last.setCode,
-          num: nextPrinting?.collectorNumber ?? last.collectorNumber,
+          set: committed?.setCode ?? last.setCode,
+          num: committed?.collectorNumber ?? last.collectorNumber,
           finish: nextFinish,
           evidence: nextEvidence,
         })}`,
@@ -879,24 +893,24 @@ export function CardScanner({
     lastAcceptedCard.current = {
       ...last,
       finish: nextFinish,
-      printingId: nextPrinting?.printingId ?? last.printingId,
-      setCode: nextPrinting?.setCode ?? last.setCode,
-      collectorNumber: nextPrinting?.collectorNumber ?? last.collectorNumber,
+      printingId: committed?.printingId ?? last.printingId,
+      setCode: committed?.setCode ?? last.setCode,
+      collectorNumber: committed?.collectorNumber ?? last.collectorNumber,
       evidence: nextEvidence,
     }
     const scannerUpdate = {
       finish: nextFinish,
-      ...(nextPrinting
+      ...(committed
         ? {
-            cardId: nextPrinting.cardId,
-            printingId: nextPrinting.printingId,
-            setCode: nextPrinting.setCode,
-            collectorNumber: nextPrinting.collectorNumber,
-            imageUrl: nextPrinting.smallImageUrl ?? nextPrinting.imageUrl,
+            cardId: committed.cardId,
+            printingId: committed.printingId,
+            setCode: committed.setCode,
+            collectorNumber: committed.collectorNumber,
+            imageUrl: committed.smallImageUrl ?? committed.imageUrl,
           }
         : {}),
-      retailCents: refined.price.retailCents,
-      buylistCents: refined.price.buylistCents,
+      retailCents: committedPrice.retailCents,
+      buylistCents: committedPrice.buylistCents,
     }
     const revision = (printingEditRevision.current.get(last.id) ?? 0) + 1
     printingEditRevision.current.set(last.id, revision)
@@ -906,22 +920,22 @@ export function CardScanner({
       updateCard(last.id, scannerUpdate)
       return
     }
-    if (!onUpdatePrinting || !nextPrinting) return
+    if (!onUpdatePrinting || !committed) return
     // why: an add already sent to the deck has no scan ID there until it settles, so wait for it like a manual correction does.
     const apply = async () => {
       await lookups.current.get(last.id)
       if (printingEditRevision.current.get(last.id) !== revision) return
       const accepted = onUpdatePrinting(last.id, {
         name: matchName,
-        printingId: nextPrinting.printingId,
-        setCode: nextPrinting.setCode,
-        collectorNumber: nextPrinting.collectorNumber,
+        printingId: committed.printingId,
+        setCode: committed.setCode,
+        collectorNumber: committed.collectorNumber,
         finish: nextFinish,
         condition: last.condition,
-        imageUrl: nextPrinting.imageUrl,
-        smallImageUrl: nextPrinting.smallImageUrl,
-        retailCents: refined.price.retailCents,
-        buylistCents: refined.price.buylistCents,
+        imageUrl: committed.imageUrl,
+        smallImageUrl: committed.smallImageUrl,
+        retailCents: committedPrice.retailCents,
+        buylistCents: committedPrice.buylistCents,
       })
       if (accepted !== false) return updateCard(last.id, scannerUpdate)
       if (lastAcceptedCard.current?.id !== last.id) return
@@ -973,6 +987,7 @@ export function CardScanner({
 
   function readText(photo: CardPhotoText) {
     if (closingRef.current || !view.current || !frame) return
+    frameArtHash.current = photo.artHash
     const framing = { view: view.current, frame }
     outlinedCard.current = outlinedCardInView(photo, view.current)
     const rowsFromCardTop = framedRowsFromCardTop(photo, framing)
@@ -1054,6 +1069,7 @@ export function CardScanner({
       setLock: lockedSet || undefined,
       finish: effectiveFinish,
       condition,
+      artHash: frameArtHash.current,
     })
     const starredJustBefore =
       !finishLocked && effectiveFinish !== "foil" && starMatches(firstResolved.printing)
@@ -1062,6 +1078,7 @@ export function CardScanner({
           setLock: lockedSet || undefined,
           finish: "foil",
           condition,
+          artHash: frameArtHash.current,
         })
       : firstResolved
     const evidence = printingEvidence(game, bottomHint, lockedSet, resolved.printing)

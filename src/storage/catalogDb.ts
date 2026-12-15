@@ -11,7 +11,7 @@ import { decodeCardRulingsEntry } from "../../convex/lib/cardRulings"
 import type { LocalCard } from "../../convex/lib/localCards"
 
 const CATALOG_DB_NAME = "scryve-catalog.db"
-const SCHEMA_VERSION = 11
+const SCHEMA_VERSION = 12
 const ASYNC_IMPORT_BATCH_SIZE = 2000
 // why: 60 * 15 columns = 900 bind params, staying safely under SQLite's 999-parameter ceiling.
 const PRINTING_MULTI_INSERT_ROWS = 60
@@ -62,6 +62,7 @@ function openCatalogNativeDb(): SQLiteDatabase {
           small_image_url TEXT,
           artist TEXT,
           variant TEXT,
+          art_hash TEXT,
           PRIMARY KEY (game, printing_id)
         );
         CREATE INDEX IF NOT EXISTS idx_printings_set_num
@@ -147,7 +148,8 @@ function openCatalogNativeDb(): SQLiteDatabase {
           image_url TEXT,
           small_image_url TEXT,
           artist TEXT,
-          variant TEXT
+          variant TEXT,
+          art_hash TEXT
         );
         CREATE TABLE prices_staging (
           game TEXT NOT NULL,
@@ -177,6 +179,8 @@ function openCatalogNativeDb(): SQLiteDatabase {
         db.execSync("ALTER TABLE printings ADD COLUMN artist TEXT")
       if (!printingColumns.some((column) => column.name === "variant"))
         db.execSync("ALTER TABLE printings ADD COLUMN variant TEXT")
+      if (!printingColumns.some((column) => column.name === "art_hash"))
+        db.execSync("ALTER TABLE printings ADD COLUMN art_hash TEXT")
       const priceColumns = db.getAllSync<{ name: string }>("PRAGMA table_info(prices)")
       if (!priceColumns.some((column) => column.name === "stock_qty"))
         db.execSync("ALTER TABLE prices ADD COLUMN stock_qty INTEGER")
@@ -203,6 +207,7 @@ interface RawPrintingRow {
   small_image_url: string | null
   artist: string | null
   variant: string | null
+  art_hash: string | null
 }
 
 interface RawPriceRow {
@@ -251,6 +256,7 @@ function hydratePrinting(row: RawPrintingRow): CatalogPrinting {
     ...(row.small_image_url ? { smallImageUrl: row.small_image_url } : {}),
     ...(row.artist ? { artist: row.artist } : {}),
     ...(row.variant ? { variant: row.variant } : {}),
+    ...(row.art_hash ? { artHash: row.art_hash } : {}),
   }
 }
 
@@ -471,8 +477,8 @@ const nativeCatalogDb: CatalogDb = {
         db.runSync(
           `INSERT OR REPLACE INTO printings (
             game, printing_id, card_id, name, name_normalized, set_code, set_name,
-            collector_number, rarity, finishes, tcgplayer_id, image_url, small_image_url, artist, variant
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            collector_number, rarity, finishes, tcgplayer_id, image_url, small_image_url, artist, variant, art_hash
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
             row.game,
             row.printingId,
@@ -489,6 +495,7 @@ const nativeCatalogDb: CatalogDb = {
             row.smallImageUrl ?? null,
             row.artist ?? null,
             row.variant ?? null,
+            row.artHash ?? null,
           ],
         )
       }
@@ -557,7 +564,7 @@ const nativeCatalogDb: CatalogDb = {
       await db.withTransactionAsync(async () => {
         for (let i = 0; i < chunk.length; i += PRINTING_MULTI_INSERT_ROWS) {
           const slice = chunk.slice(i, i + PRINTING_MULTI_INSERT_ROWS)
-          const placeholders = slice.map(() => "(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)").join(",")
+          const placeholders = slice.map(() => "(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)").join(",")
           const params: (string | number | null)[] = []
           for (const row of slice) {
             params.push(
@@ -576,12 +583,13 @@ const nativeCatalogDb: CatalogDb = {
               row.smallImageUrl ?? null,
               row.artist ?? null,
               row.variant ?? null,
+              row.artHash ?? null,
             )
           }
           await db.runAsync(
             `INSERT INTO printings_staging (
               game, printing_id, card_id, name, name_normalized, set_code, set_name,
-              collector_number, rarity, finishes, tcgplayer_id, image_url, small_image_url, artist, variant
+              collector_number, rarity, finishes, tcgplayer_id, image_url, small_image_url, artist, variant, art_hash
             ) VALUES ${placeholders}`,
             params,
           )

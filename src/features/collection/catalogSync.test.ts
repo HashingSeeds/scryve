@@ -810,4 +810,84 @@ describe("catalogSync", () => {
       "xy11-112",
     )
   })
+
+  it("keeps an art hash from a synced pack and uses it instead of the stored fallback", async () => {
+    const mockFetch = jest.fn(async (input: string | URL | Request) => {
+      const url = typeof input === "string" ? input : input.toString()
+      if (url.includes("/datasets/mtg/printings.json")) {
+        return new Response(
+          JSON.stringify({
+            version: "2026-12-15",
+            sets: { cmm: "Commander Masters" },
+            rows: [
+              [
+                "sol-base",
+                "ora-sol",
+                "Sol Ring",
+                "cmm",
+                "410",
+                encodeRarity("uncommon"),
+                encodeFinishes(["nonfoil"]),
+                504123,
+                "front/1/2/base.jpg",
+                "",
+                "",
+                "0000000000000000",
+              ],
+              [
+                "sol-alt",
+                "ora-sol",
+                "Sol Ring",
+                "cmm",
+                "410",
+                encodeRarity("uncommon"),
+                encodeFinishes(["nonfoil"]),
+                0,
+                "front/1/2/alt.jpg",
+                "",
+                "",
+                "0000000000000003",
+              ],
+            ],
+          }),
+          { status: 200 },
+        )
+      }
+      if (url.includes("/datasets/mtg/prices.json")) {
+        return new Response(
+          JSON.stringify({ version: "2026-12-15", asOf: 1, prices: { "sol-base": [100] } }),
+          {
+            status: 200,
+          },
+        )
+      }
+      throw new Error(`Unexpected url: ${url}`)
+    }) as unknown as typeof fetch
+
+    await syncCatalogPrintingsAndPrices("mtg", { fetcher: mockFetch, now: 1000 })
+
+    expect(catalogDb.getPrinting("mtg", "sol-alt")?.artHash).toBe("0000000000000003")
+    const fallback = resolveScannedPrinting("mtg", "Sol Ring", {
+      setCode: "cmm",
+      collectorNumber: "410",
+    })
+    expect(fallback.printing?.printingId).toBe("sol-base")
+    expect(fallback.artHashSelected).toBe(false)
+    const picked = resolveScannedPrinting(
+      "mtg",
+      "Sol Ring",
+      { setCode: "cmm", collectorNumber: "410" },
+      { artHash: "0000000000000003" },
+    )
+    expect(picked.printing?.printingId).toBe("sol-alt")
+    expect(picked.artHashSelected).toBe(true)
+    const tied = resolveScannedPrinting(
+      "mtg",
+      "Sol Ring",
+      { setCode: "cmm", collectorNumber: "410" },
+      { artHash: "0000000000000001" },
+    )
+    expect(tied.printing?.printingId).toBe("sol-base")
+    expect(tied.artHashSelected).toBe(false)
+  })
 })

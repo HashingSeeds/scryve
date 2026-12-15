@@ -47,6 +47,37 @@ export function artCellsFromLuma(
   return cells
 }
 
+export const ART_HASH_MATCH_DISTANCE = 12
+
+export function artHashDistance(left: string, right: string): number | undefined {
+  if (!/^[0-9a-f]{16}$/.test(left) || !/^[0-9a-f]{16}$/.test(right)) return undefined
+  let bits = BigInt(`0x${left}`) ^ BigInt(`0x${right}`)
+  let distance = 0
+  while (bits > 0n) {
+    distance += Number(bits & 1n)
+    bits >>= 1n
+  }
+  return distance
+}
+
+export function pickClosestArtHash<T extends { artHash?: string }>(
+  printings: readonly T[],
+  scanned: string | undefined,
+): T | undefined {
+  if (!scanned) return undefined
+  const ranked = printings.flatMap((printing) => {
+    if (!printing.artHash) return []
+    const distance = artHashDistance(scanned, printing.artHash)
+    return distance === undefined ? [] : [{ printing, distance }]
+  })
+  ranked.sort((a, b) => a.distance - b.distance)
+  const best = ranked[0]
+  const next = ranked[1]
+  if (!best || best.distance > ART_HASH_MATCH_DISTANCE) return undefined
+  if (next && next.distance <= best.distance) return undefined
+  return best.printing
+}
+
 export function artHashFromLuma(
   width: number,
   height: number,
