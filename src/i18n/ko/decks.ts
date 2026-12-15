@@ -301,6 +301,8 @@ export default {
     back: "뒷면",
     loadingDetails: "상세 정보 불러오는 중…",
     defineKeyword: "{{keyword}} 정의 보기",
+    reminderText: "주석문",
+    fromCard: "출처: {{card}}",
     showRules: "규칙 보기",
     hideRules: "규칙 숨기기",
     closeKeyword: "정의 닫기",

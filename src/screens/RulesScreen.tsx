@@ -55,7 +55,13 @@ import {
   type RuleSection,
 } from "@/features/rules/comprehensiveRules"
 import { RULES_TEXT_IN_APP, type TextRules } from "@/features/rules/gameRules"
-import { useLocalCardSearch } from "@/features/rules/localCards"
+import {
+  findLocalCardByName,
+  searchKeywordReminders,
+  useKeywordRemindersVersion,
+  useLocalCardSearch,
+  type KeywordReminderHit,
+} from "@/features/rules/localCards"
 import { recentRules, rememberRule } from "@/features/rules/recentRules"
 import { useComprehensiveRules } from "@/features/rules/rulesSource"
 import { useRulesSearchAnalytics } from "@/features/rules/useRulesSearchAnalytics"
@@ -84,6 +90,7 @@ type Row =
   | { kind: "section"; key: string; section: RuleSection }
   | { kind: "recent"; key: string; id: string; title: string }
   | { kind: "term"; key: string; entry: GlossaryEntry }
+  | { kind: "reminder"; key: string; hit: KeywordReminderHit }
   | { kind: "card"; key: string; card: LocalCard }
   | { kind: "ruling"; key: string; hit: CardRulingSearchHit }
   | { kind: "result"; key: string; rule: Rule; matched?: ReadonlySet<string>; partial?: string }
@@ -142,6 +149,7 @@ function homeRows(
     recent,
     cards,
     rulings,
+    reminders,
   }: {
     tab: Tab
     query: string
@@ -149,6 +157,7 @@ function homeRows(
     recent: string[]
     cards: readonly LocalCard[]
     rulings: readonly CardRulingSearchHit[]
+    reminders: readonly KeywordReminderHit[]
   },
 ): Row[] {
   if (query.trim()) {
@@ -161,6 +170,12 @@ function homeRows(
       (row) => row.kind === "term" && row.entry.term.toLowerCase() === query.trim().toLowerCase(),
     )
     const rest = found.filter((row) => row !== exact)
+    const exactReminders = reminders
+      .filter((hit) => hit.exact)
+      .map((hit): Row => ({ kind: "reminder", key: `reminder-${hit.term}`, hit }))
+    const partialReminders = reminders
+      .filter((hit) => !hit.exact)
+      .map((hit): Row => ({ kind: "reminder", key: `reminder-${hit.term}`, hit }))
     const asked = textSearchKey(query).split(" ")
     const isNamed = (card: LocalCard) => {
       const words = new Set(textSearchKey(card.name).split(" "))
@@ -179,11 +194,13 @@ function homeRows(
     const otherRulings = rulings.filter((hit) => !hit.complete).map(rulingRow)
     return [
       ...(exact ? [exact] : []),
+      ...exactReminders,
       ...cardRows(true),
       ...strongRulings,
       ...rest.slice(0, 2),
       ...otherRulings,
       ...rest.slice(2),
+      ...partialReminders,
       ...cardRows(false),
     ]
   }
@@ -247,6 +264,12 @@ export function RulesScreen({
   const cards = useLocalCardSearch(system, ruleId ? "" : query)
   const rulings = useCardRulingsSearch(system, ruleId ? "" : query, { glossaryTerms })
   const rulingsRevision = useCardRulingsRevision()
+  const remindersVersion = useKeywordRemindersVersion()
+  const reminders = useMemo(() => {
+    void remindersVersion
+    if (!rules || ruleId || !query.trim()) return []
+    return searchKeywordReminders(system, query).filter((hit) => !source.keyword?.(rules, hit.term))
+  }, [query, remindersVersion, ruleId, rules, source, system])
   useFocusEffect(useCallback(() => setRecent(recentRules(source.cacheKey)), [source.cacheKey]))
   const rows = useMemo(
     () =>
@@ -254,8 +277,8 @@ export function RulesScreen({
         ? []
         : ruleId
           ? readerRows(rules, ruleId)
-          : homeRows(rules, { tab, query, open, recent, cards, rulings }),
-    [rules, ruleId, tab, query, open, recent, cards, rulings],
+          : homeRows(rules, { tab, query, open, recent, cards, rulings, reminders }),
+    [rules, ruleId, tab, query, open, recent, cards, rulings, reminders],
   )
   const targetIndex = rows.findIndex((row) => row.kind === "rule" && row.target)
   const [viewportHeight, setViewportHeight] = useState(0)
@@ -313,7 +336,7 @@ export function RulesScreen({
   const searchResults = rows.flatMap((row) =>
     row.kind === "result"
       ? [row.rule.id]
-      : row.kind === "term"
+      : row.kind === "term" || row.kind === "reminder"
         ? ["glossary"]
         : row.kind === "ruling"
           ? ["ruling"]
@@ -433,6 +456,48 @@ export function RulesScreen({
           </Pressable>
         ) : (
           <View style={[themed($entry), resultRow]}>{body}</View>
+        )
+      }
+      case "reminder": {
+        const sourceCard = findLocalCardByName(system, item.hit.cardName)
+        const body = (
+          <>
+            <View style={themed($resultHeader)}>
+              <Text
+                size="sm"
+                weight="medium"
+                numberOfLines={1}
+                style={$flex}
+                text={item.hit.term}
+              />
+              <Text size="xs" tone="dim" style={$ruleId} tx="decks:cardFocus.reminderText" />
+            </View>
+            <Text size="xs" tone="dim" numberOfLines={2} text={item.hit.text} />
+          </>
+        )
+        return sourceCard ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={joinParts([
+              item.hit.term,
+              translate("decks:cardFocus.reminderText"),
+              item.hit.text,
+              translate("decks:cardFocus.fromCard", { card: item.hit.cardName }),
+            ])}
+            onPress={() => {
+              if (searching) searchAnalytics.pickCard(index + 1, sourceCard.name)
+              Keyboard.dismiss()
+              setFocusedCard({ card: sourceCard })
+            }}
+            style={({ pressed }) => [themed($entry), resultRow, pressed && $pressed]}
+            testID={`rules-reminder-${item.hit.term}`}
+          >
+            {body}
+          </Pressable>
+        ) : (
+          <View style={[themed($entry), resultRow]} testID={`rules-reminder-${item.hit.term}`}>
+            {body}
+          </View>
         )
       }
       case "card": {

@@ -2,9 +2,16 @@ import { act, renderHook } from "@testing-library/react-native"
 
 import { catalogDb } from "@/storage/catalogDb"
 
-import { syncLocalCards, useLocalCardSearch, useLocalCatalogSearch } from "./localCards"
+import {
+  lookupKeywordReminder,
+  searchKeywordReminders,
+  syncLocalCards,
+  useLocalCardSearch,
+  useLocalCatalogSearch,
+} from "./localCards"
 import { encodeLocalCards } from "../../../convex/lib/localCards"
 
+const HOUR = 3_600_000
 const DAY = 86_400_000
 const file = encodeLocalCards("v1", [
   { cardId: "bolt", name: "Lightning Bolt", rank: 5, oracleText: "Deal 3 damage." },
@@ -14,7 +21,7 @@ const file = encodeLocalCards("v1", [
 
 beforeEach(() => catalogDb.clearAll())
 
-it("stores the card file, then checks it weekly with its etag", async () => {
+it("stores the card file, then checks Magic daily with its etag", async () => {
   const fetcher = jest
     .fn()
     .mockResolvedValueOnce(new Response(file, { headers: { etag: '"one"' } }))
@@ -28,14 +35,73 @@ it("stores the card file, then checks it weekly with its etag", async () => {
     expect.objectContaining({ name: "Lim-Dûl's Vault" }),
   ])
 
-  await expect(syncLocalCards("mtg", { fetcher, now: DAY })).resolves.toBe(false)
+  await expect(syncLocalCards("mtg", { fetcher, now: HOUR })).resolves.toBe(false)
   expect(fetcher).toHaveBeenCalledTimes(1)
 
-  await expect(syncLocalCards("mtg", { fetcher, now: 8 * DAY })).resolves.toBe(false)
+  await expect(syncLocalCards("mtg", { fetcher, now: DAY + 1 })).resolves.toBe(false)
   expect(fetcher).toHaveBeenLastCalledWith(expect.any(String), {
     headers: { "If-None-Match": '"one"' },
   })
   expect(catalogDb.searchLocalCards("mtg", "bolt", 3)).toHaveLength(1)
+})
+
+it("stores and searches keyword reminder fallbacks from the header or parsed MTG cards", async () => {
+  const withHeader = encodeLocalCards(
+    "v-rem",
+    [{ cardId: "borg", name: "The Borg Queen", keywords: "Assimilate" }],
+    {
+      Assimilate: {
+        text: "To assimilate a card, put it onto the battlefield under your control with a +1/+1 counter.",
+        cardName: "The Borg Queen",
+      },
+    },
+  )
+  await syncLocalCards("mtg", {
+    fetcher: jest.fn().mockResolvedValue(new Response(withHeader)),
+    now: 0,
+  })
+  expect(lookupKeywordReminder("mtg", "Assimilate")).toEqual({
+    text: "To assimilate a card, put it onto the battlefield under your control with a +1/+1 counter.",
+    cardName: "The Borg Queen",
+  })
+  expect(searchKeywordReminders("mtg", "assim")).toEqual([
+    {
+      term: "Assimilate",
+      text: "To assimilate a card, put it onto the battlefield under your control with a +1/+1 counter.",
+      cardName: "The Borg Queen",
+      exact: false,
+    },
+  ])
+
+  catalogDb.clearAll()
+  const legacy = encodeLocalCards("v-legacy", [
+    {
+      cardId: "borg",
+      name: "The Borg Queen",
+      keywords: "Assimilate",
+      oracleText:
+        "Assimilate that card. (To assimilate a card, put it onto the battlefield under your control with a +1/+1 counter.)",
+    },
+  ])
+  await syncLocalCards("mtg", {
+    fetcher: jest.fn().mockResolvedValue(new Response(legacy)),
+    now: 0,
+  })
+  expect(lookupKeywordReminder("mtg", "assimilate")).toEqual({
+    text: "To assimilate a card, put it onto the battlefield under your control with a +1/+1 counter.",
+    cardName: "The Borg Queen",
+  })
+
+  catalogDb.clearAll()
+  catalogDb.setMeta("localCards:mtg:version", "v-old")
+  catalogDb.setMeta("localCards:mtg:etag", '"old-etag"')
+  catalogDb.setMeta("localCards:mtg:checkedAt", String(1000))
+  const upgradeFetcher = jest.fn().mockResolvedValue(new Response(withHeader))
+  await expect(syncLocalCards("mtg", { fetcher: upgradeFetcher, now: 1000 + HOUR })).resolves.toBe(
+    true,
+  )
+  expect(upgradeFetcher).toHaveBeenCalledWith(expect.any(String), undefined)
+  expect(lookupKeywordReminder("mtg", "Assimilate")?.cardName).toBe("The Borg Queen")
 })
 
 it("searches cards for names that start with a number, but not for rule numbers", async () => {

@@ -11,16 +11,21 @@ import type { CatalogCard } from "../../../convex/lib/games/cards"
 import {
   decodeLocalCard,
   isLocalCardGame,
+  type KeywordReminder,
   type LocalCard,
   type LocalCardGame,
+  localCardsKeywordReminders,
   localCardsUrl,
   localCardsVersion,
   localCardToCatalogCard,
 } from "../../../convex/lib/localCards"
-import { textSearchKey } from "../../../convex/lib/magicDataset"
+import { buildMagicKeywordReminders, textSearchKey } from "../../../convex/lib/magicDataset"
 import { systemDefinition } from "../../../convex/lib/systems"
 
-const MAX_AGE_MS = 7 * 86_400_000
+const DAY_MS = 86_400_000
+const isScryfallGame = (game: string) =>
+  systemDefinition(game)?.integration.capabilities.cardCatalog.provider === "scryfall"
+const maxAgeMs = (game: LocalCardGame) => (isScryfallGame(game) ? DAY_MS : 7 * DAY_MS)
 const PARSE_SLICE_LINES = 2000
 const BOARD_SETTLE_MS = 1000
 const SEARCH_LIMIT = 3
@@ -30,14 +35,18 @@ const etagKey = (game: string) => `localCards:${game}:etag`
 const checkedAtKey = (game: string) => `localCards:${game}:checkedAt`
 const richKey = (game: string) => `localCards:${game}:rich`
 const oracleKey = (game: string) => `localCards:${game}:oracleIds`
+const keywordRemindersKey = (game: string) => `localCards:${game}:keywordReminders`
 
 const nextSlice = () => new Promise((resolve) => setTimeout(resolve, 0))
 
 /** why: the file is about 20 MB of text, so lines are read by index a slice at a time instead of split and parsed in one block on the JS thread. */
-async function localCardRows(text: string) {
+async function localCardRows(game: LocalCardGame, text: string) {
   let start = text.indexOf("\n")
-  const version = localCardsVersion(start === -1 ? text : text.slice(0, start))
+  const header = start === -1 ? text : text.slice(0, start)
+  const version = localCardsVersion(header)
+  let keywordReminders = localCardsKeywordReminders(header)
   const rows: LocalCardRow[] = []
+  const mtgCardsForReminders: Pick<LocalCard, "name" | "keywords" | "oracleText">[] = []
   let allRich = true
   while (start !== -1) {
     for (let read = 0; read < PARSE_SLICE_LINES && start !== -1; read += 1) {
@@ -47,16 +56,125 @@ async function localCardRows(text: string) {
       if (card) {
         if (!card.identityNamespace) allRich = false
         rows.push({ cardId: card.cardId, nameKey: textSearchKey(card.name), rank: card.rank, json })
+        if (!keywordReminders && isScryfallGame(game) && card.keywords && card.oracleText) {
+          mtgCardsForReminders.push({
+            name: card.name,
+            keywords: card.keywords,
+            oracleText: card.oracleText,
+          })
+        }
       }
       start = end
     }
     await nextSlice()
   }
-  return { version, rows, rich: rows.length > 0 && allRich }
+  if (!keywordReminders && mtgCardsForReminders.length > 0) {
+    const built = buildMagicKeywordReminders(mtgCardsForReminders)
+    if (Object.keys(built).length > 0) keywordReminders = built
+  }
+  return { version, rows, rich: rows.length > 0 && allRich, keywordReminders }
 }
 
 let imports = 0
 const importListeners = new Set<() => void>()
+const reminderCache = new Map<
+  string,
+  {
+    raw: string | undefined
+    byLower: Map<string, { term: string; reminder: KeywordReminder }>
+  }
+>()
+
+function readKeywordReminders(game: string) {
+  const raw = catalogDb.getMeta(keywordRemindersKey(game))
+  const cached = reminderCache.get(game)
+  if (cached && cached.raw === raw) return cached.byLower
+  const byLower = new Map<string, { term: string; reminder: KeywordReminder }>()
+  if (raw) {
+    try {
+      const parsed: unknown = JSON.parse(raw)
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        for (const [term, value] of Object.entries(parsed)) {
+          if (
+            value &&
+            typeof value === "object" &&
+            typeof (value as { text?: unknown }).text === "string" &&
+            typeof (value as { cardName?: unknown }).cardName === "string"
+          ) {
+            byLower.set(term.toLowerCase(), {
+              term,
+              reminder: {
+                text: (value as { text: string }).text,
+                cardName: (value as { cardName: string }).cardName,
+              },
+            })
+          }
+        }
+      }
+    } catch {}
+  }
+  reminderCache.set(game, { raw, byLower })
+  return byLower
+}
+
+export function lookupKeywordReminder(
+  game: string | undefined,
+  keyword: string,
+): KeywordReminder | undefined {
+  if (!RULES_TEXT_IN_APP || !game || !isLocalCardGame(game)) return undefined
+  const key = keyword
+    .trim()
+    .toLowerCase()
+    .replace(/\s+(?:\d+|x)$/, "")
+  if (!key) return undefined
+  return readKeywordReminders(game).get(key)?.reminder
+}
+
+export type KeywordReminderHit = {
+  term: string
+  text: string
+  cardName: string
+  exact: boolean
+}
+
+export function searchKeywordReminders(
+  game: string | undefined,
+  query: string,
+  limit = 5,
+): KeywordReminderHit[] {
+  const needle = textSearchKey(query)
+  if (!RULES_TEXT_IN_APP || !game || !isLocalCardGame(game) || needle.length < 2) return []
+  const queryWords = needle.split(" ")
+  const hits: KeywordReminderHit[] = []
+  for (const { term, reminder } of readKeywordReminders(game).values()) {
+    const termKey = textSearchKey(term)
+    if (!termKey) continue
+    const exact = termKey === needle
+    if (!exact) {
+      const termWords = termKey.split(" ")
+      const matches = queryWords.every((wanted, idx) =>
+        idx === queryWords.length - 1
+          ? termWords.some((word) => word.startsWith(wanted))
+          : termWords.includes(wanted),
+      )
+      if (!matches) continue
+    }
+    hits.push({ term, text: reminder.text, cardName: reminder.cardName, exact })
+  }
+  return hits
+    .sort((a, b) => Number(b.exact) - Number(a.exact) || a.term.localeCompare(b.term))
+    .slice(0, limit)
+}
+
+export function findLocalCardByName(game: string, name: string): LocalCard | undefined {
+  if (!RULES_TEXT_IN_APP || !isLocalCardGame(game)) return undefined
+  const key = textSearchKey(name)
+  return key ? catalogDb.findLocalCardByName(game, key) : undefined
+}
+
+export function useKeywordRemindersVersion(): number {
+  return useSyncExternalStore(subscribeToImports, () => imports)
+}
 
 function subscribeToImports(listener: () => void) {
   importListeners.add(listener)
@@ -70,12 +188,15 @@ export async function syncLocalCards(
   { fetcher = fetch, now = Date.now() }: { fetcher?: typeof fetch; now?: number } = {},
 ) {
   const stored = catalogDb.getMeta(versionKey(game)) !== undefined
+  const needsKeywordReminders =
+    isScryfallGame(game) && catalogDb.getMeta(keywordRemindersKey(game)) === undefined
   const checkedAt = Number(catalogDb.getMeta(checkedAtKey(game)) ?? 0)
-  const usesOracleId =
-    systemDefinition(game)?.integration.capabilities.cardCatalog.provider === "scryfall"
+  const usesOracleId = isScryfallGame(game)
   const needsOracleCheck = usesOracleId && catalogDb.getMeta(oracleKey(game)) !== "1"
-  if (stored && !needsOracleCheck && now - checkedAt < MAX_AGE_MS) return false
-  const etag = stored ? catalogDb.getMeta(etagKey(game)) : undefined
+  if (stored && !needsOracleCheck && !needsKeywordReminders && now - checkedAt < maxAgeMs(game)) {
+    return false
+  }
+  const etag = stored && !needsKeywordReminders ? catalogDb.getMeta(etagKey(game)) : undefined
   const response = await fetcher(
     localCardsUrl(game),
     etag ? { headers: { "If-None-Match": etag } } : undefined,
@@ -85,9 +206,17 @@ export async function syncLocalCards(
   }
   const updated = response.status !== 304
   if (updated) {
-    const { version, rows, rich } = await localCardRows(await response.text())
+    const { version, rows, rich, keywordReminders } = await localCardRows(
+      game,
+      await response.text(),
+    )
     await catalogDb.replaceLocalCardsAsync(game, rows, version)
     catalogDb.setMeta(richKey(game), rich ? "1" : "0")
+    catalogDb.setMeta(
+      keywordRemindersKey(game),
+      keywordReminders ? JSON.stringify(keywordReminders) : "",
+    )
+    reminderCache.delete(game)
     const nextEtag = response.headers.get("etag")
     if (nextEtag) catalogDb.setMeta(etagKey(game), nextEtag)
     imports += 1

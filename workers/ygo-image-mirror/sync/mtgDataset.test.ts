@@ -162,4 +162,36 @@ describe("Magic dataset sync", () => {
     })
     expect(dryRun).toHaveBeenCalledTimes(4)
   })
+
+  it("includes extracted keywordReminders in the local-cards header when cards carry reminder text", async () => {
+    const borg = JSON.stringify({
+      id: "borg",
+      oracle_id: "oracle-borg",
+      name: "The Borg Queen",
+      layout: "normal",
+      keywords: ["Assimilate"],
+      oracle_text:
+        "Assimilate that card. (To assimilate a card, put it onto the battlefield under your control with a +1/+1 counter.)",
+    })
+    const fetcher = fetcherFor([borg, cardLine("a")])
+    await syncMagicDataset({
+      mirrorBaseUrl: "https://images.example",
+      mirrorToken: "secret",
+      minCards: 2,
+      minRulingCards: 1,
+      fetch: fetcher,
+      report: jest.fn(),
+    })
+    const [, localInit] = fetcher.mock.calls[5]
+    const [header] = gunzipSync(localInit.body).toString().split("\n")
+    expect(JSON.parse(header)).toEqual({
+      version: BULK.updated_at,
+      keywordReminders: {
+        Assimilate: {
+          text: "To assimilate a card, put it onto the battlefield under your control with a +1/+1 counter.",
+          cardName: "The Borg Queen",
+        },
+      },
+    })
+  })
 })

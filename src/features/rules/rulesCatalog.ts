@@ -57,7 +57,7 @@ function* searchable(
 export const GAME_RULES = {
   mtg: {
     kind: "text",
-    url: "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt",
+    url: "https://media.wizards.com/2026/downloads/MagicCompRules%2020261106.txt",
     pageUrl: "https://magic.wizards.com/en/rules",
     publisher: "Wizards of the Coast",
     cacheKey: "scryve.rules",
@@ -73,8 +73,8 @@ export const GAME_RULES = {
       poison: "104.3d",
       energy: "107.14",
       commanderTax: "903.8",
-      monarch: "725",
-      initiative: "726",
+      monarch: "726",
+      initiative: "727",
     } satisfies Partial<Record<MagicTableItemId, string>>,
   },
   pokemon: {

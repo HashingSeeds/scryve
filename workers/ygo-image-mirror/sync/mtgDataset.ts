@@ -4,6 +4,7 @@ import { gzipSync } from "node:zlib"
 import { encodeLocalCards, type LocalCard, localCardsPath } from "../../../convex/lib/localCards"
 import {
   addOfficialBulkRuling,
+  buildMagicKeywordReminders,
   compareCardNames,
   encodeMagicRulings,
   finalizeMagicRulings,
@@ -140,9 +141,10 @@ export async function syncMagicDataset(options: SyncOptions) {
 
   const { dataset, localCards } = await buildMagicDataset(fetcher)
   const rulings = await buildMagicRulings(fetcher)
+  const keywordReminders = buildMagicKeywordReminders(localCards)
   const json = JSON.stringify(dataset)
   const gzip = gzipSync(json, { level: 9 })
-  const localJson = encodeLocalCards(dataset.version, localCards)
+  const localJson = encodeLocalCards(dataset.version, localCards, keywordReminders)
   const localGzip = gzipSync(localJson, { level: 9 })
   const rulingsJson = encodeMagicRulings(rulings.version, rulings.entries)
   const rulingsGzip = gzipSync(rulingsJson, { level: 9 })
@@ -152,6 +154,7 @@ export async function syncMagicDataset(options: SyncOptions) {
     rawBytes: Buffer.byteLength(json),
     gzipBytes: gzip.byteLength,
     localCards: localCards.length,
+    keywordReminders: Object.keys(keywordReminders).length,
     localRawBytes: Buffer.byteLength(localJson),
     localGzipBytes: localGzip.byteLength,
     rulingsVersion: rulings.version,

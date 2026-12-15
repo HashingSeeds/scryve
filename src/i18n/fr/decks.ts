@@ -332,6 +332,8 @@ export default {
     back: "Verso",
     loadingDetails: "Chargement des détails…",
     defineKeyword: "Définir {{keyword}}",
+    reminderText: "Texte de rappel",
+    fromCard: "De {{card}}",
     showRules: "Afficher les règles",
     hideRules: "Masquer les règles",
     closeKeyword: "Fermer la définition",

@@ -37,6 +37,7 @@ import { cardRarityLabel, formatName } from "@/features/game/playSystems"
 import { lookupOfflineCardRulings } from "@/features/rules/cardRulings"
 import { gameRules } from "@/features/rules/gameRules"
 import type { KeywordRule } from "@/features/rules/keywords"
+import { lookupKeywordReminder, useKeywordRemindersVersion } from "@/features/rules/localCards"
 import { loadStoredRules } from "@/features/rules/rulesSource"
 import { formatCopies, formatCurrency, formatList, joinParts } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
@@ -49,6 +50,7 @@ import { accessibleForeground } from "@/utils/colorContrast"
 import { useReducedMotion } from "@/utils/useReducedMotion"
 
 import { isCardRulingsGame } from "../../convex/lib/cardRulings"
+import { extractKeywordReminder } from "../../convex/lib/magicDataset"
 import { systemDefinition } from "../../convex/lib/systems"
 
 export type FocusedCard = CardImageIdentity & {
@@ -338,6 +340,11 @@ export function CardFocusDialog({
     const y = popoverScroll({ top, height: popoverHeight, ...viewport.current })
     if (y !== undefined) scroll.current?.scrollTo({ y, animated: true })
   }, [keyword, popoverHeight])
+  const remindersVersion = useKeywordRemindersVersion()
+  const faces = readCardFaces(details?.faceDetails)
+  const face = faces[faceIndex]
+  const visibleDetails = face ?? details
+  const visibleName = face?.name ?? card.name
   useEffect(() => {
     const source = gameRules(card.game)
     if (source?.kind !== "text" || !source.keyword) return
@@ -345,12 +352,42 @@ export function CardFocusDialog({
     const define = source.keyword
     setGlossary(rules && { define: (name) => define(rules, name) })
   }, [card.game])
-  const keywordRules = new Map(
-    (details?.keywords?.split("\n") ?? []).flatMap((name): [string, KeywordRule][] => {
-      const rule = glossary?.define(name)
-      return rule ? [[name, rule]] : []
-    }),
-  )
+  const usesScryfall =
+    systemDefinition(card.game)?.integration.capabilities.cardCatalog.provider === "scryfall"
+  const keywordRules = useMemo(() => {
+    void remindersVersion
+    return new Map(
+      (details?.keywords?.split("\n") ?? []).flatMap((name): [string, KeywordRule][] => {
+        const rule = glossary?.define(name)
+        if (rule) return [[name, rule]]
+        if (usesScryfall && visibleDetails?.oracleText) {
+          const inline = extractKeywordReminder(visibleDetails.oracleText, name)
+          if (inline) return [[name, { source: "reminder", definition: inline, rules: [] }]]
+        }
+        const fallback = lookupKeywordReminder(card.game, name)
+        return fallback
+          ? [
+              [
+                name,
+                {
+                  source: "reminder",
+                  definition: fallback.text,
+                  sourceCard: fallback.cardName,
+                  rules: [],
+                },
+              ],
+            ]
+          : []
+      }),
+    )
+  }, [
+    card.game,
+    details?.keywords,
+    glossary,
+    remindersVersion,
+    usesScryfall,
+    visibleDetails?.oracleText,
+  ])
   const keywordRule = keyword ? keywordRules.get(keyword.name) : undefined
   const openKeyword = (name: string, event?: GestureResponderEvent) => {
     if (keyword?.name === name) return setKeyword(undefined)
@@ -367,10 +404,6 @@ export function CardFocusDialog({
     )
   }
   const magicCards = useMagicCards(format === "paupercommander" ? (card.game ?? "") : "")
-  const faces = readCardFaces(details?.faceDetails)
-  const face = faces[faceIndex]
-  const visibleDetails = face ?? details
-  const visibleName = face?.name ?? card.name
   const needsColor = details?.commanderEligibility === "color-choice"
   const hasUncommon =
     format === "paupercommander" &&

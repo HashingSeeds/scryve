@@ -307,6 +307,8 @@ export default {
     back: "पीछे",
     loadingDetails: "विवरण लोड हो रहा है…",
     defineKeyword: "{{keyword}} का मतलब देखें",
+    reminderText: "रिमाइंडर टेक्स्ट",
+    fromCard: "{{card}} से",
     showRules: "रूल्स दिखाएँ",
     hideRules: "रूल्स छिपाएँ",
     closeKeyword: "मतलब बंद करें",

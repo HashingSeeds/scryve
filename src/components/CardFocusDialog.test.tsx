@@ -429,6 +429,53 @@ describe("CardFocusDialog", () => {
     expect(onOpenRule).toHaveBeenCalledWith("702.9")
   })
 
+  it("falls back to inline or cached card reminder text when a Magic keyword is not yet in the rules", () => {
+    const inlineView = renderDialog({
+      card: { ...card, game: "mtg", name: "The Borg Queen" },
+      details: {
+        ...details,
+        oracleText:
+          "Assimilate that card. (To assimilate a card, put it onto the battlefield under your control with a +1/+1 counter.)",
+        keywords: "Assimilate",
+      },
+      onOpenRule: jest.fn(),
+    })
+    fireEvent.press(inlineView.getByText("Assimilate"))
+    expect(inlineView.getByText("Reminder text")).toBeTruthy()
+    expect(
+      inlineView.getByText(
+        "To assimilate a card, put it onto the battlefield under your control with a +1/+1 counter.",
+      ),
+    ).toBeTruthy()
+    expect(inlineView.queryByTestId("card-focus-keyword-open-rules")).toBeNull()
+    inlineView.unmount()
+
+    jest.mocked(catalogDb.getMeta).mockImplementation((key) =>
+      key === "localCards:mtg:keywordReminders"
+        ? JSON.stringify({
+            Assimilate: {
+              text: "To assimilate a card, put it onto the battlefield under your control with a +1/+1 counter.",
+              cardName: "The Borg Queen",
+            },
+          })
+        : undefined,
+    )
+    const borderlessView = renderDialog({
+      card: { ...card, game: "mtg", name: "Borg Drone" },
+      details: {
+        ...details,
+        oracleText: "When Borg Drone enters, assimilate target creature card.",
+        keywords: "Assimilate",
+      },
+      onOpenRule: jest.fn(),
+    })
+    fireEvent.press(borderlessView.getByText("assimilate"))
+    expect(borderlessView.getByText("Reminder text")).toBeTruthy()
+    expect(borderlessView.getByText("From The Borg Queen")).toBeTruthy()
+    expect(borderlessView.queryByTestId("card-focus-keyword-open-rules")).toBeNull()
+    jest.mocked(catalogDb.getMeta).mockReturnValue(undefined)
+  })
+
   it("closes a tapped keyword's definition when you tap outside it", () => {
     jest
       .spyOn(View.prototype, "measureInWindow")

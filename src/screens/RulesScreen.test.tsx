@@ -96,6 +96,14 @@ const mockCard = {
   oracleText: "Counter target spell.",
 }
 const mockPhasingCard = { cardId: "card-2", name: "The Phasing of Zhalfir" }
+const mockBorgCard = {
+  cardId: "card-borg",
+  name: "The Borg Queen",
+  typeLine: "Legendary Artifact Creature — Borg Noble",
+  oracleText:
+    "Assimilate that card. (To assimilate a card, put it onto the battlefield under your control with a +1/+1 counter.)",
+  keywords: "Assimilate",
+}
 jest.mock("@/features/rules/localCards", () => ({
   useLocalCardSearch: (_game: string, query: string) =>
     query.toLowerCase().startsWith("ille")
@@ -103,6 +111,28 @@ jest.mock("@/features/rules/localCards", () => ({
       : query.toLowerCase() === "phasing"
         ? [mockPhasingCard]
         : [],
+  useKeywordRemindersVersion: () => 0,
+  lookupKeywordReminder: () => undefined,
+  findLocalCardByName: (_game: string, name: string) =>
+    name === "The Borg Queen" ? mockBorgCard : undefined,
+  searchKeywordReminders: (_game: string, query: string) => {
+    const q = query.trim().toLowerCase()
+    const all = [
+      {
+        term: "Assimilate",
+        text: "To assimilate a card, put it onto the battlefield under your control with a +1/+1 counter.",
+        cardName: "The Borg Queen",
+        exact: q === "assimilate",
+      },
+      {
+        term: "Phasing",
+        text: "Duplicate reminder text that the CR already defines.",
+        cardName: "The Phasing of Zhalfir",
+        exact: q === "phasing",
+      },
+    ]
+    return all.filter((entry) => entry.term.toLowerCase().startsWith(q))
+  },
 }))
 jest.mock("expo-router", () => ({
   useFocusEffect: (effect: () => void) =>
@@ -450,4 +480,27 @@ it("surfaces offline card rulings in search, shows ruling counts on card rows, a
       "Planeswalkers will enter the battlefield with double the normal number of loyalty counters.",
     ).length,
   ).toBeGreaterThanOrEqual(1)
+})
+
+it("shows reminder-text fallbacks for mechanics missing from the CR and skips duplicates already in the CR", () => {
+  const view = renderRules()
+
+  fireEvent.changeText(view.getByTestId("rules-search"), "phasing")
+  expect(view.queryByTestId("rules-reminder-Phasing")).toBeNull()
+
+  fireEvent.changeText(view.getByTestId("rules-search"), "assimilate")
+  const reminderRow = view.getByTestId("rules-reminder-Assimilate")
+  expect(reminderRow).toBeTruthy()
+  expect(reminderRow.props.accessibilityLabel).toContain(
+    "To assimilate a card, put it onto the battlefield under your control with a +1/+1 counter.",
+  )
+  expect(view.getByText("Reminder text")).toBeTruthy()
+  expect(
+    view.getByText(
+      "To assimilate a card, put it onto the battlefield under your control with a +1/+1 counter.",
+    ),
+  ).toBeTruthy()
+
+  fireEvent.press(view.getByTestId("rules-reminder-Assimilate"))
+  expect(view.getByText("The Borg Queen")).toBeTruthy()
 })

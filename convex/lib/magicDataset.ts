@@ -1,4 +1,4 @@
-import type { LocalCard } from "./localCards"
+import type { KeywordReminderMap, LocalCard } from "./localCards"
 import { type CardReference, normalizeScryfallCard, objectRecord } from "./scryfall"
 import { LEGALITY_FORMATS } from "./systems"
 
@@ -196,6 +196,63 @@ export function magicTextIndex(cards: readonly MagicDatasetCard[]): Record<strin
 export function textIndexCards(list: string) {
   let index = 0
   return list.split(",").map((gap) => (index += parseInt(gap, 36)))
+}
+
+const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+
+export function extractKeywordReminder(oracleText: string, keyword: string): string | undefined {
+  const clean = keyword.trim()
+  if (!clean || !oracleText) return undefined
+  const escaped = escapeRegExp(clean)
+  const actionMatch = oracleText.match(new RegExp(`\\((To ${escaped}\\b[^()]{15,400})\\)`, "i"))
+  if (actionMatch) return actionMatch[1].trim()
+  // why: only accept free-text parameters when the keyword itself ends in a preposition (e.g. "Partner with", "Hexproof from"), so plain "Partner" cannot grab "Partner with <name>" reminder text.
+  const parameterPattern = /\b(?:from|with)$/i.test(clean)
+    ? `(?:\\s+[^\\n.():]{1,35})?`
+    : `(?:\\u2014[^\\n.()]{1,35}|\\s+(?:(?:\\{[^}]+\\})+|\\d+|X)(?:\\s*,\\s*[^\\n.()]{1,30})?)?`
+  const abilityMatch = oracleText.match(
+    new RegExp(`(?:^|[\\n,;]\\s*)${escaped}${parameterPattern}\\s*\\(([^()]{15,400})\\)`, "i"),
+  )
+  return abilityMatch?.[1].trim()
+}
+
+export function buildMagicKeywordReminders(
+  cards: readonly Pick<LocalCard, "name" | "keywords" | "oracleText">[],
+): KeywordReminderMap {
+  const canonicalNames = new Map<string, string>()
+  const counts = new Map<string, Map<string, { count: number; cardName: string }>>()
+  for (const card of cards) {
+    if (!card.keywords || !card.oracleText) continue
+    const cardKeywords = card.keywords
+      .split("\n")
+      .map((entry) => entry.trim())
+      .filter(Boolean)
+    const lowerKeywords = cardKeywords.map((entry) => entry.toLowerCase())
+    for (const keyword of cardKeywords) {
+      const key = keyword.toLowerCase()
+      if (/\b(?:from|with)$/i.test(key)) continue
+      if (lowerKeywords.some((other) => other !== key && other.startsWith(`${key} `))) continue
+      const reminder = extractKeywordReminder(card.oracleText, keyword)
+      if (!reminder) continue
+      if (!canonicalNames.has(key)) canonicalNames.set(key, keyword)
+      let variants = counts.get(key)
+      if (!variants) {
+        variants = new Map()
+        counts.set(key, variants)
+      }
+      const existing = variants.get(reminder)
+      if (existing) existing.count += 1
+      else variants.set(reminder, { count: 1, cardName: card.name })
+    }
+  }
+  const result: KeywordReminderMap = {}
+  for (const [key, variants] of [...counts.entries()].sort(([a], [b]) => (a < b ? -1 : 1))) {
+    const [text, meta] = [...variants.entries()].sort(
+      (a, b) => b[1].count - a[1].count || a[0].length - b[0].length,
+    )[0]
+    result[canonicalNames.get(key) ?? key] = { text, cardName: meta.cardName }
+  }
+  return result
 }
 
 function faceDetailsWithoutOracleText(faceDetails: string): string {

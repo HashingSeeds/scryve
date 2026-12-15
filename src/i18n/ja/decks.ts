@@ -308,6 +308,8 @@ export default {
     back: "裏面",
     loadingDetails: "詳細を読み込み中…",
     defineKeyword: "{{keyword}}の定義を表示",
+    reminderText: "注釈文",
+    fromCard: "{{card}}より",
     showRules: "ルールを表示",
     hideRules: "ルールを隠す",
     closeKeyword: "定義を閉じる",
