@@ -295,14 +295,17 @@ export function firstUnambiguousCardName(
 function looksLikeTypeLine(line: string, profile: CollectorScanProfile = "magic") {
   const spec = cardScanSpec(profile)
   const words = matchKey(line).split(" ")
-  return words.some(
-    (word) =>
-      spec.exactStopWords?.includes(word) ||
-      (word.length >= spec.stopWordMinLength &&
+  return words.some((word) => {
+    // why: a cost can lead the type line ("7LEADER"), so the digits come off before matching stop words.
+    const bare = word.replace(/^[^a-z]+/, "")
+    return (
+      spec.exactStopWords?.includes(bare) ||
+      (bare.length >= spec.stopWordMinLength &&
         spec.stopWords.some(
-          (stop) => similarity(word.slice(0, stop.length), stop) >= spec.stopWordSimilarity,
-        )),
-  )
+          (stop) => similarity(bare.slice(0, stop.length), stop) >= spec.stopWordSimilarity,
+        ))
+    )
+  })
 }
 
 /**
@@ -341,6 +344,8 @@ export function namesFromCardTop(
 ) {
   let lowest: CardNameMatch | undefined
   const seenNames: string[] = []
+  const afterTypeLine = cardScanSpec(profile).titleAfterTypeLine
+  let sawTypeLine = false
   for (const { whole, firstPiece, rawWhole, rawFirst } of titleRows(
     rowsFromCardTop,
     NAME_BAND_LINES,
@@ -355,11 +360,17 @@ export function namesFromCardTop(
         ? firstUnambiguousCardName(index, firstPiece)
         : undefined)
     const strippedWhole = whole.at(-1) ?? rawWhole
-    if (!name && looksLikeTypeLine(strippedWhole, profile)) break
+    const typeLine = !name && looksLikeTypeLine(strippedWhole, profile)
+    if (typeLine) sawTypeLine = true
+    if (!name && typeLine && !afterTypeLine) break
     if (name) {
       if (!seenNames.includes(name.name)) seenNames.push(name.name)
+      const afterType = afterTypeLine && sawTypeLine
       // why: a card printed under another name shows its real name below it, and the printed name is the one to show.
-      lowest = name.name === lowest?.name && !name.printedName ? lowest : name
+      const repeatWithoutPrintedName = name.name === lowest?.name && !name.printedName
+      // why: a title band that stacks category, name, and a subline (One Piece affiliation) reads the subline as the lowest row, so the first name after the category line is the card's.
+      if (afterType ? lowest === undefined : !repeatWithoutPrintedName) lowest = name
+      if (afterType && lowest) break
     }
   }
   const peeking = lowest ? seenNames.filter((name) => name !== lowest.name) : []

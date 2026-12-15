@@ -149,6 +149,12 @@ export interface CardScanSpec {
   readonly stopWordSimilarity: number
   readonly extractHint: (lines: readonly string[]) => CollectorHint
   readonly titleVariants: (line: string) => string[]
+  /**
+   * why: games whose title band stacks [category, name, subline] (One Piece prints the category
+   * above the name and an affiliation below it) take the first name after the category line
+   * instead of the lowest row, which would read the subline.
+   */
+  readonly titleAfterTypeLine?: boolean
 }
 
 function splitNonEmptyLines(blocks: readonly string[]): string[] {
@@ -538,7 +544,8 @@ export const CARD_SCAN_SPECS: Readonly<Record<CollectorScanProfile, CardScanSpec
       { top: 0.93, bottom: 1 },
     ],
     artBand: ONE_PIECE_ART_BAND,
-    stopWords: [],
+    stopWords: ["character", "leader", "event", "stage", "blocker", "trigger", "rush"],
+    titleAfterTypeLine: true,
     stopWordMinLength: 4,
     stopWordSimilarity: 0.8,
     extractHint: extractOnePieceHint,

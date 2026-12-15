@@ -1,0 +1,22 @@
+import { cardNameIndex, namesFromCardTop } from "./cardNameMatch"
+
+// why: practice 073 read the One Piece leader's affiliation ("Whitebeard Pirates", a real card name) as the lowest title-band row instead of the name.
+describe("One Piece title-band name selection", () => {
+  const index = cardNameIndex(["Portgas.D.Ace", "Whitebeard Pirates", "Trafalgar Law"])
+
+  it("takes the first name after the category line, not the affiliation below it", () => {
+    const rows = [["7LEADER"], ["Portgas.D.Ace"], ["Whitebeard Pirates"]]
+    expect(namesFromCardTop(index, rows, "onepiece").match?.name).toBe("Portgas.D.Ace")
+  })
+
+  it("falls back to the lowest match when the category line is missed", () => {
+    const rows = [["Portgas.D.Ace"], ["Whitebeard Pirates"]]
+    expect(namesFromCardTop(index, rows, "onepiece").match?.name).toBe("Whitebeard Pirates")
+  })
+
+  it("leaves Magic and Yu-Gi-Oh lowest-wins selection unchanged", () => {
+    const rows = [["Sol Ring"], ["Sol Talisman"]]
+    const magicIndex = cardNameIndex(["Sol Ring", "Sol Talisman"])
+    expect(namesFromCardTop(magicIndex, rows, "magic").match?.name).toBe("Sol Talisman")
+  })
+})

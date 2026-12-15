@@ -55,6 +55,25 @@ export function printingEvidence(
   return "none"
 }
 
+// why: the single-frame fast path skips the two-frame vote only for an exact, detected, freshly read name whose evidence carries set-or-number for games with printing-level identity.
+export function fastExactGate(input: {
+  similarity: number
+  matchedOneFace?: boolean
+  detected: boolean
+  printingLevelIdentity: boolean
+  evidence: PrintingEvidence
+  withinCooldown?: boolean
+}): boolean {
+  return (
+    input.similarity === 1 &&
+    !input.matchedOneFace &&
+    input.detected &&
+    !input.withinCooldown &&
+    (!input.printingLevelIdentity ||
+      PRINTING_EVIDENCE_RANK[input.evidence] >= PRINTING_EVIDENCE_RANK.setOrNumber)
+  )
+}
+
 export function reconcileReadWithHint(
   game: string,
   topRead: CardNameMatch | undefined,

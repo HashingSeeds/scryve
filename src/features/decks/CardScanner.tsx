@@ -111,6 +111,7 @@ import {
 import { SCAN_FLIGHT_MS, ScanFlight } from "./ScanFlight"
 import {
   collectorKey,
+  fastExactGate,
   printingEvidence,
   PRINTING_EVIDENCE_RANK,
   reconcileReadWithHint,
@@ -985,13 +986,14 @@ export function CardScanner({
       return
     }
     // why: one face of a split card is often a common word ("Start"), a repeat within cooldown needs 2 steady frames, and games where many distinct cards share a base name (Pokémon) wait for 2 frames when no collector evidence is read yet so the bottom strip can lock in first.
-    const fastExact =
-      match.similarity === 1 &&
-      !match.matchedOneFace &&
-      Boolean(photo.cardCorners) &&
-      !withinCooldown &&
-      (!printingLevelIdentity ||
-        PRINTING_EVIDENCE_RANK[evidence] >= PRINTING_EVIDENCE_RANK.setOrNumber)
+    const fastExact = fastExactGate({
+      similarity: match.similarity,
+      matchedOneFace: match.matchedOneFace,
+      detected: Boolean(photo.cardCorners),
+      withinCooldown,
+      printingLevelIdentity,
+      evidence,
+    })
     if (!fastExact) {
       recentVotes.current = [...recentVotes.current.slice(-2), frameKey]
       const votes = recentVotes.current.filter((entry) => entry === frameKey).length

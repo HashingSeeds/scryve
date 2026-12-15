@@ -1,0 +1,306 @@
+import { catalogDb } from "@/storage/catalogDb"
+
+import { cardNameIndex, namesFromCardTop } from "./cardNameMatch"
+import { cardScanSpec } from "./cardScan"
+import { printingEvidence, reconcileReadWithHint } from "./scanReconcile"
+import { decideScan } from "./scanReplayDecision"
+import { encodeFinishes, encodeRarity } from "../../../convex/lib/cardPricing"
+import {
+  resolveScannedPrinting,
+  scanHintForCard,
+  syncCatalogPrintingsAndPrices,
+} from "../../features/collection/catalogSync"
+
+jest.mock("../../../modules/card-text-reader", () => ({}))
+
+const onepiecePack = {
+  version: "v1",
+  sets: { op01: "OP01: Romance Dawn" },
+  rows: [
+    [
+      "tcg:1",
+      "OP01-002",
+      "Trafalgar Law",
+      "op01",
+      "OP01-002",
+      encodeRarity("L"),
+      encodeFinishes(["nonfoil"]),
+      1,
+      "",
+    ],
+    [
+      "tcg:2",
+      "OP01-024",
+      "Monkey.D.Luffy",
+      "op01",
+      "OP01-024",
+      encodeRarity("c"),
+      encodeFinishes(["nonfoil"]),
+      2,
+      "",
+    ],
+    [
+      "tcg:3",
+      "OP01-024",
+      "Monkey.D.Luffy",
+      "op01",
+      "OP01-024",
+      encodeRarity("c"),
+      encodeFinishes(["foil"]),
+      3,
+      "",
+      "",
+      "Parallel",
+    ],
+  ],
+}
+const pricesPack = {
+  version: "v1",
+  asOf: 1000,
+  prices: { "tcg:1": [125], "tcg:2": [100], "tcg:3": [null, 450] },
+}
+
+async function loadCatalog() {
+  const mockFetch = jest.fn(async (input: string | URL | Request) => {
+    const url = typeof input === "string" ? input : input.toString()
+    if (url.includes("printings.json"))
+      return new Response(JSON.stringify(onepiecePack), { status: 200 })
+    if (url.includes("prices.json"))
+      return new Response(JSON.stringify(pricesPack), { status: 200 })
+    throw new Error(`unexpected url ${url}`)
+  }) as unknown as typeof fetch
+  await syncCatalogPrintingsAndPrices("onepiece", { fetcher: mockFetch, now: 1000, force: true })
+}
+
+describe("decideScan", () => {
+  beforeEach(async () => {
+    catalogDb.clearAll()
+    await loadCatalog()
+  })
+
+  it("accepts an exact name plus a confirmed code, and names the printing", () => {
+    const decision = decideScan({
+      detected: true,
+      printingLevelIdentity: true,
+      read: { name: "Trafalgar Law", similarity: 1 },
+      hintCollectorNumber: "OP01-002",
+      hintSetCode: "op01",
+      resolved: resolveScannedPrinting("onepiece", "Trafalgar Law", {
+        setCode: "op01",
+        collectorNumber: "OP01-002",
+      }),
+      evidence: printingEvidence("onepiece", { setCode: "op01", collectorNumber: "OP01-002" }, "", {
+        setCode: "op01",
+        collectorNumber: "op01-002",
+      }),
+    })
+    expect(decision.decision).toBe("accept")
+    expect(decision.identity).toBe("confirmed")
+    expect(decision.printing).toBe("confirmed")
+    expect(decision.printingId).toBe("tcg:1")
+    expect(decision.basis).toBe("code")
+  })
+
+  it("flags a same-code parallel as an ambiguous printing until art confirms one", () => {
+    const resolved = resolveScannedPrinting("onepiece", "Monkey.D.Luffy", {
+      setCode: "op01",
+      collectorNumber: "OP01-024",
+    })
+    const decision = decideScan({
+      detected: true,
+      printingLevelIdentity: true,
+      read: { name: "Monkey.D.Luffy", similarity: 1 },
+      hintCollectorNumber: "OP01-024",
+      hintSetCode: "op01",
+      resolved: { printing: resolved.printing, artHashSelected: false },
+      evidence: "setAndNumber",
+      sameCodePrintings: [{ printingId: "tcg:2" }, { printingId: "tcg:3" }],
+    })
+    expect(decision.decision).toBe("accept")
+    expect(decision.printing).toBe("ambiguous")
+    expect(decision.ambiguousPrintings).toEqual(["tcg:2", "tcg:3"])
+  })
+
+  it("keeps collector fallback and exact-name-only reads as candidates, like the two-frame vote", () => {
+    // why: production accepts the collector fallback and an exact name without code evidence only after a second steady frame, so one replayed frame cannot.
+    const fallback = decideScan({
+      detected: true,
+      printingLevelIdentity: true,
+      read: { name: "Trafalgar Law", similarity: 0.99 },
+      usedCollectorFallback: true,
+      hintCollectorNumber: "OP01-002",
+      hintSetCode: "op01",
+      resolved: {
+        printing: { printingId: "tcg:1", setCode: "op01", collectorNumber: "OP01-002" },
+      },
+      evidence: "setAndNumber",
+    })
+    expect(fallback.decision).toBe("candidate")
+    expect(fallback.identity).toBe("confirmed")
+    expect(fallback.printing).toBe("confirmed")
+    expect(fallback.basis).toBe("fallback")
+    const nameOnly = decideScan({
+      detected: true,
+      printingLevelIdentity: true,
+      read: { name: "Trafalgar Law", similarity: 1 },
+      resolved: {
+        printing: { printingId: "tcg:1", setCode: "op01", collectorNumber: "OP01-002" },
+      },
+      evidence: "none",
+    })
+    expect(nameOnly.decision).toBe("candidate")
+    expect(nameOnly.printing).toBe("default")
+  })
+
+  it("confirms a printing by art hash when the reference image matches", () => {
+    const decision = decideScan({
+      detected: true,
+      printingLevelIdentity: true,
+      read: { name: "Monkey.D.Luffy", similarity: 1 },
+      hintCollectorNumber: "OP01-024",
+      hintSetCode: "op01",
+      resolved: {
+        printing: { printingId: "tcg:3", setCode: "op01", collectorNumber: "OP01-024" },
+        artHashSelected: true,
+      },
+      evidence: "setAndNumber",
+      sameCodePrintings: [{ printingId: "tcg:2" }, { printingId: "tcg:3" }],
+    })
+    expect(decision.printing).toBe("confirmed")
+    expect(decision.basis).toBe("art")
+    expect(decision.printingId).toBe("tcg:3")
+  })
+
+  it("stays a candidate when nothing was read, when the printing is unknown, and on approximate single-frame reads", () => {
+    expect(
+      decideScan({
+        detected: true,
+        printingLevelIdentity: true,
+        evidence: "none",
+      }).decision,
+    ).toBe("candidate")
+    expect(
+      decideScan({
+        detected: true,
+        printingLevelIdentity: true,
+        read: { name: "Trafalgar Law", similarity: 1 },
+        evidence: "none",
+      }).reason,
+    ).toBe("no catalog printing matched the read")
+    expect(
+      decideScan({
+        detected: true,
+        printingLevelIdentity: true,
+        read: { name: "Trafalgar Lw", similarity: 0.9 },
+        hintCollectorNumber: "OP01-002",
+        resolved: {
+          printing: { printingId: "tcg:1", setCode: "op01", collectorNumber: "OP01-002" },
+        },
+        evidence: "setAndNumber",
+      }).reason,
+    ).toContain("steady frames")
+  })
+
+  it("reports no detection without a detected card", () => {
+    const decision = decideScan({
+      detected: false,
+      printingLevelIdentity: true,
+      read: { name: "Trafalgar Law", similarity: 1 },
+      evidence: "setAndNumber",
+    })
+    expect(decision.decision).toBe("no_detection")
+    expect(decision.identity).toBe("none")
+  })
+})
+
+describe("wrong-game replay", () => {
+  beforeEach(async () => {
+    catalogDb.clearAll()
+    await loadCatalog()
+  })
+
+  it("never resolves a Magic photo against the One Piece catalog", () => {
+    const read = reconcileReadWithHint("onepiece", undefined, {
+      collectorNumber: "123",
+      collectorDenominator: "280",
+    })
+    const bottomHint = scanHintForCard("onepiece", "", ["Add {C} to your mana pool.", "123/280"])
+    const resolved = resolveScannedPrinting("onepiece", read.read?.name ?? "", bottomHint)
+    const decision = decideScan({
+      detected: true,
+      printingLevelIdentity: true,
+      read: read.read,
+      usedCollectorFallback: read.usedCollectorFallback,
+      hintCollectorNumber: "123",
+      hintSetCode: undefined,
+      resolved: { printing: resolved.printing, artHashSelected: resolved.artHashSelected },
+      evidence: printingEvidence("onepiece", bottomHint, "", resolved.printing),
+    })
+    expect(read.read).toBeUndefined()
+    expect(decision.decision).toBe("candidate")
+    expect(decision.identity).toBe("none")
+  })
+
+  it("rejects a wrong-game name read even at similarity 1 with a One Piece code read", () => {
+    const read = reconcileReadWithHint(
+      "onepiece",
+      { name: "Sol Ring", similarity: 1 },
+      {
+        setCode: "cmm",
+        collectorNumber: "410",
+      },
+    )
+    const resolved = resolveScannedPrinting("onepiece", read.read?.name ?? "Sol Ring", {
+      setCode: "cmm",
+      collectorNumber: "410",
+    })
+    const decision = decideScan({
+      detected: true,
+      printingLevelIdentity: true,
+      read: read.read,
+      usedCollectorFallback: read.usedCollectorFallback,
+      hintCollectorNumber: "410",
+      hintSetCode: "cmm",
+      resolved: { printing: resolved.printing, artHashSelected: resolved.artHashSelected },
+      evidence: printingEvidence(
+        "onepiece",
+        { setCode: "cmm", collectorNumber: "410" },
+        "",
+        resolved.printing,
+      ),
+    })
+    expect(decision.decision).toBe("candidate")
+    expect(decision.identity).toBe("none")
+  })
+})
+
+describe("existing-game replay regression", () => {
+  beforeEach(async () => {
+    catalogDb.clearAll()
+    await loadCatalog()
+  })
+
+  it("keeps the One Piece scan spec and hints aligned with the production path", () => {
+    const spec = cardScanSpec("onepiece")
+    expect(spec.ocrBands[0]).toEqual({ top: 0.82, bottom: 0.93 })
+    expect(spec.artBand).toEqual({ top: 0.12, bottom: 0.45 })
+    // why: the parallel must stay resolvable as its own printing through the production resolver.
+    const parallel = resolveScannedPrinting(
+      "onepiece",
+      "Monkey.D.Luffy",
+      {
+        setCode: "op01",
+        collectorNumber: "OP01-024",
+      },
+      { finish: "foil" },
+    )
+    expect(parallel.printing?.printingId).toBe("tcg:2")
+    expect(parallel.finish).toBe("nonfoil")
+  })
+
+  it("matches a card by its top-band rows through the production name index", () => {
+    const index = cardNameIndex(catalogDb.listPrintingNames("onepiece"))
+    const match = namesFromCardTop(index, [["Trafalgar Law"]], "onepiece").match
+    expect(match?.name).toBe("Trafalgar Law")
+  })
+})
