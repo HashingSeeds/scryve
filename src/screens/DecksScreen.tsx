@@ -28,7 +28,9 @@ import {
   toggleColor,
   type ColorMatch,
 } from "@/features/decks/colorMatch"
+import { cardSection, type DeckCard } from "@/features/decks/deckCards"
 import { cardCountLabel, honestRate } from "@/features/decks/deckCopy"
+import { deckCoverFromCards, DeckCoverThumb } from "@/features/decks/DeckCoverThumb"
 import { ALL_FORMATS, DEFAULT_COLOR_MATCH, useDeckFilters } from "@/features/decks/deckFilters"
 import { DeckHomeGlyph } from "@/features/decks/DeckHomeGlyph"
 import { DeckCount } from "@/features/decks/DeckLimit"
@@ -40,19 +42,20 @@ import { guestDeckLocalId, guestDeckRouteId, useGuestDecks } from "@/features/de
 import { useLocalDeckLeftovers, useLocalDeckSyncing } from "@/features/decks/localDeckSync"
 import { useRecentDecks } from "@/features/decks/recentDecks"
 import { useLocalDeckSyncAction } from "@/features/decks/useLocalDeckSyncAction"
+import { loadedMagicCards } from "@/features/decks/useMagicCards"
 import { formatName, gameName } from "@/features/game/playSystems"
 import { isSystemVisible } from "@/features/game/systemVisibility"
 import type { BackAction } from "@/features/game/useBackToBoard"
 import { joinParts } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
-import type { Theme, ThemedStyle } from "@/theme/types"
+import type { ThemedStyle } from "@/theme/types"
 import { decorativeSvgProps } from "@/utils/decorativeSvgProps"
 
 import { api } from "../../convex/_generated/api"
 import type { Id } from "../../convex/_generated/dataModel"
 import { DECK_GAME_LIST, deckFormats, DEFAULT_DECK_GAME } from "../../convex/lib/deckGames"
-import { isSystemId, tracksResults, type SystemId } from "../../convex/lib/systems"
+import { hasCommandZone, tracksResults } from "../../convex/lib/systems"
 
 type ShelfDeck = {
   _id: string
@@ -60,6 +63,7 @@ type ShelfDeck = {
   format: string
   game?: string
   coverImageUrl?: string
+  coverCardId?: string
   versionCount?: number
   storedVersionCount?: number
   cardQuantity?: number
@@ -105,17 +109,25 @@ function deckSubtitle(deck: ShelfDeck, game: string, showGame: boolean) {
   return joinParts([showGame ? gameLabel : null, formatName(game, deck.format), cards, versions])
 }
 
-function deckMarkerColor(game: string, { gameMenu: { actions } }: Theme["colors"]) {
-  const markers = {
-    mtg: actions.history,
-    ygo: actions.players,
-    pokemon: actions.setup,
-    lorcana: actions.status,
-    fab: actions.rules,
-    riftbound: actions.connect,
-    onepiece: actions.layout,
-  } satisfies Record<SystemId, string>
-  return markers[isSystemId(game) ? game : DEFAULT_DECK_GAME]
+const MAGIC_COLORS = ["W", "U", "B", "R", "G"] as const
+
+function localMagicIdentity(format: string, cards: readonly DeckCard[]) {
+  const dataset = loadedMagicCards()
+  if (!dataset || cards.length === 0) return undefined
+  const commanders = hasCommandZone(DEFAULT_DECK_GAME, format)
+    ? cards.filter((card) => cardSection(card) === "commander")
+    : []
+  const lookup = (card: DeckCard) => dataset.byName.get(card.name)?.colorIdentity
+  const known = (card: DeckCard) => lookup(card) !== undefined || card.commanderColor !== undefined
+  if (!commanders.every(known)) return undefined
+  const sources = commanders.length
+    ? commanders
+    : cards.filter((card) => cardSection(card) !== "sideboard" && known(card))
+  if (!sources.length) return undefined
+  const colors = new Set(
+    sources.flatMap((card) => [...(lookup(card) ?? ""), ...(card.commanderColor ?? "")]),
+  )
+  return MAGIC_COLORS.filter((color) => colors.has(color))
 }
 
 function matchesSearch(deck: ShelfDeck, search: string) {
@@ -136,6 +148,7 @@ function DeckRow({
   onSync,
   syncDisabled,
   syncNote,
+  syncAccessibilityNote,
   onPress,
   onToggleFavorite,
 }: {
@@ -147,6 +160,7 @@ function DeckRow({
   onSync?: () => void
   syncDisabled?: boolean
   syncNote?: string
+  syncAccessibilityNote?: string
   onPress: (reviewChanges?: boolean) => void
   onToggleFavorite?: () => void
 }) {
@@ -162,10 +176,6 @@ function DeckRow({
 
   return (
     <View testID={`deck-card-${deck._id}`} style={themed($row)}>
-      <View
-        testID={`deck-system-marker-${deck._id}`}
-        style={[themed($systemMarker), { backgroundColor: deckMarkerColor(game, theme.colors) }]}
-      />
       <TouchableOpacity
         style={themed($openButton)}
         accessibilityRole="button"
@@ -176,13 +186,20 @@ function DeckRow({
               ? translate("decks:shelf.needsReview", { name: deck.name })
               : translate("decks:shelf.inAccountLabel", { name: deck.name }),
           identity ? identityLabel(identity) : undefined,
-          syncNote,
+          syncNote ?? syncAccessibilityNote,
         ]
           .filter(Boolean)
           .join(". ")}
         activeOpacity={0.75}
         onPress={() => onPress()}
       >
+        <DeckCoverThumb
+          game={game}
+          source={deck.coverImageUrl}
+          cardId={deck.coverCardId}
+          label={deck.name}
+          testID={`deck-cover-${deck._id}`}
+        />
         <View style={themed($rowCopy)}>
           <View style={themed($nameLine)}>
             <Text weight="medium" numberOfLines={1} text={deck.name} style={$name} />
@@ -323,9 +340,8 @@ function DeviceDeckRow({
         showSync ? () => (!readiness || reason === "accountFull" ? onSync() : undefined) : undefined
       }
       syncDisabled={busy || reason === "versionLimit"}
-      syncNote={
-        reason === "accountFull" || reason === "versionLimit" ? readiness?.message : undefined
-      }
+      syncNote={reason === "versionLimit" ? readiness?.message : undefined}
+      syncAccessibilityNote={reason === "accountFull" ? readiness?.message : undefined}
       onPress={onPress}
     />
   )
@@ -356,7 +372,7 @@ function DeckShelfSkeleton() {
     <View accessibilityRole="progressbar" accessibilityLabel={translate("decks:shelf.loading")}>
       {Array.from({ length: 4 }).map((_, index) => (
         <View key={index} testID="deck-skeleton-row" style={themed($row)}>
-          <View testID="deck-skeleton-marker" style={themed($skeletonMarker)} />
+          <View testID="deck-skeleton-cover" style={themed($skeletonCover)} />
           <View style={themed($skeletonContent)}>
             <View style={themed($rowCopy)}>
               <View style={themed($skeletonName)} />
@@ -631,6 +647,14 @@ function DeckShelf({
         keyboardDismissMode="on-drag"
         ListFooterComponent={
           <View style={themed($shelfFooter)}>
+            {capacity?.canCreate === false && pendingDecks.length > 0 && !pickableIds ? (
+              <Text
+                testID="deck-account-full-note"
+                size="meta"
+                tone="dim"
+                text={translate("connected:seats.accountFull")}
+              />
+            ) : null}
             <DeckCount access={access} detailed />
           </View>
         }
@@ -787,16 +811,27 @@ export function DecksScreen({
   const activeColors = showsColors ? colors : []
   const filterCount =
     Number(system !== ALL_SYSTEMS) + Number(activeFormat !== ALL_FORMATS) + activeColors.length
-  const guestRows: ShelfDeck[] = guestDecks.map((guest) => ({
-    _id: guestDeckRouteId(guest.localId),
-    updatedAt: guest.updatedAt,
-    name: guest.deck.name,
-    game: guest.deck.game ?? DEFAULT_DECK_GAME,
-    format: guest.deck.format,
-    cardQuantity: guest.deck.cards.reduce((total, card) => total + card.quantity, 0),
-    ...(guest.versions ? { storedVersionCount: guest.versions.length } : {}),
-    keyRecord: keyTotals.get(guest.deckKey ?? guest.localId),
-  }))
+  const guestRows: ShelfDeck[] = guestDecks.map((guest) => {
+    const game = guest.deck.game ?? DEFAULT_DECK_GAME
+    const cover = deckCoverFromCards(game, guest.deck.format, guest.deck.cards)
+    const identityColors =
+      game === DEFAULT_DECK_GAME
+        ? localMagicIdentity(guest.deck.format, guest.deck.cards)
+        : undefined
+    return {
+      _id: guestDeckRouteId(guest.localId),
+      updatedAt: guest.updatedAt,
+      name: guest.deck.name,
+      game,
+      format: guest.deck.format,
+      coverImageUrl: cover?.source,
+      coverCardId: cover?.cardId,
+      ...(identityColors ? { identityColors } : {}),
+      cardQuantity: guest.deck.cards.reduce((total, card) => total + card.quantity, 0),
+      ...(guest.versions ? { storedVersionCount: guest.versions.length } : {}),
+      keyRecord: keyTotals.get(guest.deckKey ?? guest.localId),
+    }
+  })
   const collectionGuestRows = guestRows.filter(
     (guestRow) =>
       collection !== "favorites" &&
@@ -1094,6 +1129,7 @@ const $listContent: ThemedStyle<ViewStyle> = ({ spacing }) => ({
 })
 const $shelfFooter: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   paddingTop: spacing.md,
+  gap: spacing.xxs,
   alignItems: "flex-start",
 })
 const $syncOverlay: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
@@ -1122,12 +1158,6 @@ const $openButton: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   gap: spacing.sm,
   paddingVertical: spacing.sm,
 })
-const $systemMarker: ThemedStyle<ViewStyle> = ({ spacing, radius }) => ({
-  width: 6,
-  height: 34,
-  borderRadius: radius.xxs,
-  marginEnd: spacing.sm,
-})
 const $rowCopy: ThemedStyle<ViewStyle> = ({ spacing }) => ({ flex: 1, gap: spacing.xxxs })
 const $nameLine: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   flexDirection: "row",
@@ -1144,10 +1174,10 @@ const $favoriteButton: ThemedStyle<ViewStyle> = () => ({
   alignItems: "center",
   justifyContent: "center",
 })
-const $skeletonMarker: ThemedStyle<ViewStyle> = ({ colors, spacing, radius }) => ({
-  width: 6,
-  height: 34,
-  borderRadius: radius.xxs,
+const $skeletonCover: ThemedStyle<ViewStyle> = ({ colors, spacing, radius }) => ({
+  width: 32,
+  height: 45,
+  borderRadius: radius.sm,
   marginEnd: spacing.sm,
   backgroundColor: colors.separator,
 })
