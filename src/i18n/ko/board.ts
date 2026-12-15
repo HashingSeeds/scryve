@@ -578,6 +578,7 @@ export default {
     tag: {
       card: "카드",
       rule: "규칙",
+      ruling: "룰링",
       deck: "덱",
       setting: "설정",
       goTo: "이동",

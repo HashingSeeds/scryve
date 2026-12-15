@@ -770,6 +770,8 @@ const board = {
     tag: {
       card: "Card",
       rule: "Rule",
+      // Official clarification about a specific card, shown alongside rule results.
+      ruling: "Ruling",
       deck: "Deck",
       setting: "Setting",
       // The row opens another screen of the app, as in "Go to: History".

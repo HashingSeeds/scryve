@@ -675,6 +675,7 @@ export default {
     tag: {
       card: "بطاقة",
       rule: "قاعدة",
+      ruling: "حكم",
       deck: "مجموعة",
       setting: "إعداد",
       goTo: "الانتقال إلى",

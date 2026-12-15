@@ -3,6 +3,7 @@ import { act, fireEvent, render } from "@testing-library/react-native"
 
 import type { ComprehensiveRules } from "@/features/rules/comprehensiveRules"
 import { GAME_RULES } from "@/features/rules/gameRules"
+import { catalogDb } from "@/storage/catalogDb"
 import { ThemeProvider } from "@/theme/context"
 import { captureAnalytics } from "@/utils/analytics"
 import { storage } from "@/utils/storage"
@@ -89,6 +90,7 @@ jest.mock("@/features/rules/rulesSource", () => ({
 }))
 const mockCard = {
   cardId: "card-1",
+  oracleId: "oracle-card-1",
   name: "Illegal Ruling",
   typeLine: "Instant",
   oracleText: "Counter target spell.",
@@ -131,7 +133,10 @@ function renderRules(
   )
 }
 
-beforeEach(() => storage.clearAll())
+beforeEach(() => {
+  storage.clearAll()
+  catalogDb.clearAll()
+})
 
 it("opens a chapter in place to list its sections", () => {
   const view = renderRules()
@@ -373,4 +378,76 @@ it("renders rule numbers trailing and unconstrained by fixed widths across Recen
   const reader = renderRules({ ruleId: "702.19g" })
   const readerId = reader.getByText("702.19g")
   expect(StyleSheet.flatten(readerId.props.style).width).toBeUndefined()
+})
+
+it("surfaces offline card rulings in search, shows ruling counts on card rows, and opens rulings expanded", async () => {
+  const doubling = {
+    cardId: "11111111-2222-3333-4444-555555555555",
+    oracleId: "oracle-doubling",
+    name: "Doubling Season",
+    typeLine: "Enchantment",
+    oracleText: "If an effect would put counters on a permanent...",
+  }
+  await catalogDb.replaceLocalCardsAsync(
+    "mtg",
+    [
+      {
+        cardId: doubling.cardId,
+        nameKey: "doubling season",
+        rank: 10,
+        json: JSON.stringify(doubling),
+      },
+      {
+        cardId: mockCard.cardId,
+        nameKey: "illegal ruling",
+        rank: 20,
+        json: JSON.stringify(mockCard),
+      },
+    ],
+    "2026-12-15T00:00:00Z",
+  )
+  await catalogDb.replaceCardRulingsAsync(
+    "mtg",
+    [
+      {
+        cardId: "oracle-doubling",
+        json: JSON.stringify({
+          oracleId: "oracle-doubling",
+          rulings: [
+            {
+              publishedAt: "2020-08-07",
+              comment:
+                "Planeswalkers will enter the battlefield with double the normal number of loyalty counters.",
+            },
+          ],
+        }),
+      },
+      {
+        cardId: "oracle-card-1",
+        json: JSON.stringify({
+          oracleId: "oracle-card-1",
+          rulings: [
+            { publishedAt: "2020-01-01", comment: "First ruling." },
+            { publishedAt: "2021-01-01", comment: "Second ruling." },
+          ],
+        }),
+      },
+    ],
+    "2026-12-15T00:00:00Z",
+  )
+
+  const view = renderRules()
+  fireEvent.changeText(view.getByTestId("rules-search"), "Illegal")
+  expect(view.getByText("2 rulings")).toBeTruthy()
+
+  fireEvent.changeText(view.getByTestId("rules-search"), "doubling season planeswalker")
+  const rulingRow = view.getByTestId(`rules-ruling-${doubling.cardId}`)
+  expect(rulingRow).toBeTruthy()
+  fireEvent.press(rulingRow)
+  expect(view.getByTestId("card-ruling-target")).toBeTruthy()
+  expect(
+    view.getAllByText(
+      "Planeswalkers will enter the battlefield with double the normal number of loyalty counters.",
+    ).length,
+  ).toBeGreaterThanOrEqual(1)
 })

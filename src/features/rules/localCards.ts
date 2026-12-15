@@ -3,9 +3,10 @@ import { useEffect, useMemo, useSyncExternalStore } from "react"
 import { catalogDb } from "@/storage/catalogDb"
 import type { LocalCardRow } from "@/storage/catalogDbTypes"
 
-import { ensureMagicRulings } from "./cardRulings"
+import { ensureCardRulings, notifyLocalCardsImported } from "./cardRulings"
 import { normalizeRuleNumber } from "./comprehensiveRules"
 import { RULES_TEXT_IN_APP } from "./gameRules"
+import { isCardRulingsGame } from "../../../convex/lib/cardRulings"
 import type { CatalogCard } from "../../../convex/lib/games/cards"
 import {
   decodeLocalCard,
@@ -28,6 +29,7 @@ const versionKey = (game: string) => `localCards:${game}:version`
 const etagKey = (game: string) => `localCards:${game}:etag`
 const checkedAtKey = (game: string) => `localCards:${game}:checkedAt`
 const richKey = (game: string) => `localCards:${game}:rich`
+const oracleKey = (game: string) => `localCards:${game}:oracleIds`
 
 const nextSlice = () => new Promise((resolve) => setTimeout(resolve, 0))
 
@@ -69,7 +71,10 @@ export async function syncLocalCards(
 ) {
   const stored = catalogDb.getMeta(versionKey(game)) !== undefined
   const checkedAt = Number(catalogDb.getMeta(checkedAtKey(game)) ?? 0)
-  if (stored && now - checkedAt < MAX_AGE_MS) return false
+  const usesOracleId =
+    systemDefinition(game)?.integration.capabilities.cardCatalog.provider === "scryfall"
+  const needsOracleCheck = usesOracleId && catalogDb.getMeta(oracleKey(game)) !== "1"
+  if (stored && !needsOracleCheck && now - checkedAt < MAX_AGE_MS) return false
   const etag = stored ? catalogDb.getMeta(etagKey(game)) : undefined
   const response = await fetcher(
     localCardsUrl(game),
@@ -87,7 +92,9 @@ export async function syncLocalCards(
     if (nextEtag) catalogDb.setMeta(etagKey(game), nextEtag)
     imports += 1
     importListeners.forEach((listener) => listener())
+    notifyLocalCardsImported()
   }
+  if (usesOracleId) catalogDb.setMeta(oracleKey(game), "1")
   catalogDb.setMeta(checkedAtKey(game), String(now))
   return updated
 }
@@ -110,11 +117,7 @@ export function prefetchLocalCards(game: string) {
     void ensureLocalCards(game)
       .catch(() => {})
       .finally(() => {
-        if (
-          !cancelled &&
-          systemDefinition(game)?.integration.capabilities.cardCatalog.provider === "scryfall"
-        )
-          void ensureMagicRulings().catch(() => {})
+        if (!cancelled && isCardRulingsGame(game)) void ensureCardRulings(game).catch(() => {})
       })
   }, BOARD_SETTLE_MS)
   return () => {

@@ -1,5 +1,6 @@
 import { useState } from "react"
 import { AccessibilityInfo, Platform, View } from "react-native"
+import { ScrollView } from "react-native"
 import { act, fireEvent, render } from "@testing-library/react-native"
 
 import { parseMagicCards, type MagicCards } from "@/features/decks/localMagicSearch"
@@ -8,6 +9,7 @@ import { ThemeProvider } from "@/theme/context"
 import { captureAnalytics } from "@/utils/analytics"
 
 import { CardFocusDialog } from "./CardFocusDialog"
+import { rulingIdentity } from "../../convex/lib/cardRulings"
 
 let mockMagicCards: MagicCards | undefined
 jest.mock("@/features/decks/useMagicCards", () => ({
@@ -328,6 +330,72 @@ describe("CardFocusDialog", () => {
     fireEvent.press(view.getByTestId("card-rulings"))
     expect(view.getByText("Instant offline ruling.")).toBeTruthy()
     expect(mockAction).not.toHaveBeenCalled()
+  })
+
+  it("opens, highlights, and scrolls to a targeted ruling when focusRulingKey is passed", () => {
+    const scrollTo = jest.spyOn(ScrollView.prototype, "scrollTo").mockImplementation(() => {})
+    const first = { publishedAt: "2020-01-01", comment: "First ruling." }
+    const target = { publishedAt: "2024-02-02", comment: "Targeted loyalty ruling." }
+    jest.mocked(catalogDb.hasCardRulings).mockReturnValue(true)
+    jest.mocked(catalogDb.getCardRulings).mockReturnValue([first, target])
+
+    const view = renderDialog({
+      card: {
+        ...card,
+        game: "mtg",
+        cardId: "5bd3014b-94bb-4a9f-92cf-239a2dcc7e97",
+        oracleId: "oracle-scroll-test",
+      },
+      initialRulingsOpen: true,
+      focusRulingKey: rulingIdentity(target),
+    })
+
+    expect(view.getByText("Targeted loyalty ruling.")).toBeTruthy()
+    fireEvent(view.getByTestId("card-focus-details"), "layout", {
+      nativeEvent: { layout: { y: 400 } },
+    })
+    fireEvent(view.getByTestId("card-rulings-section"), "layout", {
+      nativeEvent: { layout: { y: 120 } },
+    })
+    fireEvent(view.getByTestId("card-ruling-target"), "layout", {
+      nativeEvent: { layout: { y: 60 } },
+    })
+
+    expect(scrollTo).toHaveBeenCalledWith(expect.objectContaining({ y: expect.any(Number) }))
+    const targetScroll = scrollTo.mock.calls[0]?.[0]
+    expect(typeof targetScroll === "object" ? targetScroll.y : undefined).toBeGreaterThan(500)
+    scrollTo.mockRestore()
+    jest.mocked(catalogDb.hasCardRulings).mockReturnValue(false)
+    jest.mocked(catalogDb.getCardRulings).mockReturnValue(undefined)
+  })
+
+  it("shows offline Q&A rulings for non-Magic games without calling Convex", () => {
+    mockAction.mockClear()
+    jest.mocked(catalogDb.hasCardRulings).mockReturnValue(true)
+    jest.mocked(catalogDb.getCardRulings).mockReturnValue([
+      {
+        question: "Can this character bypass a Blocker?",
+        comment: "Yes, during this battle.",
+        source: "OP01 Q&A",
+      },
+    ])
+
+    const view = renderDialog({
+      card: {
+        ...card,
+        game: "onepiece",
+        cardId: "OP01-024",
+        name: "Monkey.D.Luffy",
+      },
+      initialRulingsOpen: true,
+    })
+
+    expect(view.getByText("Can this character bypass a Blocker?")).toBeTruthy()
+    expect(view.getByText("Yes, during this battle.")).toBeTruthy()
+    expect(view.getByText("OP01 Q&A")).toBeTruthy()
+    expect(mockAction).not.toHaveBeenCalled()
+    jest.mocked(catalogDb.hasCardRulings).mockReturnValue(false)
+    jest.mocked(catalogDb.getCardRulings).mockReturnValue(undefined)
   })
 
   it("defines a Magic keyword when you tap it, with its rules collapsed", () => {

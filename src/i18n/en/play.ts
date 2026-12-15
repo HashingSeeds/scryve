@@ -603,6 +603,11 @@ const play = {
     // fr: "Toute la section {{section}}".
     // es: Use "Todas las reglas de {{section}}".
     allOf: "All of {{section}}",
+    // Short label on a card-ruling result in rules search, shown opposite the card's name.
+    ruling: "Ruling",
+    // Trailing count on a card row in rules search showing how many official card rulings are available offline.
+    rulingsCount_one: "{{count}} ruling",
+    rulingsCount_other: "{{count}} rulings",
     noResults: "No rules match.",
     notFound: "This rule isn't in this version of the rules.",
   },

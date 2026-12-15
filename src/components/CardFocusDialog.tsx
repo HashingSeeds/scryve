@@ -34,17 +34,21 @@ import { commanderNameWarning } from "@/features/decks/deckCopy"
 import { cardHasUncommonPrinting } from "@/features/decks/uncommonPrinting"
 import { useMagicCards } from "@/features/decks/useMagicCards"
 import { cardRarityLabel, formatName } from "@/features/game/playSystems"
+import { lookupOfflineCardRulings } from "@/features/rules/cardRulings"
 import { gameRules } from "@/features/rules/gameRules"
 import type { KeywordRule } from "@/features/rules/keywords"
 import { loadStoredRules } from "@/features/rules/rulesSource"
 import { formatCopies, formatCurrency, formatList, joinParts } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
+import { catalogDb } from "@/storage/catalogDb"
 import { useAppTheme } from "@/theme/context"
 import { towardEnd } from "@/theme/direction"
 import type { ThemedStyle } from "@/theme/types"
 import { captureAnalytics } from "@/utils/analytics"
 import { accessibleForeground } from "@/utils/colorContrast"
+import { useReducedMotion } from "@/utils/useReducedMotion"
 
+import { isCardRulingsGame } from "../../convex/lib/cardRulings"
 import { systemDefinition } from "../../convex/lib/systems"
 
 export type FocusedCard = CardImageIdentity & {
@@ -112,6 +116,8 @@ export interface CardFocusDialogProps {
   /** why: the To buy button shows the copies already on the list for the printing on screen. */
   toBuyCount?: (printing: BuyPrinting) => number
   onOpenRule?: (id: string) => void
+  initialRulingsOpen?: boolean
+  focusRulingKey?: string
   visible: boolean
   onClose: () => void
   onDismissed: () => void
@@ -195,11 +201,14 @@ export function CardFocusDialog({
   onBuy,
   toBuyCount,
   onOpenRule,
+  initialRulingsOpen = false,
+  focusRulingKey,
   visible,
   onClose,
   onDismissed,
 }: CardFocusDialogProps) {
   const { themed, theme } = useAppTheme()
+  const reducedMotion = useReducedMotion()
   const [commanderColor, setCommanderColor] = useState(card.commanderColor)
   const [faceIndex, setFaceIndex] = useState(0)
   const [addError, setAddError] = useState<string>()
@@ -208,6 +217,12 @@ export function CardFocusDialog({
   const scroll = useRef<ScrollView>(null)
   const content = useRef<View>(null)
   const viewport = useRef({ scrolled: 0, visible: 0 })
+  const [detailsY, setDetailsY] = useState<number>()
+  const [rulingsY, setRulingsY] = useState<number>()
+  const [targetRulingY, setTargetRulingY] = useState<number>()
+  const [contentHeight, setContentHeight] = useState(0)
+  const [viewportHeight, setViewportHeight] = useState(0)
+  const userScrolled = useRef(false)
   const [popoverHeight, setPopoverHeight] = useState(0)
   const [printingsOpen, setPrintingsOpen] = useState(false)
   const hasPricingCatalog = supportsCardPricing(card.game)
@@ -288,6 +303,36 @@ export function CardFocusDialog({
   }
   const bought = onBuy && toBuyCount ? toBuyCount(buyPrinting) : 0
   useEffect(() => {
+    setTargetRulingY(undefined)
+    userScrolled.current = false
+  }, [card.cardId, focusRulingKey, visible])
+  useEffect(() => {
+    if (
+      !visible ||
+      !focusRulingKey ||
+      userScrolled.current ||
+      detailsY === undefined ||
+      rulingsY === undefined ||
+      targetRulingY === undefined
+    )
+      return
+    scroll.current?.scrollTo({
+      y: Math.max(0, detailsY + rulingsY + targetRulingY - theme.spacing.sm),
+      animated: !reducedMotion,
+    })
+  }, [
+    visible,
+    focusRulingKey,
+    detailsY,
+    rulingsY,
+    targetRulingY,
+    contentHeight,
+    viewportHeight,
+    card.cardId,
+    theme.spacing.sm,
+    reducedMotion,
+  ])
+  useEffect(() => {
     const top = keyword?.anchor?.top
     if (top === undefined || popoverHeight === 0) return
     const y = popoverScroll({ top, height: popoverHeight, ...viewport.current })
@@ -357,12 +402,26 @@ export function CardFocusDialog({
   const nameWarning =
     onSetCommander && !commanderProblem ? commanderNameWarning(card.name) : undefined
   const printing = details ? printingLine(details) : ""
-  const rulingsId =
+  const onlineScryfallId =
     systemDefinition(card.game)?.integration.capabilities.cardCatalog.provider === "scryfall" &&
     card.cardId &&
     /^[0-9a-f-]{36}$/i.test(card.cardId)
       ? card.cardId
       : undefined
+  const rulingsGame = card.game
+  const hasRulings =
+    Boolean(onlineScryfallId) ||
+    Boolean(
+      rulingsGame &&
+      card.cardId &&
+      ((lookupOfflineCardRulings({
+        game: rulingsGame,
+        cardId: card.cardId,
+        oracleId: card.oracleId,
+        name: card.name,
+      })?.length ?? 0) > 0 ||
+        (isCardRulingsGame(rulingsGame) && catalogDb.hasCardRulings(rulingsGame))),
+    )
   const imageCredit = systemDefinition(card.game)?.integration.rights.imageCredit
   const colorIdentity = cardColorIdentityLabel(details, card.name)
   const smallImageUrl = face ? face.smallImageUrl : (details?.smallImageUrl ?? card.smallImageUrl)
@@ -418,8 +477,14 @@ export function CardFocusDialog({
         style={$scrollBody}
         showsVerticalScrollIndicator={false}
         scrollEventThrottle={64}
+        onScrollBeginDrag={() => (userScrolled.current = true)}
         onScroll={(event) => (viewport.current.scrolled = event.nativeEvent.contentOffset.y)}
-        onLayout={(event) => (viewport.current.visible = event.nativeEvent.layout.height)}
+        onContentSizeChange={(_, height) => setContentHeight(height)}
+        onLayout={(event) => {
+          const height = event.nativeEvent.layout.height
+          viewport.current.visible = height
+          setViewportHeight(height)
+        }}
         contentContainerStyle={$grow}
       >
         <View ref={content} style={[themed($scrollContent), $grow]}>
@@ -532,7 +597,11 @@ export function CardFocusDialog({
               />
             </View>
           ) : null}
-          <View style={themed($details)}>
+          <View
+            testID="card-focus-details"
+            style={themed($details)}
+            onLayout={(event) => setDetailsY(event.nativeEvent.layout.y)}
+          >
             {visibleDetails?.manaCost ? (
               <CardSymbolText
                 game={card.game}
@@ -564,12 +633,18 @@ export function CardFocusDialog({
                 onOpenRule={onOpenRule}
               />
             ) : null}
-            {rulingsId ? (
+            {hasRulings && rulingsGame ? (
               <CardRulings
-                key={rulingsId}
-                scryfallId={rulingsId}
+                key={`${rulingsGame}:${card.cardId ?? card.name}:${focusRulingKey ?? ""}`}
+                game={rulingsGame}
+                cardId={card.cardId}
                 oracleId={card.oracleId}
                 name={card.name}
+                onlineScryfallId={onlineScryfallId}
+                defaultOpen={initialRulingsOpen}
+                focusRulingKey={focusRulingKey}
+                onLayout={setRulingsY}
+                onFocusRulingLayout={setTargetRulingY}
               />
             ) : null}
             {printing && !focusedPrinting ? <Text size="xs" tone="dim" text={printing} /> : null}

@@ -624,6 +624,7 @@ export default {
     tag: {
       card: "Carta",
       rule: "Regla",
+      ruling: "Aclaración",
       deck: "Mazo",
       setting: "Ajuste",
       goTo: "Ir a",

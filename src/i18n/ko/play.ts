@@ -465,6 +465,8 @@ export default {
     failed: "룰을 다운로드하지 못했습니다.",
     webOnly: "종합 룰은 {{publisher}} 사이트에서 볼 수 있습니다.",
     allOf: "{{section}} 전체",
+    ruling: "룰링",
+    rulingsCount_other: "룰링 {{count}}개",
     noResults: "일치하는 룰이 없습니다.",
     notFound: "이 룰은 현재 버전의 룰에 없습니다.",
   },
