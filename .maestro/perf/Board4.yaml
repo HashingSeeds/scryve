@@ -6,20 +6,35 @@ appId: ${MAESTRO_APP_ID}
     id: "game-menu-button"
 - tapOn:
     id: "setup-button"
-- tapOn:
-    id: "game-sheet-new-game"
-- tapOn:
-    id: "player-count-4"
-- tapOn:
-    id: "start-game-button"
-# The last run's game had life changes, so starting over asks who won it.
+# A game already in progress asks to finish, then starts from the sheet. A fresh board just changes.
 - runFlow:
     when:
       visible:
-        id: "discard-game-button"
+        id: "game-sheet-new-game"
     commands:
       - tapOn:
-          id: "discard-game-button"
+          id: "game-sheet-new-game"
+      - runFlow:
+          when:
+            visible:
+              id: "discard-game-button"
+          commands:
+            - tapOn:
+                id: "discard-game-button"
+      - tapOn:
+          id: "player-count-4"
+      - tapOn:
+          id: "game-sheet-start"
+- runFlow:
+    when:
+      visible:
+        id: "player-count-4"
+      notVisible:
+        id: "game-sheet-start"
+    commands:
+      - tapOn:
+          id: "player-count-4"
+      - back
 - assertVisible:
     id: "life-seat-4-1"
 - waitForAnimationToEnd

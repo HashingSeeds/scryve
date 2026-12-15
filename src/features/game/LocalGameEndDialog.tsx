@@ -27,6 +27,7 @@ export function LocalGameEndDialog({
   beforeNewGame = false,
   visible = true,
   notice,
+  embedded = false,
   onDismissed,
   onClose,
   onEnd,
@@ -39,6 +40,7 @@ export function LocalGameEndDialog({
   beforeNewGame?: boolean
   visible?: boolean
   notice?: QuestionNoticeContent
+  embedded?: boolean
   onDismissed?: () => void
   onClose: () => void
   onEnd: (result: LocalGameResult) => void
@@ -89,6 +91,7 @@ export function LocalGameEndDialog({
       backdropAccessibilityLabel={translate("board:endGame.cancel")}
       dialogTestID="end-game-dialog"
       dialogAccessibilityRole="alert"
+      embedded={embedded}
     >
       {notice ? (
         <QuestionNotice {...notice} onClose={onClose} />
@@ -102,7 +105,7 @@ export function LocalGameEndDialog({
             <Text tx="board:endGame.subtitle" size="xs" tone="dim" />
           </View>
           <ScrollView
-            style={themed($sheetScroll)}
+            style={embedded ? [themed($sheetScroll), $embeddedChoices] : themed($sheetScroll)}
             contentContainerStyle={themed([$sheetScrollContent, $resultChoices])}
           >
             {teamChoices(game.players, groups).map((player) => {
@@ -184,6 +187,7 @@ export function LocalGameEndDialog({
   )
 }
 
+const $embeddedChoices: ViewStyle = { flexGrow: 1, flexShrink: 1 }
 const $dialogHeader: ThemedStyle<ViewStyle> = ({ spacing }) => ({ gap: spacing.xxs })
 const $resultChoices: ThemedStyle<ViewStyle> = ({ spacing }) => ({ gap: spacing.xs })
 const $wideAction: ThemedStyle<ViewStyle> = ({ radius }) => ({

@@ -1,4 +1,4 @@
-import { createContext, useContext, useMemo, useRef, useState } from "react"
+import { createContext, useContext, useMemo, useState, type ReactNode } from "react"
 import type { TextStyle, ViewStyle } from "react-native"
 import { ScrollView, View } from "react-native"
 
@@ -31,14 +31,23 @@ import {
   type GameSetting,
 } from "@/features/game/newGameDraft"
 import type { PlayerGridLayoutVariant } from "@/features/game/playerLayouts"
+import {
+  counterValueLabel,
+  playFormatLabel,
+  playSystemShortLabel,
+} from "@/features/game/playSystems"
 import type { LocalSetup } from "@/features/game/recentSetups"
 import type { ChessBankMinutes } from "@/features/game/turnTab"
 import type { LocalGame } from "@/features/game/types"
+import { joinParts } from "@/i18n/format"
+import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
 import type { ThemedStyle } from "@/theme/types"
 
 import { GameSetupFields, SetupOptionsFields, type SettingRow } from "./NewGameSections"
 import type { MatchBestOf } from "../../convex/lib/matchResults"
+
+const PlainRow: SettingRow = ({ children }) => children
 
 type BoardSetup = LocalSetup & { account?: LocalGameAccountInput }
 
@@ -54,20 +63,23 @@ export interface GameSettingsProps {
   onClose: () => void
   onLayout: (layout: PlayerGridLayoutVariant) => void
   onMatch?: (bestOf: MatchBestOf | undefined) => void
-  /** why: a next-game change on a board with nothing to settle replaces it at once. */
+  /** why: a change on a board with nothing played yet replaces it at once. */
   onStart: (setup: BoardSetup) => void
-  /** why: a next-game change that settles first, run once the sheet has gone, since iOS presents nothing while a sheet leaves. */
-  onAsk: (setup: BoardSetup) => void
+  /** why: the finish question renders in this sheet, because iOS presents nothing over it. */
+  onLeave?: () => void
+  /** why: the drafted next game, started once the current one is already settled. */
+  onCommit?: (setup: BoardSetup) => void
+  prompt?: ReactNode
+  drafting?: boolean
+  onClosed?: () => void
   onChessChange?: (minutes: ChessBankMinutes | undefined) => void
-  onNewGame?: () => void
   onJoin?: () => void
   onHost?: () => void
 }
 
 /** why: the local board's Game sheet edits the board's own setup with setup's own fields and rules. */
-export function GameSettings({ open, onClose, onAsk, ...sheet }: GameSettingsProps) {
+export function GameSettings({ open, onClose, onClosed, ...sheet }: GameSettingsProps) {
   const presence = useSheetPresence(open ? true : undefined)
-  const afterClose = useRef<() => void>(undefined)
   return presence.shown ? (
     <GameSettingsSheet
       {...sheet}
@@ -75,13 +87,7 @@ export function GameSettings({ open, onClose, onAsk, ...sheet }: GameSettingsPro
       onClose={onClose}
       onDismissed={() => {
         presence.onDismissed()
-        const run = afterClose.current
-        afterClose.current = undefined
-        run?.()
-      }}
-      onAsk={(setup) => {
-        afterClose.current = () => onAsk(setup)
-        onClose()
+        onClosed?.()
       }}
     />
   ) : null
@@ -90,30 +96,15 @@ export function GameSettings({ open, onClose, onAsk, ...sheet }: GameSettingsPro
 const BoardState = createContext({ asks: false, finished: false })
 
 const BoardRow: SettingRow = ({ setting, children }) => {
-  const { themed } = useAppTheme()
   const { asks, finished } = useContext(BoardState)
   const kind = SETTING_KINDS[setting]
-  if ((kind === "board" && finished) || (kind === "beforePlay" && asks)) return null
-  if (kind !== "nextGame" || !asks) return children
-  return (
-    <View>
-      <View style={$dimmed}>{children}</View>
-      {setting === "gameType" ? null : <NextGameTag style={themed($rowTag)} />}
-    </View>
+  if (
+    (kind === "board" && finished) ||
+    (kind === "beforePlay" && asks) ||
+    (kind === "nextGame" && asks)
   )
-}
-
-function NextGameTag({ style }: { style?: TextStyle }) {
-  const { themed } = useAppTheme()
-  return (
-    <Text
-      size="xs"
-      weight="medium"
-      tx="board:gameSheet.nextGame"
-      style={[themed($tag), style]}
-      testID="game-sheet-next-game"
-    />
-  )
+    return null
+  return children
 }
 
 function GameSettingsSheet({
@@ -127,12 +118,14 @@ function GameSettingsSheet({
   onLayout,
   onMatch,
   onStart,
-  onAsk,
+  onLeave,
+  onCommit,
+  prompt,
+  drafting = false,
   onChessChange,
-  onNewGame,
   onJoin,
   onHost,
-}: Omit<GameSettingsProps, "open"> & { visible: boolean; onDismissed: () => void }) {
+}: Omit<GameSettingsProps, "open" | "onClosed"> & { visible: boolean; onDismissed: () => void }) {
   const { themed } = useAppTheme()
   const confirmedFree = useConfirmedFree()
   const [defaults] = useState(() => repository.loadSettings())
@@ -164,25 +157,60 @@ function GameSettingsSheet({
   const boardState = useMemo(() => ({ asks, finished }), [asks, finished])
   const [startError, setStartError] = useState<string>()
   const [pickingGame, setPickingGame] = useState(false)
+  // why: the form is a snapshot of the game being left. Later landings must not rewrite it.
+  const [setupDraft, setSetupDraft] = useState<ReturnType<typeof initialGameDraft> | null>(null)
+  if (drafting && setupDraft === null) setSetupDraft(draft)
+  if (!drafting && setupDraft !== null) setSetupDraft(null)
+  const form = setupDraft ?? draft
+  const formSetup = deriveGameSetup(form, { connected: false })
+  const formSeats = withTeamColors(form.appearances, formSetup.teams, form.teamColorDraft)
+  const formPlayers = draftPlayers(form, formSeats).players
+  const currentGame = joinParts([
+    board.system
+      ? board.format
+        ? playFormatLabel(board.system, board.format)
+        : playSystemShortLabel(board.system)
+      : undefined,
+    translate("play:summary.playerCount", { count: board.players.length }),
+    counterValueLabel(board.system, board.startingLife),
+  ])
+
+  function editForm(action: GameDraftAction) {
+    setSetupDraft((current) => gameDraftReducer(current ?? draft, action))
+  }
 
   function chooseGameType(gameType: GameType) {
     setPickingGame(false)
-    if (gameType.id !== setup.typeId) {
-      change("gameType", { type: "chooseGameType", gameType, confirmedFree })
-    }
+    const currentId = (setupDraft ? formSetup : setup).typeId
+    if (gameType.id === currentId) return
+    const action = { type: "chooseGameType" as const, gameType, confirmedFree }
+    if (drafting) editForm(action)
+    else change("gameType", action)
   }
 
   function change(setting: GameSetting, action: GameDraftAction) {
+    if (asks && SETTING_KINDS[setting] === "nextGame") return
     const next = gameDraftReducer(draft, action)
     if (setting === "layout") return onLayout(deriveGameSetup(next, { connected: false }).layout)
     if (setting === "match")
       return onMatch?.(deriveGameSetup(next, { connected: false }).matchBestOf)
     const nextSetup = boardSetupFrom(next, board)
     if (!nextSetup) return
-    if (asks) return onAsk(nextSetup)
     // why: storage can refuse the new board (a full web quota); the board stays as it was and says so here.
     try {
       onStart(nextSetup)
+      setStartError(undefined)
+    } catch (cause) {
+      setStartError(cause instanceof Error ? cause.message : String(cause))
+    }
+  }
+
+  function commitForm() {
+    if (!onCommit) return
+    const nextSetup = boardSetupFrom(setupDraft ?? draft, board)
+    if (!nextSetup) return
+    try {
+      onCommit(nextSetup)
       setStartError(undefined)
     } catch (cause) {
       setStartError(cause instanceof Error ? cause.message : String(cause))
@@ -194,22 +222,95 @@ function GameSettingsSheet({
     run?.()
   }
 
+  const shown = setupDraft ?? draft
+  const shownSetup = setupDraft ? formSetup : setup
+  const shownCount = shown.playerCount
+
   return (
-    <Sheet visible={visible} onClose={onClose} onDismissed={onDismissed} testID="game-sheet">
-      {pickingGame ? (
+    <Sheet
+      visible={visible}
+      onClose={onClose}
+      onDismissed={onDismissed}
+      dismissible={!prompt}
+      size={prompt || drafting ? "full" : "fit"}
+      testID="game-sheet"
+    >
+      {prompt ? (
+        prompt
+      ) : pickingGame ? (
         <GamePickerBody
           tabs={tabs}
           recentTypes={recentTypes}
-          selectedId={setup.typeId}
+          selectedId={shownSetup.typeId}
           counterDetail={(type) =>
             gameTypeCounterDetail(
               type,
-              type.variant ? Math.max(draft.playerCount, VARIANT_MIN_SEATS) : draft.playerCount,
+              type.variant ? Math.max(shownCount, VARIANT_MIN_SEATS) : shownCount,
             )
           }
           onClose={() => setPickingGame(false)}
           onChoose={chooseGameType}
         />
+      ) : drafting ? (
+        <View testID="game-sheet-setup" style={$draftPage}>
+          <ScrollView
+            style={themed($draftScroll)}
+            contentContainerStyle={themed([$sheetScrollContent, $sections])}
+          >
+            <Text tx="play:newGame.newTitle" preset="subheading" accessibilityRole="header" />
+            {startError ? <AlertNote text={startError} /> : null}
+            <GameSetupFields
+              draft={form}
+              setup={formSetup}
+              tabs={tabs}
+              recentTypes={recentTypes}
+              connected={false}
+              seatNames={formPlayers.map(({ name }) => name)}
+              repository={repository}
+              Row={PlainRow}
+              pickTypedOnDone
+              onChooseType={chooseGameType}
+              onOpenGamePicker={() => setPickingGame(true)}
+              onPlayerCount={(count) =>
+                count !== form.playerCount &&
+                editForm({ type: "choosePlayerCount", count, confirmedFree })
+              }
+              onStartingLife={(startingLife) =>
+                startingLife !== form.startingLife &&
+                editForm({ type: "set", patch: { startingLife } })
+              }
+              onModeChoices={(modeChoices) => editForm({ type: "set", patch: { modeChoices } })}
+            />
+            {formSetup.teams ? (
+              <TeamPicker
+                players={formPlayers}
+                teams={formSetup.teams}
+                onSwap={(first, second) =>
+                  editForm({
+                    type: "swapSeats",
+                    first,
+                    second,
+                    teamColors: formSetup.teams?.map(([lead]) => formSeats[lead].color) ?? [],
+                  })
+                }
+              />
+            ) : null}
+            <SetupOptionsFields
+              draft={form}
+              setup={formSetup}
+              matchOffered
+              clockOffered
+              onChange={(patch) => editForm({ type: "set", patch })}
+              onToggleMatch={(on) => editForm({ type: "toggleMatch", on })}
+            />
+          </ScrollView>
+          <Button
+            testID="game-sheet-start"
+            tx="play:startGame"
+            preset="primary"
+            onPress={commitForm}
+          />
+        </View>
       ) : (
         <>
           <BoardState value={boardState}>
@@ -217,10 +318,8 @@ function GameSettingsSheet({
               style={themed($sheetScroll)}
               contentContainerStyle={themed([$sheetScrollContent, $sections])}
             >
-              <View style={themed($titleRow)}>
-                <Text tx="board:menu.game" preset="subheading" accessibilityRole="header" />
-                {asks ? <NextGameTag /> : null}
-              </View>
+              <Text tx="board:menu.game" preset="subheading" accessibilityRole="header" />
+              {asks ? <Text testID="game-sheet-current" size="xs" text={currentGame} /> : null}
               {startError ? <AlertNote text={startError} /> : null}
               <GameSetupFields
                 draft={draft}
@@ -276,14 +375,15 @@ function GameSettingsSheet({
             </ScrollView>
           </BoardState>
           <View style={themed($actionRow)}>
-            <Button
-              testID="game-sheet-new-game"
-              tx="board:gameSheet.newGame"
-              disabled={!onNewGame}
-              style={themed($actionButton)}
-              textStyle={$actionText}
-              onPress={leaveFor(onNewGame)}
-            />
+            {asks && onLeave ? (
+              <Button
+                testID="game-sheet-new-game"
+                tx="board:gameSheet.newGame"
+                style={themed($actionButton)}
+                textStyle={$actionText}
+                onPress={onLeave}
+              />
+            ) : null}
             {onJoin ? (
               <Button
                 testID="game-sheet-join"
@@ -310,15 +410,11 @@ function GameSettingsSheet({
 }
 
 const $sections: ThemedStyle<ViewStyle> = ({ spacing }) => ({ gap: spacing.md })
-const $titleRow: ThemedStyle<ViewStyle> = ({ spacing }) => ({
-  flexDirection: "row",
-  alignItems: "baseline",
-  justifyContent: "space-between",
-  gap: spacing.sm,
+const $draftPage: ViewStyle = { flex: 1, minHeight: 0 }
+const $draftScroll: ThemedStyle<ViewStyle> = (theme) => ({
+  ...$sheetScroll(theme),
+  flexGrow: 1,
 })
-const $dimmed: ViewStyle = { opacity: 0.4 }
-const $tag: ThemedStyle<TextStyle> = ({ colors }) => ({ color: colors.text })
-const $rowTag: ThemedStyle<TextStyle> = () => ({ position: "absolute", top: 0, end: 0 })
 const $actionRow: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   flexDirection: "row",
   flexWrap: "wrap",

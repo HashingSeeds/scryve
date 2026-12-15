@@ -64,19 +64,22 @@ export function useFinishCurrentGame({
   endSource,
   onSettled,
   gamesOnly = false,
+  embedded = false,
   repository = localGameRepository,
 }: {
   ownerId?: string
   endSource?: GameEndSource
   onSettled?: (landing?: Landing) => void
   gamesOnly?: boolean
+  /** why: the board's sheet cannot present a modal over itself, so its question renders inside the sheet. */
+  embedded?: boolean
   repository?: LocalGameRepository
 } = {}) {
   const [asking, setAsking] = useState<Asking>()
   const [fading, setFading] = useState<UnsettledGame>()
 
   function close() {
-    if (DIALOG_FADE_REPORTED && asking) setFading(asking.current)
+    if (!embedded && DIALOG_FADE_REPORTED && asking) setFading(asking.current)
     setAsking(undefined)
   }
 
@@ -138,11 +141,11 @@ export function useFinishCurrentGame({
   }
 
   const keepPlaying = useCallback(() => {
-    if (DIALOG_FADE_REPORTED && asking) setFading(asking.current)
+    if (!embedded && DIALOG_FADE_REPORTED && asking) setFading(asking.current)
     setAsking(undefined)
     onSettled?.()
     asking?.keptPlaying?.()
-  }, [asking, onSettled])
+  }, [asking, embedded, onSettled])
 
   function question(current: UnsettledGame, open = true) {
     const { kind, game } = current
@@ -159,6 +162,7 @@ export function useFinishCurrentGame({
           {...shown}
           game={game}
           beforeNewGame
+          embedded={embedded}
           notice={notice}
           onClose={onClose}
           onEnd={(outcomes) => {
@@ -179,6 +183,7 @@ export function useFinishCurrentGame({
         {...shown}
         game={game}
         beforeNewGame
+        embedded={embedded}
         notice={notice}
         singleWinner={Boolean(game.match)}
         onClose={onClose}

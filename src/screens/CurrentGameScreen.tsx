@@ -47,6 +47,8 @@ import {
   keepsDiscardOffer,
   localGamePhase,
   settlesFirst,
+  type Landing,
+  type PreviousGame,
 } from "@/features/game/localSession"
 import { MatchScoreDialog } from "@/features/game/MatchScoreDialog"
 import { playCommanderLethal } from "@/features/game/playSystems"
@@ -154,12 +156,32 @@ export function CurrentGameScreen({
     return pending && summaryOf(pending, false)
   })
   // why: the Game sheet's question settles in storage, and the board then shows what its own Finish or Discard would have, summary included.
+  const leaving = useRef(false)
+  const heldLanding = useRef<Landing | undefined>(undefined)
+  const previousGame = useRef<PreviousGame | undefined>(undefined)
+  const closeGameSheet = useRef<() => void>(() => {})
+  const [drafting, setDrafting] = useState(false)
   const question = useFinishCurrentGame({
     ownerId,
     repository: turnsStore,
+    embedded: true,
     onSettled: (landing) => {
-      if (!landing) return
+      if (!landing) {
+        if (!leaving.current) return
+        const pending = heldLanding.current
+        heldLanding.current = undefined
+        leaving.current = false
+        setDrafting(false)
+        if (!pending) return
+        closeGameSheet.current()
+        if (pending.summary) showSummary(pending.game, pending.summary.expanded)
+        return
+      }
       runtime.land(landing)
+      if (leaving.current) {
+        heldLanding.current = landing
+        return
+      }
       if (landing.summary) showSummary(landing.game, landing.summary.expanded)
     },
   })
@@ -374,6 +396,7 @@ export function CurrentGameScreen({
     onAccount,
     midGame,
   })
+  closeGameSheet.current = chrome.gameSheet.onClose
   const { menuOpen, dice } = chrome
   const { firstPlayerId } = dice
   const { setFirstPlayer } = runtime
@@ -738,20 +761,43 @@ export function CurrentGameScreen({
         asks={settlesFirst(runtime.game, runtime.next)}
         finished={finished}
         repository={turnsStore}
-        onClose={chrome.gameSheet.onClose}
+        onClose={() => {
+          const pending = heldLanding.current
+          const show = leaving.current && pending !== undefined
+          heldLanding.current = undefined
+          leaving.current = false
+          setDrafting(false)
+          chrome.gameSheet.onClose()
+          if (show && pending.summary) showSummary(pending.game, pending.summary.expanded)
+        }}
+        onClosed={() => setDrafting(false)}
         onLayout={runtime.changeLayout}
         onMatch={runtime.changeMatch}
         onStart={(setup) => runtime.startBoard(setup, { pregameFrom: settingsBoard })}
-        onAsk={(setup) => {
+        prompt={chrome.gameSheet.open ? question.sheet : null}
+        drafting={drafting}
+        onLeave={() => {
           if (!runtime.persist()) return
+          leaving.current = true
           question.finishCurrentThen(
-            (previous) =>
-              runtime.startBoard(setup, {
-                replacesDiscarded: keepsDiscardOffer(previous, turnsStore),
-              }),
+            (previous) => {
+              previousGame.current = previous
+              setDrafting(true)
+            },
             undefined,
             runtime.game,
           )
+        }}
+        onCommit={(setup) => {
+          const result = runtime.startBoard(setup, {
+            replacesDiscarded: keepsDiscardOffer(previousGame.current, turnsStore),
+          })
+          if (!("started" in result)) throw new Error(translate("board:gameSheet.notApplied"))
+          previousGame.current = undefined
+          heldLanding.current = undefined
+          leaving.current = false
+          setDrafting(false)
+          chrome.gameSheet.onClose()
         }}
         // why: a clock picked here during turn one replaces that turn's bank; later turns keep theirs until the next game.
         onChessChange={(minutes) => {
@@ -760,11 +806,10 @@ export function CurrentGameScreen({
           if (current?.number === 1 && current.bank?.ms !== bankMs)
             runtime.setBank(current.playerId, bankMs)
         }}
-        onNewGame={onSetup}
         onJoin={openJoin}
         onHost={openHost}
       />
-      {question.sheet}
+      {chrome.gameSheet.open ? null : question.sheet}
       <ModesDialog modes={boardModes} />
       {seatDecks.view}
       {clockOpen && clock ? (

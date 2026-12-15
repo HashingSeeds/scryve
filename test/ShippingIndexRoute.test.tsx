@@ -428,17 +428,20 @@ describe("shipping index route", () => {
     expect(view.queryByTestId("game-board")).toBeNull()
   })
 
-  it("starts a new game from the Game sheet", () => {
+  it("changes a fresh board from the Game sheet without leaving it", () => {
     const view = render(
       <ThemeProvider initialContext="light">
         <Index />
       </ThemeProvider>,
     )
+    jest.mocked(router.push).mockClear()
 
     fireEvent.press(view.getByTestId("game-menu-button"))
     fireEvent.press(view.getByTestId("setup-button"))
-    fireEvent.press(view.getByTestId("game-sheet-new-game"))
-    expect(router.push).toHaveBeenCalledWith("/game/new")
+    expect(view.queryByTestId("game-sheet-new-game")).toBeNull()
+    fireEvent.press(view.getByTestId("player-count-3"))
+    expect(router.push).not.toHaveBeenCalled()
+    expect(view.getAllByTestId(/^life-card-seat-\d+$/)).toHaveLength(3)
   })
 
   function seedStartedLocal(updatedAt: number) {

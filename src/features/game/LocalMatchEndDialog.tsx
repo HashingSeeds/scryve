@@ -121,6 +121,7 @@ export function LocalMatchEndDialog({
   beforeNewGame?: boolean
   visible?: boolean
   notice?: QuestionNoticeContent
+  embedded?: boolean
   onDismissed?: () => void
   onClose: () => void
   onEnd: (outcomes: MatchSeatOutcome[]) => void
@@ -135,6 +136,7 @@ export function MatchEndDialog({
   beforeNewGame = false,
   visible = true,
   notice,
+  embedded = false,
   onDismissed,
   onClose,
   onEnd,
@@ -146,6 +148,7 @@ export function MatchEndDialog({
   beforeNewGame?: boolean
   visible?: boolean
   notice?: QuestionNoticeContent
+  embedded?: boolean
   onDismissed?: () => void
   onClose: () => void
   onEnd: (outcomes: MatchSeatOutcome[]) => void
@@ -191,6 +194,7 @@ export function MatchEndDialog({
       backdropAccessibilityLabel={translate("board:matchEnd.cancel")}
       dialogTestID="end-match-dialog"
       dialogAccessibilityRole="alert"
+      embedded={embedded}
       wide
     >
       {notice ? (
@@ -202,7 +206,7 @@ export function MatchEndDialog({
             preset="subheading"
           />
           <ScrollView
-            style={themed($sheetScroll)}
+            style={embedded ? [themed($sheetScroll), $embeddedChoices] : themed($sheetScroll)}
             contentContainerStyle={themed([$sheetScrollContent, $seats])}
           >
             {score.seats.map((player, seat) => (
@@ -263,6 +267,7 @@ export function MatchEndDialog({
   )
 }
 
+const $embeddedChoices: ViewStyle = { flexGrow: 1, flexShrink: 1 }
 const $seats: ThemedStyle<ViewStyle> = ({ spacing }) => ({ gap: spacing.sm })
 const $seat: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   flexDirection: "row",
