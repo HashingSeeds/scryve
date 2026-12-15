@@ -1457,8 +1457,21 @@ test("a foil star seen while the name is out of frame upgrades the card its coll
 
 test("a later art hash replaces the same-code printing accepted first", async () => {
   solRingPrintings(
-    { id: "tmc-base", set: "tmc", number: "100", artHash: "0000000000000000", tcgplayerId: 1 },
-    { id: "tmc-alt", set: "tmc", number: "100", artHash: "0000000000000003" },
+    {
+      id: "tmc-base",
+      set: "tmc",
+      number: "100",
+      artHash: "0000000000000000",
+      tcgplayerId: 1,
+      finishes: ["nonfoil"],
+    },
+    {
+      id: "tmc-alt",
+      set: "tmc",
+      number: "100",
+      artHash: "0000000000000003",
+      finishes: ["nonfoil", "foil"],
+    },
   )
   const { onScanPrinting, onUpdatePrinting } = renderPrintingScanner()
   collectorFrame("100/350 U TMC • EN")

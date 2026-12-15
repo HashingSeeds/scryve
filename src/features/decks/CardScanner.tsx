@@ -39,6 +39,7 @@ import {
   listCardPrintings,
   lookupPrintingPrice,
   normalizePrintingName,
+  preferredFinish,
 } from "@/features/collection/cardPricing"
 import {
   catalogSetYears,
@@ -852,14 +853,20 @@ export function CardScanner({
       condition: last.condition,
       artHash: frameArtHash.current,
     })
-    const nextFinish = refined.finish
-    const finishChanged = nextFinish !== last.finish
     const nextPrinting = refined.printing
     const printingChanged = Boolean(
       nextPrinting?.printingId &&
       nextPrinting.printingId !== last.printingId &&
       (wantsPrintingRefine || refined.artHashSelected),
     )
+    // why: a tied hash resolves the default printing, which may not support the finish the accepted one does.
+    const committed = printingChanged
+      ? nextPrinting
+      : last.printingId
+        ? catalogDb.getPrinting(game, last.printingId)
+        : undefined
+    const nextFinish = preferredFinish(committed, targetFinish)
+    const finishChanged = nextFinish !== last.finish
     const nextEvidence =
       wantsPrintingRefine && nextPrinting
         ? printingEvidence(game, hint, lockedSet, nextPrinting)
@@ -868,12 +875,6 @@ export function CardScanner({
       lastAcceptedCard.current = { ...last, evidence: nextEvidence }
       return
     }
-    // why: a finish change still resolves a printing, and a tied hash makes that the default row. Keep the accepted printing unless this frame actually chose a new one.
-    const committed = printingChanged
-      ? nextPrinting
-      : last.printingId
-        ? catalogDb.getPrinting(game, last.printingId)
-        : undefined
     const committedPrice = committed
       ? lookupPrintingPrice(game, committed.printingId, nextFinish, last.condition)
       : refined.price
