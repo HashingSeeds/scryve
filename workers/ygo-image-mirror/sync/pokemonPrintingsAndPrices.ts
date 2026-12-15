@@ -315,6 +315,8 @@ export function parseSupplementalPokemonProduct(
   return { baseName: working || rawName.trim(), ...(variant ? { variant } : {}) }
 }
 
+const PATTERN_PRODUCT_TAG = /\((?:pok[eé]|master) ball pattern\)/i
+
 function indexGroupProducts(
   products: readonly TcgcsvProduct[],
   prices: readonly TcgcsvPrice[],
@@ -335,6 +337,7 @@ function indexGroupProducts(
   const byName = new Map<string, MatchedProduct[]>()
 
   for (const product of products) {
+    if (PATTERN_PRODUCT_TAG.test(product.name)) continue
     const number = extendedDataValue(product, "Number")
     if (!number) continue
     const summary = summarizeProductPrices(pricesByProduct.get(product.productId) ?? [])
@@ -558,7 +561,6 @@ export async function buildPokemonPrintingsAndPrices(
       const collectorNumber = extendedDataValue(product, "Number")
       if (!collectorNumber) continue
       const { baseName, variant } = parseSupplementalPokemonProduct(product.name, {})
-      // why: only explicit pattern variants; unnumbered sealed products are filtered by Number above.
       if (!variant || !/ pattern$/i.test(variant) || !baseName) continue
       const summary = summarizeProductPrices(pricesByProduct.get(product.productId) ?? [])
       const printingId = `tcg:${product.productId}`

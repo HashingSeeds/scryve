@@ -145,6 +145,12 @@ describe("pokemonPrintingsAndPrices", () => {
             name: "Exeggcute",
             image: "https://assets.tcgdex.net/en/sv/sv08.5/1",
           },
+          {
+            id: "sv08.5-2",
+            localId: "002",
+            name: "Exeggutor",
+            image: "https://assets.tcgdex.net/en/sv/sv08.5/2",
+          },
         ],
       },
       "https://tcgcsv.com/tcgplayer/3/groups": {
@@ -199,6 +205,16 @@ describe("pokemonPrintingsAndPrices", () => {
             groupId: 23821,
             extendedData: [],
           },
+          {
+            productId: 610540,
+            name: "Exeggutor (Master Ball Pattern)",
+            cleanName: "Exeggutor Master Ball Pattern",
+            groupId: 23821,
+            extendedData: [
+              { name: "Number", value: "002/131" },
+              { name: "Rarity", value: "Uncommon" },
+            ],
+          },
         ],
       },
       "https://tcgcsv.com/tcgplayer/3/23821/prices": {
@@ -207,6 +223,7 @@ describe("pokemonPrintingsAndPrices", () => {
           { productId: 610356, subTypeName: "Reverse Holofoil", marketPrice: 0.25 },
           { productId: 610536, subTypeName: "Holofoil", marketPrice: 1.4 },
           { productId: 610537, subTypeName: "Holofoil", marketPrice: 12.75 },
+          { productId: 610540, subTypeName: "Holofoil", marketPrice: 9.2 },
         ],
       },
     }
@@ -220,7 +237,7 @@ describe("pokemonPrintingsAndPrices", () => {
     const patternRows = decodedPrintings.printings.filter((printing) =>
       printing.printingId.startsWith("tcg:"),
     )
-    expect(patternRows).toHaveLength(2)
+    expect(patternRows).toHaveLength(3)
     expect(patternRows).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
@@ -237,19 +254,28 @@ describe("pokemonPrintingsAndPrices", () => {
           variant: "Master Ball Pattern",
           finishes: ["foil"],
         }),
+        expect.objectContaining({
+          printingId: "tcg:610540",
+          name: "Exeggutor",
+          collectorNumber: "002/131",
+          variant: "Master Ball Pattern",
+          finishes: ["foil"],
+        }),
       ]),
     )
-    // why: a leftover non-pattern product (misprint) must not leak in, and the sealed pack has no Number.
     expect(
       decodedPrintings.printings.filter((printing) =>
         ["tcg:610538", "tcg:610539"].includes(printing.printingId),
       ),
     ).toHaveLength(0)
-    // why: the plain product still owns the base card row; pattern products must not shadow it.
     const baseRow = decodedPrintings.printings.find(
       (printing) => printing.printingId === "sv08.5-1",
     )
     expect(baseRow).toMatchObject({ finishes: ["nonfoil", "reverse_holo"], tcgplayerId: 610356 })
+    const unmatchedRow = decodedPrintings.printings.find(
+      (printing) => printing.printingId === "sv08.5-2",
+    )
+    expect(unmatchedRow).toMatchObject({ name: "Exeggutor", finishes: ["nonfoil"] })
 
     const decodedPrices = decodeMtgPricesPack(pricesPack)
     expect(
@@ -259,8 +285,8 @@ describe("pokemonPrintingsAndPrices", () => {
       ),
     ).toBe(1275)
     expect(entries.find((e) => e.event === "pokemon_catalog_joined")).toMatchObject({
-      mainSetVariants: 2,
-      totalCards: 3,
+      mainSetVariants: 3,
+      totalCards: 5,
     })
   })
 
