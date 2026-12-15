@@ -1247,6 +1247,10 @@ const decks = {
   analysis: {
     incomplete: "{{count}} of {{size}} cards. Odds use the cards listed.",
     noCommander: "No commander chosen.",
+    // Sub-tab inside Deck analysis showing charts, counts, and probabilities.
+    overview: "Overview",
+    // Sub-tab inside Deck analysis letting the player deal practice opening hands locally.
+    sampleHand: "Sample hand",
     curve: "Mana curve",
     average: "Average {{value}}",
     // Legend label on Magic's stacked mana curve.
@@ -1433,6 +1437,57 @@ const decks = {
       lowNoCounter: "At most {{count}} no counter",
       earlyPlay: "Cost {{cost}} or less",
       copiesInHand: "{{copies}}-of in {{cards}}",
+    },
+    // Interactive local sample hand tester inside Deck analysis.
+    hand: {
+      newHand: "New hand",
+      mulligan: "Mulligan",
+      redraw: "Redraw ({{count}})",
+      drawOne: "Draw {{count, signed}}",
+      showPrizes: "Show {{count}} prizes",
+      hidePrizes: "Hide prizes",
+      showLife: "Show {{count}} life",
+      hideLife: "Hide life",
+      prizedCards: "Prize cards ({{count}})",
+      lifeCards: "Life cards ({{count}})",
+      empty: "Add cards to the main deck to test opening hands.",
+      deckLeft: "{{count}} left",
+      openingCount: "Opening {{count}}",
+      mulliganNumber: "Mulligan {{count}}",
+      forcedMulligans_one: "{{count}} forced mulligan",
+      forcedMulligans_other: "{{count}} forced mulligans",
+      noMulligans: "No mulligans",
+      tapToMulligan: "Tap cards to mulligan",
+      selectedCount: "{{count}} selected",
+      goingSecondDraw: "Going second draw",
+      landsCount_one: "{{count}} land",
+      landsCount_other: "{{count}} lands",
+      spellsCount_one: "{{count}} spell",
+      spellsCount_other: "{{count}} spells",
+      basicsCount_one: "{{count}} Basic",
+      basicsCount_other: "{{count}} Basics",
+      supportersCount_one: "{{count}} Supporter",
+      supportersCount_other: "{{count}} Supporters",
+      inkableCount: "{{count}} inkable",
+      uninkableCount: "{{count}} uninkable",
+      pitchTotal: "Pitch {{value}}",
+      blockTotal: "Block {{value}}",
+      counterTotal: "Counter {{value, signed}}",
+      noCounterCount: "{{count}} no counter",
+      monstersCount_one: "{{count}} Monster",
+      monstersCount_other: "{{count}} Monsters",
+      spellsShort_one: "{{count}} Spell",
+      spellsShort_other: "{{count}} Spells",
+      trapsCount_one: "{{count}} Trap",
+      trapsCount_other: "{{count}} Traps",
+      // Accessibility label for toggling a Lorcana card for selective mulligan.
+      toggleMulliganCard: "Select {{card}} to mulligan",
+      // Shown when a Pokémon deck has no Basic Pokémon, so a legal hand and Prize cards cannot be dealt.
+      noBasicInDeck: "No Basic Pokémon in this deck. Add one to deal a legal hand and Prize cards.",
+      // Shown when repeated Pokémon mulligans still did not find a Basic Pokémon.
+      missedBasic: "No Basic Pokémon found after {{count}} mulligans. Tap New hand to try again.",
+      // Shown on a sample hand after the game's one allowed mulligan has been used.
+      mulliganUsed: "Mulligan used",
     },
   },
   shelf: {
