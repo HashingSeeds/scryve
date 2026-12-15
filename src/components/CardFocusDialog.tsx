@@ -25,6 +25,7 @@ import { TextAction } from "@/components/TextAction"
 import { bestRetailCentsByPrinting, listCardPrintings } from "@/features/collection/cardPricing"
 import { useCatalogSync } from "@/features/collection/catalogSync"
 import { PrintingList } from "@/features/collection/PrintingList"
+import { supportsCardPricing } from "@/features/collection/systemCapabilities"
 import { readCardFaces } from "@/features/decks/cardFaces"
 import { COMMANDER_COLORS } from "@/features/decks/colorMatch"
 import { commanderRuleProblem } from "@/features/decks/commanderSelection"
@@ -209,12 +210,11 @@ export function CardFocusDialog({
   const viewport = useRef({ scrolled: 0, visible: 0 })
   const [popoverHeight, setPopoverHeight] = useState(0)
   const [printingsOpen, setPrintingsOpen] = useState(false)
-  const catalogProvider =
-    systemDefinition(card.game)?.integration.capabilities.cardCatalog.provider === "scryfall"
-  const showCycler = pricing !== "hidden" && catalogProvider && visible && card.game !== undefined
+  const hasPricingCatalog = supportsCardPricing(card.game)
+  const showCycler = pricing !== "hidden" && hasPricingCatalog && visible && card.game !== undefined
   const syncPrintings =
     (showCycler || (format === "paupercommander" && visible)) &&
-    catalogProvider &&
+    hasPricingCatalog &&
     card.game !== undefined
   const { version } = useCatalogSync(card.game ?? "", syncPrintings)
   const printings = useMemo(() => {
@@ -278,7 +278,9 @@ export function CardFocusDialog({
     : ""
   const buyPrinting: BuyPrinting = {
     printingId:
-      focusedPrinting?.printingId ?? card.printingId ?? (catalogProvider ? card.cardId : undefined),
+      focusedPrinting?.printingId ??
+      card.printingId ??
+      (hasPricingCatalog ? card.cardId : undefined),
     cardId: focusedPrinting?.cardId ?? card.cardId,
     setCode: focusedPrinting ? focusedPrinting.setCode : card.setCode,
     collectorNumber: focusedPrinting ? focusedPrinting.collectorNumber : card.collectorNumber,

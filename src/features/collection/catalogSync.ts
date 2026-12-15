@@ -13,6 +13,7 @@ import {
   PRICES_MAX_AGE_MS,
   type PrintingPriceSummary,
 } from "./cardPricing"
+import { supportsCardPricing } from "./systemCapabilities"
 import {
   decodeMtgPricesPack,
   decodeMtgPrintingsPack,
@@ -20,7 +21,6 @@ import {
   MTG_PRINTINGS_PATH,
   type CardFinish,
 } from "../../../convex/lib/cardPricing"
-import { systemDefinition } from "../../../convex/lib/systems"
 import { collectorHintFromCardBottom, type CollectorHint } from "../decks/cardScan"
 
 const PROD_DATASET_ORIGIN = "https://ygo-images.scryve.sow.care"
@@ -59,10 +59,6 @@ export function pricingDatasetOrigins(): string[] {
 
 export function pricingDatasetOrigin(): string {
   return pricingDatasetOrigins()[0]
-}
-
-function isScryfallSystem(game: string): boolean {
-  return systemDefinition(game)?.integration.capabilities.cardCatalog.provider === "scryfall"
 }
 
 // why: a check stamps *_checked_at only after rows exist (empty packs are rejected below), so a fresh stamp means no row queries.
@@ -187,7 +183,7 @@ export async function syncCatalogPrintingsAndPrices(
     pricesMaxAgeMs?: number
   } = {},
 ): Promise<{ printingsUpdated: boolean; pricesUpdated: boolean }> {
-  if (!isScryfallSystem(game)) return { printingsUpdated: false, pricesUpdated: false }
+  if (!supportsCardPricing(game)) return { printingsUpdated: false, pricesUpdated: false }
   const fetcher = options.fetcher ?? fetch
   const now = options.now ?? Date.now()
   const pricesMaxAgeMs = options.pricesMaxAgeMs ?? PRICES_MAX_AGE_MS
@@ -707,7 +703,7 @@ export function ensureCheckoutPricesFresh(
 }
 
 export function useCatalogSync(game: string, enabled = true) {
-  const supported = isScryfallSystem(game)
+  const supported = supportsCardPricing(game)
   // why: passive callers (StoreCheckoutSheet) still observe refreshes; `enabled` only skips starting the general sync.
   const snapshot = useSyncExternalStore(
     subscribeCatalog,

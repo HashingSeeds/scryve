@@ -12,6 +12,7 @@ import { searchCardNames } from "@/features/decks/cardNameMatch"
 import { CardScanner, type ScannedPrintingPayload } from "@/features/decks/CardScanner"
 import { useCardNameIndex } from "@/features/decks/useCardNameIndex"
 import { LocalGameRepository } from "@/features/game/localPersistence"
+import { gameName } from "@/features/game/playSystems"
 import { formatCurrency, joinParts } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
 import type { CatalogPrinting } from "@/storage/catalogDbTypes"
@@ -34,6 +35,7 @@ import {
   updateCollectionEntry,
 } from "./collectionStore"
 import { PrintingPickerSheet } from "./PrintingPickerSheet"
+import { systemCommerceCapabilities } from "./systemCapabilities"
 import type { CardCondition, CardFinish } from "../../../convex/lib/cardPricing"
 import { DEFAULT_DECK_GAME } from "../../../convex/lib/deckGames"
 
@@ -104,7 +106,8 @@ export function TradeCalculatorModal({
   const [editingItem, setEditingItem] = useState<{ side: TradeSide; item: TradeItem }>()
   const [committedMessage, setCommittedMessage] = useState<string>()
   const [tradeError, setTradeError] = useState<string>()
-  const nameIndex = useCardNameIndex(game, deviceId, visible)
+  const capabilities = systemCommerceCapabilities(game)
+  const nameIndex = useCardNameIndex(game, deviceId, visible && capabilities.scanning)
   // why: the scanner refines a card by its scan ID after adding it, so remember which row each scan landed in.
   const scanItemKeys = useRef(new Map<number, string>())
 
@@ -338,166 +341,184 @@ export function TradeCalculatorModal({
           titleTx: "decks:collection.tradeTitle",
           leftTx: "common:back",
           onLeftPress: onClose,
-          rightTx: "decks:collection.tradeClear",
-          onRightPress: () => {
-            setGiveItems([])
-            setReceiveItems([])
-            setCommittedMessage(undefined)
-            setTradeError(undefined)
-          },
+          ...(capabilities.printingsAndPrices
+            ? {
+                rightTx: "decks:collection.tradeClear" as const,
+                onRightPress: () => {
+                  setGiveItems([])
+                  setReceiveItems([])
+                  setCommittedMessage(undefined)
+                  setTradeError(undefined)
+                },
+              }
+            : {}),
           backgroundColor: theme.colors.background,
         }}
       >
-        <View style={themed($summary)}>
-          <View style={$summaryCols}>
-            <View style={$summaryCol}>
-              <Text
-                size="xs"
-                style={{ color: theme.colors.textDim }}
-                tx="decks:collection.tradeGive"
-              />
-              <Text weight="bold" text={formatCurrency(giveTotal, "USD")} />
-            </View>
-            <View style={$summaryCol}>
-              <Text
-                size="xs"
-                style={{ color: theme.colors.textDim }}
-                tx="decks:collection.tradeReceive"
-              />
-              <Text weight="bold" text={formatCurrency(receiveTotal, "USD")} />
-            </View>
-          </View>
-          <Text
-            size="sm"
-            weight="medium"
-            style={{ color: delta >= 0 ? theme.colors.tint : theme.colors.error }}
-            text={
-              delta === 0
-                ? translate("decks:collection.tradeEven")
-                : delta > 0
-                  ? translate("decks:collection.tradeAhead", {
-                      delta: formatCurrency(delta, "USD"),
-                    })
-                  : translate("decks:collection.tradeBehind", {
-                      delta: formatCurrency(Math.abs(delta), "USD"),
-                    })
-            }
-          />
-          {committedMessage ? (
-            <Text size="xs" style={{ color: theme.colors.tint }} text={committedMessage} />
-          ) : null}
-          {tradeError ? (
+        {!capabilities.printingsAndPrices ? (
+          <View testID="trade-pricing-unavailable" style={themed($summary)}>
             <Text
-              testID="trade-error-message"
-              size="xs"
-              style={{ color: theme.colors.error }}
-              text={tradeError}
+              size="sm"
+              style={{ color: theme.colors.textDim }}
+              text={translate("decks:collection.tradeUnavailable", { game: gameName(game) })}
             />
-          ) : null}
-          <SegmentedControl
-            testID="trade-side-segment"
-            segments={[
-              { id: "give", label: translate("decks:collection.tradeGive") },
-              { id: "receive", label: translate("decks:collection.tradeReceive") },
-            ]}
-            selectedId={side}
-            onSelect={(id) => setSide(id as TradeSide)}
-          />
-          <View style={$inputRow}>
-            <TextField
-              testID="trade-search-input"
-              value={search}
-              onChangeText={setSearch}
-              placeholderTx="decks:collection.searchCatalogPlaceholder"
-              containerStyle={$flex1}
-              autoCorrect={false}
-            />
-            <Button
-              testID="trade-scan-button"
-              tx={
-                side === "give"
-                  ? "decks:collection.tradeScanGive"
-                  : "decks:collection.tradeScanReceive"
-              }
-              onPress={() => setScanningSide(side)}
-            />
-          </View>
-        </View>
-
-        {searchResults?.printings.length ? (
-          <FlatList
-            testID="trade-search-results"
-            style={$results}
-            data={searchResults.printings}
-            keyExtractor={(printing) => printing.printingId}
-            renderItem={renderPrinting}
-            contentContainerStyle={themed($listContent)}
-            keyboardShouldPersistTaps="handled"
-          />
-        ) : searchResults?.names.length ? (
-          <FlatList
-            testID="trade-search-results"
-            style={$results}
-            data={searchResults.names}
-            keyExtractor={(name) => name}
-            renderItem={renderName}
-            contentContainerStyle={themed($listContent)}
-            keyboardShouldPersistTaps="handled"
-          />
-        ) : searchResults ? (
-          <View style={[$results, themed($listContent)]}>
-            <Text style={{ color: theme.colors.textDim }} tx="decks:cardSearch.noResults" />
           </View>
         ) : (
-          <FlatList
-            testID="trade-items-list"
-            style={$results}
-            data={activeItems}
-            keyExtractor={(item) => item.key}
-            contentContainerStyle={themed($listContent)}
-            keyboardShouldPersistTaps="handled"
-            renderItem={({ item }) => (
-              <View style={themed($itemRow)}>
-                <TouchableOpacity
-                  accessibilityRole="button"
-                  style={$flex1}
-                  onPress={() => setEditingItem({ side, item })}
-                >
-                  <Text weight="medium" numberOfLines={1} text={item.name} />
+          <>
+            <View style={themed($summary)}>
+              <View style={$summaryCols}>
+                <View style={$summaryCol}>
                   <Text
                     size="xs"
                     style={{ color: theme.colors.textDim }}
-                    text={joinParts([
-                      item.setCode.toUpperCase(),
-                      item.collectorNumber ? `#${item.collectorNumber}` : "",
-                      item.finish !== DEFAULT_FINISH &&
-                        translate(`decks:cardScan.finish.${item.finish}`),
-                      item.condition !== DEFAULT_CONDITION &&
-                        translate(`decks:cardScan.condition.${item.condition}`),
-                      formatCurrency(item.unitPriceCents * item.quantity, "USD"),
-                    ])}
+                    tx="decks:collection.tradeGive"
                   />
-                </TouchableOpacity>
-                <View style={$qtyRow}>
-                  <Button text="−" onPress={() => adjustQty(side, item.key, -1)} />
-                  <Text weight="medium" text={item.quantity} />
-                  <Button text="+" onPress={() => adjustQty(side, item.key, 1)} />
+                  <Text weight="bold" text={formatCurrency(giveTotal, "USD")} />
+                </View>
+                <View style={$summaryCol}>
+                  <Text
+                    size="xs"
+                    style={{ color: theme.colors.textDim }}
+                    tx="decks:collection.tradeReceive"
+                  />
+                  <Text weight="bold" text={formatCurrency(receiveTotal, "USD")} />
                 </View>
               </View>
-            )}
-          />
-        )}
+              <Text
+                size="sm"
+                weight="medium"
+                style={{ color: delta >= 0 ? theme.colors.tint : theme.colors.error }}
+                text={
+                  delta === 0
+                    ? translate("decks:collection.tradeEven")
+                    : delta > 0
+                      ? translate("decks:collection.tradeAhead", {
+                          delta: formatCurrency(delta, "USD"),
+                        })
+                      : translate("decks:collection.tradeBehind", {
+                          delta: formatCurrency(Math.abs(delta), "USD"),
+                        })
+                }
+              />
+              {committedMessage ? (
+                <Text size="xs" style={{ color: theme.colors.tint }} text={committedMessage} />
+              ) : null}
+              {tradeError ? (
+                <Text
+                  testID="trade-error-message"
+                  size="xs"
+                  style={{ color: theme.colors.error }}
+                  text={tradeError}
+                />
+              ) : null}
+              <SegmentedControl
+                testID="trade-side-segment"
+                segments={[
+                  { id: "give", label: translate("decks:collection.tradeGive") },
+                  { id: "receive", label: translate("decks:collection.tradeReceive") },
+                ]}
+                selectedId={side}
+                onSelect={(id) => setSide(id as TradeSide)}
+              />
+              <View style={$inputRow}>
+                <TextField
+                  testID="trade-search-input"
+                  value={search}
+                  onChangeText={setSearch}
+                  placeholderTx="decks:collection.searchCatalogPlaceholder"
+                  containerStyle={$flex1}
+                  autoCorrect={false}
+                />
+                {capabilities.scanning ? (
+                  <Button
+                    testID="trade-scan-button"
+                    tx={
+                      side === "give"
+                        ? "decks:collection.tradeScanGive"
+                        : "decks:collection.tradeScanReceive"
+                    }
+                    onPress={() => setScanningSide(side)}
+                  />
+                ) : null}
+              </View>
+            </View>
 
-        {!searchResults && (giveItems.length > 0 || receiveItems.length > 0) ? (
-          <View style={themed($footer)}>
-            <Button
-              testID="trade-commit-button"
-              preset="primary"
-              tx="decks:collection.tradeCommit"
-              onPress={commitTrade}
-            />
-          </View>
-        ) : null}
+            {searchResults?.printings.length ? (
+              <FlatList
+                testID="trade-search-results"
+                style={$results}
+                data={searchResults.printings}
+                keyExtractor={(printing) => printing.printingId}
+                renderItem={renderPrinting}
+                contentContainerStyle={themed($listContent)}
+                keyboardShouldPersistTaps="handled"
+              />
+            ) : searchResults?.names.length ? (
+              <FlatList
+                testID="trade-search-results"
+                style={$results}
+                data={searchResults.names}
+                keyExtractor={(name) => name}
+                renderItem={renderName}
+                contentContainerStyle={themed($listContent)}
+                keyboardShouldPersistTaps="handled"
+              />
+            ) : searchResults ? (
+              <View style={[$results, themed($listContent)]}>
+                <Text style={{ color: theme.colors.textDim }} tx="decks:cardSearch.noResults" />
+              </View>
+            ) : (
+              <FlatList
+                testID="trade-items-list"
+                style={$results}
+                data={activeItems}
+                keyExtractor={(item) => item.key}
+                contentContainerStyle={themed($listContent)}
+                keyboardShouldPersistTaps="handled"
+                renderItem={({ item }) => (
+                  <View style={themed($itemRow)}>
+                    <TouchableOpacity
+                      accessibilityRole="button"
+                      style={$flex1}
+                      onPress={() => setEditingItem({ side, item })}
+                    >
+                      <Text weight="medium" numberOfLines={1} text={item.name} />
+                      <Text
+                        size="xs"
+                        style={{ color: theme.colors.textDim }}
+                        text={joinParts([
+                          item.setCode.toUpperCase(),
+                          item.collectorNumber ? `#${item.collectorNumber}` : "",
+                          item.finish !== DEFAULT_FINISH &&
+                            translate(`decks:cardScan.finish.${item.finish}`),
+                          item.condition !== DEFAULT_CONDITION &&
+                            translate(`decks:cardScan.condition.${item.condition}`),
+                          formatCurrency(item.unitPriceCents * item.quantity, "USD"),
+                        ])}
+                      />
+                    </TouchableOpacity>
+                    <View style={$qtyRow}>
+                      <Button text="−" onPress={() => adjustQty(side, item.key, -1)} />
+                      <Text weight="medium" text={item.quantity} />
+                      <Button text="+" onPress={() => adjustQty(side, item.key, 1)} />
+                    </View>
+                  </View>
+                )}
+              />
+            )}
+
+            {!searchResults && (giveItems.length > 0 || receiveItems.length > 0) ? (
+              <View style={themed($footer)}>
+                <Button
+                  testID="trade-commit-button"
+                  preset="primary"
+                  tx="decks:collection.tradeCommit"
+                  onPress={commitTrade}
+                />
+              </View>
+            ) : null}
+          </>
+        )}
       </Screen>
 
       {scanningSide ? (

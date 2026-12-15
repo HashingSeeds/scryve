@@ -960,3 +960,38 @@ it("does not flash the offline notice during a brief reconnect while searching a
     jest.useRealTimers()
   }
 })
+
+it("explains when scanning, pricing, and checkout are unavailable for a game system", () => {
+  const view = renderCards("riftbound")
+
+  fireEvent.press(view.getByTestId("collection-scan-button"))
+  expect(view.getByTestId("collection-scan-unavailable-dialog")).toBeTruthy()
+  expect(view.queryByTestId("card-scanner-title")).toBeNull()
+  fireEvent.press(view.getByTestId("collection-scan-unavailable-close"))
+
+  fireEvent.press(view.getByTestId("collection-tabs-places"))
+  expect(view.getByText("Pricing isn’t available for Riftbound yet.")).toBeTruthy()
+
+  fireEvent.press(view.getByTestId("collection-tabs-buy"))
+  expect(view.getByTestId("collection-to-buy-checkout-unavailable")).toBeTruthy()
+  expect(view.queryByTestId("collection-buy-checkout")).toBeNull()
+})
+
+it("opens store checkout from the To buy tab for supported systems", () => {
+  addToToBuy("mtg", {
+    name: "Sol Ring",
+    cardId: "ora-sol",
+    printingId: "cmm-410",
+    setCode: "cmm",
+    collectorNumber: "410",
+    quantity: 1,
+    priceCents: 250,
+  })
+  const view = renderCards("mtg")
+
+  fireEvent.press(view.getByTestId("collection-tabs-buy"))
+  fireEvent.press(view.getByTestId("collection-buy-checkout"))
+
+  expect(view.getByTestId("store-checkout-sheet")).toBeTruthy()
+  expect(view.queryByTestId("store-checkout-add-to-buy")).toBeNull()
+})

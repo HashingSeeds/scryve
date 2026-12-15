@@ -149,3 +149,14 @@ test("a printing refined after a trade scan moves that copy and its price to the
   expect(view.getByText("CMM · #410 · $3.00")).toBeTruthy()
   catalogDb.clearAll()
 })
+
+test("shows a clear notice when card pricing is unavailable for the game system", () => {
+  const view = render(
+    <ThemeProvider initialContext="dark">
+      <TradeCalculatorModal visible game="riftbound" onClose={jest.fn()} />
+    </ThemeProvider>,
+  )
+
+  expect(view.getByTestId("trade-pricing-unavailable")).toBeTruthy()
+  expect(view.queryByTestId("trade-scan-button")).toBeNull()
+})

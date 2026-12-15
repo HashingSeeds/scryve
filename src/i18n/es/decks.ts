@@ -614,6 +614,16 @@ export default {
     ownedCount_other: "{{count}} en colección",
     ownedPartial: "En colección: {{ratio}}",
     buyMissing: "Comprar las que faltan",
+    buyCards: "Comprar cartas",
+    scanUnavailableTitle: "Escaneo de cartas no disponible",
+    scanUnavailableBody:
+      "El escaneo de cartas aún no está disponible para {{game}}. Todavía puedes buscar por nombre para añadir cartas.",
+    pricingUnavailable: "Los precios aún no están disponibles para {{game}}.",
+    checkoutUnavailable: "La compra en tienda aún no está disponible para {{game}}.",
+    toBuyCheckoutUnavailable:
+      "La compra en tienda aún no está disponible para {{game}}. Copia tu lista para hacer el pedido.",
+    tradeUnavailable:
+      "Los precios de cartas aún no están disponibles para {{game}}, así que no se pueden calcular los totales del intercambio.",
     addToCollection: "Añadir a la colección",
     builtDecks: "Mazos armados",
   },

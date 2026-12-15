@@ -18,19 +18,14 @@ import {
   tcgplayerMassEntryUrl,
   type StoreCardInput,
 } from "./storeLinks"
+import { STORES, systemCommerceCapabilities, type Store } from "./systemCapabilities"
 import type { CardCondition, CheckoutCondition } from "../../../convex/lib/cardPricing"
 
-export type { CheckoutCondition }
+export type { CheckoutCondition, Store }
+export { STORES }
 
 export const CHECKOUT_CONDITIONS: readonly CheckoutCondition[] = ["NM", "LP+", "Any"]
 export const DEFAULT_CHECKOUT_CONDITION: CheckoutCondition = "LP+"
-
-export const STORES = {
-  cardkingdom: "Card Kingdom",
-  manapool: "Mana Pool",
-  tcgplayer: "TCGplayer",
-} as const
-export type Store = keyof typeof STORES
 
 const PREFERRED_STORE_KEY = "scryve.checkout.preferredStore.v1"
 const PREFERRED_CONDITION_KEY = "scryve.checkout.preferredCondition.v1"
@@ -104,8 +99,8 @@ export function usePreferredCheckoutStore(game: string): Store {
 }
 
 // why: a catalog synced before Mana Pool joined the prices pack, or while its feed was down, has no Mana Pool prices and would list every card as not available there.
-export function checkoutStores(game: string) {
-  return (Object.keys(STORES) as Store[]).filter(
+export function checkoutStores(game: string): Store[] {
+  return systemCommerceCapabilities(game).stores.filter(
     (store) => store !== "manapool" || catalogHasManaPoolPrices(game),
   )
 }
@@ -578,7 +573,7 @@ export function planStoreCheckoutFromCatalog(
     cart.length === 0
       ? undefined
       : store === "tcgplayer"
-        ? tcgplayerMassEntryUrl(cart)
+        ? tcgplayerMassEntryUrl(cart, { game })
         : store === "manapool"
           ? manaPoolDeckUrl(cart)
           : cardKingdomBuilderUrl(cart)

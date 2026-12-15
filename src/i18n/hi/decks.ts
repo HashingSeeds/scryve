@@ -586,6 +586,16 @@ export default {
     ownedCount_other: "आपके पास {{count}}",
     ownedPartial: "आपके पास {{ratio}}",
     buyMissing: "कम कार्ड खरीदें",
+    buyCards: "कार्ड खरीदें",
+    scanUnavailableTitle: "कार्ड स्कैनिंग उपलब्ध नहीं है",
+    scanUnavailableBody:
+      "{{game}} के लिए कार्ड स्कैनिंग अभी उपलब्ध नहीं है। आप नाम से सर्च करके कार्ड जोड़ सकते हैं।",
+    pricingUnavailable: "{{game}} के लिए प्राइसिंग अभी उपलब्ध नहीं है।",
+    checkoutUnavailable: "{{game}} के लिए स्टोर चेकआउट अभी उपलब्ध नहीं है।",
+    toBuyCheckoutUnavailable:
+      "{{game}} के लिए स्टोर चेकआउट अभी उपलब्ध नहीं है। ऑर्डर करने के लिए अपनी लिस्ट कॉपी करें।",
+    tradeUnavailable:
+      "{{game}} के लिए कार्ड प्राइसिंग अभी उपलब्ध नहीं है, इसलिए ट्रेड टोटल नहीं निकाला जा सकता।",
     addToCollection: "कलेक्शन में जोड़ें",
     builtDecks: "बिल्ट डेक",
   },

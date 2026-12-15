@@ -495,4 +495,9 @@ describe("planStoreCheckout", () => {
     expect(mpAny.lines[1].unitCents).toBe(100)
     expect(mpAny.belowConditionCount).toBe(0)
   })
+
+  it("returns no checkout stores for game systems without checkout support", () => {
+    expect(checkoutStores("mtg")).toEqual(["cardkingdom", "tcgplayer"])
+    expect(checkoutStores("riftbound")).toEqual([])
+  })
 })

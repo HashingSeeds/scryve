@@ -27,6 +27,7 @@ import {
   type StorePicks,
 } from "@/features/collection/storeCheckout"
 import { StoreCheckoutSheet } from "@/features/collection/StoreCheckoutSheet"
+import { supportsStoreCheckout } from "@/features/collection/systemCapabilities"
 import { formatName, gameName, localizedDeckSections } from "@/features/game/playSystems"
 import { DeckStats } from "@/features/stats/DeckStats"
 import { prereleaseBuild } from "@/features/updates/appUpdate"
@@ -245,16 +246,22 @@ export function DeckView({
     if (!rowOwnership) return undefined
     return resolveDeckCardRowMeta(game, shownCards, rowOwnership)
   }, [catalogSync.version, game, rowOwnership, shownCards])
+  const checkoutSupported = supportsStoreCheckout(game)
   const catalogReady = useMemo(() => {
     void catalogSync.version
-    return showOwnership && catalogDb.hasPrintings(game) && catalogDb.hasPrices(game)
-  }, [catalogSync.version, game, showOwnership])
+    return (
+      showOwnership &&
+      checkoutSupported &&
+      catalogDb.hasPrintings(game) &&
+      catalogDb.hasPrices(game)
+    )
+  }, [catalogSync.version, checkoutSupported, game, showOwnership])
   const preferredStore = usePreferredCheckoutStore(game)
   const preferredCondition = usePreferredCheckoutCondition()
   // why: the bar shows what the Buy missing sheet charges at the player's chosen store and condition, so the two totals agree.
   const checkoutPlan = useMemo(
     () =>
-      ownership && ownership.missingCards > 0
+      checkoutSupported && ownership && ownership.missingCards > 0
         ? planStoreCheckout(
             game,
             ownership.items,
@@ -263,7 +270,7 @@ export function DeckView({
             preferredCondition,
           )
         : undefined,
-    [game, ownership, preferredStore, printingPicks, preferredCondition],
+    [checkoutSupported, game, ownership, preferredStore, printingPicks, preferredCondition],
   )
   const missingCents = checkoutPlan?.totalCents ?? 0
   // why: the total only covers copies with a usable price; excluded or unpriced copies must not read as included.
@@ -430,6 +437,16 @@ export function DeckView({
                           : (missingLine ?? "")
                       }
                     />
+                    {ownership.missingCards > 0 && !checkoutSupported ? (
+                      <Text
+                        testID="deck-checkout-unavailable"
+                        size="xs"
+                        tone="dim"
+                        text={translate("decks:collection.checkoutUnavailable", {
+                          game: gameName(game),
+                        })}
+                      />
+                    ) : null}
                   </View>
                   {(ownership.missingCards > 0 || (buyMissingCount > 0 && catalogReady)) &&
                   (onAddToCollection || catalogReady) ? (
