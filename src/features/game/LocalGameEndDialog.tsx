@@ -27,6 +27,7 @@ export function LocalGameEndDialog({
   beforeNewGame = false,
   visible = true,
   notice,
+  embedded = false,
   onDismissed,
   onClose,
   onEnd,
@@ -39,6 +40,7 @@ export function LocalGameEndDialog({
   beforeNewGame?: boolean
   visible?: boolean
   notice?: QuestionNoticeContent
+  embedded?: boolean
   onDismissed?: () => void
   onClose: () => void
   onEnd: (result: LocalGameResult) => void
@@ -89,6 +91,7 @@ export function LocalGameEndDialog({
       backdropAccessibilityLabel={translate("board:endGame.cancel")}
       dialogTestID="end-game-dialog"
       dialogAccessibilityRole="alert"
+      embedded={embedded}
     >
       {notice ? (
         <QuestionNotice {...notice} onClose={onClose} />

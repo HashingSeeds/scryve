@@ -37,6 +37,8 @@ export interface DialogCardProps {
   wide?: boolean
   placement?: "center" | "bottom"
   origin?: DialogOrigin
+  /** why: iOS presents nothing over a sheet, so a question that belongs to one renders in it. */
+  embedded?: boolean
   style?: StyleProp<ViewStyle>
   children: ReactNode
 }
@@ -60,6 +62,7 @@ export function DialogCard({
   wide,
   placement = "center",
   origin,
+  embedded = false,
   style,
   children,
 }: DialogCardProps) {
@@ -105,6 +108,14 @@ export function DialogCard({
   })
 
   if (!visible && !onDismissed) return null
+  if (embedded) {
+    if (!visible) return null
+    return (
+      <View testID={dialogTestID} accessibilityRole={dialogAccessibilityRole}>
+        {children}
+      </View>
+    )
+  }
 
   const requestClose = () => {
     if (!closeDisabled) onClose()

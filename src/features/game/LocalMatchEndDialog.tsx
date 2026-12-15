@@ -121,6 +121,7 @@ export function LocalMatchEndDialog({
   beforeNewGame?: boolean
   visible?: boolean
   notice?: QuestionNoticeContent
+  embedded?: boolean
   onDismissed?: () => void
   onClose: () => void
   onEnd: (outcomes: MatchSeatOutcome[]) => void
@@ -135,6 +136,7 @@ export function MatchEndDialog({
   beforeNewGame = false,
   visible = true,
   notice,
+  embedded = false,
   onDismissed,
   onClose,
   onEnd,
@@ -146,6 +148,7 @@ export function MatchEndDialog({
   beforeNewGame?: boolean
   visible?: boolean
   notice?: QuestionNoticeContent
+  embedded?: boolean
   onDismissed?: () => void
   onClose: () => void
   onEnd: (outcomes: MatchSeatOutcome[]) => void
@@ -191,6 +194,7 @@ export function MatchEndDialog({
       backdropAccessibilityLabel={translate("board:matchEnd.cancel")}
       dialogTestID="end-match-dialog"
       dialogAccessibilityRole="alert"
+      embedded={embedded}
       wide
     >
       {notice ? (

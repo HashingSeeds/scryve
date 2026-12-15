@@ -60,6 +60,14 @@ function playing(repository: LocalGameRepository, seats?: number) {
   return { view, played: repository.loadActiveGame()! }
 }
 
+function leaveForNewGame(view: ReturnType<typeof render>) {
+  fireEvent.press(view.getByTestId("game-sheet-new-game"))
+}
+
+function startDraft(view: ReturnType<typeof render>) {
+  fireEvent.press(view.getByTestId("game-sheet-start"))
+}
+
 describe("Game settings sheet", () => {
   it("applies every change in place on a fresh board, without asking", () => {
     const repository = new LocalGameRepository(new MemoryStorage())
@@ -79,27 +87,30 @@ describe("Game settings sheet", () => {
     expect(repository.loadActiveGame()).toMatchObject({ id: board.id, layout: "even-grid" })
   })
 
-  it("mid-game changes the layout at once and dims next-game settings", () => {
+  it("mid-game changes the layout at once and keeps the next game behind Start new game", () => {
     const repository = new LocalGameRepository(new MemoryStorage())
     const { view, played } = playing(repository, 3)
     openSheet(view)
 
-    expect(view.getAllByTestId("game-sheet-next-game").length).toBeGreaterThan(1)
+    expect(view.queryByTestId("game-sheet-next-game")).toBeNull()
+    expect(view.getByTestId("game-sheet-current")).toBeTruthy()
+    expect(view.queryByTestId("player-count-3")).toBeNull()
     fireEvent.press(view.getByTestId("player-layout-even-grid"))
     expect(repository.loadActiveGame()).toMatchObject({ id: played.id, layout: "even-grid" })
     expect(view.queryByTestId("end-game-dialog")).toBeNull()
   })
 
-  it("asks before a next-game change, and Keep playing changes nothing", () => {
+  it("asks before a new game, and Keep playing changes nothing", () => {
     const repository = new LocalGameRepository(new MemoryStorage())
     const { view, played } = playing(repository)
     openSheet(view)
 
-    fireEvent.press(view.getByTestId("player-count-3"))
-    expect(view.queryByTestId("game-sheet")).toBeNull()
+    leaveForNewGame(view)
+    expect(view.getByTestId("game-sheet")).toBeTruthy()
     fireEvent.press(view.getByTestId("cancel-end-game-button"))
     expect(repository.loadActiveGame()).toEqual(played)
     expect(view.getAllByTestId(/^life-card-seat-\d+$/)).toHaveLength(2)
+    expect(view.queryByTestId("end-game-dialog")).toBeNull()
   })
 
   it.each([
@@ -110,8 +121,10 @@ describe("Game settings sheet", () => {
     const { view, played } = playing(repository)
     openSheet(view)
 
-    fireEvent.press(view.getByTestId("player-count-3"))
+    leaveForNewGame(view)
     for (const button of buttons) fireEvent.press(view.getByTestId(button))
+    fireEvent.press(view.getByTestId("player-count-3"))
+    startDraft(view)
     const board = repository.loadActiveGame()!
     expect(board.id).not.toBe(played.id)
     expect(board.players).toHaveLength(3)
@@ -133,8 +146,10 @@ describe("Game settings sheet", () => {
     const view = renderBoard(between, repository)
     openSheet(view)
 
-    fireEvent.press(view.getByTestId("player-count-3"))
+    leaveForNewGame(view)
     fireEvent.press(view.getByTestId("confirm-end-match-button"))
+    fireEvent.press(view.getByTestId("player-count-3"))
+    startDraft(view)
     expect(repository.latestMatchGame(won.match!.id)?.match?.result).toBeDefined()
     expect(repository.loadActiveGame()?.players).toHaveLength(3)
     expect(repository.loadActiveGame()?.match).toMatchObject({ bestOf: 3, gameNumber: 1 })
@@ -191,7 +206,7 @@ describe("Game settings sheet", () => {
       fireEvent.press(view.getByTestId("life-seat-1--1"))
       openSheet(view)
 
-      fireEvent.press(view.getByTestId("player-count-3"))
+      leaveForNewGame(view)
       fireEvent.press(view.getByTestId("end-game-winner-0"))
       fireEvent.press(view.getByTestId("confirm-end-game-button"))
       fireEvent.press(view.getByTestId("cancel-end-match-button"))
@@ -214,7 +229,7 @@ describe("Game settings sheet", () => {
       refuse.mockImplementation(save)
       openSheet(view)
 
-      fireEvent.press(view.getByTestId("player-count-3"))
+      leaveForNewGame(view)
       expect(view.getByTestId("end-game-dialog")).toBeTruthy()
       expect(repository.loadActiveGame()?.players).toHaveLength(2)
       expect(repository.loadActiveGame()?.players[0].life).toBe(19)
@@ -222,15 +237,16 @@ describe("Game settings sheet", () => {
 
     it("takes a typed starting life once the field is done, not at each digit", () => {
       const repository = new LocalGameRepository(new MemoryStorage())
-      const { view } = playing(repository)
+      const created = game()
+      repository.saveActiveGame(created)
+      const view = renderBoard(created, repository)
       openSheet(view)
 
       fireEvent.press(view.getByTestId("starting-counter-custom"))
       fireEvent.changeText(view.getByTestId("starting-counter-custom-input"), "3")
       fireEvent.changeText(view.getByTestId("starting-counter-custom-input"), "35")
-      expect(view.queryByTestId("end-game-dialog")).toBeNull()
+      expect(repository.loadActiveGame()?.startingLife).toBe(20)
       fireEvent(view.getByTestId("starting-counter-custom-input"), "submitEditing")
-      fireEvent.press(view.getByTestId("discard-game-button"))
       expect(repository.loadActiveGame()?.startingLife).toBe(35)
     })
 
@@ -258,8 +274,10 @@ describe("Game settings sheet", () => {
       expect(discarded).toBeDefined()
       openSheet(view)
 
-      fireEvent.press(view.getByTestId("player-count-3"))
+      leaveForNewGame(view)
       fireEvent.press(view.getByTestId("confirm-end-match-button"))
+      fireEvent.press(view.getByTestId("player-count-3"))
+      startDraft(view)
       expect(repository.loadActiveGame()?.players).toHaveLength(3)
       expect(repository.recentlyDiscarded()?.id).toBe(discarded?.id)
     })
@@ -274,7 +292,7 @@ describe("Game settings sheet", () => {
       fireEvent.press(view.getByTestId("sheet-swipe-down"))
       openSheet(view)
 
-      fireEvent.press(view.getByTestId("player-count-3"))
+      leaveForNewGame(view)
       fireEvent.press(view.getByTestId("cancel-end-match-button"))
       fadeOut(view)
       fireEvent.press(view.getByTestId("game-menu-button"))
@@ -400,7 +418,7 @@ describe("Game settings sheet", () => {
       const elsewhere = { ...other, players: other.players.map((p) => ({ ...p, life: 15 })) }
       repository.saveActiveGame(elsewhere)
 
-      fireEvent.press(view.getByTestId("player-count-3"))
+      leaveForNewGame(view)
       expect(view.queryByTestId("discard-game-button")).toBeNull()
       expect(view.getByTestId("question-notice-close")).toBeTruthy()
       expect(repository.loadActiveGame()?.id).toBe(elsewhere.id)
@@ -435,7 +453,7 @@ describe("Game settings sheet", () => {
       const view = renderBoard(rolled, repository)
       openSheet(view)
 
-      fireEvent.press(view.getByTestId("player-count-3"))
+      leaveForNewGame(view)
       expect(view.getByTestId("end-game-dialog")).toBeTruthy()
       expect(repository.loadActiveGame()?.id).toBe(rolled.id)
     })
@@ -446,14 +464,16 @@ describe("Game settings sheet", () => {
       openSheet(view)
       const saves = failSaves(repository, (next) => next.id === played.id)
 
-      fireEvent.press(view.getByTestId("player-count-3"))
+      leaveForNewGame(view)
       fireEvent.press(view.getByTestId("end-game-winner-0"))
       fireEvent.press(view.getByTestId("confirm-end-game-button"))
-      expect(view.getByTestId("question-notice-retry")).toBeTruthy()
-      expect(view.queryByTestId("discard-game-button")).toBeNull()
+      expect(view.getByTestId("game-sheet-setup")).toBeTruthy()
+      fireEvent.press(view.getByTestId("player-count-3"))
+      startDraft(view)
+      expect(view.getByText("quota")).toBeTruthy()
+      expect(repository.loadActiveGame()?.players ?? []).not.toHaveLength(3)
       saves.mockRestore()
-      fireEvent.press(view.getByTestId("question-notice-retry"))
-      expect(view.queryByTestId("end-game-dialog")).toBeNull()
+      startDraft(view)
       expect(repository.loadActiveGame()?.players).toHaveLength(3)
       expect(repository.loadHistoryDetail(played.id)?.game.status).toBe("finished")
     })
@@ -464,10 +484,11 @@ describe("Game settings sheet", () => {
       openSheet(view)
       const saves = failSaves(repository, (next) => next.id === played.id)
 
-      fireEvent.press(view.getByTestId("player-count-3"))
+      leaveForNewGame(view)
       fireEvent.press(view.getByTestId("end-game-winner-0"))
       fireEvent.press(view.getByTestId("confirm-end-game-button"))
-      fireEvent.press(view.getByTestId("question-notice-close"))
+      expect(view.getByTestId("game-sheet-setup")).toBeTruthy()
+      fireEvent.press(view.getByTestId("sheet-swipe-down"))
       fadeOut(view)
       saves.mockRestore()
       fireEvent.press(view.getByTestId("rematch-button"))
@@ -491,13 +512,13 @@ describe("Game settings sheet", () => {
       fireEvent.press(view.getByTestId("sheet-swipe-down"))
 
       openSheet(view)
-      fireEvent.press(view.getByTestId("player-count-3"))
+      leaveForNewGame(view)
       expect(view.queryByTestId("end-match-dialog")).toBeNull()
       expect(repository.loadActiveGame()).toBeNull()
 
       saves.mockRestore()
       openSheet(view)
-      fireEvent.press(view.getByTestId("player-count-3"))
+      leaveForNewGame(view)
       expect(view.getByTestId("end-match-dialog")).toBeTruthy()
       expect(repository.loadActiveGame()?.match?.gameNumber).toBe(2)
     })
@@ -572,9 +593,10 @@ describe("Game settings sheet", () => {
       openSheet(view)
       const saves = failSaves(repository, (next) => next.id === played.id)
 
-      fireEvent.press(view.getByTestId("player-count-3"))
+      leaveForNewGame(view)
       fireEvent.press(view.getByTestId("discard-game-button"))
-      fireEvent.press(view.getByTestId("question-notice-close"))
+      expect(view.getByTestId("game-sheet-setup")).toBeTruthy()
+      fireEvent.press(view.getByTestId("sheet-swipe-down"))
       saves.mockRestore()
       expect(repository.recentlyDiscarded()?.id).toBe(played.id)
       expect(repository.loadHistoryDetail(played.id)?.game.status).toBe("abandoned")
@@ -597,9 +619,10 @@ describe("Game settings sheet", () => {
       openSheet(view)
       const saves = failSaves(repository, () => false)
 
-      fireEvent.press(view.getByTestId("player-count-3"))
+      leaveForNewGame(view)
       fireEvent.press(view.getByTestId("confirm-end-match-button"))
-      fireEvent.press(view.getByTestId("question-notice-close"))
+      expect(view.getByTestId("game-sheet-setup")).toBeTruthy()
+      fireEvent.press(view.getByTestId("sheet-swipe-down"))
       fadeOut(view)
       saves.mockRestore()
       expect(repository.latestMatchGame(won.match!.id)?.match?.result).toBeDefined()
@@ -617,11 +640,12 @@ describe("Game settings sheet", () => {
       openSheet(view)
       const saves = failSaves(repository, (next) => next.match?.id === first.match!.id)
 
-      fireEvent.press(view.getByTestId("player-count-3"))
+      leaveForNewGame(view)
       fireEvent.press(view.getByTestId("end-game-winner-0"))
       fireEvent.press(view.getByTestId("confirm-end-game-button"))
       fireEvent.press(view.getByTestId("confirm-end-match-button"))
-      fireEvent.press(view.getByTestId("question-notice-close"))
+      expect(view.getByTestId("game-sheet-setup")).toBeTruthy()
+      fireEvent.press(view.getByTestId("sheet-swipe-down"))
       fadeOut(view)
       saves.mockRestore()
       expect(view.queryByTestId("next-game-button")).toBeNull()
@@ -646,7 +670,7 @@ describe("Game settings sheet", () => {
       repository.saveActiveGame(elsewhere)
       openSheet(view)
 
-      fireEvent.press(view.getByTestId("player-count-3"))
+      leaveForNewGame(view)
       expect(view.getByTestId("question-notice-close")).toBeTruthy()
       expect(view.queryByTestId("discard-game-button")).toBeNull()
       expect(repository.loadActiveGame()).toEqual(elsewhere)
@@ -694,7 +718,7 @@ describe("Game settings sheet", () => {
       repository.savePendingMatchEnd(capped.match!.id)
       openSheet(view)
 
-      fireEvent.press(view.getByTestId("player-count-3"))
+      leaveForNewGame(view)
       fireEvent.press(view.getByTestId("discard-game-button"))
       expect(view.getByTestId("question-notice-close")).toBeTruthy()
       expect(view.queryByTestId("confirm-end-match-button")).toBeNull()
@@ -722,11 +746,13 @@ describe("Game settings sheet", () => {
       openSheet(view)
       const saves = failSaves(repository, () => false)
 
-      fireEvent.press(view.getByTestId("player-count-3"))
+      leaveForNewGame(view)
       fireEvent.press(view.getByTestId("confirm-end-match-button"))
-      expect(view.getByTestId("question-notice-retry")).toBeTruthy()
+      fireEvent.press(view.getByTestId("player-count-3"))
+      startDraft(view)
+      expect(view.getByText("quota")).toBeTruthy()
       saves.mockRestore()
-      fireEvent.press(view.getByTestId("question-notice-retry"))
+      startDraft(view)
       expect(repository.loadActiveGame()?.players).toHaveLength(3)
       expect(repository.recentlyDiscarded()?.id).toBe(discarded?.id)
     })
@@ -744,7 +770,7 @@ describe("Game settings sheet", () => {
       fireEvent.press(view.getByTestId("life-seat-1--1"))
       openSheet(view)
 
-      fireEvent.press(view.getByTestId("player-count-3"))
+      leaveForNewGame(view)
       expect(alert).toHaveBeenLastCalledWith(
         "Can't save this game",
         "The change didn't apply. Try it again from Game.",
@@ -752,7 +778,7 @@ describe("Game settings sheet", () => {
       expect(view.queryByTestId("end-game-dialog")).toBeNull()
       refuse.mockImplementation(save)
       openSheet(view)
-      fireEvent.press(view.getByTestId("player-count-3"))
+      leaveForNewGame(view)
       expect(view.getByTestId("end-game-dialog")).toBeTruthy()
     })
   })
@@ -773,7 +799,7 @@ describe("Game settings sheet", () => {
       refuse.mockImplementation(save)
       openSheet(view)
 
-      fireEvent.press(view.getByTestId("player-count-3"))
+      leaveForNewGame(view)
       expect(alert).toHaveBeenLastCalledWith(
         "The current game changed. Check it before ending it.",
         undefined,
@@ -825,7 +851,7 @@ describe("Game settings sheet", () => {
       openSheet(view)
       const saves = jest.spyOn(repository, "saveActiveGame")
 
-      fireEvent.press(view.getByTestId("player-count-3"))
+      leaveForNewGame(view)
       fireEvent.press(view.getByTestId("end-game-winner-0"))
       fireEvent.press(view.getByTestId("confirm-end-game-button"))
       const nextGame = saves.mock.calls.filter(([saved]) => saved.match?.gameNumber === 2)
@@ -851,7 +877,7 @@ describe("Game settings sheet", () => {
       refuse.mockImplementation(save)
       openSheet(view)
 
-      fireEvent.press(view.getByTestId("player-count-3"))
+      leaveForNewGame(view)
       expect(repository.loadActiveGame()?.players[0].life).toBe(18)
       expect(view.getByTestId("end-game-dialog")).toBeTruthy()
       now.mockRestore()
@@ -868,10 +894,12 @@ describe("Game settings sheet", () => {
         save(next)
       })
 
-      fireEvent.press(view.getByTestId("player-count-3"))
+      leaveForNewGame(view)
       fireEvent.press(view.getByTestId("end-game-winner-0"))
       fireEvent.press(view.getByTestId("confirm-end-game-button"))
-      expect(view.getByTestId("question-notice-retry")).toBeTruthy()
+      fireEvent.press(view.getByTestId("player-count-3"))
+      startDraft(view)
+      expect(view.getByText("quota")).toBeTruthy()
       const rematch = repository.loadActiveGame()
       expect(rematch?.id).not.toBe(played.id)
       expect(rematch?.players).toHaveLength(2)
@@ -910,27 +938,32 @@ describe("Game settings sheet", () => {
     })
   })
 
-  it("lets players browse game systems mid-game in place without prompting until a format is picked", () => {
+  it("browses the next game's system in the sheet and applies it from Start", () => {
     const repository = new LocalGameRepository(new MemoryStorage())
     const { view, played } = playing(repository)
     openSheet(view)
+
+    leaveForNewGame(view)
+    fireEvent.press(view.getByTestId("discard-game-button"))
+    expect(view.getByTestId("game-sheet-setup")).toBeTruthy()
+    expect(repository.loadHistoryDetail(played.id)?.game.status).toBe("abandoned")
+    expect(repository.loadActiveGame()?.system).not.toBe("ygo")
 
     fireEvent.press(view.getByTestId("game-picker-trigger"))
     expect(view.getByTestId("game-picker-games")).toBeTruthy()
     fireEvent.press(view.getByTestId("game-tab-ygo"))
     expect(view.getByTestId("game-picker-formats")).toBeTruthy()
-    expect(view.queryByTestId("end-game-dialog")).toBeNull()
-    expect(repository.loadActiveGame()).toEqual(played)
-
     fireEvent.press(view.getByTestId("game-picker-back"))
     fireEvent.press(view.getByTestId("game-picker-close"))
-    expect(view.getByTestId("game-picker-trigger")).toBeTruthy()
-    expect(view.queryByTestId("end-game-dialog")).toBeNull()
+    expect(repository.loadActiveGame()?.system).not.toBe("ygo")
 
     fireEvent.press(view.getByTestId("game-picker-trigger"))
     fireEvent.press(view.getByTestId("game-tab-ygo"))
     fireEvent.press(view.getByTestId("game-type-ygo-advanced"))
-    expect(view.queryByTestId("game-sheet")).toBeNull()
-    expect(view.getByTestId("end-game-dialog")).toBeTruthy()
+    expect(view.getByTestId("game-sheet")).toBeTruthy()
+    expect(repository.loadActiveGame()?.system).not.toBe("ygo")
+    startDraft(view)
+    expect(repository.loadActiveGame()?.system).toBe("ygo")
+    expect(repository.loadActiveGame()?.format).toBe("advanced")
   })
 })
