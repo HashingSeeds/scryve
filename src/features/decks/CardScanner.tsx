@@ -539,6 +539,7 @@ export function CardScanner({
     finish: CardFinish
     condition: CardCondition
     evidence: PrintingEvidence
+    artSelected: boolean
     acceptedAt: number
   }>(undefined)
   const rejectedBySetLock = useRef(new Set<string>())
@@ -693,6 +694,7 @@ export function CardScanner({
     card: Omit<ScannedCard, "id" | "state">,
     evidence: PrintingEvidence = "setAndNumber",
     bottomLines?: readonly string[],
+    artSelected = false,
   ) {
     const id = nextId.current++
     const scanned: ScannedCard = {
@@ -736,6 +738,7 @@ export function CardScanner({
       finish: card.finish,
       condition: card.condition,
       evidence,
+      artSelected,
       acceptedAt,
     }
     setAdded((current) => [scanned, ...current])
@@ -863,6 +866,8 @@ export function CardScanner({
       nextPrinting.printingId !== last.printingId &&
       (wantsPrintingRefine || refined.artHashSelected),
     )
+    // why: an art-confirmed row already knows which parallel it is, so a different art means a different card is in view, not a better read of this one.
+    if (last.artSelected && refined.artHashSelected && printingChanged) return
     // why: a tied hash resolves the default printing, which may not support the finish the accepted one does.
     const committed = printingChanged
       ? nextPrinting
@@ -1006,8 +1011,10 @@ export function CardScanner({
       : { match: undefined, peeking: [] }
     const now = Date.now()
     for (const peekingName of peeking) {
-      if (recentSeenAtByName.current.has(peekingName)) {
-        recentSeenAtByName.current.set(peekingName, now)
+      for (const key of recentSeenAtByName.current.keys()) {
+        // why: One Piece keys recent sightings by name plus code, so a peeking card refreshes by its name part.
+        if (scanFrameName(key) === peekingName)
+          recentSeenAtByName.current.set(key, now)
       }
     }
     if (frameBottomHint.isToken) session.current.tokenSkipped += 1
@@ -1095,7 +1102,12 @@ export function CardScanner({
         })
       : firstResolved
     const evidence = printingEvidence(game, bottomHint, lockedSet, resolved.printing)
-    const frameKey = scanFrameKey(scanProfile, match.name, bottomHint)
+    // why: an OCR misread of the code must not split the frame into a second card, so only a code the catalog confirms keys the frame.
+    const confirmedCode =
+      Boolean(resolved.printing) &&
+      bottomHint.collectorNumber?.trim().toUpperCase() ===
+        resolved.printing?.collectorNumber?.trim().toUpperCase()
+    const frameKey = scanFrameKey(scanProfile, match.name, confirmedCode ? bottomHint : {})
     const held = nameInFrame.current
     if (held && sameScanFrame(scanProfile, held, frameKey)) {
       const refinedFrameKey = frameKey === match.name ? held : frameKey
@@ -1128,9 +1140,7 @@ export function CardScanner({
       nameInFrame.current !== frameKey
     if (withinCooldown && !outlinedNewCard) {
       recentSeenAtByName.current.set(frameKey, Date.now())
-      if (sameScanFrame(scanProfile, held, frameKey)) {
-        maybeUpgradeLastAccepted(match.name, bottomHint, frameHasFoilStar, lockedSet)
-      }
+      maybeUpgradeLastAccepted(match.name, bottomHint, frameHasFoilStar, lockedSet)
       candidateName.current = undefined
       candidateBottomLines.current = []
       candidateFoilStar.current = false
@@ -1210,6 +1220,7 @@ export function CardScanner({
       },
       evidence,
       combinedBottomLines,
+      resolved.artHashSelected,
     )
     heldScanId.current = scanId
     if (scanId !== undefined) cameraScanIdByName.current.set(frameKey, scanId)
@@ -1373,12 +1384,13 @@ export function CardScanner({
     card: Omit<ScannedCard, "id" | "state">,
     evidence: PrintingEvidence = "setAndNumber",
     bottomLines?: readonly string[],
+    artSelected = false,
   ) {
     if (inDeckAlready(card.name)) {
       skip(card.name)
       return undefined
     }
-    return add(card, evidence, bottomLines)
+    return add(card, evidence, bottomLines, artSelected)
   }
 
   function correct(wrong: ScannedCard, name?: string) {

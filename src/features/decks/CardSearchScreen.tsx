@@ -1300,8 +1300,9 @@ export function CardSearch({
         if (!printing) {
           return { error: translate("decks:cardScan.notFound", { card: name }) }
         }
+        // why: the printings DB lowercases the collector number, while the local-cards pack keys cards by the printed code.
         const local =
-          game === "onepiece" ? catalogDb.getLocalCard(game, printing.collectorNumber) : undefined
+          game === "onepiece" ? catalogDb.getLocalCard(game, printing.cardId) : undefined
         const catalogCard: SearchCard = {
           game: system,
           identityNamespace,
@@ -1407,6 +1408,12 @@ export function CardSearch({
     if (previous.scryfallId === update.printingId || previous.printingId === update.printingId) {
       return previous
     }
+    const printing = catalogDb.getPrinting(game, update.printingId)
+    // why: a corrected printing can be a different card, so on One Piece its category follows the new card.
+    const category =
+      !previous.scryfallId && game === "onepiece" && printing?.cardId
+        ? (catalogDb.getLocalCard(game, printing.cardId)?.category ?? previous.category)
+        : previous.category
     const updated: ListEntry = {
       ...previous,
       ...(previous.scryfallId
@@ -1415,9 +1422,19 @@ export function CardSearch({
             printingId: update.printingId,
             setCode: update.setCode,
             collectorNumber: update.collectorNumber,
+            cardId: printing?.cardId ?? previous.cardId,
+            category,
           }),
       imageUrl: update.imageUrl ?? previous.imageUrl,
       smallImageUrl: update.smallImageUrl ?? update.imageUrl ?? previous.smallImageUrl,
+    }
+    // why: a section the card auto-landed in follows the corrected card; one a person chose stays.
+    if (
+      !previous.scryfallId &&
+      previous.section !== undefined &&
+      previous.section === landingSection(previous, "main")
+    ) {
+      updated.section = landingSection(updated, "main")
     }
     const error = onReplace ? onReplace(previous, updated) : onAdd?.(updated)
     if (error) return undefined

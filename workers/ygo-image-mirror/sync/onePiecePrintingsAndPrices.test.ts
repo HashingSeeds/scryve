@@ -117,6 +117,7 @@ describe("onePiecePrintingsAndPrices", () => {
     const revision = decoded.printings.find((printing) => printing.printingId === "tcg:9002")
     expect(original?.variant).toBeUndefined()
     expect(original?.artHash).toBe("0c0c88b024267650")
+    expect(original?.setName).toBe("ST01: Straw Hat Crew")
     expect(revision?.variant).toBe("Revision")
     expect(revision?.artHash).toBe("a7834d4dd263670d")
     expect(readArtHash).toHaveBeenCalledTimes(2)

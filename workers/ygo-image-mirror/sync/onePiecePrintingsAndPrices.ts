@@ -151,7 +151,13 @@ export async function buildOnePiecePrintingsAndPrices(
   for (const card of cards) {
     if (seen.has(card.productId)) continue
     seen.add(card.productId)
-    if (!sets[card.setCode]) sets[card.setCode] = card.setName
+    // why: a reprint group shares the set code, and the original group's name is the one players know.
+    if (
+      !sets[card.setCode] ||
+      (/revision|reprint/i.test(sets[card.setCode] ?? "") &&
+        !/revision|reprint/i.test(card.setName))
+    )
+      sets[card.setCode] = card.setName
     const printingId = `tcg:${card.productId}`
     const row: MtgPrintingTuple = [
       printingId,
