@@ -171,4 +171,168 @@ describe("PrintingPickerSheet", () => {
       }),
     )
   })
+
+  it("lists all Pokémon printings by name and matches unpadded #collector filters", () => {
+    const sets = [
+      ["aor", "52/98"],
+      ["asr", "060/189"],
+      ["bkt", "68/162"],
+      ["bus", "91/147"],
+      ["cec", "80/236"],
+      ["cre", "59/198"],
+      ["df", "60/101"],
+      ["em", "61/106"],
+      ["lot", "139/214"],
+      ["paf", "160/91"],
+      ["sit", "067/195"],
+    ] as const
+    catalogDb.replacePrintings(
+      "pokemon",
+      sets.map(([setCode, collectorNumber]) => ({
+        game: "pokemon",
+        printingId: `ralts-${setCode}`,
+        cardId: `ralts-${setCode}`,
+        name: "Ralts",
+        nameNormalized: "ralts",
+        setCode,
+        setName: setCode.toUpperCase(),
+        collectorNumber,
+        rarity: "common",
+        finishes: ["nonfoil", "reverse_holo"],
+      })),
+      "v1",
+    )
+
+    const view = render(
+      <ThemeProvider initialContext="dark">
+        <PrintingPickerSheet
+          visible
+          game="pokemon"
+          cardName="Ralts"
+          cardId="ralts-aor"
+          selectedPrintingId="ralts-aor"
+          choosesCopy
+          onPick={jest.fn()}
+          onClose={jest.fn()}
+        />
+      </ThemeProvider>,
+    )
+
+    expect(rowIds(view)).toHaveLength(10)
+    fireEvent.changeText(screen.getByTestId("printing-filter-input"), "sit")
+    expect(rowIds(view)).toEqual(["ralts-sit"])
+
+    fireEvent.changeText(screen.getByTestId("printing-filter-input"), "#60")
+    expect(rowIds(view)).toEqual(["ralts-asr", "ralts-df"])
+
+    fireEvent.changeText(screen.getByTestId("printing-filter-input"), "#60/189")
+    expect(rowIds(view)).toEqual(["ralts-asr"])
+  })
+
+  it("shows foil-treatment pills only when present, pins same-number siblings, and switches to Cosmos Holo", () => {
+    catalogDb.replacePrintings(
+      "pokemon",
+      [
+        {
+          game: "pokemon",
+          printingId: "base3-5",
+          cardId: "base3-5",
+          name: "Gengar",
+          nameNormalized: "gengar",
+          setCode: "fo",
+          setName: "Fossil",
+          collectorNumber: "5/62",
+          finishes: ["foil"],
+        },
+        {
+          game: "pokemon",
+          printingId: "me03-050",
+          cardId: "me03-050",
+          name: "Gengar",
+          nameNormalized: "gengar",
+          setCode: "por",
+          setName: "Perfect Order",
+          collectorNumber: "050/88",
+          finishes: ["foil", "reverse_holo"],
+        },
+        {
+          game: "pokemon",
+          printingId: "tcg:709697",
+          cardId: "tcg:709697",
+          name: "Gengar",
+          nameNormalized: "gengar",
+          setCode: "ble",
+          setName: "Blister Exclusives",
+          collectorNumber: "050/088",
+          finishes: ["foil"],
+          variant: "Cosmos Holo",
+        },
+        {
+          game: "pokemon",
+          printingId: "tcg:685555",
+          cardId: "tcg:685555",
+          name: "Gengar",
+          nameNormalized: "gengar",
+          setCode: "mcap",
+          setName: "Miscellaneous Cards & Products",
+          collectorNumber: "050/088",
+          finishes: ["foil"],
+          variant: "Cosmos Holo · Gamestop Exclusive",
+        },
+      ],
+      "v1",
+    )
+    catalogDb.replacePrices("pokemon", [
+      {
+        game: "pokemon",
+        printingId: "me03-050",
+        finish: "foil",
+        source: "tcgplayer",
+        currency: "USD",
+        retailCents: 45,
+        updatedAt: "2026-12-14T00:00:00Z",
+      },
+      {
+        game: "pokemon",
+        printingId: "tcg:709697",
+        finish: "foil",
+        source: "tcgplayer",
+        currency: "USD",
+        retailCents: 740,
+        updatedAt: "2026-12-14T00:00:00Z",
+      },
+    ])
+
+    const onPick = jest.fn()
+    const view = render(
+      <ThemeProvider initialContext="dark">
+        <PrintingPickerSheet
+          visible
+          game="pokemon"
+          cardName="Gengar"
+          cardId="me03-050"
+          selectedPrintingId="me03-050"
+          initialFinish="foil"
+          choosesCopy
+          onPick={onPick}
+          onClose={jest.fn()}
+        />
+      </ThemeProvider>,
+    )
+
+    expect(rowIds(view)).toEqual(["me03-050", "tcg:709697", "tcg:685555", "base3-5"])
+    expect(screen.queryByText("Nonfoil")).toBeNull()
+    expect(screen.getByText("Cosmos Holo")).toBeTruthy()
+
+    fireEvent.press(screen.getByText("Cosmos Holo"))
+    expect(rowIds(view)[0]).toBe("tcg:709697")
+    fireEvent.press(screen.getByTestId("printing-option-tcg:709697"))
+    expect(onPick).toHaveBeenCalledWith(
+      expect.objectContaining({
+        printing: expect.objectContaining({ printingId: "tcg:709697", variant: "Cosmos Holo" }),
+        finish: "foil",
+        retailCents: 740,
+      }),
+    )
+  })
 })

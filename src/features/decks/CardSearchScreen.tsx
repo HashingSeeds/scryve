@@ -26,10 +26,11 @@ import { Button } from "@/components/Button"
 import type { BuyPrinting, FocusedCardDetails } from "@/components/CardFocusDialog"
 import { CardFocusDialog, cardColorIdentityLabel, colorLabel } from "@/components/CardFocusDialog"
 import { CardImage } from "@/components/CardImage"
+import { DeckActionsSheet } from "@/components/DeckActionsSheet"
 import { DialogCard, $dialogActions, $dialogButton } from "@/components/DialogCard"
 import { FilterButton, FilterPill, FilterGroup } from "@/components/FilterPill"
 import { Header, HeaderBack, HeaderIcon } from "@/components/Header"
-import { PressableIcon } from "@/components/Icon"
+import { Icon, PressableIcon } from "@/components/Icon"
 import { SectionHeader } from "@/components/NumberLane"
 import { RetryableError } from "@/components/RetryableError"
 import { Screen } from "@/components/Screen"
@@ -66,6 +67,7 @@ import {
   cardFilterLabel,
   cardFilterOptionLabel,
   localizedDeckSections,
+  playSystemId,
   playSystemShortLabel,
 } from "@/features/game/playSystems"
 import { VISIBLE_SYSTEM_IDS } from "@/features/game/systemVisibility"
@@ -556,6 +558,7 @@ export function CardSearch({
   })
   const needsKeywords = (picked.keyword?.length ?? 0) > 0
   const [filtersOpen, setFiltersOpen] = useState(false)
+  const [choosingGame, setChoosingGame] = useState(false)
   const [filterActionsHeight, setFilterActionsHeight] = useState(0)
   // why: the sheet's groups skip renders their picks didn't change, so their handlers keep one identity.
   const stable = useStableCallbacks()
@@ -1190,11 +1193,27 @@ export function CardSearch({
     card: SearchCard,
     override?: Pick<ScannedPrintingOverride, "printingId" | "imageUrl" | "smallImageUrl">,
   ): SearchCard {
-    if (!override?.printingId || !("scryfallId" in card)) return card
+    if (!override?.printingId) return card
     const printing = catalogDb.getPrinting(game, override.printingId)
+    if ("scryfallId" in card) {
+      return {
+        ...card,
+        scryfallId: override.printingId,
+        imageUrl: printing?.imageUrl ?? override.imageUrl ?? card.imageUrl,
+        smallImageUrl:
+          printing?.smallImageUrl ??
+          override.smallImageUrl ??
+          override.imageUrl ??
+          card.smallImageUrl,
+      }
+    }
     return {
       ...card,
-      scryfallId: override.printingId,
+      cardId: printing?.cardId ?? card.cardId,
+      printingId: override.printingId,
+      providerCardId: printing?.cardId ?? card.providerCardId,
+      setCode: printing?.setCode ?? card.setCode,
+      collectorNumber: printing?.collectorNumber ?? card.collectorNumber,
       imageUrl: printing?.imageUrl ?? override.imageUrl ?? card.imageUrl,
       smallImageUrl:
         printing?.smallImageUrl ??
@@ -1269,6 +1288,51 @@ export function CardSearch({
     const missingIndexes: number[] = []
     const missingNames: string[] = []
 
+    if (!filtersCards) {
+      const system = playSystemId(game)
+      const identityNamespace =
+        systemDefinition(system)?.integration.identityNamespace ?? `${system}-card`
+      return names.map((name, index) => {
+        const override = overrides?.[index]
+        const printing =
+          (override?.printingId ? catalogDb.getPrinting(game, override.printingId) : undefined) ??
+          catalogDb.findPrintingsByName(game, normalizePrintingName(name))[0]
+        if (!printing) {
+          return { error: translate("decks:cardScan.notFound", { card: name }) }
+        }
+        const catalogCard: SearchCard = {
+          game: system,
+          identityNamespace,
+          cardId: printing.cardId,
+          providerCardId: printing.cardId,
+          printingId: printing.printingId,
+          name: printing.name,
+          setCode: printing.setCode,
+          collectorNumber: printing.collectorNumber,
+          rarity: printing.rarity,
+          imageUrl: printing.imageUrl,
+          smallImageUrl: printing.smallImageUrl,
+          facets: [],
+          faces: [
+            {
+              index: 0,
+              name: printing.name,
+              ...(printing.imageUrl ? { imageUrl: printing.imageUrl } : {}),
+              ...(printing.smallImageUrl ? { smallImageUrl: printing.smallImageUrl } : {}),
+            },
+          ],
+        }
+        try {
+          return addScanned(name, catalogCard, override)
+        } catch (cause) {
+          return {
+            error: convexErrorMessage(cause, translate("decks:cardScan.addFailed")),
+            retryable: false,
+          }
+        }
+      })
+    }
+
     names.forEach((name, index) => {
       const localCard = magicCards?.byName.get(name)
       if (!localCard) {
@@ -1337,10 +1401,18 @@ export function CardSearch({
   }
 
   function reprintListed(previous: ListEntry, update: ScannedPrintingUpdate) {
-    if (previous.scryfallId === update.printingId) return previous
+    if (previous.scryfallId === update.printingId || previous.printingId === update.printingId) {
+      return previous
+    }
     const updated: ListEntry = {
       ...previous,
-      scryfallId: update.printingId,
+      ...(previous.scryfallId
+        ? { scryfallId: update.printingId }
+        : {
+            printingId: update.printingId,
+            setCode: update.setCode,
+            collectorNumber: update.collectorNumber,
+          }),
       imageUrl: update.imageUrl ?? previous.imageUrl,
       smallImageUrl: update.smallImageUrl ?? update.imageUrl ?? previous.smallImageUrl,
     }
@@ -1776,6 +1848,13 @@ export function CardSearch({
     </TextField>
   )
 
+  const switchesGame = Boolean(onGameChange && !choosingCommander)
+  const headerTitle = choosingCommander
+    ? translate("systems:section.commander")
+    : switchesGame
+      ? playSystemShortLabel(game)
+      : translate(lookup ? "decks:cardSearch.lookupTitle" : "decks:cardSearch.title")
+
   const content = (
     <>
       <Screen
@@ -1785,21 +1864,18 @@ export function CardSearch({
         contentContainerStyle={$screen}
       >
         <Header
-          title={translate(
-            choosingCommander
-              ? "systems:section.commander"
-              : lookup
-                ? "decks:cardSearch.lookupTitle"
-                : "decks:cardSearch.title",
-          )}
+          title={headerTitle}
           titleAccessory={
             busy ? (
               <ActivityIndicator
                 color={theme.colors.textDim}
                 accessibilityLabel={translate("decks:cardSearch.searching")}
               />
+            ) : switchesGame ? (
+              <Icon icon="chevronDown" size={16} color={theme.colors.textDim} />
             ) : undefined
           }
+          onTitlePress={switchesGame ? () => setChoosingGame(true) : undefined}
           LeftActionComponent={
             back ? (
               <HeaderBack testID="card-search-back" {...back} />
@@ -2341,9 +2417,26 @@ export function CardSearch({
           </View>
         </DialogCard>
       ) : null}
+      {switchesGame && onGameChange ? (
+        <DeckActionsSheet
+          testID="card-search-system-sheet"
+          visible={choosingGame}
+          actions={VISIBLE_SYSTEM_IDS.map((id) => ({
+            id: `system-${id}`,
+            label: playSystemShortLabel(id),
+            selected: id === game,
+            onPress: () => {
+              setChoosingGame(false)
+              if (id !== game) onGameChange(id)
+            },
+          }))}
+          onClose={() => setChoosingGame(false)}
+        />
+      ) : null}
       {scanning ? (
         <CardScanner
           game={game}
+          onGameChange={onGameChange}
           nameIndex={nameIndex}
           singleton={picksCommander(game, format)}
           copiesInDeck={(name) =>
@@ -2356,7 +2449,7 @@ export function CardSearch({
                 )
           }
           addCards={addScannedCards}
-          instantLocalLookup={Boolean(magicCards)}
+          instantLocalLookup={Boolean(magicCards) || !filtersCards}
           removeCard={onRemove ? removeScannedCard : undefined}
           onUpdatePrinting={onRemove ? updateScannedPrinting : undefined}
           onRead={__DEV__ ? recordScanRead : undefined}

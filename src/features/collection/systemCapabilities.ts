@@ -8,7 +8,7 @@ export const STORES = {
 } as const
 
 export type Store = keyof typeof STORES
-export type ScanProfile = "mtg" | "pokemon" | "ygo"
+export type ScanProfile = "magic" | "pokemon_tcg" | "yugioh"
 
 export interface TcgplayerProductLine {
   readonly productLine: string
@@ -18,8 +18,11 @@ export interface TcgplayerProductLine {
 
 export interface SystemCommerceCapabilities {
   readonly printingsAndPrices: boolean
+  readonly printingsPackRevision?: string
   readonly scanning: boolean
   readonly scanProfile?: ScanProfile
+  readonly foilStarDetection?: boolean
+  readonly printingLevelIdentity?: boolean
   readonly finishes: readonly CardFinish[]
   readonly stores: readonly Store[]
   readonly tcgplayer?: TcgplayerProductLine
@@ -36,8 +39,11 @@ export const SYSTEM_COMMERCE_CAPABILITIES: Readonly<Record<SystemId, SystemComme
   {
     mtg: {
       printingsAndPrices: true,
+      // why: bumping this downloads the MTG pack again once on every install, past the CDN's day-long copy, for the artist column added in schema 6.
+      printingsPackRevision: "artist2",
       scanning: true,
-      scanProfile: "mtg",
+      scanProfile: "magic",
+      foilStarDetection: true,
       finishes: ["nonfoil", "foil", "etched"],
       stores: ["cardkingdom", "manapool", "tcgplayer"],
       tcgplayer: {
@@ -47,10 +53,13 @@ export const SYSTEM_COMMERCE_CAPABILITIES: Readonly<Record<SystemId, SystemComme
       },
     },
     pokemon: {
-      printingsAndPrices: false,
-      scanning: false,
-      finishes: ["nonfoil", "foil"],
-      stores: [],
+      printingsAndPrices: true,
+      printingsPackRevision: "variants1",
+      scanning: true,
+      scanProfile: "pokemon_tcg",
+      printingLevelIdentity: true,
+      finishes: ["nonfoil", "foil", "reverse_holo"],
+      stores: ["tcgplayer"],
       tcgplayer: {
         productLine: "Pokemon",
         searchSlug: "pokemon",
@@ -58,10 +67,11 @@ export const SYSTEM_COMMERCE_CAPABILITIES: Readonly<Record<SystemId, SystemComme
       },
     },
     ygo: {
-      printingsAndPrices: false,
-      scanning: false,
-      finishes: ["nonfoil"],
-      stores: [],
+      printingsAndPrices: true,
+      scanning: true,
+      scanProfile: "yugioh",
+      finishes: ["nonfoil", "first_ed"],
+      stores: ["tcgplayer"],
       tcgplayer: {
         productLine: "YuGiOh",
         searchSlug: "yugioh",

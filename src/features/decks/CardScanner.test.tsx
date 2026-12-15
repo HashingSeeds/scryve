@@ -8,7 +8,7 @@ import { captureAnalytics } from "@/utils/analytics"
 import { resetReducedMotionCacheForTests } from "@/utils/useReducedMotion"
 
 import { cardNameIndex } from "./cardNameMatch"
-import { CardScanner, type ScannedCardAdd } from "./CardScanner"
+import { CardScanner, reconcileReadWithHint, type ScannedCardAdd } from "./CardScanner"
 import { SCAN_FLIGHT_MS } from "./ScanFlight"
 import {
   scanHaptic,
@@ -1906,4 +1906,270 @@ test("accepts an outlined second copy after another card and shows the paused sa
   } finally {
     jest.useRealTimers()
   }
+})
+
+test("reconcileReadWithHint promotes foil-dropped base names via collector ratio and falls back to unique ratio or passcode", () => {
+  catalogDb.clearAll()
+  catalogDb.replacePrintings(
+    "pokemon",
+    [
+      {
+        game: "pokemon",
+        printingId: "em-4",
+        cardId: "em-4",
+        name: "Gardevoir",
+        nameNormalized: "gardevoir",
+        setCode: "em",
+        collectorNumber: "4/106",
+        finishes: ["nonfoil"],
+      },
+      {
+        game: "pokemon",
+        printingId: "bw1-112",
+        cardId: "bw1-112",
+        name: "Metal Energy",
+        nameNormalized: "metal energy",
+        setCode: "blw",
+        collectorNumber: "112/114",
+        finishes: ["nonfoil"],
+      },
+      {
+        game: "pokemon",
+        printingId: "xy11-112",
+        cardId: "xy11-112",
+        name: "M Gardevoir EX",
+        nameNormalized: "m gardevoir ex",
+        setCode: "sts",
+        collectorNumber: "112/114",
+        finishes: ["foil"],
+      },
+      {
+        game: "pokemon",
+        printingId: "sv04.5-025",
+        cardId: "sv04.5-025",
+        name: "Natu",
+        nameNormalized: "natu",
+        setCode: "paf",
+        collectorNumber: "025/91",
+        finishes: ["nonfoil"],
+      },
+      {
+        game: "pokemon",
+        printingId: "swsh2-139",
+        cardId: "swsh2-139",
+        name: "Zacian",
+        nameNormalized: "zacian",
+        setCode: "rcl",
+        collectorNumber: "139/192",
+        finishes: ["nonfoil", "reverse_holo"],
+      },
+      {
+        game: "pokemon",
+        printingId: "svp-193",
+        cardId: "svp-193",
+        name: "Hop's Zacian ex",
+        nameNormalized: "hops zacian ex",
+        setCode: "svp",
+        collectorNumber: "193/225",
+        finishes: ["foil"],
+      },
+      {
+        game: "pokemon",
+        printingId: "svp-198",
+        cardId: "svp-198",
+        name: "Zacian ex",
+        nameNormalized: "zacian ex",
+        setCode: "svp",
+        collectorNumber: "198/225",
+        finishes: ["foil"],
+      },
+    ],
+    "v1",
+  )
+  catalogDb.replacePrintings(
+    "ygo",
+    [
+      {
+        game: "ygo",
+        printingId: "tcg:687136",
+        cardId: "66975205",
+        name: "Yummyusment☆Mignon",
+        nameNormalized: "yummyusment☆mignon",
+        setCode: "ra05",
+        collectorNumber: "RA05-EN073",
+        finishes: ["first_ed"],
+      },
+    ],
+    "v1",
+  )
+
+  expect(
+    reconcileReadWithHint(
+      "pokemon",
+      { name: "Gardevoir", similarity: 1 },
+      { collectorNumber: "112", collectorDenominator: "114" },
+    ),
+  ).toEqual({
+    read: { name: "M Gardevoir EX", similarity: 0.99 },
+    usedCollectorFallback: true,
+  })
+  expect(
+    reconcileReadWithHint("pokemon", undefined, {
+      collectorNumber: "25",
+      collectorDenominator: "91",
+    }),
+  ).toEqual({
+    read: { name: "Natu", similarity: 0.99 },
+    usedCollectorFallback: true,
+  })
+  expect(
+    reconcileReadWithHint("pokemon", { name: "Zacian", similarity: 1 }, { ruleBoxSuffix: "ex" }),
+  ).toEqual({
+    read: { name: "Zacian ex", similarity: 0.99 },
+    usedCollectorFallback: true,
+  })
+  expect(
+    reconcileReadWithHint("pokemon", { name: "Zacian", similarity: 1 }, { setCode: "svp" }),
+  ).toEqual({
+    read: { name: "Zacian ex", similarity: 0.99 },
+    usedCollectorFallback: true,
+  })
+  expect(reconcileReadWithHint("ygo", undefined, { passcode: "66975205" })).toEqual({
+    read: { name: "Yummyusment☆Mignon", similarity: 0.99 },
+    usedCollectorFallback: true,
+  })
+  catalogDb.clearAll()
+})
+
+test("holding a Pokémon card while bottom-strip OCR flickers on and off upgrades once without duplicate scans", async () => {
+  catalogDb.clearAll()
+  catalogDb.replacePrintings(
+    "pokemon",
+    [
+      {
+        game: "pokemon",
+        printingId: "sm12-78",
+        cardId: "sm12-78",
+        name: "Natu",
+        nameNormalized: "natu",
+        setCode: "cec",
+        collectorNumber: "78/236",
+        finishes: ["nonfoil"],
+      },
+      {
+        game: "pokemon",
+        printingId: "sv04.5-025",
+        cardId: "sv04.5-025",
+        name: "Natu",
+        nameNormalized: "natu",
+        setCode: "paf",
+        collectorNumber: "025/91",
+        finishes: ["nonfoil"],
+      },
+      {
+        game: "pokemon",
+        printingId: "swsh2-139",
+        cardId: "swsh2-139",
+        name: "Zacian",
+        nameNormalized: "zacian",
+        setCode: "rcl",
+        collectorNumber: "139/192",
+        finishes: ["nonfoil", "reverse_holo"],
+      },
+      {
+        game: "pokemon",
+        printingId: "svp-193",
+        cardId: "svp-193",
+        name: "Hop's Zacian ex",
+        nameNormalized: "hops zacian ex",
+        setCode: "svp",
+        collectorNumber: "193/225",
+        finishes: ["foil"],
+      },
+      {
+        game: "pokemon",
+        printingId: "svp-198",
+        cardId: "svp-198",
+        name: "Zacian ex",
+        nameNormalized: "zacian ex",
+        setCode: "svp",
+        collectorNumber: "198/225",
+        finishes: ["foil"],
+      },
+    ],
+    "v1",
+  )
+  const onScanPrinting = jest.fn()
+  const onUpdatePrinting = jest.fn()
+  const view = render(
+    <ThemeProvider>
+      <CardScanner
+        game="pokemon"
+        nameIndex={cardNameIndex(["Natu"])}
+        singleton={false}
+        copiesInDeck={() => 0}
+        addCards={jest.fn(async () => [])}
+        onScanPrinting={onScanPrinting}
+        onUpdatePrinting={onUpdatePrinting}
+        onClose={jest.fn()}
+      />
+    </ThemeProvider>,
+  )
+  const layout = { x: 0, y: 0, width: 400, height: 700 }
+  for (const laidOut of view.UNSAFE_getAllByType(View).filter((node) => node.props.onLayout))
+    fireEvent(laidOut, "layout", { nativeEvent: { layout }, persist: () => undefined })
+  const frame = (bottomText?: string) =>
+    act(() =>
+      mockOnText?.({
+        nativeEvent: {
+          width: 960,
+          height: 1280,
+          lines: [
+            { text: "BASIC Natu", x: 100, y: 120, width: 200, height: 30, angle: 0, confidence: 1 },
+          ],
+          ...(bottomText
+            ? {
+                bottomLines: [
+                  {
+                    text: bottomText,
+                    x: 100,
+                    y: 1050,
+                    width: 250,
+                    height: 24,
+                    angle: 0,
+                    confidence: 1,
+                  },
+                ],
+              }
+            : {}),
+          cardCorners: [
+            { x: 100, y: 100 },
+            { x: 800, y: 100 },
+            { x: 800, y: 1100 },
+            { x: 100, y: 1100 },
+          ],
+        },
+      }),
+    )
+
+  frame()
+  frame()
+  expect(onScanPrinting).toHaveBeenCalledTimes(1)
+  expect(onScanPrinting).toHaveBeenLastCalledWith(
+    expect.objectContaining({ printingId: "sm12-78" }),
+  )
+
+  frame("PAF EN 025/091")
+  await act(async () => {})
+  expect(onScanPrinting).toHaveBeenCalledTimes(1)
+  expect(onUpdatePrinting).toHaveBeenLastCalledWith(
+    expect.any(Number),
+    expect.objectContaining({ printingId: "sv04.5-025" }),
+  )
+
+  frame()
+  frame("PAF EN 025/091")
+  frame()
+  expect(onScanPrinting).toHaveBeenCalledTimes(1)
+  catalogDb.clearAll()
 })

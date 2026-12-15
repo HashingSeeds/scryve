@@ -11,9 +11,10 @@ import type { LocalCard } from "../../convex/lib/localCards"
 import { decodeMagicRulingsEntry } from "../../convex/lib/magicDataset"
 
 const CATALOG_DB_NAME = "scryve-catalog.db"
-const SCHEMA_VERSION = 9
+const SCHEMA_VERSION = 11
 const ASYNC_IMPORT_BATCH_SIZE = 2000
-const PRINTING_MULTI_INSERT_ROWS = 70
+// why: 60 * 15 columns = 900 bind params, staying safely under SQLite's 999-parameter ceiling.
+const PRINTING_MULTI_INSERT_ROWS = 60
 const PRICE_MULTI_INSERT_ROWS = 100
 const STORE_CONDITION_MULTI_INSERT_ROWS = 100
 const LOCAL_CARD_MULTI_INSERT_ROWS = 200
@@ -60,6 +61,7 @@ function openCatalogNativeDb(): SQLiteDatabase {
           image_url TEXT,
           small_image_url TEXT,
           artist TEXT,
+          variant TEXT,
           PRIMARY KEY (game, printing_id)
         );
         CREATE INDEX IF NOT EXISTS idx_printings_set_num
@@ -71,6 +73,8 @@ function openCatalogNativeDb(): SQLiteDatabase {
           ON printings (game, card_id, set_code, collector_number);
         CREATE INDEX IF NOT EXISTS idx_printings_name_order
           ON printings (game, name_normalized, set_code, collector_number);
+        CREATE INDEX IF NOT EXISTS idx_printings_collector_num
+          ON printings (game, collector_number COLLATE NOCASE);
         CREATE TABLE IF NOT EXISTS prices (
           game TEXT NOT NULL,
           printing_id TEXT NOT NULL,
@@ -142,7 +146,8 @@ function openCatalogNativeDb(): SQLiteDatabase {
           tcgplayer_id INTEGER,
           image_url TEXT,
           small_image_url TEXT,
-          artist TEXT
+          artist TEXT,
+          variant TEXT
         );
         CREATE TABLE prices_staging (
           game TEXT NOT NULL,
@@ -170,6 +175,8 @@ function openCatalogNativeDb(): SQLiteDatabase {
       const printingColumns = db.getAllSync<{ name: string }>("PRAGMA table_info(printings)")
       if (!printingColumns.some((column) => column.name === "artist"))
         db.execSync("ALTER TABLE printings ADD COLUMN artist TEXT")
+      if (!printingColumns.some((column) => column.name === "variant"))
+        db.execSync("ALTER TABLE printings ADD COLUMN variant TEXT")
       const priceColumns = db.getAllSync<{ name: string }>("PRAGMA table_info(prices)")
       if (!priceColumns.some((column) => column.name === "stock_qty"))
         db.execSync("ALTER TABLE prices ADD COLUMN stock_qty INTEGER")
@@ -195,6 +202,7 @@ interface RawPrintingRow {
   image_url: string | null
   small_image_url: string | null
   artist: string | null
+  variant: string | null
 }
 
 interface RawPriceRow {
@@ -242,6 +250,7 @@ function hydratePrinting(row: RawPrintingRow): CatalogPrinting {
     ...(row.image_url ? { imageUrl: row.image_url } : {}),
     ...(row.small_image_url ? { smallImageUrl: row.small_image_url } : {}),
     ...(row.artist ? { artist: row.artist } : {}),
+    ...(row.variant ? { variant: row.variant } : {}),
   }
 }
 
@@ -462,8 +471,8 @@ const nativeCatalogDb: CatalogDb = {
         db.runSync(
           `INSERT OR REPLACE INTO printings (
             game, printing_id, card_id, name, name_normalized, set_code, set_name,
-            collector_number, rarity, finishes, tcgplayer_id, image_url, small_image_url, artist
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            collector_number, rarity, finishes, tcgplayer_id, image_url, small_image_url, artist, variant
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
             row.game,
             row.printingId,
@@ -479,6 +488,7 @@ const nativeCatalogDb: CatalogDb = {
             row.imageUrl ?? null,
             row.smallImageUrl ?? null,
             row.artist ?? null,
+            row.variant ?? null,
           ],
         )
       }
@@ -547,7 +557,7 @@ const nativeCatalogDb: CatalogDb = {
       await db.withTransactionAsync(async () => {
         for (let i = 0; i < chunk.length; i += PRINTING_MULTI_INSERT_ROWS) {
           const slice = chunk.slice(i, i + PRINTING_MULTI_INSERT_ROWS)
-          const placeholders = slice.map(() => "(?,?,?,?,?,?,?,?,?,?,?,?,?,?)").join(",")
+          const placeholders = slice.map(() => "(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)").join(",")
           const params: (string | number | null)[] = []
           for (const row of slice) {
             params.push(
@@ -565,12 +575,13 @@ const nativeCatalogDb: CatalogDb = {
               row.imageUrl ?? null,
               row.smallImageUrl ?? null,
               row.artist ?? null,
+              row.variant ?? null,
             )
           }
           await db.runAsync(
             `INSERT INTO printings_staging (
               game, printing_id, card_id, name, name_normalized, set_code, set_name,
-              collector_number, rarity, finishes, tcgplayer_id, image_url, small_image_url, artist
+              collector_number, rarity, finishes, tcgplayer_id, image_url, small_image_url, artist, variant
             ) VALUES ${placeholders}`,
             params,
           )
@@ -724,7 +735,7 @@ const nativeCatalogDb: CatalogDb = {
   findPrintingBySetNumber(game, setCode, collectorNumber) {
     const normalizedSet = setCode.trim().toLowerCase()
     const rawNumber = collectorNumber.trim().toLowerCase()
-    const normalizedNumber = rawNumber.replace(/^0+/, "") || "0"
+    const numerator = rawNumber.split("/")[0]?.replace(/^0+/, "") || "0"
     const db = openCatalogNativeDb()
     const exact = db.getFirstSync<RawPrintingRow>(
       "SELECT * FROM printings WHERE game = ? AND set_code = ? AND collector_number = ?",
@@ -732,10 +743,40 @@ const nativeCatalogDb: CatalogDb = {
     )
     if (exact) return hydratePrinting(exact)
     const fallback = db.getFirstSync<RawPrintingRow>(
-      "SELECT * FROM printings WHERE game = ? AND set_code = ? AND COALESCE(NULLIF(LTRIM(collector_number, '0'), ''), '0') = ?",
-      [game, normalizedSet, normalizedNumber],
+      `SELECT * FROM printings WHERE game = ? AND set_code = ? AND (
+        LOWER(collector_number) = ? OR
+        COALESCE(NULLIF(LTRIM(
+          LOWER(CASE WHEN INSTR(collector_number, '/') > 0
+            THEN SUBSTR(collector_number, 1, INSTR(collector_number, '/') - 1)
+            ELSE collector_number
+          END),
+          '0'), ''), '0') = ?
+      )`,
+      [game, normalizedSet, rawNumber, numerator],
     )
     return fallback ? hydratePrinting(fallback) : undefined
+  },
+
+  findPrintingsByCollectorRatio(game, numerator, denominator) {
+    const normNum = numerator.trim().toLowerCase().replace(/^0+/, "") || "0"
+    const normDen = denominator.trim().toLowerCase().replace(/^0+/, "") || "0"
+    const numVariants = /^\d+$/.test(normNum)
+      ? [...new Set([normNum, normNum.padStart(2, "0"), normNum.padStart(3, "0")])]
+      : [normNum]
+    const denVariants = /^\d+$/.test(normDen)
+      ? [...new Set([normDen, normDen.padStart(2, "0"), normDen.padStart(3, "0")])]
+      : [normDen]
+    const candidates: string[] = []
+    for (const num of numVariants) {
+      for (const den of denVariants) candidates.push(`${num}/${den}`)
+    }
+    const placeholders = candidates.map(() => "?").join(",")
+    return openCatalogNativeDb()
+      .getAllSync<RawPrintingRow>(
+        `SELECT * FROM printings WHERE game = ? AND collector_number COLLATE NOCASE IN (${placeholders}) ORDER BY set_code ASC`,
+        [game, ...candidates],
+      )
+      .map(hydratePrinting)
   },
 
   findPrintingsByName(game, nameNormalized) {
@@ -807,6 +848,12 @@ const nativeCatalogDb: CatalogDb = {
       }
     }
     return result
+  },
+
+  listPrintingNames(game) {
+    return openCatalogNativeDb()
+      .getAllSync<{ name: string }>("SELECT DISTINCT name FROM printings WHERE game = ?", [game])
+      .map((row) => row.name)
   },
 
   getPricesForPrinting(game, printingId) {

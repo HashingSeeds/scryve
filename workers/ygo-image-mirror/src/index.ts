@@ -17,14 +17,18 @@ const DATASET_KEYS: Record<string, string> = {
   "/datasets/mtg/prices.json": "datasets/mtg/prices.json",
   "/datasets/mtg/local-cards.jsonl": "datasets/mtg/local-cards.jsonl",
   "/datasets/mtg/rulings.jsonl": "datasets/mtg/rulings.jsonl",
+  "/datasets/pokemon/printings.json": "datasets/pokemon/printings.json",
+  "/datasets/pokemon/prices.json": "datasets/pokemon/prices.json",
+  "/datasets/ygo/printings.json": "datasets/ygo/printings.json",
+  "/datasets/ygo/prices.json": "datasets/ygo/prices.json",
   "/datasets/fab/local-cards.jsonl": "datasets/fab/local-cards.jsonl",
   "/datasets/lorcana/local-cards.jsonl": "datasets/lorcana/local-cards.jsonl",
   "/datasets/onepiece/local-cards.jsonl": "datasets/onepiece/local-cards.jsonl",
 }
 const DATASET_CACHE = "public, max-age=86400"
-// why: prices.json refreshes every 2h to match Card Kingdom's pricelist cadence; a 24h edge cache hid fresh stock for up to a day.
+// why: prices.json refreshes every 2h; a 24h edge cache hid fresh stock and prices for up to a day.
 const PRICES_DATASET_CACHE = "public, max-age=1800"
-const PRICES_DATASET_KEY = "datasets/mtg/prices.json"
+const PRICES_DATASET_KEY_PATTERN = /^datasets\/[^/]+\/prices\.json$/
 const FETCH_TIMEOUT_MS = 10_000
 const BROWSER_CACHE = "public, max-age=3600"
 const CDN_CACHE = "public, max-age=86400"
@@ -70,7 +74,7 @@ function imageHeaders(object: R2Object) {
 }
 
 function datasetCacheControl(key: string) {
-  return key === PRICES_DATASET_KEY ? PRICES_DATASET_CACHE : DATASET_CACHE
+  return PRICES_DATASET_KEY_PATTERN.test(key) ? PRICES_DATASET_CACHE : DATASET_CACHE
 }
 
 function datasetHeaders(object: R2Object) {

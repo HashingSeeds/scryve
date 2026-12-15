@@ -16,6 +16,7 @@ export interface CatalogPrinting {
   imageUrl?: string
   smallImageUrl?: string
   artist?: string
+  variant?: string
 }
 
 export interface CatalogPrice {
@@ -76,6 +77,11 @@ export interface CatalogDb {
     setCode: string,
     collectorNumber: string,
   ): CatalogPrinting | undefined
+  findPrintingsByCollectorRatio(
+    game: string,
+    numerator: string,
+    denominator: string,
+  ): CatalogPrinting[]
   findPrintingsByName(game: string, nameNormalized: string): CatalogPrinting[]
   findPrintingsByNamesBatch(
     game: string,
@@ -87,6 +93,7 @@ export interface CatalogDb {
     game: string,
     cardIds: readonly string[],
   ): Map<string, CatalogPrinting[]>
+  listPrintingNames(game: string): string[]
   getPricesForPrinting(game: string, printingId: string): CatalogPrice[]
   getPricesBatch(game: string, printingIds: readonly string[]): Map<string, CatalogPrice[]>
   getStoreConditionsForPrinting(game: string, printingId: string): CatalogStoreCondition[]

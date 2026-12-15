@@ -34,14 +34,29 @@ import { Screen } from "@/components/Screen"
 import { Sheet } from "@/components/Sheet"
 import { $sizeStyles, Text } from "@/components/Text"
 import { TextField } from "@/components/TextField"
-import { lookupPrintingPrice } from "@/features/collection/cardPricing"
 import {
+  listCardPrintings,
+  lookupPrintingPrice,
+  normalizePrintingName,
+} from "@/features/collection/cardPricing"
+import {
+  catalogSetYears,
   resolveScannedPrinting,
   scanHintForCard,
   useCatalogSync,
 } from "@/features/collection/catalogSync"
+import {
+  finishChoicesForPrinting,
+  isFoilTreatmentVariant,
+} from "@/features/collection/printingFinishes"
 import { PrintingPickerSheet } from "@/features/collection/PrintingPickerSheet"
+import {
+  supportsCardScanning,
+  systemCommerceCapabilities,
+} from "@/features/collection/systemCapabilities"
 import { LOCAL_KEYS, syncStatsEnabled } from "@/features/game/localPersistence"
+import { playSystemShortLabel, type PlaySystemId } from "@/features/game/playSystems"
+import { VISIBLE_SYSTEM_IDS } from "@/features/game/systemVisibility"
 import { prereleaseBuild } from "@/features/updates/appUpdate"
 import { formatCurrency, joinParts, separator } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
@@ -56,6 +71,7 @@ import { useReducedMotion } from "@/utils/useReducedMotion"
 
 import {
   closestNamesFromCardTop,
+  matchKey,
   namesFromCardTop,
   type CardNameIndex,
   type CardNameMatch,
@@ -182,10 +198,16 @@ const PRINTING_EVIDENCE_RANK = { none: 0, artist: 1, setOrNumber: 2, setAndNumbe
 type PrintingEvidence = keyof typeof PRINTING_EVIDENCE_RANK
 
 const collectorKey = (collectorNumber: string) =>
-  collectorNumber.toLowerCase().replace("★", "").replace(/^0+/, "") || "0"
+  collectorNumber.toLowerCase().split("/")[0]?.replace("★", "").replace(/^0+/, "") || "0"
+
+const collectorDenominatorKey = (collectorNumber: string) => {
+  const parts = collectorNumber.toLowerCase().split("/")
+  return parts.length > 1 ? parts[1].replace(/^0+/, "") || undefined : undefined
+}
 
 // why: a misread can fall back to another printing, so a read only counts once the resolved printing carries it; until then later frames can still refine.
 function printingEvidence(
+  game: string,
   hint: CollectorHint,
   lockedSet: string,
   printing?: Pick<CatalogPrinting, "setCode" | "collectorNumber" | "artist">,
@@ -196,12 +218,158 @@ function printingEvidence(
   const numberRead = Boolean(
     number && (!printing || collectorKey(printing.collectorNumber) === collectorKey(number)),
   )
+  const denominatorRead = Boolean(
+    hint.collectorDenominator &&
+    (!printing ||
+      collectorDenominatorKey(printing.collectorNumber) ===
+        hint.collectorDenominator.toLowerCase().replace(/^0+/, "")),
+  )
   // why: a set lock alone reads nothing off the card, so a later artist read can still refine it.
   if (numberRead && setCode && (!printing || printing.setCode === setCode)) return "setAndNumber"
-  if (setRead || numberRead) return "setOrNumber"
-  return hint.artist && (!printing || printing.artist === hint.artist) ? "artist" : "none"
+  if (numberRead && denominatorRead) return "setAndNumber"
+  if (setRead || numberRead || denominatorRead) return "setOrNumber"
+  if (hint.artist && (!printing || printing.artist === hint.artist)) return "artist"
+  if (
+    hint.copyrightYear &&
+    (!printing || catalogSetYears(game).get(printing.setCode) === hint.copyrightYear)
+  ) {
+    return "artist"
+  }
+  return "none"
 }
-const FINISH_CYCLE: readonly CardFinish[] = ["nonfoil", "foil", "etched"]
+
+export function reconcileReadWithHint(
+  game: string,
+  topRead: CardNameMatch | undefined,
+  hint: CollectorHint,
+): { read: CardNameMatch | undefined; usedCollectorFallback: boolean } {
+  if (hint.isToken) return { read: undefined, usedCollectorFallback: false }
+
+  const candidatePrintings = (): CatalogPrinting[] => {
+    if (hint.setCode && hint.collectorNumber) {
+      const exact = catalogDb.findPrintingBySetNumber(game, hint.setCode, hint.collectorNumber)
+      if (exact) return [exact]
+    }
+    if (hint.collectorNumber && hint.collectorDenominator) {
+      const byRatio = catalogDb.findPrintingsByCollectorRatio(
+        game,
+        hint.collectorNumber,
+        hint.collectorDenominator,
+      )
+      if (byRatio.length > 0) return byRatio
+    }
+    if (hint.passcode) {
+      const byPasscode = catalogDb.findPrintingsByCardId(game, hint.passcode)
+      if (byPasscode.length > 0) return byPasscode
+    }
+    return []
+  }
+
+  if (topRead) {
+    // why: metallic suffixes ("M Gardevoir EX", "Charizard V") often drop under glare, leaving the base name ("Gardevoir") to match at 1.0; cross-checking against the collector strip corrects the card identity when the base name has no matching printing.
+    const hasConcreteIdentifier = Boolean(
+      (hint.setCode && hint.collectorNumber) ||
+      (hint.collectorNumber && hint.collectorDenominator) ||
+      hint.passcode ||
+      hint.setCode,
+    )
+    if (hasConcreteIdentifier) {
+      const printings = catalogDb.findPrintingsByName(game, normalizePrintingName(topRead.name))
+      const topHasMatch = printings.some((printing) => {
+        if (hint.passcode && printing.cardId === hint.passcode) return true
+        if (
+          hint.setCode &&
+          hint.collectorNumber &&
+          printing.setCode === hint.setCode.toLowerCase() &&
+          collectorKey(printing.collectorNumber) === collectorKey(hint.collectorNumber)
+        ) {
+          return true
+        }
+        if (
+          hint.collectorNumber &&
+          hint.collectorDenominator &&
+          collectorKey(printing.collectorNumber) === collectorKey(hint.collectorNumber) &&
+          collectorDenominatorKey(printing.collectorNumber) ===
+            hint.collectorDenominator.toLowerCase().replace(/^0+/, "")
+        ) {
+          return true
+        }
+        if (
+          hint.setCode &&
+          !hint.collectorNumber &&
+          !hint.collectorDenominator &&
+          printing.setCode === hint.setCode.toLowerCase()
+        ) {
+          return true
+        }
+        return false
+      })
+      if (!topHasMatch) {
+        const directMatches = candidatePrintings()
+        const matches =
+          directMatches.length > 0
+            ? directMatches
+            : hint.setCode
+              ? catalogDb.findPrintingsBySet(game, hint.setCode)
+              : []
+        const topKey = matchKey(topRead.name)
+        const topFirstWord = topKey.split(" ")[0]
+        const exactSetMatch = Boolean(hint.setCode && hint.collectorNumber)
+        const nameRelated = [
+          ...new Map(
+            matches
+              .filter((printing) => {
+                const key = matchKey(printing.name)
+                if (!topKey) return false
+                if (key.includes(topKey) || topKey.includes(key)) return true
+                // why: glare can misread "Zacian ex" as "Zacian V"; when set+number is exact (e.g. "svp 198"), sharing the leading Pokémon name confirms the right variant.
+                return Boolean(
+                  exactSetMatch && topFirstWord.length >= 4 && key.split(" ")[0] === topFirstWord,
+                )
+              })
+              .map((printing) => [printing.name, printing]),
+          ).values(),
+        ]
+        const prefixRelated =
+          nameRelated.length > 1
+            ? nameRelated.filter((printing) => matchKey(printing.name).startsWith(`${topKey} `))
+            : nameRelated
+        const narrowed = prefixRelated.length === 1 ? prefixRelated : nameRelated
+        if (narrowed.length === 1) {
+          return {
+            read: { name: narrowed[0].name, similarity: 0.99 },
+            usedCollectorFallback: true,
+          }
+        }
+      }
+    }
+    if (hint.ruleBoxSuffix) {
+      const suffix = hint.ruleBoxSuffix.toLowerCase()
+      const topKey = matchKey(topRead.name)
+      if (!topKey.endsWith(` ${suffix}`)) {
+        const suffixed = catalogDb.findPrintingsByName(
+          game,
+          normalizePrintingName(`${topRead.name} ${suffix}`),
+        )
+        if (suffixed.length > 0) {
+          return {
+            read: { name: suffixed[0].name, similarity: 0.99 },
+            usedCollectorFallback: true,
+          }
+        }
+      }
+    }
+    return { read: topRead, usedCollectorFallback: false }
+  }
+
+  const matches = candidatePrintings()
+  const uniqueNames = [...new Set(matches.map((printing) => printing.name))]
+  // why: similarity below 1 keeps collector-strip fallback behind the 2-frame vote so a single OCR typo never false-scans.
+  if (uniqueNames.length === 1) {
+    return { read: { name: uniqueNames[0], similarity: 0.99 }, usedCollectorFallback: true }
+  }
+  return { read: undefined, usedCollectorFallback: false }
+}
 // why: Scryfall pauses lookups for 30 seconds after a 429, so the last waits outlast a pause.
 const RETRY_DELAYS_MS = [2_000, 5_000, 15_000, 30_000]
 const BASIC_LANDS = new Set([
@@ -252,6 +420,7 @@ function cardLabel(card: CardNameMatch) {
 
 export function CardScanner({
   game,
+  onGameChange,
   nameIndex,
   singleton,
   copiesInDeck,
@@ -269,6 +438,7 @@ export function CardScanner({
   onClose,
 }: {
   game: string
+  onGameChange?: (game: PlaySystemId) => void
   nameIndex: CardNameIndex | undefined
   singleton: boolean
   copiesInDeck: (name: string) => number
@@ -292,6 +462,11 @@ export function CardScanner({
   const [settings] = useMMKVString(LOCAL_KEYS.settings, storage)
   const showStats = syncStatsEnabled(settings)
   const showPrereleaseHud = prereleaseBuild()
+  const systemCaps = systemCommerceCapabilities(game)
+  const gameFinishes = systemCaps.finishes
+  const scanProfile = systemCaps.scanProfile ?? "magic"
+  const usesMtgFoilStar = Boolean(systemCaps.foilStarDetection)
+  const printingLevelIdentity = Boolean(systemCaps.printingLevelIdentity)
   useCatalogSync(game, showPrereleaseHud)
   const [lastPhoto, setLastPhoto] = useState<CardPhotoText>()
   const view = useRef<LayoutRectangle>(undefined)
@@ -300,6 +475,7 @@ export function CardScanner({
   const addedRef = useRef(added)
   const [status, setStatus] = useState<ScanStatus>("looking")
   const [fixing, setFixing] = useState<ScannedCard>()
+  const [previewing, setPreviewing] = useState<ScannedCard>()
   const [pickingPrinting, setPickingPrinting] = useState<ScannedCard>()
   const [reviewing, setReviewing] = useState(false)
   const [torchLevel, setTorchLevel] = useState(0)
@@ -315,6 +491,14 @@ export function CardScanner({
   const [settingsSheet, setSettingsSheet] = useState<"defaults" | "setLock">()
   const [pickingLanguage, setPickingLanguage] = useState<ScannedCard>()
   const [choosingInto, setChoosingInto] = useState(false)
+  const [choosingGame, setChoosingGame] = useState(false)
+  const pendingGame = useRef<PlaySystemId>(undefined)
+  const afterSheet = useRef<() => void>(undefined)
+  const systemLabel = playSystemShortLabel(game)
+  const scannableSystems = useMemo(
+    () => VISIBLE_SYSTEM_IDS.filter((id) => supportsCardScanning(id)),
+    [],
+  )
   const [setLockDraft, setSetLockDraft] = useState(initialSetLock?.toUpperCase() ?? "")
   const candidateName = useRef<string>(undefined)
   const candidateBottomLines = useRef<string[]>([])
@@ -494,6 +678,7 @@ export function CardScanner({
   function add(
     card: Omit<ScannedCard, "id" | "state">,
     evidence: PrintingEvidence = "setAndNumber",
+    bottomLines?: readonly string[],
   ) {
     const id = nextId.current++
     const scanned: ScannedCard = {
@@ -511,14 +696,18 @@ export function CardScanner({
     )
     if (__DEV__) {
       const ms = Date.now() - lastAcceptedAt.current
+      const bottom = bottomLines?.length ? [...new Set(bottomLines)].slice(-6) : undefined
       console.log(
         `SCANACCEPT ${JSON.stringify({
+          game,
           name: card.name,
           ms,
           set: card.setCode,
           num: card.collectorNumber,
           finish: card.finish,
+          lang: card.language,
           retailCents: card.retailCents,
+          ...(bottom ? { bottom } : {}),
         })}`,
       )
     }
@@ -597,8 +786,9 @@ export function CardScanner({
   }
 
   function primaryFoilStar(lines: readonly CardTextLine[]): boolean {
+    if (!usesMtgFoilStar) return false
     const collectorLines = lines.filter((line) => {
-      const parsed = collectorHintFromCardBottom([line.text])
+      const parsed = collectorHintFromCardBottom([line.text], scanProfile)
       return Boolean(parsed.setCode || parsed.language || parsed.isFoilStar || line.foilStar)
     })
     if (collectorLines.length === 0) return false
@@ -607,7 +797,9 @@ export function CardScanner({
     for (let i = 1; i < collectorLines.length; i += 1) {
       if (collectorLines[i].y > primary.y) primary = collectorLines[i]
     }
-    return Boolean(primary.foilStar || collectorHintFromCardBottom([primary.text]).isFoilStar)
+    return Boolean(
+      primary.foilStar || collectorHintFromCardBottom([primary.text], scanProfile).isFoilStar,
+    )
   }
 
   function maybeUpgradeLastAccepted(
@@ -620,11 +812,20 @@ export function CardScanner({
     if (!last || last.name !== matchName) return
     if (Date.now() - last.acceptedAt > IN_FRAME_UPGRADE_WINDOW_MS) return
     const wantsFoilUpgrade = last.finish === "nonfoil" && !finishLocked && frameHasFoilStar
-    const evidence = printingEvidence(bottomHint, lockedSet)
+    const wantsFirstEdUpgrade =
+      last.finish === "nonfoil" &&
+      !finishLocked &&
+      Boolean(bottomHint.isFirstEdition) &&
+      gameFinishes.includes("first_ed")
+    const evidence = printingEvidence(game, bottomHint, lockedSet)
     const wantsPrintingRefine =
       PRINTING_EVIDENCE_RANK[evidence] > PRINTING_EVIDENCE_RANK[last.evidence]
-    if (!wantsFoilUpgrade && !wantsPrintingRefine) return
-    const targetFinish: CardFinish = wantsFoilUpgrade ? "foil" : last.finish
+    if (!wantsFoilUpgrade && !wantsFirstEdUpgrade && !wantsPrintingRefine) return
+    const targetFinish: CardFinish = wantsFoilUpgrade
+      ? "foil"
+      : wantsFirstEdUpgrade
+        ? "first_ed"
+        : last.finish
     // why: a foil star alone says nothing about the printing, so keep the accepted one and only reprice it.
     // why: a later frame that reads only the number still holds the card whose artist an earlier frame read.
     const earlierArtist =
@@ -649,11 +850,23 @@ export function CardScanner({
     )
     const nextEvidence =
       wantsPrintingRefine && nextPrinting
-        ? printingEvidence(hint, lockedSet, nextPrinting)
+        ? printingEvidence(game, hint, lockedSet, nextPrinting)
         : last.evidence
     if (!finishChanged && !printingChanged) {
       lastAcceptedCard.current = { ...last, evidence: nextEvidence }
       return
+    }
+    if (__DEV__) {
+      console.log(
+        `SCANUPGRADE ${JSON.stringify({
+          game,
+          name: matchName,
+          set: nextPrinting?.setCode ?? last.setCode,
+          num: nextPrinting?.collectorNumber ?? last.collectorNumber,
+          finish: nextFinish,
+          evidence: nextEvidence,
+        })}`,
+      )
     }
     lastAcceptedCard.current = {
       ...last,
@@ -733,7 +946,11 @@ export function CardScanner({
 
   // why: the star often shows only when the card tilts and its name leaves the frame, so the set and collector number on the starred strip identify the card instead.
   function noteFoilStar(lines: readonly CardTextLine[], lockedSet: string) {
-    const hint = collectorHintFromCardBottom(lines.map((line) => line.text))
+    if (!usesMtgFoilStar) return
+    const hint = collectorHintFromCardBottom(
+      lines.map((line) => line.text),
+      scanProfile,
+    )
     const setCode = (hint.setCode || lockedSet).toLowerCase()
     if (!setCode || !hint.collectorNumber) return
     starSeen.current = {
@@ -756,9 +973,9 @@ export function CardScanner({
         ? photo.bottomLines
         : framedLineObjectsFromCardBottom(photo, framing)
     const frameBottomLines = frameBottomLineObjects.map((line) => line.text)
-    const frameBottomHint = collectorHintFromCardBottom(frameBottomLines)
+    const frameBottomHint = collectorHintFromCardBottom(frameBottomLines, scanProfile)
     const { match: topRead, peeking } = nameIndex
-      ? namesFromCardTop(nameIndex, rowsFromCardTop)
+      ? namesFromCardTop(nameIndex, rowsFromCardTop, scanProfile)
       : { match: undefined, peeking: [] }
     const now = Date.now()
     for (const peekingName of peeking) {
@@ -767,25 +984,7 @@ export function CardScanner({
       }
     }
     if (frameBottomHint.isToken) session.current.tokenSkipped += 1
-    let read: CardNameMatch | undefined = frameBottomHint.isToken ? undefined : topRead
-    let usedCollectorFallback = false
-    if (
-      !read &&
-      !frameBottomHint.isToken &&
-      frameBottomHint.setCode &&
-      frameBottomHint.collectorNumber
-    ) {
-      const bySetNumber = catalogDb.findPrintingBySetNumber(
-        game,
-        frameBottomHint.setCode,
-        frameBottomHint.collectorNumber,
-      )
-      // why: similarity below 1 keeps collector-strip fallback behind the 2-frame vote so a single OCR typo never false-scans.
-      if (bySetNumber) {
-        read = { name: bySetNumber.name, similarity: 0.99 }
-        usedCollectorFallback = true
-      }
-    }
+    const { read, usedCollectorFallback } = reconcileReadWithHint(game, topRead, frameBottomHint)
     const corrected = correctedInFrame.current
     const match =
       read && corrected?.misread === read.name
@@ -836,7 +1035,13 @@ export function CardScanner({
     const bottomHint = scanHintForCard(game, match.name, combinedBottomLines)
     const detectedFoilStar =
       frameHasFoilStar || (candidateName.current === match.name && candidateFoilStar.current)
-    const effectiveFinish: CardFinish = finishLocked ? finish : detectedFoilStar ? "foil" : finish
+    const effectiveFinish: CardFinish = finishLocked
+      ? finish
+      : detectedFoilStar
+        ? "foil"
+        : bottomHint.isFirstEdition && finish === "nonfoil" && gameFinishes.includes("first_ed")
+          ? "first_ed"
+          : finish
     const firstResolved = resolveScannedPrinting(game, match.name, bottomHint, {
       setLock: lockedSet || undefined,
       finish: effectiveFinish,
@@ -851,9 +1056,11 @@ export function CardScanner({
           condition,
         })
       : firstResolved
-    if (match.name === nameInFrame.current) {
+    const evidence = printingEvidence(game, bottomHint, lockedSet, resolved.printing)
+    const frameKey = match.name
+    if (frameKey === nameInFrame.current) {
       // why: the cooldown counts from the last sighting, so a card that stays peeking behind the next one never re-adds.
-      recentSeenAtByName.current.set(match.name, Date.now())
+      recentSeenAtByName.current.set(frameKey, Date.now())
       maybeUpgradeLastAccepted(match.name, bottomHint, frameHasFoilStar, lockedSet)
       candidateName.current = undefined
       candidateBottomLines.current = []
@@ -862,16 +1069,16 @@ export function CardScanner({
       showSameCard(match.name)
       return
     }
-    const lastSeenAt = recentSeenAtByName.current.get(match.name)
+    const lastSeenAt = recentSeenAtByName.current.get(frameKey)
     const withinCooldown =
       lastSeenAt !== undefined && Date.now() - lastSeenAt < REACCEPT_COOLDOWN_MS
     // why: a green outline isolates the front card from peeking cards behind the stack, so once another card was scanned, a steady outlined copy can pass the 2-frame vote without waiting out the peeking cooldown.
     const outlinedNewCard =
       Boolean(photo.cardCorners) &&
       nameInFrame.current !== undefined &&
-      nameInFrame.current !== match.name
+      nameInFrame.current !== frameKey
     if (withinCooldown && !outlinedNewCard) {
-      recentSeenAtByName.current.set(match.name, Date.now())
+      recentSeenAtByName.current.set(frameKey, Date.now())
       maybeUpgradeLastAccepted(match.name, bottomHint, frameHasFoilStar, lockedSet)
       candidateName.current = undefined
       candidateBottomLines.current = []
@@ -879,25 +1086,27 @@ export function CardScanner({
       recentVotes.current = []
       // why: one frame of a card peeking behind the front one must not move the tap target to it.
       if (readLastFrame === match.name) {
-        const cardChanged = nameInFrame.current !== match.name
+        const cardChanged = nameInFrame.current !== frameKey
         if (cardChanged && correctedInFrame.current?.name !== match.name)
           correctedInFrame.current = undefined
-        if (cardChanged) heldScanId.current = cameraScanIdByName.current.get(match.name)
-        nameInFrame.current = match.name
+        if (cardChanged) heldScanId.current = cameraScanIdByName.current.get(frameKey)
+        nameInFrame.current = frameKey
         if (cardChanged) setStatus(heldCardStatus(match.name))
         else showSameCard(match.name)
       }
       return
     }
-    // why: one face of a split card is often a common word ("Start"), and a repeat within cooldown still needs 2 steady frames so a 1-frame flicker can't double-scan.
+    // why: one face of a split card is often a common word ("Start"), a repeat within cooldown needs 2 steady frames, and games where many distinct cards share a base name (Pokémon) wait for 2 frames when no collector evidence is read yet so the bottom strip can lock in first.
     const fastExact =
       match.similarity === 1 &&
       !match.matchedOneFace &&
       Boolean(photo.cardCorners) &&
-      !withinCooldown
+      !withinCooldown &&
+      (!printingLevelIdentity ||
+        PRINTING_EVIDENCE_RANK[evidence] >= PRINTING_EVIDENCE_RANK.setOrNumber)
     if (!fastExact) {
-      recentVotes.current = [...recentVotes.current.slice(-2), match.name]
-      const votes = recentVotes.current.filter((entry) => entry === match.name).length
+      recentVotes.current = [...recentVotes.current.slice(-2), frameKey]
+      const votes = recentVotes.current.filter((entry) => entry === frameKey).length
       if (votes < 2) {
         candidateName.current = match.name
         candidateBottomLines.current = combinedBottomLines.slice(-12)
@@ -913,12 +1122,12 @@ export function CardScanner({
     candidateFoilStar.current = false
     recentVotes.current = []
     if (correctedInFrame.current?.name !== match.name) correctedInFrame.current = undefined
-    nameInFrame.current = match.name
-    recentSeenAtByName.current.set(match.name, Date.now())
+    nameInFrame.current = frameKey
+    recentSeenAtByName.current.set(frameKey, Date.now())
     // why: the card counts as in the deck from here, before add() puts it in addedRef.
     setStatus(singleton && !BASIC_LANDS.has(match.name) ? { alreadyInDeck: match.name } : "same")
     const alternates = nameIndex
-      ? closestNamesFromCardTop(nameIndex, rowsFromCardTop, ALTERNATE_COUNT + 1)
+      ? closestNamesFromCardTop(nameIndex, rowsFromCardTop, ALTERNATE_COUNT + 1, scanProfile)
           .filter((name) => name !== match.name)
           .slice(0, ALTERNATE_COUNT)
       : []
@@ -948,10 +1157,11 @@ export function CardScanner({
         retailCents: resolved.price.retailCents,
         buylistCents: resolved.price.buylistCents,
       },
-      printingEvidence(bottomHint, lockedSet, resolved.printing),
+      evidence,
+      combinedBottomLines,
     )
     heldScanId.current = scanId
-    if (scanId !== undefined) cameraScanIdByName.current.set(match.name, scanId)
+    if (scanId !== undefined) cameraScanIdByName.current.set(frameKey, scanId)
   }
 
   function inDeckAlready(name: string) {
@@ -1110,12 +1320,13 @@ export function CardScanner({
   function accept(
     card: Omit<ScannedCard, "id" | "state">,
     evidence: PrintingEvidence = "setAndNumber",
+    bottomLines?: readonly string[],
   ) {
     if (inDeckAlready(card.name)) {
       skip(card.name)
       return undefined
     }
-    return add(card, evidence)
+    return add(card, evidence, bottomLines)
   }
 
   function correct(wrong: ScannedCard, name?: string) {
@@ -1238,10 +1449,12 @@ export function CardScanner({
   const scanning =
     Boolean(permission?.granted) &&
     !fixing &&
+    !previewing &&
     !pickingPrinting &&
     !pickingLanguage &&
     !settingsSheet &&
     !choosingInto &&
+    !choosingGame &&
     !closing &&
     !reviewing
 
@@ -1252,6 +1465,17 @@ export function CardScanner({
         : undefined,
     [showPrereleaseHud, game, last?.printingId],
   )
+  const lastFinishChoices = useMemo(() => {
+    if (!lastPrinting) return []
+    const siblings = listCardPrintings(
+      game,
+      printingLevelIdentity
+        ? { name: lastPrinting.name }
+        : { name: lastPrinting.name, cardId: lastPrinting.cardId },
+      { cardIdMayBePrinting: true },
+    )
+    return finishChoicesForPrinting(game, lastPrinting, siblings, gameFinishes)
+  }, [game, lastPrinting, printingLevelIdentity, gameFinishes])
 
   function sectionLabel(id: string) {
     return deck?.sections.find((section) => section.id === id)?.label ?? id
@@ -1288,21 +1512,46 @@ export function CardScanner({
 
   function barItems(card: ScannedCard): ScanBarItem[] {
     const editsCopy = Boolean((onScanPrinting || deck) && onUpdatePrinting && lastPrinting)
-    const finishes = FINISH_CYCLE.filter((option) => lastPrinting?.finishes.includes(option))
+    const activeFoilVariant =
+      lastPrinting?.variant && isFoilTreatmentVariant(lastPrinting.variant)
+        ? lastPrinting.variant
+        : undefined
     const items: ScanBarItem[] = []
-    if (editsCopy)
+    if (editsCopy && lastPrinting) {
+      const currentChoiceIndex = lastFinishChoices.findIndex(
+        (choice) =>
+          choice.printing.printingId === lastPrinting.printingId && choice.finish === card.finish,
+      )
       items.push({
         key: "finish",
-        label: translate(`decks:cardScan.finish.${card.finish}`),
-        tone: card.finish === "nonfoil" ? "dim" : "tint",
+        label: activeFoilVariant ?? translate(`decks:cardScan.finish.${card.finish}`),
+        tone: card.finish === "nonfoil" && !activeFoilVariant ? "dim" : "tint",
         onPress:
-          finishes.length > 1
-            ? () =>
-                editCopy(card, {
-                  finish: finishes[(finishes.indexOf(card.finish) + 1) % finishes.length],
+          lastFinishChoices.length > 1
+            ? () => {
+                const next =
+                  lastFinishChoices[
+                    ((currentChoiceIndex >= 0 ? currentChoiceIndex : 0) + 1) %
+                      lastFinishChoices.length
+                  ]
+                const price = lookupPrintingPrice(
+                  game,
+                  next.printing.printingId,
+                  next.finish,
+                  card.condition,
+                )
+                editCard(card, {
+                  printing: next.printing,
+                  finish: next.finish,
+                  condition: card.condition,
+                  language: card.language,
+                  retailCents: price.retailCents,
+                  buylistCents: price.buylistCents,
                 })
+              }
             : undefined,
       })
+    }
     if (showPrereleaseHud && (onUpdatePrinting || card.state !== "added"))
       items.push({
         key: "printing",
@@ -1388,8 +1637,6 @@ export function CardScanner({
               into ? <Icon icon="chevronDown" size={16} color={theme.colors.textDim} /> : undefined
             }
             onTitlePress={into ? () => setChoosingInto(true) : undefined}
-            leftTx="common:back"
-            onLeftPress={() => void close()}
             rightTx="common:done"
             onRightPress={() => void close()}
             backgroundColor={theme.colors.background}
@@ -1403,7 +1650,7 @@ export function CardScanner({
                 torch={torchLevel > 0.001}
                 torchLevel={torchLevel}
                 zoom={zoom}
-                foilLanguages={COLLECTOR_LANGUAGES}
+                foilLanguages={usesMtgFoilStar ? COLLECTOR_LANGUAGES : undefined}
                 onCapabilities={(event) => setCapabilities(event.nativeEvent)}
                 onText={(event) => {
                   const photo = event.nativeEvent
@@ -1431,6 +1678,27 @@ export function CardScanner({
                   importantForAccessibility={reviewing ? "no-hide-descendants" : "auto"}
                 >
                   <View style={$spacer} />
+                  <View style={$systemBadgeSlot} onStartShouldSetResponder={() => true}>
+                    {onGameChange && scannableSystems.length > 1 ? (
+                      <TouchableOpacity
+                        testID="card-scan-system"
+                        accessibilityRole="button"
+                        accessibilityLabel={joinParts([
+                          translate("decks:shelf.system"),
+                          systemLabel,
+                        ])}
+                        style={$systemPill}
+                        onPress={() => setChoosingGame(true)}
+                      >
+                        <Text size="xs" weight="medium" style={$onCamera} text={systemLabel} />
+                        <Icon icon="chevronDown" size={14} color={theme.colors.tint} />
+                      </TouchableOpacity>
+                    ) : (
+                      <View testID="card-scan-system" style={$systemPill}>
+                        <Text size="xs" weight="medium" style={$onCamera} text={systemLabel} />
+                      </View>
+                    )}
+                  </View>
                   {/* why: a tap on a disabled bar segment must not fall through and add another copy. */}
                   <View
                     style={$readout}
@@ -1438,42 +1706,53 @@ export function CardScanner({
                     onLayout={(event) => setReadoutRect(event.nativeEvent.layout)}
                   >
                     {last ? (
-                      <TouchableOpacity
-                        testID="card-scan-review"
-                        accessibilityRole="button"
-                        accessibilityLabel={translate("decks:cardScan.review")}
+                      <View
                         style={$readoutRow}
                         onLayout={(event) => setReadoutRowHeight(event.nativeEvent.layout.height)}
-                        onPress={() => setReviewing(true)}
                       >
-                        <CardImage
-                          game={game}
-                          source={last.imageUrl}
-                          compact
-                          style={$readoutImage}
-                          accessibilityLabel={last.name}
-                        />
-                        <View style={$readoutText}>
-                          <View style={$readoutLine}>
+                        <TouchableOpacity
+                          testID="card-scan-preview"
+                          accessibilityRole="button"
+                          accessibilityLabel={cardLabel(last)}
+                          style={$readoutCardButton}
+                          onPress={() => setPreviewing(last)}
+                        >
+                          <CardImage
+                            game={game}
+                            source={last.imageUrl}
+                            compact
+                            style={$readoutImage}
+                            accessibilityLabel={last.name}
+                          />
+                          <View style={$readoutText}>
                             <Text
                               weight="medium"
                               numberOfLines={1}
-                              style={[$onCamera, $readoutText]}
+                              style={$onCamera}
                               text={cardLabel(last)}
                             />
-                            <Text size="xs" style={$onCameraDim} text={addedSummary} />
+                            <Text size="xs" numberOfLines={1} style={{ color: theme.colors.tint }}>
+                              {joinParts([lastDetails, slotStatus])}
+                              {lastSlot?.kind === "extra" ? (
+                                <>
+                                  {lastDetails ? separator("common:separator") : null}
+                                  <Text size="xs" style={$onCameraWarn} tx="decks:cardScan.extra" />
+                                </>
+                              ) : null}
+                            </Text>
                           </View>
-                          <Text size="xs" numberOfLines={1} style={{ color: theme.colors.tint }}>
-                            {joinParts([lastDetails, slotStatus])}
-                            {lastSlot?.kind === "extra" ? (
-                              <>
-                                {lastDetails ? separator("common:separator") : null}
-                                <Text size="xs" style={$onCameraWarn} tx="decks:cardScan.extra" />
-                              </>
-                            ) : null}
-                          </Text>
-                        </View>
-                      </TouchableOpacity>
+                        </TouchableOpacity>
+                        <TouchableOpacity
+                          testID="card-scan-review"
+                          accessibilityRole="button"
+                          accessibilityLabel={translate("decks:cardScan.review")}
+                          style={$logPill}
+                          onPress={() => setReviewing(true)}
+                        >
+                          <Icon icon="list" size={14} color={theme.colors.tint} />
+                          <Text size="xs" weight="medium" style={$onCamera} text={addedSummary} />
+                        </TouchableOpacity>
+                      </View>
                     ) : (
                       <View
                         style={$readoutRow}
@@ -1585,38 +1864,6 @@ export function CardScanner({
                 />
               ) : null}
               {showStats && lastPhoto ? <CardScanStats photo={lastPhoto} /> : null}
-              {reviewing ? (
-                <View style={[StyleSheet.absoluteFill, themed($review)]}>
-                  <FlatList
-                    testID="card-scan-review-list"
-                    data={added}
-                    keyExtractor={(card) => `${card.id}`}
-                    renderItem={({ item }) => (
-                      <View style={themed($reviewRow)}>
-                        <View style={$addedName}>
-                          <Text numberOfLines={1} text={cardLabel(item)} />
-                          {item.state !== "added" ? (
-                            <Text
-                              size="xs"
-                              style={{ color: theme.colors.textDim }}
-                              tx={`decks:cardScan.state.${item.state}`}
-                            />
-                          ) : null}
-                        </View>
-                        {removeCard ? (
-                          <Button tx="decks:cardScan.wrongCard" onPress={() => setFixing(item)} />
-                        ) : null}
-                      </View>
-                    )}
-                  />
-                  <Button
-                    testID="card-scan-keep-scanning"
-                    preset="primary"
-                    tx="decks:cardScan.keepScanning"
-                    onPress={() => setReviewing(false)}
-                  />
-                </View>
-              ) : null}
             </View>
           ) : (
             <View style={themed($permission)}>
@@ -1638,6 +1885,146 @@ export function CardScanner({
           ) : null}
         </Screen>
       </GestureHandlerRootView>
+      {previewing ? (
+        <Sheet
+          visible
+          testID="card-scan-preview-sheet"
+          onClose={() => setPreviewing(undefined)}
+          onDismissed={() => {
+            const then = afterSheet.current
+            afterSheet.current = undefined
+            then?.()
+          }}
+        >
+          <View style={themed($previewSheet)}>
+            <CardImage
+              game={game}
+              source={
+                (previewing.printingId
+                  ? catalogDb.getPrinting(game, previewing.printingId)?.imageUrl
+                  : undefined) ?? previewing.imageUrl
+              }
+              style={$previewImage}
+              accessibilityLabel={previewing.name}
+            />
+            <View style={$previewMeta}>
+              <Text preset="subheading" text={cardLabel(previewing)} />
+              <Text
+                size="sm"
+                tone="dim"
+                text={joinParts([
+                  previewing.setCode ? previewing.setCode.toUpperCase() : "",
+                  previewing.collectorNumber ? `#${previewing.collectorNumber}` : "",
+                  translate(`decks:cardScan.finish.${previewing.finish}`),
+                  previewing.condition,
+                  previewing.language.toUpperCase(),
+                  previewing.retailCents !== undefined
+                    ? formatCurrency(previewing.retailCents, "USD")
+                    : "",
+                ])}
+              />
+            </View>
+            <View style={$previewActions}>
+              {showPrereleaseHud && (onUpdatePrinting || previewing.state !== "added") ? (
+                <Button
+                  testID="card-scan-preview-change-printing"
+                  tx="decks:cardScan.changePrinting"
+                  onPress={() => {
+                    const target = previewing
+                    afterSheet.current = () => setPickingPrinting(target)
+                    setPreviewing(undefined)
+                  }}
+                />
+              ) : null}
+              <Button
+                preset="primary"
+                tx="decks:cardScan.keepScanning"
+                onPress={() => setPreviewing(undefined)}
+              />
+            </View>
+          </View>
+        </Sheet>
+      ) : null}
+      {reviewing ? (
+        <Sheet
+          visible
+          size="full"
+          testID="card-scan-review-sheet"
+          onClose={() => setReviewing(false)}
+          onDismissed={() => {
+            const then = afterSheet.current
+            afterSheet.current = undefined
+            then?.()
+          }}
+        >
+          <View style={themed($reviewSheet)}>
+            <View style={$reviewHeader}>
+              <Text preset="subheading" tx="decks:cardScan.review" />
+              <Text size="sm" tone="dim" text={addedSummary} />
+            </View>
+            <FlatList
+              testID="card-scan-review-list"
+              style={$screen}
+              data={added}
+              keyExtractor={(card) => `${card.id}`}
+              renderItem={({ item }) => (
+                <View style={themed($reviewRow)}>
+                  <TouchableOpacity
+                    style={$reviewCardTap}
+                    accessibilityRole="button"
+                    accessibilityLabel={cardLabel(item)}
+                    onPress={() => {
+                      afterSheet.current = () => setPreviewing(item)
+                      setReviewing(false)
+                    }}
+                  >
+                    <CardImage
+                      game={game}
+                      source={item.imageUrl}
+                      compact
+                      style={$readoutImage}
+                      accessibilityLabel={item.name}
+                    />
+                    <View style={$addedName}>
+                      <Text weight="medium" numberOfLines={1} text={cardLabel(item)} />
+                      <Text
+                        size="xs"
+                        tone="dim"
+                        numberOfLines={1}
+                        text={joinParts([
+                          item.setCode ? item.setCode.toUpperCase() : "",
+                          item.collectorNumber ? `#${item.collectorNumber}` : "",
+                          translate(`decks:cardScan.finish.${item.finish}`),
+                          editsLanguage ? item.language.toUpperCase() : "",
+                        ])}
+                      />
+                      {item.state !== "added" ? (
+                        <Text size="xs" tone="dim" tx={`decks:cardScan.state.${item.state}`} />
+                      ) : null}
+                    </View>
+                    {item.retailCents !== undefined ? (
+                      <Text
+                        size="sm"
+                        weight="medium"
+                        text={formatCurrency(item.retailCents, "USD")}
+                      />
+                    ) : null}
+                  </TouchableOpacity>
+                  {removeCard ? (
+                    <Button tx="decks:cardScan.wrongCard" onPress={() => setFixing(item)} />
+                  ) : null}
+                </View>
+              )}
+            />
+            <Button
+              testID="card-scan-keep-scanning"
+              preset="primary"
+              tx="decks:cardScan.keepScanning"
+              onPress={() => setReviewing(false)}
+            />
+          </View>
+        </Sheet>
+      ) : null}
       {fixing ? (
         <DialogCard
           visible
@@ -1669,6 +2056,27 @@ export function CardScanner({
             editCard(target, { ...pick, language: target.language })
           }}
           onClose={() => setPickingPrinting(undefined)}
+        />
+      ) : null}
+      {onGameChange && scannableSystems.length > 1 ? (
+        <DeckActionsSheet
+          testID="card-scan-system-sheet"
+          visible={choosingGame}
+          actions={scannableSystems.map((id) => ({
+            id: `scan-system-${id}`,
+            label: playSystemShortLabel(id),
+            selected: id === game,
+            onPress: () => {
+              if (id !== game) pendingGame.current = id
+              setChoosingGame(false)
+            },
+          }))}
+          onClose={() => setChoosingGame(false)}
+          onDismissed={() => {
+            const next = pendingGame.current
+            pendingGame.current = undefined
+            if (next) onGameChange(next)
+          }}
         />
       ) : null}
       {into ? (
@@ -1717,6 +2125,7 @@ export function CardScanner({
             <NewScanDefaults
               choosesCopy={Boolean(onScanPrinting || deck)}
               deck={deck}
+              finishes={gameFinishes}
               finish={finish}
               condition={condition}
               setLock={setLock}
@@ -1755,6 +2164,16 @@ const $onCameraDim: TextStyle = { color: "rgba(255,255,255,0.72)" }
 const $onCameraWarn: TextStyle = { color: CAMERA_WARN }
 const $overlay: ViewStyle = { ...StyleSheet.absoluteFill, gap: 8 }
 const $spacer: ViewStyle = { flex: 1 }
+const $systemBadgeSlot: ViewStyle = { alignItems: "center" }
+const $systemPill: ViewStyle = {
+  flexDirection: "row",
+  alignItems: "center",
+  gap: 4,
+  paddingHorizontal: 12,
+  paddingVertical: 5,
+  borderRadius: radius.full,
+  backgroundColor: CAMERA_BACKING,
+}
 const $readout: ViewStyle = {
   marginHorizontal: 12,
   borderRadius: radius.lg,
@@ -1769,9 +2188,25 @@ const $readoutRow: ViewStyle = {
   paddingVertical: 6,
   paddingHorizontal: READOUT_PADDING,
 }
-const $readoutLine: ViewStyle = { flexDirection: "row", alignItems: "baseline", gap: 8 }
+const $readoutCardButton: ViewStyle = {
+  flex: 1,
+  flexDirection: "row",
+  alignItems: "center",
+  gap: 8,
+  minWidth: 0,
+}
+const $logPill: ViewStyle = {
+  flexDirection: "row",
+  alignItems: "center",
+  gap: 4,
+  paddingHorizontal: 10,
+  paddingVertical: 6,
+  borderRadius: radius.full,
+  backgroundColor: "rgba(255,255,255,0.14)",
+  flexShrink: 0,
+}
 const $readoutImage: ImageStyle = READOUT_IMAGE
-const $readoutText: ViewStyle = { flex: 1 }
+const $readoutText: ViewStyle = { flex: 1, minWidth: 0 }
 const $hintSlot: ViewStyle = {
   alignItems: "center",
   justifyContent: "center",
@@ -1796,16 +2231,45 @@ const $permission: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   paddingVertical: spacing.lg,
   paddingHorizontal: spacing.md,
 })
-const $review: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
-  backgroundColor: colors.background,
-  padding: spacing.md,
+const $reviewSheet: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  flex: 1,
   gap: spacing.sm,
 })
+const $reviewHeader: ViewStyle = {
+  flexDirection: "row",
+  alignItems: "baseline",
+  justifyContent: "space-between",
+  gap: 8,
+}
 const $reviewRow: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   flexDirection: "row",
   alignItems: "center",
   gap: spacing.sm,
   paddingVertical: spacing.xs,
 })
-const $addedName: ViewStyle = { flex: 1 }
+const $reviewCardTap: ViewStyle = {
+  flex: 1,
+  flexDirection: "row",
+  alignItems: "center",
+  gap: 10,
+  minWidth: 0,
+}
+const $previewSheet: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  alignItems: "center",
+  gap: spacing.md,
+})
+const $previewImage: ImageStyle = {
+  width: 220,
+  aspectRatio: 63 / 88,
+  borderRadius: radius.lg,
+}
+const $previewMeta: ViewStyle = {
+  alignItems: "center",
+  gap: 4,
+}
+const $previewActions: ViewStyle = {
+  width: "100%",
+  gap: 8,
+}
+const $addedName: ViewStyle = { flex: 1, minWidth: 0 }
 const $alternates: ViewStyle = { gap: 8 }

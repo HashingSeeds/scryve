@@ -1,4 +1,9 @@
-import { cardTitleVariants, NAME_LINES_FROM_CARD_TOP } from "./cardScan"
+import {
+  cardScanSpec,
+  cardTitleVariants,
+  NAME_LINES_FROM_CARD_TOP,
+  type CollectorScanProfile,
+} from "./cardScan"
 
 const SHORTLIST_SIZE = 40
 const MIN_SIMILARITY = 0.85
@@ -256,28 +261,17 @@ export function firstUnambiguousCardName(
   return undefined
 }
 
-const TYPE_LINE_WORDS = [
-  "artifact",
-  "battle",
-  "creature",
-  "enchantment",
-  "instant",
-  "kindred",
-  "legendary",
-  "planeswalker",
-  "sorcery",
-  "tribal",
-]
-
-function looksLikeTypeLine(line: string) {
-  return matchKey(line)
-    .split(" ")
-    .some(
-      (word) =>
-        word === "land" ||
-        (word.length >= 5 &&
-          TYPE_LINE_WORDS.some((type) => similarity(word.slice(0, type.length), type) >= 0.75)),
-    )
+function looksLikeTypeLine(line: string, profile: CollectorScanProfile = "magic") {
+  const spec = cardScanSpec(profile)
+  const words = matchKey(line).split(" ")
+  return words.some(
+    (word) =>
+      spec.exactStopWords?.includes(word) ||
+      (word.length >= spec.stopWordMinLength &&
+        spec.stopWords.some(
+          (stop) => similarity(word.slice(0, stop.length), stop) >= spec.stopWordSimilarity,
+        )),
+  )
 }
 
 /**
@@ -286,13 +280,17 @@ function looksLikeTypeLine(line: string) {
  * keeps rules text like "Vigilance" out.
  */
 // why: the first rows hold the title, and cleanup drops rows that are no text, so it runs per row.
-function titleRows(rowsFromCardTop: string[][], count: number) {
+function titleRows(
+  rowsFromCardTop: string[][],
+  count: number,
+  profile: CollectorScanProfile = "magic",
+) {
   const rows: { whole: string[]; firstPiece: string[]; rawWhole: string; rawFirst?: string }[] = []
   for (const row of rowsFromCardTop) {
     if (rows.length >= count) break
     const [rawWhole = "", rawFirst] = row
-    const whole = cardTitleVariants(rawWhole)
-    const firstPiece = rawFirst ? cardTitleVariants(rawFirst) : []
+    const whole = cardTitleVariants(rawWhole, profile)
+    const firstPiece = rawFirst ? cardTitleVariants(rawFirst, profile) : []
     if (whole.length || firstPiece.length) {
       rows.push({ whole, firstPiece, rawWhole, rawFirst })
     }
@@ -305,23 +303,28 @@ function titleRows(rowsFromCardTop: string[][], count: number) {
  * so the lowest name in the title band wins. Returning the peeking names above it lets the
  * scanner keep their cooldown warm while they remain visible behind the stack.
  */
-export function namesFromCardTop(index: CardNameIndex, rowsFromCardTop: string[][]) {
+export function namesFromCardTop(
+  index: CardNameIndex,
+  rowsFromCardTop: string[][],
+  profile: CollectorScanProfile = "magic",
+) {
   let lowest: CardNameMatch | undefined
   const seenNames: string[] = []
   for (const { whole, firstPiece, rawWhole, rawFirst } of titleRows(
     rowsFromCardTop,
     NAME_BAND_LINES,
+    profile,
   )) {
     // why: OCR can join rules text to the type line ("Vigilance Creature Human Doctor") or a mana cost to a title with a type word in it ("Battle Hymn 1R"), so the text after the first piece tells them apart.
     const afterFirstPiece =
       rawFirst && rawWhole.startsWith(rawFirst) ? rawWhole.slice(rawFirst.length) : rawWhole
     const name =
       firstUnambiguousCardName(index, whole) ??
-      (firstPiece.length && !looksLikeTypeLine(afterFirstPiece)
+      (firstPiece.length && !looksLikeTypeLine(afterFirstPiece, profile)
         ? firstUnambiguousCardName(index, firstPiece)
         : undefined)
     const strippedWhole = whole.at(-1) ?? rawWhole
-    if (!name && looksLikeTypeLine(strippedWhole)) break
+    if (!name && looksLikeTypeLine(strippedWhole, profile)) break
     if (name) {
       if (!seenNames.includes(name.name)) seenNames.push(name.name)
       // why: a card printed under another name shows its real name below it, and the printed name is the one to show.
@@ -332,17 +335,22 @@ export function namesFromCardTop(index: CardNameIndex, rowsFromCardTop: string[]
   return { match: lowest, peeking }
 }
 
-export function nameFromCardTop(index: CardNameIndex, rowsFromCardTop: string[][]) {
-  return namesFromCardTop(index, rowsFromCardTop).match
+export function nameFromCardTop(
+  index: CardNameIndex,
+  rowsFromCardTop: string[][],
+  profile: CollectorScanProfile = "magic",
+) {
+  return namesFromCardTop(index, rowsFromCardTop, profile).match
 }
 
 export function closestNamesFromCardTop(
   index: CardNameIndex,
   rowsFromCardTop: string[][],
   count: number,
+  profile: CollectorScanProfile = "magic",
 ): string[] {
   const best = new Map<number, number>()
-  for (const { whole } of titleRows(rowsFromCardTop, NAME_LINES_FROM_CARD_TOP)) {
+  for (const { whole } of titleRows(rowsFromCardTop, NAME_LINES_FROM_CARD_TOP, profile)) {
     const reading = whole[0]
     if (!reading) continue
     for (const { nameIndex, similarity: score } of rankedNames(index, reading))

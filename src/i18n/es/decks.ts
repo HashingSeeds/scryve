@@ -490,6 +490,8 @@ export default {
       nonfoil: "Normal",
       foil: "Foil",
       etched: "Grabada",
+      reverse_holo: "Holo inversa",
+      first_ed: "1.ª ed.",
     },
     condition: {
       NM: "NM",
@@ -590,6 +592,7 @@ export default {
     searchCards: "Buscar en el catálogo",
     searchCatalogPlaceholder: "Nombre de la carta a añadir…",
     emptyCollection: "Aún no hay cartas aquí. Escanea, importa un CSV o busca para añadir una.",
+    emptyCollectionNoScan: "Aún no hay cartas aquí. Importa un CSV o busca para añadir una.",
     emptySession: "Aún no se ha escaneado ninguna carta en esta sesión.",
     tradeTitle: "Calculadora de intercambio",
     tradeGive: "Das",

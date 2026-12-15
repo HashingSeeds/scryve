@@ -145,9 +145,170 @@ describe("collectorHintFromCardBottom", () => {
     expect(cardTitleVariants("Vault 13 3")).toEqual(["Vault 13 3", "Vault 13", "Vault"])
     expect(cardTitleVariants("Sol Ring 1")).toEqual(["Sol Ring 1", "Sol Ring"])
     expect(cardTitleVariants("0217 C")).toEqual([])
+    expect(cardTitleVariants("FDN EN")).toEqual([])
+    expect(cardTitleVariants("ELEMENTAL HERO DARKBRIGHT", "yugioh")).toEqual([
+      "ELEMENTAL HERO DARKBRIGHT",
+    ])
+    expect(cardTitleVariants("TOON DARK MAGICIAN GIRL", "yugioh")).toEqual([
+      "TOON DARK MAGICIAN GIRL",
+    ])
   })
 
   it("returns empty object for empty or unreadable lines", () => {
     expect(collectorHintFromCardBottom(["", "Artist Name"])).toEqual({})
+  })
+
+  it("parses Pokémon collector ratios with denominator, SV set codes, subset numbers, illustrator, copyright year, and strips stage/HP/Mega noise", () => {
+    expect(
+      collectorHintFromCardBottom(
+        ["OBF EN 125/197", "Illus. 5ban Graphics", "©2023 Pokémon"],
+        "pokemon_tcg",
+      ),
+    ).toEqual({
+      setCode: "obf",
+      collectorNumber: "125",
+      collectorDenominator: "197",
+      language: "en",
+      copyrightYear: 2023,
+      artist: "5ban Graphics",
+    })
+    expect(
+      collectorHintFromCardBottom(["TG01/TG30", "Illus. HYOGONOSUKE"], "pokemon_tcg"),
+    ).toMatchObject({
+      collectorNumber: "tg01",
+      collectorDenominator: "30",
+      artist: "HYOGONOSUKE",
+    })
+    expect(collectorHintFromCardBottom(["SWSH001"], "pokemon_tcg")).toMatchObject({
+      collectorNumber: "swsh001",
+    })
+    expect(
+      collectorHintFromCardBottom(
+        [
+          "Illus. PLANETA Mochizuki",
+          "H SVP EN 198 ★",
+          "©2025 Pokémon / Nintendo / Creatures / GAME FREAK",
+        ],
+        "pokemon_tcg",
+      ),
+    ).toEqual({
+      setCode: "svp",
+      collectorNumber: "198",
+      language: "en",
+      copyrightYear: 2025,
+      artist: "PLANETA Mochizuki",
+    })
+    expect(
+      collectorHintFromCardBottom(
+        ["Illus. Hataya", "F 060/189", "2022 Pokémon / Nintendo / Creatures / GAME FREAK"],
+        "pokemon_tcg",
+      ),
+    ).toEqual({
+      collectorNumber: "60",
+      collectorDenominator: "189",
+      copyrightYear: 2022,
+      artist: "Hataya",
+    })
+    expect(
+      collectorHintFromCardBottom(
+        ["Froco/189", "B2022 Pokémon / Nintendo / Creatures / GAME FREAX"],
+        "pokemon_tcg",
+      ),
+    ).toEqual({
+      collectorDenominator: "189",
+      copyrightYear: 2022,
+    })
+    expect(
+      collectorHintFromCardBottom(
+        ["Zacian", "Po*•nMex rul6", "liiy> PiANETA", "198 *4"],
+        "pokemon_tcg",
+      ),
+    ).toMatchObject({
+      ruleBoxSuffix: "ex",
+    })
+    expect(
+      collectorHintFromCardBottom(["Pokemonexrule'", "SVPY4", "196 •V4"], "pokemon_tcg"),
+    ).toMatchObject({
+      ruleBoxSuffix: "ex",
+      candidateSetCodes: expect.arrayContaining(["svp"]),
+    })
+    expect(
+      collectorHintFromCardBottom(
+        ["VSTAR rule", "When your Pokémon VSTAR is Knocked Out", "02022 Poke"],
+        "pokemon_tcg",
+      ),
+    ).toMatchObject({
+      ruleBoxSuffix: "vstar",
+      copyrightYear: 2022,
+    })
+    expect(
+      collectorHintFromCardBottom(["Illus. 5ban Grophic:", "112/00+ %"], "pokemon_tcg"),
+    ).toMatchObject({
+      collectorNumber: "112",
+      artist: "5ban Grophic",
+    })
+    expect(collectorHintFromCardBottom(["H SVPEN", "198"], "pokemon_tcg")).toEqual({
+      setCode: "svp",
+      collectorNumber: "198",
+      language: "en",
+    })
+    expect(collectorHintFromCardBottom(["svp", "198 •4"], "pokemon_tcg")).toEqual({
+      setCode: "svp",
+      collectorNumber: "198",
+    })
+    expect(collectorHintFromCardBottom(["RULES", "F O60/189"], "pokemon_tcg")).toMatchObject({
+      collectorNumber: "60",
+      collectorDenominator: "189",
+    })
+    expect(
+      collectorHintFromCardBottom(["RULES", "F O60/189"], "pokemon_tcg").language,
+    ).toBeUndefined()
+    expect(cardTitleVariants("STAGE 2 Charizard ex HP 330", "pokemon_tcg")).toContain(
+      "Charizard ex",
+    )
+    expect(cardTitleVariants("BASIC Pikachu 60 HP", "pokemon_tcg")).toContain("Pikachu")
+    expect(cardTitleVariants("TRAINER SUPPORTER Iono", "pokemon_tcg")).toContain("Iono")
+    expect(cardTitleVariants("MEGA MGardevoirEX HP 210", "pokemon_tcg")).toContain("M Gardevoir EX")
+    expect(cardTitleVariants("Mega Gardevoir ex HP 340", "pokemon_tcg")).toContain(
+      "Mega Gardevoir ex",
+    )
+  })
+
+  it("parses Yu-Gi-Oh! set codes, 8-digit passcodes, copyright year, and 1st Edition markers without matching stats", () => {
+    expect(
+      collectorHintFromCardBottom(
+        ["RA01-EN008", "1st Edition", "14558127 ©2020 Studio Dice/SHUEISHA, TV TOKYO, KONAMI"],
+        "yugioh",
+      ),
+    ).toEqual({
+      setCode: "ra01",
+      collectorNumber: "ra01-en008",
+      passcode: "14558127",
+      copyrightYear: 2020,
+      isFirstEdition: true,
+    })
+    expect(
+      collectorHintFromCardBottom(["LEHD-ENA15", "01234567", "ATK/3000 DEF/2500"], "yugioh"),
+    ).toEqual({
+      setCode: "lehd",
+      collectorNumber: "lehd-ena15",
+      passcode: "1234567",
+    })
+    expect(collectorHintFromCardBottom(["O1234567", "lst Edition"], "yugioh")).toEqual({
+      passcode: "1234567",
+      isFirstEdition: true,
+    })
+    expect(collectorHintFromCardBottom(["64182380 1* Edition"], "yugioh")).toEqual({
+      passcode: "64182380",
+      isFirstEdition: true,
+    })
+    expect(
+      collectorHintFromCardBottom(
+        ["ATK/3000 DEF/2500", "1996-2020 ©1996 KAZUKI TAKAHASHI"],
+        "yugioh",
+      ),
+    ).toEqual({
+      copyrightYear: 1996,
+    })
   })
 })

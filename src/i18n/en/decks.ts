@@ -590,6 +590,10 @@ const decks = {
       nonfoil: "Nonfoil",
       foil: "Foil",
       etched: "Etched",
+      // Pokémon TCG reverse-holo card finish where the card body is foil instead of the artwork.
+      reverse_holo: "Reverse Holo",
+      // Yu-Gi-Oh! 1st Edition printing.
+      first_ed: "1st Ed",
     },
     condition: {
       NM: "NM",
@@ -736,6 +740,7 @@ const decks = {
     searchCards: "Search catalog",
     searchCatalogPlaceholder: "Card name to add…",
     emptyCollection: "No cards here yet. Scan, import a CSV, or search to add one.",
+    emptyCollectionNoScan: "No cards here yet. Import a CSV or search to add one.",
     emptySession: "No cards scanned in this session yet.",
     tradeTitle: "Trade calculator",
     tradeGive: "You give",
