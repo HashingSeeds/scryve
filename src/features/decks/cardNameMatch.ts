@@ -346,11 +346,9 @@ export function namesFromCardTop(
   const seenNames: string[] = []
   const afterTypeLine = cardScanSpec(profile).titleAfterTypeLine
   let sawTypeLine = false
-  for (const { whole, firstPiece, rawWhole, rawFirst } of titleRows(
-    rowsFromCardTop,
-    NAME_BAND_LINES,
-    profile,
-  )) {
+  let matchedLastRow = false
+  const rows = titleRows(rowsFromCardTop, NAME_BAND_LINES, profile)
+  for (const [rowIndex, { whole, firstPiece, rawWhole, rawFirst }] of rows.entries()) {
     // why: OCR can join rules text to the type line ("Vigilance Creature Human Doctor") or a mana cost to a title with a type word in it ("Battle Hymn 1R"), so the text after the first piece tells them apart.
     const afterFirstPiece =
       rawFirst && rawWhole.startsWith(rawFirst) ? rawWhole.slice(rawFirst.length) : rawWhole
@@ -366,15 +364,20 @@ export function namesFromCardTop(
     if (name) {
       if (!seenNames.includes(name.name)) seenNames.push(name.name)
       const afterType = afterTypeLine && sawTypeLine
+      // why: a title band that stacks category, name, and a subline (One Piece affiliation) reads the subline as the lowest row, so the first name after the category line is the card's; any name matched above the category line belongs to something else and must not survive it.
+      matchedLastRow = rowIndex === rows.length - 1
+      if (afterType) {
+        lowest = name
+        break
+      }
       // why: a card printed under another name shows its real name below it, and the printed name is the one to show.
-      const repeatWithoutPrintedName = name.name === lowest?.name && !name.printedName
-      // why: a title band that stacks category, name, and a subline (One Piece affiliation) reads the subline as the lowest row, so the first name after the category line is the card's.
-      if (afterType ? lowest === undefined : !repeatWithoutPrintedName) lowest = name
-      if (afterType && lowest) break
+      if (!(name.name === lowest?.name && !name.printedName)) lowest = name
     }
   }
   const peeking = lowest ? seenNames.filter((name) => name !== lowest.name) : []
-  return { match: lowest, peeking }
+  // why: a stacked-subline profile never prints the card's name as the last band row, so a last-row match there is a subline unless a later frame corrects it.
+  const sublineSuspect = Boolean(lowest && afterTypeLine && matchedLastRow)
+  return { match: lowest, peeking, sublineSuspect }
 }
 
 export function nameFromCardTop(

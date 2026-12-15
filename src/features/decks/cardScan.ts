@@ -397,10 +397,12 @@ function onePieceIdentity(
   prefix: string,
   number: string,
 ): { setCode: string; collectorNumber: string } | undefined {
-  const set = prefix
+  let set = prefix
     .toUpperCase()
     .replace(/O/g, "0")
     .replace(/^0(?=[A-Z])/, "O")
+  // why: Vision reads a 0 between letters as D ("ST01" → "STD1"), and the confusion only applies when the D sits right before the number.
+  set = set.replace(/D(?=\d)/g, "0")
   const digits = number.toUpperCase().replace(/O/g, "0")
   if (!/^[A-Z]{1,4}\d{0,2}$/.test(set) || !/^\d{3}$/.test(digits)) return undefined
   return { setCode: set.toLowerCase(), collectorNumber: `${set}-${digits}` }

@@ -74,6 +74,20 @@ export function fastExactGate(input: {
   )
 }
 
+// why: two steady frames of the same misleading read can still add the wrong card, so games whose printing is part of identity need code evidence whenever another name in the band (a peeking card or a stacked subline) could claim the frame, or when the only match sits where a subline prints.
+export function safeVoteAdd(input: {
+  printingLevelIdentity: boolean
+  collectorNumber?: string
+  conflictingNames: number
+  sublineSuspect?: boolean
+}): boolean {
+  return (
+    !input.printingLevelIdentity ||
+    Boolean(input.collectorNumber) ||
+    (input.conflictingNames === 0 && !input.sublineSuspect)
+  )
+}
+
 export function reconcileReadWithHint(
   game: string,
   topRead: CardNameMatch | undefined,

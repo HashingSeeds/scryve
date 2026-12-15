@@ -115,6 +115,7 @@ import {
   printingEvidence,
   PRINTING_EVIDENCE_RANK,
   reconcileReadWithHint,
+  safeVoteAdd,
   type PrintingEvidence,
 } from "./scanReconcile"
 import type { CardCondition, CardFinish } from "../../../convex/lib/cardPricing"
@@ -835,9 +836,9 @@ export function CardScanner({
         : framedLineObjectsFromCardBottom(photo, framing)
     const frameBottomLines = frameBottomLineObjects.map((line) => line.text)
     const frameBottomHint = collectorHintFromCardBottom(frameBottomLines, scanProfile)
-    const { match: topRead, peeking } = nameIndex
+    const { match: topRead, peeking, sublineSuspect } = nameIndex
       ? namesFromCardTop(nameIndex, rowsFromCardTop, scanProfile)
-      : { match: undefined, peeking: [] }
+      : { match: undefined, peeking: [], sublineSuspect: false }
     const now = Date.now()
     for (const peekingName of peeking) {
       for (const key of recentSeenAtByName.current.keys()) {
@@ -1003,6 +1004,22 @@ export function CardScanner({
         candidateFoilStar.current = detectedFoilStar
         prepareScanHaptics()
         // why: glare can let one frame read a card behind the held one, and the held card's prompt still applies.
+        if (!nameInFrame.current) setStatus("steady")
+        return
+      }
+      // why: two steady frames of the same misleading read can still add the wrong card, so a name-only vote needs an unambiguous, non-subline read for printing-level-identity games.
+      if (
+        !safeVoteAdd({
+          printingLevelIdentity,
+          collectorNumber: bottomHint.collectorNumber,
+          conflictingNames: peeking.length,
+          sublineSuspect,
+        })
+      ) {
+        candidateName.current = frameKey
+        candidateBottomLines.current = combinedBottomLines.slice(-12)
+        candidateFoilStar.current = detectedFoilStar
+        recentVotes.current = []
         if (!nameInFrame.current) setStatus("steady")
         return
       }

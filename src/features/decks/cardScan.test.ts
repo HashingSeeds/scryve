@@ -406,3 +406,12 @@ describe("scanOcrBands", () => {
     expect(cardTitleVariants("Monkey.D.Luffy", "onepiece")).toContain("Monkey.D.Luffy")
   })
 })
+
+describe("One Piece code OCR confusions", () => {
+  it("reads a 0 misread as D in the set prefix", () => {
+    expect(collectorHintFromCardBottom(["STD1-012E1C"], "onepiece")).toEqual({
+      setCode: "st01",
+      collectorNumber: "ST01-012",
+    })
+  })
+})
