@@ -311,4 +311,28 @@ describe("collectorHintFromCardBottom", () => {
       copyrightYear: 1996,
     })
   })
+
+  it("parses rarity-prefixed 4-digit Magic collector numbers without matching misread copyright years", () => {
+    expect(collectorHintFromCardBottom(["R 2030", "SLD ★ EN"], "magic")).toEqual({
+      setCode: "sld",
+      collectorNumber: "2030",
+      language: "en",
+      isFoilStar: true,
+    })
+    expect(
+      collectorHintFromCardBottom(["M 0127 EOE Special Guest", "SPG ★ EN WARREN MAHY"], "magic"),
+    ).toEqual({
+      setCode: "spg",
+      collectorNumber: "127",
+      language: "en",
+      isFoilStar: true,
+    })
+    expect(
+      collectorHintFromCardBottom(["SLD ★ EN", "C 2025 Wizards of the Coast"], "magic"),
+    ).toEqual({
+      setCode: "sld",
+      language: "en",
+      isFoilStar: true,
+    })
+  })
 })

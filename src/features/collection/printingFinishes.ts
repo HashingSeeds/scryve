@@ -175,3 +175,92 @@ export function sortPrintingsForPicker(
   }
   return [current, ...foilSiblings, ...otherSiblings, ...rest]
 }
+
+export interface PrintingFinishGroup {
+  key: string
+  finish: CardFinish
+  variant?: string
+  isActive: boolean
+  printings: CatalogPrinting[]
+}
+
+function fallbackFinishForPrinting(
+  printing: Pick<CatalogPrinting, "finishes">,
+  gameFinishes: readonly CardFinish[],
+  preferFoil: boolean,
+): CardFinish {
+  if (preferFoil && printing.finishes.includes("foil")) return "foil"
+  const listed = gameFinishes.find((option) => printing.finishes.includes(option))
+  return listed ?? preferredFinish(printing)
+}
+
+export function groupPrintingsByFinish(
+  printings: readonly CatalogPrinting[],
+  activeFinish: CardFinish,
+  activeVariant: string | undefined,
+  gameFinishes: readonly CardFinish[],
+): PrintingFinishGroup[] {
+  if (printings.length === 0) return []
+  const activeVariantKey = activeVariant?.toLowerCase()
+  const activeKey = activeVariantKey ? `variant:${activeVariantKey}` : activeFinish
+  const activeGroup: PrintingFinishGroup = {
+    key: activeKey,
+    finish: activeVariant ? "foil" : activeFinish,
+    ...(activeVariant ? { variant: activeVariant } : {}),
+    isActive: true,
+    printings: [],
+  }
+  const standardGroups = new Map<CardFinish, PrintingFinishGroup>()
+  const variantGroups = new Map<string, PrintingFinishGroup>()
+
+  for (const printing of printings) {
+    const matchesActive = activeVariantKey
+      ? printing.variant?.toLowerCase() === activeVariantKey
+      : printing.finishes.length === 0 || printing.finishes.includes(activeFinish)
+    if (matchesActive) {
+      activeGroup.printings.push(printing)
+      continue
+    }
+    if (printing.variant && isFoilTreatmentVariant(printing.variant)) {
+      const key = printing.variant.toLowerCase()
+      let group = variantGroups.get(key)
+      if (!group) {
+        group = {
+          key: `variant:${key}`,
+          finish: preferredFinish(printing, "foil"),
+          variant: printing.variant,
+          isActive: false,
+          printings: [],
+        }
+        variantGroups.set(key, group)
+      }
+      group.printings.push(printing)
+      continue
+    }
+    const finish = fallbackFinishForPrinting(printing, gameFinishes, Boolean(activeVariant))
+    let group = standardGroups.get(finish)
+    if (!group) {
+      group = {
+        key: finish,
+        finish,
+        isActive: false,
+        printings: [],
+      }
+      standardGroups.set(finish, group)
+    }
+    group.printings.push(printing)
+  }
+
+  const ordered: PrintingFinishGroup[] = []
+  if (activeGroup.printings.length > 0) ordered.push(activeGroup)
+  for (const finish of gameFinishes) {
+    const group = standardGroups.get(finish)
+    if (group) {
+      ordered.push(group)
+      standardGroups.delete(finish)
+    }
+  }
+  for (const group of standardGroups.values()) ordered.push(group)
+  for (const group of variantGroups.values()) ordered.push(group)
+  return ordered
+}

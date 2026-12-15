@@ -18,7 +18,7 @@ const pricesByPrinting = new Map<string, CatalogPrice[]>()
 const storeConditionsByPrinting = new Map<string, CatalogStoreCondition[]>()
 
 function normalizeCollectorNumber(value: string) {
-  const numerator = value.trim().toLowerCase().split("/")[0] ?? ""
+  const numerator = (value.trim().toLowerCase().split("/")[0] ?? "").replace("★", "")
   return numerator.replace(/^0+/, "") || "0"
 }
 

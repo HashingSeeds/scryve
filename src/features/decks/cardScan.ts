@@ -89,11 +89,14 @@ const SET_AND_NUMBER = new RegExp(
   `\\b([A-Z][A-Z0-9]{2,4})\\b(?:\\s*[•·★*.-]?\\s*(?:${LANG_PATTERN}|[CURMSLTBP]))?\\s*[•·★*.#/-]?\\s*0*([1-9]\\d{0,3}[a-zA-Z]?)\\b`,
 )
 const COPYRIGHT_TAIL = /[©®].*$/
+// why: Vision can read "© 2025 Wizards of the Coast" as "C 2025 Wizards...", which would otherwise look like a Common rarity collector line.
+const WOTC_COPYRIGHT_NOISE = /\b(?:[©®0oObBcC]\s*)?(?:19|20)\d{2}\s+wizards\b.*$/i
 const POKEMON_COPYRIGHT_NOISE =
   /\b(?:[©®0oObBcC]?(?:19|20)\d{2}\s+)?(?:pok[eé]mon|nintendo|creatures|game\s+freak)\b.*$/i
 const STANDALONE_COLLECTOR = /\b(0\d{2,3}[a-z]?)\b/i
-// why: 2020-2022 cards print an unpadded number ("505") on its own line above the set code.
+// why: 2020-2022 cards print an unpadded number ("505") on its own line above the set code; 2023+ cards print rarity before the number ("R 2030", "M 0127"), where numbers >= 1000 have no leading zero.
 const BARE_COLLECTOR_LINE = /^([1-9]\d{0,3}[a-z]?)(?:\s+[CURMSLTBP])?$/i
+const RARITY_PREFIXED_COLLECTOR = /^[CURMSLTBP]\s+0*([1-9]\d{0,3}[a-z]?)\b/
 const FOIL_STAR = /[★☆]/
 const IGNORED_SET_TOKENS = new Set<string>([
   "TM",
@@ -249,7 +252,8 @@ function extractMagicHint(raw: readonly string[]): CollectorHint {
 
   if (!collectorNumber && setCode) {
     for (const line of raw) {
-      const bare = BARE_COLLECTOR_LINE.exec(line.replace(COPYRIGHT_TAIL, "").trim())
+      const cleaned = line.replace(COPYRIGHT_TAIL, "").replace(WOTC_COPYRIGHT_NOISE, "").trim()
+      const bare = BARE_COLLECTOR_LINE.exec(cleaned) ?? RARITY_PREFIXED_COLLECTOR.exec(cleaned)
       if (bare) {
         collectorNumber = bare[1].toLowerCase()
         break

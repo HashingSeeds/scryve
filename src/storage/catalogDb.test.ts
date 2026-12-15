@@ -244,6 +244,29 @@ describe("local catalog SQLite database", () => {
       "reverse_holo",
     ])
     expect(catalogDb.findPrintingBySetNumber("ygo", "lob", "en001")?.rarity).toBe("Ultra Rare")
+    catalogDb.replacePrintings(
+      "mtg",
+      [
+        {
+          game: "mtg",
+          printingId: "llanowar-pdmu-1star",
+          cardId: "ora-llanowar",
+          name: "Llanowar Elves",
+          nameNormalized: "llanowar elves",
+          setCode: "pdmu",
+          setName: "Dominaria United Promos",
+          collectorNumber: "1★",
+          finishes: ["foil"],
+        },
+      ],
+      "v2",
+    )
+    expect(catalogDb.findPrintingBySetNumber("mtg", "pdmu", "1")?.printingId).toBe(
+      "llanowar-pdmu-1star",
+    )
+    expect(catalogDb.findPrintingBySetNumber("mtg", "pdmu", "0001")?.printingId).toBe(
+      "llanowar-pdmu-1star",
+    )
     const batch = catalogDb.getPricesBatch("mtg", ["sol-cmm-412", "missing"])
     expect(batch.get("sol-cmm-412")).toHaveLength(2)
     expect(batch.get("missing")).toBeUndefined()

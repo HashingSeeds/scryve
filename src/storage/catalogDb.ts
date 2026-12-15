@@ -735,7 +735,7 @@ const nativeCatalogDb: CatalogDb = {
   findPrintingBySetNumber(game, setCode, collectorNumber) {
     const normalizedSet = setCode.trim().toLowerCase()
     const rawNumber = collectorNumber.trim().toLowerCase()
-    const numerator = rawNumber.split("/")[0]?.replace(/^0+/, "") || "0"
+    const numerator = rawNumber.split("/")[0]?.replace("★", "").replace(/^0+/, "") || "0"
     const db = openCatalogNativeDb()
     const exact = db.getFirstSync<RawPrintingRow>(
       "SELECT * FROM printings WHERE game = ? AND set_code = ? AND collector_number = ?",
@@ -746,10 +746,13 @@ const nativeCatalogDb: CatalogDb = {
       `SELECT * FROM printings WHERE game = ? AND set_code = ? AND (
         LOWER(collector_number) = ? OR
         COALESCE(NULLIF(LTRIM(
-          LOWER(CASE WHEN INSTR(collector_number, '/') > 0
-            THEN SUBSTR(collector_number, 1, INSTR(collector_number, '/') - 1)
-            ELSE collector_number
-          END),
+          REPLACE(
+            LOWER(CASE WHEN INSTR(collector_number, '/') > 0
+              THEN SUBSTR(collector_number, 1, INSTR(collector_number, '/') - 1)
+              ELSE collector_number
+            END),
+            '★', ''
+          ),
           '0'), ''), '0') = ?
       )`,
       [game, normalizedSet, rawNumber, numerator],
