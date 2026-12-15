@@ -36,9 +36,6 @@ const catalog = [
   },
 ]
 
-// what the One Piece profile OCRs off a 90-degree-rotated Gundam card: the code text in the
-// name band at 90 degrees with an empty bottom band, or the code alone in the bottom band with
-// Gundam rules text where the name would sit.
 const wrongLayoutFrame: Partial<CardPhotoText> = {
   lines: [
     { text: "ST07-013 BSM ©", x: 120, y: 880, width: 240, height: 26, angle: 90, confidence: 1 },
@@ -119,20 +116,17 @@ test("shared ST code: wrong-layout and refuted-art reads never add; the genuine 
     }
   }
 
-  // the code text in the title band with an empty bottom band is a wrong-layout read
+  // why: the code text sits in the title band and the bottom band never read, so the layout marker blocks it.
   frame(wrongLayoutFrame)
   frame(wrongLayoutFrame)
   frame(wrongLayoutFrame)
-  console.log("AFTER_WRONGLAYOUT", JSON.stringify(onScanPrinting.mock.calls))
   expect(onScanPrinting).not.toHaveBeenCalled()
 
-  // the code alone in its band, from a Gundam card whose art does not match the reference hash
+  // why: the code reads in its own band but the frame's art does not match the code's reference hash.
   frame(codeOnlyGundamFrame("ffffffffffffffff"))
   frame(codeOnlyGundamFrame("ffffffffffffffff"))
-  console.log("AFTER_CODEONLY", JSON.stringify(onScanPrinting.mock.calls))
   expect(onScanPrinting).not.toHaveBeenCalled()
 
-  // the genuine card: exact name plus its code, art matching the reference
   frame(genuineFrame)
   frame(genuineFrame)
   expect(onScanPrinting).toHaveBeenCalledWith(
@@ -198,10 +192,9 @@ test("shared ST code: a glare-saturated hash delays one frame but a corrected ha
       jest.useRealTimers()
     }
   }
-  // an exact name and code whose art hash is glare-saturated stays a candidate
+  // why: a glare-saturated art hash delays the corroborated read one frame, and a corrected hash must not stay blocked.
   frame({ ...genuineFrame, artHash: "ffffffffffffffff" })
   expect(onScanPrinting).not.toHaveBeenCalled()
-  // the next frame reads the art correctly, so the same corroborated read adds
   frame(genuineFrame)
   expect(onScanPrinting).toHaveBeenCalledWith(
     expect.objectContaining({ printingId: "tcg:st07-013" }),
