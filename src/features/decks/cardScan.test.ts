@@ -370,4 +370,19 @@ describe("scanOcrBands", () => {
       scanOcrBands(cardScanSpec("yugioh"), "android"),
     )
   })
+
+  it("reads an One Piece card code from the bottom and hashes the art", () => {
+    const spec = cardScanSpec("onepiece")
+    expect(spec.artBand).toEqual({ top: 0.18, bottom: 0.55 })
+    expect(scanOcrBands(spec, "ios")).toEqual(scanOcrBands(spec, "android"))
+    expect(collectorHintFromCardBottom(["OP01-002"], "onepiece")).toEqual({
+      setCode: "op01",
+      collectorNumber: "OP01-002",
+    })
+    expect(collectorHintFromCardBottom(["0PO1-OO2"], "onepiece")).toEqual({
+      setCode: "op01",
+      collectorNumber: "OP01-002",
+    })
+    expect(cardTitleVariants("Monkey.D.Luffy", "onepiece")).toContain("Monkey.D.Luffy")
+  })
 })

@@ -130,7 +130,7 @@ export type CollectorHint = {
   artist?: string
 }
 
-export type CollectorScanProfile = "magic" | "pokemon_tcg" | "yugioh"
+export type CollectorScanProfile = "magic" | "pokemon_tcg" | "yugioh" | "onepiece"
 
 export interface CardScanOcrBand {
   readonly top: number
@@ -385,6 +385,32 @@ function extractPokemonHint(raw: readonly string[]): CollectorHint {
   }
 }
 
+const ONE_PIECE_CODE = /\b([A-Z0-9]{1,6})\s*[-–—]\s*([0-9O]{3})\b/gi
+
+function onePieceIdentity(
+  prefix: string,
+  number: string,
+): { setCode: string; collectorNumber: string } | undefined {
+  const set = prefix
+    .toUpperCase()
+    .replace(/O/g, "0")
+    .replace(/^0(?=[A-Z])/, "O")
+  const digits = number.toUpperCase().replace(/O/g, "0")
+  if (!/^[A-Z]{1,4}\d{0,2}$/.test(set) || !/^\d{3}$/.test(digits)) return undefined
+  return { setCode: set.toLowerCase(), collectorNumber: `${set}-${digits}` }
+}
+
+function extractOnePieceHint(raw: readonly string[]): CollectorHint {
+  for (const line of raw) {
+    for (const match of line.matchAll(ONE_PIECE_CODE)) {
+      const identity = onePieceIdentity(match[1] ?? "", match[2] ?? "")
+      if (!identity) continue
+      return identity
+    }
+  }
+  return {}
+}
+
 function extractYugiohHint(raw: readonly string[]): CollectorHint {
   const joined = raw.join("\n")
   let setCode: string | undefined
@@ -499,6 +525,20 @@ export const CARD_SCAN_SPECS: Readonly<Record<CollectorScanProfile, CardScanSpec
     stopWordMinLength: 4,
     stopWordSimilarity: 0.8,
     extractHint: extractYugiohHint,
+    titleVariants: (line) => defaultTitleVariants(line),
+  },
+  onepiece: {
+    profile: "onepiece",
+    cardAspect: 63 / 88,
+    ocrBands: [
+      { top: 0, bottom: 0.2 },
+      { top: 0.86, bottom: 1 },
+    ],
+    artBand: { top: 0.18, bottom: 0.55 },
+    stopWords: ["character", "leader", "event", "stage", "blocker", "trigger", "rush"],
+    stopWordMinLength: 4,
+    stopWordSimilarity: 0.8,
+    extractHint: extractOnePieceHint,
     titleVariants: (line) => defaultTitleVariants(line),
   },
 }

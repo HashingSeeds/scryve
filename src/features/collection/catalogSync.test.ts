@@ -890,4 +890,75 @@ describe("catalogSync", () => {
     expect(tied.printing?.printingId).toBe("sol-base")
     expect(tied.artHashSelected).toBe(false)
   })
+
+  it("resolves an One Piece card code to the base printing until one art hash wins", async () => {
+    const mockFetch = jest.fn(async (input: string | URL | Request) => {
+      const url = typeof input === "string" ? input : input.toString()
+      if (url.includes("/datasets/onepiece/printings.json")) {
+        return new Response(
+          JSON.stringify({
+            version: "2026-12-15",
+            sets: { op01: "OP01: Romance Dawn" },
+            rows: [
+              [
+                "tcg:1",
+                "OP01-024",
+                "Monkey.D.Luffy",
+                "op01",
+                "OP01-024",
+                encodeRarity("c"),
+                encodeFinishes(["nonfoil"]),
+                1,
+                "https://tcgplayer-cdn.tcgplayer.com/product/1_200w.jpg",
+              ],
+              [
+                "tcg:2",
+                "OP01-024",
+                "Monkey.D.Luffy",
+                "op01",
+                "OP01-024",
+                encodeRarity("c"),
+                encodeFinishes(["foil"]),
+                2,
+                "https://tcgplayer-cdn.tcgplayer.com/product/2_200w.jpg",
+                "",
+                "Parallel",
+                "0000000000000003",
+              ],
+            ],
+          }),
+          { status: 200 },
+        )
+      }
+      if (url.includes("/datasets/onepiece/prices.json")) {
+        return new Response(
+          JSON.stringify({
+            version: "2026-12-15",
+            asOf: 1,
+            prices: { "tcg:1": [100], "tcg:2": [null, 450] },
+          }),
+          { status: 200 },
+        )
+      }
+      throw new Error(`Unexpected url: ${url}`)
+    }) as unknown as typeof fetch
+
+    await syncCatalogPrintingsAndPrices("onepiece", { fetcher: mockFetch, now: 1000 })
+
+    const base = resolveScannedPrinting("onepiece", "Monkey.D.Luffy", {
+      setCode: "op01",
+      collectorNumber: "OP01-024",
+    })
+    expect(base.printing?.printingId).toBe("tcg:1")
+    expect(base.artHashSelected).toBe(false)
+    const parallel = resolveScannedPrinting(
+      "onepiece",
+      "Monkey.D.Luffy",
+      { setCode: "op01", collectorNumber: "OP01-024" },
+      { artHash: "0000000000000003" },
+    )
+    expect(parallel.printing?.printingId).toBe("tcg:2")
+    expect(parallel.artHashSelected).toBe(true)
+    expect(parallel.finish).toBe("foil")
+  })
 })

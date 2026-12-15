@@ -58,6 +58,7 @@ describe("system visibility", () => {
     const { visibility } = await loadIn("beta")
 
     expect(visibility.isSystemVisible("pokemon")).toBe(true)
+    expect(visibility.isSystemVisible("onepiece")).toBe(true)
     expect(visibility.isSystemVisible("ygo")).toBe(false)
   })
 
