@@ -27,7 +27,6 @@ fun differenceHash(cells: IntArray): String {
   return bits.toULong().toString(16).padStart(16, '0')
 }
 
-/** why: CameraX's `rotation` is clockwise, matching `cropRect`, so a hash of the upright card matches a stored render. */
 internal fun sensorPoint(
   uprightX: Float,
   uprightY: Float,

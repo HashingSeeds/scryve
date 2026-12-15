@@ -3,6 +3,7 @@ package expo.modules.cardtextreader
 import kotlin.math.cos
 import kotlin.math.sin
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Test
 
@@ -225,15 +226,27 @@ class CardArtHashTest {
   }
 
   @Test
-  fun aSidewaysSensorHashesTheUprightCard() {
-    assertEquals(hashCard(rotation = 0), hashCard(rotation = 90))
+  fun everySensorRotationHashesTheSameUprightCard() {
+    val upright = hashCard(rotation = 0, splitRows = true)
+    assertEquals(upright, hashCard(rotation = 90, splitRows = true))
+    assertEquals(upright, hashCard(rotation = 180, splitRows = true))
+    assertEquals(upright, hashCard(rotation = 270, splitRows = true))
   }
 
-  private fun hashCard(rotation: Int): String {
+  @Test
+  fun reversingTheCardVerticallyChangesTheHash() {
+    assertNotEquals(
+      hashCard(rotation = 0, splitRows = true),
+      hashCard(rotation = 0, splitRows = true, flipVertical = true),
+    )
+  }
+
+  private fun hashCard(rotation: Int, splitRows: Boolean = false, flipVertical: Boolean = false): String {
     val uprightWidth = 960
     val uprightHeight = 1280
-    val sensorWidth = if (rotation == 90) uprightHeight else uprightWidth
-    val sensorHeight = if (rotation == 90) uprightWidth else uprightHeight
+    val sideways = rotation == 90 || rotation == 270
+    val sensorWidth = if (sideways) uprightHeight else uprightWidth
+    val sensorHeight = if (sideways) uprightWidth else uprightHeight
     val stride = sensorWidth
     val plane = ByteArray(stride * sensorHeight)
     val left = 240f
@@ -243,15 +256,28 @@ class CardArtHashTest {
     for (uy in top.toInt()..bottom.toInt()) {
       for (ux in left.toInt()..right.toInt()) {
         val u = (ux - left) / (right - left)
-        val bright = u < 5f / 9f
+        val v = (uy - top) / (bottom - top)
+        val topHalf = if (flipVertical) v >= 0.5f else v < 0.5f
+        val bright = if (!splitRows || topHalf) u < 5f / 9f else u >= 5f / 9f
         val x: Int
         val y: Int
-        if (rotation == 90) {
-          x = uy.coerceIn(0, sensorWidth - 1)
-          y = (sensorHeight - ux).coerceIn(0, sensorHeight - 1)
-        } else {
-          x = ux.coerceIn(0, sensorWidth - 1)
-          y = uy.coerceIn(0, sensorHeight - 1)
+        when (rotation) {
+          90 -> {
+            x = uy.coerceIn(0, sensorWidth - 1)
+            y = (sensorHeight - ux).coerceIn(0, sensorHeight - 1)
+          }
+          180 -> {
+            x = (sensorWidth - ux).coerceIn(0, sensorWidth - 1)
+            y = (sensorHeight - uy).coerceIn(0, sensorHeight - 1)
+          }
+          270 -> {
+            x = (sensorWidth - uy).coerceIn(0, sensorWidth - 1)
+            y = ux.coerceIn(0, sensorHeight - 1)
+          }
+          else -> {
+            x = ux.coerceIn(0, sensorWidth - 1)
+            y = uy.coerceIn(0, sensorHeight - 1)
+          }
         }
         plane[y * stride + x] = if (bright) 255.toByte() else 0
       }
