@@ -23,7 +23,7 @@ export function gatherContext({
   game = "mtg",
   question,
   budgetChars = DEFAULT_CONTEXT_BUDGET,
-  ruleLimit = 8,
+  ruleLimit = 12,
   rulingLimit = 3,
 }: {
   rules: ComprehensiveRules
@@ -77,19 +77,22 @@ export type RulesAnswer = {
 export async function answerRulesQuestion({
   rules,
   question,
+  searchQuery,
   game,
   budgetChars,
   complete,
 }: {
   rules: ComprehensiveRules
   question: string
+  /** why: BM25 ranks player-typed keyword forms far better than natural sentences, so callers condense the question to search terms. */
+  searchQuery?: string
   game?: string
   budgetChars?: number
   complete: (messages: readonly AssistantMessage[]) => Promise<string>
 }): Promise<RulesAnswer> {
   const context = gatherContext({
     rules,
-    question,
+    question: searchQuery ?? question,
     ...(game ? { game } : {}),
     ...(budgetChars !== undefined ? { budgetChars } : {}),
   })
@@ -120,6 +123,7 @@ export type HeldoutEvalRow = {
   answer: string
   cited: boolean
   latencyMs: number
+  error?: string
 }
 
 export async function runHeldoutEval({
@@ -127,11 +131,27 @@ export async function runHeldoutEval({
   ask,
 }: {
   queries: readonly HeldoutQuery[]
-  ask: (question: string) => Promise<RulesAnswer>
+  ask: (question: string, searchQuery?: string) => Promise<RulesAnswer>
 }): Promise<HeldoutEvalRow[]> {
   const rows: HeldoutEvalRow[] = []
   for (const query of queries) {
-    const answer = await ask(query.asked ?? query.query)
+    let answer: RulesAnswer
+    try {
+      answer = await ask(query.asked ?? query.query, query.query)
+    } catch (failure) {
+      // why: Apple FM refuses some prompts with a safety error, so one refusal must not abort the whole run.
+      rows.push({
+        query: query.query,
+        expected: query.rules,
+        ruleIds: [],
+        retrievalHit: false,
+        answer: "",
+        cited: false,
+        latencyMs: 0,
+        error: failure instanceof Error ? failure.message : String(failure),
+      })
+      continue
+    }
     const covered = (candidate: string) =>
       query.rules.some((expected) => citedRuleMatches(expected, candidate))
     rows.push({

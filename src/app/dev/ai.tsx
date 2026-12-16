@@ -58,10 +58,10 @@ function DevAiScreen() {
   }, [])
 
   const ask = useCallback(
-    async (text: string) => {
+    async (text: string, searchQuery?: string) => {
       if (!rules) throw new Error("rules not ready")
       await ensureCardRulings("mtg").catch(() => {})
-      return answerRulesQuestion({ rules, question: text, complete })
+      return answerRulesQuestion({ rules, question: text, searchQuery, complete })
     },
     [rules],
   )
@@ -83,6 +83,7 @@ function DevAiScreen() {
               retrievalHit: row.retrievalHit,
               cited: row.cited,
               latencyMs: row.latencyMs,
+              ...(row.error ? { error: row.error } : {}),
             })}`,
           )
         }
