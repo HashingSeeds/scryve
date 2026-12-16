@@ -67,6 +67,9 @@ importers:
       expo:
         specifier: 58.1.0
         version: 58.1.0(@babel/core@7.29.7)(@expo/dom-webview@58.0.2)(@expo/metro-runtime@58.0.17)(@typescript/typescript6@6.0.2)(bufferutil@4.1.0)(expo-router@58.0.33)(react-dom@19.3.0(react@19.3.0))(react-native-web@0.21.4(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react-native-worklets@0.14.0(@babel/core@7.29.7)(@react-native/metro-config@0.88.1(@babel/core@7.29.7)(bufferutil@4.1.0))(react-native@0.88.1(patch_hash=203c6acecf3a6c264fb24de3ef4546f214cb8be96ca4d8fc937b6c6be045911d)(@babel/core@7.29.7)(@react-native/metro-config@0.88.1(@babel/core@7.29.7)(bufferutil@4.1.0))(@types/react@19.3.0)(bufferutil@4.1.0)(react@19.3.0))(react@19.3.0))(react-native@0.88.1(patch_hash=203c6acecf3a6c264fb24de3ef4546f214cb8be96ca4d8fc937b6c6be045911d)(@babel/core@7.29.7)(@react-native/metro-config@0.88.1(@babel/core@7.29.7)(bufferutil@4.1.0))(@types/react@19.3.0)(bufferutil@4.1.0)(react@19.3.0))(react@19.3.0)
+      expo-ai-kit:
+        specifier: ^0.19.0
+        version: 0.19.0(expo@58.1.0)(react-native@0.88.1(patch_hash=203c6acecf3a6c264fb24de3ef4546f214cb8be96ca4d8fc937b6c6be045911d)(@babel/core@7.29.7)(@react-native/metro-config@0.88.1(@babel/core@7.29.7)(bufferutil@4.1.0))(@types/react@19.3.0)(bufferutil@4.1.0)(react@19.3.0))(react@19.3.0)
       expo-alternate-app-icons:
         specifier: 11.0.0
         version: 11.0.0(patch_hash=9246442cdffd0f9a937aa4fd712e6177275116040387f6bb2cea54c487c480a1)(expo@58.1.0)(react-native@0.88.1(patch_hash=203c6acecf3a6c264fb24de3ef4546f214cb8be96ca4d8fc937b6c6be045911d)(@babel/core@7.29.7)(@react-native/metro-config@0.88.1(@babel/core@7.29.7)(bufferutil@4.1.0))(@types/react@19.3.0)(bufferutil@4.1.0)(react@19.3.0))(react@19.3.0)
@@ -4948,6 +4951,17 @@ packages:
   expect@30.5.2:
     resolution: {integrity: sha512-0LNuMvs8/5mRYhnCR4k+lGV7fqPMs6Bnksda4S3zsCUmdxBpAn4zU4NNzXdq1pMKe/H4W5t/zVIDSJ/H3e0vDA==}
     engines: {node: ^18.14.0 || ^20.0.0 || ^22.0.0 || >=24.0.0}
+
+  expo-ai-kit@0.19.0:
+    resolution: {integrity: sha512-lENBA2ABAIWh/GnH9dtvLJ92gBM92c8p4EVt4DxHDRGeuDkHA9yp9zuJmbPfRDKab8blFxmDqi/wdVpXposurw==}
+    peerDependencies:
+      '@ai-sdk/provider': ^3.0.0
+      expo: '*'
+      react: '*'
+      react-native: '*'
+    peerDependenciesMeta:
+      '@ai-sdk/provider':
+        optional: true
 
   expo-alternate-app-icons@11.0.0:
     resolution: {integrity: sha512-9k25v/LIaX52FSOwKTZcCvh/VrpuITEtn9ini4Rs8k08YGDA26LIx7Jum6tngWfRQn9RbQD3uGA7vDTUEGUWFg==}
@@ -13424,6 +13438,12 @@ snapshots:
       jest-message-util: 30.5.1
       jest-mock: 30.5.2
       jest-util: 30.5.1
+
+  expo-ai-kit@0.19.0(expo@58.1.0)(react-native@0.88.1(patch_hash=203c6acecf3a6c264fb24de3ef4546f214cb8be96ca4d8fc937b6c6be045911d)(@babel/core@7.29.7)(@react-native/metro-config@0.88.1(@babel/core@7.29.7)(bufferutil@4.1.0))(@types/react@19.3.0)(bufferutil@4.1.0)(react@19.3.0))(react@19.3.0):
+    dependencies:
+      expo: 58.1.0(@babel/core@7.29.7)(@expo/dom-webview@58.0.2)(@expo/metro-runtime@58.0.17)(@typescript/typescript6@6.0.2)(bufferutil@4.1.0)(expo-router@58.0.33)(react-dom@19.3.0(react@19.3.0))(react-native-web@0.21.4(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react-native-worklets@0.14.0(@babel/core@7.29.7)(@react-native/metro-config@0.88.1(@babel/core@7.29.7)(bufferutil@4.1.0))(react-native@0.88.1(patch_hash=203c6acecf3a6c264fb24de3ef4546f214cb8be96ca4d8fc937b6c6be045911d)(@babel/core@7.29.7)(@react-native/metro-config@0.88.1(@babel/core@7.29.7)(bufferutil@4.1.0))(@types/react@19.3.0)(bufferutil@4.1.0)(react@19.3.0))(react@19.3.0))(react-native@0.88.1(patch_hash=203c6acecf3a6c264fb24de3ef4546f214cb8be96ca4d8fc937b6c6be045911d)(@babel/core@7.29.7)(@react-native/metro-config@0.88.1(@babel/core@7.29.7)(bufferutil@4.1.0))(@types/react@19.3.0)(bufferutil@4.1.0)(react@19.3.0))(react@19.3.0)
+      react: 19.3.0
+      react-native: 0.88.1(patch_hash=203c6acecf3a6c264fb24de3ef4546f214cb8be96ca4d8fc937b6c6be045911d)(@babel/core@7.29.7)(@react-native/metro-config@0.88.1(@babel/core@7.29.7)(bufferutil@4.1.0))(@types/react@19.3.0)(bufferutil@4.1.0)(react@19.3.0)
 
   expo-alternate-app-icons@11.0.0(patch_hash=9246442cdffd0f9a937aa4fd712e6177275116040387f6bb2cea54c487c480a1)(expo@58.1.0)(react-native@0.88.1(patch_hash=203c6acecf3a6c264fb24de3ef4546f214cb8be96ca4d8fc937b6c6be045911d)(@babel/core@7.29.7)(@react-native/metro-config@0.88.1(@babel/core@7.29.7)(bufferutil@4.1.0))(@types/react@19.3.0)(bufferutil@4.1.0)(react@19.3.0))(react@19.3.0):
     dependencies:

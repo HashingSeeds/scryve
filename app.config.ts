@@ -248,6 +248,8 @@ export default ({ config, projectRoot }: ConfigContext): Partial<ExpoConfig> => 
       plugins.push(plugin)
     }
   }
+  // spike: on-device LLM only; opt-in native code, off until the assistant setting turns it on.
+  plugins.push(["expo-ai-kit", { llm: true }])
   plugins.push([
     "expo-font",
     {

@@ -120,6 +120,7 @@
     "buffer": "5.7.1",
     "convex": "1.51.0",
     "expo": "58.1.0",
+    "expo-ai-kit": "^0.19.0",
     "expo-alternate-app-icons": "11.0.0",
     "expo-application": "~58.1.2",
     "expo-auth-session": "58.0.20",
