@@ -92,3 +92,33 @@ it("says when a link no longer shares a deck", () => {
   mockShared = null
   expect(renderScreen().getByTestId("shared-deck-unavailable")).toBeTruthy()
 })
+
+it("shows a skeleton while the deck loads", () => {
+  mockShared = undefined
+  const view = renderScreen()
+  expect(view.getByText("Cards")).toBeTruthy()
+  expect(view.queryByTestId("shared-deck-unavailable")).toBeNull()
+})
+
+it("reserves the bottom bar while sign-in state is still loading", () => {
+  mockShared = {
+    deckKey: `shared-${"b".repeat(32)}`,
+    name: "Borrowed",
+    game: "mtg",
+    format: "commander",
+    cards: [{ name: "Sol Ring", quantity: 1, section: "main" }],
+  }
+  const view = render(
+    <ThemeProvider initialContext="light">
+      <SharedDeckScreen
+        token={token}
+        access={{ ready: false, loading: true, request: jest.fn() }}
+        onBack={jest.fn()}
+        onPlay={jest.fn()}
+        onSaved={jest.fn()}
+      />
+    </ThemeProvider>,
+  )
+  expect(view.getByTestId("shared-deck-bar-reserved")).toBeTruthy()
+  expect(view.queryByTestId("shared-deck-sign-in")).toBeNull()
+})

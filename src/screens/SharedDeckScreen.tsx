@@ -7,6 +7,7 @@ import { AlertNote } from "@/components/AlertNote"
 import { BottomActionBar } from "@/components/BottomActionBar"
 import { Button } from "@/components/Button"
 import { CardFocusDialog } from "@/components/CardFocusDialog"
+import { DeckListSkeleton } from "@/components/DeckLoadingState"
 import { Header, HeaderBack } from "@/components/Header"
 import { LoadingProgress } from "@/components/LoadingProgress"
 import { Screen } from "@/components/Screen"
@@ -104,7 +105,24 @@ function SharedDeckFrame({
           status === "loading" ? "decks:detail.loading" : "decks:detail.unavailable",
         )}
       />
-      <View style={themed($message)}>{children}</View>
+      <View style={themed($message)}>
+        {status === "loading" ? (
+          <>
+            <View style={themed($titleSkeleton)}>
+              <View style={themed($nameLine)} />
+              <View style={themed($metaLine)} />
+            </View>
+            <DeckListSkeleton sections={[]} />
+          </>
+        ) : null}
+        {children}
+      </View>
+      {status === "loading" ? (
+        // why: the loaded deck brings its action bar, so loading holds the same strip at the bottom.
+        <BottomActionBar style={themed($bar)}>
+          <View testID="shared-deck-bar-reserved" style={$reservedAction} />
+        </BottomActionBar>
+      ) : null}
     </Screen>
   )
 }
@@ -215,6 +233,9 @@ function SharedDeckList({
             text={signIn.actionLabel ?? signIn.message}
             onPress={signIn.request}
           />
+        ) : access?.loading ? (
+          // why: reserves the action's height so it resolving cannot shift the list.
+          <View testID="shared-deck-bar-reserved" style={$reservedAction} />
         ) : (
           <>
             <Button
@@ -257,6 +278,8 @@ function SharedDeckList({
 }
 
 const $flex: ViewStyle = { flex: 1 }
+// why: mirrors Button's own minimum height, so the reserved strip equals the action that replaces it.
+const $reservedAction: ViewStyle = { minHeight: 56 }
 const $screen: ViewStyle = { flex: 1, width: "100%" }
 const $content: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   paddingHorizontal: spacing.md,
@@ -269,11 +292,27 @@ const $title: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   gap: spacing.xs,
   paddingTop: spacing.sm,
 })
+// why: the fixed Screen bottom-aligns its content, so the frame fills the screen to stay at the top.
 const $message: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  flex: 1,
   gap: spacing.sm,
   padding: spacing.md,
   width: "100%",
   maxWidth: 720,
   alignSelf: "center",
+})
+const $titleSkeleton: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  gap: spacing.xs,
+  paddingTop: spacing.sm,
+})
+const $nameLine: ThemedStyle<ViewStyle> = ({ colors }) => ({
+  height: 24,
+  width: "55%",
+  backgroundColor: colors.separator,
+})
+const $metaLine: ThemedStyle<ViewStyle> = ({ colors }) => ({
+  height: 12,
+  width: "45%",
+  backgroundColor: colors.separator,
 })
 const $bar: ThemedStyle<ViewStyle> = ({ colors }) => ({ backgroundColor: colors.surface })
