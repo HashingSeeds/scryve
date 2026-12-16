@@ -2501,6 +2501,8 @@ describe("DeckDetailScreen", () => {
     expect(view.getByTestId("share-mode-view").props.accessibilityState).toMatchObject({
       checked: true,
     })
+    fireEvent.press(view.getByTestId("share-deck-confirm"))
+    expect(mockShareDeck).toHaveBeenCalledWith({ deckId: "deck-1", mode: "view" })
   })
 
   it("stops sharing a shared deck", async () => {
