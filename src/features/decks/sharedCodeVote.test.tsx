@@ -1,6 +1,7 @@
 import { View } from "react-native"
 import { fireEvent, act, render } from "@testing-library/react-native"
 
+import { normalizePrintingName } from "@/features/collection/cardPricing"
 import { catalogDb } from "@/storage/catalogDb"
 import { ThemeProvider } from "@/theme/context"
 
@@ -24,7 +25,7 @@ jest.mock("expo-camera", () => ({
 
 let queueText: ((event: { nativeEvent: CardPhotoText }) => void) | undefined
 
-// why: One Piece ST07-013 is a real printing ("Prometheus") and the same printed code exists on a Gundam card, so the namespace is shared.
+// why: One Piece ST07-013 is a real printing ("Prometheus") and the same printed code exists on a Gundam card, so the namespace is shared; Rocks.D.Xebec spans two distinct cards, and Zoro-Juurou names exactly one.
 const catalog = [
   {
     printingId: "tcg:st07-013",
@@ -33,6 +34,27 @@ const catalog = [
     setCode: "st07",
     collectorNumber: "ST07-013",
     artHash: "0c0c88b024267650",
+  },
+  {
+    printingId: "tcg:op17-118",
+    cardId: "op17-118",
+    name: "Rocks.D.Xebec",
+    setCode: "op17",
+    collectorNumber: "OP17-118",
+  },
+  {
+    printingId: "tcg:op17-039",
+    cardId: "op17-039",
+    name: "Rocks.D.Xebec",
+    setCode: "op17",
+    collectorNumber: "OP17-039",
+  },
+  {
+    printingId: "tcg:op05-067",
+    cardId: "op05-067",
+    name: "Zoro-Juurou",
+    setCode: "op05",
+    collectorNumber: "OP05-067",
   },
 ]
 
@@ -65,7 +87,7 @@ test("shared ST code: wrong-layout and refuted-art reads never add; the genuine 
     catalog.map((row) => ({
       game: "onepiece",
       ...row,
-      nameNormalized: row.name.toLowerCase(),
+      nameNormalized: normalizePrintingName(row.name),
       setName: row.setCode,
       rarity: "r",
       finishes: ["nonfoil"],
@@ -135,6 +157,104 @@ test("shared ST code: wrong-layout and refuted-art reads never add; the genuine 
   view.unmount()
 })
 
+test("a name spanning several cards never adds the default; the code picks the card; a unique name adds", () => {
+  catalogDb.clearAll()
+  catalogDb.replacePrintings(
+    "onepiece",
+    catalog.map((row) => ({
+      game: "onepiece",
+      ...row,
+      nameNormalized: normalizePrintingName(row.name),
+      setName: row.setCode,
+      rarity: "r",
+      finishes: ["nonfoil"],
+      tcgplayerId: 1,
+    })),
+    "v1",
+  )
+  const onScanPrinting = jest.fn()
+  const view = render(
+    <ThemeProvider initialContext="dark">
+      <CardScanner
+        game="onepiece"
+        nameIndex={cardNameIndex(catalog.map((row) => row.name))}
+        singleton={false}
+        copiesInDeck={() => 0}
+        addCards={async (names) => names.map(() => ({}))}
+        onScanPrinting={onScanPrinting}
+        onClose={jest.fn()}
+      />
+    </ThemeProvider>,
+  )
+  const layout = { x: 0, y: 0, width: 400, height: 700 }
+  for (const laidOut of view.UNSAFE_getAllByType(View).filter((node) => node.props.onLayout))
+    fireEvent(laidOut, "layout", { nativeEvent: { layout }, persist: () => undefined })
+  const frame = (overrides: Partial<CardPhotoText>) => {
+    jest.useFakeTimers()
+    try {
+      queueText?.({
+        nativeEvent: {
+          width: 768,
+          height: 1024,
+          lines: [],
+          bottomLines: [],
+          cardCorners: [
+            { x: 100, y: 150 },
+            { x: 640, y: 150 },
+            { x: 640, y: 950 },
+            { x: 100, y: 950 },
+          ],
+          ...overrides,
+        },
+      })
+      act(() => {
+        jest.advanceTimersByTime(0)
+      })
+    } finally {
+      jest.useRealTimers()
+    }
+  }
+  const rocksNameOnly: Partial<CardPhotoText> = {
+    lines: [
+      { text: "CHARACTER", x: 240, y: 850, width: 160, height: 22, angle: 0, confidence: 1 },
+      { text: "Rocks.D.Xebec", x: 120, y: 880, width: 300, height: 30, angle: 0, confidence: 1 },
+      { text: "Rocks Pirates", x: 200, y: 916, width: 200, height: 22, angle: 0, confidence: 1 },
+    ],
+    bottomLines: [],
+  }
+  // why: two distinct cards share this name, so a name-only vote must not silently add the catalog's default card.
+  frame(rocksNameOnly)
+  frame(rocksNameOnly)
+  frame(rocksNameOnly)
+  expect(onScanPrinting).not.toHaveBeenCalled()
+  const rocksCoded: Partial<CardPhotoText> = {
+    ...rocksNameOnly,
+    bottomLines: [
+      { text: "OP17-118", x: 470, y: 965, width: 150, height: 24, angle: 0, confidence: 1 },
+    ],
+  }
+  frame(rocksCoded)
+  frame(rocksCoded)
+  expect(onScanPrinting).toHaveBeenCalledWith(
+    expect.objectContaining({ printingId: "tcg:op17-118" }),
+  )
+  const zoroNameOnly: Partial<CardPhotoText> = {
+    lines: [
+      { text: "CHARACTER", x: 240, y: 850, width: 160, height: 22, angle: 0, confidence: 1 },
+      { text: "Zoro-Juurou", x: 120, y: 880, width: 260, height: 30, angle: 0, confidence: 1 },
+      { text: "Straw Hat Crew", x: 200, y: 916, width: 220, height: 22, angle: 0, confidence: 1 },
+    ],
+    bottomLines: [],
+  }
+  // why: exactly one card carries this name, so the genuine unique read still adds.
+  frame(zoroNameOnly)
+  frame(zoroNameOnly)
+  expect(onScanPrinting).toHaveBeenCalledWith(
+    expect.objectContaining({ printingId: "tcg:op05-067" }),
+  )
+  view.unmount()
+})
+
 test("shared ST code: a glare-saturated hash delays one frame but a corrected hash adds", () => {
   catalogDb.clearAll()
   catalogDb.replacePrintings(
@@ -142,7 +262,7 @@ test("shared ST code: a glare-saturated hash delays one frame but a corrected ha
     catalog.map((row) => ({
       game: "onepiece",
       ...row,
-      nameNormalized: row.name.toLowerCase(),
+      nameNormalized: normalizePrintingName(row.name),
       setName: row.setCode,
       rarity: "r",
       finishes: ["nonfoil"],

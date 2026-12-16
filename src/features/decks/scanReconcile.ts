@@ -75,7 +75,7 @@ export function fastExactGate(input: {
   )
 }
 
-// why: two steady frames of the same misleading read can still add the wrong card; the checks apply only to stacked-title profiles, and a collector read there is necessary but never sufficient, because a wrong-layout or art-refuted code still names the wrong card.
+// why: two steady frames of the same misleading read can still add the wrong card; the checks apply only to stacked-title profiles, and there a collector read is necessary but never sufficient because a wrong-layout code, refuted art, or a name spanning several distinct cards still names the wrong card.
 export function safeVoteAdd(input: {
   printingLevelIdentity: boolean
   stackedTitleLayout?: boolean
@@ -84,10 +84,12 @@ export function safeVoteAdd(input: {
   sublineSuspect?: boolean
   codeInTitleBand?: boolean
   artRefuted?: boolean
+  ambiguousIdentity?: boolean
 }): boolean {
   if (!input.printingLevelIdentity) return true
   if (!input.stackedTitleLayout) return true
   if (input.codeInTitleBand || input.artRefuted) return false
+  if (input.ambiguousIdentity) return Boolean(input.collectorNumber)
   return Boolean(input.collectorNumber) || (input.conflictingNames === 0 && !input.sublineSuspect)
 }
 
