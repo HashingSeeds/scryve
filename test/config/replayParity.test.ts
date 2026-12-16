@@ -47,6 +47,8 @@ describe("replay parity with the camera module", () => {
       expect({ name, module: moduleValue }).toEqual({ name, module: expect.any(String) })
       expect({ name, replay: replayValue }).toEqual({ name, replay: expect.any(String) })
       expect(replayValue).toBe(moduleValue)
+      // why: the value comparison alone still passes if the replay request stops assigning the pinned constant.
+      expect(replaySource).toContain(`request.${name} = replay${replayName}`)
     }
   })
 
