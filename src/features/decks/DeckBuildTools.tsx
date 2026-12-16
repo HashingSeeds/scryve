@@ -92,6 +92,7 @@ export function DeckBuildTools({
           />
           <TextAction
             testID="deck-add-cards"
+            accessibilityLabel={translate("decks:build.browse")}
             tx="decks:build.browse"
             size="xs"
             disabled={findDisabled}
