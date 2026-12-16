@@ -31,7 +31,7 @@ export function DeckBuildTools({
   analysis?: DeckAnalysisReport
   analysisPending?: boolean
   findDisabled?: boolean
-  /** why: typed search filters the deck in place; without it the field stays a button into the full search. */
+  /** why: typed search filters the deck in place, even when adding is off; without it the field stays a button into the full search. */
   query?: string
   onQueryChange?: (text: string) => void
   onFind: () => void
@@ -74,13 +74,13 @@ export function DeckBuildTools({
           placeholderTx="decks:build.find"
           value={query}
           onChangeText={onQueryChange}
-          editable={!findDisabled}
-          status={findDisabled ? "disabled" : undefined}
           autoCapitalize="none"
           autoCorrect={false}
           clearable
           LeftAccessory={SearchAccessory}
-          RightAccessory={(props) => <FullSearchAccessory {...props} onPress={onFind} />}
+          RightAccessory={(props) => (
+            <FullSearchAccessory {...props} disabled={findDisabled} onPress={onFind} />
+          )}
         />
       ) : (
         <TouchableOpacity
@@ -107,9 +107,9 @@ function SearchAccessory({ style }: TextFieldAccessoryProps) {
 
 function FullSearchAccessory({
   style,
-  editable,
+  disabled,
   onPress,
-}: TextFieldAccessoryProps & { onPress: () => void }) {
+}: TextFieldAccessoryProps & { disabled?: boolean; onPress: () => void }) {
   const { theme } = useAppTheme()
   return (
     <PressableIcon
@@ -119,7 +119,7 @@ function FullSearchAccessory({
       color={theme.colors.textDim}
       accessibilityRole="button"
       accessibilityLabel={translate("decks:build.browse")}
-      disabled={!editable}
+      disabled={disabled}
       containerStyle={style}
       onPress={onPress}
     />

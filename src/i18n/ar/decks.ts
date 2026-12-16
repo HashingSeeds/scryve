@@ -643,6 +643,7 @@ export default {
     ownedCount_other: "{{count}} نسخة مملوكة",
     ownedPartial: "مملوكة {{ratio}}",
     buyMissing: "شراء الناقص",
+    buyDeck: "شراء المجموعة",
     buyCards: "شراء البطاقات",
     scanUnavailableTitle: "مسح البطاقات غير متاح",
     scanUnavailableBody:
@@ -653,13 +654,6 @@ export default {
     tradeUnavailable:
       "أسعار البطاقات غير متاحة للعبة {{game}} بعد، لذا لا يمكن حساب إجماليات التبادل.",
     addToCollection: "إضافة إلى المجموعة المقتناة",
-    addConfirmTitle: "إضافة البطاقات الناقصة إلى مقتنياتك؟",
-    addConfirmBody_zero: "يُحدِّد هذا {{count}} نسخة ناقصة كمملوكة في مقتنياتك.",
-    addConfirmBody_one: "يُحدِّد هذا نسخة ناقصة واحدة كمملوكة في مقتنياتك.",
-    addConfirmBody_two: "يُحدِّد هذا نسختين ناقصتين كمملوكتين في مقتنياتك.",
-    addConfirmBody_few: "يُحدِّد هذا {{count}} نسخ ناقصة كمملوكة في مقتنياتك.",
-    addConfirmBody_many: "يُحدِّد هذا {{count}} نسخةً ناقصةً كمملوكة في مقتنياتك.",
-    addConfirmBody_other: "يُحدِّد هذا {{count}} نسخة ناقصة كمملوكة في مقتنياتك.",
     builtDecks: "المجموعات المُجمَّعة",
   },
   addToCollection: {

@@ -42,20 +42,15 @@ import { CardSearchScreen } from "./CardSearchScreen"
 import { DeckAnalysisSheet, useDeckAnalysis } from "./DeckAnalysisPanel"
 import { buildSections } from "./deckBuild"
 import { DeckBuildTools } from "./DeckBuildTools"
-import {
-  DeckCardRow,
-  CatalogResultRow,
-  DeckCardSectionHeader,
-  type CatalogRow,
-} from "./DeckCardRow"
+import { CatalogResultRow, DeckCardRow, DeckCardSectionHeader } from "./DeckCardRow"
 import { cardSection, printingKey, totalQuantity, type DeckCard } from "./deckCards"
 import { cardCountLabel } from "./deckCopy"
 import { isCommanderPick, moveTarget, sideboardSection } from "./deckDraft"
 import { DeckIssues, useDeckIssues } from "./DeckIssues"
 import { useHostDeckSearch, type DeckSearchHost } from "./deckSearchHost"
+import { searchCardEntry, type SearchCard } from "./searchCardEntry"
 import { useCatalogSuggestions } from "./useCatalogSuggestions"
-import { cardTypeSection } from "../../../convex/lib/games/deckSections"
-import { identitySection, systemDefinition, tracksResults } from "../../../convex/lib/systems"
+import { identitySection, tracksResults } from "../../../convex/lib/systems"
 
 export type DeckMode = "play" | "build" | "stats"
 
@@ -185,7 +180,6 @@ export function DeckView({
   const [discarding, setDiscarding] = useState(false)
   const [buildQuery, setBuildQuery] = useState("")
   const [addError, setAddError] = useState<string>()
-  const [addConfirm, setAddConfirm] = useState(false)
   if (discarding && changes === 0) setDiscarding(false)
   const building = mode === "build"
   const analysis = useDeckAnalysis(game, format, building ? cards : savedCards)
@@ -228,43 +222,23 @@ export function DeckView({
       quantity: 0,
     })
   }
-  const listSections = catalogOffers
+  const listSections: {
+    board: string
+    label: string
+    data: readonly (DeckCard | SearchCard)[]
+    quantity: number
+  }[] = catalogOffers
     ? [
         {
           board: "catalog",
           label: translate("decks:build.catalogResults"),
-          data: catalogSearch.suggestions.map((printing): CatalogRow => ({
-            game: printing.game,
-            cardId: printing.cardId,
-            providerCardId: printing.cardId,
-            printingId: printing.printingId,
-            name: printing.name,
-            smallImageUrl: printing.smallImageUrl,
-            imageUrl: printing.imageUrl,
-            setCode: printing.setCode,
-            collectorNumber: printing.collectorNumber,
-            rarity: printing.rarity,
-            quantity: 0,
-          })),
+          data: catalogSearch.suggestions,
           quantity: catalogSearch.suggestions.length,
         },
       ]
     : sections
-  const addFromCatalog = (row: CatalogRow) => {
-    setAddError(
-      search.onAdd({
-        name: row.name,
-        quantity: 1,
-        section: cardTypeSection(game, row) ?? "main",
-        game,
-        cardId: row.cardId,
-        providerCardId: row.cardId,
-        printingId: row.printingId,
-        identityNamespace: systemDefinition(game)?.integration.identityNamespace ?? `${game}-card`,
-        ...(row.imageUrl ? { imageUrl: row.imageUrl } : {}),
-        ...(row.smallImageUrl ? { smallImageUrl: row.smallImageUrl } : {}),
-      }),
-    )
+  const addFromCatalog = (card: SearchCard) => {
+    setAddError(search.onAdd(searchCardEntry(game, card, "main")))
   }
   const shownCards = building ? cards : savedCards
   const side = sideboardSection({ game, format })
@@ -456,7 +430,9 @@ export function DeckView({
           style={$flex}
           contentContainerStyle={themed($content)}
           sections={listSections}
-          keyExtractor={(card, index) => `${printingKey(card)}:${index}`}
+          keyExtractor={(card, index) =>
+            `${"quantity" in card ? printingKey(card) : card.name}:${index}`
+          }
           stickySectionHeadersEnabled={false}
           estimatedItemSize={DECK_ROW_HEIGHT}
           extraData={rowMeta}
@@ -515,13 +491,17 @@ export function DeckView({
                             tx="decks:collection.addToCollection"
                             size="xs"
                             style={$touch}
-                            onPress={() => setAddConfirm(true)}
+                            onPress={() => onAddToCollection("shown")}
                           />
                         ) : null}
-                        {buyMissingCount > 0 && catalogReady ? (
+                        {catalogReady ? (
                           <TextAction
                             testID="deck-buy-missing"
-                            tx="decks:collection.buyMissing"
+                            tx={
+                              buyMissingCount > 0
+                                ? "decks:collection.buyMissing"
+                                : "decks:collection.buyDeck"
+                            }
                             size="xs"
                             style={$touch}
                             onPress={() => {
@@ -553,7 +533,9 @@ export function DeckView({
                     onFind={() => router.push({ pathname: "/cards", params: { deckId, game } })}
                     onAnalysis={() => setAnalysisOpen(true)}
                   />
-                  {queryKey !== "" && queriedCards.length === 0 && catalogSearch.ready ? (
+                  {queryKey !== "" &&
+                  queriedCards.length === 0 &&
+                  (catalogSearch.ready || !addsCards) ? (
                     <Text size="sm" tone="dim" tx="decks:build.noMatches" />
                   ) : null}
                 </>
@@ -580,15 +562,11 @@ export function DeckView({
               disabled={busy || editingDisabled}
             />
           )}
-          renderItem={({ item, section }) => {
-            if (section.board === "catalog") {
+          renderItem={({ item }) => {
+            // why: deck rows carry a quantity; catalog suggestions are search results, which don't.
+            if (!("quantity" in item)) {
               return (
-                <CatalogResultRow
-                  card={item as CatalogRow}
-                  game={game}
-                  disabled={busy}
-                  onAdd={addFromCatalog}
-                />
+                <CatalogResultRow card={item} game={game} disabled={busy} onAdd={addFromCatalog} />
               )
             }
             const to = building && onMove ? moveTarget({ game, format }, item) : undefined
@@ -754,27 +732,6 @@ export function DeckView({
           onDiscard()
         }}
       />
-      {ownership && ownership.missingCards > 0 ? (
-        <ConfirmDialog
-          visible={addConfirm}
-          title={translate("decks:collection.addConfirmTitle")}
-          message={translate("decks:collection.addConfirmBody", {
-            count: ownership.missingCards,
-          })}
-          confirmText={translate("decks:collection.addToCollection")}
-          cancelText={translate("common:cancel")}
-          backdropAccessibilityLabel={translate("common:cancel")}
-          busy={busy}
-          dialogTestID="deck-add-collection-dialog"
-          confirmTestID="deck-add-collection-confirm"
-          cancelTestID="deck-add-collection-cancel"
-          onClose={() => setAddConfirm(false)}
-          onConfirm={() => {
-            setAddConfirm(false)
-            onAddToCollection?.("shown")
-          }}
-        />
-      ) : null}
       {ownership ? (
         <StoreCheckoutSheet
           visible={checkoutOpen}

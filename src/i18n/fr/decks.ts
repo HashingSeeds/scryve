@@ -627,6 +627,7 @@ export default {
     ownedCount_other: "{{count}} possédées",
     ownedPartial: "Possédées {{ratio}}",
     buyMissing: "Acheter les manquantes",
+    buyDeck: "Acheter le deck",
     buyCards: "Acheter des cartes",
     scanUnavailableTitle: "Scan de cartes indisponible",
     scanUnavailableBody:
@@ -638,13 +639,6 @@ export default {
     tradeUnavailable:
       "Les prix des cartes ne sont pas encore disponibles pour {{game}} ; impossible de calculer les totaux d’échange.",
     addToCollection: "Ajouter à la collection",
-    addConfirmTitle: "Ajouter les cartes manquantes à votre collection ?",
-    addConfirmBody_one:
-      "Cela marque {{count}} exemplaire manquant comme possédé dans votre collection.",
-    addConfirmBody_many:
-      "Cela marque {{count}} exemplaires manquants comme possédés dans votre collection.",
-    addConfirmBody_other:
-      "Cela marque {{count}} exemplaires manquants comme possédés dans votre collection.",
     builtDecks: "Decks montés",
   },
   addToCollection: {

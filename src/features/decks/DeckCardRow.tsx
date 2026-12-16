@@ -14,6 +14,7 @@ import type { ThemedStyle } from "@/theme/types"
 import { CardMetaStrip, withCardMetaLabel } from "./CardMetaStrip"
 import { printingKey, type DeckCard } from "./deckCards"
 import { isCommanderPick } from "./deckDraft"
+import type { SearchCard } from "./searchCardEntry"
 
 export function DeckCardRow({
   card,
@@ -149,29 +150,24 @@ export function DeckCardRow({
   )
 }
 
-export type CatalogRow = DeckCard & {
-  setCode?: string
-  collectorNumber?: string
-  rarity?: string
-}
-
 export function CatalogResultRow({
   card,
   game,
   disabled,
   onAdd,
 }: {
-  card: CatalogRow
+  card: SearchCard
   game: string
   disabled?: boolean
-  onAdd: (card: CatalogRow) => void
+  onAdd: (card: SearchCard) => void
 }) {
   const { themed } = useAppTheme()
+  const id = "scryfallId" in card ? card.scryfallId : card.cardId
   return (
     <View style={themed($card)}>
       <CardImage
         game={game}
-        cardId={card.cardId ?? card.printingId}
+        cardId={id}
         source={card.smallImageUrl ?? card.imageUrl}
         accessibilityLabel={card.name}
         compact
@@ -190,7 +186,7 @@ export function CatalogResultRow({
         accessibilityRole="button"
         accessibilityLabel={translate("decks:build.add", { card: card.name })}
         disabled={disabled}
-        testID={`deck-catalog-add-${card.printingId}`}
+        testID={`deck-catalog-add-${id}`}
         style={$touch}
         onPress={() => onAdd(card)}
       >

@@ -773,6 +773,8 @@ const decks = {
     // Short badge on a deck list row when the player owns some but not all needed copies, e.g. "Owned 2/4". {{ratio}} is formatted like "2/4".
     ownedPartial: "Owned {{ratio}}",
     buyMissing: "Buy missing",
+    // Same action as Buy missing when the player owns every card: opens checkout to buy fresh copies of the whole deck.
+    buyDeck: "Buy deck",
     // Action on the To buy tab that opens store checkout for the cards on the list.
     buyCards: "Buy cards",
     // Dialog title when the player taps Scan in a game system that does not support camera scanning yet.
@@ -792,11 +794,6 @@ const decks = {
       "Card pricing isn’t available for {{game}} yet, so trade totals can’t be calculated.",
     // Action on a deck that adds its cards (or its missing copies) to the player's card collection.
     addToCollection: "Add to collection",
-    // Confirm dialog title before adding a deck's missing copies to the collection.
-    addConfirmTitle: "Add the missing cards to your collection?",
-    // Confirm dialog body. {{count}} is the number of missing copies that would be added.
-    addConfirmBody_one: "This marks {{count}} missing copy as owned in your collection.",
-    addConfirmBody_other: "This marks {{count}} missing copies as owned in your collection.",
     // Heading over decks the player keeps assembled. Each one is a place that holds its own cards, like a deck box.
     builtDecks: "Built decks",
   },

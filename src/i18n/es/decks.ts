@@ -619,6 +619,7 @@ export default {
     ownedCount_other: "{{count}} en colección",
     ownedPartial: "En colección: {{ratio}}",
     buyMissing: "Comprar las que faltan",
+    buyDeck: "Comprar mazo",
     buyCards: "Comprar cartas",
     scanUnavailableTitle: "Escaneo de cartas no disponible",
     scanUnavailableBody:
@@ -630,10 +631,6 @@ export default {
     tradeUnavailable:
       "Los precios de cartas aún no están disponibles para {{game}}, así que no se pueden calcular los totales del intercambio.",
     addToCollection: "Añadir a la colección",
-    addConfirmTitle: "¿Añadir las cartas que faltan a tu colección?",
-    addConfirmBody_one: "Esto marca {{count}} copia que falta como tuya en tu colección.",
-    addConfirmBody_many: "Esto marca {{count}} copias que faltan como tuyas en tu colección.",
-    addConfirmBody_other: "Esto marca {{count}} copias que faltan como tuyas en tu colección.",
     builtDecks: "Mazos armados",
   },
   addToCollection: {

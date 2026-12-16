@@ -1,34 +1,39 @@
 import { useEffect, useState } from "react"
+import { useConvex } from "convex/react"
 
-import { normalizePrintingName } from "@/features/collection/cardPricing"
 import { LocalGameRepository } from "@/features/game/localPersistence"
-import { catalogDb } from "@/storage/catalogDb"
-import type { CatalogPrinting } from "@/storage/catalogDbTypes"
 
-import { searchCardNames } from "./cardNameMatch"
-import { useCardNameIndex } from "./useCardNameIndex"
+import type { SearchCard } from "./searchCardEntry"
+import { api } from "../../../convex/_generated/api"
 
-// why: without `ready`, a name index still loading reads as "nothing in the catalog matches".
+const SUGGESTION_LIMIT = 8
+const DEBOUNCE_MS = 250
+
+type Suggestions = { query: string; cards: SearchCard[] }
+
+// why: `ready` stays false until this query answers, so a pending or failed search never reads as "no matches".
 export function useCatalogSuggestions(game: string, query: string, enabled: boolean) {
+  const convex = useConvex()
   const [deviceId] = useState(() => new LocalGameRepository().getDeviceId())
-  const index = useCardNameIndex(game, deviceId, enabled && query.trim().length >= 3)
-  const [state, setState] = useState<{ ready: boolean; suggestions: CatalogPrinting[] }>({
-    ready: false,
-    suggestions: [],
-  })
+  const [answer, setAnswer] = useState<Suggestions>()
+  const text = query.trim()
   useEffect(() => {
-    if (!enabled || !index) {
-      setState({ ready: false, suggestions: [] })
-      return
+    if (!enabled || !convex) return
+    let active = true
+    const timer = setTimeout(() => {
+      // why: a failed search (offline, rate limited) stays unanswered rather than claiming no card matches.
+      convex.action(api.cards.search, { game, deviceId, query: text }).then(
+        (cards) => {
+          if (active) setAnswer({ query: text, cards: cards.slice(0, SUGGESTION_LIMIT) })
+        },
+        () => {},
+      )
+    }, DEBOUNCE_MS)
+    return () => {
+      active = false
+      clearTimeout(timer)
     }
-    // why: one suggestion per card — the catalog stores every printing, and a deck wants a card, not a set.
-    const cards = new Map<string, CatalogPrinting>()
-    for (const name of searchCardNames(index, query, 8)) {
-      for (const printing of catalogDb.findPrintingsByName(game, normalizePrintingName(name))) {
-        if (!cards.has(printing.cardId)) cards.set(printing.cardId, printing)
-      }
-    }
-    setState({ ready: true, suggestions: [...cards.values()] })
-  }, [enabled, game, index, query])
-  return state
+  }, [convex, deviceId, enabled, game, text])
+  const current = enabled && answer?.query === text ? answer : undefined
+  return { ready: current !== undefined, suggestions: current?.cards ?? [] }
 }

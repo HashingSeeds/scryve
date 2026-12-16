@@ -581,6 +581,7 @@ export default {
     ownedCount_other: "{{count}}장 보유",
     ownedPartial: "보유 {{ratio}}",
     buyMissing: "부족한 카드 구매",
+    buyDeck: "덱 구매",
     buyCards: "카드 구매",
     scanUnavailableTitle: "카드 스캔을 사용할 수 없음",
     scanUnavailableBody:
@@ -592,8 +593,6 @@ export default {
     tradeUnavailable:
       "{{game}}의 카드 가격 정보가 아직 제공되지 않아 교환 합계를 계산할 수 없습니다.",
     addToCollection: "컬렉션에 추가",
-    addConfirmTitle: "부족한 카드를 컬렉션에 추가할까요?",
-    addConfirmBody_other: "부족한 카드 {{count}}장을 컬렉션에 보유 중으로 표시합니다.",
     builtDecks: "조립된 덱",
   },
   addToCollection: {

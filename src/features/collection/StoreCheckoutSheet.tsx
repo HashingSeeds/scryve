@@ -280,10 +280,12 @@ export function StoreCheckoutSheet({
   const [ignoreOwned, setIgnoreOwned] = useState(false)
   // why: a player may want a fresh copy of every card rather than pulling theirs out of binders or other decks.
   const ownsSome = items.some((item) => item.owned > 0)
+  // why: with nothing missing, the only order left is fresh copies of cards the player owns.
+  const ownsAll = items.every((item) => item.missing === 0)
+  const buyOwned = ownsSome && (ignoreOwned || ownsAll)
   const orderItems = useMemo(
-    () =>
-      ignoreOwned && ownsSome ? items.map((item) => ({ ...item, missing: item.needed })) : items,
-    [ignoreOwned, ownsSome, items],
+    () => (buyOwned ? items.map((item) => ({ ...item, missing: item.needed })) : items),
+    [buyOwned, items],
   )
   // why: iOS can't present the card's sheet while this one is still dismissing, so the card opens once this one is gone.
   const cardToOpen = useRef<DeckCard>(undefined)
@@ -490,7 +492,8 @@ export function StoreCheckoutSheet({
               <Switch
                 testID="store-checkout-ignore-owned"
                 accessibilityLabel={translate("decks:checkout.ignoreOwned")}
-                value={ignoreOwned}
+                value={buyOwned}
+                disabled={ownsAll}
                 onValueChange={setIgnoreOwned}
               />
             </View>

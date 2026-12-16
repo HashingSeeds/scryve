@@ -591,6 +591,7 @@ export default {
     ownedCount_other: "आपके पास {{count}}",
     ownedPartial: "आपके पास {{ratio}}",
     buyMissing: "कम कार्ड खरीदें",
+    buyDeck: "डेक खरीदें",
     buyCards: "कार्ड खरीदें",
     scanUnavailableTitle: "कार्ड स्कैनिंग उपलब्ध नहीं है",
     scanUnavailableBody:
@@ -602,11 +603,6 @@ export default {
     tradeUnavailable:
       "{{game}} के लिए कार्ड प्राइसिंग अभी उपलब्ध नहीं है, इसलिए ट्रेड टोटल नहीं निकाला जा सकता।",
     addToCollection: "कलेक्शन में जोड़ें",
-    addConfirmTitle: "मिसिंग कार्ड अपने कलेक्शन में जोड़ें?",
-    addConfirmBody_one:
-      "इससे आपके कलेक्शन में {{count}} मिसिंग कॉपी मौजूद के तौर पर मार्क हो जाएगी।",
-    addConfirmBody_other:
-      "इससे आपके कलेक्शन में {{count}} मिसिंग कॉपियाँ मौजूद के तौर पर मार्क हो जाएँगी।",
     builtDecks: "बिल्ट डेक",
   },
   addToCollection: {

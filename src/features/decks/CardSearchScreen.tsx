@@ -18,7 +18,6 @@ import {
 import type { ImageStyle, TextStyle, ViewStyle } from "react-native"
 import { LegendList } from "@legendapp/list/react-native"
 import { useConvex } from "convex/react"
-import type { FunctionReturnType } from "convex/server"
 import { KeyboardAwareScrollView } from "react-native-keyboard-controller"
 import { useMMKVBoolean } from "react-native-mmkv"
 
@@ -153,6 +152,7 @@ import {
   splitSetTerm,
   type MagicCards,
 } from "./localMagicSearch"
+import { searchCardEntry, type PrintingCard, type SearchCard } from "./searchCardEntry"
 import { useCapabilityReleases } from "./useCapabilityReleased"
 import { useCardDetails } from "./useCardDetails"
 import { useCardNameIndex } from "./useCardNameIndex"
@@ -172,9 +172,6 @@ import {
 import { canReadCardText } from "../../../modules/card-text-reader"
 
 type PreviewCard = DeckCard & Pick<BuyPrinting, "setCode" | "collectorNumber">
-type RemoteCard = FunctionReturnType<typeof api.cards.search>[number]
-type PrintingCard = Omit<Extract<RemoteCard, { cardId: string }>, "game"> & { game: CollectionGame }
-export type SearchCard = RemoteCard | PrintingCard
 type OwnedCard = ValuedCollectionEntry<StoredCollectionEntry>
 type ListEntry = GuestDeckPayload["cards"][number]
 /** why: Wrong card must undo both the owned copy and any list add, which no longer match one to one. */
@@ -1130,23 +1127,7 @@ export function CardSearch({
   }
 
   function searchEntry(card: SearchCard, to = section) {
-    return {
-      name: card.name,
-      quantity: 1,
-      section: "scryfallId" in card ? to : landingSection(card, to),
-      imageUrl: card.imageUrl,
-      smallImageUrl: card.smallImageUrl,
-      ...("scryfallId" in card
-        ? { scryfallId: card.scryfallId, oracleId: card.oracleId }
-        : {
-            game: card.game,
-            cardId: card.cardId,
-            printingId: card.printingId,
-            providerCardId: card.providerCardId,
-            identityNamespace: card.identityNamespace,
-            category: card.category,
-          }),
-    }
+    return searchCardEntry(game, card, to)
   }
 
   function remember(card: SearchCard) {
