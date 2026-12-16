@@ -223,10 +223,11 @@ describe("Yu-Gi-Oh image mirror validation", () => {
     expect(put).toHaveBeenCalledTimes(1)
   })
 
-  it("accepts One Piece printings and prices uploads", async () => {
+  it.each(["onepiece", "gundam"])("accepts %s printings and prices uploads", async (game) => {
     const gzip = Uint8Array.from([0x1f, 0x8b, 0x08, 0x00])
     const put = jest.fn().mockResolvedValue({})
-    for (const path of ["/datasets/onepiece/printings.json", "/datasets/onepiece/prices.json"]) {
+    for (const pack of ["printings", "prices"]) {
+      const path = `/datasets/${game}/${pack}.json`
       const response = await worker.fetch(
         new Request(`https://images.example${path}`, {
           method: "PUT",
@@ -236,6 +237,7 @@ describe("Yu-Gi-Oh image mirror validation", () => {
         { MIRROR_TOKEN: "test-token", YGO_IMAGES: { put } as R2Bucket },
       )
       expect(response.status).toBe(200)
+      expect(put).toHaveBeenCalledWith(path.slice(1), expect.anything(), expect.anything())
     }
   })
 

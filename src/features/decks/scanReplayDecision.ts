@@ -27,7 +27,7 @@ export type ScanDecision = {
 export function decideScan(input: {
   detected: boolean
   printingLevelIdentity: boolean
-  stackedTitleLayout: boolean
+  usesCollectorCodes: boolean
   read?: CardNameMatch
   usedCollectorFallback?: boolean
   hintCollectorNumber?: string
@@ -73,7 +73,7 @@ export function decideScan(input: {
   }
   const voteSafe = safeVoteAdd({
     printingLevelIdentity: input.printingLevelIdentity,
-    stackedTitleLayout: input.stackedTitleLayout,
+    usesCollectorCodes: input.usesCollectorCodes,
     collectorNumber: input.hintCollectorNumber,
     conflictingNames: input.conflictingNames ?? 0,
     sublineSuspect: input.sublineSuspect,
@@ -92,7 +92,7 @@ export function decideScan(input: {
       matchedOneFace: input.read?.matchedOneFace,
       detected: true,
       printingLevelIdentity: input.printingLevelIdentity,
-      stackedTitleLayout: input.stackedTitleLayout,
+      usesCollectorCodes: input.usesCollectorCodes,
       confirmedCode: input.confirmedCode,
       evidence: input.evidence,
     }) &&

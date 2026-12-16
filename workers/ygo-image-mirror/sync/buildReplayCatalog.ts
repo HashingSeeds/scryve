@@ -3,34 +3,33 @@ import { join } from "node:path"
 import { pathToFileURL } from "node:url"
 import { gzipSync } from "node:zlib"
 
+import { buildGundamPrintingsAndPrices } from "./gundamPrintingsAndPrices"
 import {
   buildOnePiecePrintingsAndPrices,
   MIN_PRICES,
   MIN_PRINTINGS,
 } from "./onePiecePrintingsAndPrices"
 import { fetchReferenceArtHash } from "./referenceArtHash"
-import { ONE_PIECE_ART_BAND } from "../../../src/features/decks/cardScan"
+import { GUNDAM_ART_BAND, ONE_PIECE_ART_BAND } from "../../../src/features/decks/cardScan"
 
 async function main() {
   const game = process.argv[2] ?? "onepiece"
-  if (game !== "onepiece") throw new Error(`No local builder for ${game}`)
-  const dir = process.argv[3] ?? ".replay-catalog/onepiece"
+  if (game !== "onepiece" && game !== "gundam") throw new Error(`No local builder for ${game}`)
+  const dir = process.argv[3] ?? join(".replay-catalog", game)
+  const build = game === "gundam" ? buildGundamPrintingsAndPrices : buildOnePiecePrintingsAndPrices
   mkdirSync(dir, { recursive: true })
-  const { printingsPack, pricesPack } = await buildOnePiecePrintingsAndPrices(
-    globalThis.fetch,
-    undefined,
-    (url) => fetchReferenceArtHash(globalThis.fetch, url, ONE_PIECE_ART_BAND),
+  const band = game === "gundam" ? GUNDAM_ART_BAND : ONE_PIECE_ART_BAND
+  const { printingsPack, pricesPack } = await build(globalThis.fetch, undefined, (url) =>
+    fetchReferenceArtHash(globalThis.fetch, url, band),
   )
   if (printingsPack.rows.length < MIN_PRINTINGS) {
     throw new Error(
-      `Refusing to write ${printingsPack.rows.length} One Piece printings; expected at least ${MIN_PRINTINGS}`,
+      `Refusing to write ${printingsPack.rows.length} ${game} printings; expected at least ${MIN_PRINTINGS}`,
     )
   }
   const priceCount = Object.keys(pricesPack.prices).length
   if (priceCount < MIN_PRICES) {
-    throw new Error(
-      `Refusing to write ${priceCount} One Piece prices; expected at least ${MIN_PRICES}`,
-    )
+    throw new Error(`Refusing to write ${priceCount} ${game} prices; expected at least ${MIN_PRICES}`)
   }
   const counts = new Map<string, number>()
   for (const row of printingsPack.rows) counts.set(row[4], (counts.get(row[4]) ?? 0) + 1)

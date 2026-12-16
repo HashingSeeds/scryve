@@ -115,7 +115,7 @@ describe("decideScan", () => {
     const decision = decideScan({
       detected: true,
       printingLevelIdentity: true,
-      stackedTitleLayout: true,
+      usesCollectorCodes: true,
       read: { name: "Trafalgar Law", similarity: 1 },
       hintCollectorNumber: "OP01-002",
       hintSetCode: "op01",
@@ -144,7 +144,7 @@ describe("decideScan", () => {
     const decision = decideScan({
       detected: true,
       printingLevelIdentity: true,
-      stackedTitleLayout: true,
+      usesCollectorCodes: true,
       read: { name: "Monkey.D.Luffy", similarity: 1 },
       hintCollectorNumber: "OP01-024",
       hintSetCode: "op01",
@@ -165,7 +165,7 @@ describe("decideScan", () => {
     const fallback = decideScan({
       detected: true,
       printingLevelIdentity: true,
-      stackedTitleLayout: true,
+      usesCollectorCodes: true,
       read: { name: "Trafalgar Law", similarity: 0.99 },
       usedCollectorFallback: true,
       hintCollectorNumber: "OP01-002",
@@ -183,7 +183,7 @@ describe("decideScan", () => {
     const nameOnly = decideScan({
       detected: true,
       printingLevelIdentity: true,
-      stackedTitleLayout: true,
+      usesCollectorCodes: true,
       read: { name: "Trafalgar Law", similarity: 1 },
       resolved: {
         printing: { printingId: "tcg:1", setCode: "op01", collectorNumber: "OP01-002" },
@@ -198,7 +198,7 @@ describe("decideScan", () => {
     const decision = decideScan({
       detected: true,
       printingLevelIdentity: true,
-      stackedTitleLayout: true,
+      usesCollectorCodes: true,
       read: { name: "Monkey.D.Luffy", similarity: 1 },
       hintCollectorNumber: "OP01-024",
       hintSetCode: "op01",
@@ -219,7 +219,7 @@ describe("decideScan", () => {
       decideScan({
         detected: true,
         printingLevelIdentity: true,
-        stackedTitleLayout: true,
+        usesCollectorCodes: true,
         evidence: "none",
       }).decision,
     ).toBe("candidate")
@@ -227,7 +227,7 @@ describe("decideScan", () => {
       decideScan({
         detected: true,
         printingLevelIdentity: true,
-        stackedTitleLayout: true,
+        usesCollectorCodes: true,
         read: { name: "Trafalgar Law", similarity: 1 },
         evidence: "none",
       }).reason,
@@ -236,7 +236,7 @@ describe("decideScan", () => {
       decideScan({
         detected: true,
         printingLevelIdentity: true,
-        stackedTitleLayout: true,
+        usesCollectorCodes: true,
         read: { name: "Trafalgar Lw", similarity: 0.9 },
         hintCollectorNumber: "OP01-002",
         resolved: {
@@ -251,7 +251,7 @@ describe("decideScan", () => {
     const decision = decideScan({
       detected: false,
       printingLevelIdentity: true,
-      stackedTitleLayout: true,
+      usesCollectorCodes: true,
       read: { name: "Trafalgar Law", similarity: 1 },
       evidence: "setAndNumber",
     })
@@ -263,7 +263,7 @@ describe("decideScan", () => {
     const blocked = decideScan({
       detected: true,
       printingLevelIdentity: true,
-      stackedTitleLayout: true,
+      usesCollectorCodes: true,
       read: { name: "Rocks.D.Xebec", similarity: 1 },
       hintCollectorNumber: "OP17-999",
       hintSetCode: "op17",
@@ -280,7 +280,7 @@ describe("decideScan", () => {
     const variant = decideScan({
       detected: true,
       printingLevelIdentity: true,
-      stackedTitleLayout: true,
+      usesCollectorCodes: true,
       read: { name: "Monkey.D.Luffy", similarity: 1 },
       hintCollectorNumber: "ST01-012",
       hintSetCode: "st01",
@@ -316,7 +316,7 @@ describe("wrong-game replay", () => {
     const decision = decideScan({
       detected: true,
       printingLevelIdentity: true,
-      stackedTitleLayout: true,
+      usesCollectorCodes: true,
       read: read.read,
       usedCollectorFallback: read.usedCollectorFallback,
       hintCollectorNumber: "123",
@@ -345,7 +345,7 @@ describe("wrong-game replay", () => {
     const decision = decideScan({
       detected: true,
       printingLevelIdentity: true,
-      stackedTitleLayout: true,
+      usesCollectorCodes: true,
       read: read.read,
       usedCollectorFallback: read.usedCollectorFallback,
       hintCollectorNumber: "410",

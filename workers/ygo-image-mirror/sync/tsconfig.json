@@ -20,6 +20,8 @@
     "mtgPrintingsAndPrices.test.ts",
     "onePiecePrintingsAndPrices.ts",
     "onePiecePrintingsAndPrices.test.ts",
+    "gundamPrintingsAndPrices.ts",
+    "gundamPrintingsAndPrices.test.ts",
     "buildReplayCatalog.ts"
   ]
 }

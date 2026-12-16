@@ -1,5 +1,6 @@
 import type { CardFinish } from "../../../convex/lib/cardPricing"
 import type { SystemId } from "../../../convex/lib/systems"
+import type { CollectorScanProfile } from "../decks/cardScan"
 
 export const STORES = {
   cardkingdom: "Card Kingdom",
@@ -8,9 +9,12 @@ export const STORES = {
 } as const
 
 export type Store = keyof typeof STORES
-export type ScanProfile = "magic" | "pokemon_tcg" | "yugioh" | "onepiece"
+export type CollectionGame = SystemId | "gundam"
+export type ScanProfile = CollectorScanProfile
+export const GUNDAM_TCGPLAYER_CATEGORY_ID = 86
 
 export interface TcgplayerProductLine {
+  readonly categoryId?: number
   readonly productLine: string
   readonly searchSlug: string
   readonly massEntry: boolean
@@ -35,101 +39,116 @@ const DEFAULT_CAPABILITIES: SystemCommerceCapabilities = {
   stores: [],
 }
 
-export const SYSTEM_COMMERCE_CAPABILITIES: Readonly<Record<SystemId, SystemCommerceCapabilities>> =
-  {
-    mtg: {
-      printingsAndPrices: true,
-      // why: bumping this downloads the MTG pack again once on every install, past the CDN's day-long copy, for the foil-treatment variant column added in schema 11.
-      printingsPackRevision: "variants1",
-      scanning: true,
-      scanProfile: "magic",
-      foilStarDetection: true,
-      finishes: ["nonfoil", "foil", "etched"],
-      stores: ["cardkingdom", "manapool", "tcgplayer"],
-      tcgplayer: {
-        productLine: "Magic",
-        searchSlug: "magic",
-        massEntry: true,
-      },
+export const SYSTEM_COMMERCE_CAPABILITIES: Readonly<
+  Record<CollectionGame, SystemCommerceCapabilities>
+> = {
+  mtg: {
+    printingsAndPrices: true,
+    // why: bumping this downloads the MTG pack again once on every install, past the CDN's day-long copy, for the foil-treatment variant column added in schema 11.
+    printingsPackRevision: "variants1",
+    scanning: true,
+    scanProfile: "magic",
+    foilStarDetection: true,
+    finishes: ["nonfoil", "foil", "etched"],
+    stores: ["cardkingdom", "manapool", "tcgplayer"],
+    tcgplayer: {
+      productLine: "Magic",
+      searchSlug: "magic",
+      massEntry: true,
     },
-    pokemon: {
-      printingsAndPrices: true,
-      // why: bumping this downloads the Pokémon pack again once on every install, past the CDN's day-long copy, for the Poké Ball / Master Ball pattern variant rows.
-      printingsPackRevision: "variants2",
-      scanning: true,
-      scanProfile: "pokemon_tcg",
-      printingLevelIdentity: true,
-      finishes: ["nonfoil", "foil", "reverse_holo"],
-      stores: ["tcgplayer"],
-      tcgplayer: {
-        productLine: "Pokemon",
-        searchSlug: "pokemon",
-        massEntry: true,
-      },
+  },
+  pokemon: {
+    printingsAndPrices: true,
+    // why: bumping this downloads the Pokémon pack again once on every install, past the CDN's day-long copy, for the Poké Ball / Master Ball pattern variant rows.
+    printingsPackRevision: "variants2",
+    scanning: true,
+    scanProfile: "pokemon_tcg",
+    printingLevelIdentity: true,
+    finishes: ["nonfoil", "foil", "reverse_holo"],
+    stores: ["tcgplayer"],
+    tcgplayer: {
+      productLine: "Pokemon",
+      searchSlug: "pokemon",
+      massEntry: true,
     },
-    ygo: {
-      printingsAndPrices: true,
-      scanning: true,
-      scanProfile: "yugioh",
-      finishes: ["nonfoil", "first_ed"],
-      stores: ["tcgplayer"],
-      tcgplayer: {
-        productLine: "YuGiOh",
-        searchSlug: "yugioh",
-        massEntry: true,
-      },
+  },
+  ygo: {
+    printingsAndPrices: true,
+    scanning: true,
+    scanProfile: "yugioh",
+    finishes: ["nonfoil", "first_ed"],
+    stores: ["tcgplayer"],
+    tcgplayer: {
+      productLine: "YuGiOh",
+      searchSlug: "yugioh",
+      massEntry: true,
     },
-    lorcana: {
-      printingsAndPrices: false,
-      scanning: false,
-      finishes: ["nonfoil", "foil"],
-      stores: [],
-      tcgplayer: {
-        productLine: "Lorcana TCG",
-        searchSlug: "lorcana-tcg",
-        massEntry: false,
-      },
+  },
+  lorcana: {
+    printingsAndPrices: false,
+    scanning: false,
+    finishes: ["nonfoil", "foil"],
+    stores: [],
+    tcgplayer: {
+      productLine: "Lorcana TCG",
+      searchSlug: "lorcana-tcg",
+      massEntry: false,
     },
-    fab: {
-      printingsAndPrices: false,
-      scanning: false,
-      finishes: ["nonfoil", "foil"],
-      stores: [],
-      tcgplayer: {
-        productLine: "Flesh & Blood TCG",
-        searchSlug: "flesh-and-blood-tcg",
-        massEntry: false,
-      },
+  },
+  fab: {
+    printingsAndPrices: false,
+    scanning: false,
+    finishes: ["nonfoil", "foil"],
+    stores: [],
+    tcgplayer: {
+      productLine: "Flesh & Blood TCG",
+      searchSlug: "flesh-and-blood-tcg",
+      massEntry: false,
     },
-    onepiece: {
-      printingsAndPrices: true,
-      scanning: true,
-      scanProfile: "onepiece",
-      printingLevelIdentity: true,
-      finishes: ["nonfoil", "foil"],
-      stores: ["tcgplayer"],
-      tcgplayer: {
-        productLine: "One Piece Card Game",
-        searchSlug: "one-piece-card-game",
-        massEntry: true,
-      },
+  },
+  onepiece: {
+    printingsAndPrices: true,
+    scanning: true,
+    scanProfile: "onepiece",
+    printingLevelIdentity: true,
+    finishes: ["nonfoil", "foil"],
+    stores: ["tcgplayer"],
+    tcgplayer: {
+      productLine: "One Piece Card Game",
+      searchSlug: "one-piece-card-game",
+      massEntry: true,
     },
-    riftbound: {
-      printingsAndPrices: false,
-      scanning: false,
-      finishes: ["nonfoil", "foil"],
-      stores: [],
-      tcgplayer: {
-        productLine: "Riftbound League of Legends Trading Card Game",
-        searchSlug: "riftbound-league-of-legends-trading-card-game",
-        massEntry: false,
-      },
+  },
+  gundam: {
+    printingsAndPrices: true,
+    scanning: true,
+    scanProfile: "gundam",
+    printingLevelIdentity: true,
+    finishes: ["nonfoil", "foil"],
+    stores: ["tcgplayer"],
+    tcgplayer: {
+      categoryId: GUNDAM_TCGPLAYER_CATEGORY_ID,
+      productLine: "Gundam Card Game",
+      searchSlug: "gundam-card-game",
+      massEntry: false,
     },
-  }
+  },
+  riftbound: {
+    printingsAndPrices: false,
+    scanning: false,
+    finishes: ["nonfoil", "foil"],
+    stores: [],
+    tcgplayer: {
+      productLine: "Riftbound League of Legends Trading Card Game",
+      searchSlug: "riftbound-league-of-legends-trading-card-game",
+      massEntry: false,
+    },
+  },
+}
 
 export function systemCommerceCapabilities(game: string | undefined): SystemCommerceCapabilities {
   if (!game || !(game in SYSTEM_COMMERCE_CAPABILITIES)) return DEFAULT_CAPABILITIES
-  return SYSTEM_COMMERCE_CAPABILITIES[game as SystemId]
+  return SYSTEM_COMMERCE_CAPABILITIES[game as CollectionGame]
 }
 
 export function supportsCardScanning(game: string | undefined): boolean {

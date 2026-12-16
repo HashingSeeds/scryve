@@ -130,7 +130,7 @@ export type CollectorHint = {
   artist?: string
 }
 
-export type CollectorScanProfile = "magic" | "pokemon_tcg" | "yugioh" | "onepiece"
+export type CollectorScanProfile = "magic" | "pokemon_tcg" | "yugioh" | "onepiece" | "gundam"
 
 export interface CardScanOcrBand {
   readonly top: number
@@ -414,6 +414,19 @@ function extractOnePieceHint(raw: readonly string[]): CollectorHint {
   return {}
 }
 
+const GUNDAM_CODE = /\b((?:GD|ST|EB|SC)[0-9O]{2}|EX[BR]P?|RP?|T)\s*[-–—]\s*([0-9O]{3})(?![0-9O])/i
+
+function extractGundamHint(raw: readonly string[]): CollectorHint {
+  for (const line of raw) {
+    const match = GUNDAM_CODE.exec(line)
+    if (!match) continue
+    const set = match[1].toUpperCase().replaceAll("O", "0")
+    const number = match[2].toUpperCase().replaceAll("O", "0")
+    return { setCode: set.toLowerCase(), collectorNumber: `${set}-${number}` }
+  }
+  return {}
+}
+
 function extractYugiohHint(raw: readonly string[]): CollectorHint {
   const joined = raw.join("\n")
   let setCode: string | undefined
@@ -451,6 +464,7 @@ function extractYugiohHint(raw: readonly string[]): CollectorHint {
 }
 
 export const ONE_PIECE_ART_BAND = { top: 0.12, bottom: 0.45 } as const
+export const GUNDAM_ART_BAND = { top: 0.12, bottom: 0.45 } as const
 
 export const CARD_SCAN_SPECS: Readonly<Record<CollectorScanProfile, CardScanSpec>> = {
   magic: {
@@ -548,6 +562,25 @@ export const CARD_SCAN_SPECS: Readonly<Record<CollectorScanProfile, CardScanSpec
     extractHint: extractOnePieceHint,
     titleVariants: (line) => defaultTitleVariants(line),
   },
+  gundam: {
+    profile: "gundam",
+    cardAspect: 63 / 88,
+    ocrBands: [
+      { top: 0.56, bottom: 0.8 },
+      { top: 0, bottom: 0.08 },
+    ],
+    artBand: GUNDAM_ART_BAND,
+    codeNumberLength: 3,
+    stopWords: [],
+    stopWordMinLength: 4,
+    stopWordSimilarity: 0.8,
+    extractHint: extractGundamHint,
+    titleVariants: (line) => defaultTitleVariants(line),
+  },
+}
+
+export function usesCardCodes(profile: CollectorScanProfile) {
+  return profile === "onepiece" || profile === "gundam"
 }
 
 export function scanFrameKey(
@@ -555,7 +588,7 @@ export function scanFrameKey(
   name: string,
   hint: CollectorHint,
 ): string {
-  if (profile !== "onepiece" || !hint.collectorNumber) return name
+  if (!usesCardCodes(profile) || !hint.collectorNumber) return name
   return `${name}\u0000${hint.collectorNumber.toLowerCase()}`
 }
 
@@ -569,7 +602,7 @@ export function sameScanFrame(
   next: string,
 ): boolean {
   if (held === next) return true
-  if (profile !== "onepiece" || !held) return false
+  if (!usesCardCodes(profile) || !held) return false
   const [heldName, heldCode] = held.split("\u0000")
   const [nextName, nextCode] = next.split("\u0000")
   return heldName === nextName && (!heldCode || !nextCode)

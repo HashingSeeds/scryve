@@ -481,7 +481,7 @@ test("pokemon keeps its original two-frame vote when a peeking card shares the b
   expect(
     safeVoteAdd({
       printingLevelIdentity: true,
-      stackedTitleLayout: false,
+      usesCollectorCodes: false,
       collectorNumber: undefined,
       conflictingNames: 1,
       sublineSuspect: false,
@@ -490,7 +490,7 @@ test("pokemon keeps its original two-frame vote when a peeking card shares the b
   expect(
     safeVoteAdd({
       printingLevelIdentity: true,
-      stackedTitleLayout: true,
+      usesCollectorCodes: true,
       collectorNumber: undefined,
       conflictingNames: 1,
       sublineSuspect: false,

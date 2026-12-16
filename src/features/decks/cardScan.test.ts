@@ -358,6 +358,29 @@ describe("collectorHintFromCardBottom", () => {
 })
 
 describe("scanOcrBands", () => {
+  it("reads Gundam names and collector codes from their respective bands", () => {
+    const spec = cardScanSpec("gundam")
+    expect(spec.ocrBands).toEqual([
+      { top: 0.56, bottom: 0.8 },
+      { top: 0, bottom: 0.08 },
+    ])
+    expect(cardTitleVariants("Armed Intervention", "gundam")).toContain("Armed Intervention")
+    expect(collectorHintFromCardBottom(["OP07-013", "STO7-O13 C"], "gundam")).toEqual({
+      setCode: "st07",
+      collectorNumber: "ST07-013",
+    })
+    expect(collectorHintFromCardBottom(["OP07-013"], "gundam")).toEqual({})
+  })
+
+  it.each([
+    ["GD05-073 LR+", "gd05", "GD05-073"],
+    ["R-001", "r", "R-001"],
+    ["EXB-001", "exb", "EXB-001"],
+    ["EXR-001", "exr", "EXR-001"],
+  ])("parses Gundam collector code %s", (line, setCode, collectorNumber) => {
+    expect(collectorHintFromCardBottom([line], "gundam")).toEqual({ setCode, collectorNumber })
+  })
+
   it("keeps Android's wider Magic crop and sends Yu-Gi-Oh!'s three bands to both platforms", () => {
     const magic = cardScanSpec("magic")
     expect(scanOcrBands(magic, "ios")).toEqual([

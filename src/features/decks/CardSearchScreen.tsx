@@ -48,6 +48,7 @@ import {
 } from "@/features/collection/cardPricing"
 import { resolveCardRowMeta, type CardMetaTarget } from "@/features/collection/cardRowMeta"
 import { catalogPrintingsAsOf, useCatalogSync } from "@/features/collection/catalogSync"
+import { COLLECTION_GAMES, collectionGameLabel } from "@/features/collection/collectionGames"
 import {
   currentCollectionScope,
   deckPlace,
@@ -59,6 +60,7 @@ import {
   changeScannedCopy,
   removeScannedCopy,
 } from "@/features/collection/scannedCopies"
+import type { CollectionGame } from "@/features/collection/systemCapabilities"
 import { supportsCardScanning } from "@/features/collection/systemCapabilities"
 import { useConvexOnline } from "@/features/connected/useConvexOnline"
 import { useLastingOffline } from "@/features/connected/useLastingOffline"
@@ -76,6 +78,7 @@ import { useLocalCatalogSearch } from "@/features/rules/localCards"
 import { prereleaseBuild } from "@/features/updates/appUpdate"
 import { translate } from "@/i18n/translate"
 import { catalogDb } from "@/storage/catalogDb"
+import type { CatalogPrinting } from "@/storage/catalogDbTypes"
 import type { StoredCollectionEntry } from "@/storage/localDbTypes"
 import { useAppTheme } from "@/theme/context"
 import type { ThemedStyle } from "@/theme/types"
@@ -165,12 +168,13 @@ import {
   picksCommander,
   systemDefinition,
   type CardFilterDefinition,
-  type SystemId,
 } from "../../../convex/lib/systems"
 import { canReadCardText } from "../../../modules/card-text-reader"
 
 type PreviewCard = DeckCard & Pick<BuyPrinting, "setCode" | "collectorNumber">
-export type SearchCard = FunctionReturnType<typeof api.cards.search>[number]
+type RemoteCard = FunctionReturnType<typeof api.cards.search>[number]
+type PrintingCard = Omit<Extract<RemoteCard, { cardId: string }>, "game"> & { game: CollectionGame }
+export type SearchCard = RemoteCard | PrintingCard
 type OwnedCard = ValuedCollectionEntry<StoredCollectionEntry>
 type ListEntry = GuestDeckPayload["cards"][number]
 /** why: Wrong card must undo both the owned copy and any list add, which no longer match one to one. */
@@ -317,6 +321,34 @@ export function scryfallQuery({
   return [words.length >= 2 ? `(${words})` : "", ...terms].filter(Boolean).join(" ")
 }
 
+function printingCard(game: CollectionGame, printing: CatalogPrinting): PrintingCard {
+  const identityNamespace = systemDefinition(game)?.integration.identityNamespace ?? `${game}-card`
+  const local = game === "onepiece" ? catalogDb.getLocalCard(game, printing.cardId) : undefined
+  return {
+    game,
+    identityNamespace,
+    cardId: printing.cardId,
+    providerCardId: printing.cardId,
+    printingId: printing.printingId,
+    name: printing.name,
+    setCode: printing.setCode,
+    collectorNumber: printing.collectorNumber,
+    ...(local?.category ? { category: local.category } : {}),
+    rarity: printing.rarity,
+    imageUrl: printing.imageUrl,
+    smallImageUrl: printing.smallImageUrl,
+    facets: [],
+    faces: [
+      {
+        index: 0,
+        name: printing.name,
+        ...(printing.imageUrl ? { imageUrl: printing.imageUrl } : {}),
+        ...(printing.smallImageUrl ? { smallImageUrl: printing.smallImageUrl } : {}),
+      },
+    ],
+  }
+}
+
 type AddCard = (card: GuestDeckPayload["cards"][number]) => string | undefined
 
 type CardSearchProps = {
@@ -339,7 +371,7 @@ type CardSearchProps = {
   commanderCards?: DeckCard[]
   deckCards?: DeckCard[]
   presentation?: "modal" | "screen"
-  onGameChange?: (game: SystemId) => void
+  onGameChange?: (game: CollectionGame) => void
   back?: BackAction
   collection?: CardSearchCollection
   deckKey?: string
@@ -895,6 +927,19 @@ export function CardSearch({
       setOfflineResults(undefined)
     }
     if (!searchRequested) return
+    if (game === "gundam") {
+      const names = nameIndex ? searchCardNames(nameIndex, text, 25) : []
+      const cards = names.flatMap((name) => {
+        const printing = catalogDb.findPrintingsByName(game, normalizePrintingName(name))[0]
+        return printing ? [printingCard(game, printing)] : []
+      })
+      setResultsQuery(text)
+      setResultsRemoteQuery(remoteQuery)
+      setNameResults(undefined)
+      setResults(cards)
+      setBusy(false)
+      return
+    }
     if (answeredByLocalCatalog) {
       const localCards = imagesReleased
         ? localCatalog.cards
@@ -1296,9 +1341,7 @@ export function CardSearch({
     const missingNames: string[] = []
 
     if (!filtersCards) {
-      const system = playSystemId(game)
-      const identityNamespace =
-        systemDefinition(system)?.integration.identityNamespace ?? `${system}-card`
+      const system = game === "gundam" ? game : playSystemId(game)
       return names.map((name, index) => {
         const override = overrides?.[index]
         const printing =
@@ -1307,31 +1350,7 @@ export function CardSearch({
         if (!printing) {
           return { error: translate("decks:cardScan.notFound", { card: name }) }
         }
-        const local =
-          game === "onepiece" ? catalogDb.getLocalCard(game, printing.cardId) : undefined
-        const catalogCard: SearchCard = {
-          game: system,
-          identityNamespace,
-          cardId: printing.cardId,
-          providerCardId: printing.cardId,
-          printingId: printing.printingId,
-          name: printing.name,
-          setCode: printing.setCode,
-          collectorNumber: printing.collectorNumber,
-          ...(local?.category ? { category: local.category } : {}),
-          rarity: printing.rarity,
-          imageUrl: printing.imageUrl,
-          smallImageUrl: printing.smallImageUrl,
-          facets: [],
-          faces: [
-            {
-              index: 0,
-              name: printing.name,
-              ...(printing.imageUrl ? { imageUrl: printing.imageUrl } : {}),
-              ...(printing.smallImageUrl ? { smallImageUrl: printing.smallImageUrl } : {}),
-            },
-          ],
-        }
+        const catalogCard = printingCard(system, printing)
         try {
           return addScanned(name, catalogCard, override)
         } catch (cause) {
@@ -1863,7 +1882,7 @@ export function CardSearch({
   const headerTitle = choosingCommander
     ? translate("systems:section.commander")
     : switchesGame
-      ? playSystemShortLabel(game)
+      ? collectionGameLabel(game)
       : translate(lookup ? "decks:cardSearch.lookupTitle" : "decks:cardSearch.title")
 
   const content = (
@@ -2432,9 +2451,9 @@ export function CardSearch({
         <DeckActionsSheet
           testID="card-search-system-sheet"
           visible={choosingGame}
-          actions={VISIBLE_SYSTEM_IDS.map((id) => ({
+          actions={(collection ? COLLECTION_GAMES : VISIBLE_SYSTEM_IDS).map((id) => ({
             id: `system-${id}`,
-            label: playSystemShortLabel(id),
+            label: collectionGameLabel(id),
             selected: id === game,
             onPress: () => {
               setChoosingGame(false)
