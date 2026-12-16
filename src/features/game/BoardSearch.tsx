@@ -112,7 +112,7 @@ export function BoardSearch({
     theme: { colors, spacing },
   } = useAppTheme()
   const insets = useSafeAreaInsets()
-  const { height } = useWindowDimensions()
+  const { height, width } = useWindowDimensions()
   const keyboard = useKeyboardState((state) => (state.isVisible ? state.height : 0))
   const [headerHeight, setHeaderHeight] = useState(0)
   const field = useRef<ComponentRef<typeof TextField>>(null)
@@ -129,6 +129,10 @@ export function BoardSearch({
   const holdViewport = () => {
     if (keyboard > 0) setHoldKeyboard(keyboard)
   }
+  useEffect(() => {
+    // why: a keyboard height held in portrait can shrink or zero the landscape list.
+    setHoldKeyboard(0)
+  }, [height, width])
   const cardSheet = useSheetPresence(focusedCard)
   const shownSelection = cardSheet.shown
   const shownCard = shownSelection?.card

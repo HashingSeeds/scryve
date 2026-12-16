@@ -1,6 +1,6 @@
 // eslint-disable-next-line no-restricted-imports
 import { Dimensions, TextInput } from "react-native"
-import { fireEvent, render, screen, within } from "@testing-library/react-native"
+import { act, fireEvent, render, screen, within } from "@testing-library/react-native"
 
 import { Text } from "@/components/Text"
 import { openCards } from "@/features/library/openCards"
@@ -337,6 +337,31 @@ describe("BoardSearch", () => {
     fireEvent.press(screen.getByTestId("board-search-tab-settings"))
     expect(screen.getByTestId("board-search-results")).toHaveStyle({
       maxHeight: height - 8 - 86 - 300 - 12,
+    })
+    view.unmount()
+  })
+
+  it("clears the held keyboard height when the window changes size", () => {
+    Object.assign(mockKeyboard, { isVisible: true, height: 300 })
+    const view = renderSearch()
+    fireEvent(screen.getByTestId("board-search-header"), "layout", {
+      nativeEvent: { layout: { height: 86 } },
+    })
+    type("trample")
+    fireEvent.press(screen.getByTestId("board-search-row-rule:702.19"))
+    Object.assign(mockKeyboard, { isVisible: false, height: 0 })
+    const original = {
+      window: Dimensions.get("window"),
+      screen: Dimensions.get("screen"),
+    }
+    act(() => {
+      Dimensions.set({ window: { ...original.window, width: 2400, height: 1080 } })
+    })
+    expect(screen.getByTestId("board-search-results")).toHaveStyle({
+      maxHeight: 1080 - 8 - 86 - 12,
+    })
+    act(() => {
+      Dimensions.set(original)
     })
     view.unmount()
   })
