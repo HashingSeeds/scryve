@@ -1,6 +1,6 @@
 // eslint-disable-next-line no-restricted-imports
 import { Dimensions, TextInput } from "react-native"
-import { fireEvent, render, screen, within } from "@testing-library/react-native"
+import { act, fireEvent, render, screen, within } from "@testing-library/react-native"
 
 import { Text } from "@/components/Text"
 import { openCards } from "@/features/library/openCards"
@@ -90,21 +90,42 @@ jest.mock("@/features/rules/comprehensiveRules", () => {
   }
 })
 jest.mock("@/components/CardFocusDialog", () => {
-  const { Text: MockText } = jest.requireActual<typeof import("react-native")>("react-native")
+  const { useEffect } = jest.requireActual<typeof import("react")>("react")
+  const { Text: MockText, Pressable } =
+    jest.requireActual<typeof import("react-native")>("react-native")
   return {
     CardFocusDialog: ({
       card,
       initialRulingsOpen,
       focusRulingKey,
+      visible,
+      onClose,
+      onOpenRule,
+      onDismissed,
     }: {
       card: { name: string }
       initialRulingsOpen?: boolean
       focusRulingKey?: string
-    }) => (
-      <MockText testID="card-focus">
-        {`${card.name}${initialRulingsOpen ? ":rulings" : ""}${focusRulingKey ? ":target" : ""}`}
-      </MockText>
-    ),
+      visible?: boolean
+      onClose?: () => void
+      onOpenRule?: (id: string) => void
+      onDismissed?: () => void
+    }) => {
+      // why: the real dialog reports its dismissal once the leaving animation ends, so presence can move on.
+      useEffect(() => {
+        if (visible === false) onDismissed?.()
+      })
+      if (visible === false) return null
+      return (
+        <>
+          <MockText testID="card-focus">
+            {`${card.name}${initialRulingsOpen ? ":rulings" : ""}${focusRulingKey ? ":target" : ""}`}
+          </MockText>
+          <Pressable testID="card-focus-close" onPress={onClose} />
+          <Pressable testID="card-focus-open-rule" onPress={() => onOpenRule?.("702.19")} />
+        </>
+      )
+    },
   }
 })
 
@@ -274,9 +295,93 @@ describe("BoardSearch", () => {
     type("trample")
     expect(rowKeys()).toEqual(["term:Trample", "rule:702.19", "card:trampler"])
     fireEvent.press(screen.getByTestId("board-search-row-term:Trample"))
-    expect(onRules).toHaveBeenCalledWith("mtg", "702.19", false)
+    expect(onRules).toHaveBeenNthCalledWith(1, "mtg", "702.19", false)
     fireEvent.press(screen.getByTestId("board-search-row-rule:702.19"))
+    expect(onRules).toHaveBeenCalledTimes(2)
+    expect(onRules).toHaveBeenNthCalledWith(2, "mtg", "702.19", false)
+    expect(onLeave).not.toHaveBeenCalled()
+  })
+
+  it("keeps the same search under a rule, so the player can try the next result", () => {
+    renderSearch("mtg", go, true)
+    fireEvent.press(screen.getByTestId("board-search-tab-rules"))
+    type("trample")
+    fireEvent.press(screen.getByTestId("board-search-row-rule:702.19"))
+    expect(onRules).toHaveBeenNthCalledWith(1, "mtg", "702.19", true)
+    expect(onLeave).not.toHaveBeenCalled()
+    expect(field().props.value).toBe("trample")
+    expect(screen.getByTestId("board-search-tab-rules").props.accessibilityState).toMatchObject({
+      selected: true,
+    })
+    expect(rowKeys()).toEqual(["term:Trample", "rule:702.19"])
+    fireEvent.press(screen.getByTestId("board-search-row-term:Trample"))
+    expect(onRules).toHaveBeenCalledTimes(2)
+    expect(onRules).toHaveBeenNthCalledWith(2, "mtg", "702.19", true)
+    expect(onLeave).not.toHaveBeenCalled()
+    expect(field().props.value).toBe("trample")
+  })
+
+  it("holds the list size when opening a rule dismisses the keyboard, so the place survives", () => {
+    Object.assign(mockKeyboard, { isVisible: true, height: 300 })
+    const view = renderSearch()
+    fireEvent(screen.getByTestId("board-search-header"), "layout", {
+      nativeEvent: { layout: { height: 86 } },
+    })
+    type("trample")
+    const { height } = Dimensions.get("window")
+    expect(screen.getByTestId("board-search-results")).toHaveStyle({
+      maxHeight: height - 8 - 86 - 300 - 12,
+    })
+    fireEvent.press(screen.getByTestId("board-search-row-rule:702.19"))
+    Object.assign(mockKeyboard, { isVisible: false, height: 0 })
+    fireEvent.press(screen.getByTestId("board-search-tab-settings"))
+    expect(screen.getByTestId("board-search-results")).toHaveStyle({
+      maxHeight: height - 8 - 86 - 300 - 12,
+    })
+    view.unmount()
+  })
+
+  it("clears the held keyboard height when the window changes size", () => {
+    Object.assign(mockKeyboard, { isVisible: true, height: 300 })
+    const view = renderSearch()
+    fireEvent(screen.getByTestId("board-search-header"), "layout", {
+      nativeEvent: { layout: { height: 86 } },
+    })
+    type("trample")
+    fireEvent.press(screen.getByTestId("board-search-row-rule:702.19"))
+    Object.assign(mockKeyboard, { isVisible: false, height: 0 })
+    const original = {
+      window: Dimensions.get("window"),
+      screen: Dimensions.get("screen"),
+    }
+    act(() => {
+      Dimensions.set({ window: { ...original.window, width: 2400, height: 1080 } })
+    })
+    expect(screen.getByTestId("board-search-results")).toHaveStyle({
+      maxHeight: 1080 - 8 - 86 - 12,
+    })
+    act(() => {
+      Dimensions.set(original)
+    })
+    view.unmount()
+  })
+
+  it("closes card details back onto the same search, and keeps it under a rule opened from the card", () => {
+    renderSearch()
+    type("sol")
+    fireEvent.press(screen.getByTestId("board-search-row-card:sol-ring"))
+    expect(screen.getByTestId("card-focus")).toHaveTextContent("Sol Ring")
+    fireEvent.press(screen.getByTestId("card-focus-close"))
+    expect(screen.queryByTestId("card-focus")).toBeNull()
+    expect(field().props.value).toBe("sol")
+    expect(rowKeys()).toContain("card:sol-ring")
+    fireEvent.press(screen.getByTestId("board-search-row-card:sol-ring"))
+    fireEvent.press(screen.getByTestId("card-focus-open-rule"))
     expect(onRules).toHaveBeenLastCalledWith("mtg", "702.19", false)
+    expect(onLeave).not.toHaveBeenCalled()
+    expect(screen.queryByTestId("card-focus")).toBeNull()
+    expect(field().props.value).toBe("sol")
+    expect(screen.getByTestId("board-search-row-card:sol-ring")).toBeTruthy()
   })
 
   it("previews the defining text of a heading-only rule and highlights the match", () => {
