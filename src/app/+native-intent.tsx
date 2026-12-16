@@ -11,7 +11,7 @@ function isSafeInternalPath(path: string): boolean {
 }
 
 const DEV_LINK =
-  /^(?:(?:scryve|count)(?:-dev|-preview)?:\/\/\/?|\/)dev\/(seed\/[a-z]+|auth|net)(\?[^#\s\u0000-\u001F\u007F]*)?$/
+  /^(?:(?:scryve|count)(?:-dev|-preview)?:\/\/\/?|\/)dev\/(seed\/[a-z]+|auth|net|ai)(\?[^#\s\u0000-\u001F\u007F]*)?$/
 
 /** why: preview builds open `scryve-preview://preview/pr-123` and the pr-preview QR code, which qr.expo.dev can only encode as a development-client link. */
 const PR_PREVIEW_LINK =
