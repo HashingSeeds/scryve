@@ -795,6 +795,7 @@ export const LifeCard = memo(function LifeCard({
               playerId={commanderDamage?.ownerPlayerId}
               playerName={displayName}
               seatNumber={seatNumber}
+              contentInsets={contentInsets}
               disabled={disabled}
               lockedReason={locked ? outLabel : undefined}
               reducedMotion={reducedMotion}

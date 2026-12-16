@@ -636,6 +636,31 @@ describe("LifeCard", () => {
     expect(bag.bottom).toBe(24)
   })
 
+  it("stops a sideways seat's signs short of the insets its long edges carry", () => {
+    const view = render(
+      <ThemeProvider initialContext="dark">
+        <LifeCard
+          playerName="Player 2"
+          seatNumber={2}
+          life={40}
+          color="#41476E"
+          contentRotation={-90}
+          contentInsets={{ top: 0, right: 0, bottom: 21, left: 0 }}
+          onChange={jest.fn()}
+        />
+      </ThemeProvider>,
+    )
+    fireEvent(view.getByTestId("life-card-seat-2"), "layout", {
+      nativeEvent: { layout: { width: 187, height: 158, x: 0, y: 0 } },
+    })
+
+    // why: the home bar band rides the box bottom edge this seat pins − to, so the − floors past it like the identity row and bag do; the + sits on the far edge and keeps the plain pad.
+    const minus = StyleSheet.flatten(view.getByTestId("life-seat-2--1").props.style)
+    const plus = StyleSheet.flatten(view.getByTestId("life-seat-2-1").props.style)
+    expect(minus).toMatchObject({ paddingBottom: 25 })
+    expect(plus).toMatchObject({ paddingTop: 8 })
+  })
+
   it("swaps the identity layer's sides before turning a sideways card", () => {
     const view = render(
       <ThemeProvider initialContext="light">

@@ -40,6 +40,7 @@ import {
   getDeltaTextWidth,
   LIFE_GLYPH_LINE_HEIGHT,
   LIFE_MAX_FONT_SCALE,
+  type LifeCardContentInsets,
   type LifeCardContentRotation,
   type LifeCardEdge,
 } from "./playerCardTypes"
@@ -67,6 +68,8 @@ export interface LifeControlsProps {
   contrastCheckedForeground?: string
   compact?: boolean
   contentRotation?: LifeCardContentRotation
+  /** why: the card's screen insets in box coords; a sign floors past the inset its own box edge carries, so the home bar band or a cutout never covers it. */
+  contentInsets?: LifeCardContentInsets
   system?: PlaySystemId
   recentDelta?: RecentDelta
   pendingDelta?: number
@@ -396,6 +399,7 @@ export function LifeControls({
   contrastCheckedForeground: foreground = "#FFFFFF",
   compact,
   contentRotation = 0,
+  contentInsets,
   system,
   recentDelta: recentDeltaStore = NO_RECENT_DELTA,
   pendingDelta = 0,
@@ -683,6 +687,8 @@ export function LifeControls({
           const plantedReserved =
             direction === -1 && !!plantedAttack && !locked && (plantedOnly || !disabled)
           const plantedHere = plantedReserved && plantedLanded
+          // why: a sign floors past the inset its own box edge carries (the home bar band, a cutout), so it never sits under system UI; zoneEdge is the box edge every rotation pins the glyph to.
+          const glyphFloor = Math.max(spacing.xs, (contentInsets?.[zoneEdge] ?? 0) + spacing.xxs)
           const zoneBaseStyle = [
             themed($zone),
             sideways
@@ -690,6 +696,13 @@ export function LifeControls({
               : edge === "left"
                 ? themed($zoneLeft)
                 : themed($zoneRight),
+            zoneEdge === "left"
+              ? { paddingLeft: glyphFloor }
+              : zoneEdge === "right"
+                ? { paddingRight: glyphFloor }
+                : zoneEdge === "top"
+                  ? { paddingTop: glyphFloor }
+                  : { paddingBottom: glyphFloor },
             slide,
           ]
           if ((plantedOnly && direction === 1) || (plantedHere && plantedAttack)) {
