@@ -305,6 +305,16 @@ test("invalid collector codes on an ambiguous name never add, from fresh state",
     ],
     bottomLines: [],
   }
+  const titleOnlyCode = {
+    lines: [
+      ...(rocksNameOnly.lines ?? []),
+      { text: "OP17-0390", x: 470, y: 920, width: 150, height: 24, angle: 0, confidence: 1 },
+    ],
+    bottomLines: [],
+  }
+  frame(titleOnlyCode)
+  frame(titleOnlyCode)
+  expect(onScanPrinting).not.toHaveBeenCalled()
   const realSetWrongNumber: Partial<CardPhotoText> = {
     ...rocksNameOnly,
     bottomLines: [

@@ -2,6 +2,18 @@ import { deckScanSlot } from "./deckScanSlot"
 
 const MAIN_AND_SIDE = ["main", "sideboard"]
 
+it("keeps same-name cards with different collector IDs in separate slots", () => {
+  const input = {
+    name: "Rocks.D.Xebec",
+    sections: ["main"],
+    inPlace: 0,
+    extra: undefined,
+    cards: [{ name: "Rocks.D.Xebec", quantity: 1, cardId: "OP17-118" }],
+  }
+  expect(deckScanSlot({ ...input, cardId: "op17-039" }).kind).toBe("extra")
+  expect(deckScanSlot({ ...input, cardId: "op17-118" }).kind).toBe("slot")
+})
+
 it("fills the open slot a card has on the list", () => {
   expect(
     deckScanSlot({

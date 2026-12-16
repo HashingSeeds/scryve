@@ -96,11 +96,19 @@ export function safeVoteAdd(input: {
 
 export function artRefutesCode(input: {
   artHash?: string
-  printing?: Pick<{ artHash?: string }, "artHash">
+  printing?: Pick<CatalogPrinting, "artHash" | "collectorNumber">
+  alternates: readonly Pick<CatalogPrinting, "artHash" | "collectorNumber">[]
 }): boolean {
   if (!input.artHash || !input.printing?.artHash) return false
   const distance = artHashDistance(input.artHash, input.printing.artHash)
-  return distance !== undefined && distance > ART_HASH_MATCH_DISTANCE
+  if (distance === undefined || distance <= ART_HASH_MATCH_DISTANCE) return false
+  const code = input.printing.collectorNumber.toLowerCase()
+  for (const row of input.alternates) {
+    if (!row.artHash || row.collectorNumber.toLowerCase() !== code) continue
+    const siblingDistance = artHashDistance(input.artHash, row.artHash)
+    if (siblingDistance !== undefined && siblingDistance <= ART_HASH_MATCH_DISTANCE) return false
+  }
+  return true
 }
 
 export function recoverCollectorRead(input: {

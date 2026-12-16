@@ -138,7 +138,7 @@ import {
   type DeckCard,
 } from "./deckCards"
 import { isCommanderPick, sideboardSection } from "./deckDraft"
-import { deckScanSlot, type DeckScanSlot } from "./deckScanSlot"
+import { deckScanSlot, matchesScan, type DeckScanSlot } from "./deckScanSlot"
 import type { KnownCardEntry } from "./deckVersionsCache"
 import type { GuestDeckPayload } from "./guestDeck"
 import {
@@ -1229,10 +1229,9 @@ export function CardSearch({
     }
   }
 
-  function copiesInPlace(place: string, name: string) {
-    const key = normalizePrintingName(name)
+  function copiesInPlace(place: string, name: string, cardId?: string) {
     return listCollectionEntries({ game, binderId: place })
-      .filter((entry) => normalizePrintingName(entry.name) === key)
+      .filter((entry) => matchesScan(entry, name, cardId))
       .reduce((total, entry) => total + entry.quantity, 0)
   }
 
@@ -1245,13 +1244,15 @@ export function CardSearch({
     const chosen = applyPrintingOverride(card, override)
     const imageUrl = chosen.smallImageUrl ?? chosen.imageUrl
     const scanId = override?.scanId
+    const cardId = game === "onepiece" && "cardId" in chosen ? chosen.cardId : undefined
     const slot =
       scanDeck && scanId !== undefined
         ? deckScanSlot({
             cards: deckCards ?? [],
             sections: sections.map((item) => item.id),
             name,
-            inPlace: copiesInPlace(scanDeck.place, name),
+            cardId,
+            inPlace: copiesInPlace(scanDeck.place, name, cardId),
             extra: scanDeck.extra,
           })
         : undefined

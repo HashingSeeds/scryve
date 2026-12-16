@@ -3,7 +3,7 @@ import { catalogDb } from "@/storage/catalogDb"
 import { cardNameIndex, namesFromCardTop } from "./cardNameMatch"
 import { cardScanSpec } from "./cardScan"
 import { correctedListEntry } from "./correctedList"
-import { printingEvidence, reconcileReadWithHint } from "./scanReconcile"
+import { artRefutesCode, printingEvidence, reconcileReadWithHint } from "./scanReconcile"
 import { decideScan } from "./scanReplayDecision"
 import { encodeFinishes, encodeRarity } from "../../../convex/lib/cardPricing"
 import {
@@ -72,6 +72,25 @@ async function loadCatalog() {
   }) as unknown as typeof fetch
   await syncCatalogPrintingsAndPrices("onepiece", { fetcher: mockFetch, now: 1000, force: true })
 }
+
+it("keeps a valid code when two parallel prints tie on art", () => {
+  const printing = { collectorNumber: "OP01-024", artHash: "ffffffffffffffff" }
+  const parallel = { collectorNumber: "op01-024", artHash: "0c0c88b024267650" }
+  expect(
+    artRefutesCode({
+      artHash: parallel.artHash,
+      printing,
+      alternates: [printing, parallel, parallel],
+    }),
+  ).toBe(false)
+  expect(
+    artRefutesCode({
+      artHash: parallel.artHash,
+      printing,
+      alternates: [printing, { ...parallel, collectorNumber: "OP01-025" }],
+    }),
+  ).toBe(true)
+})
 
 describe("decideScan", () => {
   beforeEach(async () => {

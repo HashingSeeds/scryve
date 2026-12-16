@@ -873,7 +873,7 @@ export function CardScanner({
       recoveredHint,
     } = reconcileReadWithHint(game, topRead, frameBottomHint, {
       profile: scanProfile,
-      bottomLines: frameBottomLines,
+      bottomLines: photo.bottomLines?.length ? frameBottomLines : undefined,
     })
     const read =
       identified ??
@@ -1021,6 +1021,7 @@ export function CardScanner({
     const artRefuted = artRefutesCode({
       artHash: frameArtHash.current,
       printing: resolved.printing,
+      alternates: resolved.alternates,
     })
     const ambiguousIdentity =
       stackedTitleLayout &&
