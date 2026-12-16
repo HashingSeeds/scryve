@@ -31,6 +31,7 @@ export interface SettingsItem {
   id: SettingsItemId
   title: string
   value?: string
+  keywords?: string
 }
 
 export interface SettingsOptions {
@@ -114,7 +115,12 @@ export function settingsItems(
       id: "blockedPlayers",
       title: translate("connected:blockedPlayers.title"),
     },
-    { id: "version", title: translate("account:settings.version"), value: versionSummary() },
+    {
+      id: "version",
+      title: translate("account:settings.version"),
+      value: versionSummary(),
+      keywords: "beta",
+    },
     {
       id: "syncStats",
       title: translate("account:settings.syncStats.label"),
