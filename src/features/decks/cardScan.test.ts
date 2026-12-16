@@ -3,6 +3,7 @@ import {
   cardTextLinesTopFirst,
   cardTitleVariants,
   collectorHintFromCardBottom,
+  recoverCollectorCandidates,
   sameScanFrame,
   scanFrameKey,
   scanOcrBands,
@@ -413,5 +414,25 @@ describe("One Piece code OCR confusions", () => {
       setCode: "st01",
       collectorNumber: "ST01-012",
     })
+  })
+})
+
+describe("recoverCollectorCandidates", () => {
+  it("repairs Cyrillic homoglyphs, trailing print marks, and lookalike set letters as candidates", () => {
+    const candidates = recoverCollectorCandidates(
+      ["P-ОO1", "OP17-1184", "OP0S-067"],
+      "onepiece",
+    ).map((identity) => identity.collectorNumber)
+    expect(candidates).toContain("P-001")
+    expect(candidates).toContain("OP17-118")
+    expect(candidates).toContain("OP05-067")
+    expect(candidates).not.toContain("OP17-1184")
+  })
+
+  it("leaves lines the strict parser already handles untouched", () => {
+    const candidates = recoverCollectorCandidates(["OP01-002"], "onepiece").map(
+      (identity) => identity.collectorNumber,
+    )
+    expect(candidates).toEqual(["OP01-002"])
   })
 })
