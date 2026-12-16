@@ -1,4 +1,7 @@
-import { buildGundamPrintingsAndPrices } from "./gundamPrintingsAndPrices"
+import {
+  buildGundamPrintingsAndPrices,
+  syncGundamPrintingsAndPrices,
+} from "./gundamPrintingsAndPrices"
 import { decodeMtgPrintingsPack } from "../../../convex/lib/cardPricing"
 
 function product(
@@ -89,4 +92,28 @@ it("keeps Gundam names, finishes, and each same-code printing across TCGCSV grou
   })
   expect(printings.find((row) => row.printingId === "tcg:201")?.finishes).toEqual(["foil"])
   expect(pricesPack.prices).toEqual({ "tcg:101": [null, 1250], "tcg:301": [125, 550] })
+})
+
+it("refuses to publish when every parallel image is unavailable", async () => {
+  const responses: Record<string, unknown[]> = {
+    "groups": [{ groupId: 1, name: "Starter Deck", abbreviation: "ST07" }],
+    "1/products": [1, 2].map((id) => product(id, "Armed Intervention", "ST07-013", "C")),
+    "1/prices": [1, 2].map((productId) => ({ productId, subTypeName: "Normal", marketPrice: 1 })),
+  }
+  const uploads: string[] = []
+  await expect(
+    syncGundamPrintingsAndPrices({
+      mirrorBaseUrl: "https://mirror.example",
+      mirrorToken: "test",
+      minPrintings: 2,
+      minPrices: 2,
+      fetch: async (input) => {
+        const url = String(input)
+        if (url.startsWith("https://mirror.example")) uploads.push(url)
+        const results = responses[url.replace("https://tcgcsv.com/tcgplayer/86/", "")]
+        return results ? Response.json({ results }) : new Response(null, { status: 503 })
+      },
+    }),
+  ).rejects.toThrow("No art hashes")
+  expect(uploads).toEqual([])
 })

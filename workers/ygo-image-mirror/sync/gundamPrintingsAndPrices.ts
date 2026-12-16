@@ -1,7 +1,7 @@
 import { pathToFileURL } from "node:url"
 import { gzipSync } from "node:zlib"
 
-import { fetchReferenceArtHash } from "./referenceArtHash"
+import { fetchReferenceArtHash, parallelArtCoverage } from "./referenceArtHash"
 import {
   extendedDataValue,
   fetchTcgcsvGroupPrices,
@@ -192,6 +192,7 @@ export async function syncGundamPrintingsAndPrices(options: SyncOptions) {
   const pricesGzip = gzipSync(JSON.stringify(pricesPack), { level: 9 })
   const result = {
     version: printingsPack.version,
+    ...parallelArtCoverage(printingsPack.rows),
     printings: printingsPack.rows.length,
     prices: Object.keys(pricesPack.prices).length,
     printingsGzipBytes: printingsGzip.byteLength,

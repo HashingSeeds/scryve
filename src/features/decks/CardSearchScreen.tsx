@@ -929,14 +929,16 @@ export function CardSearch({
     if (!searchRequested) return
     if (game === "gundam") {
       const names = nameIndex ? searchCardNames(nameIndex, text, 25) : []
-      const cards = names.flatMap((name) => {
-        const printing = catalogDb.findPrintingsByName(game, normalizePrintingName(name))[0]
-        return printing ? [printingCard(game, printing)] : []
-      })
+      const cards = new Map<string, PrintingCard>()
+      for (const name of names) {
+        for (const printing of catalogDb.findPrintingsByName(game, normalizePrintingName(name))) {
+          if (!cards.has(printing.cardId)) cards.set(printing.cardId, printingCard(game, printing))
+        }
+      }
       setResultsQuery(text)
       setResultsRemoteQuery(remoteQuery)
       setNameResults(undefined)
-      setResults(cards)
+      setResults([...cards.values()])
       setBusy(false)
       return
     }
@@ -1634,14 +1636,16 @@ export function CardSearch({
     freshCatalogResults,
   ])
   // why: an owned row stands in for the card's catalog row only while it matches; an owned $20 printing doesn't hide a $3 one under `usd<=5`.
-  const ownedNames = new Set(ownedItems?.map(({ owned }) => owned.entry.name))
+  const catalogKey = (card: { name: string; cardId?: string }) =>
+    game === "gundam" ? card.cardId : card.name
+  const ownedKeys = new Set(ownedItems?.map(({ owned }) => catalogKey(owned.entry)))
   const shownCards = collection
     ? collection.hideSearch
       ? undefined
       : catalogResults?.filter((card) =>
           printingScoped
             ? !ownedItems?.some(({ owned }) => printingMatchesCatalogCard(card, owned.entry))
-            : !ownedNames.has(card.name),
+            : !ownedKeys.has(catalogKey(card)),
         )
     : catalogResults
   const listData: readonly ResultItem[] = collection
