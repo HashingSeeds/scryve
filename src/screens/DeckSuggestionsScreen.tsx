@@ -33,6 +33,7 @@ type DeckSuggestionsScreenProps = {
 }
 
 type SuggestionSection = {
+  key: string
   suggestion: {
     _id: string
     cards: DeckCard[]
@@ -105,6 +106,7 @@ function DeckSuggestions({ deckId, access, onBack }: DeckSuggestionsScreenProps)
   const sections: SuggestionSection[] = suggestions.map((suggestion) => {
     const diff = diffVersionCards(suggestion.base, suggestion.cards)
     return {
+      key: suggestion._id,
       suggestion: {
         _id: suggestion._id,
         cards: suggestion.cards,

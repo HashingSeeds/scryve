@@ -775,7 +775,7 @@ export const processDecks = internalMutation({
       }
       const suggestions = await ctx.db
         .query("deckSuggestions")
-        .withIndex("by_deck_and_status", (q) => q.eq("deckId", deck._id))
+        .withIndex("by_deckId_and_status", (q) => q.eq("deckId", deck._id))
         .take(SUGGESTION_BATCH_SIZE)
       if (suggestions.length) {
         for (const suggestion of suggestions) await ctx.db.delete(suggestion._id)

@@ -180,7 +180,11 @@ it("reserves the bottom bar while sign-in state is still loading", () => {
 })
 
 it("offers a signed-in viewer to suggest edits on a deck that takes them", async () => {
-  mockShared = { ...sharedDeck, mode: "suggest" }
+  mockShared = {
+    ...sharedDeck,
+    mode: "suggest",
+    cards: [{ ...sharedDeck.cards[0], setCode: "c21", collectorNumber: "263" }],
+  }
   const view = render(
     <ThemeProvider initialContext="light">
       <SharedDeckScreen
@@ -208,6 +212,7 @@ it("offers a signed-in viewer to suggest edits on a deck that takes them", async
     fingerprint: "fp-1",
     cards: [expect.objectContaining({ name: "Sol Ring", quantity: 2 })],
   })
+  expect(mockSubmit.mock.calls[0][0].cards[0]).not.toHaveProperty("setCode")
   await waitFor(() => expect(view.getByTestId("shared-deck-play")).toBeTruthy())
 })
 

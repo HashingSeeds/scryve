@@ -69,7 +69,6 @@ describe("deck suggestions", () => {
       cards: [card],
     })
     const first = await owner.mutation(api.decks.share, { deckId })
-    // why: a share made before this feature shipped has no mode, so it stays view-only.
     await t.run(async (ctx) => {
       const link = await ctx.db
         .query("deckShares")

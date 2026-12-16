@@ -57,17 +57,17 @@ export const submit = mutation({
   },
 })
 
-async function pendingFor(ctx: QueryCtx, deckId: Id<"decks">) {
+async function pendingFor(ctx: QueryCtx, deckId: Id<"decks">, limit: number) {
   const user = await requireUser(ctx)
   const deck = await ctx.db.get(deckId)
   if (!deck || deck.ownerUserId !== user._id) return []
   const rows = await ctx.db
     .query("deckSuggestions")
-    .withIndex("by_deck_and_status", (q) => q.eq("deckId", deckId).eq("status", "pending"))
+    .withIndex("by_deckId_and_status", (q) => q.eq("deckId", deckId).eq("status", "pending"))
     .take(SCAN)
   const visible = []
   for (const row of rows) {
-    if (visible.length === PAGE) break
+    if (visible.length === limit) break
     if (!(await isBlockedBetween(ctx, user._id, row.fromUserId))) visible.push(row)
   }
   return visible
@@ -75,7 +75,7 @@ async function pendingFor(ctx: QueryCtx, deckId: Id<"decks">) {
 
 export const pendingCount = query({
   args: { deckId: v.id("decks") },
-  handler: async (ctx, args) => (await pendingFor(ctx, args.deckId)).length,
+  handler: async (ctx, args) => (await pendingFor(ctx, args.deckId, SCAN)).length,
 })
 
 async function versionCards(ctx: QueryCtx, versionId: Id<"deckVersions">) {
@@ -89,7 +89,7 @@ async function versionCards(ctx: QueryCtx, versionId: Id<"deckVersions">) {
 export const list = query({
   args: { deckId: v.id("decks") },
   handler: async (ctx, args) => {
-    const rows = await pendingFor(ctx, args.deckId)
+    const rows = await pendingFor(ctx, args.deckId, PAGE)
     const bases = new Map<Id<"deckVersions">, ReturnType<typeof versionCards>>()
     return await Promise.all(
       rows.map(async (row) => {

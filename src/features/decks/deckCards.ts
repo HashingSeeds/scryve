@@ -80,3 +80,41 @@ export function groupedCards(
 export function totalQuantity(cards: DeckCard[]) {
   return cards.reduce((total, card) => total + card.quantity, 0)
 }
+
+export const deckCardFields = ({
+  game,
+  identityNamespace,
+  cardId,
+  providerCardId,
+  printingId,
+  section,
+  entryKind,
+  originalReference,
+  category,
+  oracleId,
+  scryfallId,
+  name,
+  imageUrl,
+  smallImageUrl,
+  quantity,
+  board,
+  commanderColor,
+}: DeckCard): DeckCard => ({
+  game,
+  identityNamespace,
+  cardId,
+  providerCardId,
+  printingId,
+  section,
+  entryKind,
+  originalReference,
+  category,
+  oracleId,
+  scryfallId,
+  name,
+  imageUrl,
+  smallImageUrl,
+  quantity,
+  board,
+  commanderColor,
+})

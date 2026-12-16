@@ -24,6 +24,7 @@ import { DeckBuildTools } from "@/features/decks/DeckBuildTools"
 import { DeckCardRow, DeckCardSectionHeader } from "@/features/decks/DeckCardRow"
 import {
   cardDetailsKey,
+  deckCardFields,
   printingKey,
   totalQuantity,
   type DeckCard,
@@ -207,8 +208,13 @@ function SharedDeckList({
   async function send() {
     if (!draft) return
     setSending(true)
+    setSearchOpen(false)
     try {
-      await submitSuggestion({ token, fingerprint: editedFrom, cards: draft.cards })
+      await submitSuggestion({
+        token,
+        fingerprint: editedFrom,
+        cards: draft.cards.map(deckCardFields),
+      })
       stopSuggesting()
       setSent(true)
     } catch (cause) {
@@ -275,7 +281,7 @@ function SharedDeckList({
             {suggesting ? (
               <DeckBuildTools
                 analysis={analysis?.analysis}
-                onFind={() => setSearchOpen(true)}
+                onFind={() => !sending && setSearchOpen(true)}
                 onAnalysis={() => setAnalysisOpen(true)}
               />
             ) : (

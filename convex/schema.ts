@@ -480,7 +480,6 @@ export default defineSchema({
   deckShares: defineTable({
     deckId: v.id("decks"),
     token: v.string(),
-    // why: absent means view, so shares that predate suggestions stay view-only.
     mode: v.optional(v.union(v.literal("view"), v.literal("suggest"))),
     createdAt: v.number(),
   })
@@ -496,7 +495,7 @@ export default defineSchema({
     status: v.union(v.literal("pending"), v.literal("applied"), v.literal("dismissed")),
     createdAt: v.number(),
   })
-    .index("by_deck_and_status", ["deckId", "status"])
+    .index("by_deckId_and_status", ["deckId", "status"])
     .index("by_fromUserId", ["fromUserId"]),
 
   deckSyncReceipts: defineTable({
