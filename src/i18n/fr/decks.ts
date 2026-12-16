@@ -627,6 +627,7 @@ export default {
     ownedCount_other: "{{count}} possédées",
     ownedPartial: "Possédées {{ratio}}",
     buyMissing: "Acheter les manquantes",
+    buyDeck: "Acheter le deck",
     buyCards: "Acheter des cartes",
     scanUnavailableTitle: "Scan de cartes indisponible",
     scanUnavailableBody:
@@ -664,7 +665,7 @@ export default {
   },
   built: {
     label: "Monté",
-    on: "Ses cartes sont réunies dans sa boîte",
+    on: "Dans sa boîte",
     off: "Liste seulement",
     apartTitle: "Démonter {{deck}}",
     apartBody_one: "La liste est conservée. Où est passée sa {{count}} carte ?",
@@ -792,6 +793,7 @@ export default {
     resetPrintingsHint: "Revient aux impressions du deck",
     choosePrinting: "Choisir l’impression pour cette commande",
     includeSideboard: "Inclure la réserve",
+    ignoreOwned: "Acheter aussi les exemplaires déjà possédés",
     addToBuy: "Ajouter à « À acheter »",
     addedToBuy_one: "{{count}} carte ajoutée à « À acheter »",
     addedToBuy_many: "{{count}} de cartes ajoutées à « À acheter »",
@@ -937,7 +939,12 @@ export default {
     openAction: "Ouvrir",
   },
   build: {
-    find: "Trouver ou ajouter une carte",
+    find: "Chercher ou ajouter une carte",
+    browse: "Toutes les cartes",
+    done: "Terminer",
+    catalogResults: "Du catalogue",
+    noMatches: "Aucun résultat",
+    add: "Ajouter {{card}}",
     average: "Moy.",
     analysis: "Analyse",
     notes: "Notes",

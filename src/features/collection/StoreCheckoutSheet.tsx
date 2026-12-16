@@ -277,6 +277,18 @@ export function StoreCheckoutSheet({
   const [compareFilter, setCompareFilter] = useState<CompareFilter>("all")
   const [picking, setPicking] = useState<{ line: CheckoutLine; store: Store }>()
   const [toBuyAdded, setToBuyAdded] = useState<number>()
+  const [ignoreOwned, setIgnoreOwned] = useState(false)
+  // why: each opening starts from what its action promised; Buy missing must not reopen still buying owned copies.
+  if (!visible && ignoreOwned) setIgnoreOwned(false)
+  // why: a player may want a fresh copy of every card rather than pulling theirs out of binders or other decks.
+  const ownsSome = items.some((item) => item.owned > 0)
+  // why: with nothing missing, the only order left is fresh copies of cards the player owns.
+  const ownsAll = items.every((item) => item.missing === 0)
+  const buyOwned = ownsSome && (ignoreOwned || ownsAll)
+  const orderItems = useMemo(
+    () => (buyOwned ? items.map((item) => ({ ...item, missing: item.needed })) : items),
+    [buyOwned, items],
+  )
   // why: iOS can't present the card's sheet while this one is still dismissing, so the card opens once this one is gone.
   const cardToOpen = useRef<DeckCard>(undefined)
 
@@ -293,10 +305,10 @@ export function StoreCheckoutSheet({
   const checkoutCatalog = useMemo(() => {
     void catalogSync.version
     if (!visible) return undefined
-    return loadCheckoutCatalog(game, items, {
+    return loadCheckoutCatalog(game, orderItems, {
       includeCardKingdomMeta: stores.includes("cardkingdom"),
     })
-  }, [visible, game, items, stores, catalogSync.version])
+  }, [visible, game, orderItems, stores, catalogSync.version])
 
   const plans = useMemo(() => {
     if (!checkoutCatalog) return []
@@ -473,6 +485,18 @@ export function StoreCheckoutSheet({
                 accessibilityLabel={translate("decks:checkout.includeSideboard")}
                 value={Boolean(includeSideboard)}
                 onValueChange={onIncludeSideboardChange}
+              />
+            </View>
+          ) : null}
+          {ownsSome ? (
+            <View style={themed($toggleRow)}>
+              <Text size="sm" style={$name} tx="decks:checkout.ignoreOwned" />
+              <Switch
+                testID="store-checkout-ignore-owned"
+                accessibilityLabel={translate("decks:checkout.ignoreOwned")}
+                value={buyOwned}
+                disabled={ownsAll}
+                onValueChange={setIgnoreOwned}
               />
             </View>
           ) : null}

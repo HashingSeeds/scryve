@@ -13,8 +13,9 @@ import { DeckView } from "./DeckView"
 const mockPush = jest.fn()
 jest.mock("expo-router", () => ({ router: { push: (...args: unknown[]) => mockPush(...args) } }))
 
+const mockAction = jest.fn()
 jest.mock("convex/react", () => ({
-  useConvex: () => ({ query: jest.fn() }),
+  useConvex: () => ({ query: jest.fn(), action: (...args: unknown[]) => mockAction(...args) }),
   useConvexConnectionState: () => ({ isWebSocketConnected: false }),
 }))
 
@@ -245,10 +246,55 @@ describe("draft bar", () => {
   })
 })
 
-it("opens /cards for this deck from the find field", () => {
+it("filters the deck in place as the player types", () => {
+  const view = renderDeckView({ cards: [forest, island] })
+
+  fireEvent.changeText(view.getByTestId("deck-search-input"), "isl")
+  expect(view.getByText("Island")).toBeTruthy()
+  expect(view.queryByText("Forest")).toBeNull()
+  expect(mockPush).not.toHaveBeenCalled()
+})
+
+it("adds a catalog suggestion into its type's section", async () => {
+  jest.useFakeTimers()
+  mockAction.mockResolvedValue([
+    {
+      game: "ygo",
+      identityNamespace: "ygo-card",
+      cardId: "dragon-master-knight",
+      name: "Dragon Master Knight",
+      facets: [{ key: "frameType", value: "fusion" }],
+      faces: [],
+    },
+  ])
+  const onAdd = jest.fn()
+  const view = renderDeckView({
+    game: "ygo",
+    format: "advanced",
+    cardSearch: {
+      deckId: "deck-1",
+      onAdd,
+      onRemove: jest.fn(),
+      cards: () => [forest],
+      subscribe: () => jest.fn(),
+    },
+  })
+
+  fireEvent.changeText(view.getByTestId("deck-search-input"), "dragon master")
+  await act(async () => {
+    jest.advanceTimersByTime(300)
+  })
+  fireEvent.press(view.getByLabelText("Add Dragon Master Knight"))
+  expect(onAdd).toHaveBeenCalledWith(
+    expect.objectContaining({ cardId: "dragon-master-knight", section: "extra" }),
+  )
+  jest.useRealTimers()
+})
+
+it("opens /cards for this deck from All cards", () => {
   const view = renderDeckView()
 
-  fireEvent.press(view.getByLabelText("Find or add a card"))
+  fireEvent.press(view.getByLabelText("All cards"))
   expect(mockPush).toHaveBeenCalledWith({
     pathname: "/cards",
     params: { deckId: "deck-1", game: "mtg" },

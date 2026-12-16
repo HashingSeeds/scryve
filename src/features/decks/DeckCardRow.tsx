@@ -6,7 +6,7 @@ import { CardImage } from "@/components/CardImage"
 import { NUMBER_LANE_WIDTH, SectionHeader, TrailingNumber } from "@/components/NumberLane"
 import { Text } from "@/components/Text"
 import { TextAction } from "@/components/TextAction"
-import { formatCopies } from "@/i18n/format"
+import { formatCopies, joinParts } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
 import type { ThemedStyle } from "@/theme/types"
@@ -14,6 +14,7 @@ import type { ThemedStyle } from "@/theme/types"
 import { CardMetaStrip, withCardMetaLabel } from "./CardMetaStrip"
 import { printingKey, type DeckCard } from "./deckCards"
 import { isCommanderPick } from "./deckDraft"
+import type { SearchCard } from "./searchCardEntry"
 
 export function DeckCardRow({
   card,
@@ -145,6 +146,52 @@ export function DeckCardRow({
       ) : (
         <TrailingNumber value={formatCopies(card.quantity)} tone="dim" />
       )}
+    </View>
+  )
+}
+
+export function CatalogResultRow({
+  card,
+  game,
+  disabled,
+  onAdd,
+}: {
+  card: SearchCard
+  game: string
+  disabled?: boolean
+  onAdd: (card: SearchCard) => void
+}) {
+  const { themed } = useAppTheme()
+  const id = "scryfallId" in card ? card.scryfallId : card.cardId
+  return (
+    <View style={themed($card)}>
+      <CardImage
+        game={game}
+        cardId={id}
+        source={card.smallImageUrl ?? card.imageUrl}
+        accessibilityLabel={card.name}
+        compact
+        style={$image}
+      />
+      <View style={$flex}>
+        <Text size="sm" weight="medium" text={card.name} numberOfLines={2} />
+        <Text
+          size="meta"
+          tone="dim"
+          numberOfLines={1}
+          text={joinParts([card.setCode, card.collectorNumber, card.rarity])}
+        />
+      </View>
+      <TouchableOpacity
+        accessibilityRole="button"
+        accessibilityLabel={translate("decks:build.add", { card: card.name })}
+        disabled={disabled}
+        testID={`deck-catalog-add-${id}`}
+        style={$touch}
+        onPress={() => onAdd(card)}
+      >
+        <Text text="+" style={themed($action)} />
+      </TouchableOpacity>
     </View>
   )
 }

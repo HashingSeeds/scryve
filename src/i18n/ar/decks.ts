@@ -643,6 +643,7 @@ export default {
     ownedCount_other: "{{count}} نسخة مملوكة",
     ownedPartial: "مملوكة {{ratio}}",
     buyMissing: "شراء الناقص",
+    buyDeck: "شراء المجموعة",
     buyCards: "شراء البطاقات",
     scanUnavailableTitle: "مسح البطاقات غير متاح",
     scanUnavailableBody:
@@ -689,7 +690,7 @@ export default {
   },
   built: {
     label: "مُجمَّعة",
-    on: "أوراقها معًا في علبتها",
+    on: "في علبتها",
     off: "قائمة فقط",
     apartTitle: "تفكيك المجموعة {{deck}}",
     apartBody_zero: "تبقى القائمة. أين ذهبت أوراقها (عددها {{count}})؟",
@@ -860,6 +861,7 @@ export default {
     resetPrintingsHint: "للعودة إلى الإصدارات المستخدمة في المجموعة",
     choosePrinting: "اختر الإصدار لهذا الطلب",
     includeSideboard: "تضمين المجموعة الجانبية",
+    ignoreOwned: "شراء النسخ المملوكة أيضًا",
     addToBuy: "إضافة إلى قائمة الشراء",
     addedToBuy_zero: "تمت إضافة {{count}} نسخة إلى قائمة الشراء",
     addedToBuy_one: "تمت إضافة نسخة واحدة إلى قائمة الشراء",
@@ -1008,6 +1010,11 @@ export default {
   },
   build: {
     find: "ابحث عن بطاقة أو أضفها",
+    browse: "كل البطاقات",
+    done: "تم",
+    catalogResults: "من الكتالوج",
+    noMatches: "لا توجد نتائج مطابقة",
+    add: "أضف البطاقة {{card}}",
     average: "المتوسط",
     analysis: "التحليل",
     notes: "الملاحظات",

@@ -591,6 +591,7 @@ export default {
     ownedCount_other: "आपके पास {{count}}",
     ownedPartial: "आपके पास {{ratio}}",
     buyMissing: "कम कार्ड खरीदें",
+    buyDeck: "डेक खरीदें",
     buyCards: "कार्ड खरीदें",
     scanUnavailableTitle: "कार्ड स्कैनिंग उपलब्ध नहीं है",
     scanUnavailableBody:
@@ -622,7 +623,7 @@ export default {
   },
   built: {
     label: "बिल्ट",
-    on: "इसके कार्ड इसके बॉक्स में एक साथ हैं",
+    on: "अपने बॉक्स में",
     off: "सिर्फ़ लिस्ट",
     apartTitle: "{{deck}} को खोलें",
     apartBody_one: "लिस्ट रहेगी। इसका {{count}} कार्ड कहाँ गया?",
@@ -734,6 +735,7 @@ export default {
     resetPrintingsHint: "डेक में जो प्रिंटिंग हैं, उन पर वापस जाता है",
     choosePrinting: "इस ऑर्डर के लिए प्रिंटिंग चुनें",
     includeSideboard: "साइडबोर्ड शामिल करें",
+    ignoreOwned: "अपने पास मौजूद कॉपियाँ भी खरीदें",
     addToBuy: "खरीद लिस्ट में जोड़ें",
     addedToBuy_one: "खरीद लिस्ट में {{count}} जोड़ा गया",
     addedToBuy_other: "खरीद लिस्ट में {{count}} जोड़े गए",
@@ -877,7 +879,12 @@ export default {
     openAction: "खोलें",
   },
   build: {
-    find: "कार्ड ढूँढें या जोड़ें",
+    find: "कार्ड खोजें या जोड़ें",
+    browse: "सभी कार्ड",
+    done: "हो गया",
+    catalogResults: "कैटलॉग से",
+    noMatches: "कोई मिलान नहीं",
+    add: "{{card}} जोड़ें",
     average: "औसत",
     analysis: "एनालिसिस",
     notes: "नोट्स",

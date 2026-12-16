@@ -588,6 +588,7 @@ export default {
     ownedCount_other: "{{count}}枚所持",
     ownedPartial: "所持{{ratio}}",
     buyMissing: "不足分を購入",
+    buyDeck: "デッキを購入",
     buyCards: "カードを購入",
     scanUnavailableTitle: "カードスキャンは利用できません",
     scanUnavailableBody:
@@ -616,7 +617,7 @@ export default {
   },
   built: {
     label: "組み上げ済み",
-    on: "カードはデッキケースにまとまっています",
+    on: "デッキケース内",
     off: "リストのみ",
     apartTitle: "{{deck}}を解体",
     apartBody_other: "リストは残ります。{{count}}枚のカードはどこに移しましたか？",
@@ -713,6 +714,7 @@ export default {
     resetPrintingsHint: "デッキの収録版に戻します",
     choosePrinting: "この注文で使う版を選ぶ",
     includeSideboard: "サイドボードを含める",
+    ignoreOwned: "所持分も購入する",
     addToBuy: "購入リストに追加",
     addedToBuy_other: "{{count}}枚を購入リストに追加しました",
     alreadyOnToBuy: "すでに購入リストにあります",
@@ -857,6 +859,11 @@ export default {
   },
   build: {
     find: "カードを探す・追加",
+    browse: "すべてのカード",
+    done: "完了",
+    catalogResults: "カタログから",
+    noMatches: "一致するカードがありません",
+    add: "{{card}}を追加",
     average: "平均",
     analysis: "分析",
     notes: "メモ",

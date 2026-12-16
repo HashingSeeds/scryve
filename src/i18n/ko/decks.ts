@@ -581,6 +581,7 @@ export default {
     ownedCount_other: "{{count}}장 보유",
     ownedPartial: "보유 {{ratio}}",
     buyMissing: "부족한 카드 구매",
+    buyDeck: "덱 구매",
     buyCards: "카드 구매",
     scanUnavailableTitle: "카드 스캔을 사용할 수 없음",
     scanUnavailableBody:
@@ -608,7 +609,7 @@ export default {
   },
   built: {
     label: "조립됨",
-    on: "카드가 덱 박스에 함께 있습니다",
+    on: "덱 박스에 보관 중",
     off: "리스트 전용",
     apartTitle: "{{deck}}을(를) 분해",
     apartBody_other: "리스트는 유지됩니다. 카드 {{count}}장은 어디로 갔나요?",
@@ -705,6 +706,7 @@ export default {
     resetPrintingsHint: "덱에 있는 프린트로 되돌립니다",
     choosePrinting: "이번 주문에 사용할 프린트를 선택합니다",
     includeSideboard: "사이드보드 포함",
+    ignoreOwned: "보유한 카드도 구매",
     addToBuy: "구매 목록에 추가",
     addedToBuy_other: "구매 목록에 {{count}}장 추가했습니다",
     alreadyOnToBuy: "이미 구매 목록에 있습니다",
@@ -845,6 +847,11 @@ export default {
   },
   build: {
     find: "카드 찾기 또는 추가",
+    browse: "전체 카드",
+    done: "완료",
+    catalogResults: "카탈로그 결과",
+    noMatches: "일치하는 결과 없음",
+    add: "{{card}} 추가",
     average: "평균",
     analysis: "분석",
     notes: "메모",

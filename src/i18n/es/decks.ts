@@ -619,6 +619,7 @@ export default {
     ownedCount_other: "{{count}} en colección",
     ownedPartial: "En colección: {{ratio}}",
     buyMissing: "Comprar las que faltan",
+    buyDeck: "Comprar mazo",
     buyCards: "Comprar cartas",
     scanUnavailableTitle: "Escaneo de cartas no disponible",
     scanUnavailableBody:
@@ -656,7 +657,7 @@ export default {
   },
   built: {
     label: "Armado",
-    on: "Sus cartas están juntas en su caja",
+    on: "En su caja",
     off: "Solo lista",
     apartTitle: "Desarmar {{deck}}",
     apartBody_one: "La lista se queda. ¿Adónde fue su {{count}} carta?",
@@ -784,6 +785,7 @@ export default {
     resetPrintingsHint: "Vuelve a las ediciones del mazo",
     choosePrinting: "Elige la edición para este pedido",
     includeSideboard: "Incluir sideboard",
+    ignoreOwned: "Comprar también las copias que ya tengo",
     addToBuy: "Añadir a «Por comprar»",
     addedToBuy_one: "Se añadió {{count}} a «Por comprar»",
     addedToBuy_many: "Se añadieron {{count}} a «Por comprar»",
@@ -929,6 +931,11 @@ export default {
   },
   build: {
     find: "Buscar o añadir una carta",
+    browse: "Todas las cartas",
+    done: "Listo",
+    catalogResults: "Del catálogo",
+    noMatches: "Sin coincidencias",
+    add: "Añadir {{card}}",
     average: "Prom.",
     analysis: "Análisis",
     notes: "Notas",

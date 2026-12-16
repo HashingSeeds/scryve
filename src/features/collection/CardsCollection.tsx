@@ -36,12 +36,9 @@ import {
   type ScannedPrintingPayload,
   type ScannedPrintingUpdate,
 } from "@/features/decks/CardScanner"
-import {
-  CardSearch,
-  type CardSearchCollection,
-  type SearchCard,
-} from "@/features/decks/CardSearchScreen"
+import { CardSearch, type CardSearchCollection } from "@/features/decks/CardSearchScreen"
 import { cardDetailsKey } from "@/features/decks/deckCards"
+import type { SearchCard } from "@/features/decks/searchCardEntry"
 import { useCardDetails } from "@/features/decks/useCardDetails"
 import { useCardNameIndex } from "@/features/decks/useCardNameIndex"
 import { LocalGameRepository } from "@/features/game/localPersistence"

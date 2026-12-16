@@ -1,9 +1,12 @@
+import { useRef, type ComponentRef } from "react"
 import { TouchableOpacity, View } from "react-native"
 import type { TextStyle, ViewStyle } from "react-native"
 import Svg, { Circle, Path } from "react-native-svg"
 
+import { Icon } from "@/components/Icon"
 import { Text } from "@/components/Text"
 import { TextAction } from "@/components/TextAction"
+import { TextField, type TextFieldAccessoryProps } from "@/components/TextField"
 import { formatList } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
@@ -21,16 +24,31 @@ export function DeckBuildTools({
   analysis,
   analysisPending,
   findDisabled,
+  query,
+  onQueryChange,
+  onFocus,
+  onBlur,
+  searching,
+  onExitSearch,
   onFind,
   onAnalysis,
 }: {
   analysis?: DeckAnalysisReport
   analysisPending?: boolean
   findDisabled?: boolean
+  /** why: typed search filters the deck in place, even when adding is off; without it the field stays a button into the full search. */
+  query?: string
+  onQueryChange?: (text: string) => void
+  onFocus?: () => void
+  onBlur?: () => void
+  /** why: while the player is searching, the header collapses to the field so results stay visible above the keyboard. */
+  searching?: boolean
+  onExitSearch?: () => void
   onFind: () => void
   onAnalysis: () => void
 }) {
-  const { themed, theme } = useAppTheme()
+  const { themed } = useAppTheme()
+  const inputRef = useRef<ComponentRef<typeof TextField>>(null)
   const ready = analysis && analysis.detailed >= analysis.missing ? analysis : undefined
   const stats = ready
     ? ready.strip.stats
@@ -43,7 +61,7 @@ export function DeckBuildTools({
 
   return (
     <View style={themed($tools)}>
-      {analysis || analysisPending ? (
+      {!searching && (analysis || analysisPending) ? (
         <View style={themed($summary)} testID="deck-curve-strip">
           {visual.kind === "bars" ? <MiniBars visual={visual} /> : <MiniRatio visual={visual} />}
           <View style={themed($stats)}>
@@ -61,30 +79,83 @@ export function DeckBuildTools({
           />
         </View>
       ) : null}
-      <TouchableOpacity
-        testID="deck-add-cards"
-        accessibilityRole="button"
-        accessibilityLabel={translate("decks:build.find")}
-        accessibilityState={{ disabled: findDisabled }}
-        disabled={findDisabled}
-        style={[themed($find), findDisabled && $disabled]}
-        onPress={onFind}
-      >
-        <Svg
-          width={18}
-          height={18}
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke={theme.colors.textDim}
-          strokeWidth={2}
-          {...decorativeSvgProps({ accessibilityElementsHidden: true })}
+      {onQueryChange ? (
+        <View style={themed($searchRow)}>
+          <TextField
+            ref={inputRef}
+            testID="deck-search-input"
+            placeholderTx="decks:build.find"
+            value={query}
+            onChangeText={onQueryChange}
+            onFocus={onFocus}
+            onBlur={onBlur}
+            autoCapitalize="none"
+            autoCorrect={false}
+            clearable
+            LeftAccessory={SearchAccessory}
+            containerStyle={themed($searchField)}
+          />
+          {searching ? (
+            <TextAction
+              testID="deck-search-done"
+              tx="decks:build.done"
+              size="xs"
+              style={$touch}
+              onPress={() => {
+                inputRef.current?.blur()
+                onExitSearch?.()
+              }}
+            />
+          ) : (
+            <TextAction
+              testID="deck-add-cards"
+              accessibilityLabel={translate("decks:build.browse")}
+              tx="decks:build.browse"
+              size="xs"
+              disabled={findDisabled}
+              style={$touch}
+              onPress={onFind}
+            />
+          )}
+        </View>
+      ) : (
+        <TouchableOpacity
+          testID="deck-add-cards"
+          accessibilityRole="button"
+          accessibilityLabel={translate("decks:build.find")}
+          accessibilityState={{ disabled: findDisabled }}
+          disabled={findDisabled}
+          style={[themed($find), findDisabled && $disabled]}
+          onPress={onFind}
         >
-          <Circle cx={11} cy={11} r={7} />
-          <Path d="m20 20-3.5-3.5" strokeLinecap="round" />
-        </Svg>
-        <Text tone="dim" tx="decks:build.find" />
-      </TouchableOpacity>
+          <SearchGlyph />
+          <Text tone="dim" tx="decks:build.find" />
+        </TouchableOpacity>
+      )}
     </View>
+  )
+}
+
+function SearchAccessory({ style }: TextFieldAccessoryProps) {
+  const { theme } = useAppTheme()
+  return <Icon icon="search" size={18} color={theme.colors.textDim} containerStyle={style} />
+}
+
+function SearchGlyph() {
+  const { theme } = useAppTheme()
+  return (
+    <Svg
+      width={18}
+      height={18}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke={theme.colors.textDim}
+      strokeWidth={2}
+      {...decorativeSvgProps({ accessibilityElementsHidden: true })}
+    >
+      <Circle cx={11} cy={11} r={7} />
+      <Path d="m20 20-3.5-3.5" strokeLinecap="round" />
+    </Svg>
   )
 }
 
@@ -162,6 +233,12 @@ const $tools: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   gap: spacing.xs,
   paddingTop: spacing.sm,
 })
+const $searchRow: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  flexDirection: "row",
+  alignItems: "center",
+  gap: spacing.xs,
+})
+const $searchField: ViewStyle = { flex: 1 }
 const $find: ThemedStyle<ViewStyle> = ({ colors, radius: r, spacing }) => ({
   minHeight: 44,
   flexDirection: "row",
