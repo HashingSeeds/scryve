@@ -17,12 +17,23 @@ async function main() {
     undefined,
     (url) => fetchReferenceArtHash(globalThis.fetch, url, ONE_PIECE_ART_BAND),
   )
+  const counts = new Map<string, number>()
+  for (const row of printingsPack.rows) counts.set(row[4], (counts.get(row[4]) ?? 0) + 1)
+  const parallels = printingsPack.rows.filter((row) => (counts.get(row[4]) ?? 0) > 1)
+  const hashed = parallels.filter((row) => row[11]).length
+  if (parallels.length && !hashed) {
+    throw new Error(
+      `No art hashes for ${parallels.length} parallel printings. Check ImageMagick convert and image access.`,
+    )
+  }
   writeFileSync(join(dir, "printings.json"), gzipSync(JSON.stringify(printingsPack), { level: 9 }))
   writeFileSync(join(dir, "prices.json"), gzipSync(JSON.stringify(pricesPack), { level: 9 }))
   console.log(
     JSON.stringify({
       dir,
       printings: printingsPack.rows.length,
+      parallelPrintings: parallels.length,
+      hashedPrintings: hashed,
       prices: Object.keys(pricesPack.prices).length,
     }),
   )
