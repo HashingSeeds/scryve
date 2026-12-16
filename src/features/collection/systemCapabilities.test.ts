@@ -8,6 +8,6 @@ it("enables Gundam scanning and prices at printing level", () => {
     printingLevelIdentity: true,
     finishes: ["nonfoil", "foil"],
     stores: ["tcgplayer"],
-    tcgplayer: { categoryId: 86, searchSlug: "gundam-card-game" },
+    tcgplayer: { searchSlug: "gundam-card-game" },
   })
 })

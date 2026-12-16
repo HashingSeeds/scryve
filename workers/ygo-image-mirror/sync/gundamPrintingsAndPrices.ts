@@ -23,7 +23,6 @@ import {
   printingsPackPath,
   trimPriceTuple,
 } from "../../../convex/lib/cardPricing"
-import { GUNDAM_TCGPLAYER_CATEGORY_ID } from "../../../src/features/collection/systemCapabilities"
 import { GUNDAM_ART_BAND } from "../../../src/features/decks/cardScan"
 
 import { mirrorOrigin } from "./index"
@@ -82,7 +81,7 @@ export async function buildGundamPrintingsAndPrices(
   report: (entry: Record<string, unknown>) => void = () => {},
   readArtHash?: (imageUrl: string) => Promise<string | undefined>,
 ): Promise<{ printingsPack: MtgPrintingsPack; pricesPack: MtgPricesPack }> {
-  const category = GUNDAM_TCGPLAYER_CATEGORY_ID
+  const category = 86
   const groups = await fetchTcgcsvGroups(category, fetcher)
   const datasets = await mapConcurrent(groups, CONCURRENCY, async (group) => {
     const [products, prices] = await Promise.all([

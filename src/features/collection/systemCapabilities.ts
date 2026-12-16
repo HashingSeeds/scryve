@@ -11,10 +11,8 @@ export const STORES = {
 export type Store = keyof typeof STORES
 export type CollectionGame = SystemId | "gundam"
 export type ScanProfile = CollectorScanProfile
-export const GUNDAM_TCGPLAYER_CATEGORY_ID = 86
 
 export interface TcgplayerProductLine {
-  readonly categoryId?: number
   readonly productLine: string
   readonly searchSlug: string
   readonly massEntry: boolean
@@ -127,7 +125,6 @@ export const SYSTEM_COMMERCE_CAPABILITIES: Readonly<
     finishes: ["nonfoil", "foil"],
     stores: ["tcgplayer"],
     tcgplayer: {
-      categoryId: GUNDAM_TCGPLAYER_CATEGORY_ID,
       productLine: "Gundam Card Game",
       searchSlug: "gundam-card-game",
       massEntry: false,
