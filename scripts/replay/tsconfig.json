@@ -1,0 +1,12 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "baseUrl": "../..",
+    "paths": {
+      "@/storage/catalogDb": ["scripts/replay/shims/catalogDb.ts"],
+      "@/features/updates/appUpdate": ["scripts/replay/shims/appUpdate.ts"],
+      "@/*": ["src/*"]
+    }
+  },
+  "include": ["shims/*.ts", "match.ts", "score.ts", "spec.ts"]
+}

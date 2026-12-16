@@ -1,0 +1,532 @@
+import CoreGraphics
+import CoreImage
+import CryptoKit
+import Foundation
+import ImageIO
+import Vision
+
+// Replays raw photos through the card-text-reader's detection and OCR configuration.
+//
+// The request parameters below pin to modules/card-text-reader/ios/CardTextCameraView.swift;
+// test/config/replayParity.test.ts fails when the two drift. CardArtHash.swift (band regions,
+// art hashing) compiles in from the pod source, so both entry points share one implementation.
+
+let replayMinimumAspectRatio: VNAspectRatio = 0.55
+let replayMaximumAspectRatio: VNAspectRatio = 0.9
+let replayMinimumSize: VNAspectRatio = 0.25
+let replayQuadratureTolerance: VNDegrees = 25
+let replayMinimumConfidence: Float = 0.5
+let replayMaximumObservations = 6
+let replayCardAspectTolerance: CGFloat = 0.07
+let replayFastConfidenceFloor: Float = 0.65
+let replayReadMargin: CGFloat = 0.03
+
+struct ReplaySpec: Decodable {
+  let mode: String
+  let profile: String?
+  let bands: [[String: Double]]
+  let artBand: [String: Double]?
+  let cardAspect: Double
+}
+
+struct ReplayPoint: Codable {
+  let x: Double
+  let y: Double
+}
+
+struct ReplayLine: Codable {
+  let text: String
+  let x: Double
+  let y: Double
+  let width: Double
+  let height: Double
+  let angle: Double
+  let confidence: Double
+}
+
+struct ReplayDetection: Codable {
+  let corners: [ReplayPoint]
+  let aspect: Double
+}
+
+struct ReplayRecord: Codable {
+  let profile: String?
+  let image: String
+  var rescue: String?
+  let width: Double
+  let height: Double
+  let orientation: String
+  let detections: [ReplayDetection]
+  let acceptedDetections: Int
+  let cardCorners: [ReplayPoint]?
+  var lines: [ReplayLine]
+  var bottomLines: [ReplayLine]
+  var artHash: String?
+}
+
+func sha256Hex(_ data: Data) -> String {
+  SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+}
+
+func loadCGImage(_ url: URL) -> (CGImage, Data)? {
+  guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+        let image = CGImageSourceCreateImageAtIndex(source, 0, nil),
+        let data = try? Data(contentsOf: url)
+  else { return nil }
+  return (image, data)
+}
+
+func imageGray(_ image: CGImage) -> (bytes: [UInt8], width: Int, height: Int)? {
+  let width = image.width
+  let height = image.height
+  guard let context = CGContext(
+    data: nil,
+    width: width,
+    height: height,
+    bitsPerComponent: 8,
+    bytesPerRow: width,
+    space: CGColorSpaceCreateDeviceGray(),
+    bitmapInfo: CGImageAlphaInfo.none.rawValue
+  ) else { return nil }
+  context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+  guard let base = context.data else { return nil }
+  let bytes = base.bindMemory(to: UInt8.self, capacity: width * height)
+  return (
+    Array(UnsafeBufferPointer(start: bytes, count: width * height)),
+    width,
+    height
+  )
+}
+
+// Mirrors CardTextCameraView.widthOverHeight: distances in uniformly scaled pixels, so the
+// ratio is the card's physical aspect. The observation's normalized coordinates would distort
+// by the image aspect.
+func widthOverHeight(_ quad: VNRectangleObservation, width: Int, height: Int) -> CGFloat {
+  let points = [quad.topLeft, quad.topRight, quad.bottomRight, quad.bottomLeft].map {
+    CGPoint(x: $0.x * CGFloat(width), y: $0.y * CGFloat(height))
+  }
+  func distance(_ a: CGPoint, _ b: CGPoint) -> CGFloat { hypot(a.x - b.x, a.y - b.y) }
+  let ends = distance(points[0], points[1]) + distance(points[3], points[2])
+  let sides = distance(points[0], points[3]) + distance(points[1], points[2])
+  return sides > 0 ? ends / sides : 0
+}
+
+func replayPoint(_ point: CGPoint, width: Double, height: Double) -> ReplayPoint {
+  ReplayPoint(x: Double(point.x) * width, y: (1 - Double(point.y)) * height)
+}
+
+// Mirrors CardTextCameraView.detect, minus the live guide: a still photo has no framing guide,
+// so position and size rejections do not apply.
+func detectCard(
+  _ image: CGImage,
+  orientation: CGImagePropertyOrientation,
+  aspect: CGFloat
+) -> (VNRectangleObservation?, [ReplayDetection], Int) {
+  let request = VNDetectRectanglesRequest()
+  request.minimumAspectRatio = replayMinimumAspectRatio
+  request.maximumAspectRatio = replayMaximumAspectRatio
+  request.minimumSize = replayMinimumSize
+  request.quadratureTolerance = replayQuadratureTolerance
+  request.minimumConfidence = replayMinimumConfidence
+  request.maximumObservations = replayMaximumObservations
+  try? VNImageRequestHandler(cgImage: image, orientation: orientation).perform([request])
+  let results = (request.results ?? []).filter {
+    abs(widthOverHeight($0, width: image.width, height: image.height) - aspect)
+      <= replayCardAspectTolerance
+  }
+  let found = results.min {
+    abs(widthOverHeight($0, width: image.width, height: image.height) - aspect)
+      < abs(widthOverHeight($1, width: image.width, height: image.height) - aspect)
+  }
+  let described = (request.results ?? []).map { quad in
+    ReplayDetection(
+      corners: [quad.topLeft, quad.topRight, quad.bottomRight, quad.bottomLeft].map {
+        replayPoint($0, width: Double(image.width), height: Double(image.height))
+      },
+      aspect: Double(widthOverHeight(quad, width: image.width, height: image.height))
+    )
+  }
+  return (found, described, results.count)
+}
+
+// Mirrors CardTextCameraView.recognize.
+func recognize(
+  _ image: CGImage,
+  orientation: CGImagePropertyOrientation,
+  region: CGRect,
+  level: VNRequestTextRecognitionLevel
+) -> [ReplayLine] {
+  let width = Double(image.width)
+  let height = Double(image.height)
+  let request = VNRecognizeTextRequest()
+  request.recognitionLevel = level
+  request.usesLanguageCorrection = false
+  request.regionOfInterest = region
+  try? VNImageRequestHandler(cgImage: image, orientation: orientation).perform([request])
+  return (request.results ?? []).compactMap { observation in
+    guard let candidate = observation.topCandidates(1).first else { return nil }
+    let inRegion = observation.boundingBox
+    let box = CGRect(
+      x: region.minX + inRegion.minX * region.width,
+      y: region.minY + inRegion.minY * region.height,
+      width: inRegion.width * region.width,
+      height: inRegion.height * region.height)
+    let dx = (observation.topRight.x - observation.topLeft.x) * region.width * width
+    let dy = (observation.topLeft.y - observation.topRight.y) * region.height * height
+    return ReplayLine(
+      text: candidate.string,
+      x: box.minX * width,
+      y: (1 - box.maxY) * height,
+      width: box.width * width,
+      height: box.height * height,
+      angle: atan2(dy, dx) * 180 / .pi,
+      confidence: Double(candidate.confidence)
+    )
+  }
+}
+
+func replay(_ url: URL, spec: ReplaySpec) -> ReplayRecord? {
+  guard let (image, data) = loadCGImage(url) else { return nil }
+  let aspect = CGFloat(spec.cardAspect)
+  var card: VNRectangleObservation?
+  var detections: [ReplayDetection] = []
+  var acceptedCount = 0
+  var orientationName = "up"
+
+  if spec.mode == "crop" {
+    // why: a pre-cropped card fills its frame, so detection is skipped and the crop is the card.
+    var crop = ReplayRecord(
+      profile: spec.profile,
+      image: sha256Hex(data),
+      width: Double(image.width),
+      height: Double(image.height),
+      orientation: "crop",
+      detections: [],
+      acceptedDetections: 1,
+      cardCorners: [
+        ReplayPoint(x: 0, y: 0), ReplayPoint(x: Double(image.width), y: 0),
+        ReplayPoint(x: Double(image.width), y: Double(image.height)), ReplayPoint(x: 0, y: Double(image.height)),
+      ],
+      lines: [],
+      bottomLines: [],
+      artHash: nil
+    )
+    let bands = parseOcrBands(spec.bands) ?? []
+    let gray = imageGray(image)
+    for (index, band) in bands.enumerated() {
+      var lines = recognize(
+        image,
+        orientation: .up,
+        region: ocrBandRegion(
+          topLeft: CGPoint(x: 0, y: 1),
+          topRight: CGPoint(x: 1, y: 1),
+          bottomLeft: CGPoint(x: 0, y: 0),
+          bottomRight: CGPoint(x: 1, y: 0),
+          band: band,
+          margin: replayReadMargin
+        ),
+        level: index == 0 ? .fast : .accurate
+      )
+      // why: the first band runs fast and falls back to accurate when it reads nothing or reads poorly, like raw mode.
+      if index == 0 {
+        let bestConfidence = lines.map(\.confidence).max() ?? 0
+        if lines.isEmpty || bestConfidence < Double(replayFastConfidenceFloor) {
+          lines = recognize(
+            image,
+            orientation: .up,
+            region: ocrBandRegion(
+              topLeft: CGPoint(x: 0, y: 1),
+              topRight: CGPoint(x: 1, y: 1),
+              bottomLeft: CGPoint(x: 0, y: 0),
+              bottomRight: CGPoint(x: 1, y: 0),
+              band: band,
+              margin: replayReadMargin
+            ),
+            level: .accurate
+          )
+        }
+      }
+      if index == 0 { crop.lines = lines } else { crop.bottomLines.append(contentsOf: lines) }
+    }
+    if let artBand = parseArtBand(spec.artBand), let gray {
+      crop.artHash = artHash(
+        band: artBand,
+        topLeft: CGPoint(x: 0, y: 1),
+        topRight: CGPoint(x: 1, y: 1),
+        bottomLeft: CGPoint(x: 0, y: 0),
+        bottomRight: CGPoint(x: 1, y: 0),
+        lumaAt: lumaSampler(gray)
+      )
+    }
+    return crop
+  }
+
+  // why: a stored photo is upright, but one taken with the phone sideways is rotated. Each
+  // candidate is normalized to upright first, so detection, OCR geometry, aspect scoring, and
+  // gray sampling all work in one pixel space instead of mixing raw and oriented dimensions.
+  var uprights: [(name: String, image: CGImage)] = [("up", image)]
+  let ciContext = CIContext()
+  for (name, orientation) in [("right", CGImagePropertyOrientation.right), ("left", CGImagePropertyOrientation.left), ("down", CGImagePropertyOrientation.down)] {
+    let upright = CIImage(cgImage: image).oriented(orientation)
+    if let rendered = ciContext.createCGImage(upright, from: upright.extent) {
+      uprights.append((name, rendered))
+    }
+  }
+  var bestFit: (card: VNRectangleObservation, score: CGFloat, accepted: Int, detections: [ReplayDetection], name: String, image: CGImage)?
+  var fallbackDetections: [ReplayDetection] = []
+  var fallbackAccepted = 0
+  var fallbackName = "up"
+  var fallbackImage = image
+  for (name, upright) in uprights {
+    let (found, described, accepted) = detectCard(upright, orientation: .up, aspect: aspect)
+    if let found {
+      let score = abs(widthOverHeight(found, width: upright.width, height: upright.height) - aspect)
+      if bestFit == nil || score < bestFit!.score {
+        bestFit = (found, score, accepted, described, name, upright)
+      }
+    } else if fallbackDetections.isEmpty {
+      fallbackDetections = described
+      fallbackAccepted = accepted
+      fallbackName = name
+      fallbackImage = upright
+    }
+  }
+  var workingImage = image
+  if let bestFit {
+    card = bestFit.card
+    detections = bestFit.detections
+    acceptedCount = bestFit.accepted
+    orientationName = bestFit.name
+    workingImage = bestFit.image
+  } else {
+    detections = fallbackDetections
+    acceptedCount = fallbackAccepted
+    orientationName = fallbackName
+    workingImage = fallbackImage
+  }
+  guard let card else {
+    return ReplayRecord(
+      profile: spec.profile,
+      image: sha256Hex(data),
+      rescue: nil,
+      width: Double(workingImage.width),
+      height: Double(workingImage.height),
+      orientation: orientationName,
+      detections: detections,
+      acceptedDetections: acceptedCount,
+      cardCorners: nil,
+      lines: [],
+      bottomLines: [],
+      artHash: nil
+    )
+  }
+
+  let gray = imageGray(workingImage)
+  let bands = parseOcrBands(spec.bands) ?? []
+  var lines: [ReplayLine] = []
+  var bottomLines: [ReplayLine] = []
+  var hashedArt: String?
+  var rescue: String?
+  func readBands(
+    _ image: CGImage,
+    _ corners: (topLeft: CGPoint, topRight: CGPoint, bottomLeft: CGPoint, bottomRight: CGPoint),
+    orientation: CGImagePropertyOrientation
+  ) -> ([ReplayLine], [ReplayLine]) {
+    var lines: [ReplayLine] = []
+    var bottomLines: [ReplayLine] = []
+    for (index, band) in bands.enumerated() {
+      let region = ocrBandRegion(
+        topLeft: corners.topLeft,
+        topRight: corners.topRight,
+        bottomLeft: corners.bottomLeft,
+        bottomRight: corners.bottomRight,
+        band: band,
+        margin: replayReadMargin
+      )
+      var bandLines = recognize(image, orientation: orientation, region: region, level: index == 0 ? .fast : .accurate)
+      // why: the first band runs fast and falls back to accurate when it reads nothing or reads poorly.
+      if index == 0 {
+        let bestConfidence = bandLines.map(\.confidence).max() ?? 0
+        if bandLines.isEmpty || bestConfidence < Double(replayFastConfidenceFloor) {
+          bandLines = recognize(image, orientation: orientation, region: region, level: .accurate)
+        }
+      }
+      if index == 0 {
+        lines = bandLines
+      } else {
+        bottomLines.append(contentsOf: bandLines)
+      }
+    }
+    return (lines, bottomLines)
+  }
+  (lines, bottomLines) = readBands(
+    workingImage,
+    (card.topLeft, card.topRight, card.bottomLeft, card.bottomRight),
+    orientation: .up
+  )
+  // why: Vision's rectangle does not know text orientation, so a card detected upside down reads
+  // empty bands. This rescue retries once against the working image rotated 180 degrees and
+  // mirrors the text back into the working image's coordinates; it is a rescue, not app parity.
+  if lines.isEmpty && bottomLines.isEmpty {
+    if let rotated = rotate180(workingImage) {
+      let rotatedCard = mirroredCorners(card)
+      let (rotatedLines, rotatedBottom) = readBands(rotated, rotatedCard, orientation: .up)
+      let rotatedGray = imageGray(rotated)
+      let width = Double(workingImage.width)
+      let height = Double(workingImage.height)
+      func mirrorLine(_ line: ReplayLine) -> ReplayLine {
+        ReplayLine(
+          text: line.text,
+          x: width - line.x - line.width,
+          y: height - line.y - line.height,
+          width: line.width,
+          height: line.height,
+          angle: line.angle + 180,
+          confidence: line.confidence
+        )
+      }
+      lines = rotatedLines.map(mirrorLine)
+      bottomLines = rotatedBottom.map(mirrorLine)
+      if let artBand = parseArtBand(spec.artBand), let rotatedGray {
+        hashedArt = artHash(
+          band: artBand,
+          topLeft: rotatedCard.topLeft,
+          topRight: rotatedCard.topRight,
+          bottomLeft: rotatedCard.bottomLeft,
+          bottomRight: rotatedCard.bottomRight,
+          lumaAt: lumaSampler(rotatedGray)
+        )
+      }
+      if !lines.isEmpty || !bottomLines.isEmpty { rescue = "flip" }
+    }
+  }
+  if hashedArt == nil, let artBand = parseArtBand(spec.artBand), let gray {
+    hashedArt = artHash(
+      band: artBand,
+      topLeft: card.topLeft,
+      topRight: card.topRight,
+      bottomLeft: card.bottomLeft,
+      bottomRight: card.bottomRight,
+      lumaAt: lumaSampler(gray)
+    )
+  }
+  return ReplayRecord(
+    profile: spec.profile,
+    image: sha256Hex(data),
+    rescue: rescue,
+    width: Double(workingImage.width),
+    height: Double(workingImage.height),
+    orientation: orientationName,
+    detections: detections,
+    acceptedDetections: acceptedCount,
+    cardCorners: [card.topLeft, card.topRight, card.bottomRight, card.bottomLeft].map {
+      replayPoint($0, width: Double(workingImage.width), height: Double(workingImage.height))
+    },
+    lines: lines,
+    bottomLines: bottomLines,
+    artHash: hashedArt
+  )
+}
+
+func lumaSampler(_ gray: (bytes: [UInt8], width: Int, height: Int)) -> (CGFloat, CGFloat) -> Int {
+  let (bytes, width, height) = gray
+  return { vx, vy in
+    let bx = max(0, min(width - 1, Int((vx * CGFloat(width - 1)).rounded())))
+    let by = max(0, min(height - 1, Int(((1 - vy) * CGFloat(height - 1)).rounded())))
+    return Int(bytes[by * width + bx])
+  }
+}
+
+func rotate180(_ image: CGImage) -> CGImage? {
+  let width = image.width
+  let height = image.height
+  guard let context = CGContext(
+    data: nil,
+    width: width,
+    height: height,
+    bitsPerComponent: 8,
+    bytesPerRow: 0,
+    space: image.colorSpace ?? CGColorSpaceCreateDeviceRGB(),
+    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+  ) else { return nil }
+  context.translateBy(x: CGFloat(width), y: CGFloat(height))
+  context.rotate(by: .pi)
+  context.draw(image, in: CGRect(x: 0, y: 0, width: CGFloat(width), height: CGFloat(height)))
+  return context.makeImage()
+}
+
+// why: rotating 180 degrees mirrors every corner through the image center.
+func mirroredCorners(
+  _ card: VNRectangleObservation
+) -> (topLeft: CGPoint, topRight: CGPoint, bottomLeft: CGPoint, bottomRight: CGPoint) {
+  func mirror(_ point: CGPoint) -> CGPoint { CGPoint(x: 1 - point.x, y: 1 - point.y) }
+  return (
+    mirror(card.bottomRight), mirror(card.bottomLeft), mirror(card.topRight), mirror(card.topLeft)
+  )
+}
+
+func replayMain() {
+  var arguments = Array(CommandLine.arguments.dropFirst())
+  var specRaw: String?
+  var output: String?
+  var paths: [String] = []
+  while let argument = arguments.first {
+    arguments.removeFirst()
+    switch argument {
+    case "--spec": specRaw = arguments.first; arguments.removeFirst()
+    case "--out": output = arguments.first; arguments.removeFirst()
+    default: paths.append(argument)
+    }
+  }
+    guard let specRaw, let output, !paths.isEmpty else {
+      fputs("usage: CardPhotoReplay --spec <json> --out <jsonl> <dir-or-file...>\n", stderr)
+      exit(2)
+    }
+    guard let specData = specRaw.data(using: .utf8),
+          let spec = try? JSONDecoder().decode(ReplaySpec.self, from: specData)
+    else {
+      fputs("bad --spec\n", stderr)
+      exit(2)
+    }
+    var urls: [URL] = []
+    for path in paths {
+      let url = URL(fileURLWithPath: path)
+      var isDirectory: ObjCBool = false
+      if FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory), isDirectory.boolValue {
+        let children = (try? FileManager.default.contentsOfDirectory(
+          at: url,
+          includingPropertiesForKeys: nil
+        )) ?? []
+        urls.append(contentsOf: children.filter {
+          ["jpg", "jpeg", "png"].contains($0.pathExtension.lowercased())
+        })
+      } else {
+        urls.append(url)
+      }
+    }
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+    guard let handle = FileHandle(forWritingAtPath: output) ?? {
+      FileManager.default.createFile(atPath: output, contents: nil)
+      return FileHandle(forWritingAtPath: output)
+    }() else {
+      fputs("cannot open \(output)\n", stderr)
+      exit(2)
+    }
+    defer { try? handle.close() }
+    var failures = 0
+    for url in urls.sorted(by: { $0.standardizedFileURL.path < $1.standardizedFileURL.path }) {
+      guard let record = replay(url, spec: spec),
+            let line = try? encoder.encode(record)
+      else {
+        fputs("skip \(url.path)\n", stderr)
+        failures += 1
+        continue
+      }
+      handle.write(line)
+      handle.write(Data("\n".utf8))
+    }
+    if failures > 0 { exit(1) }
+}
+
+replayMain()
