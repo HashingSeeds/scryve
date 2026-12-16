@@ -123,6 +123,19 @@ it("reserves the bottom bar while sign-in state is still loading", () => {
   expect(view.queryByTestId("shared-deck-sign-in")).toBeNull()
 })
 
+it("offers deck analysis to the viewer", () => {
+  mockShared = {
+    deckKey: `shared-${"b".repeat(32)}`,
+    name: "Borrowed",
+    game: "mtg",
+    format: "commander",
+    cards: [{ name: "Sol Ring", quantity: 1, section: "main" }],
+  }
+  const view = renderScreen()
+  fireEvent.press(view.getByTestId("shared-deck-analysis"))
+  expect(view.getByTestId("deck-analysis-sheet")).toBeTruthy()
+})
+
 it("sends the owner to their own deck", () => {
   mockShared = {
     deckKey: `shared-${"b".repeat(32)}`,
