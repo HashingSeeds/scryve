@@ -618,7 +618,7 @@ const PREFIX_CONFUSIONS: Record<string, readonly string[]> = {
   "6": ["G"],
   "D": ["0"],
   "Q": ["0"],
-  "l": ["1"],
+  "L": ["1"],
   "I": ["1"],
 }
 
@@ -657,15 +657,10 @@ export function recoverCollectorCandidates(
     for (const match of folded.matchAll(/\b([A-Z0-9]{1,6})\s*[-–—]\s*([0-9O]{3,4})(?![0-9O])/gi)) {
       const set = (match[1] ?? "").toUpperCase()
       const number = (match[2] ?? "").toUpperCase().replace(/O/g, "0")
-      if (spec.codeNumberLength && number.length !== spec.codeNumberLength) {
-        record({
-          setCode: set.toLowerCase(),
-          collectorNumber: `${set}-${number.slice(0, spec.codeNumberLength)}`,
-        })
-        continue
-      }
-      record({ setCode: set.toLowerCase(), collectorNumber: `${set}-${number}` })
-      if (/^[A-Z][A-Z0-9]*$/.test(set)) {
+      // why: a trailing print mark can glue a digit onto the number, so the digit run repairs before the prefix substitutes and both forms flow through the same substitutions.
+      for (const repairedNumber of numberRepairCandidates(number, spec.codeNumberLength)) {
+        record({ setCode: set.toLowerCase(), collectorNumber: `${set}-${repairedNumber}` })
+        if (!/^[A-Z][A-Z0-9]*$/.test(set)) continue
         for (let index = 0; index < set.length; index++) {
           const swaps = PREFIX_CONFUSIONS[set[index] ?? ""]
           if (!swaps) continue
@@ -674,7 +669,7 @@ export function recoverCollectorCandidates(
             if (!/^[A-Z]{1,4}[0-9]{0,2}$/.test(repaired)) continue
             record({
               setCode: repaired.toLowerCase(),
-              collectorNumber: `${repaired}-${number}`,
+              collectorNumber: `${repaired}-${repairedNumber}`,
             })
           }
         }
@@ -682,6 +677,13 @@ export function recoverCollectorCandidates(
     }
   }
   return [...identities.values()]
+}
+
+function numberRepairCandidates(number: string, codeNumberLength: number | undefined): string[] {
+  if (!codeNumberLength || number.length === codeNumberLength) return [number]
+  // why: a longer digit run carries a trailing mark, so it repairs by trimming; a shorter run is left alone.
+  if (number.length > codeNumberLength) return [number, number.slice(0, codeNumberLength)]
+  return [number]
 }
 
 export function codeInTitleBand(

@@ -129,6 +129,7 @@ import {
   type ColorMatch,
 } from "./colorMatch"
 import { isBackground, isEligibleCommander, choosesBackground } from "./commanderSelection"
+import { correctedListEntry } from "./correctedList"
 import {
   cardDetailsKey,
   cardSection,
@@ -149,7 +150,6 @@ import {
   splitSetTerm,
   type MagicCards,
 } from "./localMagicSearch"
-import { correctedListEntry } from "./scanReplayDecision"
 import { useCapabilityReleases } from "./useCapabilityReleased"
 import { useCardDetails } from "./useCardDetails"
 import { useCardNameIndex } from "./useCardNameIndex"
@@ -1208,6 +1208,11 @@ export function CardSearch({
           card.smallImageUrl,
       }
     }
+    // why: a corrected printing can be a different card, so the cached One Piece category follows the new card's local record and is cleared when the new card has none.
+    const category =
+      game === "onepiece" && printing?.cardId
+        ? catalogDb.getLocalCard(game, printing.cardId)?.category
+        : card.category
     return {
       ...card,
       cardId: printing?.cardId ?? card.cardId,
@@ -1215,6 +1220,7 @@ export function CardSearch({
       providerCardId: printing?.cardId ?? card.providerCardId,
       setCode: printing?.setCode ?? card.setCode,
       collectorNumber: printing?.collectorNumber ?? card.collectorNumber,
+      ...(category ? { category } : {}),
       imageUrl: printing?.imageUrl ?? override.imageUrl ?? card.imageUrl,
       smallImageUrl:
         printing?.smallImageUrl ??
@@ -1419,8 +1425,7 @@ export function CardSearch({
         game === "onepiece" && printing?.cardId
           ? catalogDb.getLocalCard(game, printing.cardId)?.category
           : previous.category,
-      landingSection: (card: { category?: string }, to: string) =>
-        landingSection(card as SectionCard, to),
+      landingSection: (card, to) => landingSection(card, to),
     })
     if (!corrected) return previous
     const error = onReplace ? onReplace(previous, corrected) : onAdd?.(corrected)

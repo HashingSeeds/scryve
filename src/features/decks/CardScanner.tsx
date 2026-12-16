@@ -472,7 +472,10 @@ export function CardScanner({
     settleLookup.current.get(card.id)?.(result)
     settleLookup.current.delete(card.id)
     if (!("error" in result)) return updateCard(card.id, { ...result, state: "added" })
-    recentSeenAtByName.current.delete(card.name)
+    // why: One Piece keys cooldowns by name plus code, so every key naming this card must expire when its add fails.
+    for (const key of recentSeenAtByName.current.keys()) {
+      if (scanFrameName(key) === card.name) recentSeenAtByName.current.delete(key)
+    }
     updateCard(card.id, { state: "failed" })
     if (scanFrameName(nameInFrame.current) === card.name) keepErrorOr("same")
   }
@@ -746,7 +749,7 @@ export function CardScanner({
     }
     const revision = (printingEditRevision.current.get(last.id) ?? 0) + 1
     const queued = waiting.current.find((item) => item.id === last.id)
-    // why: a queued card is still local to the scanner and a missing callback means nothing outside changes, so both cases return before any accepted-state or revision mutation.
+    // why: a queued row is still local to the scanner, so advancing the accepted state and revision for it is correct; only the dequeued missing-callback case returns before mutating.
     if (queued) {
       printingEditRevision.current.set(last.id, revision)
       Object.assign(queued, scannerUpdate)
@@ -1033,6 +1036,8 @@ export function CardScanner({
         detected: Boolean(photo.cardCorners),
         withinCooldown,
         printingLevelIdentity,
+        stackedTitleLayout,
+        confirmedCode,
         evidence,
       })
     if (!fastExact) {
@@ -1067,6 +1072,13 @@ export function CardScanner({
         if (!nameInFrame.current) setStatus("steady")
         return
       }
+    } else if (layoutSuspect || artRefuted) {
+      // why: the fast path's identity is suspect for the same reason the vote gate refuses: a wrong-layout code or refuted art still names the wrong card after two steady frames.
+      candidateName.current = frameKey
+      candidateBottomLines.current = combinedBottomLines.slice(-12)
+      recentVotes.current = []
+      if (!nameInFrame.current) setStatus("steady")
+      return
     }
     candidateName.current = undefined
     candidateBottomLines.current = []
@@ -1147,9 +1159,12 @@ export function CardScanner({
 
   // why: holding the card that was just added reads as the same card, so another copy needs a tap.
   function addAnother() {
-    const name = nameInFrame.current
+    const name = scanFrameName(nameInFrame.current)
     if (!name || Date.now() - lastAcceptedAt.current < ADD_ANOTHER_DEBOUNCE_MS) return
-    recentSeenAtByName.current.delete(name)
+    for (const key of recentSeenAtByName.current.keys()) {
+      // why: One Piece keys recent sightings by name plus code, so every key naming this card expires with it.
+      if (scanFrameName(key) === name) recentSeenAtByName.current.delete(key)
+    }
     nameInFrame.current = undefined
     candidateName.current = undefined
     candidateBottomLines.current = []

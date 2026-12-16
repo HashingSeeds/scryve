@@ -62,6 +62,8 @@ export function fastExactGate(input: {
   matchedOneFace?: boolean
   detected: boolean
   printingLevelIdentity: boolean
+  stackedTitleLayout?: boolean
+  confirmedCode?: boolean
   evidence: PrintingEvidence
   withinCooldown?: boolean
 }): boolean {
@@ -71,7 +73,9 @@ export function fastExactGate(input: {
     input.detected &&
     !input.withinCooldown &&
     (!input.printingLevelIdentity ||
-      PRINTING_EVIDENCE_RANK[input.evidence] >= PRINTING_EVIDENCE_RANK.setOrNumber)
+      PRINTING_EVIDENCE_RANK[input.evidence] >= PRINTING_EVIDENCE_RANK.setOrNumber) &&
+    // why: set-only evidence can pin the set while the number stays unproven, so a stacked-title fast path needs the catalog-confirmed code.
+    (!input.stackedTitleLayout || Boolean(input.confirmedCode))
   )
 }
 
@@ -79,18 +83,19 @@ export function safeVoteAdd(input: {
   printingLevelIdentity: boolean
   stackedTitleLayout?: boolean
   collectorNumber?: string
+  confirmedCode?: boolean
   conflictingNames: number
   sublineSuspect?: boolean
   codeInTitleBand?: boolean
   artRefuted?: boolean
   ambiguousIdentity?: boolean
-  confirmedCode?: boolean
 }): boolean {
   if (!input.printingLevelIdentity) return true
   if (!input.stackedTitleLayout) return true
   if (input.codeInTitleBand || input.artRefuted) return false
   if (input.ambiguousIdentity) return Boolean(input.confirmedCode)
-  return Boolean(input.collectorNumber) || (input.conflictingNames === 0 && !input.sublineSuspect)
+  // why: set-only reads can pin the set while the number stays unproven, so even a nonempty code must be catalog-confirmed before it votes a fallback in.
+  return Boolean(input.confirmedCode) || (input.conflictingNames === 0 && !input.sublineSuspect)
 }
 
 export function artRefutesCode(input: {
@@ -109,8 +114,9 @@ export function recoverCollectorRead(input: {
   profile?: CollectorScanProfile
 }): { read: CardNameMatch; usedCollectorFallback: true; hint: CollectorHint } | undefined {
   if (!input.profile) return undefined
+  // why: the minimum counts letters only, so spaces and digits in a key like "rx 78 2" cannot pad a weak title read.
   const titleKey = input.topRead ? matchKey(input.topRead.name) : undefined
-  if (!titleKey || titleKey.length < 4) return undefined
+  if (!titleKey || titleKey.replace(/[^a-z]/g, "").length < 4) return undefined
   const candidates: CatalogPrinting[] = []
   const seen = new Set<string>()
   for (const identity of recoverCollectorCandidates(input.lines, input.profile)) {

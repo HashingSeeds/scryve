@@ -2,8 +2,9 @@ import { catalogDb } from "@/storage/catalogDb"
 
 import { cardNameIndex, namesFromCardTop } from "./cardNameMatch"
 import { cardScanSpec } from "./cardScan"
+import { correctedListEntry } from "./correctedList"
 import { printingEvidence, reconcileReadWithHint } from "./scanReconcile"
-import { correctedListEntry, decideScan } from "./scanReplayDecision"
+import { decideScan } from "./scanReplayDecision"
 import { encodeFinishes, encodeRarity } from "../../../convex/lib/cardPricing"
 import {
   resolveScannedPrinting,
@@ -115,6 +116,7 @@ describe("decideScan", () => {
       read: { name: "Monkey.D.Luffy", similarity: 1 },
       hintCollectorNumber: "OP01-024",
       hintSetCode: "op01",
+      confirmedCode: true,
       resolved: { printing: resolved.printing, artHashSelected: false },
       evidence: "setAndNumber",
       sameCodePrintings: [{ printingId: "tcg:2" }, { printingId: "tcg:3" }],
@@ -413,5 +415,41 @@ describe("correctedListEntry", () => {
     })
     expect(corrected.scryfallId).toBe("cmm-sol")
     expect(corrected.category).toBe("Commander")
+  })
+})
+
+describe("recoverCollectorRead ambiguity", () => {
+  it("rejects two repaired codes that resolve to distinct Rocks.D.Xebec card ids", async () => {
+    catalogDb.clearAll()
+    catalogDb.replacePrintings(
+      "onepiece",
+      [
+        ["tcg:op17-118", "OP17-118", "Rocks.D.Xebec", "op17", "OP17-118", "Y", "AA", 1, "", ""],
+        ["tcg:op17-039", "OP17-039", "Rocks.D.Xebec", "op17", "OP17-039", "Y", "AA", 2, "", ""],
+      ].map((row) => ({
+        game: "onepiece",
+        printingId: row[0],
+        cardId: row[1],
+        name: row[2],
+        nameNormalized: row[2].toLowerCase(),
+        setCode: row[3],
+        setName: "OP17",
+        collectorNumber: row[4],
+        rarity: "L",
+        finishes: ["nonfoil"],
+        tcgplayerId: 1,
+      })),
+      "v1",
+    )
+    const read = reconcileReadWithHint(
+      "onepiece",
+      { name: "Rocks.D.Xebec", similarity: 1 },
+      {},
+      { profile: "onepiece", bottomLines: ["OP17-1184 6", "OP17-0394 2"] },
+    )
+    // why: two repaired codes for distinct cards must not corroborate into a fallback read.
+    expect(read.usedCollectorFallback).toBe(false)
+    expect(read.recoveredHint).toBeUndefined()
+    catalogDb.clearAll()
   })
 })

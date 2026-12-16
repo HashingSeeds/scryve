@@ -423,10 +423,11 @@ describe("recoverCollectorCandidates", () => {
       ["P-ОO1", "OP17-1184", "OP0S-067"],
       "onepiece",
     ).map((identity) => identity.collectorNumber)
+    // why: generation stays broad (both digit-run lengths) and the catalog decides which is real.
     expect(candidates).toContain("P-001")
+    expect(candidates).toContain("OP17-1184")
     expect(candidates).toContain("OP17-118")
     expect(candidates).toContain("OP05-067")
-    expect(candidates).not.toContain("OP17-1184")
   })
 
   it("leaves lines the strict parser already handles untouched", () => {
