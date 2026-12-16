@@ -22,6 +22,20 @@ it("openRules tells the player when the official page can't open", async () => {
   expect(alert).toHaveBeenCalledWith(expect.any(String), GAME_RULES.riftbound.pageUrl)
 })
 
+it("Gundam ships a Bandai PDF source the freshness checker tracks", () => {
+  const rules = GAME_RULES.gundam
+  expect(rules).toMatchObject({
+    kind: "text",
+    format: "pdf",
+    publisher: "Bandai",
+    cacheKey: "scryve.rules.gundam",
+    revalidate: true,
+  })
+  expect(rules.kind === "text" && rules.url).toMatch(
+    /^https:\/\/www\.gundam-gcg\.com\/en\/pdf\/comprehensiverules_en\.pdf$/,
+  )
+})
+
 it("Magic table item rules name real counters or designations and rule numbers", () => {
   const { counters, designations } = SYSTEMS.mtg.table
   const ids: string[] = [...counters, ...designations].map(({ id }) => id)

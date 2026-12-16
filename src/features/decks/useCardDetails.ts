@@ -69,7 +69,9 @@ export function useCardDetails(card?: CardLookup, requireCommanderRules = false)
     providerCardId,
     legacyDetailKey,
   } = card ?? {}
-  const catalogProvider = systemDefinition(game)?.integration.capabilities.cardCatalog.provider
+  const cardCatalog = systemDefinition(game)?.integration.capabilities.cardCatalog
+  // why: a system with no server catalog (Gundam) resolves cards from the local printings dataset.
+  const catalogProvider = cardCatalog?.technical === "available" ? cardCatalog.provider : undefined
   const magicId =
     scryfallId ??
     (catalogProvider === "scryfall"

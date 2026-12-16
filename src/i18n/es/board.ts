@@ -183,6 +183,7 @@ export default {
       fab: "Empate en vidas",
       riftbound: "Empate en puntos",
       onepiece: "Empate en vidas",
+      gundam: "Empate en escudos",
     },
     leads: {
       none: "{{name}} va en cabeza en vidas",
@@ -193,6 +194,7 @@ export default {
       fab: "{{name}} va en cabeza en vidas",
       riftbound: "{{name}} va en cabeza en puntos",
       onepiece: "{{name}} lidera en vidas",
+      gundam: "{{name}} lidera en escudos",
     },
   },
   clock: {
@@ -484,6 +486,7 @@ export default {
       fab: "vidas",
       riftbound: "puntos",
       onepiece: "Vidas",
+      gundam: "escudos",
     },
     openCalculator: "Abrir calculadora de {{identity}}",
   },
@@ -503,6 +506,8 @@ export default {
         "Toca para cambiar los puntos de {{identity}} en {{delta}}. Mantén presionado para ver más controles.",
       onepiece:
         "Toca para cambiar las vidas de {{identity}} ({{delta}}). Mantén presionado para más controles.",
+      gundam:
+        "Toca para cambiar los escudos de {{identity}} en {{delta}}. Mantén presionado para más controles.",
     },
     moreControls: {
       none: "{{identity}}, más controles de vidas",
@@ -513,6 +518,7 @@ export default {
       fab: "{{identity}}, más controles de vidas",
       riftbound: "{{identity}}, más controles de puntos",
       onepiece: "{{identity}}, más controles de vidas",
+      gundam: "{{identity}}, más controles de escudos",
     },
   },
   grid: {
@@ -541,6 +547,9 @@ export default {
       onepiece_one: "Cuadrícula de vidas de {{count}} jugador",
       onepiece_many: "Cuadrícula de vidas de {{count}} jugadores",
       onepiece_other: "Cuadrícula de vidas de {{count}} jugadores",
+      gundam_one: "Cuadrícula de escudos para {{count}} jugador",
+      gundam_many: "Cuadrícula de escudos para {{count}} de jugadores",
+      gundam_other: "Cuadrícula de escudos para {{count}} jugadores",
     },
   },
   pokemonSheet: {
@@ -764,6 +773,7 @@ export default {
       fab: "Cambio de vidas de {{name}}",
       riftbound: "Cambio de puntos de {{name}}",
       onepiece: "Cambio de vidas de {{name}}",
+      gundam: "Cambio de escudos de {{name}}",
     },
     add: {
       none_one: "Sumar {{count}} vida",
@@ -790,6 +800,9 @@ export default {
       onepiece_one: "Sumar {{count}} vida",
       onepiece_many: "Sumar {{count}} vidas",
       onepiece_other: "Sumar {{count}} vidas",
+      gundam_one: "Sumar {{count}} escudo",
+      gundam_many: "Sumar {{count}} de escudos",
+      gundam_other: "Sumar {{count}} escudos",
     },
     subtract: {
       none_one: "Restar {{count}} vida",
@@ -816,6 +829,9 @@ export default {
       onepiece_one: "Restar {{count}} vida",
       onepiece_many: "Restar {{count}} vidas",
       onepiece_other: "Restar {{count}} vidas",
+      gundam_one: "Restar {{count}} escudo",
+      gundam_many: "Restar {{count}} de escudos",
+      gundam_other: "Restar {{count}} escudos",
     },
   },
 } satisfies LocaleNamespace

@@ -392,6 +392,7 @@ export default {
         fab: "No se pudo sincronizar un cambio de vidas ({{delta}})",
         riftbound: "No se pudo sincronizar un cambio de puntos ({{delta}})",
         onepiece: "No se pudo sincronizar un cambio de vidas ({{delta}})",
+        gundam: "No se pudo sincronizar un cambio de escudo ({{delta}})",
       },
       commanderDamage: "No se pudo sincronizar una asignación de daño de comandante ({{delta}})",
       table: "No se pudo sincronizar un cambio en la mesa",

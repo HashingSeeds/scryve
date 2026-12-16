@@ -354,6 +354,8 @@ const ONEPIECE_SECTIONS = [
   { id: "main", label: "Deck" },
 ] as const
 
+const GUNDAM_SECTIONS = [{ id: "main", label: "Deck" }] as const
+
 export const SYSTEM_IDS = [
   "mtg",
   "ygo",
@@ -362,6 +364,7 @@ export const SYSTEM_IDS = [
   "fab",
   "riftbound",
   "onepiece",
+  "gundam",
 ] as const
 export type SystemId = (typeof SYSTEM_IDS)[number]
 
@@ -1003,6 +1006,86 @@ export const SYSTEMS = {
         imageUse: "functional_card_context",
         requiredNotices: [
           "One Piece Card Game, card names, card artwork, characters, and related marks remain property of Eiichiro Oda/Shueisha, Toei Animation, and Bandai. Scryve is not affiliated with or endorsed by Bandai, Shueisha, or Toei Animation.",
+        ],
+      },
+    },
+  },
+  gundam: {
+    label: "Gundam Card Game",
+    shortLabel: "Gundam",
+    release: "beta",
+    defaultFormat: { deck: "standard", play: "standard" },
+    counter: {
+      label: "Shield",
+      heading: "Shield",
+      singular: "shield",
+      plural: "shields",
+      defaultValue: 6,
+      presets: [6],
+      tapStep: 1,
+      quickAdjustments: [3, 1],
+      scrubStep: 1,
+      scrubSteps: 10,
+      goal: { kind: "survive" },
+      maxStartingValue: 99,
+    },
+    formats: [
+      {
+        id: "standard",
+        label: "Standard",
+        blurb: "{{cards}} cards, {{copies}} copies",
+        ...withDeckRules(GUNDAM_SECTIONS, [
+          { kind: "size", sections: ["main"], min: 50, max: 50 },
+          { kind: "copies", sections: ["main"], max: 4 },
+        ]),
+      },
+    ],
+    table: { counters: [], designations: [] },
+    variants: [],
+    firstPlayer: { die: "d6", winnerChooses: true, twoPlayerCoinFlip: false },
+    roundClock: { minutes: 50, endOfRoundTurns: 3 },
+    deckAnalysis: false,
+    resultTracking: true,
+    integration: {
+      identityNamespace: "gundam-card",
+      capabilities: {
+        integration: available("scryve"),
+        cardCatalog: {
+          technical: "unavailable",
+          release: "disabled",
+          provider: "tcgplayer",
+          note: "Card search and scanning run on the local printings dataset; no server catalog yet.",
+        },
+        deckImport: {
+          technical: "unavailable",
+          release: "disabled",
+          provider: "scryve",
+          note: "Deck lists cannot be resolved until a card catalog exists.",
+        },
+        exampleDecks: {
+          technical: "unavailable",
+          release: "disabled",
+          provider: "bandai",
+          note: "No deck endpoint is available.",
+        },
+        images: {
+          technical: "unavailable",
+          release: "disabled",
+          note: "Card images load from the local printings dataset.",
+        },
+        playTracking: available("scryve"),
+        aggregateMetagameStats: available("scryve"),
+        rules: available(
+          "bandai",
+          "Comprehensive Rules PDF downloaded and extracted on the device.",
+        ),
+      },
+      rights: {
+        review: "reviewed",
+        basis: "fair_use",
+        imageUse: "functional_card_context",
+        requiredNotices: [
+          "Gundam Card Game, card names, card artwork, characters, and related marks remain property of Bandai Namco Entertainment, Sotsu, and Sunrise. Scryve is not affiliated with or endorsed by Bandai Namco Entertainment.",
         ],
       },
     },

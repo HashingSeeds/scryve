@@ -176,6 +176,7 @@ export default {
       fab: "생명점 동점",
       riftbound: "점수 동점",
       onepiece: "라이프 동점",
+      gundam: "실드 동점",
     },
     leads: {
       none: "{{name}}님이 생명점에서 앞서고 있습니다",
@@ -186,6 +187,7 @@ export default {
       fab: "{{name}}님이 생명점에서 앞서고 있습니다",
       riftbound: "{{name}}님이 점수에서 앞서고 있습니다",
       onepiece: "{{name}}님 라이프 우세",
+      gundam: "{{name}}님이 실드에서 앞섭니다",
     },
   },
   clock: {
@@ -456,6 +458,7 @@ export default {
       fab: "생명점",
       riftbound: "점수",
       onepiece: "라이프",
+      gundam: "실드",
     },
     openCalculator: "{{identity}} 계산기 열기",
   },
@@ -475,6 +478,7 @@ export default {
         "탭하여 {{identity}}의 점수를 {{delta}}만큼 변경하세요. 길게 눌러 더 많은 컨트롤을 여세요.",
       onepiece:
         "탭하여 {{identity}}의 라이프를 {{delta}} 변경하세요. 길게 눌러 추가 조작을 여세요.",
+      gundam: "탭하여 {{identity}}의 실드를 {{delta}} 변경하세요. 추가 조작은 길게 누르세요.",
     },
     moreControls: {
       none: "{{identity}}, 생명점 추가 컨트롤",
@@ -485,6 +489,7 @@ export default {
       fab: "{{identity}}, 생명점 추가 컨트롤",
       riftbound: "{{identity}}, 점수 추가 컨트롤",
       onepiece: "{{identity}}, 라이프 추가 조작",
+      gundam: "{{identity}}, 실드 추가 조작",
     },
   },
   grid: {
@@ -497,6 +502,7 @@ export default {
       fab_other: "{{count}}인 생명점 그리드",
       riftbound_other: "{{count}}인 점수 그리드",
       onepiece_other: "{{count}}인 라이프 그리드",
+      gundam_other: "{{count}}인 실드 그리드",
     },
   },
   pokemonSheet: {
@@ -714,6 +720,7 @@ export default {
       fab: "{{name}}님의 생명점 변경",
       riftbound: "{{name}}님의 점수 변경",
       onepiece: "{{name}}님 라이프 변경",
+      gundam: "{{name}}님의 실드 변경",
     },
     add: {
       none_other: "생명점 {{count}}점 추가",
@@ -724,6 +731,7 @@ export default {
       fab_other: "생명점 {{count}}점 추가",
       riftbound_other: "점수 {{count}}점 추가",
       onepiece_other: "라이프 {{count}} 추가",
+      gundam_other: "실드 {{count}} 추가",
     },
     subtract: {
       none_other: "생명점 {{count}}점 빼기",
@@ -734,6 +742,7 @@ export default {
       fab_other: "생명점 {{count}}점 빼기",
       riftbound_other: "점수 {{count}}점 빼기",
       onepiece_other: "라이프 {{count}} 감소",
+      gundam_other: "실드 {{count}} 빼기",
     },
   },
 } satisfies LocaleNamespace

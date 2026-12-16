@@ -191,6 +191,7 @@ export default {
       fab: "التعادل في نقاط الحياة",
       riftbound: "التعادل في النقاط",
       onepiece: "تعادل في نقاط الحياة",
+      gundam: "تعادل في الدروع",
     },
     leads: {
       none: "المتقدّم في نقاط الحياة: {{name}}",
@@ -201,6 +202,7 @@ export default {
       fab: "المتقدّم في نقاط الحياة: {{name}}",
       riftbound: "المتقدّم في النقاط: {{name}}",
       onepiece: "الصدارة في نقاط الحياة: {{name}}",
+      gundam: "المتقدّم في الدروع: {{name}}",
     },
   },
   clock: {
@@ -508,6 +510,7 @@ export default {
       fab: "نقاط الحياة",
       riftbound: "النقاط",
       onepiece: "نقاط الحياة",
+      gundam: "الدروع",
     },
     openCalculator: "فتح الحاسبة لـ {{identity}}",
   },
@@ -527,6 +530,7 @@ export default {
         "اضغط لتغيير النقاط لدى {{identity}} بمقدار {{delta}}. اضغط مطولًا لعرض مزيد من أدوات التحكم.",
       onepiece:
         "اضغط لتغيير نقاط حياة {{identity}} بمقدار {{delta}}. اضغط مطولًا لمزيد من أدوات التحكم.",
+      gundam: "اضغط لتغيير دروع {{identity}} بمقدار {{delta}}. اضغط مطولًا لمزيد من عناصر التحكم.",
     },
     moreControls: {
       none: "أدوات تحكم إضافية بنقاط الحياة لدى {{identity}}",
@@ -537,6 +541,7 @@ export default {
       fab: "أدوات تحكم إضافية بنقاط الحياة لدى {{identity}}",
       riftbound: "أدوات تحكم إضافية بالنقاط لدى {{identity}}",
       onepiece: "مزيد من أدوات التحكم بنقاط حياة {{identity}}",
+      gundam: "مزيد من عناصر التحكم في دروع {{identity}}",
     },
   },
   grid: {
@@ -589,6 +594,12 @@ export default {
       onepiece_few: "شبكة نقاط الحياة لـ {{count}} لاعبين",
       onepiece_many: "شبكة نقاط الحياة لـ {{count}} لاعبًا",
       onepiece_other: "شبكة نقاط الحياة لـ {{count}} لاعب",
+      gundam_zero: "شبكة دروع لـ {{count}} لاعب",
+      gundam_one: "شبكة دروع للاعب واحد",
+      gundam_two: "شبكة دروع للاعبَين",
+      gundam_few: "شبكة دروع لـ {{count}} لاعبين",
+      gundam_many: "شبكة دروع لـ {{count}} لاعبًا",
+      gundam_other: "شبكة دروع لـ {{count}} لاعب",
     },
   },
   pokemonSheet: {
@@ -821,6 +832,7 @@ export default {
       fab: "تغيير نقاط حياة {{name}}",
       riftbound: "تغيير نقاط {{name}}",
       onepiece: "تغيير نقاط حياة {{name}}",
+      gundam: "تغيير دروع {{name}}",
     },
     add: {
       none_zero: "إضافة {{count}} نقطة حياة",
@@ -871,6 +883,12 @@ export default {
       onepiece_few: "أضف {{count}} نقاط حياة",
       onepiece_many: "أضف {{count}} نقطةَ حياة",
       onepiece_other: "أضف {{count}} نقطة حياة",
+      gundam_zero: "أضف {{count}} درع",
+      gundam_one: "أضف درعًا واحدًا",
+      gundam_two: "أضف درعَين",
+      gundam_few: "أضف {{count}} دروع",
+      gundam_many: "أضف {{count}} درعًا",
+      gundam_other: "أضف {{count}} درع",
     },
     subtract: {
       none_zero: "خصم {{count}} نقطة حياة",
@@ -921,6 +939,12 @@ export default {
       onepiece_few: "اطرح {{count}} نقاط حياة",
       onepiece_many: "اطرح {{count}} نقطةَ حياة",
       onepiece_other: "اطرح {{count}} نقطة حياة",
+      gundam_zero: "اطرح {{count}} درع",
+      gundam_one: "اطرح درعًا واحدًا",
+      gundam_two: "اطرح درعَين",
+      gundam_few: "اطرح {{count}} دروع",
+      gundam_many: "اطرح {{count}} درعًا",
+      gundam_other: "اطرح {{count}} درع",
     },
   },
 } satisfies LocaleNamespace

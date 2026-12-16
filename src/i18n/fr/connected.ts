@@ -399,6 +399,7 @@ export default {
         fab: "Une modification de points de vie de {{delta}} n’a pas pu être synchronisée",
         riftbound: "Une modification de score de {{delta}} n’a pas pu être synchronisée",
         onepiece: "Un changement de Vie ({{delta}}) n’a pas pu être synchronisé",
+        gundam: "Une modification de bouclier de {{delta}} n’a pas pu se synchroniser",
       },
       commanderDamage:
         "Une attribution de blessures de commandant de {{delta}} n’a pas pu être synchronisée",

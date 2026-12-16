@@ -11,6 +11,7 @@ export default {
     fab: "フレブラ",
     riftbound: "リフトバウンド",
     onepiece: "ワンピース",
+    gundam: "ガンダム",
   },
   modeDeck: {
     "pc09-elemental-thunder": "Elemental Thunder",
@@ -113,6 +114,9 @@ export default {
     onepiece: {
       standard: "スタンダード",
     },
+    gundam: {
+      standard: "スタンダード",
+    },
   },
   counterHeading: {
     none: "ライフ",
@@ -123,6 +127,7 @@ export default {
     fab: "ライフ",
     riftbound: "ポイント",
     onepiece: "ライフ",
+    gundam: "シールド",
   },
   counterLabel: {
     none: "ライフ",
@@ -133,6 +138,7 @@ export default {
     fab: "ライフ",
     riftbound: "ポイント",
     onepiece: "ライフ",
+    gundam: "シールド",
   },
   startingValueRange: {
     none: "初期ライフは{{min}}から{{max}}までの整数にしてください。",
@@ -143,6 +149,7 @@ export default {
     fab: "初期ライフは{{min}}から{{max}}までの整数にしてください。",
     riftbound: "初期ポイントは{{min}}から{{max}}までの整数にしてください。",
     onepiece: "初期ライフは{{min}}〜{{max}}の整数にしてください。",
+    gundam: "開始時のシールド数は{{min}}から{{max}}までの整数にしてください。",
   },
   tableItem: {
     poison: "毒",
@@ -178,6 +185,7 @@ export default {
       fab: "デッキ",
       riftbound: "メインデッキ",
       onepiece: "デッキ",
+      gundam: "デッキ",
     },
   },
   cardFilter: {
@@ -219,6 +227,9 @@ export default {
     onepiece: {
       standard: "リーダー＋{{cards}}枚、各{{copies}}枚まで",
     },
+    gundam: {
+      standard: "{{cards}}枚、各カード{{copies}}枚まで",
+    },
   },
   counterValue: {
     none_other: "ライフ{{count}}",
@@ -229,6 +240,7 @@ export default {
     fab_other: "ライフ{{count}}",
     riftbound_other: "{{count}}ポイント",
     onepiece_other: "ライフ{{count}}",
+    gundam_other: "{{count}}シールド",
   },
   counterChange: {
     none_other: "ライフ変動{{count}}回",
@@ -239,5 +251,6 @@ export default {
     fab_other: "ライフ変動{{count}}回",
     riftbound_other: "ポイント変動{{count}}回",
     onepiece_other: "ライフ変動{{count}}回",
+    gundam_other: "シールド変動{{count}}回",
   },
 } satisfies LocaleNamespace

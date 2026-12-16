@@ -59,6 +59,7 @@ describe("system visibility", () => {
 
     expect(visibility.isSystemVisible("pokemon")).toBe(true)
     expect(visibility.isSystemVisible("onepiece")).toBe(true)
+    expect(visibility.isSystemVisible("gundam")).toBe(true)
     expect(visibility.isSystemVisible("ygo")).toBe(false)
   })
 

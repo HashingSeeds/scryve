@@ -34,6 +34,8 @@ const catalogImageCandidates = {
   "fab-cube": syncedImageCandidates,
   "riot": syncedImageCandidates,
   "punk-records": syncedImageCandidates,
+  // why: Gundam card images live in the local printings dataset; the server catalog has none to fall back to.
+  "tcgplayer": syncedImageCandidates,
 } satisfies Record<
   CatalogProvider,
   (ctx: ActionCtx, cardId: string, game: SystemId) => Promise<string[]>

@@ -11,6 +11,7 @@ export default {
     fab: "फ़्लेश एंड ब्लड",
     riftbound: "रिफ़्टबाउंड",
     onepiece: "वन पीस",
+    gundam: "गुंडम",
   },
   modeDeck: {
     "pc09-elemental-thunder": "एलिमेंटल थंडर",
@@ -113,6 +114,9 @@ export default {
     onepiece: {
       standard: "स्टैंडर्ड",
     },
+    gundam: {
+      standard: "स्टैंडर्ड",
+    },
   },
   counterHeading: {
     none: "लाइफ़",
@@ -123,6 +127,7 @@ export default {
     fab: "लाइफ़",
     riftbound: "पॉइंट",
     onepiece: "लाइफ़",
+    gundam: "शील्ड",
   },
   counterLabel: {
     none: "लाइफ़",
@@ -133,6 +138,7 @@ export default {
     fab: "लाइफ़",
     riftbound: "पॉइंट",
     onepiece: "लाइफ़",
+    gundam: "शील्ड",
   },
   startingValueRange: {
     none: "शुरुआती लाइफ़ {{min}} से {{max}} के बीच की पूरी संख्या होनी चाहिए।",
@@ -143,6 +149,7 @@ export default {
     fab: "शुरुआती लाइफ़ {{min}} से {{max}} के बीच की पूरी संख्या होनी चाहिए।",
     riftbound: "शुरुआती पॉइंट {{min}} से {{max}} के बीच की पूरी संख्या होने चाहिए।",
     onepiece: "शुरुआती लाइफ़ {{min}} से {{max}} तक की पूरी संख्या होनी चाहिए।",
+    gundam: "शुरुआती शील्ड {{min}} से {{max}} तक की पूरी संख्या होनी चाहिए।",
   },
   tableItem: {
     poison: "पॉइज़न",
@@ -178,6 +185,7 @@ export default {
       fab: "डेक",
       riftbound: "मेन डेक",
       onepiece: "डेक",
+      gundam: "डेक",
     },
   },
   cardFilter: {
@@ -219,6 +227,9 @@ export default {
     onepiece: {
       standard: "लीडर + {{cards}} कार्ड, {{copies}} कॉपी",
     },
+    gundam: {
+      standard: "{{cards}} कार्ड, {{copies}} कॉपियाँ",
+    },
   },
   counterValue: {
     none_one: "{{count}} लाइफ़",
@@ -237,6 +248,8 @@ export default {
     riftbound_other: "{{count}} पॉइंट",
     onepiece_one: "{{count}} लाइफ़",
     onepiece_other: "{{count}} लाइफ़",
+    gundam_one: "{{count}} शील्ड",
+    gundam_other: "{{count}} शील्ड",
   },
   counterChange: {
     none_one: "{{count}} लाइफ़ बदलाव",
@@ -255,5 +268,7 @@ export default {
     riftbound_other: "{{count}} पॉइंट बदलाव",
     onepiece_one: "लाइफ़ में {{count}} बदलाव",
     onepiece_other: "लाइफ़ में {{count}} बदलाव",
+    gundam_one: "शील्ड में {{count}} बदलाव",
+    gundam_other: "शील्ड में {{count}} बदलाव",
   },
 } satisfies LocaleNamespace

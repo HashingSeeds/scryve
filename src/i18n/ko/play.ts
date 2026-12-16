@@ -259,6 +259,7 @@ export default {
         fab: "생명점 변경 내역을 불러오는 중",
         riftbound: "점수 변경 내역을 불러오는 중",
         onepiece: "라이프 변경 내역 불러오는 중",
+        gundam: "쉴드 변경 내역 불러오는 중",
       },
       heading: {
         none: "생명점 변경 내역 · {{changes}}",
@@ -269,6 +270,7 @@ export default {
         fab: "생명점 변경 내역 · {{changes}}",
         riftbound: "점수 변경 내역 · {{changes}}",
         onepiece: "라이프 변경 내역 · {{changes}}",
+        gundam: "쉴드 변경 내역 · {{changes}}",
       },
       noChanges: {
         none: "기록된 생명점 변경 내역이 없습니다.",
@@ -279,6 +281,7 @@ export default {
         fab: "기록된 생명점 변경 내역이 없습니다.",
         riftbound: "기록된 점수 변경 내역이 없습니다.",
         onepiece: "기록된 라이프 변경 내역이 없습니다.",
+        gundam: "기록된 쉴드 변경 내역이 없습니다.",
       },
       loadFailed: {
         none: "생명점 변경 내역을 불러오지 못했습니다.",
@@ -289,6 +292,7 @@ export default {
         fab: "생명점 변경 내역을 불러오지 못했습니다.",
         riftbound: "점수 변경 내역을 불러오지 못했습니다.",
         onepiece: "라이프 변경 내역을 불러오지 못했습니다.",
+        gundam: "쉴드 변경 내역을 불러오지 못했습니다.",
       },
       detailsUnavailable: {
         none: "생명점 변경 상세 정보를 확인할 수 없습니다.",
@@ -299,6 +303,7 @@ export default {
         fab: "생명점 변경 상세 정보를 확인할 수 없습니다.",
         riftbound: "점수 변경 상세 정보를 확인할 수 없습니다.",
         onepiece: "라이프 변경 상세 정보를 이용할 수 없습니다.",
+        gundam: "쉴드 변경 상세 정보를 사용할 수 없습니다.",
       },
       noDetails: {
         none: "생명점 변경 상세 정보를 찾을 수 없습니다.",
@@ -309,6 +314,7 @@ export default {
         fab: "생명점 변경 상세 정보를 찾을 수 없습니다.",
         riftbound: "점수 변경 상세 정보를 찾을 수 없습니다.",
         onepiece: "라이프 변경 상세 정보를 찾을 수 없습니다.",
+        gundam: "쉴드 변경 상세 정보를 찾을 수 없습니다.",
       },
     },
   },

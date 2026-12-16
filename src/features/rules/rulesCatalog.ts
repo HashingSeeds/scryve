@@ -143,4 +143,19 @@ export const GAME_RULES = {
     keyword: onePieceKeyword,
     tableItemRules: { don: "6-4" } satisfies Partial<Record<OnePieceTableItemId, string>>,
   },
+  gundam: {
+    kind: "text",
+    format: "pdf",
+    url: "https://www.gundam-gcg.com/en/pdf/comprehensiverules_en.pdf",
+    pageUrl: "https://gundam-gcg.com/en/rules/",
+    publisher: "Bandai",
+    cacheKey: "scryve.rules.gundam",
+    parse: (text) =>
+      searchable(parseBandaiRules(text), {
+        references: BANDAI_RULE_REFERENCE,
+      }),
+    references: BANDAI_RULE_REFERENCE,
+    revalidate: true,
+    tableItemRules: {},
+  },
 } satisfies Record<SystemId, GameRules>

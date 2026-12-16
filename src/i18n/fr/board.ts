@@ -182,6 +182,7 @@ export default {
       fab: "Égalité aux points de vie",
       riftbound: "Égalité aux points",
       onepiece: "Égalité de Vie",
+      gundam: "Égalité aux boucliers",
     },
     leads: {
       none: "{{name}} mène aux points de vie",
@@ -192,6 +193,7 @@ export default {
       fab: "{{name}} mène aux points de vie",
       riftbound: "{{name}} mène aux points",
       onepiece: "{{name}} a le plus de Vie",
+      gundam: "{{name}} mène aux boucliers",
     },
   },
   clock: {
@@ -480,6 +482,7 @@ export default {
       fab: "points de vie",
       riftbound: "points",
       onepiece: "Vie",
+      gundam: "boucliers",
     },
     openCalculator: "Ouvrir la calculatrice pour {{identity}}",
   },
@@ -499,6 +502,8 @@ export default {
         "Touchez pour changer de {{delta}} les points de {{identity}}. Appui long pour plus de commandes.",
       onepiece:
         "Touchez pour modifier la Vie de {{identity}} de {{delta}}. Appui long pour plus de commandes.",
+      gundam:
+        "Touchez pour modifier de {{delta}} les boucliers de {{identity}}. Appui long pour plus de commandes.",
     },
     moreControls: {
       none: "{{identity}}, plus de commandes de points de vie",
@@ -509,6 +514,7 @@ export default {
       fab: "{{identity}}, plus de commandes de points de vie",
       riftbound: "{{identity}}, plus de commandes de points",
       onepiece: "{{identity}}, plus de commandes de Vie",
+      gundam: "{{identity}}, plus de commandes de boucliers",
     },
   },
   grid: {
@@ -537,6 +543,9 @@ export default {
       onepiece_one: "Grille de Vie pour {{count}} joueur",
       onepiece_many: "Grille de Vie pour {{count}} de joueurs",
       onepiece_other: "Grille de Vie pour {{count}} joueurs",
+      gundam_one: "Grille de boucliers pour {{count}} joueur",
+      gundam_many: "Grille de boucliers pour {{count}} de joueurs",
+      gundam_other: "Grille de boucliers pour {{count}} joueurs",
     },
   },
   pokemonSheet: {
@@ -760,6 +769,7 @@ export default {
       fab: "Changement des points de vie de {{name}}",
       riftbound: "Changement des points de {{name}}",
       onepiece: "Modification de la Vie de {{name}}",
+      gundam: "Modification des boucliers de {{name}}",
     },
     add: {
       none_one: "Ajouter {{count}} point de vie",
@@ -786,6 +796,9 @@ export default {
       onepiece_one: "Ajouter {{count}} Vie",
       onepiece_many: "Ajouter {{count}} de Vie",
       onepiece_other: "Ajouter {{count}} Vie",
+      gundam_one: "Ajouter {{count}} bouclier",
+      gundam_many: "Ajouter {{count}} de boucliers",
+      gundam_other: "Ajouter {{count}} boucliers",
     },
     subtract: {
       none_one: "Retirer {{count}} point de vie",
@@ -812,6 +825,9 @@ export default {
       onepiece_one: "Retirer {{count}} Vie",
       onepiece_many: "Retirer {{count}} de Vie",
       onepiece_other: "Retirer {{count}} Vie",
+      gundam_one: "Retirer {{count}} bouclier",
+      gundam_many: "Retirer {{count}} de boucliers",
+      gundam_other: "Retirer {{count}} boucliers",
     },
   },
 } satisfies LocaleNamespace

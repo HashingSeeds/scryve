@@ -1,6 +1,7 @@
 import type { CardCatalog } from "./cards"
 import type { DeckFeed, DeckLinkSource, DeckListRules } from "./decks"
 import { FAB_CUBE_DATASET, FAB_DECK_LIST, FAB_PRECON_FEED } from "./fleshAndBlood"
+import { GUNDAM_DATASET, GUNDAM_DECK_LIST } from "./gundam"
 import { LIMITLESS_FEED, LIMITLESS_LINK } from "./limitless"
 import { LORCANA_DECK_LIST, LORCANA_JSON_DATASET, LORCANA_STARTER_DECKS } from "./lorcana"
 import { ONEPIECE_DECK_LIST, PUNK_RECORDS_DATASET } from "./onePiece"
@@ -53,6 +54,12 @@ export const GAME_PROVIDERS: Readonly<Record<ProviderGame, GameProvider>> = {
   onepiece: {
     catalog: { bulk: PUNK_RECORDS_DATASET },
     deckList: ONEPIECE_DECK_LIST,
+    deckLink: null,
+    deckFeed: null,
+  },
+  gundam: {
+    catalog: { bulk: GUNDAM_DATASET },
+    deckList: GUNDAM_DECK_LIST,
     deckLink: null,
     deckFeed: null,
   },

@@ -1,4 +1,4 @@
-export const REMOTE_RULES_GAMES = ["mtg", "fab", "onepiece"] as const
+export const REMOTE_RULES_GAMES = ["mtg", "fab", "onepiece", "gundam"] as const
 export type RemoteRulesGame = (typeof REMOTE_RULES_GAMES)[number]
 
 export type RulesSourcePointer = {
@@ -23,6 +23,11 @@ export const REMOTE_RULES_TARGETS = {
     kind: "head",
     url: "https://en.onepiece-cardgame.com/pdf/rule_comprehensive.pdf",
     allowedHost: "en.onepiece-cardgame.com",
+  },
+  gundam: {
+    kind: "head",
+    url: "https://www.gundam-gcg.com/en/pdf/comprehensiverules_en.pdf",
+    allowedHost: "www.gundam-gcg.com",
   },
 } as const
 

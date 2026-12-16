@@ -107,3 +107,42 @@ describe("parseBandaiRules", () => {
     expect(defeatResults.filter((result) => result.kind === "rule")).toHaveLength(1)
   })
 })
+
+// why: Gundam's PDF lists its TOC without page numbers, so each TOC line is identical to its body heading.
+const SAMPLE_GUNDAM_RULES = [
+  "Gundam Card Game Comprehensive Rules",
+  "Ver. 1.10.0",
+  "Updated Oct 16, 2026",
+  "Table of Contents",
+  "1. Game Overview",
+  "13. Keyword Effects and Keywords",
+  "1. Game Overview",
+  "1-1. Number of Players",
+  "1-1-1. Gundam Card Game is a competitive game between two players. Refer to",
+  "the multiplayer rules for rules that apply to games conducted with other",
+  "player counts.",
+  "13. Keyword Effects and Keywords",
+  "13-1. Keyword Effects",
+  "13-1-1. 【Support】",
+  "13-1-1-1. <Support> is a keyword that lets a Unit deal its damage to the",
+  "attacking player’s shields.",
+].join("\n")
+
+describe("parseBandaiRules (Gundam)", () => {
+  const parsed = finish(parseBandaiRules(SAMPLE_GUNDAM_RULES))
+  if (!parsed) throw new Error("Expected sample Gundam rules to parse")
+  const rules = { ...parsed, references: BANDAI_RULE_REFERENCE }
+
+  it("reads the un-dotted TOC once and the body chapters after it", () => {
+    expect(rules.chapters.map((chapter) => `${chapter.id}:${chapter.title}`)).toEqual([
+      "1:Game Overview",
+      "13:Keyword Effects and Keywords",
+    ])
+    expect(rules.chapters[0].sections[0].rules[0]).toEqual({
+      id: "1-1-1",
+      text: "Gundam Card Game is a competitive game between two players. Refer to the multiplayer rules for rules that apply to games conducted with other player counts.",
+      examples: [],
+    })
+    expect(rules.glossary.map((entry) => entry.term)).toEqual(["Support"])
+  })
+})

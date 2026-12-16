@@ -281,6 +281,7 @@ export default {
         fab: "Cargando cambios de vidas",
         riftbound: "Cargando cambios de puntos",
         onepiece: "Cargando cambios de vidas",
+        gundam: "Cargando cambios de escudo",
       },
       heading: {
         none: "Cambios de vidas · {{changes}}",
@@ -291,6 +292,7 @@ export default {
         fab: "Cambios de vidas · {{changes}}",
         riftbound: "Cambios de puntos · {{changes}}",
         onepiece: "Cambios de vidas · {{changes}}",
+        gundam: "Cambios de escudo · {{changes}}",
       },
       noChanges: {
         none: "No se registraron cambios de vidas.",
@@ -301,6 +303,7 @@ export default {
         fab: "No se registraron cambios de vidas.",
         riftbound: "No se registraron cambios de puntos.",
         onepiece: "No se registraron cambios de vidas.",
+        gundam: "No se registraron cambios de escudo.",
       },
       loadFailed: {
         none: "No se pudieron cargar los cambios de vidas.",
@@ -311,6 +314,7 @@ export default {
         fab: "No se pudieron cargar los cambios de vidas.",
         riftbound: "No se pudieron cargar los cambios de puntos.",
         onepiece: "No se pudieron cargar los cambios de vidas.",
+        gundam: "No se pudieron cargar los cambios de escudo.",
       },
       detailsUnavailable: {
         none: "Los detalles de los cambios de vidas no están disponibles.",
@@ -321,6 +325,7 @@ export default {
         fab: "Los detalles de los cambios de vidas no están disponibles.",
         riftbound: "Los detalles de los cambios de puntos no están disponibles.",
         onepiece: "Los detalles de los cambios de vidas no están disponibles.",
+        gundam: "Los detalles de los cambios de escudo no están disponibles.",
       },
       noDetails: {
         none: "No se encontraron detalles de los cambios de vidas.",
@@ -331,6 +336,7 @@ export default {
         fab: "No se encontraron detalles de los cambios de vidas.",
         riftbound: "No se encontraron detalles de los cambios de puntos.",
         onepiece: "No se encontraron detalles de cambios de vidas.",
+        gundam: "No se encontraron detalles de los cambios de escudo.",
       },
     },
   },

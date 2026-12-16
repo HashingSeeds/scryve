@@ -11,6 +11,7 @@ export default {
     fab: "FaB",
     riftbound: "Riftbound",
     onepiece: "One Piece",
+    gundam: "Gundam",
   },
   modeDeck: {
     "pc09-elemental-thunder": "Elemental Thunder",
@@ -113,6 +114,9 @@ export default {
     onepiece: {
       standard: "Estándar",
     },
+    gundam: {
+      standard: "Estándar",
+    },
   },
   counterHeading: {
     none: "Vidas",
@@ -123,6 +127,7 @@ export default {
     fab: "Vidas",
     riftbound: "Puntos",
     onepiece: "Vidas",
+    gundam: "Escudos",
   },
   counterLabel: {
     none: "vidas",
@@ -133,6 +138,7 @@ export default {
     fab: "vidas",
     riftbound: "puntos",
     onepiece: "vidas",
+    gundam: "escudos",
   },
   startingValueRange: {
     none: "Las vidas iniciales deben ser un número entero de {{min}} a {{max}}.",
@@ -143,6 +149,7 @@ export default {
     fab: "Las vidas iniciales deben ser un número entero de {{min}} a {{max}}.",
     riftbound: "Los puntos iniciales deben ser un número entero de {{min}} a {{max}}.",
     onepiece: "Las vidas iniciales deben ser un número entero de {{min}} a {{max}}.",
+    gundam: "Los escudos iniciales deben ser un número entero entre {{min}} y {{max}}.",
   },
   tableItem: {
     poison: "Veneno",
@@ -178,6 +185,7 @@ export default {
       fab: "Mazo",
       riftbound: "Mazo principal",
       onepiece: "Mazo",
+      gundam: "Mazo",
     },
   },
   cardFilter: {
@@ -219,6 +227,9 @@ export default {
     onepiece: {
       standard: "Líder + cartas: {{cards}}, copias: {{copies}}",
     },
+    gundam: {
+      standard: "{{cards}} cartas, {{copies}} copias",
+    },
   },
   counterValue: {
     none_one: "{{count}} vida",
@@ -245,6 +256,9 @@ export default {
     onepiece_one: "{{count}} vida",
     onepiece_many: "{{count}} vidas",
     onepiece_other: "{{count}} vidas",
+    gundam_one: "{{count}} escudo",
+    gundam_many: "{{count}} escudos",
+    gundam_other: "{{count}} escudos",
   },
   counterChange: {
     none_one: "{{count}} cambio de vidas",
@@ -271,5 +285,8 @@ export default {
     onepiece_one: "{{count}} cambio de vidas",
     onepiece_many: "{{count}} cambios de vidas",
     onepiece_other: "{{count}} cambios de vidas",
+    gundam_one: "{{count}} cambio de escudos",
+    gundam_many: "{{count}} cambios de escudos",
+    gundam_other: "{{count}} cambios de escudos",
   },
 } satisfies LocaleNamespace

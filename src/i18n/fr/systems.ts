@@ -11,6 +11,7 @@ export default {
     fab: "FaB",
     riftbound: "Riftbound",
     onepiece: "One Piece",
+    gundam: "Gundam",
   },
   modeDeck: {
     "pc09-elemental-thunder": "Elemental Thunder",
@@ -113,6 +114,9 @@ export default {
     onepiece: {
       standard: "Standard",
     },
+    gundam: {
+      standard: "Standard",
+    },
   },
   counterHeading: {
     none: "Points de vie",
@@ -123,6 +127,7 @@ export default {
     fab: "Points de vie",
     riftbound: "Points",
     onepiece: "Vie",
+    gundam: "Bouclier",
   },
   counterLabel: {
     none: "points de vie",
@@ -133,6 +138,7 @@ export default {
     fab: "points de vie",
     riftbound: "points",
     onepiece: "Vie",
+    gundam: "boucliers",
   },
   startingValueRange: {
     none: "Les points de vie de départ doivent être un nombre entier compris entre {{min}} et {{max}}.",
@@ -145,6 +151,7 @@ export default {
     riftbound:
       "Les points de départ doivent être un nombre entier compris entre {{min}} et {{max}}.",
     onepiece: "La Vie de départ doit être un nombre entier de {{min}} à {{max}}.",
+    gundam: "Les boucliers de départ doivent être un nombre entier entre {{min}} et {{max}}.",
   },
   tableItem: {
     poison: "Poison",
@@ -180,6 +187,7 @@ export default {
       fab: "Deck",
       riftbound: "Deck principal",
       onepiece: "Deck",
+      gundam: "Deck",
     },
   },
   cardFilter: {
@@ -221,6 +229,9 @@ export default {
     onepiece: {
       standard: "Leader + {{cards}} cartes, {{copies}} exemplaires",
     },
+    gundam: {
+      standard: "{{cards}} cartes, {{copies}} exemplaires",
+    },
   },
   counterValue: {
     none_one: "{{count}} point de vie",
@@ -247,6 +258,9 @@ export default {
     onepiece_one: "{{count}} Vie",
     onepiece_many: "{{count}} de Vie",
     onepiece_other: "{{count}} Vie",
+    gundam_one: "{{count}} bouclier",
+    gundam_many: "{{count}} boucliers",
+    gundam_other: "{{count}} boucliers",
   },
   counterChange: {
     none_one: "{{count}} changement de points de vie",
@@ -273,5 +287,8 @@ export default {
     onepiece_one: "{{count}} changement de Vie",
     onepiece_many: "{{count}} de changements de Vie",
     onepiece_other: "{{count}} changements de Vie",
+    gundam_one: "{{count}} changement de bouclier",
+    gundam_many: "{{count}} changements de bouclier",
+    gundam_other: "{{count}} changements de bouclier",
   },
 } satisfies LocaleNamespace

@@ -176,7 +176,7 @@ const CardsTab = memo(function CardsTab({
 }) {
   const shared = {
     game: system,
-    format: system === "gundam" ? "" : playSystemFormat(system),
+    format: playSystemFormat(system),
     back,
     onGameChange: onSystemChange,
   }

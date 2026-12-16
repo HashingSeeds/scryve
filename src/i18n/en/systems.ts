@@ -11,6 +11,7 @@ const systems = {
     fab: "FaB",
     riftbound: "Riftbound",
     onepiece: "One Piece",
+    gundam: "Gundam",
   },
   // An official Planechase or Archenemy deck's name. Use the name printed on the product in your language; keep the English name if the product was only sold in English.
   modeDeck: {
@@ -123,6 +124,9 @@ const systems = {
     onepiece: {
       standard: "Standard",
     },
+    gundam: {
+      standard: "Standard",
+    },
   },
   counterHeading: {
     none: "Life",
@@ -133,6 +137,7 @@ const systems = {
     fab: "Life",
     riftbound: "Points",
     onepiece: "Life",
+    gundam: "Shield",
   },
   // Lowercase noun that follows a number in other strings, as in "add 5 life".
   counterLabel: {
@@ -144,6 +149,7 @@ const systems = {
     fab: "life",
     riftbound: "points",
     onepiece: "Life",
+    gundam: "Shield",
   },
   startingValueRange: {
     none: "Starting life must be a whole number from {{min}} to {{max}}.",
@@ -154,6 +160,7 @@ const systems = {
     fab: "Starting life must be a whole number from {{min}} to {{max}}.",
     riftbound: "Starting points must be a whole number from {{min}} to {{max}}.",
     onepiece: "Starting Life must be a whole number from {{min}} to {{max}}.",
+    gundam: "Starting shields must be a whole number from {{min}} to {{max}}.",
   },
   tableItem: {
     poison: "Poison",
@@ -207,6 +214,7 @@ const systems = {
       // ko: Riot's Korean term: '주 덱'.
       riftbound: "Main deck",
       onepiece: "Deck",
+      gundam: "Deck",
     },
   },
   // Headings in Magic card search filters.
@@ -267,6 +275,10 @@ const systems = {
       // One Piece Card Game: 1 Leader plus 50 cards in the deck, up to 4 copies of each card.
       standard: "Leader + {{cards}} cards, {{copies}} copies",
     },
+    gundam: {
+      // Gundam Card Game: a 50-card deck, up to 4 copies of each card number.
+      standard: "{{cards}} cards, {{copies}} copies",
+    },
   },
   counterValue: {
     none_one: "{{count}} life",
@@ -285,6 +297,8 @@ const systems = {
     riftbound_other: "{{count}} points",
     onepiece_one: "{{count}} Life",
     onepiece_other: "{{count}} Life",
+    gundam_one: "{{count}} shield",
+    gundam_other: "{{count}} shields",
   },
   counterChange: {
     none_one: "{{count}} life change",
@@ -305,6 +319,8 @@ const systems = {
     riftbound_other: "{{count}} point changes",
     onepiece_one: "{{count}} Life change",
     onepiece_other: "{{count}} Life changes",
+    gundam_one: "{{count}} shield change",
+    gundam_other: "{{count}} shield changes",
   },
 }
 
