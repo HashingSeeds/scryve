@@ -149,17 +149,7 @@ export interface CardScanSpec {
   readonly stopWordSimilarity: number
   readonly extractHint: (lines: readonly string[]) => CollectorHint
   readonly titleVariants: (line: string) => string[]
-  /**
-   * why: games whose title band stacks [category, name, subline] (One Piece prints the category
-   * above the name and an affiliation below it) take the first name after the category line
-   * instead of the lowest row, which would read the subline.
-   */
   readonly titleAfterTypeLine?: boolean
-  /**
-   * why: recovery repairs digit runs to the profile's number length (One Piece prints three
-   * digits, so OP17-1184 is a print mark away from OP17-118); unset means the profile has no
-   * fixed length and no length repair is offered.
-   */
   readonly codeNumberLength?: number
 }
 
@@ -591,7 +581,6 @@ export function cardScanSpec(profile: CollectorScanProfile = "magic"): CardScanS
   return CARD_SCAN_SPECS[profile]
 }
 
-// why: OCR confusion candidates are only usable after the catalog confirms them, so generation stays broad and acceptance stays strict.
 const HOMOGLYPHS: Record<string, string> = {
   о: "o",
   О: "O",
@@ -652,7 +641,6 @@ function strictCandidates(line: string, profile: CollectorScanProfile): Collecto
   return [...identities.values()]
 }
 
-// why: recovery candidates are never accepted directly; the caller validates each against the catalog, so generation stays broad and acceptance stays strict.
 export function recoverCollectorCandidates(
   lines: readonly string[],
   profile: CollectorScanProfile = "magic",
@@ -678,7 +666,6 @@ export function recoverCollectorCandidates(
       }
       record({ setCode: set.toLowerCase(), collectorNumber: `${set}-${number}` })
       if (/^[A-Z][A-Z0-9]*$/.test(set)) {
-        // why: lookalike letters (5 read as S, 0 as D) substitute one character at a time, and the catalog decides which substitution is real.
         for (let index = 0; index < set.length; index++) {
           const swaps = PREFIX_CONFUSIONS[set[index] ?? ""]
           if (!swaps) continue
@@ -697,7 +684,6 @@ export function recoverCollectorCandidates(
   return [...identities.values()]
 }
 
-// why: a code namespace can be shared between games (One Piece and Gundam both print STxx-xxx), so a collector code that also appears in the title band marks a wrong-layout read that must not vote a fallback in.
 export function codeInTitleBand(
   hint: CollectorHint,
   titleRows: readonly (readonly string[])[],

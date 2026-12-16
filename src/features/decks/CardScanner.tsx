@@ -698,9 +698,7 @@ export function CardScanner({
       nextPrinting.printingId !== last.printingId &&
       (wantsPrintingRefine || refined.artHashSelected),
     )
-    // why: an art-confirmed row already knows which parallel it is, so a different art means a different card is in view, not a better read of this one.
     if (last.artSelected && refined.artHashSelected && printingChanged) return
-    // why: a tied hash resolves the default printing, which may not support the finish the accepted one does.
     const committed = printingChanged
       ? nextPrinting
       : last.printingId
@@ -712,8 +710,9 @@ export function CardScanner({
       wantsPrintingRefine && nextPrinting
         ? printingEvidence(game, hint, lockedSet, nextPrinting)
         : last.evidence
+    const artSelected = last.artSelected || refined.artHashSelected === true
     if (!finishChanged && !printingChanged) {
-      lastAcceptedCard.current = { ...last, evidence: nextEvidence }
+      lastAcceptedCard.current = { ...last, artSelected, evidence: nextEvidence }
       return
     }
     const committedPrice = committed
@@ -737,6 +736,7 @@ export function CardScanner({
       printingId: committed?.printingId ?? last.printingId,
       setCode: committed?.setCode ?? last.setCode,
       collectorNumber: committed?.collectorNumber ?? last.collectorNumber,
+      artSelected,
       evidence: nextEvidence,
     }
     const scannerUpdate = {
@@ -998,7 +998,6 @@ export function CardScanner({
       }
       return
     }
-    // why: the layout and art suspects are computed once per frame so the fast path and the vote gate cannot disagree; a code the frame's real bottom band read is the card's own even when a tilted duplicate also lands in the title band, but the fallback lowest-card lines are not a bottom band.
     const stackedTitleLayout = Boolean(cardScanSpec(scanProfile).titleAfterTypeLine)
     const layoutSuspect = codeInTitleBand(
       frameBottomHint,
@@ -1010,7 +1009,6 @@ export function CardScanner({
       artHash: frameArtHash.current,
       printing: resolved.printing,
     })
-    // why: a name that spans several distinct cards must not silently add the catalog's default one; the resolved alternates already carry every same-name printing, so no extra catalog query runs.
     const ambiguousIdentity =
       stackedTitleLayout &&
       new Set(resolved.alternates.map((row) => row.cardId ?? row.printingId)).size > 1
@@ -1038,7 +1036,6 @@ export function CardScanner({
         if (!nameInFrame.current) setStatus("steady")
         return
       }
-      // why: two steady frames of the same misleading read can still add the wrong card, so a stacked-title profile needs an unambiguous read or collector evidence whose layout and art agree with the code's card, and a name spanning several cards needs the code the catalog confirms to pick one.
       if (
         !safeVoteAdd({
           printingLevelIdentity,

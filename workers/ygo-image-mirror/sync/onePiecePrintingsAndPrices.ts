@@ -151,7 +151,6 @@ export async function buildOnePiecePrintingsAndPrices(
   for (const card of cards) {
     if (seen.has(card.productId)) continue
     seen.add(card.productId)
-    // why: a reprint group shares the set code, and the original group's name is the one players know.
     if (
       !sets[card.setCode] ||
       (/revision|reprint/i.test(sets[card.setCode] ?? "") &&
@@ -192,7 +191,6 @@ export async function buildOnePiecePrintingsAndPrices(
     await mapConcurrent(groupsWithParallels, CONCURRENCY, async (related) => {
       const hashes: (string | undefined)[] = []
       for (const row of related) hashes.push(row[8] ? await readArtHash(row[8]) : undefined)
-      // why: a missing parallel image would let the closest available hash select the wrong printing.
       if (hashes.some((hash) => !hash)) return
       related.forEach((row, i) => {
         row[10] ??= ""

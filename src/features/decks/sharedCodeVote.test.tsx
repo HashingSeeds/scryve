@@ -25,7 +25,6 @@ jest.mock("expo-camera", () => ({
 
 let queueText: ((event: { nativeEvent: CardPhotoText }) => void) | undefined
 
-// why: One Piece ST07-013 is a real printing ("Prometheus") and the same printed code exists on a Gundam card, so the namespace is shared; Rocks.D.Xebec spans two distinct cards, and Zoro-Juurou names exactly one.
 const catalog = [
   {
     printingId: "tcg:st07-013",
@@ -138,13 +137,11 @@ test("shared ST code: wrong-layout and refuted-art reads never add; the genuine 
     }
   }
 
-  // why: the code text sits in the title band and the bottom band never read, so the layout marker blocks it.
   frame(wrongLayoutFrame)
   frame(wrongLayoutFrame)
   frame(wrongLayoutFrame)
   expect(onScanPrinting).not.toHaveBeenCalled()
 
-  // why: the code reads in its own band but the frame's art does not match the code's reference hash.
   frame(codeOnlyGundamFrame("ffffffffffffffff"))
   frame(codeOnlyGundamFrame("ffffffffffffffff"))
   expect(onScanPrinting).not.toHaveBeenCalled()
@@ -222,7 +219,6 @@ test("a name spanning several cards never adds the default; the code picks the c
     ],
     bottomLines: [],
   }
-  // why: two distinct cards share this name, so a name-only vote must not silently add the catalog's default card.
   frame(rocksNameOnly)
   frame(rocksNameOnly)
   frame(rocksNameOnly)
@@ -238,7 +234,74 @@ test("a name spanning several cards never adds the default; the code picks the c
   expect(onScanPrinting).toHaveBeenCalledWith(
     expect.objectContaining({ printingId: "tcg:op17-118" }),
   )
-  // why: a code the catalog cannot confirm must never pick the default card of an ambiguous name, whether the set is real with a wrong number or nonexistent.
+  view.unmount()
+})
+
+test("invalid collector codes on an ambiguous name never add, from fresh state", () => {
+  catalogDb.clearAll()
+  catalogDb.replacePrintings(
+    "onepiece",
+    catalog.map((row) => ({
+      game: "onepiece",
+      ...row,
+      nameNormalized: normalizePrintingName(row.name),
+      setName: row.setCode,
+      rarity: "r",
+      finishes: ["nonfoil"],
+      tcgplayerId: 1,
+    })),
+    "v1",
+  )
+  const onScanPrinting = jest.fn()
+  const view = render(
+    <ThemeProvider initialContext="dark">
+      <CardScanner
+        game="onepiece"
+        nameIndex={cardNameIndex(catalog.map((row) => row.name))}
+        singleton={false}
+        copiesInDeck={() => 0}
+        addCards={async (names) => names.map(() => ({}))}
+        onScanPrinting={onScanPrinting}
+        onClose={jest.fn()}
+      />
+    </ThemeProvider>,
+  )
+  const layout = { x: 0, y: 0, width: 400, height: 700 }
+  for (const laidOut of view.UNSAFE_getAllByType(View).filter((node) => node.props.onLayout))
+    fireEvent(laidOut, "layout", { nativeEvent: { layout }, persist: () => undefined })
+  const frame = (overrides: Partial<CardPhotoText>) => {
+    jest.useFakeTimers()
+    try {
+      queueText?.({
+        nativeEvent: {
+          width: 768,
+          height: 1024,
+          lines: [],
+          bottomLines: [],
+          cardCorners: [
+            { x: 100, y: 150 },
+            { x: 640, y: 150 },
+            { x: 640, y: 950 },
+            { x: 100, y: 950 },
+          ],
+          ...overrides,
+        },
+      })
+      act(() => {
+        jest.advanceTimersByTime(0)
+      })
+    } finally {
+      jest.useRealTimers()
+    }
+  }
+  const rocksNameOnly: Partial<CardPhotoText> = {
+    lines: [
+      { text: "CHARACTER", x: 240, y: 850, width: 160, height: 22, angle: 0, confidence: 1 },
+      { text: "Rocks.D.Xebec", x: 120, y: 880, width: 300, height: 30, angle: 0, confidence: 1 },
+      { text: "Rocks Pirates", x: 200, y: 916, width: 200, height: 22, angle: 0, confidence: 1 },
+    ],
+    bottomLines: [],
+  }
   const realSetWrongNumber: Partial<CardPhotoText> = {
     ...rocksNameOnly,
     bottomLines: [
@@ -248,7 +311,7 @@ test("a name spanning several cards never adds the default; the code picks the c
   frame(realSetWrongNumber)
   frame(realSetWrongNumber)
   frame(realSetWrongNumber)
-  expect(onScanPrinting).toHaveBeenCalledTimes(1)
+  expect(onScanPrinting).not.toHaveBeenCalled()
   const nonexistentSet: Partial<CardPhotoText> = {
     ...rocksNameOnly,
     bottomLines: [
@@ -258,7 +321,67 @@ test("a name spanning several cards never adds the default; the code picks the c
   frame(nonexistentSet)
   frame(nonexistentSet)
   frame(nonexistentSet)
-  expect(onScanPrinting).toHaveBeenCalledTimes(1)
+  expect(onScanPrinting).not.toHaveBeenCalled()
+  view.unmount()
+})
+
+test("a unique-name read adds without a code, from fresh state", () => {
+  catalogDb.clearAll()
+  catalogDb.replacePrintings(
+    "onepiece",
+    catalog.map((row) => ({
+      game: "onepiece",
+      ...row,
+      nameNormalized: normalizePrintingName(row.name),
+      setName: row.setCode,
+      rarity: "r",
+      finishes: ["nonfoil"],
+      tcgplayerId: 1,
+    })),
+    "v1",
+  )
+  const onScanPrinting = jest.fn()
+  const view = render(
+    <ThemeProvider initialContext="dark">
+      <CardScanner
+        game="onepiece"
+        nameIndex={cardNameIndex(catalog.map((row) => row.name))}
+        singleton={false}
+        copiesInDeck={() => 0}
+        addCards={async (names) => names.map(() => ({}))}
+        onScanPrinting={onScanPrinting}
+        onClose={jest.fn()}
+      />
+    </ThemeProvider>,
+  )
+  const layout = { x: 0, y: 0, width: 400, height: 700 }
+  for (const laidOut of view.UNSAFE_getAllByType(View).filter((node) => node.props.onLayout))
+    fireEvent(laidOut, "layout", { nativeEvent: { layout }, persist: () => undefined })
+  const frame = (overrides: Partial<CardPhotoText>) => {
+    jest.useFakeTimers()
+    try {
+      queueText?.({
+        nativeEvent: {
+          width: 768,
+          height: 1024,
+          lines: [],
+          bottomLines: [],
+          cardCorners: [
+            { x: 100, y: 150 },
+            { x: 640, y: 150 },
+            { x: 640, y: 950 },
+            { x: 100, y: 950 },
+          ],
+          ...overrides,
+        },
+      })
+      act(() => {
+        jest.advanceTimersByTime(0)
+      })
+    } finally {
+      jest.useRealTimers()
+    }
+  }
   const zoroNameOnly: Partial<CardPhotoText> = {
     lines: [
       { text: "CHARACTER", x: 240, y: 850, width: 160, height: 22, angle: 0, confidence: 1 },
@@ -267,7 +390,6 @@ test("a name spanning several cards never adds the default; the code picks the c
     ],
     bottomLines: [],
   }
-  // why: exactly one card carries this name, so the genuine unique read still adds.
   frame(zoroNameOnly)
   frame(zoroNameOnly)
   expect(onScanPrinting).toHaveBeenCalledWith(
@@ -333,7 +455,6 @@ test("shared ST code: a glare-saturated hash delays one frame but a corrected ha
       jest.useRealTimers()
     }
   }
-  // why: a glare-saturated art hash delays the corroborated read one frame, and a corrected hash must not stay blocked.
   frame({ ...genuineFrame, artHash: "ffffffffffffffff" })
   expect(onScanPrinting).not.toHaveBeenCalled()
   frame(genuineFrame)
@@ -344,7 +465,6 @@ test("shared ST code: a glare-saturated hash delays one frame but a corrected ha
 })
 
 test("pokemon keeps its original two-frame vote when a peeking card shares the band", () => {
-  // why: only stacked-title profiles (One Piece) apply the stacked-band safety checks.
   expect(
     safeVoteAdd({
       printingLevelIdentity: true,

@@ -1409,10 +1409,9 @@ export function CardSearch({
       return previous
     }
     const printing = catalogDb.getPrinting(game, update.printingId)
-    // why: a corrected printing can be a different card, so on One Piece its category follows the new card.
     const category =
       !previous.scryfallId && game === "onepiece" && printing?.cardId
-        ? (catalogDb.getLocalCard(game, printing.cardId)?.category ?? previous.category)
+        ? catalogDb.getLocalCard(game, printing.cardId)?.category
         : previous.category
     const updated: ListEntry = {
       ...previous,
@@ -1423,12 +1422,11 @@ export function CardSearch({
             setCode: update.setCode,
             collectorNumber: update.collectorNumber,
             cardId: printing?.cardId ?? previous.cardId,
-            category,
+            ...(category ? { category } : {}),
           }),
       imageUrl: update.imageUrl ?? previous.imageUrl,
       smallImageUrl: update.smallImageUrl ?? update.imageUrl ?? previous.smallImageUrl,
     }
-    // why: a section the card auto-landed in follows the corrected card; one a person chose stays.
     if (
       !previous.scryfallId &&
       previous.section !== undefined &&

@@ -86,6 +86,7 @@ describe("decideScan", () => {
       read: { name: "Trafalgar Law", similarity: 1 },
       hintCollectorNumber: "OP01-002",
       hintSetCode: "op01",
+      confirmedCode: true,
       resolved: resolveScannedPrinting("onepiece", "Trafalgar Law", {
         setCode: "op01",
         collectorNumber: "OP01-002",
@@ -124,7 +125,6 @@ describe("decideScan", () => {
   })
 
   it("keeps collector fallback and exact-name-only reads as candidates, like the two-frame vote", () => {
-    // why: production accepts the collector fallback and an exact name without code evidence only after a second steady frame, so one replayed frame cannot.
     const fallback = decideScan({
       detected: true,
       printingLevelIdentity: true,
@@ -133,6 +133,7 @@ describe("decideScan", () => {
       usedCollectorFallback: true,
       hintCollectorNumber: "OP01-002",
       hintSetCode: "op01",
+      confirmedCode: true,
       resolved: {
         printing: { printingId: "tcg:1", setCode: "op01", collectorNumber: "OP01-002" },
       },
@@ -335,7 +336,6 @@ describe("existing-game replay regression", () => {
     const spec = cardScanSpec("onepiece")
     expect(spec.ocrBands[0]).toEqual({ top: 0.82, bottom: 0.93 })
     expect(spec.artBand).toEqual({ top: 0.12, bottom: 0.45 })
-    // why: the parallel must stay resolvable as its own printing through the production resolver.
     const parallel = resolveScannedPrinting(
       "onepiece",
       "Monkey.D.Luffy",

@@ -57,7 +57,6 @@ export function printingEvidence(
   return "none"
 }
 
-// why: the single-frame fast path skips the two-frame vote only for an exact, detected, freshly read name whose evidence carries set-or-number for games with printing-level identity.
 export function fastExactGate(input: {
   similarity: number
   matchedOneFace?: boolean
@@ -76,7 +75,6 @@ export function fastExactGate(input: {
   )
 }
 
-// why: two steady frames of the same misleading read can still add the wrong card; the checks apply only to stacked-title profiles, and there a collector read is necessary but never sufficient because a wrong-layout code, refuted art, a name spanning several distinct cards, or a code the catalog cannot confirm still names the wrong card.
 export function safeVoteAdd(input: {
   printingLevelIdentity: boolean
   stackedTitleLayout?: boolean
@@ -95,7 +93,6 @@ export function safeVoteAdd(input: {
   return Boolean(input.collectorNumber) || (input.conflictingNames === 0 && !input.sublineSuspect)
 }
 
-// why: a shared code namespace (One Piece and Gundam both print STxx-xxx) makes a code-only read ambiguous across games; the frame's own art hash refutes the code's card when no reference is within the same tolerance art selection uses.
 export function artRefutesCode(input: {
   artHash?: string
   printing?: Pick<{ artHash?: string }, "artHash">
@@ -105,7 +102,6 @@ export function artRefutesCode(input: {
   return distance !== undefined && distance > ART_HASH_MATCH_DISTANCE
 }
 
-// why: confusable-code lines fail strict parsing while still carrying the real code; recovery proposes class-level repairs and accepts only what the catalog confirms and the frame's independent name read corroborates, keeping the two-frame vote and confirmed-code guards intact.
 export function recoverCollectorRead(input: {
   game: string
   topRead?: CardNameMatch
@@ -113,7 +109,6 @@ export function recoverCollectorRead(input: {
   profile?: CollectorScanProfile
 }): { read: CardNameMatch; usedCollectorFallback: true; hint: CollectorHint } | undefined {
   if (!input.profile) return undefined
-  // why: the title read is the reliable identity; lower-frame text (rules mentions, print marks) must not corroborate a code, and keys under four letters match too broadly (a lone "S").
   const titleKey = input.topRead ? matchKey(input.topRead.name) : undefined
   if (!titleKey || titleKey.length < 4) return undefined
   const candidates: CatalogPrinting[] = []
@@ -129,13 +124,11 @@ export function recoverCollectorRead(input: {
     }
   }
   const corroborated = candidates.filter((printing) => matchKey(printing.name) === titleKey)
-  // why: different cards can share a name (OP17-118 and OP17-039 of Rocks.D.Xebec), so recovery requires the corroborated candidates to agree on one card id.
   const cardIds = new Set(corroborated.map((printing) => printing.cardId ?? printing.printingId))
   if (corroborated.length === 0 || cardIds.size !== 1) return undefined
   return {
     read: { name: corroborated[0].name, similarity: 0.99 },
     usedCollectorFallback: true,
-    // why: the catalog row's own identity is authoritative, so resolution uses the confirmed code instead of the OCR guess.
     hint: {
       setCode: corroborated[0].setCode,
       collectorNumber: corroborated[0].collectorNumber,
@@ -272,7 +265,6 @@ export function reconcileReadWithHint(
         }
       }
     }
-    // why: a confusable-code line fails strict parsing entirely, so a recovered code that the catalog confirms and the frame's own name read corroborates upgrades a name-only read before it resolves to a default printing.
     if (context?.bottomLines?.length && context.profile && !hint.collectorNumber) {
       const recovered = recoverCollectorRead({
         game,
@@ -290,16 +282,6 @@ export function reconcileReadWithHint(
   // why: similarity below 1 keeps collector-strip fallback behind the 2-frame vote so a single OCR typo never false-scans.
   if (uniqueNames.length === 1) {
     return { read: { name: uniqueNames[0], similarity: 0.99 }, usedCollectorFallback: true }
-  }
-  // why: a confusable-code line fails strict parsing entirely, so a recovered code that the catalog confirms and the frame's own name read corroborates produces a read even when the title window missed the name.
-  if (context?.bottomLines?.length && context.profile && !hint.collectorNumber) {
-    const recovered = recoverCollectorRead({
-      game,
-      topRead,
-      lines: context.bottomLines,
-      profile: context.profile,
-    })
-    if (recovered) return { ...recovered, recoveredHint: recovered.hint }
   }
   return { read: undefined, usedCollectorFallback: false }
 }

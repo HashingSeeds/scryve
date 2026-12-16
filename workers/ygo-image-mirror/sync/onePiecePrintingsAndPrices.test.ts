@@ -137,3 +137,46 @@ describe("onePiecePrintingsAndPrices", () => {
     ).toBe(450)
   })
 })
+
+test("same-code printings get no art hash when any reference image is unavailable", async () => {
+  const fetcher = jest.fn(async (input: string | URL | Request) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url
+    if (url.endsWith("/68/groups")) {
+      return jsonResponse({
+        results: [{ groupId: 3188, name: "OP01: Romance Dawn", abbreviation: "OP01" }],
+      })
+    }
+    if (url.endsWith("/68/3188/products")) {
+      return jsonResponse({
+        results: [
+          {
+            productId: 453505,
+            name: "Trafalgar Law (002)",
+            imageUrl: "https://tcgplayer-cdn.tcgplayer.com/product/453505_200w.jpg",
+            extendedData: [{ name: "Number", value: "OP01-002" }],
+          },
+          {
+            productId: 453598,
+            name: "Trafalgar Law (002) (Parallel)",
+            imageUrl: "https://tcgplayer-cdn.tcgplayer.com/product/453598_200w.jpg",
+            extendedData: [{ name: "Number", value: "OP01-002" }],
+          },
+        ],
+      })
+    }
+    if (url.endsWith("/68/3188/prices")) {
+      return jsonResponse({
+        results: [{ productId: 453505, subTypeName: "Normal", marketPrice: 1.25 }],
+      })
+    }
+    return new Response("Not found", { status: 404 })
+  }) as unknown as typeof fetch
+
+  const readArtHash = jest.fn(async (url: string) =>
+    url.endsWith("/453505_200w.jpg") ? "0c0c88b024267650" : undefined,
+  )
+  const { printingsPack } = await buildOnePiecePrintingsAndPrices(fetcher, undefined, readArtHash)
+  const decoded = decodeMtgPrintingsPack(printingsPack)
+  expect(decoded.printings.filter((printing) => printing.artHash)).toHaveLength(0)
+  expect(readArtHash).toHaveBeenCalledTimes(2)
+})

@@ -12,7 +12,6 @@ export type ResolvedPrintingLike =
 export type ScanDecisionKind = "accept" | "candidate" | "no_detection"
 
 export type ScanDecision = {
-  // why: the replay cannot cast the second steady frame, so a candidate reports whether a live session's next frame would add or stay blocked by the same rule production applies.
   vote?: "eligible" | "blocked"
   decision: ScanDecisionKind
   identity: "confirmed" | "none"
@@ -72,7 +71,6 @@ export function decideScan(input: {
       reason: "no catalog printing matched the read",
     }
   }
-  // why: only the production fast path accepts in one frame, and the vote-safety rule decides whether a live second frame could accept the read at all; a wrong-layout code or refuted art makes even the fast path's identity suspect.
   const voteSafe = safeVoteAdd({
     printingLevelIdentity: input.printingLevelIdentity,
     stackedTitleLayout: input.stackedTitleLayout,
@@ -97,10 +95,8 @@ export function decideScan(input: {
       evidence: input.evidence,
     }) &&
     voteSafe
-  // why: the replay cannot cast the second steady frame, so a candidate reports whether that frame would be vote-eligible or blocked by the same rule production applies.
   const vote: "eligible" | "blocked" = voteSafe ? "eligible" : "blocked"
   const siblings = (input.sameCodePrintings ?? []).length
-  // why: same-code siblings of one card are variants the picker resolves; only same-code siblings of different cards make the printing ambiguous.
   const variantOnly =
     siblings > 1 &&
     new Set((input.sameCodePrintings ?? []).map((row) => row.cardId ?? row.printingId)).size === 1
@@ -115,11 +111,10 @@ export function decideScan(input: {
     ? "confirmed"
     : siblings > 1 && !variantOnly
       ? "ambiguous"
-      : input.hintCollectorNumber && !variantOnly
+      : input.hintCollectorNumber && input.confirmedCode && !variantOnly
         ? "confirmed"
         : "default"
   if (!accepted) {
-    // why: the collector fallback, an art-only confirm, a weak name read, and ambiguous name-only reads are all second-frame decisions in production, which one replayed frame cannot cast.
     return {
       decision: "candidate",
       vote,
