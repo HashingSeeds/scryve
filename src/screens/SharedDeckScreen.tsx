@@ -50,7 +50,6 @@ type SharedDeckScreenProps = {
   /** why: called once any local game in play has been settled. */
   onPlay: (deckKey: string, previous?: PreviousGame) => void
   onSaved: (deckId: string) => void
-  /** why: the link is the owner's own deck, so the route sends them to it instead of the viewer. */
   onOwned?: (deckId: string) => void
 }
 

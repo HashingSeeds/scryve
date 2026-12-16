@@ -1968,7 +1968,6 @@ export const shared = query({
     const found = await sharedDeckVersion(ctx, args.token)
     if (!found) return null
     const { deck, version } = found
-    // why: only the owner's own view learns the deck id, so a public link never leaks it.
     const identity = await ctx.auth.getUserIdentity()
     const viewer = identity
       ? await ctx.db
