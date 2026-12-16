@@ -129,6 +129,7 @@ function detail(cards = [row("Island", 2)]): NonNullable<DeckViewInput["detail"]
     capacity: { used: 1, limit: 1, premium: false, canCreate: false },
     record: noGames,
     shared: false,
+    shareMode: "view",
     analyticsLocked: false,
   }
 }
