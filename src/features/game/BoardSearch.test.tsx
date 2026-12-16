@@ -295,9 +295,10 @@ describe("BoardSearch", () => {
     type("trample")
     expect(rowKeys()).toEqual(["term:Trample", "rule:702.19", "card:trampler"])
     fireEvent.press(screen.getByTestId("board-search-row-term:Trample"))
-    expect(onRules).toHaveBeenCalledWith("mtg", "702.19", false)
+    expect(onRules).toHaveBeenNthCalledWith(1, "mtg", "702.19", false)
     fireEvent.press(screen.getByTestId("board-search-row-rule:702.19"))
-    expect(onRules).toHaveBeenLastCalledWith("mtg", "702.19", false)
+    expect(onRules).toHaveBeenCalledTimes(2)
+    expect(onRules).toHaveBeenNthCalledWith(2, "mtg", "702.19", false)
     expect(onLeave).not.toHaveBeenCalled()
   })
 
@@ -306,7 +307,7 @@ describe("BoardSearch", () => {
     fireEvent.press(screen.getByTestId("board-search-tab-rules"))
     type("trample")
     fireEvent.press(screen.getByTestId("board-search-row-rule:702.19"))
-    expect(onRules).toHaveBeenLastCalledWith("mtg", "702.19", true)
+    expect(onRules).toHaveBeenNthCalledWith(1, "mtg", "702.19", true)
     expect(onLeave).not.toHaveBeenCalled()
     expect(field().props.value).toBe("trample")
     expect(screen.getByTestId("board-search-tab-rules").props.accessibilityState).toMatchObject({
@@ -314,9 +315,30 @@ describe("BoardSearch", () => {
     })
     expect(rowKeys()).toEqual(["term:Trample", "rule:702.19"])
     fireEvent.press(screen.getByTestId("board-search-row-term:Trample"))
-    expect(onRules).toHaveBeenLastCalledWith("mtg", "702.19", true)
+    expect(onRules).toHaveBeenCalledTimes(2)
+    expect(onRules).toHaveBeenNthCalledWith(2, "mtg", "702.19", true)
     expect(onLeave).not.toHaveBeenCalled()
     expect(field().props.value).toBe("trample")
+  })
+
+  it("holds the list size when opening a rule dismisses the keyboard, so the place survives", () => {
+    Object.assign(mockKeyboard, { isVisible: true, height: 300 })
+    const view = renderSearch()
+    fireEvent(screen.getByTestId("board-search-header"), "layout", {
+      nativeEvent: { layout: { height: 86 } },
+    })
+    type("trample")
+    const { height } = Dimensions.get("window")
+    expect(screen.getByTestId("board-search-results")).toHaveStyle({
+      maxHeight: height - 8 - 86 - 300 - 12,
+    })
+    fireEvent.press(screen.getByTestId("board-search-row-rule:702.19"))
+    Object.assign(mockKeyboard, { isVisible: false, height: 0 })
+    fireEvent.press(screen.getByTestId("board-search-tab-settings"))
+    expect(screen.getByTestId("board-search-results")).toHaveStyle({
+      maxHeight: height - 8 - 86 - 300 - 12,
+    })
+    view.unmount()
   })
 
   it("closes card details back onto the same search, and keeps it under a rule opened from the card", () => {

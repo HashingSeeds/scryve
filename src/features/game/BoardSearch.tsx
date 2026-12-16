@@ -124,6 +124,11 @@ export function BoardSearch({
     openRulings?: boolean
     focusRulingKey?: string
   }>()
+  // why: dismissing the keyboard grows the list and Android clamps the scroll offset, losing the player's place; hold the pre-dismiss viewport until the search closes.
+  const [holdKeyboard, setHoldKeyboard] = useState(0)
+  const holdViewport = () => {
+    if (keyboard > 0) setHoldKeyboard(keyboard)
+  }
   const cardSheet = useSheetPresence(focusedCard)
   const shownSelection = cardSheet.shown
   const shownCard = shownSelection?.card
@@ -216,6 +221,7 @@ export function BoardSearch({
     if (!rules || !system) return
     if (ruleId) {
       // why: an unhelpful rule should return to the same search, so the rules sheet opens over it and the query, tab, results and list position survive dismissal.
+      holdViewport()
       Keyboard.dismiss()
       onRules?.(system, ruleId, midGame)
       return
@@ -226,10 +232,12 @@ export function BoardSearch({
     switch (target.kind) {
       case "card":
         reportCardSearch(index + 1, target.card.name)
+        holdViewport()
         Keyboard.dismiss()
         return setFocusedCard({ card: target.card })
       case "ruling":
         reportRuleSearch.pickCard(index + 1, target.card.name)
+        holdViewport()
         Keyboard.dismiss()
         return setFocusedCard({
           card: target.card,
@@ -260,6 +268,7 @@ export function BoardSearch({
     field.current?.blur()
     Keyboard.dismiss()
     setTab("all")
+    setHoldKeyboard(0)
     update({ focused: false, query: "" })
   }
 
@@ -269,7 +278,8 @@ export function BoardSearch({
   }
   const top = insets.top + 8
   const animateFully = useReducedMotion() === false
-  const listHeight = height - top - headerHeight - Math.max(keyboard, insets.bottom) - spacing.sm
+  const listHeight =
+    height - top - headerHeight - Math.max(keyboard || holdKeyboard, insets.bottom) - spacing.sm
 
   return (
     <>
