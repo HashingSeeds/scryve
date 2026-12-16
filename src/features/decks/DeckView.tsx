@@ -737,6 +737,7 @@ export function DeckView({
           visible={checkoutOpen}
           game={game}
           items={ownership.items}
+          titleTx={buyMissingCount > 0 ? "decks:collection.buyMissing" : "decks:collection.buyDeck"}
           picks={printingPicks}
           onPicksChange={setPrintingPicks}
           includeSideboard={commanderSideboard && sideCount > 0 ? includeSideboard : undefined}

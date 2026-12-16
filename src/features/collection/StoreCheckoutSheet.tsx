@@ -278,6 +278,8 @@ export function StoreCheckoutSheet({
   const [picking, setPicking] = useState<{ line: CheckoutLine; store: Store }>()
   const [toBuyAdded, setToBuyAdded] = useState<number>()
   const [ignoreOwned, setIgnoreOwned] = useState(false)
+  // why: each opening starts from what its action promised; Buy missing must not reopen still buying owned copies.
+  if (!visible && ignoreOwned) setIgnoreOwned(false)
   // why: a player may want a fresh copy of every card rather than pulling theirs out of binders or other decks.
   const ownsSome = items.some((item) => item.owned > 0)
   // why: with nothing missing, the only order left is fresh copies of cards the player owns.
