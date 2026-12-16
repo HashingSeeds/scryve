@@ -1,7 +1,7 @@
 import { pathToFileURL } from "node:url"
 import { gzipSync } from "node:zlib"
 
-import { referenceArtHash } from "./referenceArtHash"
+import { fetchReferenceArtHash } from "./referenceArtHash"
 import {
   extendedDataValue,
   fetchTcgcsvGroupPrices,
@@ -31,8 +31,8 @@ import { mirrorOrigin } from "./index"
 
 const TCGCSV_ONE_PIECE_CATEGORY_ID = 68
 const CONCURRENCY = 8
-const MIN_PRINTINGS = 1_500
-const MIN_PRICES = 1_000
+export const MIN_PRINTINGS = 1_500
+export const MIN_PRICES = 1_000
 const ONE_PIECE_PRINTINGS_PATH = printingsPackPath("onepiece")
 const ONE_PIECE_PRICES_PATH = pricesPackPath("onepiece")
 
@@ -253,17 +253,7 @@ export async function syncOnePiecePrintingsAndPrices(options: SyncOptions) {
   const { printingsPack, pricesPack } = await buildOnePiecePrintingsAndPrices(
     fetcher,
     report,
-    async (imageUrl) => {
-      try {
-        const response = await fetcher(imageUrl, { signal: AbortSignal.timeout(15_000) })
-        if (response.ok) {
-          return referenceArtHash(Buffer.from(await response.arrayBuffer()), ONE_PIECE_ART_BAND)
-        }
-      } catch {
-        return undefined
-      }
-      return undefined
-    },
+    (url) => fetchReferenceArtHash(fetcher, url, ONE_PIECE_ART_BAND),
   )
   const printingsJson = JSON.stringify(printingsPack)
   const pricesJson = JSON.stringify(pricesPack)
