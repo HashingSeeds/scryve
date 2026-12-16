@@ -22,10 +22,14 @@ import { systemDefinition } from "../../../convex/lib/systems"
 const noopSubscribe = () => () => {}
 const loadedDatasetVersion = () => loadedMagicCards?.()?.versionMs
 
-// why: beta-only games (gundam) have no backend system, so byCatalogId rejects them; the synced local catalog is the only details source.
-function localCatalogDetails(game: string, cardId: string) {
+function localCatalogDetails(
+  game: string,
+  { cardId, printingId }: { cardId?: string; printingId?: string },
+) {
   const printing =
-    catalogDb.getPrinting(game, cardId) ?? catalogDb.findPrintingsByCardId(game, cardId)[0]
+    (printingId ? catalogDb.getPrinting(game, printingId) : undefined) ??
+    (cardId ? catalogDb.getPrinting(game, cardId) : undefined) ??
+    (cardId ? catalogDb.findPrintingsByCardId(game, cardId)[0] : undefined)
   return printing ? catalogCardDetails(printing) : undefined
 }
 
@@ -119,8 +123,17 @@ export function useCardDetails(card?: CardLookup, requireCommanderRules = false)
         return
       }
       if (offline) {
+        const local =
+          catalogProvider === undefined && !magicId && catalogCardId
+            ? localCatalogDetails(game, { cardId: catalogCardId, printingId })
+            : undefined
         if (warmed && !detailsByKey[detailKey])
           setDetailsByKey((current) => ({ ...current, [detailKey]: warmed }))
+        if (local && !warmed) {
+          saveCardDetails({ [detailKey]: local })
+          setDetailsByKey((current) => ({ ...current, [detailKey]: local }))
+          return
+        }
         if (active) setFailure({ key: detailKey, message: translate("decks:cardDetails.offline") })
         return
       }
@@ -133,7 +146,7 @@ export function useCardDetails(card?: CardLookup, requireCommanderRules = false)
             })
           : catalogCardId
             ? catalogProvider === undefined
-              ? localCatalogDetails(game, catalogCardId)
+              ? localCatalogDetails(game, { cardId: catalogCardId, printingId })
               : catalogCardDetails(await byCatalogId({ game, cardId: catalogCardId, deviceId }))
             : catalogProvider === "tcgdex" && originalReference
               ? catalogCardDetails(await byPokemonReference({ name, originalReference, deviceId }))
