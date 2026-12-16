@@ -328,7 +328,7 @@ export function RulesScreen({
   const searching = home && Boolean(query.trim())
   const { fontScale } = useWindowDimensions()
   const resultText = Math.ceil(
-    ($sizeStyles.sm.lineHeight + theme.spacing.xxxs + 2 * $sizeStyles.xs.lineHeight) * fontScale,
+    ($sizeStyles.sm.lineHeight + theme.spacing.xxxs + 3 * $sizeStyles.xs.lineHeight) * fontScale,
   )
   const resultRow: ViewStyle | undefined = searching
     ? { height: resultText + 2 * theme.spacing.sm + 1, overflow: "hidden" }
@@ -653,7 +653,8 @@ export function RulesScreen({
               ) : null}
               <Text size="xs" tone="dim" style={$ruleId} text={item.rule.id} />
             </View>
-            <Text size="xs" tone="dim" numberOfLines={2}>
+            {/* why: the combat rule’s decisive clause follows its long opening, so give rule previews another line. */}
+            <Text size="xs" tone="dim" numberOfLines={3}>
               {segments.map((segment, segmentIndex) =>
                 segment.matched ? (
                   <Text key={segmentIndex} size="xs" weight="medium" text={segment.text} />

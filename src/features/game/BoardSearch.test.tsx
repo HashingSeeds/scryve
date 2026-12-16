@@ -4,6 +4,7 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react-n
 
 import { Text } from "@/components/Text"
 import { openCards } from "@/features/library/openCards"
+import type { ComprehensiveRules } from "@/features/rules/comprehensiveRules"
 import { catalogDb } from "@/storage/catalogDb"
 import { ThemeProvider } from "@/theme/context"
 import { captureAnalytics } from "@/utils/analytics"
@@ -15,6 +16,7 @@ jest.mock("@/utils/analytics", () => ({
   captureAnalytics: jest.fn(),
 }))
 
+let mockStoredRules: ComprehensiveRules | undefined
 const mockEvents = jest.fn()
 const mockKeyboard = { isVisible: false, height: 0 }
 jest.mock("react-native-keyboard-controller", () => ({
@@ -42,7 +44,9 @@ jest.mock("@/features/rules/rulesSource", () => {
   )
   return {
     loadStoredRules: (source: Parameters<typeof actual.loadStoredRules>[0]) =>
-      source?.format === "bundled" ? actual.loadStoredRules(source) : { rules: {} },
+      source?.format === "bundled"
+        ? actual.loadStoredRules(source)
+        : { rules: mockStoredRules ?? {} },
     downloadRules: jest.fn(),
   }
 })
@@ -170,6 +174,7 @@ const rowKeys = () =>
 
 beforeEach(() => {
   jest.clearAllMocks()
+  mockStoredRules = undefined
   catalogDb.clearAll()
   Object.assign(mockKeyboard, { isVisible: false, height: 0 })
 })
@@ -302,6 +307,36 @@ describe("BoardSearch", () => {
     expect(onLeave).not.toHaveBeenCalled()
   })
 
+  it("searches real rule text through partial queries and opens the matching rule over the search", () => {
+    const text =
+      "Tapping or untapping a creature that’s already been declared as an attacker or blocker doesn’t remove it from combat and doesn’t prevent its combat damage."
+    mockStoredRules = {
+      chapters: [
+        {
+          id: "5",
+          title: "Turn Structure",
+          sections: [
+            { id: "506", title: "Combat Phase", rules: [{ id: "506.4b", text, examples: [] }] },
+          ],
+        },
+      ],
+      glossary: [],
+      notice: [],
+    }
+    renderSearch("mtg", go, true)
+    fireEvent.press(screen.getByTestId("board-search-tab-rules"))
+    for (const query of ["blocker tap", "blocker tapped", "blocker tapped by attacker"]) {
+      type(query)
+      expect(screen.getByTestId("board-search-row-rule:506.4b")).toHaveTextContent(
+        /doesn’t remove it from combat/,
+      )
+    }
+    fireEvent.press(screen.getByTestId("board-search-row-rule:506.4b"))
+    expect(onRules).toHaveBeenLastCalledWith("mtg", "506.4b", true)
+    expect(field().props.value).toBe("blocker tapped by attacker")
+    expect(onLeave).not.toHaveBeenCalled()
+  })
+
   it("keeps the same search under a rule, so the player can try the next result", () => {
     renderSearch("mtg", go, true)
     fireEvent.press(screen.getByTestId("board-search-tab-rules"))
@@ -405,7 +440,7 @@ describe("BoardSearch", () => {
     expect(
       within(row)
         .UNSAFE_getAllByType(Text)
-        .some((node) => node.props.numberOfLines === 2),
+        .some((node) => node.props.numberOfLines === 3),
     ).toBe(true)
   })
 

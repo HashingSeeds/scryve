@@ -299,6 +299,8 @@ function cardsWithText(
   const keep = (position: number) =>
     !shown.has(cardAt(position).name) && matchesSearch(cardAt(position), search)
   const typed = textPositions(magicCards, key, keep, true)
+  const doubled = /\bdouble\b/.test(key) ? key.replace(/\bdouble\b/g, "twice") : undefined
+  const equivalent = doubled ? textPositions(magicCards, doubled, keep, true) : undefined
   const concepts = Object.entries(TEXT_CONCEPTS).flatMap(([concept, wordings]) =>
     ` ${key} `.includes(` ${concept} `)
       ? wordings.map((wording) => key.replace(concept, wording))
@@ -306,6 +308,7 @@ function cardsWithText(
   )
   const exact = [
     ...typed.exact.map((position) => ({ position, phrase: key })),
+    ...(equivalent?.exact ?? []).map((position) => ({ position, phrase: doubled! })),
     ...concepts.flatMap((phrase) =>
       textPositions(magicCards, phrase, keep, false).exact.map((position) => ({
         position,
@@ -317,6 +320,8 @@ function cardsWithText(
   const listed = new Map<number, { phrase: string; printed: boolean }>()
   for (const { position, phrase } of exact)
     if (!listed.has(position)) listed.set(position, { phrase, printed: true })
+  for (const position of equivalent?.others ?? [])
+    if (!listed.has(position)) listed.set(position, { phrase: "twice", printed: true })
   for (const position of typed.others)
     if (!listed.has(position)) listed.set(position, { phrase: longest, printed: false })
   return [...listed].slice(0, TEXT_RESULTS).map(([position, { phrase, printed }]) => {

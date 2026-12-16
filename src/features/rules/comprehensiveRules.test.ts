@@ -9,6 +9,7 @@ import {
   prepareSearchIndex,
   searchIndex,
   searchRules,
+  stemRuleWord,
   type ComprehensiveRules,
 } from "./comprehensiveRules"
 import { MAGIC_RULE_REFERENCE, parseMagicRules } from "./magicRules"
@@ -153,6 +154,26 @@ describe("excerptSegments", () => {
     ])
   })
 
+  it("backs up to the sentence before the match instead of opening mid-sentence", () => {
+    const text =
+      "The first sentence sets the scene at length for the reader. A creature can’t attack unless it has haste and the block is declared."
+    expect(
+      excerptSegments(text, new Set(["attack"]), undefined, 30)
+        .map((segment) => segment.text)
+        .join(""),
+    ).toBe("…A creature can’t attack unless it has haste and the block is declared.")
+  })
+
+  it("does not treat the elided “. . .” as a sentence end", () => {
+    const text =
+      "…blocked, . . .” triggers if no creatures are declared as blockers for that creature. It will trigger even if the creature was never declared as an attacker (for example, if it entered the battlefield attacking)."
+    const joined = excerptSegments(text, new Set(["blocker"]), undefined, 55)
+      .map((segment) => segment.text)
+      .join("")
+    expect(joined).toContain(". . .” triggers")
+    expect(joined.startsWith("…triggers")).toBe(false)
+  })
+
   it("keeps short rules uncropped even when the match is near the end", () => {
     const text = "A commander cast from the command zone costs an additional {2} (commander tax)."
     expect(excerptSegments(text, new Set(["tax"]), undefined, 60)).toEqual([
@@ -258,12 +279,69 @@ describe("searchRules ranking", () => {
     expect(ids("wrath")[0]).toBe("701.8b")
   })
 
+  it("stems the rules' “destruction” to the player's “destroy”", () => {
+    expect(stemRuleWord("destruction")).toBe("destroy")
+    expect(stemRuleWord("destroyed")).toBe("destroy")
+    expect(stemRuleWord("destroying")).toBe("destroy")
+    expect(stemRuleWord("destroy")).toBe("destroy")
+  })
+
   it("reads partly typed slang as the rules' wording", () => {
     expect(ids("wrat")[0]).toBe("701.8b")
   })
 
   it("finds a rule by a player's phrasing that shares none of its words", () => {
     expect(ids("recast general")[0]).toBe("903.8")
+  })
+
+  it("lifts a long rule a phrasing answers out of the boilerplate that buried it", () => {
+    const filler = `The game continues with its other permanents and players in the usual order while everything resolves normally. `
+    const buried: ComprehensiveRules = {
+      chapters: [
+        {
+          id: "1",
+          title: "Game Concepts",
+          sections: [
+            {
+              id: "100",
+              title: "General",
+              rules: [
+                rule("100.1", "Destroy."),
+                rule("100.2", "A destroyed ability was destroyed by a destroying effect."),
+                rule("100.3", "The ability that was destroyed stays destroyed."),
+                rule("100.4", "An ability can be destroyed and the destroyed ability is gone."),
+                rule(
+                  "100.1a",
+                  `An ability exists on the stack independently of its source, and destruction or removal of the source later won't affect it. ${filler.repeat(12)}Whether the source was destroyed or merely left, the ability stays.`,
+                ),
+              ],
+            },
+          ],
+        },
+      ],
+      glossary: [],
+      notice: [],
+      phrasings: {
+        "100.1a": ["does destroying the source stop the ability"],
+      },
+      references: MAGIC_RULE_REFERENCE,
+    }
+    const at = searchRules(buried, "ability destroyed")
+      .map((result) => (result.kind === "term" ? result.entry.term : result.rule.id))
+      .indexOf("100.1a")
+    expect(at).toBeGreaterThanOrEqual(0)
+    expect(at).toBeLessThan(3)
+    expect(searchRules(buried, "ability destroyed")[0]).toMatchObject({ rule: { id: "100.4" } })
+    expect(searchRules(buried, "ability destro").slice(0, 3)).toContainEqual(
+      expect.objectContaining({ rule: expect.objectContaining({ id: "100.1a" }) }),
+    )
+    const separatePhrases = {
+      ...buried,
+      phrasings: { "100.1a": ["the source ability", "destroying a permanent"] },
+    }
+    expect(searchRules(separatePhrases, "ability destroyed").slice(0, 3)).not.toContainEqual(
+      expect.objectContaining({ rule: expect.objectContaining({ id: "100.1a" }) }),
+    )
   })
 
   it("forgives one typo in a word the rules never use", () => {

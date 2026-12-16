@@ -5,7 +5,10 @@ import { performance } from "node:perf_hooks"
 import { parseArgs } from "node:util"
 
 import {
+  excerptSegments,
   findRules,
+  ruleContext,
+  rulePreviewText,
   ruleReferences,
   searchRules,
   type ComprehensiveRules,
@@ -25,6 +28,7 @@ type Case = {
   source: Source
   url?: string
   asked?: string
+  excerpt?: string
 }
 
 // why: nobody tunes search against the held-out cases, so their score shows whether a change helps questions it never saw. Reading them to fix a miss turns them into practice cases.
@@ -52,6 +56,7 @@ const CACHE_HOURS = 12
 const { values } = parseArgs({
   options: {
     misses: { type: "boolean", default: false },
+    typing: { type: "boolean", default: false },
     system: { type: "string" },
     cases: { type: "string" },
     record: { type: "string" },
@@ -140,6 +145,7 @@ function evaluate(
   rules: ComprehensiveRules,
 ) {
   const cases: Case[] = JSON.parse(readFileSync(file, "utf8"))
+  const typed = SETS[set].typed || Boolean(values.cases && values.typing)
   const problems: string[] = []
   const seen = new Set<string>()
   for (const [at, { query, rules: wanted }] of cases.entries()) {
@@ -168,6 +174,8 @@ function evaluate(
   let multiWord = 0
   let inTop = 0
   let empty = 0
+  let readable = 0
+  let previews = 0
   const copied = { passed: 0, total: 0 }
   for (const entry of cases) {
     let results: RuleSearchResult[] = []
@@ -180,14 +188,29 @@ function evaluate(
     timings.push(fastest)
     const screens = results.map((result) => screenOpenedBy(rules, source, result))
     const rank = rankOf(screens, entry.rules)
+    const wantedExcerpt = entry.excerpt
+    if (wantedExcerpt) {
+      previews++
+      const usable = results.slice(0, TOP).some((result) => {
+        if (result.kind !== "rule" || !entry.rules.flat().includes(result.rule.id)) return false
+        const context = ruleContext(rules, result.rule.id)
+        const text = rulePreviewText(context?.group ?? [result.rule], result.rule)
+        return excerptSegments(text, result.matched, result.partial)
+          .map((segment) => segment.text)
+          .join("")
+          .includes(wantedExcerpt)
+      })
+      if (usable) readable++
+      else misses.push(`  preview: ${entry.query} lacks "${entry.excerpt}" in its top ${TOP}`)
+    }
     const hit = rank >= 0 && rank < entry.rules.length
     for (const group of [entry.source, lengthOf(entry.query)]) {
       const tally = groups.get(group) ?? { passed: 0, total: 0 }
       groups.set(group, { passed: tally.passed + (hit ? 1 : 0), total: tally.total + 1 })
     }
-    const survives = SETS[set].typed && survivesTyping(rules, source, entry)
+    const survives = typed && survivesTyping(rules, source, entry)
     if (survives) survived++
-    const instant = SETS[set].typed ? instantQuery(entry.query) : undefined
+    const instant = typed ? instantQuery(entry.query) : undefined
     if (instant) {
       multiWord++
       const shown = searchRules(rules, instant, TOP)
@@ -200,14 +223,14 @@ function evaluate(
         early++
     }
     if (hit) passed++
-    if (SETS[set].typed ? survives : hit) hits.push(entry.query)
+    if (typed ? survives : hit) hits.push(entry.query)
     if (rank >= 0 && rank < TOP) inTop++
     if (results.length === 0) empty++
     if (phrased.has(entry.query.trim().toLowerCase())) {
       copied.total++
       if (hit) copied.passed++
     }
-    if (!(SETS[set].typed ? survives : hit)) {
+    if (!(typed ? survives : hit)) {
       const got = results
         .slice(0, 3)
         .map((result) => (result.kind === "rule" ? result.rule.id : `"${result.entry.term}"`))
@@ -220,11 +243,13 @@ function evaluate(
   const sorted = timings.toSorted((a, b) => a - b)
   const p95 = percentile(sorted, 0.95)
   console.log(
-    `${system} ${set}: ${cases.length} cases · first ${percent(passed, cases.length)}${SETS[set].typed ? ` · survives typing ${percent(survived, cases.length)} · 3 letters into word 2 ${percent(early, multiWord)}` : ""} · top ${TOP} ${percent(inTop, cases.length)} · no results ${empty} · p50 ${percentile(sorted, 0.5).toFixed(2)}ms p95 ${p95.toFixed(2)}ms`,
+    `${system} ${set}: ${cases.length} cases · first ${percent(passed, cases.length)}${typed ? ` · survives typing ${percent(survived, cases.length)} · 3 letters into word 2 ${percent(early, multiWord)}` : ""} · top ${TOP} ${percent(inTop, cases.length)} · no results ${empty} · p50 ${percentile(sorted, 0.5).toFixed(2)}ms p95 ${p95.toFixed(2)}ms`,
   )
   console.log(
     `  ${[...groups].map(([name, tally]) => `${name} ${percent(tally.passed, tally.total)}`).join(" · ")}${copied.total ? ` · same as a shipped phrasing ${percent(copied.passed, copied.total)}` : ""}`,
   )
+  if (previews)
+    console.log(`  answer clause in top ${TOP} excerpt text: ${percent(readable, previews)}`)
   const key = `${system} ${set}`
   answered[key] = hits
   if (before[key]) {
@@ -237,7 +262,7 @@ function evaluate(
     if (SETS[set].tuned) for (const query of lost) console.log(`  lost: ${query}`)
   }
   if (values.misses && SETS[set].tuned) console.log(misses.join("\n"))
-  const scored = SETS[set].typed ? survived : passed
+  const scored = typed ? survived : passed
   if (!values.cases && scored < FLOOR[system][set])
     problems.push(`scored ${scored}, below the floor of ${FLOOR[system][set]}`)
   if (p95 > P95_BUDGET_MS) problems.push(`p95 ${p95.toFixed(2)}ms is over ${P95_BUDGET_MS}ms`)

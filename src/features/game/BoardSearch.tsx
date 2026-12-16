@@ -517,7 +517,8 @@ function ResultRow({
         {row.detailSegments?.length ? (
           <Text
             size="meta"
-            numberOfLines={row.tag === "rule" || row.tag === "ruling" ? 2 : 1}
+            // why: the combat rule’s decisive clause follows its long opening, so give rule previews another line.
+            numberOfLines={row.tag === "rule" ? 3 : row.tag === "ruling" ? 2 : 1}
             style={themed($muted)}
           >
             {row.detailSegments.map((segment, index) => (

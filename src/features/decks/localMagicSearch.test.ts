@@ -352,6 +352,36 @@ test("commander tax finds the cards about casting a commander from the command z
   ])
 })
 
+const doublingCards = [
+  card("Doubling Season", {
+    edhrecRank: 10,
+    textKey:
+      "if an effect would create one or more tokens under your control it creates twice that many of those tokens instead",
+  }),
+  card("Parallel Lives", {
+    edhrecRank: 30,
+    textKey:
+      "if an effect would create one or more tokens under your control it creates twice that many of those tokens instead",
+  }),
+]
+
+test.each(["double token", "double tokens"])("%s finds token doublers by their text", (query) => {
+  const matches = searchText(query, magicTextIndex(doublingCards), doublingCards)?.text
+  expect(matches?.map(({ card }) => card.name)).toEqual(["Doubling Season", "Parallel Lives"])
+  expect(matches?.every(({ excerpt }) => excerpt.includes("twice"))).toBe(true)
+})
+
+test("double also matches twice when searching for mana", () => {
+  const mana = [
+    card("Mana Reflection", {
+      textKey: "if you tap a permanent for mana it produces twice as much of that mana instead",
+    }),
+  ]
+  expect(
+    searchText("double mana", magicTextIndex(mana), mana)?.text.map(({ card }) => card.name),
+  ).toEqual(["Mana Reflection"])
+})
+
 test("text search is off for a file without an index, or whose cards had to be sorted", () => {
   expect(searchText("draw a card", {})?.text).toEqual([])
   expect(
