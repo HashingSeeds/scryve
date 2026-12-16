@@ -1,3 +1,4 @@
+import { useRef, type ComponentRef } from "react"
 import { TouchableOpacity, View } from "react-native"
 import type { TextStyle, ViewStyle } from "react-native"
 import Svg, { Circle, Path } from "react-native-svg"
@@ -28,6 +29,7 @@ export function DeckBuildTools({
   onFocus,
   onBlur,
   searching,
+  onExitSearch,
   onFind,
   onAnalysis,
 }: {
@@ -41,10 +43,12 @@ export function DeckBuildTools({
   onBlur?: () => void
   /** why: while the player is searching, the header collapses to the field so results stay visible above the keyboard. */
   searching?: boolean
+  onExitSearch?: () => void
   onFind: () => void
   onAnalysis: () => void
 }) {
   const { themed } = useAppTheme()
+  const inputRef = useRef<ComponentRef<typeof TextField>>(null)
   const ready = analysis && analysis.detailed >= analysis.missing ? analysis : undefined
   const stats = ready
     ? ready.strip.stats
@@ -78,6 +82,7 @@ export function DeckBuildTools({
       {onQueryChange ? (
         <View style={themed($searchRow)}>
           <TextField
+            ref={inputRef}
             testID="deck-search-input"
             placeholderTx="decks:build.find"
             value={query}
@@ -90,15 +95,28 @@ export function DeckBuildTools({
             LeftAccessory={SearchAccessory}
             containerStyle={themed($searchField)}
           />
-          <TextAction
-            testID="deck-add-cards"
-            accessibilityLabel={translate("decks:build.browse")}
-            tx="decks:build.browse"
-            size="xs"
-            disabled={findDisabled}
-            style={$touch}
-            onPress={onFind}
-          />
+          {searching ? (
+            <TextAction
+              testID="deck-search-done"
+              tx="decks:build.done"
+              size="xs"
+              style={$touch}
+              onPress={() => {
+                inputRef.current?.blur()
+                onExitSearch?.()
+              }}
+            />
+          ) : (
+            <TextAction
+              testID="deck-add-cards"
+              accessibilityLabel={translate("decks:build.browse")}
+              tx="decks:build.browse"
+              size="xs"
+              disabled={findDisabled}
+              style={$touch}
+              onPress={onFind}
+            />
+          )}
         </View>
       ) : (
         <TouchableOpacity

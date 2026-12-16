@@ -1239,6 +1239,8 @@ const decks = {
     find: "Find or add a card",
     // Icon next to the deck's search field that opens the full card search (filters, set picking, scanning).
     browse: "All cards",
+    // Exits the deck's search mode and returns to the full Build view.
+    done: "Done",
     // Header over catalog suggestions shown when nothing in the deck matches the typed search.
     catalogResults: "From the catalog",
     // Under the deck's search field when no deck card and no catalog card matches.

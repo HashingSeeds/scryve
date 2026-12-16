@@ -848,6 +848,7 @@ export default {
   build: {
     find: "카드 찾기 또는 추가",
     browse: "전체 카드",
+    done: "완료",
     catalogResults: "카탈로그 결과",
     noMatches: "일치하는 결과 없음",
     add: "{{card}} 추가",

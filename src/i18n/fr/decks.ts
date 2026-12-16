@@ -941,6 +941,7 @@ export default {
   build: {
     find: "Chercher ou ajouter une carte",
     browse: "Toutes les cartes",
+    done: "Terminer",
     catalogResults: "Du catalogue",
     noMatches: "Aucun résultat",
     add: "Ajouter {{card}}",

@@ -881,6 +881,7 @@ export default {
   build: {
     find: "कार्ड खोजें या जोड़ें",
     browse: "सभी कार्ड",
+    done: "हो गया",
     catalogResults: "कैटलॉग से",
     noMatches: "कोई मिलान नहीं",
     add: "{{card}} जोड़ें",

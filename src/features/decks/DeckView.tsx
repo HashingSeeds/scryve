@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from "react"
+import { useEffect, useMemo, useState, type ReactNode } from "react"
 import { Platform, View } from "react-native"
 import type { TextStyle, ViewStyle } from "react-native"
 import { router } from "expo-router"
@@ -183,6 +183,12 @@ export function DeckView({
   const [searchFocused, setSearchFocused] = useState(false)
   if (discarding && changes === 0) setDiscarding(false)
   const building = mode === "build"
+  // why: the ownership chain is hundreds of sqlite reads, so it settles one commit after the tab flips; the tap responds immediately and rows show placeholders until then.
+  const [buildSettled, setBuildSettled] = useState(false)
+  useEffect(() => {
+    if (building) setBuildSettled(true)
+    else setBuildSettled(false)
+  }, [building])
   const analysis = useDeckAnalysis(game, format, building ? cards : savedCards)
   const tracked = tracksResults(game)
   const deckSections = localizedDeckSections(game, format)
@@ -254,7 +260,8 @@ export function DeckView({
         : shownCards,
     [commanderSideboard, includeSideboard, shownCards, side?.id],
   )
-  const showOwnership = prereleaseBuild() && building && !cardsUnavailable && shownCards.length > 0
+  const showOwnership =
+    prereleaseBuild() && building && buildSettled && !cardsUnavailable && shownCards.length > 0
   const collectionRevision = useCollectionRevision(showOwnership)
   // why: the catalog pack (~20 MB JSON) is fetched, decoded and inserted on the JS thread, so starting it on the first Build tap stalls the frames the user is watching; starting it at deck open gets it out of the tap's way.
   const catalogSync = useCatalogSync(
@@ -428,6 +435,7 @@ export function DeckView({
         </View>
       ) : (
         <SectionList
+          key={searching ? "search" : "build"}
           {...NATIVE_LIST_PROPS}
           style={$flex}
           contentContainerStyle={themed($content)}
@@ -535,6 +543,10 @@ export function DeckView({
                     onFocus={() => setSearchFocused(true)}
                     onBlur={() => setSearchFocused(false)}
                     searching={searching}
+                    onExitSearch={() => {
+                      setBuildQuery("")
+                      setSearchFocused(false)
+                    }}
                     onFind={() => router.push({ pathname: "/cards", params: { deckId, game } })}
                     onAnalysis={() => setAnalysisOpen(true)}
                   />
