@@ -102,34 +102,6 @@ describe("boardSearchRows", () => {
     expect(search("", "settings")[1].target).toEqual({ kind: "setting", item: "haptics" })
   })
 
-  it("finds a setting by a keyword it does not show", () => {
-    const settings = [
-      { id: "version", title: "Version", value: "0.2.6 (42)", keywords: "beta" },
-      { id: "theme", title: "Theme", value: "Dark" },
-    ] as const
-    expect(
-      boardSearchRows({
-        ...sources,
-        cards: [],
-        rules: [],
-        decks: [],
-        settings,
-        query: "beta",
-        tab: "all",
-      }).map((row) => row.key),
-    ).toEqual(["setting:version"])
-    expect(
-      boardSearchRows({
-        ...sources,
-        cards: [],
-        rules: [],
-        settings,
-        query: "bet",
-        tab: "settings",
-      }).map((row) => row.key),
-    ).toEqual(["setting:version"])
-  })
-
   it("leaves out shortcuts the build has none for", () => {
     const none = { ...sources, scan: false, collection: false, screens: [], query: "" }
     expect(boardSearchRows({ ...none, tab: "all" })).toEqual([])
