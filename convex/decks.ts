@@ -1968,6 +1968,14 @@ export const shared = query({
     const found = await sharedDeckVersion(ctx, args.token)
     if (!found) return null
     const { deck, version } = found
+    const identity = await ctx.auth.getUserIdentity()
+    const viewer = identity
+      ? await ctx.db
+          .query("users")
+          .withIndex("by_clerk_user", (q) => q.eq("clerkUserId", identity.subject))
+          .unique()
+      : null
+    const ownedDeckId = viewer && deck.ownerUserId === viewer._id ? deck._id : undefined
     const game = deck.game ?? DEFAULT_DECK_GAME
     const cards = await ctx.db
       .query("deckCards")
@@ -1978,6 +1986,7 @@ export const shared = query({
     return {
       deckKey: await sharedDeckKey(args.token),
       fingerprint: await versionFingerprint(ctx, version._id, game),
+      ...(ownedDeckId ? { ownedDeckId } : {}),
       name: deck.name,
       game,
       format: deck.format,

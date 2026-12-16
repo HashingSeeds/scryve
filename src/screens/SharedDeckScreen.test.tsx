@@ -122,3 +122,27 @@ it("reserves the bottom bar while sign-in state is still loading", () => {
   expect(view.getByTestId("shared-deck-bar-reserved")).toBeTruthy()
   expect(view.queryByTestId("shared-deck-sign-in")).toBeNull()
 })
+
+it("sends the owner to their own deck", () => {
+  mockShared = {
+    deckKey: `shared-${"b".repeat(32)}`,
+    ownedDeckId: "deck-1",
+    name: "Borrowed",
+    game: "mtg",
+    format: "commander",
+    cards: [{ name: "Sol Ring", quantity: 1, section: "main" }],
+  }
+  const onOwned = jest.fn()
+  render(
+    <ThemeProvider initialContext="light">
+      <SharedDeckScreen
+        token={token}
+        onBack={jest.fn()}
+        onPlay={jest.fn()}
+        onSaved={jest.fn()}
+        onOwned={onOwned}
+      />
+    </ThemeProvider>,
+  )
+  expect(onOwned).toHaveBeenCalledWith("deck-1")
+})
