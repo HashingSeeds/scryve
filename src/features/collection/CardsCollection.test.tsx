@@ -183,6 +183,22 @@ it("makes a place, imports into it, and keeps its cards in Unsorted when it is d
   expect(within(view.getByTestId("collection-place-unsorted")).getByText("2")).toBeTruthy()
 })
 
+it("copies the open place as a plain text list", async () => {
+  const binder = createBinder({ kind: "binder", name: "Trade binder", game: "mtg" })
+  addCollectionCard({ ...solRing, quantity: 2, binderId: binder.id })
+  addCollectionCard({ ...solRing, finish: "foil" })
+  const view = renderCards().goToPlaces()
+  fireEvent.press(view.getByTestId(`collection-place-${binder.id}`))
+  choose(view, "import-export")
+
+  jest.mocked(Clipboard.setStringAsync).mockClear()
+  await act(async () => {
+    fireEvent.press(view.getByTestId("collection-export-list-copy"))
+  })
+  expect(Clipboard.setStringAsync).toHaveBeenCalledWith("2 Sol Ring (CMM) 410")
+  expect(view.getByText("Copied")).toBeTruthy()
+})
+
 it("lists each place with its count, and All cards names where each card is", () => {
   const binder = createBinder({ kind: "binder", name: "Trade binder", game: "mtg" })
   addCollectionCard({ ...solRing, quantity: 3, binderId: binder.id })

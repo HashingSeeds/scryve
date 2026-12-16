@@ -3,6 +3,7 @@ import { localCardDb } from "@/storage/localDb"
 
 import {
   exportCollectionCsv,
+  exportCollectionText,
   importCollectionText,
   parseCollectionImport,
 } from "./collectionImportExport"
@@ -83,6 +84,28 @@ describe("collectionImportExport", () => {
     const exported = exportCollectionCsv(entries)
     expect(exported).toContain("Count,Name,Edition,Collector Number")
     expect(exported).toContain("2,Sol Ring,CMM,410,NM,EN,foil,4.50,Commander staple")
+
+    const plainText = exportCollectionText(entries)
+    expect(plainText).toContain("2 Sol Ring (CMM) 410 *F*")
+    expect(plainText).toContain("1 Demonic Tutor (LEA) 104")
+    expect(parseCollectionImport(plainText).rows).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          quantity: 2,
+          name: "Sol Ring",
+          setCode: "cmm",
+          collectorNumber: "410",
+          finish: "foil",
+        }),
+        expect.objectContaining({
+          quantity: 1,
+          name: "Demonic Tutor",
+          setCode: "lea",
+          collectorNumber: "104",
+          finish: "nonfoil",
+        }),
+      ]),
+    )
 
     const plain = parseCollectionImport(
       "4 Lightning Bolt (FDN) 100 *F*\n// comment\n1 Rhystic Study [WOT] 25",

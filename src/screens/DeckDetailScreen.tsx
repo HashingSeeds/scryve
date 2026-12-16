@@ -47,6 +47,7 @@ import {
   startsNewList,
 } from "@/features/decks/deckDraft"
 import { useAccountDeckDraft } from "@/features/decks/deckDraftStore"
+import { exportDeckText } from "@/features/decks/deckExport"
 import { DeckPlay } from "@/features/decks/DeckPlay"
 import { isDeckSyncEnabled, useDeckSync } from "@/features/decks/decksSync"
 import { useDeckMetadataWrites } from "@/features/decks/decksSyncWrites"
@@ -366,6 +367,7 @@ function DeckDetailContent({
   const [settingsMetadataRevision, setSettingsMetadataRevision] = useState<number>()
   const [error, setError] = useState<string>()
   const [linkCopied, setLinkCopied] = useState(false)
+  const [listCopied, setListCopied] = useState(false)
   const [newListNotice, setNewListNotice] = useState(false)
   const [addedToCollection, setAddedToCollection] = useState<number>()
   const [addCollectionSource, setAddCollectionSource] = useState<"shown" | "saved">("shown")
@@ -1017,6 +1019,17 @@ function DeckDetailContent({
     setAddCollectionSource(source)
     setDialog("addToCollection")
   }
+  const copyDeckList = () => {
+    setLinkCopied(false)
+    void Clipboard.setStringAsync(exportDeckText(game, shownCards)).then(
+      (copied) => {
+        if (!copied) return
+        setDialog("none")
+        setListCopied(true)
+      },
+      () => {},
+    )
+  }
   function shareTo(mode: "view" | "suggest") {
     setDialog("none")
     setLinkCopied(false)
@@ -1079,6 +1092,15 @@ function DeckDetailContent({
             id: "sideboard",
             label: translate("decks:sideboard.open"),
             onPress: () => setDialog("sideboard"),
+          },
+        ]
+      : []),
+    ...(shownCards.length > 0
+      ? [
+          {
+            id: "copyList",
+            label: translate("decks:collection.copyList"),
+            onPress: copyDeckList,
           },
         ]
       : []),
@@ -1317,11 +1339,19 @@ function DeckDetailContent({
         }
         error={
           dialog === "none" &&
-          (error || syncError || newListNotice || linkCopied || addedToCollection !== undefined) ? (
+          (error ||
+            syncError ||
+            newListNotice ||
+            linkCopied ||
+            listCopied ||
+            addedToCollection !== undefined) ? (
             <View style={themed($syncFailure)}>
               {error ? <AlertNote text={error} /> : null}
               {linkCopied ? (
                 <AlertNote tone="info" text={translate("decks:shared.linkCopied")} />
+              ) : null}
+              {listCopied ? (
+                <AlertNote tone="info" text={translate("account:settings.copied")} />
               ) : null}
               {newListNotice ? (
                 <AlertNote tone="info" text={translate("decks:detail.newList")} />
