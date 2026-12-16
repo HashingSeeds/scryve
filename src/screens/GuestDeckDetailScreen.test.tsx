@@ -1,5 +1,4 @@
 import { StyleSheet } from "react-native"
-import * as Clipboard from "expo-clipboard"
 import { act, fireEvent, render, waitFor, within } from "@testing-library/react-native"
 
 import CardsRoute from "@/app/cards"
@@ -36,7 +35,6 @@ const mockConnectionState = { isWebSocketConnected: true }
 const mockCloudQuery: { value: { used: number; limit: number; canCreate?: boolean } } = {
   value: { used: 1, limit: 2 },
 }
-jest.mock("expo-clipboard", () => ({ setStringAsync: jest.fn(async () => true) }))
 jest.mock("@/features/library/LibraryTabs", () => ({ LibraryTabs: () => null }))
 jest.mock("@legendapp/list/react-native", () => require("../../test/support/legendListAsFlatList"))
 jest.mock("convex/react", () => ({
@@ -324,16 +322,6 @@ test("syncs a device deck from the actions sheet", async () => {
   fireEvent.press(view.getByTestId("deck-action-sync"))
   await waitFor(() => expect(view.onSynced).toHaveBeenCalledWith("deck-9"))
   expect(mockSync).toHaveBeenCalledWith(mockStored.localId)
-})
-
-test("copies a device deck as a plain text list", async () => {
-  const view = renderScreen()
-  fireEvent.press(view.getByTestId("deck-settings-button"))
-  await act(async () => {
-    fireEvent.press(view.getByTestId("deck-action-copyList"))
-  })
-  expect(Clipboard.setStringAsync).toHaveBeenCalledWith("Mainboard\n2 Sol Ring")
-  expect(view.getByText("Copied")).toBeTruthy()
 })
 
 test("a deck from another account asks before adding it as new, after the sheet closes", async () => {

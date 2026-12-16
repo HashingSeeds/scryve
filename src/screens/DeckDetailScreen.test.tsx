@@ -1,5 +1,4 @@
 import { Share } from "react-native"
-import * as Clipboard from "expo-clipboard"
 import { act, fireEvent, render, waitFor, within } from "@testing-library/react-native"
 
 import CardsRoute from "@/app/cards"
@@ -21,7 +20,6 @@ import { encodeLocalCards } from "../../convex/lib/localCards"
 import { deckStatsSummary as mockStatsSummary } from "../../test/fixtures/deckStats"
 
 let mockFocused = true
-jest.mock("expo-clipboard", () => ({ setStringAsync: jest.fn(async () => true) }))
 jest.mock("@legendapp/list/react-native", () => require("../../test/support/legendListAsFlatList"))
 jest.mock("@/features/library/LibraryTabs", () => ({ LibraryTabs: () => null }))
 jest.mock("@/features/decks/useSeatDeckCards", () => ({
@@ -2458,20 +2456,6 @@ describe("DeckDetailScreen", () => {
     fireEvent.press(view.getByTestId("deck-action-delete"))
     fireEvent.press(view.getByTestId("delete-deck-confirm"))
     await waitFor(() => expect(mockArchiveDeck).toHaveBeenCalledWith({ deckId: "deck-1" }))
-  })
-
-  it("copies the deck as a plain text list", async () => {
-    const view = render(
-      <ThemeProvider initialContext="light">
-        <DeckDetailScreen deckId="deck-1" onBack={jest.fn()} />
-      </ThemeProvider>,
-    )
-    fireEvent.press(view.getByTestId("deck-settings-button"))
-    await act(async () => {
-      fireEvent.press(view.getByTestId("deck-action-copyList"))
-    })
-    expect(Clipboard.setStringAsync).toHaveBeenCalledWith("Mainboard\n1 Sol Ring")
-    expect(view.getByText("Copied")).toBeTruthy()
   })
 
   it("shares the deck's link through the system share sheet", async () => {
