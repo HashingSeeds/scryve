@@ -511,7 +511,6 @@ func replayMain() {
             includingPropertiesForKeys: nil
           )
         } catch {
-          // why: an unreadable directory must not pass as empty, or the CLI truncates the output and exits 0.
           fputs("cannot list \(path): \(error)\n", stderr)
           exit(2)
         }
@@ -551,7 +550,6 @@ func replayMain() {
         handle.write(line)
         handle.write(Data("\n".utf8))
       } catch {
-        // why: a Vision failure is a processing error, not a missed detection, so it must not enter accuracy results.
         fputs("fail \(url.path): \(error)\n", stderr)
         failures += 1
       }
