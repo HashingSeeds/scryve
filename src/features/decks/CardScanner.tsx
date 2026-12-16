@@ -854,11 +854,14 @@ export function CardScanner({
       }
     }
     if (frameBottomHint.isToken) session.current.tokenSkipped += 1
-    const { read: identified, usedCollectorFallback } = reconcileReadWithHint(
-      game,
-      topRead,
-      frameBottomHint,
-    )
+    const {
+      read: identified,
+      usedCollectorFallback,
+      recoveredHint,
+    } = reconcileReadWithHint(game, topRead, frameBottomHint, {
+      profile: scanProfile,
+      bottomLines: frameBottomLines,
+    })
     const read =
       identified ??
       (scanProfile === "yugioh" && nameIndex
@@ -912,7 +915,10 @@ export function CardScanner({
     const combinedBottomLines = sameCandidate
       ? [...candidateBottomLines.current, ...frameBottomLines]
       : frameBottomLines
-    const bottomHint = scanHintForCard(game, match.name, combinedBottomLines)
+    const bottomHint = {
+      ...scanHintForCard(game, match.name, combinedBottomLines),
+      ...recoveredHint,
+    }
     const detectedFoilStar = frameHasFoilStar || (sameCandidate && candidateFoilStar.current)
     const effectiveFinish: CardFinish = finishLocked
       ? finish

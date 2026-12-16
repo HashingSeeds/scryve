@@ -155,6 +155,12 @@ export interface CardScanSpec {
    * instead of the lowest row, which would read the subline.
    */
   readonly titleAfterTypeLine?: boolean
+  /**
+   * why: recovery repairs digit runs to the profile's number length (One Piece prints three
+   * digits, so OP17-1184 is a print mark away from OP17-118); unset means the profile has no
+   * fixed length and no length repair is offered.
+   */
+  readonly codeNumberLength?: number
 }
 
 function splitNonEmptyLines(blocks: readonly string[]): string[] {
@@ -546,6 +552,7 @@ export const CARD_SCAN_SPECS: Readonly<Record<CollectorScanProfile, CardScanSpec
       { top: 0.93, bottom: 1 },
     ],
     artBand: ONE_PIECE_ART_BAND,
+    codeNumberLength: 3,
     stopWords: ["character", "leader", "event", "stage", "blocker", "trigger", "rush"],
     titleAfterTypeLine: true,
     stopWordMinLength: 4,
@@ -582,6 +589,112 @@ export function sameScanFrame(
 
 export function cardScanSpec(profile: CollectorScanProfile = "magic"): CardScanSpec {
   return CARD_SCAN_SPECS[profile]
+}
+
+// why: OCR confusion candidates are only usable after the catalog confirms them, so generation stays broad and acceptance stays strict.
+const HOMOGLYPHS: Record<string, string> = {
+  о: "o",
+  О: "O",
+  с: "c",
+  С: "C",
+  а: "a",
+  А: "A",
+  в: "b",
+  В: "B",
+  е: "e",
+  Е: "E",
+  н: "h",
+  Н: "H",
+  к: "k",
+  К: "K",
+  м: "m",
+  М: "M",
+  р: "p",
+  Р: "P",
+  т: "t",
+  Т: "T",
+  х: "x",
+  Х: "X",
+  у: "y",
+  У: "Y",
+}
+const PREFIX_CONFUSIONS: Record<string, readonly string[]> = {
+  "S": ["5"],
+  "5": ["S"],
+  "B": ["8"],
+  "8": ["B"],
+  "Z": ["2"],
+  "2": ["Z"],
+  "G": ["6"],
+  "6": ["G"],
+  "D": ["0"],
+  "Q": ["0"],
+  "l": ["1"],
+  "I": ["1"],
+}
+
+export function foldCollectorHomoglyphs(line: string): string {
+  return line
+    .split("")
+    .map((char) => HOMOGLYPHS[char] ?? char)
+    .join("")
+}
+
+function strictCandidates(line: string, profile: CollectorScanProfile): CollectorHint[] {
+  const identities = new Map<string, CollectorHint>()
+  const spec = cardScanSpec(profile)
+  const record = (identity: ReturnType<typeof extractOnePieceHint>) => {
+    if (identity.setCode && identity.collectorNumber)
+      identities.set(identity.collectorNumber.toUpperCase(), identity)
+  }
+  record(spec.extractHint([line]))
+  record(spec.extractHint([foldCollectorHomoglyphs(line)]))
+  return [...identities.values()]
+}
+
+// why: recovery candidates are never accepted directly; the caller validates each against the catalog, so generation stays broad and acceptance stays strict.
+export function recoverCollectorCandidates(
+  lines: readonly string[],
+  profile: CollectorScanProfile = "magic",
+): CollectorHint[] {
+  const spec = cardScanSpec(profile)
+  const identities = new Map<string, CollectorHint>()
+  const record = (identity: CollectorHint) => {
+    if (identity.setCode && identity.collectorNumber)
+      identities.set(identity.collectorNumber.toUpperCase(), identity)
+  }
+  for (const raw of lines) {
+    for (const identity of strictCandidates(raw, profile)) record(identity)
+    const folded = foldCollectorHomoglyphs(raw)
+    for (const match of folded.matchAll(/\b([A-Z0-9]{1,6})\s*[-–—]\s*([0-9O]{3,4})(?![0-9O])/gi)) {
+      const set = (match[1] ?? "").toUpperCase()
+      const number = (match[2] ?? "").toUpperCase().replace(/O/g, "0")
+      if (spec.codeNumberLength && number.length !== spec.codeNumberLength) {
+        record({
+          setCode: set.toLowerCase(),
+          collectorNumber: `${set}-${number.slice(0, spec.codeNumberLength)}`,
+        })
+        continue
+      }
+      record({ setCode: set.toLowerCase(), collectorNumber: `${set}-${number}` })
+      if (/^[A-Z][A-Z0-9]*$/.test(set)) {
+        // why: lookalike letters (5 read as S, 0 as D) substitute one character at a time, and the catalog decides which substitution is real.
+        for (let index = 0; index < set.length; index++) {
+          const swaps = PREFIX_CONFUSIONS[set[index] ?? ""]
+          if (!swaps) continue
+          for (const swap of swaps) {
+            const repaired = set.slice(0, index) + swap + set.slice(index + 1)
+            if (!/^[A-Z]{1,4}[0-9]{0,2}$/.test(repaired)) continue
+            record({
+              setCode: repaired.toLowerCase(),
+              collectorNumber: `${repaired}-${number}`,
+            })
+          }
+        }
+      }
+    }
+  }
+  return [...identities.values()]
 }
 
 // why: a code namespace can be shared between games (One Piece and Gundam both print STxx-xxx), so a collector code that also appears in the title band marks a wrong-layout read that must not vote a fallback in.
