@@ -1343,7 +1343,7 @@ export function CardSearch({
     const missingNames: string[] = []
 
     if (!filtersCards) {
-      const system = game === "gundam" ? game : playSystemId(game)
+      const system = playSystemId(game)
       return names.map((name, index) => {
         const override = overrides?.[index]
         const printing =
