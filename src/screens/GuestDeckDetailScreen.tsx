@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import type { TextStyle, ViewStyle } from "react-native"
 import { View } from "react-native"
+import * as Clipboard from "expo-clipboard"
 import { useFocusEffect } from "expo-router"
 import { useConvexConnectionState, useQuery } from "convex/react"
 
@@ -29,6 +30,7 @@ import {
   useLocalDeckDraft,
   type LocalDeckDraft as GuestDraft,
 } from "@/features/decks/deckDraftStore"
+import { exportDeckText } from "@/features/decks/deckExport"
 import { DeckPlay } from "@/features/decks/DeckPlay"
 import { DeckVersionCompareSheet } from "@/features/decks/DeckVersionCompareSheet"
 import { type DeckVersionRename, DeckVersionsDialogs } from "@/features/decks/DeckVersionsDialogs"
@@ -172,6 +174,7 @@ export function GuestDeckDetailScreen({
   const sheets = useSheetPresence(sheet, (open) => open !== "deleteVersion")
   const [addedToCollection, setAddedToCollection] = useState<number>()
   const [addCollectionSource, setAddCollectionSource] = useState<"shown" | "saved">("shown")
+  const [listCopied, setListCopied] = useState(false)
   useEffect(() => {
     if (addedToCollection === undefined) return
     const timeout = setTimeout(() => setAddedToCollection(undefined), 8_000)
@@ -414,6 +417,16 @@ export function GuestDeckDetailScreen({
     setAddCollectionSource(source)
     setSheet("addToCollection")
   }
+  const copyDeckList = () => {
+    void Clipboard.setStringAsync(exportDeckText(game, shown.cards)).then(
+      (copied) => {
+        if (!copied) return
+        setSheet(undefined)
+        setListCopied(true)
+      },
+      () => {},
+    )
+  }
   const syncInFlight = syncing || syncingElsewhere || deckSync.busy
   const canSync = (access?.signedIn ?? Boolean(access?.ownerId)) && Boolean(onSynced)
   const syncReadiness = deviceDeckSyncReadiness({
@@ -466,6 +479,15 @@ export function GuestDeckDetailScreen({
             id: "sideboard",
             label: translate("decks:sideboard.open"),
             onPress: () => setSheet("sideboard"),
+          },
+        ]
+      : []),
+    ...(shown.cards.length > 0
+      ? [
+          {
+            id: "copyList",
+            label: translate("decks:collection.copyList"),
+            onPress: copyDeckList,
           },
         ]
       : []),
@@ -605,6 +627,9 @@ export function GuestDeckDetailScreen({
                 testID="deck-added-to-collection-notice"
                 text={translate("decks:addToCollection.added", { count: addedToCollection })}
               />
+            ) : null}
+            {listCopied ? (
+              <AlertNote tone="info" text={translate("account:settings.copied")} />
             ) : null}
             {error ? <Text testID="guest-deck-error" style={themed($error)} text={error} /> : null}
             {conflict ? (

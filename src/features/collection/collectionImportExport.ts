@@ -210,6 +210,20 @@ export function exportCollectionCsv(entries: readonly StoredCollectionEntry[]): 
   return [header, ...lines].join("\n")
 }
 
+export function exportCollectionText(entries: readonly StoredCollectionEntry[]): string {
+  return entries
+    .map((entry) => {
+      const code = entry.setCode ? ` (${entry.setCode.toUpperCase()})` : ""
+      const collector =
+        entry.setCode && /^[0-9]+[a-zA-Z]?$/.test(entry.collectorNumber)
+          ? ` ${entry.collectorNumber}`
+          : ""
+      const finish = entry.finish === "foil" ? " *F*" : entry.finish === "etched" ? " *E*" : ""
+      return `${entry.quantity} ${entry.name}${code}${collector}${finish}`
+    })
+    .join("\n")
+}
+
 export function importCollectionText(
   text: string,
   game: string,

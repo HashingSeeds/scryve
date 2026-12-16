@@ -68,7 +68,11 @@ import {
 import { useCatalogSync } from "./catalogSync"
 import { CollectionClaimPrompt } from "./CollectionClaimPrompt"
 import { CollectionEntryRow, entryDetail } from "./CollectionEntryRow"
-import { exportCollectionCsv, importCollectionText } from "./collectionImportExport"
+import {
+  exportCollectionCsv,
+  exportCollectionText,
+  importCollectionText,
+} from "./collectionImportExport"
 import {
   addCollectionCard,
   addCollectionCards,
@@ -1048,6 +1052,20 @@ export function CardsCollection({
                 void Clipboard.setStringAsync(
                   exportCollectionCsv(entries.map(({ entry }) => entry)),
                 ).then(() => setImportMessage(translate("decks:collection.exportCopied")))
+              }}
+            />
+            <Button
+              testID="collection-export-list-copy"
+              tx="decks:collection.copyList"
+              onPress={() => {
+                void Clipboard.setStringAsync(
+                  exportCollectionText(entries.map(({ entry }) => entry)),
+                ).then(
+                  (copied) => {
+                    if (copied) setImportMessage(translate("account:settings.copied"))
+                  },
+                  () => {},
+                )
               }}
             />
           </View>

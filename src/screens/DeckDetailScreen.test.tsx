@@ -2448,6 +2448,7 @@ describe("DeckDetailScreen", () => {
       "deck-action-details",
       "deck-action-addToCollection",
       "deck-action-move",
+      "deck-action-copyList",
       "deck-action-share",
       "deck-action-delete",
     ])
@@ -2558,6 +2559,7 @@ describe("DeckDetailScreen", () => {
       "deck-action-addToCollection",
       "deck-action-move",
       "deck-action-sideboard",
+      "deck-action-copyList",
       "deck-action-share",
       "deck-action-delete",
     ])

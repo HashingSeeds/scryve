@@ -315,6 +315,7 @@ test("syncs a device deck from the actions sheet", async () => {
     "deck-action-details",
     "deck-action-addToCollection",
     "deck-action-sync",
+    "deck-action-copyList",
     "deck-action-delete",
   ])
   expect(sheet.getByText("1 of 2 synced decks")).toBeTruthy()
@@ -870,6 +871,7 @@ test("sideboards a device deck between games of its local match", () => {
     "deck-action-addToCollection",
     "deck-action-sync",
     "deck-action-sideboard",
+    "deck-action-copyList",
     "deck-action-delete",
   ])
   fireEvent.press(view.getByTestId("deck-action-sideboard"))
