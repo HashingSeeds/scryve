@@ -514,6 +514,12 @@ func replayMain() {
       exit(2)
     }
     defer { try? handle.close() }
+    do {
+      try handle.truncate(atOffset: 0)
+    } catch {
+      fputs("cannot truncate \(output): \(error)\n", stderr)
+      exit(2)
+    }
     var failures = 0
     for url in urls.sorted(by: { $0.standardizedFileURL.path < $1.standardizedFileURL.path }) {
       guard let record = replay(url, spec: spec),

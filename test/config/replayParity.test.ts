@@ -1,5 +1,7 @@
 import { readFileSync } from "node:fs"
 
+import { summarize } from "../../scripts/replay/score"
+
 // why: a drift between the replay CLI and the camera module makes replay evidence silently misrepresent live scanning.
 const moduleSource = readFileSync("modules/card-text-reader/ios/CardTextCameraView.swift", "utf8")
 const replaySource = readFileSync("scripts/replay/main.swift", "utf8")
@@ -56,4 +58,28 @@ describe("replay parity with the camera module", () => {
     expect(replaySource).not.toMatch(/^func ocrBandRegion/m)
     expect(replaySource).not.toMatch(/^func artHash/m)
   })
+})
+
+it.each([
+  ["magic", "mtg"],
+  ["pokemon_tcg", "pokemon"],
+  ["yugioh", "ygo"],
+] as const)("scores %s by catalog game and SHA even with a filename", (profile, game) => {
+  const result = summarize(
+    [
+      {
+        image: "hash",
+        profile,
+        mode: "raw",
+        catalog: "present",
+        decision: "accept",
+        identity: "confirmed",
+        printing: "confirmed",
+        name: "Test card",
+      },
+    ],
+    { hash: { game, name: "Test card" } },
+    new Map([["hash", "photo.jpg"]]),
+  )
+  expect(result.perGame.get(game)?.accepted).toBe(1)
 })

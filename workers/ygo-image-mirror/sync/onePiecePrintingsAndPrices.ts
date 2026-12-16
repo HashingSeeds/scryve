@@ -1,7 +1,7 @@
 import { pathToFileURL } from "node:url"
 import { gzipSync } from "node:zlib"
 
-import { referenceArtHash } from "./referenceArtHash"
+import { fetchReferenceArtHash } from "./referenceArtHash"
 import {
   extendedDataValue,
   fetchTcgcsvGroupPrices,
@@ -254,17 +254,7 @@ export async function syncOnePiecePrintingsAndPrices(options: SyncOptions) {
   const { printingsPack, pricesPack } = await buildOnePiecePrintingsAndPrices(
     fetcher,
     report,
-    async (imageUrl) => {
-      try {
-        const response = await fetcher(imageUrl, { signal: AbortSignal.timeout(15_000) })
-        if (response.ok) {
-          return referenceArtHash(Buffer.from(await response.arrayBuffer()), ONE_PIECE_ART_BAND)
-        }
-      } catch {
-        return undefined
-      }
-      return undefined
-    },
+    (url) => fetchReferenceArtHash(fetcher, url, ONE_PIECE_ART_BAND),
   )
   const printingsJson = JSON.stringify(printingsPack)
   const pricesJson = JSON.stringify(pricesPack)

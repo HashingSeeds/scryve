@@ -2,6 +2,7 @@ import { createHash } from "node:crypto"
 import { readFileSync, readdirSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 
+import { catalogGame } from "./game"
 import type { PhotoDecision } from "./match"
 
 export type PhotoTruth = {
@@ -108,9 +109,9 @@ export function summarize(
     decision.collectorNumber?.trim().toLowerCase() === expected.code.trim().toLowerCase()
   for (const [sha, list] of bySha) {
     const file = shaToFile?.get(sha) ?? sha
-    const expected = truth?.[file]
+    const expected = truth?.[sha] ?? truth?.[file]
     for (const decision of list) {
-      const game = decision.profile
+      const game = catalogGame(decision.profile)
       const bucket = perGame.get(game) ?? bucketKey()
       perGame.set(game, bucket)
       if (decision.catalog === "missing") {

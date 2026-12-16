@@ -5,6 +5,7 @@ import zlib from "node:zlib"
 import { catalogDb } from "@/storage/catalogDb"
 import type { CatalogPrice, CatalogPrinting } from "@/storage/catalogDbTypes"
 
+import { catalogGame } from "./game"
 import { decodeMtgPricesPack, decodeMtgPrintingsPack } from "../../convex/lib/cardPricing"
 import type { CardPhotoText } from "../../modules/card-text-reader"
 import { normalizePrintingName } from "../../src/features/collection/cardPricing"
@@ -175,7 +176,8 @@ export async function decide(
   // why: a record's bands belong to the profile that produced them, so a magic-band record must not be matched under onepiece.
   if (record.profile && record.profile !== profile) return undefined
   const mode = record.orientation === "crop" ? "crop" : "raw"
-  if (!catalogReady.has(profile)) {
+  const game = catalogGame(profile)
+  if (!catalogReady.has(game)) {
     return {
       image: record.image,
       profile,
@@ -188,8 +190,7 @@ export async function decide(
       reason: "no catalog pack for this game",
     }
   }
-  const game = profile
-  const index = indexes.get(profile)
+  const index = indexes.get(game)
   if (!index) {
     return {
       image: record.image,
@@ -226,7 +227,7 @@ export async function decide(
     frameBottomHint,
     {
       profile,
-      bottomLines: frameBottomLines,
+      bottomLines: record.bottomLines.length ? frameBottomLines : undefined,
     },
   )
   const bottomHint = {
@@ -269,7 +270,11 @@ export async function decide(
       profile,
       Boolean(record.bottomLines.length && frameBottomHint.collectorNumber),
     ),
-    artRefuted: artRefutesCode({ artHash: record.artHash, printing: resolved?.printing }),
+    artRefuted: artRefutesCode({
+      artHash: record.artHash,
+      printing: resolved?.printing,
+      alternates: resolved?.alternates ?? [],
+    }),
     ambiguousIdentity:
       Boolean(CARD_SCAN_SPECS[profile]?.titleAfterTypeLine) &&
       new Set(resolved?.alternates.map((row) => row.cardId ?? row.printingId)).size > 1,
@@ -316,7 +321,7 @@ async function main() {
     .split("\n")
     .filter(Boolean)
     .map((line) => JSON.parse(line) as ReplayRecord)
-  for (const profile of profiles) await hydrateCatalog(profile, catalogDir)
+  for (const profile of profiles) await hydrateCatalog(catalogGame(profile), catalogDir)
   const lines: string[] = []
   for (const record of records) {
     for (const profile of profiles) {

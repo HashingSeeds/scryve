@@ -37,14 +37,18 @@ pnpm tsx --tsconfig scripts/replay/tsconfig.json scripts/replay/score.ts \
   [--truth truth.json] [--report /tmp/report.md]
 ```
 
-The same steps run per profile (`onepiece`, `gundam`, `mtg`, `pokemon`, `yugioh`). A profile
+The same steps run per profile (`onepiece`, `magic`, `pokemon_tcg`, `yugioh`). A profile
 with no catalog pack reports `catalog: "missing"` in decisions instead of guessing.
+
+Use game IDs (`mtg`, `pokemon`, `ygo`, `onepiece`) for catalog directories and truth.
+Truth keys are photo SHA-256 digests. With `--photos`, filenames also work as a fallback.
+The local pack builder uses ImageMagick `convert` to hash reference images for parallel printings.
 
 ## Decision shape
 
-Per photo and profile: `decision` (`accept` / `abstain` / `no_detection`), `identity`
-(confirmed / none), `printing` (`confirmed` = art hash or unique code, `ambiguous` = same-code
-parallels unresolved, `default` = base printing without a code read, `none`), the resolved
+Per photo and profile: `decision` (`accept` / `candidate` / `no_detection`), `identity`
+(confirmed / none), `printing` (`confirmed` = art hash or unique code, `ambiguous` = distinct card IDs share a code,
+`default` = unresolved variant or default printing, `none`), the resolved
 `printingId`, the basis (`code` / `art` / `name` / `fallback`), and an abstention `reason`.
 
 ## Limitations vs the live camera
