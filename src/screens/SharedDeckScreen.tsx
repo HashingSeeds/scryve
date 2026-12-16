@@ -12,10 +12,12 @@ import { Header, HeaderBack } from "@/components/Header"
 import { LoadingProgress } from "@/components/LoadingProgress"
 import { Screen } from "@/components/Screen"
 import { Text } from "@/components/Text"
+import { TextAction } from "@/components/TextAction"
 import { useSheetPresence } from "@/components/useSheetPresence"
 import { ConvexQueryBoundary } from "@/features/async/ConvexQueryBoundary"
 import type { CloudAccess } from "@/features/auth/CloudScreen"
 import { loadCardDetails } from "@/features/decks/cardDetailsCache"
+import { DeckAnalysisSheet, useDeckAnalysis } from "@/features/decks/DeckAnalysisPanel"
 import { buildSections } from "@/features/decks/deckBuild"
 import { DeckCardRow, DeckCardSectionHeader } from "@/features/decks/DeckCardRow"
 import {
@@ -160,6 +162,8 @@ function SharedDeckList({
   const focus = useSheetPresence(focused)
   const { name, game, format, cards } = shared
   const sections = buildSections(cards, localizedDeckSections(game, format))
+  const [analysisOpen, setAnalysisOpen] = useState(false)
+  const analysis = useDeckAnalysis(game, format, cards)
   const signIn = access && !access.ready && !access.loading ? access : undefined
   const busy = saving || Boolean(access?.loading)
   const finishCurrent = useFinishCurrentGame({ ownerId: access?.ownerId, gamesOnly: true })
@@ -212,6 +216,13 @@ function SharedDeckList({
                 cardCountLabel(totalQuantity(cards)),
               ])}
             />
+            {analysis ? (
+              <TextAction
+                testID="shared-deck-analysis"
+                tx="decks:build.analysis"
+                onPress={() => setAnalysisOpen(true)}
+              />
+            ) : null}
           </View>
         }
         renderSectionHeader={({ section }) => (
@@ -275,6 +286,15 @@ function SharedDeckList({
               focus.shown.providerCardId,
           }}
           details={loadCardDetails()[cardDetailsKey(focus.shown, game)]}
+        />
+      ) : null}
+      {analysis ? (
+        <DeckAnalysisSheet
+          visible={analysisOpen}
+          analysis={analysis.analysis}
+          cards={cards}
+          detailsFor={analysis.detailsFor}
+          onClose={() => setAnalysisOpen(false)}
         />
       ) : null}
       {finishCurrent.sheet}
