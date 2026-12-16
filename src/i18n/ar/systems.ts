@@ -138,7 +138,7 @@ export default {
     fab: "نقاط الحياة",
     riftbound: "النقاط",
     onepiece: "نقاط الحياة",
-    gundam: "دروع",
+    gundam: "الدرع",
   },
   startingValueRange: {
     none: "يجب أن تكون نقاط الحياة الابتدائية عددًا صحيحًا من {{min}} إلى {{max}}.",
