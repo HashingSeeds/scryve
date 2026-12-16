@@ -540,6 +540,15 @@ export const processUserLinkedData = internalMutation({
         await ctx.scheduler.runAfter(0, internal.accountDeletion.processUserLinkedData, args)
         return null
       }
+      const sentSuggestions = await ctx.db
+        .query("deckSuggestions")
+        .withIndex("by_from", (q) => q.eq("fromUserId", request.userId!))
+        .take(USER_DATA_BATCH_SIZE)
+      if (sentSuggestions.length) {
+        for (const suggestion of sentSuggestions) await ctx.db.delete(suggestion._id)
+        await ctx.scheduler.runAfter(0, internal.accountDeletion.processUserLinkedData, args)
+        return null
+      }
       const history = await ctx.db
         .query("gameHistoryEntries")
         .withIndex("by_user_and_finished_at", (q) => q.eq("userId", request.userId!))
@@ -759,6 +768,15 @@ export const processDecks = internalMutation({
           if (versionStats) await ctx.db.delete(versionStats._id)
           await ctx.db.delete(version._id)
         }
+        await ctx.scheduler.runAfter(0, internal.accountDeletion.processDecks, args)
+        return null
+      }
+      const suggestions = await ctx.db
+        .query("deckSuggestions")
+        .withIndex("by_deck_and_status", (q) => q.eq("deckId", deck._id))
+        .take(USER_DATA_BATCH_SIZE)
+      if (suggestions.length) {
+        for (const suggestion of suggestions) await ctx.db.delete(suggestion._id)
         await ctx.scheduler.runAfter(0, internal.accountDeletion.processDecks, args)
         return null
       }

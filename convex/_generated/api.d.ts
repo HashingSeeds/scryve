@@ -19,6 +19,7 @@ import type * as deckCatalogs from "../deckCatalogs.js";
 import type * as deckIdentityBackfill from "../deckIdentityBackfill.js";
 import type * as deckImports from "../deckImports.js";
 import type * as deckStats from "../deckStats.js";
+import type * as deckSuggestions from "../deckSuggestions.js";
 import type * as decks from "../decks.js";
 import type * as devAuth from "../devAuth.js";
 import type * as entitlements from "../entitlements.js";
@@ -162,6 +163,7 @@ declare const fullApi: ApiFromModules<{
   deckIdentityBackfill: typeof deckIdentityBackfill;
   deckImports: typeof deckImports;
   deckStats: typeof deckStats;
+  deckSuggestions: typeof deckSuggestions;
   decks: typeof decks;
   devAuth: typeof devAuth;
   entitlements: typeof entitlements;

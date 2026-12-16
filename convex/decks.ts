@@ -23,7 +23,7 @@ import {
   pinnedDeck,
   versionFingerprint,
 } from "./lib/deckKeys"
-import { sharedDeckKey, sharedDeckVersion, sharedSeatDeck } from "./lib/deckShares"
+import { sharedDeckKey, sharedDeckVersion, sharedSeatDeck, shareMode } from "./lib/deckShares"
 import { deckHasPartners, deckStartingValue } from "./lib/deckStartingValue"
 import {
   deckHead,
@@ -160,7 +160,7 @@ function assertCard(
   if (card.smallImageUrl) assertCardImage(card.smallImageUrl)
 }
 
-function assertDeckSize(cards: DeckCardInput[], game: string) {
+export function assertDeckSize(cards: DeckCardInput[], game: string) {
   if (cards.length > MAX_DECK_CARDS)
     throw new ConvexError({
       code: "deck_too_large",
@@ -970,17 +970,19 @@ export const detail = query({
           .take(MAX_DECK_CARDS + 1)
       : []
     const includeImages = await capabilityReleased(ctx, deck.game ?? DEFAULT_DECK_GAME, "images")
+    const share = await ctx.db
+      .query("deckShares")
+      .withIndex("by_deck", (q) => q.eq("deckId", deck._id))
+      .first()
     return {
       deck: publicDeck(deck, stored),
       versions,
       version: selected ?? null,
       cards: cards.slice(0, MAX_DECK_CARDS).map((card) => projectCard(deck, includeImages, card)),
       capacity: await deckVersionCapacity(ctx, user, stored.length),
-      shared:
-        (await ctx.db
-          .query("deckShares")
-          .withIndex("by_deck", (q) => q.eq("deckId", deck._id))
-          .first()) !== null,
+      shared: share !== null,
+      // why: the share dialog opens on the live link's mode, so re-sharing never widens it silently.
+      shareMode: share?.mode ?? "view",
       record: await keyRecord(ctx, deck),
       // eslint-disable-next-line self-explanatory-code/prefer-self-explanatory-code -- Deck stats are free; installed clients still read the retired lock flag.
       analyticsLocked: false,
@@ -996,51 +998,60 @@ export const saveVersion = mutation({
   },
   handler: async (ctx, args) => {
     const { deck } = await ownedDeck(ctx, args.deckId)
-    assertNotArchived(deck)
-    const game = deck.game ?? DEFAULT_DECK_GAME
-    await requireReleasedCapability(ctx, game, "deckImport")
-    assertDeckSize(args.cards, game)
-    const versions = await activeVersions(ctx, deck._id)
-    const target = args.versionId
-      ? versions.find((version) => version._id === args.versionId)
-      : versions[versions.length - 1]
-    if (args.versionId && !target)
-      throw new ConvexError({ code: "deck_version_not_found", message: "Deck version not found" })
-    const now = Date.now()
-    if (!target) {
-      const versionId = await insertDeckVersion(
-        ctx,
-        deck._id,
-        game,
-        { versionNumber: 1, name: DEFAULT_VERSION_NAME },
-        args.cards,
-        now,
-      )
-      await patchDeck(ctx, deck, { updatedAt: now })
-      await refreshDeckIdentity(ctx, deck._id)
-      return versionId
-    }
-    const totals = cardTotals(args.cards)
-    const existingCards = await ctx.db
-      .query("deckCards")
-      .withIndex("by_deck_version", (q) => q.eq("deckVersionId", target._id))
-      .take(MAX_DECK_CARDS + 1)
-    if (
-      canonicalCards(existingCards.map((card) => canonicalCardFieldsWithDefaults(game, card))) ===
-      canonicalCards(args.cards.map((card) => cardFields(game, card)))
-    )
-      return target._id
-    await replaceVersionCards(ctx, target._id, game, args.cards)
-    await ctx.db.patch(target._id, {
-      ...totals,
-      syncRevision: (target.syncRevision ?? 0) + 1,
-      updatedAt: now,
-    })
-    await patchDeck(ctx, deck, { updatedAt: now })
-    await refreshDeckIdentity(ctx, deck._id)
-    return target._id
+    return await saveVersionCards(ctx, deck, args.versionId, args.cards)
   },
 })
+
+export async function saveVersionCards(
+  ctx: MutationCtx,
+  deck: Doc<"decks">,
+  versionId: Id<"deckVersions"> | undefined,
+  cards: DeckCardInput[],
+) {
+  assertNotArchived(deck)
+  const game = deck.game ?? DEFAULT_DECK_GAME
+  await requireReleasedCapability(ctx, game, "deckImport")
+  assertDeckSize(cards, game)
+  const versions = await activeVersions(ctx, deck._id)
+  const target = versionId
+    ? versions.find((version) => version._id === versionId)
+    : versions[versions.length - 1]
+  if (versionId && !target)
+    throw new ConvexError({ code: "deck_version_not_found", message: "Deck version not found" })
+  const now = Date.now()
+  if (!target) {
+    const created = await insertDeckVersion(
+      ctx,
+      deck._id,
+      game,
+      { versionNumber: 1, name: DEFAULT_VERSION_NAME },
+      cards,
+      now,
+    )
+    await patchDeck(ctx, deck, { updatedAt: now })
+    await refreshDeckIdentity(ctx, deck._id)
+    return created
+  }
+  const totals = cardTotals(cards)
+  const existingCards = await ctx.db
+    .query("deckCards")
+    .withIndex("by_deck_version", (q) => q.eq("deckVersionId", target._id))
+    .take(MAX_DECK_CARDS + 1)
+  if (
+    canonicalCards(existingCards.map((card) => canonicalCardFieldsWithDefaults(game, card))) ===
+    canonicalCards(cards.map((card) => cardFields(game, card)))
+  )
+    return target._id
+  await replaceVersionCards(ctx, target._id, game, cards)
+  await ctx.db.patch(target._id, {
+    ...totals,
+    syncRevision: (target.syncRevision ?? 0) + 1,
+    updatedAt: now,
+  })
+  await patchDeck(ctx, deck, { updatedAt: now })
+  await refreshDeckIdentity(ctx, deck._id)
+  return target._id
+}
 
 export const createVersion = mutation({
   args: {
@@ -1937,7 +1948,7 @@ async function endShares(ctx: MutationCtx, deckId: Id<"decks">) {
 }
 
 export const share = mutation({
-  args: { deckId: v.id("decks") },
+  args: { deckId: v.id("decks"), mode: v.optional(shareMode) },
   handler: async (ctx, args) => {
     const { deck } = await ownedDeck(ctx, args.deckId)
     assertNotArchived(deck)
@@ -1945,9 +1956,20 @@ export const share = mutation({
       .query("deckShares")
       .withIndex("by_deck", (q) => q.eq("deckId", deck._id))
       .first()
-    if (existing) return { token: existing.token }
+    if (existing) {
+      // why: the share dialog always sends the owner's chosen mode, so an existing link follows it.
+      if (args.mode !== undefined && args.mode !== existing.mode)
+        await ctx.db.patch(existing._id, { mode: args.mode })
+      return { token: existing.token }
+    }
     const token = shareToken()
-    await ctx.db.insert("deckShares", { deckId: deck._id, token, createdAt: Date.now() })
+    await ctx.db.insert("deckShares", {
+      deckId: deck._id,
+      token,
+      // why: installed clients that predate the share dialog send no mode, and must not open suggestions.
+      mode: args.mode ?? "view",
+      createdAt: Date.now(),
+    })
     return { token }
   },
 })
@@ -1987,6 +2009,7 @@ export const shared = query({
       deckKey: await sharedDeckKey(args.token),
       fingerprint: await versionFingerprint(ctx, version._id, game),
       ...(ownedDeckId ? { ownedDeckId } : {}),
+      ...(found.share.mode === "suggest" ? { mode: "suggest" as const } : {}),
       name: deck.name,
       game,
       format: deck.format,

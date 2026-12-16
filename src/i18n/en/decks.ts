@@ -1688,6 +1688,39 @@ const decks = {
     addToMine: "Add to my decks",
     // hi: “यह डेक अब शेयर नहीं हो रहा।”
     unavailable: "This deck is no longer shared.",
+    // Only shown on a share link the owner opened to suggestions, above the sign-in button.
+    signinToSuggest: "Sign in to suggest edits to this deck",
+    suggest: "Suggest edits",
+    sendSuggestion: "Send suggestion",
+    sendFailed: "Could not send this suggestion",
+    // Shown in the bottom bar after a suggestion reaches the deck's owner.
+    suggestionSent: "Suggestion sent to the deck's owner",
+    // Shown when the deck stops accepting suggestions while a viewer is mid-edit.
+    suggestClosed: "This deck no longer takes suggestions",
+    // The share dialog, before the system share sheet opens.
+    shareTitle: "Share deck",
+    // Both links open the deck for anyone; the mode only decides whether they can also suggest.
+    linkView: "Anyone with the link can view this deck.",
+    linkSuggest: "Anyone with the link can suggest edits.",
+    modeSuggest: "Suggestions welcome",
+    modeView: "View only",
+  },
+  suggestions: {
+    title: "Suggestions",
+    // Actions-sheet label with pending suggestions waiting.
+    withCount: "Suggestions ({{count}})",
+    // Shown when the deck has no pending suggestions yet.
+    empty: "No pending suggestions.",
+    // Attribution under each suggestion. {{name}} is the viewer's public username.
+    from: "By {{name}}",
+    someone: "Someone",
+    // A pending suggestion the owner can put into the deck.
+    apply: "Apply",
+    dismiss: "Dismiss",
+    applyFailed: "Could not apply this suggestion",
+    dismissFailed: "Could not dismiss this suggestion",
+    // Header over the shared deck's current cards in the review diff.
+    current: "Current deck",
   },
 }
 

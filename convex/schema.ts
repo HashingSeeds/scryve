@@ -1,6 +1,7 @@
 import { defineSchema, defineTable } from "convex/server"
 import { v } from "convex/values"
 
+import { suggestionCard } from "./lib/deckShares"
 import { syncedDeckValidator, syncedVersionValidator } from "./lib/deckSync"
 import { eventClock, eventPoints, eventStructure, eventTableResult } from "./lib/events/validators"
 import { feedbackFix, feedbackKind } from "./lib/feedback"
@@ -479,10 +480,24 @@ export default defineSchema({
   deckShares: defineTable({
     deckId: v.id("decks"),
     token: v.string(),
+    // why: absent means view, so shares that predate suggestions stay view-only.
+    mode: v.optional(v.union(v.literal("view"), v.literal("suggest"))),
     createdAt: v.number(),
   })
     .index("by_token", ["token"])
     .index("by_deck", ["deckId"]),
+
+  deckSuggestions: defineTable({
+    deckId: v.id("decks"),
+    // why: the share shows the bringing version, so review and apply target the version the viewer edited.
+    versionId: v.id("deckVersions"),
+    fromUserId: v.id("users"),
+    cards: v.array(suggestionCard),
+    status: v.union(v.literal("pending"), v.literal("applied"), v.literal("dismissed")),
+    createdAt: v.number(),
+  })
+    .index("by_deck_and_status", ["deckId", "status"])
+    .index("by_from", ["fromUserId"]),
 
   deckSyncReceipts: defineTable({
     ownerUserId: v.id("users"),

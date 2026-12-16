@@ -1,4 +1,4 @@
-import { ConvexError } from "convex/values"
+import { ConvexError, v } from "convex/values"
 
 import { DEFAULT_DECK_GAME } from "./deckGames"
 import { versionFingerprint } from "./deckKeys"
@@ -10,6 +10,31 @@ import type { QueryCtx } from "../_generated/server"
 
 export const SHARE_TOKEN = /^[A-Za-z0-9_-]{43}$/
 export const SHARED_DECK_KEY = /^shared-[0-9a-f]{32}$/
+
+/** why: a suggestion snapshots the viewer's edited card list, so the owner reviews one diff. */
+export const suggestionCard = v.object({
+  game: v.optional(v.string()),
+  identityNamespace: v.optional(v.string()),
+  cardId: v.optional(v.string()),
+  providerCardId: v.optional(v.string()),
+  printingId: v.optional(v.string()),
+  section: v.optional(v.string()),
+  entryKind: v.optional(v.string()),
+  originalReference: v.optional(v.string()),
+  category: v.optional(v.string()),
+  oracleId: v.optional(v.string()),
+  scryfallId: v.optional(v.string()),
+  commanderColor: v.optional(
+    v.union(v.literal("W"), v.literal("U"), v.literal("B"), v.literal("R"), v.literal("G")),
+  ),
+  name: v.string(),
+  imageUrl: v.optional(v.string()),
+  smallImageUrl: v.optional(v.string()),
+  quantity: v.number(),
+  board: v.optional(v.union(v.literal("main"), v.literal("sideboard"), v.literal("commander"))),
+})
+
+export const shareMode = v.union(v.literal("view"), v.literal("suggest"))
 
 export const isSharedDeckKey = (key: string | undefined): key is string =>
   key !== undefined && SHARED_DECK_KEY.test(key)
