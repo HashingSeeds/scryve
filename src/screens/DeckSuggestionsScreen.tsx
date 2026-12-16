@@ -27,6 +27,7 @@ import type { Id } from "../../convex/_generated/dataModel"
 
 type DeckSuggestionsScreenProps = {
   deckId: string
+  ready?: boolean
   onBack: () => void
 }
 
@@ -63,10 +64,13 @@ export function DeckSuggestionsScreen(props: DeckSuggestionsScreenProps) {
   )
 }
 
-function DeckSuggestions({ deckId, onBack }: DeckSuggestionsScreenProps) {
+function DeckSuggestions({ deckId, ready = true, onBack }: DeckSuggestionsScreenProps) {
   const { themed, theme } = useAppTheme()
-  const detail = useQuery(api.decks.detail, { deckId: deckId as Id<"decks"> })
-  const suggestions = useQuery(api.deckSuggestions.list, { deckId: deckId as Id<"decks"> })
+  const detail = useQuery(api.decks.detail, ready ? { deckId: deckId as Id<"decks"> } : "skip")
+  const suggestions = useQuery(
+    api.deckSuggestions.list,
+    ready ? { deckId: deckId as Id<"decks"> } : "skip",
+  )
   const setStatus = useMutation(api.deckSuggestions.setStatus)
   const [busyId, setBusyId] = useState<string>()
   const [error, setError] = useState<string>()
