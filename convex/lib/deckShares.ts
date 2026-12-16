@@ -11,7 +11,6 @@ import type { QueryCtx } from "../_generated/server"
 export const SHARE_TOKEN = /^[A-Za-z0-9_-]{43}$/
 export const SHARED_DECK_KEY = /^shared-[0-9a-f]{32}$/
 
-/** why: a suggestion snapshots the viewer's edited card list, so the owner reviews one diff. */
 export const suggestionCard = v.object({
   game: v.optional(v.string()),
   identityNamespace: v.optional(v.string()),

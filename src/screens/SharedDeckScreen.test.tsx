@@ -197,8 +197,8 @@ it("offers a signed-in viewer to suggest edits on a deck that takes them", async
     disabled: true,
   })
 
-  // why: an increment without sending must not reach the owner's deck.
   fireEvent.press(view.getByLabelText("Increase Sol Ring"))
+  expect(mockSubmit).not.toHaveBeenCalled()
   expect(view.getByTestId("shared-deck-send").props.accessibilityState).toMatchObject({
     disabled: false,
   })

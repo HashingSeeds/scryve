@@ -129,7 +129,6 @@ describe("deck suggestions", () => {
     })
     const { token } = await owner.mutation(api.decks.share, { deckId, mode: "suggest" })
     const shown = (await owner.query(api.decks.detail, { deckId })).version!._id
-    // why: a newer version exists, but the share keeps showing the one the owner brings.
     await owner.mutation(api.decks.createVersion, { deckId, fromVersionId: shown, name: "Next" })
     await owner.mutation(api.decks.setBringingVersion, { deckId, versionId: shown })
     const suggested = [card, { ...card, name: "Arcane Signet", scryfallId: "3".repeat(36) }]
@@ -186,6 +185,7 @@ describe("deck suggestions", () => {
   it("keeps links from clients that send no mode view-only", async () => {
     const t = makeConvexTest()
     const owner = await signedIn(t, "suggest-owner-8", "Deck Owner")
+    const viewer = await signedIn(t, "suggest-viewer-8", "Suggest Viewer")
     const deckId = await owner.mutation(api.decks.importResolved, {
       name: "Legacy",
       format: "commander",
@@ -193,5 +193,44 @@ describe("deck suggestions", () => {
     })
     const { token } = await owner.mutation(api.decks.share, { deckId })
     expect(await owner.query(api.decks.shared, { token })).not.toHaveProperty("mode")
+    await expect(suggest(viewer, token, [card])).rejects.toMatchObject({
+      data: { code: "shared_deck_not_found" },
+    })
+  })
+
+  it("dismisses a suggestion without touching the deck", async () => {
+    const t = makeConvexTest()
+    const owner = await signedIn(t, "suggest-owner-9", "Deck Owner")
+    const viewer = await signedIn(t, "suggest-viewer-9", "Suggest Viewer")
+    const deckId = await owner.mutation(api.decks.importResolved, {
+      name: "Kept",
+      format: "commander",
+      cards: [card],
+    })
+    const { token } = await owner.mutation(api.decks.share, { deckId, mode: "suggest" })
+    const { suggestionId } = await suggest(viewer, token, [{ ...card, quantity: 2 }])
+
+    await owner.mutation(api.deckSuggestions.setStatus, { suggestionId, status: "dismissed" })
+
+    expect(await owner.query(api.deckSuggestions.list, { deckId })).toEqual([])
+    const { cards } = await owner.query(api.decks.detail, { deckId })
+    expect(cards).toEqual([expect.objectContaining({ name: "Sol Ring", quantity: 1 })])
+  })
+
+  it("limits each player to 10 suggestions an hour", async () => {
+    const t = makeConvexTest()
+    const owner = await signedIn(t, "suggest-owner-10", "Deck Owner")
+    const viewer = await signedIn(t, "suggest-viewer-10", "Suggest Viewer")
+    const deckId = await owner.mutation(api.decks.importResolved, {
+      name: "Busy",
+      format: "commander",
+      cards: [card],
+    })
+    const { token } = await owner.mutation(api.decks.share, { deckId, mode: "suggest" })
+    for (let sent = 0; sent < 10; sent++) await suggest(viewer, token, [card])
+
+    await expect(suggest(viewer, token, [card])).rejects.toMatchObject({
+      data: { code: "rate_limited" },
+    })
   })
 })

@@ -18,6 +18,8 @@ const DELETED_PLAYER_NAME = "Deleted player"
 const MEMBERSHIP_BATCH_SIZE = 5
 const EVENT_BATCH_SIZE = 50
 const USER_DATA_BATCH_SIZE = 50
+// why: a suggestion snapshot can approach the 1 MiB document limit, so a batch stays under the 16 MiB read limit.
+const SUGGESTION_BATCH_SIZE = 10
 const MODERATION_BATCH_SIZE = 50
 const DELETED_ACCOUNT_LABEL = "(deleted account)"
 const STALL_SWEEP_BATCH_SIZE = 100
@@ -542,8 +544,8 @@ export const processUserLinkedData = internalMutation({
       }
       const sentSuggestions = await ctx.db
         .query("deckSuggestions")
-        .withIndex("by_from", (q) => q.eq("fromUserId", request.userId!))
-        .take(USER_DATA_BATCH_SIZE)
+        .withIndex("by_fromUserId", (q) => q.eq("fromUserId", request.userId!))
+        .take(SUGGESTION_BATCH_SIZE)
       if (sentSuggestions.length) {
         for (const suggestion of sentSuggestions) await ctx.db.delete(suggestion._id)
         await ctx.scheduler.runAfter(0, internal.accountDeletion.processUserLinkedData, args)
@@ -774,7 +776,7 @@ export const processDecks = internalMutation({
       const suggestions = await ctx.db
         .query("deckSuggestions")
         .withIndex("by_deck_and_status", (q) => q.eq("deckId", deck._id))
-        .take(USER_DATA_BATCH_SIZE)
+        .take(SUGGESTION_BATCH_SIZE)
       if (suggestions.length) {
         for (const suggestion of suggestions) await ctx.db.delete(suggestion._id)
         await ctx.scheduler.runAfter(0, internal.accountDeletion.processDecks, args)

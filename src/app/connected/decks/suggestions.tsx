@@ -10,7 +10,7 @@ export default function DeckSuggestionsRoute() {
   const back = () => goBack({ pathname: "/connected/decks/[deckId]", params: { deckId } })
   return (
     <CloudScreen onBack={back}>
-      {(access) => <DeckSuggestionsScreen deckId={deckId} ready={access.ready} onBack={back} />}
+      {(access) => <DeckSuggestionsScreen deckId={deckId} access={access} onBack={back} />}
     </CloudScreen>
   )
 }

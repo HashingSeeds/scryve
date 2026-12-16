@@ -13,7 +13,6 @@ import type { ThemedStyle } from "@/theme/types"
 
 export type ShareMode = "view" | "suggest"
 
-/** why: the owner picks what the link may do before the system share sheet opens, so the copy travels with the link. */
 export function ShareDeckSheet({
   visible,
   initialMode,

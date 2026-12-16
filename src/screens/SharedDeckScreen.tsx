@@ -331,7 +331,7 @@ function SharedDeckList({
       <BottomActionBar style={themed($bar)}>
         {error ? <AlertNote text={error} /> : null}
         {editError ? <AlertNote text={editError} /> : null}
-        {sent ? <AlertNote text={translate("decks:shared.suggestionSent")} /> : null}
+        {sent ? <AlertNote tone="info" text={translate("decks:shared.suggestionSent")} /> : null}
         {suggesting ? (
           <>
             <Button

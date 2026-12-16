@@ -13,12 +13,10 @@ import { isBlockedBetween, publicUsernameFor } from "./lib/moderation"
 import { MAX_DECK_CARDS } from "./lib/policy"
 
 const limiter = new RateLimiter(components.rateLimiter, {
-  // why: suggestions reach another player, so a burst cannot flood one owner's review list.
   suggestDeck: { kind: "fixed window", rate: 10, period: HOUR },
 })
 
 const PAGE = 20
-// why: blocked senders' rows are skipped, so the scan reads past them without becoming unbounded.
 const SCAN = 200
 
 export const submit = mutation({
@@ -34,13 +32,11 @@ export const submit = mutation({
     if (await isBlockedBetween(ctx, found.deck.ownerUserId, user._id))
       throw new ConvexError({ code: "shared_deck_not_found", message: "This deck is not shared" })
     const game = found.deck.game ?? DEFAULT_DECK_GAME
-    // why: the snapshot replaces the shared version, so one edited from an older list would undo the owner's changes.
     if ((await versionFingerprint(ctx, found.version._id, game)) !== args.fingerprint)
       throw new ConvexError({
         code: "suggestion_stale",
         message: "This deck changed while you were editing; start your suggestion again",
       })
-    // why: a suggestion must pass the same checks the owner's save does, or Apply could never take it.
     assertDeckSize(args.cards, game)
     if (!(await limiter.limit(ctx, "suggestDeck", { key: user._id })).ok)
       throw new ConvexError({
@@ -68,7 +64,6 @@ async function pendingFor(ctx: QueryCtx, deckId: Id<"decks">) {
     .query("deckSuggestions")
     .withIndex("by_deck_and_status", (q) => q.eq("deckId", deckId).eq("status", "pending"))
     .take(SCAN)
-  // why: a block cuts visibility both ways, so a blocked player's suggestions never reach the review list.
   const visible = []
   for (const row of rows) {
     if (visible.length === PAGE) break
@@ -94,7 +89,6 @@ export const list = query({
   args: { deckId: v.id("decks") },
   handler: async (ctx, args) => {
     const rows = await pendingFor(ctx, args.deckId)
-    // why: suggestions usually share one version, so each version's cards load once.
     const bases = new Map<Id<"deckVersions">, ReturnType<typeof versionCards>>()
     return await Promise.all(
       rows.map(async (row) => {

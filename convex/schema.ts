@@ -489,7 +489,6 @@ export default defineSchema({
 
   deckSuggestions: defineTable({
     deckId: v.id("decks"),
-    // why: the share shows the bringing version, so review and apply target the version the viewer edited.
     versionId: v.id("deckVersions"),
     fromUserId: v.id("users"),
     cards: v.array(suggestionCard),
@@ -497,7 +496,7 @@ export default defineSchema({
     createdAt: v.number(),
   })
     .index("by_deck_and_status", ["deckId", "status"])
-    .index("by_from", ["fromUserId"]),
+    .index("by_fromUserId", ["fromUserId"]),
 
   deckSyncReceipts: defineTable({
     ownerUserId: v.id("users"),

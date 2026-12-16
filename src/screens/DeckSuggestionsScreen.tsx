@@ -13,6 +13,7 @@ import { Screen } from "@/components/Screen"
 import { Text } from "@/components/Text"
 import { TextAction } from "@/components/TextAction"
 import { ConvexQueryBoundary } from "@/features/async/ConvexQueryBoundary"
+import type { CloudAccess } from "@/features/auth/CloudScreen"
 import type { DeckCard } from "@/features/decks/deckCards"
 import { diffVersionCards } from "@/features/decks/deckVersionDiff"
 import { localizedDeckSections } from "@/features/game/playSystems"
@@ -27,7 +28,7 @@ import type { Id } from "../../convex/_generated/dataModel"
 
 type DeckSuggestionsScreenProps = {
   deckId: string
-  ready?: boolean
+  access?: CloudAccess
   onBack: () => void
 }
 
@@ -64,7 +65,8 @@ export function DeckSuggestionsScreen(props: DeckSuggestionsScreenProps) {
   )
 }
 
-function DeckSuggestions({ deckId, ready = true, onBack }: DeckSuggestionsScreenProps) {
+function DeckSuggestions({ deckId, access, onBack }: DeckSuggestionsScreenProps) {
+  const ready = access?.ready ?? true
   const { themed, theme } = useAppTheme()
   const detail = useQuery(api.decks.detail, ready ? { deckId: deckId as Id<"decks"> } : "skip")
   const suggestions = useQuery(
@@ -75,6 +77,18 @@ function DeckSuggestions({ deckId, ready = true, onBack }: DeckSuggestionsScreen
   const [busyId, setBusyId] = useState<string>()
   const [error, setError] = useState<string>()
 
+  if (access && !access.ready && !access.loading)
+    return (
+      <SuggestionsFrame onBack={onBack} status="unavailable">
+        <Button
+          testID="suggestions-sign-in"
+          preset="primary"
+          text={access.actionLabel ?? access.message}
+          onPress={access.request}
+        />
+      </SuggestionsFrame>
+    )
+
   if (detail === undefined || suggestions === undefined)
     return (
       <SuggestionsFrame onBack={onBack} status="loading">
@@ -84,7 +98,6 @@ function DeckSuggestions({ deckId, ready = true, onBack }: DeckSuggestionsScreen
 
   const game = detail.deck.game
   const deckSections = localizedDeckSections(game, detail.deck.format)
-  // why: a move between boards shows as a cut and an add of one card, so non-main rows name their board.
   const boardLabel = (section: string) =>
     section === "main"
       ? undefined
@@ -205,7 +218,6 @@ function DeckSuggestions({ deckId, ready = true, onBack }: DeckSuggestionsScreen
           </View>
         )}
         renderSectionFooter={({ section }) => (
-          // why: a suggestion with no changes left (a duplicate already applied) still needs Dismiss.
           <View style={themed($actions)}>
             {section.data.length > 0 ? (
               <Button

@@ -981,7 +981,6 @@ export const detail = query({
       cards: cards.slice(0, MAX_DECK_CARDS).map((card) => projectCard(deck, includeImages, card)),
       capacity: await deckVersionCapacity(ctx, user, stored.length),
       shared: share !== null,
-      // why: the share dialog opens on the live link's mode, so re-sharing never widens it silently.
       shareMode: share?.mode ?? "view",
       record: await keyRecord(ctx, deck),
       // eslint-disable-next-line self-explanatory-code/prefer-self-explanatory-code -- Deck stats are free; installed clients still read the retired lock flag.
@@ -1957,7 +1956,6 @@ export const share = mutation({
       .withIndex("by_deck", (q) => q.eq("deckId", deck._id))
       .first()
     if (existing) {
-      // why: the share dialog always sends the owner's chosen mode, so an existing link follows it.
       if (args.mode !== undefined && args.mode !== existing.mode)
         await ctx.db.patch(existing._id, { mode: args.mode })
       return { token: existing.token }

@@ -167,7 +167,6 @@ type DeckDetailScreenProps = {
   onBack: () => void
   onAddMatch?: (versionId: Id<"deckVersions">, deckName: string) => void
   onMovedToDevice?: (localId: string) => void
-  /** why: the review screen is a route, so the screen stays the dumb list it is. */
   onOpenSuggestions?: () => void
 }
 
@@ -1086,7 +1085,7 @@ function DeckDetailContent({
     {
       id: "share",
       label: translate("decks:actions.share"),
-      blocked: needsConnection,
+      blocked: needsConnection ?? (detail ? undefined : translate("decks:detail.loading")),
       onPress: () => setDialog("shareDeck"),
     },
     ...(onOpenSuggestions && pendingSuggestions
