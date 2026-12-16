@@ -3,7 +3,11 @@ import { join } from "node:path"
 import { pathToFileURL } from "node:url"
 import { gzipSync } from "node:zlib"
 
-import { buildOnePiecePrintingsAndPrices } from "./onePiecePrintingsAndPrices"
+import {
+  buildOnePiecePrintingsAndPrices,
+  MIN_PRICES,
+  MIN_PRINTINGS,
+} from "./onePiecePrintingsAndPrices"
 import { fetchReferenceArtHash } from "./referenceArtHash"
 import { ONE_PIECE_ART_BAND } from "../../../src/features/decks/cardScan"
 
@@ -17,6 +21,17 @@ async function main() {
     undefined,
     (url) => fetchReferenceArtHash(globalThis.fetch, url, ONE_PIECE_ART_BAND),
   )
+  if (printingsPack.rows.length < MIN_PRINTINGS) {
+    throw new Error(
+      `Refusing to write ${printingsPack.rows.length} One Piece printings; expected at least ${MIN_PRINTINGS}`,
+    )
+  }
+  const priceCount = Object.keys(pricesPack.prices).length
+  if (priceCount < MIN_PRICES) {
+    throw new Error(
+      `Refusing to write ${priceCount} One Piece prices; expected at least ${MIN_PRICES}`,
+    )
+  }
   const counts = new Map<string, number>()
   for (const row of printingsPack.rows) counts.set(row[4], (counts.get(row[4]) ?? 0) + 1)
   const parallels = printingsPack.rows.filter((row) => (counts.get(row[4]) ?? 0) > 1)
@@ -34,7 +49,7 @@ async function main() {
       printings: printingsPack.rows.length,
       parallelPrintings: parallels.length,
       hashedPrintings: hashed,
-      prices: Object.keys(pricesPack.prices).length,
+      prices: priceCount,
     }),
   )
 }

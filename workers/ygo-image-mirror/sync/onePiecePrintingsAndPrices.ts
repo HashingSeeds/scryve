@@ -31,8 +31,8 @@ import { mirrorOrigin } from "./index"
 
 const TCGCSV_ONE_PIECE_CATEGORY_ID = 68
 const CONCURRENCY = 8
-const MIN_PRINTINGS = 1_500
-const MIN_PRICES = 1_000
+export const MIN_PRINTINGS = 1_500
+export const MIN_PRICES = 1_000
 const ONE_PIECE_PRINTINGS_PATH = printingsPackPath("onepiece")
 const ONE_PIECE_PRICES_PATH = pricesPackPath("onepiece")
 

@@ -121,7 +121,7 @@ func detectCard(
   _ image: CGImage,
   orientation: CGImagePropertyOrientation,
   aspect: CGFloat
-) -> (VNRectangleObservation?, [ReplayDetection], Int) {
+) throws -> (VNRectangleObservation?, [ReplayDetection], Int) {
   let request = VNDetectRectanglesRequest()
   request.minimumAspectRatio = replayMinimumAspectRatio
   request.maximumAspectRatio = replayMaximumAspectRatio
@@ -129,7 +129,7 @@ func detectCard(
   request.quadratureTolerance = replayQuadratureTolerance
   request.minimumConfidence = replayMinimumConfidence
   request.maximumObservations = replayMaximumObservations
-  try? VNImageRequestHandler(cgImage: image, orientation: orientation).perform([request])
+  try VNImageRequestHandler(cgImage: image, orientation: orientation).perform([request])
   let results = (request.results ?? []).filter {
     abs(widthOverHeight($0, width: image.width, height: image.height) - aspect)
       <= replayCardAspectTolerance
@@ -155,14 +155,14 @@ func recognize(
   orientation: CGImagePropertyOrientation,
   region: CGRect,
   level: VNRequestTextRecognitionLevel
-) -> [ReplayLine] {
+) throws -> [ReplayLine] {
   let width = Double(image.width)
   let height = Double(image.height)
   let request = VNRecognizeTextRequest()
   request.recognitionLevel = level
   request.usesLanguageCorrection = false
   request.regionOfInterest = region
-  try? VNImageRequestHandler(cgImage: image, orientation: orientation).perform([request])
+  try VNImageRequestHandler(cgImage: image, orientation: orientation).perform([request])
   return (request.results ?? []).compactMap { observation in
     guard let candidate = observation.topCandidates(1).first else { return nil }
     let inRegion = observation.boundingBox
@@ -185,7 +185,7 @@ func recognize(
   }
 }
 
-func replay(_ url: URL, spec: ReplaySpec) -> ReplayRecord? {
+func replay(_ url: URL, spec: ReplaySpec) throws -> ReplayRecord? {
   guard let (image, data) = loadCGImage(url) else { return nil }
   let aspect = CGFloat(spec.cardAspect)
   var card: VNRectangleObservation?
@@ -214,7 +214,7 @@ func replay(_ url: URL, spec: ReplaySpec) -> ReplayRecord? {
     let bands = parseOcrBands(spec.bands) ?? []
     let gray = imageGray(image)
     for (index, band) in bands.enumerated() {
-      var lines = recognize(
+      var lines = try recognize(
         image,
         orientation: .up,
         region: ocrBandRegion(
@@ -231,7 +231,7 @@ func replay(_ url: URL, spec: ReplaySpec) -> ReplayRecord? {
       if index == 0 {
         let bestConfidence = lines.map(\.confidence).max() ?? 0
         if lines.isEmpty || bestConfidence < Double(replayFastConfidenceFloor) {
-          lines = recognize(
+          lines = try recognize(
             image,
             orientation: .up,
             region: ocrBandRegion(
@@ -278,7 +278,7 @@ func replay(_ url: URL, spec: ReplaySpec) -> ReplayRecord? {
   var fallbackName = "up"
   var fallbackImage = image
   for (name, upright) in uprights {
-    let (found, described, accepted) = detectCard(upright, orientation: .up, aspect: aspect)
+    let (found, described, accepted) = try detectCard(upright, orientation: .up, aspect: aspect)
     if let found {
       let score = abs(widthOverHeight(found, width: upright.width, height: upright.height) - aspect)
       if bestFit == nil || score < bestFit!.score {
@@ -331,7 +331,7 @@ func replay(_ url: URL, spec: ReplaySpec) -> ReplayRecord? {
     _ image: CGImage,
     _ corners: (topLeft: CGPoint, topRight: CGPoint, bottomLeft: CGPoint, bottomRight: CGPoint),
     orientation: CGImagePropertyOrientation
-  ) -> ([ReplayLine], [ReplayLine]) {
+  ) throws -> ([ReplayLine], [ReplayLine]) {
     var lines: [ReplayLine] = []
     var bottomLines: [ReplayLine] = []
     for (index, band) in bands.enumerated() {
@@ -343,12 +343,12 @@ func replay(_ url: URL, spec: ReplaySpec) -> ReplayRecord? {
         band: band,
         margin: replayReadMargin
       )
-      var bandLines = recognize(image, orientation: orientation, region: region, level: index == 0 ? .fast : .accurate)
+      var bandLines = try recognize(image, orientation: orientation, region: region, level: index == 0 ? .fast : .accurate)
       // why: the first band runs fast and falls back to accurate when it reads nothing or reads poorly.
       if index == 0 {
         let bestConfidence = bandLines.map(\.confidence).max() ?? 0
         if bandLines.isEmpty || bestConfidence < Double(replayFastConfidenceFloor) {
-          bandLines = recognize(image, orientation: orientation, region: region, level: .accurate)
+          bandLines = try recognize(image, orientation: orientation, region: region, level: .accurate)
         }
       }
       if index == 0 {
@@ -359,7 +359,7 @@ func replay(_ url: URL, spec: ReplaySpec) -> ReplayRecord? {
     }
     return (lines, bottomLines)
   }
-  (lines, bottomLines) = readBands(
+  (lines, bottomLines) = try readBands(
     workingImage,
     (card.topLeft, card.topRight, card.bottomLeft, card.bottomRight),
     orientation: .up
@@ -370,7 +370,7 @@ func replay(_ url: URL, spec: ReplaySpec) -> ReplayRecord? {
   if lines.isEmpty && bottomLines.isEmpty {
     if let rotated = rotate180(workingImage) {
       let rotatedCard = mirroredCorners(card)
-      let (rotatedLines, rotatedBottom) = readBands(rotated, rotatedCard, orientation: .up)
+      let (rotatedLines, rotatedBottom) = try readBands(rotated, rotatedCard, orientation: .up)
       let rotatedGray = imageGray(rotated)
       let width = Double(workingImage.width)
       let height = Double(workingImage.height)
@@ -455,7 +455,6 @@ func rotate180(_ image: CGImage) -> CGImage? {
   return context.makeImage()
 }
 
-// why: rotating 180 degrees mirrors every corner through the image center.
 func mirroredCorners(
   _ card: VNRectangleObservation
 ) -> (topLeft: CGPoint, topRight: CGPoint, bottomLeft: CGPoint, bottomRight: CGPoint) {
@@ -473,8 +472,20 @@ func replayMain() {
   while let argument = arguments.first {
     arguments.removeFirst()
     switch argument {
-    case "--spec": specRaw = arguments.first; arguments.removeFirst()
-    case "--out": output = arguments.first; arguments.removeFirst()
+    case "--spec":
+      guard let value = arguments.first else {
+        fputs("usage: CardPhotoReplay --spec <json> --out <jsonl> <dir-or-file...>\n", stderr)
+        exit(2)
+      }
+      specRaw = value
+      arguments.removeFirst()
+    case "--out":
+      guard let value = arguments.first else {
+        fputs("usage: CardPhotoReplay --spec <json> --out <jsonl> <dir-or-file...>\n", stderr)
+        exit(2)
+      }
+      output = value
+      arguments.removeFirst()
     default: paths.append(argument)
     }
   }
@@ -493,10 +504,17 @@ func replayMain() {
       let url = URL(fileURLWithPath: path)
       var isDirectory: ObjCBool = false
       if FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory), isDirectory.boolValue {
-        let children = (try? FileManager.default.contentsOfDirectory(
-          at: url,
-          includingPropertiesForKeys: nil
-        )) ?? []
+        let children: [URL]
+        do {
+          children = try FileManager.default.contentsOfDirectory(
+            at: url,
+            includingPropertiesForKeys: nil
+          )
+        } catch {
+          // why: an unreadable directory must not pass as empty, or the CLI truncates the output and exits 0.
+          fputs("cannot list \(path): \(error)\n", stderr)
+          exit(2)
+        }
         urls.append(contentsOf: children.filter {
           ["jpg", "jpeg", "png"].contains($0.pathExtension.lowercased())
         })
@@ -522,15 +540,21 @@ func replayMain() {
     }
     var failures = 0
     for url in urls.sorted(by: { $0.standardizedFileURL.path < $1.standardizedFileURL.path }) {
-      guard let record = replay(url, spec: spec),
-            let line = try? encoder.encode(record)
-      else {
-        fputs("skip \(url.path)\n", stderr)
+      do {
+        guard let record = try replay(url, spec: spec),
+              let line = try? encoder.encode(record)
+        else {
+          fputs("skip \(url.path)\n", stderr)
+          failures += 1
+          continue
+        }
+        handle.write(line)
+        handle.write(Data("\n".utf8))
+      } catch {
+        // why: a Vision failure is a processing error, not a missed detection, so it must not enter accuracy results.
+        fputs("fail \(url.path): \(error)\n", stderr)
         failures += 1
-        continue
       }
-      handle.write(line)
-      handle.write(Data("\n".utf8))
     }
     if failures > 0 { exit(1) }
 }

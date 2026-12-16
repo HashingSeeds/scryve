@@ -2,7 +2,6 @@ import { readFileSync } from "node:fs"
 
 import { summarize } from "../../scripts/replay/score"
 
-// why: a drift between the replay CLI and the camera module makes replay evidence silently misrepresent live scanning.
 const moduleSource = readFileSync("modules/card-text-reader/ios/CardTextCameraView.swift", "utf8")
 const replaySource = readFileSync("scripts/replay/main.swift", "utf8")
 
@@ -25,23 +24,29 @@ const PINNED: [module: string, replay: string][] = [
 describe("replay parity with the camera module", () => {
   it("pins the shared detection and OCR constants", () => {
     for (const [module, replay] of PINNED) {
-      expect(replayConstant(replay)).toBe(moduleConstant(module))
+      const moduleValue = moduleConstant(module)
+      const replayValue = replayConstant(replay)
+      expect({ module, value: moduleValue }).toEqual({ module, value: expect.any(String) })
+      expect({ replay, value: replayValue }).toEqual({ replay, value: expect.any(String) })
+      expect(replayValue).toBe(moduleValue)
     }
   })
 
   it("pins the rectangle request configuration", () => {
     expect(moduleConstant("cameraFramesPerSecond")).toBeDefined()
-    for (const name of [
-      "minimumAspectRatio",
-      "maximumAspectRatio",
-      "minimumSize",
-      "quadratureTolerance",
-      "minimumConfidence",
-      "maximumObservations",
-    ]) {
-      const inModule = moduleSource.includes(`request.${name} =`)
-      const inReplay = replaySource.includes(`request.${name} =`)
-      expect({ name, inModule, inReplay }).toEqual({ name, inModule: true, inReplay: true })
+    for (const [name, replayName] of [
+      ["minimumAspectRatio", "MinimumAspectRatio"],
+      ["maximumAspectRatio", "MaximumAspectRatio"],
+      ["minimumSize", "MinimumSize"],
+      ["quadratureTolerance", "QuadratureTolerance"],
+      ["minimumConfidence", "MinimumConfidence"],
+      ["maximumObservations", "MaximumObservations"],
+    ] as const) {
+      const moduleValue = moduleSource.match(new RegExp(`request\\.${name} = (.+)`))?.[1]?.trim()
+      const replayValue = replayConstant(replayName)
+      expect({ name, module: moduleValue }).toEqual({ name, module: expect.any(String) })
+      expect({ name, replay: replayValue }).toEqual({ name, replay: expect.any(String) })
+      expect(replayValue).toBe(moduleValue)
     }
   })
 
