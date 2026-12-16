@@ -212,14 +212,16 @@ export function BoardSearch({
     onLeave()
     run()
   }
-  const openRule = (ruleId?: string) =>
-    rules &&
-    system &&
-    leave(() =>
-      ruleId
-        ? onRules?.(system, ruleId, midGame)
-        : openRules(rules, () => onRules?.(system, undefined, midGame)),
-    )
+  const openRule = (ruleId?: string) => {
+    if (!rules || !system) return
+    if (ruleId) {
+      // why: an unhelpful rule should return to the same search, so the rules sheet opens over it and the query, tab, results and list position survive dismissal.
+      Keyboard.dismiss()
+      onRules?.(system, ruleId, midGame)
+      return
+    }
+    leave(() => openRules(rules, () => onRules?.(system, undefined, midGame)))
+  }
   const open = (target: BoardSearchTarget, index: number) => {
     switch (target.kind) {
       case "card":

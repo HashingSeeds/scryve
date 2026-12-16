@@ -90,21 +90,42 @@ jest.mock("@/features/rules/comprehensiveRules", () => {
   }
 })
 jest.mock("@/components/CardFocusDialog", () => {
-  const { Text: MockText } = jest.requireActual<typeof import("react-native")>("react-native")
+  const { useEffect } = jest.requireActual<typeof import("react")>("react")
+  const { Text: MockText, Pressable } =
+    jest.requireActual<typeof import("react-native")>("react-native")
   return {
     CardFocusDialog: ({
       card,
       initialRulingsOpen,
       focusRulingKey,
+      visible,
+      onClose,
+      onOpenRule,
+      onDismissed,
     }: {
       card: { name: string }
       initialRulingsOpen?: boolean
       focusRulingKey?: string
-    }) => (
-      <MockText testID="card-focus">
-        {`${card.name}${initialRulingsOpen ? ":rulings" : ""}${focusRulingKey ? ":target" : ""}`}
-      </MockText>
-    ),
+      visible?: boolean
+      onClose?: () => void
+      onOpenRule?: (id: string) => void
+      onDismissed?: () => void
+    }) => {
+      // why: the real dialog reports its dismissal once the leaving animation ends, so presence can move on.
+      useEffect(() => {
+        if (visible === false) onDismissed?.()
+      })
+      if (visible === false) return null
+      return (
+        <>
+          <MockText testID="card-focus">
+            {`${card.name}${initialRulingsOpen ? ":rulings" : ""}${focusRulingKey ? ":target" : ""}`}
+          </MockText>
+          <Pressable testID="card-focus-close" onPress={onClose} />
+          <Pressable testID="card-focus-open-rule" onPress={() => onOpenRule?.("702.19")} />
+        </>
+      )
+    },
   }
 })
 
@@ -277,6 +298,43 @@ describe("BoardSearch", () => {
     expect(onRules).toHaveBeenCalledWith("mtg", "702.19", false)
     fireEvent.press(screen.getByTestId("board-search-row-rule:702.19"))
     expect(onRules).toHaveBeenLastCalledWith("mtg", "702.19", false)
+    expect(onLeave).not.toHaveBeenCalled()
+  })
+
+  it("keeps the same search under a rule, so the player can try the next result", () => {
+    renderSearch("mtg", go, true)
+    fireEvent.press(screen.getByTestId("board-search-tab-rules"))
+    type("trample")
+    fireEvent.press(screen.getByTestId("board-search-row-rule:702.19"))
+    expect(onRules).toHaveBeenLastCalledWith("mtg", "702.19", true)
+    expect(onLeave).not.toHaveBeenCalled()
+    expect(field().props.value).toBe("trample")
+    expect(screen.getByTestId("board-search-tab-rules").props.accessibilityState).toMatchObject({
+      selected: true,
+    })
+    expect(rowKeys()).toEqual(["term:Trample", "rule:702.19"])
+    fireEvent.press(screen.getByTestId("board-search-row-term:Trample"))
+    expect(onRules).toHaveBeenLastCalledWith("mtg", "702.19", true)
+    expect(onLeave).not.toHaveBeenCalled()
+    expect(field().props.value).toBe("trample")
+  })
+
+  it("closes card details back onto the same search, and keeps it under a rule opened from the card", () => {
+    renderSearch()
+    type("sol")
+    fireEvent.press(screen.getByTestId("board-search-row-card:sol-ring"))
+    expect(screen.getByTestId("card-focus")).toHaveTextContent("Sol Ring")
+    fireEvent.press(screen.getByTestId("card-focus-close"))
+    expect(screen.queryByTestId("card-focus")).toBeNull()
+    expect(field().props.value).toBe("sol")
+    expect(rowKeys()).toContain("card:sol-ring")
+    fireEvent.press(screen.getByTestId("board-search-row-card:sol-ring"))
+    fireEvent.press(screen.getByTestId("card-focus-open-rule"))
+    expect(onRules).toHaveBeenLastCalledWith("mtg", "702.19", false)
+    expect(onLeave).not.toHaveBeenCalled()
+    expect(screen.queryByTestId("card-focus")).toBeNull()
+    expect(field().props.value).toBe("sol")
+    expect(screen.getByTestId("board-search-row-card:sol-ring")).toBeTruthy()
   })
 
   it("previews the defining text of a heading-only rule and highlights the match", () => {
