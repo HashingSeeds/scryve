@@ -302,6 +302,7 @@ export function GameBoardStage({
             ...seamTeams(teamBoard, playerCount, gridLayout),
           })
         : null}
+      <HomeBarGuard edge={homeInsetEdge} size={homeInsetSize} />
       {mode === "pinned" ? (
         <>
           <GameMenuBackdrop open={menu.open} onClose={menu.onClose} />
@@ -406,6 +407,28 @@ function BoardTabs({
 }
 
 /** why: the tabs sit where the menu's row meets the board's left and right edges, clear of the camera cutout and home indicator, each turned toward the players nearest it. `rotation` turns a board drawn sideways onto the screen; when a tab lands on the active home-bar edge, `homeInset` lifts it clear as a floating capsule. */
+/** why: with bottom gestures deferred, the first swipe up from the home edge lands on a seat and counts as a life press before the bar reveals; this band over the active home edge claims the touch so a home swipe never changes a life. Controls sit clear of the band thanks to `homeInset`, so nothing tappable is lost. */
+function HomeBarGuard({ edge, size }: { edge: BoardEdge; size: number }) {
+  if (size <= 0) return null
+  // why: only the offsets that matter, so Yoga never over-constrains an edge pair into ignoring this one.
+  const along: ViewStyle =
+    edge === "bottom"
+      ? { position: "absolute", left: 0, right: 0, bottom: 0, height: size }
+      : edge === "top"
+        ? { position: "absolute", left: 0, right: 0, top: 0, height: size }
+        : edge === "left"
+          ? { position: "absolute", top: 0, bottom: 0, left: 0, width: size }
+          : { position: "absolute", top: 0, bottom: 0, right: 0, width: size }
+  return (
+    <View
+      testID="home-bar-guard"
+      // why: claiming the responder at touch-down keeps the pressable zones under the band from ever seeing the swipe.
+      onStartShouldSetResponder={() => true}
+      style={along}
+    />
+  )
+}
+
 export function edgeTabs(
   boardAnchor: { x: number; y: number },
   facings: readonly number[],

@@ -261,4 +261,38 @@ describe("GameBoardStage on a pinned screen", () => {
     expect(rightTab).toMatchObject({ right: 21, width: 44, borderRadius: 22 })
     expect(rightTab?.borderRightWidth).toBeUndefined()
   })
+
+  it("guards the active home-bar edge so a first swipe up cannot reach the seats", () => {
+    render(
+      <ThemeProvider initialContext="dark">
+        <GameBoardStage
+          playerCount={2}
+          layoutVariant="auto"
+          renderGrid={() => <View testID="grid" />}
+          menu={{ open: false, actions: menuActions(), onToggle: jest.fn(), onClose: jest.fn() }}
+        />
+      </ThemeProvider>,
+    )
+    act(() =>
+      mockNativeReport({
+        pinned: true,
+        holderAngle: -90,
+        width: 466,
+        height: 678,
+        insets: { top: 0, right: 84, bottom: 0, left: 0 },
+        homeInset: 21,
+      }),
+    )
+
+    // why: toEqual, so an over-constrained style pair (left with right, top with bottom) cannot hide here.
+    expect(screen.getByTestId("home-bar-guard").props.style).toEqual({
+      position: "absolute",
+      right: 0,
+      top: 0,
+      bottom: 0,
+      width: 21,
+    })
+    // why: claiming the responder is what keeps the swipe from landing in a seat's press zone.
+    expect(screen.getByTestId("home-bar-guard").props.onStartShouldSetResponder?.()).toBe(true)
+  })
 })
