@@ -4,6 +4,7 @@ import { useAction, useConvexConnectionState } from "convex/react"
 import type { FocusedCardDetails } from "@/components/CardFocusDialog"
 import { LocalGameRepository } from "@/features/game/localPersistence"
 import { translate } from "@/i18n/translate"
+import { catalogDb } from "@/storage/catalogDb"
 import { convexErrorMessage, convexRetryAfterMs } from "@/utils/convexError"
 
 import {
@@ -20,6 +21,13 @@ import { systemDefinition } from "../../../convex/lib/systems"
 
 const noopSubscribe = () => () => {}
 const loadedDatasetVersion = () => loadedMagicCards?.()?.versionMs
+
+// why: beta-only games (gundam) have no backend system, so byCatalogId rejects them; the synced local catalog is the only details source.
+function localCatalogDetails(game: string, cardId: string) {
+  const printing =
+    catalogDb.getPrinting(game, cardId) ?? catalogDb.findPrintingsByCardId(game, cardId)[0]
+  return printing ? catalogCardDetails(printing) : undefined
+}
 
 type CardLookup = {
   detailKey: string
@@ -124,7 +132,9 @@ export function useCardDetails(card?: CardLookup, requireCommanderRules = false)
               ...(minUpdatedAt !== undefined ? { minUpdatedAt } : {}),
             })
           : catalogCardId
-            ? catalogCardDetails(await byCatalogId({ game, cardId: catalogCardId, deviceId }))
+            ? catalogProvider === undefined
+              ? localCatalogDetails(game, catalogCardId)
+              : catalogCardDetails(await byCatalogId({ game, cardId: catalogCardId, deviceId }))
             : catalogProvider === "tcgdex" && originalReference
               ? catalogCardDetails(await byPokemonReference({ name, originalReference, deviceId }))
               : undefined

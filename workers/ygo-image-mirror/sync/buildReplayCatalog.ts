@@ -29,7 +29,9 @@ async function main() {
   }
   const priceCount = Object.keys(pricesPack.prices).length
   if (priceCount < MIN_PRICES) {
-    throw new Error(`Refusing to write ${priceCount} ${game} prices; expected at least ${MIN_PRICES}`)
+    throw new Error(
+      `Refusing to write ${priceCount} ${game} prices; expected at least ${MIN_PRICES}`,
+    )
   }
   const coverage = parallelArtCoverage(printingsPack.rows)
   writeFileSync(join(dir, "printings.json"), gzipSync(JSON.stringify(printingsPack), { level: 9 }))
