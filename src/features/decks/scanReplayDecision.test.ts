@@ -82,6 +82,7 @@ describe("decideScan", () => {
     const decision = decideScan({
       detected: true,
       printingLevelIdentity: true,
+      stackedTitleLayout: true,
       read: { name: "Trafalgar Law", similarity: 1 },
       hintCollectorNumber: "OP01-002",
       hintSetCode: "op01",
@@ -109,6 +110,7 @@ describe("decideScan", () => {
     const decision = decideScan({
       detected: true,
       printingLevelIdentity: true,
+      stackedTitleLayout: true,
       read: { name: "Monkey.D.Luffy", similarity: 1 },
       hintCollectorNumber: "OP01-024",
       hintSetCode: "op01",
@@ -126,6 +128,7 @@ describe("decideScan", () => {
     const fallback = decideScan({
       detected: true,
       printingLevelIdentity: true,
+      stackedTitleLayout: true,
       read: { name: "Trafalgar Law", similarity: 0.99 },
       usedCollectorFallback: true,
       hintCollectorNumber: "OP01-002",
@@ -142,6 +145,7 @@ describe("decideScan", () => {
     const nameOnly = decideScan({
       detected: true,
       printingLevelIdentity: true,
+      stackedTitleLayout: true,
       read: { name: "Trafalgar Law", similarity: 1 },
       resolved: {
         printing: { printingId: "tcg:1", setCode: "op01", collectorNumber: "OP01-002" },
@@ -156,6 +160,7 @@ describe("decideScan", () => {
     const decision = decideScan({
       detected: true,
       printingLevelIdentity: true,
+      stackedTitleLayout: true,
       read: { name: "Monkey.D.Luffy", similarity: 1 },
       hintCollectorNumber: "OP01-024",
       hintSetCode: "op01",
@@ -176,6 +181,7 @@ describe("decideScan", () => {
       decideScan({
         detected: true,
         printingLevelIdentity: true,
+        stackedTitleLayout: true,
         evidence: "none",
       }).decision,
     ).toBe("candidate")
@@ -183,6 +189,7 @@ describe("decideScan", () => {
       decideScan({
         detected: true,
         printingLevelIdentity: true,
+        stackedTitleLayout: true,
         read: { name: "Trafalgar Law", similarity: 1 },
         evidence: "none",
       }).reason,
@@ -191,6 +198,7 @@ describe("decideScan", () => {
       decideScan({
         detected: true,
         printingLevelIdentity: true,
+        stackedTitleLayout: true,
         read: { name: "Trafalgar Lw", similarity: 0.9 },
         hintCollectorNumber: "OP01-002",
         resolved: {
@@ -198,18 +206,59 @@ describe("decideScan", () => {
         },
         evidence: "setAndNumber",
       }).reason,
-    ).toContain("steady frames")
+    ).toContain("vote-eligible")
   })
 
   it("reports no detection without a detected card", () => {
     const decision = decideScan({
       detected: false,
       printingLevelIdentity: true,
+      stackedTitleLayout: true,
       read: { name: "Trafalgar Law", similarity: 1 },
       evidence: "setAndNumber",
     })
     expect(decision.decision).toBe("no_detection")
     expect(decision.identity).toBe("none")
+  })
+
+  it("blocks an ambiguous name whose code the catalog cannot confirm, and labels same-card variants as default", () => {
+    const blocked = decideScan({
+      detected: true,
+      printingLevelIdentity: true,
+      stackedTitleLayout: true,
+      read: { name: "Rocks.D.Xebec", similarity: 1 },
+      hintCollectorNumber: "OP17-999",
+      hintSetCode: "op17",
+      ambiguousIdentity: true,
+      confirmedCode: false,
+      resolved: {
+        printing: { printingId: "tcg:op17-039", setCode: "op17", collectorNumber: "OP17-039" },
+      },
+      evidence: "setOrNumber",
+    })
+    expect(blocked.decision).toBe("candidate")
+    expect(blocked.vote).toBe("blocked")
+    expect(blocked.reason).toContain("distinct cards")
+    const variant = decideScan({
+      detected: true,
+      printingLevelIdentity: true,
+      stackedTitleLayout: true,
+      read: { name: "Monkey.D.Luffy", similarity: 1 },
+      hintCollectorNumber: "ST01-012",
+      hintSetCode: "st01",
+      ambiguousIdentity: true,
+      confirmedCode: true,
+      resolved: {
+        printing: { printingId: "tcg:454515", setCode: "st01", collectorNumber: "ST01-012" },
+      },
+      evidence: "setAndNumber",
+      sameCodePrintings: [
+        { printingId: "tcg:454515", cardId: "st01-012" },
+        { printingId: "tcg:454516", cardId: "st01-012" },
+      ],
+    })
+    expect(variant.decision).toBe("accept")
+    expect(variant.printing).toBe("default")
   })
 })
 
@@ -229,6 +278,7 @@ describe("wrong-game replay", () => {
     const decision = decideScan({
       detected: true,
       printingLevelIdentity: true,
+      stackedTitleLayout: true,
       read: read.read,
       usedCollectorFallback: read.usedCollectorFallback,
       hintCollectorNumber: "123",
@@ -257,6 +307,7 @@ describe("wrong-game replay", () => {
     const decision = decideScan({
       detected: true,
       printingLevelIdentity: true,
+      stackedTitleLayout: true,
       read: read.read,
       usedCollectorFallback: read.usedCollectorFallback,
       hintCollectorNumber: "410",

@@ -238,6 +238,27 @@ test("a name spanning several cards never adds the default; the code picks the c
   expect(onScanPrinting).toHaveBeenCalledWith(
     expect.objectContaining({ printingId: "tcg:op17-118" }),
   )
+  // why: a code the catalog cannot confirm must never pick the default card of an ambiguous name, whether the set is real with a wrong number or nonexistent.
+  const realSetWrongNumber: Partial<CardPhotoText> = {
+    ...rocksNameOnly,
+    bottomLines: [
+      { text: "OP17-999", x: 470, y: 965, width: 150, height: 24, angle: 0, confidence: 1 },
+    ],
+  }
+  frame(realSetWrongNumber)
+  frame(realSetWrongNumber)
+  frame(realSetWrongNumber)
+  expect(onScanPrinting).toHaveBeenCalledTimes(1)
+  const nonexistentSet: Partial<CardPhotoText> = {
+    ...rocksNameOnly,
+    bottomLines: [
+      { text: "OP99-999", x: 470, y: 965, width: 150, height: 24, angle: 0, confidence: 1 },
+    ],
+  }
+  frame(nonexistentSet)
+  frame(nonexistentSet)
+  frame(nonexistentSet)
+  expect(onScanPrinting).toHaveBeenCalledTimes(1)
   const zoroNameOnly: Partial<CardPhotoText> = {
     lines: [
       { text: "CHARACTER", x: 240, y: 850, width: 160, height: 22, angle: 0, confidence: 1 },

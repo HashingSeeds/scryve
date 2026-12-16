@@ -1005,8 +1005,9 @@ export function CardScanner({
       artHash: frameArtHash.current,
       printing: resolved.printing,
     })
-    // why: a name that spans several distinct cards must not silently add the catalog's default one; a read with code evidence already pinned the card.
+    // why: a name that spans several distinct cards must not silently add the catalog's default one, so the extra catalog query only runs for stacked-title profiles; a read with code evidence already pinned the card.
     const ambiguousIdentity =
+      stackedTitleLayout &&
       new Set(
         catalogDb
           .findPrintingsByName(game, normalizePrintingName(match.name))
@@ -1015,6 +1016,7 @@ export function CardScanner({
     // why: one face of a split card is often a common word ("Start"), a repeat within cooldown needs 2 steady frames, and games where many distinct cards share a base name (Pokémon) wait for 2 frames when no collector evidence is read yet so the bottom strip can lock in first.
     const fastExact =
       (!stackedTitleLayout || (!layoutSuspect && !artRefuted)) &&
+      (!ambiguousIdentity || confirmedCode) &&
       fastExactGate({
         similarity: match.similarity,
         matchedOneFace: match.matchedOneFace,
@@ -1035,7 +1037,7 @@ export function CardScanner({
         if (!nameInFrame.current) setStatus("steady")
         return
       }
-      // why: two steady frames of the same misleading read can still add the wrong card, so a stacked-title profile needs an unambiguous read or collector evidence whose layout and art agree with the code's card, and a name spanning several cards needs the code to pick one.
+      // why: two steady frames of the same misleading read can still add the wrong card, so a stacked-title profile needs an unambiguous read or collector evidence whose layout and art agree with the code's card, and a name spanning several cards needs the code the catalog confirms to pick one.
       if (
         !safeVoteAdd({
           printingLevelIdentity,
@@ -1046,6 +1048,7 @@ export function CardScanner({
           codeInTitleBand: layoutSuspect,
           artRefuted,
           ambiguousIdentity,
+          confirmedCode,
         })
       ) {
         candidateName.current = frameKey
