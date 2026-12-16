@@ -2,7 +2,7 @@ import { TouchableOpacity, View } from "react-native"
 import type { TextStyle, ViewStyle } from "react-native"
 import Svg, { Circle, Path } from "react-native-svg"
 
-import { Icon, PressableIcon } from "@/components/Icon"
+import { Icon } from "@/components/Icon"
 import { Text } from "@/components/Text"
 import { TextAction } from "@/components/TextAction"
 import { TextField, type TextFieldAccessoryProps } from "@/components/TextField"
@@ -25,6 +25,9 @@ export function DeckBuildTools({
   findDisabled,
   query,
   onQueryChange,
+  onFocus,
+  onBlur,
+  searching,
   onFind,
   onAnalysis,
 }: {
@@ -34,6 +37,10 @@ export function DeckBuildTools({
   /** why: typed search filters the deck in place, even when adding is off; without it the field stays a button into the full search. */
   query?: string
   onQueryChange?: (text: string) => void
+  onFocus?: () => void
+  onBlur?: () => void
+  /** why: while the player is searching, the header collapses to the field so results stay visible above the keyboard. */
+  searching?: boolean
   onFind: () => void
   onAnalysis: () => void
 }) {
@@ -50,7 +57,7 @@ export function DeckBuildTools({
 
   return (
     <View style={themed($tools)}>
-      {analysis || analysisPending ? (
+      {!searching && (analysis || analysisPending) ? (
         <View style={themed($summary)} testID="deck-curve-strip">
           {visual.kind === "bars" ? <MiniBars visual={visual} /> : <MiniRatio visual={visual} />}
           <View style={themed($stats)}>
@@ -69,19 +76,29 @@ export function DeckBuildTools({
         </View>
       ) : null}
       {onQueryChange ? (
-        <TextField
-          testID="deck-search-input"
-          placeholderTx="decks:build.find"
-          value={query}
-          onChangeText={onQueryChange}
-          autoCapitalize="none"
-          autoCorrect={false}
-          clearable
-          LeftAccessory={SearchAccessory}
-          RightAccessory={(props) => (
-            <FullSearchAccessory {...props} disabled={findDisabled} onPress={onFind} />
-          )}
-        />
+        <View style={themed($searchRow)}>
+          <TextField
+            testID="deck-search-input"
+            placeholderTx="decks:build.find"
+            value={query}
+            onChangeText={onQueryChange}
+            onFocus={onFocus}
+            onBlur={onBlur}
+            autoCapitalize="none"
+            autoCorrect={false}
+            clearable
+            LeftAccessory={SearchAccessory}
+            containerStyle={themed($searchField)}
+          />
+          <TextAction
+            testID="deck-add-cards"
+            tx="decks:build.browse"
+            size="xs"
+            disabled={findDisabled}
+            style={$touch}
+            onPress={onFind}
+          />
+        </View>
       ) : (
         <TouchableOpacity
           testID="deck-add-cards"
@@ -103,27 +120,6 @@ export function DeckBuildTools({
 function SearchAccessory({ style }: TextFieldAccessoryProps) {
   const { theme } = useAppTheme()
   return <Icon icon="search" size={18} color={theme.colors.textDim} containerStyle={style} />
-}
-
-function FullSearchAccessory({
-  style,
-  disabled,
-  onPress,
-}: TextFieldAccessoryProps & { disabled?: boolean; onPress: () => void }) {
-  const { theme } = useAppTheme()
-  return (
-    <PressableIcon
-      testID="deck-add-cards"
-      icon="sliders"
-      size={18}
-      color={theme.colors.textDim}
-      accessibilityRole="button"
-      accessibilityLabel={translate("decks:build.browse")}
-      disabled={disabled}
-      containerStyle={style}
-      onPress={onPress}
-    />
-  )
 }
 
 function SearchGlyph() {
@@ -218,6 +214,12 @@ const $tools: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   gap: spacing.xs,
   paddingTop: spacing.sm,
 })
+const $searchRow: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  flexDirection: "row",
+  alignItems: "center",
+  gap: spacing.xs,
+})
+const $searchField: ViewStyle = { flex: 1 }
 const $find: ThemedStyle<ViewStyle> = ({ colors, radius: r, spacing }) => ({
   minHeight: 44,
   flexDirection: "row",

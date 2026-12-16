@@ -180,6 +180,7 @@ export function DeckView({
   const [discarding, setDiscarding] = useState(false)
   const [buildQuery, setBuildQuery] = useState("")
   const [addError, setAddError] = useState<string>()
+  const [searchFocused, setSearchFocused] = useState(false)
   if (discarding && changes === 0) setDiscarding(false)
   const building = mode === "build"
   const analysis = useDeckAnalysis(game, format, building ? cards : savedCards)
@@ -202,6 +203,7 @@ export function DeckView({
   )
   const catalogOffers =
     queryKey !== "" && queriedCards.length === 0 && catalogSearch.suggestions.length > 0
+  const searching = building && (searchFocused || queryKey !== "")
   const sections = building
     ? buildSections(
         queriedCards,
@@ -439,10 +441,10 @@ export function DeckView({
           recycleItems
           ListHeaderComponent={
             <>
-              {modeHeader}
+              {building && searching ? null : modeHeader}
               {building ? (
                 <>
-                  {deckKey && prereleaseBuild() ? (
+                  {searching ? null : deckKey && prereleaseBuild() ? (
                     <BuiltDeckSwitch
                       deck={{ deckKey, name, game }}
                       cards={savedCards}
@@ -454,7 +456,7 @@ export function DeckView({
                       }
                     />
                   ) : null}
-                  {ownership ? (
+                  {!searching && ownership ? (
                     <View testID="deck-ownership-bar" style={themed($ownershipStrip)}>
                       <View style={$flex}>
                         <Text
@@ -484,7 +486,7 @@ export function DeckView({
                           />
                         ) : null}
                       </View>
-                      <View style={$row}>
+                      <View style={themed($stripActions)}>
                         {ownership.missingCards > 0 && onAddToCollection ? (
                           <TextAction
                             testID="deck-add-to-collection"
@@ -530,20 +532,24 @@ export function DeckView({
                       setAddError(undefined)
                       setBuildQuery(text)
                     }}
+                    onFocus={() => setSearchFocused(true)}
+                    onBlur={() => setSearchFocused(false)}
+                    searching={searching}
                     onFind={() => router.push({ pathname: "/cards", params: { deckId, game } })}
                     onAnalysis={() => setAnalysisOpen(true)}
                   />
                   {queryKey !== "" &&
                   queriedCards.length === 0 &&
+                  catalogSearch.suggestions.length === 0 &&
                   (catalogSearch.ready || !addsCards) ? (
                     <Text size="sm" tone="dim" tx="decks:build.noMatches" />
                   ) : null}
+                  {searching ? null : cardsMessage}
                 </>
               ) : (
                 play
               )}
-              {cardsMessage}
-              {building && !cardsUnavailable && shownCards.length > 0 ? (
+              {building && !searching && !cardsUnavailable && shownCards.length > 0 ? (
                 <DeckIssues
                   game={game}
                   issues={issues}
@@ -764,6 +770,11 @@ export function DeckView({
 const DECK_ROW_HEIGHT = 76
 const NATIVE_LIST_PROPS = Platform.select({
   native: { keyboardShouldPersistTaps: "handled" } as const,
+  // why: the keyboard would otherwise cover the last search results on iOS.
+  ios: {
+    keyboardShouldPersistTaps: "handled",
+    automaticallyAdjustKeyboardInsets: true,
+  } as const,
 })
 const $flex: ViewStyle = { flex: 1 }
 const $statsColumn: ViewStyle = { flex: 1, width: "100%", maxWidth: 720, alignSelf: "center" }
@@ -804,6 +815,11 @@ const $ownershipStrip: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   alignItems: "center",
   gap: spacing.sm,
   paddingTop: spacing.xs,
+})
+const $stripActions: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  flexDirection: "row",
+  alignItems: "center",
+  gap: spacing.sm,
 })
 const $footer: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   flexDirection: "row",
