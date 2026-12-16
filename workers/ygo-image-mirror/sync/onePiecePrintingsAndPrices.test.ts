@@ -72,7 +72,7 @@ describe("onePiecePrintingsAndPrices", () => {
             {
               productId: revision ? 9002 : 9001,
               subTypeName: revision ? "Normal" : "Foil",
-              marketPrice: revision ? 0.5 : 12,
+              marketPrice: revision ? 0.5 : null,
             },
           ],
         })
@@ -123,6 +123,8 @@ describe("onePiecePrintingsAndPrices", () => {
     expect(readArtHash).toHaveBeenCalledTimes(2)
     expect(original?.collectorNumber).toBe("ST01-001")
     const prices = decodeMtgPricesPack(pricesPack)
+    expect(original?.finishes).toEqual(["foil"])
+    expect(prices.prices.find((row) => row.printingId === "tcg:9001")).toBeUndefined()
     expect(
       priceCentsForFinish(
         prices.prices.find((price) => price.printingId === "tcg:453505"),

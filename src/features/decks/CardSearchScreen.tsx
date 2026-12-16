@@ -1208,7 +1208,6 @@ export function CardSearch({
           card.smallImageUrl,
       }
     }
-    // why: a corrected printing can be a different card, so the cached One Piece category follows the new card's local record and is cleared when the new card has none.
     const category =
       game === "onepiece" && printing?.cardId
         ? catalogDb.getLocalCard(game, printing.cardId)?.category
@@ -1220,7 +1219,7 @@ export function CardSearch({
       providerCardId: printing?.cardId ?? card.providerCardId,
       setCode: printing?.setCode ?? card.setCode,
       collectorNumber: printing?.collectorNumber ?? card.collectorNumber,
-      ...(category ? { category } : {}),
+      category,
       imageUrl: printing?.imageUrl ?? override.imageUrl ?? card.imageUrl,
       smallImageUrl:
         printing?.smallImageUrl ??
@@ -1307,7 +1306,6 @@ export function CardSearch({
         if (!printing) {
           return { error: translate("decks:cardScan.notFound", { card: name }) }
         }
-        // why: the printings DB lowercases the collector number, while the local-cards pack keys cards by the printed code.
         const local =
           game === "onepiece" ? catalogDb.getLocalCard(game, printing.cardId) : undefined
         const catalogCard: SearchCard = {

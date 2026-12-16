@@ -24,7 +24,6 @@ export const collectorDenominatorKey = (collectorNumber: string) => {
   return parts.length > 1 ? parts[1].replace(/^0+/, "") || undefined : undefined
 }
 
-// why: a misread can fall back to another printing, so a read only counts once the resolved printing carries it; until then later frames can still refine.
 export function printingEvidence(
   game: string,
   hint: CollectorHint,
@@ -43,7 +42,6 @@ export function printingEvidence(
       collectorDenominatorKey(printing.collectorNumber) ===
         hint.collectorDenominator.toLowerCase().replace(/^0+/, "")),
   )
-  // why: a set lock alone reads nothing off the card, so a later artist read can still refine it.
   if (numberRead && setCode && (!printing || printing.setCode === setCode)) return "setAndNumber"
   if (numberRead && denominatorRead) return "setAndNumber"
   if (setRead || numberRead || denominatorRead) return "setOrNumber"
@@ -74,7 +72,6 @@ export function fastExactGate(input: {
     !input.withinCooldown &&
     (!input.printingLevelIdentity ||
       PRINTING_EVIDENCE_RANK[input.evidence] >= PRINTING_EVIDENCE_RANK.setOrNumber) &&
-    // why: set-only evidence can pin the set while the number stays unproven, so a stacked-title fast path needs the catalog-confirmed code.
     (!input.stackedTitleLayout || Boolean(input.confirmedCode))
   )
 }
@@ -94,7 +91,6 @@ export function safeVoteAdd(input: {
   if (!input.stackedTitleLayout) return true
   if (input.codeInTitleBand || input.artRefuted) return false
   if (input.ambiguousIdentity) return Boolean(input.confirmedCode)
-  // why: set-only reads can pin the set while the number stays unproven, so even a nonempty code must be catalog-confirmed before it votes a fallback in.
   return Boolean(input.confirmedCode) || (input.conflictingNames === 0 && !input.sublineSuspect)
 }
 
@@ -114,7 +110,6 @@ export function recoverCollectorRead(input: {
   profile?: CollectorScanProfile
 }): { read: CardNameMatch; usedCollectorFallback: true; hint: CollectorHint } | undefined {
   if (!input.profile) return undefined
-  // why: the minimum counts letters only, so spaces and digits in a key like "rx 78 2" cannot pad a weak title read.
   const titleKey = input.topRead ? matchKey(input.topRead.name) : undefined
   if (!titleKey || titleKey.replace(/[^a-z]/g, "").length < 4) return undefined
   const candidates: CatalogPrinting[] = []
@@ -253,6 +248,15 @@ export function reconcileReadWithHint(
             usedCollectorFallback: true,
           }
         }
+        if (context?.bottomLines?.length && context.profile) {
+          const recovered = recoverCollectorRead({
+            game,
+            topRead,
+            lines: context.bottomLines,
+            profile: context.profile,
+          })
+          if (recovered) return { ...recovered, recoveredHint: recovered.hint }
+        }
       }
     }
     if (hint.ruleBoxSuffix) {
@@ -285,7 +289,6 @@ export function reconcileReadWithHint(
 
   const matches = candidatePrintings()
   const uniqueNames = [...new Set(matches.map((printing) => printing.name))]
-  // why: similarity below 1 keeps collector-strip fallback behind the 2-frame vote so a single OCR typo never false-scans.
   if (uniqueNames.length === 1) {
     return { read: { name: uniqueNames[0], similarity: 0.99 }, usedCollectorFallback: true }
   }

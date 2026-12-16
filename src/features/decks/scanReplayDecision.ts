@@ -11,6 +11,19 @@ export type ResolvedPrintingLike =
 
 export type ScanDecisionKind = "accept" | "candidate" | "no_detection"
 
+export type ScanDecision = {
+  vote?: "eligible" | "blocked"
+  decision: ScanDecisionKind
+  identity: "confirmed" | "none"
+  printing: "confirmed" | "ambiguous" | "default" | "none"
+  printingId?: string
+  basis?: "code" | "art" | "name" | "fallback"
+  name?: string
+  nameSimilarity?: number
+  ambiguousPrintings?: string[]
+  reason?: string
+}
+
 export function decideScan(input: {
   detected: boolean
   printingLevelIdentity: boolean

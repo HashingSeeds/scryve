@@ -229,6 +229,9 @@ test("a name spanning several cards never adds the default; the code picks the c
       { text: "OP17-118", x: 470, y: 965, width: 150, height: 24, angle: 0, confidence: 1 },
     ],
   }
+  frame({ ...rocksCoded, cardCorners: undefined })
+  frame(rocksNameOnly)
+  expect(onScanPrinting).not.toHaveBeenCalled()
   frame(rocksCoded)
   frame(rocksCoded)
   expect(onScanPrinting).toHaveBeenCalledWith(

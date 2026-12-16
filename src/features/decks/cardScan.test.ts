@@ -420,14 +420,14 @@ describe("One Piece code OCR confusions", () => {
 describe("recoverCollectorCandidates", () => {
   it("repairs Cyrillic homoglyphs, trailing print marks, and lookalike set letters as candidates", () => {
     const candidates = recoverCollectorCandidates(
-      ["P-ОO1", "OP17-1184", "OP0S-067"],
+      ["P-ОO1", "OP17-1184", "OP0S-067", "ST0l-012"],
       "onepiece",
     ).map((identity) => identity.collectorNumber)
-    // why: generation stays broad (both digit-run lengths) and the catalog decides which is real.
     expect(candidates).toContain("P-001")
     expect(candidates).toContain("OP17-1184")
     expect(candidates).toContain("OP17-118")
     expect(candidates).toContain("OP05-067")
+    expect(candidates).toContain("ST01-012")
   })
 
   it("leaves lines the strict parser already handles untouched", () => {

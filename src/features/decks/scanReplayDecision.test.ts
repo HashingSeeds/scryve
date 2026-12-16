@@ -79,6 +79,19 @@ describe("decideScan", () => {
     await loadCatalog()
   })
 
+  it("repairs a parsed but unknown code only with a corroborating title", () => {
+    const lines = ["OPQ1-024"]
+    const hint = cardScanSpec("onepiece").extractHint(lines)
+    expect(hint.collectorNumber?.toUpperCase()).toBe("OPQ1-024")
+    const recover = (name: string) =>
+      reconcileReadWithHint("onepiece", { name, similarity: 1 }, hint, {
+        profile: "onepiece",
+        bottomLines: lines,
+      }).recoveredHint
+    expect(recover("Monkey.D.Luffy")?.collectorNumber?.toUpperCase()).toBe("OP01-024")
+    expect(recover("Trafalgar Law")).toBeUndefined()
+  })
+
   it("accepts an exact name plus a confirmed code, and names the printing", () => {
     const decision = decideScan({
       detected: true,
@@ -104,7 +117,7 @@ describe("decideScan", () => {
     expect(decision.basis).toBe("code")
   })
 
-  it("flags a same-code parallel as an ambiguous printing until art confirms one", () => {
+  it("reports a default variant when parallel printings share a card ID", () => {
     const resolved = resolveScannedPrinting("onepiece", "Monkey.D.Luffy", {
       setCode: "op01",
       collectorNumber: "OP01-024",
@@ -119,11 +132,14 @@ describe("decideScan", () => {
       confirmedCode: true,
       resolved: { printing: resolved.printing, artHashSelected: false },
       evidence: "setAndNumber",
-      sameCodePrintings: [{ printingId: "tcg:2" }, { printingId: "tcg:3" }],
+      sameCodePrintings: [
+        { printingId: "tcg:2", cardId: "OP01-024" },
+        { printingId: "tcg:3", cardId: "OP01-024" },
+      ],
     })
     expect(decision.decision).toBe("accept")
-    expect(decision.printing).toBe("ambiguous")
-    expect(decision.ambiguousPrintings).toEqual(["tcg:2", "tcg:3"])
+    expect(decision.printing).toBe("default")
+    expect(decision.ambiguousPrintings).toBeUndefined()
   })
 
   it("keeps collector fallback and exact-name-only reads as candidates, like the two-frame vote", () => {
@@ -364,8 +380,11 @@ describe("correctedListEntry", () => {
   it("moves a leader entry to main when the corrected card has no local record", () => {
     const corrected = correctedListEntry({
       previous: {
+        name: "Portgas.D.Ace",
+        quantity: 1,
         printingId: "tcg:op01-003",
         cardId: "OP01-003",
+        providerCardId: "OP01-003",
         category: "Leader",
         section: "leader",
         imageUrl: "old.jpg",
@@ -382,6 +401,7 @@ describe("correctedListEntry", () => {
       landingSection: landing,
     })
     expect(corrected.cardId).toBe("OP01-024")
+    expect(corrected.providerCardId).toBe("OP01-024")
     expect(corrected.category).toBeUndefined()
     expect(corrected.section).toBe("main")
     expect(corrected.imageUrl).toBe("new.jpg")
@@ -390,6 +410,8 @@ describe("correctedListEntry", () => {
   it("keeps a person-chosen section when the category follows the corrected card", () => {
     const corrected = correctedListEntry({
       previous: {
+        name: "Portgas.D.Ace",
+        quantity: 1,
         printingId: "tcg:op01-003",
         cardId: "OP01-003",
         category: "Leader",
@@ -407,7 +429,13 @@ describe("correctedListEntry", () => {
 
   it("leaves Magic entries on the scryfall path untouched except the printing", () => {
     const corrected = correctedListEntry({
-      previous: { scryfallId: "ora-sol", category: "Commander", section: "main" },
+      previous: {
+        name: "Sol Ring",
+        quantity: 1,
+        scryfallId: "ora-sol",
+        category: "Commander",
+        section: "main",
+      },
       update: { printingId: "cmm-sol", setCode: "cmm", collectorNumber: "410" },
       game: "mtg",
       cardId: "ora-sol",
@@ -424,21 +452,33 @@ describe("recoverCollectorRead ambiguity", () => {
     catalogDb.replacePrintings(
       "onepiece",
       [
-        ["tcg:op17-118", "OP17-118", "Rocks.D.Xebec", "op17", "OP17-118", "Y", "AA", 1, "", ""],
-        ["tcg:op17-039", "OP17-039", "Rocks.D.Xebec", "op17", "OP17-039", "Y", "AA", 2, "", ""],
-      ].map((row) => ({
-        game: "onepiece",
-        printingId: row[0],
-        cardId: row[1],
-        name: row[2],
-        nameNormalized: row[2].toLowerCase(),
-        setCode: row[3],
-        setName: "OP17",
-        collectorNumber: row[4],
-        rarity: "L",
-        finishes: ["nonfoil"],
-        tcgplayerId: 1,
-      })),
+        {
+          game: "onepiece",
+          printingId: "tcg:op17-118",
+          cardId: "OP17-118",
+          name: "Rocks.D.Xebec",
+          nameNormalized: "rocks d xebec",
+          setCode: "op17",
+          setName: "OP17",
+          collectorNumber: "OP17-118",
+          rarity: "L",
+          finishes: ["nonfoil"],
+          tcgplayerId: 1,
+        },
+        {
+          game: "onepiece",
+          printingId: "tcg:op17-039",
+          cardId: "OP17-039",
+          name: "Rocks.D.Xebec",
+          nameNormalized: "rocks d xebec",
+          setCode: "op17",
+          setName: "OP17",
+          collectorNumber: "OP17-039",
+          rarity: "L",
+          finishes: ["nonfoil"],
+          tcgplayerId: 2,
+        },
+      ],
       "v1",
     )
     const read = reconcileReadWithHint(
@@ -447,7 +487,6 @@ describe("recoverCollectorRead ambiguity", () => {
       {},
       { profile: "onepiece", bottomLines: ["OP17-1184 6", "OP17-0394 2"] },
     )
-    // why: two repaired codes for distinct cards must not corroborate into a fallback read.
     expect(read.usedCollectorFallback).toBe(false)
     expect(read.recoveredHint).toBeUndefined()
     catalogDb.clearAll()

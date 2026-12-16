@@ -354,7 +354,7 @@ export function CardScanner({
   const starSeen = useRef<{ setCode: string; collectorNumber: string; at: number }>(undefined)
   const nameInFrame = useRef<string>(undefined)
   // why: a held card fixed with Wrong card can still be misread the old way, and both reads mean the card already added.
-  const correctedInFrame = useRef<{ misread: string; name: string }>(undefined)
+  const correctedInFrame = useRef<{ misread: string; originalKey: string; name: string }>(undefined)
   // why: a +1 copy adds a row without changing the card in view, so the held card is tracked by scan ID.
   const heldScanId = useRef<number>(undefined)
   // why: a card back in frame is its camera scan, not a newer +1 copy of it.
@@ -472,9 +472,11 @@ export function CardScanner({
     settleLookup.current.get(card.id)?.(result)
     settleLookup.current.delete(card.id)
     if (!("error" in result)) return updateCard(card.id, { ...result, state: "added" })
-    // why: One Piece keys cooldowns by name plus code, so every key naming this card must expire when its add fails.
-    for (const key of recentSeenAtByName.current.keys()) {
-      if (scanFrameName(key) === card.name) recentSeenAtByName.current.delete(key)
+    for (const [key, scanId] of cameraScanIdByName.current) {
+      if (scanId === card.id) {
+        recentSeenAtByName.current.delete(key)
+        cameraScanIdByName.current.delete(key)
+      }
     }
     updateCard(card.id, { state: "failed" })
     if (scanFrameName(nameInFrame.current) === card.name) keepErrorOr("same")
@@ -749,7 +751,6 @@ export function CardScanner({
     }
     const revision = (printingEditRevision.current.get(last.id) ?? 0) + 1
     const queued = waiting.current.find((item) => item.id === last.id)
-    // why: a queued row is still local to the scanner, so advancing the accepted state and revision for it is correct; only the dequeued missing-callback case returns before mutating.
     if (queued) {
       printingEditRevision.current.set(last.id, revision)
       Object.assign(queued, scannerUpdate)
@@ -862,7 +863,6 @@ export function CardScanner({
     const now = Date.now()
     for (const peekingName of peeking) {
       for (const key of recentSeenAtByName.current.keys()) {
-        // why: One Piece keys recent sightings by name plus code, so a peeking card refreshes by its name part.
         if (scanFrameName(key) === peekingName) recentSeenAtByName.current.set(key, now)
       }
     }
@@ -899,7 +899,7 @@ export function CardScanner({
       if (blankFrames.current >= BLANK_FRAMES_TO_RESET) {
         if (nameInFrame.current) recentSeenAtByName.current.delete(nameInFrame.current)
         if (correctedInFrame.current)
-          recentSeenAtByName.current.delete(correctedInFrame.current.misread)
+          recentSeenAtByName.current.delete(correctedInFrame.current.originalKey)
         correctedInFrame.current = undefined
         candidateName.current = undefined
         candidateBottomLines.current = []
@@ -924,7 +924,7 @@ export function CardScanner({
       return
     }
     const observedKey = scanFrameKey(scanProfile, match.name, frameBottomHint)
-    const sameCandidate = sameScanFrame(scanProfile, candidateName.current, observedKey)
+    const sameCandidate = candidateName.current === observedKey
     const combinedBottomLines = sameCandidate
       ? [...candidateBottomLines.current, ...frameBottomLines]
       : frameBottomLines
@@ -957,7 +957,6 @@ export function CardScanner({
         })
       : firstResolved
     const evidence = printingEvidence(game, bottomHint, lockedSet, resolved.printing)
-    // why: an OCR misread of the code must not split the frame into a second card, so only a code the catalog confirms keys the frame.
     const confirmedCode =
       Boolean(resolved.printing) &&
       bottomHint.collectorNumber?.trim().toUpperCase() ===
@@ -1073,7 +1072,6 @@ export function CardScanner({
         return
       }
     } else if (layoutSuspect || artRefuted) {
-      // why: the fast path's identity is suspect for the same reason the vote gate refuses: a wrong-layout code or refuted art still names the wrong card after two steady frames.
       candidateName.current = frameKey
       candidateBottomLines.current = combinedBottomLines.slice(-12)
       recentVotes.current = []
@@ -1160,11 +1158,9 @@ export function CardScanner({
   // why: holding the card that was just added reads as the same card, so another copy needs a tap.
   function addAnother() {
     const name = scanFrameName(nameInFrame.current)
-    if (!name || Date.now() - lastAcceptedAt.current < ADD_ANOTHER_DEBOUNCE_MS) return
-    for (const key of recentSeenAtByName.current.keys()) {
-      // why: One Piece keys recent sightings by name plus code, so every key naming this card expires with it.
-      if (scanFrameName(key) === name) recentSeenAtByName.current.delete(key)
-    }
+    const heldKey = nameInFrame.current
+    if (!heldKey || !name || Date.now() - lastAcceptedAt.current < ADD_ANOTHER_DEBOUNCE_MS) return
+    recentSeenAtByName.current.delete(heldKey)
     nameInFrame.current = undefined
     candidateName.current = undefined
     candidateBottomLines.current = []
@@ -1329,7 +1325,9 @@ export function CardScanner({
       })
       return
     }
-    const correction = held && name ? { misread: wrong.name, name } : undefined
+    const originalKey = nameInFrame.current
+    const correction =
+      held && name && originalKey ? { misread: wrong.name, originalKey, name } : undefined
     // why: set before the removal awaits, so a right read of the held card meanwhile counts as the replacement.
     if (correction) {
       correctedInFrame.current = correction

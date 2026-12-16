@@ -30,6 +30,7 @@ export function correctedListEntry(input: {
           setCode: update.setCode,
           collectorNumber: update.collectorNumber,
           cardId: input.cardId ?? previous.cardId,
+          providerCardId: input.cardId ?? previous.providerCardId,
           category,
         }),
     imageUrl: update.imageUrl ?? previous.imageUrl,

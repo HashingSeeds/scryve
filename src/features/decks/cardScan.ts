@@ -397,7 +397,6 @@ function onePieceIdentity(
     .toUpperCase()
     .replace(/O/g, "0")
     .replace(/^0(?=[A-Z])/, "O")
-  // why: Vision reads a 0 between letters as D ("ST01" → "STD1"), and the confusion only applies when the D sits right before the number.
   set = set.replace(/D(?=\d)/g, "0")
   const digits = number.toUpperCase().replace(/O/g, "0")
   if (!/^[A-Z]{1,4}\d{0,2}$/.test(set) || !/^\d{3}$/.test(digits)) return undefined
@@ -536,7 +535,6 @@ export const CARD_SCAN_SPECS: Readonly<Record<CollectorScanProfile, CardScanSpec
   onepiece: {
     profile: "onepiece",
     cardAspect: 63 / 88,
-    // why: on the official OP01-002 image the name is at 0.85–0.92 and the code at 0.94, so the first band is that footer.
     ocrBands: [
       { top: 0.82, bottom: 0.93 },
       { top: 0.93, bottom: 1 },
@@ -657,7 +655,6 @@ export function recoverCollectorCandidates(
     for (const match of folded.matchAll(/\b([A-Z0-9]{1,6})\s*[-–—]\s*([0-9O]{3,4})(?![0-9O])/gi)) {
       const set = (match[1] ?? "").toUpperCase()
       const number = (match[2] ?? "").toUpperCase().replace(/O/g, "0")
-      // why: a trailing print mark can glue a digit onto the number, so the digit run repairs before the prefix substitutes and both forms flow through the same substitutions.
       for (const repairedNumber of numberRepairCandidates(number, spec.codeNumberLength)) {
         record({ setCode: set.toLowerCase(), collectorNumber: `${set}-${repairedNumber}` })
         if (!/^[A-Z][A-Z0-9]*$/.test(set)) continue
@@ -681,7 +678,6 @@ export function recoverCollectorCandidates(
 
 function numberRepairCandidates(number: string, codeNumberLength: number | undefined): string[] {
   if (!codeNumberLength || number.length === codeNumberLength) return [number]
-  // why: a longer digit run carries a trailing mark, so it repairs by trimming; a shorter run is left alone.
   if (number.length > codeNumberLength) return [number, number.slice(0, codeNumberLength)]
   return [number]
 }
@@ -692,7 +688,6 @@ export function codeInTitleBand(
   profile: CollectorScanProfile,
   codeInBottomBand?: boolean,
 ): boolean {
-  // why: the bottom band is where the profile prints its code, so a code read there is the card's own code, and a tilted duplicate in the title band is not a wrong-layout marker.
   if (codeInBottomBand) return false
   const code = hint.collectorNumber?.trim().toUpperCase()
   if (!code) return false

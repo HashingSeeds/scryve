@@ -106,15 +106,20 @@ function summarizePrices(rows: readonly TcgcsvPrice[]): {
 } {
   let normalCents: number | undefined
   let foilCents: number | undefined
+  // why: a finish a row names is real even when TCGCSV lists no usable price for it, so it stays selectable with no number.
+  let sawNormal = false
+  let sawFoil = false
   for (const row of rows) {
     const cents = priceCents(row)
-    if (row.subTypeName.toLowerCase().includes("foil")) foilCents = cents
-    else normalCents = cents
+    if (row.subTypeName.toLowerCase().includes("foil")) {
+      foilCents = cents
+      sawFoil = true
+    } else {
+      normalCents = cents
+      sawNormal = true
+    }
   }
-  const finishes = [
-    ...(normalCents !== undefined && normalCents > 0 ? ["nonfoil"] : []),
-    ...(foilCents !== undefined && foilCents > 0 ? ["foil"] : []),
-  ]
+  const finishes = [...(sawNormal ? ["nonfoil"] : []), ...(sawFoil ? ["foil"] : [])]
   return {
     normalCents: normalCents && normalCents > 0 ? normalCents : undefined,
     foilCents: foilCents && foilCents > 0 ? foilCents : undefined,

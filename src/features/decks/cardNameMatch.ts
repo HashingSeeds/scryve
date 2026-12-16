@@ -296,7 +296,6 @@ function looksLikeTypeLine(line: string, profile: CollectorScanProfile = "magic"
   const spec = cardScanSpec(profile)
   const words = matchKey(line).split(" ")
   return words.some((word) => {
-    // why: a cost can lead a stacked type line ("7LEADER"), so the digits come off before matching stop words; games without a stacked band keep their exact parsing.
     const bare = spec.titleAfterTypeLine ? word.replace(/^[^a-z]+/, "") : word
     return (
       spec.exactStopWords?.includes(bare) ||
