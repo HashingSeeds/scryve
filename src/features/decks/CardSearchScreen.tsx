@@ -129,6 +129,7 @@ import {
   type ColorMatch,
 } from "./colorMatch"
 import { isBackground, isEligibleCommander, choosesBackground } from "./commanderSelection"
+import { correctedListEntry } from "./correctedList"
 import {
   cardDetailsKey,
   cardSection,
@@ -137,7 +138,7 @@ import {
   type DeckCard,
 } from "./deckCards"
 import { isCommanderPick, sideboardSection } from "./deckDraft"
-import { deckScanSlot, type DeckScanSlot } from "./deckScanSlot"
+import { deckScanSlot, matchesScan, type DeckScanSlot } from "./deckScanSlot"
 import type { KnownCardEntry } from "./deckVersionsCache"
 import type { GuestDeckPayload } from "./guestDeck"
 import {
@@ -1207,6 +1208,10 @@ export function CardSearch({
           card.smallImageUrl,
       }
     }
+    const category =
+      game === "onepiece" && printing?.cardId
+        ? catalogDb.getLocalCard(game, printing.cardId)?.category
+        : card.category
     return {
       ...card,
       cardId: printing?.cardId ?? card.cardId,
@@ -1214,6 +1219,7 @@ export function CardSearch({
       providerCardId: printing?.cardId ?? card.providerCardId,
       setCode: printing?.setCode ?? card.setCode,
       collectorNumber: printing?.collectorNumber ?? card.collectorNumber,
+      category,
       imageUrl: printing?.imageUrl ?? override.imageUrl ?? card.imageUrl,
       smallImageUrl:
         printing?.smallImageUrl ??
@@ -1223,10 +1229,9 @@ export function CardSearch({
     }
   }
 
-  function copiesInPlace(place: string, name: string) {
-    const key = normalizePrintingName(name)
+  function copiesInPlace(place: string, name: string, cardId?: string) {
     return listCollectionEntries({ game, binderId: place })
-      .filter((entry) => normalizePrintingName(entry.name) === key)
+      .filter((entry) => matchesScan(entry, name, cardId))
       .reduce((total, entry) => total + entry.quantity, 0)
   }
 
@@ -1239,13 +1244,15 @@ export function CardSearch({
     const chosen = applyPrintingOverride(card, override)
     const imageUrl = chosen.smallImageUrl ?? chosen.imageUrl
     const scanId = override?.scanId
+    const cardId = game === "onepiece" && "cardId" in chosen ? chosen.cardId : undefined
     const slot =
       scanDeck && scanId !== undefined
         ? deckScanSlot({
             cards: deckCards ?? [],
             sections: sections.map((item) => item.id),
             name,
-            inPlace: copiesInPlace(scanDeck.place, name),
+            cardId,
+            inPlace: copiesInPlace(scanDeck.place, name, cardId),
             extra: scanDeck.extra,
           })
         : undefined
@@ -1300,6 +1307,8 @@ export function CardSearch({
         if (!printing) {
           return { error: translate("decks:cardScan.notFound", { card: name }) }
         }
+        const local =
+          game === "onepiece" ? catalogDb.getLocalCard(game, printing.cardId) : undefined
         const catalogCard: SearchCard = {
           game: system,
           identityNamespace,
@@ -1309,6 +1318,7 @@ export function CardSearch({
           name: printing.name,
           setCode: printing.setCode,
           collectorNumber: printing.collectorNumber,
+          ...(local?.category ? { category: local.category } : {}),
           rarity: printing.rarity,
           imageUrl: printing.imageUrl,
           smallImageUrl: printing.smallImageUrl,
@@ -1404,22 +1414,23 @@ export function CardSearch({
     if (previous.scryfallId === update.printingId || previous.printingId === update.printingId) {
       return previous
     }
-    const updated: ListEntry = {
-      ...previous,
-      ...(previous.scryfallId
-        ? { scryfallId: update.printingId }
-        : {
-            printingId: update.printingId,
-            setCode: update.setCode,
-            collectorNumber: update.collectorNumber,
-          }),
-      imageUrl: update.imageUrl ?? previous.imageUrl,
-      smallImageUrl: update.smallImageUrl ?? update.imageUrl ?? previous.smallImageUrl,
-    }
-    const error = onReplace ? onReplace(previous, updated) : onAdd?.(updated)
+    const printing = catalogDb.getPrinting(game, update.printingId)
+    const corrected = correctedListEntry({
+      previous,
+      update,
+      game,
+      cardId: printing?.cardId ?? previous.cardId,
+      localCategory:
+        game === "onepiece" && printing?.cardId
+          ? catalogDb.getLocalCard(game, printing.cardId)?.category
+          : previous.category,
+      landingSection: (card, to) => landingSection(card, to),
+    })
+    if (!corrected) return previous
+    const error = onReplace ? onReplace(previous, corrected) : onAdd?.(corrected)
     if (error) return undefined
     if (!onReplace) onRemove?.(previous)
-    return updated
+    return corrected
   }
 
   function updateScannedPrinting(id: number, update: ScannedPrintingUpdate): boolean {

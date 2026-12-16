@@ -3,6 +3,9 @@ import {
   cardTextLinesTopFirst,
   cardTitleVariants,
   collectorHintFromCardBottom,
+  recoverCollectorCandidates,
+  sameScanFrame,
+  scanFrameKey,
   scanOcrBands,
 } from "./cardScan"
 
@@ -369,5 +372,68 @@ describe("scanOcrBands", () => {
     expect(scanOcrBands(cardScanSpec("yugioh"), "ios")).toEqual(
       scanOcrBands(cardScanSpec("yugioh"), "android"),
     )
+  })
+
+  it("reads an One Piece card code from the bottom and hashes the art", () => {
+    const spec = cardScanSpec("onepiece")
+    expect(spec.ocrBands[0]).toEqual({ top: 0.82, bottom: 0.93 })
+    expect(spec.artBand).toEqual({ top: 0.12, bottom: 0.45 })
+    expect(scanOcrBands(spec, "ios")).toEqual(scanOcrBands(spec, "android"))
+    expect(scanFrameKey("onepiece", "Monkey.D.Luffy", { collectorNumber: "OP01-003" })).not.toBe(
+      scanFrameKey("onepiece", "Monkey.D.Luffy", { collectorNumber: "OP01-024" }),
+    )
+    expect(
+      sameScanFrame(
+        "onepiece",
+        "Monkey.D.Luffy",
+        scanFrameKey("onepiece", "Monkey.D.Luffy", { collectorNumber: "OP01-024" }),
+      ),
+    ).toBe(true)
+    expect(
+      sameScanFrame(
+        "onepiece",
+        scanFrameKey("onepiece", "Monkey.D.Luffy", { collectorNumber: "OP01-003" }),
+        scanFrameKey("onepiece", "Monkey.D.Luffy", { collectorNumber: "OP01-024" }),
+      ),
+    ).toBe(false)
+    expect(collectorHintFromCardBottom(["OP01-002"], "onepiece")).toEqual({
+      setCode: "op01",
+      collectorNumber: "OP01-002",
+    })
+    expect(collectorHintFromCardBottom(["0PO1-OO2L"], "onepiece")).toEqual({
+      setCode: "op01",
+      collectorNumber: "OP01-002",
+    })
+    expect(cardTitleVariants("Monkey.D.Luffy", "onepiece")).toContain("Monkey.D.Luffy")
+  })
+})
+
+describe("One Piece code OCR confusions", () => {
+  it("reads a 0 misread as D in the set prefix", () => {
+    expect(collectorHintFromCardBottom(["STD1-012E1C"], "onepiece")).toEqual({
+      setCode: "st01",
+      collectorNumber: "ST01-012",
+    })
+  })
+})
+
+describe("recoverCollectorCandidates", () => {
+  it("repairs Cyrillic homoglyphs, trailing print marks, and lookalike set letters as candidates", () => {
+    const candidates = recoverCollectorCandidates(
+      ["P-ОO1", "OP17-1184", "OP0S-067", "ST0l-012"],
+      "onepiece",
+    ).map((identity) => identity.collectorNumber)
+    expect(candidates).toContain("P-001")
+    expect(candidates).toContain("OP17-1184")
+    expect(candidates).toContain("OP17-118")
+    expect(candidates).toContain("OP05-067")
+    expect(candidates).toContain("ST01-012")
+  })
+
+  it("leaves lines the strict parser already handles untouched", () => {
+    const candidates = recoverCollectorCandidates(["OP01-002"], "onepiece").map(
+      (identity) => identity.collectorNumber,
+    )
+    expect(candidates).toEqual(["OP01-002"])
   })
 })

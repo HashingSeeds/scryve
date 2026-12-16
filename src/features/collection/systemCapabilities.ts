@@ -8,7 +8,7 @@ export const STORES = {
 } as const
 
 export type Store = keyof typeof STORES
-export type ScanProfile = "magic" | "pokemon_tcg" | "yugioh"
+export type ScanProfile = "magic" | "pokemon_tcg" | "yugioh" | "onepiece"
 
 export interface TcgplayerProductLine {
   readonly productLine: string
@@ -102,10 +102,12 @@ export const SYSTEM_COMMERCE_CAPABILITIES: Readonly<Record<SystemId, SystemComme
       },
     },
     onepiece: {
-      printingsAndPrices: false,
-      scanning: false,
+      printingsAndPrices: true,
+      scanning: true,
+      scanProfile: "onepiece",
+      printingLevelIdentity: true,
       finishes: ["nonfoil", "foil"],
-      stores: [],
+      stores: ["tcgplayer"],
       tcgplayer: {
         productLine: "One Piece Card Game",
         searchSlug: "one-piece-card-game",

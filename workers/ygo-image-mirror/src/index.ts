@@ -24,6 +24,8 @@ const DATASET_KEYS: Record<string, string> = {
   "/datasets/fab/local-cards.jsonl": "datasets/fab/local-cards.jsonl",
   "/datasets/lorcana/local-cards.jsonl": "datasets/lorcana/local-cards.jsonl",
   "/datasets/onepiece/local-cards.jsonl": "datasets/onepiece/local-cards.jsonl",
+  "/datasets/onepiece/printings.json": "datasets/onepiece/printings.json",
+  "/datasets/onepiece/prices.json": "datasets/onepiece/prices.json",
 }
 const DATASET_CACHE = "public, max-age=86400"
 // why: prices.json refreshes every 2h; a 24h edge cache hid fresh stock and prices for up to a day.

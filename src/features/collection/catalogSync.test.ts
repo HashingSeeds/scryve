@@ -15,6 +15,7 @@ import {
   syncCatalogPrintingsAndPrices,
 } from "./catalogSync"
 import { encodeFinishes, encodeRarity } from "../../../convex/lib/cardPricing"
+import { cardTypeSection } from "../../../convex/lib/games/deckSections"
 
 describe("catalogSync", () => {
   beforeEach(() => {
@@ -889,5 +890,62 @@ describe("catalogSync", () => {
     )
     expect(tied.printing?.printingId).toBe("sol-base")
     expect(tied.artHashSelected).toBe(false)
+  })
+
+  it("resolves a One Piece pack by card code and files a leader by its local category", async () => {
+    const printingsPack = {
+      version: "v1",
+      sets: { op01: "OP01: Romance Dawn" },
+      rows: [
+        [
+          "tcg:453505",
+          "OP01-002",
+          "Trafalgar Law",
+          "op01",
+          "OP01-002",
+          encodeRarity("L"),
+          encodeFinishes(["nonfoil"]),
+          453505,
+          "https://tcgplayer-cdn.tcgplayer.com/product/453505_200w.jpg",
+          "",
+        ],
+      ],
+    }
+    const pricesPack = { version: "v1", asOf: 1000, prices: { "tcg:453505": [125] } }
+    const mockFetch = jest.fn(async (input: string | URL | Request) => {
+      const url = typeof input === "string" ? input : input.toString()
+      if (url.includes("/datasets/onepiece/printings.json")) {
+        return new Response(JSON.stringify(printingsPack), { status: 200 })
+      }
+      if (url.includes("/datasets/onepiece/prices.json")) {
+        return new Response(JSON.stringify(pricesPack), { status: 200 })
+      }
+      throw new Error(`Unexpected url: ${url}`)
+    }) as unknown as typeof fetch
+
+    await syncCatalogPrintingsAndPrices("onepiece", { fetcher: mockFetch, now: 1000 })
+    await catalogDb.replaceLocalCardsAsync(
+      "onepiece",
+      [
+        {
+          cardId: "OP01-002",
+          nameKey: "trafalgar law",
+          json: JSON.stringify({
+            cardId: "OP01-002",
+            name: "Trafalgar Law",
+            category: "Leader",
+          }),
+        },
+      ],
+      "v1",
+    )
+
+    const law = resolveScannedPrinting("onepiece", "Trafalgar Law", {
+      setCode: "op01",
+      collectorNumber: "OP01-002",
+    })
+    expect(law.printing?.printingId).toBe("tcg:453505")
+    expect(catalogDb.getLocalCard("onepiece", "OP01-002")?.category).toBe("Leader")
+    expect(cardTypeSection("onepiece", { category: "Leader" })).toBe("leader")
   })
 })

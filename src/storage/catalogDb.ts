@@ -842,6 +842,15 @@ const nativeCatalogDb: CatalogDb = {
       .map(hydratePrinting)
   },
 
+  findPrintingsByCollectorNumber(game, collectorNumber) {
+    return openCatalogNativeDb()
+      .getAllSync<RawPrintingRow>(
+        "SELECT * FROM printings WHERE game = ? AND collector_number = ? ORDER BY set_code ASC, collector_number ASC",
+        [game, collectorNumber.trim().toLowerCase()],
+      )
+      .map(hydratePrinting)
+  },
+
   findPrintingsBySet(game, setCode) {
     return openCatalogNativeDb()
       .getAllSync<RawPrintingRow>(

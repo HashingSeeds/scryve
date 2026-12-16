@@ -130,7 +130,7 @@ export type CollectorHint = {
   artist?: string
 }
 
-export type CollectorScanProfile = "magic" | "pokemon_tcg" | "yugioh"
+export type CollectorScanProfile = "magic" | "pokemon_tcg" | "yugioh" | "onepiece"
 
 export interface CardScanOcrBand {
   readonly top: number
@@ -149,6 +149,8 @@ export interface CardScanSpec {
   readonly stopWordSimilarity: number
   readonly extractHint: (lines: readonly string[]) => CollectorHint
   readonly titleVariants: (line: string) => string[]
+  readonly titleAfterTypeLine?: boolean
+  readonly codeNumberLength?: number
 }
 
 function splitNonEmptyLines(blocks: readonly string[]): string[] {
@@ -385,6 +387,33 @@ function extractPokemonHint(raw: readonly string[]): CollectorHint {
   }
 }
 
+const ONE_PIECE_CODE = /\b([A-Z0-9]{1,6})\s*[-–—]\s*([0-9O]{3})(?![0-9O])/gi
+
+function onePieceIdentity(
+  prefix: string,
+  number: string,
+): { setCode: string; collectorNumber: string } | undefined {
+  let set = prefix
+    .toUpperCase()
+    .replace(/O/g, "0")
+    .replace(/^0(?=[A-Z])/, "O")
+  set = set.replace(/D(?=\d)/g, "0")
+  const digits = number.toUpperCase().replace(/O/g, "0")
+  if (!/^[A-Z]{1,4}\d{0,2}$/.test(set) || !/^\d{3}$/.test(digits)) return undefined
+  return { setCode: set.toLowerCase(), collectorNumber: `${set}-${digits}` }
+}
+
+function extractOnePieceHint(raw: readonly string[]): CollectorHint {
+  for (const line of raw) {
+    for (const match of line.matchAll(ONE_PIECE_CODE)) {
+      const identity = onePieceIdentity(match[1] ?? "", match[2] ?? "")
+      if (!identity) continue
+      return identity
+    }
+  }
+  return {}
+}
+
 function extractYugiohHint(raw: readonly string[]): CollectorHint {
   const joined = raw.join("\n")
   let setCode: string | undefined
@@ -420,6 +449,8 @@ function extractYugiohHint(raw: readonly string[]): CollectorHint {
     ...(isFirstEdition ? { isFirstEdition } : {}),
   }
 }
+
+export const ONE_PIECE_ART_BAND = { top: 0.12, bottom: 0.45 } as const
 
 export const CARD_SCAN_SPECS: Readonly<Record<CollectorScanProfile, CardScanSpec>> = {
   magic: {
@@ -501,10 +532,173 @@ export const CARD_SCAN_SPECS: Readonly<Record<CollectorScanProfile, CardScanSpec
     extractHint: extractYugiohHint,
     titleVariants: (line) => defaultTitleVariants(line),
   },
+  onepiece: {
+    profile: "onepiece",
+    cardAspect: 63 / 88,
+    ocrBands: [
+      { top: 0.82, bottom: 0.93 },
+      { top: 0.93, bottom: 1 },
+    ],
+    artBand: ONE_PIECE_ART_BAND,
+    codeNumberLength: 3,
+    stopWords: ["character", "leader", "event", "stage", "blocker", "trigger", "rush"],
+    titleAfterTypeLine: true,
+    stopWordMinLength: 4,
+    stopWordSimilarity: 0.8,
+    extractHint: extractOnePieceHint,
+    titleVariants: (line) => defaultTitleVariants(line),
+  },
+}
+
+export function scanFrameKey(
+  profile: CollectorScanProfile,
+  name: string,
+  hint: CollectorHint,
+): string {
+  if (profile !== "onepiece" || !hint.collectorNumber) return name
+  return `${name}\u0000${hint.collectorNumber.toLowerCase()}`
+}
+
+export function scanFrameName(frameKey: string | undefined): string | undefined {
+  return frameKey?.split("\u0000")[0]
+}
+
+export function sameScanFrame(
+  profile: CollectorScanProfile,
+  held: string | undefined,
+  next: string,
+): boolean {
+  if (held === next) return true
+  if (profile !== "onepiece" || !held) return false
+  const [heldName, heldCode] = held.split("\u0000")
+  const [nextName, nextCode] = next.split("\u0000")
+  return heldName === nextName && (!heldCode || !nextCode)
 }
 
 export function cardScanSpec(profile: CollectorScanProfile = "magic"): CardScanSpec {
   return CARD_SCAN_SPECS[profile]
+}
+
+const HOMOGLYPHS: Record<string, string> = {
+  о: "o",
+  О: "O",
+  с: "c",
+  С: "C",
+  а: "a",
+  А: "A",
+  в: "b",
+  В: "B",
+  е: "e",
+  Е: "E",
+  н: "h",
+  Н: "H",
+  к: "k",
+  К: "K",
+  м: "m",
+  М: "M",
+  р: "p",
+  Р: "P",
+  т: "t",
+  Т: "T",
+  х: "x",
+  Х: "X",
+  у: "y",
+  У: "Y",
+}
+const PREFIX_CONFUSIONS: Record<string, readonly string[]> = {
+  "S": ["5"],
+  "5": ["S"],
+  "B": ["8"],
+  "8": ["B"],
+  "Z": ["2"],
+  "2": ["Z"],
+  "G": ["6"],
+  "6": ["G"],
+  "D": ["0"],
+  "Q": ["0"],
+  "L": ["1"],
+  "I": ["1"],
+}
+
+export function foldCollectorHomoglyphs(line: string): string {
+  return line
+    .split("")
+    .map((char) => HOMOGLYPHS[char] ?? char)
+    .join("")
+}
+
+function strictCandidates(line: string, profile: CollectorScanProfile): CollectorHint[] {
+  const identities = new Map<string, CollectorHint>()
+  const spec = cardScanSpec(profile)
+  const record = (identity: ReturnType<typeof extractOnePieceHint>) => {
+    if (identity.setCode && identity.collectorNumber)
+      identities.set(identity.collectorNumber.toUpperCase(), identity)
+  }
+  record(spec.extractHint([line]))
+  record(spec.extractHint([foldCollectorHomoglyphs(line)]))
+  return [...identities.values()]
+}
+
+export function recoverCollectorCandidates(
+  lines: readonly string[],
+  profile: CollectorScanProfile = "magic",
+): CollectorHint[] {
+  const spec = cardScanSpec(profile)
+  const identities = new Map<string, CollectorHint>()
+  const record = (identity: CollectorHint) => {
+    if (identity.setCode && identity.collectorNumber)
+      identities.set(identity.collectorNumber.toUpperCase(), identity)
+  }
+  for (const raw of lines) {
+    for (const identity of strictCandidates(raw, profile)) record(identity)
+    const folded = foldCollectorHomoglyphs(raw)
+    for (const match of folded.matchAll(/\b([A-Z0-9]{1,6})\s*[-–—]\s*([0-9O]{3,4})(?![0-9O])/gi)) {
+      const set = (match[1] ?? "").toUpperCase()
+      const number = (match[2] ?? "").toUpperCase().replace(/O/g, "0")
+      for (const repairedNumber of numberRepairCandidates(number, spec.codeNumberLength)) {
+        record({ setCode: set.toLowerCase(), collectorNumber: `${set}-${repairedNumber}` })
+        if (!/^[A-Z][A-Z0-9]*$/.test(set)) continue
+        for (let index = 0; index < set.length; index++) {
+          const swaps = PREFIX_CONFUSIONS[set[index] ?? ""]
+          if (!swaps) continue
+          for (const swap of swaps) {
+            const repaired = set.slice(0, index) + swap + set.slice(index + 1)
+            if (!/^[A-Z]{1,4}[0-9]{0,2}$/.test(repaired)) continue
+            record({
+              setCode: repaired.toLowerCase(),
+              collectorNumber: `${repaired}-${repairedNumber}`,
+            })
+          }
+        }
+      }
+    }
+  }
+  return [...identities.values()]
+}
+
+function numberRepairCandidates(number: string, codeNumberLength: number | undefined): string[] {
+  if (!codeNumberLength || number.length === codeNumberLength) return [number]
+  if (number.length > codeNumberLength) return [number, number.slice(0, codeNumberLength)]
+  return [number]
+}
+
+export function codeInTitleBand(
+  hint: CollectorHint,
+  titleRows: readonly (readonly string[])[],
+  profile: CollectorScanProfile,
+  codeInBottomBand?: boolean,
+): boolean {
+  if (codeInBottomBand) return false
+  const code = hint.collectorNumber?.trim().toUpperCase()
+  if (!code) return false
+  const extract = cardScanSpec(profile).extractHint
+  return titleRows.flat().some((line) => {
+    const found = extract([line])
+    return (
+      found.collectorNumber?.trim().toUpperCase() === code &&
+      (!hint.setCode || found.setCode?.toUpperCase() === hint.setCode.toUpperCase())
+    )
+  })
 }
 
 export function scanOcrBands(spec: CardScanSpec, platform: string): readonly CardScanOcrBand[] {

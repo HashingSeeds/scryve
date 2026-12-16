@@ -210,6 +210,15 @@ export const catalogDb: CatalogDb = {
     return printingsByCardId.get(groupKey(game, cardId)) ?? []
   },
 
+  findPrintingsByCollectorNumber(game, collectorNumber) {
+    const code = collectorNumber.trim().toLowerCase()
+    const result: CatalogPrinting[] = []
+    for (const [, row] of printingsByKey) {
+      if (row.game === game && row.collectorNumber.toLowerCase() === code) result.push(row)
+    }
+    return result
+  },
+
   findPrintingsBySet(game, setCode) {
     // why: the same first-printing order as the native query, so both platforms claim the same row.
     return [...(printingsBySet.get(groupKey(game, setCode.trim().toLowerCase())) ?? [])].sort(

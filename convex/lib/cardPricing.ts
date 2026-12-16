@@ -45,6 +45,7 @@ export type MtgPrintingTuple = [
   // why: the artist line is what reads on pre-2015 frames, which print no set code and a collector number too small to read.
   artist: string,
   variant?: string,
+  artHash?: string,
 ]
 
 export interface MtgPrintingsPack {
@@ -301,6 +302,7 @@ export function decodeMtgPrintingsPack(value: unknown): {
       imagePath,
       artist,
       variant,
+      artHash,
     ] = row
     if (
       typeof printingId !== "string" ||
@@ -333,9 +335,7 @@ export function decodeMtgPrintingsPack(value: unknown): {
       ...(typeof artist === "string" && artist ? { artist } : {}),
       ...(typeof variant === "string" && variant ? { variant } : {}),
       // why: the hash is a later column, so packs written before it existed still decode.
-      ...(typeof row[11] === "string" && /^[0-9a-f]{16}$/.test(row[11])
-        ? { artHash: row[11] }
-        : {}),
+      ...(typeof artHash === "string" && /^[0-9a-f]{16}$/.test(artHash) ? { artHash } : {}),
     })
   }
   return {

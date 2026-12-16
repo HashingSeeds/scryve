@@ -295,14 +295,16 @@ export function firstUnambiguousCardName(
 function looksLikeTypeLine(line: string, profile: CollectorScanProfile = "magic") {
   const spec = cardScanSpec(profile)
   const words = matchKey(line).split(" ")
-  return words.some(
-    (word) =>
-      spec.exactStopWords?.includes(word) ||
-      (word.length >= spec.stopWordMinLength &&
+  return words.some((word) => {
+    const bare = spec.titleAfterTypeLine ? word.replace(/^[^a-z]+/, "") : word
+    return (
+      spec.exactStopWords?.includes(bare) ||
+      (bare.length >= spec.stopWordMinLength &&
         spec.stopWords.some(
-          (stop) => similarity(word.slice(0, stop.length), stop) >= spec.stopWordSimilarity,
-        )),
-  )
+          (stop) => similarity(bare.slice(0, stop.length), stop) >= spec.stopWordSimilarity,
+        ))
+    )
+  })
 }
 
 /**
@@ -341,12 +343,12 @@ export function namesFromCardTop(
 ) {
   let lowest: CardNameMatch | undefined
   const seenNames: string[] = []
-  for (const { whole, firstPiece, rawWhole, rawFirst } of titleRows(
-    rowsFromCardTop,
-    NAME_BAND_LINES,
-    profile,
-  )) {
-    // why: OCR can join rules text to the type line ("Vigilance Creature Human Doctor") or a mana cost to a title with a type word in it ("Battle Hymn 1R"), so the text after the first piece tells them apart.
+  const afterTypeLine = cardScanSpec(profile).titleAfterTypeLine
+  let sawTypeLine = false
+  let matchedAfterType = false
+  let matchedLastRow = false
+  const rows = titleRows(rowsFromCardTop, NAME_BAND_LINES, profile)
+  for (const [rowIndex, { whole, firstPiece, rawWhole, rawFirst }] of rows.entries()) {
     const afterFirstPiece =
       rawFirst && rawWhole.startsWith(rawFirst) ? rawWhole.slice(rawFirst.length) : rawWhole
     const name =
@@ -355,15 +357,26 @@ export function namesFromCardTop(
         ? firstUnambiguousCardName(index, firstPiece)
         : undefined)
     const strippedWhole = whole.at(-1) ?? rawWhole
-    if (!name && looksLikeTypeLine(strippedWhole, profile)) break
+    const typeLine = !name && looksLikeTypeLine(strippedWhole, profile)
+    if (typeLine) sawTypeLine = true
+    if (!name && typeLine && !afterTypeLine) break
     if (name) {
       if (!seenNames.includes(name.name)) seenNames.push(name.name)
+      const afterType = afterTypeLine && sawTypeLine
+      matchedLastRow = rowIndex === rows.length - 1
+      if (afterType) {
+        lowest = name
+        matchedAfterType = true
+        break
+      }
       // why: a card printed under another name shows its real name below it, and the printed name is the one to show.
-      lowest = name.name === lowest?.name && !name.printedName ? lowest : name
+      if (!(name.name === lowest?.name && !name.printedName)) lowest = name
     }
   }
+  if (afterTypeLine && sawTypeLine && !matchedAfterType) lowest = undefined
   const peeking = lowest ? seenNames.filter((name) => name !== lowest.name) : []
-  return { match: lowest, peeking }
+  const sublineSuspect = Boolean(lowest && afterTypeLine && matchedLastRow)
+  return { match: lowest, peeking, sublineSuspect }
 }
 
 export function nameFromCardTop(

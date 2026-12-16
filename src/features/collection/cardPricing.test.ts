@@ -203,6 +203,38 @@ describe("printing resolution", () => {
     expect(absent.nameKey).toBe("not a card")
   })
 
+  it("matches a missing stated id by collector code before the first same-name row", () => {
+    catalogDb.replacePrintings(
+      "onepiece",
+      [
+        printing("tcg:1", "OP01-003", "Monkey.D.Luffy", {
+          game: "onepiece",
+          setCode: "op01",
+          collectorNumber: "OP01-003",
+        }),
+        printing("tcg:2", "OP01-024", "Monkey.D.Luffy", {
+          game: "onepiece",
+          setCode: "op01",
+          collectorNumber: "OP01-024",
+          variant: "Parallel",
+        }),
+        printing("tcg:3", "OP01-024", "Monkey.D.Luffy", {
+          game: "onepiece",
+          setCode: "op01",
+          collectorNumber: "OP01-024",
+        }),
+      ],
+      "v1",
+    )
+    const picked = resolveCardPrinting("onepiece", {
+      name: "Monkey.D.Luffy",
+      printingId: "OP01-024",
+      setCode: "op01",
+      collectorNumber: "OP01-024",
+    })
+    expect(picked.printing?.printingId).toBe("tcg:3")
+  })
+
   it("resolves a batch with one printing lookup", () => {
     const batch = jest.spyOn(catalogDb, "getPrintingsBatch")
     const single = jest.spyOn(catalogDb, "getPrinting")

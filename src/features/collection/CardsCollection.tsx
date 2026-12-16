@@ -358,7 +358,12 @@ export function CardsCollection({
 
   function searchPrintingRef(card: SearchCard): CardPrintingRef {
     if ("scryfallId" in card) return { name: card.name, scryfallId: card.scryfallId }
-    return { name: card.name, printingId: card.printingId }
+    return {
+      name: card.name,
+      printingId: card.printingId,
+      setCode: card.setCode,
+      collectorNumber: card.collectorNumber,
+    }
   }
 
   function addFromCatalog(card: SearchCard) {
@@ -372,6 +377,7 @@ export function CardsCollection({
       setCode: printing?.setCode ?? card.setCode ?? "",
       collectorNumber: printing?.collectorNumber ?? card.collectorNumber ?? "",
       binderId: openPlace?.binderId,
+      finish: preferredFinish(printing),
       imageUrl: printing?.imageUrl ?? card.imageUrl,
       smallImageUrl: printing?.smallImageUrl ?? card.smallImageUrl,
     })
@@ -890,7 +896,7 @@ export function CardsCollection({
       const retailCents = lookupPrintingPrice(
         game,
         printing.printingId,
-        "nonfoil",
+        preferredFinish(printing),
         "NM",
       ).retailCents
       return joinParts([
