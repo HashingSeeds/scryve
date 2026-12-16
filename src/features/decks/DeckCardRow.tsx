@@ -6,7 +6,7 @@ import { CardImage } from "@/components/CardImage"
 import { NUMBER_LANE_WIDTH, SectionHeader, TrailingNumber } from "@/components/NumberLane"
 import { Text } from "@/components/Text"
 import { TextAction } from "@/components/TextAction"
-import { formatCopies } from "@/i18n/format"
+import { formatCopies, joinParts } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
 import type { ThemedStyle } from "@/theme/types"
@@ -145,6 +145,57 @@ export function DeckCardRow({
       ) : (
         <TrailingNumber value={formatCopies(card.quantity)} tone="dim" />
       )}
+    </View>
+  )
+}
+
+export type CatalogRow = DeckCard & {
+  setCode?: string
+  collectorNumber?: string
+  rarity?: string
+}
+
+export function CatalogResultRow({
+  card,
+  game,
+  disabled,
+  onAdd,
+}: {
+  card: CatalogRow
+  game: string
+  disabled?: boolean
+  onAdd: (card: CatalogRow) => void
+}) {
+  const { themed } = useAppTheme()
+  return (
+    <View style={themed($card)}>
+      <CardImage
+        game={game}
+        cardId={card.cardId ?? card.printingId}
+        source={card.smallImageUrl ?? card.imageUrl}
+        accessibilityLabel={card.name}
+        compact
+        style={$image}
+      />
+      <View style={$flex}>
+        <Text size="sm" weight="medium" text={card.name} numberOfLines={2} />
+        <Text
+          size="meta"
+          tone="dim"
+          numberOfLines={1}
+          text={joinParts([card.setCode, card.collectorNumber, card.rarity])}
+        />
+      </View>
+      <TouchableOpacity
+        accessibilityRole="button"
+        accessibilityLabel={translate("decks:build.add", { card: card.name })}
+        disabled={disabled}
+        testID={`deck-catalog-add-${card.printingId}`}
+        style={$touch}
+        onPress={() => onAdd(card)}
+      >
+        <Text text="+" style={themed($action)} />
+      </TouchableOpacity>
     </View>
   )
 }

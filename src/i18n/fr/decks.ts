@@ -638,6 +638,13 @@ export default {
     tradeUnavailable:
       "Les prix des cartes ne sont pas encore disponibles pour {{game}} ; impossible de calculer les totaux d’échange.",
     addToCollection: "Ajouter à la collection",
+    addConfirmTitle: "Ajouter les cartes manquantes à votre collection ?",
+    addConfirmBody_one:
+      "Cela marque {{count}} exemplaire manquant comme possédé dans votre collection.",
+    addConfirmBody_many:
+      "Cela marque {{count}} exemplaires manquants comme possédés dans votre collection.",
+    addConfirmBody_other:
+      "Cela marque {{count}} exemplaires manquants comme possédés dans votre collection.",
     builtDecks: "Decks montés",
   },
   addToCollection: {
@@ -664,7 +671,7 @@ export default {
   },
   built: {
     label: "Monté",
-    on: "Ses cartes sont réunies dans sa boîte",
+    on: "Dans sa boîte",
     off: "Liste seulement",
     apartTitle: "Démonter {{deck}}",
     apartBody_one: "La liste est conservée. Où est passée sa {{count}} carte ?",
@@ -792,6 +799,7 @@ export default {
     resetPrintingsHint: "Revient aux impressions du deck",
     choosePrinting: "Choisir l’impression pour cette commande",
     includeSideboard: "Inclure la réserve",
+    ignoreOwned: "Acheter aussi les exemplaires déjà possédés",
     addToBuy: "Ajouter à « À acheter »",
     addedToBuy_one: "{{count}} carte ajoutée à « À acheter »",
     addedToBuy_many: "{{count}} de cartes ajoutées à « À acheter »",
@@ -937,7 +945,11 @@ export default {
     openAction: "Ouvrir",
   },
   build: {
-    find: "Trouver ou ajouter une carte",
+    find: "Chercher ou ajouter une carte",
+    browse: "Toutes les cartes",
+    catalogResults: "Du catalogue",
+    noMatches: "Aucun résultat",
+    add: "Ajouter {{card}}",
     average: "Moy.",
     analysis: "Analyse",
     notes: "Notes",

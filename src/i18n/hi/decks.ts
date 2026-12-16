@@ -602,6 +602,11 @@ export default {
     tradeUnavailable:
       "{{game}} के लिए कार्ड प्राइसिंग अभी उपलब्ध नहीं है, इसलिए ट्रेड टोटल नहीं निकाला जा सकता।",
     addToCollection: "कलेक्शन में जोड़ें",
+    addConfirmTitle: "मिसिंग कार्ड अपने कलेक्शन में जोड़ें?",
+    addConfirmBody_one:
+      "इससे आपके कलेक्शन में {{count}} मिसिंग कॉपी मौजूद के तौर पर मार्क हो जाएगी।",
+    addConfirmBody_other:
+      "इससे आपके कलेक्शन में {{count}} मिसिंग कॉपियाँ मौजूद के तौर पर मार्क हो जाएँगी।",
     builtDecks: "बिल्ट डेक",
   },
   addToCollection: {
@@ -622,7 +627,7 @@ export default {
   },
   built: {
     label: "बिल्ट",
-    on: "इसके कार्ड इसके बॉक्स में एक साथ हैं",
+    on: "अपने बॉक्स में",
     off: "सिर्फ़ लिस्ट",
     apartTitle: "{{deck}} को खोलें",
     apartBody_one: "लिस्ट रहेगी। इसका {{count}} कार्ड कहाँ गया?",
@@ -734,6 +739,7 @@ export default {
     resetPrintingsHint: "डेक में जो प्रिंटिंग हैं, उन पर वापस जाता है",
     choosePrinting: "इस ऑर्डर के लिए प्रिंटिंग चुनें",
     includeSideboard: "साइडबोर्ड शामिल करें",
+    ignoreOwned: "अपने पास मौजूद कॉपियाँ भी खरीदें",
     addToBuy: "खरीद लिस्ट में जोड़ें",
     addedToBuy_one: "खरीद लिस्ट में {{count}} जोड़ा गया",
     addedToBuy_other: "खरीद लिस्ट में {{count}} जोड़े गए",
@@ -877,7 +883,11 @@ export default {
     openAction: "खोलें",
   },
   build: {
-    find: "कार्ड ढूँढें या जोड़ें",
+    find: "कार्ड खोजें या जोड़ें",
+    browse: "सभी कार्ड",
+    catalogResults: "कैटलॉग से",
+    noMatches: "कोई मिलान नहीं",
+    add: "{{card}} जोड़ें",
     average: "औसत",
     analysis: "एनालिसिस",
     notes: "नोट्स",

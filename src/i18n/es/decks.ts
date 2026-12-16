@@ -630,6 +630,10 @@ export default {
     tradeUnavailable:
       "Los precios de cartas aún no están disponibles para {{game}}, así que no se pueden calcular los totales del intercambio.",
     addToCollection: "Añadir a la colección",
+    addConfirmTitle: "¿Añadir las cartas que faltan a tu colección?",
+    addConfirmBody_one: "Esto marca {{count}} copia que falta como tuya en tu colección.",
+    addConfirmBody_many: "Esto marca {{count}} copias que faltan como tuyas en tu colección.",
+    addConfirmBody_other: "Esto marca {{count}} copias que faltan como tuyas en tu colección.",
     builtDecks: "Mazos armados",
   },
   addToCollection: {
@@ -656,7 +660,7 @@ export default {
   },
   built: {
     label: "Armado",
-    on: "Sus cartas están juntas en su caja",
+    on: "En su caja",
     off: "Solo lista",
     apartTitle: "Desarmar {{deck}}",
     apartBody_one: "La lista se queda. ¿Adónde fue su {{count}} carta?",
@@ -784,6 +788,7 @@ export default {
     resetPrintingsHint: "Vuelve a las ediciones del mazo",
     choosePrinting: "Elige la edición para este pedido",
     includeSideboard: "Incluir sideboard",
+    ignoreOwned: "Comprar también las copias que ya tengo",
     addToBuy: "Añadir a «Por comprar»",
     addedToBuy_one: "Se añadió {{count}} a «Por comprar»",
     addedToBuy_many: "Se añadieron {{count}} a «Por comprar»",
@@ -929,6 +934,10 @@ export default {
   },
   build: {
     find: "Buscar o añadir una carta",
+    browse: "Todas las cartas",
+    catalogResults: "Del catálogo",
+    noMatches: "Sin coincidencias",
+    add: "Añadir {{card}}",
     average: "Prom.",
     analysis: "Análisis",
     notes: "Notas",

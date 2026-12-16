@@ -592,6 +592,8 @@ export default {
     tradeUnavailable:
       "{{game}}의 카드 가격 정보가 아직 제공되지 않아 교환 합계를 계산할 수 없습니다.",
     addToCollection: "컬렉션에 추가",
+    addConfirmTitle: "부족한 카드를 컬렉션에 추가할까요?",
+    addConfirmBody_other: "부족한 카드 {{count}}장을 컬렉션에 보유 중으로 표시합니다.",
     builtDecks: "조립된 덱",
   },
   addToCollection: {
@@ -608,7 +610,7 @@ export default {
   },
   built: {
     label: "조립됨",
-    on: "카드가 덱 박스에 함께 있습니다",
+    on: "덱 박스에 보관 중",
     off: "리스트 전용",
     apartTitle: "{{deck}}을(를) 분해",
     apartBody_other: "리스트는 유지됩니다. 카드 {{count}}장은 어디로 갔나요?",
@@ -705,6 +707,7 @@ export default {
     resetPrintingsHint: "덱에 있는 프린트로 되돌립니다",
     choosePrinting: "이번 주문에 사용할 프린트를 선택합니다",
     includeSideboard: "사이드보드 포함",
+    ignoreOwned: "보유한 카드도 구매",
     addToBuy: "구매 목록에 추가",
     addedToBuy_other: "구매 목록에 {{count}}장 추가했습니다",
     alreadyOnToBuy: "이미 구매 목록에 있습니다",
@@ -845,6 +848,10 @@ export default {
   },
   build: {
     find: "카드 찾기 또는 추가",
+    browse: "전체 카드",
+    catalogResults: "카탈로그 결과",
+    noMatches: "일치하는 결과 없음",
+    add: "{{card}} 추가",
     average: "평균",
     analysis: "분석",
     notes: "메모",

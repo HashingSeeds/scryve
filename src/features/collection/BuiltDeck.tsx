@@ -60,10 +60,14 @@ export function BuiltDeckSwitch({
   return (
     <>
       <View style={themed($row)}>
-        <View style={$flex}>
-          <Text weight="medium" tx="decks:built.label" />
-          <Text size="sm" tone="dim" tx={place ? "decks:built.on" : "decks:built.off"} />
-        </View>
+        <Text size="sm" weight="medium" tx="decks:built.label" />
+        <Text
+          size="sm"
+          tone="dim"
+          numberOfLines={1}
+          style={$flex}
+          tx={place ? "decks:built.on" : "decks:built.off"}
+        />
         <Switch
           testID="deck-built-switch"
           accessibilityLabel={translate("decks:built.label")}
@@ -281,9 +285,8 @@ const $flex: ViewStyle = { flex: 1 }
 const $row: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   flexDirection: "row",
   alignItems: "center",
-  gap: spacing.sm,
-  minHeight: 52,
-  paddingBottom: spacing.sm,
+  gap: spacing.xs,
+  minHeight: 44,
 })
 const $container: ThemedStyle<ViewStyle> = ({ spacing }) => ({ flexShrink: 1, gap: spacing.sm })
 const $header: ThemedStyle<ViewStyle> = ({ spacing }) => ({ gap: spacing.xxs })

@@ -245,10 +245,19 @@ describe("draft bar", () => {
   })
 })
 
-it("opens /cards for this deck from the find field", () => {
+it("filters the deck in place as the player types", () => {
+  const view = renderDeckView({ cards: [forest, island] })
+
+  fireEvent.changeText(view.getByTestId("deck-search-input"), "isl")
+  expect(view.getByText("Island")).toBeTruthy()
+  expect(view.queryByText("Forest")).toBeNull()
+  expect(mockPush).not.toHaveBeenCalled()
+})
+
+it("opens /cards for this deck from All cards", () => {
   const view = renderDeckView()
 
-  fireEvent.press(view.getByLabelText("Find or add a card"))
+  fireEvent.press(view.getByLabelText("All cards"))
   expect(mockPush).toHaveBeenCalledWith({
     pathname: "/cards",
     params: { deckId: "deck-1", game: "mtg" },
@@ -363,6 +372,8 @@ it("offers Add to collection from the ownership bar even before catalog prices l
 
   expect(view.queryByTestId("deck-buy-missing")).toBeNull()
   fireEvent.press(view.getByTestId("deck-add-to-collection"))
+  expect(onAddToCollection).not.toHaveBeenCalled()
+  fireEvent.press(view.getByTestId("deck-add-collection-confirm"))
   expect(onAddToCollection).toHaveBeenCalledWith("shown")
 
   fireEvent(view.getByTestId("deck-built-switch"), "valueChange", true)

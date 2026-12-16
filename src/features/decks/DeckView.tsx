@@ -35,20 +35,27 @@ import { formatCurrency, joinParts } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
 import { catalogDb } from "@/storage/catalogDb"
 import { useAppTheme } from "@/theme/context"
-import { radius } from "@/theme/radius"
 import type { ThemedStyle } from "@/theme/types"
 
+import { matchKey } from "./cardNameMatch"
 import { CardSearchScreen } from "./CardSearchScreen"
 import { DeckAnalysisSheet, useDeckAnalysis } from "./DeckAnalysisPanel"
 import { buildSections } from "./deckBuild"
 import { DeckBuildTools } from "./DeckBuildTools"
-import { DeckCardRow, DeckCardSectionHeader } from "./DeckCardRow"
+import {
+  DeckCardRow,
+  CatalogResultRow,
+  DeckCardSectionHeader,
+  type CatalogRow,
+} from "./DeckCardRow"
 import { cardSection, printingKey, totalQuantity, type DeckCard } from "./deckCards"
 import { cardCountLabel } from "./deckCopy"
 import { isCommanderPick, moveTarget, sideboardSection } from "./deckDraft"
 import { DeckIssues, useDeckIssues } from "./DeckIssues"
 import { useHostDeckSearch, type DeckSearchHost } from "./deckSearchHost"
-import { identitySection, tracksResults } from "../../../convex/lib/systems"
+import { useCatalogSuggestions } from "./useCatalogSuggestions"
+import { cardTypeSection } from "../../../convex/lib/games/deckSections"
+import { identitySection, systemDefinition, tracksResults } from "../../../convex/lib/systems"
 
 export type DeckMode = "play" | "build" | "stats"
 
@@ -176,6 +183,9 @@ export function DeckView({
   const [includeSideboard, setIncludeSideboard] = useState(false)
   const [printingPicks, setPrintingPicks] = useState<StorePicks>(NO_STORE_PICKS)
   const [discarding, setDiscarding] = useState(false)
+  const [buildQuery, setBuildQuery] = useState("")
+  const [addError, setAddError] = useState<string>()
+  const [addConfirm, setAddConfirm] = useState(false)
   if (discarding && changes === 0) setDiscarding(false)
   const building = mode === "build"
   const analysis = useDeckAnalysis(game, format, building ? cards : savedCards)
@@ -185,20 +195,76 @@ export function DeckView({
   const { deckId, ...search } = cardSearch
   const addsCards = building && !cardsUnavailable && !editingDisabled && !addUnavailable
   useHostDeckSearch(deckId, addsCards ? { ...search, game, format, deckKey } : undefined)
+  // why: matching folds case and accents, so "elesh" finds "Elesh Norn" and "jace" the Planeswalker.
+  const queryKey = building && buildQuery.trim().length >= 2 ? matchKey(buildQuery) : ""
+  const queriedCards = useMemo(
+    () => (queryKey ? cards.filter((card) => matchKey(card.name).includes(queryKey)) : cards),
+    [cards, queryKey],
+  )
+  const catalogSearch = useCatalogSuggestions(
+    game,
+    buildQuery,
+    building && queryKey !== "" && queriedCards.length === 0 && addsCards,
+  )
+  const catalogOffers =
+    queryKey !== "" && queriedCards.length === 0 && catalogSearch.suggestions.length > 0
   const sections = building
     ? buildSections(
-        cards,
+        queriedCards,
         deckSections,
         analysis?.groupByType ? (card) => analysis.detailsFor(card)?.typeLine : undefined,
       )
     : []
-  if (building && chooseCommander && !sections.some((section) => section.board === "commander")) {
+  if (
+    building &&
+    !queryKey &&
+    chooseCommander &&
+    !sections.some((section) => section.board === "commander")
+  ) {
     sections.unshift({
       board: "commander",
       label: translate("systems:section.commander"),
       data: [],
       quantity: 0,
     })
+  }
+  const listSections = catalogOffers
+    ? [
+        {
+          board: "catalog",
+          label: translate("decks:build.catalogResults"),
+          data: catalogSearch.suggestions.map((printing): CatalogRow => ({
+            game: printing.game,
+            cardId: printing.cardId,
+            providerCardId: printing.cardId,
+            printingId: printing.printingId,
+            name: printing.name,
+            smallImageUrl: printing.smallImageUrl,
+            imageUrl: printing.imageUrl,
+            setCode: printing.setCode,
+            collectorNumber: printing.collectorNumber,
+            rarity: printing.rarity,
+            quantity: 0,
+          })),
+          quantity: catalogSearch.suggestions.length,
+        },
+      ]
+    : sections
+  const addFromCatalog = (row: CatalogRow) => {
+    setAddError(
+      search.onAdd({
+        name: row.name,
+        quantity: 1,
+        section: cardTypeSection(game, row) ?? "main",
+        game,
+        cardId: row.cardId,
+        providerCardId: row.cardId,
+        printingId: row.printingId,
+        identityNamespace: systemDefinition(game)?.integration.identityNamespace ?? `${game}-card`,
+        ...(row.imageUrl ? { imageUrl: row.imageUrl } : {}),
+        ...(row.smallImageUrl ? { smallImageUrl: row.smallImageUrl } : {}),
+      }),
+    )
   }
   const shownCards = building ? cards : savedCards
   const side = sideboardSection({ game, format })
@@ -214,7 +280,11 @@ export function DeckView({
   )
   const showOwnership = prereleaseBuild() && building && !cardsUnavailable && shownCards.length > 0
   const collectionRevision = useCollectionRevision(showOwnership)
-  const catalogSync = useCatalogSync(game, showOwnership)
+  // why: the catalog pack (~20 MB JSON) is fetched, decoded and inserted on the JS thread, so starting it on the first Build tap stalls the frames the user is watching; starting it at deck open gets it out of the tap's way.
+  const catalogSync = useCatalogSync(
+    game,
+    prereleaseBuild() && !cardsUnavailable && shownCards.length > 0,
+  )
   const ownershipViews = useMemo(() => {
     void collectionRevision
     void catalogSync.version
@@ -350,18 +420,6 @@ export function DeckView({
           </View>
         ) : null}
       </View>
-      {deckKey && prereleaseBuild() ? (
-        <BuiltDeckSwitch
-          deck={{ deckKey, name, game }}
-          cards={savedCards}
-          disabled={busy || cardsUnavailable}
-          onAddToCollection={
-            onAddToCollection && savedCards.length > 0
-              ? () => onAddToCollection("saved")
-              : undefined
-          }
-        />
-      ) : null}
       <DeckModeTabs mode={mode} onModeChange={onModeChange} game={game} />
     </>
   )
@@ -397,7 +455,7 @@ export function DeckView({
           {...NATIVE_LIST_PROPS}
           style={$flex}
           contentContainerStyle={themed($content)}
-          sections={sections}
+          sections={listSections}
           keyExtractor={(card, index) => `${printingKey(card)}:${index}`}
           stickySectionHeadersEnabled={false}
           estimatedItemSize={DECK_ROW_HEIGHT}
@@ -407,80 +465,102 @@ export function DeckView({
             <>
               {modeHeader}
               {building ? (
-                <DeckBuildTools
-                  analysis={cardsUnavailable || cards.length === 0 ? undefined : analysis?.analysis}
-                  findDisabled={busy || !addsCards}
-                  onFind={() => router.push({ pathname: "/cards", params: { deckId, game } })}
-                  onAnalysis={() => setAnalysisOpen(true)}
-                />
+                <>
+                  {deckKey && prereleaseBuild() ? (
+                    <BuiltDeckSwitch
+                      deck={{ deckKey, name, game }}
+                      cards={savedCards}
+                      disabled={busy || cardsUnavailable}
+                      onAddToCollection={
+                        onAddToCollection && savedCards.length > 0
+                          ? () => onAddToCollection("saved")
+                          : undefined
+                      }
+                    />
+                  ) : null}
+                  {ownership ? (
+                    <View testID="deck-ownership-bar" style={themed($ownershipStrip)}>
+                      <View style={$flex}>
+                        <Text
+                          size="xs"
+                          weight="medium"
+                          text={translate("decks:collection.ownershipSummary", {
+                            owned: ownership.ownedCards,
+                            total: ownership.totalCards,
+                          })}
+                        />
+                        <Text
+                          size="xs"
+                          tone="dim"
+                          text={
+                            ownership.missingCards === 0
+                              ? translate("decks:collection.ownershipComplete")
+                              : (missingLine ?? "")
+                          }
+                        />
+                        {ownership.missingCards > 0 && !checkoutSupported ? (
+                          <Text
+                            testID="deck-checkout-unavailable"
+                            size="xs"
+                            tone="dim"
+                            tx="decks:collection.checkoutUnavailable"
+                            txOptions={{ game: gameName(game) }}
+                          />
+                        ) : null}
+                      </View>
+                      <View style={$row}>
+                        {ownership.missingCards > 0 && onAddToCollection ? (
+                          <TextAction
+                            testID="deck-add-to-collection"
+                            tx="decks:collection.addToCollection"
+                            size="xs"
+                            style={$touch}
+                            onPress={() => setAddConfirm(true)}
+                          />
+                        ) : null}
+                        {buyMissingCount > 0 && catalogReady ? (
+                          <TextAction
+                            testID="deck-buy-missing"
+                            tx="decks:collection.buyMissing"
+                            size="xs"
+                            style={$touch}
+                            onPress={() => {
+                              if (
+                                commanderSideboard &&
+                                !includeSideboard &&
+                                ownership.missingCards === 0 &&
+                                buyMissingCount > 0
+                              ) {
+                                setIncludeSideboard(true)
+                              }
+                              setCheckoutOpen(true)
+                            }}
+                          />
+                        ) : null}
+                      </View>
+                    </View>
+                  ) : null}
+                  <DeckBuildTools
+                    analysis={
+                      cardsUnavailable || cards.length === 0 ? undefined : analysis?.analysis
+                    }
+                    findDisabled={busy || !addsCards}
+                    query={buildQuery}
+                    onQueryChange={(text) => {
+                      setAddError(undefined)
+                      setBuildQuery(text)
+                    }}
+                    onFind={() => router.push({ pathname: "/cards", params: { deckId, game } })}
+                    onAnalysis={() => setAnalysisOpen(true)}
+                  />
+                  {queryKey !== "" && queriedCards.length === 0 && catalogSearch.ready ? (
+                    <Text size="sm" tone="dim" tx="decks:build.noMatches" />
+                  ) : null}
+                </>
               ) : (
                 play
               )}
               {cardsMessage}
-              {ownership ? (
-                <View testID="deck-ownership-bar" style={themed($ownershipCard)}>
-                  <View style={themed($ownershipSummary)}>
-                    <Text
-                      size="xs"
-                      weight="medium"
-                      text={translate("decks:collection.ownershipSummary", {
-                        owned: ownership.ownedCards,
-                        total: ownership.totalCards,
-                      })}
-                    />
-                    <Text
-                      size="xs"
-                      tone="dim"
-                      text={
-                        ownership.missingCards === 0
-                          ? translate("decks:collection.ownershipComplete")
-                          : (missingLine ?? "")
-                      }
-                    />
-                    {ownership.missingCards > 0 && !checkoutSupported ? (
-                      <Text
-                        testID="deck-checkout-unavailable"
-                        size="xs"
-                        tone="dim"
-                        text={translate("decks:collection.checkoutUnavailable", {
-                          game: gameName(game),
-                        })}
-                      />
-                    ) : null}
-                  </View>
-                  {(ownership.missingCards > 0 || (buyMissingCount > 0 && catalogReady)) &&
-                  (onAddToCollection || catalogReady) ? (
-                    <View style={themed($ownershipActions)}>
-                      {ownership.missingCards > 0 && onAddToCollection ? (
-                        <Button
-                          testID="deck-add-to-collection"
-                          tx="decks:collection.addToCollection"
-                          style={$ownershipAction}
-                          onPress={() => onAddToCollection("shown")}
-                        />
-                      ) : null}
-                      {buyMissingCount > 0 && catalogReady ? (
-                        <Button
-                          testID="deck-buy-missing"
-                          tx="decks:collection.buyMissing"
-                          style={$ownershipAction}
-                          onPress={() => {
-                            if (
-                              commanderSideboard &&
-                              !includeSideboard &&
-                              ownership.missingCards === 0 &&
-                              buyMissingCount > 0
-                            ) {
-                              setIncludeSideboard(true)
-                            }
-                            setCheckoutOpen(true)
-                          }}
-                        />
-                      ) : null}
-                    </View>
-                  ) : null}
-                </View>
-              ) : null}
               {building && !cardsUnavailable && shownCards.length > 0 ? (
                 <DeckIssues
                   game={game}
@@ -500,7 +580,17 @@ export function DeckView({
               disabled={busy || editingDisabled}
             />
           )}
-          renderItem={({ item }) => {
+          renderItem={({ item, section }) => {
+            if (section.board === "catalog") {
+              return (
+                <CatalogResultRow
+                  card={item as CatalogRow}
+                  game={game}
+                  disabled={busy}
+                  onAdd={addFromCatalog}
+                />
+              )
+            }
             const to = building && onMove ? moveTarget({ game, format }, item) : undefined
             const meta = rowMeta?.get(item)
             return (
@@ -554,6 +644,7 @@ export function DeckView({
       )}
       <BottomActionBar style={themed($bar)}>
         {error}
+        {addError ? <Text size="xs" text={addError} style={themed($addError)} /> : null}
         {building
           ? commanderWarnings?.map((warning) => <Text key={warning} size="xs" text={warning} />)
           : null}
@@ -663,6 +754,27 @@ export function DeckView({
           onDiscard()
         }}
       />
+      {ownership && ownership.missingCards > 0 ? (
+        <ConfirmDialog
+          visible={addConfirm}
+          title={translate("decks:collection.addConfirmTitle")}
+          message={translate("decks:collection.addConfirmBody", {
+            count: ownership.missingCards,
+          })}
+          confirmText={translate("decks:collection.addToCollection")}
+          cancelText={translate("common:cancel")}
+          backdropAccessibilityLabel={translate("common:cancel")}
+          busy={busy}
+          dialogTestID="deck-add-collection-dialog"
+          confirmTestID="deck-add-collection-confirm"
+          cancelTestID="deck-add-collection-cancel"
+          onClose={() => setAddConfirm(false)}
+          onConfirm={() => {
+            setAddConfirm(false)
+            onAddToCollection?.("shown")
+          }}
+        />
+      ) : null}
       {ownership ? (
         <StoreCheckoutSheet
           visible={checkoutOpen}
@@ -723,25 +835,18 @@ const $title: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   paddingBottom: spacing.md,
 })
 const $notLatest: ThemedStyle<TextStyle> = ({ spacing }) => ({ marginStart: spacing.sm })
+const $addError: ThemedStyle<TextStyle> = ({ colors }) => ({ color: colors.error })
 const $notes: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   paddingVertical: spacing.lg,
   gap: spacing.sm,
 })
 const $bar: ThemedStyle<ViewStyle> = ({ colors }) => ({ backgroundColor: colors.surface })
-const $ownershipCard: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
-  gap: spacing.xs,
-  padding: spacing.sm,
-  marginTop: spacing.xs,
-  borderRadius: radius.md,
-  backgroundColor: colors.background,
-})
-const $ownershipSummary: ThemedStyle<ViewStyle> = ({ spacing }) => ({ gap: spacing.xxxs })
-const $ownershipActions: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+const $ownershipStrip: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   flexDirection: "row",
-  flexWrap: "wrap",
-  gap: spacing.xs,
+  alignItems: "center",
+  gap: spacing.sm,
+  paddingTop: spacing.xs,
 })
-const $ownershipAction: ViewStyle = { flexGrow: 1 }
 const $footer: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   flexDirection: "row",
   gap: spacing.sm,

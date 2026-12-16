@@ -792,6 +792,11 @@ const decks = {
       "Card pricing isn’t available for {{game}} yet, so trade totals can’t be calculated.",
     // Action on a deck that adds its cards (or its missing copies) to the player's card collection.
     addToCollection: "Add to collection",
+    // Confirm dialog title before adding a deck's missing copies to the collection.
+    addConfirmTitle: "Add the missing cards to your collection?",
+    // Confirm dialog body. {{count}} is the number of missing copies that would be added.
+    addConfirmBody_one: "This marks {{count}} missing copy as owned in your collection.",
+    addConfirmBody_other: "This marks {{count}} missing copies as owned in your collection.",
     // Heading over decks the player keeps assembled. Each one is a place that holds its own cards, like a deck box.
     builtDecks: "Built decks",
   },
@@ -827,8 +832,8 @@ const decks = {
   // A deck's Built switch. On, the deck is assembled and is a place in the collection holding its cards. Off, the deck is only a list and its cards sit elsewhere.
   built: {
     label: "Built",
-    // Under the switch when on: the deck's owned cards are together in its deck box.
-    on: "Its cards are together in its box",
+    // Inline after the Built label when on: the deck's owned cards are together in its deck box.
+    on: "In its box",
     // Under the switch when off: the deck is only a list, and its cards sit in other places or aren't owned.
     off: "List only",
     // Sheet title when turning Built off. {{deck}} is the deck name.
@@ -1026,6 +1031,8 @@ const decks = {
     choosePrinting: "Choose the printing for this order",
     // Toggle in Buy missing for Commander decks: includes sideboard cards in the order and total.
     includeSideboard: "Include sideboard",
+    // Toggle in Buy missing: when on, the order buys every copy the deck needs, including copies the player already owns.
+    ignoreOwned: "Buy copies I own too",
     // Cart action. Saves every missing card, including ones left out of the store cart, to the To buy list on this device.
     addToBuy: "Add to To buy",
     // Feedback after Add to To buy. {{count}} is how many copies were saved.
@@ -1231,8 +1238,16 @@ const decks = {
     openAction: "Open",
   },
   build: {
-    // Opens card search to find a card in this deck or add a new one.
+    // Placeholder of the deck's search field: typing filters this deck's cards in place.
     find: "Find or add a card",
+    // Icon next to the deck's search field that opens the full card search (filters, set picking, scanning).
+    browse: "All cards",
+    // Header over catalog suggestions shown when nothing in the deck matches the typed search.
+    catalogResults: "From the catalog",
+    // Under the deck's search field when no deck card and no catalog card matches.
+    noMatches: "No matches",
+    // Adds a suggested catalog card to the deck.
+    add: "Add {{card}}",
     // Short for the deck's average mana value, shown beside a small mana curve.
     average: "Avg",
     analysis: "Analysis",

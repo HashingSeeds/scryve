@@ -599,6 +599,8 @@ export default {
     tradeUnavailable:
       "{{game}}のカード価格情報はまだ利用できないため、トレード合計を計算できません。",
     addToCollection: "コレクションに追加",
+    addConfirmTitle: "不足カードをコレクションに追加しますか？",
+    addConfirmBody_other: "不足している{{count}}枚をコレクションで所持済みにします。",
     builtDecks: "組み上げ済みデッキ",
   },
   addToCollection: {
@@ -616,7 +618,7 @@ export default {
   },
   built: {
     label: "組み上げ済み",
-    on: "カードはデッキケースにまとまっています",
+    on: "デッキケース内",
     off: "リストのみ",
     apartTitle: "{{deck}}を解体",
     apartBody_other: "リストは残ります。{{count}}枚のカードはどこに移しましたか？",
@@ -713,6 +715,7 @@ export default {
     resetPrintingsHint: "デッキの収録版に戻します",
     choosePrinting: "この注文で使う版を選ぶ",
     includeSideboard: "サイドボードを含める",
+    ignoreOwned: "所持分も購入する",
     addToBuy: "購入リストに追加",
     addedToBuy_other: "{{count}}枚を購入リストに追加しました",
     alreadyOnToBuy: "すでに購入リストにあります",
@@ -857,6 +860,10 @@ export default {
   },
   build: {
     find: "カードを探す・追加",
+    browse: "すべてのカード",
+    catalogResults: "カタログから",
+    noMatches: "一致するカードがありません",
+    add: "{{card}}を追加",
     average: "平均",
     analysis: "分析",
     notes: "メモ",

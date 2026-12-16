@@ -277,6 +277,14 @@ export function StoreCheckoutSheet({
   const [compareFilter, setCompareFilter] = useState<CompareFilter>("all")
   const [picking, setPicking] = useState<{ line: CheckoutLine; store: Store }>()
   const [toBuyAdded, setToBuyAdded] = useState<number>()
+  const [ignoreOwned, setIgnoreOwned] = useState(false)
+  // why: a player may want a fresh copy of every card rather than pulling theirs out of binders or other decks.
+  const ownsSome = items.some((item) => item.owned > 0)
+  const orderItems = useMemo(
+    () =>
+      ignoreOwned && ownsSome ? items.map((item) => ({ ...item, missing: item.needed })) : items,
+    [ignoreOwned, ownsSome, items],
+  )
   // why: iOS can't present the card's sheet while this one is still dismissing, so the card opens once this one is gone.
   const cardToOpen = useRef<DeckCard>(undefined)
 
@@ -293,10 +301,10 @@ export function StoreCheckoutSheet({
   const checkoutCatalog = useMemo(() => {
     void catalogSync.version
     if (!visible) return undefined
-    return loadCheckoutCatalog(game, items, {
+    return loadCheckoutCatalog(game, orderItems, {
       includeCardKingdomMeta: stores.includes("cardkingdom"),
     })
-  }, [visible, game, items, stores, catalogSync.version])
+  }, [visible, game, orderItems, stores, catalogSync.version])
 
   const plans = useMemo(() => {
     if (!checkoutCatalog) return []
@@ -473,6 +481,17 @@ export function StoreCheckoutSheet({
                 accessibilityLabel={translate("decks:checkout.includeSideboard")}
                 value={Boolean(includeSideboard)}
                 onValueChange={onIncludeSideboardChange}
+              />
+            </View>
+          ) : null}
+          {ownsSome ? (
+            <View style={themed($toggleRow)}>
+              <Text size="sm" style={$name} tx="decks:checkout.ignoreOwned" />
+              <Switch
+                testID="store-checkout-ignore-owned"
+                accessibilityLabel={translate("decks:checkout.ignoreOwned")}
+                value={ignoreOwned}
+                onValueChange={setIgnoreOwned}
               />
             </View>
           ) : null}

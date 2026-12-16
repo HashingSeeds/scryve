@@ -653,6 +653,13 @@ export default {
     tradeUnavailable:
       "أسعار البطاقات غير متاحة للعبة {{game}} بعد، لذا لا يمكن حساب إجماليات التبادل.",
     addToCollection: "إضافة إلى المجموعة المقتناة",
+    addConfirmTitle: "إضافة البطاقات الناقصة إلى مقتنياتك؟",
+    addConfirmBody_zero: "يُحدِّد هذا {{count}} نسخة ناقصة كمملوكة في مقتنياتك.",
+    addConfirmBody_one: "يُحدِّد هذا نسخة ناقصة واحدة كمملوكة في مقتنياتك.",
+    addConfirmBody_two: "يُحدِّد هذا نسختين ناقصتين كمملوكتين في مقتنياتك.",
+    addConfirmBody_few: "يُحدِّد هذا {{count}} نسخ ناقصة كمملوكة في مقتنياتك.",
+    addConfirmBody_many: "يُحدِّد هذا {{count}} نسخةً ناقصةً كمملوكة في مقتنياتك.",
+    addConfirmBody_other: "يُحدِّد هذا {{count}} نسخة ناقصة كمملوكة في مقتنياتك.",
     builtDecks: "المجموعات المُجمَّعة",
   },
   addToCollection: {
@@ -689,7 +696,7 @@ export default {
   },
   built: {
     label: "مُجمَّعة",
-    on: "أوراقها معًا في علبتها",
+    on: "في علبتها",
     off: "قائمة فقط",
     apartTitle: "تفكيك المجموعة {{deck}}",
     apartBody_zero: "تبقى القائمة. أين ذهبت أوراقها (عددها {{count}})؟",
@@ -860,6 +867,7 @@ export default {
     resetPrintingsHint: "للعودة إلى الإصدارات المستخدمة في المجموعة",
     choosePrinting: "اختر الإصدار لهذا الطلب",
     includeSideboard: "تضمين المجموعة الجانبية",
+    ignoreOwned: "شراء النسخ المملوكة أيضًا",
     addToBuy: "إضافة إلى قائمة الشراء",
     addedToBuy_zero: "تمت إضافة {{count}} نسخة إلى قائمة الشراء",
     addedToBuy_one: "تمت إضافة نسخة واحدة إلى قائمة الشراء",
@@ -1008,6 +1016,10 @@ export default {
   },
   build: {
     find: "ابحث عن بطاقة أو أضفها",
+    browse: "كل البطاقات",
+    catalogResults: "من الكتالوج",
+    noMatches: "لا توجد نتائج مطابقة",
+    add: "أضف البطاقة {{card}}",
     average: "المتوسط",
     analysis: "التحليل",
     notes: "الملاحظات",
