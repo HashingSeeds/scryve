@@ -27,7 +27,8 @@ export async function sharedDeckVersion(ctx: QueryCtx, token: string) {
     .query("deckShares")
     .withIndex("by_token", (q) => q.eq("token", token))
     .unique()
-  const deck = link ? await ctx.db.get(link.deckId) : null
+  if (!link) return null
+  const deck = await ctx.db.get(link.deckId)
   if (!deck || deck.archivedAt !== undefined) return null
   const versions = await ctx.db
     .query("deckVersions")
@@ -42,7 +43,7 @@ export async function sharedDeckVersion(ctx: QueryCtx, token: string) {
         !latest || candidate.versionNumber > latest.versionNumber ? candidate : latest,
       undefined,
     )
-  return version ? { deck, version } : null
+  return version ? { deck, version, share: link } : null
 }
 
 export type SharedSeatDeck =

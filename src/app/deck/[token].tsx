@@ -8,6 +8,9 @@ import { goBack } from "@/utils/navigation"
 
 const leaveSharedDeck = () => goBack("/connected/decks")
 
+const openDeck = (deckId: string) =>
+  router.replace({ pathname: "/connected/decks/[deckId]", params: { deckId } })
+
 export default function SharedDeckRoute() {
   const { token } = useLocalSearchParams<{ token?: string }>()
   if (!token || !isShareToken(token)) return <Redirect href="/" />
@@ -22,6 +25,7 @@ export default function SharedDeckRoute() {
           onSaved={(deckId) =>
             router.replace({ pathname: "/connected/decks/[deckId]", params: { deckId } })
           }
+          onOwned={openDeck}
         />
       )}
     </CloudScreen>

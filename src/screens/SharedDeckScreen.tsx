@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react"
+import { useEffect, useState, type ReactNode } from "react"
 import { SectionList, View } from "react-native"
 import type { ViewStyle } from "react-native"
 import { useQuery } from "convex/react"
@@ -50,6 +50,8 @@ type SharedDeckScreenProps = {
   /** why: called once any local game in play has been settled. */
   onPlay: (deckKey: string, previous?: PreviousGame) => void
   onSaved: (deckId: string) => void
+  /** why: the link is the owner's own deck, so the route sends them to it instead of the viewer. */
+  onOwned?: (deckId: string) => void
 }
 
 export function SharedDeckScreen(props: SharedDeckScreenProps) {
@@ -145,8 +147,12 @@ function SharedDeckList({
   onBack,
   onPlay,
   onSaved,
+  onOwned,
 }: SharedDeckScreenProps & { shared: SharedDeckView }) {
   const { themed, theme } = useAppTheme()
+  useEffect(() => {
+    if (shared.ownedDeckId) onOwned?.(shared.ownedDeckId)
+  }, [onOwned, shared.ownedDeckId])
   const destination = useSaveDestination(access)
   const saveNewDeck = useSaveNewDeck(destination.access?.ownerId)
   const [saving, setSaving] = useState(false)

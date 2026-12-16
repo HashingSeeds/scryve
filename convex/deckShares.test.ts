@@ -47,6 +47,21 @@ describe("deck share links", () => {
     expect(shared?.cards[0]).not.toHaveProperty("deckVersionId")
   })
 
+  it("shows the owner their deck id, and nobody else", async () => {
+    const t = makeConvexTest()
+    const owner = await signedIn(t, "share-owner-6", "Share Owner")
+    const other = await signedIn(t, "share-other-6", "Someone Else")
+    const deckId = await owner.mutation(api.decks.importResolved, {
+      name: "Own",
+      format: "commander",
+      cards: [card],
+    })
+    const { token } = await owner.mutation(api.decks.share, { deckId })
+    expect((await owner.query(api.decks.shared, { token }))?.ownedDeckId).toBe(deckId)
+    expect((await other.query(api.decks.shared, { token }))?.ownedDeckId).toBeUndefined()
+    expect(await t.query(api.decks.shared, { token })).not.toHaveProperty("ownedDeckId")
+  })
+
   it("only lets the owner share a deck", async () => {
     const t = makeConvexTest()
     const owner = await signedIn(t, "share-owner-2", "Share Owner")
