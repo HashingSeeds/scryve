@@ -730,15 +730,6 @@ export function CardScanner({
         })}`,
       )
     }
-    lastAcceptedCard.current = {
-      ...last,
-      finish: nextFinish,
-      printingId: committed?.printingId ?? last.printingId,
-      setCode: committed?.setCode ?? last.setCode,
-      collectorNumber: committed?.collectorNumber ?? last.collectorNumber,
-      artSelected,
-      evidence: nextEvidence,
-    }
     const scannerUpdate = {
       finish: nextFinish,
       ...(committed
@@ -754,14 +745,34 @@ export function CardScanner({
       buylistCents: committedPrice.buylistCents,
     }
     const revision = (printingEditRevision.current.get(last.id) ?? 0) + 1
-    printingEditRevision.current.set(last.id, revision)
     const queued = waiting.current.find((item) => item.id === last.id)
+    // why: a queued card is still local to the scanner and a missing callback means nothing outside changes, so both cases return before any accepted-state or revision mutation.
     if (queued) {
+      printingEditRevision.current.set(last.id, revision)
       Object.assign(queued, scannerUpdate)
       updateCard(last.id, scannerUpdate)
+      lastAcceptedCard.current = {
+        ...last,
+        finish: nextFinish,
+        printingId: committed?.printingId ?? last.printingId,
+        setCode: committed?.setCode ?? last.setCode,
+        collectorNumber: committed?.collectorNumber ?? last.collectorNumber,
+        artSelected,
+        evidence: nextEvidence,
+      }
       return
     }
     if (!onUpdatePrinting || !committed) return
+    printingEditRevision.current.set(last.id, revision)
+    lastAcceptedCard.current = {
+      ...last,
+      finish: nextFinish,
+      printingId: committed?.printingId ?? last.printingId,
+      setCode: committed?.setCode ?? last.setCode,
+      collectorNumber: committed?.collectorNumber ?? last.collectorNumber,
+      artSelected,
+      evidence: nextEvidence,
+    }
     // why: an add already sent to the deck has no scan ID there until it settles, so wait for it like a manual correction does.
     const apply = async () => {
       await lookups.current.get(last.id)

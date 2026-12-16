@@ -3,7 +3,7 @@ import { catalogDb } from "@/storage/catalogDb"
 import { cardNameIndex, namesFromCardTop } from "./cardNameMatch"
 import { cardScanSpec } from "./cardScan"
 import { printingEvidence, reconcileReadWithHint } from "./scanReconcile"
-import { decideScan } from "./scanReplayDecision"
+import { correctedListEntry, decideScan } from "./scanReplayDecision"
 import { encodeFinishes, encodeRarity } from "../../../convex/lib/cardPricing"
 import {
   resolveScannedPrinting,
@@ -353,5 +353,65 @@ describe("existing-game replay regression", () => {
     const index = cardNameIndex(catalogDb.listPrintingNames("onepiece"))
     const match = namesFromCardTop(index, [["Trafalgar Law"]], "onepiece").match
     expect(match?.name).toBe("Trafalgar Law")
+  })
+})
+
+describe("correctedListEntry", () => {
+  const landing = (card: { category?: string }) => (card.category === "Leader" ? "leader" : "main")
+
+  it("moves a leader entry to main when the corrected card has no local record", () => {
+    const corrected = correctedListEntry({
+      previous: {
+        printingId: "tcg:op01-003",
+        cardId: "OP01-003",
+        category: "Leader",
+        section: "leader",
+        imageUrl: "old.jpg",
+      },
+      update: {
+        printingId: "tcg:op01-024",
+        setCode: "op01",
+        collectorNumber: "OP01-024",
+        imageUrl: "new.jpg",
+      },
+      game: "onepiece",
+      cardId: "OP01-024",
+      localCategory: undefined,
+      landingSection: landing,
+    })
+    expect(corrected.cardId).toBe("OP01-024")
+    expect(corrected.category).toBeUndefined()
+    expect(corrected.section).toBe("main")
+    expect(corrected.imageUrl).toBe("new.jpg")
+  })
+
+  it("keeps a person-chosen section when the category follows the corrected card", () => {
+    const corrected = correctedListEntry({
+      previous: {
+        printingId: "tcg:op01-003",
+        cardId: "OP01-003",
+        category: "Leader",
+        section: "custom",
+      },
+      update: { printingId: "tcg:op01-024", setCode: "op01", collectorNumber: "OP01-024" },
+      game: "onepiece",
+      cardId: "OP01-024",
+      localCategory: "Character",
+      landingSection: landing,
+    })
+    expect(corrected.category).toBe("Character")
+    expect(corrected.section).toBe("custom")
+  })
+
+  it("leaves Magic entries on the scryfall path untouched except the printing", () => {
+    const corrected = correctedListEntry({
+      previous: { scryfallId: "ora-sol", category: "Commander", section: "main" },
+      update: { printingId: "cmm-sol", setCode: "cmm", collectorNumber: "410" },
+      game: "mtg",
+      cardId: "ora-sol",
+      landingSection: landing,
+    })
+    expect(corrected.scryfallId).toBe("cmm-sol")
+    expect(corrected.category).toBe("Commander")
   })
 })

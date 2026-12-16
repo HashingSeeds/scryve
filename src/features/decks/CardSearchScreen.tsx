@@ -149,6 +149,7 @@ import {
   splitSetTerm,
   type MagicCards,
 } from "./localMagicSearch"
+import { correctedListEntry } from "./scanReplayDecision"
 import { useCapabilityReleases } from "./useCapabilityReleased"
 import { useCardDetails } from "./useCardDetails"
 import { useCardNameIndex } from "./useCardNameIndex"
@@ -1409,35 +1410,23 @@ export function CardSearch({
       return previous
     }
     const printing = catalogDb.getPrinting(game, update.printingId)
-    const category =
-      !previous.scryfallId && game === "onepiece" && printing?.cardId
-        ? catalogDb.getLocalCard(game, printing.cardId)?.category
-        : previous.category
-    const updated: ListEntry = {
-      ...previous,
-      ...(previous.scryfallId
-        ? { scryfallId: update.printingId }
-        : {
-            printingId: update.printingId,
-            setCode: update.setCode,
-            collectorNumber: update.collectorNumber,
-            cardId: printing?.cardId ?? previous.cardId,
-            ...(category ? { category } : {}),
-          }),
-      imageUrl: update.imageUrl ?? previous.imageUrl,
-      smallImageUrl: update.smallImageUrl ?? update.imageUrl ?? previous.smallImageUrl,
-    }
-    if (
-      !previous.scryfallId &&
-      previous.section !== undefined &&
-      previous.section === landingSection(previous, "main")
-    ) {
-      updated.section = landingSection(updated, "main")
-    }
-    const error = onReplace ? onReplace(previous, updated) : onAdd?.(updated)
+    const corrected = correctedListEntry({
+      previous,
+      update,
+      game,
+      cardId: printing?.cardId ?? previous.cardId,
+      localCategory:
+        game === "onepiece" && printing?.cardId
+          ? catalogDb.getLocalCard(game, printing.cardId)?.category
+          : previous.category,
+      landingSection: (card: { category?: string }, to: string) =>
+        landingSection(card as SectionCard, to),
+    })
+    if (!corrected) return previous
+    const error = onReplace ? onReplace(previous, corrected) : onAdd?.(corrected)
     if (error) return undefined
     if (!onReplace) onRemove?.(previous)
-    return updated
+    return corrected
   }
 
   function updateScannedPrinting(id: number, update: ScannedPrintingUpdate): boolean {
