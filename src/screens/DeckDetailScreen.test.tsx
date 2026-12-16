@@ -2476,6 +2476,33 @@ describe("DeckDetailScreen", () => {
     expect(mockShareDeck).toHaveBeenCalledWith({ deckId: "deck-1", mode: "suggest" })
   })
 
+  it("opens sharing on the live link's mode once the deck loads", () => {
+    mockDeckSyncState.enabled = true
+    mockDeckSyncState.metadata = [cachedMetadata]
+    mockMetadataWriteState.metadata = [cachedMetadata]
+    mockDetail.value = undefined
+    const view = render(
+      <ThemeProvider initialContext="light">
+        <DeckDetailScreen deckId="deck-1" onBack={jest.fn()} />
+      </ThemeProvider>,
+    )
+    fireEvent.press(view.getByTestId("deck-settings-button"))
+    expect(view.getByTestId("deck-action-share").props.accessibilityState).toMatchObject({
+      disabled: true,
+    })
+
+    mockDetail.value = { ...loadedDetail, shared: true, shareMode: "view" }
+    view.rerender(
+      <ThemeProvider initialContext="light">
+        <DeckDetailScreen deckId="deck-1" onBack={jest.fn()} />
+      </ThemeProvider>,
+    )
+    fireEvent.press(view.getByTestId("deck-action-share"))
+    expect(view.getByTestId("share-mode-view").props.accessibilityState).toMatchObject({
+      checked: true,
+    })
+  })
+
   it("stops sharing a shared deck", async () => {
     mockDetail.value = { ...loadedDetail, shared: true }
     const view = render(

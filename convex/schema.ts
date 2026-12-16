@@ -490,6 +490,7 @@ export default defineSchema({
   deckSuggestions: defineTable({
     deckId: v.id("decks"),
     versionId: v.id("deckVersions"),
+    fingerprint: v.string(),
     fromUserId: v.id("users"),
     cards: v.array(suggestionCard),
     status: v.union(v.literal("pending"), v.literal("applied"), v.literal("dismissed")),

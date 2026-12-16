@@ -233,4 +233,41 @@ describe("deck suggestions", () => {
       data: { code: "rate_limited" },
     })
   })
+
+  it("refuses to apply once the owner changed the deck, and still dismisses", async () => {
+    const t = makeConvexTest()
+    const owner = await signedIn(t, "suggest-owner-11", "Deck Owner")
+    const viewer = await signedIn(t, "suggest-viewer-11", "Suggest Viewer")
+    const deckId = await owner.mutation(api.decks.importResolved, {
+      name: "Edited",
+      format: "commander",
+      cards: [card],
+    })
+    const { token } = await owner.mutation(api.decks.share, { deckId, mode: "suggest" })
+    const { suggestionId } = await suggest(viewer, token, [{ ...card, quantity: 3 }])
+    await owner.mutation(api.decks.saveVersion, { deckId, cards: [{ ...card, quantity: 2 }] })
+
+    await expect(
+      owner.mutation(api.deckSuggestions.setStatus, { suggestionId, status: "applied" }),
+    ).rejects.toMatchObject({ data: { code: "suggestion_stale" } })
+    const { cards } = await owner.query(api.decks.detail, { deckId })
+    expect(cards).toEqual([expect.objectContaining({ quantity: 2 })])
+    await owner.mutation(api.deckSuggestions.setStatus, { suggestionId, status: "dismissed" })
+    expect(await owner.query(api.deckSuggestions.list, { deckId })).toEqual([])
+  })
+
+  it("keeps a view-only link view-only when re-shared without a mode", async () => {
+    const t = makeConvexTest()
+    const owner = await signedIn(t, "suggest-owner-12", "Deck Owner")
+    const deckId = await owner.mutation(api.decks.importResolved, {
+      name: "Quiet",
+      format: "commander",
+      cards: [card],
+    })
+    const { token } = await owner.mutation(api.decks.share, { deckId, mode: "view" })
+    await owner.mutation(api.decks.share, { deckId })
+    expect(await owner.query(api.decks.shared, { token })).not.toHaveProperty("mode")
+    await owner.mutation(api.decks.share, { deckId, mode: "suggest" })
+    expect(await owner.query(api.decks.shared, { token })).toMatchObject({ mode: "suggest" })
+  })
 })

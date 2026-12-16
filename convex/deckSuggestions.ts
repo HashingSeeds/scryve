@@ -47,6 +47,7 @@ export const submit = mutation({
       suggestionId: await ctx.db.insert("deckSuggestions", {
         deckId: found.deck._id,
         versionId: found.version._id,
+        fingerprint: args.fingerprint,
         fromUserId: user._id,
         cards: args.cards,
         status: "pending",
@@ -117,8 +118,15 @@ export const setStatus = mutation({
         code: "suggestion_resolved",
         message: "This suggestion was already handled",
       })
-    if (args.status === "applied")
+    if (args.status === "applied") {
+      const game = deck.game ?? DEFAULT_DECK_GAME
+      if ((await versionFingerprint(ctx, suggestion.versionId, game)) !== suggestion.fingerprint)
+        throw new ConvexError({
+          code: "suggestion_stale",
+          message: "The deck changed after this suggestion was sent; dismiss it instead",
+        })
       await saveVersionCards(ctx, deck, suggestion.versionId, suggestion.cards)
+    }
     await ctx.db.patch(args.suggestionId, { status: args.status })
   },
 })
