@@ -98,6 +98,9 @@ function fillAll(
   return rows
 }
 
+const matchesSetting = (item: SettingsItem, needle: string) =>
+  `${item.title} ${item.keywords ?? ""}`.toLowerCase().includes(needle)
+
 /** why: the search's sources run as hooks, so they arrive already searched; this decides which show, in what order, and how many. */
 export function boardSearchRows({
   query,
@@ -190,7 +193,7 @@ export function boardSearchRows({
       rows.push(...take(rules).map((hit) => ({ ...hit, tag: hit.tag ?? ("rule" as const) })))
     if (want("settings"))
       rows.push(
-        ...take(settings.filter((item) => item.title.toLowerCase().includes(needle))).map((item) =>
+        ...take(settings.filter((item) => matchesSetting(item, needle))).map((item) =>
           setting(item),
         ),
       )
@@ -208,7 +211,7 @@ export function boardSearchRows({
       target: { kind: "deck" },
     }))
   const settingRows = settings
-    .filter((item) => item.title.toLowerCase().includes(needle))
+    .filter((item) => matchesSetting(item, needle))
     .map((item) => setting(item, "setting"))
   const screenRows = screens
     .filter(({ screen, label }) => findsScreen(screen, label, needle))
