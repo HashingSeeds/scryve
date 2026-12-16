@@ -86,6 +86,7 @@ const DECK_LIST_HELPERS = {
   fab: "decks:addDeck.listHelperFab",
   riftbound: "decks:addDeck.listHelperRiftbound",
   onepiece: "decks:addDeck.listHelperOnePiece",
+  gundam: "decks:addDeck.listHelperGundam",
 } as const satisfies Record<SystemId, TxKeyPath>
 
 type CreationMode = "precon" | "paste" | "blank"
@@ -313,6 +314,7 @@ const PUBLISHERS = new Map([
   ["fab", "Legend Story Studios"],
   ["riftbound", "Riot Games"],
   ["onepiece", "Bandai"],
+  ["gundam", "Bandai"],
 ])
 
 function catalogSourceLabel(deck: CatalogDeck) {

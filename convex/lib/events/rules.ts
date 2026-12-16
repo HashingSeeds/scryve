@@ -33,6 +33,7 @@ const RULES: Record<SystemId, EventRules> = {
   fab: MAGIC,
   riftbound: MAGIC,
   onepiece: MAGIC,
+  gundam: MAGIC,
   pokemon: {
     tiebreakers: ["opponentMatchWin", "opponentOpponentMatchWin"],
     winPercent: "winsWithoutByes",

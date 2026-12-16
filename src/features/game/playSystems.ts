@@ -46,6 +46,7 @@ const PLAY_SYSTEMS: Record<PlaySystemId, PlaySystemRules> = {
   fab: playRulesFor("fab"),
   riftbound: playRulesFor("riftbound"),
   onepiece: playRulesFor("onepiece"),
+  gundam: playRulesFor("gundam"),
 }
 
 const GENERIC_COUNTER: CounterRules = {
@@ -130,6 +131,7 @@ const LIFE_PRESETS: Record<
   lorcana: { rest: [] },
   riftbound: { rest: [] },
   onepiece: { rest: [4, 5] },
+  gundam: { rest: [6] },
 }
 const NO_SYSTEM_LIFE_PRESETS = [20, 30, 40]
 

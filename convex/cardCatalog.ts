@@ -51,6 +51,7 @@ export const normalizedCardValidator = v.object({
     v.literal("fab"),
     v.literal("riftbound"),
     v.literal("onepiece"),
+    v.literal("gundam"),
   ),
   identityNamespace: v.string(),
   cardId: v.string(),

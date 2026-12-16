@@ -179,6 +179,7 @@ export default {
       fab: "लाइफ़ बराबर",
       riftbound: "पॉइंट बराबर",
       onepiece: "लाइफ़ बराबर है",
+      gundam: "शील्ड बराबर",
     },
     leads: {
       none: "लाइफ़ में {{name}} आगे हैं",
@@ -189,6 +190,7 @@ export default {
       fab: "लाइफ़ में {{name}} आगे हैं",
       riftbound: "पॉइंट में {{name}} आगे हैं",
       onepiece: "{{name}} लाइफ़ में आगे हैं",
+      gundam: "{{name}} शील्ड में आगे हैं",
     },
   },
   clock: {
@@ -465,6 +467,7 @@ export default {
       fab: "लाइफ़",
       riftbound: "पॉइंट",
       onepiece: "लाइफ़",
+      gundam: "शील्ड",
     },
     openCalculator: "{{identity}} के लिए कैलकुलेटर खोलें",
   },
@@ -484,6 +487,8 @@ export default {
         "{{identity}} के पॉइंट {{delta}} बदलने के लिए टैप करें। और विकल्पों के लिए देर तक दबाएँ।",
       onepiece:
         "{{identity}} की लाइफ़ {{delta}} बदलने के लिए टैप करें। और कंट्रोल के लिए देर तक दबाएँ।",
+      gundam:
+        "{{identity}} की शील्ड {{delta}} बदलने के लिए टैप करें। और कंट्रोल के लिए देर तक दबाएँ।",
     },
     moreControls: {
       none: "{{identity}}, लाइफ़ के और विकल्प",
@@ -494,6 +499,7 @@ export default {
       fab: "{{identity}}, लाइफ़ के और विकल्प",
       riftbound: "{{identity}}, पॉइंट के और विकल्प",
       onepiece: "{{identity}}, लाइफ़ के और कंट्रोल",
+      gundam: "{{identity}}, शील्ड के और कंट्रोल",
     },
   },
   grid: {
@@ -514,6 +520,8 @@ export default {
       riftbound_other: "{{count}} खिलाड़ियों की पॉइंट ग्रिड",
       onepiece_one: "{{count}} खिलाड़ी की लाइफ़ ग्रिड",
       onepiece_other: "{{count}} खिलाड़ियों की लाइफ़ ग्रिड",
+      gundam_one: "{{count}} खिलाड़ी की शील्ड ग्रिड",
+      gundam_other: "{{count}} खिलाड़ियों की शील्ड ग्रिड",
     },
   },
   pokemonSheet: {
@@ -734,6 +742,7 @@ export default {
       fab: "{{name}} की लाइफ़ में बदलाव",
       riftbound: "{{name}} के पॉइंट में बदलाव",
       onepiece: "{{name}} की लाइफ़ में बदलाव",
+      gundam: "{{name}} की शील्ड में बदलाव",
     },
     add: {
       none_one: "{{count}} लाइफ़ जोड़ें",
@@ -752,6 +761,8 @@ export default {
       riftbound_other: "{{count}} पॉइंट जोड़ें",
       onepiece_one: "{{count}} लाइफ़ जोड़ें",
       onepiece_other: "{{count}} लाइफ़ जोड़ें",
+      gundam_one: "{{count}} शील्ड जोड़ें",
+      gundam_other: "{{count}} शील्ड जोड़ें",
     },
     subtract: {
       none_one: "{{count}} लाइफ़ घटाएँ",
@@ -770,6 +781,8 @@ export default {
       riftbound_other: "{{count}} पॉइंट घटाएँ",
       onepiece_one: "{{count}} लाइफ़ घटाएँ",
       onepiece_other: "{{count}} लाइफ़ घटाएँ",
+      gundam_one: "{{count}} शील्ड घटाएँ",
+      gundam_other: "{{count}} शील्ड घटाएँ",
     },
   },
 } satisfies LocaleNamespace

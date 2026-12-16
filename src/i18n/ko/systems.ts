@@ -11,6 +11,7 @@ export default {
     fab: "FaB",
     riftbound: "리프트바운드",
     onepiece: "원피스",
+    gundam: "건담",
   },
   modeDeck: {
     "pc09-elemental-thunder": "엘리멘탈 선더",
@@ -113,6 +114,9 @@ export default {
     onepiece: {
       standard: "스탠다드",
     },
+    gundam: {
+      standard: "스탠다드",
+    },
   },
   counterHeading: {
     none: "생명점",
@@ -123,6 +127,7 @@ export default {
     fab: "생명점",
     riftbound: "점수",
     onepiece: "라이프",
+    gundam: "실드",
   },
   counterLabel: {
     none: "생명점",
@@ -133,6 +138,7 @@ export default {
     fab: "생명점",
     riftbound: "점수",
     onepiece: "라이프",
+    gundam: "실드",
   },
   startingValueRange: {
     none: "시작 생명점은 정수여야 합니다 (범위: {{min}}~{{max}}).",
@@ -143,6 +149,7 @@ export default {
     fab: "시작 생명점은 정수여야 합니다 (범위: {{min}}~{{max}}).",
     riftbound: "시작 점수는 정수여야 합니다 (범위: {{min}}~{{max}}).",
     onepiece: "시작 라이프는 {{min}}에서 {{max}} 사이의 정수여야 합니다.",
+    gundam: "시작 실드는 {{min}}~{{max}} 사이의 정수여야 합니다.",
   },
   tableItem: {
     poison: "독",
@@ -178,6 +185,7 @@ export default {
       fab: "덱",
       riftbound: "주 덱",
       onepiece: "덱",
+      gundam: "덱",
     },
   },
   cardFilter: {
@@ -219,6 +227,9 @@ export default {
     onepiece: {
       standard: "리더 + 카드 {{cards}}장, 동일 카드 {{copies}}장",
     },
+    gundam: {
+      standard: "카드 {{cards}}장, 동일 카드 {{copies}}장까지",
+    },
   },
   counterValue: {
     none_other: "생명점 {{count}}점",
@@ -229,6 +240,7 @@ export default {
     fab_other: "생명점 {{count}}점",
     riftbound_other: "{{count}}점",
     onepiece_other: "라이프 {{count}}",
+    gundam_other: "실드 {{count}}",
   },
   counterChange: {
     none_other: "생명점 변경 {{count}}회",
@@ -239,5 +251,6 @@ export default {
     fab_other: "생명점 변경 {{count}}회",
     riftbound_other: "점수 변경 {{count}}회",
     onepiece_other: "라이프 변경 {{count}}회",
+    gundam_other: "실드 변경 {{count}}회",
   },
 } satisfies LocaleNamespace

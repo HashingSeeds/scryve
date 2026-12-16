@@ -363,6 +363,7 @@ const play = {
         fab: "Loading life changes",
         riftbound: "Loading point changes",
         onepiece: "Loading Life changes",
+        gundam: "Loading shield changes",
       },
       heading: {
         none: "Life changes · {{changes}}",
@@ -373,6 +374,7 @@ const play = {
         fab: "Life changes · {{changes}}",
         riftbound: "Point changes · {{changes}}",
         onepiece: "Life changes · {{changes}}",
+        gundam: "Shield changes · {{changes}}",
       },
       noChanges: {
         none: "No life changes were recorded.",
@@ -384,6 +386,7 @@ const play = {
         // hi: Copy the life wording: “कोई पॉइंट बदलाव दर्ज नहीं हुआ।”
         riftbound: "No point changes were recorded.",
         onepiece: "No Life changes were recorded.",
+        gundam: "No shield changes were recorded.",
       },
       loadFailed: {
         none: "Could not load life changes.",
@@ -394,6 +397,7 @@ const play = {
         fab: "Could not load life changes.",
         riftbound: "Could not load point changes.",
         onepiece: "Could not load Life changes.",
+        gundam: "Could not load shield changes.",
       },
       detailsUnavailable: {
         none: "Life change details are unavailable.",
@@ -404,6 +408,7 @@ const play = {
         fab: "Life change details are unavailable.",
         riftbound: "Point change details are unavailable.",
         onepiece: "Life change details are unavailable.",
+        gundam: "Shield change details are unavailable.",
       },
       noDetails: {
         none: "No life change details were found.",
@@ -414,6 +419,7 @@ const play = {
         fab: "No life change details were found.",
         riftbound: "No point change details were found.",
         onepiece: "No Life change details were found.",
+        gundam: "No shield change details were found.",
       },
     },
   },

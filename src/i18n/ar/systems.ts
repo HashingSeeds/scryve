@@ -11,6 +11,7 @@ export default {
     fab: "فليش آند بلود",
     riftbound: "Riftbound",
     onepiece: "ون بيس",
+    gundam: "غاندام",
   },
   modeDeck: {
     "pc09-elemental-thunder": "رعد العناصر",
@@ -113,6 +114,9 @@ export default {
     onepiece: {
       standard: "القياسي",
     },
+    gundam: {
+      standard: "القياسي",
+    },
   },
   counterHeading: {
     none: "الحياة",
@@ -123,6 +127,7 @@ export default {
     fab: "الحياة",
     riftbound: "النقاط",
     onepiece: "الحياة",
+    gundam: "الدروع",
   },
   counterLabel: {
     none: "نقاط الحياة",
@@ -133,6 +138,7 @@ export default {
     fab: "نقاط الحياة",
     riftbound: "النقاط",
     onepiece: "نقاط الحياة",
+    gundam: "الدرع",
   },
   startingValueRange: {
     none: "يجب أن تكون نقاط الحياة الابتدائية عددًا صحيحًا من {{min}} إلى {{max}}.",
@@ -143,6 +149,7 @@ export default {
     fab: "يجب أن تكون نقاط الحياة الابتدائية عددًا صحيحًا من {{min}} إلى {{max}}.",
     riftbound: "يجب أن تكون النقاط الابتدائية عددًا صحيحًا من {{min}} إلى {{max}}.",
     onepiece: "يجب أن تكون نقاط الحياة الابتدائية عددًا صحيحًا من {{min}} إلى {{max}}.",
+    gundam: "يجب أن تكون الدروع الابتدائية عددًا صحيحًا من {{min}} إلى {{max}}.",
   },
   tableItem: {
     poison: "السم",
@@ -178,6 +185,7 @@ export default {
       fab: "المجموعة",
       riftbound: "المجموعة الرئيسية",
       onepiece: "المجموعة",
+      gundam: "المجموعة",
     },
   },
   cardFilter: {
@@ -218,6 +226,9 @@ export default {
     },
     onepiece: {
       standard: "القائد + عدد البطاقات: {{cards}}، عدد النسخ: {{copies}}",
+    },
+    gundam: {
+      standard: "عدد البطاقات: {{cards}}، وعدد النسخ: {{copies}}",
     },
   },
   counterValue: {
@@ -269,6 +280,12 @@ export default {
     onepiece_few: "{{count}} نقاط حياة",
     onepiece_many: "{{count}} نقطةَ حياة",
     onepiece_other: "{{count}} نقطة حياة",
+    gundam_zero: "{{count}} درع",
+    gundam_one: "درع واحد",
+    gundam_two: "درعان",
+    gundam_few: "{{count}} دروع",
+    gundam_many: "{{count}} درعًا",
+    gundam_other: "{{count}} درع",
   },
   counterChange: {
     none_zero: "{{count}} تغيير في نقاط الحياة",
@@ -319,5 +336,11 @@ export default {
     onepiece_few: "{{count}} تغييرات في نقاط الحياة",
     onepiece_many: "{{count}} تغييرًا في نقاط الحياة",
     onepiece_other: "{{count}} تغيير في نقاط الحياة",
+    gundam_zero: "{{count}} تغيير في الدروع",
+    gundam_one: "تغيير واحد في الدروع",
+    gundam_two: "تغييران في الدروع",
+    gundam_few: "{{count}} تغييرات في الدروع",
+    gundam_many: "{{count}} تغييرًا في الدروع",
+    gundam_other: "{{count}} تغيير في الدروع",
   },
 } satisfies LocaleNamespace

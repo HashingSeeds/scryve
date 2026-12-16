@@ -114,6 +114,20 @@ export const gameContentNotices = {
         },
       ],
     }),
+    ...shownFor("gundam", {
+      heading: "Gundam Card Game",
+      blocks: [
+        ...requiredNotices("gundam"),
+        {
+          type: "paragraph",
+          text: "Scryve uses these materials for card identification, deck management, play tracking, and reference. Card data comes from the local printings dataset, and card images load from Bandai. Scryve is not affiliated with or endorsed by Bandai Namco Entertainment.",
+        },
+        {
+          type: "paragraph",
+          text: "In the iOS and Android apps, the Gundam Card Game Comprehensive Rules PDF is downloaded directly from Bandai to your device when you start a game or open Rules, and extracted locally for offline search. On the web, Rules links to the official page instead. Scryve does not host or distribute the PDF. The official rules are at https://gundam-gcg.com/en/rules/.",
+        },
+      ],
+    }),
     {
       heading: "Open source",
       blocks: [

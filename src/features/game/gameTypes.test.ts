@@ -48,6 +48,7 @@ describe("newGameTypes", () => {
       "fab",
       "riftbound",
       "onepiece",
+      "gundam",
     ])
     expect(ids(more.find(({ system }) => system === "ygo")?.types ?? [])).toEqual([
       "ygo-advanced",

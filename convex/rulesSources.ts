@@ -23,7 +23,12 @@ import {
 const FETCH_TIMEOUT_MS = 15_000
 const USER_AGENT = "ScryveRulesCheck/1.0 (https://scryve.sow.care)"
 
-const gameValidator = v.union(v.literal("mtg"), v.literal("fab"), v.literal("onepiece"))
+const gameValidator = v.union(
+  v.literal("mtg"),
+  v.literal("fab"),
+  v.literal("onepiece"),
+  v.literal("gundam"),
+)
 
 export const latest = query({
   args: {},

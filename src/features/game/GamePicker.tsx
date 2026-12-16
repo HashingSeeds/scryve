@@ -51,6 +51,7 @@ const SYSTEM_ACCENT: Record<PlaySystemId, (colors: Colors) => string> = {
   fab: (colors) => colors.searchSections[5],
   riftbound: (colors) => colors.searchSections[1],
   onepiece: (colors) => colors.searchSections[6],
+  gundam: (colors) => colors.searchSections[3],
 }
 
 function systemAccent(system: PlaySystemId | undefined, colors: Colors): string {
@@ -90,6 +91,12 @@ const SYSTEM_GLYPH: Record<PlaySystemId, () => ReactNode> = {
       <Circle cx={12} cy={12} r={5.5} />
       <Circle cx={12} cy={12} r={1.8} />
       <Path d="M12 3.5v3m0 11v3M3.5 12h3m11 0h3M6 6l2.1 2.1m7.8 7.8L18 18m0-12-2.1 2.1M8.1 15.9 6 18" />
+    </>
+  ),
+  gundam: () => (
+    <>
+      <Path d="M12 3 18 8l-6 4-6-5Z" />
+      <Path d="M12 12v9" />
     </>
   ),
 }

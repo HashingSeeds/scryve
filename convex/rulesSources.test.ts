@@ -71,12 +71,13 @@ describe("convex/rulesSources", () => {
     else process.env.CARD_CATALOG_SYNC = originalSyncEnv
   })
 
-  it("discovers MTG, FaB, and One Piece rules, short-circuits unchanged checks, and updates on change", async () => {
+  it("discovers MTG, FaB, One Piece, and Gundam rules, short-circuits unchanged checks, and updates on change", async () => {
     const t = makeConvexTest()
     let mtgPageEtag = '"page-v1"'
     let mtgPageHtml = MTG_PAGE_V1
     let fabEtag = '"fab-v1"'
     let onepieceModified = "Fri, 28 Aug 2026 02:30:16 GMT"
+    const gundamEtag = '"gundam-v1"'
 
     const calls: Array<{ method: string; url: string }> = []
     globalThis.fetch = jest.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -98,6 +99,9 @@ describe("convex/rulesSources", () => {
       if (url === REMOTE_RULES_TARGETS.onepiece.url) {
         return new Response(null, { status: 200, headers: { "Last-Modified": onepieceModified } })
       }
+      if (url === REMOTE_RULES_TARGETS.gundam.url) {
+        return new Response(null, { status: 200, headers: { ETag: gundamEtag } })
+      }
       return new Response(null, { status: 404 })
     }) as typeof fetch
 
@@ -106,6 +110,7 @@ describe("convex/rulesSources", () => {
       { game: "mtg", status: "updated", version: "20261106" },
       { game: "fab", status: "updated", version: '"fab-v1"' },
       { game: "onepiece", status: "updated", version: "Fri, 28 Aug 2026 02:30:16 GMT" },
+      { game: "gundam", status: "updated", version: '"gundam-v1"' },
     ])
 
     const latestAfterFirst = await t.query(api.rulesSources.latest, {})
@@ -117,6 +122,11 @@ describe("convex/rulesSources", () => {
           game: "onepiece",
           url: REMOTE_RULES_TARGETS.onepiece.url,
           version: "Fri, 28 Aug 2026 02:30:16 GMT",
+        },
+        {
+          game: "gundam",
+          url: REMOTE_RULES_TARGETS.gundam.url,
+          version: '"gundam-v1"',
         },
       ]),
     )
@@ -131,6 +141,7 @@ describe("convex/rulesSources", () => {
       { game: "mtg", status: "unchanged" },
       { game: "fab", status: "unchanged" },
       { game: "onepiece", status: "unchanged" },
+      { game: "gundam", status: "unchanged" },
     ])
     expect(calls.filter((call) => call.method !== "HEAD")).toEqual([])
     const updatedAtAfter = await t.run(async (ctx) =>
@@ -148,6 +159,7 @@ describe("convex/rulesSources", () => {
       { game: "mtg", status: "updated", version: "20261218" },
       { game: "fab", status: "updated", version: '"fab-v2"' },
       { game: "onepiece", status: "unchanged" },
+      { game: "gundam", status: "unchanged" },
     ])
     await expect(t.query(api.rulesSources.latest, {})).resolves.toEqual(
       expect.arrayContaining([
@@ -195,6 +207,7 @@ describe("convex/rulesSources", () => {
       { game: "mtg", status: "error", code: 404 },
       { game: "fab", status: "error", message: "timeout" },
       { game: "onepiece", status: "updated", version: "Mon, 02 Nov 2026 00:00:00 GMT" },
+      { game: "gundam", status: "error", code: 404 },
     ])
     await expect(t.query(api.rulesSources.latest, {})).resolves.toEqual([
       {
@@ -232,7 +245,11 @@ describe("convex/rulesSources", () => {
           headers: { Location: "https://evil.example/MagicCompRules%2020261106.txt" },
         })
       }
-      if (url === REMOTE_RULES_TARGETS.fab.url || url === REMOTE_RULES_TARGETS.onepiece.url) {
+      if (
+        url === REMOTE_RULES_TARGETS.fab.url ||
+        url === REMOTE_RULES_TARGETS.onepiece.url ||
+        url === REMOTE_RULES_TARGETS.gundam.url
+      ) {
         return new Response(null, {
           status: 302,
           headers: { Location: "https://evil.example/rules.txt" },
@@ -246,6 +263,7 @@ describe("convex/rulesSources", () => {
       { game: "mtg", status: "error", code: 403 },
       { game: "fab", status: "error", code: 403 },
       { game: "onepiece", status: "error", code: 403 },
+      { game: "gundam", status: "error", code: 403 },
     ])
     expect(seen.some((url) => url.includes("evil.example"))).toBe(false)
     await expect(t.query(api.rulesSources.latest, {})).resolves.toEqual([])

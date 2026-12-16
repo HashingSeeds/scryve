@@ -217,6 +217,7 @@ const board = {
       // hi: Copy the life wording: “पॉइंट बराबर”.
       riftbound: "Tied on points",
       onepiece: "Tied on Life",
+      gundam: "Tied on shields",
     },
     leads: {
       none: "{{name}} leads on life",
@@ -227,6 +228,7 @@ const board = {
       fab: "{{name}} leads on life",
       riftbound: "{{name}} leads on points",
       onepiece: "{{name}} leads on Life",
+      gundam: "{{name}} leads on shields",
     },
   },
   clock: {
@@ -596,6 +598,7 @@ const board = {
       fab: "life",
       riftbound: "points",
       onepiece: "Life",
+      gundam: "shields",
     },
     openCalculator: "Open calculator for {{identity}}",
   },
@@ -614,6 +617,7 @@ const board = {
       // fr: End like every other game: "Appui long pour plus de commandes."
       riftbound: "Tap to change {{identity}}'s points by {{delta}}. Long press for more controls.",
       onepiece: "Tap to change {{identity}}'s Life by {{delta}}. Long press for more controls.",
+      gundam: "Tap to change {{identity}}'s shields by {{delta}}. Long press for more controls.",
     },
     moreControls: {
       none: "{{identity}}, more life controls",
@@ -626,6 +630,7 @@ const board = {
       // fr: Match the other games: "{{identity}}, plus de commandes de points".
       riftbound: "{{identity}}, more point controls",
       onepiece: "{{identity}}, more Life controls",
+      gundam: "{{identity}}, more shield controls",
     },
   },
   grid: {
@@ -672,6 +677,8 @@ const board = {
       // ar: Form two: Two players. Drop {{count}} and use the dual للاعبَين at the end (شبكة نقاط الحياة للاعبَين). Never للاعبين {{count}}, which reads as "for players 2".
       onepiece_one: "{{count}} player Life grid",
       onepiece_other: "{{count}} player Life grid",
+      gundam_one: "{{count}} player shield grid",
+      gundam_other: "{{count}} player shield grid",
     },
   },
   pokemonSheet: {
@@ -987,6 +994,7 @@ const board = {
       // hi: Copy the life wording: “{{name}} के पॉइंट में बदलाव”.
       riftbound: "{{name}} point change",
       onepiece: "{{name}} Life change",
+      gundam: "{{name}} shield change",
     },
     add: {
       none_one: "Add {{count}} life",
@@ -1005,6 +1013,8 @@ const board = {
       riftbound_other: "Add {{count}} points",
       onepiece_one: "Add {{count}} Life",
       onepiece_other: "Add {{count}} Life",
+      gundam_one: "Add {{count}} shield",
+      gundam_other: "Add {{count}} shields",
     },
     subtract: {
       none_one: "Subtract {{count}} life",
@@ -1023,6 +1033,8 @@ const board = {
       riftbound_other: "Subtract {{count}} points",
       onepiece_one: "Subtract {{count}} Life",
       onepiece_other: "Subtract {{count}} Life",
+      gundam_one: "Subtract {{count}} shield",
+      gundam_other: "Subtract {{count}} shields",
     },
   },
 }

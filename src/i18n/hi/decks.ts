@@ -1227,6 +1227,7 @@ export default {
       'Legend, Main Deck, Battlefields और Runes जैसी हेडिंग के नीचे "3 Pouty Poro" जैसी लाइनें लिखें।',
     listHelperOnePiece:
       '"1xST01-001" और "4xOP01-016" जैसे कोड या "4 Usopp" जैसी लाइनें पेस्ट करें।',
+    listHelperGundam: '"4xGD01-013" जैसे कोड या "4 Char" जैसी लाइनें पेस्ट करें।',
     returnToDeck: "डेक पर वापस जाएँ",
     loadingDeck: "डेक लोड हो रहा है…",
     reloadSource: "सोर्स रीलोड करें",

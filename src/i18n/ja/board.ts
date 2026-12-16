@@ -176,6 +176,7 @@ export default {
       fab: "ライフが同点",
       riftbound: "ポイントが同点",
       onepiece: "ライフ同点",
+      gundam: "シールドが同数",
     },
     leads: {
       none: "{{name}}がライフでリード",
@@ -186,6 +187,7 @@ export default {
       fab: "{{name}}がライフでリード",
       riftbound: "{{name}}がポイントでリード",
       onepiece: "{{name}}がライフでリード",
+      gundam: "{{name}}がシールドでリード",
     },
   },
   clock: {
@@ -454,6 +456,7 @@ export default {
       fab: "ライフ",
       riftbound: "ポイント",
       onepiece: "ライフ",
+      gundam: "シールド",
     },
     openCalculator: "{{identity}}の電卓を開く",
   },
@@ -472,6 +475,8 @@ export default {
         "タップで{{identity}}のポイントを{{delta}}変更します。長押しでその他の操作ができます。",
       onepiece:
         "タップで{{identity}}のライフを{{delta}}変更します。長押しでその他の操作を表示します。",
+      gundam:
+        "タップして{{identity}}のシールドを{{delta}}変更します。長押しでその他の操作を表示します。",
     },
     moreControls: {
       none: "{{identity}}、ライフのその他の操作",
@@ -482,6 +487,7 @@ export default {
       fab: "{{identity}}、ライフのその他の操作",
       riftbound: "{{identity}}、ポイントのその他の操作",
       onepiece: "{{identity}}、その他のライフ操作",
+      gundam: "{{identity}}、その他のシールド操作",
     },
   },
   grid: {
@@ -494,6 +500,7 @@ export default {
       fab_other: "{{count}}人のライフ一覧",
       riftbound_other: "{{count}}人のポイント一覧",
       onepiece_other: "{{count}}人用ライフグリッド",
+      gundam_other: "{{count}}人用シールドグリッド",
     },
   },
   pokemonSheet: {
@@ -711,6 +718,7 @@ export default {
       fab: "{{name}}のライフの変更",
       riftbound: "{{name}}のポイントの変更",
       onepiece: "{{name}}のライフ変更",
+      gundam: "{{name}}のシールド変更",
     },
     add: {
       none_other: "ライフを{{count}}増やす",
@@ -721,6 +729,7 @@ export default {
       fab_other: "ライフを{{count}}増やす",
       riftbound_other: "{{count}}ポイント増やす",
       onepiece_other: "ライフを{{count}}増やす",
+      gundam_other: "シールドを{{count}}枚増やす",
     },
     subtract: {
       none_other: "ライフを{{count}}減らす",
@@ -731,6 +740,7 @@ export default {
       fab_other: "ライフを{{count}}減らす",
       riftbound_other: "{{count}}ポイント減らす",
       onepiece_other: "ライフを{{count}}減らす",
+      gundam_other: "シールドを{{count}}枚減らす",
     },
   },
 } satisfies LocaleNamespace

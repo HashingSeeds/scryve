@@ -9,7 +9,7 @@ export const STORES = {
 } as const
 
 export type Store = keyof typeof STORES
-export type CollectionGame = SystemId | "gundam"
+export type CollectionGame = SystemId
 export type ScanProfile = CollectorScanProfile
 
 export interface TcgplayerProductLine {

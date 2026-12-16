@@ -286,6 +286,7 @@ export default {
         fab: "Chargement des changements de points de vie",
         riftbound: "Chargement des changements de points",
         onepiece: "Chargement des changements de Vie",
+        gundam: "Chargement des changements de bouclier",
       },
       heading: {
         none: "Changements de points de vie · {{changes}}",
@@ -296,6 +297,7 @@ export default {
         fab: "Changements de points de vie · {{changes}}",
         riftbound: "Changements de points · {{changes}}",
         onepiece: "Changements de Vie · {{changes}}",
+        gundam: "Changements de bouclier · {{changes}}",
       },
       noChanges: {
         none: "Aucun changement de points de vie n’a été enregistré.",
@@ -306,6 +308,7 @@ export default {
         fab: "Aucun changement de points de vie n’a été enregistré.",
         riftbound: "Aucun changement de points n’a été enregistré.",
         onepiece: "Aucun changement de Vie n’a été enregistré.",
+        gundam: "Aucun changement de bouclier n’a été enregistré.",
       },
       loadFailed: {
         none: "Impossible de charger les changements de points de vie.",
@@ -316,6 +319,7 @@ export default {
         fab: "Impossible de charger les changements de points de vie.",
         riftbound: "Impossible de charger les changements de points.",
         onepiece: "Impossible de charger les changements de Vie.",
+        gundam: "Impossible de charger les changements de bouclier.",
       },
       detailsUnavailable: {
         none: "Les détails des changements de points de vie sont indisponibles.",
@@ -326,6 +330,7 @@ export default {
         fab: "Les détails des changements de points de vie sont indisponibles.",
         riftbound: "Les détails des changements de points sont indisponibles.",
         onepiece: "Les détails des changements de Vie sont indisponibles.",
+        gundam: "Les détails des changements de bouclier sont indisponibles.",
       },
       noDetails: {
         none: "Aucun détail des changements de points de vie n’a été trouvé.",
@@ -336,6 +341,7 @@ export default {
         fab: "Aucun détail des changements de points de vie n’a été trouvé.",
         riftbound: "Aucun détail des changements de points n’a été trouvé.",
         onepiece: "Aucun détail sur les changements de Vie n’a été trouvé.",
+        gundam: "Aucun détail de changement de bouclier n’a été trouvé.",
       },
     },
   },

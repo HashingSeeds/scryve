@@ -34,6 +34,7 @@ const FEATURED: readonly GameType[] = [
   { id: "riftbound-constructed", system: "riftbound", format: "constructed" },
   { id: "riftbound-2v2", system: "riftbound", format: "constructed", variant: "twoVsTwo" },
   { id: "onepiece-standard", system: "onepiece", format: "standard" },
+  { id: "gundam-standard", system: "gundam", format: "standard" },
   { id: "none" },
 ]
 

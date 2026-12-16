@@ -76,6 +76,7 @@ import type * as lib_games_deckSections from "../lib/games/deckSections.js";
 import type * as lib_games_decks from "../lib/games/decks.js";
 import type * as lib_games_finish from "../lib/games/finish.js";
 import type * as lib_games_fleshAndBlood from "../lib/games/fleshAndBlood.js";
+import type * as lib_games_gundam from "../lib/games/gundam.js";
 import type * as lib_games_handlers from "../lib/games/handlers.js";
 import type * as lib_games_history from "../lib/games/history.js";
 import type * as lib_games_limitless from "../lib/games/limitless.js";
@@ -218,6 +219,7 @@ declare const fullApi: ApiFromModules<{
   "lib/games/decks": typeof lib_games_decks;
   "lib/games/finish": typeof lib_games_finish;
   "lib/games/fleshAndBlood": typeof lib_games_fleshAndBlood;
+  "lib/games/gundam": typeof lib_games_gundam;
   "lib/games/handlers": typeof lib_games_handlers;
   "lib/games/history": typeof lib_games_history;
   "lib/games/limitless": typeof lib_games_limitless;
