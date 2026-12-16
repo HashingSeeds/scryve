@@ -113,12 +113,9 @@ export function recoverCollectorRead(input: {
   profile?: CollectorScanProfile
 }): { read: CardNameMatch; usedCollectorFallback: true; hint: CollectorHint } | undefined {
   if (!input.profile) return undefined
-  const titleKeys = new Set<string>()
-  if (input.topRead) titleKeys.add(matchKey(input.topRead.name))
-  for (const line of input.lines) {
-    const key = matchKey(line)
-    if (key) titleKeys.add(key)
-  }
+  // why: the title read is the reliable identity; lower-frame text (rules mentions, print marks) must not corroborate a code, and keys under four letters match too broadly (a lone "S").
+  const titleKey = input.topRead ? matchKey(input.topRead.name) : undefined
+  if (!titleKey || titleKey.length < 4) return undefined
   const candidates: CatalogPrinting[] = []
   const seen = new Set<string>()
   for (const identity of recoverCollectorCandidates(input.lines, input.profile)) {
@@ -131,27 +128,17 @@ export function recoverCollectorRead(input: {
       candidates.push(printing)
     }
   }
-  const corroborated = candidates.filter((printing) => {
-    const key = matchKey(printing.name)
-    if (!key) return false
-    for (const titleKey of titleKeys) {
-      if (titleKey && (key.includes(titleKey) || titleKey.includes(key))) return true
-    }
-    return false
-  })
-  const byName = new Map(corroborated.map((printing) => [printing.name, printing]))
-  let narrowed = [...byName.values()]
-  // why: the frame's own name read is the independent corroboration, so an exact name match outranks longer names that merely contain it.
-  const exact = narrowed.filter((printing) => titleKeys.has(matchKey(printing.name)))
-  if (exact.length > 0) narrowed = exact
-  if (narrowed.length !== 1) return undefined
+  const corroborated = candidates.filter((printing) => matchKey(printing.name) === titleKey)
+  // why: different cards can share a name (OP17-118 and OP17-039 of Rocks.D.Xebec), so recovery requires the corroborated candidates to agree on one card id.
+  const cardIds = new Set(corroborated.map((printing) => printing.cardId ?? printing.printingId))
+  if (corroborated.length === 0 || cardIds.size !== 1) return undefined
   return {
-    read: { name: narrowed[0].name, similarity: 0.99 },
+    read: { name: corroborated[0].name, similarity: 0.99 },
     usedCollectorFallback: true,
     // why: the catalog row's own identity is authoritative, so resolution uses the confirmed code instead of the OCR guess.
     hint: {
-      setCode: narrowed[0].setCode,
-      collectorNumber: narrowed[0].collectorNumber,
+      setCode: corroborated[0].setCode,
+      collectorNumber: corroborated[0].collectorNumber,
     },
   }
 }

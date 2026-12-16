@@ -212,9 +212,11 @@ export const catalogDb: CatalogDb = {
 
   findPrintingsByCollectorNumber(game, collectorNumber) {
     const code = collectorNumber.trim().toLowerCase()
-    return [...printingsByKey.values()].filter(
-      (row) => row.game === game && row.collectorNumber.toLowerCase() === code,
-    )
+    const result: CatalogPrinting[] = []
+    for (const [, row] of printingsByKey) {
+      if (row.game === game && row.collectorNumber.toLowerCase() === code) result.push(row)
+    }
+    return result
   },
 
   findPrintingsBySet(game, setCode) {

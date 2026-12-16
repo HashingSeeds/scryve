@@ -38,7 +38,6 @@ import { TextField } from "@/components/TextField"
 import {
   listCardPrintings,
   lookupPrintingPrice,
-  normalizePrintingName,
   preferredFinish,
 } from "@/features/collection/cardPricing"
 import {
@@ -1011,14 +1010,10 @@ export function CardScanner({
       artHash: frameArtHash.current,
       printing: resolved.printing,
     })
-    // why: a name that spans several distinct cards must not silently add the catalog's default one, so the extra catalog query only runs for stacked-title profiles; a read with code evidence already pinned the card.
+    // why: a name that spans several distinct cards must not silently add the catalog's default one; the resolved alternates already carry every same-name printing, so no extra catalog query runs.
     const ambiguousIdentity =
       stackedTitleLayout &&
-      new Set(
-        catalogDb
-          .findPrintingsByName(game, normalizePrintingName(match.name))
-          .map((row) => row.cardId ?? row.printingId),
-      ).size > 1
+      new Set(resolved.alternates.map((row) => row.cardId ?? row.printingId)).size > 1
     // why: one face of a split card is often a common word ("Start"), a repeat within cooldown needs 2 steady frames, and games where many distinct cards share a base name (Pokémon) wait for 2 frames when no collector evidence is read yet so the bottom strip can lock in first.
     const fastExact =
       (!stackedTitleLayout || (!layoutSuspect && !artRefuted)) &&
