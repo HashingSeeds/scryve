@@ -276,6 +276,7 @@ jest.mock("convex/react", () => ({
         : undefined
     }
     if (reference === "deckStats.games") return mockGames
+    if (reference === "deckSuggestions.pendingCount") return 0
     queryArgs.push(args)
     if (mockDetail.error) throw mockDetail.error
     return mockDetail.value
@@ -331,6 +332,7 @@ jest.mock("../../convex/_generated/api", () => ({
       unshare: "decks.unshare",
     },
     deckStats: { games: "deckStats.games", summary: "deckStats.summary" },
+    deckSuggestions: { pendingCount: "deckSuggestions.pendingCount" },
     integrationManifest: { list: "integrationManifest.list" },
     cards: {
       search: "cards.search",
@@ -2464,11 +2466,43 @@ describe("DeckDetailScreen", () => {
     )
     fireEvent.press(view.getByTestId("deck-settings-button"))
     fireEvent.press(view.getByTestId("deck-action-share"))
+    expect(view.getByTestId("share-deck-sheet")).toBeTruthy()
+    fireEvent.press(view.getByTestId("share-mode-suggest"))
+    fireEvent.press(view.getByTestId("share-deck-confirm"))
     const url = `https://scryve.example/deck/${"t".repeat(43)}`
     await waitFor(() =>
       expect(share).toHaveBeenCalledWith({ message: `Existing Deck on Scryve: ${url}` }),
     )
-    expect(mockShareDeck).toHaveBeenCalledWith({ deckId: "deck-1" })
+    expect(mockShareDeck).toHaveBeenCalledWith({ deckId: "deck-1", mode: "suggest" })
+  })
+
+  it("opens sharing on the live link's mode once the deck loads", () => {
+    mockDeckSyncState.enabled = true
+    mockDeckSyncState.metadata = [cachedMetadata]
+    mockMetadataWriteState.metadata = [cachedMetadata]
+    mockDetail.value = undefined
+    const view = render(
+      <ThemeProvider initialContext="light">
+        <DeckDetailScreen deckId="deck-1" onBack={jest.fn()} />
+      </ThemeProvider>,
+    )
+    fireEvent.press(view.getByTestId("deck-settings-button"))
+    expect(view.getByTestId("deck-action-share").props.accessibilityState).toMatchObject({
+      disabled: true,
+    })
+
+    mockDetail.value = { ...loadedDetail, shared: true, shareMode: "view" }
+    view.rerender(
+      <ThemeProvider initialContext="light">
+        <DeckDetailScreen deckId="deck-1" onBack={jest.fn()} />
+      </ThemeProvider>,
+    )
+    fireEvent.press(view.getByTestId("deck-action-share"))
+    expect(view.getByTestId("share-mode-view").props.accessibilityState).toMatchObject({
+      checked: true,
+    })
+    fireEvent.press(view.getByTestId("share-deck-confirm"))
+    expect(mockShareDeck).toHaveBeenCalledWith({ deckId: "deck-1", mode: "view" })
   })
 
   it("stops sharing a shared deck", async () => {

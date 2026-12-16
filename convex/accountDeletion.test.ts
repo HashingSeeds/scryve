@@ -479,6 +479,68 @@ describe("account deletion", () => {
     expect(await owners("syncHeads")).toEqual([otherId])
   })
 
+  it("deletes the suggestions a player sent and the ones on their decks", async () => {
+    const t = makeConvexTest()
+    const [owner, other, bystander] = await Promise.all(
+      ["suggest-delete-owner", "suggest-delete-other", "suggest-delete-bystander"].map(
+        async (subject) => {
+          const actor = t.withIdentity({ subject })
+          await actor.mutation(api.users.syncCurrent, { displayName: subject })
+          return actor
+        },
+      ),
+    )
+    const card = {
+      oracleId: "11111111-1111-1111-1111-111111111111",
+      scryfallId: "22222222-2222-2222-2222-222222222222",
+      name: "Sol Ring",
+      quantity: 1,
+      section: "main",
+      board: "main" as const,
+    }
+    const shareDeck = async (actor: typeof owner) => {
+      const deckId = await actor.mutation(api.decks.importResolved, {
+        name: "Deck",
+        format: "commander",
+        cards: [card],
+      })
+      return (await actor.mutation(api.decks.share, { deckId, mode: "suggest" })).token
+    }
+    const ownerToken = await shareDeck(owner)
+    const otherToken = await shareDeck(other)
+    await other.mutation(api.deckSuggestions.submit, {
+      token: ownerToken,
+      fingerprint: (await other.query(api.decks.shared, { token: ownerToken }))!.fingerprint,
+      cards: [card],
+    })
+    await owner.mutation(api.deckSuggestions.submit, {
+      token: otherToken,
+      fingerprint: (await owner.query(api.decks.shared, { token: otherToken }))!.fingerprint,
+      cards: [card],
+    })
+    await bystander.mutation(api.deckSuggestions.submit, {
+      token: otherToken,
+      fingerprint: (await bystander.query(api.decks.shared, { token: otherToken }))!.fingerprint,
+      cards: [card],
+    })
+    const bystanderId = await t.run(
+      async (ctx) => (await ctx.db.query("deckSuggestions").collect()).at(-1)!.fromUserId,
+    )
+
+    const request = await owner.mutation(api.accountDeletion.requestCurrentAccountDeletion, {
+      confirmation: "DELETE",
+    })
+    for (let step = 0; step < 6; step++) {
+      await t.mutation(internal.accountDeletion.processUserLinkedData, {
+        requestId: request.requestId,
+      })
+      await t.mutation(internal.accountDeletion.processDecks, { requestId: request.requestId })
+    }
+
+    const left = await t.run((ctx) => ctx.db.query("deckSuggestions").collect())
+    expect(left.map((row) => row.fromUserId)).toEqual([bystanderId])
+  })
+
   it("deletes version sync receipts before the metadata receipts they mirror", async () => {
     const t = makeConvexTest()
     const owner = t.withIdentity({ subject: "version-receipt-deletion-owner" })

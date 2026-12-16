@@ -1,4 +1,4 @@
-import { fireEvent, render } from "@testing-library/react-native"
+import { fireEvent, render, waitFor } from "@testing-library/react-native"
 
 import { loadSharedDeck } from "@/features/decks/sharedDecks"
 import {
@@ -15,14 +15,36 @@ import { SharedDeckScreen } from "./SharedDeckScreen"
 
 const token = "s".repeat(43)
 let mockShared: unknown
+let mockSubmit: jest.Mock
+
+const sharedDeck = {
+  deckKey: `shared-${"b".repeat(32)}`,
+  fingerprint: "fp-1",
+  name: "Borrowed",
+  game: "mtg",
+  format: "commander",
+  cards: [{ name: "Sol Ring", quantity: 1, section: "main" }],
+}
 jest.mock("convex/react", () => ({
   useQuery: () => mockShared,
   useQueries: () => ({}),
   useConvex: () => undefined,
   useAction: () => jest.fn(),
+  useMutation:
+    () =>
+    (...args: unknown[]) =>
+      mockSubmit(...(args as [])),
   useConvexConnectionState: () => ({ isWebSocketConnected: true }),
 }))
 jest.mock("@/features/decks/localDeckSync", () => ({ useSaveNewDeck: () => jest.fn() }))
+
+const signedInAccess = {
+  ready: true,
+  loading: false,
+  signedIn: true,
+  ownerId: "user-1",
+  request: jest.fn(),
+}
 
 function renderScreen(onPlay = jest.fn()) {
   return render(
@@ -32,7 +54,10 @@ function renderScreen(onPlay = jest.fn()) {
   )
 }
 
-beforeEach(() => clear())
+beforeEach(() => {
+  clear()
+  mockSubmit = jest.fn(async () => ({ suggestionId: "s-1" }))
+})
 
 it("plays a shared deck without saving it as one of yours", () => {
   mockShared = {
@@ -100,29 +125,6 @@ it("shows a skeleton while the deck loads", () => {
   expect(view.queryByTestId("shared-deck-unavailable")).toBeNull()
 })
 
-it("reserves the bottom bar while sign-in state is still loading", () => {
-  mockShared = {
-    deckKey: `shared-${"b".repeat(32)}`,
-    name: "Borrowed",
-    game: "mtg",
-    format: "commander",
-    cards: [{ name: "Sol Ring", quantity: 1, section: "main" }],
-  }
-  const view = render(
-    <ThemeProvider initialContext="light">
-      <SharedDeckScreen
-        token={token}
-        access={{ ready: false, loading: true, request: jest.fn() }}
-        onBack={jest.fn()}
-        onPlay={jest.fn()}
-        onSaved={jest.fn()}
-      />
-    </ThemeProvider>,
-  )
-  expect(view.getByTestId("shared-deck-bar-reserved")).toBeTruthy()
-  expect(view.queryByTestId("shared-deck-sign-in")).toBeNull()
-})
-
 it("offers deck analysis to the viewer", () => {
   mockShared = {
     deckKey: `shared-${"b".repeat(32)}`,
@@ -158,4 +160,103 @@ it("sends the owner to their own deck", () => {
     </ThemeProvider>,
   )
   expect(onOwned).toHaveBeenCalledWith("deck-1")
+})
+
+it("reserves the bottom bar while sign-in state is still loading", () => {
+  mockShared = sharedDeck
+  const view = render(
+    <ThemeProvider initialContext="light">
+      <SharedDeckScreen
+        token={token}
+        access={{ ready: false, loading: true, request: jest.fn() }}
+        onBack={jest.fn()}
+        onPlay={jest.fn()}
+        onSaved={jest.fn()}
+      />
+    </ThemeProvider>,
+  )
+  expect(view.getByTestId("shared-deck-bar-reserved")).toBeTruthy()
+  expect(view.queryByTestId("shared-deck-sign-in")).toBeNull()
+})
+
+it("offers a signed-in viewer to suggest edits on a deck that takes them", async () => {
+  mockShared = {
+    ...sharedDeck,
+    mode: "suggest",
+    cards: [{ ...sharedDeck.cards[0], setCode: "c21", collectorNumber: "263" }],
+  }
+  const view = render(
+    <ThemeProvider initialContext="light">
+      <SharedDeckScreen
+        token={token}
+        access={signedInAccess}
+        onBack={jest.fn()}
+        onPlay={jest.fn()}
+        onSaved={jest.fn()}
+      />
+    </ThemeProvider>,
+  )
+  fireEvent.press(view.getByTestId("shared-deck-suggest"))
+  expect(view.getByTestId("shared-deck-send").props.accessibilityState).toMatchObject({
+    disabled: true,
+  })
+
+  fireEvent.press(view.getByLabelText("Increase Sol Ring"))
+  expect(mockSubmit).not.toHaveBeenCalled()
+  expect(view.getByTestId("shared-deck-send").props.accessibilityState).toMatchObject({
+    disabled: false,
+  })
+  fireEvent.press(view.getByTestId("shared-deck-send"))
+  expect(mockSubmit).toHaveBeenCalledWith({
+    token,
+    fingerprint: "fp-1",
+    cards: [expect.objectContaining({ name: "Sol Ring", quantity: 2 })],
+  })
+  expect(mockSubmit.mock.calls[0][0].cards[0]).not.toHaveProperty("setCode")
+  await waitFor(() => expect(view.getByTestId("shared-deck-play")).toBeTruthy())
+})
+
+it("tells a signed-out viewer signing in brings suggestions", () => {
+  mockShared = { ...sharedDeck, mode: "suggest" }
+  const view = render(
+    <ThemeProvider initialContext="light">
+      <SharedDeckScreen
+        token={token}
+        access={{ ready: false, loading: false, request: jest.fn() }}
+        onBack={jest.fn()}
+        onPlay={jest.fn()}
+        onSaved={jest.fn()}
+      />
+    </ThemeProvider>,
+  )
+  expect(view.getByTestId("shared-deck-sign-in")).toBeTruthy()
+  expect(view.getByText("Sign in to suggest edits to this deck")).toBeTruthy()
+})
+
+it("offers no suggestions on a view-only deck", () => {
+  mockShared = sharedDeck
+  const signedOut = render(
+    <ThemeProvider initialContext="light">
+      <SharedDeckScreen
+        token={token}
+        access={{ ready: false, loading: false, request: jest.fn() }}
+        onBack={jest.fn()}
+        onPlay={jest.fn()}
+        onSaved={jest.fn()}
+      />
+    </ThemeProvider>,
+  )
+  expect(signedOut.queryByText("Sign in to suggest edits to this deck")).toBeNull()
+  const signedIn = render(
+    <ThemeProvider initialContext="light">
+      <SharedDeckScreen
+        token={token}
+        access={signedInAccess}
+        onBack={jest.fn()}
+        onPlay={jest.fn()}
+        onSaved={jest.fn()}
+      />
+    </ThemeProvider>,
+  )
+  expect(signedIn.queryByTestId("shared-deck-suggest")).toBeNull()
 })

@@ -1,6 +1,7 @@
 import { defineSchema, defineTable } from "convex/server"
 import { v } from "convex/values"
 
+import { suggestionCard } from "./lib/deckShares"
 import { syncedDeckValidator, syncedVersionValidator } from "./lib/deckSync"
 import { eventClock, eventPoints, eventStructure, eventTableResult } from "./lib/events/validators"
 import { feedbackFix, feedbackKind } from "./lib/feedback"
@@ -479,10 +480,23 @@ export default defineSchema({
   deckShares: defineTable({
     deckId: v.id("decks"),
     token: v.string(),
+    mode: v.optional(v.union(v.literal("view"), v.literal("suggest"))),
     createdAt: v.number(),
   })
     .index("by_token", ["token"])
     .index("by_deck", ["deckId"]),
+
+  deckSuggestions: defineTable({
+    deckId: v.id("decks"),
+    versionId: v.id("deckVersions"),
+    fingerprint: v.string(),
+    fromUserId: v.id("users"),
+    cards: v.array(suggestionCard),
+    status: v.union(v.literal("pending"), v.literal("applied"), v.literal("dismissed")),
+    createdAt: v.number(),
+  })
+    .index("by_deckId_and_status", ["deckId", "status"])
+    .index("by_fromUserId", ["fromUserId"]),
 
   deckSyncReceipts: defineTable({
     ownerUserId: v.id("users"),

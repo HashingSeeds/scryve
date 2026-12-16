@@ -77,6 +77,7 @@ import {
   loadAccountDraft,
   type SavedAccountDraft,
 } from "@/features/decks/savedDeckDrafts"
+import { ShareDeckSheet } from "@/features/decks/ShareDeckSheet"
 import { shareUrl } from "@/features/decks/shareLinks"
 import { SideboardSwapSheet } from "@/features/decks/SideboardSwapSheet"
 import { cardHasUncommonPrinting } from "@/features/decks/uncommonPrinting"
@@ -118,6 +119,7 @@ type DeckDialog =
   | "syncConflict"
   | "sideboard"
   | "addToCollection"
+  | "shareDeck"
 
 const SHEET_DIALOGS: ReadonlySet<DeckDialog> = new Set([
   "actions",
@@ -129,6 +131,7 @@ const SHEET_DIALOGS: ReadonlySet<DeckDialog> = new Set([
   "versions",
   "compareVersions",
   "renameVersion",
+  "shareDeck",
 ])
 const isSheetDialog = (dialog: DeckDialog) => SHEET_DIALOGS.has(dialog)
 
@@ -164,6 +167,7 @@ type DeckDetailScreenProps = {
   onBack: () => void
   onAddMatch?: (versionId: Id<"deckVersions">, deckName: string) => void
   onMovedToDevice?: (localId: string) => void
+  onOpenSuggestions?: () => void
 }
 
 function DeckDetailPlaceholder({
@@ -289,6 +293,7 @@ function DeckDetailContent({
   onMovedToDevice,
   access,
   reviewChanges,
+  onOpenSuggestions,
 }: DeckDetailScreenProps) {
   const { themed, theme } = useAppTheme()
   const client = useConvex()
@@ -998,6 +1003,11 @@ function DeckDetailContent({
     (access && !access.ready) || offline
       ? (access?.message ?? translate("account:cloud.reconnect"))
       : undefined
+  const pendingSuggestions =
+    useQuery(
+      api.deckSuggestions.pendingCount,
+      detailQueryActive ? { deckId: deckId as Id<"decks"> } : "skip",
+    ) ?? 0
   const queuedOrOnline = view.canQueueMetadata ? undefined : needsConnection
   const shownCards = building ? cards : view.displayCards
   const canOpenCollection = prereleaseBuild() && !knownDeleted && !cardsUnavailable
@@ -1006,6 +1016,30 @@ function DeckDetailContent({
     setAddedToCollection(undefined)
     setAddCollectionSource(source)
     setDialog("addToCollection")
+  }
+  function shareTo(mode: "view" | "suggest") {
+    setDialog("none")
+    setLinkCopied(false)
+    void run(async () => {
+      const { token } = await shareDeck({ deckId: deckId as Id<"decks">, mode })
+      const config = readPublicCloudConfig()
+      const url = config.configured ? shareUrl(config.value.inviteOrigin, token) : undefined
+      if (!url) throw new Error(translate("decks:shared.shareFailed"))
+      // why: browsers without a share sheet (desktop Firefox) reject Share.share, so the link is copied instead.
+      if (Platform.OS === "web" && typeof navigator.share !== "function") {
+        await Clipboard.setStringAsync(url)
+        setLinkCopied(true)
+        return
+      }
+      const name = deck?.name ?? ""
+      // why: the message already holds the link; also passing `url` makes iOS Messages attach it twice.
+      await Share.share({
+        message: translate("decks:shared.message", { name, url }),
+      }).catch((cause: unknown) => {
+        // why: closing the browser's share sheet rejects with AbortError, which is not a failure.
+        if (!(cause instanceof Error && cause.name === "AbortError")) throw cause
+      })
+    }, translate("decks:shared.shareFailed"))
   }
   const deckActions: DeckAction[] = [
     {
@@ -1051,32 +1085,21 @@ function DeckDetailContent({
     {
       id: "share",
       label: translate("decks:actions.share"),
-      blocked: needsConnection,
-      onPress: () => {
-        setDialog("none")
-        void run(async () => {
-          const { token } = await shareDeck({ deckId: deckId as Id<"decks"> })
-          const config = readPublicCloudConfig()
-          const url = config.configured ? shareUrl(config.value.inviteOrigin, token) : undefined
-          if (!url) throw new Error(translate("decks:shared.shareFailed"))
-          setLinkCopied(false)
-          // why: browsers without a share sheet (desktop Firefox) reject Share.share, so the link is copied instead.
-          if (Platform.OS === "web" && typeof navigator.share !== "function") {
-            await Clipboard.setStringAsync(url)
-            setLinkCopied(true)
-            return
-          }
-          const name = deck?.name ?? ""
-          // why: the message already holds the link; also passing `url` makes iOS Messages attach it twice.
-          await Share.share({
-            message: translate("decks:shared.message", { name, url }),
-          }).catch((cause: unknown) => {
-            // why: closing the browser's share sheet rejects with AbortError, which is not a failure.
-            if (!(cause instanceof Error && cause.name === "AbortError")) throw cause
-          })
-        }, translate("decks:shared.shareFailed"))
-      },
+      blocked: needsConnection ?? (detail ? undefined : translate("decks:detail.loading")),
+      onPress: () => setDialog("shareDeck"),
     },
+    ...(onOpenSuggestions && pendingSuggestions
+      ? [
+          {
+            id: "suggestions",
+            label: translate("decks:suggestions.withCount", { count: pendingSuggestions }),
+            onPress: () => {
+              setDialog("none")
+              onOpenSuggestions()
+            },
+          },
+        ]
+      : []),
     ...(detail?.shared
       ? [
           {
@@ -1601,6 +1624,16 @@ function DeckDetailContent({
         <DeckActionsSheet
           visible={dialogs.visible}
           actions={deckActions}
+          onClose={() => setDialog("none")}
+          onDismissed={dialogs.onDismissed}
+        />
+      ) : null}
+
+      {dialogs.shown === "shareDeck" ? (
+        <ShareDeckSheet
+          visible={dialogs.visible}
+          initialMode={detail?.shared ? detail.shareMode : "suggest"}
+          onShare={shareTo}
           onClose={() => setDialog("none")}
           onDismissed={dialogs.onDismissed}
         />

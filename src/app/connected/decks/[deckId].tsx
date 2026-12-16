@@ -63,6 +63,9 @@ export default function DeckDetailRoute() {
               params: { deckId, versionId, deckName: name },
             })
           }
+          onOpenSuggestions={() =>
+            router.push({ pathname: "/connected/decks/suggestions", params: { deckId } })
+          }
         />
       )}
     </CloudScreen>

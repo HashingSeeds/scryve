@@ -22,9 +22,7 @@ export default function SharedDeckRoute() {
           access={access}
           onBack={leaveSharedDeck}
           onPlay={openSetupWithDeck}
-          onSaved={(deckId) =>
-            router.replace({ pathname: "/connected/decks/[deckId]", params: { deckId } })
-          }
+          onSaved={openDeck}
           onOwned={openDeck}
         />
       )}
