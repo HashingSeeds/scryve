@@ -6,15 +6,12 @@ import { router, useFocusEffect } from "expo-router"
 import { AppTabBar, type AppTab } from "@/components/AppTabBar"
 import { useAccountEntry } from "@/features/auth/useAccountEntry"
 import { CardsCollection } from "@/features/collection/CardsCollection"
+import { COLLECTION_GAMES } from "@/features/collection/collectionGames"
+import type { CollectionGame } from "@/features/collection/systemCapabilities"
 import { CardSearch } from "@/features/decks/CardSearchScreen"
 import { DeckLibrary } from "@/features/decks/DeckLibrary"
 import { localGameRepository } from "@/features/game/localPersistence"
-import {
-  isPlaySystemId,
-  playSystemFormat,
-  playSystemId,
-  type PlaySystemId,
-} from "@/features/game/playSystems"
+import { isPlaySystemId, playSystemFormat, playSystemId } from "@/features/game/playSystems"
 import type { BackAction } from "@/features/game/useBackToBoard"
 import { prereleaseBuild } from "@/features/updates/appUpdate"
 import { captureAnalytics } from "@/utils/analytics"
@@ -47,13 +44,15 @@ export function LibraryTabs({
   )
   const [opened, setOpened] = useState<ReadonlySet<AppTab>>(() => new Set([initial]))
   const account = useAccountEntry()
-  const [cardsSystem, setCardsSystem] = useState(() =>
-    playSystemId(cardsGame ?? localGameRepository.loadActiveGame()?.system),
+  const [cardsSystem, setCardsSystem] = useState<CollectionGame>(
+    () =>
+      COLLECTION_GAMES.find((id) => id === cardsGame) ??
+      playSystemId(localGameRepository.loadActiveGame()?.system),
   )
   // why: the scanner opens with the first collection only unless the user switched games from inside the scanner.
   const [scanFirst, setScanFirst] = useState<boolean | "switch" | undefined>(scan)
   const chooseCardsSystem = useCallback(
-    (system: PlaySystemId, options?: { keepScanning?: boolean }) => {
+    (system: CollectionGame, options?: { keepScanning?: boolean }) => {
       setScanFirst(options?.keepScanning ? "switch" : false)
       setCardsSystem(system)
     },
@@ -171,13 +170,13 @@ const CardsTab = memo(function CardsTab({
 }: {
   active: boolean
   back: BackAction
-  system: PlaySystemId
+  system: CollectionGame
   scan?: boolean | "switch"
-  onSystemChange: (system: PlaySystemId, options?: { keepScanning?: boolean }) => void
+  onSystemChange: (system: CollectionGame, options?: { keepScanning?: boolean }) => void
 }) {
   const shared = {
     game: system,
-    format: playSystemFormat(system),
+    format: system === "gundam" ? "" : playSystemFormat(system),
     back,
     onGameChange: onSystemChange,
   }

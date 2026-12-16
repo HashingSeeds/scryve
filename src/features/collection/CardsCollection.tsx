@@ -18,6 +18,8 @@ import { Text } from "@/components/Text"
 import { TextAction } from "@/components/TextAction"
 import { TextField } from "@/components/TextField"
 import { useSheetPresence } from "@/components/useSheetPresence"
+import { COLLECTION_GAMES, collectionGameLabel } from "@/features/collection/collectionGames"
+import type { CollectionGame } from "@/features/collection/systemCapabilities"
 import {
   addToToBuy,
   changeToBuyQuantity,
@@ -43,12 +45,6 @@ import { cardDetailsKey } from "@/features/decks/deckCards"
 import { useCardDetails } from "@/features/decks/useCardDetails"
 import { useCardNameIndex } from "@/features/decks/useCardNameIndex"
 import { LocalGameRepository } from "@/features/game/localPersistence"
-import {
-  isPlaySystemId,
-  playSystemShortLabel,
-  type PlaySystemId,
-} from "@/features/game/playSystems"
-import { VISIBLE_SYSTEM_IDS } from "@/features/game/systemVisibility"
 import type { BackAction } from "@/features/game/useBackToBoard"
 import type { TxKeyPath } from "@/i18n"
 import { formatCopies, formatCurrency, joinParts } from "@/i18n/format"
@@ -131,10 +127,10 @@ export function CardsCollection({
   scan,
   active,
 }: {
-  game: PlaySystemId
+  game: CollectionGame
   format: string
   back: BackAction
-  onGameChange: (game: PlaySystemId, options?: { keepScanning?: boolean }) => void
+  onGameChange: (game: CollectionGame, options?: { keepScanning?: boolean }) => void
   /** why: the board search's Scan a card opens the collection straight into the scanner; switching games inside the scanner remounts with "switch" so the previous iOS Modal can dismiss before the new one presents. */
   scan?: boolean | "switch"
   /** why: the Cards tab stays mounted behind Decks and other screens, and the collection prompt is a native modal that would show over them. */
@@ -149,8 +145,8 @@ export function CardsCollection({
   const [tab, setTab] = useState<"catalog" | "places" | "buy">("catalog")
   const [searchReset, setSearchReset] = useState(0)
   const toBuyRevision = useToBuyRevision(game)
-  const [toBuyCopiedAt, setToBuyCopiedAt] = useState<{ game: PlaySystemId; revision: number }>()
-  const [movedBought, setMovedBought] = useState<{ game: PlaySystemId; copies: number }>()
+  const [toBuyCopiedAt, setToBuyCopiedAt] = useState<{ game: CollectionGame; revision: number }>()
+  const [movedBought, setMovedBought] = useState<{ game: CollectionGame; copies: number }>()
   const movedBoughtCopies = movedBought?.game === game ? movedBought.copies : undefined
   const [view, setView] = useState<Opened>()
   const [selection, setSelection] = useState<ReadonlySet<string>>()
@@ -162,7 +158,7 @@ export function CardsCollection({
   const [importText, setImportText] = useState("")
   const [importMessage, setImportMessage] = useState<string>()
   const capabilities = systemCommerceCapabilities(game)
-  const systemLabel = playSystemShortLabel(game)
+  const systemLabel = collectionGameLabel(game)
   const [tradeOpen, setTradeOpen] = useState(false)
   const [scanning, setScanning] = useState(Boolean(scan === true && capabilities.scanning))
   useEffect(() => {
@@ -796,13 +792,14 @@ export function CardsCollection({
         testID="collection-filter-system"
         label={translate("decks:shelf.system")}
         field="system"
-        options={VISIBLE_SYSTEM_IDS.map((id) => ({
+        options={COLLECTION_GAMES.map((id) => ({
           id,
-          label: playSystemShortLabel(id),
+          label: collectionGameLabel(id),
         }))}
         value={game}
         onSelect={(value) => {
-          if (isPlaySystemId(value)) onGameChange(value)
+          const next = COLLECTION_GAMES.find((id) => id === value)
+          if (next) onGameChange(next)
         }}
       />
       <View style={$filterSection}>

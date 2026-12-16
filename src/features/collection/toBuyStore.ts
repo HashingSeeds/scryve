@@ -1,6 +1,5 @@
 import { useSyncExternalStore } from "react"
 
-import type { PlaySystemId } from "@/features/game/playSystems"
 import { onStorageClear, storage } from "@/utils/storage"
 
 import {
@@ -8,6 +7,7 @@ import {
   LOCAL_COLLECTION_SCOPE,
   subscribeCollection,
 } from "./collectionStore"
+import type { CollectionGame } from "./systemCapabilities"
 import type { CardCondition } from "../../../convex/lib/cardPricing"
 
 export interface ToBuyEntry {
@@ -27,7 +27,7 @@ export interface ToBuyEntry {
 }
 
 const KEY_PREFIX = "scryve.cards.toBuy.v1"
-const keyFor = (game: PlaySystemId, scope = currentCollectionScope()) =>
+const keyFor = (game: CollectionGame, scope = currentCollectionScope()) =>
   scope === LOCAL_COLLECTION_SCOPE ? `${KEY_PREFIX}.${game}` : `${KEY_PREFIX}.${scope}.${game}`
 
 const listeners = new Set<() => void>()
@@ -75,7 +75,7 @@ function parse(raw: string | undefined): ToBuyEntry[] {
   }
 }
 
-export function listToBuy(game: PlaySystemId): ToBuyEntry[] {
+export function listToBuy(game: CollectionGame): ToBuyEntry[] {
   return parse(storage.getString(keyFor(game)))
 }
 
@@ -124,7 +124,7 @@ function findOpenToBuyEntry(
 }
 
 export function addMissingToToBuy(
-  game: PlaySystemId,
+  game: CollectionGame,
   cards: readonly Omit<ToBuyEntry, "id" | "addedAt" | "done">[],
 ): number {
   const list = listToBuy(game).slice()
@@ -158,7 +158,7 @@ export function addMissingToToBuy(
 }
 
 export function addToToBuy(
-  game: PlaySystemId,
+  game: CollectionGame,
   card: Omit<ToBuyEntry, "id" | "addedAt" | "done">,
 ): void {
   const list = listToBuy(game)
@@ -189,7 +189,7 @@ export function addToToBuy(
 }
 
 export function setToBuyCondition(
-  game: PlaySystemId,
+  game: CollectionGame,
   id: string,
   condition: CardCondition | undefined,
   priceCents?: number,
@@ -209,7 +209,7 @@ export function setToBuyCondition(
   )
 }
 
-export function setToBuyDone(game: PlaySystemId, id: string, done: boolean): void {
+export function setToBuyDone(game: CollectionGame, id: string, done: boolean): void {
   storage.set(
     keyFor(game),
     JSON.stringify(listToBuy(game).map((entry) => (entry.id === id ? { ...entry, done } : entry))),
@@ -217,7 +217,7 @@ export function setToBuyDone(game: PlaySystemId, id: string, done: boolean): voi
 }
 
 // why: moving bought copies into the collection drops every moved row in one write, so mid-batch notifies can't show a half-moved list.
-export function removeToBuyEntries(game: PlaySystemId, ids: ReadonlySet<string>): void {
+export function removeToBuyEntries(game: CollectionGame, ids: ReadonlySet<string>): void {
   const list = listToBuy(game)
   const next = list.filter((entry) => !ids.has(entry.id))
   if (next.length === list.length) return
@@ -225,7 +225,7 @@ export function removeToBuyEntries(game: PlaySystemId, ids: ReadonlySet<string>)
 }
 
 // why: stepping down to zero is removing, so the list needs no separate remove control.
-export function changeToBuyQuantity(game: PlaySystemId, id: string, delta: number): void {
+export function changeToBuyQuantity(game: CollectionGame, id: string, delta: number): void {
   storage.set(
     keyFor(game),
     JSON.stringify(
@@ -238,7 +238,7 @@ export function changeToBuyQuantity(game: PlaySystemId, id: string, delta: numbe
   )
 }
 
-export function useToBuyRevision(game: PlaySystemId): number {
+export function useToBuyRevision(game: CollectionGame): number {
   return useSyncExternalStore(
     subscribeToBuy,
     () => globalRevision + (gameRevisions.get(game) ?? 0),

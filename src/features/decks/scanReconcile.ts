@@ -60,7 +60,7 @@ export function fastExactGate(input: {
   matchedOneFace?: boolean
   detected: boolean
   printingLevelIdentity: boolean
-  stackedTitleLayout?: boolean
+  usesCollectorCodes?: boolean
   confirmedCode?: boolean
   evidence: PrintingEvidence
   withinCooldown?: boolean
@@ -72,13 +72,13 @@ export function fastExactGate(input: {
     !input.withinCooldown &&
     (!input.printingLevelIdentity ||
       PRINTING_EVIDENCE_RANK[input.evidence] >= PRINTING_EVIDENCE_RANK.setOrNumber) &&
-    (!input.stackedTitleLayout || Boolean(input.confirmedCode))
+    (!input.usesCollectorCodes || Boolean(input.confirmedCode))
   )
 }
 
 export function safeVoteAdd(input: {
   printingLevelIdentity: boolean
-  stackedTitleLayout?: boolean
+  usesCollectorCodes?: boolean
   collectorNumber?: string
   confirmedCode?: boolean
   conflictingNames: number
@@ -88,7 +88,7 @@ export function safeVoteAdd(input: {
   ambiguousIdentity?: boolean
 }): boolean {
   if (!input.printingLevelIdentity) return true
-  if (!input.stackedTitleLayout) return true
+  if (!input.usesCollectorCodes) return true
   if (input.codeInTitleBand || input.artRefuted) return false
   if (input.ambiguousIdentity) return Boolean(input.confirmedCode)
   return Boolean(input.confirmedCode) || (input.conflictingNames === 0 && !input.sublineSuspect)
@@ -295,6 +295,9 @@ export function reconcileReadWithHint(
     return { read: topRead, usedCollectorFallback: false }
   }
 
+  if (context?.profile === "gundam" && /^(ST|EB)\d{2}-/i.test(hint.collectorNumber ?? "")) {
+    return { read: undefined, usedCollectorFallback: false }
+  }
   const matches = candidatePrintings()
   const uniqueNames = [...new Set(matches.map((printing) => printing.name))]
   if (uniqueNames.length === 1) {

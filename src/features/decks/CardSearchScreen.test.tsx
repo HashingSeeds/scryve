@@ -2560,7 +2560,7 @@ describe("per-card prices and owned badges in card search", () => {
   })
 })
 
-describe("collection catalog Scryfall syntax matching", () => {
+describe("collection catalog matching", () => {
   function ownedEntry(overrides: {
     id: string
     printingId: string
@@ -2609,12 +2609,13 @@ describe("collection catalog Scryfall syntax matching", () => {
   function renderCollectionSearch(
     owned: ReturnType<typeof ownedEntry>[],
     catalog: ReturnType<typeof catalogCard>[],
+    game: "mtg" | "gundam" = "mtg",
   ) {
     mockAction.mockResolvedValue(catalog)
     return render(
       <ThemeProvider initialContext="dark">
         <CardSearch
-          game="mtg"
+          game={game}
           format="commander"
           presentation="screen"
           onClose={jest.fn()}
@@ -2647,6 +2648,39 @@ describe("collection catalog Scryfall syntax matching", () => {
       jest.useRealTimers()
     }
   }
+
+  it("shows one row per unowned Gundam code even when the names match", async () => {
+    catalogDb.clearAll()
+    mockNameIndex = cardNameIndex(["Amuro Ray"])
+    catalogDb.replacePrintings(
+      "gundam",
+      ["GD05-085", "ST01-010", "ST01-010"].map((cardId, i) => ({
+        game: "gundam",
+        printingId: `tcg:${i}`,
+        cardId,
+        name: "Amuro Ray",
+        nameNormalized: "amuro ray",
+        setCode: cardId.split("-")[0].toLowerCase(),
+        collectorNumber: cardId,
+        finishes: ["nonfoil"],
+      })),
+      "v1",
+    )
+    const owned = ownedEntry({
+      id: "owned-amuro",
+      printingId: "tcg:0",
+      name: "Amuro Ray",
+      setCode: "gd05",
+      collectorNumber: "GD05-085",
+    })
+    owned.entry.game = "gundam"
+    owned.entry.cardId = "GD05-085"
+    const view = renderCollectionSearch([owned], [], "gundam")
+    await search(view, "amuro ray")
+    expect(view.getByText("OWNED Amuro Ray gd05 #GD05-085")).toBeTruthy()
+    expect(view.queryByText("CATALOG gd05 #gd05-085")).toBeNull()
+    expect(view.getByText("CATALOG st01 #st01-010")).toBeTruthy()
+  })
 
   it("matches an owned TRC printing for sol ring s:trc and hides it from Catalog", async () => {
     const view = renderCollectionSearch(

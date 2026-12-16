@@ -37,10 +37,10 @@ pnpm tsx --tsconfig scripts/replay/tsconfig.json scripts/replay/score.ts \
   [--truth truth.json] [--report /tmp/report.md]
 ```
 
-The same steps run per profile (`onepiece`, `magic`, `pokemon_tcg`, `yugioh`). A profile
+The same steps run per profile (`onepiece`, `gundam`, `magic`, `pokemon_tcg`, `yugioh`). A profile
 with no catalog pack reports `catalog: "missing"` in decisions instead of guessing.
 
-Use game IDs (`mtg`, `pokemon`, `ygo`, `onepiece`) for catalog directories and truth.
+Use game IDs (`mtg`, `pokemon`, `ygo`, `onepiece`, `gundam`) for catalog directories and truth.
 Truth keys are photo SHA-256 digests. With `--photos`, filenames also work as a fallback.
 The local pack builder uses ImageMagick `convert` to hash reference images for parallel printings.
 

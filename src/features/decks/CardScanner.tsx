@@ -45,18 +45,18 @@ import {
   scanHintForCard,
   useCatalogSync,
 } from "@/features/collection/catalogSync"
+import { COLLECTION_GAMES, collectionGameLabel } from "@/features/collection/collectionGames"
 import {
   finishChoicesForPrinting,
   isFoilTreatmentVariant,
 } from "@/features/collection/printingFinishes"
 import { PrintingPickerSheet } from "@/features/collection/PrintingPickerSheet"
+import type { CollectionGame } from "@/features/collection/systemCapabilities"
 import {
   supportsCardScanning,
   systemCommerceCapabilities,
 } from "@/features/collection/systemCapabilities"
 import { LOCAL_KEYS, syncStatsEnabled } from "@/features/game/localPersistence"
-import { playSystemShortLabel, type PlaySystemId } from "@/features/game/playSystems"
-import { VISIBLE_SYSTEM_IDS } from "@/features/game/systemVisibility"
 import { prereleaseBuild } from "@/features/updates/appUpdate"
 import { formatCurrency, joinParts, separator } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
@@ -79,6 +79,7 @@ import {
 import {
   COLLECTOR_LANGUAGES,
   cardScanSpec,
+  usesCardCodes,
   codeInTitleBand,
   collectorHintFromCardBottom,
   sameScanFrame,
@@ -282,7 +283,7 @@ export function CardScanner({
   onClose,
 }: {
   game: string
-  onGameChange?: (game: PlaySystemId) => void
+  onGameChange?: (game: CollectionGame) => void
   nameIndex: CardNameIndex | undefined
   singleton: boolean
   copiesInDeck: (name: string) => number
@@ -337,11 +338,11 @@ export function CardScanner({
   const [pickingLanguage, setPickingLanguage] = useState<ScannedCard>()
   const [choosingInto, setChoosingInto] = useState(false)
   const [choosingGame, setChoosingGame] = useState(false)
-  const pendingGame = useRef<PlaySystemId>(undefined)
+  const pendingGame = useRef<CollectionGame>(undefined)
   const afterSheet = useRef<() => void>(undefined)
-  const systemLabel = playSystemShortLabel(game)
+  const systemLabel = collectionGameLabel(game)
   const scannableSystems = useMemo(
-    () => VISIBLE_SYSTEM_IDS.filter((id) => supportsCardScanning(id)),
+    () => COLLECTION_GAMES.filter((id) => supportsCardScanning(id)),
     [],
   )
   const [setLockDraft, setSetLockDraft] = useState(initialSetLock?.toUpperCase() ?? "")
@@ -1011,7 +1012,7 @@ export function CardScanner({
       }
       return
     }
-    const stackedTitleLayout = Boolean(cardScanSpec(scanProfile).titleAfterTypeLine)
+    const usesCollectorCodes = usesCardCodes(scanProfile)
     const layoutSuspect = codeInTitleBand(
       frameBottomHint,
       rowsFromCardTop,
@@ -1024,11 +1025,11 @@ export function CardScanner({
       alternates: resolved.alternates,
     })
     const ambiguousIdentity =
-      stackedTitleLayout &&
+      usesCollectorCodes &&
       new Set(resolved.alternates.map((row) => row.cardId ?? row.printingId)).size > 1
     // why: one face of a split card is often a common word ("Start"), a repeat within cooldown needs 2 steady frames, and games where many distinct cards share a base name (Pokémon) wait for 2 frames when no collector evidence is read yet so the bottom strip can lock in first.
     const fastExact =
-      (!stackedTitleLayout || (!layoutSuspect && !artRefuted)) &&
+      (!usesCollectorCodes || (!layoutSuspect && !artRefuted)) &&
       (!ambiguousIdentity || confirmedCode) &&
       fastExactGate({
         similarity: match.similarity,
@@ -1036,7 +1037,7 @@ export function CardScanner({
         detected: Boolean(photo.cardCorners),
         withinCooldown,
         printingLevelIdentity,
-        stackedTitleLayout,
+        usesCollectorCodes,
         confirmedCode,
         evidence,
       })
@@ -1055,7 +1056,7 @@ export function CardScanner({
       if (
         !safeVoteAdd({
           printingLevelIdentity,
-          stackedTitleLayout,
+          usesCollectorCodes,
           collectorNumber: bottomHint.collectorNumber,
           conflictingNames: peeking.length,
           sublineSuspect,
@@ -2037,7 +2038,7 @@ export function CardScanner({
           visible={choosingGame}
           actions={scannableSystems.map((id) => ({
             id: `scan-system-${id}`,
-            label: playSystemShortLabel(id),
+            label: collectionGameLabel(id),
             selected: id === game,
             onPress: () => {
               if (id !== game) pendingGame.current = id

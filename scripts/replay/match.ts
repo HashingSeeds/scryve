@@ -22,6 +22,7 @@ import {
 } from "../../src/features/decks/cardNameMatch"
 import {
   CARD_SCAN_SPECS,
+  usesCardCodes,
   codeInTitleBand,
   collectorHintFromCardBottom,
   type CollectorScanProfile,
@@ -257,7 +258,7 @@ export async function decide(
   const decision = decideScan({
     detected,
     printingLevelIdentity: Boolean(systemCommerceCapabilities(game).printingLevelIdentity),
-    stackedTitleLayout: Boolean(CARD_SCAN_SPECS[profile]?.titleAfterTypeLine),
+    usesCollectorCodes: usesCardCodes(profile),
     read,
     usedCollectorFallback,
     hintCollectorNumber: bottomHint.collectorNumber,
@@ -276,7 +277,7 @@ export async function decide(
       alternates: resolved?.alternates ?? [],
     }),
     ambiguousIdentity:
-      Boolean(CARD_SCAN_SPECS[profile]?.titleAfterTypeLine) &&
+      usesCardCodes(profile) &&
       new Set(resolved?.alternates.map((row) => row.cardId ?? row.printingId)).size > 1,
     confirmedCode:
       Boolean(resolved?.printing) &&

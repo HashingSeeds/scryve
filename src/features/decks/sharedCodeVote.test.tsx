@@ -79,12 +79,12 @@ const genuineFrame: Partial<CardPhotoText> = {
   ],
 }
 
-test("shared ST code: wrong-layout and refuted-art reads never add; the genuine card adds; glare does not block forever", () => {
+function renderScanner(game: "onepiece" | "gundam", cards: typeof catalog) {
   catalogDb.clearAll()
   catalogDb.replacePrintings(
-    "onepiece",
-    catalog.map((row) => ({
-      game: "onepiece",
+    game,
+    cards.map((row) => ({
+      game,
       ...row,
       nameNormalized: normalizePrintingName(row.name),
       setName: row.setCode,
@@ -98,8 +98,8 @@ test("shared ST code: wrong-layout and refuted-art reads never add; the genuine 
   const view = render(
     <ThemeProvider initialContext="dark">
       <CardScanner
-        game="onepiece"
-        nameIndex={cardNameIndex(catalog.map((row) => row.name))}
+        game={game}
+        nameIndex={cardNameIndex(cards.map((row) => row.name))}
         singleton={false}
         copiesInDeck={() => 0}
         addCards={async (names) => names.map(() => ({}))}
@@ -137,6 +137,47 @@ test("shared ST code: wrong-layout and refuted-art reads never add; the genuine 
     }
   }
 
+  return { frame, view, onScanPrinting }
+}
+
+test("Gundam rejects a shared starter code alone and adds the matching title and code", () => {
+  const { frame, view, onScanPrinting } = renderScanner("gundam", [
+    {
+      printingId: "tcg:intervention",
+      cardId: "ST07-013",
+      name: "Armed Intervention",
+      setCode: "st07",
+      collectorNumber: "ST07-013",
+    },
+  ])
+  const bottomLines = [
+    { text: "ST07-013", x: 470, y: 175, width: 150, height: 24, angle: 0, confidence: 1 },
+  ]
+  frame({ bottomLines })
+  frame({ bottomLines })
+  expect(onScanPrinting).not.toHaveBeenCalled()
+  frame({
+    bottomLines,
+    lines: [
+      {
+        text: "Armed Intervention",
+        x: 160,
+        y: 660,
+        width: 280,
+        height: 28,
+        angle: 0,
+        confidence: 1,
+      },
+    ],
+  })
+  expect(onScanPrinting).toHaveBeenCalledWith(
+    expect.objectContaining({ printingId: "tcg:intervention" }),
+  )
+  view.unmount()
+})
+
+test("shared ST code: wrong-layout and refuted-art reads never add; the genuine card adds; glare does not block forever", () => {
+  const { frame, view, onScanPrinting } = renderScanner("onepiece", catalog)
   frame(wrongLayoutFrame)
   frame(wrongLayoutFrame)
   frame(wrongLayoutFrame)
@@ -481,7 +522,7 @@ test("pokemon keeps its original two-frame vote when a peeking card shares the b
   expect(
     safeVoteAdd({
       printingLevelIdentity: true,
-      stackedTitleLayout: false,
+      usesCollectorCodes: false,
       collectorNumber: undefined,
       conflictingNames: 1,
       sublineSuspect: false,
@@ -490,7 +531,7 @@ test("pokemon keeps its original two-frame vote when a peeking card shares the b
   expect(
     safeVoteAdd({
       printingLevelIdentity: true,
-      stackedTitleLayout: true,
+      usesCollectorCodes: true,
       collectorNumber: undefined,
       conflictingNames: 1,
       sublineSuspect: false,

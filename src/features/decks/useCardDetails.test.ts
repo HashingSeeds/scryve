@@ -28,6 +28,14 @@ jest.mock("convex/react", () => ({
   useConvexConnectionState: () => mockConnectionState,
 }))
 
+jest.mock("@/storage/catalogDb", () => ({
+  catalogDb: { getPrinting: jest.fn(), findPrintingsByCardId: jest.fn() },
+}))
+const mockCatalogDb: {
+  getPrinting: jest.Mock
+  findPrintingsByCardId: jest.Mock
+} = jest.requireMock("@/storage/catalogDb").catalogDb
+
 test("ignores a previous card's late response and reuses successful lookups", async () => {
   let finishFirst!: (details: { oracleText: string }) => void
   mockLookup.mockReturnValueOnce(
@@ -92,6 +100,119 @@ test("skips the live lookup while offline with an honest message", async () => {
     expect(mockLookup).not.toHaveBeenCalled()
   } finally {
     mockConnectionState.isWebSocketConnected = true
+  }
+})
+
+test("resolves a beta-only game from the local catalog without a backend lookup", async () => {
+  mockLookup.mockClear()
+  mockCatalogDb.getPrinting.mockReturnValueOnce(undefined)
+  mockCatalogDb.findPrintingsByCardId.mockReturnValueOnce([
+    {
+      game: "gundam",
+      printingId: "tcg:453505",
+      cardId: "ST01-001",
+      name: "Gundam Card",
+      nameNormalized: "gundam card",
+      setCode: "st01",
+      collectorNumber: "ST01-001",
+      finishes: ["nonfoil"],
+      imageUrl: "https://example/gundam.png",
+      rarity: "C",
+    },
+  ])
+  try {
+    const { result } = renderHook(() =>
+      useCardDetails({
+        detailKey: "gundam-st01",
+        name: "Gundam Card",
+        game: "gundam",
+        catalogCardId: "ST01-001",
+      }),
+    )
+    await waitFor(() => expect(result.current.details?.imageUrl).toBe("https://example/gundam.png"))
+    expect(result.current.detailsError).toBeUndefined()
+    expect(mockLookup).not.toHaveBeenCalled()
+  } finally {
+    mockCatalogDb.getPrinting.mockReset()
+    mockCatalogDb.findPrintingsByCardId.mockReset()
+  }
+})
+
+test("prefers the selected printing when resolving beta-only details", async () => {
+  mockLookup.mockClear()
+  mockCatalogDb.getPrinting.mockImplementation((_game: string, id: string) =>
+    id === "tcg:453505"
+      ? {
+          game: "gundam",
+          printingId: "tcg:453505",
+          cardId: "ST01-001",
+          name: "Gundam Card",
+          nameNormalized: "gundam card",
+          setCode: "st01",
+          collectorNumber: "ST01-001",
+          finishes: ["nonfoil"],
+          imageUrl: "https://example/selected.png",
+          rarity: "C",
+        }
+      : undefined,
+  )
+  try {
+    const { result } = renderHook(() =>
+      useCardDetails({
+        detailKey: "gundam-selected",
+        name: "Gundam Card",
+        game: "gundam",
+        catalogCardId: "ST01-001",
+        printingId: "tcg:453505",
+      }),
+    )
+    await waitFor(() =>
+      expect(result.current.details?.imageUrl).toBe("https://example/selected.png"),
+    )
+    expect(mockCatalogDb.findPrintingsByCardId).not.toHaveBeenCalled()
+  } finally {
+    mockCatalogDb.getPrinting.mockReset()
+    mockCatalogDb.findPrintingsByCardId.mockReset()
+  }
+})
+
+test("serves offline beta-only details from the local catalog without an offline error", async () => {
+  mockConnectionState.isWebSocketConnected = false
+  mockLookup.mockClear()
+  mockCatalogDb.getPrinting.mockImplementation((_game: string, id: string) =>
+    id === "ST01-001"
+      ? {
+          game: "gundam",
+          printingId: "tcg:453505",
+          cardId: "ST01-001",
+          name: "Gundam Card",
+          nameNormalized: "gundam card",
+          setCode: "st01",
+          collectorNumber: "ST01-001",
+          finishes: ["nonfoil"],
+          imageUrl: "https://example/offline.png",
+          rarity: "C",
+        }
+      : undefined,
+  )
+  try {
+    const { result } = renderHook(() =>
+      useCardDetails({
+        detailKey: "gundam-offline",
+        name: "Gundam Card",
+        game: "gundam",
+        catalogCardId: "ST01-001",
+      }),
+    )
+    await waitFor(() =>
+      expect(result.current.details?.imageUrl).toBe("https://example/offline.png"),
+    )
+    expect(result.current.detailsError).toBeUndefined()
+    expect(mockLookup).not.toHaveBeenCalled()
+  } finally {
+    mockConnectionState.isWebSocketConnected = true
+    mockCatalogDb.getPrinting.mockReset()
+    mockCatalogDb.findPrintingsByCardId.mockReset()
   }
 })
 

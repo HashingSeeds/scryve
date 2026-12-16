@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process"
 
+import type { MtgPrintingTuple } from "../../../convex/lib/cardPricing"
 import { artHashFromLuma } from "../../../src/features/decks/artHash"
 import type { CardScanOcrBand } from "../../../src/features/decks/cardScan"
 
@@ -30,4 +31,17 @@ export async function fetchReferenceArtHash(
     return undefined
   }
   return undefined
+}
+
+export function parallelArtCoverage(rows: readonly MtgPrintingTuple[]) {
+  const counts = new Map<string, number>()
+  for (const row of rows) counts.set(row[4], (counts.get(row[4]) ?? 0) + 1)
+  const parallels = rows.filter((row) => (counts.get(row[4]) ?? 0) > 1)
+  const hashed = parallels.filter((row) => row[11]).length
+  if (parallels.length && !hashed) {
+    throw new Error(
+      `No art hashes for ${parallels.length} parallel printings. Check ImageMagick convert and image access.`,
+    )
+  }
+  return { parallelPrintings: parallels.length, hashedPrintings: hashed }
 }

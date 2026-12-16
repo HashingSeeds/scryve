@@ -4,6 +4,7 @@ import { useAction, useConvexConnectionState } from "convex/react"
 import type { FocusedCardDetails } from "@/components/CardFocusDialog"
 import { LocalGameRepository } from "@/features/game/localPersistence"
 import { translate } from "@/i18n/translate"
+import { catalogDb } from "@/storage/catalogDb"
 import { convexErrorMessage, convexRetryAfterMs } from "@/utils/convexError"
 
 import {
@@ -20,6 +21,17 @@ import { systemDefinition } from "../../../convex/lib/systems"
 
 const noopSubscribe = () => () => {}
 const loadedDatasetVersion = () => loadedMagicCards?.()?.versionMs
+
+function localCatalogDetails(
+  game: string,
+  { cardId, printingId }: { cardId?: string; printingId?: string },
+) {
+  const printing =
+    (printingId ? catalogDb.getPrinting(game, printingId) : undefined) ??
+    (cardId ? catalogDb.getPrinting(game, cardId) : undefined) ??
+    (cardId ? catalogDb.findPrintingsByCardId(game, cardId)[0] : undefined)
+  return printing ? catalogCardDetails(printing) : undefined
+}
 
 type CardLookup = {
   detailKey: string
@@ -111,8 +123,17 @@ export function useCardDetails(card?: CardLookup, requireCommanderRules = false)
         return
       }
       if (offline) {
+        const local =
+          catalogProvider === undefined && !magicId && catalogCardId
+            ? localCatalogDetails(game, { cardId: catalogCardId, printingId })
+            : undefined
         if (warmed && !detailsByKey[detailKey])
           setDetailsByKey((current) => ({ ...current, [detailKey]: warmed }))
+        if (local && !warmed) {
+          saveCardDetails({ [detailKey]: local })
+          setDetailsByKey((current) => ({ ...current, [detailKey]: local }))
+          return
+        }
         if (active) setFailure({ key: detailKey, message: translate("decks:cardDetails.offline") })
         return
       }
@@ -124,7 +145,9 @@ export function useCardDetails(card?: CardLookup, requireCommanderRules = false)
               ...(minUpdatedAt !== undefined ? { minUpdatedAt } : {}),
             })
           : catalogCardId
-            ? catalogCardDetails(await byCatalogId({ game, cardId: catalogCardId, deviceId }))
+            ? catalogProvider === undefined
+              ? localCatalogDetails(game, { cardId: catalogCardId, printingId })
+              : catalogCardDetails(await byCatalogId({ game, cardId: catalogCardId, deviceId }))
             : catalogProvider === "tcgdex" && originalReference
               ? catalogCardDetails(await byPokemonReference({ name, originalReference, deviceId }))
               : undefined
