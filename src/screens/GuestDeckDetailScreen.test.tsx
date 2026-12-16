@@ -2,7 +2,6 @@ import { StyleSheet } from "react-native"
 import { act, fireEvent, render, waitFor, within } from "@testing-library/react-native"
 
 import CardsRoute from "@/app/cards"
-import { DeckActionsSheet } from "@/components/DeckActionsSheet"
 import { DialogCard } from "@/components/DialogCard"
 import { clearCardDetails, saveCardDetails } from "@/features/decks/cardDetailsCache"
 import type { GuestDeck } from "@/features/decks/guestDeck"
@@ -744,7 +743,6 @@ test("blocks concurrent sync taps while a sync is already running", async () => 
   expect(view.getByTestId("deck-settings-button")).toBeDisabled()
   expect(view.getByText("Syncing…")).toBeTruthy()
 
-  act(() => view.UNSAFE_getByType(DeckActionsSheet).props.onDismissed?.())
   await act(async () => {
     resolveSync({ status: "synced", deckId: "deck-1" })
   })
@@ -762,7 +760,6 @@ test("styles sync errors with the theme error token and handles version_limit an
 
   fireEvent.press(view.getByTestId("deck-settings-button"))
   fireEvent.press(view.getByTestId("deck-action-sync"))
-  act(() => view.UNSAFE_getByType(DeckActionsSheet).props.onDismissed?.())
 
   const syncError = await view.findByTestId("guest-deck-sync-error")
   expect(syncError.props.children).toBe(
@@ -776,7 +773,6 @@ test("styles sync errors with the theme error token and handles version_limit an
   })
   fireEvent.press(view.getByTestId("deck-settings-button"))
   fireEvent.press(view.getByTestId("deck-action-sync"))
-  act(() => view.UNSAFE_getByType(DeckActionsSheet).props.onDismissed?.())
   fireEvent.press(await view.findByTestId("local-deck-add-as-new"))
   await waitFor(() =>
     expect(
@@ -802,7 +798,6 @@ test("disables Add new deck and asks to reconnect if the connection drops while 
 
   fireEvent.press(view.getByTestId("deck-settings-button"))
   fireEvent.press(view.getByTestId("deck-action-sync"))
-  act(() => view.UNSAFE_getByType(DeckActionsSheet).props.onDismissed?.())
   expect(await view.findByTestId("local-deck-add-as-new")).toBeEnabled()
 
   mockConnectionState.isWebSocketConnected = false
