@@ -17,23 +17,43 @@ data class SensorCrop(
   val uprightY: Int,
 )
 
-data class ScanBand(val top: Float, val bottom: Float)
+internal const val MAX_SCAN_BANDS = 16
+
+enum class ScanLevel { Fast, Accurate }
+
+data class ScanBand(
+  val top: Float,
+  val bottom: Float,
+  val level: ScanLevel? = null,
+  val fallback: Boolean? = null,
+)
 
 internal val DEFAULT_SCAN_BANDS = listOf(
   ScanBand(0f, 0.30f),
   ScanBand(0.78f, 1f),
 )
 
-internal fun parseScanBands(raw: List<Map<String, Double>>?): List<ScanBand>? {
-  if (raw.isNullOrEmpty() || raw.size > 4) return null
-  val bands = ArrayList<ScanBand>(raw.size)
-  for (item in raw) {
-    val top = item["top"] ?: return null
-    val bottom = item["bottom"] ?: return null
+internal fun parseScanBands(raw: List<Map<String, Any>>?): List<ScanBand>? {
+  if (raw.isNullOrEmpty()) return null
+  val clamped = raw.take(MAX_SCAN_BANDS)
+  val bands = ArrayList<ScanBand>(clamped.size)
+  for (item in clamped) {
+    val top = (item["top"] as? Number)?.toDouble() ?: return null
+    val bottom = (item["bottom"] as? Number)?.toDouble() ?: return null
     if (!top.isFinite() || !bottom.isFinite() || top < 0.0 || bottom > 1.0 || bottom - top < 0.02) {
       return null
     }
-    bands += ScanBand(top.toFloat(), bottom.toFloat())
+    val level = when (item["level"] as? String) {
+      "fast" -> ScanLevel.Fast
+      "accurate" -> ScanLevel.Accurate
+      else -> null
+    }
+    bands += ScanBand(
+      top.toFloat(),
+      bottom.toFloat(),
+      level,
+      item["fallback"] as? Boolean,
+    )
   }
   return bands
 }

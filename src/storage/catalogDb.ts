@@ -11,9 +11,9 @@ import { decodeCardRulingsEntry } from "../../convex/lib/cardRulings"
 import type { LocalCard } from "../../convex/lib/localCards"
 
 const CATALOG_DB_NAME = "scryve-catalog.db"
-const SCHEMA_VERSION = 12
+const SCHEMA_VERSION = 13
 const ASYNC_IMPORT_BATCH_SIZE = 2000
-// why: 60 * 15 columns = 900 bind params, staying safely under SQLite's 999-parameter ceiling.
+// why: 60 * 17 columns = 1020 bind params, within the bundled SQLite's 32766-parameter limit.
 const PRINTING_MULTI_INSERT_ROWS = 60
 const PRICE_MULTI_INSERT_ROWS = 100
 const STORE_CONDITION_MULTI_INSERT_ROWS = 100
@@ -63,6 +63,7 @@ function openCatalogNativeDb(): SQLiteDatabase {
           artist TEXT,
           variant TEXT,
           art_hash TEXT,
+          face_signature TEXT,
           PRIMARY KEY (game, printing_id)
         );
         CREATE INDEX IF NOT EXISTS idx_printings_set_num
@@ -149,7 +150,8 @@ function openCatalogNativeDb(): SQLiteDatabase {
           small_image_url TEXT,
           artist TEXT,
           variant TEXT,
-          art_hash TEXT
+          art_hash TEXT,
+          face_signature TEXT
         );
         CREATE TABLE prices_staging (
           game TEXT NOT NULL,
@@ -181,6 +183,8 @@ function openCatalogNativeDb(): SQLiteDatabase {
         db.execSync("ALTER TABLE printings ADD COLUMN variant TEXT")
       if (!printingColumns.some((column) => column.name === "art_hash"))
         db.execSync("ALTER TABLE printings ADD COLUMN art_hash TEXT")
+      if (!printingColumns.some((column) => column.name === "face_signature"))
+        db.execSync("ALTER TABLE printings ADD COLUMN face_signature TEXT")
       const priceColumns = db.getAllSync<{ name: string }>("PRAGMA table_info(prices)")
       if (!priceColumns.some((column) => column.name === "stock_qty"))
         db.execSync("ALTER TABLE prices ADD COLUMN stock_qty INTEGER")
@@ -208,6 +212,7 @@ interface RawPrintingRow {
   artist: string | null
   variant: string | null
   art_hash: string | null
+  face_signature: string | null
 }
 
 interface RawPriceRow {
@@ -257,6 +262,7 @@ function hydratePrinting(row: RawPrintingRow): CatalogPrinting {
     ...(row.artist ? { artist: row.artist } : {}),
     ...(row.variant ? { variant: row.variant } : {}),
     ...(row.art_hash ? { artHash: row.art_hash } : {}),
+    ...(row.face_signature ? { faceSignature: row.face_signature } : {}),
   }
 }
 
@@ -477,8 +483,8 @@ const nativeCatalogDb: CatalogDb = {
         db.runSync(
           `INSERT OR REPLACE INTO printings (
             game, printing_id, card_id, name, name_normalized, set_code, set_name,
-            collector_number, rarity, finishes, tcgplayer_id, image_url, small_image_url, artist, variant, art_hash
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            collector_number, rarity, finishes, tcgplayer_id, image_url, small_image_url, artist, variant, art_hash, face_signature
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
             row.game,
             row.printingId,
@@ -496,6 +502,7 @@ const nativeCatalogDb: CatalogDb = {
             row.artist ?? null,
             row.variant ?? null,
             row.artHash ?? null,
+            row.faceSignature ?? null,
           ],
         )
       }
@@ -564,7 +571,7 @@ const nativeCatalogDb: CatalogDb = {
       await db.withTransactionAsync(async () => {
         for (let i = 0; i < chunk.length; i += PRINTING_MULTI_INSERT_ROWS) {
           const slice = chunk.slice(i, i + PRINTING_MULTI_INSERT_ROWS)
-          const placeholders = slice.map(() => "(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)").join(",")
+          const placeholders = slice.map(() => "(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)").join(",")
           const params: (string | number | null)[] = []
           for (const row of slice) {
             params.push(
@@ -584,12 +591,13 @@ const nativeCatalogDb: CatalogDb = {
               row.artist ?? null,
               row.variant ?? null,
               row.artHash ?? null,
+              row.faceSignature ?? null,
             )
           }
           await db.runAsync(
             `INSERT INTO printings_staging (
               game, printing_id, card_id, name, name_normalized, set_code, set_name,
-              collector_number, rarity, finishes, tcgplayer_id, image_url, small_image_url, artist, variant, art_hash
+              collector_number, rarity, finishes, tcgplayer_id, image_url, small_image_url, artist, variant, art_hash, face_signature
             ) VALUES ${placeholders}`,
             params,
           )

@@ -57,8 +57,8 @@ export const SYSTEM_COMMERCE_CAPABILITIES: Readonly<
   },
   pokemon: {
     printingsAndPrices: true,
-    // why: bumping this downloads the Pokémon pack again once on every install, past the CDN's day-long copy, for linked variant rows (patterns, stamps, promos).
-    printingsPackRevision: "variants4",
+    // why: bumping this downloads the Pokémon pack again once on every install, past the CDN's day-long copy, for linked variant rows and their face signatures.
+    printingsPackRevision: "signatures2",
     scanning: true,
     scanProfile: "pokemon_tcg",
     printingLevelIdentity: true,

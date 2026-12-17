@@ -1,6 +1,7 @@
 import { gunzipSync } from "node:zlib"
 
 import {
+  attachPokemonFaceSignatures,
   buildPokemonPrintingsAndPrices,
   parseSupplementalPokemonProduct,
   syncPokemonPrintingsAndPrices,
@@ -9,6 +10,7 @@ import {
   decodeMtgPricesPack,
   decodeMtgPrintingsPack,
   priceCentsForFinish,
+  type MtgPrintingTuple,
 } from "../../../convex/lib/cardPricing"
 
 function jsonResponse(body: unknown, status = 200) {
@@ -384,12 +386,39 @@ describe("pokemonPrintingsAndPrices", () => {
     }
     const entries: Record<string, unknown>[] = []
     const fetcher = mockFetcher(unmatchedRoutes)
-    const { printingsPack, pricesPack } = await buildPokemonPrintingsAndPrices(fetcher, (entry) =>
-      entries.push(entry),
+    const gridUrls: string[] = []
+    const faceGrid = (url: string) => {
+      gridUrls.push(url)
+      const cells = Array.from(
+        { length: 24 * 32 },
+        (_, i) => 90 + (i % 24) * 4 + Math.floor(i / 24) * 2 + ((i * 7) % 13),
+      )
+      if (url.includes("570363")) {
+        for (let row = 12; row < 17; row += 1) {
+          for (let col = 16; col < 21; col += 1) cells[row * 24 + col] -= 90
+        }
+      }
+      return cells
+    }
+    const { printingsPack, pricesPack } = await buildPokemonPrintingsAndPrices(
+      fetcher,
+      (entry) => entries.push(entry),
+      { readFaceGrid: async (url) => faceGrid(url) },
     )
 
     const decodedPrintings = decodeMtgPrintingsPack(printingsPack)
     expect(decodedPrintings.printings).toHaveLength(3)
+    const basePhantump = decodedPrintings.printings.find((row) => row.printingId === "sv06-12")
+    const stampedPhantump = decodedPrintings.printings.find(
+      (row) => row.printingId === "tcg:570363",
+    )
+    expect(basePhantump?.faceSignature).toBeTruthy()
+    expect(stampedPhantump?.faceSignature).toBeTruthy()
+    expect(basePhantump?.faceSignature).not.toBe(stampedPhantump?.faceSignature)
+    expect(gridUrls.sort()).toEqual([
+      "https://tcgplayer-cdn.tcgplayer.com/product/550056_200w.jpg",
+      "https://tcgplayer-cdn.tcgplayer.com/product/570363_200w.jpg",
+    ])
     expect(decodedPrintings.printings).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
@@ -437,6 +466,46 @@ describe("pokemonPrintingsAndPrices", () => {
       mainSetVariants: 0,
       totalCards: 3,
     })
+    expect(entries.find((e) => e.event === "pokemon_face_signatures")).toMatchObject({
+      groups: 1,
+      images: 2,
+      signatureRows: 2,
+    })
+  })
+
+  it("fails loudly when no reference face grids can be built", async () => {
+    const rows: MtgPrintingTuple[] = [
+      [
+        "sv06-12",
+        "sv06-12",
+        "Phantump",
+        "twm",
+        "012/167",
+        "common",
+        1,
+        550056,
+        "https://assets.tcgdex.net/en/sv/sv06/12/high.webp",
+        "",
+      ],
+      [
+        "tcg:570363",
+        "tcg:570363",
+        "Phantump",
+        "twm",
+        "012/167",
+        "common",
+        1,
+        570363,
+        "https://tcgplayer-cdn.tcgplayer.com/product/570363_200w.jpg",
+        "",
+        "Trick or Trade 2024",
+      ],
+    ]
+    await expect(
+      attachPokemonFaceSignatures(rows, mockFetcher({}), {
+        readFaceGrid: async () => undefined,
+      }),
+    ).rejects.toThrow("No face grids")
   })
 
   it("fills an unpriced base row from an unmatched base-set group instead of duplicating it as a variant", async () => {

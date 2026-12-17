@@ -21,7 +21,12 @@ export type CardRectangle = {
   rejected?: "shape" | "position" | "size"
 }
 
-export type CardScanBand = { top: number; bottom: number }
+export type CardScanBand = {
+  top: number
+  bottom: number
+  level?: "fast" | "accurate"
+  fallback?: boolean
+}
 
 export type CardPhotoText = {
   width: number
@@ -30,6 +35,10 @@ export type CardPhotoText = {
   bottomLines?: CardTextLine[]
   bandLines?: CardTextLine[][]
   artHash?: string
+  // why: row-major luma bytes of the detected card quad as lowercase hex; absent on old binaries.
+  signature?: string
+  signatureCols?: number
+  signatureRows?: number
   // why: binaries from before configurable crops omit this, so a custom band is not treated as read.
   nativeScan?: number
   cardCorners?: Point[]

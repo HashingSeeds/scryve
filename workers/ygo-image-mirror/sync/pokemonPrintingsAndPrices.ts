@@ -1,6 +1,7 @@
 import { pathToFileURL } from "node:url"
 import { gzipSync } from "node:zlib"
 
+import { fetchReferenceFaceGrid } from "./referenceFaceSignature"
 import {
   extendedDataValue,
   fetchJsonWithRetry,
@@ -28,6 +29,7 @@ import {
   trimPriceTuple,
 } from "../../../convex/lib/cardPricing"
 import { objectRecord } from "../../../convex/lib/scryfall"
+import { buildFaceSignatureDescriptors } from "../../../src/features/decks/faceSignature"
 
 import { mirrorOrigin } from "./index"
 
@@ -423,9 +425,79 @@ function pickProductForCard(
   return sameName?.length === 1 ? sameName[0] : undefined
 }
 
+export async function attachPokemonFaceSignatures(
+  rows: MtgPrintingTuple[],
+  fetcher: Fetch,
+  options: {
+    readFaceGrid?: (imageUrl: string) => Promise<number[] | undefined>
+    concurrency?: number
+    report?: (entry: Record<string, unknown>) => void
+  } = {},
+) {
+  const groups = new Map<string, MtgPrintingTuple[]>()
+  for (const row of rows) {
+    if (!row[8] || !(row[7] > 0)) continue
+    const key = `${row[3].toLowerCase()}\u0000${normalizeName(row[2])}\u0000${collectorIdentityKey(row[4])}`
+    const group = groups.get(key) ?? []
+    group.push(row)
+    groups.set(key, group)
+  }
+  const selectedGroups = [...groups.values()].filter(
+    (group) =>
+      group.length > 1 &&
+      group.some((row) => Boolean(row[10])) &&
+      new Set(group.map((row) => row[7])).size > 1,
+  )
+  const faceGridUrl = (tcgplayerId: number) =>
+    `https://tcgplayer-cdn.tcgplayer.com/product/${tcgplayerId}_200w.jpg`
+  const urls = [
+    ...new Set(selectedGroups.flatMap((group) => group.map((row) => faceGridUrl(row[7])))),
+  ]
+  const readFaceGrid =
+    options.readFaceGrid ?? ((url: string) => fetchReferenceFaceGrid(fetcher, url))
+  const grids = new Map<string, number[] | undefined>()
+  await mapConcurrent(urls, options.concurrency ?? 16, async (url) => {
+    try {
+      grids.set(url, await readFaceGrid(url))
+    } catch {
+      grids.set(url, undefined)
+    }
+  })
+  const gridCount = [...grids.values()].filter(Boolean).length
+  if (urls.length > 0 && gridCount === 0) {
+    throw new Error(
+      `No face grids for ${selectedGroups.length} Pokemon sibling groups. Check ImageMagick convert and image access.`,
+    )
+  }
+  let signatureRows = 0
+  for (const group of selectedGroups) {
+    const descriptors = buildFaceSignatureDescriptors(
+      group.map((row) => grids.get(faceGridUrl(row[7]))),
+    )
+    descriptors.forEach((descriptor, index) => {
+      if (!descriptor) return
+      const row = group[index]
+      if (!row) return
+      row[10] ??= ""
+      row[11] ??= ""
+      row[12] = descriptor
+      signatureRows += 1
+    })
+  }
+  options.report?.({
+    event: "pokemon_face_signatures",
+    groups: selectedGroups.length,
+    images: urls.length,
+    grids: gridCount,
+    signatureRows,
+  })
+  return signatureRows
+}
+
 export async function buildPokemonPrintingsAndPrices(
   fetcher: Fetch = fetch,
   report: (entry: Record<string, unknown>) => void = () => {},
+  options: { readFaceGrid?: (imageUrl: string) => Promise<number[] | undefined> } = {},
 ): Promise<{
   printingsPack: MtgPrintingsPack
   pricesPack: MtgPricesPack
@@ -699,6 +771,11 @@ export async function buildPokemonPrintingsAndPrices(
       if (tuple) prices[printingId] = tuple
     }
   }
+
+  await attachPokemonFaceSignatures(rows, fetcher, {
+    readFaceGrid: options.readFaceGrid,
+    report,
+  })
 
   report({
     event: "pokemon_catalog_joined",
