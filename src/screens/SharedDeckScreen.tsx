@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react"
-import { SectionList, View } from "react-native"
+import { View } from "react-native"
 import type { ViewStyle } from "react-native"
 import { useMutation, useQuery } from "convex/react"
 
@@ -18,19 +18,17 @@ import { ConvexQueryBoundary } from "@/features/async/ConvexQueryBoundary"
 import type { CloudAccess } from "@/features/auth/CloudScreen"
 import { loadCardDetails } from "@/features/decks/cardDetailsCache"
 import { CardSearchScreen } from "@/features/decks/CardSearchScreen"
-import { DeckAnalysisSheet, useDeckAnalysis } from "@/features/decks/DeckAnalysisPanel"
-import { buildSections } from "@/features/decks/deckBuild"
-import { DeckBuildTools } from "@/features/decks/DeckBuildTools"
-import { DeckCardRow, DeckCardSectionHeader } from "@/features/decks/DeckCardRow"
+import { useDeckAnalysis } from "@/features/decks/DeckAnalysisPanel"
+import { DeckCardList } from "@/features/decks/DeckCardList"
 import {
   cardDetailsKey,
+  cardSection,
   deckCardFields,
-  printingKey,
   totalQuantity,
   type DeckCard,
 } from "@/features/decks/deckCards"
 import { cardCountLabel } from "@/features/decks/deckCopy"
-import { cardsChanged, moveTarget, type DeckEdit, type DeckEdits } from "@/features/decks/deckDraft"
+import { cardsChanged, type DeckEdit, type DeckEdits } from "@/features/decks/deckDraft"
 import { useSaveNewDeck } from "@/features/decks/localDeckSync"
 import { SaveDestination, useSaveDestination } from "@/features/decks/SaveDestination"
 import {
@@ -163,10 +161,9 @@ function SharedDeckList({
   const saveNewDeck = useSaveNewDeck(destination.access?.ownerId)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string>()
-  const [focused, setFocused] = useState<DeckCard & { boardLabel: string }>()
+  const [focused, setFocused] = useState<DeckCard>()
   const focus = useSheetPresence(focused)
   const { name, game, format, cards } = shared
-  const [analysisOpen, setAnalysisOpen] = useState(false)
   const deckSections = localizedDeckSections(game, format)
   const submitSuggestion = useMutation(api.deckSuggestions.submit)
   const editor = useDeckEditor<DeckEdits | undefined>(() => undefined)
@@ -179,11 +176,13 @@ function SharedDeckList({
   const [editedFrom, setEditedFrom] = useState(shared.fingerprint)
   const listCards = suggesting ? draft.cards : cards
   const analysis = useDeckAnalysis(game, format, listCards)
-  const sections = buildSections(listCards, deckSections)
   const changed = suggesting ? cardsChanged(draft.cards, cards) : false
   const canSuggest = shared.mode === "suggest" && Boolean(access?.ready)
   const signIn = access && !access.ready && !access.loading ? access : undefined
   const busy = saving || Boolean(access?.loading)
+  const focusedSection = focus.shown && cardSection(focus.shown)
+  const focusedBoard =
+    deckSections.find((section) => section.id === focusedSection)?.label ?? focusedSection ?? ""
   const finishCurrent = useFinishCurrentGame({ ownerId: access?.ownerId, gamesOnly: true })
 
   function applyEdit(action: DeckEdit): string | undefined {
@@ -259,14 +258,8 @@ function SharedDeckList({
       contentContainerStyle={$screen}
     >
       <SharedDeckHeader onBack={onBack} />
-      <SectionList
-        testID="shared-deck"
-        style={$flex}
-        contentContainerStyle={themed($content)}
-        sections={sections}
-        keyExtractor={(card, index) => `${printingKey(card)}:${index}`}
-        stickySectionHeadersEnabled={false}
-        ListHeaderComponent={
+      <DeckCardList
+        header={
           <View style={themed($title)}>
             <Text testID="shared-deck-name" preset="heading" size="xl" text={name} />
             <Text
@@ -278,61 +271,29 @@ function SharedDeckList({
                 cardCountLabel(totalQuantity(listCards)),
               ])}
             />
-            {suggesting ? (
-              <DeckBuildTools
-                analysis={analysis?.analysis}
-                onFind={() => !sending && setSearchOpen(true)}
-                onAnalysis={() => setAnalysisOpen(true)}
+            {canSuggest && !suggesting ? (
+              <TextAction
+                testID="shared-deck-suggest"
+                tx="decks:shared.suggest"
+                onPress={startSuggesting}
               />
-            ) : (
-              <>
-                {analysis ? (
-                  <TextAction
-                    testID="shared-deck-analysis"
-                    tx="decks:build.analysis"
-                    onPress={() => setAnalysisOpen(true)}
-                  />
-                ) : null}
-                {canSuggest ? (
-                  <TextAction
-                    testID="shared-deck-suggest"
-                    tx="decks:shared.suggest"
-                    onPress={startSuggesting}
-                  />
-                ) : null}
-              </>
-            )}
+            ) : null}
           </View>
         }
-        renderSectionHeader={({ section }) => (
-          <DeckCardSectionHeader label={section.label} quantity={section.quantity} />
-        )}
-        renderItem={({ item, section }) => {
-          const to = suggesting ? moveTarget({ game, format }, item) : undefined
-          return (
-            <DeckCardRow
-              card={item}
-              game={game}
-              format={format}
-              editing={suggesting}
-              disabled={sending}
-              onFocus={(card) => setFocused({ ...card, boardLabel: section.label })}
-              onIncrement={suggesting ? (card) => applyEdit({ type: "add", card }) : () => {}}
-              onDecrement={suggesting ? (card) => applyEdit({ type: "remove", card }) : () => {}}
-              move={
-                to
-                  ? {
-                      label: translate("decks:cardRow.move", {
-                        card: item.name,
-                        section: deckSections.find((option) => option.id === to)?.label ?? to,
-                      }),
-                      onPress: () => applyEdit({ type: "move", card: item }),
-                    }
-                  : undefined
-              }
-            />
-          )
-        }}
+        game={game}
+        format={format}
+        cards={listCards}
+        analysis={analysis}
+        editing={suggesting}
+        disabled={sending}
+        canAdd={suggesting}
+        addDisabled={sending}
+        onFind={suggesting ? () => setSearchOpen(true) : undefined}
+        onAdd={(card) => applyEdit({ type: "add", card })}
+        onFocus={setFocused}
+        onIncrement={(card) => applyEdit({ type: "add", card })}
+        onDecrement={(card) => applyEdit({ type: "remove", card })}
+        onMove={(card) => applyEdit({ type: "move", card })}
       />
       <BottomActionBar style={themed($bar)}>
         {error ? <AlertNote text={error} /> : null}
@@ -395,6 +356,7 @@ function SharedDeckList({
           onClose={() => setFocused(undefined)}
           card={{
             ...focus.shown,
+            boardLabel: focusedBoard,
             game,
             cardId:
               focus.shown.scryfallId ??
@@ -403,15 +365,6 @@ function SharedDeckList({
               focus.shown.providerCardId,
           }}
           details={loadCardDetails()[cardDetailsKey(focus.shown, game)]}
-        />
-      ) : null}
-      {analysis ? (
-        <DeckAnalysisSheet
-          visible={analysisOpen}
-          analysis={analysis.analysis}
-          cards={listCards}
-          detailsFor={analysis.detailsFor}
-          onClose={() => setAnalysisOpen(false)}
         />
       ) : null}
       {searchOpen ? (
@@ -429,17 +382,9 @@ function SharedDeckList({
   )
 }
 
-const $flex: ViewStyle = { flex: 1 }
 // why: mirrors Button's own minimum height, so the reserved strip equals the action that replaces it.
 const $reservedAction: ViewStyle = { minHeight: 56 }
 const $screen: ViewStyle = { flex: 1, width: "100%" }
-const $content: ThemedStyle<ViewStyle> = ({ spacing }) => ({
-  paddingHorizontal: spacing.md,
-  paddingBottom: spacing.lg,
-  width: "100%",
-  maxWidth: 720,
-  alignSelf: "center",
-})
 const $title: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   gap: spacing.xs,
   paddingTop: spacing.sm,
