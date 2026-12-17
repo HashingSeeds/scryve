@@ -1,8 +1,11 @@
+import { act, renderHook, waitFor } from "@testing-library/react-native"
+
 import { clear as clearStorage, loadString, saveString } from "@/utils/storage"
 
 import { MAGIC_DATASET_URL } from "../../../convex/lib/magicDataset"
 
-const { fetchMagicCards } = jest.requireActual<typeof import("./useMagicCards")>("./useMagicCards")
+const { fetchMagicCards, clearMagicCardsCache, loadedMagicCards, useMagicCards } =
+  jest.requireActual<typeof import("./useMagicCards")>("./useMagicCards")
 
 let mockSaved: string | undefined
 jest.mock("./magicCardsFile", () => ({
@@ -31,6 +34,7 @@ const names = async (fetcher: jest.Mock) =>
   (await fetchMagicCards(fetcher)).cards.map((card) => card.name)
 
 beforeEach(() => {
+  clearMagicCardsCache()
   clearStorage()
   mockSaved = undefined
 })
@@ -80,4 +84,66 @@ test("without a saved file it downloads without an ETag and fails when it can't"
   const missing = jest.fn(async () => new Response("Not found", { status: 404 }))
   await expect(fetchMagicCards(missing)).rejects.toThrow("404")
   expect(missing).toHaveBeenCalledWith(MAGIC_DATASET_URL, undefined)
+})
+
+test("loads only on demand, shares the saved offline index, and releases disabled hook snapshots", async () => {
+  mockSaved = file("Doubling Season")
+  saveString(META_KEY, JSON.stringify({ checkedAt: Date.now() }))
+  const offline = jest.spyOn(globalThis, "fetch").mockRejectedValue(new Error("offline"))
+  const first = renderHook(({ enabled }: { enabled: boolean }) => useMagicCards("mtg", enabled), {
+    initialProps: { enabled: false },
+  })
+  expect(first.result.current).toBeUndefined()
+  expect(loadedMagicCards()).toBeUndefined()
+  first.rerender({ enabled: true })
+  await waitFor(() => expect(first.result.current?.cards[0].name).toBe("Doubling Season"))
+  const second = renderHook(() => useMagicCards("mtg"))
+  expect(second.result.current).toBe(first.result.current)
+  expect(offline).not.toHaveBeenCalled()
+  second.unmount()
+  first.rerender({ enabled: false })
+  act(() => clearMagicCardsCache())
+  expect(first.result.current).toBeUndefined()
+  expect(loadedMagicCards()).toBeUndefined()
+  await act(async () => {})
+  expect(loadedMagicCards()).toBeUndefined()
+  offline.mockRestore()
+})
+
+test("a cleared pending load cannot repopulate the memory cache", async () => {
+  let finish!: (response: Response) => void
+  const fetcher = jest.spyOn(globalThis, "fetch").mockReturnValue(
+    new Promise<Response>((resolve) => {
+      finish = resolve
+    }),
+  )
+  const hook = renderHook(({ enabled }: { enabled: boolean }) => useMagicCards("mtg", enabled), {
+    initialProps: { enabled: true },
+  })
+  await waitFor(() => expect(fetcher).toHaveBeenCalled())
+  hook.rerender({ enabled: false })
+  act(() => clearMagicCardsCache())
+  await act(async () => finish(new Response(file("Old reply"))))
+  expect(loadedMagicCards()).toBeUndefined()
+  expect(hook.result.current).toBeUndefined()
+  fetcher.mockRestore()
+})
+
+test("a clear during a load starts a replacement for enabled hooks", async () => {
+  let finish!: (response: Response) => void
+  const fetcher = jest
+    .spyOn(globalThis, "fetch")
+    .mockReturnValueOnce(
+      new Promise<Response>((resolve) => {
+        finish = resolve
+      }),
+    )
+    .mockResolvedValue(new Response(file("New reply")))
+  const hook = renderHook(() => useMagicCards("mtg"))
+  await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1))
+  act(() => clearMagicCardsCache())
+  await act(async () => finish(new Response(file("Old reply"))))
+  await waitFor(() => expect(hook.result.current?.cards[0].name).toBe("New reply"))
+  expect(fetcher).toHaveBeenCalledTimes(2)
+  fetcher.mockRestore()
 })

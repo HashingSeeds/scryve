@@ -3,16 +3,37 @@ import { Dimensions, TextInput } from "react-native"
 import { act, fireEvent, render, screen, within } from "@testing-library/react-native"
 
 import { Text } from "@/components/Text"
+import { parseMagicCards } from "@/features/decks/localMagicSearch"
 import { openCards } from "@/features/library/openCards"
 import { catalogDb } from "@/storage/catalogDb"
 import { ThemeProvider } from "@/theme/context"
 import { captureAnalytics } from "@/utils/analytics"
 
 import { BoardSearch } from "./BoardSearch"
+import { magicTextIndex } from "../../../convex/lib/magicDataset"
 
 jest.mock("@/utils/analytics", () => ({
   ...jest.requireActual("@/utils/analytics"),
   captureAnalytics: jest.fn(),
+}))
+
+const doublingCards = [
+  {
+    scryfallId: "printing",
+    oracleId: "doubling",
+    name: "Doubling Season",
+    textKey:
+      "if an effect would create one or more tokens under your control it creates twice that many of those tokens instead if an effect would put counters on a permanent you control it puts twice that many of those counters on that permanent instead",
+  },
+]
+const mockMagic = parseMagicCards(
+  JSON.stringify({ version: "1", cards: doublingCards, textIndex: magicTextIndex(doublingCards) }),
+)
+const mockUseMagicCards = jest.fn((_game: string, enabled = true) =>
+  enabled ? mockMagic : undefined,
+)
+jest.mock("@/features/decks/useMagicCards", () => ({
+  useMagicCards: (game: string, enabled?: boolean) => mockUseMagicCards(game, enabled),
 }))
 
 const mockEvents = jest.fn()
@@ -281,6 +302,25 @@ describe("BoardSearch", () => {
     renderSearch()
     type("jsa7pu")
     expect(rowKeys()).toEqual(["nothing"])
+  })
+
+  it.each(["all", "cards"])("finds a card by its rules text in %s", (tab) => {
+    const doubling = { cardId: "doubling", name: "Doubling Season", typeLine: "Enchantment" }
+    const records = jest.spyOn(catalogDb, "findLocalCardsByNames").mockReturnValue([doubling])
+    renderSearch()
+    fireEvent.press(screen.getByTestId(`board-search-tab-${tab}`))
+    type("sol")
+    expect(mockUseMagicCards).toHaveBeenLastCalledWith("mtg", false)
+    for (const query of ["double t", "double tok", "double tokens", "double counters"]) {
+      type(query)
+      expect(screen.getByTestId("board-search-row-card:doubling")).toHaveTextContent(/twice/)
+    }
+    expect(screen.getByTestId("board-search-row-card:doubling")).toHaveTextContent(
+      /twice that many of those counters/,
+    )
+    fireEvent.press(screen.getByTestId("board-search-row-card:doubling"))
+    expect(screen.getByTestId("card-focus")).toHaveTextContent("Doubling Season")
+    records.mockRestore()
   })
 
   it("opens a card over the menu", () => {
@@ -620,6 +660,11 @@ describe("BoardSearch", () => {
     type("doubling season planeswalker")
     const rulingRowKey = rowKeys().find((key) => key.startsWith(`ruling:${doubling.cardId}:`))
     expect(rulingRowKey).toBeDefined()
+    expect(
+      within(screen.getByTestId(`board-search-row-${rulingRowKey}`))
+        .UNSAFE_getAllByType(Text)
+        .some((node) => node.props.numberOfLines === 2),
+    ).toBe(true)
     fireEvent.press(screen.getByTestId(`board-search-row-${rulingRowKey}`))
     expect(screen.getByTestId("card-focus")).toHaveTextContent("Doubling Season:rulings:target")
   })

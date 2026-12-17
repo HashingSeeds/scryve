@@ -1,0 +1,78 @@
+[
+  {
+    "query": "doub",
+    "cards": [
+      "Doubling Season"
+    ],
+    "source": "written"
+  },
+  {
+    "query": "double token",
+    "cards": [
+      "Doubling Season",
+      "Parallel Lives",
+      "Anointed Procession"
+    ],
+    "source": "written"
+  },
+  {
+    "query": "double tokens",
+    "cards": [
+      "Doubling Season",
+      "Parallel Lives",
+      "Anointed Procession"
+    ],
+    "source": "written"
+  },
+  {
+    "query": "double mana",
+    "cards": [
+      "Mana Reflection",
+      "Nyxbloom Ancient",
+      "Zendikar Resurgent"
+    ],
+    "source": "written"
+  },
+  {
+    "query": "double counters",
+    "cards": [
+      "Doubling Season",
+      "Primal Vigor",
+      "Branching Evolution"
+    ],
+    "source": "written"
+  },
+  {
+    "query": "draw a card",
+    "cards": [
+      "Rhystic Study",
+      "The One Ring",
+      "Mystic Remora"
+    ],
+    "source": "written"
+  },
+  {
+    "query": "board wipe",
+    "cards": [
+      "Blasphemous Act",
+      "Damnation",
+      "Wrath of God"
+    ],
+    "source": "written"
+  },
+  {
+    "query": "commander tax",
+    "cards": [
+      "Command Beacon",
+      "Campfire"
+    ],
+    "source": "written"
+  },
+  {
+    "query": "sol ri",
+    "cards": [
+      "Sol Ring"
+    ],
+    "source": "written"
+  }
+]

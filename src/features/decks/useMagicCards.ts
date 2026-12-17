@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useEffect, useSyncExternalStore } from "react"
 
 import { registerMemoryPressureCleaner } from "@/utils/memoryPressure"
 import { loadString, saveString } from "@/utils/storage"
@@ -59,6 +59,8 @@ export async function fetchMagicCards(fetcher: typeof fetch = fetch): Promise<Ma
 
 let loading: Promise<MagicCards> | undefined
 let loaded: MagicCards | undefined
+// why: a clear during a load drops that load, so the bump lets enabled hooks start a replacement.
+let cleared = 0
 const listeners = new Set<() => void>()
 
 function notifyListeners() {
@@ -66,6 +68,7 @@ function notifyListeners() {
 }
 
 export function clearMagicCardsCache() {
+  cleared++
   loading = undefined
   loaded = undefined
   notifyListeners()
@@ -86,38 +89,34 @@ export function subscribeMagicCards(listener: () => void) {
 
 /** why: the parsed file is tens of MB, so a session keeps one copy and every search screen shares it. */
 function loadMagicCards() {
-  loading ??= fetchMagicCards().then(
+  if (loading) return loading
+  const pending = fetchMagicCards()
+  loading = pending
+  void pending.then(
     (cards) => {
+      if (loading !== pending) return
       loaded = cards
       notifyListeners()
-      return cards
     },
-    (error: unknown) => {
-      loading = undefined
-      throw error
+    () => {
+      if (loading === pending) loading = undefined
     },
   )
-  return loading
+  return pending
 }
 
-export function useMagicCards(game: string) {
+export function useMagicCards(game: string, enabled = true) {
   const scryfallCatalog =
-    systemDefinition(game)?.integration.capabilities.cardCatalog.provider === "scryfall"
-  const [cards, setCards] = useState(loaded)
+    enabled && systemDefinition(game)?.integration.capabilities.cardCatalog.provider === "scryfall"
+  const cards = useSyncExternalStore(subscribeMagicCards, () =>
+    scryfallCatalog ? loaded : undefined,
+  )
+  const clears = useSyncExternalStore(subscribeMagicCards, () => cleared)
 
   useEffect(() => {
     if (!scryfallCatalog || cards) return
-    let active = true
-    loadMagicCards().then(
-      (found) => {
-        if (active) setCards(found)
-      },
-      () => {},
-    )
-    return () => {
-      active = false
-    }
-  }, [cards, scryfallCatalog])
+    void loadMagicCards().catch(() => {})
+  }, [cards, scryfallCatalog, clears])
 
   return scryfallCatalog ? cards : undefined
 }

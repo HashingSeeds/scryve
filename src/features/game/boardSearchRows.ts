@@ -28,6 +28,7 @@ export interface BoardSearchRow {
   tag?: BoardSearchTag
   icon?: IconTypes
   detail?: string
+  detailLines?: number
   detailSegments?: readonly ExcerptSegment[]
   /** why: a setting's current value or a rule's number, shown trailing and muted. */
   value?: string
