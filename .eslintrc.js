@@ -110,7 +110,7 @@ const LEGACY_LIST_FILES = [
   "src/features/collection/PrintingList.tsx",
   "src/features/collection/TradeCalculatorModal.tsx",
   "src/features/decks/CardSearchScreen.tsx",
-  "src/features/decks/DeckView.tsx",
+  "src/features/decks/DeckCardList.tsx",
   "src/features/decks/ImportBuild.tsx",
   "src/features/events/EventFrame.tsx",
   "src/features/game/GameLogDialog.tsx",
@@ -119,7 +119,6 @@ const LEGACY_LIST_FILES = [
   "src/screens/DecksScreen.tsx",
   "src/screens/HistoryScreen.tsx",
   "src/screens/RulesScreen.tsx",
-  "src/screens/SharedDeckScreen.tsx",
 ]
 
 module.exports = {
