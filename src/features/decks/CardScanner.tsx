@@ -388,6 +388,9 @@ export function CardScanner({
   const corrections = useRef(new Set<Promise<void>>())
   const [closing, setClosing] = useState(false)
   const closingRef = useRef(false)
+  // why: iOS wedges the app when a modal presents before the last one finishes dismissing, so a game switch hides the scanner and waits for its dismissal.
+  const [switching, setSwitching] = useState(false)
+  const pendingSwitchGame = useRef<CollectionGame>(undefined)
   // why: native emits frames on its own clock; when JS falls behind, only the newest frame is worth reading.
   const pendingPhoto = useRef<CardPhotoText>(undefined)
   const nextId = useRef(0)
@@ -1375,6 +1378,18 @@ export function CardScanner({
     }
   }
 
+  // why: the new scanner must open after this Modal's dismissal, not on a timer, or the two presentations can wedge iOS.
+  function switchGame(next: CollectionGame) {
+    if (closingRef.current) return
+    closingRef.current = true
+    setSwitching(true)
+    if (Platform.OS === "ios") {
+      pendingSwitchGame.current = next
+      return
+    }
+    onGameChange?.(next)
+  }
+
   async function close() {
     if (closingRef.current) return
     closingRef.current = true
@@ -1427,6 +1442,7 @@ export function CardScanner({
     !choosingInto &&
     !choosingGame &&
     !closing &&
+    !switching &&
     !reviewing
 
   const lastPrinting = useMemo(
@@ -1594,7 +1610,17 @@ export function CardScanner({
       : undefined
 
   return (
-    <Modal visible animationType="slide" onRequestClose={() => void close()}>
+    <Modal
+      visible={!switching}
+      animationType="slide"
+      onDismiss={() => {
+        const next = pendingSwitchGame.current
+        if (!next) return
+        pendingSwitchGame.current = undefined
+        onGameChange?.(next)
+      }}
+      onRequestClose={() => void close()}
+    >
       <GestureHandlerRootView style={$screen}>
         <Screen
           preset="fixed"
@@ -2051,7 +2077,7 @@ export function CardScanner({
           onDismissed={() => {
             const next = pendingGame.current
             pendingGame.current = undefined
-            if (next) onGameChange(next)
+            if (next) switchGame(next)
           }}
         />
       ) : null}

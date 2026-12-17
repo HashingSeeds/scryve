@@ -1,4 +1,4 @@
-import { AccessibilityInfo, Platform, View } from "react-native"
+import { AccessibilityInfo, Modal, Platform, View } from "react-native"
 import { act, fireEvent, render, within } from "@testing-library/react-native"
 
 import { DEFAULT_LOCAL_SETTINGS, localGameRepository } from "@/features/game/localPersistence"
@@ -75,6 +75,7 @@ function renderScanner(props: {
   nameIndex?: ReturnType<typeof cardNameIndex>
   inDeck?: Record<string, number>
   addCards?: (names: string[]) => Promise<ScannedCardAdd[]>
+  onGameChange?: (game: string) => void
 }) {
   const addCards = jest.fn(
     props.addCards ?? (async (names: string[]): Promise<ScannedCardAdd[]> => names.map(() => ({}))),
@@ -90,6 +91,7 @@ function renderScanner(props: {
         copiesInDeck={(name) => props.inDeck?.[name] ?? 0}
         addCards={adding}
         removeCard={removeCard}
+        onGameChange={props.onGameChange}
         onClose={onClose}
       />
     </ThemeProvider>
@@ -2293,4 +2295,20 @@ test("holding a Pokémon card while bottom-strip OCR flickers on and off upgrade
   frame()
   expect(onScanPrinting).toHaveBeenCalledTimes(1)
   catalogDb.clearAll()
+})
+
+test("switches the scan system only after the scanner modal dismisses", () => {
+  const onGameChange = jest.fn()
+  const { view } = renderScanner({ singleton: false, onGameChange })
+  fireEvent.press(view.getByTestId("card-scan-system"))
+  fireEvent.press(view.getByText("One Piece"))
+
+  // why: the sheet's dismissal is not the scanner's; presenting the new scanner before the Modal is gone wedges iOS.
+  expect(onGameChange).not.toHaveBeenCalled()
+  const scannerModal = view
+    .UNSAFE_getAllByType(Modal)
+    .find((modal) => modal.props.animationType === "slide")
+  expect(scannerModal?.props.visible).toBe(false)
+  fireEvent(scannerModal!, "dismiss")
+  expect(onGameChange).toHaveBeenCalledWith("onepiece")
 })

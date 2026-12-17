@@ -50,10 +50,10 @@ export function LibraryTabs({
       playSystemId(localGameRepository.loadActiveGame()?.system),
   )
   // why: the scanner opens with the first collection only unless the user switched games from inside the scanner.
-  const [scanFirst, setScanFirst] = useState<boolean | "switch" | undefined>(scan)
+  const [scanFirst, setScanFirst] = useState<boolean | undefined>(scan)
   const chooseCardsSystem = useCallback(
     (system: CollectionGame, options?: { keepScanning?: boolean }) => {
-      setScanFirst(options?.keepScanning ? "switch" : false)
+      setScanFirst(Boolean(options?.keepScanning))
       setCardsSystem(system)
     },
     [],
@@ -171,7 +171,7 @@ const CardsTab = memo(function CardsTab({
   active: boolean
   back: BackAction
   system: CollectionGame
-  scan?: boolean | "switch"
+  scan?: boolean
   onSystemChange: (system: CollectionGame, options?: { keepScanning?: boolean }) => void
 }) {
   const shared = {
