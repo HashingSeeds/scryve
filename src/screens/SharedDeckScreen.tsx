@@ -48,8 +48,8 @@ import type { ThemedStyle } from "@/theme/types"
 import { convexErrorMessage, convexErrorCode } from "@/utils/convexError"
 
 import { api } from "../../convex/_generated/api"
-import { suggestionCardIdentity } from "../../convex/lib/deckShares"
-import { SCRYFALL_COLLECTION_SIZE } from "../../convex/lib/scryfallCards"
+import { suggestionCardIdentity } from "../../convex/lib/deckFingerprint"
+import { SCRYFALL_COLLECTION_SIZE } from "../../convex/lib/policy"
 
 type SharedDeckScreenProps = {
   token: string
