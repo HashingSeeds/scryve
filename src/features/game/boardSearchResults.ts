@@ -9,7 +9,7 @@ import {
 } from "@/features/rules/comprehensiveRules"
 
 import type { BoardCardMatch } from "./boardCardSearch"
-import type { BoardSearchHit, BoardSearchRow, BoardSearchTab } from "./boardSearchRows"
+import type { BoardSearchHit, BoardSearchRow, BoardSearchTab } from "./boardSearchTypes"
 
 const MAX_ROWS = 5
 const PER_SOURCE_IN_ALL = 2
