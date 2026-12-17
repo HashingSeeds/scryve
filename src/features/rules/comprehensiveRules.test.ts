@@ -9,6 +9,7 @@ import {
   prepareSearchIndex,
   searchIndex,
   searchRules,
+  stemRuleWord,
   type ComprehensiveRules,
 } from "./comprehensiveRules"
 import { MAGIC_RULE_REFERENCE, parseMagicRules } from "./magicRules"
@@ -415,7 +416,6 @@ describe("searchRules ranking", () => {
 
     expect(ruleIds("trample")).toEqual(["702.19a"])
     expect(ruleIds("multiple trample")).toEqual(["702.19g"])
-    // why: both rules hold both words, so the shorter, better-scoring sub-rule is the one the player meant.
     expect(ruleIds("trample combat")).toEqual(["702.19b"])
     expect(ruleContext(keywords, "702.19g")?.topic).toBe("Trample")
     expect(definingRule(ruleContext(keywords, "702.19")!.group).id).toBe("702.19a")
@@ -615,5 +615,11 @@ describe("searchRules ranking", () => {
     const scry = bottom.findIndex((id) => id === "Scry" || id.startsWith("701.22"))
     expect(scry).toBeGreaterThanOrEqual(0)
     expect(scry).toBeLessThan(3)
+  })
+})
+
+describe("stemRuleWord", () => {
+  it("joins the irregular destruction to destroy", () => {
+    expect(stemRuleWord("destruction")).toBe(stemRuleWord("destroy"))
   })
 })

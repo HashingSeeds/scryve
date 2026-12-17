@@ -120,7 +120,6 @@ export function stemRuleWord(word: string) {
     }
   if (base.length > 3 && base.endsWith("e")) base = base.slice(0, -1)
   if (base.length > 3 && /([b-df-hj-np-tv-z])\1$/.test(base)) base = base.slice(0, -1)
-  // why: the rules write "destruction" where a player says "destroy"; the pair is irregular, so no suffix rule reaches it.
   return base === "destruction" ? "destroy" : base
 }
 const stem = stemRuleWord
@@ -620,7 +619,6 @@ export function searchRules(rules: ComprehensiveRules, query: string, limit = 50
         const definingAt = index.ruleIndexById.get(defining.id)
         const definingHits = definingAt === undefined ? 0 : (stemHits.get(definingAt) ?? 0)
         const hits = stemHits.get(at) ?? 0
-        // why: a longer query names the sub-rule it means, so a sub-rule matching as many words keeps its place when it scores higher than the group's definition.
         if (
           definingAt !== undefined &&
           definingAt !== at &&
@@ -668,7 +666,7 @@ export function adjacentSections(rules: ComprehensiveRules, id: string) {
 }
 
 export type ExcerptSegment = { text: string; matched: boolean }
-// why: about three phone-width lines of a search row, so a clause that starts later is cut off on screen.
+// why: sized to the three preview lines of `PREVIEW_LINES` in RulesScreen.tsx and the rule rows in BoardSearch.tsx; change them together.
 export const RULE_PREVIEW_CHARS = 135
 const MATCH_LEAD = 60
 
@@ -685,7 +683,6 @@ export function excerptSegments(
       : []
   })
   if (hits.length === 0) return [{ text, matched: false }]
-  // why: the preview starts at the sentence whose first lines show the most query words, so it keeps whole negations and conditions and an earlier passing mention can't push the answer out of view.
   const starts = [0]
   for (const boundary of text.matchAll(/[.!?][”’"')]*\s+(?=[A-Z“"(])|\n+/g))
     if (/[a-z0-9]/i.test(text[boundary.index - 1] ?? ""))
@@ -699,7 +696,6 @@ export function excerptSegments(
       ).size,
   )
   const most = Math.max(...shown)
-  // why: a match deep inside one long sentence shows in no sentence's first lines, so start a few words before it instead.
   const space = text.indexOf(" ", hits[0].start - MATCH_LEAD)
   const start =
     most > 0

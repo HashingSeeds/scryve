@@ -221,7 +221,7 @@ function homeRows(
   ])
 }
 
-// why: a rule's answer often follows a long opening clause, so search rows show three lines of preview; every row shares one height.
+// why: `RULE_PREVIEW_CHARS` in comprehensiveRules.ts and the row height below assume this many lines; change them together.
 const PREVIEW_LINES = 3
 
 export function RulesScreen({
