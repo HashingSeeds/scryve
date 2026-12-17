@@ -175,7 +175,7 @@ export function chanceOfLands(
   return hypergeometric(library, lands, seen, atLeast, atMost)
 }
 
-function formatDeckSize(format: string) {
+export function formatDeckSize(format: string) {
   if (!formatDefinition("mtg", format)) return undefined
   if (isCommanderFormat("mtg", format)) return 100
   if (format === "limited") return 40

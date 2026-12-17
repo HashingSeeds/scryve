@@ -202,6 +202,26 @@ describe("seat panel on the board", () => {
     expect(onWatch).toHaveBeenCalled()
   })
 
+  it("opens the seat's attached deck from its row, and Change still picks another", () => {
+    const onOpen = jest.fn()
+    const onPick = jest.fn()
+    const { view } = grid(() => ({
+      deck: {
+        kind: "pick",
+        decks: [{ id: "v1", name: "Atraxa" }],
+        chosenId: "v1",
+        onPick,
+        open: { routeId: "deck-1", name: "Atraxa", game: "mtg", meta: "", onPress: onOpen },
+      },
+    }))
+    fireEvent.press(view.getByTestId("seat-name-seat-1"))
+    fireEvent.press(view.getByTestId("seat-panel-deck-1"))
+    expect(onOpen).toHaveBeenCalled()
+    fireEvent.press(view.getByTestId("seat-panel-deck-1-change"))
+    fireEvent.press(view.getByTestId("seat-panel-no-deck-1"))
+    expect(onPick).toHaveBeenCalledWith()
+  })
+
   it("turns partners on from the seat sheet only where the game offers it, even without seat editing", () => {
     const onChange = jest.fn()
     const { view, rerender } = grid(() => ({
