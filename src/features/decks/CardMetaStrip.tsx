@@ -32,16 +32,18 @@ function cardMetaDisplay({
         : owned > 1
           ? translate("decks:collection.ownedCount", { count: owned })
           : translate("decks:collection.ownedBadge")
-  return { priceText, ownedLabel, partial }
+  const missing = owned === 0 && needed !== undefined && needed > 0
+  return { priceText, ownedLabel, partial, missing }
 }
 
 export function withCardMetaLabel(
   baseLabel: string,
   meta: { priceCents?: number; owned?: number; needed?: number },
 ) {
-  const { priceText, ownedLabel } = cardMetaDisplay(meta)
-  if (!priceText && !ownedLabel) return baseLabel
-  return formatList([baseLabel, priceText, ownedLabel])
+  const { priceText, ownedLabel, missing } = cardMetaDisplay(meta)
+  const missingLabel = missing ? translate("decks:collection.missingTag") : undefined
+  if (!priceText && !ownedLabel && !missingLabel) return baseLabel
+  return formatList([baseLabel, priceText, ownedLabel, missingLabel])
 }
 
 export function CardMetaStrip({
@@ -56,8 +58,12 @@ export function CardMetaStrip({
   compact?: boolean
 }) {
   const { themed } = useAppTheme()
-  const { priceText, ownedLabel, partial } = cardMetaDisplay({ priceCents, owned, needed })
-  if (!priceText && !ownedLabel) return null
+  const { priceText, ownedLabel, partial, missing } = cardMetaDisplay({
+    priceCents,
+    owned,
+    needed,
+  })
+  if (!priceText && !ownedLabel && !missing) return null
 
   return (
     <View style={[themed($strip), compact && themed($compactStrip)]}>
@@ -69,6 +75,15 @@ export function CardMetaStrip({
           numberOfLines={1}
           style={$price}
           text={priceText}
+        />
+      ) : null}
+      {missing ? (
+        <Text
+          size={compact ? "xxs" : "meta"}
+          weight="medium"
+          numberOfLines={1}
+          style={themed($missingText)}
+          tx="decks:collection.missingTag"
         />
       ) : null}
       {ownedLabel ? (
@@ -108,5 +123,6 @@ const $badge: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
 })
 const $ownedBadge: ThemedStyle<ViewStyle> = ({ colors }) => ({ borderColor: colors.success })
 const $partialBadge: ThemedStyle<ViewStyle> = ({ colors }) => ({ borderColor: colors.brandText })
+const $missingText: ThemedStyle<TextStyle> = ({ colors }) => ({ color: colors.brandText })
 const $ownedText: ThemedStyle<TextStyle> = ({ colors }) => ({ color: colors.success })
 const $partialText: ThemedStyle<TextStyle> = ({ colors }) => ({ color: colors.brandText })

@@ -339,6 +339,8 @@ const decks = {
   },
   cardFocus: {
     close: "Close card details",
+    // Moves one copy of the card to another deck section, e.g. "Move one to Sideboard".
+    moveTo: "Move one to {{section}}",
     // Opens a list of this card's printings so the player can pick the one they have or want.
     changePrinting: "Change printing",
     // Header of the list of every printing of this card.
@@ -759,12 +761,6 @@ const decks = {
     tradeScanGive: "Scan give",
     tradeScanReceive: "Scan receive",
     ownershipSummary: "Owned {{owned}} of {{total}}",
-    ownershipMissing: "{{missing}} missing · {{cost}}",
-    // Missing line when the preferred store prices only some missing copies, e.g. "99 missing · $116.63 for 97 at Card Kingdom". {{priced}} is the priced copy count, {{store}} the store name.
-    ownershipMissingPartial: "{{missing}} missing · {{cost}} for {{priced}} at {{store}}",
-    // Missing line when no missing copy has a usable price at the preferred store, so no cost is shown.
-    ownershipMissingNoPrice: "{{missing}} missing",
-    ownershipComplete: "You own every card in this deck",
     // Short badge on a card row when the player owns the card, or owns every copy the deck needs.
     ownedBadge: "Owned",
     // Short badge on a card search result when the player owns multiple copies, e.g. "3 owned".
@@ -784,8 +780,6 @@ const decks = {
       "Card scanning isn’t available for {{game}} yet. You can still search by name to add cards.",
     // Short notice when a game system does not have live card pricing yet. {{game}} is the game system name.
     pricingUnavailable: "Pricing isn’t available for {{game}} yet.",
-    // Short notice on a deck when store checkout is not available for that game system yet. {{game}} is the game system name.
-    checkoutUnavailable: "Store checkout isn’t available for {{game}} yet.",
     // Short notice on the To buy tab when store checkout is not available for that game system yet. {{game}} is the game system name.
     toBuyCheckoutUnavailable:
       "Store checkout isn’t available for {{game}} yet. Copy your list to order.",
@@ -794,6 +788,15 @@ const decks = {
       "Card pricing isn’t available for {{game}} yet, so trade totals can’t be calculated.",
     // Action on a deck that adds its cards (or its missing copies) to the player's card collection.
     addToCollection: "Add to collection",
+    // Action on a deck or one of its cards: the player already has the missing copies, so they join the collection.
+    markOwned: "Mark owned",
+    // Short tag on a deck card row when the player owns no copy of it.
+    missingTag: "Missing",
+    // Deck ownership line, e.g. "Owned 62/100". Numbers are cards.
+    ownedShort: "Owned {{owned}}/{{total}}",
+    // Deck ownership line, e.g. "38 missing" cards.
+    missingCount_one: "{{count}} missing",
+    missingCount_other: "{{count}} missing",
     // Heading over decks the player keeps assembled. Each one is a place that holds its own cards, like a deck box.
     builtDecks: "Built decks",
   },
@@ -810,6 +813,11 @@ const decks = {
     summaryOwnedAll_other: "You already own every card in this deck. Adding creates new copies.",
     // Heading over the two choices when the player owns some of the deck's cards.
     whichCards: "Cards to add",
+    // Heading over the list of cards, each with a checkbox, that will be added.
+    cards: "Cards",
+    // Ticks or unticks every card in the list.
+    selectAll: "Select all",
+    selectNone: "Select none",
     // Choice that adds only copies the player does not own yet.
     missingOnly: "Missing only",
     // Choice that adds every card in the deck, even copies already owned elsewhere (such as a new precon).
@@ -1080,14 +1088,24 @@ const decks = {
     cardCountWithSide: "{{main}} + {{side}}",
     // The deck version on screen: its number, then the name the player gave it.
     version: "Version {{number}} · {{name}}",
-    // Shown beside the version name when a newer version of this deck exists.
-    notLatest: "Not the latest",
     addMatch: "Add result",
-    // The deck screen's two views: using the deck at the table, and changing its list.
+    // Button that starts a game with this deck.
     play: "Play",
-    build: "Build",
-    // The deck's results and match-ups, as a tab beside Play and Build.
-    stats: "Stats",
+    // Button that deals a practice opening hand from this deck.
+    hand: "Hand",
+    // Button that opens store checkout for the deck.
+    buy: "Buy",
+    // Same, with how many cards the player is missing, e.g. "Buy 38".
+    buyCount: "Buy {{count}}",
+    // Deck size against the format's fixed size, e.g. "100/100".
+    sizeOfTarget: "{{count}}/{{target}}",
+    // Short version number in the deck's meta line, e.g. "v2".
+    versionShort: "v{{number}}",
+    // Accessibility label on the deck's record, e.g. "3–2", which opens its stats.
+    openStats: "Record {{record}}, open stats",
+    // Sideboard swaps made for the match in progress, e.g. "2 swaps".
+    swaps_one: "{{count}} swap",
+    swaps_other: "{{count}} swaps",
     notesLabel: "Deck notes",
     notePlaceholder: "Add a note",
     cardsLoading: "Loading cards…",
@@ -1095,7 +1113,6 @@ const decks = {
     noCards: "No cards yet. Add your first card below.",
     removed: "Removed {{card}}",
     savedOnDevice: "Saved on device",
-    saved: "Saved",
     addCards: "+ Add cards",
   },
   // Deck building warnings shown above the card list. They never stop a save. Each says what is wrong, then how to fix it. Riftbound terms (Legend, Champion unit, Signature) and domain names (Fury, Calm, Mind, Body, Chaos, Order) follow the publisher's official wording.
@@ -1162,6 +1179,19 @@ const decks = {
     signatureChampionGroup: "{{count}} Signature cards belong to another champion.",
     fabHeroClassGroup: "{{count}} cards don't match {{hero}}.",
     fabSectionGroup: "{{count}} cards belong in {{section}}.",
+    // Deck size on the one-line issue summary, e.g. "101 of 100".
+    sizeShort: "{{have}} of {{target}}",
+    // Another section's size on the one-line issue summary, e.g. "Legend 0 of 1".
+    sizeOfSection: "{{sections}} {{have}} of {{target}}",
+    // A card with too many copies on the one-line issue summary, e.g. "Guinan, Ancient Advisor ×2".
+    cardCopies: "{{card}} ×{{count}}",
+    // More cards at fault on the one-line issue summary, e.g. "+2 more".
+    more_one: "{{count, signed}} more",
+    more_other: "{{count, signed}} more",
+    // Filters the deck list to the cards at fault.
+    show: "Show",
+    // Ends that filter and shows the whole deck again.
+    showAll: "Show all",
     // Button below the compact inline issue summary that opens a sheet with every issue.
     viewAll: "View all {{count}} issues",
     // Title of the sheet listing every deck issue grouped by rule.
@@ -1184,31 +1214,13 @@ const decks = {
     // ar: Heading over the deck version picker: "الإصدار الذي ستلعب به".
     // ja: Heading over the versions; the player picks the one to use next: 使うバージョン. Never 持っていく.
     bringing: "Playing next",
-    results: "Results",
-    // A recent game's opponents, named by their commanders or decks, e.g. "vs Atraxa, Krenko".
-    versus: "vs {{opponents}}",
-    startGame: "Start a game",
     // ja: Not a literal "bring": 使うバージョンを変更できませんでした。
     bringFailed: "Couldn't change the version you'll play next.",
-    // Where a recent game was played.
-    source: {
-      local: "Local",
-      nearby: "Nearby",
-      online: "Online",
-    },
     // Heading over the cards swapped in and out for the match in progress.
     thisMatch: "This match",
     // hi: The saved main deck before sideboarding: “बिना बदलाव वाला मेन डेक”.
     // fr: Magic main deck: "Deck principal" ("Deck principal d’origine"), never Main Deck.
     asBuilt: "Main deck as built",
-    // Under "Main deck as built", e.g. "60 cards · 15 in sideboard". {{cards}} is already counted, like "60 cards".
-    asBuiltDetail: "{{cards}} · {{side}} in sideboard",
-    // A card brought in from the sideboard (+2 Rest in Peace) or taken out of the main deck (−2 Searing Blaze) for this match.
-    swapped: "{{count, signed}} {{card}}",
-    // ar: The sideboard swaps reset: "تُلغى التبديلات عند انتهاء المواجهة، ولا تتغير قائمتك."
-    resetsNote: "Resets when the match ends. Your list doesn't change.",
-    // Button: undo every swap for this match and play the deck as built.
-    reset: "Reset",
   },
   // Swapping cards between main deck and sideboard between games of a match. It never edits the saved deck.
   sideboard: {
@@ -1697,15 +1709,16 @@ const decks = {
     stopFailed: "Could not stop sharing this deck",
     // Shown after sharing on a browser with no share sheet: the deck link is on the clipboard.
     linkCopied: "Link copied",
-    title: "Shared deck",
     play: "Play this deck",
-    addToMine: "Add to my decks",
+    // Saves a copy of someone else's shared deck to the player's own decks.
+    copyDeck: "Copy deck",
     // hi: “यह डेक अब शेयर नहीं हो रहा।”
     unavailable: "This deck is no longer shared.",
     // Only shown on a share link the owner opened to suggestions, above the sign-in button.
     signinToSuggest: "Sign in to suggest edits to this deck",
-    suggest: "Suggest edits",
-    editSuggestion: "Edit your suggestion",
+    // Short button: start suggesting edits to someone else's shared deck.
+    suggest: "Suggest",
+    editSuggestion: "Edit suggestion",
     sendSuggestion: "Send suggestion",
     sendFailed: "Could not send this suggestion",
     // Shown in the bottom bar after a suggestion reaches the deck's owner.

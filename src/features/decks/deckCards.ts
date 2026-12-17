@@ -77,7 +77,7 @@ export function groupedCards(
   return [...known, ...extra].filter((section) => section.data.length > 0)
 }
 
-export function totalQuantity(cards: DeckCard[]) {
+export function totalQuantity(cards: readonly DeckCard[]) {
   return cards.reduce((total, card) => total + card.quantity, 0)
 }
 

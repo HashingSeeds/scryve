@@ -1,12 +1,15 @@
 import { formatPercent, formatRecord } from "@/i18n/format"
 import { translate, translateForStorage } from "@/i18n/translate"
 
+import { cardSection, totalQuantity, type DeckCard } from "./deckCards"
+import { sideboardSection } from "./deckDraft"
 import { DEFAULT_VERSION_NAME, versionLabel } from "../../../convex/lib/deckVersions"
 import {
   HIDDEN_COMMANDER_NAME,
   HIDDEN_DECK_NAME,
   nameFailsGate,
 } from "../../../convex/lib/nameFilter"
+import { formatDefinition } from "../../../convex/lib/systems"
 
 export const MIN_RATED_GAMES = 10
 
@@ -87,4 +90,27 @@ export function recordSummary(record: DeckRecord | undefined) {
   const rate = honestRate(record)
   if (rate.tooFew) return rate.text
   return translate("decks:record.winRate", { rate: rate.percent / 100, games: rate.games })
+}
+
+export function deckSizeText(game: string, format: string, cards: readonly DeckCard[]) {
+  const count = (sections: readonly string[]) =>
+    totalQuantity(cards.filter((card) => sections.includes(cardSection(card))))
+  const fixed = formatDefinition(game, format)?.rules?.find(
+    (rule) =>
+      rule.kind === "size" &&
+      rule.sections.includes("main") &&
+      rule.min !== undefined &&
+      rule.min === rule.max,
+  )
+  if (fixed?.kind === "size")
+    return translate("decks:deckView.sizeOfTarget", {
+      count: count(fixed.sections),
+      target: fixed.min,
+    })
+  const side = sideboardSection({ game, format })
+  const sideCount = side ? count([side.id]) : 0
+  const mainCount = totalQuantity(cards) - sideCount
+  return sideCount
+    ? translate("decks:deckView.cardCountWithSide", { main: mainCount, side: sideCount })
+    : cardCountLabel(mainCount)
 }

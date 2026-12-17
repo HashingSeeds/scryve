@@ -49,6 +49,7 @@ type SheetTab = "overview" | "hand"
 
 export function DeckAnalysisSheet({
   visible,
+  initialTab,
   analysis,
   cards,
   detailsFor,
@@ -56,6 +57,8 @@ export function DeckAnalysisSheet({
   onChooseCommander,
 }: {
   visible: boolean
+  /** why: the deck page's Hand button opens straight to a dealt hand. */
+  initialTab?: SheetTab
   analysis: DeckAnalysisReport
   cards?: readonly DeckCard[]
   detailsFor?: (card: DeckCard) => FocusedCardDetails | undefined
@@ -63,8 +66,14 @@ export function DeckAnalysisSheet({
   onChooseCommander?: () => void
 }) {
   const { themed } = useAppTheme()
-  const [tab, setTab] = useState<SheetTab>("overview")
-  const [handMounted, setHandMounted] = useState(false)
+  const [tab, setTab] = useState<SheetTab>(initialTab ?? "overview")
+  const [handMounted, setHandMounted] = useState(initialTab === "hand")
+  const [openedOn, setOpenedOn] = useState(initialTab)
+  if (visible && initialTab && initialTab !== openedOn) {
+    setOpenedOn(initialTab)
+    setTab(initialTab)
+    if (initialTab === "hand") setHandMounted(true)
+  }
   // why: card search is a Modal, which iOS refuses to present while this sheet is still leaving.
   const afterClose = useRef<(() => void) | undefined>(undefined)
 
@@ -72,6 +81,7 @@ export function DeckAnalysisSheet({
     if (!visible) {
       setTab("overview")
       setHandMounted(false)
+      setOpenedOn(undefined)
     }
   }, [visible])
 

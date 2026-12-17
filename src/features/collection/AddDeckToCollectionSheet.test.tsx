@@ -5,7 +5,6 @@ import { localCardDb } from "@/storage/localDb"
 import { ThemeProvider } from "@/theme/context"
 
 import { AddDeckToCollectionSheet } from "./AddDeckToCollectionSheet"
-import { BuiltDeckSwitch } from "./BuiltDeck"
 import * as catalogSync from "./catalogSync"
 import {
   addCollectionCard,
@@ -61,6 +60,34 @@ beforeEach(() => {
 })
 
 describe("AddDeckToCollectionSheet", () => {
+  it("adds only the cards left ticked, and Select all ticks them again", () => {
+    const onAdded = jest.fn()
+    const view = render(
+      <ThemeProvider initialContext="dark">
+        <AddDeckToCollectionSheet
+          visible
+          deck={{ deckKey: "precon-5", name: "Mixed", game: "mtg" }}
+          cards={[solRing, forest]}
+          onAdded={onAdded}
+          onClose={jest.fn()}
+        />
+      </ThemeProvider>,
+    )
+
+    expect(view.getByTestId("deck-add-collection-card-0")).toBeChecked()
+    fireEvent.press(view.getByTestId("deck-add-collection-toggle-all"))
+    expect(view.getByTestId("deck-add-collection-confirm")).toBeDisabled()
+    fireEvent.press(view.getByTestId("deck-add-collection-toggle-all"))
+    fireEvent.press(view.getByTestId("deck-add-collection-card-0"))
+    expect(view.getByText("Add 3 cards")).toBeTruthy()
+    fireEvent.press(view.getByTestId("deck-add-collection-confirm"))
+
+    expect(onAdded).toHaveBeenCalledWith(3)
+    expect(listCollectionEntries({ game: "mtg" })).toEqual([
+      expect.objectContaining({ printingId: "fdn-281", quantity: 3 }),
+    ])
+  })
+
   it("adds all cards of a precon into the deck box and marks the deck built", () => {
     const onAdded = jest.fn()
     const onClose = jest.fn()
@@ -430,34 +457,5 @@ describe("AddDeckToCollectionSheet", () => {
       syncSpy.mockRestore()
       jest.useRealTimers()
     }
-  })
-})
-
-describe("BuiltDeckSwitch pull sheet handoff", () => {
-  const { holdSheetDismissals, finishSheetDismissals, releaseSheetDismissals } = jest.requireMock<{
-    holdSheetDismissals: () => void
-    finishSheetDismissals: () => void
-    releaseSheetDismissals: () => void
-  }>("@expo/ui/swift-ui")
-  beforeEach(holdSheetDismissals)
-  afterEach(releaseSheetDismissals)
-
-  it("closes the pull sheet before opening Add to collection from Missing", () => {
-    const onAddToCollection = jest.fn()
-    const view = render(
-      <ThemeProvider initialContext="dark">
-        <BuiltDeckSwitch
-          deck={{ deckKey: "precon-4", name: "Precon", game: "mtg" }}
-          cards={[solRing]}
-          onAddToCollection={onAddToCollection}
-        />
-      </ThemeProvider>,
-    )
-
-    fireEvent(view.getByTestId("deck-built-switch"), "valueChange", true)
-    fireEvent.press(view.getByTestId("deck-pull-add-missing"))
-    expect(onAddToCollection).not.toHaveBeenCalled()
-    act(finishSheetDismissals)
-    expect(onAddToCollection).toHaveBeenCalledTimes(1)
   })
 })

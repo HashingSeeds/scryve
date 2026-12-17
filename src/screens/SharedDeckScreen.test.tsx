@@ -58,6 +58,16 @@ function renderScreen(onPlay = jest.fn()) {
   )
 }
 
+function playFromMenu(view: ReturnType<typeof render>) {
+  fireEvent.press(view.getByTestId("shared-deck-more"))
+  fireEvent.press(view.getByTestId("deck-action-play"))
+}
+
+function addOneFromCard(view: ReturnType<typeof render>, row: string) {
+  fireEvent.press(view.getByTestId(`deck-card-row-${row}`))
+  fireEvent.press(view.getByTestId("card-focus-increment"))
+}
+
 beforeEach(() => {
   clear()
   mockSubmit = jest.fn(async () => ({ suggestionId: "s-1" }))
@@ -74,8 +84,8 @@ it("plays a shared deck without saving it as one of yours", () => {
   }
   const onPlay = jest.fn()
   const view = renderScreen(onPlay)
-  expect(view.getByTestId("shared-deck-name").props.children).toBe("Borrowed")
-  fireEvent.press(view.getByTestId("shared-deck-play"))
+  expect(view.getByTestId("deck-name").props.children).toBe("Borrowed")
+  playFromMenu(view)
   expect(onPlay).toHaveBeenCalledWith(`shared-${"b".repeat(32)}`, undefined)
   expect(loadSharedDeck(token)?.deck).toMatchObject({ name: "Borrowed", format: "commander" })
 })
@@ -104,12 +114,12 @@ it("caches the shared deck only after the player settles a game in play", () => 
   )
   const onPlay = jest.fn()
   const view = renderScreen(onPlay)
-  fireEvent.press(view.getByTestId("shared-deck-play"))
+  playFromMenu(view)
   fireEvent.press(view.getByText("Keep playing"))
   expect(loadSharedDeck(token)).toBeUndefined()
   expect(onPlay).not.toHaveBeenCalled()
 
-  fireEvent.press(view.getByTestId("shared-deck-play"))
+  playFromMenu(view)
   fireEvent.press(view.getByTestId("discard-game-button"))
   expect(loadSharedDeck(token)?.deck).toMatchObject({ name: "Borrowed" })
   expect(onPlay).toHaveBeenCalledWith(
@@ -210,7 +220,7 @@ it("offers a signed-in viewer to suggest edits on a deck that takes them", async
     disabled: true,
   })
 
-  fireEvent.press(view.getByLabelText("Increase Sol Ring"))
+  addOneFromCard(view, "main:Sol Ring")
   expect(mockSubmit).not.toHaveBeenCalled()
   expect(view.getByTestId("shared-deck-send").props.accessibilityState).toMatchObject({
     disabled: false,
@@ -225,7 +235,7 @@ it("offers a signed-in viewer to suggest edits on a deck that takes them", async
   )
   expect(mockLookUp).not.toHaveBeenCalled()
   expect(mockSubmit.mock.calls[0][0].cards[0]).not.toHaveProperty("setCode")
-  await waitFor(() => expect(view.getByTestId("shared-deck-play")).toBeTruthy())
+  await waitFor(() => expect(view.getByTestId("shared-deck-suggest")).toBeTruthy())
 })
 
 it("reopens the viewer's pending suggestion to build on", async () => {
@@ -252,11 +262,11 @@ it("reopens the viewer's pending suggestion to build on", async () => {
       />
     </ThemeProvider>,
   )
-  fireEvent.press(view.getByText("Edit your suggestion"))
+  fireEvent.press(view.getByText("Edit suggestion"))
   expect(view.getByTestId("shared-deck-send").props.accessibilityState).toMatchObject({
     disabled: true,
   })
-  fireEvent.press(view.getByLabelText("Increase Sol Ring"))
+  addOneFromCard(view, "main:Sol Ring")
   fireEvent.press(view.getByTestId("shared-deck-send"))
 
   await waitFor(() =>

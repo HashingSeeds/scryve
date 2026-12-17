@@ -10,7 +10,7 @@ import { Text } from "@/components/Text"
 import { TextAction } from "@/components/TextAction"
 import { useCatalogSync } from "@/features/collection/catalogSync"
 import { domainName, formatName } from "@/features/game/playSystems"
-import { formatList, formatNumber, formatSum } from "@/i18n/format"
+import { formatList, formatNumber, formatSum, joinParts } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
 import { textEnd } from "@/theme/direction"
@@ -435,6 +435,55 @@ export function summarizeDeckIssues(
       inlineEntries.length > MAX_INLINE_ISSUES || inlineEntries.some((entry) => entry.collapsed),
     totalCount: issues.length,
     groups,
+  }
+}
+
+export type DeckIssueLine = {
+  text: string
+  cards: readonly string[]
+  reasons: ReadonlyMap<string, string>
+}
+
+export function deckIssueLine(
+  issues: readonly DeckIssue[],
+  labels: IssueLabels,
+): DeckIssueLine | undefined {
+  if (issues.length === 0) return undefined
+  const sizes = issues.flatMap((issue) => (issue.code === "size" ? [issue] : []))
+  const sizeParts = [
+    ...sizes.filter((issue) => issue.sections.includes("main")),
+    ...sizes.filter((issue) => !issue.sections.includes("main")),
+  ].map((issue) => {
+    const values = { have: issue.count, target: issue.target }
+    return issue.sections.includes("main")
+      ? translate("decks:issues.sizeShort", values)
+      : translate("decks:issues.sizeOfSection", {
+          ...values,
+          sections: formatSum(issue.sections.map(labels.section)),
+        })
+  })
+  const otherDeckParts = issues
+    .filter((issue) => issue.code !== "size" && isDeckLevelIssue(issue))
+    .map((issue) => deckIssueText(issue, labels))
+  const reasons = new Map<string, string>()
+  const cardParts: string[] = []
+  for (const issue of issues) {
+    if (isDeckLevelIssue(issue) || !("name" in issue) || reasons.has(issue.name)) continue
+    reasons.set(issue.name, deckIssueText(issue, labels))
+    cardParts.push(
+      issue.code === "copies"
+        ? translate("decks:issues.cardCopies", { card: issue.name, count: issue.count })
+        : issue.name,
+    )
+  }
+  const parts = [...sizeParts, ...otherDeckParts, ...cardParts]
+  return {
+    text: joinParts([
+      ...parts.slice(0, 2),
+      parts.length > 2 ? translate("decks:issues.more", { count: parts.length - 2 }) : undefined,
+    ]),
+    cards: [...reasons.keys()],
+    reasons,
   }
 }
 

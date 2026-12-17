@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { ScrollView, View } from "react-native"
 import type { ViewStyle } from "react-native"
 
@@ -9,7 +9,6 @@ import { Sheet } from "@/components/Sheet"
 import { $sheetScroll, $sheetScrollContent } from "@/components/sheetStyles"
 import { Text } from "@/components/Text"
 import { TextAction } from "@/components/TextAction"
-import { Switch } from "@/components/Toggle/Switch"
 import type { DeckCard } from "@/features/decks/deckCards"
 import { formatList } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
@@ -33,69 +32,29 @@ interface Deck {
   game: string
 }
 
-export function BuiltDeckSwitch({
-  deck,
-  cards,
-  disabled,
-  onAddToCollection,
-}: {
-  deck: Deck
-  cards: readonly DeckCard[]
-  disabled?: boolean
-  onAddToCollection?: () => void
-}) {
-  const { themed } = useAppTheme()
-  const revision = useCollectionRevision()
-  const [sheet, setSheet] = useState<"apart" | "pull">()
+export function useDeckPlace(deckKey: string | undefined, name: string) {
+  const revision = useCollectionRevision(deckKey !== undefined)
   const place = useMemo(() => {
     void revision
-    return deckPlace(deck.deckKey)
-  }, [revision, deck.deckKey])
-
+    return deckKey ? deckPlace(deckKey) : undefined
+  }, [revision, deckKey])
   // why: the collection lists the deck place by name, and renaming the deck never touches the collection.
   useEffect(() => {
-    if (place && place.name !== deck.name.trim()) renameBinder(place.id, deck.name)
-  }, [place, deck.name])
-
-  return (
-    <>
-      <View style={themed($row)}>
-        <Text size="sm" weight="medium" tx="decks:built.label" />
-        <Text
-          size="sm"
-          tone="dim"
-          numberOfLines={1}
-          style={$flex}
-          tx={place ? "decks:built.on" : "decks:built.off"}
-        />
-        <Switch
-          testID="deck-built-switch"
-          accessibilityLabel={translate("decks:built.label")}
-          value={Boolean(place)}
-          editable={!disabled}
-          onValueChange={() => setSheet(place ? "apart" : "pull")}
-        />
-      </View>
-      <TakeApartSheet deck={deck} visible={sheet === "apart"} onClose={() => setSheet(undefined)} />
-      <DeckPullSheet
-        deck={deck}
-        cards={cards}
-        visible={sheet === "pull"}
-        onAddToCollection={onAddToCollection}
-        onClose={() => setSheet(undefined)}
-      />
-    </>
-  )
+    if (place && place.name !== name.trim()) renameBinder(place.id, name)
+  }, [place, name])
+  return place
 }
 
-function TakeApartSheet({
+export function TakeApartSheet({
   deck,
   visible,
   onClose,
+  onDismissed,
 }: {
   deck: Deck
   visible: boolean
   onClose: () => void
+  onDismissed?: () => void
 }) {
   const { themed } = useAppTheme()
   const revision = useCollectionRevision()
@@ -145,28 +104,29 @@ function TakeApartSheet({
         },
       }))}
       onClose={onClose}
+      onDismissed={onDismissed}
     />
   )
 }
 
-function DeckPullSheet({
+export function DeckPullSheet({
   deck,
   cards,
   visible,
   onAddToCollection,
   onClose,
+  onDismissed,
 }: {
   deck: Deck
   cards: readonly DeckCard[]
   visible: boolean
   onAddToCollection?: () => void
   onClose: () => void
+  onDismissed?: () => void
 }) {
   const { themed } = useAppTheme()
   const revision = useCollectionRevision()
   const [skipped, setSkipped] = useState<ReadonlySet<string>>(new Set())
-  // why: iOS can't present the add sheet while this one is still dismissing, so it opens once this one is gone.
-  const openAddAfterDismiss = useRef(false)
   if (!visible && skipped.size > 0) setSkipped(new Set())
   const plan = useMemo(() => {
     void revision
@@ -179,11 +139,7 @@ function DeckPullSheet({
     <Sheet
       visible={visible}
       onClose={onClose}
-      onDismissed={() => {
-        if (!openAddAfterDismiss.current) return
-        openAddAfterDismiss.current = false
-        onAddToCollection?.()
-      }}
+      onDismissed={onDismissed}
       expanded
       testID="deck-pull-sheet"
     >
@@ -244,10 +200,7 @@ function DeckPullSheet({
                     <TextAction
                       testID="deck-pull-add-missing"
                       tx="decks:collection.addToCollection"
-                      onPress={() => {
-                        openAddAfterDismiss.current = true
-                        onClose()
-                      }}
+                      onPress={onAddToCollection}
                     />
                   ) : undefined
                 }
@@ -281,13 +234,6 @@ function copiesList(copies: readonly DeckPullCopies[]) {
   )
 }
 
-const $flex: ViewStyle = { flex: 1 }
-const $row: ThemedStyle<ViewStyle> = ({ spacing }) => ({
-  flexDirection: "row",
-  alignItems: "center",
-  gap: spacing.xs,
-  minHeight: 44,
-})
 const $container: ThemedStyle<ViewStyle> = ({ spacing }) => ({ flexShrink: 1, gap: spacing.sm })
 const $header: ThemedStyle<ViewStyle> = ({ spacing }) => ({ gap: spacing.xxs })
 const $group: ThemedStyle<ViewStyle> = ({ spacing }) => ({ paddingBottom: spacing.sm })

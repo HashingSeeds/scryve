@@ -1,4 +1,4 @@
-import { deckIssueLines, summarizeDeckIssues, type IssueLabels } from "./DeckIssues"
+import { deckIssueLine, deckIssueLines, summarizeDeckIssues, type IssueLabels } from "./DeckIssues"
 import type { DeckIssue } from "../../../convex/lib/deckRules"
 
 const labels: IssueLabels = {
@@ -120,4 +120,45 @@ it("shows 1-3 distinct ungrouped issues directly inline with no sheet trigger", 
     "Mana Crypt is banned in Commander. Remove it.",
   ])
   expect(summary.hasMore).toBe(false)
+})
+
+describe("deckIssueLine", () => {
+  const guinan: DeckIssue = { code: "copies", name: "Guinan, Ancient Advisor", count: 2, max: 1 }
+  const over: DeckIssue = { ...size, sections: ["commander", "main"], count: 101 }
+
+  it("puts the deck size first, then the first card at fault", () => {
+    expect(deckIssueLine([guinan, over], labels)?.text).toBe(
+      "101 of 100 · Guinan, Ancient Advisor ×2",
+    )
+  })
+
+  it("counts problems past the first two and lists every card at fault with its reason", () => {
+    const line = deckIssueLine([over, guinan, notLegal("Tactical Officer")], labels)
+
+    expect(line?.text).toBe("101 of 100 · Guinan, Ancient Advisor ×2 · +1 more")
+    expect(line?.cards).toEqual(["Guinan, Ancient Advisor", "Tactical Officer"])
+    expect(line?.reasons.get("Tactical Officer")).toBe(
+      "Tactical Officer isn't legal in Commander. Remove it.",
+    )
+  })
+
+  it("names a section other than the main deck", () => {
+    const sideboard: DeckIssue = {
+      code: "size",
+      sections: ["sideboard"],
+      count: 16,
+      target: 15,
+      exact: false,
+    }
+
+    expect(deckIssueLine([sideboard], labels)).toEqual({
+      text: "sideboard 16 of 15",
+      cards: [],
+      reasons: new Map(),
+    })
+  })
+
+  it("is undefined for a legal deck", () => {
+    expect(deckIssueLine([], labels)).toBeUndefined()
+  })
 })

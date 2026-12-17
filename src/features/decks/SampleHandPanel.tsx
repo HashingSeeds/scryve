@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { TouchableOpacity, View } from "react-native"
-import type { TextStyle, ViewStyle } from "react-native"
+import type { ImageStyle, TextStyle, ViewStyle } from "react-native"
 
 import type { FocusedCardDetails } from "@/components/CardFocusDialog"
+import { CardImage } from "@/components/CardImage"
+import { CardSymbolText } from "@/components/CardSymbolText"
 import { SectionHeader } from "@/components/NumberLane"
 import { Text } from "@/components/Text"
 import { TextAction } from "@/components/TextAction"
@@ -11,7 +13,6 @@ import { useAppTheme } from "@/theme/context"
 import { radius } from "@/theme/radius"
 import type { ThemedStyle } from "@/theme/types"
 
-import { analysisToneColor } from "./analysis"
 import { cardSection, printingKey, type DeckCard } from "./deckCards"
 import {
   canMulliganSampleHand,
@@ -22,6 +23,7 @@ import {
   refreshSampleHandDetails,
   summarizeSampleHand,
   toggleSampleSelection,
+  type SampleCard,
   type SampleHandState,
 } from "./sampleHand"
 
@@ -36,7 +38,7 @@ export function SampleHandPanel({
   cards: readonly DeckCard[]
   detailsFor: (card: DeckCard) => FocusedCardDetails | undefined
 }) {
-  const { themed, theme } = useAppTheme()
+  const { themed } = useAppTheme()
   const detailsRef = useRef(detailsFor)
   detailsRef.current = detailsFor
   const cardsRef = useRef(cards)
@@ -51,6 +53,7 @@ export function SampleHandPanel({
     dealSampleHand({ game, format, cards, details: detailsFor }),
   )
   const [showSidePile, setShowSidePile] = useState(false)
+  const [previewId, setPreviewId] = useState<string>()
   const didMount = useRef(false)
   const interactedRef = useRef(false)
   const prevDetailsCountRef = useRef(resolvedDetailsCount)
@@ -220,10 +223,8 @@ export function SampleHandPanel({
           const isSelected = selected.has(index)
           const rowContent = (
             <>
-              <View style={$cardLeft}>
-                <View style={[$dot, { backgroundColor: analysisToneColor(theme, card.tone) }]} />
-                <Text size="sm" weight="medium" numberOfLines={1} text={card.name} style={$flex} />
-              </View>
+              <Text size="sm" weight="medium" numberOfLines={1} text={card.name} style={$flex} />
+              <SampleCost game={game} cost={card.cost} />
               {card.meta ? <Text size="xs" tone="dim" style={$tabular} text={card.meta} /> : null}
             </>
           )
@@ -250,29 +251,31 @@ export function SampleHandPanel({
           }
 
           return (
-            <View key={card.id} testID={`sample-hand-card-${index}`} style={themed($row)}>
-              {rowContent}
+            <View key={card.id}>
+              <TouchableOpacity
+                testID={`sample-hand-card-${index}`}
+                accessibilityRole="button"
+                accessibilityState={{ expanded: previewId === card.id }}
+                style={themed($row)}
+                onPress={() => setPreviewId(previewId === card.id ? undefined : card.id)}
+              >
+                {rowContent}
+              </TouchableOpacity>
+              {previewId === card.id ? <SamplePreview game={game} card={card} /> : null}
             </View>
           )
         })}
 
         {handState.extraDraw ? (
           <View testID="sample-hand-extra-draw" style={[themed($row), themed($extraRow)]}>
-            <View style={$cardLeft}>
-              <View
-                style={[
-                  $dot,
-                  { backgroundColor: analysisToneColor(theme, handState.extraDraw.tone) },
-                ]}
-              />
-              <Text
-                size="sm"
-                weight="medium"
-                numberOfLines={1}
-                text={handState.extraDraw.name}
-                style={$flex}
-              />
-            </View>
+            <Text
+              size="sm"
+              weight="medium"
+              numberOfLines={1}
+              text={handState.extraDraw.name}
+              style={$flex}
+            />
+            <SampleCost game={game} cost={handState.extraDraw.cost} />
             <Text size="xs" tone="dim" tx="decks:analysis.hand.goingSecondDraw" />
           </View>
         ) : null}
@@ -290,7 +293,6 @@ export function SampleHandPanel({
           />
           {handState.sidePile.map((card, index) => (
             <View key={card.id} testID={`sample-hand-side-${index}`} style={themed($sideRow)}>
-              <View style={[$dot, { backgroundColor: analysisToneColor(theme, card.tone) }]} />
               <Text size="xs" tone="dim" numberOfLines={1} text={card.name} style={$flex} />
             </View>
           ))}
@@ -300,17 +302,41 @@ export function SampleHandPanel({
   )
 }
 
-const $flex: ViewStyle = { flex: 1, minWidth: 0 }
-const $tabular: TextStyle = { fontVariant: ["tabular-nums"] }
-const $dot: ViewStyle = { width: 8, height: 8, borderRadius: radius.full, flexShrink: 0 }
-const $touch: ViewStyle = { minHeight: 44, justifyContent: "center" }
-const $cardLeft: ViewStyle = {
-  flex: 1,
-  minWidth: 0,
-  flexDirection: "row",
-  alignItems: "center",
-  gap: 8,
+function SampleCost({ game, cost }: { game: string; cost?: string }) {
+  const { themed } = useAppTheme()
+  if (!cost) return null
+  return /[{}]/.test(cost) ? (
+    <CardSymbolText game={game} size="sm" text={cost} />
+  ) : (
+    <Text size="sm" weight="semiBold" style={[$tabular, themed($costNumber)]} text={cost} />
+  )
 }
+
+function SamplePreview({ game, card }: { game: string; card: SampleCard }) {
+  const { source } = card
+  return (
+    <CardImage
+      testID="sample-hand-preview"
+      game={game}
+      cardId={source.scryfallId ?? source.cardId ?? source.printingId ?? source.providerCardId}
+      source={source.imageUrl ?? source.smallImageUrl}
+      accessibilityLabel={card.name}
+      style={$preview}
+    />
+  )
+}
+
+const $flex: ViewStyle = { flex: 1, minWidth: 0 }
+const $preview: ImageStyle = {
+  width: "70%",
+  maxWidth: 300,
+  aspectRatio: 488 / 680,
+  alignSelf: "center",
+  marginVertical: 8,
+}
+const $tabular: TextStyle = { fontVariant: ["tabular-nums"] }
+const $touch: ViewStyle = { minHeight: 44, justifyContent: "center" }
+const $costNumber: ThemedStyle<TextStyle> = ({ colors }) => ({ color: colors.brandText })
 const $panel: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   paddingVertical: spacing.md,
   gap: spacing.sm,

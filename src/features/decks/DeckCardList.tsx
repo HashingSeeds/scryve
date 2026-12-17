@@ -1,27 +1,21 @@
-import { useEffect, useMemo, useState, type ReactElement, type ReactNode } from "react"
+import { useCallback, useEffect, useMemo, useState, type ReactElement, type ReactNode } from "react"
 import { Platform, View } from "react-native"
-import type { ViewStyle } from "react-native"
+import type { TextStyle, ViewStyle } from "react-native"
 import { SectionList } from "@legendapp/list/section-list"
 
+import { Button } from "@/components/Button"
 import { Text } from "@/components/Text"
 import { TextAction } from "@/components/TextAction"
 import { resolveDeckCardRowMeta } from "@/features/collection/cardRowMeta"
 import { useCatalogSync } from "@/features/collection/catalogSync"
 import { useCollectionRevision } from "@/features/collection/collectionStore"
 import { computeDeckOwnershipViews } from "@/features/collection/deckOwnership"
-import {
-  NO_STORE_PICKS,
-  STORES,
-  planStoreCheckout,
-  usePreferredCheckoutCondition,
-  usePreferredCheckoutStore,
-  type StorePicks,
-} from "@/features/collection/storeCheckout"
+import { NO_STORE_PICKS, type StorePicks } from "@/features/collection/storeCheckout"
 import { StoreCheckoutSheet } from "@/features/collection/StoreCheckoutSheet"
 import { supportsStoreCheckout } from "@/features/collection/systemCapabilities"
-import { gameName, localizedDeckSections } from "@/features/game/playSystems"
+import { formatName, localizedDeckSections } from "@/features/game/playSystems"
 import { prereleaseBuild } from "@/features/updates/appUpdate"
-import { formatCurrency } from "@/i18n/format"
+import { joinParts } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
 import { catalogDb } from "@/storage/catalogDb"
 import { useAppTheme } from "@/theme/context"
@@ -33,23 +27,31 @@ import { buildSections } from "./deckBuild"
 import { DeckBuildTools } from "./DeckBuildTools"
 import { CatalogResultRow, DeckCardRow, DeckCardSectionHeader } from "./DeckCardRow"
 import { cardSection, printingKey, totalQuantity, type DeckCard } from "./deckCards"
-import { moveTarget, sideboardSection } from "./deckDraft"
-import { DeckIssues, useDeckIssues } from "./DeckIssues"
+import { sideboardSection } from "./deckDraft"
+import { deckIssueLine, useDeckIssues } from "./DeckIssues"
 import { searchCardEntry, type SearchCard } from "./searchCardEntry"
 import { useCatalogSuggestions } from "./useCatalogSuggestions"
 import { identitySection } from "../../../convex/lib/systems"
 
-/** why: the owner's Build tab and a shared deck draw one list, so a viewer sees the same analysis, filter, ownership and issues; each screen brings its own header and actions. */
+export type DeckPageAction = {
+  label: string
+  testID: string
+  onPress?: () => void
+  disabled?: boolean
+}
+
+/** why: the owner's deck page and a shared deck draw one list, so a viewer sees the same analysis, filter, ownership and issues; each screen brings its own header and actions. */
 export function DeckCardList({
   header,
+  actions,
+  afterActions,
   notice,
   footer,
   game,
   format,
   cards,
   analysis,
-  editing,
-  disabled,
+  built,
   commanderDisabled,
   canAdd,
   addDisabled,
@@ -58,14 +60,13 @@ export function DeckCardList({
   onAdd,
   onQueryChange,
   onChooseCommander,
-  onAddToCollection,
+  onMarkOwned,
   onFocus,
-  onIncrement,
-  onDecrement,
-  onMove,
 }: {
   /** why: hidden while the player searches, so results stay above the keyboard. */
   header: ReactNode
+  actions?: { lead: DeckPageAction; trail?: DeckPageAction; hand?: boolean }
+  afterActions?: ReactNode
   notice?: ReactNode
   footer?: ReactElement
   game: string
@@ -73,40 +74,53 @@ export function DeckCardList({
   cards: DeckCard[]
   /** why: the owner's screen starts analysis at deck open, before this list mounts. */
   analysis: ReturnType<typeof useDeckAnalysis>
-  editing: boolean
-  disabled?: boolean
+  built?: boolean
   commanderDisabled?: boolean
   /** why: also gates catalog results when a filter matches nothing in the deck. */
   canAdd: boolean
-  /** why: rows can be locked (cached cards) while adding stays open, so Browse and catalog adds only wait on a save in flight. */
+  /** why: rows can be locked (cached cards) while adding stays open, so filters and catalog adds only wait on a save in flight. */
   addDisabled?: boolean
   cardsUnavailable?: boolean
   onFind?: () => void
   onAdd?: (card: DeckCard) => void
   onQueryChange?: () => void
   onChooseCommander?: () => void
-  onAddToCollection?: () => void
+  onMarkOwned?: () => void
   onFocus: (card: DeckCard) => void
-  onIncrement: (card: DeckCard) => void
-  onDecrement: (card: DeckCard) => void
-  onMove?: (card: DeckCard) => void
 }) {
   const { themed } = useAppTheme()
-  const [analysisOpen, setAnalysisOpen] = useState(false)
+  const [analysisSheet, setAnalysisSheet] = useState<"overview" | "hand">()
   const [checkoutOpen, setCheckoutOpen] = useState(false)
   const [includeSideboard, setIncludeSideboard] = useState(false)
   const [printingPicks, setPrintingPicks] = useState<StorePicks>(NO_STORE_PICKS)
   const [query, setQuery] = useState("")
   const [searchFocused, setSearchFocused] = useState(false)
+  const [showingIssues, setShowingIssues] = useState(false)
   // why: the ownership chain is hundreds of sqlite reads, so it settles one commit after the list mounts; rows paint first and show placeholders until then.
   const [settled, setSettled] = useState(false)
   useEffect(() => setSettled(true), [])
   const deckSections = localizedDeckSections(game, format)
+  const sectionLabel = useCallback(
+    (id: string) => deckSections.find((section) => section.id === id)?.label ?? id,
+    [deckSections],
+  )
+  const issues = useDeckIssues(game, format, cards)
+  const issueLine = useMemo(
+    () => deckIssueLine(issues, { section: sectionLabel, format: (id) => formatName(game, id) }),
+    [game, issues, sectionLabel],
+  )
+  // why: the filter ends on its own once the last card at fault is fixed.
+  const issueFilter = showingIssues && issueLine?.cards.length ? issueLine : undefined
   // why: matching folds case and accents, so "elesh" finds "Elesh Norn" and "jace" the Planeswalker.
   const queryKey = query.trim().length >= 2 ? matchKey(query) : ""
   const queriedCards = useMemo(
-    () => (queryKey ? cards.filter((card) => matchKey(card.name).includes(queryKey)) : cards),
-    [cards, queryKey],
+    () =>
+      cards.filter(
+        (card) =>
+          (!queryKey || matchKey(card.name).includes(queryKey)) &&
+          (!issueFilter || issueFilter.reasons.has(card.name)),
+      ),
+    [cards, issueFilter, queryKey],
   )
   const catalogSearch = useCatalogSuggestions(
     game,
@@ -123,6 +137,7 @@ export function DeckCardList({
   )
   if (
     !queryKey &&
+    !issueFilter &&
     onChooseCommander &&
     !sections.some((section) => section.board === "commander")
   ) {
@@ -201,49 +216,46 @@ export function DeckCardList({
       catalogDb.hasPrices(game)
     )
   }, [catalogSync.version, checkoutSupported, game, showOwnership])
-  const preferredStore = usePreferredCheckoutStore(game)
-  const preferredCondition = usePreferredCheckoutCondition()
-  // why: the bar shows what the Buy missing sheet charges at the player's chosen store and condition, so the two totals agree.
-  const checkoutPlan = useMemo(
-    () =>
-      checkoutSupported && ownership && ownership.missingCards > 0
-        ? planStoreCheckout(
-            game,
-            ownership.items,
-            preferredStore,
-            printingPicks[preferredStore],
-            preferredCondition,
-          )
-        : undefined,
-    [checkoutSupported, game, ownership, preferredStore, printingPicks, preferredCondition],
-  )
-  const missingCents = checkoutPlan?.totalCents ?? 0
-  // why: the total only covers copies with a usable price; excluded or unpriced copies must not read as included.
-  const pricedMissingCopies =
-    checkoutPlan?.lines.reduce(
-      (sum, line) => sum + (line.unitCents !== undefined ? line.item.missing : 0),
-      0,
-    ) ?? 0
-  const missingLine =
-    !ownership || ownership.missingCards === 0
-      ? undefined
-      : pricedMissingCopies > 0 && missingCents > 0 && pricedMissingCopies < ownership.missingCards
-        ? translate("decks:collection.ownershipMissingPartial", {
-            missing: ownership.missingCards,
-            cost: formatCurrency(missingCents, "USD"),
-            priced: pricedMissingCopies,
-            store: STORES[preferredStore],
-          })
-        : missingCents > 0 && pricedMissingCopies >= ownership.missingCards
-          ? translate("decks:collection.ownershipMissing", {
-              missing: ownership.missingCards,
-              cost: formatCurrency(missingCents, "USD"),
-            })
-          : translate("decks:collection.ownershipMissingNoPrice", {
-              missing: ownership.missingCards,
-            })
-  const issues = useDeckIssues(game, format, cards)
-  const sectionLabel = (id: string) => deckSections.find((section) => section.id === id)?.label
+  const openCheckout = () => {
+    if (
+      commanderSideboard &&
+      !includeSideboard &&
+      ownership?.missingCards === 0 &&
+      buyMissingCount > 0
+    ) {
+      setIncludeSideboard(true)
+    }
+    setCheckoutOpen(true)
+  }
+  const hand = Boolean(actions?.hand && analysis && hasCards)
+  const actionRow = actions
+    ? [
+        { ...actions.lead, primary: true },
+        ...(catalogReady && ownership
+          ? [
+              {
+                label:
+                  buyMissingCount > 0
+                    ? translate("decks:deckView.buyCount", { count: buyMissingCount })
+                    : translate("decks:deckView.buy"),
+                testID: "deck-buy-missing",
+                onPress: openCheckout,
+              },
+            ]
+          : []),
+        ...(hand
+          ? [
+              {
+                label: translate("decks:deckView.hand"),
+                testID: "deck-sample-hand",
+                onPress: () => setAnalysisSheet("hand"),
+              },
+            ]
+          : actions.trail
+            ? [actions.trail]
+            : []),
+      ]
+    : []
   return (
     <>
       <SectionList
@@ -262,72 +274,22 @@ export function DeckCardList({
         ListHeaderComponent={
           <>
             {searching ? null : header}
-            {!searching && ownership ? (
-              <View testID="deck-ownership-bar" style={themed($ownershipStrip)}>
-                <View style={$flex}>
-                  <Text
-                    size="xs"
-                    weight="medium"
-                    text={translate("decks:collection.ownershipSummary", {
-                      owned: ownership.ownedCards,
-                      total: ownership.totalCards,
-                    })}
+            {!searching && actionRow.length > 0 ? (
+              <View style={themed($actions)}>
+                {actionRow.map((action) => (
+                  <Button
+                    key={action.testID}
+                    testID={action.testID}
+                    text={action.label}
+                    preset={"primary" in action ? "primary" : undefined}
+                    disabled={action.disabled || !action.onPress}
+                    style={$action}
+                    onPress={action.onPress}
                   />
-                  <Text
-                    size="xs"
-                    tone="dim"
-                    text={
-                      ownership.missingCards === 0
-                        ? translate("decks:collection.ownershipComplete")
-                        : (missingLine ?? "")
-                    }
-                  />
-                  {ownership.missingCards > 0 && !checkoutSupported ? (
-                    <Text
-                      testID="deck-checkout-unavailable"
-                      size="xs"
-                      tone="dim"
-                      tx="decks:collection.checkoutUnavailable"
-                      txOptions={{ game: gameName(game) }}
-                    />
-                  ) : null}
-                </View>
-                <View style={themed($stripActions)}>
-                  {ownership.missingCards > 0 && onAddToCollection ? (
-                    <TextAction
-                      testID="deck-add-to-collection"
-                      tx="decks:collection.addToCollection"
-                      size="xs"
-                      style={$touch}
-                      onPress={onAddToCollection}
-                    />
-                  ) : null}
-                  {catalogReady ? (
-                    <TextAction
-                      testID="deck-buy-missing"
-                      tx={
-                        buyMissingCount > 0
-                          ? "decks:collection.buyMissing"
-                          : "decks:collection.buyDeck"
-                      }
-                      size="xs"
-                      style={$touch}
-                      onPress={() => {
-                        if (
-                          commanderSideboard &&
-                          !includeSideboard &&
-                          ownership.missingCards === 0 &&
-                          buyMissingCount > 0
-                        ) {
-                          setIncludeSideboard(true)
-                        }
-                        setCheckoutOpen(true)
-                      }}
-                    />
-                  ) : null}
-                </View>
+                ))}
               </View>
             ) : null}
+            {searching ? null : afterActions}
             <DeckBuildTools
               analysis={hasCards ? analysis?.analysis : undefined}
               findDisabled={addDisabled || !canAdd}
@@ -344,8 +306,51 @@ export function DeckCardList({
                 setSearchFocused(false)
               }}
               onFind={onFind}
-              onAnalysis={() => setAnalysisOpen(true)}
+              onAnalysis={() => setAnalysisSheet("overview")}
             />
+            {!searching && ownership ? (
+              <View testID="deck-ownership-bar" style={themed($line)}>
+                <Text
+                  size="xs"
+                  tone="dim"
+                  style={$flex}
+                  text={joinParts([
+                    built
+                      ? translate("decks:built.on")
+                      : translate("decks:collection.ownedShort", {
+                          owned: ownership.ownedCards,
+                          total: ownership.totalCards,
+                        }),
+                    ownership.missingCards > 0
+                      ? translate("decks:collection.missingCount", {
+                          count: ownership.missingCards,
+                        })
+                      : undefined,
+                  ])}
+                />
+                {ownership.missingCards > 0 && onMarkOwned ? (
+                  <TextAction
+                    testID="deck-add-to-collection"
+                    tx="decks:collection.markOwned"
+                    size="xs"
+                    onPress={onMarkOwned}
+                  />
+                ) : null}
+              </View>
+            ) : null}
+            {!searching && hasCards && issueLine ? (
+              <View testID="deck-issues" style={themed($line)}>
+                <Text size="xs" style={[$flex, themed($issueText)]} text={issueLine.text} />
+                {issueLine.cards.length > 0 ? (
+                  <TextAction
+                    testID="deck-issues-show"
+                    tx={issueFilter ? "decks:issues.showAll" : "decks:issues.show"}
+                    size="xs"
+                    onPress={() => setShowingIssues(!issueFilter)}
+                  />
+                ) : null}
+              </View>
+            ) : null}
             {queryKey !== "" &&
             queriedCards.length === 0 &&
             catalogSearch.suggestions.length === 0 &&
@@ -353,13 +358,6 @@ export function DeckCardList({
               <Text size="sm" tone="dim" tx="decks:build.noMatches" />
             ) : null}
             {searching ? null : notice}
-            {!searching && hasCards ? (
-              <DeckIssues
-                game={game}
-                issues={issues}
-                sectionLabel={(id) => sectionLabel(id) ?? id}
-              />
-            ) : null}
           </>
         }
         renderSectionHeader={({ section }) => (
@@ -382,33 +380,21 @@ export function DeckCardList({
               />
             )
           }
-          const to = editing && onMove ? moveTarget({ game, format }, item) : undefined
           const meta = rowMeta?.get(item)
+          // why: the Missing tag points at Mark owned, so a viewer who can't mark owned sees no tag.
+          const tagsMissing = onMarkOwned !== undefined || (meta?.owned ?? 0) > 0
           return (
             <DeckCardRow
               card={item}
               game={game}
               format={format}
-              editing={editing}
+              editing={false}
               subtitle={analysis?.detailsFor(item)?.typeLine}
+              issue={issueFilter?.reasons.get(item.name)}
               priceCents={meta?.priceCents}
-              owned={meta?.owned}
-              needed={meta?.needed}
-              disabled={disabled}
+              owned={tagsMissing ? meta?.owned : undefined}
+              needed={tagsMissing ? meta?.needed : undefined}
               onFocus={onFocus}
-              onIncrement={onIncrement}
-              onDecrement={onDecrement}
-              move={
-                to && onMove
-                  ? {
-                      label: translate("decks:cardRow.move", {
-                        card: item.name,
-                        section: sectionLabel(to) ?? to,
-                      }),
-                      onPress: () => onMove(item),
-                    }
-                  : undefined
-              }
             />
           )
         }}
@@ -432,11 +418,12 @@ export function DeckCardList({
       ) : null}
       {analysis ? (
         <DeckAnalysisSheet
-          visible={analysisOpen}
+          visible={analysisSheet !== undefined}
+          initialTab={analysisSheet}
           analysis={analysis.analysis}
           cards={cards}
           detailsFor={analysis.detailsFor}
-          onClose={() => setAnalysisOpen(false)}
+          onClose={() => setAnalysisSheet(undefined)}
           onChooseCommander={onChooseCommander}
         />
       ) : null}
@@ -454,12 +441,7 @@ const NATIVE_LIST_PROPS = Platform.select({
   } as const,
 })
 const $flex: ViewStyle = { flex: 1 }
-const $touch: ViewStyle = {
-  minWidth: 44,
-  minHeight: 44,
-  alignItems: "center",
-  justifyContent: "center",
-}
+const $action: ViewStyle = { flex: 1, minHeight: 44 }
 // why: Legend List's web build styles a plain div, so RN-only keys like paddingHorizontal and alignSelf do nothing there.
 export const $deckListContent: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   paddingLeft: spacing.md,
@@ -470,14 +452,15 @@ export const $deckListContent: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   marginLeft: "auto",
   marginRight: "auto",
 })
-const $ownershipStrip: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+const $actions: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  flexDirection: "row",
+  gap: spacing.xs,
+  paddingTop: spacing.md,
+})
+const $line: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   flexDirection: "row",
   alignItems: "center",
   gap: spacing.sm,
-  paddingTop: spacing.xs,
+  minHeight: 32,
 })
-const $stripActions: ThemedStyle<ViewStyle> = ({ spacing }) => ({
-  flexDirection: "row",
-  alignItems: "center",
-  gap: spacing.sm,
-})
+const $issueText: ThemedStyle<TextStyle> = ({ colors }) => ({ color: colors.brandText })
