@@ -68,6 +68,7 @@ function source(eventView: EventView): EventSource {
 }
 
 jest.mock("expo-router", () => ({ router: { push: jest.fn(), dismissTo: jest.fn() } }))
+jest.unmock("@legendapp/list/react-native")
 
 // why: the row list draws nothing until it knows its size, which only a device's layout pass reports.
 function renderEvent(events: EventSource, props: Partial<Parameters<typeof EventScreen>[0]> = {}) {

@@ -34,9 +34,6 @@ let mockManifest:
       capabilities: Record<string, { technical: string; release: string }>
     }>
   | undefined
-jest.mock("@legendapp/list/react-native", () =>
-  require("../../../test/support/legendListAsFlatList"),
-)
 jest.mock("convex/react", () => ({
   useConvex: () => mockClient,
   useAction: () => mockDetailsAction,

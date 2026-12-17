@@ -30,9 +30,6 @@ jest.mock("convex/react", () => ({
   useAction: () => mockAction,
   useConvexConnectionState: () => mockConnection,
 }))
-jest.mock("@legendapp/list/react-native", () =>
-  require("../../../test/support/legendListAsFlatList"),
-)
 jest.mock("expo-clipboard", () => ({
   setStringAsync: jest.fn(async () => true),
 }))
