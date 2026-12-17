@@ -19,6 +19,9 @@ const POKEMON_FOIL_TREATMENTS = new Set([
   "poké ball foil",
   "poke ball foil",
   "master ball foil",
+  "poké ball pattern",
+  "poke ball pattern",
+  "master ball pattern",
 ])
 
 export function isFoilTreatmentVariant(variant: string | undefined): boolean {
@@ -65,43 +68,31 @@ export function finishChoicesForPrinting(
   allPrintings: readonly CatalogPrinting[],
   gameFinishes: readonly CardFinish[],
 ): FinishChoice[] {
-  const currentIsFoilTreatment = isFoilTreatmentVariant(current.variant)
-  // why: stamped retailer promos or championship decks stay locked to their own copy finishes instead of jumping back to the main set when tapping Finish.
-  if (current.variant && !currentIsFoilTreatment) {
-    return gameFinishes
-      .filter((option) => current.finishes.includes(option))
-      .map((finish) => ({ key: finish, finish, printing: current }))
+  const siblings = allPrintings.filter(
+    (candidate) =>
+      candidate.printingId === current.printingId || samePrintingSibling(game, current, candidate),
+  )
+  if (!siblings.some((candidate) => candidate.printingId === current.printingId)) {
+    siblings.unshift(current)
   }
-
-  const basePrinting = currentIsFoilTreatment
-    ? (allPrintings.find(
-        (candidate) => !candidate.variant && samePrintingSibling(game, current, candidate),
-      ) ?? current)
-    : current
+  const basePrinting = current.variant ? siblings.find((candidate) => !candidate.variant) : current
 
   const choices: FinishChoice[] = []
-  if (!basePrinting.variant) {
+  if (basePrinting) {
     for (const finish of gameFinishes) {
       if (basePrinting.finishes.includes(finish)) {
         choices.push({ key: finish, finish, printing: basePrinting })
       }
     }
-  } else {
-    choices.push({
-      key: `variant:${basePrinting.variant.toLowerCase()}`,
-      finish: preferredFinish(basePrinting, "foil"),
-      variant: basePrinting.variant,
-      printing: basePrinting,
-    })
   }
 
-  const seenVariants = new Set<string>(
-    choices.flatMap((choice) => (choice.variant ? [choice.variant.toLowerCase()] : [])),
-  )
-  for (const candidate of allPrintings) {
-    if (candidate.printingId === basePrinting.printingId) continue
-    if (!isFoilTreatmentVariant(candidate.variant) || !candidate.variant) continue
-    if (!samePrintingSibling(game, basePrinting, candidate)) continue
+  const seenVariants = new Set<string>()
+  const orderedSiblings = [
+    ...siblings.filter((candidate) => candidate.printingId === current.printingId),
+    ...siblings.filter((candidate) => candidate.printingId !== current.printingId),
+  ]
+  for (const candidate of orderedSiblings) {
+    if (!candidate.variant) continue
     const key = candidate.variant.toLowerCase()
     if (seenVariants.has(key)) continue
     seenVariants.add(key)

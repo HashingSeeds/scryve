@@ -290,6 +290,215 @@ describe("pokemonPrintingsAndPrices", () => {
     })
   })
 
+  it("emits every unmatched TCGplayer product as a variant linked to its base set by name and number", async () => {
+    const unmatchedRoutes: Record<string, unknown> = {
+      "https://api.tcgdex.net/v2/en/sets": [
+        { id: "sv06", name: "Twilight Masquerade", cardCount: { official: 167, total: 226 } },
+      ],
+      "https://api.tcgdex.net/v2/en/sets/sv06": {
+        id: "sv06",
+        name: "Twilight Masquerade",
+        abbreviation: { official: "TWM" },
+        cardCount: { official: 167, total: 226 },
+        releaseDate: "2024-05-24",
+        cards: [
+          {
+            id: "sv06-12",
+            localId: "012",
+            name: "Phantump",
+            image: "https://assets.tcgdex.net/en/sv/sv06/12",
+          },
+        ],
+      },
+      "https://tcgcsv.com/tcgplayer/3/groups": {
+        results: [
+          { groupId: 23473, name: "SV06: Twilight Masquerade", abbreviation: "TWM" },
+          {
+            groupId: 23561,
+            name: "Trick or Trade BOOster Bundle 2024",
+            abbreviation: "TTBB24",
+          },
+          { groupId: 24163, name: "McDonald's Promos 2024", abbreviation: "M24" },
+        ],
+      },
+      "https://tcgcsv.com/tcgplayer/3/23473/products": {
+        results: [
+          {
+            productId: 550056,
+            name: "Phantump",
+            cleanName: "Phantump",
+            groupId: 23473,
+            extendedData: [
+              { name: "Number", value: "012/167" },
+              { name: "Rarity", value: "Common" },
+            ],
+          },
+        ],
+      },
+      "https://tcgcsv.com/tcgplayer/3/23473/prices": {
+        results: [{ productId: 550056, subTypeName: "Normal", marketPrice: 0.08 }],
+      },
+      "https://tcgcsv.com/tcgplayer/3/23561/products": {
+        results: [
+          {
+            productId: 558713,
+            name: "Trick or Trade BOOster Bundle 2024 (35 mini packs)",
+            cleanName: "Trick or Trade BOOster Bundle 2024 35 mini packs",
+            groupId: 23561,
+            extendedData: [],
+          },
+          {
+            productId: 570363,
+            name: "Phantump",
+            cleanName: "Phantump",
+            groupId: 23561,
+            imageUrl: "https://tcgplayer-cdn.tcgplayer.com/product/570363_200w.jpg",
+            extendedData: [
+              { name: "Number", value: "012/167" },
+              { name: "Rarity", value: "Common" },
+            ],
+          },
+        ],
+      },
+      "https://tcgcsv.com/tcgplayer/3/23561/prices": {
+        results: [{ productId: 570363, subTypeName: "Normal", marketPrice: 0.19 }],
+      },
+      "https://tcgcsv.com/tcgplayer/3/24163/products": {
+        results: [
+          {
+            productId: 700001,
+            name: "Pikachu (Cosmos Holo)",
+            cleanName: "Pikachu Cosmos Holo",
+            groupId: 24163,
+            imageUrl: "https://tcgplayer-cdn.tcgplayer.com/product/700001_200w.jpg",
+            extendedData: [
+              { name: "Number", value: "001/015" },
+              { name: "Rarity", value: "Holo Rare" },
+            ],
+          },
+        ],
+      },
+      "https://tcgcsv.com/tcgplayer/3/24163/prices": {
+        results: [{ productId: 700001, subTypeName: "Holofoil", marketPrice: 0.5 }],
+      },
+    }
+    const entries: Record<string, unknown>[] = []
+    const fetcher = mockFetcher(unmatchedRoutes)
+    const { printingsPack, pricesPack } = await buildPokemonPrintingsAndPrices(fetcher, (entry) =>
+      entries.push(entry),
+    )
+
+    const decodedPrintings = decodeMtgPrintingsPack(printingsPack)
+    expect(decodedPrintings.printings).toHaveLength(3)
+    expect(decodedPrintings.printings).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          printingId: "tcg:570363",
+          name: "Phantump",
+          setCode: "twm",
+          collectorNumber: "012/167",
+          rarity: "common",
+          finishes: ["nonfoil"],
+          tcgplayerId: 570363,
+          variant: "Trick or Trade 2024",
+        }),
+        expect.objectContaining({
+          printingId: "tcg:700001",
+          name: "Pikachu",
+          setCode: "m24",
+          collectorNumber: "001/015",
+          finishes: ["foil"],
+          variant: "McDonald's Promos 2024 · Cosmos Holo",
+        }),
+      ]),
+    )
+    expect(decodedPrintings.printings.find((row) => row.printingId === "sv06-12")).toMatchObject({
+      setCode: "twm",
+      collectorNumber: "012/167",
+      finishes: ["nonfoil"],
+      tcgplayerId: 550056,
+    })
+    const decodedPrices = decodeMtgPricesPack(pricesPack)
+    expect(
+      priceCentsForFinish(
+        decodedPrices.prices.find((e) => e.printingId === "tcg:570363"),
+        "nonfoil",
+      ),
+    ).toBe(19)
+    expect(
+      priceCentsForFinish(
+        decodedPrices.prices.find((e) => e.printingId === "tcg:700001"),
+        "foil",
+      ),
+    ).toBe(50)
+    expect(entries.find((e) => e.event === "pokemon_catalog_joined")).toMatchObject({
+      supplementalGroups: 2,
+      supplementalCards: 2,
+      mainSetVariants: 0,
+      totalCards: 3,
+    })
+  })
+
+  it("fills an unpriced base row from an unmatched base-set group instead of duplicating it as a variant", async () => {
+    const baseSetRoutes: Record<string, unknown> = {
+      "https://api.tcgdex.net/v2/en/sets": [
+        { id: "sm1", name: "Sun & Moon", cardCount: { official: 149, total: 163 } },
+      ],
+      "https://api.tcgdex.net/v2/en/sets/sm1": {
+        id: "sm1",
+        name: "Sun & Moon",
+        abbreviation: { official: "SUM" },
+        cardCount: { official: 149, total: 163 },
+        releaseDate: "2017-02-03",
+        cards: [
+          {
+            id: "sm1-1",
+            localId: "1",
+            name: "Caterpie",
+            image: "https://assets.tcgdex.net/en/sm/sm1/1",
+          },
+        ],
+      },
+      "https://tcgcsv.com/tcgplayer/3/groups": {
+        results: [{ groupId: 1863, name: "SM Base Set", abbreviation: "SM" }],
+      },
+      "https://tcgcsv.com/tcgplayer/3/1863/products": {
+        results: [
+          {
+            productId: 126872,
+            name: "Caterpie",
+            cleanName: "Caterpie",
+            groupId: 1863,
+            imageUrl: "https://tcgplayer-cdn.tcgplayer.com/product/126872_200w.jpg",
+            extendedData: [
+              { name: "Number", value: "001/149" },
+              { name: "Rarity", value: "Common" },
+            ],
+          },
+        ],
+      },
+      "https://tcgcsv.com/tcgplayer/3/1863/prices": {
+        results: [{ productId: 126872, subTypeName: "Normal", marketPrice: 0.05 }],
+      },
+    }
+    const { printingsPack, pricesPack } = await buildPokemonPrintingsAndPrices(
+      mockFetcher(baseSetRoutes),
+    )
+    const decodedPrintings = decodeMtgPrintingsPack(printingsPack)
+    expect(decodedPrintings.printings).toHaveLength(1)
+    expect(decodedPrintings.printings[0]).toMatchObject({
+      printingId: "sm1-1",
+      setCode: "sum",
+      collectorNumber: "1/149",
+      rarity: "common",
+      finishes: ["nonfoil"],
+      tcgplayerId: 126872,
+    })
+    expect(decodedPrintings.printings[0]?.variant).toBeUndefined()
+    const decodedPrices = decodeMtgPricesPack(pricesPack)
+    expect(priceCentsForFinish(decodedPrices.prices[0], "nonfoil")).toBe(5)
+  })
+
   it("uploads gzipped Pokémon printings and prices packs to R2", async () => {
     const uploaded = new Map<string, unknown>()
     const fetcher = mockFetcher(routes, (url, body) => {

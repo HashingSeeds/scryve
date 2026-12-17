@@ -46,10 +46,7 @@ import {
   useCatalogSync,
 } from "@/features/collection/catalogSync"
 import { COLLECTION_GAMES, collectionGameLabel } from "@/features/collection/collectionGames"
-import {
-  finishChoicesForPrinting,
-  isFoilTreatmentVariant,
-} from "@/features/collection/printingFinishes"
+import { finishChoicesForPrinting } from "@/features/collection/printingFinishes"
 import { PrintingPickerSheet } from "@/features/collection/PrintingPickerSheet"
 import type { CollectionGame } from "@/features/collection/systemCapabilities"
 import {
@@ -1516,20 +1513,20 @@ export function CardScanner({
 
   function barItems(card: ScannedCard): ScanBarItem[] {
     const editsCopy = Boolean((onScanPrinting || deck) && onUpdatePrinting && lastPrinting)
-    const activeFoilVariant =
-      lastPrinting?.variant && isFoilTreatmentVariant(lastPrinting.variant)
-        ? lastPrinting.variant
-        : undefined
+    const activeVariant = lastPrinting?.variant
     const items: ScanBarItem[] = []
     if (editsCopy && lastPrinting) {
-      const currentChoiceIndex = lastFinishChoices.findIndex(
-        (choice) =>
-          choice.printing.printingId === lastPrinting.printingId && choice.finish === card.finish,
+      const currentChoiceIndex = lastFinishChoices.findIndex((choice) =>
+        activeVariant
+          ? choice.variant?.toLowerCase() === activeVariant.toLowerCase()
+          : choice.printing.printingId === lastPrinting.printingId &&
+            !choice.variant &&
+            choice.finish === card.finish,
       )
       items.push({
         key: "finish",
-        label: activeFoilVariant ?? translate(`decks:cardScan.finish.${card.finish}`),
-        tone: card.finish === "nonfoil" && !activeFoilVariant ? "dim" : "tint",
+        label: activeVariant ?? translate(`decks:cardScan.finish.${card.finish}`),
+        tone: card.finish === "nonfoil" && !activeVariant ? "dim" : "tint",
         onPress:
           lastFinishChoices.length > 1
             ? () => {

@@ -38,6 +38,8 @@ describe("printingFinishes", () => {
     expect(isFoilTreatmentVariant("Galaxy Foil")).toBe(true)
     expect(isFoilTreatmentVariant("Surge Foil")).toBe(true)
     expect(isFoilTreatmentVariant("Cracked Ice Holo")).toBe(true)
+    expect(isFoilTreatmentVariant("Poké Ball Pattern")).toBe(true)
+    expect(isFoilTreatmentVariant("Master Ball Pattern")).toBe(true)
     expect(isFoilTreatmentVariant("Cosmos Holo · Gamestop Exclusive")).toBe(false)
     expect(isFoilTreatmentVariant("Prize Pack · Cosmos Holo")).toBe(false)
     expect(isFoilTreatmentVariant("2022 · Ondrej Skubal")).toBe(false)
@@ -84,6 +86,7 @@ describe("printingFinishes", () => {
     ).toEqual([
       ["foil", "me03-050", "foil"],
       ["reverse_holo", "me03-050", "reverse_holo"],
+      ["variant:cosmos holo · gamestop exclusive", "tcg:685555", "foil"],
       ["variant:cosmos holo", "tcg:709697", "foil"],
     ])
 
@@ -93,7 +96,12 @@ describe("printingFinishes", () => {
         "foil",
         "reverse_holo",
       ]).map((c) => c.key),
-    ).toEqual(["foil", "reverse_holo", "variant:cosmos holo"])
+    ).toEqual([
+      "foil",
+      "reverse_holo",
+      "variant:cosmos holo",
+      "variant:cosmos holo · gamestop exclusive",
+    ])
 
     expect(
       finishChoicesForPrinting("pokemon", gengarGamestop, all, [
@@ -101,13 +109,110 @@ describe("printingFinishes", () => {
         "foil",
         "reverse_holo",
       ]).map((c) => [c.key, c.printing.printingId]),
-    ).toEqual([["foil", "tcg:685555"]])
+    ).toEqual([
+      ["foil", "me03-050"],
+      ["reverse_holo", "me03-050"],
+      ["variant:cosmos holo · gamestop exclusive", "tcg:685555"],
+      ["variant:cosmos holo", "tcg:709697"],
+    ])
 
     expect(sortPrintingsForPicker("pokemon", all, "me03-050").map((p) => p.printingId)).toEqual([
       "me03-050",
       "tcg:709697",
       "tcg:685555",
       "base3-5",
+    ])
+  })
+
+  it("cycles stamped and pattern Pokémon siblings alongside the base finishes", () => {
+    const base = pokemonRow({
+      printingId: "sv06-12",
+      name: "Phantump",
+      setCode: "twm",
+      collectorNumber: "012/167",
+      finishes: ["nonfoil", "reverse_holo"],
+    })
+    const trickOrTrade = pokemonRow({
+      printingId: "tcg:570363",
+      name: "Phantump",
+      setCode: "twm",
+      collectorNumber: "012/167",
+      finishes: ["nonfoil"],
+      variant: "Trick or Trade 2024",
+    })
+    const ballPattern = pokemonRow({
+      printingId: "tcg:999",
+      name: "Phantump",
+      setCode: "twm",
+      collectorNumber: "012/167",
+      finishes: ["foil"],
+      variant: "Poké Ball Pattern",
+    })
+    const otherPrinting = pokemonRow({
+      printingId: "sv01-12",
+      name: "Phantump",
+      setCode: "sv01",
+      collectorNumber: "012/198",
+      finishes: ["nonfoil"],
+    })
+    const all = [base, trickOrTrade, ballPattern, otherPrinting]
+
+    expect(
+      finishChoicesForPrinting("pokemon", base, all, ["nonfoil", "foil", "reverse_holo"]).map(
+        (c) => [c.key, c.printing.printingId, c.finish],
+      ),
+    ).toEqual([
+      ["nonfoil", "sv06-12", "nonfoil"],
+      ["reverse_holo", "sv06-12", "reverse_holo"],
+      ["variant:trick or trade 2024", "tcg:570363", "nonfoil"],
+      ["variant:poké ball pattern", "tcg:999", "foil"],
+    ])
+    expect(
+      finishChoicesForPrinting("pokemon", trickOrTrade, all, [
+        "nonfoil",
+        "foil",
+        "reverse_holo",
+      ]).map((c) => c.key),
+    ).toEqual([
+      "nonfoil",
+      "reverse_holo",
+      "variant:trick or trade 2024",
+      "variant:poké ball pattern",
+    ])
+  })
+
+  it("keeps the current non-variant printing as the base when another same-set printing exists", () => {
+    const main = mtgRow({
+      printingId: "woe-278",
+      name: "Llanowar Elves",
+      setCode: "woe",
+      collectorNumber: "278",
+      finishes: ["nonfoil", "foil"],
+    })
+    const other = mtgRow({
+      printingId: "woe-277",
+      name: "Llanowar Elves",
+      setCode: "woe",
+      collectorNumber: "277",
+      finishes: ["nonfoil", "foil"],
+    })
+    const serialized = mtgRow({
+      printingId: "woe-400",
+      name: "Llanowar Elves",
+      setCode: "woe",
+      collectorNumber: "400",
+      finishes: ["foil"],
+      variant: "Serialized",
+    })
+
+    expect(
+      finishChoicesForPrinting("mtg", main, [other, main, serialized], ["nonfoil", "foil"]).map(
+        (c) => [c.key, c.printing.printingId, c.finish],
+      ),
+    ).toEqual([
+      ["nonfoil", "woe-278", "nonfoil"],
+      ["foil", "woe-278", "foil"],
+      ["variant:serialized", "woe-400", "foil"],
     ])
   })
 
