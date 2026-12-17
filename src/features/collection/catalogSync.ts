@@ -709,22 +709,31 @@ export function resolveScannedPrinting(
   let signatureSelected = false
   const pickFrom = (pool: readonly CatalogPrinting[]) => {
     let found: CatalogPrinting | undefined
-    if (preferredSet && collector) {
+    const signaturePool = preferredSet
+      ? pool.filter(
+          (candidate) =>
+            candidate.setCode === preferredSet && (!collector || sameNumber(candidate)),
+        )
+      : collector
+        ? pool.filter(sameNumber)
+        : hint.artist
+          ? pool.filter((candidate) => candidate.artist === hint.artist)
+          : pool
+    const bySignature = pickClosestFaceSignature(signaturePool, options.faceSignature)
+    if (bySignature) {
+      found = bySignature.printing
+      signatureSelected = true
+    }
+    if (!found && preferredSet && collector) {
       const numbered = pool.filter(
         (candidate) => candidate.setCode === preferredSet && sameNumber(candidate),
       )
-      const bySignature = pickClosestFaceSignature(numbered, options.faceSignature)
-      if (bySignature) {
-        found = bySignature.printing
-        signatureSelected = true
+      const byArt = pickClosestArtHash(numbered, options.artHash)
+      if (byArt) {
+        found = byArt
+        artHashSelected = true
       } else {
-        const byArt = pickClosestArtHash(numbered, options.artHash)
-        if (byArt) {
-          found = byArt
-          artHashSelected = true
-        } else {
-          found = numbered.find(sameRatio) ?? numbered[0]
-        }
+        found = numbered.find(sameRatio) ?? numbered[0]
       }
     }
     if (!found && hintDenominator && collector) {

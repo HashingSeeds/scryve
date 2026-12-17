@@ -945,6 +945,18 @@ describe("catalogSync", () => {
     })
     expect(picked.printing?.printingId).toBe("tcg:570363")
     expect(picked.signatureSelected).toBe(true)
+    expect(
+      resolveScannedPrinting(
+        "pokemon",
+        "Phantump",
+        { setCode: "twm" },
+        { faceSignature: liveSignature },
+      ).printing?.printingId,
+    ).toBe("tcg:570363")
+    expect(
+      resolveScannedPrinting("pokemon", "Phantump", {}, { faceSignature: liveSignature }).printing
+        ?.printingId,
+    ).toBe("tcg:570363")
   })
 
   it("resolves a One Piece pack by card code and files a leader by its local category", async () => {
