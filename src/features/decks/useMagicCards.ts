@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useEffect, useSyncExternalStore } from "react"
 
 import { registerMemoryPressureCleaner } from "@/utils/memoryPressure"
 import { loadString, saveString } from "@/utils/storage"
@@ -86,37 +86,32 @@ export function subscribeMagicCards(listener: () => void) {
 
 /** why: the parsed file is tens of MB, so a session keeps one copy and every search screen shares it. */
 function loadMagicCards() {
-  loading ??= fetchMagicCards().then(
+  if (loading) return loading
+  const pending = fetchMagicCards()
+  loading = pending
+  void pending.then(
     (cards) => {
+      if (loading !== pending) return
       loaded = cards
       notifyListeners()
-      return cards
     },
-    (error: unknown) => {
-      loading = undefined
-      throw error
+    () => {
+      if (loading === pending) loading = undefined
     },
   )
-  return loading
+  return pending
 }
 
-export function useMagicCards(game: string) {
+export function useMagicCards(game: string, enabled = true) {
   const scryfallCatalog =
-    systemDefinition(game)?.integration.capabilities.cardCatalog.provider === "scryfall"
-  const [cards, setCards] = useState(loaded)
+    enabled && systemDefinition(game)?.integration.capabilities.cardCatalog.provider === "scryfall"
+  const cards = useSyncExternalStore(subscribeMagicCards, () =>
+    scryfallCatalog ? loaded : undefined,
+  )
 
   useEffect(() => {
     if (!scryfallCatalog || cards) return
-    let active = true
-    loadMagicCards().then(
-      (found) => {
-        if (active) setCards(found)
-      },
-      () => {},
-    )
-    return () => {
-      active = false
-    }
+    void loadMagicCards().catch(() => {})
   }, [cards, scryfallCatalog])
 
   return scryfallCatalog ? cards : undefined

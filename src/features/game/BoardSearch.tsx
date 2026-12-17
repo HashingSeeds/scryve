@@ -15,6 +15,7 @@ import { supportsCardScanning } from "@/features/collection/systemCapabilities"
 import { useGuestDecks } from "@/features/decks/guestDeck"
 import type { MyDecks } from "@/features/decks/LocalDeckChoicesSource"
 import { useCardSearchAnalytics } from "@/features/decks/useCardSearchAnalytics"
+import { useMagicCards } from "@/features/decks/useMagicCards"
 import { useEventsEntry } from "@/features/events/openEvents"
 import { localGameRepository } from "@/features/game/localPersistence"
 import { openCards } from "@/features/library/openCards"
@@ -22,10 +23,6 @@ import { useCardRulingsSearch } from "@/features/rules/cardRulings"
 import {
   type ComprehensiveRules,
   excerptSegments,
-  normalizeRuleNumber,
-  ruleContext,
-  rulePreviewText,
-  ruleReferences,
   searchRules,
 } from "@/features/rules/comprehensiveRules"
 import { gameRules, type GameRules, openRules, RULES_TEXT_IN_APP } from "@/features/rules/gameRules"
@@ -40,10 +37,13 @@ import {
 import { prereleaseBuild } from "@/features/updates/appUpdate"
 import { joinParts } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
+import { catalogDb } from "@/storage/catalogDb"
 import { useAppTheme } from "@/theme/context"
 import type { ThemedStyle } from "@/theme/types"
 import { useReducedMotion } from "@/utils/useReducedMotion"
 
+import { boardCardMatches, needsMagicText } from "./boardCardSearch"
+import { boardCardRows, boardRuleRows } from "./boardSearchResults"
 import {
   boardSearchRows,
   type BoardScreen,
@@ -142,11 +142,21 @@ export function BoardSearch({
   const rules = gameRules(system)
   const hasCards = Boolean(system && RULES_TEXT_IN_APP && isLocalCardGame(system))
   const wants = (source: BoardSearchTab) => tab === "all" || tab === source
-  const cards = useLocalCardSearch(
+  const names = useLocalCardSearch(
     hasCards && system ? system : "",
     wants("cards") ? searched : "",
     5,
   )
+  const cardQuery = hasCards && wants("cards") ? searched.trim() : ""
+  const magic = useMagicCards(system ?? "", needsMagicText(cardQuery, names))
+  const cardMatches = useMemo(
+    () =>
+      boardCardMatches(names, magic, cardQuery, 5, (keys) =>
+        catalogDb.findLocalCardsByNames(system ?? "", keys),
+      ),
+    [names, magic, cardQuery, system],
+  )
+  const cards = cardMatches.map(({ card }) => card)
   const ruleHits = useRuleHits(system, rules, wants("rules") && typed ? searched : "")
   const [mine, setMine] = useState<MyDecks>()
   const deckNames = useDeckNames(mine)
@@ -157,7 +167,6 @@ export function BoardSearch({
   const prerelease = prereleaseBuild()
 
   const hasQuery = searched.trim() !== ""
-  const needle = searched.trim().toLowerCase()
   // why: told from the handlers rather than an effect, since a report on mount cost the menu's opening a second commit.
   const update = (next: { focused?: boolean; query?: string }) => {
     const nextFocused = next.focused ?? focused
@@ -174,13 +183,7 @@ export function BoardSearch({
   const rows = boardSearchRows({
     query: searched,
     tab,
-    cards: cards.map((found) => ({
-      key: `card:${found.cardId}`,
-      title: found.name,
-      detail: found.typeLine,
-      exact: found.name.toLowerCase() === needle,
-      target: { kind: "card", card: found },
-    })),
+    cards: boardCardRows(cardMatches, searched),
     rules: linkRules ? [] : ruleHits,
     decks: go.decks ? deckNames : [],
     screens: SCREENS.filter((screen) => goTo(screen)).map((screen) => ({
@@ -517,7 +520,8 @@ function ResultRow({
         {row.detailSegments?.length ? (
           <Text
             size="meta"
-            numberOfLines={row.tag === "rule" || row.tag === "ruling" ? 2 : 1}
+            // why: the combat rule’s decisive clause follows its long opening, so give rule previews another line.
+            numberOfLines={row.tag === "rule" ? 3 : row.tag === "ruling" ? 2 : 1}
             style={themed($muted)}
           >
             {row.detailSegments.map((segment, index) => (
@@ -534,7 +538,7 @@ function ResultRow({
           <Text
             text={row.detail}
             size="meta"
-            numberOfLines={row.tag === "rule" || row.tag === "ruling" ? 2 : 1}
+            numberOfLines={row.detailLines ?? (row.tag === "rule" || row.tag === "ruling" ? 2 : 1)}
             style={themed($muted)}
           />
         ) : null}
@@ -629,50 +633,12 @@ function useRuleHits(
   })
   return useMemo(() => {
     if (!source || !query) return []
-    const needle = query.trim().toLowerCase()
-    const ruleNumber = normalizeRuleNumber(needle)
-    const ruleRows = loaded
-      ? searchRules(loaded, query, 10).flatMap((result): BoardSearchHit[] => {
-          if (result.kind === "term") {
-            // why: a glossary entry opens at the rule it cites, as it does in Rules; one that cites none has nowhere to go.
-            const citedId =
-              result.entry.ruleId ??
-              ruleReferences(result.entry.text, source.references).find(
-                (part) => typeof part !== "string",
-              )?.id
-            return citedId
-              ? [
-                  {
-                    key: `term:${result.entry.term}`,
-                    title: result.entry.term,
-                    value: citedId,
-                    detail: result.entry.text,
-                    detailSegments: excerptSegments(result.entry.text),
-                    exact: result.entry.term.toLowerCase() === needle,
-                    target: { kind: "rule", ruleId: citedId },
-                  },
-                ]
-              : []
-          }
-          const context = ruleContext(loaded, result.rule.id)
-          const heading = context?.topic ?? context?.section.title
-          const preview = rulePreviewText(context?.group ?? [result.rule], result.rule)
-          return [
-            {
-              key: `rule:${result.rule.id}`,
-              title: heading ?? result.rule.id,
-              value: heading ? result.rule.id : undefined,
-              detail: preview,
-              detailSegments: excerptSegments(preview, result.matched, result.partial),
-              exact: Boolean(ruleNumber),
-              target: { kind: "rule", ruleId: result.rule.id },
-            },
-          ]
-        })
+    const orderedRules = loaded
+      ? boardRuleRows(loaded, searchRules(loaded, query, 10), query, source.references)
       : []
-    const exact = ruleRows.findIndex((hit) => hit.key.toLowerCase() === `term:${needle}`)
-    const orderedRules =
-      exact > 0 ? [ruleRows[exact], ...ruleRows.filter((_, index) => index !== exact)] : ruleRows
+    const exact = orderedRules.findIndex(
+      (hit) => hit.key.toLowerCase() === `term:${query.trim().toLowerCase()}`,
+    )
     const toBoardRuling = (hit: (typeof rulingHits)[number]): BoardSearchHit => ({
       key: `ruling:${hit.card.cardId}:${hit.rulingKey}`,
       tag: "ruling",

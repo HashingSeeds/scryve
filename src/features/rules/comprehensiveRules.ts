@@ -119,7 +119,9 @@ export function stemRuleWord(word: string) {
       break
     }
   if (base.length > 3 && base.endsWith("e")) base = base.slice(0, -1)
-  return base.length > 3 && /([b-df-hj-np-tv-z])\1$/.test(base) ? base.slice(0, -1) : base
+  if (base.length > 3 && /([b-df-hj-np-tv-z])\1$/.test(base)) base = base.slice(0, -1)
+  // why: the rules write "destruction" where a player says "destroy"; the pair is irregular, so no suffix rule reaches it.
+  return base === "destruction" ? "destroy" : base
 }
 const stem = stemRuleWord
 
@@ -140,7 +142,7 @@ type SearchIndex = {
   groupByBase: Map<string, Rule[]>
   ruleIndexById: Map<string, number>
   sectionById: Map<string, RuleSection>
-  phrasingRules: Set<number>
+  phrased: Map<number, Set<string>[]>
   postings: Map<string, Postings>
   lengths: number[]
   average: number
@@ -184,9 +186,9 @@ function* buildSearchIndex(source: ComprehensiveRules): Sliced<SearchIndex> {
   const sectionByRule: RuleSection[] = []
   const baseRuleByRule: Rule[] = []
   const groupByBase = new Map<string, Rule[]>()
-  const phrasingRules = new Set<number>()
   const stems = new Map<string, string>()
   const postings = new Map<string, Postings>()
+  const phrasedByRule = new Map<number, Set<string>[]>()
   const lists = new Map<string, Postings>()
   const listsOf = (text: string) =>
     words(text).map((raw) => {
@@ -206,6 +208,12 @@ function* buildSearchIndex(source: ComprehensiveRules): Sliced<SearchIndex> {
   }
   const phrasings = new Map(
     Object.entries(source.phrasings ?? {}).map(([id, said]) => [id, listsOf(said.join(" "))]),
+  )
+  const phrasedWords = new Map(
+    Object.entries(source.phrasings ?? {}).map(([id, said]) => [
+      id,
+      said.map((phrase) => new Set(words(phrase).map(stem))),
+    ]),
   )
   yield
   const lengths: number[] = []
@@ -229,7 +237,9 @@ function* buildSearchIndex(source: ComprehensiveRules): Sliced<SearchIndex> {
       if (group.length === 0) groupByBase.set(baseId, group)
       group.push(rule)
       const rulePhrasings = phrasings.get(rule.id) ?? []
-      if (rulePhrasings.length > 0) phrasingRules.add(index)
+      if (rulePhrasings.length > 0) {
+        phrasedByRule.set(index, phrasedWords.get(rule.id) ?? [])
+      }
       screenOf(section.id).push(index)
       screenOf(baseId).push(index)
       for (const [found, weight] of [
@@ -285,7 +295,7 @@ function* buildSearchIndex(source: ComprehensiveRules): Sliced<SearchIndex> {
     groupByBase,
     ruleIndexById,
     sectionById,
-    phrasingRules,
+    phrased: phrasedByRule,
     postings,
     lengths,
     average,
@@ -596,6 +606,21 @@ export function searchRules(rules: ComprehensiveRules, query: string, limit = 50
   }
   const asked = new Set(stems)
   if (prefixes && lastStem !== undefined) asked.delete(lastStem)
+  const phrasedRules = new Set<number>()
+  if (stems.length >= 2) {
+    for (const [at, phrases] of index.phrased) {
+      if (
+        phrases.some((said) =>
+          stems.every((word) =>
+            prefixes && word === lastStem
+              ? [...prefixes.intended].some((completion) => said.has(completion))
+              : said.has(word),
+          ),
+        )
+      )
+        phrasedRules.add(at)
+    }
+  }
   for (const term of index.defined) {
     if (!termCovered(term.words, asked, prefixes?.intended)) continue
     const bonus =
@@ -611,7 +636,7 @@ export function searchRules(rules: ComprehensiveRules, query: string, limit = 50
     if (screens.has(screen)) continue
     screens.add(screen)
     let representative = rule
-    if (rule.id !== screen && !index.phrasingRules.has(at)) {
+    if (rule.id !== screen && !index.phrased.has(at)) {
       const group = index.groupByBase.get(screen)
       if (group && group.length > 1) {
         const defining = definingRule(group)
@@ -619,7 +644,8 @@ export function searchRules(rules: ComprehensiveRules, query: string, limit = 50
         if (
           definingAt !== undefined &&
           definingAt !== at &&
-          (stemHits.get(definingAt) ?? 0) >= (stemHits.get(at) ?? 0)
+          (stemHits.get(definingAt) ?? 0) >= (stemHits.get(at) ?? 0) &&
+          (stems.length === 1 || (scores.get(definingAt) ?? 0) >= score)
         )
           representative = defining
       }
@@ -628,15 +654,26 @@ export function searchRules(rules: ComprehensiveRules, query: string, limit = 50
   }
   // why: a term that cites one rule opens that rule's screen, so the rule listed again below it would only spend a visible slot. A term citing a whole section keeps its rules listed.
   const covered = new Set<string>()
-  return ranked
+  const ordered = ranked
     .sort((a, b) => b.score - a.score)
     .filter(({ result, opens }) => {
       if (result.kind === "rule") return !covered.has(baseRuleId(result.rule.id))
       if (opens) covered.add(opens)
       return true
     })
-    .slice(0, limit)
-    .map(({ result }) => result)
+  // why: length normalization can bury a covered rule. Promote it into the preview slots only after grouping screens, keeping the first answer in place.
+  const first = ordered[0]?.score ?? 0
+  const fold = ordered[2]?.score ?? 0
+  if (Number.isFinite(first) && first > fold && fold > 0) {
+    for (const entry of ordered.slice(3)) {
+      if (entry.result.kind !== "rule") continue
+      const at = index.ruleIndexById.get(entry.result.rule.id)
+      if (at !== undefined && index.lengths[at] > index.average && phrasedRules.has(at))
+        entry.score = fold + (entry.score / first) * (first - fold)
+    }
+    ordered.sort((a, b) => b.score - a.score)
+  }
+  return ordered.slice(0, limit).map(({ result }) => result)
 }
 
 export function ruleReferences(text: string, reference: RegExp) {
@@ -666,9 +703,35 @@ export function excerptSegments(
   text: string,
   matched?: ReadonlySet<string>,
   partial?: string,
-  lead = 60,
 ): ExcerptSegment[] {
   if (!matched?.size && !partial) return [{ text, matched: false }]
+  const sentences: string[] = []
+  let sentenceStart = 0
+  for (const boundary of text.matchAll(/[.!?][”’"')]*\s+(?=[A-Z“"(])|\n+/g)) {
+    if (!/[a-z0-9]/i.test(text[boundary.index - 1] ?? "")) continue
+    const end = boundary.index + boundary[0].trimEnd().length
+    sentences.push(text.slice(sentenceStart, end))
+    sentenceStart = boundary.index + boundary[0].length
+  }
+  sentences.push(text.slice(sentenceStart))
+  const relevance = (sentence: string) =>
+    new Set(
+      words(sentence)
+        .filter((word) => matched?.has(stem(word)) || (partial && word.startsWith(partial)))
+        .map(stem),
+    ).size
+  if (sentences.length > 1) {
+    const scores = sentences.map(relevance)
+    const strongest = Math.max(...scores)
+    if (strongest === 0) return [{ text, matched: false }]
+    const best = scores.indexOf(strongest)
+    // why: whole sentences retain negations and conditions; an earlier keyword can otherwise hide the answer below the preview.
+    text = sentences
+      .slice(best)
+      .filter((sentence, at) => at === 0 || relevance(sentence) > 0)
+      .join(" … ")
+    if (best > 0) text = `…${text}`
+  }
   const hits: { start: number; end: number }[] = []
   for (const token of text.matchAll(WORD)) {
     const raw = normalized(token[0])
@@ -676,13 +739,8 @@ export function excerptSegments(
       hits.push({ start: token.index, end: token.index + token[0].length })
   }
   if (hits.length === 0) return [{ text, matched: false }]
-  const anchor = hits[0].start
-  const space = text.indexOf(" ", anchor - lead)
-  const start =
-    text.length > lead * 2 && anchor > lead && space >= 0 && space < anchor ? space + 1 : 0
   const segments: ExcerptSegment[] = []
-  let cursor = start
-  if (start > 0) segments.push({ text: "…", matched: false })
+  let cursor = 0
   for (const hit of hits) {
     if (hit.end <= cursor) continue
     const hitStart = Math.max(hit.start, cursor)

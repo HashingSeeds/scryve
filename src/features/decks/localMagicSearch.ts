@@ -287,7 +287,7 @@ export function oracleExcerpt(oracleText: string, phrase: string): string | unde
   return `${start ? "…" : ""}${clean.slice(start, end < 0 ? undefined : end)}${end < 0 ? "" : "…"}`
 }
 
-function cardsWithText(
+export function cardsWithText(
   magicCards: MagicCards,
   search: MagicSearch,
   shown: ReadonlySet<string>,
@@ -299,6 +299,30 @@ function cardsWithText(
   const keep = (position: number) =>
     !shown.has(cardAt(position).name) && matchesSearch(cardAt(position), search)
   const typed = textPositions(magicCards, key, keep, true)
+  const doubled = /\bdouble\b/.test(key) ? key.replace(/\bdouble\b/g, "twice") : undefined
+  const quantityPhrases = new Map<number, string>()
+  const requested = key.split(" ").filter((word) => word !== "double")
+  const equivalent = doubled
+    ? textPositions(
+        magicCards,
+        doubled,
+        (position) => {
+          if (!keep(position)) return false
+          const text = cardAt(position).textKey ?? ""
+          for (const match of text.matchAll(
+            /\btwice (?:that many|as (?:much|many))(?: of (?:those|that))? [a-z0-9]+/g,
+          )) {
+            const noun = match[0].split(" ").at(-1)!
+            if (requested.every((word) => noun.startsWith(word))) {
+              quantityPhrases.set(position, match[0])
+              return true
+            }
+          }
+          return false
+        },
+        true,
+      )
+    : undefined
   const concepts = Object.entries(TEXT_CONCEPTS).flatMap(([concept, wordings]) =>
     ` ${key} `.includes(` ${concept} `)
       ? wordings.map((wording) => key.replace(concept, wording))
@@ -306,6 +330,10 @@ function cardsWithText(
   )
   const exact = [
     ...typed.exact.map((position) => ({ position, phrase: key })),
+    ...(equivalent?.exact ?? []).map((position) => ({
+      position,
+      phrase: quantityPhrases.get(position)!,
+    })),
     ...concepts.flatMap((phrase) =>
       textPositions(magicCards, phrase, keep, false).exact.map((position) => ({
         position,
@@ -317,6 +345,9 @@ function cardsWithText(
   const listed = new Map<number, { phrase: string; printed: boolean }>()
   for (const { position, phrase } of exact)
     if (!listed.has(position)) listed.set(position, { phrase, printed: true })
+  for (const position of equivalent?.others ?? [])
+    if (!listed.has(position))
+      listed.set(position, { phrase: quantityPhrases.get(position)!, printed: true })
   for (const position of typed.others)
     if (!listed.has(position)) listed.set(position, { phrase: longest, printed: false })
   return [...listed].slice(0, TEXT_RESULTS).map(([position, { phrase, printed }]) => {

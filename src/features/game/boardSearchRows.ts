@@ -1,49 +1,25 @@
 import type { IconTypes } from "@/components/Icon"
-import type { ExcerptSegment } from "@/features/rules/comprehensiveRules"
-import type { SettingsItem, SettingsItemId } from "@/features/settings/settingsItems"
+import type { SettingsItem } from "@/features/settings/settingsItems"
 import { translate } from "@/i18n/translate"
 
-import type { LocalCard } from "../../../convex/lib/localCards"
+import { selectBoardResults } from "./boardSearchResults"
+import type {
+  BoardScreen,
+  BoardSearchHit,
+  BoardSearchRow,
+  BoardSearchTab,
+} from "./boardSearchTypes"
 
-export type BoardSearchTab = "all" | "cards" | "rules" | "settings"
-export type BoardScreen =
-  "history" | "account" | "settings" | "events" | "support" | "decks" | "join" | "host"
-
-export type BoardSearchTarget =
-  | { kind: "card"; card: LocalCard }
-  | { kind: "ruling"; card: LocalCard; rulingKey: string }
-  | { kind: "rule"; ruleId?: string }
-  | { kind: "deck" }
-  | { kind: "screen"; screen: BoardScreen }
-  | { kind: "setting"; item: SettingsItemId }
-  | { kind: "scan" }
-  | { kind: "collection" }
-
-export type BoardSearchTag = "card" | "rule" | "ruling" | "deck" | "setting" | "goTo"
-
-export interface BoardSearchRow {
-  key: string
-  title: string
-  /** why: a typed result names its kind; a shortcut shows an icon instead. */
-  tag?: BoardSearchTag
-  icon?: IconTypes
-  detail?: string
-  detailSegments?: readonly ExcerptSegment[]
-  /** why: a setting's current value or a rule's number, shown trailing and muted. */
-  value?: string
-  /** why: a "nothing found" row only explains, so it can have nowhere to go. */
-  target?: BoardSearchTarget
-}
-
-export type BoardSearchHit = Omit<BoardSearchRow, "tag"> & {
-  tag?: "rule" | "ruling"
-  exact?: boolean
-}
+export type {
+  BoardScreen,
+  BoardSearchHit,
+  BoardSearchRow,
+  BoardSearchTab,
+  BoardSearchTag,
+  BoardSearchTarget,
+} from "./boardSearchTypes"
 
 const MAX_ROWS = 5
-// why: in All one source could fill every row, so each gets two first; leftover slots fill from sources that still have hits.
-const PER_SOURCE_IN_ALL = 2
-
 const SCREEN_ICONS = {
   history: "history",
   account: "account",
@@ -70,37 +46,8 @@ const nothingRow = (tab: BoardSearchTab, query: string): BoardSearchRow =>
       }
     : { key: "nothing", title: translate("board:search.nothing", { query }) }
 
-function rulesLeadAll(
-  query: string,
-  cards: readonly BoardSearchHit[],
-  rules: readonly BoardSearchHit[],
-) {
-  if (cards.length === 0) return true
-  if (cards[0]?.exact) return false
-  return Boolean(rules[0]?.exact) || query.split(/\s+/).filter(Boolean).length >= 3
-}
-
-function fillAll(
-  fill: readonly (readonly BoardSearchRow[])[],
-  reserved: readonly BoardSearchRow[] = [],
-) {
-  const sources = [...fill, reserved]
-  const rows: BoardSearchRow[] = []
-  const taken = sources.map((source) => {
-    const slice = source.slice(0, PER_SOURCE_IN_ALL)
-    rows.push(...slice)
-    return slice.length
-  })
-  for (let i = 0; i < fill.length && rows.length < MAX_ROWS; i++) {
-    const extra = fill[i].slice(taken[i], taken[i] + (MAX_ROWS - rows.length))
-    rows.push(...extra)
-  }
-  return rows
-}
-
 const matchesSetting = (item: SettingsItem, needle: string) =>
   `${item.title} ${item.keywords ?? ""}`.toLowerCase().includes(needle)
-
 /** why: the search's sources run as hooks, so they arrive already searched; this decides which show, in what order, and how many. */
 export function boardSearchRows({
   query,
@@ -188,9 +135,7 @@ export function boardSearchRows({
 
   if (tab !== "all") {
     const rows: BoardSearchRow[] = []
-    if (want("cards")) rows.push(...take(cards).map((hit) => ({ ...hit, tag: "card" as const })))
-    if (want("rules"))
-      rows.push(...take(rules).map((hit) => ({ ...hit, tag: hit.tag ?? ("rule" as const) })))
+    if (want("cards") || want("rules")) rows.push(...selectBoardResults(needle, tab, cards, rules))
     if (want("settings"))
       rows.push(
         ...take(settings.filter((item) => matchesSetting(item, needle))).map((item) =>
@@ -200,8 +145,6 @@ export function boardSearchRows({
     return rows.length ? rows : [nothingRow(tab, text)]
   }
 
-  const cardRows = cards.map((hit) => ({ ...hit, tag: "card" as const }))
-  const ruleRows = rules.map((hit) => ({ ...hit, tag: hit.tag ?? ("rule" as const) }))
   const deckRows = decks
     .filter((name) => name.toLowerCase().includes(needle))
     .map((name): BoardSearchRow => ({
@@ -221,8 +164,6 @@ export function boardSearchRows({
       title: label,
       target: { kind: "screen", screen },
     }))
-  const primary = rulesLeadAll(needle, cards, rules) ? ruleRows : cardRows
-  const secondary = primary === ruleRows ? cardRows : ruleRows
-  const rows = fillAll([primary, secondary, deckRows, settingRows], screenRows)
+  const rows = selectBoardResults(needle, tab, cards, rules, [deckRows, settingRows], screenRows)
   return rows.length ? rows : [nothingRow(tab, text)]
 }
