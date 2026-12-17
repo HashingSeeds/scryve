@@ -43,6 +43,13 @@ export const submit = mutation({
         code: "rate_limited",
         message: "Too many suggestions; try again later",
       })
+    const earlier = await ctx.db
+      .query("deckSuggestions")
+      .withIndex("by_deckId_and_fromUserId_and_status", (q) =>
+        q.eq("deckId", found.deck._id).eq("fromUserId", user._id).eq("status", "pending"),
+      )
+      .take(SCAN)
+    for (const row of earlier) await ctx.db.patch(row._id, { status: "dismissed" })
     return {
       suggestionId: await ctx.db.insert("deckSuggestions", {
         deckId: found.deck._id,
@@ -96,7 +103,13 @@ export const list = query({
         const base = bases.get(row.versionId) ?? versionCards(ctx, row.versionId)
         bases.set(row.versionId, base)
         const from = await ctx.db.get(row.fromUserId)
-        return { ...row, from: from ? publicUsernameFor(from) : undefined, base: await base }
+        return {
+          _id: row._id,
+          cards: row.cards,
+          createdAt: row.createdAt,
+          from: from ? publicUsernameFor(from) : undefined,
+          base: await base,
+        }
       }),
     )
   },

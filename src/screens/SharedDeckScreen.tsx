@@ -176,7 +176,7 @@ function SharedDeckList({
   const [editedFrom, setEditedFrom] = useState(shared.fingerprint)
   const listCards = suggesting ? draft.cards : cards
   const analysis = useDeckAnalysis(game, format, listCards)
-  const changed = suggesting ? cardsChanged(draft.cards, cards) : false
+  const changed = suggesting ? cardsChanged(draft.cards, shared.suggestedCards ?? cards) : false
   const canSuggest = shared.mode === "suggest" && Boolean(access?.ready)
   const signIn = access && !access.ready && !access.loading ? access : undefined
   const busy = saving || Boolean(access?.loading)
@@ -195,7 +195,7 @@ function SharedDeckList({
     setSent(false)
     setEditError(undefined)
     setEditedFrom(shared.fingerprint)
-    editor.setDraft({ cards })
+    editor.setDraft({ cards: shared.suggestedCards ?? cards })
   }
 
   function stopSuggesting() {
@@ -274,7 +274,7 @@ function SharedDeckList({
             {canSuggest && !suggesting ? (
               <TextAction
                 testID="shared-deck-suggest"
-                tx="decks:shared.suggest"
+                tx={shared.suggestedCards ? "decks:shared.editSuggestion" : "decks:shared.suggest"}
                 onPress={startSuggesting}
               />
             ) : null}

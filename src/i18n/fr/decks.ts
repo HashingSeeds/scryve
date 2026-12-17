@@ -1364,6 +1364,7 @@ export default {
     unavailable: "Ce deck n’est plus partagé.",
     signinToSuggest: "Connectez-vous pour suggérer des modifications à ce deck",
     suggest: "Suggérer des modifications",
+    editSuggestion: "Modifier votre suggestion",
     sendSuggestion: "Envoyer la suggestion",
     sendFailed: "Impossible d’envoyer cette suggestion",
     suggestionSent: "Suggestion envoyée au propriétaire du deck",

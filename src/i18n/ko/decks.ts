@@ -1240,6 +1240,7 @@ export default {
     unavailable: "이 덱은 더 이상 공유되지 않습니다.",
     signinToSuggest: "이 덱의 편집을 제안하려면 로그인하세요",
     suggest: "편집 제안",
+    editSuggestion: "내 제안 편집",
     sendSuggestion: "제안 보내기",
     sendFailed: "이 제안을 보내지 못했습니다",
     suggestionSent: "덱 소유자에게 제안을 보냈습니다",

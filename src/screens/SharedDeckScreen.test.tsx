@@ -220,6 +220,35 @@ it("offers a signed-in viewer to suggest edits on a deck that takes them", async
   await waitFor(() => expect(view.getByTestId("shared-deck-play")).toBeTruthy())
 })
 
+it("reopens the viewer's pending suggestion to build on", () => {
+  mockShared = {
+    ...sharedDeck,
+    mode: "suggest",
+    suggestedCards: [{ ...sharedDeck.cards[0], quantity: 3 }],
+  }
+  const view = render(
+    <ThemeProvider initialContext="light">
+      <SharedDeckScreen
+        token={token}
+        access={signedInAccess}
+        onBack={jest.fn()}
+        onPlay={jest.fn()}
+        onSaved={jest.fn()}
+      />
+    </ThemeProvider>,
+  )
+  fireEvent.press(view.getByText("Edit your suggestion"))
+  expect(view.getByTestId("shared-deck-send").props.accessibilityState).toMatchObject({
+    disabled: true,
+  })
+  fireEvent.press(view.getByLabelText("Increase Sol Ring"))
+  fireEvent.press(view.getByTestId("shared-deck-send"))
+
+  expect(mockSubmit).toHaveBeenCalledWith(
+    expect.objectContaining({ cards: [expect.objectContaining({ quantity: 4 })] }),
+  )
+})
+
 it("tells a signed-out viewer signing in brings suggestions", () => {
   mockShared = { ...sharedDeck, mode: "suggest" }
   const view = render(

@@ -37,10 +37,40 @@ describe("deck suggestions", () => {
 
     const pending = await owner.query(api.deckSuggestions.list, { deckId })
     expect(pending).toHaveLength(1)
-    expect(pending[0]).toMatchObject({
-      status: "pending",
+    expect(pending[0]).toEqual({
+      _id: expect.any(String),
       cards: [expect.objectContaining({ name: "Sol Ring", quantity: 2 })],
+      createdAt: expect.any(Number),
+      base: [expect.objectContaining({ name: "Sol Ring", quantity: 1 })],
     })
+  })
+
+  it("keeps one pending suggestion per player, replaced by their latest", async () => {
+    const t = makeConvexTest()
+    const owner = await signedIn(t, "suggest-owner-13", "Deck Owner")
+    const viewer = await signedIn(t, "suggest-viewer-13", "Suggest Viewer")
+    const deckId = await owner.mutation(api.decks.importResolved, {
+      name: "Revised",
+      format: "commander",
+      cards: [card],
+    })
+    const { token } = await owner.mutation(api.decks.share, { deckId, mode: "suggest" })
+
+    const first = await suggest(viewer, token, [{ ...card, quantity: 2 }])
+    const second = await suggest(viewer, token, [{ ...card, quantity: 3 }])
+
+    expect(await owner.query(api.deckSuggestions.list, { deckId })).toEqual([
+      expect.objectContaining({
+        _id: second.suggestionId,
+        cards: [expect.objectContaining({ quantity: 3 })],
+      }),
+    ])
+    await expect(
+      owner.mutation(api.deckSuggestions.setStatus, {
+        suggestionId: first.suggestionId,
+        status: "applied",
+      }),
+    ).rejects.toMatchObject({ data: { code: "suggestion_resolved" } })
   })
 
   it("refuses suggestions through a view-only link", async () => {
@@ -253,6 +283,26 @@ describe("deck suggestions", () => {
     expect(cards).toEqual([expect.objectContaining({ quantity: 2 })])
     await owner.mutation(api.deckSuggestions.setStatus, { suggestionId, status: "dismissed" })
     expect(await owner.query(api.deckSuggestions.list, { deckId })).toEqual([])
+  })
+
+  it("hands a player their pending suggestion back until the deck changes", async () => {
+    const t = makeConvexTest()
+    const owner = await signedIn(t, "suggest-owner-14", "Deck Owner")
+    const viewer = await signedIn(t, "suggest-viewer-14", "Suggest Viewer")
+    const deckId = await owner.mutation(api.decks.importResolved, {
+      name: "Drafted",
+      format: "commander",
+      cards: [card],
+    })
+    const { token } = await owner.mutation(api.decks.share, { deckId, mode: "suggest" })
+    await suggest(viewer, token, [{ ...card, quantity: 3 }])
+
+    expect((await viewer.query(api.decks.shared, { token }))?.suggestedCards).toEqual([
+      expect.objectContaining({ quantity: 3 }),
+    ])
+    expect(await owner.query(api.decks.shared, { token })).not.toHaveProperty("suggestedCards")
+    await owner.mutation(api.decks.saveVersion, { deckId, cards: [{ ...card, quantity: 2 }] })
+    expect(await viewer.query(api.decks.shared, { token })).not.toHaveProperty("suggestedCards")
   })
 
   it("keeps a view-only link view-only when re-shared without a mode", async () => {

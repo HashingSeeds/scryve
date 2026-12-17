@@ -1464,6 +1464,7 @@ export default {
     unavailable: "هذه المجموعة لم تعد مُشارَكة.",
     signinToSuggest: "سجّل الدخول لاقتراح تعديلات على هذه المجموعة",
     suggest: "اقتراح تعديلات",
+    editSuggestion: "تعديل اقتراحك",
     sendSuggestion: "إرسال الاقتراح",
     sendFailed: "تعذّر إرسال هذا الاقتراح",
     suggestionSent: "تم إرسال الاقتراح إلى مالك المجموعة",
