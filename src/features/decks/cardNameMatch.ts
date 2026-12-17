@@ -14,6 +14,8 @@ const WORD_START_WEIGHT = 0.95
 const PART_WORD_WEIGHT = 0.97
 const GOOD_IN_ORDER = 0.9
 const NAME_BAND_LINES = 3
+// why: a stylized name can wrap over more rows than the title band normally holds.
+const JOIN_BAND_LINES = 5
 const MIN_SHARED_TRIGRAMS = 0.3
 
 export type CardNameIndex = {
@@ -374,6 +376,24 @@ export function namesFromCardTop(
     }
   }
   if (afterTypeLine && sawTypeLine && !matchedAfterType) lowest = undefined
+  if (!lowest && !(afterTypeLine && sawTypeLine)) {
+    // why: a stylized name wraps over more rows than the title band holds ("FIGHT" / "AND" / "DIE" / "WITH" / "ME!!!"), and only a miss pays for the join.
+    const fragments: string[] = []
+    for (const row of rowsFromCardTop.slice(0, JOIN_BAND_LINES)) {
+      const text = row[0] ?? ""
+      if (!text) continue
+      if (looksLikeTypeLine(text, profile)) break
+      fragments.push(text)
+    }
+    for (let end = 2; end <= fragments.length; end++) {
+      const joined = fragments.slice(0, end).join(" ")
+      const name = firstUnambiguousCardName(index, cardTitleVariants(joined, profile))
+      if (name) {
+        lowest = name
+        break
+      }
+    }
+  }
   const peeking = lowest ? seenNames.filter((name) => name !== lowest.name) : []
   const sublineSuspect = Boolean(lowest && afterTypeLine && matchedLastRow)
   return { match: lowest, peeking, sublineSuspect }

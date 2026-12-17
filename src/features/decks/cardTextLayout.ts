@@ -18,6 +18,21 @@ function circularMeanRadians(lines: CardPhotoText["lines"]) {
   return Math.atan2(sin, cos)
 }
 
+// why: an upside-down card also returns angle-0 garbage lines at low confidence, which must not flip the bands.
+const SCAN_CONFIDENCE_FLOOR = 0.75
+
+/**
+ * why: OCR angles follow the text, so a card held upside down reads ~180.
+ * undefined means the frame had too little confident text to judge.
+ */
+export function cardIsUpsideDown(photo: CardPhotoText): boolean | undefined {
+  const lines = [...photo.lines, ...(photo.bottomLines ?? [])].filter(
+    (line) => line.confidence >= SCAN_CONFIDENCE_FLOOR,
+  )
+  if (lines.length < 2) return undefined
+  return Math.cos(circularMeanRadians(lines)) < -0.5
+}
+
 function insideCard(cardCorners: Point[], point: Point) {
   const sides = cardCorners.map((corner, index) => {
     const next = cardCorners[(index + 1) % cardCorners.length] ?? corner

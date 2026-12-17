@@ -33,6 +33,8 @@ export type CardPhotoText = {
   // why: binaries from before configurable crops omit this, so a custom band is not treated as read.
   nativeScan?: number
   cardCorners?: Point[]
+  // why: native sends this once when motion settles into a new scene, so orientation can reset per card.
+  sceneChanged?: boolean
   detection?: { rectangles: CardRectangle[]; thermal?: "nominal" | "fair" | "serious" | "critical" }
 }
 

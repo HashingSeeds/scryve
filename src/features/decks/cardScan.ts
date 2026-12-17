@@ -752,6 +752,32 @@ export function collectorHintLines(
   return [...new Set([...bottomLines, ...titleRows.flat()])]
 }
 
+/** why: bands are measured from the card's geometric top, so an upside-down card needs them mirrored. */
+export function mirrorScanBands(bands: readonly CardScanOcrBand[]): CardScanOcrBand[] {
+  return bands.map(({ top, bottom }) => ({ top: 1 - bottom, bottom: 1 - top }))
+}
+
+// why: older binaries reject more than four bands, so the union stays within four for now.
+const MAX_SCAN_BANDS = 4
+
+/**
+ * why: a flipped card is read with mirrored bands, and profiles whose bands sit at one card end
+ * (One Piece, Gundam) keep the other end's text only when that end is read too.
+ */
+export function flippedScanBands(bands: readonly CardScanOcrBand[]): CardScanOcrBand[] {
+  const chosen: CardScanOcrBand[] = []
+  for (const band of [...mirrorScanBands(bands), ...bands]) {
+    if (chosen.length >= MAX_SCAN_BANDS) break
+    const height = band.bottom - band.top
+    const covered = chosen.some((other) => {
+      const overlap = Math.min(band.bottom, other.bottom) - Math.max(band.top, other.top)
+      return overlap >= height / 2
+    })
+    if (!covered) chosen.push(band)
+  }
+  return chosen
+}
+
 export function collectorHintFromCardBottom(
   blocks: readonly string[],
   profile: CollectorScanProfile = "magic",
