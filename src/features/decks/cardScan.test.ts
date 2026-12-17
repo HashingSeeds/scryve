@@ -387,12 +387,12 @@ describe("scanOcrBands", () => {
   it("keeps Android's wider Magic crop and sends Yu-Gi-Oh!'s three bands to both platforms", () => {
     const magic = cardScanSpec("magic")
     expect(scanOcrBands(magic, "ios")).toEqual([
-      { top: 0, bottom: 0.24 },
-      { top: 0.8, bottom: 1 },
+      { top: 0, bottom: 0.24, level: "fast", fallback: true },
+      { top: 0.8, bottom: 1, level: "accurate" },
     ])
     expect(scanOcrBands(magic, "android")).toEqual([
-      { top: 0, bottom: 0.3 },
-      { top: 0.78, bottom: 1 },
+      { top: 0, bottom: 0.3, level: "fast", fallback: true },
+      { top: 0.78, bottom: 1, level: "accurate" },
     ])
     expect(scanOcrBands(cardScanSpec("yugioh"), "android")).toHaveLength(3)
     expect(scanOcrBands(cardScanSpec("yugioh"), "ios")).toEqual(
@@ -407,6 +407,9 @@ describe("scanOcrBands", () => {
     expect(mirrorScanBands(mirrorScanBands([{ top: 0, bottom: 0.25 }]))).toEqual([
       { top: 0, bottom: 0.25 },
     ])
+    expect(
+      mirrorScanBands([{ top: 0, bottom: 0.24, level: "fast", fallback: true }])[0],
+    ).toMatchObject({ level: "fast", fallback: true })
   })
 
   it("adds the other card end when a flipped profile's bands sit at one end", () => {
@@ -433,7 +436,7 @@ describe("scanOcrBands", () => {
         { top: 0.4, bottom: 0.5 },
         { top: 0.6, bottom: 0.7 },
       ]),
-    ).toHaveLength(4)
+    ).toHaveLength(8)
   })
 
   it("reads an One Piece card code from the bottom and hashes the art", () => {
