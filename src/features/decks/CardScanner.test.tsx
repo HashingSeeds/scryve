@@ -1019,13 +1019,23 @@ function solRingPrintings(
     artist?: string
     artHash?: string
     tcgplayerId?: number
+    variant?: string
   }[]
 ) {
   catalogDb.clearAll()
   catalogDb.replacePrintings(
     "mtg",
     printings.map(
-      ({ id, set, number, finishes = ["nonfoil", "foil"], artist, artHash, tcgplayerId }) => ({
+      ({
+        id,
+        set,
+        number,
+        finishes = ["nonfoil", "foil"],
+        artist,
+        artHash,
+        tcgplayerId,
+        variant,
+      }) => ({
         game: "mtg",
         printingId: id,
         cardId: "ora-sol",
@@ -1039,6 +1049,7 @@ function solRingPrintings(
         artist,
         artHash,
         tcgplayerId,
+        ...(variant ? { variant } : {}),
       }),
     ),
     "v1",
@@ -1625,6 +1636,36 @@ test("the bar's finish and language change only the card just scanned", async ()
     expect.objectContaining({ finish: "foil", language: "ja" }),
   )
   expect(view.getByText("JA")).toBeTruthy()
+  catalogDb.clearAll()
+})
+
+test("the bar's finish cycles to a stamped sibling and labels it by variant", async () => {
+  solRingPrintings(
+    { id: "tmc-sol", set: "tmc", number: "100" },
+    {
+      id: "tmc-sol-prerelease",
+      set: "tmc",
+      number: "100",
+      finishes: ["nonfoil"],
+      variant: "Prerelease",
+    },
+  )
+  const { view, onUpdatePrinting } = renderPrintingScanner()
+  collectorFrame("100/350 U TMC • EN")
+  collectorFrame("100/350 U TMC • EN")
+  expect(view.getByTestId("card-scan-bar-finish")).toBeTruthy()
+
+  await act(async () => fireEvent.press(view.getByTestId("card-scan-bar-finish")))
+  expect(onUpdatePrinting).toHaveBeenLastCalledWith(
+    expect.any(Number),
+    expect.objectContaining({ printingId: "tmc-sol", finish: "foil" }),
+  )
+  await act(async () => fireEvent.press(view.getByTestId("card-scan-bar-finish")))
+  expect(onUpdatePrinting).toHaveBeenLastCalledWith(
+    expect.any(Number),
+    expect.objectContaining({ printingId: "tmc-sol-prerelease", finish: "nonfoil" }),
+  )
+  expect(view.getByText("Prerelease")).toBeTruthy()
   catalogDb.clearAll()
 })
 
