@@ -80,6 +80,7 @@ import {
   codeInTitleBand,
   collectorHintFromCardBottom,
   collectorHintLines,
+  flippedScanBands,
   sameScanFrame,
   scanFrameKey,
   scanFrameName,
@@ -88,6 +89,7 @@ import {
 } from "./cardScan"
 import { CardScanStats } from "./CardScanStats"
 import {
+  cardIsUpsideDown,
   framedLineObjectsFromCardBottom,
   framedRowsFromCardTop,
   outlinedCardInView,
@@ -325,6 +327,11 @@ export function CardScanner({
   const [reviewing, setReviewing] = useState(false)
   const [torchLevel, setTorchLevel] = useState(0)
   const [zoom, setZoom] = useState(1)
+  const [cardUpsideDown, setCardUpsideDown] = useState(false)
+  const scanBands = useMemo(() => {
+    const bands = scanOcrBands(scanSpec, Platform.OS)
+    return cardUpsideDown ? flippedScanBands(bands) : bands
+  }, [scanSpec, cardUpsideDown])
   const [capabilities, setCapabilities] = useState<CardCameraCapabilities>()
   const zoomRef = useRef(zoom)
   zoomRef.current = zoom
@@ -851,7 +858,14 @@ export function CardScanner({
 
   function readText(photo: CardPhotoText) {
     if (closingRef.current || !view.current || !frame) return
-    frameArtHash.current = photo.artHash
+    const upsideDown = cardIsUpsideDown(photo)
+    // why: a scene change resets an unreadable frame to upright, but a confident reading on that frame still describes the new card's orientation.
+    const nextUpsideDown = photo.sceneChanged
+      ? (upsideDown ?? false)
+      : (upsideDown ?? cardUpsideDown)
+    if (nextUpsideDown !== cardUpsideDown) setCardUpsideDown(nextUpsideDown)
+    // why: the art hash samples from the card's printed top, and the foil star from its set/language gap.
+    frameArtHash.current = nextUpsideDown ? undefined : photo.artHash
     const framing = { view: view.current, frame }
     outlinedCard.current = outlinedCardInView(photo, view.current)
     const rowsFromCardTop = framedRowsFromCardTop(photo, framing)
@@ -896,7 +910,7 @@ export function CardScanner({
         : read
     const readLastFrame = lastFrameName.current
     lastFrameName.current = match && scanFrameKey(scanProfile, match.name, frameBottomHint)
-    const frameHasFoilStar = primaryFoilStar(frameBottomLineObjects)
+    const frameHasFoilStar = !nextUpsideDown && primaryFoilStar(frameBottomLineObjects)
     const lockedSet = setLock.trim().toUpperCase()
     if (frameHasFoilStar) noteFoilStar(frameBottomLineObjects, lockedSet)
     if (rowsFromCardTop.length) onRead?.({ rowsFromCardTop, photo, framing }, match?.name)
@@ -1662,7 +1676,7 @@ export function CardScanner({
                 torchLevel={torchLevel}
                 zoom={zoom}
                 foilLanguages={usesMtgFoilStar ? COLLECTOR_LANGUAGES : undefined}
-                ocrBands={scanOcrBands(scanSpec, Platform.OS)}
+                ocrBands={scanBands}
                 cardAspect={scanSpec.cardAspect}
                 artBand={scanSpec.artBand}
                 onCapabilities={(event) => setCapabilities(event.nativeEvent)}
