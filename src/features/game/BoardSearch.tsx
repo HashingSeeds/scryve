@@ -523,7 +523,7 @@ function ResultRow({
         {row.detailSegments?.length ? (
           <Text
             size="meta"
-            numberOfLines={row.tag === "rule" || row.tag === "ruling" ? 2 : 1}
+            numberOfLines={row.tag === "rule" ? 3 : row.tag === "ruling" ? 2 : 1}
             style={themed($muted)}
           >
             {row.detailSegments.map((segment, index) => (
@@ -540,7 +540,7 @@ function ResultRow({
           <Text
             text={row.detail}
             size="meta"
-            numberOfLines={row.detailLines ?? (row.tag === "rule" || row.tag === "ruling" ? 2 : 1)}
+            numberOfLines={row.detailLines ?? (row.tag === "rule" ? 3 : row.tag === "ruling" ? 2 : 1)}
             style={themed($muted)}
           />
         ) : null}

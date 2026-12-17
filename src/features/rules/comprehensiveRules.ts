@@ -119,7 +119,9 @@ export function stemRuleWord(word: string) {
       break
     }
   if (base.length > 3 && base.endsWith("e")) base = base.slice(0, -1)
-  return base.length > 3 && /([b-df-hj-np-tv-z])\1$/.test(base) ? base.slice(0, -1) : base
+  if (base.length > 3 && /([b-df-hj-np-tv-z])\1$/.test(base)) base = base.slice(0, -1)
+  // why: the rules write "destruction" where a player says "destroy"; the pair is irregular, so no suffix rule reaches it.
+  return base === "destruction" ? "destroy" : base
 }
 const stem = stemRuleWord
 
@@ -616,10 +618,15 @@ export function searchRules(rules: ComprehensiveRules, query: string, limit = 50
       if (group && group.length > 1) {
         const defining = definingRule(group)
         const definingAt = index.ruleIndexById.get(defining.id)
+        const definingHits = definingAt === undefined ? 0 : (stemHits.get(definingAt) ?? 0)
+        const hits = stemHits.get(at) ?? 0
+        // why: a longer query names the sub-rule it means, so a sub-rule matching as many words keeps its place when it scores higher than the group's definition.
         if (
           definingAt !== undefined &&
           definingAt !== at &&
-          (stemHits.get(definingAt) ?? 0) >= (stemHits.get(at) ?? 0)
+          (definingHits > hits ||
+            (definingHits === hits &&
+              (stems.length === 1 || (scores.get(definingAt) ?? 0) >= score)))
         )
           representative = defining
       }
@@ -661,14 +668,30 @@ export function adjacentSections(rules: ComprehensiveRules, id: string) {
 }
 
 export type ExcerptSegment = { text: string; matched: boolean }
+// why: about three phone-width lines of a search row, so a clause that starts later is cut off on screen.
+export const RULE_PREVIEW_CHARS = 135
 
 export function excerptSegments(
   text: string,
   matched?: ReadonlySet<string>,
   partial?: string,
-  lead = 60,
 ): ExcerptSegment[] {
   if (!matched?.size && !partial) return [{ text, matched: false }]
+  // why: the preview starts at the sentence whose first lines show the most query words, so it keeps whole negations and conditions and an earlier passing mention can't push the answer out of view.
+  const starts = [0]
+  for (const boundary of text.matchAll(/[.!?][”’"')]*\s+(?=[A-Z“"(])|\n+/g))
+    if (/[a-z0-9]/i.test(text[boundary.index - 1] ?? ""))
+      starts.push(boundary.index + boundary[0].length)
+  const shown = starts.map(
+    (start) =>
+      new Set(
+        words(text.slice(start, start + RULE_PREVIEW_CHARS))
+          .filter((word) => matched?.has(stem(word)) || (partial && word.startsWith(partial)))
+          .map(stem),
+      ).size,
+  )
+  const best = shown.indexOf(Math.max(...shown))
+  if (best > 0) text = `…${text.slice(starts[best])}`
   const hits: { start: number; end: number }[] = []
   for (const token of text.matchAll(WORD)) {
     const raw = normalized(token[0])
@@ -676,13 +699,8 @@ export function excerptSegments(
       hits.push({ start: token.index, end: token.index + token[0].length })
   }
   if (hits.length === 0) return [{ text, matched: false }]
-  const anchor = hits[0].start
-  const space = text.indexOf(" ", anchor - lead)
-  const start =
-    text.length > lead * 2 && anchor > lead && space >= 0 && space < anchor ? space + 1 : 0
   const segments: ExcerptSegment[] = []
-  let cursor = start
-  if (start > 0) segments.push({ text: "…", matched: false })
+  let cursor = 0
   for (const hit of hits) {
     if (hit.end <= cursor) continue
     const hitStart = Math.max(hit.start, cursor)

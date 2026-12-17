@@ -5,7 +5,11 @@ import { performance } from "node:perf_hooks"
 import { parseArgs } from "node:util"
 
 import {
+  excerptSegments,
   findRules,
+  ruleContext,
+  RULE_PREVIEW_CHARS,
+  rulePreviewText,
   ruleReferences,
   searchRules,
   type ComprehensiveRules,
@@ -25,6 +29,7 @@ type Case = {
   source: Source
   url?: string
   asked?: string
+  excerpt?: string
 }
 
 // why: nobody tunes search against the held-out cases, so their score shows whether a change helps questions it never saw. Reading them to fix a miss turns them into practice cases.
@@ -168,6 +173,8 @@ function evaluate(
   let multiWord = 0
   let inTop = 0
   let empty = 0
+  let previews = 0
+  let readable = 0
   const copied = { passed: 0, total: 0 }
   for (const entry of cases) {
     let results: RuleSearchResult[] = []
@@ -180,6 +187,28 @@ function evaluate(
     timings.push(fastest)
     const screens = results.map((result) => screenOpenedBy(rules, source, result))
     const rank = rankOf(screens, entry.rules)
+    const { excerpt } = entry
+    if (excerpt) {
+      previews++
+      const shows = results.slice(0, TOP).some((result, at) => {
+        if (result.kind !== "rule" || rankOf([screens[at]], entry.rules) < 0) return false
+        const context = ruleContext(rules, result.rule.id)
+        const preview = excerptSegments(
+          rulePreviewText(context?.group ?? [result.rule], result.rule),
+          result.matched,
+          result.partial,
+        )
+          .map((segment) => segment.text)
+          .join("")
+        const start = preview.indexOf(excerpt)
+        return start >= 0 && start <= RULE_PREVIEW_CHARS
+      })
+      if (shows) readable++
+      else
+        problems.push(
+          `"${entry.query}" shows no top ${TOP} preview with "${excerpt}" in its first ${RULE_PREVIEW_CHARS} characters`,
+        )
+    }
     const hit = rank >= 0 && rank < entry.rules.length
     for (const group of [entry.source, lengthOf(entry.query)]) {
       const tally = groups.get(group) ?? { passed: 0, total: 0 }
@@ -225,6 +254,10 @@ function evaluate(
   console.log(
     `  ${[...groups].map(([name, tally]) => `${name} ${percent(tally.passed, tally.total)}`).join(" · ")}${copied.total ? ` · same as a shipped phrasing ${percent(copied.passed, copied.total)}` : ""}`,
   )
+  if (previews)
+    console.log(
+      `  answer within ${RULE_PREVIEW_CHARS} preview characters, top ${TOP}: ${percent(readable, previews)}`,
+    )
   const key = `${system} ${set}`
   answered[key] = hits
   if (before[key]) {

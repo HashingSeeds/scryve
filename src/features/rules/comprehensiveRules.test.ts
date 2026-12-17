@@ -143,19 +143,18 @@ it("ruleReferences links rule numbers and bare sections named as rules", () => {
 })
 
 describe("excerptSegments", () => {
-  it("starts a long rule near the match, at a word", () => {
-    const text = `${"Blocking creatures ".repeat(5)}must be untapped.`
-    expect(excerptSegments(text, new Set(["untap"]), undefined, 20)).toEqual([
-      { text: "…", matched: false },
-      { text: "creatures must be ", matched: false },
-      { text: "untapped", matched: true },
-      { text: ".", matched: false },
-    ])
+  it("starts at the sentence whose first lines show the query's words and keeps what follows", () => {
+    const text =
+      "A creature’s activated ability with the tap symbol or the untap symbol in its activation cost can’t be activated unless the creature has been under its controller’s control continuously since their most recent turn began. A creature can’t attack unless it has been under its controller’s control continuously since their most recent turn began. This rule is informally called the “summoning sickness” rule."
+    const preview = excerptSegments(text, new Set(["control", "sicknes"]), "sickness")
+      .map((segment) => segment.text)
+      .join("")
+    expect(preview).toBe(`…${text.slice(text.indexOf("A creature can’t attack"))}`)
   })
 
-  it("keeps short rules uncropped even when the match is near the end", () => {
+  it("keeps a single sentence whole even when the match is near the end", () => {
     const text = "A commander cast from the command zone costs an additional {2} (commander tax)."
-    expect(excerptSegments(text, new Set(["tax"]), undefined, 60)).toEqual([
+    expect(excerptSegments(text, new Set(["tax"]))).toEqual([
       {
         text: "A commander cast from the command zone costs an additional {2} (commander ",
         matched: false,
@@ -381,6 +380,10 @@ describe("searchRules ranking", () => {
                   "Trample is a static ability that modifies the rules for assigning an attacking creature's combat damage.",
                 ),
                 rule(
+                  "702.19b",
+                  "A blocked trample creature assigns combat damage to blockers first.",
+                ),
+                rule(
                   "702.19g",
                   "Multiple instances of trample on the same creature are redundant. Multiple instances of trample over planeswalkers are redundant.",
                 ),
@@ -400,6 +403,8 @@ describe("searchRules ranking", () => {
 
     expect(ruleIds("trample")).toEqual(["702.19a"])
     expect(ruleIds("multiple trample")).toEqual(["702.19g"])
+    // why: both rules hold both words, so the shorter, better-scoring sub-rule is the one the player meant.
+    expect(ruleIds("trample combat")).toEqual(["702.19b"])
     expect(ruleContext(keywords, "702.19g")?.topic).toBe("Trample")
     expect(definingRule(ruleContext(keywords, "702.19")!.group).id).toBe("702.19a")
 

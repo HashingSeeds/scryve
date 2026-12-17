@@ -445,7 +445,7 @@ describe("BoardSearch", () => {
     expect(
       within(row)
         .UNSAFE_getAllByType(Text)
-        .some((node) => node.props.numberOfLines === 2),
+        .some((node) => node.props.numberOfLines === 3),
     ).toBe(true)
   })
 
