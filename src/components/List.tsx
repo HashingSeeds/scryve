@@ -7,9 +7,11 @@ const NATIVE_PROPS = Platform.select({
   native: { keyboardShouldPersistTaps: "handled" } as const,
 })
 
+export type ListRef = LegendListRef
+
 export type ListProps<T> = LegendListProps<T> & {
   estimatedItemSize: number
-  ref?: Ref<LegendListRef>
+  ref?: Ref<ListRef>
 }
 
 /**
