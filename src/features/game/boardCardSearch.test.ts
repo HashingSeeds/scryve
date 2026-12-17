@@ -25,10 +25,11 @@ test("keeps direct names, resolves at most twenty effect hits in one batch, then
   expect(resolve.mock.calls[0][0]).toHaveLength(20)
 })
 
-test("single words, exact names and rule numbers keep the name-only fast path", () => {
+test("single words, card names being typed and rule numbers keep the name-only fast path", () => {
   const cards = [{ cardId: "ring", name: "Sol Ring" }]
   expect(needsMagicText("sol", cards)).toBe(false)
   expect(needsMagicText("Sol Ring", cards)).toBe(false)
+  expect(needsMagicText("sol ri", cards)).toBe(false)
   expect(needsMagicText("rule 701.17", [])).toBe(false)
   expect(needsMagicText("double t", [])).toBe(true)
 })

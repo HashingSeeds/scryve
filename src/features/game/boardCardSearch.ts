@@ -9,14 +9,17 @@ import { textSearchKey } from "../../../convex/lib/magicDataset"
 export type BoardCardMatch = { card: LocalCard; excerpt?: string }
 const EFFECT_CANDIDATES = 20
 
-/** why: the Magic text index is tens of MB, so the board loads it only for multi-word queries that are not a card name or rule number. */
+const namesHolding = (names: readonly LocalCard[], key: string) =>
+  names.filter((card) => key.split(" ").every((word) => textSearchKey(card.name).includes(word)))
+
+/** why: the Magic text index is tens of MB, so the board loads it only for multi-word queries that no card name or rule number answers, including a name still being typed. */
 export function needsMagicText(query: string, names: readonly LocalCard[]) {
   const key = textSearchKey(query)
   return (
     key.length >= 3 &&
     key.includes(" ") &&
     !normalizeRuleNumber(query.trim().toLowerCase()) &&
-    !names.some((card) => textSearchKey(card.name) === key)
+    namesHolding(names, key).length === 0
   )
 }
 
@@ -28,11 +31,7 @@ export function boardCardMatches(
   limit: number,
   resolve: (names: string[]) => LocalCard[],
 ): BoardCardMatch[] {
-  const key = textSearchKey(query)
-  const words = key.split(" ")
-  const direct = names.filter((card) =>
-    words.every((word) => textSearchKey(card.name).includes(word)),
-  )
+  const direct = namesHolding(names, textSearchKey(query))
   const matched: BoardCardMatch[] = direct.map((card) => ({ card }))
   if (magic && matched.length < limit) {
     const effects = cardsWithText(
@@ -46,11 +45,12 @@ export function boardCardMatches(
       },
       new Set(direct.map((card) => card.name)),
     ).slice(0, EFFECT_CANDIDATES)
-    const records = new Map(
-      resolve(effects.map(({ card }) => textSearchKey(card.name))).map((card) => [card.name, card]),
-    )
+    // why: a name can map to several records; resolve returns the best-ranked first, so keep that one.
+    const records = new Map<string, LocalCard>()
+    for (const card of resolve(effects.map(({ card }) => textSearchKey(card.name))))
+      if (!records.has(textSearchKey(card.name))) records.set(textSearchKey(card.name), card)
     for (const effect of effects) {
-      const card = records.get(effect.card.name)
+      const card = records.get(textSearchKey(effect.card.name))
       if (card) matched.push({ card, excerpt: effect.excerpt })
     }
   }
