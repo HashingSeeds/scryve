@@ -739,6 +739,19 @@ export function scanOcrBands(spec: CardScanSpec, platform: string): readonly Car
   return spec.ocrBands
 }
 
+/**
+ * why: One Piece and Gundam identify a card by the tiny code at its edge, and that line
+ * drifts between OCR bands as the card tilts, so every framed line can carry it.
+ */
+export function collectorHintLines(
+  profile: CollectorScanProfile,
+  titleRows: readonly (readonly string[])[],
+  bottomLines: readonly string[],
+): string[] {
+  if (!usesCardCodes(profile)) return [...bottomLines]
+  return [...new Set([...bottomLines, ...titleRows.flat()])]
+}
+
 export function collectorHintFromCardBottom(
   blocks: readonly string[],
   profile: CollectorScanProfile = "magic",

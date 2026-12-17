@@ -25,6 +25,7 @@ import {
   usesCardCodes,
   codeInTitleBand,
   collectorHintFromCardBottom,
+  collectorHintLines,
   type CollectorScanProfile,
 } from "../../src/features/decks/cardScan"
 import {
@@ -216,7 +217,8 @@ export async function decide(
       ? record.bottomLines
       : framedLineObjectsFromCardBottom(photo, framing)
   const frameBottomLines = frameBottomLineObjects.map((line) => line.text)
-  const frameBottomHint = collectorHintFromCardBottom(frameBottomLines, profile)
+  const hintLines = collectorHintLines(profile, rowsFromCardTop, frameBottomLines)
+  const frameBottomHint = collectorHintFromCardBottom(hintLines, profile)
   const {
     match: topRead,
     peeking,
@@ -228,11 +230,12 @@ export async function decide(
     frameBottomHint,
     {
       profile,
-      bottomLines: record.bottomLines.length ? frameBottomLines : undefined,
+      bottomLines: record.bottomLines.length ? hintLines : undefined,
     },
   )
   const bottomHint = {
     ...scanHintForCard(game, read?.name ?? "", frameBottomLines),
+    ...(usesCardCodes(profile) ? frameBottomHint : {}),
     ...recoveredHint,
   }
   const resolved = read

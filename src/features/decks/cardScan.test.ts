@@ -3,6 +3,7 @@ import {
   cardTextLinesTopFirst,
   cardTitleVariants,
   collectorHintFromCardBottom,
+  collectorHintLines,
   recoverCollectorCandidates,
   sameScanFrame,
   scanFrameKey,
@@ -440,10 +441,29 @@ describe("One Piece code OCR confusions", () => {
   })
 })
 
+describe("collectorHintLines", () => {
+  it("feeds every framed line to the hint for code-based profiles", () => {
+    expect(
+      collectorHintLines("onepiece", [["EVENT"], ["Fight and Die with Me!!!"]], ["EB05-009 5"]),
+    ).toEqual(["EB05-009 5", "EVENT", "Fight and Die with Me!!!"])
+    expect(collectorHintLines("gundam", [["Altron Gundam (EW)"]], ["GD05-073"])).toEqual([
+      "GD05-073",
+      "Altron Gundam (EW)",
+    ])
+  })
+
+  it("keeps Magic and Pokemon hints on the collector band", () => {
+    expect(collectorHintLines("magic", [["Sol Ring"]], ["0217 C", "CMM • EN"])).toEqual([
+      "0217 C",
+      "CMM • EN",
+    ])
+  })
+})
+
 describe("recoverCollectorCandidates", () => {
   it("repairs Cyrillic homoglyphs, trailing print marks, and lookalike set letters as candidates", () => {
     const candidates = recoverCollectorCandidates(
-      ["P-ОO1", "OP17-1184", "OP0S-067", "ST0l-012"],
+      ["P-ОO1", "OP17-1184", "OP0S-067", "ST0l-012", "E805-009"],
       "onepiece",
     ).map((identity) => identity.collectorNumber)
     expect(candidates).toContain("P-001")
@@ -451,6 +471,7 @@ describe("recoverCollectorCandidates", () => {
     expect(candidates).toContain("OP17-118")
     expect(candidates).toContain("OP05-067")
     expect(candidates).toContain("ST01-012")
+    expect(candidates).toContain("EB05-009")
   })
 
   it("leaves lines the strict parser already handles untouched", () => {
