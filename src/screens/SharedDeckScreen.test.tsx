@@ -125,7 +125,7 @@ it("shows a skeleton while the deck loads", () => {
   expect(view.queryByTestId("shared-deck-unavailable")).toBeNull()
 })
 
-it("offers deck analysis to the viewer", () => {
+it("gives the viewer the owner's analysis and filter, without adding cards", () => {
   mockShared = {
     deckKey: `shared-${"b".repeat(32)}`,
     name: "Borrowed",
@@ -134,7 +134,11 @@ it("offers deck analysis to the viewer", () => {
     cards: [{ name: "Sol Ring", quantity: 1, section: "main" }],
   }
   const view = renderScreen()
-  fireEvent.press(view.getByTestId("shared-deck-analysis"))
+  expect(view.queryByTestId("deck-add-cards")).toBeNull()
+  fireEvent.changeText(view.getByTestId("deck-search-input"), "zzz")
+  expect(view.getByText("No matches")).toBeTruthy()
+  fireEvent.press(view.getByTestId("deck-search-done"))
+  fireEvent.press(view.getByTestId("open-deck-analysis"))
   expect(view.getByTestId("deck-analysis-sheet")).toBeTruthy()
 })
 

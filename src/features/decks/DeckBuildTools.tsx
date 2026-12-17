@@ -44,7 +44,8 @@ export function DeckBuildTools({
   /** why: while the player is searching, the header collapses to the field so results stay visible above the keyboard. */
   searching?: boolean
   onExitSearch?: () => void
-  onFind: () => void
+  /** why: a viewer who cannot add cards gets the filter without a Browse action. */
+  onFind?: () => void
   onAnalysis: () => void
 }) {
   const { themed } = useAppTheme()
@@ -106,7 +107,7 @@ export function DeckBuildTools({
                 onExitSearch?.()
               }}
             />
-          ) : (
+          ) : onFind ? (
             <TextAction
               testID="deck-add-cards"
               accessibilityLabel={translate("decks:build.browse")}
@@ -116,7 +117,7 @@ export function DeckBuildTools({
               style={$touch}
               onPress={onFind}
             />
-          )}
+          ) : null}
         </View>
       ) : (
         <TouchableOpacity
