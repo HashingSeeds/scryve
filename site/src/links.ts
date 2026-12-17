@@ -10,6 +10,8 @@ export const SPONSOR_LINKS = {
   supporter: "https://buy.polar.sh/polar_cl_K3JeDiJXo4uNwoMwlhmzOl4nbCD0AE8sICnFi2JX3Nw",
   sponsor: "https://buy.polar.sh/polar_cl_TkG67C5krOQCKkLcmXemrFoQs6KLQZTHQflx33tPSuJ",
   partner: "https://buy.polar.sh/polar_cl_YBfeo76XRgD9yljH8xUnbW5SM1OMDR9JWDBtW0M0Mqu",
+  partner200: "https://buy.polar.sh/polar_cl_rKs5Chddfry9SIeGQOcgOiheFeyqGAaiazR8r2maDPD",
+  partner500: "https://buy.polar.sh/polar_cl_pRg1vk69ESgRGcovcXxqsW05BF7rPuESpTGbm05ddvq",
 } as const
 
 // The Expo web app is served under /play/. Linking to it directly skips the legacy-path redirects.
