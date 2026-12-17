@@ -489,6 +489,7 @@ export default {
     name: "الاسم",
     color: "اللون",
     deck: "المجموعة",
+    changeDeck: "تغيير",
     partners: "الشريكان",
     ownership: {
       owned: "مقعدك",
