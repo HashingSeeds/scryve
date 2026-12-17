@@ -93,7 +93,8 @@ async function catalogCards(
   const seeded = isProviderGame(game) ? GAME_PROVIDERS[game].catalog.seeded?.cards : undefined
   return await Promise.all(
     cards.map(async (card): Promise<SuggestionCard> => {
-      if (card.section !== undefined && !sections.has(card.section))
+      const placedIn = card.section ?? card.board
+      if (placedIn !== undefined && !sections.has(placedIn))
         throw new ConvexError({ code: "invalid_deck_section", message: "Deck section is invalid" })
       const placement = {
         quantity: card.quantity,

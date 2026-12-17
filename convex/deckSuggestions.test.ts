@@ -216,6 +216,21 @@ describe("deck suggestions", () => {
     await expect(
       suggest(viewer, token, [{ ...card, scryfallId: "4".repeat(36), name: "Not a card" }]),
     ).rejects.toMatchObject({ data: { code: "card_not_in_catalog" } })
+    await expect(
+      suggest(viewer, token, [{ ...card, section: undefined, board: "sideboard" }]),
+    ).resolves.toBeTruthy()
+    const standard = await owner.mutation(api.decks.importResolved, {
+      name: "Standard",
+      format: "standard",
+      cards: [card],
+    })
+    const { token: standardToken } = await owner.mutation(api.decks.share, {
+      deckId: standard,
+      mode: "suggest",
+    })
+    await expect(
+      suggest(viewer, standardToken, [{ ...card, section: undefined, board: "commander" }]),
+    ).rejects.toMatchObject({ data: { code: "invalid_deck_section" } })
     await expect(suggest(viewer, token, [{ ...card, section: "Read this" }])).rejects.toMatchObject(
       { data: { code: "invalid_deck_section" } },
     )

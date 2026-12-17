@@ -209,7 +209,6 @@ function SharedDeckList({
     setSearchOpen(false)
   }
 
-  // why: the server accepts only cards its catalog holds, and a card picked from this device's own catalog may not be there yet.
   async function loadAddedCards(suggested: DeckCard[]) {
     const known = new Set(cards.map(suggestionCardIdentity))
     const added = suggested.filter((card) => !known.has(suggestionCardIdentity(card)))
