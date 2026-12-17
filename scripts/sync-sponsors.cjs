@@ -6,7 +6,6 @@ const README_START = "<!-- sponsors:start -->"
 const README_END = "<!-- sponsors:end -->"
 const SITE_URL = "https://scryve.sow.care"
 
-/** why: sponsor fields are public on the site and README, so only http(s) links are safe. */
 function sanitizeHttpUrl(raw) {
   if (typeof raw !== "string") return null
   const value = raw.trim()
@@ -78,23 +77,27 @@ function renderReadmeSection(sponsors) {
   ]
 
   if (sponsors.partners.length) {
-    lines.push("", "### Partners", "")
+    lines.push("", "### Partners", "", "<ul>")
     for (const partner of sponsors.partners) {
-      const image = partner.logoUrl
+      const content = partner.logoUrl
         ? `<img src="${escapeHtml(partner.logoUrl)}" alt="${escapeHtml(partner.name)}" height="64" />`
         : escapeHtml(partner.name)
-      lines.push(partner.url ? `<a href="${escapeHtml(partner.url)}">${image}</a>` : image, "")
+      lines.push(
+        `  <li>${partner.url ? `<a href="${escapeHtml(partner.url)}">${content}</a>` : content}</li>`,
+      )
     }
-    if (lines.at(-1) === "") lines.pop()
+    lines.push("</ul>")
   }
 
   if (sponsors.supporters.length) {
-    lines.push("", "### Supporters", "")
+    lines.push("", "### Supporters", "", "<ul>")
     for (const supporter of sponsors.supporters) {
+      const name = escapeHtml(supporter.name)
       lines.push(
-        `- ${supporter.url ? `<a href="${escapeHtml(supporter.url)}">${escapeHtml(supporter.name)}</a>` : escapeHtml(supporter.name)}`,
+        `  <li>${supporter.url ? `<a href="${escapeHtml(supporter.url)}">${name}</a>` : name}</li>`,
       )
     }
+    lines.push("</ul>")
   }
 
   lines.push(README_END)

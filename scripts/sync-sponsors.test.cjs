@@ -73,13 +73,23 @@ test("updates only the README sponsors block and escapes names", () => {
   const readme =
     "# Scryve\n\nBefore.\n<!-- sponsors:start -->\nold\n<!-- sponsors:end -->\nAfter.\n"
   const updated = updateReadme(readme, {
-    partners: [{ name: "A & B", url: "https://example.com/?a=1&b=2", logoUrl: null }],
-    supporters: [{ name: "<script>", url: null }],
+    partners: [
+      { name: "A & B", url: "https://example.com/?a=1&b=2", logoUrl: null },
+      { name: "**Partner**", url: null, logoUrl: null },
+    ],
+    supporters: [
+      { name: "<script>", url: null },
+      { name: "**Acme**", url: null },
+      { name: "**Linked**", url: "https://example.com" },
+    ],
   })
 
   assert.match(updated, /^# Scryve\n\nBefore\.\n<!-- sponsors:start -->/)
-  assert.match(updated, /<a href="https:\/\/example\.com\/\?a=1&amp;b=2">A &amp; B<\/a>/)
-  assert.match(updated, /- &lt;script&gt;/)
+  assert.match(updated, /<li><a href="https:\/\/example\.com\/\?a=1&amp;b=2">A &amp; B<\/a><\/li>/)
+  assert.match(updated, /<li>\*\*Partner\*\*<\/li>/)
+  assert.match(updated, /<li>&lt;script&gt;<\/li>/)
+  assert.match(updated, /<li>\*\*Acme\*\*<\/li>/)
+  assert.match(updated, /<li><a href="https:\/\/example\.com">\*\*Linked\*\*<\/a><\/li>/)
   assert.match(updated, /<!-- sponsors:end -->\nAfter\.\n$/)
   assert.equal(sanitizeHttpUrl("mailto:sponsor@example.com"), null)
 })

@@ -66,13 +66,16 @@ jobs:
           git push --force origin HEAD
           existing=$(gh pr list --repo "${{ github.repository }}" --head "$BRANCH_NAME" --state open --json number --jq '.[0].number')
           if [ -n "$existing" ]; then
-            echo "Updated sponsor PR #$existing"
-            exit 0
+            pr_ref="#$existing"
+            echo "Updated sponsor PR $pr_ref"
+          else
+            pr_ref=$(gh pr create \
+              --repo "${{ github.repository }}" \
+              --base main \
+              --head "$BRANCH_NAME" \
+              --title "chore(sponsors): sync from Polar" \
+              --body "Automated sponsor sync from Polar. Only active or trialing Scryve sponsors who opted in to public recognition are included. Merge to update the README sponsors section and /sponsors page.")
           fi
-          pr_url=$(gh pr create \
-            --repo "${{ github.repository }}" \
-            --base main \
-            --head "$BRANCH_NAME" \
-            --title "chore(sponsors): sync from Polar" \
-            --body "Automated sponsor sync from Polar. Only active or trialing Scryve sponsors who opted in to public recognition are included. Merge to update the README sponsors section and /sponsors page.")
-          gh pr merge "$pr_url" --repo "${{ github.repository }}" --auto --squash --match-head-commit "$head_sha"
+          if [ "$(gh pr view "$pr_ref" --repo "${{ github.repository }}" --json autoMergeRequest --jq '.autoMergeRequest == null')" = "true" ]; then
+            gh pr merge "$pr_ref" --repo "${{ github.repository }}" --auto --squash --match-head-commit "$head_sha"
+          fi
