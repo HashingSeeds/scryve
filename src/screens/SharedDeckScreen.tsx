@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react"
+import { useEffect, useRef, useState, type ReactNode } from "react"
 import { View } from "react-native"
 import type { ViewStyle } from "react-native"
 import { useAction, useMutation, useQuery } from "convex/react"
@@ -24,9 +24,10 @@ import {
   cardDetailsKey,
   cardSection,
   deckCardFields,
+  printingKey,
   type DeckCard,
 } from "@/features/decks/deckCards"
-import { cardsChanged, type DeckEdit, type DeckEdits } from "@/features/decks/deckDraft"
+import { cardsChanged, moveTarget, type DeckEdit, type DeckEdits } from "@/features/decks/deckDraft"
 import { DeckPageHeader } from "@/features/decks/DeckPageHeader"
 import { useSaveNewDeck } from "@/features/decks/localDeckSync"
 import { SaveDestination, useSaveDestination } from "@/features/decks/SaveDestination"
@@ -171,8 +172,7 @@ function SharedDeckList({
   const saveNewDeck = useSaveNewDeck(destination.access?.ownerId)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string>()
-  const [focused, setFocused] = useState<DeckCard>()
-  const focus = useSheetPresence(focused)
+  const [focusedKey, setFocusedKey] = useState<string>()
   const { name, game, format, cards } = shared
   const deckSections = localizedDeckSections(game, format)
   const submitSuggestion = useMutation(api.deckSuggestions.submit)
@@ -186,6 +186,7 @@ function SharedDeckList({
   const [sent, setSent] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
+  const playAfterMenu = useRef(false)
   const [editedFrom, setEditedFrom] = useState(shared.fingerprint)
   const listCards = suggesting ? draft.cards : cards
   const analysis = useDeckAnalysis(game, format, listCards)
@@ -193,9 +194,12 @@ function SharedDeckList({
   const canSuggest = shared.mode === "suggest" && Boolean(access?.ready)
   const signIn = access && !access.ready && !access.loading ? access : undefined
   const busy = saving || Boolean(access?.loading)
-  const focusedSection = focus.shown && cardSection(focus.shown)
-  const focusedBoard =
-    deckSections.find((section) => section.id === focusedSection)?.label ?? focusedSection ?? ""
+  // why: the card sheet edits the draft, so it reads the live row to keep its count current.
+  const focus = useSheetPresence(listCards.find((card) => printingKey(card) === focusedKey))
+  const sectionLabel = (id: string) =>
+    deckSections.find((section) => section.id === id)?.label ?? id
+  const focusedTarget =
+    suggesting && focus.shown ? moveTarget({ game, format }, focus.shown) : undefined
   const finishCurrent = useFinishCurrentGame({ ownerId: access?.ownerId, gamesOnly: true })
 
   function applyEdit(action: DeckEdit): string | undefined {
@@ -206,6 +210,7 @@ function SharedDeckList({
 
   const addCard = (card: DeckCard) => applyEdit({ type: "add", card })
   const removeCard = (card: DeckCard) => applyEdit({ type: "remove", card })
+  const moveCard = (card: DeckCard) => applyEdit({ type: "move", card })
 
   function startSuggesting() {
     setSent(false)
@@ -337,7 +342,7 @@ function SharedDeckList({
         addDisabled={sending}
         onFind={suggesting ? () => setSearchOpen(true) : undefined}
         onAdd={addCard}
-        onFocus={setFocused}
+        onFocus={(card) => setFocusedKey(printingKey(card))}
       />
       {error || editError || sent || suggesting || signIn || access?.loading ? (
         <BottomActionBar style={themed($bar)}>
@@ -386,21 +391,27 @@ function SharedDeckList({
             label: translate("decks:shared.play"),
             blocked: busy ? translate("decks:detail.loading") : undefined,
             onPress: () => {
+              playAfterMenu.current = true
               setMenuOpen(false)
-              play()
             },
           },
         ]}
         onClose={() => setMenuOpen(false)}
+        onDismissed={() => {
+          // why: iOS won't present the finish-game sheet while this one is still leaving.
+          if (!playAfterMenu.current) return
+          playAfterMenu.current = false
+          play()
+        }}
       />
       {focus.shown ? (
         <CardFocusDialog
           visible={focus.visible}
           onDismissed={focus.onDismissed}
-          onClose={() => setFocused(undefined)}
+          onClose={() => setFocusedKey(undefined)}
           card={{
             ...focus.shown,
-            boardLabel: focusedBoard,
+            boardLabel: sectionLabel(cardSection(focus.shown)),
             game,
             cardId:
               focus.shown.scryfallId ??
@@ -414,9 +425,20 @@ function SharedDeckList({
                 onIncrement: () => focus.shown && addCard(focus.shown),
                 onDecrement: () => {
                   if (!focus.shown) return
-                  if (focus.shown.quantity <= 1) setFocused(undefined)
+                  if (focus.shown.quantity <= 1) setFocusedKey(undefined)
                   removeCard(focus.shown)
                 },
+                move: focusedTarget
+                  ? {
+                      label: translate("decks:cardFocus.moveTo", {
+                        section: sectionLabel(focusedTarget),
+                      }),
+                      onPress: () => {
+                        if (focus.shown) moveCard(focus.shown)
+                        setFocusedKey(undefined)
+                      },
+                    }
+                  : undefined,
               }
             : { showQuantity: false })}
         />

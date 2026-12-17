@@ -679,7 +679,7 @@ export function GuestDeckDetailScreen({
         <AddDeckToCollectionSheet
           visible={sheets.visible}
           deck={{ deckKey, name: shown.name, game }}
-          cards={savedDeck.cards}
+          cards={current.cards}
           onAdded={setAddedToCollection}
           onClose={() => setSheet(undefined)}
           onDismissed={sheets.onDismissed}

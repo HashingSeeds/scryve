@@ -1686,7 +1686,7 @@ function DeckDetailContent({
         <AddDeckToCollectionSheet
           visible={dialogs.visible}
           deck={{ deckKey: statsDeckKey, name: deck.name, game: deck.game }}
-          cards={view.displayCards}
+          cards={shownCards}
           onAdded={setAddedToCollection}
           onClose={() => setDialog("none")}
           onDismissed={dialogs.onDismissed}

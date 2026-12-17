@@ -328,3 +328,33 @@ it("offers no suggestions on a view-only deck", () => {
   )
   expect(signedIn.queryByTestId("shared-deck-suggest")).toBeNull()
 })
+
+it("moves a card to the sideboard in a suggestion and keeps the card's count live", async () => {
+  mockShared = { ...sharedDeck, mode: "suggest" }
+  const view = render(
+    <ThemeProvider initialContext="light">
+      <SharedDeckScreen
+        token={token}
+        access={signedInAccess}
+        onBack={jest.fn()}
+        onPlay={jest.fn()}
+        onSaved={jest.fn()}
+      />
+    </ThemeProvider>,
+  )
+  fireEvent.press(view.getByTestId("shared-deck-suggest"))
+  addOneFromCard(view, "main:Sol Ring")
+  expect(view.getByTestId("card-focus-quantity")).toHaveTextContent(/2×/)
+  fireEvent.press(view.getByTestId("card-focus-move"))
+  fireEvent.press(view.getByTestId("shared-deck-send"))
+  await waitFor(() =>
+    expect(mockSubmit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        cards: expect.arrayContaining([
+          expect.objectContaining({ name: "Sol Ring", quantity: 1, section: "main" }),
+          expect.objectContaining({ name: "Sol Ring", quantity: 1, section: "sideboard" }),
+        ]),
+      }),
+    ),
+  )
+})
