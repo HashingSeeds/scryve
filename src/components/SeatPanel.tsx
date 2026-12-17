@@ -41,7 +41,6 @@ export interface SeatPanelContent {
   }
   deck?: (
     | { kind: "setup"; name?: string; onPress: () => void }
-    // why: a local match in progress still opens its deck, but its deck no longer changes.
     | { kind: "view" }
     | {
         kind: "pick"
