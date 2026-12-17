@@ -180,7 +180,7 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
     }
   }
 
-  func setOcrBands(_ raw: [[String: Double]]?) {
+  func setOcrBands(_ raw: [[String: Any]]?) {
     let bands = parseOcrBands(raw) ?? defaultOcrBands
     frames.async { [weak self] in
       self?.ocrBands = bands
@@ -844,17 +844,20 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
     var bandLines: [[[String: Any]]] = []
 
     if let card {
-      let regions = bands.map { bandRegion(card, band: $0) }
-      for (index, region) in regions.enumerated() {
-        let (fastLines, bestConf) = recognize(
+      for (index, band) in bands.enumerated() {
+        let region = bandRegion(card, band: band)
+        let fastByDefault = index == 0
+        let useFast = (band.level ?? (fastByDefault ? .fast : .accurate)) == .fast
+        let allowAccurateFallback = band.fallback ?? fastByDefault
+        let (primaryLines, bestConf) = recognize(
           buffer,
           region: region,
-          level: index == 0 ? .fast : .accurate,
+          level: useFast ? .fast : .accurate,
           size: size,
           foilMatcher: foilMatcher
         )
         let lines: [[String: Any]]
-        if index == 0 && (fastLines.isEmpty || bestConf < fastConfidenceFloor) {
+        if useFast && allowAccurateFallback && (primaryLines.isEmpty || bestConf < fastConfidenceFloor) {
           lines = recognize(
             buffer,
             region: region,
@@ -863,7 +866,7 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
             foilMatcher: foilMatcher
           ).0
         } else {
-          lines = fastLines
+          lines = primaryLines
         }
         bandLines.append(lines)
       }
@@ -897,6 +900,11 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
       if let artBand, let hash = hashArt(buffer, card: card, band: artBand) {
         photo["artHash"] = hash
       }
+      if let signature = hashFaceSignature(buffer, card: card) {
+        photo["signature"] = signature
+        photo["signatureCols"] = faceSignatureCols
+        photo["signatureRows"] = faceSignatureRows
+      }
     }
     onText(photo)
   }
@@ -928,6 +936,29 @@ class CardTextCameraView: ExpoView, AVCaptureVideoDataOutputSampleBufferDelegate
     }
     return artHash(
       band: band,
+      topLeft: card.topLeft,
+      topRight: card.topRight,
+      bottomLeft: card.bottomLeft,
+      bottomRight: card.bottomRight,
+      lumaAt: lumaAt
+    )
+  }
+
+  private func hashFaceSignature(_ buffer: CVPixelBuffer, card: VNRectangleObservation) -> String? {
+    guard CVPixelBufferGetPlaneCount(buffer) > 0 else { return nil }
+    CVPixelBufferLockBaseAddress(buffer, .readOnly)
+    defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
+    guard let base = CVPixelBufferGetBaseAddressOfPlane(buffer, 0) else { return nil }
+    let bytes = base.assumingMemoryBound(to: UInt8.self)
+    let rowStride = CVPixelBufferGetBytesPerRowOfPlane(buffer, 0)
+    let bufW = CVPixelBufferGetWidthOfPlane(buffer, 0)
+    let bufH = CVPixelBufferGetHeightOfPlane(buffer, 0)
+    let lumaAt: (CGFloat, CGFloat) -> Int = { vx, vy in
+      let bx = max(0, min(bufW - 1, Int(((1 - vy) * CGFloat(bufW - 1)).rounded())))
+      let by = max(0, min(bufH - 1, Int(((1 - vx) * CGFloat(bufH - 1)).rounded())))
+      return Int(bytes[by * rowStride + bx])
+    }
+    return faceSignature(
       topLeft: card.topLeft,
       topRight: card.topRight,
       bottomLeft: card.bottomLeft,

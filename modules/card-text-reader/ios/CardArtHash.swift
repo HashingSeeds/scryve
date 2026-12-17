@@ -1,9 +1,27 @@
 import CoreGraphics
 import Foundation
 
+let maxScanBands = 16
+let faceSignatureCols = 24
+let faceSignatureRows = 32
+
+enum OcrLevel {
+  case fast
+  case accurate
+}
+
 struct OcrBand {
-  var top: CGFloat
-  var bottom: CGFloat
+  let top: CGFloat
+  let bottom: CGFloat
+  let level: OcrLevel?
+  let fallback: Bool?
+
+  init(top: CGFloat, bottom: CGFloat, level: OcrLevel? = nil, fallback: Bool? = nil) {
+    self.top = top
+    self.bottom = bottom
+    self.level = level
+    self.fallback = fallback
+  }
 }
 
 let defaultCardAspect: CGFloat = 63.0 / 88.0
@@ -12,21 +30,46 @@ let defaultOcrBands = [
   OcrBand(top: 0.80, bottom: 1),
 ]
 
-func parseOcrBands(_ raw: [[String: Double]]?) -> [OcrBand]? {
-  guard let raw, !raw.isEmpty, raw.count <= 4 else { return nil }
+private func bandNumber(_ value: Any?) -> Double? {
+  if let value = value as? Double { return value }
+  if let value = value as? NSNumber { return value.doubleValue }
+  return nil
+}
+
+private func bandBool(_ value: Any?) -> Bool? {
+  if let value = value as? Bool { return value }
+  if let value = value as? NSNumber { return value.boolValue }
+  return nil
+}
+
+func parseOcrBands(_ raw: [[String: Any]]?) -> [OcrBand]? {
+  guard let raw, !raw.isEmpty else { return nil }
   var bands: [OcrBand] = []
-  bands.reserveCapacity(raw.count)
-  for item in raw {
+  bands.reserveCapacity(min(raw.count, maxScanBands))
+  for item in raw.prefix(maxScanBands) {
     guard
-      let top = item["top"],
-      let bottom = item["bottom"],
+      let top = bandNumber(item["top"]),
+      let bottom = bandNumber(item["bottom"]),
       top.isFinite,
       bottom.isFinite,
       top >= 0,
       bottom <= 1,
       bottom - top >= 0.02
     else { return nil }
-    bands.append(OcrBand(top: CGFloat(top), bottom: CGFloat(bottom)))
+    let level: OcrLevel?
+    switch item["level"] as? String {
+    case "fast": level = .fast
+    case "accurate": level = .accurate
+    default: level = nil
+    }
+    bands.append(
+      OcrBand(
+        top: CGFloat(top),
+        bottom: CGFloat(bottom),
+        level: level,
+        fallback: bandBool(item["fallback"])
+      )
+    )
   }
   return bands
 }
@@ -63,7 +106,36 @@ func ocrBandRegion(
 
 func parseArtBand(_ raw: [String: Double]?) -> OcrBand? {
   guard let raw else { return nil }
-  return parseOcrBands([raw])?.first
+  return parseOcrBands([raw.mapValues { $0 as Any }])?.first
+}
+
+/// Row-major luma bytes of the full detected card quad (TL -> TR across, TL -> BL down).
+func faceSignature(
+  topLeft: CGPoint,
+  topRight: CGPoint,
+  bottomLeft: CGPoint,
+  bottomRight: CGPoint,
+  lumaAt: (CGFloat, CGFloat) -> Int
+) -> String {
+  func lerp(_ a: CGPoint, _ b: CGPoint, _ t: CGFloat) -> CGPoint {
+    CGPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t)
+  }
+  let digits = Array("0123456789abcdef".utf8)
+  var out = [UInt8]()
+  out.reserveCapacity(faceSignatureCols * faceSignatureRows * 2)
+  for row in 0..<faceSignatureRows {
+    let v = (CGFloat(row) + 0.5) / CGFloat(faceSignatureRows)
+    for col in 0..<faceSignatureCols {
+      let u = (CGFloat(col) + 0.5) / CGFloat(faceSignatureCols)
+      let top = lerp(topLeft, topRight, u)
+      let bottom = lerp(bottomLeft, bottomRight, u)
+      let point = lerp(top, bottom, v)
+      let value = UInt8(max(0, min(255, lumaAt(point.x, point.y))))
+      out.append(digits[Int(value >> 4)])
+      out.append(digits[Int(value & 15)])
+    }
+  }
+  return String(decoding: out, as: UTF8.self)
 }
 
 /// 64-bit difference hash. Bit 0 is the high bit. Same order as `src/features/decks/artHash.ts`.
