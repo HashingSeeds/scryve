@@ -238,10 +238,14 @@ it("reopens the viewer's pending suggestion to build on", () => {
     </ThemeProvider>,
   )
   fireEvent.press(view.getByText("Edit your suggestion"))
+  expect(view.getByTestId("shared-deck-send").props.accessibilityState).toMatchObject({
+    disabled: true,
+  })
+  fireEvent.press(view.getByLabelText("Increase Sol Ring"))
   fireEvent.press(view.getByTestId("shared-deck-send"))
 
   expect(mockSubmit).toHaveBeenCalledWith(
-    expect.objectContaining({ cards: [expect.objectContaining({ quantity: 3 })] }),
+    expect.objectContaining({ cards: [expect.objectContaining({ quantity: 4 })] }),
   )
 })
 
