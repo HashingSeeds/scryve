@@ -2164,6 +2164,140 @@ figure {
   border-radius: 8px;
 }
 
+/* ---------- sponsors ---------- */
+
+.sponsors-page {
+  display: grid;
+  width: min(960px, 100% - 2 * var(--gutter));
+  gap: 56px;
+  margin: 0 auto;
+  padding: 64px 0 80px;
+}
+
+.sponsors-page h1 {
+  font-size: clamp(44px, 7vw, 84px);
+  font-weight: 700;
+  letter-spacing: -0.05em;
+  line-height: 0.95;
+}
+
+.sponsors-page h2 {
+  margin-bottom: 18px;
+  font-size: clamp(22px, 2.6vw, 30px);
+  letter-spacing: -0.03em;
+}
+
+.sponsors-page h3 {
+  margin: 0;
+  font-size: 18px;
+}
+
+.sponsors-intro p {
+  max-width: 62ch;
+  margin-top: 18px;
+  color: var(--dim);
+  font-size: 18px;
+  line-height: 1.55;
+}
+
+.partner-list {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 24px 36px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.partner-list a {
+  display: block;
+}
+
+.partner-list img {
+  display: block;
+  width: auto;
+  max-width: 220px;
+  height: 64px;
+  object-fit: contain;
+}
+
+.supporter-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+  margin: 0;
+  padding: 0;
+  font-size: 17px;
+  list-style: none;
+}
+
+.supporter-list a:hover,
+.sponsor-once a:hover {
+  color: var(--tint);
+}
+
+.tier-list {
+  display: grid;
+  gap: 24px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.tier {
+  display: grid;
+  align-content: start;
+  gap: 12px;
+  padding-top: 18px;
+  border-top: 1px solid var(--raised);
+}
+
+.tier p {
+  color: var(--dim);
+  line-height: 1.5;
+}
+
+.tier .tier-price {
+  color: var(--text);
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1;
+}
+
+.tier-price span {
+  color: var(--dim);
+  font-size: 14px;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+
+.tier .button {
+  justify-self: start;
+  margin-top: 4px;
+}
+
+.sponsor-once {
+  color: var(--dim);
+  font-size: 15px;
+}
+
+.sponsor-once a {
+  color: var(--text);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+@media (max-width: 700px) {
+  .sponsors-page {
+    gap: 40px;
+    padding-top: 40px;
+  }
+
+  .tier-list {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* ---------- footer and 404 ---------- */
 
 .footer {

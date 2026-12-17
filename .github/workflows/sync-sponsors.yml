@@ -1,0 +1,81 @@
+name: sync sponsors
+
+on:
+  schedule:
+    - cron: "23 6 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: sync-sponsors
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check sponsor sync token
+        id: token
+        env:
+          SPONSORS_SYNC_TOKEN: ${{ secrets.SPONSORS_SYNC_TOKEN }}
+        run: |
+          if [ -n "$SPONSORS_SYNC_TOKEN" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::SPONSORS_SYNC_TOKEN is not set; skipping sponsor sync."
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Check out repository
+        if: steps.token.outputs.enabled == 'true'
+        uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.SPONSORS_SYNC_TOKEN }}
+
+      - name: Set up Node.js
+        if: steps.token.outputs.enabled == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+
+      - name: Sync sponsors from Polar
+        if: steps.token.outputs.enabled == 'true'
+        env:
+          POLAR_ACCESS_TOKEN: ${{ secrets.POLAR_ACCESS_TOKEN }}
+          POLAR_ENVIRONMENT: production
+        run: node scripts/sync-sponsors.cjs
+
+      - name: Open or update sponsor PR
+        if: steps.token.outputs.enabled == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.SPONSORS_SYNC_TOKEN }}
+          BRANCH_NAME: sponsors-sync
+        run: |
+          if git diff --quiet -- site/src/data/sponsors.json README.md; then
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "$BRANCH_NAME"
+          git add site/src/data/sponsors.json README.md
+          git commit -m "chore(sponsors): sync from Polar"
+          head_sha=$(git rev-parse HEAD)
+          git push --force origin HEAD
+          existing=$(gh pr list --repo "${{ github.repository }}" --head "$BRANCH_NAME" --state open --json number --jq '.[0].number')
+          if [ -n "$existing" ]; then
+            pr_ref="#$existing"
+            echo "Updated sponsor PR $pr_ref"
+          else
+            pr_ref=$(gh pr create \
+              --repo "${{ github.repository }}" \
+              --base main \
+              --head "$BRANCH_NAME" \
+              --title "chore(sponsors): sync from Polar" \
+              --body "Automated sponsor sync from Polar. Only active or trialing Scryve sponsors who opted in to public recognition are included. Merge to update the README sponsors section and /sponsors page.")
+          fi
+          if [ "$(gh pr view "$pr_ref" --repo "${{ github.repository }}" --json autoMergeRequest --jq '.autoMergeRequest == null')" = "true" ]; then
+            gh pr merge "$pr_ref" --repo "${{ github.repository }}" --auto --squash --match-head-commit "$head_sha"
+          fi
