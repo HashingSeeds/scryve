@@ -194,12 +194,17 @@ function SharedDeckList({
   const canSuggest = shared.mode === "suggest" && Boolean(access?.ready)
   const signIn = access && !access.ready && !access.loading ? access : undefined
   const busy = saving || Boolean(access?.loading)
+  const focus = useSheetPresence(focusedKey)
   // why: the card sheet edits the draft, so it reads the live row to keep its count current.
-  const focus = useSheetPresence(listCards.find((card) => printingKey(card) === focusedKey))
+  const focusedCard = listCards.find((card) => printingKey(card) === focus.shown)
+  // why: a details sheet whose card vanished can't animate out, so its request goes with it.
+  useEffect(() => {
+    if (focus.shown && !focusedCard) setFocusedKey(undefined)
+  }, [focus.shown, focusedCard])
   const sectionLabel = (id: string) =>
     deckSections.find((section) => section.id === id)?.label ?? id
   const focusedTarget =
-    suggesting && focus.shown ? moveTarget({ game, format }, focus.shown) : undefined
+    suggesting && focusedCard ? moveTarget({ game, format }, focusedCard) : undefined
   const finishCurrent = useFinishCurrentGame({ ownerId: access?.ownerId, gamesOnly: true })
 
   function applyEdit(action: DeckEdit): string | undefined {
@@ -404,29 +409,28 @@ function SharedDeckList({
           play()
         }}
       />
-      {focus.shown ? (
+      {focusedCard ? (
         <CardFocusDialog
           visible={focus.visible}
           onDismissed={focus.onDismissed}
           onClose={() => setFocusedKey(undefined)}
           card={{
-            ...focus.shown,
-            boardLabel: sectionLabel(cardSection(focus.shown)),
+            ...focusedCard,
+            boardLabel: sectionLabel(cardSection(focusedCard)),
             game,
             cardId:
-              focus.shown.scryfallId ??
-              focus.shown.cardId ??
-              focus.shown.printingId ??
-              focus.shown.providerCardId,
+              focusedCard.scryfallId ??
+              focusedCard.cardId ??
+              focusedCard.printingId ??
+              focusedCard.providerCardId,
           }}
-          details={loadCardDetails()[cardDetailsKey(focus.shown, game)]}
+          details={loadCardDetails()[cardDetailsKey(focusedCard, game)]}
           {...(suggesting
             ? {
-                onIncrement: () => focus.shown && addCard(focus.shown),
+                onIncrement: () => addCard(focusedCard),
                 onDecrement: () => {
-                  if (!focus.shown) return
-                  if (focus.shown.quantity <= 1) setFocusedKey(undefined)
-                  removeCard(focus.shown)
+                  if (focusedCard.quantity <= 1) setFocusedKey(undefined)
+                  removeCard(focusedCard)
                 },
                 move: focusedTarget
                   ? {
@@ -434,7 +438,7 @@ function SharedDeckList({
                         section: sectionLabel(focusedTarget),
                       }),
                       onPress: () => {
-                        if (focus.shown) moveCard(focus.shown)
+                        moveCard(focusedCard)
                         setFocusedKey(undefined)
                       },
                     }
