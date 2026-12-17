@@ -102,6 +102,16 @@ describe("firstUnambiguousCardName", () => {
 })
 
 describe("nameFromCardTop", () => {
+  it("joins a stylized name wrapped over more rows than the title band", () => {
+    const wrapped = cardNameIndex(["Fight and Die with Me!!!", "Fight as One", "Sol Ring"])
+    expect(nameFromCardTop(wrapped, [["FIGHT"], ["AND"], ["DIE"], ["WITH"], ["ME!!!"]])?.name).toBe(
+      "Fight and Die with Me!!!",
+    )
+    expect(
+      nameFromCardTop(wrapped, [["weakness"], ["resistance"], ["Heal 20 damage"], ["retreat"]]),
+    ).toBeUndefined()
+  })
+
   it("reads the front card when another card's name peeks out above it", () => {
     expect(nameFromCardTop(index, [["Counterspell"], ["Sol Rlng"]])?.name).toBe("Sol Ring")
   })

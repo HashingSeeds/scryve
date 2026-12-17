@@ -23,6 +23,7 @@ import {
 } from "../../../convex/lib/cardPricing"
 import { pickClosestArtHash } from "../decks/artHash"
 import { collectorHintFromCardBottom, type CollectorHint } from "../decks/cardScan"
+import { pickClosestFaceSignature } from "../decks/faceSignature"
 
 const PROD_DATASET_ORIGIN = "https://ygo-images.scryve.sow.care"
 const PREVIEW_DATASET_ORIGIN =
@@ -54,6 +55,7 @@ export interface ResolvedScanPrinting {
   finish: CardFinish
   price: PrintingPriceSummary
   artHashSelected?: boolean
+  signatureSelected?: boolean
 }
 
 export function pricingDatasetOrigins(): string[] {
@@ -296,6 +298,7 @@ async function fetchStaleCatalog(
           artist: item.artist,
           variant: item.variant,
           artHash: item.artHash,
+          faceSignature: item.faceSignature,
         }))
         pack.printings.length = 0
         if (rows.length === 0) throw new Error("Catalog printings pack is empty")
@@ -647,7 +650,13 @@ export function resolveScannedPrinting(
   game: string,
   name: string,
   hint: CollectorHint = {},
-  options: { setLock?: string; finish?: string; condition?: string; artHash?: string } = {},
+  options: {
+    setLock?: string
+    finish?: string
+    condition?: string
+    artHash?: string
+    faceSignature?: string
+  } = {},
 ): ResolvedScanPrinting {
   const normalized = normalizePrintingName(name)
   const allCandidates = catalogDb.findPrintingsByName(game, normalized)
@@ -697,18 +706,25 @@ export function resolveScannedPrinting(
     (candidate.tcgplayerId ? 0 : 2) +
     (supportsFinish(candidate, requestedFinish) ? 0 : 1)
   let artHashSelected = false
+  let signatureSelected = false
   const pickFrom = (pool: readonly CatalogPrinting[]) => {
     let found: CatalogPrinting | undefined
     if (preferredSet && collector) {
       const numbered = pool.filter(
         (candidate) => candidate.setCode === preferredSet && sameNumber(candidate),
       )
-      const byArt = pickClosestArtHash(numbered, options.artHash)
-      if (byArt) {
-        found = byArt
-        artHashSelected = true
+      const bySignature = pickClosestFaceSignature(numbered, options.faceSignature)
+      if (bySignature) {
+        found = bySignature.printing
+        signatureSelected = true
       } else {
-        found = numbered.find(sameRatio) ?? numbered[0]
+        const byArt = pickClosestArtHash(numbered, options.artHash)
+        if (byArt) {
+          found = byArt
+          artHashSelected = true
+        } else {
+          found = numbered.find(sameRatio) ?? numbered[0]
+        }
       }
     }
     if (!found && hintDenominator && collector) {
@@ -735,7 +751,14 @@ export function resolveScannedPrinting(
   const price = printing
     ? lookupPrintingPrice(game, printing.printingId, finish, options.condition ?? "NM")
     : {}
-  return { printing, alternates: allCandidates, finish, price, artHashSelected }
+  return {
+    printing,
+    alternates: allCandidates,
+    finish,
+    price,
+    artHashSelected,
+    ...(signatureSelected ? { signatureSelected } : {}),
+  }
 }
 
 const inFlightGeneralSyncs = new Map<

@@ -1,12 +1,12 @@
-import { framedRowsFromCardTop, outlinedCardInView } from "./cardTextLayout"
+import { cardIsUpsideDown, framedRowsFromCardTop, outlinedCardInView } from "./cardTextLayout"
 
 const framing = {
   view: { width: 400, height: 600 },
   frame: { x: 50, y: 100, width: 300, height: 400 },
 }
 
-function line(text: string, centerX: number, centerY: number, angle = 0) {
-  return { text, x: centerX - 50, y: centerY - 10, width: 100, height: 20, angle, confidence: 1 }
+function line(text: string, centerX: number, centerY: number, angle = 0, confidence = 1) {
+  return { text, x: centerX - 50, y: centerY - 10, width: 100, height: 20, angle, confidence }
 }
 
 describe("framedRowsFromCardTop", () => {
@@ -78,6 +78,38 @@ describe("framedRowsFromCardTop", () => {
       ],
     }
     expect(framedRowsFromCardTop(photo, framing)).toEqual([["Escape Tunnel"]])
+  })
+})
+
+describe("cardIsUpsideDown", () => {
+  it("swaps bands only when the text reads turned around", () => {
+    expect(
+      cardIsUpsideDown({ width: 800, height: 1200, lines: [line("Name", 400, 300, 180)] }),
+    ).toBeUndefined()
+    expect(
+      cardIsUpsideDown({
+        width: 800,
+        height: 1200,
+        lines: [line("Name", 400, 300, 178)],
+        bottomLines: [line("157/168 R", 400, 900, -179)],
+      }),
+    ).toBe(true)
+    expect(
+      cardIsUpsideDown({
+        width: 800,
+        height: 1200,
+        lines: [line("Name", 400, 300, 8)],
+        bottomLines: [line("157/168 R", 400, 900, -6)],
+      }),
+    ).toBe(false)
+    // why: upside-down text can come back at angle 0 with low confidence, which must not count as upright.
+    expect(
+      cardIsUpsideDown({
+        width: 800,
+        height: 1200,
+        lines: [line("Name", 400, 300, 0, 0.5), line("Other", 400, 500, 0, 0.5)],
+      }),
+    ).toBeUndefined()
   })
 })
 

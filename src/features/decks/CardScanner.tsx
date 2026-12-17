@@ -80,6 +80,7 @@ import {
   codeInTitleBand,
   collectorHintFromCardBottom,
   collectorHintLines,
+  flippedScanBands,
   sameScanFrame,
   scanFrameKey,
   scanFrameName,
@@ -88,12 +89,14 @@ import {
 } from "./cardScan"
 import { CardScanStats } from "./CardScanStats"
 import {
+  cardIsUpsideDown,
   framedLineObjectsFromCardBottom,
   framedRowsFromCardTop,
   outlinedCardInView,
   type ScanFraming,
 } from "./cardTextLayout"
 import type { DeckScanSlot } from "./deckScanSlot"
+import { FACE_SIGNATURE_COLS, FACE_SIGNATURE_ROWS } from "./faceSignature"
 import {
   CAMERA_BACKING,
   CAMERA_WARN,
@@ -325,6 +328,11 @@ export function CardScanner({
   const [reviewing, setReviewing] = useState(false)
   const [torchLevel, setTorchLevel] = useState(0)
   const [zoom, setZoom] = useState(1)
+  const [cardUpsideDown, setCardUpsideDown] = useState(false)
+  const scanBands = useMemo(() => {
+    const bands = scanOcrBands(scanSpec, Platform.OS)
+    return cardUpsideDown ? flippedScanBands(bands) : bands
+  }, [scanSpec, cardUpsideDown])
   const [capabilities, setCapabilities] = useState<CardCameraCapabilities>()
   const zoomRef = useRef(zoom)
   zoomRef.current = zoom
@@ -361,6 +369,7 @@ export function CardScanner({
   const cameraScanIdByName = useRef(new Map<string, number>())
   const lastFrameName = useRef<string>(undefined)
   const frameArtHash = useRef<string>(undefined)
+  const frameSignature = useRef<string>(undefined)
   const recentSeenAtByName = useRef(new Map<string, number>())
   // why: dev-only scan timing, so a card that reads slowly is told apart from one that votes slowly.
   const cardRead = useRef<{ name: string; firstAt: number; reads: number }>(undefined)
@@ -563,11 +572,13 @@ export function CardScanner({
           name: card.name,
           ms: at - lastAcceptedAt.current,
           ...(named ? { holdMs: at - named.firstAt, namedReads: named.reads } : {}),
+          printing: card.printingId,
           set: card.setCode,
           num: card.collectorNumber,
           finish: card.finish,
           lang: card.language,
           retailCents: card.retailCents,
+          ...(frameSignature.current ? { signature: frameSignature.current } : {}),
           ...(bottom ? { bottom } : {}),
         })}`,
       )
@@ -704,14 +715,16 @@ export function CardScanner({
       finish: targetFinish,
       condition: last.condition,
       artHash: frameArtHash.current,
+      faceSignature: frameSignature.current,
     })
     const nextPrinting = refined.printing
+    const visuallySelected = refined.artHashSelected === true || refined.signatureSelected === true
     const printingChanged = Boolean(
       nextPrinting?.printingId &&
       nextPrinting.printingId !== last.printingId &&
-      (wantsPrintingRefine || refined.artHashSelected),
+      (wantsPrintingRefine || visuallySelected),
     )
-    if (last.artSelected && refined.artHashSelected && printingChanged) return
+    if (last.artSelected && visuallySelected && printingChanged) return
     const committed = printingChanged
       ? nextPrinting
       : last.printingId
@@ -723,7 +736,7 @@ export function CardScanner({
       wantsPrintingRefine && nextPrinting
         ? printingEvidence(game, hint, lockedSet, nextPrinting)
         : last.evidence
-    const artSelected = last.artSelected || refined.artHashSelected === true
+    const artSelected = last.artSelected || visuallySelected
     if (!finishChanged && !printingChanged) {
       lastAcceptedCard.current = { ...last, artSelected, evidence: nextEvidence }
       return
@@ -851,7 +864,40 @@ export function CardScanner({
 
   function readText(photo: CardPhotoText) {
     if (closingRef.current || !view.current || !frame) return
-    frameArtHash.current = photo.artHash
+    const upsideDown = cardIsUpsideDown(photo)
+    // why: low-confidence lines come back at angle 0 for an upside-down card, so only confident text may flip the bands.
+    if (photo.sceneChanged) setCardUpsideDown(false)
+    else if (upsideDown !== undefined && upsideDown !== cardUpsideDown) {
+      setCardUpsideDown(upsideDown)
+    }
+    if (__DEV__) {
+      console.log(
+        `SCANFLIP ${JSON.stringify({
+          upsideDown,
+          bandsFlipped: cardUpsideDown,
+          sceneChanged: photo.sceneChanged,
+          lines: photo.lines.map((line) => [
+            line.text,
+            Math.round(line.angle),
+            Math.round(line.confidence * 100),
+          ]),
+          bottom: photo.bottomLines?.map((line) => [
+            line.text,
+            Math.round(line.angle),
+            Math.round(line.confidence * 100),
+          ]),
+        })}`,
+      )
+    }
+    // why: the art hash samples from the card's printed top, and the foil star from its set/language gap.
+    frameArtHash.current = cardUpsideDown ? undefined : photo.artHash
+    // why: the face signature is sampled in image corner order; matching tries the upside-down rotation itself.
+    frameSignature.current =
+      photo.signature &&
+      photo.signatureCols === FACE_SIGNATURE_COLS &&
+      photo.signatureRows === FACE_SIGNATURE_ROWS
+        ? photo.signature
+        : undefined
     const framing = { view: view.current, frame }
     outlinedCard.current = outlinedCardInView(photo, view.current)
     const rowsFromCardTop = framedRowsFromCardTop(photo, framing)
@@ -896,7 +942,7 @@ export function CardScanner({
         : read
     const readLastFrame = lastFrameName.current
     lastFrameName.current = match && scanFrameKey(scanProfile, match.name, frameBottomHint)
-    const frameHasFoilStar = primaryFoilStar(frameBottomLineObjects)
+    const frameHasFoilStar = !cardUpsideDown && primaryFoilStar(frameBottomLineObjects)
     const lockedSet = setLock.trim().toUpperCase()
     if (frameHasFoilStar) noteFoilStar(frameBottomLineObjects, lockedSet)
     if (rowsFromCardTop.length) onRead?.({ rowsFromCardTop, photo, framing }, match?.name)
@@ -956,6 +1002,7 @@ export function CardScanner({
       finish: effectiveFinish,
       condition,
       artHash: frameArtHash.current,
+      faceSignature: frameSignature.current,
     })
     const starredJustBefore =
       !finishLocked && effectiveFinish !== "foil" && starMatches(firstResolved.printing)
@@ -965,6 +1012,7 @@ export function CardScanner({
           finish: "foil",
           condition,
           artHash: frameArtHash.current,
+          faceSignature: frameSignature.current,
         })
       : firstResolved
     const evidence = printingEvidence(game, bottomHint, lockedSet, resolved.printing)
@@ -1139,7 +1187,7 @@ export function CardScanner({
       },
       evidence,
       combinedBottomLines,
-      resolved.artHashSelected,
+      resolved.artHashSelected === true || resolved.signatureSelected === true,
     )
     heldScanId.current = scanId
     if (scanId !== undefined) cameraScanIdByName.current.set(frameKey, scanId)
@@ -1662,7 +1710,7 @@ export function CardScanner({
                 torchLevel={torchLevel}
                 zoom={zoom}
                 foilLanguages={usesMtgFoilStar ? COLLECTOR_LANGUAGES : undefined}
-                ocrBands={scanOcrBands(scanSpec, Platform.OS)}
+                ocrBands={scanBands}
                 cardAspect={scanSpec.cardAspect}
                 artBand={scanSpec.artBand}
                 onCapabilities={(event) => setCapabilities(event.nativeEvent)}

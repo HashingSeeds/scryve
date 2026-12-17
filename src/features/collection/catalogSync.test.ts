@@ -16,6 +16,12 @@ import {
 } from "./catalogSync"
 import { encodeFinishes, encodeRarity } from "../../../convex/lib/cardPricing"
 import { cardTypeSection } from "../../../convex/lib/games/deckSections"
+import {
+  encodeFaceSignature,
+  FACE_SIGNATURE_COLS,
+  FACE_SIGNATURE_ROWS,
+  quantizeFaceGrid,
+} from "../decks/faceSignature"
 
 describe("catalogSync", () => {
   beforeEach(() => {
@@ -890,6 +896,55 @@ describe("catalogSync", () => {
     )
     expect(tied.printing?.printingId).toBe("sol-base")
     expect(tied.artHashSelected).toBe(false)
+  })
+
+  it("picks a stamped sibling printing from the live face signature", () => {
+    const cells = Array.from(
+      { length: FACE_SIGNATURE_COLS * FACE_SIGNATURE_ROWS },
+      (_, i) => 80 + (i % FACE_SIGNATURE_COLS) * 4 + Math.floor(i / FACE_SIGNATURE_COLS) * 2,
+    )
+    const quantized = quantizeFaceGrid(cells)
+    const minValue = Math.min(...quantized)
+    const selected = quantized
+      .map((value, index) => ({ value, index }))
+      .filter((entry) => entry.value === minValue)
+      .slice(0, 4)
+      .map((entry) => entry.index)
+    const liveSignature = cells.map((v) => v.toString(16).padStart(2, "0")).join("")
+    const base = {
+      game: "pokemon",
+      printingId: "sv06-012",
+      cardId: "sv06-012",
+      name: "Phantump",
+      nameNormalized: "phantump",
+      setCode: "twm",
+      collectorNumber: "012/167",
+      finishes: ["nonfoil"],
+      faceSignature: encodeFaceSignature(
+        selected,
+        selected.map(() => 15),
+      ),
+    }
+    const stamped = {
+      ...base,
+      printingId: "tcg:570363",
+      cardId: "tcg:570363",
+      variant: "Trick or Trade 2024",
+      faceSignature: encodeFaceSignature(
+        selected,
+        selected.map((index) => quantized[index] ?? 8),
+      ),
+    }
+    catalogDb.replacePrintings("pokemon", [base, stamped], "v1")
+    const hint = { setCode: "twm", collectorNumber: "012/167" }
+    expect(resolveScannedPrinting("pokemon", "Phantump", hint).printing?.printingId).toBe(
+      "sv06-012",
+    )
+    const picked = resolveScannedPrinting("pokemon", "Phantump", hint, {
+      faceSignature: liveSignature,
+    })
+    expect(picked.printing?.printingId).toBe("tcg:570363")
+    expect(picked.signatureSelected).toBe(true)
   })
 
   it("resolves a One Piece pack by card code and files a leader by its local category", async () => {

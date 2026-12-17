@@ -46,6 +46,7 @@ export type MtgPrintingTuple = [
   artist: string,
   variant?: string,
   artHash?: string,
+  faceSignature?: string,
 ]
 
 export interface MtgPrintingsPack {
@@ -93,6 +94,7 @@ export interface DecodedPrinting {
   artist?: string
   variant?: string
   artHash?: string
+  faceSignature?: string
 }
 
 export interface DecodedPrice {
@@ -303,6 +305,7 @@ export function decodeMtgPrintingsPack(value: unknown): {
       artist,
       variant,
       artHash,
+      faceSignature,
     ] = row
     if (
       typeof printingId !== "string" ||
@@ -336,6 +339,9 @@ export function decodeMtgPrintingsPack(value: unknown): {
       ...(typeof variant === "string" && variant ? { variant } : {}),
       // why: the hash is a later column, so packs written before it existed still decode.
       ...(typeof artHash === "string" && /^[0-9a-f]{16}$/.test(artHash) ? { artHash } : {}),
+      ...(typeof faceSignature === "string" && /^[0-9a-z]+$/.test(faceSignature)
+        ? { faceSignature }
+        : {}),
     })
   }
   return {

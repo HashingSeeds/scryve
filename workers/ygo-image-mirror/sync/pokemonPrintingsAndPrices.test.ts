@@ -384,12 +384,33 @@ describe("pokemonPrintingsAndPrices", () => {
     }
     const entries: Record<string, unknown>[] = []
     const fetcher = mockFetcher(unmatchedRoutes)
-    const { printingsPack, pricesPack } = await buildPokemonPrintingsAndPrices(fetcher, (entry) =>
-      entries.push(entry),
+    const faceGrid = (url: string) => {
+      const cells = Array.from(
+        { length: 24 * 32 },
+        (_, i) => 90 + (i % 24) * 4 + Math.floor(i / 24) * 2 + ((i * 7) % 13),
+      )
+      if (url.includes("570363")) {
+        for (let row = 12; row < 17; row += 1) {
+          for (let col = 16; col < 21; col += 1) cells[row * 24 + col] -= 90
+        }
+      }
+      return cells
+    }
+    const { printingsPack, pricesPack } = await buildPokemonPrintingsAndPrices(
+      fetcher,
+      (entry) => entries.push(entry),
+      { readFaceGrid: async (url) => faceGrid(url) },
     )
 
     const decodedPrintings = decodeMtgPrintingsPack(printingsPack)
     expect(decodedPrintings.printings).toHaveLength(3)
+    const basePhantump = decodedPrintings.printings.find((row) => row.printingId === "sv06-12")
+    const stampedPhantump = decodedPrintings.printings.find(
+      (row) => row.printingId === "tcg:570363",
+    )
+    expect(basePhantump?.faceSignature).toBeTruthy()
+    expect(stampedPhantump?.faceSignature).toBeTruthy()
+    expect(basePhantump?.faceSignature).not.toBe(stampedPhantump?.faceSignature)
     expect(decodedPrintings.printings).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
@@ -436,6 +457,11 @@ describe("pokemonPrintingsAndPrices", () => {
       supplementalCards: 2,
       mainSetVariants: 0,
       totalCards: 3,
+    })
+    expect(entries.find((e) => e.event === "pokemon_face_signatures")).toMatchObject({
+      groups: 1,
+      images: 2,
+      signatureRows: 2,
     })
   })
 
