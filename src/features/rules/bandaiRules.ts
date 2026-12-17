@@ -13,9 +13,19 @@ export const BANDAI_RULE_REFERENCE = /\b(\d{1,2}-\d{1,2}(?:-\d{1,2})*)\b/g
 function cleanKeywordTitle(title: string) {
   return title
     .trim()
-    .replace(/^[【[]|[】\]]\.?$/g, "")
+    .replace(/^[【[<]|[】\]>]\.?$/g, "")
     .replace(/\.\.$/, ".")
     .trim()
+}
+
+function closesOpenGroup(text: string, line: string) {
+  const open = (text.match(/\(/g) ?? []).length
+  const closed = (text.match(/\)/g) ?? []).length
+  return open > closed && line.includes(")")
+}
+
+function appendRuleText(rule: Rule, line: string) {
+  rule.text = rule.text.endsWith("-") ? `${rule.text}${line}` : `${rule.text} ${line}`
 }
 
 function isKeywordHeading(rule: Rule) {
@@ -33,6 +43,10 @@ export function* parseBandaiRules(source: string): Sliced<ComprehensiveRules | u
   for (const line of yield* trimmedLines(source)) {
     yield
     if (!line || TOC_TAIL.test(line)) continue
+    if (rule && closesOpenGroup(rule.text, line)) {
+      appendRuleText(rule, line)
+      continue
+    }
 
     if (!effectiveDate) {
       const updated = UPDATED.exec(line)?.[1]?.trim()
@@ -78,9 +92,7 @@ export function* parseBandaiRules(source: string): Sliced<ComprehensiveRules | u
       continue
     }
 
-    if (rule) {
-      rule.text = rule.text.endsWith("-") ? `${rule.text}${line}` : `${rule.text} ${line}`
-    }
+    if (rule) appendRuleText(rule, line)
   }
 
   chapters = chapters.filter((chapter) =>
