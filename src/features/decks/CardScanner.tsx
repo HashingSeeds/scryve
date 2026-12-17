@@ -315,7 +315,7 @@ export function CardScanner({
   const scanSpec = cardScanSpec(scanProfile)
   const usesMtgFoilStar = Boolean(systemCaps.foilStarDetection)
   const printingLevelIdentity = Boolean(systemCaps.printingLevelIdentity)
-  useCatalogSync(game, showPrereleaseHud)
+  useCatalogSync(game, true)
   const [lastPhoto, setLastPhoto] = useState<CardPhotoText>()
   const view = useRef<LayoutRectangle>(undefined)
   const [frame, setFrame] = useState<LayoutRectangle>()

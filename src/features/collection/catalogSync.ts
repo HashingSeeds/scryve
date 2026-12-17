@@ -709,16 +709,18 @@ export function resolveScannedPrinting(
   let signatureSelected = false
   const pickFrom = (pool: readonly CatalogPrinting[]) => {
     let found: CatalogPrinting | undefined
-    const signaturePool = preferredSet
-      ? pool.filter(
-          (candidate) =>
-            candidate.setCode === preferredSet && (!collector || sameNumber(candidate)),
-        )
-      : collector
-        ? pool.filter(sameNumber)
-        : hint.artist
-          ? pool.filter((candidate) => candidate.artist === hint.artist)
-          : pool
+    const setPool = preferredSet
+      ? pool.filter((candidate) => candidate.setCode === preferredSet)
+      : pool
+    const narrowed = [
+      collector ? setPool.filter(sameRatio) : [],
+      collector ? setPool.filter(sameNumber) : [],
+      hint.copyrightYear && setYears
+        ? setPool.filter((candidate) => setYears.get(candidate.setCode) === hint.copyrightYear)
+        : [],
+      hint.artist ? setPool.filter((candidate) => candidate.artist === hint.artist) : [],
+    ].find((candidates) => candidates.length >= 2)
+    const signaturePool = narrowed ?? (preferredSet ? setPool : pool)
     const bySignature = pickClosestFaceSignature(signaturePool, options.faceSignature)
     if (bySignature) {
       found = bySignature.printing

@@ -118,6 +118,24 @@ describe("faceSignature", () => {
     ).toBe("tcg:570363")
   })
 
+  it("uses the pair margin only when exactly two candidates are scored", () => {
+    const live = toHex(new Array(CELL_COUNT).fill(100))
+    const match = {
+      printingId: "match",
+      faceSignature: encodeFaceSignature([0, 1, 2, 3], [8, 8, 8, 8]),
+    }
+    const near = {
+      printingId: "near",
+      faceSignature: encodeFaceSignature([0, 1, 2, 3], [8, 8, 8, 10]),
+    }
+    const farther = {
+      printingId: "farther",
+      faceSignature: encodeFaceSignature([0, 1, 2, 3], [8, 8, 10, 10]),
+    }
+    expect(pickClosestFaceSignature([match, near], live)?.printing.printingId).toBe("match")
+    expect(pickClosestFaceSignature([match, near, farther], live)).toBeUndefined()
+  })
+
   it("abstains when printings are visually identical or only one has a descriptor", () => {
     const base = baseGrid()
     expect(buildFaceSignatureDescriptors([base, base])).toEqual([undefined, undefined])

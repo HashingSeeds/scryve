@@ -10,6 +10,8 @@ const MAX_CELL_INDEX = FACE_SIGNATURE_CELL_COUNT - 1
 
 export const FACE_SIGNATURE_MAX_SCORE = 6
 export const FACE_SIGNATURE_MIN_MARGIN = 0.6
+// why: two sibling printings (base vs stamped) differ by less than a multi-printing crowd, so require a smaller but still real separation before picking between just two.
+export const FACE_SIGNATURE_PAIR_MIN_MARGIN = 0.25
 
 export function faceGridFromLuma(
   width: number,
@@ -182,6 +184,7 @@ export function pickClosestFaceSignature<T extends { faceSignature?: string }>(
   const next = scored[1]
   if (!best || !next) return undefined
   const margin = next.score - best.score
-  if (best.score > FACE_SIGNATURE_MAX_SCORE || margin < FACE_SIGNATURE_MIN_MARGIN) return undefined
+  const minMargin = scored.length === 2 ? FACE_SIGNATURE_PAIR_MIN_MARGIN : FACE_SIGNATURE_MIN_MARGIN
+  if (best.score > FACE_SIGNATURE_MAX_SCORE || margin < minMargin) return undefined
   return { printing: best.printing, score: best.score, margin }
 }

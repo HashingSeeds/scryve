@@ -959,6 +959,62 @@ describe("catalogSync", () => {
     ).toBe("tcg:570363")
   })
 
+  it("narrows face signature matching by copyright year and ratio before picking a stamp", () => {
+    const liveSignature = Array.from(
+      { length: FACE_SIGNATURE_COLS * FACE_SIGNATURE_ROWS },
+      () => "64",
+    ).join("")
+    const base = {
+      game: "pokemon",
+      printingId: "sv06-012",
+      cardId: "sv06-012",
+      name: "Phantump",
+      nameNormalized: "phantump",
+      setCode: "twm",
+      collectorNumber: "012/167",
+      finishes: ["nonfoil"],
+      faceSignature: encodeFaceSignature([0, 1, 2, 3], [15, 15, 15, 15]),
+    }
+    const stamped = {
+      ...base,
+      printingId: "tcg:570363",
+      cardId: "tcg:570363",
+      variant: "Trick or Trade 2024",
+      faceSignature: encodeFaceSignature([0, 1, 2, 3], [8, 8, 8, 8]),
+    }
+    const otherStamp = {
+      ...base,
+      printingId: "tcg:515647",
+      cardId: "tcg:515647",
+      setCode: "lor",
+      collectorNumber: "016/196",
+      variant: "Trick or Trade 2023",
+      faceSignature: encodeFaceSignature([0, 1, 2, 3], [8, 8, 8, 8]),
+    }
+    catalogDb.replacePrintings("pokemon", [base, stamped, otherStamp], "v1")
+    catalogDb.setMeta("pokemon:set_years", JSON.stringify({ twm: 2024, lor: 2023 }))
+    const byYear = resolveScannedPrinting(
+      "pokemon",
+      "Phantump",
+      { copyrightYear: 2024 },
+      { faceSignature: liveSignature },
+    )
+    expect(byYear.printing?.printingId).toBe("tcg:570363")
+    expect(byYear.signatureSelected).toBe(true)
+    expect(
+      resolveScannedPrinting(
+        "pokemon",
+        "Phantump",
+        { collectorNumber: "012", collectorDenominator: "167" },
+        { faceSignature: liveSignature },
+      ).printing?.printingId,
+    ).toBe("tcg:570363")
+    expect(
+      resolveScannedPrinting("pokemon", "Phantump", {}, { faceSignature: liveSignature })
+        .signatureSelected,
+    ).toBeUndefined()
+  })
+
   it("resolves a One Piece pack by card code and files a leader by its local category", async () => {
     const printingsPack = {
       version: "v1",
