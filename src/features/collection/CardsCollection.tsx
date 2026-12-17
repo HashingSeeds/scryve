@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useMemo, useRef, useState } from "react"
 import type { TextStyle, ViewStyle } from "react-native"
 import { Pressable, TouchableOpacity, View } from "react-native"
 import * as Clipboard from "expo-clipboard"
@@ -132,8 +132,8 @@ export function CardsCollection({
   format: string
   back: BackAction
   onGameChange: (game: CollectionGame, options?: { keepScanning?: boolean }) => void
-  /** why: the board search's Scan a card opens the collection straight into the scanner; switching games inside the scanner remounts with "switch" so the previous iOS Modal can dismiss before the new one presents. */
-  scan?: boolean | "switch"
+  /** why: the board search's Scan a card opens the collection straight into the scanner; a game switch inside the scanner remounts with scan true once its Modal has dismissed. */
+  scan?: boolean
   /** why: the Cards tab stays mounted behind Decks and other screens, and the collection prompt is a native modal that would show over them. */
   active: boolean
 }) {
@@ -162,11 +162,6 @@ export function CardsCollection({
   const systemLabel = collectionGameLabel(game)
   const [tradeOpen, setTradeOpen] = useState(false)
   const [scanning, setScanning] = useState(Boolean(scan === true && capabilities.scanning))
-  useEffect(() => {
-    if (scan !== "switch" || !capabilities.scanning) return
-    const timer = setTimeout(() => setScanning(true), 350)
-    return () => clearTimeout(timer)
-  }, [scan, capabilities.scanning])
   const [scanUnavailableOpen, setScanUnavailableOpen] = useState(false)
   const [buyCheckoutOpen, setBuyCheckoutOpen] = useState(false)
   const [buyPicks, setBuyPicks] = useState<StorePicks>(NO_STORE_PICKS)
