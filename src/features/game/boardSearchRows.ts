@@ -28,6 +28,8 @@ export interface BoardSearchRow {
   tag?: BoardSearchTag
   icon?: IconTypes
   detail?: string
+  /** why: a card's text excerpt needs a second line; other details default by tag. */
+  detailLines?: number
   detailSegments?: readonly ExcerptSegment[]
   /** why: a setting's current value or a rule's number, shown trailing and muted. */
   value?: string

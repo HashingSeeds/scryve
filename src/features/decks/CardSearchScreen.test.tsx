@@ -466,6 +466,32 @@ function cardSearch(offlineCandidates?: KnownCardEntry[]) {
   )
 }
 
+it("keeps a text match excerpt when Oracle details are cold", async () => {
+  const textKey =
+    "if an effect would put counters on a permanent it puts twice that many of those counters on that permanent instead"
+  const cards = [
+    {
+      ...searchCard,
+      name: "Doubling Season",
+      scryfallId: "doubling",
+      commanderEligibility: "ineligible" as const,
+      legalFormats: ["commander"],
+      textKey,
+    },
+  ]
+  const { magicTextIndex } = jest.requireActual<typeof import("../../../convex/lib/magicDataset")>(
+    "../../../convex/lib/magicDataset",
+  )
+  mockMagicCards = parseMagicCards(
+    JSON.stringify({ version: "1", cards, textIndex: magicTextIndex(cards) }),
+  )
+  const view = cardSearch()
+  fireEvent.changeText(view.getByTestId("card-search-input"), "double counters")
+  await waitFor(() => expect(view.getByText(/twice that many of those counters/)).toBeTruthy())
+  expect(loadCardDetails()).toEqual({})
+  expect(mockAction).not.toHaveBeenCalled()
+})
+
 it("keeps the last results on screen while the next search is pending", async () => {
   jest.useFakeTimers()
   mockAction.mockResolvedValue([searchCard])
