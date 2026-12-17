@@ -69,6 +69,18 @@ test("builds opted-in active sponsors with safe links and name fallbacks", () =>
   })
 })
 
+test("collapses line breaks in display names", () => {
+  const sponsors = buildSponsors([
+    {
+      status: "active",
+      product: product("standard"),
+      custom_field_data: { "show-publicly": true, "display-name": "  Acme\n\n**Store**  " },
+    },
+  ])
+
+  assert.deepEqual(sponsors.supporters, [{ name: "Acme **Store**", url: null }])
+})
+
 test("updates only the README sponsors block and escapes names", () => {
   const readme =
     "# Scryve\n\nBefore.\n<!-- sponsors:start -->\nold\n<!-- sponsors:end -->\nAfter.\n"

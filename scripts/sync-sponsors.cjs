@@ -49,7 +49,9 @@ function buildSponsors(subscriptions) {
 
     const github = sanitizeGithubUsername(fields["github-username"])
     const displayName =
-      (typeof fields["display-name"] === "string" ? fields["display-name"].trim() : "") || github
+      (typeof fields["display-name"] === "string"
+        ? fields["display-name"].replace(/\s+/g, " ").trim()
+        : "") || github
     if (!displayName) continue
 
     const url =
