@@ -663,7 +663,7 @@ describe("BoardSearch", () => {
     expect(
       within(screen.getByTestId(`board-search-row-${rulingRowKey}`))
         .UNSAFE_getAllByType(Text)
-        .some((node) => node.props.numberOfLines === 2),
+        .some((node) => node.props.numberOfLines === 3),
     ).toBe(true)
     fireEvent.press(screen.getByTestId(`board-search-row-${rulingRowKey}`))
     expect(screen.getByTestId("card-focus")).toHaveTextContent("Doubling Season:rulings:target")
