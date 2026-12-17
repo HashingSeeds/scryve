@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react"
 import { View } from "react-native"
 import type { ViewStyle } from "react-native"
-import { useMutation, useQuery } from "convex/react"
+import { useAction, useMutation, useQuery } from "convex/react"
 
 import { AlertNote } from "@/components/AlertNote"
 import { BottomActionBar } from "@/components/BottomActionBar"
@@ -38,6 +38,7 @@ import {
 } from "@/features/decks/sharedDecks"
 import { useDeckEditor } from "@/features/decks/useDeckEditor"
 import { useFinishCurrentGame } from "@/features/game/FinishCurrentGame"
+import { LocalGameRepository } from "@/features/game/localPersistence"
 import type { PreviousGame } from "@/features/game/localSession"
 import { formatName, gameName, localizedDeckSections } from "@/features/game/playSystems"
 import { joinParts } from "@/i18n/format"
@@ -47,6 +48,8 @@ import type { ThemedStyle } from "@/theme/types"
 import { convexErrorMessage, convexErrorCode } from "@/utils/convexError"
 
 import { api } from "../../convex/_generated/api"
+import { suggestionCardIdentity } from "../../convex/lib/deckShares"
+import { SCRYFALL_COLLECTION_SIZE } from "../../convex/lib/scryfallCards"
 
 type SharedDeckScreenProps = {
   token: string
@@ -166,6 +169,8 @@ function SharedDeckList({
   const { name, game, format, cards } = shared
   const deckSections = localizedDeckSections(game, format)
   const submitSuggestion = useMutation(api.deckSuggestions.submit)
+  const lookUpMagicCards = useAction(api.cards.byIds)
+  const lookUpCatalogCard = useAction(api.cards.byCatalogId)
   const editor = useDeckEditor<DeckEdits | undefined>(() => undefined)
   const draft = editor.draft
   const suggesting = draft !== undefined
@@ -204,11 +209,32 @@ function SharedDeckList({
     setSearchOpen(false)
   }
 
+  // why: the server accepts only cards its catalog holds, and a card picked from this device's own catalog may not be there yet.
+  async function loadAddedCards(suggested: DeckCard[]) {
+    const known = new Set(cards.map(suggestionCardIdentity))
+    const added = suggested.filter((card) => !known.has(suggestionCardIdentity(card)))
+    const deviceId = new LocalGameRepository().getDeviceId()
+    const scryfallIds = added.flatMap((card) => (card.scryfallId ? [card.scryfallId] : []))
+    for (let start = 0; start < scryfallIds.length; start += SCRYFALL_COLLECTION_SIZE)
+      await lookUpMagicCards({
+        scryfallIds: scryfallIds.slice(start, start + SCRYFALL_COLLECTION_SIZE),
+        deviceId,
+      })
+    await Promise.all(
+      added.flatMap((card) =>
+        !card.scryfallId && card.cardId
+          ? [lookUpCatalogCard({ game, cardId: card.cardId, deviceId })]
+          : [],
+      ),
+    )
+  }
+
   async function send() {
     if (!draft) return
     setSending(true)
     setSearchOpen(false)
     try {
+      await loadAddedCards(draft.cards)
       await submitSuggestion({
         token,
         fingerprint: editedFrom,

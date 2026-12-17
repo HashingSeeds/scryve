@@ -1,14 +1,16 @@
 import { HOUR, RateLimiter } from "@convex-dev/rate-limiter"
-import { ConvexError, v } from "convex/values"
+import { ConvexError, type Infer, v } from "convex/values"
 
 import { components } from "./_generated/api"
 import type { Id } from "./_generated/dataModel"
 import { mutation, query, type QueryCtx } from "./_generated/server"
+import { lookupCard } from "./cardCatalog"
 import { assertDeckSize, saveVersionCards } from "./decks"
 import { requireUser } from "./lib/auth"
-import { DEFAULT_DECK_GAME } from "./lib/deckGames"
+import { DEFAULT_DECK_GAME, deckSections } from "./lib/deckGames"
 import { versionFingerprint } from "./lib/deckKeys"
-import { suggestionCard, sharedDeckVersion } from "./lib/deckShares"
+import { suggestionCard, suggestionCardIdentity, sharedDeckVersion } from "./lib/deckShares"
+import { GAME_PROVIDERS, isProviderGame } from "./lib/games/providers"
 import { isBlockedBetween, publicUsernameFor } from "./lib/moderation"
 import { MAX_DECK_CARDS } from "./lib/policy"
 
@@ -38,6 +40,7 @@ export const submit = mutation({
         message: "This deck changed while you were editing; start your suggestion again",
       })
     assertDeckSize(args.cards, game)
+    const cards = await catalogCards(ctx, game, found.deck.format, found.version._id, args.cards)
     if (!(await limiter.limit(ctx, "suggestDeck", { key: user._id })).ok)
       throw new ConvexError({
         code: "rate_limited",
@@ -56,13 +59,101 @@ export const submit = mutation({
         versionId: found.version._id,
         fingerprint: args.fingerprint,
         fromUserId: user._id,
-        cards: args.cards,
+        cards,
         status: "pending",
         createdAt: Date.now(),
       }),
     }
   },
 })
+
+type SuggestionCard = Infer<typeof suggestionCard>
+
+function notInCatalog(card: SuggestionCard): never {
+  throw new ConvexError({
+    code: "card_not_in_catalog",
+    message: `${card.name.slice(0, 80)} isn't in the card catalog`,
+  })
+}
+
+async function catalogCards(
+  ctx: QueryCtx,
+  game: string,
+  format: string,
+  versionId: Id<"deckVersions">,
+  cards: SuggestionCard[],
+) {
+  const base = await versionCards(ctx, versionId)
+  const known = new Map(base.map((card) => [suggestionCardIdentity(card), card]))
+  const sections = new Set([
+    ...deckSections(game, format).map((section) => section.id),
+    ...base.map((card) => card.section),
+  ])
+  const seeded = isProviderGame(game) ? GAME_PROVIDERS[game].catalog.seeded?.cards : undefined
+  return await Promise.all(
+    cards.map(async (card): Promise<SuggestionCard> => {
+      if (card.section !== undefined && !sections.has(card.section))
+        throw new ConvexError({ code: "invalid_deck_section", message: "Deck section is invalid" })
+      const placement = {
+        quantity: card.quantity,
+        ...(card.section === undefined ? {} : { section: card.section }),
+        ...(card.board === undefined ? {} : { board: card.board }),
+        ...(card.commanderColor === undefined ? {} : { commanderColor: card.commanderColor }),
+      }
+      const kept = known.get(suggestionCardIdentity(card))
+      if (kept) {
+        const { section: _, board: __, commanderColor: ___, ...rest } = kept
+        return { ...rest, ...placement }
+      }
+      if (game === DEFAULT_DECK_GAME) {
+        const reference = card.scryfallId
+          ? await ctx.db
+              .query("cardReferences")
+              .withIndex("by_scryfall_id", (q) => q.eq("scryfallId", card.scryfallId!))
+              .unique()
+          : null
+        if (!reference || reference.oracleId !== card.oracleId) notInCatalog(card)
+        return {
+          oracleId: reference.oracleId,
+          scryfallId: reference.scryfallId,
+          name: reference.name,
+          ...(reference.imageUrl ? { imageUrl: reference.imageUrl } : {}),
+          ...(reference.smallImageUrl ? { smallImageUrl: reference.smallImageUrl } : {}),
+          ...placement,
+        }
+      }
+      const seededCard = seeded?.find((entry) => entry.cardId === card.cardId)
+      const printing = seededCard?.printings.find((entry) => entry.printingId === card.printingId)
+      const found = seededCard
+        ? {
+            identityNamespace: seededCard.identityNamespace,
+            cardId: seededCard.cardId,
+            name: seededCard.name,
+            category: seededCard.category,
+            printingId: (printing ?? seededCard.printings[0])?.printingId,
+            providerCardId: (printing ?? seededCard.printings[0])?.providerCardId,
+            imageUrl: (printing ?? seededCard.printings[0])?.faces[0]?.imageUrl,
+            smallImageUrl: (printing ?? seededCard.printings[0])?.faces[0]?.smallImageUrl,
+          }
+        : (card.printingId && (await lookupCard(ctx, game, card.printingId))) ||
+          (card.cardId && (await lookupCard(ctx, game, card.cardId))) ||
+          null
+      if (!found || found.cardId !== card.cardId) notInCatalog(card)
+      return {
+        game,
+        identityNamespace: found.identityNamespace,
+        cardId: found.cardId,
+        name: found.name,
+        ...(found.category ? { category: found.category } : {}),
+        ...(found.printingId ? { printingId: found.printingId } : {}),
+        ...(found.providerCardId ? { providerCardId: found.providerCardId } : {}),
+        ...(found.imageUrl ? { imageUrl: found.imageUrl } : {}),
+        ...(found.smallImageUrl ? { smallImageUrl: found.smallImageUrl } : {}),
+        ...placement,
+      }
+    }),
+  )
+}
 
 async function pendingFor(ctx: QueryCtx, deckId: Id<"decks">, limit: number) {
   const user = await requireUser(ctx)

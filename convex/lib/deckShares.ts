@@ -33,6 +33,15 @@ export const suggestionCard = v.object({
   board: v.optional(v.union(v.literal("main"), v.literal("sideboard"), v.literal("commander"))),
 })
 
+export const suggestionCardIdentity = (card: {
+  scryfallId?: string
+  printingId?: string
+  cardId?: string
+  providerCardId?: string
+  originalReference?: string
+}) =>
+  card.scryfallId ?? card.printingId ?? card.cardId ?? card.providerCardId ?? card.originalReference
+
 export const shareMode = v.union(v.literal("view"), v.literal("suggest"))
 
 export const isSharedDeckKey = (key: string | undefined): key is string =>
