@@ -1,0 +1,26 @@
+[
+  {
+    "query": "blocker tapped by attacker",
+    "rules": ["506.4b"],
+    "source": "app",
+    "excerpt": "doesn’t remove it from combat"
+  },
+  {
+    "query": "take control sickness",
+    "rules": ["302.6"],
+    "source": "app",
+    "excerpt": "A creature can’t attack unless"
+  },
+  {
+    "query": "protection from colo",
+    "rules": ["702.16a"],
+    "source": "app",
+    "excerpt": "This quality is usually a color"
+  },
+  {
+    "query": "mill cards without libr",
+    "rules": ["701.17b"],
+    "source": "app",
+    "excerpt": "A player can’t mill a number of cards greater than the number of cards in their library."
+  }
+]

@@ -119,7 +119,8 @@ export function stemRuleWord(word: string) {
       break
     }
   if (base.length > 3 && base.endsWith("e")) base = base.slice(0, -1)
-  return base.length > 3 && /([b-df-hj-np-tv-z])\1$/.test(base) ? base.slice(0, -1) : base
+  if (base.length > 3 && /([b-df-hj-np-tv-z])\1$/.test(base)) base = base.slice(0, -1)
+  return base === "destruction" ? "destroy" : base
 }
 const stem = stemRuleWord
 
@@ -616,10 +617,14 @@ export function searchRules(rules: ComprehensiveRules, query: string, limit = 50
       if (group && group.length > 1) {
         const defining = definingRule(group)
         const definingAt = index.ruleIndexById.get(defining.id)
+        const definingHits = definingAt === undefined ? 0 : (stemHits.get(definingAt) ?? 0)
+        const hits = stemHits.get(at) ?? 0
         if (
           definingAt !== undefined &&
           definingAt !== at &&
-          (stemHits.get(definingAt) ?? 0) >= (stemHits.get(at) ?? 0)
+          (definingHits > hits ||
+            (definingHits === hits &&
+              (stems.length === 1 || (scores.get(definingAt) ?? 0) >= score)))
         )
           representative = defining
       }
@@ -661,25 +666,43 @@ export function adjacentSections(rules: ComprehensiveRules, id: string) {
 }
 
 export type ExcerptSegment = { text: string; matched: boolean }
+// why: sized to the three preview lines of `PREVIEW_LINES` in RulesScreen.tsx and the rule rows in BoardSearch.tsx; change them together.
+export const RULE_PREVIEW_CHARS = 135
+const MATCH_LEAD = 60
 
 export function excerptSegments(
   text: string,
   matched?: ReadonlySet<string>,
   partial?: string,
-  lead = 60,
 ): ExcerptSegment[] {
   if (!matched?.size && !partial) return [{ text, matched: false }]
-  const hits: { start: number; end: number }[] = []
-  for (const token of text.matchAll(WORD)) {
+  const hits = [...text.matchAll(WORD)].flatMap((token) => {
     const raw = normalized(token[0])
-    if (matched?.has(stem(raw)) || (partial !== undefined && raw.startsWith(partial)))
-      hits.push({ start: token.index, end: token.index + token[0].length })
-  }
+    return matched?.has(stem(raw)) || (partial !== undefined && raw.startsWith(partial))
+      ? [{ start: token.index, end: token.index + token[0].length, word: stem(raw) }]
+      : []
+  })
   if (hits.length === 0) return [{ text, matched: false }]
-  const anchor = hits[0].start
-  const space = text.indexOf(" ", anchor - lead)
+  const starts = [0]
+  for (const boundary of text.matchAll(/[.!?][”’"')]*\s+(?=[A-Z“"(])|\n+/g))
+    if (/[a-z0-9]/i.test(text[boundary.index - 1] ?? ""))
+      starts.push(boundary.index + boundary[0].length)
+  const shown = starts.map(
+    (start) =>
+      new Set(
+        hits
+          .filter((hit) => hit.start >= start && hit.end <= start + RULE_PREVIEW_CHARS)
+          .map((hit) => hit.word),
+      ).size,
+  )
+  const most = Math.max(...shown)
+  const space = text.indexOf(" ", hits[0].start - MATCH_LEAD)
   const start =
-    text.length > lead * 2 && anchor > lead && space >= 0 && space < anchor ? space + 1 : 0
+    most > 0
+      ? starts[shown.indexOf(most)]
+      : space >= 0 && space < hits[0].start && hits[0].start > MATCH_LEAD
+        ? space + 1
+        : 0
   const segments: ExcerptSegment[] = []
   let cursor = start
   if (start > 0) segments.push({ text: "…", matched: false })
