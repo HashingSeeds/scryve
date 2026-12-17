@@ -1255,6 +1255,7 @@ export default {
     unavailable: "このデッキは共有されていません。",
     signinToSuggest: "このデッキの編集を提案するにはサインインしてください",
     suggest: "編集を提案",
+    editSuggestion: "提案を編集",
     sendSuggestion: "提案を送信",
     sendFailed: "この提案を送信できませんでした",
     suggestionSent: "デッキの所有者に提案を送信しました",

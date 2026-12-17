@@ -1352,6 +1352,7 @@ export default {
     unavailable: "Este mazo ya no se comparte.",
     signinToSuggest: "Inicia sesión para sugerir cambios en este mazo",
     suggest: "Sugerir cambios",
+    editSuggestion: "Edita tu sugerencia",
     sendSuggestion: "Enviar sugerencia",
     sendFailed: "No se pudo enviar esta sugerencia",
     suggestionSent: "Sugerencia enviada al dueño del mazo",

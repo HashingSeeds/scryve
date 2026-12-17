@@ -1285,6 +1285,7 @@ export default {
     unavailable: "यह डेक अब शेयर नहीं हो रहा।",
     signinToSuggest: "इस डेक में बदलाव सुझाने के लिए साइन इन करें",
     suggest: "बदलाव सुझाएँ",
+    editSuggestion: "अपना सुझाव एडिट करें",
     sendSuggestion: "सुझाव भेजें",
     sendFailed: "यह सुझाव नहीं भेजा जा सका",
     suggestionSent: "सुझाव डेक के मालिक को भेज दिया गया",

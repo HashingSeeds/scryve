@@ -195,7 +195,7 @@ function SharedDeckList({
     setSent(false)
     setEditError(undefined)
     setEditedFrom(shared.fingerprint)
-    editor.setDraft({ cards })
+    editor.setDraft({ cards: shared.suggestedCards ?? cards })
   }
 
   function stopSuggesting() {
@@ -274,7 +274,7 @@ function SharedDeckList({
             {canSuggest && !suggesting ? (
               <TextAction
                 testID="shared-deck-suggest"
-                tx="decks:shared.suggest"
+                tx={shared.suggestedCards ? "decks:shared.editSuggestion" : "decks:shared.suggest"}
                 onPress={startSuggesting}
               />
             ) : null}

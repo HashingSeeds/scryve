@@ -2003,11 +2003,23 @@ export const shared = query({
       .take(MAX_DECK_CARDS)
     const includeImages = await capabilityReleased(ctx, game, "images")
     const startingValue = await deckStartingValue(ctx, version._id, game, deck.format)
+    const fingerprint = await versionFingerprint(ctx, version._id, game)
+    const pending =
+      viewer && !ownedDeckId && found.share.mode === "suggest"
+        ? await ctx.db
+            .query("deckSuggestions")
+            .withIndex("by_deckId_and_fromUserId_and_status", (q) =>
+              q.eq("deckId", deck._id).eq("fromUserId", viewer._id).eq("status", "pending"),
+            )
+            .order("desc")
+            .first()
+        : null
     return {
       deckKey: await sharedDeckKey(args.token),
-      fingerprint: await versionFingerprint(ctx, version._id, game),
+      fingerprint,
       ...(ownedDeckId ? { ownedDeckId } : {}),
       ...(found.share.mode === "suggest" ? { mode: "suggest" as const } : {}),
+      ...(pending?.fingerprint === fingerprint ? { suggestedCards: pending.cards } : {}),
       name: deck.name,
       game,
       format: deck.format,

@@ -285,6 +285,26 @@ describe("deck suggestions", () => {
     expect(await owner.query(api.deckSuggestions.list, { deckId })).toEqual([])
   })
 
+  it("hands a player their pending suggestion back until the deck changes", async () => {
+    const t = makeConvexTest()
+    const owner = await signedIn(t, "suggest-owner-14", "Deck Owner")
+    const viewer = await signedIn(t, "suggest-viewer-14", "Suggest Viewer")
+    const deckId = await owner.mutation(api.decks.importResolved, {
+      name: "Drafted",
+      format: "commander",
+      cards: [card],
+    })
+    const { token } = await owner.mutation(api.decks.share, { deckId, mode: "suggest" })
+    await suggest(viewer, token, [{ ...card, quantity: 3 }])
+
+    expect((await viewer.query(api.decks.shared, { token }))?.suggestedCards).toEqual([
+      expect.objectContaining({ quantity: 3 }),
+    ])
+    expect(await owner.query(api.decks.shared, { token })).not.toHaveProperty("suggestedCards")
+    await owner.mutation(api.decks.saveVersion, { deckId, cards: [{ ...card, quantity: 2 }] })
+    expect(await viewer.query(api.decks.shared, { token })).not.toHaveProperty("suggestedCards")
+  })
+
   it("keeps a view-only link view-only when re-shared without a mode", async () => {
     const t = makeConvexTest()
     const owner = await signedIn(t, "suggest-owner-12", "Deck Owner")

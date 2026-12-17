@@ -1705,6 +1705,7 @@ const decks = {
     // Only shown on a share link the owner opened to suggestions, above the sign-in button.
     signinToSuggest: "Sign in to suggest edits to this deck",
     suggest: "Suggest edits",
+    editSuggestion: "Edit your suggestion",
     sendSuggestion: "Send suggestion",
     sendFailed: "Could not send this suggestion",
     // Shown in the bottom bar after a suggestion reaches the deck's owner.
