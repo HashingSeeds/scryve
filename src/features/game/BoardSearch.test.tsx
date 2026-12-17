@@ -1,6 +1,6 @@
 // eslint-disable-next-line no-restricted-imports
 import { Dimensions, TextInput } from "react-native"
-import { act, fireEvent, render, screen, within } from "@testing-library/react-native"
+import { act, fireEvent, render, screen, within, waitFor } from "@testing-library/react-native"
 
 import { Text } from "@/components/Text"
 import { openCards } from "@/features/library/openCards"
@@ -8,8 +8,50 @@ import type { ComprehensiveRules } from "@/features/rules/comprehensiveRules"
 import { catalogDb } from "@/storage/catalogDb"
 import { ThemeProvider } from "@/theme/context"
 import { captureAnalytics } from "@/utils/analytics"
+import { saveString } from "@/utils/storage"
 
 import { BoardSearch } from "./BoardSearch"
+import { encodeLocalCards } from "../../../convex/lib/localCards"
+import { magicTextIndex } from "../../../convex/lib/magicDataset"
+
+const { clearMagicCardsCache } = jest.requireActual<
+  typeof import("@/features/decks/useMagicCards")
+>("@/features/decks/useMagicCards")
+jest.mock("@/features/decks/useMagicCards", () =>
+  jest.requireActual("@/features/decks/useMagicCards"),
+)
+const mockReadMagic = jest.fn()
+jest.mock("@/features/decks/magicCardsFile", () => ({
+  savedMagicCards: () => mockReadMagic,
+  saveMagicCards: jest.fn(),
+}))
+const doublingText =
+  "if an effect would create one or more tokens under your control it creates twice that many of those tokens instead if an effect would put counters on a permanent you control it puts twice that many of those counters on that permanent instead"
+const boardCards = [
+  { cardId: "sol-ring", name: "Sol Ring", typeLine: "Artifact" },
+  { cardId: "trampler", name: "Trampling Beast", typeLine: "Creature" },
+  { cardId: "doubling", name: "Doubling Season", typeLine: "Enchantment" },
+]
+const magicFile = JSON.stringify({
+  version: "1",
+  cards: [
+    {
+      scryfallId: "printing",
+      oracleId: "doubling",
+      name: "Doubling Season",
+      textKey: doublingText,
+      legalFormats: [],
+    },
+  ],
+  textIndex: magicTextIndex([
+    {
+      scryfallId: "printing",
+      oracleId: "doubling",
+      name: "Doubling Season",
+      textKey: doublingText,
+    },
+  ]),
+})
 
 jest.mock("@/utils/analytics", () => ({
   ...jest.requireActual("@/utils/analytics"),
@@ -27,16 +69,6 @@ jest.mock("@/features/events/openEvents", () => ({ useEventsEntry: () => mockEve
 jest.mock("@/features/auth/AuthContext", () => ({ useAuthAccess: () => ({ isSignedIn: false }) }))
 jest.mock("@/features/decks/guestDeck", () => ({
   useGuestDecks: () => [{ deck: { name: "Prosper, Tome-Bound" } }],
-}))
-jest.mock("@/features/rules/localCards", () => ({
-  useLocalCardSearch: (_game: string, query: string) => {
-    const needle = query.toLowerCase()
-    if (query && "sol ring".startsWith(needle))
-      return [{ cardId: "sol-ring", name: "Sol Ring", typeLine: "Artifact" }]
-    if (query && "trample".startsWith(needle))
-      return [{ cardId: "trampler", name: "Trampling Beast", typeLine: "Creature" }]
-    return []
-  },
 }))
 jest.mock("@/features/rules/rulesSource", () => {
   const actual = jest.requireActual<typeof import("@/features/rules/rulesSource")>(
@@ -172,10 +204,23 @@ const type = (text: string) => {
 const rowKeys = () =>
   screen.getAllByTestId(/^board-search-row-/).map((row) => row.props.testID.slice(17))
 
-beforeEach(() => {
+afterEach(async () => {
+  await act(async () => {})
+})
+
+beforeEach(async () => {
   jest.clearAllMocks()
   mockStoredRules = undefined
   catalogDb.clearAll()
+  clearMagicCardsCache()
+  mockReadMagic.mockResolvedValue(magicFile)
+  saveString("scryve.cards.mtg-dataset.v1", JSON.stringify({ checkedAt: Date.now() }))
+  const { syncLocalCards } = jest.requireActual<typeof import("@/features/rules/localCards")>(
+    "@/features/rules/localCards",
+  )
+  await syncLocalCards("mtg", {
+    fetcher: jest.fn().mockResolvedValue(new Response(encodeLocalCards("v1", boardCards))),
+  })
   Object.assign(mockKeyboard, { isVisible: false, height: 0 })
 })
 
@@ -288,6 +333,71 @@ describe("BoardSearch", () => {
     expect(rowKeys()).toEqual(["nothing"])
   })
 
+  it.each(["all", "cards"])(
+    "replays effect typing through SQLite and row selection in %s",
+    async (tab) => {
+      renderSearch()
+      fireEvent.press(screen.getByTestId(`board-search-tab-${tab}`))
+      type("doub")
+      expect(rowKeys()).toContain("card:doubling")
+      expect(mockReadMagic).not.toHaveBeenCalled()
+      for (const query of [
+        "double t",
+        "double to",
+        "double tok",
+        "double token",
+        "double counters",
+      ]) {
+        type(query)
+        await waitFor(() => expect(rowKeys()).toContain("card:doubling"))
+        expect(screen.getByTestId("board-search-row-card:doubling")).toHaveTextContent(/twice/)
+      }
+      expect(screen.getByTestId("board-search-row-card:doubling")).toHaveTextContent(
+        /twice that many of those counters/,
+      )
+      fireEvent.press(screen.getByTestId("board-search-row-card:doubling"))
+      expect(screen.getByTestId("card-focus")).toHaveTextContent("Doubling Season")
+      expect(field().props.value).toBe("double counters")
+      expect(mockReadMagic).toHaveBeenCalledTimes(1)
+    },
+  )
+
+  it("keeps another game's card search on its own SQLite catalog", async () => {
+    const { syncLocalCards } = jest.requireActual<typeof import("@/features/rules/localCards")>(
+      "@/features/rules/localCards",
+    )
+    await syncLocalCards("lorcana", {
+      fetcher: jest
+        .fn()
+        .mockResolvedValue(
+          new Response(encodeLocalCards("v1", [{ cardId: "other-card", name: "Double Token" }])),
+        ),
+    })
+    renderSearch("lorcana")
+    type("double t")
+    expect(rowKeys()).toContain("card:other-card")
+    expect(mockReadMagic).not.toHaveBeenCalled()
+  })
+
+  it("does not let a late text-index load replace a newer query or tab", async () => {
+    let finish!: (text: string) => void
+    mockReadMagic.mockReturnValueOnce(
+      new Promise<string>((resolve) => {
+        finish = resolve
+      }),
+    )
+    renderSearch()
+    type("double token")
+    await waitFor(() => expect(mockReadMagic).toHaveBeenCalled())
+    type("sol ring")
+    await act(async () => finish(magicFile))
+    expect(rowKeys()).toContain("card:sol-ring")
+    expect(rowKeys()).not.toContain("card:doubling")
+    fireEvent.press(screen.getByTestId("board-search-tab-rules"))
+    expect(rowKeys()).not.toContain("card:doubling")
+    expect(rowKeys()).not.toContain("card:sol-ring")
+  })
+
   it("opens a card over the menu", () => {
     renderSearch()
     type("sol")
@@ -305,6 +415,67 @@ describe("BoardSearch", () => {
     expect(onRules).toHaveBeenCalledTimes(2)
     expect(onRules).toHaveBeenNthCalledWith(2, "mtg", "702.19", false)
     expect(onLeave).not.toHaveBeenCalled()
+  })
+
+  it("previews the relevant child and decisive sentence within a phone-sized text budget", () => {
+    mockStoredRules = {
+      chapters: [
+        {
+          id: "1",
+          title: "Rules",
+          sections: [
+            {
+              id: "701",
+              title: "Actions",
+              rules: [
+                { id: "701.17", text: "Mill", examples: [] },
+                {
+                  id: "701.17a",
+                  text: "For a player to mill a number of cards, that player puts that many cards from the top of their library into their graveyard.",
+                  examples: [],
+                },
+                {
+                  id: "701.17b",
+                  text: "A player can’t mill a number of cards greater than the number of cards in their library. If given the choice to do so, they can’t choose to take that action. If instructed to do so, they mill as many as possible. Similarly, the player can’t pay a cost that includes milling a number of cards greater than the number of cards in their library.",
+                  examples: [],
+                },
+                {
+                  id: "113.7a",
+                  text: "Once activated or triggered, an ability exists on the stack independently of its source. Destruction or removal of the source after that time won’t affect the ability. Note that some abilities cause a source to do something rather than the ability doing anything directly.",
+                  examples: [],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+      glossary: [],
+      notice: [],
+    }
+    renderSearch()
+    fireEvent.press(screen.getByTestId("board-search-tab-rules"))
+    type("mill empty library")
+    const mill = screen.getAllByTestId(/^board-search-row-rule:701.17/)[0]
+    const previewText = (row: Parameters<typeof within>[0]) =>
+      within(row)
+        .UNSAFE_getAllByType(Text)
+        .find((node) => node.props.numberOfLines === 3)!
+        .findAllByType(Text)
+        .map((node) => node.props.text ?? "")
+        .join("")
+    expect(previewText(mill).slice(0, 180)).toContain(
+      "If instructed to do so, they mill as many as possible.",
+    )
+    expect(mill).toHaveTextContent(
+      /can’t mill.*If instructed to do so, they mill as many as possible/,
+    )
+    type("destroy source ability")
+    expect(previewText(screen.getByTestId("board-search-row-rule:113.7a")).slice(0, 180)).toContain(
+      "won’t affect the ability",
+    )
+    expect(screen.getByTestId("board-search-row-rule:113.7a")).toHaveTextContent(
+      /Destruction or removal of the source after that time won’t affect the ability/,
+    )
   })
 
   it("searches real rule text through partial queries and opens the matching rule over the search", () => {

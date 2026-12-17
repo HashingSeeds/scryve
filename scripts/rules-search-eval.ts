@@ -198,6 +198,7 @@ function evaluate(
         return excerptSegments(text, result.matched, result.partial)
           .map((segment) => segment.text)
           .join("")
+          .slice(0, 180)
           .includes(wantedExcerpt)
       })
       if (usable) readable++
@@ -243,13 +244,15 @@ function evaluate(
   const sorted = timings.toSorted((a, b) => a - b)
   const p95 = percentile(sorted, 0.95)
   console.log(
-    `${system} ${set}: ${cases.length} cases · first ${percent(passed, cases.length)}${typed ? ` · survives typing ${percent(survived, cases.length)} · 3 letters into word 2 ${percent(early, multiWord)}` : ""} · top ${TOP} ${percent(inTop, cases.length)} · no results ${empty} · p50 ${percentile(sorted, 0.5).toFixed(2)}ms p95 ${p95.toFixed(2)}ms`,
+    `${system} ${set}: ${cases.length} cases · first ${percent(passed, cases.length)}${typed ? ` · word-end top3 + nonempty keystrokes ${percent(survived, cases.length)} · 3 letters into word 2 ${percent(early, multiWord)}` : ""} · top ${TOP} ${percent(inTop, cases.length)} · no results ${empty} · p50 ${percentile(sorted, 0.5).toFixed(2)}ms p95 ${p95.toFixed(2)}ms`,
   )
   console.log(
     `  ${[...groups].map(([name, tally]) => `${name} ${percent(tally.passed, tally.total)}`).join(" · ")}${copied.total ? ` · same as a shipped phrasing ${percent(copied.passed, copied.total)}` : ""}`,
   )
   if (previews)
-    console.log(`  answer clause in top ${TOP} excerpt text: ${percent(readable, previews)}`)
+    console.log(
+      `  answer clause within first 180 excerpt characters in top ${TOP}: ${percent(readable, previews)}`,
+    )
   const key = `${system} ${set}`
   answered[key] = hits
   if (before[key]) {

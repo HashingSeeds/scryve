@@ -144,11 +144,10 @@ it("ruleReferences links rule numbers and bare sections named as rules", () => {
 })
 
 describe("excerptSegments", () => {
-  it("starts a long rule near the match, at a word", () => {
-    const text = `${"Blocking creatures ".repeat(5)}must be untapped.`
-    expect(excerptSegments(text, new Set(["untap"]), undefined, 20)).toEqual([
-      { text: "…", matched: false },
-      { text: "creatures must be ", matched: false },
+  it("keeps a long sentence’s negation and conditions before a late match", () => {
+    const text = `Unless another effect says otherwise, ${"blocking creatures ".repeat(5)}must not be untapped.`
+    expect(excerptSegments(text, new Set(["untap"]))).toEqual([
+      { text: text.slice(0, text.indexOf("untapped")), matched: false },
       { text: "untapped", matched: true },
       { text: ".", matched: false },
     ])
@@ -158,7 +157,7 @@ describe("excerptSegments", () => {
     const text =
       "The first sentence sets the scene at length for the reader. A creature can’t attack unless it has haste and the block is declared."
     expect(
-      excerptSegments(text, new Set(["attack"]), undefined, 30)
+      excerptSegments(text, new Set(["attack"]))
         .map((segment) => segment.text)
         .join(""),
     ).toBe("…A creature can’t attack unless it has haste and the block is declared.")
@@ -167,7 +166,7 @@ describe("excerptSegments", () => {
   it("does not treat the elided “. . .” as a sentence end", () => {
     const text =
       "…blocked, . . .” triggers if no creatures are declared as blockers for that creature. It will trigger even if the creature was never declared as an attacker (for example, if it entered the battlefield attacking)."
-    const joined = excerptSegments(text, new Set(["blocker"]), undefined, 55)
+    const joined = excerptSegments(text, new Set(["blocker"]))
       .map((segment) => segment.text)
       .join("")
     expect(joined).toContain(". . .” triggers")
@@ -176,7 +175,7 @@ describe("excerptSegments", () => {
 
   it("keeps short rules uncropped even when the match is near the end", () => {
     const text = "A commander cast from the command zone costs an additional {2} (commander tax)."
-    expect(excerptSegments(text, new Set(["tax"]), undefined, 60)).toEqual([
+    expect(excerptSegments(text, new Set(["tax"]))).toEqual([
       {
         text: "A commander cast from the command zone costs an additional {2} (commander ",
         matched: false,

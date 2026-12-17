@@ -644,7 +644,8 @@ export function searchRules(rules: ComprehensiveRules, query: string, limit = 50
         if (
           definingAt !== undefined &&
           definingAt !== at &&
-          (stemHits.get(definingAt) ?? 0) >= (stemHits.get(at) ?? 0)
+          (stemHits.get(definingAt) ?? 0) >= (stemHits.get(at) ?? 0) &&
+          (stems.length === 1 || (scores.get(definingAt) ?? 0) >= score)
         )
           representative = defining
       }
@@ -702,9 +703,35 @@ export function excerptSegments(
   text: string,
   matched?: ReadonlySet<string>,
   partial?: string,
-  lead = 60,
 ): ExcerptSegment[] {
   if (!matched?.size && !partial) return [{ text, matched: false }]
+  const sentences: string[] = []
+  let sentenceStart = 0
+  for (const boundary of text.matchAll(/[.!?][”’"')]*\s+(?=[A-Z“"(])|\n+/g)) {
+    if (!/[a-z0-9]/i.test(text[boundary.index - 1] ?? "")) continue
+    const end = boundary.index + boundary[0].trimEnd().length
+    sentences.push(text.slice(sentenceStart, end))
+    sentenceStart = boundary.index + boundary[0].length
+  }
+  sentences.push(text.slice(sentenceStart))
+  const relevance = (sentence: string) =>
+    new Set(
+      words(sentence)
+        .filter((word) => matched?.has(stem(word)) || (partial && word.startsWith(partial)))
+        .map(stem),
+    ).size
+  if (sentences.length > 1) {
+    const scores = sentences.map(relevance)
+    const strongest = Math.max(...scores)
+    if (strongest === 0) return [{ text, matched: false }]
+    const best = scores.indexOf(strongest)
+    // why: whole sentences retain negations and conditions; an earlier keyword can otherwise hide the answer below the preview.
+    text = sentences
+      .slice(best)
+      .filter((sentence, at) => at === 0 || relevance(sentence) > 0)
+      .join(" … ")
+    if (best > 0) text = `…${text}`
+  }
   const hits: { start: number; end: number }[] = []
   for (const token of text.matchAll(WORD)) {
     const raw = normalized(token[0])
@@ -712,24 +739,8 @@ export function excerptSegments(
       hits.push({ start: token.index, end: token.index + token[0].length })
   }
   if (hits.length === 0) return [{ text, matched: false }]
-  const anchor = hits[0].start
-  const space = text.indexOf(" ", anchor - lead)
-  let start =
-    text.length > lead * 2 && anchor > lead && space >= 0 && space < anchor ? space + 1 : 0
-  // why: a snippet that opens mid-sentence reads as fragments, so begin at the sentence or paragraph break before the match when there is one to spare.
-  if (start > 0) {
-    const windowStart = start
-    for (const match of text.slice(windowStart, anchor).matchAll(/[.!?][”’"')]*\s|\n/g)) {
-      const at = windowStart + match.index
-      const after = at + match[0].length
-      // why: the rules write elided text as ". . .", which is not a sentence end.
-      if (/[a-z0-9]/i.test(text[at - 1] ?? "") && /[a-z0-9“"(]/i.test(text[after] ?? ""))
-        start = after
-    }
-  }
   const segments: ExcerptSegment[] = []
-  let cursor = start
-  if (start > 0) segments.push({ text: "…", matched: false })
+  let cursor = 0
   for (const hit of hits) {
     if (hit.end <= cursor) continue
     const hitStart = Math.max(hit.start, cursor)

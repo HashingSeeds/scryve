@@ -382,6 +382,34 @@ test("double also matches twice when searching for mana", () => {
   ).toEqual(["Mana Reflection"])
 })
 
+test("doubling matches the requested quantity, not another ability, and previews that occurrence", () => {
+  const cards = [
+    card("Boaster", {
+      edhrecRank: 1,
+      textKey: "add mana creatures you control can boast twice during each of your turns",
+    }),
+    card("Token Maker", {
+      edhrecRank: 2,
+      textKey:
+        "create twice that many tokens instead destroy target creature with mana value 3 or greater",
+    }),
+    card("Mana Reflection", {
+      edhrecRank: 3,
+      textKey: "if you tap a permanent for mana it produces twice as much of that mana instead",
+    }),
+    card("Doubling Season", {
+      edhrecRank: 4,
+      textKey: `if an effect would create tokens it creates twice that many of those tokens instead if an effect would put counters on a permanent it puts twice that many of those counters on that permanent instead`,
+    }),
+  ].sort(compareCardNames)
+  const results = (query: string) => searchText(query, magicTextIndex(cards), cards)?.text
+  expect(results("double mana")?.map(({ card }) => card.name)).toEqual(["Mana Reflection"])
+  expect(results("double counters")?.[0].excerpt).toContain("twice that many of those counters")
+  expect(results("double counters")?.[0].excerpt).not.toContain("tokens")
+  for (const query of ["double t", "double to", "double tok", "double token"])
+    expect(results(query)?.map(({ card }) => card.name)).toContain("Doubling Season")
+})
+
 test("text search is off for a file without an index, or whose cards had to be sorted", () => {
   expect(searchText("draw a card", {})?.text).toEqual([])
   expect(

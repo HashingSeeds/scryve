@@ -995,11 +995,10 @@ export function CardSearch({
     setTextExcerpts(
       answered &&
         new Map(
-          answered.text.flatMap(({ card, phrase }) => {
+          answered.text.map(({ card, phrase, excerpt }) => {
             const oracle =
               cachedDetails?.[cardDetailsKey({ ...card, quantity: 1 }, game)]?.oracleText
-            const snippet = oracle ? oracleExcerpt(oracle, phrase) : undefined
-            return snippet ? [[card.name, snippet] as const] : []
+            return [card.name, (oracle && oracleExcerpt(oracle, phrase)) || excerpt] as const
           }),
         ),
     )
