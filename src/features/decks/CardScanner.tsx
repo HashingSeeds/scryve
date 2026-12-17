@@ -885,7 +885,7 @@ export function CardScanner({
       recoveredHint,
     } = reconcileReadWithHint(game, topRead, frameBottomHint, {
       profile: scanProfile,
-      bottomLines: usesCardCodes(scanProfile) || photo.bottomLines?.length ? hintLines : undefined,
+      bottomLines: photo.bottomLines?.length ? hintLines : undefined,
     })
     const read =
       identified ??
@@ -1033,12 +1033,11 @@ export function CardScanner({
       return
     }
     const usesCollectorCodes = usesCardCodes(scanProfile)
-    // why: for One Piece and Gundam the title rows are the code strip itself, so a code read there is expected, not a layout slip.
     const layoutSuspect = codeInTitleBand(
       frameBottomHint,
       rowsFromCardTop,
       scanProfile,
-      usesCollectorCodes || Boolean(photo.bottomLines?.length && frameBottomHint.collectorNumber),
+      Boolean(photo.bottomLines?.length && frameBottomHint.collectorNumber),
     )
     const artRefuted = artRefutesCode({
       artHash: frameArtHash.current,

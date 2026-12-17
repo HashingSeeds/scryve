@@ -230,7 +230,7 @@ export async function decide(
     frameBottomHint,
     {
       profile,
-      bottomLines: usesCardCodes(profile) || record.bottomLines.length ? hintLines : undefined,
+      bottomLines: record.bottomLines.length ? hintLines : undefined,
     },
   )
   const bottomHint = {
@@ -272,8 +272,7 @@ export async function decide(
       frameBottomHint,
       rowsFromCardTop,
       profile,
-      usesCardCodes(profile) ||
-        Boolean(record.bottomLines.length && frameBottomHint.collectorNumber),
+      Boolean(record.bottomLines.length && frameBottomHint.collectorNumber),
     ),
     artRefuted: artRefutesCode({
       artHash: record.artHash,
