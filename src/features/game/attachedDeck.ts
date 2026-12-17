@@ -52,7 +52,6 @@ function deckMeta({
   ])
 }
 
-/** why: the board reads only what this device already holds, the cached shelf and version lists or a device deck, so opening a seat never waits on the network. A deck neither holds (shared, or not cached yet) has no summary. */
 export function attachedDeck(
   account: LocalGameAccount | undefined,
   guestDecks: readonly GuestDeck[],

@@ -41,6 +41,8 @@ export interface SeatPanelContent {
   }
   deck?: (
     | { kind: "setup"; name?: string; onPress: () => void }
+    // why: a local match in progress still opens its deck, but its deck no longer changes.
+    | { kind: "view" }
     | {
         kind: "pick"
         decks: readonly { id: string; name: string }[] | "loading"
@@ -414,7 +416,13 @@ export function SeatPanel({
                       <OpenDeckRow
                         testID={`seat-panel-deck-${seatNumber}`}
                         deck={deck.open}
-                        onChange={deck.kind === "pick" ? () => setStep("deck") : deck.onPress}
+                        onChange={
+                          deck.kind === "pick"
+                            ? () => setStep("deck")
+                            : deck.kind === "setup"
+                              ? deck.onPress
+                              : undefined
+                        }
                       />
                     ) : deck?.kind === "pick" ? (
                       <NavRow
@@ -423,7 +431,7 @@ export function SeatPanel({
                         value={deckName ?? translate("play:newGame.noDeck")}
                         onPress={() => setStep("deck")}
                       />
-                    ) : deck ? (
+                    ) : deck?.kind === "setup" ? (
                       <View style={themed($row)}>
                         <Text tx="board:seat.deck" size="xs" tone="dim" style={$label} />
                         <BoardPressable
@@ -524,7 +532,7 @@ function OpenDeckRow({
 }: {
   testID: string
   deck: NonNullable<NonNullable<SeatPanelContent["deck"]>["open"]>
-  onChange: () => void
+  onChange?: () => void
 }) {
   const { themed } = useAppTheme()
   return (
@@ -547,7 +555,9 @@ function OpenDeckRow({
           {deck.meta ? <Text text={deck.meta} size="xs" tone="dim" numberOfLines={1} /> : null}
         </View>
       </BoardPressable>
-      <TextAction testID={`${testID}-change`} tx="board:seat.changeDeck" onPress={onChange} />
+      {onChange ? (
+        <TextAction testID={`${testID}-change`} tx="board:seat.changeDeck" onPress={onChange} />
+      ) : null}
     </View>
   )
 }

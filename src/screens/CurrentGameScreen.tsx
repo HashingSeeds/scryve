@@ -254,7 +254,6 @@ export function CurrentGameScreen({
   })
   const gameAccount = runtime.game.account
   const guestDecks = useGuestDecks(Boolean(gameAccount?.deckKey))
-  // why: a deck edited from its screen keeps the account as it was, so a return to the board rereads it.
   const shownDeck = useMemo(
     () => attachedDeck(gameAccount, guestDecks),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -265,6 +264,10 @@ export function CurrentGameScreen({
     (onSetup && !isMatchInProgress(runtime.game)
       ? ({ kind: "setup", name: gameAccount?.deckName, onPress: onSetup } as const)
       : undefined)
+  const openDeck =
+    shownDeck && onOpenDeck
+      ? { ...shownDeck, onPress: () => onOpenDeck(shownDeck.routeId) }
+      : undefined
   const seatPanelFor = (player: GamePlayer): SeatPanelContent => ({
     edit: {
       name: player.name,
@@ -284,15 +287,8 @@ export function CurrentGameScreen({
           },
         }
       : {}),
-    ...(deckSeatId === player.id && seatDeckRow
-      ? {
-          deck: {
-            ...seatDeckRow,
-            ...(shownDeck && onOpenDeck
-              ? { open: { ...shownDeck, onPress: () => onOpenDeck(shownDeck.routeId) } }
-              : {}),
-          },
-        }
+    ...(deckSeatId === player.id && (seatDeckRow || openDeck)
+      ? { deck: { ...(seatDeckRow ?? { kind: "view" }), ...(openDeck ? { open: openDeck } : {}) } }
       : {}),
     // why: the server takes a local game mid-play, so any seat can move to a phone, not only on a fresh board.
     ...(onPhoneSeat

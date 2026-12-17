@@ -4,16 +4,19 @@ import * as Haptics from "expo-haptics"
 import { useKeepAwake } from "expo-keep-awake"
 import { act, fireEvent, render, waitFor, within } from "@testing-library/react-native"
 
+import { DeckSyncRepository, type MineDeck } from "@/features/decks/decksSync"
+import { clearGuestDecks, saveGuestDeck } from "@/features/decks/guestDeck"
 import { keepSharedDeck } from "@/features/decks/sharedDecks"
 import { applyLocalTableAction, createLocalGame } from "@/features/game/domain"
 import { LOCAL_KEYS, LocalGameRepository } from "@/features/game/localPersistence"
-import type { LocalGame } from "@/features/game/types"
+import type { LocalGame, LocalGameAccount } from "@/features/game/types"
 import type { DeckChoice } from "@/features/stats/deckChoices"
 import { ThemeProvider } from "@/theme/context"
 import * as crashReporting from "@/utils/crashReporting"
 import { save } from "@/utils/storage"
 
 import { CurrentGameScreen } from "./CurrentGameScreen"
+import type { Id } from "../../convex/_generated/dataModel"
 import { MemoryStorage, refuseWrites } from "../../test/support/memoryStorage"
 
 jest.mock("@/features/rules/rulesSource", () => ({ prefetchRules: jest.fn() }))
@@ -1597,6 +1600,78 @@ describe("CurrentGameScreen seat panel", () => {
     })
     fireEvent.press(view.getByTestId("seat-name-seat-1"))
     expect(view.queryByTestId("seat-panel-deck-1")).not.toBeNull()
+  })
+
+  const attachedBoard = (board: Partial<LocalGame>, account: Partial<LocalGameAccount>) => {
+    const players = game().players
+    const onOpenDeck = jest.fn()
+    const initialGame: LocalGame = {
+      ...game(),
+      system: "mtg",
+      format: "commander",
+      players,
+      ...board,
+      account: { ownerId: "owner", mePlayerId: players[0].id, ...account },
+    }
+    const repository = new LocalGameRepository(new MemoryStorage())
+    const screen = (boardReturns: number) => (
+      <ThemeProvider initialContext="dark">
+        <CurrentGameScreen
+          initialGame={initialGame}
+          repository={repository}
+          ownerId="owner"
+          onSetup={jest.fn()}
+          onOpenDeck={onOpenDeck}
+          boardReturns={boardReturns}
+        />
+      </ThemeProvider>
+    )
+    const view = render(screen(0))
+    fireEvent(view.getByTestId("player-grid"), "layout", {
+      nativeEvent: { layout: { width: 393, height: 852, x: 0, y: 0 } },
+    })
+    fireEvent.press(view.getByTestId("seat-name-seat-1"))
+    return { view, onOpenDeck, returnToBoard: () => view.rerender(screen(1)) }
+  }
+
+  it("opens a local match's deck mid-match, with no way to change it", () => {
+    clearGuestDecks()
+    const local = saveGuestDeck(
+      { name: "Elves", format: "commander", game: "mtg", cards: [] },
+      { deckKey: "elves" },
+    )
+    const { view, onOpenDeck } = attachedBoard(
+      { match: { id: "m1", bestOf: 3, gameNumber: 2, wins: [1, 0], draws: 0 } },
+      { deckKey: "elves" },
+    )
+    fireEvent.press(view.getByTestId("seat-panel-deck-1"))
+    expect(onOpenDeck).toHaveBeenCalledWith(expect.stringContaining(local.localId))
+    expect(view.queryByTestId("seat-panel-deck-1-change")).toBeNull()
+    clearGuestDecks()
+  })
+
+  it("rereads the attached deck when play returns to the board after a deck edit", () => {
+    const shelf = new DeckSyncRepository(
+      "owner",
+      undefined,
+      process.env.EXPO_PUBLIC_CONVEX_URL?.trim(),
+    )
+    const atraxa = (name: string) =>
+      ({
+        _id: "deck-1",
+        name,
+        format: "commander",
+        game: "mtg",
+        latestVersionId: "v1",
+        versions: [{ _id: "v1", versionNumber: 1 }],
+      }) as unknown as MineDeck
+    shelf.saveShelf([atraxa("Atraxa")])
+    const { view, returnToBoard } = attachedBoard({}, { deckVersionId: "v1" as Id<"deckVersions"> })
+    expect(view.getByText("Atraxa")).toBeTruthy()
+    shelf.saveShelf([atraxa("Atraxa, edited")])
+    returnToBoard()
+    expect(view.getByText("Atraxa, edited")).toBeTruthy()
+    shelf.saveShelf([])
   })
 
   it("shows every matching shared deck inline past the first two", () => {
