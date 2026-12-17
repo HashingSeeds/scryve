@@ -660,6 +660,11 @@ describe("BoardSearch", () => {
     type("doubling season planeswalker")
     const rulingRowKey = rowKeys().find((key) => key.startsWith(`ruling:${doubling.cardId}:`))
     expect(rulingRowKey).toBeDefined()
+    expect(
+      within(screen.getByTestId(`board-search-row-${rulingRowKey}`))
+        .UNSAFE_getAllByType(Text)
+        .some((node) => node.props.numberOfLines === 2),
+    ).toBe(true)
     fireEvent.press(screen.getByTestId(`board-search-row-${rulingRowKey}`))
     expect(screen.getByTestId("card-focus")).toHaveTextContent("Doubling Season:rulings:target")
   })
