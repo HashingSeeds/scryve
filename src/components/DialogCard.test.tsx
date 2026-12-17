@@ -3,6 +3,7 @@ import { fireEvent, render } from "@testing-library/react-native"
 
 import { colors as darkColors } from "@/theme/colorsDark"
 import { ThemeProvider } from "@/theme/context"
+import { spacing } from "@/theme/spacing"
 
 import { DialogCard } from "./DialogCard"
 import { Text } from "./Text"
@@ -78,6 +79,21 @@ describe("DialogCard", () => {
     expect(StyleSheet.flatten(view.getByTestId("dark-backdrop").props.style).backgroundColor).toBe(
       darkColors.overlay,
     )
+  })
+
+  it("keeps the card gap when embedded in a sheet", () => {
+    const view = render(
+      <ThemeProvider initialContext="dark">
+        <DialogCard visible onClose={jest.fn()} dialogTestID="embedded-dialog" embedded>
+          <Text text="Review" />
+        </DialogCard>
+      </ThemeProvider>,
+    )
+
+    expect(StyleSheet.flatten(view.getByTestId("embedded-dialog").props.style)).toMatchObject({
+      gap: spacing.lg,
+      minHeight: 0,
+    })
   })
 
   it("supports an edge-aligned bottom sheet", () => {

@@ -8,6 +8,10 @@ describe("sheetDetents", () => {
     expect(sheetDetents(screen, screen, false)).toEqual(["large"])
   })
 
+  it("sizes an opted-in tall sheet to its content", () => {
+    expect(sheetDetents(600, screen, false, true)).toEqual([{ height: 600 }])
+  })
+
   it("keeps the expandable sheet's medium stop when the parent owns the expanded state", () => {
     expect(sheetDetents(600, screen, true)).toEqual(["medium", "large"])
   })

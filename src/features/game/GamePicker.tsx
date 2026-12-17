@@ -462,7 +462,7 @@ export function GamePickerBody({
                     }}
                   />
                 ) : (
-                  <View style={$gridSpacer} />
+                  <View style={[themed($tile), $gridSpacer]} />
                 )}
               </View>
             ))}
@@ -512,6 +512,8 @@ function SystemTile({
           size="xs"
           tone="dim"
           numberOfLines={1}
+          adjustsFontSizeToFit
+          minimumFontScale={TILE_TEXT_MIN_SCALE}
           style={themed($tileSubtitle)}
         />
       </View>
@@ -628,14 +630,18 @@ const $recentChipSelected: ThemedStyle<ViewStyle> = ({ colors }) => ({
 const $recentChipText: ThemedStyle<TextStyle> = () => ({ flexShrink: 1 })
 const $recentDot: ViewStyle = { width: 8, height: 8, borderRadius: 4, flexShrink: 0 }
 
+const TILE_TEXT_MIN_SCALE = 0.85
 const $grid: ThemedStyle<ViewStyle> = ({ spacing }) => ({ gap: spacing.xs })
 const $gridRow: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   flexDirection: "row",
   gap: spacing.xs,
 })
-const $gridSpacer: ViewStyle = { flex: 1 }
+const $gridSpacer: ViewStyle = { opacity: 0 }
 const $tile: ThemedStyle<ViewStyle> = ({ colors, spacing, radius }) => ({
-  flex: 1,
+  flexGrow: 1,
+  flexShrink: 1,
+  width: 0,
+  minWidth: 0,
   minHeight: 58,
   flexDirection: "row",
   alignItems: "center",

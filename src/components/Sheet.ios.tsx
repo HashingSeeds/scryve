@@ -31,6 +31,7 @@ export function Sheet({
   onExpandedChange,
   dismissible = true,
   edgeToEdge = false,
+  fitContent = false,
   testID,
   children,
 }: SheetProps) {
@@ -39,6 +40,7 @@ export function Sheet({
   const { top, bottom } = useSafeAreaInsets()
   const keyboard = useKeyboardState((state) => (state.isVisible ? state.height : 0))
   const fit = size === "fit"
+  const contentDrivenFit = fit && fitContent && onExpandedChange === undefined
   const [contentHeight, setContentHeight] = useState(0)
   const [tall, setTall] = useState(false)
   const [sheetExpanded, setSheetExpanded] = useState(expanded)
@@ -53,9 +55,10 @@ export function Sheet({
     }
   }, [visible, expanded])
   const fitted = sheetDetents(
-    fit ? (tall ? height : contentHeight) : undefined,
+    fit ? (tall && !contentDrivenFit ? height : contentHeight) : undefined,
     height,
     onExpandedChange !== undefined,
+    contentDrivenFit,
   )
   const detents: PresentationDetent[] =
     onExpandedChange && !fitted.includes("large") ? [...fitted, "large"] : fitted
@@ -129,8 +132,12 @@ export function Sheet({
                 fit
                   ? (e) => {
                       const measured = e.nativeEvent.layout.height
-                      if (measured > height / 2) setTall(true)
-                      else if (!tall) setContentHeight(measured)
+                      if (measured > height / 2) {
+                        setTall(true)
+                        if (contentDrivenFit) setContentHeight(measured)
+                      } else if (!tall || contentDrivenFit) {
+                        setContentHeight(measured)
+                      }
                     }
                   : undefined
               }

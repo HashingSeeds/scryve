@@ -1,14 +1,16 @@
 import { useEffect, useRef, useState } from "react"
-import { View } from "react-native"
+import { ScrollView, View, type ViewStyle } from "react-native"
 import { useUser } from "@clerk/expo"
 import { useConvex } from "convex/react"
 
 import { Button } from "@/components/Button"
 import { $dialogActions, $dialogButton, DialogCard } from "@/components/DialogCard"
+import { $sheetScroll, $sheetScrollContent } from "@/components/sheetStyles"
 import { Text } from "@/components/Text"
 import { TextField } from "@/components/TextField"
 import { translate } from "@/i18n/translate"
 import { useAppTheme } from "@/theme/context"
+import type { ThemedStyle } from "@/theme/types"
 
 import { saveManualUsername } from "./autoAssignUsername"
 import { useConvexOnline } from "./useConvexOnline"
@@ -81,22 +83,29 @@ export function ChangeUsernameDialog({ onClose }: { onClose: () => void }) {
       dialogTestID="change-username-dialog"
       accessibilityViewIsModal
     >
-      <Text preset="subheading" tx="account:profile.changeUsernameTitle" />
-      <Text size="xs" tone="dim" tx="connected:gate.username.description" />
-      <TextField
-        testID="change-username-input"
-        labelTx="connected:gate.username.label"
-        accessibilityLabel={translate("connected:gate.username.label")}
-        autoCapitalize="none"
-        autoCorrect={false}
-        editable={!saving}
-        value={value}
-        onChangeText={(next) => {
-          setValue(next)
-          setError(undefined)
-        }}
-      />
-      <UsernameChecklist username={value} />
+      <ScrollView
+        testID="change-username-scroll"
+        style={themed($sheetScroll)}
+        contentContainerStyle={themed([$sheetScrollContent, $body])}
+        keyboardShouldPersistTaps="handled"
+      >
+        <Text preset="subheading" tx="account:profile.changeUsernameTitle" />
+        <Text size="xs" tone="dim" tx="connected:gate.username.description" />
+        <TextField
+          testID="change-username-input"
+          labelTx="connected:gate.username.label"
+          accessibilityLabel={translate("connected:gate.username.label")}
+          autoCapitalize="none"
+          autoCorrect={false}
+          editable={!saving}
+          value={value}
+          onChangeText={(next) => {
+            setValue(next)
+            setError(undefined)
+          }}
+        />
+        <UsernameChecklist username={value} />
+      </ScrollView>
       <Button
         testID="change-username-suggest"
         tx="connected:gate.username.suggest"
@@ -123,3 +132,5 @@ export function ChangeUsernameDialog({ onClose }: { onClose: () => void }) {
     </DialogCard>
   )
 }
+
+const $body: ThemedStyle<ViewStyle> = ({ spacing }) => ({ gap: spacing.lg })
