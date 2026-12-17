@@ -25,6 +25,7 @@ import {
   usesCardCodes,
   codeInTitleBand,
   collectorHintFromCardBottom,
+  collectorHintLines,
   type CollectorScanProfile,
 } from "../../src/features/decks/cardScan"
 import {
@@ -216,7 +217,8 @@ export async function decide(
       ? record.bottomLines
       : framedLineObjectsFromCardBottom(photo, framing)
   const frameBottomLines = frameBottomLineObjects.map((line) => line.text)
-  const frameBottomHint = collectorHintFromCardBottom(frameBottomLines, profile)
+  const hintLines = collectorHintLines(profile, rowsFromCardTop, frameBottomLines)
+  const frameBottomHint = collectorHintFromCardBottom(hintLines, profile)
   const {
     match: topRead,
     peeking,
@@ -228,7 +230,7 @@ export async function decide(
     frameBottomHint,
     {
       profile,
-      bottomLines: record.bottomLines.length ? frameBottomLines : undefined,
+      bottomLines: usesCardCodes(profile) || record.bottomLines.length ? hintLines : undefined,
     },
   )
   const bottomHint = {
@@ -269,7 +271,8 @@ export async function decide(
       frameBottomHint,
       rowsFromCardTop,
       profile,
-      Boolean(record.bottomLines.length && frameBottomHint.collectorNumber),
+      usesCardCodes(profile) ||
+        Boolean(record.bottomLines.length && frameBottomHint.collectorNumber),
     ),
     artRefuted: artRefutesCode({
       artHash: record.artHash,

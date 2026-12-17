@@ -82,6 +82,7 @@ import {
   usesCardCodes,
   codeInTitleBand,
   collectorHintFromCardBottom,
+  collectorHintLines,
   sameScanFrame,
   scanFrameKey,
   scanFrameName,
@@ -364,6 +365,8 @@ export function CardScanner({
   const lastFrameName = useRef<string>(undefined)
   const frameArtHash = useRef<string>(undefined)
   const recentSeenAtByName = useRef(new Map<string, number>())
+  // why: dev-only scan timing, so a card that reads slowly is told apart from one that votes slowly.
+  const cardRead = useRef<{ name: string; firstAt: number; reads: number }>(undefined)
   const lastAcceptedCard = useRef<{
     id: number
     name: string
@@ -553,13 +556,16 @@ export function CardScanner({
           : "added",
     )
     if (__DEV__) {
-      const ms = Date.now() - lastAcceptedAt.current
+      const at = Date.now()
+      const named = cardRead.current
+      cardRead.current = undefined
       const bottom = bottomLines?.length ? [...new Set(bottomLines)].slice(-6) : undefined
       console.log(
         `SCANACCEPT ${JSON.stringify({
           game,
           name: card.name,
-          ms,
+          ms: at - lastAcceptedAt.current,
+          ...(named ? { holdMs: at - named.firstAt, namedReads: named.reads } : {}),
           set: card.setCode,
           num: card.collectorNumber,
           finish: card.finish,
@@ -857,7 +863,8 @@ export function CardScanner({
         ? photo.bottomLines
         : framedLineObjectsFromCardBottom(photo, framing)
     const frameBottomLines = frameBottomLineObjects.map((line) => line.text)
-    const frameBottomHint = collectorHintFromCardBottom(frameBottomLines, scanProfile)
+    const hintLines = collectorHintLines(scanProfile, rowsFromCardTop, frameBottomLines)
+    const frameBottomHint = collectorHintFromCardBottom(hintLines, scanProfile)
     const {
       match: topRead,
       peeking,
@@ -878,7 +885,7 @@ export function CardScanner({
       recoveredHint,
     } = reconcileReadWithHint(game, topRead, frameBottomHint, {
       profile: scanProfile,
-      bottomLines: photo.bottomLines?.length ? frameBottomLines : undefined,
+      bottomLines: usesCardCodes(scanProfile) || photo.bottomLines?.length ? hintLines : undefined,
     })
     const read =
       identified ??
@@ -967,6 +974,13 @@ export function CardScanner({
       bottomHint.collectorNumber?.trim().toUpperCase() ===
         resolved.printing?.collectorNumber?.trim().toUpperCase()
     const frameKey = scanFrameKey(scanProfile, match.name, confirmedCode ? bottomHint : {})
+    if (__DEV__) {
+      const named = cardRead.current
+      cardRead.current =
+        named?.name === match.name
+          ? { ...named, reads: named.reads + 1 }
+          : { name: match.name, firstAt: now, reads: 1 }
+    }
     const held = nameInFrame.current
     if (held && sameScanFrame(scanProfile, held, frameKey)) {
       const refinedFrameKey = frameKey === match.name ? held : frameKey
@@ -1017,11 +1031,12 @@ export function CardScanner({
       return
     }
     const usesCollectorCodes = usesCardCodes(scanProfile)
+    // why: for One Piece and Gundam the title rows are the code strip itself, so a code read there is expected, not a layout slip.
     const layoutSuspect = codeInTitleBand(
       frameBottomHint,
       rowsFromCardTop,
       scanProfile,
-      Boolean(photo.bottomLines?.length && frameBottomHint.collectorNumber),
+      usesCollectorCodes || Boolean(photo.bottomLines?.length && frameBottomHint.collectorNumber),
     )
     const artRefuted = artRefutesCode({
       artHash: frameArtHash.current,
