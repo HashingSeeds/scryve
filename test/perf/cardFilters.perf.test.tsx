@@ -11,7 +11,6 @@ function mockRecordRender(name: string) {
   mockRenderCounts.set(name, (mockRenderCounts.get(name) ?? 0) + 1)
 }
 
-jest.mock("@legendapp/list/react-native", () => require("../support/legendListAsFlatList"))
 jest.mock("convex/react", () => ({
   useConvex: () => ({ action: jest.fn(), query: jest.fn() }),
   useAction: () => jest.fn(),

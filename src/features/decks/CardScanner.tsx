@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import {
-  FlatList,
   Linking,
   Modal,
   Platform,
@@ -31,6 +30,7 @@ import { DeckActionsSheet, type DeckAction } from "@/components/DeckActionsSheet
 import { DialogCard } from "@/components/DialogCard"
 import { Header } from "@/components/Header"
 import { Icon } from "@/components/Icon"
+import { List } from "@/components/List"
 import { Screen } from "@/components/Screen"
 import { Sheet } from "@/components/Sheet"
 import { $sizeStyles, Text } from "@/components/Text"
@@ -246,6 +246,8 @@ const FRAME_WIDTH = 0.72
 const FRAME_FLASH_MS = 400
 const READOUT_PADDING = 8
 const READOUT_IMAGE = { width: 32, height: 44 }
+// why: a review row is the Wrong card button's height plus its padding.
+const REVIEW_ROW_HEIGHT = 72
 
 // why: the slot is a direct child of the full-size overlay, so the frame's rect is already in camera-view coordinates.
 function frameIn(slot: LayoutRectangle): LayoutRectangle {
@@ -1936,11 +1938,12 @@ export function CardScanner({
               <Text preset="subheading" tx="decks:cardScan.review" />
               <Text size="sm" tone="dim" text={addedSummary} />
             </View>
-            <FlatList
+            <List
               testID="card-scan-review-list"
               style={$screen}
               data={added}
               keyExtractor={(card) => `${card.id}`}
+              estimatedItemSize={REVIEW_ROW_HEIGHT}
               renderItem={({ item }) => (
                 <View style={themed($reviewRow)}>
                   <TouchableOpacity

@@ -76,6 +76,54 @@ const localeSelectors = [
   },
 ]
 
+const importPaths = [
+  {
+    name: "react",
+    importNames: ["default"],
+    message: "Import named exports from 'react' instead.",
+  },
+  {
+    name: "react-native",
+    importNames: ["SafeAreaView"],
+    message: "Use the SafeAreaView from 'react-native-safe-area-context' instead.",
+  },
+  {
+    name: "react-native",
+    importNames: ["Text", "Button", "TextInput"],
+    message: "Use the custom wrapper component from '@/components'.",
+  },
+]
+
+// why: one list component keeps every scrolling list fast and alike, so agents stop inventing new ones.
+const LIST_MESSAGE = "Use List from '@/components/List'."
+const listImportPaths = [
+  {
+    name: "react-native",
+    importNames: ["FlatList", "SectionList", "VirtualizedList"],
+    message: LIST_MESSAGE,
+  },
+]
+const listImportPatterns = [
+  { group: ["@legendapp/list", "@legendapp/list/*"], message: LIST_MESSAGE },
+]
+
+// why: lists written before List existed; move each onto List and drop it from here.
+const LEGACY_LIST_FILES = [
+  "src/features/collection/PrintingList.tsx",
+  "src/features/collection/TradeCalculatorModal.tsx",
+  "src/features/decks/CardSearchScreen.tsx",
+  "src/features/decks/DeckView.tsx",
+  "src/features/decks/ImportBuild.tsx",
+  "src/features/events/EventFrame.tsx",
+  "src/features/game/GameLogDialog.tsx",
+  "src/features/stats/DeckStats.tsx",
+  "src/screens/DeckSuggestionsScreen.tsx",
+  "src/screens/DecksScreen.tsx",
+  "src/screens/HistoryScreen.tsx",
+  "src/screens/RulesScreen.tsx",
+  "src/screens/SharedDeckScreen.tsx",
+]
+
 module.exports = {
   root: true,
   extends: [
@@ -115,23 +163,8 @@ module.exports = {
     "no-restricted-imports": [
       "error",
       {
-        paths: [
-          {
-            name: "react",
-            importNames: ["default"],
-            message: "Import named exports from 'react' instead.",
-          },
-          {
-            name: "react-native",
-            importNames: ["SafeAreaView"],
-            message: "Use the SafeAreaView from 'react-native-safe-area-context' instead.",
-          },
-          {
-            name: "react-native",
-            importNames: ["Text", "Button", "TextInput"],
-            message: "Use the custom wrapper component from '@/components'.",
-          },
-        ],
+        paths: [...importPaths, ...listImportPaths],
+        patterns: listImportPatterns,
       },
     ],
     "react/prop-types": 0,
@@ -185,6 +218,10 @@ module.exports = {
     "import/newline-after-import": 1,
   },
   overrides: [
+    {
+      files: ["src/components/List.tsx", ...LEGACY_LIST_FILES, "**/*.test.{ts,tsx}", "test/**"],
+      rules: { "no-restricted-imports": ["error", { paths: importPaths }] },
+    },
     {
       // why: comments in English copy are translator notes that `pnpm i18n:translate` sends to the model.
       files: ["src/i18n/en/*.ts"],

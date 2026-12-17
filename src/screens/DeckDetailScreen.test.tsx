@@ -20,7 +20,6 @@ import { encodeLocalCards } from "../../convex/lib/localCards"
 import { deckStatsSummary as mockStatsSummary } from "../../test/fixtures/deckStats"
 
 let mockFocused = true
-jest.mock("@legendapp/list/react-native", () => require("../../test/support/legendListAsFlatList"))
 jest.mock("@/features/library/LibraryTabs", () => ({ LibraryTabs: () => null }))
 jest.mock("@/features/decks/useSeatDeckCards", () => ({
   useSeatDeckCards: (deck: unknown) =>

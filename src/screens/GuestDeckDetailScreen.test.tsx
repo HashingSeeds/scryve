@@ -35,7 +35,6 @@ const mockCloudQuery: { value: { used: number; limit: number; canCreate?: boolea
   value: { used: 1, limit: 2 },
 }
 jest.mock("@/features/library/LibraryTabs", () => ({ LibraryTabs: () => null }))
-jest.mock("@legendapp/list/react-native", () => require("../../test/support/legendListAsFlatList"))
 jest.mock("convex/react", () => ({
   useConvex: () => mockConvex,
   usePaginatedQuery: () => ({ results: [], status: "Exhausted", loadMore: jest.fn() }),
