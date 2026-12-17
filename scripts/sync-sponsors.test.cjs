@@ -12,12 +12,19 @@ test("builds opted-in active sponsors with safe links and name fallbacks", () =>
     {
       status: "active",
       product: product("prominent"),
-      customer: { name: "Fallback Store" },
+      customer: { name: "Billing Name" },
       custom_field_data: {
         "show-publicly": true,
+        "display-name": "Fallback Store",
         "website-url": "www.SowingHope.how",
         "logo-url": "https://example.com/logo.png",
       },
+    },
+    {
+      status: "active",
+      product: product("standard"),
+      customer: { name: "Billing Name Only" },
+      custom_field_data: { "show-publicly": true },
     },
     {
       status: "active",

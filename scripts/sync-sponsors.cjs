@@ -50,9 +50,7 @@ function buildSponsors(subscriptions) {
 
     const github = sanitizeGithubUsername(fields["github-username"])
     const displayName =
-      (typeof fields["display-name"] === "string" ? fields["display-name"].trim() : "") ||
-      (typeof subscription.customer?.name === "string" ? subscription.customer.name.trim() : "") ||
-      github
+      (typeof fields["display-name"] === "string" ? fields["display-name"].trim() : "") || github
     if (!displayName) continue
 
     const url =
@@ -117,9 +115,7 @@ async function fetchSponsorSubscriptions(token, environment = "production") {
   const subscriptions = []
 
   for (let page = 1; ; page++) {
-    const params = new URLSearchParams({ limit: "100", page: String(page) })
-    params.append("status", "active")
-    params.append("status", "trialing")
+    const params = new URLSearchParams({ limit: "100", page: String(page), sorting: "-started_at" })
     const response = await fetch(`${api}/v1/subscriptions/?${params}`, {
       headers: { "Authorization": `Bearer ${token}`, "Polar-Version": "2026-10" },
     })
