@@ -52,6 +52,7 @@ export function DeckCardList({
   disabled,
   commanderDisabled,
   canAdd,
+  addDisabled,
   cardsUnavailable,
   onFind,
   onAdd,
@@ -77,6 +78,8 @@ export function DeckCardList({
   commanderDisabled?: boolean
   /** why: also gates catalog results when a filter matches nothing in the deck. */
   canAdd: boolean
+  /** why: rows can be locked (cached cards) while adding stays open, so Browse and catalog adds only wait on a save in flight. */
+  addDisabled?: boolean
   cardsUnavailable?: boolean
   onFind?: () => void
   onAdd?: (card: DeckCard) => void
@@ -327,7 +330,7 @@ export function DeckCardList({
             ) : null}
             <DeckBuildTools
               analysis={hasCards ? analysis?.analysis : undefined}
-              findDisabled={disabled || !canAdd}
+              findDisabled={addDisabled || !canAdd}
               query={query}
               onQueryChange={(text) => {
                 onQueryChange?.()
@@ -374,7 +377,7 @@ export function DeckCardList({
               <CatalogResultRow
                 card={item}
                 game={game}
-                disabled={disabled}
+                disabled={addDisabled}
                 onAdd={(card) => onAdd?.(searchCardEntry(game, card, "main"))}
               />
             )

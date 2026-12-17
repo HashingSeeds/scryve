@@ -286,7 +286,8 @@ function SharedDeckList({
         analysis={analysis}
         editing={suggesting}
         disabled={sending}
-        canAdd={suggesting && !sending}
+        canAdd={suggesting}
+        addDisabled={sending}
         onFind={suggesting ? () => setSearchOpen(true) : undefined}
         onAdd={(card) => applyEdit({ type: "add", card })}
         onFocus={setFocused}

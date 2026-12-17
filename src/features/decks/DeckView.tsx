@@ -293,6 +293,7 @@ export function DeckView({
           disabled={busy || cardsUnavailable || cardsCached || editingDisabled}
           commanderDisabled={busy || editingDisabled}
           canAdd={addsCards}
+          addDisabled={busy}
           cardsUnavailable={cardsUnavailable}
           onFind={() => router.push({ pathname: "/cards", params: { deckId, game } })}
           onAdd={(card) => setAddError(search.onAdd(card))}
