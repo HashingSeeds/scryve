@@ -206,7 +206,7 @@ export function MatchEndDialog({
             preset="subheading"
           />
           <ScrollView
-            style={embedded ? [themed($sheetScroll), $embeddedChoices] : themed($sheetScroll)}
+            style={themed($sheetScroll)}
             contentContainerStyle={themed([$sheetScrollContent, $seats])}
           >
             {score.seats.map((player, seat) => (
@@ -267,7 +267,6 @@ export function MatchEndDialog({
   )
 }
 
-const $embeddedChoices: ViewStyle = { flexGrow: 1, flexShrink: 1 }
 const $seats: ThemedStyle<ViewStyle> = ({ spacing }) => ({ gap: spacing.sm })
 const $seat: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   flexDirection: "row",

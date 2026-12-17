@@ -111,7 +111,11 @@ export function DialogCard({
   if (embedded) {
     if (!visible) return null
     return (
-      <View testID={dialogTestID} accessibilityRole={dialogAccessibilityRole} style={$embedded}>
+      <View
+        testID={dialogTestID}
+        accessibilityRole={dialogAccessibilityRole}
+        style={themed($embedded)}
+      >
         {children}
       </View>
     )
@@ -170,7 +174,11 @@ export function DialogCard({
 }
 
 const $dialogFill: ViewStyle = { flex: 1 }
-const $embedded: ViewStyle = { flex: 1, minHeight: 0 }
+const $embedded: ThemedStyle<ViewStyle> = ({ spacing }) => ({
+  flexShrink: 1,
+  minHeight: 0,
+  gap: spacing.lg,
+})
 const $dialogBackdrop: ThemedStyle<ViewStyle> = ({ colors }) => ({
   backgroundColor: colors.overlay,
 })

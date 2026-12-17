@@ -1,6 +1,6 @@
 import { useRef, useState } from "react"
 import type { ViewStyle } from "react-native"
-import { Pressable, ScrollView, StyleSheet, View } from "react-native"
+import { Platform, Pressable, ScrollView, StyleSheet, View } from "react-native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 
 import { useAppUpdate } from "@/features/updates/appUpdate"
@@ -34,6 +34,10 @@ export function AppTabBar({
   const { themed, theme } = useAppTheme()
   const { bottom } = useSafeAreaInsets()
   const [moreOpen, setMoreOpen] = useState(false)
+  const bottomPadding =
+    Platform.OS === "ios"
+      ? Math.max(bottom - theme.spacing.md, theme.spacing.xs)
+      : Math.max(bottom, theme.spacing.xs)
   const pending = useRef<() => void>(undefined)
   const updateReady = useAppUpdate().status === "ready"
   const storeUpdate = useStoreUpdate()
@@ -44,7 +48,7 @@ export function AppTabBar({
       <View
         testID="app-tab-bar"
         accessibilityRole="tablist"
-        style={[themed($bar), { paddingBottom: Math.max(bottom, theme.spacing.xs) }]}
+        style={[themed($bar), { paddingBottom: bottomPadding }]}
       >
         {TABS.map(({ id, icon }) => (
           <TabItem

@@ -105,7 +105,7 @@ export function LocalGameEndDialog({
             <Text tx="board:endGame.subtitle" size="xs" tone="dim" />
           </View>
           <ScrollView
-            style={embedded ? [themed($sheetScroll), $embeddedChoices] : themed($sheetScroll)}
+            style={themed($sheetScroll)}
             contentContainerStyle={themed([$sheetScrollContent, $resultChoices])}
           >
             {teamChoices(game.players, groups).map((player) => {
@@ -187,7 +187,6 @@ export function LocalGameEndDialog({
   )
 }
 
-const $embeddedChoices: ViewStyle = { flexGrow: 1, flexShrink: 1 }
 const $dialogHeader: ThemedStyle<ViewStyle> = ({ spacing }) => ({ gap: spacing.xxs })
 const $resultChoices: ThemedStyle<ViewStyle> = ({ spacing }) => ({ gap: spacing.xs })
 const $wideAction: ThemedStyle<ViewStyle> = ({ radius }) => ({

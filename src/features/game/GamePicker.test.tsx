@@ -1,3 +1,4 @@
+import { StyleSheet } from "react-native"
 import { fireEvent, render } from "@testing-library/react-native"
 
 import { ThemeProvider } from "@/theme/context"
@@ -161,6 +162,28 @@ describe("GamePicker", () => {
     )
     fireEvent.press(view.getByTestId("game-recent-lorcana-core"))
     expect(onChoose).toHaveBeenCalledWith(expect.objectContaining({ id: "lorcana-core" }))
+  })
+
+  it("gives every grid tile the same width basis and lets its text shrink to fit", () => {
+    const view = renderThemed(
+      <GamePickerBody
+        tabs={ALL_TABS}
+        selectedId="commander"
+        counterDetail={counterDetail}
+        onClose={jest.fn()}
+        onChoose={jest.fn()}
+      />,
+    )
+
+    for (const tile of view.getAllByTestId(/^game-tab-/)) {
+      expect(StyleSheet.flatten(tile.props.style)).toMatchObject({
+        flexGrow: 1,
+        flexShrink: 1,
+        width: 0,
+        minWidth: 0,
+      })
+    }
+    expect(view.getByText("6 shields").props.adjustsFontSizeToFit).toBe(true)
   })
 
   it("delegates opening to onOpenPicker when hosted inside a parent sheet", () => {

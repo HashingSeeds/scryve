@@ -232,7 +232,8 @@ function GameSettingsSheet({
       onClose={onClose}
       onDismissed={onDismissed}
       dismissible={!prompt}
-      size={prompt || drafting ? "full" : "fit"}
+      size={drafting ? "full" : "fit"}
+      fitContent={Boolean(prompt)}
       testID="game-sheet"
     >
       {prompt ? (

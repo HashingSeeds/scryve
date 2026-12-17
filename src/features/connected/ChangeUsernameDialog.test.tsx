@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react-native"
+import { act, fireEvent, render, screen, within } from "@testing-library/react-native"
 
 import { ThemeProvider } from "@/theme/context"
 
@@ -129,6 +129,21 @@ describe("ChangeUsernameDialog", () => {
     expect(mockConvexAction).not.toHaveBeenCalled()
     fireEvent.press(screen.getByText("Cancel"))
     expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it("scrolls the field and checklist while keeping its actions below the scroll area", () => {
+    render(
+      <ThemeProvider initialContext="dark">
+        <ChangeUsernameDialog onClose={jest.fn()} />
+      </ThemeProvider>,
+    )
+
+    const scroll = screen.getByTestId("change-username-scroll")
+    expect(scroll.props.keyboardShouldPersistTaps).toBe("handled")
+    expect(within(scroll).getByTestId("change-username-input")).toBeTruthy()
+    expect(within(scroll).queryByTestId("change-username-suggest")).toBeNull()
+    expect(screen.getByTestId("change-username-suggest")).toBeTruthy()
+    expect(screen.getByTestId("change-username-save")).toBeTruthy()
   })
 
   it("prevents a late action response from closing or reloading after Cancel", async () => {
