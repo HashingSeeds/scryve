@@ -481,11 +481,11 @@ it("excludes Commander sideboard cards from ownership and Buy missing by default
   expect(commander.getByText("1 missing · $2.00")).toBeTruthy()
 
   fireEvent.press(commander.getByTestId("deck-buy-missing"))
-  expect(commander.getByText("Open Card Kingdom with 1 card")).toBeTruthy()
+  expect(commander.getByText("Open Card Kingdom · 1")).toBeTruthy()
   fireEvent(commander.getByTestId("store-checkout-include-sideboard"), "valueChange", true)
   expect(commander.getByText("Owned 0 of 2")).toBeTruthy()
   expect(commander.getByText("2 missing · $42.00")).toBeTruthy()
-  expect(commander.getByText("Open Card Kingdom with 2 cards")).toBeTruthy()
+  expect(commander.getByText("Open Card Kingdom · 2")).toBeTruthy()
 
   const modern = renderDeckView({ format: "modern", cards: [sol, considering] })
   expect(modern.getByText("Owned 0 of 2")).toBeTruthy()
@@ -505,7 +505,7 @@ it("excludes Commander sideboard cards from ownership and Buy missing by default
   const ownedMain = renderDeckView({ format: "commander", cards: [sol, considering] })
   expect(ownedMain.getByText("Owned 1 of 1")).toBeTruthy()
   fireEvent.press(ownedMain.getByTestId("deck-buy-missing"))
-  expect(ownedMain.getByText("Open Card Kingdom with 1 card")).toBeTruthy()
+  expect(ownedMain.getByText("Open Card Kingdom · 1")).toBeTruthy()
   expect(
     ownedMain.getByTestId("store-checkout-include-sideboard").props.accessibilityState,
   ).toEqual(expect.objectContaining({ checked: true }))
@@ -523,7 +523,7 @@ it("excludes Commander sideboard cards from ownership and Buy missing by default
   const sideOnly = renderDeckView({ format: "commander", cards: [considering] })
   expect(sideOnly.getByText("Owned 0 of 1")).toBeTruthy()
   fireEvent.press(sideOnly.getByTestId("deck-buy-missing"))
-  expect(sideOnly.getByText("Open Card Kingdom with 1 card")).toBeTruthy()
+  expect(sideOnly.getByText("Open Card Kingdom · 1")).toBeTruthy()
   fireEvent(sideOnly.getByTestId("store-checkout-include-sideboard"), "valueChange", true)
 })
 

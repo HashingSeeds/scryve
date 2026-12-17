@@ -7,11 +7,15 @@ import { computeDeckOwnership } from "./deckOwnership"
 import {
   checkoutStores,
   compareStoreCheckouts,
+  loadCheckoutCatalog,
+  otherStoreOffer,
   planStoreCheckout,
+  planStoreCheckoutFromCatalog,
   preferredCheckoutCondition,
   preferredCheckoutStore,
   setPreferredCheckoutCondition,
   setPreferredCheckoutStore,
+  splitStoreCheckout,
   toBuyConditionForCheckout,
   type PrintingPicks,
 } from "./storeCheckout"
@@ -115,6 +119,48 @@ describe("planStoreCheckout", () => {
     ])
     expect(plan.totalCents).toBe(250 + 50)
     expect(new URL(plan.url ?? "").searchParams.get("c")).toBe("1 Sol Ring\n1 A-Digital Card")
+  })
+
+  it("offers each card the chosen store lacks at the cheapest other store, and splits moved cards into that store's cart", () => {
+    const { items } = computeDeckOwnership("mtg", deck)
+    const catalog = loadCheckoutCatalog("mtg", items, { includeCardKingdomMeta: true })
+    const plans = (["cardkingdom", "tcgplayer"] as const).map((store) =>
+      planStoreCheckoutFromCatalog(catalog, store),
+    )
+
+    expect(otherStoreOffer(plans, "cardkingdom", "ora-bolt")).toMatchObject({
+      store: "tcgplayer",
+      line: { unitCents: 100 },
+    })
+    expect(otherStoreOffer(plans, "cardkingdom", "ora-tower")?.line.unitCents).toBeUndefined()
+    expect(otherStoreOffer(plans, "tcgplayer", "ora-alchemy")?.store).toBe("cardkingdom")
+    expect(otherStoreOffer(plans, "cardkingdom", "name:sol rnig")).toBeUndefined()
+
+    const carts = splitStoreCheckout(
+      catalog,
+      "cardkingdom",
+      new Map([["ora-bolt", "tcgplayer" as const]]),
+      {},
+      "LP+",
+    )
+    expect(carts.map(({ store, cardCount }) => [store, cardCount])).toEqual([
+      ["cardkingdom", 2],
+      ["tcgplayer", 4],
+    ])
+    expect(new URL(carts[0].url ?? "").searchParams.get("c")).toBe("1 Sol Ring\n1 A-Digital Card")
+    expect(decodeURIComponent(carts[1].url ?? "")).toContain("c=4-3")
+
+    const emptied = splitStoreCheckout(
+      catalog,
+      "cardkingdom",
+      new Map([
+        ["ora-sol", "tcgplayer" as const],
+        ["ora-alchemy", "tcgplayer" as const],
+      ]),
+      {},
+      "LP+",
+    )
+    expect(emptied.map(({ store, cardCount }) => [store, cardCount])).toEqual([["tcgplayer", 1]])
   })
 
   it("starts TCGplayer from the deck's printing, and a pick swaps it for this order", () => {

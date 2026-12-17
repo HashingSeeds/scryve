@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactElement, type ReactNode } from "react"
+import { useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from "react"
 import { Platform, View } from "react-native"
 import type { ViewStyle } from "react-native"
 import { SectionList } from "@legendapp/list/section-list"
@@ -37,7 +37,7 @@ import { moveTarget, sideboardSection } from "./deckDraft"
 import { DeckIssues, useDeckIssues } from "./DeckIssues"
 import { searchCardEntry, type SearchCard } from "./searchCardEntry"
 import { useCatalogSuggestions } from "./useCatalogSuggestions"
-import { identitySection } from "../../../convex/lib/systems"
+import { identitySection, systemDefinition } from "../../../convex/lib/systems"
 
 /** why: the owner's Build tab and a shared deck draw one list, so a viewer sees the same analysis, filter, ownership and issues; each screen brings its own header and actions. */
 export function DeckCardList({
@@ -63,6 +63,7 @@ export function DeckCardList({
   onIncrement,
   onDecrement,
   onMove,
+  onReplace,
 }: {
   /** why: hidden while the player searches, so results stay above the keyboard. */
   header: ReactNode
@@ -90,10 +91,22 @@ export function DeckCardList({
   onIncrement: (card: DeckCard) => void
   onDecrement: (card: DeckCard) => void
   onMove?: (card: DeckCard) => void
+  /** why: Buy's Change card searches for a card to swap in; `query` starts the search on the card's type. */
+  onReplace?: (card: DeckCard, query: string | undefined) => void
 }) {
   const { themed } = useAppTheme()
   const [analysisOpen, setAnalysisOpen] = useState(false)
   const [checkoutOpen, setCheckoutOpen] = useState(false)
+  // why: Buy reopens with a refreshed cart once search has swapped out a copy of the card it sent there.
+  const replacing = useRef<{ key: string; quantity: number }>(undefined)
+  useEffect(() => {
+    const sent = replacing.current
+    if (!sent) return
+    const left = cards.find((card) => printingKey(card) === sent.key)?.quantity ?? 0
+    if (left >= sent.quantity) return
+    replacing.current = undefined
+    setCheckoutOpen(true)
+  }, [cards])
   const [includeSideboard, setIncludeSideboard] = useState(false)
   const [printingPicks, setPrintingPicks] = useState<StorePicks>(NO_STORE_PICKS)
   const [query, setQuery] = useState("")
@@ -321,6 +334,7 @@ export function DeckCardList({
                         ) {
                           setIncludeSideboard(true)
                         }
+                        replacing.current = undefined
                         setCheckoutOpen(true)
                       }}
                     />
@@ -426,7 +440,13 @@ export function DeckCardList({
           onIncludeSideboardChange={
             commanderSideboard && sideCount > 0 ? setIncludeSideboard : undefined
           }
-          onOpenCard={onFocus}
+          onChangeCard={
+            onReplace &&
+            ((card) => {
+              replacing.current = { key: printingKey(card), quantity: card.quantity }
+              onReplace(card, replacementQuery(game, analysis?.detailsFor(card)?.typeLine))
+            })
+          }
           onClose={() => setCheckoutOpen(false)}
         />
       ) : null}
@@ -442,6 +462,15 @@ export function DeckCardList({
       ) : null}
     </>
   )
+}
+
+// why: a game whose search has a Type filter starts Change card's search on the card's type, the first of the filter's listed types the card has.
+function replacementQuery(game: string, typeLine: string | undefined) {
+  if (!typeLine) return undefined
+  const filter = systemDefinition(game)?.cardFilters?.find((entry) => entry.id === "type")
+  const types = filter && "fallback" in filter ? filter.fallback : undefined
+  const type = types?.find((entry) => typeLine.includes(entry))
+  return type ? `t:${type.toLowerCase()}` : undefined
 }
 
 const DECK_ROW_HEIGHT = 76

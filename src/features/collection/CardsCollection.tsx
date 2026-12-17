@@ -1152,7 +1152,7 @@ export function CardsCollection({
           onPicksChange={setBuyPicks}
           titleTx="decks:collection.buyCards"
           showAddToBuy={false}
-          onOpenCard={(card) => {
+          onChangeCard={(card) => {
             const found = toBuyRemaining.find(
               (entry) =>
                 (entry.printingId && entry.printingId === card.printingId) ||

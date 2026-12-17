@@ -25,7 +25,7 @@ import type { ThemedStyle } from "@/theme/types"
 import { CardSearchScreen } from "./CardSearchScreen"
 import { useDeckAnalysis } from "./DeckAnalysisPanel"
 import { $deckListContent, DeckCardList } from "./DeckCardList"
-import { cardSection, totalQuantity, type DeckCard } from "./deckCards"
+import { cardSection, printingKey, totalQuantity, type DeckCard } from "./deckCards"
 import { cardCountLabel } from "./deckCopy"
 import { isCommanderPick, sideboardSection } from "./deckDraft"
 import { useHostDeckSearch, type DeckSearchHost } from "./deckSearchHost"
@@ -304,6 +304,20 @@ export function DeckView({
           onIncrement={onIncrement}
           onDecrement={onDecrement}
           onMove={onMove}
+          onReplace={
+            busy || cardsUnavailable || cardsCached || editingDisabled || !addsCards
+              ? undefined
+              : (card, query) =>
+                  router.push({
+                    pathname: "/cards",
+                    params: {
+                      deckId,
+                      game,
+                      replace: printingKey(card),
+                      ...(query ? { query } : {}),
+                    },
+                  })
+          }
         />
       ) : (
         <ScrollView style={$flex} contentContainerStyle={themed($deckListContent)}>
