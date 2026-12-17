@@ -670,6 +670,7 @@ export function adjacentSections(rules: ComprehensiveRules, id: string) {
 export type ExcerptSegment = { text: string; matched: boolean }
 // why: about three phone-width lines of a search row, so a clause that starts later is cut off on screen.
 export const RULE_PREVIEW_CHARS = 135
+const MATCH_LEAD = 60
 
 export function excerptSegments(
   text: string,
@@ -677,6 +678,13 @@ export function excerptSegments(
   partial?: string,
 ): ExcerptSegment[] {
   if (!matched?.size && !partial) return [{ text, matched: false }]
+  const hits = [...text.matchAll(WORD)].flatMap((token) => {
+    const raw = normalized(token[0])
+    return matched?.has(stem(raw)) || (partial !== undefined && raw.startsWith(partial))
+      ? [{ start: token.index, end: token.index + token[0].length, word: stem(raw) }]
+      : []
+  })
+  if (hits.length === 0) return [{ text, matched: false }]
   // why: the preview starts at the sentence whose first lines show the most query words, so it keeps whole negations and conditions and an earlier passing mention can't push the answer out of view.
   const starts = [0]
   for (const boundary of text.matchAll(/[.!?][”’"')]*\s+(?=[A-Z“"(])|\n+/g))
@@ -685,22 +693,23 @@ export function excerptSegments(
   const shown = starts.map(
     (start) =>
       new Set(
-        words(text.slice(start, start + RULE_PREVIEW_CHARS))
-          .filter((word) => matched?.has(stem(word)) || (partial && word.startsWith(partial)))
-          .map(stem),
+        hits
+          .filter((hit) => hit.start >= start && hit.end <= start + RULE_PREVIEW_CHARS)
+          .map((hit) => hit.word),
       ).size,
   )
-  const best = shown.indexOf(Math.max(...shown))
-  if (best > 0) text = `…${text.slice(starts[best])}`
-  const hits: { start: number; end: number }[] = []
-  for (const token of text.matchAll(WORD)) {
-    const raw = normalized(token[0])
-    if (matched?.has(stem(raw)) || (partial !== undefined && raw.startsWith(partial)))
-      hits.push({ start: token.index, end: token.index + token[0].length })
-  }
-  if (hits.length === 0) return [{ text, matched: false }]
+  const most = Math.max(...shown)
+  // why: a match deep inside one long sentence shows in no sentence's first lines, so start a few words before it instead.
+  const space = text.indexOf(" ", hits[0].start - MATCH_LEAD)
+  const start =
+    most > 0
+      ? starts[shown.indexOf(most)]
+      : space >= 0 && space < hits[0].start && hits[0].start > MATCH_LEAD
+        ? space + 1
+        : 0
   const segments: ExcerptSegment[] = []
-  let cursor = 0
+  let cursor = start
+  if (start > 0) segments.push({ text: "…", matched: false })
   for (const hit of hits) {
     if (hit.end <= cursor) continue
     const hitStart = Math.max(hit.start, cursor)

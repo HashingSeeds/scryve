@@ -201,12 +201,12 @@ function evaluate(
           .map((segment) => segment.text)
           .join("")
         const start = preview.indexOf(excerpt)
-        return start >= 0 && start <= RULE_PREVIEW_CHARS
+        return start >= 0 && start + excerpt.length <= RULE_PREVIEW_CHARS
       })
       if (shows) readable++
       else
         problems.push(
-          `"${entry.query}" shows no top ${TOP} preview with "${excerpt}" in its first ${RULE_PREVIEW_CHARS} characters`,
+          `"${entry.query}" shows no top ${TOP} preview with "${excerpt}" within its first ${RULE_PREVIEW_CHARS} characters`,
         )
     }
     const hit = rank >= 0 && rank < entry.rules.length
@@ -256,7 +256,7 @@ function evaluate(
   )
   if (previews)
     console.log(
-      `  answer within ${RULE_PREVIEW_CHARS} preview characters, top ${TOP}: ${percent(readable, previews)}`,
+      `  answer within the first ${RULE_PREVIEW_CHARS} preview characters, top ${TOP}: ${percent(readable, previews)}`,
     )
   const key = `${system} ${set}`
   answered[key] = hits

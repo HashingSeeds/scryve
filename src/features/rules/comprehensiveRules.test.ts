@@ -152,6 +152,18 @@ describe("excerptSegments", () => {
     expect(preview).toBe(`…${text.slice(text.indexOf("A creature can’t attack"))}`)
   })
 
+  it("starts a few words before a match deep inside one long sentence", () => {
+    const text = `${"Blocking creatures ".repeat(10)}must be untapped.`
+    const segments = excerptSegments(text, new Set(["untap"]))
+    expect(segments[0]).toEqual({ text: "…", matched: false })
+    expect(
+      segments
+        .map((segment) => segment.text)
+        .join("")
+        .indexOf("untapped"),
+    ).toBeLessThan(70)
+  })
+
   it("keeps a single sentence whole even when the match is near the end", () => {
     const text = "A commander cast from the command zone costs an additional {2} (commander tax)."
     expect(excerptSegments(text, new Set(["tax"]))).toEqual([
