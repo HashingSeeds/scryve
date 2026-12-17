@@ -29,12 +29,7 @@ export async function fetchReferenceFaceGrid(
   imageUrl: string,
 ): Promise<number[] | undefined> {
   try {
-    // why: the 24x32 sampler needs card geometry, not print resolution, so TCGdex's smaller low.webp is enough.
-    const fetchUrl = imageUrl.replace(
-      /^(https:\/\/assets\.tcgdex\.net\/.+\/)high\.webp$/i,
-      "$1low.webp",
-    )
-    const response = await fetcher(fetchUrl, {
+    const response = await fetcher(imageUrl, {
       headers: { "User-Agent": "Scryve/1.0 (https://scryve.app)" },
       signal: AbortSignal.timeout(15_000),
     })

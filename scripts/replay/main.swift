@@ -247,7 +247,6 @@ func replay(_ url: URL, spec: ReplaySpec) throws -> ReplayRecord? {
         region: region,
         level: useFast ? .fast : .accurate
       )
-      // why: a fast band falls back to accurate when it reads nothing or reads poorly, like the camera.
       if useFast && allowAccurateFallback {
         let bestConfidence = lines.map(\.confidence).max() ?? 0
         if lines.isEmpty || bestConfidence < Double(replayFastConfidenceFloor) {
@@ -365,7 +364,6 @@ func replay(_ url: URL, spec: ReplaySpec) throws -> ReplayRecord? {
         region: region,
         level: useFast ? .fast : .accurate
       )
-      // why: a fast band falls back to accurate when it reads nothing or reads poorly.
       if useFast && allowAccurateFallback {
         let bestConfidence = bandLines.map(\.confidence).max() ?? 0
         if bandLines.isEmpty || bestConfidence < Double(replayFastConfidenceFloor) {

@@ -35,7 +35,6 @@ export type CardPhotoText = {
   bottomLines?: CardTextLine[]
   bandLines?: CardTextLine[][]
   artHash?: string
-  // why: row-major luma bytes of the detected card quad as lowercase hex; absent on old binaries.
   signature?: string
   signatureCols?: number
   signatureRows?: number

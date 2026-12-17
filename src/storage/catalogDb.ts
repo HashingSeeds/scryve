@@ -13,7 +13,6 @@ import type { LocalCard } from "../../convex/lib/localCards"
 const CATALOG_DB_NAME = "scryve-catalog.db"
 const SCHEMA_VERSION = 13
 const ASYNC_IMPORT_BATCH_SIZE = 2000
-// why: 60 * 17 columns = 1020 bind params, within the bundled SQLite's 32766-parameter limit.
 const PRINTING_MULTI_INSERT_ROWS = 60
 const PRICE_MULTI_INSERT_ROWS = 100
 const STORE_CONDITION_MULTI_INSERT_ROWS = 100

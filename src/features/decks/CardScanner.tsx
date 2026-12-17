@@ -694,7 +694,9 @@ export function CardScanner({
     const wantsPrintingRefine =
       PRINTING_EVIDENCE_RANK[evidence] > PRINTING_EVIDENCE_RANK[last.evidence]
     // why: set and number already count as the top evidence rank, so a hash that arrives on the next frame would never replace the first stored printing.
-    const wantsArtRefine = Boolean(frameArtHash.current && last.printingId)
+    const wantsArtRefine = Boolean(
+      (frameArtHash.current || frameSignature.current) && last.printingId,
+    )
     if (!wantsFoilUpgrade && !wantsFirstEdUpgrade && !wantsPrintingRefine && !wantsArtRefine) return
     const targetFinish: CardFinish = wantsFoilUpgrade
       ? "foil"
@@ -872,7 +874,6 @@ export function CardScanner({
     if (nextUpsideDown !== cardUpsideDown) setCardUpsideDown(nextUpsideDown)
     // why: the art hash samples from the card's printed top, and the foil star from its set/language gap.
     frameArtHash.current = nextUpsideDown ? undefined : photo.artHash
-    // why: the face signature is sampled in image corner order; matching tries the upside-down rotation itself.
     frameSignature.current =
       photo.signature &&
       photo.signatureCols === FACE_SIGNATURE_COLS &&

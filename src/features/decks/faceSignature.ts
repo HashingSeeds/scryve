@@ -10,7 +10,6 @@ const MAX_CELL_INDEX = FACE_SIGNATURE_CELL_COUNT - 1
 
 export const FACE_SIGNATURE_MAX_SCORE = 6
 export const FACE_SIGNATURE_MIN_MARGIN = 0.6
-// why: two sibling printings (base vs stamped) differ by less than a multi-printing crowd, so require a smaller but still real separation before picking between just two.
 export const FACE_SIGNATURE_PAIR_MIN_MARGIN = 0.25
 
 export function faceGridFromLuma(
@@ -196,9 +195,15 @@ export function pickClosestFaceSignature<T extends { faceSignature?: string }>(
     const scale = descriptor.cells.length
     return { printing, normal: normalScore / scale, rotated: rotatedScore / scale }
   })
-  const useRotated =
-    Math.min(...scores.map((entry) => entry.rotated)) <
-    Math.min(...scores.map((entry) => entry.normal))
+  const normalBest = scores.reduce((best, entry) => (entry.normal < best.normal ? entry : best))
+  const rotatedBest = scores.reduce((best, entry) => (entry.rotated < best.rotated ? entry : best))
+  if (
+    normalBest.printing !== rotatedBest.printing &&
+    Math.abs(normalBest.normal - rotatedBest.rotated) < 1e-9
+  ) {
+    return undefined
+  }
+  const useRotated = rotatedBest.rotated < normalBest.normal
   const scored = scores
     .map(({ printing, normal: normalScore, rotated: rotatedScore }) => ({
       printing,

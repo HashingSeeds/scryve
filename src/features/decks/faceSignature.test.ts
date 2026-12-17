@@ -149,6 +149,18 @@ describe("faceSignature", () => {
     expect(pickClosestFaceSignature([matching, otherCells], live)).toBeUndefined()
   })
 
+  it("abstains when normal and rotated orientations favor different siblings equally", () => {
+    const left = Array.from({ length: CELL_COUNT }, (_, i) => (i < CELL_COUNT / 2 ? 0 : 255))
+    const right = [...left].reverse()
+    const descriptors = buildFaceSignatureDescriptors([left, right])
+    const candidates = [
+      { printingId: "left", faceSignature: descriptors[0] },
+      { printingId: "right", faceSignature: descriptors[1] },
+    ]
+    expect(pickClosestFaceSignature(candidates, toHex(left))).toBeUndefined()
+    expect(pickClosestFaceSignature(candidates, toHex(rotatedGrid180(left)))).toBeUndefined()
+  })
+
   it("abstains when printings are visually identical or only one has a descriptor", () => {
     const base = baseGrid()
     expect(buildFaceSignatureDescriptors([base, base])).toEqual([undefined, undefined])
