@@ -37,10 +37,32 @@ describe("deck suggestions", () => {
 
     const pending = await owner.query(api.deckSuggestions.list, { deckId })
     expect(pending).toHaveLength(1)
-    expect(pending[0]).toMatchObject({
-      status: "pending",
+    expect(pending[0]).toEqual({
+      _id: expect.any(String),
       cards: [expect.objectContaining({ name: "Sol Ring", quantity: 2 })],
+      createdAt: expect.any(Number),
+      base: [expect.objectContaining({ name: "Sol Ring", quantity: 1 })],
     })
+  })
+
+  it("keeps one pending suggestion per player, replaced by their latest", async () => {
+    const t = makeConvexTest()
+    const owner = await signedIn(t, "suggest-owner-13", "Deck Owner")
+    const viewer = await signedIn(t, "suggest-viewer-13", "Suggest Viewer")
+    const deckId = await owner.mutation(api.decks.importResolved, {
+      name: "Revised",
+      format: "commander",
+      cards: [card],
+    })
+    const { token } = await owner.mutation(api.decks.share, { deckId, mode: "suggest" })
+
+    const first = await suggest(viewer, token, [{ ...card, quantity: 2 }])
+    const second = await suggest(viewer, token, [{ ...card, quantity: 3 }])
+
+    expect(second.suggestionId).toBe(first.suggestionId)
+    expect(await owner.query(api.deckSuggestions.list, { deckId })).toEqual([
+      expect.objectContaining({ cards: [expect.objectContaining({ quantity: 3 })] }),
+    ])
   })
 
   it("refuses suggestions through a view-only link", async () => {

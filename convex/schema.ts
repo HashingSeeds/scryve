@@ -496,6 +496,7 @@ export default defineSchema({
     createdAt: v.number(),
   })
     .index("by_deckId_and_status", ["deckId", "status"])
+    .index("by_deckId_and_fromUserId_and_status", ["deckId", "fromUserId", "status"])
     .index("by_fromUserId", ["fromUserId"]),
 
   deckSyncReceipts: defineTable({
