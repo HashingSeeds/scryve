@@ -246,7 +246,6 @@ const FRAME_WIDTH = 0.72
 const FRAME_FLASH_MS = 400
 const READOUT_PADDING = 8
 const READOUT_IMAGE = { width: 32, height: 44 }
-// why: a review row is the Wrong card button's height plus its padding.
 const REVIEW_ROW_HEIGHT = 72
 
 // why: the slot is a direct child of the full-size overlay, so the frame's rect is already in camera-view coordinates.

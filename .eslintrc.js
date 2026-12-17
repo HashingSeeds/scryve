@@ -94,7 +94,6 @@ const importPaths = [
   },
 ]
 
-// why: one list component keeps every scrolling list fast and alike, so agents stop inventing new ones.
 const LIST_MESSAGE = "Use List from '@/components/List'."
 const listImportPaths = [
   {
@@ -107,7 +106,6 @@ const listImportPatterns = [
   { group: ["@legendapp/list", "@legendapp/list/*"], message: LIST_MESSAGE },
 ]
 
-// why: lists written before List existed; move each onto List and drop it from here.
 const LEGACY_LIST_FILES = [
   "src/features/collection/PrintingList.tsx",
   "src/features/collection/TradeCalculatorModal.tsx",

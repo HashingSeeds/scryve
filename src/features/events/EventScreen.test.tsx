@@ -68,7 +68,6 @@ function source(eventView: EventView): EventSource {
 }
 
 jest.mock("expo-router", () => ({ router: { push: jest.fn(), dismissTo: jest.fn() } }))
-// why: the standings test counts how many rows the real list mounts.
 jest.unmock("@legendapp/list/react-native")
 
 // why: the row list draws nothing until it knows its size, which only a device's layout pass reports.

@@ -14,12 +14,7 @@ export type ListProps<T> = LegendListProps<T> & {
   ref?: Ref<ListRef>
 }
 
-/**
- * why: the list builds only the rows near the screen, so a scan log of thousands of cards opens at
- * once. It owns the scroll, so content above the rows goes in `ListHeaderComponent`; inside a
- * ScrollView it would build every row. Rows are recycled, so state kept inside a row shows on the
- * next item it draws unless it uses `useRecyclingState`.
- */
+// why: rows are recycled, so state kept inside a row shows on the next item it draws unless it uses `useRecyclingState`.
 export function List<T>(props: ListProps<T>) {
   return <LegendList recycleItems {...NATIVE_PROPS} {...props} />
 }
