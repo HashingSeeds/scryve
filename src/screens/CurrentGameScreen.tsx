@@ -14,6 +14,7 @@ import { Text } from "@/components/Text"
 import { useSheetPresence } from "@/components/useSheetPresence"
 import { useRevenueCat } from "@/features/billing/RevenueCatContext"
 import { openHost, openJoin } from "@/features/connected/openConnectedPlay"
+import { useGuestDecks } from "@/features/decks/guestDeck"
 import { swapCount, useMatchSideboard } from "@/features/decks/matchSideboard"
 import { useSeatCommanders } from "@/features/decks/seatCommander"
 import { SideboardSwapSheet } from "@/features/decks/SideboardSwapSheet"
@@ -252,7 +253,13 @@ export function CurrentGameScreen({
     onAddDeck,
   })
   const gameAccount = runtime.game.account
-  const shownDeck = useMemo(() => attachedDeck(gameAccount), [gameAccount])
+  const guestDecks = useGuestDecks(Boolean(gameAccount?.deckKey))
+  // why: a deck edited from its screen keeps the account as it was, so a return to the board rereads it.
+  const shownDeck = useMemo(
+    () => attachedDeck(gameAccount, guestDecks),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [gameAccount, guestDecks, boardReturns],
+  )
   const seatDeckRow =
     seatDecks.deck ??
     (onSetup && !isMatchInProgress(runtime.game)

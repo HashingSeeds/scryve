@@ -8,8 +8,9 @@ import {
   guestDeckPlayCards,
   guestDeckRouteId,
   guestDeckVersions,
-  loadGuestDecks,
+  type GuestDeck,
 } from "@/features/decks/guestDeck"
+import { chosenDeckCards } from "@/features/stats/deckChoices"
 import { formatRatio, joinParts } from "@/i18n/format"
 import { translate } from "@/i18n/translate"
 
@@ -51,9 +52,10 @@ function deckMeta({
   ])
 }
 
-/** why: the board reads only what this device already holds, the cached shelf or a device deck, so opening a seat never waits on the network. A deck neither holds (shared, or not cached yet) has no summary. */
+/** why: the board reads only what this device already holds, the cached shelf and version lists or a device deck, so opening a seat never waits on the network. A deck neither holds (shared, or not cached yet) has no summary. */
 export function attachedDeck(
   account: LocalGameAccount | undefined,
+  guestDecks: readonly GuestDeck[],
   deploymentUrl = process.env.EXPO_PUBLIC_CONVEX_URL?.trim(),
 ): AttachedDeck | undefined {
   if (!account) return undefined
@@ -65,23 +67,31 @@ export function attachedDeck(
     if (!deck) return undefined
     const game = deck.game ?? DEFAULT_DECK_GAME
     const version = deck.versions.find(({ _id }) => _id === deckVersionId)
+    const latest = deckVersionId === deck.latestVersionId
+    // why: the shelf counts and covers only the latest version, so an older attached version reads its cached list.
+    const cards = latest
+      ? undefined
+      : chosenDeckCards({ versionId: deckVersionId, name: deck.name, system: game }, ownerId)
     return {
       routeId: deck._id,
       name: deck.name,
       game,
-      cover: { source: deck.coverImageUrl },
+      cover: latest
+        ? { source: deck.coverImageUrl }
+        : cards && deckCoverFromCards(game, deck.format, cards),
       meta: deckMeta({
         game,
         format: deck.format,
         version: deck.versions.length > 1 ? version?.versionNumber : undefined,
-        // why: the shelf counts only the latest version's cards.
-        cards: deckVersionId === deck.latestVersionId ? deck.cardQuantity : undefined,
+        cards: latest
+          ? deck.cardQuantity
+          : cards?.reduce((total, card) => total + card.quantity, 0),
         record: deck.keyRecord ?? deck.record,
       }),
     }
   }
   if (!deckKey) return undefined
-  const local = loadGuestDecks().find((guest) => (guest.deckKey ?? guest.localId) === deckKey)
+  const local = guestDecks.find((guest) => (guest.deckKey ?? guest.localId) === deckKey)
   if (!local) return undefined
   const game = local.deck.game ?? DEFAULT_DECK_GAME
   const cards = guestDeckPlayCards(local)
