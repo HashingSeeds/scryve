@@ -1,3 +1,5 @@
+import type { FunctionArgs } from "convex/server"
+
 import { makeConvexTest, signedIn } from "../test/convexTest"
 import { api } from "./_generated/api"
 
@@ -12,7 +14,20 @@ const card = {
 
 type Actor = Awaited<ReturnType<typeof signedIn>>
 
-async function suggest(actor: Actor, token: string, cards: (typeof card)[]) {
+const signet = { ...card, name: "Arcane Signet", scryfallId: "3".repeat(36) }
+
+async function catalog(t: ReturnType<typeof makeConvexTest>, ...cards: (typeof card)[]) {
+  await t.run(async (ctx) => {
+    for (const { oracleId, scryfallId, name } of cards)
+      await ctx.db.insert("cardReferences", { oracleId, scryfallId, name, updatedAt: 0 })
+  })
+}
+
+async function suggest(
+  actor: Actor,
+  token: string,
+  cards: FunctionArgs<typeof api.deckSuggestions.submit>["cards"],
+) {
   const shared = await actor.query(api.decks.shared, { token })
   return await actor.mutation(api.deckSuggestions.submit, {
     token,
@@ -160,7 +175,8 @@ describe("deck suggestions", () => {
     const shown = (await owner.query(api.decks.detail, { deckId })).version!._id
     await owner.mutation(api.decks.createVersion, { deckId, fromVersionId: shown, name: "Next" })
     await owner.mutation(api.decks.setBringingVersion, { deckId, versionId: shown })
-    const suggested = [card, { ...card, name: "Arcane Signet", scryfallId: "3".repeat(36) }]
+    await catalog(t, signet)
+    const suggested = [card, signet]
     const { suggestionId } = await suggest(viewer, token, suggested)
     expect(await owner.query(api.deckSuggestions.list, { deckId })).toMatchObject([
       { base: [expect.objectContaining({ name: "Sol Ring" })] },
@@ -176,6 +192,82 @@ describe("deck suggestions", () => {
     await expect(
       viewer.mutation(api.deckSuggestions.setStatus, { suggestionId, status: "dismissed" }),
     ).rejects.toMatchObject({ data: { code: "deck_not_found" } })
+  })
+
+  it("takes card names from the deck and the catalog, never from the suggester", async () => {
+    const t = makeConvexTest()
+    const owner = await signedIn(t, "suggest-owner-15", "Deck Owner")
+    const viewer = await signedIn(t, "suggest-viewer-15", "Suggest Viewer")
+    const deckId = await owner.mutation(api.decks.importResolved, {
+      name: "Named",
+      format: "commander",
+      cards: [card],
+    })
+    const { token } = await owner.mutation(api.decks.share, { deckId, mode: "suggest" })
+    await catalog(t, signet)
+
+    await suggest(viewer, token, [
+      { ...card, name: "Made up" },
+      { ...signet, name: "Also made up" },
+    ])
+    const [pending] = await owner.query(api.deckSuggestions.list, { deckId })
+    expect(pending.cards.map((row) => row.name)).toEqual(["Sol Ring", "Arcane Signet"])
+
+    await expect(
+      suggest(viewer, token, [{ ...card, scryfallId: "4".repeat(36), name: "Not a card" }]),
+    ).rejects.toMatchObject({ data: { code: "card_not_in_catalog" } })
+    await expect(
+      suggest(viewer, token, [{ ...card, section: undefined, board: "sideboard" }]),
+    ).resolves.toBeTruthy()
+    const standard = await owner.mutation(api.decks.importResolved, {
+      name: "Standard",
+      format: "standard",
+      cards: [card],
+    })
+    const { token: standardToken } = await owner.mutation(api.decks.share, {
+      deckId: standard,
+      mode: "suggest",
+    })
+    await expect(
+      suggest(viewer, standardToken, [{ ...card, section: undefined, board: "commander" }]),
+    ).rejects.toMatchObject({ data: { code: "invalid_deck_section" } })
+    await expect(suggest(viewer, token, [{ ...card, section: "Read this" }])).rejects.toMatchObject(
+      { data: { code: "invalid_deck_section" } },
+    )
+  })
+
+  it("checks other games' cards against their catalog", async () => {
+    const t = makeConvexTest()
+    const owner = await signedIn(t, "suggest-owner-16", "Deck Owner")
+    const viewer = await signedIn(t, "suggest-viewer-16", "Suggest Viewer")
+    const deckId = await owner.mutation(api.decks.create, {
+      name: "Hero",
+      game: "fab",
+      format: "cc",
+    })
+    await owner.mutation(api.decks.saveVersion, { deckId, cards: [] })
+    await t.run(async (ctx) => {
+      await ctx.db.insert("gameCards", {
+        game: "fab",
+        identityNamespace: "fab-cube-card",
+        cardId: "dorinthea",
+        name: "Dorinthea",
+        nameNormalized: "dorinthea",
+        facets: [],
+        updatedAt: 0,
+      })
+    })
+    const { token } = await owner.mutation(api.decks.share, { deckId, mode: "suggest" })
+    const fab = { game: "fab", identityNamespace: "fab-cube-card", section: "hero", quantity: 1 }
+
+    await suggest(viewer, token, [{ ...fab, cardId: "dorinthea", name: "Made up" }])
+    const [pending] = await owner.query(api.deckSuggestions.list, { deckId })
+    expect(pending.cards).toEqual([
+      expect.objectContaining({ cardId: "dorinthea", name: "Dorinthea" }),
+    ])
+    await expect(
+      suggest(viewer, token, [{ ...fab, cardId: "nobody", name: "Nobody" }]),
+    ).rejects.toMatchObject({ data: { code: "card_not_in_catalog" } })
   })
 
   it("refuses cards the owner's save would reject", async () => {

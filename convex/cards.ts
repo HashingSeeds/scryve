@@ -25,6 +25,7 @@ import {
   type GameSystemId,
 } from "./lib/integrations"
 import { lookupKey } from "./lib/pastedDeckList"
+import { SCRYFALL_COLLECTION_SIZE } from "./lib/policy"
 import {
   type CardReference,
   fetchScryfall,
@@ -35,7 +36,6 @@ import {
 import {
   fetchScryfallCollection,
   resolveScryfallCards,
-  SCRYFALL_COLLECTION_SIZE,
   type ScryfallCardLookup,
 } from "./lib/scryfallCards"
 

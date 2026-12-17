@@ -182,3 +182,5 @@ export function inviteIsUsable(invite: { expiresAt: number; revokedAt?: number }
 /** why: the app checks before uploading so a refused photo never lands in storage; the backend checks the stored file again. */
 export const isCoverPhoto = ({ type, size }: { type?: string; size: number }) =>
   COVER_TYPES.includes(type ?? "") && size <= MAX_COVER_MEGABYTES * 1024 * 1024
+
+export const SCRYFALL_COLLECTION_SIZE = 75

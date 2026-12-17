@@ -47,3 +47,12 @@ export async function deckFingerprint(cards: readonly FingerprintCard[]) {
   )
   return `v1:${Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("")}`
 }
+
+export const suggestionCardIdentity = (card: {
+  scryfallId?: string
+  printingId?: string
+  cardId?: string
+  providerCardId?: string
+  originalReference?: string
+}) =>
+  card.scryfallId ?? card.printingId ?? card.cardId ?? card.providerCardId ?? card.originalReference

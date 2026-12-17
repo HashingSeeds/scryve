@@ -16,6 +16,7 @@ import { SharedDeckScreen } from "./SharedDeckScreen"
 const token = "s".repeat(43)
 let mockShared: unknown
 let mockSubmit: jest.Mock
+let mockLookUp: jest.Mock
 
 const sharedDeck = {
   deckKey: `shared-${"b".repeat(32)}`,
@@ -29,7 +30,10 @@ jest.mock("convex/react", () => ({
   useQuery: () => mockShared,
   useQueries: () => ({}),
   useConvex: () => undefined,
-  useAction: () => jest.fn(),
+  useAction:
+    () =>
+    (...args: unknown[]) =>
+      mockLookUp(...(args as [])),
   useMutation:
     () =>
     (...args: unknown[]) =>
@@ -57,6 +61,7 @@ function renderScreen(onPlay = jest.fn()) {
 beforeEach(() => {
   clear()
   mockSubmit = jest.fn(async () => ({ suggestionId: "s-1" }))
+  mockLookUp = jest.fn(async () => [])
 })
 
 it("plays a shared deck without saving it as one of yours", () => {
@@ -211,20 +216,30 @@ it("offers a signed-in viewer to suggest edits on a deck that takes them", async
     disabled: false,
   })
   fireEvent.press(view.getByTestId("shared-deck-send"))
-  expect(mockSubmit).toHaveBeenCalledWith({
-    token,
-    fingerprint: "fp-1",
-    cards: [expect.objectContaining({ name: "Sol Ring", quantity: 2 })],
-  })
+  await waitFor(() =>
+    expect(mockSubmit).toHaveBeenCalledWith({
+      token,
+      fingerprint: "fp-1",
+      cards: [expect.objectContaining({ name: "Sol Ring", quantity: 2 })],
+    }),
+  )
+  expect(mockLookUp).not.toHaveBeenCalled()
   expect(mockSubmit.mock.calls[0][0].cards[0]).not.toHaveProperty("setCode")
   await waitFor(() => expect(view.getByTestId("shared-deck-play")).toBeTruthy())
 })
 
-it("reopens the viewer's pending suggestion to build on", () => {
+it("reopens the viewer's pending suggestion to build on", async () => {
+  const signet = {
+    name: "Arcane Signet",
+    quantity: 1,
+    section: "main",
+    oracleId: "1".repeat(36),
+    scryfallId: "3".repeat(36),
+  }
   mockShared = {
     ...sharedDeck,
     mode: "suggest",
-    suggestedCards: [{ ...sharedDeck.cards[0], quantity: 3 }],
+    suggestedCards: [{ ...sharedDeck.cards[0], quantity: 3 }, signet],
   }
   const view = render(
     <ThemeProvider initialContext="light">
@@ -244,8 +259,18 @@ it("reopens the viewer's pending suggestion to build on", () => {
   fireEvent.press(view.getByLabelText("Increase Sol Ring"))
   fireEvent.press(view.getByTestId("shared-deck-send"))
 
-  expect(mockSubmit).toHaveBeenCalledWith(
-    expect.objectContaining({ cards: [expect.objectContaining({ quantity: 4 })] }),
+  await waitFor(() =>
+    expect(mockSubmit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        cards: [
+          expect.objectContaining({ quantity: 4 }),
+          expect.objectContaining({ name: "Arcane Signet" }),
+        ],
+      }),
+    ),
+  )
+  expect(mockLookUp).toHaveBeenCalledWith(
+    expect.objectContaining({ scryfallIds: [signet.scryfallId] }),
   )
 })
 

@@ -1,6 +1,7 @@
 import { ConvexError, type Value } from "convex/values"
 
 import { lookupKey, type PastedDeckEntry } from "./pastedDeckList"
+import { SCRYFALL_COLLECTION_SIZE } from "./policy"
 import {
   type CardReference,
   fetchScryfall,
@@ -12,7 +13,6 @@ import {
 import { internal } from "../_generated/api"
 import type { ActionCtx } from "../_generated/server"
 
-export const SCRYFALL_COLLECTION_SIZE = 75
 const COMMANDER_LEGALITY_TTL_MS = 24 * 60 * 60 * 1000
 
 function staleNonLegalCommander(card: CardReference) {

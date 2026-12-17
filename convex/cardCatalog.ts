@@ -287,7 +287,7 @@ export const searchCached = internalQuery({
   },
 })
 
-async function lookupCard(ctx: QueryCtx, game: string, cardId: string) {
+export async function lookupCard(ctx: QueryCtx, game: string, cardId: string) {
   const integrationNamespace = integration(game)?.identityNamespace
   if (!integrationNamespace) return null
   const logical = await ctx.db
