@@ -128,3 +128,22 @@ test("a cleared pending load cannot repopulate the memory cache", async () => {
   expect(hook.result.current).toBeUndefined()
   fetcher.mockRestore()
 })
+
+test("a clear during a load starts a replacement for enabled hooks", async () => {
+  let finish!: (response: Response) => void
+  const fetcher = jest
+    .spyOn(globalThis, "fetch")
+    .mockReturnValueOnce(
+      new Promise<Response>((resolve) => {
+        finish = resolve
+      }),
+    )
+    .mockResolvedValue(new Response(file("New reply")))
+  const hook = renderHook(() => useMagicCards("mtg"))
+  await waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1))
+  act(() => clearMagicCardsCache())
+  await act(async () => finish(new Response(file("Old reply"))))
+  await waitFor(() => expect(hook.result.current?.cards[0].name).toBe("New reply"))
+  expect(fetcher).toHaveBeenCalledTimes(2)
+  fetcher.mockRestore()
+})

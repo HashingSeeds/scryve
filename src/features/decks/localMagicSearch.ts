@@ -310,7 +310,7 @@ export function cardsWithText(
           if (!keep(position)) return false
           const text = cardAt(position).textKey ?? ""
           for (const match of text.matchAll(
-            /\btwice (?:that many|as (?:much|many))(?: of (?:those|that))? [a-z0-9]+/g,
+            /\btwice (?:that many|as (?:much|many))(?: of (?:those|that))?(?: \d+)* [a-z]+/g,
           )) {
             const noun = match[0].split(" ").at(-1)!
             if (requested.every((word) => noun.startsWith(word))) {

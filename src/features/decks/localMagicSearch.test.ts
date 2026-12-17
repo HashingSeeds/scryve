@@ -406,6 +406,15 @@ test("doubling matches the requested quantity, not another ability, and previews
   expect(results("double mana")?.map(({ card }) => card.name)).toEqual(["Mana Reflection"])
   expect(results("double counters")?.[0].excerpt).toContain("twice that many of those counters")
   expect(results("double counters")?.[0].excerpt).not.toContain("tokens")
+  const vigor = [
+    card("Primal Vigor", {
+      textKey:
+        "if one or more 1 1 counters would be put on a creature twice that many 1 1 counters are put on that creature instead",
+    }),
+  ]
+  expect(
+    searchText("double counters", magicTextIndex(vigor), vigor)?.text.map(({ card }) => card.name),
+  ).toEqual(["Primal Vigor"])
   for (const query of ["double t", "double to", "double tok", "double token"])
     expect(results(query)?.map(({ card }) => card.name)).toContain("Doubling Season")
 })

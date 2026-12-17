@@ -59,6 +59,8 @@ export async function fetchMagicCards(fetcher: typeof fetch = fetch): Promise<Ma
 
 let loading: Promise<MagicCards> | undefined
 let loaded: MagicCards | undefined
+// why: a clear during a load drops that load, so the bump lets enabled hooks start a replacement.
+let cleared = 0
 const listeners = new Set<() => void>()
 
 function notifyListeners() {
@@ -66,6 +68,7 @@ function notifyListeners() {
 }
 
 export function clearMagicCardsCache() {
+  cleared++
   loading = undefined
   loaded = undefined
   notifyListeners()
@@ -108,11 +111,12 @@ export function useMagicCards(game: string, enabled = true) {
   const cards = useSyncExternalStore(subscribeMagicCards, () =>
     scryfallCatalog ? loaded : undefined,
   )
+  const clears = useSyncExternalStore(subscribeMagicCards, () => cleared)
 
   useEffect(() => {
     if (!scryfallCatalog || cards) return
     void loadMagicCards().catch(() => {})
-  }, [cards, scryfallCatalog])
+  }, [cards, scryfallCatalog, clears])
 
   return scryfallCatalog ? cards : undefined
 }

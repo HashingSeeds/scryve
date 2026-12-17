@@ -5,7 +5,6 @@ import type { BoardSearchHit } from "./boardSearchRows"
 import type { LocalCard } from "../../../convex/lib/localCards"
 import { textSearchKey } from "../../../convex/lib/magicDataset"
 
-/** why: a card whose rules text matched carries its excerpt, so the row shows why it matched. */
 export type BoardCardMatch = { card: LocalCard; excerpt?: string }
 const EFFECT_CANDIDATES = 20
 
@@ -15,7 +14,6 @@ const namesHolding = (names: readonly LocalCard[], key: string) =>
     return key.split(" ").every((word) => nameWords.some((name) => name.startsWith(word)))
   })
 
-/** why: the Magic text index is tens of MB, so the board loads it only for multi-word queries that no card name or rule number answers, including a name still being typed. */
 export function needsMagicText(query: string, names: readonly LocalCard[]) {
   const key = textSearchKey(query)
   return (
@@ -26,7 +24,6 @@ export function needsMagicText(query: string, names: readonly LocalCard[]) {
   )
 }
 
-/** why: names that hold every typed word lead, then text matches resolved to local card records in one SQLite batch, then fuzzy names. */
 export function boardCardMatches(
   names: readonly LocalCard[],
   magic: MagicCards | undefined,
@@ -48,7 +45,6 @@ export function boardCardMatches(
       },
       new Set(direct.map((card) => card.name)),
     ).slice(0, EFFECT_CANDIDATES)
-    // why: a name can map to several records; resolve returns the best-ranked first, so keep that one.
     const records = new Map<string, LocalCard>()
     for (const card of resolve(effects.map(({ card }) => textSearchKey(card.name))))
       if (!records.has(textSearchKey(card.name))) records.set(textSearchKey(card.name), card)

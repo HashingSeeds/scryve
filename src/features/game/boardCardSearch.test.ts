@@ -25,6 +25,19 @@ test("keeps direct names, resolves at most twenty effect hits in one batch, then
   expect(resolve.mock.calls[0][0]).toHaveLength(20)
 })
 
+test("a name with several records resolves to the first one returned", () => {
+  const cards = [
+    { name: "Doubler", oracleId: "o", scryfallId: "p", textKey: "create twice that many tokens" },
+  ]
+  const magic = parseMagicCards(
+    JSON.stringify({ version: "1", cards, textIndex: magicTextIndex(cards) }),
+  )
+  const best = { cardId: "best", name: "Doubler" }
+  const other = { cardId: "other", name: "Doubler" }
+  const matches = boardCardMatches([], magic, "double token", 5, () => [best, other])
+  expect(matches.map(({ card }) => card)).toEqual([best])
+})
+
 test("single words, card names being typed and rule numbers keep the name-only fast path", () => {
   const cards = [{ cardId: "ring", name: "Sol Ring" }]
   expect(needsMagicText("sol", cards)).toBe(false)
