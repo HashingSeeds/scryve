@@ -1,0 +1,43 @@
+name: sync sponsors
+
+on:
+  schedule:
+    - cron: "41 * * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: sync-sponsors
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+
+      - name: Sync sponsors from Polar
+        env:
+          POLAR_ACCESS_TOKEN: ${{ secrets.POLAR_ACCESS_TOKEN }}
+          POLAR_ENVIRONMENT: production
+        run: node scripts/sync-sponsors.cjs
+
+      - name: Commit sponsor updates
+        run: |
+          if git diff --quiet -- site/src/data/sponsors.json README.md; then
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add site/src/data/sponsors.json README.md
+          git commit -m "chore(sponsors): sync from Polar"
+          git push

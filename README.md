@@ -4,6 +4,12 @@ Scryve is a life counter and deck tracking app for trading card games, with mult
 
 Offline, local games are always available, even without an account.
 
+<!-- sponsors:start -->
+## Sponsors
+
+Support Scryve on [Polar](https://scryve.sow.care/sponsors): one-time or monthly.
+<!-- sponsors:end -->
+
 ## Toolchain
 
 The project pins Node 24.18.1 in `.nvmrc` and pnpm 10.34.5 through the `packageManager`
