@@ -10,7 +10,10 @@ export type BoardCardMatch = { card: LocalCard; excerpt?: string }
 const EFFECT_CANDIDATES = 20
 
 const namesHolding = (names: readonly LocalCard[], key: string) =>
-  names.filter((card) => key.split(" ").every((word) => textSearchKey(card.name).includes(word)))
+  names.filter((card) => {
+    const nameWords = textSearchKey(card.name).split(" ")
+    return key.split(" ").every((word) => nameWords.some((name) => name.startsWith(word)))
+  })
 
 /** why: the Magic text index is tens of MB, so the board loads it only for multi-word queries that no card name or rule number answers, including a name still being typed. */
 export function needsMagicText(query: string, names: readonly LocalCard[]) {

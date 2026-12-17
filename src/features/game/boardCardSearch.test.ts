@@ -32,4 +32,5 @@ test("single words, card names being typed and rule numbers keep the name-only f
   expect(needsMagicText("sol ri", cards)).toBe(false)
   expect(needsMagicText("rule 701.17", [])).toBe(false)
   expect(needsMagicText("double t", [])).toBe(true)
+  expect(needsMagicText("double t", [{ cardId: "cast", name: "Doublecast" }])).toBe(true)
 })
