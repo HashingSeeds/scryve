@@ -683,6 +683,79 @@ test("a high-value printing fires the big hit haptic", async () => {
   catalogDb.clearAll()
 })
 
+test("adds a One Piece card whose code is read only in the title band", async () => {
+  catalogDb.clearAll()
+  catalogDb.replacePrintings(
+    "onepiece",
+    [
+      {
+        game: "onepiece",
+        printingId: "tcg:st10-009",
+        cardId: "ST10-009",
+        name: "Jean Bart",
+        nameNormalized: "jean bart",
+        setCode: "st10",
+        setName: "Ultra Deck: The Three Captains",
+        collectorNumber: "ST10-009",
+        rarity: "common",
+        finishes: ["foil"],
+      },
+      {
+        game: "onepiece",
+        printingId: "tcg:op09-066",
+        cardId: "OP09-066",
+        name: "Jean Bart",
+        nameNormalized: "jean bart",
+        setCode: "op09",
+        setName: "Emperors in the New World",
+        collectorNumber: "OP09-066",
+        rarity: "common",
+        finishes: ["foil"],
+      },
+    ],
+    "v1",
+  )
+  const { view, addCards } = renderScanner({
+    singleton: false,
+    game: "onepiece",
+    nameIndex: cardNameIndex(["Jean Bart"]),
+  })
+  const line = (text: string, y: number) => ({
+    text,
+    x: 0,
+    y,
+    width: 100,
+    height: 20,
+    angle: 0,
+    confidence: 1,
+  })
+  const frame = () =>
+    act(() =>
+      mockOnText?.({
+        nativeEvent: {
+          width: 960,
+          height: 1280,
+          lines: [line("Jean Bart", 900), line("ST10-009", 940)],
+          bottomLines: [line("Heart Pirates", 1100)],
+        },
+      }),
+    )
+  frame()
+  frame()
+  await finish(view)
+  expect(addCards).toHaveBeenCalledWith(
+    ["Jean Bart"],
+    [
+      expect.objectContaining({
+        printingId: "tcg:st10-009",
+        setCode: "st10",
+        collectorNumber: "st10-009",
+      }),
+    ],
+  )
+  catalogDb.clearAll()
+})
+
 test("ignores a single empty frame so the same card is not double-scanned, and resolves set from full-frame bottom lines", async () => {
   catalogDb.clearAll()
   catalogDb.replacePrintings(

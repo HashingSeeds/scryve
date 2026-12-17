@@ -942,6 +942,8 @@ export function CardScanner({
       : frameBottomLines
     const bottomHint = {
       ...scanHintForCard(game, match.name, combinedBottomLines),
+      // why: a code read in the title band still has to resolve and confirm the printing, not just name it.
+      ...(usesCardCodes(scanProfile) ? frameBottomHint : {}),
       ...recoveredHint,
     }
     const detectedFoilStar = frameHasFoilStar || (sameCandidate && candidateFoilStar.current)

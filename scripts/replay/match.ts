@@ -235,6 +235,7 @@ export async function decide(
   )
   const bottomHint = {
     ...scanHintForCard(game, read?.name ?? "", frameBottomLines),
+    ...(usesCardCodes(profile) ? frameBottomHint : {}),
     ...recoveredHint,
   }
   const resolved = read
