@@ -59,10 +59,18 @@ describe("deck suggestions", () => {
     const first = await suggest(viewer, token, [{ ...card, quantity: 2 }])
     const second = await suggest(viewer, token, [{ ...card, quantity: 3 }])
 
-    expect(second.suggestionId).toBe(first.suggestionId)
     expect(await owner.query(api.deckSuggestions.list, { deckId })).toEqual([
-      expect.objectContaining({ cards: [expect.objectContaining({ quantity: 3 })] }),
+      expect.objectContaining({
+        _id: second.suggestionId,
+        cards: [expect.objectContaining({ quantity: 3 })],
+      }),
     ])
+    await expect(
+      owner.mutation(api.deckSuggestions.setStatus, {
+        suggestionId: first.suggestionId,
+        status: "applied",
+      }),
+    ).rejects.toMatchObject({ data: { code: "suggestion_resolved" } })
   })
 
   it("refuses suggestions through a view-only link", async () => {
