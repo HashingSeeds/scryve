@@ -511,16 +511,3 @@ export function useCardRulingsSearch(
     return active ? searchCardRulings(game, query, { glossaryTerms, limit }) : []
   }, [game, query, glossaryTerms, limit, revision, active])
 }
-
-export const syncMagicRulings = (options?: { fetcher?: typeof fetch; now?: number }) =>
-  syncCardRulings("mtg", options)
-export const ensureMagicRulings = () => ensureCardRulings("mtg")
-export const lookupOfflineMagicRulings = ({
-  scryfallId,
-  oracleId,
-  name,
-}: {
-  scryfallId: string
-  oracleId?: string
-  name?: string
-}) => lookupOfflineCardRulings({ game: "mtg", cardId: scryfallId, oracleId, name })

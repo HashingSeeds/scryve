@@ -6,7 +6,6 @@ export default {
   importProblemLine: "「{{line}}」",
   cardQuantity: "{{quantity}}× {{card}}",
   saving: "保存中…",
-  deleting: "削除中…",
   hiddenNameWarning: "他のプレイヤーには代わりに「{{hiddenName}}」と表示されます。",
   numberedVersion: "バージョン{{number}}",
   currentVersion: "現在",
@@ -15,7 +14,6 @@ export default {
     winRate: "{{games}}ゲーム中{{rate, percent}}",
   },
   stats: {
-    title: "デッキの統計",
     compare: "比較",
     syncDeckLabel: "{{name}}をアカウントに同期",
     smallSample: "結果が{{count}}件未満だとサンプルが少なめです。",
@@ -217,7 +215,6 @@ export default {
     loadFailed: "カードの詳細を読み込めませんでした",
   },
   actions: {
-    close: "デッキの操作を閉じる",
     nameAndFormat: "名前とフォーマット",
     moveToDevice: "このデバイスに移動",
     sync: "アカウントに同期",
@@ -228,14 +225,12 @@ export default {
     editsSyncing: "変更の同期を待っています。",
   },
   settings: {
-    close: "名前とフォーマットを閉じる",
     title: "名前とフォーマット",
     name: "デッキ名",
     format: "フォーマット",
     save: "変更を保存",
   },
   versionDialog: {
-    close: "バージョン編集を閉じる",
     name: "バージョン名",
     nameHelper: "「対コントロール」「予算版」など、後で分かる名前を付けてください。",
     notes: "メモ",
@@ -363,7 +358,6 @@ export default {
     remove: "{{card}}を外す",
     decrease: "{{card}}を減らす",
     increase: "{{card}}を増やす",
-    move: "{{card}}を1枚{{section}}に移す",
     changeCommander: "統率者を変更",
     chooseCommander: "統率者を選ぶ",
     change: "変更",
@@ -501,20 +495,16 @@ export default {
   collection: {
     pickPrinting: "収録版を選択",
     filterPrintings: "セットや番号で絞り込む",
-    finishLabel: "仕上げ",
     conditionLabel: "状態",
     noPrintings: "キャッシュされた収録版はまだありません。",
     noMatchingPrintings: "一致する収録版がありません。",
-    retailTotal: "販売価格 {{total}}",
     buylistTotal: "買取 {{total}}",
     sortRecent: "新しい順",
     sortValue: "価値が高い順",
     sortValueLow: "価値が低い順",
     sortName: "名前順",
-    sortBy: "並べ替え：{{sort}}",
     actions: "コレクションの操作",
     catalog: "カタログ",
-    pricesUpdated: "価格を同期しました",
     syncingPrices: "価格を同期中…",
     syncingCollection: "コレクションを同期中…",
     collectionSyncFailed: "コレクションの同期に失敗しました。再試行しています",
@@ -744,8 +734,6 @@ export default {
   },
   deckView: {
     title: "デッキ",
-    editTitle: "デッキを編集",
-    guestTitle: "ローカルデッキ",
     details: "デッキの詳細",
     cardCountWithSide: "{{main}} + {{side}}",
     version: "バージョン{{number}} · {{name}}",
@@ -765,7 +753,6 @@ export default {
     noCards: "まだカードがありません。下から最初のカードを追加してください。",
     removed: "{{card}}を外しました",
     savedOnDevice: "デバイスに保存済み",
-    addCards: "+ カードを追加",
   },
   issues: {
     sizeUnder: "{{sections}}：{{have}}/{{target}}枚。{{diff}}枚追加してください。",
@@ -785,7 +772,6 @@ export default {
       "{{card}}は別のチャンピオンのシグネチャーカードです。デッキから外してください。",
     banned: "{{card}}は{{format}}で禁止されています。デッキから外してください。",
     notLegal: "{{card}}は{{format}}で使えません。デッキから外してください。",
-    notLegalGroup: "{{cards}}は{{format}}で使えません。デッキから外してください。",
     colorIdentity:
       "{{card}}は{{colors}}で、統率者の{{identity}}に含まれません。デッキから外してください。",
     colorless: "無色",
@@ -833,7 +819,6 @@ export default {
   sideboard: {
     open: "サイドボード",
     title: "このマッチのサイドボード",
-    close: "サイドボードを閉じる",
     inFromSide: "サイドボードから入れる",
     outOfMain: "メインから抜く",
     leftInSide: "サイドに{{total}}枚中{{left}}枚",
@@ -1264,6 +1249,5 @@ export default {
     dismiss: "却下",
     applyFailed: "この提案を適用できませんでした",
     dismissFailed: "この提案を却下できませんでした",
-    current: "現在のデッキ",
   },
 } satisfies LocaleNamespace

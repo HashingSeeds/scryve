@@ -5,6 +5,7 @@ import type { TextStyle, ViewStyle } from "react-native"
 import type { FocusedCardDetails } from "@/components/CardFocusDialog"
 import { SectionHeader } from "@/components/NumberLane"
 import { Sheet } from "@/components/Sheet"
+import { SheetHeader } from "@/components/SheetHeader"
 import { $sheetScroll, $sheetScrollContent } from "@/components/sheetStyles"
 import { Text } from "@/components/Text"
 import { TextAction } from "@/components/TextAction"
@@ -174,34 +175,6 @@ export function deckIssueText(issue: DeckIssue, labels: IssueLabels) {
         section: sectionLabel(issue.expected),
       })
   }
-}
-
-/** why: cards sharing one not-legal reason share one line; every other issue stands alone. */
-export function deckIssueLines(issues: readonly DeckIssue[], labels: IssueLabels): string[] {
-  const groups: DeckIssue[][] = []
-  const legal = new Map<string, DeckIssue[]>()
-  for (const issue of issues) {
-    const groupable =
-      issue.code === "legality" && (issue.status === "not_legal" || issue.status === "not-legal")
-    const group = groupable ? legal.get(issue.format) : undefined
-    if (group) {
-      group.push(issue)
-      continue
-    }
-    const fresh: DeckIssue[] = [issue]
-    if (groupable) legal.set(issue.format, fresh)
-    groups.push(fresh)
-  }
-  return groups.map((group) => {
-    const issue = group[0]
-    if (group.length > 1 && issue.code === "legality") {
-      return translate("decks:issues.notLegalGroup", {
-        cards: formatList(group.flatMap((item) => (item.code === "legality" ? [item.name] : []))),
-        format: labels.format(issue.format),
-      })
-    }
-    return deckIssueText(issue, labels)
-  })
 }
 
 export type DeckIssueSheetItem = {
@@ -515,10 +488,12 @@ export function DeckIssuesSheet({
   if (!summary) return null
   return (
     <Sheet visible={visible} onClose={onClose} testID="deck-issues-sheet">
-      <View style={themed($sheetHeader)}>
-        <Text preset="subheading" tx="decks:issues.sheetTitle" />
-        <TextAction testID="close-deck-issues" tx="common:close" onPress={onClose} />
-      </View>
+      <SheetHeader
+        titleTx="decks:issues.sheetTitle"
+        closeTestID="close-deck-issues"
+        onClose={onClose}
+        style={themed($sheetHeader)}
+      />
       <ScrollView
         nestedScrollEnabled
         style={themed($sheetScroll)}
@@ -603,14 +578,7 @@ const $issues: ThemedStyle<ViewStyle> = ({ spacing }) => ({
 const $viewAllRow: ViewStyle = { alignItems: "flex-start" }
 const $flex: ViewStyle = { flex: 1 }
 const $detail: TextStyle = { textAlign: textEnd, fontVariant: ["tabular-nums"] }
-const $sheetHeader: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
-  flexDirection: "row",
-  alignItems: "center",
-  justifyContent: "space-between",
-  marginBottom: spacing.sm,
-  borderBottomWidth: 1,
-  borderBottomColor: colors.separator,
-})
+const $sheetHeader: ThemedStyle<ViewStyle> = ({ spacing }) => ({ marginBottom: spacing.sm })
 const $sheetContent: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   paddingBottom: spacing.xl,
   gap: spacing.md,

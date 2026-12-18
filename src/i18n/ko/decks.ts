@@ -6,7 +6,6 @@ export default {
   importProblemLine: "“{{line}}”",
   cardQuantity: "{{quantity}}× {{card}}",
   saving: "저장 중…",
-  deleting: "삭제 중…",
   hiddenNameWarning: "다른 플레이어에게는 대신 “{{hiddenName}}”(으)로 표시됩니다.",
   numberedVersion: "버전 {{number}}",
   currentVersion: "현재",
@@ -15,7 +14,6 @@ export default {
     winRate: "{{games}}게임 중 {{rate, percent}}",
   },
   stats: {
-    title: "덱 통계",
     compare: "비교",
     syncDeckLabel: "{{name}}을(를) 계정에 동기화",
     smallSample: "결과가 {{count}}개 미만이면 표본이 적습니다.",
@@ -211,7 +209,6 @@ export default {
     loadFailed: "카드 정보를 불러오지 못했습니다",
   },
   actions: {
-    close: "덱 작업 닫기",
     nameAndFormat: "이름 및 포맷",
     moveToDevice: "이 기기로 이동",
     sync: "계정에 동기화",
@@ -222,14 +219,12 @@ export default {
     editsSyncing: "변경 사항 동기화를 기다리는 중입니다.",
   },
   settings: {
-    close: "이름 및 포맷 닫기",
     title: "이름 및 포맷",
     name: "덱 이름",
     format: "포맷",
     save: "변경 사항 저장",
   },
   versionDialog: {
-    close: "버전 편집기 닫기",
     name: "버전 이름",
     nameHelper: '나중에 알아볼 수 있는 이름을 입력하세요. 예: "vs 컨트롤", "저예산 교체".',
     notes: "메모",
@@ -356,7 +351,6 @@ export default {
     remove: "{{card}} 제거",
     decrease: "{{card}} 줄이기",
     increase: "{{card}} 늘리기",
-    move: "{{card}} 한 장을 {{section}}(으)로 이동",
     changeCommander: "커맨더 변경",
     chooseCommander: "커맨더 선택",
     change: "변경",
@@ -494,20 +488,16 @@ export default {
   collection: {
     pickPrinting: "인쇄본 선택",
     filterPrintings: "세트 또는 번호로 필터링",
-    finishLabel: "마감",
     conditionLabel: "상태",
     noPrintings: "저장된 인쇄본이 아직 없습니다.",
     noMatchingPrintings: "일치하는 인쇄본이 없습니다.",
-    retailTotal: "소매가 {{total}}",
     buylistTotal: "매입가 {{total}}",
     sortRecent: "최근",
     sortValue: "가치 높은 순",
     sortValueLow: "가치 낮은 순",
     sortName: "이름",
-    sortBy: "정렬 기준: {{sort}}",
     actions: "컬렉션 작업",
     catalog: "카탈로그",
-    pricesUpdated: "가격 동기화됨",
     syncingPrices: "가격 동기화 중…",
     syncingCollection: "컬렉션 동기화 중…",
     collectionSyncFailed: "컬렉션 동기화에 실패하여 다시 시도 중",
@@ -735,8 +725,6 @@ export default {
   },
   deckView: {
     title: "덱",
-    editTitle: "덱 편집",
-    guestTitle: "로컬 덱",
     details: "덱 상세 정보",
     cardCountWithSide: "{{main}} + {{side}}",
     version: "버전 {{number}} · {{name}}",
@@ -756,7 +744,6 @@ export default {
     noCards: "아직 카드가 없습니다. 아래에서 첫 카드를 추가하세요.",
     removed: "{{card}} 제거됨",
     savedOnDevice: "기기에 저장됨",
-    addCards: "+ 카드 추가",
   },
   issues: {
     sizeUnder: "{{sections}}: {{target}}장 중 {{have}}장입니다. {{diff}}장을 추가하세요.",
@@ -773,7 +760,6 @@ export default {
     signatureChampion: "{{card}}은(는) 다른 챔피언의 시그니처 카드입니다. 제거하세요.",
     banned: "{{card}}은(는) {{format}}에서 금지되었습니다. 제거하세요.",
     notLegal: "{{card}}은(는) {{format}}에서 사용할 수 없습니다. 제거하세요.",
-    notLegalGroup: "{{cards}}은(는) {{format}}에서 사용할 수 없습니다. 삭제하세요.",
     colorIdentity:
       "{{card}}의 색은 {{colors}}로, 커맨더의 {{identity}} 색 정체성을 벗어납니다. 제거하세요.",
     colorless: "무색",
@@ -821,7 +807,6 @@ export default {
   sideboard: {
     open: "사이드보드",
     title: "이번 매치 사이드보드",
-    close: "사이드보드 닫기",
     inFromSide: "사이드보드에서 넣기",
     outOfMain: "메인에서 빼기",
     leftInSide: "사이드 {{total}}장 중 {{left}}장",
@@ -1249,6 +1234,5 @@ export default {
     dismiss: "무시",
     applyFailed: "이 제안을 적용할 수 없습니다",
     dismissFailed: "이 제안을 무시할 수 없습니다",
-    current: "현재 덱",
   },
 } satisfies LocaleNamespace

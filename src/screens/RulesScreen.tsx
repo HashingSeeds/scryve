@@ -44,6 +44,7 @@ import {
   adjacentSections,
   excerptSegments,
   findRules,
+  RULE_PREVIEW_LINES,
   ruleContext,
   rulePreviewText,
   ruleReferences,
@@ -221,9 +222,6 @@ function homeRows(
   ])
 }
 
-// why: `RULE_PREVIEW_CHARS` in comprehensiveRules.ts and the row height below assume this many lines; change them together.
-const PREVIEW_LINES = 3
-
 export function RulesScreen({
   source,
   system,
@@ -331,7 +329,9 @@ export function RulesScreen({
   const searching = home && Boolean(query.trim())
   const { fontScale } = useWindowDimensions()
   const resultText = Math.ceil(
-    ($sizeStyles.sm.lineHeight + theme.spacing.xxxs + PREVIEW_LINES * $sizeStyles.xs.lineHeight) *
+    ($sizeStyles.sm.lineHeight +
+      theme.spacing.xxxs +
+      RULE_PREVIEW_LINES * $sizeStyles.xs.lineHeight) *
       fontScale,
   )
   const resultRow: ViewStyle | undefined = searching
@@ -476,7 +476,7 @@ export function RulesScreen({
               />
               <Text size="xs" tone="dim" style={$ruleId} tx="decks:cardFocus.reminderText" />
             </View>
-            <Text size="xs" tone="dim" numberOfLines={PREVIEW_LINES} text={item.hit.text} />
+            <Text size="xs" tone="dim" numberOfLines={RULE_PREVIEW_LINES} text={item.hit.text} />
           </>
         )
         return sourceCard ? (
@@ -560,7 +560,7 @@ export function RulesScreen({
                   game={system}
                   size="xs"
                   tone="dim"
-                  numberOfLines={PREVIEW_LINES - 1}
+                  numberOfLines={RULE_PREVIEW_LINES - 1}
                   text={item.card.oracleText}
                 />
               ) : null}
@@ -610,7 +610,7 @@ export function RulesScreen({
               ) : null}
               <Text size="xs" tone="dim" style={$ruleId} tx="play:rules.ruling" />
             </View>
-            <Text size="xs" tone="dim" numberOfLines={PREVIEW_LINES}>
+            <Text size="xs" tone="dim" numberOfLines={RULE_PREVIEW_LINES}>
               {segments.map((segment, segmentIndex) =>
                 segment.matched ? (
                   <Text key={segmentIndex} size="xs" weight="medium" text={segment.text} />
@@ -657,7 +657,7 @@ export function RulesScreen({
               ) : null}
               <Text size="xs" tone="dim" style={$ruleId} text={item.rule.id} />
             </View>
-            <Text size="xs" tone="dim" numberOfLines={PREVIEW_LINES}>
+            <Text size="xs" tone="dim" numberOfLines={RULE_PREVIEW_LINES}>
               {segments.map((segment, segmentIndex) =>
                 segment.matched ? (
                   <Text key={segmentIndex} size="xs" weight="medium" text={segment.text} />
@@ -1025,7 +1025,7 @@ function RulePeek({
               // eslint-disable-next-line no-restricted-syntax -- why: the rules and their numbering are published in English only, so this line is quoted as written.
               text={`${found.section.id}. ${found.section.title}`}
             />
-            <Pressable accessibilityRole="link" hitSlop={8} onPress={() => onOpen(id)}>
+            <Pressable accessibilityRole="link" hitSlop={12} onPress={() => onOpen(id)}>
               <Text size="xs" style={themed($link)} tx="play:rules.open" />
             </Pressable>
           </View>
@@ -1205,4 +1205,4 @@ const $footer: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   marginTop: spacing.lg,
   gap: spacing.xs,
 })
-const $link: ThemedStyle<TextStyle> = ({ colors }) => ({ color: colors.tint })
+const $link: ThemedStyle<TextStyle> = ({ colors }) => ({ color: colors.brandText })

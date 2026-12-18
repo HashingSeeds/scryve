@@ -5,6 +5,7 @@ import type { TextStyle, ViewStyle } from "react-native"
 import type { FocusedCardDetails } from "@/components/CardFocusDialog"
 import { SectionHeader } from "@/components/NumberLane"
 import { Sheet } from "@/components/Sheet"
+import { SheetHeader } from "@/components/SheetHeader"
 import { Tabs } from "@/components/Tabs"
 import { Text } from "@/components/Text"
 import { TextAction } from "@/components/TextAction"
@@ -104,10 +105,12 @@ export function DeckAnalysisSheet({
       edgeToEdge
       testID="deck-analysis-sheet"
     >
-      <View style={themed($sheetHeader)}>
-        <Text preset="subheading" tx="decks:build.analysis" />
-        <TextAction testID="close-deck-analysis" tx="common:close" onPress={onClose} />
-      </View>
+      <SheetHeader
+        titleTx="decks:build.analysis"
+        closeTestID="close-deck-analysis"
+        onClose={onClose}
+        style={themed($sheetHeader)}
+      />
       {canSampleHand ? (
         <View style={themed($sheetTabs)}>
           <Tabs
@@ -506,14 +509,7 @@ const $colorRow: ViewStyle = { flexDirection: "row", alignItems: "center" }
 const $cell: TextStyle = { width: 64, textAlign: textEnd }
 const $good: ThemedStyle<TextStyle> = ({ colors }) => ({ color: colors.success })
 const $warn: ThemedStyle<TextStyle> = ({ colors }) => ({ color: colors.warning })
-const $sheetHeader: ThemedStyle<ViewStyle> = ({ colors, spacing }) => ({
-  marginHorizontal: spacing.lg,
-  flexDirection: "row",
-  alignItems: "center",
-  justifyContent: "space-between",
-  borderBottomWidth: 1,
-  borderBottomColor: colors.separator,
-})
+const $sheetHeader: ThemedStyle<ViewStyle> = ({ spacing }) => ({ marginHorizontal: spacing.lg })
 const $sheetTabs: ThemedStyle<ViewStyle> = ({ spacing }) => ({
   paddingHorizontal: spacing.lg,
 })

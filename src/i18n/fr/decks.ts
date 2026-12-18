@@ -8,7 +8,6 @@ export default {
   importProblemLine: "« {{line}} »",
   cardQuantity: "{{quantity}}× {{card}}",
   saving: "Enregistrement…",
-  deleting: "Suppression…",
   hiddenNameWarning: "Les autres joueurs verront « {{hiddenName}} » à la place.",
   numberedVersion: "Version {{number}}",
   currentVersion: "Actuelle",
@@ -17,7 +16,6 @@ export default {
     winRate: "{{rate, percent}} sur {{games}}",
   },
   stats: {
-    title: "Statistiques du deck",
     compare: "Comparer",
     syncDeckLabel: "Synchroniser {{name}} avec votre compte",
     smallSample: "Moins de {{count}} résultats, c’est un petit échantillon.",
@@ -239,7 +237,6 @@ export default {
     loadFailed: "Impossible de charger les détails de la carte",
   },
   actions: {
-    close: "Fermer les actions du deck",
     nameAndFormat: "Nom et format",
     moveToDevice: "Déplacer vers cet appareil",
     sync: "Synchroniser avec le compte",
@@ -250,14 +247,12 @@ export default {
     editsSyncing: "En attente de la synchronisation de vos modifications.",
   },
   settings: {
-    close: "Fermer nom et format",
     title: "Nom et format",
     name: "Nom du deck",
     format: "Format",
     save: "Enregistrer les modifications",
   },
   versionDialog: {
-    close: "Fermer l’éditeur de version",
     name: "Nom de la version",
     nameHelper: "Un nom facile à reconnaître plus tard, comme « vs Control » ou « Budget swap ».",
     notes: "Notes",
@@ -387,7 +382,6 @@ export default {
     remove: "Retirer {{card}}",
     decrease: "Diminuer {{card}}",
     increase: "Augmenter {{card}}",
-    move: "Déplacer un exemplaire de {{card}} vers {{section}}",
     changeCommander: "Changer de commandant",
     chooseCommander: "Choisir un commandant",
     change: "Changer",
@@ -531,20 +525,16 @@ export default {
   collection: {
     pickPrinting: "Choisir l’impression",
     filterPrintings: "Filtrer par extension ou numéro",
-    finishLabel: "Finition",
     conditionLabel: "État",
     noPrintings: "Aucune impression en cache.",
     noMatchingPrintings: "Aucune impression correspondante.",
-    retailTotal: "Vente : {{total}}",
     buylistTotal: "Rachat : {{total}}",
     sortRecent: "Récentes",
     sortValue: "Valeur la plus élevée",
     sortValueLow: "Valeur la plus basse",
     sortName: "Nom",
-    sortBy: "Trier par : {{sort}}",
     actions: "Actions de la collection",
     catalog: "Catalogue",
-    pricesUpdated: "Prix synchronisés",
     syncingPrices: "Synchronisation des prix…",
     syncingCollection: "Synchronisation de la collection…",
     collectionSyncFailed: "Échec de la synchronisation de la collection, nouvelle tentative",
@@ -827,8 +817,6 @@ export default {
   },
   deckView: {
     title: "Deck",
-    editTitle: "Modifier le deck",
-    guestTitle: "Deck local",
     details: "Détails du deck",
     cardCountWithSide: "{{main}} + {{side}}",
     version: "Version {{number}} · {{name}}",
@@ -850,7 +838,6 @@ export default {
     noCards: "Aucune carte pour l’instant. Ajoutez votre première carte ci-dessous.",
     removed: "Carte retirée : {{card}}",
     savedOnDevice: "Enregistré sur l’appareil",
-    addCards: "+ Ajouter des cartes",
   },
   issues: {
     sizeUnder: "{{sections}} : {{have}} sur {{target}}. Ajoutez-en {{diff}}.",
@@ -866,7 +853,6 @@ export default {
     signatureChampion: "{{card}} est la carte Signature d’un autre champion. Retirez-la.",
     banned: "{{card}} est bannie en {{format}}. Retirez-la.",
     notLegal: "{{card}} n’est pas légale en {{format}}. Retirez-la.",
-    notLegalGroup: "Ces cartes ne sont pas légales en {{format}} : {{cards}}. Retirez-les.",
     colorIdentity:
       "{{card}} est {{colors}}, hors de l’identité couleur {{identity}} de votre commandant. Retirez-la.",
     colorless: "incolore",
@@ -917,7 +903,6 @@ export default {
   sideboard: {
     open: "Réserve",
     title: "Réserve pour ce match",
-    close: "Fermer la réserve",
     inFromSide: "Depuis la réserve",
     outOfMain: "Hors du deck principal",
     leftInSide: "{{left}} sur {{total}} en réserve",
@@ -1376,6 +1361,5 @@ export default {
     dismiss: "Ignorer",
     applyFailed: "Impossible d’appliquer cette suggestion",
     dismissFailed: "Impossible d’ignorer cette suggestion",
-    current: "Deck actuel",
   },
 } satisfies LocaleNamespace

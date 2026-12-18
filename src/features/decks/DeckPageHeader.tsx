@@ -29,57 +29,51 @@ export function DeckPageHeader({
   const { themed } = useAppTheme()
   const dot = separator("common:separator")
   return (
-    <View testID="deck-page-header">
-      <View style={themed($title)}>
-        <Text testID="deck-name" text={name} preset="heading" size="xl" />
-        <View style={themed($metaRow)}>
-          <Text size="xs" tone="dim" testID="deck-meta">
-            {joinParts([
-              gameName(game),
-              formatName(game, format),
-              deckSizeText(game, format, cards),
-            ])}
-          </Text>
-          {version ? (
-            <>
-              <Text size="xs" tone="dim">
-                {dot}
-              </Text>
-              {version.onPress ? (
-                <TouchableOpacity
-                  testID="deck-version-button"
-                  accessible
-                  accessibilityRole="button"
-                  hitSlop={8}
-                  style={themed($metaControl)}
-                  onPress={version.onPress}
-                >
-                  <Text size="xs" weight="medium" style={themed($link)} text={version.label} />
-                </TouchableOpacity>
-              ) : (
-                <Text testID="deck-version-button" size="xs" weight="medium" text={version.label} />
-              )}
-            </>
-          ) : null}
-          {record ? (
-            <>
-              <Text size="xs" tone="dim">
-                {dot}
-              </Text>
+    <View style={themed($title)}>
+      <Text testID="deck-name" text={name} preset="heading" size="xl" />
+      <View style={themed($metaRow)}>
+        <Text size="xs" tone="dim" testID="deck-meta">
+          {joinParts([gameName(game), formatName(game, format), deckSizeText(game, format, cards)])}
+        </Text>
+        {version ? (
+          <>
+            <Text size="xs" tone="dim">
+              {dot}
+            </Text>
+            {version.onPress ? (
               <TouchableOpacity
-                testID="deck-record"
+                testID="deck-version-button"
                 accessible
                 accessibilityRole="button"
-                accessibilityLabel={translate("decks:deckView.openStats", { record: record.text })}
                 hitSlop={8}
                 style={themed($metaControl)}
-                onPress={record.onPress}
+                onPress={version.onPress}
               >
-                <Text size="xs" weight="medium" style={themed($link)} text={record.text} />
+                <Text size="xs" weight="medium" style={themed($link)} text={version.label} />
               </TouchableOpacity>
-            </>
-          ) : null}
-        </View>
+            ) : (
+              <Text testID="deck-version-button" size="xs" weight="medium" text={version.label} />
+            )}
+          </>
+        ) : null}
+        {record ? (
+          <>
+            <Text size="xs" tone="dim">
+              {dot}
+            </Text>
+            <TouchableOpacity
+              testID="deck-record"
+              accessible
+              accessibilityRole="button"
+              accessibilityLabel={translate("decks:deckView.openStats", { record: record.text })}
+              hitSlop={8}
+              style={themed($metaControl)}
+              onPress={record.onPress}
+            >
+              <Text size="xs" weight="medium" style={themed($link)} text={record.text} />
+            </TouchableOpacity>
+          </>
+        ) : null}
       </View>
     </View>
   )
