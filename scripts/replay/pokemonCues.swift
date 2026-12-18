@@ -44,6 +44,7 @@ struct CueUpperRight: Encodable {
   let redInkComponents: Int
   let redInkLargestComponentShare: Double
   let washedShare: Double
+  let lumaContrast: Double
 }
 
 struct CueCenter: Encodable {
@@ -55,6 +56,7 @@ struct CueCenter: Encodable {
   let darkShare: Double
   let edgeShare: Double
   let washedShare: Double
+  let lumaContrast: Double
 }
 
 struct RawPokemonCues: Encodable {
@@ -312,6 +314,13 @@ func cueSampleGrid(
   return samples
 }
 
+func cueLumaContrast(_ samples: [CueSample]) -> Double {
+  let sorted = samples.map(\.luma).sorted()
+  let low = sorted[Int(Double(sorted.count - 1) * 0.05)]
+  let high = sorted[Int(Double(sorted.count - 1) * 0.95)]
+  return cueRound(max(0, high - low))
+}
+
 func cueRedInk(_ hsv: CueSample) -> Bool {
   let nearRed = hsv.h >= 360 - cueRedHueWindow || hsv.h <= cueRedHueWindow
   return nearRed && hsv.s >= cueRedMinSaturation && hsv.v >= cueRedMinValue
@@ -380,7 +389,8 @@ func cueUpperRight(
     redInkShare: cueRound(Double(redCount) / Double(total)),
     redInkComponents: componentSizes.count,
     redInkLargestComponentShare: redCount == 0 ? 0 : cueRound(Double(largest) / Double(redCount)),
-    washedShare: cueRound(Double(washedCount) / Double(total))
+    washedShare: cueRound(Double(washedCount) / Double(total)),
+    lumaContrast: cueLumaContrast(samples)
   )
 }
 
@@ -438,7 +448,8 @@ func cueCenter(
     hueConcentration: cueRound(concentration),
     darkShare: cueRound(Double(darkCount) / Double(total)),
     edgeShare: cueRound(Double(edgeCount) / Double(interior)),
-    washedShare: cueRound(Double(washedCount) / Double(total))
+    washedShare: cueRound(Double(washedCount) / Double(total)),
+    lumaContrast: cueLumaContrast(samples)
   )
 }
 

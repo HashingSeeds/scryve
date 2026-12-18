@@ -61,15 +61,16 @@ regions from the replay's `cardCorners` (no live scanner or replay decision chan
 default replay JSONL stays unchanged):
 
 - `upperRight` (u 0.60-0.86, v 0.04-0.13 from the card top): red ink share, connected red
-  component count, largest red component share, and washed-out share in the printed HP band.
+  component count, largest red component share, washed-out share, and luma contrast in the
+  printed HP band.
 - `center` (u 0.28-0.72, v 0.40-0.72): saturated share, mean hue and hue concentration,
-  dark share, edge share, and washed-out share in the central emblem-sized box.
+  dark share, edge share, washed-out share, and luma contrast in the central emblem-sized box.
 
 The sampler needs the existing replay JSONL and the photos, matched by SHA-256 rather than
 filename. Run raw photos and screenshots as separate inputs when comparing sources. Screenshots
 work only when the card outline exists; sampling stays inside the card, so surrounding scanner
 UI is excluded. Unoutlined photos, sideways or unknown OCR text rotation, card sides under
-160 px, and regions with more than half washed-out pixels abstain.
+160 px, and regions with more than half washed-out pixels plus low luma contrast abstain.
 
 ```sh
 # 1. sample raw region measurements from outlined cards

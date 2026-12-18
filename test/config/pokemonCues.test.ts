@@ -2,6 +2,7 @@ import {
   interpretPokemonCues,
   MAX_WASHED_SHARE,
   MIN_CARD_PX,
+  MIN_LUMA_CONTRAST,
   type RawPokemonCues,
 } from "../../scripts/replay/pokemonCues"
 
@@ -22,6 +23,7 @@ const raw = (overrides: Partial<RawPokemonCues> = {}): RawPokemonCues => ({
     redInkComponents: 2,
     redInkLargestComponentShare: 0.54,
     washedShare: 0,
+    lumaContrast: 180,
   },
   center: {
     u: [0.28, 0.72],
@@ -32,6 +34,7 @@ const raw = (overrides: Partial<RawPokemonCues> = {}): RawPokemonCues => ({
     darkShare: 0.28,
     edgeShare: 0.06,
     washedShare: 0,
+    lumaContrast: 160,
   },
   ...overrides,
 })
@@ -100,8 +103,16 @@ describe("pokemonCues", () => {
     })
     const washed = interpretPokemonCues(
       raw({
-        upperRight: { ...raw().upperRight!, washedShare: MAX_WASHED_SHARE + 0.01 },
-        center: { ...raw().center!, washedShare: MAX_WASHED_SHARE + 0.01 },
+        upperRight: {
+          ...raw().upperRight!,
+          washedShare: MAX_WASHED_SHARE + 0.01,
+          lumaContrast: MIN_LUMA_CONTRAST - 1,
+        },
+        center: {
+          ...raw().center!,
+          washedShare: MAX_WASHED_SHARE + 0.01,
+          lumaContrast: MIN_LUMA_CONTRAST - 1,
+        },
       }),
     )
     expect(washed).toMatchObject({
@@ -109,9 +120,33 @@ describe("pokemonCues", () => {
       center: { status: "abstained", reason: "overexposed" },
     })
     const oneRegion = interpretPokemonCues(
-      raw({ upperRight: { ...raw().upperRight!, washedShare: MAX_WASHED_SHARE + 0.01 } }),
+      raw({
+        upperRight: {
+          ...raw().upperRight!,
+          washedShare: MAX_WASHED_SHARE + 0.01,
+          lumaContrast: MIN_LUMA_CONTRAST - 1,
+        },
+      }),
     )
     expect(oneRegion.upperRight).toMatchObject({ status: "abstained", reason: "overexposed" })
     expect(oneRegion.center.status).toBe("measured")
+  })
+
+  it("keeps red glyphs on a white background measurable despite a high washed share", () => {
+    const whiteBand = interpretPokemonCues(
+      raw({
+        upperRight: {
+          ...raw().upperRight!,
+          washedShare: 0.8,
+          lumaContrast: 150,
+          redInkShare: 0.09,
+        },
+      }),
+    )
+    expect(whiteBand.upperRight).toMatchObject({
+      status: "measured",
+      washedShare: 0.8,
+      redInkShare: 0.09,
+    })
   })
 })

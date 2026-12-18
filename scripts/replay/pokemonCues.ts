@@ -12,6 +12,7 @@ export type RawUpperRight = CueRegionBox & {
   redInkComponents: number
   redInkLargestComponentShare: number
   washedShare: number
+  lumaContrast: number
 }
 export type RawCenter = CueRegionBox & {
   saturatedShare: number
@@ -20,6 +21,7 @@ export type RawCenter = CueRegionBox & {
   darkShare: number
   edgeShare: number
   washedShare: number
+  lumaContrast: number
 }
 export type RawPokemonCues = {
   image: string
@@ -64,6 +66,10 @@ export type PokemonCues = {
 
 export const MIN_CARD_PX = 160
 export const MAX_WASHED_SHARE = 0.5
+export const MIN_LUMA_CONTRAST = 30
+
+const isOverexposed = (region: { washedShare: number; lumaContrast: number }) =>
+  region.washedShare > MAX_WASHED_SHARE && region.lumaContrast < MIN_LUMA_CONTRAST
 
 const abstainedUpperRight = (reason: CueAbstainReason): UpperRightCue => ({
   status: "abstained",
@@ -100,12 +106,12 @@ export function interpretPokemonCues(raw: RawPokemonCues): PokemonCues {
   }
   const upperRight: UpperRightCue = !raw.upperRight
     ? abstainedUpperRight("measurement_failed")
-    : raw.upperRight.washedShare > MAX_WASHED_SHARE
+    : isOverexposed(raw.upperRight)
       ? abstainedUpperRight("overexposed")
       : { status: "measured", ...raw.upperRight }
   const center: CenterCue = !raw.center
     ? abstainedCenter("measurement_failed")
-    : raw.center.washedShare > MAX_WASHED_SHARE
+    : isOverexposed(raw.center)
       ? abstainedCenter("overexposed")
       : { status: "measured", ...raw.center }
   return { ...base, upperRight, center }
